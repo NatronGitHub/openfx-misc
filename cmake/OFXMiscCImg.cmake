@@ -165,7 +165,7 @@ if(CIMG_FFT STREQUAL "pocketfft")
   cimg_mk_var(POCKETFFT_PATCHES _pocketfft_patches)
   if(NOT _pocketfft_patches)
     # an empty list would build the unpatched header, with its thread_local variables (#449)
-    message(FATAL_ERROR "Could not read POCKETFFT_PATCHES from ${CIMG_DIR}/CImgVersion.mk")
+    message(FATAL_ERROR "POCKETFFT_PATCHES is empty in ${CIMG_DIR}/CImgVersion.mk")
   endif()
   # The unpatched header: CIMG_POCKETFFT if given (downloaded there if missing), else
   # CImg/pocketfft_hdronly.h.orig, cached in the source tree as CImg.h (not tracked by git), so that
