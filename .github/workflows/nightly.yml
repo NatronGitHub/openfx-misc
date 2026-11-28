@@ -132,6 +132,9 @@ jobs:
           cmake --install build --prefix "$PWD/install-${{ matrix.config }}"
       - name: Load test
         run: .github/tools/loadtest.sh install-${{ matrix.config }}
+      - name: Unload test
+        # dlclose() really unloads each binary (CImg.ofx is skipped on macOS, see unloadtest.sh)
+        run: .github/tools/unloadtest.sh install-${{ matrix.config }}
       - name: Render test (hostDemo)
         if: matrix.rendertest
         timeout-minutes: 10

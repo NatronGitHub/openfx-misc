@@ -72,7 +72,7 @@
 #define cimg_verbosity 0
 
 #ifndef OFXS_SUPPORT_HAS_THREAD_SCOPE
-#error "CImgFilter.h needs OFX::MultiThread::ThreadScope (openfx a42d97b5 or later)"
+#error "CImgFilter.h needs OFX::MultiThread::ThreadScope (openfx 0b19e90e, #386, or later)"
 #endif
 
 // Abort mechanism: a CImgAbortScope makes an OFX::ImageEffect the one whose abort() the CImg abort
