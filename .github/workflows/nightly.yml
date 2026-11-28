@@ -165,10 +165,11 @@ jobs:
             config: release
             options: -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=20 -DBUILD_TESTING=ON -DOFX_BUILD_HOSTDEMO=ON
             rendertest: true
-          # OpenMP (GCC's libgomp)
+          # OpenMP (GCC's libgomp), plus the Templates bundle (BUILD_TEMPLATES: the model plug-ins
+          # must keep compiling and loading)
           - name: OpenMP
             config: release
-            options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release
+            options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release -DBUILD_TEMPLATES=ON
           # the opt-in FFTW (FFT=fftw3, GPL only, Ubuntu's libfftw3-dev), with the render tests
           # (the FFT convolution test of rendertest.sh)
           - name: FFTW

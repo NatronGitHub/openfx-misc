@@ -431,7 +431,7 @@ to checkout a given tag.
 CMake builds the bundles `Misc`, `CImg` and `Shadertoy`, plus `Test` and `DebugProxy` in
 Debug builds. It needs CMake 3.21 or later (openfx's `cmake/OpenFX.cmake`). Only out-of-tree
 builds are allowed. `CImg/CImg.h` and `CImg/Inpaint/inpaint.h` are downloaded (and
-`CImg.h` patched, see [CImg.h](#cimgh) below) at configure time if missing (at the
+`CImg.h` patched, see [CImg.h and FFT](#cimgh-and-fft) below) at configure time if missing (at the
 version given in `CImg/CImgVersion.mk`, again when it, the patches or `FFT` change).
 The bundles are assembled in `<build>/Plugins`, and `cmake --install` copies them into `<prefix>/OFX/Plugins` (openfx's `PLUGIN_INSTALLDIR`, relative to
 `CMAKE_INSTALL_PREFIX`). For the OpenFX plugins directory, use the
@@ -475,7 +475,7 @@ to the prefix (or absolute). The main options are:
   these Misc plugins as their own bundle (`net.sf.openfx.DenoiseSharpen.ofx.bundle`,
   `net.sf.openfx.NoOpPlugin.ofx.bundle`), for the binary releases. They have the same plugins as `Misc.ofx.bundle`: install one or
   the other.
-- `-DFFT=pocketfft|pow2|fftw3`: the FFT of the CImg plugins, see [CImg.h](#cimgh) below
+- `-DFFT=pocketfft|pow2|fftw3`: the FFT of the CImg plugins, see [CImg.h and FFT](#cimgh-and-fft) below
   (default `pocketfft`; `fftw3` is opt-in), and `-DOFX_LICENSE=GPL` (default) or
   `COMMERCIAL` (Natron's `NATRON_LICENSE`, as openfx-gmic's option), which refuses `fftw3`.
   With MSVC, the CImg.h patches need a POSIX `sh` in the `PATH` (e.g. Git for
@@ -483,6 +483,8 @@ to the prefix (or absolute). The main options are:
 - `-DBUILD_TESTING=ON` and `-DBUILD_DEBUGPROXY=ON`: the Test and
   DebugProxy bundles. Their default is ON in Debug builds, at the first configure of a
   build directory: set them explicitly when changing `CMAKE_BUILD_TYPE` there.
+- `-DBUILD_TEMPLATES=ON` (default OFF): the Templates bundle, the model plug-ins of
+  `Templates/`, built to check that they still compile (not meant to be installed).
 - MSVC: `-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` links the C and C++ runtime
   statically (no Visual C++ redistributable needed), as the weekly builds
   (`.github/tools/msvc-build.sh`). Arm64X (one binary for Arm64EC and ARM64 hosts):
@@ -511,7 +513,7 @@ to the prefix (or absolute). The main options are:
   instead of the `SupportExt` submodule (`smoketest.sh --supportext <dir> <prefix>`
   builds and tests that).
 
-### CImg.h
+### CImg.h and FFT
 
 The CImg plugins take `-DFFT=pocketfft|pow2|fftw3`, the library of the Fourier
 transforms of ConvolveCImg, ZDefocusCImg and the `fft()` of ExpressionCImg:

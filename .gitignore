@@ -191,10 +191,16 @@ ofxPluginLog.txt
 
 Shadertoy/ShadertoyParse
 Shadertoy/ShadertoyParse.dSYM
+# Shadertoy textures, downloaded by hand from https://www.shadertoy.com/presets/ (see the
+# plug-in description)
+Shadertoy/presets/tex*
+Shadertoy/presets/vid*
+Shadertoy/presets/cube*
 
 *.bak
 
-# CMake install prefixes of the CI (install, install-<config>)
+# CMake build directories and install prefixes (build-<config>; the CI's install, install-<config>)
+/build-*/
 /install/
 /install-*/
 

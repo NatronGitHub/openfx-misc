@@ -228,8 +228,8 @@ ofxmisc_plugin(CImgZDefocus DIR CImg/ZDefocus ID net.sf.cimg.CImgZDefocus COMPON
 
 # ofxmisc_check_table(): every directory whose sources register a plug-in factory
 # (mRegisterPluginFactoryInstance) is in the table, so that a new plug-in can't be left out of the
-# bundles; Shadertoy and Test have their own bundles (CMakeLists.txt), and Templates holds models
-# that are not built.
+# bundles; Shadertoy, Test and Templates have their own bundles (CMakeLists.txt), which take every
+# .cpp of their directory.
 function(ofxmisc_check_table)
   get_property(_table GLOBAL PROPERTY OFXMISC_TABLE_DIRS)
   file(GLOB _srcs RELATIVE "${PROJECT_SOURCE_DIR}"

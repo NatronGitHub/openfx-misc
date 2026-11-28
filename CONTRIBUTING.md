@@ -62,13 +62,14 @@ OpenFX plug-in directories. The main options (all of them are described in the
 
 | Option | Effect |
 |---|---|
-| `CMAKE_BUILD_TYPE` | `Release` (default), `Debug` (adds `-Wall -Wextra` and the debug-only plug-ins) or `RelWithDebInfo` |
+| `CMAKE_BUILD_TYPE` | `Release` (default), `Debug` (adds `-Wall -Wextra`, and the debug-only plug-ins with a single-configuration generator such as Ninja; never in Xcode or Visual Studio projects) or `RelWithDebInfo` |
 | `OFX_CXX_STANDARD` | `17` (default) or `20` |
 | `OFX_USE_OPENMP` | OpenMP in the CImg plug-ins and DenoiseSharpen (default `ON`) |
 | `OFX_PLUGIN_BUNDLES` | `COMBINED` (default: Misc, CImg, Shadertoy) or `SEPARATE` (one bundle per plug-in directory) |
 | `OFX_DEPLOY_BUNDLES` | copy the non-system libraries into the bundles at install |
 | `BUILD_MISC`, `BUILD_CIMG_PLUGINS`, `BUILD_SHADERTOY` | which bundles to build (default `ON`) |
 | `BUILD_TESTING`, `BUILD_DEBUGPROXY` | the Test and DebugProxy bundles (default: `ON` in Debug builds) |
+| `BUILD_TEMPLATES` | the Templates bundle (default `OFF`): builds the model plug-ins of `Templates/`, to check that they still compile; not meant to be installed |
 | `FFT`, `OFX_LICENSE` | the FFT of the CImg plug-ins (`pocketfft`, `pow2`, `fftw3`), and `GPL` or `COMMERCIAL` (no FFTW) |
 | `USE_OSMESA`, `OSMESA_PATH`, `LLVM_PATH` | Shadertoy CPU rendering with OSMesa |
 | `OFX_BUILD_HOSTDEMO` | also build openfx's `hostDemo` into `<prefix>/bin`, for the tests below |
@@ -98,11 +99,13 @@ fork them: report a missing feature to
   - `Shadertoy.ofx.bundle`: Shadertoy (OpenGL, with an optional OSMesa CPU
     renderer).
 - **Developer bundles:** `Test/` (TestRender, TestPosition, TestGroups,
-  TestOpenGL, TestHostBehaviour: they exercise host features) and
+  TestOpenGL, TestHostBehaviour: they exercise host features; every
+  `Test/*.cpp` goes into Test.ofx.bundle) and
   `DebugProxy/` (wraps the plug-in binary given by `OFX_DEBUGPROXY_BINARY`
   and logs its calls).
 - `Templates/`: model plug-ins (SimpleFilter, MixableFilter, MaskableFilter) to
-  copy when starting a new one; they are not built.
+  copy when starting a new one. `-DBUILD_TEMPLATES=ON` builds them (the weekly
+  CI does), so that they keep compiling.
 - `cmake/OFXMiscPlugins.cmake`: the plug-in table (below).
 - `README-hosts.txt`: what each host supports, and its quirks.
 - `TODO.md`: planned enhancements and missing nodes.
@@ -153,23 +156,23 @@ The plug-ins use the OFX C++ Support library (namespace `OFX`):
 
 ## Versions and saved projects
 
-Saved projects must keep loading and rendering as they did. The rules, shared
-with the other plug-in repositories, are in
-[Differences between the repositories](https://natron.readthedocs.io/en/rb-2.6/maintainers/guidelines.html#differences-between-the-repositories)
-("Saved projects"). For openfx-misc:
+Saved projects must keep loading and rendering as they did. In openfx-misc:
 
 - Compare with the version that shipped in Natron 2.5.0:
   `git show Natron-2.5.0:<file>`. A version that is not in that tag hasn't
   been released, and is fixed in place.
-- A bug fix (plainly wrong output) or a new parameter whose default keeps the
-  old output: a minor version bump.
-- An incompatible change (a parameter removed, renamed or retyped, choice
-  options reordered, or a default or output that must change) on a major
-  version that shipped in Natron 2.5.0: a new major version, with the old one
-  still registered and obsolete, as above.
-- New choice options go at the end: some hosts restore a choice by its index.
+- A plain bug fix (plainly wrong output), or a new parameter whose default
+  keeps the old output: a minor version bump.
+- On a major version that shipped in Natron 2.5.0, an incompatible change, or
+  a changed default or legitimate behaviour (Natron saves only the values that
+  differ from the defaults, so a new default changes old projects): a new
+  major version, with the old one still registered and obsolete, as above.
 - Parameters are defined in the order that `tests/nuke/test_param_order.py`
   checks; inserting a new parameter is fine (OFX gives no access by index).
+
+The rules shared with the other plug-in repositories are in the "Saved
+projects" row of
+[Differences between the repositories](https://natron.readthedocs.io/en/rb-2.6/maintainers/guidelines.html#differences-between-the-repositories).
 
 ## Compile flags and hosts
 

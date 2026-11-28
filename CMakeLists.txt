@@ -54,6 +54,8 @@
 #      (default: header-only, downloaded), pow2 (CImg's own FFT, images padded to a power of two:
 #      slower), or fftw3 (opt-in, GPL only: FFTW >= 3.3.5, found with pkg-config)
 #   -DBUILD_TESTING=ON|OFF, -DBUILD_DEBUGPROXY=ON|OFF (default: ON in Debug builds)
+#   -DBUILD_TEMPLATES=ON (default OFF): the Templates bundle, the model plug-ins of Templates/
+#      (developers and CI only: it checks that they still compile; not for installation)
 #   -DUSE_OSMESA=ON: Shadertoy CPU rendering with a mangled
 #      OSMesa in OSMESA_PATH (default /opt/osmesa) and LLVM in LLVM_PATH (default /opt/llvm)
 #   -DOSMESA_PKGCONFIG_STATIC=ON (default OFF): with USE_OSMESA and OSMESA_PATH's osmesa.pc, link
@@ -154,6 +156,7 @@ else()
 endif()
 option(BUILD_TESTING "Build the Test bundle (host tests, for developers)" ${_debug_build})
 option(BUILD_DEBUGPROXY "Build the DebugProxy bundle (wraps the plugin given by OFX_DEBUGPROXY_BINARY)" ${_debug_build})
+option(BUILD_TEMPLATES "Build the Templates bundle (the model plug-ins of Templates/, so that they keep compiling)" OFF)
 option(USE_OSMESA "Shadertoy: CPU rendering with OSMesa (OSMESA_PATH) and LLVM (LLVM_PATH)" OFF)
 set(OSMESA_PATH "/opt/osmesa" CACHE PATH "USE_OSMESA: OSMesa prefix (mangled OSMesa, libMangledOSMesa32)")
 set(LLVM_PATH "/opt/llvm" CACHE PATH "USE_OSMESA: LLVM prefix (bin/llvm-config)")
@@ -567,13 +570,23 @@ endif(BUILD_CIMG_PLUGINS)
 # Test.ofx.bundle (BUILD_TESTING)
 ########################################################################
 if(BUILD_TESTING)
-  add_ofx_plugin(Test INFO_PLIST Test/Info.plist SOURCES
-    Test/TestRender.cpp Test/TestPosition.cpp Test/TestGroups.cpp Test/TestHostBehaviour.cpp
-    Test/TestOpenGL.cpp Test/TestOpenGLRenderGL.cpp Test/TestOpenGLRenderMesa.cpp)
+  # every Test/*.cpp, so that a new test plug-in can't be left out of the bundle
+  file(GLOB _test_sources "${PROJECT_SOURCE_DIR}/Test/*.cpp")
+  add_ofx_plugin(Test INFO_PLIST Test/Info.plist SOURCES ${_test_sources})
   supportext_add_sources(Test COMPONENTS THREADS TRANSFORM3X3) # + SHUTTER
   target_link_libraries(Test PRIVATE OpenGL::GL ${CMAKE_DL_LIBS}) # dl: eglGetCurrentContext lookup (TestOpenGL)
   target_include_directories(Test PRIVATE ${OFXMISC_GLEXT_INCLUDE_DIR}) # MSVC: GL/glext.h
   ofx_deploy_bundle(Test)
+endif()
+
+########################################################################
+# Templates.ofx.bundle (BUILD_TEMPLATES): the model plug-ins (SimpleFilter, MixableFilter,
+# MaskableFilter), built only to check that they compile; their identifiers are examples
+########################################################################
+if(BUILD_TEMPLATES)
+  file(GLOB _templates_sources "${PROJECT_SOURCE_DIR}/Templates/*.cpp")
+  add_ofx_plugin(Templates SOURCES ${_templates_sources}) # generated Info.plist
+  supportext_add_sources(Templates COMPONENTS THREADS MULTIPLANE)
 endif()
 
 ########################################################################
