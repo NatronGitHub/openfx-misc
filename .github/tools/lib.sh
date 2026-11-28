@@ -20,14 +20,13 @@ os_arch() {
 }
 
 # ofx_binaries ARCH [DIR...]: prints the plug-in binaries (*.ofx.bundle/Contents/ARCH/*.ofx) under
-# the DIRs (default: the source tree), one per line, sorted. Skips the openfx submodule (not our
-# plug-ins) and DebugProxy (debug builds only), which wraps the plug-in named by
-# $OFX_DEBUGPROXY_BINARY; DebugProxy is also matched by bundle name, for install trees
-# (cmake --install).
+# the DIRs (default: the current directory), e.g. a CMake install prefix, one per line, sorted.
+# Skips the openfx submodule (not our plug-ins) and DebugProxy.ofx.bundle (debug builds only),
+# which wraps the plug-in named by $OFX_DEBUGPROXY_BINARY.
 ofx_binaries() {
     local arch=$1
     shift
-    find "${@:-.}" \( -path ./openfx -o -path ./DebugProxy -o -name DebugProxy.ofx.bundle \) -prune -o \
+    find "${@:-.}" \( -path ./openfx -o -name DebugProxy.ofx.bundle \) -prune -o \
          -path "*.ofx.bundle/Contents/$arch/*.ofx" -print | sort
 }
 
