@@ -204,7 +204,8 @@ of truth:
   and applies the patches.
 - `CImg/patches/pocketfft-*.sh` are copies of openfx-gmic's
   `patches/pocketfft-*.sh` too, applied to `pocketfft_hdronly.h` in the order of
-  its `POCKETFFT_PATCHES`, at each configure, on a copy of the downloaded header.
+  its `POCKETFFT_PATCHES`, at each configure, on a copy of the downloaded header
+  (cached unpatched as `CImg/pocketfft_hdronly.h.orig`).
 
 To check that they still match openfx-gmic's master, run
 `.github/tools/check-cimg-patches.sh [REF]` from the top of the source tree

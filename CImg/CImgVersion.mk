@@ -87,12 +87,13 @@ CIMG_PATCHES=patches/cimg-omp-rand.sh patches/cimg-vvar2.sh patches/cimg-vargkth
 POCKETFFTCOMMIT=4d865cba24359b05b37da4e75aee24498c3b78e7
 POCKETFFT_SHA256=518a95c552aeaee352aa30122137cd9e135d23c91e2863d9272aaa758744c86d
 # Local patches to pocketfft_hdronly.h, applied in order, the same as openfx-gmic's
-# POCKETFFT_PATCHES (copies of its scripts at CIMG_PATCHES_FROM, as the CImg patches). The configure
-# applies them at each run to a copy of the downloaded header (kept unpatched in the build
-# directory, checked against POCKETFFT_SHA256), and writes CImg/pocketfft_hdronly.h when the result
-# changed.
+# POCKETFFT_PATCHES (copies of its scripts at CIMG_PATCHES_FROM, as the CImg patches); it must not
+# be empty. The configure applies them at each run to a copy of the downloaded header (kept
+# unpatched as CImg/pocketfft_hdronly.h.orig, checked against POCKETFFT_SHA256), and writes
+# CImg/pocketfft_hdronly.h when the result changed.
 # - pocketfft-no-thread-local.sh: the thread pool passes each task's share of the work as
 #   parameters (upstream's https://github.com/mreineck/pocketfft/pull/3) instead of setting two
-#   thread_local variables: macOS never unloads a binary that has one (#449,
+#   thread_local variables: macOS never unloads a binary that has one
+#   (https://github.com/NatronGitHub/openfx-misc/issues/449; why:
 #   https://github.com/NatronGitHub/openfx/issues/385)
 POCKETFFT_PATCHES=patches/pocketfft-no-thread-local.sh

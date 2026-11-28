@@ -162,6 +162,10 @@ jobs:
           cmake --install build --prefix "$PWD/install"
       - name: Load test
         run: .github/tools/loadtest.sh install
+      - name: Unload test
+        # dlclose() really unloads each binary: on macOS, a thread-local variable pins it
+        # (CImg.ofx and pocketfft, #449). A few seconds.
+        run: .github/tools/unloadtest.sh install
       - name: Collect bundles
         if: env.UPLOAD_ARTIFACTS == 'true'
         # Not Test: it is installed (BUILD_TESTING=ON) for the load test, but it is for

@@ -46,16 +46,20 @@ cimg_mk_var(CIMG_PATCHES_FROM CIMG_PATCHES_FROM)
 cimg_mk_var(CIMG_PATCHES _cimg_patches)
 set(CIMG_URL "https://raw.githubusercontent.com/dtschump/CImg/${CIMGVERSION}")
 
+# cimg_download(url dest [hint]): download url to dest, or fail with hint (default: the network or
+# -DBUILD_CIMG_PLUGINS=OFF)
 function(cimg_download url dest)
+  set(_hint "Check the network connection and configure again, or configure with -DBUILD_CIMG_PLUGINS=OFF.")
+  if(ARGC GREATER 2)
+    set(_hint "${ARGV2}")
+  endif()
   message(STATUS "Downloading ${url}")
   file(DOWNLOAD "${url}" "${dest}.tmp" STATUS _status TLS_VERIFY ON)
   list(GET _status 0 _code)
   if(NOT _code EQUAL 0)
     file(REMOVE "${dest}.tmp")
     list(GET _status 1 _msg)
-    message(FATAL_ERROR "Failed to download ${url}: ${_msg}\n"
-      "Check the network connection and configure again, or configure with "
-      "-DBUILD_CIMG_PLUGINS=OFF.")
+    message(FATAL_ERROR "Failed to download ${url}: ${_msg}\n${_hint}")
   endif()
   file(RENAME "${dest}.tmp" "${dest}")
 endfunction()
@@ -64,7 +68,8 @@ endfunction()
 # in this order, whatever the FFT (CImg.h is the same for every FFT). Each
 # runs as "sh <script> <dir>/CImg.h", and fails if CImg.h does not have the expected code. They need
 # a POSIX sh, awk, head, tr and wc (Linux, macOS, MSYS2; with MSVC, e.g. Git for Windows' sh.exe in the PATH,
-# or -DCIMG_PATCH_SH=<path>).
+# or -DCIMG_PATCH_SH=<path>). With FFT=pocketfft (the default), sh is needed at every configure,
+# not only when CImg.h is downloaded: POCKETFFT_PATCHES are applied each time (below).
 separate_arguments(_cimg_applied_patches UNIX_COMMAND "${_cimg_patches}")
 foreach(_script IN LISTS _cimg_applied_patches)
   if(NOT _script MATCHES "^patches/[A-Za-z0-9_.-]+\\.sh$" OR NOT EXISTS "${CIMG_DIR}/${_script}")
@@ -158,15 +163,27 @@ if(CIMG_FFT STREQUAL "pocketfft")
   cimg_mk_var(POCKETFFTCOMMIT _pocketfft_commit)
   cimg_mk_var(POCKETFFT_SHA256 _pocketfft_sha256)
   cimg_mk_var(POCKETFFT_PATCHES _pocketfft_patches)
-  # The unpatched header: CIMG_POCKETFFT if given (e.g. for an offline build; downloaded there if
-  # missing), else one downloaded into ${CMAKE_CURRENT_BINARY_DIR}/pocketfft (not an include
-  # directory: it isn't patched). Each is checked against POCKETFFT_SHA256.
+  if(NOT _pocketfft_patches)
+    # an empty list would build the unpatched header, with its thread_local variables (#449)
+    message(FATAL_ERROR "Could not read POCKETFFT_PATCHES from ${CIMG_DIR}/CImgVersion.mk")
+  endif()
+  # The unpatched header: CIMG_POCKETFFT if given (downloaded there if missing), else
+  # CImg/pocketfft_hdronly.h.orig, cached in the source tree as CImg.h (not tracked by git), so that
+  # every build directory of the tree configures offline once it exists. Each is checked against
+  # POCKETFFT_SHA256. A source tree from before POCKETFFT_PATCHES has the unpatched header as
+  # CImg/pocketfft_hdronly.h: it seeds the cache.
   set(CIMG_POCKETFFT "" CACHE FILEPATH "pocketfft_hdronly.h (at CImg/CImgVersion.mk's POCKETFFTCOMMIT, unpatched), downloaded there if missing")
   set(_pocketfft "${CIMG_DIR}/pocketfft_hdronly.h")
   if(CIMG_POCKETFFT)
     set(_pocketfft_src "${CIMG_POCKETFFT}")
   else()
-    set(_pocketfft_src "${CMAKE_CURRENT_BINARY_DIR}/pocketfft/pocketfft_hdronly.h")
+    set(_pocketfft_src "${CIMG_DIR}/pocketfft_hdronly.h.orig")
+    if(NOT EXISTS "${_pocketfft_src}" AND EXISTS "${_pocketfft}")
+      file(SHA256 "${_pocketfft}" _sum)
+      if(_sum STREQUAL _pocketfft_sha256)
+        configure_file("${_pocketfft}" "${_pocketfft_src}" COPYONLY)
+      endif()
+    endif()
   endif()
   set(_sum "")
   if(EXISTS "${_pocketfft_src}")
@@ -178,7 +195,8 @@ if(CIMG_FFT STREQUAL "pocketfft")
   endif()
   if(NOT _sum STREQUAL _pocketfft_sha256)
     set(_url "https://raw.githubusercontent.com/mreineck/pocketfft/${_pocketfft_commit}/pocketfft_hdronly.h")
-    cimg_download("${_url}" "${_pocketfft_src}")
+    cimg_download("${_url}" "${_pocketfft_src}"
+      "Check the network connection and configure again, or download it and configure with -DCIMG_POCKETFFT=<path> (or -DFFT=pow2).")
     file(SHA256 "${_pocketfft_src}" _sum)
     if(NOT _sum STREQUAL _pocketfft_sha256)
       file(REMOVE "${_pocketfft_src}")

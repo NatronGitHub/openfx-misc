@@ -30,8 +30,9 @@ else
 fi
 
 # CImg.ofx is included on macOS too: its pocketfft thread pool has no thread-local variable since
-# CImg/patches/pocketfft-no-thread-local.sh (#449, https://github.com/NatronGitHub/openfx-misc/issues/449),
-# so this is also its regression test, on macOS and Linux.
+# CImg/patches/pocketfft-no-thread-local.sh, so this is also the regression test of #449
+# (https://github.com/NatronGitHub/openfx-misc/issues/449) on macOS. (On Linux, CImg.ofx was
+# already unloaded: thread-local variables don't pin a binary there.)
 binaries=()
 while IFS= read -r f; do
     binaries+=("$f" "$f")

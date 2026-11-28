@@ -59,7 +59,8 @@ if [ -z "$names" ]; then
     echo "ERROR: could not list patches/cimg-*.sh and patches/pocketfft-*.sh in $repo at $sha"
     exit 1
 fi
-ours=$(cd CImg/patches && ls cimg-*.sh pocketfft-*.sh 2>/dev/null | sort)
+# (no pocketfft-*.sh, e.g. once fixed upstream, is not an error: ls fails, set -e must not stop here)
+ours=$(cd CImg/patches && { ls cimg-*.sh pocketfft-*.sh 2>/dev/null || true; } | sort)
 if [ "$names" != "$ours" ]; then
     echo "DRIFT: the CImg patch scripts differ:"
     diff <(echo "$ours") <(echo "$names") | sed 's/^</  only in openfx-misc CImg\/patches:/; s/^>/  only in openfx-gmic patches:/' | grep only || true
