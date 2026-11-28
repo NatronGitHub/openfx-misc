@@ -3,7 +3,8 @@ name: Continuous Integration tests
 # Every change gets up to three CMake builds (Linux, Windows, then macOS) of the
 # release configuration (with the Test bundle), each installed and followed by a
 # plugin load test of the install tree. The Linux build is also followed by an
-# unload test (.github/tools/unloadtest.sh), a headless render test (.github/tools/rendertest.sh, with openfx's hostDemo,
+# unload test (.github/tools/unloadtest.sh), a headless render test
+# (.github/tools/rendertest.sh, with openfx's hostDemo,
 # built with -DOFX_BUILD_HOSTDEMO=ON) and a smoke test that renders every plug-in
 # (.github/tools/smoketest.sh), then again in an OFX 1.4 host (smoketest.sh
 # --ofx14) and in an OFX 1.1 host (--ofx11); nightly.yml runs the first two on macOS too. Windows renders

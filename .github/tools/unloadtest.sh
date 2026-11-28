@@ -50,5 +50,5 @@ if [ ${#binaries[@]} -eq 0 ]; then
 fi
 status=0
 "$unloadtest" "${binaries[@]}" || status=$?
-echo "unloadtest.sh: $(( ${#binaries[@]} / 2 )) binaries checked (each loaded twice), $skipped skipped"
+echo "unloadtest.sh: $(( ${#binaries[@]} / 2 )) binaries checked (each twice), $skipped skipped"
 exit $status

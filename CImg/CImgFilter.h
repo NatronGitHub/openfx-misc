@@ -107,10 +107,11 @@ typedef float cimgpixfloat_t;
 
 #define CIMG_ABORTABLE // use abortable versions of CImg functions
 
-// Makes effect the one whose abort() the CImg abort test (cimg_abort_test, gImageEffectAbort()) and
-// cimgRenderAborted() call on the calling thread, until the scope ends (also on an exception), which
-// restores the enclosing scope's effect. Construct it on the thread that runs the render action, as a
-// local variable: OpenMP worker threads see no effect (and don't call abort()).
+// Makes effect the one whose abort() the CImg abort test (cimg_abort_test, gImageEffectAbort())
+// and cimgRenderAborted() call on the calling thread, until the scope ends (also on an
+// exception), which restores the enclosing scope's effect. Construct it on the thread that runs
+// the render action, as a local variable: OpenMP worker threads see no effect (and don't call
+// abort()).
 // Not a thread_local variable: macOS never unloads a binary that has one (openfx #385).
 class CImgAbortScope
 {
