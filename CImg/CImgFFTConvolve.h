@@ -33,9 +33,10 @@
 
 // -Dcimg_use_pocketfft (CMakeLists.txt): CImg >= 4.0.8 then includes
 // pocketfft_hdronly.h (include guard POCKETFFT_HDRONLY_H), unless cimg_use_fftw3 is also defined
-// (FFTW wins). An older CImg.h (e.g. a stale 4.0.7 one) would silently use CImg's own power-of-two FFT: fail instead.
+// (FFTW wins). An older CImg.h (e.g. a stale 4.0.7 one) would silently use CImg's own
+// power-of-two FFT: fail instead.
 #if defined(cimg_use_pocketfft) && !defined(cimg_use_fftw3) && !defined(POCKETFFT_HDRONLY_H)
-#error "CImg.h does not support cimg_use_pocketfft (CImg < 4.0.8?): delete CImg/CImg.h and configure again"
+#error "CImg.h does not support cimg_use_pocketfft (CImg < 4.0.8?): delete CImg/CImg.h, configure again"
 #endif
 
 #if defined(cimg_use_fftw3) && !defined(cimg_use_fftw3_singlethread)

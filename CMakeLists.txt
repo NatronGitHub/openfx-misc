@@ -306,10 +306,11 @@ if(BUILD_SHADERTOY)
   # one plug-in: the target is Shadertoy in both modes (Shadertoy.ofx.bundle, or
   # net.sf.openfx.Shadertoy.ofx.bundle with OFX_PLUGIN_BUNDLES=SEPARATE); NO_DEPLOY: the OSMesa
   # licences are added below, before ofx_deploy_bundle
+  # every Shadertoy/*.cpp (Shadertoy, ShadertoyParse, ShadertoyRenderGL, ShadertoyRenderMesa)
+  file(GLOB _shadertoy_sources "${PROJECT_SOURCE_DIR}/Shadertoy/*.cpp")
   ofx_plugin_bundle_group(Shadertoy COMBINED_INFO_PLIST Shadertoy/Info.plist NO_DEPLOY
     PLUGIN Shadertoy ID net.sf.openfx.Shadertoy
-      SOURCES Shadertoy/Shadertoy.cpp Shadertoy/ShadertoyParse.cpp
-              Shadertoy/ShadertoyRenderGL.cpp Shadertoy/ShadertoyRenderMesa.cpp
+      SOURCES ${_shadertoy_sources}
       RESOURCES Shadertoy/net.sf.openfx.Shadertoy.png Shadertoy/net.sf.openfx.Shadertoy.svg
                 Shadertoy/presets) # with its contents
   supportext_add_sources(Shadertoy COMPONENTS THREADS)
