@@ -1157,6 +1157,11 @@ tests=(
     "Card3D prefilter tile|net.sf.openfx.Card3D|filter|float|nonconst+tile||-i Source=checker:3 cardUniformScale=0.4 cardRotate=0,25,10 prefilter=1 --frames 0 --window 300,220,420,330"
     "Transform prefilter rotate scale tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.25,0.6 rotate=45 filter=Cubic prefilter=1 --frames 0 --window 280,220,420,330"
     "CornerPin prefilter perspective tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=300,200 to2=420,180 to3=460,330 to4=330,300 filter=Lanczos4 prefilter=1 --frames 0 --window 320,210,440,300"
+    # Regression (SupportExt #257, fixed in #261): a transform that can't be computed renders black:
+    # CornerPin with collinear "to" points (before: every pixel sampled the source at the origin, at
+    # its black edge, which gave mean=0.0625,0.125,0.188,0.25 here)
+    # https://github.com/NatronGitHub/openfx-supportext/pull/261
+    "CornerPin collinear to points|net.sf.openfx.CornerPinPlugin|filter|float|mean=0,0,0,0+range=0,0||-i Source=solid:0.25,0.5,0.75,1 to1=100,100 to2=200,100 to3=300,100 to4=400,100 --frames 0"
     "DirBlur prefilter tile|net.sf.openfx.DirBlur|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=20 prefilter=1 --frames 0 --window 280,220,420,330"
     "Transform prefilter motion blur tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 -s scale@0=0.3,0.3 -s scale@1=0.2,0.2 -s rotate@0=0 -s rotate@1=10 motionBlur=1 prefilter=1 --frames 0 --window 280,220,420,330"
     "Transform Lanczos6 edge tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:5 translate=3,2.5 rotate=10 filter=Lanczos6 --frames 0 --window 0,0,120,90"
@@ -1193,6 +1198,25 @@ tests=(
     "Merge 2 Alpha-only A disconnected B R off|net.sf.openfx.MergePlugin|filter|float|notidentity+comps=Alpha+mean=0||-m 2 -i A=none -i Source=solid:0.3,0.3,0.3,0.6#alpha BChannelsR=0 -i Mask=none --frames 0"
     "Merge Alpha-only A disconnected B R off|net.sf.openfx.MergePlugin|filter|float|identity+comps=Alpha+mean=0.6||-i A=none -i Source=solid:0.3,0.3,0.3,0.6#alpha BChannelsR=0 -i Mask=none --frames 0"
     "Merge Alpha-only B R off|net.sf.openfx.MergePlugin|filter|float|notidentity+comps=Alpha+mean=0.8||-i A=solid:0.4,0.4,0.4,0.5#alpha -i Source=solid:0.3,0.3,0.3,0.6#alpha BChannelsR=0 -i Mask=none --frames 0"
+    # Regression (SupportExt #253, fixed in #267): an HSL mode on Alpha-only images gives the alpha
+    # union a + b - ab (before: the colour formula, a + b - 2ab, here 0.498 in byte, 0.5 in float)
+    # https://github.com/NatronGitHub/openfx-supportext/pull/267
+    "Merge hue Alpha-only|net.sf.openfx.MergePlugin|filter|*|notidentity+comps=Alpha+mean=0.8||-i A=solid:0.4,0.4,0.4,0.5#alpha -i Source=solid:0.3,0.3,0.3,0.6#alpha operation=hue -i Mask=none --frames 0"
+    # Regression (SupportExt #254, fixed in #267): 8-bit merge results are rounded to nearest, not
+    # truncated. Roto merges its 8-bit pixels with the integer merge functions (Merge itself merges
+    # in float): black at alpha 0.5 (128) over opaque grey 0.5 (128) is 128 * 127/255 = 63.75, so 64
+    # (0.251; before: 63, 0.247)
+    # https://github.com/NatronGitHub/openfx-supportext/pull/267
+    "Roto byte rounding|net.sf.openfx.RotoPlugin|general|byte|tol=0.001+mean=0.251,0.251,0.251,1||-i Source=solid:0.5,0.5,0.5,1 -i Roto=solid:0,0,0,0.5 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0"
+    # Regression (SupportExt #254, fixed in #262): an 8-bit merge result above 255 is clamped:
+    # unpremultiplied white at alpha 0.5 over white is 255 + 127 = 382, so 255 (before: it wrapped
+    # to 126, 0.494)
+    # https://github.com/NatronGitHub/openfx-supportext/pull/262
+    "Roto byte clamp|net.sf.openfx.RotoPlugin|general|byte|tol=0.001+mean=1,1,1,1||-i Source=solid:1,1,1,1 -i Roto=solid:1,1,1,0.5 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0"
+    # Regression (SupportExt #255, fixed in #267): Dissolve's unmasked 8-bit blend is rounded as the
+    # masked one: black to white at 0.5 is 127.5, so 128 (0.502; before: 127, 0.498)
+    # https://github.com/NatronGitHub/openfx-supportext/pull/267
+    "Dissolve byte rounding|net.sf.openfx.DissolvePlugin|general|byte|tol=0.001+mean=0.502,0.502,0.502,1||-i 0=solid:0,0,0,1 -i 1=solid:1,1,1,1 -i Mask=none which=0.5 --frames 0"
     "Merge alpha masking multiply|net.sf.openfx.MergePlugin|filter|float|mean=0.43,0.43,0.43,0.8||-i A=solid:0.4,0.4,0.4,0.5 -i Source=solid:0.3,0.3,0.3,0.6 operation=multiply screenAlpha=1 -i Mask=none --frames 0"
     "Merge 2 alpha masking multiply|net.sf.openfx.MergePlugin|filter|float|mean=0.12,0.12,0.12,0.8||-m 2 -i A=solid:0.4,0.4,0.4,0.5 -i Source=solid:0.3,0.3,0.3,0.6 operation=multiply screenAlpha=1 -i Mask=none --frames 0"
     "Merge 1 alpha masking multiply|net.sf.openfx.MergePlugin|filter|float|mean=0.12,0.12,0.12,0.8||-m 1 -i A=solid:0.4,0.4,0.4,0.5 -i Source=solid:0.3,0.3,0.3,0.6 operation=multiply screenAlpha=1 -i Mask=none --frames 0"
@@ -1985,6 +2009,11 @@ tests=(
     # pattern whose blue follows iTime; TestOpenGL draws its red rectangle over the scaled Source.
     "Shadertoy OpenGL|net.sf.openfx.Shadertoy|general|*|mean=0.511,0.505,0.5,1+framesdiffer||--gpu=opengl -i iChannel0=ramp"
     "TestOpenGL OpenGL|net.sf.openfx.TestOpenGL|filter|*|mean=0.489,0.443,0.443,0.537+changed:Source||--gpu=opengl -i Source=ramp"
+    # Functional (openfx #387): the same with an RGB input, which hostDemo --gpu=opengl gives as an
+    # RGB texture: the same RGB, and an opaque alpha
+    # https://github.com/NatronGitHub/openfx/pull/387
+    "Shadertoy OpenGL RGB input|net.sf.openfx.Shadertoy|general|*|mean=0.511,0.505,0.5,1||--gpu=opengl -i iChannel0=ramp#rgb"
+    "TestOpenGL OpenGL RGB input|net.sf.openfx.TestOpenGL|filter|*|mean=0.489,0.443,0.443,1||--gpu=opengl -i Source=ramp#rgb"
 )
 
 n=0 failed=() xfailed=() skipped=()
