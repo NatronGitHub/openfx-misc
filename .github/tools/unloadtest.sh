@@ -29,26 +29,18 @@ else
     "${CXX:-c++}" -std=c++11 -Wall -Iopenfx/include openfx/Support/tests/PluginUnloadTest.cpp -o "$unloadtest" $libs
 fi
 
-binaries=() skipped=0
+# CImg.ofx is included on macOS too: its pocketfft thread pool has no thread-local variable since
+# CImg/patches/pocketfft-no-thread-local.sh (#449, https://github.com/NatronGitHub/openfx-misc/issues/449),
+# so this is also its regression test, on macOS and Linux.
+binaries=()
 while IFS= read -r f; do
-    # TODO(#449, https://github.com/NatronGitHub/openfx-misc/issues/449): remove this exemption once
-    # openfx-gmic's pocketfft thread_local patch is copied in (openfx-gmic owns the shared CImg and
-    # pocketfft pins and patches)
-    if [ "$arch" = MacOS ] && [ "${f##*/}" = CImg.ofx ]; then
-        echo "SKIPPED: $f on macOS, until openfx-gmic's pocketfft thread_local patch is copied in:"
-        echo "  pocketfft's multithreading has thread_local variables (num_threads_, thread_id_ in"
-        echo "  pocketfft_hdronly.h), and macOS never unloads a binary that has one (#449,"
-        echo "  https://github.com/NatronGitHub/openfx-misc/issues/449)"
-        skipped=$((skipped+1))
-        continue
-    fi
     binaries+=("$f" "$f")
 done < <(ofx_binaries "$arch" "$@")
 if [ ${#binaries[@]} -eq 0 ]; then
-    echo "no *.ofx.bundle/Contents/$arch/*.ofx found (or all skipped: $skipped)"
+    echo "no *.ofx.bundle/Contents/$arch/*.ofx found"
     exit 1
 fi
 status=0
 "$unloadtest" "${binaries[@]}" || status=$?
-echo "unloadtest.sh: $(( ${#binaries[@]} / 2 )) binaries checked (each twice), $skipped skipped"
+echo "unloadtest.sh: $(( ${#binaries[@]} / 2 )) binaries checked (each twice)"
 exit $status

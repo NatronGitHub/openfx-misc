@@ -150,27 +150,71 @@ endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CIMG_VERSION_STAMP}")
 
 # pocketfft (FFT=pocketfft): CImg/pocketfft_hdronly.h (next to CImg.h, which includes it when
-# cimg_use_pocketfft is defined and cimg_use_fftw3 is not), at POCKETFFTCOMMIT and checked against
-# POCKETFFT_SHA256 (CImgVersion.mk), and
-# its licence (BSD-3-Clause, which asks for its notice in binary distributions), from the header's
-# first comment, for the bundle's Resources.
+# cimg_use_pocketfft is defined and cimg_use_fftw3 is not), at POCKETFFTCOMMIT, checked against
+# POCKETFFT_SHA256 and patched by POCKETFFT_PATCHES (CImgVersion.mk), as openfx-gmic's
+# CMakeLists.txt does, and its licence (BSD-3-Clause, which asks for its notice in binary
+# distributions), from the header's first comment, for the bundle's Resources.
 if(CIMG_FFT STREQUAL "pocketfft")
   cimg_mk_var(POCKETFFTCOMMIT _pocketfft_commit)
   cimg_mk_var(POCKETFFT_SHA256 _pocketfft_sha256)
+  cimg_mk_var(POCKETFFT_PATCHES _pocketfft_patches)
+  # The unpatched header: CIMG_POCKETFFT if given (e.g. for an offline build; downloaded there if
+  # missing), else one downloaded into ${CMAKE_CURRENT_BINARY_DIR}/pocketfft (not an include
+  # directory: it isn't patched). Each is checked against POCKETFFT_SHA256.
+  set(CIMG_POCKETFFT "" CACHE FILEPATH "pocketfft_hdronly.h (at CImg/CImgVersion.mk's POCKETFFTCOMMIT, unpatched), downloaded there if missing")
   set(_pocketfft "${CIMG_DIR}/pocketfft_hdronly.h")
+  if(CIMG_POCKETFFT)
+    set(_pocketfft_src "${CIMG_POCKETFFT}")
+  else()
+    set(_pocketfft_src "${CMAKE_CURRENT_BINARY_DIR}/pocketfft/pocketfft_hdronly.h")
+  endif()
   set(_sum "")
-  if(EXISTS "${_pocketfft}")
-    file(SHA256 "${_pocketfft}" _sum)
+  if(EXISTS "${_pocketfft_src}")
+    file(SHA256 "${_pocketfft_src}" _sum)
+    if(NOT _sum STREQUAL _pocketfft_sha256 AND CIMG_POCKETFFT)
+      message(FATAL_ERROR "${_pocketfft_src}: checksum mismatch (got ${_sum}, expected "
+        "POCKETFFT_SHA256=${_pocketfft_sha256}, CImg/CImgVersion.mk): remove it")
+    endif()
   endif()
   if(NOT _sum STREQUAL _pocketfft_sha256)
     set(_url "https://raw.githubusercontent.com/mreineck/pocketfft/${_pocketfft_commit}/pocketfft_hdronly.h")
-    cimg_download("${_url}" "${_pocketfft}")
-    file(SHA256 "${_pocketfft}" _sum)
+    cimg_download("${_url}" "${_pocketfft_src}")
+    file(SHA256 "${_pocketfft_src}" _sum)
     if(NOT _sum STREQUAL _pocketfft_sha256)
-      file(REMOVE "${_pocketfft}")
+      file(REMOVE "${_pocketfft_src}")
       message(FATAL_ERROR "checksum mismatch for ${_url} (got ${_sum})")
     endif()
   endif()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_pocketfft_src}")
+  # The local patches (POCKETFFT_PATCHES, as CIMG_PATCHES above), applied to a copy of the
+  # unpatched header at each configure (a fraction of a second): any change of the list or of a
+  # script (both configure dependencies) gives a newly patched header, with no stamp to go stale.
+  # configure_file only writes CImg/pocketfft_hdronly.h when the result changed. Each script runs
+  # as "sh <script> pocketfft_hdronly.h" in the directory of the copy, as in openfx-gmic.
+  find_program(CIMG_PATCH_SH sh)
+  if(NOT CIMG_PATCH_SH)
+    message(FATAL_ERROR "sh not found: it is needed to apply POCKETFFT_PATCHES to pocketfft_hdronly.h: "
+      "put a POSIX sh in the PATH, or configure with -DCIMG_PATCH_SH=<path to sh>")
+  endif()
+  set(_pocketfft_patch_dir "${CMAKE_CURRENT_BINARY_DIR}/pocketfft/patched")
+  file(REMOVE_RECURSE "${_pocketfft_patch_dir}")
+  file(MAKE_DIRECTORY "${_pocketfft_patch_dir}")
+  configure_file("${_pocketfft_src}" "${_pocketfft_patch_dir}/pocketfft_hdronly.h" COPYONLY)
+  separate_arguments(_pocketfft_applied_patches UNIX_COMMAND "${_pocketfft_patches}")
+  foreach(_script IN LISTS _pocketfft_applied_patches)
+    if(NOT _script MATCHES "^patches/[A-Za-z0-9_.-]+\\.sh$" OR NOT EXISTS "${CIMG_DIR}/${_script}")
+      message(FATAL_ERROR "${CIMG_DIR}/CImgVersion.mk: POCKETFFT_PATCHES lists '${_script}', not an existing patches/<name>.sh")
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CIMG_DIR}/${_script}")
+    execute_process(COMMAND "${CIMG_PATCH_SH}" "${CIMG_DIR}/${_script}" pocketfft_hdronly.h
+      WORKING_DIRECTORY "${_pocketfft_patch_dir}" RESULT_VARIABLE _r)
+    if(NOT _r EQUAL 0)
+      file(REMOVE_RECURSE "${_pocketfft_patch_dir}")
+      message(FATAL_ERROR "CImg/${_script} failed on pocketfft_hdronly.h (POCKETFFTCOMMIT ${_pocketfft_commit})")
+    endif()
+  endforeach()
+  configure_file("${_pocketfft_patch_dir}/pocketfft_hdronly.h" "${_pocketfft}" COPYONLY)
+  file(REMOVE_RECURSE "${_pocketfft_patch_dir}")
   file(READ "${_pocketfft}" _text)
   string(FIND "${_text}" "\n*/\n" _end)
   string(SUBSTRING "${_text}" 0 3 _begin)
