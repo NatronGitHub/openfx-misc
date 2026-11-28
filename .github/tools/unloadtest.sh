@@ -30,7 +30,16 @@ else
 fi
 
 binaries=()
-while IFS= read -r f; do binaries+=("$f" "$f"); done < <(ofx_binaries "$arch" "$@")
+while IFS= read -r f; do
+    # TODO: remove this exemption when CImg/ gets the pocketfft patch (written first in
+    # openfx-gmic, which owns the shared CImg and pocketfft pins and patches, then copied here)
+    if [ "$arch" = MacOS ] && [ "${f##*/}" = CImg.ofx ]; then
+        echo "$f: not checked on macOS: pocketfft's multithreading has thread_local variables (num_threads_,"
+        echo "  thread_id_ in pocketfft_hdronly.h), so macOS never unloads it; a pocketfft patch is coming"
+        continue
+    fi
+    binaries+=("$f" "$f")
+done < <(ofx_binaries "$arch" "$@")
 if [ ${#binaries[@]} -eq 0 ]; then
     echo "no *.ofx.bundle/Contents/$arch/*.ofx found"
     exit 1
