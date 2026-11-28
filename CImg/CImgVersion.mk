@@ -66,6 +66,10 @@ CIMG_SHA256=adf13c3e991f6812c2db484ff07aa614421830117924590d3def10e8ac6a485b
 #   render with FFT=fftw3; GreycLab/CImg#500). Changes nothing in CImg.h's other code.
 # - cimg-msvc-snprintf.sh: with MSVC, cimg_snprintf() called the CRT's _vsnprintf, which leaves
 #   no '\0' when it truncates (buffer overread, crash; GreycLab/CImg#507). MSVC builds only.
+# - cimg-run-realloc.sh: a fill or eval expression whose run() re-allocates G'MIC's image list
+#   fails with an error instead of using the freed image (NatronGitHub/openfx-gmic#243,
+#   GreycLab/gmic#231). Both of its parts are inside '#ifdef cimg_mp_func_run', which only G'MIC
+#   defines: it changes nothing in openfx-misc's build (applied to keep CImg.h as openfx-gmic's).
 # CImg 4.0.8 has the fixes of the other scripts that 4.0.7 needed (removed in openfx-gmic#98): the
 # math parser's macro overread (GreycLab/CImg#496), i()/j()/I()/J() out of bounds
 # (GreycLab/CImg#498), the NaN eigenvectors of symmetric_eigen() (GreycLab/gmic#221), FFTW's
@@ -73,8 +77,8 @@ CIMG_SHA256=adf13c3e991f6812c2db484ff07aa614421830117924590d3def10e8ac6a485b
 # and pocketfft itself (cimg_use_pocketfft, GreycLab/CImg#497).
 # cmake/OFXMiscCImg.cmake reads these variables: keep each on one line, as a plain "NAME=value"
 # assignment.
-CIMG_PATCHES_FROM=d3c0c802628c47378c72c519088746a4421457d4
-CIMG_PATCHES=patches/cimg-omp-rand.sh patches/cimg-vvar2.sh patches/cimg-vargkth2.sh patches/cimg-log1p-peephole.sh patches/cimg-abs-peephole.sh patches/cimg-fusion-guards.sh patches/cimg-vector-assign.sh patches/cimg-same-reuse.sh patches/cimg-hypot-layout.sh patches/cimg-fftw-no-cleanup-at-unload.sh patches/cimg-msvc-snprintf.sh
+CIMG_PATCHES_FROM=2174b06431eca98aa9f100bac039d54a43fe8da8
+CIMG_PATCHES=patches/cimg-omp-rand.sh patches/cimg-vvar2.sh patches/cimg-vargkth2.sh patches/cimg-log1p-peephole.sh patches/cimg-abs-peephole.sh patches/cimg-fusion-guards.sh patches/cimg-vector-assign.sh patches/cimg-same-reuse.sh patches/cimg-hypot-layout.sh patches/cimg-fftw-no-cleanup-at-unload.sh patches/cimg-msvc-snprintf.sh patches/cimg-run-realloc.sh
 
 # pocketfft (FFT=pocketfft), C++ header-only version, at a pinned commit of its 'cpp' branch: the
 # same commit and checksum as openfx-gmic's gmic_sources.txt (or its Makefile, before
