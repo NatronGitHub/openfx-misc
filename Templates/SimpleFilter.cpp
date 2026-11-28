@@ -32,6 +32,7 @@
 #include "ofxsMaskMix.h"
 #include "ofxsCoords.h"
 #include "ofxsMacros.h"
+#include "ofxsThreadSuite.h" // ofxsThreadSuiteCheck
 
 using namespace OFX;
 
@@ -300,7 +301,6 @@ public:
         , _processA(NULL)
         , _premult(NULL)
         , _premultChannel(NULL)
-        , _mix(NULL)
     {
         _dstClip = fetchClip(kOfxImageEffectOutputClipName);
         assert( _dstClip && (_dstClip->getPixelComponents() == ePixelComponentRGB ||
@@ -317,8 +317,6 @@ public:
         _premult = fetchBooleanParam(kParamPremult);
         _premultChannel = fetchChoiceParam(kParamPremultChannel);
         assert(_premult && _premultChannel);
-        _mix = fetchDoubleParam(kParamMix);
-        assert(_mix);
 
         _processR = fetchBooleanParam(kParamProcessR);
         _processG = fetchBooleanParam(kParamProcessG);
@@ -355,7 +353,6 @@ private:
     BooleanParam* _processA;
     BooleanParam* _premult;
     ChoiceParam* _premultChannel;
-    DoubleParam* _mix;
 };
 
 
@@ -410,8 +407,6 @@ SimpleFilterPlugin::setupAndProcess(SimpleFilterProcessorBase &processor,
     int premultChannel;
     _premult->getValueAtTime(time, premult);
     _premultChannel->getValueAtTime(time, premultChannel);
-    double mix;
-    _mix->getValueAtTime(time, mix);
 
     bool processR, processG, processB, processA;
     _processR->getValueAtTime(time, processR);
@@ -419,7 +414,7 @@ SimpleFilterPlugin::setupAndProcess(SimpleFilterProcessorBase &processor,
     _processB->getValueAtTime(time, processB);
     _processA->getValueAtTime(time, processA);
 
-    processor.setValues(premult, premultChannel, mix,
+    processor.setValues(premult, premultChannel,
                         processR, processG, processB, processA);
     processor.process();
 } // SimpleFilterPlugin::setupAndProcess
@@ -499,15 +494,6 @@ SimpleFilterPlugin::isIdentity(const IsIdentityArguments &args,
 {
     //std::cout << "isIdentity!\n";
     const double time = args.time;
-    double mix;
-
-    _mix->getValueAtTime(time, mix);
-
-    if (mix == 0. /*|| (!processR && !processG && !processB && !processA)*/) {
-        identityClip = _srcClip;
-
-        return true;
-    }
 
     {
         bool processR;

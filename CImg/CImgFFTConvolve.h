@@ -31,12 +31,12 @@
 
 #include "CImgFilter.h" // CImg.h, cimgpix_t
 
-// -Dcimg_use_pocketfft (CImgFFT.mk, CMakeLists.txt): CImg >= 4.0.8 then includes
+// -Dcimg_use_pocketfft (CMakeLists.txt): CImg >= 4.0.8 then includes
 // pocketfft_hdronly.h (include guard POCKETFFT_HDRONLY_H), unless cimg_use_fftw3 is also defined
-// (FFTW wins). An older CImg.h (e.g. a stale 4.0.7 one, used by a standalone build of a
-// subdirectory) would silently use CImg's own power-of-two FFT: fail instead.
+// (FFTW wins). An older CImg.h (e.g. a stale 4.0.7 one) would silently use CImg's own
+// power-of-two FFT: fail instead.
 #if defined(cimg_use_pocketfft) && !defined(cimg_use_fftw3) && !defined(POCKETFFT_HDRONLY_H)
-#error "CImg.h does not support cimg_use_pocketfft (CImg < 4.0.8?): run make -C CImg sources"
+#error "CImg.h does not support cimg_use_pocketfft (CImg < 4.0.8?): delete CImg/CImg.h, configure again"
 #endif
 
 #if defined(cimg_use_fftw3) && !defined(cimg_use_fftw3_singlethread)
@@ -50,7 +50,7 @@
 // global planner (MinGW builds link it statically: each binary has its own), which other plug-ins
 // of the host process use too, e.g. openfx-gmic's GMIC.ofx, whose CImg plans under another mutex
 // than ours (cimg::mutex(12) of our cimg_library namespace). fftw_make_planner_thread_safe() (FFTW
-// >= 3.3.5, in libfftw3_threads; checked by CMakeLists.txt and CImg/CImgFFT.mk) makes FFTW
+// >= 3.3.5, in libfftw3_threads; checked by CMakeLists.txt) makes FFTW
 // serialize the creation and destruction of plans process-wide, for all its users. Done once per
 // load of the binary (std::call_once), at load, before any render, as in openfx-gmic
 // (NatronGitHub/openfx-gmic#93). fftw_init_threads() was already called by CImg's static
