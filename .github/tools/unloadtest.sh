@@ -1,6 +1,7 @@
 #!/bin/bash
 # Plug-in unload test used by the CI: build openfx's plugin-unload-test
-# (openfx/Support/tests/PluginUnloadTest.cpp) and run it on every *.ofx.bundle binary found under
+# (openfx/Support/tests/regression/PluginUnloadTest.cpp, or openfx/Support/tests/PluginUnloadTest.cpp
+# in openfx before 68cb5a53) and run it on every *.ofx.bundle binary found under
 # the given directories (default: the current directory; e.g. a CMake install prefix), each one
 # twice: dlclose() must really unload it, and it must load again. Hosts that unload a plug-in and
 # load it again (e.g. to rescan the plug-ins) otherwise keep its old static state. On macOS, a binary with a thread-local variable
@@ -26,7 +27,9 @@ if [ -n "$UNLOADTEST" ]; then
 else
     unloadtest=$(mktemp "${TMPDIR:-/tmp}/plugin-unload-test.XXXXXX")
     trap 'rm -f "$unloadtest"' EXIT
-    "${CXX:-c++}" -std=c++11 -Wall -Iopenfx/include openfx/Support/tests/PluginUnloadTest.cpp -o "$unloadtest" $libs
+    src=openfx/Support/tests/regression/PluginUnloadTest.cpp
+    [ -f "$src" ] || src=openfx/Support/tests/PluginUnloadTest.cpp
+    "${CXX:-c++}" -std=c++11 -Wall -Iopenfx/include "$src" -o "$unloadtest" $libs
 fi
 
 # CImg.ofx is included on macOS too: its pocketfft thread pool has no thread-local variable since
