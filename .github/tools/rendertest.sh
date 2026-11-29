@@ -1180,15 +1180,13 @@ tests=(
     # https://github.com/NatronGitHub/openfx-supportext/pull/286): with Black Outside off, a tile of
     # the RoD whose source RoI misses the source rendered black instead of repeating the source edge
     # (the RoI now reaches the nearest edge of the source). Transform: a corner of the RoD (the
-    # bounding box of the rotated image) outside the image. CornerPin: the bottom half of the source
-    # pinned to a strong trapezoid, so the top half goes above it (the RoD is 0,0,675,353), and a
-    # tile at the left end of the RoD.
+    # bounding box of the rotated image) outside the image. The CornerPin case is in the loop after
+    # the table ("CornerPin perspective black outside 0 corner tile").
     "Transform prefilter Lanczos6 black outside tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=15 filter=Lanczos6 prefilter=1 black_outside=1 --frames 0 --window 0,0,300,250"
     "Transform prefilter Lanczos6 edge tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=15 filter=Lanczos6 prefilter=1 black_outside=0 --frames 0 --window 230,180,330,260"
     "Transform prefilter Lanczos6 edge RoD corner tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=15 filter=Lanczos6 prefilter=1 black_outside=0 --frames 0 --window 234,375,254,398"
     "CornerPin prefilter Lanczos6 black outside tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=250,200 to2=470,190 to3=460,380 to4=260,370 filter=Lanczos6 prefilter=1 black_outside=1 --frames 0 --window 0,0,300,250"
     "CornerPin prefilter Lanczos6 edge tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=250,200 to2=470,190 to3=460,380 to4=260,370 filter=Lanczos6 prefilter=1 black_outside=0 --frames 0 --window 230,180,330,260"
-    "CornerPin prefilter Lanczos6 edge far tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 from3=720,288 from4=0,288 to1=0,0 to2=720,0 to3=460,300 to4=260,300 filter=Lanczos6 prefilter=1 black_outside=0 --frames 0 --window 0,330,60,380"
     "CImgBlur scale 0.5|net.sf.cimg.CImgBlur|filter|float|mean=0.497,0.497,0.497,0.497||-i Source=checker:8 -i Mask=none size=5,5 expandRoD=0 --scale 0.5"
     # filter=2: Box (FIR). The default IIR filters have an infinite support, so
     # their tiles differ slightly (up to 0.003) from the full render.
@@ -2059,6 +2057,32 @@ tests=(
     "Shadertoy OpenGL RGB input|net.sf.openfx.Shadertoy|general|*|mean=0.511,0.505,0.5,1||--gpu=opengl -i iChannel0=ramp#rgb"
     "TestOpenGL OpenGL RGB input|net.sf.openfx.TestOpenGL|filter|*|mean=0.489,0.443,0.443,1||--gpu=opengl -i Source=ramp#rgb"
 )
+# Tiles against the full render (https://github.com/NatronGitHub/openfx-supportext/issues/281), next
+# to the Lanczos6 prefilter tiles above: Transform (rotated, RoD 234,174,486,402) and a perspective
+# CornerPin (the bottom half of the source pinned to a trapezoid, RoD 0,0,675,353), with Black
+# Outside off and on, an edge tile (across the left or right side of the RoD) and a corner tile
+# (across a corner of the RoD), outside the image, plain and masked at Mix 0.5 (the RoD is then the
+# whole frame, and the source under the tile is read too). Black Outside on: the plain tiles are
+# (nearly) black. Black Outside off: they repeat the image edge; before
+# https://github.com/NatronGitHub/openfx-supportext/pull/286 (#273), the plain tiles whose source RoI
+# missed the source were black (all but the Transform edge tile, which the Lanczos6 kernel reaches).
+# The plain Transform corner tile, Black Outside off, is "Transform prefilter Lanczos6 edge RoD
+# corner tile" in the table extended across the RoD corner (that one stays inside the RoD, and
+# keeps the regression's name); the CornerPin one replaces the table's former far tile.
+for _p in "Transform|TransformPlugin|TransformMaskedPlugin|scale=0.3,0.3 rotate=15|214,280,239,330|224,375,254,412" \
+          "CornerPin perspective|CornerPinPlugin|CornerPinMaskedPlugin|from3=720,288 from4=0,288 to1=0,0 to2=720,0 to3=460,300 to4=260,300|645,150,705,210|0,330,60,380"; do
+    IFS='|' read -r _name _plain _masked _params _edge _corner <<< "$_p"
+    for _bo in 0 1; do
+        for _tile in "edge $_edge" "corner $_corner"; do
+            _args="-i Source=checker:3 $_params filter=Lanczos6 prefilter=1 black_outside=$_bo --frames 0 --window ${_tile#* }"
+            _expect=nonconst+tile
+            [ $_bo = 0 ] || _expect=tile
+            tests+=("$_name black outside $_bo ${_tile%% *} tile|net.sf.openfx.$_plain|filter|float|$_expect||$_args"
+                    "$_name masked mix 0.5 black outside $_bo ${_tile%% *} tile|net.sf.openfx.$_masked|general|float|nonconst+tile||-i Mask=ramp mix=0.5 $_args")
+        done
+    done
+done
+unset _p _name _plain _masked _params _edge _corner _bo _tile _args _expect
 
 n=0 failed=() xfailed=() skipped=()
 for t in "${tests[@]}"; do
