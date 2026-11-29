@@ -91,7 +91,14 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamSize "size"
 #define kParamSizeLabel "Size"
-#define kParamSizeHint "Size (diameter) of the filter kernel, in pixel units (>=0). The standard deviation of the corresponding Gaussian is size/2.4. No filter is applied if size < 1.2. Negative values correspond to dilation, positive values to erosion. Both values should have the same sign."
+#define kParamSizeHint "Size (diameter) of the filter kernel, in canonical units (x is in pixels times the pixel aspect " \
+    "ratio). Positive values erode, negative values dilate. With the Gaussian and Quasi-Gaussian filters, the standard " \
+    "deviation of the Gaussian is |size|/2.4; with the Box, Triangle and Quadratic filters, the image is smoothed 1, 2 " \
+    "or 3 times by a box of width |size| in pixels (a width that is not an odd integer gives the two end pixels a " \
+    "partial weight). An axis is not smoothed when its |size| in pixels (x: divided by the pixel aspect ratio), after scaling " \
+    "to the render scale, is below 0.24 (Gaussian filters) or at most 1 (Box, Triangle, Quadratic). This is not a box " \
+    "erosion: a size here is not the same as in ErodeCImg. Both values should have the same sign: otherwise, y is not " \
+    "processed."
 #define kParamSizeDefault 0.
 
 #define kParamUniform "uniform"

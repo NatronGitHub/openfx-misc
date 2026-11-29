@@ -77,7 +77,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamSize "size"
 #define kParamSizeLabel "Size"
 #define kParamSizeHint "How far to erode (positive) or dilate (negative), in canonical units (x is in pixels " \
-    "times the pixel aspect ratio), for x and y. The structuring element is 2*|size|+1 pixels wide."
+    "times the pixel aspect ratio), for x and y. The structuring element is 2*|size|+1 pixels wide. Fractional sizes " \
+    "are not rounded: they change the weights (with Box, only those of the end pixels; see Filter)."
 #define kParamSizeDefault 1.
 
 #define kParamFilter "filter"

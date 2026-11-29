@@ -109,9 +109,11 @@ constexpr unsigned int kPluginVersionFractionalSize = 3;
 #define kParamSize "size"
 #define kParamSizeLabel "Size"
 #define kParamSizeHint "Size of the rectangular structuring element, in canonical units (x is in pixels times the pixel " \
-    "aspect ratio PAR). Each radius r is the size rounded half away from zero (x: divided by the PAR first), and the " \
-    "structuring element is 2*r+1 pixels wide; e.g. 1.5 with a PAR of 1.0667 is a radius of 1 in x, 2 in y. The radius is " \
-    "rounded after scaling to the render scale, so a small size is relatively stronger at a proxy scale."
+    "aspect ratio PAR). Each radius r is the size (x: divided by the PAR) rounded half away from zero, and the element " \
+    "is 2*r+1 pixels wide, so its width is always odd: W pixels is a size of (W-1)/2 (x: times the PAR), and a size " \
+    "strictly between -0.5 and 0.5 (x: times the PAR) leaves that axis unchanged. E.g. 1.5 with a PAR of 1.0667 is " \
+    "a radius of 1 in x and 2 in y. The radius is rounded after scaling to the render scale, so a small size is relatively " \
+    "stronger at a proxy scale."
 #define kParamSizeHintOld "Width/height of the rectangular structuring element is 2*size+1, in pixel units (>=0). " \
     "For a single fractional size s in canonical units (canonical x is pixel x times the pixel aspect ratio PAR), use " \
     "round(s/PAR) for x and round(s) for y: e.g. s = 1.5 with PAR = 1.0667 is (1, 2)."

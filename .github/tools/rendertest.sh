@@ -1346,6 +1346,8 @@ tests=(
     "CImgMedian defaults|net.sf.cimg.CImgMedian|filter|float|notidentity+changed:Source||-i Source=file:impulse.pfm -i Mask=none"
     "CImgMedian impulse|net.sf.cimg.CImgMedian|filter|float|mean=0,0,0,1||-i Source=file:impulse.pfm -i Mask=none size=0,1 --frames 0 --window 32,24,33,25"
     "CImgMedian size 0.4|net.sf.cimg.CImgMedian|filter|float|identity+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none size=0.4,0.4"
+    # 0.5 rounds up to a radius of 1 (no PAR): a 1x3 box removes the impulse at (32, 24)
+    "CImgMedian size 0.5 impulse|net.sf.cimg.CImgMedian|filter|float|mean=0,0,0,1||-i Source=file:impulse.pfm -i Mask=none size=0,0.5 --frames 0 --window 32,24,33,25"
     "CImgMedian tile|net.sf.cimg.CImgMedian|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=3,1 threshold=0.5 --frames 0 --window 100,100,300,250"
     # at render scale 0.5, the radii are the scaled sizes rounded half up (size 3,1: 2,1; ErodeCImg 2.5,-1.5:
     # 1,1 after the PAR); tiles must render as the full image
@@ -1356,6 +1358,8 @@ tests=(
     "CImgFilterErode defaults|net.sf.cimg.CImgFilterErode|filter|float|notidentity+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none"
     "CImgFilterErode size 0|net.sf.cimg.CImgFilterErode|filter|float|identity+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none size=0,0"
     "CImgFilterErode dilate impulse x|net.sf.cimg.CImgFilterErode|filter|float|tol=1e-4+mean=0.9375,0.9375,0.9375,1||-i Source=file:impulse.pfm -i Mask=none size=-1,-1 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 31,24,32,25"
+    # fractional sizes are not rounded: size -0.5 (box) is D = 2 in y, so the next pixel has the weight 0.5
+    "CImgFilterErode dilate impulse 0.5 y|net.sf.cimg.CImgFilterErode|filter|float|tol=1e-4+mean=0.5,0.5,0.5,1||-i Source=file:impulse.pfm -i Mask=none size=-0.5,-0.5 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 32,23,33,24"
     "CImgFilterErode tile|net.sf.cimg.CImgFilterErode|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=2.5,-1.5 filter=3 NatronOfxParamProcessR=1 --frames 0 --window 100,100,300,250"
     "CImgFilterErode scale 0.5 tile|net.sf.cimg.CImgFilterErode|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=3,1 filter=2 NatronOfxParamProcessR=1 --scale 0.5 --frames 0 --window 50,50,150,125"
     # FilterErodeCImg on values near the largest float (+-3.4e38; hostDemo rejects infinite inputs): the
@@ -1365,6 +1369,12 @@ tests=(
     "CImgFilterErode dilate huge|net.sf.cimg.CImgFilterErode|filter|float|tol=1e33+mean=3.4e38,0.5,0.5,1||-i Source=solid:3.4e38,0.5,0.5,1 -i Mask=none size=-0.5,-0.5 NatronOfxParamProcessR=1"
     # ErodeSmoothCImg (obsolete, hidden from the menus) still loads and renders
     "CImgErodeSmooth obsolete|net.sf.cimg.CImgErodeSmooth|filter|float|notidentity+changed:Source||-i Source=checker:8 -i Mask=none size=5,5"
+    # ErodeSmoothCImg leaves the impulse at (32, 24) unchanged with box widths of 1 or less (Quadratic, the
+    # default; x: 1/PAR) and with Gaussian sizes below 0.24 (Quasi-Gaussian; x: 0.23/PAR); with sizes of
+    # different signs, y is not processed: size 5,-5 does not dilate the impulse in y, so (32, 23) stays black
+    "CImgErodeSmooth size 1 quadratic|net.sf.cimg.CImgErodeSmooth|filter|float|tol=1e-4+mean=1,1,1,1||-i Source=file:impulse.pfm -i Mask=none size=1,1 --frames 0 --window 32,24,33,25"
+    "CImgErodeSmooth size 0.23 quasi-gaussian|net.sf.cimg.CImgErodeSmooth|filter|float|tol=1e-4+mean=1,1,1,1||-i Source=file:impulse.pfm -i Mask=none size=0.23,0.23 filter=0 --frames 0 --window 32,24,33,25"
+    "CImgErodeSmooth signs differ|net.sf.cimg.CImgErodeSmooth|filter|float|tol=1e-4+mean=0,0,0,1||-i Source=file:impulse.pfm -i Mask=none size=5,-5 filter=2 --frames 0 --window 32,23,33,24"
     # (no NaN or infinite input: hostDemo rejects non-finite solids and PFM files; the MedianCImg history
     # comment documents NaNs)
     "CImgMedian 2 defaults|net.sf.cimg.CImgMedian|filter|float|notidentity+changed:Source||-m 2 -i Source=file:impulse.pfm -i Mask=none"
