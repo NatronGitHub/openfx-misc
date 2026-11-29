@@ -331,8 +331,8 @@ MirrorPlugin::render(const RenderArguments &args)
     if (!_srcClip || !_dstClip) {
         throwSuiteStatusException(kOfxStatFailed);
     }
-    assert( kSupportsMultipleClipPARs   || _srcClip->getPixelAspectRatio() == _dstClip->getPixelAspectRatio() );
-    assert( kSupportsMultipleClipDepths || _srcClip->getPixelDepth()       == _dstClip->getPixelDepth() );
+    assert( kSupportsMultipleClipPARs   || !_srcClip->isConnected() || _srcClip->getPixelAspectRatio() == _dstClip->getPixelAspectRatio() );
+    assert( kSupportsMultipleClipDepths || !_srcClip->isConnected() || _srcClip->getPixelDepth()       == _dstClip->getPixelDepth() );
 
     // do the rendering
     auto_ptr<Image> dst( _dstClip->fetchImage(args.time) );
