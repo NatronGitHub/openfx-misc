@@ -201,7 +201,9 @@ of truth:
   `CIMG_PATCHES_FROM` records the openfx-gmic commit they come from. Fix or
   update a patch in openfx-gmic first, then copy it here.
 - The CMake configure downloads `CImg.h` at that commit, checks its SHA-256,
-  and applies the patches.
+  and applies the patches. `CImg.h` is the same for every `FFT`: CImg has
+  pocketfft support itself (`cimg_use_pocketfft`), and includes
+  `pocketfft_hdronly.h` from the `CImg` directory.
 - `CImg/patches/pocketfft-*.sh` are copies of openfx-gmic's
   `patches/pocketfft-*.sh` too, applied to `pocketfft_hdronly.h` in the order of
   its `POCKETFFT_PATCHES`, at each configure, on a copy of the downloaded header
