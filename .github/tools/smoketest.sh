@@ -73,8 +73,11 @@
 #   clip's label or hint, a parameter's label, hint or choice options) has a percent
 #   sign: a host may pass it to a printf-style function (issue #66). hostDemo does not
 #   report the plug-in description or the option hints: .github/tools/check-percent-strings.py
-#   checks those in the string literals of the sources. These failures have the context
-#   "strings", so that no XFAIL entry matches them;
+#   checks those in the string literals of the sources;
+# - in a debug build, the describe prints the plug-in-cache XML warning of openfx's Support
+#   library (validateXMLString(): a '<', '&' or control character in the plug-in's label,
+#   grouping, description or another descriptor string, issue #454). These failures and the
+#   percent sign ones have the context "strings", so that no XFAIL entry matches them;
 # - in the filter context, the Output clip does not support every component
 #   that the Source clip supports (the spec says that Output always has the
 #   components of Source there), or, in a filter-context render, the Output components
@@ -582,6 +585,15 @@ for line in open(os.path.join(work, "plugins.txt")):
     if percent:
         print("FAIL|%s|%s|strings|percent sign in describe-time strings (issue #66): %s"
               % (tag, pid, ", ".join(sorted(set(percent)))), file=sys.stderr)
+    # no plug-in-cache XML warning: in a debug build, openfx's Support library (validateXMLString())
+    # warns about a descriptor string (label, grouping, description...) with a '<', a '&' or a
+    # control character, which breaks the plug-in cache of older hosts (issue #454). It also checks
+    # every plug-in identifier of the binary, so a bad identifier fails every plug-in of its bundle.
+    log = text(os.path.join(d, "describe.log"))
+    w = log.find("may break the OFX plugin cache")
+    if w >= 0:
+        print("FAIL|%s|%s|strings|a descriptor string may break the OFX plugin cache: %s"
+              % (tag, pid, log[max(0, log.rfind("Warning:", 0, w)):][:400]), file=sys.stderr)
     # OPENGL: described with --opengl-describe; not rendered where it needs OpenGL
     gl_reason = opengl.get(pid)
     gl_only = False
