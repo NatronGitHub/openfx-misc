@@ -202,10 +202,14 @@ of truth:
   update a patch in openfx-gmic first, then copy it here.
 - The CMake configure downloads `CImg.h` at that commit, checks its SHA-256,
   and applies the patches.
+- `CImg/patches/pocketfft-*.sh` are copies of openfx-gmic's
+  `patches/pocketfft-*.sh` too, applied to `pocketfft_hdronly.h` in the order of
+  its `POCKETFFT_PATCHES`, at each configure, on a copy of the downloaded header
+  (cached unpatched as `CImg/pocketfft_hdronly.h.orig`).
 
 To check that they still match openfx-gmic's master, run
 `.github/tools/check-cimg-patches.sh [REF]` from the top of the source tree
-(the weekly CI runs it too). It reads `GMICVER`, `CIMG_PATCHES`,
+(the weekly CI runs it too). It reads `GMICVER`, `CIMG_PATCHES`, `POCKETFFT_PATCHES`,
 `POCKETFFTCOMMIT` and `POCKETFFT_SHA256` from openfx-gmic's `gmic_sources.txt`
 (its `Makefile` before
 [openfx-gmic#263](https://github.com/NatronGitHub/openfx-gmic/pull/263)), and

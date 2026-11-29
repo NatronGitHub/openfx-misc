@@ -1,10 +1,11 @@
 #!/bin/bash
-# Check that the CImg.h patches of openfx-misc are still those of openfx-gmic (run weekly by nightly.yml):
-# - CImg/patches/*.sh are byte-identical to openfx-gmic's patches/cimg-*.sh at REF (default:
-#   master), and both sets have the same scripts;
-# - CIMG_PATCHES (the patch order), POCKETFFTCOMMIT and POCKETFFT_SHA256 (the pocketfft pin) in
-#   CImg/CImgVersion.mk are those of openfx-gmic's gmic_sources.txt at REF (whitespace around
-#   "=" and between words is normalised);
+# Check that the CImg.h and pocketfft_hdronly.h patches of openfx-misc are still those of
+# openfx-gmic (run weekly by nightly.yml):
+# - CImg/patches/*.sh are byte-identical to openfx-gmic's patches/cimg-*.sh and
+#   patches/pocketfft-*.sh at REF (default: master), and both sets have the same scripts;
+# - CIMG_PATCHES and POCKETFFT_PATCHES (the patch orders), POCKETFFTCOMMIT and POCKETFFT_SHA256
+#   (the pocketfft pin) in CImg/CImgVersion.mk are those of openfx-gmic's gmic_sources.txt at REF
+#   (whitespace around "=" and between words is normalised);
 # - CIMGVERSION (CImg/CImgVersion.mk) is the commit of the CImg tag v.<GMICVER>, GMICVER being
 #   the G'MIC version of openfx-gmic's gmic_sources.txt at REF.
 # openfx-gmic's Makefile held these variables before openfx-gmic #263 (which moved them to
@@ -51,14 +52,15 @@ fi
 srcfile=$work/$src
 echo "reading the variables from openfx-gmic's $src"
 
-# the scripts of openfx-gmic at REF (patches/cimg-*.sh)
+# the scripts of openfx-gmic at REF (patches/cimg-*.sh and patches/pocketfft-*.sh)
 names=$(curl_ "${api[@]}" "https://api.github.com/repos/$repo/contents/patches?ref=$sha" |
-            sed -n 's/^ *"name": "\(cimg-[^"]*\.sh\)".*/\1/p' | sort)
+            sed -n -E 's/^ *"name": "((cimg|pocketfft)-[^"]*\.sh)".*/\1/p' | sort)
 if [ -z "$names" ]; then
-    echo "ERROR: could not list patches/cimg-*.sh in $repo at $sha"
+    echo "ERROR: could not list patches/cimg-*.sh and patches/pocketfft-*.sh in $repo at $sha"
     exit 1
 fi
-ours=$(cd CImg/patches && ls cimg-*.sh | sort)
+# (no pocketfft-*.sh, e.g. once fixed upstream, is not an error: ls fails, set -e must not stop here)
+ours=$(cd CImg/patches && { ls cimg-*.sh pocketfft-*.sh 2>/dev/null || true; } | sort)
 if [ "$names" != "$ours" ]; then
     echo "DRIFT: the CImg patch scripts differ:"
     diff <(echo "$ours") <(echo "$names") | sed 's/^</  only in openfx-misc CImg\/patches:/; s/^>/  only in openfx-gmic patches:/' | grep only || true
@@ -76,14 +78,14 @@ for n in $names; do
     fi
 done
 # every script listed in CImgVersion.mk exists
-for p in $(sed -n -e 's/^CIMG_PATCHES *= *//p' CImg/CImgVersion.mk); do
+for p in $(sed -n -e 's/^CIMG_PATCHES *= *//p' -e 's/^POCKETFFT_PATCHES *= *//p' CImg/CImgVersion.mk); do
     [ -f "CImg/$p" ] || { echo "ERROR: CImg/CImgVersion.mk lists $p, which does not exist"; status=1; }
 done
 
-# the patch order and the pocketfft pin: the plain "NAME = value" line of each variable,
+# the patch orders and the pocketfft pin: the plain "NAME = value" line of each variable,
 # whitespace normalised
 var() { sed -n "s/^$1[[:space:]]*=[[:space:]]*//p" "$2" | head -n 1 | tr -s '[:space:]' ' ' | sed 's/ $//'; }
-for v in CIMG_PATCHES POCKETFFTCOMMIT POCKETFFT_SHA256; do
+for v in CIMG_PATCHES POCKETFFT_PATCHES POCKETFFTCOMMIT POCKETFFT_SHA256; do
     theirs=$(var $v "$srcfile")
     mine=$(var $v CImg/CImgVersion.mk)
     if [ -z "$theirs" ]; then
@@ -98,22 +100,24 @@ for v in CIMG_PATCHES POCKETFFTCOMMIT POCKETFFT_SHA256; do
     fi
 done
 
-# openfx-gmic's CIMG_PATCHES must be its only CIMG_PATCHES* variable, assigned once, with a plain
-# "=": an append ("CIMG_PATCHES += ...", e.g. a conditional patch inside an ifeq), another
-# assignment, or another variable (e.g. the former CIMG_PATCHES_POCKETFFT) would be a patch that
-# CImg/CImgVersion.mk does not apply
-assigns=$(tr -d '\r' < "$srcfile" |
-              grep -E '^[[:space:]]*(override[[:space:]]+|export[[:space:]]+)?CIMG_PATCHES[A-Za-z0-9_]*[[:space:]]*([:+?!]|::)?=' || true)
-unhandled=$(echo "$assigns" | grep -Ev '^CIMG_PATCHES[[:space:]]*=' | grep . || true)
-nplain=$(echo "$assigns" | grep -Ec '^CIMG_PATCHES[[:space:]]*=' || true)
-if [ -n "$unhandled" ] || [ "$nplain" != 1 ]; then
-    echo "DRIFT: openfx-gmic's $src at $sha sets CImg patches that CImg/CImgVersion.mk does not handle"
-    echo "  (only one plain 'CIMG_PATCHES = ...' line is supported):"
-    echo "$assigns" | sed 's/^/  /'
-    status=1
-else
-    echo "ok: CIMG_PATCHES is openfx-gmic's only CImg patch list"
-fi
+# openfx-gmic's CIMG_PATCHES (POCKETFFT_PATCHES) must be its only CIMG_PATCHES* (POCKETFFT_PATCHES*)
+# variable, assigned once, with a plain "=": an append ("CIMG_PATCHES += ...", e.g. a conditional
+# patch inside an ifeq), another assignment, or another variable (e.g. the former
+# CIMG_PATCHES_POCKETFFT) would be a patch that CImg/CImgVersion.mk does not apply
+for v in CIMG_PATCHES POCKETFFT_PATCHES; do
+    assigns=$(tr -d '\r' < "$srcfile" |
+                  grep -E "^[[:space:]]*(override[[:space:]]+|export[[:space:]]+)?$v[A-Za-z0-9_]*[[:space:]]*([:+?!]|::)?=" || true)
+    unhandled=$(echo "$assigns" | grep -Ev "^$v[[:space:]]*=" | grep . || true)
+    nplain=$(echo "$assigns" | grep -Ec "^$v[[:space:]]*=" || true)
+    if [ -n "$unhandled" ] || [ "$nplain" != 1 ]; then
+        echo "DRIFT: openfx-gmic's $src at $sha sets $v in a way that CImg/CImgVersion.mk does not handle"
+        echo "  (only one plain '$v = ...' line is supported):"
+        echo "$assigns" | sed 's/^/  /'
+        status=1
+    else
+        echo "ok: $v is openfx-gmic's only $v* list"
+    fi
+done
 
 # CIMGVERSION: the CImg tag v.<GMICVER>
 gmicver=$(sed -n 's/^GMICVER *= *\([0-9.]*\).*/\1/p' "$srcfile" | head -n 1)
@@ -136,8 +140,8 @@ fi
 
 if [ $status != 0 ]; then
     echo
-    echo "CImg.h is no longer patched as openfx-gmic's ($repo $ref = $sha): update CImg/patches"
-    echo "and CImg/CImgVersion.mk (CIMG_PATCHES_FROM, CIMG_PATCHES, POCKETFFTCOMMIT, POCKETFFT_SHA256,"
-    echo "CIMGVERSION), see CImg/CImgVersion.mk."
+    echo "CImg.h or pocketfft_hdronly.h is no longer patched as openfx-gmic's ($repo $ref = $sha):"
+    echo "update CImg/patches and CImg/CImgVersion.mk (CIMG_PATCHES_FROM, CIMG_PATCHES,"
+    echo "POCKETFFT_PATCHES, POCKETFFTCOMMIT, POCKETFFT_SHA256, CIMGVERSION), see CImg/CImgVersion.mk."
 fi
 exit $status
