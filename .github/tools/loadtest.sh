@@ -67,9 +67,10 @@ if [ -n "$windows" ]; then
     done
 fi
 
-# The bundles that contain PIK or CImgBlur (the combined Misc or CImg, or the separate one) must have the PIKColor or EdgeBlur PyPlug and its icons in
-# Contents/Resources/PyPlugs, where Natron loads the PyPlugs of a bundle (and finds each icon
-# next to its .py), and not in Contents/Resources itself
+# The bundles that contain PIK or CImgBlur (the combined Misc or CImg, or the separate one) must
+# have the PIKColor or EdgeBlur PyPlug and its icons in Contents/Resources/PyPlugs, where Natron
+# loads the PyPlugs of a bundle (and finds each icon next to its .py), and not in
+# Contents/Resources itself
 for f in "${binaries[@]}"; do
     bundle=${f%/Contents/*}
     case "${bundle##*/}" in
