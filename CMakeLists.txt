@@ -606,6 +606,36 @@ if(BUILD_DEBUGPROXY)
 endif()
 
 ########################################################################
+# plugin_unload_<bundle> (ctest; https://github.com/NatronGitHub/openfx/issues/385, #449): openfx's
+# plugin-unload-test (Support/tests/regression/PluginUnloadTest.cpp, not on Windows) loads each
+# plug-in binary, lists its plug-ins without a host, checks that it has no thread-local variables
+# (macOS: the MH_HAS_TLV_DESCRIPTORS flag, with which dyld never unloads it; Linux: a PT_TLS
+# segment, which glibc unloads, but which reveals the same variables) and that dlclose() unloads
+# it, twice (it must load again). The dependencies make the build build it (a test doesn't);
+# "unload not checked:" (an image with Objective-C metadata, which dyld never unloads) is a failure
+# here. It is also at the top of the build tree (build/plugin-unload-test, not installed), for
+# .github/tools/unloadtest.sh, which runs it on the installed bundles: that script is the CI's
+# check, and these ctests are for developers (ctest --test-dir build -R plugin_unload). Built
+# whenever openfx defines the target, so that the script finds it. DebugProxy is left out: it
+# wraps the binary named by $OFX_DEBUGPROXY_BINARY.
+########################################################################
+if(TARGET plugin-unload-test)
+  enable_testing()
+  set_target_properties(plugin-unload-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<1:${CMAKE_BINARY_DIR}>") # (no per-configuration subdirectory)
+  get_property(_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+  foreach(_t IN LISTS _targets)
+    get_target_property(_type ${_t} TYPE)
+    get_target_property(_suffix ${_t} SUFFIX)
+    if(NOT _type STREQUAL "MODULE_LIBRARY" OR NOT _suffix STREQUAL ".ofx" OR _t STREQUAL "DebugProxy")
+      continue()
+    endif()
+    add_dependencies(${_t} plugin-unload-test)
+    add_test(NAME plugin_unload_${_t} COMMAND plugin-unload-test "$<TARGET_FILE:${_t}>" "$<TARGET_FILE:${_t}>")
+    set_tests_properties(plugin_unload_${_t} PROPERTIES FAIL_REGULAR_EXPRESSION "unload not checked:" TIMEOUT 120)
+  endforeach()
+endif()
+
+########################################################################
 # Arm64X (MSVC, two builds): -DOFXMISC_ARM64X=ARM64|ARM64EC, see cmake/OFXMiscArm64X.cmake
 ########################################################################
 # after the last plug-in target: it applies to all of them
