@@ -32,6 +32,7 @@
 #include "ofxsMaskMix.h"
 #include "ofxsCoords.h"
 #include "ofxsMacros.h"
+#include "ofxsRGBAProcessing.h" // ofxsPremultUpdateFromSourceClip
 #include "ofxsThreadSuite.h" // ofxsThreadSuiteCheck
 
 using namespace OFX;
@@ -44,8 +45,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginIdentifier "net.sf.openfx.MixableFilter"
 // History:
 // version 1.0: initial version
+// version 1.1: keep a premult value set by the user when the Source clip is connected after load (#460)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+
+#define kParamPremultChanged "premultChanged"
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -305,6 +309,7 @@ public:
         , _processA(NULL)
         , _premult(NULL)
         , _premultChannel(NULL)
+        , _premultChanged(NULL)
         , _mix(NULL)
     {
         _dstClip = fetchClip(kOfxImageEffectOutputClipName);
@@ -322,6 +327,8 @@ public:
         _premult = fetchBooleanParam(kParamPremult);
         _premultChannel = fetchChoiceParam(kParamPremultChannel);
         assert(_premult && _premultChannel);
+        _premultChanged = fetchBooleanParam(kParamPremultChanged);
+        assert(_premultChanged);
         _mix = fetchDoubleParam(kParamMix);
         assert(_mix);
 
@@ -350,6 +357,9 @@ private:
     /** @brief called when a clip has just been changed in some way (a rewire maybe) */
     virtual void changedClip(const InstanceChangedArgs &args, const std::string &clipName) OVERRIDE FINAL;
 
+    /** @brief called when a param has just been changed in some way */
+    virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL;
+
 private:
     // do not need to delete these, the ImageEffect is managing them for us
     Clip *_dstClip;
@@ -360,6 +370,7 @@ private:
     BooleanParam* _processA;
     BooleanParam* _premult;
     ChoiceParam* _premultChannel;
+    BooleanParam* _premultChanged; // set when the user edits premult
     DoubleParam* _mix;
 };
 
@@ -545,21 +556,16 @@ void
 MixableFilterPlugin::changedClip(const InstanceChangedArgs &args,
                                  const std::string &clipName)
 {
-    //std::cout << "changedClip!\n";
-    if ( (clipName == kOfxImageEffectSimpleSourceClipName) && _srcClip && (args.reason == eChangeUserEdit) ) {
-        switch ( _srcClip->getPreMultiplication() ) {
-        case eImageOpaque:
-            _premult->setValue(false);
-            break;
-        case eImagePreMultiplied:
-            _premult->setValue(true);
-            break;
-        case eImageUnPreMultiplied:
-            _premult->setValue(false);
-            break;
-        }
+    ofxsPremultUpdateFromSourceClip(args, clipName, _srcClip, _premult, _premultChanged);
+}
+
+void
+MixableFilterPlugin::changedParam(const InstanceChangedArgs &args,
+                                  const std::string &paramName)
+{
+    if ( (paramName == kParamPremult) && (args.reason == eChangeUserEdit) ) {
+        _premultChanged->setValue(true);
     }
-    //std::cout << "changedClip OK!\n";
 }
 
 mDeclarePluginFactory(MixableFilterPluginFactory, {ofxsThreadSuiteCheck();}, {});
@@ -674,6 +680,17 @@ MixableFilterPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     ofxsPremultDescribeParams(desc, page);
     ofxsMixDescribeParams(desc, page);
+
+    {
+        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamPremultChanged);
+        param->setDefault(false);
+        param->setIsSecretAndDisabled(true);
+        param->setAnimates(false);
+        param->setEvaluateOnChange(false);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
     //std::cout << "describeInContext! OK\n";
 } // MixableFilterPluginFactory::describeInContext
 
