@@ -416,12 +416,12 @@ private:
                                     if (dx >= softness.x) {
                                         tx = 1.f;
                                     } else {
-                                        tx = (float)ShapeDraw::falloff(falloffCurve(), dx / softness.x);
+                                        tx = (float)ofxsFalloff(falloffCurve(), dx / softness.x);
                                     }
                                     if (dy >= softness.y) {
                                         ty = 1.f;
                                     } else {
-                                        ty = (float)ShapeDraw::falloff(falloffCurve(), dy / softness.y);
+                                        ty = (float)ofxsFalloff(falloffCurve(), dy / softness.y);
                                     }
 
                                     // then the corner coeff.
@@ -443,7 +443,7 @@ private:
                                     assert(dellipse >= 0.);
                                     float t = dellipse / _softness;
                                     if (t < 1) {
-                                        t = (float)ShapeDraw::falloff(falloffCurve(), t);
+                                        t = (float)ofxsFalloff(falloffCurve(), t);
                                     }
 
                                     // take the min of the rectangle softness and the corner softness
@@ -506,12 +506,12 @@ private:
                             if (dx >= softness.x) {
                                 tx = 1.f;
                             } else {
-                                tx = (float)ShapeDraw::falloff(falloffCurve(), dx / softness.x);
+                                tx = (float)ofxsFalloff(falloffCurve(), dx / softness.x);
                             }
                             if (dy >= softness.y) {
                                 ty = 1.f;
                             } else {
-                                ty = (float)ShapeDraw::falloff(falloffCurve(), dy / softness.y);
+                                ty = (float)ofxsFalloff(falloffCurve(), dy / softness.y);
                             }
                             float t = tx * ty;
                             if (t >= 1) {
@@ -683,8 +683,8 @@ private:
                                 tmpPix[4] = 1.f;
                             } else {
                                 // compute the non-round rect coeff (tx*ty) first.
-                                float tx = (dx >= _softness) ? 1.f : (float)ShapeDraw::falloff(falloffCurve(),  (std::max)(dx, 0.) / _softness );
-                                float ty = (dy >= _softness) ? 1.f : (float)ShapeDraw::falloff(falloffCurve(),  (std::max)(dy, 0.) / _softness );
+                                float tx = (dx >= _softness) ? 1.f : (float)ofxsFalloff(falloffCurve(),  (std::max)(dx, 0.) / _softness );
+                                float ty = (dy >= _softness) ? 1.f : (float)ofxsFalloff(falloffCurve(),  (std::max)(dy, 0.) / _softness );
 
                                 // then the corner coeff: distance to the ellipse along the radius
                                 double dellipse;
@@ -697,7 +697,7 @@ private:
                                 assert(dellipse >= 0.);
                                 float t = (float)(dellipse / _softness);
                                 if (t < 1) {
-                                    t = (float)ShapeDraw::falloff(falloffCurve(), t);
+                                    t = (float)ofxsFalloff(falloffCurve(), t);
                                 }
 
                                 // take the min of the rectangle softness and the corner softness
@@ -746,8 +746,8 @@ private:
                             tmpPix[3] = (float)_color1.a;
                             tmpPix[4] = 1.f;
                         } else {
-                            float tx = (dx >= _softness) ? 1.f : (float)ShapeDraw::falloff(falloffCurve(), dx / _softness);
-                            float ty = (dy >= _softness) ? 1.f : (float)ShapeDraw::falloff(falloffCurve(), dy / _softness);
+                            float tx = (dx >= _softness) ? 1.f : (float)ofxsFalloff(falloffCurve(), dx / _softness);
+                            float ty = (dy >= _softness) ? 1.f : (float)ofxsFalloff(falloffCurve(), dy / _softness);
                             float t = tx * ty;
                             if (t >= 1) {
                                 tmpPix[0] = (float)_color1.r;

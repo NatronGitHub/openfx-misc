@@ -392,7 +392,7 @@ private:
                                 tmpPix[3] = (float)_color1.a;
                                 tmpPix[4] = 1.f;
                             } else {
-                                t = (float)ShapeDraw::falloff(falloffCurve(), t);
+                                t = (float)ofxsFalloff(falloffCurve(), t);
 
                                 if (_plinear) {
                                     // it seems to be the way Nuke does it... I could understand t*t, but why t*t*t?
@@ -523,7 +523,7 @@ private:
                             tmpPix[3] = (float)_color1.a;
                             tmpPix[4] = 1.f;
                         } else {
-                            t = (float)ShapeDraw::falloff(falloffCurve(), t);
+                            t = (float)ofxsFalloff(falloffCurve(), t);
 
                             if (_plinear) {
                                 t = t * t * t;
