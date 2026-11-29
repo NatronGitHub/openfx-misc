@@ -48,7 +48,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "This is Transfer Function None, the default. With Transfer Function sRGB, linear RGB is encoded with the sRGB transfer function (IEC 61966-2-1) without clamping: " \
     "it is continued below 0 by its linear segment and above 1 by its power curve; " \
     "the colours whose largest and smallest components add up to less than 0 are converted negated, with a negative V or L, " \
-    "and the HSL saturation is (max - min) / (max + min) where L <= 0.5, (max - min) / (2 - max - min) elsewhere, not clamped " \
+    "and the HSL saturation is (max - min) / (max + min) where L is at most 0.5, (max - min) / (2 - max - min) elsewhere, not clamped " \
     "(the formula is chosen by the signed L; S is 1, and H 0, where they are not finite or 1/0)."
 #define kTransferHSVHSLToRGBNote \
     "This is Transfer Function None, the default. With Transfer Function sRGB, the result is decoded to linear RGB with the inverse of the sRGB transfer function " \
@@ -285,7 +285,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamTransferFunctionLabel "Transfer Function"
 #define kParamTransferFunctionHint \
     "The conventions of the conversion. The default keeps the ones in the description; sRGB gives the conventions " \
-    "for linear RGB with the sRGB transfer function without clamping: for HSV and HSL, negated colours where max + min < 0 and an unclamped HSL saturation; for the 709 conversions, the exact BT.709 matrix and Cb/Cr centred on 0.5 (see the description)."
+    "for linear RGB with the sRGB transfer function without clamping: for HSV and HSL, negated colours where max + min is negative and an unclamped HSL saturation; for the 709 conversions, the exact BT.709 matrix and Cb/Cr centred on 0.5 (see the description)."
 #define kParamTransferFunctionOptionNone "None", "RGB is converted as given (the conventions in the description).", "none"
 #define kParamTransferFunctionOptionRec709 "Rec.709", "Linear RGB and R'G'B' are related by the Rec.709 transfer function (the conventions in the description).", "rec709"
 #define kParamTransferFunctionOptionSRGB "sRGB", "Linear RGB and R'G'B' are related by the sRGB transfer function, without clamping, with the conventions in the description for this option.", "srgb"

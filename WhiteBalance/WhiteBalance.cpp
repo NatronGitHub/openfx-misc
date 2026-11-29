@@ -93,7 +93,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "\n" \
     "References:\n" \
     "- CIE 15:2004, Colorimetry, 3rd edition (daylight locus).\n" \
-    "- J. Krystek, \"An algorithm to calculate correlated colour temperature\", Color Research & Application 10(1), 1985 (Planckian locus in uv).\n" \
+    "- J. Krystek, \"An algorithm to calculate correlated colour temperature\", Color Research and Application 10(1), 1985 (Planckian locus in uv).\n" \
     "- Y. Ohno, \"Practical use and calculation of CCT and Duv\", LEUKOS 10(1), 2014 (Duv).\n" \
     "- B. Lindbloom, Chromatic Adaptation, http://www.brucelindbloom.com/Eqn_ChromAdapt.html (Bradford, von Kries, XYZ scaling).\n" \
     "- CIE 159:2004, A colour appearance model for colour management systems: CIECAM02 (CAT02).\n" \

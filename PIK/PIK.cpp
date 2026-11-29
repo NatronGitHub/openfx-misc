@@ -122,8 +122,6 @@ using namespace OFX;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
-using KeyerUtils::finiteSampleToFloat;
-
 #define kPluginName "PIK"
 #define kPluginGrouping "Keyer"
 #define kPluginDescription \
@@ -615,9 +613,9 @@ protected:
     double _blueGreenWeight; // Blue/Green Weight: Determines how the red channel and complement channel (blue for a green screen, green for a blue screen) are weighted in the keying calculation.
     float _alphaBias[3];
     float _despillBias[3];
-    bool _lmEnable; // Luminane Match Enable: Luminance Match Enable: Adds a luminance factor to the color difference algorithm.
+    bool _lmEnable; // Luminance Match Enable: Adds a luminance factor to the color difference algorithm.
     double _level; // Screen Range: Helps retain blacks and shadows.
-    double _luma; // Luminance Level: Makes the matte more additive.
+    double _luma; // Luminance Level: the weight of the screen excess in the Luminance Match luminances.
     bool _llEnable; // Luminance Level Enable: Enables the Luminance Level.
     bool _autolevels; // Autolevels: Removes hard edges from the matte.
     bool _yellow; // Yellow: Override autolevel with yellow component.
@@ -716,9 +714,9 @@ public:
                    double blueGreenWeight, // Blue/Green Weight: Determines how the red channel and complement channel (blue for a green screen, green for a blue screen) are weighted in the keying calculation.
                    const OfxRGBColourD& alphaBias,
                    const OfxRGBColourD& despillBias,
-                   bool lmEnable, // Luminane Match Enable: Luminance Match Enable: Adds a luminance factor to the color difference algorithm.
+                   bool lmEnable, // Luminance Match Enable: Adds a luminance factor to the color difference algorithm.
                    double level, // Screen Range: Helps retain blacks and shadows.
-                   double luma, // Luminance Level: Makes the matte more additive.
+                   double luma, // Luminance Level: the weight of the screen excess in the Luminance Match luminances.
                    bool llEnable, // Luminance Level Enable: Enables the Luminance Level.
                    bool autolevels, // Autolevels: Removes hard edges from the matte.
                    bool yellow, // Yellow: Override autolevel with yellow component.
@@ -1798,9 +1796,9 @@ public:
         _alphaBias = fetchRGBParam(kParamAlphaBias);
         _despillBias = fetchRGBParam(kParamDespillBias);
         _despillBiasIsAlphaBias = fetchBooleanParam(kParamDespillBiasIsAlphaBias);
-        _lmEnable = fetchBooleanParam(kParamLMEnable); // Luminane Match Enable: Luminance Match Enable: Adds a luminance factor to the color difference algorithm.
+        _lmEnable = fetchBooleanParam(kParamLMEnable); // Luminance Match Enable: Adds a luminance factor to the color difference algorithm.
         _level = fetchDoubleParam(kParamLevel); // Screen Range: Helps retain blacks and shadows.
-        _luma = fetchDoubleParam(kParamLuma); // Luminance Level: Makes the matte more additive.
+        _luma = fetchDoubleParam(kParamLuma); // Luminance Level: the weight of the screen excess in the Luminance Match luminances.
         _llEnable = fetchBooleanParam(kParamLLEnable); // Luminance Level Enable: Enables the Luminance Level.
         _autolevels = fetchBooleanParam(kParamAutolevels); // Autolevels: Removes hard edges from the matte.
         _yellow = fetchBooleanParam(kParamYellow); // Yellow: Override autolevel with yellow component.
@@ -1929,9 +1927,9 @@ private:
     RGBParam* _alphaBias;
     RGBParam* _despillBias;
     BooleanParam* _despillBiasIsAlphaBias;
-    BooleanParam* _lmEnable; // Luminane Match Enable: Luminance Match Enable: Adds a luminance factor to the color difference algorithm.
+    BooleanParam* _lmEnable; // Luminance Match Enable: Adds a luminance factor to the color difference algorithm.
     DoubleParam* _level; // Screen Range: Helps retain blacks and shadows.
-    DoubleParam* _luma; // Luminance Level: Makes the matte more additive.
+    DoubleParam* _luma; // Luminance Level: the weight of the screen excess in the Luminance Match luminances.
     BooleanParam* _llEnable; // Luminance Level Enable: Enables the Luminance Level.
     BooleanParam* _autolevels; // Autolevels: Removes hard edges from the matte.
     BooleanParam* _yellow; // Yellow: Override autolevel with yellow component.

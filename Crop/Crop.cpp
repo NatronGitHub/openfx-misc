@@ -389,31 +389,27 @@ private:
     BooleanParam* _blackOutside;
 };
 
+// a PAR (from the host or the Format), or 1 if it is not positive (also NaN, which would give undefined
+// behaviour in the conversions to int)
+double
+validPar(double par)
+{
+    return (par > 0.) ? par : 1.; // also for NaN
+}
+
 OfxRectD
 CropPlugin::getFormatCanonical() const
 {
     int w, h;
     _formatSize->getValue(w, h);
-    double formatPar = _formatPar->getValue();
-    if ( !(formatPar > 0.) ) {
-        // the range of the hidden format PAR is [0,DBL_MAX] (and NaN would give undefined behaviour in
-        // the conversions to int): use the default PAR, as the generators do
-        formatPar = 1.;
-    }
+    // the range of the hidden format PAR is [0,DBL_MAX]: 0 gives the default PAR, as the generators do
+    const double formatPar = validPar( _formatPar->getValue() );
     const OfxRectI pixelFormat = {0, 0, w, h};
     const OfxPointD rsOne = {1., 1.};
     OfxRectD rod;
     Coords::toCanonical(pixelFormat, rsOne, formatPar, &rod);
 
     return rod;
-}
-
-// a PAR from the host, or 1 if it is not positive (also NaN, which would give undefined behaviour in the
-// conversions to int)
-double
-validPar(double par)
-{
-    return (par > 0.) ? par : 1.; // also for NaN
 }
 
 void

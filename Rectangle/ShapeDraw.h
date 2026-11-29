@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cfloat>
+#include <iterator> // std::size
 
 #include "ofxsImageEffect.h"
 #include "ofxsProcessing.H"
@@ -104,7 +105,7 @@ constexpr OfxsCurveEnum kFalloffCurves[] = {
     OfxsCurveEnum::eSmooth1,
     OfxsCurveEnum::eSmooth, // the default since version 3
 };
-constexpr int kFalloffCurveCount = static_cast<int>( sizeof(kFalloffCurves) / sizeof(kFalloffCurves[0]) );
+constexpr int kFalloffCurveCount = static_cast<int>( std::size(kFalloffCurves) );
 
 /// The curve of the Falloff option index (Quadratic for an index out of range).
 constexpr OfxsCurveEnum
@@ -124,14 +125,6 @@ falloffOptionOfCurve(OfxsCurveEnum curve)
     }
 
     return 0;
-}
-
-/// The weight at the distance t across the soft edge (ofxsFalloff()).
-inline double
-falloff(OfxsCurveEnum curve,
-        double t)
-{
-    return ofxsFalloff(curve, t);
 }
 
 /// Describe the Falloff parameter (put it after Softness), with its default.
