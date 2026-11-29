@@ -83,20 +83,26 @@ for p in $(sed -n -e 's/^CIMG_PATCHES *= *//p' -e 's/^POCKETFFT_PATCHES *= *//p'
 done
 
 # the patch orders and the pocketfft pin: the plain "NAME = value" line of each variable,
-# whitespace normalised
+# whitespace normalised. A patch list may be empty ("CIMG_PATCHES =", as openfx-gmic allows), but
+# its line must be there; the pin must not be empty.
 var() { sed -n "s/^$1[[:space:]]*=[[:space:]]*//p" "$2" | head -n 1 | tr -s '[:space:]' ' ' | sed 's/ $//'; }
+has() { grep -Eq "^$1[[:space:]]*=" "$2"; }
 for v in CIMG_PATCHES POCKETFFT_PATCHES POCKETFFTCOMMIT POCKETFFT_SHA256; do
     theirs=$(var $v "$srcfile")
     mine=$(var $v CImg/CImgVersion.mk)
-    if [ -z "$theirs" ]; then
+    case $v in *_PATCHES) can_be_empty=1;; *) can_be_empty=;; esac
+    if ! has $v "$srcfile" || { [ -z "$theirs" ] && [ -z "$can_be_empty" ]; }; then
         echo "ERROR: could not read $v from openfx-gmic's $src at $sha"
+        status=1
+    elif ! has $v CImg/CImgVersion.mk; then
+        echo "ERROR: CImg/CImgVersion.mk has no $v line${can_be_empty:+ (an empty list is \"$v=\")}"
         status=1
     elif [ "$mine" != "$theirs" ]; then
         echo "DRIFT: $v differs from openfx-gmic's $src at $sha:"
         printf '  %-33s %s\n' "openfx-misc CImg/CImgVersion.mk:" "$v=$mine" "openfx-gmic $src:" "$v=$theirs"
         status=1
     else
-        echo "ok: $v"
+        if [ -n "$theirs" ]; then echo "ok: $v"; else echo "ok: $v (empty)"; fi
     fi
 done
 

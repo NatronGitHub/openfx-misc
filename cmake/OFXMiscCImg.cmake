@@ -27,11 +27,17 @@
 set(CIMG_DIR "${CMAKE_CURRENT_SOURCE_DIR}/CImg")
 # reconfigure (and download again) when CImgVersion.mk changes
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CIMG_DIR}/CImgVersion.mk")
-# cimg_mk_var(NAME VAR): the value of the one-line assignment "NAME=value" of CImgVersion.mk
+# cimg_mk_var(NAME VAR): the value of the one-line assignment "NAME=value" of CImgVersion.mk; a
+# missing line is an error, but an empty value ("NAME=") is not (an empty patch list is allowed).
+# Only CIMGVERSION's value is checked below; an empty checksum or commit fails at the download.
 function(cimg_mk_var name var)
   file(STRINGS "${CIMG_DIR}/CImgVersion.mk" _line REGEX "^${name} *=")
   if(NOT _line)
-    message(FATAL_ERROR "Could not read ${name} from ${CIMG_DIR}/CImgVersion.mk")
+    set(_hint "")
+    if(name MATCHES "_PATCHES$")
+      set(_hint " (an empty list is \"${name}=\")")
+    endif()
+    message(FATAL_ERROR "${CIMG_DIR}/CImgVersion.mk has no ${name} line${_hint}")
   endif()
   string(REGEX REPLACE "^${name} *= *" "" _value "${_line}")
   string(STRIP "${_value}" _value)
@@ -43,7 +49,6 @@ if(NOT CIMGVERSION MATCHES "^[0-9a-fA-F]+$")
 endif()
 cimg_mk_var(CIMG_SHA256 _cimg_sha256)
 cimg_mk_var(CIMG_PATCHES_FROM CIMG_PATCHES_FROM)
-cimg_mk_var(CIMG_PATCHES _cimg_patches)
 set(CIMG_URL "https://raw.githubusercontent.com/dtschump/CImg/${CIMGVERSION}")
 
 # cimg_download(url dest [hint]): download url to dest, or fail with hint (default: the network or
@@ -65,23 +70,58 @@ function(cimg_download url dest)
 endfunction()
 
 # CImg.h is patched with the scripts of openfx-gmic (CImg/patches, see CImgVersion.mk): CIMG_PATCHES,
-# in this order, whatever the FFT (CImg.h is the same for every FFT). Each
-# runs as "sh <script> <dir>/CImg.h", and fails if CImg.h does not have the expected code. They need
-# a POSIX sh, awk, head, tr and wc (Linux, macOS, MSYS2; with MSVC, e.g. Git for Windows' sh.exe in the PATH,
-# or -DCIMG_PATCH_SH=<path>). With FFT=pocketfft (the default), sh is needed at every configure,
-# not only when CImg.h is downloaded: POCKETFFT_PATCHES are applied each time (below).
-separate_arguments(_cimg_applied_patches UNIX_COMMAND "${_cimg_patches}")
-foreach(_script IN LISTS _cimg_applied_patches)
-  if(NOT _script MATCHES "^patches/[A-Za-z0-9_.-]+\\.sh$" OR NOT EXISTS "${CIMG_DIR}/${_script}")
-    message(FATAL_ERROR "${CIMG_DIR}/CImgVersion.mk lists '${_script}', not an existing patches/<name>.sh")
+# in this order, whatever the FFT (CImg.h is the same for every FFT). Each runs as
+# "sh <script> CImg.h" in the directory of the copy, and fails if CImg.h does not have the expected
+# code. They need a POSIX sh, awk, head, tr and wc (Linux, macOS, MSYS2; with MSVC, e.g. Git for
+# Windows' sh.exe in the PATH, or -DCIMG_PATCH_SH=<path>). With FFT=pocketfft (the default), sh is
+# needed at every configure (unless POCKETFFT_PATCHES is empty), not only when CImg.h is
+# downloaded: POCKETFFT_PATCHES are applied each time (below).
+# A list may be empty, as in openfx-gmic (e.g. after a bump that makes all its patches
+# unnecessary), but its line must be there.
+#
+# cimg_patch_scripts(<list> <file> <out>): the scripts of the patch list <list> of CImgVersion.mk,
+# which patches <file>, in <out>; each must be an existing patches/<name>.sh, and is a configure
+# dependency. An empty list is reported: <file> is used unpatched.
+function(cimg_patch_scripts _list _file _out)
+  cimg_mk_var(${_list} _value)
+  separate_arguments(_scripts UNIX_COMMAND "${_value}")
+  if(NOT _scripts)
+    message(STATUS "${_list} is empty in CImg/CImgVersion.mk: ${_file} is used unpatched")
   endif()
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CIMG_DIR}/${_script}")
-endforeach()
+  foreach(_script IN LISTS _scripts)
+    if(NOT _script MATCHES "^patches/[A-Za-z0-9_.-]+\\.sh$" OR NOT EXISTS "${CIMG_DIR}/${_script}")
+      message(FATAL_ERROR "${CIMG_DIR}/CImgVersion.mk: ${_list} lists '${_script}', not an existing patches/<name>.sh")
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CIMG_DIR}/${_script}")
+  endforeach()
+  set(${_out} "${_scripts}" PARENT_SCOPE)
+endfunction()
+# cimg_apply_patches(<scripts> <file> <dir> <context>): runs <scripts> (from cimg_patch_scripts) on
+# <dir>/<file>, in order, each as "sh <script> <file>" in <dir>; a failure names <context>. An
+# empty list needs no sh.
+function(cimg_apply_patches _scripts _file _dir _context)
+  if(_scripts AND NOT CIMG_PATCH_SH)
+    list(GET _scripts 0 _first)
+    message(FATAL_ERROR "sh not found: it is needed to apply CImg/${_first} to ${_file}: put a POSIX "
+      "sh in the PATH, or configure with -DCIMG_PATCH_SH=<path to sh>")
+  endif()
+  foreach(_script IN LISTS _scripts)
+    execute_process(COMMAND "${CIMG_PATCH_SH}" "${CIMG_DIR}/${_script}" "${_file}"
+      WORKING_DIRECTORY "${_dir}" RESULT_VARIABLE _r)
+    if(NOT _r EQUAL 0)
+      message(FATAL_ERROR "CImg/${_script} failed on ${_file} ${_context}")
+    endif()
+  endforeach()
+endfunction()
+find_program(CIMG_PATCH_SH sh)
+cimg_patch_scripts(CIMG_PATCHES CImg.h _cimg_applied_patches)
 
 # Download the headers again when CIMGVERSION, CIMG_PATCHES_FROM or the applied patches change, or
 # when a patch script is newer than CImg.h: they are recorded in CImg/CImg.h.version (not tracked
-# by git), so that the build directories of one source tree share CImg.h.
+# by git), so that the build directories of one source tree share CImg.h. (Stripped, as the stamp
+# that is read back: an empty CIMG_PATCHES leaves no trailing space.)
 string(REPLACE ";" " " _cimg_stamp "${CIMGVERSION} ${CIMG_PATCHES_FROM} ${_cimg_applied_patches}")
+string(STRIP "${_cimg_stamp}" _cimg_stamp)
 set(CIMG_VERSION_STAMP "${CIMG_DIR}/CImg.h.version")
 set(_cimg_downloaded "")
 if(EXISTS "${CIMG_VERSION_STAMP}")
@@ -119,11 +159,6 @@ if(NOT _cimg_downloaded STREQUAL _cimg_stamp)
   file(WRITE "${CIMG_VERSION_STAMP}" "${_cimg_stamp}\n")
 endif()
 if(NOT EXISTS "${CIMG_DIR}/CImg.h")
-  find_program(CIMG_PATCH_SH sh)
-  if(NOT CIMG_PATCH_SH)
-    message(FATAL_ERROR "sh not found: it is needed to apply the CImg.h patches (CImg/patches): put "
-      "a POSIX sh in the PATH, or configure with -DCIMG_PATCH_SH=<path to sh>")
-  endif()
   # patched in a temporary directory (the scripts want a file named CImg.h), and only copied to
   # CImg/CImg.h once all the patches are applied: if one fails, there is no CImg.h
   set(_cimg_tmp "${CMAKE_CURRENT_BINARY_DIR}/cimg-patch")
@@ -137,14 +172,7 @@ if(NOT EXISTS "${CIMG_DIR}/CImg.h")
     message(FATAL_ERROR "checksum mismatch for ${CIMG_URL}/CImg.h: got ${_sum}, expected "
       "CIMG_SHA256=${_cimg_sha256} (CImg/CImgVersion.mk)")
   endif()
-  foreach(_script IN LISTS _cimg_applied_patches)
-    execute_process(COMMAND "${CIMG_PATCH_SH}" "${CIMG_DIR}/${_script}" "${_cimg_tmp}/CImg.h"
-      RESULT_VARIABLE _r)
-    if(NOT _r EQUAL 0)
-      file(REMOVE_RECURSE "${_cimg_tmp}")
-      message(FATAL_ERROR "CImg/${_script} failed on CImg.h ${CIMGVERSION}")
-    endif()
-  endforeach()
+  cimg_apply_patches("${_cimg_applied_patches}" CImg.h "${_cimg_tmp}" "${CIMGVERSION}")
   file(COPY "${_cimg_tmp}/CImg.h" DESTINATION "${CIMG_DIR}")
   file(REMOVE_RECURSE "${_cimg_tmp}")
   # file(COPY) keeps the time of the temporary file: make CImg.h newer than CImg.h.version and
@@ -162,11 +190,8 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CIMG_VERSION_S
 if(CIMG_FFT STREQUAL "pocketfft")
   cimg_mk_var(POCKETFFTCOMMIT _pocketfft_commit)
   cimg_mk_var(POCKETFFT_SHA256 _pocketfft_sha256)
-  cimg_mk_var(POCKETFFT_PATCHES _pocketfft_patches)
-  if(NOT _pocketfft_patches)
-    # an empty list would build the unpatched header, with its thread_local variables (#449)
-    message(FATAL_ERROR "POCKETFFT_PATCHES is empty in ${CIMG_DIR}/CImgVersion.mk")
-  endif()
+  # (if it is empty, the header is used unpatched; the thread_local check below still applies)
+  cimg_patch_scripts(POCKETFFT_PATCHES pocketfft_hdronly.h _pocketfft_applied_patches)
   # The unpatched header: CIMG_POCKETFFT if given (downloaded there if missing), else
   # CImg/pocketfft_hdronly.h.orig, cached in the source tree as CImg.h (not tracked by git), so that
   # every build directory of the tree configures offline once it exists. Each is checked against
@@ -209,31 +234,26 @@ if(CIMG_FFT STREQUAL "pocketfft")
   # script (both configure dependencies) gives a newly patched header, with no stamp to go stale.
   # configure_file only writes CImg/pocketfft_hdronly.h when the result changed. Each script runs
   # as "sh <script> pocketfft_hdronly.h" in the directory of the copy, as in openfx-gmic.
-  find_program(CIMG_PATCH_SH sh)
-  if(NOT CIMG_PATCH_SH)
-    message(FATAL_ERROR "sh not found: it is needed to apply POCKETFFT_PATCHES to pocketfft_hdronly.h: "
-      "put a POSIX sh in the PATH, or configure with -DCIMG_PATCH_SH=<path to sh>")
-  endif()
   set(_pocketfft_patch_dir "${CMAKE_CURRENT_BINARY_DIR}/pocketfft/patched")
   file(REMOVE_RECURSE "${_pocketfft_patch_dir}")
   file(MAKE_DIRECTORY "${_pocketfft_patch_dir}")
   configure_file("${_pocketfft_src}" "${_pocketfft_patch_dir}/pocketfft_hdronly.h" COPYONLY)
-  separate_arguments(_pocketfft_applied_patches UNIX_COMMAND "${_pocketfft_patches}")
-  foreach(_script IN LISTS _pocketfft_applied_patches)
-    if(NOT _script MATCHES "^patches/[A-Za-z0-9_.-]+\\.sh$" OR NOT EXISTS "${CIMG_DIR}/${_script}")
-      message(FATAL_ERROR "${CIMG_DIR}/CImgVersion.mk: POCKETFFT_PATCHES lists '${_script}', not an existing patches/<name>.sh")
-    endif()
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CIMG_DIR}/${_script}")
-    execute_process(COMMAND "${CIMG_PATCH_SH}" "${CIMG_DIR}/${_script}" pocketfft_hdronly.h
-      WORKING_DIRECTORY "${_pocketfft_patch_dir}" RESULT_VARIABLE _r)
-    if(NOT _r EQUAL 0)
-      file(REMOVE_RECURSE "${_pocketfft_patch_dir}")
-      message(FATAL_ERROR "CImg/${_script} failed on pocketfft_hdronly.h (POCKETFFTCOMMIT ${_pocketfft_commit})")
-    endif()
-  endforeach()
+  cimg_apply_patches("${_pocketfft_applied_patches}" pocketfft_hdronly.h "${_pocketfft_patch_dir}"
+    "(POCKETFFTCOMMIT ${_pocketfft_commit})")
+  # macOS never unloads a binary that has a thread_local variable
+  # (https://github.com/NatronGitHub/openfx-misc/issues/449): pocketfft-no-thread-local.sh removes
+  # them, and this checks the result before it is written, whatever POCKETFFT_PATCHES is (an empty
+  # list included)
+  file(READ "${_pocketfft_patch_dir}/pocketfft_hdronly.h" _text)
+  string(FIND "${_text}" "thread_local" _thread_local)
+  if(NOT _thread_local EQUAL -1)
+    message(FATAL_ERROR "pocketfft_hdronly.h has thread_local once patched, so macOS would never "
+      "unload the CImg bundle (https://github.com/NatronGitHub/openfx-misc/issues/449): "
+      "POCKETFFT_PATCHES (CImg/CImgVersion.mk) must remove it, e.g. with "
+      "patches/pocketfft-no-thread-local.sh")
+  endif()
   configure_file("${_pocketfft_patch_dir}/pocketfft_hdronly.h" "${_pocketfft}" COPYONLY)
   file(REMOVE_RECURSE "${_pocketfft_patch_dir}")
-  file(READ "${_pocketfft}" _text)
   string(FIND "${_text}" "\n*/\n" _end)
   string(SUBSTRING "${_text}" 0 3 _begin)
   if(NOT _begin STREQUAL "/*\n" OR _end LESS 0)
