@@ -57,7 +57,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // History:
 // version 1.0: initial version
 // version 2.0: use kNatronOfxParamProcess* parameters
-// version 2.1: NaN/inf-safe premultiply (SupportExt #73, #79)
+// version 2.1: NaN/inf-safe premultiply (SupportExt #73, #79);
+//              keep the channels set by the user when the Source clip is connected after load (#460)
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -134,6 +135,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamMaxClampToEnableHint "When enabled, all values above maximum are set to the maxClampTo value.\nWhen disabled, all values above maximum are clamped to the maximum value."
 
 #define kParamPremultChanged "premultChanged"
+#define kParamProcessChanged "processChanged"
 
 
 struct RGBAValues
@@ -381,6 +383,7 @@ public:
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _premultChanged(NULL)
+        , _processChanged(NULL)
     {
 
         _dstClip = fetchClip(kOfxImageEffectOutputClipName);
@@ -420,6 +423,8 @@ public:
         assert(_mix && _maskInvert);
         _premultChanged = fetchBooleanParam(kParamPremultChanged);
         assert(_premultChanged);
+        _processChanged = fetchBooleanParam(kParamProcessChanged);
+        assert(_processChanged);
     }
 
 private:
@@ -460,7 +465,8 @@ private:
     DoubleParam* _mix;
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
-    BooleanParam* _premultChanged; // set to true the first time the user connects src
+    BooleanParam* _premultChanged; // set when the user edits premult
+    BooleanParam* _processChanged; // set when the user edits processR, processG, processB or processA
 };
 
 
@@ -674,26 +680,14 @@ void
 ClampPlugin::changedClip(const InstanceChangedArgs &args,
                          const std::string &clipName)
 {
+    ofxsPremultUpdateFromSourceClip(args, clipName, _srcClip, _premult, _premultChanged);
+    // Set the channels from the Source components until the user edits one of them.
+    // Some hosts connect the clips after restoring the params when loading a project, and
+    // report it as a user edit: this must not overwrite the saved channels (#460).
     if ( (clipName == kOfxImageEffectSimpleSourceClipName) &&
          _srcClip && _srcClip->isConnected() &&
+         !_processChanged->getValue() &&
          ( args.reason == eChangeUserEdit) ) {
-        if ( !_premultChanged->getValue() ) {
-            if (_srcClip->getPixelComponents() != ePixelComponentRGBA) {
-                _premult->setValue(false);
-            } else {
-                switch ( _srcClip->getPreMultiplication() ) {
-                case eImageOpaque:
-                    _premult->setValue(false);
-                    break;
-                case eImagePreMultiplied:
-                    _premult->setValue(true);
-                    break;
-                case eImageUnPreMultiplied:
-                    _premult->setValue(false);
-                    break;
-                }
-            }
-        }
         switch ( _srcClip->getPixelComponents() ) {
         case ePixelComponentAlpha:
             _processR->setValue(false);
@@ -725,6 +719,11 @@ ClampPlugin::changedParam(const InstanceChangedArgs &args,
 {
     if ( (paramName == kParamPremult) && (args.reason == eChangeUserEdit) ) {
         _premultChanged->setValue(true);
+    }
+    if ( ( (paramName == kParamProcessR) || (paramName == kParamProcessG) ||
+           (paramName == kParamProcessB) || (paramName == kParamProcessA) ) &&
+         (args.reason == eChangeUserEdit) ) {
+        _processChanged->setValue(true);
     }
 }
 
@@ -925,6 +924,16 @@ ClampPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     {
         BooleanParamDescriptor* param = desc.defineBooleanParam(kParamPremultChanged);
+        param->setDefault(false);
+        param->setIsSecretAndDisabled(true);
+        param->setAnimates(false);
+        param->setEvaluateOnChange(false);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+    {
+        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamProcessChanged);
         param->setDefault(false);
         param->setIsSecretAndDisabled(true);
         param->setAnimates(false);

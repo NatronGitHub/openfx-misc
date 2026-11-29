@@ -47,9 +47,12 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 1.0: initial version
 // version 1.1: also pass through the channels where black and white are almost equal (the offset rounds to 1),
 //              or where the offset overflows; Log to Lin results are capped to the float range;
-//              NaN/inf-safe premultiply (SupportExt #73, #79)
+//              NaN/inf-safe premultiply (SupportExt #73, #79);
+//              keep a premult value set by the user when the Source clip is connected after load (#460)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+
+#define kParamPremultChanged "premultChanged"
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -431,6 +434,7 @@ public:
         , _gamma(NULL)
         , _premult(NULL)
         , _premultChannel(NULL)
+        , _premultChanged(NULL)
         , _mix(NULL)
         , _maskApply(NULL)
         , _maskInvert(NULL)
@@ -451,6 +455,8 @@ public:
         _premult = fetchBooleanParam(kParamPremult);
         _premultChannel = fetchChoiceParam(kParamPremultChannel);
         assert(_premult && _premultChannel);
+        _premultChanged = fetchBooleanParam(kParamPremultChanged);
+        assert(_premultChanged);
         _mix = fetchDoubleParam(kParamMix);
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
@@ -486,6 +492,9 @@ private:
     /** @brief called when a clip has just been changed in some way (a rewire maybe) */
     virtual void changedClip(const InstanceChangedArgs &args, const std::string &clipName) OVERRIDE FINAL;
 
+    /** @brief called when a param has just been changed in some way */
+    virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL;
+
 private:
     // do not need to delete these, the ImageEffect is managing them for us
     Clip *_dstClip;
@@ -500,6 +509,7 @@ private:
     RGBParam* _gamma;
     BooleanParam* _premult;
     ChoiceParam* _premultChannel;
+    BooleanParam* _premultChanged; // set when the user edits premult
     DoubleParam* _mix;
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
@@ -721,21 +731,16 @@ void
 Log2LinPlugin::changedClip(const InstanceChangedArgs &args,
                            const std::string &clipName)
 {
-    //std::cout << "changedClip!\n";
-    if ( (clipName == kOfxImageEffectSimpleSourceClipName) && _srcClip && (args.reason == eChangeUserEdit) ) {
-        switch ( _srcClip->getPreMultiplication() ) {
-        case eImageOpaque:
-            _premult->setValue(false);
-            break;
-        case eImagePreMultiplied:
-            _premult->setValue(true);
-            break;
-        case eImageUnPreMultiplied:
-            _premult->setValue(false);
-            break;
-        }
+    ofxsPremultUpdateFromSourceClip(args, clipName, _srcClip, _premult, _premultChanged);
+}
+
+void
+Log2LinPlugin::changedParam(const InstanceChangedArgs &args,
+                            const std::string &paramName)
+{
+    if ( (paramName == kParamPremult) && (args.reason == eChangeUserEdit) ) {
+        _premultChanged->setValue(true);
     }
-    //std::cout << "changedClip OK!\n";
 }
 
 mDeclarePluginFactory(Log2LinPluginFactory, {ofxsThreadSuiteCheck();}, {});
@@ -897,6 +902,17 @@ Log2LinPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     ofxsMaskDescribeParams(desc, page);
     ofxsPremultDescribeParams(desc, page);
     ofxsMixDescribeParams(desc, page);
+
+    {
+        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamPremultChanged);
+        param->setDefault(false);
+        param->setIsSecretAndDisabled(true);
+        param->setAnimates(false);
+        param->setEvaluateOnChange(false);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
     //std::cout << "describeInContext! OK\n";
 } // Log2LinPluginFactory::describeInContext
 
