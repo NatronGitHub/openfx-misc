@@ -188,9 +188,6 @@ CImg/gmic_def.h
 ofxTestLog.txt
 ofxPluginLog.txt
 
-# QtCreator user files
-*.creator.user
-
 Shadertoy/ShadertoyParse
 Shadertoy/ShadertoyParse.dSYM
 # Shadertoy textures, downloaded by hand from https://www.shadertoy.com/presets/ (see the
