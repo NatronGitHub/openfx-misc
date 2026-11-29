@@ -1632,32 +1632,88 @@ struct SeparableWeights
     std::vector<CellSpan> cells;
 };
 
-// The kernel width of the separable blur along one axis, in source pixels: the footprint's own extent along
-// that axis (|own|, e.g. |dx/dX|) plus the blur (in source pixels), combined with the shear (e.g. dx/dY) as
-// the length of a vector, at least 1 pixel (so a magnified footprint, |own| < 1, adds less than 1 pixel to
-// the blur), and at most maxWidth. The behaviour of the tests/nuke reference.
+// The kernel width of the separable filter along one axis without a blur (the footprint where the map
+// minifies), in source pixels: the length of the footprint's row, hypot(own, shear) (e.g. hypot(dx/dX, dx/dY)),
+// at least 1 pixel (a magnified footprint is not stretched), and at most maxWidth. With a Blur Channel, see
+// separableBlurWidths.
 static double
 separableKernelWidth(double own,
                      double shear,
-                     double blur,
                      double maxWidth)
 {
-    return (std::min)( (std::max)( 1., std::hypot(std::abs(own) + blur, shear) ), maxWidth );
+    return (std::min)( (std::max)( 1., std::hypot(own, shear) ), maxWidth );
+}
+
+// The kernel widths of the separable blur, in source pixels, for the footprint J and the blur (bx, by) in
+// source pixels, each in [1, maxWidth]. The blur lengthens the footprint along its own axes: the blurred
+// footprint B is J with |B.xx| = |J.xx| + bx and |B.yy| = |J.yy| + by. The axis whose row of B is longer
+// (e.g. hypot(B.xx, B.xy) along x) gets that length, and the other axis gets the area of B (|det B|)
+// divided by it, so that a shear does not blur more than the area of the footprint. The behaviour of the
+// tests/nuke reference.
+static void
+separableBlurWidths(const Jacobian &J,
+                    double bx,
+                    double by,
+                    double maxWidth,
+                    double *wx,
+                    double *wy)
+{
+    const double bxx = (J.xx < 0.) ? (J.xx - bx) : (J.xx + bx);
+    const double byy = (J.yy < 0.) ? (J.yy - by) : (J.yy + by);
+    const double lx = std::hypot(bxx, J.xy);
+    const double ly = std::hypot(byy, J.yx);
+    // (with finite but huge derivatives, beyond 1e150, the area may be inf - inf = NaN: then the shorter axis
+    // gets 1 pixel; such UV maps are not meaningful)
+    const double area = std::abs(bxx * byy - J.xy * J.yx);
+    double w0 = 0.;
+    double w1 = 0.;
+    if (lx >= ly) {
+        w0 = lx;
+        w1 = (lx > 0.) ? (area / lx) : 0.;
+    } else {
+        w0 = (ly > 0.) ? (area / ly) : 0.;
+        w1 = ly;
+    }
+    // at least 1 pixel (a NaN gives 1), at most maxWidth
+    *wx = (std::min)( (std::max)(1., w0), maxWidth );
+    *wy = (std::min)( (std::max)(1., w1), maxWidth );
 }
 
 // the weights for a sample at c (pixel i covers [i, i+1), its center is i + 0.5) and a kernel width
-// w >= 1 (in pixels), normalized; the kernel is evaluated at (i + 0.5 - c) / w
+// w >= 1 (in pixels), normalized; the kernel is evaluated at (i + 0.5 - c) / w, or near it (quantize)
 static void
 separableWeights(FilterEnum filter,
                  double c,
                  double w,
+                 bool quantize,
                  SeparableWeights *sw)
 {
-    // the kernel's scale, 1/w, is rounded to a multiple of 1/64 (as the tests/nuke reference, checked up to
-    // widths of 21.3 pixels, 64/3); wider kernels are not rounded (the reference's are not a rounded scale)
-    if ( w <= kSeparableBlurScaleSteps / 3. ) {
-        w = kSeparableBlurScaleSteps / std::round(kSeparableBlurScaleSteps / w);
+    // the kernel's scale, 1/w, is rounded to m/64, m a whole number (as the tests/nuke reference, checked up
+    // to widths of 21.3 pixels, 64/3); wider kernels are not rounded (the reference's are not a rounded
+    // scale)
+    const bool rounded = ( w <= kSeparableBlurScaleSteps / 3. );
+    double m = 0.;
+    if (rounded) {
+        m = std::round(kSeparableBlurScaleSteps / w);
+        w = kSeparableBlurScaleSteps / m;
     }
+    // quantize (the Blur Channel, with a rounded scale): the kernel is evaluated in 1/64 steps of its unit
+    // width (the kernel's argument at scale 1), the nearest to (i + 0.5 - c) / w = (i + 0.5 - c) * m / 64 (ties
+    // towards -infinity), with c * m first rounded to a multiple of 1/64, as the tests/nuke reference (checked
+    // with Cubic, radius 1, and Keys, radius 2); cm is c * m * 64, rounded (a whole number, exact in a double
+    // for |c| < kSeparableBlurMaxPosition)
+    quantize = quantize && rounded;
+    const double cm = quantize ? std::floor(c * m * kSeparableBlurScaleSteps + 0.5) : 0.;
+    auto argument = [&](int i) {
+        if (!quantize) {
+            return (i + 0.5 - c) / w;
+        }
+        // the argument in 1/64 steps is ((i + 0.5) * m * 64 - cm) / 64, rounded with ties towards -infinity:
+        // the smallest whole number >= (that - 1/2), computed from whole numbers only
+        const double n = (2. * i + 1.) * m * (kSeparableBlurScaleSteps / 2.) - cm - kSeparableBlurScaleSteps / 2.;
+
+        return std::ceil(n / kSeparableBlurScaleSteps) / kSeparableBlurScaleSteps;
+    };
     // the kernel's support, in pixels: the pixel centers strictly inside it have a non-zero weight
     const double radius = filterKernelRadius(filter) * w;
     const int i0 = static_cast<int>( std::floor(c - 0.5 - radius) ) + 1;
@@ -1669,7 +1725,7 @@ separableWeights(FilterEnum filter,
     sw->weights.clear();
     double sum = 0.;
     for (int i = sw->first; i <= i1; i += sw->stride) {
-        const double k = filterKernel(filter, (i + 0.5 - c) / w);
+        const double k = filterKernel( filter, argument(i) );
         sw->weights.push_back(k);
         sum += k;
     }
@@ -1705,6 +1761,7 @@ separableBlurSample(const Image *srcImg,
                     double sy,
                     double wx,
                     double wy,
+                    bool quantize,
                     SeparableWeights &wxs,
                     SeparableWeights &wys,
                     float *tmpPix)
@@ -1719,8 +1776,8 @@ separableBlurSample(const Image *srcImg,
     if ( (b.x2 <= b.x1) || (b.y2 <= b.y1) ) {
         return;
     }
-    separableWeights(filter, sx, wx, &wxs);
-    separableWeights(filter, sy, wy, &wys);
+    separableWeights(filter, sx, wx, quantize, &wxs);
+    separableWeights(filter, sy, wy, quantize, &wys);
     // a stride (a kernel wider than kSeparableBlurMaxTaps pixels) always reads cells, from the table
     const bool cells = (wxs.stride > 1) || (wys.stride > 1);
     const SummedAreaTable *sat = cells ? &lazySat.get() : nullptr;
@@ -1939,7 +1996,8 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
             switch (plugin) {
             case eDistortionPluginSTMap:
             case eDistortionPluginIDistort: {
-                // the previous pixels: only version 2 (central differences) reads them
+                // the previous pixels: only version 2 (central differences) reads them (version 3 only tests
+                // whether the pixel below exists)
                 const bool central = (_uvBehaviour != eUVBehaviourV3);
                 const PIX *uPix    = getPix(eUVChannelU, x, y  );
                 const PIX *uPix_xn = getPix(eUVChannelU, x + 1, y  );
@@ -2010,6 +2068,13 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
                         vx = v_xn - v;
                         uy = u_yn - u;
                         vy = v_yn - v;
+                        // on the first row of the UV image (no pixel below), du/dY is 0, as the tests/nuke
+                        // reference, for every filter (dv/dY is not, nor dv/dX on the first column). The image
+                        // is the UV RoI, one pixel larger than the render window, so this is the first row of the
+                        // UV RoD on a host that gives the RoI it is asked for.
+                        if ( !getPix(eUVChannelU, x, y - 1) ) {
+                            uy = 0.;
+                        }
                     } else {
                         // version 2: central differences
                         double u_xp = getVal(eUVChannelU, uPix_xp, uPix);
@@ -2156,11 +2221,11 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
             // STMap 3 with a blur), or the unblurred footprint above
             double wx = 1., wy = 1.;
             if (separableBlur) {
-                wx = separableKernelWidth(J.xx, J.xy, std::abs(JH.xx) * bx + std::abs(JH.xy) * by, maxWidth);
-                wy = separableKernelWidth(J.yy, J.yx, std::abs(JH.yx) * bx + std::abs(JH.yy) * by, maxWidth);
+                separableBlurWidths(J, std::abs(JH.xx) * bx + std::abs(JH.xy) * by,
+                                    std::abs(JH.yx) * bx + std::abs(JH.yy) * by, maxWidth, &wx, &wy);
             } else if (modelFootprint || uvFootprint) {
-                wx = separableKernelWidth(F.xx, F.xy, 0., maxWidth);
-                wy = separableKernelWidth(F.yy, F.yx, 0., maxWidth);
+                wx = separableKernelWidth(F.xx, F.xy, maxWidth);
+                wy = separableKernelWidth(F.yy, F.yx, maxWidth);
             }
             const bool stretched = (modelFootprint || uvFootprint) && !separableBlur && ( (wx > 1.) || (wy > 1.) ) && _srcImg;
             if ( (_uvBehaviour == eUVBehaviourV3) && _unpremultUV && (a == 0.) && uvPlugin ) {
@@ -2187,8 +2252,10 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
                     // with a clamping filter, the separable kernel clamps to the range of all its taps (the
                     // ordinary interpolation: of its neighbours), so the output may change slightly where
                     // the footprint becomes wider than one pixel
+                    // (the Blur Channel's kernel is quantized, the footprint's is evaluated exactly)
                     separableBlurSample<PIX, nComponents, clamp>(_srcImg, _sat, _blackOutside, filter, sx, sy,
-                                                                 wx, wy, blurWeightsX, blurWeightsY, tmpPix);
+                                                                 wx, wy, separableBlur, blurWeightsX, blurWeightsY,
+                                                                 tmpPix);
                 } else {
                     ofxsFilterInterpolate2DSuper<PIX, nComponents, filter, clamp>(sx, sy, J.xx, J.xy, J.yx, J.yy, _srcImg, _blackOutside, tmpPix);
                 }
@@ -4145,8 +4212,8 @@ DistortionPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
                 double x1, y1, x2, y2;
                 toSource(x + 1., y, &x1, &y1);
                 toSource(x, y + 1., &x2, &y2);
-                widest = (std::max)( widest, separableKernelWidth(x1 - xi, x2 - xi, 0., maxWidth) );
-                widest = (std::max)( widest, separableKernelWidth(y2 - yi, y1 - yi, 0., maxWidth) );
+                widest = (std::max)( widest, separableKernelWidth(x1 - xi, x2 - xi, maxWidth) );
+                widest = (std::max)( widest, separableKernelWidth(y2 - yi, y1 - yi, maxWidth) );
             }
         };
         const int step = 10;

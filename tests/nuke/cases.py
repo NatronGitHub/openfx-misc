@@ -223,8 +223,17 @@ def _uvwarp_a(x, y):
     return _uvwarp(x, y, .5)
 
 
+def _uvwarp_t(x, y):
+    return (y - 16.) / 16., (x - 16.) / 8., 1.5 - 2. * _v(y), 1.
+
+
 def _stmap(x, y):
     return .25 + .5 * _u(x) + .1 * _v(y), .2 + .6 * _v(y), 1., 1.
+
+
+def _stmap_flip(x, y):
+    u, v, _, _ = _stmap(x, y)
+    return u, 1. - v, 1., 1.
 
 
 def _stmap_a(x, y):
@@ -384,12 +393,24 @@ IMAGES = {
         "nuke": ("(y - 16) / 8", "(x - 16) / 16", "1.5 - 2 * " + U, "0.5"),
         "py": _uvwarp_a,
     },
+    # the same, transposed: the blur varies along y, and the larger shear is
+    # dy/dX
+    "uvwarp_t": {
+        "nuke": ("(y - 16) / 16", "(x - 16) / 8", "1.5 - 2 * " + V, "1"),
+        "py": _uvwarp_t,
+    },
     # STMap: R and G are normalised source positions, a zoom on the centre
     # with a twist; B and A 1.
     "stmap": {
         "nuke": ("0.25 + 0.5 * %s + 0.1 * %s" % (U, V), "0.2 + 0.6 * " + V,
                  "1", "1"),
         "py": _stmap,
+    },
+    # the same with V flipped (dv/dY < 0, also on the first row)
+    "stmap_flip": {
+        "nuke": ("0.25 + 0.5 * %s + 0.1 * %s" % (U, V), "0.8 - 0.6 * " + V,
+                 "1", "1"),
+        "py": _stmap_flip,
     },
     # the same, premultiplied by alpha 0.5
     "stmap_a": {
@@ -2023,6 +2044,38 @@ CASES += [
          (ofx_id("IDistort"), {"channelBlur": 2, "blurScale": 4}),
          clips={"Source": "uvwarp", "UV": "uvwarp"},
          nuke_inputs=["uvwarp"], channels="rgba", tolerance=1e-3),
+    # the blurred rows (B > 0 below y = 24), and the unblurred rows above,
+    # where the ordinary filter differs by up to 0.0014 on whole rows (#467)
+    case("IDistort uv = rgb, blur = blue, blur scale 4, transposed",
+         ("IDistort", {"uv": "rgb", "blur": "rgba.blue", "blur_scale": 4}),
+         (ofx_id("IDistort"), {"channelBlur": 2, "blurScale": 4}),
+         clips={"Source": "uvwarp_t", "UV": "uvwarp_t"},
+         nuke_inputs=["uvwarp_t"], region=(0, 0, 32, 24), channels="rgba",
+         tolerance=1e-3),
+    case("IDistort uv = rgb, blur = blue, blur scale 4, transposed, full frame",
+         ("IDistort", {"uv": "rgb", "blur": "rgba.blue", "blur_scale": 4}),
+         (ofx_id("IDistort"), {"channelBlur": 2, "blurScale": 4}),
+         clips={"Source": "uvwarp_t", "UV": "uvwarp_t"},
+         nuke_inputs=["uvwarp_t"], channels="rgba", tolerance=1e-3),
+    # a radius-2 filter (Keys), whose kernels are wider; the blurred columns
+    # only (x < 24): the unblurred ones differ slightly (#467)
+    case("IDistort uv = rgb, blur = blue, blur scale 4, keys",
+         ("IDistort", {"uv": "rgb", "blur": "rgba.blue", "blur_scale": 4,
+                       "filter": "Keys"}),
+         (ofx_id("IDistort"), {"channelBlur": 2, "blurScale": 4,
+                               "filter": "Keys"}),
+         clips={"Source": "uvwarp", "UV": "uvwarp"},
+         nuke_inputs=["uvwarp"], region=(0, 0, 24, 32), channels="rgba",
+         tolerance=1e-3),
+    # V flipped, on the checker: dv/dY is negative (a flipped footprint), and
+    # the kernel near the first UV row reads a source that is not linear
+    # in y (du/dY is 0 there, dv/dY is not)
+    case("STMap uv = rgb, V flipped, blur = blue (1), blur scale 3, checker",
+         ("STMap", {"uv": "rgb", "blur": "rgba.blue", "blur_scale": 3}),
+         (ofx_id("STMap"), {"channelBlur": 2, "blurScale": 3}),
+         nuke_inputs=["checker", "stmap_flip"],
+         clips={"Source": "checker", "UV": "stmap_flip"}, channels="rgba",
+         tolerance=2e-3),
     case("STMap uv = rgb, blur = blue (1), blur scale 3",
          ("STMap", {"uv": "rgb", "blur": "rgba.blue", "blur_scale": 3}),
          (ofx_id("STMap"), {"channelBlur": 2, "blurScale": 3}),
@@ -3062,19 +3115,23 @@ KNOWN = {
         # extra pixel (Rectangle), and Quadratic by default
         "Radial 2 area 100,100-600,476 softness 1", "Radial 2 softness 0.3, plinear",
         "Rectangle 2 softness 40"],
+    # Unpremult UV divides the UV and the blur by the UV alpha, as documented;
+    # the reference's premultiplied knob has no effect (open maintainer
+    # decision)
     352: [
         "IDistort, alpha 0.5, premultiplied",
         "STMap uv = rgb, premultiplied, alpha 0.5",
-        "STMap uv = rgb, premultiplied, alpha 0 on the left",
-        "IDistort uv = rgb, blur = blue",
-        "IDistort uv = rgb, blur = blue, blur scale 4",
-        "STMap uv = rgb, blur = blue (1), blur scale 3"],
+        "STMap uv = rgb, premultiplied, alpha 0 on the left"],
     # ErodeBlurCImg blurs with a triangle filter and remaps with other
     # thresholds than the reference.
     433: [
         "Erode (blur) defaults (ErodeBlur)",
         "Erode (blur) size -3, blur 0.5 (ErodeBlur -3)",
         "Erode (blur) size 3, blur 0.5"],
+    # Without a blur, the ordinary filter differs slightly (sub-pixel
+    # rounding?)
+    467: [
+        "IDistort uv = rgb, blur = blue, blur scale 4, transposed, full frame"],
     DOCUMENTED: [
         "Log2Lin lin2log", "ColorWheel defaults, whole disc",
         "ColorWheel gamma 1, whole disc",
@@ -3144,6 +3201,7 @@ ISSUES = {
     318: 'Document the behaviours that come from OFX: black outside...',
     319: 'AppendClip: first output frame, fade curve, cross-dissolve',
     320: 'TimeDissolve: the dissolve starts before the In frame',
-    352: 'IDistort, STMap: Unpremult UV, and the blur near edges and...',
+    352: 'IDistort, STMap: Unpremult UV divides by alpha (the referenc...',
     433: 'ErodeBlurCImg: output differs from the reference blur-base...',
+    467: 'IDistort, STMap: unblurred filter differs slightly from the ...',
 }
