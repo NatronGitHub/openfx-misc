@@ -535,16 +535,11 @@ transforms of ConvolveCImg, ZDefocusCImg and the `fft()` of ExpressionCImg:
   also use, so the plugins make its planner thread-safe at load.
 
 `CImg/CImg.h` (and `CImg/Inpaint/inpaint.h`) are downloaded by the CMake configure
-at the version given in `CImg/CImgVersion.mk`. `CImg.h`
-is checked against `CIMG_SHA256` there (the configure fails on a mismatch), then patched the
-same way as in [openfx-gmic](https://github.com/NatronGitHub/openfx-gmic), which uses the same CImg
-version: `CImg/patches/cimg-*.sh` are copies of openfx-gmic's `patches/cimg-*.sh` (the
-source of truth), at the openfx-gmic commit `CIMG_PATCHES_FROM` of
-`CImg/CImgVersion.mk`, applied in the same order, so that both get the same `CImg.h`
-(the same for every `FFT`: CImg 4.0.8 has pocketfft support itself, `cimg_use_pocketfft`,
-and includes `pocketfft_hdronly.h` from the `CImg` directory). They need a POSIX `sh`,
-`awk`, `head`, `tr` and `wc`. A weekly CI job (`.github/tools/check-cimg-patches.sh`) reports when
-openfx-gmic's scripts or G'MIC version change.
+at the version given in `CImg/CImgVersion.mk`. `CImg.h` is checked against `CIMG_SHA256`
+there (the configure fails on a mismatch), then patched as openfx-gmic's: see
+[CImg.h and openfx-gmic](CONTRIBUTING.md#cimgh-and-openfx-gmic) in CONTRIBUTING.md for the
+patch policy and its weekly check. The patch scripts need a POSIX `sh`, `awk`, `head`, `tr`
+and `wc`.
 
 ### Xcode and Visual Studio
 

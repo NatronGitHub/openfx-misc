@@ -201,7 +201,9 @@ of truth:
   `CIMG_PATCHES_FROM` records the openfx-gmic commit they come from. Fix or
   update a patch in openfx-gmic first, then copy it here.
 - The CMake configure downloads `CImg.h` at that commit, checks its SHA-256,
-  and applies the patches.
+  and applies the patches. `CImg.h` is the same for every `FFT`: CImg has
+  pocketfft support itself (`cimg_use_pocketfft`), and includes
+  `pocketfft_hdronly.h` from the `CImg` directory.
 - `CImg/patches/pocketfft-*.sh` are copies of openfx-gmic's
   `patches/pocketfft-*.sh` too, applied to `pocketfft_hdronly.h` in the order of
   its `POCKETFFT_PATCHES`, at each configure, on a copy of the downloaded header
@@ -214,7 +216,9 @@ To check that they still match openfx-gmic's master, run
 (its `Makefile` before
 [openfx-gmic#263](https://github.com/NatronGitHub/openfx-gmic/pull/263)), and
 compares them with `CImg/CImgVersion.mk`. If they
-differ, update the version and the patches together, in one pull request. The
+differ, update the version and the patches together, in one pull request.
+openfx-gmic may have no patch scripts left: the check accepts that only when
+its `CIMG_PATCHES` and `POCKETFFT_PATCHES` are both empty. The
 default FFT is pocketfft; `pow2` is the fallback, and `fftw3` is opt-in and GPL
 only.
 
@@ -240,6 +244,8 @@ request runs the full suites.
 - `.github/tools/bundlediff.sh <dir_a> <dir_b>`: compares two sets of installed
   bundles (files, resources, exported symbols, linked libraries, registered
   plug-ins), e.g. before and after a build change.
+- `.github/tools/tests/regression/check-cimg-patches-test.sh`: tests
+  `check-cimg-patches.sh` offline, with stub `curl` and `git` (#457).
 
 The test suites are moving to the `functional/` and `regression/` layout of
 the [Tests](https://natron.readthedocs.io/en/rb-2.6/maintainers/guidelines.html#tests)

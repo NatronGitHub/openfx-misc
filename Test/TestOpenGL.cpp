@@ -302,7 +302,7 @@ TestOpenGLPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
 }
 
 void
-TestOpenGLPlugin::changedParam(const InstanceChangedArgs &args,
+TestOpenGLPlugin::changedParam([[maybe_unused]] const InstanceChangedArgs &args,
                                const std::string &paramName)
 {
     if (paramName == kParamRendererInfo) {

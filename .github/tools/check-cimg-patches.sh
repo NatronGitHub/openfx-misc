@@ -52,12 +52,28 @@ fi
 srcfile=$work/$src
 echo "reading the variables from openfx-gmic's $src"
 
-# the scripts of openfx-gmic at REF (patches/cimg-*.sh and patches/pocketfft-*.sh)
-names=$(curl_ "${api[@]}" "https://api.github.com/repos/$repo/contents/patches?ref=$sha" |
-            sed -n -E 's/^ *"name": "((cimg|pocketfft)-[^"]*\.sh)".*/\1/p' | sort)
+# the scripts of openfx-gmic at REF (patches/cimg-*.sh and patches/pocketfft-*.sh). openfx-gmic
+# may have none left (#457): its patches/ directory then has no such script, or does not exist
+# (git has no empty directories: the API answers 404). That is valid only if its CIMG_PATCHES and
+# POCKETFFT_PATCHES are both empty; any other failure of the API call stops here.
+code=$(curl -sSL --retry 3 "${api[@]}" -o "$work/patches.json" -w '%{http_code}' \
+            "https://api.github.com/repos/$repo/contents/patches?ref=$sha") || code="curl error $?"
+case $code in
+    200) names=$(sed -n -E 's/^ *"name": "((cimg|pocketfft)-[^"]*\.sh)".*/\1/p' "$work/patches.json" | sort);;
+    404) names=;;
+    *) echo "ERROR: could not list patches/ in $repo at $sha ($code)"; exit 1;;
+esac
 if [ -z "$names" ]; then
-    echo "ERROR: could not list patches/cimg-*.sh and patches/pocketfft-*.sh in $repo at $sha"
-    exit 1
+    # every CIMG_PATCHES and POCKETFFT_PATCHES line, not only the first one as var() below: stricter
+    # (any value on any of these lines means that openfx-gmic still has patches)
+    theirs_lists=$(sed -n -e 's/^CIMG_PATCHES[[:space:]]*=//p' -e 's/^POCKETFFT_PATCHES[[:space:]]*=//p' "$srcfile" |
+                       tr -d '[:space:]')
+    if [ -n "$theirs_lists" ]; then
+        echo "ERROR: could not list patches/cimg-*.sh and patches/pocketfft-*.sh in $repo at $sha"
+        echo "  (none found, but its $src lists patches)"
+        exit 1
+    fi
+    echo "openfx-gmic has no patch scripts at $sha (its CIMG_PATCHES and POCKETFFT_PATCHES are empty)"
 fi
 # (no pocketfft-*.sh, e.g. once fixed upstream, is not an error: ls fails, set -e must not stop here)
 ours=$(cd CImg/patches && { ls cimg-*.sh pocketfft-*.sh 2>/dev/null || true; } | sort)

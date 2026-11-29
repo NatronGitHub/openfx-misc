@@ -160,20 +160,23 @@ public:
                 _default.f[3] = 0;
                 _min.f[3] = -DBL_MAX;
                 _max.f[3] = DBL_MAX;
-            //_displayMin.f[3] = -DBL_MAX;
-            //_displayMax.f[3] = DBL_MAX;
+                //_displayMin.f[3] = -DBL_MAX;
+                //_displayMax.f[3] = DBL_MAX;
+                [[fallthrough]];
             case eUniformTypeVec3:
                 _default.f[2] = 0;
                 _min.f[2] = -DBL_MAX;
                 _max.f[2] = DBL_MAX;
-            //_displayMin.f[2] = -DBL_MAX;
-            //_displayMax.f[2] = DBL_MAX;
+                //_displayMin.f[2] = -DBL_MAX;
+                //_displayMax.f[2] = DBL_MAX;
+                [[fallthrough]];
             case eUniformTypeVec2:
                 _default.f[1] = 0;
                 _min.f[1] = -DBL_MAX;
                 _max.f[1] = DBL_MAX;
-            //_displayMin.f[1] = -DBL_MAX;
-            //_displayMax.f[1] = DBL_MAX;
+                //_displayMin.f[1] = -DBL_MAX;
+                //_displayMax.f[1] = DBL_MAX;
+                [[fallthrough]];
             case eUniformTypeFloat:
                 _default.f[0] = 0;
                 _min.f[0] = -DBL_MAX;
