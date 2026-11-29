@@ -1176,19 +1176,19 @@ tests=(
     # from the effect's own transform (https://github.com/NatronGitHub/openfx-supportext/pull/283).
     # Black Outside on: a tile from the corner of the RoD (black, outside the transformed image) across
     # the image corner (it is clipped to the RoD). Black Outside off: a tile over the image corner.
-    # Known bug (https://github.com/NatronGitHub/openfx-supportext/issues/273): with Black Outside off,
-    # a tile of the RoD whose source RoI misses the source renders black instead of repeating the
-    # source edge, also with Prefilter off (hostDemo attaches no transforms, so it did before
-    # SupportExt's pull request 283 too). Transform: a corner of the RoD (the bounding box of the
-    # rotated image) outside the image. CornerPin: the bottom half of the source pinned to a strong
-    # trapezoid, so the top half goes above it (the RoD is 0,0,675,353), and a tile at the left end
-    # of the RoD.
+    # Regression (https://github.com/NatronGitHub/openfx-supportext/issues/273, fixed in
+    # https://github.com/NatronGitHub/openfx-supportext/pull/286): with Black Outside off, a tile of
+    # the RoD whose source RoI misses the source rendered black instead of repeating the source edge
+    # (the RoI now reaches the nearest edge of the source). Transform: a corner of the RoD (the
+    # bounding box of the rotated image) outside the image. CornerPin: the bottom half of the source
+    # pinned to a strong trapezoid, so the top half goes above it (the RoD is 0,0,675,353), and a
+    # tile at the left end of the RoD.
     "Transform prefilter Lanczos6 black outside tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=15 filter=Lanczos6 prefilter=1 black_outside=1 --frames 0 --window 0,0,300,250"
     "Transform prefilter Lanczos6 edge tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=15 filter=Lanczos6 prefilter=1 black_outside=0 --frames 0 --window 230,180,330,260"
-    "Transform prefilter Lanczos6 edge RoD corner tile|net.sf.openfx.TransformPlugin|filter|float|tile|supportext#273, https://github.com/NatronGitHub/openfx-supportext/issues/273~mean=0,0,0,0 tile=|-i Source=checker:3 scale=0.3,0.3 rotate=15 filter=Lanczos6 prefilter=1 black_outside=0 --frames 0 --window 234,375,254,398"
+    "Transform prefilter Lanczos6 edge RoD corner tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=15 filter=Lanczos6 prefilter=1 black_outside=0 --frames 0 --window 234,375,254,398"
     "CornerPin prefilter Lanczos6 black outside tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=250,200 to2=470,190 to3=460,380 to4=260,370 filter=Lanczos6 prefilter=1 black_outside=1 --frames 0 --window 0,0,300,250"
     "CornerPin prefilter Lanczos6 edge tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=250,200 to2=470,190 to3=460,380 to4=260,370 filter=Lanczos6 prefilter=1 black_outside=0 --frames 0 --window 230,180,330,260"
-    "CornerPin prefilter Lanczos6 edge far tile|net.sf.openfx.CornerPinPlugin|filter|float|tile|supportext#273, https://github.com/NatronGitHub/openfx-supportext/issues/273~mean=0,0,0,0 tile=|-i Source=checker:3 from3=720,288 from4=0,288 to1=0,0 to2=720,0 to3=460,300 to4=260,300 filter=Lanczos6 prefilter=1 black_outside=0 --frames 0 --window 0,330,60,380"
+    "CornerPin prefilter Lanczos6 edge far tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 from3=720,288 from4=0,288 to1=0,0 to2=720,0 to3=460,300 to4=260,300 filter=Lanczos6 prefilter=1 black_outside=0 --frames 0 --window 0,330,60,380"
     "CImgBlur scale 0.5|net.sf.cimg.CImgBlur|filter|float|mean=0.497,0.497,0.497,0.497||-i Source=checker:8 -i Mask=none size=5,5 expandRoD=0 --scale 0.5"
     # filter=2: Box (FIR). The default IIR filters have an infinite support, so
     # their tiles differ slightly (up to 0.003) from the full render.
