@@ -90,7 +90,7 @@ constexpr unsigned int kPluginVersionRadius2D = 3;
 
 #define kParamSize "size"
 #define kParamSizeLabel "Size"
-#define kParamSizeHint "Radius of the box, in pixels, for x and y (>=0). Each radius r is rounded half up, and the box is 2*r+1 pixels wide: the default, 3, is a 7x7 box. The radius is rounded after scaling to the render scale, so a small size filters relatively more at a proxy scale (1 is a 3x3 box at scale 1, and at scale 0.5 too)."
+#define kParamSizeHint "Radius of the box, in pixels, for x and y (>=0). Each radius r is rounded half up, and the box is 2*r+1 pixels wide, so its width is always odd: W pixels is a size of (W-1)/2, the default, 3, is a 7x7 box (and so is 2.5), and a size below 0.5 leaves that axis unfiltered. The radius is rounded after scaling to the render scale, so a small size filters relatively more at a proxy scale (1 is a 3x3 box at scale 1, and at scale 0.5 too)."
 #define kParamSizeHintOld "Width and height of the structuring element is 2*size+1, in pixel units (>=0)."
 #define kParamSizeDefault 3.
 #define kParamSizeDefaultOld 1
