@@ -2,7 +2,8 @@
 # Patch CImg.h, extracted from the G'MIC sources, so that the math
 # parser's vector assignments 'V = expr' and '(V) = expr' don't rewrite an opcode they shouldn't.
 # Usage: cimg-vector-assign.sh <CImg.h>
-# https://github.com/GreycLab/CImg/issues/505, https://github.com/NatronGitHub/openfx-gmic/issues/245
+# https://github.com/GreycLab/CImg/issues/505 ('V = expr'), https://github.com/GreycLab/CImg/issues/511
+# ('(V) = expr'), https://github.com/NatronGitHub/openfx-gmic/issues/245
 #
 # Both assignments have two peepholes on the opcode that computed the value:
 # - 'X = func(X)' (sort(), mirror()...) becomes an in-place call. Without 'is_comp_vector(value)',

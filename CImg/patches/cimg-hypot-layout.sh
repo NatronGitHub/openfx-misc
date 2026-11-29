@@ -3,7 +3,7 @@
 # parser's hypot() with one or two values uses cimg::hypot() again (no overflow or underflow), on
 # CImg versions whose norm opcodes list their arguments as (slot,size) pairs.
 # Usage: cimg-hypot-layout.sh <CImg.h>
-# https://github.com/NatronGitHub/openfx-gmic/issues/244
+# https://github.com/GreycLab/CImg/issues/510, https://github.com/NatronGitHub/openfx-gmic/issues/244
 #
 # CImg develop (887e2b6 and later) changed the opcode of norm*() and hypot(): opcode[2] is now the
 # number of arguments, each given as (slot,size) from opcode[3] on, and mp_vector_norm2() reads

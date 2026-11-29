@@ -2,7 +2,7 @@
 # Patch CImg.h, extracted from the G'MIC sources, so that the math
 # parser's same(A,B) writes its result into a new slot, not into a live temporary.
 # Usage: cimg-same-reuse.sh <CImg.h>
-# https://github.com/NatronGitHub/openfx-gmic/issues/246
+# https://github.com/GreycLab/CImg/issues/512, https://github.com/NatronGitHub/openfx-gmic/issues/246
 #
 # same() compiles to '_cimg_mp_scalar6(vector_eq,arg1,p1,arg2,p2,arg3,arg4);', and scalar6() may
 # put its result in the slot of any argument that is a computed scalar. But p1 and p2 are vector
