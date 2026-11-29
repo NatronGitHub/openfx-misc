@@ -53,15 +53,17 @@ CIMG_SHA256=adf13c3e991f6812c2db484ff07aa614421830117924590d3def10e8ac6a485b
 #   'abs(m=maxabs(a,b,c));m' gave abs(maxabs(a,b,c)) for m (GreycLab/CImg#502, also in CImg 4.0.7)
 # - cimg-fusion-guards.sh: the fusions of '+', '-', '*' and '/' with the code of an operand
 #   rewrote the code of a variable assigned in that operand, e.g. 'z=1+(y=x*2);y' gave NaN
-#   instead of 2*x (GreycLab/CImg#502, NatronGitHub/openfx-gmic#232)
-# - cimg-vector-assign.sh: the vector assignments 'V = expr' and '(V) = expr' let the opcode that
-#   computed the value write into V while it still read V, or take the slot of another variable, e.g. 'A=[1,2,3,4];B=[0,1,1,0];(A)=mul(A,B,2);A' gave
-#   2,2,4,4 instead of 2,1,4,3 (GreycLab/CImg#505, NatronGitHub/openfx-gmic#245)
+#   instead of 2*x (GreycLab/CImg#502, GreycLab/CImg#508, NatronGitHub/openfx-gmic#232)
+# - cimg-vector-assign.sh: the vector assignments 'V = expr' (GreycLab/CImg#505) and '(V) = expr'
+#   (GreycLab/CImg#511) let the opcode that computed the value write into V while it still read V,
+#   or take the slot of another variable, e.g. 'A=[1,2,3,4];B=[0,1,1,0];(A)=mul(A,B,2);A' gave
+#   2,2,4,4 instead of 2,1,4,3 (NatronGitHub/openfx-gmic#245)
 # - cimg-same-reuse.sh: same(A,B) wrote its result into a live temporary when A or B has as many
 #   values as that temporary's slot number, e.g. 'a=1;sin(a)+same(vector36(a),vector36(a))' gave
-#   2 instead of sin(1) + 1 (NatronGitHub/openfx-gmic#246)
+#   2 instead of sin(1) + 1 (GreycLab/CImg#512, NatronGitHub/openfx-gmic#246)
 # - cimg-hypot-layout.sh: hypot() with one or two values on CImg develop's new layout of the norm
-#   opcodes (overflow and underflow); does nothing on CImg 4.0.8 (NatronGitHub/openfx-gmic#244)
+#   opcodes (overflow and underflow); does nothing on CImg 4.0.8 (GreycLab/CImg#510,
+#   NatronGitHub/openfx-gmic#244)
 # - cimg-fftw-no-cleanup-at-unload.sh: ~FFTW3_static() no longer calls fftw_cleanup_threads(): at
 #   dlclose, FFTW's detached workers were still exiting through the unmapped code (crash after the
 #   render with FFT=fftw3; GreycLab/CImg#500). Changes nothing in CImg.h's other code.
@@ -78,7 +80,7 @@ CIMG_SHA256=adf13c3e991f6812c2db484ff07aa614421830117924590d3def10e8ac6a485b
 # and pocketfft itself (cimg_use_pocketfft, GreycLab/CImg#497).
 # cmake/OFXMiscCImg.cmake reads these variables: keep each on one line, as a plain "NAME=value"
 # assignment.
-CIMG_PATCHES_FROM=62fd621b46af2bebab94238387c13134cb68e8af
+CIMG_PATCHES_FROM=9df9aae6de2d0644bd0342d3b88a69df4540add3
 CIMG_PATCHES=patches/cimg-omp-rand.sh patches/cimg-vvar2.sh patches/cimg-vargkth2.sh patches/cimg-log1p-peephole.sh patches/cimg-abs-peephole.sh patches/cimg-fusion-guards.sh patches/cimg-vector-assign.sh patches/cimg-same-reuse.sh patches/cimg-hypot-layout.sh patches/cimg-fftw-no-cleanup-at-unload.sh patches/cimg-msvc-snprintf.sh patches/cimg-run-realloc.sh
 
 # pocketfft (FFT=pocketfft), C++ header-only version, at a pinned commit of its 'cpp' branch: the

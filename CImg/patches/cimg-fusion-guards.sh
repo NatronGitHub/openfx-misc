@@ -2,7 +2,8 @@
 # Patch CImg.h, extracted from the G'MIC sources, so that the math
 # parser's fusions of '+', '-', '*' and '/' only rewrite an operand's last opcode when that operand
 # is a temporary. Usage: cimg-fusion-guards.sh <CImg.h>
-# https://github.com/GreycLab/CImg/issues/502, https://github.com/NatronGitHub/openfx-gmic/issues/232
+# https://github.com/GreycLab/CImg/issues/502, https://github.com/GreycLab/CImg/issues/508,
+# https://github.com/NatronGitHub/openfx-gmic/issues/232
 #
 # When it compiles 'a + b' (and '-', '*', '/'), CImg fuses the operation with the one that computed
 # an operand, e.g. '(a*b) + c' into one opcode: it rewrites the operand's last opcode. It checks
