@@ -214,7 +214,9 @@ To check that they still match openfx-gmic's master, run
 (its `Makefile` before
 [openfx-gmic#263](https://github.com/NatronGitHub/openfx-gmic/pull/263)), and
 compares them with `CImg/CImgVersion.mk`. If they
-differ, update the version and the patches together, in one pull request. The
+differ, update the version and the patches together, in one pull request.
+openfx-gmic may have no patch scripts left: the check accepts that only when
+its `CIMG_PATCHES` and `POCKETFFT_PATCHES` are both empty. The
 default FFT is pocketfft; `pow2` is the fallback, and `fftw3` is opt-in and GPL
 only.
 
@@ -240,6 +242,8 @@ request runs the full suites.
 - `.github/tools/bundlediff.sh <dir_a> <dir_b>`: compares two sets of installed
   bundles (files, resources, exported symbols, linked libraries, registered
   plug-ins), e.g. before and after a build change.
+- `.github/tools/tests/regression/check-cimg-patches-test.sh`: tests
+  `check-cimg-patches.sh` offline, with stub `curl` and `git` (#457).
 
 The test suites are moving to the `functional/` and `regression/` layout of
 the [Tests](https://natron.readthedocs.io/en/rb-2.6/maintainers/guidelines.html#tests)

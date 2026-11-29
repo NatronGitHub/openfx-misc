@@ -195,6 +195,9 @@ jobs:
       - name: Check string literals (no percent sign)
         # a host may pass the plug-ins' strings to a printf-style function (issue #66)
         run: python3 .github/tools/check-percent-strings.py
+      - name: Test check-cimg-patches.sh (offline)
+        # the weekly CImg check (nightly.yml) with stub curl and git (issue #457)
+        run: .github/tools/tests/regression/check-cimg-patches-test.sh
       - name: Install Ubuntu system packages
         # libexpat1-dev: openfx's HostSupport (hostDemo) uses the system expat; libegl1, libegl-mesa0,
         # libgl1-mesa-dri: EGL and Mesa llvmpipe, for hostDemo --gpu=opengl (Shadertoy, TestOpenGL)
