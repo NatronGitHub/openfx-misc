@@ -921,7 +921,7 @@ overlayMain(int nth,
                     ( strcmp(action, kOfxInteractActionLoseFocus) == 0) ) {
             // no outArgs
         }
-    } catch (std::bad_alloc) {
+    } catch (const std::bad_alloc&) {
         // catch memory
         std::cout << "OFX DebugProxy Plugin Memory error." << std::endl;
 
@@ -1612,7 +1612,7 @@ pluginMain(int nth,
                 ssr << "([" << range[0] << "," << range[1] << "])";
             }
         }
-    } catch (std::bad_alloc) {
+    } catch (const std::bad_alloc&) {
         // catch memory
         std::cout << "OFX DebugProxy Plugin Memory error." << std::endl;
 

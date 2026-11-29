@@ -451,9 +451,8 @@ static const float noise_b3[] = { 0.8908f,   0.2007f,   0.0855f,    0.0412f,    
 // Besides, it seems like even throwing an exception from the master thread is risky,
 // so let's wait till the loop is finished.
 // Version that throws an exception from the master thread:
-// #define abort_test_loop() if ( abort() ) { if ( !omp_get_thread_num() ) {throwSuiteStatusException(kOfxStatFailed);} \
-//                                           else { continue;} \
-// }
+//   #define abort_test_loop() if ( abort() ) { if ( !omp_get_thread_num() ) {throwSuiteStatusException(kOfxStatFailed);}
+//                                              else { continue;} }
 // Version that never throws an exception inside a loop:
 #define abort_test_loop() if ( abort() ) { continue;}
 #else
@@ -1066,7 +1065,7 @@ private:
 
     void updateSecret();
 
-    void wavelet_denoise(float *fimg[3], //!< fimg[0] is the channel to process with intensities between 0. and 1., of size iwidth*iheight, fimg[1] and fimg[2] are working space images of the same size
+    void wavelet_denoise(float *fimg[4], //!< fimg[0] is the channel to process with intensities between 0. and 1., of size iwidth*iheight, fimg[1] and fimg[2] are working space images of the same size, fimg[3] is a working image of the same size used when adaptiveRadius > 0
                          unsigned int iwidth, //!< width of the image
                          unsigned int iheight, //!< height of the image
                          bool b3,
@@ -1079,7 +1078,7 @@ private:
                          float a, // progress amount at start
                          float b); // progress increment
 
-    void sigma_mad(float *fimg[2], //!< fimg[0] is the channel to process with intensities between 0. and 1., of size iwidth*iheight, fimg[1] is a working space image of the same size
+    void sigma_mad(float *fimg[4], //!< fimg[0] is the channel to process with intensities between 0. and 1., of size iwidth*iheight, fimg[1-3] are working space images of the same size
                    bool *bimgmask,
                    unsigned int iwidth, //!< width of the image
                    unsigned int iheight, //!< height of the image

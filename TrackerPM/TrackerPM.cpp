@@ -385,10 +385,9 @@ private:
             }
             // sliding pointers
             long patternIdx = 0; // sliding index
-            const PIX *patternPtr = _patternData;
             float *weightPtr = _weightData;
             for (int i = _refRectPixel.y1; i < _refRectPixel.y2; ++i) {
-                for (int j = _refRectPixel.x1; j < _refRectPixel.x2; ++j, ++weightPtr, patternPtr += nComponents, ++patternIdx) {
+                for (int j = _refRectPixel.x1; j < _refRectPixel.x2; ++j, ++weightPtr, ++patternIdx) {
                     assert( patternIdx == ( (i - _refRectPixel.y1) * (_refRectPixel.x2 - _refRectPixel.x1) + (j - _refRectPixel.x1) ) );
                     // take nearest pixel in other image (more chance to get a track than with black)
                     int otherx = x + j;
