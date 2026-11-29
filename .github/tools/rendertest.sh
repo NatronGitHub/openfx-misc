@@ -1646,6 +1646,16 @@ tests=(
     "IDistort blur box|net.sf.openfx.IDistort|general|float|tile+mean=0.7105,0.7105,0.7105,0.7105||-i Source=checker:64 -i UV=solid:0,0,4,1 -i Mask=none channelBlur=2 filter=1 --frames 0 --window 64,10,66,20"
     "IDistort v2 blur box|net.sf.openfx.IDistort|general|float|mean=0.7,0.7,0.7,0.7||-m 2 -i Source=checker:64 -i UV=solid:0,0,4,1 -i Mask=none channelBlur=2 filter=1 --frames 0 --window 64,10,66,20"
     "IDistort blur cubic|net.sf.openfx.IDistort|general|float|tile+tol=2e-3+mean=0.6922,0.6922,0.6922,0.6922||-i Source=checker:64 -i UV=solid:0,0,4,1 -i Mask=none channelBlur=2 --frames 0 --window 64,10,66,20"
+    # the same with a sub-pixel U of 0.3: U is in square pixels, so it moves the sample by 0.3 / PAR = 0.28125
+    # pixels. The kernel is evaluated in 1/64 steps of its unit width, the nearest to each tap's offset, which
+    # gives 0.74503 (our output; tests/nuke checks this rounding against the reference); evaluated at the
+    # exact offsets, it would give 0.7406
+    "IDistort blur cubic sub-pixel|net.sf.openfx.IDistort|general|float|tile+tol=1e-4+mean=0.74503,0.74503,0.74503,0.74503||-i Source=checker:64 -i UV=solid:0.3,0,4,1 -i Mask=none channelBlur=2 --frames 0 --window 64,10,66,20"
+    # a sheared footprint with a blur: V = 1440 x (ramp - 0.5), so dv/dX = 2, and the blur is 2 x the ramp
+    # (about 1 pixel here). The footprint is longer along y (hypot(1 + 0.97, 2) against 1 + 0.91 along x), so
+    # the x kernel is the footprint's area divided by that length: 0.0768 near this checker edge (our output,
+    # from the rule that tests/nuke checks against the reference; the x kernel 1 + 0.91 wide would give 0.1392)
+    "IDistort blur shear|net.sf.openfx.IDistort|general|float|tile+tol=1e-3+mean=0.0768,0.0768,0.0768,0.0768||-i Source=checker:16 -i UV=ramp -i Mask=none uvOffset=0.5,0.5 uvScale=0,1440 channelBlur=2 blurScale=2 --frames 0 --window 350,100,352,102"
     "IDistort blur scale 0|net.sf.openfx.IDistort|general|float|mean=1,1,1,1||-i Source=checker:64 -i UV=solid:0,0,4,1 -i Mask=none channelBlur=2 blurScale=0 filter=1 --frames 0 --window 64,10,66,20"
     # the same at render scale 0.5: the blur is in full-scale pixels, so the Box area is 1 + 1.875 pixels
     # wide at x=32 and 33 (the edge is at x=32): 1.9375/2.875 and 1 white (mean 0.837; 0.7 if the blur
