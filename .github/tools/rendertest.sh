@@ -1113,6 +1113,13 @@ tests=(
     "DirBlur center, no normalised defaults|net.sf.openfx.DirBlur|general|float|value:center=384,288+value:transformCenterChanged=0||-i Source=checker:32 -i Mask=none --frames 0 --no-normalised-defaults"
     "GodRays center, no normalised defaults|net.sf.openfx.GodRays|filter|float|value:center=384,288+value:transformCenterChanged=0||-i Source=checker:32 --frames 0 --no-normalised-defaults"
     "GodRays center set, no normalised defaults|net.sf.openfx.GodRays|filter|float|value:center=100,50+value:transformCenterChanged=1||-i Source=checker:32 center=100,50 --frames 0 --no-normalised-defaults"
+    # A user edit of Premult sets the secret premultChanged flag, so a
+    # later Source connection keeps the value (#460). hostDemo connects the clips before setting the
+    # params and sends no clip instanceChanged, so the connection itself is not exercised here (#462).
+    "Quantize premult not edited|net.sf.openfx.Quantize|filter|float|value:premultChanged=0||-i Source=checker:32 --frames 0"
+    "Quantize premult edited|net.sf.openfx.Quantize|filter|float|value:premult=1+value:premultChanged=1||-i Source=checker:32 premult=1 --frames 0"
+    "PLogLin premult edited|net.sf.openfx.PLogLin|filter|float|value:premult=1+value:premultChanged=1||-i Source=checker:32 premult=1 --frames 0"
+    "Log2Lin premult edited|net.sf.openfx.Log2Lin|filter|float|value:premult=1+value:premultChanged=1||-i Source=checker:32 premult=1 --frames 0"
     # CornerPin "Set to input format" (#270): the "from" points are the input format (hostDemo's
     # PAL SD, 768x576 canonical; the project on OFX 1.4 hosts, the same here), not its RoD (rod:);
     # "Set to input rod" still copies the RoD

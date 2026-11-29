@@ -313,7 +313,7 @@ private:
     DoubleParam* _mix;
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
-    BooleanParam* _premultChanged; // set to true the first time the user connects src
+    BooleanParam* _premultChanged; // set when the user edits premult
 };
 
 
