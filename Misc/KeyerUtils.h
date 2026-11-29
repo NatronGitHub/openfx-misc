@@ -31,9 +31,6 @@
 namespace OFX {
 namespace KeyerUtils {
 
-using OFX::sampleToFloat;
-using OFX::finiteSampleToFloat;
-
 /// The inside and outside masks of a keyer at a pixel, in [0,1].
 struct Masks
 {

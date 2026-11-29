@@ -38,8 +38,6 @@ using namespace OFX;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
-using KeyerUtils::finiteSampleToFloat;
-
 #define kPluginName "ChromaKeyerOFX"
 #define kPluginGrouping "Keyer"
 #define kPluginDescription \

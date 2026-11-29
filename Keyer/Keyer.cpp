@@ -37,8 +37,6 @@ using namespace OFX;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
-using KeyerUtils::finiteSampleToFloat;
-
 #define kPluginName "KeyerOFX"
 #define kPluginGrouping "Keyer"
 #define kPluginDescriptionHead \
