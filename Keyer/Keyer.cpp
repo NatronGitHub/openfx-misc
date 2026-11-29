@@ -158,14 +158,6 @@ isScreenColorMode(KeyerModeEnum keyerMode)
     return keyerMode == eKeyerModeRedScreen || keyerMode == eKeyerModeGreenScreen || keyerMode == eKeyerModeBlueScreen;
 }
 
-// the modes whose foreground key is rgbKeyValue()
-constexpr bool
-isRgbKeyMode(KeyerModeEnum keyerMode)
-{
-    return keyerMode == eKeyerModeSaturation || keyerMode == eKeyerModeMin || keyerMode == eKeyerModeMax ||
-           isScreenColorMode(keyerMode);
-}
-
 // the foreground key of the Saturation, Min, Max, Red Screen, Green Screen and Blue Screen modes
 double
 rgbKeyValue(KeyerModeEnum keyerMode,
@@ -590,7 +582,6 @@ private:
                     case eKeyerModeRedScreen:
                     case eKeyerModeGreenScreen:
                     case eKeyerModeBlueScreen: {
-                        assert( isRgbKeyMode(_keyerMode) );
                         Kfg = rgbKeyValue(_keyerMode, fgr, fgg, fgb);
                         break;
                     }
@@ -1025,7 +1016,6 @@ KeyerPlugin::setThresholdsFromKeyColor(double r,
     case eKeyerModeRedScreen:
     case eKeyerModeGreenScreen:
     case eKeyerModeBlueScreen:
-        assert( isRgbKeyMode(keyerMode) );
         l = rgbKeyValue(keyerMode, r, g, b);
         break;
     case eKeyerModeColor:
