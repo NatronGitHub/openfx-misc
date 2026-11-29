@@ -976,8 +976,8 @@ CASES += [
     # which differ, with known=<issue>.
     case("Invert defaults", ("Invert", {}), (ofx_id("Invert"), {}),
          input="Aa", channels="rgba"),
-    case("Invert clamp", ("Invert", {"clamp": True}), (ofx_id("Invert"), {}),
-         input="ramp", known=294),
+    case("Invert clamp", ("Invert", {"clamp": True}),
+         (ofx_id("Invert"), {"clamp": 1}), input="ramp"),
     case("Premult defaults", ("Premult", {}), (ofx_id("Premult"), {}),
          input="Aa01", channels="rgba"),
     case("Premult, alpha outside [0, 1]", ("Premult", {}),
@@ -3122,7 +3122,6 @@ ISSUES = {
     291: 'ColorMatrix: no invert option',
     292: 'Saturation: negative saturation cannot be entered',
     293: 'HSVTool: no Set Saturation / Set Brightness, no per-compo...',
-    294: 'Invert: no clamp option',
     295: 'Premult and Unpremult: no invert option; Premult does not...',
     296: 'ColorTransform nodes: say that HSV/HSL work on the values...',
     297: 'CImgExpression: x and y are buffer indices at render scale',
