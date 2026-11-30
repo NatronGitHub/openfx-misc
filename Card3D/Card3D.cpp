@@ -75,6 +75,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // SupportExt#179, in the current minor versions: with the Box
 //              filter, the thin band just outside the source image is black (Black Outside) or the
 //              edge colour, not about 4x the edge value (garbage).
+// SupportExt#273 (fixed by SupportExt#286), also in the current minor versions: with Black Outside
+//              off, a partial render (a tile) outside the image repeats the image edge, as the full
+//              frame does, instead of being black.
 // (#236, in the current minor version) on hosts that ignore normalised defaults
 //              (e.g. DaVinci Resolve), the default rectangle is the project's, not (1,1) pixels
 // SupportExt#205 and #207, also in the current minor version: the Shutter can be up to 1000 frames and the

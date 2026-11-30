@@ -121,6 +121,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // SupportExt#179, in the current minor versions: with the Box
 //              filter, the thin band just outside the source image is black (Black Outside) or the
 //              edge colour, not about 4x the edge value (garbage).
+// SupportExt#273 (fixed by SupportExt#286), also in the current minor versions: with Black Outside
+//              off, a partial render (a tile) outside the image repeats the image edge, as the full
+//              frame does, instead of being black.
 // SupportExt#183-#185, #205 and #207, also in the current minor versions:
 //              - CornerPinMasked: with Mix < 1 and no mask, the region of definition includes the
 //                source, which the output blends with, and the source under the output is fetched

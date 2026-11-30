@@ -216,7 +216,8 @@ jobs:
         run: .github/tools/loadtest.sh install
       - name: Unload test
         # every binary is really unloaded by dlclose() and loads again (openfx's
-        # plugin-unload-test): no STB_GNU_UNIQUE symbol pins it
+        # plugin-unload-test): no STB_GNU_UNIQUE symbol pins it, and it has no thread-local
+        # variables (no PT_TLS segment), which would pin it on macOS (#466)
         run: .github/tools/unloadtest.sh install
       - name: Check bundles (linuxCheckBundle.sh)
         # openfx's bundle checker: no bundled system libraries, $ORIGIN-only RUNPATH, no
