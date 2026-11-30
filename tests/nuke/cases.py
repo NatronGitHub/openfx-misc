@@ -1833,6 +1833,13 @@ for _nuke_filter, _ofx_filter in (("linear", "Bilinear"), ("cubic", "Cubic"),
         ("Transform", {"translate": [.3, .6], "filter": _nuke_filter}),
         (TRANSFORM, {"translate": [cx(.3), .6], "filter": _ofx_filter}),
         input="checker", region=INNER, channels="rgba", tolerance=1e-3))
+# The sinc-based filters (Lanczos4, Lanczos6, Sinc4), as the filters above.
+for _filter in ("Lanczos4", "Lanczos6", "Sinc4"):
+    CASES.append(case(
+        "Transform filter %s, translate 0.3,0.6" % _filter,
+        ("Transform", {"translate": [.3, .6], "filter": _filter}),
+        (TRANSFORM, {"translate": [cx(.3), .6], "filter": _filter}),
+        input="checker", region=INNER, channels="rgba", tolerance=1e-3))
 CASES.append(case(
     "Transform cubic, scale 0.5 (minification)",
     ("Transform", {"scale": .5, "center": CENTRE["nuke"]}),
@@ -3163,7 +3170,7 @@ KNOWN = {
         "Transform skewX 1, checker"] + [
             "Transform filter %s, translate 0.3,0.6" % _f for _f in (
                 "Bilinear", "Cubic", "Keys", "Simon", "Rifman", "Mitchell",
-                "Parzen", "Notch")],
+                "Parzen", "Notch", "Lanczos4", "Lanczos6", "Sinc4")],
     279: ["ShuffleCopy defaults"],
     288: [
         # version 2 (obsolete): the Softness at the pixel corner nearest to the center (Radial) or without the
