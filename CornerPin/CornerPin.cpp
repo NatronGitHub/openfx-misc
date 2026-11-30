@@ -78,6 +78,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "The resulting transform is a translation if 1 point is enabled, a " \
     "similarity if 2 are enabled, an affine transform if 3 are enabled, " \
     "and a homography if they are all enabled.\n" \
+    "With 2 points, the similarity is computed in pixels (in version 1, in " \
+    "canonical coordinates): on non-square pixels, a rotation looks stretched " \
+    "in a viewer that corrects the pixel aspect ratio.\n" \
     "\n" \
     "An effect where an image transitions from a full-frame image to an image " \
     "placed on a billboard or a screen, or a crash zoom effect, can be obtained " \
@@ -155,6 +158,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      it is full (not approximated) for scales and rotations, and slightly soft for shears and for anisotropic
 //      scales after a rotation, SupportExt#292), so its output changes where it scales down. It is off by
 //      default in version 1 (obsolete), whose output is unchanged.
+// 2.1 (version 2 is not released yet, so this is fixed in place; version 1 is unchanged): with two pins
+//      enabled, the transform is a similarity of the pixel grid, not of canonical coordinates (they
+//      differ when the pixel aspect ratio is not 1) (issue #270).
 
 #define POINT_SIZE 5
 // Pick tolerance in screen pixels, through kOfxInteractPropPixelScale. As in RectangleInteract and
@@ -454,7 +460,27 @@ CornerPinPlugin::getInverseTransformCanonical(OfxTime time,
         success = homo3x3.setAffineFromThreePoints(p[0][0], p[0][1], p[0][2], p[1][0], p[1][1], p[1][2]);
         break;
     case 2:
-        success = homo3x3.setSimilarityFromTwoPoints(p[0][0], p[0][1], p[1][0], p[1][1]);
+        if (_majorVersion >= 2) {
+            // a similarity of the pixel grid (issue #270): the same rotation and uniform scale in pixels
+            // whatever the pixel aspect ratio (version 1: a similarity in canonical coordinates)
+            double par = _srcClip ? _srcClip->getPixelAspectRatio() : 1.;
+            if ( !(par > 0.) ) {
+                par = 1.; // also NaN
+            }
+            Point3D q[2][2];
+            for (int i = 0; i < 2; ++i) {
+                for (int j = 0; j < 2; ++j) {
+                    q[i][j] = Point3D(p[i][j].x / par, p[i][j].y, 1.);
+                }
+            }
+            success = homo3x3.setSimilarityFromTwoPoints(q[0][0], q[0][1], q[1][0], q[1][1]);
+            if (success) {
+                // back to canonical coordinates
+                homo3x3 = ofxsMatScale(par, 1.) * homo3x3 * ofxsMatScale(1. / par, 1.);
+            }
+        } else {
+            success = homo3x3.setSimilarityFromTwoPoints(p[0][0], p[0][1], p[1][0], p[1][1]);
+        }
         break;
     case 1:
         success = homo3x3.setTranslationFromOnePoint(p[0][0], p[1][0]);

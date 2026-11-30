@@ -1165,6 +1165,13 @@ tests=(
     "Card3D default prefilter scale 0.4 checker|net.sf.openfx.Card3D|filter|float|range=0.499,0.501+value:prefilter=1||-i Source=checker:1 cardUniformScale=0.4 --frames 0 --window 300,250,340,290"
     "Reformat default prefilter scale 0.4 checker|net.sf.openfx.Reformat|filter|float|range=0.499,0.501+value:prefilter=1||-i Source=checker:1 reformatType=Scale reformatScale=0.4,0.4 --frames 0 --window 100,100,140,140"
     "Reformat 1 default no prefilter|net.sf.openfx.Reformat|filter|float|value:prefilter=0||-m 1 -i Source=checker:1 --frames 0 --window 100,100,140,140"
+    # CornerPin with two pins (#270): version 2 maps them with a similarity of the pixel grid, version 1
+    # with a similarity of canonical coordinates. (0,0) and (768,0) to (0,0) and (0,768) on the PAL input
+    # (PAR 768/720): a rotation by 90 degrees, with a scale of 768/720 in pixels (the output RoD is
+    # x -614.4..0, y 0..768 pixels) or of 1 in canonical coordinates (x -540..0 pixels, y 0..768),
+    # one more pixel on each side for the filter (except y1, clipped by the window at 0)
+    "CornerPin two pins pixel similarity|net.sf.openfx.CornerPinPlugin|filter|float|bounds=-616,0,1,769||-i Source=rod:0,0,768,576 enable3=0 enable4=0 from1=0,0 from2=768,0 to1=0,0 to2=0,768 --frames 0 --window -700,0,10,800"
+    "CornerPin 1 two pins canonical similarity|net.sf.openfx.CornerPinPlugin|filter|float|bounds=-541,0,1,769||-m 1 -i Source=rod:0,0,768,576 enable3=0 enable4=0 from1=0,0 from2=768,0 to1=0,0 to2=0,768 --frames 0 --window -700,0,10,800"
     "Reformat prefilter scale 0.4 checker|net.sf.openfx.Reformat|filter|float|range=0.499,0.501||-i Source=checker:1 reformatType=Scale reformatScale=0.4,0.4 prefilter=1 --frames 0 --window 100,100,140,140"
     "Transform prefilter tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:4 scale=0.3,0.4 rotate=20 filter=Lanczos4 prefilter=1 --frames 0 --window 250,200,450,330"
     # tiled renders are the same as the full render with the prefilter (the RoI covers the widened

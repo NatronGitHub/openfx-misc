@@ -1906,6 +1906,26 @@ CASES += [
              "to3": [cx(29), 31], "to4": [cx(1), 30]}),
          input="ramp", region=INNER, channels="rgba", tolerance=1e-3),
 ]
+# Two pins, geometry only: a rotation by 90 degrees of the pixel grid, with
+# Impulse (pixel centres map to pixel centres). Version 2 computes the
+# similarity on the pixel grid, as the reference; version 1 in canonical
+# coordinates (a rotation and a scale of 1 / PAR in pixels, DOCUMENTED).
+_TWO_PINS_90 = {"enable3": False, "enable4": False,
+                "from1": [0, 0], "from2": [32, 0],
+                "to1": [32, 0], "to2": [32, 32]}
+_TWO_PINS_90_OFX = {"enable3": 0, "enable4": 0, "filter": "Impulse",
+                    "from1": [0, 0], "from2": [cx(32), 0],
+                    "to1": [cx(32), 0], "to2": [cx(32), 32]}
+CASES += [
+    case("CornerPin2D two pins rotate 90 impulse",
+         ("CornerPin2D", dict(_TWO_PINS_90, filter="impulse")),
+         (ofx_id("CornerPinPlugin"), _TWO_PINS_90_OFX),
+         input="ramp", channels="rgba"),
+    case("CornerPin 1 two pins rotate 90 impulse (canonical similarity)",
+         ("CornerPin2D", dict(_TWO_PINS_90, filter="impulse")),
+         (ofx_id("CornerPinPlugin"), _TWO_PINS_90_OFX),
+         input="ramp", channels="rgba", major=1),
+]
 for _pins in (1, 2, 3):
     _enables = {"enable%d" % i: i <= _pins for i in range(1, 5)}
     CASES.append(case(
@@ -3188,6 +3208,9 @@ KNOWN = {
     467: [
         "IDistort uv = rgb, blur = blue, blur scale 4, transposed, full frame"],
     DOCUMENTED: [
+        # version 1 maps two pins with a similarity of canonical coordinates
+        # (version 2: of the pixel grid, as the reference)
+        "CornerPin 1 two pins rotate 90 impulse (canonical similarity)",
         "Log2Lin lin2log", "ColorWheel defaults, whole disc",
         "ColorWheel gamma 1, whole disc",
         "Ramp defaults", "Transform translate 0.5,0.25 cubic, edges",
