@@ -52,6 +52,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // SupportExt#273 (fixed by SupportExt#286), also in the current minor versions: with Black Outside
 //              off, a partial render (a tile) outside the image repeats the image edge, as the full
 //              frame does, instead of being black.
+// SupportExt#280 and #285 (fixed by SupportExt#291), in every version, released ones too: the negligible
+//              entries of the linear part of the inverse transform are set to 0, so that a rotation by 90,
+//              180 or 270 degrees is exactly axis-aligned (its translation keeps the rounding of sin and
+//              cos). A sample that fell exactly on a pixel edge (Impulse, Box) or on the source edge (any
+//              filter) may take the other pixel, and the bounding box may change by one pixel row or column.
+//              With Black Outside off, the edge strip that a tile outside the image reads is 2 pixels wide in
+//              x too (the output is unchanged).
 // SupportExt#183, also in the current minor versions: the Mask checkbox works on hosts where the mask
 //              always looks connected (DaVinci Resolve).
 // #66, also in the current minor versions: on hosts that ignore normalised defaults (OFX 1.1 hosts

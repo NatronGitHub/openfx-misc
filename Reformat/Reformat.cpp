@@ -64,10 +64,14 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // SupportExt#273 (fixed by SupportExt#286), also in the current minor versions: with Black Outside
 //              off, a partial render (a tile) outside the image repeats the image edge, as the full
 //              frame does, instead of being black.
+// SupportExt#285 (fixed by SupportExt#291), in every version: with Black Outside off, the edge strip that
+//              a tile outside the image reads is 2 pixels wide in x too (the output is unchanged).
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 // 2.1 and 1.2: the Lanczos4, Lanczos6 and Sinc4 filters (appended options) and
 //      the Prefilter Downscaling checkbox (after the filter parameters, off) (issue #270); the default output is unchanged.
+//      Then the Fast Prefiltering checkbox (after Prefilter Downscaling, on, disabled while it is off), and
+//      a faster Prefilter Downscaling (SupportExt#280); the default output is still unchanged.
 
 #define kParamUseRoD "useRoD"
 #define kParamUseRoDLabel "Use Source RoD"

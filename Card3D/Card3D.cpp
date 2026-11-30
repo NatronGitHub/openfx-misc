@@ -78,6 +78,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // SupportExt#273 (fixed by SupportExt#286), also in the current minor versions: with Black Outside
 //              off, a partial render (a tile) outside the image repeats the image edge, as the full
 //              frame does, instead of being black.
+// SupportExt#280 and #285 (fixed by SupportExt#291), in every version, released ones too: the negligible
+//              entries of the linear part of the inverse transform are set to 0, so that a rotation by 90,
+//              180 or 270 degrees is exactly axis-aligned (its translation keeps the rounding of sin and
+//              cos). A sample that fell exactly on a pixel edge (Impulse, Box) or on the source edge (any
+//              filter) may take the other pixel, and the bounding box may change by one pixel row or column.
+//              With Black Outside off, the edge strip that a tile outside the image reads is 2 pixels wide in
+//              x too (the output is unchanged).
 // (#236, in the current minor version) on hosts that ignore normalised defaults
 //              (e.g. DaVinci Resolve), the default rectangle is the project's, not (1,1) pixels
 // SupportExt#205 and #207, also in the current minor version: the Shutter can be up to 1000 frames and the
@@ -91,6 +98,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      a transform matrix whose inverse overflows (huge entries, e.g. a concatenated source transform) is reported as not invertible (SupportExt #229)
 // 1.1: the Lanczos4, Lanczos6 and Sinc4 filters (appended options) and the
 //      Prefilter Downscaling checkbox (after Black Outside, off) (issue #270); the default output is unchanged.
+//      Then the Fast Prefiltering checkbox (after Prefilter Downscaling, on, disabled while it is off), and
+//      a faster Prefilter Downscaling (SupportExt#280); the default output is still unchanged.
 // 1.1: declares multiple clip PARs, so that hosts accept the output PAR of the Output Format
 //      (getClipPreferences set it with the Source connected, which the spec only allows then).
 
