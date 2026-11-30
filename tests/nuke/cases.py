@@ -3115,13 +3115,6 @@ KNOWN = {
         # extra pixel (Rectangle), and Quadratic by default
         "Radial 2 area 100,100-600,476 softness 1", "Radial 2 softness 0.3, plinear",
         "Rectangle 2 softness 40"],
-    # Unpremult UV divides the UV and the blur by the UV alpha, as documented;
-    # the reference's premultiplied knob has no effect (open maintainer
-    # decision)
-    352: [
-        "IDistort, alpha 0.5, premultiplied",
-        "STMap uv = rgb, premultiplied, alpha 0.5",
-        "STMap uv = rgb, premultiplied, alpha 0 on the left"],
     # ErodeBlurCImg blurs with a triangle filter and remaps with other
     # thresholds than the reference.
     433: [
@@ -3143,7 +3136,19 @@ KNOWN = {
         # Where the model has no inverse, ours is transparent black: no
         # source position maps there (only with extreme parameters, beyond a
         # fold of the model)
-        "LensDistortion twist 45, scale 2,0.5, undistort"] + [
+        "LensDistortion twist 45, scale 2,0.5, undistort",
+        # The reference documents its premultiplied knob, for IDistort and
+        # STMap, as "Check this if the UV and blur channels have been
+        # premultiplied by the alpha channel, such as when output by a
+        # renderer.":
+        # https://learn.foundry.com/nuke/content/reference_guide/transform_nodes/idistort.html
+        # https://learn.foundry.com/nuke/content/reference_guide/transform_nodes/stmap.html
+        # Our Unpremult UV follows that sentence (the UV and blur values are
+        # divided by the UV alpha), while the reference never divides the UV
+        # or blur values by alpha (#352)
+        "IDistort, alpha 0.5, premultiplied",
+        "STMap uv = rgb, premultiplied, alpha 0.5",
+        "STMap uv = rgb, premultiplied, alpha 0 on the left"] + [
             "Ramp %s, horizontal" % _t
             for _t in ("linear", "plinear", "smooth0", "smooth1", "smooth")],
 }
@@ -3200,7 +3205,6 @@ ISSUES = {
     318: 'Document the behaviours that come from OFX: black outside...',
     319: 'AppendClip: first output frame, fade curve, cross-dissolve',
     320: 'TimeDissolve: the dissolve starts before the In frame',
-    352: 'IDistort, STMap: Unpremult UV divides by alpha (the referenc...',
     433: 'ErodeBlurCImg: output differs from the reference blur-base...',
     467: 'IDistort, STMap: unblurred filter differs slightly from the ...',
 }
