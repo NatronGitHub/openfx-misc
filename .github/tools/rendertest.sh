@@ -1148,10 +1148,23 @@ tests=(
     "CornerPin Sinc4 solid|net.sf.openfx.CornerPinPlugin|filter|float|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 filter=Sinc4 to2=700,30 --frames 0 --window 200,200,400,300"
     "Card3D Lanczos4 solid|net.sf.openfx.Card3D|filter|float|multipar=true+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 filter=Lanczos4 cardRotate=0,0,10 --frames 0 --window 300,250,400,300"
     "Reformat Lanczos6 scale 0.5 solid|net.sf.openfx.Reformat|filter|float|multipar=true+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 reformatType=Scale reformatScale=0.5,0.5 filter=Lanczos6 --frames 0 --window 100,100,200,200"
-    # Prefilter Downscaling (#270): a 1-pixel checker scaled by 0.4 aliases with the default
-    # supersampling (0.474 to 0.526); with the kernel widened by 2.5, it is uniform grey (0.4996 to 0.5004)
+    # Prefilter Downscaling (#270): a 1-pixel checker scaled by 0.4 aliases with the supersampling
+    # (0.474 to 0.526); with the kernel widened by 2.5, it is uniform grey (0.4996 to 0.5004)
     "Transform prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|range=0.499,0.501||-i Source=checker:1 scale=0.4,0.4 prefilter=1 --frames 0 --window 300,250,340,290"
-    "Transform no prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|tol=0.005+max=0.5263,0.5263,0.5263,0.5263||-i Source=checker:1 scale=0.4,0.4 --frames 0 --window 300,250,340,290"
+    "Transform no prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|tol=0.005+max=0.5263,0.5263,0.5263,0.5263||-i Source=checker:1 scale=0.4,0.4 prefilter=0 --frames 0 --window 300,250,340,290"
+    # Prefilter Downscaling is on by default in the current versions of Transform, TransformMasked,
+    # CornerPin, CornerPinMasked, Card3D and Reformat, and off in DirBlur and in the obsolete
+    # CornerPin, CornerPinMasked and Reformat 1 (#270)
+    "Transform default prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|range=0.499,0.501+value:prefilter=1||-i Source=checker:1 scale=0.4,0.4 --frames 0 --window 300,250,340,290"
+    "TransformMasked default prefilter|net.sf.openfx.TransformMaskedPlugin|general|float|value:prefilter=1||-i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
+    "DirBlur default no prefilter|net.sf.openfx.DirBlur|general|float|value:prefilter=0||-i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
+    "CornerPin default prefilter|net.sf.openfx.CornerPinPlugin|filter|float|value:prefilter=1||-i Source=checker:1 --frames 0 --window 300,250,340,290"
+    "CornerPin 1 default no prefilter|net.sf.openfx.CornerPinPlugin|filter|float|value:prefilter=0||-m 1 -i Source=checker:1 --frames 0 --window 300,250,340,290"
+    "CornerPinMasked default prefilter|net.sf.openfx.CornerPinMaskedPlugin|general|float|value:prefilter=1||-i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
+    "CornerPinMasked 1 default no prefilter|net.sf.openfx.CornerPinMaskedPlugin|general|float|value:prefilter=0||-m 1 -i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
+    "Card3D default prefilter scale 0.4 checker|net.sf.openfx.Card3D|filter|float|range=0.499,0.501+value:prefilter=1||-i Source=checker:1 cardUniformScale=0.4 --frames 0 --window 300,250,340,290"
+    "Reformat default prefilter scale 0.4 checker|net.sf.openfx.Reformat|filter|float|range=0.499,0.501+value:prefilter=1||-i Source=checker:1 reformatType=Scale reformatScale=0.4,0.4 --frames 0 --window 100,100,140,140"
+    "Reformat 1 default no prefilter|net.sf.openfx.Reformat|filter|float|value:prefilter=0||-m 1 -i Source=checker:1 --frames 0 --window 100,100,140,140"
     "Reformat prefilter scale 0.4 checker|net.sf.openfx.Reformat|filter|float|range=0.499,0.501||-i Source=checker:1 reformatType=Scale reformatScale=0.4,0.4 prefilter=1 --frames 0 --window 100,100,140,140"
     "Transform prefilter tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:4 scale=0.3,0.4 rotate=20 filter=Lanczos4 prefilter=1 --frames 0 --window 250,200,450,330"
     # tiled renders are the same as the full render with the prefilter (the RoI covers the widened

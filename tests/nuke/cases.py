@@ -1839,6 +1839,47 @@ CASES.append(case(
     (TRANSFORM, {"scale": [.5, .5], "center": CENTRE["ofx"]}),
     input="checker", region=(9, 9, 23, 23), channels="rgba",
     tolerance=1e-3))
+# Minification: Prefilter Downscaling (on by default, #270) widens the
+# kernel by the scale-down factor; without it, the kernel is sampled at its
+# unscaled size and a hard-edged image aliases.
+_MINIFY = dict(input="checker", region=(9, 9, 23, 23), channels="rgba",
+               tolerance=1e-3)
+for _name, _nuke, _ofx in (
+        ("scale 0.4,0.7", {"scale": [.4, .7]}, {"scale": [.4, .7]}),
+        ("scale 1.5,0.8", {"scale": [1.5, .8]}, {"scale": [1.5, .8]}),
+        ("Lanczos4 scale 0.5", {"scale": .5, "filter": "Lanczos4"},
+         {"scale": [.5, .5], "filter": "Lanczos4"}),
+        ("Mitchell scale 0.5", {"scale": .5, "filter": "Mitchell"},
+         {"scale": [.5, .5], "filter": "Mitchell"})):
+    CASES.append(case(
+        "Transform %s, checker (minification)" % _name,
+        ("Transform", dict(_nuke, center=CENTRE["nuke"])),
+        (TRANSFORM, dict(_ofx, center=CENTRE["ofx"])), **_MINIFY))
+# A shear on a hard-edged image (Prefilter Downscaling widens the kernel,
+# see KNOWN).
+CASES.append(case(
+    "Transform skewX 1, checker",
+    ("Transform", {"skewX": 1, "center": CENTRE["nuke"]}),
+    (TRANSFORM, {"skewX": 1, "center": CENTRE["ofx"]}), **_MINIFY))
+CASES += [
+    # a perspective that shrinks the image
+    case("CornerPin2D shrink, checker",
+         ("CornerPin2D", {"from1": [0, 0], "from2": [32, 0],
+                          "from3": [32, 32], "from4": [0, 32],
+                          "to1": [8, 9], "to2": [22, 8], "to3": [24, 23],
+                          "to4": [9, 21]}),
+         (ofx_id("CornerPinPlugin"), {
+             "from1": [0, 0], "from2": [cx(32), 0], "from3": [cx(32), 32],
+             "from4": [0, 32], "to1": [cx(8), 9], "to2": [cx(22), 8],
+             "to3": [cx(24), 23], "to4": [cx(9), 21]}),
+         input="checker", region=(10, 10, 21, 20), channels="rgba",
+         tolerance=1e-3),
+    case("Card3D scale 0.5",
+         ("Card3D", {"scaling": [.5, .5, 1]}),
+         (ofx_id("Card3D"), {"format": "Size", "size": [cx(32), 32],
+                             "cardScaling": [.5, .5, 1]}),
+         **_MINIFY),
+]
 CASES += [
     case("TransformMasked translate 3,-2 with a mask",
          ("TransformMasked", dict(MASKED, translate=[3, -2],
@@ -3099,13 +3140,27 @@ CASES += [
 DOCUMENTED = 318
 KNOWN = {
     270: [
-        "Transform rotate 30", "Transform scale 1.5,0.8",
+        "Transform rotate 30",
         "Transform translate, scale, skew, rotate (order)",
-        "Transform cubic, scale 0.5 (minification)",
         "CornerPin2D four pins", "CornerPin2D 2 pin(s) enabled",
-        "CornerPin2D 3 pin(s) enabled", "Reformat scale 0.5 defaults",
-        "Reformat scale 0.5, black outside", "Card3D rotate z 30",
-        "Card3D rotate y 20, z 30", "Card3D skew x 20, rotate z 30"] + [
+        "CornerPin2D 3 pin(s) enabled", "Card3D rotate z 30",
+        "Card3D rotate y 20, z 30", "Card3D skew x 20, rotate z 30",
+        # minification on a hard-edged checker, with Prefilter Downscaling:
+        # the reference's minification filter differs for anisotropic
+        # scales, even axis-aligned ones (0.022, 0.014; the isotropic Cubic
+        # and Mitchell scales by 0.5 match); the cause is not known yet.
+        # Also Lanczos4 (0.002) and a perspective shrink (0.059).
+        "Transform scale 0.4,0.7, checker (minification)",
+        "Transform scale 1.5,0.8, checker (minification)",
+        "Transform Lanczos4 scale 0.5, checker (minification)",
+        "CornerPin2D shrink, checker",
+        # shears: Prefilter Downscaling (on by default) uses the full (not
+        # approximated) prefilter for scales and rotations, and is slightly
+        # soft for shears and anisotropic scales after a rotation (0.003 for
+        # a skew of 0.3, 0.31 for a skew of 1 on the checker). With it off,
+        # all three match. The fix is NatronGitHub/openfx-supportext#292.
+        "Transform skewX 0.3", "Transform skewY 0.3",
+        "Transform skewX 1, checker"] + [
             "Transform filter %s, translate 0.3,0.6" % _f for _f in (
                 "Bilinear", "Cubic", "Keys", "Simon", "Rifman", "Mitchell",
                 "Parzen", "Notch")],

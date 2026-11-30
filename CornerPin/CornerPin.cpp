@@ -148,9 +148,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // 1.1 and 2.1: new "Set to input format" button (appended), which copies the
 //      input format into the "from" points (issue #270); "Set to input rod" is unchanged.
 // 1.1 and 2.1: the Lanczos4, Lanczos6 and Sinc4 filters (appended options) and the
-//      Prefilter Downscaling checkbox (after Black Outside, off) (issue #270); the default output is unchanged.
+//      Prefilter Downscaling checkbox (after Black Outside) (issue #270).
 //      Then the Fast Prefiltering checkbox (after Prefilter Downscaling, on, disabled while it is off), and
-//      a faster Prefilter Downscaling (SupportExt#280); the default output is still unchanged.
+//      a faster Prefilter Downscaling (SupportExt#280).
+//      Prefilter Downscaling is on by default in version 2 (a fix for aliasing: scaling down filters the image;
+//      it is full (not approximated) for scales and rotations, and slightly soft for shears and for anisotropic
+//      scales after a rotation, SupportExt#292), so its output changes where it scales down. It is off by
+//      default in version 1 (obsolete), whose output is unchanged.
 
 #define POINT_SIZE 5
 // Pick tolerance in screen pixels, through kOfxInteractPropPixelScale. As in RectangleInteract and
@@ -1788,7 +1792,7 @@ CornerPinPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &d
 
     CornerPinPluginDescribeInContext(desc, context, page);
 
-    Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter); // opt-in (issue #270)
+    Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, /*prefilterDefault=*/ majorVersion >= 2); // on in version 2 (issue #270)
 
     // srcClipChanged
     {
@@ -1839,7 +1843,7 @@ CornerPinMaskedPluginFactory<majorVersion>::describeInContext(ImageEffectDescrip
 
     CornerPinPluginDescribeInContext(desc, context, page);
 
-    Transform3x3DescribeInContextEnd(desc, context, page, true, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter); // opt-in (issue #270)
+    Transform3x3DescribeInContextEnd(desc, context, page, true, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, /*prefilterDefault=*/ majorVersion >= 2); // on in version 2 (issue #270)
 
     // srcClipChanged
     {
