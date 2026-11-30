@@ -105,6 +105,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      after a rotation, SupportExt#292), so the output changes where the card scales the image down.
 // 1.1: declares multiple clip PARs, so that hosts accept the output PAR of the Output Format
 //      (getClipPreferences set it with the Source connected, which the spec only allows then).
+// 1.1: a source pixel aspect ratio that is 0, negative or NaN is taken as 1, for the Size output format
+//      and for the source format of the card (it gave an invalid output format or card).
 
 #define kParamSrcClipChanged "srcClipChanged"
 
@@ -1760,6 +1762,9 @@ Card3DPlugin::getOutputFormat(double /*time*/,
             rod.x2 += rod.x1;
             rod.y2 += rod.y1;
             *par = _srcClip ? _srcClip->getPixelAspectRatio() : 1.;
+            if ( !(*par > 0.) ) {
+                *par = 1.; // also NaN
+            }
             Coords::toPixelNearest(rod, renderScale, *par, format);
 
             return true;
@@ -1940,6 +1945,9 @@ Card3DPlugin::getInverseTransformCanonical(double time,
         OfxRectI srcFormat;
         _srcClip->getFormat(srcFormat);
         double par = _srcClip->getPixelAspectRatio();
+        if ( !(par > 0.) ) {
+            par = 1.; // also NaN
+        }
         if ( OFX::Coords::rectIsEmpty(srcFormat) ) {
             // no format is available, use the RoD instead
             srcFormatCanonical = _srcClip->getRegionOfDefinition(time);
