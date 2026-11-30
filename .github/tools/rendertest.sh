@@ -1163,6 +1163,33 @@ tests=(
     "Card3D prefilter tile|net.sf.openfx.Card3D|filter|float|nonconst+tile||-i Source=checker:3 cardUniformScale=0.4 cardRotate=0,25,10 prefilter=1 --frames 0 --window 300,220,420,330"
     "Transform prefilter rotate scale tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.25,0.6 rotate=45 filter=Cubic prefilter=1 --frames 0 --window 280,220,420,330"
     "CornerPin prefilter perspective tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=300,200 to2=420,180 to3=460,330 to4=330,300 filter=Lanczos4 prefilter=1 --frames 0 --window 320,210,440,300"
+    # the two-pass (separable) prefilter of the axis-swapped transforms, in tiles: Reformat's Turn and a
+    # Transform rotation by 90 degrees (https://github.com/NatronGitHub/openfx-supportext/pull/291)
+    "Reformat prefilter turn tile|net.sf.openfx.Reformat|filter|float|nonconst+tile||-i Source=checker:3 reformatType=Scale reformatScale=0.3,0.45 turn=1 filter=Lanczos6 prefilter=1 --frames 0 --window 40,40,160,140"
+    "Transform prefilter rotate 90 tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=90 filter=Lanczos6 prefilter=1 --frames 0 --window 290,200,430,380"
+    # Fast Prefiltering is on by default, so the rotated and perspective prefilter cases above use its
+    # grid: the exact prefilter of a transform that is not separable, in tiles (prefilterFast=0)
+    "Transform prefilter exact tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:4 scale=0.3,0.4 rotate=20 filter=Lanczos4 prefilter=1 prefilterFast=0 --frames 0 --window 250,200,450,330"
+    "CornerPin prefilter perspective exact tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=300,200 to2=420,180 to3=460,330 to4=330,300 filter=Lanczos4 prefilter=1 prefilterFast=0 --frames 0 --window 320,210,440,300"
+    # Regression (https://github.com/NatronGitHub/openfx-supportext/pull/291): the linear part of a
+    # rotation by 180 or 270 degrees is exactly axis-aligned (cos and sin rounded to 6e-17, not 0, gave
+    # a slightly rotated matrix). The translation still carries the rounding of sin and cos
+    # (https://github.com/NatronGitHub/openfx-supportext/issues/296); each case says how its ties
+    # depend on it:
+    # - Impulse, rotation by 180 about the origin at scale 1/4: no translation (with the default centre,
+    #   its rounding decided every tie), and every sample falls on a pixel corner of the 1-pixel checker
+    #   with the same parity, 0 (SupportExt f0260a1 gave a mix of 0 and 1, mean 0.955);
+    # - Box, rotation by 270 about 360.5,288, whole frame: the centre of the output column x=67 maps
+    #   exactly onto the bottom edge of the source (fy = -0.5), where the inside test of
+    #   ofxsFilterTransformPixel (bounds.y1 <= fy + 0.5) is a tie: inside, the column keeps its
+    #   derivatives and Box integrates the source under it; outside, it is black. The exact transform
+    #   is inside. SupportExt f0260a1's x-y term (-1.8e-16 (y+0.5)) put rows 343 and up outside (mean
+    #   0.497226); the snapped matrix has none, and the rounding of the y translation
+    #   (-72.49999999999994, +6e-14) keeps the column inside. The case relies on that rounding's sign
+    #   until https://github.com/NatronGitHub/openfx-supportext/issues/296; after it, fy + 0.5 is
+    #   exactly 0, so re-check the case with that bump.
+    "Transform rotate 180 scale 0.25 impulse checker|net.sf.openfx.TransformPlugin|filter|float|range=0,0||-i Source=checker:1 rotate=180 scale=0.25,0.25 center=0,0 filter=Impulse --frames 0 --window -100,-100,-60,-60"
+    "Transform rotate 270 box checker|net.sf.openfx.TransformPlugin|filter|float|tol=2e-6+mean=0.4972376,0.4972376,0.4972376,0.4972376||-i Source=checker:1 rotate=270 center=360.5,288 filter=Box --frames 0"
     # Regression (SupportExt #257, fixed in #261): a transform that can't be computed renders black:
     # CornerPin with collinear "to" points (before: every pixel sampled the source at the origin, at
     # its black edge, which gave mean=0.0625,0.125,0.188,0.25 here)
