@@ -128,6 +128,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "- If the footage size is not the same as the project size, insert a FrameHold plugin between the footage to distort or undistort and the Source input of LensDistortion. This connection is only used to get the size of the input footage.\n" \
     "- Set Output Mode to \"STMap\" in LensDistortion.\n" \
     "- feed the LensDistortion output into the UV input of STMap, and feed the footage into the Source input of STMap.\n" \
+    "\n" \
+    "With extreme parameters (beyond a fold of the model), the model has no inverse at some output pixels: no source position maps to them, and Undistort gives transparent black there (versions 2 to 4 give the last estimate of the inverse).\n" \
     "This plugin concatenates transforms upstream." \
 
 #define kPluginLensDistortionIdentifier "net.sf.openfx.LensDistortion"
@@ -278,7 +280,7 @@ pluginSupportsMultipleClipPARs(DistortionPluginEnum plugin)
 #define kParamChannelAChoice kParamChannelA "Choice"
 
 #define kParamChannelUnpremultUV "unpremultUV"
-#define kParamChannelUnpremultUVLabel "Unpremult UV", "Unpremult UV by Alpha from UV. Check if UV values look small for small values of Alpha (3D software sometimes write premultiplied UV values)."
+#define kParamChannelUnpremultUVLabel "Unpremult UV", "Divide the U, V and Blur Channel values by the Alpha from UV (where it is not zero); a zero Alpha gives transparent black. Check if UV values look small for small values of Alpha (3D software sometimes write premultiplied UV values)."
 
 #define kParamChannelBlur "channelBlur"
 #define kParamChannelBlurLabel "Blur Channel", "Input blur channel from UV. Its values, multiplied by Blur Scale, are added to the size of the area of the source image that is sampled for each output pixel, to add extra blur or diffusion to the distortion. They are in square pixels (as tall as a pixel). The filter's kernel is stretched to that size (the Box filter averages that area, and the Impulse filter does not blur). If \"Unpremult UV\" is checked, they are divided by alpha, like UV. Negative values are taken as 0, and values larger than the source image as its size. A channel that the UV input does not have (e.g. A of an RGB input) is 0. 0 (the default): no blur. Version 2 (obsolete) takes them in pixels along x and adds them to the sampled area, which the filters other than Box supersample by steps (3x3, 9x9... samples)."

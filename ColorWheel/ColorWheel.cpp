@@ -43,6 +43,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginDescription "Generate an image with a color wheel.\n" \
     "\n" \
     "The color wheel occupies the full area, minus a one-pixel black and transparent border. To set its size and position, set Extent to Size and use Bottom Left and Size.\n" \
+    "The wheel is evaluated at the pixel centres, and the edge of the disc is anti-aliased.\n" \
     "\n" \
     "See also: https://web.archive.org/web/20220807183203/http://www.opticalenquiry.com/nuke/index.php?title=Constant,_CheckerBoard,_ColorBars,_ColorWheel"
 #define kPluginIdentifier "net.sf.openfx.ColorWheel"

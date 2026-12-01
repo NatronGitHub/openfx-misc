@@ -81,7 +81,7 @@ static constexpr unsigned kVersionRoundedBoxes = 2;
 
 #define kParamBoxSize "boxSize"
 #define kParamBoxSizeLabel "Box Size"
-#define kParamBoxSizeHint "Size of the checkerboard boxes in pixels."
+#define kParamBoxSizeHint "Size of the checkerboard boxes, in square pixels: with a non-square pixel aspect ratio, the box width in image pixels is the box size divided by the pixel aspect ratio."
 
 #define kParamColor0 "color0"
 #define kParamColor0Label "Color 0"
