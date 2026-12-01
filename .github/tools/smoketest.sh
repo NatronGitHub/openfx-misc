@@ -113,7 +113,9 @@
 # and, in full mode only (not --quick, not --only; --quick does not render every
 # context), an IDENTITY or XFAIL entry that matches no identity render or no
 # expected failure. With SMOKETEST_BUNDLES or SMOKETEST_NO_TEST=1 (a partial build) or
-# SMOKETEST_XPASS_OK=1, stale entries are only a warning.
+# SMOKETEST_XPASS_OK=1, stale entries are only a warning, and in a partial build only the entries
+# that match a plug-in of the scanned bundles are reported (the others may be for a bundle that
+# was not scanned).
 set -eo pipefail
 . "$(dirname "$0")/lib.sh"
 # the Python helpers of the list checks (smoketest_lists.py), for the scripts below
@@ -976,16 +978,24 @@ print("slowest renders: " + ", ".join("%s %ds" % (n, s) for s, n in times[:5]))
 # Stale entries: SKIP and PARAMS unless --only; XFAIL and IDENTITY in full mode only
 # (--quick does not render every context). They fail, except in a partial build
 # (SMOKETEST_BUNDLES, SMOKETEST_NO_TEST) or with SMOKETEST_XPASS_OK (then they are warnings).
-stale = []
+stale = []  # (list name, entry)
 if not mode.startswith("only"):
-    stale += [("OPENGL   " if x in opengl_entries else "SKIP     ") + x for rx, x in skip if x not in used]
-    stale += ["PARAMS   " + x for i, x in enumerate(entries("params.txt")) if i + 1 not in params_used]
+    stale += [("OPENGL" if x in opengl_entries else "SKIP", x) for rx, x in skip if x not in used]
+    stale += [("PARAMS", x) for i, x in enumerate(entries("params.txt")) if i + 1 not in params_used]
 if mode.startswith("full"):
-    stale += ["XFAIL    " + x[6] for x in xfail if x[6] not in used]
-    stale += ["IDENTITY " + x[4] for x in identity if x[4] not in used]
-for x in stale:
-    print("%s stale entry (matches nothing in this run: remove it from smoketest.sh): %s"
-          % ("WARNING:" if lenient else "FAIL ", x))
+    stale += [("XFAIL", x[6]) for x in xfail if x[6] not in used]
+    stale += [("IDENTITY", x[4]) for x in identity if x[4] not in used]
+if mode.endswith("partial"):
+    # only the entries of the plug-ins of the scanned bundles: an entry whose identifier regex
+    # (the first group of SELECTOR, in every list) matches none of them may be for a bundle that
+    # was not scanned
+    with open(os.path.join(work, "plugins.txt")) as f:
+        scanned = [line.split()[1] for line in f]
+    stale = [(k, x) for k, x in stale
+             if any(re.fullmatch(re.match(smoketest_lists.SELECTOR, x).group(1), p) for p in scanned)]
+for k, x in stale:
+    print("%s stale entry (matches nothing in this run: remove it from smoketest.sh): %-8s %s"
+          % ("WARNING:" if lenient else "FAIL ", k, x))
 count = dict((k, sum(1 for v in plugins.values() if v == k)) for k in order)
 print("smoketest: %d plug-ins: %d ok, %d skipped, %d with known bugs (XFAIL), %d failed, %d XPASS"
       % (len(plugins), count["ok"], count["SKIP"], count["XFAIL"], count["FAIL"], count["XPASS"]))
