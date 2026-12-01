@@ -9,6 +9,8 @@ name: Continuous Integration tests
 # (.github/tools/smoketest.sh), then again in an OFX 1.4 host (smoketest.sh
 # --ofx14) and in an OFX 1.1 host (--ofx11); nightly.yml runs the first two on macOS too. Windows renders
 # the FFT convolution test only (a pocketfft deadlock at plug-in unload, openfx-gmic#94).
+# Linux also gets a Rocky Linux 9 build (build_linux_rocky9), as the binary release's: the
+# testing bundles of Natron's CI (below), with load, unload, bundle (EL9 baseline) and smoke tests.
 # macOS runs only after Linux and Windows pass, and is informative: a red or missing
 # macOS check does not block merging (macOS arm64 runners are scarce).
 # Windows on Arm: an MSVC Arm64X build (build_windows_msvc_arm64x), as the weekly Windows builds.
@@ -29,7 +31,8 @@ name: Continuous Integration tests
 # runs on master), the Linux and Windows jobs also upload the bundles that Natron's CI tests with,
 # as the artifacts openfx-misc-build-ubuntu_24-testing and openfx-misc-build-windows_ucrt64-testing
 # (kept 7 days). natron-testing.yml then publishes them as the assets of the natron_testing
-# release. No extra build: they are the bundles that the job has just tested.
+# release. No extra build: they are the bundles that the job has just tested. The Rocky Linux 9
+# job also uploads openfx-misc-build-rocky9-testing.
 on:
   push:
     branches: [master, 'RB-*']
@@ -297,6 +300,95 @@ jobs:
         with:
           name: openfx-misc-build-ubuntu_24-release
           path: Bundle
+
+  # Natron's testing bundles for Linux (README.md's "Natron's testing bundles"), built as the Linux
+  # binary release (release.yml's build_linux): in the same digest-pinned rockylinux/rockylinux:9
+  # container, with gcc-toolset-14 and the same packages (.github/tools/rocky9-setup.sh), so that
+  # they load on the systems Natron 2.6 supports (EL9, glibc 2.34) and bundle none of the system
+  # libraries (glibc, libstdc++, libgcc_s, libgomp, libGL): openfx's linuxCheckBundle.sh checks
+  # them against its EL9 baseline, with the symbol-version limits that the Ubuntu job turns off.
+  # Shadertoy is OpenGL only (no OSMesa, as in every testing bundle). Every change builds and tests
+  # them (a PR that breaks this build fails before it is merged); on master they are uploaded as
+  # the artifact openfx-misc-build-rocky9-testing, which natron-testing.yml publishes.
+  build_linux_rocky9:
+    name: Build Rocky Linux 9 (Natron testing bundles)
+    # no CI on draft pull requests (see the header)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    timeout-minutes: 40
+    runs-on: ubuntu-24.04
+    # the container of release.yml's build_linux, by digest (the step "Same container as
+    # release.yml" checks that they match)
+    container: rockylinux/rockylinux:9@sha256:bb5755f96bec05ff26165e779ec843d7167544be9e50770508f307019a6d05c4
+    steps:
+      - name: Install git
+        # before the checkout (else actions/checkout downloads the sources without the submodules)
+        run: dnf -y -q install git
+      - name: Checkout branch
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Same container as release.yml
+        # the digest of each file's own "container:" line, which both must have, and the same
+        run: |
+          digest() {
+            # (|| true: no digest reaches the error below, instead of stopping the step silently)
+            { grep -E '^ *container: ' "$1" | grep -Eo 'rockylinux/rockylinux:9@sha256:[0-9a-f]{64}' | sort -u; } || true
+          }
+          ci=$(digest .github/workflows/ci.yml)
+          release=$(digest .github/workflows/release.yml)
+          echo "ci.yml: ${ci:-(none)}"
+          echo "release.yml: ${release:-(none)}"
+          if [ -z "$ci" ] || [ -z "$release" ] || [ "$(printf '%s\n' "$ci" | wc -l)" -ne 1 ] || [ "$ci" != "$release" ]; then
+            echo "::error::ci.yml and release.yml must pin one and the same rockylinux:9 image by digest"
+            exit 1
+          fi
+      - name: Install Rocky Linux packages
+        # release.yml's (.github/tools/rocky9-setup.sh), and the OpenGL headers (no OSMesa here)
+        run: |
+          .github/tools/rocky9-setup.sh base
+          .github/tools/rocky9-setup.sh gl
+      - name: Show tools
+        run: |
+          g++ --version | head -1
+          cmake --version | head -1
+      - name: Build (release)
+        # deployed, as release.yml; hostDemo for the smoke test (not packaged)
+        run: |
+          cmake -S . -B build -G Ninja $CMAKE_OPTIONS -DOFX_DEPLOY_BUNDLES=ON -DOFX_BUILD_HOSTDEMO=ON
+          cmake --build build
+          cmake --install build --prefix "$PWD/install"
+      - name: Check bundles (linuxCheckBundle.sh, EL9 baseline)
+        # as release.yml: no bundled system library, symbol versions no newer than Rocky 9's
+        # runtime (glibc 2.34, GCC 11), no GLIBC_PRIVATE, GLIBC_ABI_* or DT_RELR
+        run: |
+          check=$(sed -n 's/^OFX_LINUX_CHECK_BUNDLE:[A-Z]*=//p' build/CMakeCache.txt)
+          "$check" install/OFX/Plugins
+      - name: Load test
+        run: .github/tools/loadtest.sh install
+      - name: Unload test
+        run: .github/tools/unloadtest.sh install
+      - name: Smoke test (hostDemo, all plug-ins)
+        # on the CPU (the container has no OpenGL driver: the OpenGL-only plug-ins are described
+        # only); the Ubuntu job also renders with OpenGL, and runs the render tests
+        timeout-minutes: 15
+        run: .github/tools/smoketest.sh --quick install
+      - name: Natron's testing bundles
+        if: env.NATRON_TESTING == 'true'
+        # Misc, CImg and Shadertoy at the root, as Natron unzips them, and openfx-misc-testing/
+        # (README.txt and the licenses): README.md's "Natron's testing bundles"
+        run: |
+          .github/tools/package-release.sh --natron-testing --platform linux-x86_64 --out NatronTesting \
+              --full install/OFX/Plugins --shadertoy-gl install/OFX/Plugins
+      - name: Upload Natron's testing bundles
+        if: env.NATRON_TESTING == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          # natron-testing.yml publishes it as openfx-misc-build-rocky9-testing.zip
+          name: openfx-misc-build-rocky9-testing
+          path: NatronTesting
+          if-no-files-found: error
+          retention-days: 7
 
   build_windows:
     name: Build Windows (MSYS2 UCRT64)

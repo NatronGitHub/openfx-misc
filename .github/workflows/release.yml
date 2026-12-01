@@ -45,7 +45,7 @@ name: Binary release
 # Tools. A manual run with "tag" builds that tag with the workflow and the release tools of the
 # selected ref: every job checks out the source (the tag, or the ref), and the commit of the
 # workflow (github.sha) into .release-tools (sparse: .github and CImg's CeCILL-C text), whose
-# check-release-source.sh, fetch-osmesa.sh, build-osmesa.sh, bundle-linux-libs.sh,
+# check-release-source.sh, rocky9-setup.sh, fetch-osmesa.sh, build-osmesa.sh, bundle-linux-libs.sh,
 # render-shadertoy-osmesa.sh, mingw-runtime-licenses.sh, package-release.sh and
 # .github/parameters are used ($TOOLS), so a fixed workflow can rebuild an older tag. The source
 # keeps its own CMakeLists.txt and test scripts (loadtest.sh, smoketest.sh: their lists belong to
@@ -163,21 +163,9 @@ jobs:
     # docker buildx imagetools inspect rockylinux/rockylinux:9)
     container: rockylinux/rockylinux:9@sha256:bb5755f96bec05ff26165e779ec843d7167544be9e50770508f307019a6d05c4
     steps:
-      - name: Install Rocky Linux packages
-        # git before the checkout (else actions/checkout downloads the sources without
-        # the submodules); tar and zstd for actions/cache; python3.11 and perl for
-        # smoketest.sh; zlib; expat-devel for hostDemo. The tools that only the OSMesa build
-        # needs are installed below, only without the prebuilt OSMesa. Not the OpenGL headers
-        # yet (see below).
-        run: |
-          dnf -y -q install dnf-plugins-core epel-release
-          dnf config-manager --set-enabled crb
-          dnf -y -q install gcc-toolset-14-gcc-c++ cmake ninja-build git patch xz bzip2 tar zstd \
-              python3.11 zlib-devel \
-              pkgconf-pkg-config perl file which diffutils findutils binutils expat-devel
-          ln -sf /usr/bin/python3.11 /usr/local/bin/python3 # (EL9's python3 is 3.9)
-          # gcc-toolset-14 in the next steps
-          bash -c 'source /opt/rh/gcc-toolset-14/enable; echo "PATH=$PATH"; echo "LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-}"; echo "PKG_CONFIG_PATH=${PKG_CONFIG_PATH:-}"' >> "$GITHUB_ENV"
+      - name: Install git
+        # before the checkout (else actions/checkout downloads the sources without the submodules)
+        run: dnf -y -q install git
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -196,13 +184,14 @@ jobs:
             /CImg/Licence_CeCILL-C_V1-en.txt
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - name: Check the source
-        # The container runs as root, and the workspace belongs to the runner's user: let git
-        # use the checkouts (and their submodules), else "detected dubious ownership"
+      - name: Install Rocky Linux packages
+        # gcc-toolset-14 and the build and test tools, shared with ci.yml's Rocky Linux 9 job
+        # (.github/tools/rocky9-setup.sh, which also lets git use the checkouts). The tools that only the OSMesa build needs are installed
+        # below, only without the prebuilt OSMesa. Not the OpenGL headers yet (see below).
         run: |
-          find "$GITHUB_WORKSPACE" -maxdepth 4 -name .git | while IFS= read -r g; do
-            git config --global --add safe.directory "$(dirname "$g")"
-          done
+          "$TOOLS"/rocky9-setup.sh base
+      - name: Check the source
+        run: |
           git log -1 --format='source: %H %s'
           git -C .release-tools log -1 --format='release tools: %H %s'
           "$TOOLS"/check-release-source.sh
@@ -257,7 +246,8 @@ jobs:
           "$TOOLS"/build-osmesa.sh /opt/osmesa /usr
       - name: Install the OpenGL headers
         # mesa-libGL-devel (which requires libdrm-devel), after OSMesa
-        run: dnf -y -q install mesa-libGL-devel
+        run: |
+          "$TOOLS"/rocky9-setup.sh gl
       - name: Build the full set (Shadertoy with OSMesa), DenoiseSharpen and NoOp
         # --as-needed: Shadertoy only links the libraries of llvm-config --system-libs that
         # LLVM's code in it uses (not libxml2)

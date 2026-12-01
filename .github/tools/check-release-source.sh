@@ -1,7 +1,8 @@
 #!/bin/bash
 # Check that a source tree (the built tag or branch) can be built and packaged by release.yml.
-# release.yml takes its release tools (this script, fetch-osmesa.sh, build-osmesa.sh,
-# bundle-linux-libs.sh, package-release.sh, .github/parameters/) from the workflow's own commit,
+# release.yml takes its release tools (this script, rocky9-setup.sh, fetch-osmesa.sh,
+# build-osmesa.sh, bundle-linux-libs.sh, package-release.sh, .github/parameters/) from the
+# workflow's own commit,
 # and builds the source tree with its own CMakeLists.txt and test scripts (loadtest.sh,
 # smoketest.sh, whose lists belong to its plug-ins): the source must have the CMake options and
 # the test scripts that release.yml uses, else the run fails here, before any build.

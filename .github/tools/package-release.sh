@@ -386,9 +386,10 @@ EOF
     case "$os" in
         Linux) cat << 'EOF'
 
-Built on Ubuntu 24.04 (x86_64), the system of Natron's Linux tests. No library
-is bundled: the bundles need the system's glibc, libstdc++ and libgcc_s, the
-OpenGL library (libGL.so.1) and GCC's OpenMP runtime (libgomp.so.1).
+Built on Rocky Linux 9 (x86_64), as the binary releases. No library is
+bundled: the bundles need the system's glibc 2.34 or later, libstdc++ and
+libgcc_s (GCC 11 or later), the OpenGL library (libGL.so.1) and GCC's OpenMP
+runtime (libgomp.so.1).
 EOF
             ;;
         Windows)
