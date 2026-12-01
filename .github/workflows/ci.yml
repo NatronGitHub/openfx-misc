@@ -28,11 +28,12 @@ name: Continuous Integration tests
 # cancelled, except for tags. Jobs time out.
 #
 # Natron's testing bundles (README.md's "Natron's testing bundles"): on master (pushes, and manual
-# runs on master), the Linux and Windows jobs also upload the bundles that Natron's CI tests with,
-# as the artifacts openfx-misc-build-ubuntu_24-testing and openfx-misc-build-windows_ucrt64-testing
-# (kept 7 days). natron-testing.yml then publishes them as the assets of the natron_testing
-# release. No extra build: they are the bundles that the job has just tested. The Rocky Linux 9
-# job also uploads openfx-misc-build-rocky9-testing.
+# runs on master), the Rocky Linux 9 and MSYS2 UCRT64 jobs also upload the bundles that Natron's CI
+# tests with, as the artifacts openfx-misc-build-rocky9-testing and
+# openfx-misc-build-windows_ucrt64-testing (kept 7 days). natron-testing.yml then publishes them as
+# the assets of the natron_testing release (the MSVC ones come from nightly.yml). No extra build:
+# they are the bundles that the job has just tested. The Ubuntu job no longer makes any: the
+# ubuntu_24 asset stays as it is until Natron's CI uses rocky9 (NatronGitHub/Natron#2223).
 on:
   push:
     branches: [master, 'RB-*']
@@ -267,26 +268,6 @@ jobs:
         # one view; issue #66).
         timeout-minutes: 10
         run: .github/tools/smoketest.sh --quick --ofx11 install
-      - name: Natron's testing bundles
-        if: env.NATRON_TESTING == 'true'
-        # Misc, CImg and Shadertoy at the root, as Natron unzips them, and openfx-misc-testing/
-        # (README.txt and the licenses): README.md's "Natron's testing bundles". The artifact
-        # name says ubuntu_24: fail if the runner image is another Ubuntu.
-        run: |
-          # shellcheck source=/dev/null
-          . /etc/os-release
-          [ "$ID" = ubuntu ] && [ "$VERSION_ID" = 24.04 ] || { echo "::error::not Ubuntu 24.04: $PRETTY_NAME"; exit 1; }
-          .github/tools/package-release.sh --natron-testing --platform linux-x86_64 --out NatronTesting \
-              --full install/OFX/Plugins --shadertoy-gl install/OFX/Plugins
-      - name: Upload Natron's testing bundles
-        if: env.NATRON_TESTING == 'true'
-        uses: actions/upload-artifact@v6
-        with:
-          # natron-testing.yml publishes it as openfx-misc-build-ubuntu_24-testing.zip
-          name: openfx-misc-build-ubuntu_24-testing
-          path: NatronTesting
-          if-no-files-found: error
-          retention-days: 7
       - name: Collect bundles
         if: env.UPLOAD_ARTIFACTS == 'true'
         # Not Test: it is installed (BUILD_TESTING=ON) for the load test, but it is for

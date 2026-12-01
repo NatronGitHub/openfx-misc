@@ -27,8 +27,8 @@
 #       [--licenses DIR]
 #   .github/tools/package-release.sh --natron-testing --platform PLATFORM --out DIR --full DIR \
 #       --shadertoy-gl DIR [--licenses DIR]
-# --natron-testing: instead of the downloads, the testing bundles of Natron's CI (ci.yml; README.md's
-#   "Natron's testing bundles"): DIR (created; it must not exist) gets Misc, CImg and the
+# --natron-testing: instead of the downloads, the testing bundles of Natron's CI (ci.yml and
+#   nightly.yml; README.md's "Natron's testing bundles"): DIR (created; it must not exist) gets Misc, CImg and the
 #   OpenGL-only Shadertoy at its root, since Natron unzips the archive into its plug-in directory,
 #   and openfx-misc-testing/ (README.txt, LICENSE.txt, and LICENSES/, as in a download). Not an
 #   archive: the artifact upload zips it.
@@ -131,6 +131,28 @@ winpthreads are in LICENSES/.
 EOF
 }
 
+# msvc_paragraph: the README paragraph of the MSVC Windows bundles, with the architecture folders
+# of the full set's Misc.ofx.bundle (readme, testing_readme)
+msvc_paragraph() {
+    cat << 'EOF'
+
+The bundles are built with Microsoft Visual C++, with its runtime linked
+statically (no extra DLL is needed). The host finds its binary in the folder
+of its architecture, in each bundle's Contents:
+EOF
+    local d
+    for d in "$full"/Misc.ofx.bundle/Contents/Win*; do
+        case "$(basename "$d")" in
+            Win64) echo "- Win64: x64 (Intel and AMD) hosts, Windows 10 or later" ;;
+            Win-arm64ec) echo "- Win-arm64ec: an Arm64X binary, for the Arm64EC hosts of Windows 11 on Arm"
+                         echo "  (and the x64 hosts emulated there that look in this folder)" ;;
+            Win-arm64) echo "- Win-arm64: native ARM64 hosts, Windows 11 on Arm (a folder reserved by"
+                       echo "  the OpenFX packaging specification, not yet normative)" ;;
+            *) echo "- $(basename "$d")" ;;
+        esac
+    done
+}
+
 # licenses_section: the "Licenses" section of the README (readme, testing_readme)
 licenses_section() {
     cat << 'EOF'
@@ -199,26 +221,7 @@ bundle (<bundle>.ofx.bundle/Libraries).
 EOF
             ;;
         Windows)
-            if [ -z "$msvc" ]; then mingw_paragraph
-            else
-                cat << 'EOF'
-
-The bundles are built with Microsoft Visual C++, with its runtime linked
-statically (no extra DLL is needed). The host finds its binary in the folder
-of its architecture, in each bundle's Contents:
-EOF
-                # the folders of the full set's Misc.ofx.bundle
-                for d in "$full"/Misc.ofx.bundle/Contents/Win*; do
-                    case "$(basename "$d")" in
-                        Win64) echo "- Win64: x64 (Intel and AMD) hosts, Windows 10 or later" ;;
-                        Win-arm64ec) echo "- Win-arm64ec: an Arm64X binary, for the Arm64EC hosts of Windows 11 on Arm"
-                                     echo "  (and the x64 hosts emulated there that look in this folder)" ;;
-                        Win-arm64) echo "- Win-arm64: native ARM64 hosts, Windows 11 on Arm (a folder reserved by"
-                                   echo "  the OpenFX packaging specification, not yet normative)" ;;
-                        *) echo "- $(basename "$d")" ;;
-                    esac
-                done
-            fi
+            if [ -z "$msvc" ]; then mingw_paragraph; else msvc_paragraph; fi
             ;;
     esac
     cat << EOF
@@ -393,8 +396,12 @@ runtime (libgomp.so.1).
 EOF
             ;;
         Windows)
-            printf '\n%s\n' "Built with MSYS2 UCRT64, without OpenMP."
-            mingw_paragraph
+            if [ -z "$msvc" ]; then
+                printf '\n%s\n' "Built with MSYS2 UCRT64, without OpenMP."
+                mingw_paragraph
+            else
+                msvc_paragraph
+            fi
             ;;
     esac
     echo
