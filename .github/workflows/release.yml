@@ -46,7 +46,7 @@ name: Binary release
 # selected ref: every job checks out the source (the tag, or the ref), and the commit of the
 # workflow (github.sha) into .release-tools (sparse: .github and CImg's CeCILL-C text), whose
 # check-release-source.sh, rocky9-setup.sh, fetch-osmesa.sh, build-osmesa.sh, bundle-linux-libs.sh,
-# render-shadertoy-osmesa.sh, mingw-runtime-licenses.sh, package-release.sh and
+# render-shadertoy-osmesa.sh, unloadtest.sh, mingw-runtime-licenses.sh, package-release.sh and
 # .github/parameters are used ($TOOLS), so a fixed workflow can rebuild an older tag. The source
 # keeps its own CMakeLists.txt and test scripts (loadtest.sh, smoketest.sh: their lists belong to
 # its plug-ins); check-release-source.sh fails at once when the source lacks the CMake options or
@@ -286,6 +286,17 @@ jobs:
           .github/tools/loadtest.sh install-shadertoy
           .github/tools/loadtest.sh install-denoisesharpen
           .github/tools/loadtest.sh install-noop
+      - name: Unload test
+        # Every binary is really unloaded by dlclose() and loads again, and has no thread-local
+        # variables (PT_TLS: macOS would never unload it; .github/tools/unloadtest.sh, with the
+        # plugin-unload-test of the build tree). Except the OSMesa Shadertoy, a known failure
+        # (#469): the static Mesa (its GL dispatch, _mesa_glapi_tls_*) and LLVM have thread-local
+        # variables. It must fail for that reason only, and is reported as a warning.
+        run: |
+          "$TOOLS"/unloadtest.sh install/OFX/Plugins/Misc.ofx.bundle install/OFX/Plugins/CImg.ofx.bundle \
+              install-shadertoy install-denoisesharpen install-noop
+          "$TOOLS"/unloadtest.sh --known-tls https://github.com/NatronGitHub/openfx-misc/issues/469 \
+              install/OFX/Plugins/Shadertoy.ofx.bundle
       - name: Smoke test (hostDemo, all plug-ins)
         timeout-minutes: 15
         run: |
@@ -417,6 +428,16 @@ jobs:
           .github/tools/loadtest.sh install-denoisesharpen
           .github/tools/loadtest.sh install-noop
           [ ! -d install-shadertoy-osmesa ] || .github/tools/loadtest.sh install-shadertoy-osmesa
+      - name: Unload test
+        # As on Linux: every binary is really unloaded by dlclose() (no thread-local variables:
+        # MH_HAS_TLV_DESCRIPTORS), except the OSMesa Shadertoy, a known failure (#469), reported
+        # as a warning
+        run: |
+          "$TOOLS"/unloadtest.sh install install-denoisesharpen install-noop
+          if [ -d install-shadertoy-osmesa ]; then
+            "$TOOLS"/unloadtest.sh --known-tls https://github.com/NatronGitHub/openfx-misc/issues/469 \
+                install-shadertoy-osmesa
+          fi
       - name: Smoke test (hostDemo, all plug-ins)
         timeout-minutes: 20
         run: |
