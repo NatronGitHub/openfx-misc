@@ -11,6 +11,16 @@
 # RENDERTEST_TIMEOUT=N: kill a hostDemo run after N seconds (default 300; not on Windows).
 # RENDERTEST_GPU=require: fail if hostDemo can't render with OpenGL (by default, the renders with
 # --gpu=opengl in their arguments are skipped then, see below).
+# RENDERTEST_KEEP=DIR (an empty or new DIR: the renders of an earlier run would stay mixed in):
+# keep each render's hostDemo --report JSON (with the CRC32 of each output frame and view), the
+# reports of its reference renders (full.json: the full render of a tile case; ref-CLIP.json: the
+# copy of the CLIP input of a changed:CLIP case) and its status in DIR/NNNN_label_depth_/
+# (report.json, full.json, ref-CLIP.json, status), instead of deleting them;
+# RENDERTEST_KEEP_IMAGES=1 also keeps its output images (out.*). The status is "label (depth)|"
+# followed by ok=1 or ok=0 (whether the render passed its checks, before the known bugs and the
+# expected errors are applied), ref=failed (a reference render failed: not rendered, no report) or
+# skipped (no OpenGL: not rendered, no report).
+# .github/tools/crc-compare.sh uses it to check that two builds render bit-identical outputs.
 # The plugins are the *.ofx.bundle found under the DIRs, e.g. a CMake install prefix
 # (cmake --install build --prefix DIR). A bundle found twice is an error.
 # hostDemo is $HOSTDEMO if set, else DIR/bin/hostDemo (installed by openfx-misc's
@@ -74,6 +84,8 @@ esac
 
 top=$PWD
 start=$(date +%s)
+# an absolute path: the renders run in $work
+[ -z "$RENDERTEST_KEEP" ] || { mkdir -p "$RENDERTEST_KEEP" && RENDERTEST_KEEP=$(cd "$RENDERTEST_KEEP" && pwd); }
 work=$(mktemp -d "${TMPDIR:-/tmp}/rendertest.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
@@ -2131,6 +2143,21 @@ for _p in "Transform|TransformPlugin|TransformMaskedPlugin|scale=0.3,0.3 rotate=
 done
 unset _p _name _plain _masked _params _edge _corner _bo _tile _args _expect
 
+# RENDERTEST_KEEP: keep the status ($1) of render $n, and its report and images if it rendered
+keep_render() {
+    [ -n "$RENDERTEST_KEEP" ] || return 0
+    local dir
+    dir=$RENDERTEST_KEEP/$(printf %04d "$n")_$(printf %s "$name" | tr -c 'A-Za-z0-9._-' _)
+    mkdir -p "$dir"
+    case "$1" in
+        ok=*)
+            cp report.json full.json ref-*.json "$dir/" 2> /dev/null || true
+            [ -z "$RENDERTEST_KEEP_IMAGES" ] || cp out.* "$dir/" 2> /dev/null || true
+            ;;
+    esac
+    echo "$name|$1" > "$dir/status"
+}
+
 n=0 failed=() xfailed=() skipped=()
 for t in "${tests[@]}"; do
     IFS='|' read -r label id ctx depths expect bug args <<< "$t"
@@ -2196,8 +2223,11 @@ print(str(json.load(open(sys.argv[1]))["contexts"][c]["flags"]["supportsMultiple
         if [ $gpu = 1 ] && [ $gpu_ok = 0 ]; then
             printf 'SKIP  %-26s hostDemo does not render with OpenGL here\n' "$name"
             skipped+=("$name")
+            keep_render skipped
             continue
         fi
+        # the reference reports of this render only (RENDERTEST_KEEP keeps them)
+        rm -f full.json ref-*.json
         refs=("frames=$frames" "views=$views" "gpu=$gpu") refok=1
         [ -z "$multipar" ] || refs+=("multipar=$multipar")
         for e in ${expect//+/ }; do
@@ -2211,11 +2241,11 @@ print(str(json.load(open(sys.argv[1]))["contexts"][c]["flags"]["supportsMultiple
                         [ "$1" = -i ] && case "$2" in "$clip="*) spec=${2#*=} ;; esac
                         shift
                     done
-                    rm -f out.* ref.json
+                    rm -f out.* "ref-$clip.json"
                     if [ -n "$spec" ] && hostdemo ref.log -p net.sf.openfx.Invert -c filter -d "$depth" \
-                           --format pfm -o out --report ref.json -i "Source=$spec" -i Mask=none "${scale[@]}" \
+                           --format pfm -o out --report "ref-$clip.json" -i "Source=$spec" -i Mask=none "${scale[@]}" \
                            NatronOfxParamProcessR=0 NatronOfxParamProcessG=0 NatronOfxParamProcessB=0 NatronOfxParamProcessA=0; then
-                        refs+=("$clip=$(crc32 ref.json)")
+                        refs+=("$clip=$(crc32 "ref-$clip.json")")
                     else
                         refok=0
                         printf 'FAIL  %-26s could not copy the %s input (%s) with Invert\n' "$name" "$clip" "$spec"
@@ -2238,6 +2268,7 @@ print(str(json.load(open(sys.argv[1]))["contexts"][c]["flags"]["supportsMultiple
         done
         if [ $refok = 0 ]; then
             failed+=("$name")
+            keep_render ref=failed
             continue
         fi
         rm -f out.* report.json
@@ -2255,6 +2286,7 @@ print(str(json.load(open(sys.argv[1]))["contexts"][c]["flags"]["supportsMultiple
             result="hostDemo exit status $status"
             [ ! -f report.json ] || result="$result: $(check report.json "$depth" "$expect" "${refs[@]}" || true)"
         fi
+        keep_render "ok=$ok"
         if [ -n "$bug" ] && [ $expected_error = 1 ]; then
             if [ $ok = 1 ]; then
                 result="$result (expected error \"$bug\" not raised)"
