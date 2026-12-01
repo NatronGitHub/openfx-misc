@@ -55,6 +55,11 @@ name: Binary release
 # The release job is the only one with write access (contents: write). A release that is not a
 # draft anymore (published) is never changed: the run fails. This workflow never creates tags
 # (gh release create --verify-tag) and never publishes a release: a maintainer does, by hand.
+#
+# Pinned or rolling (the weekly rules of https://github.com/NatronGitHub/Natron/issues/2156): only a
+# fully pinned job (a pinned container or SDK, and pinned sources) may skip a build whose build key
+# is unchanged. No job here is: each installs a toolchain or packages at run time (or builds
+# nothing), so it always runs. Each job says why in its "Rolling:" comment.
 on:
   push:
     tags: ['Natron-*', 'openfx-misc-*']
@@ -113,6 +118,7 @@ defaults:
     shell: bash -eo pipefail {0}
 
 jobs:
+  # Rolling: no build (checks the inputs)
   preflight:
     name: Check the inputs
     # Before any build: a manual run with "publish" needs a tag (the "tag" input or a tag ref),
@@ -143,6 +149,8 @@ jobs:
             exit 1
           fi
 
+  # Rolling: dnf (rocky9-setup.sh) in the digest-pinned container; the prebuilt
+  # OSMesa is pinned (osmesa-install.sha256)
   build_linux:
     name: Linux x86_64 (Rocky Linux 9)
     # Natron 2.6's Linux baseline: Rocky Linux 9 (EL9, glibc 2.34, VFX Reference Platform
@@ -323,6 +331,7 @@ jobs:
           path: dist
           if-no-files-found: error
 
+  # Rolling: MacPorts (setup-macports) and the runner's Xcode
   build_macos:
     name: macOS universal (arm64, x86_64)
     # the full set, then two Shadertoy-only builds (one per architecture)
@@ -466,6 +475,7 @@ jobs:
           path: dist
           if-no-files-found: error
 
+  # Rolling: MSYS2 packages (pacman, through setup-msys2)
   build_windows:
     name: Windows x86_64 (MSYS2 UCRT64)
     needs: preflight
@@ -578,6 +588,7 @@ jobs:
           path: dist
           if-no-files-found: error
 
+  # Rolling: no build (attaches the archives of the other jobs)
   release:
     name: Draft GitHub release
     # only for a tag push, or a manual run with "publish" (on a tag ref, or with the "tag"

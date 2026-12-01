@@ -23,9 +23,12 @@ name: Weekly extra builds
 # CImgConvolve render test runs (RENDERTEST_ONLY), as a check of the pocketfft unload
 # deadlock (POCKETFFT_NO_MULTITHREADING); smoketest.sh does not run on Windows.
 # Frugal CI: runs weekly and on demand, and jobs time out.
-# No job is skipped when master did not change: every job builds with a rolling toolchain or
-# checks a moving upstream (cimg_patches: openfx-gmic master), and those are tested every week.
 # The file and artifact names keep "nightly" so that existing links (README, issues) keep working.
+#
+# Pinned or rolling (the weekly rules of https://github.com/NatronGitHub/Natron/issues/2156): only a
+# fully pinned job (a pinned container or SDK, and pinned sources) may skip a build whose build key
+# is unchanged. No job here is: each installs a toolchain or packages at run time (or builds
+# nothing), so it always runs. Each job says why in its "Rolling:" comment.
 on:
   schedule:
     - cron: '17 3 * * 6' # every Saturday at 03:17 UTC (plug-ins; Natron runs on Sunday)
@@ -66,6 +69,7 @@ jobs:
   # that the pocketfft pin and patches are the same, and that CIMGVERSION is the CImg tag of its GMICVER (a few
   # seconds, no build). It runs at every run, since the drift it catches comes from
   # openfx-gmic, not from this repository.
+  # Rolling: no build; checks a moving upstream (openfx-gmic master)
   cimg_patches:
     name: CImg.h patches (openfx-gmic)
     runs-on: ubuntu-24.04
@@ -80,6 +84,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: .github/tools/check-cimg-patches.sh master
 
+  # Rolling: MacPorts (setup-macports) and the runner's Xcode
   macos:
     name: macOS 15 ${{ matrix.name }}
     if: inputs.only != 'windows-msvc'
@@ -155,6 +160,7 @@ jobs:
           [ "${{ matrix.config }}" != debug ] || export SMOKETEST_DEBUG=1
           .github/tools/smoketest.sh install-${{ matrix.config }}
 
+  # Rolling: apt-get on the ubuntu-24.04 image
   linux:
     name: Ubuntu 24.04 ${{ matrix.name }}
     if: inputs.only != 'windows-msvc'
@@ -236,6 +242,7 @@ jobs:
           [ "${{ matrix.config }}" != debug ] || export SMOKETEST_DEBUG=1 SMOKETEST_TIMEOUT=600
           .github/tools/smoketest.sh install-${{ matrix.config }}
 
+  # Rolling: MSYS2 packages (pacman, through setup-msys2)
   windows:
     name: Windows (MSYS2 UCRT64) ${{ matrix.name }}
     if: inputs.only != 'windows-msvc'
@@ -318,6 +325,7 @@ jobs:
   # Natron's testing bundles of Windows MSVC (README.md's "Natron's testing bundles"), uploaded once
   # their load test has passed as openfx-misc-build-windows_msvc_<arch>-testing (kept 7 days),
   # which natron-testing.yml publishes on the natron_testing release.
+  # Rolling: the runner's MSVC (windows-2025)
   windows_msvc:
     name: Windows MSVC ${{ matrix.arch }}
     # arm64x: two builds
@@ -400,6 +408,7 @@ jobs:
   # Win-arm64 (the ARM64 binaries) and from Win-arm64ec (the Arm64X binaries, their ARM64 code),
   # and by an Arm64EC ofxload from Win-arm64ec (their Arm64EC code), with ofxload built by cl.
   # (Only when both windows_msvc builds pass.)
+  # Rolling: the runner's MSVC (windows-11-arm); tests windows_msvc's build
   windows_msvc_arm:
     name: Windows on Arm MSVC load test (ARM64, Arm64X)
     needs: windows_msvc

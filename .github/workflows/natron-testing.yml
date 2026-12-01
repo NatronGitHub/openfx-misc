@@ -31,6 +31,10 @@ name: Natron testing bundles
 # Publishing waits for the whole run (ci.yml: about 25 minutes after the push, macOS and the
 # Arm64X build included). The assets may come from different commits: a job that failed keeps its
 # asset from an earlier run, and the MSVC ones are weekly.
+#
+# Pinned or rolling (the weekly rules of https://github.com/NatronGitHub/Natron/issues/2156: only a
+# fully pinned job may skip a build whose build key is unchanged): the publish job builds nothing
+# (it zips and uploads the artifacts of another run), and runs after every run that publishes.
 on:
   workflow_run:
     workflows: [Continuous Integration tests, Weekly extra builds]
@@ -57,6 +61,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Rolling: no build (publishes the artifacts of another run)
   publish:
     name: Publish the natron_testing assets
     if: >-

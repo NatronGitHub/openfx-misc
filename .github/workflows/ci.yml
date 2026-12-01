@@ -35,6 +35,11 @@ name: Continuous Integration tests
 # the assets of the natron_testing release (the MSVC ones come from nightly.yml). No extra build:
 # they are the bundles that the job has just tested. The Ubuntu job no longer makes any: the
 # ubuntu_24 asset stays as it is until Natron's CI uses rocky9 (NatronGitHub/Natron#2223).
+#
+# Pinned or rolling (the weekly rules of https://github.com/NatronGitHub/Natron/issues/2156): only a
+# fully pinned job (a pinned container or SDK, and pinned sources) may skip a build whose build key
+# is unchanged. No job here is: each installs a toolchain or packages at run time (or builds
+# nothing), so it always runs. Each job says why in its "Rolling:" comment.
 on:
   push:
     branches: [master, 'RB-*']
@@ -106,6 +111,7 @@ defaults:
     shell: bash -eo pipefail {0}
 
 jobs:
+  # Rolling: MacPorts (setup-macports) and the runner's Xcode
   build_macos:
     name: Build macOS 15 (arm64)
     # macOS arm64 runners are scarce: start only once Linux and Windows have
@@ -185,6 +191,7 @@ jobs:
           name: openfx-misc-build-macos-release
           path: Bundle
 
+  # Rolling: apt-get on the ubuntu-24.04 image
   build_linux:
     name: Build Ubuntu 24.04
     # no CI on draft pull requests (see the header)
@@ -292,6 +299,7 @@ jobs:
   # Shadertoy is OpenGL only (no OSMesa, as in every testing bundle). Every change builds and tests
   # them (a PR that breaks this build fails before it is merged); on master they are uploaded as
   # the artifact openfx-misc-build-rocky9-testing, which natron-testing.yml publishes.
+  # Rolling: dnf (rocky9-setup.sh) in the digest-pinned container
   build_linux_rocky9:
     name: Build Rocky Linux 9 (Natron testing bundles)
     # no CI on draft pull requests (see the header)
@@ -372,6 +380,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Rolling: MSYS2 packages (pacman, through setup-msys2)
   build_windows:
     name: Build Windows (MSYS2 UCRT64)
     # no CI on draft pull requests (see the header)
@@ -494,6 +503,7 @@ jobs:
   # bundles (--no-standalone; the weekly builds make them), to save time. It runs in parallel with
   # the other jobs and does not hold them up, but a red result blocks the merge, as for Linux and
   # Windows.
+  # Rolling: the runner's MSVC (windows-2025)
   build_windows_msvc_arm64x:
     name: Build Windows MSVC Arm64X
     # no CI on draft pull requests (see the header)
