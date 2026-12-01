@@ -69,9 +69,12 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 // 2.1 and 1.2: the Lanczos4, Lanczos6 and Sinc4 filters (appended options) and
-//      the Prefilter Downscaling checkbox (after the filter parameters, off) (issue #270); the default output is unchanged.
+//      the Prefilter Downscaling checkbox (after the filter parameters) (issue #270).
 //      Then the Fast Prefiltering checkbox (after Prefilter Downscaling, on, disabled while it is off), and
-//      a faster Prefilter Downscaling (SupportExt#280); the default output is still unchanged.
+//      a faster Prefilter Downscaling (SupportExt#280).
+//      Prefilter Downscaling is on by default in version 2 (a fix for aliasing: scaling down filters the
+//      image), so its output changes where it scales down. It is off by default in version 1 (obsolete),
+//      whose output is unchanged.
 
 #define kParamUseRoD "useRoD"
 #define kParamUseRoDLabel "Use Source RoD"
@@ -1094,8 +1097,8 @@ ReformatPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &de
     // filter, clamp, black outside, then Preserve BBox (the order of Foundry's Reformat panel)
     ofxsFilterDescribeParamsInterpolate2D(desc, page, /*blackOutsideDefault*/ false, eFilterSetSinc);
 
-    // after the filter parameters (issue #270): off, the supersampling of the previous versions
-    ofxsFilterDescribeParamPrefilter(desc, page);
+    // after the filter parameters (issue #270): on in version 2, off (the supersampling) in version 1
+    ofxsFilterDescribeParamPrefilter(desc, page, /*defaultValue=*/ majorVersion >= 2);
 
     // Preserve bounding box
     {

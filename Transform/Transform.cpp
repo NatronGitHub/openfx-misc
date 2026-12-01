@@ -89,9 +89,14 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 // 1.1 (Transform, TransformMasked, DirBlur): the Lanczos4, Lanczos6 and Sinc4 filters (appended options) and the
-//      Prefilter Downscaling checkbox (after Black Outside, off) (issue #270); the default output is unchanged.
+//      Prefilter Downscaling checkbox (after Black Outside) (issue #270).
 //      Then the Fast Prefiltering checkbox (after Prefilter Downscaling, on, disabled while it is off), and
-//      a faster Prefilter Downscaling (SupportExt#280); the default output is still unchanged.
+//      a faster Prefilter Downscaling (SupportExt#280).
+//      Prefilter Downscaling is on by default in Transform and TransformMasked (a fix for aliasing: scaling
+//      down filters the image; it is full (not approximated) for scales and rotations, and slightly soft for
+//      shears and for anisotropic scales after a rotation, SupportExt#292), so their output changes where they
+//      scale down.
+//      It is off by default in DirBlur, whose output is unchanged.
 
 #define kParamSrcClipChanged "srcClipChanged"
 
@@ -488,7 +493,7 @@ TransformPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     TransformPluginDescribeInContext(desc, context, page);
 
-    Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter); // opt-in (issue #270)
+    Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, /*prefilterDefault=*/ true); // on by default (issue #270)
 
     {
         BooleanParamDescriptor* param = desc.defineBooleanParam(kParamSrcClipChanged);
@@ -532,7 +537,7 @@ TransformMaskedPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     TransformPluginDescribeInContext(desc, context, page);
 
-    Transform3x3DescribeInContextEnd(desc, context, page, true, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter); // opt-in (issue #270)
+    Transform3x3DescribeInContextEnd(desc, context, page, true, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, /*prefilterDefault=*/ true); // on by default (issue #270)
 
     {
         BooleanParamDescriptor* param = desc.defineBooleanParam(kParamSrcClipChanged);

@@ -97,11 +97,16 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // 1.1: importing a chan or Boujou file no longer sets NaN or infinite rotation and focal length keys (NaN audit);
 //      a transform matrix whose inverse overflows (huge entries, e.g. a concatenated source transform) is reported as not invertible (SupportExt #229)
 // 1.1: the Lanczos4, Lanczos6 and Sinc4 filters (appended options) and the
-//      Prefilter Downscaling checkbox (after Black Outside, off) (issue #270); the default output is unchanged.
+//      Prefilter Downscaling checkbox (after Black Outside) (issue #270).
 //      Then the Fast Prefiltering checkbox (after Prefilter Downscaling, on, disabled while it is off), and
-//      a faster Prefilter Downscaling (SupportExt#280); the default output is still unchanged.
+//      a faster Prefilter Downscaling (SupportExt#280).
+//      Prefilter Downscaling is on by default (a fix for aliasing: scaling down filters the image; it is full
+//      (not approximated) for scales and rotations, and slightly soft for shears and for anisotropic scales
+//      after a rotation, SupportExt#292), so the output changes where the card scales the image down.
 // 1.1: declares multiple clip PARs, so that hosts accept the output PAR of the Output Format
 //      (getClipPreferences set it with the Source connected, which the spec only allows then).
+// 1.1: a source pixel aspect ratio that is 0, negative or NaN is taken as 1, for the Size output format
+//      and for the source format of the card (it gave an invalid output format or card).
 
 #define kParamSrcClipChanged "srcClipChanged"
 
@@ -1757,6 +1762,9 @@ Card3DPlugin::getOutputFormat(double /*time*/,
             rod.x2 += rod.x1;
             rod.y2 += rod.y1;
             *par = _srcClip ? _srcClip->getPixelAspectRatio() : 1.;
+            if ( !(*par > 0.) ) {
+                *par = 1.; // also NaN
+            }
             Coords::toPixelNearest(rod, renderScale, *par, format);
 
             return true;
@@ -1937,6 +1945,9 @@ Card3DPlugin::getInverseTransformCanonical(double time,
         OfxRectI srcFormat;
         _srcClip->getFormat(srcFormat);
         double par = _srcClip->getPixelAspectRatio();
+        if ( !(par > 0.) ) {
+            par = 1.; // also NaN
+        }
         if ( OFX::Coords::rectIsEmpty(srcFormat) ) {
             // no format is available, use the RoD instead
             srcFormatCanonical = _srcClip->getRegionOfDefinition(time);
@@ -2341,7 +2352,7 @@ Card3DPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     }
 
-    Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter); // opt-in (issue #270)
+    Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, /*prefilterDefault=*/ true); // on by default (issue #270)
 
     {
         BooleanParamDescriptor* param = desc.defineBooleanParam(kParamSrcClipChanged);
