@@ -274,9 +274,10 @@ jobs:
           # is current; only the MSYS2 base system comes from the action.
           update: false
           cache: true
-          # pacboy: the packages of the msystem (UCRT64), without hard-coded prefixes
+          # pacboy: the packages of the msystem (UCRT64), without hard-coded prefixes (the same
+          # as ci.yml, whose OpenGL render test uses mesa, so that both share one cache)
           install: git base-devel
-          pacboy: cc:p cmake:p ninja:p expat:p python:p
+          pacboy: cc:p cmake:p ninja:p expat:p python:p mesa:p
       - name: Build
         run: |
           set -eo pipefail
