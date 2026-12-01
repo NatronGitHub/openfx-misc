@@ -196,7 +196,9 @@ jobs:
     name: Build Ubuntu 24.04
     # no CI on draft pull requests (see the header)
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    timeout-minutes: 20
+    # a run takes 13 to 19 minutes (build about 9, render test 5 to 6, smoke tests 2 to 3, plus the
+    # setup); 30, as the UCRT64 job, so that a slow runner setup doesn't cancel it mid-test
+    timeout-minutes: 30
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout branch
