@@ -698,6 +698,16 @@ tests=(
     "Premult clamp alpha above 1|net.sf.openfx.Premult|filter|float|mean=0.25,0.5,0.75,2||-i Source=solid:0.25,0.5,0.75,2 clampAlpha=1"
     "Premult clamp alpha below 0|net.sf.openfx.Premult|filter|float|mean=0,0,0,-0.5||-i Source=solid:0.25,0.5,0.75,-0.5 clampAlpha=1"
     "Premult clamp alpha invert|net.sf.openfx.Premult|filter|float|mean=0,0,0,2||-i Source=solid:0.25,0.5,0.75,2 invert=1 clampAlpha=1"
+    # Source and Output are RGBA only (issue #474): the host converts RGB and Alpha inputs to RGBA,
+    # and Premult and Unpremult set Output to RGBA only in the general context. hostDemo, as Natron,
+    # gives an RGB input an alpha of 1 (Opaque: passed through) and puts an Alpha input in all four
+    # channels, so R, G and B are multiplied (Premult: alpha squared) or divided (Unpremult: 1) by it.
+    "Premult RGB|net.sf.openfx.Premult|filter|*|comps=RGBA+premult=PreMultiplied+mean=0.25,0.5,0.75,1||--components rgba,rgb,alpha -i Source=solid:0.25,0.5,0.75,0.25#rgb"
+    "Premult RGB general|net.sf.openfx.Premult|general|*|comps=RGBA+premult=PreMultiplied+mean=0.25,0.5,0.75,1||--components rgba,rgb,alpha -i Source=solid:0.25,0.5,0.75,0.25#rgb"
+    "Premult Alpha|net.sf.openfx.Premult|filter|*|comps=RGBA+premult=PreMultiplied+mean=0.25,0.25,0.25,0.5||--components rgba,rgb,alpha -i Source=solid:0.25,0.5,0.75,0.5#alpha"
+    "Premult Alpha general|net.sf.openfx.Premult|general|*|comps=RGBA+premult=PreMultiplied+mean=0.25,0.25,0.25,0.5||--components rgba,rgb,alpha -i Source=solid:0.25,0.5,0.75,0.5#alpha"
+    "Unpremult RGB|net.sf.openfx.Unpremult|filter|*|comps=RGBA+premult=UnPreMultiplied+mean=0.25,0.5,0.75,1||--components rgba,rgb,alpha -i Source=solid:0.25,0.5,0.75,0.25#rgb"
+    "Unpremult Alpha|net.sf.openfx.Unpremult|filter|*|comps=RGBA+premult=UnPreMultiplied+mean=1,1,1,0.5||--components rgba,rgb,alpha -i Source=solid:0.25,0.5,0.75,0.5#alpha"
     "CImgBlur|net.sf.cimg.CImgBlur|filter|float|nonconst+changed:Source||-i Source=checker:8 -i Mask=none size=5,5 expandRoD=0"
     "CImgBlur expandRoD|net.sf.cimg.CImgBlur|filter|float|nonconst+changed:Source||-i Source=checker:8 -i Mask=none size=5,5"
     "Transform|net.sf.openfx.TransformPlugin|filter|*|nonconst+changed:Source||-i Source=checker:32 rotate=30 scale=0.8,0.8"
