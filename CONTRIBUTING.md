@@ -239,6 +239,19 @@ request runs the full suites.
 - `.github/tools/rendertest.sh <prefix>`: checks the output values of selected
   renders; `RENDERTEST_ONLY=<regex>` runs some of them. Add a case for each fix,
   and a `-m <major>` case for an obsolete major version.
+  `RENDERTEST_KEEP=<dir>` (an empty or new directory) keeps each render's
+  `--report` JSON (with its output CRC32s) and status under `<dir>`, and
+  `RENDERTEST_KEEP_IMAGES=1` its output images too.
+- `.github/tools/crc-compare.sh <old_prefix> <new_prefix> [regex]`: runs
+  `rendertest.sh` on both prefixes (only the renders matching `regex`, if
+  given) and compares the output CRC32 of each render, frame and view; it
+  fails if any render differs or runs on one side only, and exits 3 if nothing
+  could be compared. The reference renders that some checks use (e.g. the full
+  frame of a tile case) are compared too. A render whose output is the same but
+  whose checks changed (e.g. a time limit on a busy machine) is listed, not
+  failed. Use it to check that a refactoring or a build change keeps every
+  output bit-identical.
+  `CRC_COMPARE_KEEP=<dir>` keeps both runs, images included.
 - `tests/nuke`: compares plug-ins with a reference host, pixel by pixel, and
   checks their parameter order; local only, see `tests/nuke/README.md`.
 - `.github/tools/bundlediff.sh <dir_a> <dir_b>`: compares two sets of installed
