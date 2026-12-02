@@ -271,6 +271,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              not normalized, unless Normalize is checked (#314); no RoD expansion with the Alpha output (#314)
 // version 5.0 (ErodeBlur; version 4 kept): a FIR Gaussian blur of width r+max(r,1) per axis, the nearest pixel
 //              repeated outside the image, other thresholds, no change at size 0 (#433)
+// version 4.1 (ErodeBlur, kept for backward compatibility): also, when the two thresholds are equal (e.g. Size
+//              -0.25 with Blur 3), the values equal to them are kept instead of becoming NaN (#497)
 #define kPluginVersionMajorEdgeDetect 5
 #define kPluginVersionMajorErodeBlur 5
 #define kPluginVersionMajorFIR 5 // Blur, Laplacian, Sharpen, Soften
@@ -2694,11 +2696,19 @@ public:
              - the first threshold is the value of the blurred step edge at erodeSize - 0.5, which is mapped to 0
              - the second threshold is the value of the blurred step edge at erodeSize + 0.5, which is mapped to 1
              */
-            // version 5: if t1 <= t0 (a negative Blur), a step at t0 (also when t1 == t0, where version 4
-            // gives 0/0)
+            // version 5: if t1 <= t0 (a negative Blur), a step at t0 (also when t1 == t0).
+            // Version 4 (from 4.1, #497): if t1 == t0, a value equal to both is kept (it was 0/0, NaN), so
+            // that with t0 = t1 = 0 (a dilation) a black background stays black, and with t0 = t1 = 1 (an
+            // erosion) an opaque area stays opaque; the output is unchanged when t1 != t0.
             const bool stepIfCrossed = _erodeBlurGaussian;
             cimg_for(cimg, ptr, float) {
-                *ptr = (*ptr < t0) ? 0.f : ( (*ptr > t1 || (stepIfCrossed && t1 <= t0)) ? 1.f : static_cast<float>((*ptr - t0) / (t1 - t0)) );
+                if (*ptr < t0) {
+                    *ptr = 0.f;
+                } else if (*ptr > t1 || (stepIfCrossed && t1 <= t0)) {
+                    *ptr = 1.f;
+                } else if (t1 != t0) {
+                    *ptr = static_cast<float>((*ptr - t0) / (t1 - t0));
+                } // else version 4 with *ptr == t0 == t1: unchanged
             }
         }
         if ( thresholdsAlpha(params, alphaChannel != -1) ) {
