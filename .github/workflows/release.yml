@@ -1,22 +1,31 @@
 name: Binary release
 
-# Builds the openfx-misc binary downloads of Linux x86_64, Windows x86_64 and macOS
-# (universal), tests them, uploads them as workflow artifacts, and (on a tag push, or a manual
-# run with "publish") attaches them to a DRAFT GitHub release, which a maintainer checks and
-# publishes by hand. Per platform (see
+# Builds the openfx-misc binary downloads of Linux x86_64 (platform linux-x86_64), Windows
+# (MSVC: x64, windows-x86_64-msvc, and Arm64X, windows-arm64x-msvc) and macOS (universal,
+# macos-universal), tests them, uploads them as workflow artifacts, and (on a tag push, or a
+# manual run with "publish") attaches them to a DRAFT GitHub release, which a maintainer checks
+# and publishes by hand. Per platform (see
 # .github/tools/package-release.sh, which also writes the README.txt of each archive):
 #   openfx-misc-<version>-<platform>                  the full set, as Natron ships it:
 #                                                     Misc.ofx, CImg.ofx and Shadertoy.ofx
-#                                                     (the OSMesa variant where it is built)
+#                                                     (the OSMesa variant where it is built;
+#                                                     OpenGL only on Windows)
 #   openfx-misc-Shadertoy-OpenGL-<version>-<platform>  Shadertoy.ofx alone, OpenGL only
 #   openfx-misc-Shadertoy-OSMesa-<version>-<platform>  Shadertoy.ofx alone, OpenGL + OSMesa
-#                                                     (the bundle of the full set)
+#                                                     (the bundle of the full set; Linux, macOS)
 #   openfx-misc-DenoiseSharpen-<version>-<platform>    net.sf.openfx.DenoiseSharpen.ofx alone
 #   openfx-misc-NoOp-<version>-<platform>              net.sf.openfx.NoOpPlugin.ofx alone (its
 #                                                     Host Info button shows what a host supports)
 #                                                     (-DOFXMISC_STANDALONE_BUNDLES=DenoiseSharpen;NoOp)
 # The standalone bundles have the same plug-ins (identifiers and versions) as the full
 # set: users install one or the other, never both, and only one Shadertoy.
+# Windows (maintainer decision on #480): the downloads above are built with MSVC
+# (.github/tools/msvc-build.sh, as nightly.yml's weekly builds), whose Shadertoy is OpenGL only
+# (MSVC can't link osmesa-install's MinGW OSMesa and LLVM). The OSMesa Shadertoy is a separate
+# download, built with MSYS2 UCRT64, for x64 only:
+#   openfx-misc-Shadertoy-OSMesa-<version>-windows-x86_64-ucrt64
+# with the same plug-in identifier as the full set's Shadertoy: its README.txt and the release
+# notes say that it replaces it (only one Shadertoy may be installed).
 #
 # OSMesa (Shadertoy's CPU rendering) needs a mangled OSMesa and LLVM: every platform downloads
 # the prebuilt static OSMesa + LLVM of an osmesa-install binary release
@@ -24,7 +33,7 @@ name: Binary release
 # run, else the OSMESA_INSTALL_RELEASE repository variable, else osmesa-mesa-25.0.7-llvm-19.1.7:
 #     https://github.com/devernay/osmesa-install/releases/download/<TAG>/osmesa-install-<TAG>-<PLATFORM>.tar.xz
 # with PLATFORM linux-x86_64, macos-arm64 and macos-x86_64 (merged with lipo; else
-# macos-universal) and windows-ucrt64-x86_64. Only an asset whose SHA256 is listed in
+# macos-universal) and windows-ucrt64-x86_64 (the UCRT64 Shadertoy). Only an asset whose SHA256 is listed in
 # .github/parameters/osmesa-install.sha256 is used (checked before it is unpacked); macOS and
 # Windows fail if theirs is not listed. The prebuilt macOS libraries are for macOS 14, the target
 # of every macOS bundle (OFX_DEPLOY_STRICT_MINOS: a bundled file for a newer macOS fails).
@@ -46,10 +55,10 @@ name: Binary release
 # selected ref: every job checks out the source (the tag, or the ref), and the commit of the
 # workflow (github.sha) into .release-tools (sparse: .github and CImg's CeCILL-C text), whose
 # check-release-source.sh, rocky9-setup.sh, fetch-osmesa.sh, build-osmesa.sh, bundle-linux-libs.sh,
-# render-shadertoy-osmesa.sh, unloadtest.sh, mingw-runtime-licenses.sh, package-release.sh and
+# render-shadertoy-osmesa.sh, unloadtest.sh, msvc-build.sh, mingw-runtime-licenses.sh, package-release.sh and
 # .github/parameters are used ($TOOLS), so a fixed workflow can rebuild an older tag. The source
 # keeps its own CMakeLists.txt and test scripts (loadtest.sh, smoketest.sh: their lists belong to
-# its plug-ins); check-release-source.sh fails at once when the source lacks the CMake options or
+# its plug-ins; ofxload.cpp); check-release-source.sh fails at once when the source lacks the CMake options or
 # test scripts that this workflow uses (a tag older than the release tooling). On a tag push, or a
 # run on a tag ref, both are the tag.
 # The release job is the only one with write access (contents: write). A release that is not a
@@ -110,6 +119,10 @@ env:
   # OSMESA_PKGCONFIG_STATIC: the builds with USE_OSMESA link osmesa-install's static OSMesa
   # with the flags of pkg-config --static.
   CMAKE_OPTIONS: -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DBUILD_TESTING=OFF -DOFX_DEPLOY_BUNDLES=ON -DOFX_BUILD_HOSTDEMO=ON -DOFXMISC_STANDALONE_BUNDLES=DenoiseSharpen;NoOp -DOSMESA_PKGCONFIG_STATIC=ON
+  # The debug symbols of the MSVC binaries (openfx-misc-symbols-<version>-windows-*-msvc.zip):
+  # attached to the release (and listed in SHA256SUMS.txt) when true, else only a workflow
+  # artifact. The one switch for that (maintainer decision pending, #480).
+  ATTACH_SYMBOLS: 'false'
   # The Shadertoy-only builds (without Misc and CImg)
   SHADERTOY_OPTIONS: -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DBUILD_TESTING=OFF -DOFX_DEPLOY_BUNDLES=ON -DBUILD_MISC=OFF -DBUILD_CIMG_PLUGINS=OFF -DOSMESA_PKGCONFIG_STATIC=ON
 
@@ -475,12 +488,179 @@ jobs:
           path: dist
           if-no-files-found: error
 
-  # Rolling: MSYS2 packages (pacman, through setup-msys2)
-  build_windows:
-    name: Windows x86_64 (MSYS2 UCRT64)
+  # Rolling: the runner's MSVC (windows-2025)
+  build_windows_msvc:
+    name: Windows MSVC ${{ matrix.arch }}
+    # The Windows downloads: Misc, CImg, Shadertoy (OpenGL only: USE_OSMESA=OFF, since the
+    # prebuilt OSMesa and LLVM are MinGW libraries, which MSVC can't link; the OSMesa Shadertoy is
+    # build_windows_ucrt64's), DenoiseSharpen and NoOp, built by .github/tools/msvc-build.sh as
+    # nightly.yml's windows_msvc (the static CRT, no OpenMP, a dumpbin check of each binary's
+    # machine and imports), on windows-2025, whose Visual Studio 2022 has the ARM64 and ARM64EC
+    # cross tools:
+    # - x64: Contents/Win64, load-tested here, with an ofxload built by cl;
+    # - arm64x: Contents/Win-arm64ec (Arm64X binaries) and Contents/Win-arm64 (ARM64), load-tested
+    #   on Windows on Arm by windows_msvc_arm.
+    # The debug symbols (a .pdb per binary, for crash dumps from hosts) are zipped as
+    # openfx-misc-symbols-<version>-<platform>.zip: a release asset with ATTACH_SYMBOLS, else only
+    # a workflow artifact.
     needs: preflight
-    # two builds: the full set, then the OpenGL-only Shadertoy
-    timeout-minutes: 90
+    # arm64x: two builds
+    timeout-minutes: ${{ matrix.arch == 'x64' && 30 || 60 }}
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            msvc: x64
+            platform: windows-x86_64-msvc
+          - arch: arm64x
+            msvc: amd64_arm64 # the ARM64 cross tools (cl -arm64EC: Arm64EC)
+            platform: windows-arm64x-msvc
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ env.RELEASE_TAG && format('refs/tags/{0}', env.RELEASE_TAG) || github.ref }}
+          submodules: recursive
+          persist-credentials: false
+      - name: Checkout the release tools
+        # the workflow's own commit (see "Tools" above)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          path: .release-tools
+          sparse-checkout: |
+            /.gitattributes
+            /.github/
+            /CImg/Licence_CeCILL-C_V1-en.txt
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Check the source
+        run: |
+          git log -1 --format='source: %H %s'
+          git -C .release-tools log -1 --format='release tools: %H %s'
+          "$TOOLS"/check-release-source.sh
+      - name: Set up MSVC (${{ matrix.msvc }})
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: ${{ matrix.msvc }}
+      - name: Build
+        # (in Git for Windows' bash, whose sh patches CImg.h)
+        run: |
+          "$TOOLS"/msvc-build.sh ${{ matrix.arch }} msvc
+          # no OSMesa in any MSVC build (x64: build; arm64x: build-arm64 and build-arm64x)
+          # (CMakeCache.txt has CRLF line ends on Windows)
+          for c in msvc/build*/CMakeCache.txt; do
+            tr -d '\r' < "$c" | grep -x 'USE_OSMESA:BOOL=OFF' > /dev/null || { echo "ERROR: $c: USE_OSMESA is not OFF"; exit 1; }
+            echo "$c: USE_OSMESA:BOOL=OFF"
+          done
+      - name: Load test
+        # x64 only (the Arm binaries don't run here; see windows_msvc_arm): ofxload built with cl
+        # (x64, /MT)
+        if: matrix.arch == 'x64'
+        run: |
+          cl -nologo -EHsc -W3 -Iopenfx/include .github/tools/ofxload.cpp -Fe:ofxload.exe
+          OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install
+          OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install-denoisesharpen
+          OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install-noop
+      - name: Package
+        # the full set's Shadertoy is the OpenGL-only one (no --shadertoy-osmesa: MSVC)
+        run: |
+          "$TOOLS"/package-release.sh --platform ${{ matrix.platform }} --out dist \
+              --full msvc/install/OFX/Plugins --shadertoy-gl msvc/install/OFX/Plugins \
+              --denoisesharpen msvc/install-denoisesharpen/OFX/Plugins --noop msvc/install-noop/OFX/Plugins
+      - name: Upload artifacts
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: openfx-misc-release-${{ matrix.platform }}
+          path: dist
+          if-no-files-found: error
+          compression-level: 0 # (zip files)
+      - name: Package the debug symbols
+        # the .pdb of each binary (msvc-build.sh), in its architecture folder; not in the bundles
+        run: |
+          # <version>: as in package-release.sh's archive names
+          if [ -n "$RELEASE_TAG" ]; then v=${RELEASE_TAG#Natron-}; v=${v#openfx-misc-}; else v=$(date -u +%Y%m%d)-${GITHUB_SHA:0:7}; fi
+          d=openfx-misc-symbols-$v-${{ matrix.platform }}
+          mkdir -p "symbols/$d"
+          cp -R msvc/symbols/. "symbols/$d/"
+          (cd symbols && 7z a -tzip -bd -bso0 "$d.zip" "$d" && rm -rf "$d")
+          ls symbols
+      - name: Upload the debug symbols
+        # ATTACH_SYMBOLS: an openfx-misc-release-* artifact, which the release job attaches;
+        # else openfx-misc-symbols-<platform>, a workflow artifact only
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ${{ env.ATTACH_SYMBOLS == 'true' && 'openfx-misc-release-symbols-' || 'openfx-misc-symbols-' }}${{ matrix.platform }}
+          path: symbols
+          if-no-files-found: error
+          compression-level: 0 # (a zip file)
+
+  # Rolling: the runner's MSVC (windows-11-arm); tests build_windows_msvc's build
+  windows_msvc_arm:
+    name: Windows on Arm MSVC load test (ARM64, Arm64X)
+    # As nightly.yml's windows_msvc_arm: each arm64x download is loaded by an ARM64 ofxload from
+    # Win-arm64 (the ARM64 binaries) and from Win-arm64ec (the Arm64X binaries, their ARM64 code),
+    # and by an Arm64EC ofxload from Win-arm64ec (their Arm64EC code), with ofxload built by cl.
+    # (Only when both build_windows_msvc builds pass.)
+    needs: build_windows_msvc
+    timeout-minutes: 15
+    runs-on: windows-11-arm
+    steps:
+      - name: Checkout
+        # (the source's openfx headers, ofxload.cpp and loadtest.sh)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ env.RELEASE_TAG && format('refs/tags/{0}', env.RELEASE_TAG) || github.ref }}
+          submodules: true
+          persist-credentials: false
+      - name: Set up MSVC (ARM64)
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: arm64
+      - name: Download the arm64x downloads
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: openfx-misc-release-windows-arm64x-msvc
+          path: dist
+      - name: Unzip
+        shell: pwsh
+        run: Get-ChildItem dist/*.zip | ForEach-Object { Expand-Archive $_.FullName -DestinationPath unpacked }
+      - name: Load test
+        run: |
+          cl -nologo -EHsc -W3 -Iopenfx/include .github/tools/ofxload.cpp -Fe:ofxload-arm64.exe
+          cl -nologo -EHsc -W3 -arm64EC -Iopenfx/include .github/tools/ofxload.cpp -Fe:ofxload-arm64ec.exe -link -machine:arm64ec
+          for e in arm64 arm64ec; do
+            m=$(dumpbin -nologo -headers ofxload-$e.exe | tr -d '\r' | grep -m1 ' machine (' | sed 's/^ *//; s/ *$//')
+            echo "ofxload-$e.exe: $m"
+            # an Arm64EC exe is "8664 machine (x64) (ARM64X)"
+            case "$e:$m" in
+              "arm64:AA64 machine (ARM64)"|"arm64ec:8664 machine (x64) (ARM64X)") ;;
+              *) echo "ERROR: ofxload-$e.exe: unexpected machine: $m"; exit 1 ;;
+            esac
+          done
+          status=0
+          for d in unpacked/*/; do
+            for t in arm64:Win-arm64 arm64:Win-arm64ec arm64ec:Win-arm64ec; do
+              echo "::group::$d: ofxload-${t%%:*}.exe, ${t##*:}"
+              OFXLOAD=./ofxload-${t%%:*}.exe LOADTEST_ARCHDIR=${t##*:} .github/tools/loadtest.sh "$d" || status=1
+              echo "::endgroup::"
+            done
+          done
+          exit $status
+
+  # Rolling: MSYS2 packages (pacman, through setup-msys2)
+  build_windows_ucrt64:
+    name: Windows x86_64 Shadertoy OSMesa (MSYS2 UCRT64)
+    # Only the OSMesa Shadertoy (CPU rendering without OpenGL), the download
+    # openfx-misc-Shadertoy-OSMesa-<version>-windows-x86_64-ucrt64: osmesa-install's prebuilt
+    # OSMesa and LLVM for Windows are UCRT64 (MinGW) libraries, which only a MinGW build can link.
+    # It is a separate download (the other Windows downloads are MSVC's, build_windows_msvc), with
+    # the same plug-in identifier as the full set's Shadertoy: its README.txt and the release
+    # notes say that only one of them may be installed.
+    needs: preflight
+    timeout-minutes: 60
     runs-on: windows-2022
     defaults:
       run:
@@ -489,8 +669,9 @@ jobs:
         shell: msys2 {0}
     env:
       # As ci.yml: the MinGW runtime is linked statically (loadtest.sh checks it), and no
-      # OpenMP (MSYS2's libgomp would still be a DLL dependency), and no hostDemo (release builds run no render or smoke test).
-      WINDOWS_OPTIONS: -DCMAKE_MODULE_LINKER_FLAGS=-static -DOFX_USE_OPENMP=OFF -DOFX_BUILD_HOSTDEMO=OFF
+      # OpenMP (MSYS2's libgomp would still be a DLL dependency). hostDemo (installed in
+      # <prefix>/bin, not packaged) for the render test.
+      WINDOWS_OPTIONS: -DCMAKE_MODULE_LINKER_FLAGS=-static -DOFX_USE_OPENMP=OFF -DOFX_BUILD_HOSTDEMO=ON
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -516,10 +697,11 @@ jobs:
           msystem: UCRT64
           update: false
           cache: true
-          # zip: for the archives
+          # zip: for the archive
           install: git base-devel zip
-          # pkgconf: Shadertoy's USE_OSMESA reads osmesa.pc (OSMESA_PKGCONFIG_STATIC)
-          pacboy: cc:p cmake:p ninja:p pkgconf:p
+          # pkgconf: Shadertoy's USE_OSMESA reads osmesa.pc (OSMESA_PKGCONFIG_STATIC); expat:
+          # hostDemo's HostSupport
+          pacboy: cc:p cmake:p ninja:p pkgconf:p expat:p
       - name: Check the source
         # (after Setup MSYS2: the job's msys2 shell and its git)
         run: |
@@ -528,48 +710,37 @@ jobs:
           git -C .release-tools log -1 --format='release tools: %H %s'
           "$TOOLS"/check-release-source.sh
       - name: Download the prebuilt OSMesa
-        if: env.OSMESA_RELEASE != ''
         # The UCRT64 build (a MINGW64 one would not link: another C runtime). Native
         # paths (cygpath -m) for CMake and the compiler.
         run: |
           set -eo pipefail
           "$TOOLS"/fetch-osmesa.sh "$OSMESA_RELEASE" windows-ucrt64-x86_64 "$PWD/osmesa"
           echo "OSMESA_OPTIONS=-DUSE_OSMESA=ON -DOSMESA_PATH=$(cygpath -m "$PWD/osmesa/osmesa") -DLLVM_PATH=$(cygpath -m "$PWD/osmesa/llvm") -DOSMESA_LICENSES_DIR=$(cygpath -m "$PWD/osmesa/licenses")" >> "$GITHUB_ENV"
-          echo "SHADERTOY_OSMESA=--shadertoy-osmesa install/OFX/Plugins" >> "$GITHUB_ENV"
-      - name: Build the full set, DenoiseSharpen and NoOp
-        # Shadertoy has OSMesa with OSMESA_RELEASE, else it is OpenGL only (and is also the
-        # standalone Shadertoy (OpenGL)).
+      - name: Build Shadertoy with OSMesa
         run: |
           set -eo pipefail
-          cmake -S . -B build -G Ninja $CMAKE_OPTIONS $WINDOWS_OPTIONS ${OSMESA_OPTIONS:-}
+          cmake -S . -B build -G Ninja $SHADERTOY_OPTIONS $WINDOWS_OPTIONS $OSMESA_OPTIONS
           cmake --build build
-          # each bundle is an install component; DenoiseSharpen and NoOp in their own prefixes (see Linux)
-          for c in Misc CImg Shadertoy; do cmake --install build --prefix "$PWD/install" --component $c; done
-          cmake --install build --prefix "$PWD/install-denoisesharpen" --component DenoiseSharpen
-          cmake --install build --prefix "$PWD/install-noop" --component NoOp
-      - name: Build Shadertoy (OpenGL only)
-        if: env.OSMESA_RELEASE != ''
-        run: |
-          set -eo pipefail
-          cmake -S . -B build-shadertoy -G Ninja $SHADERTOY_OPTIONS $WINDOWS_OPTIONS -DUSE_OSMESA=OFF
-          cmake --build build-shadertoy
-          cmake --install build-shadertoy --prefix "$PWD/install-shadertoy"
-      - name: Shadertoy (OpenGL only) without OSMesa
-        if: env.OSMESA_RELEASE == ''
-        run: |
-          set -eo pipefail
-          cp -R install install-shadertoy # (OpenGL only: the full set's)
+          cmake --install build --prefix "$PWD/install"
+          # Shadertoy.ofx.bundle only (BUILD_MISC=OFF, BUILD_CIMG_PLUGINS=OFF), with OSMesa
+          ls install/OFX/Plugins
+          [ "$(ls install/OFX/Plugins)" = Shadertoy.ofx.bundle ]
+          # (CMakeCache.txt has CRLF line ends on Windows)
+          tr -d '\r' < build/CMakeCache.txt | grep -x 'USE_OSMESA:BOOL=ON'
       - name: Load test
         run: |
           set -eo pipefail
           .github/tools/loadtest.sh install
-          .github/tools/loadtest.sh install-denoisesharpen
-          .github/tools/loadtest.sh install-noop
-          [ -z "$OSMESA_RELEASE" ] || .github/tools/loadtest.sh install-shadertoy
+      - name: Render test (OSMesa, hostDemo)
+        # as on Linux and macOS: describe, render frame 0 on the CPU, check that it is not empty
+        timeout-minutes: 5
+        run: |
+          set -eo pipefail
+          "$TOOLS"/render-shadertoy-osmesa.sh install/OFX/Plugins install/bin/hostDemo.exe
       - name: Licenses of the MinGW-w64 runtime
-        # -static links winpthreads and the MinGW-w64 CRT into every bundle, whose licenses ask
-        # for the notice in binaries: their license files go into every Windows archive's
-        # LICENSES/ (see the script). Missing ones fail.
+        # -static links winpthreads and the MinGW-w64 CRT into the bundle, whose licenses ask
+        # for the notice in binaries: their license files go into the archive's LICENSES/ (see
+        # the script). Missing ones fail.
         run: |
           set -eo pipefail
           "$TOOLS"/mingw-runtime-licenses.sh windows-licenses
@@ -577,14 +748,12 @@ jobs:
         run: |
           set -eo pipefail
           "$TOOLS"/package-release.sh \
-              --platform windows-x86_64 --out dist \
-              --full install/OFX/Plugins --shadertoy-gl install-shadertoy/OFX/Plugins ${SHADERTOY_OSMESA:-} \
-              --denoisesharpen install-denoisesharpen/OFX/Plugins --noop install-noop/OFX/Plugins \
-              --licenses windows-licenses
+              --platform windows-x86_64-ucrt64 --out dist \
+              --shadertoy-osmesa-only install/OFX/Plugins --licenses windows-licenses
       - name: Upload artifacts
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: openfx-misc-release-windows-x86_64
+          name: openfx-misc-release-windows-x86_64-ucrt64
           path: dist
           if-no-files-found: error
 
@@ -594,7 +763,7 @@ jobs:
     # only for a tag push, or a manual run with "publish" (on a tag ref, or with the "tag"
     # input), once every platform passed. A manual run without "publish" never gets here.
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)
-    needs: [build_linux, build_macos, build_windows]
+    needs: [build_linux, build_macos, build_windows_msvc, windows_msvc_arm, build_windows_ucrt64]
     timeout-minutes: 15
     runs-on: ubuntu-24.04
     permissions:
@@ -635,34 +804,52 @@ jobs:
           else
             prerelease=
             case "$tag" in *-[rR][cC]*|*-[bB][eE][tT][aA]*|*-[aA][lL][pP][hH][aA]*) prerelease=--prerelease ;; esac
-            osmesa=$(cd dist && { ls openfx-misc-Shadertoy-OSMesa-* 2> /dev/null || true; } | sed -e 's/^openfx-misc-Shadertoy-OSMesa-.*-\(linux\|macos\|windows\)-.*/\1/' | sort -u | paste -sd, - | sed 's/,/, /g')
+            # the platforms whose full set has the OSMesa Shadertoy (Linux and macOS, when built);
+            # Windows: the full set is MSVC's (OpenGL only), and the OSMesa Shadertoy is the
+            # separate UCRT64 download
+            osmesa=$(cd dist && for p in linux macos; do ! ls openfx-misc-Shadertoy-OSMesa-*-$p-* > /dev/null 2>&1 || echo $p; done | paste -sd, - | sed 's/,/, /g')
             if [ -n "$osmesa" ]; then
-              full_osmesa=" (with OSMesa CPU rendering where it is built: $osmesa; OpenGL only elsewhere)"
+              full_osmesa=" (with OSMesa CPU rendering on $osmesa; OpenGL only on Windows)"
               osmesa_item="- \`openfx-misc-Shadertoy-OSMesa-<version>-<platform>\` ($osmesa): \`Shadertoy.ofx.bundle\` alone, OpenGL + OSMesa, the one of the full set."
             else
               full_osmesa=" (OpenGL only)"
               osmesa_item=
             fi
+            win_osmesa=$(cd dist && ls openfx-misc-Shadertoy-OSMesa-*-windows-x86_64-ucrt64.zip 2> /dev/null || true)
+            if [ -n "$win_osmesa" ]; then
+              win_osmesa_item="- \`openfx-misc-Shadertoy-OSMesa-<version>-windows-x86_64-ucrt64\` (Windows x64 only): \`Shadertoy.ofx.bundle\` alone, OpenGL + OSMesa (CPU rendering, without OpenGL), built with MinGW (MSYS2 UCRT64), since MSVC can't link the prebuilt OSMesa. To use it, **first delete** the full set's \`Shadertoy.ofx.bundle\`, then copy this one. If a host does not load it, use the OpenGL-only one."
+            else
+              win_osmesa_item=
+            fi
+            symbols=$(cd dist && ls openfx-misc-symbols-*.zip 2> /dev/null || true)
+            symbols_item=
+            [ -z "$symbols" ] || symbols_item="- \`openfx-misc-symbols-<version>-<platform>\` (Windows MSVC): the debug symbols (.pdb) of the binaries, for crash reports; not needed to use the plug-ins."
             cat > notes.md << EOF
-          openfx-misc binaries of \`$tag\`, for Linux x86_64 (Rocky Linux 9, glibc 2.34, and later), Windows x86_64 and macOS 14 or later (universal).
+          openfx-misc binaries of \`$tag\`, for Linux x86_64 (Rocky Linux 9, glibc 2.34, and later), Windows 10 or later (x64, and Windows 11 on Arm; built with Microsoft Visual C++) and macOS 14 or later (universal).
 
-          Downloads, per platform:
-          - \`openfx-misc-<version>-<platform>\`: the full set, as shipped with Natron: \`Misc.ofx.bundle\`, \`CImg.ofx.bundle\` and \`Shadertoy.ofx.bundle\`$full_osmesa.
+          Downloads, per platform (\`linux-x86_64\`, \`macos-universal\`, \`windows-x86_64-msvc\` for x64, \`windows-arm64x-msvc\` for Windows on Arm):
+          - \`openfx-misc-<version>-<platform>\`: the full set, the plug-ins that Natron includes: \`Misc.ofx.bundle\`, \`CImg.ofx.bundle\` and \`Shadertoy.ofx.bundle\`$full_osmesa.
           - \`openfx-misc-Shadertoy-OpenGL-<version>-<platform>\`: \`Shadertoy.ofx.bundle\` alone, OpenGL only.
           $osmesa_item
           - \`openfx-misc-DenoiseSharpen-<version>-<platform>\`: \`net.sf.openfx.DenoiseSharpen.ofx.bundle\` alone (DenoiseSharpen is also in \`Misc.ofx.bundle\`).
           - \`openfx-misc-NoOp-<version>-<platform>\`: \`net.sf.openfx.NoOpPlugin.ofx.bundle\` alone (NoOp is also in \`Misc.ofx.bundle\`); its Host Info button shows what the host supports.
+          $win_osmesa_item
+          $symbols_item
 
-          **Install either the full set or standalone bundles, not both**: they contain the same plug-ins, with the same identifiers and versions. The two Shadertoy downloads are mutually exclusive. Each archive has a README.txt with the installation directories. Natron users don't need these: Natron includes them.
+          The \`windows-arm64x-msvc\` bundles have no \`Contents/Win64\` folder: an x64 host emulated on Windows on Arm that looks only there (as most x64 hosts do) needs the \`windows-x86_64-msvc\` downloads.
+
+          **Install either the full set or standalone bundles, not both**: they contain the same plug-ins, with the same identifiers and versions. **Install only one Shadertoy**: every Shadertoy download, and the full set's \`Shadertoy.ofx.bundle\`, has the same plug-in identifier. Each archive has a README.txt with the installation directories. Natron users don't need these: Natron includes them.
           EOF
             gh release create "$tag" dist/*.tar.gz dist/*.zip --draft --verify-tag $prerelease \
                 --title "openfx-misc $tag" --notes-file notes.md
           fi
           # the stale assets of an earlier run (e.g. an OSMesa download that this run didn't make):
           # only the names that this workflow makes (package-release.sh's archives), never other
-          # files attached by hand
+          # files attached by hand, nor the debug symbols (attached by hand, or by an earlier run
+          # with ATTACH_SYMBOLS)
           gh release view "$tag" --json assets --jq '.assets[].name' | while IFS= read -r a; do
             case "$a" in
+              openfx-misc-symbols-*) continue ;;
               openfx-misc-*-linux-*.tar.gz|openfx-misc-*-macos-*.tar.gz|openfx-misc-*-windows-*.zip) ;;
               *) continue ;;
             esac
