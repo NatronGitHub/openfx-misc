@@ -259,6 +259,9 @@ request runs the full suites.
   plug-ins), e.g. before and after a build change.
 - `.github/tools/tests/regression/check-cimg-patches-test.sh`: tests
   `check-cimg-patches.sh` offline, with stub `curl` and `git` (#457).
+- `.github/tools/tests/regression/crc-compare-test.sh`: tests `crc-compare.sh`
+  offline, on hand-made kept renders (a stub `rendertest.sh`), including two
+  renders with the same label (#485).
 
 The test suites are moving to the `functional/` and `regression/` layout of
 the [Tests](https://natron.readthedocs.io/en/rb-2.6/maintainers/guidelines.html#tests)

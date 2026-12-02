@@ -212,6 +212,9 @@ jobs:
       - name: Test check-cimg-patches.sh (offline)
         # the weekly CImg check (nightly.yml) with stub curl and git (issue #457)
         run: .github/tools/tests/regression/check-cimg-patches-test.sh
+      - name: Test crc-compare.sh (offline)
+        # on hand-made kept renders, with a stub rendertest.sh (issue #485)
+        run: .github/tools/tests/regression/crc-compare-test.sh
       - name: Install Ubuntu system packages
         # libexpat1-dev: openfx's HostSupport (hostDemo) uses the system expat; libegl1, libegl-mesa0,
         # libgl1-mesa-dri: EGL and Mesa llvmpipe, for hostDemo --gpu=opengl (Shadertoy, TestOpenGL)
