@@ -208,6 +208,8 @@ constexpr int kPluginVersionUVSquarePixels = 3;
 //              2.1, 3.1 and 4.1: a degenerate model that maps the image to a line (e.g. a 3DE Anamorphic 4
 //              Squeeze-X of 0) no longer aborts debug builds in the RoI and RoD actions (issue #336); the
 //              release builds and the rendered pixels are unchanged
+//              2.1, 3.1 and 4.1, and 5.0: a Model value that is not an option (a corrupt project) fails the render
+//              with an error, instead of dereferencing a NULL model (#499)
 // version 5.0 (#302): Direction defaults to Undistort, as in the tests/nuke reference (version 4.1, obsolete,
 //              keeps Distort). The Nuke model matches the tests/nuke reference (its K1 and K2 are the
 //              reference's first and second radial denominator coefficients); new Twist and Scale
@@ -2961,7 +2963,11 @@ DistortionPlugin::getDistortionModel(const OfxRectD& format, const OfxPointD& re
     if (_plugin != eDistortionPluginLensDistortion) {
         return NULL;
     }
-    DistortionModelEnum distortionModelE = (DistortionModelEnum)_distortionModel->getValueAtTime(time);
+    // a value that is not an option (a corrupt project) is not cast: the render fails on it (#499), and the RoD
+    // and RoI use the first model
+    const int distortionModelI = _distortionModel->getValueAtTime(time);
+    const DistortionModelEnum distortionModelE = (0 <= distortionModelI && distortionModelI <= eDistortionModelPanoTools) ?
+                                                 static_cast<DistortionModelEnum>(distortionModelI) : eDistortionModelNuke;
     switch (distortionModelE) {
     case eDistortionModelNuke: {
         double par = 1.;
@@ -3755,6 +3761,15 @@ DistortionPlugin::setupAndProcess(DistortionProcessorBase &processor,
         }
     }
 
+    if (_plugin == eDistortionPluginLensDistortion) {
+        const int distortionModelI = _distortionModel->getValueAtTime(time);
+        if (distortionModelI < 0 || distortionModelI > eDistortionModelPanoTools) {
+            // not an option (a corrupt project): fail, rather than render with another model (#499)
+            setPersistentMessage(Message::eMessageError, "", "Unknown model");
+            throwSuiteStatusException(kOfxStatFailed);
+        }
+        clearPersistentMessage(); // the error above, if a previous render posted it
+    }
     DirectionEnum direction = _direction ? (DirectionEnum)_direction->getValue() : eDirectionDistort;
     auto_ptr<DistortionModel> distortionModel( getDistortionModel(format, args.renderScale, time) );
     processor.setLensBehaviour( ( (_plugin == eDistortionPluginLensDistortion) && (_majorVersion >= kPluginVersionLensDistortion5) ) ?
@@ -3919,7 +3934,7 @@ DistortionPlugin::isIdentity(const IsIdentityArguments &args,
             return false;
         }
         bool identity = false;
-        DistortionModelEnum distortionModel = (DistortionModelEnum)_distortionModel->getValueAtTime(time);
+        const int distortionModel = _distortionModel->getValueAtTime(time); // not cast: see getDistortionModel()
         switch (distortionModel) {
         case eDistortionModelNuke: {
             double k1 = _k1->getValueAtTime(time);
@@ -4668,7 +4683,7 @@ DistortionPlugin::updateVisibility()
             _btmLeft->setIsSecretAndDisabled(!hasSize);
         }
 
-        DistortionModelEnum distortionModel = (DistortionModelEnum)_distortionModel->getValue();
+        const int distortionModel = _distortionModel->getValue(); // not cast: see getDistortionModel()
 
         _k1->setIsSecretAndDisabled(distortionModel != eDistortionModelNuke);
         _k2->setIsSecretAndDisabled(distortionModel != eDistortionModelNuke);

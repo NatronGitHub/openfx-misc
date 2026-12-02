@@ -22,6 +22,7 @@
  */
 
 #include <cmath>
+#include <iterator> // std::size
 #include <set>
 #include <algorithm>
 
@@ -184,6 +185,21 @@ static bool gIsMultiPlanarV2 = false;
 static bool gHostIsNatronVersion3OrGreater = false;
 static PixelComponentEnum gOutputComponentsMap[4]; // 3 components + a sentinel at the end with ePixelComponentNone
 static BitDepthEnum gOutputBitDepthMap[4]; // 3 possible bit depths + a sentinel
+
+// The entries of gOutputComponentsMap and gOutputBitDepthMap for a value v of the Output Components or Output Bit
+// Depth parameter: None if v is not an option. A value outside the tables (a corrupt project, a buggy host) is not
+// used as an index, which would read out of bounds; the render fails on it (#499).
+inline PixelComponentEnum
+outputComponentsOf(int v)
+{
+    return ( 0 <= v && v < static_cast<int>( std::size(gOutputComponentsMap) ) ) ? gOutputComponentsMap[v] : ePixelComponentNone;
+}
+
+inline BitDepthEnum
+outputBitDepthOf(int v)
+{
+    return ( 0 <= v && v < static_cast<int>( std::size(gOutputBitDepthMap) ) ) ? gOutputBitDepthMap[v] : eBitDepthNone;
+}
 
 
 class ShufflerBase
@@ -732,7 +748,7 @@ private:
             return _srcClipDefault ? _srcClipDefault->getPixelComponents() : ePixelComponentNone;
         }
 
-        return gOutputComponentsMap[_outputComponents->getValueAtTime(time)];
+        return outputComponentsOf(_outputComponents->getValueAtTime(time));
     }
 
     MultiPlane::ImagePlaneDesc getDstPixelComps();
@@ -1076,12 +1092,12 @@ ShufflePlugin::setupAndProcess(ShufflerBase &processor,
     }
     processor.setSrcImg(srcImgA, srcImgB);
 
-    PixelComponentEnum outputComponents = _isFilterContext ? dstComponents : gOutputComponentsMap[_outputComponents->getValueAtTime(time)];
+    PixelComponentEnum outputComponents = _isFilterContext ? dstComponents : outputComponentsOf(_outputComponents->getValueAtTime(time));
     assert(dstComponents == outputComponents);
     // no input image (all inputs disconnected): the output depth is the one of the output image
     BitDepthEnum outputBitDepth = (srcBitDepth != eBitDepthNone) ? srcBitDepth : dst->getPixelDepth();
     if (getImageEffectHostDescription()->supportsMultipleClipDepths) {
-        outputBitDepth = gOutputBitDepthMap[_outputBitDepth->getValueAtTime(time)];
+        outputBitDepth = outputBitDepthOf(_outputBitDepth->getValueAtTime(time));
     }
     assert(outputBitDepth == dstBitDepth);
     int outputComponentCount = dst->getPixelComponentCount();
@@ -1188,7 +1204,7 @@ ShufflePlugin::setupAndProcessMultiPlane(MultiPlaneShufflerBase & processor,
 
     BitDepthEnum outputBitDepth = srcBitDepth;
     if (getImageEffectHostDescription()->supportsMultipleClipDepths) {
-        outputBitDepth = gOutputBitDepthMap[_outputBitDepth->getValueAtTime(time)];
+        outputBitDepth = outputBitDepthOf(_outputBitDepth->getValueAtTime(time));
     }
 
     processor.setValues(dstNComps, outputBitDepth, planes);
@@ -1281,6 +1297,14 @@ ShufflePlugin::render(const RenderArguments &args)
         throwSuiteStatusException(kOfxStatFailed);
     }
     const double time = args.time;
+    // Output Components or Output Bit Depth values that are not options (a corrupt project): fail (#499)
+    if ( (!_isFilterContext && outputComponentsOf(_outputComponents->getValueAtTime(time)) == ePixelComponentNone) ||
+         ( getImageEffectHostDescription()->supportsMultipleClipDepths &&
+           (outputBitDepthOf(_outputBitDepth->getValueAtTime(time)) == eBitDepthNone) ) ) {
+        setPersistentMessage(Message::eMessageError, "", "Unknown output components or bit depth");
+        throwSuiteStatusException(kOfxStatFailed);
+    }
+    clearPersistentMessage(); // the error above, if a previous render posted it
     // instantiate the render code based on the pixel depth of the dst clip
     BitDepthEnum dstBitDepth    = _dstClip->getPixelDepth();
     PixelComponentEnum dstComponents  = _dstClip->getPixelComponents();
@@ -1290,13 +1314,13 @@ ShufflePlugin::render(const RenderArguments &args)
     // (@see getClipPreferences).
     if (!gIsMultiPlanarV2 && !gIsMultiPlanarV1) {
         // set the components of _dstClip
-        PixelComponentEnum outputComponents = _isFilterContext ? dstComponents : gOutputComponentsMap[_outputComponents->getValueAtTime(time)];
+        PixelComponentEnum outputComponents = _isFilterContext ? dstComponents : outputComponentsOf(_outputComponents->getValueAtTime(time));
         assert(dstComponents == outputComponents);
     }
 
     if (getImageEffectHostDescription()->supportsMultipleClipDepths) {
         // set the bitDepth of _dstClip
-        BitDepthEnum outputBitDepth = gOutputBitDepthMap[_outputBitDepth->getValueAtTime(time)];
+        BitDepthEnum outputBitDepth = outputBitDepthOf(_outputBitDepth->getValueAtTime(time));
         assert(dstBitDepth == outputBitDepth);
     }
 #endif
@@ -1329,7 +1353,7 @@ ShufflePlugin::render(const RenderArguments &args)
 
     if (!gIsMultiPlanarV2 && !_isFilterContext) {
         // in the filter context, the Output components are those of Source (see getClipPreferences())
-        PixelComponentEnum outputComponents = gOutputComponentsMap[_outputComponents->getValueAtTime(time)];
+        PixelComponentEnum outputComponents = outputComponentsOf(_outputComponents->getValueAtTime(time));
         if (dstComponents != outputComponents) {
             setPersistentMessage(Message::eMessageError, "", "Shuffle: OFX Host did not take into account output components");
             throwSuiteStatusException(kOfxStatErrImageFormat);
@@ -1338,7 +1362,7 @@ ShufflePlugin::render(const RenderArguments &args)
 
     if (getImageEffectHostDescription()->supportsMultipleClipDepths) {
         // get the bitDepth of _dstClip
-        BitDepthEnum outputBitDepth = gOutputBitDepthMap[_outputBitDepth->getValueAtTime(time)];
+        BitDepthEnum outputBitDepth = outputBitDepthOf(_outputBitDepth->getValueAtTime(time));
         if (dstBitDepth != outputBitDepth) {
             setPersistentMessage(Message::eMessageError, "", "Shuffle: OFX Host did not take into account output bit depth");
             throwSuiteStatusException(kOfxStatErrImageFormat);
@@ -1405,7 +1429,7 @@ ShufflePlugin::render(const RenderArguments &args)
 MultiPlane::ImagePlaneDesc
 ShufflePlugin::getPlaneFromOutputComponents() const
 {
-    PixelComponentEnum comps = _isFilterContext ? getOutputComponents(0.) : gOutputComponentsMap[_outputComponents->getValue()];
+    PixelComponentEnum comps = _isFilterContext ? getOutputComponents(0.) : outputComponentsOf(_outputComponents->getValue());
     switch (comps) {
         case OFX::ePixelComponentRGB:
             return MultiPlane::ImagePlaneDesc::getRGBComponents();
@@ -1497,7 +1521,7 @@ ShufflePlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
         dstPixelComps = srcDefaultComps;
     } else if (dstPlane.isColorPlane()) {
         // If the output plane is the color plane, set the pixel components to one of the OpenFX defaults selected by the user
-        dstPixelComps = gOutputComponentsMap[_outputComponents->getValue()];
+        dstPixelComps = outputComponentsOf(_outputComponents->getValue());
     } else {
         // A custom plane is selected, set the color plane number of components to the number of components of the custom plane
         //MultiPlane::ImagePlaneDesc colorPlaneMapped = MultiPlane::ImagePlaneDesc::mapNCompsToColorPlane(dstPlane.getNumComponents());
@@ -1516,8 +1540,10 @@ ShufflePlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
 
     if (getImageEffectHostDescription()->supportsMultipleClipDepths && _dstClip) {
         // set the bitDepth of _dstClip
-        BitDepthEnum outputBitDepth = gOutputBitDepthMap[_outputBitDepth->getValue()];
-        clipPreferences.setClipBitDepth(*_dstClip, outputBitDepth);
+        BitDepthEnum outputBitDepth = outputBitDepthOf(_outputBitDepth->getValue());
+        if (outputBitDepth != eBitDepthNone) { // else not an option: the render fails
+            clipPreferences.setClipBitDepth(*_dstClip, outputBitDepth);
+        }
     }
 
     PreMultiplicationEnum premult = eImageUnPreMultiplied; // default for Alpha and others
