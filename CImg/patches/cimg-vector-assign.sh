@@ -11,20 +11,25 @@
 #   'A=[3,1,2];B=sort(A);(A)=B;size(B)', B loses its slot (size 0, expected 3).
 # - 'X = f(...)' makes f() write straight into X. Without checking that f() doesn't also read X,
 #   'A=[1,2,3,4];B=[0,1,1,0];(A)=mul(A,B,2);A' gives 2,2,4,4 (expected 2,1,4,3).
-# CImg 4.0.8 has neither check in either form. CImg develop has both in 'V = expr' (21d0846, CImg#505;
-# 0685d59), as 'is_comp_vector(arg3) && pop[1]==arg3 && pop[2]==arg1) {' and
+# CImg 4.0.8 has neither check in either form. CImg develop, from 21d0846 and 0685d59 (CImg#505)
+# until its CImg#511 fix, had both in 'V = expr', as
+# 'is_comp_vector(arg3) && pop[1]==arg3 && pop[2]==arg1) {' and
 # 'if (pop[k]==arg3 || pop[k]==arg1) { is_sth = false; break; }', but not in '(V) = expr' (arg2).
 # The patch adds each missing check: 'is_comp_vector(arg<n>) && ' at the start of the in-place
 # guard 'pop[1]==arg<n> && pop[2]==arg1) {', and '|| pop[k]==arg1' in the first
 # 'for (unsigned int k = 2; k<pop.size(); ++k) if (pop[k]==arg<n>) { is_sth = false; break; }'
 # after it (the vector branch; the scalar branches don't need it), for n = 3 ('V = expr') and
 # n = 2 ('(V) = expr').
+# CImg develop now (checked at 9cdc771) has the fix in both forms (CImg#511), written
+# 'pop[1]==arg<n> && pop[2]==arg1 && is_comp_vector(arg<n>)) {' and
+# 'if (pop[k]==arg<n> || (pop[k]>=arg1 && pop[k]<=arg1_end)) { is_sth = false; break; }' (any
+# slot of V, not only its first).
 #
 # Running it again on a patched file does nothing, and so does running it on a CImg.h that has
-# all four checks (an upstream fix). The script fails in any other case: the two in-place guards
-# not found in either form, or no aliasing loop after one (e.g. after a GMICVER bump: then check
-# what upstream changed, and update or remove this patch), or CRLF line endings. Only POSIX sh,
-# awk and wc are used, for Linux, macOS and MSYS2.
+# all four checks, in either form (an upstream fix). The script fails in any other case: the two
+# in-place guards not found in either form, or no aliasing loop after one (e.g. after a GMICVER
+# bump: then check what upstream changed, and update or remove this patch), or CRLF line endings.
+# Only POSIX sh, awk and wc are used, for Linux, macOS and MSYS2.
 set -e
 f="$1"
 
@@ -52,6 +57,7 @@ scan() {
       for (n = 3; n >= 2; --n) {
         a = "arg" n
         g = state(t, "pop[1]==" a " && pop[2]==arg1) {", "is_comp_vector(" a ") && pop[1]==" a " && pop[2]==arg1) {")
+        if (!g && t == "pop[1]==" a " && pop[2]==arg1 && is_comp_vector(" a ")) {") g = 2
         if (g) {
           if (guard[n]) bad = 1
           guard[n] = g; pending[n] = 1
@@ -61,7 +67,8 @@ scan() {
         if (!pending[n]) continue
         l = state(t, "for (unsigned int k = 2; k<pop.size(); ++k) if (pop[k]==" a ") { is_sth = false; break; }",
                   "for (unsigned int k = 2; k<pop.size(); ++k) if (pop[k]==" a " || pop[k]==arg1) { is_sth = false; break; }")
-        if (!l && t == "if (pop[k]==" a " || pop[k]==arg1) { is_sth = false; break; }") l = 2
+        if (!l && (t == "if (pop[k]==" a " || pop[k]==arg1) { is_sth = false; break; }" ||
+                   t == "if (pop[k]==" a " || (pop[k]>=arg1 && pop[k]<=arg1_end)) { is_sth = false; break; }")) l = 2
         if (l) {
           loop[n] = l; pending[n] = 0
           if (l == 1) out = ind "for (unsigned int k = 2; k<pop.size(); ++k) if (pop[k]==" a " || pop[k]==arg1) { is_sth = false; break; }" marker
@@ -89,7 +96,7 @@ done
 case "$*" in
   *1*) ;;
   *3*) echo "$f: already patched (vector assignment peepholes, CImg#505)"; exit 0;;
-  *) echo "$f: the vector assignments already check is_comp_vector() and aliasing: not patched (fixed upstream, CImg#505)"; exit 0;;
+  *) echo "$f: the vector assignments already check is_comp_vector() and aliasing: not patched (fixed upstream, CImg#505 and CImg#511)"; exit 0;;
 esac
 
 scan "$f" patch > "$f.patched" || fail "the code to patch is not as expected"
