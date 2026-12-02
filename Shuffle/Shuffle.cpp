@@ -64,7 +64,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              by their labels (B.Color.R...), not by fixed indices (issue #405). Version 3 is kept, obsolete.
 // versions 2.2, 3.2 and 4.0: the output is no longer taken for an identity when it reads A from another plane than
 //              R, G and B, when its alpha comes from another input (from the outputComponents parameter), or, with
-//              the multiplane suites, when the input has other components than the output.
+//              the multiplane suites, when the input has other components than the output. With a custom output
+//              plane and the default input disconnected, the Output components are set by Shuffle (those of the
+//              other input, else RGBA), not left to the host (issue #476).
 #define kPluginVersionMajor 4 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 2 // the minor version of the obsolete version 2
@@ -1526,7 +1528,13 @@ ShufflePlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
         // A custom plane is selected, set the color plane number of components to the number of components of the custom plane
         //MultiPlane::ImagePlaneDesc colorPlaneMapped = MultiPlane::ImagePlaneDesc::mapNCompsToColorPlane(dstPlane.getNumComponents());
         //dstPixelComps = mapStrToPixelComponentEnum(MultiPlane::ImagePlaneDesc::mapPlaneToOFXComponentsTypeString(colorPlaneMapped));
+        // The default input gives the components; if it is disconnected and the host reports no components,
+        // the other input's, else RGBA (issue #476). Natron never reports none: it falls back to another input's
+        // components, else RGBA.
         dstPixelComps = srcDefaultComps;
+        if (dstPixelComps == ePixelComponentNone) {
+            dstPixelComps = (srcOtherComps != ePixelComponentNone) ? srcOtherComps : ePixelComponentRGBA;
+        }
     }
     if ( _dstClip && (dstPixelComps != ePixelComponentNone) ) {
         clipPreferences.setClipComponents(*_dstClip, dstPixelComps);

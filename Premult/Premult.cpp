@@ -70,6 +70,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              new Clamp Alpha parameter, off by default (issue #295)
 // Premult version 3.0: Clamp Alpha is on by default (issue #295). Version 2.1 is kept, obsolete.
 //              Unpremult stays at version 2.1.
+// versions 2.1 and 3.0: Output's components are set (to RGBA) only in the general context, where the base class
+//              may change them; elsewhere the line was redundant. Source and Output stay RGBA only, and the host
+//              converts RGB and Alpha inputs (issue #474)
 #define kPluginPremultVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginPremultVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginPremultVersionMinorV2 1 // the minor version of the obsolete Premult version 2
@@ -948,9 +951,17 @@ PremultPlugin<isPremult>::getClipPreferences(ClipPreferencesSetter &clipPreferen
     // Refresh the plane channels selectors
     MultiPlaneEffect::getClipPreferences(clipPreferences);
 
-    // Both input clip and output clip work on the same plane.
+    // Source and Output support only RGBA: the host converts RGB and Alpha inputs ("it must map the clip to RGBA
+    // in a manner that is transparent to the plugin. Similarly for any other component types that the plugin
+    // does not support on an input", ofxClipPreferences.rst). Only undo MultiPlaneEffect, which sets a clip to
+    // the components of the selected plane (RGB for a 3-channel plane, none with All Planes): Source, or, with
+    // newer SupportExt versions, Output in the general context. RGBA, their only supported type, is no remap; in
+    // the filter context, Output always has Source's components.
     clipPreferences.setClipComponents(*_srcClip, ePixelComponentRGBA);
-    clipPreferences.setClipComponents(*_dstClip, ePixelComponentRGBA);
+    if (getContext() == eContextGeneral) {
+        // "In the general context, all input clips may be remapped, as can the output clip" (ofxClipPreferences.rst)
+        clipPreferences.setClipComponents(*_dstClip, ePixelComponentRGBA);
+    }
 }
 
 static std::string
@@ -1091,9 +1102,8 @@ PremultPluginFactory<isPremult, majorVersion>::describeInContext(ImageEffectDesc
     // create the mandated source clip
     ClipDescriptor *srcClip = desc.defineClip(kOfxImageEffectSimpleSourceClipName);
 
+    // RGBA only: (un)premultiplying needs an alpha channel; the host converts RGB and Alpha inputs.
     srcClip->addSupportedComponent(ePixelComponentRGBA);
-    //srcClip->addSupportedComponent(ePixelComponentRGB);
-    //srcClip->addSupportedComponent(ePixelComponentAlpha);
     srcClip->setTemporalClipAccess(false);
     srcClip->setSupportsTiles(kSupportsTiles);
     srcClip->setIsMask(false);
@@ -1101,8 +1111,6 @@ PremultPluginFactory<isPremult, majorVersion>::describeInContext(ImageEffectDesc
     // create the mandated output clip
     ClipDescriptor *dstClip = desc.defineClip(kOfxImageEffectOutputClipName);
     dstClip->addSupportedComponent(ePixelComponentRGBA);
-    //dstClip->addSupportedComponent(ePixelComponentRGB);
-    //dstClip->addSupportedComponent(ePixelComponentAlpha);
     dstClip->setSupportsTiles(kSupportsTiles);
 
     // make some pages and to things in

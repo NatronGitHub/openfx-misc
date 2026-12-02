@@ -1120,6 +1120,13 @@ CASES += [
          (ofx_id("Unpremult"), {}), input="grey05_a0", channels="rgba"),
     case("Premult invert", ("Premult", {"invert": True}),
          (ofx_id("Premult"), {"invert": 1}), input="Aa"),
+    # An RGB input has no alpha: the host converts it to RGBA, and Premult
+    # passes it through (issue #474; DOCUMENTED below), and so does
+    # Unpremult, as the reference.
+    case("Premult, RGB input", ("Premult", {}), (ofx_id("Premult"), {}),
+         input="ramp_rgb", channels="rgb"),
+    case("Unpremult, RGB input", ("Unpremult", {}), (ofx_id("Unpremult"), {}),
+         input="ramp_rgb", channels="rgb"),
     # Code values above 1023 give huge values: only up to 1.
     case("Log2Lin defaults", ("Log2Lin", {}), (ofx_id("Log2Lin"), {}),
          input="ramp", region=(0, 0, 16, 19), tolerance=1e-3),
@@ -3551,7 +3558,12 @@ KNOWN = {
         # reference outputs the alpha of input 1 (A): 0.4 here, 0.9 for Shuffle; the color
         # matches. Changing the default would need a new major version; #279 (closed) chose to
         # document it instead (set A to A.Color.A for that layout).
-        "ShuffleCopy defaults"] + [
+        "ShuffleCopy defaults",
+        # Premult supports only RGBA: the host converts an RGB input to RGBA
+        # (ofxClipPreferences.rst), with an alpha of 1 in hostDemo and Natron,
+        # so Premult passes it through (issue #474); the reference gives black
+        # (as if the alpha were 0)
+        "Premult, RGB input"] + [
             "Ramp %s, horizontal" % _t
             for _t in ("linear", "plinear", "smooth0", "smooth1", "smooth")],
 }
