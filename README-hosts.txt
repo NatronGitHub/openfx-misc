@@ -63,6 +63,20 @@ software may notice them (#318).
 - Unpremult UV (IDistort, STMap): the U, V and Blur Channel values are divided by the Alpha from UV
   (where it is not zero), as the option's description says, and a zero UV alpha gives transparent
   black (#352, #470). Source: Distortion.cpp.
+- Premult and Unpremult on an image without alpha: their Source supports only RGBA, so a host that
+  has RGB images converts an RGB input ("it must map the clip to RGBA in a manner that is transparent
+  to the plugin", OFX, Clip Preferences,
+  https://openfx.readthedocs.io/en/main/Reference/ofxClipPreferences.html). The conversion itself is
+  not specified, but an opaque image has "the alpha component in all pixels ... set to the white
+  point" (kOfxImageOpaque, OFX, Image Clips,
+  https://openfx.readthedocs.io/en/main/Reference/ofxImageClip.html), and hostDemo and Natron add an
+  alpha of 1 (Natron adds 0 for the inputs of Roto and RotoPaint), so Premult and Unpremult pass the
+  RGB values through unchanged. On a host that has only RGBA images, the input is already RGBA, with
+  the alpha that the host gives it. The tests/nuke reference gives black for Premult instead, as if
+  the alpha were 0 (tests/nuke DOCUMENTED case "Premult, RGB input"; #474, #486). Source:
+  Premult.cpp; hostDemo (openfx HostSupport/examples/hostDemoClipInstance.cpp, "RGB is opaque");
+  Natron RB-2.6 (Engine/ImageConvert.cpp, the RGB to RGBA conversion, and Engine/NodeMain.cpp, the
+  alpha 0 of Roto and RotoPaint).
 - LensDistortion, Undistort where the model has no inverse: with extreme parameters (beyond a fold
   of the model, e.g. a strong K2, or a Twist with an anamorphic Scale), no source position maps to
   some output pixels, and LensDistortion 5 gives transparent black there (u = v = 0 and a
