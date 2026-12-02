@@ -1790,6 +1790,34 @@ CASES += [
          (ofx_id("ColorWheel"), {}), **dict(GEN, tolerance=5e-3)),
     case("ColorWheel gamma 1, whole disc", ("ColorWheel", {"gamma": 1.}),
          (ofx_id("ColorWheel"), {"gamma": 1.}), **dict(GEN, tolerance=5e-3)),
+    # The area (#287): fill format off and an area, Extent = Size with the
+    # same rectangle (canonical in x). Inside the disc, then the whole
+    # project (black outside the area; the disc edge differs, as in the
+    # whole disc cases).
+    case("ColorWheel area 100,100-600,476",
+         ("ColorWheel", {"fillFormat": False, "area": [100, 100, 600, 476]}),
+         (ofx_id("ColorWheel"), {"extent": "Size",
+                                 "bottomLeft": [cx(100), 100],
+                                 "size": [cx(500), 376]}),
+         **dict(GEN, region=(248, 192, 448, 384, 8), tolerance=5e-3)),
+    # Outside the area, both are black and transparent: left of it, and
+    # above it.
+] + [
+    case("ColorWheel area 100,100-600,476, outside %s" % _where,
+         ("ColorWheel", {"fillFormat": False, "area": [100, 100, 600, 476]}),
+         (ofx_id("ColorWheel"), {"extent": "Size",
+                                 "bottomLeft": [cx(100), 100],
+                                 "size": [cx(500), 376]}),
+         **dict(GEN, region=_region, tolerance=1e-6))
+    for _where, _region in (("left", (0, 0, 96, 576, 8)),
+                            ("above", (0, 480, 720, 576, 8)))
+] + [
+    case("ColorWheel area 100,100-600,476, whole project",
+         ("ColorWheel", {"fillFormat": False, "area": [100, 100, 600, 476]}),
+         (ofx_id("ColorWheel"), {"extent": "Size",
+                                 "bottomLeft": [cx(100), 100],
+                                 "size": [cx(500), 376]}),
+         **dict(GEN, tolerance=5e-3)),
     case("Ramp defaults", ("Ramp", {}), (ofx_id("Ramp"), {}),
          **dict(GEN, tolerance=1e-4)),
 ]
@@ -3466,6 +3494,7 @@ KNOWN = {
         "CornerPin 1 two pins rotate 90 impulse (canonical similarity)",
         "Log2Lin lin2log", "ColorWheel defaults, whole disc",
         "ColorWheel gamma 1, whole disc",
+        "ColorWheel area 100,100-600,476, whole project",
         "Ramp defaults", "Transform translate 0.5,0.25 cubic, edges",
         "Reformat to box 20x12 fit, box PAR = PAR",
         "Reformat to box 20x12 fit, reference black outside",

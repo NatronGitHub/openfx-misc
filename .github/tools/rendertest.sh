@@ -614,6 +614,9 @@ tests=(
     "ColorBars -I|net.sf.openfx.ColorBars|general|float|tol=1e-4+mean=0,0.0048,0.048,0||-i Source=none --frames 0 --window 0,0,20,20"
     "ColorBars white|net.sf.openfx.ColorBars|general|float|tol=1e-4+mean=0.9911,0.9911,0.9911,0||-i Source=none --frames 0 --window 140,0,160,20"
     "ColorWheel|net.sf.openfx.ColorWheel|general|*|nonconst||-i Source=none"
+    # Extent = Size (issue #287): the output is the area (100-600 x 100-476 pixels), nothing outside it
+    "ColorWheel extent size, bounds|net.sf.openfx.ColorWheel|general|*|bounds=100,100,600,476||-i Source=none extent=1 bottomLeft=106.6667,100 size=533.3333,376 --frames 0 --window 0,0,720,576"
+    "ColorWheel extent size, inside|net.sf.openfx.ColorWheel|general|*|nonconst||-i Source=none extent=1 bottomLeft=106.6667,100 size=533.3333,376 --frames 0 --window 250,190,450,390"
     "Rand|net.sf.openfx.Noise|general|*|nonconst||-i Source=none"
     "Rectangle|net.sf.openfx.Rectangle|general|*|nonconst||-i Source=none -i Mask=none bottomLeft=100,100 size=300,200"
     "Radial|net.sf.openfx.Radial|general|*|nonconst||-i Source=none -i Mask=none"
