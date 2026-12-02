@@ -1,9 +1,74 @@
-Host-specific OpenFX bugs and caveats:
+Host-specific OpenFX bugs and caveats, and the behaviours common to all hosts:
 
 Each entry should give its source: a URL, an issue or PR number, a commit, a code comment, or
 "observed in <host> <version>, <date>". Entries marked (unconfirmed) come from third-party reports
 (other plug-ins' issues, notes or code) and were not reproduced here; some of these sources are
 partly AI-written.
+
+* All hosts: behaviours that come from OFX or are deliberate
+
+These are not host bugs: the plug-ins behave this way on every host, and users of other compositing
+software may notice them (#318).
+
+- Outside the image: an OFX image is black and transparent outside its region of definition (RoD).
+  An effect "should fill those pixels in with black transparent pixels" when it is asked to render
+  outside its RoD (OFX, Rendering,
+  https://openfx.readthedocs.io/en/main/Reference/ofxRendering.html), and a host may "pad images
+  with an appropriate amount of black/transparent pixels" (OFX, Processing Architecture,
+  https://openfx.readthedocs.io/en/main/Reference/ofxProcessingArch.html), so an input is black and
+  transparent outside its RoD. Filters and resamplers thus blend the edge of the image with black,
+  where software that repeats the edge pixels outside the image does not:
+  - the transform nodes with Black outside checked, which is the default in Transform,
+    TransformMasked, CornerPin, Card3D and STMap (unchecked by default in DirBlur, Reformat,
+    GodRays, IDistort and LensDistortion); unchecked, they repeat the edge pixels;
+  - BlurCImg with Border Conditions: Black (its default); Nearest repeats the edge pixels, and is
+    the default in AdjustRoD;
+  - ConvolveCImg (no option).
+  With Black outside unchecked (its default), Reformat differs in its RoD instead: the output RoD is
+  the RoD of the resized image, with no filtered pixel added outside it, and the edge pixels keep
+  their colour (tests/nuke cases "Reformat to box 20x12 fit, ..."). In Roto, with Clip To: No Clip
+  (the default) and a Source smaller than the shape, the Source is black and transparent outside its
+  RoD.
+  Source: ofxsFilter.h and ofxsTransform3x3.cpp (SupportExt), Reformat.cpp, GodRays.cpp,
+  Distortion.cpp, CImgBlur.cpp, CImgConvolve.cpp, Roto.cpp.
+- Pixel centres: the pixels of an image are X1 <= X < X2 and Y1 <= Y < Y2 in pixel coordinates (OFX,
+  Image Clips, https://openfx.readthedocs.io/en/main/Reference/ofxImageClip.html), and "a PAL D1
+  frame occupies (0,0) to (768,576)" (OFX, Coordinate Systems,
+  https://openfx.readthedocs.io/en/main/Reference/ofxCoordSystem.html); it follows that pixel (i, j)
+  covers [i, i+1) x [j, j+1). The Support library takes (i + 0.5, j + 0.5) as its centre
+  (Coords::toCanonical() and toPixelSub() in ofxsCoords.h, SupportExt), and generators such as Ramp,
+  Radial (from version 3) and ColorWheel are evaluated there; evaluating them at pixel corners would
+  shift a ramp by half a pixel.
+- Anti-aliasing: the edge of the ColorWheel disc, and the edge of Radial with Softness 0 (or a
+  Softness narrower than a pixel, from Radial 3), are anti-aliased: a pixel that the edge crosses
+  gets a fraction of the colour. Source: ColorWheel.cpp, Radial.cpp.
+- Luminance weights: the Rec. 709 option of Luminance Math (the default of every Luminance Math
+  parameter) computes 0.2126729 R + 0.7151522 G + 0.0721750 B (rgb709_to_y() in ofxsLut.h,
+  SupportExt). Other published Rec. 709 weights, such as the rounded 0.2126, 0.7152, 0.0722, differ
+  by less than 1e-4, and so do the results; the other Luminance Math options (Rec. 2020, ACES, CCIR
+  601) differ much more.
+- Lin to Log with negative input: Log2Lin clamps the argument of the logarithm to 1e-10, so that the
+  inputs below -offset * gain (about -0.0109) give a finite value (about -2.263), not -inf or NaN,
+  with the default Black, White and Gamma. Source: Log2Lin.cpp (lin2log()).
+- Pixel aspect ratio (PAR): the positions and sizes of the X, XAbsolute, Y, YAbsolute, XY and
+  XYAbsolute double parameters are in canonical coordinates (OFX, ofxParam.h: "a 2D position in
+  canonical coords"), whose units are square pixels (OFX, Coordinate Systems); in x, one canonical
+  unit is 1/PAR image pixel. So are the amounts whose hint says canonical coordinates or square
+  pixels, even when they are named in pixels, such as AdjustRoD's Add Pixels, CheckerBoard's Box
+  Size and DiscBlades' Radius: at PAR 2, a Box Size of 64 gives boxes 32 image pixels wide. Other
+  amounts are in image pixels and ignore the PAR, as their hints say (e.g. SmoothBilateralCImg's
+  Spatial Std Dev, MedianCImg's Size, SmoothPatchBasedCImg's Patch Size). CornerPin 1 (obsolete)
+  computes its two-pin similarity in canonical coordinates, and CornerPin 2 in pixels (see its
+  description). Source: AdjustRoD.cpp, CheckerBoard.cpp, DiscBlades.cpp, CornerPin.cpp.
+- Unpremult UV (IDistort, STMap): the U, V and Blur Channel values are divided by the Alpha from UV
+  (where it is not zero), as the option's description says, and a zero UV alpha gives transparent
+  black (#352, #470). Source: Distortion.cpp.
+- LensDistortion, Undistort where the model has no inverse: with extreme parameters (beyond a fold
+  of the model, e.g. a strong K2, or a Twist with an anamorphic Scale), no source position maps to
+  some output pixels, and LensDistortion 5 gives transparent black there (u = v = 0 and a
+  transparent alpha in the STMap output). Versions 2 to 4 (obsolete) give the last estimate of the
+  inverse. Source: Distortion.cpp, and the tests/nuke case "LensDistortion twist 45, scale 2,0.5,
+  undistort".
 
 * Several hosts
 

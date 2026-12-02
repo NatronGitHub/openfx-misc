@@ -67,6 +67,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginDescription \
     "Radial ramp.\n" \
     "The ramp is composited with the source image using the 'over' operator.\n" \
+    "The ramp is evaluated at the pixel centres (version 2: at the pixel corner nearest to the centre). With Softness 0 (from version 3, also with a Softness narrower than a pixel), the edge is anti-aliased.\n" \
     "\n" \
     "If no source is connected, this effect behaves like a generator. Its region of definition is:\n" \
     "- The selected format if the Extent parameter is a format.\n" \

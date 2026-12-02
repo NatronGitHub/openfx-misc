@@ -58,6 +58,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Blur input stream or compute derivatives.\n" \
     "The blur filter can be a FIR Gaussian, a quasi-Gaussian, a Gaussian, a box, a triangle or a quadratic filter.\n" \
     "\n" \
+    "With the default Border Conditions (Black), the Source is taken as black and transparent outside its region of definition, so the blur fades the image edges towards black; Nearest repeats the edge pixels instead.\n" \
+    "\n" \
     "The default filter (from version 5) is the FIR Gaussian, a FIR (finite impulse response) filter that crops the Gaussian impulse response [1] at 1.5 times the size, as most compositing software do; its size is the full width at half maximum. The Gaussian filter is implemented as an IIR (infinite impulse response) filter [2][3], the default before version 5: when blurring a white dot on black background, it gives a slightly lower peak and very small values very far away from the dot. The quasi-Gaussian filter is also IIR.\n" \
     "\n" \
     "A very common process in compositing to expand colors on the edge of a matte is to use the premult-blur-unpremult combination [4][5]. The very small values produced by the IIR Gaussian filter produce undesirable artifacts after unpremult. For this process, the FIR quadratic filter (or the faster triangle or box filters) should be preferred over the IIR Gaussian filter.\n" \

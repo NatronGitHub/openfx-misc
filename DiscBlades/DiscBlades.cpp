@@ -74,7 +74,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamRadius "radius"
 #define kParamRadiusLabel "Radius"
-#define kParamRadiusHint "Radius of the shape (distance from the center to the polygon vertices), in pixels."
+#define kParamRadiusHint "Radius of the shape (distance from the center to the polygon vertices), in square pixels: with a non-square pixel aspect ratio, the shape is not stretched (in image pixels, its widths are divided by the pixel aspect ratio)."
 #define kParamRadiusDefault 50.
 
 #define kParamBlades "blades"

@@ -40,7 +40,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "Log2LinOFX"
 #define kPluginGrouping "Color"
 #define kPluginDescription "Convert between the logarithmic encoding used in Cineon files and linear encoding.\n" \
-    "This plugin may be used to customize the conversion between the linear and the logarithmic space, using different parameters than the Kodak-recommended settings."
+    "This plugin may be used to customize the conversion between the linear and the logarithmic space, using different parameters than the Kodak-recommended settings.\n" \
+    "In Lin to Log, the argument of the logarithm is clamped to 1e-10: with the default Black, White and Gamma, the inputs below about -0.0109 give a finite value (about -2.263), not -inf or NaN."
 
 #define kPluginIdentifier "net.sf.openfx.Log2Lin"
 // History:
