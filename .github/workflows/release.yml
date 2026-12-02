@@ -489,7 +489,7 @@ jobs:
         shell: msys2 {0}
     env:
       # As ci.yml: the MinGW runtime is linked statically (loadtest.sh checks it), and no
-      # OpenMP (MSYS2's libgomp would still be a DLL dependency), and no hostDemo (smoketest.sh does not run on Windows).
+      # OpenMP (MSYS2's libgomp would still be a DLL dependency), and no hostDemo (release builds run no render or smoke test).
       WINDOWS_OPTIONS: -DCMAKE_MODULE_LINKER_FLAGS=-static -DOFX_USE_OPENMP=OFF -DOFX_BUILD_HOSTDEMO=OFF
     steps:
       - name: Checkout

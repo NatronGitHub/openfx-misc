@@ -29,7 +29,8 @@
 # NOTRUN ones.
 # Exit status: 0 if some renders were compared and none differs or is missing, 1 if any differs or
 # is missing, 2 on a usage error or an unreadable kept render (a missing status, a truncated
-# report), 3 if nothing was compared (no render kept, or every render NOOUTPUT or NOTRUN: e.g.
+# report, or two kept renders of one run with the same "label (depth)", which can't be told
+# apart), 3 if nothing was compared (no render kept, or every render NOOUTPUT or NOTRUN: e.g.
 # OpenGL renders without OpenGL).
 set -eo pipefail
 
@@ -92,7 +93,7 @@ def reports(path):
 
 
 class BadKeepError(Exception):
-    """A kept render that can't be read: a missing or malformed status or report.json."""
+    """A kept render that can't be read (a bad status or report.json), or a duplicate name."""
 
 
 def load(keep):
@@ -108,9 +109,11 @@ def load(keep):
         it has no report.
 
     Raises:
-        BadKeepError: a status file is missing or malformed, or a report.json can't be read.
+        BadKeepError: a status file is missing or malformed, a report.json can't be read, or two
+            renders have the same name (one of them would not be compared).
     """
     renders = {}
+    paths = {}
     if not os.path.isdir(keep):
         return renders
     for entry in sorted(os.listdir(keep)):
@@ -130,7 +133,10 @@ def load(keep):
                                 (r.get('output') or {}).get('crc32'))
         except (OSError, ValueError, AttributeError) as e:
             raise BadKeepError('%s: %s' % (path, e)) from e
+        if name in renders:
+            raise BadKeepError('%s: the render %r is also kept in %s' % (path, name, paths[name]))
         renders[name] = (state, crcs)
+        paths[name] = path
     return renders
 
 
