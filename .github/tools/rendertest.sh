@@ -509,7 +509,9 @@ print([k for k in r["renders"] if k["time"] == 0 and not k.get("view")][0]["outp
 # keeps the shell's message about a crash (e.g. "Segmentation fault") in LOG.
 # On Linux and macOS, a render that takes more than RENDERTEST_TIMEOUT seconds
 # (default 300) is killed (run_with_timeout), so that a hang fails instead of
-# blocking the test.
+# blocking the test. On Windows, without a time limit, and without MSYS2's argument conversion
+# (as smoketest.sh): the arguments are relative paths or parameter values, such as the
+# CImgExpression expressions, with "/" and ";".
 RENDERTEST_TIMEOUT=${RENDERTEST_TIMEOUT:-300}
 case "${RENDERTEST_GPU:-}" in
     ''|require) ;;
@@ -519,7 +521,7 @@ hostdemo() {
     local log=$1 status=0
     shift
     if [ $windows = 1 ]; then
-        ( "$HOSTDEMO" --no-std-paths --no-cache --quiet "$@"; exit $? ) > "$log" 2>&1
+        ( MSYS2_ARG_CONV_EXCL='*' "$HOSTDEMO" --no-std-paths --no-cache --quiet "$@"; exit $? ) > "$log" 2>&1
         return
     fi
     ( run_with_timeout "$RENDERTEST_TIMEOUT" "$HOSTDEMO" --no-std-paths --no-cache --quiet "$@" ) \

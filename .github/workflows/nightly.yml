@@ -14,14 +14,17 @@ name: Weekly extra builds
 # The Windows MSVC jobs build the downloadable weekly Windows builds, for x64 and for Windows on Arm
 # (Arm64X), uploaded as the openfx-misc-nightly-windows-msvc-x64 and -arm64x artifacts (30 days).
 # On demand, "only: windows-msvc" runs just them, and cimg_patches, which always runs
-# (gh workflow run nightly.yml -f only=windows-msvc).
+# (gh workflow run nightly.yml -f only=windows-msvc); "only: windows" runs every Windows job (the
+# MSYS2 UCRT64 and MSVC ones) and cimg_patches.
 # The CImg plug-ins: ci.yml builds their default FFT (pocketfft); here, Linux FFTW builds the opt-in
 # FFT=fftw3 (GPL) with the render tests, and macOS OpenMP is FFT=pow2. The cimg_patches job checks that CImg.h is still patched as openfx-gmic's.
 # The render and smoke tests of ci.yml (Linux release) also run after the macOS
 # release and the Linux debug builds (debug: with the plugins' assertions), with
-# hostDemo built by -DOFX_BUILD_HOSTDEMO=ON. On Windows (MSYS2 CMake builds), only the
-# CImgConvolve render test runs (RENDERTEST_ONLY), as a check of the pocketfft unload
-# deadlock (POCKETFFT_NO_MULTITHREADING); ci.yml's UCRT64 job runs smoketest.sh on Windows (#479).
+# hostDemo built by -DOFX_BUILD_HOSTDEMO=ON. On Windows (MSYS2 CMake builds), the C++20 job runs
+# the whole render test (the OpenGL renders on Mesa llvmpipe), and the debug job only the
+# CImgConvolve renders (RENDERTEST_ONLY), as a check of the pocketfft unload deadlock
+# (POCKETFFT_NO_MULTITHREADING); ci.yml's UCRT64 job runs smoketest.sh on Windows, and the Windows
+# MSVC x64 job runs smoketest.sh with an MSVC hostDemo (#479).
 # Frugal CI: runs weekly and on demand, and jobs time out.
 # The file and artifact names keep "nightly" so that existing links (README, issues) keep working.
 #
@@ -35,9 +38,9 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "all: every job; windows-msvc: only the Windows MSVC jobs (windows_msvc, windows_msvc_arm), and cimg_patches (a few seconds, it always runs)"
+        description: "all: every job; windows: only the Windows jobs (windows, windows_msvc, windows_msvc_arm); windows-msvc: only the Windows MSVC jobs (windows_msvc, windows_msvc_arm); and cimg_patches (a few seconds, it always runs)"
         type: choice
-        options: [ all, windows-msvc ]
+        options: [ all, windows, windows-msvc ]
         default: all
 
 permissions:
@@ -61,8 +64,9 @@ defaults:
   run:
     shell: bash -eo pipefail {0}
 
-# Every job runs, except with "only: windows-msvc": then only the Windows MSVC jobs and
-# cimg_patches (inputs.only is empty in scheduled runs).
+# Every job runs, except with "only: windows" (then only the Windows jobs and cimg_patches) and
+# "only: windows-msvc" (then only the Windows MSVC jobs and cimg_patches). inputs.only is empty in
+# scheduled runs.
 jobs:
   # CImg.h is patched as openfx-gmic's (CImg/CImgVersion.mk): check that CImg/patches are still
   # byte-identical to openfx-gmic's patches at master, that they are applied in the same order,
@@ -87,7 +91,7 @@ jobs:
   # Rolling: MacPorts (setup-macports) and the runner's Xcode
   macos:
     name: macOS 15 ${{ matrix.name }}
-    if: inputs.only != 'windows-msvc'
+    if: inputs.only != 'windows-msvc' && inputs.only != 'windows'
     timeout-minutes: 30
     runs-on: macos-15
     strategy:
@@ -163,7 +167,7 @@ jobs:
   # Rolling: apt-get on the ubuntu-24.04 image
   linux:
     name: Ubuntu 24.04 ${{ matrix.name }}
-    if: inputs.only != 'windows-msvc'
+    if: inputs.only != 'windows-msvc' && inputs.only != 'windows'
     # debug: the full smoke test of the -O0 build (with OpenMP) is much slower
     timeout-minutes: ${{ matrix.config == 'debug' && 75 || 30 }}
     runs-on: ubuntu-24.04
@@ -262,9 +266,12 @@ jobs:
           - name: debug
             config: debug
             options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Debug -DCMAKE_MODULE_LINKER_FLAGS=-static -DOFX_USE_OPENMP=OFF -DOFX_BUILD_HOSTDEMO=ON
+          # C++20 (release): also the Test bundle and hostDemo's OpenGL renders, for the whole render
+          # test (rendertest: full, below)
           - name: C++20
             config: release
-            options: -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=20 -DCMAKE_MODULE_LINKER_FLAGS=-static -DOFX_USE_OPENMP=OFF -DOFX_BUILD_HOSTDEMO=ON
+            options: -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=20 -DCMAKE_MODULE_LINKER_FLAGS=-static -DOFX_USE_OPENMP=OFF -DOFX_BUILD_HOSTDEMO=ON -DBUILD_TESTING=ON -DOFX_HOSTSUPPORT_OPENGL=ON
+            rendertest: full
     steps:
       - name: Checkout branch
         uses: actions/checkout@v5
@@ -282,9 +289,20 @@ jobs:
           update: false
           cache: true
           # pacboy: the packages of the msystem (UCRT64), without hard-coded prefixes (the same
-          # as ci.yml, whose OpenGL render test uses mesa, so that both share one cache)
+          # as ci.yml, so that both share one cache; mesa: the OpenGL renders of the C++20 job)
           install: git base-devel
           pacboy: cc:p cmake:p ninja:p expat:p python:p mesa:p
+      - name: Move Mesa's DLLs out of the MSYS2 bin folder (only hostDemo's OpenGL renders load them)
+        # as ci.yml's UCRT64 job: Mesa's DLLs go into a folder of their own, where the render test
+        # runs a copy of hostDemo, which then loads Mesa's opengl32.dll (llvmpipe)
+        if: matrix.rendertest == 'full'
+        run: |
+          set -eo pipefail
+          mesa="$(cygpath -u "$RUNNER_TEMP")/mesa"
+          mkdir -p "$mesa"
+          pacman -Qlq mingw-w64-ucrt-x86_64-mesa | grep -E '^/ucrt64/bin/[^/]+\.dll$' | while read -r f; do mv "$f" "$mesa/"; done
+          ls "$mesa"
+          test -f "$mesa/opengl32.dll"
       - name: Build
         run: |
           set -eo pipefail
@@ -296,12 +314,30 @@ jobs:
           set -eo pipefail
           .github/tools/loadtest.sh install-${{ matrix.config }}
       - name: Render test (hostDemo, FFT convolution)
-        # as ci.yml: a hang at hostDemo's exit (pocketfft's thread pool, openfx-gmic#94) fails
-        # at the step timeout (hostDemo from -DOFX_BUILD_HOSTDEMO=ON).
+        # debug: the CImgConvolve renders; as in ci.yml's smoke test, a hang at hostDemo's exit
+        # (pocketfft's thread pool, openfx-gmic#94) fails (hostDemo from -DOFX_BUILD_HOSTDEMO=ON).
+        if: matrix.rendertest != 'full'
         timeout-minutes: 5
         run: |
           set -eo pipefail
           RENDERTEST_ONLY='^CImgConvolve' .github/tools/rendertest.sh install-${{ matrix.config }}
+      - name: Render test (hostDemo, every render)
+        # C++20: every render and its value checks, as on Linux (ci.yml runs only the smoke test on
+        # Windows, #479), with the copy of hostDemo in Mesa's folder: the OpenGL renders (Shadertoy
+        # and TestOpenGL, hostDemo --gpu=opengl) get a WGL context on Mesa llvmpipe
+        # (RENDERTEST_GPU=require: they must run). It includes the CImgConvolve renders (above). A
+        # hang fails at the step timeout (rendertest.sh has no per-render time limit on Windows).
+        # Linux runs it in 5 to 7 minutes; Windows starts processes about three times slower.
+        if: matrix.rendertest == 'full'
+        timeout-minutes: 30
+        env:
+          RENDERTEST_GPU: require
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          set -eo pipefail
+          mesa="$(cygpath -u "$RUNNER_TEMP")/mesa"
+          cp install-${{ matrix.config }}/bin/hostDemo.exe "$mesa/"
+          HOSTDEMO="$mesa/hostDemo.exe" .github/tools/rendertest.sh install-${{ matrix.config }}
 
   # Windows MSVC: the downloadable weekly Windows builds (#203). They are built with MSVC, since users
   # also run them in third-party hosts; only the OSMesa Shadertoy stays on MSYS2 UCRT64
@@ -313,7 +349,9 @@ jobs:
   # openfx-gmic#108: see the script), and checks each binary with dumpbin (machine type, no
   # MSVC runtime DLL). Both run on windows-2025, whose Visual Studio 2022 has the ARM64 and
   # ARM64EC cross tools:
-  # - x64: Contents/Win64, load-tested here, with an ofxload built by cl;
+  # - x64: Contents/Win64, load-tested here, with an ofxload built by cl, then smoke-tested
+  #   (smoketest.sh, every plug-in in each context) with a hostDemo built by MSVC with the same
+  #   options (msvc-build.sh --hostdemo, with vcpkg's expat; #479);
   # - arm64x: Microsoft's Arm64X recipe (cmake/OFXMiscArm64X.cmake): an ARM64 build, then an
   #   Arm64EC build linked with its objects into Arm64X binaries, in Contents/Win-arm64ec (Arm64EC
   #   hosts, and the x64 hosts emulated on Windows on Arm that look there), plus the ARM64 binaries
@@ -324,13 +362,13 @@ jobs:
   # uploaded as openfx-misc-nightly-windows-msvc-<arch>, kept 30 days (more than four weekly runs,
   # so a failed week still leaves downloads). On master (scheduled and manual runs), they also make
   # Natron's testing bundles of Windows MSVC (README.md's "Natron's testing bundles"), uploaded once
-  # their load test has passed as openfx-misc-build-windows_msvc_<arch>-testing (kept 7 days),
+  # their tests have passed as openfx-misc-build-windows_msvc_<arch>-testing (kept 7 days),
   # which natron-testing.yml publishes on the natron_testing release.
-  # Rolling: the runner's MSVC (windows-2025)
+  # Rolling: the runner's MSVC (windows-2025), and its vcpkg's expat (x64, for hostDemo)
   windows_msvc:
     name: Windows MSVC ${{ matrix.arch }}
-    # arm64x: two builds
-    timeout-minutes: ${{ matrix.arch == 'x64' && 25 || 45 }}
+    # arm64x: two builds; x64: one build (12 minutes), then hostDemo and the smoke test
+    timeout-minutes: 45
     runs-on: windows-2025
     strategy:
       fail-fast: false
@@ -348,13 +386,22 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
+      - name: Install expat (x64, for hostDemo)
+        # HostSupport needs expat: the runner's vcpkg (as openfx's extended.yml), in classic mode.
+        # Before "Set up MSVC": its environment puts Visual Studio's own vcpkg, which has no classic
+        # mode, first in the PATH (and in VCPKG_ROOT)
+        if: matrix.arch == 'x64'
+        run: '"$(cygpath -u "$VCPKG_INSTALLATION_ROOT")/vcpkg.exe" install expat:x64-windows'
       - name: Set up MSVC (${{ matrix.msvc }})
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: ${{ matrix.msvc }}
       - name: Build
-        # (in Git for Windows' bash, whose sh patches CImg.h)
-        run: .github/tools/msvc-build.sh ${{ matrix.arch }} msvc
+        # (in Git for Windows' bash, whose sh patches CImg.h); x64: also hostDemo, for the smoke test
+        run: |
+          hostdemo=()
+          [ "${{ matrix.arch }}" != x64 ] || hostdemo=(--hostdemo "$(cygpath -u "$VCPKG_INSTALLATION_ROOT")/installed/x64-windows")
+          .github/tools/msvc-build.sh "${hostdemo[@]}" ${{ matrix.arch }} msvc
       - name: Load test
         # x64 only (the Arm binaries don't run here): ofxload built with cl (x64, /MT)
         if: matrix.arch == 'x64'
@@ -363,6 +410,25 @@ jobs:
           OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install
           OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install-denoisesharpen
           OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install-noop
+      - name: Smoke test (MSVC hostDemo, all plug-ins)
+        # x64 only: every plug-in of the full set, in each context, with the MSVC hostDemo and the
+        # ofxload of the load test (smoketest.sh in Git for Windows' bash; python3: the runner's
+        # python). No Test bundle (msvc-build.sh: BUILD_TESTING=OFF), and no OpenGL context here:
+        # the OpenGL renders are skipped (ci.yml's UCRT64 job renders them on Mesa). A hang fails at
+        # the step timeout (no per-render time limit on Windows).
+        if: matrix.arch == 'x64'
+        timeout-minutes: 20
+        env:
+          SMOKETEST_NO_TEST: 1
+        run: |
+          # a python3 command for smoketest.sh (the runner has python), ahead of any python3 stub
+          shim="$(cygpath -u "$RUNNER_TEMP")/python3"
+          mkdir -p "$shim"
+          printf '#!/bin/sh\nexec python "$@"\n' > "$shim/python3"
+          chmod +x "$shim/python3"
+          export PATH="$shim:$PATH"
+          python3 --version
+          HOSTDEMO=msvc/hostdemo/bin/hostDemo.exe OFXLOAD=ofxload.exe .github/tools/smoketest.sh msvc/install
       - name: Package
         run: |
           .github/tools/package-release.sh --platform ${{ matrix.platform }} --out dist \
@@ -371,7 +437,7 @@ jobs:
       - name: Natron's testing bundles
         # Misc, CImg and Shadertoy (OpenGL) at the root, and openfx-misc-testing/, as ci.yml's
         # (packaged here, where the build's CImg.h gives CImg's license). x64: uploaded after its
-        # load test above; Arm64X: as a staged artifact, which windows_msvc_arm load-tests and
+        # load and smoke tests above; Arm64X: as a staged artifact, which windows_msvc_arm load-tests and
         # uploads under its final name
         if: env.NATRON_TESTING == 'true'
         run: |

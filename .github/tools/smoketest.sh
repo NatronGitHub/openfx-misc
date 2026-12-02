@@ -40,7 +40,9 @@
 #                     the OPENGL plug-ins are skipped (--ofx11 refuses --opengl-describe).
 #                     --ofx14 and --ofx11 can't be combined
 # Environment: HOSTDEMO (the hostDemo binary, default PREFIX/bin/hostDemo),
-# CXX (to build ofxload.cpp, default c++), CMAKE_ARGS (--supportext),
+# CXX (to build ofxload.cpp, default c++), OFXLOAD (an ofxload already built from
+# .github/tools/ofxload.cpp, instead of building it with CXX, e.g. with MSVC's cl: as
+# loadtest.sh's), CMAKE_ARGS (--supportext),
 # SMOKETEST_TIMEOUT (seconds per describe or render, default 120; not on Windows),
 # SMOKETEST_DEBUG=1 (a debug build: also use the "debug:" entries of the lists below; an
 # entry can be "debug:ofx14:..." or "debug:ofx11:..."),
@@ -56,10 +58,10 @@
 # passes, while the CI of openfx-misc, which still has the old SupportExt submodule, keeps
 # the entry; the default is strict).
 # Linux and macOS (needs python3 and perl).
-# Windows: MSYS2 bash (e.g. UCRT64), with its native python3, a C++ compiler for ofxload, and
-# hostDemo.exe. There, a hung describe or render is not killed (run_with_timeout needs perl's
-# alarm, as in rendertest.sh): it holds the run until the caller's own time limit (e.g. the CI
-# step's).
+# Windows: MSYS2 bash (e.g. UCRT64), or Git for Windows' bash, with a native python3, a C++
+# compiler for ofxload (or OFXLOAD), and hostDemo.exe. There, a hung describe or render is not
+# killed (run_with_timeout needs perl's alarm, as in rendertest.sh): it holds the run until the
+# caller's own time limit (e.g. the CI step's).
 #
 # Each render is one hostDemo run (--no-std-paths --no-cache: only the bundle of
 # the plug-in is in OFX_PLUGIN_PATH), at t=0 and 1 (both views: hostDemo is
@@ -382,7 +384,11 @@ echo "bundles: $plugins"
 # DebugProxy is not tested: it wraps the plug-in named by $OFX_DEBUGPROXY_BINARY.
 libs=
 case "$arch" in Linux-*) libs=-ldl ;; esac
-"${CXX:-c++}" -std=c++11 -I"$top/openfx/include" "$top/.github/tools/ofxload.cpp" -o "$work/ofxload" $libs
+ofxload=${OFXLOAD:-$work/ofxload}
+case "$ofxload" in /*|[A-Za-z]:[/\\]*) ;; *) ofxload=$PWD/$ofxload ;; esac
+[ -n "${OFXLOAD:-}" ] ||
+    "${CXX:-c++}" -std=c++11 -I"$top/openfx/include" "$top/.github/tools/ofxload.cpp" -o "$ofxload" $libs
+[ -z "${OFXLOAD:-}" ] || [ -x "$ofxload" ] || { echo "smoketest: OFXLOAD=$OFXLOAD not found"; exit 1; }
 mkdir -p "$work/path" "$work/jobs" "$work/data"
 : > "$work/plugins.txt"
 for b in "$plugins"/*.ofx.bundle; do
@@ -412,7 +418,7 @@ for b in "$plugins"/*.ofx.bundle; do
     fi
     status=0
     # (tr: the CRLF line ends of a native ofxload on Windows)
-    listing=$("$work/ofxload" "$binary" 2>&1 | tr -d '\r') || status=$?
+    listing=$("$ofxload" "$binary" 2>&1 | tr -d '\r') || status=$?
     if [ "$status" != 0 ]; then
         printf '%s\n' "$listing"
         echo "smoketest: ofxload failed on $binary (exit status $status, see above): the bundle does not load, or its plug-ins are invalid"

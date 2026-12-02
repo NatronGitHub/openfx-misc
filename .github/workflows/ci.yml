@@ -8,9 +8,8 @@ name: Continuous Integration tests
 # built with -DOFX_BUILD_HOSTDEMO=ON) and a smoke test that renders every plug-in
 # (.github/tools/smoketest.sh), then again in an OFX 1.4 host (smoketest.sh
 # --ofx14) and in an OFX 1.1 host (--ofx11); nightly.yml runs the first two on macOS too. Windows
-# renders only the FFT convolution test (a pocketfft deadlock at plug-in unload, openfx-gmic#94)
-# and the OpenGL renders (WGL on Mesa llvmpipe), then the smoke test (smoketest.sh --quick, the
-# OpenGL plug-ins also on Mesa llvmpipe; #479).
+# runs only the smoke test (smoketest.sh --quick, the OpenGL plug-ins also on Mesa llvmpipe);
+# nightly.yml's UCRT64 C++20 job runs the whole render test on Windows (#479).
 # Linux also gets a Rocky Linux 9 build (build_linux_rocky9), as the binary release's: the
 # testing bundles of Natron's CI (below), with load, unload, bundle (EL9 baseline) and smoke tests.
 # macOS runs only after Linux and Windows pass, and is informative: a red or missing
@@ -391,7 +390,7 @@ jobs:
     name: Build Windows (MSYS2 UCRT64)
     # no CI on draft pull requests (see the header)
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    # a run took 13 to 24 minutes before the smoke test (build 11 to 21), which adds a few minutes
+    # a run took 13 to 24 minutes before the smoke test (build 11 to 21), which adds 2 to 3 minutes
     timeout-minutes: 40
     runs-on: windows-2022
     defaults:
@@ -404,7 +403,7 @@ jobs:
       # that the bundles also load in hosts that do not ship these DLLs (loadtest.sh
       # checks it). No OpenMP: with MSYS2's libgomp, -static still
       # leaves a libgomp-1.dll dependency (rejected by loadtest.sh, CI run 44066372220).
-      # OFX_BUILD_HOSTDEMO: openfx's hostDemo, in install/bin, for the render tests;
+      # OFX_BUILD_HOSTDEMO: openfx's hostDemo, in install/bin, for the smoke test;
       # OFX_HOSTSUPPORT_OPENGL: its OpenGL renders (--gpu=opengl, a WGL context on Mesa llvmpipe)
       WINDOWS_OPTIONS: -DCMAKE_MODULE_LINKER_FLAGS=-static -DOFX_USE_OPENMP=OFF -DOFX_BUILD_HOSTDEMO=ON -DOFX_HOSTSUPPORT_OPENGL=ON
     steps:
@@ -422,14 +421,14 @@ jobs:
           update: false
           cache: true
           # pacboy: the packages of the msystem (UCRT64), without hard-coded prefixes
-          # (expat: hostDemo's HostSupport; python: rendertest.sh's checks; mesa: Mesa's
+          # (expat: hostDemo's HostSupport; python: smoketest.sh's scripts; mesa: Mesa's
           # opengl32.dll and llvmpipe, for hostDemo's OpenGL renders)
           install: git base-devel
           pacboy: cc:p cmake:p ninja:p expat:p python:p mesa:p
       - name: Move Mesa's DLLs out of the MSYS2 bin folder (only hostDemo's OpenGL renders load them)
         # as openfx's CI (build.yml): the runner has no GPU, and System32's opengl32.dll is OpenGL
-        # 1.1 (GDI). Mesa's DLLs go into a folder of their own, where the render and smoke tests
-        # run a copy of hostDemo (below): the program's folder comes first in the DLL search
+        # 1.1 (GDI). Mesa's DLLs go into a folder of their own, where the smoke test
+        # runs a copy of hostDemo (below): the program's folder comes first in the DLL search
         # order, so it loads Mesa's opengl32.dll (and libgallium_wgl.dll; their dependencies are in
         # PATH), and the plug-ins' opengl32.dll imports get the same module. No other step loads
         # Mesa.
@@ -450,30 +449,16 @@ jobs:
         run: |
           set -eo pipefail
           .github/tools/loadtest.sh install
-      - name: Render test (hostDemo, FFT convolution and OpenGL)
-        # ConvolveCImg's FFT, which starts pocketfft's thread pool, then hostDemo's exit,
-        # which unloads the plug-in: with a multithreaded pocketfft, ~thread_pool() joined
-        # its threads under the loader lock and hostDemo hung (NatronGitHub/openfx-gmic#94).
-        # A hang fails at the step timeout. And the OpenGL renders (Shadertoy and TestOpenGL,
-        # hostDemo --gpu=opengl: the labels with " OpenGL"), with a WGL context on Mesa llvmpipe
-        # (RENDERTEST_GPU=require: they must run), with the copy of hostDemo in Mesa's folder.
-        # Not the value checks of the other renders: they don't run on Windows yet (#479; the
-        # smoke test below renders every plug-in). Linux and macOS run them all.
-        timeout-minutes: 10
-        env:
-          RENDERTEST_GPU: require
-          GALLIUM_DRIVER: llvmpipe
-        run: |
-          set -eo pipefail
-          mesa="$(cygpath -u "$RUNNER_TEMP")/mesa"
-          cp install/bin/hostDemo.exe "$mesa/"
-          HOSTDEMO="$mesa/hostDemo.exe" RENDERTEST_ONLY='^CImgConvolve| OpenGL' .github/tools/rendertest.sh install
       - name: Smoke test (hostDemo, all plug-ins)
-        # As on Linux (--quick: the most general context of each plug-in), with the copy of
-        # hostDemo in Mesa's folder (see the render test), so that the OpenGL plug-ins (Shadertoy,
-        # TestOpenGL) also render with OpenGL on Mesa llvmpipe (SMOKETEST_GPU=require: they must).
+        # As on Linux (--quick: the most general context of each plug-in), with a copy of hostDemo
+        # in Mesa's folder (see the step that moves Mesa's DLLs), so that the OpenGL plug-ins
+        # (Shadertoy, TestOpenGL) also render with OpenGL on Mesa llvmpipe (SMOKETEST_GPU=require:
+        # they must). It also renders ConvolveCImg, whose FFT starts pocketfft's thread pool, and
+        # hostDemo's exit then unloads the plug-in: with a multithreaded pocketfft, ~thread_pool()
+        # joined its threads under the loader lock and hostDemo hung (NatronGitHub/openfx-gmic#94).
         # smoketest.sh kills no hung render on Windows (no perl alarm there): a hang fails at the
-        # step timeout. Not --ofx14 and --ofx11: Linux runs them, and they test no Windows code.
+        # step timeout. Not --ofx14 and --ofx11: Linux runs them, and they test no Windows code. The
+        # render test's value checks run in nightly.yml's UCRT64 C++20 job (#479).
         timeout-minutes: 15
         env:
           SMOKETEST_GPU: require
@@ -481,7 +466,7 @@ jobs:
         run: |
           set -eo pipefail
           mesa="$(cygpath -u "$RUNNER_TEMP")/mesa"
-          cp -f install/bin/hostDemo.exe "$mesa/"
+          cp install/bin/hostDemo.exe "$mesa/"
           HOSTDEMO="$mesa/hostDemo.exe" .github/tools/smoketest.sh --quick install
       - name: Natron's testing bundles
         if: env.NATRON_TESTING == 'true'
