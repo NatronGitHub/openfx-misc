@@ -54,11 +54,16 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              frame does, instead of being black.
 // SupportExt#280 and #285 (fixed by SupportExt#291), in every version, released ones too: the negligible
 //              entries of the linear part of the inverse transform are set to 0, so that a rotation by 90,
-//              180 or 270 degrees is exactly axis-aligned (its translation keeps the rounding of sin and
-//              cos). A sample that fell exactly on a pixel edge (Impulse, Box) or on the source edge (any
-//              filter) may take the other pixel, and the bounding box may change by one pixel row or column.
-//              With Black Outside off, the edge strip that a tile outside the image reads is 2 pixels wide in
-//              x too (the output is unchanged).
+//              180 or 270 degrees is exactly axis-aligned (its translation kept the rounding of sin and
+//              cos until SupportExt#302, below). A sample that fell exactly on a pixel edge (Impulse, Box) or on
+//              the source edge (any filter) may take the other pixel, and the bounding box may change by one
+//              pixel row or column. With Black Outside off, the edge strip that a tile outside the image reads
+//              is 2 pixels wide in x too (the output is unchanged).
+// SupportExt#302 (#296), in every version, released ones too: a rotation by a multiple of 90 degrees is
+//              exact, translation included (the sine and cosine are exactly 0 and +-1). At an exact tie (a
+//              sample on a pixel edge or on the source edge), the output may take the other pixel, e.g. a
+//              180-degree rotation at scale 1/4 about the frame centre with Impulse, and the bounding box may
+//              lose a row or column of rounding. Every other angle renders as before.
 // SupportExt#183, also in the current minor versions: the Mask checkbox works on hosts where the mask
 //              always looks connected (DaVinci Resolve).
 // #66, also in the current minor versions: on hosts that ignore normalised defaults (OFX 1.1 hosts
