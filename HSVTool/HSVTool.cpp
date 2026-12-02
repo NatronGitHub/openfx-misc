@@ -25,6 +25,7 @@
 #include <cfloat> // DBL_MAX
 #include <algorithm>
 #include <limits>
+#include <array>
 
 #include "ofxsProcessing.H"
 #include "ofxsMaskMix.h"
@@ -75,7 +76,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              select the pixels that are adjusted. The adjusted brightness is clamped to zero, as the
 //              saturation is (issue #293; in version 1.1, only with Set Brightness). Both versions: the
 //              Saturation and Brightness Ranges may be negative, and the Saturation Range above 1; Src Color
-//              and the rectangle analysis may set these ranges outside [0, 1] (issue #293).
+//              and the rectangle analysis may set these ranges outside [0, 1] (issue #293). New Hue Mask,
+//              Saturation Mask and Brightness Mask parameters (a channel of Source, None by default), each with
+//              its Invert, which scale the range coefficients (issue #293). A new Invert next to Output Alpha
+//              (off by default) writes 1 minus the coefficient (issue #495). Both versions: the output alpha of
+//              byte and short images is rounded, not truncated.
 //              Version 1.1 is kept, obsolete.
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
@@ -86,6 +91,9 @@ static constexpr unsigned kVersionClampBlackOff = 2;
 // the first major version whose adjustments are weighted by the Output Alpha coefficient, and whose adjusted
 // brightness is clamped to zero (issue #293)
 static constexpr unsigned kVersionOutputAlphaWeight = 2;
+// the first major version with the Hue, Saturation and Brightness Mask parameters (issue #293), and with
+// the Invert of Output Alpha (issue #495)
+static constexpr unsigned kVersionComponentMasks = 2;
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -129,6 +137,23 @@ static constexpr unsigned kVersionOutputAlphaWeight = 2;
 #define kParamHueRangeRolloffLabel "Hue Range Rolloff"
 #define kParamHueRangeRolloffHint "Interval (in degrees) around Hue Range, where the hue coefficient decreases progressively to zero (see Output Alpha)."
 
+// The Hue, Saturation and Brightness Mask parameters: a channel of Source that scales the range coefficient
+#define kParamComponentMaskHintSuffix " coefficient (see Output Alpha) is multiplied by this channel of the Source image, or by 1 minus the channel if Invert is checked. The channel is read as it is in Source (premultiplied if Source is: Premultiply only unpremultiplies the colour), and it is not clamped: values below 0 or above 1 reverse or amplify the adjustments. The ranges, rolloffs included, still select the pixels that are adjusted. An RGB image has an alpha of 1."
+// the Saturation and Brightness coefficients weight the adjustments only when Output Alpha uses them
+#define kParamComponentMaskHintOutputAlpha " This mask changes the render only when Output Alpha uses this coefficient (alone, in a min() combination, or min(all)): with the default Output Alpha (Hue), the adjustments are weighted by the hue coefficient only."
+#define kParamComponentMaskOptionNone "None", "The coefficient is not changed.", "none"
+#define kParamComponentMaskOptionR "R", "The red channel of Source.", "r"
+#define kParamComponentMaskOptionG "G", "The green channel of Source.", "g"
+#define kParamComponentMaskOptionB "B", "The blue channel of Source.", "b"
+#define kParamComponentMaskOptionA "A", "The alpha channel of Source.", "a"
+#define kParamComponentMaskInvertLabel "Invert"
+#define kParamComponentMaskInvertHint "When checked, the coefficient is multiplied by 1 - the channel."
+
+#define kParamHueMask "hueMask"
+#define kParamHueMaskLabel "Hue Mask"
+#define kParamHueMaskHint "When not None, the hue" kParamComponentMaskHintSuffix
+#define kParamHueMaskInvert "hueMaskInvert"
+
 #define kGroupSaturation "saturation"
 #define kGroupSaturationLabel "Saturation"
 #define kGroupSaturationHint "Saturation modification settings."
@@ -150,6 +175,11 @@ static constexpr unsigned kVersionOutputAlphaWeight = 2;
 #define kParamSetSaturationHintV1 " In the rolloff, the saturation goes progressively from its value to Saturation Adjustment."
 #define kParamSetSaturationHintV2 " Where the Output Alpha coefficient is between 0 and 1, the saturation goes progressively from its value to Saturation Adjustment."
 #define kParamSetSaturationHintSuffix " Src and Dst Color then set Saturation Adjustment to the saturation of Dst Color."
+
+#define kParamSaturationMask "saturationMask"
+#define kParamSaturationMaskLabel "Saturation Mask"
+#define kParamSaturationMaskHint "When not None, the saturation" kParamComponentMaskHintSuffix kParamComponentMaskHintOutputAlpha
+#define kParamSaturationMaskInvert "saturationMaskInvert"
 
 #define kGroupBrightness "brightness"
 #define kGroupBrightnessLabel "Brightness"
@@ -174,6 +204,11 @@ static constexpr unsigned kVersionOutputAlphaWeight = 2;
 #define kParamSetBrightnessHintV2 " Where the Output Alpha coefficient is between 0 and 1, the brightness goes progressively from its value to Brightness Adjustment."
 #define kParamSetBrightnessHintSuffix " Src and Dst Color then set Brightness Adjustment to the brightness of Dst Color."
 
+#define kParamBrightnessMask "brightnessMask"
+#define kParamBrightnessMaskLabel "Brightness Mask"
+#define kParamBrightnessMaskHint "When not None, the brightness" kParamComponentMaskHintSuffix kParamComponentMaskHintOutputAlpha
+#define kParamBrightnessMaskInvert "brightnessMaskInvert"
+
 #define kParamClampBlack "clampBlack"
 #define kParamClampBlackLabel "Clamp Black"
 #define kParamClampBlackHint "All colors below 0 on output are set to 0."
@@ -186,6 +221,9 @@ static constexpr unsigned kVersionOutputAlphaWeight = 2;
 #define kParamOutputAlphaLabel "Output Alpha"
 #define kParamOutputAlphaHint "Output alpha channel. This can either be the source alpha, one of the coefficients for hue, saturation, brightness, or a combination of those. If it is not source alpha, the output image is unpremultiplied, even if the input is premultiplied."
 #define kParamOutputAlphaHintWeight "\nThe adjustments are weighted by the selected coefficient (by the Hue coefficient with Source). A pixel is adjusted only if it is within all three ranges, rolloffs included: with Hue, for example, the saturation and brightness rolloffs only select the pixels, and the adjustments are not reduced there."
+#define kParamOutputAlphaInvert "outputAlphaInvert"
+#define kParamOutputAlphaInvertLabel "Invert"
+#define kParamOutputAlphaInvertHint "When checked, the alpha written by Output Alpha is 1 minus the selected coefficient: a matte of everything outside the chosen ranges. The adjustments are not changed. No effect with Output Alpha = Source."
 #define kParamOutputAlphaOptionSource "Source", "Alpha channel is kept unmodified.", "source"
 #define kParamOutputAlphaOptionHue "Hue", "Set Alpha to the Hue modification mask.", "hue"
 #define kParamOutputAlphaOptionSaturation "Saturation", "Set Alpha to the Saturation modification mask.", "saturation"
@@ -194,6 +232,17 @@ static constexpr unsigned kVersionOutputAlphaWeight = 2;
 #define kParamOutputAlphaOptionHueBrightness "min(Hue,Brightness)", "Alpha is set to min(Hue mask,Brightness mask)", "minhuebrightness"
 #define kParamOutputAlphaOptionSaturationBrightness "min(Saturation,Brightness)", "Alpha is set to min(Saturation mask,Brightness mask)", "minsaturationbrightness"
 #define kParamOutputAlphaOptionAll "min(all)", "Alpha is set to min(Hue mask,Saturation mask,Brightness mask)", "min"
+
+// the Hue, Saturation and Brightness Mask options: None, then the channels of Source (option - 1 is the
+// component index)
+enum ComponentMaskEnum
+{
+    eComponentMaskNone = 0,
+    eComponentMaskR,
+    eComponentMaskG,
+    eComponentMaskB,
+    eComponentMaskA,
+};
 
 enum OutputAlphaEnum
 {
@@ -343,13 +392,34 @@ angleWithinRange(double h,
 }
 
 // the hue, saturation and brightness range coefficients of a pixel: 1 within the range, going to 0 in the rolloff
+// (multiplied by the Hue, Saturation and Brightness Masks, see hsvtool())
 struct RangeCoeffs
 {
     float h;
     float s;
     float v;
+    // the pixel is within all three ranges, rolloffs included, before the masks: min(all) is 0 otherwise
+    bool selected = true;
 
-    float all() const { return (std::min)((std::min)(h, s), v); }
+    float all() const { return selected ? (std::min)((std::min)(h, s), v) : 0.f; }
+};
+
+// The Hue, Saturation and Brightness Mask parameters: for each coefficient, the Source component that
+// scales it (-1 for None), and whether it is inverted
+struct ComponentMasks
+{
+    std::array<int, 3> component = {-1, -1, -1};
+    std::array<bool, 3> invert = {false, false, false};
+
+    bool any() const { return component[0] >= 0 || component[1] >= 0 || component[2] >= 0; }
+};
+
+// the values of the Hue, Saturation and Brightness Masks at a pixel, which multiply the range coefficients
+struct ComponentMaskScale
+{
+    float h = 1.f;
+    float s = 1.f;
+    float v = 1.f;
 };
 
 // the range coefficient that Output Alpha selects; for Source (which writes no coefficient), the hue
@@ -507,11 +577,13 @@ protected:
     const Image *_srcImg;
     const Image *_maskImg;
     OutputAlphaEnum _outputAlpha;
+    bool _outputAlphaInvert;
     bool _premult;
     int _premultChannel;
     bool _doMasking;
     double _mix;
     bool _maskInvert;
+    ComponentMasks _componentMasks;
 
 public:
 
@@ -520,11 +592,13 @@ public:
         , _srcImg(NULL)
         , _maskImg(NULL)
         , _outputAlpha(eOutputAlphaSource)
+        , _outputAlphaInvert(false)
         , _premult(false)
         , _premultChannel(3)
         , _doMasking(false)
         , _mix(1.)
         , _maskInvert(false)
+        , _componentMasks()
         , _adjustsColor(false)
         , _clampBlack(true)
         , _clampWhite(true)
@@ -549,6 +623,10 @@ public:
                     bool maskInvert) { _maskImg = v; _maskInvert = maskInvert; }
 
     void doMasking(bool v) {_doMasking = v; }
+
+    void setComponentMasks(const ComponentMasks& masks) { _componentMasks = masks; }
+
+    void setOutputAlphaInvert(bool v) { _outputAlphaInvert = v; }
 
     void setValues(const HSVToolValues& values,
                    bool clampBlack,
@@ -615,10 +693,12 @@ public:
         _mix = mix;
     } // setValues
 
-    // returns the range coefficients of the pixel
+    // returns the range coefficients of the pixel, multiplied by maskScale (the Hue, Saturation and
+    // Brightness Mask values, 1 where they are None)
     RangeCoeffs hsvtool(float r,
                         float g,
                         float b,
+                        const ComponentMaskScale& maskScale,
                         float *rout,
                         float *gout,
                         float *bout)
@@ -677,11 +757,19 @@ public:
         // a NaN h, s or v (from a NaN pixel) fails every range test above and gives a coefficient
         // of 0, so coeffAll is 0 and the pixel is left unchanged (NaN)
         const float coeffAll = k.all();
+        // the masks scale the coefficients, but only the ranges select the pixels (coeffAll above): min(all)
+        // stays 0 for an unselected pixel, even if a masked coefficient is negative
+        k.selected = (coeffAll > 0.f);
+        k.h *= maskScale.h;
+        k.s *= maskScale.s;
+        k.v *= maskScale.v;
         // the weight of the adjustments: the Output Alpha coefficient (version 2; the hue coefficient for
-        // Source), which is at least coeffAll, or coeffAll (version 1). Only the pixels within all three
+        // Source), or min(all) (version 1, which has no masks: coeffAll). Only the pixels within all three
         // ranges (coeffAll > 0) are adjusted.
-        const float coeff = _values.weightByOutputAlpha ? outputAlphaCoeff(_outputAlpha, k) : coeffAll;
-        // without adjustments, copy the pixel: the HSV round trip is not exact (isIdentity relies on this)
+        const float coeff = _values.weightByOutputAlpha ? outputAlphaCoeff(_outputAlpha, k) : k.all();
+        // without adjustments, copy the pixel: the HSV round trip is not exact (isIdentity relies on this).
+        // A selected pixel whose masked weight is 0 still goes through the round trip and the clamps of the
+        // saturation and brightness, which matches the tests/nuke reference (a negative colour becomes black)
         if ( (coeffAll <= 0.) || !_adjustsColor ) {
             *rout = r;
             *gout = g;
@@ -742,6 +830,38 @@ public:
     {
     }
 
+private:
+    // the values of the Hue, Saturation and Brightness Masks at a Source pixel (NULL outside the
+    // image: black and transparent), 1 for None: the Source sample as it is (not unpremultiplied),
+    // not clamped, and finite (a NaN sample gives 0); the alpha of an RGB image is 1
+    ComponentMaskScale componentMaskScale(const PIX *srcPix) const
+    {
+        ComponentMaskScale scale;
+        if ( !_componentMasks.any() ) {
+            return scale;
+        }
+        const std::array<float*, 3> coeffs = {&scale.h, &scale.s, &scale.v};
+        for (int i = 0; i < 3; ++i) {
+            const int c = _componentMasks.component[i];
+            if (c < 0) {
+                continue;
+            }
+            float value;
+            if (c >= nComponents) {
+                value = 1.f; // the alpha of an RGB image
+            } else if (srcPix) {
+                value = finiteSampleToFloat<PIX, maxValue>(srcPix[c]);
+            } else {
+                value = 0.f;
+            }
+            *coeffs[i] = _componentMasks.invert[i] ? 1.f - value : value;
+        }
+
+        return scale;
+    }
+
+public:
+
     void multiThreadProcessImages(const OfxRectI& procWindow, const OfxPointD& rs) OVERRIDE FINAL
     {
         unused(rs);
@@ -761,7 +881,7 @@ public:
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
                 ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel);
-                const RangeCoeffs k = hsvtool(unpPix[0], unpPix[1], unpPix[2], &tmpPix[0], &tmpPix[1], &tmpPix[2]);
+                const RangeCoeffs k = hsvtool(unpPix[0], unpPix[1], unpPix[2], componentMaskScale(srcPix), &tmpPix[0], &tmpPix[1], &tmpPix[2]);
                 // keep the source alpha (replaced below if Output Alpha is not Source): ofxsPremultMaskMixPix
                 // premultiplies by tmpPix[3] and mixes it into the output alpha
                 tmpPix[3] = unpPix[3];
@@ -769,6 +889,9 @@ public:
                 // if output alpha is not source alpha, set it to the right value
                 if ( (nComponents == 4) && (_outputAlpha != eOutputAlphaSource) ) {
                     float a = outputAlphaCoeff(_outputAlpha, k);
+                    if (_outputAlphaInvert) {
+                        a = 1.f - a;
+                    }
                     if (_doMasking) {
                         // we do, get the pixel from the mask
                         const PIX* maskPix = _maskImg ? (const PIX *)_maskImg->getPixelAddress(x, y) : 0;
@@ -786,7 +909,9 @@ public:
                         }
                         a = (std::min)(a, maskScale);
                     }
-                    dstPix[3] = maxValue * a;
+                    // rounded for byte and short images (a is in [0,1] there: the masks are integer samples,
+                    // or 1 minus one, or 1)
+                    dstPix[3] = ofxsClampIfInt<PIX, maxValue>(maxValue * a, 0, maxValue);
                 }
 
                 // increment the dst pixel
@@ -1098,19 +1223,26 @@ public:
         , _hueRotation(NULL)
         , _hueRotationGain(NULL)
         , _hueRangeRolloff(NULL)
+        , _hueMask(NULL)
+        , _hueMaskInvert(NULL)
         , _saturationRange(NULL)
         , _saturationAdjustment(NULL)
         , _saturationAdjustmentGain(NULL)
         , _saturationRangeRolloff(NULL)
         , _setSaturation(NULL)
+        , _saturationMask(NULL)
+        , _saturationMaskInvert(NULL)
         , _brightnessRange(NULL)
         , _brightnessAdjustment(NULL)
         , _brightnessAdjustmentGain(NULL)
         , _brightnessRangeRolloff(NULL)
         , _setBrightness(NULL)
+        , _brightnessMask(NULL)
+        , _brightnessMaskInvert(NULL)
         , _clampBlack(NULL)
         , _clampWhite(NULL)
         , _outputAlpha(NULL)
+        , _outputAlphaInvert(NULL)
         , _premult(NULL)
         , _premultChannel(NULL)
         , _mix(NULL)
@@ -1157,6 +1289,16 @@ public:
         _brightnessRangeRolloff = fetchDoubleParam(kParamBrightnessRangeRolloff);
         _setBrightness = fetchBooleanParam(kParamSetBrightness);
         assert(_setBrightness);
+        if (_majorVersion >= kVersionComponentMasks) {
+            _hueMask = fetchChoiceParam(kParamHueMask);
+            _hueMaskInvert = fetchBooleanParam(kParamHueMaskInvert);
+            _saturationMask = fetchChoiceParam(kParamSaturationMask);
+            _saturationMaskInvert = fetchBooleanParam(kParamSaturationMaskInvert);
+            _brightnessMask = fetchChoiceParam(kParamBrightnessMask);
+            _brightnessMaskInvert = fetchBooleanParam(kParamBrightnessMaskInvert);
+            assert(_hueMask && _hueMaskInvert && _saturationMask && _saturationMaskInvert &&
+                   _brightnessMask && _brightnessMaskInvert);
+        }
         assert(_srcColor && _dstColor &&
                _hueRange && _hueRotation && _hueRotationGain && _hueRangeRolloff &&
                _saturationRange && _saturationAdjustment && _saturationAdjustmentGain && _saturationRangeRolloff &&
@@ -1165,6 +1307,10 @@ public:
         _clampWhite = fetchBooleanParam(kParamClampWhite);
         assert(_clampBlack && _clampWhite);
         _outputAlpha = fetchChoiceParam(kParamOutputAlpha);
+        if (_majorVersion >= kVersionComponentMasks) {
+            _outputAlphaInvert = fetchBooleanParam(kParamOutputAlphaInvert);
+            assert(_outputAlphaInvert);
+        }
         assert(_outputAlpha);
         _premult = fetchBooleanParam(kParamPremult);
         _premultChannel = fetchChoiceParam(kParamPremultChannel);
@@ -1211,6 +1357,9 @@ private:
 
     /* the hue, saturation and brightness parameters at time, as render() uses them */
     HSVToolValues getValuesAtTime(double time) const;
+
+    /* the Hue, Saturation and Brightness Mask parameters at time (all None before version 2) */
+    ComponentMasks getComponentMasksAtTime(double time) const;
 
     // The Saturation or Brightness Adjustment that takes the value of the Src Color (from) to the one of
     // the Dst Color (to): the Dst value itself with Set Saturation or Set Brightness (setValue), the offset
@@ -1313,19 +1462,26 @@ private:
     DoubleParam *_hueRotation;
     DoubleParam *_hueRotationGain;
     DoubleParam *_hueRangeRolloff;
+    ChoiceParam *_hueMask; // NULL before version 2
+    BooleanParam *_hueMaskInvert; // NULL before version 2
     Double2DParam *_saturationRange;
     DoubleParam *_saturationAdjustment;
     DoubleParam *_saturationAdjustmentGain;
     DoubleParam *_saturationRangeRolloff;
     BooleanParam *_setSaturation;
+    ChoiceParam *_saturationMask; // NULL before version 2
+    BooleanParam *_saturationMaskInvert; // NULL before version 2
     Double2DParam *_brightnessRange;
     DoubleParam *_brightnessAdjustment;
     DoubleParam *_brightnessAdjustmentGain;
     DoubleParam *_brightnessRangeRolloff;
     BooleanParam *_setBrightness;
+    ChoiceParam *_brightnessMask; // NULL before version 2
+    BooleanParam *_brightnessMaskInvert; // NULL before version 2
     BooleanParam *_clampBlack;
     BooleanParam *_clampWhite;
     ChoiceParam *_outputAlpha;
+    BooleanParam *_outputAlphaInvert; // NULL before version 2
     BooleanParam *_premult;
     ChoiceParam *_premultChannel;
     DoubleParam *_mix;
@@ -1366,6 +1522,25 @@ HSVToolPlugin::getValuesAtTime(double time) const
     values.clampBrightness = values.setVal || (_majorVersion >= kVersionOutputAlphaWeight);
 
     return values;
+}
+
+ComponentMasks
+HSVToolPlugin::getComponentMasksAtTime(double time) const
+{
+    ComponentMasks masks;
+    if (_majorVersion < kVersionComponentMasks) {
+        return masks;
+    }
+    ChoiceParam* const choices[3] = {_hueMask, _saturationMask, _brightnessMask};
+    BooleanParam* const inverts[3] = {_hueMaskInvert, _saturationMaskInvert, _brightnessMaskInvert};
+    for (int i = 0; i < 3; ++i) {
+        const int option = choices[i]->getValueAtTime(time);
+        // the options after None are the components R, G, B, A
+        masks.component[i] = (option > (int)eComponentMaskNone && option <= (int)eComponentMaskA) ? option - 1 : -1;
+        masks.invert[i] = inverts[i]->getValueAtTime(time);
+    }
+
+    return masks;
 }
 
 /* set up and run a processor */
@@ -1444,6 +1619,8 @@ HSVToolPlugin::setupAndProcess(HSVToolProcessorBase &processor,
     _mix->getValueAtTime(time, mix);
 
     processor.setValues(values, clampBlack, clampWhite, outputAlpha, premult, premultChannel, mix);
+    processor.setComponentMasks( getComponentMasksAtTime(time) );
+    processor.setOutputAlphaInvert( _outputAlphaInvert && _outputAlphaInvert->getValueAtTime(time) );
     processor.process();
 } // HSVToolPlugin::setupAndProcess
 
@@ -1927,6 +2104,56 @@ HSVToolPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
 #endif
 }
 
+// The Hue, Saturation or Brightness Mask (a channel of Source) and its Invert, the last parameters of
+// their group, in the reference param order (tests/nuke/test_param_order.py, issue #293)
+static void
+describeComponentMask(ImageEffectDescriptor &desc,
+                      PageParamDescriptor *page,
+                      GroupParamDescriptor *group,
+                      const char* name,
+                      const char* label,
+                      const char* hint,
+                      const char* invertName)
+{
+    {
+        ChoiceParamDescriptor *param = desc.defineChoiceParam(name);
+        param->setLabel(label);
+        param->setHint(hint);
+        assert(param->getNOptions() == (int)eComponentMaskNone);
+        param->appendOption(kParamComponentMaskOptionNone);
+        assert(param->getNOptions() == (int)eComponentMaskR);
+        param->appendOption(kParamComponentMaskOptionR);
+        assert(param->getNOptions() == (int)eComponentMaskG);
+        param->appendOption(kParamComponentMaskOptionG);
+        assert(param->getNOptions() == (int)eComponentMaskB);
+        param->appendOption(kParamComponentMaskOptionB);
+        assert(param->getNOptions() == (int)eComponentMaskA);
+        param->appendOption(kParamComponentMaskOptionA);
+        param->setDefault( (int)eComponentMaskNone );
+        param->setLayoutHint(eLayoutHintNoNewLine, 1);
+        if (group) {
+            param->setParent(*group);
+        }
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+    {
+        BooleanParamDescriptor *param = desc.defineBooleanParam(invertName);
+        param->setLabel(kParamComponentMaskInvertLabel);
+        param->setHint(kParamComponentMaskInvertHint);
+        param->setDefault(false);
+        param->setAnimates(true);
+        param->setLayoutHint(eLayoutHintDivider); // last parameter in the group
+        if (group) {
+            param->setParent(*group);
+        }
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+}
+
 template<unsigned int majorVersion>
 void
 HSVToolPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc,
@@ -2147,13 +2374,18 @@ HSVToolPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
             param->setRange(0., 180.);
             param->setDisplayRange(0., 180.);
             param->setDoubleType(eDoubleTypeAngle);
-            param->setLayoutHint(eLayoutHintDivider); // last parameter in the group
+            if (majorVersion < kVersionComponentMasks) {
+                param->setLayoutHint(eLayoutHintDivider); // last parameter in the group
+            }
             if (group) {
                 param->setParent(*group);
             }
             if (page) {
                 page->addChild(*param);
             }
+        }
+        if (majorVersion >= kVersionComponentMasks) {
+            describeComponentMask(desc, page, group, kParamHueMask, kParamHueMaskLabel, kParamHueMaskHint, kParamHueMaskInvert);
         }
     }
 
@@ -2236,13 +2468,18 @@ HSVToolPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
                             kParamSetSaturationHintPrefix kParamSetSaturationHintV1 kParamSetSaturationHintSuffix );
             param->setDefault(false);
             param->setAnimates(true);
-            param->setLayoutHint(eLayoutHintDivider); // last parameter in the group
+            if (majorVersion < kVersionComponentMasks) {
+                param->setLayoutHint(eLayoutHintDivider); // last parameter in the group
+            }
             if (group) {
                 param->setParent(*group);
             }
             if (page) {
                 page->addChild(*param);
             }
+        }
+        if (majorVersion >= kVersionComponentMasks) {
+            describeComponentMask(desc, page, group, kParamSaturationMask, kParamSaturationMaskLabel, kParamSaturationMaskHint, kParamSaturationMaskInvert);
         }
     }
 
@@ -2323,13 +2560,18 @@ HSVToolPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
                             kParamSetBrightnessHintPrefix kParamSetBrightnessHintV1 kParamSetBrightnessHintSuffix );
             param->setDefault(false);
             param->setAnimates(true);
-            param->setLayoutHint(eLayoutHintDivider); // last parameter in the group
+            if (majorVersion < kVersionComponentMasks) {
+                param->setLayoutHint(eLayoutHintDivider); // last parameter in the group
+            }
             if (group) {
                 param->setParent(*group);
             }
             if (page) {
                 page->addChild(*param);
             }
+        }
+        if (majorVersion >= kVersionComponentMasks) {
+            describeComponentMask(desc, page, group, kParamBrightnessMask, kParamBrightnessMaskLabel, kParamBrightnessMaskHint, kParamBrightnessMaskInvert);
         }
     }
 
@@ -2378,6 +2620,20 @@ HSVToolPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
         param->setDefault( (int)eOutputAlphaHue );
         param->setAnimates(false);
         desc.addClipPreferencesSlaveParam(*param);
+        if (majorVersion >= kVersionComponentMasks) {
+            param->setLayoutHint(eLayoutHintNoNewLine, 1);
+        }
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+    if (majorVersion >= kVersionComponentMasks) {
+        // after Output Alpha, in the reference param order (tests/nuke/test_param_order.py, issue #495)
+        BooleanParamDescriptor *param = desc.defineBooleanParam(kParamOutputAlphaInvert);
+        param->setLabel(kParamOutputAlphaInvertLabel);
+        param->setHint(kParamOutputAlphaInvertHint);
+        param->setDefault(false);
+        param->setAnimates(true);
         if (page) {
             page->addChild(*param);
         }

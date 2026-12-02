@@ -92,7 +92,11 @@ NAMES = {
         "saturationRangeRolloff": "satrolloffrange",
         "brightnessRange": "brtsrcs", "brightnessAdjustment": "brightness",
         "brightnessRangeRolloff": "brtrolloffrange",
-        "outputAlpha": "output"},
+        "hueMask": "HMask", "hueMaskInvert": "invert_hue_mask",
+        "saturationMask": "SMask", "saturationMaskInvert": "invert_sat_mask",
+        "brightnessMask": "BMask",
+        "brightnessMaskInvert": "invert_bright_mask",
+        "outputAlpha": "output", "outputAlphaInvert": "invert_alpha_mask"},
     "net.sf.openfx.Premult": {"premultChannel": "alpha"},
     "net.sf.openfx.Unpremult": {"premultChannel": "alpha"},
     "net.sf.openfx.MergePlugin": {
