@@ -64,7 +64,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 1.0: initial version
 // version 2.0: use kNatronOfxParamProcess* parameters
 // version 2.1: NaN/inf-safe premultiply (SupportExt #73, #79); obsolete (hidden from the menus, still loaded by
-//              existing projects); see FilterErodeCImg
+//              existing projects); see FilterErodeCImg; a Filter value that is not an option (a corrupt project)
+//              fails the render with an error (#499)
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -133,6 +134,7 @@ enum BoundaryEnum
 #define kParamFilterOptionTriangle "Triangle", "Triangle/tent filter - FIR (finite support / impulsional response).", "triangle"
 #define kParamFilterOptionQuadratic "Quadratic", "Quadratic filter - FIR (finite support / impulsional response).", "quadratic"
 #define kParamFilterDefault eFilterQuadratic
+
 enum FilterEnum
 {
     eFilterQuasiGaussian = 0,
@@ -141,6 +143,25 @@ enum FilterEnum
     eFilterTriangle,
     eFilterQuadratic,
 };
+
+// The Choice value v as the enum E, whose options are 0 to last, or fallback if v is not one of them (a
+// corrupt project, a buggy host): casting an int outside an enum's range is undefined (#499). If v is not an
+// option, *error is set to message (the render then fails with it); the other actions use fallback.
+template<typename E>
+E
+choiceToEnum(int v,
+             E last,
+             E fallback,
+             const char *message,
+             const char **error)
+{
+    if ( (0 <= v) && ( v <= static_cast<int>(last) ) ) {
+        return static_cast<E>(v);
+    }
+    *error = message;
+
+    return fallback;
+}
 
 #define kParamExpandRoD "expandRoD"
 #define kParamExpandRoDLabel "Expand RoD"
@@ -333,6 +354,7 @@ struct CImgErodeSmoothParams
     int boundary_i;
     FilterEnum filter;
     bool expandRoD;
+    const char *unknownChoice; // the error message of a Choice value that is not an option (#499), else NULL
 };
 
 class CImgErodeSmoothPlugin
@@ -391,7 +413,8 @@ public:
         }
         _exponent->getValueAtTime(time, params.exponent);
         _boundary->getValueAtTime(time, params.boundary_i);
-        params.filter = (FilterEnum)_filter->getValueAtTime(time);
+        params.filter = choiceToEnum(_filter->getValueAtTime(time), eFilterQuadratic, kParamFilterDefault,
+                                     "Unknown filter", &params.unknownChoice);
         _expandRoD->getValueAtTime(time, params.expandRoD);
     }
 
@@ -474,6 +497,10 @@ public:
                         cimg_library::CImg<cimgpix_t>& cimg,
                         int /*alphaChannel*/) OVERRIDE FINAL
     {
+        if (params.unknownChoice) {
+            setPersistentMessage(Message::eMessageError, "", params.unknownChoice);
+            throwSuiteStatusException(kOfxStatFailed);
+        }
         // PROCESSING.
         // This is the only place where the actual processing takes place
         bool isdilate = params.sizex < 0 || params.sizey < 0;

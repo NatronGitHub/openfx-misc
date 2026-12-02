@@ -1394,6 +1394,11 @@ tests=(
     # even when a box-type filter does not blur (issue #324); with the default (Quasi-Gaussian)
     # filter and a tiny size, the render skips the threshold: an identity.
     "ErodeBlur 4 small|eu.cimg.ErodeBlur|filter|float|notidentity+mean=0.5,0.5,0.5,0.4286||-m 4 -i Source=solid:0.5,0.5,0.5,0.5 -i Mask=none size=0.25"
+    # ErodeBlur 4 with equal thresholds (#497; a NaN pixel fails the render): size -0.25 with Blur 3 gives
+    # 0 and 0, so a transparent alpha stays 0; size 0.25 with Blur 3 gives 1 and 1, so an opaque alpha stays
+    # 1 (the triangle filter of width 0.5 does not reach the next pixel center, even at the image edge)
+    "ErodeBlur 4 equal thresholds dilate|eu.cimg.ErodeBlur|filter|float|mean=0.5,0.5,0.5,0||-m 4 -i Source=solid:0.5,0.5,0.5,0 -i Mask=none size=-0.25 blur=3"
+    "ErodeBlur 4 equal thresholds erode|eu.cimg.ErodeBlur|filter|float|mean=0.5,0.5,0.5,1||-m 4 -i Source=solid:0.5,0.5,0.5,1 -i Mask=none size=0.25 blur=3"
     # ErodeBlur 5 (#433): on a uniform image the blur does nothing (the edge pixels are repeated), so
     # the alpha is remapped by the thresholds of the radius r = sqrt(|size|/PAR * |size|) (PAR 16/15):
     # defaults (dilate, size 1, r = 0.968): thresholds 0.1192628 - 0.1094728/r and (1+r-r^2)/(1+3r),

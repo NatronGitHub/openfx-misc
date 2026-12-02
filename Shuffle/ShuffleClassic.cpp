@@ -22,6 +22,7 @@
  */
 
 #include <cmath>
+#include <iterator> // std::size
 
 #include "ofxsProcessing.H"
 #include "ofxsMacros.h"
@@ -39,7 +40,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // History:
 // version 1.0: initial version
 // version 1.1: fix the render in the filter context (it failed, or asserted in debug builds, because there is no B clip),
-//              where the Output components are those of Source
+//              where the Output components are those of Source; an Output Components or Output Bit Depth value that
+//              is not an option (a corrupt project) fails the render with an error, instead of reading out of
+//              bounds (#499)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -131,6 +134,21 @@ static bool gSupportsRGB    = false;
 static bool gSupportsAlpha  = false;
 static PixelComponentEnum gOutputComponentsMap[4];
 static BitDepthEnum gOutputBitDepthMap[4];
+
+// The entries of gOutputComponentsMap and gOutputBitDepthMap for a value v of the Output Components or Output Bit
+// Depth parameter: None if v is not an option. A value outside the tables (a corrupt project, a buggy host) is not
+// used as an index, which would read out of bounds; the render fails on it (#499).
+inline PixelComponentEnum
+outputComponentsOf(int v)
+{
+    return ( 0 <= v && v < static_cast<int>( std::size(gOutputComponentsMap) ) ) ? gOutputComponentsMap[v] : ePixelComponentNone;
+}
+
+inline BitDepthEnum
+outputBitDepthOf(int v)
+{
+    return ( 0 <= v && v < static_cast<int>( std::size(gOutputBitDepthMap) ) ) ? gOutputBitDepthMap[v] : eBitDepthNone;
+}
 
 using namespace OFX;
 
@@ -512,7 +530,7 @@ private:
     // Components is hidden and ignored), else the Output Components parameter
     PixelComponentEnum outputComponentsParamOrSource() const
     {
-        return _isFilterContext ? _srcClipA->getPixelComponents() : gOutputComponentsMap[_outputComponents->getValue()];
+        return _isFilterContext ? _srcClipA->getPixelComponents() : outputComponentsOf(_outputComponents->getValue());
     }
 
     /* internal render function */
@@ -698,11 +716,11 @@ ShufflePlugin::setupAndProcess(ShufflerBase &processor,
     processor.setSrcImg( srcA.get(), srcB.get() );
 
     // in the filter context, the Output components are those of Source (see getClipPreferences())
-    PixelComponentEnum outputComponents = _isFilterContext ? dstComponents : gOutputComponentsMap[_outputComponents->getValueAtTime(time)];
+    PixelComponentEnum outputComponents = _isFilterContext ? dstComponents : outputComponentsOf(_outputComponents->getValueAtTime(time));
     assert(dstComponents == outputComponents);
     BitDepthEnum outputBitDepth = srcBitDepth;
     if (getImageEffectHostDescription()->supportsMultipleClipDepths) {
-        outputBitDepth = gOutputBitDepthMap[_outputBitDepth->getValueAtTime(time)];
+        outputBitDepth = outputBitDepthOf(_outputBitDepth->getValueAtTime(time));
     }
     assert(outputBitDepth == dstBitDepth);
     processor.setValues(outputComponents, outputBitDepth, channelMap);
@@ -771,6 +789,15 @@ ShufflePlugin::render(const RenderArguments &args)
     if ( !_srcClipA || (!_srcClipB && !_isFilterContext) || !_dstClip ) {
         throwSuiteStatusException(kOfxStatFailed);
     }
+    const double time = args.time;
+    // Output Components or Output Bit Depth values that are not options (a corrupt project): fail (#499)
+    if ( (!_isFilterContext && outputComponentsOf(_outputComponents->getValueAtTime(time)) == ePixelComponentNone) ||
+         ( getImageEffectHostDescription()->supportsMultipleClipDepths &&
+           (outputBitDepthOf(_outputBitDepth->getValueAtTime(time)) == eBitDepthNone) ) ) {
+        setPersistentMessage(Message::eMessageError, "", "Unknown output components or bit depth");
+        throwSuiteStatusException(kOfxStatFailed);
+    }
+    clearPersistentMessage(); // the error above, if a previous render posted it
     // instantiate the render code based on the pixel depth of the dst clip
     BitDepthEnum dstBitDepth    = _dstClip->getPixelDepth();
     int dstComponentCount  = _dstClip->getPixelComponentCount();
@@ -784,11 +811,10 @@ ShufflePlugin::render(const RenderArguments &args)
 
     BitDepthEnum srcBitDepth = _srcClipA->getPixelDepth();
 # ifndef NDEBUG
-    const double time = args.time;
     PixelComponentEnum dstComponents  = _dstClip->getPixelComponents();
     if (!_isFilterContext) {
         // in the filter context, the Output components are those of Source (see getClipPreferences())
-        PixelComponentEnum outputComponents = gOutputComponentsMap[_outputComponents->getValueAtTime(time)];
+        PixelComponentEnum outputComponents = outputComponentsOf(_outputComponents->getValueAtTime(time));
         if (dstComponents != outputComponents) {
             setPersistentMessage(Message::eMessageError, "", "Shuffle: OFX Host did not take into account output components");
             throwSuiteStatusException(kOfxStatErrImageFormat);
@@ -797,7 +823,7 @@ ShufflePlugin::render(const RenderArguments &args)
 
     if (getImageEffectHostDescription()->supportsMultipleClipDepths) {
         // get the bitDepth of _dstClip
-        BitDepthEnum outputBitDepth = gOutputBitDepthMap[_outputBitDepth->getValueAtTime(time)];
+        BitDepthEnum outputBitDepth = outputBitDepthOf(_outputBitDepth->getValueAtTime(time));
         if (dstBitDepth != outputBitDepth) {
             setPersistentMessage(Message::eMessageError, "", "Shuffle: OFX Host did not take into account output bit depth");
             throwSuiteStatusException(kOfxStatErrImageFormat);
@@ -847,7 +873,7 @@ ShufflePlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
     // set the components of _dstClip (in the filter context, they are those of Source)
     PixelComponentEnum dstPixelComps = outputComponentsParamOrSource();
 
-    if (!_isFilterContext) {
+    if ( !_isFilterContext && (dstPixelComps != ePixelComponentNone) ) { // None: not an option, the render fails
         clipPreferences.setClipComponents(*_dstClip, dstPixelComps);
     }
 
@@ -857,8 +883,10 @@ ShufflePlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
 
     if (getImageEffectHostDescription()->supportsMultipleClipDepths) {
         // set the bitDepth of _dstClip
-        BitDepthEnum outputBitDepth = gOutputBitDepthMap[_outputBitDepth->getValue()];
-        clipPreferences.setClipBitDepth(*_dstClip, outputBitDepth);
+        BitDepthEnum outputBitDepth = outputBitDepthOf(_outputBitDepth->getValue());
+        if (outputBitDepth != eBitDepthNone) { // else not an option: the render fails
+            clipPreferences.setClipBitDepth(*_dstClip, outputBitDepth);
+        }
     }
 
     PreMultiplicationEnum premult = eImageUnPreMultiplied; // default for Alpha and others

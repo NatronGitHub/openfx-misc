@@ -13,18 +13,21 @@
 # 2*x, and in CImg 4.0.8 'y=0;(y=x*2)+1;y' gives 0 and 'z=(q=x/2)/3;q' gives nan.
 # CImg 4.0.8 has the seven guards (left operand of '+', '-', '*' and '/', right operand of '+',
 # '-' and '*') as 'if (is_scalar(arg1) && code.size()>p3) {' and
-# 'if (!ptr1 && is_scalar(arg2) && code.size()>p3) {'. CImg develop (2f5e7e8 and later) tests
-# is_comp_scalar(arg1) for the left operands of '+', '-' and '*', but still has
-# 'if (code.size()>p3 && is_scalar(arg1)) {' for '/' (harmless there, thanks to a later check) and
-# 'if (!ptr1 && code.size()>p3 && is_scalar(arg2)) {' for the right operands. The patch replaces
-# is_scalar() with is_comp_scalar() in each of these guards that doesn't test it yet, and marks
-# the lines it changed.
+# 'if (!ptr1 && is_scalar(arg2) && code.size()>p3) {'. CImg develop, from 2f5e7e8 until its
+# CImg#508 fix, tested is_comp_scalar(arg1) for the left operands of '+', '-' and '*', but still
+# had 'if (code.size()>p3 && is_scalar(arg1)) {' for '/' (harmless there, thanks to a later check)
+# and 'if (!ptr1 && code.size()>p3 && is_scalar(arg2)) {' for the right operands. The patch
+# replaces is_scalar() with is_comp_scalar() in each of these guards that doesn't test it yet,
+# and marks the lines it changed. CImg develop now (checked at 9cdc771) has the fix, with six
+# guards: '+' and '-' share theirs, and '/' also fuses its right operand, all in the form
+# 'if (code.size()>p3 && is_comp_scalar(arg1)) {' and
+# 'if (!ptr1 && code.size()>p3 && is_comp_scalar(arg2)) {'.
 #
 # Running it again on a patched file does nothing, and so does running it on a CImg.h whose seven
-# guards all test is_comp_scalar() (an upstream fix). The script fails in any other case: not
-# exactly seven guards in one of the known forms (e.g. after a GMICVER bump: then check what
-# upstream changed, and update or remove this patch), or CRLF line endings. Only POSIX sh, awk and
-# wc are used, for Linux, macOS and MSYS2.
+# guards (or develop's six) all test is_comp_scalar() (an upstream fix). The script fails in any
+# other case: not exactly seven guards in one of the known forms, or six fixed ones (e.g. after a
+# GMICVER bump: then check what upstream changed, and update or remove this patch), or CRLF line
+# endings. Only POSIX sh, awk and wc are used, for Linux, macOS and MSYS2.
 set -e
 f="$1"
 
@@ -67,8 +70,12 @@ if awk -v cr="$cr" 'index($0, cr) { found = 1; exit } END { exit !found }' "$f";
 fi
 
 set -- `counts "$f"`
+if [ "$1 $2 $3" = "0 6 0" ]; then
+  echo "$f: the 6 fusion guards of CImg develop test is_comp_scalar(): not patched (fixed upstream, CImg#508)"
+  exit 0
+fi
 [ $(($1 + $2 + $3)) = 7 ] ||
-  fail "expected 7 fusion guards of '+', '-', '*' and '/' in a known form, found $1 unfixed, $2 fixed and $3 patched ones"
+  fail "expected 7 fusion guards of '+', '-', '*' and '/' in a known form (or CImg develop's 6 fixed ones), found $1 unfixed, $2 fixed and $3 patched ones"
 if [ "$1" = 0 ] && [ "$3" -ge 1 ]; then
   echo "$f: already patched (fusion guards, CImg#502)"
   exit 0

@@ -69,6 +69,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //     is now computed in double. The key colour and its Y'PbPr values are clamped to the float range,
 //     and when the product of Key Gain and the key chrominance underflows to 0, its limit is used
 //     (0 / 0 gave NaN). The output for other key colours is unchanged.
+//     A Colorspace, Output Mode or Source Alpha value that is not an option (a corrupt project) fails the
+//     render with an error, instead of calling a NULL conversion function or leaving the RGB output
+//     unwritten (issue #499).
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 2 // Increment this when you have fixed a bug or made it faster.
 
@@ -800,9 +803,23 @@ ChromaKeyerPlugin::setupAndProcess(ChromaKeyerProcessorBase &processor,
     double suppressionAngle = _suppressionAngle->getValueAtTime(time);
     double keyLift = _keyLift->getValueAtTime(time);
     double keyGain = _keyGain->getValueAtTime(time);
-    OutputModeEnum outputMode = (OutputModeEnum)_outputMode->getValueAtTime(time);
-    SourceAlphaEnum sourceAlpha = (SourceAlphaEnum)_sourceAlpha->getValueAtTime(time);
-    YPbPrColorspaceEnum colorspace = (YPbPrColorspaceEnum)_colorspace->getValueAtTime(time);
+    // values that are not options (a corrupt project): casting them would be undefined, no conversion would be
+    // set (Colorspace), and the RGB output would be left unwritten (Output Mode) (#499)
+    const int outputModeI = _outputMode->getValueAtTime(time);
+    const int sourceAlphaI = _sourceAlpha->getValueAtTime(time);
+    const int colorspaceI = _colorspace->getValueAtTime(time);
+    const char *error = (outputModeI < eOutputModeIntermediate || outputModeI > eOutputModeComposite) ? "Unknown output mode" :
+                        (sourceAlphaI < eSourceAlphaIgnore || sourceAlphaI > eSourceAlphaNormal) ? "Unknown source alpha" :
+                        (colorspaceI < eYPbPrColorspaceCcir601 || colorspaceI > eYPbPrColorspaceRec2020) ? "Unknown colorspace" :
+                        nullptr;
+    if (error) {
+        setPersistentMessage(Message::eMessageError, "", error);
+        throwSuiteStatusException(kOfxStatFailed);
+    }
+    clearPersistentMessage(); // the error above, if a previous render posted it
+    const OutputModeEnum outputMode = static_cast<OutputModeEnum>(outputModeI);
+    const SourceAlphaEnum sourceAlpha = static_cast<SourceAlphaEnum>(sourceAlphaI);
+    const YPbPrColorspaceEnum colorspace = static_cast<YPbPrColorspaceEnum>(colorspaceI);
     bool linear = _linear->getValueAtTime(time);
     processor.setValues(keyColorF, colorspace, linear, acceptanceAngle, suppressionAngle, keyLift, keyGain, outputMode, sourceAlpha);
     processor.setDstImg( dst.get() );
@@ -856,7 +873,7 @@ void
 ChromaKeyerPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
 {
     // set the premultiplication of _dstClip
-    OutputModeEnum outputMode = (OutputModeEnum)_outputMode->getValue();
+    const int outputMode = _outputMode->getValue(); // not cast: it may not be an option (the render fails, #499)
 
     switch (outputMode) {
     case eOutputModeIntermediate:

@@ -72,7 +72,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              frame n covers the times n to n+1: Box averages the source frames from the output time to Shutter
 //              (new, default 1) frames after it, Nearest takes the one at the middle of that interval (it was the
 //              nearest frame, half frames rounded up), and None and Linear read its start, also when the input
-//              is reversed; the defaults are Box and Hold (#309). Version 1 is kept, obsolete.
+//              is reversed; the defaults are Box and Hold (#309). Version 1 is kept, obsolete. Versions 2.0 and
+//              1.1: a Filter, Before or After value that is not an option (a corrupt project) fails the render
+//              with an error (#499).
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
@@ -125,6 +127,26 @@ enum FilterEnum
 
 #define kParamFilterDefault eFilterBox // version 2
 #define kParamFilterDefaultV1 eFilterLinear
+
+// The Choice value v as the enum E, whose options are 0 to last, or fallback if v is not one of them (a
+// corrupt project, a buggy host): casting an int outside an enum's range is undefined (#499). If v is not an
+// option, *error is set to message (the render then fails with it); the other actions use fallback, or only
+// compare the value to the options, without a cast (it then matches none).
+template<typename E>
+E
+choiceToEnum(int v,
+             E last,
+             E fallback,
+             const char *message,
+             const char **error)
+{
+    if ( (0 <= v) && ( v <= static_cast<int>(last) ) ) {
+        return static_cast<E>(v);
+    }
+    *error = message;
+
+    return fallback;
+}
 
 // version 2 only (version 1: 1)
 #define kParamShutter "shutter"
@@ -308,6 +330,7 @@ private:
     void updateShutterEnabled();
     double getSourceTime(double time);
     std::optional<double> getSpeedDuration(const OfxRangeD &srcRange);
+    const char* getChoices(double time, FilterEnum *filter, BeforeAfterEnum *before, BeforeAfterEnum *after);
 };
 
 // Box filter: accumulate weight * src into a float buffer that covers the render window.
@@ -597,9 +620,28 @@ RetimePlugin::updateShutterEnabled()
     if (!_shutter) {
         return;
     }
-    const FilterEnum filter = (FilterEnum)_filter->getValue();
+    const int filter = _filter->getValue();
     _shutter->setEnabled( (getContext() != eContextRetimer) &&
                           ( (filter == eFilterBox) || (filter == eFilterNearest) ) );
+}
+
+// The Filter (at the given time), Before and After values, or the default Filter of the version and Original
+// for the ones that are not an option. Returns the error message of the last one that is not, else NULL (the
+// render then fails, #499).
+const char*
+RetimePlugin::getChoices(double time,
+                         FilterEnum *filter,
+                         BeforeAfterEnum *before,
+                         BeforeAfterEnum *after)
+{
+    const char *error = NULL;
+    *filter = choiceToEnum(_filter->getValueAtTime(time), eFilterBox,
+                           (_majorVersion >= kVersionFrameIntervals) ? kParamFilterDefault : kParamFilterDefaultV1,
+                           "Unknown filter", &error);
+    *before = choiceToEnum(_before->getValue(), eBeforeAfterBounce, eBeforeAfterOriginal, "Unknown before mode", &error);
+    *after = choiceToEnum(_after->getValue(), eBeforeAfterBounce, eBeforeAfterOriginal, "Unknown after mode", &error);
+
+    return error;
 }
 
 void
@@ -654,7 +696,9 @@ RetimePlugin::getSourceFrames(double time,
                               FieldEnum fieldToRender,
                               SourceFrames *frames)
 {
-    const FilterEnum filter = (FilterEnum)_filter->getValueAtTime(time);
+    FilterEnum filter;
+    BeforeAfterEnum before, after;
+    (void)getChoices(time, &filter, &before, &after); // the render checks them
     double sourceTime = getSourceTime(time);
     if ( (_majorVersion >= kVersionFrameIntervals) && ( (filter == eFilterNone) || (filter == eFilterLinear) ) ) {
         // version 2: None and Linear read the start of the source interval of the output frame (or field),
@@ -704,8 +748,6 @@ RetimePlugin::getSourceFrames(double time,
          (std::fabs(srcRange.min) < kMaxBeforeAfterFrame) && (std::fabs(srcRange.max) < kMaxBeforeAfterFrame) ) {
         const int first = (int)std::floor(srcRange.min);
         const int last = (int)std::ceil(srcRange.max);
-        const BeforeAfterEnum before = (BeforeAfterEnum)_before->getValue();
-        const BeforeAfterEnum after = (BeforeAfterEnum)_after->getValue();
         fromMode = mapSourceTime(first, last, before, after, &frames->from);
         toMode = mapSourceTime(first, last, before, after, &frames->to);
         for (std::vector<BoxSample>::iterator it = frames->box.begin(); it != frames->box.end(); ++it) {
@@ -950,8 +992,7 @@ void
 RetimePlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
 {
     // a black output outside of the input frame range varies from frame to frame, even with a still input
-    if ( ( (BeforeAfterEnum)_before->getValue() == eBeforeAfterBlack ) ||
-         ( (BeforeAfterEnum)_after->getValue() == eBeforeAfterBlack ) ) {
+    if ( (_before->getValue() == eBeforeAfterBlack) || (_after->getValue() == eBeforeAfterBlack) ) {
         clipPreferences.setOutputFrameVarying(true);
     }
 }
@@ -1126,6 +1167,16 @@ RetimePlugin::render(const RenderArguments &args)
 
     assert( kSupportsMultipleClipPARs   || !_srcClip || !_srcClip->isConnected() || _srcClip->getPixelAspectRatio() == _dstClip->getPixelAspectRatio() );
     assert( kSupportsMultipleClipDepths || !_srcClip || !_srcClip->isConnected() || _srcClip->getPixelDepth()       == _dstClip->getPixelDepth() );
+
+    {
+        FilterEnum filter;
+        BeforeAfterEnum before, after;
+        if ( const char* error = getChoices(time, &filter, &before, &after) ) {
+            setPersistentMessage(Message::eMessageError, "", error);
+            throwSuiteStatusException(kOfxStatFailed);
+        }
+        clearPersistentMessage(); // the error above, if a previous render posted it
+    }
 
     // figure the frames we should be retiming from
     SourceFrames frames;

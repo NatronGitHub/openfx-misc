@@ -67,7 +67,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // History:
 // version 1.0: initial version
 // version 1.1: a NULL Source image (disconnected input; render is called although isIdentity returned true,
-//              e.g. by hostDemo) renders black instead of crashing (SupportExt copyPixels)
+//              e.g. by hostDemo) renders black instead of crashing (SupportExt copyPixels); a Retime Function or
+//              Filter value that is not an option (a corrupt project) fails the render with an error (#499)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -132,6 +133,26 @@ enum FilterEnum
 };
 
 #define kParamFilterDefault eFilterNearest
+
+// The Choice value v as the enum E, whose options are 0 to last, or fallback if v is not one of them (a
+// corrupt project, a buggy host): casting an int outside an enum's range is undefined (#499). If v is not an
+// option, *error is set to message (the render then fails with it); the other actions use fallback, or only
+// compare the value to the options, without a cast (it then matches none).
+template<typename E>
+E
+choiceToEnum(int v,
+             E last,
+             E fallback,
+             const char *message,
+             const char **error)
+{
+    if ( (0 <= v) && ( v <= static_cast<int>(last) ) ) {
+        return static_cast<E>(v);
+    }
+    *error = message;
+
+    return fallback;
+}
 
 class SourceImages
 {
@@ -302,9 +323,7 @@ private:
     bool getIdentityTime(double time, double *identityTime);
     void updateVisibility()
     {
-        RetimeFunctionEnum retimeFunction = (RetimeFunctionEnum)_retimeFunction->getValue();
-
-        _frameRange->setEnabled(retimeFunction == eRetimeFunctionRetimeMap);
+        _frameRange->setEnabled(_retimeFunction->getValue() == eRetimeFunctionRetimeMap);
     }
 };
 
@@ -334,7 +353,7 @@ SlitScanPlugin::getFramesNeededRange(const double time,
 {
     double tmin, tmax;
     bool retimeAbsolute = _retimeAbsolute->getValueAtTime(time);
-    RetimeFunctionEnum retimeFunction = (RetimeFunctionEnum)_retimeFunction->getValueAtTime(time);
+    const int retimeFunction = _retimeFunction->getValueAtTime(time);
 
     if (retimeFunction == eRetimeFunctionRetimeMap) {
         int t1, t2;
@@ -355,7 +374,7 @@ SlitScanPlugin::getFramesNeededRange(const double time,
             tmin += time;
             tmax += time;
         }
-        FilterEnum filter = (FilterEnum)_filter->getValueAtTime(time);
+        const int filter = _filter->getValueAtTime(time);
         if (filter == eFilterNearest) {
             tmin = std::floor(tmin + 0.5);
             tmax = std::floor(tmax + 0.5);
@@ -376,7 +395,7 @@ SlitScanPlugin::getIdentityTime(double time,
                                 double *identityTime)
 {
     double retimeGain = _retimeGain->getValueAtTime(time);
-    RetimeFunctionEnum retimeFunction = (RetimeFunctionEnum)_retimeFunction->getValueAtTime(time);
+    const int retimeFunction = _retimeFunction->getValueAtTime(time);
 
     if ( (retimeFunction == eRetimeFunctionRetimeMap) && !( _retimeMapClip && _retimeMapClip->isConnected() ) ) {
         // no retime map, equivalent to value = 0 everywhere
@@ -390,11 +409,10 @@ SlitScanPlugin::getIdentityTime(double time,
     bool retimeAbsolute = _retimeAbsolute->getValueAtTime(time);
     *identityTime = retimeAbsolute ? retimeOffset : (time + retimeOffset);
     if (*identityTime != (int)*identityTime) {
-        FilterEnum filter = (FilterEnum)_filter->getValueAtTime(time);
-        if (filter == eFilterNearest) {
+        if (_filter->getValueAtTime(time) == eFilterNearest) {
             *identityTime = std::floor(*identityTime + 0.5);
         } else {
-            return false; // result is blended
+            return false; // result is blended (or an unknown Filter, which the render reports)
         }
     }
 
@@ -695,8 +713,16 @@ SlitScanPlugin::setupAndProcess(SlitScanProcessorBase &processor,
     }
 
     double retimeGain = _retimeGain->getValueAtTime(time);
-    RetimeFunctionEnum retimeFunction = (RetimeFunctionEnum)_retimeFunction->getValueAtTime(time);
-    FilterEnum filter = (FilterEnum)_filter->getValueAtTime(time);
+    const char *error = NULL;
+    RetimeFunctionEnum retimeFunction = choiceToEnum(_retimeFunction->getValueAtTime(time), eRetimeFunctionRetimeMap,
+                                                     kParamRetimeFunctionDefault, "Unknown retime function", &error);
+    FilterEnum filter = choiceToEnum(_filter->getValueAtTime(time), eFilterLinear, kParamFilterDefault,
+                                     "Unknown filter", &error);
+    if (error) {
+        setPersistentMessage(Message::eMessageError, "", error);
+        throwSuiteStatusException(kOfxStatFailed);
+    }
+    clearPersistentMessage(); // the error above, if a previous render posted it
     double retimeOffset = _retimeOffset->getValueAtTime(time);
     bool retimeAbsolute = _retimeAbsolute->getValueAtTime(time);
 
