@@ -1373,11 +1373,34 @@ tests=(
     "Shuffle|net.sf.openfx.ShufflePlugin|general|*|mean=0.75,0.5,0.25,1||-i A=solid:0.25,0.5,0.75,1 -i B=solid:0.25,0.5,0.75,1 outputR=8 outputB=6"
     "Shuffle B|net.sf.openfx.ShufflePlugin|general|float|mean=0.75,0.5,0.25,1||-i A=ramp -i B=solid:0.25,0.5,0.75,1 outputR=8 outputB=6"
     "Shuffle RGB|net.sf.openfx.ShufflePlugin|general|*|comps=RGB+mean=0.75,0.5,0.25||--components rgba,rgb,alpha -i A=solid:0.25,0.5,0.75,1 -i B=solid:0.25,0.5,0.75,1 outputR=8 outputB=6 outputComponents=RGB"
-    # ErodeBlur remaps and clamps the values (here only the alpha, the default) even when the blur
+    # ErodeBlur 4 remaps and clamps the values (here only the alpha, the default) even when the blur
     # does nothing (size 0.25: (0.5 - 0.125) / 0.875), and the Blur Alpha Threshold zeroes the alpha
     # even when a box-type filter does not blur (issue #324); with the default (Quasi-Gaussian)
     # filter and a tiny size, the render skips the threshold: an identity.
-    "ErodeBlur small|eu.cimg.ErodeBlur|filter|float|notidentity+mean=0.5,0.5,0.5,0.4286||-i Source=solid:0.5,0.5,0.5,0.5 -i Mask=none size=0.25"
+    "ErodeBlur 4 small|eu.cimg.ErodeBlur|filter|float|notidentity+mean=0.5,0.5,0.5,0.4286||-m 4 -i Source=solid:0.5,0.5,0.5,0.5 -i Mask=none size=0.25"
+    # ErodeBlur 5 (#433): on a uniform image the blur does nothing (the edge pixels are repeated), so
+    # the alpha is remapped by the thresholds of the radius r = sqrt(|size|/PAR * |size|) (PAR 16/15):
+    # defaults (dilate, size 1, r = 0.968): thresholds 0.1192628 - 0.1094728/r and (1+r-r^2)/(1+3r),
+    # 0.1 -> 0.3639; erode, size 3 (r = 2.905), Blur 0.5: 1 - (0.1192628 + 0.1242772/r), moved
+    # halfway to 0.5, and 1 - (0.1192628 - 0.1094728/r), 0.8 -> 0.5253; size 0.25 (r = 0.242,
+    # the low threshold clamped to 0): 0.6 -> 0.4166. Size 0 is an identity.
+    "ErodeBlur defaults|eu.cimg.ErodeBlur|filter|float|notidentity+mean=0.5,0.5,0.5,0.3639+tol=0.001||-i Source=solid:0.5,0.5,0.5,0.1 -i Mask=none"
+    "ErodeBlur size 3 blur 0.5|eu.cimg.ErodeBlur|filter|float|mean=0.5,0.5,0.5,0.5253+tol=0.001||-i Source=solid:0.5,0.5,0.5,0.8 -i Mask=none size=3,3 blur=0.5"
+    "ErodeBlur size 0.25|eu.cimg.ErodeBlur|filter|float|mean=0.5,0.5,0.5,0.4166+tol=0.001||-i Source=solid:0.5,0.5,0.5,0.6 -i Mask=none size=0.25,0.25"
+    "ErodeBlur size 0|eu.cimg.ErodeBlur|filter|float|identity+mean=0.5,0.5,0.5,0.6||-i Source=solid:0.5,0.5,0.5,0.6 -i Mask=none size=0,0"
+    "ErodeBlur tile|eu.cimg.ErodeBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=-2.5,-2.5 blur=0.3 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 100,100,300,250"
+    # The tiles process R, G and B as well: the tile check compares the RGB of the output. Quality
+    # (#490): the reduced blur is the same in a tile (its blocks are aligned on the pixel
+    # coordinates), inside the image, along its right edge and at its bottom right corner (the
+    # windows stay in the project, as the full render), at render scale 1 (factors 3 and 2) and 0.5
+    # (factor 2); the means, strictly between 0 and 1, show that the result is not uniform;
+    # per-axis sizes of different signs (#491)
+    "ErodeBlur tile quality|eu.cimg.ErodeBlur|filter|float|nonconst+tile+mean=0.2478,0.2478,0.2478,0.2478+tol=0.001||-i Source=checker:64 -i Mask=none size=12,8 quality=10 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 101,99,301,251"
+    "ErodeBlur tile quality right edge|eu.cimg.ErodeBlur|filter|float|nonconst+tile+mean=0.2535,0.2535,0.2535,0.2535+tol=0.001||-i Source=checker:64 -i Mask=none size=12,8 quality=10 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 640,200,720,300"
+    "ErodeBlur tile quality bottom right corner|eu.cimg.ErodeBlur|filter|float|nonconst+tile+mean=0.0820,0.0820,0.0820,0.0820+tol=0.001||-i Source=checker:64 -i Mask=none size=12,8 quality=10 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 640,0,720,80"
+    "ErodeBlur tile quality scale 0.5|eu.cimg.ErodeBlur|filter|float|nonconst+tile+mean=0.6620,0.6620,0.6620,0.6620+tol=0.001||-i Source=checker:64 -i Mask=none size=-6,-6 quality=4 --scale 0.5 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 51,49,151,125"
+    "ErodeBlur tile signs differ|eu.cimg.ErodeBlur|filter|float|nonconst+tile||-i Source=checker:16 -i Mask=none size=3,-2 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 100,100,300,250"
+    "ErodeBlur tile scale 0.5|eu.cimg.ErodeBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=1.5,1.5 --scale 0.5 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 50,50,150,125"
     "CImgBlur alpha threshold|net.sf.cimg.CImgBlur|filter|float|notidentity+mean=0.25,0.5,0.75,0||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none alphaThreshold=0.6 filter=2"
     "CImgBlur size 0|net.sf.cimg.CImgBlur|filter|float|identity+mean=0.25,0.5,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none alphaThreshold=0.6"
     # Blur, Laplacian, Sharpen and Soften 5 (#312, #313): the default FIR Gaussian, w(i) = 2^(-(2i/size)^2) for

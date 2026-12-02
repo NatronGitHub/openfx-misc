@@ -235,9 +235,22 @@ def nuke_script(case, result_path):
                     "{%s}" % e for e in image["color"])),
             ]
         else:
-            lines.append("images[%r] = nuke.nodes.Expression(inputs=[c], "
+            source = "c"
+            box = image.get("box")
+            if box and (box[2] > cases.WIDTH or box[3] > cases.HEIGHT):
+                # a box beyond the format: the Expression is computed on a
+                # Constant that covers the box (else the reference repeats
+                # the edge of the format beyond it)
+                lines += [
+                    "nuke.addFormat('%d %d %r nukecompare_box_%s')"
+                    % (box[2], box[3], par, name),
+                    "cbox = nuke.nodes.Constant(format=%r, color=0, "
+                    "first=%d, last=%d)" % ("nukecompare_box_" + name,
+                                            FIRST_FRAME, LAST_FRAME)]
+                source = "cbox"
+            lines.append("images[%r] = nuke.nodes.Expression(inputs=[%s], "
                          "expr0=%r, expr1=%r, expr2=%r, expr3=%r)"
-                         % ((name,) + image["nuke"]))
+                         % ((name, source) + image["nuke"]))
             if image.get("rgb"):
                 # an RGB image: no alpha channel
                 lines.append("images[%r] = nuke.nodes.Remove(inputs=[images[%r]],"

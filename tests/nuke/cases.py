@@ -472,6 +472,9 @@ IMAGES["rect_beyond"] = {
     "py": _rect_beyond,
     "box": (0, 0, 48, 48),
 }
+# The mask, defined from 3, 5 only (ErodeBlur: the alignment of its reduced
+# blur).
+IMAGES["mask_box35"] = dict(IMAGES["mask"], box=(3, 5, WIDTH, HEIGHT))
 # Aa01 on the bottom left quarter only (Roto Clip To).
 IMAGES["Aa01_box"] = dict(IMAGES["Aa01"], box=(0, 0, 16, 16))
 # An element on the left of the image (Mirror).
@@ -2476,17 +2479,162 @@ CASES += [
     # defaults (size 0): ErodeCImg's default is 0 too.
     case("ErodeCImg defaults (Erode (fast): Dilate defaults)", ("Dilate", {}),
          (CIMG + "CImgErode", {}), input="checker", channels="rgba"),
+    # ErodeBlurCImg 5 (#433): a FIR Gaussian blur of width r+max(r,1) per
+    # axis (x: the size divided by the PAR), the edge pixels repeated, then
+    # a remap between thresholds that depend on the geometric mean of the x
+    # and y sizes and on Blur; Size is per axis (#491), and above a blur
+    # width of about Quality pixels the blur is computed on a reduced image
+    # (#490).
     case("Erode (blur) defaults (ErodeBlur)", ("Erode", {}),
          ("eu.cimg.ErodeBlur", {}), input="mask", channels="rgba",
-         tolerance=1e-3),
+         tolerance=1e-4),
     case("Erode (blur) size -3, blur 0.5 (ErodeBlur -3)",
          ("Erode", {"size": -3, "blur": .5}),
-         ("eu.cimg.ErodeBlur", {"size": -3, "blur": .5}), input="mask",
-         channels="rgba", tolerance=1e-3),
+         ("eu.cimg.ErodeBlur", {"size": [-3, -3], "blur": .5}), input="mask",
+         channels="rgba", tolerance=1e-4),
     case("Erode (blur) size 3, blur 0.5", ("Erode", {"size": 3,
                                                      "blur": .5}),
-         ("eu.cimg.ErodeBlur", {"size": 3, "blur": .5}), input="mask",
-         channels="rgba", tolerance=1e-3),
+         ("eu.cimg.ErodeBlur", {"size": [3, 3], "blur": .5}), input="mask",
+         channels="rgba", tolerance=1e-4),
+    case("Erode (blur) size 1.5, blur -0.3 (ErodeBlur 1.5)",
+         ("Erode", {"size": 1.5, "blur": -.3}),
+         ("eu.cimg.ErodeBlur", {"size": [1.5, 1.5], "blur": -.3}), input="mask",
+         channels="rgba", tolerance=1e-4),
+    # sizes below 1 pixel: a partial erosion or dilation of the edge pixels
+    case("Erode (blur) size 0.5, square (ErodeBlur 0.5)",
+         ("Erode", {"size": .5}), ("eu.cimg.ErodeBlur", {"size": [.5, .5]}),
+         input="rect", channels="rgba", tolerance=1e-4),
+    case("Erode (blur) size -0.3, blur 1, square (ErodeBlur -0.3)",
+         ("Erode", {"size": -.3, "blur": 1}),
+         ("eu.cimg.ErodeBlur", {"size": [-.3, -.3], "blur": 1}), input="rect",
+         channels="rgba", tolerance=1e-4),
+    case("Erode (blur) size 2, square (ErodeBlur 2)",
+         ("Erode", {"size": 2}), ("eu.cimg.ErodeBlur", {"size": [2, 2]}),
+         input="rect", channels="rgba", tolerance=1e-4),
+    # the edge pixels are repeated outside the image (the mask is 1 at the
+    # right edge, and constant along y up to the top and bottom edges)
+    case("Erode (blur) size -5, blur 0.25, image edges",
+         ("Erode", {"size": -5, "blur": .25}),
+         ("eu.cimg.ErodeBlur", {"size": [-5, -5], "blur": .25}), input="mask",
+         channels="rgba", tolerance=1e-4),
+    case("Erode (blur) size 5, image edges", ("Erode", {"size": 5}),
+         ("eu.cimg.ErodeBlur", {"size": [5, 5]}), input="mask",
+         channels="rgba", tolerance=1e-4),
+    # The source goes beyond the format (its RoD is 0..48, the square 8..40):
+    # the edge is repeated at the RoD, not at the format; the whole RoD is
+    # compared
+    case("Erode (blur) size -5, blur 0.25, square beyond the image",
+         ("Erode", {"size": -5, "blur": .25}),
+         ("eu.cimg.ErodeBlur", {"size": [-5, -5], "blur": .25}),
+         input="rect_beyond", region=(0, 0, 48, 48), channels="rgba",
+         tolerance=1e-4),
+    # Quality on a source whose RoD starts at 3, 5 (not a multiple of the
+    # reduction factors, 2 at size 12 and 3 at size 20): the blocks of the
+    # reduced blur are aligned on the pixel coordinates, not on the RoD
+    case("Erode (blur) size 12, source at 3,5", ("Erode", {"size": 12}),
+         ("eu.cimg.ErodeBlur", {"size": [12, 12]}), input="mask_box35",
+         channels="rgba", tolerance=1e-4),
+    case("Erode (blur) size -20, source at 3,5", ("Erode", {"size": -20}),
+         ("eu.cimg.ErodeBlur", {"size": [-20, -20]}), input="mask_box35",
+         channels="rgba", tolerance=1e-4),
+    # tiny sizes: the blur of width 1 still moves the edge pixels (only size
+    # 0 is an identity)
+    case("Erode (blur) size 0.05, square", ("Erode", {"size": .05}),
+         ("eu.cimg.ErodeBlur", {"size": [.05, .05]}), input="rect",
+         channels="rgba", tolerance=1e-4),
+    case("Erode (blur) size -0.05, square", ("Erode", {"size": -.05}),
+         ("eu.cimg.ErodeBlur", {"size": [-.05, -.05]}), input="rect",
+         channels="rgba", tolerance=1e-4),
+    # just above a radius of 1 (the geometric mean of 1.2/PAR and 1.2): the
+    # other branch of the thresholds
+    case("Erode (blur) size 1.2, square", ("Erode", {"size": 1.2}),
+         ("eu.cimg.ErodeBlur", {"size": [1.2, 1.2]}), input="rect",
+         channels="rgba", tolerance=1e-4),
+    # Blur 3: the far threshold stops at 1 (dilation) or 0 (erosion), so the
+    # inside or the background of the mask stays 1 or 0
+    case("Erode (blur) size 3, blur 3", ("Erode", {"size": 3, "blur": 3}),
+         ("eu.cimg.ErodeBlur", {"size": [3, 3], "blur": 3}), input="mask",
+         channels="rgba", tolerance=1e-4),
+    case("Erode (blur) size -3, blur 3", ("Erode", {"size": -3, "blur": 3}),
+         ("eu.cimg.ErodeBlur", {"size": [-3, -3], "blur": 3}), input="mask",
+         channels="rgba", tolerance=1e-4),
+    # a negative Blur past the crossing of the thresholds: a step at the
+    # first threshold (the erosion removes the whole mask)
+    case("Erode (blur) size 7, blur -0.5", ("Erode", {"size": 7,
+                                                      "blur": -.5}),
+         ("eu.cimg.ErodeBlur", {"size": [7, 7], "blur": -.5}), input="mask",
+         channels="rgba", tolerance=1e-4),
+    case("Erode (blur) size -7, blur -0.5", ("Erode", {"size": -7,
+                                                       "blur": -.5}),
+         ("eu.cimg.ErodeBlur", {"size": [-7, -7], "blur": -.5}), input="mask",
+         channels="rgba", tolerance=1e-4),
+    # Quality (#490): blur widths above about Quality pixels (default 15),
+    # at sizes 8 (x: 15 pixels wide, not reduced; y: 16), 12 and 20
+    case("Erode (blur) size 8, Quality 15", ("Erode", {"size": 8}),
+         ("eu.cimg.ErodeBlur", {"size": [8, 8]}), input="mask",
+         channels="rgba", tolerance=1e-4),
+    case("Erode (blur) size 12, Quality 15", ("Erode", {"size": 12}),
+         ("eu.cimg.ErodeBlur", {"size": [12, 12]}), input="mask",
+         channels="rgba", tolerance=1e-4),
+    case("Erode (blur) size 20, Quality 15", ("Erode", {"size": 20}),
+         ("eu.cimg.ErodeBlur", {"size": [20, 20]}), input="mask",
+         channels="rgba", tolerance=1e-4),
+    case("Erode (blur) size 8, Quality 15, square", ("Erode", {"size": 8}),
+         ("eu.cimg.ErodeBlur", {"size": [8, 8]}), input="rect",
+         channels="rgba", tolerance=1e-4),
+    case("Erode (blur) size -12, blur 0.5, Quality 15",
+         ("Erode", {"size": -12, "blur": .5}),
+         ("eu.cimg.ErodeBlur", {"size": [-12, -12], "blur": .5}),
+         input="mask", channels="rgba", tolerance=1e-4),
+    case("Erode (blur) size -20, square", ("Erode", {"size": -20}),
+         ("eu.cimg.ErodeBlur", {"size": [-20, -20]}), input="rect",
+         channels="rgba", tolerance=1e-4),
+    case("Erode (blur) size 4, Quality 5", ("Erode", {"size": 4,
+                                                      "quality": 5}),
+         ("eu.cimg.ErodeBlur", {"size": [4, 4], "quality": 5}),
+         input="mask", channels="rgba", tolerance=1e-4),
+    case("Erode (blur) size -6, blur 0.3, Quality 4, square",
+         ("Erode", {"size": -6, "blur": .3, "quality": 4}),
+         ("eu.cimg.ErodeBlur", {"size": [-6, -6], "blur": .3,
+                                "quality": 4}),
+         input="rect", channels="rgba", tolerance=1e-4),
+    # per-axis sizes (#491); with different signs, only the larger size (in
+    # pixels: x is divided by the PAR) is applied
+    case("Erode (blur) size 3,1, square", ("Erode", {"size": [3, 1]}),
+         ("eu.cimg.ErodeBlur", {"size": [3, 1]}), input="rect",
+         channels="rgba", tolerance=1e-4),
+    case("Erode (blur) size -1,-3, square", ("Erode", {"size": [-1, -3]}),
+         ("eu.cimg.ErodeBlur", {"size": [-1, -3]}), input="rect",
+         channels="rgba", tolerance=1e-4),
+    case("Erode (blur) size 0,4", ("Erode", {"size": [0, 4]}),
+         ("eu.cimg.ErodeBlur", {"size": [0, 4]}), input="mask",
+         channels="rgba", tolerance=1e-4),
+    case("Erode (blur) size -2,1, square", ("Erode", {"size": [-2, 1]}),
+         ("eu.cimg.ErodeBlur", {"size": [-2, 1]}), input="rect",
+         channels="rgba", tolerance=1e-4),
+    case("Erode (blur) size 2,-3, blur 0.5, square",
+         ("Erode", {"size": [2, -3], "blur": .5}),
+         ("eu.cimg.ErodeBlur", {"size": [2, -3], "blur": .5}), input="rect",
+         channels="rgba", tolerance=1e-4),
+    case("Erode (blur) size 4,-0.5, square", ("Erode", {"size": [4, -.5]}),
+         ("eu.cimg.ErodeBlur", {"size": [4, -.5]}), input="rect",
+         channels="rgba", tolerance=1e-4),
+    case("Erode (blur) size -3,3, square (y is larger in pixels)",
+         ("Erode", {"size": [-3, 3]}),
+         ("eu.cimg.ErodeBlur", {"size": [-3, 3]}), input="rect",
+         channels="rgba", tolerance=1e-4),
+    case("Erode (blur) size 12,-2, square", ("Erode", {"size": [12, -2]}),
+         ("eu.cimg.ErodeBlur", {"size": [12, -2]}), input="rect",
+         channels="rgba", tolerance=1e-4),
+    case("Erode (blur) size 0 (ErodeBlur 0: no change)",
+         ("Erode", {"size": 0, "blur": 1}),
+         ("eu.cimg.ErodeBlur", {"size": [0, 0], "blur": 1}), input="mask",
+         channels="rgba"),
+    # version 4: a triangle filter of width 2*|size|, other thresholds,
+    # black outside the image
+    case("Erode (blur) defaults (ErodeBlur 4)", ("Erode", {}),
+         ("eu.cimg.ErodeBlur", {}), input="mask", channels="rgba",
+         tolerance=1e-4, major=4),
     # MedianCImg 3: the size is a radius per axis, rounded half up, default
     # 3 (a 7x7 box), with the edge pixels repeated, as in the reference.
     case("Median defaults (MedianCImg defaults)", ("Median", {}),
@@ -3196,17 +3344,15 @@ KNOWN = {
         # extra pixel (Rectangle), and Quadratic by default
         "Radial 2 area 100,100-600,476 softness 1", "Radial 2 softness 0.3, plinear",
         "Rectangle 2 softness 40"],
-    # ErodeBlurCImg blurs with a triangle filter and remaps with other
-    # thresholds than the reference.
-    433: [
-        "Erode (blur) defaults (ErodeBlur)",
-        "Erode (blur) size -3, blur 0.5 (ErodeBlur -3)",
-        "Erode (blur) size 3, blur 0.5"],
     # Without a blur, the ordinary filter differs slightly (sub-pixel
     # rounding?)
     467: [
         "IDistort uv = rgb, blur = blue, blur scale 4, transposed, full frame"],
     DOCUMENTED: [
+        # ErodeBlurCImg 4 (obsolete) blurs with a triangle filter, remaps
+        # with other thresholds, and is black outside the image (version 5:
+        # as the reference)
+        "Erode (blur) defaults (ErodeBlur 4)",
         # version 1 maps two pins with a similarity of canonical coordinates
         # (version 2: of the pixel grid, as the reference)
         "CornerPin 1 two pins rotate 90 impulse (canonical similarity)",
@@ -3293,6 +3439,5 @@ ISSUES = {
     318: 'Documented differences (intentional, or from OFX)',
     319: 'AppendClip: first output frame, fade curve, cross-dissolve',
     320: 'TimeDissolve: the dissolve starts before the In frame',
-    433: 'ErodeBlurCImg: output differs from the reference blur-base...',
     467: 'IDistort, STMap: unblurred filter differs slightly from the ...',
 }
