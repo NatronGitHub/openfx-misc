@@ -1652,6 +1652,19 @@ tests=(
     # Version 1 on the negative colour (-0.1, -0.2, -0.3) (saturation -2, brightness -0.1) within the
     # extended ranges: hue rotation 30 clamps the saturation to 0, and the brightness stays -0.1 (grey)
     "HSVTool 1 negative colour, hue rotation|net.sf.openfx.HSVToolPlugin|filter|float|notidentity+mean=-0.1,-0.1,-0.1,1||-m 1 -i Source=solid:-0.1,-0.2,-0.3,1 -i Mask=none outputAlpha=0 clampBlack=0 saturationRange=-3,1 brightnessRange=-1,1 hueRotation=30"
+    # Hue, Saturation and Brightness Masks (issue #293): the Source alpha 0.5 halves the coefficient. Hue
+    # Mask: the hue rotation 90 becomes 45 (hue 255) and the output alpha (Hue) is 0.5. Inverted, on R
+    # (0.25): 1 - 0.25 = 0.75, rotation 67.5 (hue 277.5), alpha 0.75 (not inverted, 0.25 would give hue
+    # 232.5). Saturation Mask with Output Alpha = Hue: the saturation coefficient does not weight the
+    # adjustments (rotation 90, hue 300), alpha 1. Brightness Mask, Output Alpha = Brightness, Set
+    # Brightness 0.5: brightness 0.75 + 0.5 * (0.5 - 0.75) = 0.625, alpha 0.5. Version 1 has no masks.
+    "HSVTool hue mask|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.375,0.25,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none hueRotation=90 hueMask=4"
+    "HSVTool hue mask inverted|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.5625,0.25,0.75,0.75||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none hueRotation=90 hueMask=1 hueMaskInvert=1"
+    # The output alpha of byte images is rounded: the inverted alpha mask 1 - 128/255 = 127/255 is written as
+    # 127 (truncated, 255 * a = 126.99998 gave 126); no adjustment, the colours are copied
+    "HSVTool output alpha rounding|net.sf.openfx.HSVToolPlugin|filter|byte|mean=0.25098,0.50196,0.74902,0.49804+tol=0.002||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none hueMask=4 hueMaskInvert=1"
+    "HSVTool saturation mask, output hue|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.75,0.25,0.75,1||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none hueRotation=90 saturationMask=4"
+    "HSVTool brightness mask, output brightness|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.20833,0.41667,0.625,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none outputAlpha=3 setBrightness=1 brightnessAdjustment=0.5 brightnessMask=4"
     # DenoiseSharpen, RGB color model, R unchecked: B is denoised (issue #323)
     "DenoiseSharpen B, not R|net.sf.openfx.DenoiseSharpen|filter|float|notidentity+changed:Source||--frames 0 -i Source=file:convsrc.pfm -i Mask=none analysisLock=1 colorModel=3 NatronOfxParamProcessR=0 crbbNoiseLevelHigh=0.02"
     # ImageStatistics: the analysis buttons (pressed with -s, instanceChanged with

@@ -995,6 +995,86 @@ CASES += [
                                         saturationRange=[-1., 1.],
                                         hueRotation=30.)),
          input="negative", tolerance=1e-5),
+    # Hue, Saturation and Brightness Masks (#293): a channel of the input
+    # (here R, G or B of the hues image, from about -0.5 to 1.5, not
+    # clamped) multiplies the coefficient, for the weight of the adjustments
+    # and for the output alpha; the unmasked ranges still select the pixels.
+    case("HSVTool hue rotation 90, hue mask red",
+         ("HSVTool", {"huerotation": 90., "HMask": "rgba.red"}),
+         (ofx_id("HSVToolPlugin"), {"hueRotation": 90., "hueMask": "R"}),
+         input="hues", channels="rgba", tolerance=1e-4),
+    # The saturation coefficient does not weight the adjustments with Output
+    # Alpha = Hue: a masked coefficient of 0 or less does not unselect the
+    # pixel.
+    case("HSVTool hue rotation 90, saturation mask red",
+         ("HSVTool", {"huerotation": 90., "SMask": "rgba.red"}),
+         (ofx_id("HSVToolPlugin"), {"hueRotation": 90.,
+                                    "saturationMask": "R"}),
+         input="hues", channels="rgba", tolerance=1e-4),
+    case("HSVTool saturation -0.3, saturation mask green inverted, output "
+         "saturation",
+         ("HSVTool", {"saturation": -.3, "SMask": "rgba.green",
+                      "invert_sat_mask": True, "Conversion": "saturation"}),
+         (ofx_id("HSVToolPlugin"), {"saturationAdjustment": -.3,
+                                    "saturationMask": "G",
+                                    "saturationMaskInvert": 1,
+                                    "outputAlpha": 2}),
+         input="hues", channels="rgba", tolerance=1e-4),
+    case("HSVTool brightness 0.3, brightness mask blue, hue mask red "
+         "inverted, output min(all)",
+         ("HSVTool", {"brightness": .3, "BMask": "rgba.blue",
+                      "HMask": "rgba.red", "invert_hue_mask": True,
+                      "Conversion": "all"}),
+         (ofx_id("HSVToolPlugin"), {"brightnessAdjustment": .3,
+                                    "brightnessMask": "B",
+                                    "hueMask": "R", "hueMaskInvert": 1,
+                                    "outputAlpha": 7}),
+         input="hues", channels="rgba", tolerance=1e-4),
+    case("HSVTool hue range 40-80, rotation 60, force saturation and "
+         "brightness, all masks, output min(hue,saturation)",
+         ("HSVTool", dict(HSV_ALL_RANGES, Conversion="min(hue,sat)",
+                          HMask="rgba.green", SMask="rgba.blue",
+                          BMask="rgba.red")),
+         (ofx_id("HSVToolPlugin"), dict(OFX_HSV_ALL_RANGES, outputAlpha=4,
+                                        hueMask="G", saturationMask="B",
+                                        brightnessMask="R")),
+         input="hues", channels="rgba", tolerance=1e-4),
+    # An alpha mask on the premultiplied ramp (alpha from 0 to 1): the
+    # reference has no unpremultiply, so Premultiply is off here, and the
+    # mask is the alpha as it is. Output Alpha = Source keeps the alpha and
+    # still weights by the masked hue coefficient.
+    case("HSVTool premult input, hue rotation 90, hue mask alpha",
+         ("HSVTool", {"huerotation": 90., "HMask": "rgba.alpha"}),
+         (ofx_id("HSVToolPlugin"), {"hueRotation": 90., "hueMask": "A",
+                                    "premult": 0}),
+         input="premult", channels="rgba", tolerance=1e-4),
+    case("HSVTool premult input, hue rotation 90, hue mask alpha inverted, "
+         "output source",
+         ("HSVTool", {"huerotation": 90., "HMask": "rgba.alpha",
+                      "invert_hue_mask": True, "output": "none"}),
+         (ofx_id("HSVToolPlugin"), {"hueRotation": 90., "hueMask": "A",
+                                    "hueMaskInvert": 1, "outputAlpha": 0,
+                                    "premult": 0}),
+         input="premult", channels="rgba", tolerance=1e-4),
+    case("HSVTool premult input, saturation -0.3, saturation mask alpha, "
+         "output saturation",
+         ("HSVTool", {"saturation": -.3, "SMask": "rgba.alpha",
+                      "Conversion": "saturation"}),
+         (ofx_id("HSVToolPlugin"), {"saturationAdjustment": -.3,
+                                    "saturationMask": "A", "outputAlpha": 2,
+                                    "premult": 0}),
+         input="premult", channels="rgba", tolerance=1e-4),
+    # A mask of 0 (the inverted opaque alpha) on a negative colour that the
+    # ranges select: the saturation and brightness are still clamped to 0
+    # (black), as without the mask.
+    case("HSVTool negative colour, ranges include it, hue rotation 30, hue "
+         "mask alpha inverted",
+         ("HSVTool", dict(HSV_NEGATIVE_RANGES, huerotation=30.,
+                          HMask="rgba.alpha", invert_hue_mask=True)),
+         (ofx_id("HSVToolPlugin"), dict(OFX_HSV_NEGATIVE_RANGES,
+                                        hueRotation=30., hueMask="A",
+                                        hueMaskInvert=1)),
+         input="negative", tolerance=1e-5),
     # TODO: hue-keyer issue (not filed yet) - add the hue range 0-40 with
     # rolloff 30 (no wrap below 0 degrees) and the inverted hue range 350-20,
     # which differ, with known=<issue>.
