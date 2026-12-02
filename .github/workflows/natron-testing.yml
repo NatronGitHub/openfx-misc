@@ -1,48 +1,67 @@
 name: Natron testing bundles
 
-# Publishes the testing bundles of Natron's CI (README.md's "Natron's testing bundles"): the assets
-# openfx-misc-build-ubuntu_24-testing.zip and openfx-misc-build-windows_ucrt64-testing.zip of the
-# natron_testing release (a prerelease), which NatronGitHub/Natron's CI unzips into its plug-in
-# directory, as openfx-io's.
+# Publishes the testing bundles of Natron's CI (README.md's "Natron's testing bundles"), the assets
+# of the natron_testing release (a prerelease), which NatronGitHub/Natron's CI unzips into its
+# plug-in directory, as openfx-io's:
+#   openfx-misc-build-rocky9-testing.zip               Linux, built as the binary release (Rocky
+#                                                      Linux 9, gcc-toolset-14): ci.yml
+#   openfx-misc-build-windows_ucrt64-testing.zip       Windows, MSYS2 UCRT64: ci.yml
+#   openfx-misc-build-windows_msvc_x64-testing.zip     Windows, MSVC x64: nightly.yml (weekly)
+#   openfx-misc-build-windows_msvc_arm64x-testing.zip  Windows on Arm, MSVC Arm64X: nightly.yml
+# The asset openfx-misc-build-ubuntu_24-testing.zip, which ci.yml's Ubuntu job used to make, stays
+# as it is (frozen, never deleted) until Natron's CI has switched to rocky9 (NatronGitHub/Natron
+# issue 2223).
 #
-# No build here: ci.yml's Linux and Windows jobs upload the bundles they have just tested, as the
-# artifacts openfx-misc-build-<platform>-testing, on master only (pushes and manual runs; never
-# for pull requests). This workflow runs when such a ci.yml run completes (workflow_run), and
-# publishes the artifacts that the run has (a job that failed uploads none: its asset is kept).
-# A manual run ("Run workflow", on master only) publishes the artifacts of the "run_id" input, or
-# of the latest ci.yml run of master that has them (they are kept 7 days: after that, run ci.yml
-# on master first). See .github/tools/publish-natron-testing.sh.
+# No build here: the jobs that build them upload the bundles they have just tested, as the
+# artifacts openfx-misc-build-<platform>-testing, on master only: ci.yml on pushes and manual runs,
+# nightly.yml on its scheduled and manual runs (never for pull requests). This workflow runs when
+# such a run completes (workflow_run), and publishes the artifacts that the run has (a job that
+# failed uploads none: its asset is kept). A manual run ("Run workflow", on master only) publishes
+# the artifacts of the "run_id" input, or of the latest ci.yml run and the latest nightly.yml run
+# of master that have them (they are kept 7 days: after that, run ci.yml or nightly.yml on master
+# first). See .github/tools/publish-natron-testing.sh.
 #
 # workflow_run runs this file from the default branch, with the write token. The trigger alone
 # does not prove where a run comes from (its branch filter matches a fork's master too): the job
 # condition below, then publish-natron-testing.sh, which reads the run from the API, check that it
-# is a ci.yml run of this repository's master (a push or a manual run), never a pull request or a
-# fork's. Skipped runs (conclusion "skipped") are not published.
+# is a ci.yml or nightly.yml run of this repository's master (ci.yml: a push or a manual run;
+# nightly.yml: a scheduled or a manual run), never a pull request or a fork's. Skipped runs
+# (conclusion "skipped") are not published.
 #
-# Publishing waits for the whole ci.yml run, macOS and the Arm64X build included (about 25
-# minutes after the push). The two assets may come from different commits: a job that failed
-# keeps its asset from an earlier run.
+# Publishing waits for the whole run (ci.yml: about 25 minutes after the push, macOS and the
+# Arm64X build included). The assets may come from different commits: a job that failed keeps its
+# asset from an earlier run, and the MSVC ones are weekly.
+#
+# Pinned or rolling (the weekly rules of https://github.com/NatronGitHub/Natron/issues/2156: only a
+# fully pinned job may skip a build whose build key is unchanged): the publish job builds nothing
+# (it zips and uploads the artifacts of another run), and runs after every run that publishes.
 on:
   workflow_run:
-    workflows: [Continuous Integration tests]
+    workflows: [Continuous Integration tests, Weekly extra builds]
     types: [completed]
     branches: [master]
   workflow_dispatch:
     inputs:
       run_id:
-        description: 'ci.yml run of master to publish (empty: the latest one with testing artifacts)'
+        description: 'ci.yml or nightly.yml run of master to publish (empty: the latest one of each with testing artifacts)'
         required: false
         default: ''
 
 permissions:
   contents: read
 
-# one publication at a time, in order (a pending run is replaced by a newer one)
+# one publication at a time per source workflow, in order (a pending run is replaced by a newer
+# one of the same source): ci.yml and nightly.yml publish different assets, so a ci.yml run never
+# cancels a pending nightly.yml publication, nor the reverse. Manual runs have their own group.
+# The group is evaluated before the job's condition: it also names the repository of the run, so
+# that a fork's run (e.g. a pull request from a fork's master, which the job then skips) never
+# cancels a pending publication of this repository's.
 concurrency:
-  group: ${{ github.workflow }}
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_repository.full_name || github.repository }}-${{ github.event.workflow_run.path || 'manual' }}
   cancel-in-progress: false
 
 jobs:
+  # Rolling: no build (publishes the artifacts of another run)
   publish:
     name: Publish the natron_testing assets
     if: >-
@@ -52,12 +71,15 @@ jobs:
       github.event.workflow_run.head_branch == 'master' &&
       github.event.workflow_run.conclusion != 'skipped' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')))
+      ((github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')) ||
+      (github.event.workflow_run.path == '.github/workflows/nightly.yml' &&
+      (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch')))))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write # the natron_testing release and its assets
-      actions: read # the artifacts of the ci.yml run
+      actions: read # the artifacts of the ci.yml or nightly.yml run
     steps:
       - name: Checkout (the script)
         # pinned by SHA (this job has a write token), as in release.yml

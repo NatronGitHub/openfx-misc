@@ -7,8 +7,11 @@ name: Continuous Integration tests
 # (.github/tools/rendertest.sh, with openfx's hostDemo,
 # built with -DOFX_BUILD_HOSTDEMO=ON) and a smoke test that renders every plug-in
 # (.github/tools/smoketest.sh), then again in an OFX 1.4 host (smoketest.sh
-# --ofx14) and in an OFX 1.1 host (--ofx11); nightly.yml runs the first two on macOS too. Windows renders
-# the FFT convolution test only (a pocketfft deadlock at plug-in unload, openfx-gmic#94).
+# --ofx14) and in an OFX 1.1 host (--ofx11); nightly.yml runs the first two on macOS too. Windows
+# renders only the FFT convolution test (a pocketfft deadlock at plug-in unload, openfx-gmic#94)
+# and the OpenGL renders (WGL on Mesa llvmpipe); smoketest.sh runs on Linux and macOS only (#479).
+# Linux also gets a Rocky Linux 9 build (build_linux_rocky9), as the binary release's: the
+# testing bundles of Natron's CI (below), with load, unload, bundle (EL9 baseline) and smoke tests.
 # macOS runs only after Linux and Windows pass, and is informative: a red or missing
 # macOS check does not block merging (macOS arm64 runners are scarce).
 # Windows on Arm: an MSVC Arm64X build (build_windows_msvc_arm64x), as the weekly Windows builds.
@@ -26,10 +29,17 @@ name: Continuous Integration tests
 # cancelled, except for tags. Jobs time out.
 #
 # Natron's testing bundles (README.md's "Natron's testing bundles"): on master (pushes, and manual
-# runs on master), the Linux and Windows jobs also upload the bundles that Natron's CI tests with,
-# as the artifacts openfx-misc-build-ubuntu_24-testing and openfx-misc-build-windows_ucrt64-testing
-# (kept 7 days). natron-testing.yml then publishes them as the assets of the natron_testing
-# release. No extra build: they are the bundles that the job has just tested.
+# runs on master), the Rocky Linux 9 and MSYS2 UCRT64 jobs also upload the bundles that Natron's CI
+# tests with, as the artifacts openfx-misc-build-rocky9-testing and
+# openfx-misc-build-windows_ucrt64-testing (kept 7 days). natron-testing.yml then publishes them as
+# the assets of the natron_testing release (the MSVC ones come from nightly.yml). No extra build:
+# they are the bundles that the job has just tested. The Ubuntu job no longer makes any: the
+# ubuntu_24 asset stays as it is until Natron's CI uses rocky9 (NatronGitHub/Natron#2223).
+#
+# Pinned or rolling (the weekly rules of https://github.com/NatronGitHub/Natron/issues/2156): only a
+# fully pinned job (a pinned container or SDK, and pinned sources) may skip a build whose build key
+# is unchanged. No job here is: each installs a toolchain or packages at run time (or builds
+# nothing), so it always runs. Each job says why in its "Rolling:" comment.
 on:
   push:
     branches: [master, 'RB-*']
@@ -101,6 +111,7 @@ defaults:
     shell: bash -eo pipefail {0}
 
 jobs:
+  # Rolling: MacPorts (setup-macports) and the runner's Xcode
   build_macos:
     name: Build macOS 15 (arm64)
     # macOS arm64 runners are scarce: start only once Linux and Windows have
@@ -180,11 +191,14 @@ jobs:
           name: openfx-misc-build-macos-release
           path: Bundle
 
+  # Rolling: apt-get on the ubuntu-24.04 image
   build_linux:
     name: Build Ubuntu 24.04
     # no CI on draft pull requests (see the header)
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    timeout-minutes: 20
+    # a run takes 13 to 19 minutes (build about 9, render test 5 to 6, smoke tests 2 to 3, plus the
+    # setup); 30, as the UCRT64 job, so that a slow runner setup doesn't cancel it mid-test
+    timeout-minutes: 30
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout branch
@@ -264,26 +278,6 @@ jobs:
         # one view; issue #66).
         timeout-minutes: 10
         run: .github/tools/smoketest.sh --quick --ofx11 install
-      - name: Natron's testing bundles
-        if: env.NATRON_TESTING == 'true'
-        # Misc, CImg and Shadertoy at the root, as Natron unzips them, and openfx-misc-testing/
-        # (README.txt and the licenses): README.md's "Natron's testing bundles". The artifact
-        # name says ubuntu_24: fail if the runner image is another Ubuntu.
-        run: |
-          # shellcheck source=/dev/null
-          . /etc/os-release
-          [ "$ID" = ubuntu ] && [ "$VERSION_ID" = 24.04 ] || { echo "::error::not Ubuntu 24.04: $PRETTY_NAME"; exit 1; }
-          .github/tools/package-release.sh --natron-testing --platform linux-x86_64 --out NatronTesting \
-              --full install/OFX/Plugins --shadertoy-gl install/OFX/Plugins
-      - name: Upload Natron's testing bundles
-        if: env.NATRON_TESTING == 'true'
-        uses: actions/upload-artifact@v6
-        with:
-          # natron-testing.yml publishes it as openfx-misc-build-ubuntu_24-testing.zip
-          name: openfx-misc-build-ubuntu_24-testing
-          path: NatronTesting
-          if-no-files-found: error
-          retention-days: 7
       - name: Collect bundles
         if: env.UPLOAD_ARTIFACTS == 'true'
         # Not Test: it is installed (BUILD_TESTING=ON) for the load test, but it is for
@@ -298,6 +292,97 @@ jobs:
           name: openfx-misc-build-ubuntu_24-release
           path: Bundle
 
+  # Natron's testing bundles for Linux (README.md's "Natron's testing bundles"), built as the Linux
+  # binary release (release.yml's build_linux): in the same digest-pinned rockylinux/rockylinux:9
+  # container, with gcc-toolset-14 and the same packages (.github/tools/rocky9-setup.sh), so that
+  # they load on the systems Natron 2.6 supports (EL9, glibc 2.34) and bundle none of the system
+  # libraries (glibc, libstdc++, libgcc_s, libgomp, libGL): openfx's linuxCheckBundle.sh checks
+  # them against its EL9 baseline, with the symbol-version limits that the Ubuntu job turns off.
+  # Shadertoy is OpenGL only (no OSMesa, as in every testing bundle). Every change builds and tests
+  # them (a PR that breaks this build fails before it is merged); on master they are uploaded as
+  # the artifact openfx-misc-build-rocky9-testing, which natron-testing.yml publishes.
+  # Rolling: dnf (rocky9-setup.sh) in the digest-pinned container
+  build_linux_rocky9:
+    name: Build Rocky Linux 9 (Natron testing bundles)
+    # no CI on draft pull requests (see the header)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    timeout-minutes: 40
+    runs-on: ubuntu-24.04
+    # the container of release.yml's build_linux, by digest (the step "Same container as
+    # release.yml" checks that they match)
+    container: rockylinux/rockylinux:9@sha256:bb5755f96bec05ff26165e779ec843d7167544be9e50770508f307019a6d05c4
+    steps:
+      - name: Install git
+        # before the checkout (else actions/checkout downloads the sources without the submodules)
+        run: dnf -y -q install git
+      - name: Checkout branch
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Same container as release.yml
+        # the digest of each file's own "container:" line, which both must have, and the same
+        run: |
+          digest() {
+            # (|| true: no digest reaches the error below, instead of stopping the step silently)
+            { grep -E '^ *container: ' "$1" | grep -Eo 'rockylinux/rockylinux:9@sha256:[0-9a-f]{64}' | sort -u; } || true
+          }
+          ci=$(digest .github/workflows/ci.yml)
+          release=$(digest .github/workflows/release.yml)
+          echo "ci.yml: ${ci:-(none)}"
+          echo "release.yml: ${release:-(none)}"
+          if [ -z "$ci" ] || [ -z "$release" ] || [ "$(printf '%s\n' "$ci" | wc -l)" -ne 1 ] || [ "$ci" != "$release" ]; then
+            echo "::error::ci.yml and release.yml must pin one and the same rockylinux:9 image by digest"
+            exit 1
+          fi
+      - name: Install Rocky Linux packages
+        # release.yml's (.github/tools/rocky9-setup.sh), and the OpenGL headers (no OSMesa here)
+        run: |
+          .github/tools/rocky9-setup.sh base
+          .github/tools/rocky9-setup.sh gl
+      - name: Show tools
+        run: |
+          g++ --version | head -1
+          cmake --version | head -1
+      - name: Build (release)
+        # deployed, as release.yml; hostDemo for the smoke test (not packaged)
+        run: |
+          cmake -S . -B build -G Ninja $CMAKE_OPTIONS -DOFX_DEPLOY_BUNDLES=ON -DOFX_BUILD_HOSTDEMO=ON
+          cmake --build build
+          cmake --install build --prefix "$PWD/install"
+      - name: Check bundles (linuxCheckBundle.sh, EL9 baseline)
+        # as release.yml: no bundled system library, symbol versions no newer than Rocky 9's
+        # runtime (glibc 2.34, GCC 11), no GLIBC_PRIVATE, GLIBC_ABI_* or DT_RELR
+        run: |
+          check=$(sed -n 's/^OFX_LINUX_CHECK_BUNDLE:[A-Z]*=//p' build/CMakeCache.txt)
+          "$check" install/OFX/Plugins
+      - name: Load test
+        run: .github/tools/loadtest.sh install
+      - name: Unload test
+        run: .github/tools/unloadtest.sh install
+      - name: Smoke test (hostDemo, all plug-ins)
+        # on the CPU (the container has no OpenGL driver: the OpenGL-only plug-ins are described
+        # only); the Ubuntu job also renders with OpenGL, and runs the render tests
+        timeout-minutes: 15
+        run: .github/tools/smoketest.sh --quick install
+      - name: Natron's testing bundles
+        if: env.NATRON_TESTING == 'true'
+        # Misc, CImg and Shadertoy at the root, as Natron unzips them, and openfx-misc-testing/
+        # (README.txt and the licenses): README.md's "Natron's testing bundles"
+        run: |
+          .github/tools/package-release.sh --natron-testing --platform linux-x86_64 --out NatronTesting \
+              --full install/OFX/Plugins --shadertoy-gl install/OFX/Plugins
+      - name: Upload Natron's testing bundles
+        if: env.NATRON_TESTING == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          # natron-testing.yml publishes it as openfx-misc-build-rocky9-testing.zip
+          name: openfx-misc-build-rocky9-testing
+          path: NatronTesting
+          if-no-files-found: error
+          retention-days: 7
+
+  # Rolling: MSYS2 packages (pacman, through setup-msys2)
   build_windows:
     name: Build Windows (MSYS2 UCRT64)
     # no CI on draft pull requests (see the header)
@@ -314,8 +399,9 @@ jobs:
       # that the bundles also load in hosts that do not ship these DLLs (loadtest.sh
       # checks it). No OpenMP: with MSYS2's libgomp, -static still
       # leaves a libgomp-1.dll dependency (rejected by loadtest.sh, CI run 44066372220).
-      # OFX_BUILD_HOSTDEMO: openfx's hostDemo, in install/bin, for the FFT render test.
-      WINDOWS_OPTIONS: -DCMAKE_MODULE_LINKER_FLAGS=-static -DOFX_USE_OPENMP=OFF -DOFX_BUILD_HOSTDEMO=ON
+      # OFX_BUILD_HOSTDEMO: openfx's hostDemo, in install/bin, for the render tests;
+      # OFX_HOSTSUPPORT_OPENGL: its OpenGL renders (--gpu=opengl, a WGL context on Mesa llvmpipe)
+      WINDOWS_OPTIONS: -DCMAKE_MODULE_LINKER_FLAGS=-static -DOFX_USE_OPENMP=OFF -DOFX_BUILD_HOSTDEMO=ON -DOFX_HOSTSUPPORT_OPENGL=ON
     steps:
       - name: Checkout branch
         uses: actions/checkout@v5
@@ -331,9 +417,23 @@ jobs:
           update: false
           cache: true
           # pacboy: the packages of the msystem (UCRT64), without hard-coded prefixes
-          # (expat: hostDemo's HostSupport; python: rendertest.sh's checks)
+          # (expat: hostDemo's HostSupport; python: rendertest.sh's checks; mesa: Mesa's
+          # opengl32.dll and llvmpipe, for hostDemo's OpenGL renders)
           install: git base-devel
-          pacboy: cc:p cmake:p ninja:p expat:p python:p
+          pacboy: cc:p cmake:p ninja:p expat:p python:p mesa:p
+      - name: Move Mesa's DLLs out of the MSYS2 bin folder (only hostDemo's OpenGL renders load them)
+        # as openfx's CI (build.yml): the runner has no GPU, and System32's opengl32.dll is OpenGL
+        # 1.1 (GDI). Mesa's DLLs go into a folder of their own, where the render test runs a copy
+        # of hostDemo (below): the program's folder comes first in the DLL search order, so it
+        # loads Mesa's opengl32.dll (and libgallium_wgl.dll; their dependencies are in PATH), and
+        # the plug-ins' opengl32.dll imports get the same module. No other step loads Mesa.
+        run: |
+          set -eo pipefail
+          mesa="$(cygpath -u "$RUNNER_TEMP")/mesa"
+          mkdir -p "$mesa"
+          pacman -Qlq mingw-w64-ucrt-x86_64-mesa | grep -E '^/ucrt64/bin/[^/]+\.dll$' | while read -r f; do mv "$f" "$mesa/"; done
+          ls "$mesa"
+          test -f "$mesa/opengl32.dll"
       - name: Build (release)
         run: |
           set -eo pipefail
@@ -344,15 +444,25 @@ jobs:
         run: |
           set -eo pipefail
           .github/tools/loadtest.sh install
-      - name: Render test (hostDemo, FFT convolution)
+      - name: Render test (hostDemo, FFT convolution and OpenGL)
         # ConvolveCImg's FFT, which starts pocketfft's thread pool, then hostDemo's exit,
         # which unloads the plug-in: with a multithreaded pocketfft, ~thread_pool() joined
         # its threads under the loader lock and hostDemo hung (NatronGitHub/openfx-gmic#94).
-        # A hang fails at the step timeout.
-        timeout-minutes: 5
+        # A hang fails at the step timeout. And the OpenGL renders (Shadertoy and TestOpenGL,
+        # hostDemo --gpu=opengl: the labels with " OpenGL"), with a WGL context on Mesa llvmpipe
+        # (RENDERTEST_GPU=require: they must run), with the copy of hostDemo in Mesa's folder.
+        # Not the other renders: Windows has never run them, and rendertest.sh has no per-render
+        # timeout on Windows (RENDERTEST_TIMEOUT needs perl's alarm), so a hang would hold the job
+        # until the step timeout. Linux and macOS run them all.
+        timeout-minutes: 10
+        env:
+          RENDERTEST_GPU: require
+          GALLIUM_DRIVER: llvmpipe
         run: |
           set -eo pipefail
-          RENDERTEST_ONLY='^CImgConvolve' .github/tools/rendertest.sh install
+          mesa="$(cygpath -u "$RUNNER_TEMP")/mesa"
+          cp install/bin/hostDemo.exe "$mesa/"
+          HOSTDEMO="$mesa/hostDemo.exe" RENDERTEST_ONLY='^CImgConvolve| OpenGL' .github/tools/rendertest.sh install
       - name: Natron's testing bundles
         if: env.NATRON_TESTING == 'true'
         # As on Linux, with the licenses of the MinGW-w64 runtime that -static links (as release.yml)
@@ -395,6 +505,7 @@ jobs:
   # bundles (--no-standalone; the weekly builds make them), to save time. It runs in parallel with
   # the other jobs and does not hold them up, but a red result blocks the merge, as for Linux and
   # Windows.
+  # Rolling: the runner's MSVC (windows-2025)
   build_windows_msvc_arm64x:
     name: Build Windows MSVC Arm64X
     # no CI on draft pull requests (see the header)

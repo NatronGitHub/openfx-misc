@@ -1,10 +1,11 @@
 #!/bin/bash
 # Check that a source tree (the built tag or branch) can be built and packaged by release.yml.
-# release.yml takes its release tools (this script, fetch-osmesa.sh, build-osmesa.sh,
-# bundle-linux-libs.sh, package-release.sh, .github/parameters/) from the workflow's own commit,
-# and builds the source tree with its own CMakeLists.txt and test scripts (loadtest.sh,
-# smoketest.sh, whose lists belong to its plug-ins): the source must have the CMake options and
-# the test scripts that release.yml uses, else the run fails here, before any build.
+# release.yml takes its release tools (this script, rocky9-setup.sh, fetch-osmesa.sh,
+# build-osmesa.sh, bundle-linux-libs.sh, unloadtest.sh, package-release.sh, .github/parameters/)
+# from the workflow's own commit, and builds the source tree with its own CMakeLists.txt and test
+# scripts (loadtest.sh, smoketest.sh, whose lists belong to its plug-ins): the source must have the
+# CMake options, the test scripts and openfx's plugin-unload-test that release.yml uses, else the
+# run fails here, before any build.
 #
 # Usage (from the top of the source tree): <tools>/check-release-source.sh
 set -eo pipefail
@@ -23,6 +24,13 @@ for f in .github/tools/lib.sh .github/tools/loadtest.sh .github/tools/smoketest.
         status=1
     fi
 done
+# release.yml's unload test (the release tools' unloadtest.sh) needs build/plugin-unload-test,
+# which the source's CMakeLists.txt puts there (its "if(TARGET plugin-unload-test)" block, with
+# openfx's target)
+if ! grep -qF 'if(TARGET plugin-unload-test)' CMakeLists.txt; then
+    echo "ERROR: $PWD/CMakeLists.txt does not build plugin-unload-test (no if(TARGET plugin-unload-test) block)"
+    status=1
+fi
 # release.yml runs smoketest.sh with SMOKETEST_NO_TEST=1, and package-release.sh copies the
 # pocketfft licence that CMake puts in CImg.ofx.bundle
 if [ -f .github/tools/smoketest.sh ] && ! grep -q SMOKETEST_NO_TEST .github/tools/smoketest.sh; then

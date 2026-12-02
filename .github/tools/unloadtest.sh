@@ -11,7 +11,13 @@
 # that the Linux CI catches it too. On Linux, an STB_GNU_UNIQUE symbol (a template static or an
 # inline variable with default visibility, with GCC) also pins a binary. A binary whose unload is
 # not checked ("unload not checked: REASON", e.g. Objective-C metadata on macOS) fails the test.
-# Usage (from the top of the source tree): .github/tools/unloadtest.sh [DIR...]
+# Usage (from the top of the source tree): .github/tools/unloadtest.sh [--known-tls ISSUE] [DIR...]
+# --known-tls ISSUE: a known failure, tracked by ISSUE (a URL): every binary must fail, only
+#   because it has thread-local variables (and, on macOS, stays loaded for that reason), and
+#   plugin-unload-test must exit with 1. The test then passes with a warning (a GitHub annotation)
+#   that names ISSUE; it fails if a binary unloads (the issue is fixed: remove --known-tls), fails
+#   for another reason (an "unload not checked:" line included), or the program crashes.
+# DIR: a directory under which the *.ofx.bundle are searched, or a bundle.
 # Linux and macOS (no dlopen on Windows). UNLOADTEST=<path>: another plugin-unload-test;
 # UNLOADTEST_BUILD=<dir>: the CMake build tree that has it (default: build). If the program is not
 # there yet, it is built (cmake --build <dir> --target plugin-unload-test).
@@ -24,6 +30,13 @@ case "$arch" in
     Linux-*|MacOS) ;;
     *) echo "unloadtest.sh: Linux and macOS only"; exit 1 ;;
 esac
+
+known_tls=''
+if [ "$1" = --known-tls ]; then
+    known_tls=$2
+    [ -n "$known_tls" ] || { echo "unloadtest.sh: --known-tls needs an issue"; exit 2; }
+    shift 2
+fi
 
 build=${UNLOADTEST_BUILD:-build}
 unloadtest=${UNLOADTEST:-$build/plugin-unload-test}
@@ -48,9 +61,43 @@ log=$(mktemp "${TMPDIR:-/tmp}/unloadtest.XXXXXX")
 trap 'rm -f "$log"' EXIT
 status=0
 "$unloadtest" "${binaries[@]}" | tee "$log" || status=$?
+program_status=$status # (plugin-unload-test's own: 1 when binaries failed, other values otherwise)
 if grep -q 'unload not checked:' "$log"; then
     echo "FAILED: the unload of a binary was not checked"
     [ $status -ne 0 ] || status=1
 fi
 echo "unloadtest.sh: $(( ${#binaries[@]} / 2 )) binaries checked (each twice)"
+if [ -n "$known_tls" ]; then
+    # Every binary fails because of its thread-local variables, and nothing else. On macOS, a
+    # binary that has them also stays loaded: there, "is still loaded after dlclose()" is accepted
+    # too (on Linux it would be another pin, an STB_GNU_UNIQUE symbol, and fails). plugin-unload-test
+    # must exit with 1 ("N of M binaries failed"): another status (a crash, e.g. 139) fails.
+    ok=1
+    if [ "$program_status" != 1 ]; then
+        echo "ERROR: plugin-unload-test exited with $program_status, not 1 (binaries that failed)"
+        ok=0
+    fi
+    while IFS= read -r f; do
+        if ! grep -qF "FAILED regression: $f has thread-local variables" "$log"; then
+            echo "ERROR: $f has no thread-local variables (or did not fail for them): if $known_tls is fixed, remove --known-tls"
+            ok=0
+        fi
+    done < <(printf '%s\n' "${binaries[@]}" | sort -u)
+    accepted=(-e ' has thread-local variables ')
+    [ "$arch" != MacOS ] || accepted+=(-e ' is still loaded after dlclose()')
+    if grep 'FAILED regression:' "$log" | grep -v -F "${accepted[@]}"; then
+        echo "ERROR: the failures above are not the known one ($known_tls)"
+        ok=0
+    fi
+    if grep 'unload not checked:' "$log"; then
+        echo "ERROR: the unload of the binaries above was not checked: not the known failure ($known_tls)"
+        ok=0
+    fi
+    if [ $ok = 0 ]; then
+        echo "unloadtest.sh: not the known failure ($known_tls)"
+        exit 1
+    fi
+    echo "::warning::known failure ($known_tls): $(printf '%s\n' "${binaries[@]}" | sort -u | wc -l | tr -d ' ') binaries have thread-local variables, so that a host can't unload them on macOS"
+    exit 0
+fi
 exit $status

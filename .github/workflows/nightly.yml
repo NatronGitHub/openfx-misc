@@ -9,6 +9,7 @@ name: Weekly extra builds
 # CMake is the only build system (Natron#1181). A Linux job builds the separate bundles
 # (OFX_PLUGIN_BUNDLES=SEPARATE, one bundle per plug-in directory).
 # Every CMake job passes its C++ standard explicitly (OFX_CXX_STANDARD=17 or 20).
+# Natron's testing bundles of Windows MSVC (x64 and Arm64X) come from here (windows_msvc).
 # Each build is followed by the same plugin load test as in ci.yml.
 # The Windows MSVC jobs build the downloadable weekly Windows builds, for x64 and for Windows on Arm
 # (Arm64X), uploaded as the openfx-misc-nightly-windows-msvc-x64 and -arm64x artifacts (30 days).
@@ -22,9 +23,12 @@ name: Weekly extra builds
 # CImgConvolve render test runs (RENDERTEST_ONLY), as a check of the pocketfft unload
 # deadlock (POCKETFFT_NO_MULTITHREADING); smoketest.sh does not run on Windows.
 # Frugal CI: runs weekly and on demand, and jobs time out.
-# No job is skipped when master did not change: every job builds with a rolling toolchain or
-# checks a moving upstream (cimg_patches: openfx-gmic master), and those are tested every week.
 # The file and artifact names keep "nightly" so that existing links (README, issues) keep working.
+#
+# Pinned or rolling (the weekly rules of https://github.com/NatronGitHub/Natron/issues/2156): only a
+# fully pinned job (a pinned container or SDK, and pinned sources) may skip a build whose build key
+# is unchanged. No job here is: each installs a toolchain or packages at run time (or builds
+# nothing), so it always runs. Each job says why in its "Rolling:" comment.
 on:
   schedule:
     - cron: '17 3 * * 6' # every Saturday at 03:17 UTC (plug-ins; Natron runs on Sunday)
@@ -45,6 +49,14 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
+env:
+  # Natron's testing bundles of Windows MSVC (README.md's "Natron's testing bundles"; see
+  # windows_msvc below) are uploaded for the scheduled and manual runs on master of this
+  # repository only: never for other branches, tags or forks.
+  NATRON_TESTING: >-
+    ${{ github.repository == 'NatronGitHub/openfx-misc' && github.ref == 'refs/heads/master' &&
+    (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+
 defaults:
   run:
     shell: bash -eo pipefail {0}
@@ -57,6 +69,7 @@ jobs:
   # that the pocketfft pin and patches are the same, and that CIMGVERSION is the CImg tag of its GMICVER (a few
   # seconds, no build). It runs at every run, since the drift it catches comes from
   # openfx-gmic, not from this repository.
+  # Rolling: no build; checks a moving upstream (openfx-gmic master)
   cimg_patches:
     name: CImg.h patches (openfx-gmic)
     runs-on: ubuntu-24.04
@@ -71,6 +84,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: .github/tools/check-cimg-patches.sh master
 
+  # Rolling: MacPorts (setup-macports) and the runner's Xcode
   macos:
     name: macOS 15 ${{ matrix.name }}
     if: inputs.only != 'windows-msvc'
@@ -146,6 +160,7 @@ jobs:
           [ "${{ matrix.config }}" != debug ] || export SMOKETEST_DEBUG=1
           .github/tools/smoketest.sh install-${{ matrix.config }}
 
+  # Rolling: apt-get on the ubuntu-24.04 image
   linux:
     name: Ubuntu 24.04 ${{ matrix.name }}
     if: inputs.only != 'windows-msvc'
@@ -227,6 +242,7 @@ jobs:
           [ "${{ matrix.config }}" != debug ] || export SMOKETEST_DEBUG=1 SMOKETEST_TIMEOUT=600
           .github/tools/smoketest.sh install-${{ matrix.config }}
 
+  # Rolling: MSYS2 packages (pacman, through setup-msys2)
   windows:
     name: Windows (MSYS2 UCRT64) ${{ matrix.name }}
     if: inputs.only != 'windows-msvc'
@@ -265,9 +281,10 @@ jobs:
           # is current; only the MSYS2 base system comes from the action.
           update: false
           cache: true
-          # pacboy: the packages of the msystem (UCRT64), without hard-coded prefixes
+          # pacboy: the packages of the msystem (UCRT64), without hard-coded prefixes (the same
+          # as ci.yml, whose OpenGL render test uses mesa, so that both share one cache)
           install: git base-devel
-          pacboy: cc:p cmake:p ninja:p expat:p python:p
+          pacboy: cc:p cmake:p ninja:p expat:p python:p mesa:p
       - name: Build
         run: |
           set -eo pipefail
@@ -304,7 +321,11 @@ jobs:
   # The downloads are packaged as release.yml's (package-release.sh: the full set, Shadertoy
   # (OpenGL), DenoiseSharpen and NoOp, each a zip with README.txt, LICENSE.txt and LICENSES/), and
   # uploaded as openfx-misc-nightly-windows-msvc-<arch>, kept 30 days (more than four weekly runs,
-  # so a failed week still leaves downloads).
+  # so a failed week still leaves downloads). On master (scheduled and manual runs), they also make
+  # Natron's testing bundles of Windows MSVC (README.md's "Natron's testing bundles"), uploaded once
+  # their load test has passed as openfx-misc-build-windows_msvc_<arch>-testing (kept 7 days),
+  # which natron-testing.yml publishes on the natron_testing release.
+  # Rolling: the runner's MSVC (windows-2025)
   windows_msvc:
     name: Windows MSVC ${{ matrix.arch }}
     # arm64x: two builds
@@ -346,6 +367,25 @@ jobs:
           .github/tools/package-release.sh --platform ${{ matrix.platform }} --out dist \
               --full msvc/install/OFX/Plugins --shadertoy-gl msvc/install/OFX/Plugins \
               --denoisesharpen msvc/install-denoisesharpen/OFX/Plugins --noop msvc/install-noop/OFX/Plugins
+      - name: Natron's testing bundles
+        # Misc, CImg and Shadertoy (OpenGL) at the root, and openfx-misc-testing/, as ci.yml's
+        # (packaged here, where the build's CImg.h gives CImg's license). x64: uploaded after its
+        # load test above; Arm64X: as a staged artifact, which windows_msvc_arm load-tests and
+        # uploads under its final name
+        if: env.NATRON_TESTING == 'true'
+        run: |
+          .github/tools/package-release.sh --natron-testing --platform ${{ matrix.platform }} --out NatronTesting \
+              --full msvc/install/OFX/Plugins --shadertoy-gl msvc/install/OFX/Plugins
+      - name: Upload Natron's testing bundles
+        if: env.NATRON_TESTING == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          # x64: natron-testing.yml publishes it as openfx-misc-build-windows_msvc_x64-testing.zip;
+          # arm64x: staged (not published: no -build- in the name, see windows_msvc_arm)
+          name: ${{ matrix.arch == 'x64' && 'openfx-misc-build-windows_msvc_x64-testing' || 'openfx-misc-staged-windows_msvc_arm64x-testing' }}
+          path: NatronTesting
+          if-no-files-found: error
+          retention-days: ${{ matrix.arch == 'x64' && 7 || 1 }}
       - name: Package the debug symbols
         # the .pdb of each binary (msvc-build.sh), for crash dumps from hosts: not in the bundles
         shell: pwsh
@@ -368,6 +408,7 @@ jobs:
   # Win-arm64 (the ARM64 binaries) and from Win-arm64ec (the Arm64X binaries, their ARM64 code),
   # and by an Arm64EC ofxload from Win-arm64ec (their Arm64EC code), with ofxload built by cl.
   # (Only when both windows_msvc builds pass.)
+  # Rolling: the runner's MSVC (windows-11-arm); tests windows_msvc's build
   windows_msvc_arm:
     name: Windows on Arm MSVC load test (ARM64, Arm64X)
     needs: windows_msvc
@@ -389,11 +430,19 @@ jobs:
         with:
           name: openfx-misc-nightly-windows-msvc-arm64x
           path: dist
+      - name: Download the staged Arm64X testing bundles
+        if: env.NATRON_TESTING == 'true'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: openfx-misc-staged-windows_msvc_arm64x-testing
+          path: NatronTesting
       - name: Unzip
         shell: pwsh
         # (not the debug symbols: they have no bundles)
         run: Get-ChildItem dist/*.zip | Where-Object { $_.Name -notlike 'openfx-misc-symbols-*' } | ForEach-Object { Expand-Archive $_.FullName -DestinationPath unpacked }
       - name: Load test
+        env:
+          NATRON_TESTING_DIR: ${{ env.NATRON_TESTING == 'true' && 'NatronTesting/' || '' }}
         run: |
           cl -nologo -EHsc -W3 -Iopenfx/include .github/tools/ofxload.cpp -Fe:ofxload-arm64.exe
           cl -nologo -EHsc -W3 -arm64EC -Iopenfx/include .github/tools/ofxload.cpp -Fe:ofxload-arm64ec.exe -link -machine:arm64ec
@@ -401,7 +450,8 @@ jobs:
             echo "ofxload-$e.exe: $(dumpbin -nologo -headers ofxload-$e.exe | tr -d '\r' | grep -m1 ' machine (' | sed 's/^ *//')"
           done
           status=0
-          for d in unpacked/*/; do
+          # (and Natron's testing bundles, when they are made: NatronTesting)
+          for d in unpacked/*/ ${NATRON_TESTING_DIR:-}; do
             for t in arm64:Win-arm64 arm64:Win-arm64ec arm64ec:Win-arm64ec; do
               echo "::group::$d: ofxload-${t%%:*}.exe, ${t##*:}"
               OFXLOAD=./ofxload-${t%%:*}.exe LOADTEST_ARCHDIR=${t##*:} .github/tools/loadtest.sh "$d" || status=1
@@ -409,3 +459,13 @@ jobs:
             done
           done
           exit $status
+      - name: Upload Natron's testing bundles (Arm64X)
+        # after their load test above
+        if: env.NATRON_TESTING == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          # natron-testing.yml publishes it as openfx-misc-build-windows_msvc_arm64x-testing.zip
+          name: openfx-misc-build-windows_msvc_arm64x-testing
+          path: NatronTesting
+          if-no-files-found: error
+          retention-days: 7

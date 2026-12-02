@@ -1,28 +1,49 @@
 #!/bin/bash
 # Publish Natron's testing bundles (README.md's "Natron's testing bundles"; natron-testing.yml):
-# the testing artifacts of a ci.yml run of master become the assets of the natron_testing release
-# (a prerelease, created at the run's commit if it doesn't exist; its tag is never moved):
+# the testing artifacts of a ci.yml or nightly.yml run of master become the assets of the
+# natron_testing release (a prerelease, created at the run's commit if it doesn't exist; its tag
+# is never moved):
 #   artifact openfx-misc-build-<PLATFORM>-testing  ->  asset openfx-misc-build-<PLATFORM>-testing.zip
-# for PLATFORM ubuntu_24 and windows_ucrt64. Each zip holds Misc.ofx.bundle, CImg.ofx.bundle,
+# for PLATFORM rocky9 and windows_ucrt64 (ci.yml, every push to master), windows_msvc_x64 and
+# windows_msvc_arm64x (nightly.yml, the weekly runs). The ubuntu_24 asset, which ci.yml's Ubuntu
+# job used to make, is left as it is (frozen) until Natron's CI uses rocky9 (NatronGitHub/Natron
+# issue 2223); it is never deleted here. Each zip holds Misc.ofx.bundle, CImg.ofx.bundle,
 # Shadertoy.ofx.bundle and openfx-misc-testing/ (README.txt with the commit, and the licenses) at
-# its root. A run that lacks one of the artifacts (its job failed or was cancelled before the
-# upload) leaves that asset unchanged, so the two assets may come from different commits. The new
-# zip is uploaded under a temporary name (new-<run>-<asset>), then the old asset is deleted and the
-# new one renamed: the asset is missing for one API call (delete, then rename), not for the whole
-# upload. Its label gives the commit and the run. Leftover new-*-<asset> files of an interrupted
-# run are deleted by the next one.
+# its root. A run that lacks one of its workflow's artifacts (its job failed or was cancelled
+# before the upload) leaves that asset unchanged, so the assets may come from different commits.
+# The new zip is uploaded under a temporary name (new-<run>-<asset>), then the old asset is
+# deleted and the new one renamed: the asset is missing for one API call (delete, then rename),
+# not for the whole upload. Its label gives the commit, the workflow and the run. Leftover
+# new-*-<asset> files of an interrupted run are deleted by the next one. The release notes are
+# rewritten at each publication, so that they list the current assets.
 #
 # Usage: .github/tools/publish-natron-testing.sh [RUN_ID]
-#   RUN_ID: a completed (not skipped) ci.yml run of master (a push or a manual run) in this
-#   repository; by default, the latest one that has testing artifacts. A failing gh call fails.
+#   RUN_ID: a completed (not skipped) run of master in this repository: of ci.yml (a push or a
+#   manual run) or of nightly.yml (a scheduled or manual run). By default, the latest run of each
+#   of the two workflows that has testing artifacts. A failing gh call fails.
 # Needs gh, with GH_TOKEN (contents: write, actions: read) and GITHUB_REPOSITORY (owner/repo).
 set -euo pipefail
+# (a failing gh in a command substitution, e.g. in latest_run, fails too)
+shopt -s inherit_errexit
 
 tag=natron_testing
-platforms='ubuntu_24 windows_ucrt64'
 repo=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY (owner/repo) is not set}
 [ $# -le 1 ] || { echo "usage: $0 [RUN_ID]"; exit 2; }
-run=${1:-}
+
+# platforms WORKFLOW: the testing platforms that a run of WORKFLOW (its file name) uploads
+platforms() {
+    case "$1" in
+        ci.yml) echo 'rocky9 windows_ucrt64' ;;
+        nightly.yml) echo 'windows_msvc_x64 windows_msvc_arm64x' ;;
+    esac
+}
+# published WORKFLOW EVENT: whether the runs of WORKFLOW for EVENT are published
+published() {
+    case "$1:$2" in
+        ci.yml:push|ci.yml:workflow_dispatch|nightly.yml:schedule|nightly.yml:workflow_dispatch) return 0 ;;
+        *) return 1 ;;
+    esac
+}
 
 # testing_artifacts RUN: the names of the unexpired testing artifacts of the run
 testing_artifacts() {
@@ -30,51 +51,40 @@ testing_artifacts() {
         --jq '.artifacts[] | select(.expired | not) | .name | select(test("^openfx-misc-build-.*-testing$"))'
 }
 
-if [ -z "$run" ]; then
-    # (assignments, not "for r in $(...)" or "[ -n "$(...)" ]", so that a failing gh fails)
-    runs=$(gh run list -R "$repo" --workflow ci.yml --branch master --status completed --limit 30 \
+# latest_run WORKFLOW: the latest completed, not skipped run of WORKFLOW on master (of its published
+# events) that has testing artifacts, if any
+latest_run() {
+    local runs r e a
+    runs=$(gh run list -R "$repo" --workflow "$1" --branch master --status completed --limit 30 \
                --json databaseId,event,conclusion \
-               --jq '.[] | select(.event == "push" or .event == "workflow_dispatch") | select(.conclusion != "skipped") | .databaseId')
-    for r in $runs; do
+               --jq '.[] | select(.conclusion != "skipped") | "\(.databaseId) \(.event)"')
+    while read -r r e; do
+        published "$1" "$e" || continue
         a=$(testing_artifacts "$r")
         if [ -n "$a" ]; then
-            run=$r
-            break
+            echo "$r"
+            return
+        fi
+    done <<< "$runs"
+}
+
+if [ $# = 1 ]; then
+    runs=$1
+else
+    runs=
+    for w in ci.yml nightly.yml; do
+        r=$(latest_run "$w")
+        if [ -n "$r" ]; then
+            runs="$runs $r"
+        else
+            echo "::warning::no recent $w run of master has testing artifacts"
         fi
     done
-    [ -n "$run" ] || { echo "ERROR: no recent ci.yml run of master has testing artifacts"; exit 1; }
+    [ -n "$runs" ] || { echo "ERROR: no recent run of master has testing artifacts"; exit 1; }
 fi
-case "$run" in ''|*[!0-9]*) echo "ERROR: bad run id '$run'"; exit 2 ;; esac
-
-# Only the runs of ci.yml on master of this repository, for a push or a manual run (never a pull
-# request, another branch, a tag or a fork)
-info=$(gh api "repos/$repo/actions/runs/$run" \
-    --jq '[.path, .head_branch, .event, .head_repository.full_name, .status, (.conclusion // "none"), .head_sha] | join(" ")')
-read -r path branch event head_repo status conclusion sha <<< "$info"
-echo "run $run: $path $branch $event $head_repo $status $conclusion $sha"
-if [ "$path" != .github/workflows/ci.yml ] || [ "$branch" != master ] || [ "$head_repo" != "$repo" ] ||
-   { [ "$event" != push ] && [ "$event" != workflow_dispatch ]; } || [ "$status" != completed ]; then
-    echo "ERROR: run $run is not a completed ci.yml run of $repo's master (push or manual run)"
-    exit 1
-fi
-if [ "$conclusion" = skipped ]; then
-    echo "run $run was skipped: nothing to publish"
-    exit 0
-fi
-artifacts=$(testing_artifacts "$run")
-if [ -z "$artifacts" ]; then
-    echo "run $run has no testing artifacts: nothing to publish"
-    exit 0
-fi
-
-if ! gh release view "$tag" -R "$repo" > /dev/null 2>&1; then
-    gh release create "$tag" -R "$repo" --prerelease --latest=false --target "$sha" \
-        --title 'Binaries for Natron automated testing' \
-        --notes "Self-contained openfx-misc bundles (Misc, CImg and Shadertoy), for the tests of Natron's automated build (NatronGitHub/Natron's CI). Not a release: they are replaced after each change of master. Each zip holds the bundles at its root, and openfx-misc-testing/README.txt gives the commit they were built from.
-
-The binaries are made by this project's [CI](https://github.com/$repo/actions/workflows/ci.yml) and published by [natron-testing.yml](https://github.com/$repo/actions/workflows/natron-testing.yml). See \"Natron's testing bundles\" in README.md."
-fi
-release_id=$(gh api "repos/$repo/releases/tags/$tag" --jq .id)
+for run in $runs; do
+    case "$run" in ''|*[!0-9]*) echo "ERROR: bad run id '$run'"; exit 2 ;; esac
+done
 
 # asset_ids NAME: the ids of the release's assets named NAME
 asset_ids() {
@@ -87,37 +97,81 @@ leftover_ids() {
         --jq ".[] | select(.name | startswith(\"new-\") and endswith(\"-$1\")) | .id"
 }
 
+release_id=''
 work=$(mktemp -d "${TMPDIR:-/tmp}/natron-testing.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 date=$(date -u +%Y-%m-%d)
-published=0
-for p in $platforms; do
-    name=openfx-misc-build-$p-testing
-    if ! printf '%s\n' "$artifacts" | grep -qx "$name"; then
-        echo "::warning::run $run has no artifact $name: $name.zip is not updated"
-        continue
-    fi
-    gh run download "$run" -R "$repo" -n "$name" -D "$work/$p"
-    for b in Misc CImg Shadertoy; do
-        [ -d "$work/$p/$b.ofx.bundle" ] || { echo "ERROR: $name has no $b.ofx.bundle"; exit 1; }
-    done
-    [ -f "$work/$p/openfx-misc-testing/README.txt" ] || { echo "ERROR: $name has no openfx-misc-testing/README.txt"; exit 1; }
-    tmpname=new-$run-$name.zip
-    (cd "$work/$p" && zip -qr -X "$work/$tmpname" .)
-    # the leftovers of interrupted runs (of any run)
-    ids=$(leftover_ids "$name.zip")
-    for id in $ids; do gh api -X DELETE "repos/$repo/releases/assets/$id"; done
-    gh release upload "$tag" -R "$repo" "$work/$tmpname"
-    new=$(asset_ids "$tmpname")
-    [ -n "$new" ] || { echo "ERROR: $tmpname was not uploaded"; exit 1; }
-    ids=$(asset_ids "$name.zip")
-    for id in $ids; do gh api -X DELETE "repos/$repo/releases/assets/$id"; done
-    if ! gh api -X PATCH "repos/$repo/releases/assets/$new" -f name="$name.zip" \
-            -f label="$name.zip ($date, commit ${sha:0:7}, CI run $run)" > /dev/null; then
-        echo "::error::renaming $tmpname to $name.zip failed: $name.zip is MISSING from the $tag release (run this workflow again)"
+count=0
+for run in $runs; do
+    # Only the runs of ci.yml or nightly.yml on master of this repository, for their published
+    # events (never a pull request, another branch, a tag or a fork)
+    info=$(gh api "repos/$repo/actions/runs/$run" \
+        --jq '[.path, .head_branch, .event, .head_repository.full_name, .status, (.conclusion // "none"), .head_sha] | join(" ")')
+    read -r path branch event head_repo status conclusion sha <<< "$info"
+    echo "run $run: $path $branch $event $head_repo $status $conclusion $sha"
+    workflow=${path#.github/workflows/}
+    platforms=$(platforms "$workflow")
+    if [ -z "$platforms" ] || [ "$path" != ".github/workflows/$workflow" ] || [ "$branch" != master ] ||
+       [ "$head_repo" != "$repo" ] || [ "$status" != completed ] || ! published "$workflow" "$event"; then
+        echo "ERROR: run $run is not a completed ci.yml (push or manual) or nightly.yml (scheduled or manual) run of $repo's master"
         exit 1
     fi
-    echo "published $name.zip (commit $sha, CI run $run)"
-    published=$((published + 1))
+    if [ "$conclusion" = skipped ]; then
+        echo "run $run was skipped: nothing to publish"
+        continue
+    fi
+    artifacts=$(testing_artifacts "$run")
+    if [ -z "$artifacts" ]; then
+        echo "run $run has no testing artifacts: nothing to publish"
+        continue
+    fi
+
+    if [ -z "$release_id" ]; then
+        # the notes are also rewritten when the release exists, so that they describe these assets
+        notes="Self-contained openfx-misc bundles (Misc, CImg and Shadertoy), for the tests of Natron's automated build (NatronGitHub/Natron's CI). Not a release. Each zip holds the bundles at its root, and openfx-misc-testing/README.txt gives the commit they were built from.
+
+- openfx-misc-build-rocky9-testing.zip (Linux, Rocky Linux 9) and openfx-misc-build-windows_ucrt64-testing.zip (Windows, MSYS2 UCRT64): replaced after each change of master, by [CI](https://github.com/$repo/actions/workflows/ci.yml).
+- openfx-misc-build-windows_msvc_x64-testing.zip and openfx-misc-build-windows_msvc_arm64x-testing.zip (Windows, MSVC): replaced every week, by the [weekly builds](https://github.com/$repo/actions/workflows/nightly.yml).
+- openfx-misc-build-ubuntu_24-testing.zip (Linux, Ubuntu 24.04): no longer updated; kept until Natron's CI uses the rocky9 one (NatronGitHub/Natron#2223).
+
+They are published by [natron-testing.yml](https://github.com/$repo/actions/workflows/natron-testing.yml). See \"Natron's testing bundles\" in README.md."
+        if gh release view "$tag" -R "$repo" > /dev/null 2>&1; then
+            gh release edit "$tag" -R "$repo" --notes "$notes" > /dev/null
+        else
+            gh release create "$tag" -R "$repo" --prerelease --latest=false --target "$sha" \
+                --title 'Binaries for Natron automated testing' --notes "$notes"
+        fi
+        release_id=$(gh api "repos/$repo/releases/tags/$tag" --jq .id)
+    fi
+
+    for p in $platforms; do
+        name=openfx-misc-build-$p-testing
+        if ! printf '%s\n' "$artifacts" | grep -qx "$name"; then
+            echo "::warning::run $run has no artifact $name: $name.zip is not updated"
+            continue
+        fi
+        gh run download "$run" -R "$repo" -n "$name" -D "$work/$run-$p"
+        for b in Misc CImg Shadertoy; do
+            [ -d "$work/$run-$p/$b.ofx.bundle" ] || { echo "ERROR: $name has no $b.ofx.bundle"; exit 1; }
+        done
+        [ -f "$work/$run-$p/openfx-misc-testing/README.txt" ] || { echo "ERROR: $name has no openfx-misc-testing/README.txt"; exit 1; }
+        tmpname=new-$run-$name.zip
+        (cd "$work/$run-$p" && zip -qr -X "$work/$tmpname" .)
+        # the leftovers of interrupted runs (of any run)
+        ids=$(leftover_ids "$name.zip")
+        for id in $ids; do gh api -X DELETE "repos/$repo/releases/assets/$id"; done
+        gh release upload "$tag" -R "$repo" "$work/$tmpname"
+        new=$(asset_ids "$tmpname")
+        [ -n "$new" ] || { echo "ERROR: $tmpname was not uploaded"; exit 1; }
+        ids=$(asset_ids "$name.zip")
+        for id in $ids; do gh api -X DELETE "repos/$repo/releases/assets/$id"; done
+        if ! gh api -X PATCH "repos/$repo/releases/assets/$new" -f name="$name.zip" \
+                -f label="$name.zip ($date, commit ${sha:0:7}, $workflow run $run)" > /dev/null; then
+            echo "::error::renaming $tmpname to $name.zip failed: $name.zip is MISSING from the $tag release (run this workflow again)"
+            exit 1
+        fi
+        echo "published $name.zip (commit $sha, $workflow run $run)"
+        count=$((count + 1))
+    done
 done
-[ "$published" -gt 0 ] || { echo "ERROR: nothing published"; exit 1; }
+[ "$count" -gt 0 ] || { echo "ERROR: nothing published"; exit 1; }

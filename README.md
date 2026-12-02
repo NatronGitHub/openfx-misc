@@ -127,34 +127,41 @@ plug-ins of the assets of the
 release (a prerelease, as openfx-io's
 [`natron_testing`](https://github.com/NatronGitHub/openfx-io/releases/tag/natron_testing)):
 
-| Asset | Natron's job | Built by (ci.yml job, artifact) |
-|-------|--------------|---------------------------------|
-| `openfx-misc-build-ubuntu_24-testing.zip` | Linux, `ubuntu-24.04` | `build_linux` (Ubuntu 24.04), `openfx-misc-build-ubuntu_24-testing` |
-| `openfx-misc-build-windows_ucrt64-testing.zip` | Windows, MSYS2 UCRT64 | `build_windows` (MSYS2 UCRT64), `openfx-misc-build-windows_ucrt64-testing` |
+| Asset | Natron's CI downloads it | Built by (workflow, job), artifact |
+|-------|--------------------------|------------------------------------|
+| `openfx-misc-build-ubuntu_24-testing.zip` | yes: Linux, `ubuntu-24.04` | no longer updated: the Linux asset that Natron's CI uses until it switches to rocky9 ([Natron#2223](https://github.com/NatronGitHub/Natron/issues/2223)); never deleted before that |
+| `openfx-misc-build-windows_ucrt64-testing.zip` | yes: Windows, MSYS2 UCRT64 | ci.yml, `build_windows` (MSYS2 UCRT64), `openfx-misc-build-windows_ucrt64-testing` |
+| `openfx-misc-build-rocky9-testing.zip` | not yet (Natron#2223) | ci.yml, `build_linux_rocky9` (Rocky Linux 9, as the binary release), `openfx-misc-build-rocky9-testing` |
+| `openfx-misc-build-windows_msvc_x64-testing.zip` | not yet | nightly.yml (weekly), `windows_msvc` (MSVC x64), `openfx-misc-build-windows_msvc_x64-testing` |
+| `openfx-misc-build-windows_msvc_arm64x-testing.zip` | no (Windows on Arm) | nightly.yml (weekly), `windows_msvc` and `windows_msvc_arm` (MSVC Arm64X), `openfx-misc-build-windows_msvc_arm64x-testing` |
 
 Natron unzips each asset into its plug-in directory (next to openfx-io's `IO.ofx.bundle`): the
 zip holds `Misc.ofx.bundle`, `CImg.ofx.bundle` and `Shadertoy.ofx.bundle` at its root
 (Shadertoy is OpenGL only, without OSMesa: it can't render in Natron's headless tests, and is
 there for load tests), and `openfx-misc-testing/`, with a `README.txt` that gives the commit and the CI run, and
-the licenses (as in the binary downloads). They are not releases: the Linux bundles need the
-libraries of Ubuntu 24.04 (glibc, libstdc++, libGL, libgomp) and bundle none; the Windows ones
-link the MinGW runtime statically, without OpenMP.
+the licenses (as in the binary downloads). They are not releases. The Linux bundles are built as
+the binary release (Rocky Linux 9 with gcc-toolset-14): they need the system's glibc 2.34 or
+later, libstdc++, libGL and libgomp, and bundle none. The UCRT64 ones link the MinGW runtime
+statically, and the MSVC ones the MSVC runtime; neither Windows build uses OpenMP.
 
 The bundles are the ones that CI has just tested: on pushes to master (and manual runs of
-[ci.yml](.github/workflows/ci.yml) on master), the Linux and Windows jobs upload them as
-artifacts (kept 7 days), and [natron-testing.yml](.github/workflows/natron-testing.yml) then
-replaces the assets with them. Publishing waits for the whole ci.yml run, macOS and the Arm64X
-build included (about 25 minutes after the push). A job that failed uploads nothing, and its
-asset stays as it was, so the two assets may come from different commits. Each asset is
+[ci.yml](.github/workflows/ci.yml) on master), the Rocky Linux 9 and UCRT64 jobs upload them as
+artifacts (kept 7 days), and so do the MSVC jobs of the weekly
+[nightly.yml](.github/workflows/nightly.yml) (scheduled and manual runs on master), after their
+load tests; [natron-testing.yml](.github/workflows/natron-testing.yml) then replaces the assets
+with them when the run completes. Publishing waits for the whole run (ci.yml: about 25 minutes
+after the push, macOS and the Arm64X build included). A job that failed uploads nothing, and its
+asset stays as it was, so the assets may come from different commits. Each asset is
 uploaded under a temporary name, then the old one is deleted and the new one renamed: an asset
 is missing for one API call (delete, then rename), not for the whole upload. Pull requests, other branches and tags never publish anything. To publish again by hand (e.g.
-after a failed run), run ci.yml on master: natron-testing.yml publishes its bundles when it
-completes. natron-testing.yml can also be run by hand, on master, to publish the latest ci.yml
-run of master that still has its testing artifacts, or a given one:
+after a failed run), run ci.yml or nightly.yml on master: natron-testing.yml publishes its bundles
+when it completes. natron-testing.yml can also be run by hand, on master, to publish the latest
+ci.yml and nightly.yml runs of master that still have their testing artifacts, or a given run:
 
 ```sh
 gh workflow run ci.yml -R NatronGitHub/openfx-misc --ref master   # also builds macOS and the release artifacts
-gh workflow run natron-testing.yml -R NatronGitHub/openfx-misc --ref master [-f run_id=<ci.yml run>]
+gh workflow run nightly.yml -R NatronGitHub/openfx-misc --ref master -f only=windows-msvc   # the MSVC ones
+gh workflow run natron-testing.yml -R NatronGitHub/openfx-misc --ref master [-f run_id=<ci.yml or nightly.yml run>]
 ```
 
 License
