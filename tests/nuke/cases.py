@@ -1075,6 +1075,34 @@ CASES += [
                                         hueRotation=30., hueMask="A",
                                         hueMaskInvert=1)),
          input="negative", tolerance=1e-5),
+    # Invert of Output Alpha (#495): the written alpha is 1 minus the
+    # coefficient; the adjustments are unchanged.
+] + [
+    case("HSVTool hue range 40-80, rotation 60, force saturation and "
+         "brightness, output %s inverted" % _output,
+         ("HSVTool", dict(HSV_ALL_RANGES, Conversion=_conversion,
+                          invert_alpha_mask=True)),
+         (ofx_id("HSVToolPlugin"), dict(OFX_HSV_ALL_RANGES,
+                                        outputAlpha=_option,
+                                        outputAlphaInvert=1)),
+         input="hues", channels="rgba", tolerance=1e-4)
+    for _output, _conversion, _option in (("hue", "hue", 1),
+                                          ("min(all)", "all", 7))
+] + [
+    case("HSVTool premult input, hue range 40-80, rotation 60, output %s "
+         "inverted" % _output,
+         ("HSVTool", {"huesrcs": [40., 80.], "huerolloffrange": 30.,
+                      "huerotation": 60., "Conversion": _conversion,
+                      "invert_alpha_mask": True}),
+         (ofx_id("HSVToolPlugin"), {"hueRange": [40., 80.],
+                                    "hueRangeRolloff": 30.,
+                                    "hueRotation": 60.,
+                                    "outputAlpha": _option,
+                                    "outputAlphaInvert": 1, "premult": 0}),
+         input="premult", channels="rgba", tolerance=1e-4)
+    for _output, _conversion, _option in (("hue", "hue", 1),
+                                          ("min(all)", "all", 7))
+] + [
     # TODO: hue-keyer issue (not filed yet) - add the hue range 0-40 with
     # rolloff 30 (no wrap below 0 degrees) and the inverted hue range 350-20,
     # which differ, with known=<issue>.

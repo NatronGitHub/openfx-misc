@@ -78,7 +78,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              Saturation and Brightness Ranges may be negative, and the Saturation Range above 1; Src Color
 //              and the rectangle analysis may set these ranges outside [0, 1] (issue #293). New Hue Mask,
 //              Saturation Mask and Brightness Mask parameters (a channel of Source, None by default), each with
-//              its Invert, which scale the range coefficients (issue #293). Both versions: the output alpha of
+//              its Invert, which scale the range coefficients (issue #293). A new Invert next to Output Alpha
+//              (off by default) writes 1 minus the coefficient (issue #495). Both versions: the output alpha of
 //              byte and short images is rounded, not truncated.
 //              Version 1.1 is kept, obsolete.
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
@@ -90,7 +91,8 @@ static constexpr unsigned kVersionClampBlackOff = 2;
 // the first major version whose adjustments are weighted by the Output Alpha coefficient, and whose adjusted
 // brightness is clamped to zero (issue #293)
 static constexpr unsigned kVersionOutputAlphaWeight = 2;
-// the first major version with the Hue, Saturation and Brightness Mask parameters (issue #293)
+// the first major version with the Hue, Saturation and Brightness Mask parameters (issue #293), and with
+// the Invert of Output Alpha (issue #495)
 static constexpr unsigned kVersionComponentMasks = 2;
 
 #define kSupportsTiles 1
@@ -219,6 +221,9 @@ static constexpr unsigned kVersionComponentMasks = 2;
 #define kParamOutputAlphaLabel "Output Alpha"
 #define kParamOutputAlphaHint "Output alpha channel. This can either be the source alpha, one of the coefficients for hue, saturation, brightness, or a combination of those. If it is not source alpha, the output image is unpremultiplied, even if the input is premultiplied."
 #define kParamOutputAlphaHintWeight "\nThe adjustments are weighted by the selected coefficient (by the Hue coefficient with Source). A pixel is adjusted only if it is within all three ranges, rolloffs included: with Hue, for example, the saturation and brightness rolloffs only select the pixels, and the adjustments are not reduced there."
+#define kParamOutputAlphaInvert "outputAlphaInvert"
+#define kParamOutputAlphaInvertLabel "Invert"
+#define kParamOutputAlphaInvertHint "When checked, the alpha written by Output Alpha is 1 minus the selected coefficient: a matte of everything outside the chosen ranges. The adjustments are not changed. No effect with Output Alpha = Source."
 #define kParamOutputAlphaOptionSource "Source", "Alpha channel is kept unmodified.", "source"
 #define kParamOutputAlphaOptionHue "Hue", "Set Alpha to the Hue modification mask.", "hue"
 #define kParamOutputAlphaOptionSaturation "Saturation", "Set Alpha to the Saturation modification mask.", "saturation"
@@ -572,6 +577,7 @@ protected:
     const Image *_srcImg;
     const Image *_maskImg;
     OutputAlphaEnum _outputAlpha;
+    bool _outputAlphaInvert;
     bool _premult;
     int _premultChannel;
     bool _doMasking;
@@ -586,6 +592,7 @@ public:
         , _srcImg(NULL)
         , _maskImg(NULL)
         , _outputAlpha(eOutputAlphaSource)
+        , _outputAlphaInvert(false)
         , _premult(false)
         , _premultChannel(3)
         , _doMasking(false)
@@ -618,6 +625,8 @@ public:
     void doMasking(bool v) {_doMasking = v; }
 
     void setComponentMasks(const ComponentMasks& masks) { _componentMasks = masks; }
+
+    void setOutputAlphaInvert(bool v) { _outputAlphaInvert = v; }
 
     void setValues(const HSVToolValues& values,
                    bool clampBlack,
@@ -880,6 +889,9 @@ public:
                 // if output alpha is not source alpha, set it to the right value
                 if ( (nComponents == 4) && (_outputAlpha != eOutputAlphaSource) ) {
                     float a = outputAlphaCoeff(_outputAlpha, k);
+                    if (_outputAlphaInvert) {
+                        a = 1.f - a;
+                    }
                     if (_doMasking) {
                         // we do, get the pixel from the mask
                         const PIX* maskPix = _maskImg ? (const PIX *)_maskImg->getPixelAddress(x, y) : 0;
@@ -1230,6 +1242,7 @@ public:
         , _clampBlack(NULL)
         , _clampWhite(NULL)
         , _outputAlpha(NULL)
+        , _outputAlphaInvert(NULL)
         , _premult(NULL)
         , _premultChannel(NULL)
         , _mix(NULL)
@@ -1294,6 +1307,10 @@ public:
         _clampWhite = fetchBooleanParam(kParamClampWhite);
         assert(_clampBlack && _clampWhite);
         _outputAlpha = fetchChoiceParam(kParamOutputAlpha);
+        if (_majorVersion >= kVersionComponentMasks) {
+            _outputAlphaInvert = fetchBooleanParam(kParamOutputAlphaInvert);
+            assert(_outputAlphaInvert);
+        }
         assert(_outputAlpha);
         _premult = fetchBooleanParam(kParamPremult);
         _premultChannel = fetchChoiceParam(kParamPremultChannel);
@@ -1464,6 +1481,7 @@ private:
     BooleanParam *_clampBlack;
     BooleanParam *_clampWhite;
     ChoiceParam *_outputAlpha;
+    BooleanParam *_outputAlphaInvert; // NULL before version 2
     BooleanParam *_premult;
     ChoiceParam *_premultChannel;
     DoubleParam *_mix;
@@ -1602,6 +1620,7 @@ HSVToolPlugin::setupAndProcess(HSVToolProcessorBase &processor,
 
     processor.setValues(values, clampBlack, clampWhite, outputAlpha, premult, premultChannel, mix);
     processor.setComponentMasks( getComponentMasksAtTime(time) );
+    processor.setOutputAlphaInvert( _outputAlphaInvert && _outputAlphaInvert->getValueAtTime(time) );
     processor.process();
 } // HSVToolPlugin::setupAndProcess
 
@@ -2601,6 +2620,20 @@ HSVToolPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
         param->setDefault( (int)eOutputAlphaHue );
         param->setAnimates(false);
         desc.addClipPreferencesSlaveParam(*param);
+        if (majorVersion >= kVersionComponentMasks) {
+            param->setLayoutHint(eLayoutHintNoNewLine, 1);
+        }
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+    if (majorVersion >= kVersionComponentMasks) {
+        // after Output Alpha, in the reference param order (tests/nuke/test_param_order.py, issue #495)
+        BooleanParamDescriptor *param = desc.defineBooleanParam(kParamOutputAlphaInvert);
+        param->setLabel(kParamOutputAlphaInvertLabel);
+        param->setHint(kParamOutputAlphaInvertHint);
+        param->setDefault(false);
+        param->setAnimates(true);
         if (page) {
             page->addChild(*param);
         }

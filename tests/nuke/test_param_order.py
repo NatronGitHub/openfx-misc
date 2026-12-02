@@ -96,7 +96,7 @@ NAMES = {
         "saturationMask": "SMask", "saturationMaskInvert": "invert_sat_mask",
         "brightnessMask": "BMask",
         "brightnessMaskInvert": "invert_bright_mask",
-        "outputAlpha": "output"},
+        "outputAlpha": "output", "outputAlphaInvert": "invert_alpha_mask"},
     "net.sf.openfx.Premult": {"premultChannel": "alpha"},
     "net.sf.openfx.Unpremult": {"premultChannel": "alpha"},
     "net.sf.openfx.MergePlugin": {

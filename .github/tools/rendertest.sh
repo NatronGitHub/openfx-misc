@@ -1660,6 +1660,9 @@ tests=(
     # Brightness 0.5: brightness 0.75 + 0.5 * (0.5 - 0.75) = 0.625, alpha 0.5. Version 1 has no masks.
     "HSVTool hue mask|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.375,0.25,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none hueRotation=90 hueMask=4"
     "HSVTool hue mask inverted|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.5625,0.25,0.75,0.75||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none hueRotation=90 hueMask=1 hueMaskInvert=1"
+    # Invert of Output Alpha (issue #495): the hue mask R (0.25) gives the hue coefficient 0.25 (rotation
+    # 22.5, hue 232.5), and the written alpha is 1 - 0.25
+    "HSVTool output alpha inverted|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.25,0.3125,0.75,0.75||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none hueRotation=90 hueMask=1 outputAlphaInvert=1"
     # The output alpha of byte images is rounded: the inverted alpha mask 1 - 128/255 = 127/255 is written as
     # 127 (truncated, 255 * a = 126.99998 gave 126); no adjustment, the colours are copied
     "HSVTool output alpha rounding|net.sf.openfx.HSVToolPlugin|filter|byte|mean=0.25098,0.50196,0.74902,0.49804+tol=0.002||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none hueMask=4 hueMaskInvert=1"
