@@ -21,7 +21,7 @@ name: Weekly extra builds
 # release and the Linux debug builds (debug: with the plugins' assertions), with
 # hostDemo built by -DOFX_BUILD_HOSTDEMO=ON. On Windows (MSYS2 CMake builds), only the
 # CImgConvolve render test runs (RENDERTEST_ONLY), as a check of the pocketfft unload
-# deadlock (POCKETFFT_NO_MULTITHREADING); smoketest.sh does not run on Windows.
+# deadlock (POCKETFFT_NO_MULTITHREADING); ci.yml's UCRT64 job runs smoketest.sh on Windows (#479).
 # Frugal CI: runs weekly and on demand, and jobs time out.
 # The file and artifact names keep "nightly" so that existing links (README, issues) keep working.
 #

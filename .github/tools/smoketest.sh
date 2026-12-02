@@ -41,7 +41,7 @@
 #                     --ofx14 and --ofx11 can't be combined
 # Environment: HOSTDEMO (the hostDemo binary, default PREFIX/bin/hostDemo),
 # CXX (to build ofxload.cpp, default c++), CMAKE_ARGS (--supportext),
-# SMOKETEST_TIMEOUT (seconds per describe or render, default 120),
+# SMOKETEST_TIMEOUT (seconds per describe or render, default 120; not on Windows),
 # SMOKETEST_DEBUG=1 (a debug build: also use the "debug:" entries of the lists below; an
 # entry can be "debug:ofx14:..." or "debug:ofx11:..."),
 # SMOKETEST_BUNDLES (the expected bundles, see BUNDLES below; e.g. "Misc:0" for a build
@@ -56,6 +56,10 @@
 # passes, while the CI of openfx-misc, which still has the old SupportExt submodule, keeps
 # the entry; the default is strict).
 # Linux and macOS (needs python3 and perl).
+# Windows: MSYS2 bash (e.g. UCRT64), with its native python3, a C++ compiler for ofxload, and
+# hostDemo.exe. There, a hung describe or render is not killed (run_with_timeout needs perl's
+# alarm, as in rendertest.sh): it holds the run until the caller's own time limit (e.g. the CI
+# step's).
 #
 # Each render is one hostDemo run (--no-std-paths --no-cache: only the bundle of
 # the plug-in is in OFX_PLUGIN_PATH), at t=0 and 1 (both views: hostDemo is
@@ -217,12 +221,32 @@ XFAIL=(
 )
 # ---------------------------------------------------------------------------
 
+windows=0
 case "$(uname -s)" in
     # the bundle binaries are in Contents/<arch>: MacOS, Linux-x86-64, Linux-aarch64...
     Darwin) arch=MacOS ;;
     Linux) arch='Linux-*' ;;
+    # MSYS2 (MINGW64_NT-*, UCRT64_NT-*...): Win64, Win-arm64...; hostDemo, python3 and ofxload
+    # are native Windows programs
+    *_NT-*) arch='Win*' windows=1 ;;
     *) echo "unsupported OS $(uname -s)"; exit 1 ;;
 esac
+# the Python scripts below import smoketest_lists from there: a native path on Windows
+[ "$windows" = 0 ] || SMOKETEST_TOOLS=$(cygpath -w "$SMOKETEST_TOOLS")
+
+# native_path PATH: PATH as the native programs read it (C:\... on Windows), e.g. for
+# OFX_PLUGIN_PATH
+native_path() {
+    if [ "$windows" = 1 ]; then cygpath -w "$1"; else printf '%s\n' "$1"; fi
+}
+# timed COMMAND [ARG...]: exec COMMAND, killed after SMOKETEST_TIMEOUT seconds (run_with_timeout:
+# exit status 142). It replaces the calling shell: call it in a subshell. On Windows, without a
+# time limit (see the header), and without MSYS2's argument conversion: the arguments of hostDemo
+# are relative paths, or native ones (the DATA files of INPUTS, made by the native python3).
+timed() {
+    if [ "$windows" = 1 ]; then MSYS2_ARG_CONV_EXCL='*' exec "$@"; fi
+    run_with_timeout "$SMOKETEST_TIMEOUT" "$@"
+}
 
 SMOKETEST_TIMEOUT=${SMOKETEST_TIMEOUT:-120}
 case "${SMOKETEST_GPU:-}" in
@@ -231,7 +255,7 @@ case "${SMOKETEST_GPU:-}" in
 esac
 
 # watchdog LOG BUNDLE HOSTDEMO-ARGS...: run hostDemo with only BUNDLE in OFX_PLUGIN_PATH
-# and its output in LOG, killed after SMOKETEST_TIMEOUT seconds (run_with_timeout), and set
+# and its output in LOG, killed after SMOKETEST_TIMEOUT seconds (timed), and set
 # $status to its exit status. The caller sends its stderr to LOG, for the shell's message about
 # a crash.
 watchdog() {
@@ -240,8 +264,9 @@ watchdog() {
     # --ofx14 or --ofx11: an OFX 1.4 or OFX 1.1 host
     [ "${SMOKETEST_PROFILE:-default}" = default ] || host=("--$SMOKETEST_PROFILE")
     status=0
-    ( export OFX_PLUGIN_PATH=$SMOKETEST_WORK/path/$bundle
-      run_with_timeout "$SMOKETEST_TIMEOUT" "$HOSTDEMO" --no-std-paths --no-cache --quiet "${host[@]}" "$@" ) \
+    ( OFX_PLUGIN_PATH=$(native_path "$SMOKETEST_WORK/path/$bundle")
+      export OFX_PLUGIN_PATH
+      timed "$HOSTDEMO" --no-std-paths --no-cache --quiet "${host[@]}" "$@" ) \
         > "$log" 2>&1 || status=$?
     if [ "$status" = 142 ]; then
         echo "timeout: killed after ${SMOKETEST_TIMEOUT}s" >> "$log"
@@ -341,8 +366,10 @@ fi
 prefix=$(cd "$prefix" && pwd)
 plugins=$prefix/OFX/Plugins
 [ -d "$plugins" ] || plugins=$prefix
+# (MSYS2 finds PREFIX/bin/hostDemo.exe as PREFIX/bin/hostDemo)
 HOSTDEMO=${HOSTDEMO:-$prefix/bin/hostDemo}
-case "$HOSTDEMO" in /*) ;; *) HOSTDEMO=$PWD/$HOSTDEMO ;; esac
+# (absolute: the workers run in their own directories; C:/... or C:\... on Windows)
+case "$HOSTDEMO" in /*|[A-Za-z]:[/\\]*) ;; *) HOSTDEMO=$PWD/$HOSTDEMO ;; esac
 [ -x "$HOSTDEMO" ] || { echo "hostDemo not found: $HOSTDEMO (configure with -DOFX_BUILD_HOSTDEMO=ON, or set HOSTDEMO)"; exit 1; }
 case "$profile" in
     ofx14) echo "hostDemo: $HOSTDEMO --ofx14 (an OFX 1.4 host)" ;;
@@ -354,7 +381,7 @@ echo "bundles: $plugins"
 # The plug-ins: ofxload prints the identifier and version of each plug-in of a binary.
 # DebugProxy is not tested: it wraps the plug-in named by $OFX_DEBUGPROXY_BINARY.
 libs=
-[ "$arch" = MacOS ] || libs=-ldl
+case "$arch" in Linux-*) libs=-ldl ;; esac
 "${CXX:-c++}" -std=c++11 -I"$top/openfx/include" "$top/.github/tools/ofxload.cpp" -o "$work/ofxload" $libs
 mkdir -p "$work/path" "$work/jobs" "$work/data"
 : > "$work/plugins.txt"
@@ -368,7 +395,12 @@ for b in "$plugins"/*.ofx.bundle; do
     # OFX_PLUGIN_PATH of the plug-ins of this bundle: only this bundle, so that each
     # hostDemo run loads one binary
     mkdir -p "$work/path/$name"
-    ln -s "$b" "$work/path/$name/"
+    if [ "$windows" = 1 ]; then
+        # a copy: what MSYS2's ln -s makes depends on its MSYS=winsymlinks setting
+        cp -R "$b" "$work/path/$name/"
+    else
+        ln -s "$b" "$work/path/$name/"
+    fi
     binary=
     # shellcheck disable=SC2086
     for f in "$b"/Contents/$arch/"$name.ofx"; do
@@ -379,7 +411,8 @@ for b in "$plugins"/*.ofx.bundle; do
         exit 1
     fi
     status=0
-    listing=$("$work/ofxload" "$binary" 2>&1) || status=$?
+    # (tr: the CRLF line ends of a native ofxload on Windows)
+    listing=$("$work/ofxload" "$binary" 2>&1 | tr -d '\r') || status=$?
     if [ "$status" != 0 ]; then
         printf '%s\n' "$listing"
         echo "smoketest: ofxload failed on $binary (exit status $status, see above): the bundle does not load, or its plug-ins are invalid"
@@ -405,6 +438,7 @@ sys.exit(1 if bad else 0)
 EOF
 if [ -n "$only" ]; then
     python3 -I -c 'import re, sys
+sys.stdout.reconfigure(newline="\n")  # LF line ends on Windows too (bash reads them)
 for l in open(sys.argv[1]):
     if re.fullmatch(sys.argv[2], l.split()[1]):
         print(l, end="")' "$work/plugins.txt" "$only" > "$work/sel.txt"
@@ -440,7 +474,7 @@ gl_ok=1
 if [ "$profile" = ofx11 ]; then
     gl_ok=0
     echo "note: hostDemo --ofx11 refuses --opengl-describe: the OPENGL plug-ins are skipped"
-elif ( cd "$work" && OFX_PLUGIN_PATH=$work/path/none "$HOSTDEMO" --no-std-paths --no-cache --quiet \
+elif ( cd "$work" && OFX_PLUGIN_PATH=$(native_path "$work/path/none") "$HOSTDEMO" --no-std-paths --no-cache --quiet \
          --opengl-describe -p smoketest.probe --describe probe.json 2>&1 ) | grep -q '^Error: .*opengl-describe'; then
     gl_ok=0
     echo "note: $HOSTDEMO has no --opengl-describe (or no OpenGL render suite): the OPENGL plug-ins are skipped"
@@ -453,7 +487,7 @@ gpu_ok=0
 if [ "$gl_ok" = 1 ]; then
     # (under the render timeout: a stuck OpenGL initialization fails like a stuck render)
     probe_status=0
-    probe=$(cd "$work" && export OFX_PLUGIN_PATH=$work/path/none && run_with_timeout "$SMOKETEST_TIMEOUT" "$HOSTDEMO" \
+    probe=$(cd "$work" && OFX_PLUGIN_PATH=$(native_path "$work/path/none") && export OFX_PLUGIN_PATH && timed "$HOSTDEMO" \
                 --no-std-paths --no-cache --quiet --gpu=opengl -p smoketest.probe 2>&1) || probe_status=$?
     if [ "$probe_status" = 142 ]; then
         echo "note: the --gpu=opengl probe of $HOSTDEMO timed out: the OPENGL plug-ins are not rendered with OpenGL"
@@ -486,9 +520,10 @@ with open(os.path.join(work, "plugins.txt")) as f:
     pids = sorted(set(line.split()[1] for line in f))
 found = [(pid, next(r for rx, r in rules if re.fullmatch(rx, pid)))
          for pid in pids if any(re.fullmatch(rx, pid) for rx, _ in rules)]
-with open(os.path.join(work, "opengl-map.txt"), "w") as f:
+# (newline: LF line ends on Windows too; bash reads opengl-ids.txt)
+with open(os.path.join(work, "opengl-map.txt"), "w", newline="\n") as f:
     f.writelines("%s|%s\n" % p for p in found)
-with open(os.path.join(work, "opengl-ids.txt"), "w") as f:
+with open(os.path.join(work, "opengl-ids.txt"), "w", newline="\n") as f:
     f.writelines(pid + "\n" for pid, _ in found if gl_ok)
 EOF
 
@@ -507,6 +542,7 @@ python3 -I - "$work" "$quick" "${SMOKETEST_DEBUG:-0}" "$profile" "$gl_ok" "$gpu_
 import json, os, re, sys
 work, quick, debug, profile = sys.argv[1], sys.argv[2] == "1", sys.argv[3] == "1", sys.argv[4]
 gl_ok, gpu_ok = sys.argv[5] == "1", sys.argv[6] == "1"
+sys.stdout.reconfigure(newline="\n")  # jobs.txt: LF line ends on Windows too (bash reads them)
 sys.dont_write_bytecode = True  # no __pycache__ in the source tree
 sys.path.insert(0, os.environ["SMOKETEST_TOOLS"])
 import smoketest_lists

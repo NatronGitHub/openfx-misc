@@ -9,7 +9,8 @@ name: Continuous Integration tests
 # (.github/tools/smoketest.sh), then again in an OFX 1.4 host (smoketest.sh
 # --ofx14) and in an OFX 1.1 host (--ofx11); nightly.yml runs the first two on macOS too. Windows
 # renders only the FFT convolution test (a pocketfft deadlock at plug-in unload, openfx-gmic#94)
-# and the OpenGL renders (WGL on Mesa llvmpipe); smoketest.sh runs on Linux and macOS only (#479).
+# and the OpenGL renders (WGL on Mesa llvmpipe), then the smoke test (smoketest.sh --quick, the
+# OpenGL plug-ins also on Mesa llvmpipe; #479).
 # Linux also gets a Rocky Linux 9 build (build_linux_rocky9), as the binary release's: the
 # testing bundles of Natron's CI (below), with load, unload, bundle (EL9 baseline) and smoke tests.
 # macOS runs only after Linux and Windows pass, and is informative: a red or missing
@@ -390,7 +391,8 @@ jobs:
     name: Build Windows (MSYS2 UCRT64)
     # no CI on draft pull requests (see the header)
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    timeout-minutes: 30
+    # a run took 13 to 24 minutes before the smoke test (build 11 to 21), which adds a few minutes
+    timeout-minutes: 40
     runs-on: windows-2022
     defaults:
       run:
@@ -426,10 +428,11 @@ jobs:
           pacboy: cc:p cmake:p ninja:p expat:p python:p mesa:p
       - name: Move Mesa's DLLs out of the MSYS2 bin folder (only hostDemo's OpenGL renders load them)
         # as openfx's CI (build.yml): the runner has no GPU, and System32's opengl32.dll is OpenGL
-        # 1.1 (GDI). Mesa's DLLs go into a folder of their own, where the render test runs a copy
-        # of hostDemo (below): the program's folder comes first in the DLL search order, so it
-        # loads Mesa's opengl32.dll (and libgallium_wgl.dll; their dependencies are in PATH), and
-        # the plug-ins' opengl32.dll imports get the same module. No other step loads Mesa.
+        # 1.1 (GDI). Mesa's DLLs go into a folder of their own, where the render and smoke tests
+        # run a copy of hostDemo (below): the program's folder comes first in the DLL search
+        # order, so it loads Mesa's opengl32.dll (and libgallium_wgl.dll; their dependencies are in
+        # PATH), and the plug-ins' opengl32.dll imports get the same module. No other step loads
+        # Mesa.
         run: |
           set -eo pipefail
           mesa="$(cygpath -u "$RUNNER_TEMP")/mesa"
@@ -454,9 +457,8 @@ jobs:
         # A hang fails at the step timeout. And the OpenGL renders (Shadertoy and TestOpenGL,
         # hostDemo --gpu=opengl: the labels with " OpenGL"), with a WGL context on Mesa llvmpipe
         # (RENDERTEST_GPU=require: they must run), with the copy of hostDemo in Mesa's folder.
-        # Not the other renders: Windows has never run them, and rendertest.sh has no per-render
-        # timeout on Windows (RENDERTEST_TIMEOUT needs perl's alarm), so a hang would hold the job
-        # until the step timeout. Linux and macOS run them all.
+        # Not the value checks of the other renders: they don't run on Windows yet (#479; the
+        # smoke test below renders every plug-in). Linux and macOS run them all.
         timeout-minutes: 10
         env:
           RENDERTEST_GPU: require
@@ -466,6 +468,21 @@ jobs:
           mesa="$(cygpath -u "$RUNNER_TEMP")/mesa"
           cp install/bin/hostDemo.exe "$mesa/"
           HOSTDEMO="$mesa/hostDemo.exe" RENDERTEST_ONLY='^CImgConvolve| OpenGL' .github/tools/rendertest.sh install
+      - name: Smoke test (hostDemo, all plug-ins)
+        # As on Linux (--quick: the most general context of each plug-in), with the copy of
+        # hostDemo in Mesa's folder (see the render test), so that the OpenGL plug-ins (Shadertoy,
+        # TestOpenGL) also render with OpenGL on Mesa llvmpipe (SMOKETEST_GPU=require: they must).
+        # smoketest.sh kills no hung render on Windows (no perl alarm there): a hang fails at the
+        # step timeout. Not --ofx14 and --ofx11: Linux runs them, and they test no Windows code.
+        timeout-minutes: 15
+        env:
+          SMOKETEST_GPU: require
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          set -eo pipefail
+          mesa="$(cygpath -u "$RUNNER_TEMP")/mesa"
+          cp -f install/bin/hostDemo.exe "$mesa/"
+          HOSTDEMO="$mesa/hostDemo.exe" .github/tools/smoketest.sh --quick install
       - name: Natron's testing bundles
         if: env.NATRON_TESTING == 'true'
         # As on Linux, with the licenses of the MinGW-w64 runtime that -static links (as release.yml)
