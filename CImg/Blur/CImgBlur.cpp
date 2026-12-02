@@ -175,11 +175,20 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "It can be used in commercial applications (see http://cimg.eu)."
 
 #define kPluginNameErodeBlur          "ErodeBlurCImg"
-#define kPluginDescriptionErodeBlur \
+// version 4
+#define kPluginDescriptionErodeBlurV4 \
 "Performs an operation that looks like an erosion or a dilation by smoothing the image and then remapping the values of the result.\n" \
 "The image is first smoothed by a triangle filter of width 2*abs(size).\n" \
 "Now suppose the image is a 0-1 step edge (I=0 for x less than 0, I=1 for x greater than 0). The intensities are linearly remapped so that the value at x=size-0.5 is mapped to 0 and the value at x=size+0.5 is mapped to 1.\n" \
 "This process usually works well for mask images (i.e. images which are either 0 or 1), but may give strange results on images with real intensities, where another Erode filter has to be used.\n" \
+"CImg is a free, open-source library distributed under the CeCILL-C " \
+"(close to the GNU LGPL) or CeCILL (compatible with the GNU GPL) licenses. " \
+"It can be used in commercial applications (see http://cimg.eu)."
+// version 5 (#433)
+#define kPluginDescriptionErodeBlur \
+"Erodes (positive Size) or dilates (negative Size) a mask by blurring it, then remapping the blurred values linearly from two thresholds to 0 and 1, and clamping them to [0,1].\n" \
+"The blur is a Gaussian whose full width at half maximum, along each axis, is r+max(r,1) pixels, where r is the size along that axis in pixels (x: the size divided by the pixel aspect ratio), so twice the size from 1 pixel on; outside the image, the nearest pixel is repeated. Above a width of about Quality pixels, the blur is computed on a reduced image (see Quality). When the x and y sizes have different signs, only the larger one is applied. The two thresholds depend on the geometric mean of the x and y sizes, and on Blur: a size below 1 pixel gives a partial erosion or dilation of the edge pixels, and with a Blur of 1 the blurred value of the original edge (0.5) is mapped to 0 (erosion) or 1 (dilation) from a size of 1 pixel on. A size of 0 leaves the image unchanged.\n" \
+"This works best on mask images (with values 0 or 1). On images with intermediate values, ErodeCImg or FilterErodeCImg may be better.\n" \
 "CImg is a free, open-source library distributed under the CeCILL-C " \
 "(close to the GNU LGPL) or CeCILL (compatible with the GNU GPL) licenses. " \
 "It can be used in commercial applications (see http://cimg.eu)."
@@ -260,7 +269,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              Output parameter: one edge matte in alpha, the default (#314); Sum multichannel
 //              operation, the default (#314); Sobel filter by default; Sobel and Prewitt kernels
 //              not normalized, unless Normalize is checked (#314); no RoD expansion with the Alpha output (#314)
+// version 5.0 (ErodeBlur; version 4 kept): a FIR Gaussian blur of width r+max(r,1) per axis, the nearest pixel
+//              repeated outside the image, other thresholds, no change at size 0 (#433)
 #define kPluginVersionMajorEdgeDetect 5
+#define kPluginVersionMajorErodeBlur 5
 #define kPluginVersionMajorFIR 5 // Blur, Laplacian, Sharpen, Soften
 #define kPluginVersionMinorOld 1 // version 3, kept for backward compatibility
 #define kPluginVersionMinorEdgeExtend 1
@@ -308,11 +320,18 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamErodeSize "size"
 #define kParamErodeSizeLabel "Size"
-#define kParamErodeSizeHint "How much to shrink the black and white mask, in pixels (can be negative to dilate)."
+#define kParamErodeSizeHintV4 "How much to shrink the black and white mask, in pixels (can be negative to dilate)."
+#define kParamErodeSizeHint "How much to shrink the black and white mask (positive) or to grow it (negative), in pixels, along x and y (x: divided by the pixel aspect ratio). When the two sizes have different signs, only the larger one (in pixels; x if they are equal) is applied, the other one being taken as 0. A size below 1 pixel erodes or dilates the edge pixels partially; even a tiny size blurs the edge pixels slightly. 0, 0 leaves the image unchanged."
+
+#define kParamErodeQuality "quality"
+#define kParamErodeQualityLabel "Quality"
+#define kParamErodeQualityHint "Above a blur width of about Quality pixels (twice the size), the blur is computed on the image reduced by an integer factor, then enlarged: lower values are faster and give a softer, slightly shifted edge. The reduction factor grows by one for every Quality pixels of blur width."
+#define kParamErodeQualityDefault 15
 
 #define kParamErodeBlur "blur"
 #define kParamErodeBlurLabel "Blur"
-#define kParamErodeBlurHint "Soften the borders of the generated mask."
+#define kParamErodeBlurHintV4 "Soften the borders of the generated mask."
+#define kParamErodeBlurHint "Soften the edge of the generated mask: 0 gives a sharp edge, 1 a soft edge that reaches the original edge (from a size of 1 pixel on), and larger values a softer one. Negative values sharpen the edge, down to a hard step; with a large Size, a negative Blur may then remove an eroded mask entirely."
 
 #define kParamUniform "uniform"
 #define kParamUniformLabel "Uniform"
@@ -1291,6 +1310,8 @@ struct CImgBlurParams
     double sizex, sizey; // sizex takes PixelAspectRatio into account
     double par;
     double erodeSize;
+    double erodeSizeX, erodeSizeY; // ErodeBlur version 5: the signed sizes (x not divided by the PAR)
+    int erodeQuality; // ErodeBlur version 5
     double erodeBlur;
     double sharpenSoftenAmount;
     double sharpenSoftenMinimum; // version 5
@@ -1359,6 +1380,10 @@ latestMajorVersion(BlurPluginEnum blurPlugin)
         return kPluginVersionMajorFIR;
     }
 
+    if (blurPlugin == eBlurPluginErodeBlur) {
+        return kPluginVersionMajorErodeBlur;
+    }
+
     return (blurPlugin == eBlurPluginEdgeDetect) ? kPluginVersionMajorEdgeDetect : kPluginVersionMajor;
 }
 
@@ -1376,6 +1401,234 @@ hasSharpenMinMax(BlurPluginEnum blurPlugin,
                  int majorVersion)
 {
     return (blurPlugin == eBlurPluginSharpen || blurPlugin == eBlurPluginSoften) && hasFIRGaussian(blurPlugin, majorVersion);
+}
+
+// ErodeBlur version 5 (#433, #491): the erosion radii along x and y (in pixels, at the render scale), the
+// sizes of the FIR Gaussian blur (makeFirKernel) along x and y, and erosion or dilation
+struct ErodeBlurGeometry
+{
+    double rx = 0.; // the erosion radii
+    double ry = 0.;
+    double sx = 0.; // the blur sizes: r + max(r, 1)
+    double sy = 0.;
+    bool erode = false; // else a dilation
+};
+
+// sizeX and sizeY are the signed sizes in pixels (positive: erode). When their signs differ, only the larger
+// one (x if they are equal) is applied, and the other one is taken as 0. When one of them is 0 (or tiny), it
+// is raised to the other one, or to 0.2 if the other one is larger: both axes are always blurred, unless both
+// are 0 (no change).
+inline ErodeBlurGeometry
+erodeBlurGeometry(double sizeX,
+                  double sizeY)
+{
+    ErodeBlurGeometry g;
+    double rx = std::abs(sizeX);
+    double ry = std::abs(sizeY);
+    if ( !(rx > 0.) ) { // also NaN
+        rx = 0.;
+    }
+    if ( !(ry > 0.) ) {
+        ry = 0.;
+    }
+    if (rx == 0. && ry == 0.) {
+        return g; // no change
+    }
+    if ( (sizeX > 0. && sizeY < 0.) || (sizeX < 0. && sizeY > 0.) ) {
+        if (rx >= ry) {
+            ry = 0.;
+            g.erode = (sizeX > 0.);
+        } else {
+            rx = 0.;
+            g.erode = (sizeY > 0.);
+        }
+    } else {
+        g.erode = (sizeX > 0. || sizeY > 0.);
+    }
+    constexpr double kMinRadius = 0.2;
+    const double rmin = (std::min)( kMinRadius, (std::max)(rx, ry) );
+    g.rx = (std::max)(rx, rmin);
+    g.ry = (std::max)(ry, rmin);
+    g.sx = g.rx + (std::max)(g.rx, 1.);
+    g.sy = g.ry + (std::max)(g.ry, 1.);
+
+    return g;
+}
+
+// ErodeBlur version 5 (#490): the integer factor by which a line is reduced before the FIR Gaussian blur of
+// the given size, for the given Quality (1: no reduction). It is 1 while the kernel radius
+// R = floor(1.5 size) is at most 1.5 Quality, and then grows by one each time 2R reaches 3 Quality k
+// (k = 1, 2...), give or take one: for an even Quality, 2R must exceed 3 Quality k + 1; for an odd Quality,
+// 2R must exceed 3 Quality k (k = 1), reach it (k even) or reach 3 Quality k - 1 (k odd, from 3). These give
+// the same factors as the tests/nuke reference.
+inline int
+erodeBlurQualityFactor(double size,
+                       int quality)
+{
+    const long long q = (std::max)(1, quality);
+    const long long twiceRadius = 2LL * firGaussianRadius(size);
+    // the factors below kStart are passed: 2R >= 3 q (kStart + 2) > every threshold of k < kStart
+    const long long kStart = (std::max)(1LL, twiceRadius / (3 * q) - 2);
+    long long f = kStart;
+    for (long long k = kStart; ; ++k) {
+        const long long n = 3 * q * k;
+        long long threshold;
+        if (q % 2 == 0) {
+            threshold = n + 2;
+        } else if (k == 1) {
+            threshold = n + 1;
+        } else {
+            threshold = (k % 2 == 0) ? n : n - 1;
+        }
+        if (twiceRadius < threshold) {
+            break;
+        }
+        f = k + 1;
+    }
+
+    return static_cast<int>( (std::min)(f, static_cast<long long>(kFirGaussianMaxRadius)) );
+}
+
+// floor(a / b) for b > 0
+inline long
+floorDiv(long a,
+         long b)
+{
+    return (a >= 0) ? a / b : -( (-a + b - 1) / b );
+}
+
+// ErodeBlur version 5 (#490): the FIR Gaussian blur of the given size along one axis, with the reduction
+// factor f of erodeBlurQualityFactor(). With f > 1, each line is reduced by averaging blocks of f pixels
+// (aligned on the multiples of f of the pixel coordinates, the pixels outside the source region
+// [rod0, rod1) repeating the nearest one), blurred by the FIR Gaussian of size/f (the reduced line repeating
+// its end values), then enlarged by linear interpolation: along x, pixel X takes the reduced value at
+// (X - floor(f/2))/f; along y, pixel Y takes it at (Y + 0.5)/f - 0.5. origin is the pixel coordinate of the
+// first sample of the lines. Returns false if aborted() returned true.
+template <typename Aborted>
+bool
+erodeBlurAxis(cimg_library::CImg<cimgpix_t>& img,
+              double size,
+              int quality,
+              Axis axis,
+              int origin,
+              int rod0,
+              int rod1,
+              Aborted aborted)
+{
+    const int f = erodeBlurQualityFactor(size, quality);
+    if (f <= 1) {
+        return firGaussian(img, size, 0, axis, /*neumann=*/true, aborted);
+    }
+    if ( img.is_empty() ) {
+        return true;
+    }
+    const int radius = firGaussianRadius(size / f);
+    std::vector<double> kernel(1, 1.);
+    if (radius > 0) {
+        kernel = makeFirKernel(size / f, radius);
+    }
+    const long w = img.width(), h = img.height(), d = img.depth(), sp = img.spectrum();
+    const long n = (axis == Axis::eX) ? w : h;
+    const long stride = (axis == Axis::eX) ? 1 : w;
+    const long nLines = (axis == Axis::eX) ? h * d * sp : w * d * sp;
+    cimgpix_t* const data = img.data();
+    // the samples that are read: those of the source region, within the lines
+    const long i0 = (std::max)(0L, static_cast<long>(rod0) - origin);
+    const long i1 = (std::min)(n, static_cast<long>(rod1) - origin) - 1;
+    const long iMin = (i0 <= i1) ? i0 : 0;
+    const long iMax = (i0 <= i1) ? i1 : n - 1;
+    // the reduced pixels of the source region
+    const long lowMin = floorDiv(origin + iMin, f);
+    const long lowMax = floorDiv(origin + iMax, f);
+    // the position, in reduced pixels, of the sample i
+    auto position = [&](long i) -> double {
+        const double X = static_cast<double>(origin + i);
+        return (axis == Axis::eX) ? (X - f / 2) / f : (X + 0.5) / f - 0.5;
+    };
+    auto clampLow = [&](long k) -> long {
+        return (std::min)( (std::max)(k, lowMin), lowMax );
+    };
+    const long kOut0 = clampLow( static_cast<long>( std::floor( position(0) ) ) );
+    const long kOut1 = clampLow( static_cast<long>( std::floor( position(n - 1) ) ) + 1 );
+    const long kNeed0 = clampLow(kOut0 - radius);
+    const long kNeed1 = clampLow(kOut1 + radius);
+    // the reduced lines are short: this path runs without OpenMP (the f = 1 path, firGaussian(), uses it)
+    std::vector<double> low(kNeed1 - kNeed0 + 1);
+    std::vector<double> blurred(kOut1 - kOut0 + 1);
+    std::vector<double> line(n);
+    const long block = 256; // lines between two calls to aborted()
+    for (long l = 0; l < nLines; ++l) {
+        if ( (l % block == 0) && aborted() ) {
+            return false;
+        }
+        cimgpix_t* const p = (axis == Axis::eX) ? data + l * w : data + (l % w) + (l / w) * w * h;
+        for (long i = 0; i < n; ++i) {
+            line[i] = p[i * stride];
+        }
+        for (long k = kNeed0; k <= kNeed1; ++k) {
+            double sum = 0.;
+            for (int j = 0; j < f; ++j) {
+                const long i = (std::min)( (std::max)(k * f + j - origin, iMin), iMax );
+                sum += line[i];
+            }
+            low[k - kNeed0] = sum / f;
+        }
+        for (long k = kOut0; k <= kOut1; ++k) {
+            double v = kernel[0] * low[k - kNeed0];
+            for (int t = 1; t <= radius; ++t) {
+                v += kernel[t] * (low[clampLow(k - t) - kNeed0] + low[clampLow(k + t) - kNeed0]);
+            }
+            blurred[k - kOut0] = v;
+        }
+        for (long i = 0; i < n; ++i) {
+            const double u = position(i);
+            const double k = std::floor(u);
+            const double frac = u - k;
+            const long k0 = clampLow( static_cast<long>(k) );
+            const long k1 = clampLow(static_cast<long>(k) + 1);
+            p[i * stride] = static_cast<cimgpix_t>( (1. - frac) * blurred[k0 - kOut0] + frac * blurred[k1 - kOut0] );
+        }
+    }
+
+    return true;
+}
+
+// ErodeBlur version 5 (#433): the remap thresholds, t0 to 0 and t1 to 1 (t1 <= t0 with a negative Blur: a
+// step at t0)
+struct ErodeBlurThresholds
+{
+    double t0;
+    double t1;
+};
+
+// The thresholds for an erosion (or a dilation) of radius r (the geometric mean of the x and y radii, in
+// pixels, > 0), and the Blur parameter.
+// For a dilation, the low threshold is c - kLow/r (at least 0), and the high one, at Blur 0, is c + kHigh/r
+// (r > 1) or (1 + r - r^2)/(1 + 3r) (r <= 1). The two branches do not meet at r = 1 (0.2435 and 0.25): the
+// output jumps by about 0.003 next to the edge, as in the tests/nuke reference. Blur moves the high threshold
+// linearly: to 0.5 at Blur 1 for r > 1, by r^2/(1 + 3r) per unit of Blur for r <= 1, up to 1 at most (with
+// a negative Blur, it is not limited, and may cross the low one). An erosion uses 1 minus these thresholds, in
+// reverse order. The constants are fitted to the tests/nuke reference images (within 1e-6, sizes up to 7.5 pixels).
+// As the size goes to 0, the blur (of width 1) still moves the edge pixels by about 0.056: only size 0 is an
+// identity.
+inline ErodeBlurThresholds
+erodeBlurThresholds(double r,
+                    double blur,
+                    bool erode)
+{
+    constexpr double c = 0.1192628;
+    constexpr double kLow = 0.1094728;
+    constexpr double kHigh = 0.1242772;
+    const double low = (std::max)(0., c - kLow / r);
+    const bool partial = (r <= 1.);
+    const double high0 = partial ? (1. + r - r * r) / (1. + 3. * r) : c + kHigh / r;
+    const double step = partial ? r * r / (1. + 3. * r) : 0.5 - high0;
+    const double high = (std::min)(high0 + blur * step, 1.);
+    if (erode) {
+        return {1. - high, 1. - low};
+    }
+
+    return {low, high};
 }
 
 /*
@@ -1491,11 +1744,14 @@ public:
         , _blurPlugin(blurPlugin)
         , _edgeDetectRMSSignFix(blurPlugin == eBlurPluginEdgeDetect && majorVersion >= kPluginVersionMajorEdgeDetect)
         , _sharpenSoftenMinMax( hasSharpenMinMax(blurPlugin, majorVersion) )
+        , _erodeBlurGaussian(blurPlugin == eBlurPluginErodeBlur && majorVersion >= kPluginVersionMajorErodeBlur)
         , _sharpenSoftenAmount(NULL)
         , _sharpenSoftenMinimum(NULL)
         , _sharpenSoftenMaximum(NULL)
         , _size(NULL)
         , _erodeSize(NULL)
+        , _erodeSize2D(NULL)
+        , _erodeQuality(NULL)
         , _erodeBlur(NULL)
         , _uniform(NULL)
         , _orderX(NULL)
@@ -1534,7 +1790,11 @@ public:
         } else {
             assert( !paramExists(kParamSharpenSoftenMinimum) && !paramExists(kParamSharpenSoftenMaximum) );
         }
-        if (_blurPlugin == eBlurPluginErodeBlur) {
+        if (_erodeBlurGaussian) {
+            _erodeSize2D = fetchDouble2DParam(kParamErodeSize);
+            _erodeBlur  = fetchDoubleParam(kParamErodeBlur);
+            _erodeQuality = fetchIntParam(kParamErodeQuality);
+        } else if (_blurPlugin == eBlurPluginErodeBlur) {
             _erodeSize  = fetchDoubleParam(kParamErodeSize);
             _erodeBlur  = fetchDoubleParam(kParamErodeBlur);
         } else {
@@ -1721,11 +1981,27 @@ public:
         params.sharpenSoftenMinimum = _sharpenSoftenMinimum ? _sharpenSoftenMinimum->getValueAtTime(time) : 0.;
         params.sharpenSoftenMaximum = _sharpenSoftenMaximum ? _sharpenSoftenMaximum->getValueAtTime(time) : DBL_MAX;
 
-        if (_blurPlugin == eBlurPluginErodeBlur) {
+        params.erodeSizeX = params.erodeSizeY = 0.;
+        params.erodeQuality = kParamErodeQualityDefault;
+        if (_erodeBlurGaussian) {
+            // version 5: the signed sizes (see erodeBlurGeometry()); sizex and sizey, their absolute
+            // values (sizex divided by the PAR below), are not used
+            _erodeSize2D->getValueAtTime(time, params.erodeSizeX, params.erodeSizeY);
+            params.erodeSize = 0.;
+            params.erodeBlur = _erodeBlur->getValueAtTime(time);
+            params.erodeQuality = _erodeQuality->getValueAtTime(time);
+            assert(!_size && !_uniform);
+            params.sizex = std::abs(params.erodeSizeX);
+            params.sizey = std::abs(params.erodeSizeY);
+            assert(!_edgeExtendPremult && !_edgeExtendSize);
+            params.edgeExtendPremult = false;
+            params.edgeExtendUnpremult = false;
+        } else if (_blurPlugin == eBlurPluginErodeBlur) {
             params.erodeSize = _erodeSize->getValueAtTime(time);
             params.erodeBlur = _erodeBlur->getValueAtTime(time);
             assert(!_size && !_uniform);
-            params.sizey = params.sizex = 2 * std::abs(params.erodeSize);
+            // version 4: the triangle filter width
+            params.sizey = params.sizex = 2. * std::abs(params.erodeSize);
             assert(!_edgeExtendPremult && !_edgeExtendSize);
             params.edgeExtendPremult = false;
             params.edgeExtendUnpremult = false;
@@ -1846,7 +2122,7 @@ public:
             params.boundary_i = _boundary->getValueAtTime(time);
         } else if (_blurPlugin == eBlurPluginErodeBlur) {
             assert(!_boundary);
-            params.boundary_i = 0; // black
+            params.boundary_i = _erodeBlurGaussian ? 1 : 0; // version 5: nearest; version 4: black
         } else {
             assert(_blurPlugin == eBlurPluginLaplacian ||
                    _blurPlugin == eBlurPluginSharpen ||
@@ -1888,7 +2164,7 @@ public:
             }
         } else if (_blurPlugin == eBlurPluginErodeBlur) {
             assert(!_filter);
-            params.filter = eFilterTriangle;
+            params.filter = _erodeBlurGaussian ? eFilterGaussianFIR : eFilterTriangle;
             assert(!_edgeDetectFilter && !_edgeDetectMultiChannel);
             params.edgeDetectFilter = eEdgeDetectFilterSimple;
         } else {
@@ -1960,8 +2236,9 @@ public:
                                const CImgBlurParams& params,
                                OfxRectI* dstRoD) OVERRIDE FINAL
     {
-        double sx = renderScale.x * params.sizex;
-        double sy = renderScale.y * params.sizey;
+        const OfxPointD blurSize = blurSizes(params, renderScale);
+        double sx = blurSize.x;
+        double sy = blurSize.y;
 
         bool retval = false;
 
@@ -1972,7 +2249,13 @@ public:
             sy *= scale;
         }
         *dstRoD = srcRoD;
-        if ( params.expandRoD && !Coords::rectIsEmpty(srcRoD) ) {
+        if ( _erodeBlurGaussian && params.expandRoD && !Coords::rectIsEmpty(srcRoD) ) {
+            if ( !(sx > 0.) && !(sy > 0.) ) {
+                return false; // identity
+            }
+            cimgPadRect(*dstRoD, erodeBlurMargin(sx, params), erodeBlurMargin(sy, params), dstRoD);
+            retval = true;
+        } else if ( params.expandRoD && !Coords::rectIsEmpty(srcRoD) ) {
             if ( filterIsGaussian(params.filter) ) {
                 if ( gaussianIsNoOp(params.filter, sx, params.orderX, sy, params.orderY, 1.) ) {
                     return false; // identity
@@ -2041,9 +2324,15 @@ public:
                         const CImgBlurParams& params,
                         OfxRectI* roi) OVERRIDE FINAL
     {
-        double sx = renderScale.x * params.sizex;
-        double sy = renderScale.y * params.sizey;
+        const OfxPointD blurSize = blurSizes(params, renderScale);
+        double sx = blurSize.x;
+        double sy = blurSize.y;
 
+        if (_erodeBlurGaussian) {
+            cimgPadRect(rect, erodeBlurMargin(sx, params), erodeBlurMargin(sy, params), roi);
+
+            return;
+        }
         if (_blurPlugin == eBlurPluginBloom) {
             // size of the largest blur kernel
             // note: for eBlurPluginEdgeExtend, the largest kernel is the first one
@@ -2083,8 +2372,8 @@ public:
 
     virtual void render(const RenderArguments &args,
                         const CImgBlurParams& params,
-                        int /*x1*/,
-                        int /*y1*/,
+                        int x1,
+                        int y1,
                         cimg_library::CImg<cimgpix_t>& /*mask*/,
                         cimg_library::CImg<cimgpix_t>& cimg,
                         int alphaChannel) OVERRIDE FINAL
@@ -2100,8 +2389,9 @@ public:
         }
        // PROCESSING.
         // This is the only place where the actual processing takes place
-        double sx = args.renderScale.x * params.sizex;
-        double sy = args.renderScale.y * params.sizey;
+        const OfxPointD blurSize = blurSizes(params, args.renderScale);
+        double sx = blurSize.x;
+        double sy = blurSize.y;
         double sxBase = sx;
         double syBase = sy;
         if (_blurPlugin == eBlurPluginEdgeExtend) {
@@ -2118,7 +2408,14 @@ public:
         }
         double t0 = 0.;
         double t1 = 0.;
-        if (_blurPlugin == eBlurPluginErodeBlur) {
+        if (_erodeBlurGaussian) {
+            const ErodeBlurGeometry g = erodeGeometry(params, args.renderScale);
+            if (g.rx > 0.) { // else size 0: the render returns before the remap (an identity)
+                const ErodeBlurThresholds t = erodeBlurThresholds(std::sqrt(g.rx * g.ry), params.erodeBlur, g.erode);
+                t0 = t.t0;
+                t1 = t.t1;
+            }
+        } else if (_blurPlugin == eBlurPluginErodeBlur) {
             //t0 = blurredStep( 2 * std::abs(params.erodeSize), (params.erodeSize * ((params.erodeSize > 0) ? (1 - params.erodeBlur) : 1) - 0.5) );
             t0 = blurredStep( 2 * std::abs(params.erodeSize), (params.erodeSize - 0.5) * ((params.erodeSize > 0) ? (1 - params.erodeBlur) : 1) );
             //t1 = blurredStep( 2 * std::abs(params.erodeSize), (params.erodeSize * ((params.erodeSize < 0) ? (1 - params.erodeBlur) : 1) + 0.5) );
@@ -2241,7 +2538,9 @@ public:
                 scale = ipow(params.bloomRatio, i);
             }
 
-            const BlurResult blurred = blur(params.filter,
+            const BlurResult blurred = _erodeBlurGaussian ?
+                                       erodeBlur(args, params, sx, sy, x1, y1, cimg_blur) :
+                                       blur(params.filter,
                                 sx, params.orderX,
                                 sy, params.orderY,
                                 scale, (bool)params.boundary_i,
@@ -2395,8 +2694,11 @@ public:
              - the first threshold is the value of the blurred step edge at erodeSize - 0.5, which is mapped to 0
              - the second threshold is the value of the blurred step edge at erodeSize + 0.5, which is mapped to 1
              */
+            // version 5: if t1 <= t0 (a negative Blur), a step at t0 (also when t1 == t0, where version 4
+            // gives 0/0)
+            const bool stepIfCrossed = _erodeBlurGaussian;
             cimg_for(cimg, ptr, float) {
-                *ptr = (*ptr < t0) ? 0.f : ((*ptr > t1) ? 1.f : static_cast<float>((*ptr - t0) / (t1 - t0)) );
+                *ptr = (*ptr < t0) ? 0.f : ( (*ptr > t1 || (stepIfCrossed && t1 <= t0)) ? 1.f : static_cast<float>((*ptr - t0) / (t1 - t0)) );
             }
         }
         if ( thresholdsAlpha(params, alphaChannel != -1) ) {
@@ -2436,10 +2738,12 @@ public:
             return false;
         }
         if (_blurPlugin == eBlurPluginErodeBlur) {
-            // ErodeBlur remaps the values with its two thresholds and clamps them to [0,1], even when
+            // Version 4 remaps the values with its two thresholds and clamps them to [0,1], even when
             // the blur does nothing (issue #324). Even with erodeSize = 0 (thresholds 0 and 1), the
             // clamp changes the float images (the only depth supported) that are not in [0,1].
-            return false;
+            // Version 5 leaves the image unchanged at size 0 (render() returns before the remap), and
+            // always blurs otherwise (erodeBlurGeometry()).
+            return _erodeBlurGaussian && params.erodeSizeX == 0. && params.erodeSizeY == 0.;
         }
         // Sharpen and Soften: no change if the Amount is 0, or (version 5) if the Maximum is 0 (the reduced
         // difference is then 0)
@@ -2538,6 +2842,44 @@ public:
     // describeInContext function for plugin factories
     static void describeInContext(ImageEffectDescriptor& desc, ContextEnum context, int majorVersion, int minorVersion, BlurPluginEnum blurPlugin = eBlurPluginBlur);
 
+    // ErodeBlur version 5: the geometry at the render scale
+    static ErodeBlurGeometry erodeGeometry(const CImgBlurParams& params,
+                                           const OfxPointD& renderScale)
+    {
+        const double par = (params.par != 0.) ? params.par : 1.;
+
+        return erodeBlurGeometry(params.erodeSizeX * renderScale.x / par, params.erodeSizeY * renderScale.y);
+    }
+
+    // ErodeBlur version 5: the margin, in pixels, that the blur of size s with the Quality of params reads
+    // around a pixel (the reduced blur reads up to two reduced pixels more)
+    static int erodeBlurMargin(double s,
+                               const CImgBlurParams& params)
+    {
+        if ( !(s > 0.) ) {
+            return 0;
+        }
+        const double f = erodeBlurQualityFactor(s, params.erodeQuality);
+        const double margin = (std::max)( 3., std::ceil(s * 1.5) ) + ( (f > 1.) ? 2. * f + 1. : 0. );
+
+        // clamped, so that an absurd size cannot overflow the int conversion
+        return static_cast<int>( (std::min)(margin, static_cast<double>(kFirGaussianMaxRadius)) );
+    }
+
+    // the blur sizes in pixels at the render scale: those of the FIR Gaussian for ErodeBlur version 5
+    // (erodeBlurGeometry()), else the scaled sizes
+    OfxPointD blurSizes(const CImgBlurParams& params,
+                        const OfxPointD& renderScale) const
+    {
+        if (_erodeBlurGaussian) {
+            const ErodeBlurGeometry g = erodeGeometry(params, renderScale);
+
+            return {g.sx, g.sy};
+        }
+
+        return {renderScale.x * params.sizex, renderScale.y * params.sizey};
+    }
+
     // true if blur() does not modify the image and returns BlurResult::eSkipped: a (quasi-)Gaussian blur with a
     // tiny sigma, except for Bloom, EdgeExtend and Laplacian (render() then returns early, except for
     // these). Used by blur() and isIdentity().
@@ -2576,6 +2918,30 @@ public:
         eSkipped, // the filter does nothing at this size: the image is unchanged
         eAborted, // the render was aborted: the image may be partly filtered
     };
+
+    // ErodeBlur version 5: the blur of sizes sx and sy (in pixels) with the Quality (erodeBlurAxis()); x1, y1
+    // is the pixel position of the image origin
+    BlurResult erodeBlur(const RenderArguments &args,
+                         const CImgBlurParams& params,
+                         double sx,
+                         double sy,
+                         int x1,
+                         int y1,
+                         cimg_library::CImg<cimgpix_t>& img)
+    {
+        if ( !(sx > 0.) && !(sy > 0.) ) {
+            return BlurResult::eSkipped; // size 0
+        }
+        OfxRectI rod = {x1, y1, x1 + img.width(), y1 + img.height()};
+        if ( _srcClip && _srcClip->isConnected() ) {
+            Coords::toPixelEnclosing(_srcClip->getRegionOfDefinition(args.time), args.renderScale, _srcClip->getPixelAspectRatio(), &rod);
+        }
+        auto aborted = [this]() { return abort(); };
+        const bool done = erodeBlurAxis(img, sx, params.erodeQuality, Axis::eX, x1, rod.x1, rod.x2, aborted) &&
+                          erodeBlurAxis(img, sy, params.erodeQuality, Axis::eY, y1, rod.y1, rod.y2, aborted);
+
+        return done ? BlurResult::eBlurred : BlurResult::eAborted;
+    }
 
     BlurResult blur(FilterEnum filter,
               double sx, int orderX,
@@ -3162,11 +3528,14 @@ private:
     const BlurPluginEnum _blurPlugin;
     const bool _edgeDetectRMSSignFix; // EdgeDetect versions < 5 never flipped the gradient sign in RMS mode
     const bool _sharpenSoftenMinMax; // Sharpen and Soften version 5: Minimum and Maximum parameters
+    const bool _erodeBlurGaussian; // ErodeBlur version 5: FIR Gaussian blur and its thresholds (erodeBlurGeometry())
     DoubleParam *_sharpenSoftenAmount;
     DoubleParam *_sharpenSoftenMinimum;
     DoubleParam *_sharpenSoftenMaximum;
     Double2DParam *_size;
     DoubleParam *_erodeSize;
+    Double2DParam *_erodeSize2D; // version 5
+    IntParam *_erodeQuality; // version 5
     DoubleParam *_erodeBlur;
     BooleanParam *_uniform;
     IntParam *_orderX;
@@ -3231,7 +3600,7 @@ CImgBlurPlugin::describe(ImageEffectDescriptor& desc,
         break;
     case eBlurPluginErodeBlur:
         desc.setLabel(kPluginNameErodeBlur);
-        desc.setPluginDescription(kPluginDescriptionErodeBlur);
+        desc.setPluginDescription( (majorVersion >= kPluginVersionMajorErodeBlur) ? kPluginDescriptionErodeBlur : kPluginDescriptionErodeBlurV4 );
         break;
     case eBlurPluginEdgeExtend:
         desc.setLabel(kPluginNameEdgeExtend);
@@ -3399,10 +3768,23 @@ CImgBlurPlugin::describeInContext(ImageEffectDescriptor& desc,
         }
     }
     if (blurPlugin == eBlurPluginErodeBlur) {
-        {
-            DoubleParamDescriptor *param = desc.defineDoubleParam(kParamErodeSize);
+        if (majorVersion >= kPluginVersionMajorErodeBlur) {
+            // version 5: per axis (#491)
+            Double2DParamDescriptor *param = desc.defineDouble2DParam(kParamErodeSize);
             param->setLabel(kParamErodeSizeLabel);
             param->setHint(kParamErodeSizeHint);
+            param->setDoubleType(eDoubleTypeXY);
+            param->setDisplayRange(-100, -100, 100, 100);
+            param->setDefault(-1, -1);
+            param->setDigits(1);
+            param->setIncrement(0.1);
+            if (page) {
+                page->addChild(*param);
+            }
+        } else {
+            DoubleParamDescriptor *param = desc.defineDoubleParam(kParamErodeSize);
+            param->setLabel(kParamErodeSizeLabel);
+            param->setHint(kParamErodeSizeHintV4);
             param->setDisplayRange(-100, 100);
             param->setDefault(-1);
             param->setDigits(1);
@@ -3414,12 +3796,24 @@ CImgBlurPlugin::describeInContext(ImageEffectDescriptor& desc,
         {
             DoubleParamDescriptor *param = desc.defineDoubleParam(kParamErodeBlur);
             param->setLabel(kParamErodeBlurLabel);
-            param->setHint(kParamErodeBlurHint);
+            param->setHint( (majorVersion >= kPluginVersionMajorErodeBlur) ? kParamErodeBlurHint : kParamErodeBlurHintV4 );
             param->setRange(-0.5, DBL_MAX);
             param->setDisplayRange(0, 1);
             param->setDefault(0);
             param->setDigits(1);
             param->setIncrement(0.1);
+            if (page) {
+                page->addChild(*param);
+            }
+        }
+        if (majorVersion >= kPluginVersionMajorErodeBlur) {
+            // version 5 (#490)
+            IntParamDescriptor *param = desc.defineIntParam(kParamErodeQuality);
+            param->setLabel(kParamErodeQualityLabel);
+            param->setHint(kParamErodeQualityHint);
+            param->setRange(1, 1000);
+            param->setDisplayRange(1, 100);
+            param->setDefault(kParamErodeQualityDefault);
             if (page) {
                 page->addChild(*param);
             }
@@ -3903,7 +4297,7 @@ ImageEffect*
 CImgErodeBlurPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
                                                          ContextEnum /*context*/)
 {
-    return new CImgBlurPlugin(handle, eBlurPluginErodeBlur);
+    return new CImgBlurPlugin(handle, eBlurPluginErodeBlur, majorVersion);
 }
 
 //
@@ -4042,12 +4436,15 @@ mRegisterPluginFactoryInstance(old4p1)
 mRegisterPluginFactoryInstance(old4p2)
 mRegisterPluginFactoryInstance(old4p6)
 mRegisterPluginFactoryInstance(old4p7)
+// ErodeBlur version 4 is kept for backward compatibility (triangle filter, its own thresholds, black outside)
+static CImgErodeBlurPluginFactory<kPluginVersionMajor> old4p5(kPluginIdentifierErodeBlur, kPluginVersionMinor);
+mRegisterPluginFactoryInstance(old4p5)
 
 static CImgBlurPluginFactory<kPluginVersionMajorFIR> p1(kPluginIdentifier, 0);
 static CImgLaplacianPluginFactory<kPluginVersionMajorFIR> p2(kPluginIdentifierLaplacian, 0);
 static CImgChromaBlurPluginFactory<kPluginVersionMajor> p3(kPluginIdentifierChromaBlur, kPluginVersionMinor);
 static CImgBloomPluginFactory<kPluginVersionMajor> p4(kPluginIdentifierBloom, kPluginVersionMinor);
-static CImgErodeBlurPluginFactory<kPluginVersionMajor> p5(kPluginIdentifierErodeBlur, kPluginVersionMinor);
+static CImgErodeBlurPluginFactory<kPluginVersionMajorErodeBlur> p5(kPluginIdentifierErodeBlur, 0);
 static CImgSharpenPluginFactory<kPluginVersionMajorFIR> p6(kPluginIdentifierSharpen, 0);
 static CImgSoftenPluginFactory<kPluginVersionMajorFIR> p7(kPluginIdentifierSoften, 0);
 static CImgEdgeExtendPluginFactory<kPluginVersionMajor> p8(kPluginIdentifierEdgeExtend, kPluginVersionMinorEdgeExtend);
