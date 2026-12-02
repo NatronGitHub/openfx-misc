@@ -1,7 +1,8 @@
 #!/bin/bash
 # Check that a source tree (the built tag or branch) can be built and packaged by release.yml.
 # release.yml takes its release tools (this script, rocky9-setup.sh, fetch-osmesa.sh,
-# build-osmesa.sh, bundle-linux-libs.sh, unloadtest.sh, package-release.sh, .github/parameters/)
+# build-osmesa.sh, bundle-linux-libs.sh, unloadtest.sh, msvc-build.sh, package-release.sh,
+# .github/parameters/)
 # from the workflow's own commit, and builds the source tree with its own CMakeLists.txt and test
 # scripts (loadtest.sh, smoketest.sh, whose lists belong to its plug-ins): the source must have the
 # CMake options, the test scripts and openfx's plugin-unload-test that release.yml uses, else the
@@ -41,6 +42,18 @@ if ! grep -qs Licence_pocketfft.txt CMakeLists.txt cmake/*.cmake; then
     echo "ERROR: the CMake files of $PWD do not put Licence_pocketfft.txt in CImg.ofx.bundle"
     status=1
 fi
+# the Windows MSVC builds: msvc-build.sh's Arm64X build (cmake/OFXMiscArm64X.cmake), and the load
+# tests with an ofxload built by cl (loadtest.sh's OFXLOAD and LOADTEST_ARCHDIR)
+if ! grep -qs OFXMISC_ARM64X CMakeLists.txt cmake/*.cmake; then
+    echo "ERROR: the CMake files of $PWD have no OFXMISC_ARM64X (msvc-build.sh arm64x)"
+    status=1
+fi
+for v in OFXLOAD LOADTEST_ARCHDIR; do
+    if [ -f .github/tools/loadtest.sh ] && ! grep -q "$v" .github/tools/loadtest.sh; then
+        echo "ERROR: $PWD/.github/tools/loadtest.sh has no $v"
+        status=1
+    fi
+done
 if [ $status != 0 ]; then
     echo "ERROR: this source predates the release tooling of this workflow (openfx-misc#173): build a"
     echo "newer tag, or run the release.yml of a ref that matches it"

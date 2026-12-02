@@ -1,6 +1,7 @@
 #!/bin/bash
-# Windows MSVC build of the downloadable bundles (nightly.yml, ci.yml): Misc, CImg, Shadertoy
-# (OpenGL only: the OSMesa Shadertoy is built with MSYS2 UCRT64) and the standalone
+# Windows MSVC build of the downloadable bundles (release.yml, nightly.yml, ci.yml): Misc, CImg,
+# Shadertoy (OpenGL only, USE_OSMESA=OFF: osmesa-install's OSMesa and LLVM are MinGW libraries, so
+# the OSMesa Shadertoy is built with MSYS2 UCRT64, release.yml) and the standalone
 # net.sf.openfx.DenoiseSharpen.ofx.bundle and net.sf.openfx.NoOpPlugin.ofx.bundle, with CMake and
 # Ninja, then a check of each binary.
 #   .github/tools/msvc-build.sh [--no-standalone] x64|arm64x [OUTDIR]
@@ -50,7 +51,7 @@ options=(-G Ninja -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17
     -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
     -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded
     "-DCMAKE_MODULE_LINKER_FLAGS_RELEASE=/DEBUG:FULL /OPT:REF /OPT:ICF /INCREMENTAL:NO /PDBALTPATH:%_PDB%"
-    -DOFX_USE_OPENMP=OFF -DBUILD_TESTING=OFF)
+    -DOFX_USE_OPENMP=OFF -DBUILD_TESTING=OFF -DUSE_OSMESA=OFF)
 [ -z "$standalone" ] || options+=("-DOFXMISC_STANDALONE_BUNDLES=DenoiseSharpen;NoOp")
 
 # build BUILDDIR PREFIX SYMBOLDIR [CMAKE_OPTION...]: configure, build and install the bundles into

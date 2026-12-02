@@ -1,5 +1,6 @@
 #!/bin/bash
-# Render test of an OSMesa Shadertoy bundle with hostDemo (release.yml). smoketest.sh skips
+# Render test of an OSMesa Shadertoy bundle with hostDemo (release.yml: Linux, macOS, and the
+# Windows UCRT64 Shadertoy, in MSYS2's bash). smoketest.sh skips
 # Shadertoy, since the OpenGL-only one doesn't describe in hostDemo (no OpenGL render suite), but
 # the OSMesa one renders on the CPU: describe it, render frame 0 in the general context, and check
 # that the output is not empty. On macOS, each architecture of the bundle that the machine can run
@@ -14,6 +15,11 @@ if [ $# -ne 2 ] || [ ! -d "$1/Shadertoy.ofx.bundle" ] || [ ! -x "$2" ]; then
     exit 2
 fi
 plugins=$(cd "$1" && pwd)
+# OFX_PLUGIN_PATH: a native path for hostDemo on Windows (MSYS2), as smoketest.sh
+plugin_path=$plugins
+if command -v cygpath > /dev/null; then
+    plugin_path=$(cygpath -w "$plugins")
+fi
 hostdemo=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 work=$(mktemp -d "${TMPDIR:-/tmp}/render-shadertoy.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -23,9 +29,9 @@ run() { # run [ARCH]: describe and render with hostDemo (macOS: as ARCH)
     [ -z "$1" ] || pre=(arch "-$1")
     mkdir "$d"
     echo "== Shadertoy ${1:-}"
-    (cd "$d" && OFX_PLUGIN_PATH=$plugins "${pre[@]}" "$hostdemo" --no-std-paths --no-cache --quiet \
+    (cd "$d" && OFX_PLUGIN_PATH=$plugin_path "${pre[@]}" "$hostdemo" --no-std-paths --no-cache --quiet \
         -p net.sf.openfx.Shadertoy --describe describe.json)
-    (cd "$d" && OFX_PLUGIN_PATH=$plugins "${pre[@]}" "$hostdemo" --no-std-paths --no-cache --quiet \
+    (cd "$d" && OFX_PLUGIN_PATH=$plugin_path "${pre[@]}" "$hostdemo" --no-std-paths --no-cache --quiet \
         -p net.sf.openfx.Shadertoy -c general --format pfm -o out --frames 0)
     shopt -s nullglob
     local outs=("$d"/out.0*.pfm)
