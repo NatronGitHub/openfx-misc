@@ -1,7 +1,8 @@
 # SHA256 of the prebuilt OSMesa + LLVM release assets of https://github.com/devernay/osmesa-install
 # that release.yml may download (.github/tools/fetch-osmesa.sh), in sha256sum format:
 #   <sha256>  osmesa-install-<TAG>-<PLATFORM>.tar.xz
-# PLATFORM: macos-arm64 and macos-x86_64 (preferred; or macos-universal), windows-ucrt64-x86_64.
+# PLATFORM: linux-x86_64, macos14-arm64 and macos14-x86_64 (r2; macos-arm64 and macos-x86_64
+# before; preferred to macos-universal), windows-ucrt64-x86_64.
 # An asset that is not listed here is never used. Add the lines of a new osmesa-install
 # release here (from its own checksums, checked) before setting its tag in release.yml's
 # osmesa_release input or the OSMESA_INSTALL_RELEASE repository variable.
@@ -11,3 +12,12 @@
 1e94b87c3f19b44b27a46294992fcf32916e363c76ac2c0a029b994c1ce6df56  osmesa-install-osmesa-mesa-25.0.7-llvm-19.1.7-macos-arm64.tar.xz
 3d08bbc7ab56f37733175b41e4bbd2fa1bda0868d65b250414d38fb37abf1bf1  osmesa-install-osmesa-mesa-25.0.7-llvm-19.1.7-macos-x86_64.tar.xz
 2f0b4ae619e3fae14c191a6f83921a80292f307b5bd55dda50605045bf1e3ae8  osmesa-install-osmesa-mesa-25.0.7-llvm-19.1.7-windows-ucrt64-x86_64.tar.xz
+# osmesa-mesa-25.0.7-llvm-19.1.7-r2 (checked against the release's SHA256SUMS and GitHub's asset digests, 2026-12-02)
+589f0383f290e0efcf1f20751a750c7c77baf9f754b94dbb77d98070180f5997  osmesa-install-osmesa-mesa-25.0.7-llvm-19.1.7-r2-linux-aarch64.tar.xz
+921f26cda06b04e3996ebb54e3bbd374606030393e3f9496a6515f70b32c97c7  osmesa-install-osmesa-mesa-25.0.7-llvm-19.1.7-r2-linux-x86_64.tar.xz
+eea9a59a973f34727a77976382b84ddae55c400025de63b9a335a3ad81becc91  osmesa-install-osmesa-mesa-25.0.7-llvm-19.1.7-r2-macos14-arm64.tar.xz
+4cd10f53af50042a715c2944bd3c3d2d3335585791e2463212417a1e07073771  osmesa-install-osmesa-mesa-25.0.7-llvm-19.1.7-r2-macos14-x86_64.tar.xz
+ff63bdd3b34351a3b6715df6daa33fc17770cca45549c43967a14d0b7cfb5e93  osmesa-install-osmesa-mesa-25.0.7-llvm-19.1.7-r2-macos15-arm64.tar.xz
+f9ecded01f52817db70098835dd2dd096ce46eaca26c30cf6c4bf7fda5552ec2  osmesa-install-osmesa-mesa-25.0.7-llvm-19.1.7-r2-macos15-x86_64.tar.xz
+3fc9b0678d08017b331a360f32b27e601fea91d5b38a72756c13d4a166a503c6  osmesa-install-osmesa-mesa-25.0.7-llvm-19.1.7-r2-windows-clangarm64-aarch64.tar.xz
+6e213b4db1550b27f89cc920dc6e7268124ae4ea799bd5b154efc509823dac73  osmesa-install-osmesa-mesa-25.0.7-llvm-19.1.7-r2-windows-ucrt64-x86_64.tar.xz

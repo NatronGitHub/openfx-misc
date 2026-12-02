@@ -1,6 +1,7 @@
 #!/bin/bash
 # Download and unpack a prebuilt OSMesa + LLVM of an osmesa-install binary release, for the
-# OSMesa variant of Shadertoy (release.yml, macOS and Windows; Linux builds it, build-osmesa.sh).
+# OSMesa variant of Shadertoy (release.yml: macOS, the Windows UCRT64 Shadertoy, and Linux when
+# its asset is listed, else Linux builds it, build-osmesa.sh).
 #
 # Usage (from the top of the source tree):
 #   .github/tools/fetch-osmesa.sh --check TAG PLATFORM   exit 0 if the asset is listed in
@@ -8,7 +9,8 @@
 #   .github/tools/fetch-osmesa.sh TAG PLATFORM DEST      download, verify, unpack into DEST
 # The asset is
 #   https://github.com/devernay/osmesa-install/releases/download/TAG/osmesa-install-TAG-PLATFORM.tar.xz
-# (PLATFORM: macos-universal, macos-arm64, macos-x86_64, windows-ucrt64-x86_64). Its SHA256 must
+# (PLATFORM: linux-x86_64, macos14-arm64, macos14-x86_64 (macos-arm64, macos-x86_64 before r2),
+# macos-universal, windows-ucrt64-x86_64). Its SHA256 must
 # be listed in .github/parameters/osmesa-install.sha256: the checksum is pinned in this repository,
 # not taken from the release. The archive is expected to contain, at its top or in one top-level
 # directory, the two prefixes of osmesa-install.sh:
