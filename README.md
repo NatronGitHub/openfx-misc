@@ -537,12 +537,14 @@ transforms of ConvolveCImg, ZDefocusCImg and the `fft()` of ExpressionCImg:
   than FFTW in our benchmarks. On Windows it is single-threaded (`POCKETFFT_NO_MULTITHREADING`,
   as openfx-gmic#94): unloading the plugin deadlocked when its thread pool joined its
   threads under the loader lock. Its header is patched as openfx-gmic's
-  (`POCKETFFT_PATCHES` in `CImg/CImgVersion.mk`): its thread pool has no thread-local
-  variable, so that macOS can unload `CImg.ofx` (#449). The unpatched header is cached as
-  `CImg/pocketfft_hdronly.h.orig`, so later configures work offline; a first offline configure
-  takes `-DCIMG_POCKETFFT=<path>`, a `pocketfft_hdronly.h` downloaded at `POCKETFFTCOMMIT`.
-- `pow2`: CImg's own FFT, with no library. The images are padded to a power of two,
-  which is slower and uses more memory.
+  ([CImg.h and openfx-gmic](CONTRIBUTING.md#cimgh-and-openfx-gmic)), so that its thread pool has
+  no thread-local variable and macOS can unload `CImg.ofx` (#449). The unpatched header is cached
+  as `CImg/pocketfft_hdronly.h.orig`, so later configures work offline; a first offline
+  configure takes `-DCIMG_POCKETFFT=<path>`, a `pocketfft_hdronly.h` downloaded at
+  `POCKETFFTCOMMIT`.
+- `pow2`: CImg's own FFT, with no library, and the fallback (`-DFFT=pow2`) when pocketfft
+  cannot be downloaded: the configure stops and suggests it. The images are padded to a power of
+  two, which is slower and uses more memory.
 - `fftw3`: FFTW, opt-in and GPL only. It needs FFTW >= 3.3.5, found with
   `pkg-config fftw3`, plus `fftw3_threads` (MacPorts' `fftw-3`, MSYS2's
   `${MINGW_PACKAGE_PREFIX}-fftw`, Ubuntu's `libfftw3-dev`). FFTW is a shared library
