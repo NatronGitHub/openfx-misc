@@ -28,19 +28,27 @@ distributions, so there is nothing else to install.
 
 To use the plugins with another OpenFX host, download them from the
 [GitHub releases](https://github.com/NatronGitHub/openfx-misc/releases) (built by
-`.github/workflows/release.yml` from the release tags). There are five downloads for
-each platform (Linux x86_64, built on Rocky Linux 9; Windows x86_64; macOS 14 or later,
-universal):
+`.github/workflows/release.yml` from the release tags). There are four or five downloads for
+each platform: `linux-x86_64` (built on Rocky Linux 9), `macos-universal` (macOS 14 or later),
+and, built with Microsoft Visual C++, `windows-x86_64-msvc` (x64) and `windows-arm64x-msvc`
+(Windows on Arm: Arm64X binaries in `Contents/Win-arm64ec`, for Arm64EC hosts, and ARM64 ones in
+`Contents/Win-arm64`, for native ARM64 hosts; it has no `Contents/Win64`, so an x64 host emulated
+on Windows on Arm that looks only there, as most x64 hosts do, needs `windows-x86_64-msvc`):
 
-- `openfx-misc-<version>-<platform>`: the full set, the same bundles as in Natron:
-  `Misc.ofx.bundle`, `CImg.ofx.bundle` and `Shadertoy.ofx.bundle`. Shadertoy is the
-  OSMesa variant (it can also render on the CPU, when the host has no OpenGL rendering),
+- `openfx-misc-<version>-<platform>`: the full set, the same plugins as in Natron:
+  `Misc.ofx.bundle`, `CImg.ofx.bundle` and `Shadertoy.ofx.bundle`. On Linux and macOS, Shadertoy
+  is the OSMesa variant (it can also render on the CPU, when the host has no OpenGL rendering),
   linked with a prebuilt static OSMesa and LLVM from
-  [osmesa-install](https://github.com/devernay/osmesa-install).
+  [osmesa-install](https://github.com/devernay/osmesa-install); on Windows, it is OpenGL only.
 - `openfx-misc-Shadertoy-OpenGL-<version>-<platform>`: `Shadertoy.ofx.bundle` alone,
   OpenGL only.
-- `openfx-misc-Shadertoy-OSMesa-<version>-<platform>`:
+- `openfx-misc-Shadertoy-OSMesa-<version>-<platform>` (Linux and macOS):
   `Shadertoy.ofx.bundle` alone, OpenGL + OSMesa: the bundle of the full set.
+- `openfx-misc-Shadertoy-OSMesa-<version>-windows-x86_64-ucrt64` (Windows x64 only):
+  `Shadertoy.ofx.bundle` alone, OpenGL + OSMesa, built with MinGW (MSYS2 UCRT64), since the
+  prebuilt OSMesa and LLVM are MinGW libraries that MSVC can't link. To use it, first delete the
+  full set's `Shadertoy.ofx.bundle`, then copy this one (copying it over the other one would merge
+  the two folders); if a host does not load it, use the OpenGL-only one.
 - `openfx-misc-DenoiseSharpen-<version>-<platform>`: `net.sf.openfx.DenoiseSharpen.ofx.bundle`, with
   only the DenoiseSharpen plugin. Older releases named it `DenoiseSharpen.ofx.bundle`: remove that
   old bundle from your plugins directory.
@@ -58,9 +66,9 @@ inside the bundle (`<bundle>.ofx.bundle/Libraries`).
 **Install either the full set or standalone bundles, not both**: the standalone
 bundles contain the same plugins, with the same identifiers and versions, as the full
 set (DenoiseSharpen and NoOp are also in `Misc.ofx.bundle`), and a host must not find a plugin
-twice. The two Shadertoy downloads are mutually exclusive too (both are
-`Shadertoy.ofx.bundle`). Each archive has a `README.txt` that tells where to install
-it, as for the [development builds](#development-builds) (unpack, copy the bundles, restart the
+twice. Install only one Shadertoy: the Shadertoy downloads and the full set's
+`Shadertoy.ofx.bundle` all have the same plugin identifier. Each archive has a `README.txt`
+that tells where to install it, as for the [development builds](#development-builds) (unpack, copy the bundles, restart the
 host). Its `LICENSE.txt` is openfx-misc's license
 (GPLv2 or later), and `LICENSES/` has the licenses of the third-party code in the bundles
 (openfx's Support library; freeglut's text renderer and pixman's blend modes, from SupportExt,
