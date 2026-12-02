@@ -273,6 +273,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              repeated outside the image, other thresholds, no change at size 0 (#433)
 // version 4.1 (ErodeBlur, kept for backward compatibility): also, when the two thresholds are equal (e.g. Size
 //              -0.25 with Blur 3), the values equal to them are kept instead of becoming NaN (#497)
+// all versions not in Natron 2.5 (3.1, 4.1, 5.0): a Filter, Colorspace, Multichannel Operation or Output value
+//              that is not an option (a corrupt project) fails the render with an error (#499)
 #define kPluginVersionMajorEdgeDetect 5
 #define kPluginVersionMajorErodeBlur 5
 #define kPluginVersionMajorFIR 5 // Blur, Laplacian, Sharpen, Soften
@@ -438,6 +440,25 @@ inline bool
 filterIsGaussian(FilterEnum filter)
 {
     return filter == eFilterQuasiGaussian || filter == eFilterGaussian || filter == eFilterGaussianFIR;
+}
+
+// The Choice value v as the enum E, whose options are 0 to last, or fallback if v is not one of them (a
+// corrupt project, a buggy host): casting an int outside an enum's range is undefined (#499). If v is not an
+// option, *error is set to message (the render then fails with it); the other actions use fallback.
+template<typename E>
+E
+choiceToEnum(int v,
+             E last,
+             E fallback,
+             const char *message,
+             const char **error)
+{
+    if ( (0 <= v) && ( v <= static_cast<int>(last) ) ) {
+        return static_cast<E>(v);
+    }
+    *error = message;
+
+    return fallback;
 }
 
 // an upper bound on the FIR Gaussian radius, so that the int arithmetic on it cannot overflow
@@ -1338,6 +1359,7 @@ struct CImgBlurParams
     bool expandRoD;
     bool cropToFormat;
     double alphaThreshold;
+    const char *unknownChoice; // the error message of a Choice value that is not an option (#499), else NULL
 };
 
 enum BlurPluginEnum
@@ -1747,6 +1769,8 @@ public:
         , _edgeDetectRMSSignFix(blurPlugin == eBlurPluginEdgeDetect && majorVersion >= kPluginVersionMajorEdgeDetect)
         , _sharpenSoftenMinMax( hasSharpenMinMax(blurPlugin, majorVersion) )
         , _erodeBlurGaussian(blurPlugin == eBlurPluginErodeBlur && majorVersion >= kPluginVersionMajorErodeBlur)
+        , _lastFilter(hasFIRGaussian(blurPlugin, majorVersion) ? eFilterGaussianFIR : eFilterQuadratic)
+        , _edgeDetectV5(blurPlugin == eBlurPluginEdgeDetect && majorVersion >= kPluginVersionMajorEdgeDetect)
         , _sharpenSoftenAmount(NULL)
         , _sharpenSoftenMinimum(NULL)
         , _sharpenSoftenMaximum(NULL)
@@ -1936,10 +1960,10 @@ public:
             return;
         }
         if (_edgeDetectNormalize && _edgeDetectFilter) {
-            const EdgeDetectFilterEnum filter = (EdgeDetectFilterEnum)_edgeDetectFilter->getValue();
+            const int filter = _edgeDetectFilter->getValue();
             _edgeDetectNormalize->setEnabled(filter == eEdgeDetectFilterSobel || filter == eEdgeDetectFilterPrewitt);
         }
-        const bool outputAlpha = ( (EdgeDetectOutputEnum)_edgeDetectOutput->getValue() == eEdgeDetectOutputAlpha );
+        const bool outputAlpha = (_edgeDetectOutput->getValue() == eEdgeDetectOutputAlpha);
         if (_premult) {
             _premult->setEnabled(!outputAlpha);
         }
@@ -2107,7 +2131,8 @@ public:
             params.count = 1;
         }
         if (_blurPlugin == eBlurPluginChromaBlur) {
-            params.colorspace = (ColorspaceEnum)_colorspace->getValueAtTime(time);
+            params.colorspace = choiceToEnum(_colorspace->getValueAtTime(time), eColorspaceACESAP1, eColorspaceRec709,
+                                             "Unknown colorspace", &params.unknownChoice);
         } else {
             assert(_blurPlugin == eBlurPluginBlur ||
                    _blurPlugin == eBlurPluginLaplacian ||
@@ -2136,7 +2161,9 @@ public:
             params.boundary_i = 1; // nearest
         }
         if (_blurPlugin == eBlurPluginEdgeDetect) {
-            params.edgeDetectFilter = (EdgeDetectFilterEnum)_edgeDetectFilter->getValueAtTime(time);
+            params.edgeDetectFilter = choiceToEnum(_edgeDetectFilter->getValueAtTime(time), eEdgeDetectFilterPrewitt,
+                                                   _edgeDetectV5 ? kParamEdgeDetectFilterDefault : kParamEdgeDetectFilterDefaultV4,
+                                                   "Unknown filter", &params.unknownChoice);
             // set params.orderX, orderY, filter for RoD computation
             assert(!_orderX && !_orderY);
             params.orderX = params.orderY = 1;
@@ -2178,7 +2205,8 @@ public:
                    _blurPlugin == eBlurPluginBloom ||
                    _blurPlugin == eBlurPluginEdgeExtend);
 
-            params.filter = (FilterEnum)_filter->getValueAtTime(time);
+            params.filter = choiceToEnum(_filter->getValueAtTime(time), _lastFilter, kParamFilterDefault,
+                                         "Unknown filter", &params.unknownChoice);
             assert(!_edgeDetectFilter && !_edgeDetectMultiChannel);
             params.edgeDetectFilter = eEdgeDetectFilterSimple;
             params.edgeDetectMultiChannel = eEdgeDetectMultiChannelSeparate;
@@ -2197,13 +2225,19 @@ public:
             params.expandRoD = false;
         }
         if (_blurPlugin == eBlurPluginEdgeDetect) {
-            params.edgeDetectMultiChannel = (EdgeDetectMultiChannelEnum)_edgeDetectMultiChannel->getValueAtTime(time);
+            params.edgeDetectMultiChannel = choiceToEnum(_edgeDetectMultiChannel->getValueAtTime(time),
+                                                         _edgeDetectV5 ? eEdgeDetectMultiChannelSum : eEdgeDetectMultiChannelTensor,
+                                                         _edgeDetectV5 ? kParamEdgeDetectMultiChannelDefault :
+                                                         kParamEdgeDetectMultiChannelDefaultV4,
+                                                         "Unknown multichannel operation", &params.unknownChoice);
             // _edgeDetectErode already used as params.erodeSize
             // _edgeDetectBlur already used for params.sizex/y
             params.edgeDetectNMS = _edgeDetectNMS->getValueAtTime(time);
             params.edgeDetectThreshold = _edgeDetectThreshold->getValueAtTime(time);
             params.edgeDetectOutputAlpha = _edgeDetectOutput &&
-                                           ( (EdgeDetectOutputEnum)_edgeDetectOutput->getValueAtTime(time) == eEdgeDetectOutputAlpha );
+                                           (choiceToEnum(_edgeDetectOutput->getValueAtTime(time), eEdgeDetectOutputAlpha,
+                                                         eEdgeDetectOutputAlpha, "Unknown output", &params.unknownChoice)
+                                            == eEdgeDetectOutputAlpha);
             params.edgeDetectAlphaIsInput = !_processA || _processA->getValueAtTime(time);
             // version 4 always normalizes the Sobel and Prewitt kernels
             params.edgeDetectNormalize = !_edgeDetectNormalize || _edgeDetectNormalize->getValueAtTime(time);
@@ -2382,6 +2416,10 @@ public:
     {
         //printf("blur render %g %dx%d+%d+%d (%dx%d)\n", args.time, args.renderWindow.x2-args.renderWindow.x1, args.renderWindow.y2-args.renderWindow.y1, args.renderWindow.x1, args.renderWindow.y1, cimg.width(), cimg.height());
 
+        if (params.unknownChoice) {
+            setPersistentMessage(Message::eMessageError, "", params.unknownChoice);
+            throwSuiteStatusException(kOfxStatFailed);
+        }
         // eBlurPluginEdgeExtend only works on RGBA
         assert( !(_blurPlugin == eBlurPluginEdgeExtend && cimg.spectrum() != 4) );
 
@@ -2829,7 +2867,7 @@ public:
     {
         CImgFilterPluginHelper<CImgBlurParams, false>::getClipPreferences(clipPreferences);
         if ( (_blurPlugin != eBlurPluginEdgeDetect) || !_edgeDetectOutput || !_srcClip || !_srcClip->isConnected() ||
-             ( (EdgeDetectOutputEnum)_edgeDetectOutput->getValue() != eEdgeDetectOutputAlpha ) ) {
+             (_edgeDetectOutput->getValue() != eEdgeDetectOutputAlpha) ) {
             return;
         }
         PixelComponentEnum components = _srcClip->getPixelComponents();
@@ -3539,6 +3577,8 @@ private:
     const bool _edgeDetectRMSSignFix; // EdgeDetect versions < 5 never flipped the gradient sign in RMS mode
     const bool _sharpenSoftenMinMax; // Sharpen and Soften version 5: Minimum and Maximum parameters
     const bool _erodeBlurGaussian; // ErodeBlur version 5: FIR Gaussian blur and its thresholds (erodeBlurGeometry())
+    const FilterEnum _lastFilter; // the last Filter option of this plug-in and version (FIR Gaussian, or Quadratic)
+    const bool _edgeDetectV5; // EdgeDetect version 5: the Sum multichannel operation, and the version 5 defaults
     DoubleParam *_sharpenSoftenAmount;
     DoubleParam *_sharpenSoftenMinimum;
     DoubleParam *_sharpenSoftenMaximum;
