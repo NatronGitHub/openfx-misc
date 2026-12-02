@@ -76,7 +76,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      interpolation (it computed pow(x, 1/gamma) of x = 1 up to rounding: the colors were 1, or infinite
 //      if x rounded above 1, NaN audit); a transform matrix whose inverse overflows (huge entries, e.g. a concatenated source transform) is reported as not invertible (SupportExt #229);
 //      a Scale of 0 interpolates the scale linearly from 1 to 0 (the rays go to the center), like a negative
-//      Scale: it was clamped to 1e-4 and interpolated geometrically, 50-1000x slower than other scales (Natron#1005)
+//      Scale: it was clamped to 1e-4 and interpolated geometrically, 50-1000x slower than other scales (Natron#1005);
+//      a Filter value outside the filter list (a corrupt project, a buggy host) fails the render with the error
+//      "Unknown filter" (it left the output unwritten, supportext#306)
 
 #define kSupportsMultipleClipPARs false
 #define kSupportsMultipleClipDepths false
@@ -132,8 +134,10 @@ protected:
 
 public:
 
-    GodRaysProcessorBase(ImageEffect &instance)
-        : Transform3x3ProcessorBase(instance)
+    GodRaysProcessorBase(ImageEffect &instance,
+                         FilterEnum filter,
+                         bool clamp)
+        : Transform3x3ProcessorBase(instance, filter, clamp)
 #ifdef USE_STEPS
         , _steps(5)
 #endif
@@ -180,21 +184,11 @@ class GodRaysProcessor
 {
 public:
     GodRaysProcessor(ImageEffect &instance)
-        : GodRaysProcessorBase(instance)
+        : GodRaysProcessorBase(instance, filter, clamp)
     {
     }
 
 private:
-    virtual FilterEnum getFilter() const OVERRIDE FINAL
-    {
-        return filter;
-    }
-
-    virtual bool getClamp() const OVERRIDE FINAL
-    {
-        return clamp;
-    }
-
     virtual void setValues(const Matrix3x3* invtransform, //!< non-generic - must be in PIXEL coords
                            size_t invtransformsize,
                            // all generic parameters below
@@ -1102,88 +1096,32 @@ GodRaysPlugin::renderInternalForBitDepth(const RenderArguments &args)
 {
     const double time = args.time;
     FilterEnum filter = args.renderQualityDraft ? eFilterImpulse : eFilterCubic;
+    bool knownFilter = true;
 
     if (!args.renderQualityDraft && _filter) {
-        filter = (FilterEnum)_filter->getValueAtTime(time);
+        const int value = _filter->getValueAtTime(time);
+        knownFilter = ofxsFilterIsValid(value); // casting an int outside FilterEnum is undefined
+        if (knownFilter) {
+            filter = static_cast<FilterEnum>(value);
+        }
     }
     bool clamp = false;
     if (_clamp) {
         _clamp->getValueAtTime(time, clamp);
     }
 
-    // as you may see below, some filters don't need explicit clamping, since they are
-    // "clamped" by construction.
-    switch (filter) {
-    case eFilterImpulse: {
-        GodRaysProcessor<PIX, nComponents, maxValue, eFilterImpulse, false> fred(*this);
+    // Clamp only for the filters that may overshoot (ofxsFilterUsesClamp); Lanczos4, Lanczos6 and Sinc4,
+    // which this plug-in's Filter list doesn't have (eFilterSetCubic), render as Cubic
+    const bool rendered = knownFilter && ofxsFilterDispatch<eFilterSetCubic>(filter, clamp, [&](auto f, auto c) {
+        GodRaysProcessor<PIX, nComponents, maxValue, decltype(f)::value, decltype(c)::value> fred(*this);
         setupAndProcess(fred, args);
-        break;
+    });
+    if (!rendered) {
+        // a Filter value outside FilterEnum (a corrupt project, a buggy host): fail, rather than leave the
+        // output unwritten (as Transform3x3, supportext#306)
+        setPersistentMessage(Message::eMessageError, "", "Unknown filter");
+        throwSuiteStatusException(kOfxStatFailed);
     }
-    case eFilterBox: {
-        GodRaysProcessor<PIX, nComponents, maxValue, eFilterBox, false> fred(*this);
-        setupAndProcess(fred, args);
-        break;
-    }
-    case eFilterBilinear: {
-        GodRaysProcessor<PIX, nComponents, maxValue, eFilterBilinear, false> fred(*this);
-        setupAndProcess(fred, args);
-        break;
-    }
-    case eFilterLanczos4: // not in this plug-in's Filter list (ofxsFilter.h eFilterSetCubic)
-    case eFilterLanczos6:
-    case eFilterSinc4:
-    case eFilterCubic: {
-        GodRaysProcessor<PIX, nComponents, maxValue, eFilterCubic, false> fred(*this);
-        setupAndProcess(fred, args);
-        break;
-    }
-    case eFilterKeys:
-        if (clamp) {
-            GodRaysProcessor<PIX, nComponents, maxValue, eFilterKeys, true> fred(*this);
-            setupAndProcess(fred, args);
-        } else {
-            GodRaysProcessor<PIX, nComponents, maxValue, eFilterKeys, false> fred(*this);
-            setupAndProcess(fred, args);
-        }
-        break;
-    case eFilterSimon:
-        if (clamp) {
-            GodRaysProcessor<PIX, nComponents, maxValue, eFilterSimon, true> fred(*this);
-            setupAndProcess(fred, args);
-        } else {
-            GodRaysProcessor<PIX, nComponents, maxValue, eFilterSimon, false> fred(*this);
-            setupAndProcess(fred, args);
-        }
-        break;
-    case eFilterRifman:
-        if (clamp) {
-            GodRaysProcessor<PIX, nComponents, maxValue, eFilterRifman, true> fred(*this);
-            setupAndProcess(fred, args);
-        } else {
-            GodRaysProcessor<PIX, nComponents, maxValue, eFilterRifman, false> fred(*this);
-            setupAndProcess(fred, args);
-        }
-        break;
-    case eFilterMitchell:
-        if (clamp) {
-            GodRaysProcessor<PIX, nComponents, maxValue, eFilterMitchell, true> fred(*this);
-            setupAndProcess(fred, args);
-        } else {
-            GodRaysProcessor<PIX, nComponents, maxValue, eFilterMitchell, false> fred(*this);
-            setupAndProcess(fred, args);
-        }
-        break;
-    case eFilterParzen: {
-        GodRaysProcessor<PIX, nComponents, maxValue, eFilterParzen, false> fred(*this);
-        setupAndProcess(fred, args);
-        break;
-    }
-    case eFilterNotch: {
-        GodRaysProcessor<PIX, nComponents, maxValue, eFilterNotch, false> fred(*this);
-        setupAndProcess(fred, args);
-        break;
-    }
-    } // switch
 } // renderInternalForBitDepth
 
 // the internal render function
