@@ -1960,6 +1960,19 @@ for _name, _nuke, _ofx in (
         ("Transform", dict(_nuke, center=CENTRE["nuke"])),
         (TRANSFORM, dict(_ofx, center=CENTRE["ofx"])), input="ramp",
         region=INNER, channels="rgba", tolerance=1e-3))
+# Quarter turns about the centre with Impulse (#473): the rotations are
+# exact (https://github.com/NatronGitHub/openfx-supportext/issues/296). By
+# 180 degrees, each output pixel is exactly a source pixel, as in the
+# reference; by 90, the non-square pixels put some samples exactly on a
+# source pixel edge, where the reference takes the other pixel (see KNOWN).
+for _angle in (90, 180):
+    CASES.append(case(
+        "Transform rotate %d impulse (exact quarter turn)" % _angle,
+        ("Transform", {"rotate": _angle, "center": CENTRE["nuke"],
+                       "filter": "impulse"}),
+        (TRANSFORM, {"rotate": _angle, "center": CENTRE["ofx"],
+                     "filter": "Impulse"}),
+        input="ramp", channels="rgba", tolerance=0.))
 # Filters: a translation by a fraction of a pixel of the checker (no
 # minification), away from the edges.
 for _nuke_filter, _ofx_filter in (("linear", "Bilinear"), ("cubic", "Cubic"),
@@ -2187,6 +2200,18 @@ CASES += [
     case("Card3D defaults", ("Card3D", {}),
          (ofx_id("Card3D"), {"format": "Size", "size": [cx(32), 32]}),
          input="checker", channels="rgba", tolerance=1e-3),
+    # quarter turns (#473): Card3D's rotations are exact at multiples of 90
+    # degrees (the 90-degree tie: see KNOWN)
+    case("Card3D rotate z 90 impulse (exact quarter turn)",
+         ("Card3D", {"rotate": [0, 0, 90], "filter": "impulse"}),
+         (ofx_id("Card3D"), {"format": "Size", "size": [cx(32), 32],
+                             "cardRotate": [0, 0, 90], "filter": "Impulse"}),
+         input="ramp", channels="rgba", tolerance=0.),
+    case("Card3D rotate z 180 impulse (exact quarter turn)",
+         ("Card3D", {"rotate": [0, 0, 180], "filter": "impulse"}),
+         (ofx_id("Card3D"), {"format": "Size", "size": [cx(32), 32],
+                             "cardRotate": [0, 0, 180], "filter": "Impulse"}),
+         input="ramp", channels="rgba", tolerance=0.),
     case("Card3D rotate z 30",
          ("Card3D", {"rotate": [0, 0, 30]}),
          (ofx_id("Card3D"), {"format": "Size", "size": [cx(32), 32],
@@ -3484,6 +3509,12 @@ KNOWN = {
     # rounding?)
     467: [
         "IDistort uv = rgb, blur = blue, blur scale 4, transposed, full frame"],
+    # A rotation by 90 degrees with Impulse: with PAR 1.0667, some samples
+    # fall exactly on a source pixel edge, where the reference takes the
+    # other pixel (0.078, one row of the ramp)
+    492: [
+        "Transform rotate 90 impulse (exact quarter turn)",
+        "Card3D rotate z 90 impulse (exact quarter turn)"],
     DOCUMENTED: [
         # ErodeBlurCImg 4 (obsolete) blurs with a triangle filter, remaps
         # with other thresholds, and is black outside the image (version 5:
@@ -3577,4 +3608,5 @@ ISSUES = {
     319: 'AppendClip: first output frame, fade curve, cross-dissolve',
     320: 'TimeDissolve: the dissolve starts before the In frame',
     467: 'IDistort, STMap: unblurred filter differs slightly from the ...',
+    492: 'Transform, Card3D: 90-degree Impulse rotation picks the other...',
 }

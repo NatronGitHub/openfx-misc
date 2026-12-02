@@ -1208,11 +1208,11 @@ tests=(
     "CornerPin prefilter perspective exact tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=300,200 to2=420,180 to3=460,330 to4=330,300 filter=Lanczos4 prefilter=1 prefilterFast=0 --frames 0 --window 320,210,440,300"
     # Regression (https://github.com/NatronGitHub/openfx-supportext/pull/291): the linear part of a
     # rotation by 180 or 270 degrees is exactly axis-aligned (cos and sin rounded to 6e-17, not 0, gave
-    # a slightly rotated matrix). The translation still carries the rounding of sin and cos
-    # (https://github.com/NatronGitHub/openfx-supportext/issues/296); each case says how its ties
-    # depend on it:
+    # a slightly rotated matrix). The translation carried the rounding of sin and cos until the exact
+    # quarter turns of https://github.com/NatronGitHub/openfx-supportext/issues/296; each case says how
+    # its ties depended on it:
     # - Impulse, rotation by 180 about the origin at scale 1/4: no translation (with the default centre,
-    #   its rounding decided every tie), and every sample falls on a pixel corner of the 1-pixel checker
+    #   its rounding decided every tie before #296, see below), and every sample falls on a pixel corner of the 1-pixel checker
     #   with the same parity, 0 (SupportExt f0260a1 gave a mix of 0 and 1, mean 0.955);
     # - Box, rotation by 270 about 360.5,288, whole frame: the centre of the output column x=67 maps
     #   exactly onto the bottom edge of the source (fy = -0.5), where the inside test of
@@ -1220,11 +1220,24 @@ tests=(
     #   derivatives and Box integrates the source under it; outside, it is black. The exact transform
     #   is inside. SupportExt f0260a1's x-y term (-1.8e-16 (y+0.5)) put rows 343 and up outside (mean
     #   0.497226); the snapped matrix has none, and the rounding of the y translation
-    #   (-72.49999999999994, +6e-14) keeps the column inside. The case relies on that rounding's sign
-    #   until https://github.com/NatronGitHub/openfx-supportext/issues/296; after it, fy + 0.5 is
-    #   exactly 0, so re-check the case with that bump.
+    #   (-72.49999999999994, +6e-14) kept the column inside. Since the exact quarter turns of
+    #   https://github.com/NatronGitHub/openfx-supportext/issues/296, fy + 0.5 is exactly 0, the tie
+    #   itself, and the column is inside, as for the exact transform (the same output, #473);
+    # - Impulse, rotation by 180 about the default centre (the frame centre) at scale 1/4: every
+    #   sample falls on a pixel corner (the source x is 1798 - 4 x), with the same parity, 0. Before the
+    #   exact quarter turns, the rounding of the translation gave a mix of 0 and 1 (mean 0.975) (#473);
+    # - Impulse, rotation by 90 about the frame centre: the bounds are the exact ones (the RoD x edges,
+    #   94.9333 and 673.0667, are not ties) and the output is the rotated checker. With PAR 1.0667, some
+    #   samples fall exactly on a source pixel edge, where the tests/nuke reference takes the other pixel
+    #   (#492): the mean pins our choice, so update it when #492 is fixed.
+    # Card3D builds its own rotations (Rotate, and the camera's Window Roll) with the same exact sine
+    # and cosine (#473); with its defaults, it renders these as Transform does.
     "Transform rotate 180 scale 0.25 impulse checker|net.sf.openfx.TransformPlugin|filter|float|range=0,0||-i Source=checker:1 rotate=180 scale=0.25,0.25 center=0,0 filter=Impulse --frames 0 --window -100,-100,-60,-60"
     "Transform rotate 270 box checker|net.sf.openfx.TransformPlugin|filter|float|tol=2e-6+mean=0.4972376,0.4972376,0.4972376,0.4972376||-i Source=checker:1 rotate=270 center=360.5,288 filter=Box --frames 0"
+    "Transform rotate 180 scale 0.25 centred impulse checker|net.sf.openfx.TransformPlugin|filter|float|range=0,0+bounds=269,215,451,361||-i Source=checker:1 rotate=180 scale=0.25,0.25 filter=Impulse --frames 0"
+    "Transform rotate 90 centred impulse checker|net.sf.openfx.TransformPlugin|filter|float|bounds=89,0,631,576+tol=1e-6+mean=0.4981550,0.4981550,0.4981550,0.4981550||-i Source=checker:1 rotate=90 filter=Impulse --frames 0"
+    "Card3D rotate 180 scale 0.25 impulse checker|net.sf.openfx.Card3D|filter|float|range=0,0+bounds=269,215,451,361||-i Source=checker:1 cardRotate=0,0,180 cardUniformScale=0.25 filter=Impulse --frames 0"
+    "Card3D rotate 90 impulse checker|net.sf.openfx.Card3D|filter|float|bounds=89,0,631,576+tol=1e-6+mean=0.4981550,0.4981550,0.4981550,0.4981550||-i Source=checker:1 cardRotate=0,0,90 filter=Impulse --frames 0"
     # Regression (SupportExt #257, fixed in #261): a transform that can't be computed renders black:
     # CornerPin with collinear "to" points (before: every pixel sampled the source at the origin, at
     # its black edge, which gave mean=0.0625,0.125,0.188,0.25 here)

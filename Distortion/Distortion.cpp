@@ -174,6 +174,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              footprint is wider than one pixel), the filter's kernel is stretched over the footprint (the
 //              separable kernel above with no blur; Box: the area mean), instead of supersampling, which
 //              aliased more on fine detail. Elsewhere, and with Impulse, the filter's ordinary interpolation.
+//              (#475, in versions 3.0 and 5.0 and the obsolete 2.1 and 4.1, not released yet) a Filter value
+//              outside the filter list (a corrupt project, a buggy host) fails the render with the error
+//              "Unknown filter" (it left the output unwritten, supportext#306)
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 1 // the minor version of the obsolete version 2 (IDistort and STMap)
@@ -3784,88 +3787,32 @@ DistortionPlugin::renderInternalForBitDepth(const RenderArguments &args)
 {
     const double time = args.time;
     FilterEnum filter = args.renderQualityDraft ? eFilterImpulse : eFilterCubic;
+    bool knownFilter = true;
 
     if (!args.renderQualityDraft && _filter) {
-        filter = (FilterEnum)_filter->getValueAtTime(time);
+        const int value = _filter->getValueAtTime(time);
+        knownFilter = ofxsFilterIsValid(value); // casting an int outside FilterEnum is undefined
+        if (knownFilter) {
+            filter = static_cast<FilterEnum>(value);
+        }
     }
     bool clamp = false;
     if (_clamp) {
         clamp = _clamp->getValueAtTime(time);
     }
 
-    // as you may see below, some filters don't need explicit clamping, since they are
-    // "clamped" by construction.
-    switch (filter) {
-    case eFilterImpulse: {
-        DistortionProcessor<PIX, nComponents, maxValue, plugin, eFilterImpulse, false> fred(*this);
+    // Clamp only for the filters that may overshoot (ofxsFilterUsesClamp); Lanczos4, Lanczos6 and Sinc4,
+    // which this plug-in's Filter list doesn't have (eFilterSetCubic), render as Cubic
+    const bool rendered = knownFilter && ofxsFilterDispatch<eFilterSetCubic>(filter, clamp, [&](auto f, auto c) {
+        DistortionProcessor<PIX, nComponents, maxValue, plugin, decltype(f)::value, decltype(c)::value> fred(*this);
         setupAndProcess(fred, args);
-        break;
+    });
+    if (!rendered) {
+        // a Filter value outside FilterEnum (a corrupt project, a buggy host): fail, rather than leave the
+        // output unwritten (as Transform3x3, supportext#306)
+        setPersistentMessage(Message::eMessageError, "", "Unknown filter");
+        throwSuiteStatusException(kOfxStatFailed);
     }
-    case eFilterBox: {
-        DistortionProcessor<PIX, nComponents, maxValue, plugin, eFilterBox, false> fred(*this);
-        setupAndProcess(fred, args);
-        break;
-    }
-    case eFilterBilinear: {
-        DistortionProcessor<PIX, nComponents, maxValue, plugin, eFilterBilinear, false> fred(*this);
-        setupAndProcess(fred, args);
-        break;
-    }
-    case eFilterLanczos4: // not in this plug-in's Filter list (ofxsFilter.h eFilterSetCubic)
-    case eFilterLanczos6:
-    case eFilterSinc4:
-    case eFilterCubic: {
-        DistortionProcessor<PIX, nComponents, maxValue, plugin, eFilterCubic, false> fred(*this);
-        setupAndProcess(fred, args);
-        break;
-    }
-    case eFilterKeys:
-        if (clamp) {
-            DistortionProcessor<PIX, nComponents, maxValue, plugin, eFilterKeys, true> fred(*this);
-            setupAndProcess(fred, args);
-        } else {
-            DistortionProcessor<PIX, nComponents, maxValue, plugin, eFilterKeys, false> fred(*this);
-            setupAndProcess(fred, args);
-        }
-        break;
-    case eFilterSimon:
-        if (clamp) {
-            DistortionProcessor<PIX, nComponents, maxValue, plugin, eFilterSimon, true> fred(*this);
-            setupAndProcess(fred, args);
-        } else {
-            DistortionProcessor<PIX, nComponents, maxValue, plugin, eFilterSimon, false> fred(*this);
-            setupAndProcess(fred, args);
-        }
-        break;
-    case eFilterRifman:
-        if (clamp) {
-            DistortionProcessor<PIX, nComponents, maxValue, plugin, eFilterRifman, true> fred(*this);
-            setupAndProcess(fred, args);
-        } else {
-            DistortionProcessor<PIX, nComponents, maxValue, plugin, eFilterRifman, false> fred(*this);
-            setupAndProcess(fred, args);
-        }
-        break;
-    case eFilterMitchell:
-        if (clamp) {
-            DistortionProcessor<PIX, nComponents, maxValue, plugin, eFilterMitchell, true> fred(*this);
-            setupAndProcess(fred, args);
-        } else {
-            DistortionProcessor<PIX, nComponents, maxValue, plugin, eFilterMitchell, false> fred(*this);
-            setupAndProcess(fred, args);
-        }
-        break;
-    case eFilterParzen: {
-        DistortionProcessor<PIX, nComponents, maxValue, plugin, eFilterParzen, false> fred(*this);
-        setupAndProcess(fred, args);
-        break;
-    }
-    case eFilterNotch: {
-        DistortionProcessor<PIX, nComponents, maxValue, plugin, eFilterNotch, false> fred(*this);
-        setupAndProcess(fred, args);
-        break;
-    }
-    } // switch
 } // renderInternalForBitDepth
 
 // the internal render function
@@ -4182,7 +4129,13 @@ DistortionPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
         // the model minifies, so the margin grows with the widest footprint at the points below (in source
         // pixels, at most 2 * maxBlur + 1 as in the render)
         const OutputModeEnum outputMode = _outputMode ? (OutputModeEnum)_outputMode->getValue() : eOutputModeImage;
-        const FilterEnum filter = _filter ? (FilterEnum)_filter->getValueAtTime(time) : eFilterCubic;
+        FilterEnum filter = eFilterCubic; // also for an unknown value: the render then fails
+        if (_filter) {
+            const int value = _filter->getValueAtTime(time);
+            if ( ofxsFilterIsValid(value) ) {
+                filter = static_cast<FilterEnum>(value);
+            }
+        }
         const bool stretchable = (_majorVersion >= kPluginVersionLensDistortion5) && (outputMode == eOutputModeImage) &&
                                  (filter != eFilterImpulse);
         double maxWidth = 1.;
@@ -4819,6 +4772,9 @@ void
 DistortionPlugin::changedParam(const InstanceChangedArgs &args,
                                const std::string &paramName)
 {
+    if (paramName == kParamFilterType) {
+        clearPersistentMessage(); // the "Unknown filter" error of the render
+    }
     if (_plugin == eDistortionPluginLensDistortion) {
         if ( (paramName == kParamDistortionModel) && (args.reason == eChangeUserEdit) ) {
             updateVisibility();
