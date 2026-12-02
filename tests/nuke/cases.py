@@ -3191,7 +3191,6 @@ KNOWN = {
             "Transform filter %s, translate 0.3,0.6" % _f for _f in (
                 "Bilinear", "Cubic", "Keys", "Simon", "Rifman", "Mitchell",
                 "Parzen", "Notch", "Lanczos4", "Lanczos6", "Sinc4")],
-    279: ["ShuffleCopy defaults"],
     288: [
         # version 2 (obsolete): the Softness at the pixel corner nearest to the center (Radial) or without the
         # extra pixel (Rectangle), and Quadratic by default
@@ -3233,7 +3232,12 @@ KNOWN = {
         # or blur values by alpha (#352)
         "IDistort, alpha 0.5, premultiplied",
         "STMap uv = rgb, premultiplied, alpha 0.5",
-        "STMap uv = rgb, premultiplied, alpha 0 on the left"] + [
+        "STMap uv = rgb, premultiplied, alpha 0 on the left",
+        # Shuffle takes R, G, B and A from B by default, as its description says, where the
+        # reference outputs the alpha of input 1 (A): 0.4 here, 0.9 for Shuffle; the color
+        # matches. Changing the default would need a new major version; #279 (closed) chose to
+        # document it instead (set A to A.Color.A for that layout).
+        "ShuffleCopy defaults"] + [
             "Ramp %s, horizontal" % _t
             for _t in ("linear", "plinear", "smooth0", "smooth1", "smooth")],
 }
@@ -3258,7 +3262,6 @@ ISSUES = {
     276: 'Wrong or misleading hints, descriptions and comments',
     277: 'Merge: alpha masking changes RGB, alpha outside [0, 1] is...',
     278: 'KeyMix: no bounding box choice',
-    279: 'Shuffle: one output layer; the ShuffleCopy-style default...',
     280: 'Keyer: the matte is inverted with respect to its A, B, C,...',
     282: 'CopyRectangle: softness ramp shape; whole-image default area',
     283: 'Roto: nothing is drawn by default (Process A off); no pre...',
@@ -3287,7 +3290,7 @@ ISSUES = {
     311: 'Anaglyph, MixViews, SideBySide, JoinViews: limited to the...',
     316: 'ConvolveCImg: per-channel kernels by default',
     317: 'Compatibility tests that cannot be automated yet',
-    318: 'Document the behaviours that come from OFX: black outside...',
+    318: 'Documented differences (intentional, or from OFX)',
     319: 'AppendClip: first output frame, fade curve, cross-dissolve',
     320: 'TimeDissolve: the dissolve starts before the In frame',
     433: 'ErodeBlurCImg: output differs from the reference blur-base...',
