@@ -893,7 +893,15 @@ src/upstream-notes/ofx.md:
 - (unconfirmed) kOfxPluginPropParamPageOrder is unknown, so the Support library's
   setPageParamOrder() threw (NatronGitHub/openfx#351 makes it non-throwing).
 - (unconfirmed) an Alpha-only output requested in getClipPreferences is ignored: the output stays
-  RGBA.
+  RGBA (its notes say that Flame "forces an RGBA output", whose alpha is the node's matte output).
+  Neither Autodesk's public documentation nor the Logik forum (forum.logik.tv) says more (searched
+  2026-12-02). Premult and Unpremult never request Alpha (RGBA only), so they are not affected.
+  Merge requests an Alpha Output only in the general context, when the host reports all its
+  connected inputs as Alpha; in the filter context, it requests Alpha for its A inputs when the
+  Source is Alpha. A host that delivers Alpha images but keeps the Output RGBA makes the render fail
+  with kOfxStatErrImageFormat (each input's components must equal the Output's). Merge renders when
+  the images it gets have the Output's components, for example on a host whose images are always
+  RGBA. Source: Premult.cpp, Merge.cpp (getClipPreferences, setupAndProcess); #487.
 
 * FilmLight Baselight
 
