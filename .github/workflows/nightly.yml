@@ -326,7 +326,7 @@ jobs:
         # Windows, #479), with the copy of hostDemo in Mesa's folder: the OpenGL renders (Shadertoy
         # and TestOpenGL, hostDemo --gpu=opengl) get a WGL context on Mesa llvmpipe
         # (RENDERTEST_GPU=require: they must run). It includes the CImgConvolve renders (above). A
-        # hang fails at the step timeout (rendertest.sh has no per-render time limit on Windows).
+        # hung render is killed after RENDERTEST_TIMEOUT (taskkill on Windows, #508).
         # Linux runs it in 5 to 7 minutes; Windows starts processes about three times slower.
         if: matrix.rendertest == 'full'
         timeout-minutes: 30
@@ -410,12 +410,27 @@ jobs:
           OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install
           OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install-denoisesharpen
           OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install-noop
+      - name: Time limit check (a native program killed by run_with_timeout)
+        # as ci.yml's UCRT64 job, in Git for Windows' bash (#508): lib.sh's run_with_timeout, the
+        # per-render time limit of smoketest.sh, must stop a native program and its children
+        if: matrix.arch == 'x64'
+        timeout-minutes: 2
+        run: |
+          . .github/tools/lib.sh
+          start=$SECONDS status=0
+          ( run_with_timeout 3 ping -n 60 127.0.0.1 > /dev/null ) || status=$?
+          elapsed=$((SECONDS - start))
+          echo "run_with_timeout 3 ping -n 60: exit status $status after ${elapsed}s"
+          sleep 1
+          left=$(tasklist | tr -d '\r' | grep -i '^ping\.exe' || true)
+          [ -z "$left" ] || echo "still running: $left"
+          [ "$status" = 142 ] && [ "$elapsed" -lt 20 ] && [ -z "$left" ]
       - name: Smoke test (MSVC hostDemo, all plug-ins)
         # x64 only: every plug-in of the full set, in each context, with the MSVC hostDemo and the
         # ofxload of the load test (smoketest.sh in Git for Windows' bash; python3: the runner's
         # python). No Test bundle (msvc-build.sh: BUILD_TESTING=OFF), and no OpenGL context here:
-        # the OpenGL renders are skipped (ci.yml's UCRT64 job renders them on Mesa). A hang fails at
-        # the step timeout (no per-render time limit on Windows).
+        # the OpenGL renders are skipped (ci.yml's UCRT64 job renders them on Mesa). A hung render is
+        # killed after SMOKETEST_TIMEOUT (taskkill, #508).
         if: matrix.arch == 'x64'
         timeout-minutes: 20
         env:

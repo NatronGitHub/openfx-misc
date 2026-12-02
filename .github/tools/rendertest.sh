@@ -8,7 +8,7 @@
 # Usage (from the top of the source tree): .github/tools/rendertest.sh DIR...
 # RENDERTEST_ONLY=ERE: only the renders whose label (the first field of the test
 # list below) matches the extended regular expression ERE, e.g. ^CImgConvolve.
-# RENDERTEST_TIMEOUT=N: kill a hostDemo run after N seconds (default 300; not on Windows).
+# RENDERTEST_TIMEOUT=N: kill a hostDemo run after N seconds (default 300).
 # RENDERTEST_GPU=require: fail if hostDemo can't render with OpenGL (by default, the renders with
 # --gpu=opengl in their arguments are skipped then, see below).
 # RENDERTEST_KEEP=DIR (an empty or new DIR: the renders of an earlier run would stay mixed in):
@@ -507,11 +507,10 @@ print([k for k in r["renders"] if k["time"] == 0 and not k.get("view")][0]["outp
 
 # hostdemo LOG ARGS...: run hostDemo with its output in LOG. The subshell
 # keeps the shell's message about a crash (e.g. "Segmentation fault") in LOG.
-# On Linux and macOS, a render that takes more than RENDERTEST_TIMEOUT seconds
-# (default 300) is killed (run_with_timeout), so that a hang fails instead of
-# blocking the test. On Windows, without a time limit, and without MSYS2's argument conversion
-# (as smoketest.sh): the arguments are relative paths or parameter values, such as the
-# CImgExpression expressions, with "/" and ";".
+# A render that takes more than RENDERTEST_TIMEOUT seconds (default 300) is killed
+# (run_with_timeout; on Windows, with taskkill), so that a hang fails instead of blocking the
+# test. On Windows, without MSYS2's argument conversion (as smoketest.sh): the arguments are
+# relative paths or parameter values, such as the CImgExpression expressions, with "/" and ";".
 RENDERTEST_TIMEOUT=${RENDERTEST_TIMEOUT:-300}
 case "${RENDERTEST_GPU:-}" in
     ''|require) ;;
@@ -520,11 +519,8 @@ esac
 hostdemo() {
     local log=$1 status=0
     shift
-    if [ $windows = 1 ]; then
-        ( MSYS2_ARG_CONV_EXCL='*' "$HOSTDEMO" --no-std-paths --no-cache --quiet "$@"; exit $? ) > "$log" 2>&1
-        return
-    fi
-    ( run_with_timeout "$RENDERTEST_TIMEOUT" "$HOSTDEMO" --no-std-paths --no-cache --quiet "$@" ) \
+    ( [ $windows = 0 ] || export MSYS2_ARG_CONV_EXCL='*'
+      run_with_timeout "$RENDERTEST_TIMEOUT" "$HOSTDEMO" --no-std-paths --no-cache --quiet "$@" ) \
         > "$log" 2>&1 || status=$?
     [ "$status" != 142 ] || echo "timeout: killed after ${RENDERTEST_TIMEOUT}s" >> "$log"
     return "$status"
@@ -539,7 +535,7 @@ gpu_ok=0
 if ! grep -q -e '--gpu' gpuprobe.log && grep -q 'not found' gpuprobe.log; then
     gpu_ok=1
     echo "hostDemo renders with OpenGL (--gpu=opengl)"
-    "$HOSTDEMO" --gpu-renderers 2> /dev/null | sed 's/^/  /' || true
+    ( run_with_timeout "$RENDERTEST_TIMEOUT" "$HOSTDEMO" --gpu-renderers ) 2> /dev/null | sed 's/^/  /' || true
 else
     echo "note: hostDemo does not render with OpenGL here (--gpu=opengl): its renders are skipped"
     grep -e '--gpu' gpuprobe.log | sed 's/^/  | /' || true

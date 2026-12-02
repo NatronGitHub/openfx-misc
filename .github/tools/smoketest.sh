@@ -43,7 +43,7 @@
 # CXX (to build ofxload.cpp, default c++), OFXLOAD (an ofxload already built from
 # .github/tools/ofxload.cpp, instead of building it with CXX, e.g. with MSVC's cl: as
 # loadtest.sh's), CMAKE_ARGS (--supportext),
-# SMOKETEST_TIMEOUT (seconds per describe or render, default 120; not on Windows),
+# SMOKETEST_TIMEOUT (seconds per describe or render, default 120),
 # SMOKETEST_DEBUG=1 (a debug build: also use the "debug:" entries of the lists below; an
 # entry can be "debug:ofx14:..." or "debug:ofx11:..."),
 # SMOKETEST_BUNDLES (the expected bundles, see BUNDLES below; e.g. "Misc:0" for a build
@@ -59,9 +59,9 @@
 # the entry; the default is strict).
 # Linux and macOS (needs python3 and perl).
 # Windows: MSYS2 bash (e.g. UCRT64), or Git for Windows' bash, with a native python3, a C++
-# compiler for ofxload (or OFXLOAD), and hostDemo.exe. There, a hung describe or render is not
-# killed (run_with_timeout needs perl's alarm, as in rendertest.sh): it holds the run until the
-# caller's own time limit (e.g. the CI step's).
+# compiler for ofxload (or OFXLOAD), and hostDemo.exe. There, a hung describe or render is killed
+# with taskkill (run_with_timeout, as in rendertest.sh: perl's alarm does not stop a native
+# program), and bash 5.1 or later is needed for that.
 #
 # Each render is one hostDemo run (--no-std-paths --no-cache: only the bundle of
 # the plug-in is in OFX_PLUGIN_PATH), at t=0 and 1 (both views: hostDemo is
@@ -242,11 +242,11 @@ native_path() {
     if [ "$windows" = 1 ]; then cygpath -w "$1"; else printf '%s\n' "$1"; fi
 }
 # timed COMMAND [ARG...]: exec COMMAND, killed after SMOKETEST_TIMEOUT seconds (run_with_timeout:
-# exit status 142). It replaces the calling shell: call it in a subshell. On Windows, without a
-# time limit (see the header), and without MSYS2's argument conversion: the arguments of hostDemo
-# are relative paths, or native ones (the DATA files of INPUTS, made by the native python3).
+# exit status 142). It replaces the calling shell: call it in a subshell. On Windows, without
+# MSYS2's argument conversion: the arguments of hostDemo are relative paths, or native ones (the
+# DATA files of INPUTS, made by the native python3).
 timed() {
-    if [ "$windows" = 1 ]; then MSYS2_ARG_CONV_EXCL='*' exec "$@"; fi
+    [ "$windows" = 0 ] || export MSYS2_ARG_CONV_EXCL='*'
     run_with_timeout "$SMOKETEST_TIMEOUT" "$@"
 }
 
@@ -480,7 +480,8 @@ gl_ok=1
 if [ "$profile" = ofx11 ]; then
     gl_ok=0
     echo "note: hostDemo --ofx11 refuses --opengl-describe: the OPENGL plug-ins are skipped"
-elif ( cd "$work" && OFX_PLUGIN_PATH=$(native_path "$work/path/none") "$HOSTDEMO" --no-std-paths --no-cache --quiet \
+elif ( cd "$work" && OFX_PLUGIN_PATH=$(native_path "$work/path/none") && export OFX_PLUGIN_PATH &&
+         timed "$HOSTDEMO" --no-std-paths --no-cache --quiet \
          --opengl-describe -p smoketest.probe --describe probe.json 2>&1 ) | grep -q '^Error: .*opengl-describe'; then
     gl_ok=0
     echo "note: $HOSTDEMO has no --opengl-describe (or no OpenGL render suite): the OPENGL plug-ins are skipped"
