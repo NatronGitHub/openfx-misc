@@ -34,6 +34,7 @@
 
 #include "ofxsTransform3x3.h"
 #include "ofxsCoords.h"
+#include "ofxsMatrix2D.h" // ofxsSinCosDegrees
 #include "ofxsNormalisedDefaults.h"
 #include "ofxsThreadSuite.h"
 #include "ofxsGenerator.h"
@@ -80,11 +81,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              frame does, instead of being black.
 // SupportExt#280 and #285 (fixed by SupportExt#291), in every version, released ones too: the negligible
 //              entries of the linear part of the inverse transform are set to 0, so that a rotation by 90,
-//              180 or 270 degrees is exactly axis-aligned (its translation keeps the rounding of sin and
-//              cos). A sample that fell exactly on a pixel edge (Impulse, Box) or on the source edge (any
-//              filter) may take the other pixel, and the bounding box may change by one pixel row or column.
-//              With Black Outside off, the edge strip that a tile outside the image reads is 2 pixels wide in
-//              x too (the output is unchanged).
+//              180 or 270 degrees is exactly axis-aligned (its translation kept the rounding of sin and
+//              cos until version 1.1 (#473), below). A sample that fell exactly on a pixel edge (Impulse, Box) or on
+//              the source edge (any filter) may take the other pixel, and the bounding box may change by one
+//              pixel row or column. With Black Outside off, the edge strip that a tile outside the image reads
+//              is 2 pixels wide in x too (the output is unchanged).
 // (#236, in the current minor version) on hosts that ignore normalised defaults
 //              (e.g. DaVinci Resolve), the default rectangle is the project's, not (1,1) pixels
 // SupportExt#205 and #207, also in the current minor version: the Shutter can be up to 1000 frames and the
@@ -94,6 +95,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              ignores the amount.)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+// 1.1: rotations (Rotate, and the camera's Window Roll) by multiples of 90 degrees are exact (#473): cos 90 was
+//      6.1e-17, which could decide a tie at a pixel edge and move the bounding box by one pixel
 // 1.1: importing a chan or Boujou file no longer sets NaN or infinite rotation and focal length keys (NaN audit);
 //      a transform matrix whose inverse overflows (huge entries, e.g. a concatenated source transform) is reported as not invertible (SupportExt #229)
 // 1.1: the Lanczos4, Lanczos6 and Sinc4 filters (appended options) and the
@@ -545,8 +548,9 @@ CameraParam::getMatrix(const Matrix4x4& pos,
     (*mat)(1,2) /= winScaleV;
     // apply winRoll
     if (winRoll != 0.) {
-        double s = std::sin(winRoll * OFXS_PI / 180.);
-        double c = std::cos(winRoll * OFXS_PI / 180.);
+        double s = 0.;
+        double c = 1.;
+        ofxsSinCosDegrees(winRoll, &s, &c); // exact at the multiples of 90 degrees
         *mat = Matrix3x3(c, -s, 0,
                          s, c, 0,
                          0, 0, 1) * *mat;
@@ -1450,22 +1454,25 @@ PosMatParam::getMatrix(const double t, Matrix4x4* mat) const
         Matrix4x4 Rx, Ry, Rz;
         Rx(3,3) = Ry(3,3) = Rz(3,3) = 1.;
         {
-            double s = std::sin(theta[0] * OFXS_PI / 180.);
-            double c = std::cos(theta[0] * OFXS_PI / 180.);
+            double s = 0.;
+            double c = 1.;
+            ofxsSinCosDegrees(theta[0], &s, &c); // exact at the multiples of 90 degrees
             Rx(0,0) = 1.;
             Rx(1,1) = c; Rx(1,2) = -s;
             Rx(2,1) = s; Rx(2,2) = c;
         }
         {
-            double s = std::sin(theta[1] * OFXS_PI / 180.);
-            double c = std::cos(theta[1] * OFXS_PI / 180.);
+            double s = 0.;
+            double c = 1.;
+            ofxsSinCosDegrees(theta[1], &s, &c); // exact at the multiples of 90 degrees
             Ry(1,1) = 1.;
             Ry(2,2) = c; Ry(2,0) = -s;
             Ry(0,2) = s; Ry(0,0) = c;
         }
         {
-            double s = std::sin(theta[2] * OFXS_PI / 180.);
-            double c = std::cos(theta[2] * OFXS_PI / 180.);
+            double s = 0.;
+            double c = 1.;
+            ofxsSinCosDegrees(theta[2], &s, &c); // exact at the multiples of 90 degrees
             Rz(2,2) = 1.;
             Rz(0,0) = c; Rz(0,1) = -s;
             Rz(1,0) = s; Rz(1,1) = c;
