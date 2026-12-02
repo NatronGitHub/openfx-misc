@@ -42,6 +42,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "On hosts with multiplane support, each Shuffle writes one output layer (Output Layer), with up to 4 channels: use several Shuffle nodes to write several layers."
 #define kPluginDescriptionDefaultB "\n" \
     "With two inputs, R, G, B and A all come from B by default. To copy the alpha of A onto the color of B, set A to A.Color.A."
+#define kPluginDescriptionAlphaFromA "\n" \
+    "With two inputs, R, G and B come from B and A comes from A by default: the alpha of A is copied onto the color of B. " \
+    "If A is disconnected, the output alpha is 0. To keep the alpha of B, set A to B.Color.A."
 #define kPluginDescriptionVersion4 "\n" \
     "Version 4 fixes a bug of version 3 on hosts that do not support the multiplane extension of Nuke and Natron (Nuke and Natron are not affected): " \
     "version 3 read the A channels from the B input and the B channels from the A input, and it was the identity of the A input " \
@@ -61,6 +64,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 4.0: on hosts without the multiplane suites, the A channels read the A input and the B channels the B
 //              input (version 3 swapped them); with the multiplane suites, the defaults of R, G, B and A are found
 //              by their labels (B.Color.R...), not by fixed indices (issue #405). Version 3 is kept, obsolete.
+// version 4.0: with two inputs, the default of A is the alpha of A (A.Color.A), not of B; with the multiplane
+//              suites, the channels of a disconnected input are 0 (the alpha was 1), as without them (issue #496).
 // versions 2.2, 3.2 and 4.0: the output is no longer taken for an identity when it reads A from another plane than
 //              R, G and B, when its alpha comes from another input (from the outputComponents parameter), or, with
 //              the multiplane suites, when the input has other components than the output.
@@ -75,6 +80,8 @@ static constexpr unsigned kVersionDefaultB = 3;
 static constexpr unsigned kVersionUnswappedAB = 4;
 // version 4: with the multiplane suites, the channel defaults are found by their labels (issue #405)
 static constexpr unsigned kVersionChannelDefaultsByLabel = 4;
+// version 4: with two inputs, the output alpha comes from A by default (issue #496)
+static constexpr unsigned kVersionAlphaFromA = 4;
 
 // true if the version swaps A and B on hosts without the multiplane suites (version 3)
 static constexpr bool
@@ -1150,7 +1157,13 @@ ShufflePlugin::setupAndProcessMultiPlane(MultiPlaneShufflerBase & processor,
 
 
         p.img = 0;
-        if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedConstant0 || (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedChannelInPlane && plane.getNumComponents() == 0)) {
+        // Version 4: the channels of a disconnected input are 0, as without the multiplane suites (the alpha of a
+        // clip without components would be 1, as for an RGB input): the default alpha (A.Color.A) is 0 when A is
+        // disconnected (issue #496)
+        const bool disconnectedIsZero = (_majorVersion >= kVersionAlphaFromA) && clip && !clip->isConnected();
+        if ( disconnectedIsZero ||
+             (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedConstant0) ||
+             ( (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedChannelInPlane) && (plane.getNumComponents() == 0) ) ) {
             p.fillZero = true;
         } else if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedConstant1) {
             p.fillZero = false;
@@ -1834,7 +1847,7 @@ ShufflePluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
     if (majorVersion >= kVersionUnswappedAB) {
-        desc.setPluginDescription(kPluginDescription kPluginDescriptionDefaultB kPluginDescriptionVersion4);
+        desc.setPluginDescription(kPluginDescription kPluginDescriptionAlphaFromA kPluginDescriptionVersion4);
     } else if ( swapsAB(majorVersion) ) {
         desc.setPluginDescription(kPluginDescription kPluginDescriptionDefaultB kPluginDescriptionVersion3);
     } else {
@@ -2157,18 +2170,22 @@ ShufflePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
         std::vector<std::string>{kOfxImageEffectSimpleSourceClipName} :
         std::vector<std::string>{kClipA, kClipB};
     const bool defaultIsA = (this->getMajorVersion() < kVersionDefaultB) || channelsFromSourceOnly;
+    // version 4, with two inputs: the default of A is the alpha of A (issue #496)
+    const bool alphaDefaultIsA = defaultIsA ||
+                                 ( (context == eContextGeneral) && (this->getMajorVersion() >= kVersionAlphaFromA) );
     // The default of a channel choice of the multiplane suites: channel c (0 to 3: R, G, B, A) of the
-    // color plane of the default input. Version 4 finds it by its label: on hosts without dynamic
+    // color plane of input A (fromA) or B. Version 4 finds it by its label: on hosts without dynamic
     // choices (the Nuke multiplane extension), the options list every hard-coded plane of A before B,
     // so that the index of B's channel c is not eInputChannelBR + c (issue #405). Versions 2 and 3
     // keep that index, so that their projects keep their defaults.
     const auto setChannelDefault = [&](ChoiceParamDescriptor* param,
-                                       int c) {
-        const int index = (defaultIsA ? eInputChannelAR : eInputChannelBR) + c;
+                                       int c,
+                                       bool fromA) {
+        const int index = (fromA ? eInputChannelAR : eInputChannelBR) + c;
         if (this->getMajorVersion() < kVersionChannelDefaultsByLabel) {
             param->setDefault(index);
         } else {
-            const std::string clip = defaultIsA ? clipsForChannels.front() : std::string(kClipB);
+            const std::string clip = fromA ? clipsForChannels.front() : std::string(kClipB);
             param->setDefault( findOptionByLabel(*param, colorChannelOptionLabel(clipsForChannels, clip, c), index) );
         }
     };
@@ -2177,11 +2194,11 @@ ShufflePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
         // outputR
         if (gIsMultiPlanarV1 || gIsMultiPlanarV2) {
             ChoiceParamDescriptor* r = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamOutputR, kParamOutputRLabel, kParamOutputRHint);
-            setChannelDefault(r, 0);
+            setChannelDefault(r, 0, defaultIsA);
             ChoiceParamDescriptor* g = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamOutputG, kParamOutputGLabel, kParamOutputGHint);
-            setChannelDefault(g, 1);
+            setChannelDefault(g, 1, defaultIsA);
             ChoiceParamDescriptor* b = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamOutputB, kParamOutputBLabel, kParamOutputBHint);
-            setChannelDefault(b, 2);
+            setChannelDefault(b, 2, defaultIsA);
         } else {
             {
                 ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamOutputR);
@@ -2219,14 +2236,14 @@ ShufflePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
     if (gSupportsRGBA || gSupportsAlpha) {
         if (gIsMultiPlanarV1 || gIsMultiPlanarV2) {
             ChoiceParamDescriptor* a = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamOutputA, kParamOutputALabel, kParamOutputAHint);
-            setChannelDefault(a, 3);
+            setChannelDefault(a, 3, alphaDefaultIsA);
         } else {
             {
                 ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamOutputA);
                 param->setLabel(kParamOutputALabel);
                 param->setHint(kParamOutputAHint);
                 MultiPlane::Factory::addInputChannelOptionsRGBA(param, clipsForChannels, true /*addConstants*/, true /*onlyColorPlane*/);
-                param->setDefault(this->getMajorVersion() < kVersionDefaultB ? eInputChannelAA : eInputChannelBA);
+                param->setDefault(alphaDefaultIsA ? eInputChannelAA : eInputChannelBA);
                 if (page) {
                     page->addChild(*param);
                 }

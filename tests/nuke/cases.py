@@ -1315,11 +1315,18 @@ CASES += [
                                           "size": [cx(19.3), 18.5]}),
          nuke_inputs=["black", "white"], clips={"B": "black", "A": "white"},
          channels="rgba", tolerance=1e-4),
-    # ShuffleCopy's input 0 is "2" (B), input 1 is "1" (A).
+    # ShuffleCopy's input 0 is "2" (B), input 1 is "1" (A). With two
+    # inputs, the color comes from B and the alpha from A (#496).
     case("ShuffleCopy defaults", ("ShuffleCopy", {}),
          (ofx_id("ShufflePlugin"), {}),
          nuke_inputs=["shuffle_B", "shuffle_A"],
          clips={"A": "shuffle_A", "B": "shuffle_B"}, channels="rgba",
+         context="general"),
+    # A disconnected: the color of B, the alpha of a missing input (0)
+    case("ShuffleCopy defaults, A disconnected", ("ShuffleCopy", {}),
+         (ofx_id("ShufflePlugin"), {}),
+         nuke_inputs=["shuffle_B", None],
+         clips={"B": "shuffle_B"}, channels="rgba",
          context="general"),
     case("Shuffle2 defaults", ("Shuffle2", {}),
          (ofx_id("ShufflePlugin"), {}), input="Aa", channels="rgba"),
@@ -3232,12 +3239,7 @@ KNOWN = {
         # or blur values by alpha (#352)
         "IDistort, alpha 0.5, premultiplied",
         "STMap uv = rgb, premultiplied, alpha 0.5",
-        "STMap uv = rgb, premultiplied, alpha 0 on the left",
-        # Shuffle takes R, G, B and A from B by default, as its description says, where the
-        # reference outputs the alpha of input 1 (A): 0.4 here, 0.9 for Shuffle; the color
-        # matches. Changing the default would need a new major version; #279 (closed) chose to
-        # document it instead (set A to A.Color.A for that layout).
-        "ShuffleCopy defaults"] + [
+        "STMap uv = rgb, premultiplied, alpha 0 on the left"] + [
             "Ramp %s, horizontal" % _t
             for _t in ("linear", "plinear", "smooth0", "smooth1", "smooth")],
 }

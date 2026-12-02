@@ -1369,9 +1369,10 @@ tests=(
     "Rand t=0,0.5|net.sf.openfx.Noise|general|float|nonconst+framesdiffer||-i Source=none --frames 0,0.5"
     # Shuffle (version 4 unless -m) swaps R and B (outputR=8: B.b, outputB=6:
     # B.r; 0-3: A.r-A.a, 6-9: B.r-B.a). After the first test, the A and B
-    # inputs differ, so that reading A for B (or B for A) fails.
+    # inputs differ, so that reading A for B (or B for A) fails (outputA=9: B.a,
+    # the default being A.a).
     "Shuffle|net.sf.openfx.ShufflePlugin|general|*|mean=0.75,0.5,0.25,1||-i A=solid:0.25,0.5,0.75,1 -i B=solid:0.25,0.5,0.75,1 outputR=8 outputB=6"
-    "Shuffle B|net.sf.openfx.ShufflePlugin|general|float|mean=0.75,0.5,0.25,1||-i A=ramp -i B=solid:0.25,0.5,0.75,1 outputR=8 outputB=6"
+    "Shuffle B|net.sf.openfx.ShufflePlugin|general|float|mean=0.75,0.5,0.25,1||-i A=ramp -i B=solid:0.25,0.5,0.75,1 outputR=8 outputB=6 outputA=9"
     "Shuffle RGB|net.sf.openfx.ShufflePlugin|general|*|comps=RGB+mean=0.75,0.5,0.25||--components rgba,rgb,alpha -i A=solid:0.25,0.5,0.75,1 -i B=solid:0.25,0.5,0.75,1 outputR=8 outputB=6 outputComponents=RGB"
     # ErodeBlur remaps and clamps the values (here only the alpha, the default) even when the blur
     # does nothing (size 0.25: (0.5 - 0.125) / 0.875), and the Blur Alpha Threshold zeroes the alpha
@@ -1500,8 +1501,11 @@ tests=(
     # with Mix 0 (issue #328)
     "Rectangle opaque mix 0|net.sf.openfx.Rectangle|general|*|notidentity||-i Source=file:convsrc.pfm#opaque -i Mask=none mix=0"
     "Radial opaque mix 0|net.sf.openfx.Radial|general|*|notidentity||-i Source=file:convsrc.pfm#opaque -i Mask=none mix=0"
-    # the default: the B input (identity)
-    "Shuffle default|net.sf.openfx.ShufflePlugin|general|*|multipar=false+mean=0.5,0.6,0.7,0.8||-i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8"
+    # the default: R, G and B from B, A from A (#496); A disconnected: the alpha is 0
+    "Shuffle default|net.sf.openfx.ShufflePlugin|general|*|multipar=false+notidentity+mean=0.5,0.6,0.7,0.4||-i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8"
+    "Shuffle default A none|net.sf.openfx.ShufflePlugin|general|*|notidentity+mean=0.5,0.6,0.7,0||-i A=none -i B=solid:0.5,0.6,0.7,0.8"
+    # B's alpha: the B input (identity)
+    "Shuffle B alpha|net.sf.openfx.ShufflePlugin|general|*|identity+mean=0.5,0.6,0.7,0.8||-i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8 outputA=9"
     "Shuffle A and B|net.sf.openfx.ShufflePlugin|general|*|mean=0.3,0.6,0.1,0.8||-i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8 outputR=2 outputG=7 outputB=0 outputA=9"
     # LayerRename: hostDemo has no multiplane suite, so it is an identity
     # (the planes themselves can only be tested in Natron)
@@ -1513,6 +1517,7 @@ tests=(
     "Shuffle 3 A and B|net.sf.openfx.ShufflePlugin|general|*|mean=0.7,0.2,0.5,0.4||-m 3 -i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8 outputR=2 outputG=7 outputB=0 outputA=9"
     "Shuffle 3 B none|net.sf.openfx.ShufflePlugin|general|*|mean=0,0,0,0||-m 3 -i A=solid:0.1,0.2,0.3,0.4 -i B=none outputR=2 outputG=1 outputB=0 outputA=3"
     "Shuffle 2 A and B|net.sf.openfx.ShufflePlugin|general|*|mean=0.3,0.6,0.1,0.8||-m 2 -i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8 outputR=2 outputG=7 outputB=0 outputA=9"
+    # version 3 keeps B's alpha (read from A by the version 3 swap): 0.8 would mean A.a
     "Shuffle 3 default|net.sf.openfx.ShufflePlugin|general|float|mean=0.1,0.2,0.3,0.4||-m 3 -i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8"
     # the filter context: the A and B channels both read Source (so these tests
     # cannot detect an A/B swap). The Output components are those of Source
@@ -1526,11 +1531,12 @@ tests=(
     # hostDemo is a multiplane host without Natron's extension (kFnOfxImageEffectPropMultiPlanar
     # only): the channel menus list all the planes of A, then of B, so index 6 is A.DisparityRight.X;
     # Shuffle 4 finds its defaults by label (#405), the other tests set them by label.
-    # The defaults are B's color channels:
-    "Shuffle multiplane default|net.sf.openfx.ShufflePlugin|general|float|mean=0.1,0.2,0.3,0.4||--multiplane -i A=solid:0.5,0.6,0.7,0.8 -i B=solid:0.1,0.2,0.3,0.4"
-    # an Alpha output with the defaults: B's alpha, not an identity of the RGBA input B (it was:
-    # R, G and B, which an Alpha output does not get, were checked too)
-    "Shuffle multiplane Alpha output|net.sf.openfx.ShufflePlugin|general|float|notidentity+comps=Alpha+mean=0.4||--multiplane -i A=solid:0.5,0.6,0.7,0.8 -i B=solid:0.1,0.2,0.3,0.4 outputComponents=Alpha"
+    # The defaults are B's color channels and A's alpha (#496):
+    "Shuffle multiplane default|net.sf.openfx.ShufflePlugin|general|float|notidentity+mean=0.1,0.2,0.3,0.8||--multiplane -i A=solid:0.5,0.6,0.7,0.8 -i B=solid:0.1,0.2,0.3,0.4"
+    "Shuffle multiplane default A none|net.sf.openfx.ShufflePlugin|general|float|notidentity+mean=0.1,0.2,0.3,0||--multiplane -i A=none -i B=solid:0.1,0.2,0.3,0.4"
+    # an Alpha output with B's alpha: not an identity of the RGBA input B (it was: R, G and B, which
+    # an Alpha output does not get, were checked too)
+    "Shuffle multiplane Alpha output|net.sf.openfx.ShufflePlugin|general|float|notidentity+comps=Alpha+mean=0.4||--multiplane -i A=solid:0.5,0.6,0.7,0.8 -i B=solid:0.1,0.2,0.3,0.4 outputComponents=Alpha -s outputA=B.Color.A"
     # Shuffle 3 keeps the fixed indices: R 6 A.DisparityRight.X, G 7 A.DisparityRight.Y (A has no disparity: 0),
     # B 8 A.Backward.U, A 9 A.Backward.V (A's backward motion vectors)
     "Shuffle 3 multiplane default|net.sf.openfx.ShufflePlugin|general|float|mean=0,0,0.25,0.75||-m 3 --multiplane -i A=solid:0.5,0.6,0.7,0.8 -i A@BackMotionVector=solid:0.25,0.75,0,0 -i B=solid:0.1,0.2,0.3,0.4"
