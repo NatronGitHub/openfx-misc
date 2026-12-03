@@ -24,7 +24,8 @@ name: Weekly extra builds
 # the whole render test (the OpenGL renders on Mesa llvmpipe), and the debug job only the
 # CImgConvolve renders (RENDERTEST_ONLY), as a check of the pocketfft unload deadlock
 # (POCKETFFT_NO_MULTITHREADING); ci.yml's UCRT64 job runs smoketest.sh on Windows, and the Windows
-# MSVC x64 job runs smoketest.sh with an MSVC hostDemo (#479).
+# MSVC jobs run smoketest.sh with the x64 MSVC hostDemo: on x64, and emulated on Windows on Arm for
+# the Arm64X bundles (#479).
 # Frugal CI: runs weekly and on demand, and jobs time out.
 # The file and artifact names keep "nightly" so that existing links (README, issues) keep working.
 #
@@ -355,8 +356,8 @@ jobs:
   # - arm64x: Microsoft's Arm64X recipe (cmake/OFXMiscArm64X.cmake): an ARM64 build, then an
   #   Arm64EC build linked with its objects into Arm64X binaries, in Contents/Win-arm64ec (Arm64EC
   #   hosts, and the x64 hosts emulated on Windows on Arm that look there), plus the ARM64 binaries
-  #   in Contents/Win-arm64 (native ARM64 hosts; a reserved folder). Load-tested on windows-11-arm
-  #   (windows_msvc_arm below).
+  #   in Contents/Win-arm64 (native ARM64 hosts; a reserved folder). Load-tested on windows-11-arm,
+  #   then smoke-tested there with the x64 hostDemo, emulated (windows_msvc_arm below).
   # The downloads are packaged as release.yml's (package-release.sh: the full set, Shadertoy
   # (OpenGL), DenoiseSharpen and NoOp, each a zip with README.txt, LICENSE.txt and LICENSES/), and
   # uploaded as openfx-misc-nightly-windows-msvc-<arch>, kept 30 days (more than four weekly runs,
@@ -444,6 +445,18 @@ jobs:
           export PATH="$shim:$PATH"
           python3 --version
           HOSTDEMO=msvc/hostdemo/bin/hostDemo.exe OFXLOAD=ofxload.exe .github/tools/smoketest.sh msvc/install
+      - name: Upload hostDemo (x64, for the smoke test of the Arm64X bundles)
+        # windows_msvc_arm runs this x64 hostDemo, emulated on Windows on Arm, where it loads the
+        # Arm64EC code of the Arm64X binaries (Contents/Win-arm64ec), as an x64 host does there
+        if: matrix.arch == 'x64'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: openfx-misc-staged-hostdemo-msvc-x64
+          path: msvc/hostdemo/bin
+          if-no-files-found: error
+          # 4 days: a job that got no runner is rerun for up to 3 days, and a rerun of
+          # windows_msvc_arm must still find it
+          retention-days: 4
       - name: Package
         run: |
           .github/tools/package-release.sh --platform ${{ matrix.platform }} --out dist \
@@ -467,7 +480,9 @@ jobs:
           name: ${{ matrix.arch == 'x64' && 'openfx-misc-build-windows_msvc_x64-testing' || 'openfx-misc-staged-windows_msvc_arm64x-testing' }}
           path: NatronTesting
           if-no-files-found: error
-          retention-days: ${{ matrix.arch == 'x64' && 7 || 1 }}
+          # arm64x: 4 days, since a job that got no runner is rerun for up to 3 days, and a rerun
+          # of windows_msvc_arm must still find it
+          retention-days: ${{ matrix.arch == 'x64' && 7 || 4 }}
       - name: Package the debug symbols
         # the .pdb of each binary (msvc-build.sh), for crash dumps from hosts: not in the bundles
         shell: pwsh
@@ -488,13 +503,14 @@ jobs:
   # The Windows on Arm load test of the arm64x downloads (windows_msvc), on windows-11-arm: each
   # download (the full set, Shadertoy, DenoiseSharpen, NoOp) is loaded by an ARM64 ofxload from
   # Win-arm64 (the ARM64 binaries) and from Win-arm64ec (the Arm64X binaries, their ARM64 code),
-  # and by an Arm64EC ofxload from Win-arm64ec (their Arm64EC code), with ofxload built by cl.
+  # and by an Arm64EC ofxload from Win-arm64ec (their Arm64EC code), with ofxload built by cl; then
+  # the full set is smoke-tested with windows_msvc's x64 hostDemo, emulated (#479).
   # (Only when both windows_msvc builds pass.)
   # Rolling: the runner's MSVC (windows-11-arm); tests windows_msvc's build
   windows_msvc_arm:
-    name: Windows on Arm MSVC load test (ARM64, Arm64X)
+    name: Windows on Arm MSVC load and smoke tests (ARM64, Arm64X)
     needs: windows_msvc
-    timeout-minutes: 15
+    timeout-minutes: 45
     runs-on: windows-11-arm
     steps:
       - name: Checkout branch
@@ -541,8 +557,36 @@ jobs:
             done
           done
           exit $status
+      - name: Download hostDemo (x64)
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: openfx-misc-staged-hostdemo-msvc-x64
+          path: hostdemo
+      - name: Smoke test (x64 hostDemo, emulated, all plug-ins)
+        # The full set (#479): every plug-in, in its most general context (--quick: an emulated
+        # hostDemo starts more slowly), with windows_msvc's x64 MSVC hostDemo. Emulated on Windows
+        # on Arm, it loads Contents/Win-arm64ec (openfx's HostSupport: an x64 host there prefers
+        # it to Win64, which these bundles lack), i.e. the Arm64EC code of the Arm64X binaries, as
+        # an x64 host such as Natron does there. ofxload-arm64.exe lists the plug-ins (smoketest.sh
+        # reads the first Contents/Win* folder, Win-arm64). The native ARM64 binaries are only
+        # load-tested (above): an ARM64 hostDemo would need an ARM64 expat. No Test bundle, and
+        # no OpenGL context: the OpenGL renders are skipped, as in windows_msvc.
+        timeout-minutes: 30
+        env:
+          SMOKETEST_NO_TEST: 1
+        run: |
+          # a python3 command for smoketest.sh (the runner has python), ahead of any python3 stub
+          shim="$(cygpath -u "$RUNNER_TEMP")/python3"
+          mkdir -p "$shim"
+          printf '#!/bin/sh\nexec python "$@"\n' > "$shim/python3"
+          chmod +x "$shim/python3"
+          export PATH="$shim:$PATH"
+          python3 --version
+          full=(unpacked/openfx-misc-[0-9]*-windows-arm64x-msvc)
+          [ ${#full[@]} = 1 ] && [ -d "${full[0]}" ] || { echo "::error::no single full set in unpacked/: ${full[*]}"; exit 1; }
+          HOSTDEMO=hostdemo/hostDemo.exe OFXLOAD=ofxload-arm64.exe .github/tools/smoketest.sh --quick "${full[0]}"
       - name: Upload Natron's testing bundles (Arm64X)
-        # after their load test above
+        # after their load and smoke tests above
         if: env.NATRON_TESTING == 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
