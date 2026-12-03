@@ -2067,10 +2067,9 @@ public:
                 params.sizey = params.sizex;
             }
         }
-        params.par = (_srcClip && _srcClip->isConnected()) ? _srcClip->getPixelAspectRatio() : 0.;
-        if (params.par != 0.) {
-            params.sizex /= params.par;
-        }
+        // a PAR that is not > 0 (or a disconnected Source) is 1
+        params.par = Coords::parOrOne( (_srcClip && _srcClip->isConnected()) ? _srcClip->getPixelAspectRatio() : 0. );
+        params.sizex /= params.par;
         if (_blurPlugin == eBlurPluginBlur) {
             params.orderX = (std::max)( 0, _orderX->getValueAtTime(time) );
             params.orderY = (std::max)( 0, _orderY->getValueAtTime(time) );
@@ -2395,7 +2394,7 @@ public:
         if (_blurPlugin == eBlurPluginEdgeDetect) {
             // EdgeDetect applies an erosion/dilation and non-maxima suppression after edge detection
             // (orderX = orderY = 1, so we did not return early above)
-            const double par = (params.par != 0.) ? params.par : 1.;
+            const double par = params.par;
             const int nms = params.edgeDetectNMS ? 1 : 0;
             const int erodeX = (int)std::floor(std::abs(params.erodeSize) / par * renderScale.x) + nms;
             const int erodeY = (int)std::floor(std::abs(params.erodeSize) * renderScale.y) + nms;
@@ -2891,7 +2890,7 @@ public:
     static ErodeBlurGeometry erodeGeometry(const CImgBlurParams& params,
                                            const OfxPointD& renderScale)
     {
-        const double par = (params.par != 0.) ? params.par : 1.;
+        const double par = params.par;
 
         return erodeBlurGeometry(params.erodeSizeX * renderScale.x / par, params.erodeSizeY * renderScale.y);
     }
@@ -3398,7 +3397,7 @@ public:
         if ( abort() ) { return; }
 
         // par is 0 if the source is not connected
-        const double par = (params.par != 0.) ? params.par : 1.;
+        const double par = params.par;
         if ( params.erodeSize > 0 ) {
             cimg.erode( (unsigned int)std::floor((std::max)(0., params.erodeSize / par) * args.renderScale.x) * 2 + 1,
                        (unsigned int)std::floor((std::max)(0., params.erodeSize) * args.renderScale.y) * 2 + 1 );

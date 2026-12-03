@@ -306,9 +306,7 @@ AdjustRoDPlugin::setupAndCopy(PixelProcessorFilterBase & processor,
 double
 AdjustRoDPlugin::getSourcePAR() const
 {
-    const double par = ( _srcClip && _srcClip->isConnected() ) ? _srcClip->getPixelAspectRatio() : 1.;
-
-    return (par > 0.) ? par : 1.;
+    return Coords::parOrOne( ( _srcClip && _srcClip->isConnected() ) ? _srcClip->getPixelAspectRatio() : 1. );
 }
 
 // Version 2: whole pixels at render scale 1, truncated toward zero: Add Pixels is in canonical coordinates, so

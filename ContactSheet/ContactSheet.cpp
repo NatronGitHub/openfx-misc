@@ -419,10 +419,8 @@ ContactSheetPlugin::render(const OFX::RenderArguments &args)
     {
         int w, h;
         _resolution->getValueAtTime(time, w, h);
-        double par = _dstClip->getPixelAspectRatio();
-        OfxPointD rs1 = {1., 1.};
-        OfxRectI rodpixel = {0, 0, w, h};
-        Coords::toCanonical(rodpixel, rs1, par, &rod);
+        const OfxRectI rodpixel = {0, 0, w, h};
+        rod = Coords::formatToCanonical( rodpixel, _dstClip->getPixelAspectRatio() );
     }
     const ContactSheet::Grid grid = getGrid(time, count);
     int gap = _gap->getValueAtTime(time);
@@ -482,8 +480,7 @@ ContactSheetPlugin::render(const OFX::RenderArguments &args)
                 // no format is available, use the RoD instead
                 srcFormatCanonical = _srcClip[i]->getRegionOfDefinition(time);
             } else {
-                const OfxPointD rs1 = {1., 1.};
-                Coords::toCanonical(srcFormat, rs1, srcPar, &srcFormatCanonical);
+                srcFormatCanonical = Coords::formatToCanonical(srcFormat, srcPar);
             }
         }
 
@@ -545,10 +542,8 @@ ContactSheetPlugin::getRegionsOfInterest(const OFX::RegionsOfInterestArguments &
     {
         int w, h;
         _resolution->getValueAtTime(time, w, h);
-        double par = _dstClip->getPixelAspectRatio();
-        OfxPointD rs1 = {1., 1.};
-        OfxRectI rodpixel = {0, 0, w, h};
-        Coords::toCanonical(rodpixel, rs1, par, &rod);
+        const OfxRectI rodpixel = {0, 0, w, h};
+        rod = Coords::formatToCanonical( rodpixel, _dstClip->getPixelAspectRatio() );
     }
     const ContactSheet::Grid grid = getGrid(time, count);
     int gap = _gap->getValueAtTime(time);
@@ -591,8 +586,7 @@ ContactSheetPlugin::getRegionsOfInterest(const OFX::RegionsOfInterestArguments &
                 // no format is available, use the RoD instead
                 srcFormatCanonical = _srcClip[i]->getRegionOfDefinition(time);
             } else {
-                const OfxPointD rs1 = {1., 1.};
-                Coords::toCanonical(srcFormat, rs1, srcPar, &srcFormatCanonical);
+                srcFormatCanonical = Coords::formatToCanonical(srcFormat, srcPar);
             }
         }
 
@@ -644,10 +638,8 @@ ContactSheetPlugin::getRegionOfDefinition(const OFX::RegionOfDefinitionArguments
     const double time = args.time;
     int w, h;
     _resolution->getValueAtTime(time, w, h);
-    double par = _dstClip->getPixelAspectRatio();
-    OfxPointD rs1 = {1., 1.};
-    OfxRectI rodpixel = {0, 0, w, h};
-    Coords::toCanonical(rodpixel, rs1, par, &rod);
+    const OfxRectI rodpixel = {0, 0, w, h};
+    rod = Coords::formatToCanonical( rodpixel, _dstClip->getPixelAspectRatio() );
 
     return true;
 }

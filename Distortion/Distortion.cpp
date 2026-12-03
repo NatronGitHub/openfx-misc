@@ -3414,22 +3414,16 @@ DistortionPlugin::getLensDistortionFormat(double time,
     // smallest on all the inputs", ofxClipPreferences.rst; Natron: the first connected input's). Source
     // has that PAR, as the output; without Source, the output has the project's. A format or the project
     // keeps its size in canonical coordinates, in pixels of that PAR.
-    double outputPar = ( _srcClip && _srcClip->isConnected() ) ? _srcClip->getPixelAspectRatio() : getProjectPixelAspectRatio();
-    if ( !(outputPar > 0.) ) {
-        outputPar = 1.;
-    }
+    const double outputPar = Coords::parOrOne( ( _srcClip && _srcClip->isConnected() ) ? _srcClip->getPixelAspectRatio() : getProjectPixelAspectRatio() );
 
     switch (extent) {
         case eGeneratorExtentFormat: {
             int w, h;
             _formatSize->getValue(w, h);
-            double formatPar = _formatPar->getValue();
-            if ( !(formatPar > 0.) ) {
-                // the range of the hidden format PAR is [0,DBL_MAX]: 0 would be a division by zero
-                // (toPixelEnclosing, canonical coordinates), and NaN undefined behaviour (the conversions
-                // to int): use the default PAR, as the generators do
-                formatPar = 1.;
-            }
+            // the range of the hidden format PAR is [0,DBL_MAX]: 0 would be a division by zero
+            // (toPixelEnclosing, canonical coordinates), and NaN undefined behaviour (the conversions
+            // to int): use the default PAR, as the generators do
+            const double formatPar = Coords::parOrOne( _formatPar->getValue() );
             *par = outputPar;
             format->x1 = format->y1 = 0;
             format->x2 = w * formatPar / *par * renderScale.x;
@@ -3800,10 +3794,7 @@ DistortionPlugin::setupAndProcess(DistortionProcessorBase &processor,
     double maxBlur = 1.;
     // the blur and the IDistort displacement are in Source pixels (STMap: Source may have another PAR
     // than UV and the output)
-    double srcPar = (_srcClip && _srcClip->isConnected()) ? _srcClip->getPixelAspectRatio() : _dstClip->getPixelAspectRatio();
-    if ( !(srcPar > 0.) ) {
-        srcPar = 1.;
-    }
+    const double srcPar = Coords::parOrOne( (_srcClip && _srcClip->isConnected()) ? _srcClip->getPixelAspectRatio() : _dstClip->getPixelAspectRatio() );
     double uScale = 1., vScale = 1.;
     double uPar = 1.;
     double uOffset = 0., vOffset = 0.;
@@ -4285,9 +4276,8 @@ DistortionPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
         double maxWidth = 1.;
         if (stretchable) {
             // as in setupAndProcess (the source's PAR)
-            const double srcPar = _srcClip->getPixelAspectRatio();
-            maxWidth = separableMaxWidth( sourceSizePixels(_srcClip->getRegionOfDefinition(time), args.renderScale,
-                                                           (srcPar > 0.) ? srcPar : 1.) );
+            maxWidth = separableMaxWidth( sourceSizePixels( _srcClip->getRegionOfDefinition(time), args.renderScale,
+                                                            Coords::parOrOne( _srcClip->getPixelAspectRatio() ) ) );
         }
         double widest = 1.; // the widest kernel (in source pixels) at the points below
         // undistort/distort take pixel coordinates, do not divide by renderScale
@@ -4365,7 +4355,7 @@ DistortionPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
         const double uvPar = _uvClip->getPixelAspectRatio();
         OfxRectD window = args.regionOfInterest;
         if ( (args.renderScale.x > 0.) && (args.renderScale.y > 0.) ) {
-            const double dx = ( (uvPar > 0.) ? uvPar : 1. ) / args.renderScale.x; // one pixel, in canonical coordinates
+            const double dx = Coords::parOrOne(uvPar) / args.renderScale.x; // one pixel, in canonical coordinates
             const double dy = 1. / args.renderScale.y;
             window.x1 -= dx;
             window.x2 += dx;
@@ -4624,7 +4614,7 @@ DistortionPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
         OfxRectD srcRodPixel;
         if (_srcClip && _srcClip->isConnected()) {
             OfxRectD srcRod = _srcClip->getRegionOfDefinition(time);
-            double srcPar = _srcClip->getPixelAspectRatio();
+            const double srcPar = Coords::parOrOne( _srcClip->getPixelAspectRatio() );
             srcRodPixel.x1 = srcRod.x1 * args.renderScale.x / srcPar;
             srcRodPixel.y1 = srcRod.y1 * args.renderScale.y;
             srcRodPixel.x2 = srcRod.x2 * args.renderScale.x / srcPar;

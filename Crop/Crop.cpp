@@ -391,27 +391,15 @@ private:
     BooleanParam* _blackOutside;
 };
 
-// a PAR (from the host or the Format), or 1 if it is not positive (also NaN, which would give undefined
-// behaviour in the conversions to int)
-double
-validPar(double par)
-{
-    return (par > 0.) ? par : 1.; // also for NaN
-}
-
 OfxRectD
 CropPlugin::getFormatCanonical() const
 {
     int w, h;
     _formatSize->getValue(w, h);
     // the range of the hidden format PAR is [0,DBL_MAX]: 0 gives the default PAR, as the generators do
-    const double formatPar = validPar( _formatPar->getValue() );
     const OfxRectI pixelFormat = {0, 0, w, h};
-    const OfxPointD rsOne = {1., 1.};
-    OfxRectD rod;
-    Coords::toCanonical(pixelFormat, rsOne, formatPar, &rod);
 
-    return rod;
+    return Coords::formatToCanonical( pixelFormat, _formatPar->getValue() );
 }
 
 void
@@ -447,7 +435,7 @@ CropPlugin::getCropRectangle(OfxTime time,
     OfxRectD rod;
     // Crop does not support multiple clip PARs, and does not set the output PAR (it copies the source
     // pixels): the pixels are those of the output
-    const double par = validPar( _dstClip->getPixelAspectRatio() );
+    const double par = Coords::parOrOne( _dstClip->getPixelAspectRatio() );
 
     // below: see GeneratorPlugin::getRegionOfDefinition. A value that is not an option (a corrupt project, a
     // buggy host) is the default, Size: casting it would be undefined, and it left the rectangle uninitialised;
@@ -789,7 +777,7 @@ CropPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
             rod.y2 = off.y + siz.y;
         }
         if ( !Coords::rectIsEmpty(rod) ) {
-            const double par = validPar( ( _srcClip && _srcClip->isConnected() ) ? _srcClip->getPixelAspectRatio() : getProjectPixelAspectRatio() );
+            const double par = Coords::parOrOne( ( _srcClip && _srcClip->isConnected() ) ? _srcClip->getPixelAspectRatio() : getProjectPixelAspectRatio() );
             const OfxPointD rsOne = {1., 1.};
             OfxRectI pixelFormat;
             Coords::toPixelNearest(rod, rsOne, par, &pixelFormat);

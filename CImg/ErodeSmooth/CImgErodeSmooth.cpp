@@ -389,10 +389,8 @@ public:
             // both sizes should have the same sign
             params.sizey = 0.;
         }
-        double par = (_srcClip && _srcClip->isConnected()) ? _srcClip->getPixelAspectRatio() : 0.;
-        if (par != 0.) {
-            params.sizex /= par;
-        }
+        // a PAR that is not > 0 (or a disconnected Source) is 1
+        params.sizex /= Coords::parOrOne( (_srcClip && _srcClip->isConnected()) ? _srcClip->getPixelAspectRatio() : 0. );
         _exponent->getValueAtTime(time, params.exponent);
         _boundary->getValueAtTime(time, params.boundary_i);
         // a value that is not an option (a corrupt project, a buggy host) is the default, and fails the render (#499)

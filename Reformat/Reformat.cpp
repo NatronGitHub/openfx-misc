@@ -323,9 +323,7 @@ ReformatPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
     OfxRectI format;
     double par;
     getOutputFormat(time, &par, &rect, &format);
-    const OfxPointD rsOne = {1., 1.}; // format is with respect to unit renderscale
-    OfxRectD formatrod;
-    Coords::toCanonical(format, rsOne, par, &formatrod);
+    const OfxRectD formatrod = Coords::formatToCanonical(format, par); // format is with respect to unit renderscale
 
     Coords::rectIntersection(rod, formatrod, &rod);
 

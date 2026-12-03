@@ -1351,16 +1351,9 @@ ShadertoyPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
     if (bboxChoice == eBBoxFormat) {
         int w, h;
         _formatSize->getValueAtTime(time, w, h);
-        double par = _formatPar->getValueAtTime(time);
-        if ( !(par > 0.) ) {
-            par = 1.; // as getClipPreferences()
-        }
-        OfxRectI pixelFormat;
-        pixelFormat.x1 = pixelFormat.y1 = 0;
-        pixelFormat.x2 = w;
-        pixelFormat.y2 = h;
-        OfxPointD renderScale = {1., 1.};
-        Coords::toCanonical(pixelFormat, renderScale, par, &rod);
+        const OfxRectI pixelFormat = {0, 0, w, h};
+        // a PAR that is not > 0 is 1, as in getClipPreferences()
+        rod = Coords::formatToCanonical( pixelFormat, _formatPar->getValueAtTime(time) );
 
         return true;
     }
@@ -1472,10 +1465,6 @@ ShadertoyPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
         // of the first connected input, else the project's
         int w, h;
         _formatSize->getValue(w, h);
-        double formatPar = _formatPar->getValue();
-        if ( !(formatPar > 0.) ) {
-            formatPar = 1.;
-        }
         double outputPar = getProjectPixelAspectRatio();
         for (unsigned i = 0; i < NBINPUTS; ++i) {
             if ( _srcClips[i] && _srcClips[i]->isConnected() ) {
@@ -1483,13 +1472,10 @@ ShadertoyPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
                 break;
             }
         }
-        if ( !(outputPar > 0.) ) {
-            outputPar = 1.;
-        }
+        outputPar = Coords::parOrOne(outputPar);
         const OfxRectI format = {0, 0, w, h};
+        const OfxRectD rod = Coords::formatToCanonical( format, _formatPar->getValue() );
         const OfxPointD rsOne = {1., 1.};
-        OfxRectD rod;
-        Coords::toCanonical(format, rsOne, formatPar, &rod);
         OfxRectI pixelFormat;
         Coords::toPixelNearest(rod, rsOne, outputPar, &pixelFormat);
         clipPreferences.setOutputFormat(pixelFormat);

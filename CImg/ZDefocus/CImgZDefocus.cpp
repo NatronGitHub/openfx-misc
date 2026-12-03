@@ -242,9 +242,7 @@ renderPadding(double maxRadius,
 double
 clipPAR(const Clip* clip)
 {
-    const double par = clip ? clip->getPixelAspectRatio() : 1.;
-
-    return (par > 0.) ? par : 1.;
+    return Coords::parOrOne( clip ? clip->getPixelAspectRatio() : 1. );
 }
 
 // The slice coordinate of a pixel (see sliceWeight()), as a function of its Depth value v: its

@@ -164,10 +164,8 @@ public:
     {
         if (_fractionalSize) {
             _size->getValueAtTime(time, params.sx, params.sy);
-            const double par = (_srcClip && _srcClip->isConnected()) ? _srcClip->getPixelAspectRatio() : 0.;
-            if (par > 0.) {
-                params.sx /= par;
-            }
+            // a PAR that is not > 0 (or a disconnected Source) is 1
+            params.sx /= OFX::Coords::parOrOne( (_srcClip && _srcClip->isConnected()) ? _srcClip->getPixelAspectRatio() : 0. );
         } else {
             int sx, sy;
             _sizeOld->getValueAtTime(time, sx, sy);

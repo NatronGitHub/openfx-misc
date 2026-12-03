@@ -463,10 +463,7 @@ CornerPinPlugin::getInverseTransformCanonical(OfxTime time,
         if (_majorVersion >= 2) {
             // a similarity of the pixel grid (issue #270): the same rotation and uniform scale in pixels
             // whatever the pixel aspect ratio (version 1: a similarity in canonical coordinates)
-            double par = _srcClip ? _srcClip->getPixelAspectRatio() : 1.;
-            if ( !(par > 0.) ) {
-                par = 1.; // also NaN
-            }
+            const double par = Coords::parOrOne( _srcClip ? _srcClip->getPixelAspectRatio() : 1. );
             Point3D q[2][2];
             for (int i = 0; i < 2; ++i) {
                 for (int j = 0; j < 2; ++j) {
