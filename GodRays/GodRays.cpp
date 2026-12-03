@@ -70,6 +70,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              such as VEGAS, and DaVinci Resolve), the default center is the project centre, not the
 //              bottom left corner. In existing projects on those hosts, an untouched center moves to
 //              the image centre, which changes the output.
+// #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
+//      effect only at the edge of the mask
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 // 1.1: a Gamma of magnitude below 1e-8 (e.g. 0) interpolates the colors geometrically, the limit of the "gamma"
@@ -315,7 +317,7 @@ private:
                     }
                 }
 
-                ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _domask, _maskImg, (float)_mix, _maskInvert, dstPix);
+                ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _domask, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
             }
         }
     }
@@ -471,7 +473,7 @@ private:
                         tmpPix[c] = (float)mean[c];
                     }
                 }
-                ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _domask, _maskImg, (float)_mix, _maskInvert, dstPix);
+                ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _domask, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
             }
         }
     } // multiThreadProcessImagesMotionBlur
@@ -1040,7 +1042,7 @@ GodRaysPlugin::setupAndProcess(GodRaysProcessorBase &processor,
         processor.doMasking(true);
 
         // Set it in the processor
-        processor.setMaskImg(mask.get(), maskInvert);
+        processor.setMaskImg( mask.get(), maskInvert, (_maskFringe && _maskFringe->getValueAtTime(time)) );
     }
 
     // set the images
@@ -1286,7 +1288,7 @@ GodRaysPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         }
     }
 
-    ofxsMaskMixDescribeParams(desc, page);
+    ofxsMaskMixDescribeParams(desc, page, /*maskFringe=*/ true);
 
     {
         BooleanParamDescriptor* param = desc.defineBooleanParam(kParamPremultChanged);

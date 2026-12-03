@@ -254,6 +254,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //     only support float images, because their output may be negative (version 1 clamps negative
 //     values to 0 on 8-bit and 16-bit images); NaN/inf-safe premultiply (SupportExt #73, #79); a Mask input and
 //     the Mask and Mix parameters (#296). The other conversions are still version 1.
+// #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
+//      effect only at the edge of the mask
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 #define kPluginNewVersionMinor 0 // minor version of the conversions added after version 1.0 was released (YIQ, YDbDr)
@@ -566,6 +568,7 @@ protected:
     const Image *_maskImg;
     bool _doMasking;
     bool _maskInvert;
+    bool _maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
     bool _premult;
     int _premultChannel;
     double _mix;
@@ -579,6 +582,7 @@ public:
         , _maskImg(NULL)
         , _doMasking(false)
         , _maskInvert(false)
+        , _maskFringe(false)
         , _premult(false)
         , _premultChannel(3)
         , _mix(1.)
@@ -589,10 +593,11 @@ public:
     void setSrcImg(const Image *v) {_srcImg = v; }
 
     void setMaskImg(const Image *v,
-                    bool maskInvert)
+                    bool maskInvert,
+                    bool maskFringe)
     {
         _maskImg = v;
-        _maskInvert = maskInvert;
+        _maskInvert = maskInvert; _maskFringe = maskFringe;
         _doMasking = true;
     }
 
@@ -893,7 +898,7 @@ public:
                 }
                 } // switch
                 tmpPix[3] = unpPix[3];
-                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, dopremult, _premultChannel, x, y, srcPix, _doMasking, _maskImg, static_cast<float>(_mix), _maskInvert, dstPix);
+                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, dopremult, _premultChannel, x, y, srcPix, _doMasking, _maskImg, static_cast<float>(_mix), _maskInvert, dstPix, _maskFringe);
                 // increment the dst pixel
                 dstPix += nComponents;
             }
@@ -922,6 +927,7 @@ public:
         , _mix(NULL)
         , _maskApply(NULL)
         , _maskInvert(NULL)
+        , _maskFringe(NULL)
         , _transferFunction(NULL)
     {
 
@@ -944,6 +950,7 @@ public:
         _mix = fetchDoubleParam(kParamMix);
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
+        _maskFringe = ( paramExists(kParamMaskFringe) ? fetchBooleanParam(kParamMaskFringe) : NULL );
         assert(_mix && _maskInvert);
         if ( hasTransferFunction(transform, majorVersion) ) {
             _transferFunction = fetchChoiceParam(kParamTransferFunction);
@@ -978,6 +985,7 @@ private:
     DoubleParam* _mix;
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
+    BooleanParam* _maskFringe; // NULL if there is none (kParamMaskFringe is opt-in)
     ChoiceParam* _transferFunction; // NULL for the conversions without it (see hasTransferFunction())
 };
 
@@ -1026,7 +1034,7 @@ ColorTransformPlugin<transform>::setupAndProcess(ColorTransformProcessorBase &pr
     auto_ptr<const Image> mask(doMasking ? _maskClip->fetchImage(args.time) : 0);
     if ( mask.get() ) {
         checkBadRenderScaleOrField(mask, args);
-        processor.setMaskImg( mask.get(), _maskInvert->getValueAtTime(args.time) );
+        processor.setMaskImg( mask.get(), _maskInvert->getValueAtTime(args.time), (_maskFringe && _maskFringe->getValueAtTime(args.time)) );
     }
 
     processor.setDstImg( dst.get() );
@@ -1492,7 +1500,7 @@ ColorTransformPluginFactory<transform, majorVersion>::describeInContext(ImageEff
         }
     }
     // the mask and mix (issue #296; matches tests/nuke)
-    ofxsMaskMixDescribeParams(desc, page);
+    ofxsMaskMixDescribeParams(desc, page, /*maskFringe=*/ true);
 } // >::describeInContext
 
 template <ColorTransformEnum transform, unsigned int majorVersion>

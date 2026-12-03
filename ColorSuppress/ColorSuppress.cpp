@@ -57,6 +57,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // versions 1.1 and 2.0: an XY Output (never declared, so never given by a host) is no longer rendered as 2
 //              components (it failed an assert in Debug builds), any component type other than RGBA, RGB and
 //              Alpha gives kOfxStatErrFormat (issue #218); RGBA, RGB and Alpha output is unchanged
+// #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
+//      effect only at the edge of the mask
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -135,6 +137,7 @@ protected:
     bool _doMasking;
     double _mix;
     bool _maskInvert;
+    bool _maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
     bool _premultByMask; // version 1: in Alpha modes, premultiply RGB by the suppress mask instead of the source alpha
 
 public:
@@ -157,6 +160,7 @@ public:
         , _doMasking(false)
         , _mix(1.)
         , _maskInvert(false)
+        , _maskFringe(false)
         , _premultByMask(false)
     {
     }
@@ -167,9 +171,10 @@ public:
     }
 
     void setMaskImg(const Image *v,
-                    bool maskInvert)
+                    bool maskInvert,
+                    bool maskFringe)
     {
-        _maskImg = v; _maskInvert = maskInvert;
+        _maskImg = v; _maskInvert = maskInvert; _maskFringe = maskFringe;
     }
 
     void doMasking(bool v)
@@ -366,7 +371,7 @@ private:
                     // the suppress mask in the Alpha modes of version 1 (kept so that old projects
                     // render the same)
                     tmpPix[3] = (_outputMode == eOutputModeImage) ? unpPix[3] : pixelModified;
-                    ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix);
+                    ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
                 } else {
                     // "Alpha" or "Image and Alpha": RGB is premultiplied by the source alpha
                     // ("Alpha" leaves it unchanged), alpha is the suppress mask
@@ -388,7 +393,7 @@ private:
                             outPix[3] = (float)(pixelModified * maxValue);
                         }
                     }
-                    ofxsMaskMixPix<PIX, nComponents, maxValue, true>(outPix, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix);
+                    ofxsMaskMixPix<PIX, nComponents, maxValue, true>(outPix, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
                 }
                 // increment the dst pixel
                 dstPix += nComponents;
@@ -456,6 +461,7 @@ public:
         _mix = fetchDoubleParam(kParamMix);
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
+        _maskFringe = ( paramExists(kParamMaskFringe) ? fetchBooleanParam(kParamMaskFringe) : NULL );
         assert(_mix && _maskInvert);
         _premultChanged = fetchBooleanParam(kParamPremultChanged);
         assert(_premultChanged);
@@ -521,6 +527,7 @@ private:
     DoubleParam* _mix;
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
+    BooleanParam* _maskFringe; // NULL if there is none (kParamMaskFringe is opt-in)
     BooleanParam* _premultChanged; // set to true the first time the user connects src
     bool _premultByMask; // version 1 premultiplied RGB by the suppress mask in Alpha modes, keep it so that old projects render the same
 };
@@ -575,7 +582,7 @@ ColorSuppressPlugin::setupAndProcess(ColorSuppressProcessorBase &processor,
         }
         bool maskInvert = _maskInvert->getValueAtTime(time);
         processor.doMasking(true);
-        processor.setMaskImg(mask.get(), maskInvert);
+        processor.setMaskImg( mask.get(), maskInvert, (_maskFringe && _maskFringe->getValueAtTime(time)) );
     }
 
     // set the images
@@ -977,7 +984,7 @@ ColorSuppressPluginFactory<majorVersion>::describeInContext(ImageEffectDescripto
         }
     }
 
-    ofxsMaskDescribeParams(desc, page);
+    ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
     ofxsPremultDescribeParams(desc, page);
     ofxsMixDescribeParams(desc, page);
 

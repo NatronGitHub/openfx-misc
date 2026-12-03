@@ -100,6 +100,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //     the Composed mode applies master then channel (#411). Version 1.2 is kept, obsolete, with the old defaults
 //     (Standard, off) and gain * channel(x).
 #define kPluginIdentifier "net.sf.openfx.ColorLookupPlugin"
+// #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
+//      effect only at the edge of the mask
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMajor1Minor 2 // the obsolete version 1 (1.2)
@@ -252,6 +254,7 @@ protected:
     int _premultChannel;
     double _mix;
     bool _maskInvert;
+    bool _maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
 
 public:
     ColorLookupProcessorBase(ImageEffect &instance,
@@ -267,13 +270,15 @@ public:
         , _premultChannel(3)
         , _mix(1.)
         , _maskInvert(false)
+        , _maskFringe(false)
     {
     }
 
     void setSrcImg(const Image *v) {_srcImg = v; }
 
     void setMaskImg(const Image *v,
-                    bool maskInvert) { _maskImg = v; _maskInvert = maskInvert; }
+                    bool maskInvert,
+                    bool maskFringe) { _maskImg = v; _maskInvert = maskInvert; _maskFringe = maskFringe; }
 
     void doMasking(bool v) {_doMasking = v; }
 
@@ -429,7 +434,7 @@ private:
                     float a = srcPix ? (srcPix[0] / (float)maxValue) : 0.f;
                     tmpPix[0] = interpolate(0, a) * maxValue;
                     // ofxsMaskMix expects denormalized input
-                    ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix);
+                    ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
                } else if (nComponents == 3) {
                     // RGB: don't premult/unpremult, just apply curves
                     float r = srcPix ? (srcPix[0] / (float)maxValue) : 0.f;
@@ -509,7 +514,7 @@ private:
                         }
                     }
                     // ofxsMaskMix expects denormalized input
-                    ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix);
+                    ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
                 } else {
                     //assert(nComponents == 4);
                     float unpPix[4] = {0.f, 0.f, 0.f, 0.f};
@@ -595,7 +600,7 @@ private:
                         }
                     }
                     // ofxsPremultMaskMixPix expects normalized input
-                    ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix);
+                    ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
                 }
                 // increment the dst pixel
                 dstPix += nComponents;
@@ -958,6 +963,7 @@ public:
         _mix = fetchDoubleParam(kParamMix);
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
+        _maskFringe = ( paramExists(kParamMaskFringe) ? fetchBooleanParam(kParamMaskFringe) : NULL );
         assert(_mix && _maskInvert);
         _premultChanged = fetchBooleanParam(kParamPremultChanged);
         assert(_premultChanged);
@@ -1132,6 +1138,7 @@ private:
     DoubleParam* _mix;
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
+    BooleanParam* _maskFringe; // NULL if there is none (kParamMaskFringe is opt-in)
     BooleanParam* _premultChanged; // set to true the first time the user connects src
     std::mutex _histogramMutex; //< this is used so we can multi-thread the analysis and protect the shared results
     Results _histogram;
@@ -1179,7 +1186,7 @@ ColorLookupPlugin::setupAndProcess(ColorLookupProcessorBase &processor,
         bool maskInvert;
         _maskInvert->getValueAtTime(time, maskInvert);
         processor.doMasking(true);
-        processor.setMaskImg(mask.get(), maskInvert);
+        processor.setMaskImg( mask.get(), maskInvert, (_maskFringe && _maskFringe->getValueAtTime(time)) );
     }
 
     if ( src.get() && dst.get() ) {
@@ -2007,7 +2014,7 @@ ColorLookupPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor 
         }
     }
 
-    ofxsMaskDescribeParams(desc, page);
+    ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
     ofxsPremultDescribeParams(desc, page);
     ofxsMixDescribeParams(desc, page);
 

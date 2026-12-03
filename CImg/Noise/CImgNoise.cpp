@@ -59,6 +59,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              Poisson noise (wrong distribution), and Salt & Pepper noise (pattern depended on the tile,
 //              and the salt and pepper values were the max and min of each tile; they are now 1 and 0);
 //              NaN/inf-safe premultiply (SupportExt #73, #79)
+// #271, in the current minor versions: a Fringe checkbox on the mask of the plug-ins with a Mask input
+//      (off by default) applies the effect only at the edge of the mask
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 

@@ -133,6 +133,7 @@ public:
         _mix = fetchDoubleParam(kParamMix);
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
+        _maskFringe = ( paramExists(kParamMaskFringe) ? fetchBooleanParam(kParamMaskFringe) : NULL );
         assert(_mix && _maskInvert);
 
         _testButton = fetchPushButtonParam(kParamTestButton);
@@ -170,6 +171,7 @@ private:
     DoubleParam* _mix;
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
+    BooleanParam* _maskFringe; // NULL if there is none (kParamMaskFringe is opt-in)
     PushButtonParam* _testButton;
     StringParam* _labelString;
     DoubleParam* _double2;
@@ -733,7 +735,7 @@ TestGroupsPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     useVerbose->setDefault( false );
     useVerbose->setHint( "Set plugin to verbose to get debug informations." );
 
-    ofxsMaskMixDescribeParams(desc, page);
+    ofxsMaskMixDescribeParams(desc, page, /*maskFringe=*/ true);
 } // TestGroupsPluginFactory::describeInContext
 
 ImageEffect*

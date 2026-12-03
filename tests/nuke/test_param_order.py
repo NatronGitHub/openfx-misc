@@ -62,6 +62,7 @@ COMMON_NAMES = {
     # The output components of a generator.
     "outputComponents": "channels",
     "maskInvert": "invert_mask",
+    "maskFringe": "fringe",
     # The (Un)premult checkbox is Nuke's "unpremult by" channel.
     "premult": "unpremult",
     "NatronParamFormatChoice": "format",

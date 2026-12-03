@@ -102,6 +102,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginIdentifier "net.sf.openfx.WhiteBalance"
 // History:
 // version 1.0: initial version
+// #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
+//      effect only at the edge of the mask
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -501,6 +503,7 @@ protected:
     bool _doMasking;
     double _mix;
     bool _maskInvert;
+    bool _maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
     bool _processR, _processG, _processB;
     float _m[9]; // the RGB to RGB matrix, row-major
 
@@ -515,6 +518,7 @@ public:
         , _doMasking(false)
         , _mix(1.)
         , _maskInvert(false)
+        , _maskFringe(false)
         , _processR(false)
         , _processG(false)
         , _processB(false)
@@ -529,9 +533,10 @@ public:
     }
 
     void setMaskImg(const Image *v,
-                    bool maskInvert)
+                    bool maskInvert,
+                    bool maskFringe)
     {
-        _maskImg = v; _maskInvert = maskInvert;
+        _maskImg = v; _maskInvert = maskInvert; _maskFringe = maskFringe;
     }
 
     void doMasking(bool v)
@@ -599,7 +604,7 @@ public:
                 tmpPix[1] = processG ? (_m[3] * unpPix[0] + _m[4] * unpPix[1] + _m[5] * unpPix[2]) : unpPix[1];
                 tmpPix[2] = processB ? (_m[6] * unpPix[0] + _m[7] * unpPix[1] + _m[8] * unpPix[2]) : unpPix[2];
                 tmpPix[3] = unpPix[3];
-                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix);
+                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
                 // copy back original values from unprocessed channels (and alpha)
                 ofxsCopyBackUnprocessedChannels<PIX, nComponents, processR, processG, processB, false>(srcPix, dstPix);
                 // increment the dst pixel
@@ -640,6 +645,7 @@ public:
         , _mix(NULL)
         , _maskApply(NULL)
         , _maskInvert(NULL)
+        , _maskFringe(NULL)
         , _premultChanged(NULL)
     {
         _dstClip = fetchClip(kOfxImageEffectOutputClipName);
@@ -673,6 +679,7 @@ public:
         _mix = fetchDoubleParam(kParamMix);
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
+        _maskFringe = ( paramExists(kParamMaskFringe) ? fetchBooleanParam(kParamMaskFringe) : NULL );
         assert(_mix && _maskInvert);
         _premultChanged = fetchBooleanParam(kParamPremultChanged);
         assert(_premultChanged);
@@ -721,6 +728,7 @@ private:
     DoubleParam* _mix;
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
+    BooleanParam* _maskFringe; // NULL if there is none (kParamMaskFringe is opt-in)
     BooleanParam* _premultChanged; // set to true the first time the user connects src
 };
 
@@ -884,7 +892,7 @@ WhiteBalancePlugin::setupAndProcess(WhiteBalanceProcessorBase &processor,
         }
         bool maskInvert = _maskInvert->getValueAtTime(time);
         processor.doMasking(true);
-        processor.setMaskImg(mask.get(), maskInvert);
+        processor.setMaskImg( mask.get(), maskInvert, (_maskFringe && _maskFringe->getValueAtTime(time)) );
     }
 
     processor.setDstImg( dst.get() );
@@ -1260,7 +1268,7 @@ WhiteBalancePluginFactory::describeInContext(ImageEffectDescriptor &desc,
     defineTemperature(desc, page, kParamTargetTemperature, kParamTargetTemperatureLabel, kParamTargetTemperatureHint);
     defineTint(desc, page, kParamTargetTint, kParamTargetTintLabel, kParamTargetTintHint);
 
-    ofxsMaskDescribeParams(desc, page);
+    ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
     ofxsPremultDescribeParams(desc, page);
     ofxsMixDescribeParams(desc, page);
 

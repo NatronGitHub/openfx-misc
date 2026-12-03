@@ -143,6 +143,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //                offset +-1000 (they were limited to 2 and +-1, SupportExt#205; part of
 //                openfx-misc#273), and a longer, infinite or NaN shutter gives an infinite region
 //                of definition (SupportExt#207).
+// #271, in the current minor versions: a Fringe checkbox on the mask of CornerPinMasked (off by default) applies the
+//      effect only at the edge of the mask
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 // 2.1: overlay point selection, host selection rectangle param (Natron);
@@ -1865,7 +1867,7 @@ CornerPinMaskedPluginFactory<majorVersion>::describeInContext(ImageEffectDescrip
 
     CornerPinPluginDescribeInContext(desc, context, page);
 
-    Transform3x3DescribeInContextEnd(desc, context, page, true, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, (majorVersion >= 2) ? eFilterDownscaleExact : eFilterDownscaleOff); // Exact in version 2 (issue #270)
+    Transform3x3DescribeInContextEnd(desc, context, page, true, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, (majorVersion >= 2) ? eFilterDownscaleExact : eFilterDownscaleOff, /*maskFringe=*/ true); // Exact in version 2 (issue #270)
 
     // srcClipChanged
     {

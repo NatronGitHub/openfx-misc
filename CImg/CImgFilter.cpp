@@ -73,6 +73,7 @@ CImgFilterPluginHelperBase::CImgFilterPluginHelperBase(OfxImageEffectHandle hand
     , _mix(NULL)
     , _maskApply(NULL)
     , _maskInvert(NULL)
+    , _maskFringe(NULL)
     , _usesMask(usesMask)
     , _supportsComponentRemapping(supportsComponentRemapping)
     , _supportsTiles(getImageEffectHostDescription()->supportsTiles && supportsTiles)
@@ -106,6 +107,7 @@ CImgFilterPluginHelperBase::CImgFilterPluginHelperBase(OfxImageEffectHandle hand
     _mix = fetchDoubleParam(kParamMix);
     _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
     _maskInvert = fetchBooleanParam(kParamMaskInvert);
+    _maskFringe = ( paramExists(kParamMaskFringe) ? fetchBooleanParam(kParamMaskFringe) : NULL );
     assert(_mix && _maskInvert);
     if ( paramExists(kParamPremultChanged) ) {
         _premultChanged = fetchBooleanParam(kParamPremultChanged);
@@ -330,7 +332,7 @@ CImgFilterPluginHelperBase::describeInContextEnd(ImageEffectDescriptor &desc,
                                                  bool hasMask)
 {
     if (hasMask) {
-        ofxsMaskDescribeParams(desc, page);
+        ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
     }
     if (hasUnpremult) {
         ofxsPremultDescribeParams(desc, page);
@@ -467,7 +469,7 @@ CImgFilterPluginHelperBase::setupAndCopy(PixelProcessorFilterBase & processor,
     bool doMasking = ( ( !_maskApply || _maskApply->getValueAtTime(time) ) && _maskClip && _maskClip->isConnected() );
     if (doMasking) {
         processor.doMasking(true);
-        processor.setMaskImg(mask, maskInvert);
+        processor.setMaskImg( mask, maskInvert, (_maskFringe && _maskFringe->getValueAtTime(time)) );
     }
 
     // set the images

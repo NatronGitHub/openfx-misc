@@ -648,6 +648,18 @@ IMAGES["element"] = dict(IMAGES["ramp"], box=(2, 4, 12, 20))
 IMAGES["ramp_rgb"] = dict(IMAGES["ramp"], rgb=True)
 
 
+def _mask_beyond(x, y):
+    del y  # along x
+    return (-.5 + 2. * x / (WIDTH - 1.),) * 4
+
+
+# A mask from -0.5 (x = 0) to 1.5 (the last column), RGB the same.
+IMAGES["mask_beyond"] = {
+    "nuke": ("-0.5 + 2 * x / %d" % (WIDTH - 1),) * 4,
+    "py": _mask_beyond,
+}
+
+
 # The inverse of the reference's sRGB and rec709 curves (Colorspace input
 # sRGB or rec709), in Python and as a Nuke expression of v.
 def _from_srgb(v):
@@ -960,12 +972,31 @@ CASES += [
          input="ramp", tolerance=1e-4),
     case("Grade white clamp", ("Grade", {"white_clamp": True}),
          (ofx_id("GradePlugin"), {"clampWhite": 1}), input="ramp"),
+    # Fringe: the effect only at the edge of the mask, 4 m (1 - m); with
+    # Invert Mask, 1 - 4 m (1 - m) where m < 1, none where m >= 1 (#271)
     case("Grade fringe on a mask", ("Grade", dict(MASKED, multiply=2.,
                                                   fringe=True)),
-         (ofx_id("GradePlugin"), {"multiply": rgba(2.)}),
+         (ofx_id("GradePlugin"), {"multiply": rgba(2.), "maskFringe": 1}),
          nuke_inputs=["ramp", "mask"], clips={"Source": "ramp",
-                                              "Mask": "mask"},
-         known=271),
+                                              "Mask": "mask"}),
+    case("Grade fringe on an inverted mask",
+         ("Grade", dict(MASKED, multiply=2., fringe=True, invert_mask=True)),
+         (ofx_id("GradePlugin"), {"multiply": rgba(2.), "maskFringe": 1,
+                                  "maskInvert": 1}),
+         nuke_inputs=["ramp", "mask"], clips={"Source": "ramp",
+                                              "Mask": "mask"}),
+    case("Grade fringe, mix 0.5, mask -0.5 to 1.5",
+         ("Grade", dict(MASKED, multiply=2., fringe=True, mix=.5)),
+         (ofx_id("GradePlugin"), {"multiply": rgba(2.), "maskFringe": 1,
+                                  "mix": .5}),
+         nuke_inputs=["ramp", "mask_beyond"],
+         clips={"Source": "ramp", "Mask": "mask_beyond"}),
+    case("Grade fringe on an inverted mask -0.5 to 1.5",
+         ("Grade", dict(MASKED, multiply=2., fringe=True, invert_mask=True)),
+         (ofx_id("GradePlugin"), {"multiply": rgba(2.), "maskFringe": 1,
+                                  "maskInvert": 1}),
+         nuke_inputs=["ramp", "mask_beyond"],
+         clips={"Source": "ramp", "Mask": "mask_beyond"}),
     case("Grade multiply 2 on a mask", ("Grade", dict(MASKED, multiply=2.)),
          (ofx_id("GradePlugin"), {"multiply": rgba(2.)}),
          nuke_inputs=["ramp", "mask"], clips={"Source": "ramp",
@@ -1631,6 +1662,12 @@ CASES += [
          channels="rgba", tolerance=1e-5),
     case("Dissolve 0.6 with a mask", ("Dissolve", dict(MASKED, which=.6)),
          (ofx_id("DissolvePlugin"), {"which": .6}),
+         nuke_inputs=["Ba", "Aa", "mask"],
+         clips={"0": "Ba", "1": "Aa", "Mask": "mask"},
+         channels="rgba", tolerance=1e-5),
+    case("Dissolve 0.6 fringe on a mask",
+         ("Dissolve", dict(MASKED, which=.6, fringe=True)),
+         (ofx_id("DissolvePlugin"), {"which": .6, "maskFringe": 1}),
          nuke_inputs=["Ba", "Aa", "mask"],
          clips={"0": "Ba", "1": "Aa", "Mask": "mask"},
          channels="rgba", tolerance=1e-5),
@@ -2338,6 +2375,14 @@ CASES += [
                                   filter="impulse")),
          (ofx_id("TransformMaskedPlugin"), {"translate": [cx(3), -2],
                                             "filter": "Impulse"}),
+         nuke_inputs=["checker", "mask"],
+         clips={"Source": "checker", "Mask": "mask"}, channels="rgba"),
+    case("TransformMasked translate 3,-2 fringe on a mask",
+         ("TransformMasked", dict(MASKED, translate=[3, -2],
+                                  filter="impulse", fringe=True)),
+         (ofx_id("TransformMaskedPlugin"), {"translate": [cx(3), -2],
+                                            "filter": "Impulse",
+                                            "maskFringe": 1}),
          nuke_inputs=["checker", "mask"],
          clips={"Source": "checker", "Mask": "mask"}, channels="rgba"),
     case("CornerPin2D four pins",

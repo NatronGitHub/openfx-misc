@@ -57,6 +57,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 1.1 and 2.0: in the transition context, the components of the
 //              SourceFrom and SourceTo clips are not set any more (the plug-in "cannot change any of the pixel
 //              preferences of any of the clips" there); the general context is unchanged (issue #217)
+// #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
+//      effect only at the edge of the mask
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -111,6 +113,7 @@ public:
         , _which(NULL)
         , _maskApply(NULL)
         , _maskInvert(NULL)
+        , _maskFringe(NULL)
     {
 
         _dstClip = fetchClip(kOfxImageEffectOutputClipName);
@@ -130,6 +133,7 @@ public:
         assert(_which);
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
+        _maskFringe = ( paramExists(kParamMaskFringe) ? fetchBooleanParam(kParamMaskFringe) : NULL );
         assert(_maskInvert);
 
         // finally
@@ -190,6 +194,7 @@ private:
     DoubleParam* _which;
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
+    BooleanParam* _maskFringe; // NULL if there is none (kParamMaskFringe is opt-in)
 };
 
 
@@ -288,7 +293,7 @@ DissolvePlugin::setupAndProcess(ImageBlenderMaskedBase &processor,
         bool maskInvert;
         _maskInvert->getValueAtTime(args.time, maskInvert);
         processor.doMasking(true);
-        processor.setMaskImg(mask.get(), maskInvert);
+        processor.setMaskImg( mask.get(), maskInvert, (_maskFringe && _maskFringe->getValueAtTime(args.time)) );
     }
 
 
@@ -647,7 +652,7 @@ DissolvePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &de
     }
 
     // don't define the mix param
-    ofxsMaskDescribeParams(desc, page);
+    ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
 } // DissolvePluginFactory::describeInContext
 
 template<unsigned int majorVersion>

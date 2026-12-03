@@ -66,6 +66,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              from R, G and B anyway, and only write the processed channels (version 2 used the
 //              processed channels as if they were R, G, B);
 //              NaN/inf-safe premultiply (SupportExt #73, #79)
+// #271, in the current minor versions: a Fringe checkbox on the mask of the plug-ins with a Mask input
+//      (off by default) applies the effect only at the edge of the mask
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 

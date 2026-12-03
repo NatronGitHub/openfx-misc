@@ -150,6 +150,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              NaN/inf-safe premultiply (SupportExt #73, #79);
 //              a NaN Mask sample is outside the analysis mask, as a 0 sample (#220);
 //              with the R'G'B' or RGB color model and R unchecked, the blue channel is denoised (#323)
+// #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
+//      effect only at the edge of the mask
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -900,6 +902,7 @@ public:
         , _mix(NULL)
         , _maskApply(NULL)
         , _maskInvert(NULL)
+        , _maskFringe(NULL)
         , _premultChanged(NULL)
         , _b3(NULL)
     {
@@ -930,6 +933,7 @@ public:
         _mix = fetchDoubleParam(kParamMix);
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
+        _maskFringe = ( paramExists(kParamMaskFringe) ? fetchBooleanParam(kParamMaskFringe) : NULL );
         assert(_mix && _maskInvert);
 
         _processR = fetchBooleanParam(kParamProcessR);
@@ -1130,6 +1134,7 @@ private:
     {
         bool doMasking;
         bool maskInvert;
+        bool maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
         bool analysisLock;
         bool premult;
         int premultChannel;
@@ -1149,6 +1154,7 @@ private:
         Params()
             : doMasking(false)
             , maskInvert(false)
+            , maskFringe(false)
             , analysisLock(false)
             , premult(false)
             , premultChannel(3)
@@ -1209,6 +1215,7 @@ private:
     DoubleParam* _mix;
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
+    BooleanParam* _maskFringe; // NULL if there is none (kParamMaskFringe is opt-in)
     BooleanParam* _premultChanged; // set to true the first time the user connects src
     BooleanParam* _b3;
 };
@@ -2513,6 +2520,7 @@ DenoiseSharpenPlugin::setup(const RenderArguments &args,
     p.maskInvert = false;
     if (p.doMasking) {
         _maskInvert->getValueAtTime(time, p.maskInvert);
+        p.maskFringe = (_maskFringe && _maskFringe->getValueAtTime(time));
     }
 
     // fetch parameter values
@@ -2817,7 +2825,7 @@ DenoiseSharpenPlugin::renderForBitDepth(const RenderArguments &args)
                 }
             }
 
-            ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, p.premult, p.premultChannel, x, y, srcPix, p.doMasking, mask.get(), p.mix, p.maskInvert, dstPix);
+            ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, p.premult, p.premultChannel, x, y, srcPix, p.doMasking, mask.get(), p.mix, p.maskInvert, dstPix, p.maskFringe);
             if ( (p.outputMode == eOutputModeNoise) || (p.outputMode == eOutputModeSharpen) ) {
                 // if Output=Noise or Output=Sharpen, the unchecked channels should be zero on output
                 if (srcPix) {
@@ -4180,7 +4188,7 @@ DenoiseSharpenPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         }
     }
 
-    ofxsMaskDescribeParams(desc, page);
+    ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
     ofxsPremultDescribeParams(desc, page);
     ofxsMixDescribeParams(desc, page);
 
