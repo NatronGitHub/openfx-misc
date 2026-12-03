@@ -33,6 +33,7 @@
 #include "ofxsFormatResolution.h"
 #include "ofxsThreadSuite.h"
 #include "ofxsCurves.h"
+#include "ofxsChoiceToEnum.h"
 
 using namespace OFX;
 
@@ -51,6 +52,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              to [0,1] (it was 2t^2 > 0 for the negative t there) (#298)
 // version 2.0: the Softness falloff is a smoothstep over [-0.5, Softness + 0.5] pixels from each edge, the two
 //              axes multiplied; Black Outside is on by default (#298). Version 1 is kept, obsolete, for old projects.
+// versions 1.1 and 2.0: an Extent value that is not an option (a corrupt project) fails the render with an error (#506)
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
@@ -447,8 +449,10 @@ CropPlugin::getCropRectangle(OfxTime time,
     // pixels): the pixels are those of the output
     const double par = validPar( _dstClip->getPixelAspectRatio() );
 
-    // below: see GeneratorPlugin::getRegionOfDefinition
-    GeneratorExtentEnum extent = (GeneratorExtentEnum)_extent->getValue();
+    // below: see GeneratorPlugin::getRegionOfDefinition. A value that is not an option (a corrupt project, a
+    // buggy host) is the default, Size: casting it would be undefined, and it left the rectangle uninitialised;
+    // the render fails on it (#506)
+    GeneratorExtentEnum extent = ofxsChoiceToEnum(_extent->getValue(), eGeneratorExtentDefault).value_or(eGeneratorExtentSize);
 
     switch (extent) {
     case eGeneratorExtentFormat:
@@ -530,6 +534,17 @@ CropPlugin::setupAndProcess(CropProcessorBase &processor,
                             const RenderArguments &args)
 {
     const double time = args.time;
+
+    {
+        const std::optional<GeneratorExtentEnum> extentChoice = ofxsChoiceToEnum(_extent->getValue(), eGeneratorExtentDefault);
+        if (!extentChoice) {
+            // not an option (see getCropRectangle): fail, rather than render another extent (#506)
+            setPersistentMessage(Message::eMessageError, "", "Unknown extent");
+            throwSuiteStatusException(kOfxStatFailed);
+        }
+        clearPersistentMessage(); // the error above, if a previous render posted it
+        GeneratorExtentEnum extent = *extentChoice;
+    }
 
     auto_ptr<Image> dst( _dstClip->fetchImage(args.time) );
 
@@ -677,7 +692,7 @@ CropPlugin::render(const RenderArguments &args)
 void
 CropPlugin::updateParamsVisibility()
 {
-    GeneratorExtentEnum extent = (GeneratorExtentEnum)_extent->getValue();
+    const int extent = _extent->getValue(); // not cast: a value that is not an option is none of them
     bool hasFormat = (extent == eGeneratorExtentFormat);
     bool hasSize = (extent == eGeneratorExtentSize);
 
@@ -707,14 +722,16 @@ CropPlugin::changedParam(const InstanceChangedArgs &args,
     } else if ( (paramName == kParamGeneratorExtent) && (args.reason == eChangeUserEdit) ) {
         updateParamsVisibility();
     } else if (paramName == kParamGeneratorFormat) {
-        //the host does not handle the format itself, do it ourselves
-        EParamFormat format = (EParamFormat)_format->getValue();
-        int w = 0, h = 0;
-        double par = -1;
-        getFormatResolution(format, &w, &h, &par);
-        assert(par != -1);
-        _formatPar->setValue(par);
-        _formatSize->setValue(w, h);
+        //the host does not handle the format itself, do it ourselves; a Format value that is not one of its
+        //options (a corrupt project, a buggy host or a script, #506) leaves the size and PAR as they are
+        if ( const std::optional<EParamFormat> format = ofxsChoiceToEnum(_format->getValue(), (EParamFormat)(eParamFormatCount - 1)) ) {
+            int w = 0, h = 0;
+            double par = -1;
+            getFormatResolution(*format, &w, &h, &par);
+            assert(par != -1);
+            _formatPar->setValue(par);
+            _formatSize->setValue(w, h);
+        }
     } else if (paramName == kParamGeneratorCenter) {
         Clip* srcClip = getSrcClip();
         OfxRectD srcRoD;
@@ -758,7 +775,7 @@ CropPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
     // pixel aspect ratio", ofxClipPreferences.rst): the Format or the project keeps its canonical size, in
     // pixels of the PAR of Source (or of the project, without Source)
     if ( _reformat->getValue() ) {
-        GeneratorExtentEnum extent = (GeneratorExtentEnum)_extent->getValue();
+        const int extent = _extent->getValue(); // not cast: a value that is not an option is none of them
         OfxRectD rod = {0., 0., 0., 0.};
         if (extent == eGeneratorExtentFormat) {
             //specific output format

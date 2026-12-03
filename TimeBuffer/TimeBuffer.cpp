@@ -34,6 +34,7 @@
 #include "ofxsMacros.h"
 #include "ofxsThreadSuite.h"
 #include "ofxsMultiThread.h"
+#include "ofxsChoiceToEnum.h"
 #ifdef OFX_EXTENSIONS_NATRON
 #include "ofxNatron.h"
 #endif
@@ -64,7 +65,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 1.0: initial version
 // version 1.1: the kOfxActionUnload of one of TimeBufferRead and TimeBufferWrite no longer frees the buffer map
 //              that the other one, still loaded, uses (it is freed when both are unloaded); the mutex of the
-//              buffer map is created at load (the first instance created it, without a lock)
+//              buffer map is created at load (the first instance created it, without a lock);
+//              an Unordered Render value that is not an option (a corrupt project) is Error (#506)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -520,7 +522,7 @@ private:
             }
             delay *= 2;
             if (delay > timeout) {
-                UnorderedRenderEnum e = (UnorderedRenderEnum)_unorderedRender->getValue();
+                const UnorderedRenderEnum e = getUnorderedRender();
                 switch (e) {
                 case eUnorderedRenderError:
                 case eUnorderedRenderLast:
@@ -537,6 +539,15 @@ private:
         }
 
         return eWaitClean;
+    }
+
+    // Unordered Render: a value that is not an option (a corrupt project, a buggy host) is Error, which fails
+    // the render, since casting it would be undefined, and the wait for a clean buffer never timed out (#506)
+    UnorderedRenderEnum getUnorderedRender() const
+    {
+        UnorderedRenderEnum e = ofxsChoiceToEnum(_unorderedRender->getValue(), eUnorderedRenderLast).value_or(eUnorderedRenderError);
+
+        return e;
     }
 
 private:
@@ -605,7 +616,7 @@ TimeBufferReadPlugin::render(const RenderArguments &args)
     // * if t > startTime:
     //   - the buffer is locked, and if it doesn't have date t, then either the render fails, a black image is rendered, or the buffer is used anyway, depending on the user-chosen strategy
     if (timeBuffer->time != time) {
-        UnorderedRenderEnum e = (UnorderedRenderEnum)_unorderedRender->getValue();
+        const UnorderedRenderEnum e = getUnorderedRender();
         switch (e) {
         case eUnorderedRenderError:
             setPersistentMessage(Message::eMessageError, "", "Frames must be rendered in sequential order");
@@ -639,7 +650,7 @@ TimeBufferReadPlugin::render(const RenderArguments &args)
         break;
     }
     if ( (args.renderScale.x != timeBuffer->renderScale.x) || (args.renderScale.y != timeBuffer->renderScale.y) ) {
-        UnorderedRenderEnum e = (UnorderedRenderEnum)_unorderedRender->getValue();
+        const UnorderedRenderEnum e = getUnorderedRender();
         switch (e) {
         case eUnorderedRenderError:
         case eUnorderedRenderLast:
@@ -712,7 +723,7 @@ TimeBufferReadPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &a
     // * if t > startTime:
     // - the buffer is locked, and if it doesn't have date t, then either getRoD fails, a black image with an empty RoD is rendered, or the RoD from buffer is used anyway, depending on the user-chosen strategy
     if (timeBuffer->time != time) {
-        UnorderedRenderEnum e = (UnorderedRenderEnum)_unorderedRender->getValue();
+        const UnorderedRenderEnum e = getUnorderedRender();
         switch (e) {
         case eUnorderedRenderError:
             setPersistentMessage(Message::eMessageError, "", "Frames must be rendered in sequential order");
@@ -732,7 +743,7 @@ TimeBufferReadPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &a
         return false; // aborted, or timed out with Black: use default behavior
     }
     if ( (args.renderScale.x != timeBuffer->renderScale.x) || (args.renderScale.y != timeBuffer->renderScale.y) ) {
-        UnorderedRenderEnum e = (UnorderedRenderEnum)_unorderedRender->getValue();
+        const UnorderedRenderEnum e = getUnorderedRender();
         switch (e) {
         case eUnorderedRenderError:
         case eUnorderedRenderLast:

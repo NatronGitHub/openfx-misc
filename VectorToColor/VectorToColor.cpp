@@ -26,6 +26,7 @@
 #include "ofxsProcessing.H"
 #include "ofxsMacros.h"
 #include "ofxsLut.h"
+#include "ofxsChoiceToEnum.h"
 
 using namespace OFX;
 
@@ -39,8 +40,12 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "The role of S and V can be switched." \
     "Output can be RGB or HSV, with H in degrees."
 #define kPluginIdentifier "net.sf.openfx.VectorToColorPlugin"
+// History:
+// version 1.0: initial version
+// version 1.1: an X or Y Channel value that is not an option (a corrupt project) fails the render with an error, instead
+//              of using an uninitialised vector (#506)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -326,8 +331,16 @@ VectorToColorPlugin::setupAndProcess(VectorToColorProcessorBase &processor,
     processor.setSrcImg( src.get() );
     processor.setRenderWindow(args.renderWindow, args.renderScale);
 
-    InputChannelEnum xChannel = (InputChannelEnum)_xChannel->getValueAtTime(time);
-    InputChannelEnum yChannel = (InputChannelEnum)_yChannel->getValueAtTime(time);
+    const std::optional<InputChannelEnum> xChannelChoice = ofxsChoiceToEnum(_xChannel->getValueAtTime(time), eInputChannelA);
+    const std::optional<InputChannelEnum> yChannelChoice = ofxsChoiceToEnum(_yChannel->getValueAtTime(time), eInputChannelA);
+    if (!xChannelChoice || !yChannelChoice) {
+        // not an option (a corrupt project, a buggy host): fail, rather than use an uninitialised vector (#506)
+        setPersistentMessage(Message::eMessageError, "", "Unknown channel");
+        throwSuiteStatusException(kOfxStatFailed);
+    }
+    clearPersistentMessage(); // the error above, if a previous render posted it
+    const InputChannelEnum xChannel = *xChannelChoice;
+    const InputChannelEnum yChannel = *yChannelChoice;
     bool opposite = _opposite->getValueAtTime(time);
     bool inverseY = _inverseY->getValueAtTime(time);
     bool modulateV = _modulateV->getValueAtTime(time);

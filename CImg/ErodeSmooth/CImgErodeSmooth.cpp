@@ -35,6 +35,7 @@
 #include "ofxsMacros.h"
 #include "ofxsCoords.h"
 #include "ofxsCopier.h"
+#include "ofxsChoiceToEnum.h"
 
 #include "CImgFilter.h"
 
@@ -143,25 +144,6 @@ enum FilterEnum
     eFilterTriangle,
     eFilterQuadratic,
 };
-
-// The Choice value v as the enum E, whose options are 0 to last, or fallback if v is not one of them (a
-// corrupt project, a buggy host): casting an int outside an enum's range is undefined (#499). If v is not an
-// option, *error is set to message (the render then fails with it); the other actions use fallback.
-template<typename E>
-E
-choiceToEnum(int v,
-             E last,
-             E fallback,
-             const char *message,
-             const char **error)
-{
-    if ( (0 <= v) && ( v <= static_cast<int>(last) ) ) {
-        return static_cast<E>(v);
-    }
-    *error = message;
-
-    return fallback;
-}
 
 #define kParamExpandRoD "expandRoD"
 #define kParamExpandRoDLabel "Expand RoD"
@@ -413,8 +395,12 @@ public:
         }
         _exponent->getValueAtTime(time, params.exponent);
         _boundary->getValueAtTime(time, params.boundary_i);
-        params.filter = choiceToEnum(_filter->getValueAtTime(time), eFilterQuadratic, kParamFilterDefault,
-                                     "Unknown filter", &params.unknownChoice);
+        // a value that is not an option (a corrupt project, a buggy host) is the default, and fails the render (#499)
+        const std::optional<FilterEnum> filter = ofxsChoiceToEnum(_filter->getValueAtTime(time), eFilterQuadratic);
+        params.filter = filter.value_or(kParamFilterDefault);
+        if (!filter) {
+            params.unknownChoice = "Unknown filter";
+        }
         _expandRoD->getValueAtTime(time, params.expandRoD);
     }
 

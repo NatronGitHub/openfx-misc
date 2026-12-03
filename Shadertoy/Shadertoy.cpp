@@ -60,6 +60,7 @@
 #include "ofxOpenGLRender.h"
 #include "ofxsCoords.h"
 #include "ofxsFormatResolution.h"
+#include "ofxsChoiceToEnum.h"
 
 using namespace OFX;
 
@@ -649,7 +650,8 @@ namespace Shadertoy {
 // 1.1: the Output components are always supported ones (RGBA or Alpha): with an RGB (or other) iChannel0,
 //      the Output is RGBA (opaque for RGB, as Natron made it), instead of the unsupported RGB; the Output
 //      components are only set in the general context, since the plug-in cannot change them in the filter
-//      and generator contexts (issue #217)
+//      and generator contexts (issue #217);
+//      a Format value that is not an option (a corrupt project) leaves the format size and PAR as they are (#506)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -2131,14 +2133,16 @@ ShadertoyPlugin::changedParam(const InstanceChangedArgs &args,
     if ( (paramName == kParamBBox) && (args.reason == eChangeUserEdit) ) {
         updateVisibility();
     } else if (paramName == kParamFormat) {
-        //the host does not handle the format itself, do it ourselves
-        EParamFormat format = (EParamFormat)_format->getValueAtTime(time);
-        int w = 0, h = 0;
-        double par = -1;
-        getFormatResolution(format, &w, &h, &par);
-        assert(par != -1);
-        _formatPar->setValue(par);
-        _formatSize->setValue(w, h);
+        //the host does not handle the format itself, do it ourselves; a Format value that is not one of its
+        //options (a corrupt project, a buggy host or a script, #506) leaves the size and PAR as they are
+        if ( const std::optional<EParamFormat> format = ofxsChoiceToEnum(_format->getValueAtTime(time), (EParamFormat)(eParamFormatCount - 1)) ) {
+            int w = 0, h = 0;
+            double par = -1;
+            getFormatResolution(*format, &w, &h, &par);
+            assert(par != -1);
+            _formatPar->setValue(par);
+            _formatSize->setValue(w, h);
+        }
     } else if ( (paramName == kParamImageShaderFileName) ||
                 ( paramName == kParamImageShaderReload) ) {
         // load image shader from file

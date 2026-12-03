@@ -32,6 +32,7 @@
 #include "ofxsCoords.h"
 #include "ofxsMacros.h"
 #include "ofxsThreadSuite.h"
+#include "ofxsChoiceToEnum.h"
 
 using namespace OFX;
 
@@ -49,7 +50,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 1.1: also pass through the channels where black and white are almost equal (the offset rounds to 1),
 //              or where the offset overflows; Log to Lin results are capped to the float range;
 //              NaN/inf-safe premultiply (SupportExt #73, #79);
-//              keep a premult value set by the user when the Source clip is connected after load (#460)
+//              keep a premult value set by the user when the Source clip is connected after load (#460);
+//              an Operation value that is not an option (a corrupt project) fails the render with an error (#506)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -662,7 +664,14 @@ template <class PIX, int nComponents, int maxValue>
 void
 Log2LinPlugin::renderForBitDepth(const RenderArguments &args)
 {
-    OperationEnum operation = (OperationEnum)_operation->getValueAtTime(args.time);
+    const std::optional<OperationEnum> operationChoice = ofxsChoiceToEnum(_operation->getValueAtTime(args.time), eOperationLin2Log);
+    if (!operationChoice) {
+        // not an option (a corrupt project, a buggy host): fail, rather than leave the output unwritten (#506)
+        setPersistentMessage(Message::eMessageError, "", "Unknown operation");
+        throwSuiteStatusException(kOfxStatFailed);
+    }
+    clearPersistentMessage(); // the error above, if a previous render posted it
+    OperationEnum operation = *operationChoice;
 
     switch (operation) {
     case eOperationLog2Lin: {

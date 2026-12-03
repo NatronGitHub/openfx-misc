@@ -31,6 +31,7 @@
 #include "ofxsCoords.h"
 #include "ofxsLut.h"
 #include "ofxsMacros.h"
+#include "ofxsChoiceToEnum.h"
 #ifdef OFX_EXTENSIONS_NATRON
 #include "ofxNatron.h"
 #endif
@@ -54,6 +55,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              false for a non-RGBA source (#240); the saturation can be negative (complementary colours) (#292)
 // version 3.0: fix ACES AP1 luminance math (version 2 used CCIR 601); Clamp Black is off by default, so that
 //              the default node keeps negative values (#272); as 2.1 otherwise. Version 2.1 is kept, obsolete.
+// versions 2.1 and 3.0: a Luminance Math value that is not an option (a corrupt project) fails the render with an
+//              error (#506)
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 1 // the minor version of the obsolete version 2
@@ -483,7 +486,14 @@ SaturationPlugin::setupAndProcess(SaturationProcessorBase &processor,
     processor.setRenderWindow(args.renderWindow, args.renderScale);
 
     double saturation = _saturation->getValueAtTime(time);
-    LuminanceMathEnum luminanceMath = (LuminanceMathEnum)_luminanceMath->getValueAtTime(time);
+    const std::optional<LuminanceMathEnum> luminanceMathChoice = ofxsChoiceToEnum(_luminanceMath->getValueAtTime(time), eLuminanceMathMaximum);
+    if (!luminanceMathChoice) {
+        // not an option (a corrupt project, a buggy host): fail, rather than use an uninitialised luminance (#506)
+        setPersistentMessage(Message::eMessageError, "", "Unknown luminance math");
+        throwSuiteStatusException(kOfxStatFailed);
+    }
+    clearPersistentMessage(); // the error above, if a previous render posted it
+    LuminanceMathEnum luminanceMath = *luminanceMathChoice;
     if ( _legacyAcesAp1 && (luminanceMath == eLuminanceMathACESAP1) ) {
         // Before version 3, ACES AP1 fell through to CCIR 601 (missing break)
         luminanceMath = eLuminanceMathCcir601;

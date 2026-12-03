@@ -43,6 +43,7 @@
 #include "ofxsMerging.h"
 #include "ofxsCopier.h"
 #include "ofxsNonFinite.h" // finiteSample
+#include "ofxsChoiceToEnum.h"
 
 using namespace OFX;
 
@@ -81,6 +82,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              Natron changelog); a one-frame range with a Frame Interval larger than 1 blends that frame (it was
 //              passed through by isIdentity, and the render was black), and the issue #335 fix (Product on byte
 //              and short images)
+// version 3.1: an Operation value that is not an option (a corrupt project) fails the render with an error (#506)
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -1029,7 +1031,14 @@ template <class PIX, int nComponents, int maxValue>
 void
 FrameBlendPlugin::renderForBitDepth(const RenderArguments &args)
 {
-    OperationEnum operation = (OperationEnum)_operation->getValueAtTime(args.time);
+    const std::optional<OperationEnum> operationChoice = ofxsChoiceToEnum(_operation->getValueAtTime(args.time), eOperationOver);
+    if (!operationChoice) {
+        // not an option (a corrupt project, a buggy host): fail, rather than leave the output unwritten (#506)
+        setPersistentMessage(Message::eMessageError, "", "Unknown operation");
+        throwSuiteStatusException(kOfxStatFailed);
+    }
+    clearPersistentMessage(); // the error above, if a previous render posted it
+    OperationEnum operation = *operationChoice;
 
     switch (operation) {
     case eOperationAverage:
@@ -1111,7 +1120,7 @@ FrameBlendPlugin::isIdentity(const IsIdentityArguments &args,
     // at the same frame); the unprocessed channels are copied from it
     if ( (n == 1) && !mixesWithSource(doMasking, mix) && ( channels.all() || (first == time) ) ) {
         bool copiesFrame;
-        switch ( static_cast<OperationEnum>( _operation->getValueAtTime(time) ) ) {
+        switch ( _operation->getValueAtTime(time) ) { // not cast: a value that is not an option is the default below
         case eOperationMin:
         case eOperationMax:
             // the first source pixel is taken as is

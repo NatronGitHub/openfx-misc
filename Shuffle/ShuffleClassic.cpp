@@ -28,6 +28,7 @@
 #include "ofxsMacros.h"
 #include "ofxsCoords.h"
 #include "ofxsThreadSuite.h"
+#include "ofxsChoiceToEnum.h"
 
 using namespace OFX;
 
@@ -42,7 +43,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 1.1: fix the render in the filter context (it failed, or asserted in debug builds, because there is no B clip),
 //              where the Output components are those of Source; an Output Components or Output Bit Depth value that
 //              is not an option (a corrupt project) fails the render with an error, instead of reading out of
-//              bounds (#499)
+//              bounds (#499), and an Output Premult value that is not an option is Unpremultiplied (#506)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -893,7 +894,9 @@ ShufflePlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
     if (dstPixelComps == ePixelComponentRGB) {
         premult = eImageOpaque;
     } else {
-        premult = (PreMultiplicationEnum)_outputPremult->getValue();
+        // a value that is not an option (a corrupt project, a buggy host) is the default, Unpremultiplied:
+        // casting it would be undefined (#506)
+        premult = ofxsChoiceToEnum(_outputPremult->getValue(), eImageUnPreMultiplied).value_or(premult);
     }
     clipPreferences.setOutputPremultiplication(premult);
 } // ShufflePlugin::getClipPreferences
