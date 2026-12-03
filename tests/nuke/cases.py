@@ -247,6 +247,28 @@ def _stmap_a0(x, y):
     return _stmap(x, y)
 
 
+def _stmap_subpixel(x, y):
+    return (x + .8) / WIDTH, (y + 1.2) / HEIGHT, 1., 1.
+
+
+def _stmap_tie(x, y):
+    return (x + .5 + 3. / 128.) / WIDTH, (y + .5 + 1. / 128.) / HEIGHT, 1., 1.
+
+
+def _stmap_edge(x, y):
+    return (x + .995) / WIDTH, (y + 1.005) / HEIGHT, 1., 1.
+
+
+def _stmap_edge2(x, y):
+    return (x + .9902) / WIDTH, (y + .9898) / HEIGHT, 1., 1.
+
+
+def _stmap_minify(scale):
+    def f(x, y):
+        return ((16.8 + scale * (x - 16)) / WIDTH, (y + .7) / HEIGHT, 1., 1.)
+    return f
+
+
 def _kernel(x, y):
     return (float((x - 14) + 3 * (y - 14) + 1),) * 4
 
@@ -424,6 +446,46 @@ IMAGES = {
                  "x < 8 ? 0 : 0.2 + 0.6 * %s" % V, "x < 8 ? 0 : 1",
                  "x < 8 ? 0 : 1"),
         "py": _stmap_a0,
+    },
+    # STMap: an identity map shifted by a fraction of a pixel (0.3, 0.7),
+    # not a multiple of 1/64 pixel
+    "stmap_subpixel": {
+        "nuke": ("(x + 0.8) / %d" % WIDTH, "(y + 1.2) / %d" % HEIGHT, "1",
+                 "1"),
+        "py": _stmap_subpixel,
+    },
+    # the same, shifted by 3/128 and 1/128 pixel: halfway between two
+    # multiples of 1/64 pixel
+    "stmap_tie": {
+        "nuke": ("(x + 0.5 + 3 / 128.) / %d" % WIDTH,
+                 "(y + 0.5 + 1 / 128.) / %d" % HEIGHT, "1", "1"),
+        "py": _stmap_tie,
+    },
+    # the same, shifted by 0.495 and 0.505 pixel: x 0.005 pixel before a
+    # pixel edge, y 0.005 pixel after one
+    "stmap_edge": {
+        "nuke": ("(x + 0.995) / %d" % WIDTH, "(y + 1.005) / %d" % HEIGHT,
+                 "1", "1"),
+        "py": _stmap_edge,
+    },
+    # the same, shifted by 0.4902 and 0.4898 pixel: x 0.0098 pixel and y
+    # 0.0102 pixel before a pixel edge
+    "stmap_edge2": {
+        "nuke": ("(x + 0.9902) / %d" % WIDTH, "(y + 0.9898) / %d" % HEIGHT,
+                 "1", "1"),
+        "py": _stmap_edge2,
+    },
+    # STMap: a zoom out along x by 1.5 and 3 about x = 16.3 (the footprint is
+    # 1.5 and 3 pixels wide), shifted by 0.2 pixel along y
+    "stmap_minify15": {
+        "nuke": ("(16.8 + 1.5 * (x - 16)) / %d" % WIDTH,
+                 "(y + 0.7) / %d" % HEIGHT, "1", "1"),
+        "py": _stmap_minify(1.5),
+    },
+    "stmap_minify3": {
+        "nuke": ("(16.8 + 3 * (x - 16)) / %d" % WIDTH,
+                 "(y + 0.7) / %d" % HEIGHT, "1", "1"),
+        "py": _stmap_minify(3.),
     },
     # A 3x3 asymmetric kernel (Convolve's filter input), in a box.
     "kernel": {
@@ -2254,6 +2316,105 @@ CASES += [
          (ofx_id("STMap"), {}), nuke_inputs=["ramp", "stmap"],
          clips={"Source": "ramp", "UV": "stmap"}, channels="rgba",
          tolerance=2e-3),
+    # Without a blur, the plug-ins sample at the nearest 1/64 pixel, a tie
+    # to the even multiple (#467): a shift by 0.3, 0.7 pixel
+    # (19.2/64 and 44.8/64), and ties (1.5/64 rounds up, 0.5/64 down), with
+    # the bilinear filter on the hard edges of the checker, away from the
+    # edges of the image (the right and top columns sample beyond it)
+    case("STMap shift 0.3,0.7, bilinear, checker",
+         ("STMap", {"uv": "rgb", "filter": "linear"}),
+         (ofx_id("STMap"), {"filter": "Bilinear"}),
+         nuke_inputs=["checker", "stmap_subpixel"],
+         clips={"Source": "checker", "UV": "stmap_subpixel"},
+         region=(0, 0, 30, 30), channels="rgba", tolerance=1e-4),
+    case("STMap shift 0.3,0.7, checker",
+         ("STMap", {"uv": "rgb"}), (ofx_id("STMap"), {}),
+         nuke_inputs=["checker", "stmap_subpixel"],
+         clips={"Source": "checker", "UV": "stmap_subpixel"},
+         region=(0, 0, 30, 30), channels="rgba", tolerance=1e-4),
+    case("STMap shift 3/128,1/128 (ties), bilinear, checker",
+         ("STMap", {"uv": "rgb", "filter": "linear"}),
+         (ofx_id("STMap"), {"filter": "Bilinear"}),
+         nuke_inputs=["checker", "stmap_tie"],
+         clips={"Source": "checker", "UV": "stmap_tie"},
+         region=(0, 0, 30, 30), channels="rgba", tolerance=1e-4),
+    # Impulse takes the pixel that contains the position plus 0.01 pixel
+    # (#467): a sample less than 0.01 pixel before a pixel edge takes the
+    # next pixel. x is 0.005 pixel before an edge (the next pixel, another
+    # check every 4 pixels), y 0.005 after one (the same pixel); then the
+    # threshold, 0.0098 (the next pixel) and 0.0102 (the same pixel) before
+    # an edge
+    case("STMap shift 0.495,0.505, impulse, checker",
+         ("STMap", {"uv": "rgb", "filter": "impulse"}),
+         (ofx_id("STMap"), {"filter": "Impulse"}),
+         nuke_inputs=["checker", "stmap_edge"],
+         clips={"Source": "checker", "UV": "stmap_edge"},
+         region=(0, 0, 30, 30), channels="rgba", tolerance=1e-4),
+    case("STMap shift 0.4902,0.4898, impulse, checker",
+         ("STMap", {"uv": "rgb", "filter": "impulse"}),
+         (ofx_id("STMap"), {"filter": "Impulse"}),
+         nuke_inputs=["checker", "stmap_edge2"],
+         clips={"Source": "checker", "UV": "stmap_edge2"},
+         region=(0, 0, 30, 30), channels="rgba", tolerance=1e-4),
+    # Box where the map magnifies interpolates as Cubic (#467): the shift by
+    # 0.3,0.7 and the positions near pixel edges above, on the checker
+    case("STMap shift 0.3,0.7, box, checker",
+         ("STMap", {"uv": "rgb", "filter": "box"}),
+         (ofx_id("STMap"), {"filter": "Box"}),
+         nuke_inputs=["checker", "stmap_subpixel"],
+         clips={"Source": "checker", "UV": "stmap_subpixel"},
+         region=(0, 0, 30, 30), channels="rgba", tolerance=1e-4),
+    case("STMap shift 0.4902,0.4898, box, checker",
+         ("STMap", {"uv": "rgb", "filter": "box"}),
+         (ofx_id("STMap"), {"filter": "Box"}),
+         nuke_inputs=["checker", "stmap_edge2"],
+         clips={"Source": "checker", "UV": "stmap_edge2"},
+         region=(0, 0, 30, 30), channels="rgba", tolerance=1e-4),
+    # the zoom by 2 with a twist (magnifies); then IDistort's uvwarp with UV
+    # Scale 2 (minifies), and its shear (a footprint of 1.0078 pixel, at most
+    # 64/63.5, so it magnifies: Box interpolates as Cubic at the nearest 1/64
+    # pixel)
+    case("STMap uv = rgb, box, checker",
+         ("STMap", {"uv": "rgb", "filter": "box"}),
+         (ofx_id("STMap"), {"filter": "Box"}),
+         nuke_inputs=["checker", "stmap"],
+         clips={"Source": "checker", "UV": "stmap"}, channels="rgba",
+         tolerance=1e-3),
+    case("IDistort uv = rgb, uv scale 2, box (minifies)",
+         ("IDistort", {"uv": "rgb", "uv_scale": 2, "filter": "box"}),
+         (ofx_id("IDistort"), {"uvScale": [2, 2], "filter": "Box"}),
+         clips={"Source": "uvwarp", "UV": "uvwarp"},
+         nuke_inputs=["uvwarp"], channels="rgba", tolerance=1e-3),
+    case("IDistort uv = rgb, box",
+         ("IDistort", {"uv": "rgb", "filter": "box"}),
+         (ofx_id("IDistort"), {"filter": "Box"}),
+         clips={"Source": "uvwarp", "UV": "uvwarp"},
+         nuke_inputs=["uvwarp"], channels="rgba", tolerance=1e-3),
+    # where the map minifies (footprints of 1.5 and 3 pixels), the kernel
+    # is stretched over the footprint with a quantized argument (#467); the
+    # columns whose footprint stays inside the image
+    case("STMap minify 1.5, bilinear, checker",
+         ("STMap", {"uv": "rgb", "filter": "linear"}),
+         (ofx_id("STMap"), {"filter": "Bilinear"}),
+         nuke_inputs=["checker", "stmap_minify15"],
+         clips={"Source": "checker", "UV": "stmap_minify15"},
+         region=(7, 0, 25, 31), channels="rgba", tolerance=1e-4),
+    case("STMap minify 1.5, checker",
+         ("STMap", {"uv": "rgb"}), (ofx_id("STMap"), {}),
+         nuke_inputs=["checker", "stmap_minify15"],
+         clips={"Source": "checker", "UV": "stmap_minify15"},
+         region=(7, 0, 25, 31), channels="rgba", tolerance=1e-4),
+    case("STMap minify 3, bilinear, checker",
+         ("STMap", {"uv": "rgb", "filter": "linear"}),
+         (ofx_id("STMap"), {"filter": "Bilinear"}),
+         nuke_inputs=["checker", "stmap_minify3"],
+         clips={"Source": "checker", "UV": "stmap_minify3"},
+         region=(12, 0, 21, 31), channels="rgba", tolerance=1e-4),
+    case("STMap minify 3, checker",
+         ("STMap", {"uv": "rgb"}), (ofx_id("STMap"), {}),
+         nuke_inputs=["checker", "stmap_minify3"],
+         clips={"Source": "checker", "UV": "stmap_minify3"},
+         region=(12, 0, 21, 31), channels="rgba", tolerance=1e-4),
     # UV premultiplied by alpha 0.5 (Unpremult UV): the offsets are doubled
     case("IDistort, alpha 0.5, premultiplied",
          ("IDistort", {"uv": "rgb", "premultiplied": True}),
@@ -2283,8 +2444,9 @@ CASES += [
          (ofx_id("IDistort"), {"channelBlur": 2, "blurScale": 4}),
          clips={"Source": "uvwarp", "UV": "uvwarp"},
          nuke_inputs=["uvwarp"], channels="rgba", tolerance=1e-3),
-    # the blurred rows (B > 0 below y = 24), and the unblurred rows above,
-    # where the ordinary filter differs by up to 0.0014 on whole rows (#467)
+    # the blurred rows (B > 0 below y = 24), then the whole frame, with the
+    # unblurred rows above (the ordinary filter at the nearest 1/64 pixel,
+    # #467)
     case("IDistort uv = rgb, blur = blue, blur scale 4, transposed",
          ("IDistort", {"uv": "rgb", "blur": "rgba.blue", "blur_scale": 4}),
          (ofx_id("IDistort"), {"channelBlur": 2, "blurScale": 4}),
@@ -2296,8 +2458,8 @@ CASES += [
          (ofx_id("IDistort"), {"channelBlur": 2, "blurScale": 4}),
          clips={"Source": "uvwarp_t", "UV": "uvwarp_t"},
          nuke_inputs=["uvwarp_t"], channels="rgba", tolerance=1e-3),
-    # a radius-2 filter (Keys), whose kernels are wider; the blurred columns
-    # only (x < 24): the unblurred ones differ slightly (#467)
+    # a radius-2 filter (Keys), whose kernels are wider: the blurred columns
+    # (x < 24), then the whole frame (#467)
     case("IDistort uv = rgb, blur = blue, blur scale 4, keys",
          ("IDistort", {"uv": "rgb", "blur": "rgba.blue", "blur_scale": 4,
                        "filter": "Keys"}),
@@ -2305,6 +2467,14 @@ CASES += [
                                "filter": "Keys"}),
          clips={"Source": "uvwarp", "UV": "uvwarp"},
          nuke_inputs=["uvwarp"], region=(0, 0, 24, 32), channels="rgba",
+         tolerance=1e-3),
+    case("IDistort uv = rgb, blur = blue, blur scale 4, keys, full frame",
+         ("IDistort", {"uv": "rgb", "blur": "rgba.blue", "blur_scale": 4,
+                       "filter": "Keys"}),
+         (ofx_id("IDistort"), {"channelBlur": 2, "blurScale": 4,
+                               "filter": "Keys"}),
+         clips={"Source": "uvwarp", "UV": "uvwarp"},
+         nuke_inputs=["uvwarp"], channels="rgba",
          tolerance=1e-3),
     # V flipped, on the checker: dv/dY is negative (a flipped footprint), and
     # the kernel near the first UV row reads a source that is not linear
@@ -3512,10 +3682,6 @@ KNOWN = {
         # extra pixel (Rectangle), and Quadratic by default
         "Radial 2 area 100,100-600,476 softness 1", "Radial 2 softness 0.3, plinear",
         "Rectangle 2 softness 40"],
-    # Without a blur, the ordinary filter differs slightly (sub-pixel
-    # rounding?)
-    467: [
-        "IDistort uv = rgb, blur = blue, blur scale 4, transposed, full frame"],
     # A rotation by 90 degrees with Impulse: with PAR 1.0667, some samples
     # fall exactly on a source pixel edge, where the reference takes the
     # other pixel (0.078, one row of the ramp)
@@ -3619,6 +3785,5 @@ ISSUES = {
     318: 'Documented differences (intentional, or from OFX)',
     319: 'AppendClip: first output frame, fade curve, cross-dissolve',
     320: 'TimeDissolve: the dissolve starts before the In frame',
-    467: 'IDistort, STMap: unblurred filter differs slightly from the ...',
     492: 'Transform, Card3D: 90-degree Impulse rotation picks the other...',
 }

@@ -100,6 +100,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "An optional Blur Channel adds blur. The Alpha Channel from UV is only used to unpremultiply UV (Unpremult UV). " \
     "This plugin concatenates transforms upstream, so that if the nodes upstream output a 3x3 transform " \
     "(e.g. Transform, CornerPin, Dot, NoOp, Switch), the original image is sampled only once.\n" \
+    "In version 3, the Impulse filter takes the pixel that contains the sample position plus 0.01 pixel, and the Box " \
+    "filter interpolates like Cubic without a blur (with a blur, it averages the blurred area).\n" \
     "Version 2 (obsolete, kept for old projects) multiplies the output by the Alpha Channel from UV, and takes U in pixels along x.\n" \
     "This plugin concatenates transforms upstream." \
 
@@ -114,6 +116,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "An optional Blur Channel adds blur. The Alpha Channel from UV is only used to unpremultiply UV (Unpremult UV). " \
     "This plugin concatenates transforms upstream, so that if the nodes upstream output a 3x3 transform " \
     "(e.g. Transform, CornerPin, Dot, NoOp, Switch), the original image is sampled only once.\n" \
+    "In version 3, the Impulse filter takes the pixel that contains the sample position plus 0.01 pixel, and the Box " \
+    "filter interpolates like Cubic without a blur (with a blur, it averages the blurred area).\n" \
     "Version 2 (obsolete, kept for old projects) multiplies the output by the Alpha Channel from UV.\n" \
     "This plugin concatenates transforms upstream." \
 
@@ -177,6 +181,15 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              (#475, in versions 3.0 and 5.0 and the obsolete 2.1 and 4.1, not released yet) a Filter value
 //              outside the filter list (a corrupt project, a buggy host) fails the render with the error
 //              "Unknown filter" (it left the output unwritten, supportext#306)
+//              (#467, in version 3.0, not released yet) the sample position is computed in single precision
+//              (IDistort: U divided by the pixel aspect ratio in a float); without a blur, where the map
+//              magnifies, the filters other than Impulse interpolate at the nearest 1/64 pixel at the render
+//              scale (a tie to the even multiple), and where it minifies, their kernel is stretched over the
+//              footprint with the Blur Channel's quantized argument (it was the exact position and kernel);
+//              Box is the Cubic filter (it was bilinear, and the mean over the footprint); Impulse, with or
+//              without a blur, takes the pixel that contains the position plus 0.01 pixel. This matches the
+//              tests/nuke reference renders (the old renders differed by up to 0.0014 on ramps, about 0.03
+//              where the map minified, and took the other pixel near edges).
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 1 // the minor version of the obsolete version 2 (IDistort and STMap)
@@ -216,8 +229,9 @@ constexpr int kPluginVersionUVSquarePixels = 3;
 //              parameters of the Nuke model (anamorphic lens), with defaults that keep the output.
 //              Undistort is transparent black where the model has no inverse. Where the model (or an
 //              upstream transform) minifies, the source footprint of the output pixel comes from the
-//              model, and the filter's kernel is stretched over it (the separable kernel of IDistort and
-//              STMap 3, with no blur; Box: the mean over the footprint; Impulse: still a point sample).
+//              model, and the filter's kernel is stretched over it (a separable kernel, evaluated exactly,
+//              where IDistort and STMap 3 without a blur quantize its argument; Box: the mean over the
+//              footprint; Impulse: still a point sample).
 #define kPluginVersionLensDistortionMajor 5 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionLensDistortionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionLensDistortionMinorV4 1 // the minor version of the obsolete versions 2, 3 and 4
@@ -907,6 +921,7 @@ protected:
     double _uOffset;
     double _vOffset;
     double _uScale;
+    double _uPar; // U is divided by it: the source PAR in IDistort 3 (U in square pixels), else 1
     double _vScale;
     WrapEnum _uWrap;
     WrapEnum _vWrap;
@@ -941,6 +956,7 @@ public:
         , _uOffset(0.)
         , _vOffset(0.)
         , _uScale(1.)
+        , _uPar(1.)
         , _vScale(1.)
         , _uWrap(eWrapClamp)
         , _vWrap(eWrapClamp)
@@ -983,6 +999,7 @@ public:
                    double uOffset,
                    double vOffset,
                    double uScale,
+                   double uPar,
                    double vScale,
                    WrapEnum uWrap,
                    WrapEnum vWrap,
@@ -1009,6 +1026,7 @@ public:
         _uOffset = uOffset;
         _vOffset = vOffset;
         _uScale = uScale;
+        _uPar = uPar;
         _vScale = vScale;
         _uWrap = uWrap;
         _vWrap = vWrap;
@@ -1032,8 +1050,32 @@ constexpr int kSeparableBlurMaxTaps = 64;
 // the separable blur's kernel scale (1/width) is rounded to a multiple of 1/kSeparableBlurScaleSteps
 constexpr double kSeparableBlurScaleSteps = 64.;
 // sample positions beyond this many pixels from the origin are outside any image (and the int conversions
-// below must not overflow)
+// below must not overflow); also the range of roundToSubpixel()
 constexpr double kSeparableBlurMaxPosition = 1e9;
+// IDistort and STMap 3 without a blur: the kernel filters sample on a grid of 1/kSubpixelSteps pixel (at the
+// render scale), the same steps as the separable blur's kernel scale
+constexpr double kSubpixelSteps = kSeparableBlurScaleSteps;
+// IDistort and STMap 3: Impulse takes the pixel that contains the sample position plus this many pixels,
+// along x and y
+constexpr double kNearestPixelOffset = 0.01;
+
+// IDistort and STMap 3 without a blur: a sample position (in pixels at the render scale) rounded to the
+// nearest 1/kSubpixelSteps pixel, a tie to the even multiple, which matches the tests/nuke reference renders
+// (#467). Far outside (or NaN): unchanged.
+static double
+roundToSubpixel(double v)
+{
+    if ( !(std::abs(v) < kSeparableBlurMaxPosition) ) {
+        return v;
+    }
+    const double t = v * kSubpixelSteps; // exact (a power of 2)
+    double r = std::floor(t + 0.5); // exact: |t| < 2^52
+    if ( (r - t == 0.5) && (std::fmod(r, 2.) != 0.) ) {
+        r -= 1.; // a tie: to the even multiple
+    }
+
+    return r / kSubpixelSteps;
+}
 
 // the radius of a filter's kernel, at scale 1
 static double
@@ -1651,6 +1693,14 @@ separableKernelWidth(double own,
     return (std::min)( (std::max)( 1., std::hypot(own, shear) ), maxWidth );
 }
 
+// true if the separable kernel of width w >= 1 (in pixels) is one pixel wide once its scale is rounded
+// (separableWeights: 1/w rounded to m/64, so for w <= 64/63.5)
+static bool
+separableWidthIsOnePixel(double w)
+{
+    return std::round(kSeparableBlurScaleSteps / w) >= kSeparableBlurScaleSteps;
+}
+
 // The kernel widths of the separable blur, in source pixels, for the footprint J and the blur (bx, by) in
 // source pixels, each in [1, maxWidth]. The blur lengthens the footprint along its own axes: the blurred
 // footprint B is J with |B.xx| = |J.xx| + bx and |B.yy| = |J.yy| + by. The axis whose row of B is longer
@@ -2098,9 +2148,9 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
                         vy = (v_yn - v_yp) / 2.;
                     }
                 }
-                u = (u - _uOffset) * _uScale;
-                ux *= _uScale;
-                uy *= _uScale;
+                u = (u - _uOffset) * _uScale; // IDistort 3: in square pixels, divided by _uPar below
+                ux *= _uScale / _uPar;
+                uy *= _uScale / _uPar;
                 v = (v - _vOffset) * _vScale;
                 vx *= _vScale;
                 vy *= _vScale;
@@ -2109,8 +2159,19 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
                         // wrap u and v
                         u = wrap(u, _uWrap);
                         v = wrap(v, _vWrap);
-                        sx = srcx1 + u * (srcx2 - srcx1);
-                        sy = srcy1 + v * (srcy2 - srcy1);         // 0,0 corresponds to the lower left corner of the first pixel
+                        if (_uvBehaviour == eUVBehaviourV3) {
+                            // version 3: in single precision; with the 1/64-pixel rounding below, this decides
+                            // the ties as in the tests/nuke reference renders. Each product is stored in a
+                            // volatile float, so that no compiler fuses it with the sum (an FMA rounds once,
+                            // which could move a tie, and depends on the platform and the compiler).
+                            const volatile float px = static_cast<float>(u) * static_cast<float>(srcx2 - srcx1);
+                            const volatile float py = static_cast<float>(v) * static_cast<float>(srcy2 - srcy1);
+                            sx = static_cast<float>(srcx1) + px;
+                            sy = static_cast<float>(srcy1) + py;
+                        } else {
+                            sx = srcx1 + u * (srcx2 - srcx1);
+                            sy = srcy1 + v * (srcy2 - srcy1);         // 0,0 corresponds to the lower left corner of the first pixel
+                        }
                         // scale gradients by (srcx2 - srcx1)
                         if (filter != eFilterImpulse) {
                             sxx = ux * (srcx2 - srcx1);
@@ -2122,8 +2183,16 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
                     case eDistortionPluginIDistort:
                         // 0,0 corresponds to the lower left corner of the first pixel, so we have to add 0.5
                         // (x,y) = (0,0) and (u,v) = (0,0) means to pick color at (0.5,0.5)
-                        sx = x + u + 0.5;
-                        sy = y + v + 0.5;
+                        if (_uvBehaviour == eUVBehaviourV3) {
+                            // version 3: in single precision, U divided by the PAR in a float (no product, so
+                            // no FMA); with the 1/64-pixel rounding below, this decides the ties as in the
+                            // tests/nuke reference renders
+                            sx = static_cast<float>(x + 0.5) + static_cast<float>(u) / static_cast<float>(_uPar);
+                            sy = static_cast<float>(y + 0.5) + static_cast<float>(v);
+                        } else {
+                            sx = x + u + 0.5;
+                            sy = y + v + 0.5;
+                        }
                         if (filter != eFilterImpulse) {
                             sxx = 1 + ux;
                             sxy = uy;
@@ -2235,6 +2304,25 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
                 wy = separableKernelWidth(F.yy, F.yx, maxWidth);
             }
             const bool stretched = (modelFootprint || uvFootprint) && !separableBlur && ( (wx > 1.) || (wy > 1.) ) && _srcImg;
+            // IDistort and STMap 3 without a blur, with a kernel filter or Box (#467): the map magnifies when the
+            // kernel widths are one pixel once rounded as the separable kernel rounds them (a footprint up to
+            // 64/63.5 pixels wide, e.g. 1.0000001 from the float rounding of an identity map). Where it
+            // magnifies, the filter interpolates at the nearest 1/64 pixel; where it minifies, the filter's
+            // kernel is stretched over the footprint with a quantized argument, as the Blur Channel's. Box is
+            // the Cubic filter in both. This matches the tests/nuke reference renders.
+            const bool uvMagnified = uvFootprint && separableWidthIsOnePixel(wx) && separableWidthIsOnePixel(wy);
+            const bool uvMinified = uvFootprint && !uvMagnified;
+            const FilterEnum uvFilter = (filter == eFilterBox) ? eFilterCubic : filter;
+            if (uvMagnified) {
+                sx = roundToSubpixel(sx);
+                sy = roundToSubpixel(sy);
+            } else if ( v3 && uvPlugin && (filter == eFilterImpulse) ) {
+                // Impulse takes the pixel that contains the position plus kNearestPixelOffset, which matches
+                // the tests/nuke reference renders (#467): a sample less than 0.01 pixel before a pixel edge
+                // takes the next pixel
+                sx += kNearestPixelOffset;
+                sy += kNearestPixelOffset;
+            }
             if ( (_uvBehaviour == eUVBehaviourV3) && _unpremultUV && (a == 0.) && uvPlugin ) {
                 // premultiplied UV with a zero alpha: no UV (version 2 multiplies by the alpha, which also
                 // gives transparent black)
@@ -2253,13 +2341,27 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
             } else {
                 if (filter == eFilterImpulse) {
                     ofxsFilterInterpolate2D<PIX, nComponents, filter, clamp>(sx, sy, _srcImg, _blackOutside, tmpPix);
+                } else if (uvMagnified) {
+                    if (filter == eFilterBox) {
+                        // Box: the Cubic filter (no negative weights: no clamp); it was the area of one pixel,
+                        // a bilinear interpolation
+                        ofxsFilterInterpolate2D<PIX, nComponents, eFilterCubic, false>(sx, sy, _srcImg, _blackOutside, tmpPix);
+                    } else {
+                        ofxsFilterInterpolate2D<PIX, nComponents, filter, clamp>(sx, sy, _srcImg, _blackOutside, tmpPix);
+                    }
+                } else if (uvMinified) {
+                    // the separable kernel with a quantized argument (Box: Cubic's; it was the mean over the
+                    // footprint). With a clamping filter, it clamps to the range of all its taps.
+                    separableBlurSample<PIX, nComponents, clamp>(_srcImg, _sat, _blackOutside, uvFilter, sx, sy,
+                                                                 wx, wy, true, blurWeightsX, blurWeightsY, tmpPix);
                 } else if ( boxBlur || (stretched && (filter == eFilterBox)) ) {
                     boxBlurSample<PIX, nComponents>(_sat, _blackOutside, sx, sy, boxBlur ? J : F, tmpPix);
                 } else if (separableBlur || stretched) {
                     // with a clamping filter, the separable kernel clamps to the range of all its taps (the
                     // ordinary interpolation: of its neighbours), so the output may change slightly where
                     // the footprint becomes wider than one pixel
-                    // (the Blur Channel's kernel is quantized, the footprint's is evaluated exactly)
+                    // (the Blur Channel's kernel is quantized, LensDistortion 5's footprint is evaluated
+                    // exactly)
                     separableBlurSample<PIX, nComponents, clamp>(_srcImg, _sat, _blackOutside, filter, sx, sy,
                                                                  wx, wy, separableBlur, blurWeightsX, blurWeightsY,
                                                                  tmpPix);
@@ -3670,6 +3772,7 @@ DistortionPlugin::setupAndProcess(DistortionProcessorBase &processor,
         srcPar = 1.;
     }
     double uScale = 1., vScale = 1.;
+    double uPar = 1.;
     double uOffset = 0., vOffset = 0.;
     WrapEnum uWrap = eWrapClamp;
     WrapEnum vWrap = eWrapClamp;
@@ -3730,9 +3833,9 @@ DistortionPlugin::setupAndProcess(DistortionProcessorBase &processor,
         uScale *= args.renderScale.x;
         vScale *= args.renderScale.y;
         if (uvBehaviour == eUVBehaviourV3) {
-            // U is in square pixels (as tall as a pixel): divide by the pixel aspect ratio to get pixels
+            // U is in square pixels (as tall as a pixel): divided by the pixel aspect ratio to get pixels
             // along x (version 2 takes U in pixels along x)
-            uScale /= srcPar;
+            uPar = srcPar;
         }
     }
     OfxRectD format = {0, 0, 1, 1};
@@ -3784,7 +3887,7 @@ DistortionPlugin::setupAndProcess(DistortionProcessorBase &processor,
                         blurScaleY,
                         maxBlur,
                         uOffset, vOffset,
-                        uScale, vScale,
+                        uScale, uPar, vScale,
                         uWrap, vWrap,
                         args.renderScale,
                         distortionModel.get(),
