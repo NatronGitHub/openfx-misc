@@ -206,8 +206,8 @@ of truth:
   `pocketfft_hdronly.h` from the `CImg` directory.
 - `CImg/patches/pocketfft-*.sh` are copies of openfx-gmic's
   `patches/pocketfft-*.sh` too, applied to `pocketfft_hdronly.h` in the order of
-  its `POCKETFFT_PATCHES`, at each configure, on a copy of the downloaded header
-  (cached unpatched as `CImg/pocketfft_hdronly.h.orig`).
+  its `POCKETFFT_PATCHES`, at each configure, on a copy of the downloaded header. Our
+  `CIMG_PATCHES` and `POCKETFFT_PATCHES` lists are in `CImg/CImgVersion.mk`.
 
 To check that they still match openfx-gmic's master, run
 `.github/tools/check-cimg-patches.sh [REF]` from the top of the source tree
@@ -218,9 +218,9 @@ To check that they still match openfx-gmic's master, run
 compares them with `CImg/CImgVersion.mk`. If they
 differ, update the version and the patches together, in one pull request.
 openfx-gmic may have no patch scripts left: the check accepts that only when
-its `CIMG_PATCHES` and `POCKETFFT_PATCHES` are both empty. The
-default FFT is pocketfft; `pow2` is the fallback, and `fftw3` is opt-in and GPL
-only.
+its `CIMG_PATCHES` and `POCKETFFT_PATCHES` are both empty. The `FFT` choices
+(pocketfft by default) and the offline configure are in README.md,
+[CImg.h and FFT](README.md#cimgh-and-fft).
 
 ## Tests
 

@@ -63,6 +63,20 @@ software may notice them (#318).
 - Unpremult UV (IDistort, STMap): the U, V and Blur Channel values are divided by the Alpha from UV
   (where it is not zero), as the option's description says, and a zero UV alpha gives transparent
   black (#352, #470). Source: Distortion.cpp.
+- Premult and Unpremult on an image without alpha: their Source supports only RGBA, so a host that
+  has RGB images converts an RGB input ("it must map the clip to RGBA in a manner that is transparent
+  to the plugin", OFX, Clip Preferences,
+  https://openfx.readthedocs.io/en/main/Reference/ofxClipPreferences.html). The conversion itself is
+  not specified, but an opaque image has "the alpha component in all pixels ... set to the white
+  point" (kOfxImageOpaque, OFX, Image Clips,
+  https://openfx.readthedocs.io/en/main/Reference/ofxImageClip.html), and hostDemo and Natron add an
+  alpha of 1 (Natron adds 0 for the inputs of Roto and RotoPaint), so Premult and Unpremult pass the
+  RGB values through unchanged. On a host that has only RGBA images, the input is already RGBA, with
+  the alpha that the host gives it. The tests/nuke reference gives black for Premult instead, as if
+  the alpha were 0 (tests/nuke DOCUMENTED case "Premult, RGB input"; #474, #486). Source:
+  Premult.cpp; hostDemo (openfx HostSupport/examples/hostDemoClipInstance.cpp, "RGB is opaque");
+  Natron RB-2.6 (Engine/ImageConvert.cpp, the RGB to RGBA conversion, and Engine/NodeMain.cpp, the
+  alpha 0 of Roto and RotoPaint).
 - LensDistortion, Undistort where the model has no inverse: with extreme parameters (beyond a fold
   of the model, e.g. a strong K2, or a Twist with an anamorphic Scale), no source position maps to
   some output pixels, and LensDistortion 5 gives transparent black there (u = v = 0 and a
@@ -879,7 +893,15 @@ src/upstream-notes/ofx.md:
 - (unconfirmed) kOfxPluginPropParamPageOrder is unknown, so the Support library's
   setPageParamOrder() threw (NatronGitHub/openfx#351 makes it non-throwing).
 - (unconfirmed) an Alpha-only output requested in getClipPreferences is ignored: the output stays
-  RGBA.
+  RGBA (its notes say that Flame "forces an RGBA output", whose alpha is the node's matte output).
+  Neither Autodesk's public documentation nor the Logik forum (forum.logik.tv) says more (searched
+  2026-12-02). Premult and Unpremult never request Alpha (RGBA only), so they are not affected.
+  Merge requests an Alpha Output only in the general context, when the host reports all its
+  connected inputs as Alpha; in the filter context, it requests Alpha for its A inputs when the
+  Source is Alpha. A host that delivers Alpha images but keeps the Output RGBA makes the render fail
+  with kOfxStatErrImageFormat (each input's components must equal the Output's). Merge renders when
+  the images it gets have the Output's components, for example on a host whose images are always
+  RGBA. Source: Premult.cpp, Merge.cpp (getClipPreferences, setupAndProcess); #487.
 
 * FilmLight Baselight
 

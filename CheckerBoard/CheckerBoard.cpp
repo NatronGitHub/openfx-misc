@@ -659,10 +659,6 @@ CheckerBoardPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor
 
     generatorDescribeInContext(page, desc, *dstClip, eGeneratorExtentDefault, ePixelComponentRGBA, true,  context);
 
-#define kParamSize "boxsize"
-#define kParamSizeLabel "Size"
-#define kParamSizerHint "Size of the checkerboard boxes in pixels."
-
     // boxSize
     {
         Double2DParamDescriptor* param = desc.defineDouble2DParam(kParamBoxSize);
