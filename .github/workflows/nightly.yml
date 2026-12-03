@@ -29,10 +29,24 @@ name: Weekly extra builds
 # Frugal CI: runs weekly and on demand, and jobs time out.
 # The file and artifact names keep "nightly" so that existing links (README, issues) keep working.
 #
-# Pinned or rolling (the weekly rules of https://github.com/NatronGitHub/Natron/issues/2156): only a
-# fully pinned job (a pinned container or SDK, and pinned sources) may skip a build whose build key
-# is unchanged. No job here is: each installs a toolchain or packages at run time (or builds
-# nothing), so it always runs. Each job says why in its "Rolling:" comment.
+# The weekly rules (https://github.com/NatronGitHub/Natron/issues/2156), with Natron's reusable
+# workflows weekly_key.yml and weekly_release.yml, pinned to one Natron commit (the four lines marked
+# NATRON_CI, updated together):
+# - Build key: the key job computes it on every run from key_inputs' lines (this commit, and the
+#   openfx and SupportExt submodules; no SDK and no OSMesa here), shows it in the run
+#   summary and records it as the weekly-key artifact. With the published packages, each build
+#   also gets its <PREFIX><id>-build-key.txt and -build-inputs.txt on natron_testing.
+# - Pinned or rolling: only a fully pinned job (a pinned container or SDK, and pinned sources) may
+#   skip a scheduled run whose build key is unchanged. No job here is fully pinned: each installs a
+#   toolchain or packages at run time (or builds nothing), so every job runs every week, and the
+#   key's "unchanged" output is not used. Each job says why in its "Rolling:" comment.
+# - Weekly packages: the Windows MSVC downloads (x64 and Arm64X), with their test results, are
+#   published as dated assets of the natron_testing release, openfx-misc-master-<platform>-<YYYYMMDD>-
+#   <commit>[-<name>].zip and -tests.txt (.github/tools/weekly-packages.sh), by the publish job, only
+#   on master (scheduled and manual runs of this repository) and only when the jobs that build and
+#   test them pass. Retention: the dated assets older than 30 days are deleted, except the two latest
+#   builds of each platform. The stable-name assets of natron_testing (natron-testing.yml) are never
+#   deleted by it.
 on:
   schedule:
     - cron: '17 3 * * 6' # every Saturday at 03:17 UTC (plug-ins; Natron runs on Sunday)
@@ -88,6 +102,48 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/tools/check-cimg-patches.sh master
+
+  # The inputs of the build key (the weekly rules, above): NAME=VALUE lines, and whether this run
+  # publishes the weekly packages (the NATRON_TESTING condition, for the publish job's "if", which
+  # can't read env).
+  # Rolling: no build
+  key_inputs:
+    name: Build key inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      lines: ${{ steps.inputs.outputs.lines }}
+      publish: ${{ steps.inputs.outputs.publish }}
+    steps:
+      - name: Checkout branch
+        # (no submodules: their commits are in the tree)
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Key inputs
+        id: inputs
+        run: |
+          # (self covers every file of this commit, nightly.yml and the tools included)
+          { echo "self=$GITHUB_SHA"
+            git ls-tree HEAD | awk '$2 == "commit" {print "submodule." $4 "=" $3}'; } > key-inputs.txt
+          cat key-inputs.txt
+          grep -qx 'submodule\.openfx=[0-9a-f]*' key-inputs.txt && grep -qx 'submodule\.SupportExt=[0-9a-f]*' key-inputs.txt
+          { echo "lines<<EOF_INPUTS"; cat key-inputs.txt; echo "EOF_INPUTS"
+            echo "publish=$NATRON_TESTING"; } >> "$GITHUB_OUTPUT"
+
+  # The build key, recorded on every run (the weekly-key artifact): Natron's weekly_key.yml, pinned
+  # (the same commit in "uses:" and script_ref, and in the publish job: NATRON_CI). PREFIXes: the
+  # dated weekly packages of the publish job.
+  # Rolling: no build
+  key:
+    name: Build key
+    needs: key_inputs
+    uses: NatronGitHub/Natron/.github/workflows/weekly_key.yml@242c0d6b6e29166df866e9816bc53448f127f445 # NATRON_CI
+    with:
+      script_ref: 242c0d6b6e29166df866e9816bc53448f127f445 # NATRON_CI
+      tag: natron_testing
+      pattern: openfx-misc-master-windows-x86_64-msvc- openfx-misc-master-windows-arm64x-msvc-
+      key_inputs: ${{ needs.key_inputs.outputs.lines }}
 
   # Rolling: MacPorts (setup-macports) and the runner's Xcode
   macos:
@@ -364,7 +420,9 @@ jobs:
   # so a failed week still leaves downloads). On master (scheduled and manual runs), they also make
   # Natron's testing bundles of Windows MSVC (README.md's "Natron's testing bundles"), uploaded once
   # their tests have passed as openfx-misc-build-windows_msvc_<arch>-testing (kept 7 days),
-  # which natron-testing.yml publishes on the natron_testing release.
+  # which natron-testing.yml publishes on the natron_testing release, and the weekly packages
+  # (pkg-<platform>: the downloads, with their test results, under dated names), which the publish
+  # job below puts on the natron_testing release.
   # Rolling: the runner's MSVC (windows-2025), and its vcpkg's expat (x64, for hostDemo)
   windows_msvc:
     name: Windows MSVC ${{ matrix.arch }}
@@ -408,9 +466,11 @@ jobs:
         if: matrix.arch == 'x64'
         run: |
           cl -nologo -EHsc -W3 -Iopenfx/include .github/tools/ofxload.cpp -Fe:ofxload.exe
-          OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install
-          OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install-denoisesharpen
-          OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install-noop
+          # (test-results/: the test results published with the weekly packages)
+          mkdir -p test-results
+          { OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install
+            OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install-denoisesharpen
+            OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install-noop; } 2>&1 | tee test-results/loadtest.txt
       - name: Time limit check (a native program killed by run_with_timeout)
         # as ci.yml's UCRT64 job, in Git for Windows' bash (#508): lib.sh's run_with_timeout, the
         # per-render time limit of smoketest.sh, must stop a native program and its children
@@ -444,7 +504,8 @@ jobs:
           chmod +x "$shim/python3"
           export PATH="$shim:$PATH"
           python3 --version
-          HOSTDEMO=msvc/hostdemo/bin/hostDemo.exe OFXLOAD=ofxload.exe .github/tools/smoketest.sh msvc/install
+          HOSTDEMO=msvc/hostdemo/bin/hostDemo.exe OFXLOAD=ofxload.exe .github/tools/smoketest.sh msvc/install 2>&1 |
+              tee test-results/smoketest.txt
       - name: Upload hostDemo (x64, for the smoke test of the Arm64X bundles)
         # windows_msvc_arm runs this x64 hostDemo, emulated on Windows on Arm, where it loads the
         # Arm64EC code of the Arm64X binaries (Contents/Win-arm64ec), as an x64 host does there
@@ -499,6 +560,23 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           compression-level: 0 # (zip files)
+      - name: Weekly packages (x64)
+        # the downloads above, with their test results, under the dated names that the publish job
+        # puts on the natron_testing release (.github/tools/weekly-packages.sh); x64 only: the
+        # Arm64X ones are tested and staged by windows_msvc_arm
+        if: env.NATRON_TESTING == 'true' && matrix.arch == 'x64'
+        run: .github/tools/weekly-packages.sh ${{ matrix.platform }} dist weekly test-results/loadtest.txt test-results/smoketest.txt
+      - name: Upload the weekly packages (x64)
+        if: env.NATRON_TESTING == 'true' && matrix.arch == 'x64'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: pkg-${{ matrix.platform }}
+          path: weekly
+          if-no-files-found: error
+          # 4 days: a job that got no runner is rerun for up to 3 days, and a rerun of
+          # windows_msvc_arm and publish must still find it
+          retention-days: 4
+          compression-level: 0
 
   # The Windows on Arm load test of the arm64x downloads (windows_msvc), on windows-11-arm: each
   # download (the full set, Shadertoy, DenoiseSharpen, NoOp) is loaded by an ARM64 ofxload from
@@ -547,16 +625,20 @@ jobs:
           for e in arm64 arm64ec; do
             echo "ofxload-$e.exe: $(dumpbin -nologo -headers ofxload-$e.exe | tr -d '\r' | grep -m1 ' machine (' | sed 's/^ *//')"
           done
-          status=0
-          # (and Natron's testing bundles, when they are made: NatronTesting)
-          for d in unpacked/*/ ${NATRON_TESTING_DIR:-}; do
-            for t in arm64:Win-arm64 arm64:Win-arm64ec arm64ec:Win-arm64ec; do
-              echo "::group::$d: ofxload-${t%%:*}.exe, ${t##*:}"
-              OFXLOAD=./ofxload-${t%%:*}.exe LOADTEST_ARCHDIR=${t##*:} .github/tools/loadtest.sh "$d" || status=1
-              echo "::endgroup::"
+          # (test-results/: the test results published with the weekly packages)
+          mkdir -p test-results
+          {
+            status=0
+            # (and Natron's testing bundles, when they are made: NatronTesting)
+            for d in unpacked/*/ ${NATRON_TESTING_DIR:-}; do
+              for t in arm64:Win-arm64 arm64:Win-arm64ec arm64ec:Win-arm64ec; do
+                echo "::group::$d: ofxload-${t%%:*}.exe, ${t##*:}"
+                OFXLOAD=./ofxload-${t%%:*}.exe LOADTEST_ARCHDIR=${t##*:} .github/tools/loadtest.sh "$d" || status=1
+                echo "::endgroup::"
+              done
             done
-          done
-          exit $status
+            exit $status
+          } 2>&1 | tee test-results/loadtest.txt
       - name: Download hostDemo (x64)
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -584,7 +666,8 @@ jobs:
           python3 --version
           full=(unpacked/openfx-misc-[0-9]*-windows-arm64x-msvc)
           [ ${#full[@]} = 1 ] && [ -d "${full[0]}" ] || { echo "::error::no single full set in unpacked/: ${full[*]}"; exit 1; }
-          HOSTDEMO=hostdemo/hostDemo.exe OFXLOAD=ofxload-arm64.exe .github/tools/smoketest.sh --quick "${full[0]}"
+          HOSTDEMO=hostdemo/hostDemo.exe OFXLOAD=ofxload-arm64.exe .github/tools/smoketest.sh --quick "${full[0]}" 2>&1 |
+              tee test-results/smoketest.txt
       - name: Upload Natron's testing bundles (Arm64X)
         # after their load and smoke tests above
         if: env.NATRON_TESTING == 'true'
@@ -595,3 +678,40 @@ jobs:
           path: NatronTesting
           if-no-files-found: error
           retention-days: 7
+      - name: Weekly packages (Arm64X)
+        # as windows_msvc's x64 ones, after the load and smoke tests above
+        if: env.NATRON_TESTING == 'true'
+        run: .github/tools/weekly-packages.sh windows-arm64x-msvc dist weekly test-results/loadtest.txt test-results/smoketest.txt
+      - name: Upload the weekly packages (Arm64X)
+        if: env.NATRON_TESTING == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: pkg-windows-arm64x-msvc
+          path: weekly
+          if-no-files-found: error
+          # 4 days: a job that got no runner is rerun for up to 3 days, and a rerun of
+          # windows_msvc_arm and publish must still find it
+          retention-days: 4
+          compression-level: 0
+
+  # The weekly packages (the weekly rules, above): the pkg-* artifacts of windows_msvc (x64) and
+  # windows_msvc_arm (Arm64X), uploaded only after their tests, become dated assets of the
+  # natron_testing release, with the build key of each build; then the dated builds of each PREFIX
+  # older than 30 days are deleted, except the two latest. Natron's weekly_release.yml, pinned
+  # (NATRON_CI, as the key job). Only on master (scheduled and manual runs of this repository), and
+  # only when every job in "needs" passed: a failed build or test publishes nothing, and the last
+  # published builds stay.
+  # Rolling: no build (publishes the artifacts of this run)
+  publish:
+    name: Publish the weekly packages
+    needs: [key_inputs, key, windows_msvc, windows_msvc_arm]
+    if: needs.key_inputs.outputs.publish == 'true'
+    permissions:
+      contents: write # the natron_testing release and its assets
+    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@242c0d6b6e29166df866e9816bc53448f127f445 # NATRON_CI
+    with:
+      script_ref: 242c0d6b6e29166df866e9816bc53448f127f445 # NATRON_CI
+      tag: natron_testing
+      pattern: openfx-misc-master-windows-x86_64-msvc- openfx-misc-master-windows-arm64x-msvc-
+      key_inputs: ${{ needs.key.outputs.inputs }}
+      artifacts: pkg-*

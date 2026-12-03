@@ -107,7 +107,13 @@ as `Natron-2.5.0`) and for builds that a maintainer starts by hand:
    (Windows on Arm: Arm64X binaries in `Contents/Win-arm64ec`, for Arm64EC hosts, and ARM64
    ones in `Contents/Win-arm64`, for native ARM64 hosts). Each holds the zip files of a
    release: the full set (with an OpenGL-only Shadertoy), Shadertoy, DenoiseSharpen and NoOp
-   alone.
+   alone. The builds of master that passed their tests are also assets of the
+   [`natron_testing`](https://github.com/NatronGitHub/openfx-misc/releases/tag/natron_testing)
+   release, which needs no login: `openfx-misc-master-<platform>-<date>-<commit>.zip` (the full
+   set), with `-Shadertoy-OpenGL.zip`, `-DenoiseSharpen.zip`, `-NoOp.zip`, `-symbols.zip` (the
+   debug symbols) and `-tests.txt` (the test results), for `windows-x86_64-msvc` and
+   `windows-arm64x-msvc`. They are deleted after 30 days, but the two latest builds of each
+   platform are always kept.
 
    Artifacts are deleted by GitHub after 90 days. If there is none, you can
    [compile the plugins](#installation) yourself (CMake's
