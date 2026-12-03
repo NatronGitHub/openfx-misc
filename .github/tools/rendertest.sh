@@ -200,6 +200,8 @@ pfm("convsrc.pfm", 720, 576, lambda x, y, c: ((x * 7919 + y * 104729 + c * 4099)
 pfm("convk.pfm", 7, 5, lambda x, y, c: 1. + ((x * 3 + y * 5 + c * 7) % 11))
 # vramp.pfm: a 720x576 PF vertical ramp, (y + 0.5) / 576 at row y (for the Y axis of GodRays scale 0)
 pfm("vramp.pfm", 720, 576, lambda x, y, c: (y + 0.5) / 576.)
+# vramp32.pfm: a 32x32 PF vertical ramp, (y + 0.5) / 32 at row y (the quarter turns at PAR 16/15, #492)
+pfm("vramp32.pfm", 32, 32, lambda x, y, c: (y + 0.5) / 32.)
 # impulse.pfm: a 64x48 PF, black except a white pixel at (32,24) (for the "max" check of a blur);
 # delta.pfm: a 1x1 PF kernel (for the "conv" check of an output that must be its input)
 pfm("impulse.pfm", 64, 48, lambda x, y, c: 1. if (x, y) == (32, 24) else 0.)
@@ -1277,15 +1279,23 @@ tests=(
     #   sample falls on a pixel corner (the source x is 1798 - 4 x), with the same parity, 0. Before the
     #   exact quarter turns, the rounding of the translation gave a mix of 0 and 1 (mean 0.975) (#473);
     # - Impulse, rotation by 90 about the frame centre: the bounds are the exact ones (the RoD x edges,
-    #   94.9333 and 673.0667, are not ties) and the output is the rotated checker. With PAR 1.0667, some
-    #   samples fall exactly on a source pixel edge, where the tests/nuke reference takes the other pixel
-    #   (#492): the mean pins our choice, so update it when #492 is fixed.
+    #   94.9333 and 673.0667, are not ties) and the output is the rotated checker (no sample of this
+    #   one falls on a source pixel edge: #492 doesn't change it);
+    # - Impulse, rotation by 90 about the centre of a 32x32 image at PAR 16/15 (16 * 16/15, 16), as in
+    #   tests/nuke: output columns 8 and 23 sample source rows 24 and 8 exactly on their bottom edge.
+    #   The double rounding of the PAR put these positions just below the edge (23.999999999999996),
+    #   and Impulse took rows 23 and 7 (0.734375 and 0.234375), unlike the tests/nuke reference; a
+    #   position within 1e-9 pixel of an edge is now on it (SupportExt #334, #492).
     # Card3D builds its own rotations (Rotate, and the camera's Window Roll) with the same exact sine
     # and cosine (#473); with its defaults, it renders these as Transform does.
     "Transform rotate 180 scale 0.25 impulse checker|net.sf.openfx.TransformPlugin|filter|float|range=0,0||-i Source=checker:1 rotate=180 scale=0.25,0.25 center=0,0 filter=Impulse --frames 0 --window -100,-100,-60,-60"
     "Transform rotate 270 box checker|net.sf.openfx.TransformPlugin|filter|float|tol=2e-6+mean=0.4972376,0.4972376,0.4972376,0.4972376||-i Source=checker:1 rotate=270 center=360.5,288 filter=Box --frames 0"
     "Transform rotate 180 scale 0.25 centred impulse checker|net.sf.openfx.TransformPlugin|filter|float|range=0,0+bounds=269,215,451,361||-i Source=checker:1 rotate=180 scale=0.25,0.25 filter=Impulse --frames 0"
     "Transform rotate 90 centred impulse checker|net.sf.openfx.TransformPlugin|filter|float|bounds=89,0,631,576+tol=1e-6+mean=0.4981550,0.4981550,0.4981550,0.4981550||-i Source=checker:1 rotate=90 filter=Impulse --frames 0"
+    "Transform rotate 90 PAR tie impulse column 8|net.sf.openfx.TransformPlugin|filter|float|tol=1e-6+mean=0.765625,0.765625,0.765625,1||-i Source=file:vramp32.pfm rotate=90 center=17.066666666666666,16 filter=Impulse --frames 0 --window 8,4,9,28"
+    "Transform rotate 90 PAR tie impulse column 23|net.sf.openfx.TransformPlugin|filter|float|tol=1e-6+mean=0.265625,0.265625,0.265625,1||-i Source=file:vramp32.pfm rotate=90 center=17.066666666666666,16 filter=Impulse --frames 0 --window 23,4,24,28"
+    "Card3D rotate 90 PAR tie impulse column 8|net.sf.openfx.Card3D|filter|float|tol=1e-6+mean=0.765625,0.765625,0.765625,1||-i Source=file:vramp32.pfm format=Size size=34.13333333333333,32 cardRotate=0,0,90 filter=Impulse --frames 0 --window 8,4,9,28"
+    "Card3D rotate 90 PAR tie impulse column 23|net.sf.openfx.Card3D|filter|float|tol=1e-6+mean=0.265625,0.265625,0.265625,1||-i Source=file:vramp32.pfm format=Size size=34.13333333333333,32 cardRotate=0,0,90 filter=Impulse --frames 0 --window 23,4,24,28"
     "Card3D rotate 180 scale 0.25 impulse checker|net.sf.openfx.Card3D|filter|float|range=0,0+bounds=269,215,451,361||-i Source=checker:1 cardRotate=0,0,180 cardUniformScale=0.25 filter=Impulse --frames 0"
     "Card3D rotate 90 impulse checker|net.sf.openfx.Card3D|filter|float|bounds=89,0,631,576+tol=1e-6+mean=0.4981550,0.4981550,0.4981550,0.4981550||-i Source=checker:1 cardRotate=0,0,90 filter=Impulse --frames 0"
     # Regression (SupportExt #257, fixed in #261): a transform that can't be computed renders black:
