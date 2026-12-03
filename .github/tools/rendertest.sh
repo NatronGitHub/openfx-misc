@@ -2432,6 +2432,9 @@ tests=(
     # Fringe) and TransformMasked (the whole transform: 0.74 of the project is covered, see "mix 0.5" above)
     "Dissolve fringe mask 0.5|net.sf.openfx.DissolvePlugin|general|*|mean=0.5,0.5,0.5,1||-i 0=solid:0,0,0,1 -i 1=solid:1,1,1,1 -i Mask=solid:0.5,0.5,0.5,0.5 which=0.5 maskFringe=1 --frames 0"
     "TransformMasked fringe mask 0.5|net.sf.openfx.TransformMaskedPlugin|general|*|mean=0.740,0.740,0.740,0.740+tol=0.005||-i Source=solid:1,1,1,1 -i Mask=solid:0.5,0.5,0.5,0.5 translate=200,0 maskFringe=1 --frames 0"
+    # #271: the (un)premult Invert divides by 1 - alpha (0.4 here) and re-multiplies by it: the square root
+    # (gamma 2) of 0.4, 0.1, 0.9, times 0.4
+    "Grade invert (un)premult gamma 2|net.sf.openfx.GradePlugin|filter|float|mean=0.252982,0.126491,0.379473,0.6+tol=0.0001||-i Source=solid:0.16,0.04,0.36,0.6 -i Mask=none gamma=2,2,2,2 premult=1 premultInvert=1"
 )
 # Tiles against the full render (https://github.com/NatronGitHub/openfx-supportext/issues/281), next
 # to the Lanczos6 prefilter tiles above: Transform (rotated, RoD 234,174,486,402 with Black Outside

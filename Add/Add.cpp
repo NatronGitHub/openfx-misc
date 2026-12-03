@@ -52,6 +52,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 2.1: NaN/inf-safe premultiply (SupportExt #73, #79)
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
+// #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
+//      divides and re-multiplies by 1 - alpha
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -119,6 +121,7 @@ protected:
     RGBAValues _value;
     bool _premult;
     int _premultChannel;
+    bool _premultInvert; // (un)premult by 1 - alpha (ofxsPremult)
     bool _doMasking;
     double _mix;
     bool _maskInvert;
@@ -137,6 +140,7 @@ public:
         , _value()
         , _premult(false)
         , _premultChannel(3)
+        , _premultInvert(false)
         , _doMasking(false)
         , _mix(1.)
         , _maskInvert(false)
@@ -149,6 +153,9 @@ public:
     void setMaskImg(const Image *v,
                     bool maskInvert,
                     bool maskFringe) { _maskImg = v; _maskInvert = maskInvert; _maskFringe = maskFringe; }
+
+
+    void setPremultInvert(bool v) { _premultInvert = v; }
 
     void doMasking(bool v) {_doMasking = v; }
 
@@ -211,7 +218,7 @@ public:
 
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
                 for (int c = 0; c < 4; ++c) {
                     if ( processR && (c == 0) ) {
                         tmpPix[0] = unpPix[0] + (float)_value.r;
@@ -225,7 +232,7 @@ public:
                         tmpPix[c] = unpPix[c];
                     }
                 }
-                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
                 // copy back original values from unprocessed channels
                 ofxsCopyBackUnprocessedChannels<PIX, nComponents, processR, processG, processB, processA>(srcPix, dstPix);
                 // increment the dst pixel
@@ -255,6 +262,7 @@ public:
         , _value(NULL)
         , _premult(NULL)
         , _premultChannel(NULL)
+        , _premultInvert(NULL)
         , _mix(NULL)
         , _maskApply(NULL)
         , _maskInvert(NULL)
@@ -278,6 +286,7 @@ public:
         assert(_value);
         _premult = fetchBooleanParam(kParamPremult);
         _premultChannel = fetchChoiceParam(kParamPremultChannel);
+        _premultInvert = ( paramExists(kParamPremultInvert) ? fetchBooleanParam(kParamPremultInvert) : NULL );
         assert(_premult && _premultChannel);
         _mix = fetchDoubleParam(kParamMix);
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
@@ -316,6 +325,7 @@ private:
     RGBAParam *_value;
     BooleanParam* _premult;
     ChoiceParam* _premultChannel;
+    BooleanParam* _premultInvert; // NULL if there is none (kParamPremultInvert is opt-in)
     DoubleParam* _mix;
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
@@ -376,6 +386,7 @@ AddPlugin::setupAndProcess(AddProcessorBase &processor,
     processor.setDstImg( dst.get() );
     processor.setSrcImg( src.get() );
     // set the render window
+    processor.setPremultInvert( (_premultInvert && _premultInvert->getValueAtTime(args.time)) );
     processor.setRenderWindow(args.renderWindow, args.renderScale);
 
     bool processR, processG, processB, processA;
@@ -625,7 +636,7 @@ AddPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     }
 
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page);
+    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
     ofxsMixDescribeParams(desc, page);
 
     {

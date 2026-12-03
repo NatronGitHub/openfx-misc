@@ -85,6 +85,8 @@ static bool gParametricPeriodic = false;
 //              HueCorrect, HueKeyer: the hue of a NaN pixel no longer converts NaN to int for the curve lookup (undefined behaviour) (#178)
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
+// #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
+//      divides and re-multiplies by 1 - alpha
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -162,6 +164,7 @@ protected:
     const bool _clampWhite;
     bool _premult;
     int _premultChannel;
+    bool _premultInvert; // (un)premult by 1 - alpha (ofxsPremult)
     double _mix;
     bool _maskInvert;
     bool _maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
@@ -180,6 +183,7 @@ public:
         , _clampWhite(clampWhite)
         , _premult(false)
         , _premultChannel(3)
+        , _premultInvert(false)
         , _mix(1.)
         , _maskInvert(false)
         , _maskFringe(false)
@@ -191,6 +195,9 @@ public:
     void setMaskImg(const Image *v,
                     bool maskInvert,
                     bool maskFringe) { _maskImg = v; _maskInvert = maskInvert; _maskFringe = maskFringe; }
+
+
+    void setPremultInvert(bool v) { _premultInvert = v; }
 
     void doMasking(bool v) {_doMasking = v; }
 
@@ -314,7 +321,7 @@ private:
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
                 float unpPix[4] = {0.f, 0.f, 0.f, 0.f};
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
                 // ofxsUnPremult outputs normalized data
 
                 float r = unpPix[0];
@@ -400,7 +407,7 @@ private:
                 tmpPix[3] = unpPix[3]; // alpha is left unchanged
 
                 // ofxsPremultMaskMixPix expects normalized input
-                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
                 // increment the dst pixel
                 dstPix += nComponents;
             }
@@ -473,6 +480,7 @@ public:
         assert(_clampBlack && _clampWhite);
         _premult = fetchBooleanParam(kParamPremult);
         _premultChannel = fetchChoiceParam(kParamPremultChannel);
+        _premultInvert = ( paramExists(kParamPremultInvert) ? fetchBooleanParam(kParamPremultInvert) : NULL );
         assert(_premult && _premultChannel);
         _mix = fetchDoubleParam(kParamMix);
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
@@ -521,6 +529,7 @@ private:
     BooleanParam* _clampWhite;
     BooleanParam* _premult;
     ChoiceParam* _premultChannel;
+    BooleanParam* _premultInvert; // NULL if there is none (kParamPremultInvert is opt-in)
     DoubleParam* _mix;
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
@@ -588,6 +597,7 @@ HueCorrectPlugin::setupAndProcess(HueCorrectProcessorBase &processor,
 
     processor.setDstImg( dst.get() );
     processor.setSrcImg( src.get() );
+    processor.setPremultInvert( (_premultInvert && _premultInvert->getValueAtTime(args.time)) );
     processor.setRenderWindow(args.renderWindow, args.renderScale);
     LuminanceMathEnum luminanceMath = (LuminanceMathEnum)_luminanceMath->getValueAtTime(time);
     bool luminanceMixEnable = _luminanceMixEnable->getValueAtTime(time);
@@ -1065,7 +1075,7 @@ HueCorrectPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     }
 
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page);
+    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
     ofxsMixDescribeParams(desc, page);
 
     {

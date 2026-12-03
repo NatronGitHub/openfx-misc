@@ -69,6 +69,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              fails the render with an error (#499)
 // #271, in the current minor versions: a Fringe checkbox on the mask of the plug-ins with a Mask input
 //      (off by default) applies the effect only at the edge of the mask
+// #271, in the current minor versions: an Invert checkbox next to (Un)premult, where there is one
+//      (off by default), divides and re-multiplies by 1 - alpha
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 

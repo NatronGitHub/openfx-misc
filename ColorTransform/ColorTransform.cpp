@@ -898,7 +898,7 @@ public:
                 }
                 } // switch
                 tmpPix[3] = unpPix[3];
-                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, dopremult, _premultChannel, x, y, srcPix, _doMasking, _maskImg, static_cast<float>(_mix), _maskInvert, dstPix, _maskFringe);
+                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, dopremult, _premultChannel, false, x, y, srcPix, _doMasking, _maskImg, static_cast<float>(_mix), _maskInvert, dstPix, _maskFringe);
                 // increment the dst pixel
                 dstPix += nComponents;
             }

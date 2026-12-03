@@ -102,6 +102,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginIdentifier "net.sf.openfx.ColorLookupPlugin"
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
+// #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
+//      divides and re-multiplies by 1 - alpha
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMajor1Minor 2 // the obsolete version 1 (1.2)
@@ -252,6 +254,7 @@ protected:
     const bool _clampWhite;
     bool _premult;
     int _premultChannel;
+    bool _premultInvert; // (un)premult by 1 - alpha (ofxsPremult)
     double _mix;
     bool _maskInvert;
     bool _maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
@@ -268,6 +271,7 @@ public:
         , _clampWhite(clampWhite)
         , _premult(false)
         , _premultChannel(3)
+        , _premultInvert(false)
         , _mix(1.)
         , _maskInvert(false)
         , _maskFringe(false)
@@ -279,6 +283,9 @@ public:
     void setMaskImg(const Image *v,
                     bool maskInvert,
                     bool maskFringe) { _maskImg = v; _maskInvert = maskInvert; _maskFringe = maskFringe; }
+
+
+    void setPremultInvert(bool v) { _premultInvert = v; }
 
     void doMasking(bool v) {_doMasking = v; }
 
@@ -518,7 +525,7 @@ private:
                 } else {
                     //assert(nComponents == 4);
                     float unpPix[4] = {0.f, 0.f, 0.f, 0.f};
-                    ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel);
+                    ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
                     float r = unpPix[0];
                     float g = unpPix[1];
                     float b = unpPix[2];
@@ -600,7 +607,7 @@ private:
                         }
                     }
                     // ofxsPremultMaskMixPix expects normalized input
-                    ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                    ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
                 }
                 // increment the dst pixel
                 dstPix += nComponents;
@@ -825,15 +832,17 @@ private:
     double _rangemax;
     bool _premult;
     int _premultChannel;
+    bool _premultInvert; // (un)premult by 1 - alpha (ofxsPremult)
 
 public:
-    HistogramProcessor(ImageEffect &instance, double rangemin, double rangemax, bool premult, int premultChannel)
+    HistogramProcessor(ImageEffect &instance, double rangemin, double rangemax, bool premult, int premultChannel, bool premultInvert)
     : HistogramProcessorBase(instance)
     , _histogram(HISTOGRAM_BINS * nComponents)
     , _rangemin(rangemin)
     , _rangemax(rangemax)
     , _premult(premult)
     , _premultChannel(premultChannel)
+    , _premultInvert(premultInvert)
     {
     }
 
@@ -890,7 +899,7 @@ private:
 
             for (int x = procWindow.x1; x < procWindow.x2; ++x) {
                 float unpPix[4] = {0.f, 0.f, 0.f, 0.f};
-                ofxsUnPremult<PIX, nComponents, maxValue>(dstPix, unpPix, _premult, _premultChannel);
+                ofxsUnPremult<PIX, nComponents, maxValue>(dstPix, unpPix, _premult, _premultChannel, _premultInvert);
 
                 for (int c = 0; c < (std::min)(nComponents, 3); ++c) {
                     // ofxsUnPremult stores the value of Alpha-only images in unpPix[3]
@@ -959,6 +968,7 @@ public:
         assert(_clampBlack && _clampWhite);
         _premult = fetchBooleanParam(kParamPremult);
         _premultChannel = fetchChoiceParam(kParamPremultChannel);
+        _premultInvert = ( paramExists(kParamPremultInvert) ? fetchBooleanParam(kParamPremultInvert) : NULL );
         assert(_premult && _premultChannel);
         _mix = fetchDoubleParam(kParamMix);
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
@@ -1062,7 +1072,7 @@ private:
         int premultChannel;
         _premult->getValueAtTime(time, premult);
         _premultChannel->getValueAtTime(time, premultChannel);
-        Processor<PIX, nComponents, maxValue> fred(*this, rangemin, rangemax, premult, premultChannel);
+        Processor<PIX, nComponents, maxValue> fred( *this, rangemin, rangemax, premult, premultChannel, (_premultInvert && _premultInvert->getValueAtTime(time)) );
         setupAndProcess(fred, srcImg, analysisWindow, renderScale, results);
     }
 
@@ -1135,6 +1145,7 @@ private:
     BooleanParam* _clampWhite;
     BooleanParam* _premult;
     ChoiceParam* _premultChannel;
+    BooleanParam* _premultInvert; // NULL if there is none (kParamPremultInvert is opt-in)
     DoubleParam* _mix;
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
@@ -1203,6 +1214,7 @@ ColorLookupPlugin::setupAndProcess(ColorLookupProcessorBase &processor,
 
     processor.setDstImg( dst.get() );
     processor.setSrcImg( src.get() );
+    processor.setPremultInvert( (_premultInvert && _premultInvert->getValueAtTime(args.time)) );
     processor.setRenderWindow(args.renderWindow, args.renderScale);
     bool premult;
     int premultChannel;
@@ -2015,7 +2027,7 @@ ColorLookupPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor 
     }
 
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page);
+    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
     ofxsMixDescribeParams(desc, page);
 
     {

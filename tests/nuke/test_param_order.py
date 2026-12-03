@@ -63,6 +63,8 @@ COMMON_NAMES = {
     "outputComponents": "channels",
     "maskInvert": "invert_mask",
     "maskFringe": "fringe",
+    # The (un)premult Invert is Nuke's invert_unpremult.
+    "premultInvert": "invert_unpremult",
     # The (Un)premult checkbox is Nuke's "unpremult by" channel.
     "premult": "unpremult",
     "NatronParamFormatChoice": "format",

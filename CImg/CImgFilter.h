@@ -360,6 +360,7 @@ protected:
     OFX::BooleanParam* _processA;
     OFX::BooleanParam* _premult;
     OFX::ChoiceParam* _premultChannel;
+    OFX::BooleanParam* _premultInvert; // NULL if there is none (kParamPremultInvert is opt-in)
     OFX::DoubleParam* _mix;
     OFX::BooleanParam* _maskApply;
     OFX::BooleanParam* _maskInvert;

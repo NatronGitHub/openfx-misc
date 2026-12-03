@@ -70,6 +70,7 @@ CImgFilterPluginHelperBase::CImgFilterPluginHelperBase(OfxImageEffectHandle hand
     , _processA(NULL)
     , _premult(NULL)
     , _premultChannel(NULL)
+    , _premultInvert(NULL)
     , _mix(NULL)
     , _maskApply(NULL)
     , _maskInvert(NULL)
@@ -102,6 +103,7 @@ CImgFilterPluginHelperBase::CImgFilterPluginHelperBase(OfxImageEffectHandle hand
     if ( paramExists(kParamPremult) ) {
         _premult = fetchBooleanParam(kParamPremult);
         _premultChannel = fetchChoiceParam(kParamPremultChannel);
+        _premultInvert = ( paramExists(kParamPremultInvert) ? fetchBooleanParam(kParamPremultInvert) : NULL );
         assert(_premult && _premultChannel);
     }
     _mix = fetchDoubleParam(kParamMix);
@@ -335,7 +337,7 @@ CImgFilterPluginHelperBase::describeInContextEnd(ImageEffectDescriptor &desc,
         ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
     }
     if (hasUnpremult) {
-        ofxsPremultDescribeParams(desc, page);
+        ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
     }
     ofxsMixDescribeParams(desc, page);
     if (!hasMask) {
@@ -482,7 +484,7 @@ CImgFilterPluginHelperBase::setupAndCopy(PixelProcessorFilterBase & processor,
     // set the render window
     processor.setRenderWindow(renderWindow, renderScale);
 
-    processor.setPremultMaskMix(premult, premultChannel, mix);
+    processor.setPremultMaskMix( premult, premultChannel, mix, premult && (_premultInvert && _premultInvert->getValueAtTime(time)) );
 
     // Call the base class process member, this will call the derived templated process code
     processor.process();

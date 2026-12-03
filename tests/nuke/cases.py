@@ -648,11 +648,22 @@ IMAGES["element"] = dict(IMAGES["ramp"], box=(2, 4, 12, 20))
 IMAGES["ramp_rgb"] = dict(IMAGES["ramp"], rgb=True)
 
 
+def _alpha_beyond(x, y):
+    del y  # alpha varies along x
+    return .3, .6, .2, -.25 + 1.5 * x / (WIDTH - 1.)
+
+
 def _mask_beyond(x, y):
     del y  # along x
     return (-.5 + 2. * x / (WIDTH - 1.),) * 4
 
 
+# A constant colour whose alpha goes from -0.25 (x = 0) to 1.25 (the last
+# column): (un)premult with alpha outside [0, 1].
+IMAGES["alpha_beyond"] = {
+    "nuke": ("0.3", "0.6", "0.2", "-0.25 + 1.5 * x / %d" % (WIDTH - 1)),
+    "py": _alpha_beyond,
+}
 # A mask from -0.5 (x = 0) to 1.5 (the last column), RGB the same.
 IMAGES["mask_beyond"] = {
     "nuke": ("-0.5 + 2 * x / %d" % (WIDTH - 1),) * 4,
@@ -1004,9 +1015,17 @@ CASES += [
     case("Grade invert (un)premult (1 - alpha)",
          ("Grade", {"multiply": 2., "unpremult": "rgba.alpha",
                     "invert_unpremult": True}),
-         (ofx_id("GradePlugin"), {"multiply": rgba(2.), "premult": 1}),
-         input="Aa", region=(0, 9, WIDTH, HEIGHT),
-         known=271),
+         (ofx_id("GradePlugin"), {"multiply": rgba(2.), "premult": 1,
+                                  "premultInvert": 1}),
+         input="Aa", region=(0, 9, WIDTH, HEIGHT)),
+    # Invert (un)premult with alpha outside [0, 1]: no division where
+    # 1 - alpha >= 1, and 0 where 1 - alpha <= 0 (#271)
+    case("Grade gamma 0.5 invert (un)premult, alpha -0.25 to 1.25",
+         ("Grade", {"gamma": .5, "black_clamp": False,
+                    "unpremult": "rgba.alpha", "invert_unpremult": True}),
+         (ofx_id("GradePlugin"), {"gamma": rgba(.5), "clampBlack": 0,
+                                  "premult": 1, "premultInvert": 1}),
+         input="alpha_beyond", channels="rgba", tolerance=1e-4),
     # Clamp Black is off by default (#272); the obsolete major versions
     # (ColorCorrect 2, ColorMatrix 2, Saturation 2, HSVTool 1) clamp by
     # default, and match with it off.
