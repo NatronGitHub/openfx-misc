@@ -40,8 +40,10 @@
 #                     the OPENGL plug-ins are skipped (--ofx11 refuses --opengl-describe).
 #                     --ofx14 and --ofx11 can't be combined
 # Environment: HOSTDEMO (the hostDemo binary, default PREFIX/bin/hostDemo),
-# CXX (to build ofxload.cpp, default c++), CMAKE_ARGS (--supportext),
-# SMOKETEST_TIMEOUT (seconds per describe or render, default 120; not on Windows),
+# CXX (to build ofxload.cpp, default c++), OFXLOAD (an ofxload already built from
+# .github/tools/ofxload.cpp, instead of building it with CXX, e.g. with MSVC's cl: as
+# loadtest.sh's), CMAKE_ARGS (--supportext),
+# SMOKETEST_TIMEOUT (seconds per describe or render, default 120),
 # SMOKETEST_DEBUG=1 (a debug build: also use the "debug:" entries of the lists below; an
 # entry can be "debug:ofx14:..." or "debug:ofx11:..."),
 # SMOKETEST_BUNDLES (the expected bundles, see BUNDLES below; e.g. "Misc:0" for a build
@@ -56,10 +58,10 @@
 # passes, while the CI of openfx-misc, which still has the old SupportExt submodule, keeps
 # the entry; the default is strict).
 # Linux and macOS (needs python3 and perl).
-# Windows: MSYS2 bash (e.g. UCRT64), with its native python3, a C++ compiler for ofxload, and
-# hostDemo.exe. There, a hung describe or render is not killed (run_with_timeout needs perl's
-# alarm, as in rendertest.sh): it holds the run until the caller's own time limit (e.g. the CI
-# step's).
+# Windows: MSYS2 bash (e.g. UCRT64), or Git for Windows' bash, with a native python3, a C++
+# compiler for ofxload (or OFXLOAD), and hostDemo.exe. There, a hung describe or render is killed
+# with taskkill (run_with_timeout, as in rendertest.sh: perl's alarm does not stop a native
+# program), and bash 5.1 or later is needed for that.
 #
 # Each render is one hostDemo run (--no-std-paths --no-cache: only the bundle of
 # the plug-in is in OFX_PLUGIN_PATH), at t=0 and 1 (both views: hostDemo is
@@ -240,11 +242,11 @@ native_path() {
     if [ "$windows" = 1 ]; then cygpath -w "$1"; else printf '%s\n' "$1"; fi
 }
 # timed COMMAND [ARG...]: exec COMMAND, killed after SMOKETEST_TIMEOUT seconds (run_with_timeout:
-# exit status 142). It replaces the calling shell: call it in a subshell. On Windows, without a
-# time limit (see the header), and without MSYS2's argument conversion: the arguments of hostDemo
-# are relative paths, or native ones (the DATA files of INPUTS, made by the native python3).
+# exit status 142). It replaces the calling shell: call it in a subshell. On Windows, without
+# MSYS2's argument conversion: the arguments of hostDemo are relative paths, or native ones (the
+# DATA files of INPUTS, made by the native python3).
 timed() {
-    if [ "$windows" = 1 ]; then MSYS2_ARG_CONV_EXCL='*' exec "$@"; fi
+    [ "$windows" = 0 ] || export MSYS2_ARG_CONV_EXCL='*'
     run_with_timeout "$SMOKETEST_TIMEOUT" "$@"
 }
 
@@ -382,7 +384,11 @@ echo "bundles: $plugins"
 # DebugProxy is not tested: it wraps the plug-in named by $OFX_DEBUGPROXY_BINARY.
 libs=
 case "$arch" in Linux-*) libs=-ldl ;; esac
-"${CXX:-c++}" -std=c++11 -I"$top/openfx/include" "$top/.github/tools/ofxload.cpp" -o "$work/ofxload" $libs
+ofxload=${OFXLOAD:-$work/ofxload}
+case "$ofxload" in /*|[A-Za-z]:[/\\]*) ;; *) ofxload=$PWD/$ofxload ;; esac
+[ -n "${OFXLOAD:-}" ] ||
+    "${CXX:-c++}" -std=c++11 -I"$top/openfx/include" "$top/.github/tools/ofxload.cpp" -o "$ofxload" $libs
+[ -z "${OFXLOAD:-}" ] || [ -x "$ofxload" ] || { echo "smoketest: OFXLOAD=$OFXLOAD not found"; exit 1; }
 mkdir -p "$work/path" "$work/jobs" "$work/data"
 : > "$work/plugins.txt"
 for b in "$plugins"/*.ofx.bundle; do
@@ -412,7 +418,7 @@ for b in "$plugins"/*.ofx.bundle; do
     fi
     status=0
     # (tr: the CRLF line ends of a native ofxload on Windows)
-    listing=$("$work/ofxload" "$binary" 2>&1 | tr -d '\r') || status=$?
+    listing=$("$ofxload" "$binary" 2>&1 | tr -d '\r') || status=$?
     if [ "$status" != 0 ]; then
         printf '%s\n' "$listing"
         echo "smoketest: ofxload failed on $binary (exit status $status, see above): the bundle does not load, or its plug-ins are invalid"
@@ -474,7 +480,8 @@ gl_ok=1
 if [ "$profile" = ofx11 ]; then
     gl_ok=0
     echo "note: hostDemo --ofx11 refuses --opengl-describe: the OPENGL plug-ins are skipped"
-elif ( cd "$work" && OFX_PLUGIN_PATH=$(native_path "$work/path/none") "$HOSTDEMO" --no-std-paths --no-cache --quiet \
+elif ( cd "$work" && OFX_PLUGIN_PATH=$(native_path "$work/path/none") && export OFX_PLUGIN_PATH &&
+         timed "$HOSTDEMO" --no-std-paths --no-cache --quiet \
          --opengl-describe -p smoketest.probe --describe probe.json 2>&1 ) | grep -q '^Error: .*opengl-describe'; then
     gl_ok=0
     echo "note: $HOSTDEMO has no --opengl-describe (or no OpenGL render suite): the OPENGL plug-ins are skipped"

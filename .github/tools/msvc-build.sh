@@ -4,7 +4,7 @@
 # the OSMesa Shadertoy is built with MSYS2 UCRT64, release.yml) and the standalone
 # net.sf.openfx.DenoiseSharpen.ofx.bundle and net.sf.openfx.NoOpPlugin.ofx.bundle, with CMake and
 # Ninja, then a check of each binary.
-#   .github/tools/msvc-build.sh [--no-standalone] x64|arm64x [OUTDIR]
+#   .github/tools/msvc-build.sh [--no-standalone] [--hostdemo EXPAT_PREFIX] x64|arm64x [OUTDIR]
 # Run from the top of the source tree, in Git for Windows' bash (its sh patches CImg.h), in an
 # MSVC environment (cl, link and dumpbin in the PATH, e.g. ilammy/msvc-dev-cmd): x64 for x64,
 # the ARM64 tools (amd64_arm64 cross, or arm64 native) for arm64x.
@@ -16,6 +16,11 @@
 # The standalone DenoiseSharpen goes into OUTDIR/install-denoisesharpen/OFX/Plugins, and NoOp into
 # OUTDIR/install-noop/OFX/Plugins (a host must not load them with Misc.ofx.bundle, which has the
 # same plug-ins); --no-standalone skips them (ci.yml).
+# --hostdemo EXPAT_PREFIX (x64 only): also build openfx's hostDemo with the same options, for the
+# smoke test of the bundles (nightly.yml), in a build directory of its own (the bundles' builds and
+# their .pdb stay as they are), into OUTDIR/hostdemo/bin, with the expat DLL of EXPAT_PREFIX (an
+# expat install, e.g. vcpkg's installed/x64-windows: include/expat.h, lib/libexpat.lib and
+# bin/libexpat.dll; HostSupport needs expat) next to it.
 # OUTDIR defaults to msvc-<arch>. Its build directories are removed first: every run is a clean
 # build (an Arm64EC build must not reuse a CMake cache, or the linker inputs, of an older one).
 # Static CRT (CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded, /MT): no vcruntime/msvcp DLL to ship; the
@@ -26,17 +31,26 @@
 # which crashes when the OpenMP worker threads are still alive).
 set -eo pipefail
 
-standalone=1
-if [ "$1" = --no-standalone ]; then
-    standalone=
+usage="Usage: $0 [--no-standalone] [--hostdemo EXPAT_PREFIX] x64|arm64x [OUTDIR]"
+standalone=1 expat=
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --no-standalone) standalone= ;;
+        --hostdemo) [ $# -ge 2 ] || { echo "$usage"; exit 2; }; expat=$2; shift ;;
+        *) break ;;
+    esac
     shift
-fi
+done
 arch=$1
 out=${2:-msvc-$arch}
 case "$arch" in
     x64|arm64x) ;;
-    *) echo "Usage: $0 [--no-standalone] x64|arm64x [OUTDIR]"; exit 2 ;;
+    *) echo "$usage"; exit 2 ;;
 esac
+if [ -n "$expat" ] && [ "$arch" != x64 ]; then
+    echo "--hostdemo: x64 only"
+    exit 2
+fi
 command -v cl > /dev/null && command -v dumpbin > /dev/null || { echo "cl or dumpbin not found: run in an MSVC environment"; exit 1; }
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
@@ -73,7 +87,8 @@ build() {
     echo "$b: built in $(( (SECONDS - start) / 60 )) min $(( (SECONDS - start) % 60 )) s"
 }
 
-rm -rf "$out/build" "$out/build-arm64" "$out/build-arm64x" "$out/install" "$out/install-denoisesharpen" "$out/install-noop" "$out/symbols"
+rm -rf "$out/build" "$out/build-arm64" "$out/build-arm64x" "$out/install" "$out/install-denoisesharpen" "$out/install-noop" "$out/symbols" \
+    "$out/build-hostdemo" "$out/hostdemo"
 mkdir -p "$out/install-denoisesharpen" "$out/install-noop" # (empty with --no-standalone)
 if [ "$arch" = x64 ]; then
     build "$out/build" "$out/install" Win64
@@ -91,6 +106,16 @@ else
             cp -R "$b/Contents/Win-arm64" "$out/$i/OFX/Plugins/$(basename "$b")/Contents/"
         done
     done
+fi
+
+if [ -n "$expat" ]; then
+    echo "::group::$out/build-hostdemo"
+    cmake -S . -B "$out/build-hostdemo" "${options[@]}" -DOFX_BUILD_HOSTDEMO=ON -DCMAKE_PREFIX_PATH="$(w "$expat")"
+    cmake --build "$out/build-hostdemo" --target hostDemo
+    cmake --install "$out/build-hostdemo" --prefix "$(w "$out/hostdemo")" --component hostDemo
+    cp "$expat"/bin/*expat*.dll "$out/hostdemo/bin/"
+    ls "$out/hostdemo/bin"
+    echo "::endgroup::"
 fi
 
 # Check each binary: its folder, its machine type, and that it imports no MSVC runtime DLL.

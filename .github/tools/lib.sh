@@ -30,11 +30,70 @@ ofx_binaries() {
          -path "*.ofx.bundle/Contents/$arch/*.ofx" -print | sort
 }
 
+# The OS (uname -s), once per script that sources this file: run_with_timeout runs once per render.
+_lib_uname=$(uname -s)
+
 # run_with_timeout SECONDS COMMAND [ARG...]: exec COMMAND, killed by SIGALRM (exit status 142)
 # after SECONDS (perl's alarm survives exec). It replaces the calling shell: call it in a
-# subshell, ( run_with_timeout ... ). Linux and macOS (needs perl).
+# subshell, ( run_with_timeout ... ). Linux and macOS (needs perl). On Windows (MSYS2 or Git for
+# Windows' bash), a signal from bash does not reliably stop a native program (e.g. hostDemo.exe),
+# so COMMAND runs with a watchdog instead (run_with_watchdog), with the same exit status 142.
 run_with_timeout() {
+    case "$_lib_uname" in
+        *_NT-*) run_with_watchdog "$@"; exit $? ;;
+    esac
     exec perl -e 'alarm shift; exec @ARGV or die "$!\n"' "$@"
+}
+
+# run_with_watchdog SECONDS COMMAND [ARG...]: run COMMAND, and return its exit status; after
+# SECONDS, kill it with its child processes (kill_tree) and return 142. No polling: bash waits
+# for COMMAND or a "sleep SECONDS", whichever ends first (wait -n -p: bash 5.1, as MSYS2's and
+# Git for Windows'; an older bash runs COMMAND without a time limit). SECONDS is read as perl's
+# alarm reads it (run_with_timeout elsewhere): 0 or a non-number means no time limit.
+run_with_watchdog() {
+    local secs=$1 pid wpid first status
+    shift
+    # as perl's alarm: the leading digits of SECONDS (10abc, 2.5: 10, 2), and no time limit if they
+    # are 0 or missing (0, abc, -5, empty)
+    secs=${secs#"${secs%%[![:space:]]*}"}
+    secs=${secs%%[!0-9]*}
+    secs=${secs#"${secs%%[!0]*}"}
+    if [ -z "$secs" ] ||
+           [ "${BASH_VERSINFO[0]}" -lt 5 ] || { [ "${BASH_VERSINFO[0]}" = 5 ] && [ "${BASH_VERSINFO[1]}" -lt 1 ]; }; then
+        "$@"
+        return
+    fi
+    "$@" &
+    pid=$!
+    sleep "$secs" &
+    wpid=$!
+    wait -n -p first "$pid" "$wpid"
+    status=$?
+    if [ "$first" = "$pid" ]; then
+        kill "$wpid" 2> /dev/null
+        wait "$wpid" 2> /dev/null
+        return "$status"
+    fi
+    kill_tree "$pid"
+    wait "$pid" 2> /dev/null
+    return 142
+}
+
+# kill_tree PID: kill the process PID (a child of this shell). On Windows, with its child
+# processes, by taskkill /F /T (TerminateProcess) on its Windows process ID: a native program
+# ignores the signals that MSYS2 emulates. Elsewhere, only PID, with SIGKILL (not its children:
+# run_with_timeout uses perl's alarm there, and this is only its Windows fallback).
+kill_tree() {
+    local winpid
+    case "$_lib_uname" in
+        *_NT-*)
+            winpid=$(cat "/proc/$1/winpid" 2> /dev/null) &&
+                MSYS2_ARG_CONV_EXCL='*' taskkill /F /T /PID "$winpid" > /dev/null 2>&1
+            kill -KILL "$1" 2> /dev/null
+            ;;
+        *) kill -KILL "$1" 2> /dev/null ;;
+    esac
+    return 0
 }
 
 # sha256_of FILE: the SHA256 of FILE (sha256sum, or macOS's shasum)

@@ -8,7 +8,7 @@
 # Usage (from the top of the source tree): .github/tools/rendertest.sh DIR...
 # RENDERTEST_ONLY=ERE: only the renders whose label (the first field of the test
 # list below) matches the extended regular expression ERE, e.g. ^CImgConvolve.
-# RENDERTEST_TIMEOUT=N: kill a hostDemo run after N seconds (default 300; not on Windows).
+# RENDERTEST_TIMEOUT=N: kill a hostDemo run after N seconds (default 300).
 # RENDERTEST_GPU=require: fail if hostDemo can't render with OpenGL (by default, the renders with
 # --gpu=opengl in their arguments are skipped then, see below).
 # RENDERTEST_KEEP=DIR (an empty or new DIR: the renders of an earlier run would stay mixed in):
@@ -221,15 +221,22 @@ check() {
 import array, json, sys
 path, depth, expects = sys.argv[1:4]
 def readpfm(path):
-    # (width, height, pixels) of a float RGB PFM file (bottom row first)
+    # (width, height, number of channels, pixels) of a little-endian float PFM file (bottom row
+    # first): a PF file (3 channels, RGB), or a Pf file (1 channel, e.g. the alpha that hostDemo
+    # writes to OUT.alpha.pfm). Raises ValueError on any other header or a short file.
     with open(path, "rb") as f:
         h = f.read().split(b"\n", 3)
+    if len(h) != 4 or h[0].strip() not in (b"PF", b"Pf"):
+        raise ValueError("%s: not a PF or Pf file" % path)
+    nc = 3 if h[0].strip() == b"PF" else 1
     w, hh = (int(v) for v in h[1].split())
     a = array.array("f")
-    a.frombytes(h[3][:w * hh * 3 * 4])
+    a.frombytes(h[3][:w * hh * nc * 4])
+    if len(a) != w * hh * nc:
+        raise ValueError("%s: %d values, expected %dx%dx%d" % (path, len(a), w, hh, nc))
     if sys.byteorder != "little":
         a.byteswap()
-    return w, hh, a
+    return w, hh, nc, a
 refs = dict(a.split("=", 1) for a in sys.argv[4:])
 with open(path) as f:
     r = json.load(f)
@@ -359,22 +366,36 @@ if out0:
             if len(set(crcs)) != len(crcs):
                 errors.append("the same image at different times: %s" % crcs)
         elif expect == "tile":
-            # the tile (render window) must be the same region of the full
-            # render (float RGB PFM files, bottom row first)
+            # the tile (render window) must be the same region of the full render, on every channel:
+            # hostDemo writes the RGB of RGB and RGBA outputs to a PF file and the alpha of RGBA
+            # outputs to a Pf file (.alpha.pfm), and Alpha outputs to a Pf file (bottom row first)
             with open(refs["full"]) as f:
                 full = json.load(f)["renders"][0]["output"]
-            tw, _, tile = readpfm(out0["files"][0])
-            fw, _, fpix = readpfm(full["files"][0])
             tb, fb = out0["bounds"], full["bounds"]
-            diff = 0
-            for y in range(tb[1], tb[3]):
-                for x in range(tb[0], tb[2]):
-                    i = ((y - tb[1]) * tw + x - tb[0]) * 3
-                    j = ((y - fb[1]) * fw + x - fb[0]) * 3
-                    if tile[i:i + 3] != fpix[j:j + 3]:
-                        diff += 1
+            if not out0["files"]:
+                errors.append("the tile has no output file")
+            elif len(out0["files"]) != len(full["files"]):
+                errors.append("the tile has %d output files, the full render %d" % (len(out0["files"]), len(full["files"])))
+            diff = set()
+            for tfile, ffile in zip(out0["files"], full["files"]):
+                try:
+                    tw, _, nc, tile = readpfm(tfile)
+                    fw, _, fnc, fpix = readpfm(ffile)
+                except ValueError as e:
+                    errors.append("tile: %s" % e)
+                    continue
+                if nc != fnc:
+                    errors.append("%s has %d channels, %s %d" % (tfile, nc, ffile, fnc))
+                    continue
+                for y in range(tb[1], tb[3]):
+                    for x in range(tb[0], tb[2]):
+                        i = ((y - tb[1]) * tw + x - tb[0]) * nc
+                        j = ((y - fb[1]) * fw + x - fb[0]) * nc
+                        # the bytes: bit-identical pixels are equal, NaN included
+                        if tile[i:i + nc].tobytes() != fpix[j:j + nc].tobytes():
+                            diff.add((x, y))
             if diff:
-                errors.append("%d pixels of the tile %s differ from the full render" % (diff, tb))
+                errors.append("%d pixels of the tile %s differ from the full render" % (len(diff), tb))
             desc += " tile=%s" % ",".join(str(v) for v in tb)
         elif expect.startswith("conv="):
             # conv=SRC,KERNEL (float RGB PFM files, bottom row first): the output (RGB) must be the
@@ -382,15 +403,18 @@ if out0:
             # normalized by its sum), with the kernel origin at pixel (kw//2, kh//2) of KERNEL
             # (filterCenter=2, the center of its RoD), on the rendered part of the RoD. Checked on
             # every 7th pixel and on the borders of the output, within 1e-4.
-            sw, sh, src = readpfm(expect[5:].split(",")[0])
-            kw, kh, ker = readpfm(expect[5:].split(",")[1])
-            ow, oh, out = readpfm(out0["files"][0])
+            sw, sh, snc, src = readpfm(expect[5:].split(",")[0])
+            kw, kh, knc, ker = readpfm(expect[5:].split(",")[1])
+            ow, oh, onc, out = readpfm(out0["files"][0])
             ob = out0["bounds"]
             cx, cy = kw // 2, kh // 2
             # the output RoD is the source RoD expanded by the kernel, but hostDemo may render
             # only a part of it (the project): the pixels outside SRC are checked if rendered
             want = [-cx, -cy, sw + kw - 1 - cx, sh + kh - 1 - cy]
-            if not (want[0] <= ob[0] < ob[2] <= want[2] and want[1] <= ob[1] < ob[3] <= want[3]):
+            if (snc, knc, onc) != (3, 3, 3):
+                errors.append("conv: the source, kernel and output must be RGB (PF files), not %d, %d and %d channels"
+                              % (snc, knc, onc))
+            elif not (want[0] <= ob[0] < ob[2] <= want[2] and want[1] <= ob[1] < ob[3] <= want[3]):
                 errors.append("output bounds %s, not within %s" % (ob, want))
             else:
                 ksum = [sum(ker[c::3]) for c in range(3)]
@@ -483,9 +507,10 @@ print([k for k in r["renders"] if k["time"] == 0 and not k.get("view")][0]["outp
 
 # hostdemo LOG ARGS...: run hostDemo with its output in LOG. The subshell
 # keeps the shell's message about a crash (e.g. "Segmentation fault") in LOG.
-# On Linux and macOS, a render that takes more than RENDERTEST_TIMEOUT seconds
-# (default 300) is killed (run_with_timeout), so that a hang fails instead of
-# blocking the test.
+# A render that takes more than RENDERTEST_TIMEOUT seconds (default 300) is killed
+# (run_with_timeout; on Windows, with taskkill), so that a hang fails instead of blocking the
+# test. On Windows, without MSYS2's argument conversion (as smoketest.sh): the arguments are
+# relative paths or parameter values, such as the CImgExpression expressions, with "/" and ";".
 RENDERTEST_TIMEOUT=${RENDERTEST_TIMEOUT:-300}
 case "${RENDERTEST_GPU:-}" in
     ''|require) ;;
@@ -494,11 +519,8 @@ esac
 hostdemo() {
     local log=$1 status=0
     shift
-    if [ $windows = 1 ]; then
-        ( "$HOSTDEMO" --no-std-paths --no-cache --quiet "$@"; exit $? ) > "$log" 2>&1
-        return
-    fi
-    ( run_with_timeout "$RENDERTEST_TIMEOUT" "$HOSTDEMO" --no-std-paths --no-cache --quiet "$@" ) \
+    ( [ $windows = 0 ] || export MSYS2_ARG_CONV_EXCL='*'
+      run_with_timeout "$RENDERTEST_TIMEOUT" "$HOSTDEMO" --no-std-paths --no-cache --quiet "$@" ) \
         > "$log" 2>&1 || status=$?
     [ "$status" != 142 ] || echo "timeout: killed after ${RENDERTEST_TIMEOUT}s" >> "$log"
     return "$status"
@@ -513,7 +535,7 @@ gpu_ok=0
 if ! grep -q -e '--gpu' gpuprobe.log && grep -q 'not found' gpuprobe.log; then
     gpu_ok=1
     echo "hostDemo renders with OpenGL (--gpu=opengl)"
-    "$HOSTDEMO" --gpu-renderers 2> /dev/null | sed 's/^/  /' || true
+    ( run_with_timeout "$RENDERTEST_TIMEOUT" "$HOSTDEMO" --gpu-renderers ) 2> /dev/null | sed 's/^/  /' || true
 else
     echo "note: hostDemo does not render with OpenGL here (--gpu=opengl): its renders are skipped"
     grep -e '--gpu' gpuprobe.log | sed 's/^/  | /' || true
@@ -562,6 +584,8 @@ tests=(
     "Constant float|net.sf.openfx.ConstantPlugin|general|float|mean=0.25,0.5,0.75,1||-i Source=none color=0.25,0.5,0.75,1"
     # Output Components Alpha: the colour's alpha only
     "Constant Alpha|net.sf.openfx.ConstantPlugin|general|*|comps=Alpha+mean=0.5||-i Source=none color=1,0,1,0.5 outputComponents=Alpha"
+    # a tile of an Alpha output (one-channel files: the tile check, #503)
+    "Constant Alpha tile|net.sf.openfx.ConstantPlugin|general|*|comps=Alpha+mean=0.5+tile||-i Source=none color=1,0,1,0.5 outputComponents=Alpha --frames 0 --window 100,100,300,250"
     # RGB output, on a host that supports it (hostDemo --components: the default is RGBA and Alpha)
     "Constant RGB|net.sf.openfx.ConstantPlugin|general|*|comps=RGB+mean=1,0,1||--components rgba,rgb,alpha -i Source=none color=1,0,1,0.5 outputComponents=RGB"
     "CheckerBoard RGB|net.sf.openfx.CheckerBoardPlugin|general|*|comps=RGB+nonconst||--components rgba,rgb,alpha -i Source=none outputComponents=RGB"
@@ -1420,18 +1444,26 @@ tests=(
     "ErodeBlur size 0.25|eu.cimg.ErodeBlur|filter|float|mean=0.5,0.5,0.5,0.4166+tol=0.001||-i Source=solid:0.5,0.5,0.5,0.6 -i Mask=none size=0.25,0.25"
     "ErodeBlur size 0|eu.cimg.ErodeBlur|filter|float|identity+mean=0.5,0.5,0.5,0.6||-i Source=solid:0.5,0.5,0.5,0.6 -i Mask=none size=0,0"
     "ErodeBlur tile|eu.cimg.ErodeBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=-2.5,-2.5 blur=0.3 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 100,100,300,250"
-    # The tiles process R, G and B as well: the tile check compares the RGB of the output. Quality
-    # (#490): the reduced blur is the same in a tile (its blocks are aligned on the pixel
-    # coordinates), inside the image, along its right edge and at its bottom right corner (the
-    # windows stay in the project, as the full render), at render scale 1 (factors 3 and 2) and 0.5
-    # (factor 2); the means, strictly between 0 and 1, show that the result is not uniform;
-    # per-axis sizes of different signs (#491)
+    # Some tiles process R, G and B as well (the RGB of the full render is then filtered too), the
+    # others only alpha, the default (the tile check compares every channel). Quality (#490): the
+    # reduced blur is the same in a tile (its blocks are aligned on the pixel coordinates), inside
+    # the image, along its right edge and at its bottom right corner (the windows stay in the
+    # project, as the full render), at render scale 1 (factors 3 and 2) and 0.5 (factor 2); the
+    # means, strictly between 0 and 1, show that the result is not uniform; per-axis sizes of
+    # different signs (#491)
     "ErodeBlur tile quality|eu.cimg.ErodeBlur|filter|float|nonconst+tile+mean=0.2478,0.2478,0.2478,0.2478+tol=0.001||-i Source=checker:64 -i Mask=none size=12,8 quality=10 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 101,99,301,251"
     "ErodeBlur tile quality right edge|eu.cimg.ErodeBlur|filter|float|nonconst+tile+mean=0.2535,0.2535,0.2535,0.2535+tol=0.001||-i Source=checker:64 -i Mask=none size=12,8 quality=10 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 640,200,720,300"
     "ErodeBlur tile quality bottom right corner|eu.cimg.ErodeBlur|filter|float|nonconst+tile+mean=0.0820,0.0820,0.0820,0.0820+tol=0.001||-i Source=checker:64 -i Mask=none size=12,8 quality=10 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 640,0,720,80"
     "ErodeBlur tile quality scale 0.5|eu.cimg.ErodeBlur|filter|float|nonconst+tile+mean=0.6620,0.6620,0.6620,0.6620+tol=0.001||-i Source=checker:64 -i Mask=none size=-6,-6 quality=4 --scale 0.5 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 51,49,151,125"
     "ErodeBlur tile signs differ|eu.cimg.ErodeBlur|filter|float|nonconst+tile||-i Source=checker:16 -i Mask=none size=3,-2 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 100,100,300,250"
     "ErodeBlur tile scale 0.5|eu.cimg.ErodeBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=1.5,1.5 --scale 0.5 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 50,50,150,125"
+    # The default channels (alpha only, #503): the tile check compares the filtered alpha. An Alpha
+    # input gives an Alpha output (one-channel files), an RGB input an RGB output (no alpha file).
+    "ErodeBlur tile alpha|eu.cimg.ErodeBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=-2.5,-2.5 blur=0.3 --frames 0 --window 100,100,300,250"
+    "ErodeBlur tile quality alpha|eu.cimg.ErodeBlur|filter|float|nonconst+tile||-i Source=checker:64 -i Mask=none size=12,8 quality=10 --frames 0 --window 101,99,301,251"
+    "ErodeBlur tile quality scale 0.5 alpha|eu.cimg.ErodeBlur|filter|float|nonconst+tile||-i Source=checker:64 -i Mask=none size=-6,-6 quality=4 --scale 0.5 --frames 0 --window 51,49,151,125"
+    "ErodeBlur tile Alpha input|eu.cimg.ErodeBlur|filter|float|comps=Alpha+nonconst+tile||-i Source=checker:8#alpha -i Mask=none size=-2.5,-2.5 blur=0.3 --frames 0 --window 100,100,300,250"
+    "ErodeBlur tile RGB input|eu.cimg.ErodeBlur|filter|float|comps=RGB+nonconst+tile||-i Source=checker:8#rgb -i Mask=none size=-2.5,-2.5 blur=0.3 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 100,100,300,250"
     "CImgBlur alpha threshold|net.sf.cimg.CImgBlur|filter|float|notidentity+mean=0.25,0.5,0.75,0||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none alphaThreshold=0.6 filter=2"
     "CImgBlur size 0|net.sf.cimg.CImgBlur|filter|float|identity+mean=0.25,0.5,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none alphaThreshold=0.6"
     # Blur, Laplacian, Sharpen and Soften 5 (#312, #313): the default FIR Gaussian, w(i) = 2^(-(2i/size)^2) for
