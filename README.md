@@ -43,7 +43,12 @@ on Windows on Arm that looks only there, as most x64 hosts do, needs `windows-x8
 - `openfx-misc-Shadertoy-OpenGL-<version>-<platform>`: `Shadertoy.ofx.bundle` alone,
   OpenGL only.
 - `openfx-misc-Shadertoy-OSMesa-<version>-<platform>` (Linux and macOS):
-  `Shadertoy.ofx.bundle` alone, OpenGL + OSMesa: the bundle of the full set.
+  `Shadertoy.ofx.bundle` alone, OpenGL + OSMesa: the bundle of the full set. It is the only
+  bundle with thread-local variables (in the static Mesa and LLVM that it links), and macOS
+  never unloads such a binary: it stays loaded until the host quits, also when the host unloads
+  its plugins (e.g. to rescan them). The OpenGL-only Shadertoy has none
+  ([#469](https://github.com/NatronGitHub/openfx-misc/issues/469); the unload test of the
+  binary releases checks that this is the only binary with them).
 - `openfx-misc-Shadertoy-OSMesa-<version>-windows-x86_64-ucrt64` (Windows x64 only):
   `Shadertoy.ofx.bundle` alone, OpenGL + OSMesa, built with MinGW (MSYS2 UCRT64), since the
   prebuilt OSMesa and LLVM are MinGW libraries that MSVC can't link. To use it, first delete the
