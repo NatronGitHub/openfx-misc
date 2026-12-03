@@ -1677,6 +1677,15 @@ tests=(
     # used that code path.
     "Shuffle multiplane alpha-only A|net.sf.openfx.ShufflePlugin|general|float|notidentity+comps=RGBA+mean=0.1,0.2,0.3,0.4||--multiplane -i A=solid:0.9,0.8,0.7,0.4#alpha -i B=solid:0.1,0.2,0.3,1#rgb -s outputR=B.Color.R -s outputG=B.Color.G -s outputB=B.Color.B -s outputA=A.Color.A"
     "Shuffle alpha-only A|net.sf.openfx.ShufflePlugin|general|*|notidentity+comps=RGBA+mean=0.1,0.2,0.3,0.4||-i A=solid:0.9,0.8,0.7,0.4#alpha -i B=solid:0.1,0.2,0.3,1#rgb outputA=3"
+    # a disconnected input reads 0 in every channel, alpha included, as the OFX spec says of a
+    # missing image (black and transparent) (#504, SupportExt #326): the alpha from the disconnected
+    # B, or the colour from the disconnected A, is 0 (it was 1 for the alpha on multiplane hosts), in
+    # version 4 and in the obsolete versions 3 and 2
+    "Shuffle multiplane B none, alpha from B|net.sf.openfx.ShufflePlugin|general|float|mean=0.1,0.2,0.3,0||--multiplane -i A=solid:0.1,0.2,0.3,0.4 -i B=none -s outputR=A.Color.R -s outputG=A.Color.G -s outputB=A.Color.B -s outputA=B.Color.A"
+    "Shuffle 3 multiplane B none, alpha from B|net.sf.openfx.ShufflePlugin|general|float|mean=0.1,0.2,0.3,0||-m 3 --multiplane -i A=solid:0.1,0.2,0.3,0.4 -i B=none -s outputR=A.Color.R -s outputG=A.Color.G -s outputB=A.Color.B -s outputA=B.Color.A"
+    "Shuffle 2 multiplane B none, alpha from B|net.sf.openfx.ShufflePlugin|general|float|mean=0.1,0.2,0.3,0||-m 2 --multiplane -i A=solid:0.1,0.2,0.3,0.4 -i B=none -s outputR=A.Color.R -s outputG=A.Color.G -s outputB=A.Color.B -s outputA=B.Color.A"
+    "Shuffle multiplane A none, colour from A|net.sf.openfx.ShufflePlugin|general|float|mean=0,0,0,0.8||--multiplane -i A=none -i B=solid:0.5,0.6,0.7,0.8 -s outputR=A.Color.R -s outputG=A.Color.G -s outputB=A.Color.B -s outputA=B.Color.A"
+    "Shuffle multiplane A none, alpha from A|net.sf.openfx.ShufflePlugin|general|float|mean=0.5,0.6,0.7,0||--multiplane -i A=none -i B=solid:0.5,0.6,0.7,0.8 -s outputA=A.Color.A"
     # isIdentity is false where the render does not copy the input (a host would pass the input
     # through instead of rendering). KeyMix: out of A, but in the mask, the output is
     # B * (1 - mask * mix), here 0, not B (issue #321).
