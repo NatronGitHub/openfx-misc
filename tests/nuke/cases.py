@@ -906,7 +906,7 @@ CASES += [
          (ofx_id("AddPlugin"), {"value": rgba(.5)}), input="ramp"),
     case("Add 0.1, alpha (all channels)", ("Add", {"value": .1}),
          (ofx_id("AddPlugin"), {"value": rgba(.1)}), input="Aa",
-         channels="a", known=271),
+         channels="a"),
     case("Add 0.1 alpha processed", ("Add", {"value": .1}),
          (ofx_id("AddPlugin"), {"value": rgba(.1),
                                 "NatronOfxParamProcessA": 1}),
@@ -931,7 +931,7 @@ CASES += [
     case("Multiply 2, alpha (all channels)",
          ("Multiply", {"value": 2}),
          (ofx_id("MultiplyPlugin"), {"value": rgba(2)}), input="Aa",
-         channels="a", known=271),
+         channels="a"),
     case("Gamma defaults", ("Gamma", {}), (ofx_id("GammaPlugin"), {}),
          input="ramp", channels="rgba"),
     case("Gamma 0.7", ("Gamma", {"value": 0.7}),
@@ -943,8 +943,7 @@ CASES += [
     case("Gamma 0.5, alpha (all channels)",
          ("Gamma", {"value": .5}),
          (ofx_id("GammaPlugin"), {"value": rgba(.5)}), input="Aa",
-         channels="a", tolerance=1e-4,
-         known=271),
+         channels="a", tolerance=1e-4),
     case("Clamp defaults", ("Clamp", {}), (ofx_id("Clamp"), {}),
          input="Aa", channels="rgba"),
     case("Clamp -0.5..2 with clamp to 0.1..0.9",
@@ -4253,6 +4252,11 @@ KNOWN = {
         # is 0.37
         "Transform skewX 0.3, Feline", "Transform skewY 0.3, Feline",
         "Transform skewX 1, checker, Feline",
+        # Process A is off by default on Add, Multiply and Gamma, which
+        # leave alpha unchanged (their descriptions say how to process it);
+        # the reference processes all channels by default (#271)
+        "Add 0.1, alpha (all channels)", "Multiply 2, alpha (all channels)",
+        "Gamma 0.5, alpha (all channels)",
         # ErodeBlurCImg 4 (obsolete) blurs with a triangle filter, remaps
         # with other thresholds, and is black outside the image (version 5:
         # as the reference)
@@ -4312,7 +4316,6 @@ for _known, _names in KNOWN.items():
 ISSUES = {
     266: 'ZDefocus semantics',
     270: 'Transform family: missing sharpening filters, no prefilte...',
-    271: 'Color and mask nodes: no fringe, no (un)premult invert, n...',
     272: 'ColorCorrect, ColorMatrix, Saturation, HSVTool: Clamp Bla...',
     273: 'TimeBlur and motion blur: shutter limited to 0-2 frames;...',
     274: 'DirBlur, EdgeExtend, ChromaKeyer, SmoothPatchBased: say w...',

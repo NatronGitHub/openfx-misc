@@ -856,7 +856,7 @@ HueCorrectPluginFactory::describe(ImageEffectDescriptor &desc)
 {
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
-    desc.setPluginDescription(kPluginDescription);
+    desc.setPluginDescription(kPluginDescription kParamPremultAutoDescription);
 
     desc.addSupportedContext(eContextFilter);
     desc.addSupportedContext(eContextPaint);

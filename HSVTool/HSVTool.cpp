@@ -2132,7 +2132,7 @@ HSVToolPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
-    desc.setPluginDescription(majorVersion >= kVersionComponentMasks ? kPluginDescription kPluginDescriptionMasks : kPluginDescription);
+    desc.setPluginDescription(majorVersion >= kVersionComponentMasks ? kPluginDescription kPluginDescriptionMasks kParamPremultAutoDescription : kPluginDescription kParamPremultAutoDescription);
     desc.setIsObsolete(majorVersion < kPluginVersionMajor);
 
     desc.addSupportedContext(eContextFilter);

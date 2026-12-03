@@ -1147,10 +1147,10 @@ GradePluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
     desc.setPluginGrouping(kPluginGrouping);
     if (majorVersion < kPluginVersionMajor) {
         // version 2: the power curve above 1 too
-        desc.setPluginDescription(kPluginDescriptionStart kPluginDescriptionGamma2 kPluginDescriptionEnd);
+        desc.setPluginDescription(kPluginDescriptionStart kPluginDescriptionGamma2 kPluginDescriptionEnd kParamPremultAutoDescription);
         desc.setIsObsolete(true);
     } else {
-        desc.setPluginDescription(kPluginDescriptionStart kPluginDescriptionGamma3 kPluginDescriptionEnd);
+        desc.setPluginDescription(kPluginDescriptionStart kPluginDescriptionGamma3 kPluginDescriptionEnd kParamPremultAutoDescription);
     }
 
     desc.addSupportedContext(eContextFilter);

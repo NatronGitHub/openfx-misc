@@ -42,7 +42,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "MultiplyOFX"
 #define kPluginGrouping "Color/Math"
 #define kPluginDescription \
-    "Multiply the selected channels by a constant."
+    "Multiply the selected channels by a constant. Alpha is left unchanged unless A is checked."
 
 #define kPluginIdentifier "net.sf.openfx.MultiplyPlugin"
 // History:
@@ -532,7 +532,7 @@ MultiplyPluginFactory::describe(ImageEffectDescriptor &desc)
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
-    desc.setPluginDescription(kPluginDescription);
+    desc.setPluginDescription(kPluginDescription kParamPremultAutoDescription);
 
     desc.addSupportedContext(eContextFilter);
     desc.addSupportedContext(eContextGeneral);

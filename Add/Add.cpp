@@ -42,7 +42,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "AddOFX"
 #define kPluginGrouping "Color/Math"
 #define kPluginDescription \
-    "Add a constant to the selected channels."
+    "Add a constant to the selected channels. Alpha is left unchanged unless A is checked."
 
 #define kPluginIdentifier "net.sf.openfx.AddPlugin"
 
@@ -523,7 +523,7 @@ AddPluginFactory::describe(ImageEffectDescriptor &desc)
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
-    desc.setPluginDescription(kPluginDescription);
+    desc.setPluginDescription(kPluginDescription kParamPremultAutoDescription);
 
     desc.addSupportedContext(eContextFilter);
     desc.addSupportedContext(eContextGeneral);

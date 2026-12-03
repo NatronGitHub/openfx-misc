@@ -1714,7 +1714,7 @@ ColorLookupPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
     desc.setIsObsolete(majorVersion < kPluginVersionMajor);
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
-    desc.setPluginDescription(kPluginDescription);
+    desc.setPluginDescription(kPluginDescription kParamPremultAutoDescription);
 
     desc.addSupportedContext(eContextFilter);
     desc.addSupportedContext(eContextPaint);

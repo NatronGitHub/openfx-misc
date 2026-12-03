@@ -39,7 +39,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kPluginName "GammaOFX"
 #define kPluginGrouping "Color/Math"
-#define kPluginDescription "Apply gamma function to the selected channels. The actual function is pow(x,1/max(1e-8,value))."
+#define kPluginDescription "Apply gamma function to the selected channels. The actual function is pow(x,1/max(1e-8,value)). Alpha is left unchanged unless A is checked."
 #define kPluginIdentifier "net.sf.openfx.GammaPlugin"
 // History:
 // version 1.0: initial version
@@ -526,7 +526,7 @@ GammaPluginFactory::describe(ImageEffectDescriptor &desc)
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
-    desc.setPluginDescription(kPluginDescription);
+    desc.setPluginDescription(kPluginDescription kParamPremultAutoDescription);
 
     desc.addSupportedContext(eContextFilter);
     desc.addSupportedContext(eContextGeneral);
