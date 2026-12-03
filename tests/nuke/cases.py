@@ -1690,6 +1690,19 @@ CASES += [
          nuke_inputs=["Ba", "Aa", "mask"],
          clips={"0": "Ba", "1": "Aa", "Mask": "mask"},
          channels="rgba", tolerance=1e-5),
+    # the channels that are not dissolved are input 0's (#271)
+    case("Dissolve 0.6, channels rgb",
+         ("Dissolve", {"which": .6, "channels": "rgb"}),
+         (ofx_id("DissolvePlugin"), {"which": .6,
+                                     "NatronOfxParamProcessA": 0}),
+         nuke_inputs=["Ba", "Aa"], clips={"0": "Ba", "1": "Aa"},
+         channels="rgba", tolerance=1e-5),
+    case("Dissolve 1, channels rgb",
+         ("Dissolve", {"which": 1., "channels": "rgb"}),
+         (ofx_id("DissolvePlugin"), {"which": 1.,
+                                     "NatronOfxParamProcessA": 0}),
+         nuke_inputs=["Ba", "Aa"], clips={"0": "Ba", "1": "Aa"},
+         channels="rgba", tolerance=1e-5),
     case("Switch 1", ("Switch", {"which": 1}),
          (ofx_id("switchPlugin"), {"which": 1}),
          nuke_inputs=["Ba", "Aa"], clips={"Source": "Ba", "1": "Aa"},
@@ -2404,6 +2417,15 @@ CASES += [
                                             "maskFringe": 1}),
          nuke_inputs=["checker", "mask"],
          clips={"Source": "checker", "Mask": "mask"}, channels="rgba"),
+    # the channels that are not transformed are the source's (#271)
+    case("TransformMasked translate 3,-2, channels rgb",
+         ("TransformMasked", {"translate": [3, -2], "filter": "impulse",
+                              "channels": "rgb"}),
+         (ofx_id("TransformMaskedPlugin"), {"translate": [cx(3), -2],
+                                            "filter": "Impulse",
+                                            "NatronOfxParamProcessA": 0}),
+         input="ramp", clips={"Source": "ramp", "Mask": "white"},
+         channels="rgba"),
     case("CornerPin2D four pins",
          ("CornerPin2D", {"from1": [0, 0], "from2": [32, 0],
                           "from3": [32, 32], "from4": [0, 32],
@@ -2992,6 +3014,15 @@ CASES += [
          (ofx_id("LensDistortion"), {"k1": -0.1, "direction": "Distort"}),
          input="ramp", region=INNER, channels="rgba", tolerance=2.5e-3),
 ]
+# the channels that GodRays does not process are the source's (#271)
+CASES.append(case(
+    "GodRays scale 2, steps 5, channels rgb",
+    ("GodRays", {"scale": 2, "steps": 5, "center": [16, 16],
+                 "channels": "rgb"}),
+    (ofx_id("GodRays"), {"scale": [2, 2], "steps": 5, "center": [cx(16), 16],
+                         "NatronOfxParamProcessA": 0}),
+    input="ramp", channels="rgba", tolerance=2e-2,
+    clips={"Source": "ramp", "Mask": "white"}))
 for _steps in (1, 2, 3, 5):
     CASES.append(case(
         "GodRays scale 2, steps %d" % _steps,

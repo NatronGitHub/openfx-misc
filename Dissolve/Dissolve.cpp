@@ -59,6 +59,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              preferences of any of the clips" there); the general context is unchanged (issue #217)
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
+// #271, in the current minor versions: R, G, B and A checkboxes (all checked by default) choose
+//      the channels to dissolve; the others are input 0's
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -134,6 +136,7 @@ public:
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
         _maskFringe = ( paramExists(kParamMaskFringe) ? fetchBooleanParam(kParamMaskFringe) : NULL );
+        _process = ofxsProcessFetchParams(*this);
         assert(_maskInvert);
 
         // finally
@@ -195,6 +198,15 @@ private:
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
     BooleanParam* _maskFringe; // NULL if there is none (kParamMaskFringe is opt-in)
+    OfxsProcessParams _process = {nullptr, nullptr, nullptr, nullptr}; // the channel selector
+
+    bool getBlendRegionOfDefinition(const RegionOfDefinitionArguments &args, OfxRectD &rod);
+
+    // whether the channel selector leaves some channels of the output unblended (they are input 0's)
+    bool processesSomeChannelsOnly(double time) const
+    {
+        return !ofxsProcessChannelsAll( _process.atTime(time), _dstClip->getPixelComponentCount() );
+    }
 };
 
 
@@ -246,7 +258,19 @@ DissolvePlugin::setupAndProcess(ImageBlenderMaskedBase &processor,
     int prev = int(std::floor(which));
     int next = int(std::ceil(which));
 
-    if (prev == next) {
+    // the channels that are not blended are input 0's
+    const bool someChannelsOnly = processesSomeChannelsOnly(args.time);
+    auto_ptr<const Image> unprocessedImg( ( someChannelsOnly && _srcClip[0] && _srcClip[0]->isConnected() ) ?
+                                          _srcClip[0]->fetchImage(args.time) : 0 );
+    if ( unprocessedImg.get() ) {
+# ifndef NDEBUG
+        checkBadRenderScaleOrField(unprocessedImg, args);
+# endif
+        checkComponents(*unprocessedImg, dstBitDepth, dstComponents);
+    }
+    processor.setProcessChannels( _process.atTime(args.time), unprocessedImg.get() );
+
+    if ( (prev == next) && !someChannelsOnly ) {
         auto_ptr<const Image> src( ( _srcClip[prev] && _srcClip[prev]->isConnected() ) ?
                                         _srcClip[prev]->fetchImage(args.time) : 0 );
         if ( src.get() ) {
@@ -305,7 +329,7 @@ DissolvePlugin::setupAndProcess(ImageBlenderMaskedBase &processor,
     // set the render window
     processor.setRenderWindow(args.renderWindow, args.renderScale);
 
-    // set the scales
+    // set the scales (prev == next with some channels only: the "from" image, blended with itself)
     processor.setBlend(which - prev);
 
     // Call the base class process member, this will call the derived templated process code
@@ -399,6 +423,11 @@ DissolvePlugin::isIdentity(const IsIdentityArguments &args,
         return true;
     }
 
+    // with some channels only, the others are input 0's: an identity of input 0 only
+    if ( (prev != 0) && processesSomeChannelsOnly(args.time) ) {
+        return false;
+    }
+
     if ( (prev == which) &&
          ( !_maskClip || !_maskClip->isConnected() ) ) {
         identityClip = _srcClip[prev];
@@ -436,8 +465,9 @@ DissolvePlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
     unsigned next = (unsigned)std::ceil(which);
     const OfxRectD emptyRoI = {0., 0., 0., 0.};
 
+    const bool someChannelsOnly = processesSomeChannelsOnly(args.time);
     for (unsigned i = 0; i < _srcClip.size(); ++i) {
-        if ( (i != prev) && (i != next) ) {
+        if ( (i != prev) && (i != next) && !(someChannelsOnly && (i == 0)) ) {
             rois.setRegionOfInterest(*_srcClip[i], emptyRoI);
         }
     }
@@ -446,6 +476,22 @@ DissolvePlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
 bool
 DissolvePlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
                                       OfxRectD &rod)
+{
+    if ( !getBlendRegionOfDefinition(args, rod) ) {
+        return false;
+    }
+    // with some channels only, the others are input 0's
+    if ( processesSomeChannelsOnly(args.time) && _srcClip[0] && _srcClip[0]->isConnected() ) {
+        Coords::rectBoundingBox(rod, _srcClip[0]->getRegionOfDefinition(args.time), &rod);
+    }
+
+    return true;
+}
+
+// the RoD of the blended channels
+bool
+DissolvePlugin::getBlendRegionOfDefinition(const RegionOfDefinitionArguments &args,
+                                           OfxRectD &rod)
 {
     // get the transition value
     double which = (std::max)( 0., (std::min)(_which->getValueAtTime(args.time), (double)_srcClip.size() - 1) );
@@ -536,7 +582,7 @@ DissolvePluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
     desc.setSupportsMultipleClipDepths(kSupportsMultipleClipDepths);
     desc.setRenderThreadSafety(kRenderThreadSafety);
 #ifdef OFX_EXTENSIONS_NATRON
-    desc.setChannelSelector(ePixelComponentRGBA);
+    desc.setChannelSelector(ePixelComponentNone); // we have our own channel selector
 #endif
 }
 
@@ -631,6 +677,9 @@ DissolvePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &de
 
     // make some pages and to things in
     PageParamDescriptor *page = desc.definePageParam("Controls");
+
+    // the channels to blend (the others are input 0's)
+    ofxsProcessDescribeParams(desc, page);
 
     // Define the mandated "Transition" param, note that we don't do anything with this other than.
     // describe it. It is not a true param but how the host indicates to the plug-in how far through

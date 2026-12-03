@@ -104,6 +104,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
 //      divides and re-multiplies by 1 - alpha
+// #271, in the current minor versions: R, G, B and A checkboxes (all checked by default) choose
+//      the channels to process; the others are the source's (with A unchecked, the colour is
+//      premultiplied by the source's alpha)
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMajor1Minor 2 // the obsolete version 1 (1.2)
@@ -255,6 +258,7 @@ protected:
     bool _premult;
     int _premultChannel;
     bool _premultInvert; // (un)premult by 1 - alpha (ofxsPremult)
+    OfxsProcessChannels _process = {true, true, true, true}; // the channels to process
     double _mix;
     bool _maskInvert;
     bool _maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
@@ -288,6 +292,9 @@ public:
     void setPremultInvert(bool v) { _premultInvert = v; }
 
     void doMasking(bool v) {_doMasking = v; }
+
+    // the channels to process (the others are the source's)
+    void setProcessChannels(const OfxsProcessChannels& v) { _process = v; }
 
     void setValues(bool premult,
                    int premultChannel,
@@ -442,6 +449,9 @@ private:
                     tmpPix[0] = interpolate(0, a) * maxValue;
                     // ofxsMaskMix expects denormalized input
                     ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                    if ( !ofxsProcessChannelsAll(_process, nComponents) ) {
+                        ofxsCopyBackUnprocessedChannels<PIX, nComponents>(srcPix, dstPix, _process);
+                    }
                } else if (nComponents == 3) {
                     // RGB: don't premult/unpremult, just apply curves
                     float r = srcPix ? (srcPix[0] / (float)maxValue) : 0.f;
@@ -522,6 +532,9 @@ private:
                     }
                     // ofxsMaskMix expects denormalized input
                     ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                    if ( !ofxsProcessChannelsAll(_process, nComponents) ) {
+                        ofxsCopyBackUnprocessedChannels<PIX, nComponents>(srcPix, dstPix, _process);
+                    }
                 } else {
                     //assert(nComponents == 4);
                     float unpPix[4] = {0.f, 0.f, 0.f, 0.f};
@@ -606,8 +619,16 @@ private:
                             break;
                         }
                     }
+                    if (!_process.a) {
+                        // an unprocessed alpha is the source's: premultiply by it, so that the colour matches the
+                        // output alpha
+                        tmpPix[3] = unpPix[3];
+                    }
                     // ofxsPremultMaskMixPix expects normalized input
                     ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                    if ( !ofxsProcessChannelsAll(_process, nComponents) ) {
+                        ofxsCopyBackUnprocessedChannels<PIX, nComponents>(srcPix, dstPix, _process);
+                    }
                 }
                 // increment the dst pixel
                 dstPix += nComponents;
@@ -969,6 +990,7 @@ public:
         _premult = fetchBooleanParam(kParamPremult);
         _premultChannel = fetchChoiceParam(kParamPremultChannel);
         _premultInvert = ( paramExists(kParamPremultInvert) ? fetchBooleanParam(kParamPremultInvert) : NULL );
+        _process = ofxsProcessFetchParams(*this);
         assert(_premult && _premultChannel);
         _mix = fetchDoubleParam(kParamMix);
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
@@ -1146,6 +1168,7 @@ private:
     BooleanParam* _premult;
     ChoiceParam* _premultChannel;
     BooleanParam* _premultInvert; // NULL if there is none (kParamPremultInvert is opt-in)
+    OfxsProcessParams _process = {nullptr, nullptr, nullptr, nullptr}; // the channel selector
     DoubleParam* _mix;
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
@@ -1223,6 +1246,7 @@ ColorLookupPlugin::setupAndProcess(ColorLookupProcessorBase &processor,
     double mix;
     _mix->getValueAtTime(time, mix);
     processor.setValues(premult, premultChannel, mix);
+    processor.setProcessChannels( _process.atTime(args.time) );
     processor.process();
 } // ColorLookupPlugin::setupAndProcess
 
@@ -1713,7 +1737,7 @@ ColorLookupPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
     //  throwHostMissingSuiteException(kOfxParametricParameterSuite);
     //}
 #ifdef OFX_EXTENSIONS_NATRON
-    desc.setChannelSelector(ePixelComponentRGBA);
+    desc.setChannelSelector(ePixelComponentNone); // we have our own channel selector
 #endif
 }
 
@@ -1762,6 +1786,9 @@ ColorLookupPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor 
 
     // make some pages and to things in
     PageParamDescriptor *page = desc.definePageParam("Controls");
+
+    // the channels to process (the others are the source's)
+    ofxsProcessDescribeParams(desc, page);
 
     // define it
     {
