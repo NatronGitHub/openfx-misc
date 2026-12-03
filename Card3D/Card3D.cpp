@@ -100,12 +100,12 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // 1.1: importing a chan or Boujou file no longer sets NaN or infinite rotation and focal length keys (NaN audit);
 //      a transform matrix whose inverse overflows (huge entries, e.g. a concatenated source transform) is reported as not invertible (SupportExt #229)
 // 1.1: the Lanczos4, Lanczos6 and Sinc4 filters (appended options) and the
-//      Prefilter Downscaling checkbox (after Black Outside) (issue #270).
-//      Then the Fast Prefiltering checkbox (after Prefilter Downscaling, on, disabled while it is off), and
-//      a faster Prefilter Downscaling (SupportExt#280).
-//      Prefilter Downscaling is on by default (a fix for aliasing: scaling down filters the image; it is full
-//      (not approximated) for scales and rotations, and slightly soft for shears and for anisotropic scales
-//      after a rotation, SupportExt#292), so the output changes where the card scales the image down.
+//      Downscale Filtering choice (after Black Outside): Off (the supersampling), Exact and Feline (issue #270,
+//      SupportExt#280, SupportExt#332).
+//      Exact is the default (a fix for aliasing: scaling down filters the image; it is exact for scales and for
+//      rotations with a uniform scale, and slightly soft for shears, anisotropic scales after a rotation and
+//      perspectives, which Feline filters along the directions they stretch and shrink the image,
+//      SupportExt#292), so the output changes where the card scales the image down.
 // 1.1: declares multiple clip PARs, so that hosts accept the output PAR of the Output Format
 //      (getClipPreferences set it with the Source connected, which the spec only allows then).
 // 1.1: a source pixel aspect ratio that is 0, negative or NaN is taken as 1, for the Size output format
@@ -2359,7 +2359,7 @@ Card3DPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     }
 
-    Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, /*prefilterDefault=*/ true); // on by default (issue #270)
+    Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, eFilterDownscaleExact); // Exact by default (issue #270)
 
     {
         BooleanParamDescriptor* param = desc.defineBooleanParam(kParamSrcClipChanged);

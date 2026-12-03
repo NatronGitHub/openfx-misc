@@ -1207,23 +1207,23 @@ tests=(
     "CornerPin Sinc4 solid|net.sf.openfx.CornerPinPlugin|filter|float|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 filter=Sinc4 to2=700,30 --frames 0 --window 200,200,400,300"
     "Card3D Lanczos4 solid|net.sf.openfx.Card3D|filter|float|multipar=true+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 filter=Lanczos4 cardRotate=0,0,10 --frames 0 --window 300,250,400,300"
     "Reformat Lanczos6 scale 0.5 solid|net.sf.openfx.Reformat|filter|float|multipar=true+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 reformatType=Scale reformatScale=0.5,0.5 filter=Lanczos6 --frames 0 --window 100,100,200,200"
-    # Prefilter Downscaling (#270): a 1-pixel checker scaled by 0.4 aliases with the supersampling
-    # (0.474 to 0.526); with the kernel widened by 2.5, it is uniform grey (0.4996 to 0.5004)
-    "Transform prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|range=0.499,0.501||-i Source=checker:1 scale=0.4,0.4 prefilter=1 --frames 0 --window 300,250,340,290"
-    "Transform no prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|tol=0.005+max=0.5263,0.5263,0.5263,0.5263||-i Source=checker:1 scale=0.4,0.4 prefilter=0 --frames 0 --window 300,250,340,290"
-    # Prefilter Downscaling is on by default in the current versions of Transform, TransformMasked,
-    # CornerPin, CornerPinMasked, Card3D and Reformat, and off in DirBlur and in the obsolete
-    # CornerPin, CornerPinMasked and Reformat 1 (#270)
-    "Transform default prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|range=0.499,0.501+value:prefilter=1||-i Source=checker:1 scale=0.4,0.4 --frames 0 --window 300,250,340,290"
-    "TransformMasked default prefilter|net.sf.openfx.TransformMaskedPlugin|general|float|value:prefilter=1||-i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
-    "DirBlur default no prefilter|net.sf.openfx.DirBlur|general|float|value:prefilter=0||-i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
-    "CornerPin default prefilter|net.sf.openfx.CornerPinPlugin|filter|float|value:prefilter=1||-i Source=checker:1 --frames 0 --window 300,250,340,290"
-    "CornerPin 1 default no prefilter|net.sf.openfx.CornerPinPlugin|filter|float|value:prefilter=0||-m 1 -i Source=checker:1 --frames 0 --window 300,250,340,290"
-    "CornerPinMasked default prefilter|net.sf.openfx.CornerPinMaskedPlugin|general|float|value:prefilter=1||-i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
-    "CornerPinMasked 1 default no prefilter|net.sf.openfx.CornerPinMaskedPlugin|general|float|value:prefilter=0||-m 1 -i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
-    "Card3D default prefilter scale 0.4 checker|net.sf.openfx.Card3D|filter|float|range=0.499,0.501+value:prefilter=1||-i Source=checker:1 cardUniformScale=0.4 --frames 0 --window 300,250,340,290"
-    "Reformat default prefilter scale 0.4 checker|net.sf.openfx.Reformat|filter|float|range=0.499,0.501+value:prefilter=1||-i Source=checker:1 reformatType=Scale reformatScale=0.4,0.4 --frames 0 --window 100,100,140,140"
-    "Reformat 1 default no prefilter|net.sf.openfx.Reformat|filter|float|value:prefilter=0||-m 1 -i Source=checker:1 --frames 0 --window 100,100,140,140"
+    # Downscale Filtering (#270, #493): a 1-pixel checker scaled by 0.4 aliases with the supersampling
+    # (Off: 0.474 to 0.526); with Exact, the kernel widened by 2.5, it is uniform grey (0.4996 to 0.5004)
+    "Transform prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|range=0.499,0.501||-i Source=checker:1 scale=0.4,0.4 downscaleFiltering=Exact --frames 0 --window 300,250,340,290"
+    "Transform no prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|tol=0.005+max=0.5263,0.5263,0.5263,0.5263||-i Source=checker:1 scale=0.4,0.4 downscaleFiltering=Off --frames 0 --window 300,250,340,290"
+    # Downscale Filtering is Exact (1) by default in the current versions of Transform, TransformMasked,
+    # CornerPin, CornerPinMasked, Card3D and Reformat, and Off (0) in DirBlur and in the obsolete
+    # CornerPin, CornerPinMasked and Reformat 1 (#270, #493)
+    "Transform default prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|range=0.499,0.501+value:downscaleFiltering=1||-i Source=checker:1 scale=0.4,0.4 --frames 0 --window 300,250,340,290"
+    "TransformMasked default prefilter|net.sf.openfx.TransformMaskedPlugin|general|float|value:downscaleFiltering=1||-i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
+    "DirBlur default no prefilter|net.sf.openfx.DirBlur|general|float|value:downscaleFiltering=0||-i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
+    "CornerPin default prefilter|net.sf.openfx.CornerPinPlugin|filter|float|value:downscaleFiltering=1||-i Source=checker:1 --frames 0 --window 300,250,340,290"
+    "CornerPin 1 default no prefilter|net.sf.openfx.CornerPinPlugin|filter|float|value:downscaleFiltering=0||-m 1 -i Source=checker:1 --frames 0 --window 300,250,340,290"
+    "CornerPinMasked default prefilter|net.sf.openfx.CornerPinMaskedPlugin|general|float|value:downscaleFiltering=1||-i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
+    "CornerPinMasked 1 default no prefilter|net.sf.openfx.CornerPinMaskedPlugin|general|float|value:downscaleFiltering=0||-m 1 -i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
+    "Card3D default prefilter scale 0.4 checker|net.sf.openfx.Card3D|filter|float|range=0.499,0.501+value:downscaleFiltering=1||-i Source=checker:1 cardUniformScale=0.4 --frames 0 --window 300,250,340,290"
+    "Reformat default prefilter scale 0.4 checker|net.sf.openfx.Reformat|filter|float|range=0.499,0.501+value:downscaleFiltering=1||-i Source=checker:1 reformatType=Scale reformatScale=0.4,0.4 --frames 0 --window 100,100,140,140"
+    "Reformat 1 default no prefilter|net.sf.openfx.Reformat|filter|float|value:downscaleFiltering=0||-m 1 -i Source=checker:1 --frames 0 --window 100,100,140,140"
     # CornerPin with two pins (#270): version 2 maps them with a similarity of the pixel grid, version 1
     # with a similarity of canonical coordinates. (0,0) and (768,0) to (0,0) and (0,768) on the PAL input
     # (PAR 768/720): a rotation by 90 degrees, with a scale of 768/720 in pixels (the output RoD is
@@ -1231,25 +1231,31 @@ tests=(
     # one more pixel on each side for the filter (except y1, clipped by the window at 0)
     "CornerPin two pins pixel similarity|net.sf.openfx.CornerPinPlugin|filter|float|bounds=-616,0,1,769||-i Source=rod:0,0,768,576 enable3=0 enable4=0 from1=0,0 from2=768,0 to1=0,0 to2=0,768 --frames 0 --window -700,0,10,800"
     "CornerPin 1 two pins canonical similarity|net.sf.openfx.CornerPinPlugin|filter|float|bounds=-541,0,1,769||-m 1 -i Source=rod:0,0,768,576 enable3=0 enable4=0 from1=0,0 from2=768,0 to1=0,0 to2=0,768 --frames 0 --window -700,0,10,800"
-    "Reformat prefilter scale 0.4 checker|net.sf.openfx.Reformat|filter|float|range=0.499,0.501||-i Source=checker:1 reformatType=Scale reformatScale=0.4,0.4 prefilter=1 --frames 0 --window 100,100,140,140"
-    "Transform prefilter tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:4 scale=0.3,0.4 rotate=20 filter=Lanczos4 prefilter=1 --frames 0 --window 250,200,450,330"
+    "Reformat prefilter scale 0.4 checker|net.sf.openfx.Reformat|filter|float|range=0.499,0.501||-i Source=checker:1 reformatType=Scale reformatScale=0.4,0.4 downscaleFiltering=Exact --frames 0 --window 100,100,140,140"
+    # Feline also blurs it, less than Exact (EWA's Gaussian is narrower than the widened Cubic): 0.4904
+    # to 0.5096, about a third of the supersampling's aliasing; the maximum and the value of the choice
+    # (2) tell it from Exact (0.5004) and Off (0.5263)
+    "Transform feline scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|tol=0.0005+max=0.5096,0.5096,0.5096,0.5096+range=0.49,0.51+value:downscaleFiltering=2||-i Source=checker:1 scale=0.4,0.4 downscaleFiltering=Feline --frames 0 --window 300,250,340,290"
+    "Transform prefilter tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:4 scale=0.3,0.4 rotate=20 filter=Lanczos4 downscaleFiltering=Exact --frames 0 --window 250,200,450,330"
     # tiled renders are the same as the full render with the prefilter (the RoI covers the widened
     # kernel): anisotropic scale and rotation with the PAR of the PAL input, a perspective CornerPin,
     # DirBlur (always the blurred path), motion blur, Lanczos6 near the image edge, render scale 0.5
     # (the RoI divides by it), Reformat and Card3D (projective: the RoI takes the 16x cap)
-    "Transform prefilter scale 0.5 tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.4 rotate=30 filter=Lanczos4 prefilter=1 --scale 0.5 --frames 0 --window 140,110,210,165"
-    "Reformat prefilter tile|net.sf.openfx.Reformat|filter|float|nonconst+tile||-i Source=checker:3 reformatType=Scale reformatScale=0.3,0.45 filter=Lanczos6 prefilter=1 --frames 0 --window 40,40,160,140"
-    "Card3D prefilter tile|net.sf.openfx.Card3D|filter|float|nonconst+tile||-i Source=checker:3 cardUniformScale=0.4 cardRotate=0,25,10 prefilter=1 --frames 0 --window 300,220,420,330"
-    "Transform prefilter rotate scale tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.25,0.6 rotate=45 filter=Cubic prefilter=1 --frames 0 --window 280,220,420,330"
-    "CornerPin prefilter perspective tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=300,200 to2=420,180 to3=460,330 to4=330,300 filter=Lanczos4 prefilter=1 --frames 0 --window 320,210,440,300"
+    "Transform prefilter scale 0.5 tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.4 rotate=30 filter=Lanczos4 downscaleFiltering=Exact --scale 0.5 --frames 0 --window 140,110,210,165"
+    "Reformat prefilter tile|net.sf.openfx.Reformat|filter|float|nonconst+tile||-i Source=checker:3 reformatType=Scale reformatScale=0.3,0.45 filter=Lanczos6 downscaleFiltering=Exact --frames 0 --window 40,40,160,140"
+    "Card3D prefilter tile|net.sf.openfx.Card3D|filter|float|nonconst+tile||-i Source=checker:3 cardUniformScale=0.4 cardRotate=0,25,10 downscaleFiltering=Exact --frames 0 --window 300,220,420,330"
+    "Card3D feline tile|net.sf.openfx.Card3D|filter|float|nonconst+tile||-i Source=checker:3 cardUniformScale=0.4 cardRotate=0,25,10 downscaleFiltering=Feline --frames 0 --window 300,220,420,330"
+    "Transform prefilter rotate scale tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.25,0.6 rotate=45 filter=Cubic downscaleFiltering=Exact --frames 0 --window 280,220,420,330"
+    "CornerPin prefilter perspective tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=300,200 to2=420,180 to3=460,330 to4=330,300 filter=Lanczos4 downscaleFiltering=Exact --frames 0 --window 320,210,440,300"
     # the two-pass (separable) prefilter of the axis-swapped transforms, in tiles: Reformat's Turn and a
     # Transform rotation by 90 degrees (https://github.com/NatronGitHub/openfx-supportext/pull/291)
-    "Reformat prefilter turn tile|net.sf.openfx.Reformat|filter|float|nonconst+tile||-i Source=checker:3 reformatType=Scale reformatScale=0.3,0.45 turn=1 filter=Lanczos6 prefilter=1 --frames 0 --window 40,40,160,140"
-    "Transform prefilter rotate 90 tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=90 filter=Lanczos6 prefilter=1 --frames 0 --window 290,200,430,380"
-    # Fast Prefiltering is on by default, so the rotated and perspective prefilter cases above use its
-    # grid: the exact prefilter of a transform that is not separable, in tiles (prefilterFast=0)
-    "Transform prefilter exact tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:4 scale=0.3,0.4 rotate=20 filter=Lanczos4 prefilter=1 prefilterFast=0 --frames 0 --window 250,200,450,330"
-    "CornerPin prefilter perspective exact tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=300,200 to2=420,180 to3=460,330 to4=330,300 filter=Lanczos4 prefilter=1 prefilterFast=0 --frames 0 --window 320,210,440,300"
+    "Reformat prefilter turn tile|net.sf.openfx.Reformat|filter|float|nonconst+tile||-i Source=checker:3 reformatType=Scale reformatScale=0.3,0.45 turn=1 filter=Lanczos6 downscaleFiltering=Exact --frames 0 --window 40,40,160,140"
+    "Transform prefilter rotate 90 tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=90 filter=Lanczos6 downscaleFiltering=Exact --frames 0 --window 290,200,430,380"
+    # Feline (https://github.com/NatronGitHub/openfx-supportext/pull/332), in tiles: a rotated
+    # anisotropic scale (rendered lazily) and a perspective (per pixel); the source RoI grows by its reach
+    "Transform feline tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:4 scale=0.3,0.4 rotate=20 filter=Lanczos4 downscaleFiltering=Feline --frames 0 --window 250,200,450,330"
+    "Transform feline skew tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 skewX=1 scale=0.5,0.5 filter=Cubic downscaleFiltering=Feline --frames 0 --window 280,220,420,330"
+    "CornerPin feline perspective tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=300,200 to2=420,180 to3=460,330 to4=330,300 filter=Lanczos4 downscaleFiltering=Feline --frames 0 --window 320,210,440,300"
     # Regression (https://github.com/NatronGitHub/openfx-supportext/pull/291): the linear part of a
     # rotation by 180 or 270 degrees is exactly axis-aligned (cos and sin rounded to 6e-17, not 0, gave
     # a slightly rotated matrix). The translation carried the rounding of sin and cos until the exact
@@ -1287,10 +1293,13 @@ tests=(
     # its black edge, which gave mean=0.0625,0.125,0.188,0.25 here)
     # https://github.com/NatronGitHub/openfx-supportext/pull/261
     "CornerPin collinear to points|net.sf.openfx.CornerPinPlugin|filter|float|mean=0,0,0,0+range=0,0||-i Source=solid:0.25,0.5,0.75,1 to1=100,100 to2=200,100 to3=300,100 to4=400,100 --frames 0"
-    "DirBlur prefilter tile|net.sf.openfx.DirBlur|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=20 prefilter=1 --frames 0 --window 280,220,420,330"
-    "Transform prefilter motion blur tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 -s scale@0=0.3,0.3 -s scale@1=0.2,0.2 -s rotate@0=0 -s rotate@1=10 motionBlur=1 prefilter=1 --frames 0 --window 280,220,420,330"
+    "DirBlur prefilter tile|net.sf.openfx.DirBlur|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=20 downscaleFiltering=Exact --frames 0 --window 280,220,420,330"
+    "Transform prefilter motion blur tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 -s scale@0=0.3,0.3 -s scale@1=0.2,0.2 -s rotate@0=0 -s rotate@1=10 motionBlur=1 downscaleFiltering=Exact --frames 0 --window 280,220,420,330"
+    # Feline over many transforms (its RoI grows by its reach for each): DirBlur and motion blur, in tiles
+    "DirBlur feline tile|net.sf.openfx.DirBlur|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=20 downscaleFiltering=Feline --frames 0 --window 280,220,420,330"
+    "Transform feline motion blur tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 -s scale@0=0.3,0.3 -s scale@1=0.2,0.2 -s rotate@0=0 -s rotate@1=10 motionBlur=1 downscaleFiltering=Feline --frames 0 --window 280,220,420,330"
     "Transform Lanczos6 edge tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:5 translate=3,2.5 rotate=10 filter=Lanczos6 --frames 0 --window 0,0,120,90"
-    # Prefilter Downscaling, Lanczos6, tiles against the full render
+    # Downscale Filtering Exact, Lanczos6, tiles against the full render
     # (https://github.com/NatronGitHub/openfx-supportext/issues/281): the source RoI of each tile comes
     # from the effect's own transform (https://github.com/NatronGitHub/openfx-supportext/pull/283).
     # Black Outside on: a tile from the corner of the RoD (black, outside the transformed image) across
@@ -1301,11 +1310,11 @@ tests=(
     # (the RoI now reaches the nearest edge of the source). Transform: a corner of the RoD (the
     # bounding box of the rotated image) outside the image. The CornerPin case is in the loop after
     # the table ("CornerPin perspective black outside 0 top left corner tile").
-    "Transform prefilter Lanczos6 black outside tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=15 filter=Lanczos6 prefilter=1 black_outside=1 --frames 0 --window 0,0,300,250"
-    "Transform prefilter Lanczos6 edge tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=15 filter=Lanczos6 prefilter=1 black_outside=0 --frames 0 --window 230,180,330,260"
-    "Transform prefilter Lanczos6 edge RoD corner tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=15 filter=Lanczos6 prefilter=1 black_outside=0 --frames 0 --window 234,375,254,398"
-    "CornerPin prefilter Lanczos6 black outside tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=250,200 to2=470,190 to3=460,380 to4=260,370 filter=Lanczos6 prefilter=1 black_outside=1 --frames 0 --window 0,0,300,250"
-    "CornerPin prefilter Lanczos6 edge tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=250,200 to2=470,190 to3=460,380 to4=260,370 filter=Lanczos6 prefilter=1 black_outside=0 --frames 0 --window 230,180,330,260"
+    "Transform prefilter Lanczos6 black outside tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=15 filter=Lanczos6 downscaleFiltering=Exact black_outside=1 --frames 0 --window 0,0,300,250"
+    "Transform prefilter Lanczos6 edge tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=15 filter=Lanczos6 downscaleFiltering=Exact black_outside=0 --frames 0 --window 230,180,330,260"
+    "Transform prefilter Lanczos6 edge RoD corner tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=15 filter=Lanczos6 downscaleFiltering=Exact black_outside=0 --frames 0 --window 234,375,254,398"
+    "CornerPin prefilter Lanczos6 black outside tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=250,200 to2=470,190 to3=460,380 to4=260,370 filter=Lanczos6 downscaleFiltering=Exact black_outside=1 --frames 0 --window 0,0,300,250"
+    "CornerPin prefilter Lanczos6 edge tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=250,200 to2=470,190 to3=460,380 to4=260,370 filter=Lanczos6 downscaleFiltering=Exact black_outside=0 --frames 0 --window 230,180,330,260"
     "CImgBlur scale 0.5|net.sf.cimg.CImgBlur|filter|float|mean=0.497,0.497,0.497,0.497||-i Source=checker:8 -i Mask=none size=5,5 expandRoD=0 --scale 0.5"
     # filter=2: Box (FIR). The default IIR filters have an infinite support, so
     # their tiles differ slightly (up to 0.003) from the full render.
@@ -2298,7 +2307,7 @@ for _p in "Transform|TransformPlugin|TransformMaskedPlugin|scale=0.3,0.3 rotate=
         for _tile in $_tiles; do
             _where=${_tile%%=*}
             _where=${_where//_/ }
-            _args="-i Source=checker:3 $_params filter=Lanczos6 prefilter=1 black_outside=$_bo --frames 0 --window ${_tile#*=}"
+            _args="-i Source=checker:3 $_params filter=Lanczos6 downscaleFiltering=Exact black_outside=$_bo --frames 0 --window ${_tile#*=}"
             _expect=nonconst+tile
             [ $_bo = 0 ] || _expect=tile
             tests+=("$_name black outside $_bo $_where tile|net.sf.openfx.$_plain|filter|float|$_expect||$_args")
