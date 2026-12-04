@@ -3479,6 +3479,24 @@ CASES += [
          (ofx_id("oneViewPlugin"), {}), **VIEWS),
     case("OneView view right", ("OneView", {"view": "right"}),
          (ofx_id("oneViewPlugin"), {"view": 1}), **VIEWS),
+    # SideBySide: the inputs have different sizes (Nuke WIDTH x HEIGHT,
+    # hostDemo the PAL project), so the second view starts at a different
+    # x: the compared WIDTH x HEIGHT region shows View 1 (on the left), or
+    # View 2 (at the bottom) when vertical.
+    case("SideBySide defaults", ("SideBySide", {}),
+         (ofx_id("sideBySidePlugin"), {}), **VIEWS),
+    case("SideBySide view1 right view2 left",
+         ("SideBySide", {"view1": "right", "view2": "left"}),
+         (ofx_id("sideBySidePlugin"), {"view1": 1, "view2": 0}), **VIEWS),
+    # The reference's swap button can't be pressed in `nuke -t` (execute()
+    # does nothing there): its side sets the swapped views instead.
+    case("SideBySide swap",
+         ("SideBySide", {"view1": "right", "view2": "left"}),
+         (ofx_id("sideBySidePlugin"), {"swap": None}), **VIEWS),
+    case("SideBySide vertical view2 at the bottom",
+         ("SideBySide", {"vertical": True, "view1": "left",
+                         "view2": "right"}),
+         (ofx_id("sideBySidePlugin"), {"vertical": 1}), **VIEWS),
     # PFM inputs are the same in both views.
     case("JoinViews", ("JoinViews", {}), (ofx_id("joinViewsPlugin"), {}),
          nuke_inputs=["keymix_A", "keymix_B"],

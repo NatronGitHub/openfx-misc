@@ -1478,6 +1478,18 @@ tests=(
     "MixViews 0.25|net.sf.openfx.mixViewsPlugin|filter|float|mean=3,1,1,1||-i Source=default mix=0.25 --frames 4 --window 0,0,8,8"
     "MixViews 0.25 views 1 0|net.sf.openfx.mixViewsPlugin|filter|float|mean=1,3,3,1||-i Source=default views=1,0 mix=0.25 --frames 4 --window 0,0,8,8"
     "MixViews 0.25 views 1 0 one view|net.sf.openfx.mixViewsPlugin|filter|float|mean=4,0,0,1||--ofx14 -i Source=default views=1,0 mix=0.25 --frames 4 --window 0,0,8,8"
+    # SideBySide: the window is in View 1's half
+    "SideBySide default views|net.sf.openfx.sideBySidePlugin|filter|float|mean=4,0,0,1||-i Source=default --frames 4 --window 0,0,8,8"
+    "SideBySide views 1 0|net.sf.openfx.sideBySidePlugin|filter|float|mean=0,4,4,1||-i Source=default view1=1 view2=0 --frames 4 --window 0,0,8,8"
+    "SideBySide swap|net.sf.openfx.sideBySidePlugin|filter|float|mean=0,4,4,1||-i Source=default -s swap --frames 4 --window 0,0,8,8"
+    "SideBySide views 1 0 one view|net.sf.openfx.sideBySidePlugin|filter|float|mean=4,0,0,1||--ofx14 -i Source=default view1=1 view2=0 --frames 4 --window 0,0,8,8"
+    # SideBySide vertical, two views of 576 rows: view 2 (cyan) in rows 0-575, a black row 576, then
+    # view 1 (red) from row 577, cut at row 1152 (its top row is not shown)
+    "SideBySide vertical, last row of view 2|net.sf.openfx.sideBySidePlugin|filter|float|mean=0,4,4,1||-i Source=default vertical=1 --frames 4 --window 0,575,8,576"
+    "SideBySide vertical, the row between the views|net.sf.openfx.sideBySidePlugin|filter|float|mean=0,0,0,0||-i Source=default vertical=1 --frames 4 --window 0,576,8,577"
+    "SideBySide vertical, second row of view 1|net.sf.openfx.sideBySidePlugin|filter|float|mean=4,0,0,1||-i Source=default vertical=1 --frames 4 --window 0,578,8,579"
+    "SideBySide vertical, top row|net.sf.openfx.sideBySidePlugin|filter|float|mean=4,0,0,1||-i Source=default vertical=1 --frames 4 --window 0,1151,8,1152"
+    "SideBySide views 7 0|net.sf.openfx.sideBySidePlugin|filter|float|mean=0,4,4,1||-i Source=default view1=7 view2=0 --frames 4 --window 0,0,8,8"
     "Rand t=0,0.5|net.sf.openfx.Noise|general|float|nonconst+framesdiffer||-i Source=none --frames 0,0.5"
     # Shuffle (version 4 unless -m) swaps R and B (outputR=8: B.b, outputB=6:
     # B.r; 0-3: A.r-A.a, 6-9: B.r-B.a). After the first test, the A and B
