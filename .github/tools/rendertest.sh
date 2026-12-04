@@ -534,16 +534,17 @@ hostdemo() {
 # Does hostDemo render with OpenGL here (--gpu=opengl: openfx#367, built with
 # OFX_HOSTSUPPORT_OPENGL, with an OpenGL context)? An older hostDemo rejects the option, one built
 # without it says so, one without a context warns: all name the option. A capable one only says
-# that the dummy plugin is not found. Without it, the renders with --gpu=opengl are skipped.
+# that the dummy plugin is not found (lib.sh's gpu_probe_ok). Without it, the renders with
+# --gpu=opengl are skipped.
 gpu_ok=0
 ( OFX_PLUGIN_PATH=$work/none; export OFX_PLUGIN_PATH; hostdemo gpuprobe.log --gpu=opengl -p rendertest.probe ) || true
-if ! grep -q -e '--gpu' gpuprobe.log && grep -q 'not found' gpuprobe.log; then
+if gpu_probe_ok gpuprobe.log; then
     gpu_ok=1
     echo "hostDemo renders with OpenGL (--gpu=opengl)"
     ( run_with_timeout "$RENDERTEST_TIMEOUT" "$HOSTDEMO" --gpu-renderers ) 2> /dev/null | sed 's/^/  /' || true
 else
     echo "note: hostDemo does not render with OpenGL here (--gpu=opengl): its renders are skipped"
-    grep -e '--gpu' gpuprobe.log | sed 's/^/  | /' || true
+    gpu_probe_why gpuprobe.log | sed 's/^/  | /'
     if [ "${RENDERTEST_GPU:-}" = require ]; then
         echo "rendertest: RENDERTEST_GPU=require, but hostDemo does not render with OpenGL here"
         exit 1

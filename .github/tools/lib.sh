@@ -104,3 +104,19 @@ sha256_of() {
         shasum -a 256 "$1" | cut -d' ' -f1
     fi
 }
+
+# gpu_probe_ok FILE: whether FILE, the output (stdout and stderr) of
+#   hostDemo --no-std-paths --gpu=opengl -p <a plug-in that doesn't exist>
+# says that hostDemo renders with OpenGL here (rendertest.sh, smoketest.sh). An older hostDemo
+# rejects the option, one built without OFX_HOSTSUPPORT_OPENGL says so, one without a context
+# warns: each prints an "Error:" or "Warning:" line that names --gpu. A capable one only prints
+# the "Error: plug-in ... not found" line. Only hostDemo's own lines are matched, so that a
+# wrapper that echoes the command line (e.g. a debugger) doesn't change the result.
+gpu_probe_ok() {
+    ! grep -q -E -e '^(Error|Warning): .*--gpu' "$1" && grep -q -E -e '^Error: plug-in .* not found' "$1"
+}
+
+# gpu_probe_why FILE: hostDemo's lines of FILE that say why it doesn't render with OpenGL
+gpu_probe_why() {
+    grep -E -e '^(Error|Warning): .*--gpu' "$1" || true
+}

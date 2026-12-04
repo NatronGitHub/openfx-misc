@@ -489,19 +489,20 @@ fi
 # Does hostDemo render with OpenGL (--gpu=opengl: openfx#367, built with OFX_HOSTSUPPORT_OPENGL)
 # here, with an OpenGL context? An older hostDemo rejects the option, one built without it says so,
 # one without a context warns: all name the option. A capable one only says that the dummy plug-in
-# is not found. Without it, the OPENGL plug-ins are not rendered with OpenGL.
+# is not found (lib.sh's gpu_probe_ok). Without it, the OPENGL plug-ins are not rendered with OpenGL.
 gpu_ok=0
 if [ "$gl_ok" = 1 ]; then
     # (under the render timeout: a stuck OpenGL initialization fails like a stuck render)
     probe_status=0
     probe=$(cd "$work" && OFX_PLUGIN_PATH=$(native_path "$work/path/none") && export OFX_PLUGIN_PATH && timed "$HOSTDEMO" \
                 --no-std-paths --no-cache --quiet --gpu=opengl -p smoketest.probe 2>&1) || probe_status=$?
+    printf '%s\n' "$probe" > "$work/gpuprobe.log"
     if [ "$probe_status" = 142 ]; then
         echo "note: the --gpu=opengl probe of $HOSTDEMO timed out: the OPENGL plug-ins are not rendered with OpenGL"
         echo "  | timeout: killed after ${SMOKETEST_TIMEOUT}s"
-    elif printf '%s\n' "$probe" | grep -q -e '--gpu' || ! printf '%s\n' "$probe" | grep -q 'not found'; then
+    elif ! gpu_probe_ok "$work/gpuprobe.log"; then
         echo "note: $HOSTDEMO does not render with OpenGL here (--gpu=opengl): the OPENGL plug-ins are not rendered with OpenGL"
-        printf '%s\n' "$probe" | grep -e '--gpu' | sed 's/^/  | /' || true
+        gpu_probe_why "$work/gpuprobe.log" | sed 's/^/  | /'
     else
         gpu_ok=1
         echo "hostDemo renders with OpenGL (--gpu=opengl): the OPENGL plug-ins are also rendered with OpenGL"
