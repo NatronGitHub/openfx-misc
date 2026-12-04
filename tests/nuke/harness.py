@@ -79,7 +79,14 @@ def case_region(case):
 
 
 def case_points(case):
-    """The (x, y) pixel indices that are compared."""
+    """The (x, y) pixel indices that are compared.
+
+    A case whose "compare" is "rod" compares one value: the region of
+    definition (Nuke's bounding box), in pixels, as (x1, y1, x2, y2) in r,
+    g, b and a.
+    """
+    if case.get("compare") == "rod":
+        return [(0, 0)]
     x1, y1, x2, y2, step = case_region(case)
     return [(x, y) for y in range(y1, y2, step)
             for x in range(x1, x2, step)]
@@ -124,15 +131,49 @@ def case_ofx_times(case):
 
 
 def case_views(case):
-    """The views to compare: a list of "left" or "right"."""
+    """The views to compare: names of case_project_views(case)."""
     return case.get("views", ["left"])
 
 
+def case_project_views(case):
+    """The views of the project (Nuke's root views, hostDemo --views)."""
+    return case.get("project_views", ["left", "right"])
+
+
 def case_multiview(case):
-    """Whether the Nuke script needs left and right views."""
+    """Whether the Nuke script needs several views."""
     nuke_inputs, _ = case_images(case)
-    return (case_views(case) != ["left"]
-            or any(cases.IMAGES[i].get("views") for i in nuke_inputs if i))
+    return (case_views(case) != ["left"] or "project_views" in case
+            or any(cases.IMAGES[i].get("views")
+                   or cases.IMAGES[i].get("view_pattern")
+                   for i in nuke_inputs if i))
+
+
+def case_view_size(case, view):
+    """The (width, height) in pixels of the inputs in a view, or None."""
+    return case.get("view_sizes", {}).get(view)
+
+
+def hostdemo_views(case):
+    """The hostDemo --views option of a case, or None (left and right).
+
+    Its sizes are canonical (x in pixels times PAR): a width of
+    "view_sizes" times PAR must be a whole number.
+    """
+    if "project_views" not in case:
+        return None
+    specs = []
+    for view in case_project_views(case):
+        size = case_view_size(case, view)
+        if size:
+            width = size[0] * cases.PAR
+            if abs(width - round(width)) > 1e-9:
+                raise CaseError("view %s: its width %d times PAR is not a "
+                                "whole number" % (view, size[0]))
+            specs.append("%s:%dx%d" % (view, round(width), size[1]))
+        else:
+            specs.append(view)
+    return "--views=" + ",".join(specs)
 
 
 def write_pfm(path, pixels, components):
@@ -206,8 +247,9 @@ def nuke_script(case, result_path):
         "root['last_frame'].setValue(%d)" % LAST_FRAME,
     ]
     if multiview:
-        lines.append("root['views'].fromScript("
-                     "'left #ff0000\\nright #00ff00')")
+        lines.append("root['views'].fromScript(%r)" % "\n".join(
+            "%s #%06x" % (view, 0x3f3f3f * (i + 1) & 0xffffff)
+            for i, view in enumerate(case_project_views(case))))
     lines += [
         "c = nuke.nodes.Constant(format=fmt, color=0, first=%d, last=%d)"
         % (FIRST_FRAME, LAST_FRAME),
@@ -217,7 +259,29 @@ def nuke_script(case, result_path):
                 % (FIRST_FRAME, LAST_FRAME))
     for name in sorted(set(i for i in nuke_inputs if i)):
         image = cases.IMAGES[name]
-        if image.get("views"):
+        if image.get("view_pattern"):
+            # hostDemo's default pattern with --views: the frame times the
+            # colour of the view (cases.VIEW_COLOURS), one Constant per view,
+            # joined in the order of the views
+            views = case_project_views(case)
+            for i, view in enumerate(views):
+                size = case_view_size(case, view)
+                if size:
+                    lines.append("nuke.addFormat('%d %d %r nukecompare_%s')"
+                                 % (size[0], size[1], par, view))
+                lines += [
+                    "v%d = %s" % (i, constant if not size else
+                                  "nuke.nodes.Constant(format=%r, first=%d,"
+                                  " last=%d)" % ("nukecompare_" + view,
+                                                 FIRST_FRAME, LAST_FRAME)),
+                    "v%d['color'].fromScript(%r)" % (i, " ".join(
+                        "{%s}" % ("frame" if c else "0")
+                        for c in cases.VIEW_COLOURS[i]) + " {1}"),
+                ]
+            lines.append("images[%r] = nuke.nodes.JoinViews(inputs=[%s])"
+                         % (name, ", ".join("v%d" % i
+                                            for i in range(len(views)))))
+        elif image.get("views"):
             left, right = image["views"]
             lines += [
                 "l = " + constant,
@@ -295,10 +359,14 @@ def nuke_script(case, result_path):
         "nuke.frame(%d)" % (min(case_frames(case)) - FRAME_CHANGE_OFFSET),
         "points = %r" % (case_points(case),),
         "results = {}",
+        # one OneView for all the views: a Non-Commercial session allows
+        # only 10 nodes
+        "one = nuke.nodes.OneView(inputs=[n]) if %r else None" % multiview,
         "for view in %r:" % (case_views(case),),
         "    out = n",
-        "    if %r:" % multiview,
-        "        out = nuke.nodes.OneView(inputs=[n], view=view)",
+        "    if one is not None:",
+        "        one['view'].setValue(view)",
+        "        out = one",
         "    for frame in %r:" % (case_frames(case),),
         "        nuke.frame(frame)",  # sample()'s frame argument is ignored
         "        b = out.bbox()",
@@ -313,6 +381,14 @@ def nuke_script(case, result_path):
             % channels,
             "                for x, y in points]",
         ]
+    if case.get("compare") == "rod":
+        lines += [
+            "        values = [[b.x(), b.y(), b.x() + b.w(), b.y() + b.h()]]",
+            "        results['%s %s' % (frame, view)] = values",
+            "with open(%r, 'w') as f:" % result_path,
+            "    json.dump(results, f)",
+        ]
+        return "\n".join(lines) + "\n"
     lines += [
         "        bx, by, bw, bh = b.x(), b.y(), b.w(), b.h()",
         "        values = []",
@@ -555,6 +631,9 @@ def ofx_command(prefix, case, work, case_dir):
                 "--report", "report.json", "-o", "out"]
     if "major" in case:
         command += ["-m", str(case["major"])]
+    views = hostdemo_views(case)
+    if views:
+        command.append(views)
     for clip, optional in contexts[context].items():
         image = clips.get(clip)
         if image:
@@ -645,11 +724,16 @@ def run_ofx(prefix, case, work):
     with open(report_path) as f:
         report = json.load(f)
     results = {}
+    project_views = case_project_views(case)
     for render in report.get("renders", []):
-        view = "right" if render.get("view") == 1 else "left"
+        view = project_views[render.get("view", 0)]
         output = render.get("output") or {}
         key = (float(render["time"]), view)
-        if output.get("files"):
+        if case.get("compare") == "rod":
+            # canonical to pixels (render scale 1): x divided by PAR
+            x1, y1, x2, y2 = render["regionOfDefinition"]["rod"]
+            results[key] = [[x1 / cases.PAR, y1, x2 / cases.PAR, y2]]
+        elif output.get("files"):
             results[key] = read_render(case, case_dir, render)
         else:  # an empty render window: all black
             results[key] = [[0.] * 4 for _ in case_points(case)]

@@ -370,10 +370,10 @@ These plugins are compatible with the Sony Vegas and Nuke [multiview extensions]
 
 * JoinViewsOFX: JoinView inputs to make a stereo output.
 * OneViewOFX: Takes one view from the input.
-* Stereo/AnaglyphOFX: Make an anaglyph image out of the two views of the input.
-* Stereo/MixViewsOFX: Mix two views together. 
+* Stereo/AnaglyphOFX: Make an anaglyph image out of two views of the input: by default the first two views.
+* Stereo/MixViewsOFX: Mix two views together: by default the first two views.
 * Stereo/ReConvergeOFX: Shift convergence so that a tracked point appears at screen-depth, using a disparity input.
-* Stereo/SideBySideOFX: Put the left and right view of the input next to each other.
+* Stereo/SideBySideOFX: Put two views of the input next to each other: by default the first two views.
 
 ### Other
 

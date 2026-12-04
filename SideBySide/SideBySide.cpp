@@ -23,6 +23,8 @@
  */
 
 #include <algorithm>
+#include <climits>
+#include <string>
 
 #include "ofxsProcessing.H"
 #include "ofxsMacros.h"
@@ -36,9 +38,14 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kPluginName "SideBySideOFX"
 #define kPluginGrouping "Views/Stereo"
-#define kPluginDescription "Put the left and right view of the input next to each other."
+#define kPluginDescription "Put two views of the input next to each other: by default the first two views."
 #define kPluginIdentifier "net.sf.openfx.sideBySidePlugin"
-// version 1.1: works on hosts without the multiview suites (OFX 1.4): it then has one view
+// version 1.1: works on hosts without the multiview suites (OFX 1.4): it then has one view; View 1
+// and View 2 are the host's view chooser params where it has them, else view indices (by default
+// 0 and 1, as the Left and Right choices of version 1.0), so that any view can be used, and Swap
+// exchanges them; with views of different sizes, the output is twice the RoD of view 1 along the
+// stacking axis, and vertically view 1 starts one row above view 2 (version 1.0 extended the RoD
+// by the size of view 2, and vertically put view 1 above a band of the height of view 1)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -55,12 +62,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamView1 "view1"
 #define kParamView1Label "View 1"
-#define kParamView1Hint "First view"
+#define kParamView1Hint "The first view, on the left, or at the top if Vertical is checked. As a view index, the first view of the project is 0."
 #define kParamView2 "view2"
 #define kParamView2Label "View 2"
-#define kParamView2Hint "Second view"
-#define kParamViewOptionLeft "Left", "Left view.", "left"
-#define kParamViewOptionRight "Right", "Right view.", "right"
+#define kParamView2Hint "The second view, on the right, or at the bottom if Vertical is checked. As a view index, the first view of the project is 0."
+#define kParamSwap "swap"
+#define kParamSwapLabel "Swap"
+#define kParamSwapHint "Swap View 1 and View 2."
 
 
 // Base class for the RGBA and the Alpha processor
@@ -71,9 +79,14 @@ protected:
     const Image *_srcImg1;
     const Image *_srcImg2;
     bool _vertical;
-
-    //Contains the (x1,x2) or (y1,y2) (depending on _vertical) bounds of the first image
-    OfxRangeI _srcOffset;
+    // the first output column (horizontal) or row (vertical) of the second part: view 2 on the
+    // right, or view 1 on top if vertical
+    int _split;
+    // the output pixel (x, y) is the pixel (x - shift.x, y - shift.y) of the view
+    OfxPointI _shift1;
+    OfxPointI _shift2;
+    // the output's RoD, in pixels: black outside, whatever the host renders
+    OfxRectI _rod;
 
 public:
     /** @brief no arg ctor */
@@ -82,7 +95,10 @@ public:
         , _srcImg1(NULL)
         , _srcImg2(NULL)
         , _vertical(false)
-        , _srcOffset()
+        , _split(0)
+        , _shift1()
+        , _shift2()
+        , _rod()
     {
     }
 
@@ -92,9 +108,12 @@ public:
     /** @brief set the right src image */
     void setSrcImg2(const Image *v) {_srcImg2 = v; }
 
-    /** @brief set vertical stacking and offset oin the vertical or horizontal direction */
-    void setVerticalAndOffset(bool v,
-                              const OfxRangeI& offset) {_vertical = v; _srcOffset = offset; }
+    /** @brief set the stacking direction, the split, the shift of each view and the output's RoD */
+    void setLayout(bool vertical,
+                   int split,
+                   const OfxPointI& shift1,
+                   const OfxPointI& shift2,
+                   const OfxRectI& rod) {_vertical = vertical; _split = split; _shift1 = shift1; _shift2 = shift2; _rod = rod; }
 };
 
 // template to do the RGBA processing
@@ -113,8 +132,6 @@ private:
     void multiThreadProcessImages(const OfxRectI& procWindow, const OfxPointD& rs) OVERRIDE FINAL
     {
         unused(rs);
-        assert(_srcOffset.max != 0);
-        double offset = _srcOffset.max - _srcOffset.min;
         for (int y = procWindow.y1; y < procWindow.y2; y++) {
             if ( _effect.abort() ) {
                 break;
@@ -124,10 +141,12 @@ private:
 
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix;
-                if ( ( _vertical && (y >= _srcOffset.max) ) || ( !_vertical && (x < _srcOffset.max) ) ) {
-                    srcPix = (const PIX *)(_srcImg1 ? _srcImg1->getPixelAddress(x, _vertical ? y - offset : y) : 0);
+                if ( (x < _rod.x1) || (x >= _rod.x2) || (y < _rod.y1) || (y >= _rod.y2) ) {
+                    srcPix = 0;
+                } else if ( ( _vertical && (y >= _split) ) || ( !_vertical && (x < _split) ) ) {
+                    srcPix = static_cast<const PIX *>(_srcImg1 ? _srcImg1->getPixelAddress(x - _shift1.x, y - _shift1.y) : NULL);
                 } else {
-                    srcPix = (const PIX *)(_srcImg2 ? _srcImg2->getPixelAddress(_vertical ? x : x - offset, y ) : 0);
+                    srcPix = static_cast<const PIX *>(_srcImg2 ? _srcImg2->getPixelAddress(x - _shift2.x, y - _shift2.y) : NULL);
                 }
 
                 if (srcPix) {
@@ -175,8 +194,16 @@ public:
                                _srcClip->getPixelComponents() == ePixelComponentRGB ||
                                _srcClip->getPixelComponents() == ePixelComponentRGBA) ) );
         vertical_ = fetchBooleanParam(kParamVertical);
-        view1_ = fetchChoiceParam(kParamView1);
-        view2_ = fetchChoiceParam(kParamView2);
+#ifdef OFX_EXTENSIONS_NUKE
+        // view chooser params if the host has them (see describeInContext())
+        const bool chooser = getParamType(kParamView1) == eViewChooserParam;
+        view1_ = chooser ? fetchViewChooserParam(kParamView1) : fetchIntParam(kParamView1);
+        view2_ = chooser ? fetchViewChooserParam(kParamView2) : fetchIntParam(kParamView2);
+#else
+        view1_ = fetchIntParam(kParamView1);
+        view2_ = fetchIntParam(kParamView2);
+#endif
+        assert(vertical_ && view1_ && view2_);
     }
 
 private:
@@ -195,6 +222,12 @@ private:
     /** @brief get the frame/views needed for input clips*/
     virtual void getFrameViewsNeeded(const FrameViewsNeededArguments& args, FrameViewsNeededSetter& frameViews) OVERRIDE FINAL;
 
+    // the two views at time
+    void getViews(double time, int* view1, int* view2) const;
+
+    // the Swap button
+    virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL;
+
     /* set up and run a processor */
     void setupAndProcess(SideBySideBase &, const RenderArguments &args);
 
@@ -203,8 +236,8 @@ private:
     Clip *_dstClip;
     Clip *_srcClip;
     BooleanParam *vertical_;
-    ChoiceParam *view1_;
-    ChoiceParam *view2_;
+    IntParam *view1_;
+    IntParam *view2_;
 };
 
 
@@ -240,10 +273,8 @@ SideBySidePlugin::setupAndProcess(SideBySideBase &processor,
 # endif
 
     // fetch main input image
-    int view1;
-    view1_->getValueAtTime(args.time, view1);
-    int view2;
-    view2_->getValueAtTime(args.time, view2);
+    int view1, view2;
+    getViews(args.time, &view1, &view2);
     if (!_srcClip || !_srcClip->isConnected()) {
         throwSuiteStatusException(kOfxStatFailed);
 
@@ -282,11 +313,42 @@ SideBySidePlugin::setupAndProcess(SideBySideBase &processor,
 
     bool vertical = vertical_->getValueAtTime(args.time);
 
-    // our RoD is defined with respect to the 'Source' clip's, we are not interested in the mask
-    OfxRectD leftRod = _srcClip->getRegionOfDefinition(args.time, view1);
-    OfxRangeI offset;
-    offset.min = vertical ? int(leftRod.y1 * args.renderScale.y) : int(leftRod.x1 * args.renderScale.x);
-    offset.max = vertical ? int(leftRod.y2 * args.renderScale.y) : int(leftRod.x2 * args.renderScale.x);
+    // The layout, in pixels at the render scale. Horizontal: view 1 where it is, then view 2 on
+    // its right. Vertical: view 2 at the bottom of view 1's RoD, then, one row above it, view 1.
+    // The views are not scaled, and the other coordinate is not shifted; the RoD
+    // (getRegionOfDefinition()) cuts them. The RoDs are canonical: x is in pixels times the pixel
+    // aspect ratio. The RoD of each image (kOfxImagePropRegionOfDefinition, in pixels at the render
+    // scale) is used if it has one: during the render, Natron gives the same clip RoD (that of all
+    // the views) for every view.
+    const double par = _srcClip->getPixelAspectRatio();
+    OfxRectI rod1 = src1.get() ? src1->getRegionOfDefinition() : OfxRectI();
+    OfxRectI rod2 = src2.get() ? src2->getRegionOfDefinition() : OfxRectI();
+    if ( Coords::rectIsEmpty(rod1) ) {
+        Coords::toPixelEnclosing(_srcClip->getRegionOfDefinition(args.time, view1), args.renderScale, par, &rod1);
+    }
+    if ( Coords::rectIsEmpty(rod2) ) {
+        Coords::toPixelEnclosing(_srcClip->getRegionOfDefinition(args.time, view2), args.renderScale, par, &rod2);
+    }
+    const int x2 = rod1.x2;
+    const int y1 = rod1.y1;
+    const int x1v2 = rod2.x1;
+    const int y1v2 = rod2.y1, y2v2 = rod2.y2;
+    int split;
+    OfxPointI shift1 = {0, 0};
+    OfxPointI shift2 = {0, 0};
+    OfxRectI rod = rod1; // the RoD of getRegionOfDefinition(), in pixels
+    if (vertical) {
+        // view 1 starts one row above the top of view 2, as in the tests/nuke reference (the row
+        // between them is black)
+        split = y1 + (y2v2 - y1v2) + 1;
+        shift1.y = y2v2 - y1v2 + 1;
+        shift2.y = y1 - y1v2;
+        rod.y2 = rod1.y2 + (rod1.y2 - rod1.y1);
+    } else {
+        split = x2;
+        shift2.x = x2 - x1v2;
+        rod.x2 = rod1.x2 + (rod1.x2 - rod1.x1);
+    }
 
     // set the images
     processor.setDstImg( dst.get() );
@@ -297,7 +359,7 @@ SideBySidePlugin::setupAndProcess(SideBySideBase &processor,
     processor.setRenderWindow(args.renderWindow, args.renderScale);
 
     // set the parameters
-    processor.setVerticalAndOffset(vertical, offset);
+    processor.setLayout(vertical, split, shift1, shift2, rod);
 
     // Call the base class process member, this will call the derived templated process code
     processor.process();
@@ -312,20 +374,24 @@ SideBySidePlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
         return false;
     }
     bool vertical = vertical_->getValueAtTime(args.time);
-    int view1;
-    view1_->getValueAtTime(args.time, view1);
-    int view2;
-    view2_->getValueAtTime(args.time, view2);
-    // our RoD is defined with respect to the 'Source' clip's, we are not interested in the mask
-    rod = _srcClip->getRegionOfDefinition(args.time, view1);
-    OfxRectD rightRod = _srcClip->getRegionOfDefinition(args.time, view2);
-    if ( Coords::rectIsEmpty(rightRod) ) {
+    int view1, view2;
+    getViews(args.time, &view1, &view2);
+    // our RoD is defined with respect to the 'Source' clip's, we are not interested in the mask;
+    // the layout is the one of setupAndProcess()
+    const OfxRectD rod1 = _srcClip->getRegionOfDefinition(args.time, view1);
+    const OfxRectD rod2 = _srcClip->getRegionOfDefinition(args.time, view2);
+    if ( Coords::rectIsEmpty(rod2) ) {
         return false;
     }
+    // twice the RoD of view 1 along the stacking axis, as the tests/nuke reference: view 2 is cut
+    // to that box (where a view has no pixels, the output is black)
+    rod = rod1;
     if (vertical) {
-        rod.y2 = rod.y2 + (rightRod.y2 - rightRod.y1);
+        // view 2 from rod1.y1, then view 1
+        rod.y2 = rod1.y2 + (rod1.y2 - rod1.y1);
     } else {
-        rod.x2 = rod.x2 + (rightRod.x2 - rightRod.x1);
+        // view 1, then view 2 from rod1.x2
+        rod.x2 = rod1.x2 + (rod1.x2 - rod1.x1);
     }
 
     // say we set it
@@ -341,9 +407,15 @@ SideBySidePlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
         return;
     }
     bool vertical = vertical_->getValueAtTime(args.time);
+    int view1, view2;
+    getViews(args.time, &view1, &view2);
 
-    // our RoD is defined with respect to the 'Source' clip's, we are not interested in the mask
-    OfxRectD roi = _srcClip->getRegionOfDefinition(args.time);
+    // our RoD is defined with respect to the 'Source' clip's, we are not interested in the mask;
+    // the RoI is for every view of the clip: it covers the RoDs of both views (rectBoundingBox
+    // ignores an empty RoD)
+    OfxRectD roi;
+    Coords::rectBoundingBox(_srcClip->getRegionOfDefinition(args.time, view1),
+                            _srcClip->getRegionOfDefinition(args.time, view2), &roi);
     if ( Coords::rectIsEmpty(roi) ) {
         return;
     }
@@ -368,15 +440,39 @@ void
 SideBySidePlugin::getFrameViewsNeeded(const FrameViewsNeededArguments& args,
                                       FrameViewsNeededSetter& frameViews)
 {
-    int view1;
-
-    view1_->getValueAtTime(args.time, view1);
-    int view2;
-    view2_->getValueAtTime(args.time, view2);
+    int view1, view2;
+    getViews(args.time, &view1, &view2);
     OfxRangeD range;
     range.min = range.max = args.time;
     frameViews.addFrameViewsNeeded(*_srcClip, range, view1);
     frameViews.addFrameViewsNeeded(*_srcClip, range, view2);
+}
+
+// the views at time: View 1 and View 2, clamped to the host's views
+void
+SideBySidePlugin::getViews(double time,
+                           int* view1,
+                           int* view2) const
+{
+    view1_->getValueAtTime(time, *view1);
+    view2_->getValueAtTime(time, *view2);
+    *view1 = clampView(*this, *view1);
+    *view2 = clampView(*this, *view2);
+}
+
+void
+SideBySidePlugin::changedParam(const InstanceChangedArgs &args,
+                               const std::string &paramName)
+{
+    if ( (paramName == kParamSwap) && (args.reason == eChangeUserEdit) ) {
+        // View 1 and View 2 don't animate
+        const int view1 = view1_->getValue();
+        const int view2 = view2_->getValue();
+        beginEditBlock(kParamSwap);
+        view1_->setValue(view2);
+        view2_->setValue(view1);
+        endEditBlock();
+    }
 }
 
 // the internal render function
@@ -530,15 +626,25 @@ SideBySidePluginFactory::describeInContext(ImageEffectDescriptor &desc,
         }
     }
 
+    // the views: the host's view menus, else view indices (hidden on hosts that have a single view)
+    // (kFnOfxParamTypeViewChooser in nuke/fnOfxExtensions.h: "1D int param", the view chosen)
+    const bool hasViews = hostHasViews();
     // view1
     {
-        ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamView1);
-        param->setHint(kParamView1Hint);
+        IntParamDescriptor *param = NULL;
+#ifdef OFX_EXTENSIONS_NUKE
+        param = desc.defineViewChooserParam(kParamView1); // NULL if the host has no view chooser params
+#endif
+        if (!param) {
+            param = desc.defineIntParam(kParamView1);
+            param->setRange(0, INT_MAX);
+            param->setDisplayRange(0, 1);
+        }
         param->setLabel(kParamView1Label);
-        param->appendOption(kParamViewOptionLeft);
-        param->appendOption(kParamViewOptionRight);
+        param->setHint(kParamView1Hint);
         param->setDefault(0);
-        param->setAnimates(true);
+        param->setAnimates(false);
+        param->setIsSecretAndDisabled(!hasViews);
         if (page) {
             page->addChild(*param);
         }
@@ -546,13 +652,31 @@ SideBySidePluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     // view2
     {
-        ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamView2);
-        param->setHint(kParamView2Hint);
+        IntParamDescriptor *param = NULL;
+#ifdef OFX_EXTENSIONS_NUKE
+        param = desc.defineViewChooserParam(kParamView2); // NULL if the host has no view chooser params
+#endif
+        if (!param) {
+            param = desc.defineIntParam(kParamView2);
+            param->setRange(0, INT_MAX);
+            param->setDisplayRange(0, 1);
+        }
         param->setLabel(kParamView2Label);
-        param->appendOption(kParamViewOptionLeft);
-        param->appendOption(kParamViewOptionRight);
+        param->setHint(kParamView2Hint);
         param->setDefault(1);
-        param->setAnimates(true);
+        param->setAnimates(false);
+        param->setIsSecretAndDisabled(!hasViews);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+
+    // swap
+    {
+        PushButtonParamDescriptor *param = desc.definePushButtonParam(kParamSwap);
+        param->setLabel(kParamSwapLabel);
+        param->setHint(kParamSwapHint);
+        param->setIsSecretAndDisabled(!hasViews);
         if (page) {
             page->addChild(*param);
         }

@@ -11,6 +11,9 @@ Images: IMAGES maps a name to a dict with
   images that change with the frame or the view);
 - "views": (left "color", right "color") instead of "nuke", for images
   that differ per view (two Constants and a JoinViews in Nuke);
+- "view_pattern": hostDemo's default pattern with --views, instead of
+  "nuke": the frame times the colour of each view (VIEW_COLOURS; one
+  Constant per view and a JoinViews in Nuke);
 - "rgb": the image has no alpha (hostDemo #rgb, a Remove of alpha in Nuke);
 - "premult": the OFX clip is premultiplied (#premult); "box": (x1, y1, x2,
   y2), the image is only defined there (a smaller PFM file at x1, y1 in
@@ -31,7 +34,16 @@ Cases: CASES is a list of dicts with
   "clips" (OFX clip name to image; the optional clips not listed are
   disconnected); no input for a generator;
 - "context": the OFX context (default: filter, else general);
-- "frames" (default [0]; whole frames only), "views" (default ["left"]);
+- "frames" (default [0]; whole frames only), "views" (default ["left"]):
+  the compared views, among "project_views" (default ["left", "right"];
+  hostDemo --views when given) and "view_sizes" (view name to the (width,
+  height) in pixels of its inputs: per-view formats in Nuke, hostDemo
+  --views=name:WxH, whose width is canonical: width times PAR must be a
+  whole number);
+- "compare": "rod" compares the regions of definition (Nuke's bounding
+  boxes, in pixels; channels "rgba" are x1, y1, x2, y2) instead of pixels:
+  for views of different sizes, where the pixels differ outside an input's
+  box (Nuke repeats its edges, OFX inputs are black there);
 - "ofx_times": the times hostDemo renders, one per frame, for a case whose
   "nuke_post" adds a time node (e.g. a Retime) that samples the node at
   those, maybe fractional, times (Nuke's sample() only takes whole frames);
@@ -64,6 +76,10 @@ WIDTH = 32
 HEIGHT = 32
 PROJECT = (720, 576)  # hostDemo's PAL SD project, in pixels
 PAR = 768. / 720.  # its pixel aspect ratio
+# The colours of hostDemo's default pattern in each view with --views (red,
+# cyan, green, magenta, blue, yellow, white), times the frame.
+VIEW_COLOURS = [(1, 0, 0), (0, 1, 1), (0, 1, 0), (1, 0, 1), (0, 0, 1),
+                (1, 1, 0), (1, 1, 1)]
 
 
 class Script(str):
@@ -389,6 +405,12 @@ IMAGES = {
     # hostDemo's default input.
     "views": {
         "views": (("frame", "0", "0", "1"), ("0", "frame", "frame", "1")),
+        "ofx": "default",
+    },
+    # Any number of views (the case's "project_views"): hostDemo's default
+    # pattern with --views, the frame times the colour of the view.
+    "views_n": {
+        "view_pattern": True,
         "ofx": "default",
     },
     # Greys from -0.5 (bottom left) to 1.5 (top right), row by row; opaque.
@@ -3449,12 +3471,162 @@ CASES += [
          **dict(VIEWS, views=["left"], tolerance=1e-3)),
     case("MixViews 0.3", ("MixViews", {"mix": .3}),
          (ofx_id("mixViewsPlugin"), {"mix": .3}), **VIEWS),
+    case("Anaglyph swap", ("Anaglyph", {"swap": True}),
+         (ofx_id("anaglyphPlugin"), {"swap": 1}),
+         **dict(VIEWS, views=["left"], tolerance=1e-3)),
+    case("Anaglyph horizontal offset 6", ("Anaglyph", {"offset": 6}),
+         (ofx_id("anaglyphPlugin"), {"offset": 6}),
+         **dict(VIEWS, views=["left"], tolerance=1e-3)),
+    # The views (#311), set by view index on our side (0 is left, 1 right):
+    # the right view for the left eye, the left view for the right eye, or
+    # the same view twice.
+    case("Anaglyph views right left",
+         ("Anaglyph", {"views": Script("right left")}),
+         (ofx_id("anaglyphPlugin"), {"views": [1, 0]}),
+         **dict(VIEWS, views=["left"], tolerance=1e-3)),
+    case("Anaglyph views right right",
+         ("Anaglyph", {"views": Script("right right")}),
+         (ofx_id("anaglyphPlugin"), {"views": [1, 1]}),
+         **dict(VIEWS, views=["left"], tolerance=1e-3)),
+    case("MixViews views right left 0.3",
+         ("MixViews", {"views": Script("right left"), "mix": .3}),
+         (ofx_id("mixViewsPlugin"), {"views": [1, 0], "mix": .3}),
+         **VIEWS),
+    case("MixViews views left left 0.7",
+         ("MixViews", {"views": Script("left left"), "mix": .7}),
+         (ofx_id("mixViewsPlugin"), {"views": [0, 0], "mix": .7}),
+         **VIEWS),
+    # OneView: the view taken, in both output views.
+    case("OneView defaults", ("OneView", {}),
+         (ofx_id("oneViewPlugin"), {}), **VIEWS),
+    case("OneView view right", ("OneView", {"view": "right"}),
+         (ofx_id("oneViewPlugin"), {"view": 1}), **VIEWS),
+    # SideBySide: the inputs have different sizes (Nuke WIDTH x HEIGHT,
+    # hostDemo the PAL project), so the second view starts at a different
+    # x: the compared WIDTH x HEIGHT region shows View 1 (on the left), or
+    # View 2 (at the bottom) when vertical.
+    case("SideBySide defaults", ("SideBySide", {}),
+         (ofx_id("sideBySidePlugin"), {}), **VIEWS),
+    case("SideBySide view1 right view2 left",
+         ("SideBySide", {"view1": "right", "view2": "left"}),
+         (ofx_id("sideBySidePlugin"), {"view1": 1, "view2": 0}), **VIEWS),
+    # The reference's swap button can't be pressed in `nuke -t` (execute()
+    # does nothing there): its side sets the swapped views instead.
+    case("SideBySide swap",
+         ("SideBySide", {"view1": "right", "view2": "left"}),
+         (ofx_id("sideBySidePlugin"), {"swap": None}), **VIEWS),
+    case("SideBySide vertical view2 at the bottom",
+         ("SideBySide", {"vertical": True, "view1": "left",
+                         "view2": "right"}),
+         (ofx_id("sideBySidePlugin"), {"vertical": 1}), **VIEWS),
     # PFM inputs are the same in both views.
     case("JoinViews", ("JoinViews", {}), (ofx_id("joinViewsPlugin"), {}),
          nuke_inputs=["keymix_A", "keymix_B"],
          clips={"Left": "keymix_A", "Right": "keymix_B"},
          **dict(VIEWS, input=None)),
 ]
+
+# Three views (#311): left, right and center (hostDemo --views). Our view
+# params are set by index (0 left, 1 right, 2 center).
+VIEWS3 = {"input": "views_n", "project_views": ["left", "right", "center"],
+          "views": ["left", "right", "center"], "frames": [4],
+          "channels": "rgba", "tolerance": 1e-4}
+CASES += [
+    case("Anaglyph 3 views, defaults", ("Anaglyph", {}),
+         (ofx_id("anaglyphPlugin"), {}),
+         **dict(VIEWS3, views=["left"], tolerance=1e-3)),
+    case("Anaglyph 3 views, center right",
+         ("Anaglyph", {"views": Script("center right")}),
+         (ofx_id("anaglyphPlugin"), {"views": [2, 1]}),
+         **dict(VIEWS3, views=["left"], tolerance=1e-3)),
+    case("MixViews 3 views, center left 0.3",
+         ("MixViews", {"views": Script("center left"), "mix": .3}),
+         (ofx_id("mixViewsPlugin"), {"views": [2, 0], "mix": .3}),
+         **VIEWS3),
+    case("OneView 3 views, center", ("OneView", {"view": "center"}),
+         (ofx_id("oneViewPlugin"), {"view": 2}), **VIEWS3),
+    case("SideBySide 3 views, center right",
+         ("SideBySide", {"view1": "center", "view2": "right"}),
+         (ofx_id("sideBySidePlugin"), {"view1": 2, "view2": 1}),
+         **VIEWS3),
+    case("SideBySide 3 views, vertical, left center",
+         ("SideBySide", {"vertical": True, "view1": "left",
+                         "view2": "center"}),
+         (ofx_id("sideBySidePlugin"), {"vertical": 1, "view1": 0,
+                                       "view2": 2}),
+         **VIEWS3),
+    # JoinViews: the reference has one input per view; ours gives its Right
+    # input to every view but the first.
+    case("JoinViews 3 views", ("JoinViews", {}),
+         (ofx_id("joinViewsPlugin"), {}),
+         nuke_inputs=["keymix_A", "keymix_B", "keymix_B"],
+         clips={"Left": "keymix_A", "Right": "keymix_B"},
+         **dict(VIEWS3, input=None)),
+]
+
+# Three views of different sizes (#311): left 30x32, right 45x24 and
+# center 15x16 pixels (their widths times PAR are whole numbers, as hostDemo
+# --views needs). Outside an input's box the reference repeats its edges
+# and OFX inputs are black, so the regions of definition are compared
+# ("rod"), and the pixels only where every view used has pixels.
+SIZES3 = dict(VIEWS3, view_sizes={"left": (30, 32), "right": (45, 24),
+                                  "center": (15, 16)})
+ROD3 = dict(SIZES3, compare="rod", channels="rgba", tolerance=1e-6)
+
+
+def _sized(name, nuke, ofx, region, **kwargs):
+    """Pixel cases of SIZES3 in region (a list of regions: one case each;
+    kwargs added), and the RoD case."""
+    regions = region if isinstance(region, list) else [region]
+    return [case(name + (", part %d" % (i + 1) if len(regions) > 1 else ""),
+                 nuke, ofx, **dict(SIZES3, region=r, **kwargs))
+            for i, r in enumerate(regions)] + [
+                case(name + ", RoD", nuke, ofx, **ROD3)]
+
+
+CASES += (
+    # Anaglyph: the union of the two views
+    _sized("Anaglyph sizes, center right",
+           ("Anaglyph", {"views": Script("center right")}),
+           (ofx_id("anaglyphPlugin"), {"views": [2, 1]}), (0, 0, 15, 16),
+           views=["left"], tolerance=1e-3)
+    + _sized("Anaglyph sizes, left right",
+             ("Anaglyph", {"views": Script("left right")}),
+             (ofx_id("anaglyphPlugin"), {"views": [0, 1]}), (0, 0, 30, 24),
+             views=["left"], tolerance=1e-3)
+    # MixViews: the left view (Mix 0), whatever the mix
+    + _sized("MixViews sizes, center left 0.7",
+             ("MixViews", {"views": Script("center left"), "mix": .7}),
+             (ofx_id("mixViewsPlugin"), {"views": [2, 0], "mix": .7}),
+             (0, 0, 15, 16))
+    + _sized("MixViews sizes, left center 0.3",
+             ("MixViews", {"views": Script("left center"), "mix": .3}),
+             (ofx_id("mixViewsPlugin"), {"views": [0, 2], "mix": .3}),
+             (0, 0, 15, 16))
+    # SideBySide: twice View 1's box along the stacking axis; View 2 next to
+    # View 1, cut to that box; vertically, View 1 starts one row above the
+    # top of View 2 (that row, outside View 2's box, is not compared)
+    + _sized("SideBySide sizes, center right",
+             ("SideBySide", {"view1": "center", "view2": "right"}),
+             (ofx_id("sideBySidePlugin"), {"view1": 2, "view2": 1}),
+             (0, 0, 30, 16))
+    + _sized("SideBySide sizes, right center",
+             ("SideBySide", {"view1": "right", "view2": "center"}),
+             (ofx_id("sideBySidePlugin"), {"view1": 1, "view2": 2}),
+             (0, 0, 60, 16))
+    + _sized("SideBySide sizes, vertical, center right",
+             ("SideBySide", {"vertical": True, "view1": "center",
+                             "view2": "right"}),
+             (ofx_id("sideBySidePlugin"), {"vertical": 1, "view1": 2,
+                                           "view2": 1}),
+             [(0, 0, 15, 24), (0, 25, 15, 32)])
+    + _sized("SideBySide sizes, vertical, right center",
+             ("SideBySide", {"vertical": True, "view1": "right",
+                             "view2": "center"}),
+             (ofx_id("sideBySidePlugin"), {"vertical": 1, "view1": 1,
+                                           "view2": 2}),
+             [(0, 0, 15, 16), (0, 17, 45, 41)])
+)
 
 # The clean plate without a C input is transparent black (#328). (After the
 # IBKGizmoV3 cases: the first case of a plug-in gives the node whose knob
