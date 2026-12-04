@@ -93,9 +93,10 @@ NAMES = {
         "saturationRangeRolloff": "satrolloffrange",
         "brightnessRange": "brtsrcs", "brightnessAdjustment": "brightness",
         "brightnessRangeRolloff": "brtrolloffrange",
-        "hueMask": "HMask", "hueMaskInvert": "invert_hue_mask",
-        "saturationMask": "SMask", "saturationMaskInvert": "invert_sat_mask",
-        "brightnessMask": "BMask",
+        # The reference's HMask, SMask and BMask channel knobs are our
+        # HMask, SMask and BMask inputs.
+        "hueMaskInvert": "invert_hue_mask",
+        "saturationMaskInvert": "invert_sat_mask",
         "brightnessMaskInvert": "invert_bright_mask",
         "outputAlpha": "output", "outputAlphaInvert": "invert_alpha_mask"},
     "net.sf.openfx.Premult": {"premultChannel": "alpha"},

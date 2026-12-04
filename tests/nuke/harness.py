@@ -490,36 +490,47 @@ def hostdemo_command(prefix):
     return [hostdemo, "--no-std-paths", "--no-cache", "--quiet"], env
 
 
-# hostDemo --describe results by plug-in identifier, for the process (one
+# hostDemo --describe results by (plug-in identifier, major), for the process (one
 # pytest session or xdist worker): the contexts that it describes, or the
 # PluginMissing error of a plug-in that is not installed.
 _DESCRIPTIONS = {}
 
 
-def _describe_contexts(prefix, plugin, work):
+def _describe_contexts(prefix, plugin, work, major=None):
     """The contexts of a plug-in that hostDemo --describe can describe.
+
+    Args:
+        prefix: the openfx-misc install prefix.
+        plugin: the OFX plug-in identifier.
+        work: the directory of the describe files.
+        major: the major version (hostDemo -m), None for the newest: the
+            versions of a plug-in may have different clips.
 
     Returns:
         A dict from context ("filter", "general", ...) to its --describe
         JSON object (with "clips" and "params").
     """
-    if plugin in _DESCRIPTIONS:
-        if isinstance(_DESCRIPTIONS[plugin], CaseError):
-            raise _DESCRIPTIONS[plugin]
-        return _DESCRIPTIONS[plugin]
+    key = (plugin, major)
+    if key in _DESCRIPTIONS:
+        if isinstance(_DESCRIPTIONS[key], CaseError):
+            raise _DESCRIPTIONS[key]
+        return _DESCRIPTIONS[key]
     command, env = hostdemo_command(prefix)
+    if major is not None:
+        command += ["-m", str(major)]
     describe_dir = os.path.join(work, "describe")
     os.makedirs(describe_dir, exist_ok=True)
-    path = os.path.join(describe_dir, "%s.%d.json" % (plugin, os.getpid()))
+    path = os.path.join(describe_dir, "%s.%s.%d.json"
+                        % (plugin, major or "newest", os.getpid()))
     status = run_command(command + ["-p", plugin, "--describe", path],
                          path + ".log", HOSTDEMO_TIMEOUT, cwd=work, env=env)
     if status != 0 or not os.path.exists(path):
         with open(path + ".log") as f:
             missing = 'plug-in "%s" not found' % plugin in f.read()
         if missing:
-            _DESCRIPTIONS[plugin] = PluginMissing(
+            _DESCRIPTIONS[key] = PluginMissing(
                 "%s is not in %s" % (plugin, prefix))
-            raise _DESCRIPTIONS[plugin]
+            raise _DESCRIPTIONS[key]
         raise CaseError("hostDemo --describe %s failed, see %s.log"
                         % (plugin, path))
     with open(path) as f:
@@ -529,12 +540,18 @@ def _describe_contexts(prefix, plugin, work):
     if not result:
         raise CaseError("hostDemo cannot describe %s in any context"
                         % plugin)
-    _DESCRIPTIONS[plugin] = result
+    _DESCRIPTIONS[key] = result
     return result
 
 
-def describe(prefix, plugin, work):
+def describe(prefix, plugin, work, major=None):
     """The clips of a plug-in's contexts, from hostDemo --describe.
+
+    Args:
+        prefix: the openfx-misc install prefix.
+        plugin: the OFX plug-in identifier.
+        work: the directory of the describe files.
+        major: the major version, None for the newest.
 
     Returns:
         A dict from context ("filter", "general", ...) to a dict from clip
@@ -543,7 +560,7 @@ def describe(prefix, plugin, work):
     return {short: {c["name"]: c["optional"] for c in context["clips"]
                     if c["name"] != "Output"}
             for short, context in _describe_contexts(
-                prefix, plugin, work).items()}
+                prefix, plugin, work, major).items()}
 
 
 def pick_context(plugin, contexts, wanted=None):
@@ -616,7 +633,7 @@ def ofx_command(prefix, case, work, case_dir):
     """The hostDemo command line of a case."""
     _, clips = case_images(case)
     plugin, params = case["ofx"]
-    contexts = describe(prefix, plugin, work)
+    contexts = describe(prefix, plugin, work, case.get("major"))
     context = pick_context(plugin, contexts, case.get("context"))
     for clip in clips:
         if clip not in contexts[context]:
