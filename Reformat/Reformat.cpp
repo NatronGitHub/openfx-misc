@@ -69,12 +69,12 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 // 2.1 and 1.2: the Lanczos4, Lanczos6 and Sinc4 filters (appended options) and
-//      the Prefilter Downscaling checkbox (after the filter parameters) (issue #270).
-//      Then the Fast Prefiltering checkbox (after Prefilter Downscaling, on, disabled while it is off), and
-//      a faster Prefilter Downscaling (SupportExt#280).
-//      Prefilter Downscaling is on by default in version 2 (a fix for aliasing: scaling down filters the
-//      image), so its output changes where it scales down. It is off by default in version 1 (obsolete),
-//      whose output is unchanged.
+//      the Downscale Filtering choice (after the filter parameters): Off (the supersampling) and Exact
+//      (issue #270, issue #493, SupportExt#280, SupportExt#312, SupportExt#332). Its transform is always
+//      axis-aligned, so Exact is exact.
+//      Exact is the default in version 2 (a fix for aliasing: scaling down filters the image), so its
+//      output changes where it scales down. It is Off by default in version 1 (obsolete), whose output is
+//      unchanged.
 
 #define kParamUseRoD "useRoD"
 #define kParamUseRoDLabel "Use Source RoD"
@@ -1097,8 +1097,10 @@ ReformatPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &de
     // filter, clamp, black outside, then Preserve BBox (the order of Foundry's Reformat panel)
     ofxsFilterDescribeParamsInterpolate2D(desc, page, /*blackOutsideDefault*/ false, eFilterSetSinc);
 
-    // after the filter parameters (issue #270): on in version 2, off (the supersampling) in version 1
-    ofxsFilterDescribeParamPrefilter(desc, page, /*defaultValue=*/ majorVersion >= 2);
+    // after the filter parameters (issue #270): Exact in version 2, Off (the supersampling) in version 1;
+    // Off and Exact only (issue #493): the transform is axis-aligned, where Exact is exact
+    ofxsFilterDescribeParamDownscale(desc, page, (majorVersion >= 2) ? eFilterDownscaleExact : eFilterDownscaleOff,
+                                     eFilterDownscaleSetOffExact);
 
     // Preserve bounding box
     {
