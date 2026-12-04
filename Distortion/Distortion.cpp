@@ -98,7 +98,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "The U and V channels give the offset in pixels in the destination image to the pixel where the color is taken. " \
     "For example, if at pixel (45,12) the UV value is (-1.5,3.2), then the color at this pixel is taken from (43.5,15.2) in the source image. " \
     "The U offset is in square pixels: it is divided by the pixel aspect ratio to give a number of pixels along x. " \
-    "An optional Blur Channel adds blur. The Alpha Channel from UV is only used to unpremultiply UV (Unpremult UV). " \
+    "An optional Blur Channel adds blur. The Alpha Channel from UV is only used when the UV values are premultiplied (Premultiplied). " \
     "This plugin concatenates transforms upstream, so that if the nodes upstream output a 3x3 transform " \
     "(e.g. Transform, CornerPin, Dot, NoOp, Switch), the original image is sampled only once.\n" \
     "In version 3, the Impulse filter takes the pixel that contains the sample position plus 0.01 pixel, and the Box " \
@@ -114,7 +114,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Move pixels around an image, based on a UVmap.\n" \
     "The U and V channels give, for each pixel in the destination image, the normalized position of the pixel where the color is taken. " \
     "(0,0) is the bottom left corner of the input image, while (1,1) is the top right corner. " \
-    "An optional Blur Channel adds blur. The Alpha Channel from UV is only used to unpremultiply UV (Unpremult UV). " \
+    "An optional Blur Channel adds blur. The Alpha Channel from UV is only used when the UV values are premultiplied (Premultiplied). " \
     "This plugin concatenates transforms upstream, so that if the nodes upstream output a 3x3 transform " \
     "(e.g. Transform, CornerPin, Dot, NoOp, Switch), the original image is sampled only once.\n" \
     "In version 3, the Impulse filter takes the pixel that contains the sample position plus 0.01 pixel, and the Box " \
@@ -191,6 +191,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              without a blur, takes the pixel that contains the position plus 0.01 pixel. This matches the
 //              tests/nuke reference renders (the old renders differed by up to 0.0014 on ramps, about 0.03
 //              where the map minified, and took the other pixel near edges).
+//              (#271, in version 3.0 and the obsolete 2.1, not released yet) Unpremult UV is labelled
+//              Premultiplied and comes after the mask params, as the reference's premultiplied knob; the
+//              shared (Un)premult checkbox, which did nothing, is secret. Rendered pixels are unchanged.
 // LensDistortion 5.0, IDistort and STMap 3.0: an Output Mode, Direction, Extent or U/V Wrap Mode value that is not
 //              an option (a corrupt project) fails the render with an error (#506)
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
@@ -235,6 +238,8 @@ constexpr int kPluginVersionUVSquarePixels = 3;
 //              model, and the filter's kernel is stretched over it (a separable kernel, evaluated exactly,
 //              where IDistort and STMap 3 without a blur quantize its argument; Box: the mean over the
 //              footprint; Impulse: still a point sample).
+//              (#271, in versions 5.0 and the obsolete 2.1, 3.1 and 4.1, not released yet) the (Un)premult
+//              checkbox, which did nothing, is secret (no minor bump: rendered pixels are unchanged).
 #define kPluginVersionLensDistortionMajor 5 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionLensDistortionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionLensDistortionMinorV4 1 // the minor version of the obsolete versions 2, 3 and 4
@@ -297,20 +302,20 @@ pluginSupportsMultipleClipPARs(DistortionPluginEnum plugin)
 #define kParamChannelVChoice kParamChannelV "Choice"
 
 #define kParamChannelA "channelA"
-#define kParamChannelALabel "Alpha Channel", "Input Alpha channel from UV. If \"Unpremult UV\" is checked, the UV (and blur) values are divided by alpha, and the output is transparent black where alpha is 0. Version 2 (obsolete) also multiplies the output by this value."
+#define kParamChannelALabel "Alpha Channel", "Input Alpha channel from UV. If \"Premultiplied\" is checked, the UV (and blur) values are divided by alpha, and the output is transparent black where alpha is 0. Version 2 (obsolete) also multiplies the output by this value."
 
 #define kParamChannelAChoice kParamChannelA "Choice"
 
 #define kParamChannelUnpremultUV "unpremultUV"
-#define kParamChannelUnpremultUVLabel "Unpremult UV", "Divide the U, V and Blur Channel values by the Alpha from UV (where it is not zero); a zero Alpha gives transparent black. Check if UV values look small for small values of Alpha (3D software sometimes write premultiplied UV values)."
+// the param name is kept for saved projects; its label and place are those of the premultiplied
+// control of the same-named reference nodes (after the mask params, before the filter)
+#define kParamChannelUnpremultUVLabel "Premultiplied", "Check this if the UV and Blur Channel values are premultiplied by the Alpha Channel from UV (e.g. a renderer's UV pass): this plug-in then divides them by that alpha before use (where it is not zero), and the output is transparent black where it is zero. UV values that look small where the alpha is small are a sign of premultiplied UV."
 
 #define kParamChannelBlur "channelBlur"
-#define kParamChannelBlurLabel "Blur Channel", "Input blur channel from UV. Its values, multiplied by Blur Scale, are added to the size of the area of the source image that is sampled for each output pixel, to add extra blur or diffusion to the distortion. They are in square pixels (as tall as a pixel). The filter's kernel is stretched to that size (the Box filter averages that area, and the Impulse filter does not blur). If \"Unpremult UV\" is checked, they are divided by alpha, like UV. Negative values are taken as 0, and values larger than the source image as its size. A channel that the UV input does not have (e.g. A of an RGB input) is 0. 0 (the default): no blur. Version 2 (obsolete) takes them in pixels along x and adds them to the sampled area, which the filters other than Box supersample by steps (3x3, 9x9... samples)."
+#define kParamChannelBlurLabel "Blur Channel", "Input blur channel from UV. Its values, multiplied by Blur Scale, are added to the size of the area of the source image that is sampled for each output pixel, to add extra blur or diffusion to the distortion. They are in square pixels (as tall as a pixel). The filter's kernel is stretched to that size (the Box filter averages that area, and the Impulse filter does not blur). If \"Premultiplied\" is checked, they are divided by alpha, like UV. Negative values are taken as 0, and values larger than the source image as its size. A channel that the UV input does not have (e.g. A of an RGB input) is 0. 0 (the default): no blur. Version 2 (obsolete) takes them in pixels along x and adds them to the sampled area, which the filters other than Box supersample by steps (3x3, 9x9... samples)."
 
 #define kParamBlurScale "blurScale"
 #define kParamBlurScaleLabel "Blur Scale", "The values of the Blur Channel are multiplied by this."
-
-#define kParamPremultChanged "premultChanged"
 
 #define kClipUV "UV"
 
@@ -886,7 +891,7 @@ enum UVBehaviourEnum
     // version 2 (obsolete): the output is multiplied by the UV alpha, IDistort's U is in pixels along x, and
     // the blur is added to the sampled footprint
     eUVBehaviourV2,
-    // version 3: the UV alpha is only used by Unpremult UV, U and the blur are in square pixels, and the
+    // version 3: the UV alpha is only used by Premultiplied (unpremultUV), U and the blur are in square pixels, and the
     // blur is a separable kernel
     eUVBehaviourV3,
 };
@@ -5125,6 +5130,20 @@ addWrapOptions(ChoiceParamDescriptor* channel,
     channel->setDefault(def);
 }
 
+// The shared (Un)premult params, which the render never read: kept for saved projects, but secret.
+// IDistort and STMap have Premultiplied (kParamChannelUnpremultUV) instead.
+static void
+describeUnusedPremultParams(ImageEffectDescriptor &desc,
+                            PageParamDescriptor *page)
+{
+    ofxsPremultDescribeParams(desc, page);
+    ParamDescriptor* premult = desc.getParamDescriptor(kParamPremult);
+    assert(premult);
+    if (premult) {
+        premult->setIsSecret(true);
+    }
+}
+
 template<DistortionPluginEnum plugin, int majorVersion>
 void
 DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDescriptor &desc,
@@ -5300,14 +5319,6 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
                 if (page) {
                     page->addChild(*param);
                 }
-            }
-        }
-        {
-            BooleanParamDescriptor* param = desc.defineBooleanParam(kParamChannelUnpremultUV);
-            param->setLabelAndHint(kParamChannelUnpremultUVLabel);
-            param->setDefault(false);
-            if (page) {
-                page->addChild(*param);
             }
         }
         {
@@ -6065,9 +6076,18 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
     }
 
     if (plugin != eDistortionPluginLensDistortion) {
-        // IDistort, STMap: the mask controls and (Un)premult come before the filter (#386)
+        // IDistort, STMap: the mask controls and Premultiplied come before the filter (#386), as the
+        // reference's premultiplied knob
         ofxsMaskDescribeParams(desc, page);
-        ofxsPremultDescribeParams(desc, page);
+        {
+            BooleanParamDescriptor* param = desc.defineBooleanParam(kParamChannelUnpremultUV);
+            param->setLabelAndHint(kParamChannelUnpremultUVLabel);
+            param->setDefault(false);
+            if (page) {
+                page->addChild(*param);
+            }
+        }
+        describeUnusedPremultParams(desc, page);
     }
     ofxsFilterDescribeParamsInterpolate2D( desc, page, (plugin == eDistortionPluginSTMap) );
 #ifdef OFX_EXTENSIONS_NATRON
@@ -6246,7 +6266,7 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
         }
 
         ofxsMaskDescribeParams(desc, page);
-        ofxsPremultDescribeParams(desc, page);
+        describeUnusedPremultParams(desc, page);
     }
     ofxsMixDescribeParams(desc, page);
 } // >::describeInContext

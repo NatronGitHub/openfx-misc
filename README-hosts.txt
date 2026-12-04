@@ -60,9 +60,9 @@ software may notice them (#318).
   Spatial Std Dev, MedianCImg's Size, SmoothPatchBasedCImg's Patch Size). CornerPin 1 (obsolete)
   computes its two-pin similarity in canonical coordinates, and CornerPin 2 in pixels (see its
   description). Source: AdjustRoD.cpp, CheckerBoard.cpp, DiscBlades.cpp, CornerPin.cpp.
-- Unpremult UV (IDistort, STMap): the U, V and Blur Channel values are divided by the Alpha from UV
-  (where it is not zero), as the option's description says, and a zero UV alpha gives transparent
-  black (#352, #470). Source: Distortion.cpp.
+- Premultiplied (IDistort, STMap; the unpremultUV param): the U, V and Blur Channel values are
+  divided by the Alpha from UV (where it is not zero), as the option's description says, and a zero
+  UV alpha gives transparent black (#352, #470). Source: Distortion.cpp.
 - Premult and Unpremult on an image without alpha: their Source supports only RGBA, so a host that
   has RGB images converts an RGB input ("it must map the clip to RGBA in a manner that is transparent
   to the plugin", OFX, Clip Preferences,
