@@ -22,6 +22,8 @@
  * Takes one view from the input.
  */
 
+#include <climits>
+
 #include "ofxsProcessing.H"
 #include "ofxsMacros.h"
 #include "ofxsCopier.h"
@@ -35,7 +37,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginGrouping "Views"
 #define kPluginDescription "Takes one view from the input."
 #define kPluginIdentifier "net.sf.openfx.oneViewPlugin"
-// version 2.1: works on hosts without the multiview suites (OFX 1.4): it then has one view
+// version 2.1: works on hosts without the multiview suites (OFX 1.4): it then has one view, and View
+// is hidden; View is the host's view chooser param where it has one, else a view index (by default
+// 0, as the first option of version 2.0), instead of a choice whose options version 2.0 rebuilt
+// from the host's views, which only some hosts allow
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -48,12 +53,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamView "view"
 #define kParamViewLabel "View"
-#define kParamViewHint "View to take from the input"
-#define kParamViewOptionLeft "Left", "Take the left view.", "left"
-#define kParamViewOptionRight "Right", "Take the righ view.", "right"
-
-
-static bool gHostSupportsDynamicChoices = false;
+#define kParamViewHint "The view to take from the input. As a view index, the first view of the project is 0."
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -79,7 +79,12 @@ public:
                 ( _srcClip && (!_srcClip->isConnected() || _srcClip->getPixelComponents() ==  ePixelComponentAlpha ||
                                _srcClip->getPixelComponents() == ePixelComponentRGB ||
                                _srcClip->getPixelComponents() == ePixelComponentRGBA) ) );
-        _view = fetchChoiceParam(kParamView);
+#ifdef OFX_EXTENSIONS_NUKE
+        // a view chooser param if the host has them (see describeInContext())
+        _view = (getParamType(kParamView) == eViewChooserParam) ? fetchViewChooserParam(kParamView) : fetchIntParam(kParamView);
+#else
+        _view = fetchIntParam(kParamView);
+#endif
         assert(_view);
     }
 
@@ -92,7 +97,8 @@ private:
 
     /** @brief get the frame/views needed for input clips*/
     virtual void getFrameViewsNeeded(const FrameViewsNeededArguments& args, FrameViewsNeededSetter& frameViews) OVERRIDE FINAL;
-    virtual void getClipPreferences(ClipPreferencesSetter &clipPreferences) OVERRIDE FINAL;
+    // the view at time
+    int getView(double time) const;
 
     /* set up and run a processor */
     void setupAndProcess(PixelProcessorFilterBase &, const RenderArguments &args);
@@ -104,54 +110,21 @@ private:
     // do not need to delete these, the ImageEffect is managing them for us
     Clip *_dstClip;
     Clip *_srcClip;
-    ChoiceParam     *_view;
-    std::vector<std::string> _knownViews;
+    IntParam        *_view;
 };
 
-void
-OneViewPlugin::getClipPreferences(ClipPreferencesSetter & /*clipPreferences*/)
+// the view at time: View, clamped to the host's views
+int
+OneViewPlugin::getView(double time) const
 {
-    if ( !fetchSuite(kFnOfxImageEffectPlaneSuite, 2, true) ) {
-        // getViewCount() and getViewName() need it: keep the Left and Right options
-        return;
-    }
-    //Rebuild view choice
-    int nViews = getViewCount();
-
-    std::vector<std::string> views;
-
-    for (int i = 0; i < nViews; ++i) {
-        std::string view = getViewName(i);
-        views.push_back(view);
-    }
-
-    if ( views.size() == _knownViews.size() ) {
-        bool viewsChanged = false;
-        for (std::size_t i = 0; i < _knownViews.size(); ++i) {
-            if (_knownViews[i] != views[i]) {
-                viewsChanged = true;
-                break;
-            }
-        }
-        if (!viewsChanged) {
-            return;
-        }
-    }
-    _knownViews = views;
-
-    _view->resetOptions();
-    for (std::size_t i = 0; i < views.size(); ++i) {
-        _view->appendOption(views[i]);
-    }
+    return clampView( *this, _view->getValueAtTime(time) );
 }
 
 void
 OneViewPlugin::getFrameViewsNeeded(const FrameViewsNeededArguments& args,
                                    FrameViewsNeededSetter& frameViews)
 {
-    int view;
-
-    _view->getValueAtTime(args.time, view);
+    const int view = getView(args.time);
 
     OfxRangeD range;
     range.min = range.max = args.time;
@@ -188,8 +161,7 @@ OneViewPlugin::setupAndProcess(PixelProcessorFilterBase &processor,
     checkBadRenderScaleOrField(dst, args);
 # endif
 
-    int view;
-    _view->getValueAtTime(args.time, view);
+    const int view = getView(args.time);
     // fetch main input image
     auto_ptr<const Image> src( ( _srcClip && _srcClip->isConnected() ) ?
                                     fetchViewImage(_srcClip, args.time, view) : 0 );
@@ -342,10 +314,6 @@ void
 OneViewPluginFactory::describeInContext(ImageEffectDescriptor &desc,
                                         ContextEnum /*context*/)
 {
-#ifdef OFX_EXTENSIONS_NATRON
-    gHostSupportsDynamicChoices = getImageEffectHostDescription()->supportsDynamicChoices;
-#endif
-
     // Source clip only in the filter context
     // create the mandated source clip
     ClipDescriptor *srcClip = desc.defineClip(kOfxImageEffectSimpleSourceClipName);
@@ -374,13 +342,22 @@ OneViewPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     // view
     {
-        ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamView);
+        // the host's view menu, else a view index (hidden on hosts that have a single view)
+        // (kFnOfxParamTypeViewChooser in nuke/fnOfxExtensions.h: "1D int param", the view chosen)
+        IntParamDescriptor *param = NULL;
+#ifdef OFX_EXTENSIONS_NUKE
+        param = desc.defineViewChooserParam(kParamView); // NULL if the host has no view chooser params
+#endif
+        if (!param) {
+            param = desc.defineIntParam(kParamView);
+            param->setRange(0, INT_MAX);
+            param->setDisplayRange(0, 1);
+        }
         param->setLabel(kParamViewLabel);
         param->setHint(kParamViewHint);
-        param->appendOption(kParamViewOptionLeft);
-        param->appendOption(kParamViewOptionRight);
         param->setDefault(0);
-        param->setAnimates(true);
+        param->setAnimates(false);
+        param->setIsSecretAndDisabled( !hostHasViews() );
         if (page) {
             page->addChild(*param);
         }

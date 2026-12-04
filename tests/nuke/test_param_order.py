@@ -31,6 +31,7 @@ import harness
 EXCLUDED = {
     "net.sf.openfx.NoOpPlugin": "Nuke's NoOp has no knobs",
     "net.sf.openfx.joinViewsPlugin": "no params on either side",
+    "net.sf.openfx.oneViewPlugin": "one param in common (view)",
     "net.sf.openfx.ShufflePlugin":
         "Nuke's Shuffle has one channel-routing knob, not one param per "
         "output channel",

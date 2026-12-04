@@ -3449,6 +3449,11 @@ CASES += [
          **dict(VIEWS, views=["left"], tolerance=1e-3)),
     case("MixViews 0.3", ("MixViews", {"mix": .3}),
          (ofx_id("mixViewsPlugin"), {"mix": .3}), **VIEWS),
+    # OneView: the view taken, in both output views.
+    case("OneView defaults", ("OneView", {}),
+         (ofx_id("oneViewPlugin"), {}), **VIEWS),
+    case("OneView view right", ("OneView", {"view": "right"}),
+         (ofx_id("oneViewPlugin"), {"view": 1}), **VIEWS),
     # PFM inputs are the same in both views.
     case("JoinViews", ("JoinViews", {}), (ofx_id("joinViewsPlugin"), {}),
          nuke_inputs=["keymix_A", "keymix_B"],

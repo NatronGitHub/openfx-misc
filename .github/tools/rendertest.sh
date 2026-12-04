@@ -1461,6 +1461,13 @@ tests=(
     "ReConverge both per half|net.sf.openfx.reConvergePlugin|general|float|mean=0.4,0.4,0.4,0.4||-i Source=solid:1,1,1,1 -i Disparity=solid:11,0,0,1 convergeMode=2 offset=3 --frames 0 --window 0,0,10,10"
     "ReConverge tile|net.sf.openfx.reConvergePlugin|general|float|nonconst+tile||-i Source=ramp -i Disparity=solid:-2.75,0,0,1 convergeMode=2 offset=-3 --frames 0 --window 100,60,300,200"
     "ReConverge tile no disparity|net.sf.openfx.reConvergePlugin|general|*|nonconst+tile||-i Source=ramp -i Disparity=none convergeMode=1 offset=37.5 --frames 0 --window 100,60,300,200"
+    # The view params (#311), on hostDemo's default input at frame 4: view 0 is (4,0,0,1), view 1
+    # (0,4,4,1). With --ofx14, hostDemo has one view (view 0) and the view params change nothing. A
+    # view index beyond the host's views (7) is its last view (1).
+    "OneView default|net.sf.openfx.oneViewPlugin|filter|float|mean=4,0,0,1||-i Source=default --frames 4 --window 0,0,8,8"
+    "OneView view 1|net.sf.openfx.oneViewPlugin|filter|float|mean=0,4,4,1||-i Source=default view=1 --frames 4 --window 0,0,8,8"
+    "OneView view 7|net.sf.openfx.oneViewPlugin|filter|float|mean=0,4,4,1||-i Source=default view=7 --frames 4 --window 0,0,8,8"
+    "OneView view 1 one view|net.sf.openfx.oneViewPlugin|filter|float|mean=4,0,0,1||--ofx14 -i Source=default view=1 --frames 4 --window 0,0,8,8"
     "Rand t=0,0.5|net.sf.openfx.Noise|general|float|nonconst+framesdiffer||-i Source=none --frames 0,0.5"
     # Shuffle (version 4 unless -m) swaps R and B (outputR=8: B.b, outputB=6:
     # B.r; 0-3: A.r-A.a, 6-9: B.r-B.a). After the first test, the A and B
