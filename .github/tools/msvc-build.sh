@@ -20,7 +20,8 @@
 # smoke test of the bundles (nightly.yml), in a build directory of its own (the bundles' builds and
 # their .pdb stay as they are), into OUTDIR/hostdemo/bin, with the expat DLL of EXPAT_PREFIX (an
 # expat install, e.g. vcpkg's installed/x64-windows: include/expat.h, lib/libexpat.lib and
-# bin/libexpat.dll; HostSupport needs expat) next to it.
+# bin/libexpat.dll; HostSupport needs expat) next to it, and the x64 MSVC runtime DLLs that they import
+# (vcpkg's expat DLL is /MD), from VCToolsRedistDir.
 # OUTDIR defaults to msvc-<arch>. Its build directories are removed first: every run is a clean
 # build (an Arm64EC build must not reuse a CMake cache, or the linker inputs, of an older one).
 # Static CRT (CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded, /MT): no vcruntime/msvcp DLL to ship; the
@@ -114,6 +115,20 @@ if [ -n "$expat" ]; then
     cmake --build "$out/build-hostdemo" --target hostDemo
     cmake --install "$out/build-hostdemo" --prefix "$(w "$out/hostdemo")" --component hostDemo
     cp "$expat"/bin/*expat*.dll "$out/hostdemo/bin/"
+    # hostDemo.exe has the static CRT (/MT), but vcpkg's expat DLL imports the MSVC runtime DLLs
+    # (/MD): copy the ones that a binary of hostdemo/bin imports from this Visual Studio's x64
+    # redist folder, so that hostdemo/bin also runs where the x64 runtime is not installed (the
+    # emulated smoke test on windows-11-arm, nightly.yml)
+    redist=$(cygpath -u "${VCToolsRedistDir:?VCToolsRedistDir is not set: not an MSVC environment}")
+    for f in "$out/hostdemo/bin"/*.exe "$out/hostdemo/bin"/*.dll; do
+        dumpbin -nologo -dependents "$(cygpath -w "$f")" | tr -d '\r' |
+            awk 'tolower($1) ~ /^(vcruntime|msvcp|concrt)[0-9_]*\.dll$/ {print tolower($1)}'
+    done | sort -u | while read -r dll; do
+        src=$(find "$redist/x64" -path '*Microsoft.VC*.CRT/*' -iname "$dll" | head -n 1)
+        [ -n "$src" ] || { echo "ERROR: $dll (imported by hostdemo/bin) not found in $redist/x64" >&2; exit 1; }
+        echo "hostdemo/bin: $dll from ${src#"$redist"/}"
+        cp "$src" "$out/hostdemo/bin/"
+    done
     ls "$out/hostdemo/bin"
     echo "::endgroup::"
 fi

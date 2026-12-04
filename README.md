@@ -43,7 +43,12 @@ on Windows on Arm that looks only there, as most x64 hosts do, needs `windows-x8
 - `openfx-misc-Shadertoy-OpenGL-<version>-<platform>`: `Shadertoy.ofx.bundle` alone,
   OpenGL only.
 - `openfx-misc-Shadertoy-OSMesa-<version>-<platform>` (Linux and macOS):
-  `Shadertoy.ofx.bundle` alone, OpenGL + OSMesa: the bundle of the full set.
+  `Shadertoy.ofx.bundle` alone, OpenGL + OSMesa: the bundle of the full set. It is the only
+  bundle with thread-local variables (in the static Mesa and LLVM that it links), and macOS
+  never unloads such a binary: it stays loaded until the host quits, also when the host unloads
+  its plugins (e.g. to rescan them). The OpenGL-only Shadertoy has none
+  ([#469](https://github.com/NatronGitHub/openfx-misc/issues/469); the unload test of the
+  binary releases checks that this is the only binary with them).
 - `openfx-misc-Shadertoy-OSMesa-<version>-windows-x86_64-ucrt64` (Windows x64 only):
   `Shadertoy.ofx.bundle` alone, OpenGL + OSMesa, built with MinGW (MSYS2 UCRT64), since the
   prebuilt OSMesa and LLVM are MinGW libraries that MSVC can't link. To use it, first delete the
@@ -107,7 +112,13 @@ as `Natron-2.5.0`) and for builds that a maintainer starts by hand:
    (Windows on Arm: Arm64X binaries in `Contents/Win-arm64ec`, for Arm64EC hosts, and ARM64
    ones in `Contents/Win-arm64`, for native ARM64 hosts). Each holds the zip files of a
    release: the full set (with an OpenGL-only Shadertoy), Shadertoy, DenoiseSharpen and NoOp
-   alone.
+   alone. The builds of master that passed their tests are also assets of the
+   [`natron_testing`](https://github.com/NatronGitHub/openfx-misc/releases/tag/natron_testing)
+   release, which needs no login: `openfx-misc-master-<platform>-<date>-<commit>.zip` (the full
+   set), with `-Shadertoy-OpenGL.zip`, `-DenoiseSharpen.zip`, `-NoOp.zip`, `-symbols.zip` (the
+   debug symbols) and `-tests.txt` (the test results), for `windows-x86_64-msvc` and
+   `windows-arm64x-msvc`. They are deleted after 30 days, but the two latest builds of each
+   platform are always kept.
 
    Artifacts are deleted by GitHub after 90 days. If there is none, you can
    [compile the plugins](#installation) yourself (CMake's

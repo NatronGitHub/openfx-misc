@@ -288,7 +288,10 @@ EOF
 
 The two Shadertoy downloads (OpenGL only, and OpenGL + OSMesa) are mutually
 exclusive too: they are both Shadertoy.ofx.bundle. The OSMesa one is the one in
-the full set.
+the full set. The static Mesa and LLVM that it links have thread-local
+variables, and macOS never unloads such a binary: it stays loaded until the
+host quits, also when the host unloads its plug-ins. The OpenGL-only one has
+none.
 EOF
         elif [ -n "$msvc" ]; then cat << 'EOF'
 

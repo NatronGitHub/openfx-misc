@@ -11,6 +11,9 @@ name: Natron testing bundles
 # The asset openfx-misc-build-ubuntu_24-testing.zip, which ci.yml's Ubuntu job used to make, stays
 # as it is (frozen, never deleted) until Natron's CI has switched to rocky9 (NatronGitHub/Natron
 # issue 2223).
+# The release also has the dated weekly packages, openfx-misc-master-<platform>-<date>-<commit>*,
+# which nightly.yml's publish job uploads and prunes (Natron's weekly_release.yml): this workflow
+# never touches them.
 #
 # No build here: the jobs that build them upload the bundles they have just tested, as the
 # artifacts openfx-misc-build-<platform>-testing, on master only: ci.yml on pushes and manual runs,

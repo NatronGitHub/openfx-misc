@@ -133,6 +133,7 @@ for run in $runs; do
 - openfx-misc-build-rocky9-testing.zip (Linux, Rocky Linux 9) and openfx-misc-build-windows_ucrt64-testing.zip (Windows, MSYS2 UCRT64): replaced after each change of master, by [CI](https://github.com/$repo/actions/workflows/ci.yml).
 - openfx-misc-build-windows_msvc_x64-testing.zip and openfx-misc-build-windows_msvc_arm64x-testing.zip (Windows, MSVC): replaced every week, by the [weekly builds](https://github.com/$repo/actions/workflows/nightly.yml).
 - openfx-misc-build-ubuntu_24-testing.zip (Linux, Ubuntu 24.04): no longer updated; kept until Natron's CI uses the rocky9 one (NatronGitHub/Natron#2223).
+- openfx-misc-master-windows-*-msvc-<date>-<commit>*: the weekly Windows MSVC downloads (not testing bundles) and their test results, published by the [weekly builds](https://github.com/$repo/actions/workflows/nightly.yml); dated builds older than 30 days are deleted, except the two latest of each platform.
 
 They are published by [natron-testing.yml](https://github.com/$repo/actions/workflows/natron-testing.yml). See \"Natron's testing bundles\" in README.md."
         if gh release view "$tag" -R "$repo" > /dev/null 2>&1; then

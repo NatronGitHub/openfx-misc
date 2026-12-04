@@ -313,7 +313,8 @@ jobs:
         # variables (PT_TLS: macOS would never unload it; .github/tools/unloadtest.sh, with the
         # plugin-unload-test of the build tree). Except the OSMesa Shadertoy, a known failure
         # (#469): the static Mesa (its GL dispatch, _mesa_glapi_tls_*) and LLVM have thread-local
-        # variables. It must fail for that reason only, and is reported as a warning.
+        # variables. It must fail for that reason only, and is reported as a warning. README.md and
+        # the README.txt of the OSMesa downloads say that macOS never unloads it.
         run: |
           "$TOOLS"/unloadtest.sh install/OFX/Plugins/Misc.ofx.bundle install/OFX/Plugins/CImg.ofx.bundle \
               install-shadertoy install-denoisesharpen install-noop
