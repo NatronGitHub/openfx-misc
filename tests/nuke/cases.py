@@ -3449,6 +3449,23 @@ CASES += [
          **dict(VIEWS, views=["left"], tolerance=1e-3)),
     case("MixViews 0.3", ("MixViews", {"mix": .3}),
          (ofx_id("mixViewsPlugin"), {"mix": .3}), **VIEWS),
+    case("Anaglyph swap", ("Anaglyph", {"swap": True}),
+         (ofx_id("anaglyphPlugin"), {"swap": 1}),
+         **dict(VIEWS, views=["left"], tolerance=1e-3)),
+    case("Anaglyph horizontal offset 6", ("Anaglyph", {"offset": 6}),
+         (ofx_id("anaglyphPlugin"), {"offset": 6}),
+         **dict(VIEWS, views=["left"], tolerance=1e-3)),
+    # The views (#311), set by view index on our side (0 is left, 1 right):
+    # the right view for the left eye, the left view for the right eye, or
+    # the same view twice.
+    case("Anaglyph views right left",
+         ("Anaglyph", {"views": Script("right left")}),
+         (ofx_id("anaglyphPlugin"), {"views": [1, 0]}),
+         **dict(VIEWS, views=["left"], tolerance=1e-3)),
+    case("Anaglyph views right right",
+         ("Anaglyph", {"views": Script("right right")}),
+         (ofx_id("anaglyphPlugin"), {"views": [1, 1]}),
+         **dict(VIEWS, views=["left"], tolerance=1e-3)),
     # OneView: the view taken, in both output views.
     case("OneView defaults", ("OneView", {}),
          (ofx_id("oneViewPlugin"), {}), **VIEWS),

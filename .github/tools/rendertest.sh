@@ -1468,6 +1468,13 @@ tests=(
     "OneView view 1|net.sf.openfx.oneViewPlugin|filter|float|mean=0,4,4,1||-i Source=default view=1 --frames 4 --window 0,0,8,8"
     "OneView view 7|net.sf.openfx.oneViewPlugin|filter|float|mean=0,4,4,1||-i Source=default view=7 --frames 4 --window 0,0,8,8"
     "OneView view 1 one view|net.sf.openfx.oneViewPlugin|filter|float|mean=4,0,0,1||--ofx14 -i Source=default view=1 --frames 4 --window 0,0,8,8"
+    # Anaglyph's red is the luminance of the left view (0.2126*4 = 0.8504 for view 0, 3.1496 for
+    # view 1), green and blue that of the right view.
+    "Anaglyph default views|net.sf.openfx.anaglyphPlugin|filter|float|tol=0.001+mean=0.8504,3.1496,3.1496,1||-i Source=default --frames 4 --window 0,0,8,8"
+    "Anaglyph views 1 0|net.sf.openfx.anaglyphPlugin|filter|float|tol=0.001+mean=3.1496,0.8504,0.8504,1||-i Source=default views=1,0 --frames 4 --window 0,0,8,8"
+    "Anaglyph views 7 0|net.sf.openfx.anaglyphPlugin|filter|float|tol=0.001+mean=3.1496,0.8504,0.8504,1||-i Source=default views=7,0 --frames 4 --window 0,0,8,8"
+    "Anaglyph views 1 1|net.sf.openfx.anaglyphPlugin|filter|float|tol=0.001+mean=3.1496,3.1496,3.1496,1||-i Source=default views=1,1 --frames 4 --window 0,0,8,8"
+    "Anaglyph views 1 0 one view|net.sf.openfx.anaglyphPlugin|filter|float|tol=0.001+mean=0.8504,0.8504,0.8504,1||--ofx14 -i Source=default views=1,0 --frames 4 --window 0,0,8,8"
     "Rand t=0,0.5|net.sf.openfx.Noise|general|float|nonconst+framesdiffer||-i Source=none --frames 0,0.5"
     # Shuffle (version 4 unless -m) swaps R and B (outputR=8: B.b, outputB=6:
     # B.r; 0-3: A.r-A.a, 6-9: B.r-B.a). After the first test, the A and B

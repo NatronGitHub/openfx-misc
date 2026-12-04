@@ -26,10 +26,12 @@
 #if defined(_WIN32) || defined(__WIN32__) || defined(WIN32)
 #include <windows.h>
 #endif
+#include <climits>
 #include <cmath>
 
 #include "ofxsProcessing.H"
 #include "ofxsMacros.h"
+#include "ofxsCoords.h"
 #include "ofxsThreadSuite.h"
 #include "ofxsMultiView.h"
 
@@ -39,9 +41,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kPluginName "AnaglyphOFX"
 #define kPluginGrouping "Views/Stereo"
-#define kPluginDescription "Make an anaglyph image out of the two views of the input."
+#define kPluginDescription "Make an anaglyph image out of two views of the input: by default the first two views."
 #define kPluginIdentifier "net.sf.openfx.anaglyphPlugin"
-// version 1.1: works on hosts without the multiview suites (OFX 1.4): it then has one view
+// version 1.1: works on hosts without the multiview suites (OFX 1.4): it then has one view;
+// Views chooses the two views (by default views 0 and 1, as in version 1.0): the host's view pair
+// param where it has one, else two view indices
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -51,6 +55,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kSupportsMultipleClipPARs false
 #define kSupportsMultipleClipDepths false
 #define kRenderThreadSafety eRenderFullySafe
+
+#define kParamViews "views"
+#define kParamViewsLabel "Views"
+#define kParamViewsHint "The views used as the left eye (red, unless swapped) and the right eye (cyan, unless swapped). As view indices, the first view of the project is 0."
 
 #define kParamAmtColour "amtcolor"
 #define kParamAmtColourLabel "Color Amount"
@@ -196,6 +204,7 @@ public:
         : ImageEffect(handle)
         , _dstClip(NULL)
         , _srcClip(NULL)
+        , _views(NULL)
         , _amtcolour(NULL)
         , _swap(NULL)
         , _offset(NULL)
@@ -206,13 +215,21 @@ public:
         _srcClip = getContext() == eContextGenerator ? NULL : fetchClip(kOfxImageEffectSimpleSourceClipName);
         assert( (!_srcClip && getContext() == eContextGenerator) ||
                 ( _srcClip && (!_srcClip->isConnected() || _srcClip->getPixelComponents() == ePixelComponentRGBA) ) );
+#ifdef OFX_EXTENSIONS_NUKE
+        _views = (getParamType(kParamViews) == eViewPairParam) ? fetchViewPairParam(kParamViews) : fetchInt2DParam(kParamViews);
+#else
+        _views = fetchInt2DParam(kParamViews);
+#endif
         _amtcolour  = fetchDoubleParam(kParamAmtColour);
         _swap = fetchBooleanParam(kParamSwap);
         _offset = fetchIntParam(kParamOffset);
-        assert(_amtcolour && _swap && _offset);
+        assert(_views && _amtcolour && _swap && _offset);
     }
 
 private:
+    // the left and right views at time
+    void getViews(double time, int* left, int* right) const;
+
     /* Override the render */
     virtual void render(const RenderArguments &args) OVERRIDE FINAL;
 
@@ -221,6 +238,9 @@ private:
 
     virtual void getFrameViewsNeeded(const FrameViewsNeededArguments& args, FrameViewsNeededSetter& frameViews) OVERRIDE FINAL;
 
+    // the bounding box of the RoDs of the two views used
+    virtual bool getRegionOfDefinition(const RegionOfDefinitionArguments &args, OfxRectD &rod) OVERRIDE FINAL;
+
     // override the roi call
     virtual void getRegionsOfInterest(const RegionsOfInterestArguments &args, RegionOfInterestSetter &rois) OVERRIDE FINAL;
 
@@ -228,6 +248,7 @@ private:
     // do not need to delete these, the ImageEffect is managing them for us
     Clip *_dstClip;
     Clip *_srcClip;
+    Int2DParam   *_views;
     DoubleParam  *_amtcolour;
     BooleanParam *_swap;
     IntParam     *_offset;
@@ -263,14 +284,17 @@ AnaglyphPlugin::setupAndProcess(AnaglyphBase &processor,
     checkBadRenderScaleOrField(dst, args);
 # endif
 
+    int leftView, rightView;
+    getViews(args.time, &leftView, &rightView);
+
     // fetch main input image
     auto_ptr<const Image> srcLeft( ( _srcClip && _srcClip->isConnected() ) ?
-                                        fetchViewImage(_srcClip, args.time, 0) : 0 );
+                                        fetchViewImage(_srcClip, args.time, leftView) : 0 );
     if ( srcLeft.get() ) {
         checkBadRenderScaleOrField(srcLeft, args);
     }
     auto_ptr<const Image> srcRight( ( _srcClip && _srcClip->isConnected() ) ?
-                                         fetchViewImage(_srcClip, args.time, 1) : 0 );
+                                         fetchViewImage(_srcClip, args.time, rightView) : 0 );
     if ( srcRight.get() ) {
         checkBadRenderScaleOrField(srcRight, args);
     }
@@ -324,8 +348,38 @@ AnaglyphPlugin::getFrameViewsNeeded(const FrameViewsNeededArguments& args,
 
     range.min = range.max = args.time;
 
-    frameViews.addFrameViewsNeeded(*_srcClip, range, 0);
-    frameViews.addFrameViewsNeeded(*_srcClip, range, 1);
+    int leftView, rightView;
+    getViews(args.time, &leftView, &rightView);
+    frameViews.addFrameViewsNeeded(*_srcClip, range, leftView);
+    frameViews.addFrameViewsNeeded(*_srcClip, range, rightView);
+}
+
+// the output, the same in every view, covers the two views used
+bool
+AnaglyphPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
+                                      OfxRectD &rod)
+{
+    if (!_srcClip || !_srcClip->isConnected()) {
+        return false;
+    }
+    int leftView, rightView;
+    getViews(args.time, &leftView, &rightView);
+    // rectBoundingBox ignores an empty RoD
+    Coords::rectBoundingBox(_srcClip->getRegionOfDefinition(args.time, leftView),
+                            _srcClip->getRegionOfDefinition(args.time, rightView), &rod);
+
+    return true;
+}
+
+// the views at time: Views, clamped to the host's views
+void
+AnaglyphPlugin::getViews(double time,
+                         int* left,
+                         int* right) const
+{
+    _views->getValueAtTime(time, *left, *right);
+    *left = clampView(*this, *left);
+    *right = clampView(*this, *right);
 }
 
 // override the roi call
@@ -459,6 +513,28 @@ AnaglyphPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     // make some pages and to things in
     PageParamDescriptor *page = desc.definePageParam("Controls");
 
+    // the views: the host's view menus, else view indices (hidden on hosts that have a single view)
+    // (kFnOfxParamTypeViewPair in nuke/fnOfxExtensions.h: "2D int param", a pair of views)
+    {
+        Int2DParamDescriptor *param = NULL;
+#ifdef OFX_EXTENSIONS_NUKE
+        param = desc.defineViewPairParam(kParamViews); // NULL if the host has no view pair params
+#endif
+        if (!param) {
+            param = desc.defineInt2DParam(kParamViews);
+            param->setDimensionLabels("left", "right");
+            param->setRange(0, 0, INT_MAX, INT_MAX);
+            param->setDisplayRange(0, 0, 1, 1);
+        }
+        param->setLabel(kParamViewsLabel);
+        param->setHint(kParamViewsHint);
+        param->setDefault(0, 1);
+        param->setAnimates(false);
+        param->setIsSecretAndDisabled( !hostHasViews() );
+        if (page) {
+            page->addChild(*param);
+        }
+    }
     {
         DoubleParamDescriptor *param = desc.defineDoubleParam(kParamAmtColour);
         param->setLabel(kParamAmtColourLabel);
