@@ -41,6 +41,7 @@
 #include "ofxsFormatResolution.h"
 #include "ofxsFileOpen.h"
 #include "ofxsMacros.h"
+#include "ofxsChoiceToEnum.h"
 
 using namespace OFX;
 using std::string;
@@ -1768,10 +1769,7 @@ Card3DPlugin::getOutputFormat(double /*time*/,
             _btmLeft->getValue(rod.x1, rod.y1);
             rod.x2 += rod.x1;
             rod.y2 += rod.y1;
-            *par = _srcClip ? _srcClip->getPixelAspectRatio() : 1.;
-            if ( !(*par > 0.) ) {
-                *par = 1.; // also NaN
-            }
+            *par = Coords::parOrOne( _srcClip ? _srcClip->getPixelAspectRatio() : 1. );
             Coords::toPixelNearest(rod, renderScale, *par, format);
 
             return true;
@@ -1951,16 +1949,11 @@ Card3DPlugin::getInverseTransformCanonical(double time,
     {
         OfxRectI srcFormat;
         _srcClip->getFormat(srcFormat);
-        double par = _srcClip->getPixelAspectRatio();
-        if ( !(par > 0.) ) {
-            par = 1.; // also NaN
-        }
         if ( OFX::Coords::rectIsEmpty(srcFormat) ) {
             // no format is available, use the RoD instead
             srcFormatCanonical = _srcClip->getRegionOfDefinition(time);
         } else {
-            const OfxPointD rs1 = {1., 1.};
-            Coords::toCanonical(srcFormat, rs1, par, &srcFormatCanonical);
+            srcFormatCanonical = Coords::formatToCanonical( srcFormat, _srcClip->getPixelAspectRatio() );
         }
     }
 
@@ -1968,8 +1961,7 @@ Card3DPlugin::getInverseTransformCanonical(double time,
     double dstPar = 1.;
     const OfxPointD rs1 = {1., 1.};
     getOutputFormat(time, rs1, &dstFormat, &dstPar);
-    OfxRectD dstFormatCanonical;
-    OFX::Coords::toCanonical(dstFormat, rs1, dstPar, &dstFormatCanonical);
+    const OfxRectD dstFormatCanonical = OFX::Coords::formatToCanonical(dstFormat, dstPar);
 
     Matrix3x3 N; // normalize source
     {
@@ -2044,14 +2036,16 @@ Card3DPlugin::changedParam(const InstanceChangedArgs &args,
     } else if (paramName == kParamOutputFormat) {
         updateVisibility();
     } else if (paramName == kParamGeneratorFormat) {
-        //the host does not handle the format itself, do it ourselves
-        EParamFormat format = (EParamFormat)_format->getValue();
-        int w = 0, h = 0;
-        double par = -1;
-        getFormatResolution(format, &w, &h, &par);
-        assert(par != -1);
-        _formatPar->setValue(par);
-        _formatSize->setValue(w, h);
+        //the host does not handle the format itself, do it ourselves; a Format value that is not one of its
+        //options (a corrupt project, a buggy host or a script, #506) leaves the size and PAR as they are
+        if ( const std::optional<EParamFormat> format = ofxsChoiceToEnum(_format->getValue(), (EParamFormat)(eParamFormatCount - 1)) ) {
+            int w = 0, h = 0;
+            double par = -1;
+            getFormatResolution(*format, &w, &h, &par);
+            assert(par != -1);
+            _formatPar->setValue(par);
+            _formatSize->setValue(w, h);
+        }
     } else if (paramName == kParamGeneratorCenter) {
         Clip* srcClip = _srcClip;
         OfxRectD srcRoD;

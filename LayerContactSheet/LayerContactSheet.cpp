@@ -241,10 +241,8 @@ LayerContactSheetPlugin::render(const OFX::RenderArguments &args)
     {
         int w, h;
         _resolution->getValue(w, h);
-        double par = _dstClip->getPixelAspectRatio();
-        OfxPointD rs1 = {1., 1.};
-        OfxRectI rodpixel = {0, 0, w, h};
-        Coords::toCanonical(rodpixel, rs1, par, &rod);
+        const OfxRectI rodpixel = {0, 0, w, h};
+        rod = Coords::formatToCanonical( rodpixel, _dstClip->getPixelAspectRatio() );
     }
     bool topbottom = (_rowOrder->getValueAtTime(time) == eRowOrderTopBottom);
     bool leftright = (_colOrder->getValueAtTime(time) == eColumnOrderLeftRight);
@@ -269,8 +267,7 @@ LayerContactSheetPlugin::render(const OFX::RenderArguments &args)
             // no format is available, use the RoD instead
             srcFormatCanonical = _srcClip->getRegionOfDefinition(time);
         } else {
-            const OfxPointD rs1 = {1., 1.};
-            Coords::toCanonical(srcFormat, rs1, srcPar, &srcFormatCanonical);
+            srcFormatCanonical = Coords::formatToCanonical(srcFormat, srcPar);
         }
     }
 
@@ -357,8 +354,7 @@ LayerContactSheetPlugin::getRegionsOfInterest(const OFX::RegionsOfInterestArgume
             // no format is available, use the RoD instead
             srcFormatCanonical = _srcClip->getRegionOfDefinition(time);
         } else {
-            const OfxPointD rs1 = {1., 1.};
-            Coords::toCanonical(srcFormat, rs1, srcPar, &srcFormatCanonical);
+            srcFormatCanonical = Coords::formatToCanonical(srcFormat, srcPar);
         }
     }
     rois.setRegionOfInterest(*_srcClip, srcFormatCanonical);
@@ -371,10 +367,8 @@ LayerContactSheetPlugin::getRegionOfDefinition(const OFX::RegionOfDefinitionArgu
     const double time = args.time;
     int w, h;
     _resolution->getValueAtTime(time, w, h);
-    double par = _dstClip->getPixelAspectRatio();
-    OfxPointD rs1 = {1., 1.};
-    OfxRectI rodpixel = {0, 0, w, h};
-    Coords::toCanonical(rodpixel, rs1, par, &rod);
+    const OfxRectI rodpixel = {0, 0, w, h};
+    rod = Coords::formatToCanonical( rodpixel, _dstClip->getPixelAspectRatio() );
 
     return true;
 }
@@ -509,10 +503,8 @@ LayerContactSheetInteract::draw(const OFX::DrawArgs &args)
     {
         int w, h;
         _resolution->getValue(w, h);
-        double par = _dstClip->getPixelAspectRatio();
-        OfxPointD rs1 = {1., 1.};
-        OfxRectI rodpixel = {0, 0, w, h};
-        Coords::toCanonical(rodpixel, rs1, par, &rod);
+        const OfxRectI rodpixel = {0, 0, w, h};
+        rod = Coords::formatToCanonical( rodpixel, _dstClip->getPixelAspectRatio() );
     }
     bool topbottom = (_rowOrder->getValueAtTime(time) == eRowOrderTopBottom);
     bool leftright = (_colOrder->getValueAtTime(time) == eColumnOrderLeftRight);
@@ -529,8 +521,7 @@ LayerContactSheetInteract::draw(const OFX::DrawArgs &args)
             // no format is available, use the RoD instead
             srcFormatCanonical = _srcClip->getRegionOfDefinition(time);
         } else {
-            const OfxPointD rs1 = {1., 1.};
-            Coords::toCanonical(srcFormat, rs1, srcPar, &srcFormatCanonical);
+            srcFormatCanonical = Coords::formatToCanonical(srcFormat, srcPar);
         }
     }
 

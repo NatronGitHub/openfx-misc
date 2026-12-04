@@ -424,50 +424,6 @@ ydbdr_to_rgb(float y, float db, float dr, float *r, float *g, float *b)
     *b = y + 0.6646790600f * db - 0.0000792025f * dr;
 }
 
-// TODO: encodeSRGB()/decodeSRGB() (unclamped sRGB), hueOf() and the exact BT.709 Y'PbPr matrix
-// (rgbToYPbPr709Exact()) belong in SupportExt's ofxsLut, as unclamped or exact variants of the
-// Color:: functions.
-
-// The sRGB transfer function (IEC 61966-2-1), continued below 0 by its linear segment and above 1 by
-// its power curve (no clamping, unlike Color::to_func_srgb), as in the tests/nuke reference.
-static inline float
-encodeSRGB(float v)
-{
-    return (v < 0.0031308f) ? v * 12.92f : 1.055f * std::pow(v, 1.f / 2.4f) - 0.055f;
-}
-
-static inline float
-decodeSRGB(float v)
-{
-    return (v < 0.04045f) ? v * (1.f / 12.92f) : std::pow( (v + 0.055f) * (1.f / 1.055f), 2.4f );
-}
-
-// The hue of (r, g, b), in [0, OFXS_HUE_CIRCLE), whose largest component is maxv, for delta =
-// maxv - min(r, g, b) > 0 (as in Color::rgb_to_hsv); 0 where it is not finite (e.g. inf / inf with
-// two infinite components).
-static inline float
-hueOf(float r,
-      float g,
-      float b,
-      float maxv,
-      float delta)
-{
-    float h;
-    if (r == maxv) {
-        h = (g - b) / delta;          // between yellow & magenta
-    } else if (g == maxv) {
-        h = 2 + (b - r) / delta;      // between cyan & yellow
-    } else {
-        h = 4 + (r - g) / delta;      // between magenta & cyan
-    }
-    h *= OFXS_HUE_CIRCLE / 6;
-    if ( !std::isfinite(h) ) {
-        return 0.f;
-    }
-
-    return (h < 0) ? h + OFXS_HUE_CIRCLE : h;
-}
-
 // With Transfer Function sRGB, RGBToHSV and RGBToHSL convert the colours whose largest and smallest
 // components add up to less than 0 negated (as the tests/nuke reference)
 static inline bool
@@ -516,7 +472,7 @@ rgbToHSVSigned(float r,
         return;
     }
     *s = saturationOf(delta, maxv);
-    *h = hueOf(r, g, b, maxv, delta);
+    *h = Color::hueOf(r, g, b, maxv, delta);
 }
 
 // RGBToHSL with Transfer Function sRGB (on the encoded R'G'B'), as in the tests/nuke reference: the
@@ -553,35 +509,7 @@ rgbToHSLSigned(float r,
     }
     const float sden = (*l <= 0.5f) ? (maxv + minv) : ( 2.f - (maxv + minv) ); // by the signed L, see above
     *s = saturationOf(delta, sden);
-    *h = hueOf(r, g, b, maxv, delta);
-}
-
-// R'G'B' to Y'PbPr with the BT.709 matrix (Kr = 0.2126, Kb = 0.0722), and its inverse (Transfer
-// Function sRGB; the default uses Color::rgb_to_ypbpr709, from the primaries)
-static inline void
-rgbToYPbPr709Exact(float r,
-                   float g,
-                   float b,
-                   float *y,
-                   float *pb,
-                   float *pr)
-{
-    *y = 0.2126f * r + 0.7152f * g + 0.0722f * b;
-    *pb = (b - *y) * (1.f / 1.8556f);
-    *pr = (r - *y) * (1.f / 1.5748f);
-}
-
-static inline void
-yPbPrToRGB709Exact(float y,
-                   float pb,
-                   float pr,
-                   float *r,
-                   float *g,
-                   float *b)
-{
-    *r = y + 1.5748f * pr;
-    *b = y + 1.8556f * pb;
-    *g = (y - 0.2126f * *r - 0.0722f * *b) * (1.f / 0.7152f);
+    *h = Color::hueOf(r, g, b, maxv, delta);
 }
 
 // R'G'B' to Y'CbCr in the video range with Cb and Cr centred on 0.5 (the exact BT.709 matrix), and its
@@ -596,7 +524,7 @@ rgbToYCbCrCentred(float r,
                   float *cr)
 {
     float y1, pb, pr;
-    rgbToYPbPr709Exact(r, g, b, &y1, &pb, &pr);
+    Color::rgbToYPbPr709Exact(r, g, b, &y1, &pb, &pr);
     *y = 16.f / 255.f + (219.f / 255.f) * y1;
     *cb = 0.5f + (224.f / 255.f) * pb;
     *cr = 0.5f + (224.f / 255.f) * pr;
@@ -610,15 +538,15 @@ yCbCrCentredToRGB(float y,
                   float *g,
                   float *b)
 {
-    yPbPrToRGB709Exact( (y - 16.f / 255.f) * (255.f / 219.f), (cb - 0.5f) * (255.f / 224.f), (cr - 0.5f) * (255.f / 224.f), r, g, b );
+    Color::yPbPrToRGB709Exact( (y - 16.f / 255.f) * (255.f / 219.f), (cb - 0.5f) * (255.f / 224.f), (cr - 0.5f) * (255.f / 224.f), r, g, b );
 }
 
-// encode the RGB of pix (its first 3 components) to R'G'B', or decode R'G'B' to RGB, with encodeSRGB()
+// encode the RGB of pix (its first 3 components) to R'G'B', or decode R'G'B' to RGB, with Color::encodeSRGB()
 static inline void
 encodeSRGB3(float (&pix)[4])
 {
     for (int c = 0; c < 3; ++c) {
-        pix[c] = encodeSRGB(pix[c]);
+        pix[c] = Color::encodeSRGB(pix[c]);
     }
 }
 
@@ -626,7 +554,7 @@ static inline void
 decodeSRGB3(float (&pix)[4])
 {
     for (int c = 0; c < 3; ++c) {
-        pix[c] = decodeSRGB(pix[c]);
+        pix[c] = Color::decodeSRGB(pix[c]);
     }
 }
 
@@ -829,7 +757,7 @@ public:
                 case eColorTransformRGBToYPbPr709:
                     if (colorspaceSRGB) {
                         encodeSRGB3(unpPix);
-                        rgbToYPbPr709Exact(unpPix[0], unpPix[1], unpPix[2], &tmpPix[0], &tmpPix[1], &tmpPix[2]);
+                        Color::rgbToYPbPr709Exact(unpPix[0], unpPix[1], unpPix[2], &tmpPix[0], &tmpPix[1], &tmpPix[2]);
                     } else {
                         unpPix[0] = Color::to_func_Rec709(unpPix[0]);
                         unpPix[1] = Color::to_func_Rec709(unpPix[1]);
@@ -840,7 +768,7 @@ public:
 
                 case eColorTransformYPbPrToRGB709:
                     if (colorspaceSRGB) {
-                        yPbPrToRGB709Exact(unpPix[0], unpPix[1], unpPix[2], &tmpPix[0], &tmpPix[1], &tmpPix[2]);
+                        Color::yPbPrToRGB709Exact(unpPix[0], unpPix[1], unpPix[2], &tmpPix[0], &tmpPix[1], &tmpPix[2]);
                         decodeSRGB3(tmpPix);
                     } else {
                         Color::ypbpr_to_rgb709(unpPix[0], unpPix[1], unpPix[2], &tmpPix[0], &tmpPix[1], &tmpPix[2]);

@@ -48,6 +48,7 @@
 #include "ofxsGenerator.h" // for format-related parameters
 #include "ofxsFormatResolution.h" // for format-related enums
 #include "ofxsMultiThread.h" // getNumCPUs
+#include "ofxsChoiceToEnum.h"
 #include "ofxColour.h" // kOfxImageEffectColourManagement*
 #include "ofxDialog.h" // kOfxDialogSuite
 #include "ofxDrawSuite.h" // kOfxDrawSuite
@@ -75,7 +76,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 2.1: a NULL Source image (disconnected input; render is called although isIdentity returned true,
 //              e.g. by hostDemo) renders black instead of crashing (SupportExt copyPixels);
 //              Clip Info shows the display time offset and the displayed time (display only);
-//              new "Host Info..." button shows the host description (display only, see issue #66)
+//              new "Host Info..." button shows the host description (display only, see issue #66);
+//              a Format value that is not an option (a corrupt project) leaves the format size and PAR as they are, and
+//              an Output Premult or Field Order value that is not one is the default (#506)
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -802,14 +805,16 @@ NoOpPlugin::changedParam(const InstanceChangedArgs &args,
     } else if (paramName == kParamGeneratorExtent) {
         updateVisibility();
     } else if (paramName == kParamGeneratorFormat) {
-        //the host does not handle the format itself, do it ourselves
-        EParamFormat format = (EParamFormat)_format->getValue();
-        int w = 0, h = 0;
-        double par = -1;
-        getFormatResolution(format, &w, &h, &par);
-        assert(par != -1);
-        _formatPar->setValue(par);
-        _formatSize->setValue(w, h);
+        //the host does not handle the format itself, do it ourselves; a Format value that is not one of its
+        //options (a corrupt project, a buggy host or a script, #506) leaves the size and PAR as they are
+        if ( const std::optional<EParamFormat> format = ofxsChoiceToEnum(_format->getValue(), (EParamFormat)(eParamFormatCount - 1)) ) {
+            int w = 0, h = 0;
+            double par = -1;
+            getFormatResolution(*format, &w, &h, &par);
+            assert(par != -1);
+            _formatPar->setValue(par);
+            _formatSize->setValue(w, h);
+        }
     } else if (paramName == kParamGeneratorCenter) {
         Clip* srcClip = _srcClip;
         OfxRectD srcRoD;
@@ -893,7 +898,9 @@ NoOpPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
     bool setPremult = _setPremult->getValue();
 
     if (setPremult) {
-        PreMultiplicationEnum premult = (PreMultiplicationEnum)_premult->getValue();
+        // a value that is not an option (a corrupt project, a buggy host) is the default, Premultiplied, and
+        // a Field Order value that is not one is None: casting them would be undefined (#506)
+        PreMultiplicationEnum premult = ofxsChoiceToEnum(_premult->getValue(), eImageUnPreMultiplied).value_or(eImagePreMultiplied);
 
         clipPreferences.setOutputPremultiplication(premult);
     }
@@ -901,7 +908,7 @@ NoOpPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
         // set the field order of _dstClip
         bool setFieldOrder = _setFieldOrder->getValue();
         if (setFieldOrder) {
-            FieldEnum fieldOrder = (FieldEnum)_fieldOrder->getValue();
+            FieldEnum fieldOrder = ofxsChoiceToEnum(_fieldOrder->getValue(), eFieldDoubled).value_or(eFieldNone);
 
             clipPreferences.setOutputFielding(fieldOrder);
         }
@@ -910,7 +917,7 @@ NoOpPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
     if (_setFormat) {
         bool setFormat = _setFormat->getValue();
         if (setFormat) {
-            GeneratorExtentEnum extent = (GeneratorExtentEnum)_extent->getValue();
+            const int extent = _extent->getValue(); // not cast: a value that is not an option sets no format
 
             switch (extent) {
             case eGeneratorExtentFormat: {

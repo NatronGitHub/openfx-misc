@@ -31,6 +31,7 @@
 #include "ofxsMacros.h"
 #include "ofxsNonFinite.h" // clampToFloatRange, clampToUnit, finiteSample
 #include "ofxsMaskMix.h" // ofxsClamp
+#include "ofxsChoiceToEnum.h"
 #include "KeyerUtils.h"
 
 using namespace OFX;
@@ -150,6 +151,13 @@ enum KeyerModeEnum
     eKeyerModeGreenScreen,
     eKeyerModeBlueScreen,
 };
+
+// the last Keyer Mode option of a version: version 1 ends at None (the Choice values above it are not options)
+constexpr KeyerModeEnum
+lastKeyerMode(unsigned majorVersion)
+{
+    return (majorVersion >= kVersionOpaqueInRange) ? eKeyerModeBlueScreen : eKeyerModeNone;
+}
 
 // the Red Screen, Green Screen and Blue Screen modes
 constexpr bool
@@ -792,7 +800,7 @@ private:
 
     void updateVisibility()
     {
-        KeyerModeEnum keyerMode = (KeyerModeEnum)_keyerMode->getValue();
+        KeyerModeEnum keyerMode = ofxsChoiceToEnum(_keyerMode->getValue(), lastKeyerMode(_majorVersion)).value_or(eKeyerModeLuminance); // also for a value that is not an option
 
         _luminanceMath->setIsSecretAndDisabled(keyerMode != eKeyerModeLuminance);
         _softnessLower->setIsSecretAndDisabled(keyerMode == eKeyerModeNone);
@@ -908,8 +916,29 @@ KeyerPlugin::setupAndProcess(KeyerProcessorBase &processor,
     keyColorF.r = static_cast<float>( clampToFloatRange(keyColorr) );
     keyColorF.g = static_cast<float>( clampToFloatRange(keyColorg) );
     keyColorF.b = static_cast<float>( clampToFloatRange(keyColorb) );
-    KeyerModeEnum keyerMode = (KeyerModeEnum)_keyerMode->getValueAtTime(time);
-    LuminanceMathEnum luminanceMath = (LuminanceMathEnum)_luminanceMath->getValueAtTime(time);
+    // values that are not options (a corrupt project, a buggy host): fail, since casting them would be undefined,
+    // the key would be uninitialised (Keyer Mode) and the RGB output unwritten (Output Mode) (#506)
+    const std::optional<KeyerModeEnum> keyerModeChoice = ofxsChoiceToEnum(_keyerMode->getValueAtTime(time), lastKeyerMode(_majorVersion));
+    const std::optional<LuminanceMathEnum> luminanceMathChoice = ofxsChoiceToEnum(_luminanceMath->getValueAtTime(time), eLuminanceMathMaximum);
+    const std::optional<OutputModeEnum> outputModeChoice = ofxsChoiceToEnum(_outputMode->getValueAtTime(time), eOutputModeComposite);
+    const std::optional<SourceAlphaEnum> sourceAlphaChoice = ofxsChoiceToEnum(_sourceAlpha->getValueAtTime(time), eSourceAlphaNormal);
+    const std::optional<CombineEnum> combineChoice = ofxsChoiceToEnum(_combine->getValueAtTime(time), eCombineUnion);
+    const char *error = !keyerModeChoice ? "Unknown keyer mode" :
+                        !luminanceMathChoice ? "Unknown luminance math" :
+                        !outputModeChoice ? "Unknown output mode" :
+                        !sourceAlphaChoice ? "Unknown source alpha" :
+                        !combineChoice ? "Unknown combine" :
+                        nullptr;
+    if (error) {
+        setPersistentMessage(Message::eMessageError, "", error);
+        throwSuiteStatusException(kOfxStatFailed);
+    }
+    clearPersistentMessage(); // the error above, if a previous render posted it
+    const KeyerModeEnum keyerMode = *keyerModeChoice;
+    const LuminanceMathEnum luminanceMath = *luminanceMathChoice;
+    const OutputModeEnum outputMode = *outputModeChoice;
+    const SourceAlphaEnum sourceAlpha = *sourceAlphaChoice;
+    const CombineEnum combine = *combineChoice;
     double softnessLower = _softnessLower->getValueAtTime(time);
     double toleranceLower = _toleranceLower->getValueAtTime(time);
     double center = _center->getValueAtTime(time);
@@ -917,12 +946,10 @@ KeyerPlugin::setupAndProcess(KeyerProcessorBase &processor,
     double softnessUpper = _softnessUpper->getValueAtTime(time);
     double despill = _despill->getValueAtTime(time);
     double despillAngle = _despillAngle->getValueAtTime(time);
-    OutputModeEnum outputMode = (OutputModeEnum)_outputMode->getValueAtTime(time);
-    SourceAlphaEnum sourceAlpha = (SourceAlphaEnum)_sourceAlpha->getValueAtTime(time);
     processor.setValues(keyColorF, keyerMode, luminanceMath, softnessLower, toleranceLower, center, toleranceUpper, softnessUpper, despill, despillAngle, outputMode, sourceAlpha);
     processor.setInvert( _invert->getValueAtTime(time) );
     processor.setOpaqueInRange(_majorVersion >= kVersionOpaqueInRange);
-    processor.setCombine( static_cast<CombineEnum>( _combine->getValueAtTime(time) ) );
+    processor.setCombine(combine);
     processor.setDstImg( dst.get() );
     processor.setSrcImgs( src.get(), bg.get(), inMask.get(), outMask.get() );
     processor.setRenderWindow(args.renderWindow, args.renderScale);
@@ -973,7 +1000,7 @@ void
 KeyerPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
 {
     // set the premultiplication of _dstClip
-    OutputModeEnum outputMode = (OutputModeEnum)_outputMode->getValue();
+    OutputModeEnum outputMode = ofxsChoiceToEnum(_outputMode->getValue(), eOutputModeComposite).value_or(eOutputModeIntermediate); // also for a value that is not an option
 
     switch (outputMode) {
     case eOutputModeIntermediate:
@@ -1073,20 +1100,26 @@ KeyerPlugin::changedParam(const InstanceChangedArgs &args,
     if ( (paramName == kParamKeyColor) && (args.reason == eChangeUserEdit) ) {
         OfxRGBColourD keyColor;
         _keyColor->getValueAtTime(time, keyColor.r, keyColor.g, keyColor.b);
-        KeyerModeEnum keyerMode = (KeyerModeEnum)_keyerMode->getValueAtTime(time);
-        LuminanceMathEnum luminanceMath = (keyerMode == eKeyerModeLuminance) ? (LuminanceMathEnum)_luminanceMath->getValueAtTime(time) : eLuminanceMathRec709;
+        KeyerModeEnum keyerMode = ofxsChoiceToEnum(_keyerMode->getValueAtTime(time), lastKeyerMode(_majorVersion)).value_or(eKeyerModeLuminance); // also for a value that is not an option
+        LuminanceMathEnum luminanceMath = eLuminanceMathRec709;
+        if (keyerMode == eKeyerModeLuminance) {
+            luminanceMath = ofxsChoiceToEnum(_luminanceMath->getValueAtTime(time), eLuminanceMathMaximum).value_or(luminanceMath);
+        }
         setThresholdsFromKeyColor(keyColor.r, keyColor.g, keyColor.b, keyerMode, luminanceMath);
     }
     if ( (paramName == kParamKeyerMode) && (args.reason == eChangeUserEdit) ) {
         updateVisibility();
 
-        KeyerModeEnum keyerMode = (KeyerModeEnum)_keyerMode->getValueAtTime(time);
+        KeyerModeEnum keyerMode = ofxsChoiceToEnum(_keyerMode->getValueAtTime(time), lastKeyerMode(_majorVersion)).value_or(eKeyerModeLuminance); // also for a value that is not an option
         // version 1 sets A, B, C, D from the key color when the mode changes; version 2 keeps them, as the
         // Keyer node does (issue #280; only an edit of the key color sets them)
         if (_majorVersion < kVersionOpaqueInRange) {
             OfxRGBColourD keyColor;
             _keyColor->getValueAtTime(time, keyColor.r, keyColor.g, keyColor.b);
-            LuminanceMathEnum luminanceMath = (keyerMode == eKeyerModeLuminance) ? (LuminanceMathEnum)_luminanceMath->getValueAtTime(time) : eLuminanceMathRec709;
+            LuminanceMathEnum luminanceMath = eLuminanceMathRec709;
+            if (keyerMode == eKeyerModeLuminance) {
+                luminanceMath = ofxsChoiceToEnum(_luminanceMath->getValueAtTime(time), eLuminanceMathMaximum).value_or(luminanceMath);
+            }
             setThresholdsFromKeyColor(keyColor.r, keyColor.g, keyColor.b, keyerMode, luminanceMath);
         }
         std::string keyerModeString;

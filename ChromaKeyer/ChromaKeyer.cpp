@@ -32,6 +32,7 @@
 #include "KeyerUtils.h"
 #include "ofxsThreadSuite.h"
 #include "ofxsMultiThread.h"
+#include "ofxsChoiceToEnum.h"
 #include <mutex>
 
 using namespace OFX;
@@ -805,21 +806,21 @@ ChromaKeyerPlugin::setupAndProcess(ChromaKeyerProcessorBase &processor,
     double keyGain = _keyGain->getValueAtTime(time);
     // values that are not options (a corrupt project): casting them would be undefined, no conversion would be
     // set (Colorspace), and the RGB output would be left unwritten (Output Mode) (#499)
-    const int outputModeI = _outputMode->getValueAtTime(time);
-    const int sourceAlphaI = _sourceAlpha->getValueAtTime(time);
-    const int colorspaceI = _colorspace->getValueAtTime(time);
-    const char *error = (outputModeI < eOutputModeIntermediate || outputModeI > eOutputModeComposite) ? "Unknown output mode" :
-                        (sourceAlphaI < eSourceAlphaIgnore || sourceAlphaI > eSourceAlphaNormal) ? "Unknown source alpha" :
-                        (colorspaceI < eYPbPrColorspaceCcir601 || colorspaceI > eYPbPrColorspaceRec2020) ? "Unknown colorspace" :
+    const std::optional<OutputModeEnum> outputModeChoice = ofxsChoiceToEnum(_outputMode->getValueAtTime(time), eOutputModeComposite);
+    const std::optional<SourceAlphaEnum> sourceAlphaChoice = ofxsChoiceToEnum(_sourceAlpha->getValueAtTime(time), eSourceAlphaNormal);
+    const std::optional<YPbPrColorspaceEnum> colorspaceChoice = ofxsChoiceToEnum(_colorspace->getValueAtTime(time), eYPbPrColorspaceRec2020);
+    const char *error = !outputModeChoice ? "Unknown output mode" :
+                        !sourceAlphaChoice ? "Unknown source alpha" :
+                        !colorspaceChoice ? "Unknown colorspace" :
                         nullptr;
     if (error) {
         setPersistentMessage(Message::eMessageError, "", error);
         throwSuiteStatusException(kOfxStatFailed);
     }
     clearPersistentMessage(); // the error above, if a previous render posted it
-    const OutputModeEnum outputMode = static_cast<OutputModeEnum>(outputModeI);
-    const SourceAlphaEnum sourceAlpha = static_cast<SourceAlphaEnum>(sourceAlphaI);
-    const YPbPrColorspaceEnum colorspace = static_cast<YPbPrColorspaceEnum>(colorspaceI);
+    const OutputModeEnum outputMode = *outputModeChoice;
+    const SourceAlphaEnum sourceAlpha = *sourceAlphaChoice;
+    const YPbPrColorspaceEnum colorspace = *colorspaceChoice;
     bool linear = _linear->getValueAtTime(time);
     processor.setValues(keyColorF, colorspace, linear, acceptanceAngle, suppressionAngle, keyLift, keyGain, outputMode, sourceAlpha);
     processor.setDstImg( dst.get() );

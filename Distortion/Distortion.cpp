@@ -77,6 +77,7 @@
 #include "ofxsMaskMix.h"
 #include "ofxsRGBAProcessing.h"
 #include "ofxsFilter.h"
+#include "ofxsChoiceToEnum.h"
 #include "ofxsMatrix2D.h"
 #include "ofxsCopier.h"
 #include "ofxsMacros.h"
@@ -190,6 +191,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              without a blur, takes the pixel that contains the position plus 0.01 pixel. This matches the
 //              tests/nuke reference renders (the old renders differed by up to 0.0014 on ramps, about 0.03
 //              where the map minified, and took the other pixel near edges).
+// LensDistortion 5.0, IDistort and STMap 3.0: an Output Mode, Direction, Extent or U/V Wrap Mode value that is not
+//              an option (a corrupt project) fails the render with an error (#506)
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 1 // the minor version of the obsolete version 2 (IDistort and STMap)
@@ -3067,9 +3070,7 @@ DistortionPlugin::getDistortionModel(const OfxRectD& format, const OfxPointD& re
     }
     // a value that is not an option (a corrupt project) is not cast: the render fails on it (#499), and the RoD
     // and RoI use the first model
-    const int distortionModelI = _distortionModel->getValueAtTime(time);
-    const DistortionModelEnum distortionModelE = (0 <= distortionModelI && distortionModelI <= eDistortionModelPanoTools) ?
-                                                 static_cast<DistortionModelEnum>(distortionModelI) : eDistortionModelNuke;
+    DistortionModelEnum distortionModelE = ofxsChoiceToEnum(_distortionModel->getValueAtTime(time), eDistortionModelPanoTools).value_or(eDistortionModelNuke);
     switch (distortionModelE) {
     case eDistortionModelNuke: {
         double par = 1.;
@@ -3404,29 +3405,25 @@ DistortionPlugin::getLensDistortionFormat(double time,
 {
     assert(_plugin == eDistortionPluginLensDistortion);
 
-    GeneratorExtentEnum extent = (GeneratorExtentEnum)_extent->getValue();
+    // a value that is not an option (a corrupt project, a buggy host) is the default, Default: the render
+    // fails on it (#506)
+    GeneratorExtentEnum extent = ofxsChoiceToEnum(_extent->getValue(), eGeneratorExtentDefault).value_or(eGeneratorExtentDefault);
 
     // LensDistortion does not support multiple clip PARs, so it can't set the output PAR: "the host will
     // transparently map all of an effect's input and output clips to a single pixel aspect ratio" ("the
     // smallest on all the inputs", ofxClipPreferences.rst; Natron: the first connected input's). Source
     // has that PAR, as the output; without Source, the output has the project's. A format or the project
     // keeps its size in canonical coordinates, in pixels of that PAR.
-    double outputPar = ( _srcClip && _srcClip->isConnected() ) ? _srcClip->getPixelAspectRatio() : getProjectPixelAspectRatio();
-    if ( !(outputPar > 0.) ) {
-        outputPar = 1.;
-    }
+    const double outputPar = Coords::parOrOne( ( _srcClip && _srcClip->isConnected() ) ? _srcClip->getPixelAspectRatio() : getProjectPixelAspectRatio() );
 
     switch (extent) {
         case eGeneratorExtentFormat: {
             int w, h;
             _formatSize->getValue(w, h);
-            double formatPar = _formatPar->getValue();
-            if ( !(formatPar > 0.) ) {
-                // the range of the hidden format PAR is [0,DBL_MAX]: 0 would be a division by zero
-                // (toPixelEnclosing, canonical coordinates), and NaN undefined behaviour (the conversions
-                // to int): use the default PAR, as the generators do
-                formatPar = 1.;
-            }
+            // the range of the hidden format PAR is [0,DBL_MAX]: 0 would be a division by zero
+            // (toPixelEnclosing, canonical coordinates), and NaN undefined behaviour (the conversions
+            // to int): use the default PAR, as the generators do
+            const double formatPar = Coords::parOrOne( _formatPar->getValue() );
             *par = outputPar;
             format->x1 = format->y1 = 0;
             format->x2 = w * formatPar / *par * renderScale.x;
@@ -3565,6 +3562,38 @@ DistortionPlugin::setupAndProcess(DistortionProcessorBase &processor,
 {
     const double time = args.time;
 
+    // the Choice values the render uses: a value that is not an option (a corrupt project, a buggy host) fails
+    // the render, rather than render another option, since casting it would be undefined (#499, #506; the
+    // Filter is checked in renderInternalForBitDepth)
+    // (the parameters a plug-in doesn't have take their default)
+    const std::optional<OutputModeEnum> outputModeChoice = _outputMode ? ofxsChoiceToEnum(_outputMode->getValue(), eOutputModeSTMap) :
+                                                           std::optional<OutputModeEnum>(eOutputModeImage);
+    const std::optional<DirectionEnum> directionChoice = _direction ? ofxsChoiceToEnum(_direction->getValue(), eDirectionUndistort) :
+                                                         std::optional<DirectionEnum>(eDirectionDistort);
+    const bool lens = (_plugin == eDistortionPluginLensDistortion);
+    const bool stmap = (_plugin == eDistortionPluginSTMap);
+    const std::optional<WrapEnum> uWrapChoice = stmap ? ofxsChoiceToEnum(_uWrap->getValueAtTime(time), eWrapMirror) :
+                                                std::optional<WrapEnum>(eWrapClamp);
+    const std::optional<WrapEnum> vWrapChoice = stmap ? ofxsChoiceToEnum(_vWrap->getValueAtTime(time), eWrapMirror) :
+                                                std::optional<WrapEnum>(eWrapClamp);
+    {
+        const char *error = !outputModeChoice ? "Unknown output mode" :
+                            !directionChoice ? "Unknown direction" :
+                            ( lens && !ofxsChoiceToEnum(_extent->getValue(), eGeneratorExtentDefault) ) ? "Unknown extent" :
+                            ( lens && !ofxsChoiceToEnum(_distortionModel->getValueAtTime(time), eDistortionModelPanoTools) ) ? "Unknown model" :
+                            (!uWrapChoice || !vWrapChoice) ? "Unknown wrap mode" :
+                            nullptr;
+        if (error) {
+            setPersistentMessage(Message::eMessageError, "", error);
+            throwSuiteStatusException(kOfxStatFailed);
+        }
+        clearPersistentMessage(); // the error above, if a previous render posted it
+    }
+    const OutputModeEnum outputMode = *outputModeChoice;
+    const DirectionEnum direction = *directionChoice;
+    const WrapEnum uWrap = *uWrapChoice;
+    const WrapEnum vWrap = *vWrapChoice;
+
     auto_ptr<Image> dst( _dstClip->fetchImage(time) );
 
     if ( !dst.get() ) {
@@ -3580,8 +3609,6 @@ DistortionPlugin::setupAndProcess(DistortionProcessorBase &processor,
 # ifndef NDEBUG
     checkBadRenderScaleOrField(dst, args);
 # endif
-
-    OutputModeEnum outputMode = _outputMode ? (OutputModeEnum)_outputMode->getValue() : eOutputModeImage;
 
     auto_ptr<const Image> src( ( (outputMode == eOutputModeImage) && _srcClip && _srcClip->isConnected() ) ?
                                     _srcClip->fetchImage(time) : 0 );
@@ -3767,15 +3794,10 @@ DistortionPlugin::setupAndProcess(DistortionProcessorBase &processor,
     double maxBlur = 1.;
     // the blur and the IDistort displacement are in Source pixels (STMap: Source may have another PAR
     // than UV and the output)
-    double srcPar = (_srcClip && _srcClip->isConnected()) ? _srcClip->getPixelAspectRatio() : _dstClip->getPixelAspectRatio();
-    if ( !(srcPar > 0.) ) {
-        srcPar = 1.;
-    }
+    const double srcPar = Coords::parOrOne( (_srcClip && _srcClip->isConnected()) ? _srcClip->getPixelAspectRatio() : _dstClip->getPixelAspectRatio() );
     double uScale = 1., vScale = 1.;
     double uPar = 1.;
     double uOffset = 0., vOffset = 0.;
-    WrapEnum uWrap = eWrapClamp;
-    WrapEnum vWrap = eWrapClamp;
     if ( (_plugin == eDistortionPluginIDistort) || (_plugin == eDistortionPluginSTMap) ) {
         unpremultUV = _unpremultUV->getValueAtTime(time);
         // the blur is in full-scale pixels, like the IDistort displacement: in square pixels in version 3
@@ -3790,10 +3812,6 @@ DistortionPlugin::setupAndProcess(DistortionProcessorBase &processor,
         }
         _uvOffset->getValueAtTime(time, uOffset, vOffset);
         _uvScale->getValueAtTime(time, uScale, vScale);
-        if (_plugin == eDistortionPluginSTMap) {
-            uWrap = (WrapEnum)_uWrap->getValueAtTime(time);
-            vWrap = (WrapEnum)_vWrap->getValueAtTime(time);
-        }
     }
     // the largest blur (IDistort, STMap; LensDistortion 5: the widest kernel is 2 * maxBlur + 1 pixels): the
     // size of the source RoD, in pixels at the render scale (at least 1, and finite for an infinite RoD)
@@ -3864,16 +3882,6 @@ DistortionPlugin::setupAndProcess(DistortionProcessorBase &processor,
         }
     }
 
-    if (_plugin == eDistortionPluginLensDistortion) {
-        const int distortionModelI = _distortionModel->getValueAtTime(time);
-        if (distortionModelI < 0 || distortionModelI > eDistortionModelPanoTools) {
-            // not an option (a corrupt project): fail, rather than render with another model (#499)
-            setPersistentMessage(Message::eMessageError, "", "Unknown model");
-            throwSuiteStatusException(kOfxStatFailed);
-        }
-        clearPersistentMessage(); // the error above, if a previous render posted it
-    }
-    DirectionEnum direction = _direction ? (DirectionEnum)_direction->getValue() : eDirectionDistort;
     auto_ptr<DistortionModel> distortionModel( getDistortionModel(format, args.renderScale, time) );
     processor.setLensBehaviour( ( (_plugin == eDistortionPluginLensDistortion) && (_majorVersion >= kPluginVersionLensDistortion5) ) ?
                                 LensBehaviour::eV5 : LensBehaviour::eV4 );
@@ -4032,7 +4040,10 @@ DistortionPlugin::isIdentity(const IsIdentityArguments &args,
         return false;
     }
     if (_plugin == eDistortionPluginLensDistortion) {
-        OutputModeEnum outputMode = _outputMode ? (OutputModeEnum)_outputMode->getValue() : eOutputModeImage;
+        OutputModeEnum outputMode = eOutputModeImage; // also for a value that is not an option: the render fails
+        if (_outputMode) {
+            outputMode = ofxsChoiceToEnum(_outputMode->getValue(), eOutputModeSTMap).value_or(outputMode);
+        }
         if (outputMode == eOutputModeSTMap) {
             return false;
         }
@@ -4228,7 +4239,10 @@ DistortionPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
         double par = 1.;
         getLensDistortionFormat(time, args.renderScale, &format, &par);
 
-        DirectionEnum direction = _direction ? (DirectionEnum)_direction->getValue() : eDirectionDistort;
+        DirectionEnum direction = eDirectionDistort; // also for a value that is not an option: the render fails
+        if (_direction) {
+            direction = ofxsChoiceToEnum(_direction->getValue(), eDirectionUndistort).value_or(direction);
+        }
         auto_ptr<DistortionModel> distortionModel( getDistortionModel(format, args.renderScale, time) );
 
         // empty, enlarged by each point below (+-DBL_MAX, since infinity is undefined behaviour with -ffinite-math-only)
@@ -4246,7 +4260,10 @@ DistortionPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
         // version 5 with the Image output: the filter's kernel is stretched over the source footprint where
         // the model minifies, so the margin grows with the widest footprint at the points below (in source
         // pixels, at most 2 * maxBlur + 1 as in the render)
-        const OutputModeEnum outputMode = _outputMode ? (OutputModeEnum)_outputMode->getValue() : eOutputModeImage;
+        OutputModeEnum outputMode = eOutputModeImage; // also for a value that is not an option: the render fails
+        if (_outputMode) {
+            outputMode = ofxsChoiceToEnum(_outputMode->getValue(), eOutputModeSTMap).value_or(outputMode);
+        }
         FilterEnum filter = eFilterCubic; // also for an unknown value: the render then fails
         if (_filter) {
             const int value = _filter->getValueAtTime(time);
@@ -4259,9 +4276,8 @@ DistortionPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
         double maxWidth = 1.;
         if (stretchable) {
             // as in setupAndProcess (the source's PAR)
-            const double srcPar = _srcClip->getPixelAspectRatio();
-            maxWidth = separableMaxWidth( sourceSizePixels(_srcClip->getRegionOfDefinition(time), args.renderScale,
-                                                           (srcPar > 0.) ? srcPar : 1.) );
+            maxWidth = separableMaxWidth( sourceSizePixels( _srcClip->getRegionOfDefinition(time), args.renderScale,
+                                                            Coords::parOrOne( _srcClip->getPixelAspectRatio() ) ) );
         }
         double widest = 1.; // the widest kernel (in source pixels) at the points below
         // undistort/distort take pixel coordinates, do not divide by renderScale
@@ -4339,7 +4355,7 @@ DistortionPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
         const double uvPar = _uvClip->getPixelAspectRatio();
         OfxRectD window = args.regionOfInterest;
         if ( (args.renderScale.x > 0.) && (args.renderScale.y > 0.) ) {
-            const double dx = ( (uvPar > 0.) ? uvPar : 1. ) / args.renderScale.x; // one pixel, in canonical coordinates
+            const double dx = Coords::parOrOne(uvPar) / args.renderScale.x; // one pixel, in canonical coordinates
             const double dy = 1. / args.renderScale.y;
             window.x1 -= dx;
             window.x2 += dx;
@@ -4585,7 +4601,10 @@ DistortionPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
         double par = 1.;
         getLensDistortionFormat(time, args.renderScale, &format, &par);
 
-        DirectionEnum direction = _direction ? (DirectionEnum)_direction->getValue() : eDirectionDistort;
+        DirectionEnum direction = eDirectionDistort; // also for a value that is not an option: the render fails
+        if (_direction) {
+            direction = ofxsChoiceToEnum(_direction->getValue(), eDirectionUndistort).value_or(direction);
+        }
         auto_ptr<DistortionModel> distortionModel( getDistortionModel(format, args.renderScale, time) );
 
         // empty, enlarged by each point below (+-DBL_MAX, since infinity is undefined behaviour with -ffinite-math-only)
@@ -4595,7 +4614,7 @@ DistortionPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
         OfxRectD srcRodPixel;
         if (_srcClip && _srcClip->isConnected()) {
             OfxRectD srcRod = _srcClip->getRegionOfDefinition(time);
-            double srcPar = _srcClip->getPixelAspectRatio();
+            const double srcPar = Coords::parOrOne( _srcClip->getPixelAspectRatio() );
             srcRodPixel.x1 = srcRod.x1 * args.renderScale.x / srcPar;
             srcRodPixel.y1 = srcRod.y1 * args.renderScale.y;
             srcRodPixel.x2 = srcRod.x2 * args.renderScale.x / srcPar;
@@ -4776,7 +4795,7 @@ DistortionPlugin::updateVisibility()
 {
     if (_plugin == eDistortionPluginLensDistortion) {
         {
-            GeneratorExtentEnum extent = (GeneratorExtentEnum)_extent->getValue();
+            GeneratorExtentEnum extent = ofxsChoiceToEnum(_extent->getValue(), eGeneratorExtentDefault).value_or(eGeneratorExtentDefault);
             bool hasFormat = (extent == eGeneratorExtentFormat);
             bool hasSize = (extent == eGeneratorExtentSize);
 
@@ -4929,14 +4948,16 @@ DistortionPlugin::changedParam(const InstanceChangedArgs &args,
         } else if (paramName == kParamGeneratorExtent) {
             updateVisibility();
         } else if (paramName == kParamGeneratorFormat) {
-            //the host does not handle the format itself, do it ourselves
-            EParamFormat format = (EParamFormat)_format->getValue();
-            int w = 0, h = 0;
-            double par = -1;
-            getFormatResolution(format, &w, &h, &par);
-            assert(par != -1);
-            _formatPar->setValue(par);
-            _formatSize->setValue(w, h);
+            //the host does not handle the format itself, do it ourselves; a Format value that is not one of its
+            //options (a corrupt project, a buggy host or a script, #506) leaves the size and PAR as they are
+            if ( const std::optional<EParamFormat> format = ofxsChoiceToEnum(_format->getValue(), (EParamFormat)(eParamFormatCount - 1)) ) {
+                int w = 0, h = 0;
+                double par = -1;
+                getFormatResolution(*format, &w, &h, &par);
+                assert(par != -1);
+                _formatPar->setValue(par);
+                _formatSize->setValue(w, h);
+            }
         } else if (paramName == kParamGeneratorCenter) {
             Clip* srcClip = _srcClip;
             OfxRectD srcRoD;

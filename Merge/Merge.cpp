@@ -35,6 +35,7 @@
 #endif
 #include "ofxsProcessing.H"
 #include "ofxsMerging.h"
+#include "ofxsChoiceToEnum.h"
 #include "ofxsMultiPlane.h"
 #include "ofxsCoords.h"
 #include "ofxsMaskMix.h"
@@ -1115,7 +1116,7 @@ public:
         assert(_outputChannels[0] && _outputChannels[1] && _outputChannels[2] && _outputChannels[3]);
 
         {
-            MergingFunctionEnum operation = (MergingFunctionEnum)_operation->getValue();
+            MergingFunctionEnum operation = ofxsChoiceToEnum(_operation->getValue(), eMergeXOR).value_or(getDefaultOperation(_pluginType)); // also for a value that is not an option
             // depending on the operation, enable/disable alpha masking
             _alphaMasking->setEnabled( MergeImages2D::isMaskable(operation) );
             _operationString->setValue( MergeImages2D::getOperationString(operation) );
@@ -1536,7 +1537,14 @@ void
 MergePlugin::renderForBitDepth(const RenderArguments &args, bool renderRotoMask, Image& dst)
 {
     const double time = args.time;
-    MergingFunctionEnum operation = (MergingFunctionEnum)_operation->getValueAtTime(time);
+    const std::optional<MergingFunctionEnum> operationChoice = ofxsChoiceToEnum(_operation->getValueAtTime(time), eMergeXOR);
+    if (!operationChoice) {
+        // not an option (a corrupt project, a buggy host): fail, rather than leave the output unwritten (#506)
+        setPersistentMessage(Message::eMessageError, "", "Unknown operation");
+        throwSuiteStatusException(kOfxStatFailed);
+    }
+    clearPersistentMessage(); // the error above, if a previous render posted it
+    MergingFunctionEnum operation = *operationChoice;
 
     auto_ptr<MergeProcessorBase> fred;
 
@@ -1754,7 +1762,7 @@ MergePlugin::changedParam(const InstanceChangedArgs &args,
                           const std::string &paramName)
 {
     if (paramName == kParamOperation) {
-        MergingFunctionEnum operation = (MergingFunctionEnum)_operation->getValueAtTime(args.time);
+        MergingFunctionEnum operation = ofxsChoiceToEnum(_operation->getValueAtTime(args.time), eMergeXOR).value_or(getDefaultOperation(_pluginType)); // also for a value that is not an option
         // depending on the operation, enable/disable alpha masking
         _alphaMasking->setEnabled( MergeImages2D::isMaskable(operation) );
         _operationString->setValue( MergeImages2D::getOperationString(operation) );
@@ -1837,8 +1845,11 @@ MergePlugin::isIdentity(const IsIdentityArguments &args,
         return true;
     }
 
-    MergingFunctionEnum blendingOperator = (MergingFunctionEnum)_operation->getValueAtTime(args.time);
-    if ( !isIdentityForBOnlyVersioned( blendingOperator, getMajorVersion() ) ) {
+    const std::optional<MergingFunctionEnum> blendingOperator = ofxsChoiceToEnum(_operation->getValueAtTime(args.time), eMergeXOR);
+    if (!blendingOperator) {
+        return false; // not an option: the render fails on it
+    }
+    if ( !isIdentityForBOnlyVersioned( *blendingOperator, getMajorVersion() ) ) {
         // For most operators, we cannot be identity on regions where the A RoD does not intersect the render window.
         // E.g: multiply should produce black and transparent in B regions that do not intersect A
         return false;

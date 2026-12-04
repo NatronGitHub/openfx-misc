@@ -31,6 +31,7 @@
 #include "ofxsMacros.h"
 #include "ofxsCoords.h"
 #include "ofxsMultiPlane.h"
+#include "ofxsChoiceToEnum.h"
 
 using namespace OFX;
 
@@ -67,6 +68,12 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              the multiplane suites, when the input has other components than the output. With a custom output
 //              plane and the default input disconnected, the Output components are set by Shuffle (those of the
 //              other input, else RGBA), not left to the host (issue #476).
+// versions 2.2, 3.2 and 4.0 (none in Natron 2.5.0, which has 2.0 and 3.0: changed in place): with the multiplane
+//              suites, every channel of a disconnected input is 0, alpha included (it was 1), as the OFX spec says of
+//              a missing image (SupportExt #326, issue #504).
+// versions 2.2, 3.2 and 4.0: an Output Components or Output Bit Depth value that is not an option (a corrupt project)
+//              fails the render with an error, instead of reading out of bounds (#499), and an Output Premult value
+//              that is not an option is Unpremultiplied (#506).
 #define kPluginVersionMajor 4 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 2 // the minor version of the obsolete version 2
@@ -1558,7 +1565,9 @@ ShufflePlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
     if (dstPixelComps == ePixelComponentRGB) {
         premult = eImageOpaque;
     } else {
-        premult = (PreMultiplicationEnum)_outputPremult->getValue();
+        // a value that is not an option (a corrupt project, a buggy host) is the default, Unpremultiplied:
+        // casting it would be undefined (#506)
+        premult = ofxsChoiceToEnum(_outputPremult->getValue(), eImageUnPreMultiplied).value_or(premult);
     }
     clipPreferences.setOutputPremultiplication(premult);
 

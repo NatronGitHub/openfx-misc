@@ -34,6 +34,7 @@
 #include "ofxNatron.h"
 #endif
 #include "ofxsThreadSuite.h"
+#include "ofxsChoiceToEnum.h"
 
 #ifdef __APPLE__
 #ifndef GL_SILENCE_DEPRECATION
@@ -73,6 +74,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 3.0: isIdentity also tests the RGB of the colors (version 2 is kept); includes the 2.1 fix
 //     (no version change) the params follow the Ramp parameter order: mask controls, points, type, colors
 //     (#383). Params are identified by name, so saved projects are unchanged.
+// version 3.0: a Type value that is not an option (a corrupt project) fails the render with an error (#506)
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -476,7 +478,7 @@ private:
     /** @brief The sync private data action, called when the effect needs to sync any private data to persistent parameters */
     virtual void syncPrivateData(void) OVERRIDE FINAL
     {
-        RampTypeEnum type = (RampTypeEnum)_type->getValue(); // does not animate
+        RampTypeEnum type = ofxsChoiceToEnum(_type->getValue(), eRampTypeNone).value_or(eRampTypeLinear); // does not animate; also for a value that is not an option
         bool noramp = (type == eRampTypeNone);
         _color0->setIsSecretAndDisabled(noramp);
         _point0->setIsSecretAndDisabled(noramp);
@@ -581,7 +583,14 @@ RampPlugin::setupAndProcess(RampProcessorBase &processor,
     // set the render window
     processor.setRenderWindow(args.renderWindow, args.renderScale);
 
-    RampTypeEnum type = (RampTypeEnum)_type->getValueAtTime(time);
+    const std::optional<RampTypeEnum> typeChoice = ofxsChoiceToEnum(_type->getValueAtTime(time), eRampTypeNone);
+    if (!typeChoice) {
+        // not an option (a corrupt project, a buggy host): fail, rather than leave the output unwritten (#506)
+        setPersistentMessage(Message::eMessageError, "", "Unknown type");
+        throwSuiteStatusException(kOfxStatFailed);
+    }
+    clearPersistentMessage(); // the error above, if a previous render posted it
+    RampTypeEnum type = *typeChoice;
     OfxPointD point0, point1;
     _point0->getValueAtTime(args.time, point0.x, point0.y);
     _point1->getValueAtTime(args.time, point1.x, point1.y);

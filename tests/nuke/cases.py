@@ -1503,6 +1503,24 @@ CASES += [
          context="general"),
     case("Shuffle2 defaults", ("Shuffle2", {}),
          (ofx_id("ShufflePlugin"), {}), input="Aa", channels="rgba"),
+    # Shuffle2's input 0 is B, input 1 is A. By default every channel comes
+    # from B (Shuffle passes B through); a disconnected input reads 0, alpha
+    # included (#504).
+    case("Shuffle2 defaults, two inputs", ("Shuffle2", {}),
+         (ofx_id("ShufflePlugin"), {}),
+         nuke_inputs=["shuffle_B", "shuffle_A"],
+         clips={"A": "shuffle_A", "B": "shuffle_B"}, channels="rgba",
+         context="general"),
+    case("Shuffle2 defaults, B only", ("Shuffle2", {}),
+         (ofx_id("ShufflePlugin"), {}),
+         nuke_inputs=["shuffle_B", None],
+         clips={"B": "shuffle_B"}, channels="rgba",
+         context="general"),
+    case("Shuffle2 defaults, A only", ("Shuffle2", {}),
+         (ofx_id("ShufflePlugin"), {}),
+         nuke_inputs=[None, "shuffle_A"],
+         clips={"A": "shuffle_A"}, channels="rgba",
+         context="general"),
     case("Difference defaults", ("Difference", {}),
          (ofx_id("DifferencePlugin"), {}),
          nuke_inputs=["B", "A"], clips={"A": "A", "B": "B"},
@@ -2033,7 +2051,8 @@ for _name, _nuke, _ofx in (
 # exact (https://github.com/NatronGitHub/openfx-supportext/issues/296). By
 # 180 degrees, each output pixel is exactly a source pixel, as in the
 # reference; by 90, the non-square pixels put some samples exactly on a
-# source pixel edge, where the reference takes the other pixel (see KNOWN).
+# source pixel edge, which is taken as on the edge: this matches the
+# tests/nuke reference renders (#492).
 for _angle in (90, 180):
     CASES.append(case(
         "Transform rotate %d impulse (exact quarter turn)" % _angle,
@@ -2286,7 +2305,7 @@ CASES += [
          (ofx_id("Card3D"), {"format": "Size", "size": [cx(32), 32]}),
          input="checker", channels="rgba", tolerance=1e-3),
     # quarter turns (#473): Card3D's rotations are exact at multiples of 90
-    # degrees (the 90-degree tie: see KNOWN)
+    # degrees (the 90-degree pixel-edge tie: #492)
     case("Card3D rotate z 90 impulse (exact quarter turn)",
          ("Card3D", {"rotate": [0, 0, 90], "filter": "impulse"}),
          (ofx_id("Card3D"), {"format": "Size", "size": [cx(32), 32],
@@ -3691,12 +3710,6 @@ KNOWN = {
         # extra pixel (Rectangle), and Quadratic by default
         "Radial 2 area 100,100-600,476 softness 1", "Radial 2 softness 0.3, plinear",
         "Rectangle 2 softness 40"],
-    # A rotation by 90 degrees with Impulse: with PAR 1.0667, some samples
-    # fall exactly on a source pixel edge, where the reference takes the
-    # other pixel (0.078, one row of the ramp)
-    492: [
-        "Transform rotate 90 impulse (exact quarter turn)",
-        "Card3D rotate z 90 impulse (exact quarter turn)"],
     DOCUMENTED: [
         # shears with Exact (the default) widen the filter on purpose; Off matches
         "Transform skewX 0.3", "Transform skewY 0.3",
@@ -3805,5 +3818,4 @@ ISSUES = {
     318: 'Documented differences (intentional, or from OFX)',
     319: 'AppendClip: first output frame, fade curve, cross-dissolve',
     320: 'TimeDissolve: the dissolve starts before the In frame',
-    492: 'Transform, Card3D: 90-degree Impulse rotation picks the other...',
 }

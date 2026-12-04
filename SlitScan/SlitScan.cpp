@@ -37,6 +37,7 @@
 #include "ofxsCoords.h"
 #include "ofxsCopier.h"
 #include "ofxsMacros.h"
+#include "ofxsChoiceToEnum.h"
 
 using namespace OFX;
 
@@ -133,26 +134,6 @@ enum FilterEnum
 };
 
 #define kParamFilterDefault eFilterNearest
-
-// The Choice value v as the enum E, whose options are 0 to last, or fallback if v is not one of them (a
-// corrupt project, a buggy host): casting an int outside an enum's range is undefined (#499). If v is not an
-// option, *error is set to message (the render then fails with it); the other actions use fallback, or only
-// compare the value to the options, without a cast (it then matches none).
-template<typename E>
-E
-choiceToEnum(int v,
-             E last,
-             E fallback,
-             const char *message,
-             const char **error)
-{
-    if ( (0 <= v) && ( v <= static_cast<int>(last) ) ) {
-        return static_cast<E>(v);
-    }
-    *error = message;
-
-    return fallback;
-}
 
 class SourceImages
 {
@@ -713,16 +694,20 @@ SlitScanPlugin::setupAndProcess(SlitScanProcessorBase &processor,
     }
 
     double retimeGain = _retimeGain->getValueAtTime(time);
-    const char *error = NULL;
-    RetimeFunctionEnum retimeFunction = choiceToEnum(_retimeFunction->getValueAtTime(time), eRetimeFunctionRetimeMap,
-                                                     kParamRetimeFunctionDefault, "Unknown retime function", &error);
-    FilterEnum filter = choiceToEnum(_filter->getValueAtTime(time), eFilterLinear, kParamFilterDefault,
-                                     "Unknown filter", &error);
+    // values that are not options (a corrupt project, a buggy host): casting them would be undefined (#499)
+    const std::optional<RetimeFunctionEnum> retimeFunctionChoice = ofxsChoiceToEnum(_retimeFunction->getValueAtTime(time), eRetimeFunctionRetimeMap);
+    const std::optional<FilterEnum> filterChoice = ofxsChoiceToEnum(_filter->getValueAtTime(time), eFilterLinear);
+    const char *error = !retimeFunctionChoice ?
+                        "Unknown retime function" :
+                        !filterChoice ? "Unknown filter" :
+                        nullptr;
     if (error) {
         setPersistentMessage(Message::eMessageError, "", error);
         throwSuiteStatusException(kOfxStatFailed);
     }
     clearPersistentMessage(); // the error above, if a previous render posted it
+    const RetimeFunctionEnum retimeFunction = *retimeFunctionChoice;
+    const FilterEnum filter = *filterChoice;
     double retimeOffset = _retimeOffset->getValueAtTime(time);
     bool retimeAbsolute = _retimeAbsolute->getValueAtTime(time);
 

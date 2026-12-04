@@ -48,6 +48,7 @@
 #include "ofxsCopier.h"
 #include "ofxsMacros.h"
 #include "ofxsCoords.h"
+#include "ofxsChoiceToEnum.h"
 #include "../FrameRange/FrameRangeBeforeAfter.h"
 
 using namespace OFX;
@@ -127,26 +128,6 @@ enum FilterEnum
 
 #define kParamFilterDefault eFilterBox // version 2
 #define kParamFilterDefaultV1 eFilterLinear
-
-// The Choice value v as the enum E, whose options are 0 to last, or fallback if v is not one of them (a
-// corrupt project, a buggy host): casting an int outside an enum's range is undefined (#499). If v is not an
-// option, *error is set to message (the render then fails with it); the other actions use fallback, or only
-// compare the value to the options, without a cast (it then matches none).
-template<typename E>
-E
-choiceToEnum(int v,
-             E last,
-             E fallback,
-             const char *message,
-             const char **error)
-{
-    if ( (0 <= v) && ( v <= static_cast<int>(last) ) ) {
-        return static_cast<E>(v);
-    }
-    *error = message;
-
-    return fallback;
-}
 
 // version 2 only (version 1: 1)
 #define kParamShutter "shutter"
@@ -634,14 +615,14 @@ RetimePlugin::getChoices(double time,
                          BeforeAfterEnum *before,
                          BeforeAfterEnum *after)
 {
-    const char *error = NULL;
-    *filter = choiceToEnum(_filter->getValueAtTime(time), eFilterBox,
-                           (_majorVersion >= kVersionFrameIntervals) ? kParamFilterDefault : kParamFilterDefaultV1,
-                           "Unknown filter", &error);
-    *before = choiceToEnum(_before->getValue(), eBeforeAfterBounce, eBeforeAfterOriginal, "Unknown before mode", &error);
-    *after = choiceToEnum(_after->getValue(), eBeforeAfterBounce, eBeforeAfterOriginal, "Unknown after mode", &error);
+    const std::optional<FilterEnum> f = ofxsChoiceToEnum(_filter->getValueAtTime(time), eFilterBox);
+    const std::optional<BeforeAfterEnum> b = ofxsChoiceToEnum(_before->getValue(), eBeforeAfterBounce);
+    const std::optional<BeforeAfterEnum> a = ofxsChoiceToEnum(_after->getValue(), eBeforeAfterBounce);
+    *filter = f.value_or( (_majorVersion >= kVersionFrameIntervals) ? kParamFilterDefault : kParamFilterDefaultV1 );
+    *before = b.value_or(eBeforeAfterOriginal);
+    *after = a.value_or(eBeforeAfterOriginal);
 
-    return error;
+    return !a ? "Unknown after mode" : !b ? "Unknown before mode" : !f ? "Unknown filter" : NULL;
 }
 
 void

@@ -32,6 +32,7 @@
 #include "ofxsFormatResolution.h"
 #include "ofxsCoords.h"
 #include "ofxsThreadSuite.h"
+#include "ofxsChoiceToEnum.h"
 
 using namespace OFX;
 
@@ -66,6 +67,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              frame does, instead of being black.
 // SupportExt#285 (fixed by SupportExt#291), in every version: with Black Outside off, the edge strip that
 //              a tile outside the image reads is 2 pixels wide in x too (the output is unchanged).
+// versions 2.1 and 1.2: a Type or Resize Type value that is not an option (a corrupt project) fails the render with
+//              an error, and the other actions use the defaults of the version (a Format value: PC_Video) (#506)
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 // 2.1 and 1.2: the Lanczos4, Lanczos6 and Sinc4 filters (appended options) and
@@ -188,7 +191,8 @@ class ReformatPlugin
 {
 public:
     /** @brief ctor */
-    ReformatPlugin(OfxImageEffectHandle handle)
+    ReformatPlugin(OfxImageEffectHandle handle,
+                   unsigned int majorVersion)
         : Transform3x3Plugin(handle, false, eTransform3x3ParamsTypeNone)
         , _type(NULL)
         , _format(NULL)
@@ -205,6 +209,7 @@ public:
         , _flip(NULL)
         , _flop(NULL)
         , _turn(NULL)
+        , _majorVersion(majorVersion)
     {
         _filter = fetchChoiceParam(kParamFilterType);
         _clamp = fetchBooleanParam(kParamFilterClamp);
@@ -236,6 +241,10 @@ public:
 
 private:
     virtual bool getRegionOfDefinition(const RegionOfDefinitionArguments &args, OfxRectD &rod) OVERRIDE FINAL;
+    virtual void render(const RenderArguments &args) OVERRIDE FINAL;
+    std::optional<ReformatTypeEnum> getType() const;
+    ReformatTypeEnum getDefaultType() const;
+    std::optional<ResizeEnum> getResize(double time) const;
     virtual bool isIdentity(double time) OVERRIDE FINAL;
     virtual bool getInverseTransformCanonical(double time, int view, double amount, bool invert, Matrix3x3* invtransform) const OVERRIDE FINAL;
     virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL;
@@ -290,6 +299,7 @@ private:
     BooleanParam* _flip;
     BooleanParam* _flop;
     BooleanParam* _turn;
+    const unsigned int _majorVersion;
 };
 
 // override the rod call
@@ -313,9 +323,7 @@ ReformatPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
     OfxRectI format;
     double par;
     getOutputFormat(time, &par, &rect, &format);
-    const OfxPointD rsOne = {1., 1.}; // format is with respect to unit renderscale
-    OfxRectD formatrod;
-    Coords::toCanonical(format, rsOne, par, &formatrod);
+    const OfxRectD formatrod = Coords::formatToCanonical(format, par); // format is with respect to unit renderscale
 
     Coords::rectIntersection(rod, formatrod, &rod);
 
@@ -331,11 +339,46 @@ ReformatPlugin::isIdentity(const double time)
         return false;
     }
 
-    if ( (ResizeEnum)_resize->getValueAtTime(time) == eResizeNone ) {
+    if (_resize->getValueAtTime(time) == eResizeNone) { // not cast: a value that is not an option is not None
         return true;
     }
 
     return false;
+}
+
+// Type, with the options of this version (version 1 has no To Project Format), and Resize Type: no value for a
+// value that is not an option (a corrupt project, a buggy host), since casting it would be undefined; the other
+// actions then use the defaults (it gave an uninitialised box size or an empty RoD), and the render fails (#506)
+std::optional<ReformatTypeEnum>
+ReformatPlugin::getType() const
+{
+    return ofxsChoiceToEnum(_type->getValue(), (_majorVersion <= 1) ? eReformatTypeScale : eReformatTypeToProjectFormat);
+}
+
+// the default Type of this version
+ReformatTypeEnum
+ReformatPlugin::getDefaultType() const
+{
+    return (_majorVersion <= 1) ? eReformatTypeToFormat : eReformatTypeToProjectFormat;
+}
+
+std::optional<ResizeEnum>
+ReformatPlugin::getResize(double time) const
+{
+    return ofxsChoiceToEnum(_resize->getValueAtTime(time), eResizeDistort);
+}
+
+// a Type or Resize Type value that is not an option fails the render, rather than render another option (#506)
+void
+ReformatPlugin::render(const RenderArguments &args)
+{
+    const char *error = !getType() ? "Unknown type" : !getResize(args.time) ? "Unknown resize type" : nullptr;
+    if (error) {
+        setPersistentMessage(Message::eMessageError, "", error);
+        throwSuiteStatusException(kOfxStatFailed);
+    }
+    clearPersistentMessage(); // the error above, if a previous render posted it
+    Transform3x3Plugin::render(args);
 }
 
 // recturn the input format in pixel units (we use a RectD in case the input format is the RoD)
@@ -379,7 +422,7 @@ ReformatPlugin::getOutputFormat(const double time,
     bool boxFixed;
     getBoxValues(time, &boxSize.x, &boxSize.y, &boxPAR, &boxFixed);
 
-    ResizeEnum resize = (ResizeEnum)_resize->getValueAtTime(time);
+    ResizeEnum resize = getResize(time).value_or(eResizeWidth); // also for a value that is not an option: the render fails
     bool center = _center->getValueAtTime(time);
     //bool flip = _flip->getValueAtTime(time);
     //bool flop = _flop->getValueAtTime(time);
@@ -499,6 +542,9 @@ ReformatPlugin::getInverseTransformCanonical(const double time,
     if ( !_srcClip || !_srcClip->isConnected() ) {
         return false;
     }
+    if ( !getType() || !getResize(time) ) {
+        return false; // a Type or Resize Type that is not an option: the host renders Reformat, and the render fails
+    }
 
     OfxRectD srcRod, dstRod;
     {
@@ -588,7 +634,7 @@ ReformatPlugin::getInverseTransformCanonical(const double time,
 bool
 ReformatPlugin::getBoxValues(const double time, int *w, int *h, double *par, bool *boxFixed) const
 {
-    ReformatTypeEnum type = (ReformatTypeEnum)_type->getValue();
+    ReformatTypeEnum type = getType().value_or( getDefaultType() ); // also for a value that is not an option: the render fails
     assert(w && h && par && boxFixed);
 
     switch (type) {
@@ -598,8 +644,9 @@ ReformatPlugin::getBoxValues(const double time, int *w, int *h, double *par, boo
             _formatBoxSize->getValue(*w, *h);
             *par = _formatBoxPAR->getValue();
         } else {
-            EParamFormat format = (EParamFormat)_format->getValue();
-            assert(0 <= (int)format && (int)format < eParamFormatCount);
+            // a value that is not an option (a corrupt project, a buggy host) is the default format: casting it
+            // would be undefined, and it left the size and PAR unset (#506)
+            EParamFormat format = ofxsChoiceToEnum(_format->getValue(), (EParamFormat)(eParamFormatCount - 1)).value_or(kParamFormatDefault);
             getFormatResolution(format, w, h, par);
             assert(*par != -1);
         }
@@ -704,7 +751,7 @@ ReformatPlugin::refreshDynamicProps()
 void
 ReformatPlugin::refreshVisibility()
 {
-    ReformatTypeEnum type = (ReformatTypeEnum)_type->getValue();
+    ReformatTypeEnum type = getType().value_or( getDefaultType() ); // also for a value that is not an option
 
     switch (type) {
     case eReformatTypeToFormat:
@@ -751,7 +798,7 @@ ReformatPlugin::refreshVisibility()
 void
 ReformatPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
 {
-    ReformatTypeEnum type = (ReformatTypeEnum)_type->getValue();
+    ReformatTypeEnum type = getType().value_or( getDefaultType() ); // also for a value that is not an option
     double par;
     OfxRectD rect;
     OfxRectI format;
@@ -848,7 +895,7 @@ ReformatPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &de
             assert(param->getNOptions() == eReformatTypeToProjectFormat);
             param->appendOption(kParamTypeOptionToProjectFormat);
         }
-        // eReformatTypeToProjectFormat appeared with v1.3, and there was never a v1.2
+        // To Project Format is an option of version 2 only: version 1 (1.2) has the first three options
         param->setDefault((majorVersion <= 1) ?
                           int(eReformatTypeToFormat) :
                           int(eReformatTypeToProjectFormat));
@@ -1121,7 +1168,7 @@ ImageEffect*
 ReformatPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
                                       ContextEnum /*context*/)
 {
-    return new ReformatPlugin(handle);
+    return new ReformatPlugin(handle, majorVersion);
 }
 
 static ReformatPluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
