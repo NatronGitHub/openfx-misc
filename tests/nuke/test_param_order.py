@@ -48,7 +48,6 @@ EXCLUDED = {
     "net.sf.openfx.switchPlugin": "one param in common (which)",
     "net.sf.openfx.AdjustRoDPlugin": "one param in common (numpixels)",
     "net.sf.openfx.Position": "one param in common (translate)",
-    "net.sf.openfx.mixViewsPlugin": "one param in common (mix)",
 }
 
 # Our param name -> Nuke knob name, for all plug-ins, where they differ by

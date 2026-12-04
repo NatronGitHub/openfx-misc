@@ -22,6 +22,8 @@
  * Mix two views together.
  */
 
+#include <climits>
+
 #include "ofxsProcessing.H"
 #include "ofxsMacros.h"
 #include "ofxsThreadSuite.h"
@@ -33,9 +35,12 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kPluginName "MixViewsOFX"
 #define kPluginGrouping "Views/Stereo"
-#define kPluginDescription "Mix two views together."
+#define kPluginDescription "Mix two views together: by default the first two views."
 #define kPluginIdentifier "net.sf.openfx.mixViewsPlugin"
-// version 1.1: works on hosts without the multiview suites (OFX 1.4): it then has one view
+// version 1.1: works on hosts without the multiview suites (OFX 1.4): it then has one view; the
+// output is the RoD of the left view;
+// Views chooses the two views (by default views 0 and 1, as in version 1.0): the host's view pair
+// param where it has one, else two view indices
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -46,9 +51,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kSupportsMultipleClipDepths false
 #define kRenderThreadSafety eRenderFullySafe
 
+#define kParamViews "views"
+#define kParamViewsLabel "Views"
+#define kParamViewsHint "The left view (given by Mix 0) and the right view (given by Mix 1). As view indices, the first view of the project is 0."
+
 #define kParamMix "mix"
 #define kParamMixLabel "Mix"
-#define kParamMixHint "Mix factor for the right view"
+#define kParamMixHint "Mix factor for the right view: 0 gives the left view, 1 the right view."
 
 
 // Base class for the RGBA and the Alpha processor
@@ -108,8 +117,9 @@ private:
                 const PIX *srcLeftPix = (const PIX *)(_srcLeftImg ? _srcLeftImg->getPixelAddress(x, y) : 0);
                 const PIX *srcRightPix = (const PIX *)(_srcRightImg ? _srcRightImg->getPixelAddress(x, y) : 0);
 
+                // outside the left view (the RoD), black, whatever the host renders
                 for (int c = 0; c < nComponents; c++) {
-                    dstPix[c] = (PIX)(( srcLeftPix ? srcLeftPix[c] : PIX() ) * (1 - _mix) + ( srcRightPix ? srcRightPix[c] : PIX() ) * _mix);
+                    dstPix[c] = srcLeftPix ? (PIX)(srcLeftPix[c] * (1 - _mix) + ( srcRightPix ? srcRightPix[c] : PIX() ) * _mix) : PIX();
                 }
 
                 // increment the dst pixel
@@ -131,6 +141,7 @@ public:
         : ImageEffect(handle)
         , _dstClip(NULL)
         , _srcClip(NULL)
+        , _views(NULL)
         , _mix(NULL)
     {
 
@@ -143,8 +154,13 @@ public:
                 ( _srcClip && (!_srcClip->isConnected() || _srcClip->getPixelComponents() ==  ePixelComponentAlpha ||
                                _srcClip->getPixelComponents() == ePixelComponentRGB ||
                                _srcClip->getPixelComponents() == ePixelComponentRGBA) ) );
+#ifdef OFX_EXTENSIONS_NUKE
+        _views = (getParamType(kParamViews) == eViewPairParam) ? fetchViewPairParam(kParamViews) : fetchInt2DParam(kParamViews);
+#else
+        _views = fetchInt2DParam(kParamViews);
+#endif
         _mix  = fetchDoubleParam(kParamMix);
-        assert(_mix);
+        assert(_views && _mix);
     }
 
 private:
@@ -157,10 +173,20 @@ private:
     /* set up and run a processor */
     void setupAndProcess(MixViewsBase &, const RenderArguments &args);
 
+    /** @brief get the frame/views needed for input clips*/
+    virtual void getFrameViewsNeeded(const FrameViewsNeededArguments& args, FrameViewsNeededSetter& frameViews) OVERRIDE FINAL;
+
+    // the RoD of the left view
+    virtual bool getRegionOfDefinition(const RegionOfDefinitionArguments &args, OfxRectD &rod) OVERRIDE FINAL;
+
+    // the left and right views at time
+    void getViews(double time, int* left, int* right) const;
+
 private:
     // do not need to delete these, the ImageEffect is managing them for us
     Clip *_dstClip;
     Clip *_srcClip;
+    Int2DParam *_views;
     DoubleParam *_mix;
 };
 
@@ -194,11 +220,14 @@ MixViewsPlugin::setupAndProcess(MixViewsBase &processor,
     checkBadRenderScaleOrField(dst, args);
 # endif
 
+    int leftView, rightView;
+    getViews(args.time, &leftView, &rightView);
+
     // fetch main input image
     auto_ptr<const Image> srcLeft( ( _srcClip && _srcClip->isConnected() ) ?
-                                        fetchViewImage(_srcClip, args.time, 0) : 0 );
+                                        fetchViewImage(_srcClip, args.time, leftView) : 0 );
     auto_ptr<const Image> srcRight( ( _srcClip && _srcClip->isConnected() ) ?
-                                         fetchViewImage(_srcClip, args.time, 1) : 0 );
+                                         fetchViewImage(_srcClip, args.time, rightView) : 0 );
 
     // make sure bit depths are sane
     if ( srcLeft.get() ) {
@@ -242,6 +271,47 @@ MixViewsPlugin::setupAndProcess(MixViewsBase &processor,
     // Call the base class process member, this will call the derived templated process code
     processor.process();
 } // MixViewsPlugin::setupAndProcess
+
+void
+MixViewsPlugin::getFrameViewsNeeded(const FrameViewsNeededArguments& args,
+                                    FrameViewsNeededSetter& frameViews)
+{
+    OfxRangeD range;
+
+    range.min = range.max = args.time;
+
+    int leftView, rightView;
+    getViews(args.time, &leftView, &rightView);
+    frameViews.addFrameViewsNeeded(*_srcClip, range, leftView);
+    frameViews.addFrameViewsNeeded(*_srcClip, range, rightView);
+}
+
+// the output, the same in every view, is the RoD of the left view (Mix 0), as the tests/nuke
+// reference, whatever the mix
+bool
+MixViewsPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
+                                      OfxRectD &rod)
+{
+    if (!_srcClip || !_srcClip->isConnected()) {
+        return false;
+    }
+    int leftView, rightView;
+    getViews(args.time, &leftView, &rightView);
+    rod = _srcClip->getRegionOfDefinition(args.time, leftView);
+
+    return true;
+}
+
+// the views at time: Views, clamped to the host's views
+void
+MixViewsPlugin::getViews(double time,
+                         int* left,
+                         int* right) const
+{
+    _views->getValueAtTime(time, *left, *right);
+    *left = clampView(*this, *left);
+    *right = clampView(*this, *right);
+}
 
 // the internal render function
 template <int nComponents>
@@ -334,6 +404,13 @@ MixViewsPluginFactory::describe(ImageEffectDescriptor &desc)
     desc.setSupportsMultipleClipPARs(kSupportsMultipleClipPARs);
     desc.setSupportsMultipleClipDepths(kSupportsMultipleClipDepths);
     desc.setRenderThreadSafety(kRenderThreadSafety);
+
+    // We're using the view calls (i.e: getFrameViewsNeeded)
+    desc.setIsViewAware(true);
+
+    // We render the same thing on all views
+    desc.setIsViewInvariant(eViewInvarianceAllViewsInvariant);
+
     // returning an error here crashes Nuke
     //if (!fetchSuite(kOfxVegasStereoscopicImageEffectSuite, 1, true)) {
     //  throwHostMissingSuiteException(kOfxVegasStereoscopicImageEffectSuite);
@@ -372,6 +449,29 @@ MixViewsPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     // make some pages and to things in
     PageParamDescriptor *page = desc.definePageParam("Controls");
+
+    // the views: the host's view menus, else view indices (hidden on hosts that have a single view)
+    // (kFnOfxParamTypeViewPair in nuke/fnOfxExtensions.h: "2D int param", a pair of views)
+    {
+        Int2DParamDescriptor *param = NULL;
+#ifdef OFX_EXTENSIONS_NUKE
+        param = desc.defineViewPairParam(kParamViews); // NULL if the host has no view pair params
+#endif
+        if (!param) {
+            param = desc.defineInt2DParam(kParamViews);
+            param->setDimensionLabels("left", "right");
+            param->setRange(0, 0, INT_MAX, INT_MAX);
+            param->setDisplayRange(0, 0, 1, 1);
+        }
+        param->setLabel(kParamViewsLabel);
+        param->setHint(kParamViewsHint);
+        param->setDefault(0, 1);
+        param->setAnimates(false);
+        param->setIsSecretAndDisabled( !hostHasViews() );
+        if (page) {
+            page->addChild(*param);
+        }
+    }
 
     // mix
     {
