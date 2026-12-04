@@ -213,8 +213,7 @@ To check that they still match openfx-gmic's master, run
 `.github/tools/check-cimg-patches.sh [REF]` from the top of the source tree
 (the weekly CI runs it too). It reads `GMICVER`, `CIMG_PATCHES`, `POCKETFFT_PATCHES`,
 `POCKETFFTCOMMIT` and `POCKETFFT_SHA256` from openfx-gmic's `gmic_sources.txt`
-(its `Makefile` before
-[openfx-gmic#263](https://github.com/NatronGitHub/openfx-gmic/pull/263)), and
+(or its `Makefile`, for an older REF that has no `gmic_sources.txt`), and
 compares them with `CImg/CImgVersion.mk`. If they
 differ, update the version and the patches together, in one pull request.
 openfx-gmic may have no patch scripts left: the check accepts that only when
@@ -258,10 +257,10 @@ request runs the full suites.
   bundles (files, resources, exported symbols, linked libraries, registered
   plug-ins), e.g. before and after a build change.
 - `.github/tools/tests/regression/check-cimg-patches-test.sh`: tests
-  `check-cimg-patches.sh` offline, with stub `curl` and `git` (#457).
+  `check-cimg-patches.sh` offline, with stub `curl` and `git`.
 - `.github/tools/tests/regression/crc-compare-test.sh`: tests `crc-compare.sh`
   offline, on hand-made kept renders (a stub `rendertest.sh`), including two
-  renders with the same label (#485).
+  renders with the same label.
 
 The test suites are moving to the `functional/` and `regression/` layout of
 the [Tests](https://natron.readthedocs.io/en/rb-2.6/maintainers/guidelines.html#tests)

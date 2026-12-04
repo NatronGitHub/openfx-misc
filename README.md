@@ -46,9 +46,8 @@ on Windows on Arm that looks only there, as most x64 hosts do, needs `windows-x8
   `Shadertoy.ofx.bundle` alone, OpenGL + OSMesa: the bundle of the full set. It is the only
   bundle with thread-local variables (in the static Mesa and LLVM that it links), and macOS
   never unloads such a binary: it stays loaded until the host quits, also when the host unloads
-  its plugins (e.g. to rescan them). The OpenGL-only Shadertoy has none
-  ([#469](https://github.com/NatronGitHub/openfx-misc/issues/469); the unload test of the
-  binary releases checks that this is the only binary with them).
+  its plugins (e.g. to rescan them). The OpenGL-only Shadertoy has none (the unload test of
+  the binary releases checks that this is the only binary with them).
 - `openfx-misc-Shadertoy-OSMesa-<version>-windows-x86_64-ucrt64` (Windows x64 only):
   `Shadertoy.ofx.bundle` alone, OpenGL + OSMesa, built with MinGW (MSYS2 UCRT64), since the
   prebuilt OSMesa and LLVM are MinGW libraries that MSVC can't link. To use it, first delete the
@@ -162,9 +161,9 @@ release (a prerelease, as openfx-io's
 
 | Asset | Natron's CI downloads it | Built by (workflow, job), artifact |
 |-------|--------------------------|------------------------------------|
-| `openfx-misc-build-ubuntu_24-testing.zip` | yes: Linux, `ubuntu-24.04` | no longer updated: the Linux asset that Natron's CI uses until it switches to rocky9 ([Natron#2223](https://github.com/NatronGitHub/Natron/issues/2223)); never deleted before that |
+| `openfx-misc-build-ubuntu_24-testing.zip` | yes: Linux, `ubuntu-24.04` | no longer updated: the Linux asset that Natron's CI still uses, until it switches to rocky9; never deleted before that |
 | `openfx-misc-build-windows_ucrt64-testing.zip` | yes: Windows, MSYS2 UCRT64 | ci.yml, `build_windows` (MSYS2 UCRT64), `openfx-misc-build-windows_ucrt64-testing` |
-| `openfx-misc-build-rocky9-testing.zip` | not yet (Natron#2223) | ci.yml, `build_linux_rocky9` (Rocky Linux 9, as the binary release), `openfx-misc-build-rocky9-testing` |
+| `openfx-misc-build-rocky9-testing.zip` | not yet (Natron's CI is to switch to it) | ci.yml, `build_linux_rocky9` (Rocky Linux 9, as the binary release), `openfx-misc-build-rocky9-testing` |
 | `openfx-misc-build-windows_msvc_x64-testing.zip` | not yet | nightly.yml (weekly), `windows_msvc` (MSVC x64), `openfx-misc-build-windows_msvc_x64-testing` |
 | `openfx-misc-build-windows_msvc_arm64x-testing.zip` | no (Windows on Arm) | nightly.yml (weekly), `windows_msvc` and `windows_msvc_arm` (MSVC Arm64X), `openfx-misc-build-windows_msvc_arm64x-testing` |
 
@@ -410,10 +409,8 @@ If you use the Roto plugin in any other host than [Natron](http://natron.inria.f
 
 This is because Resolve does not support the `kOfxParamPropDefaultCoordinateSystem` property, and gives the plugin the normalised default as is (e.g. a size of 1x1 pixels instead of the project size). Two workarounds exist:
 
-- SupportExt's `ofxsNormalisedDefaults.h` (`ofxsSetDefaultCoordinateSystemNormalised()` in describe, `ofxsDenormaliseUntouchedDefault()` in the constructor), used by Card3D, CopyRectangle, Distortion, ImageStatistics, NoOp, Position and TrackerPM. New code should use it.
+- SupportExt's `ofxsNormalisedDefaults.h` (`ofxsSetDefaultCoordinateSystemNormalised()` in describe, `ofxsDenormaliseUntouchedDefault()` in the constructor), used by Card3D, CopyRectangle, Distortion, ImageStatistics, NoOp, Position, TrackerPM and ZDefocusCImg (Focus Point), and, through SupportExt's `ofxsTransformDenormaliseDefaults()`, by the Center of Transform, TransformMasked, DirBlur and GodRays. New code should use it.
 - the older secret boolean parameter (`kParamDefaultsNormalised`, look for the comment "Some hosts (e.g. Resolve) may not support normalized defaults"), used by CornerPin, DenoiseSharpen, HSVTool and SupportExt's ofxsGenerator (thus Crop, Rectangle, Radial and the other generators).
-
-Two more normalised defaults are being converted: Transform's Center (fixed by NatronGitHub/openfx-supportext#218, effective with the SupportExt bump in #418) and ZDefocusCImg's Focus Point (fixed by #416).
 
 ### ColorLookup does not work on Nuke 8 to 11, DaVinci Resolve...
 
@@ -430,7 +427,7 @@ Parametric parameters work in older versions of Nuke (at least in Nuke 6 & 7).
 
 DaVinci Resolve does not support parametric parameters.
 
-Please [file an issue](https://github.com/NatronGitHub/openfx-misc/issues) if you think openfx-misc is doing something wrong, or you know of other hosts which have problems with parametric paremeters.
+Please [file an issue](https://github.com/NatronGitHub/openfx-misc/issues) if you think openfx-misc is doing something wrong, or you know of other hosts which have problems with parametric parameters.
 
 Although ColorCorrect uses parametric parameters, it can still be instantiated on Nuke 8 to 11 and on DaVinci Resolve, but the curve ranges are not adjustable (shadows are decreasing linearly from 0 to 0.09, and highlights are increasing linearly from 0.5 to 1.0).
 
@@ -562,13 +559,12 @@ transforms of ConvolveCImg, ZDefocusCImg and the `fft()` of ExpressionCImg:
 - `pocketfft` (default): header-only, downloaded at a pinned commit, any image size.
   It has no dependency and no global state shared with other plugins, and it was faster
   than FFTW in our benchmarks. On Windows it is single-threaded (`POCKETFFT_NO_MULTITHREADING`,
-  as openfx-gmic#94): unloading the plugin deadlocked when its thread pool joined its
-  threads under the loader lock. Its header is patched as openfx-gmic's
-  ([CImg.h and openfx-gmic](CONTRIBUTING.md#cimgh-and-openfx-gmic)), so that its thread pool has
-  no thread-local variable and macOS can unload `CImg.ofx` (#449). The unpatched header is cached
-  as `CImg/pocketfft_hdronly.h.orig`, so later configures work offline; a first offline
-  configure takes `-DCIMG_POCKETFFT=<path>`, a `pocketfft_hdronly.h` downloaded at
-  `POCKETFFTCOMMIT`.
+  as in openfx-gmic): unloading the plugin deadlocked when its thread pool joined its
+  threads under the loader lock. The thread pool of the pinned commit has no thread-local
+  variable, so macOS can unload `CImg.ofx`, and the configure fails if the header it uses has one.
+  The downloaded header is cached as `CImg/pocketfft_hdronly.h.orig`, so later configures work
+  offline; a first offline configure takes `-DCIMG_POCKETFFT=<path>`, a `pocketfft_hdronly.h`
+  downloaded at `POCKETFFTCOMMIT`.
 - `pow2`: CImg's own FFT, with no library, and the fallback (`-DFFT=pow2`) when pocketfft
   cannot be downloaded: the configure stops and suggests it. The images are padded to a power of
   two, which is slower and uses more memory.
