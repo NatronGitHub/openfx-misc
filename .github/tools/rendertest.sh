@@ -131,6 +131,10 @@ if [ ${#gl_dirs[@]} -eq 0 ]; then
     exit 1
 fi
 gl_path=$(IFS=:; echo "${gl_dirs[*]}")
+# Shadertoy's bundle, for its presets (below)
+shadertoy_bundle=$(cd "$top" && find "$@" \( -name openfx -o -name DebugProxy \) -prune -o \
+                       -name Shadertoy.ofx.bundle -print -prune | head -1)
+case "$shadertoy_bundle" in ''|/*) ;; *) shadertoy_bundle=$top/${shadertoy_bundle#./} ;; esac
 # Windows: a native list (C:\...;D:\...), for the native hostDemo
 [ $windows = 0 ] || OFX_PLUGIN_PATH=$(cygpath -w -p "$OFX_PLUGIN_PATH")
 [ $windows = 0 ] || gl_path=$(cygpath -w -p "$gl_path")
@@ -2306,6 +2310,17 @@ for _p in "Transform|TransformPlugin|TransformMaskedPlugin|scale=0.3,0.3 rotate=
     done
 done
 unset _p _name _plain _masked _params _tiles _masked_tiles _bo _tile _where _args _expect
+# Every Shadertoy preset (the "Load from Preset" choice, lib.sh's shadertoy_presets) compiles and
+# renders, with OpenGL, without NaN (hostDemo fails a float output with NaN): MergeOut and Color
+# Grid did not compile, Glitch A and B rendered NaN. A quarter-scale float frame 0 each, with a ramp
+# and a checkerboard as the first two inputs. (.github/tools/render-shadertoy-osmesa.sh does the
+# same on the CPU, for the OSMesa Shadertoy.)
+if [ -n "$shadertoy_bundle" ]; then
+    while IFS='|' read -r _i _name; do
+        tests+=("Shadertoy OpenGL preset $_name|net.sf.openfx.Shadertoy|general|float|maxsec=120||--gpu=opengl -i iChannel0=ramp -i iChannel1=checker:8 imageShaderPreset=$_i --frames 0 --scale 0.25")
+    done < <(shadertoy_presets "$shadertoy_bundle")
+fi
+unset _i _name
 
 # RENDERTEST_KEEP: keep the status ($1) of render $n, and its report and images if it rendered
 keep_render() {

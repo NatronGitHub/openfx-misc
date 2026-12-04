@@ -101,8 +101,7 @@
 "Source/Input Time" "inputtime.frag.glsl"
 "Source/Interstellar" "stellar.frag.glsl"
 "Source/Interweaving Sine bands" "sinebands.frag.glsl"
-"Source/Iterations/Coral" iterationscoral.frag.glsl"
-"Source/Iterations/Guts" "iterationsguts.frag.glsl"
+"Source/Iterations/Guts" "iterationsguts-natron.frag.glsl"
 "Source/Iterations/Inversion" "iterationsinv.frag.glsl"
 "Source/Iterations/Shiny" "iterationsshiny.frag.glsl"
 "Source/Iterations/Trigonometric" "iterationstrig.frag.glsl"
@@ -130,3 +129,5 @@
 "Star Tunnel" "startunnel.frag.glsl"
 "Warping/Warp" "warp.frag.glsl"
 "Warping/Texture" "warptex.frag.glsl"
+# (added at the end, so that the menu index of every earlier preset stays the same)
+"Source/Iterations/Coral" "iterationscoral-natron.frag.glsl"

@@ -120,3 +120,32 @@ gpu_probe_ok() {
 gpu_probe_why() {
     grep -E -e '^(Error|Warning): .*--gpu' "$1" || true
 }
+
+# shadertoy_presets BUNDLE: the presets of the Shadertoy.ofx.bundle BUNDLE, one "INDEX|NAME" line
+# each, INDEX being the option of its "Load from Preset" choice (imageShaderPreset; 0 is "No
+# preset"). As the plug-in's presetsFromDir: the lines of Contents/Resources/presets/default/
+# Shadertoy.txt that don't start with "#" and have two quoted strings (the name and the file),
+# whose file exists, the first one of each file only. A line that the plug-in skips though it
+# isn't a comment or blank (fewer than four quotes, or a missing file) gets a warning on stderr.
+shadertoy_presets() {
+    local dir=$1/Contents/Resources/presets/default line rest name file i=0 n=0 seen=' '
+    [ -f "$dir/Shadertoy.txt" ] || { echo "shadertoy_presets: no $dir/Shadertoy.txt" >&2; return 1; }
+    while IFS= read -r line || [ -n "$line" ]; do
+        line=${line%$'\r'}
+        n=$((n + 1))
+        case "$line" in
+            '#'*|'') continue ;;
+            *'"'*'"'*'"'*'"'*) ;;
+            *) case "$line" in *[![:space:]]*)
+                   echo "warning: Shadertoy.txt:$n is not a preset (two quoted strings): $line" >&2 ;;
+               esac
+               continue ;;
+        esac
+        rest=${line#*\"} name=${rest%%\"*} rest=${rest#*\"} rest=${rest#*\"} file=${rest%%\"*}
+        [ -f "$dir/$file" ] || { echo "warning: Shadertoy.txt:$n: no file $file" >&2; continue; }
+        case "$seen" in *" /$file/ "*) continue ;; esac
+        seen="$seen/$file/ "
+        i=$((i + 1))
+        echo "$i|$name"
+    done < "$dir/Shadertoy.txt"
+}

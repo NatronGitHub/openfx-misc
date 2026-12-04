@@ -254,8 +254,8 @@ jobs:
       - name: Render test (hostDemo)
         # Renders the generators and some filters at the three depths, and checks
         # the outputs; Shadertoy and TestOpenGL also with OpenGL (RENDERTEST_GPU=require:
-        # hostDemo --gpu=opengl must work here).
-        timeout-minutes: 10
+        # hostDemo --gpu=opengl must work here), and every Shadertoy preset with OpenGL.
+        timeout-minutes: 15
         env:
           RENDERTEST_GPU: require
         run: .github/tools/rendertest.sh install

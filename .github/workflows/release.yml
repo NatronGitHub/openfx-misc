@@ -328,7 +328,8 @@ jobs:
       - name: Render test of the shipped Shadertoy (OSMesa)
         # the smoke test above also renders this Shadertoy (it renders on the CPU; an OpenGL-only
         # one is described only, smoketest.sh's OPENGL list); this checks its output
-        timeout-minutes: 5
+        # and renders every preset (no compile error, no NaN)
+        timeout-minutes: 15
         run: |
           "$TOOLS"/render-shadertoy-osmesa.sh install/OFX/Plugins install/bin/hostDemo
       - name: Package
@@ -476,7 +477,7 @@ jobs:
         # that the runner can run (x86_64 through Rosetta, if installed), with the universal
         # hostDemo
         if: env.SHADERTOY_OSMESA != ''
-        timeout-minutes: 5
+        timeout-minutes: 15
         run: |
           "$TOOLS"/render-shadertoy-osmesa.sh install-shadertoy-osmesa/OFX/Plugins install/bin/hostDemo
       - name: Package
@@ -736,8 +737,9 @@ jobs:
           set -eo pipefail
           .github/tools/loadtest.sh install
       - name: Render test (OSMesa, hostDemo)
-        # as on Linux and macOS: describe, render frame 0 on the CPU, check that it is not empty
-        timeout-minutes: 5
+        # as on Linux and macOS: describe, render frame 0 on the CPU, check that it is not empty,
+        # and render every preset (no compile error, no NaN)
+        timeout-minutes: 15
         run: |
           set -eo pipefail
           "$TOOLS"/render-shadertoy-osmesa.sh install/OFX/Plugins install/bin/hostDemo.exe

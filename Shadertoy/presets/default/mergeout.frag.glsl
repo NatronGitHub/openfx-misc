@@ -10,5 +10,5 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord )
     vec4 B = texture(iChannel0, fragCoord.xy / iChannelResolution[0].xy);
     vec4 A = texture(iChannel1, (fragCoord.xy-iChannelOffset[1].xy)/iChannelResolution[1].xy);
 
-    fragColor = A(1-B.a);
+    fragColor = A*(1.-B.a);
 }
