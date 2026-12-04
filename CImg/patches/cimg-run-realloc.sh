@@ -3,7 +3,8 @@
 # re-allocates the image list fails with G'MIC's error, instead of reading the freed image.
 # Usage: cimg-run-realloc.sh <CImg.h>
 # https://github.com/NatronGitHub/openfx-gmic/issues/243, https://github.com/GreycLab/gmic/issues/231
-# (closed: its fix is in 4.1.0, the _fill() part below is not reported upstream yet)
+# (closed: its fix is in 4.1.0), https://github.com/GreycLab/CImg/issues/514 (the _fill() part
+# below: fixed in CImg develop, 86d066da, the same check; the issue is still open)
 #
 # G'MIC's 'eval[...]' and 'fill' run the math parser on images[i], a CImg<T> of the image list,
 # and gmic::mp_run() runs the pipeline of run() on that same list. When the pipeline inserts
@@ -19,7 +20,10 @@
 # when it changed. It is inside '#ifdef cimg_mp_func_run', which only G'MIC defines (openfx-misc
 # copies this script).
 #
-# Running it again on a patched file does nothing. The script fails in any other case: the code
+# Running it again on a patched file does nothing, and so does running it on a CImg.h that has
+# upstream's fix (CImg develop since 86d066da: the same list_data declaration after the entry, and
+# the same check before the value-sequence fallback): the script then says so and patches nothing,
+# and the patch can go once a G'MIC release has it. The script fails in any other case: the code
 # not found as expected (e.g. after a GMICVER bump: then check what upstream changed, and update
 # or remove this patch), or CRLF line endings. Only POSIX sh, awk and wc are used, for Linux,
 # macOS and MSYS2.
@@ -31,6 +35,8 @@ seq="// Try to fill values according to a value sequence."
 fallback="if (!is_done && mode&1) is_done = !_fill_from_values(expression,repeat_values);"
 marker1="// openfx-gmic patch (#243)"
 marker2="// openfx-gmic patch: run() re-allocated the image list, *this may be freed: don't read it (#243)"
+decl="const CImg<t> *const list_data = list_images?list_images->_data:0;"
+check="if (!is_done && list_images && list_images->_data!=list_data) {"
 lines=10
 
 fail() {
@@ -41,16 +47,21 @@ fail() {
 }
 
 # counts <file>: "<_fill() entries ('cimg_abort_init;' then the result_end line)> <value-sequence
-# fallbacks (the comment then the call)> <_fill() entry markers> <_fill() fallback markers>"
+# fallbacks (the comment then the call)> <_fill() entry markers> <_fill() fallback markers>
+# <upstream's declarations (unmarked, right after the entry)> <upstream's checks (not after
+# marker2)>"
 counts() {
-  awk -v entry="$entry" -v seq="$seq" -v fallback="$fallback" -v marker1="$marker1" -v marker2="$marker2" '
+  awk -v entry="$entry" -v seq="$seq" -v fallback="$fallback" -v marker1="$marker1" -v marker2="$marker2" \
+      -v decl="$decl" -v check="$check" '
     { t = $0; gsub(/^[ \t]+|[ \t]+$/, "", t) }
     t == entry && prev == "cimg_abort_init;" { e++ }
     t == fallback && prev == seq { s++ }
     index(t, marker1) { m1++ }
     t == marker2 { m2++ }
+    t == decl && prev == entry { u1++ }
+    t == check && prev != marker2 { u2++ }
     { prev = t }
-    END { print e + 0, s + 0, m1 + 0, m2 + 0 }' "$1"
+    END { print e + 0, s + 0, m1 + 0, m2 + 0, u1 + 0, u2 + 0 }' "$1"
 }
 
 case "$f" in
@@ -65,6 +76,11 @@ fi
 
 set -- `counts "$f"`
 [ "$1" = 1 ] && [ "$2" = 1 ] || fail "expected _fill()'s '$entry' after 'cimg_abort_init;', and its value-sequence fallback, once each; found $1 and $2"
+if [ "$3" = 0 ] && [ "$4" = 0 ] && [ "$5" = 1 ] && [ "$6" = 1 ]; then
+  echo "$f: _fill() fixed upstream (https://github.com/GreycLab/CImg/issues/514): nothing to patch (#243)"
+  exit 0
+fi
+[ "$5" = 0 ] && [ "$6" = 0 ] || fail "upstream's fix found in part ($5 declarations, $6 checks), or with this patch"
 if [ "$3" = 1 ] && [ "$4" = 1 ]; then
   echo "$f: _fill() already patched (#243)"
   exit 0
