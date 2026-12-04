@@ -260,9 +260,9 @@ for m in r.get("messages") or []:
 renders = r.get("renders") or []
 nframes = int(refs.get("frames", 2))
 # hostDemo is built with the OFX_EXTENSIONS_* of the plugins (by -DOFX_BUILD_HOSTDEMO=ON,
-# or above with openfx's defaults): it always renders views 0 and 1 of each frame (the
-# report has no view count; one view with --ofx14 and --ofx11). The expectations are checked
-# on view 0.
+# or above with openfx's defaults): it renders views 0 and 1 of each frame (the report has no
+# view count; one view with --ofx14 and --ofx11, the given views with --views). The expectations
+# are checked on view 0.
 nviews = int(refs.get("views", 2))
 views = [k.get("view") or 0 for k in renders]
 if len(renders) != nframes * nviews or views != list(range(nviews)) * nframes:
@@ -1490,6 +1490,27 @@ tests=(
     "SideBySide vertical, second row of view 1|net.sf.openfx.sideBySidePlugin|filter|float|mean=4,0,0,1||-i Source=default vertical=1 --frames 4 --window 0,578,8,579"
     "SideBySide vertical, top row|net.sf.openfx.sideBySidePlugin|filter|float|mean=4,0,0,1||-i Source=default vertical=1 --frames 4 --window 0,1151,8,1152"
     "SideBySide views 7 0|net.sf.openfx.sideBySidePlugin|filter|float|mean=0,4,4,1||-i Source=default view1=7 view2=0 --frames 4 --window 0,0,8,8"
+    # Three views (hostDemo --views): view 2 is (0,4,0,1) at frame 4. Anaglyph's red is then
+    # 0.7152*4 = 2.8608. SideBySide with views of different sizes: view 2 (center, 32x32 canonical,
+    # 30 pixels wide) on the left, then view 1 (right, cyan) from x = 30.
+    "OneView 3 views, view 2|net.sf.openfx.oneViewPlugin|filter|float|mean=0,4,0,1||--views=left,right,center -i Source=default view=2 --frames 4 --window 0,0,8,8"
+    "OneView 3 views, view 7|net.sf.openfx.oneViewPlugin|filter|float|mean=0,4,0,1||--views=left,right,center -i Source=default view=7 --frames 4 --window 0,0,8,8"
+    "Anaglyph 3 views, views 2 0|net.sf.openfx.anaglyphPlugin|filter|float|tol=0.001+mean=2.8608,0.8504,0.8504,1||--views=left,right,center -i Source=default views=2,0 --frames 4 --window 0,0,8,8"
+    "MixViews 3 views, views 2 1, 0.25|net.sf.openfx.mixViewsPlugin|filter|float|mean=0,4,1,1||--views=left,right,center -i Source=default views=2,1 mix=0.25 --frames 4 --window 0,0,8,8"
+    "SideBySide 3 views, views 2 0|net.sf.openfx.sideBySidePlugin|filter|float|mean=0,4,0,1||--views=left,right,center -i Source=default view1=2 view2=0 --frames 4 --window 0,0,8,8"
+    "SideBySide 3 views of different sizes, view 2|net.sf.openfx.sideBySidePlugin|filter|float|mean=0,4,0,1||--views=left:64x64,right:128x32,center:32x32 -i Source=default view1=2 view2=1 --frames 4 --window 20,20,28,28"
+    "SideBySide 3 views of different sizes, view 1|net.sf.openfx.sideBySidePlugin|filter|float|mean=0,4,4,1||--views=left:64x64,right:128x32,center:32x32 -i Source=default view1=2 view2=1 --frames 4 --window 40,20,48,28"
+    # With --view-params, hostDemo has the view chooser and view pair params, so the plug-ins
+    # define them instead of their index fallback; the values are the same view indices.
+    "OneView view 1 view params|net.sf.openfx.oneViewPlugin|filter|float|mean=0,4,4,1||--view-params -i Source=default view=1 --frames 4 --window 0,0,8,8"
+    "OneView view 1 view params one view|net.sf.openfx.oneViewPlugin|filter|float|mean=4,0,0,1||--view-params --ofx14 -i Source=default view=1 --frames 4 --window 0,0,8,8"
+    "Anaglyph views 1 0 view params|net.sf.openfx.anaglyphPlugin|filter|float|tol=0.001+mean=3.1496,0.8504,0.8504,1||--view-params -i Source=default views=1,0 --frames 4 --window 0,0,8,8"
+    "MixViews 0.25 views 1 0 view params|net.sf.openfx.mixViewsPlugin|filter|float|mean=1,3,3,1||--view-params -i Source=default views=1,0 mix=0.25 --frames 4 --window 0,0,8,8"
+    "SideBySide views 1 0 view params|net.sf.openfx.sideBySidePlugin|filter|float|mean=0,4,4,1||--view-params -i Source=default view1=1 view2=0 --frames 4 --window 0,0,8,8"
+    "SideBySide swap view params|net.sf.openfx.sideBySidePlugin|filter|float|mean=0,4,4,1||--view-params -i Source=default -s swap --frames 4 --window 0,0,8,8"
+    "OneView 3 views, view 2, view params|net.sf.openfx.oneViewPlugin|filter|float|mean=0,4,0,1||--views=left,right,center --view-params -i Source=default view=2 --frames 4 --window 0,0,8,8"
+    "Anaglyph 3 views, views 2 0, view params|net.sf.openfx.anaglyphPlugin|filter|float|tol=0.001+mean=2.8608,0.8504,0.8504,1||--views=left,right,center --view-params -i Source=default views=2,0 --frames 4 --window 0,0,8,8"
+    "SideBySide 3 views, views 2 0, view params|net.sf.openfx.sideBySidePlugin|filter|float|mean=0,4,0,1||--views=left,right,center --view-params -i Source=default view1=2 view2=0 --frames 4 --window 0,0,8,8"
     "Rand t=0,0.5|net.sf.openfx.Noise|general|float|nonconst+framesdiffer||-i Source=none --frames 0,0.5"
     # Shuffle (version 4 unless -m) swaps R and B (outputR=8: B.b, outputB=6:
     # B.r; 0-3: A.r-A.a, 6-9: B.r-B.a). After the first test, the A and B
@@ -2467,6 +2488,8 @@ print(str(json.load(open(sys.argv[1]))["contexts"][c]["flags"]["supportsMultiple
                 --gpu=opengl) gpu=1 ;;
                 # hostDemo --ofx14 and --ofx11 render one view
                 --ofx14|--ofx11) views=1 ;;
+                # hostDemo --views=name[:WxH],... renders those views
+                --views=*) v=${1#--views=}; v=${v//[^,]/}; views=$(( ${#v} + 1 )) ;;
                 --scale) scale=(--scale "$2") ;;
             esac
             if [ "$1" = --window ]; then shift; else nowindow+=("$1"); fi
