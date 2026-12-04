@@ -60,7 +60,7 @@ CIMG_SHA256=e138f2dcab7d4c31f6636a91fac3b2d62b2bc26e5638d5d4bd3a75788a89f3ac
 # assignment. A patch list (CIMG_PATCHES, POCKETFFT_PATCHES) may be empty ("CIMG_PATCHES=", e.g.
 # after a bump that makes all its patches unnecessary), as in openfx-gmic, but its line must be
 # there.
-CIMG_PATCHES_FROM=6974e98295e725aba87caa0b53a3e91f9cb9c57f
+CIMG_PATCHES_FROM=6f3e1aa1e201135a01c32924200cb38e8c3ae7fe
 CIMG_PATCHES=patches/cimg-omp-rand.sh patches/cimg-run-realloc.sh
 
 # pocketfft (FFT=pocketfft), C++ header-only version, at a pinned commit of its 'cpp' branch: the
