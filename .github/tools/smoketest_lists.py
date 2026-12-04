@@ -8,7 +8,7 @@ import os
 
 # "identifier regex[:major][@context][/depth]" of PARAMS and XFAIL: the groups are the regex,
 # the major version, the context and the depth
-SELECTOR = r"([^:@/|]*)(?::([0-9]+))?(?:@(filter|general))?(?:/(byte|short|float))?"
+SELECTOR = r"([^:@/|]*)(?::([0-9]+))?(?:@(filter|general|generator))?(?:/(byte|short|float))?"
 _PREFIXES = ("debug", "ofx14", "ofx11")
 
 
