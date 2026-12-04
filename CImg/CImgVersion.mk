@@ -24,12 +24,13 @@
 # commit c0becdf881b0f3e2445975cac01c2422170d1fd9 is CImg 2.9.7
 # commit b33dcc8f9f1acf1f276ded92c04f8231f6c23fcd is CImg 2.9.9
 # commit 81f0dd58ac6a178e8d2d20153827af76fe65357a is CImg 4.0.7 (tag v.4.0.7)
-# commit 1a9fef439d17b73d9af8d8e59b65df9c989fde7a is CImg 4.0.8 (tag v.4.0.8; its CImg.h is the
-#   one of gmic_4.0.8.tar.gz, git blob 5230131435f958221f15d703e0dbfc9871e07965)
-CIMGVERSION=1a9fef439d17b73d9af8d8e59b65df9c989fde7a
+# commit 1a9fef439d17b73d9af8d8e59b65df9c989fde7a is CImg 4.0.8 (tag v.4.0.8)
+# commit 5a359b5b840892c49e97880ce691317163347f95 is CImg 4.1.0 (tag v.4.1.0; its CImg.h is the
+#   one of gmic_4.1.0.tar.gz)
+CIMGVERSION=5a359b5b840892c49e97880ce691317163347f95
 # sha256 of the CImg.h of CIMGVERSION, as downloaded (before the patches): the CMake configure
 # checks it, and fails before patching on a mismatch. Update it with CIMGVERSION.
-CIMG_SHA256=adf13c3e991f6812c2db484ff07aa614421830117924590d3def10e8ac6a485b
+CIMG_SHA256=e138f2dcab7d4c31f6636a91fac3b2d62b2bc26e5638d5d4bd3a75788a89f3ac
 
 # CImg.h is patched with the same scripts as NatronGitHub/openfx-gmic, which uses the same CImg
 # version (the CImg.h of its GMICVER tarball), so that both get the same CImg code: the scripts in
@@ -43,63 +44,38 @@ CIMG_SHA256=adf13c3e991f6812c2db484ff07aa614421830117924590d3def10e8ac6a485b
 # (CImg.h.version records them).
 # - cimg-omp-rand.sh: the random numbers of rand(), noise() and the math parser in OpenMP loops
 #   do not depend on thread scheduling (NatronGitHub/openfx-gmic#44, local fix)
-# - cimg-vvar2.sh: vvar() with two arguments called a NULL function pointer (crash)
-#   (GreycLab/CImg#501)
-# - cimg-vargkth2.sh: vargkth() with two arguments gave 1; it gives 0 again, as in CImg 4.0.7
-#   (GreycLab/CImg#501)
-# - cimg-log1p-peephole.sh: the log(1 + x) -> log1p(x) optimization rewrote the code that computed
-#   a variable, e.g. 'y=1+x;log(y);y' gave log(1 + x) (GreycLab/CImg#502)
-# - cimg-abs-peephole.sh: the same for abs(maxabs()) -> absmaxabs() (and minabs), e.g.
-#   'abs(m=maxabs(a,b,c));m' gave abs(maxabs(a,b,c)) for m (GreycLab/CImg#502, also in CImg 4.0.7)
-# - cimg-fusion-guards.sh: the fusions of '+', '-', '*' and '/' with the code of an operand
-#   rewrote the code of a variable assigned in that operand, e.g. 'z=1+(y=x*2);y' gave NaN
-#   instead of 2*x (GreycLab/CImg#502, GreycLab/CImg#508, NatronGitHub/openfx-gmic#232); it leaves
-#   CImg develop's fixed guards alone
-# - cimg-vector-assign.sh: the vector assignments 'V = expr' (GreycLab/CImg#505) and '(V) = expr'
-#   (GreycLab/CImg#511) let the opcode that computed the value write into V while it still read V,
-#   or take the slot of another variable, e.g. 'A=[1,2,3,4];B=[0,1,1,0];(A)=mul(A,B,2);A' gave
-#   2,2,4,4 instead of 2,1,4,3 (NatronGitHub/openfx-gmic#245); it leaves CImg develop's fixed
-#   checks alone
-# - cimg-same-reuse.sh: same(A,B) wrote its result into a live temporary when A or B has as many
-#   values as that temporary's slot number, e.g. 'a=1;sin(a)+same(vector36(a),vector36(a))' gave
-#   2 instead of sin(1) + 1 (GreycLab/CImg#512, NatronGitHub/openfx-gmic#246)
-# - cimg-fftw-no-cleanup-at-unload.sh: ~FFTW3_static() no longer calls fftw_cleanup_threads(): at
-#   dlclose, FFTW's detached workers were still exiting through the unmapped code (crash after the
-#   render with FFT=fftw3; GreycLab/CImg#500). Changes nothing in CImg.h's other code.
-# - cimg-msvc-snprintf.sh: with MSVC, cimg_snprintf() called the CRT's _vsnprintf, which leaves
-#   no '\0' when it truncates (buffer overread, crash; GreycLab/CImg#507). MSVC builds only.
-# - cimg-run-realloc.sh: a fill or eval expression whose run() re-allocates G'MIC's image list
-#   fails with an error instead of using the freed image (NatronGitHub/openfx-gmic#243,
-#   GreycLab/gmic#231). Both of its parts are inside '#ifdef cimg_mp_func_run', which only G'MIC
-#   defines: it changes nothing in openfx-misc's build (applied to keep CImg.h as openfx-gmic's).
-# CImg 4.0.8 has the fixes of the other scripts that 4.0.7 needed (removed in openfx-gmic#98): the
-# math parser's macro overread (GreycLab/CImg#496), i()/j()/I()/J() out of bounds
-# (GreycLab/CImg#498), the NaN eigenvectors of symmetric_eigen() (GreycLab/gmic#221), FFTW's
-# fftw_cleanup_threads() after each FFT (4.0.8 moved it to unload, which the script above removes),
-# and pocketfft itself (cimg_use_pocketfft, GreycLab/CImg#497). cimg-hypot-layout.sh (hypot() on CImg
-# develop's new layout of the norm opcodes, GreycLab/CImg#510) was removed in openfx-gmic 3db6a40:
-# CImg develop has the fix, and the script did nothing on CImg 4.0.8.
+# - cimg-run-realloc.sh: a fill expression whose run() re-allocates G'MIC's image list fails with
+#   G'MIC's error instead of reading the freed image (NatronGitHub/openfx-gmic#243,
+#   GreycLab/gmic#231; G'MIC 4.1.0 has the error, CImg 4.1.0's _fill() still reads the freed image:
+#   GreycLab/CImg#514). It is inside '#ifdef cimg_mp_func_run', which only G'MIC defines: it
+#   changes nothing in openfx-misc's build (applied to keep CImg.h as openfx-gmic's).
+# CImg 4.1.0 has the fixes of the other scripts that 4.0.8 needed (removed in openfx-gmic#329):
+# vvar() and vargkth() with two arguments (GreycLab/CImg#501), the log1p, absmaxabs/minabs and
+# '+', '-', '*', '/' fusions that rewrote the code of a variable (GreycLab/CImg#502,
+# GreycLab/CImg#508), the vector assignments 'V = expr' and '(V) = expr' (GreycLab/CImg#505,
+# GreycLab/CImg#511), same() writing into a live temporary (GreycLab/CImg#512), FFTW's
+# fftw_cleanup_threads() at unload (GreycLab/CImg#500), and cimg_snprintf() with MSVC
+# (GreycLab/CImg#507).
 # cmake/OFXMiscCImg.cmake reads these variables: keep each on one line, as a plain "NAME=value"
 # assignment. A patch list (CIMG_PATCHES, POCKETFFT_PATCHES) may be empty ("CIMG_PATCHES=", e.g.
 # after a bump that makes all its patches unnecessary), as in openfx-gmic, but its line must be
 # there.
-CIMG_PATCHES_FROM=3db6a40e3ba49ce75009aaadcbcffa83dd51b3ba
-CIMG_PATCHES=patches/cimg-omp-rand.sh patches/cimg-vvar2.sh patches/cimg-vargkth2.sh patches/cimg-log1p-peephole.sh patches/cimg-abs-peephole.sh patches/cimg-fusion-guards.sh patches/cimg-vector-assign.sh patches/cimg-same-reuse.sh patches/cimg-fftw-no-cleanup-at-unload.sh patches/cimg-msvc-snprintf.sh patches/cimg-run-realloc.sh
+CIMG_PATCHES_FROM=6974e98295e725aba87caa0b53a3e91f9cb9c57f
+CIMG_PATCHES=patches/cimg-omp-rand.sh patches/cimg-run-realloc.sh
 
 # pocketfft (FFT=pocketfft), C++ header-only version, at a pinned commit of its 'cpp' branch: the
 # same commit and checksum as openfx-gmic's gmic_sources.txt (or its Makefile, before
 # openfx-gmic #263)
-POCKETFFTCOMMIT=4d865cba24359b05b37da4e75aee24498c3b78e7
-POCKETFFT_SHA256=518a95c552aeaee352aa30122137cd9e135d23c91e2863d9272aaa758744c86d
+POCKETFFTCOMMIT=2b80f5e8f323e5c5f5aa8f4f579265d9c364728d
+POCKETFFT_SHA256=c24d4e4ad1bc3a4b58fe658b90f3675588d5cb73787fb728e439fa1135c1fe5d
 # Local patches to pocketfft_hdronly.h, applied in order, the same as openfx-gmic's
-# POCKETFFT_PATCHES (copies of its scripts at CIMG_PATCHES_FROM, as the CImg patches). If it is
-# empty, the configure uses the header unpatched and says so; it fails if the header it uses has
-# thread_local (#449), patched or not. The configure applies the patches at each run to a copy of
-# the downloaded header (kept unpatched as CImg/pocketfft_hdronly.h.orig, checked against
-# POCKETFFT_SHA256), and writes CImg/pocketfft_hdronly.h when the result changed.
-# - pocketfft-no-thread-local.sh: the thread pool passes each task's share of the work as
-#   parameters (upstream's https://github.com/mreineck/pocketfft/pull/3) instead of setting two
-#   thread_local variables: macOS never unloads a binary that has one
-#   (https://github.com/NatronGitHub/openfx-misc/issues/449; why:
-#   https://github.com/NatronGitHub/openfx/issues/385)
-POCKETFFT_PATCHES=patches/pocketfft-no-thread-local.sh
+# POCKETFFT_PATCHES (copies of its scripts at CIMG_PATCHES_FROM, as the CImg patches): none since
+# 2b80f5e8, whose thread pool has no thread_local variables
+# (https://github.com/mreineck/pocketfft/pull/3; macOS never unloads a binary that has one:
+# https://github.com/NatronGitHub/openfx-misc/issues/449, why:
+# https://github.com/NatronGitHub/openfx/issues/385). When it is empty, the configure uses the
+# header unpatched and says so; it fails if the header it uses has thread_local (#449), patched or
+# not. The configure applies the patches at each run to a copy of the downloaded header (kept
+# unpatched as CImg/pocketfft_hdronly.h.orig, checked against POCKETFFT_SHA256), and writes
+# CImg/pocketfft_hdronly.h when the result changed.
+POCKETFFT_PATCHES=
