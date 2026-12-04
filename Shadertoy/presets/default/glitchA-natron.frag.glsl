@@ -14,12 +14,13 @@ vec4 posterize(vec4 color, float numColors)
 
 vec2 quantize(vec2 v, float steps)
 {
-    return floor(v * steps) / steps;
+    // 0 steps (t = 0, e.g. at integer times) would give 0/0: use the limit, 0, for v in [0,1)
+    return steps > 0.0 ? floor(v * steps) / steps : vec2(0.0);
 }
 
 float dist(vec2 a, vec2 b)
 {
-    return sqrt(pow(b.x - a.x, 2.0) + pow(b.y - a.y, 2.0));
+    return distance(a, b); // (pow() of a negative base is undefined)
 }
 
 void mainImage( out vec4 fragColor, in vec2 fragCoord )
@@ -28,7 +29,9 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord )
     float amount = pow(GlitchAmount, 2.0);
     vec2 pixel = iRenderScale.xy / iResolution.xy;    
     vec4 color = texture2D(iChannel0, uv);
-    float t = mod(mod(iTime, amount * 100.0 * (amount - 0.5)) * 109.0, 1.0);
+    // (mod by 0, at Intensity 0 or sqrt(0.5), is undefined: t is 0 there)
+    float period = amount * 100.0 * (amount - 0.5);
+    float t = period != 0.0 ? mod(mod(iTime, period) * 109.0, 1.0) : 0.0;
     vec4 postColor = posterize(color, 16.0);
     vec4 a = posterize(texture2D(iChannel0, quantize(uv, 64.0 * t) + pixel * (postColor.rb - vec2(.5)) * 100.0), 5.0).rbga;
     vec4 b = posterize(texture2D(iChannel0, quantize(uv, 32.0 - t) + pixel * (postColor.rg - vec2(.5)) * 1000.0), 4.0).gbra;
