@@ -68,6 +68,20 @@ or later, the system's libstdc++ (GCC 11 or later), `libGL.so.1` (OpenGL) and `l
 `net.sf.openfx.DenoiseSharpen.ofx`): these system libraries are never bundled. Any other library is
 inside the bundle (`<bundle>.ofx.bundle/Libraries`).
 
+**Shader cache of the OSMesa Shadertoy** (Linux and macOS): its CPU renderer (llvmpipe) can keep
+the shaders that it compiles in an on-disk cache, which is off by default. With a warm cache, the
+first render of a shader skips that compilation, which helps batch and render-farm renders, where
+each process compiles again. To turn it on, set these environment variables before starting the
+host: `MESA_SHADER_CACHE_DISABLE=false` and `MESA_SHADER_CACHE_DIR=<a directory>` (on a render
+farm, a local directory on each machine). Always set the directory: otherwise Mesa uses the
+user's shared `$XDG_CACHE_HOME/mesa_shader_cache_db` (by default `~/.cache/mesa_shader_cache_db`).
+The variables also reach the host's own Mesa, if it uses one (Linux), and the processes that the
+host starts. The cache is tied to the Shadertoy binary: a new version starts with an empty cache.
+Its size is capped at 1 GB by default (`MESA_SHADER_CACHE_MAX_SIZE`).
+Natron 2.6 is to turn the cache on by default, in a folder of Natron's cache directory, unless
+these variables are already set.
+The Windows OSMesa Shadertoy has no shader cache.
+
 **Install either the full set or standalone bundles, not both**: the standalone
 bundles contain the same plugins, with the same identifiers and versions, as the full
 set (DenoiseSharpen and NoOp are also in `Misc.ofx.bundle`), and a host must not find a plugin
@@ -525,6 +539,8 @@ to the prefix (or absolute). The main options are:
   the static `libMangledOSMesa32.a` is linked with the flags of `pkg-config --static`
   (the `Libs.private` of `OSMESA_PATH`'s `osmesa.pc`); by default, those of
   `pkg-config --libs`.
+  With osmesa-install r3 or later, see [Shader cache of the OSMesa Shadertoy](#binary-downloads)
+  above.
 - `-DOFX_BUILD_HOSTDEMO=ON`: also build openfx's test host `hostDemo` and install it into
   `<prefix>/bin`, for the render tests: `.github/tools/rendertest.sh <prefix>` (checks
   the outputs of a few plugins) and `.github/tools/smoketest.sh <prefix>` (renders every

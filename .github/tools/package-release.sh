@@ -307,6 +307,24 @@ folders).
 EOF
         fi
     fi
+    if [ -n "$stmesa" ] && [ "$os" != Windows ]; then cat << 'EOF'
+
+Shader cache of the OSMesa Shadertoy
+------------------------------------
+Its CPU renderer (llvmpipe) can keep the shaders that it compiles in an on-disk
+cache, off by default. A warm cache skips that compilation at the first render
+of a shader, which helps batch and render-farm renders. To turn it on, set
+these environment variables before starting the host:
+  MESA_SHADER_CACHE_DISABLE=false
+  MESA_SHADER_CACHE_DIR=<a directory>
+(on a render farm, a local directory on each machine). Always set the
+directory: otherwise Mesa uses the user's shared
+$XDG_CACHE_HOME/mesa_shader_cache_db (by default ~/.cache/mesa_shader_cache_db).
+They also reach the host's own Mesa, if it uses one (Linux), and the processes
+that the host starts. A new version starts with an empty cache; its size
+is capped at 1 GB by default (MESA_SHADER_CACHE_MAX_SIZE).
+EOF
+    fi
     cat << 'EOF'
 
 Natron already includes all these plug-ins: Natron users don't need them.
