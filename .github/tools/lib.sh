@@ -104,3 +104,48 @@ sha256_of() {
         shasum -a 256 "$1" | cut -d' ' -f1
     fi
 }
+
+# gpu_probe_ok FILE: whether FILE, the output (stdout and stderr) of
+#   hostDemo --no-std-paths --gpu=opengl -p <a plug-in that doesn't exist>
+# says that hostDemo renders with OpenGL here (rendertest.sh, smoketest.sh). An older hostDemo
+# rejects the option, one built without OFX_HOSTSUPPORT_OPENGL says so, one without a context
+# warns: each prints an "Error:" or "Warning:" line that names --gpu. A capable one only prints
+# the "Error: plug-in ... not found" line. Only hostDemo's own lines are matched, so that a
+# wrapper that echoes the command line (e.g. a debugger) doesn't change the result.
+gpu_probe_ok() {
+    ! grep -q -E -e '^(Error|Warning): .*--gpu' "$1" && grep -q -E -e '^Error: plug-in .* not found' "$1"
+}
+
+# gpu_probe_why FILE: hostDemo's lines of FILE that say why it doesn't render with OpenGL
+gpu_probe_why() {
+    grep -E -e '^(Error|Warning): .*--gpu' "$1" || true
+}
+
+# shadertoy_presets BUNDLE: the presets of the Shadertoy.ofx.bundle BUNDLE, one "INDEX|NAME" line
+# each, INDEX being the option of its "Load from Preset" choice (imageShaderPreset; 0 is "No
+# preset"). As the plug-in's presetsFromDir: the lines of Contents/Resources/presets/default/
+# Shadertoy.txt that don't start with "#" and have two quoted strings (the name and the file),
+# whose file exists, the first one of each file only. A line that the plug-in skips though it
+# isn't a comment or blank (fewer than four quotes, or a missing file) gets a warning on stderr.
+shadertoy_presets() {
+    local dir=$1/Contents/Resources/presets/default line rest name file i=0 n=0 seen=' '
+    [ -f "$dir/Shadertoy.txt" ] || { echo "shadertoy_presets: no $dir/Shadertoy.txt" >&2; return 1; }
+    while IFS= read -r line || [ -n "$line" ]; do
+        line=${line%$'\r'}
+        n=$((n + 1))
+        case "$line" in
+            '#'*|'') continue ;;
+            *'"'*'"'*'"'*'"'*) ;;
+            *) case "$line" in *[![:space:]]*)
+                   echo "warning: Shadertoy.txt:$n is not a preset (two quoted strings): $line" >&2 ;;
+               esac
+               continue ;;
+        esac
+        rest=${line#*\"} name=${rest%%\"*} rest=${rest#*\"} rest=${rest#*\"} file=${rest%%\"*}
+        [ -f "$dir/$file" ] || { echo "warning: Shadertoy.txt:$n: no file $file" >&2; continue; }
+        case "$seen" in *" /$file/ "*) continue ;; esac
+        seen="$seen/$file/ "
+        i=$((i + 1))
+        echo "$i|$name"
+    done < "$dir/Shadertoy.txt"
+}

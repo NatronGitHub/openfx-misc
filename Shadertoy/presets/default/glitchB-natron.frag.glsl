@@ -93,13 +93,14 @@ vec3 distort(sampler2D sampler, vec2 uv, float edgeSize)
     vec3 rgb = texture2D(sampler, uv + (distort + (pixel - pixel / 2.0) * vec2(shiftx, shifty) * (50.0 + 100.0 * Amount)) * Amount).rgb;
     vec3 hsv = rgb2hsv(rgb);
     hsv.y = mod(hsv.y + shifty * pow(Amount, 5.0) * 0.25, 1.0);
-    return posterize(hsv2rgb(hsv), floor(mix(256.0, pow(1.0 - hsv.z - 0.5, 2.0) * 64.0 * shiftx + 4.0, 1.0 - pow(1.0 - Amount, 5.0))));
+    // (0.5 - hsv.z) squared: pow() of a negative base is undefined (NaN)
+    float v = 0.5 - hsv.z;
+    return posterize(hsv2rgb(hsv), floor(mix(256.0, v * v * 64.0 * shiftx + 4.0, 1.0 - pow(1.0 - Amount, 5.0))));
 }
 
 void mainImage( out vec4 fragColor, in vec2 fragCoord )
 {
 	vec2 uv = fragCoord.xy / iResolution.xy;
-    vec3 finalColor;
-    finalColor += distort(iChannel0, uv, 8.0);
+    vec3 finalColor = distort(iChannel0, uv, 8.0); // (was += on an uninitialized value)
     fragColor = vec4(finalColor, 1.0);
 }

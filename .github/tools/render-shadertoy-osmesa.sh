@@ -1,14 +1,17 @@
 #!/bin/bash
 # Render test of an OSMesa Shadertoy bundle with hostDemo (release.yml: Linux, macOS, and the
-# Windows UCRT64 Shadertoy, in MSYS2's bash). smoketest.sh skips
-# Shadertoy, since the OpenGL-only one doesn't describe in hostDemo (no OpenGL render suite), but
-# the OSMesa one renders on the CPU: describe it, render frame 0 in the general context, and check
-# that the output is not empty. On macOS, each architecture of the bundle that the machine can run
-# (x86_64 through Rosetta, if installed) is tested, with the same architecture of hostDemo.
+# Windows UCRT64 Shadertoy, in MSYS2's bash). smoketest.sh also renders the OSMesa Shadertoy on
+# the CPU (see its OPENGL list); this test checks the output: describe it, render frame 0 in the
+# general context, and check that the output is not empty. Then render every preset (the "Load
+# from Preset" choice, lib.sh's shadertoy_presets) at float, frame 0, quarter scale: each must
+# compile and render without NaN (hostDemo fails a float output with NaN). On macOS, each
+# architecture of the bundle that the machine can run (x86_64 through Rosetta, if installed) is
+# tested, with the same architecture of hostDemo.
 #
 # Usage: .github/tools/render-shadertoy-osmesa.sh PLUGINS_DIR HOSTDEMO
 #   PLUGINS_DIR: the directory of Shadertoy.ofx.bundle (e.g. <prefix>/OFX/Plugins)
 set -eo pipefail
+. "$(dirname "$0")/lib.sh"
 
 if [ $# -ne 2 ] || [ ! -d "$1/Shadertoy.ofx.bundle" ] || [ ! -x "$2" ]; then
     sed -n '/^# Usage/,/^#   PLUGINS_DIR/p' "$0" | sed 's/^# \{0,1\}//'
@@ -49,6 +52,27 @@ run() { # run [ARCH]: describe and render with hostDemo (macOS: as ARCH)
         fi
         echo "ok: $(basename "$f") ($(wc -c < "$f" | tr -d " ") bytes)"
     done
+    local i name status n=0 bad=()
+    while IFS='|' read -r i name; do
+        n=$((n + 1))
+        # (120 s each, as rendertest.sh's maxsec=120: a preset that hangs fails alone)
+        status=0
+        (cd "$d" && export OFX_PLUGIN_PATH=$plugin_path &&
+             run_with_timeout 120 "${pre[@]}" "$hostdemo" --no-std-paths --no-cache --quiet \
+                 -p net.sf.openfx.Shadertoy -c general -d float -i iChannel0=ramp -i iChannel1=checker:8 \
+                 imageShaderPreset="$i" --frames 0 --scale 0.25 < /dev/null > "preset-$i.log" 2>&1) || status=$?
+        [ "$status" != 142 ] || echo "timeout: killed after 120s" >> "$d/preset-$i.log"
+        if [ "$status" != 0 ]; then
+            bad+=("$name")
+            echo "ERROR: preset $i \"$name\":"
+            sed 's/^/  | /' "$d/preset-$i.log"
+        fi
+    done < <(shadertoy_presets "$plugins/Shadertoy.ofx.bundle")
+    if [ $n = 0 ] || [ ${#bad[@]} != 0 ]; then
+        echo "ERROR: ${#bad[@]} of $n presets failed"
+        exit 1
+    fi
+    echo "ok: the $n presets"
 }
 
 if [ "$(uname)" = Darwin ]; then

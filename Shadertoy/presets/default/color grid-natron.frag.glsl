@@ -13,4 +13,4 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord )
     vec2  pa = smoothstep( 0.0, 0.2, id*(0.5 + 0.5*cos(6.2831*px)) );
     
     fragColor = vec4( co*pa.x*pa.y, 1.0 );
-}<
+}

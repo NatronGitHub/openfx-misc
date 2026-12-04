@@ -114,10 +114,6 @@ while IFS= read -r d; do
     case "$d" in /*) ;; *) d=$top/${d#./} ;; esac
     dirs+=("$d")
 done < <(echo "$bundles" | sed 's,/[^/]*$,,' | sort -u)
-if [ ${#dirs[@]} -eq 0 ]; then
-    echo "no *.ofx.bundle found in $*"
-    exit 1
-fi
 OFX_PLUGIN_PATH=$(IFS=:; echo "${dirs[*]}")
 # The plugin path of the OpenGL renders (--gpu=opengl): also the directories of Test and Shadertoy
 # (in a CMake install tree, they are already there)
@@ -129,7 +125,16 @@ while IFS= read -r d; do
 done < <(cd "$top" && find "$@" \( -name openfx -o -name DebugProxy \) -prune -o \
              \( -name Test.ofx.bundle -o -name Shadertoy.ofx.bundle \) -print -prune |
              sed 's,/[^/]*$,,' | sort -u)
+# (a prefix with only Shadertoy or Test, e.g. a Shadertoy-only build, has only OpenGL renders)
+if [ ${#gl_dirs[@]} -eq 0 ]; then
+    echo "no *.ofx.bundle found in $*"
+    exit 1
+fi
 gl_path=$(IFS=:; echo "${gl_dirs[*]}")
+# Shadertoy's bundle, for its presets (below)
+shadertoy_bundle=$(cd "$top" && find "$@" \( -name openfx -o -name DebugProxy \) -prune -o \
+                       -name Shadertoy.ofx.bundle -print -prune | head -1)
+case "$shadertoy_bundle" in ''|/*) ;; *) shadertoy_bundle=$top/${shadertoy_bundle#./} ;; esac
 # Windows: a native list (C:\...;D:\...), for the native hostDemo
 [ $windows = 0 ] || OFX_PLUGIN_PATH=$(cygpath -w -p "$OFX_PLUGIN_PATH")
 [ $windows = 0 ] || gl_path=$(cygpath -w -p "$gl_path")
@@ -533,16 +538,17 @@ hostdemo() {
 # Does hostDemo render with OpenGL here (--gpu=opengl: openfx#367, built with
 # OFX_HOSTSUPPORT_OPENGL, with an OpenGL context)? An older hostDemo rejects the option, one built
 # without it says so, one without a context warns: all name the option. A capable one only says
-# that the dummy plugin is not found. Without it, the renders with --gpu=opengl are skipped.
+# that the dummy plugin is not found (lib.sh's gpu_probe_ok). Without it, the renders with
+# --gpu=opengl are skipped.
 gpu_ok=0
 ( OFX_PLUGIN_PATH=$work/none; export OFX_PLUGIN_PATH; hostdemo gpuprobe.log --gpu=opengl -p rendertest.probe ) || true
-if ! grep -q -e '--gpu' gpuprobe.log && grep -q 'not found' gpuprobe.log; then
+if gpu_probe_ok gpuprobe.log; then
     gpu_ok=1
     echo "hostDemo renders with OpenGL (--gpu=opengl)"
     ( run_with_timeout "$RENDERTEST_TIMEOUT" "$HOSTDEMO" --gpu-renderers ) 2> /dev/null | sed 's/^/  /' || true
 else
     echo "note: hostDemo does not render with OpenGL here (--gpu=opengl): its renders are skipped"
-    grep -e '--gpu' gpuprobe.log | sed 's/^/  | /' || true
+    gpu_probe_why gpuprobe.log | sed 's/^/  | /'
     if [ "${RENDERTEST_GPU:-}" = require ]; then
         echo "rendertest: RENDERTEST_GPU=require, but hostDemo does not render with OpenGL here"
         exit 1
@@ -2304,6 +2310,17 @@ for _p in "Transform|TransformPlugin|TransformMaskedPlugin|scale=0.3,0.3 rotate=
     done
 done
 unset _p _name _plain _masked _params _tiles _masked_tiles _bo _tile _where _args _expect
+# Every Shadertoy preset (the "Load from Preset" choice, lib.sh's shadertoy_presets) compiles and
+# renders, with OpenGL, without NaN (hostDemo fails a float output with NaN): MergeOut and Color
+# Grid did not compile, Glitch A and B rendered NaN. A quarter-scale float frame 0 each, with a ramp
+# and a checkerboard as the first two inputs. (.github/tools/render-shadertoy-osmesa.sh does the
+# same on the CPU, for the OSMesa Shadertoy.)
+if [ -n "$shadertoy_bundle" ]; then
+    while IFS='|' read -r _i _name; do
+        tests+=("Shadertoy OpenGL preset $_name|net.sf.openfx.Shadertoy|general|float|maxsec=120||--gpu=opengl -i iChannel0=ramp -i iChannel1=checker:8 imageShaderPreset=$_i --frames 0 --scale 0.25")
+    done < <(shadertoy_presets "$shadertoy_bundle")
+fi
+unset _i _name
 
 # RENDERTEST_KEEP: keep the status ($1) of render $n, and its report and images if it rendered
 keep_render() {
