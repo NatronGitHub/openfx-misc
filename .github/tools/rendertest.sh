@@ -1426,6 +1426,22 @@ tests=(
     "Merge range from A, no A|net.sf.openfx.MergePlugin|general|float|timedomain=default||-i A=none -i B=ramp -i Mask=none rangeFrom=A --frames 0"
     "Merge range, filter context (host default: getTimeDomain is general context only)|net.sf.openfx.MergePlugin|filter|float|timedomain=default||-i A=checker:16 -i Source=ramp -i Mask=none --frames 0"
     "Merge 2 range, host default|net.sf.openfx.MergePlugin|general|float|timedomain=default||-m 2 -i A=checker:16 -i B=ramp -i Mask=none --frames 0"
+    # Merge in the general context (#487): Alpha inputs alone give an Alpha Output (A over B, alpha 0.5 +
+    # 0.6 x 0.5 = 0.8); an Alpha A with an RGBA B gives RGBA, with A mapped to RGBA by the host (hostDemo
+    # maps Alpha to (a, a, a, a): 0.5 + 0.3 x 0.5 = 0.65).
+    "Merge general Alpha inputs|net.sf.openfx.MergePlugin|general|float|comps=Alpha+mean=0.8||-i A=solid:0.4,0.4,0.4,0.5#alpha -i B=solid:0.3,0.3,0.3,0.6#alpha -i Mask=none --frames 0"
+    "Merge general Alpha A, RGBA B|net.sf.openfx.MergePlugin|general|*|comps=RGBA+mean=0.65,0.65,0.65,0.8||-i A=solid:0.4,0.4,0.4,0.5#alpha -i B=solid:0.3,0.3,0.3,0.6 -i Mask=none --frames 0"
+    # A host that doesn't remap the inputs (hostDemo --keep-components=inputs, openfx#478): Merge reads each
+    # input in the Output's components (before, the render failed with kOfxStatErrImageFormat). An unmapped
+    # Alpha input is (0, 0, 0, a), so its RGB is 0, not the (a, a, a, a) of hostDemo's own mapping above:
+    # an Alpha A over an RGBA B is 0 + 0.3 x 0.5 = 0.15 (0.65 mapped), alpha 0.8; an RGBA A over an Alpha B
+    # is 0.4 + 0 x 0.5 = 0.4, alpha 0.8. An unmapped RGB B is opaque: 0.4 + 0.3 x 0.5 = 0.55, alpha 1. In the
+    # filter context, the Output has the Source's components (Alpha), and an unmapped RGBA A gives its alpha:
+    # 0.5 + 0.6 x 0.5 = 0.8.
+    "Merge general unmapped Alpha A, RGBA B|net.sf.openfx.MergePlugin|general|*|comps=RGBA+mean=0.15,0.15,0.15,0.8||--keep-components=inputs -i A=solid:0.4,0.4,0.4,0.5#alpha -i B=solid:0.3,0.3,0.3,0.6 -i Mask=none --frames 0"
+    "Merge general RGBA A, unmapped Alpha B|net.sf.openfx.MergePlugin|general|*|comps=RGBA+mean=0.4,0.4,0.4,0.8||--keep-components=inputs -i A=solid:0.4,0.4,0.4,0.5 -i B=solid:0.3,0.3,0.3,0.6#alpha -i Mask=none --frames 0"
+    "Merge general RGBA A, unmapped RGB B|net.sf.openfx.MergePlugin|general|*|comps=RGBA+mean=0.55,0.55,0.55,1||--keep-components=inputs -i A=solid:0.4,0.4,0.4,0.5 -i B=solid:0.3,0.3,0.3,0.6#rgb -i Mask=none --frames 0"
+    "Merge filter unmapped RGBA A, Alpha Source|net.sf.openfx.MergePlugin|filter|*|comps=Alpha+mean=0.8||--keep-components=inputs -i A=solid:0.4,0.4,0.4,0.5 -i Source=solid:0.3,0.3,0.3,0.6#alpha -i Mask=none --frames 0"
     # ReConverge (checked on view 0, the left view): Shift Both, disparity 11 and offset 3: each
     # half is truncated separately (trunc(5.5) + trunc(1.5) = 6, where
     # trunc((11 + 3) / 2) would give 7), so the left view is shifted right by 6 pixels: the first

@@ -898,10 +898,10 @@ src/upstream-notes/ofx.md:
   2026-12-02). Premult and Unpremult never request Alpha (RGBA only), so they are not affected.
   Merge requests an Alpha Output only in the general context, when the host reports all its
   connected inputs as Alpha; in the filter context, it requests Alpha for its A inputs when the
-  Source is Alpha. A host that delivers Alpha images but keeps the Output RGBA makes the render fail
-  with kOfxStatErrImageFormat (each input's components must equal the Output's). Merge renders when
-  the images it gets have the Output's components, for example on a host whose images are always
-  RGBA. Source: Premult.cpp, Merge.cpp (getClipPreferences, setupAndProcess); #487.
+  Source is Alpha. Merge renders either way: it follows the Output image's components, and reads an
+  input image with other components in the Output's (an Alpha input in an RGBA Output is
+  (0, 0, 0, a)); it failed before with kOfxStatErrImageFormat. Source: Premult.cpp, Merge.cpp
+  (getClipPreferences, pixelInComponents); #487.
 
 * FilmLight Baselight
 
