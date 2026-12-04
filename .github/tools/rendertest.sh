@@ -114,10 +114,6 @@ while IFS= read -r d; do
     case "$d" in /*) ;; *) d=$top/${d#./} ;; esac
     dirs+=("$d")
 done < <(echo "$bundles" | sed 's,/[^/]*$,,' | sort -u)
-if [ ${#dirs[@]} -eq 0 ]; then
-    echo "no *.ofx.bundle found in $*"
-    exit 1
-fi
 OFX_PLUGIN_PATH=$(IFS=:; echo "${dirs[*]}")
 # The plugin path of the OpenGL renders (--gpu=opengl): also the directories of Test and Shadertoy
 # (in a CMake install tree, they are already there)
@@ -129,6 +125,11 @@ while IFS= read -r d; do
 done < <(cd "$top" && find "$@" \( -name openfx -o -name DebugProxy \) -prune -o \
              \( -name Test.ofx.bundle -o -name Shadertoy.ofx.bundle \) -print -prune |
              sed 's,/[^/]*$,,' | sort -u)
+# (a prefix with only Shadertoy or Test, e.g. a Shadertoy-only build, has only OpenGL renders)
+if [ ${#gl_dirs[@]} -eq 0 ]; then
+    echo "no *.ofx.bundle found in $*"
+    exit 1
+fi
 gl_path=$(IFS=:; echo "${gl_dirs[*]}")
 # Windows: a native list (C:\...;D:\...), for the native hostDemo
 [ $windows = 0 ] || OFX_PLUGIN_PATH=$(cygpath -w -p "$OFX_PLUGIN_PATH")

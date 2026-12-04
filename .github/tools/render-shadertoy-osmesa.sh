@@ -1,10 +1,10 @@
 #!/bin/bash
 # Render test of an OSMesa Shadertoy bundle with hostDemo (release.yml: Linux, macOS, and the
-# Windows UCRT64 Shadertoy, in MSYS2's bash). smoketest.sh skips
-# Shadertoy, since the OpenGL-only one doesn't describe in hostDemo (no OpenGL render suite), but
-# the OSMesa one renders on the CPU: describe it, render frame 0 in the general context, and check
-# that the output is not empty. On macOS, each architecture of the bundle that the machine can run
-# (x86_64 through Rosetta, if installed) is tested, with the same architecture of hostDemo.
+# Windows UCRT64 Shadertoy, in MSYS2's bash). smoketest.sh also renders the OSMesa Shadertoy on
+# the CPU (see its OPENGL list); this test checks the output: describe it, render frame 0 in the
+# general context, and check that the output is not empty. On macOS, each architecture of the
+# bundle that the machine can run (x86_64 through Rosetta, if installed) is tested, with the same
+# architecture of hostDemo.
 #
 # Usage: .github/tools/render-shadertoy-osmesa.sh PLUGINS_DIR HOSTDEMO
 #   PLUGINS_DIR: the directory of Shadertoy.ofx.bundle (e.g. <prefix>/OFX/Plugins)

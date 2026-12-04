@@ -30,7 +30,7 @@ name: Binary release
 # OSMesa (Shadertoy's CPU rendering) needs a mangled OSMesa and LLVM: every platform downloads
 # the prebuilt static OSMesa + LLVM of an osmesa-install binary release
 # (.github/tools/fetch-osmesa.sh), OSMESA_RELEASE below: the "osmesa_release" input of a manual
-# run, else the OSMESA_INSTALL_RELEASE repository variable, else osmesa-mesa-25.0.7-llvm-19.1.7-r2:
+# run, else the OSMESA_INSTALL_RELEASE repository variable, else osmesa-mesa-25.0.7-llvm-19.1.7-r3:
 #     https://github.com/devernay/osmesa-install/releases/download/<TAG>/osmesa-install-<TAG>-<PLATFORM>.tar.xz
 # with PLATFORM linux-x86_64, macos14-arm64 and macos14-x86_64 (macOS 14, merged with lipo; before
 # r2: macos-arm64 and macos-x86_64; else macos-universal) and windows-ucrt64-x86_64 (the UCRT64
@@ -85,7 +85,7 @@ on:
         required: false
         default: false
       osmesa_release:
-        description: 'osmesa-install release tag with prebuilt OSMesa, listed in .github/parameters/osmesa-install.sha256 (empty: the OSMESA_INSTALL_RELEASE variable, else osmesa-mesa-25.0.7-llvm-19.1.7-r2)'
+        description: 'osmesa-install release tag with prebuilt OSMesa, listed in .github/parameters/osmesa-install.sha256 (empty: the OSMESA_INSTALL_RELEASE variable, else osmesa-mesa-25.0.7-llvm-19.1.7-r3)'
         required: false
         default: ''
 
@@ -112,7 +112,7 @@ env:
   # The osmesa-install release of the prebuilt OSMesa (macOS, Windows, and Linux when listed):
   # the input of a manual run, else the OSMESA_INSTALL_RELEASE repository variable, else the
   # default below (its assets are pinned in .github/parameters/osmesa-install.sha256)
-  OSMESA_RELEASE: ${{ inputs.osmesa_release || vars.OSMESA_INSTALL_RELEASE || 'osmesa-mesa-25.0.7-llvm-19.1.7-r2' }}
+  OSMESA_RELEASE: ${{ inputs.osmesa_release || vars.OSMESA_INSTALL_RELEASE || 'osmesa-mesa-25.0.7-llvm-19.1.7-r3' }}
   # Release builds (C++17, passed explicitly), without the Test bundle; the bundles are
   # deployed (OFX_DEPLOY_BUNDLES: on macOS, osxDeploy.sh copies the non-system libraries
   # into the bundles); hostDemo is built for the smoke test (installed in <prefix>/bin,
