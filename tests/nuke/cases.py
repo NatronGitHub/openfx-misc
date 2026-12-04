@@ -503,6 +503,11 @@ IMAGES = {
                                 "1.5 - 2 * " + U)) + (_ALPHA_RAMP0,),
         "py": _premultiplied(_uvwarp),
     },
+    # STMap: positions from 8 pixels before the source to 8 pixels after it
+    "stmap_wide": {
+        "nuke": ("-0.25 + 1.5 * " + U, "-0.25 + 1.5 * " + V, "0", "1"),
+        "py": lambda x, y: (-.25 + 1.5 * _u(x), -.25 + 1.5 * _v(y), 0., 1.),
+    },
     "stmap_pa": {
         "nuke": tuple("(%s) * %s" % (c, _ALPHA_RAMP0)
                       for c in ("0.25 + 0.5 * %s + 0.1 * %s" % (U, V),
@@ -2641,16 +2646,32 @@ CASES += [
          nuke_inputs=["ramp", "stmap_a0"],
          clips={"Source": "ramp", "UV": "stmap_a0"}, channels="rgba",
          tolerance=2e-3),
+    # Outside the source, STMap 3 repeats the edge pixels (Black Outside is
+    # off by default), as the reference renders do: positions up to 8 pixels
+    # outside, and U = V = 0 (the corner of the source), where black outside
+    # took a quarter of the corner pixel.
+    case("STMap uv = rgb, outside the source",
+         ("STMap", {"uv": "rgb"}), (ofx_id("STMap"), {}),
+         nuke_inputs=["ramp", "stmap_wide"],
+         clips={"Source": "ramp", "UV": "stmap_wide"}, channels="rgba",
+         tolerance=2e-3),
+    # Not compared: the last alpha-0 column (x = 7), where U and V jump to
+    # the next column's; the reference renders there are not blurred along x,
+    # and ours is (over 8.6 pixels).
+    case("STMap uv = rgb, alpha 0 on the left",
+         ("STMap", {"uv": "rgb"}), (ofx_id("STMap"), {}),
+         nuke_inputs=["ramp", "stmap_a0"],
+         clips={"Source": "ramp", "UV": "stmap_a0"},
+         region=(0, 0, 7, HEIGHT), channels="rgba", tolerance=2e-3),
     # UV (and, for STMap, a blur) premultiplied by an alpha that is 0 on the
     # 8 left columns, then fractional, with Premultiplied off and on (on: a
     # documented difference, the tests/nuke reference renders show no effect
-    # from its premultiplied knob, #470). STMap: the columns where alpha is not 0 (where
-    # it is, U = V = 0 samples the corner of the source, which the reference
-    # takes as the corner pixel and ours as a quarter of it, with Black
-    # Outside). IDistort: the reference node reads UV from its only image
-    # input (its second input is the mask), so Source is the UV image, as in
-    # the other IDistort cases. With the checkbox off, ours is within 0.0013
-    # of the reference (on one row: y = 18, x = 27 to 30; elsewhere 1e-3).
+    # from its premultiplied knob, #470). STMap: the columns where alpha is
+    # not 0 (the alpha-0 case above has the others). IDistort: the reference
+    # node reads UV from its only image input (its second input is the
+    # mask), so Source is the UV image, as in the other IDistort cases. With
+    # the checkbox off, ours is within 0.0013 of the reference (on one row:
+    # y = 18, x = 27 to 30; elsewhere 1e-3).
     case("IDistort uv = rgb, alpha ramp from 0",
          ("IDistort", {"uv": "rgb"}), (ofx_id("IDistort"), {}),
          clips={"Source": "uvwarp_pa", "UV": "uvwarp_pa"},

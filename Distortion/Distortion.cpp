@@ -119,7 +119,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "(e.g. Transform, CornerPin, Dot, NoOp, Switch), the original image is sampled only once.\n" \
     "In version 3, the Impulse filter takes the pixel that contains the sample position plus 0.01 pixel, and the Box " \
     "filter interpolates like Cubic without a blur (with a blur, it averages the blurred area).\n" \
-    "Version 2 (obsolete, kept for old projects) multiplies the output by the Alpha Channel from UV.\n" \
+    "Version 2 (obsolete, kept for old projects) multiplies the output by the Alpha Channel from UV, and has Black Outside on by default (version 3 repeats the edge pixels outside the source by default).\n" \
     "This plugin concatenates transforms upstream." \
 
 #define kPluginSTMapIdentifier "net.sf.openfx.STMap"
@@ -194,6 +194,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              (#271, in version 3.0 and the obsolete 2.1, not released yet) Unpremult UV is labelled
 //              Premultiplied and comes after the mask params, as the reference's premultiplied knob; the
 //              shared (Un)premult checkbox, which did nothing, is secret. Rendered pixels are unchanged.
+//              (in version 3.0, not released yet) STMap: Black Outside is off by default (on in the obsolete
+//              2.1): the edge pixels repeat outside the source, as in the tests/nuke reference renders, also
+//              at a U or V of exactly 0 or 1 (black outside took half or a quarter of the edge pixel there).
 // LensDistortion 5.0, IDistort and STMap 3.0: an Output Mode, Direction, Extent or U/V Wrap Mode value that is not
 //              an option (a corrupt project) fails the render with an error (#506)
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
@@ -6089,7 +6092,11 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
         }
         describeUnusedPremultParams(desc, page);
     }
-    ofxsFilterDescribeParamsInterpolate2D( desc, page, (plugin == eDistortionPluginSTMap) );
+    // Black Outside: off by default, but on for the obsolete STMap 2. STMap 3 repeats the edge pixels outside
+    // the source, as the tests/nuke reference renders show (also at a UV of exactly 0 or 1, where black
+    // outside took a half or a quarter of the edge pixel). The default changed with the other version-3
+    // behaviours, so it is keyed on the first version-3 major (kPluginVersionUVSquarePixels).
+    ofxsFilterDescribeParamsInterpolate2D( desc, page, (plugin == eDistortionPluginSTMap) && (majorVersion < kPluginVersionUVSquarePixels) );
 #ifdef OFX_EXTENSIONS_NATRON
     if (plugin == eDistortionPluginLensDistortion && majorVersion >= 4 && getImageEffectHostDescription()->isNatron) {
         BooleanParamDescriptor *param = desc.defineBooleanParam(kParamCropToFormat);
