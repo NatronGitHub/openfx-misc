@@ -33,19 +33,18 @@
 # are), G'MIC's 'parallel' command (threads of one render sharing the global generator), a team
 # size changed by OMP_DYNAMIC, and concurrent renders (they share the global generator).
 #
-# Running it again on a patched file does nothing, and so does running it on a CImg.h where the
-# patched code no longer seeds itself from the global generator (an upstream fix). The script fails
-# in any other case: some of the expected code missing (e.g. after a GMICVER bump: then check what
-# upstream changed, and update or remove this patch), or CRLF line endings. Only POSIX sh, awk and
-# wc are used, for Linux, macOS and MSYS2.
+# Running it again on a patched file does nothing. The script fails in any other case: some of the
+# expected code missing (e.g. after a GMICVER bump: then check what upstream changed, and update
+# or remove this patch), or CRLF line endings. Only POSIX sh, awk and wc are used, for Linux,
+# macOS and MSYS2.
 set -e
 f="$1"
 
 marker="inline cimg_uint64 _rand_omp_begin() { // openfx-gmic patch (issue #44)"
 # expected number of parallel random loops (rand, noise) and of math parser copy constructors,
-# and number of occurrences of '_rand(),cimg::rng()' (spaces allowed) in CImg.h (G'MIC 4.0.7;
-# CImg develop has the same counts, with a 'user_macro(0),' initializer between the copy
-# constructor's 'result_end(mp.result_end?...' and its 'rng((cimg::_rand(),cimg::rng())) {')
+# and number of occurrences of '_rand(),cimg::rng()' (spaces allowed) in CImg.h (G'MIC 4.1.0: the
+# copy constructor has 'result_end(mp.result_end?...', 'user_macro(0),' then
+# 'rng((cimg::_rand(),cimg::rng())) {')
 nloops=8
 ncopies=1
 nloose=15
@@ -66,7 +65,7 @@ counts() {
     { t = $0; gsub(/^[ \t]+|[ \t]+$/, "", t)
       loose = (t ~ /_rand\(\) *, *cimg::rng\(\)/)
       loop = (prev ~ /cimg_pragma_openmp\(parallel cimg_openmp_if_size\(size\(\),/)
-      copy = (prev ~ /result_end\(mp\.result_end\?/ || (prev == "user_macro(0)," && prev2 ~ /result_end\(mp\.result_end\?/)) }
+      copy = (prev == "user_macro(0)," && prev2 ~ /result_end\(mp\.result_end\?/) }
     t == marker { m++ }
     loop && t == "cimg_uint64 rng = (cimg::_rand(),cimg::rng());" { old++ }
     loop && t == "cimg_uint64 rng = cimg::_rand_omp_begin();" { new++ }
@@ -92,12 +91,6 @@ if [ "$1" = 1 ] && [ "$2" = 0 ] && [ "$3" = $nloops ] && [ "$4" = 0 ] && [ "$5" 
   echo "$f: already patched (issue #44)"
   exit 0
 fi
-# fixed upstream: none of the places to patch seeds itself from the global generator, which is
-# used at most as often as in the other places of the 4.0.7 code
-if [ "$1" = 0 ] && [ "$3" = 0 ] && [ "$5" = 0 ] && [ "$6" -le $((nloose - nloops - ncopies)) ]; then
-  echo "$f: the parallel loops of rand and noise and the math parser copies no longer seed themselves from the global generator: not patched (fixed upstream) (issue #44)"
-  exit 0
-fi
 [ "$1" = 0 ] && [ "$2" = $nloops ] && [ "$3" = 0 ] && [ "$4" = $ncopies ] && [ "$5" = $((nloops + ncopies)) ] && [ "$6" = $nloose ] ||
   fail "expected $nloops parallel random loops (rand, noise) and $ncopies math parser copy constructor seeded with '(cimg::_rand(),cimg::rng())', and that expression $nloose times in all; found $2 loops, $4 copy constructors, $5 occurrences in these places and $6 in all ($3 patched loops, $1 patch markers)"
 
@@ -119,7 +112,7 @@ BEGIN { inloop = 0; sawfor = 0; insrand = 0; prev = ""; err = 0 }
     if (!sawfor) bad("no omp for loop (barrier) before the write-back")
     sub(/cimg::srand\(rng\)/, "cimg::_rand_omp_end(rng)", line)
     inloop = 0
-  } else if (t == "rng((cimg::_rand(),cimg::rng())) {" && (prev ~ /result_end\(mp\.result_end\?/ || (prev == "user_macro(0)," && prev2 ~ /result_end\(mp\.result_end\?/))) {
+  } else if (t == "rng((cimg::_rand(),cimg::rng())) {" && prev == "user_macro(0)," && prev2 ~ /result_end\(mp\.result_end\?/) {
     sub(/rng\(\(cimg::_rand\(\),cimg::rng\(\)\)\) \{/, "rng(mp.rng) { // openfx-gmic patch (issue #44): the state of the copied parser", line)
   }
   print line

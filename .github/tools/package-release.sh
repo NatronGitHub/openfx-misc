@@ -355,8 +355,8 @@ notice_block() {
 }
 
 # The CeCILL-C licence of CImg, in English: CImg/Licence_CeCILL-C_V1-en.txt, a copy of
-# https://github.com/GreycLab/CImg/blob/1a9fef439d17b73d9af8d8e59b65df9c989fde7a/Licence_CeCILL-C_V1-en.txt
-# (CIMGVERSION of CImg/CImgVersion.mk, CImg 4.0.8, the same as in 4.0.7; git blob
+# https://github.com/GreycLab/CImg/blob/5a359b5b840892c49e97880ce691317163347f95/Licence_CeCILL-C_V1-en.txt
+# (CIMGVERSION of CImg/CImgVersion.mk, CImg 4.1.0, the same as in 4.0.7 and 4.0.8; git blob
 # 2e9ffbaca595a36d06e5f3adbf2e2bb776529494),
 # taken from the checkout of this script and checked against this SHA256.
 cecill_c=$(dirname "$0")/../../CImg/Licence_CeCILL-C_V1-en.txt

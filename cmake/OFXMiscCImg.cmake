@@ -241,16 +241,16 @@ if(CIMG_FFT STREQUAL "pocketfft")
   cimg_apply_patches("${_pocketfft_applied_patches}" pocketfft_hdronly.h "${_pocketfft_patch_dir}"
     "(POCKETFFTCOMMIT ${_pocketfft_commit})")
   # macOS never unloads a binary that has a thread_local variable
-  # (https://github.com/NatronGitHub/openfx-misc/issues/449): pocketfft-no-thread-local.sh removes
-  # them, and this checks the result before it is written, whatever POCKETFFT_PATCHES is (an empty
-  # list included)
+  # (https://github.com/NatronGitHub/openfx-misc/issues/449): POCKETFFTCOMMIT has none since
+  # 2b80f5e8, and this checks the result before it is written, whatever POCKETFFT_PATCHES is (an
+  # empty list included)
   file(READ "${_pocketfft_patch_dir}/pocketfft_hdronly.h" _text)
   string(FIND "${_text}" "thread_local" _thread_local)
   if(NOT _thread_local EQUAL -1)
     message(FATAL_ERROR "pocketfft_hdronly.h has thread_local once patched, so macOS would never "
       "unload the CImg bundle (https://github.com/NatronGitHub/openfx-misc/issues/449): "
-      "POCKETFFT_PATCHES (CImg/CImgVersion.mk) must remove it, e.g. with "
-      "patches/pocketfft-no-thread-local.sh")
+      "POCKETFFTCOMMIT must be a commit without it (2b80f5e8 or later), or POCKETFFT_PATCHES "
+      "(CImg/CImgVersion.mk) must remove it")
   endif()
   configure_file("${_pocketfft_patch_dir}/pocketfft_hdronly.h" "${_pocketfft}" COPYONLY)
   file(REMOVE_RECURSE "${_pocketfft_patch_dir}")

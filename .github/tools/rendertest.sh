@@ -209,6 +209,10 @@ pfm("diffb.pfm", 64, 48, lambda x, y, c: (0.5, 0.5, 0.25)[c])
 pfm("kimpulse.pfm", 64, 64, lambda x, y, c: 1. if (x, y) == (32, 32) else 0.)
 # mirror65.pfm: a 65x8 PF (an odd width), white at x 0 to 9, black elsewhere (Mirror at render scale 0.5)
 pfm("mirror65.pfm", 65, 8, lambda x, y, c: 1. if x < 10 else 0.)
+# bilat.pfm: a 64x48 PF, a white line at x 30 to 33 on a textured grey (0.2 to 0.3, mean 0.25), for
+# the edge-preserving smoothing of the bilateral filters
+pfm("bilat.pfm", 64, 48,
+    lambda x, y, c: 1. if 30 <= x < 34 else 0.25 + 0.025 * ((x * 7 + y * 13) % 5 - 2))
 EOF2
 
 # check REPORT DEPTH EXPECT [CLIP=CRC32...]: check the --report JSON file of a
@@ -2048,20 +2052,20 @@ tests=(
     "CImgExpression vector X|net.sf.cimg.CImgExpression|filter|float|mean=0.5,0.5,0.5,0.5||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=X=[0.5,0.25];X[0]"
     # the '*' (parallel evaluation) prefix stays the first character of the expression
     "CImgExpression * prefix|net.sf.cimg.CImgExpression|filter|float|mean=0.5,0.5,0.5,0.5||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=*0.5"
-    # Math parser fixes of openfx-gmic's CImg patches (CImg/CImgVersion.mk), on CImg 4.0.8.
-    # cimg-fusion-guards.sh (openfx-gmic#232): '+', '-', '*' and '/' fused with the last opcode of an
-    # operand that is an assignment, and so rewrote the variable: y must be 2x (mean 719 on the 720
-    # columns; NaN without the patch), 2i (i without), and i/2 (i without)
+    # Math parser fixes that openfx-gmic's patches of CImg 4.0.8 backported, upstream since CImg
+    # 4.1.0. '+', '-', '*' and '/' fused with the last opcode of an operand that is an assignment,
+    # and so rewrote the variable (openfx-gmic#232, GreycLab/CImg#502, #508): y must be 2x (mean 719
+    # on the 720 columns; NaN with the bug), 2i (i with it), and i/2 (i with it)
     "CImgExpression assign in + operand|net.sf.cimg.CImgExpression|filter|float|mean=719,719,719,719||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=z=1+(y=x*2);y"
     "CImgExpression assign in - operand|net.sf.cimg.CImgExpression|filter|float|mean=0.5,1,1.5,2||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=z=1-(y=i*2);y"
     "CImgExpression assign in * operand|net.sf.cimg.CImgExpression|filter|float|mean=0.125,0.25,0.375,0.5||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=z=2*(y=i/2);y"
     "CImgExpression assign in / operand|net.sf.cimg.CImgExpression|filter|float|mean=0.125,0.25,0.375,0.5||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=z=(y=i/2)/3;y"
-    # cimg-vector-assign.sh (openfx-gmic#245): '(V)=f(V,...)' wrote into V while f() read it (2,2,4,4
-    # instead of 2,1,4,3), and '(A)=B' after 'B=sort(A)' took B's slot (size 0 instead of 3)
+    # openfx-gmic#245 (GreycLab/CImg#505, #511): '(V)=f(V,...)' wrote into V while f() read it
+    # (2,2,4,4 instead of 2,1,4,3), and '(A)=B' after 'B=sort(A)' took B's slot (size 0 instead of 3)
     "CImgExpression (V)= aliasing|net.sf.cimg.CImgExpression|filter|float|mean=0.5,0.25,1,0.75||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=A=[1,2,3,4];B=[0,1,1,0];(A)=mul(A,B,2);A[c]/4"
     "CImgExpression (V)= in place|net.sf.cimg.CImgExpression|filter|float|mean=0.75,0.75,0.75,0.75||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=A=[3,1,2];B=sort(A);(A)=B;size(B)/4"
-    # cimg-same-reuse.sh (openfx-gmic#246): same() of two N-value vectors wrote its result into slot
-    # N, which may be a live temporary: sin(1) + 1 (2 without the patch). The issue's vector36 is
+    # openfx-gmic#246 (GreycLab/CImg#512): same() of two N-value vectors wrote its result into slot
+    # N, which may be a live temporary: sin(1) + 1 (2 with the bug). The issue's vector36 is
     # slot 36 in a bare CImg parser; CImgExpression first defines T and K (X and Y only when used),
     # so a is slot 37 and sin(a) slot 38: vector38. T and K must stay small integers (render time 0,
     # scale 1), or they take constant slots and the case no longer reaches the bug
@@ -2073,6 +2077,17 @@ tests=(
     "CImgSmooth ramp|net.sf.cimg.CImgSmooth|filter|float|mean=0.5,0.5,0.5,0.5+nonconst||-i Source=ramp -i Mask=none"
     "CImgSharpenShock flat|net.sf.cimg.CImgSharpenShock|filter|float|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none"
     "CImgSharpenShock ramp|net.sf.cimg.CImgSharpenShock|filter|float|nonconst||-i Source=ramp -i Mask=none"
+    # The bilateral filters on bilat.pfm (a white line on a textured grey, mean 0.296875): they
+    # smooth the texture (0.2 to 0.3) and keep the line. The values (and tol=0.001) hold for CImg
+    # 4.0.8 and for CImg 4.1.0's new bilateral grid (GreycLab/CImg ab3f97ce), whose pixels differ by
+    # up to 2.2e-3 here (BilateralGuided). range= fails on an identity (the input's 0.2), max= on a
+    # plain blur (a Gaussian of the same size gives 0.37 with sigma_s=10, 0.75 with 2), mean= on a
+    # broken output.
+    "CImgBilateral edge|net.sf.cimg.CImgBilateral|filter|float|tol=0.001+mean=0.297,0.297,0.297,1+max=1,1,1,1+range=0.245,1.001||-i Source=file:bilat.pfm -i Mask=none sigma_r=0.1"
+    "CImgBilateralGuided edge|net.sf.cimg.CImgBilateralGuided|general|float|tol=0.001+mean=0.297,0.297,0.297,1+max=1,1,1,1+range=0.245,1.001||-i Source=file:bilat.pfm -i Guide=file:bilat.pfm sigma_r=0.1"
+    # RollingGuidance removes the details smaller than sigma_s: with the default 10 it removes the
+    # 4-pixel line too, so 2 here
+    "CImgRollingGuidance edge|net.sf.cimg.CImgRollingGuidance|filter|float|tol=0.001+mean=0.297,0.297,0.297,1+max=1,1,1,1+range=0.24,1.001||-i Source=file:bilat.pfm -i Mask=none sigma_r=0.1 sigma_s=2"
     # EdgeDetectCImg on a white pixel at (32,24), Separate channels into the processed channels
     # (output=0): Sobel (1-2-1 kernels, not normalized from version 5, issue #314) gives 2 next to
     # it and sqrt(2) on the diagonal; Prewitt (1-1-1 kernels, appended as filter 8) gives 1 and

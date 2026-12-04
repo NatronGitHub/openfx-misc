@@ -54,10 +54,9 @@
 // serialize the creation and destruction of plans process-wide, for all its users. Done once per
 // load of the binary (std::call_once), at load, before any render, as in openfx-gmic
 // (NatronGitHub/openfx-gmic#93). fftw_init_threads() was already called by CImg's static
-// FFTW3_static: calling it again does nothing. CImg keeps its own mutex. CImg 4.0.8 calls
-// fftw_cleanup_threads() only in ~FFTW3_static(), at unload; openfx-gmic's
-// cimg-fftw-no-cleanup-at-unload.sh (CImg/patches, GreycLab/CImg#500) removes that call too: at
-// dlclose, FFTW's detached workers were still exiting through the unmapped code. FFTW's idle
+// FFTW3_static: calling it again does nothing. CImg keeps its own mutex. CImg 4.1.0 never calls
+// fftw_cleanup_threads() (4.0.8 called it in ~FFTW3_static(), at unload: at dlclose, FFTW's
+// detached workers were still exiting through the unmapped code, GreycLab/CImg#500). FFTW's idle
 // workers and planner are kept until the process exits, which is also safer for the other users of
 // a shared FFTW, since the cleanup didn't take the planner lock. With a static FFTW, or a libfftw3
 // unloaded with the plug-in, the idle workers stay blocked in the unmapped code and a reload starts
