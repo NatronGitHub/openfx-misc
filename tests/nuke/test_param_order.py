@@ -30,7 +30,8 @@ import harness
 # The plug-ins that are not compared, with the reason.
 EXCLUDED = {
     "net.sf.openfx.NoOpPlugin": "Nuke's NoOp has no knobs",
-    "net.sf.openfx.joinViewsPlugin": "no params on either side",
+    "net.sf.openfx.joinViewsPlugin":
+        "no params in common (Nuke's viewassoc names the view of each input)",
     "net.sf.openfx.oneViewPlugin": "one param in common (view)",
     "net.sf.openfx.ShufflePlugin":
         "Nuke's Shuffle has one channel-routing knob, not one param per "
