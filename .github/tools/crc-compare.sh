@@ -22,6 +22,7 @@
 # hostDemo is PREFIX/bin/hostDemo for each prefix (-DOFX_BUILD_HOSTDEMO=ON), unless $HOSTDEMO is
 # set (then both runs use it); see rendertest.sh. The rendertest failures are not errors here:
 # only the differences between the two runs are.
+# rendertest.sh runs with RENDERTEST_MERGE_ALL=1 (every Merge operator), unless it is set.
 # CRC_COMPARE_KEEP=DIR: keep the runs in DIR/old and DIR/new (rendertest's logs, reports and
 # output images, RENDERTEST_KEEP_IMAGES=1) to look at the differences; by default they are deleted.
 # Run from the top of the source tree. Needs python3.
@@ -54,6 +55,8 @@ else
     trap 'rm -rf "$work"' EXIT
 fi
 [ $# -lt 3 ] || export RENDERTEST_ONLY=$3
+# every Merge operator (rendertest.sh), unless RENDERTEST_MERGE_ALL is set
+export RENDERTEST_MERGE_ALL=${RENDERTEST_MERGE_ALL:-1}
 
 for side in old new; do
     prefix=$old

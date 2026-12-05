@@ -9,6 +9,8 @@
 # RENDERTEST_ONLY=ERE: only the renders whose label (the first field of the test
 # list below) matches the extended regular expression ERE, e.g. ^CImgConvolve.
 # RENDERTEST_TIMEOUT=N: kill a hostDemo run after N seconds (default 300).
+# RENDERTEST_MERGE_ALL=1: render every Merge operator in each of the Merge operator cases (about 400 renders
+# instead of 20, for .github/tools/crc-compare.sh, which sets it).
 # RENDERTEST_GPU=require: fail if hostDemo can't render with OpenGL (by default, the renders with
 # --gpu=opengl in their arguments are skipped then, see below).
 # RENDERTEST_KEEP=DIR (an empty or new DIR: the renders of an earlier run would stay mixed in):
@@ -187,11 +189,11 @@ cd "$work"
 # PF (RGB, so opaque), black except a white 32x16 rectangle at (10,8).
 python3 -I - << 'EOF2'
 import struct
-def pfm(name, w, h, val):
-    # a W x H PF whose channel C at pixel (X, Y) is VAL(X, Y, C)
-    pix = [val(x, y, c) for y in range(h) for x in range(w) for c in range(3)]
+def pfm(name, w, h, val, nc=3):
+    # a W x H PF (or Pf if NC is 1) whose channel C at pixel (X, Y) is VAL(X, Y, C)
+    pix = [val(x, y, c) for y in range(h) for x in range(w) for c in range(nc)]
     with open(name, "wb") as f:
-        f.write(b"PF\n%d %d\n-1.0\n" % (w, h) + struct.pack("<%df" % len(pix), *pix))
+        f.write(b"%s\n%d %d\n-1.0\n" % (b"PF" if nc == 3 else b"Pf", w, h) + struct.pack("<%df" % len(pix), *pix))
 pfm("autocrop.pfm", 64, 48, lambda x, y, c: 1. if 10 <= x < 42 and 8 <= y < 24 else 0.)
 # convsrc.pfm: a 720x576 PF (not a power of two) with pseudo-random values in [0,1), different in
 # each channel; convk.pfm: a 7x5 PF kernel, positive, not symmetric, different in each channel
@@ -216,6 +218,14 @@ pfm("diffb.pfm", 64, 48, lambda x, y, c: (0.5, 0.5, 0.25)[c])
 pfm("kimpulse.pfm", 64, 64, lambda x, y, c: 1. if (x, y) == (32, 32) else 0.)
 # mirror65.pfm: a 65x8 PF (an odd width), white at x 0 to 9, black elsewhere (Mirror at render scale 0.5)
 pfm("mirror65.pfm", 65, 8, lambda x, y, c: 1. if x < 10 else 0.)
+# mergea.pfm, mergeb.pfm (and their alphas, mergea.alpha.pfm, mergeb.alpha.pfm): 48x32 PF pseudo-random
+# colours from -1 to 3 and alphas from -0.5 to 1.5, different in each channel; mergem.alpha.pfm: a 48x32 Pf mask
+# from 0 to 1 (the Merge operators, below)
+pfm("mergea.pfm", 48, 32, lambda x, y, c: -1. + 4. * ((x * 7919 + y * 104729 + c * 4099) % 101) / 100.)
+pfm("mergea.alpha.pfm", 48, 32, lambda x, y, c: -0.5 + 2. * ((x * 3571 + y * 7) % 41) / 40., 1)
+pfm("mergeb.pfm", 48, 32, lambda x, y, c: -1. + 4. * ((x * 104729 + y * 7919 + c * 6007) % 103) / 102.)
+pfm("mergeb.alpha.pfm", 48, 32, lambda x, y, c: -0.5 + 2. * ((x * 13 + y * 3571) % 43) / 42., 1)
+pfm("mergem.alpha.pfm", 48, 32, lambda x, y, c: ((x * 31 + y * 17) % 37) / 36., 1)
 # bilat.pfm: a 64x48 PF, a white line at x 30 to 33 on a textured grey (0.2 to 0.3, mean 0.25), for
 # the edge-preserving smoothing of the bilateral filters
 pfm("bilat.pfm", 64, 48,
@@ -2453,6 +2463,43 @@ for _p in "Transform|TransformPlugin|TransformMaskedPlugin|scale=0.3,0.3 rotate=
     done
 done
 unset _p _name _plain _masked _params _tiles _masked_tiles _bo _tile _where _args _expect
+# Merge operators (0 to 38, in the order of the Operation choice), for .github/tools/crc-compare.sh, which checks
+# that two builds render the same (#522: the operator is chosen at run time). A and B have colours from -1 to 3
+# and alphas from -0.5 to 1.5 (clamped on byte and short), A at (16,8) over B at (0,0), so that some pixels have
+# only A, only B or neither, masked (from 0 to 1) at Mix 0.7. The checks are only nonconst. By default: over and
+# multiply in Merge 3 at all depths, one operator of each other group in float, over in Merge 2, and over with
+# Alpha masking, some channel checkboxes off and Invert Mask, with Alpha inputs, with RGB inputs, and with A
+# disconnected (B alone, Merge 3 and Merge 1). RENDERTEST_MERGE_ALL=1 renders every operator in each of these
+# (all depths in Merge 3 and Merge 2, float for the others except multiply and over).
+_merge_a=file:mergea.pfm+mergea.alpha.pfm@16,8
+_merge_b=file:mergeb.pfm+mergeb.alpha.pfm
+_merge_m=file:mergea.pfm+mergem.alpha.pfm
+for _op in $(seq 0 38); do
+    _in="-i Mask=$_merge_m mix=0.7 operation=$_op --frames 0"
+    # the depths of the Merge 3 and Merge 2 cases ($_d3, $_d2) and of the other cases ($_dv), none if empty
+    _d3= _d2= _dv=
+    if [ "${RENDERTEST_MERGE_ALL:-0}" = 1 ]; then
+        _d3='*' _d2='*' _dv=float
+        case $_op in 26|28) _dv='*' ;; esac
+    else
+        case $_op in
+            28) _d3='*' _d2='*' _dv=float ;;
+            26) _d3='*' ;;
+            4|9|13|17|35|38) _d3=float ;; # color-dodge, divide, geometric, hue, soft-light, xor
+        esac
+    fi
+    [ -z "$_d3" ] || tests+=("Merge operator $_op|net.sf.openfx.MergePlugin|filter|$_d3|nonconst||-i A=$_merge_a -i Source=$_merge_b $_in")
+    [ -z "$_d2" ] || tests+=("Merge 2 operator $_op|net.sf.openfx.MergePlugin|filter|$_d2|nonconst||-m 2 -i A=$_merge_a -i Source=$_merge_b $_in")
+    if [ -n "$_dv" ]; then
+        tests+=("Merge operator $_op alpha masking, channels|net.sf.openfx.MergePlugin|filter|$_dv|nonconst||-i A=$_merge_a -i Source=$_merge_b $_in screenAlpha=1 AChannelsG=0 BChannelsB=0 OutputChannelsR=0 maskInvert=1")
+        tests+=("Merge operator $_op Alpha|net.sf.openfx.MergePlugin|filter|$_dv|nonconst||-i A=$_merge_a#alpha -i Source=$_merge_b#alpha $_in")
+        tests+=("Merge operator $_op RGB|net.sf.openfx.MergePlugin|filter|$_dv|nonconst||--components rgba,rgb,alpha -i A=$_merge_a#rgb -i Source=$_merge_b#rgb $_in")
+        tests+=("Merge operator $_op B alone|net.sf.openfx.MergePlugin|filter|$_dv|nonconst||-i A=none -i Source=$_merge_b $_in")
+    fi
+done
+# Merge 1 with A disconnected takes B alone whatever the operator
+tests+=("Merge 1 operator 28 B alone|net.sf.openfx.MergePlugin|filter|float|nonconst||-m 1 -i A=none -i Source=$_merge_b -i Mask=$_merge_m mix=0.7 operation=28 --frames 0 BChannelsG=0")
+unset _merge_a _merge_b _merge_m _op _in _d3 _d2 _dv
 # Every Shadertoy preset (the "Load from Preset" choice, lib.sh's shadertoy_presets) compiles and
 # renders, with OpenGL, without NaN (hostDemo fails a float output with NaN): MergeOut and Color
 # Grid did not compile, Glitch A and B rendered NaN. A quarter-scale float frame 0 each, with a ramp
