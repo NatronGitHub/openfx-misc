@@ -1982,9 +1982,14 @@ tests=(
     # read 0.5 (point taps with a stride of 2 would read one colour of the checker: 0 or 1), and the tile
     # matches the full render, whatever blur the rest of the frame has.
     "IDistort blur stride tile|net.sf.openfx.IDistort|general|float|tile+range=0.45,0.55+tol=0.02+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 -i UV=ramp -i Mask=none uvOffset=0.5,0.5 uvScale=14400,14400 channelBlur=2 blurScale=40 --frames 0 --window 350,200,370,230"
-    # Unpremult UV with a UV alpha of 0: no UV, transparent black (version 3; version 2 multiplies by 0)
+    # Premultiplied (unpremultUV) with a UV alpha of 0: no UV, transparent black (version 3; version 2 multiplies by 0)
     "IDistort unpremult alpha 0|net.sf.openfx.IDistort|general|float|mean=0,0,0,0||-i Source=solid:0.5,0.5,0.5,1 -i UV=solid:0,0,0,0 -i Mask=none unpremultUV=1 --frames 0"
     "STMap unpremult alpha 0|net.sf.openfx.STMap|general|float|mean=0,0,0,0||-i Source=solid:0.5,0.5,0.5,1 -i UV=solid:0,0,0,0 -i Mask=none unpremultUV=1 --frames 0"
+    # Premultiplied with a fractional UV alpha (#271): the UV values, premultiplied by 0.25, are divided by it
+    # (exactly: a power of two), so these sample as "IDistort sub-pixel U through the PAR" and "STMap
+    # sub-pixel 1/64" below (unchecked: 0.25 x the offset or position)
+    "IDistort premultiplied alpha 0.25|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.296875,0.296875,0.296875,0.296875||-i Source=checker:64 -i UV=solid:0.08,0,0,0.25 -i Mask=none unpremultUV=1 filter=2 --frames 0 --window 63,10,64,11"
+    "STMap premultiplied alpha 0.25|net.sf.openfx.STMap|general|float|tol=1e-6+mean=0.296875,0.296875,0.296875,0.296875||-i Source=checker:64 -i UV=solid:0.00364583325,0.0276909725,0,0.25 -i Mask=none unpremultUV=1 filter=2 --frames 0 --window 10,63,11,64"
     # STMap and IDistort 3 without a blur (#302): where the UV map minifies (U scaled by 3.3, a ramp UV: 3.3
     # source pixels per output pixel along x), the filter's kernel is stretched over the footprint, so a
     # one-pixel checker averages to about 0.5 (supersampling gave up to 0.12 away from it); tiled renders are

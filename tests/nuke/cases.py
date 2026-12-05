@@ -273,6 +273,31 @@ def _stmap_a0(x, y):
     return _stmap(x, y)
 
 
+# A premultiplied UV pass: alpha 0 on the 8 left columns, then from 1/7 to
+# 27/28 (left to right)
+def _alpha_ramp0(x):
+    return 0. if x < 8 else (x - 4.) / 28.
+
+
+_ALPHA_RAMP0 = "(x < 8 ? 0 : (x - 4) / 28)"
+
+
+def _premultiplied(f, alpha=lambda x, y: _alpha_ramp0(x)):
+    def g(x, y):
+        a = alpha(x, y)
+        return tuple(c * a for c in f(x, y)[:3]) + (a,)
+    return g
+
+
+# Another premultiplied UV pass: alpha 0 on the right and top (x or y >= 24,
+# a transparent background), from 0.5 to 1 elsewhere
+def _alpha_rt0(x, y):
+    return 0. if (x >= 24 or y >= 24) else .5 + (x + y) / 92.
+
+
+_ALPHA_RT0 = "(x >= 24 || y >= 24 ? 0 : 0.5 + (x + y) / 92)"
+
+
 def _stmap_subpixel(x, y):
     return (x + .8) / WIDTH, (y + 1.2) / HEIGHT, 1., 1.
 
@@ -478,6 +503,39 @@ IMAGES = {
                  "x < 8 ? 0 : 0.2 + 0.6 * %s" % V, "x < 8 ? 0 : 1",
                  "x < 8 ? 0 : 1"),
         "py": _stmap_a0,
+    },
+    # uvwarp and stmap (whose B, 1, is a blur), premultiplied by an alpha
+    # that is 0 on the 8 left columns, then from 1/7 to 27/28
+    "uvwarp_pa": {
+        "nuke": tuple("(%s) * %s" % (c, _ALPHA_RAMP0)
+                      for c in ("(y - 16) / 8", "(x - 16) / 16",
+                                "1.5 - 2 * " + U)) + (_ALPHA_RAMP0,),
+        "py": _premultiplied(_uvwarp),
+    },
+    # STMap: positions from 8 pixels before the source to 8 pixels after it
+    "stmap_wide": {
+        "nuke": ("-0.25 + 1.5 * " + U, "-0.25 + 1.5 * " + V, "0", "1"),
+        "py": lambda x, y: (-.25 + 1.5 * _u(x), -.25 + 1.5 * _v(y), 0., 1.),
+    },
+    "stmap_pa": {
+        "nuke": tuple("(%s) * %s" % (c, _ALPHA_RAMP0)
+                      for c in ("0.25 + 0.5 * %s + 0.1 * %s" % (U, V),
+                                "0.2 + 0.6 * " + V, "1")) + (_ALPHA_RAMP0,),
+        "py": _premultiplied(_stmap),
+    },
+    # uvwarp and stmap premultiplied by the alpha that is 0 on the right and
+    # top
+    "uvwarp_prt": {
+        "nuke": tuple("(%s) * %s" % (c, _ALPHA_RT0)
+                      for c in ("(y - 16) / 8", "(x - 16) / 16",
+                                "1.5 - 2 * " + U)) + (_ALPHA_RT0,),
+        "py": _premultiplied(_uvwarp, _alpha_rt0),
+    },
+    "stmap_prt": {
+        "nuke": tuple("(%s) * %s" % (c, _ALPHA_RT0)
+                      for c in ("0.25 + 0.5 * %s + 0.1 * %s" % (U, V),
+                                "0.2 + 0.6 * " + V, "1")) + (_ALPHA_RT0,),
+        "py": _premultiplied(_stmap, _alpha_rt0),
     },
     # STMap: an identity map shifted by a fraction of a pixel (0.3, 0.7),
     # not a multiple of 1/64 pixel
@@ -2593,7 +2651,7 @@ CASES += [
          nuke_inputs=["checker", "stmap_minify3"],
          clips={"Source": "checker", "UV": "stmap_minify3"},
          region=(12, 0, 21, 31), channels="rgba", tolerance=1e-4),
-    # UV premultiplied by alpha 0.5 (Unpremult UV): the offsets are doubled
+    # UV premultiplied by alpha 0.5 (Premultiplied): the offsets are doubled
     case("IDistort, alpha 0.5, premultiplied",
          ("IDistort", {"uv": "rgb", "premultiplied": True}),
          (ofx_id("IDistort"), {"unpremultUV": 1}),
@@ -2611,6 +2669,70 @@ CASES += [
          nuke_inputs=["ramp", "stmap_a0"],
          clips={"Source": "ramp", "UV": "stmap_a0"}, channels="rgba",
          tolerance=2e-3),
+    # Outside the source, STMap 3 repeats the edge pixels (Black Outside is
+    # off by default), as the reference renders do: positions up to 8 pixels
+    # outside, and U = V = 0 (the corner of the source), where black outside
+    # took a quarter of the corner pixel.
+    case("STMap uv = rgb, outside the source",
+         ("STMap", {"uv": "rgb"}), (ofx_id("STMap"), {}),
+         nuke_inputs=["ramp", "stmap_wide"],
+         clips={"Source": "ramp", "UV": "stmap_wide"}, channels="rgba",
+         tolerance=2e-3),
+    # Not compared: the last alpha-0 column (x = 7), where U and V jump to
+    # the next column's; the reference renders there are not blurred along x,
+    # and ours is (over 8.6 pixels).
+    case("STMap uv = rgb, alpha 0 on the left",
+         ("STMap", {"uv": "rgb"}), (ofx_id("STMap"), {}),
+         nuke_inputs=["ramp", "stmap_a0"],
+         clips={"Source": "ramp", "UV": "stmap_a0"},
+         region=(0, 0, 7, HEIGHT), channels="rgba", tolerance=2e-3),
+    # UV (and, for STMap, a blur) premultiplied by an alpha that is 0 on the
+    # 8 left columns, then fractional, with Premultiplied off and on (on: a
+    # documented difference, the tests/nuke reference renders show no effect
+    # from its premultiplied knob, #470). STMap: the columns where alpha is
+    # not 0 (the alpha-0 case above has the others). IDistort: the reference
+    # node reads UV from its only image input (its second input is the
+    # mask), so Source is the UV image, as in the other IDistort cases. With
+    # the checkbox off, ours is within 0.0013 of the reference (on one row:
+    # y = 18, x = 27 to 30; elsewhere 1e-3).
+    case("IDistort uv = rgb, alpha ramp from 0",
+         ("IDistort", {"uv": "rgb"}), (ofx_id("IDistort"), {}),
+         clips={"Source": "uvwarp_pa", "UV": "uvwarp_pa"},
+         nuke_inputs=["uvwarp_pa"], channels="rgba", tolerance=2e-3),
+    case("IDistort uv = rgb, premultiplied, alpha ramp from 0",
+         ("IDistort", {"uv": "rgb", "premultiplied": True}),
+         (ofx_id("IDistort"), {"unpremultUV": 1}),
+         clips={"Source": "uvwarp_pa", "UV": "uvwarp_pa"},
+         nuke_inputs=["uvwarp_pa"], channels="rgba", tolerance=2e-3),
+    case("STMap uv = rgb, blur = blue, alpha ramp from 0",
+         ("STMap", {"uv": "rgb", "blur": "rgba.blue"}),
+         (ofx_id("STMap"), {"channelBlur": 2}),
+         nuke_inputs=["ramp", "stmap_pa"],
+         clips={"Source": "ramp", "UV": "stmap_pa"},
+         region=(8, 0, WIDTH, HEIGHT), channels="rgba", tolerance=2e-3),
+    case("STMap uv = rgb, blur = blue, premultiplied, alpha ramp from 0",
+         ("STMap", {"uv": "rgb", "blur": "rgba.blue", "premultiplied": True}),
+         (ofx_id("STMap"), {"channelBlur": 2, "unpremultUV": 1}),
+         nuke_inputs=["ramp", "stmap_pa"],
+         clips={"Source": "ramp", "UV": "stmap_pa"},
+         region=(8, 0, WIDTH, HEIGHT), channels="rgba", tolerance=2e-3),
+    # Premultiplied on a UV pass whose alpha is 0 on the right and top (an
+    # object over a transparent background), against the reference with the
+    # same UV map not premultiplied: where alpha is not 0 they match. On the
+    # last column and row before alpha 0, a neighbour with a zero alpha has no
+    # UV (version 3); taking its UV of 0 gave a footprint as wide as the UV
+    # value (a blurred edge).
+    case("IDistort premultiplied, alpha 0 on the right and top",
+         ("IDistort", {"uv": "rgb"}),
+         (ofx_id("IDistort"), {"unpremultUV": 1}),
+         clips={"Source": "uvwarp", "UV": "uvwarp_prt"},
+         nuke_inputs=["uvwarp"], region=(0, 0, 24, 24), channels="rgba",
+         tolerance=1e-3),
+    case("STMap premultiplied, alpha 0 on the right and top",
+         ("STMap", {"uv": "rgb"}), (ofx_id("STMap"), {"unpremultUV": 1}),
+         nuke_inputs=["ramp", "stmap"],
+         clips={"Source": "ramp", "UV": "stmap_prt"}, region=(0, 0, 24, 24),
+         channels="rgba", tolerance=2e-3),
     # Blur channel: B of uvwarp goes from 1.47 (left) to -0.47 (right)
     case("IDistort uv = rgb, blur = blue",
          ("IDistort", {"uv": "rgb", "blur": "rgba.blue"}),
@@ -4061,12 +4183,14 @@ KNOWN = {
         # renderer.":
         # https://learn.foundry.com/nuke/content/reference_guide/transform_nodes/idistort.html
         # https://learn.foundry.com/nuke/content/reference_guide/transform_nodes/stmap.html
-        # Our Unpremult UV follows that sentence (the UV and blur values are
-        # divided by the UV alpha), while the reference never divides the UV
-        # or blur values by alpha (#352)
+        # That sentence describes the input. Our Premultiplied divides the UV
+        # and blur values by the UV alpha, while the tests/nuke reference
+        # renders show no effect from its knob (#352, #470)
         "IDistort, alpha 0.5, premultiplied",
         "STMap uv = rgb, premultiplied, alpha 0.5",
         "STMap uv = rgb, premultiplied, alpha 0 on the left",
+        "IDistort uv = rgb, premultiplied, alpha ramp from 0",
+        "STMap uv = rgb, blur = blue, premultiplied, alpha ramp from 0",
         # Shuffle takes R, G, B and A from B by default, as its description says, where the
         # reference outputs the alpha of input 1 (A): 0.4 here, 0.9 for Shuffle; the color
         # matches. Changing the default would need a new major version; #279 (closed) chose to
