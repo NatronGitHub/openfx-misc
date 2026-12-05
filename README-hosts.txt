@@ -19,8 +19,9 @@ software may notice them (#318).
   transparent outside its RoD. Filters and resamplers thus blend the edge of the image with black,
   where software that repeats the edge pixels outside the image does not:
   - the transform nodes with Black outside checked, which is the default in Transform,
-    TransformMasked, CornerPin, Card3D and STMap (unchecked by default in DirBlur, Reformat,
-    GodRays, IDistort and LensDistortion); unchecked, they repeat the edge pixels;
+    TransformMasked, CornerPin, Card3D and the obsolete STMap 2 (unchecked by default in DirBlur,
+    Reformat, GodRays, IDistort, LensDistortion and STMap 3); unchecked, they repeat the edge
+    pixels;
   - BlurCImg with Border Conditions: Black (its default); Nearest repeats the edge pixels, and is
     the default in AdjustRoD;
   - ConvolveCImg (no option).
@@ -60,9 +61,9 @@ software may notice them (#318).
   Spatial Std Dev, MedianCImg's Size, SmoothPatchBasedCImg's Patch Size). CornerPin 1 (obsolete)
   computes its two-pin similarity in canonical coordinates, and CornerPin 2 in pixels (see its
   description). Source: AdjustRoD.cpp, CheckerBoard.cpp, DiscBlades.cpp, CornerPin.cpp.
-- Unpremult UV (IDistort, STMap): the U, V and Blur Channel values are divided by the Alpha from UV
-  (where it is not zero), as the option's description says, and a zero UV alpha gives transparent
-  black (#352, #470). Source: Distortion.cpp.
+- Premultiplied (IDistort, STMap; the unpremultUV param): the U, V and Blur Channel values are
+  divided by the Alpha from UV (where it is not zero), as the option's description says, and a zero
+  UV alpha gives transparent black (#352, #470). Source: Distortion.cpp.
 - Premult and Unpremult on an image without alpha: their Source supports only RGBA, so a host that
   has RGB images converts an RGB input ("it must map the clip to RGBA in a manner that is transparent
   to the plugin", OFX, Clip Preferences,
