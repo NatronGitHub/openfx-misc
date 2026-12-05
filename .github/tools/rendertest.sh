@@ -2423,6 +2423,26 @@ tests=(
     # https://github.com/NatronGitHub/openfx/pull/387
     "Shadertoy OpenGL RGB input|net.sf.openfx.Shadertoy|general|*|mean=0.511,0.505,0.5,1||--gpu=opengl -i iChannel0=ramp#rgb"
     "TestOpenGL OpenGL RGB input|net.sf.openfx.TestOpenGL|filter|*|mean=0.489,0.443,0.443,1||--gpu=opengl -i Source=ramp#rgb"
+    # #271: Fringe applies the effect only at the edge of the mask, with the weight 4 m (1 - m) for a mask m
+    # (1 at 0.5: the whole effect; 0.75 at 0.25), and with Invert Mask 1 - 4 m (1 - m) (0.25 at 0.25)
+    "Grade fringe mask 0.5|net.sf.openfx.GradePlugin|filter|*|mean=0.5,1,0.25,1||-i Source=solid:0.25,0.5,0.125,1 -i Mask=solid:0.5,0.5,0.5,0.5 multiply=2,2,2,2 maskFringe=1"
+    "Grade fringe mask 0.25|net.sf.openfx.GradePlugin|filter|*|mean=0.4375,0.875,0.21875,1||-i Source=solid:0.25,0.5,0.125,1 -i Mask=solid:0.25,0.25,0.25,0.25 multiply=2,2,2,2 maskFringe=1"
+    "Grade fringe inverted mask 0.25|net.sf.openfx.GradePlugin|filter|*|mean=0.3125,0.625,0.15625,1||-i Source=solid:0.25,0.5,0.125,1 -i Mask=solid:0.25,0.25,0.25,0.25 multiply=2,2,2,2 maskFringe=1 maskInvert=1"
+    # Fringe through the shared blenders and transforms: Dissolve (the whole dissolve at mask 0.5, 0.25 without
+    # Fringe) and TransformMasked (the whole transform: 0.74 of the project is covered, see "mix 0.5" above)
+    "Dissolve fringe mask 0.5|net.sf.openfx.DissolvePlugin|general|*|mean=0.5,0.5,0.5,1||-i 0=solid:0,0,0,1 -i 1=solid:1,1,1,1 -i Mask=solid:0.5,0.5,0.5,0.5 which=0.5 maskFringe=1 --frames 0"
+    "TransformMasked fringe mask 0.5|net.sf.openfx.TransformMaskedPlugin|general|*|mean=0.740,0.740,0.740,0.740+tol=0.005||-i Source=solid:1,1,1,1 -i Mask=solid:0.5,0.5,0.5,0.5 translate=200,0 maskFringe=1 --frames 0"
+    # #271: the (un)premult Invert divides by 1 - alpha (0.4 here) and re-multiplies by it: the square root
+    # (gamma 2) of 0.4, 0.1, 0.9, times 0.4
+    "Grade invert (un)premult gamma 2|net.sf.openfx.GradePlugin|filter|float|mean=0.252982,0.126491,0.379473,0.6+tol=0.0001||-i Source=solid:0.16,0.04,0.36,0.6 -i Mask=none gamma=2,2,2,2 premult=1 premultInvert=1"
+    # #271: the channel selectors of TransformMasked, GodRays and Dissolve leave the other channels as in the
+    # source (input 0 for Dissolve): alpha stays 1 (TransformMasked: 0.74 of the project is covered), 0.5 (GodRays,
+    # 0.365 with A), and 1 (Dissolve 0.5 and 1 of an opaque input 0 and a transparent input 1). ColorLookup and
+    # HueCorrect need parametric parameters, which hostDemo does not have (smoketest.sh SKIP): tests/nuke only
+    "TransformMasked channels RGB|net.sf.openfx.TransformMaskedPlugin|general|*|mean=0.740,0.740,0.740,1+tol=0.005||-i Source=solid:1,1,1,1 -i Mask=none translate=200,0 NatronOfxParamProcessA=0 --frames 0"
+    "GodRays channels RGB|net.sf.openfx.GodRays|filter|float|mean=0.2548,0.2962,0.3321,0.5+tol=0.001||-i Source=solid:0.5,0.5,0.5,0.5 scale=0.7,0.7 toColor=0.2,0.3,0.4,0.5 NatronOfxParamProcessA=0 --frames 0"
+    "Dissolve 0.5 channels RGB|net.sf.openfx.DissolvePlugin|general|*|mean=0.5,0.5,0.5,1||-i 0=solid:0,0,0,1 -i 1=solid:1,1,1,0 -i Mask=none which=0.5 NatronOfxParamProcessA=0 --frames 0"
+    "Dissolve 1 channels RGB|net.sf.openfx.DissolvePlugin|general|*|mean=1,1,1,1||-i 0=solid:0,0,0,1 -i 1=solid:1,1,1,0 -i Mask=none which=1 NatronOfxParamProcessA=0 --frames 0"
 )
 # Tiles against the full render (https://github.com/NatronGitHub/openfx-supportext/issues/281), next
 # to the Lanczos6 prefilter tiles above: Transform (rotated, RoD 234,174,486,402 with Black Outside

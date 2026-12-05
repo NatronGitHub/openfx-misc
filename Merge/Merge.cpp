@@ -135,6 +135,8 @@ enum MergePluginEnum
 
 #define kPluginIdentifier "net.sf.openfx.MergePlugin"
 #define kPluginIdentifierSub "net.sf.openfx.Merge"
+// #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
+//      effect only at the edge of the mask
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 // History:
@@ -841,6 +843,7 @@ protected:
     bool _alphaMasking;
     double _mix;
     bool _maskInvert;
+    bool _maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
     std::bitset<4> _aChannels;
     std::bitset<4> _bChannels;
     std::bitset<4> _outputChannels;
@@ -865,6 +868,7 @@ public:
         , _alphaMasking(false)
         , _mix(1.)
         , _maskInvert(false)
+        , _maskFringe(false)
         , _aChannels()
         , _bChannels()
         , _outputChannels()
@@ -889,6 +893,12 @@ public:
     void setMaskInvert(bool invert)
     {
          _maskInvert = invert;
+    }
+
+    // Fringe of the Mask input (ofxsMaskFringe); the roto masks are unchanged
+    void setMaskFringe(bool fringe)
+    {
+        _maskFringe = fringe;
     }
 
     void setMaskImg(const Image *v) { _maskImg = v; }
@@ -1005,7 +1015,7 @@ private:
                         const bool bChannel = _bChannels[alphaFromA ? 3 : c];
                         tmpPix[c] = (bChannel && srcPixB) ? static_cast<float>(srcPixB[c]) : 0.f;
                     }
-                    ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPixB, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix);
+                    ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPixB, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
                     for (int c = 0; c < nComponents; ++c) {
                         if (!_outputChannels[nComponents > 1 ? c : 3]) {
                             dstPix[c] = srcPixB ? srcPixB[c] : 0;
@@ -1096,7 +1106,7 @@ private:
                         tmpPix[c] *= maxValue;
                     }
 
-                    ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPixB, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix);
+                    ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPixB, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
                     for (int c = 0; c < nComponents; ++c) {
                         if (!_outputChannels[nComponents > 1 ? c : 3]) {
                             dstPix[c] = srcPixB ? srcPixB[c] : 0;
@@ -1162,6 +1172,7 @@ public:
         _mix = fetchDoubleParam(kParamMix);
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
+        _maskFringe = ( paramExists(kParamMaskFringe) ? fetchBooleanParam(kParamMaskFringe) : NULL );
         assert(_mix && _maskInvert);
 
         _aChannels[0] = fetchBooleanParam(kParamAChannelsR);
@@ -1232,6 +1243,7 @@ private:
     DoubleParam* _mix;
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
+    BooleanParam* _maskFringe; // NULL if there is none (kParamMaskFringe is opt-in)
     BooleanParam* _aChannels[4];
     BooleanParam* _bChannels[4];
     BooleanParam* _outputChannels[4];
@@ -1528,6 +1540,7 @@ MergePlugin::setupAndProcess(MergeProcessorBase &processor,
 
     bool maskInvert = _maskInvert->getValueAtTime(time);
     processor.setMaskInvert(maskInvert);
+    processor.setMaskFringe( (_maskFringe && _maskFringe->getValueAtTime(time)) );
 
     // do we do masking
     if (doMasking) {
@@ -2407,7 +2420,7 @@ MergePluginFactory<majorVersion,plugin>::describeInContext(ImageEffectDescriptor
         }
     }
 
-    ofxsMaskMixDescribeParams(desc, page);
+    ofxsMaskMixDescribeParams(desc, page, /*maskFringe=*/ true);
 } // >::describeInContext
 
 template<unsigned int majorVersion, MergePluginEnum plugin>

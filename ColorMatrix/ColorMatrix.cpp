@@ -49,6 +49,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              Invert parameter, off by default: apply the inverse of the matrix (issue #291)
 // version 3.0: Clamp Black is off by default, so that the default node keeps negative values (issue #272).
 //              Version 2.1 is kept, obsolete.
+// #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
+//      effect only at the edge of the mask
+// #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
+//      divides and re-multiplies by 1 - alpha
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 1 // the minor version of the obsolete version 2
@@ -255,9 +259,11 @@ protected:
     bool _clampWhite;
     bool _premult;
     int _premultChannel;
+    bool _premultInvert; // (un)premult by 1 - alpha (ofxsPremult)
     bool _doMasking;
     double _mix;
     bool _maskInvert;
+    bool _maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
 
 public:
 
@@ -273,16 +279,22 @@ public:
         , _clampWhite(true)
         , _premult(false)
         , _premultChannel(3)
+        , _premultInvert(false)
         , _doMasking(false)
         , _mix(1.)
         , _maskInvert(false)
+        , _maskFringe(false)
     {
     }
 
     void setSrcImg(const Image *v) {_srcImg = v; }
 
     void setMaskImg(const Image *v,
-                    bool maskInvert) { _maskImg = v; _maskInvert = maskInvert; }
+                    bool maskInvert,
+                    bool maskFringe) { _maskImg = v; _maskInvert = maskInvert; _maskFringe = maskFringe; }
+
+
+    void setPremultInvert(bool v) { _premultInvert = v; }
 
     void doMasking(bool v) {_doMasking = v; }
 
@@ -367,7 +379,7 @@ public:
 
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
                 for (int c = 0; c < 4; ++c) { // tmpPix has 4 components
                     if ( ( processR && (c == 0) ) ||
                          ( processG && ( c == 1) ) ||
@@ -378,7 +390,7 @@ public:
                         tmpPix[c] = unpPix[c];
                     }
                 }
-                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix);
+                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
                 // copy back original values from unprocessed channels
                 ofxsCopyBackUnprocessedChannels<PIX, nComponents, processR, processG, processB, processA>(srcPix, dstPix);
                 // increment the dst pixel
@@ -431,10 +443,12 @@ public:
         assert(_outputRed && _outputGreen && _outputBlue && _outputAlpha && _clampBlack && _clampWhite);
         _premult = fetchBooleanParam(kParamPremult);
         _premultChannel = fetchChoiceParam(kParamPremultChannel);
+        _premultInvert = ( paramExists(kParamPremultInvert) ? fetchBooleanParam(kParamPremultInvert) : NULL );
         assert(_premult && _premultChannel);
         _mix = fetchDoubleParam(kParamMix);
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
+        _maskFringe = ( paramExists(kParamMaskFringe) ? fetchBooleanParam(kParamMaskFringe) : NULL );
         assert(_mix && _maskInvert);
         _premultChanged = fetchBooleanParam(kParamPremultChanged);
         assert(_premultChanged);
@@ -483,9 +497,11 @@ private:
     BooleanParam* _clampWhite;
     BooleanParam* _premult;
     ChoiceParam* _premultChannel;
+    BooleanParam* _premultInvert; // NULL if there is none (kParamPremultInvert is opt-in)
     DoubleParam* _mix;
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
+    BooleanParam* _maskFringe; // NULL if there is none (kParamMaskFringe is opt-in)
     BooleanParam* _premultChanged; // set to true the first time the user connects src
 };
 
@@ -538,13 +554,14 @@ ColorMatrixPlugin::setupAndProcess(ColorMatrixProcessorBase &processor,
         bool maskInvert;
         _maskInvert->getValueAtTime(args.time, maskInvert);
         processor.doMasking(true);
-        processor.setMaskImg(mask.get(), maskInvert);
+        processor.setMaskImg( mask.get(), maskInvert, (_maskFringe && _maskFringe->getValueAtTime(args.time)) );
     }
 
     // set the images
     processor.setDstImg( dst.get() );
     processor.setSrcImg( src.get() );
     // set the render window
+    processor.setPremultInvert( (_premultInvert && _premultInvert->getValueAtTime(args.time)) );
     processor.setRenderWindow(args.renderWindow, args.renderScale);
 
     bool processR, processG, processB, processA;
@@ -729,7 +746,7 @@ ColorMatrixPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
-    desc.setPluginDescription(kPluginDescription);
+    desc.setPluginDescription(kPluginDescription kParamPremultAutoDescription);
     desc.setIsObsolete(majorVersion < kPluginVersionMajor);
 
     desc.addSupportedContext(eContextFilter);
@@ -908,8 +925,8 @@ ColorMatrixPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor 
         }
     }
 
-    ofxsMaskDescribeParams(desc, page);
-    ofxsPremultDescribeParams(desc, page);
+    ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
+    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
     ofxsMixDescribeParams(desc, page);
 
     {

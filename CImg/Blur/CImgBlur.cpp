@@ -276,6 +276,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              -0.25 with Blur 3), the values equal to them are kept instead of becoming NaN (#497)
 // all versions not in Natron 2.5 (3.1, 4.1, 5.0): a Filter, Colorspace, Multichannel Operation or Output value
 //              that is not an option (a corrupt project) fails the render with an error (#499)
+// #271, in the current minor versions: a Fringe checkbox on the mask of the plug-ins with a Mask input
+//      (off by default) applies the effect only at the edge of the mask
+// #271, in the current minor versions: an Invert checkbox next to (Un)premult, where there is one
+//      (off by default), divides and re-multiplies by 1 - alpha
 #define kPluginVersionMajorEdgeDetect 5
 #define kPluginVersionMajorErodeBlur 5
 #define kPluginVersionMajorFIR 5 // Blur, Laplacian, Sharpen, Soften

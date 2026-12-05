@@ -64,6 +64,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              holds only NaNs; infinite values are sorted as any other); with a Threshold, the centre value is
 //              always used; no unpremultiplication by default; version 2 (one integer radius, default 1, a
 //              smaller box at the image borders) is kept for backward compatibility
+// #271, in the current minor versions: a Fringe checkbox on the mask of the plug-ins with a Mask input
+//      (off by default) applies the effect only at the edge of the mask
+// #271, in the current minor versions: an Invert checkbox next to (Un)premult, where there is one
+//      (off by default), divides and re-multiplies by 1 - alpha
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMajorOld 2 // version 2, kept for backward compatibility

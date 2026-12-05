@@ -89,6 +89,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              (off by default) writes 1 minus the coefficient (issue #495). Both versions: the output alpha of
 //              byte and short images is rounded, not truncated.
 //              Version 1.1 is kept, obsolete.
+// #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
+//      effect only at the edge of the mask
+// #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
+//      divides and re-multiplies by 1 - alpha
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
@@ -587,9 +591,11 @@ protected:
     bool _outputAlphaInvert;
     bool _premult;
     int _premultChannel;
+    bool _premultInvert; // (un)premult by 1 - alpha (ofxsPremult)
     bool _doMasking;
     double _mix;
     bool _maskInvert;
+    bool _maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
     ComponentMasks _componentMasks;
 
 public:
@@ -602,9 +608,11 @@ public:
         , _outputAlphaInvert(false)
         , _premult(false)
         , _premultChannel(3)
+        , _premultInvert(false)
         , _doMasking(false)
         , _mix(1.)
         , _maskInvert(false)
+        , _maskFringe(false)
         , _componentMasks()
         , _adjustsColor(false)
         , _clampBlack(true)
@@ -627,7 +635,11 @@ public:
     void setSrcImg(const Image *v) {_srcImg = v; }
 
     void setMaskImg(const Image *v,
-                    bool maskInvert) { _maskImg = v; _maskInvert = maskInvert; }
+                    bool maskInvert,
+                    bool maskFringe) { _maskImg = v; _maskInvert = maskInvert; _maskFringe = maskFringe; }
+
+
+    void setPremultInvert(bool v) { _premultInvert = v; }
 
     void doMasking(bool v) {_doMasking = v; }
 
@@ -881,12 +893,12 @@ public:
 
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
                 const RangeCoeffs k = hsvtool(unpPix[0], unpPix[1], unpPix[2], componentMaskScale(x, y), &tmpPix[0], &tmpPix[1], &tmpPix[2]);
                 // keep the source alpha (replaced below if Output Alpha is not Source): ofxsPremultMaskMixPix
                 // premultiplies by tmpPix[3] and mixes it into the output alpha
                 tmpPix[3] = unpPix[3];
-                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, premultOut, _premultChannel, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix);
+                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, premultOut, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
                 // if output alpha is not source alpha, set it to the right value
                 if ( (nComponents == 4) && (_outputAlpha != eOutputAlphaSource) ) {
                     float a = outputAlphaCoeff(_outputAlpha, k);
@@ -899,12 +911,14 @@ public:
                         float maskScale;
                         // figure the scale factor from that pixel
                         if (maskPix == 0) {
-                            maskScale = _maskInvert ? 1.f : 0.f;
+                            maskScale = _maskFringe ? ofxsMaskFringe(0.f, _maskInvert) : (_maskInvert ? 1.f : 0.f);
                         } else {
                             // a non-finite float mask sample is made finite (NaN gives 0, +-inf gives
                             // +-FLT_MAX, as in ofxsMaskMixPix), so that the output alpha is finite (issue #220)
                             maskScale = finiteSample<PIX, maxValue>(*maskPix) / float(maxValue);
-                            if (_maskInvert) {
+                            if (_maskFringe) {
+                                maskScale = ofxsMaskFringe(maskScale, _maskInvert);
+                            } else if (_maskInvert) {
                                 maskScale = 1.f - maskScale;
                             }
                         }
@@ -1249,9 +1263,11 @@ public:
         , _outputAlphaInvert(NULL)
         , _premult(NULL)
         , _premultChannel(NULL)
+        , _premultInvert(NULL)
         , _mix(NULL)
         , _maskApply(NULL)
         , _maskInvert(NULL)
+        , _maskFringe(NULL)
         , _premultChanged(NULL)
     {
 
@@ -1324,10 +1340,12 @@ public:
         assert(_outputAlpha);
         _premult = fetchBooleanParam(kParamPremult);
         _premultChannel = fetchChoiceParam(kParamPremultChannel);
+        _premultInvert = ( paramExists(kParamPremultInvert) ? fetchBooleanParam(kParamPremultInvert) : NULL );
         assert(_premult && _premultChannel);
         _mix = fetchDoubleParam(kParamMix);
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
+        _maskFringe = ( paramExists(kParamMaskFringe) ? fetchBooleanParam(kParamMaskFringe) : NULL );
         assert(_mix && _maskInvert);
         _premultChanged = fetchBooleanParam(kParamPremultChanged);
         assert(_premultChanged);
@@ -1498,9 +1516,11 @@ private:
     BooleanParam *_outputAlphaInvert; // NULL before version 2
     BooleanParam *_premult;
     ChoiceParam *_premultChannel;
+    BooleanParam *_premultInvert; // NULL if there is none (kParamPremultInvert is opt-in)
     DoubleParam *_mix;
     BooleanParam *_maskApply;
     BooleanParam *_maskInvert;
+    BooleanParam *_maskFringe; // NULL if there is none (kParamMaskFringe is opt-in)
     BooleanParam* _premultChanged; // set to true the first time the user connects src
 };
 
@@ -1611,11 +1631,12 @@ HSVToolPlugin::setupAndProcess(HSVToolProcessorBase &processor,
         bool maskInvert;
         _maskInvert->getValueAtTime(time, maskInvert);
         processor.doMasking(true);
-        processor.setMaskImg(mask.get(), maskInvert);
+        processor.setMaskImg( mask.get(), maskInvert, (_maskFringe && _maskFringe->getValueAtTime(time)) );
     }
 
     processor.setDstImg( dst.get() );
     processor.setSrcImg( src.get() );
+    processor.setPremultInvert( (_premultInvert && _premultInvert->getValueAtTime(args.time)) );
     processor.setRenderWindow(args.renderWindow, args.renderScale);
 
     const HSVToolValues values = getValuesAtTime(time);
@@ -2111,7 +2132,7 @@ HSVToolPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
-    desc.setPluginDescription(majorVersion >= kVersionComponentMasks ? kPluginDescription kPluginDescriptionMasks : kPluginDescription);
+    desc.setPluginDescription(majorVersion >= kVersionComponentMasks ? kPluginDescription kPluginDescriptionMasks kParamPremultAutoDescription : kPluginDescription kParamPremultAutoDescription);
     desc.setIsObsolete(majorVersion < kPluginVersionMajor);
 
     desc.addSupportedContext(eContextFilter);
@@ -2683,8 +2704,8 @@ HSVToolPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
         }
     }
 
-    ofxsMaskDescribeParams(desc, page);
-    ofxsPremultDescribeParams(desc, page);
+    ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
+    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
     ofxsMixDescribeParams(desc, page);
 
     {

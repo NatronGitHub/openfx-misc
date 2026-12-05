@@ -648,6 +648,29 @@ IMAGES["element"] = dict(IMAGES["ramp"], box=(2, 4, 12, 20))
 IMAGES["ramp_rgb"] = dict(IMAGES["ramp"], rgb=True)
 
 
+def _alpha_beyond(x, y):
+    del y  # alpha varies along x
+    return .3, .6, .2, -.25 + 1.5 * x / (WIDTH - 1.)
+
+
+def _mask_beyond(x, y):
+    del y  # along x
+    return (-.5 + 2. * x / (WIDTH - 1.),) * 4
+
+
+# A constant colour whose alpha goes from -0.25 (x = 0) to 1.25 (the last
+# column): (un)premult with alpha outside [0, 1].
+IMAGES["alpha_beyond"] = {
+    "nuke": ("0.3", "0.6", "0.2", "-0.25 + 1.5 * x / %d" % (WIDTH - 1)),
+    "py": _alpha_beyond,
+}
+# A mask from -0.5 (x = 0) to 1.5 (the last column), RGB the same.
+IMAGES["mask_beyond"] = {
+    "nuke": ("-0.5 + 2 * x / %d" % (WIDTH - 1),) * 4,
+    "py": _mask_beyond,
+}
+
+
 # The inverse of the reference's sRGB and rec709 curves (Colorspace input
 # sRGB or rec709), in Python and as a Nuke expression of v.
 def _from_srgb(v):
@@ -883,7 +906,7 @@ CASES += [
          (ofx_id("AddPlugin"), {"value": rgba(.5)}), input="ramp"),
     case("Add 0.1, alpha (all channels)", ("Add", {"value": .1}),
          (ofx_id("AddPlugin"), {"value": rgba(.1)}), input="Aa",
-         channels="a", known=271),
+         channels="a"),
     case("Add 0.1 alpha processed", ("Add", {"value": .1}),
          (ofx_id("AddPlugin"), {"value": rgba(.1),
                                 "NatronOfxParamProcessA": 1}),
@@ -908,7 +931,7 @@ CASES += [
     case("Multiply 2, alpha (all channels)",
          ("Multiply", {"value": 2}),
          (ofx_id("MultiplyPlugin"), {"value": rgba(2)}), input="Aa",
-         channels="a", known=271),
+         channels="a"),
     case("Gamma defaults", ("Gamma", {}), (ofx_id("GammaPlugin"), {}),
          input="ramp", channels="rgba"),
     case("Gamma 0.7", ("Gamma", {"value": 0.7}),
@@ -920,8 +943,7 @@ CASES += [
     case("Gamma 0.5, alpha (all channels)",
          ("Gamma", {"value": .5}),
          (ofx_id("GammaPlugin"), {"value": rgba(.5)}), input="Aa",
-         channels="a", tolerance=1e-4,
-         known=271),
+         channels="a", tolerance=1e-4),
     case("Clamp defaults", ("Clamp", {}), (ofx_id("Clamp"), {}),
          input="Aa", channels="rgba"),
     case("Clamp -0.5..2 with clamp to 0.1..0.9",
@@ -960,12 +982,31 @@ CASES += [
          input="ramp", tolerance=1e-4),
     case("Grade white clamp", ("Grade", {"white_clamp": True}),
          (ofx_id("GradePlugin"), {"clampWhite": 1}), input="ramp"),
+    # Fringe: the effect only at the edge of the mask, 4 m (1 - m); with
+    # Invert Mask, 1 - 4 m (1 - m) where m < 1, none where m >= 1 (#271)
     case("Grade fringe on a mask", ("Grade", dict(MASKED, multiply=2.,
                                                   fringe=True)),
-         (ofx_id("GradePlugin"), {"multiply": rgba(2.)}),
+         (ofx_id("GradePlugin"), {"multiply": rgba(2.), "maskFringe": 1}),
          nuke_inputs=["ramp", "mask"], clips={"Source": "ramp",
-                                              "Mask": "mask"},
-         known=271),
+                                              "Mask": "mask"}),
+    case("Grade fringe on an inverted mask",
+         ("Grade", dict(MASKED, multiply=2., fringe=True, invert_mask=True)),
+         (ofx_id("GradePlugin"), {"multiply": rgba(2.), "maskFringe": 1,
+                                  "maskInvert": 1}),
+         nuke_inputs=["ramp", "mask"], clips={"Source": "ramp",
+                                              "Mask": "mask"}),
+    case("Grade fringe, mix 0.5, mask -0.5 to 1.5",
+         ("Grade", dict(MASKED, multiply=2., fringe=True, mix=.5)),
+         (ofx_id("GradePlugin"), {"multiply": rgba(2.), "maskFringe": 1,
+                                  "mix": .5}),
+         nuke_inputs=["ramp", "mask_beyond"],
+         clips={"Source": "ramp", "Mask": "mask_beyond"}),
+    case("Grade fringe on an inverted mask -0.5 to 1.5",
+         ("Grade", dict(MASKED, multiply=2., fringe=True, invert_mask=True)),
+         (ofx_id("GradePlugin"), {"multiply": rgba(2.), "maskFringe": 1,
+                                  "maskInvert": 1}),
+         nuke_inputs=["ramp", "mask_beyond"],
+         clips={"Source": "ramp", "Mask": "mask_beyond"}),
     case("Grade multiply 2 on a mask", ("Grade", dict(MASKED, multiply=2.)),
          (ofx_id("GradePlugin"), {"multiply": rgba(2.)}),
          nuke_inputs=["ramp", "mask"], clips={"Source": "ramp",
@@ -973,9 +1014,17 @@ CASES += [
     case("Grade invert (un)premult (1 - alpha)",
          ("Grade", {"multiply": 2., "unpremult": "rgba.alpha",
                     "invert_unpremult": True}),
-         (ofx_id("GradePlugin"), {"multiply": rgba(2.), "premult": 1}),
-         input="Aa", region=(0, 9, WIDTH, HEIGHT),
-         known=271),
+         (ofx_id("GradePlugin"), {"multiply": rgba(2.), "premult": 1,
+                                  "premultInvert": 1}),
+         input="Aa", region=(0, 9, WIDTH, HEIGHT)),
+    # Invert (un)premult with alpha outside [0, 1]: no division where
+    # 1 - alpha >= 1, and 0 where 1 - alpha <= 0 (#271)
+    case("Grade gamma 0.5 invert (un)premult, alpha -0.25 to 1.25",
+         ("Grade", {"gamma": .5, "black_clamp": False,
+                    "unpremult": "rgba.alpha", "invert_unpremult": True}),
+         (ofx_id("GradePlugin"), {"gamma": rgba(.5), "clampBlack": 0,
+                                  "premult": 1, "premultInvert": 1}),
+         input="alpha_beyond", channels="rgba", tolerance=1e-4),
     # Clamp Black is off by default (#272); the obsolete major versions
     # (ColorCorrect 2, ColorMatrix 2, Saturation 2, HSVTool 1) clamp by
     # default, and match with it off.
@@ -1633,6 +1682,25 @@ CASES += [
          (ofx_id("DissolvePlugin"), {"which": .6}),
          nuke_inputs=["Ba", "Aa", "mask"],
          clips={"0": "Ba", "1": "Aa", "Mask": "mask"},
+         channels="rgba", tolerance=1e-5),
+    case("Dissolve 0.6 fringe on a mask",
+         ("Dissolve", dict(MASKED, which=.6, fringe=True)),
+         (ofx_id("DissolvePlugin"), {"which": .6, "maskFringe": 1}),
+         nuke_inputs=["Ba", "Aa", "mask"],
+         clips={"0": "Ba", "1": "Aa", "Mask": "mask"},
+         channels="rgba", tolerance=1e-5),
+    # the channels that are not dissolved are input 0's (#271)
+    case("Dissolve 0.6, channels rgb",
+         ("Dissolve", {"which": .6, "channels": "rgb"}),
+         (ofx_id("DissolvePlugin"), {"which": .6,
+                                     "NatronOfxParamProcessA": 0}),
+         nuke_inputs=["Ba", "Aa"], clips={"0": "Ba", "1": "Aa"},
+         channels="rgba", tolerance=1e-5),
+    case("Dissolve 1, channels rgb",
+         ("Dissolve", {"which": 1., "channels": "rgb"}),
+         (ofx_id("DissolvePlugin"), {"which": 1.,
+                                     "NatronOfxParamProcessA": 0}),
+         nuke_inputs=["Ba", "Aa"], clips={"0": "Ba", "1": "Aa"},
          channels="rgba", tolerance=1e-5),
     case("Switch 1", ("Switch", {"which": 1}),
          (ofx_id("switchPlugin"), {"which": 1}),
@@ -2340,6 +2408,23 @@ CASES += [
                                             "filter": "Impulse"}),
          nuke_inputs=["checker", "mask"],
          clips={"Source": "checker", "Mask": "mask"}, channels="rgba"),
+    case("TransformMasked translate 3,-2 fringe on a mask",
+         ("TransformMasked", dict(MASKED, translate=[3, -2],
+                                  filter="impulse", fringe=True)),
+         (ofx_id("TransformMaskedPlugin"), {"translate": [cx(3), -2],
+                                            "filter": "Impulse",
+                                            "maskFringe": 1}),
+         nuke_inputs=["checker", "mask"],
+         clips={"Source": "checker", "Mask": "mask"}, channels="rgba"),
+    # the channels that are not transformed are the source's (#271)
+    case("TransformMasked translate 3,-2, channels rgb",
+         ("TransformMasked", {"translate": [3, -2], "filter": "impulse",
+                              "channels": "rgb"}),
+         (ofx_id("TransformMaskedPlugin"), {"translate": [cx(3), -2],
+                                            "filter": "Impulse",
+                                            "NatronOfxParamProcessA": 0}),
+         input="ramp", clips={"Source": "ramp", "Mask": "white"},
+         channels="rgba"),
     case("CornerPin2D four pins",
          ("CornerPin2D", {"from1": [0, 0], "from2": [32, 0],
                           "from3": [32, 32], "from4": [0, 32],
@@ -2928,6 +3013,15 @@ CASES += [
          (ofx_id("LensDistortion"), {"k1": -0.1, "direction": "Distort"}),
          input="ramp", region=INNER, channels="rgba", tolerance=2.5e-3),
 ]
+# the channels that GodRays does not process are the source's (#271)
+CASES.append(case(
+    "GodRays scale 2, steps 5, channels rgb",
+    ("GodRays", {"scale": 2, "steps": 5, "center": [16, 16],
+                 "channels": "rgb"}),
+    (ofx_id("GodRays"), {"scale": [2, 2], "steps": 5, "center": [cx(16), 16],
+                         "NatronOfxParamProcessA": 0}),
+    input="ramp", channels="rgba", tolerance=2e-2,
+    clips={"Source": "ramp", "Mask": "white"}))
 for _steps in (1, 2, 3, 5):
     CASES.append(case(
         "GodRays scale 2, steps %d" % _steps,
@@ -4158,6 +4252,11 @@ KNOWN = {
         # is 0.37
         "Transform skewX 0.3, Feline", "Transform skewY 0.3, Feline",
         "Transform skewX 1, checker, Feline",
+        # Process A is off by default on Add, Multiply and Gamma, which
+        # leave alpha unchanged (their descriptions say how to process it);
+        # the reference processes all channels by default (#271)
+        "Add 0.1, alpha (all channels)", "Multiply 2, alpha (all channels)",
+        "Gamma 0.5, alpha (all channels)",
         # ErodeBlurCImg 4 (obsolete) blurs with a triangle filter, remaps
         # with other thresholds, and is black outside the image (version 5:
         # as the reference)
@@ -4217,7 +4316,6 @@ for _known, _names in KNOWN.items():
 ISSUES = {
     266: 'ZDefocus semantics',
     270: 'Transform family: missing sharpening filters, no prefilte...',
-    271: 'Color and mask nodes: no fringe, no (un)premult invert, n...',
     272: 'ColorCorrect, ColorMatrix, Saturation, HSVTool: Clamp Bla...',
     273: 'TimeBlur and motion blur: shutter limited to 0-2 frames;...',
     274: 'DirBlur, EdgeExtend, ChromaKeyer, SmoothPatchBased: say w...',

@@ -360,9 +360,11 @@ protected:
     OFX::BooleanParam* _processA;
     OFX::BooleanParam* _premult;
     OFX::ChoiceParam* _premultChannel;
+    OFX::BooleanParam* _premultInvert; // NULL if there is none (kParamPremultInvert is opt-in)
     OFX::DoubleParam* _mix;
     OFX::BooleanParam* _maskApply;
     OFX::BooleanParam* _maskInvert;
+    OFX::BooleanParam* _maskFringe; // NULL if there is none (kParamMaskFringe is opt-in)
     bool _usesMask; // true if the mask parameter to render() should be a single-channel mask of the same size as the image
     bool _supportsComponentRemapping; // true if the number and order of components of the image passed to render() has no importance
     bool _supportsTiles;

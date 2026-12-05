@@ -150,6 +150,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              NaN/inf-safe premultiply (SupportExt #73, #79);
 //              a NaN Mask sample is outside the analysis mask, as a 0 sample (#220);
 //              with the R'G'B' or RGB color model and R unchecked, the blue channel is denoised (#323)
+// #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
+//      effect only at the edge of the mask
+// #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
+//      divides and re-multiplies by 1 - alpha
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -897,9 +901,11 @@ public:
         , _sharpenLuminance(NULL)
         , _premult(NULL)
         , _premultChannel(NULL)
+        , _premultInvert(NULL)
         , _mix(NULL)
         , _maskApply(NULL)
         , _maskInvert(NULL)
+        , _maskFringe(NULL)
         , _premultChanged(NULL)
         , _b3(NULL)
     {
@@ -926,10 +932,12 @@ public:
 
         _premult = fetchBooleanParam(kParamPremult);
         _premultChannel = fetchChoiceParam(kParamPremultChannel);
+        _premultInvert = ( paramExists(kParamPremultInvert) ? fetchBooleanParam(kParamPremultInvert) : NULL );
         assert(_premult && _premultChannel);
         _mix = fetchDoubleParam(kParamMix);
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
+        _maskFringe = ( paramExists(kParamMaskFringe) ? fetchBooleanParam(kParamMaskFringe) : NULL );
         assert(_mix && _maskInvert);
 
         _processR = fetchBooleanParam(kParamProcessR);
@@ -1099,6 +1107,7 @@ private:
                                       const bool* bimgmask,
                                       bool premult,
                                       int premultChannel,
+                                      bool premultInvert,
                                       unsigned int nSamples);
 
     void analysisLock()
@@ -1130,9 +1139,11 @@ private:
     {
         bool doMasking;
         bool maskInvert;
+        bool maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
         bool analysisLock;
         bool premult;
         int premultChannel;
+        bool premultInvert; // (un)premult by 1 - alpha (ofxsPremult)
         double mix;
         OutputModeEnum outputMode;
         ColorModelEnum colorModel;
@@ -1149,9 +1160,11 @@ private:
         Params()
             : doMasking(false)
             , maskInvert(false)
+            , maskFringe(false)
             , analysisLock(false)
             , premult(false)
             , premultChannel(3)
+            , premultInvert(false)
             , mix(1.)
             , outputMode(eOutputModeResult)
             , colorModel(eColorModelYCbCr)
@@ -1206,9 +1219,11 @@ private:
     BooleanParam* _sharpenLuminance;
     BooleanParam* _premult;
     ChoiceParam* _premultChannel;
+    BooleanParam* _premultInvert; // NULL if there is none (kParamPremultInvert is opt-in)
     DoubleParam* _mix;
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
+    BooleanParam* _maskFringe; // NULL if there is none (kParamMaskFringe is opt-in)
     BooleanParam* _premultChanged; // set to true the first time the user connects src
     BooleanParam* _b3;
 };
@@ -2513,6 +2528,7 @@ DenoiseSharpenPlugin::setup(const RenderArguments &args,
     p.maskInvert = false;
     if (p.doMasking) {
         _maskInvert->getValueAtTime(time, p.maskInvert);
+        p.maskFringe = (_maskFringe && _maskFringe->getValueAtTime(time));
     }
 
     // fetch parameter values
@@ -2530,6 +2546,7 @@ DenoiseSharpenPlugin::setup(const RenderArguments &args,
     }
     p.premult = _premult ? _premult->getValueAtTime(time) : false;
     p.premultChannel = (p.premult && _premultChannel) ? _premultChannel->getValueAtTime(time) : 3;
+    p.premultInvert = p.premult && (_premultInvert && _premultInvert->getValueAtTime(time));
     p.mix = _mix->getValueAtTime(time);
 
     p.process[0] = _processR->getValueAtTime(time);
@@ -2676,7 +2693,7 @@ DenoiseSharpenPlugin::renderForBitDepth(const RenderArguments &args)
         for (int x = p.srcWindow.x1; x < p.srcWindow.x2; x++) {
             const PIX *srcPix = (const PIX *)  (src.get() ? src->getPixelAddress(x, y) : 0);
             float unpPix[4] = {0.f, 0.f, 0.f, 0.f};
-            ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, p.premult, p.premultChannel);
+            ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, p.premult, p.premultChannel, p.premultInvert);
             unsigned int pix = (x - p.srcWindow.x1) + (y - p.srcWindow.y1) * iwidth;
             // convert to the appropriate color model and store in tmpPixelData
             if ( (nComponents != 1) && (p.process[0] || p.process[1] || p.process[2]) ) {
@@ -2817,7 +2834,7 @@ DenoiseSharpenPlugin::renderForBitDepth(const RenderArguments &args)
                 }
             }
 
-            ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, p.premult, p.premultChannel, x, y, srcPix, p.doMasking, mask.get(), p.mix, p.maskInvert, dstPix);
+            ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, p.premult, p.premultChannel, p.premultInvert, x, y, srcPix, p.doMasking, mask.get(), p.mix, p.maskInvert, dstPix, p.maskFringe);
             if ( (p.outputMode == eOutputModeNoise) || (p.outputMode == eOutputModeSharpen) ) {
                 // if Output=Noise or Output=Sharpen, the unchecked channels should be zero on output
                 if (srcPix) {
@@ -3243,6 +3260,7 @@ DenoiseSharpenPlugin::clippedChannelsReport(const Image& src,
                                             const bool* bimgmask,
                                             bool premult,
                                             int premultChannel,
+                                            bool premultInvert,
                                             unsigned int nSamples)
 {
     const unsigned int iwidth = srcWindow.x2 - srcWindow.x1;
@@ -3261,7 +3279,7 @@ DenoiseSharpenPlugin::clippedChannelsReport(const Image& src,
                 }
                 const PIX *srcPix = (const PIX *)src.getPixelAddress(x, y);
                 float unpPix[4] = {0.f, 0.f, 0.f, 0.f};
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, premult, premultChannel);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, premult, premultChannel, premultInvert);
                 for (int c = 0; c < 3; ++c) {
                     const float v = unpPix[c];
                     if (pass == 0) {
@@ -3343,6 +3361,7 @@ DenoiseSharpenPlugin::analyzeNoiseLevelsForBitDepth(const InstanceChangedArgs &a
     bool maskInvert = doMasking ? _maskInvert->getValueAtTime(time) : false;
     bool premult = _premult ? _premult->getValueAtTime(time) : false;
     int premultChannel = (premult && _premultChannel) ? _premultChannel->getValueAtTime(time) : 3;
+    const bool premultInvert = premult && (_premultInvert && _premultInvert->getValueAtTime(time));
     ColorModelEnum colorModel = (ColorModelEnum)_colorModel->getValueAtTime(time);
     bool b3 = _b3->getValueAtTime(time);
 
@@ -3398,7 +3417,7 @@ DenoiseSharpenPlugin::analyzeNoiseLevelsForBitDepth(const InstanceChangedArgs &a
         for (int x = srcWindow.x1; x < srcWindow.x2; x++) {
             const PIX *srcPix = (const PIX *)  (src.get() ? src->getPixelAddress(x, y) : 0);
             float unpPix[4] = {0.f, 0.f, 0.f, 0.f};
-            ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, premult, premultChannel);
+            ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, premult, premultChannel, premultInvert);
             unsigned int pix = (x - srcWindow.x1) + (y - srcWindow.y1) * iwidth;
             // convert to the appropriate color model and store in tmpPixelData
             if (nComponents != 1) {
@@ -3471,7 +3490,7 @@ DenoiseSharpenPlugin::analyzeNoiseLevelsForBitDepth(const InstanceChangedArgs &a
     }
 
     if ( (nComponents != 1) && (nSamples > 0) ) {
-        problems << clippedChannelsReport<PIX, nComponents, maxValue>(*src, srcWindow, doMasking ? bimgmask : NULL, premult, premultChannel, nSamples);
+        problems << clippedChannelsReport<PIX, nComponents, maxValue>(*src, srcWindow, doMasking ? bimgmask : NULL, premult, premultChannel, premultInvert, nSamples);
     }
 
     // set noise levels
@@ -4180,8 +4199,8 @@ DenoiseSharpenPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         }
     }
 
-    ofxsMaskDescribeParams(desc, page);
-    ofxsPremultDescribeParams(desc, page);
+    ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
+    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
     ofxsMixDescribeParams(desc, page);
 
     {
