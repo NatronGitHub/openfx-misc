@@ -13,7 +13,9 @@ The cases:
 
 - `regression/cases.py` (one past bug each): a restored Premult, and the
   restored R, G, B, A of Clamp and ClipTest, are kept when Source is
-  connected later (#460).
+  connected later (#460); the output frame range of Retime 2 at constant
+  and animated speeds, with Reverse input and for a one-frame input, and of
+  Retime 1 (#524).
 - `functional/cases.py` (a behaviour each):
   - a new node still takes Premult and R, G, B, A from its first input (#462);
   - the R, G, B, A checkboxes of ColorLookup and HueCorrect keep the other
