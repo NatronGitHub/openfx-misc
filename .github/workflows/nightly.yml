@@ -210,7 +210,8 @@ jobs:
         run: .github/tools/unloadtest.sh install-${{ matrix.config }}
       - name: Render test (hostDemo)
         if: matrix.rendertest
-        timeout-minutes: 15
+        # debug (-O0): the same limit as the smoke test (the release render test takes about 8 min)
+        timeout-minutes: ${{ matrix.config == 'debug' && 50 || 15 }}
         run: |
           [ "${{ matrix.config }}" != debug ] || export RENDERTEST_DEBUG=1
           .github/tools/rendertest.sh install-${{ matrix.config }}
@@ -290,7 +291,8 @@ jobs:
           fi
       - name: Render test (hostDemo)
         if: matrix.rendertest
-        timeout-minutes: 15
+        # debug (-O0): the same limit as the smoke test (the release render test takes about 8 min)
+        timeout-minutes: ${{ matrix.config == 'debug' && 50 || 15 }}
         run: |
           [ "${{ matrix.config }}" != debug ] || export RENDERTEST_DEBUG=1
           .github/tools/rendertest.sh install-${{ matrix.config }}

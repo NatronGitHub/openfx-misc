@@ -717,7 +717,12 @@ isIdentityForBOnlyVersioned(MergingFunctionEnum f,
     return isIdentityForBOnly(f) && !( (majorVersion >= 3) && (f == eMergeScreen) );
 }
 
-// The merge of the processor: Merge 3's (MergeV3::mergePixel()), or that of Merge 1 and 2, unchanged.
+// The merge of one pixel: Merge 3's (MergeV3::mergePixel()), or that of Merge 1 and 2, unchanged. The operator
+// f is chosen at run time, once per render, through a pointer to this function (mergePixelFunction()), so that
+// the processor is compiled once per pixel type and component count, and each operator once per component
+// count, in float. Each pixel calls it, as before: the processors compiled per operator often did not inline
+// it either. A row kernel, with separate passes over each row (or blocks of a row) to convert the inputs,
+// merge and mask, was 3-17% slower on one thread for the cheap operators (issue #522).
 template <MergingFunctionEnum f, int nComponents>
 void
 mergePixelVersioned(unsigned int majorVersion,
@@ -733,6 +738,59 @@ mergePixelVersioned(unsigned int majorVersion,
     } else {
         MergeImages2D::mergePixel<f, float, nComponents, 1>(doAlphaMasking, A, a, B, b, dst);
     }
+}
+
+using MergePixelFunction = void (*)(unsigned int majorVersion, bool doAlphaMasking, const float* A, float a,
+                                    const float* B, float b, float* dst);
+
+// The merge of operator f (mergePixelVersioned())
+template <int nComponents>
+MergePixelFunction
+mergePixelFunction(MergingFunctionEnum f)
+{
+    switch (f) {
+    case eMergeATop: return &mergePixelVersioned<eMergeATop, nComponents>;
+    case eMergeAverage: return &mergePixelVersioned<eMergeAverage, nComponents>;
+    case eMergeColor: return &mergePixelVersioned<eMergeColor, nComponents>;
+    case eMergeColorBurn: return &mergePixelVersioned<eMergeColorBurn, nComponents>;
+    case eMergeColorDodge: return &mergePixelVersioned<eMergeColorDodge, nComponents>;
+    case eMergeConjointOver: return &mergePixelVersioned<eMergeConjointOver, nComponents>;
+    case eMergeCopy: return &mergePixelVersioned<eMergeCopy, nComponents>;
+    case eMergeDifference: return &mergePixelVersioned<eMergeDifference, nComponents>;
+    case eMergeDisjointOver: return &mergePixelVersioned<eMergeDisjointOver, nComponents>;
+    case eMergeDivide: return &mergePixelVersioned<eMergeDivide, nComponents>;
+    case eMergeExclusion: return &mergePixelVersioned<eMergeExclusion, nComponents>;
+    case eMergeFreeze: return &mergePixelVersioned<eMergeFreeze, nComponents>;
+    case eMergeFrom: return &mergePixelVersioned<eMergeFrom, nComponents>;
+    case eMergeGeometric: return &mergePixelVersioned<eMergeGeometric, nComponents>;
+    case eMergeGrainExtract: return &mergePixelVersioned<eMergeGrainExtract, nComponents>;
+    case eMergeGrainMerge: return &mergePixelVersioned<eMergeGrainMerge, nComponents>;
+    case eMergeHardLight: return &mergePixelVersioned<eMergeHardLight, nComponents>;
+    case eMergeHue: return &mergePixelVersioned<eMergeHue, nComponents>;
+    case eMergeHypot: return &mergePixelVersioned<eMergeHypot, nComponents>;
+    case eMergeIn: return &mergePixelVersioned<eMergeIn, nComponents>;
+    case eMergeLuminosity: return &mergePixelVersioned<eMergeLuminosity, nComponents>;
+    case eMergeMask: return &mergePixelVersioned<eMergeMask, nComponents>;
+    case eMergeMatte: return &mergePixelVersioned<eMergeMatte, nComponents>;
+    case eMergeMax: return &mergePixelVersioned<eMergeMax, nComponents>;
+    case eMergeMin: return &mergePixelVersioned<eMergeMin, nComponents>;
+    case eMergeMinus: return &mergePixelVersioned<eMergeMinus, nComponents>;
+    case eMergeMultiply: return &mergePixelVersioned<eMergeMultiply, nComponents>;
+    case eMergeOut: return &mergePixelVersioned<eMergeOut, nComponents>;
+    case eMergeOver: return &mergePixelVersioned<eMergeOver, nComponents>;
+    case eMergeOverlay: return &mergePixelVersioned<eMergeOverlay, nComponents>;
+    case eMergePinLight: return &mergePixelVersioned<eMergePinLight, nComponents>;
+    case eMergePlus: return &mergePixelVersioned<eMergePlus, nComponents>;
+    case eMergeReflect: return &mergePixelVersioned<eMergeReflect, nComponents>;
+    case eMergeSaturation: return &mergePixelVersioned<eMergeSaturation, nComponents>;
+    case eMergeScreen: return &mergePixelVersioned<eMergeScreen, nComponents>;
+    case eMergeSoftLight: return &mergePixelVersioned<eMergeSoftLight, nComponents>;
+    case eMergeStencil: return &mergePixelVersioned<eMergeStencil, nComponents>;
+    case eMergeUnder: return &mergePixelVersioned<eMergeUnder, nComponents>;
+    case eMergeXOR: return &mergePixelVersioned<eMergeXOR, nComponents>;
+    }
+
+    return nullptr; // not an operator (the render fails before, see renderForBitDepth())
 }
 
 // Return the input pixel srcPix, which has srcNComponents components, in the Output's components
@@ -786,10 +844,14 @@ protected:
     std::bitset<4> _aChannels;
     std::bitset<4> _bChannels;
     std::bitset<4> _outputChannels;
+    MergingFunctionEnum _operation;
+    MergePixelFunction _mergePixel; // the merge of _operation, for the processor's component count
 
 public:
 
-    MergeProcessorBase(ImageEffectVersioned &instance)
+    MergeProcessorBase(ImageEffectVersioned &instance,
+                       MergingFunctionEnum operation,
+                       MergePixelFunction mergePixel) //!< the merge of operation (mergePixelFunction())
         : ImageProcessor(instance)
         , _majorVersion( instance.getMajorVersion() )
         , _srcImgAs()
@@ -806,7 +868,10 @@ public:
         , _aChannels()
         , _bChannels()
         , _outputChannels()
+        , _operation(operation)
+        , _mergePixel(mergePixel)
     {
+        assert(_mergePixel);
     }
 
     void setSrcImg(const std::vector<const Image*>& As,
@@ -851,13 +916,15 @@ public:
 };
 
 
-template <MergingFunctionEnum f, class PIX, int nComponents, int maxValue>
+// The processor of one pixel type and component count: the operator is _mergePixel, chosen at run time
+template <class PIX, int nComponents, int maxValue>
 class MergeProcessor
     : public MergeProcessorBase
 {
 public:
-    MergeProcessor(ImageEffectVersioned &instance)
-        : MergeProcessorBase(instance)
+    MergeProcessor(ImageEffectVersioned &instance,
+                   MergingFunctionEnum operation)
+        : MergeProcessorBase( instance, operation, mergePixelFunction<nComponents>(operation) )
     {
     }
 
@@ -905,6 +972,12 @@ private:
     void multiThreadProcessImages(const OfxRectI& procWindow, const OfxPointD& rs) OVERRIDE FINAL
     {
         unused(rs);
+        const MergePixelFunction mergePixel = _mergePixel;
+        assert(mergePixel);
+        // If the operator is not identity when B only is connected, still process
+        // one A input, even if none is connected.
+        // This behavior was introduced in version 2.0.
+        const bool bAlone = _srcImgAs.empty() && ( isIdentityForBOnlyVersioned(_operation, _majorVersion) || (_majorVersion == 1) );
         float tmpPix[nComponents];
         float tmpA[nComponents];
         float tmpB[nComponents];
@@ -923,10 +996,7 @@ private:
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
 
             for (int x = procWindow.x1; x < procWindow.x2; ++x) {
-                // If the operator is not identity when B only is connected, still process
-                // one A input, even if none is connected.
-                // This behavior was introduced in version 2.0.
-                if ( _srcImgAs.size() == 0 && ( isIdentityForBOnlyVersioned(f, _majorVersion) || _majorVersion == 1 ) ) {
+                if (bAlone) {
                     // B alone: the checked output channels are B's channels whose B checkbox is on, else 0,
                     // and the unchecked output channels are B's (issue #328; matches tests/nuke). Before,
                     // B was copied whole, and the unchecked output channels were 0.
@@ -980,7 +1050,7 @@ private:
                             }
                         }
 
-                        mergePixelVersioned<f, nComponents>(_majorVersion, _alphaMasking, tmpA, a, tmpB, b, tmpPix);
+                        mergePixel(_majorVersion, _alphaMasking, tmpA, a, tmpB, b, tmpPix);
                     } else {
                         // everything is black and transparent
                         for (int c = 0; c < nComponents; ++c) {
@@ -1015,7 +1085,7 @@ private:
                                 b = 1.;
                             }
 
-                            mergePixelVersioned<f, nComponents>(_majorVersion, _alphaMasking, tmpA, a, tmpPix, b, tmpPix);
+                            mergePixel(_majorVersion, _alphaMasking, tmpA, a, tmpPix, b, tmpPix);
                         }
                     }
 
@@ -1543,134 +1613,8 @@ MergePlugin::renderForBitDepth(const RenderArguments &args, bool renderRotoMask,
     clearPersistentMessage(); // the error above, if a previous render posted it
     MergingFunctionEnum operation = *operationChoice;
 
-    auto_ptr<MergeProcessorBase> fred;
-
-    switch (operation) {
-    case eMergeATop:
-        fred.reset( new MergeProcessor<eMergeATop, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeAverage:
-        fred.reset( new MergeProcessor<eMergeAverage, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeColorBurn:
-        fred.reset( new MergeProcessor<eMergeColorBurn, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeColorDodge:
-        fred.reset( new MergeProcessor<eMergeColorDodge, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeConjointOver:
-        fred.reset( new MergeProcessor<eMergeConjointOver, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeCopy:
-        fred.reset( new MergeProcessor<eMergeCopy, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeDifference:
-        fred.reset( new MergeProcessor<eMergeDifference, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeDisjointOver:
-        fred.reset( new MergeProcessor<eMergeDisjointOver, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeDivide:
-        fred.reset( new MergeProcessor<eMergeDivide, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeExclusion:
-        fred.reset( new MergeProcessor<eMergeExclusion, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeFreeze:
-        fred.reset( new MergeProcessor<eMergeFreeze, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeFrom:
-        fred.reset( new MergeProcessor<eMergeFrom, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeGeometric:
-        fred.reset( new MergeProcessor<eMergeGeometric, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeGrainExtract:
-        fred.reset( new MergeProcessor<eMergeGrainExtract, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeGrainMerge:
-        fred.reset( new MergeProcessor<eMergeGrainMerge, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeHardLight:
-        fred.reset( new MergeProcessor<eMergeHardLight, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeHypot:
-        fred.reset( new MergeProcessor<eMergeHypot, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeIn:
-        fred.reset( new MergeProcessor<eMergeIn, PIX, nComponents, maxValue>(*this) );
-        break;
-    //case eMergeInterpolated:
-    //    fred.reset(new MergeProcessor<eMergeInterpolated, PIX, nComponents, maxValue>(*this));
-    //    break;
-    case eMergeMask:
-        fred.reset( new MergeProcessor<eMergeMask, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeMatte:
-        fred.reset( new MergeProcessor<eMergeMatte, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeMax:
-        fred.reset( new MergeProcessor<eMergeMax, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeMin:
-        fred.reset( new MergeProcessor<eMergeMin, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeMinus:
-        fred.reset( new MergeProcessor<eMergeMinus, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeMultiply:
-        fred.reset( new MergeProcessor<eMergeMultiply, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeOut:
-        fred.reset( new MergeProcessor<eMergeOut, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeOver:
-        fred.reset( new MergeProcessor<eMergeOver, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeOverlay:
-        fred.reset( new MergeProcessor<eMergeOverlay, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergePinLight:
-        fred.reset( new MergeProcessor<eMergePinLight, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergePlus:
-        fred.reset( new MergeProcessor<eMergePlus, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeReflect:
-        fred.reset( new MergeProcessor<eMergeReflect, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeScreen:
-        fred.reset( new MergeProcessor<eMergeScreen, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeSoftLight:
-        fred.reset( new MergeProcessor<eMergeSoftLight, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeStencil:
-        fred.reset( new MergeProcessor<eMergeStencil, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeUnder:
-        fred.reset( new MergeProcessor<eMergeUnder, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeXOR:
-        fred.reset( new MergeProcessor<eMergeXOR, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeHue:
-        fred.reset( new MergeProcessor<eMergeHue, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeSaturation:
-        fred.reset( new MergeProcessor<eMergeSaturation, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeColor:
-        fred.reset( new MergeProcessor<eMergeColor, PIX, nComponents, maxValue>(*this) );
-        break;
-    case eMergeLuminosity:
-        fred.reset( new MergeProcessor<eMergeLuminosity, PIX, nComponents, maxValue>(*this) );
-        break;
-    } // switch
-    assert( fred.get() );
-    if ( fred.get() ) {
-        setupAndProcess(*fred, args, renderRotoMask, dst);
-    }
+    MergeProcessor<PIX, nComponents, maxValue> processor(*this, operation);
+    setupAndProcess(processor, args, renderRotoMask, dst);
 } // MergePlugin::renderForBitDepth
 
 // the overridden render function
