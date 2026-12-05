@@ -68,8 +68,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 1.0: initial version
 // version 1.1: a NULL Source image (disconnected input) renders black instead of crashing; the Box filter, and
 //              the Before and After parameters (default Original: the behaviour without them) (#309).
-// version 2.0: in the general context, the output frame range follows the speed (except with Duration); source
-//              frame n covers the times n to n+1: Box averages the source frames from the output time to Shutter
+// version 2.0: in the general context, the output frame range follows the speed (or Duration, which scales the
+//              number of input frames instead of the last minus the first frame); source frame n covers the times
+//              n to n+1: Box averages the source frames from the output time to Shutter
 //              (new, default 1) frames after it, Nearest takes the one at the middle of that interval (it was the
 //              nearest frame, half frames rounded up), and None and Linear read its start, also when the input
 //              is reversed; the defaults are Box and Hold (#309). Version 1 is kept, obsolete. Versions 2.0 and
@@ -96,7 +97,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamDuration "duration"
 #define kParamDurationLabel "Duration"
-#define kParamDurationHint "How long the output clip should be, as a proportion of the input clip's length. Only on hosts without parametric parameters (no Warp curve), where it sets the output frame range: the speed is not used for it."
+#define kParamDurationHint "How long the output clip should be, as a proportion of the number of frames of the input clip (in version 1, of its length: the last frame minus the first one). Only on hosts without parametric parameters (no Warp curve), where it sets the output frame range: the speed is not used for it."
 
 #define kParamFilter "filter"
 #define kParamFilterLabel "Filter"
@@ -1086,7 +1087,17 @@ RetimePlugin::getTimeDomain(OfxRangeD &range)
         _duration->getValue(duration); //don't animate
 
         range.min = srcRange.min;
-        range.max = srcRange.min + (srcRange.max - srcRange.min) * duration;
+        if (_majorVersion >= kVersionFrameIntervals) {
+            // version 2: the input as whole frames, as with the speed (see getSpeedDuration()): Duration
+            // times the input frames are shown, e.g. frames 0 to 51 for 26 input frames and Duration 2
+            const double outputFrames = (srcRange.max - srcRange.min + 1.) * duration;
+            if ( !(outputFrames >= 0.) ) { // NaN (from an expression): the host default, as for the speed
+                return false;
+            }
+            range.max = srcRange.min + lastFrameOffset(outputFrames);
+        } else {
+            range.max = srcRange.min + (srcRange.max - srcRange.min) * duration;
+        }
 
         return true;
     }

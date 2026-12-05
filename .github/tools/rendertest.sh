@@ -2079,7 +2079,11 @@ tests=(
     "Retime speed 1|net.sf.openfx.Retime|general|float|identity+timedomain=0,25+tol=0.05+mean=10,0,0,1||--frames 10"
     # (version 2's default filter is Box, which blends frames at speed 2: Linear here)
     "Retime speed 2|net.sf.openfx.Retime|general|float|identity+timedomain=0,25+tol=0.05+mean=20,0,0,1||filter=2 speed=2 --frames 10"
-    "Retime duration 2|net.sf.openfx.Retime|general|float|identity+timedomain=0,50+tol=0.05+mean=5,0,0,1||filter=2 speed=0.5 duration=2 --frames 10"
+    # Duration counts the input as whole frames in version 2 (26 frames at Duration 2: 0 to 51; at 0.5,
+    # 13 frames: 0 to 12), and its length (25) in version 1 (0 to 50)
+    "Retime duration 2|net.sf.openfx.Retime|general|float|identity+timedomain=0,51+tol=0.05+mean=5,0,0,1||filter=2 speed=0.5 duration=2 --frames 10"
+    "Retime duration 0.5|net.sf.openfx.Retime|general|float|timedomain=0,12||speed=2 duration=0.5 --frames 0"
+    "Retime v1 duration 2|net.sf.openfx.Retime|general|float|timedomain=0,50||-m 1 speed=0.5 duration=2 --frames 0"
     # Box filter (filter=3): the source frames from the output time to Shutter (default 1) frames after
     # it, source frame n covering n to n+1. At speed 1, the input frame; at speed 10, t=2 covers the
     # source frames 20 to 29, a tenth each, and 26 to 29 are transparent black (After = Black): the
