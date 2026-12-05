@@ -49,7 +49,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Blend frames of the input clip over the shutter range."
 
 #define kPluginDescriptionNuke \
-" Note that this effect does not work correctly in Nuke, because frames cannot be fetched at fractional times."
+" Note that this effect does not work correctly on hosts that cannot fetch frames at fractional times."
 
 #define kPluginIdentifier "net.sf.openfx.TimeBlur"
 // History:

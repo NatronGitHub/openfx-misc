@@ -45,7 +45,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginDescriptionDefaultB "\n" \
     "With two inputs, R, G, B and A all come from B by default. To copy the alpha of A onto the color of B, set A to A.Color.A."
 #define kPluginDescriptionVersion4 "\n" \
-    "Version 4 fixes a bug of version 3 on hosts that do not support the multiplane extension of Nuke and Natron (Nuke and Natron are not affected): " \
+    "Version 4 fixes a bug of version 3 on hosts that do not support the multiplane extension (hosts that support it, such as Natron, are not affected): " \
     "version 3 read the A channels from the B input and the B channels from the A input, and it was the identity of the A input " \
     "instead of the B input when the output channels were B.r, B.g, B.b and B.a (the default)."
 #define kPluginDescriptionVersion3 "\n" \

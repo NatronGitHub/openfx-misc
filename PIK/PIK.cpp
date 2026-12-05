@@ -125,7 +125,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "PIK"
 #define kPluginGrouping "Keyer"
 #define kPluginDescription \
-    "A keyer that works by generating a clean plate from the green/blue screen sequences. Inspired by Nuke's IBK by Paul Lambert and Fusion's KAK by Pieter Van Houte.\n" \
+    "A keyer that works by generating a clean plate from the green/blue screen sequences. Inspired by Paul Lambert's IBK and Pieter Van Houte's KAK (for Fusion) keyers.\n" \
     "\n" \
     "There are 2 options to pull a key with PIK. One is to use PIKColor to automatically extract a clean plate from the foreground image and use it as the the C input, and the other is to pick a color which best represents the area you are trying to key.\n" \
     "\n" \
