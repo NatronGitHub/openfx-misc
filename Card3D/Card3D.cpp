@@ -69,7 +69,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "Card3DOFX"
 #define kPluginGrouping "Transform"
 #define kPluginDescription "Card3D.\n" \
-    "This effect applies a transform that corresponds to projection the source image onto a 3D card in space. The 3D card is positioned with relative to the Axis position, and the Camera position may also be given. The Axis may be used to apply the same global motion to several cards.\n" \
+    "This effect applies a transform that corresponds to projecting the source image onto a 3D card in space. The 3D card is positioned relative to the Axis position, and the Camera position may also be given. The Axis may be used to apply the same global motion to several cards.\n" \
+    "The Z of the card's Translate sets its depth: the card is at distance 1 in front of the camera by default (Z = -1), and with the Perspective projection, moving it away (e.g. Z = -2) makes it look smaller, as an object further away would. To put several elements at different depths, use one Card3D per element, give each one its own Translate Z, give them all the same Axis and Camera (link these parameters, or, on hosts with camera inputs, connect the same camera), and merge the results. Changing the camera's focal length then scales all the cards alike, while moving the shared Camera or Axis in Z scales each card according to its depth.\n" \
     "This plugin concatenates transforms.\n" \
     "See also https://web.archive.org/web/20210727235824/opticalenquiry.com/nuke/index.php?title=Card3D"
 

@@ -2463,6 +2463,18 @@ CASES += [
                              "cardSkew": [20, 0, 0],
                              "cardRotate": [0, 0, 30]}),
          input="ramp", region=INNER, channels="rgba", tolerance=1e-3),
+    # the card's depth (#436): Translate Z -2 and -1.6 scale the card by 0.5
+    # and 0.625 (on the 1/64 grid of the Transform minification cases)
+    case("Card3D translate z -2 (depth)",
+         ("Card3D", {"translate": [0, 0, -2]}),
+         (ofx_id("Card3D"), {"format": "Size", "size": [cx(32), 32],
+                             "cardTranslate": [0, 0, -2]}),
+         **_MINIFY),
+    case("Card3D translate z -1.6 (depth)",
+         ("Card3D", {"translate": [0, 0, -1.6]}),
+         (ofx_id("Card3D"), {"format": "Size", "size": [cx(32), 32],
+                             "cardTranslate": [0, 0, -1.6]}),
+         **_MINIFY),
     case("IDistort uv = rgb",
          ("IDistort", {"uv": "rgb"}),
          (ofx_id("IDistort"), {}), clips={"Source": "uvwarp",
