@@ -1,0 +1,72 @@
+# Natron-driven tests
+
+These tests run openfx-misc plug-ins in Natron's headless renderer
+(`NatronRenderer -t`), for what openfx's hostDemo cannot do:
+
+- **Clip connections after the params:** Python `param.set()` changes a
+  value as a project load restores it, and `connectInput()` then sends the
+  clip's `instanceChanged` as a user edit. Some hosts load projects in that
+  order (#460).
+- **Parametric params**, which hostDemo does not have.
+
+The cases:
+
+- `regression/cases.py` (one past bug each): a restored Premult, and the
+  restored R, G, B, A of Clamp and ClipTest, are kept when Source is
+  connected later (#460).
+- `functional/cases.py` (a behaviour each):
+  - a new node still takes Premult and R, G, B, A from its first input (#462);
+  - the R, G, B, A checkboxes of ColorLookup and HueCorrect keep the other
+    channels unchanged (#462). These plug-ins have no checkboxes of their own:
+    they set the channel-selector property, and the checkboxes are Natron's.
+
+The pixel values are read with ImageStatistics (Analyze Frame), so no writer
+plug-in and no OpenColorIO configuration are needed.
+
+The driver:
+
+- `natronlib.py`: the helpers of the cases, and the list of all the cases.
+- `natronrun.py`: the `-t` script; it runs the case named by
+  `$NATRON_MISC_CASE` and exits with 0 (pass), 77 (skip), 78 (an expected
+  failure) or 1 (fail).
+- `test_natron.py`, `conftest.py`, `pytest.ini`: the pytest suite, one
+  NatronRenderer process per case.
+
+A case whose plug-in is not loaded (the Templates bundle needs
+`-DBUILD_TEMPLATES=ON`) is skipped; with `--no-skip`, every skip is a failure.
+A case that a known Natron bug breaks is a strict expected failure on a
+Natron that has the bug, found by a probe of the behaviour, and a plain test
+otherwise: `functional/channels_fresh` before Natron's fix of 2026-12-03.
+
+## Requirements
+
+- An openfx-misc install: `cmake --install build --prefix PREFIX`.
+  `PREFIX/OFX/Plugins` is Natron's `OFX_PLUGIN_PATH`. Natron must not also
+  load another copy of the same bundles: remove them from a Natron package
+  (`Plugins/OFX/Natron/*.ofx.bundle`).
+- A NatronRenderer of Natron RB-2.6 (2.6 or later), e.g. the Linux package
+  of Natron's `natron_testing` release, or a build.
+- pytest.
+
+## Running
+
+    pytest tests/natron --natron NATRONRENDERER --ofx-prefix PREFIX [--no-skip] [-k Clamp]
+
+`--natron` defaults to `$NATRON_RENDERER` and `--ofx-prefix` to
+`$OFX_PREFIX`; without them, every test is skipped (fails with `--no-skip`).
+`$NATRON_WRAPPER` is a command that runs NatronRenderer, e.g. a debugger
+script that prints a backtrace on a crash. A case that takes more than 60 s
+(`$NATRON_MISC_CASE_TIMEOUT`) is stopped with SIGTERM. Test ids are the case
+names, e.g. `regression/premult_restored/net.sf.openfx.Quantize`.
+
+To run one case by hand:
+
+    NATRON_MISC_CASE=functional/hue_keyer_amount OFX_PLUGIN_PATH=PREFIX/OFX/Plugins \
+      NatronRenderer --no-settings -t tests/natron/natronrun.py < /dev/null
+
+## CI
+
+The Ubuntu job of `ci.yml` runs the suite with `--no-skip` on its install,
+with the Linux NatronRenderer of Natron's `natron_testing` release
+(`Natron-RB-2.6-Linux-x86_64.tar.xz`, checked against its SHA-256), from
+which it removes the bundled plug-ins.
