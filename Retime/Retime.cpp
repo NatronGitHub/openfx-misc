@@ -977,42 +977,56 @@ RetimePlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
     }
 }
 
-// the furthest output duration that getSpeedDuration() considers, for an input frame range of the given
-// length: a slower speed gives the host default. Hosts may evaluate an integral slowly (e.g. Natron
+// a relative tolerance on a number of output frames, so that rounding errors do not add an output frame that
+// starts at the end of the input
+static constexpr double kOutputFramesTolerance = 1e-9;
+
+// the offset of the last output frame from the first one, for an output that plays the input in outputFrames
+// frames (n / speed, or n times Duration, which may be fractional): the last output frame that starts in the
+// input, e.g. 3 for 3.33 frames and 19 for 20; 0 for less than one frame
+static double
+lastFrameOffset(double outputFrames)
+{
+    return (std::max)(std::ceil( outputFrames * (1. - kOutputFramesTolerance) ) - 1., 0.);
+}
+
+// the furthest output duration that getSpeedDuration() considers, for an input of the given number of
+// frames: a slower speed gives the host default. Hosts may evaluate an integral slowly (e.g. Natron
 // integrates an expression numerically, frame by frame), and this is called from the host's frame range
 // queries, so the search must stay short.
 static double
-maxSpeedDuration(double length)
+maxSpeedDuration(double frames)
 {
-    return (std::min)(length * 1000., 1e5);
+    return (std::min)(frames * 1000., 1e5);
 }
 
-// The output duration at the current speed: the largest whole number of frames d such that the
-// signed integral I(d) of the speed, from the start of the input frame range to that start plus d,
-// stays within the length of the input frame range, i.e. the time at which the last input frame is
-// reached (forwards, from the first input frame; with Reverse input, backwards from the last one: the
-// source time is first + I or last - I, in the input range for 0 <= I <= length). None (the host
-// default) if the input range is empty, if the integral is negative (the speed plays the frames before
-// the input, or after it with Reverse input), or if the input length is not reached within
-// maxSpeedDuration() frames (a speed that is 0, too small or not finite).
+// The offset of the last output frame from the first one, at the current speed. The input frame range
+// is n whole frames (n = max - min + 1: source frame f covers f to f+1, as in getSourceTime()), and the
+// output frame at offset d starts at the signed integral I(d) of the speed, from the start of the input
+// frame range to that start plus d, counted from the start of the input (or, with Reverse input,
+// backwards from its end). The offset is the largest whole d with I(d) < n: the last output frame that
+// starts in the input. E.g. 10 input frames give 19 at speed 0.5 (20 output frames), 9 at speed 1, 4 at
+// speed 2 and 3 at speed 3. None (the host default) if the input range is empty, if the integral is
+// negative (the speed plays the frames before the input, or after it with Reverse input), or if the
+// end of the input is not reached within maxSpeedDuration() frames (a speed that is 0, too small or NaN).
 // - A constant speed (no keys, and the same value at the start, middle and end of the input range):
-//   d = length / speed. Natron reports keys for a parameter with an expression, so an expression is
-//   searched as below; the probes guard against hosts that report no keys for a varying speed.
+//   d = ceil(n / speed) - 1 (lastFrameOffset()). Natron reports keys for a parameter with an expression, so
+//   an expression is searched as below; the probes guard against hosts that report no keys for a varying
+//   speed.
 // - An animated speed: d is searched by doubling, then by bisection on whole frames. This is exact
-//   if the integral is monotonic (the speed does not change sign). If the speed changes sign, d is the
-//   first probed duration where the integral reaches the length: frames where the integral is negative
-//   or goes back may be included.
+//   if the integral is monotonic (the speed does not change sign). If the speed changes sign, d is
+//   between the last probed duration where the integral is below n and the first one where it reaches
+//   it: frames where the integral is negative or goes back may be included.
 std::optional<double>
 RetimePlugin::getSpeedDuration(const OfxRangeD &srcRange)
 {
     const double length = srcRange.max - srcRange.min;
-    if ( !(length > 0.) || !(length < kMaxBeforeAfterFrame) ) {
+    if ( !(length >= 0.) || !(length < kMaxBeforeAfterFrame) ) {
         return std::nullopt;
     }
-    const double maxDuration = maxSpeedDuration(length);
-    // a small tolerance, so that rounding errors do not drop the last frame
-    const double target = length * (1. - 1e-9);
-    const double limit = length * (1. + 1e-9);
+    const double frames = length + 1.;
+    const double maxDuration = maxSpeedDuration(frames);
+    const double target = frames * (1. - kOutputFramesTolerance);
     const double speed = _speed->getValueAtTime(srcRange.min);
     if ( (_speed->getNumKeys() == 0) &&
          (_speed->getValueAtTime(srcRange.min + length / 2) == speed) &&
@@ -1020,14 +1034,14 @@ RetimePlugin::getSpeedDuration(const OfxRangeD &srcRange)
         if ( !(speed > 0.) ) { // also NaN
             return std::nullopt;
         }
-        const double d = length / speed;
-        if ( !(d <= maxDuration) ) {
+        const double outputFrames = frames / speed;
+        if ( !(outputFrames <= maxDuration) ) {
             return std::nullopt;
         }
 
-        return std::floor(d * (1. + 1e-9));
+        return lastFrameOffset(outputFrames); // 0 for an infinite speed
     }
-    double lo = 0.; // the integral is below the length after lo frames
+    double lo = 0.; // the integral is below the input frames after lo frames
     double hi = 1.;
     for (;;) {
         const double c = _speed->integrate(srcRange.min, srcRange.min + hi);
@@ -1040,7 +1054,7 @@ RetimePlugin::getSpeedDuration(const OfxRangeD &srcRange)
         lo = hi;
         hi = (std::min)(hi * 2, maxDuration);
     }
-    // the integral reaches the length after hi frames, not after lo frames: the last whole frame not past it
+    // the integral reaches the input frames after hi frames, not after lo frames
     while (hi - lo > 1.) {
         const double mid = std::floor( (lo + hi) / 2 );
         if (_speed->integrate(srcRange.min, srcRange.min + mid) >= target) {
@@ -1050,7 +1064,7 @@ RetimePlugin::getSpeedDuration(const OfxRangeD &srcRange)
         }
     }
 
-    return (_speed->integrate(srcRange.min, srcRange.min + hi) <= limit) ? hi : lo;
+    return lo;
 }
 
 /* override the time domain action, only for the general context */
