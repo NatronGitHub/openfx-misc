@@ -197,6 +197,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              (in version 3.0, not released yet) STMap: Black Outside is off by default (on in the obsolete
 //              2.1): the edge pixels repeat outside the source, as in the tests/nuke reference renders, also
 //              at a U or V of exactly 0 or 1 (black outside took half or a quarter of the edge pixel there).
+//              (in version 3.0, not released yet) with Premultiplied, a neighbouring UV pixel whose alpha is 0
+//              has no UV: the UV derivative towards it is 0 (its UV of 0 gave a footprint as large as the UV
+//              value, a blurred right or top edge of an object over a transparent background). Version 2.1
+//              is unchanged.
 // LensDistortion 5.0, IDistort and STMap 3.0: an Output Mode, Direction, Extent or U/V Wrap Mode value that is not
 //              an option (a corrupt project) fails the render with an error (#506)
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
@@ -2126,8 +2130,24 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
                     double v_xn = getVal(eUVChannelV, vPix_xn, vPix);
                     double v_yn = getVal(eUVChannelV, vPix_yn, vPix);
                     if (_unpremultUV) {
-                        unpremult(getVal(eUVChannelAlpha, aPix_xn, aPix), &u_xn, &v_xn);
-                        unpremult(getVal(eUVChannelAlpha, aPix_yn, aPix), &u_yn, &v_yn);
+                        const double a_xn = getVal(eUVChannelAlpha, aPix_xn, aPix);
+                        const double a_yn = getVal(eUVChannelAlpha, aPix_yn, aPix);
+                        unpremult(a_xn, &u_xn, &v_xn);
+                        unpremult(a_yn, &u_yn, &v_yn);
+                        if (_uvBehaviour == eUVBehaviourV3) {
+                            // version 3: a neighbour with a zero UV alpha has no UV (premultiplied, its UV is
+                            // 0, which would give a footprint as large as the UV value at the right or top edge
+                            // of an object over a transparent background): its derivative is 0, as on the
+                            // last column (row). Version 2 keeps the neighbour's UV.
+                            if (a_xn == 0.) {
+                                u_xn = u;
+                                v_xn = v;
+                            }
+                            if (a_yn == 0.) {
+                                u_yn = u;
+                                v_yn = v;
+                            }
+                        }
                     }
                     if (_uvBehaviour == eUVBehaviourV3) {
                         // forward differences, as the tests/nuke reference: on the last column (row),

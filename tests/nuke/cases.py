@@ -282,11 +282,20 @@ def _alpha_ramp0(x):
 _ALPHA_RAMP0 = "(x < 8 ? 0 : (x - 4) / 28)"
 
 
-def _premultiplied(f):
+def _premultiplied(f, alpha=lambda x, y: _alpha_ramp0(x)):
     def g(x, y):
-        a = _alpha_ramp0(x)
+        a = alpha(x, y)
         return tuple(c * a for c in f(x, y)[:3]) + (a,)
     return g
+
+
+# Another premultiplied UV pass: alpha 0 on the right and top (x or y >= 24,
+# a transparent background), from 0.5 to 1 elsewhere
+def _alpha_rt0(x, y):
+    return 0. if (x >= 24 or y >= 24) else .5 + (x + y) / 92.
+
+
+_ALPHA_RT0 = "(x >= 24 || y >= 24 ? 0 : 0.5 + (x + y) / 92)"
 
 
 def _stmap_subpixel(x, y):
@@ -513,6 +522,20 @@ IMAGES = {
                       for c in ("0.25 + 0.5 * %s + 0.1 * %s" % (U, V),
                                 "0.2 + 0.6 * " + V, "1")) + (_ALPHA_RAMP0,),
         "py": _premultiplied(_stmap),
+    },
+    # uvwarp and stmap premultiplied by the alpha that is 0 on the right and
+    # top
+    "uvwarp_prt": {
+        "nuke": tuple("(%s) * %s" % (c, _ALPHA_RT0)
+                      for c in ("(y - 16) / 8", "(x - 16) / 16",
+                                "1.5 - 2 * " + U)) + (_ALPHA_RT0,),
+        "py": _premultiplied(_uvwarp, _alpha_rt0),
+    },
+    "stmap_prt": {
+        "nuke": tuple("(%s) * %s" % (c, _ALPHA_RT0)
+                      for c in ("0.25 + 0.5 * %s + 0.1 * %s" % (U, V),
+                                "0.2 + 0.6 * " + V, "1")) + (_ALPHA_RT0,),
+        "py": _premultiplied(_stmap, _alpha_rt0),
     },
     # STMap: an identity map shifted by a fraction of a pixel (0.3, 0.7),
     # not a multiple of 1/64 pixel
@@ -2693,6 +2716,23 @@ CASES += [
          nuke_inputs=["ramp", "stmap_pa"],
          clips={"Source": "ramp", "UV": "stmap_pa"},
          region=(8, 0, WIDTH, HEIGHT), channels="rgba", tolerance=2e-3),
+    # Premultiplied on a UV pass whose alpha is 0 on the right and top (an
+    # object over a transparent background), against the reference with the
+    # same UV map not premultiplied: where alpha is not 0 they match. On the
+    # last column and row before alpha 0, a neighbour with a zero alpha has no
+    # UV (version 3); taking its UV of 0 gave a footprint as wide as the UV
+    # value (a blurred edge).
+    case("IDistort premultiplied, alpha 0 on the right and top",
+         ("IDistort", {"uv": "rgb"}),
+         (ofx_id("IDistort"), {"unpremultUV": 1}),
+         clips={"Source": "uvwarp", "UV": "uvwarp_prt"},
+         nuke_inputs=["uvwarp"], region=(0, 0, 24, 24), channels="rgba",
+         tolerance=1e-3),
+    case("STMap premultiplied, alpha 0 on the right and top",
+         ("STMap", {"uv": "rgb"}), (ofx_id("STMap"), {"unpremultUV": 1}),
+         nuke_inputs=["ramp", "stmap"],
+         clips={"Source": "ramp", "UV": "stmap_prt"}, region=(0, 0, 24, 24),
+         channels="rgba", tolerance=2e-3),
     # Blur channel: B of uvwarp goes from 1.47 (left) to -0.47 (right)
     case("IDistort uv = rgb, blur = blue",
          ("IDistort", {"uv": "rgb", "blur": "rgba.blue"}),
