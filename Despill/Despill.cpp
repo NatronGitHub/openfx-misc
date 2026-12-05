@@ -630,8 +630,11 @@ DespillPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
         clipPreferences.setClipComponents(*_dstClip, ePixelComponentRGBA);
         clipPreferences.setClipComponents(*_srcClip, ePixelComponentRGBA);
     } else {
+        // an unconnected Source has no components (kOfxImageComponentNone): Output then keeps the host's
         PixelComponentEnum srcComps = _srcClip->getPixelComponents();
-        clipPreferences.setClipComponents(*_dstClip, srcComps);
+        if (srcComps != ePixelComponentNone) {
+            clipPreferences.setClipComponents(*_dstClip, srcComps);
+        }
     }
 }
 

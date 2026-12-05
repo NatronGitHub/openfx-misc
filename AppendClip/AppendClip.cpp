@@ -226,7 +226,7 @@ public:
             } else {
                 _srcClip[j] = fetchClip( unsignedToString(j + kClipSourceOffset) );
             }
-            assert( _srcClip[j] && (_srcClip[j]->getPixelComponents() == ePixelComponentRGB || _srcClip[j]->getPixelComponents() == ePixelComponentRGBA || _srcClip[j]->getPixelComponents() == ePixelComponentAlpha) );
+            assert( _srcClip[j] && (!_srcClip[j]->isConnected() || _srcClip[j]->getPixelComponents() == ePixelComponentRGB || _srcClip[j]->getPixelComponents() == ePixelComponentRGBA || _srcClip[j]->getPixelComponents() == ePixelComponentAlpha) );
         }
 
         _fadeIn = fetchIntParam(kParamFadeIn);

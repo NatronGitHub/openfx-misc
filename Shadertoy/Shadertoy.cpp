@@ -1123,7 +1123,8 @@ ShadertoyPlugin::ShadertoyPlugin(OfxImageEffectHandle handle)
     }
     for (unsigned i = 0; i < NBINPUTS; ++i) {
         assert( (!_srcClips[i] && getContext() == eContextGenerator) ||
-                ( _srcClips[i] && (_srcClips[i]->getPixelComponents() == ePixelComponentRGBA ||
+                ( _srcClips[i] && (!_srcClips[i]->isConnected() ||
+                                   _srcClips[i]->getPixelComponents() == ePixelComponentRGBA ||
                                    _srcClips[i]->getPixelComponents() == ePixelComponentAlpha) ) );
         string nb = unsignedToString(i);
         _inputEnable[i] = fetchBooleanParam(kParamInputEnable + nb);
@@ -1272,8 +1273,8 @@ ShadertoyPlugin::render(const RenderArguments &args)
         throwSuiteStatusException(kOfxStatFailed);
     }
     for (unsigned i = 0; i < NBINPUTS; ++i) {
-        assert( kSupportsMultipleClipPARs   || !_srcClips[i] || _srcClips[i]->getPixelAspectRatio() == _dstClip->getPixelAspectRatio() );
-        assert( kSupportsMultipleClipDepths || !_srcClips[i] || _srcClips[i]->getPixelDepth()       == _dstClip->getPixelDepth() );
+        assert( kSupportsMultipleClipPARs   || !_srcClips[i] || !_srcClips[i]->isConnected() || _srcClips[i]->getPixelAspectRatio() == _dstClip->getPixelAspectRatio() );
+        assert( kSupportsMultipleClipDepths || !_srcClips[i] || !_srcClips[i]->isConnected() || _srcClips[i]->getPixelDepth()       == _dstClip->getPixelDepth() );
     }
 
     bool openGLRender = false;

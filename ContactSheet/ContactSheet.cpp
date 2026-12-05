@@ -436,8 +436,8 @@ ContactSheetPlugin::render(const OFX::RenderArguments &args)
     while (framesLeft > 0 && i < (int)_srcClip.size()) {
         Clip *srcClip = _srcClip[i];
         // version 2 supports multiple clip PARs (see describe())
-        assert( _majorVersion >= 2 || !srcClip || srcClip->getPixelAspectRatio() == _dstClip->getPixelAspectRatio() );
-        assert( kSupportsMultipleClipDepths || !srcClip || srcClip->getPixelDepth()       == _dstClip->getPixelDepth() );
+        assert( _majorVersion >= 2 || !srcClip || !srcClip->isConnected() || srcClip->getPixelAspectRatio() == _dstClip->getPixelAspectRatio() );
+        assert( kSupportsMultipleClipDepths || !srcClip || !srcClip->isConnected() || srcClip->getPixelDepth()       == _dstClip->getPixelDepth() );
 
         int clipCount = (std::min)(framesLeft, count); // number of frames from this clip
         if (_majorVersion >= 2) {

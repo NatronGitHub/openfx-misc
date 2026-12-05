@@ -226,8 +226,8 @@ SwitchPlugin::render(const RenderArguments &args)
     // copy input to output
     int input = getInput(time);
     Clip *srcClip = _srcClip[input];
-    assert( kSupportsMultipleClipPARs   || !srcClip || srcClip->getPixelAspectRatio() == _dstClip->getPixelAspectRatio() );
-    assert( kSupportsMultipleClipDepths || !srcClip || srcClip->getPixelDepth()       == _dstClip->getPixelDepth() );
+    assert( kSupportsMultipleClipPARs   || !srcClip || !srcClip->isConnected() || srcClip->getPixelAspectRatio() == _dstClip->getPixelAspectRatio() );
+    assert( kSupportsMultipleClipDepths || !srcClip || !srcClip->isConnected() || srcClip->getPixelDepth()       == _dstClip->getPixelDepth() );
     // do the rendering
     auto_ptr<Image> dst( _dstClip->fetchImage(time) );
     if ( !dst.get() ) {

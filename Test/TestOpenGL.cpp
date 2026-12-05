@@ -292,7 +292,11 @@ TestOpenGLPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
 {
     // We have to do this because the processing code does not support varying components for srcClip and dstClip
     // (The OFX spec doesn't state a default value for this)
-    clipPreferences.setClipComponents( *_dstClip, _srcClip->getPixelComponents() );
+    // (an unconnected Source has no components, kOfxImageComponentNone: Output then keeps the host's)
+    const PixelComponentEnum srcComps = _srcClip->getPixelComponents();
+    if (srcComps != ePixelComponentNone) {
+        clipPreferences.setClipComponents(*_dstClip, srcComps);
+    }
 
     // only on hosts with multiple clip PARs ("it will allow the plugin to explicitly set the output clip's
     // aspect ratio", ofxImageEffect.h)

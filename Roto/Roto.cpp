@@ -413,7 +413,7 @@ public:
                                _srcClip->getPixelComponents() == ePixelComponentRGBA) ) );
         // name of mask clip depends on the context
         _rotoClip = getContext() == eContextFilter ? NULL : fetchClip(getContext() == eContextPaint ? "Brush" : "Roto");
-        assert( _rotoClip && (_rotoClip->getPixelComponents() == ePixelComponentAlpha || _rotoClip->getPixelComponents() == ePixelComponentRGBA) );
+        assert( _rotoClip && (!_rotoClip->isConnected() || _rotoClip->getPixelComponents() == ePixelComponentAlpha || _rotoClip->getPixelComponents() == ePixelComponentRGBA) );
         _processR = fetchBooleanParam(kParamProcessR);
         _processG = fetchBooleanParam(kParamProcessG);
         _processB = fetchBooleanParam(kParamProcessB);
