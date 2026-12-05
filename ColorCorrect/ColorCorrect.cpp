@@ -47,9 +47,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "and a Gamma between 0 and 0.001 gives the same output as 0.001 " \
     "(before version 3, Contrast and Gamma left the negative values unchanged, and Gamma 0 gave 0 below 1 and the largest float above 1).\n" \
     "\n" \
-    "See also:\n" \
-    "- https://web.archive.org/web/20220627021703/http://www.opticalenquiry.com/nuke/index.php?title=ColorCorrect\n" \
-    "- https://compositormathematic.wordpress.com/2013/07/06/gamma-contrast/"
+    "See also: https://compositormathematic.wordpress.com/2013/07/06/gamma-contrast/"
 
 #define kPluginIdentifier "net.sf.openfx.ColorCorrectPlugin"
 // History:

@@ -38,8 +38,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginGrouping "Transform"
 #define kPluginDescription "Translate / Rotate / Scale a 2D image.\n" \
     "Outside its region of definition, the input is black and transparent: with Black outside checked (the default), the filter blends the edge of the image with black; uncheck it to repeat the edge pixels.\n" \
-    "This plugin concatenates transforms.\n" \
-    "See also https://web.archive.org/web/20220627030948/http://www.opticalenquiry.com/nuke/index.php?title=Transform"
+    "This plugin concatenates transforms."
 
 #define kPluginMaskedDescription "Translate / Rotate / Scale a 2D image, with optional masking.\n" \
     "This plugin concatenates transforms upstream."

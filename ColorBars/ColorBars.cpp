@@ -47,13 +47,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginDescription \
     "Generate an image with SMPTE color bars, in linear RGB (no alpha: 0 if the output is RGBA).\n" \
     "The top two thirds have seven bars at Bar Intensity (0 to 1 on the slider, 0.5 by default): gray, yellow, cyan, green, magenta, red and blue. Below them, a strip of blue, magenta, cyan and gray patches, alternating with black. The bottom quarter has the -I, white, +Q and black patches and the black-level steps (PLUGE); in 8-bit output, the below-black step clips to black.\n" \
-    "PAL removes the NTSC-specific patches: the seven bars fill the image.\n" \
-    "See also: https://learn.foundry.com/nuke/content/reference_guide/image_nodes/colorbars.html"
+    "PAL removes the NTSC-specific patches: the seven bars fill the image."
 #define kPluginDescriptionV1 \
-    "Generate an image with SMPTE RP 219:2002 color bars (version 1, obsolete: version 2 draws the SMPTE bars of the ColorBars node of the same name, in linear RGB, and has a PAL option).\n" \
+    "Generate an image with SMPTE RP 219:2002 color bars (version 1, obsolete: version 2 draws the SMPTE bars in linear RGB, and has a PAL option).\n" \
     "Bar Intensity is in IRE (75 by default, i.e. 75 percent bars), and alpha is opaque (1).\n" \
-    "The output of this plugin is broadcast-safe if \"Output IRE\" is unchecked. Be careful that colorbars are defined in a nonlinear colorspace. In order to get linear RGB, this plug-in should be combined with a transformation from the video space to linear.\n" \
-    "See also: https://web.archive.org/web/20220807183203/http://www.opticalenquiry.com/nuke/index.php?title=Constant,_CheckerBoard,_ColorBars,_ColorWheel"
+    "The output of this plugin is broadcast-safe if \"Output IRE\" is unchecked. Be careful that colorbars are defined in a nonlinear colorspace. In order to get linear RGB, this plug-in should be combined with a transformation from the video space to linear."
 
 #define kPluginIdentifier "net.sf.openfx.ColorBars"
 // history:

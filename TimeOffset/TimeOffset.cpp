@@ -38,8 +38,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "TimeOffsetOFX"
 #define kPluginGrouping "Time"
 #define kPluginDescription "Move the input clip forward or backward in time. " \
-    "This can also reverse the order of the input frames so that last one is first.\n" \
-    "See also https://web.archive.org/web/20220627025738/http://www.opticalenquiry.com/nuke/index.php?title=TimeOffset"
+    "This can also reverse the order of the input frames so that last one is first."
 
 #define kPluginIdentifier "net.sf.openfx.timeOffset"
 // History:

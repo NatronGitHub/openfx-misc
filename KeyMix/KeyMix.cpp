@@ -50,9 +50,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "\n" \
     "It copies the pixel from A to B only where the Mask is non-zero. It is the same as the Matte operation, but alpha for input A is taken from an external mask, and the output alpha is mixed between A and B. The output bounding box is the union of A and B, or the bounding box of B or A (Bounding Box parameter). Where the Mask is not used (Mix 0, no A channel processed, no Mask, or Apply Mask off), the output is B, with the bounding box of B.\n" \
     "\n" \
-    "KeyMix can also apply two successive color corrections through a single mask: correct the image twice, then use KeyMix with the uncorrected image as B and the corrected one as A. Masking each color correction separately with the same mask would apply the mask twice at soft edges, which gives artifacts.\n" \
-    "\n" \
-    "See also: https://web.archive.org/web/20220120144948/opticalenquiry.com/nuke/index.php?title=KeyMix"
+    "KeyMix can also apply two successive color corrections through a single mask: correct the image twice, then use KeyMix with the uncorrected image as B and the corrected one as A. Masking each color correction separately with the same mask would apply the mask twice at soft edges, which gives artifacts."
 
 #define kPluginIdentifier "net.sf.openfx.KeyMix"
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.

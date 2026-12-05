@@ -47,8 +47,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Multiply the selected channels by alpha (or another channel).\n" \
     "\n" \
     "If no channel is selected, or the premultChannel is set to None, the " \
-    "image data is left untouched, but its premultiplication state is set to PreMultiplied.\n" \
-    "See also: https://web.archive.org/web/20210413043727/http://opticalenquiry.com/nuke/index.php?title=Premultiplication"
+    "image data is left untouched, but its premultiplication state is set to PreMultiplied."
 
 #define kPluginPremultIdentifier "net.sf.openfx.Premult"
 #define kPluginUnpremultName "UnpremultOFX"
@@ -57,8 +56,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Divide the selected channels by alpha (or another channel)\n" \
     "\n" \
     "If no channel is selected, or the premultChannel is set to None, the " \
-    "image data is left untouched, but its premultiplication state is set to UnPreMultiplied.\n" \
-    "See also: https://web.archive.org/web/20210413043727/http://opticalenquiry.com/nuke/index.php?title=Premultiplication"
+    "image data is left untouched, but its premultiplication state is set to UnPreMultiplied."
 
 #define kPluginUnpremultIdentifier "net.sf.openfx.Unpremult"
 // History:
