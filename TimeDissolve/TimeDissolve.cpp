@@ -310,8 +310,8 @@ TimeDissolvePlugin::render(const RenderArguments &args)
     // instantiate the render code based on the pixel depth of the dst clip
     PixelComponentEnum dstComponents  = _dstClip->getPixelComponents();
 
-    assert( kSupportsMultipleClipPARs   || ( _srcClipA->getPixelAspectRatio() == _dstClip->getPixelAspectRatio() && _srcClipB->getPixelAspectRatio() == _dstClip->getPixelAspectRatio() ) );
-    assert( kSupportsMultipleClipDepths || ( _srcClipA->getPixelDepth()       == _dstClip->getPixelDepth()       && _srcClipB->getPixelDepth()       == _dstClip->getPixelDepth() ) );
+    assert( kSupportsMultipleClipPARs   || ( (!_srcClipA->isConnected() || _srcClipA->getPixelAspectRatio() == _dstClip->getPixelAspectRatio()) && (!_srcClipB->isConnected() || _srcClipB->getPixelAspectRatio() == _dstClip->getPixelAspectRatio()) ) );
+    assert( kSupportsMultipleClipDepths || ( (!_srcClipA->isConnected() || _srcClipA->getPixelDepth()       == _dstClip->getPixelDepth())       && (!_srcClipB->isConnected() || _srcClipB->getPixelDepth()       == _dstClip->getPixelDepth()) ) );
 
     // do the rendering
     if (dstComponents == ePixelComponentRGBA) {

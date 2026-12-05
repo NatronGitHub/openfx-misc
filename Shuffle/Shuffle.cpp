@@ -1535,9 +1535,8 @@ ShufflePlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
         // A custom plane is selected, set the color plane number of components to the number of components of the custom plane
         //MultiPlane::ImagePlaneDesc colorPlaneMapped = MultiPlane::ImagePlaneDesc::mapNCompsToColorPlane(dstPlane.getNumComponents());
         //dstPixelComps = mapStrToPixelComponentEnum(MultiPlane::ImagePlaneDesc::mapPlaneToOFXComponentsTypeString(colorPlaneMapped));
-        // The default input gives the components; if it is disconnected and the host reports no components,
-        // the other input's, else RGBA (issue #476). Natron never reports none: it falls back to another input's
-        // components, else RGBA.
+        // The default input gives the components; if it is disconnected (the host reports no components),
+        // the other input's, else RGBA (issue #476).
         dstPixelComps = srcDefaultComps;
         if (dstPixelComps == ePixelComponentNone) {
             dstPixelComps = (srcOtherComps != ePixelComponentNone) ? srcOtherComps : ePixelComponentRGBA;

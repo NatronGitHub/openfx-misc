@@ -2354,6 +2354,9 @@ tests=(
     # the A input at the same time (hostDemo's default pattern: red = t at t > 1, except the text),
     # at frame 5 weighted by 1 - 0.432 (x = 5/11)
     "TimeDissolve default input|net.sf.openfx.TimeDissolvePlugin|filter|float|mean=2.834,0,0,1+framesdiffer||-i A=default -i Source=solid:0,0,0,1 --frames 5,1,10"
+    # an unconnected input (#535): no image, transparent black, and none of its components or depth (debug
+    # builds asserted on them, in the constructor and in render)
+    "TimeDissolve A disconnected at In|net.sf.openfx.TimeDissolvePlugin|filter|short float|mean=0.02329,0.02329,0.02329,0.02329+tol=0.0005||-i A=none -i Source=solid:1,1,1,1 --frames 1"
     # AppendClip (issue #319), on hostDemo's default pattern (clip 1, frames 0 to 25: red = t except
     # the text, 0.002 at t=0, 1 - 0.002 at t=1, float only above 1) then a solid (clip 2): the first
     # frame of the first clip is at First Frame (frame 1 shows its frame 0), clip 2 follows its last
@@ -2362,6 +2365,8 @@ tests=(
     "AppendClip first frame 5|net.sf.openfx.AppendClip|general|float|identity+mean=0.002,0,0,1+framesdiffer||-i 1=default -i 2=solid:0.5,0.5,0.5,1 firstFrame=5 --frames 5,6,30"
     "AppendClip end of clip 1|net.sf.openfx.AppendClip|general|float|identity+mean=24.949,0,0,1||-i 1=default -i 2=solid:0.5,0.5,0.5,1 --frames 26"
     "AppendClip start of clip 2|net.sf.openfx.AppendClip|general|*|identity+mean=0.5,0.5,0.5,1||-i 1=default -i 2=solid:0.5,0.5,0.5,1 --frames 27"
+    # clip 2 unconnected (#535): debug builds asserted on its components when the instance was created
+    "AppendClip clip 2 disconnected|net.sf.openfx.AppendClip|general|*|identity+mean=1,1,1,1||-i 1=solid:1,1,1,1 -i 2=none --frames 1"
     # quadratic fades over N frames (version 2): (1/(N+1))^2... (N/(N+1))^2; Fade In 3 at frames 1 and 3
     # (1/16 and 9/16), then not faded; version 1: linear, 1/(N+1)... N/(N+1)
     "AppendClip fade in 3 first|net.sf.openfx.AppendClip|general|*|mean=0.0625,0.0625,0.0625,0.0625||-i 1=solid:1,1,1,1 -i 2=solid:0.5,0.5,0.5,1 fadeIn=3 --frames 1"

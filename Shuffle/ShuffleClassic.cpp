@@ -43,7 +43,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 1.1: fix the render in the filter context (it failed, or asserted in debug builds, because there is no B clip),
 //              where the Output components are those of Source; an Output Components or Output Bit Depth value that
 //              is not an option (a corrupt project) fails the render with an error, instead of reading out of
-//              bounds (#499), and an Output Premult value that is not an option is Unpremultiplied (#506)
+//              bounds (#499), and an Output Premult value that is not an option is Unpremultiplied (#506); with A
+//              unconnected, the images are read with the depth of B (else the Output's): the render failed when the
+//              host reports no depth for A (#535)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -810,7 +812,13 @@ ShufflePlugin::render(const RenderArguments &args)
     assert( kSupportsMultipleClipDepths || !_srcClipB || !_srcClipB->isConnected() || _srcClipB->getPixelDepth()       == _dstClip->getPixelDepth() );
     // get the components of _dstClip
 
-    BitDepthEnum srcBitDepth = _srcClipA->getPixelDepth();
+    // the depth of the first connected input (an unconnected clip may report none): its images are read with it
+    BitDepthEnum srcBitDepth = dstBitDepth;
+    if ( _srcClipA->isConnected() ) {
+        srcBitDepth = _srcClipA->getPixelDepth();
+    } else if ( _srcClipB && _srcClipB->isConnected() ) {
+        srcBitDepth = _srcClipB->getPixelDepth();
+    }
 # ifndef NDEBUG
     PixelComponentEnum dstComponents  = _dstClip->getPixelComponents();
     if (!_isFilterContext) {
