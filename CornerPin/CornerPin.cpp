@@ -116,8 +116,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "overlay of another node is shown). In other Natron versions and in other " \
     "hosts, only click, shift-click and Escape select points.\n" \
     "\n" \
-    "This plugin concatenates transforms.\n" \
-    "See also: https://web.archive.org/web/20220627032200/http://www.opticalenquiry.com/nuke/index.php?title=CornerPin"
+    "This plugin concatenates transforms."
 
 #define kPluginIdentifier "net.sf.openfx.CornerPinPlugin"
 #define kPluginMaskedIdentifier "net.sf.openfx.CornerPinMaskedPlugin"

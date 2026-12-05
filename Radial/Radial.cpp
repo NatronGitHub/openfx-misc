@@ -72,9 +72,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "If no source is connected, this effect behaves like a generator. Its region of definition is:\n" \
     "- The selected format if the Extent parameter is a format.\n" \
     "- The project output format if Color0 is not black and transparent.\n" \
-    "- The selected extent (or the bounding box of the rotated ellipse, if Angle is not zero) plus a one-pixel border if Color0 is black and transparent.\n" \
-    "\n" \
-    "See also: https://web.archive.org/web/20220807182648/http://www.opticalenquiry.com/nuke/index.php?title=Radial"
+    "- The selected extent (or the bounding box of the rotated ellipse, if Angle is not zero) plus a one-pixel border if Color0 is black and transparent."
 
 #define kPluginIdentifier "net.sf.openfx.Radial"
 // History:

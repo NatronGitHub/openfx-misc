@@ -71,8 +71,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginDescription "Card3D.\n" \
     "This effect applies a transform that corresponds to projecting the source image onto a 3D card in space. The 3D card is positioned relative to the Axis position, and the Camera position may also be given. The Axis may be used to apply the same global motion to several cards.\n" \
     "The Z of the card's Translate sets its depth: the card is at distance 1 in front of the camera by default (Z = -1), and with the Perspective projection, moving it away (e.g. Z = -2) makes it look smaller, as an object further away would. To put several elements at different depths, use one Card3D per element, give each one its own Translate Z, give them all the same Axis and Camera (link these parameters, or, on hosts with camera inputs, connect the same camera), and merge the results. Changing the camera's focal length then scales all the cards alike, while moving the shared Camera or Axis in Z scales each card according to its depth.\n" \
-    "This plugin concatenates transforms.\n" \
-    "See also https://web.archive.org/web/20210727235824/opticalenquiry.com/nuke/index.php?title=Card3D"
+    "This plugin concatenates transforms."
 
 #define kPluginIdentifier "net.sf.openfx.Card3D"
 // SupportExt#179, in the current minor versions: with the Box
@@ -582,7 +581,7 @@ enum PosMatTypeEnum {
 
 #define kParamPosMatImportFormat "ImportFormat"
 #define kParamPosMatImportFormatLabel "Import Format", "The format of the file to import."
-#define kParamPosMatImportFormatOptionChan "chan", "Chan format, each line is FRAME TX TY TZ RX RY RZ VFOV. Can be created using Natron, Nuke, 3D-Equalizer, Maya and other 3D tracking software. Be careful that the rotation order must be exactly the same when exporting and importing the chan file.", "chan"
+#define kParamPosMatImportFormatOptionChan "chan", "Chan format, each line is FRAME TX TY TZ RX RY RZ VFOV. Can be created by Natron, other compositing applications, and 3D tracking software such as 3D-Equalizer or Maya. Be careful that the rotation order must be exactly the same when exporting and importing the chan file.", "chan"
 #define kParamPosMatImportFormatOptionBoujou "Boujou", "Boujou text export. In Boujou, after finishing the track and solving, go to Export > Export Camera Solve (Or press F12) > choose where to save the data and give it a name, click he drop down Export Type and make sure it will save as a .txt, then click Save. Each camera line is R(0,0) R(0,1) R(0,2) R(1,0) R(1,1) R(1,2) R(2,0) R(2,1) R(2,2) Tx Ty Tz F(mm).", "boujou"
 enum ImportFormatEnum {
     eImportFormatChan = 0,
@@ -590,7 +589,7 @@ enum ImportFormatEnum {
 };
 
 #define kParamPosMatExportChan "ExportChan"
-#define kParamPosMatExportChanLabel "Export", "Export a .chan file which can be used in Natron, Nuke or 3D tracking software, such as 3D-Equalizer, Maya, or Boujou. Be careful that the rotation order must be exactly the same when exporting and importing the chan file."
+#define kParamPosMatExportChanLabel "Export", "Export a .chan file which can be used in Natron, other compositing applications, or 3D tracking software such as 3D-Equalizer, Maya or Boujou. Be careful that the rotation order must be exactly the same when exporting and importing the chan file."
 
 #define kParamPosMatExportChanRewrite "ExportChanRewrite"
 #define kParamPosMatExportChanRewriteLabel "Rewrite", "Rewrite the .chan file."

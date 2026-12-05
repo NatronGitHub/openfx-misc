@@ -72,17 +72,12 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "toleranceLower = (B-C)/2\n" \
     "center = (B+C)/2\n" \
     "toleranceUpper = (C-B)/2\n" \
-    "softnessUpper = (D-C)\n"
+    "softnessUpper = (D-C)"
 #define kPluginDescriptionNoteV1 \
-    "Note that the matte is inverted with respect to the usual A, B, C, D convention, where any pixel with a foreground key between B and C becomes opaque (version 2 follows it).\n"
-#define kPluginDescriptionSeeAlso \
     "\n" \
-    "See also:\n" \
-    "- https://web.archive.org/web/20220524000628/http://www.opticalenquiry.com/nuke/index.php?title=The_Keyer_Nodes#Keyer" \
-    "\n" \
-    "- https://web.archive.org/web/20211023071843/http://opticalenquiry.com/nuke/index.php?title=Keying_Tips"
-#define kPluginDescriptionV1 kPluginDescriptionHead kPluginDescriptionPolarityV1 kPluginDescriptionTail kPluginDescriptionNoteV1 kPluginDescriptionSeeAlso
-#define kPluginDescription kPluginDescriptionHead kPluginDescriptionPolarity kPluginDescriptionTail kPluginDescriptionSeeAlso
+    "Note that the matte is inverted with respect to the usual A, B, C, D convention, where any pixel with a foreground key between B and C becomes opaque (version 2 follows it)."
+#define kPluginDescriptionV1 kPluginDescriptionHead kPluginDescriptionPolarityV1 kPluginDescriptionTail kPluginDescriptionNoteV1
+#define kPluginDescription kPluginDescriptionHead kPluginDescriptionPolarity kPluginDescriptionTail
 
 #define kPluginIdentifier "net.sf.openfx.KeyerPlugin"
 // history:

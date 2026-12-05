@@ -280,7 +280,7 @@ namespace Shadertoy {
     "\n" \
     "In Natron, create a new project, create a Shadertoy node, connect the input 1 of the Viewer to the output of the Shadertoy node. This should give you a blurry color image that corresponds to the default Shadertoy source code. The Shadertoy node should have four inputs, named \"iChannel0\" to \"iChannel3\".\n" \
     "\n" \
-    "In the Shadertoy node parameters, open the \"Image Shader\" group. You should see the GLSL source code. Now in the \"Load from Preset\" choice, select \"Blur/Gaussian Blur\". The viewer should display a black image, but you should also notice that the Shadertoy node now has two visible inputs: \"Source\" and \"Modulate\" (in Nuke, these inputs are still called iChannel0 and iChannel1). Create a Read node that reads a still image or a video, and connect it to the \"Source\" input. A blurred version of the image should now appear in the viewer. You should also notice that two parameters appeared at the top of the parameters for the Shadertoy node: \"Size\" and \"Modulate\". Play with the \"Size\" parameter and see how it affects the blur size (you may have to zoom on the image to see precisely the effect).\n" \
+    "In the Shadertoy node parameters, open the \"Image Shader\" group. You should see the GLSL source code. Now in the \"Load from Preset\" choice, select \"Blur/Gaussian Blur\". The viewer should display a black image, but you should also notice that the Shadertoy node now has two visible inputs: \"Source\" and \"Modulate\" (on hosts that do not let a plug-in rename its inputs, these inputs are still called iChannel0 and iChannel1). Create a Read node that reads a still image or a video, and connect it to the \"Source\" input. A blurred version of the image should now appear in the viewer. You should also notice that two parameters appeared at the top of the parameters for the Shadertoy node: \"Size\" and \"Modulate\". Play with the \"Size\" parameter and see how it affects the blur size (you may have to zoom on the image to see precisely the effect).\n" \
     "\n" \
     "Now let us examine the modifications that were brought to the original GLSL code https://www.shadertoy.com/view/XdfGDH:\n" \
     "\n" \
@@ -322,7 +322,7 @@ namespace Shadertoy {
     "2. Render with OpenGL\n" \
     "3. Gamma-compress the linear framebuffer for display\n" \
     "\n" \
-    "When processing floating-point buffers in OpenFX, the color representation is usually linear, which means that the OpenFX host usually performs steps 1 and 3 anyway (that includes Natron and Nuke): the images given to an OpenFX plugins are in linear color space, and their output is also supposed to be linear.\n" \
+    "When processing floating-point buffers in OpenFX, the color representation is usually linear, which means that the OpenFX host usually performs steps 1 and 3 anyway (Natron does): the images given to an OpenFX plugins are in linear color space, and their output is also supposed to be linear.\n" \
     "\n" \
     "However, many OpenGL applications, including Shadertoy and most games, skip steps 1 and 3 (mainly for performance issue): they process gamma-compressed textures as if they were linear, and sometimes have to boost their output by gamma compression so that it looks nice on a standard display (which usually accepts a sRGB-compressed framebuffer).\n" \
     "\n" \
@@ -571,7 +571,7 @@ namespace Shadertoy {
     "\n" \
     "In Natron, create a new project, create a Shadertoy node, connect the input 1 of the Viewer to the output of the Shadertoy node. This should give you a blurry color image that corresponds to the default Shadertoy source code. The Shadertoy node should have four inputs, named \"iChannel0\" to \"iChannel3\".\n" \
     "\n" \
-    "In the Shadertoy node parameters, open the \"Image Shader\" group. You should see the GLSL source code. Now in the \"Load from Preset\" choice, select \"Blur/Gaussian Blur\". The viewer should display a black image, but you should also notice that the Shadertoy node now has two visible inputs: \"Source\" and \"Modulate\" (in Nuke, these inputs are still called iChannel0 and iChannel1). Create a Read node that reads a still image or a video, and connect it to the \"Source\" input. A blurred version of the image should now appear in the viewer. You should also notice that two parameters appeared at the top of the parameters for the Shadertoy node: \"Size\" and \"Modulate\". Play with the \"Size\" parameter and see how it affects the blur size (you may have to zoom on the image to see precisely the effect).\n" \
+    "In the Shadertoy node parameters, open the \"Image Shader\" group. You should see the GLSL source code. Now in the \"Load from Preset\" choice, select \"Blur/Gaussian Blur\". The viewer should display a black image, but you should also notice that the Shadertoy node now has two visible inputs: \"Source\" and \"Modulate\" (on hosts that do not let a plug-in rename its inputs, these inputs are still called iChannel0 and iChannel1). Create a Read node that reads a still image or a video, and connect it to the \"Source\" input. A blurred version of the image should now appear in the viewer. You should also notice that two parameters appeared at the top of the parameters for the Shadertoy node: \"Size\" and \"Modulate\". Play with the \"Size\" parameter and see how it affects the blur size (you may have to zoom on the image to see precisely the effect).\n" \
     "\n" \
     "Now let us examine the modifications that were brought to the [original GLSL code](https://www.shadertoy.com/view/XdfGDH):\n" \
     "\n" \
@@ -613,7 +613,7 @@ namespace Shadertoy {
     "2. Render with OpenGL\n" \
     "3. Gamma-compress the linear framebuffer for display\n" \
     "\n" \
-    "When processing floating-point buffers in OpenFX, the color representation is usually linear, which means that the OpenFX host usually performs steps 1 and 3 anyway (that includes Natron and Nuke): the images given to an OpenFX plugins are in linear color space, and their output is also supposed to be linear.\n" \
+    "When processing floating-point buffers in OpenFX, the color representation is usually linear, which means that the OpenFX host usually performs steps 1 and 3 anyway (Natron does): the images given to an OpenFX plugins are in linear color space, and their output is also supposed to be linear.\n" \
     "\n" \
     "However, many OpenGL applications, including Shadertoy and most games, skip steps 1 and 3 (mainly for performance issue): they process gamma-compressed textures as if they were linear, and sometimes have to boost their output by gamma compression so that it looks nice on a standard display (which usually accepts a sRGB-compressed framebuffer).\n" \
     "\n" \

@@ -44,8 +44,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginDescription \
     "Generate an image with a checkerboard.\n" \
     "The boxes start from the Grid Origin: the center of the image (the default), or its bottom-left corner. Counting boxes from there, Color 0 fills box (0,0) and every other box and row, Color 1 box (1,0), Color 2 box (1,1) and Color 3 box (0,1). The box size is rounded to the nearest pixel (at full size). The center lines always go through the center of the image.\n" \
-    "A frame range may be specified for operators that need it.\n" \
-    "See also: https://learn.foundry.com/nuke/content/reference_guide/image_nodes/checkerboard.html"
+    "A frame range may be specified for operators that need it."
 #define kPluginDescriptionV1 \
     "Generate an image with a checkerboard (version 1, obsolete: version 2 rounds the box size to the nearest pixel, and its center lines are 3 pixels wide by default).\n" \
     "The boxes start from the center of the image: Color 0 fills the box on the top-right of the center and every other box and row, Color 1 the box on its left, Color 2 the box below that and Color 3 the box below Color 0. The center lines are 1 pixel wide by default.\n" \

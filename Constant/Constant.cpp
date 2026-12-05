@@ -39,8 +39,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "ConstantOFX"
 #define kPluginGrouping "Image"
 #define kPluginDescription "Generate an image with a constant color.\n" \
-    "Unless Infinite is checked, the image covers only the Extent (the project format by default, or the Source extent if Source is connected): it is black and transparent outside, e.g. after a Transform or in a Merge with a larger input.\n" \
-    "See also: https://web.archive.org/web/20220807183203/http://www.opticalenquiry.com/nuke/index.php?title=Constant,_CheckerBoard,_ColorBars,_ColorWheel"
+    "Unless Infinite is checked, the image covers only the Extent (the project format by default, or the Source extent if Source is connected): it is black and transparent outside, e.g. after a Transform or in a Merge with a larger input."
 #define kPluginIdentifier "net.sf.openfx.ConstantPlugin"
 #define kPluginSolidName "SolidOFX"
 #define kPluginSolidDescription "Generate an image with a constant opaque color.\n" \

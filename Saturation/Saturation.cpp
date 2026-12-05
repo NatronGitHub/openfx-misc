@@ -43,8 +43,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "SaturationOFX"
 #define kPluginGrouping "Color"
 #define kPluginDescription "Modify the color saturation of an image.\n" \
-    "The luminance is computed with the Luminance Math formula; the default, Rec. 709, is 0.2126729 R + 0.7151522 G + 0.0721750 B.\n" \
-    "See also: https://web.archive.org/web/20220627030455/http://www.opticalenquiry.com/nuke/index.php?title=Saturation"
+    "The luminance is computed with the Luminance Math formula; the default, Rec. 709, is 0.2126729 R + 0.7151522 G + 0.0721750 B."
 
 #define kPluginIdentifier "net.sf.openfx.SaturationPlugin"
 // History:
