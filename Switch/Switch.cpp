@@ -55,8 +55,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "desynchronization, whereas using \"AppendClip\" instead of \"Switch\" may shift time if there is an " \
     "error in one of the FrameRange ranges (a typical error is to use the same frame number as the " \
     "last frame of shot n and the first frame of shot n+1).\n" \
-    "This plugin concatenates transforms.\n" \
-    "See also: https://web.archive.org/web/20220120145727/http://opticalenquiry.com/nuke/index.php?title=Switch"
+    "This plugin concatenates transforms."
 
 #define kPluginIdentifier "net.sf.openfx.switchPlugin"
 // version 1.1: works on hosts other than Natron (it fetched 16 clips but defined only 2);

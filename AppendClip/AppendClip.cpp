@@ -53,12 +53,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginDescriptionCurves \
     "With N frames, the fades weight the faded clip by (1/(N+1))^2, (2/(N+1))^2... (N/(N+1))^2, and the cross-dissolve weights " \
     "the next clip by the smoothstep 3x^2-2x^3 of x = 1/(N+1), 2/(N+1)... N/(N+1), " \
-    "so that no faded frame is entirely black, and every frame of a cross-dissolve shows both clips.\n"
+    "so that no faded frame is entirely black, and every frame of a cross-dissolve shows both clips."
 #define kPluginDescriptionCurvesV1 \
     "The fades and the cross-dissolve are linear: with N frames, they weight the faded clip by 1/(N+1), 2/(N+1)... N/(N+1), " \
-    "so that no faded frame is entirely black, and every frame of a cross-dissolve shows both clips.\n"
-#define kPluginDescriptionEnd \
-    "See also: https://web.archive.org/web/20220627030729/http://www.opticalenquiry.com/nuke/index.php?title=AppendClip"
+    "so that no faded frame is entirely black, and every frame of a cross-dissolve shows both clips."
 
 #define kPluginIdentifier "net.sf.openfx.AppendClip"
 // History:
@@ -975,8 +973,8 @@ AppendClipPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
     desc.setPluginDescription( (majorVersion < 2) ?
-                               kPluginDescriptionStart kPluginDescriptionCurvesV1 kPluginDescriptionEnd :
-                               kPluginDescriptionStart kPluginDescriptionCurves kPluginDescriptionEnd );
+                               kPluginDescriptionStart kPluginDescriptionCurvesV1 :
+                               kPluginDescriptionStart kPluginDescriptionCurves );
     if (majorVersion < kPluginVersionMajor) {
         desc.setIsObsolete(true);
     }

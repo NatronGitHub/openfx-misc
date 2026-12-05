@@ -42,8 +42,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "AddOFX"
 #define kPluginGrouping "Color/Math"
 #define kPluginDescription \
-    "Add a constant to the selected channels.\n" \
-    "See also: https://web.archive.org/web/20220627013304/http://www.opticalenquiry.com/nuke/index.php?title=Add"
+    "Add a constant to the selected channels."
 
 #define kPluginIdentifier "net.sf.openfx.AddPlugin"
 

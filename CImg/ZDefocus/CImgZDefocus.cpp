@@ -58,8 +58,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 "Each slice is blurred with its own blur size and merged over the farther ones, so that blurred foreground objects occlude the background. " \
 "A pixel between two slices is shared by both, so that its blur changes continuously with depth, and the background hidden by a blurred foreground is filled from the pixels around it ('Fill Background').\n" \
 "As for a thin lens, the blur size is proportional to the difference of inverse depth (or disparity) between a pixel and the depth of focus. " \
-"'Size' is the blur radius at infinity (with no Depth of Focus), and 'Maximum Size' the largest blur radius. " \
-"The parameters follow the definitions of Foundry's ZDefocus documentation (https://learn.foundry.com/nuke/content/reference_guide/filter_nodes/zdefocus.html).\n" \
+"'Size' is the blur radius at infinity (with no Depth of Focus), and 'Maximum Size' the largest blur radius, in pixels at full resolution. " \
+"Focus is in the units of the Depth input.\n" \
 "The aperture (the bokeh shape) may be a Gaussian, an antialiased disc, or a custom kernel given by the Filter input (for example made with the DiscBlades generator). " \
 "Draft renders and renders at a reduced scale (proxy) always use the Gaussian aperture.\n" \
 "The Source image is processed as premultiplied, and pixels outside of it are ignored, so that the image edges are not darkened.\n" \
@@ -111,7 +111,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamDepthTypeOptionDisparityOffset "Disparity with Offset", "The input is a disparity map with an unknown offset, such as the disparity of a converged stereo pair, or the relative inverse depth from a monocular depth estimator. The blur size is Size times the disparity difference to the depth of focus.", "disparityoffset"
 #define kParamDepthTypeOptionNegatedDepth "Negated Depth", "The input is minus a depth map (values less than or equal to zero are in front of the camera), as written by some renderers, with a negated focus.", "negateddepth"
 #define kParamDepthTypeOptionNegatedDisparity "Negated Disparity", "The input is minus a disparity map (-1/depth), with a negated focus.", "negateddisparity"
-#define kParamDepthTypeOptionDirect "Direct", "The input directly controls the blur: the blur radius is Size times the difference between the input and the focus value, and larger values are farther. Subtracting the focus is our extension of the documented 'direct' math, which multiplies the size by the depth value: with a focus of 0, the radius is Size times the value. The Depth of Focus is a dead zone around the focus. For larger values in front, use 'Disparity with Offset', which has the same blur.", "direct"
+#define kParamDepthTypeOptionDirect "Direct", "The input directly controls the blur: the blur radius is Size times the difference between the input and the focus value, and larger values are farther. With a focus of 0, the radius is Size times the value. The Depth of Focus is a dead zone around the focus. For larger values in front, use 'Disparity with Offset', which has the same blur.", "direct"
 enum DepthTypeEnum
 {
     eDepthTypeDepth = 0,
@@ -177,7 +177,7 @@ unnegatedDepthType(DepthTypeEnum depthType)
 
 #define kParamBlurInside "blurInside"
 #define kParamBlurInsideLabel "Blur Inside"
-#define kParamBlurInsideHint "Slightly blur the pixels that are in focus (with no blur: within the Depth of Focus, or exactly at the focus), as the documented 'blur inside', with a 3x3 separable kernel [0.125, 0.75, 0.125] of variance 0.25 (a standard deviation of 0.5 pixel), the smallest blur that softens one-pixel edges. By design, only the in-focus region is blurred: the pixels that are out of focus are not affected, even slightly."
+#define kParamBlurInsideHint "Slightly blur the pixels that are in focus (with no blur: within the Depth of Focus, or exactly at the focus), with a 3x3 separable kernel [0.125, 0.75, 0.125] of variance 0.25 (a standard deviation of 0.5 pixel), the smallest blur that softens one-pixel edges. By design, only the in-focus region is blurred: the pixels that are out of focus are not affected, even slightly."
 
 #define kParamAperture "aperture"
 #define kParamApertureLabel "Aperture"

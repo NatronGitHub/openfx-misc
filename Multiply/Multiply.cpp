@@ -42,8 +42,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "MultiplyOFX"
 #define kPluginGrouping "Color/Math"
 #define kPluginDescription \
-    "Multiply the selected channels by a constant.\n" \
-    "See also: https://web.archive.org/web/20220627015945/http://www.opticalenquiry.com/nuke/index.php?title=Multiply"
+    "Multiply the selected channels by a constant."
 
 #define kPluginIdentifier "net.sf.openfx.MultiplyPlugin"
 // History:
