@@ -46,8 +46,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginDescription "Dissolves between two inputs, starting the dissolve at the in frame and ending at the out frame.\n" \
     "The In and Out frames are part of the dissolve: the frame before In shows only A, and the frame after Out shows only B. " \
     "For example, with In 1 and Out 10, frame 0 is A, frames 1 to 10 mix A and B, and frame 11 is B.\n" \
-    "You can specify the dissolve curve over time, if the OFX host supports it (else it is a traditional smoothstep).\n" \
-    "See also https://web.archive.org/web/20220627033151/http://www.opticalenquiry.com/nuke/index.php?title=TimeDissolve"
+    "You can specify the dissolve curve over time, if the OFX host supports it (else it is a traditional smoothstep)."
 
 #define kPluginIdentifier "net.sf.openfx.TimeDissolvePlugin"
 // History:

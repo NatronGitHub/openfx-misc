@@ -73,9 +73,7 @@ static bool gParametricPeriodic = false;
     "b_sup: blue suppression\n" \
     "sat_thrsh: if source saturation is below this value, do not apply the lum, red, green, blue gains. Above this value, apply gain progressively.\n" \
     "\n" \
-    "The 'Luminance Mix' parameter may be used to restore partially or fully the original luminance (luminance is computed using the 'Luminance Math' parameter).\n" \
-    "\n" \
-    "See also: https://web.archive.org/web/20220627022150/http://www.opticalenquiry.com/nuke/index.php?title=HueCorrect"
+    "The 'Luminance Mix' parameter may be used to restore partially or fully the original luminance (luminance is computed using the 'Luminance Math' parameter)."
 
 #define kPluginIdentifier "net.sf.openfx.HueCorrect"
 // History:

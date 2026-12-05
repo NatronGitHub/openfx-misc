@@ -52,7 +52,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "output = pow(A * input + B, 1 / gamma)"
 #define kPluginDescriptionGamma2 ".\n"
 #define kPluginDescriptionGamma3 " if A * input + B is below 1,\n" \
-    "output = 1 + (A * input + B - 1) / gamma above 1: the curve is continued by its tangent at 1, as in Nuke's Grade " \
+    "output = 1 + (A * input + B - 1) / gamma above 1: the curve is continued by its tangent at 1 " \
     "(the Gamma plugin uses the power curve everywhere).\n"
 #define kPluginDescriptionEnd \
     "\n" \
@@ -60,9 +60,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Set the \"Black Point\" and \"White Point\" " \
     "to values just below and just above the threshold, and check the \"Clamp Black\" and \"Clamp " \
     "White\" options. If a binary mask containing only 0 and 1 is preferred, the Clamp plugin can be " \
-    "used instead.\n" \
-    "\n" \
-    "See also: https://web.archive.org/web/20220627014345/http://www.opticalenquiry.com/nuke/index.php?title=Grade and https://web.archive.org/web/20210728000722/http://opticalenquiry.com/nuke/index.php?title=Integration#Matching_colorr"
+    "used instead."
 #define kPluginIdentifier "net.sf.openfx.GradePlugin"
 // History:
 // version 1.0: initial version

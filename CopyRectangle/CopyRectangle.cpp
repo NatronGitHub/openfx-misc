@@ -42,8 +42,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "CopyRectangleOFX"
 #define kPluginGrouping "Merge"
 #define kPluginDescription "Copies a rectangle from the input A to the input B in output.\n" \
-    "It can be used to limit an effect to a rectangle of the original image by plugging the original image into the input B.\n" \
-    "See also https://web.archive.org/web/20220807200909/http://www.opticalenquiry.com/nuke/index.php?title=CopyRectange"
+    "It can be used to limit an effect to a rectangle of the original image by plugging the original image into the input B."
 
 #define kPluginIdentifier "net.sf.openfx.CopyRectanglePlugin"
 // History:
