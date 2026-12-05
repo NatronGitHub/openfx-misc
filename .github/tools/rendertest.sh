@@ -1109,6 +1109,11 @@ tests=(
     "Rectangle premultiply outside|net.sf.openfx.Rectangle|general|*|notidentity+mean=0,0,0,1||-i Source=solid:0.5,0.5,0.5,1 -i Mask=none bottomLeft=100,100 size=200,200 color1=0,0,0,0 premultiply=1 --frames 0 --window 400,400,410,410"
     "Rectangle premultiply invert inside|net.sf.openfx.Rectangle|general|*|notidentity+mean=0,0,0,1||-i Source=solid:0.5,0.5,0.5,1 -i Mask=none bottomLeft=100,100 size=200,200 color1=0,0,0,0 premultiply=1 invert=1 --frames 0 --window 199,199,201,201"
     "Rectangle premultiply invert outside|net.sf.openfx.Rectangle|general|*|mean=0.5,0.5,0.5,1||-i Source=solid:0.5,0.5,0.5,1 -i Mask=none bottomLeft=100,100 size=200,200 color1=0,0,0,0 premultiply=1 invert=1 --frames 0 --window 400,400,410,410"
+    # Expand RoD with a connected Source (#533): a rectangle that reaches the Source bottom and top edges and passes
+    # its right edge (Source canonical 96,100,384,300, rectangle 192,100,480,300; PAR 16/15). Version 3 gives the
+    # union of both, with no transparent 1-pixel border around the rectangle; version 2 kept the border
+    "Rectangle expand RoD over Source|net.sf.openfx.Rectangle|general|*|bounds=90,100,450,300||-i Source=rod:96,100,384,300 -i Mask=none bottomLeft=192,100 size=288,200 --frames 0"
+    "Rectangle 2 expand RoD over Source|net.sf.openfx.Rectangle|general|*|bounds=90,99,451,301||-m 2 -i Source=rod:96,100,384,300 -i Mask=none bottomLeft=192,100 size=288,200 --frames 0"
     "Rectangle replace inside|net.sf.openfx.Rectangle|general|*|mean=0.2,0.2,0.2,0.5||-i Source=solid:0.5,0.5,0.5,1 -i Mask=none bottomLeft=100,100 size=200,200 color1=0.2,0.2,0.2,0.5 replace=1 --frames 0 --window 199,199,201,201"
     "Rectangle replace outside|net.sf.openfx.Rectangle|general|*|notidentity+mean=0,0,0,0||-i Source=solid:0.5,0.5,0.5,1 -i Mask=none bottomLeft=100,100 size=200,200 color1=0.2,0.2,0.2,0.5 replace=1 --frames 0 --window 400,400,410,410"
     "Rectangle premultiply replace opaque|net.sf.openfx.Rectangle|general|*|premult=PreMultiplied+notidentity||-i Source=file:autocrop.pfm#opaque -i Mask=none bottomLeft=10,8 size=32,16 premultiply=1 replace=1"

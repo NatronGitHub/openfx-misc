@@ -100,13 +100,17 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              Falloff is Smooth by default (it was Quadratic): the soft edge matches the tests/nuke reference (#288).
 //              With a Softness, rounded corners (Corner Radius) use the same curve and pixel-center distance, to the
 //              corner ellipse, continuous with the straight edges (whose Softness does not change with the radius);
-//              without one, the shape is drawn as in version 2. Version 2 is kept, obsolete, with its output.
+//              without one, the shape is drawn as in version 2. With a connected Source, Expand RoD gives the union of
+//              the Source RoD and the rectangle, without the transparent 1-pixel border around the rectangle (#533).
+//              Version 2 is kept, obsolete, with its output.
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 2 // the last minor version of version 2, kept (obsolete)
 
 // version 3: the Softness at the pixel center, and Falloff Smooth by default
 static constexpr unsigned kVersionPixelCenterSoftness = 3;
+// version 3: with a connected Source, Expand RoD adds no transparent 1-pixel border to the rectangle (#533)
+static constexpr unsigned kVersionNoBorderOverSource = 3;
 
 #define kSupportsByte true
 #define kSupportsUShort true
@@ -1172,11 +1176,16 @@ RectanglePlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
             rod.y2 = c.y + hy;
         }
         // add one pixel in each direction to ensure border is black and transparent
-        // (non-black+transparent case was treated above)
-        rod.x1 -= 1;
-        rod.y1 -= 1;
-        rod.x2 += 1;
-        rod.y2 += 1;
+        // (non-black+transparent case was treated above). Version 3, with a connected Source: no border,
+        // the union with the Source RoD below is enough (pixels outside the RoD are transparent), and a
+        // border where the rectangle reaches or passes the Source edges would add a transparent row or
+        // column there, which a filter that extends the image at its edges would spread (#533)
+        if ( (_majorVersion < kVersionNoBorderOverSource) || !_srcClip || !_srcClip->isConnected() ) {
+            rod.x1 -= 1;
+            rod.y1 -= 1;
+            rod.x2 += 1;
+            rod.y2 += 1;
+        }
     }
 
     if ( _srcClip && _srcClip->isConnected() ) {
