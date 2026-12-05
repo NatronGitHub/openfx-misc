@@ -18,7 +18,8 @@ The cases:
   - a new node still takes Premult and R, G, B, A from its first input (#462);
   - the R, G, B, A checkboxes of ColorLookup and HueCorrect keep the other
     channels unchanged (#462). These plug-ins have no checkboxes of their own:
-    they set the channel-selector property, and the checkboxes are Natron's.
+    they set the channel-selector property, and the checkboxes are Natron's;
+  - the curves of ColorLookup, HueCorrect and HueKeyer (#317).
 
 The pixel values are read with ImageStatistics (Analyze Frame), so no writer
 plug-in and no OpenColorIO configuration are needed.

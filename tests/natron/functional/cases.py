@@ -4,7 +4,8 @@
   clip's instanceChanged that connectInput() sends as a user edit
   (https://github.com/NatronGitHub/openfx-misc/issues/462).
 - Parametric params, which hostDemo does not have: the R, G, B, A checkboxes
-  of ColorLookup and HueCorrect (issue 462).
+  of ColorLookup and HueCorrect (issue 462), and the curves of ColorLookup,
+  HueCorrect and HueKeyer (https://github.com/NatronGitHub/openfx-misc/issues/317).
 """
 
 from natronlib import (CHANNEL_PLUGINS, CONSTANT, PREMULT_PLUGINS, STATISTICS, TOLERANCE, check,
@@ -92,3 +93,61 @@ def hue_correct_channels(app):
 CASES = dict(per_plugin([premult_fresh], PREMULT_PLUGINS),
              **per_plugin([channels_fresh], CHANNEL_PLUGINS))
 CASES.update((f.__name__, (f, ())) for f in (color_lookup_channels, hue_correct_channels))
+
+
+# ---------------------------------------------------------------------------
+# The curves (#317): hostDemo has no parametric params, so they were checked by hand.
+
+# the amount and saturation threshold curves of HueKeyer's "hue" param (x from 0 to 6)
+HUE_KEYER_AMOUNT, HUE_KEYER_SAT_THRESHOLD = 0, 1
+
+
+def color_lookup_master(app):
+    """ColorLookup: a linear master curve from (0, 0) to (1, 0.5) halves R, G and B (#317).
+
+    With Master Curve on Alpha (on by default in version 2), alpha is halved too.
+    """
+    require_plugins("net.sf.openfx.ColorLookupPlugin", CONSTANT, STATISTICS)
+    node = create(app, "net.sf.openfx.ColorLookupPlugin", 2)
+    connect(node, constant(app, (0.2, 0.4, 0.6, 1.)))
+    set_curve(param(node, "lookupTable"), 0, [(0., 0.), (1., 0.5)])
+    param(node, "masterOnAlpha").set(False)
+    check_rgba(rgba_mean(app, node), (0.1, 0.2, 0.3, 1.), "ColorLookup master 0.5x")
+    # alpha 0.5; the premultiplied input is unpremultiplied and premultiplied again
+    # (Premult follows the input), by the new alpha: 0.05, 0.1, 0.15
+    param(node, "masterOnAlpha").set(True)
+    check_rgba(rgba_mean(app, node), (0.05, 0.1, 0.15, 0.5),
+               "ColorLookup master 0.5x, Master Curve on Alpha")
+
+
+def hue_correct_saturation(app):
+    """HueCorrect: a saturation curve at 0 for every hue gives a grey, R = G = B (#317)."""
+    require_plugins("net.sf.openfx.HueCorrect", CONSTANT, STATISTICS)
+    node = create(app, "net.sf.openfx.HueCorrect", 2)
+    connect(node, constant(app, (0.2, 0.4, 0.6, 1.)))
+    set_curve(param(node, "hue"), HUE_CORRECT_SAT, [(0., 0.), (6., 0.)])
+    r, g, b, a = rgba_mean(app, node)
+    check(abs(r - g) <= TOLERANCE and abs(g - b) <= TOLERANCE and 0.2 < g < 0.6,
+          "HueCorrect sat 0: %.6g, %.6g, %.6g, expected a grey between 0.2 and 0.6" % (r, g, b))
+    check(abs(a - 1.) <= TOLERANCE, "HueCorrect changed alpha: %.6g" % a)
+
+
+def hue_keyer_amount(app):
+    """HueKeyer: the output alpha is 1 - the amount curve at the input's hue (#317).
+
+    With the saturation threshold curve at 0, every saturated colour gets the
+    whole amount: 1 keys it out (alpha 0), 0 keeps it (alpha 1).
+    """
+    require_plugins("net.sf.openfx.HueKeyer", CONSTANT, STATISTICS)
+    node = create(app, "net.sf.openfx.HueKeyer", 2)
+    connect(node, constant(app, (0.2, 0.4, 0.6, 1.)))
+    hue = param(node, "hue")
+    set_curve(hue, HUE_KEYER_SAT_THRESHOLD, [(0., 0.), (6., 0.)])
+    set_curve(hue, HUE_KEYER_AMOUNT, [(0., 1.), (6., 1.)])
+    check_rgba(rgba_mean(app, node), (0.2, 0.4, 0.6, 0.), "HueKeyer amount 1")
+    set_curve(hue, HUE_KEYER_AMOUNT, [(0., 0.), (6., 0.)])
+    check_rgba(rgba_mean(app, node), (0.2, 0.4, 0.6, 1.), "HueKeyer amount 0")
+
+
+CASES.update((f.__name__, (f, ())) for f in (color_lookup_master, hue_correct_saturation,
+                                             hue_keyer_amount))
