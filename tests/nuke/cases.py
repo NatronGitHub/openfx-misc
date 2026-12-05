@@ -2250,6 +2250,12 @@ CASES += [
          (ofx_id("Radial"), {"bottomLeft": [cx(100), 100],
                              "size": [cx(500), 376], "softness": .001}),
          **dict(GEN, tolerance=1e-4)),
+    # Over a connected input (#533), as the Rectangle case below.
+    case("Radial area 16,0-32,24 over the input, RoD",
+         ("Radial", {"area": [16, 0, 32, 24]}),
+         (ofx_id("Radial"), {"bottomLeft": [cx(16), 0],
+                             "size": [cx(16), 24]}),
+         input="checker", compare="rod", channels="rgba", tolerance=1e-6),
     case("Rectangle 2 softness 40",
          ("Rectangle", {"area": [100, 100, 600, 476], "softness": 40}),
          (ofx_id("Rectangle"), {"bottomLeft": [cx(100), 100],

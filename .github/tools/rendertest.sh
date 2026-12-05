@@ -1095,6 +1095,10 @@ tests=(
     # transparent) inside and Color 1 (white) outside; Premultiply sets the Source RGB to black outside of the
     # shape (with nothing drawn), or inside with Invert; Replace draws on black in the drawn channels (here inside
     # and outside). With Replace and an opaque Source, the output is premultiplied (UnPremultiplied without Replace).
+    # Expand RoD with a connected Source (#533), as Rectangle below: Radial 3 gives the union of the Source RoD and
+    # the ellipse's bounding box, with no transparent 1-pixel border; version 2 kept the border
+    "Radial expand RoD over Source|net.sf.openfx.Radial|general|*|bounds=90,100,450,300||-i Source=rod:96,100,384,300 -i Mask=none bottomLeft=192,100 size=288,200 --frames 0"
+    "Radial 2 expand RoD over Source|net.sf.openfx.Radial|general|*|bounds=90,99,451,301||-m 2 -i Source=rod:96,100,384,300 -i Mask=none bottomLeft=192,100 size=288,200 --frames 0"
     "Radial invert inside|net.sf.openfx.Radial|general|*|mean=0.5,0.5,0.5,1||-i Source=solid:0.5,0.5,0.5,1 -i Mask=none bottomLeft=100,100 size=200,200 softness=0 invert=1 --frames 0 --window 199,199,201,201"
     "Radial invert outside|net.sf.openfx.Radial|general|*|mean=1,1,1,1||-i Source=solid:0.5,0.5,0.5,1 -i Mask=none bottomLeft=100,100 size=200,200 softness=0 invert=1 --frames 0 --window 400,400,410,410"
     "Radial premultiply outside|net.sf.openfx.Radial|general|*|notidentity+mean=0,0,0,1||-i Source=solid:0.5,0.5,0.5,1 -i Mask=none bottomLeft=100,100 size=200,200 softness=0 color1=0,0,0,0 premultiply=1 --frames 0 --window 400,400,410,410"
