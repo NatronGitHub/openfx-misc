@@ -2182,24 +2182,23 @@ for _angle in (90, 180):
                      "filter": "Impulse"}),
         input="ramp", channels="rgba", tolerance=0.))
 # Filters: a translation by a fraction of a pixel of the checker (no
-# minification), away from the edges.
+# minification), away from the edges: 0.3,0.6 and 0.3125,0.59375 (20/64 and
+# 38/64: sample phases that are multiples of 1/64 pixel, see DOCUMENTED).
 for _nuke_filter, _ofx_filter in (("linear", "Bilinear"), ("cubic", "Cubic"),
                                   ("Keys", "Keys"), ("Simon", "Simon"),
                                   ("Rifman", "Rifman"),
                                   ("Mitchell", "Mitchell"),
-                                  ("Parzen", "Parzen"), ("notch", "Notch")):
-    CASES.append(case(
-        "Transform filter %s, translate 0.3,0.6" % _ofx_filter,
-        ("Transform", {"translate": [.3, .6], "filter": _nuke_filter}),
-        (TRANSFORM, {"translate": [cx(.3), .6], "filter": _ofx_filter}),
-        input="checker", region=INNER, channels="rgba", tolerance=1e-3))
-# The sinc-based filters (Lanczos4, Lanczos6, Sinc4), as the filters above.
-for _filter in ("Lanczos4", "Lanczos6", "Sinc4"):
-    CASES.append(case(
-        "Transform filter %s, translate 0.3,0.6" % _filter,
-        ("Transform", {"translate": [.3, .6], "filter": _filter}),
-        (TRANSFORM, {"translate": [cx(.3), .6], "filter": _filter}),
-        input="checker", region=INNER, channels="rgba", tolerance=1e-3))
+                                  ("Parzen", "Parzen"), ("notch", "Notch"),
+                                  ("Lanczos4", "Lanczos4"),
+                                  ("Lanczos6", "Lanczos6"),
+                                  ("Sinc4", "Sinc4")):
+    for _t in ((.3, .6), (.3125, .59375)):
+        CASES.append(case(
+            "Transform filter %s, translate %g,%g" % ((_ofx_filter,) + _t),
+            ("Transform", {"translate": list(_t), "filter": _nuke_filter}),
+            (TRANSFORM, {"translate": [cx(_t[0]), _t[1]],
+                         "filter": _ofx_filter}),
+            input="checker", region=INNER, channels="rgba", tolerance=1e-3))
 CASES.append(case(
     "Transform cubic, scale 0.5 (minification)",
     ("Transform", {"scale": .5, "center": CENTRE["nuke"]}),
@@ -2211,17 +2210,29 @@ CASES.append(case(
 # unscaled size and a hard-edged image aliases.
 _MINIFY = dict(input="checker", region=(9, 9, 23, 23), channels="rgba",
                tolerance=1e-3)
-for _name, _nuke, _ofx in (
-        ("scale 0.4,0.7", {"scale": [.4, .7]}, {"scale": [.4, .7]}),
-        ("scale 1.5,0.8", {"scale": [1.5, .8]}, {"scale": [1.5, .8]}),
+# The scales 0.375,0.6875 and 1.6,0.8125 make the kernel scale and the
+# sample phases in output pixels (the source phase times the kernel scale)
+# multiples of 1/64 (see DOCUMENTED: 0.4,0.7 and 1.5,0.8 do not).
+# At the scale 0.375 about x = 16, the image covers pixels 10-21: pixel 9 is
+# outside our RoD (black, as at the other RoD edges, see INNER), and the
+# kernel of pixels 10 and 21 reaches past that edge, so that case compares
+# pixels 11-20.
+for _name, _nuke, _ofx, _region in (
+        ("scale 0.4,0.7", {"scale": [.4, .7]}, {"scale": [.4, .7]}, None),
+        ("scale 1.5,0.8", {"scale": [1.5, .8]}, {"scale": [1.5, .8]}, None),
+        ("scale 0.375,0.6875", {"scale": [.375, .6875]},
+         {"scale": [.375, .6875]}, (11, 9, 21, 23)),
+        ("scale 1.6,0.8125", {"scale": [1.6, .8125]},
+         {"scale": [1.6, .8125]}, None),
         ("Lanczos4 scale 0.5", {"scale": .5, "filter": "Lanczos4"},
-         {"scale": [.5, .5], "filter": "Lanczos4"}),
+         {"scale": [.5, .5], "filter": "Lanczos4"}, None),
         ("Mitchell scale 0.5", {"scale": .5, "filter": "Mitchell"},
-         {"scale": [.5, .5], "filter": "Mitchell"})):
+         {"scale": [.5, .5], "filter": "Mitchell"}, None)):
     CASES.append(case(
         "Transform %s, checker (minification)" % _name,
         ("Transform", dict(_nuke, center=CENTRE["nuke"])),
-        (TRANSFORM, dict(_ofx, center=CENTRE["ofx"])), **_MINIFY))
+        (TRANSFORM, dict(_ofx, center=CENTRE["ofx"])),
+        **dict(_MINIFY, region=_region or _MINIFY["region"])))
 # A shear on a hard-edged image (Downscale Filtering widens the kernel,
 # see DOCUMENTED).
 CASES.append(case(
@@ -3963,24 +3974,45 @@ KNOWN = {
         "CornerPin2D four pins", "CornerPin2D 2 pin(s) enabled",
         "CornerPin2D 3 pin(s) enabled", "Card3D rotate z 30",
         "Card3D rotate y 20, z 30", "Card3D skew x 20, rotate z 30",
-        # minification on a hard-edged checker, with Downscale Filtering Exact:
-        # the reference's minification filter differs for anisotropic
-        # scales, even axis-aligned ones (0.022, 0.014; the isotropic Cubic
-        # and Mitchell scales by 0.5 match); the cause is not known yet.
-        # Also Lanczos4 (0.002) and a perspective shrink (0.059).
-        "Transform scale 0.4,0.7, checker (minification)",
-        "Transform scale 1.5,0.8, checker (minification)",
+        # minification on a hard-edged checker: Lanczos4 (0.002) and a
+        # perspective shrink (0.059)
         "Transform Lanczos4 scale 0.5, checker (minification)",
         "CornerPin2D shrink, checker"] + [
-            "Transform filter %s, translate 0.3,0.6" % _f for _f in (
-                "Bilinear", "Cubic", "Keys", "Simon", "Rifman", "Mitchell",
-                "Parzen", "Notch", "Lanczos4", "Lanczos6", "Sinc4")],
+            # these filters still differ with the sample phases on the 1/64
+            # grid (see DOCUMENTED), cause not known: Mitchell by 0.0013,
+            # Lanczos4 by 0.014, Lanczos6 by 0.004 and Sinc4 by 0.17
+            "Transform filter %s, translate %s" % (_f, _t)
+            for _f in ("Mitchell", "Lanczos4", "Lanczos6", "Sinc4")
+            for _t in ("0.3,0.6", "0.3125,0.59375")],
     288: [
         # version 2 (obsolete): the Softness at the pixel corner nearest to the center (Radial) or without the
         # extra pixel (Rectangle), and Quadratic by default
         "Radial 2 area 100,100-600,476 softness 1", "Radial 2 softness 0.3, plinear",
         "Rectangle 2 softness 40"],
     DOCUMENTED: [
+        # The reference's weights match those of its kernel with the kernel
+        # scale (the minification factor along each axis) and the sample
+        # phase in output pixels (the source phase times the kernel scale)
+        # rounded to 1/64: the impulse responses of Transform cubic,
+        # translated by k/80 pixel and scaled by 0.4 or 0.7 about several
+        # centres, match that model to 4e-8 (rounding the source phase
+        # instead misses by 5e-3), and it gives the differences of these
+        # cases on the hard-edged checker (0.022 and 0.014 for the scales,
+        # 0.005-0.016 for the translations). Our filters sample the kernel at
+        # the exact phase, with every Downscale Filtering option, and
+        # Downscale Filtering Exact also widens it by the exact scale, as a
+        # brute-force filter does: both stay exact (maintainer's decision,
+        # 2026-12-05), so they differ off that grid by design. The same
+        # scales and translations on the grid (scale 0.375,0.6875 and
+        # 1.6,0.8125, translate 0.3125,0.59375) match. The reference's
+        # impulse responses are separable, with the same factor along x for
+        # the scales 0.4,0.7 and 0.4,1: the anisotropy itself makes no
+        # difference.
+        "Transform scale 0.4,0.7, checker (minification)",
+        "Transform scale 1.5,0.8, checker (minification)"] + [
+            "Transform filter %s, translate 0.3,0.6" % _f for _f in (
+                "Bilinear", "Cubic", "Keys", "Simon", "Rifman", "Parzen",
+                "Notch")] + [
         # shears with Exact (the default) widen the filter on purpose; Off matches
         "Transform skewX 0.3", "Transform skewY 0.3",
         "Transform skewX 1, checker",
