@@ -216,14 +216,6 @@ public:
 protected:
     // clamp for integer PIX types
     template<class PIX>
-    float clamp(float value,
-                int maxValue) const
-    {
-        return (std::max)( 0.f, (std::min)( value, float(maxValue) ) );
-    }
-
-    // clamp for integer PIX types
-    template<class PIX>
     double clamp(double value,
                  int maxValue) const
     {
@@ -234,22 +226,6 @@ private:
 };
 
 // floats don't clamp except if _clampBlack or _clampWhite
-template<>
-float
-DespillProcessorBase::clamp<float>(float value,
-                                   int maxValue) const
-{
-    assert(maxValue == 1.);
-    unused(maxValue);
-    if ( _clampBlack && (value < 0.) ) {
-        value = 0.f;
-    } else if ( _clampWhite && (value > 1.0) ) {
-        value = 1.0f;
-    }
-
-    return value;
-}
-
 template<>
 double
 DespillProcessorBase::clamp<float>(double value,
