@@ -2396,7 +2396,7 @@ for _name, _knobs, _kwargs in (
                              downscaleFiltering=_option)), **_kwargs))
 # Downscale Filtering Rows filters along the rows of the output with a
 # table of 64 entries per pixel, as the reference does
-# (NatronGitHub/openfx-supportext#349): the cases that differ by design
+# (NatronGitHub/openfx-supportext#349, #550): the cases that differ by design
 # with the other options (DOCUMENTED) match with it, and so do rotations and
 # the filters whose table the reference corrects (Lanczos4, Lanczos6, Sinc4)
 # or reads with other constants (Mitchell). Not compared: the column of
