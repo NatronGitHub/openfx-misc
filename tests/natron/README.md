@@ -18,9 +18,8 @@ The cases:
   Retime 1 (#524).
 - `functional/cases.py` (a behaviour each):
   - a new node still takes Premult and R, G, B, A from its first input (#462);
-  - the R, G, B, A checkboxes of ColorLookup and HueCorrect keep the other
-    channels unchanged (#462). These plug-ins have no checkboxes of their own:
-    they set the channel-selector property, and the checkboxes are Natron's;
+  - each of the R, G, B, A checkboxes of ColorLookup, and of the R, G, B
+    checkboxes of HueCorrect, changes only its channel (#462);
   - the curves of ColorLookup, HueCorrect and HueKeyer (#317).
 
 The pixel values are read with ImageStatistics (Analyze Frame), so no writer

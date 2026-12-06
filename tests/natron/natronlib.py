@@ -92,10 +92,11 @@ def rgba_mean(app, node):
 def process_param(node, channel):
     """The R, G, B or A checkbox of node ("R", "G", "B" or "A").
 
-    The openfx-misc plug-ins are built with the Natron extension
-    (OFX_EXTENSIONS_NATRON): their checkboxes are NatronOfxParamProcessR etc.,
-    the names of the checkboxes that Natron adds to a plug-in that sets the
-    channel-selector property (Engine/Node.cpp of Natron).
+    The plug-ins of these cases (Clamp, ClipTest, ColorLookup, HueCorrect)
+    define their own checkboxes. Built with the Natron extension
+    (OFX_EXTENSIONS_NATRON), they give them the names of Natron's
+    channel-selector params, NatronOfxParamProcessR etc., so that Natron shows
+    them in its channel selector.
     """
     return param(node, "NatronOfxParamProcess" + channel)
 
