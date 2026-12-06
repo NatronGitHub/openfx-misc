@@ -123,9 +123,9 @@ env:
   CMAKE_OPTIONS: -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DBUILD_TESTING=OFF -DOFX_DEPLOY_BUNDLES=ON -DOFX_BUILD_HOSTDEMO=ON -DOFXMISC_STANDALONE_BUNDLES=DenoiseSharpen;NoOp -DOSMESA_PKGCONFIG_STATIC=ON
   # The debug symbols of the MSVC binaries (openfx-misc-symbols-<version>-windows-*-msvc.zip):
   # attached to the release (and listed in SHA256SUMS.txt) when true, else only a workflow
-  # artifact (they can also be attached by hand). The one switch for that (whether to turn it on:
+  # artifact (they can also be attached by hand). The one switch for that: on (maintainer decision,
   # https://github.com/NatronGitHub/openfx-misc/issues/548).
-  ATTACH_SYMBOLS: 'false'
+  ATTACH_SYMBOLS: 'true'
   # The Shadertoy-only builds (without Misc and CImg)
   SHADERTOY_OPTIONS: -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DBUILD_TESTING=OFF -DOFX_DEPLOY_BUNDLES=ON -DBUILD_MISC=OFF -DBUILD_CIMG_PLUGINS=OFF -DOSMESA_PKGCONFIG_STATIC=ON
 
