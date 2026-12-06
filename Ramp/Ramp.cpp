@@ -73,7 +73,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 3.0: isIdentity also tests the RGB of the colors (version 2 is kept); includes the 2.1 fix
 //     (no version change) the params follow the Ramp parameter order: mask controls, points, type, colors
 //     (#383). Params are identified by name, so saved projects are unchanged.
-// version 3.0: a Type value that is not an option (a corrupt project) fails the render with an error (#506)
+// versions 2.1 and 3.0: a Type value that is not an option (a corrupt project) fails the render with an error (#506)
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 

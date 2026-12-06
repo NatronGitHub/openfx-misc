@@ -531,7 +531,6 @@ CropPlugin::setupAndProcess(CropProcessorBase &processor,
             throwSuiteStatusException(kOfxStatFailed);
         }
         clearPersistentMessage(); // the error above, if a previous render posted it
-        GeneratorExtentEnum extent = *extentChoice;
     }
 
     auto_ptr<Image> dst( _dstClip->fetchImage(args.time) );

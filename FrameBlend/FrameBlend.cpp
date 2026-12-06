@@ -82,7 +82,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              Natron changelog); a one-frame range with a Frame Interval larger than 1 blends that frame (it was
 //              passed through by isIdentity, and the render was black), and the issue #335 fix (Product on byte
 //              and short images)
-// version 3.1: an Operation value that is not an option (a corrupt project) fails the render with an error (#506)
+// versions 2.1 and 3.1: an Operation value that is not an option (a corrupt project) fails the render with an error (#506)
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.

@@ -67,6 +67,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //     with kOfxStatErrFormat (issue #226): they were processed as if they had 3 or 4
 //     components (a Debug assert; in Release, a read past the source pixel). RGBA and RGB output
 //     is unchanged.
+//     A Screen Type value that is not an option (a corrupt project) fails the render with an error (#506).
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
