@@ -728,8 +728,6 @@ private:
 
 private:
 
-    void setOutputComponentsParam(PixelComponentEnum comps);
-
     bool isIdentityInternal(double time, Clip*& identityClip);
 
     void updateInputChannelsVisibility(const MultiPlane::ImagePlaneDesc& plane);
@@ -1738,24 +1736,6 @@ ShufflePlugin::setChannelsFromRed(double time)
         }
     }
 } // ShufflePlugin::setChannelsFromRed
-
-void
-ShufflePlugin::setOutputComponentsParam(PixelComponentEnum components)
-{
-    assert(components == ePixelComponentRGB || components == ePixelComponentRGBA || components == ePixelComponentAlpha);
-    int index = -1;
-    for (int i = 0; i < 4; ++i) {
-        if (gOutputComponentsMap[i] == ePixelComponentNone) {
-            break;
-        }
-        if (gOutputComponentsMap[i] == components) {
-            index = i;
-            break;
-        }
-    }
-    assert(index != -1);
-    _outputComponents->setValue(index);
-}
 
 void
 ShufflePlugin::changedParam(const InstanceChangedArgs &args,

@@ -93,6 +93,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //     (issue #280). Version 1 is kept, obsolete. New Red Screen, Green Screen and Blue Screen modes; at or
 //     below A, the key is 0, even if B <= 0; new Combine parameter (Replace, Intersect, Union) with the
 //     Source alpha (0 for an RGB Source), also in version 1 (issue #280).
+// 1.1 and 2.0: a Keyer Mode, Luminance Math, Output Mode, Source Alpha or Combine value that is not an
+//     option (a corrupt project) fails the render with an error (#506)
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1

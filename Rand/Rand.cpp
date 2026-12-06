@@ -194,7 +194,7 @@ public:
                         dstPix[c] = ofxsClampIfInt<PIX, maxValue>(randValue * maxValue, 0, maxValue);
                     }
                 } else {
-                    std::fill(dstPix, dstPix + nComponents, 0);
+                    std::fill( dstPix, dstPix + nComponents, PIX(0) );
                 }
                 dstPix += nComponents;
             }
