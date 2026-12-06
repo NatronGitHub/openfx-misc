@@ -38,10 +38,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginMaskedName "TransformMaskedOFX"
 #define kPluginGrouping "Transform"
 #define kPluginDescription "Translate / Rotate / Scale a 2D image.\n" \
-    "Outside its region of definition, the input is black and transparent: with Black outside checked (the default), the filter blends the edge of the image with black; uncheck it to repeat the edge pixels.\n" \
-    "This plugin concatenates transforms."
+    "Outside its region of definition, the input is black and transparent: with Black outside checked (the default), the filter blends the edge of the image with black; uncheck it to repeat the edge pixels, and check Extend Edges to also fill the source's area with them.\n" \
+    "This plugin concatenates transforms, except with Extend Edges checked."
 
 #define kPluginMaskedDescription "Translate / Rotate / Scale a 2D image, with optional masking.\n" \
+    "With Black outside unchecked, the edge pixels are repeated, and Extend Edges also fills the source's area with them.\n" \
     "This plugin concatenates transforms upstream."
 #define kPluginIdentifier "net.sf.openfx.TransformPlugin"
 #define kPluginMaskedIdentifier "net.sf.openfx.TransformMaskedPlugin"
@@ -106,6 +107,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      for anisotropic scales after a rotation, which Feline filters along the directions they stretch and
 //      shrink the image, SupportExt#292), so their output changes where they scale down.
 //      It is Off by default in DirBlur, whose output is unchanged.
+// 1.1 (Transform, TransformMasked): the Extend Edges checkbox (after Downscale Filtering, off by default, so projects
+//      render as before): with Black Outside off, the region of definition also covers the source's, filled by
+//      repeating the edge pixels, and the transform is then not concatenated (issue #534, SupportExt#346).
 
 #define kParamSrcClipChanged "srcClipChanged"
 
@@ -502,7 +506,7 @@ TransformPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     TransformPluginDescribeInContext(desc, context, page);
 
-    Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, eFilterDownscaleExact); // Exact by default (issue #270)
+    Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, eFilterDownscaleExact, /*maskFringe=*/ false, /*extendEdges=*/ true); // Exact by default (issue #270), Extend Edges (issue #534)
 
     {
         BooleanParamDescriptor* param = desc.defineBooleanParam(kParamSrcClipChanged);
@@ -549,7 +553,7 @@ TransformMaskedPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     TransformPluginDescribeInContext(desc, context, page);
 
-    Transform3x3DescribeInContextEnd(desc, context, page, true, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, eFilterDownscaleExact, /*maskFringe=*/ true); // Exact by default (issue #270)
+    Transform3x3DescribeInContextEnd(desc, context, page, true, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, eFilterDownscaleExact, /*maskFringe=*/ true, /*extendEdges=*/ true); // Exact by default (issue #270), Extend Edges (issue #534)
 
     {
         BooleanParamDescriptor* param = desc.defineBooleanParam(kParamSrcClipChanged);
