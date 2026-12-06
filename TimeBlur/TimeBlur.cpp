@@ -350,7 +350,7 @@ TimeBlurPlugin::setupAndProcess(TimeBlurProcessorBase &processor,
                 int dstNComponents = _dstClip->getPixelComponentCount();
                 accumulator.reset( new ImageMemory(nPixels * dstNComponents * sizeof(float), this) );
                 accumulatorData = (float*)accumulator->lock();
-                std::fill(accumulatorData, accumulatorData + nPixels * dstNComponents, 0.);
+                std::fill(accumulatorData, accumulatorData + nPixels * dstNComponents, 0.f);
             }
         }
 
