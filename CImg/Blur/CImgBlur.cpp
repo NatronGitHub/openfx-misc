@@ -263,7 +263,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              Blur, Bloom, ErodeBlur: not an identity when the Alpha Threshold changes the alpha, or when
 //              ErodeBlur remaps or clamps the values (#324); EdgeExtend: not an identity with a small size (#337)
 // version 5.0 (Blur, Laplacian, Sharpen, Soften; version 4 kept): FIR Gaussian filter, the default (#312);
-//              Sharpen, Soften: Minimum and Maximum parameters, defaults 0 and 1 (#313)
+//              Sharpen, Soften: Minimum and Maximum parameters, defaults 0 and 1 (#313);
+//              Blur: Quality parameter, default 0 (the FIR Gaussian, Box, Triangle and Quadratic blurs on a
+//              reduced image, as ErodeBlur 5; Box, Triangle and Quadratic sampled at the pixels) (#543)
 // version 4.1 (EdgeDetect, kept for backward compatibility): also Prewitt filter and Threshold
 //              parameter, default 0 (#314, #406)
 // version 5.0 (EdgeDetect): fix the gradient direction in RMS multichannel mode; NaN/inf-safe premultiply
@@ -337,6 +339,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamErodeQualityLabel "Quality"
 #define kParamErodeQualityHint "Above a blur width of about Quality pixels (twice the size), the blur is computed on the image reduced by an integer factor, then enlarged: lower values are faster and give a softer, slightly shifted edge. The reduction factor grows by one for every Quality pixels of blur width."
 #define kParamErodeQualityDefault 15
+// Blur version 5: the same parameter, for the FIR Gaussian, Box, Triangle and Quadratic filters
+#define kParamBlurQualityHint "With the Box, Triangle and Quadratic filters, the filter is sampled at the pixels (Box: with partly covered end pixels; Quadratic: a quadratic B-spline) instead of being made of box filters. With these and the FIR Gaussian filter, above a size of about Quality pixels, the blur is computed on the image reduced by an integer factor, then enlarged: faster, slightly softer, and shifted by up to half a reduced pixel. The reduction factor grows by one for every Quality pixels of size. 0 (the default) never reduces the image. The Blur of the reference host has the same parameter, with a default of 15."
 
 #define kParamErodeBlur "blur"
 #define kParamErodeBlurLabel "Blur"
@@ -1352,6 +1356,7 @@ struct CImgBlurParams
     double erodeSize;
     double erodeSizeX, erodeSizeY; // ErodeBlur version 5: the signed sizes (x not divided by the PAR)
     int erodeQuality; // ErodeBlur version 5
+    int quality; // Blur version 5: the Quality of the FIR Gaussian filter (0: the image is never reduced)
     double erodeBlur;
     double sharpenSoftenAmount;
     double sharpenSoftenMinimum; // version 5
@@ -1530,6 +1535,91 @@ erodeBlurQualityFactor(double size,
     return static_cast<int>( (std::min)(f, static_cast<long long>(kFirGaussianMaxRadius)) );
 }
 
+// Blur version 5: the half kernel w(0..radius) of the Box, Triangle or Quadratic filter of the given size
+// (pixels), for the Quality: the continuous filter sampled at the pixels, as the tests/nuke reference does.
+// Box: the part of each pixel that is within size/2 of the centre. Triangle: 1 - |i|/size. Quadratic: the
+// quadratic B-spline of knot spacing size. The last two are normalized (a no-op for an integer size).
+inline std::vector<double>
+makeSampledKernel(FilterEnum filter,
+                  double size)
+{
+    std::vector<double> kernel(1, 1.);
+    if ( !(size > 1.) ) { // also for NaN
+        return kernel;
+    }
+    size = (std::min)(size, static_cast<double>(kFirGaussianMaxRadius) / 2);
+    if (filter == eFilterBox) {
+        const int radius = static_cast<int>( std::ceil( (size - 1.) / 2. ) );
+        kernel.resize(radius + 1);
+        for (int i = 0; i <= radius; ++i) {
+            const double covered = (std::min)(i + 0.5, size / 2.) - (std::max)(i - 0.5, -size / 2.);
+            kernel[i] = (std::max)(0., covered) / size;
+        }
+
+        return kernel;
+    }
+    const bool triangle = (filter == eFilterTriangle);
+    const int radius = static_cast<int>( std::ceil( (triangle ? 1. : 1.5) * size ) ) - 1;
+    kernel.resize(radius + 1);
+    double sum = 0.;
+    for (int i = 0; i <= radius; ++i) {
+        const double t = i / size;
+        if (triangle) {
+            kernel[i] = 1. - t;
+        } else {
+            kernel[i] = (t <= 0.5) ? 0.75 - t * t : 0.5 * (1.5 - t) * (1.5 - t);
+        }
+        sum += (i == 0) ? kernel[i] : 2. * kernel[i];
+    }
+    for (double& k : kernel) {
+        k /= sum;
+    }
+
+    return kernel;
+}
+
+// Blur version 5: erodeBlurQualityFactor() for the Box, Triangle and Quadratic filters. The same steps, on
+// another length v and with another unit u: the factor grows by one each time v reaches u k, give or take one
+// (u is odd for these filters). Box: v = ceil(size), u = Quality made odd. Triangle: v = 2 (ceil(size) - 1),
+// u = 2 Quality - 1. Quadratic: v = 2 (ceil(1.5 size) - 1), u = 3 Quality, less one if that is even.
+// v only changes just above the whole sizes (the whole thirds for Quadratic): size 5 and size 5.25 do not
+// have the same factor. These give the factors of the tests/nuke reference (Quality 4, 5, 6, 9, 10 and 15,
+// factors up to 8, sizes by steps of 0.25).
+inline int
+sampledQualityFactor(FilterEnum filter,
+                     double size,
+                     int quality)
+{
+    if ( !(size > 1.) ) {
+        return 1;
+    }
+    const long long q = (std::max)(1, quality);
+    const double sz = (std::min)(size, static_cast<double>(kFirGaussianMaxRadius) / 2);
+    long long v, u;
+    if (filter == eFilterBox) {
+        v = static_cast<long long>( std::ceil(sz) );
+        u = q | 1;
+    } else if (filter == eFilterTriangle) {
+        v = 2 * (static_cast<long long>( std::ceil(sz) ) - 1);
+        u = 2 * q - 1;
+    } else {
+        v = 2 * (static_cast<long long>( std::ceil(1.5 * sz) ) - 1);
+        u = (3 * q) % 2 ? 3 * q : 3 * q - 1;
+    }
+    const long long kStart = (std::max)(1LL, v / u - 2);
+    long long f = kStart;
+    for (long long k = kStart; ; ++k) {
+        const long long n = u * k;
+        const long long threshold = (k == 1) ? n + 1 : ( (k % 2 == 0) ? n : n - 1 );
+        if (v < threshold) {
+            break;
+        }
+        f = k + 1;
+    }
+
+    return static_cast<int>( (std::min)(f, static_cast<long long>(kFirGaussianMaxRadius)) );
+}
+
 // floor(a / b) for b > 0
 inline std::ptrdiff_t
 floorDiv(std::ptrdiff_t a,
@@ -1545,6 +1635,16 @@ floorDiv(std::ptrdiff_t a,
 // its end values), then enlarged by linear interpolation: along x, pixel X takes the reduced value at
 // (X - floor(f/2))/f; along y, pixel Y takes it at (Y + 0.5)/f - 0.5. origin is the pixel coordinate of the
 // first sample of the lines. Returns false if aborted() returned true.
+// Blur version 5 reads outside the source region otherwise: the nearest pixel is repeated before the
+// reduction, so that the reduced pixels outside the region have its value, not that of the last block
+// (eReducedBoundaryNearest), or these pixels are black (eReducedBoundaryBlack).
+enum ReducedBoundaryEnum
+{
+    eReducedBoundaryBlack = 0,
+    eReducedBoundaryNearest,
+    eReducedBoundaryNearestBlock, // ErodeBlur version 5
+};
+
 template <typename Aborted>
 bool
 erodeBlurAxis(cimg_library::CImg<cimgpix_t>& img,
@@ -1554,19 +1654,30 @@ erodeBlurAxis(cimg_library::CImg<cimgpix_t>& img,
               int origin,
               int rod0,
               int rod1,
-              Aborted aborted)
+              ReducedBoundaryEnum boundary,
+              Aborted aborted,
+              FilterEnum filter = eFilterGaussianFIR,
+              int outEnd = INT_MIN)
 {
-    const int f = erodeBlurQualityFactor(size, quality);
-    if (f <= 1) {
-        return firGaussian(img, size, 0, axis, /*neumann=*/true, aborted);
+    const bool neumann = (boundary != eReducedBoundaryBlack);
+    const bool fir = (filter == eFilterGaussianFIR);
+    const int f = fir ? erodeBlurQualityFactor(size, quality) : sampledQualityFactor(filter, size, quality);
+    if (fir && f <= 1) {
+        return firGaussian(img, size, 0, axis, neumann, aborted);
     }
     if ( img.is_empty() ) {
         return true;
     }
-    const int radius = firGaussianRadius(size / f);
+    // Blur version 5: the Box, Triangle and Quadratic filters go through the code below with any factor
     std::vector<double> kernel(1, 1.);
-    if (radius > 0) {
-        kernel = makeFirKernel(size / f, radius);
+    if (!fir) {
+        kernel = makeSampledKernel(filter, size / f);
+    } else if (firGaussianRadius(size / f) > 0) {
+        kernel = makeFirKernel( size / f, firGaussianRadius(size / f) );
+    }
+    const int radius = static_cast<int>(kernel.size() - 1);
+    if (f <= 1 && radius == 0) {
+        return true;
     }
     const ImageLines imageLines(img, axis);
     const std::ptrdiff_t n = imageLines.n();
@@ -1581,12 +1692,24 @@ erodeBlurAxis(cimg_library::CImg<cimgpix_t>& img,
     const std::ptrdiff_t lowMin = floorDiv(origin + iMin, f);
     const std::ptrdiff_t lowMax = floorDiv(origin + iMax, f);
     // the position, in reduced pixels, of the sample i
+    // Blur version 5, with an even factor: the end of the output lines (outEnd is one past their last pixel,
+    // INT_MIN if it is not known) is enlarged otherwise. From the centre of the last reduced pixel that has one
+    // in the output (pixel kTail f + f/2), the positions are those of the block centres along both axes,
+    // (X + 0.5)/f - 0.5; if only the last pixel is there, it takes that reduced pixel.
+    const bool hasTail = (f % 2 == 0) && (outEnd != INT_MIN);
+    const std::ptrdiff_t lastPixel = hasTail ? static_cast<std::ptrdiff_t>(outEnd) - 1 : PTRDIFF_MIN;
+    const std::ptrdiff_t kTail = hasTail ? floorDiv(lastPixel - f / 2, f) : 0;
+    const std::ptrdiff_t tailStart = hasTail ? kTail * f + f / 2 : PTRDIFF_MAX;
     auto position = [&](std::ptrdiff_t i) -> double {
-        const double X = static_cast<double>(origin + i);
+        const std::ptrdiff_t Xi = origin + i;
+        const double X = static_cast<double>(Xi);
+        if (Xi >= tailStart && Xi <= lastPixel) {
+            return (lastPixel == tailStart) ? static_cast<double>(kTail) : (X + 0.5) / f - 0.5;
+        }
         return (axis == Axis::eX) ? (X - f / 2) / f : (X + 0.5) / f - 0.5;
     };
     auto clampLow = [&](std::ptrdiff_t k) -> std::ptrdiff_t {
-        return (std::min)( (std::max)(k, lowMin), lowMax );
+        return (boundary == eReducedBoundaryNearestBlock) ? (std::min)( (std::max)(k, lowMin), lowMax ) : k;
     };
     const std::ptrdiff_t kOut0 = clampLow( static_cast<std::ptrdiff_t>( std::floor( position(0) ) ) );
     const std::ptrdiff_t kOut1 = clampLow( static_cast<std::ptrdiff_t>( std::floor( position(n - 1) ) ) + 1 );
@@ -1608,8 +1731,12 @@ erodeBlurAxis(cimg_library::CImg<cimgpix_t>& img,
         for (std::ptrdiff_t k = kNeed0; k <= kNeed1; ++k) {
             double sum = 0.;
             for (int j = 0; j < f; ++j) {
-                const std::ptrdiff_t i = (std::min)( (std::max)(k * f + j - origin, iMin), iMax );
-                sum += line[i];
+                const std::ptrdiff_t i = k * f + j - origin;
+                if (neumann) {
+                    sum += line[(std::min)( (std::max)(i, iMin), iMax )];
+                } else if (i >= iMin && i <= iMax) {
+                    sum += line[i];
+                }
             }
             low[k - kNeed0] = sum / f;
         }
@@ -1794,6 +1921,7 @@ public:
         , _erodeSize(NULL)
         , _erodeSize2D(NULL)
         , _erodeQuality(NULL)
+        , _blurQuality(NULL)
         , _erodeBlur(NULL)
         , _uniform(NULL)
         , _orderX(NULL)
@@ -1831,6 +1959,9 @@ public:
             assert(_sharpenSoftenMinimum && _sharpenSoftenMaximum);
         } else {
             assert( !paramExists(kParamSharpenSoftenMinimum) && !paramExists(kParamSharpenSoftenMaximum) );
+        }
+        if ( _blurPlugin == eBlurPluginBlur && hasFIRGaussian(blurPlugin, majorVersion) ) {
+            _blurQuality = fetchIntParam(kParamErodeQuality);
         }
         if (_erodeBlurGaussian) {
             _erodeSize2D = fetchDouble2DParam(kParamErodeSize);
@@ -2025,6 +2156,7 @@ public:
 
         params.erodeSizeX = params.erodeSizeY = 0.;
         params.erodeQuality = kParamErodeQualityDefault;
+        params.quality = _blurQuality ? _blurQuality->getValueAtTime(time) : 0;
         if (_erodeBlurGaussian) {
             // version 5: the signed sizes (see erodeBlurGeometry()); sizex and sizey, their absolute
             // values (sizex divided by the PAR below), are not used
@@ -2326,8 +2458,8 @@ public:
                 if ( gaussianIsNoOp(params.filter, sx, params.orderX, sy, params.orderY, 1.) ) {
                     return false; // identity
                 }
-                int delta_pixX = (std::max)( 3, (int)std::ceil(sx * 1.5) );
-                int delta_pixY = (std::max)( 3, (int)std::ceil(sy * 1.5) );
+                int delta_pixX = (std::max)( 3, (int)std::ceil(sx * 1.5) ) + reducedBlurMargin(sx, params);
+                int delta_pixY = (std::max)( 3, (int)std::ceil(sy * 1.5) ) + reducedBlurMargin(sy, params);
                 cimgPadRect(*dstRoD, delta_pixX + params.orderX, delta_pixY + params.orderY, dstRoD);
             } else if ( (params.filter == eFilterBox) || (params.filter == eFilterTriangle) || (params.filter == eFilterQuadratic) ) {
                 if ( (sx <= 1) && (sy <= 1) && (params.orderX == 0) && (params.orderY == 0) ) {
@@ -2413,8 +2545,8 @@ public:
                 return;
             }
 
-            int delta_pixX = (std::max)( 3, (int)std::ceil(sx * 1.5) );
-            int delta_pixY = (std::max)( 3, (int)std::ceil(sy * 1.5) );
+            int delta_pixX = (std::max)( 3, (int)std::ceil(sx * 1.5) ) + reducedBlurMargin(sx, params);
+            int delta_pixY = (std::max)( 3, (int)std::ceil(sy * 1.5) ) + reducedBlurMargin(sy, params);
             cimgPadRect(rect, delta_pixX + params.orderX, delta_pixY + params.orderY, roi);
         } else if ( (params.filter == eFilterBox) || (params.filter == eFilterTriangle) || (params.filter == eFilterQuadratic) ) {
             int iter = ( params.filter == eFilterBox ? 1 :
@@ -2607,8 +2739,12 @@ public:
                 scale = ipow(params.bloomRatio, i);
             }
 
+            const bool reduced = usesQuality(params) &&
+                                 !blurIsSkipped(params.filter, sx, params.orderX, sy, params.orderY, scale);
             const BlurResult blurred = _erodeBlurGaussian ?
-                                       erodeBlur(args, params, sx, sy, x1, y1, cimg_blur) :
+                                       reducedBlur(args, params.erodeQuality, eReducedBoundaryNearestBlock, sx, sy, x1, y1, cimg_blur) :
+                                       reduced ?
+                                       reducedBlur(args, params.quality, params.boundary_i ? eReducedBoundaryNearest : eReducedBoundaryBlack, sx * scale, sy * scale, x1, y1, cimg_blur, params.filter) :
                                        blur(params.filter,
                                 sx, params.orderX,
                                 sy, params.orderY,
@@ -2926,6 +3062,30 @@ public:
         return erodeBlurGeometry(params.erodeSizeX * renderScale.x / params.par, params.erodeSizeY * renderScale.y);
     }
 
+    // Blur version 5: true if the blur is done with the Quality (reducedBlur()): the FIR Gaussian, and the
+    // Box, Triangle and Quadratic filters
+    static bool usesQuality(const CImgBlurParams& params)
+    {
+        const bool filter = (params.filter == eFilterGaussianFIR) || (params.filter == eFilterBox) ||
+                            (params.filter == eFilterTriangle) || (params.filter == eFilterQuadratic);
+
+        return params.quality > 0 && filter && params.orderX == 0 && params.orderY == 0;
+    }
+
+    // Blur version 5: the pixels that the blur of size s on a reduced image (see Quality) reads or writes
+    // beyond those of the FIR Gaussian of that size (up to two reduced pixels)
+    static int reducedBlurMargin(double s,
+                                 const CImgBlurParams& params)
+    {
+        if ( !usesQuality(params) || !(s > 0.) ) {
+            return 0;
+        }
+        const int f = (params.filter == eFilterGaussianFIR) ? erodeBlurQualityFactor(s, params.quality) :
+                      sampledQualityFactor(params.filter, s, params.quality);
+
+        return (f > 1) ? 2 * f + 1 : 0;
+    }
+
     // ErodeBlur version 5: the margin, in pixels, that the blur of size s with the Quality of params reads
     // around a pixel (the reduced blur reads up to two reduced pixels more)
     static int erodeBlurMargin(double s,
@@ -2994,15 +3154,17 @@ public:
         eAborted, // the render was aborted: the image may be partly filtered
     };
 
-    // ErodeBlur version 5: the blur of sizes sx and sy (in pixels) with the Quality (erodeBlurAxis()); x1, y1
-    // is the pixel position of the image origin
-    BlurResult erodeBlur(const RenderArguments &args,
-                         const CImgBlurParams& params,
+    // ErodeBlur version 5, Blur version 5: the FIR Gaussian blur of sizes sx and sy (in pixels) with the
+    // Quality (erodeBlurAxis()); x1, y1 is the pixel position of the image origin
+    BlurResult reducedBlur(const RenderArguments &args,
+                         int quality,
+                         ReducedBoundaryEnum boundary,
                          double sx,
                          double sy,
                          int x1,
                          int y1,
-                         cimg_library::CImg<cimgpix_t>& img)
+                         cimg_library::CImg<cimgpix_t>& img,
+                         FilterEnum filter = eFilterGaussianFIR)
     {
         if ( !(sx > 0.) && !(sy > 0.) ) {
             return BlurResult::eSkipped; // size 0
@@ -3012,8 +3174,17 @@ public:
             Coords::toPixelEnclosing(_srcClip->getRegionOfDefinition(args.time), args.renderScale, _srcClip->getPixelAspectRatio(), &rod);
         }
         auto aborted = [this]() { return abort(); };
-        const bool done = erodeBlurAxis(img, sx, params.erodeQuality, Axis::eX, x1, rod.x1, rod.x2, aborted) &&
-                          erodeBlurAxis(img, sy, params.erodeQuality, Axis::eY, y1, rod.y1, rod.y2, aborted);
+        // the last pixels of the output lines (Blur only: ErodeBlur version 5 is unchanged)
+        OfxRectI out = {0, 0, INT_MIN, INT_MIN};
+        if ( (boundary != eReducedBoundaryNearestBlock) && _dstClip ) {
+            OfxRectI dstRod = {0, 0, 0, 0};
+            Coords::toPixelEnclosing(_dstClip->getRegionOfDefinition(args.time), args.renderScale, _dstClip->getPixelAspectRatio(), &dstRod);
+            if (dstRod.x2 > dstRod.x1 && dstRod.y2 > dstRod.y1) {
+                out = dstRod;
+            }
+        }
+        const bool done = erodeBlurAxis(img, sx, quality, Axis::eX, x1, rod.x1, rod.x2, boundary, aborted, filter, out.x2) &&
+                          erodeBlurAxis(img, sy, quality, Axis::eY, y1, rod.y1, rod.y2, boundary, aborted, filter, out.y2);
 
         return done ? BlurResult::eBlurred : BlurResult::eAborted;
     }
@@ -3611,6 +3782,7 @@ private:
     DoubleParam *_erodeSize;
     Double2DParam *_erodeSize2D; // version 5
     IntParam *_erodeQuality; // version 5
+    IntParam *_blurQuality; // Blur version 5
     DoubleParam *_erodeBlur;
     BooleanParam *_uniform;
     IntParam *_orderX;
@@ -4101,6 +4273,18 @@ CImgBlurPlugin::describeInContext(ImageEffectDescriptor& desc,
         } else {
             param->setDefault( (int)kParamFilterDefault );
         }
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+    if ( blurPlugin == eBlurPluginBlur && hasFIRGaussian(blurPlugin, majorVersion) ) {
+        // version 5
+        IntParamDescriptor *param = desc.defineIntParam(kParamErodeQuality);
+        param->setLabel(kParamErodeQualityLabel);
+        param->setHint(kParamBlurQualityHint);
+        param->setRange(0, 1000);
+        param->setDisplayRange(0, 100);
+        param->setDefault(0);
         if (page) {
             page->addChild(*param);
         }
