@@ -21,7 +21,7 @@
 # RENDERTEST_KEEP_IMAGES=1 also keeps its output images (out.*). The status is "label (depth)|"
 # followed by ok=1 or ok=0 (whether the render passed its checks, before the known bugs and the
 # expected errors are applied), ref=failed (a reference render failed: not rendered, no report) or
-# skipped (no OpenGL: not rendered, no report).
+# skipped (no OpenGL, or no generator context: not rendered, no report).
 # .github/tools/crc-compare.sh uses it to check that two builds render bit-identical outputs.
 # The plugins are the *.ofx.bundle found under the DIRs, e.g. a CMake install prefix
 # (cmake --install build --prefix DIR). A bundle found twice is an error.
@@ -547,6 +547,15 @@ hostdemo() {
     return "$status"
 }
 
+# Does hostDemo have the generator context (-c generator, openfx#484)? Its usage says so. Without
+# it, the renders in the generator context are skipped.
+gen_ok=0
+if ( run_with_timeout "$RENDERTEST_TIMEOUT" "$HOSTDEMO" -h 2>&1 || true ) | grep -q 'filter|general|generator'; then
+    gen_ok=1
+else
+    echo "note: hostDemo has no -c generator: the renders in the generator context are skipped"
+fi
+
 # Does hostDemo render with OpenGL here (--gpu=opengl: openfx#367, built with
 # OFX_HOSTSUPPORT_OPENGL, with an OpenGL context)? An older hostDemo rejects the option, one built
 # without it says so, one without a context warns: all name the option. A capable one only says
@@ -573,8 +582,10 @@ fi
 # the three depths, except the CImg plugins (float only: the other depths are
 # mapped to float, which the float render already tests).
 # Generators are rendered in the general context with their optional Source
-# clip disconnected (hostDemo has no generator context). Optional Mask clips
-# are disconnected, except where a mask is tested.
+# clip disconnected, and a few in the generator context too (hostDemo -c
+# generator, openfx#484: skipped with an older hostDemo), where the RoD
+# defaults to the project extent. Optional Mask clips are disconnected, except
+# where a mask is tested.
 # Parameters are set in canonical coordinates (the normalized coordinate
 # system only applies to their defaults).
 # Filters that could pass by copying an input are checked with changed:Clip
@@ -668,6 +679,20 @@ tests=(
     "Radial|net.sf.openfx.Radial|general|*|nonconst||-i Source=none -i Mask=none"
     "Ramp|net.sf.openfx.Ramp|general|*|nonconst||-i Source=none -i Mask=none"
     "DiscBlades|net.sf.openfx.DiscBlades|general|*|nonconst||-i Source=none"
+    # the generator context (hostDemo -c generator): the optional Source is disconnected, and the
+    # RoD is the project extent (720x576 pixels), as in the general context without Source
+    "Constant generator|net.sf.openfx.ConstantPlugin|generator|*|mean=1,0,1,0.5+bounds=0,0,720,576||-i Source=none color=1,0,1,0.5"
+    "CheckerBoard generator|net.sf.openfx.CheckerBoardPlugin|generator|*|nonconst+bounds=0,0,720,576||-i Source=none"
+    "ColorBars generator|net.sf.openfx.ColorBars|generator|*|nonconst+bounds=0,0,720,576||-i Source=none"
+    "ColorWheel generator|net.sf.openfx.ColorWheel|generator|*|nonconst||-i Source=none"
+    "Rand generator|net.sf.openfx.Noise|generator|*|nonconst||-i Source=none"
+    "Rectangle generator|net.sf.openfx.Rectangle|generator|*|nonconst||-i Source=none -i Mask=none bottomLeft=100,100 size=300,200"
+    "Radial generator|net.sf.openfx.Radial|generator|*|nonconst||-i Source=none -i Mask=none"
+    "Ramp generator|net.sf.openfx.Ramp|generator|*|nonconst||-i Source=none -i Mask=none"
+    "DiscBlades generator|net.sf.openfx.DiscBlades|generator|*|nonconst||-i Source=none"
+    # Plasma has no Source in the generator context (CImgFilter), and its Offset defaults to 0.5
+    # there: the plasma is around grey, not added to an input
+    "Plasma generator|net.sf.cimg.CImgPlasma|generator|float|nonconst+bounds=0,0,720,576||"
     # filters. Invert also inverts alpha by default.
     "Invert solid|net.sf.openfx.Invert|filter|*|mean=0.75,0.5,0,0||-i Source=solid:0.25,0.5,1,1 -i Mask=none"
     "Invert checker|net.sf.openfx.Invert|filter|*|nonconst+changed:Source||-i Source=checker:16 -i Mask=none"
@@ -2631,6 +2656,12 @@ print(str(json.load(open(sys.argv[1]))["contexts"][c]["flags"]["supportsMultiple
             keep_render skipped
             continue
         fi
+        if [ "$ctx" = generator ] && [ $gen_ok = 0 ]; then
+            printf 'SKIP  %-26s hostDemo has no generator context (-c generator)\n' "$name"
+            skipped+=("$name")
+            keep_render skipped
+            continue
+        fi
         # the reference reports of this render only (RENDERTEST_KEEP keeps them)
         rm -f full.json ref-*.json
         refs=("frames=$frames" "views=$views" "gpu=$gpu") refok=1
@@ -2731,7 +2762,7 @@ if [ $n = 0 ]; then
     exit 1
 fi
 echo
-echo "rendertest: $((n - ${#failed[@]} - ${#xfailed[@]} - ${#skipped[@]})) passed, ${#xfailed[@]} known bugs (XFAIL), ${#failed[@]} failed, ${#skipped[@]} skipped (no OpenGL), $n renders in $(( $(date +%s) - start ))s"
+echo "rendertest: $((n - ${#failed[@]} - ${#xfailed[@]} - ${#skipped[@]})) passed, ${#xfailed[@]} known bugs (XFAIL), ${#failed[@]} failed, ${#skipped[@]} skipped (no OpenGL or no generator context), $n renders in $(( $(date +%s) - start ))s"
 if [ ${#failed[@]} -ne 0 ]; then
     printf 'failed: %s\n' "${failed[@]}"
     exit 1

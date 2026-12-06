@@ -3,7 +3,8 @@
 # to test a SupportExt pull request with openfx-misc): every plug-in (every
 # identifier and major version) of the bundles is described and rendered with
 # openfx's hostDemo, with its default parameters, in each of the contexts that
-# hostDemo supports (filter and general), at each pixel depth it supports.
+# hostDemo supports (filter, general and generator; generator only with a hostDemo
+# that has -c generator, openfx#484), at each pixel depth it supports.
 # rendertest.sh checks the output values of a few plug-ins; this test only
 # checks that each plug-in loads, describes, instantiates and renders.
 #
@@ -21,7 +22,8 @@
 #   --only REGEX      only the plug-ins whose identifier matches REGEX (the whole
 #                     identifier, Python re syntax)
 #   --quick           only the most general context of each plug-in (general if
-#                     it supports it, else filter): about half the renders (per-PR CI)
+#                     it supports it, else filter, else generator): about half the
+#                     renders (per-PR CI)
 #   -j N              run N renders at a time (default: the number of CPUs)
 #   --ofx14           run hostDemo as an OFX 1.4 host (hostDemo --ofx14: only the OFX 1.4
 #                     host properties and suites, no OfxSetHost, no StrChoice or Bytes
@@ -69,12 +71,13 @@
 # (720x576), with the outputs in float PFM files. The inputs are: ramp for the
 # first input clip, checker:16 for the second one, a solid colour for the
 # others; the optional clips of generators (plug-ins with a generator context)
-# are disconnected; masks are disconnected in the filter context and get a
+# are disconnected; masks are disconnected in the filter and generator contexts and get a
 # checker:32 in the general context; INPUTS below overrides these. PARAMS below adds
 # renders with other parameters (e.g. for the plug-ins that are identities by
 # default). A plug-in fails if:
 # - hostDemo --describe fails (load, describe or describeInContext), or the
-#   plug-in supports neither the filter nor the general context;
+#   plug-in supports none of the filter, general and generator contexts (generator:
+#   with a hostDemo that has -c generator);
 # - a describe-time string that hostDemo reports (the plug-in's label or grouping, a
 #   clip's label or hint, a parameter's label, hint or choice options) has a percent
 #   sign: a host may pass it to a printf-style function (issue #66). hostDemo does not
@@ -189,7 +192,8 @@ INPUTS=(
 # arguments are hostDemo's (name=value[,value...], -s name@t=value for a key; split into words;
 # no "|" or ";"), and "differs:N" (see below). Each entry adds one render of each matching
 # plug-in with these parameters, besides the renders with the default parameters, also with
-# --quick: in the given context (default: general if the plug-in has it, else filter), at the
+# --quick: in the given context (default: general if the plug-in has it, else filter, else
+# generator), at the
 # given depth (default: float, or the highest supported one). It must not be an identity: it
 # fails if isIdentity is true, or if its output at t=0 (bounds and CRC32) is the one of the
 # default render (same context and depth; without a default render to compare to, e.g. an
@@ -214,7 +218,7 @@ PARAMS=(
 )
 # Known bugs, each tracked by a GitHub issue: "identifier regex[:major][@context][/depth]|
 # expected message (Python re, searched in the failure summary and the hostDemo log)|
-# description" (context: filter or general, depth: byte, short or float; a "debug:"
+# description" (context: filter, general or generator, depth: byte, short or float; a "debug:"
 # description is only expected in debug builds). The entries without a depth also apply
 # to describe failures: the entries without a context to hostDemo --describe failures,
 # those with a context to the describeInContext failures of that context.
@@ -513,6 +517,15 @@ if [ "$gpu_ok" = 0 ] && [ "${SMOKETEST_GPU:-}" = require ] && [ "$profile" != of
     echo "smoketest: SMOKETEST_GPU=require, but hostDemo does not render with OpenGL here (profile $profile)"
     exit 1
 fi
+# Does hostDemo have the generator context (-c generator, openfx#484)? Its usage says so; an
+# older hostDemo only has filter and general, and the generator contexts are not rendered (a
+# generator-only plug-in then fails with "no render").
+gen_ok=0
+if ( timed "$HOSTDEMO" -h 2>&1 || true ) | grep -q 'filter|general|generator'; then
+    gen_ok=1
+else
+    echo "note: $HOSTDEMO has no -c generator: the generator contexts are not rendered"
+fi
 # The plug-ins of OPENGL: opengl-map.txt ("identifier|reason", for the render list) and
 # opengl-ids.txt (the identifiers to describe with --opengl-describe, for the describe workers)
 python3 -I - "$work" "$gl_ok" << 'EOF'
@@ -546,10 +559,10 @@ tr '\n' '\0' < "$work/plugins.txt" | xargs -r -0 -n 1 -P "$jobs" "$0" --describe
 # The render jobs, one per line: "name|bundle|id|major|context|depth|Clip=spec;...|
 # PARAMS entry number|hostDemo argument;...|differs:N entry number" (the last three are
 # empty for a default render)
-python3 -I - "$work" "$quick" "${SMOKETEST_DEBUG:-0}" "$profile" "$gl_ok" "$gpu_ok" > "$work/jobs.txt" 2> "$work/describe-results.txt" << 'EOF' ||
+python3 -I - "$work" "$quick" "${SMOKETEST_DEBUG:-0}" "$profile" "$gl_ok" "$gpu_ok" "$gen_ok" > "$work/jobs.txt" 2> "$work/describe-results.txt" << 'EOF' ||
 import json, os, re, sys
 work, quick, debug, profile = sys.argv[1], sys.argv[2] == "1", sys.argv[3] == "1", sys.argv[4]
-gl_ok, gpu_ok = sys.argv[5] == "1", sys.argv[6] == "1"
+gl_ok, gpu_ok, gen_ok = sys.argv[5] == "1", sys.argv[6] == "1", sys.argv[7] == "1"
 sys.stdout.reconfigure(newline="\n")  # jobs.txt: LF line ends on Windows too (bash reads them)
 sys.dont_write_bytecode = True  # no __pycache__ in the source tree
 sys.path.insert(0, os.environ["SMOKETEST_TOOLS"])
@@ -568,7 +581,7 @@ for s in entries("skip.txt"):
 opengl = dict(s.split("|", 1) for s in entries("opengl-map.txt"))
 overrides = []
 for s in entries("inputs.txt"):
-    m = re.fullmatch(r"([^@|]*)(?:@(filter|general))?\|(.*)", s)
+    m = re.fullmatch(r"([^@|]*)(?:@(filter|general|generator))?\|(.*)", s)
     if not m:
         sys.exit("bad INPUTS entry: " + s)
     overrides.append((m.group(1), m.group(2), m.group(3).replace("DATA", os.path.join(work, "data")).split()))
@@ -645,11 +658,15 @@ for line in open(os.path.join(work, "plugins.txt")):
     gl_only = False
     n = 0
     info = {}  # context -> (inputs, depths), for PARAMS
-    for ctx in ("filter", "general"):
+    # (the generator context only with a hostDemo that has -c generator)
+    for ctx in ("filter", "general") + (("generator",) if gen_ok else ()):
         c = contexts.get("OfxImageEffectContext" + ctx.capitalize())
         if c is None:
             continue
-        skipped = quick and ctx == "filter" and "OfxImageEffectContextGeneral" in contexts
+        # --quick: the most general context only (general, else filter, else generator)
+        skipped = quick and ((ctx == "filter" and "OfxImageEffectContextGeneral" in contexts) or
+                             (ctx == "generator" and ("OfxImageEffectContextGeneral" in contexts or
+                                                      "OfxImageEffectContextFilter" in contexts)))
         if skipped and not c.get("ok"):
             continue
         if not c.get("ok"):
@@ -713,12 +730,12 @@ for line in open(os.path.join(work, "plugins.txt")):
                                                                          major, ctx, depth, ins))
                 n += 1
     # PARAMS: one more render per entry, in the given context (default: general if the
-    # plug-in has it, else filter) and at the given depth (default: float, or the highest
-    # supported one)
+    # plug-in has it, else filter, else generator) and at the given depth (default: float, or
+    # the highest supported one)
     for i, (rx, pmajor, pctx, pdepth, words, ref) in enumerate(params):
         if not re.fullmatch(rx, pid) or pmajor not in (None, major):
             continue
-        ctx = pctx or ("general" if "general" in info else "filter")
+        ctx = pctx or next((x for x in ("general", "filter", "generator") if x in info), "filter")
         if ctx not in info or not info[ctx][1] or (pdepth and pdepth not in info[ctx][1]):
             continue
         ins, ds = info[ctx]
@@ -730,8 +747,9 @@ for line in open(os.path.join(work, "plugins.txt")):
         print("DESC|%s|%s||described only (needs OpenGL render, which hostDemo lacks): %s"
               % (tag, pid, gl_reason), file=sys.stderr)
     if n == 0 and not gl_only:
-        print("FAIL|%s|%s||no render: no filter or general context, or no supported depth (contexts: %s)"
-              % (tag, pid, " ".join(contexts)), file=sys.stderr)
+        print("FAIL|%s|%s||no render: no %s context, or no supported depth (contexts: %s)"
+              % (tag, pid, "filter, general or generator" if gen_ok else "filter or general",
+                 " ".join(contexts)), file=sys.stderr)
 EOF
     { cat "$work/describe-results.txt"; echo "smoketest: listing the renders failed"; exit 1; }
 nrenders=$(wc -l < "$work/jobs.txt" | tr -d ' ')
@@ -772,7 +790,7 @@ for x in entries("xfail.txt"):
         xfail.append((rx, major, ctx, depth, msg, desc, x))
 identity = []
 for x in entries("identity.txt"):
-    m = re.fullmatch(r"([^:@|]*)(?::([0-9]+))?(?:@(filter|general))?\|(.*)", x)
+    m = re.fullmatch(r"([^:@|]*)(?::([0-9]+))?(?:@(filter|general|generator))?\|(.*)", x)
     if not m:
         sys.exit("bad IDENTITY entry: " + x)
     if only_in(m.group(4))[0]:

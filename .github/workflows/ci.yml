@@ -7,7 +7,9 @@ name: Continuous Integration tests
 # (.github/tools/rendertest.sh, with openfx's hostDemo,
 # built with -DOFX_BUILD_HOSTDEMO=ON) and a smoke test that renders every plug-in
 # (.github/tools/smoketest.sh), then again in an OFX 1.4 host (smoketest.sh
-# --ofx14) and in an OFX 1.1 host (--ofx11); nightly.yml runs the first two on macOS too. Windows
+# --ofx14) and in an OFX 1.1 host (--ofx11); nightly.yml runs the first two on macOS too. Linux
+# also runs the Natron-driven tests (tests/natron, with the NatronRenderer of Natron's
+# natron_testing release). Windows
 # runs only the smoke test (smoketest.sh --quick, the OpenGL plug-ins also on Mesa llvmpipe);
 # nightly.yml's UCRT64 C++20 job runs the whole render test on Windows (#479).
 # Linux also gets a Rocky Linux 9 build (build_linux_rocky9), as the binary release's: the
@@ -191,13 +193,16 @@ jobs:
           name: openfx-misc-build-macos-release
           path: Bundle
 
-  # Rolling: apt-get on the ubuntu-24.04 image
+  # Rolling: apt-get on the ubuntu-24.04 image, and the Linux package of Natron's natron_testing
+  # release (tests/natron), which Natron's weekly run replaces: a Natron change can turn this job red
+  # (the step prints the package's commits)
   build_linux:
     name: Build Ubuntu 24.04
     # no CI on draft pull requests (see the header)
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     # a run takes 13 to 19 minutes (build about 9, render test 5 to 6, smoke tests 2 to 3, plus the
-    # setup); 30, as the UCRT64 job, so that a slow runner setup doesn't cancel it mid-test
+    # setup), and the Natron-driven tests add about 2 (download, apt, the tests); 30, as the UCRT64
+    # job, so that a slow runner setup doesn't cancel it mid-test
     timeout-minutes: 30
     runs-on: ubuntu-24.04
     steps:
@@ -217,16 +222,19 @@ jobs:
         run: .github/tools/tests/regression/crc-compare-test.sh
       - name: Install Ubuntu system packages
         # libexpat1-dev: openfx's HostSupport (hostDemo) uses the system expat; libegl1, libegl-mesa0,
-        # libgl1-mesa-dri: EGL and Mesa llvmpipe, for hostDemo --gpu=opengl (Shadertoy, TestOpenGL)
+        # libgl1-mesa-dri: EGL and Mesa llvmpipe, for hostDemo --gpu=opengl (Shadertoy, TestOpenGL);
+        # python3-pytest: tests/natron
         run: |
           sudo apt-get update
           sudo apt-get install -y libglu1-mesa-dev libgl-dev libexpat1-dev cmake ninja-build \
-              libegl1 libegl-mesa0 libgl1-mesa-dri
+              libegl1 libegl-mesa0 libgl1-mesa-dri python3-pytest
       - name: Build (release)
         # OFX_BUILD_HOSTDEMO: openfx's hostDemo, in install/bin, for the render tests;
-        # OFX_HOSTSUPPORT_OPENGL: its OpenGL renders (--gpu=opengl, an EGL context on llvmpipe)
+        # OFX_HOSTSUPPORT_OPENGL: its OpenGL renders (--gpu=opengl, an EGL context on llvmpipe);
+        # BUILD_TEMPLATES: the Templates bundle (the model plug-ins), for the tests (not uploaded)
         run: |
-          cmake -S . -B build -G Ninja $CMAKE_OPTIONS -DOFX_BUILD_HOSTDEMO=ON -DOFX_HOSTSUPPORT_OPENGL=ON
+          cmake -S . -B build -G Ninja $CMAKE_OPTIONS -DOFX_BUILD_HOSTDEMO=ON -DOFX_HOSTSUPPORT_OPENGL=ON \
+              -DBUILD_TEMPLATES=ON
           cmake --build build
           cmake --install build --prefix "$PWD/install"
       - name: Load test
@@ -281,9 +289,55 @@ jobs:
         # one view; issue #66).
         timeout-minutes: 10
         run: .github/tools/smoketest.sh --quick --ofx11 install
+      - name: Download Natron's Linux package (tests/natron)
+        # The Linux package of Natron's natron_testing release (a stable-name asset, never pruned),
+        # checked against the SHA-256 digest that the release API gives. Its own step, so that
+        # GH_TOKEN is not in the environment of the tests. One retry (the asset may be in the middle
+        # of a re-upload), then the step fails.
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          natron=$RUNNER_TEMP/natron
+          asset=Natron-RB-2.6-Linux-x86_64.tar.xz
+          for attempt in 1 2; do
+            rm -rf "$natron" && mkdir -p "$natron"
+            digest=$(gh api repos/NatronGitHub/Natron/releases/tags/natron_testing \
+                       --jq ".assets[] | select(.name == \"$asset\") | .digest") || digest=
+            if [ "${digest#sha256:}" != "$digest" ] &&
+               gh release download natron_testing -R NatronGitHub/Natron -D "$natron" \
+                 -p "$asset" -p 'Natron-RB-2.6-Linux-x86_64-commits.txt' &&
+               echo "${digest#sha256:}  $natron/$asset" | sha256sum -c; then
+              cat "$natron/Natron-RB-2.6-Linux-x86_64-commits.txt"
+              exit 0
+            fi
+            [ "$attempt" = 2 ] || { echo "download or digest check failed, retrying in 30 s"; sleep 30; }
+          done
+          echo "::error::could not download $asset (natron_testing of NatronGitHub/Natron) with a matching digest"
+          exit 1
+      - name: Natron-driven tests (NatronRenderer, tests/natron)
+        # What hostDemo can't do (tests/natron/README.md): a Source connected after the params are
+        # restored (#460), and parametric params. Headless: NatronRenderer -t, no display. Natron's
+        # package loses its own plug-ins (the layout is checked first), so that Natron loads the ones
+        # built here; the system libraries that it needs are those of Natron's
+        # project_python_roundtrip.yml (most are on the runner). --no-skip: everything is built
+        # here, so a skip (a plug-in that Natron does not load) is a failure.
+        timeout-minutes: 10
+        run: |
+          natron=$RUNNER_TEMP/natron
+          tar -xJf "$natron/Natron-RB-2.6-Linux-x86_64.tar.xz" -C "$natron" --strip-components=1
+          [ -x "$natron/NatronRenderer" ] || { echo "::error::no NatronRenderer in Natron's Linux package"; exit 1; }
+          [ -d "$natron/Plugins/OFX/Natron/Misc.ofx.bundle" ] ||
+            { echo "::error::no Plugins/OFX/Natron/Misc.ofx.bundle in Natron's Linux package: its layout changed"; exit 1; }
+          rm -rf "$natron"/Plugins/OFX/Natron/*.ofx.bundle
+          sudo apt-get install -y --no-install-recommends libgl1 libegl1 libopengl0 libglx0 libx11-6 \
+              libx11-xcb1 libxext6 libxrender1 libxi6 libxfixes3 libxrandr2 libxcursor1 libxinerama1 \
+              libxcomposite1 libxdamage1 libxtst6 libsm6 libice6 libxcb1 libasound2t64 libgomp1 \
+              fontconfig fonts-dejavu-core > /dev/null
+          python3 -m pytest tests/natron -v -rsx --no-skip --natron "$natron/NatronRenderer" --ofx-prefix "$PWD/install"
       - name: Collect bundles
         if: env.UPLOAD_ARTIFACTS == 'true'
-        # Not Test: it is installed (BUILD_TESTING=ON) for the load test, but it is for
+        # Not Test (nor Templates): it is installed (BUILD_TESTING=ON) for the load test, but it is for
         # developers, and is not uploaded.
         run: |
           mkdir -p Bundle
