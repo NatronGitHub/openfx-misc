@@ -3069,7 +3069,7 @@ CASES += [
          ("Blur", {"size": 4}),
          (CIMG + "CImgBlur", {"size": [4, 4], "boundary": "Nearest"}),
          input="ramp", channels="rgba", tolerance=2e-3),
-    # Quality: above a size that depends on the filter and on Quality, the
+    # Quality (#543): above a size that depends on the filter and Quality, the
     # image is reduced by an integer factor, blurred and enlarged (size 12
     # with Quality 4: by 3 with the gaussian); under it, Box, Triangle and
     # Quadratic are the continuous filter sampled at the pixels (size 5).
