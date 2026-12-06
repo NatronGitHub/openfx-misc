@@ -62,11 +62,15 @@ on:
 permissions:
   contents: read
 
-# A new run cancels a run of the same branch still in progress, so that two
-# runs of these jobs never compete for runners.
+# One run per branch at a time, so that two runs of these jobs never compete for runners. On a
+# branch other than master, a new run cancels the run in progress. On master (and on tags), it
+# waits for it instead: a manual run (e.g. only=windows-msvc) never cancels a scheduled weekly in
+# progress, whose packages it would lose. GitHub keeps one waiting run per group, and a newer one
+# replaces it: a second manual run would replace a scheduled weekly that waits behind a first one
+# (README.md: don't dispatch while a weekly is running or queued).
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' && !startsWith(github.ref, 'refs/tags/') }}
 
 env:
   # The osmesa-install release of the prebuilt MSVC OSMesa of windows_msvc's x64 OSMesa Shadertoy:
@@ -149,9 +153,9 @@ jobs:
   key:
     name: Build key
     needs: key_inputs
-    uses: NatronGitHub/Natron/.github/workflows/weekly_key.yml@242c0d6b6e29166df866e9816bc53448f127f445 # NATRON_CI
+    uses: NatronGitHub/Natron/.github/workflows/weekly_key.yml@e9e396d0ae98ff004a79a24b670f8969895f37fd # NATRON_CI
     with:
-      script_ref: 242c0d6b6e29166df866e9816bc53448f127f445 # NATRON_CI
+      script_ref: e9e396d0ae98ff004a79a24b670f8969895f37fd # NATRON_CI
       tag: natron_testing
       pattern: openfx-misc-master-windows-x86_64-msvc- openfx-misc-master-windows-arm64x-msvc-
       key_inputs: ${{ needs.key_inputs.outputs.lines }}
@@ -219,19 +223,15 @@ jobs:
       - name: Unload test
         # dlclose() really unloads each binary (CImg.ofx too, on macOS: #449)
         run: .github/tools/unloadtest.sh install-${{ matrix.config }}
+      # (the release build only: matrix.rendertest)
       - name: Render test (hostDemo)
         if: matrix.rendertest
-        # debug (-O0): the same limit as the smoke test (the release render test takes about 8 min)
-        timeout-minutes: ${{ matrix.config == 'debug' && 50 || 15 }}
-        run: |
-          [ "${{ matrix.config }}" != debug ] || export RENDERTEST_DEBUG=1
-          .github/tools/rendertest.sh install-${{ matrix.config }}
+        timeout-minutes: 15
+        run: .github/tools/rendertest.sh install-${{ matrix.config }}
       - name: Smoke test (hostDemo, all plug-ins)
         if: matrix.rendertest
         timeout-minutes: 15
-        run: |
-          [ "${{ matrix.config }}" != debug ] || export SMOKETEST_DEBUG=1
-          .github/tools/smoketest.sh install-${{ matrix.config }}
+        run: .github/tools/smoketest.sh install-${{ matrix.config }}
 
   # Rolling: apt-get on the ubuntu-24.04 image
   linux:
@@ -272,7 +272,8 @@ jobs:
             config: separate
             options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release -DOFX_PLUGIN_BUNDLES=SEPARATE
             # the plug-ins (identifier and version) of Misc, CImg and Shadertoy in a release build:
-            # no plug-in is lost in the split (update when a plug-in is added or removed)
+            # no plug-in is lost in the split. The sum of their minimums in smoketest.sh's BUNDLES
+            # (update both when a plug-in is added or removed).
             plugins: 243
     steps:
       - name: Checkout branch
@@ -750,9 +751,9 @@ jobs:
     if: needs.key_inputs.outputs.publish == 'true'
     permissions:
       contents: write # the natron_testing release and its assets
-    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@242c0d6b6e29166df866e9816bc53448f127f445 # NATRON_CI
+    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@e9e396d0ae98ff004a79a24b670f8969895f37fd # NATRON_CI
     with:
-      script_ref: 242c0d6b6e29166df866e9816bc53448f127f445 # NATRON_CI
+      script_ref: e9e396d0ae98ff004a79a24b670f8969895f37fd # NATRON_CI
       tag: natron_testing
       pattern: openfx-misc-master-windows-x86_64-msvc- openfx-misc-master-windows-arm64x-msvc-
       key_inputs: ${{ needs.key.outputs.inputs }}

@@ -133,10 +133,11 @@ export SMOKETEST_TOOLS
 
 # ---------------------------------------------------------------------------
 # The expected bundles: "name:minimum number of plug-ins (identifier and major version)"
-# (the counts of a release build; debug builds have more). A missing bundle, or one with
-# fewer plug-ins, fails the test (raise or lower the minimum when plug-ins are added or
-# removed). Other bundles (DebugProxy) are not required. SMOKETEST_BUNDLES replaces it.
-BUNDLES=(Misc:193 CImg:42 Shadertoy:1 Test:6)
+# (the counts of a release build, which its "bundles:" line below prints, the same on every CI
+# platform; debug builds have more). A missing bundle, or one with fewer plug-ins, fails the
+# test (raise or lower the minimum when plug-ins are added or removed). Other bundles
+# (DebugProxy) are not required. SMOKETEST_BUNDLES replaces it.
+BUNDLES=(Misc:193 CImg:49 Shadertoy:1 Test:6)
 # shellcheck disable=SC2206
 [ -z "$SMOKETEST_BUNDLES" ] || BUNDLES=($SMOKETEST_BUNDLES)
 if [ "${SMOKETEST_NO_TEST:-0}" = 1 ]; then
@@ -148,7 +149,7 @@ fi
 # one only with --ofx11; these prefixes, which can be combined, only work at the start of the
 # reason or description field of the SKIP, IDENTITY and XFAIL lists).
 # (a regex can't have "|": one entry per plug-in, each checked for staleness)
-parametric="needs parametric parameters, which hostDemo does not advertise (kOfxParamHostPropSupportsParametric: describeInContext throws kOfxStatErrMissingHostFeature)"
+parametric="needs the parametric parameter suite (OfxParametricParameterSuite), which hostDemo does not provide (HostSupport's OFX_SUPPORTS_PARAMETRIC needs a host implementation of it): describeInContext fails with kOfxStatErrUnsupported"
 SKIP=(
     "net.sf.openfx.ColorLookupPlugin|$parametric"
     "net.sf.openfx.HueCorrect|$parametric"
@@ -484,9 +485,12 @@ gl_ok=1
 if [ "$profile" = ofx11 ]; then
     gl_ok=0
     echo "note: hostDemo --ofx11 refuses --opengl-describe: the OPENGL plug-ins are skipped"
+# (the probes' output goes to files, not to a pipe: a hostDemo that survives its kill would keep a
+# pipe open, see lib.sh's run_with_watchdog)
 elif ( cd "$work" && OFX_PLUGIN_PATH=$(native_path "$work/path/none") && export OFX_PLUGIN_PATH &&
          timed "$HOSTDEMO" --no-std-paths --no-cache --quiet \
-         --opengl-describe -p smoketest.probe --describe probe.json 2>&1 ) | grep -q '^Error: .*opengl-describe'; then
+         --opengl-describe -p smoketest.probe --describe probe.json ) > "$work/glprobe.log" 2>&1
+     grep -q '^Error: .*opengl-describe' "$work/glprobe.log"; then
     gl_ok=0
     echo "note: $HOSTDEMO has no --opengl-describe (or no OpenGL render suite): the OPENGL plug-ins are skipped"
 fi
@@ -498,9 +502,9 @@ gpu_ok=0
 if [ "$gl_ok" = 1 ]; then
     # (under the render timeout: a stuck OpenGL initialization fails like a stuck render)
     probe_status=0
-    probe=$(cd "$work" && OFX_PLUGIN_PATH=$(native_path "$work/path/none") && export OFX_PLUGIN_PATH && timed "$HOSTDEMO" \
-                --no-std-paths --no-cache --quiet --gpu=opengl -p smoketest.probe 2>&1) || probe_status=$?
-    printf '%s\n' "$probe" > "$work/gpuprobe.log"
+    ( cd "$work" && OFX_PLUGIN_PATH=$(native_path "$work/path/none") && export OFX_PLUGIN_PATH && timed "$HOSTDEMO" \
+          --no-std-paths --no-cache --quiet --gpu=opengl -p smoketest.probe ) > "$work/gpuprobe.log" 2>&1 ||
+        probe_status=$?
     if [ "$probe_status" = 142 ]; then
         echo "note: the --gpu=opengl probe of $HOSTDEMO timed out: the OPENGL plug-ins are not rendered with OpenGL"
         echo "  | timeout: killed after ${SMOKETEST_TIMEOUT}s"
@@ -521,7 +525,8 @@ fi
 # older hostDemo only has filter and general, and the generator contexts are not rendered (a
 # generator-only plug-in then fails with "no render").
 gen_ok=0
-if ( timed "$HOSTDEMO" -h 2>&1 || true ) | grep -q 'filter|general|generator'; then
+( timed "$HOSTDEMO" -h ) > "$work/usage.log" 2>&1 || true
+if grep -q 'filter|general|generator' "$work/usage.log"; then
     gen_ok=1
 else
     echo "note: $HOSTDEMO has no -c generator: the generator contexts are not rendered"
