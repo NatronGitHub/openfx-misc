@@ -261,6 +261,9 @@ request runs the full suites.
 - `.github/tools/tests/regression/crc-compare-test.sh`: tests `crc-compare.sh`
   offline, on hand-made kept renders (a stub `rendertest.sh`), including two
   renders with the same label.
+- `.github/tools/tests/regression/watchdog-test.sh`: tests the Windows time
+  limit of `lib.sh` (`run_with_watchdog`, `kill_tree`) on Linux or macOS, with
+  stub `ps` and `taskkill` (bash 5.1 or later).
 
 The test suites are moving to the `functional/` and `regression/` layout of
 the [Tests](https://natron.readthedocs.io/en/rb-2.6/maintainers/guidelines.html#tests)

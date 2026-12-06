@@ -558,7 +558,10 @@ hostdemo() {
 # Does hostDemo have the generator context (-c generator, openfx#484)? Its usage says so. Without
 # it, the renders in the generator context are skipped.
 gen_ok=0
-if ( run_with_timeout "$RENDERTEST_TIMEOUT" "$HOSTDEMO" -h 2>&1 || true ) | grep -q 'filter|general|generator'; then
+# (to a file, not to a pipe: a hostDemo that survives its kill would keep a pipe open, see lib.sh's
+# run_with_watchdog)
+( run_with_timeout "$RENDERTEST_TIMEOUT" "$HOSTDEMO" -h ) > usage.log 2>&1 || true
+if grep -q 'filter|general|generator' usage.log; then
     gen_ok=1
 else
     echo "note: hostDemo has no -c generator: the renders in the generator context are skipped"
@@ -574,7 +577,8 @@ gpu_ok=0
 if gpu_probe_ok gpuprobe.log; then
     gpu_ok=1
     echo "hostDemo renders with OpenGL (--gpu=opengl)"
-    ( run_with_timeout "$RENDERTEST_TIMEOUT" "$HOSTDEMO" --gpu-renderers ) 2> /dev/null | sed 's/^/  /' || true
+    ( run_with_timeout "$RENDERTEST_TIMEOUT" "$HOSTDEMO" --gpu-renderers ) > renderers.log 2> /dev/null || true
+    sed 's/^/  /' renderers.log
 else
     echo "note: hostDemo does not render with OpenGL here (--gpu=opengl): its renders are skipped"
     gpu_probe_why gpuprobe.log | sed 's/^/  | /'

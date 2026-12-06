@@ -485,9 +485,12 @@ gl_ok=1
 if [ "$profile" = ofx11 ]; then
     gl_ok=0
     echo "note: hostDemo --ofx11 refuses --opengl-describe: the OPENGL plug-ins are skipped"
+# (the probes' output goes to files, not to a pipe: a hostDemo that survives its kill would keep a
+# pipe open, see lib.sh's run_with_watchdog)
 elif ( cd "$work" && OFX_PLUGIN_PATH=$(native_path "$work/path/none") && export OFX_PLUGIN_PATH &&
          timed "$HOSTDEMO" --no-std-paths --no-cache --quiet \
-         --opengl-describe -p smoketest.probe --describe probe.json 2>&1 ) | grep -q '^Error: .*opengl-describe'; then
+         --opengl-describe -p smoketest.probe --describe probe.json ) > "$work/glprobe.log" 2>&1
+     grep -q '^Error: .*opengl-describe' "$work/glprobe.log"; then
     gl_ok=0
     echo "note: $HOSTDEMO has no --opengl-describe (or no OpenGL render suite): the OPENGL plug-ins are skipped"
 fi
@@ -499,9 +502,9 @@ gpu_ok=0
 if [ "$gl_ok" = 1 ]; then
     # (under the render timeout: a stuck OpenGL initialization fails like a stuck render)
     probe_status=0
-    probe=$(cd "$work" && OFX_PLUGIN_PATH=$(native_path "$work/path/none") && export OFX_PLUGIN_PATH && timed "$HOSTDEMO" \
-                --no-std-paths --no-cache --quiet --gpu=opengl -p smoketest.probe 2>&1) || probe_status=$?
-    printf '%s\n' "$probe" > "$work/gpuprobe.log"
+    ( cd "$work" && OFX_PLUGIN_PATH=$(native_path "$work/path/none") && export OFX_PLUGIN_PATH && timed "$HOSTDEMO" \
+          --no-std-paths --no-cache --quiet --gpu=opengl -p smoketest.probe ) > "$work/gpuprobe.log" 2>&1 ||
+        probe_status=$?
     if [ "$probe_status" = 142 ]; then
         echo "note: the --gpu=opengl probe of $HOSTDEMO timed out: the OPENGL plug-ins are not rendered with OpenGL"
         echo "  | timeout: killed after ${SMOKETEST_TIMEOUT}s"
@@ -522,7 +525,8 @@ fi
 # older hostDemo only has filter and general, and the generator contexts are not rendered (a
 # generator-only plug-in then fails with "no render").
 gen_ok=0
-if ( timed "$HOSTDEMO" -h 2>&1 || true ) | grep -q 'filter|general|generator'; then
+( timed "$HOSTDEMO" -h ) > "$work/usage.log" 2>&1 || true
+if grep -q 'filter|general|generator' "$work/usage.log"; then
     gen_ok=1
 else
     echo "note: $HOSTDEMO has no -c generator: the generator contexts are not rendered"

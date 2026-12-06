@@ -46,10 +46,17 @@ run_with_timeout() {
 }
 
 # run_with_watchdog SECONDS COMMAND [ARG...]: run COMMAND, and return its exit status; after
-# SECONDS, kill it with its child processes (kill_tree) and return 142. No polling: bash waits
-# for COMMAND or a "sleep SECONDS", whichever ends first (wait -n -p: bash 5.1, as MSYS2's and
-# Git for Windows'; an older bash runs COMMAND without a time limit). SECONDS is read as perl's
-# alarm reads it (run_with_timeout elsewhere): 0 or a non-number means no time limit.
+# SECONDS, kill it with its child processes (kill_tree) and return 142 (the callers report the
+# timeout: they know the time limit and where the log is). No polling while it runs: bash waits
+# for COMMAND or a "sleep SECONDS", whichever ends first (wait -n -p: bash 5.1, as MSYS2's and Git
+# for Windows'; an older bash runs COMMAND without a time limit). After the kill, it waits at most
+# about _lib_kill_wait seconds (10) for COMMAND to end, then returns 142 anyway, with a message (on
+# Windows, each "sleep 0.1" of that wait costs a fork: 13 to 20 s in all). So a process that could
+# not be killed does not block this function. It still blocks a caller that reads COMMAND's output
+# through a pipe or $(...), which waits for the end of the output (the process keeps the pipe
+# open): send that output to a file instead, as smoketest.sh and rendertest.sh do.
+# SECONDS is read as perl's alarm reads it (run_with_timeout elsewhere): 0 or a non-number means
+# no time limit.
 run_with_watchdog() {
     local secs=$1 pid wpid first status
     shift
@@ -78,23 +85,46 @@ run_with_watchdog() {
         return "$status"
     fi
     kill_tree "$pid"
-    wait "$pid" 2> /dev/null || true
+    local n=0
+    while kill -0 "$pid" 2> /dev/null && [ $n -lt $(( ${_lib_kill_wait:-10} * 10 )) ]; do
+        sleep 0.1
+        n=$((n + 1))
+    done
+    if kill -0 "$pid" 2> /dev/null; then
+        echo "run_with_watchdog: $1 (pid $pid) did not end ${_lib_kill_wait:-10}s after the kill: not waited for" >&2
+    else
+        wait "$pid" 2> /dev/null || true
+    fi
     return 142
 }
 
 # kill_tree PID: kill the process PID (a child of this shell). On Windows, with its child
 # processes, by taskkill /F /T (TerminateProcess) on its Windows process ID: a native program
-# ignores the signals that MSYS2 emulates. Elsewhere, only PID, with SIGKILL (not its children:
-# run_with_timeout uses perl's alarm there, and this is only its Windows fallback).
+# ignores the signals that MSYS2 emulates. The Windows process ID is read from /proc/PID/winpid
+# and from ps (MSYS2's and Git for Windows': [status] PID PPID PGID WINPID ...), which also gives
+# the MSYS2 children of PID (e.g. a shell between PID and the native program), killed the same
+# way; a failed lookup is reported on stderr. Elsewhere, only PID, with SIGKILL (not its
+# children: run_with_timeout uses perl's alarm there, and this is only its Windows fallback).
 kill_tree() {
-    local winpid
+    local winpids w
     case "$_lib_uname" in
         *_NT-*)
-            winpid=$(cat "/proc/$1/winpid" 2> /dev/null) &&
-                MSYS2_ARG_CONV_EXCL='*' taskkill /F /T /PID "$winpid" > /dev/null 2>&1
-            kill -KILL "$1" 2> /dev/null
+            # (|| true: a failing ps must not leave a caller with errexit before taskkill. awk, not
+            # sort, removes the duplicates: Windows has its own sort.exe, maybe first in PATH)
+            winpids=$( { cat "/proc/$1/winpid" 2> /dev/null
+                         ps 2> /dev/null | awk -v p="$1" '
+                             $1 !~ /^[0-9]+$/ { $1 = ""; $0 = $0 }  # a status letter (I, S, O...)
+                             $1 == p || $2 == p { print $4 }'; } |
+                           awk 'NF && !seen[$1]++') || true
+            if [ -z "$winpids" ]; then
+                echo "kill_tree: no Windows process ID for pid $1 (/proc/$1/winpid, ps)" >&2
+            fi
+            for w in $winpids; do
+                MSYS2_ARG_CONV_EXCL='*' taskkill /F /T /PID "$w" > /dev/null 2>&1 || true
+            done
+            kill -KILL "$1" 2> /dev/null || true
             ;;
-        *) kill -KILL "$1" 2> /dev/null ;;
+        *) kill -KILL "$1" 2> /dev/null || true ;;
     esac
     return 0
 }
