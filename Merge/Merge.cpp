@@ -180,6 +180,8 @@ enum MergePluginEnum
 //      was 0); soft-light is 2AB+BB(1-AB) (it was the W3C formula; two opaque inputs give an alpha of 2);
 //      screen, exclusion, hard-light, overlay, geometric, color-dodge and color-burn change outside [0, 1].
 //      Versions 1 and 2 render as before.
+// 1.1, 2.1 and 3.0: an Operation value that is not an option (a corrupt project) fails the render with an
+//      error (#506)
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1

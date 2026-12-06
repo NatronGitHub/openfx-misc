@@ -1317,7 +1317,7 @@ vanvliet(CImg<T>& img,
 struct CImgBlurParams
 {
     double sizex, sizey; // sizex takes PixelAspectRatio into account
-    double par;
+    double par; // the source pixel aspect ratio, 1 if not connected (Coords::parOrOne)
     double erodeSize;
     double erodeSizeX, erodeSizeY; // ErodeBlur version 5: the signed sizes (x not divided by the PAR)
     int erodeQuality; // ErodeBlur version 5
@@ -2398,9 +2398,8 @@ public:
         if (_blurPlugin == eBlurPluginEdgeDetect) {
             // EdgeDetect applies an erosion/dilation and non-maxima suppression after edge detection
             // (orderX = orderY = 1, so we did not return early above)
-            const double par = params.par;
             const int nms = params.edgeDetectNMS ? 1 : 0;
-            const int erodeX = (int)std::floor(std::abs(params.erodeSize) / par * renderScale.x) + nms;
+            const int erodeX = (int)std::floor(std::abs(params.erodeSize) / params.par * renderScale.x) + nms;
             const int erodeY = (int)std::floor(std::abs(params.erodeSize) * renderScale.y) + nms;
             cimgPadRect(*roi, erodeX, erodeY, roi);
         }
@@ -2894,9 +2893,7 @@ public:
     static ErodeBlurGeometry erodeGeometry(const CImgBlurParams& params,
                                            const OfxPointD& renderScale)
     {
-        const double par = params.par;
-
-        return erodeBlurGeometry(params.erodeSizeX * renderScale.x / par, params.erodeSizeY * renderScale.y);
+        return erodeBlurGeometry(params.erodeSizeX * renderScale.x / params.par, params.erodeSizeY * renderScale.y);
     }
 
     // ErodeBlur version 5: the margin, in pixels, that the blur of size s with the Quality of params reads
@@ -3400,16 +3397,14 @@ public:
 
         if ( abort() ) { return; }
 
-        // par is 0 if the source is not connected
-        const double par = params.par;
         if ( params.erodeSize > 0 ) {
-            cimg.erode( (unsigned int)std::floor((std::max)(0., params.erodeSize / par) * args.renderScale.x) * 2 + 1,
+            cimg.erode( (unsigned int)std::floor((std::max)(0., params.erodeSize / params.par) * args.renderScale.x) * 2 + 1,
                        (unsigned int)std::floor((std::max)(0., params.erodeSize) * args.renderScale.y) * 2 + 1 );
         }
         if ( abort() ) { return; }
 
         if ( params.erodeSize < 0 ) {
-            cimg.dilate( (unsigned int)std::floor((std::max)(0., -params.erodeSize / par) * args.renderScale.x) * 2 + 1,
+            cimg.dilate( (unsigned int)std::floor((std::max)(0., -params.erodeSize / params.par) * args.renderScale.x) * 2 + 1,
                         (unsigned int)std::floor((std::max)(0., -params.erodeSize) * args.renderScale.y) * 2 + 1 );
         }
         if (params.edgeDetectNMS) {
