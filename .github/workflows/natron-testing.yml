@@ -53,12 +53,16 @@ on:
 permissions:
   contents: read
 
-# one publication at a time per source workflow, in order (a pending run is replaced by a newer
+# One publication at a time per source workflow, in order, never cancelled (GitHub keeps one waiting
+# run per group, and a newer one replaces it, so a waiting publication is only replaced by a newer
 # one of the same source): ci.yml and nightly.yml publish different assets, so a ci.yml run never
-# cancels a pending nightly.yml publication, nor the reverse. Manual runs have their own group.
+# replaces a waiting nightly.yml publication, nor the reverse. Manual runs have their own group:
+# a manual run (the assets of both workflows) may publish an asset at the same time as an automatic
+# one, and publish-natron-testing.sh then keeps the temporary upload of the publication in progress
+# instead of deleting it as a leftover.
 # The group is evaluated before the job's condition: it also names the repository of the run, so
 # that a fork's run (e.g. a pull request from a fork's master, which the job then skips) never
-# cancels a pending publication of this repository's.
+# replaces a waiting publication of this repository's.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.workflow_run.head_repository.full_name || github.repository }}-${{ github.event.workflow_run.path || 'manual' }}
   cancel-in-progress: false

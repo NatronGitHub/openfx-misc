@@ -196,6 +196,10 @@ gh workflow run nightly.yml -R NatronGitHub/openfx-misc --ref master -f only=win
 gh workflow run natron-testing.yml -R NatronGitHub/openfx-misc --ref master [-f run_id=<ci.yml or nightly.yml run>]
 ```
 
+Don't dispatch nightly.yml while a weekly run is running or queued (the scheduled one starts on
+Saturdays at 03:17 UTC): a new run on master waits for the one in progress, and it replaces a run
+that is already waiting.
+
 License
 -------
 
