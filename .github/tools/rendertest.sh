@@ -57,7 +57,8 @@
 #   has values outside [lo, hi] at the first time (range=lo,hi, normalized like mean=),
 #   does not have the expected output bounds at the first time (bounds=x1,y1,x2,y2: the rendered
 #   pixels, the render window clipped to the RoD),
-#   takes more than N seconds (maxsec=N: the whole hostDemo run),
+#   takes more than N seconds (maxsec=N: the whole hostDemo run; not checked in a debug build,
+#   which only has the RENDERTEST_TIMEOUT kill),
 #   does not have the expected maximum value (max=r,g,b,a, as mean=), e.g. the peak
 #   of a blurred impulse, which gives the blur size, has values outside [lo, hi]
 #   (range=lo,hi), or
@@ -1389,9 +1390,11 @@ tests=(
     "CornerPin collinear to points|net.sf.openfx.CornerPinPlugin|filter|float|mean=0,0,0,0+range=0,0||-i Source=solid:0.25,0.5,0.75,1 to1=100,100 to2=200,100 to3=300,100 to4=400,100 --frames 0"
     "DirBlur prefilter tile|net.sf.openfx.DirBlur|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=20 downscaleFiltering=Exact --frames 0 --window 280,220,420,330"
     "Transform prefilter motion blur tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 -s scale@0=0.3,0.3 -s scale@1=0.2,0.2 -s rotate@0=0 -s rotate@1=10 motionBlur=1 downscaleFiltering=Exact --frames 0 --window 280,220,420,330"
-    # Feline over many transforms (its RoI grows by its reach for each): DirBlur and motion blur, in tiles
-    "DirBlur feline tile|net.sf.openfx.DirBlur|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=20 downscaleFiltering=Feline --frames 0 --window 280,220,420,330"
-    "Transform feline motion blur tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 -s scale@0=0.3,0.3 -s scale@1=0.2,0.2 -s rotate@0=0 -s rotate@1=10 motionBlur=1 downscaleFiltering=Feline --frames 0 --window 280,220,420,330"
+    # Feline over many transforms (its RoI grows by its reach for each): DirBlur and motion blur, in
+    # tiles. Motion Blur 0.25: 13 samples per pixel instead of up to 40 (the RoI is the same; 2 to 3
+    # times faster, mostly in the full render that the tile is compared with)
+    "DirBlur feline tile|net.sf.openfx.DirBlur|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=20 motionBlur=0.25 downscaleFiltering=Feline --frames 0 --window 280,220,420,330"
+    "Transform feline motion blur tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 -s scale@0=0.3,0.3 -s scale@1=0.2,0.2 -s rotate@0=0 -s rotate@1=10 motionBlur=0.25 downscaleFiltering=Feline --frames 0 --window 280,220,420,330"
     "Transform Lanczos6 edge tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:5 translate=3,2.5 rotate=10 filter=Lanczos6 --frames 0 --window 0,0,120,90"
     # Downscale Filtering Exact, Lanczos6, tiles against the full render
     # (https://github.com/NatronGitHub/openfx-supportext/issues/281): the source RoI of each tile comes
@@ -2054,9 +2057,12 @@ tests=(
     # finite: the average of the solid source, with the Box and the Cubic filters
     "IDistort blur huge|net.sf.openfx.IDistort|general|float|mean=0.5,0.5,0.5,1||-i Source=solid:0.5,0.5,0.5,1 -i UV=solid:0,0,1,1e-30 -i Mask=none channelBlur=2 unpremultUV=1 blurScale=1e30 filter=1 --frames 0 --window 300,300,302,302"
     "IDistort blur huge cubic|net.sf.openfx.IDistort|general|float|mean=0.5,0.5,0.5,1||-i Source=solid:0.5,0.5,0.5,1 -i UV=solid:0,0,1,1e-30 -i Mask=none channelBlur=2 unpremultUV=1 blurScale=1e30 --frames 0 --window 300,300,302,302"
-    # the full frame with that blur: the taps per pixel are bounded (at most 64 x 64, or O(1) for Box)
-    "IDistort blur huge full frame|net.sf.openfx.IDistort|general|float|maxsec=120+mean=0.5,0.5,0.5,1||-i Source=solid:0.5,0.5,0.5,1 -i UV=solid:0,0,1,1e-30 -i Mask=none channelBlur=2 unpremultUV=1 blurScale=1e30 --frames 0"
-    "IDistort blur huge box full frame|net.sf.openfx.IDistort|general|float|maxsec=120+mean=0.5,0.5,0.5,1||-i Source=solid:0.5,0.5,0.5,1 -i UV=solid:0,0,1,1e-30 -i Mask=none channelBlur=2 unpremultUV=1 blurScale=1e30 filter=1 --frames 0"
+    # a full-width band of 64 rows with that blur: the taps per pixel are bounded (at most 64 x 64,
+    # or O(1) for Box). The Cubic band renders in about 5 s in a release build (the full frame, 9
+    # times the rows, took 32 s, and 4.5 minutes in a debug build): maxsec=20 keeps the 4x margin of
+    # the full frame's 120 s, for slower runners, and fails if the taps per pixel grow 4 times.
+    "IDistort blur huge band|net.sf.openfx.IDistort|general|float|maxsec=20+mean=0.5,0.5,0.5,1||-i Source=solid:0.5,0.5,0.5,1 -i UV=solid:0,0,1,1e-30 -i Mask=none channelBlur=2 unpremultUV=1 blurScale=1e30 --frames 0 --window 0,256,720,320"
+    "IDistort blur huge box band|net.sf.openfx.IDistort|general|float|maxsec=20+mean=0.5,0.5,0.5,1||-i Source=solid:0.5,0.5,0.5,1 -i UV=solid:0,0,1,1e-30 -i Mask=none channelBlur=2 unpremultUV=1 blurScale=1e30 filter=1 --frames 0 --window 0,256,720,320"
     # Box with a blur, Black Outside off (the default): the sampled area far outside the image (U = -1000)
     # repeats the edge pixels (a solid 0.5), it is not black
     "IDistort blur box outside|net.sf.openfx.IDistort|general|float|mean=0.5,0.5,0.5,1||-i Source=solid:0.5,0.5,0.5,1 -i UV=solid:-1000,0,4,1 -i Mask=none channelBlur=2 filter=1 black_outside=0 --frames 0 --window 300,300,302,302"
@@ -2618,6 +2624,16 @@ for t in "${tests[@]}"; do
     fi
     [ "$depths" != '*' ] || depths="byte short float"
     case "$bug" in debug:*) [ $debug = 1 ] && bug=${bug#debug:} || bug= ;; esac
+    # debug builds (-O0) render up to 9 times slower: no time limit (maxsec=), only the
+    # RENDERTEST_TIMEOUT kill of the hostDemo run
+    if [ "$debug" = 1 ]; then
+        IFS=+ read -r -a parts <<< "$expect"
+        kept=()
+        for x in "${parts[@]}"; do
+            case "$x" in maxsec=*) ;; *) kept+=("$x") ;; esac
+        done
+        expect=$(IFS=+; echo "${kept[*]}")
+    fi
     expected_error=0
     case "$bug" in error:*) expected_error=1 bug=${bug#error:} ;; esac
     bugmsg=
