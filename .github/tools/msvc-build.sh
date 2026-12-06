@@ -1,10 +1,10 @@
 #!/bin/bash
 # Windows MSVC build of the downloadable bundles (release.yml, nightly.yml, ci.yml): Misc, CImg,
-# Shadertoy (OpenGL only, USE_OSMESA=OFF: osmesa-install's OSMesa and LLVM are MinGW libraries, so
-# the OSMesa Shadertoy is built with MSYS2 UCRT64, release.yml) and the standalone
+# Shadertoy (OpenGL only, USE_OSMESA=OFF) and the standalone
 # net.sf.openfx.DenoiseSharpen.ofx.bundle and net.sf.openfx.NoOpPlugin.ofx.bundle, with CMake and
-# Ninja, then a check of each binary.
-#   .github/tools/msvc-build.sh [--no-standalone] [--hostdemo EXPAT_PREFIX] x64|arm64x [OUTDIR]
+# Ninja, and optionally the OSMesa Shadertoy (--osmesa), then a check of each binary.
+#   .github/tools/msvc-build.sh [--no-standalone] [--hostdemo EXPAT_PREFIX] [--osmesa OSMESA_DIR]
+#       x64|arm64x [OUTDIR]
 # Run from the top of the source tree, in Git for Windows' bash (its sh patches CImg.h), in an
 # MSVC environment (cl, link and dumpbin in the PATH, e.g. ilammy/msvc-dev-cmd): x64 for x64,
 # the ARM64 tools (amd64_arm64 cross, or arm64 native) for arm64x.
@@ -22,6 +22,12 @@
 # expat install, e.g. vcpkg's installed/x64-windows: include/expat.h, lib/libexpat.lib and
 # bin/libexpat.dll; HostSupport needs expat) next to it, and the x64 MSVC runtime DLLs that they import
 # (vcpkg's expat DLL is /MD), from VCToolsRedistDir.
+# --osmesa OSMESA_DIR (x64 only): also build Shadertoy alone with OSMesa (CPU rendering when the
+# host has no OpenGL render), into OUTDIR/install-shadertoy-osmesa/OFX/Plugins, its .pdb into
+# OUTDIR/symbols/Shadertoy-OSMesa/Win64, with the osmesa-install windows-msvc-mt-x86_64 archive
+# (/MT, as the bundles) unpacked in OSMESA_DIR by fetch-osmesa.sh (osmesa/: OSMesa and its CMake
+# config, find_package(OSMesa CONFIG); licenses/: installed into the bundle). There is no MSVC
+# OSMesa for ARM64, so the arm64x bundles have no OSMesa Shadertoy.
 # OUTDIR defaults to msvc-<arch>. Its build directories are removed first: every run is a clean
 # build (an Arm64EC build must not reuse a CMake cache, or the linker inputs, of an older one).
 # Static CRT (CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded, /MT): no vcruntime/msvcp DLL to ship; the
@@ -32,12 +38,13 @@
 # which crashes when the OpenMP worker threads are still alive).
 set -eo pipefail
 
-usage="Usage: $0 [--no-standalone] [--hostdemo EXPAT_PREFIX] x64|arm64x [OUTDIR]"
-standalone=1 expat=
+usage="Usage: $0 [--no-standalone] [--hostdemo EXPAT_PREFIX] [--osmesa OSMESA_DIR] x64|arm64x [OUTDIR]"
+standalone=1 expat='' osmesa=''
 while [ $# -gt 0 ]; do
     case "$1" in
         --no-standalone) standalone= ;;
         --hostdemo) [ $# -ge 2 ] || { echo "$usage"; exit 2; }; expat=$2; shift ;;
+        --osmesa) [ $# -ge 2 ] || { echo "$usage"; exit 2; }; osmesa=$2; shift ;;
         *) break ;;
     esac
     shift
@@ -51,6 +58,11 @@ esac
 if [ -n "$expat" ] && [ "$arch" != x64 ]; then
     echo "--hostdemo: x64 only"
     exit 2
+fi
+if [ -n "$osmesa" ]; then
+    [ "$arch" = x64 ] || { echo "--osmesa: x64 only (osmesa-install has no MSVC ARM64 OSMesa)"; exit 2; }
+    [ -f "$osmesa/osmesa/lib/cmake/OSMesa/OSMesaConfig.cmake" ] || { echo "--osmesa: $osmesa/osmesa/lib/cmake/OSMesa/OSMesaConfig.cmake not found (an osmesa-install windows-msvc-* archive, fetch-osmesa.sh)"; exit 2; }
+    osmesa=$(cd "$osmesa" && pwd)
 fi
 command -v cl > /dev/null && command -v dumpbin > /dev/null || { echo "cl or dumpbin not found: run in an MSVC environment"; exit 1; }
 mkdir -p "$out"
@@ -89,7 +101,7 @@ build() {
 }
 
 rm -rf "$out/build" "$out/build-arm64" "$out/build-arm64x" "$out/install" "$out/install-denoisesharpen" "$out/install-noop" "$out/symbols" \
-    "$out/build-hostdemo" "$out/hostdemo"
+    "$out/build-hostdemo" "$out/hostdemo" "$out/build-shadertoy-osmesa" "$out/install-shadertoy-osmesa"
 mkdir -p "$out/install-denoisesharpen" "$out/install-noop" # (empty with --no-standalone)
 if [ "$arch" = x64 ]; then
     build "$out/build" "$out/install" Win64
@@ -107,6 +119,22 @@ else
             cp -R "$b/Contents/Win-arm64" "$out/$i/OFX/Plugins/$(basename "$b")/Contents/"
         done
     done
+fi
+
+if [ -n "$osmesa" ]; then
+    # Shadertoy alone, with OSMesa: its CMake config (OSMESA_PATH) and the /MT CRT of the options,
+    # which CMake checks against the archive's (OSMesa_MSVC_RUNTIME_LIBRARY)
+    b=$out/build-shadertoy-osmesa start=$SECONDS
+    echo "::group::$b"
+    cmake -S . -B "$b" "${options[@]}" -DBUILD_MISC=OFF -DBUILD_CIMG_PLUGINS=OFF -DOFXMISC_STANDALONE_BUNDLES= \
+        -DUSE_OSMESA=ON -DOSMESA_PATH="$(w "$osmesa/osmesa")" -DOSMESA_LICENSES_DIR="$(w "$osmesa/licenses")"
+    tr -d '\r' < "$b/CMakeCache.txt" | grep -x 'USE_OSMESA:BOOL=ON' > /dev/null || { echo "ERROR: $b: USE_OSMESA is not ON"; exit 1; }
+    cmake --build "$b"
+    cmake --install "$b" --prefix "$(w "$out/install-shadertoy-osmesa")" --component Shadertoy
+    mkdir -p "$out/symbols/Shadertoy-OSMesa/Win64"
+    find "$b" -name '*.pdb' -not -path '*/CMakeFiles/*' -exec cp {} "$out/symbols/Shadertoy-OSMesa/Win64/" \;
+    echo "::endgroup::"
+    echo "$b: built in $(( (SECONDS - start) / 60 )) min $(( (SECONDS - start) % 60 )) s"
 fi
 
 if [ -n "$expat" ]; then
@@ -154,12 +182,14 @@ while IFS= read -r f; do
         echo "ERROR: $f imports the MSVC runtime DLLs above (it must be built with /MT)"
         status=1
     fi
-done < <(find "$out/install" "$out/install-denoisesharpen" "$out/install-noop" -path '*.ofx.bundle/Contents/Win*/*.ofx' | sort)
-# x64: 5 (Misc, CImg, Shadertoy, DenoiseSharpen, NoOp; 3 with --no-standalone); arm64x: twice as
-# many (Win-arm64ec and Win-arm64 of each)
+done < <(find "$out/install" "$out/install-denoisesharpen" "$out/install-noop" ${osmesa:+"$out/install-shadertoy-osmesa"} \
+             -path '*.ofx.bundle/Contents/Win*/*.ofx' | sort)
+# x64: 5 (Misc, CImg, Shadertoy, DenoiseSharpen, NoOp; 3 with --no-standalone), plus the OSMesa
+# Shadertoy with --osmesa; arm64x: twice as many (Win-arm64ec and Win-arm64 of each)
 expected=5
 [ -n "$standalone" ] || expected=3
 [ "$arch" = x64 ] || expected=$((expected * 2))
+[ -z "$osmesa" ] || expected=$((expected + 1))
 if [ "$n" != "$expected" ]; then
     echo "ERROR: $n binaries, expected $expected"
     status=1
@@ -171,5 +201,6 @@ if [ "$npdb" != "$n" ]; then
     echo "ERROR: $npdb .pdb files for $n binaries"
     status=1
 fi
-find "$out/install" "$out/install-denoisesharpen" "$out/install-noop" -maxdepth 5 -path '*.ofx.bundle/Contents/*' -type d -name 'Win*' | sed "s|^$out/||" | sort
+find "$out/install" "$out/install-denoisesharpen" "$out/install-noop" ${osmesa:+"$out/install-shadertoy-osmesa"} \
+    -maxdepth 5 -path '*.ofx.bundle/Contents/*' -type d -name 'Win*' | sed "s|^$out/||" | sort
 exit $status

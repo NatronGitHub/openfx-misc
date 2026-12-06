@@ -6,7 +6,7 @@
 #   openfx-misc-Shadertoy-OpenGL-<VERSION>-<PLATFORM>  Shadertoy alone, OpenGL only
 #   openfx-misc-Shadertoy-OSMesa-<VERSION>-<PLATFORM>  Shadertoy alone, OpenGL + OSMesa (CPU
 #                                                      rendering): the Shadertoy of the full set
-#                                                      (Windows: --shadertoy-osmesa-only, below)
+#                                                      (Windows: x64 only)
 #   openfx-misc-DenoiseSharpen-<VERSION>-<PLATFORM>    DenoiseSharpen alone
 #   openfx-misc-NoOp-<VERSION>-<PLATFORM>              NoOp alone (its Host Info button shows what
 #                                                      the host supports)
@@ -26,8 +26,6 @@
 #   .github/tools/package-release.sh --platform PLATFORM --out DIR \
 #       --full DIR --shadertoy-gl DIR [--shadertoy-osmesa DIR] --denoisesharpen DIR --noop DIR \
 #       [--licenses DIR]
-#   .github/tools/package-release.sh --platform PLATFORM --out DIR --shadertoy-osmesa-only DIR \
-#       [--licenses DIR]
 #   .github/tools/package-release.sh --natron-testing --platform PLATFORM --out DIR --full DIR \
 #       --shadertoy-gl DIR [--licenses DIR]
 # --natron-testing: instead of the downloads, the testing bundles of Natron's CI (ci.yml and
@@ -35,11 +33,6 @@
 #   OpenGL-only Shadertoy at its root, since Natron unzips the archive into its plug-in directory,
 #   and openfx-misc-testing/ (README.txt, LICENSE.txt, and LICENSES/, as in a download). Not an
 #   archive: the artifact upload zips it.
-# --shadertoy-osmesa-only DIR: only the OSMesa Shadertoy download, with DIR's Shadertoy. For
-#   Windows, whose other downloads are built with MSVC (windows-*-msvc: Shadertoy OpenGL only, since
-#   the prebuilt OSMesa and LLVM are MinGW libraries), and the OSMesa Shadertoy with MSYS2 UCRT64
-#   (windows-x86_64-ucrt64). Its README.txt says that it replaces the full set's
-#   Shadertoy.ofx.bundle (the same plug-in), as the README.txt of the x64 MSVC downloads does.
 # --licenses DIR: license files of code linked into every bundle of this platform, copied into
 #   every archive's LICENSES/ (Windows: the MinGW-w64 runtime and winpthreads that -static links;
 #   required for windows-*, except windows-*-msvc: MSVC builds, whose static runtime (/MT) needs
@@ -53,7 +46,8 @@
 #   is not made.
 # PLATFORM: linux-x86_64, windows-x86_64, macos-universal... (linux-*, windows-*, macos-*);
 #   windows-*-msvc (e.g. windows-x86_64-msvc, windows-arm64x-msvc): built with MSVC (release.yml,
-#   nightly.yml), never with --shadertoy-osmesa.
+#   nightly.yml); --shadertoy-osmesa only for windows-x86_64-msvc (osmesa-install has no MSVC
+#   OSMesa for ARM64).
 set -eo pipefail
 . "$(dirname "$0")/lib.sh"
 
@@ -62,7 +56,7 @@ usage() {
     exit 2
 }
 
-platform='' out='' full='' stgl='' stmesa='' stonly='' ds='' noop='' extra='' msvc='' testing=''
+platform='' out='' full='' stgl='' stmesa='' ds='' noop='' extra='' msvc='' testing=''
 while [ $# -gt 0 ]; do
     case "$1" in
         --platform) platform=$2; shift 2 ;;
@@ -70,7 +64,6 @@ while [ $# -gt 0 ]; do
         --full) full=$2; shift 2 ;;
         --shadertoy-gl) stgl=$2; shift 2 ;;
         --shadertoy-osmesa) stmesa=$2; shift 2 ;;
-        --shadertoy-osmesa-only) stonly=1; stmesa=$2; shift 2 ;;
         --denoisesharpen) ds=$2; shift 2 ;;
         --noop) noop=$2; shift 2 ;;
         --licenses) extra=$2; shift 2 ;;
@@ -86,9 +79,7 @@ else
     version=$(date -u +%Y%m%d)-${commit:0:7}
 fi
 [ -n "$platform" ] && [ -n "$out" ] || usage
-if [ -n "$stonly" ]; then
-    [ -n "$stmesa" ] && [ -z "$testing" ] && [ -z "$full" ] && [ -z "$stgl" ] && [ -z "$ds" ] && [ -z "$noop" ] || usage
-elif [ -n "$testing" ]; then
+if [ -n "$testing" ]; then
     [ -n "$full" ] && [ -n "$stgl" ] || usage
     [ -z "$stmesa" ] && [ -z "$ds" ] && [ -z "$noop" ] || usage
     if [ -e "$out" ]; then
@@ -117,7 +108,8 @@ case "$platform" in
         case "$platform" in
             *-msvc)
                 msvc=1
-                [ -z "$stmesa" ] || { echo "ERROR: $platform has no OSMesa Shadertoy (MSVC: it is built with MSYS2 UCRT64, --shadertoy-osmesa-only)"; exit 1; }
+                [ -z "$stmesa" ] || [ "$platform" = windows-x86_64-msvc ] ||
+                    { echo "ERROR: $platform has no OSMesa Shadertoy (osmesa-install has no MSVC OSMesa for ARM64)"; exit 1; }
                 ;;
             # -static: every bundle contains the MinGW-w64 runtime and winpthreads
             *) [ -n "$(ls -A "$extra" 2> /dev/null)" ] || { echo "ERROR: $platform needs --licenses DIR (MinGW-w64 runtime, winpthreads)"; exit 1; } ;;
@@ -128,10 +120,7 @@ esac
 
 if [ -n "$stmesa" ]; then
     shadertoy_full="Shadertoy.ofx.bundle: Shadertoy, OpenGL + OSMesa (CPU rendering when the host has no OpenGL render)"
-elif [ "$platform" = windows-x86_64-msvc ]; then
-    shadertoy_full="Shadertoy.ofx.bundle: Shadertoy, OpenGL only (for CPU rendering, see the OSMesa
-  Shadertoy below)"
-elif [ -n "$msvc" ]; then
+elif [ -n "$msvc" ] && [ "$platform" != windows-x86_64-msvc ]; then
     shadertoy_full="Shadertoy.ofx.bundle: Shadertoy, OpenGL only (no OSMesa build for Windows on Arm)"
 else
     shadertoy_full="Shadertoy.ofx.bundle: Shadertoy, OpenGL only (no OSMesa build for $os in this release)"
@@ -250,30 +239,7 @@ EOF
             if [ -z "$msvc" ]; then mingw_paragraph; else msvc_paragraph; fi
             ;;
     esac
-    if [ -n "$stonly" ]; then
-        # the platform of the full set that this Shadertoy goes with (Windows: MSVC x64)
-        local fp='<platform>'
-        [ "$os" != Windows ] || fp=windows-x86_64-msvc
-        cat << EOF
-
-Install only one Shadertoy
---------------------------
-This Shadertoy.ofx.bundle contains the same plug-in (identifier and version)
-as the Shadertoy.ofx.bundle of the full set (openfx-misc-$version-$fp)
-and of the OpenGL-only download (openfx-misc-Shadertoy-OpenGL-$version-$fp),
-and a host must not find the same plug-in twice: install only one of them. To
-use this one with the full set, first delete the full set's
-Shadertoy.ofx.bundle, then copy this one (copying it over the other one would
-merge the two folders).
-EOF
-        [ "$os" != Windows ] || cat << 'EOF'
-
-The other Windows downloads are built with Microsoft Visual C++, and this one
-with MinGW (MSYS2 UCRT64), for x64 only: if a host does not load it, use the
-full set's Shadertoy (OpenGL only) instead.
-EOF
-    else
-        cat << EOF
+    cat << EOF
 
 Install only one of each plug-in
 --------------------------------
@@ -284,28 +250,23 @@ plug-ins, with the same identifiers and versions, as the full set
 (Shadertoy.ofx.bundle is in the full set, DenoiseSharpen and NoOp are in
 Misc.ofx.bundle), and a host must not find the same plug-in twice.
 EOF
-        if [ -n "$stmesa" ]; then cat << 'EOF'
+    if [ -n "$stmesa" ]; then cat << 'EOF'
 
 The two Shadertoy downloads (OpenGL only, and OpenGL + OSMesa) are mutually
 exclusive too: they are both Shadertoy.ofx.bundle. The OSMesa one is the one in
-the full set. The static Mesa and LLVM that it links have thread-local
+the full set.
+EOF
+        [ "$os" = Windows ] || cat << 'EOF'
+The static Mesa and LLVM that it links have thread-local
 variables, and macOS never unloads such a binary: it stays loaded until the
 host quits, also when the host unloads its plug-ins. The OpenGL-only one has
 none.
 EOF
-        elif [ -n "$msvc" ]; then cat << 'EOF'
+    elif [ -n "$msvc" ]; then cat << 'EOF'
 
 The Shadertoy downloads are mutually exclusive too: they are all
 Shadertoy.ofx.bundle. The OpenGL-only one is the one in the full set.
 EOF
-            [ "$platform" != windows-x86_64-msvc ] || cat << 'EOF'
-The binary releases also have an OSMesa one, which can render on the CPU, for
-x64 (openfx-misc-Shadertoy-OSMesa-*-windows-x86_64-ucrt64, built with MinGW):
-to use it with the full set, first delete the full set's Shadertoy.ofx.bundle,
-then copy the OSMesa one (copying it over the other one would merge the two
-folders).
-EOF
-        fi
     fi
     if [ -n "$stmesa" ] && [ "$os" != Windows ]; then cat << 'EOF'
 
@@ -490,14 +451,6 @@ EOF
     echo
     licenses_section
 }
-
-if [ -n "$stonly" ]; then
-    package "openfx-misc-Shadertoy-OSMesa-$version-$platform" \
-"- Shadertoy.ofx.bundle: Shadertoy, OpenGL + OSMesa (CPU rendering when the host has
-  no OpenGL render)" \
-        "$stmesa/Shadertoy.ofx.bundle"
-    exit 0
-fi
 
 if [ -n "$testing" ]; then
     set -- "$full/Misc.ofx.bundle" "$full/CImg.ofx.bundle" "$stgl/Shadertoy.ofx.bundle"

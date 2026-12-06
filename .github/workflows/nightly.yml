@@ -32,8 +32,9 @@ name: Weekly extra builds
 # The weekly rules (https://github.com/NatronGitHub/Natron/issues/2156), with Natron's reusable
 # workflows weekly_key.yml and weekly_release.yml, pinned to one Natron commit (the four lines marked
 # NATRON_CI, updated together):
-# - Build key: the key job computes it on every run from key_inputs' lines (this commit, and the
-#   openfx and SupportExt submodules; no SDK and no OSMesa here), shows it in the run
+# - Build key: the key job computes it on every run from key_inputs' lines (this commit, the
+#   openfx and SupportExt submodules, and the prebuilt OSMesa of the x64 MSVC Shadertoy: its
+#   osmesa-install release and the pinned SHA256 of its asset; no SDK), shows it in the run
 #   summary and records it as the weekly-key artifact. With the published packages, each build
 #   also gets its <PREFIX><id>-build-key.txt and -build-inputs.txt on natron_testing.
 # - Pinned or rolling: only a fully pinned job (a pinned container or SDK, and pinned sources) may
@@ -68,6 +69,10 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 env:
+  # The osmesa-install release of the prebuilt MSVC OSMesa of windows_msvc's x64 OSMesa Shadertoy:
+  # as release.yml's OSMESA_RELEASE (the OSMESA_INSTALL_RELEASE repository variable, else the same
+  # default: update both together), its asset listed in .github/parameters/osmesa-install.sha256
+  OSMESA_RELEASE: ${{ vars.OSMESA_INSTALL_RELEASE || 'osmesa-mesa-25.0.7-llvm-19.1.7-r4' }}
   # Natron's testing bundles of Windows MSVC (README.md's "Natron's testing bundles"; see
   # windows_msvc below) are uploaded for the scheduled and manual runs on master of this
   # repository only: never for other branches, tags or forks.
@@ -123,9 +128,15 @@ jobs:
       - name: Key inputs
         id: inputs
         run: |
-          # (self covers every file of this commit, nightly.yml and the tools included)
+          # (self covers every file of this commit, nightly.yml and the tools included; not the
+          # OSMESA_INSTALL_RELEASE variable: osmesa is the release, osmesa.<platform> its asset's
+          # pinned SHA256, from fetch-osmesa.sh, which fails if it is not listed, e.g. a release
+          # before r4, which has no MSVC archive)
+          sha=$(.github/tools/fetch-osmesa.sh --sha "$OSMESA_RELEASE" windows-msvc-mt-x86_64)
           { echo "self=$GITHUB_SHA"
-            git ls-tree HEAD | awk '$2 == "commit" {print "submodule." $4 "=" $3}'; } > key-inputs.txt
+            git ls-tree HEAD | awk '$2 == "commit" {print "submodule." $4 "=" $3}'
+            echo "osmesa=$OSMESA_RELEASE"
+            echo "osmesa.windows-msvc-mt-x86_64=$sha"; } > key-inputs.txt
           cat key-inputs.txt
           grep -qx 'submodule\.openfx=[0-9a-f]*' key-inputs.txt && grep -qx 'submodule\.SupportExt=[0-9a-f]*' key-inputs.txt
           { echo "lines<<EOF_INPUTS"; cat key-inputs.txt; echo "EOF_INPUTS"
@@ -399,10 +410,9 @@ jobs:
           HOSTDEMO="$mesa/hostDemo.exe" .github/tools/rendertest.sh install-${{ matrix.config }}
 
   # Windows MSVC: the downloadable weekly Windows builds (#203). They are built with MSVC, since users
-  # also run them in third-party hosts; only the OSMesa Shadertoy stays on MSYS2 UCRT64
-  # (release.yml). .github/tools/msvc-build.sh (also run by ci.yml for arm64x, and by release.yml
-  # for the Windows release downloads) builds Misc, CImg, Shadertoy (OpenGL) and the standalone
-  # DenoiseSharpen and NoOp with CMake and Ninja (C++17), with the static CRT
+  # also run them in third-party hosts. .github/tools/msvc-build.sh (also run by ci.yml for arm64x,
+  # and by release.yml for the Windows release downloads) builds Misc, CImg, Shadertoy (OpenGL) and
+  # the standalone DenoiseSharpen and NoOp with CMake and Ninja (C++17), with the static CRT
   # (CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded: no vcruntime DLL to ship) and
   # without OpenMP (if it is ever enabled, vcomp140.dll must be pinned and shipped app-local, as
   # openfx-gmic#108: see the script), and checks each binary with dumpbin (machine type, no
@@ -410,14 +420,19 @@ jobs:
   # ARM64EC cross tools:
   # - x64: Contents/Win64, load-tested here, with an ofxload built by cl, then smoke-tested
   #   (smoketest.sh, every plug-in in each context) with a hostDemo built by MSVC with the same
-  #   options (msvc-build.sh --hostdemo, with vcpkg's expat; #479);
+  #   options (msvc-build.sh --hostdemo, with vcpkg's expat; #479); also the OSMesa Shadertoy
+  #   (msvc-build.sh --osmesa, with osmesa-install's prebuilt windows-msvc-mt-x86_64 OSMesa of
+  #   OSMESA_RELEASE; #529), the Shadertoy of the x64 full set, load-tested and render-tested on
+  #   the CPU (render-shadertoy-osmesa.sh, as release.yml);
   # - arm64x: Microsoft's Arm64X recipe (cmake/OFXMiscArm64X.cmake): an ARM64 build, then an
   #   Arm64EC build linked with its objects into Arm64X binaries, in Contents/Win-arm64ec (Arm64EC
   #   hosts, and the x64 hosts emulated on Windows on Arm that look there), plus the ARM64 binaries
   #   in Contents/Win-arm64 (native ARM64 hosts; a reserved folder). Load-tested on windows-11-arm,
-  #   then smoke-tested there with the x64 hostDemo, emulated (windows_msvc_arm below).
+  #   then smoke-tested there with the x64 hostDemo, emulated (windows_msvc_arm below). No OSMesa
+  #   Shadertoy: osmesa-install has no MSVC OSMesa for ARM64.
   # The downloads are packaged as release.yml's (package-release.sh: the full set, Shadertoy
-  # (OpenGL), DenoiseSharpen and NoOp, each a zip with README.txt, LICENSE.txt and LICENSES/), and
+  # (OpenGL; x64: also OSMesa), DenoiseSharpen and NoOp, each a zip with README.txt, LICENSE.txt
+  # and LICENSES/), and
   # uploaded as openfx-misc-nightly-windows-msvc-<arch>, kept 30 days (more than four weekly runs,
   # so a failed week still leaves downloads). On master (scheduled and manual runs), they also make
   # Natron's testing bundles of Windows MSVC (README.md's "Natron's testing bundles"), uploaded once
@@ -425,11 +440,13 @@ jobs:
   # which natron-testing.yml publishes on the natron_testing release, and the weekly packages
   # (pkg-<platform>: the downloads, with their test results, under dated names), which the publish
   # job below puts on the natron_testing release.
-  # Rolling: the runner's MSVC (windows-2025), and its vcpkg's expat (x64, for hostDemo)
+  # Rolling: the runner's MSVC (windows-2025), and its vcpkg's expat (x64, for hostDemo); the
+  # prebuilt OSMesa is pinned (osmesa-install.sha256, in the build key)
   windows_msvc:
     name: Windows MSVC ${{ matrix.arch }}
-    # arm64x: two builds; x64: one build (12 minutes), then hostDemo and the smoke test
-    timeout-minutes: 45
+    # arm64x: two builds; x64: one build (12 minutes), then the OSMesa Shadertoy, hostDemo, the
+    # smoke test and the OSMesa render test
+    timeout-minutes: 60
     runs-on: windows-2025
     strategy:
       fail-fast: false
@@ -453,16 +470,23 @@ jobs:
         # mode, first in the PATH (and in VCPKG_ROOT)
         if: matrix.arch == 'x64'
         run: '"$(cygpath -u "$VCPKG_INSTALLATION_ROOT")/vcpkg.exe" install expat:x64-windows'
+      - name: Download the prebuilt OSMesa (x64)
+        # osmesa-install's MSVC OSMesa and LLVM with the /MT CRT of the bundles, pinned in
+        # .github/parameters/osmesa-install.sha256 (as release.yml)
+        if: matrix.arch == 'x64'
+        run: .github/tools/fetch-osmesa.sh "$OSMESA_RELEASE" windows-msvc-mt-x86_64 "$PWD/osmesa"
       - name: Set up MSVC (${{ matrix.msvc }})
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: ${{ matrix.msvc }}
       - name: Build
-        # (in Git for Windows' bash, whose sh patches CImg.h); x64: also hostDemo, for the smoke test
+        # (in Git for Windows' bash, whose sh patches CImg.h); x64: also hostDemo, for the smoke test,
+        # and the OSMesa Shadertoy
         run: |
-          hostdemo=()
-          [ "${{ matrix.arch }}" != x64 ] || hostdemo=(--hostdemo "$(cygpath -u "$VCPKG_INSTALLATION_ROOT")/installed/x64-windows")
-          .github/tools/msvc-build.sh "${hostdemo[@]}" ${{ matrix.arch }} msvc
+          extra=()
+          [ "${{ matrix.arch }}" != x64 ] ||
+              extra=(--hostdemo "$(cygpath -u "$VCPKG_INSTALLATION_ROOT")/installed/x64-windows" --osmesa "$PWD/osmesa")
+          .github/tools/msvc-build.sh "${extra[@]}" ${{ matrix.arch }} msvc
       - name: Load test
         # x64 only (the Arm binaries don't run here): ofxload built with cl (x64, /MT)
         if: matrix.arch == 'x64'
@@ -472,7 +496,8 @@ jobs:
           mkdir -p test-results
           { OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install
             OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install-denoisesharpen
-            OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install-noop; } 2>&1 | tee test-results/loadtest.txt
+            OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install-noop
+            OFXLOAD=./ofxload.exe .github/tools/loadtest.sh msvc/install-shadertoy-osmesa; } 2>&1 | tee test-results/loadtest.txt
       - name: Time limit check (a native program killed by run_with_timeout)
         # as ci.yml's UCRT64 job, in Git for Windows' bash (#508): lib.sh's run_with_timeout, the
         # per-render time limit of smoketest.sh, must stop a native program and its children
@@ -508,6 +533,16 @@ jobs:
           python3 --version
           HOSTDEMO=msvc/hostdemo/bin/hostDemo.exe OFXLOAD=ofxload.exe .github/tools/smoketest.sh msvc/install 2>&1 |
               tee test-results/smoketest.txt
+      - name: Render test of the OSMesa Shadertoy
+        # as release.yml: describe, render frame 0 on the CPU, check that it is not empty, render
+        # each context and depth (frames 0 and 1) and every preset (no compile error, no NaN), one
+        # at a time, with the MSVC hostDemo. (Not smoketest.sh: its run of these 9 renders, 4 at
+        # a time, stopped making progress here.)
+        if: matrix.arch == 'x64'
+        timeout-minutes: 15
+        run: |
+          .github/tools/render-shadertoy-osmesa.sh msvc/install-shadertoy-osmesa/OFX/Plugins msvc/hostdemo/bin/hostDemo.exe 2>&1 |
+              tee test-results/render-shadertoy-osmesa.txt
       - name: Upload hostDemo (x64, for the smoke test of the Arm64X bundles)
         # windows_msvc_arm runs this x64 hostDemo, emulated on Windows on Arm, where it loads the
         # Arm64EC code of the Arm64X binaries (Contents/Win-arm64ec), as an x64 host does there
@@ -521,9 +556,12 @@ jobs:
           # windows_msvc_arm must still find it
           retention-days: 4
       - name: Package
+        # x64: the full set's Shadertoy is the OSMesa one; arm64x: the OpenGL-only one
         run: |
+          osmesa=()
+          [ "${{ matrix.arch }}" != x64 ] || osmesa=(--shadertoy-osmesa msvc/install-shadertoy-osmesa/OFX/Plugins)
           .github/tools/package-release.sh --platform ${{ matrix.platform }} --out dist \
-              --full msvc/install/OFX/Plugins --shadertoy-gl msvc/install/OFX/Plugins \
+              --full msvc/install/OFX/Plugins --shadertoy-gl msvc/install/OFX/Plugins "${osmesa[@]}" \
               --denoisesharpen msvc/install-denoisesharpen/OFX/Plugins --noop msvc/install-noop/OFX/Plugins
       - name: Natron's testing bundles
         # Misc, CImg and Shadertoy (OpenGL) at the root, and openfx-misc-testing/, as ci.yml's
@@ -567,7 +605,9 @@ jobs:
         # puts on the natron_testing release (.github/tools/weekly-packages.sh); x64 only: the
         # Arm64X ones are tested and staged by windows_msvc_arm
         if: env.NATRON_TESTING == 'true' && matrix.arch == 'x64'
-        run: .github/tools/weekly-packages.sh ${{ matrix.platform }} dist weekly test-results/loadtest.txt test-results/smoketest.txt
+        run: |
+          .github/tools/weekly-packages.sh ${{ matrix.platform }} dist weekly test-results/loadtest.txt test-results/smoketest.txt \
+              test-results/render-shadertoy-osmesa.txt
       - name: Upload the weekly packages (x64)
         if: env.NATRON_TESTING == 'true' && matrix.arch == 'x64'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0

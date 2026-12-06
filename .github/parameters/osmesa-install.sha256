@@ -1,8 +1,10 @@
 # SHA256 of the prebuilt OSMesa + LLVM release assets of https://github.com/devernay/osmesa-install
-# that release.yml may download (.github/tools/fetch-osmesa.sh), in sha256sum format:
+# that release.yml and nightly.yml may download (.github/tools/fetch-osmesa.sh), in sha256sum
+# format:
 #   <sha256>  osmesa-install-<TAG>-<PLATFORM>.tar.xz
 # PLATFORM: linux-x86_64, macos14-arm64 and macos14-x86_64 (since r2; macos-arm64 and macos-x86_64
-# before; preferred to macos-universal), windows-ucrt64-x86_64.
+# before; preferred to macos-universal), windows-msvc-mt-x86_64 (since r4: MSVC, /MT). The other
+# assets of a release are listed too, unused.
 # An asset that is not listed here is never used. Add the lines of a new osmesa-install
 # release here (from its own checksums, checked) before setting its tag in release.yml's
 # osmesa_release input or the OSMESA_INSTALL_RELEASE repository variable.

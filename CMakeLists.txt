@@ -57,12 +57,17 @@
 #   -DBUILD_TEMPLATES=ON (default OFF): the Templates bundle, the model plug-ins of Templates/
 #      (developers and CI only: it checks that they still compile; not for installation)
 #   -DUSE_OSMESA=ON: Shadertoy CPU rendering with a mangled
-#      OSMesa in OSMESA_PATH (default /opt/osmesa) and LLVM in LLVM_PATH (default /opt/llvm)
-#   -DOSMESA_PKGCONFIG_STATIC=ON (default OFF): with USE_OSMESA and OSMESA_PATH's osmesa.pc, link
-#      the static libMangledOSMesa32.a with all the flags of "pkg-config --static" (its
-#      Libs.private, e.g. -lsynchronization -lws2_32 on Windows), as the binary releases
-#      (release.yml) do with osmesa-install's OSMesa. Off: the flags of "pkg-config --libs" (the
-#      osmesa.pc of a Natron SDK may have Libs.private with paths of the machine that built it).
+#      OSMesa in OSMESA_PATH (default /opt/osmesa) and LLVM in LLVM_PATH (default /opt/llvm).
+#      MSVC: the CMake config of an osmesa-install MSVC archive (find_package(OSMesa CONFIG):
+#      in OSMESA_PATH, the archive's osmesa/ directory, or CMAKE_PREFIX_PATH), with
+#      CMAKE_MSVC_RUNTIME_LIBRARY set to its CRT (windows-msvc-mt: MultiThreaded,
+#      windows-msvc-md: MultiThreadedDLL)
+#   -DOSMESA_PKGCONFIG_STATIC=ON (default OFF; not used by MSVC): with USE_OSMESA and
+#      OSMESA_PATH's osmesa.pc, link the static libMangledOSMesa32.a with all the flags of
+#      "pkg-config --static" (its Libs.private, e.g. -lsynchronization -lws2_32 on Windows), as
+#      the binary releases (release.yml) do with osmesa-install's OSMesa. Off: the flags of
+#      "pkg-config --libs" (the osmesa.pc of a Natron SDK may have Libs.private with paths of the
+#      machine that built it).
 #   -DOSMESA_LICENSES_DIR=<dir> (default empty): with USE_OSMESA, the license texts of the OSMesa
 #      and LLVM linked statically into Shadertoy (e.g. osmesa-install's licenses/), installed into
 #      Shadertoy.ofx.bundle/Contents/Resources/licenses (the binary releases need them)
@@ -315,9 +320,15 @@ if(BUILD_SHADERTOY)
                 Shadertoy/presets) # with its contents
   supportext_add_sources(Shadertoy COMPONENTS THREADS)
   target_link_libraries(Shadertoy PRIVATE OpenGL::GL ${CMAKE_DL_LIBS}) # dl: eglGetCurrentContext lookup
-  # MSVC: GL/glext.h. With USE_OSMESA on MSVC, this bundled (2017) glext.h would come before
-  # Mesa's for ShadertoyRenderMesa.cpp; that case is theoretical (Natron's OSMesa builds use MinGW).
-  target_include_directories(Shadertoy PRIVATE ${OFXMISC_GLEXT_INCLUDE_DIR})
+  # MSVC: GL/glext.h. With USE_OSMESA, ShadertoyRenderMesa.cpp uses Mesa's GL/gl.h and glext.h
+  # instead (below), so this bundled (2017) glext.h only goes to the other sources.
+  if(MSVC AND USE_OSMESA)
+    set(_shadertoy_gl_sources ${_shadertoy_sources})
+    list(FILTER _shadertoy_gl_sources EXCLUDE REGEX "/ShadertoyRenderMesa\\.cpp$")
+    set_property(SOURCE ${_shadertoy_gl_sources} APPEND PROPERTY INCLUDE_DIRECTORIES ${OFXMISC_GLEXT_INCLUDE_DIR})
+  else()
+    target_include_directories(Shadertoy PRIVATE ${OFXMISC_GLEXT_INCLUDE_DIR})
+  endif()
   if(USE_OSMESA)
     # -DHAVE_OSMESA, OSMesa's headers for ShadertoyRenderMesa.cpp
     # only, and -L$(OSMESA_PATH)/lib -lMangledOSMesa32 -lz `llvm-config ...`.
@@ -326,7 +337,27 @@ if(BUILD_SHADERTOY)
     target_compile_definitions(Shadertoy PRIVATE HAVE_OSMESA)
     # The OSMesa (and LLVM) link flags go in the imported target OSMesa::OSMesa (SupportExt's
     # convention); its include directories are only used by ShadertoyRenderMesa.cpp.
-    if(DEFINED OSMESA_LIBRARIES)
+    if(MSVC)
+      # MSVC: osmesa-install's MSVC archives (windows-msvc-mt-x86_64, /MT, and
+      # windows-msvc-md-x86_64, /MD) have no osmesa.pc and no llvm-config flags for cl, but a
+      # CMake config, OSMESA_PATH/lib/cmake/OSMesa (or CMAKE_PREFIX_PATH, OSMesa_DIR): the
+      # imported targets OSMesa::OSMesa (OSMesa and the LLVM libraries it needs; OSMesa::GLU is
+      # not used) and the CRT it was built with, OSMesa_MSVC_RUNTIME_LIBRARY, which every object
+      # of Shadertoy must use (openfx's Support library included: CMAKE_MSVC_RUNTIME_LIBRARY).
+      find_package(OSMesa CONFIG REQUIRED HINTS "${OSMESA_PATH}")
+      get_target_property(_shadertoy_crt Shadertoy MSVC_RUNTIME_LIBRARY)
+      if(NOT _shadertoy_crt)
+        set(_shadertoy_crt "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL") # CMake's default
+      endif()
+      if(NOT _shadertoy_crt STREQUAL "${OSMesa_MSVC_RUNTIME_LIBRARY}")
+        message(FATAL_ERROR "USE_OSMESA: the OSMesa of ${OSMesa_DIR} is built with the CRT ${OSMesa_MSVC_RUNTIME_LIBRARY}, Shadertoy with ${_shadertoy_crt}: configure with -DCMAKE_MSVC_RUNTIME_LIBRARY=${OSMesa_MSVC_RUNTIME_LIBRARY} (also for Debug builds), or use the osmesa-install archive of that CRT (windows-msvc-mt: MultiThreaded, windows-msvc-md: MultiThreadedDLL)")
+      endif()
+      get_target_property(_osmesa_includes OSMesa::OSMesa INTERFACE_INCLUDE_DIRECTORIES)
+      if(NOT EXISTS "${_osmesa_includes}/GL/osmesa.h")
+        message(FATAL_ERROR "USE_OSMESA: ${_osmesa_includes}/GL/osmesa.h not found (OSMesa of ${OSMesa_DIR})")
+      endif()
+      message(STATUS "Shadertoy: OSMesa of ${OSMesa_DIR} (CRT ${OSMesa_MSVC_RUNTIME_LIBRARY})")
+    elseif(DEFINED OSMESA_LIBRARIES)
       if(NOT DEFINED OSMESA_INCLUDES)
         set(OSMESA_INCLUDES "${OSMESA_PATH}/include")
       endif()
@@ -405,10 +436,18 @@ if(BUILD_SHADERTOY)
       list(APPEND _osmesa_libs -lz ${_llvm_libs})
       message(STATUS "Shadertoy: OSMesa in ${OSMESA_PATH}, LLVM ${_llvm_version} in ${LLVM_PATH}")
     endif()
-    add_library(OSMesa::OSMesa INTERFACE IMPORTED)
-    set_target_properties(OSMesa::OSMesa PROPERTIES INTERFACE_LINK_LIBRARIES "${_osmesa_libs}")
+    if(NOT MSVC)
+      add_library(OSMesa::OSMesa INTERFACE IMPORTED)
+      set_target_properties(OSMesa::OSMesa PROPERTIES INTERFACE_LINK_LIBRARIES "${_osmesa_libs}")
+    endif()
     set_property(SOURCE Shadertoy/ShadertoyRenderMesa.cpp APPEND PROPERTY INCLUDE_DIRECTORIES ${_osmesa_includes})
-    target_link_libraries(Shadertoy PRIVATE OSMesa::OSMesa)
+    # Shadertoy links OSMesa::OSMesa without its usage requirements (LINK_ONLY): the include
+    # directories of the MSVC config's (Mesa's GL/gl.h) and its USE_MGL_NAMESPACE are only for
+    # ShadertoyRenderMesa.cpp (above; it includes GL/gl_mangle.h), since ShadertoyRenderGL.cpp
+    # uses the system's OpenGL
+    add_library(ofxmisc_osmesa INTERFACE)
+    target_link_libraries(ofxmisc_osmesa INTERFACE "$<LINK_ONLY:OSMesa::OSMesa>")
+    target_link_libraries(Shadertoy PRIVATE ofxmisc_osmesa)
   endif()
   if(USE_OSMESA AND OSMESA_LICENSES_DIR)
     # the licenses of the statically linked OSMesa and LLVM (before ofx_deploy_bundle, which signs)

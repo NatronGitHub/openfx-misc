@@ -48,6 +48,12 @@ if ! grep -qs OFXMISC_ARM64X CMakeLists.txt cmake/*.cmake; then
     echo "ERROR: the CMake files of $PWD have no OFXMISC_ARM64X (msvc-build.sh arm64x)"
     status=1
 fi
+# the MSVC OSMesa Shadertoy (msvc-build.sh --osmesa): the CMake config of osmesa-install's MSVC
+# archive, with its CRT
+if ! grep -q OSMesa_MSVC_RUNTIME_LIBRARY CMakeLists.txt; then
+    echo "ERROR: $PWD/CMakeLists.txt has no MSVC OSMesa (find_package(OSMesa CONFIG), OSMesa_MSVC_RUNTIME_LIBRARY)"
+    status=1
+fi
 for v in OFXLOAD LOADTEST_ARCHDIR; do
     if [ -f .github/tools/loadtest.sh ] && ! grep -q "$v" .github/tools/loadtest.sh; then
         echo "ERROR: $PWD/.github/tools/loadtest.sh has no $v"
