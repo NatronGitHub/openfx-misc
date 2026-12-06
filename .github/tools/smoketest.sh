@@ -133,10 +133,11 @@ export SMOKETEST_TOOLS
 
 # ---------------------------------------------------------------------------
 # The expected bundles: "name:minimum number of plug-ins (identifier and major version)"
-# (the counts of a release build; debug builds have more). A missing bundle, or one with
-# fewer plug-ins, fails the test (raise or lower the minimum when plug-ins are added or
-# removed). Other bundles (DebugProxy) are not required. SMOKETEST_BUNDLES replaces it.
-BUNDLES=(Misc:193 CImg:42 Shadertoy:1 Test:6)
+# (the counts of a release build, which its "bundles:" line below prints, the same on every CI
+# platform; debug builds have more). A missing bundle, or one with fewer plug-ins, fails the
+# test (raise or lower the minimum when plug-ins are added or removed). Other bundles
+# (DebugProxy) are not required. SMOKETEST_BUNDLES replaces it.
+BUNDLES=(Misc:193 CImg:49 Shadertoy:1 Test:6)
 # shellcheck disable=SC2206
 [ -z "$SMOKETEST_BUNDLES" ] || BUNDLES=($SMOKETEST_BUNDLES)
 if [ "${SMOKETEST_NO_TEST:-0}" = 1 ]; then
@@ -148,7 +149,7 @@ fi
 # one only with --ofx11; these prefixes, which can be combined, only work at the start of the
 # reason or description field of the SKIP, IDENTITY and XFAIL lists).
 # (a regex can't have "|": one entry per plug-in, each checked for staleness)
-parametric="needs parametric parameters, which hostDemo does not advertise (kOfxParamHostPropSupportsParametric: describeInContext throws kOfxStatErrMissingHostFeature)"
+parametric="needs the parametric parameter suite (OfxParametricParameterSuite), which hostDemo does not provide (HostSupport's OFX_SUPPORTS_PARAMETRIC needs a host implementation of it): describeInContext fails with kOfxStatErrUnsupported"
 SKIP=(
     "net.sf.openfx.ColorLookupPlugin|$parametric"
     "net.sf.openfx.HueCorrect|$parametric"

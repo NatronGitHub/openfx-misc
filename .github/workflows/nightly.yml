@@ -276,7 +276,8 @@ jobs:
             config: separate
             options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release -DOFX_PLUGIN_BUNDLES=SEPARATE
             # the plug-ins (identifier and version) of Misc, CImg and Shadertoy in a release build:
-            # no plug-in is lost in the split (update when a plug-in is added or removed)
+            # no plug-in is lost in the split. The sum of their minimums in smoketest.sh's BUNDLES
+            # (update both when a plug-in is added or removed).
             plugins: 243
     steps:
       - name: Checkout branch
