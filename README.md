@@ -333,6 +333,7 @@ grouping).
 * SharpenCImg: Sharpen the input stream by enhancing its Laplacian.
 * SharpenInvDiffCImg: Sharpen selected images by inverse diffusion.
 * SharpenShockCImg: Sharpen selected images by shock filters.
+* SmearOFX: Smear the image along a direction, away from a centre or around a centre (the mean of nearest-pixel samples).
 * SmoothAnisotropicCImg: Smooth/Denoise input stream using anisotropic PDE-based smoothing.
 * SmoothBilateralCImg: Blur input stream by bilateral filtering.
 * SmoothBilateralGuidedCImg: Apply joint/cross bilateral filtering on image A, guided by the intensity differences of image B.
