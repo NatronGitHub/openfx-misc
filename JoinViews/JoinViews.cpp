@@ -34,7 +34,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kPluginName "JoinViewsOFX"
 #define kPluginGrouping "Views"
-#define kPluginDescription "JoinView inputs to make a stereo output. " \
+#define kPluginDescription "Join two inputs into a multiview output. " \
     "The first view from each input is copied to the left and right views of the output: " \
     "the Left input gives the first view of the output (view 0), and the Right input every other view."
 #define kPluginIdentifier "net.sf.openfx.joinViewsPlugin"
