@@ -12,10 +12,11 @@
 # inline variable with default visibility, with GCC) also pins a binary. A binary whose unload is
 # not checked ("unload not checked: REASON", e.g. Objective-C metadata on macOS) fails the test.
 # Usage (from the top of the source tree): .github/tools/unloadtest.sh [--known-tls ISSUE] [DIR...]
-# --known-tls ISSUE: a known failure, tracked by ISSUE (a URL): every binary must fail, only
+# --known-tls ISSUE: a known failure, described at ISSUE (a URL: the issue that tracks it, or the
+#   documentation of a known limitation): every binary must fail, only
 #   because it has thread-local variables (and, on macOS, stays loaded for that reason), and
 #   plugin-unload-test must exit with 1. The test then passes with a warning (a GitHub annotation)
-#   that names ISSUE; it fails if a binary unloads (the issue is fixed: remove --known-tls), fails
+#   that names ISSUE; it fails if a binary unloads (the failure is fixed: remove --known-tls), fails
 #   for another reason (an "unload not checked:" line included), or the program crashes.
 # DIR: a directory under which the *.ofx.bundle are searched, or a bundle.
 # Linux and macOS (no dlopen on Windows). UNLOADTEST=<path>: another plugin-unload-test;
@@ -34,7 +35,7 @@ esac
 known_tls=''
 if [ "$1" = --known-tls ]; then
     known_tls=$2
-    [ -n "$known_tls" ] || { echo "unloadtest.sh: --known-tls needs an issue"; exit 2; }
+    [ -n "$known_tls" ] || { echo "unloadtest.sh: --known-tls needs a URL (an issue, or the documentation of a known limitation)"; exit 2; }
     shift 2
 fi
 
@@ -79,7 +80,7 @@ if [ -n "$known_tls" ]; then
     fi
     while IFS= read -r f; do
         if ! grep -qF "FAILED regression: $f has thread-local variables" "$log"; then
-            echo "ERROR: $f has no thread-local variables (or did not fail for them): if $known_tls is fixed, remove --known-tls"
+            echo "ERROR: $f has no thread-local variables (or did not fail for them): if the failure of $known_tls is fixed, remove --known-tls"
             ok=0
         fi
     done < <(printf '%s\n' "${binaries[@]}" | sort -u)

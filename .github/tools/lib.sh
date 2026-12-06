@@ -67,15 +67,18 @@ run_with_watchdog() {
     pid=$!
     sleep "$secs" &
     wpid=$!
-    wait -n -p first "$pid" "$wpid"
-    status=$?
+    # (each wait and kill in a || list: a caller with errexit would otherwise leave here when
+    # COMMAND fails, when the sleep has already ended, or when the killed process is reaped, with
+    # the sleep or COMMAND still running)
+    status=0
+    wait -n -p first "$pid" "$wpid" || status=$?
     if [ "$first" = "$pid" ]; then
-        kill "$wpid" 2> /dev/null
-        wait "$wpid" 2> /dev/null
+        kill "$wpid" 2> /dev/null || true
+        wait "$wpid" 2> /dev/null || true
         return "$status"
     fi
     kill_tree "$pid"
-    wait "$pid" 2> /dev/null
+    wait "$pid" 2> /dev/null || true
     return 142
 }
 

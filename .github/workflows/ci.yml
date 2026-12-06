@@ -349,8 +349,9 @@ jobs:
           name: openfx-misc-build-ubuntu_24-release
           path: Bundle
 
-  # Natron's testing bundles for Linux (README.md's "Natron's testing bundles"), built as the Linux
-  # binary release (release.yml's build_linux): in the same digest-pinned rockylinux/rockylinux:9
+  # Natron's testing bundles for Linux (README.md's "Natron's testing bundles"), built in the build
+  # environment of the Linux binary release (release.yml's build_linux), not as the release itself
+  # (no OSMesa, below): in the same digest-pinned rockylinux/rockylinux:9
   # container, with gcc-toolset-14 and the same packages (.github/tools/rocky9-setup.sh), so that
   # they load on the systems Natron 2.6 supports (EL9, glibc 2.34) and bundle none of the system
   # libraries (glibc, libstdc++, libgcc_s, libgomp, libGL): openfx's linuxCheckBundle.sh checks

@@ -3,8 +3,8 @@ name: Natron testing bundles
 # Publishes the testing bundles of Natron's CI (README.md's "Natron's testing bundles"), the assets
 # of the natron_testing release (a prerelease), which NatronGitHub/Natron's CI unzips into its
 # plug-in directory, as openfx-io's:
-#   openfx-misc-build-rocky9-testing.zip               Linux, built as the binary release (Rocky
-#                                                      Linux 9, gcc-toolset-14): ci.yml
+#   openfx-misc-build-rocky9-testing.zip               Linux, in the binary release's container
+#                                                      (Rocky Linux 9, gcc-toolset-14): ci.yml
 #   openfx-misc-build-windows_ucrt64-testing.zip       Windows, MSYS2 UCRT64: ci.yml
 #   openfx-misc-build-windows_msvc_x64-testing.zip     Windows, MSVC x64: nightly.yml (weekly)
 #   openfx-misc-build-windows_msvc_arm64x-testing.zip  Windows on Arm, MSVC Arm64X: nightly.yml

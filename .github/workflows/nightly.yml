@@ -223,19 +223,15 @@ jobs:
       - name: Unload test
         # dlclose() really unloads each binary (CImg.ofx too, on macOS: #449)
         run: .github/tools/unloadtest.sh install-${{ matrix.config }}
+      # (the release build only: matrix.rendertest)
       - name: Render test (hostDemo)
         if: matrix.rendertest
-        # debug (-O0): the same limit as the smoke test (the release render test takes about 8 min)
-        timeout-minutes: ${{ matrix.config == 'debug' && 50 || 15 }}
-        run: |
-          [ "${{ matrix.config }}" != debug ] || export RENDERTEST_DEBUG=1
-          .github/tools/rendertest.sh install-${{ matrix.config }}
+        timeout-minutes: 15
+        run: .github/tools/rendertest.sh install-${{ matrix.config }}
       - name: Smoke test (hostDemo, all plug-ins)
         if: matrix.rendertest
         timeout-minutes: 15
-        run: |
-          [ "${{ matrix.config }}" != debug ] || export SMOKETEST_DEBUG=1
-          .github/tools/smoketest.sh install-${{ matrix.config }}
+        run: .github/tools/smoketest.sh install-${{ matrix.config }}
 
   # Rolling: apt-get on the ubuntu-24.04 image
   linux:

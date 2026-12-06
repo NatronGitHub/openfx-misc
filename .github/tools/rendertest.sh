@@ -13,11 +13,11 @@
 # instead of 20, for .github/tools/crc-compare.sh, which sets it).
 # RENDERTEST_GPU=require: fail if hostDemo can't render with OpenGL (by default, the renders with
 # --gpu=opengl in their arguments are skipped then, see below).
-# RENDERTEST_KEEP=DIR (an empty or new DIR: the renders of an earlier run would stay mixed in):
-# keep each render's hostDemo --report JSON (with the CRC32 of each output frame and view), the
-# reports of its reference renders (full.json: the full render of a tile case; ref-CLIP.json: the
-# copy of the CLIP input of a changed:CLIP case) and its status in DIR/NNNN_label_depth_/
-# (report.json, full.json, ref-CLIP.json, status), instead of deleting them;
+# RENDERTEST_KEEP=DIR (an empty or new DIR, else an error: the renders of an earlier run would
+# stay mixed in): keep each render's hostDemo --report JSON (with the CRC32 of each output frame
+# and view), the reports of its reference renders (full.json: the full render of a tile case;
+# ref-CLIP.json: the copy of the CLIP input of a changed:CLIP case) and its status in
+# DIR/NNNN_label_depth_/ (report.json, full.json, ref-CLIP.json, status), instead of deleting them;
 # RENDERTEST_KEEP_IMAGES=1 also keeps its output images (out.*). The status is "label (depth)|"
 # followed by ok=1 or ok=0 (whether the render passed its checks, before the known bugs and the
 # expected errors are applied), ref=failed (a reference render failed: not rendered, no report) or
@@ -86,8 +86,15 @@ esac
 
 top=$PWD
 start=$(date +%s)
-# an absolute path: the renders run in $work
-[ -z "$RENDERTEST_KEEP" ] || { mkdir -p "$RENDERTEST_KEEP" && RENDERTEST_KEEP=$(cd "$RENDERTEST_KEEP" && pwd); }
+# an absolute path: the renders run in $work. An earlier run's renders would stay mixed in: a
+# directory that is not empty is an error.
+if [ -n "$RENDERTEST_KEEP" ]; then
+    mkdir -p "$RENDERTEST_KEEP" && RENDERTEST_KEEP=$(cd "$RENDERTEST_KEEP" && pwd)
+    if [ -n "$(ls -A "$RENDERTEST_KEEP")" ]; then
+        echo "RENDERTEST_KEEP=$RENDERTEST_KEEP is not empty (give an empty or new directory)"
+        exit 2
+    fi
+fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/rendertest.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
@@ -2603,7 +2610,7 @@ keep_render() {
     echo "$name|$1" > "$dir/status"
 }
 
-n=0 failed=() xfailed=() skipped=()
+n=0 failed=() xfailed=() skipped=() gl_skipped=0
 for t in "${tests[@]}"; do
     IFS='|' read -r label id ctx depths expect bug args <<< "$t"
     if [ -n "$RENDERTEST_ONLY" ] && ! echo "$label" | grep -E -e "$RENDERTEST_ONLY" > /dev/null; then
@@ -2668,8 +2675,8 @@ print(str(json.load(open(sys.argv[1]))["contexts"][c]["flags"]["supportsMultiple
             shift
         done
         if [ $gpu = 1 ] && [ $gpu_ok = 0 ]; then
-            printf 'SKIP  %-26s hostDemo does not render with OpenGL here\n' "$name"
-            skipped+=("$name")
+            # (one line for all of them, after the renders)
+            skipped+=("$name") gl_skipped=$((gl_skipped + 1))
             keep_render skipped
             continue
         fi
@@ -2778,6 +2785,7 @@ if [ $n = 0 ]; then
     echo "no render matches RENDERTEST_ONLY=$RENDERTEST_ONLY"
     exit 1
 fi
+[ $gl_skipped = 0 ] || printf 'SKIP  %d OpenGL renders (--gpu=opengl): hostDemo does not render with OpenGL here\n' $gl_skipped
 echo
 echo "rendertest: $((n - ${#failed[@]} - ${#xfailed[@]} - ${#skipped[@]})) passed, ${#xfailed[@]} known bugs (XFAIL), ${#failed[@]} failed, ${#skipped[@]} skipped (no OpenGL or no generator context), $n renders in $(( $(date +%s) - start ))s"
 if [ ${#failed[@]} -ne 0 ]; then
