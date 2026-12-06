@@ -76,8 +76,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              is reversed; the defaults are Box and Hold (#309). Version 1 is kept, obsolete. Versions 2.0 and
 //              1.1: a Filter, Before or After value that is not an option (a corrupt project) fails the render
 //              with an error (#499).
+// version 2.1: Timing: Source frame, where the Source frame parameter gives the input frame shown at each time
+//              (a curve of frames against time), and Shutter the length of the source interval in input frames.
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
 
 #define kSupportsTiles 1
@@ -134,6 +136,22 @@ enum FilterEnum
 #define kParamShutterLabel "Shutter"
 #define kParamShutterHint "Length of the source interval of an output frame, in output frames, for the Box and Nearest filters: it goes from the output time to Shutter frames after it, mapped to the input time. Box averages the input frames in it, and Nearest takes the input frame at its middle. 1 covers the whole output frame; with 0, Box shows the input frame at the output time. Ignored (and disabled) with the None and Linear filters, and in the Retimer context, where the host gives the source time."
 #define kParamShutterDefault 1.
+
+// version 2 only
+#define kParamTiming "timing"
+#define kParamTimingLabel "Timing"
+#define kParamTimingHint "How the input frame shown at each time is given."
+#define kParamTimingOptionSpeed "Speed", "The input is played at Speed, from its first frame (see Speed, Reverse input and the Warp curve).", "speed"
+#define kParamTimingOptionFrame "Source frame", "The Source frame parameter gives the input frame shown at each time: animate it to draw the timing as a curve of input frames against time. Speed, Reverse input and the Warp curve are not used, and the output frame range is the input frame range.", "frame"
+enum TimingEnum
+{
+    eTimingSpeed = 0,
+    eTimingFrame,
+};
+
+#define kParamSourceFrame "sourceFrame"
+#define kParamSourceFrameLabel "Source frame"
+#define kParamSourceFrameHint "The input frame shown at the current time, when Timing is Source frame. It may be between two frames: the source interval of the output frame goes from this value to Shutter input frames after it (input frame n covers the times from n to n+1). Box averages the input frames in that interval, each weighted by the part of it that is covered (with a Shutter of 1, a value of 10.25 gives three quarters of frame 10 and one quarter of frame 11), Nearest takes the frame at its middle, and None and Linear read its start."
 
 #define kParamBeforeHint "What to read when the source frame (computed from the retiming parameters) is before the first frame of the input clip. This refers to source frames: when the input is played backwards, it applies at the end of the output."
 #define kParamAfterHint "What to read when the source frame (computed from the retiming parameters) is after the last frame of the input clip. This refers to source frames: when the input is played backwards, it applies at the start of the output."
@@ -225,6 +243,8 @@ private:
     ChoiceParam  *_before;
     ChoiceParam  *_after;
     DoubleParam  *_shutter; /**< @brief version 2 only. */
+    ChoiceParam  *_timing; /**< @brief version 2 only, filter or general context. */
+    DoubleParam  *_sourceFrame; /**< @brief version 2 only, filter or general context. */
     const unsigned _majorVersion; /**< @brief Nearest rounding, time domain (see kVersionFrameIntervals) */
 
 public:
@@ -244,6 +264,8 @@ public:
         , _before(NULL)
         , _after(NULL)
         , _shutter(NULL)
+        , _timing(NULL)
+        , _sourceFrame(NULL)
         , _majorVersion(majorVersion)
     {
 
@@ -277,6 +299,12 @@ public:
             _shutter = fetchDoubleParam(kParamShutter);
             assert(_shutter);
             updateShutterEnabled();
+            if (getContext() != eContextRetimer) {
+                _timing = fetchChoiceParam(kParamTiming);
+                _sourceFrame = fetchDoubleParam(kParamSourceFrame);
+                assert(_timing && _sourceFrame);
+                updateTimingEnabled();
+            }
         }
     }
 
@@ -309,6 +337,9 @@ private:
     std::optional<OfxRangeD> getSourceInterval(double time, FieldEnum fieldToRender, double shutter);
     double getShutter(double time) const { return _shutter ? _shutter->getValueAtTime(time) : kParamShutterDefault; }
     void updateShutterEnabled();
+    void updateTimingEnabled();
+    /** @brief true if the Source frame parameter gives the source time (Timing: Source frame) */
+    bool isFrameTiming() const { return _timing && (_timing->getValue() == (int)eTimingFrame); }
     double getSourceTime(double time);
     std::optional<double> getSpeedDuration(const OfxRangeD &srcRange);
     const char* getChoices(double time, FilterEnum *filter, BeforeAfterEnum *before, BeforeAfterEnum *after);
@@ -606,6 +637,22 @@ RetimePlugin::updateShutterEnabled()
                           ( (filter == eFilterBox) || (filter == eFilterNearest) ) );
 }
 
+// Speed, Reverse input and the Warp curve are not used when the Source frame parameter gives the timing
+void
+RetimePlugin::updateTimingEnabled()
+{
+    if (!_timing) {
+        return;
+    }
+    const bool frameTiming = isFrameTiming();
+    _sourceFrame->setEnabled(frameTiming);
+    _speed->setEnabled(!frameTiming);
+    _reverse_input->setEnabled(!frameTiming);
+    if (_warp) {
+        _warp->setEnabled(!frameTiming);
+    }
+}
+
 // The Filter (at the given time), Before and After values, or the default Filter of the version and Original
 // for the ones that are not an option. Returns the error message of the last one that is not, else NULL (the
 // render then fails, #499).
@@ -631,6 +678,8 @@ RetimePlugin::changedParam(const InstanceChangedArgs & /*args*/,
 {
     if (paramName == kParamFilter) {
         updateShutterEnabled();
+    } else if (paramName == kParamTiming) {
+        updateTimingEnabled();
     }
 }
 
@@ -641,6 +690,9 @@ RetimePlugin::getSourceTime(double time)
     if (getContext() == eContextRetimer) {
         // the host is specifying it, so fetch it from the kOfxImageEffectRetimerParamName pseudo-param
         return _sourceTime->getValueAtTime(time);
+    }
+    if ( isFrameTiming() ) {
+        return _sourceFrame->getValueAtTime(time);
     }
     double sourceTime = time;
     if (_srcClip) {
@@ -805,7 +857,8 @@ RetimePlugin::getSourceInterval(double time,
     }
     const double step = (fieldToRender == eFieldNone) ? 1. : 0.5;
     const double a = getSourceTime(time);
-    const double b = getSourceTime(time + shutter * step);
+    // Timing: Source frame: Shutter input frames (or fields) from the source time
+    const double b = isFrameTiming() ? (a + shutter * step) : getSourceTime(time + shutter * step);
     // a finite, reasonable interval (also false for NaN)
     if ( !( (std::fabs(a) < kMaxBeforeAfterFrame) && (std::fabs(b) < kMaxBeforeAfterFrame) ) ) {
         return std::nullopt;
@@ -1105,6 +1158,10 @@ RetimePlugin::getTimeDomain(OfxRangeD &range)
     if (_majorVersion < kVersionFrameIntervals) {
         return false;
     }
+    // Timing: Source frame: the curve may show any input frame at any time; keep the input time domain
+    if ( isFrameTiming() ) {
+        return false;
+    }
     // From the speed: the output starts with the input (the speed is integrated from there) and ends
     // when the input frame range has been played (forwards, or backwards). The warp curve maps that
     // part of the output, from 0 to 1 on its X axis, so it does not change the range.
@@ -1306,6 +1363,33 @@ RetimePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc
         (void)param;
     }  else {
         // We are a general or filter context, define a speed param and a page of controls to put that in
+        if (majorVersion >= kVersionFrameIntervals) {
+            {
+                ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamTiming);
+                param->setLabel(kParamTimingLabel);
+                param->setHint(kParamTimingHint);
+                assert(param->getNOptions() == eTimingSpeed);
+                param->appendOption(kParamTimingOptionSpeed);
+                assert(param->getNOptions() == eTimingFrame);
+                param->appendOption(kParamTimingOptionFrame);
+                param->setDefault( (int)eTimingSpeed );
+                param->setAnimates(false); // used in getTimeDomain()
+                if (page) {
+                    page->addChild(*param);
+                }
+            }
+            {
+                DoubleParamDescriptor *param = desc.defineDoubleParam(kParamSourceFrame);
+                param->setLabel(kParamSourceFrameLabel);
+                param->setHint(kParamSourceFrameHint);
+                param->setDefault(1.);
+                param->setIncrement(1.);
+                param->setAnimates(true);
+                if (page) {
+                    page->addChild(*param);
+                }
+            }
+        }
         // reverse_input
         {
             BooleanParamDescriptor *param = desc.defineBooleanParam(kParamReverseInput);
