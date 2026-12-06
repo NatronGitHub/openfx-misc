@@ -2394,6 +2394,67 @@ for _name, _knobs, _kwargs in (
             ("Transform", dict(_knobs, center=CENTRE["nuke"])),
             (TRANSFORM, dict(_knobs, center=CENTRE["ofx"],
                              downscaleFiltering=_option)), **_kwargs))
+# Downscale Filtering Rows filters along the rows of the output with a
+# table of 64 entries per pixel, as the reference does
+# (NatronGitHub/openfx-supportext#349): the cases that differ by design
+# with the other options (DOCUMENTED) match with it, and so do rotations and
+# the filters whose table the reference corrects (Lanczos4, Lanczos6, Sinc4)
+# or reads with other constants (Mitchell). Not compared: the column of
+# the right edge of a picture scaled down, which differs.
+_ROWS = dict(downscaleFiltering="Rows")
+_ROWS_MINIFY = dict(_MINIFY, region=(10, 9, 22, 23))
+for _name, _nuke, _ofx, _kwargs in (
+        ("scale 0.4,0.7, checker", {"scale": [.4, .7]}, {"scale": [.4, .7]},
+         _ROWS_MINIFY),
+        ("scale 1.5,0.8, checker", {"scale": [1.5, .8]},
+         {"scale": [1.5, .8]}, _MINIFY),
+        ("skewX 0.3", {"skewX": .3}, {"skewX": .3},
+         dict(input="ramp", region=INNER)),
+        ("skewY 0.3", {"skewY": .3}, {"skewY": .3},
+         dict(input="ramp", region=INNER)),
+        ("skewX 1, checker", {"skewX": 1}, {"skewX": 1}, _MINIFY),
+        ("rotate 30", {"rotate": 30}, {"rotate": 30},
+         dict(input="ramp", region=INNER)),
+        ("rotate 30, checker", {"rotate": 30}, {"rotate": 30},
+         dict(input="checker", region=INNER)),
+        ("rotate -20 Mitchell, checker", {"rotate": -20, "filter": "Mitchell"},
+         {"rotate": -20, "filter": "Mitchell"},
+         dict(input="checker", region=INNER)),
+        ("Lanczos4 scale 0.4,0.7, checker",
+         {"scale": [.4, .7], "filter": "Lanczos4"},
+         {"scale": [.4, .7], "filter": "Lanczos4"}, _ROWS_MINIFY),
+        ("Lanczos4 scale 0.5, checker", {"scale": .5, "filter": "Lanczos4"},
+         {"scale": [.5, .5], "filter": "Lanczos4"}, _ROWS_MINIFY),
+        ("Mitchell scale 0.5, checker", {"scale": .5, "filter": "Mitchell"},
+         {"scale": [.5, .5], "filter": "Mitchell"}, _ROWS_MINIFY),
+        ("rotate 120 Lanczos4, checker", {"rotate": 120, "filter": "Lanczos4"},
+         {"rotate": 120, "filter": "Lanczos4"},
+         dict(input="checker", region=INNER)),
+        ("rotate 30 Lanczos6, checker", {"rotate": 30, "filter": "Lanczos6"},
+         {"rotate": 30, "filter": "Lanczos6"},
+         dict(input="checker", region=INNER)),
+        ("rotate 30 scale 0.6,0.45, checker",
+         {"rotate": 30, "scale": [.6, .45]},
+         {"rotate": 30, "scale": [.6, .45]}, _ROWS_MINIFY)):
+    CASES.append(case(
+        "Transform %s, Rows" % _name,
+        ("Transform", dict(_nuke, center=CENTRE["nuke"])),
+        (TRANSFORM, dict(_ofx, center=CENTRE["ofx"], **_ROWS)),
+        **dict(_kwargs, channels="rgba", tolerance=1e-5)))
+for _nuke_filter, _ofx_filter in (("linear", "Bilinear"), ("cubic", "Cubic"),
+                                  ("Keys", "Keys"), ("Simon", "Simon"),
+                                  ("Rifman", "Rifman"),
+                                  ("Mitchell", "Mitchell"),
+                                  ("Parzen", "Parzen"), ("notch", "Notch"),
+                                  ("Lanczos4", "Lanczos4"),
+                                  ("Lanczos6", "Lanczos6"),
+                                  ("Sinc4", "Sinc4")):
+    CASES.append(case(
+        "Transform filter %s, translate 0.3,0.6, Rows" % _ofx_filter,
+        ("Transform", {"translate": [.3, .6], "filter": _nuke_filter}),
+        (TRANSFORM, dict(translate=[cx(.3), .6], filter=_ofx_filter,
+                         **_ROWS)),
+        input="checker", region=INNER, channels="rgba", tolerance=1e-5))
 CASES += [
     # a perspective that shrinks the image
     case("CornerPin2D shrink, checker",
