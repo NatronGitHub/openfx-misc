@@ -3606,7 +3606,7 @@ CASES += [
          frames=[2, 3, 4, 9], **TIME),
     # Timing: Source frame: the Source frame parameter is the input frame
     # shown, as the lookup of the reference's TimeWarp: the source interval
-    # goes from it to Shutter (length) input frames after it.
+    # goes from it to Shutter (length) input frames after it (#541).
     case("TimeWarp lookup 7, Retime source frame 7",
          ("TimeWarp", {"lookup": 7.}),
          (ofx_id("Retime"), {"timing": "Source frame", "sourceFrame": 7.}),
