@@ -70,7 +70,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              other input, else RGBA), not left to the host (issue #476).
 // versions 2.2, 3.2 and 4.0 (none in Natron 2.5.0, which has 2.0 and 3.0: changed in place): with the multiplane
 //              suites, every channel of a disconnected input is 0, alpha included (it was 1), as the OFX spec says of
-//              a missing image (SupportExt #326, issue #504).
+//              a missing image (SupportExt #326, issue #504). Bounding Box (Auto: the inputs that are read; Union:
+//              both inputs), as the reference's Copy node (#540).
 // versions 2.2, 3.2 and 4.0: an Output Components or Output Bit Depth value that is not an option (a corrupt project)
 //              fails the render with an error, instead of reading out of bounds (#499), and an Output Premult value
 //              that is not an option is Unpremultiplied (#506).
@@ -159,6 +160,17 @@ swapsAB(unsigned majorVersion)
 #define kParamSetGBAFromR "setGBAFromR"
 #define kParamSetGBAFromRLabelAndHint "Set GBA From R", "If checked, setting the R output channel from the GUI to the R channel of an input also sets the G, B and A output channels from the same plane."
 #endif
+
+#define kParamBBox "bbox"
+#define kParamBBoxLabel "Bounding Box"
+#define kParamBBoxHint "What to use to produce the output image's bounding box."
+#define kParamBBoxOptionAuto "Auto", "The inputs that the output channels are read from.", "auto"
+#define kParamBBoxOptionUnion "Union", "Union of both inputs, also when the output channels are read from one of them only (as the reference's Copy node).", "union"
+enum BBoxEnum
+{
+    eBBoxAuto = 0,
+    eBBoxUnion,
+};
 
 #define kParamClipInfo "clipInfo"
 #define kParamClipInfoLabel "Clip Info..."
@@ -692,6 +704,7 @@ public:
         }
 
         _outputPremult = fetchChoiceParam(kParamOutputPremultiplication);
+        _bbox = fetchChoiceParam(kParamBBox);
 
         _setGBAFromR = fetchBooleanParam(kParamSetGBAFromR);
 
@@ -788,6 +801,7 @@ private:
     // Components type when the output layer is the color plane (Alpha - RGB - RGBA)
     ChoiceParam *_outputComponents;
     ChoiceParam *_outputPremult;
+    ChoiceParam *_bbox;
 
     BooleanParam* _setGBAFromR;
 };
@@ -827,6 +841,10 @@ ShufflePlugin::isIdentityInternal(double time,
     PixelComponentEnum srcBComponents = srcClipB ? srcClipB->getPixelComponents() : ePixelComponentNone;
     PixelComponentEnum dstComponents = _dstClip ? _dstClip->getPixelComponents() : ePixelComponentNone;
 
+    if ( ofxsChoiceToEnum(_bbox->getValue(), eBBoxUnion).value_or(eBBoxAuto) == eBBoxUnion && srcClipA && srcClipA->isConnected() && srcClipB && srcClipB->isConnected() ) {
+        // the output has the bounding box of both inputs: it may be larger than the input that is read
+        return false;
+    }
     if (!gIsMultiPlanarV2 && !gIsMultiPlanarV1) {
         InputChannelEnum r = InputChannelEnum( _channelParam[0]->getValueAtTime(time) );
         InputChannelEnum g = InputChannelEnum( _channelParam[1]->getValueAtTime(time) );
@@ -956,7 +974,9 @@ ShufflePlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
     bool useA = false;
     bool useB = false;
 
-    if (!gIsMultiPlanarV2 && !gIsMultiPlanarV1) {
+    if ( ofxsChoiceToEnum(_bbox->getValue(), eBBoxUnion).value_or(eBBoxAuto) == eBBoxUnion ) {
+        useA = useB = true;
+    } else if (!gIsMultiPlanarV2 && !gIsMultiPlanarV1) {
         for (int i = 0; i < 4; ++i) {
             InputChannelEnum c = InputChannelEnum( _channelParam[i]->getValueAtTime(time) );
 
@@ -2251,6 +2271,21 @@ ShufflePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
                     page->addChild(*param);
                 }
             }
+        }
+    }
+
+    {
+        ChoiceParamDescriptor* param = desc.defineChoiceParam(kParamBBox);
+        param->setLabel(kParamBBoxLabel);
+        param->setHint(kParamBBoxHint);
+        param->setAnimates(false);
+        assert(param->getNOptions() == eBBoxAuto);
+        param->appendOption(kParamBBoxOptionAuto);
+        assert(param->getNOptions() == eBBoxUnion);
+        param->appendOption(kParamBBoxOptionUnion);
+        param->setDefault( (int)eBBoxAuto );
+        if (page) {
+            page->addChild(*param);
         }
     }
 
