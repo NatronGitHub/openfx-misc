@@ -4049,7 +4049,7 @@ CASES += [
 ]
 
 # ------------------------------------------------------ LayerContactSheet
-# LayerContactSheet 2 lays the layers out in the cells of ContactSheet 2.
+# LayerContactSheet 2 lays the layers out in the cells of ContactSheet 2 (#547).
 # hostDemo has no other layer than the colour one: the cases have one layer,
 # in the first cell, and cover the cells, the gap, Center, the row order and
 # Automatic Rows/Columns (the smallest number of columns such that a row of
