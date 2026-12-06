@@ -11,11 +11,13 @@
 # Shadertoy.ofx.bundle and openfx-misc-testing/ (README.txt with the commit, and the licenses) at
 # its root. A run that lacks one of its workflow's artifacts (its job failed or was cancelled
 # before the upload) leaves that asset unchanged, so the assets may come from different commits.
-# The new zip is uploaded under a temporary name (new-<run>-<asset>), then the old asset is
-# deleted and the new one renamed: the asset is missing for one API call (delete, then rename),
-# not for the whole upload. Its label gives the commit, the workflow and the run. Leftover
-# new-*-<asset> files of an interrupted run are deleted by the next one. The release notes are
-# rewritten at each publication, so that they list the current assets.
+# The new zip is uploaded under a temporary name (new-<publisher>-<run>-<asset>: <publisher> is
+# the natron-testing.yml run that publishes, GITHUB_RUN_ID), then the old asset is deleted and the
+# new one renamed: the asset is missing for one API call (delete, then rename), not for the whole
+# upload. Its label gives the commit, the workflow and the run. Leftover new-*-<asset> files of an
+# interrupted publication are deleted by the next one, but not those of a publication still in
+# progress (a manual run and an automatic one may publish the same asset at the same time). The
+# release notes are rewritten at each publication, so that they list the current assets.
 #
 # Usage: .github/tools/publish-natron-testing.sh [RUN_ID]
 #   RUN_ID: a completed (not skipped) run of master in this repository: of ci.yml (a push or a
@@ -91,13 +93,32 @@ asset_ids() {
     gh api --paginate "repos/$repo/releases/$release_id/assets" --jq ".[] | select(.name == \"$1\") | .id"
 }
 
-# leftover_ids NAME: the ids of the temporary uploads of NAME (new-<run>-NAME), of any run
+# leftover_ids NAME: the ids of the temporary uploads of NAME (new-<publisher>-<run>-NAME) whose
+# publisher is not in progress or queued: an interrupted publication. (An upload of an older version
+# of this script, new-<run>-NAME, names a completed ci.yml or nightly.yml run: a leftover too.)
 leftover_ids() {
+    local id name pub st
     gh api --paginate "repos/$repo/releases/$release_id/assets" \
-        --jq ".[] | select(.name | startswith(\"new-\") and endswith(\"-$1\")) | .id"
+        --jq ".[] | select(.name | startswith(\"new-\") and endswith(\"-$1\")) | \"\\(.id) \\(.name)\"" |
+        while read -r id name; do
+            pub=${name#new-}
+            pub=${pub%%-*}
+            st=completed
+            case "$pub" in
+                ''|*[!0-9]*) ;;
+                "$self") st=self ;;
+                *) st=$(gh api "repos/$repo/actions/runs/$pub" --jq .status 2> /dev/null) || st=completed ;;
+            esac
+            case "$st" in
+                completed|self) echo "$id" ;;
+                *) echo "keeping $name: publication run $pub is $st" >&2 ;;
+            esac
+        done
 }
 
 release_id=''
+# this publication (natron-testing.yml's run; a local run: "local", whose uploads are leftovers)
+self=${GITHUB_RUN_ID:-local}
 work=$(mktemp -d "${TMPDIR:-/tmp}/natron-testing.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 date=$(date -u +%Y-%m-%d)
@@ -156,9 +177,9 @@ They are published by [natron-testing.yml](https://github.com/$repo/actions/work
             [ -d "$work/$run-$p/$b.ofx.bundle" ] || { echo "ERROR: $name has no $b.ofx.bundle"; exit 1; }
         done
         [ -f "$work/$run-$p/openfx-misc-testing/README.txt" ] || { echo "ERROR: $name has no openfx-misc-testing/README.txt"; exit 1; }
-        tmpname=new-$run-$name.zip
+        tmpname=new-$self-$run-$name.zip
         (cd "$work/$run-$p" && zip -qr -X "$work/$tmpname" .)
-        # the leftovers of interrupted runs (of any run)
+        # the leftovers of interrupted publications
         ids=$(leftover_ids "$name.zip")
         for id in $ids; do gh api -X DELETE "repos/$repo/releases/assets/$id"; done
         gh release upload "$tag" -R "$repo" "$work/$tmpname"

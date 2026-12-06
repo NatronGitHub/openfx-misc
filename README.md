@@ -28,7 +28,7 @@ distributions, so there is nothing else to install.
 
 To use the plugins with another OpenFX host, download them from the
 [GitHub releases](https://github.com/NatronGitHub/openfx-misc/releases) (built by
-`.github/workflows/release.yml` from the release tags). There are four or five downloads for
+`.github/workflows/release.yml` from the release tags). There are five or six downloads for
 each platform: `linux-x86_64` (built on Rocky Linux 9), `macos-universal` (macOS 14 or later),
 and, built with Microsoft Visual C++, `windows-x86_64-msvc` (x64) and `windows-arm64x-msvc`
 (Windows on Arm: Arm64X binaries in `Contents/Win-arm64ec`, for Arm64EC hosts, and ARM64 ones in
@@ -58,6 +58,9 @@ on Windows on Arm that looks only there, as most x64 hosts do, needs `windows-x8
   the NoOp plugin, whose "Host Info..." button shows what the OpenFX host supports (in the
   format of [README-hosts.txt](README-hosts.txt), also saved to `OFXHostInfo-<host>.txt` in
   the temporary directory), to paste into a bug report.
+- `openfx-misc-symbols-<version>-<platform>` (`windows-x86_64-msvc` and `windows-arm64x-msvc`):
+  the debug symbols (`.pdb` files) of every binary, to read a host's crash dumps; not needed to
+  use the plugins.
 
 The Linux bundles are built on Rocky Linux 9 (Natron 2.6's baseline), and need glibc 2.34
 or later, the system's libstdc++ (GCC 11 or later), `libGL.so.1` (OpenGL) and `libgomp.so.1`
@@ -195,6 +198,10 @@ gh workflow run ci.yml -R NatronGitHub/openfx-misc --ref master   # also builds 
 gh workflow run nightly.yml -R NatronGitHub/openfx-misc --ref master -f only=windows-msvc   # the MSVC ones
 gh workflow run natron-testing.yml -R NatronGitHub/openfx-misc --ref master [-f run_id=<ci.yml or nightly.yml run>]
 ```
+
+Don't dispatch nightly.yml while a weekly run is running or queued (the scheduled one starts on
+Saturdays at 03:17 UTC): a new run on master waits for the one in progress, and it replaces a run
+that is already waiting.
 
 License
 -------
