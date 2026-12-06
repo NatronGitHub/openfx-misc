@@ -1879,6 +1879,17 @@ tests=(
     "KeyMix bbox B|net.sf.openfx.KeyMix|filter|*|mean=0.5833,0.5833,0.5833,1||-i A=solid:1,1,1,1 -i Source=file:autocrop.pfm -i Mask=solid:0.5,0.5,0.5,0.5 bbox=1"
     "KeyMix bbox A|net.sf.openfx.KeyMix|filter|*|mean=0.1667,0.1667,0.1667,1||-i A=file:autocrop.pfm -i Source=solid:0,0,0,1 -i Mask=solid:1,1,1,1 bbox=2 NatronOfxParamProcessA=0"
     "KeyMix bbox A no channel|net.sf.openfx.KeyMix|filter|*|identity+mean=0.1667,0.1667,0.1667,1||-i A=solid:1,1,1,1 -i Source=file:autocrop.pfm -i Mask=solid:1,1,1,1 bbox=2 NatronOfxParamProcessR=0 NatronOfxParamProcessG=0 NatronOfxParamProcessB=0 NatronOfxParamProcessA=0"
+    # Issue #554: in the general context, an RGB Source with a connected mask gives an RGB Output, with the
+    # expected values. These plug-ins set the Output to the components of their inputs, so that a host
+    # whose default differs from Support's (counting the mask or not) no longer makes them fail to render.
+    # hostDemo's default and Support's agree (both leave the masks out), so these cases check the result,
+    # not the plug-ins' own Output request: they pass with or without it.
+    "KeyMix general RGB with mask|net.sf.openfx.KeyMix|general|*|comps=RGB+mean=1,1,1||--components rgba,rgb,alpha -i A=solid:1,1,1,1#rgb -i B=solid:0.25,0.5,0.75,1#rgb -i Mask=solid:1,1,1,1 --frames 0"
+    "CopyRectangle RGB with mask|net.sf.openfx.CopyRectanglePlugin|general|*|comps=RGB+mean=1,1,1||--components rgba,rgb,alpha -i A=solid:1,1,1,1#rgb -i B=solid:0,0,0,1#rgb -i Mask=solid:1,1,1,1 --frames 0 --window 360,288,361,289"
+    "Dissolve general RGB with mask|net.sf.openfx.DissolvePlugin|general|*|comps=RGB+mean=0.5,0.5,0.5||--components rgba,rgb,alpha -i 0=solid:0,0,0,1#rgb -i 1=solid:1,1,1,1#rgb -i Mask=solid:1,1,1,1 which=0.5 --frames 0"
+    "IDistort RGB with mask|net.sf.openfx.IDistort|general|float|comps=RGB+mean=0.25,0.5,0.75||--components rgba,rgb,alpha -i Source=solid:0.25,0.5,0.75,1#rgb -i UV=solid:0,0,0,1#rgb -i Mask=solid:1,1,1,1 --frames 0"
+    "STMap RGB with mask|net.sf.openfx.STMap|general|float|comps=RGB+mean=0.25,0.5,0.75||--components rgba,rgb,alpha -i Source=solid:0.25,0.5,0.75,1#rgb -i UV=solid:0.5,0.5,0,1#rgb -i Mask=solid:1,1,1,1 --frames 0"
+    "LensDistortion RGB with mask|net.sf.openfx.LensDistortion|general|*|comps=RGB+mean=0.25,0.5,0.75||--components rgba,rgb,alpha -i Source=solid:0.25,0.5,0.75,1#rgb -i Mask=solid:1,1,1,1 --frames 0"
     # HSVTool (issue #322): the default Output Alpha (Hue, full range) sets alpha to 1, even with Mix
     # 0; Clamp Black (on by default in HSVTool 1, issue #272) clamps float images; a gain other than 1 adjusts (saturation
     # 2/3 -> 0.5 here); outside the mask, a non-Source Output Alpha is 0. With Output Alpha = Source,
