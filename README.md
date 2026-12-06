@@ -163,9 +163,8 @@ release (a prerelease, as openfx-io's
 
 | Asset | Natron's CI downloads it | Built by (workflow, job), artifact |
 |-------|--------------------------|------------------------------------|
-| `openfx-misc-build-ubuntu_24-testing.zip` | yes: Linux, `ubuntu-24.04` | no longer updated: the Linux asset that Natron's CI still uses, until it switches to rocky9; never deleted before that |
 | `openfx-misc-build-windows_ucrt64-testing.zip` | yes: Windows, MSYS2 UCRT64 | ci.yml, `build_windows` (MSYS2 UCRT64), `openfx-misc-build-windows_ucrt64-testing` |
-| `openfx-misc-build-rocky9-testing.zip` | not yet | ci.yml, `build_linux_rocky9` (Rocky Linux 9, as the binary release), `openfx-misc-build-rocky9-testing` |
+| `openfx-misc-build-rocky9-testing.zip` | yes: Linux | ci.yml, `build_linux_rocky9` (Rocky Linux 9, as the binary release), `openfx-misc-build-rocky9-testing` |
 | `openfx-misc-build-windows_msvc_x64-testing.zip` | not yet | nightly.yml (weekly), `windows_msvc` (MSVC x64), `openfx-misc-build-windows_msvc_x64-testing` |
 | `openfx-misc-build-windows_msvc_arm64x-testing.zip` | no (Windows on Arm) | nightly.yml (weekly), `windows_msvc` and `windows_msvc_arm` (MSVC Arm64X), `openfx-misc-build-windows_msvc_arm64x-testing` |
 

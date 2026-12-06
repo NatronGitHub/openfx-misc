@@ -35,8 +35,7 @@ name: Continuous Integration tests
 # tests with, as the artifacts openfx-misc-build-rocky9-testing and
 # openfx-misc-build-windows_ucrt64-testing (kept 7 days). natron-testing.yml then publishes them as
 # the assets of the natron_testing release (the MSVC ones come from nightly.yml). No extra build:
-# they are the bundles that the job has just tested. The Ubuntu job no longer makes any: the
-# ubuntu_24 asset stays as it is until Natron's CI uses rocky9 (NatronGitHub/Natron#2223).
+# they are the bundles that the job has just tested. The Ubuntu job makes none.
 #
 # Pinned or rolling (the weekly rules of https://github.com/NatronGitHub/Natron/issues/2156): only a
 # fully pinned job (a pinned container or SDK, and pinned sources) may skip a build whose build key
