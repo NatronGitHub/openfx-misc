@@ -3044,7 +3044,7 @@ for _steps in (1, 2, 3, 5):
         input="ramp", channels="rgba", tolerance=2e-2,
         clips={"Source": "ramp", "Mask": "white"}))
 
-# Smear: the mean of nearest-pixel samples taken back along a direction
+# Smear (#544): the mean of nearest-pixel samples, back along a direction
 # (Linear), towards the centre (Zoom) or around it (Radial, in degrees).
 # The reference's radial mode reads black outside of the picture, the two
 # others the nearest pixel.
