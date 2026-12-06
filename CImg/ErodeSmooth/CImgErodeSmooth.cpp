@@ -24,6 +24,7 @@
 #include <memory>
 #include <cmath>
 #include <cstring>
+#include <cstddef> // std::size_t
 #include <cfloat> // DBL_MAX
 #include <algorithm>
 #if defined(_WIN32) || defined(__WIN32__) || defined(WIN32)
@@ -161,7 +162,7 @@ static inline
 T
 get_data(T *data,
          const int N,
-         const unsigned long off,
+         const std::size_t off,
          const bool boundary_conditions,
          const int x)
 {
@@ -190,7 +191,7 @@ static void
 _cimg_box_apply(T *data,
                 const double width,
                 const int N,
-                const unsigned long off,
+                const std::size_t off,
                 const int iter,
                 const int order,
                 const bool boundary_conditions)
@@ -307,20 +308,20 @@ box(CImg<T>& img,
     case 'y': {
         cimg_pragma_openmp(parallel for collapse(3) if (_width>=256 && _height*_depth*_spectrum>=16))
         cimg_forXZC(img, x, z, c)
-        _cimg_box_apply(img.data(x, 0, z, c), width, _height, (unsigned long)_width, iter, order, boundary_conditions);
+        _cimg_box_apply(img.data(x, 0, z, c), width, _height, static_cast<std::size_t>(_width), iter, order, boundary_conditions);
     }
     break;
     case 'z': {
         cimg_pragma_openmp(parallel for collapse(3) if (_width>=256 && _height*_depth*_spectrum>=16))
         cimg_forXYC(img, x, y, c)
-        _cimg_box_apply(img.data(x, y, 0, c), width, _depth, (unsigned long)(_width * _height),
+        _cimg_box_apply(img.data(x, y, 0, c), width, _depth, static_cast<std::size_t>(_width) * _height,
                         iter, order, boundary_conditions);
     }
     break;
     default: {
         cimg_pragma_openmp(parallel for collapse(3) if (_width>=256 && _height*_depth*_spectrum>=16))
         cimg_forXYZ(img, x, y, z)
-        _cimg_box_apply(img.data(x, y, z, 0), width, _spectrum, (unsigned long)(_width * _height * _depth),
+        _cimg_box_apply(img.data(x, y, z, 0), width, _spectrum, static_cast<std::size_t>(_width) * _height * _depth,
                         iter, order, boundary_conditions);
     }
     }

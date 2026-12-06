@@ -67,6 +67,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //     with kOfxStatErrFormat (issue #226): they were processed as if they had 3 or 4
 //     components (a Debug assert; in Release, a read past the source pixel). RGBA and RGB output
 //     is unchanged.
+//     A Screen Type value that is not an option (a corrupt project) fails the render with an error (#506).
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
@@ -215,14 +216,6 @@ public:
 protected:
     // clamp for integer PIX types
     template<class PIX>
-    float clamp(float value,
-                int maxValue) const
-    {
-        return (std::max)( 0.f, (std::min)( value, float(maxValue) ) );
-    }
-
-    // clamp for integer PIX types
-    template<class PIX>
     double clamp(double value,
                  int maxValue) const
     {
@@ -233,22 +226,6 @@ private:
 };
 
 // floats don't clamp except if _clampBlack or _clampWhite
-template<>
-float
-DespillProcessorBase::clamp<float>(float value,
-                                   int maxValue) const
-{
-    assert(maxValue == 1.);
-    unused(maxValue);
-    if ( _clampBlack && (value < 0.) ) {
-        value = 0.f;
-    } else if ( _clampWhite && (value > 1.0) ) {
-        value = 1.0f;
-    }
-
-    return value;
-}
-
 template<>
 double
 DespillProcessorBase::clamp<float>(double value,

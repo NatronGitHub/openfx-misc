@@ -78,8 +78,7 @@ user's shared `$XDG_CACHE_HOME/mesa_shader_cache_db` (by default `~/.cache/mesa_
 The variables also reach the host's own Mesa, if it uses one (Linux), and the processes that the
 host starts. The cache is tied to the Shadertoy binary: a new version starts with an empty cache.
 Its size is capped at 1 GB by default (`MESA_SHADER_CACHE_MAX_SIZE`).
-Natron 2.6 is to turn the cache on by default, in a folder of Natron's cache directory, unless
-these variables are already set.
+Natron does not turn the cache on: set these variables in its environment.
 The Windows OSMesa Shadertoy has no shader cache.
 
 **Install either the full set or standalone bundles, not both**: the standalone
@@ -166,7 +165,7 @@ release (a prerelease, as openfx-io's
 |-------|--------------------------|------------------------------------|
 | `openfx-misc-build-ubuntu_24-testing.zip` | yes: Linux, `ubuntu-24.04` | no longer updated: the Linux asset that Natron's CI still uses, until it switches to rocky9; never deleted before that |
 | `openfx-misc-build-windows_ucrt64-testing.zip` | yes: Windows, MSYS2 UCRT64 | ci.yml, `build_windows` (MSYS2 UCRT64), `openfx-misc-build-windows_ucrt64-testing` |
-| `openfx-misc-build-rocky9-testing.zip` | not yet (Natron's CI is to switch to it) | ci.yml, `build_linux_rocky9` (Rocky Linux 9, as the binary release), `openfx-misc-build-rocky9-testing` |
+| `openfx-misc-build-rocky9-testing.zip` | not yet | ci.yml, `build_linux_rocky9` (Rocky Linux 9, as the binary release), `openfx-misc-build-rocky9-testing` |
 | `openfx-misc-build-windows_msvc_x64-testing.zip` | not yet | nightly.yml (weekly), `windows_msvc` (MSVC x64), `openfx-misc-build-windows_msvc_x64-testing` |
 | `openfx-misc-build-windows_msvc_arm64x-testing.zip` | no (Windows on Arm) | nightly.yml (weekly), `windows_msvc` and `windows_msvc_arm` (MSVC Arm64X), `openfx-misc-build-windows_msvc_arm64x-testing` |
 
@@ -288,7 +287,7 @@ grouping).
 * EqualizeCImg: Equalize the histogram.
 * GradeOFX: Modify the tonal spread of an image from the white and black points.
 * HistEqCImg: Equalize the luminance histogram. 
-* HSVToolOFX: Adjust hue, saturation and brightnes, or perform color replacement.
+* HSVToolOFX: Adjust hue, saturation and brightness, or perform color replacement.
 * HueCorrectOFX: Apply hue-dependent color adjustments using lookup curves.
 * InvertOFX: Inverse the selected channels.
 * Log2LinOFX: Convert from/to the logarithmic space used by Cineon files
@@ -371,7 +370,7 @@ grouping).
 ### Transform
 
 * AdjustRoD: Enlarges the input image by a given amount, with copies of the closest edge pixel (default) or black and transparent pixels.
-* Card3DOFX: Transform and image as if it were projected on a 3D card.
+* Card3DOFX: Transform an image as if it were projected on a 3D card.
 * CornerPinOFX and CornerPinMaskedOFX: Fit an image to another in translation, rotation, scale, and shear
 * CropOFX: Remove everything outside from the image of a rectangle.
 * IDistortOFX: Distort an image, based on a displacement map.
@@ -388,7 +387,7 @@ grouping).
 
 These plugins are compatible with the Sony Vegas and Nuke [multiview extensions](http://openeffects.org/standard_changes/multi-view-effects).
 
-* JoinViewsOFX: JoinView inputs to make a stereo output.
+* JoinViewsOFX: Join two inputs into a multiview output: the Left input gives the first view, the Right input every other view.
 * OneViewOFX: Takes one view from the input.
 * Stereo/AnaglyphOFX: Make an anaglyph image out of two views of the input: by default the first two views.
 * Stereo/MixViewsOFX: Mix two views together: by default the first two views.
@@ -552,8 +551,8 @@ to the prefix (or absolute). The main options are:
 - `-DOFX_BUILD_HOSTDEMO=ON`: also build openfx's test host `hostDemo` and install it into
   `<prefix>/bin`, for the render tests: `.github/tools/rendertest.sh <prefix>` (checks
   the outputs of a few plugins) and `.github/tools/smoketest.sh <prefix>` (renders every
-  plugin with its default parameters); `tests/nuke` compares the plugins with the nodes
-  of the same name in Nuke (local only, see `tests/nuke/README.md`). hostDemo uses
+  plugin with its default parameters); `tests/nuke` compares the plugins with a reference
+  host (local only, see `tests/nuke/README.md`). hostDemo uses
   openfx's HostSupport library, which
   needs the system expat: `libexpat1-dev` (Debian, Ubuntu), `expat-devel` (Rocky, Fedora),
   MSYS2 `mingw-w64-ucrt-x86_64-expat`, vcpkg `expat`; on macOS, MacPorts' `expat`

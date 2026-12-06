@@ -705,8 +705,6 @@ public:
         double readDouble(void);
         int readInt(void);
 
-        void dump(void);
-
         FILE *f_;
         std::string error_;
 
@@ -854,29 +852,6 @@ std::string PFBarrelCommon::FileReader::readRawLine(void)
     }
     return rv;
 }
-
-
-#ifdef DEBUG
-void PFBarrelCommon::FileReader::dump(void)
-{
-    std::printf("VERSION [%i]\n", version_);
-    std::printf("ERROR [%s]\n", error_.c_str());
-    std::printf("ORIG WH %i %i PA %f\n", orig_w_, orig_h_, orig_pa_);
-    std::printf("UNDIST WH %i %i\n", undist_w_, undist_h_);
-    std::printf("MODEL %i\n", model_);
-    std::printf("SQUEEZE %f\n", squeeze_);
-    std::printf("NKEYS %i\n", nkeys_);
-    
-    for (int i = 0; i < nkeys_; i++) {
-        std::printf("KEY %i FRAME %i\n", i, frame_[i]);
-        std::printf("KEY %i C3 %f\n", i, c3_[i]);
-        std::printf("KEY %i C5 %f\n", i, c5_[i]);
-        std::printf("KEY %i XP %f\n", i, xp_[i]);
-        std::printf("KEY %i YP %f\n", i, yp_[i]);
-    }
-}
-#endif
-
 
 
 static bool gIsMultiPlaneV1;

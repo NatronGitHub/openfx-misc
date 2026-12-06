@@ -82,7 +82,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              Natron changelog); a one-frame range with a Frame Interval larger than 1 blends that frame (it was
 //              passed through by isIdentity, and the render was black), and the issue #335 fix (Product on byte
 //              and short images)
-// version 3.1: an Operation value that is not an option (a corrupt project) fails the render with an error (#506)
+// versions 2.1 and 3.1: an Operation value that is not an option (a corrupt project) fails the render with an error (#506)
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
@@ -308,29 +308,29 @@ private:
             if (g) {
                 if (b) {
                     if (a) {
-                        return process<true, true, true, true >(procWindow, rs); // RGBA
+                        return processWindow<true, true, true, true >(procWindow, rs); // RGBA
                     } else {
-                        return process<true, true, true, false>(procWindow, rs); // RGBa
+                        return processWindow<true, true, true, false>(procWindow, rs); // RGBa
                     }
                 } else {
                     if (a) {
-                        return process<true, true, false, true >(procWindow, rs); // RGbA
+                        return processWindow<true, true, false, true >(procWindow, rs); // RGbA
                     } else {
-                        return process<true, true, false, false>(procWindow, rs); // RGba
+                        return processWindow<true, true, false, false>(procWindow, rs); // RGba
                     }
                 }
             } else {
                 if (b) {
                     if (a) {
-                        return process<true, false, true, true >(procWindow, rs); // RgBA
+                        return processWindow<true, false, true, true >(procWindow, rs); // RgBA
                     } else {
-                        return process<true, false, true, false>(procWindow, rs); // RgBa
+                        return processWindow<true, false, true, false>(procWindow, rs); // RgBa
                     }
                 } else {
                     if (a) {
-                        return process<true, false, false, true >(procWindow, rs); // RgbA
+                        return processWindow<true, false, false, true >(procWindow, rs); // RgbA
                     } else {
-                        return process<true, false, false, false>(procWindow, rs); // Rgba
+                        return processWindow<true, false, false, false>(procWindow, rs); // Rgba
                     }
                 }
             }
@@ -338,29 +338,29 @@ private:
             if (g) {
                 if (b) {
                     if (a) {
-                        return process<false, true, true, true >(procWindow, rs); // rGBA
+                        return processWindow<false, true, true, true >(procWindow, rs); // rGBA
                     } else {
-                        return process<false, true, true, false>(procWindow, rs); // rGBa
+                        return processWindow<false, true, true, false>(procWindow, rs); // rGBa
                     }
                 } else {
                     if (a) {
-                        return process<false, true, false, true >(procWindow, rs); // rGbA
+                        return processWindow<false, true, false, true >(procWindow, rs); // rGbA
                     } else {
-                        return process<false, true, false, false>(procWindow, rs); // rGba
+                        return processWindow<false, true, false, false>(procWindow, rs); // rGba
                     }
                 }
             } else {
                 if (b) {
                     if (a) {
-                        return process<false, false, true, true >(procWindow, rs); // rgBA
+                        return processWindow<false, false, true, true >(procWindow, rs); // rgBA
                     } else {
-                        return process<false, false, true, false>(procWindow, rs); // rgBa
+                        return processWindow<false, false, true, false>(procWindow, rs); // rgBa
                     }
                 } else {
                     if (a) {
-                        return process<false, false, false, true >(procWindow, rs); // rgbA
+                        return processWindow<false, false, false, true >(procWindow, rs); // rgbA
                     } else {
-                        return process<false, false, false, false>(procWindow, rs); // rgba
+                        return processWindow<false, false, false, false>(procWindow, rs); // rgba
                     }
                 }
             }
@@ -369,7 +369,7 @@ private:
     } // multiThreadProcessImages
 
     template<bool processR, bool processG, bool processB, bool processA>
-    void process(const OfxRectI& procWindow, const OfxPointD& rs)
+    void processWindow(const OfxRectI& procWindow, const OfxPointD& rs)
     {
         unused(rs);
         assert(1 <= nComponents && nComponents <= 4);
@@ -857,7 +857,7 @@ FrameBlendPlugin::setupAndProcess(FrameBlendProcessorBase &processor,
             if ( !sumWeightsData && (operation == eOperationAverage) ) {
                 sumWeights.reset( new ImageMemory(nPixels * sizeof(float), this) );
                 sumWeightsData = (float*)sumWeights->lock();
-                std::fill(sumWeightsData, sumWeightsData + nPixels, 0);
+                std::fill(sumWeightsData, sumWeightsData + nPixels, 0.f);
             }
             // Initialize touched image if operator is min or max
             if ( !touchedData && ( (operation == eOperationMin) || (operation == eOperationMax) ) ) {

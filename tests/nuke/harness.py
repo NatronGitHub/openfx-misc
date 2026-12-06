@@ -131,8 +131,11 @@ def case_ofx_times(case):
 
 
 def case_views(case):
-    """The views to compare: names of case_project_views(case)."""
-    return case.get("views", ["left"])
+    """The views to compare: names of case_project_views(case).
+
+    By default, the first project view.
+    """
+    return case.get("views", case_project_views(case)[:1])
 
 
 def case_project_views(case):
