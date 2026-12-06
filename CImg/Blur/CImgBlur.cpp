@@ -30,6 +30,7 @@
 #include <utility>
 #include <new> // std::bad_alloc
 #include <vector>
+#include <cstddef> // std::ptrdiff_t, std::size_t
 #if defined(_WIN32) || defined(__WIN32__) || defined(WIN32)
 #include <windows.h>
 #endif
@@ -491,17 +492,52 @@ makeFirKernel(double size,
     return kernel;
 }
 
+// The lines of an image along an axis: line l, 0 <= l < count(), starts at start(l), and its n() samples
+// are stride() apart (along y, the lines are the columns of each slice and channel). The offsets are
+// std::ptrdiff_t: an image may have more than 2^31 samples, and long is 32-bit on Windows.
+class ImageLines
+{
+public:
+    ImageLines(cimg_library::CImg<cimgpix_t>& img,
+               Axis axis)
+        : _data( img.data() )
+        , _axis(axis)
+        , _w( img.width() )
+        , _h( img.height() )
+        , _dc( static_cast<std::ptrdiff_t>( img.depth() ) * img.spectrum() )
+    {
+    }
+
+    std::ptrdiff_t n() const { return (_axis == Axis::eX) ? _w : _h; }
+
+    std::ptrdiff_t stride() const { return (_axis == Axis::eX) ? 1 : _w; }
+
+    std::ptrdiff_t count() const { return ( (_axis == Axis::eX) ? _h : _w ) * _dc; }
+
+    cimgpix_t* start(std::ptrdiff_t l) const
+    {
+        return (_axis == Axis::eX) ? _data + l * _w : _data + (l % _w) + (l / _w) * _w * _h;
+    }
+
+private:
+    cimgpix_t* _data;
+    Axis _axis;
+    std::ptrdiff_t _w;
+    std::ptrdiff_t _h;
+    std::ptrdiff_t _dc; // depth * spectrum
+};
+
 // Convolve the n samples c[0..n-1] (readable from c[-radius] to c[n-1+radius]) with the symmetric
 // kernel, and write the result to p[0], p[stride], ...
 inline void
 filterLine(const double* c,
-           long n,
+           std::ptrdiff_t n,
            const std::vector<double>& kernel,
            cimgpix_t* p,
-           long stride)
+           std::ptrdiff_t stride)
 {
     const int radius = static_cast<int>(kernel.size()) - 1;
-    for (long i = 0; i < n; ++i) {
+    for (std::ptrdiff_t i = 0; i < n; ++i) {
         double v = kernel[0] * c[i];
         for (int k = 1; k <= radius; ++k) {
             v += kernel[k] * (c[i - k] + c[i + k]);
@@ -514,12 +550,12 @@ filterLine(const double* c,
 // c[n]), written to p[0], p[stride], ...
 inline void
 differentiateLine(const double* c,
-                  long n,
+                  std::ptrdiff_t n,
                   int order,
                   cimgpix_t* p,
-                  long stride)
+                  std::ptrdiff_t stride)
 {
-    for (long i = 0; i < n; ++i) {
+    for (std::ptrdiff_t i = 0; i < n; ++i) {
         const double v = (order == 1) ? (c[i + 1] - c[i - 1]) / 2. : c[i + 1] - 2. * c[i] + c[i - 1];
         p[i * stride] = static_cast<cimgpix_t>(v);
     }
@@ -544,17 +580,12 @@ firGaussian(cimg_library::CImg<cimgpix_t>& img,
         return true;
     }
     const std::vector<double> kernel = makeFirKernel(size, radius);
-    const long w = img.width(), h = img.height(), d = img.depth(), s = img.spectrum();
-    // line l starts at first(l), its samples are stride apart, and it has n samples
-    const long n = (axis == Axis::eX) ? w : h;
-    const long stride = (axis == Axis::eX) ? 1 : w;
-    const long nLines = (axis == Axis::eX) ? h * d * s : w * d * s;
-    cimgpix_t* const data = img.data();
-    auto first = [&](long l) -> cimgpix_t* {
-        return (axis == Axis::eX) ? data + l * w : data + (l % w) + (l / w) * w * h;
-    };
-    const long pad = (std::max)(radius, 1); // the derivatives need one sample on each side
-    const long block = 256; // lines between two calls to aborted()
+    const ImageLines imageLines(img, axis);
+    const std::ptrdiff_t n = imageLines.n();
+    const std::ptrdiff_t stride = imageLines.stride();
+    const std::ptrdiff_t nLines = imageLines.count();
+    const std::ptrdiff_t pad = (std::max)(radius, 1); // the derivatives need one sample on each side
+    const std::ptrdiff_t block = 256; // lines between two calls to aborted()
 #if defined(_OPENMP) && defined(cimg_use_openmp)
     const int nThreads = (std::max)(1, omp_get_max_threads());
 #else
@@ -568,11 +599,11 @@ firGaussian(cimg_library::CImg<cimgpix_t>& img,
     } catch (const std::bad_alloc&) {
         throw OFX::Exception::Suite(kOfxStatErrMemory);
     }
-    for (long l0 = 0; l0 < nLines; l0 += block) {
+    for (std::ptrdiff_t l0 = 0; l0 < nLines; l0 += block) {
         if ( aborted() ) {
             return false;
         }
-        const long l1 = (std::min)(l0 + block, nLines);
+        const std::ptrdiff_t l1 = (std::min)(l0 + block, nLines);
         cimg_pragma_openmp(parallel num_threads(nThreads))
         {
 #if defined(_OPENMP) && defined(cimg_use_openmp)
@@ -581,15 +612,15 @@ firGaussian(cimg_library::CImg<cimgpix_t>& img,
             std::vector<double>& line = lines[0];
 #endif
             cimg_pragma_openmp(for)
-            for (long l = l0; l < l1; ++l) {
-                cimgpix_t* const p = first(l);
+            for (std::ptrdiff_t l = l0; l < l1; ++l) {
+                cimgpix_t* const p = imageLines.start(l);
                 auto load = [&]() {
-                    for (long i = 0; i < n; ++i) {
+                    for (std::ptrdiff_t i = 0; i < n; ++i) {
                         line[pad + i] = p[i * stride];
                     }
                     const double left = neumann ? line[pad] : 0.;
                     const double right = neumann ? line[pad + n - 1] : 0.;
-                    for (long i = 0; i < pad; ++i) {
+                    for (std::ptrdiff_t i = 0; i < pad; ++i) {
                         line[i] = left;
                         line[pad + n + i] = right;
                     }
@@ -779,7 +810,7 @@ static inline
 T
 get_data(const T *ptr,
          const int N,
-         const unsigned long off,
+         const std::size_t off,
          const bool boundary_conditions,
          const int x)
 {
@@ -809,7 +840,7 @@ static void
 _cimg_blur_box_apply(T *ptr,
                      const float boxsize,
                      const int N,
-                     const unsigned long off,
+                     const std::size_t off,
                      const int order,
                      const bool boundary_conditions,
                      const unsigned int nb_iter)
@@ -961,20 +992,20 @@ boxfilter(CImg<T>& img,
     case 'y': {
         cimg_pragma_openmp(parallel for collapse(3) if (_width>=256 && _height*_depth*_spectrum>=16))
         cimg_forXZC(img, x, z, c)
-        _cimg_blur_box_apply(img.data(x, 0, z, c), nboxsize, _height, (unsigned long)_width, order, boundary_conditions, nb_iter);
+        _cimg_blur_box_apply(img.data(x, 0, z, c), nboxsize, _height, static_cast<std::size_t>(_width), order, boundary_conditions, nb_iter);
         break;
     }
     case 'z': {
         cimg_pragma_openmp(parallel for collapse(3) if (_width>=256 && _height*_depth*_spectrum>=16))
         cimg_forXYC(img, x, y, c)
-        _cimg_blur_box_apply(img.data(x, y, 0, c), nboxsize, _depth, (unsigned long)(_width * _height),
+        _cimg_blur_box_apply(img.data(x, y, 0, c), nboxsize, _depth, static_cast<std::size_t>(_width) * _height,
                              order, boundary_conditions, nb_iter);
         break;
     }
     default: {
         cimg_pragma_openmp(parallel for collapse(3) if (_width>=256 && _height*_depth*_spectrum>=16))
         cimg_forXYZ(img, x, y, z)
-        _cimg_blur_box_apply(img.data(x, y, z, 0), nboxsize, _spectrum, (unsigned long)(_width * _height * _depth),
+        _cimg_blur_box_apply(img.data(x, y, z, 0), nboxsize, _spectrum, static_cast<std::size_t>(_width) * _height * _depth,
                              order, boundary_conditions, nb_iter);
     }
     }
@@ -999,7 +1030,7 @@ static void
 _cimg_recursive_apply(T *data,
                       const double filter[],
                       const int N,
-                      const unsigned long off,
+                      const std::size_t off,
                       const int order,
                       const bool boundary_conditions)
 {
@@ -1291,20 +1322,20 @@ vanvliet(CImg<T>& img,
     case 'y': {
         cimg_pragma_openmp(parallel for collapse(3) if (_width>=256 && _height*_depth*_spectrum>=16))
         cimg_forXZC(img, x, z, c)
-        _cimg_recursive_apply<4>(img.data(x, 0, z, c), filter, _height, (unsigned long)_width, order, boundary_conditions);
+        _cimg_recursive_apply<4>(img.data(x, 0, z, c), filter, _height, static_cast<std::size_t>(_width), order, boundary_conditions);
     }
     break;
     case 'z': {
         cimg_pragma_openmp(parallel for collapse(3) if (_width>=256 && _height*_depth*_spectrum>=16))
         cimg_forXYC(img, x, y, c)
-        _cimg_recursive_apply<4>(img.data(x, y, 0, c), filter, _depth, (unsigned long)(_width * _height),
+        _cimg_recursive_apply<4>(img.data(x, y, 0, c), filter, _depth, static_cast<std::size_t>(_width) * _height,
                                  order, boundary_conditions);
     }
     break;
     default: {
         cimg_pragma_openmp(parallel for collapse(3) if (_width>=256 && _height*_depth*_spectrum>=16))
         cimg_forXYZ(img, x, y, z)
-        _cimg_recursive_apply<4>(img.data(x, y, z, 0), filter, _spectrum, (unsigned long)(_width * _height * _depth),
+        _cimg_recursive_apply<4>(img.data(x, y, z, 0), filter, _spectrum, static_cast<std::size_t>(_width) * _height * _depth,
                                  order, boundary_conditions);
     }
     }
@@ -1500,9 +1531,9 @@ erodeBlurQualityFactor(double size,
 }
 
 // floor(a / b) for b > 0
-inline long
-floorDiv(long a,
-         long b)
+inline std::ptrdiff_t
+floorDiv(std::ptrdiff_t a,
+         std::ptrdiff_t b)
 {
     return (a >= 0) ? a / b : -( (-a + b - 1) / b );
 }
@@ -1537,65 +1568,64 @@ erodeBlurAxis(cimg_library::CImg<cimgpix_t>& img,
     if (radius > 0) {
         kernel = makeFirKernel(size / f, radius);
     }
-    const long w = img.width(), h = img.height(), d = img.depth(), sp = img.spectrum();
-    const long n = (axis == Axis::eX) ? w : h;
-    const long stride = (axis == Axis::eX) ? 1 : w;
-    const long nLines = (axis == Axis::eX) ? h * d * sp : w * d * sp;
-    cimgpix_t* const data = img.data();
+    const ImageLines imageLines(img, axis);
+    const std::ptrdiff_t n = imageLines.n();
+    const std::ptrdiff_t stride = imageLines.stride();
+    const std::ptrdiff_t nLines = imageLines.count();
     // the samples that are read: those of the source region, within the lines
-    const long i0 = (std::max)(0L, static_cast<long>(rod0) - origin);
-    const long i1 = (std::min)(n, static_cast<long>(rod1) - origin) - 1;
-    const long iMin = (i0 <= i1) ? i0 : 0;
-    const long iMax = (i0 <= i1) ? i1 : n - 1;
+    const std::ptrdiff_t i0 = (std::max)(std::ptrdiff_t(0), static_cast<std::ptrdiff_t>(rod0) - origin);
+    const std::ptrdiff_t i1 = (std::min)(n, static_cast<std::ptrdiff_t>(rod1) - origin) - 1;
+    const std::ptrdiff_t iMin = (i0 <= i1) ? i0 : 0;
+    const std::ptrdiff_t iMax = (i0 <= i1) ? i1 : n - 1;
     // the reduced pixels of the source region
-    const long lowMin = floorDiv(origin + iMin, f);
-    const long lowMax = floorDiv(origin + iMax, f);
+    const std::ptrdiff_t lowMin = floorDiv(origin + iMin, f);
+    const std::ptrdiff_t lowMax = floorDiv(origin + iMax, f);
     // the position, in reduced pixels, of the sample i
-    auto position = [&](long i) -> double {
+    auto position = [&](std::ptrdiff_t i) -> double {
         const double X = static_cast<double>(origin + i);
         return (axis == Axis::eX) ? (X - f / 2) / f : (X + 0.5) / f - 0.5;
     };
-    auto clampLow = [&](long k) -> long {
+    auto clampLow = [&](std::ptrdiff_t k) -> std::ptrdiff_t {
         return (std::min)( (std::max)(k, lowMin), lowMax );
     };
-    const long kOut0 = clampLow( static_cast<long>( std::floor( position(0) ) ) );
-    const long kOut1 = clampLow( static_cast<long>( std::floor( position(n - 1) ) ) + 1 );
-    const long kNeed0 = clampLow(kOut0 - radius);
-    const long kNeed1 = clampLow(kOut1 + radius);
+    const std::ptrdiff_t kOut0 = clampLow( static_cast<std::ptrdiff_t>( std::floor( position(0) ) ) );
+    const std::ptrdiff_t kOut1 = clampLow( static_cast<std::ptrdiff_t>( std::floor( position(n - 1) ) ) + 1 );
+    const std::ptrdiff_t kNeed0 = clampLow(kOut0 - radius);
+    const std::ptrdiff_t kNeed1 = clampLow(kOut1 + radius);
     // the reduced lines are short: this path runs without OpenMP (the f = 1 path, firGaussian(), uses it)
     std::vector<double> low(kNeed1 - kNeed0 + 1);
     std::vector<double> blurred(kOut1 - kOut0 + 1);
     std::vector<double> line(n);
-    const long block = 256; // lines between two calls to aborted()
-    for (long l = 0; l < nLines; ++l) {
+    const std::ptrdiff_t block = 256; // lines between two calls to aborted()
+    for (std::ptrdiff_t l = 0; l < nLines; ++l) {
         if ( (l % block == 0) && aborted() ) {
             return false;
         }
-        cimgpix_t* const p = (axis == Axis::eX) ? data + l * w : data + (l % w) + (l / w) * w * h;
-        for (long i = 0; i < n; ++i) {
+        cimgpix_t* const p = imageLines.start(l);
+        for (std::ptrdiff_t i = 0; i < n; ++i) {
             line[i] = p[i * stride];
         }
-        for (long k = kNeed0; k <= kNeed1; ++k) {
+        for (std::ptrdiff_t k = kNeed0; k <= kNeed1; ++k) {
             double sum = 0.;
             for (int j = 0; j < f; ++j) {
-                const long i = (std::min)( (std::max)(k * f + j - origin, iMin), iMax );
+                const std::ptrdiff_t i = (std::min)( (std::max)(k * f + j - origin, iMin), iMax );
                 sum += line[i];
             }
             low[k - kNeed0] = sum / f;
         }
-        for (long k = kOut0; k <= kOut1; ++k) {
+        for (std::ptrdiff_t k = kOut0; k <= kOut1; ++k) {
             double v = kernel[0] * low[k - kNeed0];
             for (int t = 1; t <= radius; ++t) {
                 v += kernel[t] * (low[clampLow(k - t) - kNeed0] + low[clampLow(k + t) - kNeed0]);
             }
             blurred[k - kOut0] = v;
         }
-        for (long i = 0; i < n; ++i) {
+        for (std::ptrdiff_t i = 0; i < n; ++i) {
             const double u = position(i);
             const double k = std::floor(u);
             const double frac = u - k;
-            const long k0 = clampLow( static_cast<long>(k) );
-            const long k1 = clampLow(static_cast<long>(k) + 1);
+            const std::ptrdiff_t k0 = clampLow( static_cast<std::ptrdiff_t>(k) );
+            const std::ptrdiff_t k1 = clampLow(static_cast<std::ptrdiff_t>(k) + 1);
             p[i * stride] = static_cast<cimgpix_t>( (1. - frac) * blurred[k0 - kOut0] + frac * blurred[k1 - kOut0] );
         }
     }
@@ -2483,7 +2513,7 @@ public:
             cimgpix_t *px = &cimg0(0, 0, 0, 0), *py = &cimg0(0, 0, 0, 1);
             switch (params.colorspace) {
                 case eColorspaceRec709: {
-                    for (unsigned long N = (unsigned long)cimg.width() * cimg.height() * cimg.depth(); N; --N) {
+                    for (std::size_t N = static_cast<std::size_t>( cimg.width() ) * cimg.height() * cimg.depth(); N; --N) {
                         float X, Y, Z;
                         Color::rgb709_to_xyz(*pr, *pg, *pb, &X, &Y, &Z);
                         float XYZ = X + Y + Z;
@@ -2500,7 +2530,7 @@ public:
                     break;
                 }
                 case eColorspaceRec2020: {
-                    for (unsigned long N = (unsigned long)cimg.width() * cimg.height() * cimg.depth(); N; --N) {
+                    for (std::size_t N = static_cast<std::size_t>( cimg.width() ) * cimg.height() * cimg.depth(); N; --N) {
                         float X, Y, Z;
                         Color::rgb2020_to_xyz(*pr, *pg, *pb, &X, &Y, &Z);
                         float XYZ = X + Y + Z;
@@ -2517,7 +2547,7 @@ public:
                     break;
                 }
                 case eColorspaceACESAP0: {
-                    for (unsigned long N = (unsigned long)cimg.width() * cimg.height() * cimg.depth(); N; --N) {
+                    for (std::size_t N = static_cast<std::size_t>( cimg.width() ) * cimg.height() * cimg.depth(); N; --N) {
                         float X, Y, Z;
                         Color::rgbACESAP0_to_xyz(*pr, *pg, *pb, &X, &Y, &Z);
                         float XYZ = X + Y + Z;
@@ -2534,7 +2564,7 @@ public:
                     break;
                 }
                 case eColorspaceACESAP1: {
-                    for (unsigned long N = (unsigned long)cimg.width() * cimg.height() * cimg.depth(); N; --N) {
+                    for (std::size_t N = static_cast<std::size_t>( cimg.width() ) * cimg.height() * cimg.depth(); N; --N) {
                         float X, Y, Z;
                         Color::rgbACESAP1_to_xyz(*pr, *pg, *pb, &X, &Y, &Z);
                         float XYZ = X + Y + Z;
@@ -2647,7 +2677,7 @@ public:
             const cimgpix_t *py = &cimg0(0, 0, 0, 1);
             switch (params.colorspace) {
                 case eColorspaceRec709: {
-                    for (unsigned long N = (unsigned long)cimg.width() * cimg.height() * cimg.depth(); N; --N) {
+                    for (std::size_t N = static_cast<std::size_t>( cimg.width() ) * cimg.height() * cimg.depth(); N; --N) {
                         float Y = *pr;
                         float X, Z;
                         xyYToXYZ(*px, *py, Y, &X, &Z);
@@ -2665,7 +2695,7 @@ public:
                     break;
                 }
                 case eColorspaceRec2020: {
-                    for (unsigned long N = (unsigned long)cimg.width() * cimg.height() * cimg.depth(); N; --N) {
+                    for (std::size_t N = static_cast<std::size_t>( cimg.width() ) * cimg.height() * cimg.depth(); N; --N) {
                         float Y = *pr;
                         float X, Z;
                         xyYToXYZ(*px, *py, Y, &X, &Z);
@@ -2683,7 +2713,7 @@ public:
                     break;
                 }
                 case eColorspaceACESAP0: {
-                    for (unsigned long N = (unsigned long)cimg.width() * cimg.height() * cimg.depth(); N; --N) {
+                    for (std::size_t N = static_cast<std::size_t>( cimg.width() ) * cimg.height() * cimg.depth(); N; --N) {
                         float Y = *pr;
                         float X, Z;
                         xyYToXYZ(*px, *py, Y, &X, &Z);
@@ -2701,7 +2731,7 @@ public:
                     break;
                 }
                 case eColorspaceACESAP1: {
-                    for (unsigned long N = (unsigned long)cimg.width() * cimg.height() * cimg.depth(); N; --N) {
+                    for (std::size_t N = static_cast<std::size_t>( cimg.width() ) * cimg.height() * cimg.depth(); N; --N) {
                         float Y = *pr;
                         float X, Z;
                         xyYToXYZ(*px, *py, Y, &X, &Z);
