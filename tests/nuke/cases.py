@@ -3044,6 +3044,71 @@ for _steps in (1, 2, 3, 5):
         input="ramp", channels="rgba", tolerance=2e-2,
         clips={"Source": "ramp", "Mask": "white"}))
 
+# Smear: the mean of nearest-pixel samples taken back along a direction
+# (Linear), towards the centre (Zoom) or around it (Radial, in degrees).
+# The reference's radial mode reads black outside of the picture, the two
+# others the nearest pixel.
+SMEAR = ofx_id("Smear")
+CASES += [
+    case("DirBlur linear, length 5, angle 45",
+         ("DirBlur", {"BlurType": "linear", "BlurLength": 5,
+                      "BlurAngle": 45}),
+         (SMEAR, {"type": "Linear", "length": 5, "angle": 45,
+                  "blackOutside": 0}),
+         input="hash", channels="rgb", tolerance=1e-5),
+    case("DirBlur linear, length 3.5, angle 0, samples 2",
+         ("DirBlur", {"BlurType": "linear", "BlurLength": 3.5,
+                      "BlurAngle": 0, "Samples": 2}),
+         (SMEAR, {"type": "Linear", "length": 3.5, "angle": 0, "samples": 2,
+                  "blackOutside": 0}),
+         input="hash", channels="rgb", tolerance=1e-5),
+    case("DirBlur linear, length 6, angle -110",
+         ("DirBlur", {"BlurType": "linear", "BlurLength": 6,
+                      "BlurAngle": -110}),
+         (SMEAR, {"type": "Linear", "length": 6, "angle": -110,
+                  "blackOutside": 0}),
+         input="ramp", channels="rgb", tolerance=1e-5),
+    case("DirBlur zoom, length 6",
+         ("DirBlur", {"BlurType": "zoom", "BlurLength": 6,
+                      "BlurCenter": [10, 20]}),
+         (SMEAR, {"type": "Zoom", "length": 6, "center": [cx(10), 20],
+                  "blackOutside": 0}),
+         input="hash", channels="rgb", tolerance=1e-5),
+    case("DirBlur zoom, length 4, samples 3",
+         ("DirBlur", {"BlurType": "zoom", "BlurLength": 4, "Samples": 3,
+                      "BlurCenter": [16, 16]}),
+         (SMEAR, {"type": "Zoom", "length": 4, "samples": 3,
+                  "center": [cx(16), 16], "blackOutside": 0}),
+         input="ramp", channels="rgb", tolerance=1e-5),
+    # Samples 3 and 5: one sample less than length * samples (the step is
+    # rounded up in single precision), but at the length exactly from the
+    # centre
+    case("DirBlur zoom, length 4, samples 5",
+         ("DirBlur", {"BlurType": "zoom", "BlurLength": 4, "Samples": 5,
+                      "BlurCenter": [10, 20]}),
+         (SMEAR, {"type": "Zoom", "length": 4, "samples": 5,
+                  "center": [cx(10), 20], "blackOutside": 0}),
+         input="hash", channels="rgb", tolerance=1e-5),
+    case("DirBlur zoom, length 3.5",
+         ("DirBlur", {"BlurType": "zoom", "BlurLength": 3.5,
+                      "BlurCenter": [16.5, 16.5]}),
+         (SMEAR, {"type": "Zoom", "length": 3.5,
+                  "center": [cx(16.5), 16.5], "blackOutside": 0}),
+         input="hash", channels="rgb", tolerance=1e-5),
+    case("DirBlur radial, length 20",
+         ("DirBlur", {"BlurType": "radial", "BlurLength": 20,
+                      "BlurCenter": [10.5, 20.5]}),
+         (SMEAR, {"type": "Radial", "length": 20, "center": [cx(10.5), 20.5],
+                  "blackOutside": 1}),
+         input="hash", channels="rgb", tolerance=1e-5),
+    case("DirBlur radial, length 8, samples 3",
+         ("DirBlur", {"BlurType": "radial", "BlurLength": 8, "Samples": 3,
+                      "BlurCenter": [16.5, 16.5]}),
+         (SMEAR, {"type": "Radial", "length": 8, "samples": 3,
+                  "center": [cx(16.5), 16.5], "blackOutside": 1}),
+         input="ramp", channels="rgb", tolerance=1e-5),
+]
+
 # ---------------------------------------------------------------- Filter
 CIMG = "net.sf.cimg."
 # the plug-in compared with the reference's weighted-structuring-element erode
