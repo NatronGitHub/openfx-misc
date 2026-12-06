@@ -204,7 +204,7 @@ of truth:
   and applies the patches. `CImg.h` is the same for every `FFT`: CImg has
   pocketfft support itself (`cimg_use_pocketfft`), and includes
   `pocketfft_hdronly.h` from the `CImg` directory.
-- `CImg/patches/pocketfft-*.sh` are copies of openfx-gmic's
+- `CImg/patches/pocketfft-*.sh`, if any (none today), are copies of openfx-gmic's
   `patches/pocketfft-*.sh` too, applied to `pocketfft_hdronly.h` in the order of
   its `POCKETFFT_PATCHES`, at each configure, on a copy of the downloaded header. Our
   `CIMG_PATCHES` and `POCKETFFT_PATCHES` lists are in `CImg/CImgVersion.mk`.
@@ -242,15 +242,9 @@ request runs the full suites.
   `--report` JSON (with its output CRC32s) and status under `<dir>`, and
   `RENDERTEST_KEEP_IMAGES=1` its output images too.
 - `.github/tools/crc-compare.sh <old_prefix> <new_prefix> [regex]`: runs
-  `rendertest.sh` on both prefixes (only the renders matching `regex`, if
-  given) and compares the output CRC32 of each render, frame and view; it
-  fails if any render differs or runs on one side only, and exits 3 if nothing
-  could be compared. The reference renders that some checks use (e.g. the full
-  frame of a tile case) are compared too. A render whose output is the same but
-  whose checks changed (e.g. a time limit on a busy machine) is listed, not
-  failed. Use it to check that a refactoring or a build change keeps every
-  output bit-identical.
-  `CRC_COMPARE_KEEP=<dir>` keeps both runs, images included.
+  `rendertest.sh` on both prefixes and fails if any output CRC32 differs. Use
+  it to check that a refactoring or a build change keeps every output
+  bit-identical; its header describes the results and exit statuses.
 - `tests/nuke`: compares plug-ins with a reference host, pixel by pixel, and
   checks their parameter order; local only, see `tests/nuke/README.md`.
 - `.github/tools/bundlediff.sh <dir_a> <dir_b>`: compares two sets of installed
