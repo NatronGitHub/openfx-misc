@@ -1757,7 +1757,7 @@ CASES += [
          nuke_inputs=["shuffle_B", "shuffle_A"],
          clips={"A": "shuffle_A", "B": "shuffle_B"}, channels="rgba",
          context="general"),
-    # Bounding Box: the reference's Copy gives the union of its two inputs,
+    # Bounding Box (#540): the reference's Copy gives the union of its two inputs,
     # also when no channel is read from A (B is the 3x3 box of "kernel", A
     # the whole format); Auto gives the box of B, the only input read.
     case("Copy nothing, RoD is the union of A and B",
