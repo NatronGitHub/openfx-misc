@@ -1757,6 +1757,15 @@ CASES += [
          nuke_inputs=["shuffle_B", "shuffle_A"],
          clips={"A": "shuffle_A", "B": "shuffle_B"}, channels="rgba",
          context="general"),
+    # Bounding Box: the reference's Copy gives the union of its two inputs,
+    # also when no channel is read from A (B is the 3x3 box of "kernel", A
+    # the whole format); Auto gives the box of B, the only input read.
+    case("Copy nothing, RoD is the union of A and B",
+         ("Copy", {"from0": "none"}),
+         (ofx_id("ShufflePlugin"), {"bbox": "Union"}),
+         nuke_inputs=["kernel", "checker"],
+         clips={"A": "checker", "B": "kernel"}, channels="rgba",
+         context="general", compare="rod", tolerance=1e-6),
     case("Shuffle2 defaults, B only", ("Shuffle2", {}),
          (ofx_id("ShufflePlugin"), {}),
          nuke_inputs=["shuffle_B", None],
