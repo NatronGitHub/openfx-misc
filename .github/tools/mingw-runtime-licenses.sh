@@ -3,7 +3,7 @@
 # winpthreads (MIT/BSD-style) and the MinGW-w64 CRT (ZPL 2.1, parts public domain), whose licenses
 # ask for the notice in binaries. Their license files (pacman -Ql of the packages that own the
 # static libraries) are copied into OUTDIR/winpthreads and OUTDIR/mingw-w64-crt, for the
-# --licenses option of package-release.sh (release.yml, and ci.yml's testing bundles). Missing
+# --licenses option of package-release.sh (ci.yml's testing bundles). Missing
 # ones fail. (libstdc++ and libgcc, also static, fall under the GCC Runtime Library Exception: no
 # notice needed. Nothing else is linked statically: the bundles only need OpenGL and system DLLs,
 # and osmesa-install's OSMesa and LLVM, whose licenses are in Shadertoy, are built without zlib,

@@ -36,23 +36,21 @@ and, built with Microsoft Visual C++, `windows-x86_64-msvc` (x64) and `windows-a
 on Windows on Arm that looks only there, as most x64 hosts do, needs `windows-x86_64-msvc`):
 
 - `openfx-misc-<version>-<platform>`: the full set, the same plugins as in Natron:
-  `Misc.ofx.bundle`, `CImg.ofx.bundle` and `Shadertoy.ofx.bundle`. On Linux and macOS, Shadertoy
-  is the OSMesa variant (it can also render on the CPU, when the host has no OpenGL rendering),
-  linked with a prebuilt static OSMesa and LLVM from
-  [osmesa-install](https://github.com/devernay/osmesa-install); on Windows, it is OpenGL only.
+  `Misc.ofx.bundle`, `CImg.ofx.bundle` and `Shadertoy.ofx.bundle`. On Linux, macOS and Windows
+  x64, Shadertoy is the OSMesa variant (it can also render on the CPU, when the host has no OpenGL
+  rendering), linked with a prebuilt static OSMesa and LLVM from
+  [osmesa-install](https://github.com/devernay/osmesa-install) (on Windows, its MSVC build, with
+  the static runtime of the other bundles); on Windows on Arm, it is OpenGL only, since
+  osmesa-install has no MSVC build for ARM64.
 - `openfx-misc-Shadertoy-OpenGL-<version>-<platform>`: `Shadertoy.ofx.bundle` alone,
   OpenGL only.
-- `openfx-misc-Shadertoy-OSMesa-<version>-<platform>` (Linux and macOS):
+- `openfx-misc-Shadertoy-OSMesa-<version>-<platform>` (Linux, macOS and Windows x64):
   `Shadertoy.ofx.bundle` alone, OpenGL + OSMesa: the bundle of the full set. It is the only
   bundle with thread-local variables (in the static Mesa and LLVM that it links), and macOS
   never unloads such a binary: it stays loaded until the host quits, also when the host unloads
-  its plugins (e.g. to rescan them). The OpenGL-only Shadertoy has none (the unload test of
-  the binary releases checks that this is the only binary with them).
-- `openfx-misc-Shadertoy-OSMesa-<version>-windows-x86_64-ucrt64` (Windows x64 only):
-  `Shadertoy.ofx.bundle` alone, OpenGL + OSMesa, built with MinGW (MSYS2 UCRT64), since the
-  prebuilt OSMesa and LLVM are MinGW libraries that MSVC can't link. To use it, first delete the
-  full set's `Shadertoy.ofx.bundle`, then copy this one (copying it over the other one would merge
-  the two folders); if a host does not load it, use the OpenGL-only one.
+  its plugins (e.g. to rescan them). The OpenGL-only Shadertoy has none (on Linux and macOS,
+  the unload test of the binary releases checks that this is the only binary with them; there
+  is no unload test on Windows).
 - `openfx-misc-DenoiseSharpen-<version>-<platform>`: `net.sf.openfx.DenoiseSharpen.ofx.bundle`, with
   only the DenoiseSharpen plugin. Older releases named it `DenoiseSharpen.ofx.bundle`: remove that
   old bundle from your plugins directory.
@@ -124,14 +122,16 @@ as `Natron-2.5.0`) and for builds that a maintainer starts by hand:
    `openfx-misc-nightly-windows-msvc-x64` (x64) and `openfx-misc-nightly-windows-msvc-arm64x`
    (Windows on Arm: Arm64X binaries in `Contents/Win-arm64ec`, for Arm64EC hosts, and ARM64
    ones in `Contents/Win-arm64`, for native ARM64 hosts). Each holds the zip files of a
-   release: the full set (with an OpenGL-only Shadertoy), Shadertoy, DenoiseSharpen and NoOp
-   alone. The builds of master that passed their tests are also assets of the
+   release: the full set, Shadertoy (OpenGL only, and on x64 also OSMesa), DenoiseSharpen and
+   NoOp alone. As in the releases, the x64 full set has the OSMesa Shadertoy, and the Windows on
+   Arm one an OpenGL-only Shadertoy. The builds of master that passed their tests are also
+   assets of the
    [`natron_testing`](https://github.com/NatronGitHub/openfx-misc/releases/tag/natron_testing)
    release, which needs no login: `openfx-misc-master-<platform>-<date>-<commit>.zip` (the full
-   set), with `-Shadertoy-OpenGL.zip`, `-DenoiseSharpen.zip`, `-NoOp.zip`, `-symbols.zip` (the
-   debug symbols) and `-tests.txt` (the test results), for `windows-x86_64-msvc` and
-   `windows-arm64x-msvc`. They are deleted after 30 days, but the two latest builds of each
-   platform are always kept.
+   set), with `-Shadertoy-OpenGL.zip`, `-Shadertoy-OSMesa.zip` (x64), `-DenoiseSharpen.zip`,
+   `-NoOp.zip`, `-symbols.zip` (the debug symbols) and `-tests.txt` (the test results), for
+   `windows-x86_64-msvc` and `windows-arm64x-msvc`. They are deleted after 30 days, but the two
+   latest builds of each platform are always kept.
 
    Artifacts are deleted by GitHub after 90 days. If there is none, you can
    [compile the plugins](#installation) yourself (CMake's
@@ -535,7 +535,11 @@ to the prefix (or absolute). The main options are:
   (default `/opt/llvm`). With `-DOSMESA_PKGCONFIG_STATIC=ON` (as the binary releases),
   the static `libMangledOSMesa32.a` is linked with the flags of `pkg-config --static`
   (the `Libs.private` of `OSMESA_PATH`'s `osmesa.pc`); by default, those of
-  `pkg-config --libs`.
+  `pkg-config --libs`. MSVC uses the CMake config of an osmesa-install MSVC archive
+  (`find_package(OSMesa CONFIG)`, in `OSMESA_PATH`, the archive's `osmesa` directory, or
+  `CMAKE_PREFIX_PATH`) instead: `windows-msvc-mt-x86_64` with
+  `-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` (as `msvc-build.sh --osmesa`), or
+  `windows-msvc-md-x86_64` with `MultiThreadedDLL`; configure fails if the two runtimes differ.
   With osmesa-install r3 or later, see [Shader cache of the OSMesa Shadertoy](#binary-downloads)
   above.
 - `-DOFX_BUILD_HOSTDEMO=ON`: also build openfx's test host `hostDemo` and install it into
