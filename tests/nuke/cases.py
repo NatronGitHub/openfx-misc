@@ -3090,8 +3090,26 @@ CASES += [
                          "offset": -1}),
          (VECTORBLUR, dict(_VB_CONSTANT, uvConstant=[2, 3], uvScale=[2, .5],
                            uvOffset=-1)),
-         input="hash", clips={"Source": "hash", "UV": "hash"},
-         region=(1, 1, WIDTH - 1, HEIGHT - 1)),
+         input="hash", clips={"Source": "hash", "UV": "hash"}),
+    # short segments: on two pixels of the main axis, or on three with more
+    # of the segment in the first than in the last, the first pixel weighs
+    # as a whole one; shorter than a pixel, the segment is one pixel long
+    case("VectorBlur constant 1.5 0.5, offset -0.8",
+         ("VectorBlur", {"uv": "none", "constant": [1.5, .5],
+                         "offset": -.8}),
+         (VECTORBLUR, dict(_VB_CONSTANT, uvConstant=[1.5, .5],
+                           uvOffset=-.8)),
+         input="hash", clips={"Source": "hash", "UV": "hash"}),
+    case("VectorBlur constant -1 2.2, offset -0.25",
+         ("VectorBlur", {"uv": "none", "constant": [-1, 2.2],
+                         "offset": -.25}),
+         (VECTORBLUR, dict(_VB_CONSTANT, uvConstant=[-1, 2.2],
+                           uvOffset=-.25)),
+         input="hash", clips={"Source": "hash", "UV": "hash"}),
+    case("VectorBlur constant 0.3 -0.6",
+         ("VectorBlur", {"uv": "none", "constant": [.3, -.6]}),
+         (VECTORBLUR, dict(_VB_CONSTANT, uvConstant=[.3, -.6])),
+         input="hash", clips={"Source": "hash", "UV": "hash"}),
     # the vectors in the forward layer, as from a render
     case("VectorBlur uv = forward",
          ("VectorBlur", {}), (VECTORBLUR, {"method": "Gather",

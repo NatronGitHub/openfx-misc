@@ -211,8 +211,15 @@ struct VectorBlurSettings
         const double slope = (along != 0.) ? (alongX ? v : u) / along : 0.;
         const double e0 = start() * along;
         const double e1 = (start() + 1.) * along;
-        const double m0 = (std::max)( (std::min)(e0, e1), (double)-reach );
-        const double m1 = (std::min)( (std::max)(e0, e1), (double)reach );
+        double m0 = (std::max)( (std::min)(e0, e1), (double)-reach );
+        double m1 = (std::min)( (std::max)(e0, e1), (double)reach );
+        if ( !scatter && (m1 - m0 < 1.) ) {
+            // Gather (measured on the tests/nuke reference): a segment shorter than one pixel is read as one
+            // pixel long, about its middle
+            const double middle = 0.5 * (m0 + m1);
+            m0 = middle - 0.5;
+            m1 = middle + 0.5;
+        }
         const double length = m1 - m0;
         double sum = 0.;
         if (length > 1e-9) {
@@ -223,9 +230,24 @@ struct VectorBlurSettings
             const bool point = gaussian && !(sigma > 1e-9);
             const int k0 = (int)std::floor(m0 + 0.5);
             const int k1 = (int)std::ceil(m1 - 0.5);
+            // the length of the segment in the pixel k of the axis
+            auto coverOf = [m0, m1](int k) -> double {
+                return (std::min)(m1, k + 0.5) - (std::max)(m0, k - 0.5);
+            };
+            // Gather (measured on the tests/nuke reference): when the segment is on two pixels of the axis, or on
+            // three with more of it in the first one than in the last one, the first pixel weighs as a whole one
+            int kFirst = k0;
+            int kLast = k1;
+            while ( (kFirst < kLast) && !(coverOf(kFirst) > 1e-9) ) {
+                ++kFirst;
+            }
+            while ( (kLast > kFirst) && !(coverOf(kLast) > 1e-9) ) {
+                --kLast;
+            }
+            const bool firstWhole = !scatter && ( (kLast - kFirst == 1) ||
+                                                  ( (kLast - kFirst == 2) && (coverOf(kFirst) > coverOf(kLast)) ) );
             for (int k = k0; k <= k1 && !point; ++k) {
-                // the length of the segment in the pixel k of the axis
-                const double cover = (std::min)(m1, k + 0.5) - (std::max)(m0, k - 0.5);
+                const double cover = (firstWhole && k == kFirst) ? 1. : coverOf(k);
                 if ( !(cover > 0.) ) {
                     continue;
                 }
