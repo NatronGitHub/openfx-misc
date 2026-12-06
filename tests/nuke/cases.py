@@ -3060,9 +3060,10 @@ for _steps in (1, 2, 3, 5):
         input="ramp", channels="rgba", tolerance=2e-2,
         clips={"Source": "ramp", "Mask": "white"}))
 
-# VectorBlur: Gather is the reference's VectorBlur, Scatter its VectorBlur2.
-# The vector is the same for all pixels (the reference's constant, with no
-# uv channels), or it is in R and G of "uvblock" and only B is blurred.
+# VectorBlur (#542): Gather is the reference's VectorBlur, Scatter its
+# VectorBlur2. The vector is the same for all pixels (the reference's
+# constant, with no uv channels), or it is R and G of "uvblock", copied to
+# the forward layer in the reference.
 VECTORBLUR = ofx_id("VectorBlur")
 _VB_CONSTANT = {"channelU": 4, "channelV": 4, "method": "Gather",
                 "lockBorder": 1}
