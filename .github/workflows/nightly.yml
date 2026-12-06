@@ -153,9 +153,9 @@ jobs:
   key:
     name: Build key
     needs: key_inputs
-    uses: NatronGitHub/Natron/.github/workflows/weekly_key.yml@242c0d6b6e29166df866e9816bc53448f127f445 # NATRON_CI
+    uses: NatronGitHub/Natron/.github/workflows/weekly_key.yml@e9e396d0ae98ff004a79a24b670f8969895f37fd # NATRON_CI
     with:
-      script_ref: 242c0d6b6e29166df866e9816bc53448f127f445 # NATRON_CI
+      script_ref: e9e396d0ae98ff004a79a24b670f8969895f37fd # NATRON_CI
       tag: natron_testing
       pattern: openfx-misc-master-windows-x86_64-msvc- openfx-misc-master-windows-arm64x-msvc-
       key_inputs: ${{ needs.key_inputs.outputs.lines }}
@@ -751,9 +751,9 @@ jobs:
     if: needs.key_inputs.outputs.publish == 'true'
     permissions:
       contents: write # the natron_testing release and its assets
-    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@242c0d6b6e29166df866e9816bc53448f127f445 # NATRON_CI
+    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@e9e396d0ae98ff004a79a24b670f8969895f37fd # NATRON_CI
     with:
-      script_ref: 242c0d6b6e29166df866e9816bc53448f127f445 # NATRON_CI
+      script_ref: e9e396d0ae98ff004a79a24b670f8969895f37fd # NATRON_CI
       tag: natron_testing
       pattern: openfx-misc-master-windows-x86_64-msvc- openfx-misc-master-windows-arm64x-msvc-
       key_inputs: ${{ needs.key.outputs.inputs }}
