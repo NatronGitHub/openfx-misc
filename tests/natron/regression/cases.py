@@ -1,8 +1,9 @@
-"""Regression cases: params restored from a project, then the Source clip connected.
+"""Regression cases: one past bug each.
 
-Some hosts connect the clips after restoring a project's params, and report the
-connection as a user edit: Quantize, PLogLin, Log2Lin, Clamp and ClipTest then
-overwrote the restored Premult or R, G, B, A
+Params restored from a project, then the Source clip connected: some hosts
+connect the clips after restoring a project's params, and report the connection
+as a user edit. Quantize, PLogLin, Log2Lin, Clamp and ClipTest then overwrote
+the restored Premult or R, G, B, A
 (https://github.com/NatronGitHub/openfx-misc/issues/460). hostDemo cannot
 reproduce that order. In Natron, Python param.set() changes a value as a project
 load restores it (not as a user edit), and connectInput() then sends the clip's
@@ -16,8 +17,9 @@ hostDemo has no parametric params, so there Retime uses its Duration param
 instead of the speed (see rendertest.sh).
 """
 
-from natronlib import (CHANNEL_PLUGINS, CONSTANT, PREMULT_PLUGINS, check, connect, constant,
-                       create, param, per_plugin, process_param, require_plugins)
+from natronlib import (CHANNEL_PLUGINS, CONSTANT, PREMULT_PLUGINS, STATISTICS, check, check_rgba,
+                       connect, constant, create, param, per_plugin, process_param, require_plugins,
+                       rgba_mean, set_curve)
 
 
 def premult_restored(app, plugin_id, major):
@@ -130,3 +132,32 @@ RETIME_FRAME_RANGES = {
 }
 CASES.update(("retime_frame_range/" + name, (retime_frame_range, args))
              for name, args in RETIME_FRAME_RANGES.items())
+
+
+# the alpha curve (dimension) of ColorLookup's "lookupTable" param
+COLOR_LOOKUP_ALPHA = 4
+
+
+def color_lookup_alpha_unchecked(app):
+    """ColorLookup with A unchecked premultiplies the colour by the source's alpha (#271).
+
+    The output alpha is then the source's, so the colour must match it. The
+    colour was premultiplied by the alpha curve's value instead: with the alpha
+    curve at 0, R, G and B were 0. The source is premultiplied (Premult on) and
+    the colour curves are the identity, so with A unchecked the expected output
+    is the source. With A checked, the same curve gives black, which shows the
+    curve is applied.
+    """
+    require_plugins("net.sf.openfx.ColorLookupPlugin", CONSTANT, STATISTICS)
+    source = (0.5, 0.25, 0.125, 0.5)
+    node = create(app, "net.sf.openfx.ColorLookupPlugin", 2)
+    connect(node, constant(app, source))
+    param(node, "premult").set(True)
+    set_curve(param(node, "lookupTable"), COLOR_LOOKUP_ALPHA, [(0., 0.), (1., 0.)])
+    process_param(node, "A").set(True)
+    check_rgba(rgba_mean(app, node), (0., 0., 0., 0.), "ColorLookup, alpha curve 0, A checked")
+    process_param(node, "A").set(False)
+    check_rgba(rgba_mean(app, node), source, "ColorLookup, alpha curve 0, A unchecked")
+
+
+CASES["color_lookup_alpha_unchecked"] = (color_lookup_alpha_unchecked, ())
