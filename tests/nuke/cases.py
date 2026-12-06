@@ -4043,6 +4043,50 @@ CASES += [
                    ["ramp", "checker"], center=True),
 ]
 
+# ------------------------------------------------------ LayerContactSheet
+# LayerContactSheet 2 lays the layers out in the cells of ContactSheet 2 (#547).
+# hostDemo has no other layer than the colour one: the cases have one layer,
+# in the first cell, and cover the cells, the gap, Center, the row order and
+# Automatic Rows/Columns (the smallest number of columns such that a row of
+# cells of the shape of the Source fits in the height of the sheet).
+def _layer_contact_sheet(name, width, height, rows=1, columns=1, auto=False,
+                         gap=0, center=False, row_order="TopBottom",
+                         image="checker", **kwargs):
+    """A LayerContactSheet case, with one layer."""
+    return case(
+        "LayerContactSheet " + name,
+        ("LayerContactSheet", {
+            "width": width, "height": height, "rows": rows,
+            "columns": columns, "autodims": auto, "gap": gap,
+            "center": center, "roworder": row_order}),
+        (ofx_id("LayerContactSheetOFX"), {
+            "resolution": [width, height], "rowsColumns": [rows, columns],
+            "autoDims": int(auto), "gap": gap, "center": int(center),
+            "rowOrder": row_order}),
+        input=image, channels="rgba", tolerance=1e-4, nuke_par=1.,
+        **dict({"region": (0, 0, width, height)}, **kwargs))
+
+
+CASES += [
+    _layer_contact_sheet("1x1 cell of 32x32", 32, 32),
+    _layer_contact_sheet("1x1 cell, scale 2", 64, 64, image="ramp"),
+    _layer_contact_sheet("2x2 cells of 32x32, from the top", 64, 64, 2, 2),
+    _layer_contact_sheet("2x2 cells of 32x32, from the bottom", 64, 64, 2, 2,
+                         row_order="BottomTop"),
+    # cells of 20x20 with a gap of 4: the layer is scaled by 0.5
+    _layer_contact_sheet("2x3 cells, gap 4, scale 0.5", 64, 44, 2, 3, gap=4),
+    # cells of 23x20 (69 / 3 rounded): with Center, the layer is in the
+    # middle of the area after the gap
+    _layer_contact_sheet("2x3 cells of 23x20, gap 4, center", 73, 44, 2, 3,
+                         gap=4, center=True),
+    # Automatic: one column is enough in a sheet of the shape of the layer;
+    # a sheet four times as wide needs four columns for one row to fit
+    _layer_contact_sheet("automatic, 64x64", 64, 64, 3, 4, auto=True),
+    _layer_contact_sheet("automatic, 128x32", 128, 32, 3, 4, auto=True),
+    _layer_contact_sheet("automatic, 96x40, gap 2", 96, 40, 3, 4, auto=True,
+                         gap=2),
+]
+
 # ------------------------------------------------------------ ReConverge
 # The cases cover the convergence modes (shift right, left, both), the
 # offset, converge points inside and outside the image, no disparity, and

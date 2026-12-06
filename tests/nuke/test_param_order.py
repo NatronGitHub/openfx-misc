@@ -177,6 +177,10 @@ NAMES = {
     "net.sf.openfx.ContactSheetOFX": {
         "resolution": "width", "rowsColumns": "rows",
         "frameRange": "startframe"},
+    "net.sf.openfx.LayerContactSheetOFX": {
+        "resolution": "width", "rowsColumns": "rows",
+        "autoDims": "autodims", "rowOrder": "roworder",
+        "colOrder": "colorder"},
 }
 
 # The known differences: plug-in -> (the GitHub issue that records it, the
