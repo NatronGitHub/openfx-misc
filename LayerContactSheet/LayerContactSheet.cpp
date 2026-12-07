@@ -24,7 +24,10 @@
 
 #include <string>
 #include <algorithm>
+#include <climits>
 #include <cmath>
+#include <optional>
+#include <vector>
 
 #ifdef __APPLE__
 #ifndef GL_SILENCE_DEPRECATION
@@ -66,15 +69,16 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "LayerContactSheetOFX"
 #define kPluginGrouping "Merge"
 #define kPluginDescription \
-    "Make a contact sheet from all layers.\n" \
-    "The color layer comes first, then depth, the motion vectors, the disparities and the mask, then the other layers."
+    "Make a contact sheet from all layers."
+#define kPluginDescriptionLayerOrder \
+    "The color layer comes first, then depth, the motion vectors, the disparities and the masks, then the other layers."
 #define kPluginIdentifier "net.sf.openfx.LayerContactSheetOFX"
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
-// 2.0: the sheet of the reference host's LayerContactSheet node, as measured: the cells of ContactSheet 2 (a
-//      whole number of pixels, the gap on their left and bottom sides and on the right and top sides of the
-//      sheet) and its cubic filter; Automatic Rows/Columns gives the smallest number of columns whose rows fit
-//      in the height of the sheet. Version 1 is kept for the projects that use it.
+// 2.0: the cells of ContactSheet 2 (a whole number of pixels, the gap on their left and bottom sides and on
+//      the right and top sides of the sheet) and its cubic filter; the standard layers first; Automatic
+//      Rows/Columns gives the smallest number of columns whose rows fit in the height of the sheet.
+//      Version 1 is kept for the projects that use it.
 // 1.1: an empty source format no longer gives NaN cell sizes and image areas (NaN audit);
 //      renders on hosts without the plane suite (e.g. OFX 1.4 hosts), with the colour plane only;
 //      in the filter context, Source is RGBA, so that the RGBA Output has the components of Source, as the
@@ -253,22 +257,21 @@ LayerContactSheetPlugin::LayerContactSheetPlugin(OfxImageEffectHandle handle,
     syncPrivateData();
 }
 
-// The name of a layer, from the identifier of its plane: the name of a plane of the host
-// ("NatronOfxImageComponentsPlaneName_" name "_PlaneLabel_" ... "_Channel_" ..., see ofxNatron.h), or what
-// follows "uk.co.thefoundry.OfxImagePlane" (see fnOfxExtensions.h).
+// The name of a layer, from the identifier of its plane: the name of a custom plane of the host (see
+// kNatronOfxImageComponentsPlaneName in ofxNatron.h), or what follows "uk.co.thefoundry.OfxImagePlane"
+// (see fnOfxExtensions.h).
 static std::string
 layerName(const std::string& plane)
 {
-    const std::string natron("NatronOfxImageComponentsPlaneName_");
-    if (plane.compare(0, natron.size(), natron) == 0) {
-        std::size_t end = std::string::npos;
-        const char* const tags[] = {"_PlaneLabel_", "_ChannelsLabel_", "_Channel_"};
-        for (std::size_t i = 0; i < sizeof(tags) / sizeof(tags[0]); ++i) {
-            end = (std::min)( end, plane.find( tags[i], natron.size() ) );
+#ifdef OFX_EXTENSIONS_NATRON
+    {
+        std::string name, label, channelsLabel;
+        std::vector<std::string> channels;
+        if ( extractCustomPlane(plane, &name, &label, &channelsLabel, &channels) ) {
+            return name;
         }
-
-        return plane.substr(natron.size(), (end == std::string::npos) ? end : end - natron.size());
     }
+#endif
     const std::string fn("uk.co.thefoundry.OfxImagePlane");
     if (plane.compare(0, fn.size(), fn) == 0) {
         const std::string name = plane.substr( fn.size() );
@@ -279,9 +282,9 @@ layerName(const std::string& plane)
     return plane;
 }
 
-// LayerContactSheet 2: the layers that every script of the reference host has come first, in its order (the names that the
-// planes of a host have for them are at the same rank); then the others in the order of the host.
-// (In the reference the others are in the order of their creation: that of the file for the layers of a file.)
+// LayerContactSheet 2: the standard layers come first, in this order (color, depth, the motion vectors, the
+// disparities, the masks; the names that the planes of a host have for them are at the same rank), then the
+// others in the order of the host.
 static int
 standardLayerRank(const std::string& name)
 {
@@ -305,9 +308,11 @@ standardLayerRank(const std::string& name)
 
 // LayerContactSheet 2, Automatic Rows/Columns: the smallest number of columns such that the rows of cells of the
 // shape of the Source that fit in the height of the sheet hold the n layers; then no more rows than needed.
-// This is what the reference's node gives (measured for 1 to 51 layers and seven shapes), in the same
-// order of operations in double precision: 320 x 180 layers in a 320 x 180 sheet make 4 x 2 cells for 7
-// layers, where 3 columns have room for 2 rows only (180 / ((320 / 3) / (320 / 180.)) is just under 3).
+// The order of operations, in double precision, matters: 320 x 180 layers in a 320 x 180 sheet make 4 x 2
+// cells for 7 layers, where 3 columns have room for 2 rows only (180 / ((320 / 3) / (320 / 180.)) is just
+// under 3).
+// If not even one row of n cells fits in the height of the sheet, there is one row, of the smallest number of
+// columns whose cells fit (more than n).
 // w x h is the sheet and sw x sh the Source, in canonical coordinates.
 static void
 autoRowsColumns(std::size_t n,
@@ -323,17 +328,27 @@ autoRowsColumns(std::size_t n,
         return;
     }
     const double aspect = sw / sh;
-    int c = 1;
-    // enough columns for one row of all the layers end the loop, whatever the shapes
-    for (; c < INT_MAX; ++c) {
+    const auto fits = [&](int c) {
         const double cellHeight = (w / c) / aspect;
         const double fit = std::floor(h / cellHeight); // the rows that fit
-        if (c * fit >= n) {
-            break;
+
+        return c * fit >= n;
+    };
+    const int maxColumns = ( n < static_cast<std::size_t>(INT_MAX) ) ? static_cast<int>(n) : INT_MAX;
+    int c = 1;
+    while ( (c < maxColumns) && !fits(c) ) {
+        ++c;
+    }
+    if ( (c == maxColumns) && !fits(c) && (c < INT_MAX) ) {
+        // one row: one cell fits for c >= w / (h * aspect); start just below it, for the rounding
+        const double first = std::ceil( w / (h * aspect) ) - 1.;
+        c = (first < INT_MAX) ? (std::max)( c + 1, static_cast<int>(first) ) : INT_MAX;
+        while ( (c < INT_MAX) && !fits(c) ) {
+            ++c;
         }
     }
     *columns = c;
-    *rows = (int)( (n + c - 1) / c );
+    *rows = static_cast<int>( (n + c - 1) / c );
 }
 
 LayerContactSheetPlugin::Sheet
@@ -736,7 +751,11 @@ LayerContactSheetPluginFactory<majorVersion>::describe(OFX::ImageEffectDescripto
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
-    desc.setPluginDescription(kPluginDescription);
+    if (majorVersion >= 2) {
+        desc.setPluginDescription(kPluginDescription "\n" kPluginDescriptionLayerOrder);
+    } else {
+        desc.setPluginDescription(kPluginDescription);
+    }
     if (majorVersion < kPluginVersionMajor) {
         desc.setIsObsolete(true);
     }
