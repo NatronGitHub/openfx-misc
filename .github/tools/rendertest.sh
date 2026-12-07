@@ -2295,23 +2295,28 @@ tests=(
     "GodRays scale 0 Y|net.sf.openfx.GodRays|filter|float|mean=0.578,0.578,0.578,1||-i Source=file:vramp.pfm center=200,150 scale=5,0 --window 280,200,312,232"
     "GodRays scale 0 uniform|net.sf.openfx.GodRays|filter|float|mean=0.578,0.578,0.578,1||-i Source=file:vramp.pfm center=200,150 uniform=1 scale=0,5 --window 280,200,312,232"
     # DirBlur2: tiles of each type (Linear near the edge, which it repeats; Radial in the corner, black
-    # outside; Zoom with a holdout); on a white solid, Pixel Offset 1 makes the first of the 5 samples of
-    # each pixel black: 0.8, alpha kept (A is off by default); with Mix 0.5 or a mask of 0.5, 0.9. The
-    # centre and the target are the centre and 3/4 of the width of the project without normalised defaults.
+    # outside; Zoom with a holdout), at render scale 1 and 0.5; on a white solid, Pixel Offset 1 makes the
+    # first of the 5 samples of each pixel black: 0.8, alpha kept (A is off by default); with Mix 0.5 or a
+    # mask of 0.5, 0.9. The default centre and target are (320, 240) and (480, 240) in pixels: x times the
+    # PAR 768/720 of the project (341.33 and 512), with or without normalised defaults.
     "DirBlur2 defaults tile|net.sf.openfx.DirBlur2|filter|*|nonconst+tile||-i Source=checker:4 --frames 0 --window 300,200,420,300"
     "DirBlur2 Linear edge tile|net.sf.openfx.DirBlur2|filter|float|nonconst+tile||-i Source=checker:4 type=Linear length=20 angle=30 pixelAspect=0.5 --frames 0 --window 0,0,100,80"
     "DirBlur2 Linear target tile|net.sf.openfx.DirBlur2|filter|float|nonconst+tile||-i Source=checker:4 type=Linear useTarget=1 center=100,100 target=300,500 length=12 samples=2 --frames 0 --window 200,200,300,280"
     "DirBlur2 Radial corner tile|net.sf.openfx.DirBlur2|filter|float|nonconst+tile||-i Source=checker:4 type=Radial length=10 quality=2 --frames 0 --window 600,450,720,576"
     "DirBlur2 Zoom holdout tile|net.sf.openfx.DirBlur2|filter|float|nonconst+tile||-i Source=file:dirblur2ho.pfm holdout=R center=68,48 length=30 --frames 0 --window 70,30,110,70"
+    "DirBlur2 Linear edge tile scale 0.5|net.sf.openfx.DirBlur2|filter|float|nonconst+tile||-i Source=checker:4 type=Linear length=20 angle=30 --scale 0.5 --frames 0 --window 0,0,50,40"
+    "DirBlur2 Radial corner tile scale 0.5|net.sf.openfx.DirBlur2|filter|float|nonconst+tile||-i Source=checker:4 type=Radial length=10 center=300,200 --scale 0.5 --frames 0 --window 300,225,360,288"
+    "DirBlur2 Zoom tile scale 0.5|net.sf.openfx.DirBlur2|filter|float|nonconst+tile||-i Source=checker:4 length=30 center=100,80 --scale 0.5 --frames 0 --window 150,100,210,150"
     "DirBlur2 pixel offset|net.sf.openfx.DirBlur2|filter|*|mean=0.8,0.8,0.8,1||-i Source=solid:1,1,1,1 pixelOffset=1 --frames 0"
     "DirBlur2 pixel offset mix 0.5|net.sf.openfx.DirBlur2|filter|float|mean=0.9,0.9,0.9,1||-i Source=solid:1,1,1,1 pixelOffset=1 mix=0.5 --frames 0"
     "DirBlur2 pixel offset mask 0.5|net.sf.openfx.DirBlur2|general|float|mean=0.9,0.9,0.9,1||-i Source=solid:1,1,1,1 -i Mask=solid:0.5,0.5,0.5,0.5 pixelOffset=1 --frames 0"
     "DirBlur2 mix 0|net.sf.openfx.DirBlur2|filter|float|identity||-i Source=checker:4 mix=0 --frames 0"
-    # Radial 200 pixels from the centre, Length 1000, Samples 64: over the 65536 samples of a pixel, they are
+    # Radial about 200 pixels from the centre (360, 288), Length 1000, Samples 64: over the 65536 samples of a pixel, they are
     # spread over the whole arc (the mean of the vertical ramp over 2.8 turns, 0.517; 0.541 over the first 293
     # degrees only, where the samples stopped before)
-    "DirBlur2 Radial cap|net.sf.openfx.DirBlur2|filter|float|mean=0.517,0.517,0.517,1||-i Source=file:vramp.pfm type=Radial length=1000 samples=64 --frames 0 --window 558,286,562,290"
-    "DirBlur2 center, no normalised defaults|net.sf.openfx.DirBlur2|filter|float|value:center=384,288+value:target=576,288||-i Source=checker:32 --frames 0 --no-normalised-defaults"
+    "DirBlur2 Radial cap|net.sf.openfx.DirBlur2|filter|float|mean=0.517,0.517,0.517,1||-i Source=file:vramp.pfm type=Radial length=1000 samples=64 center=360,288 --frames 0 --window 558,286,562,290"
+    "DirBlur2 center, no normalised defaults|net.sf.openfx.DirBlur2|filter|float|value:center=341.3333,240+value:target=512,240||-i Source=checker:32 --frames 0 --no-normalised-defaults"
+    "DirBlur2 center, normalised defaults|net.sf.openfx.DirBlur2|filter|float|value:center=341.3333,240+value:target=512,240||-i Source=checker:32 --frames 0"
     # SupportExt#185: with Mix < 1 and no mask, the RoD of TransformMasked and CornerPinMasked was the
     # transformed one, without the source, which the output blends with, and the RoI did not fetch
     # the source under the output. Translated by 200 (187.5 pixels at the PAR 768/720), the output is

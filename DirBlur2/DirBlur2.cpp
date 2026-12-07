@@ -31,7 +31,6 @@
 #include "ofxsMaskMix.h"
 #include "ofxsRGBAProcessing.h" // ofxsMaskRoDExcludesRenderWindow
 #include "ofxsMacros.h"
-#include "ofxsNormalisedDefaults.h"
 #include "ofxsThreadSuite.h"
 
 using namespace OFX;
@@ -41,12 +40,16 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "DirBlur2OFX"
 #define kPluginGrouping "Filter"
 #define kPluginDescription \
-    "Smear the image along a direction (Linear), away from a centre (Zoom) or around a centre (Radial).\n" \
-    "Each pixel of the output is the plain mean of samples of the Source, each taken at the nearest pixel: " \
+    "Blur the image along a direction (Linear), towards a centre (Zoom) or around a centre (Radial).\n" \
+    "Each pixel of the output is the plain mean of point samples of the Source, each taken at the nearest pixel: " \
     "the samples start at the pixel and go one way only (against the direction for Linear, towards the centre " \
-    "for Zoom, without going past it, counter-clockwise around the centre for Radial).\n" \
-    "Outside of the Source, Linear repeats the pixels of its edge, and Zoom and Radial read black.\n" \
-    "By default the smear is applied to R, G and B; alpha is kept."
+    "for Zoom, without going past it, counter-clockwise around the centre for Radial). DirBlurOFX instead " \
+    "averages transformed copies of the whole image (translated, scaled or rotated), filtered, on both sides " \
+    "of the pixel when Centered is checked.\n" \
+    "Outside of the format, Linear reads the pixels of its edge; outside of the Source, it reads black, and so " \
+    "do Zoom and Radial.\n" \
+    "By default R, G and B are blurred. Linear gives the channels that are not blurred the value of the Source " \
+    "on the left edge of the format, on the same row (clamped to the format); Zoom and Radial keep them."
 
 #define kPluginIdentifier "net.sf.openfx.DirBlur2"
 // history:
@@ -63,7 +66,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamType "type"
 #define kParamTypeLabel "Type"
-#define kParamTypeHint "The shape of the smear."
+#define kParamTypeHint "The shape of the blur."
 #define kParamTypeOptionZoom "Zoom", "Each pixel is smeared away from the centre, over Length pixels.", "zoom"
 #define kParamTypeOptionRadial "Radial", "Each pixel is smeared around the centre, over Length degrees.", "radial"
 #define kParamTypeOptionLinear "Linear", "Each pixel is smeared in the direction of Angle, over Length pixels.", "linear"
@@ -96,24 +99,27 @@ enum HoldoutEnum
 
 #define kParamCenter "center"
 #define kParamCenterLabel "Center"
-#define kParamCenterHint "Zoom, Radial: the centre of the smear. Linear with Use Target: the start of the direction."
+#define kParamCenterHint "Zoom, Radial: the centre of the blur. Linear with Use Target: the start of the direction. " \
+    "The default is (320, 240) in pixels."
 
 #define kParamLength "length"
 #define kParamLengthLabel "Length"
-#define kParamLengthHint "The length of the smear: pixels for Linear and Zoom, degrees for Radial."
+#define kParamLengthHint "The length of the blur: pixels for Linear and Zoom, degrees for Radial."
 
 #define kParamAngle "angle"
 #define kParamAngleLabel "Angle"
-#define kParamAngleHint "Linear: the direction of the smear, in degrees (0: up, 90: right)."
+#define kParamAngleHint "Linear: the direction of the blur, in degrees (0: up, 90: right)."
 
 #define kParamTarget "target"
 #define kParamTargetLabel "Target"
-#define kParamTargetHint "Linear with Use Target: the smear goes in the direction from Center to Target."
+#define kParamTargetHint "Linear with Use Target: the blur goes in the direction from Center to Target. The " \
+    "default is (480, 240) in pixels."
 
 #define kParamUseTarget "useTarget"
 #define kParamUseTargetLabel "Use Target"
-#define kParamUseTargetHint "Linear: the direction of the smear goes from Center to Target, instead of Angle. " \
-    "Its length is still Length."
+#define kParamUseTargetHint "Linear: the direction of the blur goes from Center to Target, instead of Angle. " \
+    "Its length is still Length. With Target on Center, there is no direction: every channel of the output " \
+    "is the Source on the left edge of the format, on the same row (clamped to the format)."
 
 #define kParamSamples "samples"
 #define kParamSamplesLabel "Samples"
@@ -122,7 +128,7 @@ enum HoldoutEnum
 
 #define kParamPixelAspect "pixelAspect"
 #define kParamPixelAspectLabel "Pixel Aspect"
-#define kParamPixelAspectHint "The smear is done as if the pixels were this many times wider than high: lengths, " \
+#define kParamPixelAspectHint "The blur is done as if the pixels were this many times wider than high: lengths, " \
     "angles and the circles of Radial are measured with this width. It does not depend on the pixel aspect ratio " \
     "of the Source, which only places Center and Target."
 
@@ -187,7 +193,7 @@ linearSamples(double length,
 // Radial: the number of samples of a pixel at the distance r (pixels) of the centre, for a smear of theta
 // degrees with 'samples' samples per degree, and the angle between two samples (*delta, degrees).
 // Either the samples are 1 / samples degree apart (floor(theta * samples) + 1 of them), or, far from the
-// centre, where that leaves gaps, they are one pixel of arc apart (ceil(arc length) of them). Above
+// centre, where that leaves gaps (or as many), they are one pixel of arc apart (ceil(arc length) of them). Above
 // kMaxSamples, the samples are spread over the whole arc, sparser.
 static int
 radialSamples(double theta,
@@ -197,7 +203,7 @@ radialSamples(double theta,
 {
     const double nAngle = std::floor(theta * samples) + 1.;
     const double nArc = std::ceil(theta * kDegToRad * r * samples);
-    const bool fromArc = nArc > nAngle;
+    const bool fromArc = nArc >= nAngle;
     const double nWanted = fromArc ? nArc : nAngle;
     const int n = (int)(std::max)( 1., (std::min)(nWanted, (double)kMaxSamples) );
 
@@ -220,6 +226,8 @@ struct DirBlur2Settings
     float cx, cy; // Zoom, Radial: the centre (divided by Quality), in pixels of the image being rendered
     float rcx, rcy; // Zoom with a holdout: the centre, rounded to the nearest pixel
     float dx, dy; // Linear: the step for one sample per pixel (y up; x divided by Pixel Aspect)
+    bool noDirection; // Linear: Use Target with Target on Center
+    bool leftEdge; // Linear with a length: the channels that are not processed are those of the left edge
     float pixelAspect;
     double theta; // Radial: the length, in degrees
     int nLinear; // Linear, Zoom: the number of samples
@@ -229,7 +237,7 @@ struct DirBlur2Settings
     HoldoutEnum holdout; // Zoom
 
     DirBlur2Settings()
-        : type(eTypeZoom), cx(0.f), cy(0.f), rcx(0.f), rcy(0.f), dx(0.f), dy(1.f), pixelAspect(1.f), theta(0.)
+        : type(eTypeZoom), cx(0.f), cy(0.f), rcx(0.f), rcy(0.f), dx(0.f), dy(1.f), noDirection(false), leftEdge(false), pixelAspect(1.f), theta(0.)
         , nLinear(1), length(0.f), samples(1), skip(0), holdout(eHoldoutNone)
     {
     }
@@ -247,6 +255,7 @@ protected:
     DirBlur2Settings _s;
     bool _process[4];
     OfxRectI _srcRod; // the region of definition of the Source, in pixels (the image may be a part of it)
+    OfxRectI _format; // Linear: the format of the Source, in pixels
 
 public:
     DirBlur2ProcessorBase(ImageEffect &instance)
@@ -258,6 +267,7 @@ public:
         , _maskInvert(false)
     {
         _srcRod.x1 = _srcRod.y1 = _srcRod.x2 = _srcRod.y2 = 0;
+        _format = _srcRod;
         std::fill(_process, _process + 4, true);
     }
 
@@ -270,10 +280,12 @@ public:
 
     void setValues(const DirBlur2Settings& s,
                    const OfxRectI& srcRod,
+                   const OfxRectI& format,
                    double mix)
     {
         _s = s;
         _srcRod = srcRod;
+        _format = format;
         _mix = mix;
     }
 
@@ -314,23 +326,34 @@ private:
         return (c < nComponents) ? c : -1;
     }
 
-    // the Source pixel nearest to (px, py) (halves go to the even pixel, as rint() does). Outside of the
-    // Source: the nearest pixel of its edge for Linear, NULL (black) for Zoom and Radial.
-    const PIX* sourcePixel(float px,
-                           float py) const
+    // the Source pixel (sx, sy), NULL (black) outside of the Source; Linear first moves it to the nearest pixel
+    // of the format
+    const PIX* sourcePixel(int sx,
+                           int sy) const
     {
-        int sx = (int)std::nearbyint(px);
-        int sy = (int)std::nearbyint(py);
-
+        if (_s.type == eTypeLinear) {
+            sx = (std::max)( _format.x1, (std::min)(sx, _format.x2 - 1) );
+            sy = (std::max)( _format.y1, (std::min)(sy, _format.y2 - 1) );
+        }
         if ( (sx < _srcRod.x1) || (_srcRod.x2 <= sx) || (sy < _srcRod.y1) || (_srcRod.y2 <= sy) ) {
-            if (_s.type != eTypeLinear) {
-                return NULL;
-            }
-            sx = (std::max)( _srcRod.x1, (std::min)(sx, _srcRod.x2 - 1) );
-            sy = (std::max)( _srcRod.y1, (std::min)(sy, _srcRod.y2 - 1) );
+            return NULL;
         }
 
         return (const PIX *)_srcImg->getPixelAddress(sx, sy);
+    }
+
+    // the Source pixel nearest to (px, py) (halves go to the even pixel, as rint() does)
+    const PIX* sourcePixel(float px,
+                           float py) const
+    {
+        return sourcePixel( (int)std::nearbyint(px), (int)std::nearbyint(py) );
+    }
+
+    // Linear: the Source pixel on the left edge of the format, on row y (the value of the channels that are not
+    // blurred, and of all of them without a direction)
+    const PIX* leftEdgePixel(int y) const
+    {
+        return sourcePixel(_format.x1, y);
     }
 
     static void add(const PIX* p,
@@ -412,9 +435,11 @@ private:
 
             return zoom(fx, fy, holdout, acc);
         case eTypeRadial: {
-            // the pixel, turned counter-clockwise (y up) around the centre, x times Pixel Aspect
-            const float vxs = (fx - _s.cx) * _s.pixelAspect;
+            // the pixel, turned counter-clockwise (y up) around the centre, x times Pixel Aspect; on the vertical
+            // line through the centre (but not at the centre), the pixel is turned as if it were pi / 2 to the
+            // right of that line, x times Pixel Aspect (as the reference does)
             const float vy = fy - _s.cy;
+            const float vxs = ( (fx == _s.cx) && (vy != 0.f) ) ? (float)(OFXS_PI / 2) : (fx - _s.cx) * _s.pixelAspect;
             double delta;
             const int n = radialSamples(_s.theta, _s.samples, std::sqrt( (double)vxs * vxs + (double)vy * vy ), &delta);
             for (int k = 0; k < n; ++k) {
@@ -428,6 +453,11 @@ private:
         }
         case eTypeLinear:
             break;
+        }
+        if (_s.noDirection) {
+            add(leftEdgePixel(y), acc);
+
+            return 1;
         }
         for (int k = 0; k < _s.nLinear; ++k) {
             const float t = k / (float)_s.samples;
@@ -457,13 +487,21 @@ private:
             for (int x = procWindow.x1; x < procWindow.x2; x++, dstPix += nComponents) {
                 std::fill(acc, acc + nComponents, 0.);
                 const int n = empty ? 1 : smear(x, y, holdout, acc);
+                // Linear: the components that are not processed are those of the left edge of the format (then
+                // masked and mixed with the Source, as the others)
+                const PIX *edgePix = (!empty && _s.leftEdge) ? leftEdgePixel(y) : NULL;
                 for (int c = 0; c < nComponents; ++c) {
-                    tmpPix[c] = (float)(acc[c] / n);
+                    if ( _s.leftEdge && !_process[nComponents == 1 ? 3 : c] ) {
+                        tmpPix[c] = edgePix ? (float)edgePix[c] : 0.f;
+                    } else {
+                        tmpPix[c] = (float)(acc[c] / n);
+                    }
                 }
                 ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix);
-                // the components that are not processed are those of the Source (alpha is the only one of an Alpha image)
+                // Zoom, Radial (and Linear of length 0): the components that are not processed are those of the
+                // Source (alpha is the only one of an Alpha image)
                 for (int c = 0; c < nComponents; ++c) {
-                    if (!_process[nComponents == 1 ? 3 : c]) {
+                    if ( !_s.leftEdge && !_process[nComponents == 1 ? 3 : c] ) {
                         const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
                         dstPix[c] = srcPix ? srcPix[c] : PIX();
                     }
@@ -517,9 +555,9 @@ public:
         assert(_mix && _maskInvert);
 
         updateEnabled();
-        // last: they set param values (see ofxsNormalisedDefaults.h)
-        ofxsDenormaliseUntouchedDefault(*this, *_center, /*isPosition=*/true);
-        ofxsDenormaliseUntouchedDefault(*this, *_target, /*isPosition=*/true);
+        // last: they set param values
+        pixelDefault(*_center);
+        pixelDefault(*_target);
     }
 
 private:
@@ -548,6 +586,101 @@ private:
         _target->setEnabled(useTarget);
         _useTarget->setEnabled(linear);
         _pixelOffset->setEnabled(type == eTypeZoom);
+    }
+
+    // Center and Target: their defaults are positions in pixels. On a project whose pixels are not square, a
+    // value that is still the default (a new instance, or an untouched default of a saved project, which is
+    // loaded before the instance is created) is converted to canonical coordinates (x times the pixel aspect
+    // ratio of the project). Edited and animated values are kept.
+    void pixelDefault(Double2DParam& param)
+    {
+        if (param.getNumKeys() > 0) {
+            return;
+        }
+        double dx, dy;
+        param.getDefault(dx, dy);
+        const OfxPointD v = param.getValue();
+        const double par = getProjectPixelAspectRatio();
+        if ( (v.x == dx) && (v.y == dy) && (par > 0.) && (par != 1.) ) {
+            param.setValue(dx * par, dy);
+        }
+    }
+
+    // the format of the Source, in pixels of the full-size image: its region of definition where the host does
+    // not give a format
+    OfxRectI sourceFormat(double time,
+                          double par) const
+    {
+        OfxRectI format = {0, 0, 0, 0};
+#ifdef OFX_EXTENSIONS_NATRON
+        _srcClip->getFormat(format);
+#endif
+        if ( Coords::rectIsEmpty(format) ) {
+            const OfxPointD rs1 = {1., 1.};
+            Coords::toPixelEnclosing(_srcClip->getRegionOfDefinition(time), rs1, par, &format);
+        }
+
+        return format;
+    }
+
+    // Linear: the unit direction of the blur in pixels (y up, before Pixel Aspect), false if there is none (Use
+    // Target with Target on Center). For the region of definition (forRoD), the direction of Angle is computed in
+    // single precision from Angle - 270 degrees: its borders are then the reference's (e.g. at the multiples of
+    // 90 degrees, and where the length along an axis is a whole number).
+    bool linearDirection(double time,
+                         double par,
+                         double* dx,
+                         double* dy,
+                         bool forRoD = false) const
+    {
+        if ( _useTarget->getValueAtTime(time) ) {
+            const OfxPointD center = _center->getValueAtTime(time);
+            const OfxPointD target = _target->getValueAtTime(time);
+            *dx = (target.x - center.x) / par;
+            *dy = target.y - center.y;
+            const double d = std::sqrt(*dx * *dx + *dy * *dy);
+            if ( !(d > 0.) ) {
+                *dx = *dy = 0.;
+
+                return false;
+            }
+            *dx /= d;
+            *dy /= d;
+        } else if (forRoD) {
+            const float a = (float)(_angle->getValueAtTime(time) - 270.) * (float)kDegToRad;
+            *dx = -(float)std::cos( (double)a ); // the sine of Angle
+            *dy = (float)std::sin( (double)a ); // its cosine
+        } else {
+            const double a = _angle->getValueAtTime(time) * kDegToRad;
+            *dx = std::sin(a); // 0: up, 90: right
+            *dy = std::cos(a);
+        }
+
+        return true;
+    }
+
+    // Linear: whether some output channels are those of the left edge of the format: without a direction, or
+    // when a component of the output is not processed
+    bool linearReadsLeftEdge(double time,
+                             double par) const
+    {
+        double dx, dy;
+        if ( !linearDirection(time, par, &dx, &dy) ) {
+            return true;
+        }
+        const bool p[4] = {_processR->getValueAtTime(time), _processG->getValueAtTime(time),
+                           _processB->getValueAtTime(time), _processA->getValueAtTime(time)};
+        switch ( _dstClip->getPixelComponents() ) {
+        case ePixelComponentAlpha:
+
+            return !p[3];
+        case ePixelComponentRGB:
+
+            return !p[0] || !p[1] || !p[2];
+        default:
+
+            return !p[0] || !p[1] || !p[2] || !p[3];
+        }
     }
 
     // the Pixel Aspect param, positive
@@ -666,22 +799,8 @@ DirBlur2Plugin::setupAndProcess(DirBlur2ProcessorBase &processor,
     s.pixelAspect = (float)pa;
     if (s.type == eTypeLinear) {
         double dx, dy;
-        if ( _useTarget->getValueAtTime(time) ) {
-            const OfxPointD target = _target->getValueAtTime(time);
-            dx = target.x * args.renderScale.x / par - cx;
-            dy = target.y * args.renderScale.y - cy;
-            const double d = std::sqrt(dx * dx + dy * dy);
-            if (d > 0.) {
-                dx /= d;
-                dy /= d;
-            } else {
-                dx = dy = 0.; // no direction: each pixel is kept
-            }
-        } else {
-            const double angle = _angle->getValueAtTime(time) * kDegToRad;
-            dx = std::sin(angle); // 0: up, 90: right
-            dy = std::cos(angle);
-        }
+        s.leftEdge = length > 0.;
+        s.noDirection = !linearDirection(time, par, &dx, &dy) && s.leftEdge;
         s.dx = (float)(dx / pa);
         s.dy = (float)dy;
     } else {
@@ -698,12 +817,18 @@ DirBlur2Plugin::setupAndProcess(DirBlur2ProcessorBase &processor,
     s.nLinear = linearSamples(length * args.renderScale.x / q, s.samples, s.type == eTypeZoom);
     s.length = (float)(length * args.renderScale.x / q);
     OfxRectI srcRodPixel = {0, 0, 0, 0};
+    OfxRectI formatPixel = {0, 0, 0, 0};
     if ( src.get() ) {
         Coords::toPixelEnclosing(_srcClip->getRegionOfDefinition(time), args.renderScale, par, &srcRodPixel);
+        const OfxRectI format = sourceFormat(time, par);
+        formatPixel.x1 = (int)std::floor(format.x1 * args.renderScale.x);
+        formatPixel.y1 = (int)std::floor(format.y1 * args.renderScale.y);
+        formatPixel.x2 = (std::max)( formatPixel.x1 + 1, (int)std::ceil(format.x2 * args.renderScale.x) );
+        formatPixel.y2 = (std::max)( formatPixel.y1 + 1, (int)std::ceil(format.y2 * args.renderScale.y) );
     }
     processor.setProcess( _processR->getValueAtTime(time), _processG->getValueAtTime(time),
                           _processB->getValueAtTime(time), _processA->getValueAtTime(time) );
-    processor.setValues( s, srcRodPixel, _mix->getValueAtTime(time) );
+    processor.setValues( s, srcRodPixel, formatPixel, _mix->getValueAtTime(time) );
     processor.setDstImg( dst.get() );
     processor.setSrcImg( src.get() );
     processor.setRenderWindow(args.renderWindow, args.renderScale);
@@ -774,16 +899,19 @@ DirBlur2Plugin::isIdentity(const IsIdentityArguments &args,
     const double length = _length->getValueAtTime(time);
     const bool processed = _processR->getValueAtTime(time) || _processG->getValueAtTime(time) ||
                            _processB->getValueAtTime(time) || _processA->getValueAtTime(time);
-    // Linear, Zoom: a single sample is the pixel itself (unless Zoom leaves it out)
     const TypeEnum type = (TypeEnum)_type->getValueAtTime(time);
+    // Linear: the channels that are not processed are those of the left edge of the format
+    const bool leftEdge = (type == eTypeLinear) &&
+                          linearReadsLeftEdge( time, Coords::parOrOne( _srcClip->getPixelAspectRatio() ) );
+    // Linear, Zoom: a single sample is the pixel itself (unless Zoom leaves it out)
     const bool zoomLeavesOut = (type == eTypeZoom) &&
                                ( ( (HoldoutEnum)_holdout->getValueAtTime(time) != eHoldoutNone ) ||
                                  (_pixelOffset->getValueAtTime(time) >= 1.) );
-    const bool single = (type != eTypeRadial) && !zoomLeavesOut &&
+    const bool single = (type != eTypeRadial) && !zoomLeavesOut && !leftEdge &&
                         (linearSamples(length * args.renderScale.x / qualityDivisor( _quality->getValueAtTime(time) ),
                                        (std::max)( 1, _samples->getValueAtTime(time) ), type == eTypeZoom) <= 1);
 
-    if ( !processed || ( (length <= 0.) && !zoomLeavesOut ) || single || (_mix->getValueAtTime(time) == 0.) ) {
+    if ( ( !processed && !leftEdge ) || ( (length <= 0.) && !zoomLeavesOut ) || single || (_mix->getValueAtTime(time) == 0.) ) {
         identityClip = _srcClip;
 
         return true;
@@ -797,7 +925,8 @@ DirBlur2Plugin::isIdentity(const IsIdentityArguments &args,
     return false;
 }
 
-// Linear, Zoom: a sample is at most Length pixels away from its pixel; Radial, and Zoom with a holdout:
+// Linear: the samples are at most Length pixels away from their pixel, moved to the nearest pixel of the format,
+// and the left edge of the format may be read; Zoom: at most Length pixels away; Radial, and Zoom with a holdout:
 // anywhere in the Source
 void
 DirBlur2Plugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
@@ -816,13 +945,28 @@ DirBlur2Plugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
     const TypeEnum type = (TypeEnum)_type->getValueAtTime(time);
     const bool holdout = (type == eTypeZoom) && ( (HoldoutEnum)_holdout->getValueAtTime(time) != eHoldoutNone );
     if ( (type != eTypeRadial) && !holdout ) {
+        const double par = Coords::parOrOne( _srcClip->getPixelAspectRatio() );
         double padX, padY;
-        linearPad(time, args.renderScale, Coords::parOrOne( _srcClip->getPixelAspectRatio() ), &padX, &padY);
+        linearPad(time, args.renderScale, par, &padX, &padY);
         roi = args.regionOfInterest;
         roi.x1 -= padX;
         roi.x2 += padX;
         roi.y1 -= padY;
         roi.y2 += padY;
+        if (type == eTypeLinear) {
+            // the nearest pixels of the format (at least one pixel of it), and its left edge
+            const OfxRectI f = sourceFormat(time, par);
+            const OfxRectD format = {f.x1 * par, (double)f.y1, f.x2 * par, (double)f.y2};
+            const double px = par / args.renderScale.x;
+            const double py = 1. / args.renderScale.y;
+            roi.x1 = (std::max)( format.x1, (std::min)(roi.x1, format.x2 - px) );
+            roi.x2 = (std::min)( format.x2, (std::max)(roi.x2, format.x1 + px) );
+            roi.y1 = (std::max)( format.y1, (std::min)(roi.y1, format.y2 - py) );
+            roi.y2 = (std::min)( format.y2, (std::max)(roi.y2, format.y1 + py) );
+            if ( linearReadsLeftEdge(time, par) ) {
+                roi.x1 = format.x1;
+            }
+        }
         if ( !Coords::rectIntersection(roi, srcRod, &roi) ) {
             return; // nothing of the Source is read
         }
@@ -830,8 +974,11 @@ DirBlur2Plugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
     rois.setRegionOfInterest(*_srcClip, roi);
 }
 
-// Linear, Zoom: the Source and Length pixels around it; Radial: the Source and what it sweeps when it turns
-// clockwise around the centre by Length degrees
+// The region of the Source, grown as the reference's (in pixels of the full-size image, with Quality dividing
+// Length and the centre): Linear by the length of the blur along each axis, rounded up; Zoom by the whole part of
+// the length, one pixel less towards the bottom left and one more towards the top right, and to the centre (that
+// whole part plus one pixel around it, and one more above); Radial to the box of the circle around the centre
+// through the farthest corner of the Source, plus one pixel. Length 0: the region of the Source.
 bool
 DirBlur2Plugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
                                       OfxRectD &rod)
@@ -847,46 +994,52 @@ DirBlur2Plugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
         return false; // the region of the Source
     }
     const double par = Coords::parOrOne( _srcClip->getPixelAspectRatio() );
-    double padX, padY;
-    linearPad(time, args.renderScale, par, &padX, &padY);
-    rod = srcRod;
-    if ( (TypeEnum)_type->getValueAtTime(time) == eTypeRadial ) {
-        // the bounding box of the corners of the Source, turned by 0 to -Length degrees (in steps of 5 degrees
-        // at most: the box of a turning corner bulges a little between two steps, hence the pixel around it).
-        // The picture turns on its pixels, x times Pixel Aspect: x is multiplied by k for the rotation.
-        const double pa = pixelAspect(time);
-        const double k = pa / par;
-        const OfxPointD center = _center->getValueAtTime(time);
-        const double q = qualityDivisor( _quality->getValueAtTime(time) );
-        const OfxPointD c = {center.x / q, center.y / q};
-        const double theta = (std::min)(length, 360.);
-        const int steps = (int)std::ceil(theta / 5.);
-        const double xs[2] = {(srcRod.x1 - c.x) * k, (srcRod.x2 - c.x) * k};
-        const double ys[2] = {srcRod.y1 - c.y, srcRod.y2 - c.y};
-        double radius = 0.;
-        for (int i = 1; i <= steps; ++i) {
-            const double a = -theta * i / steps * kDegToRad;
-            for (int j = 0; j < 4; ++j) {
-                const double vx = xs[j & 1];
-                const double vy = ys[j >> 1];
-                const double x = c.x + (std::cos(a) * vx - std::sin(a) * vy) / k;
-                const double y = c.y + std::sin(a) * vx + std::cos(a) * vy;
-                rod.x1 = (std::min)(rod.x1, x);
-                rod.x2 = (std::max)(rod.x2, x);
-                rod.y1 = (std::min)(rod.y1, y);
-                rod.y2 = (std::max)(rod.y2, y);
-                radius = (std::max)( radius, std::sqrt(vx * vx + vy * vy) );
-            }
+    const double q = qualityDivisor( _quality->getValueAtTime(time) );
+    const double lq = length / q;
+    // in pixels of the full-size image
+    const OfxRectD src = {srcRod.x1 / par, srcRod.y1, srcRod.x2 / par, srcRod.y2};
+    const OfxPointD center = _center->getValueAtTime(time);
+    const OfxPointD c = {center.x / par / q, center.y / q};
+    OfxRectD r = src;
+    switch ( (TypeEnum)_type->getValueAtTime(time) ) {
+    case eTypeLinear: {
+        double dx, dy;
+        if ( linearDirection(time, par, &dx, &dy, /*forRoD=*/true) ) {
+            const double padX = std::ceil( std::fabs( (double)( (float)lq * (float)dx ) ) );
+            const double padY = std::ceil( std::fabs( (double)( (float)lq * (float)dy ) ) );
+            r.x1 -= padX;
+            r.x2 += padX;
+            r.y1 -= padY;
+            r.y2 += padY;
         }
-        // the bulge of an arc of 5 degrees, plus one pixel
-        const double bulge = radius * ( 1. - std::cos(2.5 * kDegToRad) );
-        padX = bulge / k + par / args.renderScale.x;
-        padY = bulge + 1. / args.renderScale.y;
+        break;
     }
-    rod.x1 -= padX;
-    rod.x2 += padX;
-    rod.y1 -= padY;
-    rod.y2 += padY;
+    case eTypeZoom: {
+        const double f = std::floor(lq);
+        r.x1 = (std::min)( src.x1, (std::min)( src.x1, std::trunc(c.x) ) - f + 1. );
+        r.y1 = (std::min)( src.y1, (std::min)( src.y1, std::trunc(c.y) ) - f + 1. );
+        r.x2 = (std::max)( src.x2, (std::max)( src.x2 + f + 1., std::floor(c.x + 0.5) + f + 1. ) );
+        r.y2 = (std::max)( src.y2, (std::max)( src.y2 + f + 1., std::floor(c.y + 0.5) + f + 2. ) );
+        break;
+    }
+    case eTypeRadial: {
+        double radius = 0.;
+        for (int j = 0; j < 4; ++j) {
+            const double vx = ( (j & 1) ? src.x2 : src.x1 ) - c.x;
+            const double vy = ( (j >> 1) ? src.y2 : src.y1 ) - c.y;
+            radius = (std::max)( radius, std::sqrt(vx * vx + vy * vy) );
+        }
+        r.x1 = (std::min)(src.x1, std::ceil(c.x - radius) - 1.);
+        r.y1 = (std::min)(src.y1, std::ceil(c.y - radius) - 1.);
+        r.x2 = (std::max)(src.x2, std::floor(c.x + radius) + 1.);
+        r.y2 = (std::max)(src.y2, std::floor(c.y + radius) + 1.);
+        break;
+    }
+    }
+    rod.x1 = r.x1 * par;
+    rod.y1 = r.y1;
+    rod.x2 = r.x2 * par;
+    rod.y2 = r.y2;
 
     return true;
 }
@@ -944,7 +1097,6 @@ defineXY(ImageEffectDescriptor &desc,
     param->setLabel(label);
     param->setHint(hint);
     param->setDoubleType(eDoubleTypeXYAbsolute);
-    ofxsSetDefaultCoordinateSystemNormalised(*param); // see ofxsNormalisedDefaults.h
     param->setDefault(defaultX, defaultY);
     param->setDisplayRange(-10000, -10000, 10000, 10000); // Resolve requires display range or values are clamped to (-1,1)
     param->setIncrement(1.);
@@ -1065,7 +1217,7 @@ DirBlur2PluginFactory::describeInContext(ImageEffectDescriptor &desc,
             page->addChild(*param);
         }
     }
-    defineXY(desc, page, kParamCenter, kParamCenterLabel, kParamCenterHint, 0.5, 0.5);
+    defineXY(desc, page, kParamCenter, kParamCenterLabel, kParamCenterHint, 320., 240.);
     defineDouble(desc, page, kParamLength, kParamLengthLabel, kParamLengthHint, 5., DoubleRange{0., 1000.}, DoubleRange{0., 100.});
     {
         DoubleParamDescriptor *param = desc.defineDoubleParam(kParamAngle);
@@ -1078,7 +1230,7 @@ DirBlur2PluginFactory::describeInContext(ImageEffectDescriptor &desc,
             page->addChild(*param);
         }
     }
-    defineXY(desc, page, kParamTarget, kParamTargetLabel, kParamTargetHint, 0.75, 0.5);
+    defineXY(desc, page, kParamTarget, kParamTargetLabel, kParamTargetHint, 480., 240.);
     {
         BooleanParamDescriptor *param = desc.defineBooleanParam(kParamUseTarget);
         param->setLabel(kParamUseTargetLabel);

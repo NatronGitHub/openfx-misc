@@ -698,6 +698,21 @@ IMAGES["hash_holdout"] = {
     "py": _hash_holdout,
 }
 
+
+def _hash_alpha_ramp(x, y):
+    return _hash(x, y)[:3] + ((x + WIDTH * y) / (WIDTH * HEIGHT - 1.),)
+
+
+# "hash" with an alpha that differs on every pixel, from 0 (bottom left) to 1
+# (top right), row by row (DirBlur2's Linear reads the left edge).
+IMAGES["hash_alpha_ramp"] = {
+    "nuke": IMAGES["hash"]["nuke"][:3]
+    + ("(x + %d * y) / %d" % (WIDTH, WIDTH * HEIGHT - 1),),
+    "py": _hash_alpha_ramp,
+}
+# "hash" beyond the format on every side (a Source larger than the format).
+IMAGES["hash_big"] = dict(IMAGES["hash"], box=(-5, -3, WIDTH + 5, HEIGHT + 3))
+
 # The inverse of the reference's sRGB and rec709 curves (Colorspace input
 # sRGB or rec709), in Python and as a Nuke expression of v.
 def _from_srgb(v):
@@ -3498,169 +3513,271 @@ CASES += [
 
 # DirBlur2 (#544): the mean of nearest-pixel samples, back along a direction
 # (Linear), towards the centre (Zoom) or around it (Radial, in degrees).
-# Outside of the picture, Linear reads the nearest pixel and the two others
-# black. The reference's Linear outputs an alpha of its own (1 on
-# "hash_holdout", whose alpha is 0 or 1), so its cases compare RGB only.
+# Outside of the format, Linear reads the nearest pixel of the format;
+# outside of the Source, all three read black. Linear gives the channels it
+# does not blur the value of the left edge of the format, on the same row.
 DIRBLUR2 = ofx_id("DirBlur2")
+# BlurLayer: the channels to blur (R, G and B by default).
+_DB_LAYERS = {
+    "rgba": {"NatronOfxParamProcessA": 1},
+    "rgba.red": {"NatronOfxParamProcessG": 0, "NatronOfxParamProcessB": 0},
+    "alpha": {"NatronOfxParamProcessR": 0, "NatronOfxParamProcessG": 0,
+              "NatronOfxParamProcessB": 0, "NatronOfxParamProcessA": 1},
+    "none": {"NatronOfxParamProcessR": 0, "NatronOfxParamProcessG": 0,
+             "NatronOfxParamProcessB": 0},
+}
+# The reference's knobs and ours, without BlurLayer and the positions.
+_DB_KNOBS = {"BlurType": "type", "holdout": "holdout", "BlurLength": "length",
+             "BlurAngle": "angle", "UseTarget": "useTarget",
+             "Samples": "samples", "PixelAspect": "pixelAspect",
+             "Quality": "quality", "pixeloffset": "pixelOffset"}
+_DB_VALUES = {"zoom": "Zoom", "radial": "Radial", "linear": "Linear",
+              "rgba.red": "R", "rgba.alpha": "A", True: 1, False: 0}
+
+
+def _db_params(knobs):
+    """DirBlur2's params from the reference's knobs (positions in pixels)."""
+    params = {}
+    for knob, value in knobs.items():
+        if knob in ("BlurCenter", "target"):
+            params["center" if knob == "BlurCenter" else "target"] = [
+                cx(value[0]), value[1]]
+        elif knob == "BlurLayer":
+            params.update(_DB_LAYERS[value])
+        else:
+            params[_DB_KNOBS[knob]] = _DB_VALUES.get(value, value)
+    return params
+
+
+def _db(name, knobs, **kwargs):
+    """A DirBlur2 case: the reference's knobs, RGBA of "hash" compared."""
+    return case("DirBlur " + name, ("DirBlur", knobs),
+                (DIRBLUR2, _db_params(knobs)),
+                **dict(dict(input="hash", channels="rgba"), **kwargs))
+
+
+def _db_rod(name, knobs, **kwargs):
+    """A DirBlur2 case that compares the regions of definition (bbox)."""
+    return _db(name + ", RoD", knobs,
+               **dict(dict(compare="rod", tolerance=1e-6), **kwargs))
+
+
+_DB_LIN = {"BlurType": "linear"}
+_DB_RAD = {"BlurType": "radial"}
+_DB_C = {"BlurCenter": [10, 20]}
+# A Source larger than the format: the reference's input grown by AdjBBox 6
+# and 3 (5 and 3 pixels at the PAR), ours a Source on that box.
+_DB_BIG = {"input": None, "nuke_inputs": ["hash"],
+           "clips": {"Source": "hash_big"},
+           "nuke_post": "a = nuke.nodes.AdjBBox(inputs=[n.input(0)])\n"
+                        "a['numpixels'].setValue([6, 3])\nn.setInput(0, a)"}
 CASES += [
-    case("DirBlur linear, length 5, angle 45",
-         ("DirBlur", {"BlurType": "linear", "BlurLength": 5,
-                      "BlurAngle": 45}),
-         (DIRBLUR2, {"type": "Linear", "length": 5, "angle": 45}),
-         input="hash", channels="rgb", tolerance=1e-5),
-    case("DirBlur linear, length 3.5, angle 0, samples 2",
-         ("DirBlur", {"BlurType": "linear", "BlurLength": 3.5,
-                      "BlurAngle": 0, "Samples": 2}),
-         (DIRBLUR2, {"type": "Linear", "length": 3.5, "angle": 0, "samples": 2}),
-         input="hash", channels="rgb", tolerance=1e-5),
-    case("DirBlur linear, length 6, angle -110",
-         ("DirBlur", {"BlurType": "linear", "BlurLength": 6,
-                      "BlurAngle": -110}),
-         (DIRBLUR2, {"type": "Linear", "length": 6, "angle": -110}),
-         input="ramp", channels="rgb", tolerance=1e-5),
-    case("DirBlur zoom, length 6",
-         ("DirBlur", {"BlurType": "zoom", "BlurLength": 6,
-                      "BlurCenter": [10, 20]}),
-         (DIRBLUR2, {"type": "Zoom", "length": 6, "center": [cx(10), 20]}),
-         input="hash", channels="rgb", tolerance=1e-5),
-    case("DirBlur zoom, length 4, samples 3",
-         ("DirBlur", {"BlurType": "zoom", "BlurLength": 4, "Samples": 3,
-                      "BlurCenter": [16, 16]}),
-         (DIRBLUR2, {"type": "Zoom", "length": 4, "samples": 3,
-                     "center": [cx(16), 16]}),
-         input="ramp", channels="rgb", tolerance=1e-5),
+    # --- Zoom (the default Type)
+    # The defaults: Zoom, Length 5, centre (320, 240) in pixels, R, G and B
+    # blurred, alpha kept.
+    _db("defaults", {}, input="hash_holdout"),
+    _db("zoom, length 6", dict(_DB_C, BlurLength=6)),
+    _db("zoom, length 4, samples 3",
+        {"BlurLength": 4, "Samples": 3, "BlurCenter": [16, 16]},
+        input="ramp"),
     # Samples 3 and 5: one sample less than length * samples, but not at
     # the length exactly from the centre
-    case("DirBlur zoom, length 4, samples 5",
-         ("DirBlur", {"BlurType": "zoom", "BlurLength": 4, "Samples": 5,
-                      "BlurCenter": [10, 20]}),
-         (DIRBLUR2, {"type": "Zoom", "length": 4, "samples": 5,
-                     "center": [cx(10), 20]}),
-         input="hash", channels="rgb", tolerance=1e-5),
-    case("DirBlur zoom, length 3.5",
-         ("DirBlur", {"BlurType": "zoom", "BlurLength": 3.5,
-                      "BlurCenter": [16.5, 16.5]}),
-         (DIRBLUR2, {"type": "Zoom", "length": 3.5,
-                     "center": [cx(16.5), 16.5]}),
-         input="hash", channels="rgb", tolerance=1e-5),
-    case("DirBlur radial, length 20",
-         ("DirBlur", {"BlurType": "radial", "BlurLength": 20,
-                      "BlurCenter": [10.5, 20.5]}),
-         (DIRBLUR2, {"type": "Radial", "length": 20, "center": [cx(10.5), 20.5]}),
-         input="hash", channels="rgb", tolerance=1e-5),
-    case("DirBlur radial, length 8, samples 3",
-         ("DirBlur", {"BlurType": "radial", "BlurLength": 8, "Samples": 3,
-                      "BlurCenter": [16.5, 16.5]}),
-         (DIRBLUR2, {"type": "Radial", "length": 8, "samples": 3,
-                     "center": [cx(16.5), 16.5]}),
-         input="ramp", channels="rgb", tolerance=1e-5),
-]
-
-# The defaults: Zoom, Length 5, R, G and B smeared, alpha kept. The
-# reference's default centre is the fixed point (320, 240), ours the centre
-# of the project, (360, 288) in pixels: the reference gets ours.
-DIRBLUR2_C = {"BlurCenter": [10, 20]}
-DIRBLUR2_OFX_C = {"center": [cx(10), 20]}
-CASES += [
-    case("DirBlur defaults", ("DirBlur", {"BlurCenter": [360, 288]}),
-         (DIRBLUR2, {}), input="hash_holdout", channels="rgba"),
-    case("DirBlur radial, defaults",
-         ("DirBlur", {"BlurType": "radial", "BlurCenter": [10.5, 20.5]}),
-         (DIRBLUR2, {"type": "Radial", "center": [cx(10.5), 20.5]}),
-         input="hash_holdout", channels="rgba"),
-    # Zoom reads black below and left of the picture too
-    case("DirBlur zoom, centre bottom left",
-         ("DirBlur", {"BlurLength": 6, "BlurCenter": [-200, -100]}),
-         (DIRBLUR2, {"length": 6, "center": [cx(-200), -100]}),
-         input="hash"),
-    case("DirBlur linear, defaults", ("DirBlur", {"BlurType": "linear"}),
-         (DIRBLUR2, {"type": "Linear"}), input="hash_holdout"),
-    case("DirBlur zoom, BlurLayer rgba",
-         ("DirBlur", dict(DIRBLUR2_C, BlurLayer="rgba", BlurLength=6)),
-         (DIRBLUR2, dict(DIRBLUR2_OFX_C, length=6, NatronOfxParamProcessA=1)),
-         input="hash_holdout", channels="rgba"),
-    # holdout (Zoom): the held samples are left out and the walk goes on,
-    # up to the centre (rounded to a pixel); the divisor stays the same
-    case("DirBlur zoom, holdout alpha",
-         ("DirBlur", dict(DIRBLUR2_C, BlurLength=6, holdout="rgba.alpha")),
-         (DIRBLUR2, dict(DIRBLUR2_OFX_C, length=6, holdout="A")),
-         input="hash_holdout", channels="rgba"),
-    case("DirBlur zoom, holdout red, samples 3",
-         ("DirBlur", {"BlurLength": 6, "BlurCenter": [10.4, 19.7],
-                      "Samples": 3, "holdout": "rgba.red"}),
-         (DIRBLUR2, {"length": 6, "center": [cx(10.4), 19.7], "samples": 3,
-                     "holdout": "R"}),
-         input="hash_holdout", channels="rgba"),
-    case("DirBlur zoom, holdout alpha, length 20",
-         ("DirBlur", {"BlurLength": 20, "BlurCenter": [12.6, 14.5],
-                      "holdout": "rgba.alpha"}),
-         (DIRBLUR2, {"length": 20, "center": [cx(12.6), 14.5], "holdout": "A"}),
-         input="hash_holdout", channels="rgba"),
-    # target, UseTarget (Linear): the direction from the centre to the target
-    case("DirBlur linear, UseTarget",
-         ("DirBlur", {"BlurType": "linear", "UseTarget": True,
-                      "BlurCenter": [20, 10], "target": [3, 30]}),
-         (DIRBLUR2, {"type": "Linear", "useTarget": 1, "center": [cx(20), 10],
-                     "target": [cx(3), 30]}),
-         input="hash"),
-    # PixelAspect: the smear is done with pixels this many times wider
-    case("DirBlur linear, UseTarget, PixelAspect 2",
-         ("DirBlur", {"BlurType": "linear", "UseTarget": True,
-                      "BlurCenter": [10, 20], "target": [25, 3],
-                      "PixelAspect": 2}),
-         (DIRBLUR2, {"type": "Linear", "useTarget": 1, "center": [cx(10), 20],
-                     "target": [cx(25), 3], "pixelAspect": 2}),
-         input="hash"),
-    case("DirBlur linear, PixelAspect 0.5",
-         ("DirBlur", {"BlurType": "linear", "BlurAngle": 30,
-                      "PixelAspect": .5}),
-         (DIRBLUR2, {"type": "Linear", "angle": 30, "pixelAspect": .5}),
-         input="hash"),
-    case("DirBlur zoom, PixelAspect 2",
-         ("DirBlur", dict(DIRBLUR2_C, BlurLength=6, PixelAspect=2)),
-         (DIRBLUR2, dict(DIRBLUR2_OFX_C, length=6, pixelAspect=2)),
-         input="hash"),
-    case("DirBlur radial, length 20, PixelAspect 1.5",
-         ("DirBlur", {"BlurType": "radial", "BlurLength": 20,
-                      "BlurCenter": [10.5, 20.5], "PixelAspect": 1.5}),
-         (DIRBLUR2, {"type": "Radial", "length": 20, "center": [cx(10.5), 20.5],
-                     "pixelAspect": 1.5}),
-         input="hash"),
+    _db("zoom, length 4, samples 5",
+        dict(_DB_C, BlurLength=4, Samples=5)),
+    _db("zoom, length 3.5", {"BlurLength": 3.5, "BlurCenter": [16.5, 16.5]}),
+    _db("zoom, length 0", dict(_DB_C, BlurLength=0)),
+    _db("zoom, length 100", dict(_DB_C, BlurLength=100)),
+    _db("zoom, samples 64", dict(_DB_C, BlurLength=4, Samples=64)),
+    # A centre outside of the image: Zoom reads black below and left of it
+    # too
+    _db("zoom, centre bottom left",
+        {"BlurLength": 6, "BlurCenter": [-200, -100]}),
+    _db("zoom, centre right", {"BlurLength": 10, "BlurCenter": [40, 8]}),
+    _db("zoom, BlurLayer rgba", dict(_DB_C, BlurLayer="rgba", BlurLength=6),
+        input="hash_holdout"),
+    _db("zoom, BlurLayer rgba.red",
+        dict(_DB_C, BlurLayer="rgba.red", BlurLength=6),
+        input="hash_alpha_ramp"),
+    # holdout: the held samples are left out and the walk goes on, up to
+    # the centre (rounded to a pixel); the divisor stays the same
+    _db("zoom, holdout alpha", dict(_DB_C, BlurLength=6, holdout="rgba.alpha"),
+        input="hash_holdout"),
+    _db("zoom, holdout red, samples 3",
+        {"BlurLength": 6, "BlurCenter": [10.4, 19.7], "Samples": 3,
+         "holdout": "rgba.red"}, input="hash_holdout"),
+    _db("zoom, holdout alpha, length 20",
+        {"BlurLength": 20, "BlurCenter": [12.6, 14.5],
+         "holdout": "rgba.alpha"}, input="hash_holdout"),
+    _db("zoom, UseTarget", dict(_DB_C, BlurLength=6, UseTarget=True)),
+    _db("zoom, PixelAspect 2", dict(_DB_C, BlurLength=6, PixelAspect=2)),
     # Quality: its whole part divides Length (Linear, Zoom) and the centre
     # (Zoom, Radial)
-    case("DirBlur linear, Quality 2, samples 2",
-         ("DirBlur", {"BlurType": "linear", "BlurAngle": 30, "Quality": 2,
-                      "Samples": 2}),
-         (DIRBLUR2, {"type": "Linear", "angle": 30, "quality": 2, "samples": 2}),
-         input="hash"),
-    case("DirBlur zoom, length 13, Quality 2.7",
-         ("DirBlur", dict(DIRBLUR2_C, BlurLength=13, Quality=2.7)),
-         (DIRBLUR2, dict(DIRBLUR2_OFX_C, length=13, quality=2.7)),
-         input="hash"),
-    case("DirBlur radial, length 20, Quality 2",
-         ("DirBlur", {"BlurType": "radial", "BlurLength": 20,
-                      "BlurCenter": [21, 41], "Quality": 2}),
-         (DIRBLUR2, {"type": "Radial", "length": 20, "center": [cx(21), 41],
-                     "quality": 2}),
-         input="hash"),
-    # pixeloffset (Zoom): the first samples count as black
-    case("DirBlur zoom, pixeloffset 1",
-         ("DirBlur", dict(DIRBLUR2_C, BlurLength=6, pixeloffset=1)),
-         (DIRBLUR2, dict(DIRBLUR2_OFX_C, length=6, pixelOffset=1)),
-         input="hash"),
-    case("DirBlur zoom, pixeloffset 2.5, samples 2",
-         ("DirBlur", dict(DIRBLUR2_C, BlurLength=6, pixeloffset=2.5,
-                          Samples=2)),
-         (DIRBLUR2, dict(DIRBLUR2_OFX_C, length=6, pixelOffset=2.5, samples=2)),
-         input="hash"),
+    _db("zoom, length 13, Quality 2.7",
+        dict(_DB_C, BlurLength=13, Quality=2.7)),
+    # pixeloffset: the first samples count as black
+    _db("zoom, pixeloffset 1", dict(_DB_C, BlurLength=6, pixeloffset=1)),
+    _db("zoom, pixeloffset 2.5, samples 2",
+        dict(_DB_C, BlurLength=6, pixeloffset=2.5, Samples=2)),
+    # Outside of its box, the reference's Source repeats its edges, which the
+    # channels that are not blurred keep: RGB only
+    _db("zoom, Source smaller than the format",
+        {"BlurCenter": [16, 16]}, input="element", channels="rgb"),
+    # --- Radial
+    _db("radial, defaults", dict(_DB_RAD, BlurCenter=[10.5, 20.5]),
+        input="hash_holdout"),
+    _db("radial, length 20", dict(_DB_RAD, BlurLength=20,
+                                  BlurCenter=[10.5, 20.5])),
+    _db("radial, length 8, samples 3",
+        dict(_DB_RAD, BlurLength=8, Samples=3, BlurCenter=[16.5, 16.5]),
+        input="ramp"),
+    # The vertical line through a centre on a whole pixel (#560)
+    _db("radial, centre on a whole pixel",
+        dict(_DB_RAD, BlurLength=20, BlurCenter=[16, 16])),
+    _db("radial, centre on a whole pixel, length 2, PixelAspect 2",
+        dict(_DB_RAD, BlurLength=2, BlurCenter=[16, 16], PixelAspect=2)),
+    # (one sample of one pixel differs where rounding to the nearest pixel
+    # is a tie)
+    _db("radial, centre on a whole pixel, length 30, samples 2",
+        dict(_DB_RAD, BlurLength=30, BlurCenter=[16, 12], Samples=2),
+        tolerance=2e-2),
+    _db("radial, length 0", dict(_DB_RAD, BlurLength=0,
+                                 BlurCenter=[10.5, 20.5])),
     # beyond a turn: the samples go on turning (differences of 0.005 where
     # rounding to the nearest pixel is a tie)
-    case("DirBlur radial, length 400",
-         ("DirBlur", {"BlurType": "radial", "BlurLength": 400,
-                      "BlurCenter": [16.5, 16.5]}),
-         (DIRBLUR2, {"type": "Radial", "length": 400,
-                     "center": [cx(16.5), 16.5]}),
-         input="hash", tolerance=1e-2),
+    _db("radial, length 400",
+        dict(_DB_RAD, BlurLength=400, BlurCenter=[16.5, 16.5]),
+        tolerance=1e-2),
+    _db("radial, samples 64",
+        dict(_DB_RAD, BlurLength=5, Samples=64, BlurCenter=[16.5, 16.5]),
+        tolerance=1e-2),
+    # (one sample of two pixels differs, at a tie: 7.5 and 27.5)
+    _db("radial, centre top left",
+        dict(_DB_RAD, BlurLength=10, BlurCenter=[-20.2, 50.6]),
+        tolerance=6e-2),
+    _db("radial, BlurLayer rgba.red",
+        dict(_DB_RAD, BlurLayer="rgba.red", BlurLength=10,
+             BlurCenter=[10.5, 20.5]), input="hash_alpha_ramp"),
+    _db("radial, holdout alpha",
+        dict(_DB_RAD, BlurLength=10, BlurCenter=[10.5, 20.5],
+             holdout="rgba.alpha"), input="hash_holdout"),
+    _db("radial, UseTarget",
+        dict(_DB_RAD, BlurLength=10, BlurCenter=[10.5, 20.5],
+             UseTarget=True)),
+    _db("radial, pixeloffset 2",
+        dict(_DB_RAD, BlurLength=10, BlurCenter=[10.5, 20.5],
+             pixeloffset=2)),
+    _db("radial, length 20, PixelAspect 1.5",
+        dict(_DB_RAD, BlurLength=20, BlurCenter=[10.5, 20.5],
+             PixelAspect=1.5)),
+    _db("radial, length 20, Quality 2",
+        dict(_DB_RAD, BlurLength=20, BlurCenter=[21, 41], Quality=2)),
+    _db("radial, Source smaller than the format",
+        dict(_DB_RAD, BlurLength=10, BlurCenter=[16, 16]), input="element",
+        channels="rgb"),
+    # --- Linear
+    _db("linear, defaults", _DB_LIN, input="hash_holdout"),
+    _db("linear, length 5, angle 45",
+        dict(_DB_LIN, BlurLength=5, BlurAngle=45)),
+    _db("linear, length 3.5, angle 0, samples 2",
+        dict(_DB_LIN, BlurLength=3.5, BlurAngle=0, Samples=2)),
+    _db("linear, length 6, angle -110",
+        dict(_DB_LIN, BlurLength=6, BlurAngle=-110), input="ramp"),
+    _db("linear, angle 270", dict(_DB_LIN, BlurAngle=270)),
+    _db("linear, length 0", dict(_DB_LIN, BlurLength=0),
+        input="hash_alpha_ramp"),
+    _db("linear, length 0.4", dict(_DB_LIN, BlurLength=.4),
+        input="hash_alpha_ramp"),
+    _db("linear, length 100", dict(_DB_LIN, BlurLength=100, BlurAngle=30)),
+    _db("linear, samples 64", dict(_DB_LIN, BlurLength=3, Samples=64)),
+    # The channels that are not blurred: the left edge of the format (#560)
+    _db("linear, alpha not blurred", _DB_LIN, input="hash_alpha_ramp"),
+    _db("linear, alpha not blurred, length 10, angle 120",
+        dict(_DB_LIN, BlurLength=10, BlurAngle=120), input="hash_alpha_ramp"),
+    _db("linear, BlurLayer rgba", dict(_DB_LIN, BlurLayer="rgba"),
+        input="hash_alpha_ramp"),
+    _db("linear, BlurLayer rgba.red", dict(_DB_LIN, BlurLayer="rgba.red"),
+        input="hash_alpha_ramp"),
+    _db("linear, BlurLayer alpha", dict(_DB_LIN, BlurLayer="alpha"),
+        input="hash_alpha_ramp"),
+    _db("linear, BlurLayer none", dict(_DB_LIN, BlurLayer="none"),
+        input="hash_alpha_ramp"),
+    _db("linear, holdout alpha", dict(_DB_LIN, holdout="rgba.alpha"),
+        input="hash_holdout"),
+    _db("linear, pixeloffset 2", dict(_DB_LIN, pixeloffset=2)),
+    # UseTarget: the direction from the centre to the target
+    _db("linear, UseTarget",
+        dict(_DB_LIN, UseTarget=True, BlurCenter=[20, 10], target=[3, 30])),
+    # The default centre and target, (320, 240) and (480, 240) in pixels:
+    # to the right (#561)
+    _db("linear, UseTarget, defaults", dict(_DB_LIN, UseTarget=True)),
+    # Target on Center: no direction, every channel is the left edge of the
+    # format (#560)
+    _db("linear, UseTarget, Target on Center",
+        dict(_DB_LIN, UseTarget=True, BlurCenter=[16, 16], target=[16, 16]),
+        input="hash_alpha_ramp"),
+    _db("linear, UseTarget, Target on Center, samples 4, Quality 2, "
+        "PixelAspect 2",
+        dict(_DB_LIN, UseTarget=True, BlurCenter=[5, 25], target=[5, 25],
+             Samples=4, Quality=2, PixelAspect=2), input="hash_alpha_ramp"),
+    # PixelAspect: the blur is done with pixels this many times wider
+    _db("linear, UseTarget, PixelAspect 2",
+        dict(_DB_LIN, UseTarget=True, BlurCenter=[10, 20], target=[25, 3],
+             PixelAspect=2)),
+    _db("linear, PixelAspect 0.5",
+        dict(_DB_LIN, BlurAngle=30, PixelAspect=.5)),
+    _db("linear, Quality 2, samples 2",
+        dict(_DB_LIN, BlurAngle=30, Quality=2, Samples=2)),
+    # --- The region of definition (bbox) of each Type: the Source grown
+    # by the blur, for Length 0, 5 and 100, Use Target, Quality, centres
+    # inside and outside, and Sources smaller and larger than the format
+    _db_rod("zoom, defaults", {}),
+    _db_rod("zoom, length 0", {"BlurLength": 0}),
+    _db_rod("zoom, length 100", {"BlurLength": 100}),
+    _db_rod("zoom, centre bottom left, length 10.7",
+            {"BlurLength": 10.7, "BlurCenter": [-50, -30]}),
+    _db_rod("zoom, centre 320.6,240.4",
+            {"BlurCenter": [320.6, 240.4]}),
+    _db_rod("zoom, centre 100,80, length 10, Quality 2",
+            {"BlurLength": 10, "BlurCenter": [100, 80], "Quality": 2}),
+    _db_rod("zoom, length 0.4", {"BlurLength": .4, "BlurCenter": [40, 8]}),
+    _db_rod("zoom, Source smaller than the format",
+            {"BlurCenter": [16, 16]}, input="element"),
+    _db_rod("zoom, Source smaller than the format, centre 0.5,1.4",
+            {"BlurCenter": [.5, 1.4]}, input="element"),
+    _db_rod("zoom, Source larger than the format", {"BlurCenter": [16, 16]},
+            **_DB_BIG),
+    _db_rod("radial, defaults", _DB_RAD),
+    _db_rod("radial, length 0", dict(_DB_RAD, BlurLength=0)),
+    _db_rod("radial, length 100, centre 100.3,7.8",
+            dict(_DB_RAD, BlurLength=100, BlurCenter=[100.3, 7.8])),
+    _db_rod("radial, Quality 3.5",
+            dict(_DB_RAD, BlurCenter=[16, 16], Quality=3.5)),
+    _db_rod("radial, Source smaller than the format",
+            dict(_DB_RAD, BlurCenter=[16, 16]), input="element"),
+    _db_rod("radial, Source larger than the format",
+            dict(_DB_RAD, BlurCenter=[16, 16]), **_DB_BIG),
+    _db_rod("linear, defaults", _DB_LIN),
+    _db_rod("linear, length 0", dict(_DB_LIN, BlurLength=0)),
+    _db_rod("linear, length 100, angle 30",
+            dict(_DB_LIN, BlurLength=100, BlurAngle=30)),
+    _db_rod("linear, angle 0", dict(_DB_LIN, BlurAngle=0)),
+    _db_rod("linear, angle 90", dict(_DB_LIN, BlurAngle=90)),
+    _db_rod("linear, angle 270", dict(_DB_LIN, BlurAngle=270)),
+    _db_rod("linear, angle -110, length 7.5",
+            dict(_DB_LIN, BlurAngle=-110, BlurLength=7.5)),
+    _db_rod("linear, length 100, Quality 2",
+            dict(_DB_LIN, BlurLength=100, Quality=2)),
+    _db_rod("linear, PixelAspect 0.5", dict(_DB_LIN, PixelAspect=.5)),
+    _db_rod("linear, UseTarget, defaults", dict(_DB_LIN, UseTarget=True)),
+    _db_rod("linear, UseTarget, length 100",
+            dict(_DB_LIN, UseTarget=True, BlurLength=100,
+                 BlurCenter=[10, 20], target=[25, 3])),
+    _db_rod("linear, UseTarget, Target on Center",
+            dict(_DB_LIN, UseTarget=True, BlurCenter=[16, 16],
+                 target=[16, 16])),
+    _db_rod("linear, Source smaller than the format", _DB_LIN,
+            input="element"),
+    _db_rod("linear, Source larger than the format", _DB_LIN, **_DB_BIG),
 ]
 
 # ------------------------------------------------------------------ Time
