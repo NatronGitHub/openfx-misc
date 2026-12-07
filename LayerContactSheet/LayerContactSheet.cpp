@@ -77,8 +77,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 // 2.0: the cells of ContactSheet 2 (a whole number of pixels, the gap on their left and bottom sides and on
 //      the right and top sides of the sheet) and its cubic filter; the standard layers first; Automatic
-//      Rows/Columns gives the smallest number of columns whose rows fit in the height of the sheet.
-//      Version 1 is kept for the projects that use it.
+//      Rows/Columns gives the smallest number of columns whose rows fit in the height of the sheet; the Snake
+//      column order. Version 1 is kept for the projects that use it.
 // 1.1: an empty source format no longer gives NaN cell sizes and image areas (NaN audit);
 //      renders on hosts without the plane suite (e.g. OFX 1.4 hosts), with the colour plane only;
 //      in the filter context, Source is RGBA, so that the RGBA Output has the components of Source, as the
@@ -135,9 +135,11 @@ enum RowOrderEnum {
 "How image columns are populated."
 #define kParamColumnOrderOptionLeftRight "LeftRight", "From left to right column.", "leftright"
 #define kParamColumnOrderOptionRightLeft "RightLeft", "From right to left column.", "rightleft"
+#define kParamColumnOrderOptionSnake "Snake", "In alternate directions, starting from left to right: the first row filled (the top or the bottom one, see Row Order) from left to right, the next one from right to left, and so on.", "snake"
 enum ColumnOrderEnum {
     eColumnOrderLeftRight = 0,
     eColumnOrderRightLeft,
+    eColumnOrderSnake, // version 2
 };
 
 #define kParamShowLayerNames "showLayerNames"
@@ -396,7 +398,23 @@ LayerContactSheetPlugin::getSheet(double time) const
     }
 
     s.grid.topBottom = (_rowOrder->getValueAtTime(time) == eRowOrderTopBottom);
-    s.grid.columnOrder = (_colOrder->getValueAtTime(time) == eColumnOrderLeftRight) ? ContactSheet::ColumnOrder::eLeftRight : ContactSheet::ColumnOrder::eRightLeft;
+    const int colOrder = _colOrder->getValueAtTime(time);
+    if (_majorVersion < 2) {
+        // version 1 has no Snake: every value but LeftRight is RightLeft, as in 2.5.0
+        s.grid.columnOrder = (colOrder == eColumnOrderLeftRight) ? ContactSheet::ColumnOrder::eLeftRight : ContactSheet::ColumnOrder::eRightLeft;
+    } else {
+        switch (colOrder) {
+        case eColumnOrderRightLeft:
+            s.grid.columnOrder = ContactSheet::ColumnOrder::eRightLeft;
+            break;
+        case eColumnOrderSnake:
+            s.grid.columnOrder = ContactSheet::ColumnOrder::eSnake;
+            break;
+        default:
+            s.grid.columnOrder = ContactSheet::ColumnOrder::eLeftRight;
+            break;
+        }
+    }
     if ( !_autoDims->getValueAtTime(time) ) {
         _rowsColumns->getValueAtTime(time, s.grid.rows, s.grid.columns);
     } else {
@@ -932,6 +950,10 @@ LayerContactSheetPluginFactory<majorVersion>::describeInContext(OFX::ImageEffect
         param->appendOption(kParamColumnOrderOptionLeftRight);
         assert(param->getNOptions() == (int)eColumnOrderRightLeft);
         param->appendOption(kParamColumnOrderOptionRightLeft);
+        if (majorVersion >= 2) {
+            assert(param->getNOptions() == (int)eColumnOrderSnake);
+            param->appendOption(kParamColumnOrderOptionSnake);
+        }
         if (page) {
             page->addChild(*param);
         }
