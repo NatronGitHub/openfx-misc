@@ -74,11 +74,12 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kRenderThreadSafety eRenderFullySafe
 
 #define kClipUV "UV"
-#define kClipUVHint "The motion vectors, in pixels."
+#define kClipUVHint "The motion vectors, in pixels. Without it, every pixel moves by Add."
 
 #define kParamChannelU "channelU"
 #define kParamChannelULabel "U Channel"
-#define kParamChannelUHint "The channel of the UV input that holds the horizontal move, in pixels."
+#define kParamChannelUHint "The channel of the UV input that holds the horizontal move, in square pixels (on a " \
+    "picture whose pixels are not square, it is divided by the pixel aspect ratio)."
 
 #define kParamChannelV "channelV"
 #define kParamChannelVLabel "V Channel"
@@ -116,12 +117,27 @@ enum BlurTypeEnum
 
 #define kParamConstant "uvConstant"
 #define kParamConstantLabel "Add"
-#define kParamConstantHint "A vector added to every vector of the UV input (before Scale), in pixels."
+#define kParamConstantHint "A vector added to every vector of the UV input (before Scale), in square pixels; " \
+    "without a UV input, the vector of every pixel. The region of definition grows by it: by half its length " \
+    "times Scale on each side, moved along it by Offset (unless the Source covers the format)."
 
 #define kParamOffset "uvOffset"
 #define kParamOffsetLabel "Offset"
 #define kParamOffsetHint "Where the blur is along the vector: -0.5 centres it on the pixel, 0 starts it at the pixel " \
     "(the pixel is where the move begins), -1 ends it at the pixel."
+
+#define kParamGrowRoD "growBbox"
+#define kParamGrowRoDLabel "Grow RoD"
+#define kParamGrowRoDHint "The region of definition also grows by this, in square pixels, on each side (left and " \
+    "right, bottom and top): set it when the vectors of the UV input move pixels out of the Source. A side of the " \
+    "Source that is at or inside the format does not grow beyond the format. Without a UV input and with Add at " \
+    "zero, the Source is unchanged and nothing grows."
+
+#define kParamAlpha "alpha"
+#define kParamAlphaLabel "Alpha"
+#define kParamAlphaHint "The channel of the UV input that the vectors are premultiplied by. Where it is between " \
+    "0.01 and 1, the vectors (plus Add) are divided by it; at 0.01 or below, the pixel does not move; at 1 or " \
+    "above, the vectors are used as they are, as with the default, the constant 1. Not used without a UV input."
 
 #define kParamNormalize "normalize"
 #define kParamNormalizeLabel "Normalize"
@@ -136,7 +152,7 @@ enum BlurTypeEnum
 
 #define kParamLockBorder "lockBorder"
 #define kParamLockBorderLabel "Lock Border"
-#define kParamLockBorderHint "Gather: the outermost columns and rows of the Source are only blurred along themselves " \
+#define kParamLockBorderHint "Gather: the outermost columns and rows of the output are only blurred along themselves " \
     "(the part of the vector that crosses the border is ignored)."
 
 #ifdef OFX_EXTENSIONS_NATRON
@@ -293,13 +309,20 @@ struct VectorChannel
     VectorChannel() : img(NULL), index(0), constant(0.) {}
 
     // the value at (x, y), at any depth (a host without multiple clip depths gives the UV input the depth
-    // of the Source): integer depths are normalised to [0, 1], as OFX images are
+    // of the Source): integer depths are normalised to [0, 1], as OFX images are. Outside of the image, the
+    // value of its nearest pixel: the edge is repeated (the RoI asks for it, see getRegionsOfInterest)
     double get(int x,
                int y) const
     {
         if (!img) {
             return constant;
         }
+        const OfxRectI& b = img->getBounds();
+        if ( (b.x2 <= b.x1) || (b.y2 <= b.y1) ) {
+            return 0.;
+        }
+        x = (std::max)( b.x1, (std::min)(x, b.x2 - 1) );
+        y = (std::max)( b.y1, (std::min)(y, b.y2 - 1) );
         const void* p = img->getPixelAddress(x, y);
         if (!p) {
             return 0.;
@@ -326,11 +349,12 @@ protected:
     bool _doMasking;
     double _mix;
     bool _maskInvert;
-    VectorChannel _u, _v;
+    VectorChannel _u, _v, _alpha;
     VectorBlurSettings _s;
     bool _process[4];
     OfxRectI _srcRod; // the region of definition of the Source, in pixels (the image may be a part of it)
     OfxRectI _mirror; // the Source and the format: Gather mirrors the picture beyond
+    OfxRectI _dstRod; // the region of definition of the output, in pixels: Lock Border locks its border
 
 public:
     VectorBlurProcessorBase(ImageEffect &instance)
@@ -343,6 +367,8 @@ public:
     {
         _srcRod.x1 = _srcRod.y1 = _srcRod.x2 = _srcRod.y2 = 0;
         _mirror = _srcRod;
+        _dstRod = _srcRod;
+        _alpha.constant = 1.;
         std::fill(_process, _process + 4, true);
     }
 
@@ -355,11 +381,13 @@ public:
 
     void setValues(const VectorChannel& u,
                    const VectorChannel& v,
+                   const VectorChannel& alpha,
                    const VectorBlurSettings& s,
                    double mix)
     {
         _u = u;
         _v = v;
+        _alpha = alpha;
         _s = s;
         _mix = mix;
     }
@@ -375,11 +403,13 @@ public:
         _process[3] = a;
     }
 
-    void setSrcRod(const OfxRectI& rod,
-                   const OfxRectI& mirror)
+    void setRoDs(const OfxRectI& srcRod,
+                 const OfxRectI& mirror,
+                 const OfxRectI& dstRod)
     {
-        _srcRod = rod;
+        _srcRod = srcRod;
         _mirror = mirror;
+        _dstRod = dstRod;
     }
 
 protected:
@@ -389,8 +419,18 @@ protected:
                 double* u,
                 double* v) const
     {
-        *u = (_u.get(x, y) + _s.constantX) * _s.scaleX;
-        *v = (_v.get(x, y) + _s.constantY) * _s.scaleY;
+        *u = _u.get(x, y) + _s.constantX;
+        *v = _v.get(x, y) + _s.constantY;
+        // premultiplied vectors: divided by an alpha below 1, and no move where the alpha is 0.01 or less
+        const double a = _alpha.get(x, y);
+        if ( !(a > 0.01) ) {
+            *u = *v = 0.;
+        } else if (a < 1.) {
+            *u /= a;
+            *v /= a;
+        }
+        *u *= _s.scaleX;
+        *v *= _s.scaleY;
         if ( !std::isfinite(*u) || !std::isfinite(*v) ) {
             *u = *v = 0.;
         }
@@ -450,6 +490,7 @@ private:
     void gather(const OfxRectI& procWindow)
     {
         const OfxRectI& rod = _srcRod;
+        const OfxRectI& dstRod = _dstRod;
         std::vector<VectorTap> taps;
         float tmpPix[nComponents];
         double acc[nComponents];
@@ -463,10 +504,10 @@ private:
                 vector(x, y, &u, &v);
                 if (_s.lockBorder) {
                     // a pixel of the border is only blurred along it
-                    if ( (x <= rod.x1) || (rod.x2 - 1 <= x) ) {
+                    if ( (x <= dstRod.x1) || (dstRod.x2 - 1 <= x) ) {
                         u = 0.;
                     }
-                    if ( (y <= rod.y1) || (rod.y2 - 1 <= y) ) {
+                    if ( (y <= dstRod.y1) || (dstRod.y2 - 1 <= y) ) {
                         v = 0.;
                     }
                 }
@@ -605,12 +646,14 @@ public:
         assert(_processR && _processG && _processB && _processA);
         _channelU = fetchChoiceParam(kParamChannelU);
         _channelV = fetchChoiceParam(kParamChannelV);
-        assert(_channelU && _channelV);
+        _alpha = fetchChoiceParam(kParamAlpha);
+        assert(_channelU && _channelV && _alpha);
         if (gIsMultiPlaneV2) {
             FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
             args.dependsClips.push_back(_uvClip);
             fetchDynamicMultiplaneChoiceParameter(kParamChannelU, args);
             fetchDynamicMultiplaneChoiceParameter(kParamChannelV, args);
+            fetchDynamicMultiplaneChoiceParameter(kParamAlpha, args);
             onAllParametersFetched();
         }
         _method = fetchChoiceParam(kParamMethod);
@@ -619,10 +662,12 @@ public:
         _scale = fetchDouble2DParam(kParamScale);
         _constant = fetchDouble2DParam(kParamConstant);
         _offset = fetchDoubleParam(kParamOffset);
+        _growRoD = fetchDouble2DParam(kParamGrowRoD);
         _normalize = fetchBooleanParam(kParamNormalize);
         _blackOutside = fetchBooleanParam(kParamBlackOutside);
         _lockBorder = fetchBooleanParam(kParamLockBorder);
-        assert(_method && _blurType && _falloff && _scale && _constant && _offset && _normalize && _blackOutside && _lockBorder);
+        assert(_method && _blurType && _falloff && _scale && _constant && _offset && _growRoD && _normalize && _blackOutside &&
+               _lockBorder);
         _mix = fetchDoubleParam(kParamMix);
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
@@ -648,6 +693,9 @@ private:
     /* set up and run a processor */
     void setupAndProcess(VectorBlurProcessorBase &, const RenderArguments &args);
 
+    // the region of definition of the output (false without a Source), see getRegionOfDefinition
+    bool getRoD(double time, OfxRectD* rod) const;
+
     void updateEnabled()
     {
         const bool scatter = (MethodEnum)_method->getValue() == eMethodScatter;
@@ -670,12 +718,14 @@ private:
     BooleanParam *_processA;
     ChoiceParam *_channelU;
     ChoiceParam *_channelV;
+    ChoiceParam *_alpha;
     ChoiceParam *_method;
     ChoiceParam *_blurType;
     DoubleParam *_falloff;
     Double2DParam *_scale;
     Double2DParam *_constant;
     DoubleParam *_offset;
+    Double2DParam *_growRoD;
     BooleanParam *_normalize;
     BooleanParam *_blackOutside;
     BooleanParam *_lockBorder;
@@ -741,14 +791,16 @@ VectorBlurPlugin::setupAndProcess(VectorBlurProcessorBase &processor,
         }
     }
 
-    // the two channels of the vectors
+    // the two channels of the vectors, and the alpha they are premultiplied by (none without a UV input)
     VectorImages images;
-    VectorChannel channels[2];
-    ChoiceParam* const params[2] = {_channelU, _channelV};
+    VectorChannel channels[3];
+    channels[2].constant = 1.;
+    ChoiceParam* const params[3] = {_channelU, _channelV, _alpha};
     const bool uvConnected = _uvClip && _uvClip->isConnected();
+    const int nChannels = uvConnected ? 3 : 2;
     if (gIsMultiPlaneV2) {
         std::map<std::string, Image*> fetched;
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < nChannels; ++i) {
             Clip* clip = 0;
             MultiPlane::ImagePlaneDesc plane;
             int index = -1;
@@ -757,7 +809,9 @@ VectorBlurPlugin::setupAndProcess(VectorBlurProcessorBase &processor,
                 setPersistentMessage(Message::eMessageError, "", "Cannot find the channels of the vectors in the UV input");
                 throwSuiteStatusException(kOfxStatFailed);
             }
-            if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedConstant1) {
+            if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedConstant0) {
+                channels[i].constant = 0.;
+            } else if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedConstant1) {
                 channels[i].constant = 1.;
             } else if ( (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedChannelInPlane) &&
                         (plane.getNumComponents() > 0) && clip && clip->isConnected() ) {
@@ -776,30 +830,30 @@ VectorBlurPlugin::setupAndProcess(VectorBlurProcessorBase &processor,
                         images.append(img);
                     }
                 }
+                channels[i].constant = 0.;
                 if ( img && (index >= 0) && ( index < img->getPixelComponentCount() ) ) {
                     channels[i].img = img;
                     channels[i].index = index;
                 }
             }
         }
-    } else if (uvConnected) {
+    } else {
         // R, G, B, A, 0, 1 of the UV input
-        Image* img = _uvClip->fetchImage(time);
+        Image* img = uvConnected ? _uvClip->fetchImage(time) : 0;
         if (img) {
             images.append(img);
         }
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < nChannels; ++i) {
             const int option = params[i]->getValueAtTime(time);
-            if (option == 5) {
-                channels[i].constant = 1.;
-            } else if ( img && (option < 4) && ( option < img->getPixelComponentCount() ) ) {
+            channels[i].constant = (option == 5) ? 1. : 0.;
+            if ( img && (option < 4) && ( option < img->getPixelComponentCount() ) ) {
                 channels[i].img = img;
                 channels[i].index = option;
             }
         }
     }
 # ifndef NDEBUG
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 3; ++i) {
         if (channels[i].img) {
             checkBadRenderScaleOrField(channels[i].img, args);
         }
@@ -821,8 +875,8 @@ VectorBlurPlugin::setupAndProcess(VectorBlurProcessorBase &processor,
     VectorBlurSettings s;
     const OfxPointD scale = _scale->getValueAtTime(time);
     // the vectors are in pixels of the full image, with square pixels
-    const double par = (_srcClip && _srcClip->isConnected()) ? _srcClip->getPixelAspectRatio() : 1.;
-    s.scaleX = scale.x * args.renderScale.x / (par > 0. ? par : 1.);
+    const double par = (_srcClip && _srcClip->isConnected()) ? Coords::parOrOne( _srcClip->getPixelAspectRatio() ) : 1.;
+    s.scaleX = scale.x * args.renderScale.x / par;
     s.scaleY = scale.y * args.renderScale.y;
     const OfxPointD constant = _constant->getValueAtTime(time);
     s.constantX = constant.x;
@@ -835,33 +889,25 @@ VectorBlurPlugin::setupAndProcess(VectorBlurProcessorBase &processor,
     s.blackOutside = _blackOutside->getValueAtTime(time);
     s.lockBorder = _lockBorder->getValueAtTime(time);
     OfxRectI srcRodPixel = {0, 0, 0, 0};
+    OfxRectI mirror = srcRodPixel; // the Source and its format
+    OfxRectI dstRodPixel = srcRodPixel;
     if ( src.get() ) {
         const OfxRectD srcRod = _srcClip->getRegionOfDefinition(time);
         Coords::toPixelEnclosing(srcRod, args.renderScale, par, &srcRodPixel);
         // a segment longer than the picture adds nothing
         s.reach = (std::max)(1, (srcRodPixel.x2 - srcRodPixel.x1) + (srcRodPixel.y2 - srcRodPixel.y1) + 2);
-    }
-    // the Source and its format
-    OfxRectI mirror = srcRodPixel;
-#ifdef OFX_EXTENSIONS_NATRON
-    if ( src.get() && getImageEffectHostDescription()->isNatron ) {
-        OfxRectI format = {0, 0, 0, 0}; // in pixels of the full image
-        _srcClip->getFormat(format);
-        if ( !Coords::rectIsEmpty(format) ) {
-            const OfxRectD formatCanonical = { format.x1 * par, (double)format.y1, format.x2 * par, (double)format.y2 };
-            OfxRectI formatPixel;
-            Coords::toPixelNearest(formatCanonical, args.renderScale, par, &formatPixel);
-            mirror.x1 = (std::min)(mirror.x1, formatPixel.x1);
-            mirror.y1 = (std::min)(mirror.y1, formatPixel.y1);
-            mirror.x2 = (std::max)(mirror.x2, formatPixel.x2);
-            mirror.y2 = (std::max)(mirror.y2, formatPixel.y2);
+        OfxRectI formatPixel;
+        Coords::toPixelNearest(Coords::clipFormatCanonical(_srcClip, *this), args.renderScale, par, &formatPixel);
+        Coords::rectBoundingBox(srcRodPixel, formatPixel, &mirror);
+        OfxRectD dstRod;
+        if ( getRoD(time, &dstRod) ) {
+            Coords::toPixelEnclosing(dstRod, args.renderScale, par, &dstRodPixel);
         }
     }
-#endif
-    processor.setSrcRod(srcRodPixel, mirror);
+    processor.setRoDs(srcRodPixel, mirror, dstRodPixel);
     processor.setProcess( _processR->getValueAtTime(time), _processG->getValueAtTime(time),
                           _processB->getValueAtTime(time), _processA->getValueAtTime(time) );
-    processor.setValues( channels[0], channels[1], s, _mix->getValueAtTime(time) );
+    processor.setValues( channels[0], channels[1], channels[2], s, _mix->getValueAtTime(time) );
     processor.setDstImg( dst.get() );
     processor.setSrcImg( src.get() );
     processor.setRenderWindow(args.renderWindow, args.renderScale);
@@ -934,10 +980,24 @@ VectorBlurPlugin::isIdentity(const IsIdentityArguments &args,
 
     const bool processed = _processR->getValueAtTime(time) || _processG->getValueAtTime(time) ||
                            _processB->getValueAtTime(time) || _processA->getValueAtTime(time);
-    if ( !processed || !_uvClip || !_uvClip->isConnected() || ( (_scale->getValueAtTime(time).x == 0.) && (_scale->getValueAtTime(time).y == 0.) ) || (_mix->getValueAtTime(time) == 0.) ) {
+    if ( !processed || (_mix->getValueAtTime(time) == 0.) ) {
         identityClip = _srcClip;
 
         return true;
+    }
+    // no vector moves a pixel, and the region of definition is the Source's
+    const OfxPointD scale = _scale->getValueAtTime(time);
+    const OfxPointD constant = _constant->getValueAtTime(time);
+    const bool uvConnected = _uvClip && _uvClip->isConnected();
+    if ( ( (scale.x == 0.) && (scale.y == 0.) ) || ( !uvConnected && (constant.x == 0.) && (constant.y == 0.) ) ) {
+        OfxRectD rod = {0., 0., 0., 0.};
+        const OfxRectD srcRod = ( _srcClip && _srcClip->isConnected() ) ? _srcClip->getRegionOfDefinition(time) : rod;
+        if ( !getRoD(time, &rod) || ( (rod.x1 == srcRod.x1) && (rod.y1 == srcRod.y1) && (rod.x2 == srcRod.x2) &&
+                                      (rod.y2 == srcRod.y2) ) ) {
+            identityClip = _srcClip;
+
+            return true;
+        }
     }
     if ( ofxsMaskRoDExcludesRenderWindow(args, _maskClip, _maskApply, _maskInvert) ) {
         identityClip = _srcClip;
@@ -948,8 +1008,27 @@ VectorBlurPlugin::isIdentity(const IsIdentityArguments &args,
     return false;
 }
 
-// the vectors are not known before the render: any pixel of the Source may be read (Gather) or may reach the
-// region (Scatter, which then also needs all the vectors)
+// [*a1, *a2) and at least the first w of [r1, r2) (the image of an interval of pixels clamped to [r1, r2))
+static void
+reachInterval(double r1,
+              double r2,
+              double w,
+              double* a1,
+              double* a2)
+{
+    if (r2 <= r1) {
+        return;
+    }
+    if (*a2 <= r1) {
+        *a2 = (std::min)(r1 + w, r2);
+    } else if (r2 <= *a1) {
+        *a1 = (std::max)(r2 - w, r1);
+    }
+}
+
+// The vectors are not known before the render: any pixel of the Source may be read (Gather) or may reach the
+// region (Scatter, which then also needs all the vectors). Gather reads the vector of each pixel of the region,
+// repeating the edge of the UV input outside of it: the RoI also has its nearest pixels.
 void
 VectorBlurPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
                                        RegionOfInterestSetter &rois)
@@ -964,23 +1043,116 @@ VectorBlurPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
         return;
     }
     rois.setRegionOfInterest(*_srcClip, srcRod);
-    if ( ( (MethodEnum)_method->getValueAtTime(time) == eMethodScatter ) && _uvClip && _uvClip->isConnected() ) {
-        rois.setRegionOfInterest(*_uvClip, srcRod);
+    if ( !_uvClip || !_uvClip->isConnected() ) {
+        return;
     }
+    if ( (MethodEnum)_method->getValueAtTime(time) == eMethodScatter ) {
+        rois.setRegionOfInterest(*_uvClip, srcRod);
+
+        return;
+    }
+    const OfxRectD uvRod = _uvClip->getRegionOfDefinition(time);
+    OfxRectD roi = args.regionOfInterest;
+    // one pixel, in canonical coordinates
+    const double w = Coords::parOrOne( _uvClip->getPixelAspectRatio() ) / args.renderScale.x;
+    const double h = 1. / args.renderScale.y;
+    reachInterval(uvRod.x1, uvRod.x2, w, &roi.x1, &roi.x2);
+    reachInterval(uvRod.y1, uvRod.y2, h, &roi.y1, &roi.y2);
+    rois.setRegionOfInterest(*_uvClip, roi);
 }
 
-// the output is where the Source is
+// the largest growth of the region of definition, in pixels
+constexpr double kMaxGrowPixels = 1e5;
+
+static int
+growPixels(double v)
+{
+    return (int)( (std::max)( -kMaxGrowPixels, (std::min)(v, kMaxGrowPixels) ) ); // NaN: 0 (both comparisons false)
+}
+
+// One axis of the region of definition: the side a of the Source (pixels) moves by shift, and outwards by
+// grow (>= 0), but never inwards; a side at or inside the format side f stays within the format.
+// side is -1 for x1 or y1, +1 for x2 or y2.
+static int
+growSide(int a,
+         int f,
+         int side,
+         int shift,
+         int grow)
+{
+    if ( (a <= kOfxFlagInfiniteMin) || (kOfxFlagInfiniteMax <= a) ) {
+        return a;
+    }
+    if (side < 0) {
+        const int b = (std::min)(a, a + shift - grow);
+
+        return (f <= a) ? (std::max)(f, b) : b;
+    }
+    const int b = (std::max)(a, a + shift + grow);
+
+    return (a <= f) ? (std::min)(f, b) : b;
+}
+
+// The output is where the Source is, grown by Add (by half its length times Scale on each side, moved along it
+// by Offset, unless the Source covers the format) and by Grow RoD: by ceil(half length + grow) pixels on each
+// side, moved by the rounded move (halves to even). A side of the Source at or inside the format stays within
+// it. Without a UV input and with Add at zero, it is the Source's.
+bool
+VectorBlurPlugin::getRoD(double time,
+                         OfxRectD* rod) const
+{
+    if ( !_srcClip || !_srcClip->isConnected() ) {
+        return false;
+    }
+    const OfxRectD srcRod = _srcClip->getRegionOfDefinition(time);
+    *rod = srcRod;
+    const OfxPointD constant = _constant->getValueAtTime(time);
+    if ( Coords::rectIsEmpty(srcRod) || ( ( !_uvClip || !_uvClip->isConnected() ) && (constant.x == 0.) && (constant.y == 0.) ) ) {
+        return true;
+    }
+    const double par = Coords::parOrOne( _srcClip->getPixelAspectRatio() );
+    const OfxPointD rs1 = {1., 1.};
+    OfxRectI src, format;
+    Coords::toPixelEnclosing(srcRod, rs1, par, &src);
+    Coords::toPixelNearest(Coords::clipFormatCanonical(_srcClip, *this), rs1, par, &format);
+    const bool covers = (src.x1 <= format.x1) && (src.y1 <= format.y1) && (format.x2 <= src.x2) && (format.y2 <= src.y2);
+    const OfxPointD scale = _scale->getValueAtTime(time);
+    const double offset = _offset->getValueAtTime(time);
+    const OfxPointD grow = _growRoD->getValueAtTime(time);
+    // the vector of Add times Scale, and the growth, in pixels
+    const double cx = covers ? 0. : constant.x * scale.x / par;
+    const double cy = covers ? 0. : constant.y * scale.y;
+    const int shiftX = growPixels( std::nearbyint( (offset + 0.5) * cx ) );
+    const int shiftY = growPixels( std::nearbyint( (offset + 0.5) * cy ) );
+    const int growX = (std::max)( 0, growPixels( std::ceil(0.5 * std::abs(cx) + grow.x / par) ) );
+    const int growY = (std::max)( 0, growPixels( std::ceil(0.5 * std::abs(cy) + grow.y) ) );
+    OfxRectI dst;
+    dst.x1 = growSide(src.x1, format.x1, -1, shiftX, growX);
+    dst.x2 = growSide(src.x2, format.x2, +1, shiftX, growX);
+    dst.y1 = growSide(src.y1, format.y1, -1, shiftY, growY);
+    dst.y2 = growSide(src.y2, format.y2, +1, shiftY, growY);
+    // the sides that moved, in canonical coordinates
+    if (dst.x1 != src.x1) {
+        rod->x1 = dst.x1 * par;
+    }
+    if (dst.x2 != src.x2) {
+        rod->x2 = dst.x2 * par;
+    }
+    if (dst.y1 != src.y1) {
+        rod->y1 = dst.y1;
+    }
+    if (dst.y2 != src.y2) {
+        rod->y2 = dst.y2;
+    }
+
+    return true;
+}
+
 bool
 VectorBlurPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
                                         OfxRectD &rod)
 {
-    if ( _srcClip && _srcClip->isConnected() ) {
-        rod = _srcClip->getRegionOfDefinition(args.time);
-
-        return true;
-    }
-
-    return false;
+    return getRoD(args.time, &rod);
 }
 
 void
@@ -1107,7 +1279,7 @@ VectorBlurPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     uvClip->addSupportedComponent(ePixelComponentAlpha);
     uvClip->setTemporalClipAccess(false);
     uvClip->setSupportsTiles(kSupportsTiles);
-    uvClip->setOptional(false);
+    uvClip->setOptional(true);
     uvClip->setIsMask(false);
 
     // create the mandated output clip
@@ -1212,6 +1384,17 @@ VectorBlurPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         }
     }
     {
+        Double2DParamDescriptor *param = desc.defineDouble2DParam(kParamGrowRoD);
+        param->setLabel(kParamGrowRoDLabel);
+        param->setHint(kParamGrowRoDHint);
+        param->setDefault(0., 0.);
+        param->setDisplayRange(0., 0., 100., 100.);
+        param->setUseHostNativeOverlayHandle(false);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+    {
         ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamMethod);
         param->setLabel(kParamMethodLabel);
         param->setHint(kParamMethodHint);
@@ -1219,11 +1402,27 @@ VectorBlurPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->appendOption(kParamMethodOptionGather);
         assert(param->getNOptions() == (int)eMethodScatter);
         param->appendOption(kParamMethodOptionScatter);
-        param->setDefault( (int)eMethodScatter );
+        param->setDefault( (int)eMethodGather );
         param->setAnimates(false);
         if (page) {
             page->addChild(*param);
         }
+    }
+    {
+        std::vector<std::string> clipsForChannels(1, kClipUV);
+        ChoiceParamDescriptor* param;
+        if (gIsMultiPlaneV2) {
+            param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamAlpha, kParamAlphaLabel, kParamAlphaHint);
+        } else {
+            param = desc.defineChoiceParam(kParamAlpha);
+            param->setLabel(kParamAlphaLabel);
+            param->setHint(kParamAlphaHint);
+            MultiPlane::Factory::addInputChannelOptionsRGBA(param, clipsForChannels, true /*addConstants*/, true /*onlyColorPlane*/);
+            if (page) {
+                page->addChild(*param);
+            }
+        }
+        param->setDefault(5); // the constant 1: not premultiplied
     }
     {
         ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamBlurType);
@@ -1284,7 +1483,7 @@ VectorBlurPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         BooleanParamDescriptor *param = desc.defineBooleanParam(kParamLockBorder);
         param->setLabel(kParamLockBorderLabel);
         param->setHint(kParamLockBorderHint);
-        param->setDefault(false);
+        param->setDefault(true);
         param->setAnimates(false);
         if (page) {
             page->addChild(*param);

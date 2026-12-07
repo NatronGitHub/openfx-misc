@@ -171,6 +171,20 @@ def _uvblock(x, y):
     return (3. if inside else 0., -2. if inside else 0., _hash(x, y)[2], 1.)
 
 
+# The alphas of "uvblock_premult", by (x + y) % 6: no move at 0.01 and
+# below, divided by the alpha between 0.01 and 1, unchanged from 1.
+_VB_ALPHAS = (0., .01, .02, .5, 1., 1.5)
+_VB_ALPHA = "".join("fmod(x + y, 6) == %d ? %r : " % (_i, _a)
+                    for _i, _a in enumerate(_VB_ALPHAS[:-1])) + repr(
+                        _VB_ALPHAS[-1])
+
+
+def _uvblock_premult(x, y):
+    a = _VB_ALPHAS[(x + y) % 6]
+    u, v, b, _ = _uvblock(x, y)
+    return (u * a, v * a, b, a)
+
+
 def _hue_wheel(x, y, radius):
     dx, dy = x - 15.5, y - 15.5
     return (.5 + dx / radius,
@@ -390,6 +404,22 @@ IMAGES = {
                  "fmod(%d * x * x + %d * y + %d * x * y, %d) / %d" % (
                      _HASH[2] + _HASH[2][3:]), "1"),
         "py": _uvblock,
+    },
+    # "uvblock" with its vector premultiplied by an alpha of _VB_ALPHAS.
+    "uvblock_premult": {
+        "nuke": ("(" + _UVBLOCK + " ? 3 : 0) * (" + _VB_ALPHA + ")",
+                 "(" + _UVBLOCK + " ? -2 : 0) * (" + _VB_ALPHA + ")",
+                 "fmod(%d * x * x + %d * y + %d * x * y, %d) / %d" % (
+                     _HASH[2] + _HASH[2][3:]), _VB_ALPHA),
+        "py": _uvblock_premult,
+    },
+    # Black, defined in 8,8-24,24 only, inside a larger format: in OFX the
+    # hostDemo PAL project (a "rod:" input), in the reference WIDTH x HEIGHT.
+    # For the regions of definition of VectorBlur.
+    "vb_box": {
+        "nuke": ("0", "0", "0", "1"),
+        "ofx": "rod:%r,8,%r,24" % (8 * PAR, 24 * PAR),
+        "box": (8, 8, 24, 24),
     },
     # All hues around the centre, the saturation growing with the radius,
     # going outside [0, 1] in the corners; r + g + b = 1.5; opaque.
@@ -3486,82 +3516,6 @@ for _steps in (1, 2, 3, 5):
         input="ramp", channels="rgba", tolerance=2e-2,
         clips={"Source": "ramp", "Mask": "white"}))
 
-# VectorBlur (#542): Gather is the reference's VectorBlur, Scatter its
-# VectorBlur2. The vector is the same for all pixels (the reference's
-# constant, with no uv channels), or it is R and G of "uvblock", copied to
-# the forward layer in the reference.
-VECTORBLUR = ofx_id("VectorBlur")
-_VB_CONSTANT = {"channelU": 4, "channelV": 4, "method": "Gather",
-                "lockBorder": 1}
-_VB_BLOCK = {"nuke_inputs": ["uvblock"],
-             "clips": {"Source": "uvblock", "UV": "uvblock"},
-             "channels": "rgb", "tolerance": 1e-4}
-_VB_FORWARD = ("m = nuke.nodes.Expression(inputs=[images['uvblock']],"
-               " expr0='r', expr1='g')\n"
-               "m['channel0'].fromScript('forward.u')\n"
-               "m['channel1'].fromScript('forward.v')\n"
-               "n.setInput(0, m)\n"
-               "n['uv'].setValue('forward')")
-CASES += [
-    case("VectorBlur constant 3 1",
-         ("VectorBlur", {"uv": "none", "constant": [3, 1]}),
-         (VECTORBLUR, dict(_VB_CONSTANT, uvConstant=[3, 1])),
-         input="hash", clips={"Source": "hash", "UV": "hash"}),
-    case("VectorBlur constant -2.5 4, offset 0",
-         ("VectorBlur", {"uv": "none", "constant": [-2.5, 4], "offset": 0}),
-         (VECTORBLUR, dict(_VB_CONSTANT, uvConstant=[-2.5, 4], uvOffset=0)),
-         input="hash", clips={"Source": "hash", "UV": "hash"}),
-    case("VectorBlur constant 2 3, scale 2 0.5, offset -1",
-         ("VectorBlur", {"uv": "none", "constant": [2, 3], "scale": [2, .5],
-                         "offset": -1}),
-         (VECTORBLUR, dict(_VB_CONSTANT, uvConstant=[2, 3], uvScale=[2, .5],
-                           uvOffset=-1)),
-         input="hash", clips={"Source": "hash", "UV": "hash"}),
-    # short segments: on two pixels of the main axis, or on three with more
-    # of the segment in the first than in the last, the first pixel weighs
-    # as a whole one; shorter than a pixel, the segment is one pixel long
-    case("VectorBlur constant 1.5 0.5, offset -0.8",
-         ("VectorBlur", {"uv": "none", "constant": [1.5, .5],
-                         "offset": -.8}),
-         (VECTORBLUR, dict(_VB_CONSTANT, uvConstant=[1.5, .5],
-                           uvOffset=-.8)),
-         input="hash", clips={"Source": "hash", "UV": "hash"}),
-    case("VectorBlur constant -1 2.2, offset -0.25",
-         ("VectorBlur", {"uv": "none", "constant": [-1, 2.2],
-                         "offset": -.25}),
-         (VECTORBLUR, dict(_VB_CONSTANT, uvConstant=[-1, 2.2],
-                           uvOffset=-.25)),
-         input="hash", clips={"Source": "hash", "UV": "hash"}),
-    case("VectorBlur constant 0.3 -0.6",
-         ("VectorBlur", {"uv": "none", "constant": [.3, -.6]}),
-         (VECTORBLUR, dict(_VB_CONSTANT, uvConstant=[.3, -.6])),
-         input="hash", clips={"Source": "hash", "UV": "hash"}),
-    # the vectors in the forward layer, as from a render
-    case("VectorBlur uv = forward",
-         ("VectorBlur", {}), (VECTORBLUR, {"method": "Gather",
-                                           "lockBorder": 1}),
-         nuke_post=_VB_FORWARD, **_VB_BLOCK),
-    case("VectorBlur uv = forward, method forward",
-         ("VectorBlur", {"method": "forward"}),
-         (VECTORBLUR, {"method": "Scatter"}),
-         nuke_post=_VB_FORWARD, **_VB_BLOCK),
-    case("VectorBlur2 uv = forward, uniform",
-         ("VectorBlur2", {"scale": 1, "blur_type": "uniform"}),
-         (VECTORBLUR, {"method": "Scatter"}),
-         nuke_post=_VB_FORWARD, **_VB_BLOCK),
-    case("VectorBlur2 uv = forward, gaussian, falloff 0.5, scale 2",
-         ("VectorBlur2", {"scale": 2, "blur_type": "gaussian",
-                          "motion_falloff": .5}),
-         (VECTORBLUR, {"method": "Scatter", "blurType": "Gaussian",
-                       "falloff": .5, "uvScale": [2, 2]}),
-         nuke_post=_VB_FORWARD, **_VB_BLOCK),
-    case("VectorBlur2 uv = forward, offset 0, not normalized",
-         ("VectorBlur2", {"scale": 1, "blur_type": "uniform",
-                          "offset": 0, "normalize": False}),
-         (VECTORBLUR, {"method": "Scatter", "uvOffset": 0, "normalize": 0}),
-         nuke_post=_VB_FORWARD, **_VB_BLOCK),
-]
-
 # ---------------------------------------------------------------- Filter
 CIMG = "net.sf.cimg."
 # the plug-in compared with the reference's weighted-structuring-element erode
@@ -3990,6 +3944,124 @@ CASES += [
                     "n.setInput(0, d)"),
          channels="rgb", tolerance=1e-3,
          known=266),
+]
+
+# VectorBlur (#542): Gather is the reference's VectorBlur (method
+# backward), Scatter its method forward and VectorBlur2. The vector is the
+# same for all pixels (the reference's constant with uv none, Add with no UV
+# input), or it is R and G of "uvblock", copied to the forward layer in the
+# reference. Black Outside, Lock Border off and the mix are not in the
+# reference: rendertest checks them.
+VECTORBLUR = ofx_id("VectorBlur")
+_VB_BLOCK = {"nuke_inputs": ["uvblock"],
+             "clips": {"Source": "uvblock", "UV": "uvblock"},
+             "channels": "rgb", "tolerance": 1e-4}
+_VB_PREMULT = {"nuke_inputs": ["uvblock_premult"],
+               "clips": {"Source": "uvblock_premult",
+                         "UV": "uvblock_premult"},
+               "channels": "rgb", "tolerance": 1e-4}
+# the regions of definition of a Source inside the format
+_VB_ROD = {"input": "vb_box", "compare": "rod", "channels": "rgba",
+           "tolerance": 1e-6}
+
+
+def _vb_forward(image):
+    """The nuke_post that copies R and G of image to the forward layer."""
+    return ("m = nuke.nodes.Expression(inputs=[images[%r]],"
+            " expr0='r', expr1='g')\n"
+            "m['channel0'].fromScript('forward.u')\n"
+            "m['channel1'].fromScript('forward.v')\n"
+            "n.setInput(0, m)\n"
+            "n['uv'].setValue('forward')" % image)
+
+
+CASES += [
+    # the defaults, with no vectors: the Source
+    case("VectorBlur defaults", ("VectorBlur", {}), (VECTORBLUR, {}),
+         input="hash"),
+    case("VectorBlur constant 3 1",
+         ("VectorBlur", {"uv": "none", "constant": [3, 1]}),
+         (VECTORBLUR, {"uvConstant": [3, 1]}), input="hash"),
+    case("VectorBlur constant -2.5 4, offset 0",
+         ("VectorBlur", {"uv": "none", "constant": [-2.5, 4], "offset": 0}),
+         (VECTORBLUR, {"uvConstant": [-2.5, 4], "uvOffset": 0}),
+         input="hash"),
+    case("VectorBlur constant 2 3, scale 2 0.5, offset -1",
+         ("VectorBlur", {"uv": "none", "constant": [2, 3], "scale": [2, .5],
+                         "offset": -1}),
+         (VECTORBLUR, {"uvConstant": [2, 3], "uvScale": [2, .5],
+                       "uvOffset": -1}), input="hash"),
+    # short segments: on two pixels of the main axis, or on three with more
+    # of the segment in the first than in the last, the first pixel weighs
+    # as a whole one; shorter than a pixel, the segment is one pixel long
+    case("VectorBlur constant 1.5 0.5, offset -0.8",
+         ("VectorBlur", {"uv": "none", "constant": [1.5, .5],
+                         "offset": -.8}),
+         (VECTORBLUR, {"uvConstant": [1.5, .5], "uvOffset": -.8}),
+         input="hash"),
+    case("VectorBlur constant -1 2.2, offset -0.25",
+         ("VectorBlur", {"uv": "none", "constant": [-1, 2.2],
+                         "offset": -.25}),
+         (VECTORBLUR, {"uvConstant": [-1, 2.2], "uvOffset": -.25}),
+         input="hash"),
+    case("VectorBlur constant 0.3 -0.6",
+         ("VectorBlur", {"uv": "none", "constant": [.3, -.6]}),
+         (VECTORBLUR, {"uvConstant": [.3, -.6]}), input="hash"),
+    # the vectors in the forward layer, as from a render
+    case("VectorBlur uv = forward, defaults", ("VectorBlur", {}),
+         (VECTORBLUR, {}), nuke_post=_vb_forward("uvblock"), **_VB_BLOCK),
+    case("VectorBlur uv = forward, method forward",
+         ("VectorBlur", {"method": "forward"}),
+         (VECTORBLUR, {"method": "Scatter"}),
+         nuke_post=_vb_forward("uvblock"), **_VB_BLOCK),
+    # premultiplied vectors (alpha: A of the UV input). Not compared with
+    # method forward: there the reference also weighs the pixels by their
+    # alpha, in a way that is not known yet.
+    case("VectorBlur uv = forward, alpha",
+         ("VectorBlur", {"alpha": "rgba.alpha"}), (VECTORBLUR, {"alpha": 3}),
+         nuke_post=_vb_forward("uvblock_premult"), **_VB_PREMULT),
+    # the region of definition: grown by the constant (half its length on
+    # each side, moved by the offset) and by grow_bbox
+    case("VectorBlur constant 3 1, RoD",
+         ("VectorBlur", {"uv": "none", "constant": [3, 1]}),
+         (VECTORBLUR, {"uvConstant": [3, 1]}), **_VB_ROD),
+    case("VectorBlur constant 3 1, offset 0, grow_bbox 2.4 1, RoD",
+         ("VectorBlur", {"uv": "none", "constant": [3, 1], "offset": 0,
+                         "grow_bbox": [2.4, 1]}),
+         (VECTORBLUR, {"uvConstant": [3, 1], "uvOffset": 0,
+                       "growBbox": [2.4, 1]}), **_VB_ROD),
+    case("VectorBlur uv = forward, grow_bbox 3, RoD",
+         ("VectorBlur", {"uv": "forward", "grow_bbox": 3}),
+         (VECTORBLUR, {"growBbox": [3, 3]}),
+         **dict(_VB_ROD, input=None, nuke_inputs=["vb_box"],
+                clips={"Source": "vb_box", "UV": "vb_box"})),
+    # a Source that is the format does not grow
+    case("VectorBlur constant 3 1, grow_bbox 3, on the format, RoD",
+         ("VectorBlur", {"uv": "none", "constant": [3, 1], "grow_bbox": 3}),
+         (VECTORBLUR, {"uvConstant": [3, 1], "growBbox": [3, 3]}),
+         **dict(_VB_ROD, input="hash")),
+    # the extras of VectorBlur2, with Scatter
+    case("VectorBlur2 uv = forward, uniform",
+         ("VectorBlur2", {"scale": 1, "blur_type": "uniform"}),
+         (VECTORBLUR, {"method": "Scatter"}),
+         nuke_post=_vb_forward("uvblock"), **_VB_BLOCK),
+    case("VectorBlur2 uv = forward, gaussian, falloff 0.5, scale 2",
+         ("VectorBlur2", {"scale": 2, "blur_type": "gaussian",
+                          "motion_falloff": .5}),
+         (VECTORBLUR, {"method": "Scatter", "blurType": "Gaussian",
+                       "falloff": .5, "uvScale": [2, 2]}),
+         nuke_post=_vb_forward("uvblock"), **_VB_BLOCK),
+    case("VectorBlur2 uv = forward, gaussian, falloff 0",
+         ("VectorBlur2", {"scale": 1, "blur_type": "gaussian",
+                          "motion_falloff": 0}),
+         (VECTORBLUR, {"method": "Scatter", "blurType": "Gaussian",
+                       "falloff": 0}),
+         nuke_post=_vb_forward("uvblock"), **_VB_BLOCK),
+    case("VectorBlur2 uv = forward, offset 0, not normalized",
+         ("VectorBlur2", {"scale": 1, "blur_type": "uniform",
+                          "offset": 0, "normalize": False}),
+         (VECTORBLUR, {"method": "Scatter", "uvOffset": 0, "normalize": 0}),
+         nuke_post=_vb_forward("uvblock"), **_VB_BLOCK),
 ]
 
 # ------------------------------------------------------------------ Time
