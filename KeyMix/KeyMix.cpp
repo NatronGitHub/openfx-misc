@@ -544,6 +544,9 @@ KeyMixPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
         }
         clipPreferences.setClipComponents(*_srcClipA, outputComps);
     } else {
+        // General context: "all input clips may be remapped, as can the output clip"
+        // (ofxClipPreferences.rst), so that the Output does not depend on the host's default
+        clipPreferences.setClipComponents(*_dstClip, outputComps);
         clipPreferences.setClipComponents(*_srcClipA, outputComps);
         clipPreferences.setClipComponents(*_srcClipB, outputComps);
     }
