@@ -96,8 +96,6 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamValueLabel "Value"
 #define kParamValueHint  "Constant to add to the selected channels."
 
-#define kParamPremultChanged "premultChanged"
-
 #define OFX_COMPONENTS_OK(c) ((c)== ePixelComponentAlpha || (c) == ePixelComponentRGB || (c) == ePixelComponentRGBA)
 
 struct RGBAValues
@@ -639,16 +637,7 @@ AddPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
     ofxsMixDescribeParams(desc, page);
 
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamPremultChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
 } // AddPluginFactory::describeInContext
 
 ImageEffect*

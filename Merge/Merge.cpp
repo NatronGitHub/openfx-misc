@@ -38,6 +38,7 @@
 #include "ofxsChoiceToEnum.h"
 #include "ofxsMultiPlane.h"
 #include "ofxsCoords.h"
+#include "ofxsRGBAProcessing.h" // ofxsPremultDescribeParamChanged
 #include "ofxsMaskMix.h"
 #include "ofxsMacros.h"
 #include "ofxsThreadSuite.h"
@@ -1619,14 +1620,8 @@ void
 MergePlugin::renderForBitDepth(const RenderArguments &args, bool renderRotoMask, Image& dst)
 {
     const double time = args.time;
-    const std::optional<MergingFunctionEnum> operationChoice = ofxsChoiceToEnum(_operation->getValueAtTime(time), eMergeXOR);
-    if (!operationChoice) {
-        // not an option (a corrupt project, a buggy host): fail, rather than leave the output unwritten (#506)
-        setPersistentMessage(Message::eMessageError, "", "Unknown operation");
-        throwSuiteStatusException(kOfxStatFailed);
-    }
-    clearPersistentMessage(); // the error above, if a previous render posted it
-    MergingFunctionEnum operation = *operationChoice;
+    // not an option (a corrupt project, a buggy host): fail, rather than leave the output unwritten (#506)
+    MergingFunctionEnum operation = ofxsChoiceToEnumForRender(*this, _operation->getValueAtTime(time), eMergeXOR, "Unknown operation");
 
     MergeProcessor<PIX, nComponents, maxValue> processor(*this, operation);
     setupAndProcess(processor, args, renderRotoMask, dst);
@@ -2400,26 +2395,8 @@ MergePluginFactory<majorVersion,plugin>::describeInContext(ImageEffectDescriptor
 
     if ( getImageEffectHostDescription()->supportsPixelComponent(ePixelComponentRGB) ) {
         // two hidden parameters to keep track of the fact that the user explicitly checked or unchecked tha "A" checkbox
-        {
-            BooleanParamDescriptor* param = desc.defineBooleanParam(kParamAChannelsAChanged);
-            param->setDefault(false);
-            param->setIsSecretAndDisabled(true);
-            param->setAnimates(false);
-            param->setEvaluateOnChange(false);
-            if (page) {
-                page->addChild(*param);
-            }
-        }
-        {
-            BooleanParamDescriptor* param = desc.defineBooleanParam(kParamBChannelsAChanged);
-            param->setDefault(false);
-            param->setIsSecretAndDisabled(true);
-            param->setAnimates(false);
-            param->setEvaluateOnChange(false);
-            if (page) {
-                page->addChild(*param);
-            }
-        }
+        ofxsPremultDescribeParamChanged(desc, kParamAChannelsAChanged, page);
+        ofxsPremultDescribeParamChanged(desc, kParamBChannelsAChanged, page);
     }
 
     ofxsMaskMixDescribeParams(desc, page, /*maskFringe=*/ true);

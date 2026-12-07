@@ -116,8 +116,6 @@ enum OutputModeEnum
 
 #define kParamLuminanceMathHint "Formula used to compute luminance from RGB values."
 
-#define kParamPremultChanged "premultChanged"
-
 
 class ColorSuppressProcessorBase
     : public ImageProcessor
@@ -999,16 +997,7 @@ ColorSuppressPluginFactory<majorVersion>::describeInContext(ImageEffectDescripto
     ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
     ofxsMixDescribeParams(desc, page);
 
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamPremultChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
 } // ColorSuppressPluginFactory::describeInContext
 
 template<unsigned int majorVersion>

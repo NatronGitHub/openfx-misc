@@ -695,19 +695,9 @@ SlitScanPlugin::setupAndProcess(SlitScanProcessorBase &processor,
 
     double retimeGain = _retimeGain->getValueAtTime(time);
     // values that are not options (a corrupt project, a buggy host): casting them would be undefined (#499)
-    const std::optional<RetimeFunctionEnum> retimeFunctionChoice = ofxsChoiceToEnum(_retimeFunction->getValueAtTime(time), eRetimeFunctionRetimeMap);
-    const std::optional<FilterEnum> filterChoice = ofxsChoiceToEnum(_filter->getValueAtTime(time), eFilterLinear);
-    const char *error = !retimeFunctionChoice ?
-                        "Unknown retime function" :
-                        !filterChoice ? "Unknown filter" :
-                        nullptr;
-    if (error) {
-        setPersistentMessage(Message::eMessageError, "", error);
-        throwSuiteStatusException(kOfxStatFailed);
-    }
-    clearPersistentMessage(); // the error above, if a previous render posted it
-    const RetimeFunctionEnum retimeFunction = *retimeFunctionChoice;
-    const FilterEnum filter = *filterChoice;
+    const RetimeFunctionEnum retimeFunction =
+        ofxsChoiceToEnumForRender(*this, _retimeFunction->getValueAtTime(time), eRetimeFunctionRetimeMap, "Unknown retime function");
+    const FilterEnum filter = ofxsChoiceToEnumForRender(*this, _filter->getValueAtTime(time), eFilterLinear, "Unknown filter");
     double retimeOffset = _retimeOffset->getValueAtTime(time);
     bool retimeAbsolute = _retimeAbsolute->getValueAtTime(time);
 

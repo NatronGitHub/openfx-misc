@@ -806,21 +806,12 @@ ChromaKeyerPlugin::setupAndProcess(ChromaKeyerProcessorBase &processor,
     double keyGain = _keyGain->getValueAtTime(time);
     // values that are not options (a corrupt project): casting them would be undefined, no conversion would be
     // set (Colorspace), and the RGB output would be left unwritten (Output Mode) (#499)
-    const std::optional<OutputModeEnum> outputModeChoice = ofxsChoiceToEnum(_outputMode->getValueAtTime(time), eOutputModeComposite);
-    const std::optional<SourceAlphaEnum> sourceAlphaChoice = ofxsChoiceToEnum(_sourceAlpha->getValueAtTime(time), eSourceAlphaNormal);
-    const std::optional<YPbPrColorspaceEnum> colorspaceChoice = ofxsChoiceToEnum(_colorspace->getValueAtTime(time), eYPbPrColorspaceRec2020);
-    const char *error = !outputModeChoice ? "Unknown output mode" :
-                        !sourceAlphaChoice ? "Unknown source alpha" :
-                        !colorspaceChoice ? "Unknown colorspace" :
-                        nullptr;
-    if (error) {
-        setPersistentMessage(Message::eMessageError, "", error);
-        throwSuiteStatusException(kOfxStatFailed);
-    }
-    clearPersistentMessage(); // the error above, if a previous render posted it
-    const OutputModeEnum outputMode = *outputModeChoice;
-    const SourceAlphaEnum sourceAlpha = *sourceAlphaChoice;
-    const YPbPrColorspaceEnum colorspace = *colorspaceChoice;
+    const OutputModeEnum outputMode =
+        ofxsChoiceToEnumForRender(*this, _outputMode->getValueAtTime(time), eOutputModeComposite, "Unknown output mode");
+    const SourceAlphaEnum sourceAlpha =
+        ofxsChoiceToEnumForRender(*this, _sourceAlpha->getValueAtTime(time), eSourceAlphaNormal, "Unknown source alpha");
+    const YPbPrColorspaceEnum colorspace =
+        ofxsChoiceToEnumForRender(*this, _colorspace->getValueAtTime(time), eYPbPrColorspaceRec2020, "Unknown colorspace");
     bool linear = _linear->getValueAtTime(time);
     processor.setValues(keyColorF, colorspace, linear, acceptanceAngle, suppressionAngle, keyLift, keyGain, outputMode, sourceAlpha);
     processor.setDstImg( dst.get() );

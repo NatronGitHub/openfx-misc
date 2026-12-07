@@ -394,8 +394,6 @@ enum ColorModelEnum
 #define kParamSharpenLuminanceLabel "Sharpen Y Only"
 #define kParamSharpenLuminanceHint "Sharpens luminance only (if colormodel is R'G'B', sharpen only RGB). This avoids color artifacts to appear. Colour sharpness in natural images is not critical for the human eye."
 
-#define kParamPremultChanged "premultChanged"
-
 // Some hosts (e.g. Resolve) may not support normalized defaults (setDefaultCoordinateSystem(eCoordinatesNormalised))
 #define kParamDefaultsNormalised "defaultsNormalised"
 
@@ -4204,17 +4202,10 @@ DenoiseSharpenPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     ofxsMixDescribeParams(desc, page);
 
     {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamPremultChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
+        BooleanParamDescriptor* param = ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
         if (group) {
             // coverity[dead_error_line]
             param->setParent(*group);
-        }
-        if (page) {
-            page->addChild(*param);
         }
     }
 

@@ -60,7 +60,6 @@
 #include "ofxOpenGLRender.h"
 #include "ofxsCoords.h"
 #include "ofxsFormatResolution.h"
-#include "ofxsChoiceToEnum.h"
 
 using namespace OFX;
 
@@ -2122,14 +2121,7 @@ ShadertoyPlugin::changedParam(const InstanceChangedArgs &args,
     } else if (paramName == kParamFormat) {
         //the host does not handle the format itself, do it ourselves; a Format value that is not one of its
         //options (a corrupt project, a buggy host or a script, #506) leaves the size and PAR as they are
-        if ( const std::optional<EParamFormat> format = ofxsChoiceToEnum(_format->getValueAtTime(time), (EParamFormat)(eParamFormatCount - 1)) ) {
-            int w = 0, h = 0;
-            double par = -1;
-            getFormatResolution(*format, &w, &h, &par);
-            assert(par != -1);
-            _formatPar->setValue(par);
-            _formatSize->setValue(w, h);
-        }
+        setFormatSizeAndPar(_format->getValueAtTime(time), *_formatSize, *_formatPar);
     } else if ( (paramName == kParamImageShaderFileName) ||
                 ( paramName == kParamImageShaderReload) ) {
         // load image shader from file

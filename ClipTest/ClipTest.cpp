@@ -93,7 +93,6 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamUpperLabel "Upper"
 #define kParamUpperHint  "Highlight pixels higher than this value."
 
-#define kParamPremultChanged "premultChanged"
 #define kParamProcessChanged "processChanged"
 
 #ifdef OFX_EXTENSIONS_NATRON
@@ -756,26 +755,8 @@ ClipTestPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
     ofxsMixDescribeParams(desc, page);
 
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamPremultChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamProcessChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
+    ofxsPremultDescribeParamChanged(desc, kParamProcessChanged, page);
 } // ClipTestPluginFactory::describeInContext
 
 ImageEffect*

@@ -22,8 +22,6 @@
  * Takes one view from the input.
  */
 
-#include <climits>
-
 #include "ofxsProcessing.H"
 #include "ofxsMacros.h"
 #include "ofxsCopier.h"
@@ -79,12 +77,8 @@ public:
                 ( _srcClip && (!_srcClip->isConnected() || _srcClip->getPixelComponents() ==  ePixelComponentAlpha ||
                                _srcClip->getPixelComponents() == ePixelComponentRGB ||
                                _srcClip->getPixelComponents() == ePixelComponentRGBA) ) );
-#ifdef OFX_EXTENSIONS_NUKE
         // a view chooser param if the host has them (see describeInContext())
-        _view = (getParamType(kParamView) == eViewChooserParam) ? fetchViewChooserParam(kParamView) : fetchIntParam(kParamView);
-#else
-        _view = fetchIntParam(kParamView);
-#endif
+        _view = fetchViewParam(*this, kParamView);
         assert(_view);
     }
 
@@ -344,23 +338,7 @@ OneViewPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     {
         // the host's view menu, else a view index (hidden on hosts that have a single view)
         // (kFnOfxParamTypeViewChooser in nuke/fnOfxExtensions.h: "1D int param", the view chosen)
-        IntParamDescriptor *param = NULL;
-#ifdef OFX_EXTENSIONS_NUKE
-        param = desc.defineViewChooserParam(kParamView); // NULL if the host has no view chooser params
-#endif
-        if (!param) {
-            param = desc.defineIntParam(kParamView);
-            param->setRange(0, INT_MAX);
-            param->setDisplayRange(0, 1);
-        }
-        param->setLabel(kParamViewLabel);
-        param->setHint(kParamViewHint);
-        param->setDefault(0);
-        param->setAnimates(false);
-        param->setIsSecretAndDisabled( !hostHasViews() );
-        if (page) {
-            page->addChild(*param);
-        }
+        defineViewParam(desc, kParamView, kParamViewLabel, kParamViewHint, 0, page);
     }
 }
 

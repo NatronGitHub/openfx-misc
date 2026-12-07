@@ -26,7 +26,6 @@
 #if defined(_WIN32) || defined(__WIN32__) || defined(WIN32)
 #include <windows.h>
 #endif
-#include <climits>
 #include <cmath>
 
 #include "ofxsProcessing.H"
@@ -215,11 +214,7 @@ public:
         _srcClip = getContext() == eContextGenerator ? NULL : fetchClip(kOfxImageEffectSimpleSourceClipName);
         assert( (!_srcClip && getContext() == eContextGenerator) ||
                 ( _srcClip && (!_srcClip->isConnected() || _srcClip->getPixelComponents() == ePixelComponentRGBA) ) );
-#ifdef OFX_EXTENSIONS_NUKE
-        _views = (getParamType(kParamViews) == eViewPairParam) ? fetchViewPairParam(kParamViews) : fetchInt2DParam(kParamViews);
-#else
-        _views = fetchInt2DParam(kParamViews);
-#endif
+        _views = fetchViewsParam(*this, kParamViews);
         _amtcolour  = fetchDoubleParam(kParamAmtColour);
         _swap = fetchBooleanParam(kParamSwap);
         _offset = fetchIntParam(kParamOffset);
@@ -377,9 +372,7 @@ AnaglyphPlugin::getViews(double time,
                          int* left,
                          int* right) const
 {
-    _views->getValueAtTime(time, *left, *right);
-    *left = clampView(*this, *left);
-    *right = clampView(*this, *right);
+    getViewsAtTime(*this, *_views, time, left, right);
 }
 
 // override the roi call
@@ -515,26 +508,7 @@ AnaglyphPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     // the views: the host's view menus, else view indices (hidden on hosts that have a single view)
     // (kFnOfxParamTypeViewPair in nuke/fnOfxExtensions.h: "2D int param", a pair of views)
-    {
-        Int2DParamDescriptor *param = NULL;
-#ifdef OFX_EXTENSIONS_NUKE
-        param = desc.defineViewPairParam(kParamViews); // NULL if the host has no view pair params
-#endif
-        if (!param) {
-            param = desc.defineInt2DParam(kParamViews);
-            param->setDimensionLabels("left", "right");
-            param->setRange(0, 0, INT_MAX, INT_MAX);
-            param->setDisplayRange(0, 0, 1, 1);
-        }
-        param->setLabel(kParamViewsLabel);
-        param->setHint(kParamViewsHint);
-        param->setDefault(0, 1);
-        param->setAnimates(false);
-        param->setIsSecretAndDisabled( !hostHasViews() );
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    defineViewsParam(desc, kParamViews, kParamViewsLabel, kParamViewsHint, page);
     {
         DoubleParamDescriptor *param = desc.defineDoubleParam(kParamAmtColour);
         param->setLabel(kParamAmtColourLabel);

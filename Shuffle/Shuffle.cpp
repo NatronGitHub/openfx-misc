@@ -1305,13 +1305,11 @@ ShufflePlugin::render(const RenderArguments &args)
     }
     const double time = args.time;
     // Output Components or Output Bit Depth values that are not options (a corrupt project): fail (#499)
-    if ( (!_isFilterContext && outputComponentsOf(_outputComponents->getValueAtTime(time)) == ePixelComponentNone) ||
-         ( getImageEffectHostDescription()->supportsMultipleClipDepths &&
-           (outputBitDepthOf(_outputBitDepth->getValueAtTime(time)) == eBitDepthNone) ) ) {
-        setPersistentMessage(Message::eMessageError, "", "Unknown output components or bit depth");
-        throwSuiteStatusException(kOfxStatFailed);
-    }
-    clearPersistentMessage(); // the error above, if a previous render posted it
+    const bool known =
+        (_isFilterContext || outputComponentsOf(_outputComponents->getValueAtTime(time)) != ePixelComponentNone) &&
+        ( !getImageEffectHostDescription()->supportsMultipleClipDepths ||
+          (outputBitDepthOf(_outputBitDepth->getValueAtTime(time)) != eBitDepthNone) );
+    ofxsRenderFailsUnless(*this, known, "Unknown output components or bit depth");
     // instantiate the render code based on the pixel depth of the dst clip
     BitDepthEnum dstBitDepth    = _dstClip->getPixelDepth();
     PixelComponentEnum dstComponents  = _dstClip->getPixelComponents();

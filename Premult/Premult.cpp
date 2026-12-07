@@ -30,6 +30,7 @@
 #include "ofxsMultiPlane.h"
 
 #include "ofxsProcessing.H"
+#include "ofxsRGBAProcessing.h" // ofxsPremultDescribeParamChanged
 #include "ofxsCopier.h"
 #include "ofxsMacros.h"
 #ifdef OFX_EXTENSIONS_NATRON
@@ -132,8 +133,6 @@ static constexpr unsigned kVersionClampAlphaOn = 3;
 #define kParamInputPlane "inputPlane"
 #define kParamInputPlaneLabel "Plane"
 #define kParamInputPlaneHint "The plane channels to premult"
-
-#define kParamPremultChanged "premultChanged" // left for backward compatibility
 
 #define kParamInvert "invert"
 #define kParamInvertLabel "Invert"
@@ -1204,16 +1203,7 @@ PremultPluginFactory<isPremult, majorVersion>::describeInContext(ImageEffectDesc
     }
 
     // this parameter is left for backward-compatibility reasons, but it is never used
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamPremultChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
 
     // invert (last: added in version 2.1, issue #295; off, so that existing projects render the same)
     {

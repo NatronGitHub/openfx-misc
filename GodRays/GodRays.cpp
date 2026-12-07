@@ -27,8 +27,10 @@
 #include <algorithm>
 
 #include "ofxsTransform3x3.h"
+#include "ofxsChoiceToEnum.h"
 #include "ofxsTransformInteract.h"
 #include "ofxsCoords.h"
+#include "ofxsRGBAProcessing.h" // ofxsPremultDescribeParamChanged
 #include "ofxsThreadSuite.h"
 
 using namespace OFX;
@@ -114,8 +116,6 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #ifndef USE_STEPS
 #define kTransform3x3MotionBlurCount 1000 // number of transforms used in the motion
 #endif
-
-#define kParamPremultChanged "premultChanged"
 
 #ifdef OFX_EXTENSIONS_NATRON
 #define OFX_COMPONENTS_OK(c) ((c)== ePixelComponentAlpha || (c) == ePixelComponentXY || (c) == ePixelComponentRGB || (c) == ePixelComponentRGBA)
@@ -1129,12 +1129,9 @@ GodRaysPlugin::renderInternalForBitDepth(const RenderArguments &args)
         GodRaysProcessor<PIX, nComponents, maxValue, decltype(f)::value, decltype(c)::value> fred(*this);
         setupAndProcess(fred, args);
     });
-    if (!rendered) {
-        // a Filter value outside FilterEnum (a corrupt project, a buggy host): fail, rather than leave the
-        // output unwritten (as Transform3x3, supportext#306)
-        setPersistentMessage(Message::eMessageError, "", "Unknown filter");
-        throwSuiteStatusException(kOfxStatFailed);
-    }
+    // a Filter value outside FilterEnum (a corrupt project, a buggy host): fail, rather than leave the output
+    // unwritten (as Transform3x3, supportext#306)
+    ofxsRenderFailsUnless(*this, rendered, "Unknown filter");
 } // renderInternalForBitDepth
 
 // the internal render function
@@ -1304,16 +1301,7 @@ GodRaysPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     ofxsMaskMixDescribeParams(desc, page, /*maskFringe=*/ true);
 
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamPremultChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
 } // GodRaysPluginFactory::describeInContext
 
 ImageEffect*

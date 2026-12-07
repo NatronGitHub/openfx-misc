@@ -60,6 +60,7 @@
 
 #include "ofxsOGLTextRenderer.h"
 #include "ofxsCoords.h"
+#include "ofxsRGBAProcessing.h" // ofxsPremultDescribeParamChanged
 #include "ofxsTransform3x3.h"
 #include "ofxsThreadSuite.h"
 #include "ofxsOGLHiDPI.h"
@@ -1822,14 +1823,7 @@ CornerPinPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &d
     Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, (majorVersion >= 2) ? eFilterDownscaleExact : eFilterDownscaleOff, /*maskFringe=*/ false, /*extendEdges=*/ majorVersion >= 2); // Exact and Extend Edges in version 2 (issues #270, #534)
 
     // srcClipChanged
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamSrcClipChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        page->addChild(*param);
-    }
+    ofxsPremultDescribeParamChanged(desc, kParamSrcClipChanged, page);
 
     CornerPinPluginDescribeInContextAppended(desc, page);
 }
@@ -1873,14 +1867,7 @@ CornerPinMaskedPluginFactory<majorVersion>::describeInContext(ImageEffectDescrip
     Transform3x3DescribeInContextEnd(desc, context, page, true, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, (majorVersion >= 2) ? eFilterDownscaleExact : eFilterDownscaleOff, /*maskFringe=*/ true, /*extendEdges=*/ majorVersion >= 2); // Exact and Extend Edges in version 2 (issues #270, #534)
 
     // srcClipChanged
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamSrcClipChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        page->addChild(*param);
-    }
+    ofxsPremultDescribeParamChanged(desc, kParamSrcClipChanged, page);
 
     CornerPinPluginDescribeInContextAppended(desc, page);
 }

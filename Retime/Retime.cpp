@@ -1176,11 +1176,8 @@ RetimePlugin::render(const RenderArguments &args)
     {
         FilterEnum filter;
         BeforeAfterEnum before, after;
-        if ( const char* error = getChoices(time, &filter, &before, &after) ) {
-            setPersistentMessage(Message::eMessageError, "", error);
-            throwSuiteStatusException(kOfxStatFailed);
-        }
-        clearPersistentMessage(); // the error above, if a previous render posted it
+        const char* error = getChoices(time, &filter, &before, &after);
+        ofxsRenderFailsUnless(*this, error == nullptr, error);
     }
 
     // figure the frames we should be retiming from

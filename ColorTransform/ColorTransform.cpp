@@ -279,8 +279,6 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Multiply the image by the alpha channel after processing. " \
     "Use to get premultiplied output images."
 
-#define kParamPremultChanged "premultChanged"
-
 // The Transfer Function: the default keeps the conventions of the conversion; sRGB gives the conventions of
 // the reference host's colorspace conversion (#296)
 #define kParamTransferFunction "transferFunction"
@@ -1488,16 +1486,7 @@ ColorTransformPluginFactory<transform, majorVersion>::describeInContext(ImageEff
             }
         }
 
-        {
-            BooleanParamDescriptor* param = desc.defineBooleanParam(kParamPremultChanged);
-            param->setDefault(false);
-            param->setIsSecretAndDisabled(true);
-            param->setAnimates(false);
-            param->setEvaluateOnChange(false);
-            if (page) {
-                page->addChild(*param);
-            }
-        }
+        ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
     }
     // the mask and mix (issue #296; matches tests/nuke)
     ofxsMaskMixDescribeParams(desc, page, /*maskFringe=*/ true);

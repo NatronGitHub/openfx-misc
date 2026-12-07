@@ -118,8 +118,6 @@ static constexpr unsigned kVersionAcesAp1Fixed = 3;
 #define kParamClampWhiteLabel "Clamp White"
 #define kParamClampWhiteHint "All colors above 1 on output are set to 1."
 
-#define kParamPremultChanged "premultChanged"
-
 
 class SaturationProcessorBase
     : public ImageProcessor
@@ -504,14 +502,8 @@ SaturationPlugin::setupAndProcess(SaturationProcessorBase &processor,
     processor.setRenderWindow(args.renderWindow, args.renderScale);
 
     double saturation = _saturation->getValueAtTime(time);
-    const std::optional<LuminanceMathEnum> luminanceMathChoice = ofxsChoiceToEnum(_luminanceMath->getValueAtTime(time), eLuminanceMathMaximum);
-    if (!luminanceMathChoice) {
-        // not an option (a corrupt project, a buggy host): fail, rather than use an uninitialised luminance (#506)
-        setPersistentMessage(Message::eMessageError, "", "Unknown luminance math");
-        throwSuiteStatusException(kOfxStatFailed);
-    }
-    clearPersistentMessage(); // the error above, if a previous render posted it
-    LuminanceMathEnum luminanceMath = *luminanceMathChoice;
+    // not an option (a corrupt project, a buggy host): fail, rather than use an uninitialised luminance (#506)
+    LuminanceMathEnum luminanceMath = ofxsChoiceToEnumForRender(*this, _luminanceMath->getValueAtTime(time), eLuminanceMathMaximum, "Unknown luminance math");
     if ( _legacyAcesAp1 && (luminanceMath == eLuminanceMathACESAP1) ) {
         // Before version 3, ACES AP1 fell through to CCIR 601 (missing break)
         luminanceMath = eLuminanceMathCcir601;
@@ -819,16 +811,7 @@ SaturationPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &
     ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
     ofxsMixDescribeParams(desc, page);
 
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamPremultChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
 } // SaturationPluginFactory::describeInContext
 
 template<unsigned int majorVersion>

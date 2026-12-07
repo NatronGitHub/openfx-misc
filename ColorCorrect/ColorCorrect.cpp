@@ -141,8 +141,6 @@ static const std::string kParamOffset = std::string("Offset");
 #define kParamClampWhiteLabel "Clamp White"
 #define kParamClampWhiteHint "All colors above 1 on output are set to 1."
 
-#define kParamPremultChanged "premultChanged"
-
 #define kParamMixLuminance "mixLuminance"
 #define kParamMixLuminanceLabel "Mix Luminance"
 #define kParamMixLuminanceHint "How much of the luminance of the input is kept after the color correction. " \
@@ -1565,16 +1563,7 @@ ColorCorrectPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor
     ofxsMixDescribeParams(desc, page);
     //std::cout << "describeInCotext! OK\n";
 
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamPremultChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
 } // ColorCorrectPluginFactory::describeInContext
 
 template<unsigned int majorVersion>

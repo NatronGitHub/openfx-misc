@@ -136,7 +136,6 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamMaxClampToEnableLabel "Enable MaxClampTo"
 #define kParamMaxClampToEnableHint "When enabled, all values above maximum are set to the maxClampTo value.\nWhen disabled, all values above maximum are clamped to the maximum value."
 
-#define kParamPremultChanged "premultChanged"
 #define kParamProcessChanged "processChanged"
 
 
@@ -937,26 +936,8 @@ ClampPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
     ofxsMixDescribeParams(desc, page);
 
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamPremultChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamProcessChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
+    ofxsPremultDescribeParamChanged(desc, kParamProcessChanged, page);
 } // ClampPluginFactory::describeInContext
 
 ImageEffect*

@@ -23,7 +23,6 @@
  */
 
 #include <algorithm>
-#include <climits>
 #include <string>
 
 #include "ofxsProcessing.H"
@@ -194,15 +193,9 @@ public:
                                _srcClip->getPixelComponents() == ePixelComponentRGB ||
                                _srcClip->getPixelComponents() == ePixelComponentRGBA) ) );
         vertical_ = fetchBooleanParam(kParamVertical);
-#ifdef OFX_EXTENSIONS_NUKE
         // view chooser params if the host has them (see describeInContext())
-        const bool chooser = getParamType(kParamView1) == eViewChooserParam;
-        view1_ = chooser ? fetchViewChooserParam(kParamView1) : fetchIntParam(kParamView1);
-        view2_ = chooser ? fetchViewChooserParam(kParamView2) : fetchIntParam(kParamView2);
-#else
-        view1_ = fetchIntParam(kParamView1);
-        view2_ = fetchIntParam(kParamView2);
-#endif
+        view1_ = fetchViewParam(*this, kParamView1);
+        view2_ = fetchViewParam(*this, kParamView2);
         assert(vertical_ && view1_ && view2_);
     }
 
@@ -630,46 +623,10 @@ SideBySidePluginFactory::describeInContext(ImageEffectDescriptor &desc,
     // (kFnOfxParamTypeViewChooser in nuke/fnOfxExtensions.h: "1D int param", the view chosen)
     const bool hasViews = hostHasViews();
     // view1
-    {
-        IntParamDescriptor *param = NULL;
-#ifdef OFX_EXTENSIONS_NUKE
-        param = desc.defineViewChooserParam(kParamView1); // NULL if the host has no view chooser params
-#endif
-        if (!param) {
-            param = desc.defineIntParam(kParamView1);
-            param->setRange(0, INT_MAX);
-            param->setDisplayRange(0, 1);
-        }
-        param->setLabel(kParamView1Label);
-        param->setHint(kParamView1Hint);
-        param->setDefault(0);
-        param->setAnimates(false);
-        param->setIsSecretAndDisabled(!hasViews);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    defineViewParam(desc, kParamView1, kParamView1Label, kParamView1Hint, 0, page);
 
     // view2
-    {
-        IntParamDescriptor *param = NULL;
-#ifdef OFX_EXTENSIONS_NUKE
-        param = desc.defineViewChooserParam(kParamView2); // NULL if the host has no view chooser params
-#endif
-        if (!param) {
-            param = desc.defineIntParam(kParamView2);
-            param->setRange(0, INT_MAX);
-            param->setDisplayRange(0, 1);
-        }
-        param->setLabel(kParamView2Label);
-        param->setHint(kParamView2Hint);
-        param->setDefault(1);
-        param->setAnimates(false);
-        param->setIsSecretAndDisabled(!hasViews);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    defineViewParam(desc, kParamView2, kParamView2Label, kParamView2Hint, 1, page);
 
     // swap
     {

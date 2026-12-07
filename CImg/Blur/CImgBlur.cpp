@@ -2445,10 +2445,7 @@ public:
     {
         //printf("blur render %g %dx%d+%d+%d (%dx%d)\n", args.time, args.renderWindow.x2-args.renderWindow.x1, args.renderWindow.y2-args.renderWindow.y1, args.renderWindow.x1, args.renderWindow.y1, cimg.width(), cimg.height());
 
-        if (params.unknownChoice) {
-            setPersistentMessage(Message::eMessageError, "", params.unknownChoice);
-            throwSuiteStatusException(kOfxStatFailed);
-        }
+        ofxsRenderFailsUnless(*this, params.unknownChoice == nullptr, params.unknownChoice);
         // eBlurPluginEdgeExtend only works on RGBA
         assert( !(_blurPlugin == eBlurPluginEdgeExtend && cimg.spectrum() != 4) );
 

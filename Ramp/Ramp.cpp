@@ -582,14 +582,8 @@ RampPlugin::setupAndProcess(RampProcessorBase &processor,
     // set the render window
     processor.setRenderWindow(args.renderWindow, args.renderScale);
 
-    const std::optional<RampTypeEnum> typeChoice = ofxsChoiceToEnum(_type->getValueAtTime(time), eRampTypeNone);
-    if (!typeChoice) {
-        // not an option (a corrupt project, a buggy host): fail, rather than leave the output unwritten (#506)
-        setPersistentMessage(Message::eMessageError, "", "Unknown type");
-        throwSuiteStatusException(kOfxStatFailed);
-    }
-    clearPersistentMessage(); // the error above, if a previous render posted it
-    RampTypeEnum type = *typeChoice;
+    // not an option (a corrupt project, a buggy host): fail, rather than leave the output unwritten (#506)
+    RampTypeEnum type = ofxsChoiceToEnumForRender(*this, _type->getValueAtTime(time), eRampTypeNone, "Unknown type");
     OfxPointD point0, point1;
     _point0->getValueAtTime(args.time, point0.x, point0.y);
     _point1->getValueAtTime(args.time, point1.x, point1.y);

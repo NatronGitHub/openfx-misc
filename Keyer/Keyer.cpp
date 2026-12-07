@@ -915,27 +915,15 @@ KeyerPlugin::setupAndProcess(KeyerProcessorBase &processor,
     keyColorF.b = static_cast<float>( clampToFloatRange(keyColorb) );
     // values that are not options (a corrupt project, a buggy host): fail, since casting them would be undefined,
     // the key would be uninitialised (Keyer Mode) and the RGB output unwritten (Output Mode) (#506)
-    const std::optional<KeyerModeEnum> keyerModeChoice = ofxsChoiceToEnum(_keyerMode->getValueAtTime(time), lastKeyerMode(_majorVersion));
-    const std::optional<LuminanceMathEnum> luminanceMathChoice = ofxsChoiceToEnum(_luminanceMath->getValueAtTime(time), eLuminanceMathMaximum);
-    const std::optional<OutputModeEnum> outputModeChoice = ofxsChoiceToEnum(_outputMode->getValueAtTime(time), eOutputModeComposite);
-    const std::optional<SourceAlphaEnum> sourceAlphaChoice = ofxsChoiceToEnum(_sourceAlpha->getValueAtTime(time), eSourceAlphaNormal);
-    const std::optional<CombineEnum> combineChoice = ofxsChoiceToEnum(_combine->getValueAtTime(time), eCombineUnion);
-    const char *error = !keyerModeChoice ? "Unknown keyer mode" :
-                        !luminanceMathChoice ? "Unknown luminance math" :
-                        !outputModeChoice ? "Unknown output mode" :
-                        !sourceAlphaChoice ? "Unknown source alpha" :
-                        !combineChoice ? "Unknown combine" :
-                        nullptr;
-    if (error) {
-        setPersistentMessage(Message::eMessageError, "", error);
-        throwSuiteStatusException(kOfxStatFailed);
-    }
-    clearPersistentMessage(); // the error above, if a previous render posted it
-    const KeyerModeEnum keyerMode = *keyerModeChoice;
-    const LuminanceMathEnum luminanceMath = *luminanceMathChoice;
-    const OutputModeEnum outputMode = *outputModeChoice;
-    const SourceAlphaEnum sourceAlpha = *sourceAlphaChoice;
-    const CombineEnum combine = *combineChoice;
+    const KeyerModeEnum keyerMode =
+        ofxsChoiceToEnumForRender(*this, _keyerMode->getValueAtTime(time), lastKeyerMode(_majorVersion), "Unknown keyer mode");
+    const LuminanceMathEnum luminanceMath =
+        ofxsChoiceToEnumForRender(*this, _luminanceMath->getValueAtTime(time), eLuminanceMathMaximum, "Unknown luminance math");
+    const OutputModeEnum outputMode =
+        ofxsChoiceToEnumForRender(*this, _outputMode->getValueAtTime(time), eOutputModeComposite, "Unknown output mode");
+    const SourceAlphaEnum sourceAlpha =
+        ofxsChoiceToEnumForRender(*this, _sourceAlpha->getValueAtTime(time), eSourceAlphaNormal, "Unknown source alpha");
+    const CombineEnum combine = ofxsChoiceToEnumForRender(*this, _combine->getValueAtTime(time), eCombineUnion, "Unknown combine");
     double softnessLower = _softnessLower->getValueAtTime(time);
     double toleranceLower = _toleranceLower->getValueAtTime(time);
     double center = _center->getValueAtTime(time);

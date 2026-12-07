@@ -34,6 +34,7 @@
 
 #include "ofxsTransform3x3.h"
 #include "ofxsCoords.h"
+#include "ofxsRGBAProcessing.h" // ofxsPremultDescribeParamChanged
 #include "ofxsMatrix2D.h" // ofxsSinCosDegrees
 #include "ofxsNormalisedDefaults.h"
 #include "ofxsThreadSuite.h"
@@ -41,7 +42,6 @@
 #include "ofxsFormatResolution.h"
 #include "ofxsFileOpen.h"
 #include "ofxsMacros.h"
-#include "ofxsChoiceToEnum.h"
 
 using namespace OFX;
 using std::string;
@@ -2038,14 +2038,7 @@ Card3DPlugin::changedParam(const InstanceChangedArgs &args,
     } else if (paramName == kParamGeneratorFormat) {
         //the host does not handle the format itself, do it ourselves; a Format value that is not one of its
         //options (a corrupt project, a buggy host or a script, #506) leaves the size and PAR as they are
-        if ( const std::optional<EParamFormat> format = ofxsChoiceToEnum(_format->getValue(), (EParamFormat)(eParamFormatCount - 1)) ) {
-            int w = 0, h = 0;
-            double par = -1;
-            getFormatResolution(*format, &w, &h, &par);
-            assert(par != -1);
-            _formatPar->setValue(par);
-            _formatSize->setValue(w, h);
-        }
+        setFormatSizeAndPar(_format->getValue(), *_formatSize, *_formatPar);
     } else if (paramName == kParamGeneratorCenter) {
         Clip* srcClip = _srcClip;
         OfxRectD srcRoD;
@@ -2355,16 +2348,7 @@ Card3DPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, eFilterDownscaleExact); // Exact by default (issue #270)
 
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamSrcClipChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    ofxsPremultDescribeParamChanged(desc, kParamSrcClipChanged, page);
 
     // interactive
     {
