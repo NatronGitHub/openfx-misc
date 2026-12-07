@@ -77,8 +77,9 @@ enum TypeEnum
 #define kParamHoldout "holdout"
 #define kParamHoldoutLabel "Holdout"
 #define kParamHoldoutHint "Zoom: the samples that fall on a pixel where this channel of the Source is not zero are " \
-    "left out, and the smear goes on towards the centre to replace them, but not past the centre: the samples that " \
-    "are not replaced count as black."
+    "left out, and the smear goes on towards the centre to replace them, but not past the centre (on the row of the " \
+    "centre, it goes on past it): the samples that are not replaced count as black. A channel that the Source does " \
+    "not have holds nothing."
 #define kParamHoldoutOptionNone "None", "No holdout.", "none"
 #define kParamHoldoutOptionR "R", "The red channel of the Source.", "r"
 #define kParamHoldoutOptionG "G", "The green channel of the Source.", "g"
@@ -186,7 +187,8 @@ linearSamples(double length,
 // Radial: the number of samples of a pixel at the distance r (pixels) of the centre, for a smear of theta
 // degrees with 'samples' samples per degree, and the angle between two samples (*delta, degrees).
 // Either the samples are 1 / samples degree apart (floor(theta * samples) + 1 of them), or, far from the
-// centre, where that leaves gaps, they are one pixel of arc apart (ceil(arc length) of them).
+// centre, where that leaves gaps, they are one pixel of arc apart (ceil(arc length) of them). Above
+// kMaxSamples, the samples are spread over the whole arc, sparser.
 static int
 radialSamples(double theta,
               int samples,
@@ -196,9 +198,10 @@ radialSamples(double theta,
     const double nAngle = std::floor(theta * samples) + 1.;
     const double nArc = std::ceil(theta * kDegToRad * r * samples);
     const bool fromArc = nArc > nAngle;
-    const int n = (int)(std::max)( 1., (std::min)(fromArc ? nArc : nAngle, (double)kMaxSamples) );
+    const double nWanted = fromArc ? nArc : nAngle;
+    const int n = (int)(std::max)( 1., (std::min)(nWanted, (double)kMaxSamples) );
 
-    *delta = (fromArc ? 1. / (r * kDegToRad) : 1.) / samples;
+    *delta = (nWanted > kMaxSamples) ? theta / n : (fromArc ? 1. / (r * kDegToRad) : 1.) / samples;
 
     return n;
 }
@@ -950,6 +953,12 @@ defineXY(ImageEffectDescriptor &desc,
     }
 }
 
+// a range of values of a double param
+struct DoubleRange
+{
+    double min, max;
+};
+
 static void
 defineDouble(ImageEffectDescriptor &desc,
              PageParamDescriptor *page,
@@ -957,18 +966,16 @@ defineDouble(ImageEffectDescriptor &desc,
              const char* label,
              const char* hint,
              double defaultValue,
-             double min,
-             double max,
-             double displayMin,
-             double displayMax)
+             const DoubleRange& range,
+             const DoubleRange& displayRange)
 {
     DoubleParamDescriptor *param = desc.defineDoubleParam(name);
 
     param->setLabel(label);
     param->setHint(hint);
     param->setDefault(defaultValue);
-    param->setRange(min, max);
-    param->setDisplayRange(displayMin, displayMax);
+    param->setRange(range.min, range.max);
+    param->setDisplayRange(displayRange.min, displayRange.max);
     if (page) {
         page->addChild(*param);
     }
@@ -1059,7 +1066,7 @@ SmearPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         }
     }
     defineXY(desc, page, kParamCenter, kParamCenterLabel, kParamCenterHint, 0.5, 0.5);
-    defineDouble(desc, page, kParamLength, kParamLengthLabel, kParamLengthHint, 5., 0., 1000., 0., 100.);
+    defineDouble(desc, page, kParamLength, kParamLengthLabel, kParamLengthHint, 5., DoubleRange{0., 1000.}, DoubleRange{0., 100.});
     {
         DoubleParamDescriptor *param = desc.defineDoubleParam(kParamAngle);
         param->setLabel(kParamAngleLabel);
@@ -1092,9 +1099,9 @@ SmearPluginFactory::describeInContext(ImageEffectDescriptor &desc,
             page->addChild(*param);
         }
     }
-    defineDouble(desc, page, kParamPixelAspect, kParamPixelAspectLabel, kParamPixelAspectHint, 1., 0.01, 100., 0.5, 2.);
-    defineDouble(desc, page, kParamQuality, kParamQualityLabel, kParamQualityHint, 1., 1., 100., 1., 10.);
-    defineDouble(desc, page, kParamPixelOffset, kParamPixelOffsetLabel, kParamPixelOffsetHint, 0., 0., 1000., 0., 10.);
+    defineDouble(desc, page, kParamPixelAspect, kParamPixelAspectLabel, kParamPixelAspectHint, 1., DoubleRange{0.01, 100.}, DoubleRange{0.5, 2.});
+    defineDouble(desc, page, kParamQuality, kParamQualityLabel, kParamQualityHint, 1., DoubleRange{1., 100.}, DoubleRange{1., 10.});
+    defineDouble(desc, page, kParamPixelOffset, kParamPixelOffsetLabel, kParamPixelOffsetHint, 0., DoubleRange{0., 1000.}, DoubleRange{0., 10.});
 
     ofxsMaskMixDescribeParams(desc, page);
 } // SmearPluginFactory::describeInContext

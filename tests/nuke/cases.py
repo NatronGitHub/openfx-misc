@@ -687,7 +687,6 @@ IMAGES["mask_beyond"] = {
 }
 
 
-
 def _hash_holdout(x, y):
     return _hash(x, y)[:3] + (1. if (x * y + x) % 5 == 0 else 0.,)
 

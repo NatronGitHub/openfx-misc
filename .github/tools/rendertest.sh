@@ -242,6 +242,10 @@ pfm("mergem.alpha.pfm", 48, 32, lambda x, y, c: ((x * 31 + y * 17) % 37) / 36., 
 # the edge-preserving smoothing of the bilateral filters
 pfm("bilat.pfm", 64, 48,
     lambda x, y, c: 1. if 30 <= x < 34 else 0.25 + 0.025 * ((x * 7 + y * 13) % 5 - 2))
+# smearho.pfm: a 128x96 PF, pseudo-random colours whose red is 0 on every other 4x4 square (a holdout
+# for Smear)
+pfm("smearho.pfm", 128, 96,
+    lambda x, y, c: 0. if c == 0 and (x // 4 + y // 4) % 2 else ((x * 7919 + y * 104729 + c * 4099) % 1009) / 1009.)
 EOF2
 
 # check REPORT DEPTH EXPECT [CLIP=CRC32...]: check the --report JSON file of a
@@ -2298,11 +2302,15 @@ tests=(
     "Smear Linear edge tile|net.sf.openfx.Smear|filter|float|nonconst+tile||-i Source=checker:4 type=Linear length=20 angle=30 pixelAspect=0.5 --frames 0 --window 0,0,100,80"
     "Smear Linear target tile|net.sf.openfx.Smear|filter|float|nonconst+tile||-i Source=checker:4 type=Linear useTarget=1 center=100,100 target=300,500 length=12 samples=2 --frames 0 --window 200,200,300,280"
     "Smear Radial corner tile|net.sf.openfx.Smear|filter|float|nonconst+tile||-i Source=checker:4 type=Radial length=10 quality=2 --frames 0 --window 600,450,720,576"
-    "Smear Zoom holdout tile|net.sf.openfx.Smear|filter|float|nonconst+tile||-i Source=checker:4 holdout=R length=30 --frames 0 --window 340,260,420,320"
+    "Smear Zoom holdout tile|net.sf.openfx.Smear|filter|float|nonconst+tile||-i Source=file:smearho.pfm holdout=R center=68,48 length=30 --frames 0 --window 70,30,110,70"
     "Smear pixel offset|net.sf.openfx.Smear|filter|*|mean=0.8,0.8,0.8,1||-i Source=solid:1,1,1,1 pixelOffset=1 --frames 0"
     "Smear pixel offset mix 0.5|net.sf.openfx.Smear|filter|float|mean=0.9,0.9,0.9,1||-i Source=solid:1,1,1,1 pixelOffset=1 mix=0.5 --frames 0"
     "Smear pixel offset mask 0.5|net.sf.openfx.Smear|general|float|mean=0.9,0.9,0.9,1||-i Source=solid:1,1,1,1 -i Mask=solid:0.5,0.5,0.5,0.5 pixelOffset=1 --frames 0"
     "Smear mix 0|net.sf.openfx.Smear|filter|float|identity||-i Source=checker:4 mix=0 --frames 0"
+    # Radial 200 pixels from the centre, Length 1000, Samples 64: over the 65536 samples of a pixel, they are
+    # spread over the whole arc (the mean of the vertical ramp over 2.8 turns, 0.517; 0.541 over the first 293
+    # degrees only, where the samples stopped before)
+    "Smear Radial cap|net.sf.openfx.Smear|filter|float|mean=0.517,0.517,0.517,1||-i Source=file:vramp.pfm type=Radial length=1000 samples=64 --frames 0 --window 558,286,562,290"
     "Smear center, no normalised defaults|net.sf.openfx.Smear|filter|float|value:center=384,288+value:target=576,288||-i Source=checker:32 --frames 0 --no-normalised-defaults"
     # SupportExt#185: with Mix < 1 and no mask, the RoD of TransformMasked and CornerPinMasked was the
     # transformed one, without the source, which the output blends with, and the RoI did not fetch
