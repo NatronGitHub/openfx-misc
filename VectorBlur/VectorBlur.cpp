@@ -68,7 +68,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kSupportsMultiResolution 1
 #define kSupportsRenderScale 1
 #define kSupportsMultipleClipPARs false
-#define kSupportsMultipleClipDepths true // the UV input is float, whatever the Source is
+#define kSupportsMultipleClipDepths true // the UV input is asked as float, whatever the Source is
 #define kRenderThreadSafety eRenderFullySafe
 
 #define kClipUV "UV"
@@ -291,15 +291,28 @@ struct VectorChannel
 
     VectorChannel() : img(NULL), index(0), constant(0.) {}
 
+    // the value at (x, y), at any depth (a host without multiple clip depths gives the UV input the depth
+    // of the Source): integer depths are normalised to [0, 1], as OFX images are
     double get(int x,
                int y) const
     {
         if (!img) {
             return constant;
         }
-        const float* p = (const float*)img->getPixelAddress(x, y);
-
-        return p ? p[index] : 0.;
+        const void* p = img->getPixelAddress(x, y);
+        if (!p) {
+            return 0.;
+        }
+        switch ( img->getPixelDepth() ) {
+        case eBitDepthUByte:
+            return ( (const unsigned char*)p )[index] / 255.;
+        case eBitDepthUShort:
+            return ( (const unsigned short*)p )[index] / 65535.;
+        case eBitDepthFloat:
+            return ( (const float*)p )[index];
+        default:
+            return 0.;
+        }
     }
 };
 
@@ -784,17 +797,13 @@ VectorBlurPlugin::setupAndProcess(VectorBlurProcessorBase &processor,
             }
         }
     }
+# ifndef NDEBUG
     for (int i = 0; i < 2; ++i) {
         if (channels[i].img) {
-# ifndef NDEBUG
             checkBadRenderScaleOrField(channels[i].img, args);
-# endif
-            if (channels[i].img->getPixelDepth() != eBitDepthFloat) {
-                setPersistentMessage(Message::eMessageError, "", "The UV input must be float");
-                throwSuiteStatusException(kOfxStatErrImageFormat);
-            }
         }
     }
+# endif
 
     const bool doMasking = ( ( !_maskApply || _maskApply->getValueAtTime(time) ) && _maskClip && _maskClip->isConnected() );
     auto_ptr<const Image> mask(doMasking ? _maskClip->fetchImage(time) : 0);
@@ -979,10 +988,15 @@ VectorBlurPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
     // the output is what the Source is, whatever the UV input is
     if ( _srcClip && _srcClip->isConnected() ) {
         clipPreferences.setClipComponents( *_dstClip, _srcClip->getPixelComponents() );
-        clipPreferences.setClipBitDepth( *_dstClip, _srcClip->getPixelDepth() );
     }
-    if (_uvClip) {
-        clipPreferences.setClipBitDepth(*_uvClip, eBitDepthFloat);
+    // the vectors are best read as float; a host without multiple clip depths gives all the clips one depth
+    if ( getImageEffectHostDescription()->supportsMultipleClipDepths ) {
+        if ( _srcClip && _srcClip->isConnected() ) {
+            clipPreferences.setClipBitDepth( *_dstClip, _srcClip->getPixelDepth() );
+        }
+        if (_uvClip) {
+            clipPreferences.setClipBitDepth(*_uvClip, eBitDepthFloat);
+        }
     }
     if (gIsMultiPlaneV2 && _uvClip) {
         MultiPlaneEffect::getClipPreferences(clipPreferences);
