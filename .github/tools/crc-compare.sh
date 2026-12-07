@@ -17,8 +17,8 @@
 # - no output (NOOUTPUT): rendered on both sides, without an output CRC32 on either (e.g. the
 #   renders of an expected error, or a render that fails in both builds). Not a failure, but not
 #   counted as identical;
-# - not rendered (NOTRUN): skipped (no OpenGL or no generator context) or its reference render
-#   failed, on both sides. Not a failure either.
+# - not rendered (NOTRUN): skipped (no OpenGL, no generator context or no --transform-edges) or
+#   its reference render failed, on both sides. Not a failure either.
 # hostDemo is PREFIX/bin/hostDemo for each prefix (-DOFX_BUILD_HOSTDEMO=ON), unless $HOSTDEMO is
 # set (then both runs use it); see rendertest.sh. The rendertest failures are not errors here:
 # only the differences between the two runs are.
