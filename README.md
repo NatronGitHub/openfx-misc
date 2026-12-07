@@ -319,6 +319,7 @@ grouping).
 * DenoiseSharpen: Denoise and/or sharpen images using wavelet-based algorithms.
 * DilateCImg/ErodeCImg: Dilate/erode input stream by a rectangular structuring element of specified size and Neumann (a.k.a. nearest) boundary conditions.
 * DirBlurOFX: Directional blur.
+* DirBlur2OFX: Directional, zoom or radial blur: the mean of point samples of the image along a line, towards a centre or around it.
 * Distance: Compute the distance from each pixel to the closest zero-valued pixel.
 * EdgeDetectCImg: Perform edge detection by computing the image gradient magnitude.
 * EdgeExtend: Fill a matte (i.e. a non-opaque color image with an alpha channel) by extending the edges of the matte.
@@ -333,7 +334,6 @@ grouping).
 * SharpenCImg: Sharpen the input stream by enhancing its Laplacian.
 * SharpenInvDiffCImg: Sharpen selected images by inverse diffusion.
 * SharpenShockCImg: Sharpen selected images by shock filters.
-* SmearOFX: Smear the image along a direction, away from a centre or around a centre (the mean of nearest-pixel samples).
 * SmoothAnisotropicCImg: Smooth/Denoise input stream using anisotropic PDE-based smoothing.
 * SmoothBilateralCImg: Blur input stream by bilateral filtering.
 * SmoothBilateralGuidedCImg: Apply joint/cross bilateral filtering on image A, guided by the intensity differences of image B.

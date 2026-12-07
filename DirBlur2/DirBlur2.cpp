@@ -18,7 +18,7 @@
  * ***** END LICENSE BLOCK ***** */
 
 /*
- * OFX Smear plugin.
+ * OFX DirBlur2 plugin.
  */
 
 #include <cmath>
@@ -38,7 +38,7 @@ using namespace OFX;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
-#define kPluginName "SmearOFX"
+#define kPluginName "DirBlur2OFX"
 #define kPluginGrouping "Filter"
 #define kPluginDescription \
     "Smear the image along a direction (Linear), away from a centre (Zoom) or around a centre (Radial).\n" \
@@ -48,7 +48,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Outside of the Source, Linear repeats the pixels of its edge, and Zoom and Radial read black.\n" \
     "By default the smear is applied to R, G and B; alpha is kept."
 
-#define kPluginIdentifier "net.sf.openfx.Smear"
+#define kPluginIdentifier "net.sf.openfx.DirBlur2"
 // history:
 // 1.0 initial version
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
@@ -214,7 +214,7 @@ qualityDivisor(double quality)
 }
 
 // the settings shared by all pixels
-struct SmearSettings
+struct DirBlur2Settings
 {
     TypeEnum type;
     float cx, cy; // Zoom, Radial: the centre (divided by Quality), in pixels of the image being rendered
@@ -228,14 +228,14 @@ struct SmearSettings
     int skip; // Zoom: the number of first samples that count as black
     HoldoutEnum holdout; // Zoom
 
-    SmearSettings()
+    DirBlur2Settings()
         : type(eTypeZoom), cx(0.f), cy(0.f), rcx(0.f), rcy(0.f), dx(0.f), dy(1.f), pixelAspect(1.f), theta(0.)
         , nLinear(1), length(0.f), samples(1), skip(0), holdout(eHoldoutNone)
     {
     }
 };
 
-class SmearProcessorBase
+class DirBlur2ProcessorBase
     : public ImageProcessor
 {
 protected:
@@ -244,12 +244,12 @@ protected:
     bool _doMasking;
     double _mix;
     bool _maskInvert;
-    SmearSettings _s;
+    DirBlur2Settings _s;
     bool _process[4];
     OfxRectI _srcRod; // the region of definition of the Source, in pixels (the image may be a part of it)
 
 public:
-    SmearProcessorBase(ImageEffect &instance)
+    DirBlur2ProcessorBase(ImageEffect &instance)
         : ImageProcessor(instance)
         , _srcImg(NULL)
         , _maskImg(NULL)
@@ -268,7 +268,7 @@ public:
 
     void doMasking(bool v) { _doMasking = v; }
 
-    void setValues(const SmearSettings& s,
+    void setValues(const DirBlur2Settings& s,
                    const OfxRectI& srcRod,
                    double mix)
     {
@@ -290,12 +290,12 @@ public:
 };
 
 template <class PIX, int nComponents, int maxValue>
-class SmearProcessor
-    : public SmearProcessorBase
+class DirBlur2Processor
+    : public DirBlur2ProcessorBase
 {
 public:
-    SmearProcessor(ImageEffect &instance)
-        : SmearProcessorBase(instance)
+    DirBlur2Processor(ImageEffect &instance)
+        : DirBlur2ProcessorBase(instance)
     {
     }
 
@@ -475,13 +475,13 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////
 /** @brief The plugin that does our work */
-class SmearPlugin
+class DirBlur2Plugin
     : public ImageEffect
 {
 public:
 
     /** @brief ctor */
-    SmearPlugin(OfxImageEffectHandle handle)
+    DirBlur2Plugin(OfxImageEffectHandle handle)
         : ImageEffect(handle)
         , _dstClip(NULL)
         , _srcClip(NULL)
@@ -534,7 +534,7 @@ private:
     void renderInternal(const RenderArguments &args, BitDepthEnum dstBitDepth);
 
     /* set up and run a processor */
-    void setupAndProcess(SmearProcessorBase &, const RenderArguments &args);
+    void setupAndProcess(DirBlur2ProcessorBase &, const RenderArguments &args);
 
     void updateEnabled()
     {
@@ -607,8 +607,8 @@ private:
 
 /* set up and run a processor */
 void
-SmearPlugin::setupAndProcess(SmearProcessorBase &processor,
-                             const RenderArguments &args)
+DirBlur2Plugin::setupAndProcess(DirBlur2ProcessorBase &processor,
+                                const RenderArguments &args)
 {
     const double time = args.time;
     auto_ptr<Image> dst( _dstClip->fetchImage(time) );
@@ -654,7 +654,7 @@ SmearPlugin::setupAndProcess(SmearProcessorBase &processor,
     // lengths are in pixels of the full image: the horizontal render scale is used, and the pixel aspect ratio
     // of the Source only places the centre and the target (the smear is done on the pixels, with Pixel Aspect)
     const double par = Coords::parOrOne( ( _srcClip && _srcClip->isConnected() ) ? _srcClip->getPixelAspectRatio() : 1. );
-    SmearSettings s;
+    DirBlur2Settings s;
     const double length = (std::max)( 0., _length->getValueAtTime(time) );
     const double q = qualityDivisor( _quality->getValueAtTime(time) );
     const double pa = pixelAspect(time);
@@ -709,27 +709,27 @@ SmearPlugin::setupAndProcess(SmearProcessorBase &processor,
     processor.setRenderWindow(args.renderWindow, args.renderScale);
 
     processor.process();
-} // SmearPlugin::setupAndProcess
+} // DirBlur2Plugin::setupAndProcess
 
 // the internal render function
 template <int nComponents>
 void
-SmearPlugin::renderInternal(const RenderArguments &args,
-                            BitDepthEnum dstBitDepth)
+DirBlur2Plugin::renderInternal(const RenderArguments &args,
+                               BitDepthEnum dstBitDepth)
 {
     switch (dstBitDepth) {
     case eBitDepthUByte: {
-        SmearProcessor<unsigned char, nComponents, 255> fred(*this);
+        DirBlur2Processor<unsigned char, nComponents, 255> fred(*this);
         setupAndProcess(fred, args);
         break;
     }
     case eBitDepthUShort: {
-        SmearProcessor<unsigned short, nComponents, 65535> fred(*this);
+        DirBlur2Processor<unsigned short, nComponents, 65535> fred(*this);
         setupAndProcess(fred, args);
         break;
     }
     case eBitDepthFloat: {
-        SmearProcessor<float, nComponents, 1> fred(*this);
+        DirBlur2Processor<float, nComponents, 1> fred(*this);
         setupAndProcess(fred, args);
         break;
     }
@@ -740,7 +740,7 @@ SmearPlugin::renderInternal(const RenderArguments &args,
 
 // the overridden render function
 void
-SmearPlugin::render(const RenderArguments &args)
+DirBlur2Plugin::render(const RenderArguments &args)
 {
     // instantiate the render code based on the pixel depth of the dst clip
     BitDepthEnum dstBitDepth    = _dstClip->getPixelDepth();
@@ -764,11 +764,11 @@ SmearPlugin::render(const RenderArguments &args)
 }
 
 bool
-SmearPlugin::isIdentity(const IsIdentityArguments &args,
-                        Clip * &identityClip,
-                        double & /*identityTime*/,
-                        int& /*view*/,
-                        std::string& /*plane*/)
+DirBlur2Plugin::isIdentity(const IsIdentityArguments &args,
+                           Clip * &identityClip,
+                           double & /*identityTime*/,
+                           int& /*view*/,
+                           std::string& /*plane*/)
 {
     const double time = args.time;
     const double length = _length->getValueAtTime(time);
@@ -800,8 +800,8 @@ SmearPlugin::isIdentity(const IsIdentityArguments &args,
 // Linear, Zoom: a sample is at most Length pixels away from its pixel; Radial, and Zoom with a holdout:
 // anywhere in the Source
 void
-SmearPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
-                                  RegionOfInterestSetter &rois)
+DirBlur2Plugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
+                                     RegionOfInterestSetter &rois)
 {
     const double time = args.time;
 
@@ -833,8 +833,8 @@ SmearPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
 // Linear, Zoom: the Source and Length pixels around it; Radial: the Source and what it sweeps when it turns
 // clockwise around the centre by Length degrees
 bool
-SmearPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
-                                   OfxRectD &rod)
+DirBlur2Plugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
+                                      OfxRectD &rod)
 {
     const double time = args.time;
 
@@ -892,17 +892,17 @@ SmearPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
 }
 
 void
-SmearPlugin::changedParam(const InstanceChangedArgs & /*args*/,
-                          const std::string &paramName)
+DirBlur2Plugin::changedParam(const InstanceChangedArgs & /*args*/,
+                             const std::string &paramName)
 {
     if ( (paramName == kParamType) || (paramName == kParamUseTarget) ) {
         updateEnabled();
     }
 }
 
-mDeclarePluginFactory(SmearPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactory(DirBlur2PluginFactory, {ofxsThreadSuiteCheck();}, {});
 void
-SmearPluginFactory::describe(ImageEffectDescriptor &desc)
+DirBlur2PluginFactory::describe(ImageEffectDescriptor &desc)
 {
     // basic labels
     desc.setLabel(kPluginName);
@@ -982,8 +982,8 @@ defineDouble(ImageEffectDescriptor &desc,
 }
 
 void
-SmearPluginFactory::describeInContext(ImageEffectDescriptor &desc,
-                                      ContextEnum /*context*/)
+DirBlur2PluginFactory::describeInContext(ImageEffectDescriptor &desc,
+                                         ContextEnum /*context*/)
 {
     ClipDescriptor *srcClip = desc.defineClip(kOfxImageEffectSimpleSourceClipName);
 
@@ -1104,16 +1104,16 @@ SmearPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     defineDouble(desc, page, kParamPixelOffset, kParamPixelOffsetLabel, kParamPixelOffsetHint, 0., DoubleRange{0., 1000.}, DoubleRange{0., 10.});
 
     ofxsMaskMixDescribeParams(desc, page);
-} // SmearPluginFactory::describeInContext
+} // DirBlur2PluginFactory::describeInContext
 
 ImageEffect*
-SmearPluginFactory::createInstance(OfxImageEffectHandle handle,
-                                   ContextEnum /*context*/)
+DirBlur2PluginFactory::createInstance(OfxImageEffectHandle handle,
+                                      ContextEnum /*context*/)
 {
-    return new SmearPlugin(handle);
+    return new DirBlur2Plugin(handle);
 }
 
-static SmearPluginFactory p(kPluginIdentifier, kPluginVersionMajor, kPluginVersionMinor);
+static DirBlur2PluginFactory p(kPluginIdentifier, kPluginVersionMajor, kPluginVersionMinor);
 mRegisterPluginFactoryInstance(p)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT
