@@ -225,11 +225,17 @@ jobs:
       - name: Install Ubuntu system packages
         # libexpat1-dev: openfx's HostSupport (hostDemo) uses the system expat; libegl1, libegl-mesa0,
         # libgl1-mesa-dri: EGL and Mesa llvmpipe, for hostDemo --gpu=opengl (Shadertoy, TestOpenGL);
-        # python3-pytest: tests/natron
+        # python3-pytest: tests/natron and tests/resolve
         run: |
           sudo apt-get update
           sudo apt-get install -y libglu1-mesa-dev libgl-dev libexpat1-dev cmake ninja-build \
               libegl1 libegl-mesa0 libgl1-mesa-dri python3-pytest
+      - name: Resolve results parser (tests/resolve, offline)
+        # The tests of tests/resolve that need no build, nor Resolve or its fuscript (README.md there).
+        timeout-minutes: 2
+        run: |
+          python3 -m pytest -v tests/resolve/test_resolve.py::test_decode_png \
+            tests/resolve/test_resolve.py::test_sample_log tests/resolve/test_resolve.py::test_sample_wrong_pixel
       - name: Build (release)
         # OFX_BUILD_HOSTDEMO: openfx's hostDemo, in install/bin, for the render tests;
         # OFX_HOSTSUPPORT_OPENGL: its OpenGL renders (--gpu=opengl, an EGL context on llvmpipe);
