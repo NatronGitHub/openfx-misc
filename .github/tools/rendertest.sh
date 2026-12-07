@@ -604,6 +604,15 @@ else
     echo "note: hostDemo has no -c generator: the renders in the generator context are skipped"
 fi
 
+# Does hostDemo pass the edge handling of a folded transform to the plug-ins (--transform-edges=N,
+# openfx#509)? Its usage says so. Without it, the renders with --transform-edges are skipped.
+te_ok=0
+if grep -q -- '--transform-edges' usage.log; then
+    te_ok=1
+else
+    echo "note: hostDemo has no --transform-edges: the renders with folded edge handling are skipped"
+fi
+
 # Does hostDemo render with OpenGL here (--gpu=opengl: openfx#367, built with
 # OFX_HOSTSUPPORT_OPENGL, with an OpenGL context)? An older hostDemo rejects the option, one built
 # without it says so, one without a context warns: all name the option. A capable one only says
@@ -2745,9 +2754,28 @@ tests=(
     # HueCorrect need parametric parameters, which hostDemo has only with --parametric, which smoketest and
     # rendertest do not pass yet (#569; smoketest.sh SKIP): tests/nuke only
     "TransformMasked channels RGB|net.sf.openfx.TransformMaskedPlugin|general|*|mean=0.740,0.740,0.740,1+tol=0.005||-i Source=solid:1,1,1,1 -i Mask=none translate=200,0 NatronOfxParamProcessA=0 --frames 0"
-    "GodRays channels RGB|net.sf.openfx.GodRays|filter|float|mean=0.2548,0.2962,0.3321,0.5+tol=0.001||-i Source=solid:0.5,0.5,0.5,0.5 scale=0.7,0.7 toColor=0.2,0.3,0.4,0.5 NatronOfxParamProcessA=0 --frames 0"
+    "GodRays channels RGB|net.sf.openfx.GodRays|filter|float|mean=0.2548,0.2962,0.3321,0.5+tol=0.001||-i Source=solid:0.5,0.5,0.5,0.5 scale=0.7,0.7 toColor=0.2,0.3,0.4,0.5 NatronOfxParamProcessA=0 --frames 0 black_outside=0"
     "Dissolve 0.5 channels RGB|net.sf.openfx.DissolvePlugin|general|*|mean=0.5,0.5,0.5,1||-i 0=solid:0,0,0,1 -i 1=solid:1,1,1,0 -i Mask=none which=0.5 NatronOfxParamProcessA=0 --frames 0"
     "Dissolve 1 channels RGB|net.sf.openfx.DissolvePlugin|general|*|mean=1,1,1,1||-i 0=solid:0,0,0,1 -i 1=solid:1,1,1,0 -i Mask=none which=1 NatronOfxParamProcessA=0 --frames 0"
+
+    # #539: hostDemo --transform-edges=N folds the edge handling of an upstream transform into the Source
+    # clip (1 Black Outside, 2 Extend Edges, 0 none). GodRays, STMap, IDistort and LensDistortion follow it,
+    # over their own Black Outside: 1 renders as Black Outside on, 2 as off, 0 keeps their setting. Full
+    # frames, where the edges show. On such a host, LensDistortion's RoD always has the 1-pixel margin of
+    # Black Outside (the fold is only known from the fetched image, after the RoD), which the folded value
+    # fills: with 2, the edge pixels repeat there (0.4343, where Black Outside off on another host gives 0.4365).
+    "GodRays folded Black Outside, own Black Outside off|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.27644,0.27644,0.27644,0.27644||-i Source=checker:32 scale=0.5,0.5 black_outside=0 --transform-edges=1 --frames 0"
+    "GodRays folded Extend Edges, own Black Outside on|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.5,0.5,0.5,0.5||-i Source=checker:32 scale=0.5,0.5 black_outside=1 --transform-edges=2 --frames 0"
+    "GodRays folded none, own Black Outside on|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.27644,0.27644,0.27644,0.27644||-i Source=checker:32 scale=0.5,0.5 black_outside=1 --transform-edges=0 --frames 0"
+    "STMap folded Black Outside, own Black Outside off|net.sf.openfx.STMap|general|float|tol=0.001+mean=0.26663,0.26663,0.26663,0.26663||-i Source=checker:32 -i UV=ramp -i Mask=none uvOffset=0.5,0 black_outside=0 --transform-edges=1 --frames 0"
+    "STMap folded Extend Edges, own Black Outside on|net.sf.openfx.STMap|general|float|tol=0.001+mean=0.48889,0.48889,0.48889,0.48889||-i Source=checker:32 -i UV=ramp -i Mask=none uvOffset=0.5,0 black_outside=1 --transform-edges=2 --frames 0"
+    "STMap folded none, own Black Outside on|net.sf.openfx.STMap|general|float|tol=0.001+mean=0.26663,0.26663,0.26663,0.26663||-i Source=checker:32 -i UV=ramp -i Mask=none uvOffset=0.5,0 black_outside=1 --transform-edges=0 --frames 0"
+    "IDistort folded Black Outside, own Black Outside off|net.sf.openfx.IDistort|general|float|tol=0.001+mean=0.36979,0.36979,0.36979,0.36979||-i Source=checker:32 -i UV=solid:200,0,0,1 -i Mask=none black_outside=0 --transform-edges=1 --frames 0"
+    "IDistort folded Extend Edges, own Black Outside on|net.sf.openfx.IDistort|general|float|tol=0.001+mean=0.5,0.5,0.5,0.5||-i Source=checker:32 -i UV=solid:200,0,0,1 -i Mask=none black_outside=1 --transform-edges=2 --frames 0"
+    "IDistort folded none, own Black Outside on|net.sf.openfx.IDistort|general|float|tol=0.001+mean=0.36979,0.36979,0.36979,0.36979||-i Source=checker:32 -i UV=solid:200,0,0,1 -i Mask=none black_outside=1 --transform-edges=0 --frames 0"
+    "LensDistortion folded Black Outside, own Black Outside off|net.sf.openfx.LensDistortion|general|float|tol=0.001+mean=0.40792,0.40792,0.40792,0.40792||-i Source=checker:32 -i Mask=none k1=0.5 black_outside=0 --transform-edges=1 --frames 0"
+    "LensDistortion folded Extend Edges, own Black Outside on|net.sf.openfx.LensDistortion|general|float|tol=0.001+mean=0.43432,0.43432,0.43432,0.43432||-i Source=checker:32 -i Mask=none k1=0.5 black_outside=1 --transform-edges=2 --frames 0"
+    "LensDistortion folded none, own Black Outside on|net.sf.openfx.LensDistortion|general|float|tol=0.001+mean=0.40792,0.40792,0.40792,0.40792||-i Source=checker:32 -i Mask=none k1=0.5 black_outside=1 --transform-edges=0 --frames 0"
 )
 # Tiles against the full render (https://github.com/NatronGitHub/openfx-supportext/issues/281), next
 # to the Lanczos6 prefilter tiles above: Transform (rotated, RoD 234,174,486,402 with Black Outside
@@ -2942,6 +2970,12 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
             keep_render skipped
             continue
         fi
+        if [ $te_ok = 0 ] && [[ " $args " == *" --transform-edges="* ]]; then
+            printf 'SKIP  %-26s hostDemo has no --transform-edges\n' "$name"
+            skipped+=("$name")
+            keep_render skipped
+            continue
+        fi
         if [ "$ctx" = generator ] && [ $gen_ok = 0 ]; then
             printf 'SKIP  %-26s hostDemo has no generator context (-c generator)\n' "$name"
             skipped+=("$name")
@@ -3052,7 +3086,7 @@ if [ $n = 0 ]; then
 fi
 [ $gl_skipped = 0 ] || printf 'SKIP  %d OpenGL renders (--gpu=opengl): hostDemo does not render with OpenGL here\n' $gl_skipped
 echo
-echo "rendertest: $((n - ${#failed[@]} - ${#xfailed[@]} - ${#skipped[@]})) passed, ${#xfailed[@]} known bugs (XFAIL), ${#failed[@]} failed, ${#skipped[@]} skipped (no OpenGL or no generator context), $n renders in $(( $(date +%s) - start ))s"
+echo "rendertest: $((n - ${#failed[@]} - ${#xfailed[@]} - ${#skipped[@]})) passed, ${#xfailed[@]} known bugs (XFAIL), ${#failed[@]} failed, ${#skipped[@]} skipped (no OpenGL, no generator context or no --transform-edges), $n renders in $(( $(date +%s) - start ))s"
 if [ ${#failed[@]} -ne 0 ]; then
     printf 'failed: %s\n' "${failed[@]}"
     exit 1

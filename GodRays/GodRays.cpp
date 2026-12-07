@@ -85,6 +85,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      Scale: it was clamped to 1e-4 and interpolated geometrically, 50-1000x slower than other scales (Natron#1005);
 //      a Filter value outside the filter list (a corrupt project, a buggy host) fails the render with the error
 //      "Unknown filter" (it left the output unwritten, supportext#306)
+// #539, in every version (no bump): on a host that folds the edge handling of transforms (Natron#2518), the Black
+//      Outside or Extend Edges of the transforms concatenated from upstream replaces Black Outside (Extend Edges:
+//      the edge pixels repeat, as with Black Outside off). Other hosts render as before.
 
 #define kSupportsMultipleClipPARs false
 #define kSupportsMultipleClipDepths false
@@ -990,6 +993,20 @@ GodRaysPlugin::setupAndProcess(GodRaysProcessorBase &processor,
         if (_blackOutside) {
             _blackOutside->getValueAtTime(time, blackOutside);
         }
+#ifdef OFXS_SUPPORT_HAS_TRANSFORM_EDGES
+        // The edge handling of the transforms that the host folded into the source image's (kFnOfxPropMatrix2D), on a
+        // host that folds it (kNatronOfxImageEffectHostPropSupportsTransformEdges): the setting of the folded effect
+        // closest to the source that has Black Outside or Extend Edges on replaces this effect's Black Outside, as in
+        // Transform3x3Plugin::setupAndProcess, which this function replaces. Extend Edges repeats the edge pixels, as
+        // Black Outside off does here (the rays are many transforms, and the source stays clamped in source space,
+        // as Transform3x3's Extend Edges with motion blur). None (nothing folded, or another host): this effect's own.
+        if ( getImageEffectHostDescription()->supportsTransformEdges ) {
+            const TransformEdgesEnum folded = src->getTransformEdges();
+            if (folded != eTransformEdgesNone) {
+                blackOutside = (folded == eTransformEdgesBlackOutside);
+            }
+        }
+#endif
         if (_mix) {
             _mix->getValueAtTime(time, mix);
         }

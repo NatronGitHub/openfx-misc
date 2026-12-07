@@ -203,6 +203,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              is unchanged.
 // LensDistortion 5.0, IDistort and STMap 3.0: an Output Mode, Direction, Extent or U/V Wrap Mode value that is not
 //              an option (a corrupt project) fails the render with an error (#506)
+// (#539, in every version, no bump) on a host that folds the edge handling of transforms (Natron#2518), the Black
+//              Outside or Extend Edges of the transforms concatenated from upstream replaces Black Outside (Extend
+//              Edges: the edge pixels repeat, as with Black Outside off); there, the RoD of LensDistortion always
+//              has the 1-pixel margin of Black Outside, which the folded value fills. Other hosts render as before.
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 1 // the minor version of the obsolete version 2 (IDistort and STMap)
@@ -3850,6 +3854,19 @@ DistortionPlugin::setupAndProcess(DistortionProcessorBase &processor,
         }
     }
 #endif
+#ifdef OFXS_SUPPORT_HAS_TRANSFORM_EDGES
+    // The edge handling of the transforms that the host folded into the source image's (kFnOfxPropMatrix2D), on a host
+    // that folds it (kNatronOfxImageEffectHostPropSupportsTransformEdges): the setting of the folded effect closest to
+    // the source that has Black Outside or Extend Edges on replaces this effect's Black Outside, as in SupportExt's
+    // Transform3x3Plugin::setupAndProcess. Extend Edges repeats the edge pixels, as Black Outside off does here. None
+    // (nothing folded, or another host): this effect's own Black Outside.
+    if ( src.get() && getImageEffectHostDescription()->supportsTransformEdges ) {
+        const TransformEdgesEnum folded = src->getTransformEdges();
+        if (folded != eTransformEdgesNone) {
+            blackOutside = (folded == eTransformEdgesBlackOutside);
+        }
+    }
+#endif
     if (_plugin == eDistortionPluginIDistort) {
         // in IDistort, displacement is given in full-scale pixels
         uScale *= args.renderScale.x;
@@ -4709,8 +4726,15 @@ DistortionPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
         // degenerate model, e.g. a squeeze of 0, maps the source to a line (issue #336); the
         // margin below makes it non-empty
         assert(rodPixel.x1 <= rodPixel.x2 && rodPixel.y1 <= rodPixel.y2);
-        // extra margin for blackOutside
-        if ( _blackOutside->getValueAtTime(time) ) {
+        // extra margin for blackOutside. On a host that folds the edge handling of transforms, the source image may
+        // carry a folded Black Outside or Extend Edges that replaces this effect's own (#539, see setupAndProcess),
+        // and this action can't see it (it is only on the fetched image): the margin is always there, black with
+        // Black Outside, the edge pixels with Extend Edges (or Black Outside off)
+        bool blackOutsideMargin = _blackOutside->getValueAtTime(time);
+#ifdef OFXS_SUPPORT_HAS_TRANSFORM_EDGES
+        blackOutsideMargin = blackOutsideMargin || getImageEffectHostDescription()->supportsTransformEdges;
+#endif
+        if (blackOutsideMargin) {
             rodPixel.x1 -= 1;
             rodPixel.x2 += 1;
             rodPixel.y1 -= 1;
