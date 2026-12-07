@@ -1347,6 +1347,13 @@ tests=(
     "Transform feline tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:4 scale=0.3,0.4 rotate=20 filter=Lanczos4 downscaleFiltering=Feline --frames 0 --window 250,200,450,330"
     "Transform feline skew tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 skewX=1 scale=0.5,0.5 filter=Cubic downscaleFiltering=Feline --frames 0 --window 280,220,420,330"
     "CornerPin feline perspective tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=300,200 to2=420,180 to3=460,330 to4=330,300 filter=Lanczos4 downscaleFiltering=Feline --frames 0 --window 320,210,440,300"
+    # Rows (https://github.com/NatronGitHub/openfx-supportext/pull/349), the fourth option (index 3), in
+    # each plug-in of the family: its kernels sum to 1, so a rotated solid stays solid inside the image,
+    # and tiles (rendered from their RoI) match the full render
+    "Transform rows rotate solid|net.sf.openfx.TransformPlugin|filter|float|value:downscaleFiltering=3+tol=1e-5+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 rotate=30 filter=Lanczos6 downscaleFiltering=Rows --frames 0 --window 300,250,420,330"
+    "Transform rows tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:4 scale=0.3,0.4 rotate=20 filter=Lanczos4 downscaleFiltering=Rows --frames 0 --window 250,200,450,330"
+    "CornerPin rows perspective tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=300,200 to2=420,180 to3=460,330 to4=330,300 filter=Mitchell downscaleFiltering=Rows --frames 0 --window 320,210,440,300"
+    "Card3D rows tile|net.sf.openfx.Card3D|filter|float|nonconst+tile||-i Source=checker:3 cardUniformScale=0.4 cardRotate=0,25,10 downscaleFiltering=Rows --frames 0 --window 300,220,420,330"
     # Regression (https://github.com/NatronGitHub/openfx-supportext/pull/291): the linear part of a
     # rotation by 180 or 270 degrees is exactly axis-aligned (cos and sin rounded to 6e-17, not 0, gave
     # a slightly rotated matrix). The translation carried the rounding of sin and cos until the exact
