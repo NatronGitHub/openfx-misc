@@ -2198,12 +2198,17 @@ tests=(
     "Retime reverse Box speed 2|net.sf.openfx.Retime|general|float|notidentity+tol=0.05+mean=24.45,0,0,1||filter=3 speed=2 reverseInput=1 --frames 0"
     "Retime v1 reverse Box|net.sf.openfx.Retime|general|float|identity+tol=0.05+mean=23.95,0,0,1||-m 1 filter=3 reverseInput=1 --frames 0"
     "Retime Box shutter 2|net.sf.openfx.Retime|general|float|notidentity+tol=0.05+mean=11.48,0,0,1||filter=3 speed=2 shutter=2 --frames 5"
-    # Timing: Source frame (timing=1), keys 0 at t=0 and 10 at t=20: t=11 shows source frame 5.5, and Box
-    # covers 5.5 to 6.5 (Shutter input frames from it: half frame 5, half frame 6, mean 5.5 x 0.998; the
-    # Speed rule, to the source frame at t=12, would give frame 5 only); the time domain is the host's
-    # default (the input's), whatever Duration (hostDemo has no parametric parameters).
-    "Retime source frame keys Box|net.sf.openfx.Retime|general|float|notidentity+tol=0.05+mean=5.49,0,0,1||timing=1 -s sourceFrame@0=0 -s sourceFrame@20=10 --frames 11"
-    "Retime source frame time domain|net.sf.openfx.Retime|general|float|timedomain=default||timing=1 duration=2 --frames 0"
+    # Timing: Input frame (timing=1), keys 0 at t=0 and 10 at t=20 on the Input frame (lookup): t=11 shows
+    # input frame 5.5, and Box covers 5.5 to 6.5 (Shutter input frames from it: half frame 5, half frame 6,
+    # mean 5.5 x 0.998; the Speed rule, to the input frame at t=12, would give frame 5 only); Linear blends
+    # frames 7 and 8 at 7.25. Before and After are not used: -3 and 30, outside the input (0 to 25), are read
+    # as they are, not Black or Loop. The time domain is the host's default (the input's), whatever Duration
+    # (hostDemo has no parametric parameters).
+    "Retime input frame keys Box|net.sf.openfx.Retime|general|float|notidentity+tol=0.05+mean=5.49,0,0,1||timing=1 -s lookup@0=0 -s lookup@20=10 --frames 11"
+    "Retime input frame Linear|net.sf.openfx.Retime|general|float|notidentity+tol=0.05+mean=7.24,0,0,1||timing=1 lookup=7.25 filter=2 --frames 3"
+    "Retime input frame before Black ignored|net.sf.openfx.Retime|general|float|tol=0.05+mean=-2.99,0,0,1||timing=1 lookup=-3 before=2 --frames 0"
+    "Retime input frame after Loop ignored|net.sf.openfx.Retime|general|float|tol=0.05+mean=29.94,0,0,1||timing=1 lookup=30 after=3 --frames 0"
+    "Retime input frame time domain|net.sf.openfx.Retime|general|float|timedomain=default||timing=1 duration=2 --frames 0"
     # FrameHold Set to Current Frame (#307), on the same default input: pressed at t=7, First Frame is 7
     # and every frame shows frame 7; with First Frame animated (keys at 0 and 20), it adds a key at 7.
     # Pressed at t=40, the value is clamped to the last input frame, 25. (Setting First Frame when the Source

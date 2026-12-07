@@ -3490,6 +3490,38 @@ CASES += [
 TIME = {"input": "frame", "channels": "rgba", "tolerance": 1e-4}
 
 
+def timewarp_case(name, lookup, filter_="box", length=None, frames=(0, 3),
+                  ofx_extra=None):
+    """Retime with Timing: Input frame against the reference's TimeWarp.
+
+    Args:
+        name: the case name, after "TimeWarp lookup ".
+        lookup: the lookup, or (value at frame 0, value at frame 6) for an
+            animated one (linear keys on both sides).
+        filter_: the TimeWarp filter (none, nearest or box).
+        length: the TimeWarp length (Retime's Shutter), None for the default.
+        frames: the compared frames.
+        ofx_extra: more Retime params.
+
+    Returns:
+        The case.
+    """
+    nuke = {"filter": filter_}
+    ofx = {"timing": "Input frame", "filter": filter_.capitalize()}
+    if isinstance(lookup, tuple):
+        nuke["lookup"] = Script("{curve L x0 %r x6 %r}" % lookup)
+        ofx["lookup@0"], ofx["lookup@6"] = lookup
+    else:
+        nuke["lookup"] = lookup
+        ofx["lookup"] = lookup
+    if length is not None:
+        nuke["length"] = length
+        ofx["shutter"] = length
+    ofx.update(ofx_extra or {})
+    return case("TimeWarp lookup " + name, ("TimeWarp", nuke),
+                (ofx_id("Retime"), ofx), frames=list(frames), **TIME)
+
+
 def retime_post(speed):
     """A "nuke_post" that samples the node through a Retime.
 
@@ -3615,63 +3647,58 @@ CASES += [
                      "speed": .5, "shutter": 2.}),
          (ofx_id("Retime"), {"speed": .5, "shutter": 2.}),
          frames=[2, 3, 4, 9], **TIME),
-    # Timing: Source frame: the Source frame parameter is the input frame
-    # shown, as the lookup of the reference's TimeWarp: the source interval
-    # goes from it to Shutter (length) input frames after it (#541).
-    case("TimeWarp lookup 7, Retime source frame 7",
-         ("TimeWarp", {"lookup": 7.}),
-         (ofx_id("Retime"), {"timing": "Source frame", "sourceFrame": 7.}),
-         frames=[0, 3], **TIME),
-    case("TimeWarp lookup 7.5, box",
-         ("TimeWarp", {"lookup": 7.5, "filter": "box"}),
-         (ofx_id("Retime"), {"timing": "Source frame", "sourceFrame": 7.5}),
-         frames=[0, 3], **TIME),
-    case("TimeWarp lookup 7.25, length 2, box",
-         ("TimeWarp", {"lookup": 7.25, "filter": "box", "length": 2.}),
-         (ofx_id("Retime"), {"timing": "Source frame", "sourceFrame": 7.25,
-                             "shutter": 2.}),
-         frames=[0, 3], **TIME),
-    case("TimeWarp lookup 7.75, nearest",
-         ("TimeWarp", {"lookup": 7.75, "filter": "nearest"}),
-         (ofx_id("Retime"), {"timing": "Source frame", "sourceFrame": 7.75,
-                             "filter": "Nearest"}),
-         frames=[0, 3], **TIME),
-    case("TimeWarp lookup 7.75, none",
-         ("TimeWarp", {"lookup": 7.75, "filter": "none"}),
-         (ofx_id("Retime"), {"timing": "Source frame", "sourceFrame": 7.75,
-                             "filter": "None"}),
-         frames=[0, 3], **TIME),
-    # The defaults: the reference's lookup is 0 (a hold on frame 0), and so is
-    # Source frame; Box with a length (Shutter) of 1.
-    case("TimeWarp defaults, Retime source frame defaults",
+    # Timing: Input frame: the Input frame parameter (lookup) is the input
+    # frame shown, as the reference's TimeWarp lookup (see timewarp_case).
+    timewarp_case("7", 7.),
+    timewarp_case("7.5, box", 7.5),
+    timewarp_case("7.25, length 2, box", 7.25, length=2.),
+    timewarp_case("7.75, nearest", 7.75, "nearest"),
+    timewarp_case("7.75, none", 7.75, "none"),
+    # Nearest takes the frame that contains the middle of the interval
+    # (7.75 gives 7: a rounding would give 8).
+    timewarp_case("7.25, nearest", 7.25, "nearest"),
+    # Lengths 0 (an empty interval: the frame at the lookup), 0.5 and 3.5.
+    timewarp_case("7.25, length 0, box", 7.25, length=0.),
+    timewarp_case("7.25, length 0, nearest", 7.25, "nearest", length=0.),
+    timewarp_case("7.25, length 0.5, box", 7.25, length=.5),
+    timewarp_case("7.25, length 3.5, box", 7.25, length=3.5),
+    # The defaults: the reference's lookup is 0 (frame 0 at every time), and
+    # so is Input frame; Box with a length (Shutter) of 1.
+    case("TimeWarp defaults, Retime input frame defaults",
          ("TimeWarp", {}),
-         (ofx_id("Retime"), {"timing": "Source frame"}),
+         (ofx_id("Retime"), {"timing": "Input frame"}),
          frames=[0, 3], **TIME),
-    # An animated lookup (linear keys): the source interval goes from the
-    # lookup to Shutter input frames after it, not to the lookup at the
-    # output time + Shutter (slope 0.5: half a frame with Speed's rule).
-    case("TimeWarp lookup curve 3 to 9, box",
-         ("TimeWarp", {"lookup": Script("{curve L x0 3 x6 9}")}),
-         (ofx_id("Retime"), {"timing": "Source frame", "sourceFrame@0": 3.,
-                             "sourceFrame@6": 9.}),
-         frames=[0, 2, 5], **TIME),
-    case("TimeWarp lookup curve 3 to 6, box",
-         ("TimeWarp", {"lookup": Script("{curve L x0 3 x6 6}")}),
-         (ofx_id("Retime"), {"timing": "Source frame", "sourceFrame@0": 3.,
-                             "sourceFrame@6": 6.}),
-         frames=[1, 2, 5], **TIME),
-    case("TimeWarp lookup curve 3 to 6, length 2, box",
-         ("TimeWarp", {"lookup": Script("{curve L x0 3 x6 6}"),
-                       "length": 2.}),
-         (ofx_id("Retime"), {"timing": "Source frame", "sourceFrame@0": 3.,
-                             "sourceFrame@6": 6., "shutter": 2.}),
-         frames=[1, 2, 5], **TIME),
-    case("TimeWarp lookup curve 3 to 15, nearest",
-         ("TimeWarp", {"lookup": Script("{curve L x0 3 x6 15}"),
-                       "filter": "nearest"}),
-         (ofx_id("Retime"), {"timing": "Source frame", "sourceFrame@0": 3.,
-                             "sourceFrame@6": 15., "filter": "Nearest"}),
-         frames=[1, 2, 5], **TIME),
+    # An animated lookup (linear keys at frames 0 and 6): the source interval
+    # goes from the lookup to Shutter input frames after it, not to the lookup
+    # at the output time + Shutter (Speed's rule): the slopes 0.25, 0.5, 2 and
+    # 3 tell them apart; decreasing curves too.
+    timewarp_case("curve 3 to 9, box", (3., 9.), frames=[0, 2, 5]),
+    timewarp_case("curve 3 to 6, box", (3., 6.), frames=[1, 2, 5]),
+    timewarp_case("curve 3 to 6, length 2, box", (3., 6.), length=2.,
+                  frames=[1, 2, 5]),
+    timewarp_case("curve 3 to 15, nearest", (3., 15.), "nearest",
+                  frames=[1, 2, 5]),
+    timewarp_case("curve 3 to 15, box", (3., 15.), frames=[1, 2, 5]),
+    timewarp_case("curve 3 to 21, box", (3., 21.), frames=[1, 2, 5]),
+    timewarp_case("curve 3 to 4.5, box", (3., 4.5), frames=[1, 2, 5]),
+    timewarp_case("curve 3 to 4.5, nearest", (3., 4.5), "nearest",
+                  frames=[1, 2, 5]),
+    timewarp_case("curve 9 to 3, box", (9., 3.), frames=[0, 1, 2, 5]),
+    timewarp_case("curve 9 to 3, none", (9., 3.), "none",
+                  frames=[0, 1, 2, 5]),
+    timewarp_case("curve 9.5 to 3.5, box", (9.5, 3.5), frames=[0, 1, 2, 5]),
+    # Outside the input frame range (0 to 25), the lookup reaches the input as
+    # it is (no Before/After hold); 24.5 is inside it.
+    timewarp_case("-2.5, box", -2.5),
+    timewarp_case("-0.5, box", -.5),
+    timewarp_case("-3, nearest", -3., "nearest"),
+    timewarp_case("-3, none", -3., "none"),
+    timewarp_case("24.5, box", 24.5),
+    timewarp_case("25.5, box", 25.5),
+    timewarp_case("40.5, box", 40.5),
+    # Speed and Reverse input are not used.
+    timewarp_case("7.25, Retime speed 2, reverse", 7.25,
+                  ofx_extra={"speed": 2., "reverseInput": 1}),
     case("Retime speed 2, filter nearest",
          ("Retime", {"input.first": 0, "input.last": 25, "output.first": 0,
                      "speed": 2., "filter": "nearest"}),

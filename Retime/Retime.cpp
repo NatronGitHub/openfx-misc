@@ -75,10 +75,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              nearest frame, half frames rounded up), and None and Linear read its start, also when the input
 //              is reversed; the defaults are Box and Hold (#309). Version 1 is kept, obsolete. Versions 2.0 and
 //              1.1: a Filter, Before or After value that is not an option (a corrupt project) fails the render
-//              with an error (#499). Version 2 (not in Natron 2.5.0, changed in place): Timing: Source frame,
-//              where the Source frame parameter gives the input frame shown at each time (a curve of frames
+//              with an error (#499). Version 2 (not in Natron 2.5.0, changed in place): Timing: Input frame,
+//              where the Input frame parameter (lookup) gives the input frame shown at each time (a curve of frames
 //              against time, as the reference's TimeWarp lookup), and Shutter the length of the source interval in
-//              input frames (#541).
+//              input frames; that frame is read as it is, also outside the input frame range (Before and After are
+//              not used), and an unknown Timing value is Speed (#541, #567).
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
@@ -135,7 +136,7 @@ enum FilterEnum
 // version 2 only (version 1: 1)
 #define kParamShutter "shutter"
 #define kParamShutterLabel "Shutter"
-#define kParamShutterHint "Length of the source interval of an output frame, in output frames, for the Box and Nearest filters: it goes from the output time to Shutter frames after it, mapped to the input time. Box averages the input frames in it, and Nearest takes the input frame at its middle. 1 covers the whole output frame; with 0, Box shows the input frame at the output time. Ignored (and disabled) with the None and Linear filters, and in the Retimer context, where the host gives the source time. With Timing: Source frame, it is in input frames, from the Source frame."
+#define kParamShutterHint "Length of the source interval of an output frame, in output frames, for the Box and Nearest filters: it goes from the output time to Shutter frames after it, mapped to the input time. Box averages the input frames in it, and Nearest takes the input frame at its middle. 1 covers the whole output frame; with 0, Box shows the input frame at the output time. Ignored (and disabled) with the None and Linear filters, and in the Retimer context, where the host gives the source time. With Timing: Input frame, it is in input frames, from the Input frame."
 #define kParamShutterDefault 1.
 
 // version 2 only
@@ -143,16 +144,16 @@ enum FilterEnum
 #define kParamTimingLabel "Timing"
 #define kParamTimingHint "How the input frame shown at each time is given."
 #define kParamTimingOptionSpeed "Speed", "The input is played at Speed, from its first frame (see Speed, Reverse input and the Warp curve).", "speed"
-#define kParamTimingOptionFrame "Source frame", "The Source frame parameter gives the input frame shown at each time: animate it to draw the timing as a curve of input frames against time. Speed, Reverse input, the Warp curve and Duration are not used, and the output frame range is the input frame range.", "frame"
+#define kParamTimingOptionFrame "Input frame", "The Input frame parameter gives the input frame shown at each time: animate it to draw the timing as a curve of input frames against time. Speed, Reverse input, the Warp curve, Duration, Before and After are not used, and the output frame range is the input frame range.", "frame"
 enum TimingEnum
 {
     eTimingSpeed = 0,
     eTimingFrame,
 };
 
-#define kParamSourceFrame "sourceFrame"
-#define kParamSourceFrameLabel "Source frame"
-#define kParamSourceFrameHint "The input frame shown at the current time, when Timing is Source frame. It may be between two frames: the source interval of the output frame goes from this value to Shutter input frames after it (input frame n covers the times from n to n+1). Box averages the input frames in that interval, each weighted by the part of it that is covered (with a Shutter of 1, a value of 10.25 gives three quarters of frame 10 and one quarter of frame 11), Nearest takes the frame at its middle, and None and Linear read its start. The default, 0, holds frame 0 (before an input that starts at frame 1, what Before gives): animate it (e.g. with keys at the first and last frames) to play the input."
+#define kParamLookup "lookup"
+#define kParamLookupLabel "Input frame"
+#define kParamLookupHint "The input frame shown at the current time, when Timing is Input frame; it may be fractional. The output frame reads from this value to Shutter input frames after it, through Filter. It is read from the input as it is, also outside the input frame range (Before and After are not used). The default, 0, shows input frame 0 at every time: animate it (e.g. with keys at the first and last frames) to play the input."
 
 #define kParamBeforeHint "What to read when the source frame (computed from the retiming parameters) is before the first frame of the input clip. This refers to source frames: when the input is played backwards, it applies at the end of the output."
 #define kParamAfterHint "What to read when the source frame (computed from the retiming parameters) is after the last frame of the input clip. This refers to source frames: when the input is played backwards, it applies at the start of the output."
@@ -245,7 +246,7 @@ private:
     ChoiceParam  *_after;
     DoubleParam  *_shutter; /**< @brief version 2 only. */
     ChoiceParam  *_timing; /**< @brief version 2 only, filter or general context. */
-    DoubleParam  *_sourceFrame; /**< @brief version 2 only, filter or general context. */
+    DoubleParam  *_lookup; /**< @brief version 2 only, filter or general context. */
     const unsigned _majorVersion; /**< @brief Nearest rounding, time domain (see kVersionFrameIntervals) */
 
 public:
@@ -266,7 +267,7 @@ public:
         , _after(NULL)
         , _shutter(NULL)
         , _timing(NULL)
-        , _sourceFrame(NULL)
+        , _lookup(NULL)
         , _majorVersion(majorVersion)
     {
 
@@ -302,8 +303,8 @@ public:
             updateShutterEnabled();
             if (getContext() != eContextRetimer) {
                 _timing = fetchChoiceParam(kParamTiming);
-                _sourceFrame = fetchDoubleParam(kParamSourceFrame);
-                assert(_timing && _sourceFrame);
+                _lookup = fetchDoubleParam(kParamLookup);
+                assert(_timing && _lookup);
                 updateTimingEnabled();
             }
         }
@@ -339,8 +340,11 @@ private:
     double getShutter(double time) const { return _shutter ? _shutter->getValueAtTime(time) : kParamShutterDefault; }
     void updateShutterEnabled();
     void updateTimingEnabled();
-    /** @brief true if the Source frame parameter gives the source time (Timing: Source frame) */
-    bool isFrameTiming() const { return _timing && (_timing->getValue() == (int)eTimingFrame); }
+    /** @brief true if the Input frame parameter gives the source time (Timing: Input frame; an unknown value is Speed) */
+    bool isFrameTiming() const
+    {
+        return _timing && (ofxsChoiceToEnum(_timing->getValue(), eTimingFrame).value_or(eTimingSpeed) == eTimingFrame);
+    }
     double getSourceTime(double time);
     std::optional<double> getSpeedDuration(const OfxRangeD &srcRange);
     const char* getChoices(double time, FilterEnum *filter, BeforeAfterEnum *before, BeforeAfterEnum *after);
@@ -638,7 +642,8 @@ RetimePlugin::updateShutterEnabled()
                           ( (filter == eFilterBox) || (filter == eFilterNearest) ) );
 }
 
-// Speed, Reverse input and the Warp curve are not used when the Source frame parameter gives the timing
+// Speed, Reverse input, the Warp curve, Duration, Before and After are not used when the Input frame parameter
+// gives the timing
 void
 RetimePlugin::updateTimingEnabled()
 {
@@ -646,7 +651,7 @@ RetimePlugin::updateTimingEnabled()
         return;
     }
     const bool frameTiming = isFrameTiming();
-    _sourceFrame->setEnabled(frameTiming);
+    _lookup->setEnabled(frameTiming);
     _speed->setEnabled(!frameTiming);
     _reverse_input->setEnabled(!frameTiming);
     if (_warp) {
@@ -655,6 +660,8 @@ RetimePlugin::updateTimingEnabled()
     if (_duration) {
         _duration->setEnabled(!frameTiming);
     }
+    _before->setEnabled(!frameTiming);
+    _after->setEnabled(!frameTiming);
 }
 
 // The Filter (at the given time), Before and After values, or the default Filter of the version and Original
@@ -696,7 +703,7 @@ RetimePlugin::getSourceTime(double time)
         return _sourceTime->getValueAtTime(time);
     }
     if ( isFrameTiming() ) {
-        return _sourceFrame->getValueAtTime(time);
+        return _lookup->getValueAtTime(time);
     }
     double sourceTime = time;
     if (_srcClip) {
@@ -780,8 +787,9 @@ RetimePlugin::getSourceFrames(double time,
     BeforeAfterEnum fromMode = eBeforeAfterOriginal;
     BeforeAfterEnum toMode = eBeforeAfterOriginal;
     const OfxRangeD srcRange = ( _srcClip && _srcClip->isConnected() ) ? _srcClip->getFrameRange() : OfxRangeD();
-    // only apply Before/After to a finite, reasonable source range
-    if ( _srcClip && _srcClip->isConnected() &&
+    // only apply Before/After to a finite, reasonable source range; Timing: Input frame reads that frame as it is,
+    // as the reference's TimeWarp
+    if ( !isFrameTiming() && _srcClip && _srcClip->isConnected() &&
          (std::fabs(srcRange.min) < kMaxBeforeAfterFrame) && (std::fabs(srcRange.max) < kMaxBeforeAfterFrame) ) {
         const int first = (int)std::floor(srcRange.min);
         const int last = (int)std::ceil(srcRange.max);
@@ -1030,7 +1038,7 @@ void
 RetimePlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
 {
     // a black output outside of the input frame range varies from frame to frame, even with a still input
-    if ( (_before->getValue() == eBeforeAfterBlack) || (_after->getValue() == eBeforeAfterBlack) ) {
+    if ( !isFrameTiming() && ( (_before->getValue() == eBeforeAfterBlack) || (_after->getValue() == eBeforeAfterBlack) ) ) {
         clipPreferences.setOutputFrameVarying(true);
     }
 }
@@ -1380,9 +1388,9 @@ RetimePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc
                 }
             }
             {
-                DoubleParamDescriptor *param = desc.defineDoubleParam(kParamSourceFrame);
-                param->setLabel(kParamSourceFrameLabel);
-                param->setHint(kParamSourceFrameHint);
+                DoubleParamDescriptor *param = desc.defineDoubleParam(kParamLookup);
+                param->setLabel(kParamLookupLabel);
+                param->setHint(kParamLookupHint);
                 param->setDefault(0.);
                 param->setIncrement(1.);
                 param->setAnimates(true);
