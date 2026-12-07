@@ -2198,6 +2198,12 @@ tests=(
     "Retime reverse Box speed 2|net.sf.openfx.Retime|general|float|notidentity+tol=0.05+mean=24.45,0,0,1||filter=3 speed=2 reverseInput=1 --frames 0"
     "Retime v1 reverse Box|net.sf.openfx.Retime|general|float|identity+tol=0.05+mean=23.95,0,0,1||-m 1 filter=3 reverseInput=1 --frames 0"
     "Retime Box shutter 2|net.sf.openfx.Retime|general|float|notidentity+tol=0.05+mean=11.48,0,0,1||filter=3 speed=2 shutter=2 --frames 5"
+    # Timing: Source frame (timing=1), keys 0 at t=0 and 10 at t=20: t=11 shows source frame 5.5, and Box
+    # covers 5.5 to 6.5 (Shutter input frames from it: half frame 5, half frame 6, mean 5.5 x 0.998; the
+    # Speed rule, to the source frame at t=12, would give frame 5 only); the time domain is the host's
+    # default (the input's), whatever Duration (hostDemo has no parametric parameters).
+    "Retime source frame keys Box|net.sf.openfx.Retime|general|float|notidentity+tol=0.05+mean=5.49,0,0,1||timing=1 -s sourceFrame@0=0 -s sourceFrame@20=10 --frames 11"
+    "Retime source frame time domain|net.sf.openfx.Retime|general|float|timedomain=default||timing=1 duration=2 --frames 0"
     # FrameHold Set to Current Frame (#307), on the same default input: pressed at t=7, First Frame is 7
     # and every frame shows frame 7; with First Frame animated (keys at 0 and 20), it adds a key at 7.
     # Pressed at t=40, the value is clamped to the last input frame, 25. (Setting First Frame when the Source

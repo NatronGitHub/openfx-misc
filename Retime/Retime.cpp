@@ -77,7 +77,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              1.1: a Filter, Before or After value that is not an option (a corrupt project) fails the render
 //              with an error (#499). Version 2 (not in Natron 2.5.0, changed in place): Timing: Source frame,
 //              where the Source frame parameter gives the input frame shown at each time (a curve of frames
-//              against time), and Shutter the length of the source interval in input frames (#541).
+//              against time, as the reference's TimeWarp lookup), and Shutter the length of the source interval in
+//              input frames (#541).
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
@@ -134,7 +135,7 @@ enum FilterEnum
 // version 2 only (version 1: 1)
 #define kParamShutter "shutter"
 #define kParamShutterLabel "Shutter"
-#define kParamShutterHint "Length of the source interval of an output frame, in output frames, for the Box and Nearest filters: it goes from the output time to Shutter frames after it, mapped to the input time. Box averages the input frames in it, and Nearest takes the input frame at its middle. 1 covers the whole output frame; with 0, Box shows the input frame at the output time. Ignored (and disabled) with the None and Linear filters, and in the Retimer context, where the host gives the source time."
+#define kParamShutterHint "Length of the source interval of an output frame, in output frames, for the Box and Nearest filters: it goes from the output time to Shutter frames after it, mapped to the input time. Box averages the input frames in it, and Nearest takes the input frame at its middle. 1 covers the whole output frame; with 0, Box shows the input frame at the output time. Ignored (and disabled) with the None and Linear filters, and in the Retimer context, where the host gives the source time. With Timing: Source frame, it is in input frames, from the Source frame."
 #define kParamShutterDefault 1.
 
 // version 2 only
@@ -142,7 +143,7 @@ enum FilterEnum
 #define kParamTimingLabel "Timing"
 #define kParamTimingHint "How the input frame shown at each time is given."
 #define kParamTimingOptionSpeed "Speed", "The input is played at Speed, from its first frame (see Speed, Reverse input and the Warp curve).", "speed"
-#define kParamTimingOptionFrame "Source frame", "The Source frame parameter gives the input frame shown at each time: animate it to draw the timing as a curve of input frames against time. Speed, Reverse input and the Warp curve are not used, and the output frame range is the input frame range.", "frame"
+#define kParamTimingOptionFrame "Source frame", "The Source frame parameter gives the input frame shown at each time: animate it to draw the timing as a curve of input frames against time. Speed, Reverse input, the Warp curve and Duration are not used, and the output frame range is the input frame range.", "frame"
 enum TimingEnum
 {
     eTimingSpeed = 0,
@@ -151,7 +152,7 @@ enum TimingEnum
 
 #define kParamSourceFrame "sourceFrame"
 #define kParamSourceFrameLabel "Source frame"
-#define kParamSourceFrameHint "The input frame shown at the current time, when Timing is Source frame. It may be between two frames: the source interval of the output frame goes from this value to Shutter input frames after it (input frame n covers the times from n to n+1). Box averages the input frames in that interval, each weighted by the part of it that is covered (with a Shutter of 1, a value of 10.25 gives three quarters of frame 10 and one quarter of frame 11), Nearest takes the frame at its middle, and None and Linear read its start."
+#define kParamSourceFrameHint "The input frame shown at the current time, when Timing is Source frame. It may be between two frames: the source interval of the output frame goes from this value to Shutter input frames after it (input frame n covers the times from n to n+1). Box averages the input frames in that interval, each weighted by the part of it that is covered (with a Shutter of 1, a value of 10.25 gives three quarters of frame 10 and one quarter of frame 11), Nearest takes the frame at its middle, and None and Linear read its start. The default, 0, holds frame 0 (before an input that starts at frame 1, what Before gives): animate it (e.g. with keys at the first and last frames) to play the input."
 
 #define kParamBeforeHint "What to read when the source frame (computed from the retiming parameters) is before the first frame of the input clip. This refers to source frames: when the input is played backwards, it applies at the end of the output."
 #define kParamAfterHint "What to read when the source frame (computed from the retiming parameters) is after the last frame of the input clip. This refers to source frames: when the input is played backwards, it applies at the start of the output."
@@ -651,6 +652,9 @@ RetimePlugin::updateTimingEnabled()
     if (_warp) {
         _warp->setEnabled(!frameTiming);
     }
+    if (_duration) {
+        _duration->setEnabled(!frameTiming);
+    }
 }
 
 // The Filter (at the given time), Before and After values, or the default Filter of the version and Original
@@ -1130,6 +1134,10 @@ RetimePlugin::getTimeDomain(OfxRangeD &range)
     if ( (getContext() != eContextGeneral) || !_srcClip || !_srcClip->isConnected() ) {
         return false;
     }
+    // Timing: Source frame: the curve may show any input frame at any time; keep the input time domain
+    if ( isFrameTiming() ) {
+        return false;
+    }
     // how many frames on the input clip
     const OfxRangeD srcRange = _srcClip->getFrameRange();
     if (_duration) {
@@ -1156,10 +1164,6 @@ RetimePlugin::getTimeDomain(OfxRangeD &range)
     }
     // Version 1 (as in Natron 2.5): the input time domain
     if (_majorVersion < kVersionFrameIntervals) {
-        return false;
-    }
-    // Timing: Source frame: the curve may show any input frame at any time; keep the input time domain
-    if ( isFrameTiming() ) {
         return false;
     }
     // From the speed: the output starts with the input (the speed is integrated from there) and ends
@@ -1379,7 +1383,7 @@ RetimePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc
                 DoubleParamDescriptor *param = desc.defineDoubleParam(kParamSourceFrame);
                 param->setLabel(kParamSourceFrameLabel);
                 param->setHint(kParamSourceFrameHint);
-                param->setDefault(1.);
+                param->setDefault(0.);
                 param->setIncrement(1.);
                 param->setAnimates(true);
                 if (page) {
