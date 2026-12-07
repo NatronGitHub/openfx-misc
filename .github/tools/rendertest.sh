@@ -1418,9 +1418,11 @@ tests=(
     "CornerPin prefilter Lanczos6 edge tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=250,200 to2=470,190 to3=460,380 to4=260,370 filter=Lanczos6 downscaleFiltering=Exact black_outside=0 --frames 0 --window 230,180,330,260"
     # Extend Edges (#534, https://github.com/NatronGitHub/openfx-supportext/pull/346), off by default: with Black
     # Outside off, the RoD is the transformed source RoD, here the 720x576 source scaled by 0.5 about its centre
-    # (180,144,540,432). Checked, the RoD also covers the source RoD (0,0,720,576), filled by repeating the edge
-    # pixels of the transformed image: a solid source gives a solid output, also in the corner outside the
-    # transformed image, and a tile there matches the full render. With Black Outside on, Extend Edges changes
+    # (180,144,540,432). Checked, the RoD also covers the source RoD (0,0,720,576), filled on each output row by
+    # repeating an end of the row's span of the transformed image
+    # (https://github.com/NatronGitHub/openfx-supportext/pull/352): a solid source gives a solid output, also in
+    # the corners outside the transformed image, and a tile there matches the full render, a rotated checker
+    # included (its span changes from row to row). With Black Outside on, Extend Edges changes
     # nothing. hostDemo's pixel aspect ratio is 16/15, so a translation of 200 is 187.5 pixels (the RoD ends at
     # 908), and the CornerPin "to" points at x 200 and 560 are pixels 187.5 and 525.
     "Transform extend edges default off|net.sf.openfx.TransformPlugin|filter|float|value:extendEdges=0+bounds=180,144,540,432||-i Source=solid:0.25,0.5,0.75,1 scale=0.5,0.5 black_outside=0 --frames 0"
