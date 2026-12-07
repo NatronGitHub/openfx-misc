@@ -22,8 +22,6 @@
  * Mix two views together.
  */
 
-#include <climits>
-
 #include "ofxsProcessing.H"
 #include "ofxsMacros.h"
 #include "ofxsThreadSuite.h"
@@ -154,11 +152,7 @@ public:
                 ( _srcClip && (!_srcClip->isConnected() || _srcClip->getPixelComponents() ==  ePixelComponentAlpha ||
                                _srcClip->getPixelComponents() == ePixelComponentRGB ||
                                _srcClip->getPixelComponents() == ePixelComponentRGBA) ) );
-#ifdef OFX_EXTENSIONS_NUKE
-        _views = (getParamType(kParamViews) == eViewPairParam) ? fetchViewPairParam(kParamViews) : fetchInt2DParam(kParamViews);
-#else
-        _views = fetchInt2DParam(kParamViews);
-#endif
+        _views = fetchViewsParam(*this, kParamViews);
         _mix  = fetchDoubleParam(kParamMix);
         assert(_views && _mix);
     }
@@ -308,9 +302,7 @@ MixViewsPlugin::getViews(double time,
                          int* left,
                          int* right) const
 {
-    _views->getValueAtTime(time, *left, *right);
-    *left = clampView(*this, *left);
-    *right = clampView(*this, *right);
+    getViewsAtTime(*this, *_views, time, left, right);
 }
 
 // the internal render function
@@ -452,26 +444,7 @@ MixViewsPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     // the views: the host's view menus, else view indices (hidden on hosts that have a single view)
     // (kFnOfxParamTypeViewPair in nuke/fnOfxExtensions.h: "2D int param", a pair of views)
-    {
-        Int2DParamDescriptor *param = NULL;
-#ifdef OFX_EXTENSIONS_NUKE
-        param = desc.defineViewPairParam(kParamViews); // NULL if the host has no view pair params
-#endif
-        if (!param) {
-            param = desc.defineInt2DParam(kParamViews);
-            param->setDimensionLabels("left", "right");
-            param->setRange(0, 0, INT_MAX, INT_MAX);
-            param->setDisplayRange(0, 0, 1, 1);
-        }
-        param->setLabel(kParamViewsLabel);
-        param->setHint(kParamViewsHint);
-        param->setDefault(0, 1);
-        param->setAnimates(false);
-        param->setIsSecretAndDisabled( !hostHasViews() );
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    defineViewsParam(desc, kParamViews, kParamViewsLabel, kParamViewsHint, page);
 
     // mix
     {
