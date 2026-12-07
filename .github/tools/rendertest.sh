@@ -2317,6 +2317,9 @@ tests=(
     "VectorBlur Scatter impulse|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.25,0.25,0.25,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none uvConstant=0,4 method=Scatter --frames 0 --window 32,32,33,33"
     "VectorBlur Scatter impulse row 34|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.125,0.125,0.125,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none uvConstant=0,4 method=Scatter --frames 0 --window 32,34,33,35"
     "VectorBlur UV at the Source depth|net.sf.openfx.VectorBlur|general|*|mean=0.25,0.25,0.25,1||-i Source=file:kimpulse.pfm -i UV=solid:0,0.5,0,1 -i Mask=none uvScale=8,8 --frames 0 --window 32,32,33,33"
+    # without a UV input, the U and V Channel choices are ignored, even the constant 1: the move is Add only
+    "VectorBlur no UV, V Channel 1|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.25,0.25,0.25,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none uvConstant=0,4 channelV=5 --frames 0 --window 32,32,33,33"
+    "VectorBlur mask 0.5|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.625,0.625,0.625,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=solid:0.5,0.5,0.5,0.5 uvConstant=0,4 --frames 0 --window 32,32,33,33"
     "VectorBlur mix 0.5|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.625,0.625,0.625,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none uvConstant=0,4 mix=0.5 --frames 0 --window 32,32,33,33"
     "VectorBlur Black Outside|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.75,0.75,0.75,0.75||-i Source=solid:1,1,1,1 -i UV=none -i Mask=none uvConstant=0,10 blackOutside=1 --frames 0 --window 100,2,101,3"
     "VectorBlur not Black Outside|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=1,1,1,1||-i Source=solid:1,1,1,1 -i UV=none -i Mask=none uvConstant=0,10 --frames 0 --window 100,2,101,3"

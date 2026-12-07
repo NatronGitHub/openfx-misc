@@ -75,7 +75,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kRenderThreadSafety eRenderFullySafe
 
 #define kClipUV "UV"
-#define kClipUVHint "The motion vectors, in pixels. Without it, every pixel moves by Add."
+#define kClipUVHint "The motion vectors, in pixels. Without it, every pixel moves by Add. An 8- or 16-bit UV " \
+    "input (on hosts that give it the depth of the Source) holds vectors of 0 to 1 pixel only, times Scale: use " \
+    "Scale and Add to reach other values."
 
 #define kParamChannelU "channelU"
 #define kParamChannelULabel "U Channel"
@@ -813,13 +815,15 @@ VectorBlurPlugin::setupAndProcess(VectorBlurProcessorBase &processor,
         }
     }
 
-    // the two channels of the vectors, and the alpha they are premultiplied by (none without a UV input)
+    // the two channels of the vectors, and the alpha they are premultiplied by. Without a UV input, the
+    // channel choices are ignored (even the constant 1): the vectors are 0 and the alpha 1, as in isIdentity
+    // and getRegionOfDefinition
     std::vector<std::unique_ptr<Image> > images; // deleted at the end of the render
     VectorChannel channels[3];
     channels[2].constant = 1.;
     ChoiceParam* const params[3] = {_channelU, _channelV, _alpha};
     const bool uvConnected = _uvClip && _uvClip->isConnected();
-    const int nChannels = uvConnected ? 3 : 2;
+    const int nChannels = uvConnected ? 3 : 0;
     if (gIsMultiPlaneV2) {
         std::map<std::string, Image*> fetched;
         for (int i = 0; i < nChannels; ++i) {
