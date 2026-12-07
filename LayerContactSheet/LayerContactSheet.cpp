@@ -76,7 +76,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 // 2.0: the cells of ContactSheet 2 (a whole number of pixels, the gap on their left and bottom sides and on
-//      the right and top sides of the sheet) and its cubic filter; the standard layers first; Automatic
+//      the right and top sides of the sheet, in columns and rows that need not be whole numbers of pixels:
+//      see ContactSheet::shownPieces()) and its cubic filter; the standard layers first; Automatic
 //      Rows/Columns gives the smallest number of columns whose rows fit in the height of the sheet; the Snake
 //      column order. Version 1 is kept for the projects that use it.
 // 1.1: an empty source format no longer gives NaN cell sizes and image areas (NaN audit);
@@ -504,9 +505,12 @@ LayerContactSheetPlugin::render(const OFX::RenderArguments &args)
         if (_majorVersion >= 2) {
             const std::optional<ContactSheet::Placement> placement =
                 ContactSheet::placeInCell(sheet.sf.format, sheet.sf.par, cellRoD, sheet.gap, sheet.center, dstPar);
-            OfxRectD cellClipped;
-            if ( !placement || !Coords::rectIntersection(renderWindowCanonical, cellRoD, &cellClipped) ||
-                 !_srcClip || !_srcClip->isConnected() ) {
+            if ( !placement || !_srcClip || !_srcClip->isConnected() ) {
+                continue;
+            }
+            const std::vector<ContactSheet::Placement> pieces =
+                ContactSheet::shownPieces(layer, sheet.grid, sheet.rod, *placement);
+            if ( !ContactSheet::piecesMeetWindow(pieces, args.renderWindow, args.renderScale) ) {
                 continue;
             }
             auto_ptr<const Image> src( _srcClip->fetchImagePlane( time, planes[layer].c_str() ) );
@@ -514,8 +518,7 @@ LayerContactSheetPlugin::render(const OFX::RenderArguments &args)
 #             ifndef NDEBUG
                 checkBadRenderScaleOrField(src, args);
 #             endif
-                ContactSheet::checkImageFormat(*this, *src);
-                ContactSheet::drawPlacedImage(src.get(), dst.get(), *placement, sheet.sf.format, args.renderWindow, args.renderScale);
+                ContactSheet::drawPieces(*this, *src, dst.get(), pieces, sheet.sf.format, args.renderWindow, args.renderScale);
             }
             continue;
         }

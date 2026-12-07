@@ -2515,6 +2515,24 @@ tests=(
     "LayerContactSheet Snake|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=0.3,0.3,0,0||--multiplane -i Source=solid:1,1,1,1 -i Source@BackMotionVector=solid:0.3,0.3,0,0 -i Source@ForwardMotionVector=solid:0.4,0.4,0,0 resolution=64,64 rowsColumns=2,2 autoDims=0 colOrder=2 --frames 0 --window 36,4,44,12"
     "LayerContactSheet defaults|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1 --frames 0 --window 100,100,108,108"
     "LayerContactSheet defaults second column|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=0,0,0,0||-i Source=solid:1,1,1,1 --frames 0 --window 1600,100,1608,108"
+    # Columns that the cells don't divide (#562), at render scales 1 and 0.5: 16 cells of 33 pixels
+    # ((520 - 0) / 16 rounded) in columns of 32.5, right to left. The only image is in the rightmost
+    # cell (x 495 to 528, clipped at 520), whose column starts at x = 487 (520 - 32.5, rounded down)
+    # and shows the end of the cell there: the right part of the image, which fills the cell width.
+    "ContactSheet wrapped column|net.sf.openfx.ContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1${cs_none1} resolution=520,32 rowsColumns=1,16 colOrder=1 --frames 0 --window 488,8,492,16"
+    "ContactSheet wrapped column scale 0.5|net.sf.openfx.ContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1${cs_none1} resolution=520,32 rowsColumns=1,16 colOrder=1 --frames 0 --scale 0.5 --window 244,4,246,8"
+    "LayerContactSheet wrapped column|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1 resolution=520,32 rowsColumns=1,16 autoDims=0 colOrder=1 --frames 0 --window 488,8,492,16"
+    "LayerContactSheet wrapped column scale 0.5|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1 resolution=520,32 rowsColumns=1,16 autoDims=0 colOrder=1 --frames 0 --scale 0.5 --window 244,4,246,8"
+    # Rows that the cells don't divide (#562): 16 rows of 33 pixels in rows of 32.5 from the bottom,
+    # from the top. The image, which fills the cell height, is in the top cell (y 495 to 528, clipped
+    # at 520), whose row starts at y = 488 (15 * 32.5, rounded up) and shows the top of the image there.
+    "ContactSheet wrapped row|net.sf.openfx.ContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1${cs_none1} resolution=64,520 rowsColumns=16,1 rowOrder=0 --frames 0 --window 4,488,12,492"
+    "ContactSheet wrapped row scale 0.5|net.sf.openfx.ContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1${cs_none1} resolution=64,520 rowsColumns=16,1 rowOrder=0 --frames 0 --scale 0.5 --window 2,244,6,246"
+    "LayerContactSheet wrapped row scale 0.5|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1 resolution=64,520 rowsColumns=16,1 autoDims=0 --frames 0 --scale 0.5 --window 2,244,6,246"
+    # Center Rows in 4 rows of 33.5 pixels (cells of 34): the 2 images from the top are shifted down by
+    # one row, in rows 1 and 2 from the bottom; row 3 (from y = 101) shows the empty top cell.
+    "ContactSheet Center Rows, rows that don't divide|net.sf.openfx.ContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1 -i 1=solid:0.5,0.5,0.5,1${cs_none2} resolution=64,134 rowsColumns=4,1 rowOrder=0 centerRows=1 --frames 0 --window 4,99,12,100"
+    "ContactSheet Center Rows, rows that don't divide, empty row|net.sf.openfx.ContactSheetOFX|filter|float|mean=0,0,0,0||-i Source=solid:1,1,1,1 -i 1=solid:0.5,0.5,0.5,1${cs_none2} resolution=64,134 rowsColumns=4,1 rowOrder=0 centerRows=1 --frames 0 --window 4,101,12,102"
     "AppendClip dissolve 4 after|net.sf.openfx.AppendClip|general|*|identity+mean=0.5,0.5,0.5,1||-i 1=default -i 2=solid:0.5,0.5,0.5,1 crossDissolve=4 --frames 27"
     # OpenGL renders (hostDemo --gpu=opengl; skipped if hostDemo has no OpenGL context here): every
     # render must be done with OpenGL. Shadertoy's default shader mixes iChannel0 with a sine
