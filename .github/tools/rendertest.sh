@@ -1688,6 +1688,17 @@ tests=(
     "CImgBlur 4 small|net.sf.cimg.CImgBlur|filter|float|notidentity+mean=0.25,0.5,0.75,0.5||-m 4 -i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none size=0.5,0.5"
     "CImgBlur FIR tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=5,5 expandRoD=0 --frames 0 --window 100,100,300,250"
     "CImgBlur FIR tile derivatives|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=4,4 orderX=1 orderY=2 expandRoD=0 --frames 0 --window 100,100,300,250"
+    # Quality: with a Quality, Box, Triangle and Quadratic (filter=2, 3, 4) are blurred on the image reduced by
+    # an integer factor (5 at size 40, Quality 5; 6, even, at size 24, Quality 4), which reads two reduced pixels
+    # more than the kernel: a tile must match the full render, also near the edges of an expanded RoD, with the
+    # Nearest boundary, and at render scale 1/2
+    "CImgBlur Box Quality tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,40 filter=2 quality=5 expandRoD=0 --frames 0 --window 100,100,300,250"
+    "CImgBlur Triangle Quality tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,40 filter=3 quality=5 expandRoD=0 --frames 0 --window 100,100,300,250"
+    "CImgBlur Quadratic Quality tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,40 filter=4 quality=5 expandRoD=0 --frames 0 --window 100,100,300,250"
+    "CImgBlur Box Quality even tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=24,24 filter=2 quality=4 expandRoD=0 --frames 0 --window 100,100,300,250"
+    "CImgBlur Box Quality expandRoD tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,40 filter=2 quality=5 --frames 0 --window 0,0,200,150"
+    "CImgBlur Quadratic Quality Nearest tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,20 filter=4 quality=5 boundary=1 --frames 0 --window 0,0,200,150"
+    "CImgBlur Triangle Quality scale 0.5 tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,40 filter=3 quality=5 --scale 0.5 --frames 0 --window 0,0,150,120"
     "CImgLaplacian FIR impulse|net.sf.cimg.CImgLaplacian|filter|float|tol=1e-4+mean=0.11111,0.11111,0.11111,0||-i Source=file:impulse.pfm -i Mask=none uniform=0 size=0,1 --frames 0 --window 32,24,33,25"
     # below size 2/3, the FIR Gaussian does not blur: Laplacian 5 is 0 everywhere, while Laplacian 4 (IIR) is not
     "CImgLaplacian FIR small|net.sf.cimg.CImgLaplacian|filter|float|tol=1e-6+max=0,0,0,0||-i Source=file:impulse.pfm -i Mask=none size=0.5,0.5"

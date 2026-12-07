@@ -1539,6 +1539,22 @@ erodeBlurQualityFactor(double size,
 // (pixels), for the Quality: the continuous filter sampled at the pixels, as the tests/nuke reference does.
 // Box: the part of each pixel that is within size/2 of the centre. Triangle: 1 - |i|/size. Quadratic: the
 // quadratic B-spline of knot spacing size. The last two are normalized (a no-op for an integer size).
+// The radius of that kernel: 0 for a size of at most 1 (or NaN).
+inline int
+sampledKernelRadius(FilterEnum filter,
+                    double size)
+{
+    if ( !(size > 1.) ) { // also for NaN
+        return 0;
+    }
+    size = (std::min)(size, static_cast<double>(kFirGaussianMaxRadius) / 2);
+    if (filter == eFilterBox) {
+        return static_cast<int>( std::ceil( (size - 1.) / 2. ) );
+    }
+
+    return static_cast<int>( std::ceil( ( (filter == eFilterTriangle) ? 1. : 1.5 ) * size ) ) - 1;
+}
+
 inline std::vector<double>
 makeSampledKernel(FilterEnum filter,
                   double size)
@@ -1548,8 +1564,8 @@ makeSampledKernel(FilterEnum filter,
         return kernel;
     }
     size = (std::min)(size, static_cast<double>(kFirGaussianMaxRadius) / 2);
+    const int radius = sampledKernelRadius(filter, size);
     if (filter == eFilterBox) {
-        const int radius = static_cast<int>( std::ceil( (size - 1.) / 2. ) );
         kernel.resize(radius + 1);
         for (int i = 0; i <= radius; ++i) {
             const double covered = (std::min)(i + 0.5, size / 2.) - (std::max)(i - 0.5, -size / 2.);
@@ -1559,7 +1575,6 @@ makeSampledKernel(FilterEnum filter,
         return kernel;
     }
     const bool triangle = (filter == eFilterTriangle);
-    const int radius = static_cast<int>( std::ceil( (triangle ? 1. : 1.5) * size ) ) - 1;
     kernel.resize(radius + 1);
     double sum = 0.;
     for (int i = 0; i <= radius; ++i) {
@@ -2465,11 +2480,15 @@ public:
                 if ( (sx <= 1) && (sy <= 1) && (params.orderX == 0) && (params.orderY == 0) ) {
                     return false; // identity
                 }
-                int iter = ( params.filter == eFilterBox ? 1 :
-                             (params.filter == eFilterTriangle ? 2 : 3) );
-                int delta_pixX = iter * (int)std::ceil( (sx - 1) / 2 );
-                int delta_pixY = iter * (int)std::ceil( (sy - 1) / 2 );
-                cimgPadRect(*dstRoD, delta_pixX + (params.orderX > 0), delta_pixY + (params.orderY > 0), dstRoD);
+                if ( usesQuality(params) ) {
+                    cimgPadRect(*dstRoD, sampledBlurMargin(sx, params), sampledBlurMargin(sy, params), dstRoD);
+                } else {
+                    int iter = ( params.filter == eFilterBox ? 1 :
+                                 (params.filter == eFilterTriangle ? 2 : 3) );
+                    int delta_pixX = iter * (int)std::ceil( (sx - 1) / 2 );
+                    int delta_pixY = iter * (int)std::ceil( (sy - 1) / 2 );
+                    cimgPadRect(*dstRoD, delta_pixX + (params.orderX > 0), delta_pixY + (params.orderY > 0), dstRoD);
+                }
             } else {
                 assert(false);
             }
@@ -2548,6 +2567,8 @@ public:
             int delta_pixX = (std::max)( 3, (int)std::ceil(sx * 1.5) ) + reducedBlurMargin(sx, params);
             int delta_pixY = (std::max)( 3, (int)std::ceil(sy * 1.5) ) + reducedBlurMargin(sy, params);
             cimgPadRect(rect, delta_pixX + params.orderX, delta_pixY + params.orderY, roi);
+        } else if ( usesQuality(params) ) { // Box, Triangle or Quadratic with a Quality
+            cimgPadRect(rect, sampledBlurMargin(sx, params), sampledBlurMargin(sy, params), roi);
         } else if ( (params.filter == eFilterBox) || (params.filter == eFilterTriangle) || (params.filter == eFilterQuadratic) ) {
             int iter = ( params.filter == eFilterBox ? 1 :
                          (params.filter == eFilterTriangle ? 2 : 3) );
@@ -3084,6 +3105,22 @@ public:
                       sampledQualityFactor(params.filter, s, params.quality);
 
         return (f > 1) ? 2 * f + 1 : 0;
+    }
+
+    // Blur version 5: the margin, in pixels, that the Box, Triangle or Quadratic blur of size s with the
+    // Quality reads around a pixel (and spreads it, for Expand RoD): the radius of the sampled kernel of
+    // size s/f, in reduced pixels, plus the two reduced pixels of the reduction and of the enlargement
+    static int sampledBlurMargin(double s,
+                                 const CImgBlurParams& params)
+    {
+        if ( !(s > 1.) ) { // the identity (also for NaN)
+            return 0;
+        }
+        const int f = sampledQualityFactor(params.filter, s, params.quality);
+        const double margin = static_cast<double>(f) * ( sampledKernelRadius(params.filter, s / f) + 2 ) + 1.;
+
+        // clamped, so that an absurd size cannot overflow the int conversion
+        return static_cast<int>( (std::min)(margin, static_cast<double>(kFirGaussianMaxRadius)) );
     }
 
     // ErodeBlur version 5: the margin, in pixels, that the blur of size s with the Quality of params reads
