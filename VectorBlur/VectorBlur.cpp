@@ -1123,10 +1123,29 @@ growSide(int a,
     return (a <= f) ? (std::min)(f, b) : b;
 }
 
+// Scatter: the side *a (pixels) goes no further out than the format side f, nor than keep if keep is further
+// out (the Source side, where the Source shows through). side is -1 for x1 or y1, +1 for x2 or y2.
+static void
+clampSide(int* a,
+          int f,
+          int side,
+          int keep)
+{
+    if ( (*a <= kOfxFlagInfiniteMin) || (kOfxFlagInfiniteMax <= *a) ) {
+        return;
+    }
+    if (side < 0) {
+        *a = (std::max)( *a, (std::min)(f, keep) );
+    } else {
+        *a = (std::min)( *a, (std::max)(f, keep) );
+    }
+}
+
 // The output is where the Source is, grown by Add (by half its length times Scale on each side, moved along it
 // by Offset, unless the Source covers the format) and by Grow RoD: by ceil(half length + grow) pixels on each
 // side, moved by the rounded move (halves to even). A side of the Source at or inside the format stays within
-// it. Without a UV input and with Add at zero, it is the Source's.
+// it. Scatter's stays within the format, unless the mix or a mask lets the Source through. Without a UV input
+// and with Add at zero, it is the Source's.
 bool
 VectorBlurPlugin::getRoD(double time,
                          OfxRectD* rod) const
@@ -1161,6 +1180,15 @@ VectorBlurPlugin::getRoD(double time,
     dst.x2 = growSide(src.x2, format.x2, +1, shiftX, growX);
     dst.y1 = growSide(src.y1, format.y1, -1, shiftY, growY);
     dst.y2 = growSide(src.y2, format.y2, +1, shiftY, growY);
+    if ( (MethodEnum)_method->getValueAtTime(time) == eMethodScatter ) {
+        // Scatter: the output stays within the format, except where the Source shows through a mix or a mask
+        const bool masked = ( !_maskApply || _maskApply->getValueAtTime(time) ) && _maskClip && _maskClip->isConnected();
+        const bool blended = masked || (_mix->getValueAtTime(time) < 1.);
+        clampSide(&dst.x1, format.x1, -1, blended ? src.x1 : format.x1);
+        clampSide(&dst.x2, format.x2, +1, blended ? src.x2 : format.x2);
+        clampSide(&dst.y1, format.y1, -1, blended ? src.y1 : format.y1);
+        clampSide(&dst.y2, format.y2, +1, blended ? src.y2 : format.y2);
+    }
     // the sides that moved, in canonical coordinates
     if (dst.x1 != src.x1) {
         rod->x1 = dst.x1 * par;

@@ -185,6 +185,20 @@ def _uvblock_premult(x, y):
     return (u * a, v * a, b, a)
 
 
+# The alphas of "uvblock_premult_near", by (x + y) % 6: on both sides of
+# 0.01 and of 1, and between 0 and 0.01.
+_VB_ALPHAS_NEAR = (.005, .0099, .0101, .3, .999, 1.001)
+_VB_ALPHA_NEAR = "".join(
+    "fmod(x + y, 6) == %d ? %r : " % (_i, _a)
+    for _i, _a in enumerate(_VB_ALPHAS_NEAR[:-1])) + repr(_VB_ALPHAS_NEAR[-1])
+
+
+def _uvblock_premult_near(x, y):
+    a = _VB_ALPHAS_NEAR[(x + y) % 6]
+    u, v, b, _ = _uvblock(x, y)
+    return (u * a, v * a, b, a)
+
+
 def _hue_wheel(x, y, radius):
     dx, dy = x - 15.5, y - 15.5
     return (.5 + dx / radius,
@@ -413,6 +427,14 @@ IMAGES = {
                      _HASH[2] + _HASH[2][3:]), _VB_ALPHA),
         "py": _uvblock_premult,
     },
+    # The same with the alphas of _VB_ALPHAS_NEAR.
+    "uvblock_premult_near": {
+        "nuke": ("(" + _UVBLOCK + " ? 3 : 0) * (" + _VB_ALPHA_NEAR + ")",
+                 "(" + _UVBLOCK + " ? -2 : 0) * (" + _VB_ALPHA_NEAR + ")",
+                 "fmod(%d * x * x + %d * y + %d * x * y, %d) / %d" % (
+                     _HASH[2] + _HASH[2][3:]), _VB_ALPHA_NEAR),
+        "py": _uvblock_premult_near,
+    },
     # Black, defined in 8,8-24,24 only, inside a larger format: in OFX the
     # hostDemo PAL project (a "rod:" input), in the reference WIDTH x HEIGHT.
     # For the regions of definition of VectorBlur.
@@ -420,6 +442,18 @@ IMAGES = {
         "nuke": ("0", "0", "0", "1"),
         "ofx": "rod:%r,8,%r,24" % (8 * PAR, 24 * PAR),
         "box": (8, 8, 24, 24),
+    },
+    # "vb_box" with its left side on the left edge of the format, and beyond
+    # it (the reference repeats the edge there: black)
+    "vb_box_left": {
+        "nuke": ("0", "0", "0", "1"),
+        "ofx": "rod:0,8,%r,24" % (24 * PAR),
+        "box": (0, 8, 24, 24),
+    },
+    "vb_box_beyond": {
+        "nuke": ("0", "0", "0", "1"),
+        "ofx": "rod:%r,8,%r,24" % (-4 * PAR, 24 * PAR),
+        "box": (-4, 8, 24, 24),
     },
     # All hues around the centre, the saturation growing with the radius,
     # going outside [0, 1] in the corners; r + g + b = 1.5; opaque.
@@ -4020,6 +4054,25 @@ CASES += [
     case("VectorBlur uv = forward, alpha",
          ("VectorBlur", {"alpha": "rgba.alpha"}), (VECTORBLUR, {"alpha": 3}),
          nuke_post=_vb_forward("uvblock_premult"), **_VB_PREMULT),
+    # alphas on both sides of 0.01 and of 1 (the vectors divided by an alpha
+    # near 0.01 differ by up to 5e-4 in single and double precision)
+    case("VectorBlur uv = forward, alpha, near the thresholds",
+         ("VectorBlur", {"alpha": "rgba.alpha"}), (VECTORBLUR, {"alpha": 3}),
+         nuke_post=_vb_forward("uvblock_premult_near"),
+         **dict(_VB_PREMULT, nuke_inputs=["uvblock_premult_near"],
+                tolerance=1e-3,
+                clips={"Source": "uvblock_premult_near",
+                       "UV": "uvblock_premult_near"})),
+    # the mask and the mix; the channels (alpha not processed)
+    case("VectorBlur constant 3 1, masked, mix 0.5",
+         ("VectorBlur", dict(MASKED, uv="none", constant=[3, 1], mix=.5)),
+         (VECTORBLUR, {"uvConstant": [3, 1], "mix": .5}),
+         nuke_inputs=["hash", "mask"], clips={"Source": "hash",
+                                              "Mask": "mask"}),
+    case("VectorBlur constant 3 1, channels rgb",
+         ("VectorBlur", {"uv": "none", "constant": [3, 1], "channels": "rgb"}),
+         (VECTORBLUR, {"uvConstant": [3, 1], "NatronOfxParamProcessA": 0}),
+         input="Aa", channels="rgba"),
     # the region of definition: grown by the constant (half its length on
     # each side, moved by the offset) and by grow_bbox
     case("VectorBlur constant 3 1, RoD",
@@ -4035,6 +4088,36 @@ CASES += [
          (VECTORBLUR, {"growBbox": [3, 3]}),
          **dict(_VB_ROD, input=None, nuke_inputs=["vb_box"],
                 clips={"Source": "vb_box", "UV": "vb_box"})),
+    # a side on the edge of the format does not grow beyond it; a side beyond
+    # it grows (Gather), but Scatter stays within the format unless the mix
+    # lets the Source through
+    case("VectorBlur constant 3 1, Source on the left edge, RoD",
+         ("VectorBlur", {"uv": "none", "constant": [3, 1]}),
+         (VECTORBLUR, {"uvConstant": [3, 1]}),
+         **dict(_VB_ROD, input="vb_box_left")),
+    case("VectorBlur constant 3 1, Source beyond the left edge, RoD",
+         ("VectorBlur", {"uv": "none", "constant": [3, 1]}),
+         (VECTORBLUR, {"uvConstant": [3, 1]}),
+         **dict(_VB_ROD, input="vb_box_beyond")),
+    case("VectorBlur constant 3 1, grow_bbox 2.4, method forward, RoD",
+         ("VectorBlur", {"uv": "none", "constant": [3, 1], "grow_bbox": 2.4,
+                         "method": "forward"}),
+         (VECTORBLUR, {"uvConstant": [3, 1], "growBbox": [2.4, 2.4],
+                       "method": "Scatter"}), **_VB_ROD),
+    case("VectorBlur constant 3 1, grow_bbox 2.4, method forward, "
+         "Source beyond the left edge, RoD",
+         ("VectorBlur", {"uv": "none", "constant": [3, 1], "grow_bbox": 2.4,
+                         "method": "forward"}),
+         (VECTORBLUR, {"uvConstant": [3, 1], "growBbox": [2.4, 2.4],
+                       "method": "Scatter"}),
+         **dict(_VB_ROD, input="vb_box_beyond")),
+    case("VectorBlur constant 3 1, grow_bbox 2.4, method forward, mix 0.5, "
+         "Source beyond the left edge, RoD",
+         ("VectorBlur", {"uv": "none", "constant": [3, 1], "grow_bbox": 2.4,
+                         "method": "forward", "mix": .5}),
+         (VECTORBLUR, {"uvConstant": [3, 1], "growBbox": [2.4, 2.4],
+                       "method": "Scatter", "mix": .5}),
+         **dict(_VB_ROD, input="vb_box_beyond")),
     # a Source that is the format does not grow
     case("VectorBlur constant 3 1, grow_bbox 3, on the format, RoD",
          ("VectorBlur", {"uv": "none", "constant": [3, 1], "grow_bbox": 3}),
