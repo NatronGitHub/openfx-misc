@@ -3,9 +3,10 @@
 - A new node takes Premult and R, G, B, A from its first input, through the
   clip's instanceChanged that connectInput() sends as a user edit
   (https://github.com/NatronGitHub/openfx-misc/issues/462).
-- Parametric params, which hostDemo does not have: the R, G, B, A checkboxes
-  of ColorLookup and HueCorrect (issue 462), and the curves of ColorLookup,
-  HueCorrect and HueKeyer (https://github.com/NatronGitHub/openfx-misc/issues/317).
+- ColorLookup, HueCorrect and HueKeyer, which hostDemo cannot render (it has
+  no parametric params): the R, G, B, A checkboxes of ColorLookup and the R, G,
+  B checkboxes of HueCorrect (issue 462), and the curves of the three
+  (https://github.com/NatronGitHub/openfx-misc/issues/317).
 """
 
 from natronlib import (CHANNEL_PLUGINS, CONSTANT, PREMULT_PLUGINS, STATISTICS, TOLERANCE, check,
@@ -46,7 +47,8 @@ def channels_fresh(app, plugin_id, major):
     got = [process_param(node, c).get() for c in "RGBA"]
     expected = [False, False, False, True]
     if known and got == [True, True, True, True]:
-        raise ExpectedFailure("%s: R, G, B, A are %s after connecting an Alpha input" % (known, got))
+        raise ExpectedFailure("%s: R, G, B, A are %s after connecting an Alpha input"
+                              % (known, got))
     if known and got == expected:
         raise UnexpectedPass(known)
     check(got == expected,
@@ -54,39 +56,46 @@ def channels_fresh(app, plugin_id, major):
 
 
 def color_lookup_channels(app):
-    """ColorLookup with R only: G, B and A are the source's (#462).
+    """ColorLookup with one of R, G, B, A checked: only that channel changes (#462).
 
-    ColorLookup has no checkboxes of its own: it sets the channel-selector
-    property (desc.setChannelSelector(ePixelComponentRGBA), ColorLookup.cpp), and
-    Natron adds its own R, G, B, A checkboxes and copies the unchecked channels
-    from the source (Engine/Node.cpp). So this checks that declaration and
-    Natron's checkboxes. The master curve maps everything to 1 (alpha too: 1 is
-    the source's alpha).
+    hostDemo has no parametric params, so it cannot render ColorLookup. The
+    master curve maps everything to 0.5 (alpha too, with Master Curve on Alpha):
+    the checked channel is 0.5, the others are the source's.
     """
     require_plugins("net.sf.openfx.ColorLookupPlugin", CONSTANT, STATISTICS)
+    source = (0.2, 0.4, 0.6, 1.)
     node = create(app, "net.sf.openfx.ColorLookupPlugin", 2)
-    connect(node, constant(app, (0.2, 0.4, 0.6, 1.)))
-    set_curve(param(node, "lookupTable"), 0, [(0., 1.), (1., 1.)])
-    for c, on in zip("RGBA", (True, False, False, False)):
-        process_param(node, c).set(on)
-    check_rgba(rgba_mean(app, node), (1., 0.4, 0.6, 1.), "ColorLookup, R only")
+    connect(node, constant(app, source))
+    set_curve(param(node, "lookupTable"), 0, [(0., 0.5), (1., 0.5)])
+    param(node, "masterOnAlpha").set(True)
+    for i, channel in enumerate("RGBA"):
+        for c in "RGBA":
+            process_param(node, c).set(c == channel)
+        expected = tuple(0.5 if j == i else v for j, v in enumerate(source))
+        check_rgba(rgba_mean(app, node), expected, "ColorLookup, %s only" % channel)
 
 
 def hue_correct_channels(app):
-    """HueCorrect with R only: G and B are the source's, with a saturation curve at 0 (#462).
+    """HueCorrect with one of R, G, B checked: only that channel changes (#462).
 
-    As ColorLookup (color_lookup_channels), HueCorrect sets the channel-selector
-    property (ePixelComponentRGB, HueCorrect.cpp), and the checkboxes are Natron's.
+    hostDemo cannot render HueCorrect either. A saturation curve at 0 gives a
+    grey; with one channel checked, that channel is the grey's and the others
+    are the source's. HueCorrect never changes alpha, so it has no A checkbox.
     """
     require_plugins("net.sf.openfx.HueCorrect", CONSTANT, STATISTICS)
+    source = (0.1, 0.5, 0.9, 1.)
     node = create(app, "net.sf.openfx.HueCorrect", 2)
-    connect(node, constant(app, (0.2, 0.4, 0.6, 1.)))
+    connect(node, constant(app, source))
     set_curve(param(node, "hue"), HUE_CORRECT_SAT, [(0., 0.), (6., 0.)])
-    for c, on in zip("RGB", (True, False, False)):
-        process_param(node, c).set(on)
-    r, g, b, a = rgba_mean(app, node)
-    check(abs(r - 0.2) > 0.01, "HueCorrect, R only: R is unchanged (%.6g)" % r)
-    check_rgba((g, b, a), (0.4, 0.6, 1.), "HueCorrect, R only: G, B, A")
+    grey = rgba_mean(app, node)
+    for i, channel in enumerate("RGB"):
+        check(abs(grey[i] - source[i]) > 0.01,
+              "HueCorrect sat 0 left %s unchanged (%.6g)" % (channel, grey[i]))
+    for i, channel in enumerate("RGB"):
+        for c in "RGB":
+            process_param(node, c).set(c == channel)
+        expected = tuple(grey[i] if j == i else v for j, v in enumerate(source))
+        check_rgba(rgba_mean(app, node), expected, "HueCorrect, %s only" % channel)
 
 
 # case name -> (function, extra arguments after app)
