@@ -1741,45 +1741,75 @@ erodeBlurAxis(cimg_library::CImg<cimgpix_t>& img,
     const std::ptrdiff_t kOut1 = clampLow( static_cast<std::ptrdiff_t>( std::floor( position(n - 1) ) ) + 1 );
     const std::ptrdiff_t kNeed0 = clampLow(kOut0 - radius);
     const std::ptrdiff_t kNeed1 = clampLow(kOut1 + radius);
-    // the reduced lines are short: this path runs without OpenMP (the f = 1 path, firGaussian(), uses it)
-    std::vector<double> low(kNeed1 - kNeed0 + 1);
-    std::vector<double> blurred(kOut1 - kOut0 + 1);
-    std::vector<double> line(n);
+    // the lines are processed in parallel (OpenMP, if enabled), by blocks, as in firGaussian(): with a Quality,
+    // Blur's Box, Triangle and Quadratic also take this path at f = 1, on full-resolution lines. Each thread has
+    // its own buffers, allocated here: an exception must not leave the parallel region.
+#if defined(_OPENMP) && defined(cimg_use_openmp)
+    const int nThreads = (std::max)(1, omp_get_max_threads());
+#else
+    const int nThreads = 1;
+#endif
+    struct Buffers
+    {
+        std::vector<double> low, blurred, line;
+    };
+    std::vector<Buffers> buffers;
+    try {
+        buffers.assign( nThreads, Buffers{std::vector<double>(kNeed1 - kNeed0 + 1), std::vector<double>(kOut1 - kOut0 + 1),
+                                          std::vector<double>(n)} );
+    } catch (const std::bad_alloc&) {
+        throw OFX::Exception::Suite(kOfxStatErrMemory);
+    }
     const std::ptrdiff_t block = 256; // lines between two calls to aborted()
-    for (std::ptrdiff_t l = 0; l < nLines; ++l) {
-        if ( (l % block == 0) && aborted() ) {
+    for (std::ptrdiff_t l0 = 0; l0 < nLines; l0 += block) {
+        if ( aborted() ) {
             return false;
         }
-        cimgpix_t* const p = imageLines.start(l);
-        for (std::ptrdiff_t i = 0; i < n; ++i) {
-            line[i] = p[i * stride];
-        }
-        for (std::ptrdiff_t k = kNeed0; k <= kNeed1; ++k) {
-            double sum = 0.;
-            for (int j = 0; j < f; ++j) {
-                const std::ptrdiff_t i = k * f + j - origin;
-                if (neumann) {
-                    sum += line[(std::min)( (std::max)(i, iMin), iMax )];
-                } else if (i >= iMin && i <= iMax) {
-                    sum += line[i];
+        const std::ptrdiff_t l1 = (std::min)(l0 + block, nLines);
+        cimg_pragma_openmp(parallel num_threads(nThreads))
+        {
+#if defined(_OPENMP) && defined(cimg_use_openmp)
+            Buffers& b = buffers[omp_get_thread_num()];
+#else
+            Buffers& b = buffers[0];
+#endif
+            std::vector<double>& low = b.low;
+            std::vector<double>& blurred = b.blurred;
+            std::vector<double>& line = b.line;
+            cimg_pragma_openmp(for)
+            for (std::ptrdiff_t l = l0; l < l1; ++l) {
+                cimgpix_t* const p = imageLines.start(l);
+                for (std::ptrdiff_t i = 0; i < n; ++i) {
+                    line[i] = p[i * stride];
+                }
+                for (std::ptrdiff_t k = kNeed0; k <= kNeed1; ++k) {
+                    double sum = 0.;
+                    for (int j = 0; j < f; ++j) {
+                        const std::ptrdiff_t i = k * f + j - origin;
+                        if (neumann) {
+                            sum += line[(std::min)( (std::max)(i, iMin), iMax )];
+                        } else if (i >= iMin && i <= iMax) {
+                            sum += line[i];
+                        }
+                    }
+                    low[k - kNeed0] = sum / f;
+                }
+                for (std::ptrdiff_t k = kOut0; k <= kOut1; ++k) {
+                    double v = kernel[0] * low[k - kNeed0];
+                    for (int t = 1; t <= radius; ++t) {
+                        v += kernel[t] * (low[clampLow(k - t) - kNeed0] + low[clampLow(k + t) - kNeed0]);
+                    }
+                    blurred[k - kOut0] = v;
+                }
+                for (std::ptrdiff_t i = 0; i < n; ++i) {
+                    const double u = position(i);
+                    const double k = std::floor(u);
+                    const double frac = u - k;
+                    const std::ptrdiff_t k0 = clampLow( static_cast<std::ptrdiff_t>(k) );
+                    const std::ptrdiff_t k1 = clampLow(static_cast<std::ptrdiff_t>(k) + 1);
+                    p[i * stride] = static_cast<cimgpix_t>( (1. - frac) * blurred[k0 - kOut0] + frac * blurred[k1 - kOut0] );
                 }
             }
-            low[k - kNeed0] = sum / f;
-        }
-        for (std::ptrdiff_t k = kOut0; k <= kOut1; ++k) {
-            double v = kernel[0] * low[k - kNeed0];
-            for (int t = 1; t <= radius; ++t) {
-                v += kernel[t] * (low[clampLow(k - t) - kNeed0] + low[clampLow(k + t) - kNeed0]);
-            }
-            blurred[k - kOut0] = v;
-        }
-        for (std::ptrdiff_t i = 0; i < n; ++i) {
-            const double u = position(i);
-            const double k = std::floor(u);
-            const double frac = u - k;
-            const std::ptrdiff_t k0 = clampLow( static_cast<std::ptrdiff_t>(k) );
-            const std::ptrdiff_t k1 = clampLow(static_cast<std::ptrdiff_t>(k) + 1);
-            p[i * stride] = static_cast<cimgpix_t>( (1. - frac) * blurred[k0 - kOut0] + frac * blurred[k1 - kOut0] );
         }
     }
 
