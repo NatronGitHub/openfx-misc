@@ -152,8 +152,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // 1.1 and 2.1: new "Set to input format" button (appended), which copies the
 //      input format into the "from" points (issue #270); "Set to input rod" is unchanged.
 // 1.1 and 2.1: the Lanczos4, Lanczos6 and Sinc4 filters (appended options) and the
-//      Downscale Filtering choice (after Black Outside): Off (the supersampling), Exact and Feline (issue #270,
-//      SupportExt#280, SupportExt#332).
+//      Downscale Filtering choice (after Black Outside): Off (the supersampling), Exact, Feline and Rows
+//      (issue #270, SupportExt#280, SupportExt#332, SupportExt#349).
 //      Exact is the default in version 2 (a fix for aliasing: scaling down filters the image; it is exact for
 //      scales and for rotations with a uniform scale, and slightly soft for shears, anisotropic scales after a
 //      rotation and perspectives, which Feline filters along the directions they stretch and shrink the image,

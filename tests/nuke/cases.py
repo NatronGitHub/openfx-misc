@@ -4200,25 +4200,11 @@ CASES += [
 
 # ----------------------------------------------- Known divergences, by case
 # The differences the runs found, with the issue that records each one
-# (DOCUMENTED: differences that are intentional or come from OFX, e.g.
-# black outside the RoD where the reference repeats the edge pixels).
+# (DOCUMENTED: differences that are intentional, accepted, or come from
+# OFX, e.g. black outside the RoD where the reference repeats the edge
+# pixels).
 DOCUMENTED = 318
 KNOWN = {
-    270: [
-        # With Downscale Filtering Exact, cause not known: 0.0016 (four
-        # pins), 0.0013 and 0.0012 (2 and 3 pins, a similarity and an affine
-        # transform). Rows, which matches the reference's Transform on the
-        # rotation, skew, scale and filter cases above, is further off here
-        # (0.0025, 0.0022 and 0.0023): these cases keep Exact.
-        "CornerPin2D four pins", "CornerPin2D 2 pin(s) enabled",
-        "CornerPin2D 3 pin(s) enabled",
-        # With Rows: a perspective (Rows' known limit, see
-        # SupportExt/doc/filtering.md), 0.0025 (0.2 with Exact) for Card3D,
-        # 0.037 (0.059 with Exact) for the shrink on the hard-edged checker;
-        # and a Card3D skew with a rotation, cause not known, 0.0027 (0.0087
-        # with Exact)
-        "Card3D rotate y 20, z 30", "CornerPin2D shrink, checker",
-        "Card3D skew x 20, rotate z 30"],
     288: [
         # version 2 (obsolete): the Softness at the pixel corner nearest to the center (Radial) or without the
         # extra pixel (Rectangle), and Quadratic by default
@@ -4236,6 +4222,28 @@ KNOWN = {
         # is 0.37
         "Transform skewX 0.3, Feline", "Transform skewY 0.3, Feline",
         "Transform skewX 1, checker, Feline",
+        # Accepted differences (maintainer's decision on #270, 2026-12-07).
+        # CornerPin with two and three pins (a similarity and an affine
+        # transform), with Exact (the default): by 0.0013 and 0.0012 on the
+        # ramp (Rows: 0.0022 and 0.0023). Rows, which matches the
+        # reference's Transform on the rotation, skew, scale and filter cases
+        # above, does not help, so the difference is probably in the matrix
+        # CornerPin builds from the pins, not in the filter.
+        "CornerPin2D 2 pin(s) enabled", "CornerPin2D 3 pin(s) enabled",
+        # Perspectives: by 0.0016 with Exact (the default, kept; 0.0025 with
+        # Rows) for CornerPin with four pins on the ramp, 0.037 with Rows
+        # (0.059 with Exact) for the CornerPin shrink on the hard-edged
+        # checker, 0.0025 with Rows (0.2 with Exact) for the Card3D rotation
+        # out of the image plane. There, the measured width of the
+        # reference's filter across the rows differs from Rows' by a few
+        # percent, by no rule found (SupportExt/doc/filtering.md, "What
+        # still differs").
+        "CornerPin2D four pins", "CornerPin2D shrink, checker",
+        "Card3D rotate y 20, z 30",
+        # A Card3D skew with a rotation about z (affine), by 0.0027 with
+        # Rows (0.0087 with Exact), probably comes from the matrix Card3D
+        # builds, as for CornerPin.
+        "Card3D skew x 20, rotate z 30",
         # Process A is off by default on Add, Multiply and Gamma, which
         # leave alpha unchanged (their descriptions say how to process it);
         # the reference processes all channels by default (#271)
@@ -4299,7 +4307,6 @@ for _known, _names in KNOWN.items():
 # The short titles of the issues of known differences (xfail reasons).
 ISSUES = {
     266: 'ZDefocus semantics',
-    270: 'Transform family: missing sharpening filters, no prefilte...',
     272: 'ColorCorrect, ColorMatrix, Saturation, HSVTool: Clamp Bla...',
     273: 'TimeBlur and motion blur: shutter limited to 0-2 frames;...',
     274: 'DirBlur, EdgeExtend, ChromaKeyer, SmoothPatchBased: say w...',
@@ -4335,7 +4342,7 @@ ISSUES = {
     311: 'Anaglyph, MixViews, SideBySide, JoinViews: limited to the...',
     316: 'ConvolveCImg: per-channel kernels by default',
     317: 'Compatibility tests that cannot be automated yet',
-    318: 'Documented differences (intentional, or from OFX)',
+    318: 'Documented differences (intentional, from OFX, or accepted)',
     319: 'AppendClip: first output frame, fade curve, cross-dissolve',
     320: 'TimeDissolve: the dissolve starts before the In frame',
 }
