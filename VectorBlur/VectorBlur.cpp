@@ -25,6 +25,7 @@
 #include <cfloat> // DBL_MAX
 #include <algorithm>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -186,6 +187,9 @@ enum BlurTypeEnum
 static bool gIsMultiPlaneV1;
 static bool gIsMultiPlaneV2;
 
+// the longest segment, in pixels (for an infinite Source RoD)
+constexpr double kMaxReachPixels = 1e5;
+
 // one weighted pixel of the blur of a vector, relative to the pixel of the vector
 struct VectorTap
 {
@@ -263,7 +267,16 @@ struct VectorBlurSettings
             }
             const bool firstWhole = !scatter && ( (kLast - kFirst == 1) ||
                                                   ( (kLast - kFirst == 2) && (coverOf(kFirst) > coverOf(kLast)) ) );
-            for (int k = k0; k <= k1 && !point; ++k) {
+            if (point) {
+                // a gaussian of no width: the pixel at the middle of the segment
+                const int k = (int)std::floor(c + 0.5);
+                const int j = (int)std::floor(slope * k + 0.5);
+                const VectorTap t = { alongX ? k : j, alongX ? j : k, 1. };
+                out.push_back(t);
+
+                return;
+            }
+            for (int k = k0; k <= k1; ++k) {
                 const double cover = (firstWhole && k == kFirst) ? 1. : coverOf(k);
                 if ( !(cover > 0.) ) {
                     continue;
@@ -355,6 +368,7 @@ protected:
     OfxRectI _srcRod; // the region of definition of the Source, in pixels (the image may be a part of it)
     OfxRectI _mirror; // the Source and the format: Gather mirrors the picture beyond
     OfxRectI _dstRod; // the region of definition of the output, in pixels: Lock Border locks its border
+    int _reachDown, _reachUp; // Scatter: the segments of the Source go from y + _reachDown to y + _reachUp at most
 
 public:
     VectorBlurProcessorBase(ImageEffect &instance)
@@ -364,6 +378,8 @@ public:
         , _doMasking(false)
         , _mix(1.)
         , _maskInvert(false)
+        , _reachDown(0)
+        , _reachUp(0)
     {
         _srcRod.x1 = _srcRod.y1 = _srcRod.x2 = _srcRod.y2 = 0;
         _mirror = _srcRod;
@@ -413,6 +429,31 @@ public:
     }
 
 protected:
+    // Scatter: how far up and down the segments of the Source go, so that each band of rows (one per thread)
+    // only reads the rows of the Source that may reach it
+    void preProcess() OVERRIDE FINAL
+    {
+        _reachDown = _reachUp = 0;
+        if (!_s.scatter || !_srcImg) {
+            return;
+        }
+        const OfxRectI& b = _srcImg->getBounds();
+        const double t0 = _s.start();
+        const double t1 = t0 + 1.;
+        double lo = 0., hi = 0.;
+        for (int y = b.y1; y < b.y2; ++y) {
+            for (int x = b.x1; x < b.x2; ++x) {
+                double u, v;
+                vector(x, y, &u, &v);
+                lo = (std::min)( lo, (std::min)(t0 * v, t1 * v) );
+                hi = (std::max)( hi, (std::max)(t0 * v, t1 * v) );
+            }
+        }
+        // one pixel more: the other axis is shared between two pixels
+        _reachDown = (int)std::floor( (std::max)(lo, (double)-_s.reach) ) - 2;
+        _reachUp = (int)std::ceil( (std::min)(hi, (double)_s.reach) ) + 2;
+    }
+
     // the vector of a pixel, in pixels of the image being rendered
     void vector(int x,
                 int y,
@@ -563,7 +604,9 @@ private:
         std::vector<VectorTap> taps;
         const double t0 = _s.start();
         const double t1 = t0 + 1.;
-        for (int y = bounds.y1; y < bounds.y2; y++) {
+        const int yStart = (std::max)(bounds.y1, procWindow.y1 - _reachUp);
+        const int yEnd = (std::min)(bounds.y2, procWindow.y2 - _reachDown);
+        for (int y = yStart; y < yEnd; y++) {
             if ( _effect.abort() ) {
                 return;
             }
@@ -734,27 +777,6 @@ private:
     BooleanParam* _maskInvert;
 };
 
-// the images of the UV input, deleted at the end of the render
-class VectorImages
-{
-    std::vector<Image*> _images;
-
-public:
-    VectorImages() {}
-
-    ~VectorImages()
-    {
-        for (std::size_t i = 0; i < _images.size(); ++i) {
-            delete _images[i];
-        }
-    }
-
-    void append(Image* img) { _images.push_back(img); }
-
-    VectorImages(const VectorImages&) = delete;
-    VectorImages& operator=(const VectorImages&) = delete;
-};
-
 ////////////////////////////////////////////////////////////////////////////////
 /** @brief render for the filter */
 
@@ -792,7 +814,7 @@ VectorBlurPlugin::setupAndProcess(VectorBlurProcessorBase &processor,
     }
 
     // the two channels of the vectors, and the alpha they are premultiplied by (none without a UV input)
-    VectorImages images;
+    std::vector<std::unique_ptr<Image> > images; // deleted at the end of the render
     VectorChannel channels[3];
     channels[2].constant = 1.;
     ChoiceParam* const params[3] = {_channelU, _channelV, _alpha};
@@ -827,7 +849,7 @@ VectorBlurPlugin::setupAndProcess(VectorBlurProcessorBase &processor,
 #endif
                     if (img) {
                         fetched[plane.getPlaneID()] = img;
-                        images.append(img);
+                        images.emplace_back(img);
                     }
                 }
                 channels[i].constant = 0.;
@@ -841,14 +863,17 @@ VectorBlurPlugin::setupAndProcess(VectorBlurProcessorBase &processor,
         // R, G, B, A, 0, 1 of the UV input
         Image* img = uvConnected ? _uvClip->fetchImage(time) : 0;
         if (img) {
-            images.append(img);
+            images.emplace_back(img);
         }
         for (int i = 0; i < nChannels; ++i) {
             const int option = params[i]->getValueAtTime(time);
             channels[i].constant = (option == 5) ? 1. : 0.;
-            if ( img && (option < 4) && ( option < img->getPixelComponentCount() ) ) {
+            // the A of an Alpha image is its only component, which R, G and B are not
+            const int nComps = img ? img->getPixelComponentCount() : 0;
+            const int index = (nComps == 1) ? (option == 3 ? 0 : -1) : option;
+            if ( img && (0 <= index) && (index < 4) && (index < nComps) ) {
                 channels[i].img = img;
-                channels[i].index = option;
+                channels[i].index = index;
             }
         }
     }
@@ -894,8 +919,9 @@ VectorBlurPlugin::setupAndProcess(VectorBlurProcessorBase &processor,
     if ( src.get() ) {
         const OfxRectD srcRod = _srcClip->getRegionOfDefinition(time);
         Coords::toPixelEnclosing(srcRod, args.renderScale, par, &srcRodPixel);
-        // a segment longer than the picture adds nothing
-        s.reach = (std::max)(1, (srcRodPixel.x2 - srcRodPixel.x1) + (srcRodPixel.y2 - srcRodPixel.y1) + 2);
+        // a segment longer than the picture adds nothing (in double: an infinite RoD would overflow an int)
+        const double size = ( (double)srcRodPixel.x2 - srcRodPixel.x1 ) + ( (double)srcRodPixel.y2 - srcRodPixel.y1 ) + 2.;
+        s.reach = (int)(std::min)(size, kMaxReachPixels);
         OfxRectI formatPixel;
         Coords::toPixelNearest(Coords::clipFormatCanonical(_srcClip, *this), args.renderScale, par, &formatPixel);
         Coords::rectBoundingBox(srcRodPixel, formatPixel, &mirror);
