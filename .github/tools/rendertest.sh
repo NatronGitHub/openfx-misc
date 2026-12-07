@@ -2290,6 +2290,20 @@ tests=(
     # vramp(center + (p - center) * 32 / k) over k = 1..32 is 0.578 (the old code gave 0.907)
     "GodRays scale 0 Y|net.sf.openfx.GodRays|filter|float|mean=0.578,0.578,0.578,1||-i Source=file:vramp.pfm center=200,150 scale=5,0 --window 280,200,312,232"
     "GodRays scale 0 uniform|net.sf.openfx.GodRays|filter|float|mean=0.578,0.578,0.578,1||-i Source=file:vramp.pfm center=200,150 uniform=1 scale=0,5 --window 280,200,312,232"
+    # Smear: tiles of each type (Linear near the edge, which it repeats; Radial in the corner, black
+    # outside; Zoom with a holdout); on a white solid, Pixel Offset 1 makes the first of the 5 samples of
+    # each pixel black: 0.8, alpha kept (A is off by default); with Mix 0.5 or a mask of 0.5, 0.9. The
+    # centre and the target are the centre and 3/4 of the width of the project without normalised defaults.
+    "Smear defaults tile|net.sf.openfx.Smear|filter|*|nonconst+tile||-i Source=checker:4 --frames 0 --window 300,200,420,300"
+    "Smear Linear edge tile|net.sf.openfx.Smear|filter|float|nonconst+tile||-i Source=checker:4 type=Linear length=20 angle=30 pixelAspect=0.5 --frames 0 --window 0,0,100,80"
+    "Smear Linear target tile|net.sf.openfx.Smear|filter|float|nonconst+tile||-i Source=checker:4 type=Linear useTarget=1 center=100,100 target=300,500 length=12 samples=2 --frames 0 --window 200,200,300,280"
+    "Smear Radial corner tile|net.sf.openfx.Smear|filter|float|nonconst+tile||-i Source=checker:4 type=Radial length=10 quality=2 --frames 0 --window 600,450,720,576"
+    "Smear Zoom holdout tile|net.sf.openfx.Smear|filter|float|nonconst+tile||-i Source=checker:4 holdout=R length=30 --frames 0 --window 340,260,420,320"
+    "Smear pixel offset|net.sf.openfx.Smear|filter|*|mean=0.8,0.8,0.8,1||-i Source=solid:1,1,1,1 pixelOffset=1 --frames 0"
+    "Smear pixel offset mix 0.5|net.sf.openfx.Smear|filter|float|mean=0.9,0.9,0.9,1||-i Source=solid:1,1,1,1 pixelOffset=1 mix=0.5 --frames 0"
+    "Smear pixel offset mask 0.5|net.sf.openfx.Smear|general|float|mean=0.9,0.9,0.9,1||-i Source=solid:1,1,1,1 -i Mask=solid:0.5,0.5,0.5,0.5 pixelOffset=1 --frames 0"
+    "Smear mix 0|net.sf.openfx.Smear|filter|float|identity||-i Source=checker:4 mix=0 --frames 0"
+    "Smear center, no normalised defaults|net.sf.openfx.Smear|filter|float|value:center=384,288+value:target=576,288||-i Source=checker:32 --frames 0 --no-normalised-defaults"
     # SupportExt#185: with Mix < 1 and no mask, the RoD of TransformMasked and CornerPinMasked was the
     # transformed one, without the source, which the output blends with, and the RoI did not fetch
     # the source under the output. Translated by 200 (187.5 pixels at the PAR 768/720), the output is

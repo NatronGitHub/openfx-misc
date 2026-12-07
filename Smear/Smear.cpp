@@ -44,7 +44,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Smear the image along a direction (Linear), away from a centre (Zoom) or around a centre (Radial).\n" \
     "Each pixel of the output is the plain mean of samples of the Source, each taken at the nearest pixel: " \
     "the samples start at the pixel and go one way only (against the direction for Linear, towards the centre " \
-    "for Zoom, without going past it, counter-clockwise around the centre for Radial)."
+    "for Zoom, without going past it, counter-clockwise around the centre for Radial).\n" \
+    "Outside of the Source, Linear repeats the pixels of its edge, and Zoom and Radial read black.\n" \
+    "By default the smear is applied to R, G and B; alpha is kept."
 
 #define kPluginIdentifier "net.sf.openfx.Smear"
 // history:
@@ -72,9 +74,28 @@ enum TypeEnum
     eTypeLinear,
 };
 
+#define kParamHoldout "holdout"
+#define kParamHoldoutLabel "Holdout"
+#define kParamHoldoutHint "Zoom: the samples that fall on a pixel where this channel of the Source is not zero are " \
+    "left out, and the smear goes on towards the centre to replace them, but not past the centre: the samples that " \
+    "are not replaced count as black."
+#define kParamHoldoutOptionNone "None", "No holdout.", "none"
+#define kParamHoldoutOptionR "R", "The red channel of the Source.", "r"
+#define kParamHoldoutOptionG "G", "The green channel of the Source.", "g"
+#define kParamHoldoutOptionB "B", "The blue channel of the Source.", "b"
+#define kParamHoldoutOptionA "A", "The alpha channel of the Source.", "a"
+enum HoldoutEnum
+{
+    eHoldoutNone = 0,
+    eHoldoutR,
+    eHoldoutG,
+    eHoldoutB,
+    eHoldoutA,
+};
+
 #define kParamCenter "center"
 #define kParamCenterLabel "Center"
-#define kParamCenterHint "Zoom, Radial: the centre of the smear."
+#define kParamCenterHint "Zoom, Radial: the centre of the smear. Linear with Use Target: the start of the direction."
 
 #define kParamLength "length"
 #define kParamLengthLabel "Length"
@@ -84,14 +105,35 @@ enum TypeEnum
 #define kParamAngleLabel "Angle"
 #define kParamAngleHint "Linear: the direction of the smear, in degrees (0: up, 90: right)."
 
+#define kParamTarget "target"
+#define kParamTargetLabel "Target"
+#define kParamTargetHint "Linear with Use Target: the smear goes in the direction from Center to Target."
+
+#define kParamUseTarget "useTarget"
+#define kParamUseTargetLabel "Use Target"
+#define kParamUseTargetHint "Linear: the direction of the smear goes from Center to Target, instead of Angle. " \
+    "Its length is still Length."
+
 #define kParamSamples "samples"
 #define kParamSamplesLabel "Samples"
-#define kParamSamplesHint "The number of samples per pixel of Length (per degree for Radial)."
+#define kParamSamplesHint "The number of samples per pixel of Length (per degree for Radial; far from the centre, " \
+    "Radial takes this many samples per pixel of arc)."
 
-#define kParamBlackOutside "blackOutside"
-#define kParamBlackOutsideLabel "Black Outside"
-#define kParamBlackOutsideHint "Outside of the Source the picture is black. If unchecked, the pixels of the edge of the " \
-    "Source are repeated."
+#define kParamPixelAspect "pixelAspect"
+#define kParamPixelAspectLabel "Pixel Aspect"
+#define kParamPixelAspectHint "The smear is done as if the pixels were this many times wider than high: lengths, " \
+    "angles and the circles of Radial are measured with this width. It does not depend on the pixel aspect ratio " \
+    "of the Source, which only places Center and Target."
+
+#define kParamQuality "quality"
+#define kParamQualityLabel "Quality"
+#define kParamQualityHint "The whole part of this value (at least 1) divides Length for Linear and Zoom, and the " \
+    "coordinates of Center for Zoom and Radial (the centre moves towards the origin)."
+
+#define kParamPixelOffset "pixelOffset"
+#define kParamPixelOffsetLabel "Pixel Offset"
+#define kParamPixelOffsetHint "Zoom: the first samples of each pixel, as many as the whole part of this value, count " \
+    "as black (the pixels closer to the centre than one step are kept)."
 
 #ifdef OFX_EXTENSIONS_NATRON
 #define kParamProcessR kNatronOfxParamProcessR
@@ -161,20 +203,31 @@ radialSamples(double theta,
     return n;
 }
 
+// the whole part of Quality, at least 1
+static double
+qualityDivisor(double quality)
+{
+    return (std::max)( 1., std::floor(quality) );
+}
+
 // the settings shared by all pixels
 struct SmearSettings
 {
     TypeEnum type;
-    float cx, cy; // Zoom, Radial: the centre, in pixels of the image being rendered
-    float dx, dy; // Linear: the direction (y up)
+    float cx, cy; // Zoom, Radial: the centre (divided by Quality), in pixels of the image being rendered
+    float rcx, rcy; // Zoom with a holdout: the centre, rounded to the nearest pixel
+    float dx, dy; // Linear: the step for one sample per pixel (y up; x divided by Pixel Aspect)
+    float pixelAspect;
     double theta; // Radial: the length, in degrees
     int nLinear; // Linear, Zoom: the number of samples
-    float length; // Zoom: the length, in pixels of the image being rendered
+    float length; // Zoom: the length (divided by Quality), in pixels of the image being rendered
     int samples; // per pixel, or per degree
-    bool blackOutside;
+    int skip; // Zoom: the number of first samples that count as black
+    HoldoutEnum holdout; // Zoom
 
     SmearSettings()
-        : type(eTypeZoom), cx(0.f), cy(0.f), dx(0.f), dy(1.f), theta(0.), nLinear(1), length(0.f), samples(1), blackOutside(false)
+        : type(eTypeZoom), cx(0.f), cy(0.f), rcx(0.f), rcy(0.f), dx(0.f), dy(1.f), pixelAspect(1.f), theta(0.)
+        , nLinear(1), length(0.f), samples(1), skip(0), holdout(eHoldoutNone)
     {
     }
 };
@@ -244,23 +297,42 @@ public:
     }
 
 private:
-    // add the Source at the pixel nearest to (px, py) (halves go to the even pixel, as rint() does);
-    // outside of the Source: black, or its nearest pixel
-    void addSample(float px,
-                   float py,
-                   double* acc) const
+    // the component of the holdout channel in the images, or -1 (none, or not in the images)
+    static int holdoutComponent(HoldoutEnum h)
+    {
+        if (h == eHoldoutNone) {
+            return -1;
+        }
+        if (nComponents == 1) {
+            return (h == eHoldoutA) ? 0 : -1;
+        }
+        const int c = (int)h - (int)eHoldoutR;
+
+        return (c < nComponents) ? c : -1;
+    }
+
+    // the Source pixel nearest to (px, py) (halves go to the even pixel, as rint() does). Outside of the
+    // Source: the nearest pixel of its edge for Linear, NULL (black) for Zoom and Radial.
+    const PIX* sourcePixel(float px,
+                           float py) const
     {
         int sx = (int)std::nearbyint(px);
         int sy = (int)std::nearbyint(py);
 
         if ( (sx < _srcRod.x1) || (_srcRod.x2 <= sx) || (sy < _srcRod.y1) || (_srcRod.y2 <= sy) ) {
-            if (_s.blackOutside) {
-                return;
+            if (_s.type != eTypeLinear) {
+                return NULL;
             }
             sx = (std::max)( _srcRod.x1, (std::min)(sx, _srcRod.x2 - 1) );
             sy = (std::max)( _srcRod.y1, (std::min)(sy, _srcRod.y2 - 1) );
         }
-        const PIX *p = (const PIX *)_srcImg->getPixelAddress(sx, sy);
+
+        return (const PIX *)_srcImg->getPixelAddress(sx, sy);
+    }
+
+    static void add(const PIX* p,
+                    double* acc)
+    {
         if (p) {
             for (int c = 0; c < nComponents; ++c) {
                 acc[c] += p[c];
@@ -268,57 +340,98 @@ private:
         }
     }
 
+    // Zoom: the samples go back towards the centre. With a holdout, the samples on held pixels are left out
+    // and the walk goes on, until it has the number of samples or goes past the centre (past it vertically,
+    // and past it or level with it horizontally).
+    int zoom(float fx,
+             float fy,
+             int holdout,
+             double* acc) const
+    {
+        const float vx = fx - _s.cx;
+        const float vy = fy - _s.cy;
+        const float vxs = vx * _s.pixelAspect;
+        const float len = (float)std::sqrt( (double)vxs * vxs + (double)vy * vy );
+
+        int n = _s.nLinear;
+        // not farther from the centre than the length, the samples stop before the centre (at the length
+        // exactly, that is length * samples of them, even where nLinear is one less); closer to the centre
+        // than one step, the pixel is kept
+        if (len <= _s.length) {
+            n = (std::min)( (int)std::floor(len * _s.samples), kMaxSamples );
+            if (n < 1) {
+                add(sourcePixel(fx, fy), acc);
+
+                return 1;
+            }
+        }
+        const float dx = vx / len;
+        const float dy = vy / len;
+        int taken = 0;
+        for (int k = 0; taken < n && k < kMaxSamples; ++k) {
+            if (k < _s.skip) {
+                ++taken; // black
+                continue;
+            }
+            const float t = k / (float)_s.samples;
+            const float px = fx - t * dx;
+            const float py = fy - t * dy;
+            if (holdout >= 0) {
+                const float sx = std::nearbyint(px);
+                const float sy = std::nearbyint(py);
+                if ( ( (sx - _s.rcx) * vx <= 0.f ) && ( (sy - _s.rcy) * vy < 0.f ) ) {
+                    break; // past the centre
+                }
+            }
+            const PIX* p = sourcePixel(px, py);
+            if ( (holdout >= 0) && p && (p[holdout] != 0) ) {
+                continue;
+            }
+            ++taken;
+            add(p, acc);
+        }
+
+        return n;
+    }
+
     // the sum of the samples of the pixel (x, y), and their number: a one-sided mean, that starts at the pixel.
     // The positions are computed in single precision.
     int smear(int x,
               int y,
+              int holdout,
               double* acc) const
     {
         const float fx = (float)x;
         const float fy = (float)y;
 
-        if (_s.type == eTypeRadial) {
-            const float vx = fx - _s.cx;
+        switch (_s.type) {
+        case eTypeZoom:
+
+            return zoom(fx, fy, holdout, acc);
+        case eTypeRadial: {
+            // the pixel, turned counter-clockwise (y up) around the centre, x times Pixel Aspect
+            const float vxs = (fx - _s.cx) * _s.pixelAspect;
             const float vy = fy - _s.cy;
             double delta;
-            const int n = radialSamples(_s.theta, _s.samples, std::sqrt( (double)vx * vx + (double)vy * vy ), &delta);
+            const int n = radialSamples(_s.theta, _s.samples, std::sqrt( (double)vxs * vxs + (double)vy * vy ), &delta);
             for (int k = 0; k < n; ++k) {
-                // the pixel, turned counter-clockwise (y up) around the centre by k * delta
                 const double a = k * delta * kDegToRad;
                 const float ca = (float)std::cos(a);
                 const float sa = (float)std::sin(a);
-                addSample(_s.cx + (ca * vx - sa * vy), _s.cy + (sa * vx + ca * vy), acc);
+                add(sourcePixel(_s.cx + (ca * vxs - sa * vy) / _s.pixelAspect, _s.cy + (sa * vxs + ca * vy)), acc);
             }
 
             return n;
         }
-        float dx = _s.dx;
-        float dy = _s.dy;
-        int n = _s.nLinear;
-        if (_s.type == eTypeZoom) {
-            // the samples go back towards the centre
-            const float vx = fx - _s.cx;
-            const float vy = fy - _s.cy;
-            const float len = std::sqrt(vx * vx + vy * vy);
-            if (len >= 1.f) {
-                dx = vx / len;
-                dy = vy / len;
-                // not farther from the centre than the length, the samples stop before the centre (at the
-                // length exactly, that is length * samples of them, even where nLinear is one less)
-                if (len <= _s.length) {
-                    n = (std::max)( 1, (std::min)( (int)std::floor(len * _s.samples), kMaxSamples ) );
-                }
-            } else {
-                dx = dy = 0.f;
-                n = 1;
-            }
+        case eTypeLinear:
+            break;
         }
-        for (int k = 0; k < n; ++k) {
+        for (int k = 0; k < _s.nLinear; ++k) {
             const float t = k / (float)_s.samples;
-            addSample(fx - t * dx, fy - t * dy, acc);
+            add(sourcePixel(fx - t * _s.dx, fy - t * _s.dy), acc);
         }
 
-        return n;
+        return _s.nLinear;
     }
 
     void multiThreadProcessImages(const OfxRectI& procWindow, const OfxPointD& rs) OVERRIDE FINAL
@@ -330,6 +443,7 @@ private:
         }
         const bool empty = !_srcImg || (bounds.x2 <= bounds.x1) || (bounds.y2 <= bounds.y1) ||
                            (_srcRod.x2 <= _srcRod.x1) || (_srcRod.y2 <= _srcRod.y1);
+        const int holdout = holdoutComponent(_s.holdout);
         float tmpPix[nComponents];
         double acc[nComponents];
         for (int y = procWindow.y1; y < procWindow.y2; y++) {
@@ -339,7 +453,7 @@ private:
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
             for (int x = procWindow.x1; x < procWindow.x2; x++, dstPix += nComponents) {
                 std::fill(acc, acc + nComponents, 0.);
-                const int n = empty ? 1 : smear(x, y, acc);
+                const int n = empty ? 1 : smear(x, y, holdout, acc);
                 for (int c = 0; c < nComponents; ++c) {
                     tmpPix[c] = (float)(acc[c] / n);
                 }
@@ -376,25 +490,33 @@ public:
         assert(_srcClip);
         _maskClip = fetchClip("Mask");
         assert(!_maskClip || !_maskClip->isConnected() || _maskClip->getPixelComponents() == ePixelComponentAlpha);
+        _type = fetchChoiceParam(kParamType);
         _processR = fetchBooleanParam(kParamProcessR);
         _processG = fetchBooleanParam(kParamProcessG);
         _processB = fetchBooleanParam(kParamProcessB);
         _processA = fetchBooleanParam(kParamProcessA);
         assert(_processR && _processG && _processB && _processA);
-        _type = fetchChoiceParam(kParamType);
+        _holdout = fetchChoiceParam(kParamHoldout);
         _center = fetchDouble2DParam(kParamCenter);
         _length = fetchDoubleParam(kParamLength);
         _angle = fetchDoubleParam(kParamAngle);
+        _target = fetchDouble2DParam(kParamTarget);
+        _useTarget = fetchBooleanParam(kParamUseTarget);
         _samples = fetchIntParam(kParamSamples);
-        _blackOutside = fetchBooleanParam(kParamBlackOutside);
-        assert(_type && _center && _length && _angle && _samples && _blackOutside);
+        _pixelAspect = fetchDoubleParam(kParamPixelAspect);
+        _quality = fetchDoubleParam(kParamQuality);
+        _pixelOffset = fetchDoubleParam(kParamPixelOffset);
+        assert(_type && _holdout && _center && _length && _angle && _target && _useTarget && _samples &&
+               _pixelAspect && _quality && _pixelOffset);
         _mix = fetchDoubleParam(kParamMix);
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
         assert(_mix && _maskInvert);
+
         updateEnabled();
-        // last: it sets a param value (see ofxsNormalisedDefaults.h)
+        // last: they set param values (see ofxsNormalisedDefaults.h)
         ofxsDenormaliseUntouchedDefault(*this, *_center, /*isPosition=*/true);
+        ofxsDenormaliseUntouchedDefault(*this, *_target, /*isPosition=*/true);
     }
 
 private:
@@ -413,17 +535,43 @@ private:
 
     void updateEnabled()
     {
-        const bool linear = (TypeEnum)_type->getValue() == eTypeLinear;
+        const TypeEnum type = (TypeEnum)_type->getValue();
+        const bool linear = type == eTypeLinear;
+        const bool useTarget = linear && _useTarget->getValue();
 
-        _center->setEnabled(!linear);
-        _angle->setEnabled(linear);
+        _holdout->setEnabled(type == eTypeZoom);
+        _center->setEnabled(!linear || useTarget);
+        _angle->setEnabled(linear && !useTarget);
+        _target->setEnabled(useTarget);
+        _useTarget->setEnabled(linear);
+        _pixelOffset->setEnabled(type == eTypeZoom);
+    }
+
+    // the Pixel Aspect param, positive
+    double pixelAspect(double time) const
+    {
+        return (std::max)( 1e-3, _pixelAspect->getValueAtTime(time) );
     }
 
     // Linear, Zoom: how far a sample may be from its pixel, in pixels of the image being rendered, plus one
     static double reach(double length,
-                        const OfxPointD& renderScale)
+                        double renderScale)
     {
-        return std::ceil(length * renderScale.x) + 1.;
+        return std::ceil(length * renderScale) + 1.;
+    }
+
+    // Linear, Zoom: the reach of the samples, in canonical coordinates (*padX, *padY); with Pixel Aspect
+    // below 1, a step of the samples is up to 1 / Pixel Aspect pixels wide
+    void linearPad(double time,
+                   const OfxPointD& renderScale,
+                   double par,
+                   double* padX,
+                   double* padY) const
+    {
+        const double length = (std::max)( 0., _length->getValueAtTime(time) );
+
+        *padX = reach( length * (std::max)( 1., 1. / pixelAspect(time) ), renderScale.x ) / renderScale.x * par;
+        *padY = reach(length, renderScale.y) / renderScale.y;
     }
 
 private:
@@ -431,16 +579,21 @@ private:
     Clip *_dstClip;
     Clip *_srcClip;
     Clip *_maskClip;
+    ChoiceParam *_type;
     BooleanParam *_processR;
     BooleanParam *_processG;
     BooleanParam *_processB;
     BooleanParam *_processA;
-    ChoiceParam *_type;
+    ChoiceParam *_holdout;
     Double2DParam *_center;
     DoubleParam *_length;
     DoubleParam *_angle;
+    Double2DParam *_target;
+    BooleanParam *_useTarget;
     IntParam *_samples;
-    BooleanParam *_blackOutside;
+    DoubleParam *_pixelAspect;
+    DoubleParam *_quality;
+    DoubleParam *_pixelOffset;
     DoubleParam* _mix;
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
@@ -496,25 +649,54 @@ SmearPlugin::setupAndProcess(SmearProcessorBase &processor,
     }
 
     // lengths are in pixels of the full image: the horizontal render scale is used, and the pixel aspect ratio
-    // only places the centre (the smear is done on the pixels, as if they were square)
-    const double pixelAspect = Coords::parOrOne( ( _srcClip && _srcClip->isConnected() ) ? _srcClip->getPixelAspectRatio() : 1. );
+    // of the Source only places the centre and the target (the smear is done on the pixels, with Pixel Aspect)
+    const double par = Coords::parOrOne( ( _srcClip && _srcClip->isConnected() ) ? _srcClip->getPixelAspectRatio() : 1. );
     SmearSettings s;
     const double length = (std::max)( 0., _length->getValueAtTime(time) );
-    const double angle = _angle->getValueAtTime(time) * kDegToRad;
+    const double q = qualityDivisor( _quality->getValueAtTime(time) );
+    const double pa = pixelAspect(time);
     const OfxPointD center = _center->getValueAtTime(time);
+    const double cx = center.x * args.renderScale.x / par; // pixel (x, y) is sampled at (x, y)
+    const double cy = center.y * args.renderScale.y;
     s.type = (TypeEnum)_type->getValueAtTime(time);
     s.samples = (std::max)( 1, _samples->getValueAtTime(time) );
-    s.cx = (float)(center.x * args.renderScale.x / pixelAspect); // pixel (x, y) is sampled at (x, y)
-    s.cy = (float)(center.y * args.renderScale.y);
-    s.dx = (float)std::sin(angle); // 0: up, 90: right
-    s.dy = (float)std::cos(angle);
+    s.pixelAspect = (float)pa;
+    if (s.type == eTypeLinear) {
+        double dx, dy;
+        if ( _useTarget->getValueAtTime(time) ) {
+            const OfxPointD target = _target->getValueAtTime(time);
+            dx = target.x * args.renderScale.x / par - cx;
+            dy = target.y * args.renderScale.y - cy;
+            const double d = std::sqrt(dx * dx + dy * dy);
+            if (d > 0.) {
+                dx /= d;
+                dy /= d;
+            } else {
+                dx = dy = 0.; // no direction: each pixel is kept
+            }
+        } else {
+            const double angle = _angle->getValueAtTime(time) * kDegToRad;
+            dx = std::sin(angle); // 0: up, 90: right
+            dy = std::cos(angle);
+        }
+        s.dx = (float)(dx / pa);
+        s.dy = (float)dy;
+    } else {
+        s.cx = (float)(cx / q);
+        s.cy = (float)(cy / q);
+    }
+    if (s.type == eTypeZoom) {
+        s.rcx = std::floor(s.cx + 0.5f);
+        s.rcy = std::floor(s.cy + 0.5f);
+        s.skip = (int)(std::min)( (double)kMaxSamples, (std::max)( 0., std::floor( _pixelOffset->getValueAtTime(time) ) ) );
+        s.holdout = (HoldoutEnum)_holdout->getValueAtTime(time);
+    }
     s.theta = length; // an angle does not depend on the render scale
-    s.nLinear = linearSamples(length * args.renderScale.x, s.samples, s.type == eTypeZoom);
-    s.length = (float)(length * args.renderScale.x);
-    s.blackOutside = _blackOutside->getValueAtTime(time);
+    s.nLinear = linearSamples(length * args.renderScale.x / q, s.samples, s.type == eTypeZoom);
+    s.length = (float)(length * args.renderScale.x / q);
     OfxRectI srcRodPixel = {0, 0, 0, 0};
     if ( src.get() ) {
-        Coords::toPixelEnclosing(_srcClip->getRegionOfDefinition(time), args.renderScale, pixelAspect, &srcRodPixel);
+        Coords::toPixelEnclosing(_srcClip->getRegionOfDefinition(time), args.renderScale, par, &srcRodPixel);
     }
     processor.setProcess( _processR->getValueAtTime(time), _processG->getValueAtTime(time),
                           _processB->getValueAtTime(time), _processA->getValueAtTime(time) );
@@ -589,12 +771,16 @@ SmearPlugin::isIdentity(const IsIdentityArguments &args,
     const double length = _length->getValueAtTime(time);
     const bool processed = _processR->getValueAtTime(time) || _processG->getValueAtTime(time) ||
                            _processB->getValueAtTime(time) || _processA->getValueAtTime(time);
-    // Linear, Zoom: a single sample is the pixel itself
+    // Linear, Zoom: a single sample is the pixel itself (unless Zoom leaves it out)
     const TypeEnum type = (TypeEnum)_type->getValueAtTime(time);
-    const bool single = (type != eTypeRadial) &&
-                        (linearSamples(length * args.renderScale.x, (std::max)( 1, _samples->getValueAtTime(time) ), type == eTypeZoom) <= 1);
+    const bool zoomLeavesOut = (type == eTypeZoom) &&
+                               ( ( (HoldoutEnum)_holdout->getValueAtTime(time) != eHoldoutNone ) ||
+                                 (_pixelOffset->getValueAtTime(time) >= 1.) );
+    const bool single = (type != eTypeRadial) && !zoomLeavesOut &&
+                        (linearSamples(length * args.renderScale.x / qualityDivisor( _quality->getValueAtTime(time) ),
+                                       (std::max)( 1, _samples->getValueAtTime(time) ), type == eTypeZoom) <= 1);
 
-    if ( !processed || (length <= 0.) || single || (_mix->getValueAtTime(time) == 0.) ) {
+    if ( !processed || ( (length <= 0.) && !zoomLeavesOut ) || single || (_mix->getValueAtTime(time) == 0.) ) {
         identityClip = _srcClip;
 
         return true;
@@ -608,7 +794,8 @@ SmearPlugin::isIdentity(const IsIdentityArguments &args,
     return false;
 }
 
-// Linear, Zoom: a sample is at most Length pixels away from its pixel; Radial: anywhere on its circle
+// Linear, Zoom: a sample is at most Length pixels away from its pixel; Radial, and Zoom with a holdout:
+// anywhere in the Source
 void
 SmearPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
                                   RegionOfInterestSetter &rois)
@@ -623,11 +810,11 @@ SmearPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
         return;
     }
     OfxRectD roi = srcRod;
-    if ( (TypeEnum)_type->getValueAtTime(time) != eTypeRadial ) {
-        const double length = (std::max)( 0., _length->getValueAtTime(time) );
-        const double par = Coords::parOrOne( _srcClip->getPixelAspectRatio() );
-        const double padX = reach(length, args.renderScale) / args.renderScale.x * par;
-        const double padY = reach(length, args.renderScale) / args.renderScale.y;
+    const TypeEnum type = (TypeEnum)_type->getValueAtTime(time);
+    const bool holdout = (type == eTypeZoom) && ( (HoldoutEnum)_holdout->getValueAtTime(time) != eHoldoutNone );
+    if ( (type != eTypeRadial) && !holdout ) {
+        double padX, padY;
+        linearPad(time, args.renderScale, Coords::parOrOne( _srcClip->getPixelAspectRatio() ), &padX, &padY);
         roi = args.regionOfInterest;
         roi.x1 -= padX;
         roi.x2 += padX;
@@ -657,17 +844,21 @@ SmearPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
         return false; // the region of the Source
     }
     const double par = Coords::parOrOne( _srcClip->getPixelAspectRatio() );
-    double padX = reach(length, args.renderScale) / args.renderScale.x * par;
-    double padY = reach(length, args.renderScale) / args.renderScale.y;
+    double padX, padY;
+    linearPad(time, args.renderScale, par, &padX, &padY);
     rod = srcRod;
     if ( (TypeEnum)_type->getValueAtTime(time) == eTypeRadial ) {
         // the bounding box of the corners of the Source, turned by 0 to -Length degrees (in steps of 5 degrees
         // at most: the box of a turning corner bulges a little between two steps, hence the pixel around it).
-        // The picture turns on its pixels: x is divided by the pixel aspect ratio for the rotation.
-        const OfxPointD c = _center->getValueAtTime(time);
+        // The picture turns on its pixels, x times Pixel Aspect: x is multiplied by k for the rotation.
+        const double pa = pixelAspect(time);
+        const double k = pa / par;
+        const OfxPointD center = _center->getValueAtTime(time);
+        const double q = qualityDivisor( _quality->getValueAtTime(time) );
+        const OfxPointD c = {center.x / q, center.y / q};
         const double theta = (std::min)(length, 360.);
         const int steps = (int)std::ceil(theta / 5.);
-        const double xs[2] = {(srcRod.x1 - c.x) / par, (srcRod.x2 - c.x) / par};
+        const double xs[2] = {(srcRod.x1 - c.x) * k, (srcRod.x2 - c.x) * k};
         const double ys[2] = {srcRod.y1 - c.y, srcRod.y2 - c.y};
         double radius = 0.;
         for (int i = 1; i <= steps; ++i) {
@@ -675,7 +866,7 @@ SmearPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
             for (int j = 0; j < 4; ++j) {
                 const double vx = xs[j & 1];
                 const double vy = ys[j >> 1];
-                const double x = c.x + par * (std::cos(a) * vx - std::sin(a) * vy);
+                const double x = c.x + (std::cos(a) * vx - std::sin(a) * vy) / k;
                 const double y = c.y + std::sin(a) * vx + std::cos(a) * vy;
                 rod.x1 = (std::min)(rod.x1, x);
                 rod.x2 = (std::max)(rod.x2, x);
@@ -686,7 +877,7 @@ SmearPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
         }
         // the bulge of an arc of 5 degrees, plus one pixel
         const double bulge = radius * ( 1. - std::cos(2.5 * kDegToRad) );
-        padX = (bulge + 1. / args.renderScale.x) * par;
+        padX = bulge / k + par / args.renderScale.x;
         padY = bulge + 1. / args.renderScale.y;
     }
     rod.x1 -= padX;
@@ -701,7 +892,7 @@ void
 SmearPlugin::changedParam(const InstanceChangedArgs & /*args*/,
                           const std::string &paramName)
 {
-    if (paramName == kParamType) {
+    if ( (paramName == kParamType) || (paramName == kParamUseTarget) ) {
         updateEnabled();
     }
 }
@@ -736,6 +927,53 @@ SmearPluginFactory::describe(ImageEffectDescriptor &desc)
 #endif
 }
 
+static void
+defineXY(ImageEffectDescriptor &desc,
+         PageParamDescriptor *page,
+         const char* name,
+         const char* label,
+         const char* hint,
+         double defaultX,
+         double defaultY)
+{
+    Double2DParamDescriptor *param = desc.defineDouble2DParam(name);
+
+    param->setLabel(label);
+    param->setHint(hint);
+    param->setDoubleType(eDoubleTypeXYAbsolute);
+    ofxsSetDefaultCoordinateSystemNormalised(*param); // see ofxsNormalisedDefaults.h
+    param->setDefault(defaultX, defaultY);
+    param->setDisplayRange(-10000, -10000, 10000, 10000); // Resolve requires display range or values are clamped to (-1,1)
+    param->setIncrement(1.);
+    if (page) {
+        page->addChild(*param);
+    }
+}
+
+static void
+defineDouble(ImageEffectDescriptor &desc,
+             PageParamDescriptor *page,
+             const char* name,
+             const char* label,
+             const char* hint,
+             double defaultValue,
+             double min,
+             double max,
+             double displayMin,
+             double displayMax)
+{
+    DoubleParamDescriptor *param = desc.defineDoubleParam(name);
+
+    param->setLabel(label);
+    param->setHint(hint);
+    param->setDefault(defaultValue);
+    param->setRange(min, max);
+    param->setDisplayRange(displayMin, displayMax);
+    if (page) {
+        page->addChild(*param);
+    }
+}
+
 void
 SmearPluginFactory::describeInContext(ImageEffectDescriptor &desc,
                                       ContextEnum /*context*/)
@@ -767,25 +1005,6 @@ SmearPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     PageParamDescriptor *page = desc.definePageParam("Controls");
 
     {
-        const char* const names[4] = {kParamProcessR, kParamProcessG, kParamProcessB, kParamProcessA};
-        const char* const labels[4] = {kParamProcessRLabel, kParamProcessGLabel, kParamProcessBLabel, kParamProcessALabel};
-        const char* const hints[4] = {kParamProcessRHint, kParamProcessGHint, kParamProcessBHint, kParamProcessAHint};
-        for (int i = 0; i < 4; ++i) {
-            BooleanParamDescriptor* param = desc.defineBooleanParam(names[i]);
-            param->setLabel(labels[i]);
-            param->setHint(hints[i]);
-            param->setDefault(true);
-#ifdef OFX_EXTENSIONS_NUKE
-            if (i < 3) {
-                param->setLayoutHint(eLayoutHintNoNewLine, 1);
-            }
-#endif
-            if (page) {
-                page->addChild(*param);
-            }
-        }
-    }
-    {
         ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamType);
         param->setLabel(kParamTypeLabel);
         param->setHint(kParamTypeHint);
@@ -802,29 +1021,45 @@ SmearPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         }
     }
     {
-        Double2DParamDescriptor *param = desc.defineDouble2DParam(kParamCenter);
-        param->setLabel(kParamCenterLabel);
-        param->setHint(kParamCenterHint);
-        param->setDoubleType(eDoubleTypeXYAbsolute);
-        ofxsSetDefaultCoordinateSystemNormalised(*param); // see ofxsNormalisedDefaults.h
-        param->setDefault(0.5, 0.5);
-        param->setDisplayRange(-10000, -10000, 10000, 10000); // Resolve requires display range or values are clamped to (-1,1)
-        param->setIncrement(1.);
-        if (page) {
-            page->addChild(*param);
+        const char* const names[4] = {kParamProcessR, kParamProcessG, kParamProcessB, kParamProcessA};
+        const char* const labels[4] = {kParamProcessRLabel, kParamProcessGLabel, kParamProcessBLabel, kParamProcessALabel};
+        const char* const hints[4] = {kParamProcessRHint, kParamProcessGHint, kParamProcessBHint, kParamProcessAHint};
+        for (int i = 0; i < 4; ++i) {
+            BooleanParamDescriptor* param = desc.defineBooleanParam(names[i]);
+            param->setLabel(labels[i]);
+            param->setHint(hints[i]);
+            param->setDefault(i < 3); // R, G and B
+#ifdef OFX_EXTENSIONS_NUKE
+            if (i < 3) {
+                param->setLayoutHint(eLayoutHintNoNewLine, 1);
+            }
+#endif
+            if (page) {
+                page->addChild(*param);
+            }
         }
     }
     {
-        DoubleParamDescriptor *param = desc.defineDoubleParam(kParamLength);
-        param->setLabel(kParamLengthLabel);
-        param->setHint(kParamLengthHint);
-        param->setDefault(5.);
-        param->setRange(0., 1000.);
-        param->setDisplayRange(0., 100.);
+        ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamHoldout);
+        param->setLabel(kParamHoldoutLabel);
+        param->setHint(kParamHoldoutHint);
+        assert(param->getNOptions() == (int)eHoldoutNone);
+        param->appendOption(kParamHoldoutOptionNone);
+        assert(param->getNOptions() == (int)eHoldoutR);
+        param->appendOption(kParamHoldoutOptionR);
+        assert(param->getNOptions() == (int)eHoldoutG);
+        param->appendOption(kParamHoldoutOptionG);
+        assert(param->getNOptions() == (int)eHoldoutB);
+        param->appendOption(kParamHoldoutOptionB);
+        assert(param->getNOptions() == (int)eHoldoutA);
+        param->appendOption(kParamHoldoutOptionA);
+        param->setDefault( (int)eHoldoutNone );
         if (page) {
             page->addChild(*param);
         }
     }
+    defineXY(desc, page, kParamCenter, kParamCenterLabel, kParamCenterHint, 0.5, 0.5);
+    defineDouble(desc, page, kParamLength, kParamLengthLabel, kParamLengthHint, 5., 0., 1000., 0., 100.);
     {
         DoubleParamDescriptor *param = desc.defineDoubleParam(kParamAngle);
         param->setLabel(kParamAngleLabel);
@@ -832,6 +1067,16 @@ SmearPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setDoubleType(eDoubleTypeAngle);
         param->setDefault(45.);
         param->setDisplayRange(-180., 180.);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+    defineXY(desc, page, kParamTarget, kParamTargetLabel, kParamTargetHint, 0.75, 0.5);
+    {
+        BooleanParamDescriptor *param = desc.defineBooleanParam(kParamUseTarget);
+        param->setLabel(kParamUseTargetLabel);
+        param->setHint(kParamUseTargetHint);
+        param->setDefault(false);
         if (page) {
             page->addChild(*param);
         }
@@ -847,16 +1092,9 @@ SmearPluginFactory::describeInContext(ImageEffectDescriptor &desc,
             page->addChild(*param);
         }
     }
-    {
-        BooleanParamDescriptor *param = desc.defineBooleanParam(kParamBlackOutside);
-        param->setLabel(kParamBlackOutsideLabel);
-        param->setHint(kParamBlackOutsideHint);
-        param->setDefault(false);
-        param->setAnimates(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    defineDouble(desc, page, kParamPixelAspect, kParamPixelAspectLabel, kParamPixelAspectHint, 1., 0.01, 100., 0.5, 2.);
+    defineDouble(desc, page, kParamQuality, kParamQualityLabel, kParamQualityHint, 1., 1., 100., 1., 10.);
+    defineDouble(desc, page, kParamPixelOffset, kParamPixelOffsetLabel, kParamPixelOffsetHint, 0., 0., 1000., 0., 10.);
 
     ofxsMaskMixDescribeParams(desc, page);
 } // SmearPluginFactory::describeInContext

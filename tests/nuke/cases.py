@@ -687,6 +687,18 @@ IMAGES["mask_beyond"] = {
 }
 
 
+
+def _hash_holdout(x, y):
+    return _hash(x, y)[:3] + (1. if (x * y + x) % 5 == 0 else 0.,)
+
+
+# "hash" with an alpha of 0 or 1 (1 on one pixel in five or so, and on
+# whole columns): a holdout matte.
+IMAGES["hash_holdout"] = {
+    "nuke": IMAGES["hash"]["nuke"][:3] + ("fmod(x * y + x, 5) == 0 ? 1 : 0",),
+    "py": _hash_holdout,
+}
+
 # The inverse of the reference's sRGB and rec709 curves (Colorspace input
 # sRGB or rec709), in Python and as a Nuke expression of v.
 def _from_srgb(v):
@@ -3487,39 +3499,36 @@ CASES += [
 
 # Smear (#544): the mean of nearest-pixel samples, back along a direction
 # (Linear), towards the centre (Zoom) or around it (Radial, in degrees).
-# The reference's radial mode reads black outside of the picture, the two
-# others the nearest pixel.
+# Outside of the picture, Linear reads the nearest pixel and the two others
+# black. The reference's Linear outputs an alpha of its own (1 on
+# "hash_holdout", whose alpha is 0 or 1), so its cases compare RGB only.
 SMEAR = ofx_id("Smear")
 CASES += [
     case("DirBlur linear, length 5, angle 45",
          ("DirBlur", {"BlurType": "linear", "BlurLength": 5,
                       "BlurAngle": 45}),
-         (SMEAR, {"type": "Linear", "length": 5, "angle": 45,
-                  "blackOutside": 0}),
+         (SMEAR, {"type": "Linear", "length": 5, "angle": 45}),
          input="hash", channels="rgb", tolerance=1e-5),
     case("DirBlur linear, length 3.5, angle 0, samples 2",
          ("DirBlur", {"BlurType": "linear", "BlurLength": 3.5,
                       "BlurAngle": 0, "Samples": 2}),
-         (SMEAR, {"type": "Linear", "length": 3.5, "angle": 0, "samples": 2,
-                  "blackOutside": 0}),
+         (SMEAR, {"type": "Linear", "length": 3.5, "angle": 0, "samples": 2}),
          input="hash", channels="rgb", tolerance=1e-5),
     case("DirBlur linear, length 6, angle -110",
          ("DirBlur", {"BlurType": "linear", "BlurLength": 6,
                       "BlurAngle": -110}),
-         (SMEAR, {"type": "Linear", "length": 6, "angle": -110,
-                  "blackOutside": 0}),
+         (SMEAR, {"type": "Linear", "length": 6, "angle": -110}),
          input="ramp", channels="rgb", tolerance=1e-5),
     case("DirBlur zoom, length 6",
          ("DirBlur", {"BlurType": "zoom", "BlurLength": 6,
                       "BlurCenter": [10, 20]}),
-         (SMEAR, {"type": "Zoom", "length": 6, "center": [cx(10), 20],
-                  "blackOutside": 0}),
+         (SMEAR, {"type": "Zoom", "length": 6, "center": [cx(10), 20]}),
          input="hash", channels="rgb", tolerance=1e-5),
     case("DirBlur zoom, length 4, samples 3",
          ("DirBlur", {"BlurType": "zoom", "BlurLength": 4, "Samples": 3,
                       "BlurCenter": [16, 16]}),
          (SMEAR, {"type": "Zoom", "length": 4, "samples": 3,
-                  "center": [cx(16), 16], "blackOutside": 0}),
+                  "center": [cx(16), 16]}),
          input="ramp", channels="rgb", tolerance=1e-5),
     # Samples 3 and 5: one sample less than length * samples, but not at
     # the length exactly from the centre
@@ -3527,26 +3536,132 @@ CASES += [
          ("DirBlur", {"BlurType": "zoom", "BlurLength": 4, "Samples": 5,
                       "BlurCenter": [10, 20]}),
          (SMEAR, {"type": "Zoom", "length": 4, "samples": 5,
-                  "center": [cx(10), 20], "blackOutside": 0}),
+                  "center": [cx(10), 20]}),
          input="hash", channels="rgb", tolerance=1e-5),
     case("DirBlur zoom, length 3.5",
          ("DirBlur", {"BlurType": "zoom", "BlurLength": 3.5,
                       "BlurCenter": [16.5, 16.5]}),
          (SMEAR, {"type": "Zoom", "length": 3.5,
-                  "center": [cx(16.5), 16.5], "blackOutside": 0}),
+                  "center": [cx(16.5), 16.5]}),
          input="hash", channels="rgb", tolerance=1e-5),
     case("DirBlur radial, length 20",
          ("DirBlur", {"BlurType": "radial", "BlurLength": 20,
                       "BlurCenter": [10.5, 20.5]}),
-         (SMEAR, {"type": "Radial", "length": 20, "center": [cx(10.5), 20.5],
-                  "blackOutside": 1}),
+         (SMEAR, {"type": "Radial", "length": 20, "center": [cx(10.5), 20.5]}),
          input="hash", channels="rgb", tolerance=1e-5),
     case("DirBlur radial, length 8, samples 3",
          ("DirBlur", {"BlurType": "radial", "BlurLength": 8, "Samples": 3,
                       "BlurCenter": [16.5, 16.5]}),
          (SMEAR, {"type": "Radial", "length": 8, "samples": 3,
-                  "center": [cx(16.5), 16.5], "blackOutside": 1}),
+                  "center": [cx(16.5), 16.5]}),
          input="ramp", channels="rgb", tolerance=1e-5),
+]
+
+# The defaults: Zoom, Length 5, R, G and B smeared, alpha kept. The
+# reference's default centre is the fixed point (320, 240), ours the centre
+# of the project, (360, 288) in pixels: the reference gets ours.
+SMEAR_C = {"BlurCenter": [10, 20]}
+SMEAR_OFX_C = {"center": [cx(10), 20]}
+CASES += [
+    case("DirBlur defaults", ("DirBlur", {"BlurCenter": [360, 288]}),
+         (SMEAR, {}), input="hash_holdout", channels="rgba"),
+    case("DirBlur radial, defaults",
+         ("DirBlur", {"BlurType": "radial", "BlurCenter": [10.5, 20.5]}),
+         (SMEAR, {"type": "Radial", "center": [cx(10.5), 20.5]}),
+         input="hash_holdout", channels="rgba"),
+    # Zoom reads black below and left of the picture too
+    case("DirBlur zoom, centre bottom left",
+         ("DirBlur", {"BlurLength": 6, "BlurCenter": [-200, -100]}),
+         (SMEAR, {"length": 6, "center": [cx(-200), -100]}),
+         input="hash"),
+    case("DirBlur linear, defaults", ("DirBlur", {"BlurType": "linear"}),
+         (SMEAR, {"type": "Linear"}), input="hash_holdout"),
+    case("DirBlur zoom, BlurLayer rgba",
+         ("DirBlur", dict(SMEAR_C, BlurLayer="rgba", BlurLength=6)),
+         (SMEAR, dict(SMEAR_OFX_C, length=6, NatronOfxParamProcessA=1)),
+         input="hash_holdout", channels="rgba"),
+    # holdout (Zoom): the held samples are left out and the walk goes on,
+    # up to the centre (rounded to a pixel); the divisor stays the same
+    case("DirBlur zoom, holdout alpha",
+         ("DirBlur", dict(SMEAR_C, BlurLength=6, holdout="rgba.alpha")),
+         (SMEAR, dict(SMEAR_OFX_C, length=6, holdout="A")),
+         input="hash_holdout", channels="rgba"),
+    case("DirBlur zoom, holdout red, samples 3",
+         ("DirBlur", {"BlurLength": 6, "BlurCenter": [10.4, 19.7],
+                      "Samples": 3, "holdout": "rgba.red"}),
+         (SMEAR, {"length": 6, "center": [cx(10.4), 19.7], "samples": 3,
+                  "holdout": "R"}),
+         input="hash_holdout", channels="rgba"),
+    case("DirBlur zoom, holdout alpha, length 20",
+         ("DirBlur", {"BlurLength": 20, "BlurCenter": [12.6, 14.5],
+                      "holdout": "rgba.alpha"}),
+         (SMEAR, {"length": 20, "center": [cx(12.6), 14.5], "holdout": "A"}),
+         input="hash_holdout", channels="rgba"),
+    # target, UseTarget (Linear): the direction from the centre to the target
+    case("DirBlur linear, UseTarget",
+         ("DirBlur", {"BlurType": "linear", "UseTarget": True,
+                      "BlurCenter": [20, 10], "target": [3, 30]}),
+         (SMEAR, {"type": "Linear", "useTarget": 1, "center": [cx(20), 10],
+                  "target": [cx(3), 30]}),
+         input="hash"),
+    # PixelAspect: the smear is done with pixels this many times wider
+    case("DirBlur linear, UseTarget, PixelAspect 2",
+         ("DirBlur", {"BlurType": "linear", "UseTarget": True,
+                      "BlurCenter": [10, 20], "target": [25, 3],
+                      "PixelAspect": 2}),
+         (SMEAR, {"type": "Linear", "useTarget": 1, "center": [cx(10), 20],
+                  "target": [cx(25), 3], "pixelAspect": 2}),
+         input="hash"),
+    case("DirBlur linear, PixelAspect 0.5",
+         ("DirBlur", {"BlurType": "linear", "BlurAngle": 30,
+                      "PixelAspect": .5}),
+         (SMEAR, {"type": "Linear", "angle": 30, "pixelAspect": .5}),
+         input="hash"),
+    case("DirBlur zoom, PixelAspect 2",
+         ("DirBlur", dict(SMEAR_C, BlurLength=6, PixelAspect=2)),
+         (SMEAR, dict(SMEAR_OFX_C, length=6, pixelAspect=2)),
+         input="hash"),
+    case("DirBlur radial, length 20, PixelAspect 1.5",
+         ("DirBlur", {"BlurType": "radial", "BlurLength": 20,
+                      "BlurCenter": [10.5, 20.5], "PixelAspect": 1.5}),
+         (SMEAR, {"type": "Radial", "length": 20, "center": [cx(10.5), 20.5],
+                  "pixelAspect": 1.5}),
+         input="hash"),
+    # Quality: its whole part divides Length (Linear, Zoom) and the centre
+    # (Zoom, Radial)
+    case("DirBlur linear, Quality 2, samples 2",
+         ("DirBlur", {"BlurType": "linear", "BlurAngle": 30, "Quality": 2,
+                      "Samples": 2}),
+         (SMEAR, {"type": "Linear", "angle": 30, "quality": 2, "samples": 2}),
+         input="hash"),
+    case("DirBlur zoom, length 13, Quality 2.7",
+         ("DirBlur", dict(SMEAR_C, BlurLength=13, Quality=2.7)),
+         (SMEAR, dict(SMEAR_OFX_C, length=13, quality=2.7)),
+         input="hash"),
+    case("DirBlur radial, length 20, Quality 2",
+         ("DirBlur", {"BlurType": "radial", "BlurLength": 20,
+                      "BlurCenter": [21, 41], "Quality": 2}),
+         (SMEAR, {"type": "Radial", "length": 20, "center": [cx(21), 41],
+                  "quality": 2}),
+         input="hash"),
+    # pixeloffset (Zoom): the first samples count as black
+    case("DirBlur zoom, pixeloffset 1",
+         ("DirBlur", dict(SMEAR_C, BlurLength=6, pixeloffset=1)),
+         (SMEAR, dict(SMEAR_OFX_C, length=6, pixelOffset=1)),
+         input="hash"),
+    case("DirBlur zoom, pixeloffset 2.5, samples 2",
+         ("DirBlur", dict(SMEAR_C, BlurLength=6, pixeloffset=2.5,
+                          Samples=2)),
+         (SMEAR, dict(SMEAR_OFX_C, length=6, pixelOffset=2.5, samples=2)),
+         input="hash"),
+    # beyond a turn: the samples go on turning (differences of 0.005 where
+    # rounding to the nearest pixel is a tie)
+    case("DirBlur radial, length 400",
+         ("DirBlur", {"BlurType": "radial", "BlurLength": 400,
+                      "BlurCenter": [16.5, 16.5]}),
+         (SMEAR, {"type": "Radial", "length": 400,
+                  "center": [cx(16.5), 16.5]}),
+         input="hash", tolerance=1e-2),
 ]
 
 # ------------------------------------------------------------------ Time
