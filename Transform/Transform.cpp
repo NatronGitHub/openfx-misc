@@ -100,8 +100,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 // 1.1 (Transform, TransformMasked, DirBlur): the Lanczos4, Lanczos6 and Sinc4 filters (appended options) and the
-//      Downscale Filtering choice (after Black Outside): Off (the supersampling), Exact and Feline (issue #270,
-//      SupportExt#280, SupportExt#332).
+//      Downscale Filtering choice (after Black Outside): Off (the supersampling), Exact, Feline and Rows
+//      (issue #270, SupportExt#280, SupportExt#332, SupportExt#349).
 //      Exact is the default in Transform and TransformMasked (a fix for aliasing: scaling down filters the
 //      image; it is exact for scales and for rotations with a uniform scale, and slightly soft for shears and
 //      for anisotropic scales after a rotation, which Feline filters along the directions they stretch and
