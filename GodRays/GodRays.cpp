@@ -27,6 +27,7 @@
 #include <algorithm>
 
 #include "ofxsTransform3x3.h"
+#include "ofxsChoiceToEnum.h"
 #include "ofxsTransformInteract.h"
 #include "ofxsCoords.h"
 #include "ofxsThreadSuite.h"
@@ -1129,12 +1130,9 @@ GodRaysPlugin::renderInternalForBitDepth(const RenderArguments &args)
         GodRaysProcessor<PIX, nComponents, maxValue, decltype(f)::value, decltype(c)::value> fred(*this);
         setupAndProcess(fred, args);
     });
-    if (!rendered) {
-        // a Filter value outside FilterEnum (a corrupt project, a buggy host): fail, rather than leave the
-        // output unwritten (as Transform3x3, supportext#306)
-        setPersistentMessage(Message::eMessageError, "", "Unknown filter");
-        throwSuiteStatusException(kOfxStatFailed);
-    }
+    // a Filter value outside FilterEnum (a corrupt project, a buggy host): fail, rather than leave the output
+    // unwritten (as Transform3x3, supportext#306)
+    ofxsRenderFailsUnless(*this, rendered, "Unknown filter");
 } // renderInternalForBitDepth
 
 // the internal render function

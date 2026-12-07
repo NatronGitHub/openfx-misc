@@ -566,14 +566,8 @@ template <class PIX, int nComponents, int maxValue>
 void
 DespillPlugin::renderForBitDepth(const RenderArguments &args)
 {
-    const std::optional<ScreenTypeEnum> sChoice = ofxsChoiceToEnum(_screenType->getValue(), eScreenTypeBlueScreen);
-    if (!sChoice) {
-        // not an option (a corrupt project, a buggy host): fail, rather than leave the output unwritten (#506)
-        setPersistentMessage(Message::eMessageError, "", "Unknown screen type");
-        throwSuiteStatusException(kOfxStatFailed);
-    }
-    clearPersistentMessage(); // the error above, if a previous render posted it
-    ScreenTypeEnum s = *sChoice;
+    // not an option (a corrupt project, a buggy host): fail, rather than leave the output unwritten (#506)
+    ScreenTypeEnum s = ofxsChoiceToEnumForRender(*this, _screenType->getValue(), eScreenTypeBlueScreen, "Unknown screen type");
 
     switch (s) {
     case eScreenTypeGreenScreen: {

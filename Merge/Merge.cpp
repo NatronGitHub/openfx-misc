@@ -1619,14 +1619,8 @@ void
 MergePlugin::renderForBitDepth(const RenderArguments &args, bool renderRotoMask, Image& dst)
 {
     const double time = args.time;
-    const std::optional<MergingFunctionEnum> operationChoice = ofxsChoiceToEnum(_operation->getValueAtTime(time), eMergeXOR);
-    if (!operationChoice) {
-        // not an option (a corrupt project, a buggy host): fail, rather than leave the output unwritten (#506)
-        setPersistentMessage(Message::eMessageError, "", "Unknown operation");
-        throwSuiteStatusException(kOfxStatFailed);
-    }
-    clearPersistentMessage(); // the error above, if a previous render posted it
-    MergingFunctionEnum operation = *operationChoice;
+    // not an option (a corrupt project, a buggy host): fail, rather than leave the output unwritten (#506)
+    MergingFunctionEnum operation = ofxsChoiceToEnumForRender(*this, _operation->getValueAtTime(time), eMergeXOR, "Unknown operation");
 
     MergeProcessor<PIX, nComponents, maxValue> processor(*this, operation);
     setupAndProcess(processor, args, renderRotoMask, dst);

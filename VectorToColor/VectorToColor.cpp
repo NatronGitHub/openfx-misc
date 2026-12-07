@@ -331,16 +331,9 @@ VectorToColorPlugin::setupAndProcess(VectorToColorProcessorBase &processor,
     processor.setSrcImg( src.get() );
     processor.setRenderWindow(args.renderWindow, args.renderScale);
 
-    const std::optional<InputChannelEnum> xChannelChoice = ofxsChoiceToEnum(_xChannel->getValueAtTime(time), eInputChannelA);
-    const std::optional<InputChannelEnum> yChannelChoice = ofxsChoiceToEnum(_yChannel->getValueAtTime(time), eInputChannelA);
-    if (!xChannelChoice || !yChannelChoice) {
-        // not an option (a corrupt project, a buggy host): fail, rather than use an uninitialised vector (#506)
-        setPersistentMessage(Message::eMessageError, "", "Unknown channel");
-        throwSuiteStatusException(kOfxStatFailed);
-    }
-    clearPersistentMessage(); // the error above, if a previous render posted it
-    const InputChannelEnum xChannel = *xChannelChoice;
-    const InputChannelEnum yChannel = *yChannelChoice;
+    // not an option (a corrupt project, a buggy host): fail, rather than use an uninitialised vector (#506)
+    const InputChannelEnum xChannel = ofxsChoiceToEnumForRender(*this, _xChannel->getValueAtTime(time), eInputChannelA, "Unknown channel");
+    const InputChannelEnum yChannel = ofxsChoiceToEnumForRender(*this, _yChannel->getValueAtTime(time), eInputChannelA, "Unknown channel");
     bool opposite = _opposite->getValueAtTime(time);
     bool inverseY = _inverseY->getValueAtTime(time);
     bool modulateV = _modulateV->getValueAtTime(time);

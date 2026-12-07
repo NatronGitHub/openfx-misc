@@ -370,12 +370,8 @@ ReformatPlugin::getResize(double time) const
 void
 ReformatPlugin::render(const RenderArguments &args)
 {
-    const char *error = !getType() ? "Unknown type" : !getResize(args.time) ? "Unknown resize type" : nullptr;
-    if (error) {
-        setPersistentMessage(Message::eMessageError, "", error);
-        throwSuiteStatusException(kOfxStatFailed);
-    }
-    clearPersistentMessage(); // the error above, if a previous render posted it
+    ofxsRenderFailsUnless(*this, getType().has_value(), "Unknown type");
+    ofxsRenderFailsUnless(*this, getResize(args.time).has_value(), "Unknown resize type");
     Transform3x3Plugin::render(args);
 }
 

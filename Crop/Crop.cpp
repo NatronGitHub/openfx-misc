@@ -523,15 +523,8 @@ CropPlugin::setupAndProcess(CropProcessorBase &processor,
 {
     const double time = args.time;
 
-    {
-        const std::optional<GeneratorExtentEnum> extentChoice = ofxsChoiceToEnum(_extent->getValue(), eGeneratorExtentDefault);
-        if (!extentChoice) {
-            // not an option (see getCropRectangle): fail, rather than render another extent (#506)
-            setPersistentMessage(Message::eMessageError, "", "Unknown extent");
-            throwSuiteStatusException(kOfxStatFailed);
-        }
-        clearPersistentMessage(); // the error above, if a previous render posted it
-    }
+    // not an option (see getCropRectangle): fail, rather than render another extent (#506)
+    ofxsRenderFailsUnless(*this, ofxsChoiceToEnum(_extent->getValue(), eGeneratorExtentDefault).has_value(), "Unknown extent");
 
     auto_ptr<Image> dst( _dstClip->fetchImage(args.time) );
 

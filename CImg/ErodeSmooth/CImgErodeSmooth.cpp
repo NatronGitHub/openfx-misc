@@ -486,10 +486,7 @@ public:
                         cimg_library::CImg<cimgpix_t>& cimg,
                         int /*alphaChannel*/) OVERRIDE FINAL
     {
-        if (params.unknownChoice) {
-            setPersistentMessage(Message::eMessageError, "", params.unknownChoice);
-            throwSuiteStatusException(kOfxStatFailed);
-        }
+        ofxsRenderFailsUnless(*this, params.unknownChoice == nullptr, params.unknownChoice);
         // PROCESSING.
         // This is the only place where the actual processing takes place
         bool isdilate = params.sizex < 0 || params.sizey < 0;

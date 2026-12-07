@@ -1039,14 +1039,8 @@ template <class PIX, int nComponents, int maxValue>
 void
 FrameBlendPlugin::renderForBitDepth(const RenderArguments &args)
 {
-    const std::optional<OperationEnum> operationChoice = ofxsChoiceToEnum(_operation->getValueAtTime(args.time), eOperationOver);
-    if (!operationChoice) {
-        // not an option (a corrupt project, a buggy host): fail, rather than leave the output unwritten (#506)
-        setPersistentMessage(Message::eMessageError, "", "Unknown operation");
-        throwSuiteStatusException(kOfxStatFailed);
-    }
-    clearPersistentMessage(); // the error above, if a previous render posted it
-    OperationEnum operation = *operationChoice;
+    // not an option (a corrupt project, a buggy host): fail, rather than leave the output unwritten (#506)
+    OperationEnum operation = ofxsChoiceToEnumForRender(*this, _operation->getValueAtTime(args.time), eOperationOver, "Unknown operation");
 
     switch (operation) {
     case eOperationAverage:

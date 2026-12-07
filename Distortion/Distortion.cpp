@@ -3591,11 +3591,7 @@ DistortionPlugin::setupAndProcess(DistortionProcessorBase &processor,
                             ( lens && !ofxsChoiceToEnum(_distortionModel->getValueAtTime(time), eDistortionModelPanoTools) ) ? "Unknown model" :
                             (!uWrapChoice || !vWrapChoice) ? "Unknown wrap mode" :
                             nullptr;
-        if (error) {
-            setPersistentMessage(Message::eMessageError, "", error);
-            throwSuiteStatusException(kOfxStatFailed);
-        }
-        clearPersistentMessage(); // the error above, if a previous render posted it
+        ofxsRenderFailsUnless(*this, error == nullptr, error);
     }
     const OutputModeEnum outputMode = *outputModeChoice;
     const DirectionEnum direction = *directionChoice;
@@ -3941,12 +3937,9 @@ DistortionPlugin::renderInternalForBitDepth(const RenderArguments &args)
         DistortionProcessor<PIX, nComponents, maxValue, plugin, decltype(f)::value, decltype(c)::value> fred(*this);
         setupAndProcess(fred, args);
     });
-    if (!rendered) {
-        // a Filter value outside FilterEnum (a corrupt project, a buggy host): fail, rather than leave the
-        // output unwritten (as Transform3x3, supportext#306)
-        setPersistentMessage(Message::eMessageError, "", "Unknown filter");
-        throwSuiteStatusException(kOfxStatFailed);
-    }
+    // a Filter value outside FilterEnum (a corrupt project, a buggy host): fail, rather than leave the output
+    // unwritten (as Transform3x3, supportext#306)
+    ofxsRenderFailsUnless(*this, rendered, "Unknown filter");
 } // renderInternalForBitDepth
 
 // the internal render function
