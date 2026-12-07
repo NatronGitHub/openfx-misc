@@ -67,6 +67,11 @@ Cases: CASES is a list of dicts with
 - "relative": the channels (e.g. "g") whose tolerance is relative for
   values larger than 1 in magnitude (e.g. near a pole of the conversion,
   where the float rounding of the inputs is amplified);
+- "planes": the extra layers of the case's only input ("input"), (hostDemo
+  plane, Nuke layer, value) each (at most four): hostDemo --multiplane and -i
+  Source@Plane=solid:value,value,0,0 (Plane is ForwardMotionVector,
+  BackMotionVector, StereoDisparityLeft or StereoDisparityRight), and in
+  Nuke the two channels of the layer set to value by an Expression;
 - "known": the GitHub issue of a known difference that the case confirms
   (the test is an expected failure, see ISSUES); None means the outputs
   must match.
@@ -4045,34 +4050,57 @@ CASES += [
 
 # ------------------------------------------------------ LayerContactSheet
 # LayerContactSheet 2 lays the layers out in the cells of ContactSheet 2 (#547).
-# hostDemo has no other layer than the colour one: the cases have one layer,
-# in the first cell, and cover the cells, the gap, Center, the row order and
-# Automatic Rows/Columns (the smallest number of columns such that a row of
-# cells of the shape of the Source fits in the height of the sheet).
+# The one-layer cases cover the defaults, the cells, the gap, Center, the row
+# order, Right to Left and Automatic Rows/Columns (the smallest number of
+# columns such that a row of cells of the shape of the Source fits in the
+# height of the sheet). The cases with "planes" (hostDemo --multiplane) have
+# five layers, so that they also cover Snake: the colour one, then the motion
+# vectors and the disparities, which both sides put in that order, whatever
+# the order of the input (hostDemo lists them backward first; Nuke, in the
+# order of the Expression). Their two channels are drawn in red and green.
+LAYER_PLANES = [("StereoDisparityRight", "disparityR", .2),
+                ("BackMotionVector", "backward", .3),
+                ("ForwardMotionVector", "forward", .4),
+                ("StereoDisparityLeft", "disparityL", .5)]
+
+
 def _layer_contact_sheet(name, width, height, rows=1, columns=1, auto=False,
                          gap=0, center=False, row_order="TopBottom",
-                         image="checker", **kwargs):
-    """A LayerContactSheet case, with one layer."""
+                         col_order="LeftRight", image="checker", **kwargs):
+    """A LayerContactSheet case (one layer, unless kwargs has planes)."""
     return case(
         "LayerContactSheet " + name,
         ("LayerContactSheet", {
             "width": width, "height": height, "rows": rows,
             "columns": columns, "autodims": auto, "gap": gap,
-            "center": center, "roworder": row_order}),
+            "center": center, "roworder": row_order, "colorder": col_order}),
         (ofx_id("LayerContactSheetOFX"), {
             "resolution": [width, height], "rowsColumns": [rows, columns],
             "autoDims": int(auto), "gap": gap, "center": int(center),
-            "rowOrder": row_order}),
+            "rowOrder": row_order, "colOrder": col_order}),
         input=image, channels="rgba", tolerance=1e-4, nuke_par=1.,
         **dict({"region": (0, 0, width, height)}, **kwargs))
 
 
 CASES += [
+    # the defaults: a 3072x2048 sheet, Automatic (2 columns of 1536x2048
+    # cells, the layer scaled to 1536x1536), one pixel in 16x16
+    case("LayerContactSheet defaults", ("LayerContactSheet", {}),
+         (ofx_id("LayerContactSheetOFX"), {}), input="checker",
+         channels="rgba", tolerance=1e-4, nuke_par=1.,
+         region=(0, 0, 3072, 2048, 16)),
     _layer_contact_sheet("1x1 cell of 32x32", 32, 32),
     _layer_contact_sheet("1x1 cell, scale 2", 64, 64, image="ramp"),
     _layer_contact_sheet("2x2 cells of 32x32, from the top", 64, 64, 2, 2),
     _layer_contact_sheet("2x2 cells of 32x32, from the bottom", 64, 64, 2, 2,
                          row_order="BottomTop"),
+    # cells of 32x32 with a gap of 4 on their left and bottom sides: the
+    # layer, scaled by 0.875, is in the top right one. The last column of
+    # the sheet is not compared: the reference has the left edge of the
+    # filtered layer (1.5 %) there too, as if the sheet wrapped around.
+    _layer_contact_sheet("3x4 cells, gap 4, right to left", 132, 100, 3, 4,
+                         gap=4, col_order="RightLeft",
+                         region=(0, 0, 131, 100)),
     # cells of 20x20 with a gap of 4: the layer is scaled by 0.5
     _layer_contact_sheet("2x3 cells, gap 4, scale 0.5", 64, 44, 2, 3, gap=4),
     # cells of 23x20 (69 / 3 rounded): with Center, the layer is in the
@@ -4085,6 +4113,18 @@ CASES += [
     _layer_contact_sheet("automatic, 128x32", 128, 32, 3, 4, auto=True),
     _layer_contact_sheet("automatic, 96x40, gap 2", 96, 40, 3, 4, auto=True,
                          gap=2),
+    # a sheet lower than a cell of one column: one row of 16 columns, the
+    # first column such that a cell fits in the height
+    _layer_contact_sheet("automatic, 128x8", 128, 8, 3, 4, auto=True),
+    # five layers
+    _layer_contact_sheet("5 layers, 2x3 cells", 96, 64, 2, 3,
+                         planes=LAYER_PLANES),
+    _layer_contact_sheet("5 layers, 2x3 cells, snake from the bottom", 96, 64,
+                         2, 3, row_order="BottomTop", col_order="Snake",
+                         planes=LAYER_PLANES),
+    # Automatic: 3 columns of 32x32 cells (2 columns have room for one row)
+    _layer_contact_sheet("5 layers, automatic, 96x64", 96, 64, 3, 4,
+                         auto=True, planes=LAYER_PLANES),
 ]
 
 # ------------------------------------------------------------ ReConverge

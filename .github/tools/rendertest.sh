@@ -2505,6 +2505,16 @@ tests=(
     # top (y 32 to 64) and the third column (x 64 to 96). Its clip is "10" in ContactSheet 2, "01" in 1.
     "ContactSheet input 10|net.sf.openfx.ContactSheetOFX|filter|float|mean=0.5,0.5,0.5,1||-i Source=solid:1,1,1,1 -i 10=solid:0.5,0.5,0.5,1${cs_only10} resolution=128,128 rowsColumns=4,4 rowOrder=0 --frames 0 --window 68,36,76,44"
     "ContactSheet 1 input 10|net.sf.openfx.ContactSheetOFX|filter|float|mean=0.5,0.5,0.5,1||-m 1 -i Source=solid:1,1,1,1 -i 01=solid:0.5,0.5,0.5,1${cs1_only10} resolution=128,128 rowsColumns=4,4 rowOrder=0 --frames 0 --window 68,36,76,44"
+    # LayerContactSheet 2 (#547), on a multiplane hostDemo: the colour layer (1), then the forward (0.4)
+    # and backward (0.3) motion vectors, whatever the order of the host (backward first), their two
+    # channels in red and green. 2x2 cells of 32x32 from the top, the 720x576 input across the bottom
+    # of each cell: forward at the top right; backward at the bottom left, or bottom right with
+    # Snake. The defaults: Automatic makes 2 columns of 1536x2048 cells in the 3072x2048 sheet, and
+    # the input fills the width of the first one (version 1: one cell, the input 2560 pixels wide).
+    "LayerContactSheet order|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=0.4,0.4,0,0||--multiplane -i Source=solid:1,1,1,1 -i Source@BackMotionVector=solid:0.3,0.3,0,0 -i Source@ForwardMotionVector=solid:0.4,0.4,0,0 resolution=64,64 rowsColumns=2,2 autoDims=0 --frames 0 --window 36,36,44,44"
+    "LayerContactSheet Snake|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=0.3,0.3,0,0||--multiplane -i Source=solid:1,1,1,1 -i Source@BackMotionVector=solid:0.3,0.3,0,0 -i Source@ForwardMotionVector=solid:0.4,0.4,0,0 resolution=64,64 rowsColumns=2,2 autoDims=0 colOrder=2 --frames 0 --window 36,4,44,12"
+    "LayerContactSheet defaults|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1 --frames 0 --window 100,100,108,108"
+    "LayerContactSheet defaults second column|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=0,0,0,0||-i Source=solid:1,1,1,1 --frames 0 --window 1600,100,1608,108"
     "AppendClip dissolve 4 after|net.sf.openfx.AppendClip|general|*|identity+mean=0.5,0.5,0.5,1||-i 1=default -i 2=solid:0.5,0.5,0.5,1 crossDissolve=4 --frames 27"
     # OpenGL renders (hostDemo --gpu=opengl; skipped if hostDemo has no OpenGL context here): every
     # render must be done with OpenGL. Shadertoy's default shader mixes iChannel0 with a sine
