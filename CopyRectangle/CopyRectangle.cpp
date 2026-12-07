@@ -657,6 +657,9 @@ CopyRectanglePlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
 {
     PixelComponentEnum outputComps = getDefaultOutputClipComponents();
 
+    // CopyRectangle has only the General context, where "all input clips may be remapped, as can the
+    // output clip" (ofxClipPreferences.rst): the Output does not depend on the host's default
+    clipPreferences.setClipComponents(*_dstClip, outputComps);
     clipPreferences.setClipComponents(*_srcClipA, outputComps);
     clipPreferences.setClipComponents(*_srcClipB, outputComps);
 }

@@ -2268,6 +2268,11 @@ CASES += [
 # ------------------------------------------------------------- Transform
 TRANSFORM = ofx_id("TransformPlugin")
 CENTRE = {"nuke": [16, 16], "ofx": [cx(16), 16]}
+# Downscale Filtering Rows filters along the output rows, then across them,
+# and reads the kernels from tables of 64 entries per pixel, as the reference
+# does (https://github.com/NatronGitHub/openfx-supportext/pull/349). The
+# cases that differ with Exact (the default) for that reason use it.
+ROWS = {"downscaleFiltering": "Rows"}
 CASES += [
     case("Transform defaults", ("Transform", {"center": CENTRE["nuke"]}),
          (TRANSFORM, {"center": CENTRE["ofx"]}), input="checker",
@@ -2288,15 +2293,15 @@ INNER = (5, 5, 27, 27)
 for _name, _nuke, _ofx in (
         ("translate 0.5,0.25", {"translate": [.5, .25]},
          {"translate": [cx(.5), .25]}),
-        ("rotate 30", {"rotate": 30}, {"rotate": 30}),
+        ("rotate 30", {"rotate": 30}, dict(ROWS, rotate=30)),
         ("scale 1.5,0.8", {"scale": [1.5, .8]}, {"scale": [1.5, .8]}),
         ("skewX 0.3", {"skewX": .3}, {"skewX": .3}),
         ("skewY 0.3", {"skewY": .3}, {"skewY": .3}),
         ("translate, scale, skew, rotate (order)",
          {"translate": [3, -2], "scale": [1.5, .8], "skewX": .3,
           "rotate": 30},
-         {"translate": [cx(3), -2], "scale": [1.5, .8], "skewX": .3,
-          "rotate": 30})):
+         dict(ROWS, translate=[cx(3), -2], scale=[1.5, .8], skewX=.3,
+              rotate=30))):
     CASES.append(case(
         "Transform %s" % _name,
         ("Transform", dict(_nuke, center=CENTRE["nuke"])),
@@ -2318,7 +2323,17 @@ for _angle in (90, 180):
         input="ramp", channels="rgba", tolerance=0.))
 # Filters: a translation by a fraction of a pixel of the checker (no
 # minification), away from the edges: 0.3,0.6 and 0.3125,0.59375 (20/64 and
-# 38/64: sample phases that are multiples of 1/64 pixel, see DOCUMENTED).
+# 38/64: sample phases that are multiples of 1/64 pixel). The reference
+# reads its kernels at phases rounded to 1/64 pixel: the impulse responses of
+# Transform cubic, translated by k/80 pixel and scaled by 0.4 or 0.7 about
+# several centres, match that model to 4e-8. Exact samples the kernel at the
+# exact phase and widens it by the exact scale, as a brute-force filter does
+# (maintainer's decision, 2026-12-05), so off that grid it differs by design
+# (0.005-0.016 on these translations). On the grid it matches, except for
+# Mitchell (the reference's table is the cubic of B = C = 0.33) and the sinc
+# filters (their tables are corrected so that entries one pixel apart sum to
+# 1), which Rows reproduces (SupportExt/doc/filtering.md). Rows is used off
+# the grid, and on it for those four filters.
 for _nuke_filter, _ofx_filter in (("linear", "Bilinear"), ("cubic", "Cubic"),
                                   ("Keys", "Keys"), ("Simon", "Simon"),
                                   ("Rifman", "Rifman"),
@@ -2331,8 +2346,10 @@ for _nuke_filter, _ofx_filter in (("linear", "Bilinear"), ("cubic", "Cubic"),
         CASES.append(case(
             "Transform filter %s, translate %g,%g" % ((_ofx_filter,) + _t),
             ("Transform", {"translate": list(_t), "filter": _nuke_filter}),
-            (TRANSFORM, {"translate": [cx(_t[0]), _t[1]],
-                         "filter": _ofx_filter}),
+            (TRANSFORM, dict(
+                ROWS if _t == (.3, .6) or _ofx_filter in (
+                    "Mitchell", "Lanczos4", "Lanczos6", "Sinc4") else {},
+                translate=[cx(_t[0]), _t[1]], filter=_ofx_filter)),
             input="checker", region=INNER, channels="rgba", tolerance=1e-3))
 CASES.append(case(
     "Transform cubic, scale 0.5 (minification)",
@@ -2347,20 +2364,24 @@ _MINIFY = dict(input="checker", region=(9, 9, 23, 23), channels="rgba",
                tolerance=1e-3)
 # The scales 0.375,0.6875 and 1.6,0.8125 make the kernel scale and the
 # sample phases in output pixels (the source phase times the kernel scale)
-# multiples of 1/64 (see DOCUMENTED: 0.4,0.7 and 1.5,0.8 do not).
+# multiples of 1/64, where Exact matches the reference; 0.4,0.7 and 1.5,0.8
+# do not (Exact differs by 0.022 and 0.014, see the filters above), and use
+# Rows.
 # At the scale 0.375 about x = 16, the image covers pixels 10-21: pixel 9 is
 # outside our RoD (black, as at the other RoD edges, see INNER), and the
 # kernel of pixels 10 and 21 reaches past that edge, so that case compares
 # pixels 11-20.
 for _name, _nuke, _ofx, _region in (
-        ("scale 0.4,0.7", {"scale": [.4, .7]}, {"scale": [.4, .7]}, None),
-        ("scale 1.5,0.8", {"scale": [1.5, .8]}, {"scale": [1.5, .8]}, None),
+        ("scale 0.4,0.7", {"scale": [.4, .7]}, dict(ROWS, scale=[.4, .7]),
+         None),
+        ("scale 1.5,0.8", {"scale": [1.5, .8]}, dict(ROWS, scale=[1.5, .8]),
+         None),
         ("scale 0.375,0.6875", {"scale": [.375, .6875]},
          {"scale": [.375, .6875]}, (11, 9, 21, 23)),
         ("scale 1.6,0.8125", {"scale": [1.6, .8125]},
          {"scale": [1.6, .8125]}, None),
         ("Lanczos4 scale 0.5", {"scale": .5, "filter": "Lanczos4"},
-         {"scale": [.5, .5], "filter": "Lanczos4"}, None),
+         dict(ROWS, scale=[.5, .5], filter="Lanczos4"), None),
         ("Mitchell scale 0.5", {"scale": .5, "filter": "Mitchell"},
          {"scale": [.5, .5], "filter": "Mitchell"}, None)):
     CASES.append(case(
@@ -2375,8 +2396,8 @@ CASES.append(case(
     ("Transform", {"skewX": 1, "center": CENTRE["nuke"]}),
     (TRANSFORM, {"skewX": 1, "center": CENTRE["ofx"]}), **_MINIFY))
 # The same shears with the other Downscale Filtering options: Off (the
-# supersampling) matches the reference; Feline, which filters them along the
-# directions they stretch and shrink the image
+# supersampling) and Rows match the reference; Feline, which filters them
+# along the directions they stretch and shrink the image
 # (NatronGitHub/openfx-supportext#292), differs by design (DOCUMENTED).
 for _name, _knobs, _kwargs in (
         ("skewX 0.3", {"skewX": .3},
@@ -2384,7 +2405,7 @@ for _name, _knobs, _kwargs in (
         ("skewY 0.3", {"skewY": .3},
          dict(input="ramp", region=INNER, channels="rgba", tolerance=1e-3)),
         ("skewX 1, checker", {"skewX": 1}, _MINIFY)):
-    for _option in ("Off", "Feline"):
+    for _option in ("Off", "Feline", "Rows"):
         CASES.append(case(
             "Transform %s, %s" % (_name, _option),
             ("Transform", dict(_knobs, center=CENTRE["nuke"])),
@@ -2397,10 +2418,10 @@ CASES += [
                           "from3": [32, 32], "from4": [0, 32],
                           "to1": [8, 9], "to2": [22, 8], "to3": [24, 23],
                           "to4": [9, 21]}),
-         (ofx_id("CornerPinPlugin"), {
-             "from1": [0, 0], "from2": [cx(32), 0], "from3": [cx(32), 32],
-             "from4": [0, 32], "to1": [cx(8), 9], "to2": [cx(22), 8],
-             "to3": [cx(24), 23], "to4": [cx(9), 21]}),
+         (ofx_id("CornerPinPlugin"), dict(
+             ROWS, from1=[0, 0], from2=[cx(32), 0], from3=[cx(32), 32],
+             from4=[0, 32], to1=[cx(8), 9], to2=[cx(22), 8],
+             to3=[cx(24), 23], to4=[cx(9), 21])),
          input="checker", region=(10, 10, 21, 20), channels="rgba",
          tolerance=1e-3),
     case("Card3D scale 0.5",
@@ -2638,19 +2659,18 @@ CASES += [
          input="ramp", channels="rgba", tolerance=0.),
     case("Card3D rotate z 30",
          ("Card3D", {"rotate": [0, 0, 30]}),
-         (ofx_id("Card3D"), {"format": "Size", "size": [cx(32), 32],
-                             "cardRotate": [0, 0, 30]}),
+         (ofx_id("Card3D"), dict(ROWS, format="Size", size=[cx(32), 32],
+                                 cardRotate=[0, 0, 30])),
          input="ramp", region=INNER, channels="rgba", tolerance=1e-3),
     case("Card3D rotate y 20, z 30",
          ("Card3D", {"rotate": [0, 20, 30]}),
-         (ofx_id("Card3D"), {"format": "Size", "size": [cx(32), 32],
-                             "cardRotate": [0, 20, 30]}),
+         (ofx_id("Card3D"), dict(ROWS, format="Size", size=[cx(32), 32],
+                                 cardRotate=[0, 20, 30])),
          input="ramp", region=INNER, channels="rgba", tolerance=1e-3),
     case("Card3D skew x 20, rotate z 30",
          ("Card3D", {"skew": [20, 0, 0], "rotate": [0, 0, 30]}),
-         (ofx_id("Card3D"), {"format": "Size", "size": [cx(32), 32],
-                             "cardSkew": [20, 0, 0],
-                             "cardRotate": [0, 0, 30]}),
+         (ofx_id("Card3D"), dict(ROWS, format="Size", size=[cx(32), 32],
+                                 cardSkew=[20, 0, 0], cardRotate=[0, 0, 30])),
          input="ramp", region=INNER, channels="rgba", tolerance=1e-3),
     # the card's depth (#436): Translate Z -2 and -1.6 scale the card by 0.5
     # and 0.625 (on the 1/64 grid of the Transform minification cases)
@@ -4185,51 +4205,27 @@ CASES += [
 DOCUMENTED = 318
 KNOWN = {
     270: [
-        "Transform rotate 30",
-        "Transform translate, scale, skew, rotate (order)",
+        # With Downscale Filtering Exact, cause not known: 0.0016 (four
+        # pins), 0.0013 and 0.0012 (2 and 3 pins, a similarity and an affine
+        # transform). Rows, which matches the reference's Transform on the
+        # rotation, skew, scale and filter cases above, is further off here
+        # (0.0025, 0.0022 and 0.0023): these cases keep Exact.
         "CornerPin2D four pins", "CornerPin2D 2 pin(s) enabled",
-        "CornerPin2D 3 pin(s) enabled", "Card3D rotate z 30",
-        "Card3D rotate y 20, z 30", "Card3D skew x 20, rotate z 30",
-        # minification on a hard-edged checker: Lanczos4 (0.002) and a
-        # perspective shrink (0.059)
-        "Transform Lanczos4 scale 0.5, checker (minification)",
-        "CornerPin2D shrink, checker"] + [
-            # these filters still differ with the sample phases on the 1/64
-            # grid (see DOCUMENTED), cause not known: Mitchell by 0.0013,
-            # Lanczos4 by 0.014, Lanczos6 by 0.004 and Sinc4 by 0.17
-            "Transform filter %s, translate %s" % (_f, _t)
-            for _f in ("Mitchell", "Lanczos4", "Lanczos6", "Sinc4")
-            for _t in ("0.3,0.6", "0.3125,0.59375")],
+        "CornerPin2D 3 pin(s) enabled",
+        # With Rows: a perspective (Rows' known limit, see
+        # SupportExt/doc/filtering.md), 0.0025 (0.2 with Exact) for Card3D,
+        # 0.037 (0.059 with Exact) for the shrink on the hard-edged checker;
+        # and a Card3D skew with a rotation, cause not known, 0.0027 (0.0087
+        # with Exact)
+        "Card3D rotate y 20, z 30", "CornerPin2D shrink, checker",
+        "Card3D skew x 20, rotate z 30"],
     288: [
         # version 2 (obsolete): the Softness at the pixel corner nearest to the center (Radial) or without the
         # extra pixel (Rectangle), and Quadratic by default
         "Radial 2 area 100,100-600,476 softness 1", "Radial 2 softness 0.3, plinear",
         "Rectangle 2 softness 40"],
     DOCUMENTED: [
-        # The reference's weights match those of its kernel with the kernel
-        # scale (the minification factor along each axis) and the sample
-        # phase in output pixels (the source phase times the kernel scale)
-        # rounded to 1/64: the impulse responses of Transform cubic,
-        # translated by k/80 pixel and scaled by 0.4 or 0.7 about several
-        # centres, match that model to 4e-8 (rounding the source phase
-        # instead misses by 5e-3), and it gives the differences of these
-        # cases on the hard-edged checker (0.022 and 0.014 for the scales,
-        # 0.005-0.016 for the translations). Our filters sample the kernel at
-        # the exact phase, with every Downscale Filtering option, and
-        # Downscale Filtering Exact also widens it by the exact scale, as a
-        # brute-force filter does: both stay exact (maintainer's decision,
-        # 2026-12-05), so they differ off that grid by design. The same
-        # scales and translations on the grid (scale 0.375,0.6875 and
-        # 1.6,0.8125, translate 0.3125,0.59375) match. The reference's
-        # impulse responses are separable, with the same factor along x for
-        # the scales 0.4,0.7 and 0.4,1: the anisotropy itself makes no
-        # difference.
-        "Transform scale 0.4,0.7, checker (minification)",
-        "Transform scale 1.5,0.8, checker (minification)"] + [
-            "Transform filter %s, translate 0.3,0.6" % _f for _f in (
-                "Bilinear", "Cubic", "Keys", "Simon", "Rifman", "Parzen",
-                "Notch")] + [
-        # shears with Exact (the default) widen the filter on purpose; Off matches
+        # shears with Exact (the default) widen the filter on purpose; Off and Rows match
         "Transform skewX 0.3", "Transform skewY 0.3",
         "Transform skewX 1, checker",
         # Downscale Filtering Feline, an option the reference doesn't have,

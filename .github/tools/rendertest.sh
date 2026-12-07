@@ -1347,6 +1347,13 @@ tests=(
     "Transform feline tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:4 scale=0.3,0.4 rotate=20 filter=Lanczos4 downscaleFiltering=Feline --frames 0 --window 250,200,450,330"
     "Transform feline skew tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 skewX=1 scale=0.5,0.5 filter=Cubic downscaleFiltering=Feline --frames 0 --window 280,220,420,330"
     "CornerPin feline perspective tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=300,200 to2=420,180 to3=460,330 to4=330,300 filter=Lanczos4 downscaleFiltering=Feline --frames 0 --window 320,210,440,300"
+    # Rows (https://github.com/NatronGitHub/openfx-supportext/pull/349), the fourth option (index 3), in
+    # each plug-in of the family: its kernels sum to 1, so a rotated solid stays solid inside the image,
+    # and tiles (rendered from their RoI) match the full render
+    "Transform rows rotate solid|net.sf.openfx.TransformPlugin|filter|float|value:downscaleFiltering=3+tol=1e-5+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 rotate=30 filter=Lanczos6 downscaleFiltering=Rows --frames 0 --window 300,250,420,330"
+    "Transform rows tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:4 scale=0.3,0.4 rotate=20 filter=Lanczos4 downscaleFiltering=Rows --frames 0 --window 250,200,450,330"
+    "CornerPin rows perspective tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=300,200 to2=420,180 to3=460,330 to4=330,300 filter=Mitchell downscaleFiltering=Rows --frames 0 --window 320,210,440,300"
+    "Card3D rows tile|net.sf.openfx.Card3D|filter|float|nonconst+tile||-i Source=checker:3 cardUniformScale=0.4 cardRotate=0,25,10 downscaleFiltering=Rows --frames 0 --window 300,220,420,330"
     # Regression (https://github.com/NatronGitHub/openfx-supportext/pull/291): the linear part of a
     # rotation by 180 or 270 degrees is exactly axis-aligned (cos and sin rounded to 6e-17, not 0, gave
     # a slightly rotated matrix). The translation carried the rounding of sin and cos until the exact
@@ -1418,9 +1425,11 @@ tests=(
     "CornerPin prefilter Lanczos6 edge tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=250,200 to2=470,190 to3=460,380 to4=260,370 filter=Lanczos6 downscaleFiltering=Exact black_outside=0 --frames 0 --window 230,180,330,260"
     # Extend Edges (#534, https://github.com/NatronGitHub/openfx-supportext/pull/346), off by default: with Black
     # Outside off, the RoD is the transformed source RoD, here the 720x576 source scaled by 0.5 about its centre
-    # (180,144,540,432). Checked, the RoD also covers the source RoD (0,0,720,576), filled by repeating the edge
-    # pixels of the transformed image: a solid source gives a solid output, also in the corner outside the
-    # transformed image, and a tile there matches the full render. With Black Outside on, Extend Edges changes
+    # (180,144,540,432). Checked, the RoD also covers the source RoD (0,0,720,576), filled on each output row by
+    # repeating an end of the row's span of the transformed image
+    # (https://github.com/NatronGitHub/openfx-supportext/pull/352): a solid source gives a solid output, also in
+    # the corners outside the transformed image, and a tile there matches the full render, a rotated checker
+    # included (its span changes from row to row). With Black Outside on, Extend Edges changes
     # nothing. hostDemo's pixel aspect ratio is 16/15, so a translation of 200 is 187.5 pixels (the RoD ends at
     # 908), and the CornerPin "to" points at x 200 and 560 are pixels 187.5 and 525.
     "Transform extend edges default off|net.sf.openfx.TransformPlugin|filter|float|value:extendEdges=0+bounds=180,144,540,432||-i Source=solid:0.25,0.5,0.75,1 scale=0.5,0.5 black_outside=0 --frames 0"
@@ -1879,6 +1888,17 @@ tests=(
     "KeyMix bbox B|net.sf.openfx.KeyMix|filter|*|mean=0.5833,0.5833,0.5833,1||-i A=solid:1,1,1,1 -i Source=file:autocrop.pfm -i Mask=solid:0.5,0.5,0.5,0.5 bbox=1"
     "KeyMix bbox A|net.sf.openfx.KeyMix|filter|*|mean=0.1667,0.1667,0.1667,1||-i A=file:autocrop.pfm -i Source=solid:0,0,0,1 -i Mask=solid:1,1,1,1 bbox=2 NatronOfxParamProcessA=0"
     "KeyMix bbox A no channel|net.sf.openfx.KeyMix|filter|*|identity+mean=0.1667,0.1667,0.1667,1||-i A=solid:1,1,1,1 -i Source=file:autocrop.pfm -i Mask=solid:1,1,1,1 bbox=2 NatronOfxParamProcessR=0 NatronOfxParamProcessG=0 NatronOfxParamProcessB=0 NatronOfxParamProcessA=0"
+    # Issue #554: in the general context, an RGB Source with a connected mask gives an RGB Output, with the
+    # expected values. These plug-ins set the Output to the components of their inputs, so that a host
+    # whose default differs from Support's (counting the mask or not) no longer makes them fail to render.
+    # hostDemo's default and Support's agree (both leave the masks out), so these cases check the result,
+    # not the plug-ins' own Output request: they pass with or without it.
+    "KeyMix general RGB with mask|net.sf.openfx.KeyMix|general|*|comps=RGB+mean=1,1,1||--components rgba,rgb,alpha -i A=solid:1,1,1,1#rgb -i B=solid:0.25,0.5,0.75,1#rgb -i Mask=solid:1,1,1,1 --frames 0"
+    "CopyRectangle RGB with mask|net.sf.openfx.CopyRectanglePlugin|general|*|comps=RGB+mean=1,1,1||--components rgba,rgb,alpha -i A=solid:1,1,1,1#rgb -i B=solid:0,0,0,1#rgb -i Mask=solid:1,1,1,1 --frames 0 --window 360,288,361,289"
+    "Dissolve general RGB with mask|net.sf.openfx.DissolvePlugin|general|*|comps=RGB+mean=0.5,0.5,0.5||--components rgba,rgb,alpha -i 0=solid:0,0,0,1#rgb -i 1=solid:1,1,1,1#rgb -i Mask=solid:1,1,1,1 which=0.5 --frames 0"
+    "IDistort RGB with mask|net.sf.openfx.IDistort|general|float|comps=RGB+mean=0.25,0.5,0.75||--components rgba,rgb,alpha -i Source=solid:0.25,0.5,0.75,1#rgb -i UV=solid:0,0,0,1#rgb -i Mask=solid:1,1,1,1 --frames 0"
+    "STMap RGB with mask|net.sf.openfx.STMap|general|float|comps=RGB+mean=0.25,0.5,0.75||--components rgba,rgb,alpha -i Source=solid:0.25,0.5,0.75,1#rgb -i UV=solid:0.5,0.5,0,1#rgb -i Mask=solid:1,1,1,1 --frames 0"
+    "LensDistortion RGB with mask|net.sf.openfx.LensDistortion|general|*|comps=RGB+mean=0.25,0.5,0.75||--components rgba,rgb,alpha -i Source=solid:0.25,0.5,0.75,1#rgb -i Mask=solid:1,1,1,1 --frames 0"
     # HSVTool (issue #322): the default Output Alpha (Hue, full range) sets alpha to 1, even with Mix
     # 0; Clamp Black (on by default in HSVTool 1, issue #272) clamps float images; a gain other than 1 adjusts (saturation
     # 2/3 -> 0.5 here); outside the mask, a non-Source Output Alpha is 0. With Output Alpha = Source,

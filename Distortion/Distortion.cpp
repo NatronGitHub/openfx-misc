@@ -2929,6 +2929,11 @@ DistortionPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
     if (_srcClip) {
         clipPreferences.setClipComponents(*_srcClip, dstPixelComps);
     }
+    if (getContext() == eContextGeneral) {
+        // "all input clips may be remapped, as can the output clip" (ofxClipPreferences.rst): the Output
+        // does not depend on the host's default (the UV channel selectors below are inputs only)
+        clipPreferences.setClipComponents(*_dstClip, dstPixelComps);
+    }
     if (gIsMultiPlaneV2 && _uvClip) {
         MultiPlaneEffect::getClipPreferences(clipPreferences);
     }

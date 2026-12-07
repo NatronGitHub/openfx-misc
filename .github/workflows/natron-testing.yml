@@ -8,9 +8,6 @@ name: Natron testing bundles
 #   openfx-misc-build-windows_ucrt64-testing.zip       Windows, MSYS2 UCRT64: ci.yml
 #   openfx-misc-build-windows_msvc_x64-testing.zip     Windows, MSVC x64: nightly.yml (weekly)
 #   openfx-misc-build-windows_msvc_arm64x-testing.zip  Windows on Arm, MSVC Arm64X: nightly.yml
-# The asset openfx-misc-build-ubuntu_24-testing.zip, which ci.yml's Ubuntu job used to make, stays
-# as it is (frozen, never deleted) until Natron's CI has switched to rocky9 (NatronGitHub/Natron
-# issue 2223).
 # The release also has the dated weekly packages, openfx-misc-master-<platform>-<date>-<commit>*,
 # which nightly.yml's publish job uploads and prunes (Natron's weekly_release.yml): this workflow
 # never touches them.

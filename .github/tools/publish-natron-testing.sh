@@ -5,9 +5,7 @@
 # is never moved):
 #   artifact openfx-misc-build-<PLATFORM>-testing  ->  asset openfx-misc-build-<PLATFORM>-testing.zip
 # for PLATFORM rocky9 and windows_ucrt64 (ci.yml, every push to master), windows_msvc_x64 and
-# windows_msvc_arm64x (nightly.yml, the weekly runs). The ubuntu_24 asset, which ci.yml's Ubuntu
-# job used to make, is left as it is (frozen) until Natron's CI uses rocky9 (NatronGitHub/Natron
-# issue 2223); it is never deleted here. Each zip holds Misc.ofx.bundle, CImg.ofx.bundle,
+# windows_msvc_arm64x (nightly.yml, the weekly runs). Each zip holds Misc.ofx.bundle, CImg.ofx.bundle,
 # Shadertoy.ofx.bundle and openfx-misc-testing/ (README.txt with the commit, and the licenses) at
 # its root. A run that lacks one of its workflow's artifacts (its job failed or was cancelled
 # before the upload) leaves that asset unchanged, so the assets may come from different commits.
@@ -153,7 +151,6 @@ for run in $runs; do
 
 - openfx-misc-build-rocky9-testing.zip (Linux, Rocky Linux 9) and openfx-misc-build-windows_ucrt64-testing.zip (Windows, MSYS2 UCRT64): replaced after each change of master, by [CI](https://github.com/$repo/actions/workflows/ci.yml).
 - openfx-misc-build-windows_msvc_x64-testing.zip and openfx-misc-build-windows_msvc_arm64x-testing.zip (Windows, MSVC): replaced every week, by the [weekly builds](https://github.com/$repo/actions/workflows/nightly.yml).
-- openfx-misc-build-ubuntu_24-testing.zip (Linux, Ubuntu 24.04): no longer updated; kept until Natron's CI uses the rocky9 one (NatronGitHub/Natron#2223).
 - openfx-misc-master-windows-*-msvc-<date>-<commit>*: the weekly Windows MSVC downloads (not testing bundles) and their test results, published by the [weekly builds](https://github.com/$repo/actions/workflows/nightly.yml); dated builds older than 30 days are deleted, except the two latest of each platform.
 
 They are published by [natron-testing.yml](https://github.com/$repo/actions/workflows/natron-testing.yml). See \"Natron's testing bundles\" in README.md."

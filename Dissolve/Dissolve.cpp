@@ -537,6 +537,9 @@ DissolvePlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
         return;
     }
     PixelComponentEnum outputComps = getDefaultOutputClipComponents();
+    // general context: "all input clips may be remapped, as can the output clip" (ofxClipPreferences.rst),
+    // so that the Output does not depend on the host's default
+    clipPreferences.setClipComponents(*_dstClip, outputComps);
     for (unsigned i = 0; i < _srcClip.size(); ++i) {
         clipPreferences.setClipComponents(*_srcClip[i], outputComps);
     }
