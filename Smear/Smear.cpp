@@ -22,7 +22,6 @@
  */
 
 #include <cmath>
-#include <cfloat> // DBL_MAX
 #include <algorithm>
 #include <string>
 
@@ -32,6 +31,7 @@
 #include "ofxsMaskMix.h"
 #include "ofxsRGBAProcessing.h" // ofxsMaskRoDExcludesRenderWindow
 #include "ofxsMacros.h"
+#include "ofxsNormalisedDefaults.h"
 #include "ofxsThreadSuite.h"
 
 using namespace OFX;
@@ -44,8 +44,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Smear the image along a direction (Linear), away from a centre (Zoom) or around a centre (Radial).\n" \
     "Each pixel of the output is the plain mean of samples of the Source, each taken at the nearest pixel: " \
     "the samples start at the pixel and go one way only (against the direction for Linear, towards the centre " \
-    "for Zoom, without going past it, counter-clockwise around the centre for Radial).\n" \
-    "It reproduces the DirBlur node of the reference host."
+    "for Zoom, without going past it, counter-clockwise around the centre for Radial)."
 
 #define kPluginIdentifier "net.sf.openfx.Smear"
 // history:
@@ -94,9 +93,6 @@ enum TypeEnum
 #define kParamBlackOutsideHint "Outside of the Source the picture is black. If unchecked, the pixels of the edge of the " \
     "Source are repeated."
 
-// Some hosts (e.g. Resolve) may not support normalized defaults (setDefaultCoordinateSystem(eCoordinatesNormalised))
-#define kParamDefaultsNormalised "defaultsNormalised"
-
 #ifdef OFX_EXTENSIONS_NATRON
 #define kParamProcessR kNatronOfxParamProcessR
 #define kParamProcessRLabel kNatronOfxParamProcessRLabel
@@ -125,21 +121,16 @@ enum TypeEnum
 #define kParamProcessAHint  "Process alpha component."
 #endif
 
-static bool gHostSupportsDefaultCoordinateSystem = true; // for kParamDefaultsNormalised
+// No pixel takes more samples than this (Length 1000 with 64 samples per pixel is 64000).
+static const int kMaxSamples = 1 << 16;
 
-// Subtracted from the centre once it is in pixels (0.5f: the centre of a pixel is at its integer coordinates).
-static const float kCenterPixelOffset = 0.0f;
-
-// No pixel takes more samples than this (a guard against absurd lengths, far beyond any picture).
-static const int kMaxSamples = 1 << 20;
-
-static const double kDegToRad = 3.14159265358979323846 / 180.;
+static const double kDegToRad = OFXS_PI / 180.;
 
 // Linear, Zoom: the number of samples of a smear of 'length' pixels (of the image being rendered), with
 // 'samples' samples per pixel; the first sample is the pixel itself, and the samples are 1 / samples pixel
-// apart. Measured on the tests/nuke reference. Linear: ceil(length * samples). Zoom: the whole number of
-// steps in the length, the step being 1 / samples in single precision: a step that is rounded up (1/3,
-// 1/5) gives one sample less than length * samples when that is a whole number (11 for 4 and 3).
+// apart. Linear: ceil(length * samples). Zoom: the whole number of steps of 1 / samples (a float) in the
+// length: a step that is rounded up (1/3, 1/5) gives one sample less than length * samples when that is a
+// whole number (11 for 4 and 3).
 static int
 linearSamples(double length,
               int samples,
@@ -160,7 +151,6 @@ radialSamples(double theta,
               double r,
               double* delta)
 {
-    // fitted to renders of single pixels by the tests/nuke reference, with Samples at 1
     const double nAngle = std::floor(theta * samples) + 1.;
     const double nArc = std::ceil(theta * kDegToRad * r * samples);
     const bool fromArc = nArc > nAngle;
@@ -279,7 +269,7 @@ private:
     }
 
     // the sum of the samples of the pixel (x, y), and their number: a one-sided mean, that starts at the pixel.
-    // The positions are computed in single precision, as measured.
+    // The positions are computed in single precision.
     int smear(int x,
               int y,
               double* acc) const
@@ -402,22 +392,9 @@ public:
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
         assert(_mix && _maskInvert);
-
-        // honor kParamDefaultsNormalised
-        if ( paramExists(kParamDefaultsNormalised) ) {
-            // Some hosts (e.g. Resolve) may not support normalized defaults (setDefaultCoordinateSystem(eCoordinatesNormalised))
-            // handle these ourselves!
-            BooleanParam* param = fetchBooleanParam(kParamDefaultsNormalised);
-            assert(param);
-            if ( param->getValue() ) {
-                const OfxPointD size = getProjectExtent();
-                const OfxPointD origin = getProjectOffset();
-                const OfxPointD p = _center->getValue();
-                _center->setValue(p.x * size.x + origin.x, p.y * size.y + origin.y);
-                param->setValue(false);
-            }
-        }
         updateEnabled();
+        // last: it sets a param value (see ofxsNormalisedDefaults.h)
+        ofxsDenormaliseUntouchedDefault(*this, *_center, /*isPosition=*/true);
     }
 
 private:
@@ -520,16 +497,15 @@ SmearPlugin::setupAndProcess(SmearProcessorBase &processor,
 
     // lengths are in pixels of the full image: the horizontal render scale is used, and the pixel aspect ratio
     // only places the centre (the smear is done on the pixels, as if they were square)
-    const double srcPar = ( _srcClip && _srcClip->isConnected() ) ? _srcClip->getPixelAspectRatio() : 1.;
-    const double pixelAspect = (srcPar > 0.) ? srcPar : 1.;
+    const double pixelAspect = Coords::parOrOne( ( _srcClip && _srcClip->isConnected() ) ? _srcClip->getPixelAspectRatio() : 1. );
     SmearSettings s;
     const double length = (std::max)( 0., _length->getValueAtTime(time) );
     const double angle = _angle->getValueAtTime(time) * kDegToRad;
     const OfxPointD center = _center->getValueAtTime(time);
     s.type = (TypeEnum)_type->getValueAtTime(time);
     s.samples = (std::max)( 1, _samples->getValueAtTime(time) );
-    s.cx = (float)(center.x * args.renderScale.x / pixelAspect) - kCenterPixelOffset;
-    s.cy = (float)(center.y * args.renderScale.y) - kCenterPixelOffset;
+    s.cx = (float)(center.x * args.renderScale.x / pixelAspect); // pixel (x, y) is sampled at (x, y)
+    s.cy = (float)(center.y * args.renderScale.y);
     s.dx = (float)std::sin(angle); // 0: up, 90: right
     s.dy = (float)std::cos(angle);
     s.theta = length; // an angle does not depend on the render scale
@@ -538,8 +514,7 @@ SmearPlugin::setupAndProcess(SmearProcessorBase &processor,
     s.blackOutside = _blackOutside->getValueAtTime(time);
     OfxRectI srcRodPixel = {0, 0, 0, 0};
     if ( src.get() ) {
-        const double par = _srcClip->getPixelAspectRatio();
-        Coords::toPixelEnclosing(_srcClip->getRegionOfDefinition(time), args.renderScale, par > 0. ? par : 1., &srcRodPixel);
+        Coords::toPixelEnclosing(_srcClip->getRegionOfDefinition(time), args.renderScale, pixelAspect, &srcRodPixel);
     }
     processor.setProcess( _processR->getValueAtTime(time), _processG->getValueAtTime(time),
                           _processB->getValueAtTime(time), _processA->getValueAtTime(time) );
@@ -650,8 +625,8 @@ SmearPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
     OfxRectD roi = srcRod;
     if ( (TypeEnum)_type->getValueAtTime(time) != eTypeRadial ) {
         const double length = (std::max)( 0., _length->getValueAtTime(time) );
-        const double par = _srcClip->getPixelAspectRatio();
-        const double padX = reach(length, args.renderScale) / args.renderScale.x * ( (par > 0.) ? par : 1. );
+        const double par = Coords::parOrOne( _srcClip->getPixelAspectRatio() );
+        const double padX = reach(length, args.renderScale) / args.renderScale.x * par;
         const double padY = reach(length, args.renderScale) / args.renderScale.y;
         roi = args.regionOfInterest;
         roi.x1 -= padX;
@@ -681,8 +656,7 @@ SmearPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
     if ( Coords::rectIsEmpty(srcRod) || Coords::rectIsInfinite(srcRod) || (length <= 0.) ) {
         return false; // the region of the Source
     }
-    const double srcPar = _srcClip->getPixelAspectRatio();
-    const double par = (srcPar > 0.) ? srcPar : 1.;
+    const double par = Coords::parOrOne( _srcClip->getPixelAspectRatio() );
     double padX = reach(length, args.renderScale) / args.renderScale.x * par;
     double padY = reach(length, args.renderScale) / args.renderScale.y;
     rod = srcRod;
@@ -764,7 +738,7 @@ SmearPluginFactory::describe(ImageEffectDescriptor &desc)
 
 void
 SmearPluginFactory::describeInContext(ImageEffectDescriptor &desc,
-                                      ContextEnum context)
+                                      ContextEnum /*context*/)
 {
     ClipDescriptor *srcClip = desc.defineClip(kOfxImageEffectSimpleSourceClipName);
 
@@ -785,9 +759,7 @@ SmearPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     ClipDescriptor *maskClip = desc.defineClip("Mask");
     maskClip->addSupportedComponent(ePixelComponentAlpha);
     maskClip->setTemporalClipAccess(false);
-    if (context != eContextPaint) {
-        maskClip->setOptional(true);
-    }
+    maskClip->setOptional(true);
     maskClip->setSupportsTiles(kSupportsTiles);
     maskClip->setIsMask(true);
 
@@ -834,12 +806,7 @@ SmearPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamCenterLabel);
         param->setHint(kParamCenterHint);
         param->setDoubleType(eDoubleTypeXYAbsolute);
-        // Some hosts (e.g. Resolve) may not support normalized defaults (setDefaultCoordinateSystem(eCoordinatesNormalised))
-        if ( param->supportsDefaultCoordinateSystem() ) {
-            param->setDefaultCoordinateSystem(eCoordinatesNormalised); // no need of kParamDefaultsNormalised
-        } else {
-            gHostSupportsDefaultCoordinateSystem = false; // no multithread here, see kParamDefaultsNormalised
-        }
+        ofxsSetDefaultCoordinateSystemNormalised(*param); // see ofxsNormalisedDefaults.h
         param->setDefault(0.5, 0.5);
         param->setDisplayRange(-10000, -10000, 10000, 10000); // Resolve requires display range or values are clamped to (-1,1)
         param->setIncrement(1.);
@@ -852,7 +819,7 @@ SmearPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamLengthLabel);
         param->setHint(kParamLengthHint);
         param->setDefault(5.);
-        param->setRange(0., DBL_MAX);
+        param->setRange(0., 1000.);
         param->setDisplayRange(0., 100.);
         if (page) {
             page->addChild(*param);
@@ -892,19 +859,6 @@ SmearPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     }
 
     ofxsMaskMixDescribeParams(desc, page);
-
-    // Some hosts (e.g. Resolve) may not support normalized defaults (setDefaultCoordinateSystem(eCoordinatesNormalised))
-    if (!gHostSupportsDefaultCoordinateSystem) {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamDefaultsNormalised);
-        param->setDefault(true);
-        param->setEvaluateOnChange(false);
-        param->setIsSecretAndDisabled(true);
-        param->setIsPersistent(true);
-        param->setAnimates(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
 } // SmearPluginFactory::describeInContext
 
 ImageEffect*

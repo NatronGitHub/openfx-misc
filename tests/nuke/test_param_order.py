@@ -77,9 +77,6 @@ _OUTPUT = {"NatronOfxParamProcess" + _c: "output" for _c in "RGBA"}
 
 # Our param name -> Nuke knob name, by plug-in (before COMMON_NAMES).
 NAMES = {
-    "net.sf.openfx.Smear": {
-        "type": "BlurType", "center": "BlurCenter", "length": "BlurLength",
-        "angle": "BlurAngle", "samples": "Samples"},
     "net.sf.openfx.GradePlugin": {
         "offset": "add", "clampBlack": "black_clamp",
         "clampWhite": "white_clamp"},
@@ -159,6 +156,9 @@ NAMES = {
     "net.sf.openfx.STMap": {"channelU": "uv", "channelV": "uv",
                             "unpremultUV": "premultiplied"},
     "net.sf.openfx.GodRays": {"skewX": "skew", "skewY": "skew"},
+    "net.sf.openfx.Smear": {
+        "type": "BlurType", "center": "BlurCenter", "length": "BlurLength",
+        "angle": "BlurAngle", "samples": "Samples"},
     "eu.cimg.EdgeDetect": {"filter": "edgedetector"},
     "eu.cimg.CImgMatrix3x3": {
         "matrix%d%d" % (_i, _j): "matrix"
