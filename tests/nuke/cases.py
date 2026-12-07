@@ -163,6 +163,14 @@ def _hash(x, y):
                  for a, b, c, m in _HASH) + (1.,)
 
 
+_UVBLOCK = "(x >= 8 && x < 24 && y >= 8 && y < 24)"
+
+
+def _uvblock(x, y):
+    inside = 8 <= x < 24 and 8 <= y < 24
+    return (3. if inside else 0., -2. if inside else 0., _hash(x, y)[2], 1.)
+
+
 def _hue_wheel(x, y, radius):
     dx, dy = x - 15.5, y - 15.5
     return (.5 + dx / radius,
@@ -374,6 +382,14 @@ IMAGES = {
         "nuke": tuple("fmod(%d * x * x + %d * y + %d * x * y, %d) / %d"
                       % (a, b, c, m, m) for a, b, c, m in _HASH) + ("1",),
         "py": _hash,
+    },
+    # VectorBlur: R and G are a vector in pixels, (3, -2) in a block and
+    # (0, 0) around it; B is the picture that is blurred; opaque.
+    "uvblock": {
+        "nuke": (_UVBLOCK + " ? 3 : 0", _UVBLOCK + " ? -2 : 0",
+                 "fmod(%d * x * x + %d * y + %d * x * y, %d) / %d" % (
+                     _HASH[2] + _HASH[2][3:]), "1"),
+        "py": _uvblock,
     },
     # All hues around the centre, the saturation growing with the radius,
     # going outside [0, 1] in the corners; r + g + b = 1.5; opaque.
@@ -3469,6 +3485,82 @@ for _steps in (1, 2, 3, 5):
                              "center": [cx(16), 16]}),
         input="ramp", channels="rgba", tolerance=2e-2,
         clips={"Source": "ramp", "Mask": "white"}))
+
+# VectorBlur (#542): Gather is the reference's VectorBlur, Scatter its
+# VectorBlur2. The vector is the same for all pixels (the reference's
+# constant, with no uv channels), or it is R and G of "uvblock", copied to
+# the forward layer in the reference.
+VECTORBLUR = ofx_id("VectorBlur")
+_VB_CONSTANT = {"channelU": 4, "channelV": 4, "method": "Gather",
+                "lockBorder": 1}
+_VB_BLOCK = {"nuke_inputs": ["uvblock"],
+             "clips": {"Source": "uvblock", "UV": "uvblock"},
+             "channels": "rgb", "tolerance": 1e-4}
+_VB_FORWARD = ("m = nuke.nodes.Expression(inputs=[images['uvblock']],"
+               " expr0='r', expr1='g')\n"
+               "m['channel0'].fromScript('forward.u')\n"
+               "m['channel1'].fromScript('forward.v')\n"
+               "n.setInput(0, m)\n"
+               "n['uv'].setValue('forward')")
+CASES += [
+    case("VectorBlur constant 3 1",
+         ("VectorBlur", {"uv": "none", "constant": [3, 1]}),
+         (VECTORBLUR, dict(_VB_CONSTANT, uvConstant=[3, 1])),
+         input="hash", clips={"Source": "hash", "UV": "hash"}),
+    case("VectorBlur constant -2.5 4, offset 0",
+         ("VectorBlur", {"uv": "none", "constant": [-2.5, 4], "offset": 0}),
+         (VECTORBLUR, dict(_VB_CONSTANT, uvConstant=[-2.5, 4], uvOffset=0)),
+         input="hash", clips={"Source": "hash", "UV": "hash"}),
+    case("VectorBlur constant 2 3, scale 2 0.5, offset -1",
+         ("VectorBlur", {"uv": "none", "constant": [2, 3], "scale": [2, .5],
+                         "offset": -1}),
+         (VECTORBLUR, dict(_VB_CONSTANT, uvConstant=[2, 3], uvScale=[2, .5],
+                           uvOffset=-1)),
+         input="hash", clips={"Source": "hash", "UV": "hash"}),
+    # short segments: on two pixels of the main axis, or on three with more
+    # of the segment in the first than in the last, the first pixel weighs
+    # as a whole one; shorter than a pixel, the segment is one pixel long
+    case("VectorBlur constant 1.5 0.5, offset -0.8",
+         ("VectorBlur", {"uv": "none", "constant": [1.5, .5],
+                         "offset": -.8}),
+         (VECTORBLUR, dict(_VB_CONSTANT, uvConstant=[1.5, .5],
+                           uvOffset=-.8)),
+         input="hash", clips={"Source": "hash", "UV": "hash"}),
+    case("VectorBlur constant -1 2.2, offset -0.25",
+         ("VectorBlur", {"uv": "none", "constant": [-1, 2.2],
+                         "offset": -.25}),
+         (VECTORBLUR, dict(_VB_CONSTANT, uvConstant=[-1, 2.2],
+                           uvOffset=-.25)),
+         input="hash", clips={"Source": "hash", "UV": "hash"}),
+    case("VectorBlur constant 0.3 -0.6",
+         ("VectorBlur", {"uv": "none", "constant": [.3, -.6]}),
+         (VECTORBLUR, dict(_VB_CONSTANT, uvConstant=[.3, -.6])),
+         input="hash", clips={"Source": "hash", "UV": "hash"}),
+    # the vectors in the forward layer, as from a render
+    case("VectorBlur uv = forward",
+         ("VectorBlur", {}), (VECTORBLUR, {"method": "Gather",
+                                           "lockBorder": 1}),
+         nuke_post=_VB_FORWARD, **_VB_BLOCK),
+    case("VectorBlur uv = forward, method forward",
+         ("VectorBlur", {"method": "forward"}),
+         (VECTORBLUR, {"method": "Scatter"}),
+         nuke_post=_VB_FORWARD, **_VB_BLOCK),
+    case("VectorBlur2 uv = forward, uniform",
+         ("VectorBlur2", {"scale": 1, "blur_type": "uniform"}),
+         (VECTORBLUR, {"method": "Scatter"}),
+         nuke_post=_VB_FORWARD, **_VB_BLOCK),
+    case("VectorBlur2 uv = forward, gaussian, falloff 0.5, scale 2",
+         ("VectorBlur2", {"scale": 2, "blur_type": "gaussian",
+                          "motion_falloff": .5}),
+         (VECTORBLUR, {"method": "Scatter", "blurType": "Gaussian",
+                       "falloff": .5, "uvScale": [2, 2]}),
+         nuke_post=_VB_FORWARD, **_VB_BLOCK),
+    case("VectorBlur2 uv = forward, offset 0, not normalized",
+         ("VectorBlur2", {"scale": 1, "blur_type": "uniform",
+                          "offset": 0, "normalize": False}),
+         (VECTORBLUR, {"method": "Scatter", "uvOffset": 0, "normalize": 0}),
+         nuke_post=_VB_FORWARD, **_VB_BLOCK),
+]
 
 # ---------------------------------------------------------------- Filter
 CIMG = "net.sf.cimg."

@@ -199,6 +199,7 @@ ofxmisc_plugin(TimeDissolve ID net.sf.openfx.TimeDissolvePlugin COMPONENTS THREA
 ofxmisc_plugin(TimeOffset ID net.sf.openfx.timeOffset COMPONENTS THREADS)
 ofxmisc_plugin(TrackerPM ID net.sf.openfx.TrackerPM COMPONENTS THREADS TRACKING TEXT)
 ofxmisc_plugin(Transform ID net.sf.openfx.Transform COMPONENTS THREADS TRANSFORM3X3 TRANSFORM_INTERACT SHUTTER)
+ofxmisc_plugin(VectorBlur ID net.sf.openfx.VectorBlur COMPONENTS THREADS MULTIPLANE)
 ofxmisc_plugin(VectorToColor ID net.sf.openfx.VectorToColorPlugin COMPONENTS THREADS LUT)
 ofxmisc_plugin(WhiteBalance ID net.sf.openfx.WhiteBalance COMPONENTS THREADS)
 
