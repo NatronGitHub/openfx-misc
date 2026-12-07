@@ -46,17 +46,19 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginDescription \
     "Blur each pixel along its motion vector, to give motion blur to a picture that was rendered without it.\n" \
     "The vectors are two channels of the UV input, in pixels (U: the horizontal move, V: the vertical move); " \
-    "the motion layer of a render can be chosen directly. The blur of a pixel is a segment as long as its vector " \
-    "times Scale, placed by Offset (-0.5: centred on the pixel).\n" \
+    "on hosts that support it, the motion layer of a render can be chosen directly. The blur of a pixel is a " \
+    "segment as long as its vector times Scale, placed by Offset (-0.5: centred on the pixel).\n" \
     "Gather: each pixel becomes the mean of the Source along the segment of its own vector. It is fast, and " \
-    "what the older VectorBlur node of the reference host does (method 'backward').\n" \
+    "right where the vectors change slowly.\n" \
     "Scatter: each pixel of the Source is spread along its own vector, and each pixel of the output is the mean " \
     "of what it receives: a moving object blurs over a still background, and a still object stays sharp in " \
-    "front of a moving background. It is what the newer VectorBlur node of the reference host does.\n" \
-    "The weights were measured on the reference. Along the axis that the vector follows most, each pixel that the " \
-    "segment crosses weighs by the length of the segment in it, on the line of the vector, shared between the " \
-    "two nearest pixels of the other axis. Gaussian multiplies these weights by a gaussian of the distance " \
-    "to the middle of the segment, of deviation Falloff times half the length of the segment."
+    "front of a moving background.\n" \
+    "Along the axis that the vector follows most, each pixel that the segment crosses weighs by the length of the " \
+    "segment in it, on the line of the vector, shared between the two nearest pixels of the other axis. Gather " \
+    "reads a segment shorter than one pixel as one pixel long, about its middle; and when the segment is on two " \
+    "pixels of that axis, or on three with more of it in the first one than in the last one, the first pixel " \
+    "weighs as a whole one. Gaussian multiplies the weights by a gaussian of the distance to the middle of the " \
+    "segment, of deviation Falloff times half the length of the segment."
 
 #define kPluginIdentifier "net.sf.openfx.VectorBlur"
 // history:
@@ -128,14 +130,14 @@ enum BlurTypeEnum
 
 #define kParamBlackOutside "blackOutside"
 #define kParamBlackOutsideLabel "Black Outside"
-#define kParamBlackOutsideHint "Gather: outside of the Source the picture is black. If unchecked, as in the reference's node: the " \
+#define kParamBlackOutsideHint "Gather: outside of the Source the picture is black. If unchecked, the " \
     "pixels of the edge of the Source are repeated up to the format, and beyond the format and the Source the picture is " \
     "mirrored (about the middle of the first column and row, and about the far edge of the last ones)."
 
 #define kParamLockBorder "lockBorder"
 #define kParamLockBorderLabel "Lock Border"
 #define kParamLockBorderHint "Gather: the outermost columns and rows of the Source are only blurred along themselves " \
-    "(the part of the vector that crosses the border is ignored), as in the reference's node."
+    "(the part of the vector that crosses the border is ignored)."
 
 #ifdef OFX_EXTENSIONS_NATRON
 #define kParamProcessR kNatronOfxParamProcessR
@@ -214,8 +216,7 @@ struct VectorBlurSettings
         double m0 = (std::max)( (std::min)(e0, e1), (double)-reach );
         double m1 = (std::min)( (std::max)(e0, e1), (double)reach );
         if ( !scatter && (m1 - m0 < 1.) ) {
-            // Gather (measured on the tests/nuke reference): a segment shorter than one pixel is read as one
-            // pixel long, about its middle
+            // Gather: a segment shorter than one pixel is read as one pixel long, about its middle
             const double middle = 0.5 * (m0 + m1);
             m0 = middle - 0.5;
             m1 = middle + 0.5;
@@ -234,8 +235,8 @@ struct VectorBlurSettings
             auto coverOf = [m0, m1](int k) -> double {
                 return (std::min)(m1, k + 0.5) - (std::max)(m0, k - 0.5);
             };
-            // Gather (measured on the tests/nuke reference): when the segment is on two pixels of the axis, or on
-            // three with more of it in the first one than in the last one, the first pixel weighs as a whole one
+            // Gather: when the segment is on two pixels of the axis, or on three with more of it in the first
+            // one than in the last one, the first pixel weighs as a whole one
             int kFirst = k0;
             int kLast = k1;
             while ( (kFirst < kLast) && !(coverOf(kFirst) > 1e-9) ) {
@@ -461,7 +462,7 @@ private:
                 double u, v;
                 vector(x, y, &u, &v);
                 if (_s.lockBorder) {
-                    // a pixel of the border is only blurred along it (measured on the tests/nuke reference)
+                    // a pixel of the border is only blurred along it
                     if ( (x <= rod.x1) || (rod.x2 - 1 <= x) ) {
                         u = 0.;
                     }
@@ -478,9 +479,9 @@ private:
                         if (_s.blackOutside) {
                             continue;
                         }
-                        // Measured on the tests/nuke reference: beyond the format and the Source, mirrored about the middle of
-                        // the first pixel, and about the far edge of the last one (further than one reflection:
-                        // the edge); then outside of the Source, its nearest pixel
+                        // beyond the format and the Source, mirrored about the middle of the first pixel, and about
+                        // the far edge of the last one (further than one reflection: the edge); then outside of
+                        // the Source, its nearest pixel
                         const OfxRectI& m = _mirror;
                         if (sx < m.x1) {
                             sx = 2 * m.x1 - sx;
@@ -968,7 +969,7 @@ VectorBlurPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
     }
 }
 
-// the output is where the Source is (as the reference's node without 'grow bbox')
+// the output is where the Source is
 bool
 VectorBlurPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
                                         OfxRectD &rod)
