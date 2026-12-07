@@ -59,8 +59,6 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
-#define kParamPremultChanged "premultChanged"
-
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
 #define kSupportsRenderScale 1
@@ -927,16 +925,7 @@ Log2LinPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
     ofxsMixDescribeParams(desc, page);
 
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamPremultChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
     //std::cout << "describeInContext! OK\n";
 } // Log2LinPluginFactory::describeInContext
 

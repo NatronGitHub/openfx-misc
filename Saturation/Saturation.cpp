@@ -118,8 +118,6 @@ static constexpr unsigned kVersionAcesAp1Fixed = 3;
 #define kParamClampWhiteLabel "Clamp White"
 #define kParamClampWhiteHint "All colors above 1 on output are set to 1."
 
-#define kParamPremultChanged "premultChanged"
-
 
 class SaturationProcessorBase
     : public ImageProcessor
@@ -813,16 +811,7 @@ SaturationPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &
     ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
     ofxsMixDescribeParams(desc, page);
 
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamPremultChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
 } // SaturationPluginFactory::describeInContext
 
 template<unsigned int majorVersion>

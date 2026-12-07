@@ -129,8 +129,6 @@ static bool gParametricPeriodic = false;
 #define kParamMixLuminanceLabel ""
 #define kParamMixLuminanceHint "Mix luminance"
 
-#define kParamPremultChanged "premultChanged"
-
 #define kCurveSat 0
 #define kCurveLum 1
 #define kCurveRed 2
@@ -1002,16 +1000,7 @@ HueCorrectPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
     ofxsMixDescribeParams(desc, page);
 
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamPremultChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
 } // HueCorrectPluginFactory::describeInContext
 
 ImageEffect*

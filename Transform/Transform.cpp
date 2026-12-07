@@ -508,16 +508,7 @@ TransformPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, eFilterDownscaleExact, /*maskFringe=*/ false, /*extendEdges=*/ true); // Exact by default (issue #270), Extend Edges (issue #534)
 
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamSrcClipChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    ofxsPremultDescribeParamChanged(desc, kParamSrcClipChanged, page);
 }
 
 ImageEffect*
@@ -555,16 +546,7 @@ TransformMaskedPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     Transform3x3DescribeInContextEnd(desc, context, page, true, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, eFilterDownscaleExact, /*maskFringe=*/ true, /*extendEdges=*/ true); // Exact by default (issue #270), Extend Edges (issue #534)
 
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamSrcClipChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    ofxsPremultDescribeParamChanged(desc, kParamSrcClipChanged, page);
 }
 
 ImageEffect*
@@ -599,16 +581,7 @@ DirBlurPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     Transform3x3DescribeInContextEnd(desc, context, page, true, Transform3x3Plugin::eTransform3x3ParamsTypeDirBlur, eTransform3x3FilteringSincPrefilter, eFilterDownscaleOff, /*maskFringe=*/ true); // Off by default: DirBlur 1.0 is released (issue #270)
 
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamSrcClipChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    ofxsPremultDescribeParamChanged(desc, kParamSrcClipChanged, page);
 }
 
 ImageEffect*

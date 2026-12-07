@@ -34,6 +34,7 @@
 
 #include "ofxsTransform3x3.h"
 #include "ofxsCoords.h"
+#include "ofxsRGBAProcessing.h" // ofxsPremultDescribeParamChanged
 #include "ofxsMatrix2D.h" // ofxsSinCosDegrees
 #include "ofxsNormalisedDefaults.h"
 #include "ofxsThreadSuite.h"
@@ -2347,16 +2348,7 @@ Card3DPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, eFilterDownscaleExact); // Exact by default (issue #270)
 
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamSrcClipChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    ofxsPremultDescribeParamChanged(desc, kParamSrcClipChanged, page);
 
     // interactive
     {

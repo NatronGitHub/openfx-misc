@@ -99,8 +99,6 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamClampLabel "Clamp"
 #define kParamClampHint "Clamp the inverted channels to [0,1], before premultiplication, masking and mixing. Values below 0 or above 1 (e.g. superblacks and superwhites) otherwise give inverted values above 1 or below 0."
 
-#define kParamPremultChanged "premultChanged"
-
 
 // Base class for the RGBA and the Alpha processor
 class InvertBase
@@ -662,16 +660,7 @@ InvertPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     ofxsMixDescribeParams(desc, page);
     //std::cout << "describeincontext!" << (int)context << " OK\n";
 
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamPremultChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
 } // InvertPluginFactory::describeInContext
 
 ImageEffect*

@@ -22,8 +22,6 @@
 using namespace OFX;
 
 
-#define kParamPremultChanged "premultChanged"
-
 #ifdef OFX_EXTENSIONS_NATRON
 #define kParamProcessR kNatronOfxParamProcessR
 #define kParamProcessRLabel kNatronOfxParamProcessRLabel
@@ -352,14 +350,7 @@ CImgFilterPluginHelperBase::describeInContextEnd(ImageEffectDescriptor &desc,
     }
 
     if (hasUnpremult) {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamPremultChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        if (page) {
-            page->addChild(*param);
-        }
+        ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
     }
 }
 

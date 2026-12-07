@@ -232,8 +232,6 @@ enum TargetWhiteEnum
 #define kParamTargetTintLabel "Target Tint"
 #define kParamTargetTintHint "The distance of the target white from the locus (Duv), perpendicular to it in the CIE 1960 uv diagram, used when Target White is Temperature/Tint. Positive values are greener (above the locus), negative values are more magenta: a positive value adds green to the image."
 
-#define kParamPremultChanged "premultChanged"
-
 // D65 temperature: the CIE D65 illuminant has a CCT of 6500*1.4388/1.4380 = 6504 K
 // (the value of c2 changed after the definition of the D illuminants).
 #define kTemperatureDefault 6504.
@@ -1283,16 +1281,7 @@ WhiteBalancePluginFactory::describeInContext(ImageEffectDescriptor &desc,
     ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
     ofxsMixDescribeParams(desc, page);
 
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamPremultChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
 } // WhiteBalancePluginFactory::describeInContext
 
 ImageEffect*

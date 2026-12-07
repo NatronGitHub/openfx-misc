@@ -30,6 +30,7 @@
 #include "ofxsChoiceToEnum.h"
 #include "ofxsTransformInteract.h"
 #include "ofxsCoords.h"
+#include "ofxsRGBAProcessing.h" // ofxsPremultDescribeParamChanged
 #include "ofxsThreadSuite.h"
 
 using namespace OFX;
@@ -115,8 +116,6 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #ifndef USE_STEPS
 #define kTransform3x3MotionBlurCount 1000 // number of transforms used in the motion
 #endif
-
-#define kParamPremultChanged "premultChanged"
 
 #ifdef OFX_EXTENSIONS_NATRON
 #define OFX_COMPONENTS_OK(c) ((c)== ePixelComponentAlpha || (c) == ePixelComponentXY || (c) == ePixelComponentRGB || (c) == ePixelComponentRGBA)
@@ -1302,16 +1301,7 @@ GodRaysPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     ofxsMaskMixDescribeParams(desc, page, /*maskFringe=*/ true);
 
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamPremultChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
 } // GodRaysPluginFactory::describeInContext
 
 ImageEffect*

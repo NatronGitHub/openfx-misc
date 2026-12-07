@@ -38,6 +38,7 @@
 #include "ofxsChoiceToEnum.h"
 #include "ofxsMultiPlane.h"
 #include "ofxsCoords.h"
+#include "ofxsRGBAProcessing.h" // ofxsPremultDescribeParamChanged
 #include "ofxsMaskMix.h"
 #include "ofxsMacros.h"
 #include "ofxsThreadSuite.h"
@@ -2394,26 +2395,8 @@ MergePluginFactory<majorVersion,plugin>::describeInContext(ImageEffectDescriptor
 
     if ( getImageEffectHostDescription()->supportsPixelComponent(ePixelComponentRGB) ) {
         // two hidden parameters to keep track of the fact that the user explicitly checked or unchecked tha "A" checkbox
-        {
-            BooleanParamDescriptor* param = desc.defineBooleanParam(kParamAChannelsAChanged);
-            param->setDefault(false);
-            param->setIsSecretAndDisabled(true);
-            param->setAnimates(false);
-            param->setEvaluateOnChange(false);
-            if (page) {
-                page->addChild(*param);
-            }
-        }
-        {
-            BooleanParamDescriptor* param = desc.defineBooleanParam(kParamBChannelsAChanged);
-            param->setDefault(false);
-            param->setIsSecretAndDisabled(true);
-            param->setAnimates(false);
-            param->setEvaluateOnChange(false);
-            if (page) {
-                page->addChild(*param);
-            }
-        }
+        ofxsPremultDescribeParamChanged(desc, kParamAChannelsAChanged, page);
+        ofxsPremultDescribeParamChanged(desc, kParamBChannelsAChanged, page);
     }
 
     ofxsMaskMixDescribeParams(desc, page, /*maskFringe=*/ true);

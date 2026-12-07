@@ -28,6 +28,7 @@
 
 #include "ofxsPixelProcessor.h"
 #include "ofxsCoords.h"
+#include "ofxsRGBAProcessing.h" // ofxsPremultDescribeParamChanged
 #include "ofxsMacros.h"
 
 using namespace OFX;
@@ -600,16 +601,7 @@ MirrorPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         }
     }
 
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamSrcClipChanged);
-        param->setDefault(false);
-        param->setIsSecretAndDisabled(true);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    ofxsPremultDescribeParamChanged(desc, kParamSrcClipChanged, page);
 } // MirrorPluginFactory::describeInContext
 
 ImageEffect*
