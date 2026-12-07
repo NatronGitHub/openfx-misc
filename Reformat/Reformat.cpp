@@ -640,8 +640,9 @@ ReformatPlugin::getBoxValues(const double time, int *w, int *h, double *par, boo
         } else {
             // a value that is not an option (a corrupt project, a buggy host) is the default format: casting it
             // would be undefined, and it left the size and PAR unset (#506)
-            EParamFormat format = ofxsChoiceToEnum(_format->getValue(), (EParamFormat)(eParamFormatCount - 1)).value_or(kParamFormatDefault);
-            getFormatResolution(format, w, h, par);
+            if ( !getFormatResolution(_format->getValue(), w, h, par) ) {
+                getFormatResolution(kParamFormatDefault, w, h, par);
+            }
             assert(*par != -1);
         }
         *boxFixed = true;
