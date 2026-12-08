@@ -49,18 +49,19 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Blur each pixel along its motion vector, to give motion blur to a picture that was rendered without it.\n" \
     "The vectors are two channels of the UV input, in pixels (U: the horizontal move, V: the vertical move); " \
     "on hosts that support it, the motion layer of a render can be chosen directly. The blur of a pixel is a " \
-    "segment as long as its vector times Scale, placed by Offset (-0.5: centred on the pixel).\n" \
+    "segment as long as its vector times Motion Amount, placed by Shutter Offset (-0.5: centred on the pixel). " \
+    "Motion Amount is 0 by default: set it (1 for vectors that are the move over one frame) to blur.\n" \
+    "Scatter (the default): each pixel of the Source is spread along its own vector, and each pixel of the " \
+    "output is the mean of what it receives: a moving object blurs over a still background, and a still object " \
+    "stays sharp in front of a moving background.\n" \
     "Gather: each pixel becomes the mean of the Source along the segment of its own vector. It is fast, and " \
     "right where the vectors change slowly.\n" \
-    "Scatter: each pixel of the Source is spread along its own vector, and each pixel of the output is the mean " \
-    "of what it receives: a moving object blurs over a still background, and a still object stays sharp in " \
-    "front of a moving background.\n" \
     "Along the axis that the vector follows most, each pixel that the segment crosses weighs by the length of the " \
     "segment in it, on the line of the vector, shared between the two nearest pixels of the other axis. Gather " \
     "reads a segment shorter than one pixel as one pixel long, about its middle; and when the segment is on two " \
     "pixels of that axis, or on three with more of it in the first one than in the last one, the first pixel " \
     "weighs as a whole one. Gaussian multiplies the weights by a gaussian of the distance to the middle of the " \
-    "segment, of deviation Falloff times half the length of the segment."
+    "segment, of deviation Motion Falloff times half the length of the segment."
 
 #define kPluginIdentifier "net.sf.openfx.VectorBlur"
 // history:
@@ -76,9 +77,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kRenderThreadSafety eRenderFullySafe
 
 #define kClipUV "UV"
-#define kClipUVHint "The motion vectors, in pixels. Without it, every pixel moves by Add. An 8- or 16-bit UV " \
-    "input (on hosts that give it the depth of the Source) holds vectors of 0 to 1 pixel only, times Scale: use " \
-    "Scale and Add to reach other values."
+#define kClipUVHint "The motion vectors, in pixels. Without it, every pixel moves by UV Offset. An 8- or 16-bit " \
+    "UV input (on hosts that give it the depth of the Source) holds vectors of 0 to 1 pixel only: use UV Offset " \
+    "and Motion Amount to reach other values."
 
 #define kParamChannelU "channelU"
 #define kParamChannelULabel "U Channel"
@@ -89,70 +90,92 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamChannelVLabel "V Channel"
 #define kParamChannelVHint "The channel of the UV input that holds the vertical move, in pixels."
 
-#define kParamMethod "method"
-#define kParamMethodLabel "Method"
-#define kParamMethodHint "How the vectors are used."
-#define kParamMethodOptionGather "Gather", "Each pixel is the mean of the Source along its own vector.", "gather"
-#define kParamMethodOptionScatter "Scatter", "Each pixel of the Source is spread along its own vector. Within the " \
-    "format, the pixels on the left and right edges of the Source do not move horizontally, and those on the bottom " \
-    "and top edges do not move vertically.", "scatter"
-enum MethodEnum
+#define kParamOutput "output"
+#define kParamOutputLabel "Output"
+#define kParamOutputHint "What the output shows."
+#define kParamOutputOptionResult "Result", "The blurred Source.", "result"
+#define kParamOutputOptionUVs "UVs", "The vectors the blur is made of, in pixels, before Motion Amount: U plus the " \
+    "first UV Offset in red, V plus the second one in green (both divided by the UV Alpha), and 0 in blue and alpha.", "uvs"
+enum OutputEnum
 {
-    eMethodGather = 0,
-    eMethodScatter,
+    eOutputResult = 0,
+    eOutputUVs,
 };
+
+#define kParamInvertUV "invertUV"
+#define kParamInvertUVLabel "Invert UV"
+#define kParamInvertUVHint "Invert the vectors and the shutter together: each pixel blurs along the same segment, " \
+    "so neither the result nor the UVs output changes."
+
+#define kParamUVOffset "uvOffset"
+#define kParamUVOffsetLabel "UV Offset"
+#define kParamUVOffsetHint "A vector added to every vector of the UV input (before the UV Alpha and Motion Amount), " \
+    "in square pixels; without a UV input, the vector of every pixel. The region of definition grows by it: by " \
+    "half its length times Motion Amount on each side, moved along it by Shutter Offset (unless the Source covers " \
+    "the format)."
+
+#define kParamAlpha "alpha"
+#define kParamAlphaLabel "UV Alpha"
+#define kParamAlphaHint "The channel of the UV input that the vectors are premultiplied by. Scatter: the vectors " \
+    "(plus UV Offset) are divided by it, and each pixel of the Source weighs by it in the result (not in the " \
+    "Normalize divisor), so the result is multiplied by it; a pixel where it is 0 or below brings nothing (the " \
+    "constant 0 gives black). Gather: where it is between 0.01 and 1, the vectors are divided by it; at 0.01 or " \
+    "below, the pixel does not move; at 1 or above, the vectors are used as they are. The default, the constant " \
+    "1, changes nothing. Not used without a UV input."
 
 #define kParamBlurType "blurType"
 #define kParamBlurTypeLabel "Blur Type"
 #define kParamBlurTypeHint "The weights along the segment."
 #define kParamBlurTypeOptionUniform "Uniform", "The same weight all along the segment.", "uniform"
-#define kParamBlurTypeOptionGaussian "Gaussian", "More weight in the middle of the segment (see Falloff).", "gaussian"
+#define kParamBlurTypeOptionGaussian "Gaussian", "More weight in the middle of the segment (see Motion Falloff).", "gaussian"
 enum BlurTypeEnum
 {
     eBlurTypeUniform = 0,
     eBlurTypeGaussian,
 };
 
-#define kParamFalloff "falloff"
-#define kParamFalloffLabel "Falloff"
-#define kParamFalloffHint "Gaussian: the deviation of the gaussian, in half lengths of the segment."
+#define kParamMotionAmount "motionAmount"
+#define kParamMotionAmountLabel "Motion Amount"
+#define kParamMotionAmountHint "The vectors are multiplied by this (U by the first value, V by the second): the " \
+    "length of the blur, in vectors."
 
-#define kParamScale "uvScale"
-#define kParamScaleLabel "Scale"
-#define kParamScaleHint "The vectors are multiplied by this (U by the first value, V by the second): the length of the blur, in vectors."
+#define kParamMotionFalloff "motionFalloff"
+#define kParamMotionFalloffLabel "Motion Falloff"
+#define kParamMotionFalloffHint "Gaussian: the deviation of the gaussian, in half lengths of the segment (from 0.08, " \
+    "a sharp fall-off, to 1, a shallow one)."
 
-#define kParamConstant "uvConstant"
-#define kParamConstantLabel "Add"
-#define kParamConstantHint "A vector added to every vector of the UV input (before Scale), in square pixels; " \
-    "without a UV input, the vector of every pixel. The region of definition grows by it: by half its length " \
-    "times Scale on each side, moved along it by Offset (unless the Source covers the format)."
-
-#define kParamOffset "uvOffset"
-#define kParamOffsetLabel "Offset"
-#define kParamOffsetHint "Where the blur is along the vector: -0.5 centres it on the pixel, 0 starts it at the pixel " \
-    "(the pixel is where the move begins), -1 ends it at the pixel."
+#define kParamShutterOffset "shutterOffset"
+#define kParamShutterOffsetLabel "Shutter Offset"
+#define kParamShutterOffsetHint "Where the blur is along the vector: -0.5 centres it on the pixel, 0 starts it at the " \
+    "pixel (the pixel is where the move begins), -1 ends it at the pixel."
 
 #define kParamGrowRoD "growBbox"
 #define kParamGrowRoDLabel "Grow RoD"
 #define kParamGrowRoDHint "The region of definition also grows by this, in square pixels, on each side (left and " \
     "right, bottom and top): set it when the vectors of the UV input move pixels out of the Source. A side of the " \
-    "Source that is at or inside the format does not grow beyond the format. Without a UV input and with Add at " \
-    "zero, the Source is unchanged and nothing grows."
-
-#define kParamAlpha "alpha"
-#define kParamAlphaLabel "Alpha"
-#define kParamAlphaHint "The channel of the UV input that the vectors are premultiplied by. Where it is between " \
-    "0.01 and 1, the vectors (plus Add) are divided by it; at 0.01 or below, the pixel does not move; at 1 or " \
-    "above, the vectors are used as they are, as with the default, the constant 1. With Scatter, there is no " \
-    "0.01 threshold, and a pixel moves along the vector of the more opaque pixels next to it; a pixel of alpha 0 " \
-    "brings no colour, only its weight, and nothing if no pixel next to it has an alpha above 0 (so the constant 0 " \
-    "gives black). Not used without a UV input."
+    "Source that is at or inside the format does not grow beyond the format. Without a UV input and with UV " \
+    "Offset at zero, the Source is unchanged and nothing grows."
 
 #define kParamNormalize "normalize"
 #define kParamNormalizeLabel "Normalize"
-#define kParamNormalizeHint "Scatter: divide each pixel by the weights it received, but by at least 1 where pixels " \
-    "of alpha 0 of the Alpha channel splat. If unchecked, a pixel that receives little gets darker, and one that " \
-    "receives a lot gets brighter."
+#define kParamNormalizeHint "Scatter: divide each pixel by the weights it received. If unchecked, a pixel that " \
+    "receives little gets darker, and one that receives a lot gets brighter."
+
+#define kParamMethod "method"
+#define kParamMethodLabel "Method"
+#define kParamMethodHint "How the vectors are used."
+#define kParamMethodOptionScatter "Scatter", "Each pixel of the Source is spread along its own vector, and each " \
+    "pixel of the output is the mean of what it receives: a moving object blurs over a still background, and a " \
+    "still object stays sharp in front of a moving background. Within the format, the pixels on the left and " \
+    "right edges of the Source do not move horizontally, and those on the bottom and top edges do not move " \
+    "vertically.", "scatter"
+#define kParamMethodOptionGather "Gather", "Each pixel is the mean of the Source along its own vector: faster, and " \
+    "right where the vectors change slowly.", "gather"
+enum MethodEnum
+{
+    eMethodScatter = 0,
+    eMethodGather,
+};
 
 #define kParamBlackOutside "blackOutside"
 #define kParamBlackOutsideLabel "Black Outside"
@@ -218,11 +241,12 @@ struct VectorBlurSettings
     bool normalize;
     bool blackOutside;
     bool lockBorder;
+    bool outputUVs; // the output is the vectors, not the blur
     int reach; // no tap is further than this along an axis
 
     VectorBlurSettings()
         : scaleX(1.), scaleY(1.), constantX(0.), constantY(0.), offset(-0.5), scatter(false), gaussian(false)
-        , falloff(0.33), normalize(true), blackOutside(false), lockBorder(false), reach(1)
+        , falloff(0.33), normalize(true), blackOutside(false), lockBorder(false), outputUVs(false), reach(1)
     {
     }
 
@@ -717,10 +741,40 @@ private:
 
             return;
         }
-        if (_s.scatter) {
+        if (_s.outputUVs) {
+            uvs(procWindow);
+        } else if (_s.scatter) {
             scatter( procWindow, scatterBounds() );
         } else {
             gather(procWindow);
+        }
+    }
+
+    // the vectors (plus UV Offset, divided by the alpha above 0, else 0) in the first two components, 0 in the
+    // others; Motion Amount does not apply
+    void uvs(const OfxRectI& procWindow)
+    {
+        float tmpPix[nComponents];
+        for (int y = procWindow.y1; y < procWindow.y2; y++) {
+            if ( _effect.abort() ) {
+                break;
+            }
+            PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
+            for (int x = procWindow.x1; x < procWindow.x2; x++, dstPix += nComponents) {
+                const double a = _alpha.get(x, y);
+                double u = 0., v = 0.;
+                if (a > 0.) {
+                    u = ( _u.get(x, y) + _s.constantX ) / a;
+                    v = ( _v.get(x, y) + _s.constantY ) / a;
+                }
+                std::fill(tmpPix, tmpPix + nComponents, 0.f);
+                if (nComponents >= 2) {
+                    tmpPix[0] = (float)u;
+                    tmpPix[1] = (float)v;
+                }
+                ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix);
+                keepUnprocessed(x, y, dstPix);
+            }
         }
     }
 
@@ -904,18 +958,20 @@ public:
             fetchDynamicMultiplaneChoiceParameter(kParamAlpha, args);
             onAllParametersFetched();
         }
-        _method = fetchChoiceParam(kParamMethod);
+        _output = fetchChoiceParam(kParamOutput);
+        _invertUV = fetchBooleanParam(kParamInvertUV);
+        _constant = fetchDouble2DParam(kParamUVOffset);
         _blurType = fetchChoiceParam(kParamBlurType);
-        _falloff = fetchDoubleParam(kParamFalloff);
-        _scale = fetchDouble2DParam(kParamScale);
-        _constant = fetchDouble2DParam(kParamConstant);
-        _offset = fetchDoubleParam(kParamOffset);
+        _scale = fetchDouble2DParam(kParamMotionAmount);
+        _falloff = fetchDoubleParam(kParamMotionFalloff);
+        _offset = fetchDoubleParam(kParamShutterOffset);
         _growRoD = fetchDouble2DParam(kParamGrowRoD);
         _normalize = fetchBooleanParam(kParamNormalize);
+        _method = fetchChoiceParam(kParamMethod);
         _blackOutside = fetchBooleanParam(kParamBlackOutside);
         _lockBorder = fetchBooleanParam(kParamLockBorder);
-        assert(_method && _blurType && _falloff && _scale && _constant && _offset && _growRoD && _normalize && _blackOutside &&
-               _lockBorder);
+        assert(_output && _invertUV && _constant && _blurType && _scale && _falloff && _offset && _growRoD && _normalize &&
+               _method && _blackOutside && _lockBorder);
         _mix = fetchDoubleParam(kParamMix);
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
@@ -969,6 +1025,8 @@ private:
     ChoiceParam *_channelU;
     ChoiceParam *_channelV;
     ChoiceParam *_alpha;
+    ChoiceParam *_output;
+    BooleanParam *_invertUV;
     ChoiceParam *_method;
     ChoiceParam *_blurType;
     DoubleParam *_falloff;
@@ -1122,6 +1180,8 @@ VectorBlurPlugin::setupAndProcess(VectorBlurProcessorBase &processor,
     s.normalize = _normalize->getValueAtTime(time);
     s.blackOutside = _blackOutside->getValueAtTime(time);
     s.lockBorder = _lockBorder->getValueAtTime(time);
+    // Invert UV changes nothing: it inverts the vectors and the shutter together
+    s.outputUVs = (OutputEnum)_output->getValueAtTime(time) == eOutputUVs;
     OfxRectI srcRodPixel = {0, 0, 0, 0};
     OfxRectI mirror = srcRodPixel; // the Source and its format
     OfxRectI dstRodPixel = srcRodPixel;
@@ -1238,6 +1298,9 @@ VectorBlurPlugin::isIdentity(const IsIdentityArguments &args,
         identityClip = _srcClip;
 
         return true;
+    }
+    if ( (OutputEnum)_output->getValueAtTime(time) == eOutputUVs ) {
+        return false;
     }
     // no vector moves a pixel, and the region of definition is the Source's
     const OfxPointD scale = _scale->getValueAtTime(time);
@@ -1396,12 +1459,12 @@ outsideAxis(int s1,
     return true;
 }
 
-// The output is where the Source is, grown by Add (by half its length times Scale on each side, moved along it
-// by Offset, unless the Source covers the format) and by Grow RoD: by ceil(half length + grow) pixels on each
-// side, moved by the rounded move (halves to even). A side of the Source at or inside the format stays within
-// it. Scatter's stays within the format, unless the mix or a mask lets the Source through; on an axis where the
+// The output is where the Source is, grown by UV Offset (by half its length times Motion Amount on each side,
+// moved along it by Shutter Offset, unless the Source covers the format) and by Grow RoD: by ceil(half length
+// + grow) pixels on each side, moved by the rounded move (halves to even). A side of the Source at or inside
+// the format stays within it. Scatter's stays within the format, unless the mix or a mask lets the Source through; on an axis where the
 // Source is outside the format, it is the format's pixel next to it (or the Source's). Without a UV input
-// and with Add at zero, it is the Source's.
+// and with UV Offset at zero, it is the Source's.
 bool
 VectorBlurPlugin::getRoD(double time,
                          OfxRectD* rod) const
@@ -1411,6 +1474,9 @@ VectorBlurPlugin::getRoD(double time,
     }
     const OfxRectD srcRod = _srcClip->getRegionOfDefinition(time);
     *rod = srcRod;
+    if ( (OutputEnum)_output->getValueAtTime(time) == eOutputUVs ) {
+        return true;
+    }
     const OfxPointD constant = _constant->getValueAtTime(time);
     if ( Coords::rectIsEmpty(srcRod) || ( ( !_uvClip || !_uvClip->isConnected() ) && (constant.x == 0.) && (constant.y == 0.) ) ) {
         return true;
@@ -1424,7 +1490,7 @@ VectorBlurPlugin::getRoD(double time,
     const OfxPointD scale = _scale->getValueAtTime(time);
     const double offset = _offset->getValueAtTime(time);
     const OfxPointD grow = _growRoD->getValueAtTime(time);
-    // the vector of Add times Scale, and the growth, in pixels
+    // the vector of UV Offset times Motion Amount, and the growth, in pixels
     const double cx = covers ? 0. : constant.x * scale.x / par;
     const double cy = covers ? 0. : constant.y * scale.y;
     const int shiftX = growPixels( std::nearbyint( (offset + 0.5) * cx ) );
@@ -1667,61 +1733,37 @@ VectorBlurPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         }
     }
     {
-        Double2DParamDescriptor *param = desc.defineDouble2DParam(kParamConstant);
-        param->setLabel(kParamConstantLabel);
-        param->setHint(kParamConstantHint);
-        param->setDefault(0., 0.);
-        param->setDisplayRange(-100., -100., 100., 100.);
-        param->setUseHostNativeOverlayHandle(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
-    {
-        Double2DParamDescriptor *param = desc.defineDouble2DParam(kParamScale);
-        param->setLabel(kParamScaleLabel);
-        param->setHint(kParamScaleHint);
-        param->setDefault(1., 1.);
-        param->setDoubleType(eDoubleTypeScale);
-        param->setDisplayRange(0., 0., 10., 10.);
-        param->setIncrement(0.05);
-        param->setUseHostNativeOverlayHandle(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
-    {
-        DoubleParamDescriptor *param = desc.defineDoubleParam(kParamOffset);
-        param->setLabel(kParamOffsetLabel);
-        param->setHint(kParamOffsetHint);
-        param->setDefault(-0.5);
-        param->setDisplayRange(-1., 0.);
-        param->setIncrement(0.05);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
-    {
-        Double2DParamDescriptor *param = desc.defineDouble2DParam(kParamGrowRoD);
-        param->setLabel(kParamGrowRoDLabel);
-        param->setHint(kParamGrowRoDHint);
-        param->setDefault(0., 0.);
-        param->setDisplayRange(0., 0., 100., 100.);
-        param->setUseHostNativeOverlayHandle(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
-    {
-        ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamMethod);
-        param->setLabel(kParamMethodLabel);
-        param->setHint(kParamMethodHint);
-        assert(param->getNOptions() == (int)eMethodGather);
-        param->appendOption(kParamMethodOptionGather);
-        assert(param->getNOptions() == (int)eMethodScatter);
-        param->appendOption(kParamMethodOptionScatter);
-        param->setDefault( (int)eMethodGather );
+        ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamOutput);
+        param->setLabel(kParamOutputLabel);
+        param->setHint(kParamOutputHint);
+        assert(param->getNOptions() == (int)eOutputResult);
+        param->appendOption(kParamOutputOptionResult);
+        assert(param->getNOptions() == (int)eOutputUVs);
+        param->appendOption(kParamOutputOptionUVs);
+        param->setDefault( (int)eOutputResult );
         param->setAnimates(false);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+    {
+        BooleanParamDescriptor *param = desc.defineBooleanParam(kParamInvertUV);
+        param->setLabel(kParamInvertUVLabel);
+        param->setHint(kParamInvertUVHint);
+        param->setDefault(false);
+        param->setAnimates(false);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+    {
+        Double2DParamDescriptor *param = desc.defineDouble2DParam(kParamUVOffset);
+        param->setLabel(kParamUVOffsetLabel);
+        param->setHint(kParamUVOffsetHint);
+        param->setDefault(0., 0.);
+        param->setDisplayRange(-1., -1., 1., 1.);
+        param->setIncrement(0.01);
+        param->setUseHostNativeOverlayHandle(false);
         if (page) {
             page->addChild(*param);
         }
@@ -1750,23 +1792,57 @@ VectorBlurPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->appendOption(kParamBlurTypeOptionUniform);
         assert(param->getNOptions() == (int)eBlurTypeGaussian);
         param->appendOption(kParamBlurTypeOptionGaussian);
-        param->setDefault( (int)eBlurTypeUniform );
+        param->setDefault( (int)eBlurTypeGaussian );
         param->setAnimates(false);
-#ifdef OFX_EXTENSIONS_NUKE
-        param->setLayoutHint(eLayoutHintNoNewLine, 1);
-#endif
         if (page) {
             page->addChild(*param);
         }
     }
     {
-        DoubleParamDescriptor *param = desc.defineDoubleParam(kParamFalloff);
-        param->setLabel(kParamFalloffLabel);
-        param->setHint(kParamFalloffHint);
+        Double2DParamDescriptor *param = desc.defineDouble2DParam(kParamMotionAmount);
+        param->setLabel(kParamMotionAmountLabel);
+        param->setHint(kParamMotionAmountHint);
+        // 0 is the knob default of the reference node, as created by a script. The default of a node created from
+        // the GUI menu is pending (a GUI probe): change it here if it differs.
+        param->setDefault(0., 0.);
+        param->setDoubleType(eDoubleTypeScale);
+        param->setDisplayRange(0., 0., 100., 100.);
+        param->setIncrement(0.05);
+        param->setUseHostNativeOverlayHandle(false);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+    {
+        DoubleParamDescriptor *param = desc.defineDoubleParam(kParamMotionFalloff);
+        param->setLabel(kParamMotionFalloffLabel);
+        param->setHint(kParamMotionFalloffHint);
         param->setDefault(0.33);
-        param->setRange(0., DBL_MAX);
-        param->setDisplayRange(0., 1.);
+        param->setRange(0.08, 1.);
+        param->setDisplayRange(0.08, 1.);
         param->setIncrement(0.01);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+    {
+        DoubleParamDescriptor *param = desc.defineDoubleParam(kParamShutterOffset);
+        param->setLabel(kParamShutterOffsetLabel);
+        param->setHint(kParamShutterOffsetHint);
+        param->setDefault(-0.5);
+        param->setDisplayRange(-1., 0.);
+        param->setIncrement(0.05);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+    {
+        Double2DParamDescriptor *param = desc.defineDouble2DParam(kParamGrowRoD);
+        param->setLabel(kParamGrowRoDLabel);
+        param->setHint(kParamGrowRoDHint);
+        param->setDefault(0., 0.);
+        param->setDisplayRange(0., 0., 100., 100.);
+        param->setUseHostNativeOverlayHandle(false);
         if (page) {
             page->addChild(*param);
         }
@@ -1777,9 +1853,20 @@ VectorBlurPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setHint(kParamNormalizeHint);
         param->setDefault(true);
         param->setAnimates(false);
-#ifdef OFX_EXTENSIONS_NUKE
-        param->setLayoutHint(eLayoutHintNoNewLine, 1);
-#endif
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+    {
+        ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamMethod);
+        param->setLabel(kParamMethodLabel);
+        param->setHint(kParamMethodHint);
+        assert(param->getNOptions() == (int)eMethodScatter);
+        param->appendOption(kParamMethodOptionScatter);
+        assert(param->getNOptions() == (int)eMethodGather);
+        param->appendOption(kParamMethodOptionGather);
+        param->setDefault( (int)eMethodScatter );
+        param->setAnimates(false);
         if (page) {
             page->addChild(*param);
         }

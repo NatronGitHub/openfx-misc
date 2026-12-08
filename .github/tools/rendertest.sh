@@ -2307,42 +2307,42 @@ tests=(
     # y = 63.995, which takes pixel 64 (white); version 2 takes pixel 63 (black)
     "IDistort impulse near an edge|net.sf.openfx.IDistort|general|float|mean=1,1,1,1||-i Source=checker:64 -i UV=solid:0,0.495,0,1 -i Mask=none filter=0 --frames 0 --window 10,63,11,64"
     "IDistort v2 impulse near an edge|net.sf.openfx.IDistort|general|float|mean=0,0,0,0||-m 2 -i Source=checker:64 -i UV=solid:0,0.495,0,1 -i Mask=none filter=0 --frames 0 --window 10,63,11,64"
-    # VectorBlur: a vertical vector of 4 pixels (Add, no UV input) spreads the impulse over rows 30-34 with the
+    # VectorBlur (uniform, Motion Amount 1): a vertical vector of 4 pixels (UV Offset, no UV input) spreads the impulse over rows 30-34 with the
     # weights 1/8, 1/4, 1/4, 1/4, 1/8 (Gather and Scatter); the vector read from a UV input at the Source's depth
     # (0.5 times 8); Mix; Black Outside (rows -3 to -1 weigh 2.5 of 10), Lock Border (the first column of a ramp,
     # (x + 0.5) / 720, keeps its value; unlocked, its mirrored neighbours give 1.5 / 720); the region of
-    # definition grown by Add (half of 4) and Grow RoD (3); tiles, with vectors that change across the picture
-    "VectorBlur Gather impulse|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.25,0.25,0.25,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none uvConstant=0,4 --frames 0 --window 32,32,33,33"
-    "VectorBlur Gather impulse row 34|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.125,0.125,0.125,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none uvConstant=0,4 --frames 0 --window 32,34,33,35"
-    "VectorBlur Scatter impulse|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.25,0.25,0.25,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none uvConstant=0,4 method=Scatter --frames 0 --window 32,32,33,33"
-    "VectorBlur Scatter impulse row 34|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.125,0.125,0.125,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none uvConstant=0,4 method=Scatter --frames 0 --window 32,34,33,35"
-    "VectorBlur UV at the Source depth|net.sf.openfx.VectorBlur|general|*|mean=0.25,0.25,0.25,1||-i Source=file:kimpulse.pfm -i UV=solid:0,0.5,0,1 -i Mask=none uvScale=8,8 --frames 0 --window 32,32,33,33"
-    # without a UV input, the U and V Channel choices are ignored, even the constant 1: the move is Add only
-    "VectorBlur no UV, V Channel 1|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.25,0.25,0.25,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none uvConstant=0,4 channelV=5 --frames 0 --window 32,32,33,33"
-    "VectorBlur mask 0.5|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.625,0.625,0.625,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=solid:0.5,0.5,0.5,0.5 uvConstant=0,4 --frames 0 --window 32,32,33,33"
-    "VectorBlur mix 0.5|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.625,0.625,0.625,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none uvConstant=0,4 mix=0.5 --frames 0 --window 32,32,33,33"
-    "VectorBlur Black Outside|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.75,0.75,0.75,0.75||-i Source=solid:1,1,1,1 -i UV=none -i Mask=none uvConstant=0,10 blackOutside=1 --frames 0 --window 100,2,101,3"
-    "VectorBlur not Black Outside|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=1,1,1,1||-i Source=solid:1,1,1,1 -i UV=none -i Mask=none uvConstant=0,10 --frames 0 --window 100,2,101,3"
-    # at render scale 0.5 the vector of Add is 5 pixels: rows -1 to 3 for row 1, one of them outside
-    "VectorBlur Black Outside at render scale 0.5|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.8,0.8,0.8,0.8||-i Source=solid:1,1,1,1 -i UV=none -i Mask=none uvConstant=0,10 blackOutside=1 --scale 0.5 --frames 0 --window 50,1,51,2"
-    "VectorBlur Lock Border|net.sf.openfx.VectorBlur|general|float|tol=1e-7+mean=0.000694444,0.000694444,0.000694444,0.000694444||-i Source=ramp -i UV=none -i Mask=none uvConstant=4.266666666666667,0 --frames 0 --window 0,100,1,101"
-    "VectorBlur Lock Border off|net.sf.openfx.VectorBlur|general|float|tol=1e-7+mean=0.00208333,0.00208333,0.00208333,0.00208333||-i Source=ramp -i UV=none -i Mask=none uvConstant=4.266666666666667,0 lockBorder=0 --frames 0 --window 0,100,1,101"
-    "VectorBlur Grow RoD|net.sf.openfx.VectorBlur|general|float|bounds=93,95,375,305||-i Source=rod:100,100,400,300 -i UV=none -i Mask=none uvConstant=0,4 growBbox=0,3 --frames 0"
-    # a Source beyond the format on every side: Gather grows it (Add 3,1 and Grow RoD 2.4: 4 pixels, x divided
+    # definition grown by UV Offset (half of 4) and Grow RoD (3); tiles, with vectors that change across the picture
+    "VectorBlur Gather impulse|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.25,0.25,0.25,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none uvOffset=0,4 motionAmount=1,1 blurType=Uniform method=Gather --frames 0 --window 32,32,33,33"
+    "VectorBlur Gather impulse row 34|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.125,0.125,0.125,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none uvOffset=0,4 motionAmount=1,1 blurType=Uniform method=Gather --frames 0 --window 32,34,33,35"
+    "VectorBlur Scatter impulse|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.25,0.25,0.25,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none uvOffset=0,4 method=Scatter motionAmount=1,1 blurType=Uniform --frames 0 --window 32,32,33,33"
+    "VectorBlur Scatter impulse row 34|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.125,0.125,0.125,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none uvOffset=0,4 method=Scatter motionAmount=1,1 blurType=Uniform --frames 0 --window 32,34,33,35"
+    "VectorBlur UV at the Source depth|net.sf.openfx.VectorBlur|general|*|mean=0.25,0.25,0.25,1||-i Source=file:kimpulse.pfm -i UV=solid:0,0.5,0,1 -i Mask=none motionAmount=8,8 blurType=Uniform method=Gather --frames 0 --window 32,32,33,33"
+    # without a UV input, the U and V Channel choices are ignored, even the constant 1: the move is UV Offset only
+    "VectorBlur no UV, V Channel 1|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.25,0.25,0.25,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none uvOffset=0,4 channelV=5 motionAmount=1,1 blurType=Uniform method=Gather --frames 0 --window 32,32,33,33"
+    "VectorBlur mask 0.5|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.625,0.625,0.625,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=solid:0.5,0.5,0.5,0.5 uvOffset=0,4 motionAmount=1,1 blurType=Uniform method=Gather --frames 0 --window 32,32,33,33"
+    "VectorBlur mix 0.5|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.625,0.625,0.625,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none uvOffset=0,4 mix=0.5 motionAmount=1,1 blurType=Uniform method=Gather --frames 0 --window 32,32,33,33"
+    "VectorBlur Black Outside|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.75,0.75,0.75,0.75||-i Source=solid:1,1,1,1 -i UV=none -i Mask=none uvOffset=0,10 blackOutside=1 motionAmount=1,1 blurType=Uniform method=Gather --frames 0 --window 100,2,101,3"
+    "VectorBlur not Black Outside|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=1,1,1,1||-i Source=solid:1,1,1,1 -i UV=none -i Mask=none uvOffset=0,10 motionAmount=1,1 blurType=Uniform method=Gather --frames 0 --window 100,2,101,3"
+    # at render scale 0.5 the vector of UV Offset is 5 pixels: rows -1 to 3 for row 1, one of them outside
+    "VectorBlur Black Outside at render scale 0.5|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.8,0.8,0.8,0.8||-i Source=solid:1,1,1,1 -i UV=none -i Mask=none uvOffset=0,10 blackOutside=1 --scale 0.5 motionAmount=1,1 blurType=Uniform method=Gather --frames 0 --window 50,1,51,2"
+    "VectorBlur Lock Border|net.sf.openfx.VectorBlur|general|float|tol=1e-7+mean=0.000694444,0.000694444,0.000694444,0.000694444||-i Source=ramp -i UV=none -i Mask=none uvOffset=4.266666666666667,0 motionAmount=1,1 blurType=Uniform method=Gather --frames 0 --window 0,100,1,101"
+    "VectorBlur Lock Border off|net.sf.openfx.VectorBlur|general|float|tol=1e-7+mean=0.00208333,0.00208333,0.00208333,0.00208333||-i Source=ramp -i UV=none -i Mask=none uvOffset=4.266666666666667,0 lockBorder=0 motionAmount=1,1 blurType=Uniform method=Gather --frames 0 --window 0,100,1,101"
+    "VectorBlur Grow RoD|net.sf.openfx.VectorBlur|general|float|bounds=93,95,375,305||-i Source=rod:100,100,400,300 -i UV=none -i Mask=none uvOffset=0,4 growBbox=0,3 motionAmount=1,1 blurType=Uniform method=Gather --frames 0"
+    # a Source beyond the format on every side: Gather grows it (UV Offset 3,1 and Grow RoD 2.4: 4 pixels, x divided
     # by the pixel aspect ratio: 3), Scatter stays within the format, unless the mix lets the Source through
-    "VectorBlur Gather beyond the format|net.sf.openfx.VectorBlur|general|float|bounds=-23,-13,743,593||-i Source=rod:-21.333333333333332,-10,789.3333333333334,590 -i UV=none -i Mask=none uvConstant=3,1 growBbox=2.4,2.4 --frames 0 --window -30,-20,760,610"
-    "VectorBlur Scatter beyond the format|net.sf.openfx.VectorBlur|general|float|bounds=0,0,720,576||-i Source=rod:-21.333333333333332,-10,789.3333333333334,590 -i UV=none -i Mask=none uvConstant=3,1 growBbox=2.4,2.4 method=Scatter --frames 0 --window -30,-20,760,610"
-    "VectorBlur Scatter mix 0.5 beyond the format|net.sf.openfx.VectorBlur|general|float|bounds=-20,-10,740,590||-i Source=rod:-21.333333333333332,-10,789.3333333333334,590 -i UV=none -i Mask=none uvConstant=3,1 growBbox=2.4,2.4 method=Scatter mix=0.5 --frames 0 --window -30,-20,760,610"
+    "VectorBlur Gather beyond the format|net.sf.openfx.VectorBlur|general|float|bounds=-23,-13,743,593||-i Source=rod:-21.333333333333332,-10,789.3333333333334,590 -i UV=none -i Mask=none uvOffset=3,1 growBbox=2.4,2.4 motionAmount=1,1 blurType=Uniform method=Gather --frames 0 --window -30,-20,760,610"
+    "VectorBlur Scatter beyond the format|net.sf.openfx.VectorBlur|general|float|bounds=0,0,720,576||-i Source=rod:-21.333333333333332,-10,789.3333333333334,590 -i UV=none -i Mask=none uvOffset=3,1 growBbox=2.4,2.4 method=Scatter motionAmount=1,1 blurType=Uniform --frames 0 --window -30,-20,760,610"
+    "VectorBlur Scatter mix 0.5 beyond the format|net.sf.openfx.VectorBlur|general|float|bounds=-20,-10,740,590||-i Source=rod:-21.333333333333332,-10,789.3333333333334,590 -i UV=none -i Mask=none uvOffset=3,1 growBbox=2.4,2.4 method=Scatter mix=0.5 motionAmount=1,1 blurType=Uniform --frames 0 --window -30,-20,760,610"
     # Scatter, a Source entirely beyond the right and the top of the format: the pixel of the format next to it
-    "VectorBlur Scatter outside the format|net.sf.openfx.VectorBlur|general|float|bounds=719,575,720,576||-i Source=rod:853.3333333333334,600,960,700 -i UV=none -i Mask=none uvConstant=3,1 method=Scatter --frames 0 --window 700,560,1000,720"
+    "VectorBlur Scatter outside the format|net.sf.openfx.VectorBlur|general|float|bounds=719,575,720,576||-i Source=rod:853.3333333333334,600,960,700 -i UV=none -i Mask=none uvOffset=3,1 method=Scatter motionAmount=1,1 blurType=Uniform --frames 0 --window 700,560,1000,720"
     # Scatter with the constant 0 as Alpha: every pixel has alpha 0 and reaches none above 0, so nothing splats
-    "VectorBlur Scatter Alpha constant 0|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0,0,0,0||-i Source=solid:1,1,1,1 -i UV=solid:1,0,0,1 -i Mask=none alpha=4 method=Scatter --frames 0 --window 100,100,101,101"
-    "VectorBlur Gather tile|net.sf.openfx.VectorBlur|general|float|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none uvScale=40,20 --frames 0 --window 100,100,300,250"
-    "VectorBlur Scatter tile|net.sf.openfx.VectorBlur|general|float|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none uvScale=40,20 method=Scatter --frames 0 --window 100,100,300,250"
+    "VectorBlur Scatter Alpha constant 0|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0,0,0,0||-i Source=solid:1,1,1,1 -i UV=solid:1,0,0,1 -i Mask=none alpha=4 method=Scatter motionAmount=1,1 blurType=Uniform --frames 0 --window 100,100,101,101"
+    "VectorBlur Gather tile|net.sf.openfx.VectorBlur|general|float|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none motionAmount=40,20 blurType=Uniform method=Gather --frames 0 --window 100,100,300,250"
+    "VectorBlur Scatter tile|net.sf.openfx.VectorBlur|general|float|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none motionAmount=40,20 method=Scatter blurType=Uniform --frames 0 --window 100,100,300,250"
     # Scatter with an Alpha image (the ramp's alpha, UV.a): a window renders the same pixels as the full frame, at
     # every depth and at render scale 0.5
-    "VectorBlur Scatter Alpha tile|net.sf.openfx.VectorBlur|general|*|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none uvScale=40,20 alpha=3 method=Scatter --frames 0 --window 100,100,300,250"
-    "VectorBlur Scatter Alpha tile scale 0.5|net.sf.openfx.VectorBlur|general|float|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none uvScale=40,20 alpha=3 method=Scatter --scale 0.5 --frames 0 --window 50,50,150,125"
+    "VectorBlur Scatter Alpha tile|net.sf.openfx.VectorBlur|general|*|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none motionAmount=40,20 alpha=3 method=Scatter blurType=Uniform --frames 0 --window 100,100,300,250"
+    "VectorBlur Scatter Alpha tile scale 0.5|net.sf.openfx.VectorBlur|general|float|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none motionAmount=40,20 alpha=3 method=Scatter --scale 0.5 blurType=Uniform --frames 0 --window 50,50,150,125"
     # FrameBlend Min/Max where no frame is used (FgM > 0 everywhere): 0 (it was +-infinity)
     "FrameBlend Min no frame|net.sf.openfx.FrameBlend|filter|*|mean=0,0,0,0||-i Source=solid:0.5,0.5,0.5,1 -i FgM=solid:1,1,1,1 -i Mask=none operation=Min"
     # Product where no frame is used: the initial value, white (it was almost black on byte and short images, issue #335)
