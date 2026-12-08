@@ -23,6 +23,7 @@
 
 #include <cmath>
 #include <cfloat> // DBL_MAX
+#include <cstdint>
 #include <algorithm>
 #include <map>
 #include <memory>
@@ -377,10 +378,16 @@ protected:
     OfxRectI _scatterArea; // Scatter: the Source within the format; the pixels on its edges do not move across them
     int _reachDown, _reachUp; // Scatter: the segments of the Source go from y + _reachDown to y + _reachUp at most
     // Scatter with an Alpha channel: for each pixel of the Source image (row by row), the vector it moves along
-    // and what it brings (kSplat*)
+    // and what it brings
+    enum class SplatKind : unsigned char
+    {
+        eNothing = 0, // a pixel of alpha 0 that reaches no pixel of alpha above 0: no splat
+        eWeight, // a pixel of alpha 0: its weight only, along the vector it takes
+        eColour // its colour and its weight
+    };
     bool _splatsByAlpha;
     std::vector<float> _splatU, _splatV;
-    std::vector<unsigned char> _splatKind;
+    std::vector<SplatKind> _splatKind;
 
 public:
     VectorBlurProcessorBase(ImageEffect &instance)
@@ -487,30 +494,81 @@ protected:
         return b;
     }
 
-    enum
+    // the index of the pixel (x, y) in the per-pixel vectors of the Source image bounds b
+    static std::size_t splatIndex(const OfxRectI& b,
+                                  int x,
+                                  int y)
     {
-        kSplatNothing = 0, // a transparent pixel with no opaque pixel uphill: no splat
-        kSplatWeight, // a transparent pixel: its weight only, along the vector it takes
-        kSplatColour // its colour and its weight
-    };
+        return (std::size_t)(y - b.y1) * (std::size_t)(b.x2 - b.x1) + (std::size_t)(x - b.x1);
+    }
+
+    static constexpr std::uint32_t kUnknown = UINT32_MAX;
+
+    // where the climb from the pixel i ends, going to the most opaque neighbour (the first one in order o
+    // among equally opaque ones) until none is more opaque. end memoises the ends found with this order: the
+    // climb from a pixel does not depend on where it started, so each pixel is climbed from once per order.
+    static std::uint32_t climbEnd(const OfxRectI& b,
+                                  const std::vector<float>& opacity,
+                                  const int (*o)[2],
+                                  std::uint32_t i,
+                                  std::vector<std::uint32_t>& end,
+                                  std::vector<std::uint32_t>& path)
+    {
+        const int width = b.x2 - b.x1;
+        path.clear();
+        std::uint32_t q = i;
+        while (end[q] == kUnknown) { // the opacity grows at each step: this ends
+            const int qx = b.x1 + (int)(q % (std::uint32_t)width);
+            const int qy = b.y1 + (int)(q / (std::uint32_t)width);
+            std::uint32_t best = q;
+            float bestOpacity = opacity[q];
+            for (int k = 0; k < 8; ++k) {
+                const int nx = qx + o[k][0];
+                const int ny = qy + o[k][1];
+                if ( (nx < b.x1) || (b.x2 <= nx) || (ny < b.y1) || (b.y2 <= ny) ) {
+                    continue;
+                }
+                const std::uint32_t j = (std::uint32_t)splatIndex(b, nx, ny);
+                if (opacity[j] > bestOpacity) {
+                    bestOpacity = opacity[j];
+                    best = j;
+                }
+            }
+            if (best == q) {
+                end[q] = q;
+                break;
+            }
+            path.push_back(q);
+            q = best;
+        }
+        const std::uint32_t e = end[q];
+        for (std::size_t k = 0; k < path.size(); ++k) {
+            end[path[k]] = e;
+        }
+
+        return e;
+    }
 
     // Scatter with an Alpha channel. Each pixel moves along its own vector, divided by its alpha below 1 (no
     // threshold), unless a neighbour is more opaque (the alphas are compared up to 1): then it moves along the
     // vector of the pixel it reaches by going to its most opaque neighbour until none is more opaque, ties
-    // taken in an order that depends on x + y modulo 4 of the first pixel. A transparent pixel brings only its weight,
-    // and nothing if it reaches no opaque pixel.
+    // taken in an order that depends on x + y modulo 4 of the first pixel. A pixel of alpha 0 brings only its
+    // weight, and nothing if it reaches no pixel of alpha above 0. Linear in the number of pixels.
     void prepareSplats(const OfxRectI& b)
     {
         const int width = b.x2 - b.x1;
         const int height = b.y2 - b.y1;
-        if ( (width <= 0) || (height <= 0) ) {
+        if ( (width <= 0) || (height <= 0) || ( (double)width * height >= (double)kUnknown ) ) {
             return;
         }
         const std::size_t n = (std::size_t)width * height;
         std::vector<float> opacity(n), u(n), v(n);
         for (int y = b.y1; y < b.y2; ++y) {
+            if ( _effect.abort() ) {
+                return;
+            }
             for (int x = b.x1; x < b.x2; ++x) {
-                const std::size_t i = (std::size_t)(y - b.y1) * width + (x - b.x1);
+                const std::size_t i = splatIndex(b, x, y);
                 const double a = _alpha.get(x, y);
                 double uu = _u.get(x, y) + _s.constantX;
                 double vv = _v.get(x, y) + _s.constantY;
@@ -531,7 +589,7 @@ protected:
             }
         }
         // the order of the neighbours (dx, dy) among equally opaque ones, by x + y modulo 4 of the first pixel
-        static const int order[4][8][2] = {
+        static constexpr int order[4][8][2] = {
             { {-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {1, 1}, {-1, 1}, {1, -1} },
             { {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, -1}, {1, -1}, {-1, 1} },
             { {0, -1}, {0, 1}, {-1, 0}, {1, 0}, {-1, 1}, {1, -1}, {-1, -1}, {1, 1} },
@@ -539,44 +597,26 @@ protected:
         };
         _splatU.assign(n, 0.f);
         _splatV.assign(n, 0.f);
-        _splatKind.assign(n, (unsigned char)kSplatNothing);
-        for (int y = b.y1; y < b.y2; ++y) {
-            for (int x = b.x1; x < b.x2; ++x) {
-                int qx = x, qy = y;
-                const int (*o)[2] = order[(x + y) & 3]; // the order of the first pixel, all the way
-                for (;;) { // the opacity grows at each step: this ends
-                    const float here = opacity[(std::size_t)(qy - b.y1) * width + (qx - b.x1)];
-                    int bx = qx, by = qy;
-                    float best = here;
-                    for (int k = 0; k < 8; ++k) {
-                        const int nx = qx + o[k][0];
-                        const int ny = qy + o[k][1];
-                        if ( (nx < b.x1) || (b.x2 <= nx) || (ny < b.y1) || (b.y2 <= ny) ) {
-                            continue;
-                        }
-                        const float a = opacity[(std::size_t)(ny - b.y1) * width + (nx - b.x1)];
-                        if (a > best) {
-                            best = a;
-                            bx = nx;
-                            by = ny;
-                        }
-                    }
-                    if ( (bx == qx) && (by == qy) ) {
-                        break;
-                    }
-                    qx = bx;
-                    qy = by;
+        _splatKind.assign(n, SplatKind::eNothing);
+        _splatsByAlpha = true;
+        std::vector<std::uint32_t> end, path;
+        for (int c = 0; c < 4; ++c) { // the pixels whose x + y is c modulo 4, the order of their whole climb
+            end.assign(n, kUnknown);
+            for (int y = b.y1; y < b.y2; ++y) {
+                if ( _effect.abort() ) {
+                    return;
                 }
-                const std::size_t i = (std::size_t)(y - b.y1) * width + (x - b.x1);
-                const std::size_t q = (std::size_t)(qy - b.y1) * width + (qx - b.x1);
-                if (opacity[q] > 0.f) {
-                    _splatKind[i] = (opacity[i] > 0.f) ? kSplatColour : kSplatWeight;
-                    _splatU[i] = u[q];
-                    _splatV[i] = v[q];
+                for (int x = b.x1 + ( ( (c - b.x1 - y) % 4 + 4 ) % 4 ); x < b.x2; x += 4) {
+                    const std::uint32_t i = (std::uint32_t)splatIndex(b, x, y);
+                    const std::uint32_t q = climbEnd(b, opacity, order[c], i, end, path);
+                    if (opacity[q] > 0.f) {
+                        _splatKind[i] = (opacity[i] > 0.f) ? SplatKind::eColour : SplatKind::eWeight;
+                        _splatU[i] = u[q];
+                        _splatV[i] = v[q];
+                    }
                 }
             }
         }
-        _splatsByAlpha = true;
     }
 
     // Scatter: the vector the pixel (x, y) of the Source image (bounds b) moves along; false if it splats
@@ -592,10 +632,10 @@ protected:
         if (!_splatsByAlpha) {
             vector(x, y, u, v);
         } else {
-            const std::size_t i = (std::size_t)(y - b.y1) * (b.x2 - b.x1) + (x - b.x1);
+            const std::size_t i = splatIndex(b, x, y);
             *u = _splatU[i];
             *v = _splatV[i];
-            splats = _splatKind[i] != kSplatNothing;
+            splats = _splatKind[i] != SplatKind::eNothing;
         }
         if ( (x == _scatterArea.x1) || (x == _scatterArea.x2 - 1) ) {
             *u = 0.;
@@ -773,7 +813,7 @@ private:
                     continue;
                 }
                 const bool colour = !_splatsByAlpha ||
-                                    _splatKind[(std::size_t)(y - bounds.y1) * (bounds.x2 - bounds.x1) + (x - bounds.x1)] == kSplatColour;
+                                    _splatKind[splatIndex(bounds, x, y)] == SplatKind::eColour;
                 // does the segment of this pixel reach the window? (one pixel more: the other axis is shared
                 // between two pixels)
                 const double ax = (std::max)( (double)-_s.reach, (std::min)(t0 * u, t1 * u) );
