@@ -22,7 +22,7 @@
  */
 
 #include <cmath>
-#include <cfloat> // DBL_MAX
+#include <cfloat> // DBL_MAX, FLT_MAX
 #include <cstdint>
 #include <algorithm>
 #include <map>
@@ -584,8 +584,9 @@ protected:
                     uu = vv = 0.;
                 }
                 opacity[i] = (a > 0.) ? (float)(std::min)(a, 1.) : 0.f;
-                u[i] = (float)uu;
-                v[i] = (float)vv;
+                // a tiny alpha may give a vector beyond the floats
+                u[i] = (float)(std::max)( -(double)FLT_MAX, (std::min)(uu, (double)FLT_MAX) );
+                v[i] = (float)(std::max)( -(double)FLT_MAX, (std::min)(vv, (double)FLT_MAX) );
             }
         }
         // the order of the neighbours (dx, dy) among equally opaque ones, by x + y modulo 4 of the first pixel
