@@ -985,7 +985,7 @@ ReformatPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &de
         DoubleParamDescriptor* param = desc.defineDoubleParam(kParamFormatBoxPAR);
         param->setLabel(kParamFormatBoxPARLabel);
         param->setHint(kParamFormatBoxPARHint);
-        param->setRange(0., 10);
+        param->setRange(0., DBL_MAX);
         param->setDisplayRange(0.5, 2.);
         param->setDefault(1.);
         param->setIsSecretAndDisabled(true); // secret Natron-specific param
@@ -1025,7 +1025,7 @@ ReformatPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &de
         DoubleParamDescriptor* param = desc.defineDoubleParam(kParamBoxPAR);
         param->setLabel(kParamBoxPARLabel);
         param->setHint(kParamBoxPARHint);
-        param->setRange(0., 10);
+        param->setRange(0., DBL_MAX);
         param->setDisplayRange(0.5, 2.);
         param->setDefault(1.);
         param->setAnimates(false);

@@ -2201,8 +2201,8 @@ Card3DPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc
         DoubleParamDescriptor* param = desc.defineDoubleParam(kParamLensInFocal);
         param->setLabelAndHint(kParamLensInFocalLabel);
         param->setDefault(1.);
-        param->setRange(1e-8, DBL_MAX);
-        param->setDisplayRange(1e-8, 1.);
+        param->setRange(-DBL_MAX, DBL_MAX);
+        param->setDisplayRange(0., 1.);
         if (page) {
             page->addChild(*param);
         }
@@ -2212,8 +2212,8 @@ Card3DPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc
         DoubleParamDescriptor* param = desc.defineDoubleParam(kParamLensInHAperture);
         param->setLabelAndHint(kParamLensInHApertureLabel);
         param->setDefault(1.);
-        param->setRange(1e-8, DBL_MAX);
-        param->setDisplayRange(1e-8, 1.);
+        param->setRange(-DBL_MAX, DBL_MAX);
+        param->setDisplayRange(0., 1.);
         param->setLayoutHint(eLayoutHintDivider);
         if (page) {
             page->addChild(*param);
