@@ -99,8 +99,7 @@ enum HoldoutEnum
 
 #define kParamCenter "center"
 #define kParamCenterLabel "Center"
-#define kParamCenterHint "Zoom, Radial: the centre of the blur. Linear with Use Target: the start of the direction. " \
-    "The default is (320, 240) in pixels."
+#define kParamCenterHint "Zoom, Radial: the centre of the blur. Linear with Use Target: the start of the direction."
 
 #define kParamLength "length"
 #define kParamLengthLabel "Length"
@@ -112,8 +111,7 @@ enum HoldoutEnum
 
 #define kParamTarget "target"
 #define kParamTargetLabel "Target"
-#define kParamTargetHint "Linear with Use Target: the blur goes in the direction from Center to Target. The " \
-    "default is (480, 240) in pixels."
+#define kParamTargetHint "Linear with Use Target: the blur goes in the direction from Center to Target."
 
 #define kParamUseTarget "useTarget"
 #define kParamUseTargetLabel "Use Target"
@@ -599,9 +597,6 @@ public:
         assert(_mix && _maskInvert);
 
         updateEnabled();
-        // last: they set param values
-        pixelDefault(*_center);
-        pixelDefault(*_target);
     }
 
 private:
@@ -630,24 +625,6 @@ private:
         _target->setEnabled(useTarget);
         _useTarget->setEnabled(linear);
         _pixelOffset->setEnabled(type == eTypeZoom);
-    }
-
-    // Center and Target: their defaults are positions in pixels. On a project whose pixels are not square, a
-    // value that is still the default (a new instance, or an untouched default of a saved project, which is
-    // loaded before the instance is created) is converted to canonical coordinates (x times the pixel aspect
-    // ratio of the project). Edited and animated values are kept.
-    void pixelDefault(Double2DParam& param)
-    {
-        if (param.getNumKeys() > 0) {
-            return;
-        }
-        double dx, dy;
-        param.getDefault(dx, dy);
-        const OfxPointD v = param.getValue();
-        const double par = getProjectPixelAspectRatio();
-        if ( (v.x == dx) && (v.y == dy) && (par > 0.) && (par != 1.) ) {
-            param.setValue(dx * par, dy);
-        }
     }
 
     // the format of the Source, in pixels of the full-size image: its region of definition where the host does

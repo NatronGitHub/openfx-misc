@@ -2315,8 +2315,9 @@ tests=(
     # spread over the whole arc (the mean of the vertical ramp over 2.8 turns, 0.517; 0.541 over the first 293
     # degrees only, where the samples stopped before)
     "DirBlur2 Radial cap|net.sf.openfx.DirBlur2|filter|float|mean=0.517,0.517,0.517,1||-i Source=file:vramp.pfm type=Radial length=1000 samples=64 center=360,288 --frames 0 --window 558,286,562,290"
-    "DirBlur2 center, no normalised defaults|net.sf.openfx.DirBlur2|filter|float|value:center=341.3333,240+value:target=512,240||-i Source=checker:32 --frames 0 --no-normalised-defaults"
-    "DirBlur2 center, normalised defaults|net.sf.openfx.DirBlur2|filter|float|value:center=341.3333,240+value:target=512,240||-i Source=checker:32 --frames 0"
+    # The default Center and Target are canonical, (320, 240) and (480, 240), whatever the project's PAR (here
+    # 1.0667)
+    "DirBlur2 default positions|net.sf.openfx.DirBlur2|filter|float|value:center=320,240+value:target=480,240||-i Source=checker:32 --frames 0"
     # SupportExt#185: with Mix < 1 and no mask, the RoD of TransformMasked and CornerPinMasked was the
     # transformed one, without the source, which the output blends with, and the RoI did not fetch
     # the source under the output. Translated by 200 (187.5 pixels at the PAR 768/720), the output is
