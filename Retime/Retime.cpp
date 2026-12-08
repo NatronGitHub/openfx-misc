@@ -36,6 +36,7 @@
 #include <cassert>
 #include <climits> // INT_MAX
 #include <algorithm> // std::sort
+#include <map>
 #include <optional>
 #include <vector>
 
@@ -354,7 +355,8 @@ private:
     const char* getChoices(double time, FilterEnum *filter, BeforeAfterEnum *before, BeforeAfterEnum *after);
 };
 
-// Box filter: accumulate weight * src into a float buffer that covers the render window.
+// Box filter: accumulate weight * src into a double buffer that covers the render window (double: up to
+// kBoxMaxFrames + 1 small weights).
 // Pixels missing from src (outside its bounds, or no image) are transparent black.
 template <class PIX, int nComponents>
 class BoxAccumulator
@@ -363,8 +365,8 @@ class BoxAccumulator
 public:
     BoxAccumulator(ImageEffect &instance,
                    const Image *src,
-                   float weight,
-                   float *acc,
+                   double weight,
+                   double *acc,
                    const OfxRectI &accBounds)
         : ImageProcessor(instance)
         , _src(src)
@@ -383,12 +385,12 @@ private:
             if ( _effect.abort() ) {
                 break;
             }
-            float *a = _acc + ( (std::size_t)(y - _accBounds.y1) * accWidth + (std::size_t)(procWindow.x1 - _accBounds.x1) ) * nComponents;
+            double *a = _acc + ( (std::size_t)(y - _accBounds.y1) * accWidth + (std::size_t)(procWindow.x1 - _accBounds.x1) ) * nComponents;
             for (int x = procWindow.x1; x < procWindow.x2; ++x, a += nComponents) {
                 const PIX *p = (const PIX *)( _src ? _src->getPixelAddress(x, y) : 0 );
                 if (p) {
                     for (int c = 0; c < nComponents; ++c) {
-                        a[c] += _weight * (float)p[c];
+                        a[c] += _weight * (double)p[c];
                     }
                 }
             }
@@ -396,12 +398,12 @@ private:
     }
 
     const Image *_src;
-    const float _weight;
-    float *_acc;
+    const double _weight;
+    double *_acc;
     const OfxRectI _accBounds;
 };
 
-// Box filter: write the float buffer that covers the render window to the destination image
+// Box filter: write the double buffer that covers the render window to the destination image
 // (integer depths: rounded to the nearest value, and clamped)
 template <class PIX, int nComponents, int maxValue>
 class BoxWriter
@@ -409,7 +411,7 @@ class BoxWriter
 {
 public:
     BoxWriter(ImageEffect &instance,
-              const float *acc,
+              const double *acc,
               const OfxRectI &accBounds)
         : ImageProcessor(instance)
         , _acc(acc)
@@ -426,7 +428,7 @@ private:
             if ( _effect.abort() ) {
                 break;
             }
-            const float *a = _acc + ( (std::size_t)(y - _accBounds.y1) * accWidth + (std::size_t)(procWindow.x1 - _accBounds.x1) ) * nComponents;
+            const double *a = _acc + ( (std::size_t)(y - _accBounds.y1) * accWidth + (std::size_t)(procWindow.x1 - _accBounds.x1) ) * nComponents;
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
             assert(dstPix);
             for (int x = procWindow.x1; x < procWindow.x2; ++x, a += nComponents, dstPix += nComponents) {
@@ -435,15 +437,15 @@ private:
                         dstPix[c] = PIX(a[c]);
                     } else {
                         // the weights sum to 1, so a[c] is in [0, maxValue], up to rounding errors
-                        const float v = std::floor(a[c] + 0.5f);
-                        dstPix[c] = PIX( (v <= 0.f) ? 0.f : ( (v >= (float)maxValue) ? (float)maxValue : v ) );
+                        const double v = std::floor(a[c] + 0.5);
+                        dstPix[c] = PIX( (v <= 0.) ? 0. : ( (v >= (double)maxValue) ? (double)maxValue : v ) );
                     }
                 }
             }
         }
     }
 
-    const float *_acc;
+    const double *_acc;
     const OfxRectI _accBounds;
 };
 
@@ -607,7 +609,7 @@ RetimePlugin::renderBox(const RenderArguments &args,
     if ( (window.x2 <= window.x1) || (window.y2 <= window.y1) ) {
         return;
     }
-    std::vector<float> acc( (std::size_t)(window.x2 - window.x1) * (std::size_t)(window.y2 - window.y1) * nComponents, 0.f );
+    std::vector<double> acc( (std::size_t)(window.x2 - window.x1) * (std::size_t)(window.y2 - window.y1) * nComponents, 0. );
     const bool srcConnected = _srcClip && _srcClip->isConnected();
     for (std::vector<BoxSample>::const_iterator it = frames.box.begin(); it != frames.box.end(); ++it) {
         if ( abort() ) {
@@ -624,7 +626,7 @@ RetimePlugin::renderBox(const RenderArguments &args,
         checkBadRenderScaleOrField(src, args);
 # endif
         checkComponents( *src, dst->getPixelDepth(), dst->getPixelComponents() );
-        BoxAccumulator<PIX, nComponents> accumulator(*this, src.get(), (float)it->weight, &acc[0], window);
+        BoxAccumulator<PIX, nComponents> accumulator(*this, src.get(), it->weight, &acc[0], window);
         accumulator.setRenderWindow(window, args.renderScale);
         accumulator.process();
     }
@@ -804,17 +806,33 @@ RetimePlugin::getSourceFrames(double time,
         }
     }
     if (frames->boxed) {
-        // merge the samples that read the same frame (e.g. Hold), and the black ones
+        // merge the samples that read the same frame (e.g. Hold), and the black ones, keeping the order of their
+        // first occurrence (O(n log n): up to kBoxMaxFrames + 1 samples)
         std::vector<BoxSample> merged;
+        merged.reserve( frames->box.size() );
+        std::map<double, std::size_t> mergedIndex; // the time of a sample that is not black -> its index in merged
+        const std::size_t noIndex = (std::size_t)-1;
+        std::size_t blackIndex = noIndex;
         for (std::vector<BoxSample>::const_iterator it = frames->box.begin(); it != frames->box.end(); ++it) {
             const BoxSample &sample = *it;
-            std::vector<BoxSample>::iterator m =
-                std::find_if( merged.begin(), merged.end(), [&sample](const BoxSample &other) {
-                    return sample.black() ? other.black() : ( !other.black() && (other.time == sample.time) );
-                } );
-            if ( m == merged.end() ) {
+            std::size_t i = noIndex;
+            if ( sample.black() ) {
+                if (blackIndex == noIndex) {
+                    blackIndex = merged.size();
+                } else {
+                    i = blackIndex;
+                }
+            } else {
+                const std::pair<std::map<double, std::size_t>::iterator, bool> ins =
+                    mergedIndex.insert( std::make_pair( sample.time, merged.size() ) );
+                if (!ins.second) {
+                    i = ins.first->second;
+                }
+            }
+            if (i == noIndex) {
                 merged.push_back(sample);
             } else {
+                BoxSample *m = &merged[i];
                 m->weight += sample.weight;
                 if (m->mode == eBeforeAfterOriginal) {
                     m->mode = sample.mode; // e.g. Hold: the merged frame is held
