@@ -455,6 +455,12 @@ IMAGES = {
         "ofx": "rod:%r,8,%r,24" % (-4 * PAR, 24 * PAR),
         "box": (-4, 8, 24, 24),
     },
+    # "vb_box" entirely beyond the left edge of the format
+    "vb_box_outside": {
+        "nuke": ("0", "0", "0", "1"),
+        "ofx": "rod:%r,8,%r,24" % (-12 * PAR, -4 * PAR),
+        "box": (-12, 8, -4, 24),
+    },
     # All hues around the centre, the saturation growing with the radius,
     # going outside [0, 1] in the corners; r + g + b = 1.5; opaque.
     "hues": {
@@ -4249,6 +4255,22 @@ CASES += [
          (VECTORBLUR, {"uvConstant": [3, 1], "growBbox": [2.4, 2.4],
                        "method": "Scatter", "mix": .5}),
          **dict(_VB_ROD, input="vb_box_beyond")),
+    # a Source entirely outside the format: the column of the format next
+    # to it, or the Source where it shows through
+    case("VectorBlur constant 3 1, grow_bbox 2.4, method forward, "
+         "Source outside the format, RoD",
+         ("VectorBlur", {"uv": "none", "constant": [3, 1], "grow_bbox": 2.4,
+                         "method": "forward"}),
+         (VECTORBLUR, {"uvConstant": [3, 1], "growBbox": [2.4, 2.4],
+                       "method": "Scatter"}),
+         **dict(_VB_ROD, input="vb_box_outside")),
+    case("VectorBlur constant 3 1, grow_bbox 2.4, method forward, mix 0.5, "
+         "Source outside the format, RoD",
+         ("VectorBlur", {"uv": "none", "constant": [3, 1], "grow_bbox": 2.4,
+                         "method": "forward", "mix": .5}),
+         (VECTORBLUR, {"uvConstant": [3, 1], "growBbox": [2.4, 2.4],
+                       "method": "Scatter", "mix": .5}),
+         **dict(_VB_ROD, input="vb_box_outside")),
     # a Source that is the format does not grow
     case("VectorBlur constant 3 1, grow_bbox 3, on the format, RoD",
          ("VectorBlur", {"uv": "none", "constant": [3, 1], "grow_bbox": 3}),

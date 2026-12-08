@@ -1346,10 +1346,40 @@ clampSide(int* a,
     }
 }
 
+// Scatter, on an axis where the Source [s1, s2) is entirely outside the format [f1, f2) (nothing splats): the
+// output is the Source's interval where the Source shows through (blended), else the pixel of the format next
+// to the Source. Returns false if the Source is not outside on this axis.
+static bool
+outsideAxis(int s1,
+            int s2,
+            int f1,
+            int f2,
+            bool blended,
+            int* d1,
+            int* d2)
+{
+    if ( (f1 < s2) && (s1 < f2) ) {
+        return false;
+    }
+    if (blended) {
+        *d1 = s1;
+        *d2 = s2;
+    } else if (f2 <= s1) {
+        *d1 = f2 - 1;
+        *d2 = f2;
+    } else {
+        *d1 = f1;
+        *d2 = f1 + 1;
+    }
+
+    return true;
+}
+
 // The output is where the Source is, grown by Add (by half its length times Scale on each side, moved along it
 // by Offset, unless the Source covers the format) and by Grow RoD: by ceil(half length + grow) pixels on each
 // side, moved by the rounded move (halves to even). A side of the Source at or inside the format stays within
-// it. Scatter's stays within the format, unless the mix or a mask lets the Source through. Without a UV input
+// it. Scatter's stays within the format, unless the mix or a mask lets the Source through; on an axis where the
+// Source is outside the format, it is the format's pixel next to it (or the Source's). Without a UV input
 // and with Add at zero, it is the Source's.
 bool
 VectorBlurPlugin::getRoD(double time,
@@ -1389,10 +1419,14 @@ VectorBlurPlugin::getRoD(double time,
         // Scatter: the output stays within the format, except where the Source shows through a mix or a mask
         const bool masked = ( !_maskApply || _maskApply->getValueAtTime(time) ) && _maskClip && _maskClip->isConnected();
         const bool blended = masked || (_mix->getValueAtTime(time) < 1.);
-        clampSide(&dst.x1, format.x1, -1, blended ? src.x1 : format.x1);
-        clampSide(&dst.x2, format.x2, +1, blended ? src.x2 : format.x2);
-        clampSide(&dst.y1, format.y1, -1, blended ? src.y1 : format.y1);
-        clampSide(&dst.y2, format.y2, +1, blended ? src.y2 : format.y2);
+        if ( !outsideAxis(src.x1, src.x2, format.x1, format.x2, blended, &dst.x1, &dst.x2) ) {
+            clampSide(&dst.x1, format.x1, -1, blended ? src.x1 : format.x1);
+            clampSide(&dst.x2, format.x2, +1, blended ? src.x2 : format.x2);
+        }
+        if ( !outsideAxis(src.y1, src.y2, format.y1, format.y2, blended, &dst.y1, &dst.y2) ) {
+            clampSide(&dst.y1, format.y1, -1, blended ? src.y1 : format.y1);
+            clampSide(&dst.y2, format.y2, +1, blended ? src.y2 : format.y2);
+        }
     }
     // the sides that moved, in canonical coordinates
     if (dst.x1 != src.x1) {

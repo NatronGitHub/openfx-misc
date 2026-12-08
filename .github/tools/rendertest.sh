@@ -2333,6 +2333,8 @@ tests=(
     "VectorBlur Gather beyond the format|net.sf.openfx.VectorBlur|general|float|bounds=-23,-13,743,593||-i Source=rod:-21.333333333333332,-10,789.3333333333334,590 -i UV=none -i Mask=none uvConstant=3,1 growBbox=2.4,2.4 --frames 0 --window -30,-20,760,610"
     "VectorBlur Scatter beyond the format|net.sf.openfx.VectorBlur|general|float|bounds=0,0,720,576||-i Source=rod:-21.333333333333332,-10,789.3333333333334,590 -i UV=none -i Mask=none uvConstant=3,1 growBbox=2.4,2.4 method=Scatter --frames 0 --window -30,-20,760,610"
     "VectorBlur Scatter mix 0.5 beyond the format|net.sf.openfx.VectorBlur|general|float|bounds=-20,-10,740,590||-i Source=rod:-21.333333333333332,-10,789.3333333333334,590 -i UV=none -i Mask=none uvConstant=3,1 growBbox=2.4,2.4 method=Scatter mix=0.5 --frames 0 --window -30,-20,760,610"
+    # Scatter, a Source entirely beyond the right and the top of the format: the pixel of the format next to it
+    "VectorBlur Scatter outside the format|net.sf.openfx.VectorBlur|general|float|bounds=719,575,720,576||-i Source=rod:853.3333333333334,600,960,700 -i UV=none -i Mask=none uvConstant=3,1 method=Scatter --frames 0 --window 700,560,1000,720"
     "VectorBlur Gather tile|net.sf.openfx.VectorBlur|general|float|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none uvScale=40,20 --frames 0 --window 100,100,300,250"
     "VectorBlur Scatter tile|net.sf.openfx.VectorBlur|general|float|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none uvScale=40,20 method=Scatter --frames 0 --window 100,100,300,250"
     # FrameBlend Min/Max where no frame is used (FgM > 0 everywhere): 0 (it was +-infinity)
