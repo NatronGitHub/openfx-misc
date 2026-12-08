@@ -22,6 +22,7 @@
  */
 
 #include <cmath>
+#include <cfloat> // DBL_MAX
 #include <algorithm>
 
 #include "ofxsImageEffect.h"
@@ -696,7 +697,7 @@ DissolvePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &de
         DoubleParamDescriptor *param = desc.defineDoubleParam(kParamWhich);
         param->setLabel(kParamWhichLabel);
         param->setHint(kParamWhichHint);
-        param->setRange(0, clipSourceCount - 1);
+        param->setRange(-DBL_MAX, DBL_MAX);
         param->setDisplayRange(0, clipSourceCount - 1);
         if (page) {
             page->addChild(*param);
