@@ -2447,11 +2447,14 @@ CASES += [
          **_MINIFY),
 ]
 CASES += [
+    # the centre is the image's, as in "Transform defaults": the range probes
+    # (test_param_ranges.py) render this case with a skew and a scale
     case("TransformMasked translate 3,-2 with a mask",
          ("TransformMasked", dict(MASKED, translate=[3, -2],
-                                  filter="impulse")),
+                                  filter="impulse", center=CENTRE["nuke"])),
          (ofx_id("TransformMaskedPlugin"), {"translate": [cx(3), -2],
-                                            "filter": "Impulse"}),
+                                            "filter": "Impulse",
+                                            "center": CENTRE["ofx"]}),
          nuke_inputs=["checker", "mask"],
          clips={"Source": "checker", "Mask": "mask"}, channels="rgba"),
     case("TransformMasked translate 3,-2 fringe on a mask",
