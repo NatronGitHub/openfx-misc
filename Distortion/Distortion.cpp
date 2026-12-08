@@ -251,6 +251,9 @@ constexpr int kPluginVersionUVSquarePixels = 3;
 //              footprint; Impulse: still a point sample).
 //              (#271, in versions 5.0 and the obsolete 2.1, 3.1 and 4.1, not released yet) the (Un)premult
 //              checkbox, which did nothing, is secret (no minor bump: rendered pixels are unchanged).
+//              Squeeze, Twist and Scale range over 0.1..10, -180..180 and 0.1..100, as in the tests/nuke
+//              reference (a value set outside them, by a script, renders as it is, as in the reference; version
+//              4.1 keeps an unbounded Squeeze).
 #define kPluginVersionLensDistortionMajor 5 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionLensDistortionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionLensDistortionMinorV4 1 // the minor version of the obsolete versions 2, 3 and 4
@@ -471,36 +474,42 @@ enum OutputModeEnum {
 };
 
 #define kParamK1 "k1"
-#define kParamK1Label "K1", "Nuke: First radial distortion coefficient, k1 in xu = xd / (1 + k1*r^2 + k2*r^4) (without Squeeze and Asymmetric), where xd and xu are the distorted and undistorted positions relative to the distortion center, and r is the distance from xd to the distortion center, in units of half the largest format dimension."
+#define kParamK1Label "K1", "First radial distortion coefficient, k1 in xu = xd / (1 + k1*r^2 + k2*r^4) (without Squeeze and Asymmetric), where xd and xu are the distorted and undistorted positions relative to the distortion center, and r is the distance from xd to the distortion center, in units of half the largest format dimension."
 
 #define kParamK2 "k2"
-#define kParamK2Label "K2", "Nuke: Second radial distortion coefficient, k2 in xu = xd / (1 + k1*r^2 + k2*r^4) (see K1)."
+#define kParamK2Label "K2", "Second radial distortion coefficient, k2 in xu = xd / (1 + k1*r^2 + k2*r^4) (see K1)."
 
 #if 0
 #define kParamK3 "k3"
-#define kParamK3Label "K3", "Nuke: Third radial distortion coefficient (coefficient for r^6)."
+#define kParamK3Label "K3", "Third radial distortion coefficient (coefficient for r^6)."
 
 #define kParamP1 "p1"
-#define kParamP1Label "P1", "Nuke: First tangential distortion coefficient."
+#define kParamP1Label "P1", "First tangential distortion coefficient."
 
 #define kParamP2 "p2"
-#define kParamP2Label "P2", "Nuke: Second tangential distortion coefficient."
+#define kParamP2Label "P2", "Second tangential distortion coefficient."
 #endif
 
 #define kParamCenter "center"
-#define kParamCenterLabel "Center", "Nuke: Offset of the distortion center from the image center."
+#define kParamCenterLabel "Center", "Offset of the distortion center from the image center."
 
 #define kParamSqueeze "anamorphicSqueeze"
-#define kParamSqueezeLabel "Squeeze", "Nuke: Anamorphic squeeze (only for anamorphic lens)."
+#define kParamSqueezeLabel "Squeeze", "Anamorphic squeeze (only for anamorphic lens). From 0.1 to 10 in version 5 and later."
 
 #define kParamTwist "anamorphicTwist"
-#define kParamTwistLabel "Twist", "Nuke: Anamorphic twist, in degrees: the rotation of the axes of Squeeze, Asymmetric and Scale (only for anamorphic lens; version 5 and later)."
+#define kParamTwistLabel "Twist", "Anamorphic twist, in degrees: the rotation of the axes of Squeeze, Asymmetric and Scale (only for anamorphic lens; version 5 and later). From -180 to 180."
 
 #define kParamAnamorphicScale "anamorphicScale"
-#define kParamAnamorphicScaleLabel "Scale", "Nuke: Anamorphic scale of the undistorted positions, along the axes of Twist, about the distortion center (only for anamorphic lens; version 5 and later). At least 0.001."
+#define kParamAnamorphicScaleLabel "Scale", "Anamorphic scale of the undistorted positions, along the axes of Twist, about the distortion center (only for anamorphic lens; version 5 and later). From 0.1 to 100 (at least 0.001 when set outside)."
+// version 5: the ranges of Squeeze, Twist and Scale, those of the tests/nuke reference
+constexpr double kLensSqueezeMin = 0.1;
+constexpr double kLensSqueezeMax = 10.;
+constexpr double kLensTwistMax = 180.;
+constexpr double kLensScaleMin = 0.1;
+constexpr double kLensScaleMax = 100.;
 
 #define kParamAsymmetric "asymmetricDistortion"
-#define kParamAsymmetricLabel "Asymmetric", "Nuke: Asymmetric distortion (only for anamorphic lens)."
+#define kParamAsymmetricLabel "Asymmetric", "Asymmetric distortion (only for anamorphic lens)."
 
 #define kParamPFFile "pfFile"
 #define kParamPFFileLabel "File", "The location of the PFBarrel .pfb file to use. Keyframes are set if present in the file."
@@ -5376,7 +5385,7 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
             DoubleParamDescriptor *param = desc.defineDoubleParam(kParamBlurScale);
             param->setLabelAndHint(kParamBlurScaleLabel);
             param->setDefault(1.);
-            param->setDisplayRange(0., 10.);
+            param->setDisplayRange(0., 100.);
             if (page) {
                 page->addChild(*param);
             }
@@ -5434,7 +5443,10 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
             DoubleParamDescriptor *param = desc.defineDoubleParam(kParamSqueeze);
             param->setLabelAndHint(kParamSqueezeLabel);
             param->setDefault(1.);
-            param->setDisplayRange(0., 1.);
+            if (majorVersion >= kPluginVersionLensDistortion5) {
+                param->setRange(kLensSqueezeMin, kLensSqueezeMax);
+            }
+            param->setDisplayRange(kLensSqueezeMin, kLensSqueezeMax);
             if (page) {
                 page->addChild(*param);
             }
@@ -5445,7 +5457,8 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
                 DoubleParamDescriptor *param = desc.defineDoubleParam(kParamTwist);
                 param->setLabelAndHint(kParamTwistLabel);
                 param->setDefault(0.);
-                param->setDisplayRange(-90., 90.);
+                param->setRange(-kLensTwistMax, kLensTwistMax);
+                param->setDisplayRange(-kLensTwistMax, kLensTwistMax);
                 if (page) {
                     page->addChild(*param);
                 }
@@ -5454,8 +5467,8 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
                 Double2DParamDescriptor *param = desc.defineDouble2DParam(kParamAnamorphicScale);
                 param->setLabelAndHint(kParamAnamorphicScaleLabel);
                 param->setDefault(1., 1.);
-                param->setRange(0.001, 0.001, DBL_MAX, DBL_MAX); // Scale must be positive (DistortionModel.h)
-                param->setDisplayRange(0.5, 0.5, 2., 2.);
+                param->setRange(kLensScaleMin, kLensScaleMin, kLensScaleMax, kLensScaleMax); // positive (DistortionModel.h)
+                param->setDisplayRange(kLensScaleMin, kLensScaleMin, kLensScaleMax, kLensScaleMax);
                 param->setDoubleType(eDoubleTypeScale);
                 param->setUseHostNativeOverlayHandle(false);
                 if (page) {
@@ -5466,7 +5479,7 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
         {
             DoubleParamDescriptor *param = desc.defineDoubleParam(kParamK1);
             param->setLabelAndHint(kParamK1Label);
-            param->setDisplayRange(-0.3, 0.3);
+            param->setDisplayRange(-0.5, 0.5);
             if (page) {
                 page->addChild(*param);
             }
@@ -5474,7 +5487,7 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
         {
             DoubleParamDescriptor *param = desc.defineDoubleParam(kParamK2);
             param->setLabelAndHint(kParamK2Label);
-            param->setDisplayRange(-0.1, 0.1);
+            param->setDisplayRange(-0.5, 0.5);
             if (page) {
                 page->addChild(*param);
             }
