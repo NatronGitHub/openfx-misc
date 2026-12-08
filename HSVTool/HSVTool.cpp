@@ -2431,7 +2431,7 @@ HSVToolPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
             DoubleParamDescriptor *param = desc.defineDoubleParam(kParamHueRangeRolloff);
             param->setLabel(kParamHueRangeRolloffLabel);
             param->setHint(kParamHueRangeRolloffHint);
-            param->setRange(0., 180.);
+            param->setRange(-DBL_MAX, DBL_MAX);
             param->setDisplayRange(0., 180.);
             param->setDoubleType(eDoubleTypeAngle);
             if (majorVersion < kVersionComponentMasks) {
@@ -2485,8 +2485,8 @@ HSVToolPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
             DoubleParamDescriptor *param = desc.defineDoubleParam(kParamSaturationAdjustment);
             param->setLabel(kParamSaturationAdjustmentLabel);
             param->setHint(kParamSaturationAdjustmentHint);
-            param->setRange(-1., 1.);
-            param->setDisplayRange(0., 1.);
+            param->setRange(-DBL_MAX, DBL_MAX);
+            param->setDisplayRange(-1., 1.);
             if (group) {
                 param->setParent(*group);
             }
@@ -2511,7 +2511,7 @@ HSVToolPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
             DoubleParamDescriptor *param = desc.defineDoubleParam(kParamSaturationRangeRolloff);
             param->setLabel(kParamSaturationRangeRolloffLabel);
             param->setHint(kParamSaturationRangeRolloffHint);
-            param->setRange(0., 1.);
+            param->setRange(-DBL_MAX, DBL_MAX);
             param->setDisplayRange(0., 1.);
             if (group) {
                 param->setParent(*group);
@@ -2579,7 +2579,7 @@ HSVToolPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
             DoubleParamDescriptor *param = desc.defineDoubleParam(kParamBrightnessAdjustment);
             param->setLabel(kParamBrightnessAdjustmentLabel);
             param->setHint( (majorVersion >= kVersionOutputAlphaWeight) ? kParamBrightnessAdjustmentHint kParamBrightnessAdjustmentHintClamp : kParamBrightnessAdjustmentHint );
-            param->setDisplayRange(0., 1.);
+            param->setDisplayRange(-1., 1.);
             if (group) {
                 param->setParent(*group);
             }
@@ -2604,7 +2604,7 @@ HSVToolPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
             DoubleParamDescriptor *param = desc.defineDoubleParam(kParamBrightnessRangeRolloff);
             param->setLabel(kParamBrightnessRangeRolloffLabel);
             param->setHint(kParamBrightnessRangeRolloffHint);
-            param->setRange(0., DBL_MAX); // Resolve requires range and display range or values are clamped to (-1,1)
+            param->setRange(-DBL_MAX, DBL_MAX); // Resolve requires range and display range or values are clamped to (-1,1)
             param->setDisplayRange(0., 1.);
             if (group) {
                 param->setParent(*group);
