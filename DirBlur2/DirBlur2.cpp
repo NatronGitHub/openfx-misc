@@ -25,6 +25,9 @@
 #include <cmath>
 #include <algorithm>
 #include <string>
+#include <vector>
+#include <cstddef>
+#include <cstdlib>
 
 #include "ofxsImageEffect.h"
 #include "ofxsProcessing.H"
@@ -330,6 +333,13 @@ protected:
     bool _process[4];
     OfxRectI _srcRod; // the region of definition of the Source, in pixels (the image may be a part of it)
     OfxRectI _format; // Linear: the format of the Source, in pixels
+    // the pixels of the Source image, for the samples: its data, bounds, row and pixel bytes, and the pixels a
+    // sample reads (in its region of definition and its bounds; the others are black)
+    const char* _srcData;
+    OfxRectI _srcBounds;
+    std::ptrdiff_t _srcRowBytes;
+    std::ptrdiff_t _srcPixelBytes;
+    OfxRectI _srcRead;
 
 public:
     DirBlur2ProcessorBase(ImageEffect &instance)
@@ -342,10 +352,19 @@ public:
     {
         _srcRod.x1 = _srcRod.y1 = _srcRod.x2 = _srcRod.y2 = 0;
         _format = _srcRod;
+        _srcData = NULL;
+        _srcBounds = _srcRod;
+        _srcRowBytes = 0;
+        _srcPixelBytes = 0;
+        _srcRead = _srcRod;
         std::fill(_process, _process + 4, true);
     }
 
-    void setSrcImg(const Image *v) { _srcImg = v; }
+    void setSrcImg(const Image *v)
+    {
+        _srcImg = v;
+        updateSrcRead();
+    }
 
     void setMaskImg(const Image *v,
                     bool maskInvert) { _maskImg = v; _maskInvert = maskInvert; }
@@ -361,7 +380,29 @@ public:
         _srcRod = srcRod;
         _format = format;
         _mix = mix;
+        updateSrcRead();
     }
+
+private:
+    // the pixels that a sample reads: in the region of definition and in the bounds of the Source image
+    void updateSrcRead()
+    {
+        _srcData = NULL;
+        _srcRead.x1 = _srcRead.y1 = _srcRead.x2 = _srcRead.y2 = 0;
+        if ( !_srcImg || !_srcImg->getPixelData() || (_srcImg->getPixelBytes() == 0) ) {
+            return;
+        }
+        _srcData = (const char*)_srcImg->getPixelData();
+        _srcBounds = _srcImg->getBounds();
+        _srcRowBytes = _srcImg->getRowBytes();
+        _srcPixelBytes = _srcImg->getPixelBytes();
+        _srcRead.x1 = (std::max)(_srcRod.x1, _srcBounds.x1);
+        _srcRead.y1 = (std::max)(_srcRod.y1, _srcBounds.y1);
+        _srcRead.x2 = (std::min)(_srcRod.x2, _srcBounds.x2);
+        _srcRead.y2 = (std::min)(_srcRod.y2, _srcBounds.y2);
+    }
+
+public:
 
     void setProcess(bool r,
                     bool g,
@@ -409,11 +450,19 @@ private:
             sx = (std::max)( _format.x1, (std::min)(sx, _format.x2 - 1) );
             sy = (std::max)( _format.y1, (std::min)(sy, _format.y2 - 1) );
         }
-        if ( (sx < _srcRod.x1) || (_srcRod.x2 <= sx) || (sy < _srcRod.y1) || (_srcRod.y2 <= sy) ) {
+        if ( (sx < _srcRead.x1) || (_srcRead.x2 <= sx) || (sy < _srcRead.y1) || (_srcRead.y2 <= sy) ) {
             return NULL;
         }
 
-        return (const PIX *)_srcImg->getPixelAddress(sx, sy);
+        return srcAddress(sx, sy);
+    }
+
+    // the address of the Source pixel (sx, sy), which is in its bounds
+    const PIX* srcAddress(int sx,
+                          int sy) const
+    {
+        return (const PIX *)( _srcData + (std::ptrdiff_t)(sy - _srcBounds.y1) * _srcRowBytes +
+                              (std::ptrdiff_t)(sx - _srcBounds.x1) * _srcPixelBytes );
     }
 
     // the Source pixel nearest to (px, py) (halves go to the even pixel, as rint() does)
@@ -549,9 +598,6 @@ private:
               int holdout,
               float* acc) const
     {
-        const float fx = (float)x;
-        const float fy = (float)y;
-
         switch (_s.type) {
         case eTypeZoom:
 
@@ -602,24 +648,54 @@ private:
         case eTypeLinear:
             break;
         }
-        if (_s.noDirection) {
-            add(leftEdgePixel(y), acc);
+        // Linear without a direction (with one, the samples are summed by rows: linearRow())
+        assert(_s.noDirection);
+        add(leftEdgePixel(y), acc);
 
-            return 1;
-        }
-        // the distance of each sample is the sum of the steps, in single precision (as their number); above
-        // kMaxSamples, the samples are spread over the whole length
+        return 1;
+    }
+
+    // Linear (with a direction): the sums of the samples of the pixels x1 <= x < x2 of row y, into rowAcc
+    // (nComponents per pixel), sample k of every pixel, then sample k + 1. The distance of each sample is the sum
+    // of the steps, in single precision (as their number); above kMaxSamples, the samples are spread over the
+    // whole length. False if the render was aborted.
+    bool linearRow(int y,
+                   int x1,
+                   int x2,
+                   float* rowAcc) const
+    {
+        std::fill(rowAcc, rowAcc + (std::ptrdiff_t)(x2 - x1) * nComponents, 0.f);
+        const float fy = (float)y;
         const float step = (_s.spread > 0.f) ? _s.spread : 1.f / _s.samples;
         float t = 0.f;
         for (int k = 0; k < _s.nLinear; ++k, t += step) {
+            if ( ( (k & 63) == 63 ) && _effect.abort() ) {
+                return false;
+            }
             const float ox = t * _s.dx;
             const float oy = t * _s.dy;
-            const float px = fx - ox;
             const float py = fy - oy;
-            add(sourcePixel( (double)px, (double)py ), acc);
+            // the row of the sample: in the format, then in the Source (or black)
+            const int sy = (std::max)( _format.y1, (std::min)(nearestPixel( (double)py ), _format.y2 - 1) );
+            if ( (sy < _srcRead.y1) || (_srcRead.y2 <= sy) ) {
+                continue;
+            }
+            const char* row = _srcData + (std::ptrdiff_t)(sy - _srcBounds.y1) * _srcRowBytes;
+            float* a = rowAcc;
+            for (int x = x1; x < x2; ++x, a += nComponents) {
+                const float px = (float)x - ox;
+                const int sx = (std::max)( _format.x1, (std::min)(nearestPixel( (double)px ), _format.x2 - 1) );
+                if ( (sx < _srcRead.x1) || (_srcRead.x2 <= sx) ) {
+                    continue;
+                }
+                const PIX* p = (const PIX*)( row + (std::ptrdiff_t)(sx - _srcBounds.x1) * _srcPixelBytes );
+                for (int c = 0; c < nComponents; ++c) {
+                    a[c] += (float)p[c];
+                }
+            }
         }
 
-        return _s.nLinear;
+        return true;
     }
 
     void multiThreadProcessImages(const OfxRectI& procWindow, const OfxPointD& rs) OVERRIDE FINAL
@@ -633,18 +709,35 @@ private:
                            (_srcRod.x2 <= _srcRod.x1) || (_srcRod.y2 <= _srcRod.y1);
         const int holdout = holdoutComponent(_s.holdout);
         float tmpPix[nComponents];
-        float acc[nComponents];
+        float pixAcc[nComponents];
+        // Linear (with a direction): the sums of a whole row, sample after sample
+        const bool byRow = !empty && (_s.type == eTypeLinear) && !_s.noDirection;
+        std::vector<float> rowAcc( byRow ? (std::size_t)(procWindow.x2 - procWindow.x1) * nComponents : 0 );
         for (int y = procWindow.y1; y < procWindow.y2; y++) {
             if ( _effect.abort() ) {
                 break;
             }
+            if ( byRow && !linearRow(y, procWindow.x1, procWindow.x2, rowAcc.data()) ) {
+                break;
+            }
+            // Linear: the components that are not processed are those of the left edge of the format (then
+            // masked and mixed with the Source, as the others)
+            const PIX *edgePix = (!empty && _s.leftEdge) ? leftEdgePixel(y) : NULL;
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
             for (int x = procWindow.x1; x < procWindow.x2; x++, dstPix += nComponents) {
-                std::fill(acc, acc + nComponents, 0.f);
-                const int n = empty ? 1 : smear(x, y, holdout, acc);
-                // Linear: the components that are not processed are those of the left edge of the format (then
-                // masked and mixed with the Source, as the others)
-                const PIX *edgePix = (!empty && _s.leftEdge) ? leftEdgePixel(y) : NULL;
+                const float* acc = pixAcc;
+                int n;
+                if (byRow) {
+                    acc = rowAcc.data() + (std::size_t)(x - procWindow.x1) * nComponents;
+                    n = _s.nLinear;
+                } else {
+                    // (many samples per pixel: abort within the row too)
+                    if ( ( ( (x - procWindow.x1) & 15 ) == 15 ) && _effect.abort() ) {
+                        return;
+                    }
+                    std::fill(pixAcc, pixAcc + nComponents, 0.f);
+                    n = empty ? 1 : smear(x, y, holdout, pixAcc);
+                }
                 for (int c = 0; c < nComponents; ++c) {
                     if ( _s.leftEdge && !_process[nComponents == 1 ? 3 : c] ) {
                         tmpPix[c] = edgePix ? (float)edgePix[c] : 0.f;
@@ -657,7 +750,9 @@ private:
                 // Source (alpha is the only one of an Alpha image)
                 for (int c = 0; c < nComponents; ++c) {
                     if ( !_s.leftEdge && !_process[nComponents == 1 ? 3 : c] ) {
-                        const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
+                        const bool in = _srcData && (_srcBounds.x1 <= x) && (x < _srcBounds.x2) &&
+                                        (_srcBounds.y1 <= y) && (y < _srcBounds.y2);
+                        const PIX *srcPix = in ? srcAddress(x, y) : NULL;
                         dstPix[c] = srcPix ? srcPix[c] : PIX();
                     }
                 }
