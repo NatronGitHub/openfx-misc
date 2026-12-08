@@ -3926,13 +3926,38 @@ CASES += [
     _db("radial, centre on a pixel, PixelAspect 0",
         dict(_DB_RAD, BlurLength=20, BlurCenter=[16, 16], PixelAspect=0)),
     _db("linear, PixelAspect 0", dict(_DB_LIN, BlurAngle=30, PixelAspect=0)),
+    # --- holdout: the walk goes on past the centre, and stops on the first
+    # row one pixel or more past it (a centre between two rows), also with a
+    # negative PixelAspect or pixeloffset
+    _db("zoom, holdout alpha, centre between rows",
+        {"BlurLength": 5, "BlurCenter": [16.3, 15.6], "holdout": "rgba.alpha"},
+        input="hash_holdout"),
+    _db("zoom, holdout alpha, PixelAspect -1",
+        {"BlurLength": 5, "BlurCenter": [16.3, 15.6], "PixelAspect": -1,
+         "holdout": "rgba.alpha"}, input="hash_holdout"),
+    _db("zoom, holdout alpha, PixelAspect -0.5",
+        {"BlurLength": 6, "BlurCenter": [10.4, 19.7], "PixelAspect": -.5,
+         "holdout": "rgba.alpha"}, input="hash_holdout"),
+    _db("zoom, holdout alpha, pixeloffset -3",
+        {"BlurLength": 5, "BlurCenter": [16.3, 15.6], "pixeloffset": -3,
+         "holdout": "rgba.alpha"}, input="hash_holdout"),
+    _db("zoom, holdout red, pixeloffset -1, samples 3",
+        {"BlurLength": 6, "BlurCenter": [10.4, 19.7], "pixeloffset": -1,
+         "Samples": 3, "holdout": "rgba.red"}, input="hash_holdout"),
     # --- Radial far from the centre: about 70000 samples per pixel, all
-    # taken (the limit is 4194304). 1100 pixels from the centre, a sample's
-    # single-precision position is within 1e-4 pixel of the reference's, and
-    # a few of the 70000 land on the next pixel: up to 1.2e-5.
+    # taken (the reference has no limit), one pixel of arc apart divided by
+    # Samples, in single precision; many samples are ties
     _db("radial, length 360, samples 10, centre 1100 pixels away",
-        dict(_DB_RAD, BlurLength=360, Samples=10, BlurCenter=[-1100, 16]),
-        tolerance=2e-5),
+        dict(_DB_RAD, BlurLength=360, Samples=10, BlurCenter=[-1100, 16])),
+    # --- Many samples: no limit in the reference (here a safety limit of
+    # 16777216 per pixel), and single-precision sums
+    _db("zoom, length 1000, samples 100, centre far away",
+        {"BlurLength": 1000, "Samples": 100, "BlurCenter": [-5000, -5000]}),
+    _db("radial, length 360, samples 27.775",
+        dict(_DB_RAD, BlurLength=360, Samples=27.775, BlurCenter=[16.3, 15.6])),
+    _db("radial, length 360, samples 10, centre far bottom right",
+        dict(_DB_RAD, BlurLength=360, Samples=10,
+             BlurCenter=[1131.7, -1090.2])),
     # --- The region of definition: a negative Length shorter than 1, a
     # negative pixeloffset, PixelAspect 0
     _db_rod("zoom, length -0.7", {"BlurLength": -.7,

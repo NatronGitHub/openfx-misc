@@ -189,7 +189,7 @@ def dirblur2_linear_mix_outside_format(app):
     param(move, "translate").set(200., 0.)
     node = create(app, DIRBLUR2, 1)
     connect(node, move)
-    set_option(node, "type", "Linear")
+    set_option(node, "type", "linear")
     param(node, "length").set(10.)
     param(node, "angle").set(90.)
     param(node, "mix").set(0.5)
