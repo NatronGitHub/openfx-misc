@@ -175,6 +175,22 @@ static const int kMaxSamples = 1 << 16;
 
 static const double kDegToRad = OFXS_PI / 180.;
 
+// the sine and cosine of a single-precision angle, both at once where the platform has a function for it (on
+// macOS, its results differ from sinf() and cosf() by one unit in the last place for a few angles, and the
+// reference's pixels at ties follow them)
+static inline void
+sinCos(float a,
+       float* s,
+       float* c)
+{
+#if defined(__APPLE__)
+    __sincosf(a, s, c);
+#else
+    *s = std::sin(a);
+    *c = std::cos(a);
+#endif
+}
+
 // Linear, Zoom: the number of samples of a smear of 'length' pixels (of the image being rendered), with
 // 'samples' samples per pixel; the first sample is the pixel itself, and the samples are 1 / samples pixel
 // apart. Linear: ceil(length * samples). Zoom: the whole number of steps of 1 / samples (a float) in the
@@ -193,8 +209,8 @@ linearSamples(double length,
 // Radial: the number of samples of a pixel at the distance r (pixels) of the centre, for a smear of theta
 // degrees with 'samples' samples per degree, and the angle between two samples (*delta, degrees).
 // Either the samples are 1 / samples degree apart (floor(theta * samples) + 1 of them), or, far from the
-// centre, where that leaves gaps (or as many), they are one pixel of arc apart (ceil(arc length) of them). Above
-// kMaxSamples, the samples are spread over the whole arc, sparser.
+// centre, where that leaves gaps (or as many), they are about one pixel of arc apart: asin(1 / r) / samples
+// apart (ceil(theta / that) of them). Above kMaxSamples, the samples are spread over the whole arc, sparser.
 static int
 radialSamples(double theta,
               int samples,
@@ -202,12 +218,14 @@ radialSamples(double theta,
               double* delta)
 {
     const double nAngle = std::floor(theta * samples) + 1.;
-    const double nArc = std::ceil(theta * kDegToRad * r * samples);
-    const bool fromArc = nArc >= nAngle;
+    // the angle (degrees) of one pixel of arc
+    const double arc = (r > 1.) ? std::asin(1. / r) / kDegToRad : 0.;
+    const double nArc = (r > 1.) ? std::ceil(theta * samples / arc) : 0.;
+    const bool fromArc = (r > 1.) && (nArc >= nAngle);
     const double nWanted = fromArc ? nArc : nAngle;
     const int n = (int)(std::max)( 1., (std::min)(nWanted, (double)kMaxSamples) );
 
-    *delta = (nWanted > kMaxSamples) ? theta / n : (fromArc ? 1. / (r * kDegToRad) : 1.) / samples;
+    *delta = (nWanted > kMaxSamples) ? theta / n : (fromArc ? arc : 1.) / samples;
 
     return n;
 }
@@ -437,16 +455,42 @@ private:
         case eTypeRadial: {
             // the pixel, turned counter-clockwise (y up) around the centre, x times Pixel Aspect; on the vertical
             // line through the centre (but not at the centre), the pixel is turned as if it were pi / 2 to the
-            // right of that line, x times Pixel Aspect (as the reference does)
+            // right of that line, x times Pixel Aspect (as the reference does).
+            // The pixel is turned in polar coordinates, in single precision, so that the samples where the nearest
+            // pixel is a tie read the same pixel as the reference: its angle is the arc tangent of vy / vxs (half
+            // a turn more on the left of the centre: the distance is then negative), and a sample at the angle k
+            // step from it is at the distance times its cosine and sine from the centre. Each operation is a
+            // statement of its own, so that no two are fused (into a fused multiply-add).
             const float vy = fy - _s.cy;
-            const float vxs = ( (fx == _s.cx) && (vy != 0.f) ) ? (float)(OFXS_PI / 2) : (fx - _s.cx) * _s.pixelAspect;
+            const float vx = fx - _s.cx;
+            const float vxs = ( (vx == 0.f) && (vy != 0.f) ) ? (float)(OFXS_PI / 2) : vx * _s.pixelAspect;
+            const float vxs2 = vxs * vxs;
+            const float vy2 = vy * vy;
+            const float r2 = vxs2 + vy2;
+            const float r = std::sqrt(r2);
             double delta;
-            const int n = radialSamples(_s.theta, _s.samples, std::sqrt( (double)vxs * vxs + (double)vy * vy ), &delta);
+            const int n = radialSamples(_s.theta, _s.samples, r, &delta);
+            float angle0 = 0.f;
+            if (vxs != 0.f) {
+                const float slope = vy / vxs;
+                angle0 = std::atan(slope);
+            } else if (vy != 0.f) {
+                angle0 = (vy > 0.f) ? (float)(OFXS_PI / 2) : (float)(-OFXS_PI / 2);
+            }
+            const float rSigned = (vxs < 0.f) ? -r : r;
+            const float step = (float)(delta * kDegToRad);
             for (int k = 0; k < n; ++k) {
-                const double a = k * delta * kDegToRad;
-                const float ca = (float)std::cos(a);
-                const float sa = (float)std::sin(a);
-                add(sourcePixel(_s.cx + (ca * vxs - sa * vy) / _s.pixelAspect, _s.cy + (sa * vxs + ca * vy)), acc);
+                const float turn = (float)k * step;
+                const float angle = angle0 + turn;
+                float s, c;
+                sinCos(angle, &s, &c);
+                const float ox = rSigned * c;
+                const float oy = rSigned * s;
+                const float oxa = ox / _s.pixelAspect;
+                // the sum in double precision
+                const double px = (double)_s.cx + (double)oxa;
+                const double py = (double)_s.cy + (double)oy;
+                add(sourcePixel( (int)std::nearbyint(px), (int)std::nearbyint(py) ), acc);
             }
 
             return n;

@@ -3635,25 +3635,26 @@ CASES += [
         dict(_DB_RAD, BlurLength=20, BlurCenter=[16, 16])),
     _db("radial, centre on a whole pixel, length 2, PixelAspect 2",
         dict(_DB_RAD, BlurLength=2, BlurCenter=[16, 16], PixelAspect=2)),
-    # (one sample of one pixel differs where rounding to the nearest pixel
-    # is a tie)
+    # Ties (the nearest pixel is half-way between two): the pixel is turned in
+    # polar coordinates, in single precision, and the samples' angles too
     _db("radial, centre on a whole pixel, length 30, samples 2",
-        dict(_DB_RAD, BlurLength=30, BlurCenter=[16, 12], Samples=2),
-        tolerance=2e-2),
+        dict(_DB_RAD, BlurLength=30, BlurCenter=[16, 12], Samples=2)),
+    _db("radial, centre on quarter pixels, length 180",
+        dict(_DB_RAD, BlurLength=180, BlurCenter=[16.25, 16.75])),
+    _db("radial, centre on quarter pixels, length 90",
+        dict(_DB_RAD, BlurLength=90, BlurCenter=[15.75, 16.75])),
     _db("radial, length 0", dict(_DB_RAD, BlurLength=0,
                                  BlurCenter=[10.5, 20.5])),
-    # beyond a turn: the samples go on turning (differences of 0.005 where
-    # rounding to the nearest pixel is a tie)
+    # beyond a turn: the samples go on turning
     _db("radial, length 400",
-        dict(_DB_RAD, BlurLength=400, BlurCenter=[16.5, 16.5]),
-        tolerance=1e-2),
+        dict(_DB_RAD, BlurLength=400, BlurCenter=[16.5, 16.5])),
     _db("radial, samples 64",
-        dict(_DB_RAD, BlurLength=5, Samples=64, BlurCenter=[16.5, 16.5]),
-        tolerance=1e-2),
-    # (one sample of two pixels differs, at a tie: 7.5 and 27.5)
+        dict(_DB_RAD, BlurLength=5, Samples=64, BlurCenter=[16.5, 16.5])),
+    # Far from the centre, the samples are asin(1 / distance) apart
     _db("radial, centre top left",
-        dict(_DB_RAD, BlurLength=10, BlurCenter=[-20.2, 50.6]),
-        tolerance=6e-2),
+        dict(_DB_RAD, BlurLength=10, BlurCenter=[-20.2, 50.6])),
+    _db("radial, centre bottom left, length 20, samples 2",
+        dict(_DB_RAD, BlurLength=20, BlurCenter=[-30, -30], Samples=2)),
     _db("radial, BlurLayer rgba.red",
         dict(_DB_RAD, BlurLayer="rgba.red", BlurLength=10,
              BlurCenter=[10.5, 20.5]), input="hash_alpha_ramp"),
