@@ -21,7 +21,10 @@ The cases:
   - a new node still takes Premult and R, G, B, A from its first input (#462);
   - each of the R, G, B, A checkboxes of ColorLookup, and of the R, G, B
     checkboxes of HueCorrect, changes only its channel (#462);
-  - the curves of ColorLookup, HueCorrect and HueKeyer (#317).
+  - the curves of ColorLookup, HueCorrect and HueKeyer (#317);
+  - CopyOFX with layers: a channel of another layer of A into the alpha, Layer
+    Copy Layer, a channel of A into another layer of B, Inject into mask.a, and
+    the mask channel picked by Natron's channel selector of the Mask input.
 
 The pixel values are read with ImageStatistics (Analyze Frame), so no writer
 plug-in and no OpenColorIO configuration are needed.

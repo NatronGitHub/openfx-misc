@@ -111,6 +111,9 @@ NAMES = {
         for _c in ("", "R", "G", "B", "A")},
     "net.sf.openfx.KeyMix": {"maskInvert": "invertMask"},
     "net.sf.openfx.CopyRectanglePlugin": _AREA,
+    "net.sf.openfx.CopyPlugin": {
+        "layerCopy": "channels", "metadataFrom": "metainput",
+        "rangeFrom": "rangeinput"},
     "net.sf.openfx.KeyerPlugin": dict(
         {"mode": "operation"},
         # The four points of the key are Nuke's range.

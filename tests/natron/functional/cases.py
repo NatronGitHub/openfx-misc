@@ -7,12 +7,15 @@
   no parametric params): the R, G, B, A checkboxes of ColorLookup and the R, G,
   B checkboxes of HueCorrect (issue 462), and the curves of the three
   (https://github.com/NatronGitHub/openfx-misc/issues/317).
+- CopyOFX with the layers of its inputs (hostDemo's multiplane host has only
+  the hard-coded layers, and renders the color layer), Inject, and the mask
+  channel that Natron's channel selector of the Mask input picks.
 """
 
 from natronlib import (CHANNEL_PLUGINS, CONSTANT, PREMULT_PLUGINS, STATISTICS, TOLERANCE, check,
                        check_rgba, connect, constant, create, ExpectedFailure, natron_bug_2286,
                        param, per_plugin, process_param, require_plugins, rgba_mean, set_curve,
-                       UnexpectedPass)
+                       set_option, UnexpectedPass)
 
 # the saturation curve (dimension) of HueCorrect's "hue" param (x from 0 to 6)
 HUE_CORRECT_SAT = 1
@@ -160,3 +163,225 @@ def hue_keyer_amount(app):
 
 CASES.update((f.__name__, (f, ())) for f in (color_lookup_master, hue_correct_saturation,
                                              hue_keyer_amount))
+
+
+# CopyOFX on a host with the multiplane suites and dynamic choices (Natron): the
+# layers of the inputs, which hostDemo cannot give.
+COPY = "net.sf.openfx.CopyPlugin"
+SHUFFLE = "net.sf.openfx.ShufflePlugin"
+LAYER_RENAME = "net.sf.openfx.LayerRename"
+# the option of the red channel of the color layer
+COLOR_R = "uk.co.thefoundry.OfxImagePlaneColour.R"
+# the inputs of CopyOFX (in the order of their definition: B, A, then the mask)
+COPY_B, COPY_A, COPY_MASK = 0, 1, 2
+COPY_B_RGBA = (0.5, 0.6, 0.7, 0.8)
+
+
+def _depth_source(app):
+    """An image whose color is 1 and whose "depth" layer is 0.25, 0.5, 0.75, 1.
+
+    A Constant whose color layer LayerRename renames, then a Shuffle that writes 1 into
+    the color layer and passes depth through.
+    """
+    rename = create(app, LAYER_RENAME, 1)
+    connect(rename, constant(app, (0.25, 0.5, 0.75, 1.)))
+    param(rename, "find").set("Color")
+    param(rename, "replace").set("depth")
+    param(rename, "renameColor").set(True)
+    source = create(app, SHUFFLE, 4)
+    connect(source, rename)
+    for channel in "RGBA":
+        set_option(source, "output" + channel, "1")
+    return source
+
+
+def _copy_sources(app, depth=True):
+    """CopyOFX on B (COPY_B_RGBA) and A: _depth_source(), or a Constant of 0.1, 0.2, 0.3, 0.4."""
+    require_plugins(COPY, SHUFFLE, LAYER_RENAME, CONSTANT, STATISTICS)
+    source = _depth_source(app) if depth else constant(app, (0.1, 0.2, 0.3, 0.4))
+    node = create(app, COPY, 1)
+    check(node.connectInput(COPY_B, constant(app, COPY_B_RGBA)), "cannot connect B")
+    check(node.connectInput(COPY_A, source), "cannot connect A")
+    return node
+
+
+def _layer_mean(app, node, channel):
+    """The mean of a channel of node's output ("layer.channel", the option name), by a Shuffle into R."""
+    shuffle = create(app, SHUFFLE, 4)
+    check(shuffle.connectInput(0, node), "cannot connect the Shuffle")
+    set_option(shuffle, "outputR", "B." + channel)
+    return rgba_mean(app, shuffle)[0]
+
+
+def copy_layer_into_alpha(app):
+    """CopyOFX: a channel of another layer of A (depth.R) into the alpha."""
+    node = _copy_sources(app)
+    set_option(node, "from0", "depth.R")
+    check_rgba(rgba_mean(app, node), COPY_B_RGBA[:3] + (0.25,), "depth.R into alpha")
+
+
+def copy_layer_copy_layer(app):
+    """CopyOFX: Layer Copy Layer copies a whole layer of A (depth) into the output."""
+    node = _copy_sources(app)
+    set_option(node, "to0", "0")
+    set_option(node, "layerCopyLayer", "depth")
+    check_rgba(rgba_mean(app, node), COPY_B_RGBA, "the color layer")
+    got = _layer_mean(app, node, "depth.R")
+    check(abs(got - 0.25) <= TOLERANCE, "depth.R is %.6g, expected 0.25" % got)
+
+
+def copy_into_layer(app):
+    """CopyOFX: A's red into a channel of another layer of B (depth.R)."""
+    first = _copy_sources(app)
+    set_option(first, "to0", "0")
+    set_option(first, "layerCopyLayer", "depth")
+    node = create(app, COPY, 1)
+    check(node.connectInput(COPY_B, first), "cannot connect B")
+    check(node.connectInput(COPY_A, constant(app, (0.9, 0.1, 0.1, 1.))), "cannot connect A")
+    set_option(node, "from0", COLOR_R)
+    set_option(node, "to0", "depth.R")
+    check_rgba(rgba_mean(app, node), COPY_B_RGBA, "the color layer")
+    got = _layer_mean(app, node, "depth.R")
+    check(abs(got - 0.9) <= TOLERANCE, "depth.R is %.6g, expected 0.9" % got)
+
+
+def copy_inject(app):
+    """CopyOFX: Inject writes the mask, as it is, into mask.a (with Invert Mask too)."""
+    node = _copy_sources(app, depth=False)
+    check(node.connectInput(COPY_MASK, constant(app, (0.3, 0.3, 0.3, 0.3))), "cannot connect the mask")
+    param(node, "inject").set(True)
+    param(node, "maskInvert").set(True)
+    got = _layer_mean(app, node, "mask.a")
+    check(abs(got - 0.3) <= TOLERANCE, "mask.a is %.6g, expected 0.3" % got)
+
+
+def copy_mask_channel(app):
+    """CopyOFX: the host's channel selector of the Mask input picks the mask channel.
+
+    The mask's alpha is 0 and its red 1: with the alpha (the default), the output is B;
+    with the red, A's alpha is copied.
+    """
+    node = _copy_sources(app, depth=False)
+    check(node.connectInput(COPY_MASK, constant(app, (1., 0., 0., 0.))), "cannot connect the mask")
+    check_rgba(rgba_mean(app, node), COPY_B_RGBA, "the mask's alpha")
+    selector = [p.getScriptName() for p in node.getParams() if p.getScriptName().startswith("maskChannel_")]
+    check(selector, "no mask channel selector in %s" % [p.getScriptName() for p in node.getParams()])
+    options = [str(o) for o in param(node, selector[0]).getOptions()]
+    red = [o for o in options if o.endswith(".R")]
+    check(red, "no red channel in the mask channel options %s" % options)
+    set_option(node, selector[0], red[0])
+    # Before https://github.com/NatronGitHub/Natron/pull/2293 (ca9fb5013e, 2026-12-02, Natron
+    # issue 2285), the first choice in the mask channel menu of a connected mask input went
+    # back to the alpha: the selector then reads alpha again, and the output is B.
+    chosen = options[param(node, selector[0]).get()]
+    rgba = rgba_mean(app, node)
+    if chosen != red[0]:
+        check_rgba(rgba, COPY_B_RGBA, "the mask's alpha, the choice of %s lost" % red[0])
+        raise ExpectedFailure("this Natron loses the first choice in the mask channel menu (%s, not %s; "
+                              "fixed by https://github.com/NatronGitHub/Natron/pull/2293)" % (chosen, red[0]))
+    check_rgba(rgba, COPY_B_RGBA[:3] + (0.4,), "the mask's red")
+
+
+def copy_defaults_a_later(app):
+    """CopyOFX: with A disconnected the output is B; A connected later gets its alpha copied.
+
+    The Copy menus are rebuilt from A's layers when it connects: the default (A's alpha
+    into the output alpha) must stay.
+    """
+    require_plugins(COPY, CONSTANT, STATISTICS)
+    node = create(app, COPY, 1)
+    check(node.connectInput(COPY_B, constant(app, COPY_B_RGBA)), "cannot connect B")
+    check_rgba(rgba_mean(app, node), COPY_B_RGBA, "A disconnected")
+    check(node.connectInput(COPY_A, constant(app, (0.1, 0.2, 0.3, 0.4))), "cannot connect A")
+    check_rgba(rgba_mean(app, node), COPY_B_RGBA[:3] + (0.4,), "A connected")
+
+
+def copy_unpremult_layer(app):
+    """CopyOFX: (Un)premult by a channel of another layer of B (depth.R, 0.25)."""
+    require_plugins(COPY, SHUFFLE, LAYER_RENAME, CONSTANT, STATISTICS)
+    node = create(app, COPY, 1)
+    check(node.connectInput(COPY_B, _depth_source(app)), "cannot connect B")
+    check(node.connectInput(COPY_A, constant(app, (0.1, 0.2, 0.3, 0.4))), "cannot connect A")
+    set_option(node, "to0", "0")
+    set_option(node, "layerCopy", "rgb")
+    set_option(node, "unpremult", "depth.R")
+    check_rgba(rgba_mean(app, node), (0.025, 0.05, 0.075, 1.), "RGB unpremultiplied by depth.R")
+
+
+def copy_mask_from_b_layer(app):
+    """CopyOFX: Mask From B by a channel of another layer of B (depth.R, 0.25)."""
+    require_plugins(COPY, SHUFFLE, LAYER_RENAME, CONSTANT, STATISTICS)
+    node = create(app, COPY, 1)
+    check(node.connectInput(COPY_B, _depth_source(app)), "cannot connect B")
+    check(node.connectInput(COPY_A, constant(app, (0.2, 0.2, 0.2, 0.2))), "cannot connect A")
+    set_option(node, "to0", "0")
+    set_option(node, "layerCopy", "rgba")
+    set_option(node, "maskChannelInput", "depth.R")
+    # 0.25 of A (0.2) and 0.75 of B (1)
+    check_rgba(rgba_mean(app, node), (0.8, 0.8, 0.8, 0.8), "the mask depth.R")
+
+
+def copy_layer_missing_in_a(app):
+    """CopyOFX: a Copy channel of a layer that A no longer has fails the render.
+
+    The output is then black (the render fails with "Missing input channel"), not B with
+    A's alpha.
+    """
+    node = _copy_sources(app)
+    set_option(node, "from0", "depth.R")
+    check_rgba(rgba_mean(app, node), COPY_B_RGBA[:3] + (0.25,), "depth.R into alpha")
+    node.disconnectInput(COPY_A)
+    check(node.connectInput(COPY_A, constant(app, (0.1, 0.2, 0.3, 0.4))), "cannot reconnect A")
+    check_rgba(rgba_mean(app, node), (0., 0., 0., 0.), "A without depth")
+
+
+def copy_inject_no_mask(app):
+    """CopyOFX: without a mask, Inject writes nothing.
+
+    B has a mask.a of 0.3 (a first CopyOFX that injects a mask). With Inject on and no
+    Mask input, mask.a passes through, and a To of mask.a gets A's red (0.9).
+    """
+    first = _copy_sources(app, depth=False)
+    check(first.connectInput(COPY_MASK, constant(app, (0.3, 0.3, 0.3, 0.3))), "cannot connect the mask")
+    param(first, "inject").set(True)
+    node = create(app, COPY, 1)
+    check(node.connectInput(COPY_B, first), "cannot connect B")
+    check(node.connectInput(COPY_A, constant(app, (0.9, 0.1, 0.1, 1.))), "cannot connect A")
+    param(node, "inject").set(True)
+    got = _layer_mean(app, node, "mask.a")
+    check(abs(got - 0.3) <= TOLERANCE, "mask.a is %.6g, expected B's 0.3" % got)
+    set_option(node, "from0", COLOR_R)
+    set_option(node, "to0", "mask.a")
+    got = _layer_mean(app, node, "mask.a")
+    check(abs(got - 0.9) <= TOLERANCE, "mask.a is %.6g, expected A's red 0.9" % got)
+
+
+def copy_to_layer_missing_in_b(app):
+    """CopyOFX: a To channel of a layer that B no longer has copies nothing.
+
+    The output is then B, with no new layer, rather than a one-channel layer. Passing B
+    through is a host limit: Natron can't yet create a layer from a plug-in's To menu.
+    """
+    require_plugins(COPY, SHUFFLE, LAYER_RENAME, CONSTANT, STATISTICS)
+    node = create(app, COPY, 1)
+    check(node.connectInput(COPY_B, _depth_source(app)), "cannot connect B")
+    check(node.connectInput(COPY_A, constant(app, (0.1, 0.2, 0.3, 0.4))), "cannot connect A")
+    set_option(node, "from0", COLOR_R)
+    set_option(node, "to0", "depth.R")
+    got = _layer_mean(app, node, "depth.R")
+    check(abs(got - 0.1) <= TOLERANCE, "depth.R is %.6g, expected A's red 0.1" % got)
+    node.disconnectInput(COPY_B)
+    check(node.connectInput(COPY_B, constant(app, COPY_B_RGBA)), "cannot reconnect B")
+    check_rgba(rgba_mean(app, node), COPY_B_RGBA, "B without depth")
+    shuffle = create(app, SHUFFLE, 4)
+    check(shuffle.connectInput(0, node), "cannot connect the Shuffle")
+    options = [str(o) for o in param(shuffle, "outputR").getOptions()]
+    check(not [o for o in options if "depth" in o], "the output has a depth layer: %s" % options)
+
+
+CASES.update((f.__name__, (f, ())) for f in (copy_defaults_a_later, copy_layer_into_alpha,
+                                             copy_layer_copy_layer, copy_into_layer, copy_inject,
+                                             copy_mask_channel, copy_unpremult_layer,
+                                             copy_mask_from_b_layer, copy_layer_missing_in_a,
+                                             copy_inject_no_mask, copy_to_layer_missing_in_b))
+
