@@ -222,6 +222,9 @@ static bool gIsMultiPlaneV2;
 // the longest segment, in pixels (for an infinite Source RoD)
 constexpr double kMaxReachPixels = 1e5;
 
+// a gaussian tap that weighs less than this (once the weights sum to 1) is left out
+constexpr double kMinGaussianWeight = 1e-7;
+
 // one weighted pixel of the blur of a vector, relative to the pixel of the vector
 struct VectorTap
 {
@@ -357,6 +360,11 @@ struct VectorBlurSettings
         }
         for (std::size_t i = 0; i < out.size(); ++i) {
             out[i].w /= sum;
+        }
+        if (gaussian) {
+            // the far tails of the gaussian weigh nothing
+            out.erase( std::remove_if( out.begin(), out.end(), [](const VectorTap& t) { return t.w < kMinGaussianWeight; } ),
+                       out.end() );
         }
     }
 };

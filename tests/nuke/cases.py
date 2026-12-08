@@ -4235,7 +4235,10 @@ CASES += [
          (VECTORBLUR, {"motionAmount": [_scale, _scale],
                        "shutterOffset": _off, "motionFalloff": _fall}),
          nuke_post=_vb_forward("vb_rand"),
-         # the gaussians differ by up to 1.1e-4 on values near 4
+         # (a pixel that receives only far tails of gaussians, e.g. (20, 15)
+         # at offset -1 with weights 3.6e-3 and 1.5e-6, differs by up to
+         # 1.1e-4: the reference's tail weights are rounded to 1e-7 and are
+         # not those of the gaussian there, which is not decoded)
          **dict(_VB_RAND_INSIDE, tolerance=2e-4))
     for _off, _fall, _scale in ((0, .33, 1), (-1, .33, 1), (-.25, .33, 1.5),
                                 (-.5, 1, 1), (-.5, .08, 2))
@@ -4255,8 +4258,20 @@ CASES += [
          ("VectorBlur2", {"scale": [-1, 2]}),
          (VECTORBLUR, {"motionAmount": [-1, 2]}),
          nuke_post=_vb_forward("vb_rand"), **_VB_RAND_INSIDE),
-    # (a shutter offset beyond -1 and 0 is not compared: there the reference
-    # leaves out some short segments, which is not decoded yet)
+    # a shutter offset beyond -1 and 0: the segment moves past the pixel
+    # (both differ, DOCUMENTED below: where a pixel receives only far tails
+    # of gaussians, less than 1e-3 of weight in all, the reference weighs
+    # them differently, which is not decoded)
+    case("VectorBlur2 offset 0.5, vb_rand",
+         ("VectorBlur2", {"scale": 1, "offset": .5}),
+         (VECTORBLUR, {"motionAmount": [1, 1], "shutterOffset": .5}),
+         nuke_post=_vb_forward("vb_rand"), **_VB_RAND_INSIDE),
+    case("VectorBlur2 offset -1.5, uv_offset 2 -1.5, vb_rand",
+         ("VectorBlur2", {"scale": 1, "offset": -1.5,
+                          "uv_offset": [2, -1.5]}),
+         (VECTORBLUR, {"motionAmount": [1, 1], "shutterOffset": -1.5,
+                       "uvOffset": [2, -1.5]}),
+         nuke_post=_vb_forward("vb_rand"), **_VB_RAND_INSIDE),
     # a negative grow_bbox shrinks the region of definition
     case("VectorBlur2 grow_bbox -3, RoD",
          ("VectorBlur2", {"scale": 1, "grow_bbox": -3}),
@@ -5502,6 +5517,13 @@ KNOWN = {
         "STMap uv = rgb, premultiplied, alpha 0 on the left",
         "IDistort uv = rgb, premultiplied, alpha ramp from 0",
         "STMap uv = rgb, blur = blue, premultiplied, alpha ramp from 0",
+        # Accepted differences (maintainer's decision on #577, 2026-12-09):
+        # VectorBlur with a Shutter Offset outside the slider, by up to 0.14
+        # (0.5) and 3.6e-3 (-1.5), where a pixel receives only the far tails
+        # of its neighbours' gaussians, which the reference weighs
+        # differently, by no rule found
+        "VectorBlur2 offset 0.5, vb_rand",
+        "VectorBlur2 offset -1.5, uv_offset 2 -1.5, vb_rand",
         # Premult supports only RGBA: the host converts an RGB input to RGBA
         # (ofxClipPreferences.rst), with an alpha of 1 in hostDemo and Natron,
         # so Premult passes it through (issue #474); the reference gives black
