@@ -68,6 +68,22 @@ def case_images(case):
     return nuke_inputs, clips
 
 
+def case_planes(case):
+    """The extra layers of a case's only input ("planes"), or [].
+
+    Raises:
+        CaseError: more than four layers (the slots of the Expression that
+            makes them in Nuke), or a case with another input than "input".
+    """
+    planes = case.get("planes") or []
+    if len(planes) > 4:
+        raise CaseError("at most four planes: %d" % len(planes))
+    nuke_inputs, clips = case_images(case)
+    if planes and (len(nuke_inputs) != 1 or len(clips) != 1):
+        raise CaseError("planes need a case with one input (\"input\")")
+    return planes
+
+
 def case_region(case):
     """The compared pixels: (x1, y1, x2, y2, step)."""
     region = case.get("region")
@@ -328,6 +344,16 @@ def nuke_script(case, result_path):
                     " reformat=False, crop=False)" % (name, name),
                     "images[%r]['box'].setValue(%r)"
                     % (name, list(image["box"]))]
+    planes = case_planes(case)
+    if planes:
+        # the extra layers of the input: one Expression slot each
+        name = nuke_inputs[0]
+        lines.append("images[%r] = nuke.nodes.Expression(inputs=[images[%r]])"
+                     % (name, name))
+        for i, (_, layer, value) in enumerate(planes):
+            lines += ["images[%r]['channel%d'].setValue(%r)" % (name, i, layer),
+                      "images[%r]['expr%d'].setValue(%r)"
+                      % (name, i, repr(value))]
     lines.append("n = nuke.nodes.%s()" % node_class)
     # nuke.nodes skips the knob defaults (nuke.knobDefault, e.g. Nuke's
     # plugins/knobdefaults.py), which createNode applies to the node a user
@@ -663,6 +689,13 @@ def ofx_command(prefix, case, work, case_dir):
             command += ["-i", "%s=none" % clip]
         else:
             raise CaseError("no input for the mandatory clip %s" % clip)
+    planes = case_planes(case)
+    if planes:
+        (clip,) = clips  # the only clip (case_planes checks it)
+        command.append("--multiplane")
+        for plane, _, value in planes:
+            command += ["-i", "%s@%s=solid:%r,%r,0,0"
+                        % (clip, plane, value, value)]
     for name, value in params.items():
         if value is None:  # a push button
             command += ["-s", name]

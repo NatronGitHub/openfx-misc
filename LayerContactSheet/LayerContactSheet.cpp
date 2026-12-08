@@ -24,7 +24,10 @@
 
 #include <string>
 #include <algorithm>
+#include <climits>
 #include <cmath>
+#include <optional>
+#include <vector>
 
 #ifdef __APPLE__
 #ifndef GL_SILENCE_DEPRECATION
@@ -67,9 +70,16 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginGrouping "Merge"
 #define kPluginDescription \
     "Make a contact sheet from all layers."
+#define kPluginDescriptionLayerOrder \
+    "The color layer comes first, then depth, the motion vectors, the disparities and the masks, then the other layers."
 #define kPluginIdentifier "net.sf.openfx.LayerContactSheetOFX"
-#define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+// 2.0: the cells of ContactSheet 2 (a whole number of pixels, the gap on their left and bottom sides and on
+//      the right and top sides of the sheet, in columns and rows that need not be whole numbers of pixels:
+//      see ContactSheet::shownPieces()) and its cubic filter; the standard layers first; Automatic
+//      Rows/Columns gives the smallest number of columns whose rows fit in the height of the sheet; the Snake
+//      column order. Version 1 is kept for the projects that use it.
 // 1.1: an empty source format no longer gives NaN cell sizes and image areas (NaN audit);
 //      renders on hosts without the plane suite (e.g. OFX 1.4 hosts), with the colour plane only;
 //      in the filter context, Source is RGBA, so that the RGBA Output has the components of Source, as the
@@ -96,12 +106,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamAutoDims "autoDims"
 #define kParamAutoDimsLabel "Automatic Rows/Columns"
 #define kParamAutoDimsHint \
-    "Automatically  sets the number of rows/columns to display all layers."
+    "Automatically sets the number of rows/columns to display all layers: the smallest number of columns such that " \
+    "enough rows of cells of the shape of the Source fit in the height of the sheet."
 
 #define kParamGap "gap"
 #define kParamGapLabel "Gap"
 #define kParamGapHint \
-"Gap in pixels around each input or frame."
+"Gap in pixels between the layers, and around the sheet."
 
 #define kParamCenter "center"
 #define kParamCenterLabel "Center"
@@ -125,15 +136,17 @@ enum RowOrderEnum {
 "How image columns are populated."
 #define kParamColumnOrderOptionLeftRight "LeftRight", "From left to right column.", "leftright"
 #define kParamColumnOrderOptionRightLeft "RightLeft", "From right to left column.", "rightleft"
+#define kParamColumnOrderOptionSnake "Snake", "In alternate directions, starting from left to right: the first row filled (the top or the bottom one, see Row Order) from left to right, the next one from right to left, and so on.", "snake"
 enum ColumnOrderEnum {
     eColumnOrderLeftRight = 0,
     eColumnOrderRightLeft,
+    eColumnOrderSnake, // version 2
 };
 
 #define kParamShowLayerNames "showLayerNames"
 #define kParamShowLayerNamesLabel "Show Layer Names"
 #define kParamShowLayerNamesHint \
-"Display the layer name in the bottom left of each frame."
+"Display the layer name in the bottom left of each frame (in the viewer: the names are not in the rendered image)."
 
 ////////////////////////////////////////////////////////////////////////////////
 /** @brief The plugin that does our work */
@@ -142,7 +155,33 @@ class LayerContactSheetPlugin
 {
 public:
     /** @brief ctor */
-    LayerContactSheetPlugin(OfxImageEffectHandle handle);
+    LayerContactSheetPlugin(OfxImageEffectHandle handle, unsigned majorVersion);
+
+    // The format of the Source
+    struct SourceFormat
+    {
+        OfxRectI format = {0, 0, 0, 0}; // in pixels of the Source
+        double par = 1.;
+        OfxRectD canonical = {0., 0., 0., 0.};
+    };
+
+    // The sheet at a given time: its cells, and what goes in them
+    struct Sheet
+    {
+        OfxRectD rod = {0., 0., 0., 0.}; // the sheet, in canonical coordinates
+        double dstPar = 1.;
+        ContactSheet::Grid grid;
+        int gap = 0;
+        bool center = false;
+        SourceFormat sf;
+        std::vector<std::string> planes; // the layers of the Source, in the order of the cells
+    };
+
+    Sheet getSheet(double time) const;
+
+    // The lower left corner of the picture of a layer, in canonical coordinates.
+    // Return false if the layer has no cell, or no picture in it.
+    bool layerCorner(const Sheet& sheet, std::size_t layer, OfxPointD* corner) const;
 
 private:
     /* Override the render */
@@ -185,9 +224,11 @@ private:
     ChoiceParam* _rowOrder;
     ChoiceParam* _colOrder;
     BooleanParam* _showLayerNames;
+    const unsigned _majorVersion;
 };
 
-LayerContactSheetPlugin::LayerContactSheetPlugin(OfxImageEffectHandle handle)
+LayerContactSheetPlugin::LayerContactSheetPlugin(OfxImageEffectHandle handle,
+                                                 unsigned majorVersion)
     : ImageEffect(handle)
     , _dstClip(NULL)
     , _srcClip(NULL)
@@ -199,6 +240,7 @@ LayerContactSheetPlugin::LayerContactSheetPlugin(OfxImageEffectHandle handle)
     , _rowOrder(NULL)
     , _colOrder(NULL)
     , _showLayerNames(NULL)
+    , _majorVersion(majorVersion)
 {
     _dstClip = fetchClip(kOfxImageEffectOutputClipName);
     assert( _dstClip && (!_dstClip->isConnected() || _dstClip->getPixelComponents() == OFX::ePixelComponentAlpha || _dstClip->getPixelComponents() == OFX::ePixelComponentRGB || _dstClip->getPixelComponents() == OFX::ePixelComponentRGBA) );
@@ -216,6 +258,215 @@ LayerContactSheetPlugin::LayerContactSheetPlugin(OfxImageEffectHandle handle)
 
     // finally
     syncPrivateData();
+}
+
+// The name of a layer, from the identifier of its plane: the name of a custom plane of the host (see
+// kNatronOfxImageComponentsPlaneName in ofxNatron.h), or what follows "uk.co.thefoundry.OfxImagePlane"
+// (see fnOfxExtensions.h).
+static std::string
+layerName(const std::string& plane)
+{
+#ifdef OFX_EXTENSIONS_NATRON
+    {
+        std::string name, label, channelsLabel;
+        std::vector<std::string> channels;
+        if ( extractCustomPlane(plane, &name, &label, &channelsLabel, &channels) ) {
+            return name;
+        }
+    }
+#endif
+    const std::string fn("uk.co.thefoundry.OfxImagePlane");
+    if (plane.compare(0, fn.size(), fn) == 0) {
+        const std::string name = plane.substr( fn.size() );
+
+        return (name == "Colour") ? "Color" : name; // US English
+    }
+
+    return plane;
+}
+
+// LayerContactSheet 2: the standard layers come first, in this order (color, depth, the motion vectors, the
+// disparities, the masks; the names that the planes of a host have for them are at the same rank), then the
+// others in the order of the host.
+static int
+standardLayerRank(const std::string& name)
+{
+    static const char* const order[][3] = {
+        {"Color", "rgba", ""}, {"depth", "Depth", ""}, {"motion", "", ""}, {"forward", "ForwardMotionVector", "Forward"},
+        {"backward", "BackMotionVector", "Backward"}, {"disparity", "", ""}, {"disparityL", "StereoDisparityLeft", "DisparityLeft"},
+        {"disparityR", "StereoDisparityRight", "DisparityRight"}, {"mask", "", ""}, {"rotopaint_mask", "", ""},
+        {"mask_planartrack", "", ""}, {"mask_splinewarp", "", ""}
+    };
+    const int count = (int)( sizeof(order) / sizeof(order[0]) );
+    for (int i = 0; i < count; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            if (name == order[i][j]) {
+                return i;
+            }
+        }
+    }
+
+    return count;
+}
+
+// LayerContactSheet 2, Automatic Rows/Columns: the smallest number of columns such that the rows of cells of the
+// shape of the Source that fit in the height of the sheet hold the n layers; then no more rows than needed.
+// The order of operations, in double precision, matters: 320 x 180 layers in a 320 x 180 sheet make 4 x 2
+// cells for 7 layers, where 3 columns have room for 2 rows only (180 / ((320 / 3) / (320 / 180.)) is just
+// under 3).
+// If not even one row of n cells fits in the height of the sheet, there is one row, of the smallest number of
+// columns whose cells fit (more than n).
+// w x h is the sheet and sw x sh the Source, in canonical coordinates.
+static void
+autoRowsColumns(std::size_t n,
+                double w,
+                double h,
+                double sw,
+                double sh,
+                int* rows,
+                int* columns)
+{
+    *rows = *columns = 1;
+    if ( (n < 1) || !(w > 0.) || !(h > 0.) || !(sw > 0.) || !(sh > 0.) ) {
+        return;
+    }
+    const double aspect = sw / sh;
+    const auto fits = [&](int c) {
+        const double cellHeight = (w / c) / aspect;
+        const double fit = std::floor(h / cellHeight); // the rows that fit
+
+        return c * fit >= n;
+    };
+    const int maxColumns = ( n < static_cast<std::size_t>(INT_MAX) ) ? static_cast<int>(n) : INT_MAX;
+    int c = 1;
+    while ( (c < maxColumns) && !fits(c) ) {
+        ++c;
+    }
+    if ( (c == maxColumns) && !fits(c) && (c < INT_MAX) ) {
+        // one row: one cell fits for c >= w / (h * aspect); start just below it, for the rounding
+        const double first = std::ceil( w / (h * aspect) ) - 1.;
+        c = (first < INT_MAX) ? (std::max)( c + 1, static_cast<int>(first) ) : INT_MAX;
+        while ( (c < INT_MAX) && !fits(c) ) {
+            ++c;
+        }
+    }
+    *columns = c;
+    *rows = static_cast<int>( (n + c - 1) / c );
+}
+
+LayerContactSheetPlugin::Sheet
+LayerContactSheetPlugin::getSheet(double time) const
+{
+    Sheet s;
+    int w, h;
+
+    _resolution->getValueAtTime(time, w, h);
+    s.dstPar = _dstClip->getPixelAspectRatio();
+    const OfxPointD rs1 = {1., 1.};
+    {
+        const OfxRectI rodpixel = {0, 0, w, h};
+        s.rod = Coords::formatToCanonical(rodpixel, s.dstPar);
+    }
+    s.gap = _gap->getValueAtTime(time);
+    s.center = _center->getValueAtTime(time);
+    if (_srcClip) {
+        _srcClip->getFormat(s.sf.format);
+        s.sf.par = _srcClip->getPixelAspectRatio();
+        if ( OFX::Coords::rectIsEmpty(s.sf.format) ) {
+            // no format is available, use the RoD instead
+            s.sf.canonical = _srcClip->getRegionOfDefinition(time);
+            if ( !OFX::Coords::rectIsEmpty(s.sf.canonical) && (s.sf.par > 0.) ) {
+                Coords::toPixelEnclosing(s.sf.canonical, rs1, s.sf.par, &s.sf.format);
+            } else {
+                s.sf.format = OfxRectI{0, 0, 0, 0};
+            }
+        } else {
+            s.sf.canonical = Coords::formatToCanonical(s.sf.format, s.sf.par);
+        }
+        _srcClip->getPlanesPresent(&s.planes);
+    }
+    if ( !fetchSuite(kFnOfxImageEffectPlaneSuite, 1, true) ) {
+        // no plane suite (e.g. OFX 1.4 hosts): fetchImagePlane() can only fetch the colour plane
+        s.planes.clear();
+        if ( _srcClip && _srcClip->isConnected() ) {
+            s.planes.push_back(kFnOfxImagePlaneColour);
+        }
+    }
+    if (_majorVersion >= 2) {
+        std::stable_sort( s.planes.begin(), s.planes.end(), [](const std::string& a, const std::string& b) {
+            return standardLayerRank( layerName(a) ) < standardLayerRank( layerName(b) );
+        } );
+    }
+
+    s.grid.topBottom = (_rowOrder->getValueAtTime(time) == eRowOrderTopBottom);
+    const int colOrder = _colOrder->getValueAtTime(time);
+    if (_majorVersion < 2) {
+        // version 1 has no Snake: every value but LeftRight is RightLeft, as in 2.5.0
+        s.grid.columnOrder = (colOrder == eColumnOrderLeftRight) ? ContactSheet::ColumnOrder::eLeftRight : ContactSheet::ColumnOrder::eRightLeft;
+    } else {
+        switch (colOrder) {
+        case eColumnOrderRightLeft:
+            s.grid.columnOrder = ContactSheet::ColumnOrder::eRightLeft;
+            break;
+        case eColumnOrderSnake:
+            s.grid.columnOrder = ContactSheet::ColumnOrder::eSnake;
+            break;
+        default:
+            s.grid.columnOrder = ContactSheet::ColumnOrder::eLeftRight;
+            break;
+        }
+    }
+    if ( !_autoDims->getValueAtTime(time) ) {
+        _rowsColumns->getValueAtTime(time, s.grid.rows, s.grid.columns);
+    } else {
+        const std::size_t n = s.planes.size();
+        const double rw = s.rod.x2 - s.rod.x1;
+        const double rh = s.rod.y2 - s.rod.y1;
+        const double sw = s.sf.canonical.x2 - s.sf.canonical.x1;
+        const double sh = s.sf.canonical.y2 - s.sf.canonical.y1;
+        if (_majorVersion >= 2) {
+            autoRowsColumns(n, rw, rh, sw, sh, &s.grid.rows, &s.grid.columns);
+        } else {
+            // an empty output or source format gives one column (and not 0/0 or x/0)
+            s.grid.columns = ( (rh * sw > 0.) && (rw * sh > 0.) ) ? (int)(std::max)( 1., std::floor( std::sqrt( (n * rw * sh) / (rh * sw) ) ) ) : 1;
+            s.grid.rows = (int)std::ceil( n / (double) s.grid.columns );
+        }
+    }
+    if (_majorVersion >= 2) {
+        ContactSheet::setWholePixelCells(&s.grid, w, h, s.gap, s.dstPar);
+    }
+
+    return s;
+} // LayerContactSheetPlugin::getSheet
+
+bool
+LayerContactSheetPlugin::layerCorner(const Sheet& sheet,
+                                     std::size_t layer,
+                                     OfxPointD* corner) const
+{
+    OfxRectD cellRoD;
+
+    if ( !ContactSheet::cellRoD(layer, sheet.grid, sheet.rod, &cellRoD) ) {
+        return false;
+    }
+    if (_majorVersion >= 2) {
+        const std::optional<ContactSheet::Placement> placement =
+            ContactSheet::placeInCell(sheet.sf.format, sheet.sf.par, cellRoD, sheet.gap, sheet.center, sheet.dstPar);
+        if (!placement) {
+            return false;
+        }
+        corner->x = placement->x0 * sheet.dstPar;
+        corner->y = placement->y0;
+
+        return true;
+    }
+    double f = 1;
+    OfxRectD imageRoD = {0., 0., 0., 0.};
+    ContactSheet::fitRod(sheet.sf.canonical, cellRoD, sheet.gap, sheet.center, &f, &imageRoD);
+    corner->x = imageRoD.x1;
+    corner->y = imageRoD.y1;
+
+    return true;
 }
 
 void
@@ -237,77 +488,45 @@ LayerContactSheetPlugin::render(const OFX::RenderArguments &args)
     // clear the renderWindow
     fillBlack( *this, args.renderWindow, args.renderScale, dst.get() );
 
-    OfxRectD rod;
-    {
-        int w, h;
-        _resolution->getValue(w, h);
-        const OfxRectI rodpixel = {0, 0, w, h};
-        rod = Coords::formatToCanonical( rodpixel, _dstClip->getPixelAspectRatio() );
-    }
-    bool topbottom = (_rowOrder->getValueAtTime(time) == eRowOrderTopBottom);
-    bool leftright = (_colOrder->getValueAtTime(time) == eColumnOrderLeftRight);
-    int gap = _gap->getValueAtTime(time);
-    bool center = _center->getValueAtTime(time);
-    double dstPar = _dstClip->getPixelAspectRatio();
+    const Sheet sheet = getSheet(time);
+    const double dstPar = sheet.dstPar;
     OfxRectD renderWindowCanonical;
     Coords::toCanonical(args.renderWindow, args.renderScale, dstPar, &renderWindowCanonical);
 
     assert( kSupportsMultipleClipPARs   || !_srcClip || !_srcClip->isConnected() || _srcClip->getPixelAspectRatio() == _dstClip->getPixelAspectRatio() );
     assert( kSupportsMultipleClipDepths || !_srcClip || !_srcClip->isConnected() || _srcClip->getPixelDepth()       == _dstClip->getPixelDepth() );
 
-    OfxRectD srcFormatCanonical;
-    {
-        OfxRectI srcFormat = {0, 0, 0, 0};
-        double srcPar = 1.;
-        if (_srcClip) {
-            _srcClip->getFormat(srcFormat);
-            srcPar = _srcClip->getPixelAspectRatio();
-        }
-        if ( OFX::Coords::rectIsEmpty(srcFormat) && _srcClip) {
-            // no format is available, use the RoD instead
-            srcFormatCanonical = _srcClip->getRegionOfDefinition(time);
-        } else {
-            srcFormatCanonical = Coords::formatToCanonical(srcFormat, srcPar);
-        }
-    }
-
-    std::vector<std::string> planes;
-    if (_srcClip) {
-        _srcClip->getPlanesPresent(&planes);
-    }
-    if ( !fetchSuite(kFnOfxImageEffectPlaneSuite, 1, true) ) {
-        // no plane suite (e.g. OFX 1.4 hosts): fetchImagePlane() can only fetch the colour plane
-        planes.clear();
-        if ( _srcClip && _srcClip->isConnected() ) {
-            planes.push_back(kFnOfxImagePlaneColour);
-        }
-    }
-
-    // now, for each clip, compute the required region of interest, which is the union of the intersection of each cell with the renderWindow
-    int rows, columns;
-    if ( !_autoDims->getValueAtTime(time) ) {
-        _rowsColumns->getValueAtTime(time, rows, columns);
-    } else {
-        std::size_t n = planes.size();
-        double w = rod.x2 - rod.x1;
-        double h = rod.y2 - rod.y1;
-        double sw = srcFormatCanonical.x2 - srcFormatCanonical.x1;
-        double sh = srcFormatCanonical.y2 - srcFormatCanonical.y1;
-        // an empty output or source format gives one column (and not 0/0 or x/0)
-        columns = ( (h * sw > 0.) && (w * sh > 0.) ) ? (int)(std::max)( 1., std::floor( std::sqrt( (n * w * sh) / (h * sw) ) ) ) : 1;
-        rows = (int)std::ceil( n / (double) columns);
-    }
-
+    const std::vector<std::string>& planes = sheet.planes;
     for (std::size_t layer = 0; layer < planes.size(); ++layer) {
         OfxRectD cellRoD;
-        if ( !ContactSheet::cellRoD(layer, rows, columns, topbottom, leftright, rod, &cellRoD) ) {
+        if ( !ContactSheet::cellRoD(layer, sheet.grid, sheet.rod, &cellRoD) ) {
+            continue;
+        }
+        if (_majorVersion >= 2) {
+            const std::optional<ContactSheet::Placement> placement =
+                ContactSheet::placeInCell(sheet.sf.format, sheet.sf.par, cellRoD, sheet.gap, sheet.center, dstPar);
+            if ( !placement || !_srcClip || !_srcClip->isConnected() ) {
+                continue;
+            }
+            const std::vector<ContactSheet::Placement> pieces =
+                ContactSheet::shownPieces(layer, sheet.grid, sheet.rod, *placement);
+            if ( !ContactSheet::piecesMeetWindow(pieces, args.renderWindow, args.renderScale) ) {
+                continue;
+            }
+            auto_ptr<const Image> src( _srcClip->fetchImagePlane( time, planes[layer].c_str() ) );
+            if ( src.get() ) {
+#             ifndef NDEBUG
+                checkBadRenderScaleOrField(src, args);
+#             endif
+                ContactSheet::drawPieces(*this, *src, dst.get(), pieces, sheet.sf.format, args.renderWindow, args.renderScale);
+            }
             continue;
         }
 
         // and the four corners of the image area in the dest rod
         double f = 1;
         OfxRectD imageRoD = {0., 0., 0., 0.};
-        ContactSheet::fitRod(srcFormatCanonical, cellRoD, gap, center, &f, &imageRoD);
+        ContactSheet::fitRod(sheet.sf.canonical, cellRoD, sheet.gap, sheet.center, &f, &imageRoD);
 
         //- intersect with the render window
         OfxRectD imageRoDClipped;
@@ -438,29 +657,12 @@ class LayerContactSheetInteract : public OverlayInteract {
 public:
     LayerContactSheetInteract(OfxInteractHandle handle, ImageEffect* effect)
     : OverlayInteract(handle)
-    , _srcClip(NULL)
-    , _dstClip(NULL)
-    , _resolution(NULL)
-    , _rowsColumns(NULL)
-    , _autoDims(NULL)
-    , _gap(NULL)
-    , _center(NULL)
-    , _rowOrder(NULL)
-    , _colOrder(NULL)
+    , _effect( dynamic_cast<LayerContactSheetPlugin*>(effect) )
     , _showLayerNames(NULL)
     , _hiDPI(NULL)
     , _drawMode( OFX::ofxsOverlayDrawModeForNewInteract() )
     {
-        _srcClip = effect->fetchClip(kOfxImageEffectSimpleSourceClipName);
-        _dstClip = effect->fetchClip(kOfxImageEffectOutputClipName);
-        assert( _dstClip && (!_dstClip->isConnected() || _dstClip->getPixelComponents() == OFX::ePixelComponentAlpha || _dstClip->getPixelComponents() == OFX::ePixelComponentRGB || _dstClip->getPixelComponents() == OFX::ePixelComponentRGBA) );
-        _resolution  = effect->fetchInt2DParam(kParamResolution);
-        _rowsColumns = effect->fetchInt2DParam(kParamRowsColumns);
-        _autoDims = effect->fetchBooleanParam(kParamAutoDims);
-        _gap = effect->fetchIntParam(kParamGap);
-        _center = effect->fetchBooleanParam(kParamCenter);
-        _rowOrder = effect->fetchChoiceParam(kParamRowOrder);
-        _colOrder = effect->fetchChoiceParam(kParamColumnOrder);
+        assert(_effect);
         _showLayerNames = effect->fetchBooleanParam(kParamShowLayerNames);
         if ( effect->paramExists(kParamHiDPI) ) {
             _hiDPI = effect->fetchBooleanParam(kParamHiDPI);
@@ -474,15 +676,7 @@ private:
     virtual bool draw(const OFX::DrawArgs &args) OVERRIDE FINAL;
 
 private:
-    Clip* _srcClip;
-    Clip* _dstClip;
-    Int2DParam *_resolution;
-    Int2DParam* _rowsColumns;
-    BooleanParam* _autoDims;
-    IntParam* _gap;
-    BooleanParam* _center;
-    ChoiceParam* _rowOrder;
-    ChoiceParam* _colOrder;
+    LayerContactSheetPlugin* _effect; // the sheet is the effect's
     BooleanParam* _showLayerNames;
     BooleanParam* _hiDPI;
     OFX::OverlayDrawModeEnum _drawMode; // set by the descriptor that created the interact, see ofxsOverlayDraw.h
@@ -495,60 +689,11 @@ LayerContactSheetInteract::draw(const OFX::DrawArgs &args)
 {
     const double time = args.time;
 
-    if ( !_showLayerNames->getValueAtTime(time) ) {
+    if ( !_effect || !_showLayerNames->getValueAtTime(time) ) {
         return false;
     }
-
-    OfxRectD rod;
-    {
-        int w, h;
-        _resolution->getValue(w, h);
-        const OfxRectI rodpixel = {0, 0, w, h};
-        rod = Coords::formatToCanonical( rodpixel, _dstClip->getPixelAspectRatio() );
-    }
-    bool topbottom = (_rowOrder->getValueAtTime(time) == eRowOrderTopBottom);
-    bool leftright = (_colOrder->getValueAtTime(time) == eColumnOrderLeftRight);
-    int gap = _gap->getValueAtTime(time);
-    bool center = _center->getValueAtTime(time);
-    //double dstPar = _dstClip->getPixelAspectRatio();
-
-    OfxRectD srcFormatCanonical;
-    {
-        OfxRectI srcFormat;
-        _srcClip->getFormat(srcFormat);
-        double srcPar = _srcClip->getPixelAspectRatio();
-        if ( OFX::Coords::rectIsEmpty(srcFormat) ) {
-            // no format is available, use the RoD instead
-            srcFormatCanonical = _srcClip->getRegionOfDefinition(time);
-        } else {
-            srcFormatCanonical = Coords::formatToCanonical(srcFormat, srcPar);
-        }
-    }
-
-    std::vector<std::string> planes;
-    _srcClip->getPlanesPresent(&planes);
-    if ( !fetchSuite(kFnOfxImageEffectPlaneSuite, 1, true) ) {
-        // no plane suite (e.g. OFX 1.4 hosts): fetchImagePlane() can only fetch the colour plane
-        planes.clear();
-        if ( _srcClip && _srcClip->isConnected() ) {
-            planes.push_back(kFnOfxImagePlaneColour);
-        }
-    }
-
-    // now, for each clip, compute the required region of interest, which is the union of the intersection of each cell with the renderWindow
-    int rows, columns;
-    if ( !_autoDims->getValueAtTime(time) ) {
-        _rowsColumns->getValueAtTime(time, rows, columns);
-    } else {
-        std::size_t n = planes.size();
-        double w = rod.x2 - rod.x1;
-        double h = rod.y2 - rod.y1;
-        double sw = srcFormatCanonical.x2 - srcFormatCanonical.x1;
-        double sh = srcFormatCanonical.y2 - srcFormatCanonical.y1;
-        // an empty output or source format gives one column (and not 0/0 or x/0)
-        columns = ( (h * sw > 0.) && (w * sh > 0.) ) ? (int)(std::max)( 1., std::floor( std::sqrt( (n * w * sh) / (h * sw) ) ) ) : 1;
-        rows = (int)std::ceil( n / (double) columns);
-    }
+    const LayerContactSheetPlugin::Sheet sheet = _effect->getSheet(time);
+    const std::vector<std::string>& planes = sheet.planes;
 
     // all drawing goes through d: OpenGL in V1 draws, the DrawSuite in V2 draws
     OverlayDraw d(args, _drawMode);
@@ -581,38 +726,12 @@ LayerContactSheetInteract::draw(const OFX::DrawArgs &args)
     }
 
     for (std::size_t layer = 0; layer < planes.size(); ++layer) {
-        std::string name = planes[layer];
-        {
-            std::size_t first_underline = name.find_first_of('_');
-            std::size_t second_underline = std::string::npos;
-            if (first_underline != std::string::npos) {
-                second_underline = name.find_first_of('_', first_underline + 1);
-                name = name.substr(first_underline + 1, second_underline - (first_underline + 1));
-            }
-        }
-        std::string prefix("uk.co.thefoundry.OfxImagePlane");
-        if (!name.compare(0, prefix.size(), prefix)) {
-            name = name.substr(prefix.size());
-            if (name == "Colour") {
-                name = "Color"; // US English
-            }
-        }
+        const std::string name = layerName(planes[layer]);
 
-        /** @brief string to indicate a 2D right stereo disparity image plane be fetched.
-         
-         Passed to FnOfxImageEffectPlaneSuiteV1::clipGetImagePlane \e plane argument.
-         */
-#define kFnOfxImagePlaneStereoDisparityRight "uk.co.thefoundry.OfxImagePlaneStereoDisparityRight"
-
-        OfxRectD cellRoD;
-        if ( !ContactSheet::cellRoD(layer, rows, columns, topbottom, leftright, rod, &cellRoD) ) {
+        OfxPointD corner;
+        if ( !_effect->layerCorner(sheet, layer, &corner) ) {
             continue;
         }
-
-        // and the four corners of the image area in the dest rod
-        double f = 1;
-        OfxRectD imageRoD = {0., 0., 0., 0.};
-        ContactSheet::fitRod(srcFormatCanonical, cellRoD, gap, center, &f, &imageRoD);
 
         // Draw everything twice
         // l = 0: shadow
@@ -630,7 +749,7 @@ LayerContactSheetInteract::draw(const OFX::DrawArgs &args)
 
             d.glColor3f( (float)color.r * l, (float)color.g * l, (float)color.b * l );
 
-            d.bitmapString(imageRoD.x1, imageRoD.y1, name.c_str(), font); // DrawSuite: the host's font
+            d.bitmapString(corner.x, corner.y, name.c_str(), font); // DrawSuite: the host's font
         }
     }
 
@@ -641,18 +760,26 @@ LayerContactSheetInteract::draw(const OFX::DrawArgs &args)
 
 //////////// FACTORY
 
-mDeclarePluginFactory(LayerContactSheetPluginFactory, {}, {});
+mDeclarePluginFactoryVersioned(LayerContactSheetPluginFactory, {}, {});
 
 // draws through OverlayDraw: the DrawSuite in V2 draws, OpenGL (with shadows) in V1 draws
 class LayerContactSheetOverlayDescriptor : public DefaultEffectOverlayDescriptorV2<LayerContactSheetOverlayDescriptor, LayerContactSheetInteract> {};
 
+template<unsigned int majorVersion>
 void
-LayerContactSheetPluginFactory::describe(OFX::ImageEffectDescriptor &desc)
+LayerContactSheetPluginFactory<majorVersion>::describe(OFX::ImageEffectDescriptor &desc)
 {
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
-    desc.setPluginDescription(kPluginDescription);
+    if (majorVersion >= 2) {
+        desc.setPluginDescription(kPluginDescription "\n" kPluginDescriptionLayerOrder);
+    } else {
+        desc.setPluginDescription(kPluginDescription);
+    }
+    if (majorVersion < kPluginVersionMajor) {
+        desc.setIsObsolete(true);
+    }
 
     // add the supported contexts
     desc.addSupportedContext(eContextGeneral);
@@ -696,9 +823,10 @@ LayerContactSheetPluginFactory::describe(OFX::ImageEffectDescriptor &desc)
     ofxsSetOverlayInteractDescriptorV2(desc, new LayerContactSheetOverlayDescriptor); // V2, and V1 with OpenGL (hasOpenGLDraw)
 }
 
+template<unsigned int majorVersion>
 void
-LayerContactSheetPluginFactory::describeInContext(OFX::ImageEffectDescriptor &desc,
-                                                  OFX::ContextEnum context)
+LayerContactSheetPluginFactory<majorVersion>::describeInContext(OFX::ImageEffectDescriptor &desc,
+                                                                OFX::ContextEnum context)
 {
     // Source clip only in the filter context
     // create the mandated source clip
@@ -825,6 +953,10 @@ LayerContactSheetPluginFactory::describeInContext(OFX::ImageEffectDescriptor &de
         param->appendOption(kParamColumnOrderOptionLeftRight);
         assert(param->getNOptions() == (int)eColumnOrderRightLeft);
         param->appendOption(kParamColumnOrderOptionRightLeft);
+        if (majorVersion >= 2) {
+            assert(param->getNOptions() == (int)eColumnOrderSnake);
+            param->appendOption(kParamColumnOrderOptionSnake);
+        }
         if (page) {
             page->addChild(*param);
         }
@@ -846,14 +978,17 @@ LayerContactSheetPluginFactory::describeInContext(OFX::ImageEffectDescriptor &de
     hiDPIDescribeParams(desc, NULL, page);
 } // LayerContactSheetPluginFactory::describeInContext
 
+template<unsigned int majorVersion>
 OFX::ImageEffect*
-LayerContactSheetPluginFactory::createInstance(OfxImageEffectHandle handle,
-                                    OFX::ContextEnum /*context*/)
+LayerContactSheetPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
+                                                             OFX::ContextEnum /*context*/)
 {
-    return new LayerContactSheetPlugin(handle);
+    return new LayerContactSheetPlugin(handle, majorVersion);
 }
 
-static LayerContactSheetPluginFactory p(kPluginIdentifier, kPluginVersionMajor, kPluginVersionMinor);
+static LayerContactSheetPluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
 mRegisterPluginFactoryInstance(p)
+static LayerContactSheetPluginFactory<1> p1(kPluginIdentifier, 1);
+mRegisterPluginFactoryInstance(p1)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

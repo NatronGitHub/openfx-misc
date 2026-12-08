@@ -76,7 +76,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "its images fill the first rows, and the other rows are empty, unless Center Rows is checked.\n" \
     "Each cell is a whole number of pixels: (Resolution - Gap) / Columns wide and (Resolution - Gap) / Rows high, rounded, " \
     "and the cells start at the bottom left corner of the output, so that the Gap is on the left and bottom sides of each cell, " \
-    "and on the right and top sides of the sheet.\n" \
+    "and on the right and top sides of the sheet. When the cells don't divide the output, the output is still split into " \
+    "columns of Resolution / Columns pixels (counted from the right side in a row that goes from right to left), and rows of " \
+    "(Resolution - Gap) / Rows pixels from the bottom: each column and row shows the content of its cell, repeated every cell " \
+    "where they extend past it, so that the gap of a cell and up to (Columns - 1) / 2 pixels of the edge of its image " \
+    "may appear next to it. With Enable Selection, a click selects the cell whose content the clicked pixel shows.\n" \
     "Each image is scaled to fit its cell minus the gap, keeping its aspect ratio, with a smooth (cubic) filter, " \
     "and it is black outside its input. The output has square pixels (on hosts that support clips of different pixel " \
     "aspect ratios): Resolution is in square pixels, and the inputs may have any pixel aspect ratio."
@@ -94,6 +98,12 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      the inputs), and the inputs may have different PARs. When an image is magnified, the filter phase is
 //      rounded to 1/64 of an input pixel (a magnification by 2.4 differed by about 1% of the contrast). The
 //      tests/nuke cases of ContactSheet match.
+//      (unreleased, fixed in place, issue #562) when the cells don't divide the output, the columns are
+//      Resolution / Columns wide (counted from the right in a right-to-left row) and the rows
+//      (Resolution - Gap) / Rows high, each showing its cell repeated every cell (see shownPieces()); a cell was
+//      clipped to itself, and the cells of a right-to-left row were up to Gap + (Columns - 1) / 2 pixels to the
+//      right. A click with Enable Selection selects the cell whose content the clicked pixel shows (nothing in the
+//      gap at the top).
 // 1.1: (unreleased) the Snake column order, the Center Rows option, and the hints that say how the cells are placed;
 //      a click with Enable Selection sets Selection Frame to first + the frame index, as the overlay reads it
 //      (it was the frame index alone, so the highlighted cell was not the clicked one unless Frame Range starts at 0);
@@ -449,12 +459,12 @@ ContactSheetPlugin::render(const OFX::RenderArguments &args)
                 }
                 const std::optional<ContactSheet::Placement> placement =
                     ContactSheet::placeInCell(sf.format, sf.par, cellRoD, gap, center, dstPar);
-                if (!placement) {
+                if (!placement || !srcClip || !srcClip->isConnected() ) {
                     continue;
                 }
-                OfxRectD cellClipped;
-                if ( !Coords::rectIntersection(renderWindowCanonical, cellRoD, &cellClipped) ||
-                     !srcClip || !srcClip->isConnected() ) {
+                const std::vector<ContactSheet::Placement> pieces =
+                    ContactSheet::shownPieces(count * i + frame, grid, rod, *placement);
+                if ( !ContactSheet::piecesMeetWindow(pieces, args.renderWindow, args.renderScale) ) {
                     continue;
                 }
                 const double srcTime = absolute ? (first + frame) : (time + first + frame);
@@ -463,8 +473,7 @@ ContactSheetPlugin::render(const OFX::RenderArguments &args)
 #                 ifndef NDEBUG
                     checkBadRenderScaleOrField(src, args);
 #                 endif
-                    ContactSheet::checkImageFormat(*this, *src);
-                    ContactSheet::drawPlacedImage(src.get(), dst.get(), *placement, sf.format, args.renderWindow, args.renderScale);
+                    ContactSheet::drawPieces(*this, *src, dst.get(), pieces, sf.format, args.renderWindow, args.renderScale);
                 }
             }
             framesLeft -= clipCount;
@@ -565,11 +574,15 @@ ContactSheetPlugin::getRegionsOfInterest(const OFX::RegionsOfInterestArguments &
                 }
                 const std::optional<ContactSheet::Placement> placement =
                     ContactSheet::placeInCell(sf.format, sf.par, cellRoD, gap, center, dstPar);
-                const std::optional<OfxRectD> frameRoI = placement ?
-                    ContactSheet::placedImageRoI(args.regionOfInterest, *placement, sf.format, sf.par, dstPar, args.renderScale) :
-                    std::nullopt;
-                if (frameRoI) {
-                    Coords::rectBoundingBox(srcRoI, *frameRoI, &srcRoI);
+                if (!placement) {
+                    continue;
+                }
+                for ( const ContactSheet::Placement& piece : ContactSheet::shownPieces(count * i + frame, grid, rod, *placement) ) {
+                    const std::optional<OfxRectD> pieceRoI =
+                        ContactSheet::placedImageRoI(args.regionOfInterest, piece, sf.format, sf.par, dstPar, args.renderScale);
+                    if (pieceRoI) {
+                        Coords::rectBoundingBox(srcRoI, *pieceRoI, &srcRoI);
+                    }
                 }
             }
             rois.setRegionOfInterest(*_srcClip[i], srcRoI);
