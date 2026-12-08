@@ -63,7 +63,11 @@
 #   of a blurred impulse, which gives the blur size, has values outside [lo, hi]
 #   (range=lo,hi), or
 #   declares another kOfxImageEffectPropSupportsMultipleClipPARs than expected in its
-#   context (multipar=true or false: hostDemo --describe, with the -m of the render), or
+#   context (multipar=true or false: hostDemo --describe, with the -m of the render),
+#   does not list parameter NAME in its kOfxImageEffectPropClipPreferencesSlaveParam in its context
+#   (clipprefs=NAME, --describe as multipar=), does not have the minimum v for parameter NAME in its
+#   context (min=NAME:v, --describe as multipar=), does not have the display range lo..hi for
+#   parameter NAME in its context (display=NAME:lo,hi, --describe as multipar=), or
 #   is the same image as an input (changed:Clip: the CRC32 of the output
 #   must differ from the one of the input Clip, copied at the same depth by
 #   Invert with no channel to process; NoOp would be simpler, but its debug
@@ -509,6 +513,25 @@ if out0:
             # kOfxImageEffectPropSupportsMultipleClipPARs of the plug-in in its context (--describe)
             if refs.get("multipar") != expect[9:]:
                 errors.append("supportsMultipleClipPARs %s, expected %s" % (refs.get("multipar"), expect[9:]))
+        elif expect.startswith("clipprefs="):
+            # kOfxImageEffectPropClipPreferencesSlaveParam of the plug-in in its context (--describe)
+            if expect[10:] not in refs.get("clipprefs", "").split(","):
+                errors.append("%s does not trigger the clip preferences action (%s)" % (expect[10:], refs.get("clipprefs")))
+        elif expect.startswith("min="):
+            # kOfxParamPropMin of a parameter in the plug-in's context (--describe)
+            pname, want = expect[4:].split(":", 1)
+            mins = dict(m.split(":", 1) for m in refs.get("mins", "").split(",") if ":" in m)
+            if pname not in mins or abs(float(mins[pname]) - float(want)) > 1e-9 * max(1., abs(float(want))):
+                errors.append("%s minimum %s, expected %s" % (pname, mins.get(pname), want))
+        elif expect.startswith("display="):
+            # kOfxParamPropDisplayMin and kOfxParamPropDisplayMax of a parameter in the plug-in's context
+            # (--describe)
+            pname, want = expect[8:].split(":", 1)
+            displays = dict(m.split(":", 1) for m in refs.get("displays", "").split(";") if ":" in m)
+            got = displays.get(pname)
+            if got is None or any(abs(float(a) - float(b)) > 1e-9 * max(1., abs(float(b)))
+                                  for a, b in zip(got.split(","), want.split(","))):
+                errors.append("%s display range %s, expected %s" % (pname, got, want))
         elif expect.startswith("changed:"):
             clip = expect[8:]
             if not refs.get(clip):
@@ -2198,6 +2221,21 @@ tests=(
     "Retime reverse Box speed 2|net.sf.openfx.Retime|general|float|notidentity+tol=0.05+mean=24.45,0,0,1||filter=3 speed=2 reverseInput=1 --frames 0"
     "Retime v1 reverse Box|net.sf.openfx.Retime|general|float|identity+tol=0.05+mean=23.95,0,0,1||-m 1 filter=3 reverseInput=1 --frames 0"
     "Retime Box shutter 2|net.sf.openfx.Retime|general|float|notidentity+tol=0.05+mean=11.48,0,0,1||filter=3 speed=2 shutter=2 --frames 5"
+    # Timing: Input frame (timing=1), keys 0 at t=0 and 10 at t=20 on the Input frame (lookup): t=11 shows
+    # input frame 5.5, and Box covers 5.5 to 6.5 (Shutter input frames from it: half frame 5, half frame 6,
+    # mean 5.5 x 0.998; the Speed rule, to the input frame at t=12, would give frame 5 only); Linear blends
+    # frames 7 and 8 at 7.25. Before and After are not used: -3 and 30, outside the input (0 to 25), are read
+    # as they are, not Black or Loop. The time domain is the host's default (the input's), whatever Duration
+    # (hostDemo has no parametric parameters).
+    "Retime input frame keys Box|net.sf.openfx.Retime|general|float|notidentity+tol=0.05+mean=5.49,0,0,1||timing=1 -s lookup@0=0 -s lookup@20=10 --frames 11"
+    "Retime input frame Linear|net.sf.openfx.Retime|general|float|notidentity+tol=0.05+mean=7.24,0,0,1||timing=1 lookup=7.25 filter=2 shutter=2 --frames 3"
+    "Retime input frame before Black ignored|net.sf.openfx.Retime|general|float|tol=0.05+mean=-2.99,0,0,1||timing=1 lookup=-3 before=2 --frames 0"
+    "Retime input frame after Loop ignored|net.sf.openfx.Retime|general|float|tol=0.05+mean=29.94,0,0,1||timing=1 lookup=30 after=3 --frames 0"
+    "Retime filter timing triggers clip preferences|net.sf.openfx.Retime|filter|float|clipprefs=timing||--frames 0"
+    # Shutter has no range, as the reference's shutter and length (negative: back from the output time), and a
+    # 0 to 1 slider
+    "Retime shutter range|net.sf.openfx.Retime|filter|float|min=shutter:-1.7976931348623157e308+display=shutter:0,1||--frames 0"
+    "Retime input frame time domain|net.sf.openfx.Retime|general|float|timedomain=default+clipprefs=timing||timing=1 duration=2 --frames 0"
     # FrameHold Set to Current Frame (#307), on the same default input: pressed at t=7, First Frame is 7
     # and every frame shows frame 7; with First Frame animated (keys at 0 and 20), it adds a key at 7.
     # Pressed at t=40, the value is clamped to the last input frame, 25. (Setting First Frame when the Source
@@ -2693,10 +2731,11 @@ for t in "${tests[@]}"; do
         bugmsg=${bug##*~}
         bug=${bug%~*}
     fi
-    # multipar=: the plug-in's flags in the context of the render, with its -m (once per test)
-    multipar=
+    # multipar=, clipprefs=, min= and display=: the plug-in's flags and parameters in the context of the render, with
+    # its -m (once per test)
+    multipar= clipprefs= mins= displays=
     case "+$expect+" in
-        *+multipar=*)
+        *+multipar=*|*+clipprefs=*|*+min=*|*+display=*)
             major=()
             # shellcheck disable=SC2086
             set -- $args
@@ -2707,13 +2746,22 @@ for t in "${tests[@]}"; do
             rm -f desc.json
             # the contexts are named as in ofxImageEffect.h, e.g. OfxImageEffectContextFilter
             if hostdemo desc.log -p "$id" "${major[@]}" --describe desc.json &&
-                   multipar=$(python3 -I -c 'import json, sys
+                   flags=$(python3 -I -c 'import json, sys
 c = "OfxImageEffectContext" + sys.argv[2].capitalize()
-print(str(json.load(open(sys.argv[1]))["contexts"][c]["flags"]["supportsMultipleClipPARs"]).lower())' desc.json "$ctx" 2>> desc.log |
+d = json.load(open(sys.argv[1]))["contexts"][c]
+f = d["flags"]
+m = [p["name"] + ":" + repr(p["min"][0] if isinstance(p["min"], list) else p["min"]) for p in d["params"]
+     if isinstance(p.get("min"), (int, float)) or (isinstance(p.get("min"), list) and len(p["min"]) == 1)]
+def one(v):
+    return v[0] if isinstance(v, list) and len(v) == 1 else v
+r = [p["name"] + ":" + repr(one(p["displayMin"])) + "," + repr(one(p["displayMax"])) for p in d["params"]
+     if isinstance(one(p.get("displayMin")), (int, float)) and isinstance(one(p.get("displayMax")), (int, float))]
+print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreferencesSlaveParams") or []) or "-",
+      ",".join(m) or "-", ";".join(r) or "-")' desc.json "$ctx" 2>> desc.log |
                                   tr -d '\r'); then
-                :
+                read -r multipar clipprefs mins displays <<< "$flags"
             else
-                multipar=
+                multipar= clipprefs= mins= displays=
                 printf 'FAIL  %-26s the describe action failed\n' "$label"
                 sed 's/^/  | /' desc.log
             fi
@@ -2758,6 +2806,9 @@ print(str(json.load(open(sys.argv[1]))["contexts"][c]["flags"]["supportsMultiple
         rm -f full.json ref-*.json
         refs=("frames=$frames" "views=$views" "gpu=$gpu") refok=1
         [ -z "$multipar" ] || refs+=("multipar=$multipar")
+        [ -z "$clipprefs" ] || refs+=("clipprefs=$clipprefs")
+        [ -z "$mins" ] || refs+=("mins=$mins")
+        [ -z "$displays" ] || refs+=("displays=$displays")
         for e in ${expect//+/ }; do
             case "$e" in
                 changed:*)
