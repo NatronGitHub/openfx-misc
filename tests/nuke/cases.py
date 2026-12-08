@@ -4340,8 +4340,10 @@ CASES += [
 # ------------------------------------------------------------ ReConverge
 # The cases cover the convergence modes (shift right, left, both), the
 # offset, converge points inside and outside the image, no disparity, and
-# non-integer shifts (see #267 for the expected behaviour). Only the
-# Source channels are compared. Not compared: three views (hostDemo renders
+# non-integer shifts (see #267 for the expected behaviour). The offset is
+# an integer on both sides: a fractional reference offset (truncated by its
+# knob) is compared with its truncation. Only the Source channels are
+# compared. Not compared: three views (hostDemo renders
 # two) and proxy scale.
 
 # The disparity (disparityR.x in the reference, red of the OFX Disparity
@@ -4391,7 +4393,7 @@ _RECONVERGE = [
      {"convergeMode": 1}, True),
     ("shift both", 13.5, 9.5, {"convergemode": "shift both"},
      {"convergeMode": 2}, True),
-    ("offset 2.6", 13.5, 9.5, {"offset": 2.6}, {"offset": 2.6}, True),
+    ("offset 2.6", 13.5, 9.5, {"offset": 2.6}, {"offset": 2}, True),
     ("shift both offset 3", 13.5, 9.5,
      {"offset": 3, "convergemode": "shift both"},
      {"offset": 3, "convergeMode": 2}, True),
@@ -4401,7 +4403,7 @@ _RECONVERGE = [
      {"offset": -3}, False),
     ("no disparity, shift left, offset 5.9", None, None,
      {"offset": 5.9, "convergemode": "shift left"},
-     {"offset": 5.9, "convergeMode": 1}, False),
+     {"offset": 5, "convergeMode": 1}, False),
     # Truncation: d(30, 0) = 11, d(10, 0) = 1, d(2, 1) = -2.75.
     ("shift both d=11 o=3", 30.5, .5,
      {"offset": 3, "convergemode": "shift both"},
@@ -4410,7 +4412,7 @@ _RECONVERGE = [
      {"offset": 1, "convergemode": "shift both"},
      {"offset": 1, "convergeMode": 2}, True),
     ("shift right d=-2.75 o=2.6", 2.5, 1.5, {"offset": 2.6},
-     {"offset": 2.6}, True),
+     {"offset": 2}, True),
     ("shift both d=-2.75 o=-3", 2.5, 1.5,
      {"offset": -3, "convergemode": "shift both"},
      {"offset": -3, "convergeMode": 2}, True),
