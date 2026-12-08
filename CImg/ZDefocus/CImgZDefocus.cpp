@@ -1410,7 +1410,7 @@ ZDefocusPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         DoubleParamDescriptor* param = desc.defineDoubleParam(kParamFocus);
         param->setLabel(kParamFocusLabel);
         param->setHint(kParamFocusHint);
-        param->setDisplayRange(0., 100.);
+        param->setDisplayRange(0., 1.);
         param->setDefault(0.);
         if (page) {
             page->addChild(*param);
@@ -1445,8 +1445,8 @@ ZDefocusPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         DoubleParamDescriptor* param = desc.defineDoubleParam(kParamDepthOfFocus);
         param->setLabel(kParamDepthOfFocusLabel);
         param->setHint(kParamDepthOfFocusHint);
-        param->setRange(0., DBL_MAX);
-        param->setDisplayRange(0., 10.);
+        param->setRange(-DBL_MAX, DBL_MAX);
+        param->setDisplayRange(0., 1.);
         param->setDefault(0.);
         if (page) {
             page->addChild(*param);
@@ -1465,8 +1465,8 @@ ZDefocusPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         DoubleParamDescriptor* param = desc.defineDoubleParam(kParamSize);
         param->setLabel(kParamSizeLabel);
         param->setHint(kParamSizeHint);
-        param->setRange(0., DBL_MAX);
-        param->setDisplayRange(0., 100.);
+        param->setRange(-DBL_MAX, DBL_MAX);
+        param->setDisplayRange(1., 100.);
         param->setDefault(25.);
         if (page) {
             page->addChild(*param);
@@ -1477,7 +1477,7 @@ ZDefocusPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamMaxSizeLabel);
         param->setHint(kParamMaxSizeHint);
         param->setRange(0., 1000.);
-        param->setDisplayRange(0., 100.);
+        param->setDisplayRange(1., 100.);
         param->setDefault(50.);
         if (page) {
             page->addChild(*param);
@@ -1487,8 +1487,8 @@ ZDefocusPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         IntParamDescriptor* param = desc.defineIntParam(kParamSlices);
         param->setLabel(kParamSlicesLabel);
         param->setHint(kParamSlicesHint);
-        param->setRange(1, 100);
-        param->setDisplayRange(1, 30);
+        param->setRange(1, 256);
+        param->setDisplayRange(1, 256);
         param->setDefault(20);
         if (page) {
             page->addChild(*param);

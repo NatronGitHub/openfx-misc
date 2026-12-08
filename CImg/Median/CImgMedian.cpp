@@ -342,8 +342,11 @@ CImgMedianPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor& 
         param->setLabel(kParamSizeLabel);
         param->setHint(kParamSizeHint);
         param->setDoubleType(eDoubleTypePlain);
-        param->setRange(0, 0, 100, 100);
-        param->setDisplayRange(0, 0, 10, 10);
+        // Hard range: the render checks abort() on every row, but the window ((2 size + 1)^2 values per
+        // thread) and the input region (padded by the size) grow with the size: 1000 keeps them in memory
+        // (a 1920x1080 input padded by 1000 is about 190 MB); a negative size has no meaning
+        param->setRange(0, 0, 1000, 1000);
+        param->setDisplayRange(1, 1, 10, 10);
         param->setDefault(kParamSizeDefault, kParamSizeDefault);
         param->setDigits(1);
         param->setIncrement(0.5);
