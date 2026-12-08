@@ -842,6 +842,9 @@ for _name, _alpha in (
     }
 # "vb_rand" defined in 4,4-28,28 only (a Source inside the format)
 IMAGES["vb_rand_box"] = dict(IMAGES["vb_rand"], box=(4, 4, 28, 28))
+# the same in 5,4-29,28 (an odd x origin: the tie orders follow the pixel
+# coordinates, not the origin of the Source)
+IMAGES["vb_rand_box5"] = dict(IMAGES["vb_rand"], box=(5, 4, 29, 28))
 # An element on the left of the image (Mirror).
 IMAGES["element"] = dict(IMAGES["ramp"], box=(2, 4, 12, 20))
 # The ramp without alpha (an RGB Source, general context in OFX).
@@ -4172,8 +4175,23 @@ CASES += [
          **dict(_VB_PREMULT, nuke_inputs=[_image],
                 clips={"Source": _image, "UV": _image}))
     for _image in ["vb_row%d" % _n for _n in range(len(_VB_ROWS))] + [
-        "vb_rand", "vb_sparse", "vb_rand_box"]
+        "vb_rand", "vb_sparse", "vb_rand_box", "vb_rand_box5"]
 ] + [
+    # the Add constant goes to the vectors before they are divided by the
+    # alpha, with both methods
+    case("VectorBlur uv = forward, alpha, constant 1 -0.5",
+         ("VectorBlur", {"alpha": "rgba.alpha", "constant": [1, -.5]}),
+         (VECTORBLUR, {"alpha": 3, "uvConstant": [1, -.5]}),
+         nuke_post=_vb_forward("uvblock_premult"), **_VB_PREMULT),
+    case("VectorBlur uv = forward, alpha, constant 1 -0.5, method forward, "
+         "vb_rand",
+         ("VectorBlur", {"alpha": "rgba.alpha", "constant": [1, -.5],
+                         "method": "forward"}),
+         (VECTORBLUR, {"alpha": 3, "uvConstant": [1, -.5],
+                       "method": "Scatter"}),
+         nuke_post=_vb_forward("vb_rand"),
+         **dict(_VB_PREMULT, nuke_inputs=["vb_rand"],
+                clips={"Source": "vb_rand", "UV": "vb_rand"})),
     # at Scale 0 nothing moves, but the pixels of alpha 0 are still dropped
     case("VectorBlur uv = forward, alpha, method forward, scale 0, vb_rand",
          ("VectorBlur", {"alpha": "rgba.alpha", "method": "forward",
@@ -4182,7 +4200,14 @@ CASES += [
          nuke_post=_vb_forward("vb_rand"),
          **dict(_VB_PREMULT, nuke_inputs=["vb_rand"],
                 clips={"Source": "vb_rand", "UV": "vb_rand"})),
-    # nor without an alpha
+    # method forward without an alpha, on the whole frame
+    case("VectorBlur uv = forward, method forward, vb_rand",
+         ("VectorBlur", {"method": "forward"}),
+         (VECTORBLUR, {"method": "Scatter"}),
+         nuke_post=_vb_forward("vb_rand"),
+         **dict(_VB_BLOCK, nuke_inputs=["vb_rand"],
+                clips={"Source": "vb_rand", "UV": "vb_rand"})),
+    # the edges of the Source stay in place without an alpha too
     case("VectorBlur constant 3 1, method forward",
          ("VectorBlur", {"uv": "none", "constant": [3, 1],
                          "method": "forward"}),
@@ -4190,7 +4215,7 @@ CASES += [
          input="hash"),
     # VectorBlur2 too, except on the three bottom rows, where it weighs
     # some segments differently from VectorBlur (the plug-in follows
-    # VectorBlur)
+    # VectorBlur: its vb_rand case above passes on every row)
     case("VectorBlur2 uv = forward, vb_rand",
          ("VectorBlur2", {"scale": 1, "blur_type": "uniform"}),
          (VECTORBLUR, {"method": "Scatter"}),

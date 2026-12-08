@@ -2339,6 +2339,10 @@ tests=(
     "VectorBlur Scatter Alpha constant 0|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0,0,0,0||-i Source=solid:1,1,1,1 -i UV=solid:1,0,0,1 -i Mask=none alpha=4 method=Scatter --frames 0 --window 100,100,101,101"
     "VectorBlur Gather tile|net.sf.openfx.VectorBlur|general|float|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none uvScale=40,20 --frames 0 --window 100,100,300,250"
     "VectorBlur Scatter tile|net.sf.openfx.VectorBlur|general|float|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none uvScale=40,20 method=Scatter --frames 0 --window 100,100,300,250"
+    # Scatter with an Alpha image (the ramp's alpha, UV.a): a window renders the same pixels as the full frame, at
+    # every depth and at render scale 0.5
+    "VectorBlur Scatter Alpha tile|net.sf.openfx.VectorBlur|general|*|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none uvScale=40,20 alpha=3 method=Scatter --frames 0 --window 100,100,300,250"
+    "VectorBlur Scatter Alpha tile scale 0.5|net.sf.openfx.VectorBlur|general|float|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none uvScale=40,20 alpha=3 method=Scatter --scale 0.5 --frames 0 --window 50,50,150,125"
     # FrameBlend Min/Max where no frame is used (FgM > 0 everywhere): 0 (it was +-infinity)
     "FrameBlend Min no frame|net.sf.openfx.FrameBlend|filter|*|mean=0,0,0,0||-i Source=solid:0.5,0.5,0.5,1 -i FgM=solid:1,1,1,1 -i Mask=none operation=Min"
     # Product where no frame is used: the initial value, white (it was almost black on byte and short images, issue #335)
