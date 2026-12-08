@@ -61,7 +61,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginDescription "Change the timing of the input clip.\n" \
     "In the general context (e.g. in Natron), the output frame range (from version 2; version 1 keeps the input frame range) starts with the input frame range, and lasts as long as it takes to play the input frame range at the given Speed (e.g. twice as long at speed 0.5), forwards, or backwards with Reverse input. It is the input frame range if the speed is 0 or negative, or so small that the output would last more than 1000 times the input or 100000 frames. An animated speed, or one driven by an expression, is integrated numerically over at most that many frames, which may take a moment with slow expressions. On hosts without parametric parameters, the Duration parameter sets it instead.\n" \
     "The Before and After parameters set what is read when the source frame falls outside the frame range of the input clip: the input frame itself (Original), the first or last frame (Hold), transparent black (Black), or frames repeated from the input range (Loop, Bounce).\n" \
-    "Before and After refer to the source frame range, not to the output: when the input is played backwards (Reverse input, or a negative speed or warp slope), Before sets what is shown at the end of the output."
+    "Before and After refer to the source frame range, not to the output: when the input is played backwards (Reverse input, or a negative speed or warp slope), Before sets what is shown at the end of the output.\n" \
+    "With Timing: Input frame (from version 2), the Input frame parameter gives the input frame shown at each time, read as it is (Before and After are not used), and the output frame range is the input's."
 
 #define kPluginIdentifier "net.sf.openfx.Retime"
 // History:
@@ -869,7 +870,7 @@ RetimePlugin::getSourceInterval(double time,
     }
     const double step = (fieldToRender == eFieldNone) ? 1. : 0.5;
     const double a = getSourceTime(time);
-    // Timing: Source frame: Shutter input frames (or fields) from the source time
+    // Timing: Input frame: Shutter input frames (or fields) from the source time
     const double b = isFrameTiming() ? (a + shutter * step) : getSourceTime(time + shutter * step);
     // a finite, reasonable interval (also false for NaN)
     if ( !( (std::fabs(a) < kMaxBeforeAfterFrame) && (std::fabs(b) < kMaxBeforeAfterFrame) ) ) {
@@ -1142,7 +1143,7 @@ RetimePlugin::getTimeDomain(OfxRangeD &range)
     if ( (getContext() != eContextGeneral) || !_srcClip || !_srcClip->isConnected() ) {
         return false;
     }
-    // Timing: Source frame: the curve may show any input frame at any time; keep the input time domain
+    // Timing: Input frame: the curve may show any input frame at any time; keep the input time domain
     if ( isFrameTiming() ) {
         return false;
     }
@@ -1383,6 +1384,7 @@ RetimePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc
                 param->appendOption(kParamTimingOptionFrame);
                 param->setDefault( (int)eTimingSpeed );
                 param->setAnimates(false); // used in getTimeDomain()
+                desc.addClipPreferencesSlaveParam(*param); // used in getClipPreferences()
                 if (page) {
                     page->addChild(*param);
                 }

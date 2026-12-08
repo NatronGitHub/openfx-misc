@@ -63,7 +63,9 @@
 #   of a blurred impulse, which gives the blur size, has values outside [lo, hi]
 #   (range=lo,hi), or
 #   declares another kOfxImageEffectPropSupportsMultipleClipPARs than expected in its
-#   context (multipar=true or false: hostDemo --describe, with the -m of the render), or
+#   context (multipar=true or false: hostDemo --describe, with the -m of the render),
+#   does not list parameter NAME in its kOfxImageEffectPropClipPreferencesSlaveParam in its context
+#   (clipprefs=NAME, --describe as multipar=), or
 #   is the same image as an input (changed:Clip: the CRC32 of the output
 #   must differ from the one of the input Clip, copied at the same depth by
 #   Invert with no channel to process; NoOp would be simpler, but its debug
@@ -509,6 +511,10 @@ if out0:
             # kOfxImageEffectPropSupportsMultipleClipPARs of the plug-in in its context (--describe)
             if refs.get("multipar") != expect[9:]:
                 errors.append("supportsMultipleClipPARs %s, expected %s" % (refs.get("multipar"), expect[9:]))
+        elif expect.startswith("clipprefs="):
+            # kOfxImageEffectPropClipPreferencesSlaveParam of the plug-in in its context (--describe)
+            if expect[10:] not in refs.get("clipprefs", "").split(","):
+                errors.append("%s does not trigger the clip preferences action (%s)" % (expect[10:], refs.get("clipprefs")))
         elif expect.startswith("changed:"):
             clip = expect[8:]
             if not refs.get(clip):
@@ -2205,10 +2211,11 @@ tests=(
     # as they are, not Black or Loop. The time domain is the host's default (the input's), whatever Duration
     # (hostDemo has no parametric parameters).
     "Retime input frame keys Box|net.sf.openfx.Retime|general|float|notidentity+tol=0.05+mean=5.49,0,0,1||timing=1 -s lookup@0=0 -s lookup@20=10 --frames 11"
-    "Retime input frame Linear|net.sf.openfx.Retime|general|float|notidentity+tol=0.05+mean=7.24,0,0,1||timing=1 lookup=7.25 filter=2 --frames 3"
+    "Retime input frame Linear|net.sf.openfx.Retime|general|float|notidentity+tol=0.05+mean=7.24,0,0,1||timing=1 lookup=7.25 filter=2 shutter=2 --frames 3"
     "Retime input frame before Black ignored|net.sf.openfx.Retime|general|float|tol=0.05+mean=-2.99,0,0,1||timing=1 lookup=-3 before=2 --frames 0"
     "Retime input frame after Loop ignored|net.sf.openfx.Retime|general|float|tol=0.05+mean=29.94,0,0,1||timing=1 lookup=30 after=3 --frames 0"
-    "Retime input frame time domain|net.sf.openfx.Retime|general|float|timedomain=default||timing=1 duration=2 --frames 0"
+    "Retime filter timing triggers clip preferences|net.sf.openfx.Retime|filter|float|clipprefs=timing||--frames 0"
+    "Retime input frame time domain|net.sf.openfx.Retime|general|float|timedomain=default+clipprefs=timing||timing=1 duration=2 --frames 0"
     # FrameHold Set to Current Frame (#307), on the same default input: pressed at t=7, First Frame is 7
     # and every frame shows frame 7; with First Frame animated (keys at 0 and 20), it adds a key at 7.
     # Pressed at t=40, the value is clamped to the last input frame, 25. (Setting First Frame when the Source
@@ -2704,10 +2711,10 @@ for t in "${tests[@]}"; do
         bugmsg=${bug##*~}
         bug=${bug%~*}
     fi
-    # multipar=: the plug-in's flags in the context of the render, with its -m (once per test)
-    multipar=
+    # multipar= and clipprefs=: the plug-in's flags in the context of the render, with its -m (once per test)
+    multipar= clipprefs=
     case "+$expect+" in
-        *+multipar=*)
+        *+multipar=*|*+clipprefs=*)
             major=()
             # shellcheck disable=SC2086
             set -- $args
@@ -2718,13 +2725,14 @@ for t in "${tests[@]}"; do
             rm -f desc.json
             # the contexts are named as in ofxImageEffect.h, e.g. OfxImageEffectContextFilter
             if hostdemo desc.log -p "$id" "${major[@]}" --describe desc.json &&
-                   multipar=$(python3 -I -c 'import json, sys
+                   flags=$(python3 -I -c 'import json, sys
 c = "OfxImageEffectContext" + sys.argv[2].capitalize()
-print(str(json.load(open(sys.argv[1]))["contexts"][c]["flags"]["supportsMultipleClipPARs"]).lower())' desc.json "$ctx" 2>> desc.log |
+f = json.load(open(sys.argv[1]))["contexts"][c]["flags"]
+print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreferencesSlaveParams") or []) or "-")' desc.json "$ctx" 2>> desc.log |
                                   tr -d '\r'); then
-                :
+                multipar=${flags%% *} clipprefs=${flags#* }
             else
-                multipar=
+                multipar= clipprefs=
                 printf 'FAIL  %-26s the describe action failed\n' "$label"
                 sed 's/^/  | /' desc.log
             fi
@@ -2769,6 +2777,7 @@ print(str(json.load(open(sys.argv[1]))["contexts"][c]["flags"]["supportsMultiple
         rm -f full.json ref-*.json
         refs=("frames=$frames" "views=$views" "gpu=$gpu") refok=1
         [ -z "$multipar" ] || refs+=("multipar=$multipar")
+        [ -z "$clipprefs" ] || refs+=("clipprefs=$clipprefs")
         for e in ${expect//+/ }; do
             case "$e" in
                 changed:*)

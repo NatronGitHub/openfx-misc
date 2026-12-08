@@ -3654,8 +3654,8 @@ CASES += [
     timewarp_case("7.25, length 2, box", 7.25, length=2.),
     timewarp_case("7.75, nearest", 7.75, "nearest"),
     timewarp_case("7.75, none", 7.75, "none"),
-    # Nearest takes the frame that contains the middle of the interval
-    # (7.75 gives 7: a rounding would give 8).
+    # Nearest takes the frame that contains the middle of the interval:
+    # lookup 7.25, middle 7.75, frame 7 (a rounding would give 8).
     timewarp_case("7.25, nearest", 7.25, "nearest"),
     # Lengths 0 (an empty interval: the frame at the lookup), 0.5 and 3.5.
     timewarp_case("7.25, length 0, box", 7.25, length=0.),
