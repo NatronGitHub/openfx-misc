@@ -323,13 +323,29 @@ struct VectorBlurSettings
                         continue;
                     }
                     const double j = j0 + i;
-                    if (gaussian) {
-                        w *= std::exp( g * ( (k - c) * (k - c) + (j - cOther) * (j - cOther) ) );
-                    }
                     const VectorTap t = { alongX ? k : (int)j, alongX ? (int)j : k, w };
                     out.push_back(t);
-                    sum += w;
                 }
+            }
+            // the gaussian, relative to its largest value on the taps: it does not underflow when the segment is
+            // short and far from the pixel
+            auto exponent = [&](const VectorTap& t) -> double {
+                const double k = alongX ? t.dx : t.dy;
+                const double j = alongX ? t.dy : t.dx;
+
+                return g * ( (k - c) * (k - c) + (j - cOther) * (j - cOther) );
+            };
+            double top = -DBL_MAX;
+            if (gaussian) {
+                for (std::size_t i = 0; i < out.size(); ++i) {
+                    top = (std::max)( top, exponent(out[i]) );
+                }
+            }
+            for (std::size_t i = 0; i < out.size(); ++i) {
+                if (gaussian) {
+                    out[i].w *= std::exp(exponent(out[i]) - top);
+                }
+                sum += out[i].w;
             }
         }
         if ( !(sum > 0.) ) {
