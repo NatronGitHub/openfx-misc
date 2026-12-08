@@ -23,6 +23,7 @@
  */
 
 #include <algorithm>
+#include <cfloat> // DBL_MAX
 #if defined(_WIN32) || defined(__WIN32__) || defined(WIN32)
 #include <windows.h>
 #endif
@@ -327,7 +328,7 @@ AnaglyphPlugin::setupAndProcess(AnaglyphBase &processor,
     processor.setRenderWindow(args.renderWindow, args.renderScale);
 
     // set the parameters
-    processor.setAmtColour(amtcolour);
+    processor.setAmtColour( (std::min)(amtcolour, 1.) ); // above 1, as 1 (the hard range is unbounded)
     processor.setSwap(swap);
     processor.setOffset( (int)std::floor(offset * args.renderScale.x + 0.5) );
 
@@ -514,7 +515,7 @@ AnaglyphPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamAmtColourLabel);
         param->setHint(kParamAmtColourHint);
         param->setDefault(0.);
-        param->setRange(0., 1.);
+        param->setRange(-DBL_MAX, DBL_MAX);
         param->setIncrement(0.01);
         param->setDisplayRange(0., 1.);
         param->setDoubleType(eDoubleTypeScale);
