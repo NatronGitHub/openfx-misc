@@ -738,6 +738,102 @@ IMAGES["rect_beyond"] = {
 IMAGES["mask_box35"] = dict(IMAGES["mask"], box=(3, 5, WIDTH, HEIGHT))
 # Aa01 on the bottom left quarter only (Roto Clip To).
 IMAGES["Aa01_box"] = dict(IMAGES["Aa01"], box=(0, 0, 16, 16))
+# VectorBlur, Scatter with an alpha: rows that are all the same, of a
+# vector U premultiplied by the alpha A (V is 0) and a colour B in [0, A].
+# The alphas mix 0, below 0.01, below 1 and above 1 ("vb_row0", "vb_row2"),
+# or a few opaque pixels among transparent ones ("vb_row1", "vb_row3").
+_VB_ROWS = (
+    ((.5, .75, 1.5, 0, 1, .25, 0, .005, 0, .75, 1, .25, 1, 1.5, 0, .25, 0,
+      .25, 1, .5, .005, 1, .005, 0, .005, 1, .005, .005, 0, 0, .25, .25),
+     (.5, .75, 2.5, 0, -1, -.25, 0, -.005, 0, 1.875, 0, -.625, 4, 1, 0, .625,
+      0, -.625, 2.5, 0, -.013, 0, .013, 0, .013, -4, -.013, .005, 0, 0, .25,
+      0),
+     (.13, .7, 1.42, .36, .4, .14, .42, 0, .84, .34, .71, .16, .95, .18, .25,
+      .2, .46, .13, .89, .13, 0, .59, 0, .37, 0, .43, 0, 0, .51, .36, .04,
+      .07)),
+    ((0,) * 10 + (.5,) + (0,) * 8 + (1,) + (0,) * 12,
+     (0, 0, 3, 0, 3, 0, 0, 3, 3, 0, -2, 0, 0, 0, 0, 0, 0, 0, 3, 1, 3, 0, 0, 0,
+      0, 0, 0, 3, 3, 3, 0, 0),
+     (.79, .77, .69, .66, .76, .36, .7, .28, .49, .77, .35, .29, .95, .65,
+      .58, .01, .55, .25, .67, .46, .82, .65, .8, .35, .64, .74, .83, .35,
+      .84, .87, .69, .98)),
+    ((.75, 1.5, .005, 1.5, .005, .25, .75, 1, .5, 0, 1, .005, 1.5, 1, .5, 1.5,
+      .5, 0, .25, .005, 1, .005, .25, .005, 0, 1, .25, .005, 0, .005, 0, .75),
+     (.75, -4, -.005, 0, .02, -1, -1.875, 4, 0, 3, -1, -.005, -2.5, 0, -1.25,
+      4, 1.25, 0, 0, -.013, 0, .013, 0, .013, 3, -2.5, .625, -.013, 0, .02, 0,
+      -1.875),
+     (.35, .24, 0, .72, 0, .03, .07, .82, .33, .38, .33, 0, .81, .33, .44,
+      .85, .21, .98, .12, 0, .71, 0, .21, 0, .59, .74, .08, 0, .02, 0, .31,
+      .7)),
+    ((0,) * 15 + (1.5, 1.5) + (0,) * 6 + (1.5,) + (0,) * 8,
+     (3, 0, 0, 0, 0, 3, 3, 3, 0, 0, 0, 0, 3, 0, 3, 0, -1, 0, 0, 0, 3, 3, 3,
+      -4, 0, 0, 0, 3, 3, 0, 0, 0),
+     (.83, .07, .84, .69, .43, .29, .78, .91, .14, .48, .55, .5, .33, .15,
+      .59, 1.22, .1, .23, .82, .79, .66, .03, .72, 1.47, 1., .7, .05, .84,
+      .22, .65, .95, .71)),
+)
+
+
+def _vb_row_expr(values):
+    """A Nuke expression that is values[x]."""
+    expr = "0"
+    for x in reversed(range(len(values))):
+        expr = "(x == %d ? %r : %s)" % (x, values[x], expr)
+    return expr
+
+
+for _n, _row in enumerate(_VB_ROWS):
+    IMAGES["vb_row%d" % _n] = {
+        "nuke": (_vb_row_expr(_row[1]), "0", _vb_row_expr(_row[2]),
+                 _vb_row_expr(_row[0])),
+        "py": (lambda a, u, b: lambda x, y: (u[x], 0., b[x], a[x]))(*_row),
+    }
+# VectorBlur, Scatter with an alpha, in 2-D: pseudo-random alphas (as in
+# the rows), vectors U, V from -4 to 4 and -3 to 3 premultiplied by the
+# alpha up to 1, and a colour B ("vb_rand"); the same with a few opaque
+# pixels among transparent ones ("vb_sparse").
+_VB_RAND_ALPHAS = (0, 0, .005, .25, .5, .75, 1, 1, 1.5)
+_VB_SPARSE_ALPHAS = (.5, 1, 1.5)
+_VB_RAND_A = "fmod(7 * x * x + 13 * y + 5 * x * y + 3, 9)"
+_VB_SPARSE_A = "fmod(7 * x + 3 * y * y + x * y, 11)"
+_VB_RAND_U = "(fmod(3 * x + 11 * y * y + 7 * x * y, 9) - 4)"
+_VB_RAND_V = "(fmod(5 * x * x + 3 * y + 2 * x * y + 1, 7) - 3)"
+_VB_RAND_B = "fmod(17 * x * x + 5 * y + 11 * x * y, 23) / 23"
+
+
+def _vb_table_expr(index, values):
+    """A Nuke expression that is values[index]."""
+    return "".join("%s == %d ? %r : " % (index, i, a)
+                   for i, a in enumerate(values[:-1])) + repr(values[-1])
+
+
+def _vb_rand_alpha(x, y, sparse):
+    if sparse:
+        k = (7 * x + 3 * y * y + x * y) % 11
+        return _VB_SPARSE_ALPHAS[k % 3] if k < 3 else 0.
+    return _VB_RAND_ALPHAS[(7 * x * x + 13 * y + 5 * x * y + 3) % 9]
+
+
+def _vb_rand(x, y, sparse=False):
+    a = _vb_rand_alpha(x, y, sparse)
+    m = min(a, 1.)
+    return (((3 * x + 11 * y * y + 7 * x * y) % 9 - 4) * m,
+            ((5 * x * x + 3 * y + 2 * x * y + 1) % 7 - 3) * m,
+            ((17 * x * x + 5 * y + 11 * x * y) % 23) / 23., a)
+
+
+for _name, _alpha in (
+        ("vb_rand", _vb_table_expr(_VB_RAND_A, _VB_RAND_ALPHAS)),
+        ("vb_sparse", "(%s < 3 ? (%s) : 0)" % (
+            _VB_SPARSE_A, _vb_table_expr("fmod(%s, 3)" % _VB_SPARSE_A,
+                                         _VB_SPARSE_ALPHAS)))):
+    _m = "min(%s, 1)" % _alpha
+    IMAGES[_name] = {
+        "nuke": ("%s * %s" % (_VB_RAND_U, _m), "%s * %s" % (_VB_RAND_V, _m),
+                 _VB_RAND_B, _alpha),
+        "py": (lambda sparse: lambda x, y: _vb_rand(x, y, sparse))(
+            _name == "vb_sparse"),
+    }
 # An element on the left of the image (Mirror).
 IMAGES["element"] = dict(IMAGES["ramp"], box=(2, 4, 12, 20))
 # The ramp without alpha (an RGB Source, general context in OFX).
@@ -4048,12 +4144,28 @@ CASES += [
          ("VectorBlur", {"method": "forward"}),
          (VECTORBLUR, {"method": "Scatter"}),
          nuke_post=_vb_forward("uvblock"), **_VB_BLOCK),
-    # premultiplied vectors (alpha: A of the UV input). Not compared with
-    # method forward: there the reference also weighs the pixels by their
-    # alpha, in a way that is not known yet.
+    # premultiplied vectors (alpha: A of the UV input)
     case("VectorBlur uv = forward, alpha",
          ("VectorBlur", {"alpha": "rgba.alpha"}), (VECTORBLUR, {"alpha": 3}),
          nuke_post=_vb_forward("uvblock_premult"), **_VB_PREMULT),
+    # method forward with an alpha: a pixel moves along the vector of the
+    # most opaque pixel it reaches through more opaque neighbours, and an
+    # alpha of 0 brings only its weight (compared away from the edges)
+    case("VectorBlur uv = forward, alpha, method forward",
+         ("VectorBlur", {"alpha": "rgba.alpha", "method": "forward"}),
+         (VECTORBLUR, {"alpha": 3, "method": "Scatter"}),
+         nuke_post=_vb_forward("uvblock_premult"), **_VB_PREMULT),
+] + [
+    case("VectorBlur uv = forward, alpha, method forward, %s" % _image,
+         ("VectorBlur", {"alpha": "rgba.alpha", "method": "forward"}),
+         (VECTORBLUR, {"alpha": 3, "method": "Scatter"}),
+         nuke_post=_vb_forward(_image),
+         **dict(_VB_PREMULT, nuke_inputs=[_image],
+                clips={"Source": _image, "UV": _image},
+                region=(4, 4, WIDTH - 4, HEIGHT - 4)))
+    for _image in ["vb_row%d" % _n for _n in range(len(_VB_ROWS))] + [
+        "vb_rand", "vb_sparse"]
+] + [
     # alphas on both sides of 0.01 and of 1 (the vectors divided by an alpha
     # near 0.01 differ by up to 5e-4 in single and double precision)
     case("VectorBlur uv = forward, alpha, near the thresholds",

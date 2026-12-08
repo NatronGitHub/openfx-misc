@@ -140,7 +140,9 @@ enum BlurTypeEnum
 #define kParamAlphaLabel "Alpha"
 #define kParamAlphaHint "The channel of the UV input that the vectors are premultiplied by. Where it is between " \
     "0.01 and 1, the vectors (plus Add) are divided by it; at 0.01 or below, the pixel does not move; at 1 or " \
-    "above, the vectors are used as they are, as with the default, the constant 1. Not used without a UV input."
+    "above, the vectors are used as they are, as with the default, the constant 1. With Scatter, there is no " \
+    "0.01 threshold, and a pixel moves along the vector of the more opaque pixels next to it; a pixel of alpha 0 " \
+    "brings no colour, only its weight. Not used without a UV input."
 
 #define kParamNormalize "normalize"
 #define kParamNormalizeLabel "Normalize"
@@ -371,6 +373,11 @@ protected:
     OfxRectI _mirror; // the Source and the format: Gather mirrors the picture beyond
     OfxRectI _dstRod; // the region of definition of the output, in pixels: Lock Border locks its border
     int _reachDown, _reachUp; // Scatter: the segments of the Source go from y + _reachDown to y + _reachUp at most
+    // Scatter with an Alpha channel: for each pixel of the Source image (row by row), the vector it moves along
+    // and what it brings (kSplat*)
+    bool _splatsByAlpha;
+    std::vector<float> _splatU, _splatV;
+    std::vector<unsigned char> _splatKind;
 
 public:
     VectorBlurProcessorBase(ImageEffect &instance)
@@ -382,6 +389,7 @@ public:
         , _maskInvert(false)
         , _reachDown(0)
         , _reachUp(0)
+        , _splatsByAlpha(false)
     {
         _srcRod.x1 = _srcRod.y1 = _srcRod.x2 = _srcRod.y2 = 0;
         _mirror = _srcRod;
@@ -436,17 +444,23 @@ protected:
     void preProcess() OVERRIDE FINAL
     {
         _reachDown = _reachUp = 0;
+        _splatsByAlpha = false;
         if (!_s.scatter || !_srcImg) {
             return;
         }
         const OfxRectI& b = _srcImg->getBounds();
+        if (_alpha.img) {
+            prepareSplats(b);
+        }
         const double t0 = _s.start();
         const double t1 = t0 + 1.;
         double lo = 0., hi = 0.;
         for (int y = b.y1; y < b.y2; ++y) {
             for (int x = b.x1; x < b.x2; ++x) {
                 double u, v;
-                vector(x, y, &u, &v);
+                if ( !splatVector(b, x, y, &u, &v) ) {
+                    continue;
+                }
                 lo = (std::min)( lo, (std::min)(t0 * v, t1 * v) );
                 hi = (std::max)( hi, (std::max)(t0 * v, t1 * v) );
             }
@@ -454,6 +468,119 @@ protected:
         // one pixel more: the other axis is shared between two pixels
         _reachDown = (int)std::floor( (std::max)(lo, (double)-_s.reach) ) - 2;
         _reachUp = (int)std::ceil( (std::min)(hi, (double)_s.reach) ) + 2;
+    }
+
+    enum
+    {
+        kSplatNothing = 0, // a transparent pixel with no opaque pixel uphill: no splat
+        kSplatWeight, // a transparent pixel: its weight only, along the vector it takes
+        kSplatColour // its colour and its weight
+    };
+
+    // Scatter with an Alpha channel. Each pixel moves along its own vector, divided by its alpha below 1 (no
+    // threshold), unless a neighbour is more opaque (the alphas are compared up to 1): then it moves along the
+    // vector of the pixel it reaches by going to its most opaque neighbour until none is more opaque, ties
+    // taken in an order that depends on x + y modulo 4 of the first pixel. A transparent pixel brings only its weight,
+    // and nothing if it reaches no opaque pixel.
+    void prepareSplats(const OfxRectI& b)
+    {
+        const int width = b.x2 - b.x1;
+        const int height = b.y2 - b.y1;
+        if ( (width <= 0) || (height <= 0) ) {
+            return;
+        }
+        const std::size_t n = (std::size_t)width * height;
+        std::vector<float> opacity(n), u(n), v(n);
+        for (int y = b.y1; y < b.y2; ++y) {
+            for (int x = b.x1; x < b.x2; ++x) {
+                const std::size_t i = (std::size_t)(y - b.y1) * width + (x - b.x1);
+                const double a = _alpha.get(x, y);
+                double uu = _u.get(x, y) + _s.constantX;
+                double vv = _v.get(x, y) + _s.constantY;
+                if ( !(a > 0.) ) {
+                    uu = vv = 0.;
+                } else if (a < 1.) {
+                    uu /= a;
+                    vv /= a;
+                }
+                uu *= _s.scaleX;
+                vv *= _s.scaleY;
+                if ( !std::isfinite(uu) || !std::isfinite(vv) ) {
+                    uu = vv = 0.;
+                }
+                opacity[i] = (a > 0.) ? (float)(std::min)(a, 1.) : 0.f;
+                u[i] = (float)uu;
+                v[i] = (float)vv;
+            }
+        }
+        // the order of the neighbours (dx, dy) among equally opaque ones, by x + y modulo 4 of the first pixel
+        static const int order[4][8][2] = {
+            { {-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {1, 1}, {-1, 1}, {1, -1} },
+            { {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, -1}, {1, -1}, {-1, 1} },
+            { {0, -1}, {0, 1}, {-1, 0}, {1, 0}, {-1, 1}, {1, -1}, {-1, -1}, {1, 1} },
+            { {0, 1}, {0, -1}, {1, 0}, {-1, 0}, {1, -1}, {-1, 1}, {1, 1}, {-1, -1} },
+        };
+        _splatU.assign(n, 0.f);
+        _splatV.assign(n, 0.f);
+        _splatKind.assign(n, (unsigned char)kSplatNothing);
+        for (int y = b.y1; y < b.y2; ++y) {
+            for (int x = b.x1; x < b.x2; ++x) {
+                int qx = x, qy = y;
+                const int (*o)[2] = order[(x + y) & 3]; // the order of the first pixel, all the way
+                for (;;) { // the opacity grows at each step: this ends
+                    const float here = opacity[(std::size_t)(qy - b.y1) * width + (qx - b.x1)];
+                    int bx = qx, by = qy;
+                    float best = here;
+                    for (int k = 0; k < 8; ++k) {
+                        const int nx = qx + o[k][0];
+                        const int ny = qy + o[k][1];
+                        if ( (nx < b.x1) || (b.x2 <= nx) || (ny < b.y1) || (b.y2 <= ny) ) {
+                            continue;
+                        }
+                        const float a = opacity[(std::size_t)(ny - b.y1) * width + (nx - b.x1)];
+                        if (a > best) {
+                            best = a;
+                            bx = nx;
+                            by = ny;
+                        }
+                    }
+                    if ( (bx == qx) && (by == qy) ) {
+                        break;
+                    }
+                    qx = bx;
+                    qy = by;
+                }
+                const std::size_t i = (std::size_t)(y - b.y1) * width + (x - b.x1);
+                const std::size_t q = (std::size_t)(qy - b.y1) * width + (qx - b.x1);
+                if (opacity[q] > 0.f) {
+                    _splatKind[i] = (opacity[i] > 0.f) ? kSplatColour : kSplatWeight;
+                    _splatU[i] = u[q];
+                    _splatV[i] = v[q];
+                }
+            }
+        }
+        _splatsByAlpha = true;
+    }
+
+    // Scatter: the vector the pixel (x, y) of the Source image (bounds b) moves along; false if it splats
+    // nothing
+    bool splatVector(const OfxRectI& b,
+                     int x,
+                     int y,
+                     double* u,
+                     double* v) const
+    {
+        bool splats = true;
+        if (!_splatsByAlpha) {
+            vector(x, y, u, v);
+        } else {
+            const std::size_t i = (std::size_t)(y - b.y1) * (b.x2 - b.x1) + (x - b.x1);
+            *u = _splatU[i];
+            *v = _splatV[i];
+            splats = _splatKind[i] != kSplatNothing;
+        }
+
+        return splats;
     }
 
     // the vector of a pixel, in pixels of the image being rendered
@@ -601,7 +728,7 @@ private:
     {
         const int width = procWindow.x2 - procWindow.x1;
         const int height = procWindow.y2 - procWindow.y1;
-        const int n = nComponents + 1; // the components, then the weights
+        const int n = nComponents + 2; // the components, the weights with colour, the weights without
         std::vector<double> acc( (std::size_t)width * height * n, 0. );
         std::vector<VectorTap> taps;
         const double t0 = _s.start();
@@ -618,7 +745,11 @@ private:
             }
             for (int x = bounds.x1; x < bounds.x2; x++, srcPix += nComponents) {
                 double u, v;
-                vector(x, y, &u, &v);
+                if ( !splatVector(bounds, x, y, &u, &v) ) {
+                    continue;
+                }
+                const bool colour = !_splatsByAlpha ||
+                                    _splatKind[(std::size_t)(y - bounds.y1) * (bounds.x2 - bounds.x1) + (x - bounds.x1)] == kSplatColour;
                 // does the segment of this pixel reach the window? (one pixel more: the other axis is shared
                 // between two pixels)
                 const double ax = (std::max)( (double)-_s.reach, (std::min)(t0 * u, t1 * u) );
@@ -637,6 +768,10 @@ private:
                         continue;
                     }
                     double* a = &acc[( (std::size_t)dy * width + dx ) * n];
+                    if (!colour) {
+                        a[nComponents + 1] += taps[i].w;
+                        continue;
+                    }
                     for (int c = 0; c < nComponents; ++c) {
                         a[c] += taps[i].w * srcPix[c];
                     }
@@ -649,7 +784,8 @@ private:
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
             const double* a = &acc[(std::size_t)(y - procWindow.y1) * width * n];
             for (int x = procWindow.x1; x < procWindow.x2; x++, dstPix += nComponents, a += n) {
-                const double w = a[nComponents];
+                // where transparent pixels splat, a sum of weights below 1 is not normalised
+                const double w = (a[nComponents + 1] > 0.) ? (std::max)(1., a[nComponents] + a[nComponents + 1]) : a[nComponents];
                 const double div = (_s.normalize && w > 0.) ? 1. / w : 1.;
                 for (int c = 0; c < nComponents; ++c) {
                     tmpPix[c] = (float)(a[c] * div);
