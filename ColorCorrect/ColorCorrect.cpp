@@ -1554,7 +1554,7 @@ ColorCorrectPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor
         param->setLabel(kParamMixLuminanceLabel);
         param->setHint(kParamMixLuminanceHint);
         param->setDefault(0.);
-        param->setRange(0., 1.);
+        param->setRange(-DBL_MAX, DBL_MAX);
         param->setDisplayRange(0., 1.);
         if (page) {
             page->addChild(*param);

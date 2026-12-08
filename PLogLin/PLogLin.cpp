@@ -910,7 +910,7 @@ PLogLinPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         RGBParamDescriptor* param = desc.defineRGBParam(kParamLinRef);
         param->setLabel(kParamLinRefLabel);
         param->setHint(kParamLinRefHint);
-        param->setRange(0, 0, 0, 1, 1, 1);
+        param->setRange(-DBL_MAX, -DBL_MAX, -DBL_MAX, DBL_MAX, DBL_MAX, DBL_MAX);
         param->setDisplayRange(0, 0, 0, 1, 1, 1);
         param->setDefault(kParamLinRefDefault, kParamLinRefDefault, kParamLinRefDefault);
         if (page) {
@@ -922,7 +922,7 @@ PLogLinPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         RGBParamDescriptor* param = desc.defineRGBParam(kParamLogRef);
         param->setLabel(kParamLogRefLabel);
         param->setHint(kParamLogRefHint);
-        param->setRange(0, 0, 0, 1023, 1023, 1023);
+        param->setRange(-DBL_MAX, -DBL_MAX, -DBL_MAX, DBL_MAX, DBL_MAX, DBL_MAX);
         param->setDisplayRange(0, 0, 0, 1023, 1023, 1023);
         param->setDefault(kParamLogRefDefault, kParamLogRefDefault, kParamLogRefDefault);
         if (page) {
@@ -934,7 +934,7 @@ PLogLinPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         RGBParamDescriptor* param = desc.defineRGBParam(kParamNGamma);
         param->setLabel(kParamNGammaLabel);
         param->setHint(kParamNGammaHint);
-        param->setRange(0, 0, 0, 1, 1, 1);
+        param->setRange(-DBL_MAX, -DBL_MAX, -DBL_MAX, DBL_MAX, DBL_MAX, DBL_MAX);
         param->setDisplayRange(0, 0, 0, 1, 1, 1);
         param->setDefault(kParamNGammaDefault, kParamNGammaDefault, kParamNGammaDefault);
         if (page) {
@@ -946,7 +946,7 @@ PLogLinPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         RGBParamDescriptor* param = desc.defineRGBParam(kParamDensity);
         param->setLabel(kParamDensityLabel);
         param->setHint(kParamDensityHint);
-        param->setRange(0, 0, 0, 0.01, 0.01, 0.01);
+        param->setRange(-DBL_MAX, -DBL_MAX, -DBL_MAX, DBL_MAX, DBL_MAX, DBL_MAX);
         param->setDisplayRange(0, 0, 0, 0.01, 0.01, 0.01);
         param->setDefault(kParamDensityDefault, kParamDensityDefault, kParamDensityDefault);
         if (page) {

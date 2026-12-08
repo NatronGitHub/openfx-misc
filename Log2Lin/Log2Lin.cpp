@@ -265,8 +265,8 @@ public:
         _processG = processG;
         _processB = processB;
         for (int c = 0; c < 3; ++c) {
-            // gamma = 0 would divide by zero (projects may hold values below the
-            // param minimum, and hosts may not enforce the range)
+            // gamma <= 0 would divide by zero or have no meaning (the hard range is
+            // unbounded): it is used as kParamGammaMin
             const double g = (std::max)(gamma[c], kParamGammaMin);
             const double e = (black[c] - white[c]) * 0.002 / g;
             // e >= log10(DBL_MAX) (e.g. black = 1023, white = 0, gamma = 0.001) makes the offset
@@ -890,7 +890,7 @@ Log2LinPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamBlackLabel);
         param->setHint(kParamBlackHint);
         param->setDefault(kParamBlackDefault, kParamBlackDefault, kParamBlackDefault);
-        param->setRange(0, 0, 0, 1023, 1023, 1023);
+        param->setRange(-DBL_MAX, -DBL_MAX, -DBL_MAX, DBL_MAX, DBL_MAX, DBL_MAX);
         param->setDisplayRange(0, 0, 0, 1023, 1023, 1023);
         if (page) {
             page->addChild(*param);
@@ -902,7 +902,7 @@ Log2LinPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamWhiteLabel);
         param->setHint(kParamWhiteHint);
         param->setDefault(kParamWhiteDefault, kParamWhiteDefault, kParamWhiteDefault);
-        param->setRange(0, 0, 0, 1023, 1023, 1023);
+        param->setRange(-DBL_MAX, -DBL_MAX, -DBL_MAX, DBL_MAX, DBL_MAX, DBL_MAX);
         param->setDisplayRange(0, 0, 0, 1023, 1023, 1023);
         if (page) {
             page->addChild(*param);
@@ -913,8 +913,8 @@ Log2LinPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         RGBParamDescriptor* param = desc.defineRGBParam(kParamGamma);
         param->setLabel(kParamGammaLabel);
         param->setHint(kParamGammaHint);
-        param->setRange(kParamGammaMin, kParamGammaMin, kParamGammaMin, 1, 1, 1);
-        param->setDisplayRange(kParamGammaMin, kParamGammaMin, kParamGammaMin, 1, 1, 1);
+        param->setRange(-DBL_MAX, -DBL_MAX, -DBL_MAX, DBL_MAX, DBL_MAX, DBL_MAX);
+        param->setDisplayRange(0, 0, 0, 1, 1, 1);
         param->setDefault(kParamGammaDefault, kParamGammaDefault, kParamGammaDefault);
         if (page) {
             page->addChild(*param);
