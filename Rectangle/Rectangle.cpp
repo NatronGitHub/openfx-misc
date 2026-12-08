@@ -100,7 +100,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              Falloff is Smooth by default (it was Quadratic): the soft edge matches the tests/nuke reference (#288).
 //              With a Softness, rounded corners (Corner Radius) use the same curve and pixel-center distance, to the
 //              corner ellipse, continuous with the straight edges (whose Softness does not change with the radius);
-//              without one, the shape is drawn as in version 2. With a connected Source, Expand RoD gives the union of
+//              the weights of the four edges multiply (a Softness larger than half the rectangle overlaps its
+//              ramps, as in the reference); without one, the shape is drawn as in version 2. With a connected Source, Expand RoD gives the union of
 //              the Source RoD and the rectangle, without the transparent 1-pixel border around the rectangle (#533).
 //              Version 2 is kept, obsolete, with its output.
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
@@ -317,9 +318,13 @@ private:
 
                 if ( pixelCenterSoftness() && (_softness > 0.) ) {
                     // version 3: the Softness from the pixel center (dx and dy are taken there), over the
-                    // Softness plus one pixel, so that it also antialiases the edge
-                    float w = ShapeDraw::softWeight(falloffCurve(), dx, softness.x, 0.5) *
-                              ShapeDraw::softWeight(falloffCurve(), dy, softness.y, 0.5);
+                    // Softness plus one pixel, so that it also antialiases the edge. As in the reference
+                    // host, the weights of the four edges multiply: where the Softness is larger than half
+                    // the rectangle, the ramps of opposite edges overlap (elsewhere the far edge gives 1)
+                    float w = ShapeDraw::softWeight(falloffCurve(), x - btmLeft.x, softness.x, 0.5) *
+                              ShapeDraw::softWeight(falloffCurve(), topRight.x - x, softness.x, 0.5) *
+                              ShapeDraw::softWeight(falloffCurve(), y - btmLeft.y, softness.y, 0.5) *
+                              ShapeDraw::softWeight(falloffCurve(), topRight.y - y, softness.y, 0.5);
                     if ( (r.x > 0) && (r.y > 0) && (dx < r.x) && (dy < r.y) ) {
                         // in a rounded corner: also the weight of the distance to the corner ellipse
                         w = (std::min)( w, cornerSoftWeight( (r.x - dx) / r.x, (r.y - dy) / r.y, r, softness, OfxPointD{0.5, 0.5} ) );
@@ -625,9 +630,11 @@ private:
                 double dy = hs.y - std::abs(ly);
 
                 if ( pixelCenterSoftness() && (_softness > 0.) ) {
-                    // version 3: as in process(), in canonical coordinates (e: half a pixel)
+                    // version 3: as in process(), in canonical coordinates (e: half a pixel), with the four edges
                     float w = ShapeDraw::softWeight(falloffCurve(), dx, _softness, e.x) *
-                              ShapeDraw::softWeight(falloffCurve(), dy, _softness, e.y);
+                              ShapeDraw::softWeight(falloffCurve(), hs.x + std::abs(lx), _softness, e.x) *
+                              ShapeDraw::softWeight(falloffCurve(), dy, _softness, e.y) *
+                              ShapeDraw::softWeight(falloffCurve(), hs.y + std::abs(ly), _softness, e.y);
                     if ( (r.x > 0) && (r.y > 0) && (dx < r.x) && (dy < r.y) ) {
                         const OfxPointD s = {_softness, _softness};
                         w = (std::min)( w, cornerSoftWeight( (r.x - dx) / r.x, (r.y - dy) / r.y, r, s, e ) );
