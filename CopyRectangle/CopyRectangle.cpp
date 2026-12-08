@@ -333,7 +333,9 @@ private:
                             tmpPix[k] = A * multiplier + B * (1.f - multiplier);
                         }
                     }
-                    ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPixB, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix);
+                    // as the reference host, Mix extrapolates on both sides of [0, 1]
+                    ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPixB, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix,
+                                                                     false, MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClampNone);
                 } else {
                     for (int k = 0; k < nComponents; ++k) {
                         dstPix[k] = srcPixB ? srcPixB[k] : PIX();
