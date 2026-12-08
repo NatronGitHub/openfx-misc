@@ -214,6 +214,10 @@ pfm("convsrc.pfm", 720, 576, lambda x, y, c: ((x * 7919 + y * 104729 + c * 4099)
 pfm("convk.pfm", 7, 5, lambda x, y, c: 1. + ((x * 3 + y * 5 + c * 7) % 11))
 # vramp.pfm: a 720x576 PF vertical ramp, (y + 0.5) / 576 at row y (for the Y axis of GodRays scale 0)
 pfm("vramp.pfm", 720, 576, lambda x, y, c: (y + 0.5) / 576.)
+# vstep.pfm, hstep.pfm: 720x576 PF steps, 1 on rows y >= 288 (vstep) or on columns x < 200 (hstep), else 0 (sums of
+# samples that are exact in single precision)
+pfm("vstep.pfm", 720, 576, lambda x, y, c: 1. if y >= 288 else 0.)
+pfm("hstep.pfm", 720, 576, lambda x, y, c: 1. if x < 200 else 0.)
 # vramp32.pfm: a 32x32 PF vertical ramp, (y + 0.5) / 32 at row y (the quarter turns at PAR 16/15, #492)
 pfm("vramp32.pfm", 32, 32, lambda x, y, c: (y + 0.5) / 32.)
 # impulse.pfm: a 64x48 PF, black except a white pixel at (32,24) (for the "max" check of a blur);
@@ -2311,16 +2315,28 @@ tests=(
     "DirBlur2 pixel offset mix 0.5|net.sf.openfx.DirBlur2|filter|float|mean=0.9,0.9,0.9,1||-i Source=solid:1,1,1,1 pixelOffset=1 mix=0.5 --frames 0"
     "DirBlur2 pixel offset mask 0.5|net.sf.openfx.DirBlur2|general|float|mean=0.9,0.9,0.9,1||-i Source=solid:1,1,1,1 -i Mask=solid:0.5,0.5,0.5,0.5 pixelOffset=1 --frames 0"
     "DirBlur2 mix 0|net.sf.openfx.DirBlur2|filter|float|identity||-i Source=checker:4 mix=0 --frames 0"
-    # Above the safety limit of 16777216 samples per pixel (the reference has no limit), the samples are spread over the
-    # whole arc or length; their single-precision sums (as the reference's) lose about 2 % there. Radial about 220
-    # pixels from the centre (360, 288), Length 1000, Samples 20000: the mean of the vertical ramp over 2.8 turns, 0.517
-    "DirBlur2 Radial cap|net.sf.openfx.DirBlur2|filter|float|tol=3e-2+mean=0.517,0.517,0.517,1||-i Source=file:vramp.pfm type=Radial length=1000 samples=20000 center=360,288 --frames 0 --window 558,286,562,290"
-    # Linear, Length 1000, Samples 20000, up, on row 500 of the vertical ramp (below row 0, the format repeats it):
-    # 0.2179 over the whole length
-    "DirBlur2 Linear cap|net.sf.openfx.DirBlur2|filter|float|tol=1e-2+mean=0.21789,0.21789,0.21789,1||-i Source=file:vramp.pfm type=Linear length=1000 samples=20000 angle=0 --frames 0 --window 358,500,362,501"
-    # Zoom, Samples 30000, 675 pixels right of the centre (canonical -400 at the PAR 1.0667): spread over the 675 pixels,
-    # 300.5 of them inside the Source (0.2230; 0.2297 over the first 655 pixels only)
-    "DirBlur2 Zoom cap|net.sf.openfx.DirBlur2|filter|float|tol=2e-3+mean=0.22298,0.22298,0.22298,1||-i Source=file:vramp.pfm length=1000 samples=30000 center=-400,288 --frames 0 --window 300,288,301,289"
+    # The limit of 32768 samples per pixel, on Sources of zeros and ones (exact sums), just under and just over it
+    # (above it, the samples are spread over the whole arc or length; the first 32768 samples alone would give
+    # 0.5754, 0.2140 and 0.2991 in the three cap cases, and all the samples wanted 0.5406452, 0.2125103 and
+    # 0.2962963: the cap cases are pinned at 1e-7). Radial about 200 pixels from the centre (360, 288), Length
+    # 1000 (one pixel of arc apart divided by Samples): Samples 8, just under the limit; Samples 9, about 35000
+    # wanted, 32768 spread over the arc (Samples 8.5 already reaches the limit)
+    "DirBlur2 Radial under the limit|net.sf.openfx.DirBlur2|filter|float|tol=1e-4+mean=0.5406408,0.5406408,0.5406408,1||-i Source=file:vstep.pfm type=Radial length=1000 samples=8 center=360,288 --frames 0 --window 558,286,562,290"
+    "DirBlur2 Radial cap|net.sf.openfx.DirBlur2|filter|float|tol=1e-7+mean=0.5406437,0.5406437,0.5406437,1||-i Source=file:vstep.pfm type=Radial length=1000 samples=9 center=360,288 --frames 0 --window 558,286,562,290"
+    # Linear, Length 1000, up, on row 500 of the rows y >= 288 (below row 0, the format repeats it): Samples 32,
+    # 32000 samples; Samples 33, 32768 spread over the length
+    "DirBlur2 Linear under the limit|net.sf.openfx.DirBlur2|filter|float|tol=1e-4+mean=0.2125313,0.2125313,0.2125313,1||-i Source=file:vstep.pfm type=Linear length=1000 samples=32 angle=0 --frames 0 --window 358,500,362,501"
+    "DirBlur2 Linear cap|net.sf.openfx.DirBlur2|filter|float|tol=1e-7+mean=0.2125244,0.2125244,0.2125244,1||-i Source=file:vstep.pfm type=Linear length=1000 samples=33 angle=0 --frames 0 --window 358,500,362,501"
+    # Zoom, 675 pixels right of the centre (canonical -400 at the PAR 1.0667), on the columns x < 200: Samples 48,
+    # 32400 samples; Samples 49, 32768 spread over the 675 pixels
+    "DirBlur2 Zoom under the limit|net.sf.openfx.DirBlur2|filter|float|tol=1e-4+mean=0.2962963,0.2962963,0.2962963,1||-i Source=file:hstep.pfm length=1000 samples=48 center=-400,288 --frames 0 --window 300,288,301,289"
+    "DirBlur2 Zoom cap|net.sf.openfx.DirBlur2|filter|float|tol=1e-7+mean=0.2962952,0.2962952,0.2962952,1||-i Source=file:hstep.pfm length=1000 samples=49 center=-400,288 --frames 0 --window 300,288,301,289"
+    # The limit itself: Linear, Length 1000, Samples 1000 (1e6 samples wanted, 32768 taken) on a solid 0.3, whose
+    # single-precision sum drifts with the number of samples (all of them: 0.3023814)
+    "DirBlur2 Linear limit|net.sf.openfx.DirBlur2|filter|float|tol=1e-6+mean=0.2999004,0.2999004,0.2999004,1||-i Source=solid:0.3,0.3,0.3,1 type=Linear length=1000 samples=1000 angle=0 --frames 0 --window 358,500,359,501"
+    # 16-bit images sum their samples exactly: Linear, Length 100, Samples 128 (a step of 1/128, 12800 samples), on
+    # 0.3 (19661 / 65535; their single-precision sum is not exact)
+    "DirBlur2 short sums|net.sf.openfx.DirBlur2|filter|short|tol=1e-6+mean=0.3000076,0.3000076,0.3000076,0.3000076||-i Source=solid:0.3,0.3,0.3,0.3 type=Linear length=100 samples=128 --frames 0 --window 358,500,362,501"
     # A negative Pixel Offset adds samples beyond the length: the region of interest covers them (a tile is the same as the
     # whole image)
     "DirBlur2 Zoom negative pixel offset tile|net.sf.openfx.DirBlur2|filter|float|nonconst+tile||-i Source=checker:4 pixelOffset=-40 --frames 0 --window 560,230,640,250"

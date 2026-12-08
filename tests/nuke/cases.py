@@ -3944,20 +3944,54 @@ CASES += [
     _db("zoom, holdout red, pixeloffset -1, samples 3",
         {"BlurLength": 6, "BlurCenter": [10.4, 19.7], "pixeloffset": -1,
          "Samples": 3, "holdout": "rgba.red"}, input="hash_holdout"),
-    # --- Radial far from the centre: about 70000 samples per pixel, all
-    # taken (the reference has no limit), one pixel of arc apart divided by
-    # Samples, in single precision; many samples are ties
-    _db("radial, length 360, samples 10, centre 1100 pixels away",
-        dict(_DB_RAD, BlurLength=360, Samples=10, BlurCenter=[-1100, 16])),
-    # --- Many samples: no limit in the reference (here a safety limit of
-    # 16777216 per pixel), and single-precision sums
-    _db("zoom, length 1000, samples 100, centre far away",
-        {"BlurLength": 1000, "Samples": 100, "BlurCenter": [-5000, -5000]}),
+    # --- Up to the limit of 32768 samples per pixel (above it, the samples
+    # are spread, by design; the reference has no limit)
+    # Radial far from the centre: about 28000 and 30000 samples per pixel,
+    # one pixel of arc apart divided by Samples, in single precision; many
+    # samples are ties
+    _db("radial, length 360, samples 4, centre 1100 pixels away",
+        dict(_DB_RAD, BlurLength=360, Samples=4, BlurCenter=[-1100, 16])),
+    _db("radial, length 360, samples 3, centre far bottom right",
+        dict(_DB_RAD, BlurLength=360, Samples=3,
+             BlurCenter=[1131.7, -1090.2])),
+    # Many samples, single-precision sums, just under the limit: Zoom 32000
+    # per pixel, Radial 10000 and 32401 (with double-precision sums, Samples
+    # 27.775 fails)
+    _db("zoom, length 1000, samples 32, centre far away",
+        {"BlurLength": 1000, "Samples": 32, "BlurCenter": [-5000, -5000]}),
     _db("radial, length 360, samples 27.775",
         dict(_DB_RAD, BlurLength=360, Samples=27.775, BlurCenter=[16.3, 15.6])),
-    _db("radial, length 360, samples 10, centre far bottom right",
-        dict(_DB_RAD, BlurLength=360, Samples=10,
-             BlurCenter=[1131.7, -1090.2])),
+    # (DOCUMENTED below)
+    _db("radial, length 360, samples 90",
+        dict(_DB_RAD, BlurLength=360, Samples=90, BlurCenter=[16.3, 15.6])),
+    # Linear with alpha blurred, on opaque white: the mean of ones is not 1
+    # (the sum is divided by the end of the samples over the step); at the
+    # end of the sliders (20001 samples) and just under the limit (32001)
+    _db("linear, length 200, samples 10, alpha blurred",
+        dict(_DB_LIN, BlurLength=200, Samples=10, BlurLayer="rgba"), input="white"),
+    _db("linear, length 200, samples 27.775, alpha blurred",
+        dict(_DB_LIN, BlurLength=200, Samples=27.775, BlurLayer="rgba"), input="white"),
+    _db("linear, length 200, samples 100, alpha blurred",
+        dict(_DB_LIN, BlurLength=200, Samples=100, BlurLayer="rgba"), input="white"),
+    _db("linear, length 1000, samples 10, alpha blurred",
+        dict(_DB_LIN, BlurLength=1000, Samples=10, BlurLayer="rgba"), input="white"),
+    _db("linear, length 1000, samples 32, alpha blurred",
+        dict(_DB_LIN, BlurLength=1000, Samples=32, BlurLayer="rgba"), input="white"),
+    # (and without a direction, Target on Center: the left edge, as many
+    # times, divided alike)
+    _db("linear, UseTarget, Target on Center, length 200, samples 10, "
+        "alpha blurred",
+        dict(_DB_LIN, UseTarget=True, BlurCenter=[16, 16], target=[16, 16],
+             BlurLength=200, Samples=10, BlurLayer="rgba"), input="white"),
+    # (on orange: the edge is summed in single precision as many times, not
+    # multiplied by their number)
+    _db("linear, UseTarget, Target on Center, length 200, samples 100, "
+        "alpha blurred, orange",
+        dict(_DB_LIN, UseTarget=True, BlurCenter=[16, 16], target=[16, 16],
+             BlurLength=200, Samples=100, BlurLayer="rgba"), input="orange"),
+    # --- Zoom with a Pixel Aspect of 0.01 (DOCUMENTED below)
+    _db("zoom, PixelAspect 0.01",
+        {"BlurLength": 5, "BlurCenter": [16.3, 15.6], "PixelAspect": .01}),
     # --- The region of definition: a negative Length shorter than 1, a
     # negative pixeloffset, PixelAspect 0
     _db_rod("zoom, length -0.7", {"BlurLength": -.7,
@@ -5069,7 +5103,15 @@ KNOWN = {
         # (ofxClipPreferences.rst), with an alpha of 1 in hostDemo and Natron,
         # so Premult passes it through (issue #474); the reference gives black
         # (as if the alpha were 0)
-        "Premult, RGB input"] + [
+        "Premult, RGB input",
+        # Accepted differences (maintainer's decision on #579, 2026-12-09):
+        # DirBlur2 Radial with about 32000 samples per pixel, by up to 2.8e-5
+        # far from the centre, as if the reference took one more sample
+        "DirBlur radial, length 360, samples 90",
+        # DirBlur2 Zoom with a Pixel Aspect of 0.01: up to 1 in 6 samples
+        # per pixel read another pixel than the reference's (0.174 at one
+        # pixel)
+        "DirBlur zoom, PixelAspect 0.01"] + [
             "Ramp %s, horizontal" % _t
             for _t in ("linear", "plinear", "smooth0", "smooth1", "smooth")],
 }
