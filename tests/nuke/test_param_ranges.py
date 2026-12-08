@@ -80,8 +80,6 @@ _CONTACT_SHEET = {
            "not draw",
 }
 HARD_RANGE_EXCEPTIONS = {
-    "net.sf.openfx.Quantize": {
-        "colors": "fewer than 2 colours divide by colors - 1"},
     "net.sf.openfx.Reformat": {
         "boxPar": "a pixel aspect ratio <= 0 has no meaning"},
     "net.sf.cimg.CImgDilate": {"size": _PIXELS},
@@ -105,72 +103,32 @@ HARD_RANGE_EXCEPTIONS = {
 }
 
 # The reasons of the known differences.
-_SUPPORTEXT = ("openfx-supportext sets the hard range of mix (0..1), "
-               "scale (-10000..10000) and shutterCustomOffset "
-               "(-1000..1000): widened there first, then bumped here")
 _TYPE = ("%s is %s, %s in Nuke: changing the type of a param released in "
         "Natron 2.5.0 is the maintainer's decision")
-_TYPE_UNRELEASED = ("%s is %s, %s in Nuke: the plug-in was not released in "
-                    "Natron 2.5.0, but the type was changed on purpose "
-                    "(2026-11-23) and the tests/nuke cases use fractional "
-                    "values: the maintainer's decision")
 _BUMP = "fixed in the GodRays and Distortion version-bump pull request"
 
 # The known differences: plug-in -> (the reason, the params whose checks
 # fail, space-separated). See the module docstring.
 KNOWN = {
-    "net.sf.openfx.AddPlugin": (_SUPPORTEXT, "mix"),
-    "net.sf.openfx.MultiplyPlugin": (_SUPPORTEXT, "mix"),
-    "net.sf.openfx.GammaPlugin": (_SUPPORTEXT, "mix"),
-    "net.sf.openfx.Clamp": (_SUPPORTEXT, "mix"),
-    "net.sf.openfx.GradePlugin": (_SUPPORTEXT, "mix"),
-    "net.sf.openfx.ColorCorrectPlugin": (_SUPPORTEXT, "mix"),
-    "net.sf.openfx.ColorMatrixPlugin": (_SUPPORTEXT, "mix"),
-    "net.sf.openfx.SaturationPlugin": (_SUPPORTEXT, "mix"),
-    "net.sf.openfx.Invert": (_SUPPORTEXT, "mix"),
-    "net.sf.openfx.Log2Lin": (_SUPPORTEXT, "mix"),
-    "net.sf.openfx.PLogLin": (_SUPPORTEXT, "mix"),
-    "net.sf.openfx.Quantize": (_SUPPORTEXT, "mix"),
-    "net.sf.openfx.MergePlugin": (_SUPPORTEXT, "mix"),
-    "net.sf.openfx.KeyMix": (_SUPPORTEXT, "mix"),
-    "net.sf.openfx.CopyRectanglePlugin": (_SUPPORTEXT, "mix"),
-    "net.sf.openfx.FrameBlend": (_SUPPORTEXT, "mix"),
-    "net.sf.cimg.CImgExpression": (_SUPPORTEXT, "mix"),
-    "net.sf.cimg.CImgDilate": (_SUPPORTEXT, "mix"),
-    "net.sf.cimg.CImgErode": (_SUPPORTEXT, "mix"),
-    "net.sf.cimg.CImgMedian": (_SUPPORTEXT, "mix"),
-    "net.sf.cimg.CImgConvolve": (_SUPPORTEXT, "mix"),
-    "eu.cimg.CImgMatrix3x3": (_SUPPORTEXT, "mix"),
-    "net.sf.cimg.CImgFilterErode": (_SUPPORTEXT, "mix"),
-    "net.sf.openfx.TransformPlugin": (_SUPPORTEXT,
-                                      "scale shutterCustomOffset"),
-    "net.sf.openfx.TransformMaskedPlugin": (
-        _SUPPORTEXT, "mix scale shutterCustomOffset"),
-    "net.sf.openfx.CornerPinPlugin": (_SUPPORTEXT, "shutterCustomOffset"),
-    "net.sf.openfx.Card3D": (_SUPPORTEXT, "shutterCustomOffset"),
     "net.sf.openfx.TimeBlur": (
-        _SUPPORTEXT + "; " + _TYPE % ("Divisions", "an Integer", "a Double"),
-        "division shutterCustomOffset"),
-    "net.sf.openfx.reConvergePlugin": (
-        _TYPE_UNRELEASED % ("Offset", "a Double", "an Integer"), "offset"),
+        _TYPE % ("Divisions", "an Integer", "a Double"), "division"),
     "net.sf.openfx.IDistort": (_BUMP, "blurScale"),
     "net.sf.openfx.STMap": (_BUMP, "blurScale"),
     "net.sf.openfx.LensDistortion": (
         _BUMP, "anamorphicScale anamorphicSqueeze anamorphicTwist k1 k2"),
     "net.sf.openfx.GodRays": (
-        _BUMP + "; " + _SUPPORTEXT, "gamma mix scale steps"),
+        _BUMP, "gamma steps"),
     "net.sf.cimg.CImgBlur": (
-        "fixed in #543; " + _SUPPORTEXT, "mix size"),
+        "fixed in #543", "size"),
     "net.sf.cimg.CImgLaplacian": (
-        "fixed in #543; " + _SUPPORTEXT, "mix size"),
+        "fixed in #543", "size"),
     "net.sf.cimg.CImgSharpen": (
-        "fixed in #543; " + _SUPPORTEXT, "mix size"),
+        "fixed in #543", "size"),
     "net.sf.cimg.CImgSoften": (
-        "fixed in #543; " + _SUPPORTEXT, "mix size"),
+        "fixed in #543", "size"),
     "eu.cimg.EdgeDetect": ("fixed in #543", "threshold"),
     "eu.cimg.ErodeBlur": (
-        "fixed in #543; " + _SUPPORTEXT, "blur mix quality"),
-    "net.sf.openfx.Retime": ("fixed in #541", "shutter"),
+        "fixed in #543", "blur quality"),
 }
 
 
@@ -419,14 +377,19 @@ PROBE_CASES = _probe_cases()
 
 # The known render differences outside the slider: plug-in -> (the reason,
 # the "param=value" probes that differ, space-separated).
-_RENDER_RELEASED = ("outside the slider, these values render differently "
-                    "from Nuke in a version released in Natron 2.5.0: "
-                    "changing them is the maintainer's decision")
+_RENDER_NONFINITE = ("Nuke renders inf or NaN here (an overflow, a gamma of "
+                     "0 or below), where ours stays finite: whether to "
+                     "follow it is the maintainer's decision")
+_RENDER_DECISION = ("outside the slider, these values render differently "
+                    "from Nuke, and following it would change saved "
+                    "projects (a new major version): the maintainer's "
+                    "decision")
+_RENDER_COST = ("ours caps the size, which bounds the render time; Nuke "
+                "does not: whether to remove the cap is the maintainer's "
+                "decision")
 _RENDER_UNRELEASED = ("outside the slider, these values render differently "
                       "from Nuke (not released yet): what they should do is "
                       "the maintainer's decision")
-_RENDER_SUPPORTEXT = ("openfx-supportext computes these params (mix, skew): "
-                      "fixed there first, then bumped here")
 KNOWN_RENDERS = {
     "eu.cimg.ErodeBlur": (
         "fixed in #543",
@@ -435,7 +398,7 @@ KNOWN_RENDERS = {
         "fixed in #543",
         "size=-1 size=-1000"),
     "net.sf.cimg.CImgFilterErode": (
-        _RENDER_UNRELEASED,
+        _RENDER_COST,
         "size=-101 size=-2100 size=101 size=2100"),
     "net.sf.cimg.CImgLaplacian": (
         "fixed in #543",
@@ -451,65 +414,40 @@ KNOWN_RENDERS = {
         "depthOfFocus=-1 depthOfFocus=-10 focus=11 maxSize=-1 "
         "maxSize=-989 maxSize=0 maxSize=1090 size=-1"),
     "net.sf.openfx.Card3D": (
-        _RENDER_RELEASED,
-        "axisUniformScale=-1 axisUniformScale=0 "
-        "axisUniformScale=109.9 axisUniformScale=11 lensInFocal=-1 "
-        "lensInFocal=-10 lensInHAperture=-10 lensInHAperture=11"),
+        "a magnification of 5 or more renders up to 0.02 away from Nuke "
+        "(the filter, not the range: the Uniform Scale slider bound of 10 "
+        "differs as much), a difference for the maintainer to decide on",
+        "lensInHAperture=-10 lensInHAperture=11"),
     "net.sf.openfx.ColorCorrectPlugin": (
-        _RENDER_RELEASED,
-        "MasterGamma=-0.8 MasterGamma=-1 MasterGamma=-47.8"),
+        _RENDER_NONFINITE,
+        "MasterContrast=44"),
     "net.sf.openfx.ColorWheel": (
-        _RENDER_RELEASED,
+        _RENDER_NONFINITE,
         "centerSaturation=-10 centerSaturation=11 centerSaturation=2 "
         "centerValue=-1 centerValue=-10 centerValue=11 "
-        "edgeSaturation=-10 edgeSaturation=11 edgeSaturation=2 "
-        "edgeValue=-1 edgeValue=-10 edgeValue=11"),
-    "net.sf.openfx.CopyRectanglePlugin": (
-        _RENDER_SUPPORTEXT + "; " + _RENDER_RELEASED,
-        "mix=-1 mix=-10 mix=11 mix=2 softness=-1 softness=-1000"),
-    "net.sf.openfx.CropPlugin": (
-        _RENDER_RELEASED,
-        "softness=1100"),
+        "edgeSaturation=11 edgeSaturation=2 edgeValue=-1 edgeValue=-10"),
     "net.sf.openfx.GodRays": (
         _BUMP,
-        "fromColor=11 scale=-1 toColor=11 toColor=2"),
+        "fromColor=11 scale=-1 toColor=11"),
     "net.sf.openfx.GradePlugin": (
-        _RENDER_RELEASED,
+        _RENDER_NONFINITE,
         "gamma=-0.8 gamma=-1 gamma=-47.8 gamma=0"),
     "net.sf.openfx.HSVToolPlugin": (
-        _RENDER_RELEASED,
+        _RENDER_DECISION,
         "hueRangeRolloff=-1 hueRangeRolloff=-1800 hueRangeRolloff=181 "
-        "hueRangeRolloff=1980 hueRotation=-3780 hueRotation=3780 "
-        "saturationAdjustment=21"),
+        "hueRangeRolloff=1980"),
     "net.sf.openfx.IDistort": (
         _BUMP,
         "uvOffset=-10 uvOffset=11 uvScale=-1000 uvScale=1100"),
     "net.sf.openfx.Log2Lin": (
-        _RENDER_RELEASED,
-        "gamma=-1 gamma=-10"),
+        _RENDER_NONFINITE,
+        "white=-10230"),
     "net.sf.openfx.PLogLin": (
-        _RENDER_RELEASED,
-        "linRef=-10 linRef=11 linRef=2"),
+        _RENDER_NONFINITE,
+        "density=-0.1 density=-1 density=0.11 density=1.01 logRef=-10230"),
     "net.sf.openfx.Quantize": (
-        _RENDER_RELEASED,
-        "colors=-1 colors=-2538 colors=0 colors=1"),
-    "net.sf.openfx.Radial": (
-        _RENDER_RELEASED,
-        "softness=11 softness=2"),
-    "net.sf.openfx.Rectangle": (
-        _RENDER_RELEASED,
-        "softness=1100"),
-    "net.sf.openfx.Reformat": (
-        _RENDER_RELEASED,
-        "reformatScale=-0.9 reformatScale=-1 reformatScale=-98.9 "
-        "reformatScale=0 reformatScale=109 reformatScale=11"),
-    "net.sf.openfx.TransformMaskedPlugin": (
-        _RENDER_SUPPORTEXT,
-        "mix=11 mix=2 skewX=-2 skewX=-21 skewX=2 skewX=21 skewY=-2 "
-        "skewY=-21 skewY=2 skewY=21"),
-    "net.sf.openfx.anaglyphPlugin": (
-        _RENDER_RELEASED,
-        "amtcolor=-10"),
+        _RENDER_NONFINITE,
+        "colors=1"),
 }
 
 
@@ -521,6 +459,24 @@ UNPROBED = {
         "size=100": "a median of radius 100 takes Nuke more than 20 minutes",
         **{_k: "Nuke 17.1 crashes on a negative median size"
            for _k in ("size=-1", "size=-89")}},
+    "net.sf.openfx.Reformat": {
+        _k: "Nuke renders a black image for a scale above 10 (a Nuke defect)"
+        for _k in ("reformatScale=11", "reformatScale=109")},
+}
+
+# The probes where Nuke's render is a defect: plug-in -> {"param=value":
+# (the value whose Nuke render ours is compared with instead, the reason)}.
+REFERENCE_DEFECTS = {
+    "net.sf.openfx.HSVToolPlugin": {
+        "hueRotation=3780": (180., "a rotation of 21 half turns is a half "
+                             "turn, but Nuke renders some pixels black"),
+        "hueRotation=-3780": (-180., "a rotation of 21 half turns is a half "
+                              "turn, but Nuke renders some pixels black"),
+    },
+    "net.sf.openfx.CopyRectanglePlugin": {
+        _k: (0., "Nuke also copies the row below the rectangle for any "
+             "negative softness: it is used as 0")
+        for _k in ("softness=-1", "softness=-1000")},
 }
 
 
@@ -555,10 +511,18 @@ def _key(param, value):
 
 
 def _same_render(case, a, b):
-    """Two probe renders are the same (errors only equal errors)."""
+    """Two probe renders are the same (errors only equal errors).
+
+    The case's tolerance is relative for the values larger than 1 in
+    magnitude, in every channel: outside the slider, the values can be
+    large (e.g. 36855 for a PLogLin Lin Reference of 11), and the float
+    precision of both renders is relative (about 1e-7, a few times more
+    after a pow or a log), much less than the tolerance (1e-3 for most
+    cases).
+    """
     if isinstance(a, str) or isinstance(b, str):
         return isinstance(a, str) and isinstance(b, str)
-    return harness.compare(case, a, b)[0] <= case["tolerance"]
+    return harness.compare(dict(case, relative="rgba"), a, b)[0] <= case["tolerance"]
 
 
 def classify(case, renders, param, value, lo, hi):
@@ -604,12 +568,20 @@ def render_findings(plugin, params, knobs, nuke_probes, ofx_probe):
     """
     case = PROBE_CASES[plugin]
     plan = probe_plan(plugin, params, knobs)
+    defects = REFERENCE_DEFECTS.get(plugin, {})
     nuke_list = []
     for param, knob, values in plan:
-        for value in [None, knob["min"], knob["max"]] + values:
-            nuke_list.append((_key(param["name"], value), knob["name"],
-                              value))
+        substitutes = [defects[_key(param["name"], v)][0] for v in values
+                       if _key(param["name"], v) in defects]
+        for value in [None, knob["min"], knob["max"]] + values + substitutes:
+            item = (_key(param["name"], value), knob["name"], value)
+            if item not in nuke_list:
+                nuke_list.append(item)
     nuke_renders = nuke_probes(case, nuke_list) if nuke_list else {}
+    for key, (value, _) in defects.items():
+        # Nuke's render at the substitute value stands for its defect
+        if key in nuke_renders:
+            nuke_renders[key] = nuke_renders[_key(key.split("=")[0], value)]
     rows, skipped = [], []
     for param, knob, values in plan:
         name, lo, hi = param["name"], knob["min"], knob["max"]

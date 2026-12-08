@@ -90,12 +90,14 @@ KNOWN = {
         ("Card3D skew x 20, rotate z 30", twin(8, 0.0038))],
 }
 
-# Parameter order (test_param_order.py).
+# Parameter order (test_param_order.py): the knobs of the node's transform
+# are those of the card (the Axis group is the transform of the axis
+# input), as in the cases.
 PARAM_NAMES = dict(
-    {"axisXformOrder": "xform_order", "axisRotOrder": "rot_order",
-     "axisTranslate": "translate", "axisRotate": "rotate",
-     "axisScaling": "scaling", "axisUniformScale": "uniform_scale",
-     "axisSkew": "skew", "axisPivot": "pivot_translate",
-     "axisUseMatrix": "useMatrix"},
-    **{"axisMatrix%d%d" % (_i, _j): "matrix"
+    {"cardXformOrder": "xform_order", "cardRotOrder": "rot_order",
+     "cardTranslate": "translate", "cardRotate": "rotate",
+     "cardScaling": "scaling", "cardUniformScale": "uniform_scale",
+     "cardSkew": "skew", "cardPivot": "pivot_translate",
+     "cardUseMatrix": "useMatrix"},
+    **{"cardMatrix%d%d" % (_i, _j): "matrix"
        for _i in range(1, 5) for _j in range(1, 5)})
