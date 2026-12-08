@@ -92,7 +92,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamMethodLabel "Method"
 #define kParamMethodHint "How the vectors are used."
 #define kParamMethodOptionGather "Gather", "Each pixel is the mean of the Source along its own vector.", "gather"
-#define kParamMethodOptionScatter "Scatter", "Each pixel of the Source is spread along its own vector.", "scatter"
+#define kParamMethodOptionScatter "Scatter", "Each pixel of the Source is spread along its own vector. Within the " \
+    "format, the pixels on the left and right edges of the Source do not move horizontally, and those on the bottom " \
+    "and top edges do not move vertically.", "scatter"
 enum MethodEnum
 {
     eMethodGather = 0,
@@ -372,6 +374,7 @@ protected:
     OfxRectI _srcRod; // the region of definition of the Source, in pixels (the image may be a part of it)
     OfxRectI _mirror; // the Source and the format: Gather mirrors the picture beyond
     OfxRectI _dstRod; // the region of definition of the output, in pixels: Lock Border locks its border
+    OfxRectI _scatterArea; // Scatter: the Source within the format; the pixels on its edges do not move across them
     int _reachDown, _reachUp; // Scatter: the segments of the Source go from y + _reachDown to y + _reachUp at most
     // Scatter with an Alpha channel: for each pixel of the Source image (row by row), the vector it moves along
     // and what it brings (kSplat*)
@@ -394,6 +397,7 @@ public:
         _srcRod.x1 = _srcRod.y1 = _srcRod.x2 = _srcRod.y2 = 0;
         _mirror = _srcRod;
         _dstRod = _srcRod;
+        _scatterArea = _srcRod;
         _alpha.constant = 1.;
         std::fill(_process, _process + 4, true);
     }
@@ -431,11 +435,13 @@ public:
 
     void setRoDs(const OfxRectI& srcRod,
                  const OfxRectI& mirror,
-                 const OfxRectI& dstRod)
+                 const OfxRectI& dstRod,
+                 const OfxRectI& scatterArea)
     {
         _srcRod = srcRod;
         _mirror = mirror;
         _dstRod = dstRod;
+        _scatterArea = scatterArea;
     }
 
 protected:
@@ -448,7 +454,7 @@ protected:
         if (!_s.scatter || !_srcImg) {
             return;
         }
-        const OfxRectI& b = _srcImg->getBounds();
+        const OfxRectI b = scatterBounds();
         if (_alpha.img) {
             prepareSplats(b);
         }
@@ -468,6 +474,17 @@ protected:
         // one pixel more: the other axis is shared between two pixels
         _reachDown = (int)std::floor( (std::max)(lo, (double)-_s.reach) ) - 2;
         _reachUp = (int)std::ceil( (std::min)(hi, (double)_s.reach) ) + 2;
+    }
+
+    // Scatter: the pixels of the Source image that splat, those within the format
+    OfxRectI scatterBounds() const
+    {
+        OfxRectI b = {0, 0, 0, 0};
+        if ( !_srcImg || !Coords::rectIntersection(_srcImg->getBounds(), _scatterArea, &b) ) {
+            b.x1 = b.y1 = b.x2 = b.y2 = 0;
+        }
+
+        return b;
     }
 
     enum
@@ -563,7 +580,8 @@ protected:
     }
 
     // Scatter: the vector the pixel (x, y) of the Source image (bounds b) moves along; false if it splats
-    // nothing
+    // nothing. On the left and right edges of the Source within the format, the pixels do not move along x; on
+    // the bottom and top edges, along y.
     bool splatVector(const OfxRectI& b,
                      int x,
                      int y,
@@ -578,6 +596,12 @@ protected:
             *u = _splatU[i];
             *v = _splatV[i];
             splats = _splatKind[i] != kSplatNothing;
+        }
+        if ( (x == _scatterArea.x1) || (x == _scatterArea.x2 - 1) ) {
+            *u = 0.;
+        }
+        if ( (y == _scatterArea.y1) || (y == _scatterArea.y2 - 1) ) {
+            *v = 0.;
         }
 
         return splats;
@@ -651,7 +675,7 @@ private:
             return;
         }
         if (_s.scatter) {
-            scatter(procWindow, bounds);
+            scatter( procWindow, scatterBounds() );
         } else {
             gather(procWindow);
         }
@@ -1056,6 +1080,7 @@ VectorBlurPlugin::setupAndProcess(VectorBlurProcessorBase &processor,
     OfxRectI srcRodPixel = {0, 0, 0, 0};
     OfxRectI mirror = srcRodPixel; // the Source and its format
     OfxRectI dstRodPixel = srcRodPixel;
+    OfxRectI scatterArea = srcRodPixel; // the Source within the format
     if ( src.get() ) {
         const OfxRectD srcRod = _srcClip->getRegionOfDefinition(time);
         Coords::toPixelEnclosing(srcRod, args.renderScale, par, &srcRodPixel);
@@ -1065,12 +1090,15 @@ VectorBlurPlugin::setupAndProcess(VectorBlurProcessorBase &processor,
         OfxRectI formatPixel;
         Coords::toPixelNearest(Coords::clipFormatCanonical(_srcClip, *this), args.renderScale, par, &formatPixel);
         Coords::rectBoundingBox(srcRodPixel, formatPixel, &mirror);
+        if ( !Coords::rectIntersection(srcRodPixel, formatPixel, &scatterArea) ) {
+            scatterArea.x1 = scatterArea.y1 = scatterArea.x2 = scatterArea.y2 = 0;
+        }
         OfxRectD dstRod;
         if ( getRoD(time, &dstRod) ) {
             Coords::toPixelEnclosing(dstRod, args.renderScale, par, &dstRodPixel);
         }
     }
-    processor.setRoDs(srcRodPixel, mirror, dstRodPixel);
+    processor.setRoDs(srcRodPixel, mirror, dstRodPixel, scatterArea);
     processor.setProcess( _processR->getValueAtTime(time), _processG->getValueAtTime(time),
                           _processB->getValueAtTime(time), _processA->getValueAtTime(time) );
     processor.setValues( channels[0], channels[1], channels[2], s, _mix->getValueAtTime(time) );

@@ -834,6 +834,8 @@ for _name, _alpha in (
         "py": (lambda sparse: lambda x, y: _vb_rand(x, y, sparse))(
             _name == "vb_sparse"),
     }
+# "vb_rand" defined in 4,4-28,28 only (a Source inside the format)
+IMAGES["vb_rand_box"] = dict(IMAGES["vb_rand"], box=(4, 4, 28, 28))
 # An element on the left of the image (Mirror).
 IMAGES["element"] = dict(IMAGES["ramp"], box=(2, 4, 12, 20))
 # The ramp without alpha (an RGB Source, general context in OFX).
@@ -4150,7 +4152,8 @@ CASES += [
          nuke_post=_vb_forward("uvblock_premult"), **_VB_PREMULT),
     # method forward with an alpha: a pixel moves along the vector of the
     # most opaque pixel it reaches through more opaque neighbours, and an
-    # alpha of 0 brings only its weight (compared away from the edges)
+    # alpha of 0 brings only its weight; within the format, the pixels on
+    # the edges of the Source do not move across them
     case("VectorBlur uv = forward, alpha, method forward",
          ("VectorBlur", {"alpha": "rgba.alpha", "method": "forward"}),
          (VECTORBLUR, {"alpha": 3, "method": "Scatter"}),
@@ -4161,10 +4164,26 @@ CASES += [
          (VECTORBLUR, {"alpha": 3, "method": "Scatter"}),
          nuke_post=_vb_forward(_image),
          **dict(_VB_PREMULT, nuke_inputs=[_image],
-                clips={"Source": _image, "UV": _image},
-                region=(4, 4, WIDTH - 4, HEIGHT - 4)))
+                clips={"Source": _image, "UV": _image}))
     for _image in ["vb_row%d" % _n for _n in range(len(_VB_ROWS))] + [
-        "vb_rand", "vb_sparse"]
+        "vb_rand", "vb_sparse", "vb_rand_box"]
+] + [
+    # nor without an alpha
+    case("VectorBlur constant 3 1, method forward",
+         ("VectorBlur", {"uv": "none", "constant": [3, 1],
+                         "method": "forward"}),
+         (VECTORBLUR, {"uvConstant": [3, 1], "method": "Scatter"}),
+         input="hash"),
+    # VectorBlur2 too, except on the three bottom rows, where it weighs
+    # some segments differently from VectorBlur (the plug-in follows
+    # VectorBlur)
+    case("VectorBlur2 uv = forward, vb_rand",
+         ("VectorBlur2", {"scale": 1, "blur_type": "uniform"}),
+         (VECTORBLUR, {"method": "Scatter"}),
+         nuke_post=_vb_forward("vb_rand"),
+         **dict(_VB_BLOCK, nuke_inputs=["vb_rand"],
+                clips={"Source": "vb_rand", "UV": "vb_rand"},
+                region=(0, 3, WIDTH, HEIGHT))),
 ] + [
     # alphas on both sides of 0.01 and of 1 (the vectors divided by an alpha
     # near 0.01 differ by up to 5e-4 in single and double precision)
