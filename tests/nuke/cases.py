@@ -4257,6 +4257,13 @@ CASES += [
          nuke_post=_vb_forward("vb_rand"), **_VB_RAND_INSIDE),
     # (a shutter offset beyond -1 and 0 is not compared: there the reference
     # leaves out some short segments, which is not decoded yet)
+    # a negative grow_bbox shrinks the region of definition
+    case("VectorBlur2 grow_bbox -3, RoD",
+         ("VectorBlur2", {"scale": 1, "grow_bbox": -3}),
+         (VECTORBLUR, {"motionAmount": [1, 1], "growBbox": [-3, -3]}),
+         **dict(_VB_ROD, input=None, nuke_inputs=["uvblock"],
+                clips={"Source": "uvblock", "UV": "uvblock"},
+                nuke_post=_vb_forward("uvblock"))),
 ]
 
 CASES += _vb_legacy([

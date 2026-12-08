@@ -154,7 +154,7 @@ enum BlurTypeEnum
 #define kParamGrowRoDHint "The region of definition also grows by this, in square pixels, on each side (left and " \
     "right, bottom and top): set it when the vectors of the UV input move pixels out of the Source. A side of the " \
     "Source that is at or inside the format does not grow beyond the format. Without a UV input and with UV " \
-    "Offset at zero, the Source is unchanged and nothing grows."
+    "Offset at zero, the Source is unchanged and nothing grows. A negative value shrinks it."
 
 #define kParamNormalize "normalize"
 #define kParamNormalizeLabel "Normalize"
@@ -1240,7 +1240,8 @@ growPixels(double v)
 }
 
 // One axis of the region of definition: the side a of the Source (pixels) moves by shift, and outwards by
-// grow (>= 0), but never inwards; a side at or inside the format side f stays within the format.
+// grow, but never inwards; a side at or inside the format side f stays within the format. A negative grow
+// moves the side inwards by -grow (and shift does not apply).
 // side is -1 for x1 or y1, +1 for x2 or y2.
 static int
 growSide(int a,
@@ -1251,6 +1252,9 @@ growSide(int a,
 {
     if ( (a <= kOfxFlagInfiniteMin) || (kOfxFlagInfiniteMax <= a) ) {
         return a;
+    }
+    if (grow < 0) {
+        return a + side * grow;
     }
     if (side < 0) {
         const int b = (std::min)(a, a + shift - grow);
@@ -1345,8 +1349,8 @@ VectorBlurPlugin::getRoD(double time,
     const double cy = covers ? 0. : constant.y * scale.y;
     const int shiftX = growPixels( std::nearbyint( (offset + 0.5) * cx ) );
     const int shiftY = growPixels( std::nearbyint( (offset + 0.5) * cy ) );
-    const int growX = (std::max)( 0, growPixels( std::ceil(0.5 * std::abs(cx) + grow.x / par) ) );
-    const int growY = (std::max)( 0, growPixels( std::ceil(0.5 * std::abs(cy) + grow.y) ) );
+    const int growX = growPixels( std::ceil(0.5 * std::abs(cx) + grow.x / par) );
+    const int growY = growPixels( std::ceil(0.5 * std::abs(cy) + grow.y) );
     OfxRectI dst;
     dst.x1 = growSide(src.x1, format.x1, -1, shiftX, growX);
     dst.x2 = growSide(src.x2, format.x2, +1, shiftX, growX);
