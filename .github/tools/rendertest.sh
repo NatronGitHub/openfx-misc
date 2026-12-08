@@ -2355,6 +2355,10 @@ tests=(
     # so a is slot 37 and sin(a) slot 38: vector38. T and K must stay small integers (render time 0,
     # scale 1), or they take constant slots and the case no longer reaches the bug
     "CImgExpression same() result slot|net.sf.cimg.CImgExpression|filter|float|mean=1.841471,1.841471,1.841471,1.841471+tol=0.0001||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=a=1;sin(a)+same(vector38(a),vector38(a))"
+    # CImg 4.1.1 (https://github.com/GreycLab/CImg/issues/513): in a string literal, \x not followed
+    # by a hex digit gives x (120/255); CImg 4.1.0 gave the next character twice, the first one
+    # lowercased ('\xG' was "gG": 103/255)
+    "CImgExpression string \\x without hex digits|net.sf.cimg.CImgExpression|filter|float|mean=0.470588,0.470588,0.470588,0.470588+tol=0.0001||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=s='\\xG';s[0]/255"
     # symmetric_eigen() on the rank-deficient structure tensors of flat images and ramps
     # (GreycLab/gmic#221: NaN eigenvectors when the compiler contracts to FMAs): no NaN
     # output pixels (the float outputs are checked for NaN)
