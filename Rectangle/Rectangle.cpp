@@ -1523,7 +1523,7 @@ RectanglePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &d
         param->setHint(kParamSoftnessHint);
         param->setDefault(0.);
         param->setIncrement(0.01);
-        param->setRange(0., DBL_MAX);
+        param->setRange(-DBL_MAX, DBL_MAX);
         param->setDisplayRange(0., 100.);
         param->setDigits(2);
         if (page) {

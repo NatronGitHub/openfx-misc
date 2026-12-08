@@ -144,7 +144,7 @@ public:
         _edgeSaturation = edgeSaturation;
         _centerValue = centerValue;
         _edgeValue = edgeValue;
-        _gamma = gamma;
+        _gamma = (std::min)(gamma, 1.); // a gamma above 1 renders as 1 (the hard range is unbounded)
         _rotate = rotate - 360 * std::floor(rotate / 360.); // bring rotate between 0 and 360
         _center = center;
         _radius = radius;
@@ -599,7 +599,7 @@ ColorWheelPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamCenterSaturationLabel);
         param->setHint(kParamCenterSaturationHint);
         param->setDefault(kParamCenterSaturationDefault);
-        param->setRange(0., 1.);
+        param->setRange(-DBL_MAX, DBL_MAX);
         param->setDisplayRange(0., 1.);
         if (page) {
             page->addChild(*param);
@@ -610,7 +610,7 @@ ColorWheelPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamEdgeSaturationLabel);
         param->setHint(kParamEdgeSaturationHint);
         param->setDefault(kParamEdgeSaturationDefault);
-        param->setRange(0., 1.);
+        param->setRange(-DBL_MAX, DBL_MAX);
         param->setDisplayRange(0., 1.);
         if (page) {
             page->addChild(*param);
@@ -621,7 +621,7 @@ ColorWheelPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamCenterValueLabel);
         param->setHint(kParamCenterValueHint);
         param->setDefault(kParamCenterValueDefault);
-        param->setRange(0., 1.);
+        param->setRange(-DBL_MAX, DBL_MAX);
         param->setDisplayRange(0., 1.);
         if (page) {
             page->addChild(*param);
@@ -632,7 +632,7 @@ ColorWheelPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamEdgeValueLabel);
         param->setHint(kParamEdgeValueHint);
         param->setDefault(kParamEdgeValueDefault);
-        param->setRange(0., 1.);
+        param->setRange(-DBL_MAX, DBL_MAX);
         param->setDisplayRange(0., 1.);
         if (page) {
             page->addChild(*param);
@@ -643,7 +643,7 @@ ColorWheelPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamGammaLabel);
         param->setHint(kParamGammaHint);
         param->setDefault(kParamGammaDefault);
-        param->setRange(0., 1.);
+        param->setRange(-DBL_MAX, DBL_MAX);
         param->setDisplayRange(0., 1.);
         if (page) {
             page->addChild(*param);

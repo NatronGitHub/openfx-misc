@@ -1138,7 +1138,7 @@ RadialPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc
         param->setHint(kParamSoftnessHint);
         param->setDefault(1.);
         param->setIncrement(0.01);
-        param->setRange(0., 1.);
+        param->setRange(-DBL_MAX, DBL_MAX);
         param->setDisplayRange(0., 1.);
         param->setDigits(2);
         param->setLayoutHint(eLayoutHintNoNewLine, 1);
