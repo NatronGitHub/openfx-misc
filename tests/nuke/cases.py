@@ -4174,6 +4174,14 @@ CASES += [
     for _image in ["vb_row%d" % _n for _n in range(len(_VB_ROWS))] + [
         "vb_rand", "vb_sparse", "vb_rand_box"]
 ] + [
+    # at Scale 0 nothing moves, but the pixels of alpha 0 are still dropped
+    case("VectorBlur uv = forward, alpha, method forward, scale 0, vb_rand",
+         ("VectorBlur", {"alpha": "rgba.alpha", "method": "forward",
+                         "scale": [0, 0]}),
+         (VECTORBLUR, {"alpha": 3, "method": "Scatter", "uvScale": [0, 0]}),
+         nuke_post=_vb_forward("vb_rand"),
+         **dict(_VB_PREMULT, nuke_inputs=["vb_rand"],
+                clips={"Source": "vb_rand", "UV": "vb_rand"})),
     # nor without an alpha
     case("VectorBlur constant 3 1, method forward",
          ("VectorBlur", {"uv": "none", "constant": [3, 1],

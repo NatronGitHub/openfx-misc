@@ -145,12 +145,14 @@ enum BlurTypeEnum
     "0.01 and 1, the vectors (plus Add) are divided by it; at 0.01 or below, the pixel does not move; at 1 or " \
     "above, the vectors are used as they are, as with the default, the constant 1. With Scatter, there is no " \
     "0.01 threshold, and a pixel moves along the vector of the more opaque pixels next to it; a pixel of alpha 0 " \
-    "brings no colour, only its weight. Not used without a UV input."
+    "brings no colour, only its weight, and nothing if no pixel next to it has an alpha above 0 (so the constant 0 " \
+    "gives black). Not used without a UV input."
 
 #define kParamNormalize "normalize"
 #define kParamNormalizeLabel "Normalize"
-#define kParamNormalizeHint "Scatter: divide each pixel by the weights it received. If unchecked, a pixel that " \
-    "receives little gets darker, and one that receives a lot gets brighter."
+#define kParamNormalizeHint "Scatter: divide each pixel by the weights it received, but by at least 1 where pixels " \
+    "of alpha 0 of the Alpha channel splat. If unchecked, a pixel that receives little gets darker, and one that " \
+    "receives a lot gets brighter."
 
 #define kParamBlackOutside "blackOutside"
 #define kParamBlackOutsideLabel "Black Outside"
@@ -462,7 +464,7 @@ protected:
             return;
         }
         const OfxRectI b = scatterBounds();
-        if (_alpha.img) {
+        if ( _alpha.img || (_alpha.constant != 1.) ) {
             prepareSplats(b);
         }
         const double t0 = _s.start();
@@ -925,6 +927,8 @@ private:
     /* Override the render */
     virtual void render(const RenderArguments &args) OVERRIDE FINAL;
     virtual bool isIdentity(const IsIdentityArguments &args, Clip * &identityClip, double &identityTime, int& view, std::string& plane) OVERRIDE FINAL;
+
+    bool alphaIsOne(double time);
     virtual void getRegionsOfInterest(const RegionsOfInterestArguments &args, RegionOfInterestSetter &rois) OVERRIDE FINAL;
     virtual bool getRegionOfDefinition(const RegionOfDefinitionArguments &args, OfxRectD &rod) OVERRIDE FINAL;
     virtual void getClipPreferences(ClipPreferencesSetter &clipPreferences) OVERRIDE FINAL;
@@ -1204,6 +1208,21 @@ VectorBlurPlugin::render(const RenderArguments &args)
     }
 }
 
+// with a UV input, is the Alpha choice the constant 1?
+bool
+VectorBlurPlugin::alphaIsOne(double time)
+{
+    if (gIsMultiPlaneV2) {
+        Clip* clip = 0;
+        MultiPlane::ImagePlaneDesc plane;
+        int index = -1;
+
+        return getPlaneNeeded(_alpha->getName(), &clip, &plane, &index) == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedConstant1;
+    }
+
+    return _alpha->getValueAtTime(time) == 5;
+}
+
 bool
 VectorBlurPlugin::isIdentity(const IsIdentityArguments &args,
                              Clip * &identityClip,
@@ -1224,7 +1243,9 @@ VectorBlurPlugin::isIdentity(const IsIdentityArguments &args,
     const OfxPointD scale = _scale->getValueAtTime(time);
     const OfxPointD constant = _constant->getValueAtTime(time);
     const bool uvConnected = _uvClip && _uvClip->isConnected();
-    if ( ( (scale.x == 0.) && (scale.y == 0.) ) || ( !uvConnected && (constant.x == 0.) && (constant.y == 0.) ) ) {
+    // (Scatter with an Alpha channel other than the constant 1 drops the pixels of alpha 0, even when they do not move)
+    const bool dropsPixels = uvConnected && ( (MethodEnum)_method->getValueAtTime(time) == eMethodScatter ) && !alphaIsOne(time);
+    if ( ( (scale.x == 0.) && (scale.y == 0.) && !dropsPixels ) || ( !uvConnected && (constant.x == 0.) && (constant.y == 0.) ) ) {
         OfxRectD rod = {0., 0., 0., 0.};
         const OfxRectD srcRod = ( _srcClip && _srcClip->isConnected() ) ? _srcClip->getRegionOfDefinition(time) : rod;
         if ( !getRoD(time, &rod) || ( (rod.x1 == srcRod.x1) && (rod.y1 == srcRod.y1) && (rod.x2 == srcRod.x2) &&

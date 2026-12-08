@@ -2335,6 +2335,8 @@ tests=(
     "VectorBlur Scatter mix 0.5 beyond the format|net.sf.openfx.VectorBlur|general|float|bounds=-20,-10,740,590||-i Source=rod:-21.333333333333332,-10,789.3333333333334,590 -i UV=none -i Mask=none uvConstant=3,1 growBbox=2.4,2.4 method=Scatter mix=0.5 --frames 0 --window -30,-20,760,610"
     # Scatter, a Source entirely beyond the right and the top of the format: the pixel of the format next to it
     "VectorBlur Scatter outside the format|net.sf.openfx.VectorBlur|general|float|bounds=719,575,720,576||-i Source=rod:853.3333333333334,600,960,700 -i UV=none -i Mask=none uvConstant=3,1 method=Scatter --frames 0 --window 700,560,1000,720"
+    # Scatter with the constant 0 as Alpha: every pixel has alpha 0 and reaches none above 0, so nothing splats
+    "VectorBlur Scatter Alpha constant 0|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0,0,0,0||-i Source=solid:1,1,1,1 -i UV=solid:1,0,0,1 -i Mask=none alpha=4 method=Scatter --frames 0 --window 100,100,101,101"
     "VectorBlur Gather tile|net.sf.openfx.VectorBlur|general|float|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none uvScale=40,20 --frames 0 --window 100,100,300,250"
     "VectorBlur Scatter tile|net.sf.openfx.VectorBlur|general|float|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none uvScale=40,20 method=Scatter --frames 0 --window 100,100,300,250"
     # FrameBlend Min/Max where no frame is used (FgM > 0 everywhere): 0 (it was +-infinity)
