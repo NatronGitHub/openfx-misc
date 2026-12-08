@@ -1903,6 +1903,21 @@ tests=(
     "LayerRename|net.sf.openfx.LayerRename|filter|*|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 find=scene. renameColor=1"
     # B (the default input) disconnected: A gives the depth of the images
     "Shuffle B none|net.sf.openfx.ShufflePlugin|general|*|mean=0.3,0.2,0.1,0.4||-i A=solid:0.1,0.2,0.3,0.4 -i B=none outputR=2 outputG=1 outputB=0 outputA=3"
+    # The bounding box (canonical 96 is pixel 90 at PAR 16/15): in version 4 it has B when B is connected, even
+    # if every channel is read from A (0 to 3: A.r to A.a) or only constants (5: 1), also in the filter
+    # context; B disconnected: A's (an identity on A). Versions 2 and 3 keep the box of the inputs that are
+    # read: by default, version 2 reads A, and version 3 reads B, which it swaps with A on hosts without the
+    # multiplane suites, so both are an identity on A; reading only A's channels in another order (not an
+    # identity) gives A's box, without B.
+    "Shuffle bbox, all from A|net.sf.openfx.ShufflePlugin|general|*|notidentity+bounds=0,0,270,288||-i A=rod:0,0,96,96 -i B=rod:192,192,288,288 outputR=0 outputG=1 outputB=2 outputA=3 --frames 0"
+    "Shuffle bbox, all from A, B none|net.sf.openfx.ShufflePlugin|general|*|identity+bounds=0,0,90,96||-i A=rod:0,0,96,96 -i B=none outputR=0 outputG=1 outputB=2 outputA=3 --frames 0"
+    "Shuffle bbox, constant outputs|net.sf.openfx.ShufflePlugin|general|*|notidentity+bounds=180,192,270,288||-i A=rod:0,0,96,96 -i B=rod:192,192,288,288 outputR=5 outputG=5 outputB=5 outputA=5 --frames 0"
+    "Shuffle filter bbox, constant outputs|net.sf.openfx.ShufflePlugin|filter|*|notidentity+bounds=180,192,270,288||-i Source=rod:192,192,288,288 outputR=5 outputG=5 outputB=5 outputA=5 --frames 0"
+    "Shuffle 2 bbox, all from A|net.sf.openfx.ShufflePlugin|general|*|identity+bounds=0,0,90,96||-m 2 -i A=rod:0,0,96,96 -i B=rod:192,192,288,288 --frames 0"
+    "Shuffle 3 bbox, all from A|net.sf.openfx.ShufflePlugin|general|*|identity+bounds=0,0,90,96||-m 3 -i A=rod:0,0,96,96 -i B=rod:192,192,288,288 --frames 0"
+    "Shuffle 2 bbox, A swizzled|net.sf.openfx.ShufflePlugin|general|*|notidentity+bounds=0,0,90,96||-m 2 -i A=rod:0,0,96,96 -i B=rod:192,192,288,288 outputR=1 outputG=0 outputB=2 outputA=3 --frames 0"
+    "Shuffle 3 bbox, A swizzled|net.sf.openfx.ShufflePlugin|general|*|notidentity+bounds=0,0,90,96||-m 3 -i A=rod:0,0,96,96 -i B=rod:192,192,288,288 outputR=1 outputG=0 outputB=2 outputA=3 --frames 0"
+    "Shuffle multiplane bbox, all from A|net.sf.openfx.ShufflePlugin|general|float|notidentity+bounds=0,0,270,288||--multiplane -i A=rod:0,0,96,96 -i B=rod:192,192,288,288 -s outputR=A.Color.R -s outputG=A.Color.G -s outputB=A.Color.B -s outputA=A.Color.A --frames 0"
     # Shuffle 3 swaps A and B on hosts without the multiplane suites: kept, so
     # that version 3 projects render the same
     "Shuffle 3 A and B|net.sf.openfx.ShufflePlugin|general|*|mean=0.7,0.2,0.5,0.4||-m 3 -i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8 outputR=2 outputG=7 outputB=0 outputA=9"
