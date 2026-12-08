@@ -80,7 +80,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              where the Input frame parameter (lookup) gives the input frame shown at each time (a curve of frames
 //              against time, as the reference's TimeWarp lookup), and Shutter the length of the source interval in
 //              input frames; that frame is read as it is, also outside the input frame range (Before and After are
-//              not used), and an unknown Timing value is Speed (#541, #567).
+//              not used), and an unknown Timing value is Speed (#541, #567). Shutter may be negative: the interval
+//              then goes back from the output time (or the Input frame), as the reference's Retime shutter and
+//              TimeWarp length (#541).
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
@@ -112,7 +114,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamFilterOptionNearest "Nearest", "Pick the input frame at the middle of the source interval of the output frame (see Box and Shutter): at speed 1, the input frame at the same time; at speed 2, output frame 2 shows input frame 5 (the interval is 4 to 6, and input frame n covers the times n to n+1).", "nearest"
 #define kParamFilterOptionNearestV1 "Nearest", "Pick input image with nearest integer time. Half frames are rounded up (e.g. 1.5 gives frame 2).", "nearest"
 #define kParamFilterOptionLinear "Linear", "Blend the two nearest images with linear interpolation.", "linear"
-#define kParamFilterOptionBox "Box", "Average the input frames covered by the output frame (from the output time to Shutter frames after it, mapped to the input time), each weighted by the part of it that is covered (input frame n covers the times from n to n+1). At speed 1, this is the input frame; faster speeds blend several frames (motion blur, e.g. at speed 2 output frame 2 averages input frames 4 and 5), at most " STRINGISE(kBoxMaxFrames) " frames plus a partial frame at each end; slower speeds show each input frame on several output frames. At the ends of the input frame range, the frames outside it are read according to Before/After, so the first and last frames fade (to black, or to what the input gives there) unless Before/After is Hold. In the Retimer context, where the host only gives the source time of the current frame, Box (and Nearest) read the frame at that time (rounded down).", "box"
+#define kParamFilterOptionBox "Box", "Average the input frames covered by the output frame (from the output time to Shutter frames after it, or before it when Shutter is negative, mapped to the input time), each weighted by the part of it that is covered (input frame n covers the times from n to n+1). At speed 1, this is the input frame; faster speeds blend several frames (motion blur, e.g. at speed 2 output frame 2 averages input frames 4 and 5; beyond " STRINGISE(kBoxMaxFrames) " input frames, only the middle part of the interval is averaged); slower speeds show each input frame on several output frames. At the ends of the input frame range, the frames outside it are read according to Before/After, so the first and last frames fade (to black, or to what the input gives there) unless Before/After is Hold. In the Retimer context, where the host only gives the source time of the current frame, Box (and Nearest) read the frame at that time (rounded down).", "box"
 
 // version 2: source frame n covers the times n to n+1 (Box, Nearest, Shutter, Reverse input), the time
 // domain follows the speed, and the defaults are Box and Hold (see the History)
@@ -126,10 +128,11 @@ enum FilterEnum
     eFilterBox,
 };
 
-// the maximum length, in frames (or fields), of the source interval averaged by the Box filter: beyond
-// that, the part around its middle is used. It covers up to kBoxMaxFrames + 1 samples, the first and last
-// ones partially.
-#define kBoxMaxFrames 64
+// a cost bound on the source interval averaged by the Box filter, whose length is |Speed x Shutter| frames (or
+// fields), or |Shutter| with Timing: Input frame: beyond kBoxMaxFrames source frames, only the part around
+// its middle is averaged (unlike the reference, which has no bound). It covers up to kBoxMaxFrames + 1
+// samples, the first and last ones partially.
+#define kBoxMaxFrames 100000
 
 #define kParamFilterDefault eFilterBox // version 2
 #define kParamFilterDefaultV1 eFilterLinear
@@ -137,7 +140,7 @@ enum FilterEnum
 // version 2 only (version 1: 1)
 #define kParamShutter "shutter"
 #define kParamShutterLabel "Shutter"
-#define kParamShutterHint "Length of the source interval of an output frame, in output frames, for the Box and Nearest filters: it goes from the output time to Shutter frames after it, mapped to the input time. Box averages the input frames in it, and Nearest takes the input frame at its middle. 1 covers the whole output frame; with 0, Box shows the input frame at the output time. Ignored (and disabled) with the None and Linear filters, and in the Retimer context, where the host gives the source time. With Timing: Input frame, it is in input frames, from the Input frame."
+#define kParamShutterHint "Length of the source interval of an output frame, in output frames, for the Box and Nearest filters: it goes from the output time to Shutter frames after it, mapped to the input time. Box averages the input frames in it, and Nearest takes the input frame at its middle. 1 covers the whole output frame; with 0, Box shows the input frame at the output time; a negative value goes back from the output time (e.g. -1: the output frame before it). Ignored (and disabled) with the None and Linear filters, and in the Retimer context, where the host gives the source time. With Timing: Input frame, it is in input frames, from the Input frame (back from it when negative)."
 #define kParamShutterDefault 1.
 
 // version 2 only
@@ -855,11 +858,11 @@ snapToStep(double t,
 }
 
 // The source interval of the output frame (or field) at the given time: from the output time to shutter
-// frames (or fields) after it, mapped to the source time, in increasing order (Reverse input, a negative
-// speed or a decreasing warp curve map it backwards), its ends snapped to whole steps. Used by the Box and
-// Nearest filters, and by None and Linear (version 2) with a shutter of 1. None in the Retimer context,
-// where the host gives the source time of the current time only, or if a source time is not finite and
-// reasonable.
+// frames (or fields) after it (before it when shutter is negative), mapped to the source time, in
+// increasing order (Reverse input, a negative speed or a decreasing warp curve map it backwards), its ends
+// snapped to whole steps. Used by the Box and Nearest filters, and by None and Linear (version 2) with a
+// shutter of 1. None in the Retimer context, where the host gives the source time of the current time only,
+// or if a source time is not finite and reasonable.
 std::optional<OfxRangeD>
 RetimePlugin::getSourceInterval(double time,
                                 FieldEnum fieldToRender,
@@ -1518,8 +1521,8 @@ RetimePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc
         param->setHint(kParamShutterHint);
         param->setDefault(kParamShutterDefault);
         param->setIncrement(0.1);
-        param->setRange(0., kBoxMaxFrames);
-        param->setDisplayRange(0., 2.);
+        // no range, as the reference's (negative: back from the output time)
+        param->setDisplayRange(0., 1.);
         param->setAnimates(true);
         if (page) {
             page->addChild(*param);

@@ -3647,6 +3647,35 @@ CASES += [
                      "speed": .5, "shutter": 2.}),
          (ofx_id("Retime"), {"speed": .5, "shutter": 2.}),
          frames=[2, 3, 4, 9], **TIME),
+    # A negative shutter: the interval goes back from the output time (at
+    # frame 0, before the input range: Before, Hold on both sides).
+    case("Retime speed 2, shutter -1",
+         ("Retime", {"input.first": 0, "input.last": 25, "output.first": 0,
+                     "speed": 2., "shutter": -1.}),
+         (ofx_id("Retime"), {"speed": 2., "shutter": -1.}),
+         frames=[0, 2, 3, 5], **TIME),
+    case("Retime speed 1, shutter -1, filter nearest",
+         ("Retime", {"input.first": 0, "input.last": 25, "output.first": 0,
+                     "speed": 1., "shutter": -1., "filter": "nearest"}),
+         (ofx_id("Retime"), {"speed": 1., "shutter": -1., "filter": "Nearest"}),
+         frames=[0, 2, 3, 5], **TIME),
+    # Long shutters: every frame of the interval is averaged (past the last
+    # input frame, Hold).
+    case("Retime speed 1, shutter 100",
+         ("Retime", {"input.first": 0, "input.last": 25, "output.first": 0,
+                     "speed": 1., "shutter": 100.}),
+         (ofx_id("Retime"), {"speed": 1., "shutter": 100.}),
+         frames=[0, 3, 5, 20], **TIME),
+    case("Retime speed 1, shutter 200",
+         ("Retime", {"input.first": 0, "input.last": 25, "output.first": 0,
+                     "speed": 1., "shutter": 200.}),
+         (ofx_id("Retime"), {"speed": 1., "shutter": 200.}),
+         frames=[0, 3, 5, 20], **TIME),
+    case("Retime speed 1, shutter -100",
+         ("Retime", {"input.first": 0, "input.last": 25, "output.first": 0,
+                     "speed": 1., "shutter": -100.}),
+         (ofx_id("Retime"), {"speed": 1., "shutter": -100.}),
+         frames=[0, 3, 5, 20], **TIME),
     # Timing: Input frame: the Input frame parameter (lookup) is the input
     # frame shown, as the reference's TimeWarp lookup (see timewarp_case).
     timewarp_case("7", 7.),
@@ -3660,6 +3689,14 @@ CASES += [
     # Lengths 0 (an empty interval: the frame at the lookup), 0.5 and 3.5.
     timewarp_case("7.25, length 0, box", 7.25, length=0.),
     timewarp_case("7.25, length 0, nearest", 7.25, "nearest", length=0.),
+    # A negative length goes back from the lookup: 6.25 to 7.25 (Box 6.25),
+    # middle 6.75 (Nearest 6).
+    timewarp_case("7.25, length -1, box", 7.25, length=-1.),
+    timewarp_case("7.25, length -1, nearest", 7.25, "nearest", length=-1.),
+    # Long lengths: the whole interval is averaged.
+    timewarp_case("7.25, length 100, box", 7.25, length=100.),
+    timewarp_case("7.25, length 200, box", 7.25, length=200.),
+    timewarp_case("7.25, length -100, box", 7.25, length=-100.),
     timewarp_case("7.25, length 0.5, box", 7.25, length=.5),
     timewarp_case("7.25, length 3.5, box", 7.25, length=3.5),
     # The defaults: the reference's lookup is 0 (frame 0 at every time), and

@@ -65,7 +65,9 @@
 #   declares another kOfxImageEffectPropSupportsMultipleClipPARs than expected in its
 #   context (multipar=true or false: hostDemo --describe, with the -m of the render),
 #   does not list parameter NAME in its kOfxImageEffectPropClipPreferencesSlaveParam in its context
-#   (clipprefs=NAME, --describe as multipar=), or
+#   (clipprefs=NAME, --describe as multipar=), does not have the minimum v for parameter NAME in its
+#   context (min=NAME:v, --describe as multipar=), does not have the display range lo..hi for
+#   parameter NAME in its context (display=NAME:lo,hi, --describe as multipar=), or
 #   is the same image as an input (changed:Clip: the CRC32 of the output
 #   must differ from the one of the input Clip, copied at the same depth by
 #   Invert with no channel to process; NoOp would be simpler, but its debug
@@ -515,6 +517,21 @@ if out0:
             # kOfxImageEffectPropClipPreferencesSlaveParam of the plug-in in its context (--describe)
             if expect[10:] not in refs.get("clipprefs", "").split(","):
                 errors.append("%s does not trigger the clip preferences action (%s)" % (expect[10:], refs.get("clipprefs")))
+        elif expect.startswith("min="):
+            # kOfxParamPropMin of a parameter in the plug-in's context (--describe)
+            pname, want = expect[4:].split(":", 1)
+            mins = dict(m.split(":", 1) for m in refs.get("mins", "").split(",") if ":" in m)
+            if pname not in mins or abs(float(mins[pname]) - float(want)) > 1e-9 * max(1., abs(float(want))):
+                errors.append("%s minimum %s, expected %s" % (pname, mins.get(pname), want))
+        elif expect.startswith("display="):
+            # kOfxParamPropDisplayMin and kOfxParamPropDisplayMax of a parameter in the plug-in's context
+            # (--describe)
+            pname, want = expect[8:].split(":", 1)
+            displays = dict(m.split(":", 1) for m in refs.get("displays", "").split(";") if ":" in m)
+            got = displays.get(pname)
+            if got is None or any(abs(float(a) - float(b)) > 1e-9 * max(1., abs(float(b)))
+                                  for a, b in zip(got.split(","), want.split(","))):
+                errors.append("%s display range %s, expected %s" % (pname, got, want))
         elif expect.startswith("changed:"):
             clip = expect[8:]
             if not refs.get(clip):
@@ -2215,6 +2232,9 @@ tests=(
     "Retime input frame before Black ignored|net.sf.openfx.Retime|general|float|tol=0.05+mean=-2.99,0,0,1||timing=1 lookup=-3 before=2 --frames 0"
     "Retime input frame after Loop ignored|net.sf.openfx.Retime|general|float|tol=0.05+mean=29.94,0,0,1||timing=1 lookup=30 after=3 --frames 0"
     "Retime filter timing triggers clip preferences|net.sf.openfx.Retime|filter|float|clipprefs=timing||--frames 0"
+    # Shutter has no range, as the reference's shutter and length (negative: back from the output time), and a
+    # 0 to 1 slider
+    "Retime shutter range|net.sf.openfx.Retime|filter|float|min=shutter:-1.7976931348623157e308+display=shutter:0,1||--frames 0"
     "Retime input frame time domain|net.sf.openfx.Retime|general|float|timedomain=default+clipprefs=timing||timing=1 duration=2 --frames 0"
     # FrameHold Set to Current Frame (#307), on the same default input: pressed at t=7, First Frame is 7
     # and every frame shows frame 7; with First Frame animated (keys at 0 and 20), it adds a key at 7.
@@ -2711,10 +2731,11 @@ for t in "${tests[@]}"; do
         bugmsg=${bug##*~}
         bug=${bug%~*}
     fi
-    # multipar= and clipprefs=: the plug-in's flags in the context of the render, with its -m (once per test)
-    multipar= clipprefs=
+    # multipar=, clipprefs=, min= and display=: the plug-in's flags and parameters in the context of the render, with
+    # its -m (once per test)
+    multipar= clipprefs= mins= displays=
     case "+$expect+" in
-        *+multipar=*|*+clipprefs=*)
+        *+multipar=*|*+clipprefs=*|*+min=*|*+display=*)
             major=()
             # shellcheck disable=SC2086
             set -- $args
@@ -2727,12 +2748,20 @@ for t in "${tests[@]}"; do
             if hostdemo desc.log -p "$id" "${major[@]}" --describe desc.json &&
                    flags=$(python3 -I -c 'import json, sys
 c = "OfxImageEffectContext" + sys.argv[2].capitalize()
-f = json.load(open(sys.argv[1]))["contexts"][c]["flags"]
-print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreferencesSlaveParams") or []) or "-")' desc.json "$ctx" 2>> desc.log |
+d = json.load(open(sys.argv[1]))["contexts"][c]
+f = d["flags"]
+m = [p["name"] + ":" + repr(p["min"][0] if isinstance(p["min"], list) else p["min"]) for p in d["params"]
+     if isinstance(p.get("min"), (int, float)) or (isinstance(p.get("min"), list) and len(p["min"]) == 1)]
+def one(v):
+    return v[0] if isinstance(v, list) and len(v) == 1 else v
+r = [p["name"] + ":" + repr(one(p["displayMin"])) + "," + repr(one(p["displayMax"])) for p in d["params"]
+     if isinstance(one(p.get("displayMin")), (int, float)) and isinstance(one(p.get("displayMax")), (int, float))]
+print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreferencesSlaveParams") or []) or "-",
+      ",".join(m) or "-", ";".join(r) or "-")' desc.json "$ctx" 2>> desc.log |
                                   tr -d '\r'); then
-                multipar=${flags%% *} clipprefs=${flags#* }
+                read -r multipar clipprefs mins displays <<< "$flags"
             else
-                multipar= clipprefs=
+                multipar= clipprefs= mins= displays=
                 printf 'FAIL  %-26s the describe action failed\n' "$label"
                 sed 's/^/  | /' desc.log
             fi
@@ -2778,6 +2807,8 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
         refs=("frames=$frames" "views=$views" "gpu=$gpu") refok=1
         [ -z "$multipar" ] || refs+=("multipar=$multipar")
         [ -z "$clipprefs" ] || refs+=("clipprefs=$clipprefs")
+        [ -z "$mins" ] || refs+=("mins=$mins")
+        [ -z "$displays" ] || refs+=("displays=$displays")
         for e in ${expect//+/ }; do
             case "$e" in
                 changed:*)
