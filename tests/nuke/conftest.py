@@ -33,7 +33,7 @@ class Renderer:
         self.nuke = nuke
         self.prefix = prefix
         self.work = work
-        self._knob_orders = {}  # Nuke node class -> knob names
+        self._knobs = {}  # Nuke node class -> knob dicts
 
     def check(self, case):
         """Renders a case and asserts that both sides match.
@@ -49,7 +49,24 @@ class Renderer:
             "max diff %.3g > tolerance %.3g at %s"
             % (worst, case["tolerance"], where))
 
-    def knob_order(self, node_class, batch):
+    def probes(self, case, probes):
+        """The Nuke renders of the probes of a case (one Nuke process).
+
+        See harness.run_nuke_probes.
+        """
+        return harness.run_nuke_probes(self.nuke, case, probes, self.work)
+
+    def ofx_probe(self, case):
+        """The hostDemo render of a probe case, or its error message.
+
+        A plug-in that is not installed skips the test.
+        """
+        try:
+            return harness.run_ofx_probe(self.prefix, case, self.work)
+        except harness.PluginMissing as ex:
+            pytest.skip(str(ex))
+
+    def knobs(self, node_class, batch):
         """The knobs of a Nuke node in panel order.
 
         The first call for a class runs one Nuke process for the classes
@@ -61,15 +78,19 @@ class Renderer:
                 about 8, with node_class).
 
         Returns:
-            A list of knob names (see harness.KNOB_ORDER_SCRIPT).
+            A list of knob dicts (see harness.KNOB_SCRIPT).
         """
-        if node_class not in self._knob_orders:
-            todo = [c for c in batch if c not in self._knob_orders]
-            self._knob_orders.update(
-                harness.nuke_knob_orders(self.nuke, todo, self.work))
-        return self._knob_orders[node_class]
+        if node_class not in self._knobs:
+            todo = [c for c in batch if c not in self._knobs]
+            self._knobs.update(harness.nuke_knobs(self.nuke, todo,
+                                                  self.work))
+        return self._knobs[node_class]
 
-    def param_order(self, plugin, context=None):
+    def knob_order(self, node_class, batch):
+        """The knob names of a Nuke node in panel order (see knobs)."""
+        return [k["name"] for k in self.knobs(node_class, batch)]
+
+    def params(self, plugin, context=None):
         """The visible params of a plug-in, in definition order.
 
         A plug-in that is not installed skips the test.
@@ -79,13 +100,17 @@ class Renderer:
             context: the OFX context, or None for the default.
 
         Returns:
-            A list of param names (see harness.describe_params).
+            A list of param dicts (see harness.describe_params).
         """
         try:
             return harness.describe_params(self.prefix, plugin, self.work,
                                            context)
         except harness.PluginMissing as ex:
             pytest.skip(str(ex))
+
+    def param_order(self, plugin, context=None):
+        """The visible param names of a plug-in (see params)."""
+        return [p["name"] for p in self.params(plugin, context)]
 
 
 @pytest.fixture(scope="session")

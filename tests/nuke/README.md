@@ -11,6 +11,12 @@ and they are separate from openfx-misc's own tests (`.github/tools`).
 - `test_param_order.py`: for each plug-in with cases, its parameters must
   be in the same relative order as the knobs of the Nuke node (maintainer
   rule, 2026-11-24); name differences are mapped in the test.
+- `test_param_ranges.py`: for the same plug-ins, the type, hard range and
+  display range of each numeric parameter must be those of its Nuke knob,
+  and a value outside the knob's slider must render as in Nuke: used,
+  clamped or reset to the default (maintainer rule, 2026-12-08). It uses
+  the name mapping of `test_param_order.py`, and one Nuke process per
+  plug-in for the renders.
 
 A case that matches is a plain test. A known difference is a strict
 expected failure whose reason is the GitHub issue that records it (label
