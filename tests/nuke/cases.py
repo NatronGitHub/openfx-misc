@@ -845,6 +845,33 @@ IMAGES["vb_rand_box"] = dict(IMAGES["vb_rand"], box=(4, 4, 28, 28))
 # the same in 5,4-29,28 (an odd x origin: the tie orders follow the pixel
 # coordinates, not the origin of the Source)
 IMAGES["vb_rand_box5"] = dict(IMAGES["vb_rand"], box=(5, 4, 29, 28))
+# "vb_rand" opaque: whole vectors, alpha 1
+IMAGES["vb_rand_opaque"] = {
+    "nuke": (_VB_RAND_U, _VB_RAND_V, _VB_RAND_B, "1"),
+    "py": lambda x, y: (float((3 * x + 11 * y * y + 7 * x * y) % 9 - 4),
+                        float((5 * x * x + 3 * y + 2 * x * y + 1) % 7 - 3),
+                        _vb_rand(x, y)[2], 1.),
+}
+# VectorBlur, Scatter at the edges: every other row of the four left and right
+# columns moves along x, every other column of the four bottom and top rows
+# along y (from -5 to 5 pixels), towards and away from the edges.
+_VB_EDGE_U = ("((x < 4 || x > 27) && y >= 6 && y <= 26 && fmod(y, 2) == 0 ? "
+              "fmod(7 * x + 3 * y, 11) - 5 : 0)")
+_VB_EDGE_V = ("((y < 4 || y > 27) && x >= 6 && x <= 26 && fmod(x, 2) == 0 ? "
+              "fmod(5 * y + 3 * x, 11) - 5 : 0)")
+
+
+def _vb_edges(x, y):
+    u = v = 0.
+    if (x < 4 or x > 27) and 6 <= y <= 26 and y % 2 == 0:
+        u = float((7 * x + 3 * y) % 11 - 5)
+    if (y < 4 or y > 27) and 6 <= x <= 26 and x % 2 == 0:
+        v = float((5 * y + 3 * x) % 11 - 5)
+    return u, v, ((17 * x * x + 5 * y + 11 * x * y) % 23) / 23., 1.
+
+
+IMAGES["vb_edges"] = {"nuke": (_VB_EDGE_U, _VB_EDGE_V, _VB_RAND_B, "1"),
+                      "py": _vb_edges}
 # An element on the left of the image (Mirror).
 IMAGES["element"] = dict(IMAGES["ramp"], box=(2, 4, 12, 20))
 # The ramp without alpha (an RGB Source, general context in OFX).
@@ -4272,6 +4299,77 @@ CASES += [
          (VECTORBLUR, {"motionAmount": [1, 1], "shutterOffset": -1.5,
                        "uvOffset": [2, -1.5]}),
          nuke_post=_vb_forward("vb_rand"), **_VB_RAND_INSIDE),
+    # blur_uv: the vectors spread along themselves first (seen in the uvs
+    # output, then in the result)
+    case("VectorBlur2 blur_uv uniform, output uvs, vb_rand",
+         ("VectorBlur2", {"scale": 2, "output": "uvs", "blur_uv": "uniform"}),
+         (VECTORBLUR, {"motionAmount": [2, 2], "output": "UVs",
+                       "blurUV": "Uniform"}),
+         nuke_post=_vb_forward("vb_rand"),
+         **dict(_VB_RAND_INSIDE, channels="rgba")),
+    # (linear, on whole vectors: the end pixels of the segments weigh up to 3%
+    # differently in the reference, which is not decoded: up to 5.5e-3 on
+    # vectors up to 4)
+    case("VectorBlur2 blur_uv linear, output uvs, vb_rand_opaque",
+         ("VectorBlur2", {"scale": 1, "output": "uvs", "blur_uv": "linear"}),
+         (VECTORBLUR, {"motionAmount": [1, 1], "output": "UVs",
+                       "blurUV": "Linear"}),
+         nuke_post=_vb_forward("vb_rand_opaque"),
+         **dict(_VB_RAND_INSIDE, nuke_inputs=["vb_rand_opaque"],
+                clips={"Source": "vb_rand_opaque", "UV": "vb_rand_opaque"},
+                channels="rgba", tolerance=6e-3)),
+    # (in the result, the vectors spread in square pixels, but in pixels in
+    # the uvs output; two pixels differ by up to 1.8e-4, not decoded)
+    case("VectorBlur2 blur_uv uniform, uniform, vb_rand",
+         ("VectorBlur2", {"scale": 1, "blur_uv": "uniform",
+                          "blur_type": "uniform"}),
+         (VECTORBLUR, {"motionAmount": [1, 1], "blurUV": "Uniform",
+                       "blurType": "Uniform"}),
+         nuke_post=_vb_forward("vb_rand"),
+         **dict(_VB_RAND_INSIDE, tolerance=2e-4)),
+    # soft_lines: each moving pixel's segment over 3 by 3 pixels
+    case("VectorBlur2 soft_lines, vb_rand",
+         ("VectorBlur2", {"scale": 1, "soft_lines": True}),
+         (VECTORBLUR, {"motionAmount": [1, 1], "softLines": 1}),
+         nuke_post=_vb_forward("vb_rand"), **_VB_RAND_INSIDE),
+    case("VectorBlur2 soft_lines, uniform, alpha, vb_rand",
+         ("VectorBlur2", {"scale": 1, "soft_lines": True,
+                          "blur_type": "uniform", "alpha": "rgba.alpha"}),
+         (VECTORBLUR, {"motionAmount": [1, 1], "softLines": 1,
+                       "blurType": "Uniform", "alpha": 3}),
+         nuke_post=_vb_forward("vb_rand"), **_VB_RAND_INSIDE),
+    # blur_inside changes nothing
+    case("VectorBlur2 blur_inside off, vb_rand",
+         ("VectorBlur2", {"scale": 1, "blur_inside": False}),
+         (VECTORBLUR, {"motionAmount": [1, 1], "blurInside": 0}),
+         nuke_post=_vb_forward("vb_rand"), **_VB_RAND_INSIDE),
+    # the edges: a segment is cut 1.5 pixels beyond them, and its weights sum
+    # to 1 over what is left; the reference also weighs the segments that
+    # cross the left and bottom edges differently (Edge Defects), so the
+    # default is compared 5 pixels away from those two edges
+    case("VectorBlur2 uniform, vb_edges",
+         ("VectorBlur2", {"scale": 1, "blur_type": "uniform"}),
+         (VECTORBLUR, {"motionAmount": [1, 1], "blurType": "Uniform"}),
+         nuke_post=_vb_forward("vb_edges"),
+         **dict(_VB_BLOCK, nuke_inputs=["vb_edges"],
+                clips={"Source": "vb_edges", "UV": "vb_edges"},
+                region=(5, 5, WIDTH, HEIGHT))),
+    # (at Motion Amount 2, the segments go beyond the right and top edges by
+    # more than 1.5 pixels, and those of the left edge reach x = 8)
+    case("VectorBlur2 uniform, scale 2, vb_edges",
+         ("VectorBlur2", {"scale": 2, "blur_type": "uniform"}),
+         (VECTORBLUR, {"motionAmount": [2, 2], "blurType": "Uniform"}),
+         nuke_post=_vb_forward("vb_edges"),
+         **dict(_VB_BLOCK, nuke_inputs=["vb_edges"],
+                clips={"Source": "vb_edges", "UV": "vb_edges"},
+                region=(9, 5, WIDTH, HEIGHT))),
+    case("VectorBlur2 uniform, edge defects, vb_edges",
+         ("VectorBlur2", {"scale": 1, "blur_type": "uniform"}),
+         (VECTORBLUR, {"motionAmount": [1, 1], "blurType": "Uniform",
+                       "edgeDefects": 1}),
+         nuke_post=_vb_forward("vb_edges"),
+         **dict(_VB_BLOCK, nuke_inputs=["vb_edges"],
+                clips={"Source": "vb_edges", "UV": "vb_edges"})),
     # a negative grow_bbox shrinks the region of definition
     case("VectorBlur2 grow_bbox -3, RoD",
          ("VectorBlur2", {"scale": 1, "grow_bbox": -3}),

@@ -102,6 +102,23 @@ enum OutputEnum
     eOutputUVs,
 };
 
+#define kParamBlurUV "blurUV"
+#define kParamBlurUVLabel "Blur UV"
+#define kParamBlurUVHint "Blur the vectors before they are used, to soften the blur between regions that move " \
+    "differently: each pixel spreads its vector (plus UV Offset, divided by the UV Alpha) along itself, centred " \
+    "on the pixel, whatever Motion Amount and Shutter Offset are, and each pixel gets the mean of what it " \
+    "receives. The UVs output shows the blurred vectors (blurred in pixels, not square pixels)."
+#define kParamBlurUVOptionNone "None", "The vectors are used as they are.", "none"
+#define kParamBlurUVOptionUniform "Uniform", "The same weight all along the vector.", "uniform"
+#define kParamBlurUVOptionLinear "Linear", "A weight that falls from 1 at the pixel to 0 at half the length of the " \
+    "vector: a still pixel weighs as much as the middle of a moving one.", "linear"
+enum BlurUVEnum
+{
+    eBlurUVNone = 0,
+    eBlurUVUniform,
+    eBlurUVLinear,
+};
+
 #define kParamInvertUV "invertUV"
 #define kParamInvertUVLabel "Invert UV"
 #define kParamInvertUVHint "Invert the vectors and the shutter together: each pixel blurs along the same segment, " \
@@ -156,6 +173,15 @@ enum BlurTypeEnum
     "Source that is at or inside the format does not grow beyond the format. Without a UV input and with UV " \
     "Offset at zero, the Source is unchanged and nothing grows. A negative value shrinks it."
 
+#define kParamSoftLines "softLines"
+#define kParamSoftLinesLabel "Soft Lines"
+#define kParamSoftLinesHint "Scatter: each pixel draws its segment three pixels wide (each pixel of the segment " \
+    "spread over the 3 by 3 pixels around it), for a softer blur. Still pixels are spread too."
+
+#define kParamBlurInside "blurInside"
+#define kParamBlurInsideLabel "Blur Inside"
+#define kParamBlurInsideHint "Kept for compatibility: it changes nothing."
+
 #define kParamNormalize "normalize"
 #define kParamNormalizeLabel "Normalize"
 #define kParamNormalizeHint "Scatter: divide each pixel by the weights it received. If unchecked, a pixel that " \
@@ -187,6 +213,14 @@ enum MethodEnum
 #define kParamLockBorderLabel "Lock Border"
 #define kParamLockBorderHint "Gather: the outermost columns and rows of the output are only blurred along themselves " \
     "(the part of the vector that crosses the border is ignored)."
+
+#define kParamEdgeDefects "edgeDefects"
+#define kParamEdgeDefectsLabel "Edge Defects"
+#define kParamEdgeDefectsHint "Scatter, uniform: weigh the segments that cross the left and bottom edges of the " \
+    "Source as some hosts do, which is not symmetric: a segment whose low end is at A pixels from the edge " \
+    "(between -1.5 and 0) is weighed as if it ended at -1 - A (between -1 and 0) or -3 - A (between -1.5 and -1). " \
+    "Unchecked, the weights of a segment that goes beyond an edge sum to 1 over its part up to 1.5 pixels beyond " \
+    "the edge, on every side."
 
 #ifdef OFX_EXTENSIONS_NATRON
 #define kParamProcessR kNatronOfxParamProcessR
@@ -222,6 +256,9 @@ static bool gIsMultiPlaneV2;
 // the longest segment, in pixels (for an infinite Source RoD)
 constexpr double kMaxReachPixels = 1e5;
 
+// Scatter: a segment is cut this far (in pixels) beyond the edges of the Source within the format
+constexpr double kEdgeCut = 1.5;
+
 // a gaussian tap that weighs less than this (once the weights sum to 1) is left out
 constexpr double kMinGaussianWeight = 1e-7;
 
@@ -245,12 +282,34 @@ struct VectorBlurSettings
     bool blackOutside;
     bool lockBorder;
     bool outputUVs; // the output is the vectors, not the blur
+    double geomX, geomY; // Blur UV: a vector in pixels of the image being rendered (the render scale; the PAR for the result)
+    int blurUV; // BlurUVEnum: how the vectors are blurred before they are used
+    bool softLines; // Scatter: each segment is drawn three pixels wide
+    bool edgeDefects; // Scatter: the segments that cross the left and bottom edges weigh as in some hosts
     int reach; // no tap is further than this along an axis
 
     VectorBlurSettings()
         : scaleX(1.), scaleY(1.), constantX(0.), constantY(0.), offset(-0.5), scatter(false), gaussian(false)
-        , falloff(0.33), normalize(true), blackOutside(false), lockBorder(false), outputUVs(false), reach(1)
+        , falloff(0.33), normalize(true), blackOutside(false), lockBorder(false), outputUVs(false), geomX(1.)
+        , geomY(1.), blurUV(0), softLines(false), edgeDefects(false), reach(1)
     {
+    }
+
+    // the axis that the vector (u, v) follows most, and where its segment starts and ends along it (m0 <= m1),
+    // from the pixel
+    void segment(double u,
+                 double v,
+                 double start,
+                 bool* alongX,
+                 double* m0,
+                 double* m1) const
+    {
+        *alongX = !(std::abs(u) < std::abs(v));
+        const double along = *alongX ? u : v;
+        const double e0 = start * along;
+        const double e1 = (start + 1.) * along;
+        *m0 = (std::max)( (std::min)(e0, e1), (double)-reach );
+        *m1 = (std::min)( (std::max)(e0, e1), (double)reach );
     }
 
     // where the segment of the vector (u, v) starts and ends, in vectors, from the pixel: Gather reads there,
@@ -262,16 +321,26 @@ struct VectorBlurSettings
               double v,
               std::vector<VectorTap>& out) const
     {
+        tapsFrom(u, v, start(), gaussian, !scatter, out);
+    }
+
+    // the same, for a segment that starts at start (in vectors), with gaussian weights or not; gather: as Gather
+    // reads short segments
+    void tapsFrom(double u,
+                  double v,
+                  double start,
+                  bool gaussian,
+                  bool gather,
+                  std::vector<VectorTap>& out) const
+    {
         out.clear();
-        // a is the axis that the vector follows most (m0..m1 along it), the other one changes by slope
-        const bool alongX = !(std::abs(u) < std::abs(v));
+        // the vector follows the axis alongX most (m0..m1 along it), the other one changes by slope
+        bool alongX;
+        double m0, m1;
+        segment(u, v, start, &alongX, &m0, &m1);
         const double along = alongX ? u : v;
         const double slope = (along != 0.) ? (alongX ? v : u) / along : 0.;
-        const double e0 = start() * along;
-        const double e1 = (start() + 1.) * along;
-        double m0 = (std::max)( (std::min)(e0, e1), (double)-reach );
-        double m1 = (std::min)( (std::max)(e0, e1), (double)reach );
-        if ( !scatter && (m1 - m0 < 1.) ) {
+        if ( gather && (m1 - m0 < 1.) ) {
             // Gather: a segment shorter than one pixel is read as one pixel long, about its middle
             const double middle = 0.5 * (m0 + m1);
             m0 = middle - 0.5;
@@ -301,7 +370,7 @@ struct VectorBlurSettings
             while ( (kLast > kFirst) && !(coverOf(kLast) > 1e-9) ) {
                 --kLast;
             }
-            const bool firstWhole = !scatter && ( (kLast - kFirst == 1) ||
+            const bool firstWhole = gather && ( (kLast - kFirst == 1) ||
                                                   ( (kLast - kFirst == 2) && (coverOf(kFirst) > coverOf(kLast)) ) );
             if (point) {
                 // a gaussian of no width: the pixel at the middle of the segment
@@ -367,6 +436,50 @@ struct VectorBlurSettings
                        out.end() );
         }
     }
+
+    // Blur UV Linear: the pixels of the segment of the vector (u, v) (already scaled, centred on the pixel), each
+    // weighing by its length in the pixel and its share on the other axis, times 1 at the pixel down to 0 at
+    // half the length of the vector (the distance from the pixel); the weights do not sum to 1
+    void linearTaps(double u,
+                    double v,
+                    std::vector<VectorTap>& out) const
+    {
+        out.clear();
+        bool alongX;
+        double m0, m1;
+        segment(u, v, -0.5, &alongX, &m0, &m1);
+        const double along = alongX ? u : v;
+        const double slope = (along != 0.) ? (alongX ? v : u) / along : 0.;
+        const double half = 0.5 * std::sqrt(u * u + v * v);
+        if ( !(half > 1e-9) ) {
+            const VectorTap t = {0, 0, 1.};
+            out.push_back(t);
+
+            return;
+        }
+        const int k0 = (int)std::floor(m0 + 0.5);
+        const int k1 = (int)std::ceil(m1 - 0.5);
+        for (int k = k0; k <= k1; ++k) {
+            const double cover = (std::min)(m1, k + 0.5) - (std::max)(m0, k - 0.5);
+            if ( !(cover > 0.) ) {
+                continue;
+            }
+            const double other = slope * k;
+            const double j0 = std::floor(other);
+            const double f = other - j0;
+            for (int i = 0; i < 2; ++i) {
+                const int j = (int)j0 + i;
+                const int dx = alongX ? k : j;
+                const int dy = alongX ? j : k;
+                const double tent = 1. - std::sqrt( (double)dx * dx + (double)dy * dy ) / half;
+                const double w = cover * (i == 0 ? 1. - f : f) * tent;
+                if (w > 0.) {
+                    const VectorTap t = {dx, dy, w};
+                    out.push_back(t);
+                }
+            }
+        }
+    }
 };
 
 // one of the two channels of the vectors
@@ -427,6 +540,9 @@ protected:
     OfxRectI _dstRod; // the region of definition of the output, in pixels: Lock Border locks its border
     OfxRectI _scatterArea; // Scatter: the Source within the format; the pixels on its edges do not move across them
     int _reachDown, _reachUp; // Scatter: the segments of the Source go from y + _reachDown to y + _reachUp at most
+    // Blur UV: the blurred vectors (before Motion Amount) of the pixels of _fieldBounds, row by row
+    OfxRectI _fieldBounds;
+    std::vector<float> _fieldU, _fieldV;
 
 public:
     VectorBlurProcessorBase(ImageEffect &instance)
@@ -443,6 +559,7 @@ public:
         _mirror = _srcRod;
         _dstRod = _srcRod;
         _scatterArea = _srcRod;
+        _fieldBounds = _srcRod;
         _alpha.constant = 1.;
         std::fill(_process, _process + 4, true);
     }
@@ -495,10 +612,19 @@ protected:
     void preProcess() OVERRIDE FINAL
     {
         _reachDown = _reachUp = 0;
-        if (!_s.scatter || _s.outputUVs || !_srcImg) {
+        _fieldU.clear();
+        _fieldV.clear();
+        _fieldBounds.x1 = _fieldBounds.y1 = _fieldBounds.x2 = _fieldBounds.y2 = 0;
+        if (!_srcImg) {
             return;
         }
         const OfxRectI b = scatterBounds();
+        if (_s.blurUV != 0) {
+            blurVectors(b);
+        }
+        if (!_s.scatter || _s.outputUVs) {
+            return;
+        }
         const double t0 = _s.start();
         const double t1 = t0 + 1.;
         double lo = 0., hi = 0.;
@@ -510,9 +636,103 @@ protected:
                 hi = (std::max)( hi, (std::max)(t0 * v, t1 * v) );
             }
         }
-        // one pixel more: the other axis is shared between two pixels
-        _reachDown = (int)std::floor( (std::max)(lo, (double)-_s.reach) ) - 2;
-        _reachUp = (int)std::ceil( (std::min)(hi, (double)_s.reach) ) + 2;
+        // one pixel more: the other axis is shared between two pixels (and one more for Soft Lines)
+        const int margin = _s.softLines ? 3 : 2;
+        _reachDown = (int)std::floor( (std::max)(lo, (double)-_s.reach) ) - margin;
+        _reachUp = (int)std::ceil( (std::min)(hi, (double)_s.reach) ) + margin;
+    }
+
+    // the vector of the pixel (x, y) (plus UV Offset, divided by its alpha *a, or 0 where the alpha is 0 or below),
+    // before Motion Amount; blurred by Blur UV within _fieldBounds
+    void uvVector(int x,
+                  int y,
+                  double* u,
+                  double* v,
+                  double* a) const
+    {
+        *a = _alpha.get(x, y);
+        if ( !(*a > 0.) ) {
+            *a = 0.;
+        }
+        if ( !_fieldU.empty() && (_fieldBounds.x1 <= x) && (x < _fieldBounds.x2) && (_fieldBounds.y1 <= y) &&
+             (y < _fieldBounds.y2) ) {
+            const std::size_t i = (std::size_t)(y - _fieldBounds.y1) * (std::size_t)(_fieldBounds.x2 - _fieldBounds.x1) +
+                                  (std::size_t)(x - _fieldBounds.x1);
+            *u = _fieldU[i];
+            *v = _fieldV[i];
+
+            return;
+        }
+        if (*a > 0.) {
+            *u = ( _u.get(x, y) + _s.constantX ) / *a;
+            *v = ( _v.get(x, y) + _s.constantY ) / *a;
+        } else {
+            *u = *v = 0.;
+        }
+        if ( !std::isfinite(*u) || !std::isfinite(*v) ) {
+            *u = *v = 0.;
+        }
+    }
+
+    // Blur UV: each pixel of b spreads its vector along itself (centred on the pixel, with the edges of the
+    // Source kept in place as Scatter does), uniform weights that sum to 1 or linear ones (see linearTaps); each
+    // pixel gets the mean of what it receives
+    void blurVectors(const OfxRectI& b)
+    {
+        const int width = b.x2 - b.x1;
+        const int height = b.y2 - b.y1;
+        if ( (width <= 0) || (height <= 0) ) {
+            return;
+        }
+        const std::size_t n = (std::size_t)width * height;
+        std::vector<double> u(n), v(n), accU(n, 0.), accV(n, 0.), weights(n, 0.);
+        for (int y = b.y1; y < b.y2; ++y) {
+            for (int x = b.x1; x < b.x2; ++x) {
+                double a;
+                const std::size_t i = (std::size_t)(y - b.y1) * width + (x - b.x1);
+                uvVector(x, y, &u[i], &v[i], &a);
+            }
+        }
+        std::vector<VectorTap> taps;
+        for (int y = b.y1; y < b.y2; ++y) {
+            if ( _effect.abort() ) {
+                return;
+            }
+            for (int x = b.x1; x < b.x2; ++x) {
+                const std::size_t i = (std::size_t)(y - b.y1) * width + (x - b.x1);
+                double su = u[i] * _s.geomX;
+                double sv = v[i] * _s.geomY;
+                if ( (x == _scatterArea.x1) || (x == _scatterArea.x2 - 1) ) {
+                    su = 0.;
+                }
+                if ( (y == _scatterArea.y1) || (y == _scatterArea.y2 - 1) ) {
+                    sv = 0.;
+                }
+                if (_s.blurUV == 2) {
+                    _s.linearTaps(su, sv, taps);
+                } else {
+                    _s.tapsFrom(su, sv, -0.5, false, false, taps);
+                }
+                for (std::size_t t = 0; t < taps.size(); ++t) {
+                    const int tx = x + taps[t].dx;
+                    const int ty = y + taps[t].dy;
+                    if ( (tx < b.x1) || (b.x2 <= tx) || (ty < b.y1) || (b.y2 <= ty) ) {
+                        continue;
+                    }
+                    const std::size_t j = (std::size_t)(ty - b.y1) * width + (tx - b.x1);
+                    accU[j] += taps[t].w * u[i];
+                    accV[j] += taps[t].w * v[i];
+                    weights[j] += taps[t].w;
+                }
+            }
+        }
+        _fieldU.resize(n);
+        _fieldV.resize(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            _fieldU[i] = (float)( (weights[i] > 0.) ? accU[i] / weights[i] : u[i] );
+            _fieldV[i] = (float)( (weights[i] > 0.) ? accV[i] / weights[i] : v[i] );
+        }
+        _fieldBounds = b;
     }
 
     // Scatter: the pixels of the Source image that splat, those within the format
@@ -536,14 +756,9 @@ protected:
                      double* v,
                      double* a) const
     {
-        *a = _alpha.get(x, y);
-        if ( !(*a > 0.) ) {
-            *a = 0.;
-            *u = *v = 0.;
-        } else {
-            *u = ( _u.get(x, y) + _s.constantX ) / *a * _s.scaleX;
-            *v = ( _v.get(x, y) + _s.constantY ) / *a * _s.scaleY;
-        }
+        uvVector(x, y, u, v, a);
+        *u *= _s.scaleX;
+        *v *= _s.scaleY;
         if ( !std::isfinite(*u) || !std::isfinite(*v) ) {
             *u = *v = 0.;
         }
@@ -555,12 +770,63 @@ protected:
         }
     }
 
+    // Scatter, uniform weights: a segment that goes beyond the Source within the format along the axis it
+    // follows most is cut 1.5 pixels beyond its edges, and its weights are those of the cut segment (they sum to
+    // 1 over it). Edge Defects: at the left or bottom edge, the low end A of the segment (in pixels from the edge)
+    // counts as -1 - A between -1 and 0, and as -3 - A between -1.5 and -1. The factor of the weights.
+    double edgeFactor(int x,
+                      int y,
+                      double u,
+                      double v) const
+    {
+        if (_s.gaussian) {
+            return 1.;
+        }
+        bool alongX;
+        double m0, m1;
+        _s.segment(u, v, _s.start(), &alongX, &m0, &m1);
+        const double length = m1 - m0;
+        if ( !(length > 1e-9) ) {
+            return 1.;
+        }
+        const int n = alongX ? (_scatterArea.x2 - _scatterArea.x1) : (_scatterArea.y2 - _scatterArea.y1);
+        const double p = alongX ? (x - _scatterArea.x1) : (y - _scatterArea.y1);
+        const double a = p + 0.5 + m0;
+        const double b = p + 0.5 + m1;
+        double low = (std::max)(a, -kEdgeCut);
+        if ( _s.edgeDefects && (a <= 0.) && (a != -1.) ) {
+            if (a > -1.) {
+                low = -1. - a;
+            } else if (a >= -kEdgeCut) {
+                low = -3. - a;
+            }
+        }
+        const double cut = (std::min)(b, n + kEdgeCut) - low;
+        if ( !(cut > 1e-9) || (cut == length) ) {
+            return 1.;
+        }
+
+        return length / cut;
+    }
+
     // Gather: the vector of a pixel, in pixels of the image being rendered
     void vector(int x,
                 int y,
                 double* u,
                 double* v) const
     {
+        if ( !_fieldU.empty() ) {
+            // Blur UV
+            double a;
+            uvVector(x, y, u, v, &a);
+            *u *= _s.scaleX;
+            *v *= _s.scaleY;
+            if ( !std::isfinite(*u) || !std::isfinite(*v) ) {
+                *u = *v = 0.;
+            }
+
+            return;
+        }
         *u = _u.get(x, y) + _s.constantX;
         *v = _v.get(x, y) + _s.constantY;
         // premultiplied vectors: divided by an alpha below 1, and no move where the alpha is 0.01 or less
@@ -642,12 +908,8 @@ private:
             }
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
             for (int x = procWindow.x1; x < procWindow.x2; x++, dstPix += nComponents) {
-                const double a = _alpha.get(x, y);
-                double u = 0., v = 0.;
-                if (a > 0.) {
-                    u = ( _u.get(x, y) + _s.constantX ) / a;
-                    v = ( _v.get(x, y) + _s.constantY ) / a;
-                }
+                double u, v, a;
+                uvVector(x, y, &u, &v, &a);
                 std::fill(tmpPix, tmpPix + nComponents, 0.f);
                 if (nComponents >= 2) {
                     tmpPix[0] = (float)u;
@@ -754,23 +1016,34 @@ private:
                 const double bx = (std::min)( (double)_s.reach, (std::max)(t0 * u, t1 * u) );
                 const double ay = (std::max)( (double)-_s.reach, (std::min)(t0 * v, t1 * v) );
                 const double by = (std::min)( (double)_s.reach, (std::max)(t0 * v, t1 * v) );
-                if ( (x + bx + 2 < procWindow.x1) || (x + ax - 2 >= procWindow.x2) ||
-                     (y + by + 2 < procWindow.y1) || (y + ay - 2 >= procWindow.y2) ) {
+                const int margin = _s.softLines ? 3 : 2;
+                if ( (x + bx + margin < procWindow.x1) || (x + ax - margin >= procWindow.x2) ||
+                     (y + by + margin < procWindow.y1) || (y + ay - margin >= procWindow.y2) ) {
                     continue;
                 }
                 _s.taps(u, v, taps);
+                const double edge = edgeFactor(x, y, u, v);
+                // Soft Lines: each pixel of the segment (or the still pixel itself) is spread over the 3 by 3 pixels
+                // around it
+                const int soft = _s.softLines ? 1 : 0;
+                const double share = soft ? edge / 9. : edge;
                 for (std::size_t i = 0; i < taps.size(); ++i) {
-                    const int dx = x + taps[i].dx - procWindow.x1;
-                    const int dy = y + taps[i].dy - procWindow.y1;
-                    if ( (dx < 0) || (width <= dx) || (dy < 0) || (height <= dy) ) {
-                        continue;
+                    for (int oy = -soft; oy <= soft; ++oy) {
+                        for (int ox = -soft; ox <= soft; ++ox) {
+                            const int dx = x + taps[i].dx + ox - procWindow.x1;
+                            const int dy = y + taps[i].dy + oy - procWindow.y1;
+                            if ( (dx < 0) || (width <= dx) || (dy < 0) || (height <= dy) ) {
+                                continue;
+                            }
+                            double* a = &acc[( (std::size_t)dy * width + dx ) * n];
+                            const double w = taps[i].w * share;
+                            // the colour weighs by the alpha, the divisor does not
+                            for (int c = 0; c < nComponents; ++c) {
+                                a[c] += w * alpha * srcPix[c];
+                            }
+                            a[nComponents] += w;
+                        }
                     }
-                    double* a = &acc[( (std::size_t)dy * width + dx ) * n];
-                    // the colour weighs by the alpha, the divisor does not
-                    for (int c = 0; c < nComponents; ++c) {
-                        a[c] += taps[i].w * alpha * srcPix[c];
-                    }
-                    a[nComponents] += taps[i].w;
                 }
             }
         }
@@ -832,6 +1105,7 @@ public:
             onAllParametersFetched();
         }
         _output = fetchChoiceParam(kParamOutput);
+        _blurUV = fetchChoiceParam(kParamBlurUV);
         _invertUV = fetchBooleanParam(kParamInvertUV);
         _constant = fetchDouble2DParam(kParamUVOffset);
         _blurType = fetchChoiceParam(kParamBlurType);
@@ -839,10 +1113,13 @@ public:
         _falloff = fetchDoubleParam(kParamMotionFalloff);
         _offset = fetchDoubleParam(kParamShutterOffset);
         _growRoD = fetchDouble2DParam(kParamGrowRoD);
+        _softLines = fetchBooleanParam(kParamSoftLines);
         _normalize = fetchBooleanParam(kParamNormalize);
         _method = fetchChoiceParam(kParamMethod);
         _blackOutside = fetchBooleanParam(kParamBlackOutside);
         _lockBorder = fetchBooleanParam(kParamLockBorder);
+        _edgeDefects = fetchBooleanParam(kParamEdgeDefects);
+        assert(_blurUV && _softLines && _edgeDefects);
         assert(_output && _invertUV && _constant && _blurType && _scale && _falloff && _offset && _growRoD && _normalize &&
                _method && _blackOutside && _lockBorder);
         _mix = fetchDoubleParam(kParamMix);
@@ -881,6 +1158,8 @@ private:
 
         _falloff->setEnabled( (BlurTypeEnum)_blurType->getValue() == eBlurTypeGaussian );
         _normalize->setEnabled(scatter);
+        _softLines->setEnabled(scatter);
+        _edgeDefects->setEnabled(scatter);
         _blackOutside->setEnabled(!scatter);
         _lockBorder->setEnabled(!scatter);
     }
@@ -899,7 +1178,10 @@ private:
     ChoiceParam *_channelV;
     ChoiceParam *_alpha;
     ChoiceParam *_output;
+    ChoiceParam *_blurUV;
     BooleanParam *_invertUV;
+    BooleanParam *_softLines;
+    BooleanParam *_edgeDefects;
     ChoiceParam *_method;
     ChoiceParam *_blurType;
     DoubleParam *_falloff;
@@ -1055,6 +1337,13 @@ VectorBlurPlugin::setupAndProcess(VectorBlurProcessorBase &processor,
     s.lockBorder = _lockBorder->getValueAtTime(time);
     // Invert UV changes nothing: it inverts the vectors and the shutter together
     s.outputUVs = (OutputEnum)_output->getValueAtTime(time) == eOutputUVs;
+    // Blur UV spreads the vectors in square pixels for the result, but in pixels for the UVs output
+    s.geomX = s.outputUVs ? args.renderScale.x : args.renderScale.x / par;
+    s.geomY = args.renderScale.y;
+    s.blurUV = _blurUV->getValueAtTime(time);
+    s.softLines = _softLines->getValueAtTime(time);
+    s.edgeDefects = _edgeDefects->getValueAtTime(time);
+    // Blur Inside changes nothing
     OfxRectI srcRodPixel = {0, 0, 0, 0};
     OfxRectI mirror = srcRodPixel; // the Source and its format
     OfxRectI dstRodPixel = srcRodPixel;
@@ -1610,6 +1899,8 @@ VectorBlurPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 #endif
         }
     }
+    // (the renderer presets, a choice that sets the params below to a renderer's conventions, go here once their
+    // values are known)
     {
         ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamOutput);
         param->setLabel(kParamOutputLabel);
@@ -1619,6 +1910,22 @@ VectorBlurPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         assert(param->getNOptions() == (int)eOutputUVs);
         param->appendOption(kParamOutputOptionUVs);
         param->setDefault( (int)eOutputResult );
+        param->setAnimates(false);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+    {
+        ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamBlurUV);
+        param->setLabel(kParamBlurUVLabel);
+        param->setHint(kParamBlurUVHint);
+        assert(param->getNOptions() == (int)eBlurUVNone);
+        param->appendOption(kParamBlurUVOptionNone);
+        assert(param->getNOptions() == (int)eBlurUVUniform);
+        param->appendOption(kParamBlurUVOptionUniform);
+        assert(param->getNOptions() == (int)eBlurUVLinear);
+        param->appendOption(kParamBlurUVOptionLinear);
+        param->setDefault( (int)eBlurUVNone );
         param->setAnimates(false);
         if (page) {
             page->addChild(*param);
@@ -1726,6 +2033,26 @@ VectorBlurPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         }
     }
     {
+        BooleanParamDescriptor *param = desc.defineBooleanParam(kParamSoftLines);
+        param->setLabel(kParamSoftLinesLabel);
+        param->setHint(kParamSoftLinesHint);
+        param->setDefault(false);
+        param->setAnimates(false);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+    {
+        BooleanParamDescriptor *param = desc.defineBooleanParam(kParamBlurInside);
+        param->setLabel(kParamBlurInsideLabel);
+        param->setHint(kParamBlurInsideHint);
+        param->setDefault(true);
+        param->setAnimates(false);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+    {
         BooleanParamDescriptor *param = desc.defineBooleanParam(kParamNormalize);
         param->setLabel(kParamNormalizeLabel);
         param->setHint(kParamNormalizeHint);
@@ -1767,6 +2094,16 @@ VectorBlurPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamLockBorderLabel);
         param->setHint(kParamLockBorderHint);
         param->setDefault(true);
+        param->setAnimates(false);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+    {
+        BooleanParamDescriptor *param = desc.defineBooleanParam(kParamEdgeDefects);
+        param->setLabel(kParamEdgeDefectsLabel);
+        param->setHint(kParamEdgeDefectsHint);
+        param->setDefault(false);
         param->setAnimates(false);
         if (page) {
             page->addChild(*param);
