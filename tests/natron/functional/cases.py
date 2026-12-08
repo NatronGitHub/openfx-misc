@@ -7,12 +7,15 @@
   no parametric params): the R, G, B, A checkboxes of ColorLookup and the R, G,
   B checkboxes of HueCorrect (issue 462), and the curves of the three
   (https://github.com/NatronGitHub/openfx-misc/issues/317).
+- DirBlur2 Linear on a Source smaller than the format: hostDemo gives every
+  input the project as its format, or a file input its own box, so it cannot
+  build that Source.
 """
 
-from natronlib import (CHANNEL_PLUGINS, CONSTANT, PREMULT_PLUGINS, STATISTICS, TOLERANCE, check,
-                       check_rgba, connect, constant, create, ExpectedFailure, natron_bug_2286,
-                       param, per_plugin, process_param, require_plugins, rgba_mean, set_curve,
-                       UnexpectedPass)
+from natronlib import (CHANNEL_PLUGINS, CONSTANT, DIRBLUR2, PREMULT_PLUGINS, STATISTICS, TOLERANCE,
+                       check, check_rgba, connect, constant, create, ExpectedFailure,
+                       natron_bug_2286, param, per_plugin, process_param, require_plugins,
+                       rgba_mean, set_curve, set_option, UnexpectedPass)
 
 # the saturation curve (dimension) of HueCorrect's "hue" param (x from 0 to 6)
 HUE_CORRECT_SAT = 1
@@ -160,3 +163,33 @@ def hue_keyer_amount(app):
 
 CASES.update((f.__name__, (f, ())) for f in (color_lookup_master, hue_correct_saturation,
                                              hue_keyer_amount))
+
+
+CROP = "net.sf.openfx.CropPlugin"
+
+
+def dirblur2_linear_outside_source(app):
+    """DirBlur2 Linear: outside the Source but inside the format, the samples are black.
+
+    Only outside the format do they read its nearest pixel. A white Constant is cropped to
+    x < 960 (Reformat off: the format stays the project's, 1920 wide); Linear, Length 100, Angle
+    270, takes 100 samples from each pixel to the right: at x = 950, 10 inside the Source.
+    Alpha is not blurred: it is that of the left edge of the format, 1.
+    """
+    require_plugins(DIRBLUR2, CROP, CONSTANT, STATISTICS)
+    crop = create(app, CROP, 2)
+    connect(crop, constant(app, (1., 1., 1., 1.)))
+    set_option(crop, "extent", "Size")
+    param(crop, "bottomLeft").set(0., 0.)
+    param(crop, "size").set(960., 1080.)
+    param(crop, "reformat").set(False)
+    node = create(app, DIRBLUR2, 1)
+    connect(node, crop)
+    set_option(node, "type", "Linear")
+    param(node, "length").set(100.)
+    param(node, "angle").set(270.)
+    check_rgba(rgba_mean(app, node, (950, 500, 1, 1)), (0.1, 0.1, 0.1, 1.),
+               "DirBlur2 Linear at x = 950, 10 of its 100 samples on the Source")
+
+
+CASES["dirblur2_linear_outside_source"] = (dirblur2_linear_outside_source, ())

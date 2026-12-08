@@ -2311,13 +2311,24 @@ tests=(
     "DirBlur2 pixel offset mix 0.5|net.sf.openfx.DirBlur2|filter|float|mean=0.9,0.9,0.9,1||-i Source=solid:1,1,1,1 pixelOffset=1 mix=0.5 --frames 0"
     "DirBlur2 pixel offset mask 0.5|net.sf.openfx.DirBlur2|general|float|mean=0.9,0.9,0.9,1||-i Source=solid:1,1,1,1 -i Mask=solid:0.5,0.5,0.5,0.5 pixelOffset=1 --frames 0"
     "DirBlur2 mix 0|net.sf.openfx.DirBlur2|filter|float|identity||-i Source=checker:4 mix=0 --frames 0"
-    # Radial about 200 pixels from the centre (360, 288), Length 1000, Samples 64: over the 65536 samples of a pixel, they are
-    # spread over the whole arc (the mean of the vertical ramp over 2.8 turns, 0.517; 0.541 over the first 293
-    # degrees only, where the samples stopped before)
-    "DirBlur2 Radial cap|net.sf.openfx.DirBlur2|filter|float|mean=0.517,0.517,0.517,1||-i Source=file:vramp.pfm type=Radial length=1000 samples=64 center=360,288 --frames 0 --window 558,286,562,290"
+    # Radial about 220 pixels from the centre (360, 288), Length 1000, Samples 2000: over the 4194304 samples of a pixel,
+    # they are spread over the whole arc (the mean of the vertical ramp over 2.8 turns, 0.517)
+    "DirBlur2 Radial cap|net.sf.openfx.DirBlur2|filter|float|mean=0.517,0.517,0.517,1||-i Source=file:vramp.pfm type=Radial length=1000 samples=2000 center=360,288 --frames 0 --window 558,286,562,290"
+    # Linear and Zoom above the 65536 samples of a pixel spread them over the whole length, as Radial does. Linear, Length 1000,
+    # Samples 100, up, on row 500 of the vertical ramp (below row 0, the format repeats it): 0.2179 (0.3320 over the
+    # first 655 pixels only, where the samples stopped before)
+    "DirBlur2 Linear cap|net.sf.openfx.DirBlur2|filter|float|tol=1e-4+mean=0.21789,0.21789,0.21789,1||-i Source=file:vramp.pfm type=Linear length=1000 samples=100 angle=0 --frames 0 --window 358,500,362,501"
+    # Zoom, Samples 100, 675 pixels right of the centre (canonical -400 at the PAR 1.0667): 67500 samples, spread over
+    # the 675 pixels, 300.5 of them inside the Source (0.2230; 0.2297 over the first 655 pixels only)
+    "DirBlur2 Zoom cap|net.sf.openfx.DirBlur2|filter|float|tol=1e-4+mean=0.22298,0.22298,0.22298,1||-i Source=file:vramp.pfm length=1000 samples=100 center=-400,288 --frames 0 --window 300,288,301,289"
+    # A negative Pixel Offset adds samples beyond the length: the region of interest covers them (a tile is the same as the
+    # whole image)
+    "DirBlur2 Zoom negative pixel offset tile|net.sf.openfx.DirBlur2|filter|float|nonconst+tile||-i Source=checker:4 pixelOffset=-40 --frames 0 --window 560,230,640,250"
     # The default Center and Target are canonical, (320, 240) and (480, 240), whatever the project's PAR (here
     # 1.0667)
     "DirBlur2 default positions|net.sf.openfx.DirBlur2|filter|float|value:center=320,240+value:target=480,240||-i Source=checker:32 --frames 0"
+    # Pixel Offset at render scale 0.5: the same share of the samples is left out as at scale 1 (4 of 5)
+    "DirBlur2 pixel offset scale 0.5|net.sf.openfx.DirBlur2|filter|float|mean=0.8,0.8,0.8,1||-i Source=solid:1,1,1,1 length=10 pixelOffset=2 --scale 0.5 --frames 0 --window 0,0,20,20"
     # SupportExt#185: with Mix < 1 and no mask, the RoD of TransformMasked and CornerPinMasked was the
     # transformed one, without the source, which the output blends with, and the RoI did not fetch
     # the source under the output. Translated by 200 (187.5 pixels at the PAR 768/720), the output is

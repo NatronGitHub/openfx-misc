@@ -9,6 +9,7 @@ cases need no writer plug-in and no OpenColorIO configuration.
 """
 
 CONSTANT = "net.sf.openfx.ConstantPlugin"
+DIRBLUR2 = "net.sf.openfx.DirBlur2"
 STATISTICS = "net.sf.openfx.ImageStatistics"
 TOLERANCE = 1e-4
 
@@ -80,10 +81,21 @@ def connect(node, source):
           "cannot connect %s to %s" % (source.getPluginID(), node.getPluginID()))
 
 
-def rgba_mean(app, node):
-    """The mean RGBA of node's output at the current frame, by ImageStatistics."""
+def rgba_mean(app, node, rect=None):
+    """The mean RGBA of node's output at the current frame, by ImageStatistics.
+
+    Args:
+        app: the Natron app.
+        node: the node whose output is measured.
+        rect: (x, y, width, height), the rectangle to measure (canonical coordinates), or None for
+            the whole output.
+    """
     stats = create(app, STATISTICS, 1)
     connect(stats, node)
+    if rect is not None:
+        param(stats, "restrictToRectangle").set(True)
+        param(stats, "bottomLeft").set(float(rect[0]), float(rect[1]))
+        param(stats, "size").set(float(rect[2]), float(rect[3]))
     param(stats, "analyzeFrame").trigger()
     mean = param(stats, "statMean")
     return tuple(mean.getValue(i) for i in range(4))
