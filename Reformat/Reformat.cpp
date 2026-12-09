@@ -67,6 +67,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              a tile outside the image reads is 2 pixels wide in x too (the output is unchanged).
 // versions 2.1 and 1.2: a Type or Resize Type value that is not an option (a corrupt project) fails the render with
 //              an error, and the other actions use the defaults of the version (a Format value: PC_Video) (#506)
+// versions 2.1 and 1.2: with the Scale type, a Scale <= 0 fails the render with an error, as in the reference host
+//              (version 2.0 rendered an empty image: a bug fix)
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 // 2.1 and 1.2: the Lanczos4, Lanczos6 and Sinc4 filters (appended options) and
@@ -243,6 +245,7 @@ private:
     std::optional<ReformatTypeEnum> getType() const;
     ReformatTypeEnum getDefaultType() const;
     std::optional<ResizeEnum> getResize(double time) const;
+    bool scaleIsPositive(double time) const;
     virtual bool isIdentity(double time) OVERRIDE FINAL;
     virtual bool getInverseTransformCanonical(double time, int view, double amount, bool invert, Matrix3x3* invtransform) const OVERRIDE FINAL;
     virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL;
@@ -309,6 +312,11 @@ ReformatPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
         return false;
     }
 
+    if ( !scaleIsPositive(args.time) ) {
+        // set the error and fail, but don't clear it on success: that is the render's job (ofxsRenderFailsUnless)
+        setPersistentMessage(Message::eMessageError, "", "Scale must be positive");
+        throwSuiteStatusException(kOfxStatFailed);
+    }
     bool ret = Transform3x3Plugin::getRegionOfDefinition(args, rod);
     if ( !ret ||
          _preserveBB->getValue() ) {
@@ -372,7 +380,24 @@ ReformatPlugin::render(const RenderArguments &args)
 {
     ofxsRenderFailsUnless(*this, getType().has_value(), "Unknown type");
     ofxsRenderFailsUnless(*this, getResize(args.time).has_value(), "Unknown resize type");
+    ofxsRenderFailsUnless(*this, scaleIsPositive(args.time), "Scale must be positive");
     Transform3x3Plugin::render(args);
+}
+
+// With the Scale type, a scale <= 0 (or NaN) gives no image: an error, as in the reference host. The RoD action
+// fails too, since a host does not call render for the empty RoD of such a scale.
+bool
+ReformatPlugin::scaleIsPositive(const double time) const
+{
+    if (getType() != eReformatTypeScale) {
+        return true;
+    }
+    OfxPointD scale = _scale->getValueAtTime(time);
+    if ( _scaleUniform->getValueAtTime(time) ) {
+        scale.y = scale.x;
+    }
+
+    return (scale.x > 0.) && (scale.y > 0.);
 }
 
 // recturn the input format in pixel units (we use a RectD in case the input format is the RoD)

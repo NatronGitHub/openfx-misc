@@ -1329,6 +1329,8 @@ tests=(
     # a constant image stays constant (the weights sum to 1), also through CornerPin, Card3D and Reformat
     "Transform Lanczos6 rotate solid|net.sf.openfx.TransformPlugin|filter|*|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 rotate=30 filter=Lanczos6 --frames 0 --window 200,200,400,300"
     "CornerPin Sinc4 solid|net.sf.openfx.CornerPinPlugin|filter|float|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 filter=Sinc4 to2=700,30 --frames 0 --window 200,200,400,300"
+    # a Lens-In Focal of 0 renders black (no transform), as the reference
+    "Card3D lens-in focal 0 black|net.sf.openfx.Card3D|filter|*|max=0,0,0,0||-i Source=solid:0.25,0.5,0.75,1 lensInFocal=0 --frames 0 --window 300,250,400,300"
     "Card3D Lanczos4 solid|net.sf.openfx.Card3D|filter|float|multipar=true+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 filter=Lanczos4 cardRotate=0,0,10 --frames 0 --window 300,250,400,300"
     "Reformat Lanczos6 scale 0.5 solid|net.sf.openfx.Reformat|filter|float|multipar=true+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 reformatType=Scale reformatScale=0.5,0.5 filter=Lanczos6 --frames 0 --window 100,100,200,200"
     # Downscale Filtering (#270, #493): a 1-pixel checker scaled by 0.4 aliases with the supersampling

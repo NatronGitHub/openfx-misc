@@ -1933,7 +1933,17 @@ Card3DPlugin::getInverseTransformCanonical(double time,
 
     double lensInFocal = _lensInFocal->getValueAtTime(time);
     double lensInHAperture = _lensInHAperture->getValueAtTime(time);
-    double a = lensInHAperture / (std::max)(1e-8, lensInFocal);
+    // a negative focal flips the card, and a focal of 0 renders nothing (black), as in the reference host (the
+    // 2.5.0 hard range was at least 1e-8); a NaN focal is 1e-8, as before
+    if (lensInFocal == 0.) {
+        return false;
+    }
+    if ( std::isnan(lensInFocal) ) {
+        lensInFocal = 1e-8;
+    } else if (std::abs(lensInFocal) < 1e-8) {
+        lensInFocal = std::copysign(1e-8, lensInFocal);
+    }
+    double a = lensInHAperture / lensInFocal;
     mat(0,0) *= a;
     mat(1,0) *= a;
     mat(2,0) *= a;
