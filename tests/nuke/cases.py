@@ -4327,7 +4327,16 @@ CASES += [
                        "blurType": "Uniform"}),
          nuke_post=_vb_forward("vb_rand"),
          **dict(_VB_RAND_INSIDE, tolerance=2e-4)),
-    # soft_lines: each moving pixel's segment over 3 by 3 pixels
+    # soft_lines: each pixel's segment over 3 by 3 pixels, still pixels too,
+    # so it blurs at Motion Amount 0 as well
+    case("VectorBlur2 soft_lines, scale 0, vb_rand",
+         ("VectorBlur2", {"soft_lines": True}),
+         (VECTORBLUR, {"softLines": 1}),
+         nuke_post=_vb_forward("vb_rand"), **_VB_RAND_INSIDE),
+    case("VectorBlur2 soft_lines, scale 0, uv_offset 2 1, vb_rand",
+         ("VectorBlur2", {"soft_lines": True, "uv_offset": [2, 1]}),
+         (VECTORBLUR, {"softLines": 1, "uvOffset": [2, 1]}),
+         nuke_post=_vb_forward("vb_rand"), **_VB_RAND_INSIDE),
     case("VectorBlur2 soft_lines, vb_rand",
          ("VectorBlur2", {"scale": 1, "soft_lines": True}),
          (VECTORBLUR, {"motionAmount": [1, 1], "softLines": 1}),

@@ -2343,6 +2343,8 @@ tests=(
     # every depth and at render scale 0.5
     "VectorBlur Scatter Alpha tile|net.sf.openfx.VectorBlur|general|*|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none motionAmount=40,20 alpha=3 method=Scatter blurType=Uniform --frames 0 --window 100,100,300,250"
     "VectorBlur Scatter Alpha tile scale 0.5|net.sf.openfx.VectorBlur|general|float|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none motionAmount=40,20 alpha=3 method=Scatter --scale 0.5 blurType=Uniform --frames 0 --window 50,50,150,125"
+    # Soft Lines at Motion Amount 0 (the default): every pixel is spread over 3 by 3, so it is no identity
+    "VectorBlur Scatter Soft Lines at Motion Amount 0|net.sf.openfx.VectorBlur|general|float|notidentity+tol=1e-6+mean=0.111111,0.111111,0.111111,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none softLines=1 --frames 0 --window 32,32,33,33"
     # FrameBlend Min/Max where no frame is used (FgM > 0 everywhere): 0 (it was +-infinity)
     "FrameBlend Min no frame|net.sf.openfx.FrameBlend|filter|*|mean=0,0,0,0||-i Source=solid:0.5,0.5,0.5,1 -i FgM=solid:1,1,1,1 -i Mask=none operation=Min"
     # Product where no frame is used: the initial value, white (it was almost black on byte and short images, issue #335)

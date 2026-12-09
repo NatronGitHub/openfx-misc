@@ -1464,13 +1464,18 @@ VectorBlurPlugin::isIdentity(const IsIdentityArguments &args,
     if ( (OutputEnum)_output->getValueAtTime(time) == eOutputUVs ) {
         return false;
     }
+    // Scatter with Soft Lines spreads every pixel, still ones too
+    const bool scatter = (MethodEnum)_method->getValueAtTime(time) == eMethodScatter;
+    if ( scatter && _softLines->getValueAtTime(time) ) {
+        return false;
+    }
     // no vector moves a pixel, and the region of definition is the Source's
     const OfxPointD scale = _scale->getValueAtTime(time);
     const OfxPointD constant = _constant->getValueAtTime(time);
     const bool uvConnected = _uvClip && _uvClip->isConnected();
     // (Scatter with an Alpha channel other than the constant 1 multiplies the pixels by their alpha, even when they
     // do not move)
-    const bool dropsPixels = uvConnected && ( (MethodEnum)_method->getValueAtTime(time) == eMethodScatter ) && !alphaIsOne(time);
+    const bool dropsPixels = uvConnected && scatter && !alphaIsOne(time);
     if ( ( (scale.x == 0.) && (scale.y == 0.) && !dropsPixels ) || ( !uvConnected && (constant.x == 0.) && (constant.y == 0.) ) ) {
         OfxRectD rod = {0., 0., 0., 0.};
         const OfxRectD srcRod = ( _srcClip && _srcClip->isConnected() ) ? _srcClip->getRegionOfDefinition(time) : rod;
