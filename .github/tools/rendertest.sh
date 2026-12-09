@@ -225,9 +225,10 @@ pfm("vramp32.pfm", 32, 32, lambda x, y, c: (y + 0.5) / 32.)
 # impulse.pfm: a 64x48 PF, black except a white pixel at (32,24) (for the "max" check of a blur);
 # delta.pfm: a 1x1 PF kernel (for the "conv" check of an output that must be its input)
 pfm("impulse.pfm", 64, 48, lambda x, y, c: 1. if (x, y) == (32, 24) else 0.)
-# impulse256.pfm, impulse256.alpha.pfm: a 256x256 PF and its alpha (read as premultiplied),
-# transparent black except an opaque white pixel at (128,128) (for large blurs: every channel is
-# the kernel)
+# impulse256.pfm, impulse256.alpha.pfm: a 256x256 PF and its alpha, transparent black except an
+# opaque white pixel at (128,128) (for large blurs: read as premultiplied, #premult, every channel
+# is the kernel; read as unpremultiplied, the default, the colour is 1 where the alpha is above
+# 1e-6)
 pfm("impulse256.pfm", 256, 256, lambda x, y, c: 1. if (x, y) == (128, 128) else 0.)
 pfm("impulse256.alpha.pfm", 256, 256, lambda x, y, c: 1. if (x, y) == (128, 128) else 0., nc=1)
 # impulse3.pfm: impulse.pfm times 3 (a difference above 1 for Sharpen and Soften, #313)
@@ -2627,6 +2628,11 @@ tests=(
     # 0.0000003532 (one pixel off: 0 or 0.0000234); the tiles are the same as the full render
     "CImgZDefocus disc, FFT|net.sf.cimg.CImgZDefocus|general|float|tile+tol=1e-8+max=0.0000237768,0.0000237768,0.0000237768,0.0000237768||--frames 0 -i Source=file:impulse256.pfm+impulse256.alpha.pfm#premult -i Depth=solid:2,2,2,1 -i Filter=none depthType=0 useFocusPoint=0 focus=1 size=240 maxSize=130 slices=13 aperture=1 blurInside=0"
     "CImgZDefocus disc, FFT, edge pixel|net.sf.cimg.CImgZDefocus|general|float|tol=1e-8+mean=0.0000003532,0.0000003532,0.0000003532,0.0000003532||--frames 0 -i Source=file:impulse256.pfm+impulse256.alpha.pfm#premult -i Depth=solid:2,2,2,1 -i Filter=none depthType=0 useFocusPoint=0 focus=1 size=240 maxSize=130 slices=13 aperture=1 blurInside=0 --window 128,248,129,249"
+    # The same, unpremultiplied: the colour is 1 where the alpha is above 1e-6, and 0 elsewhere
+    # (the FFT's round-off there, divided by the alpha, gave colours up to 5880). The mean colour
+    # is the fraction of the pixels whose alpha is above 1e-6, 0.645981 (a pixel is 1.5e-5), which
+    # pins the threshold: 1e-7 gives 0.648453, 2.4e-5 (above the peak alpha) 0
+    "CImgZDefocus disc, FFT, unpremultiplied|net.sf.cimg.CImgZDefocus|general|float|tol=1e-5+max=1,1,1,0.0000237768+mean=0.645981,0.645981,0.645981,0.0000152588||--frames 0 -i Source=file:impulse256.pfm+impulse256.alpha.pfm -i Depth=solid:2,2,2,1 -i Filter=none depthType=0 useFocusPoint=0 focus=1 size=240 maxSize=130 slices=13 aperture=1 blurInside=0"
     # Edge-repeat boundary conditions: outside of the Source, its edge pixels are repeated. The
     # vertical ramp (y + 0.5)/32, blurred by the Gaussian aperture of radius 4 (a radius of
     # Size*|1 - focus/depth| = 8*|1 - 1/2|, exactly a slice; a standard deviation of sqrt(2),

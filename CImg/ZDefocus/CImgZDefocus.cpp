@@ -902,7 +902,8 @@ sliceBoxes(const CImg<float>& sliceCoord,
 }
 
 // Write the merged result (which covers procRect, see render()), divided by its coverage and
-// unpremultiplied if the Source is (srcPremult), to dst within outRect.
+// unpremultiplied if the Source is (srcPremult), to dst within outRect. An unpremultiplied pixel
+// whose alpha is below kMinWeight has no colour.
 void
 writeOutput(const CImg<cimgpix_t>& result,
             const OfxRectI& procRect,
@@ -926,11 +927,15 @@ writeOutput(const CImg<cimgpix_t>& result,
             for (int c = 0; c < nComps; ++c) {
                 d[c] = result(ix, iy, 0, c) * norm;
             }
-            if ( unpremultiplied && (d[3] > 0.f) ) {
+            if (unpremultiplied) {
+                // below kMinWeight, the alpha cannot be told from the FFT's round-off (which
+                // scales with the image values), and neither can the colours: dividing them would
+                // give arbitrary colours, so they are set to 0 (also for a real alpha below it, as
+                // a very bright pixel blurred over a large disc)
                 const float a = d[3];
-                d[0] /= a;
-                d[1] /= a;
-                d[2] /= a;
+                for (int c = 0; c < 3; ++c) {
+                    d[c] = (a > kMinWeight) ? (d[c] / a) : 0.f;
+                }
             }
         }
     }
