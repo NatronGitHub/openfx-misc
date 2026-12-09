@@ -621,6 +621,7 @@ IMAGES = {
     "clear": _const(0., 0., 0., 0.),
     "black": _const(0., 0., 0., 1.),
     "depth2": _const(2., 2., 2., 1.),
+    "depth4": _const(4., 4., 4., 1.),
     "screen": _const(.1, .2, .8, 1.),
     "screen_green": _const(.2, .8, .1, 1.),
     # PIK: a screen colour with negative components, and two foregrounds.
@@ -3874,6 +3875,19 @@ CASES += [
                                     "matrix22": 4, "matrix23": -1,
                                     "matrix32": -1}),
          input="ramp", channels="rgba", tolerance=1e-4),
+    # The reference's default math (far = 0) behaves as Disparity: at a focus
+    # of 1, the disparity 4 gets Size*|1 - 4| = 15 (Depth: 3.75), clamped to
+    # Maximum Size, the last kernel level (radius 9.15).
+    case("ZDefocus2 far = 0, focus 1, disparity 4 (ZDefocusCImg defaults)",
+         ("ZDefocus2", {"center": 1.}),
+         (CIMG + "CImgZDefocus", {"focus": 1., "useFocusPoint": 0}),
+         nuke_inputs=["impulse"],
+         clips={"Source": "impulse", "Depth": "depth4"},
+         nuke_post=("d = nuke.nodes.Expression(inputs=[images['impulse']],"
+                    " expr0='4')\n"
+                    "d['channel0'].fromScript('depth.Z')\n"
+                    "n.setInput(0, d)"),
+         channels="rgb", tolerance=1e-3),
     # Blur Inside: an in-focus impulse (depth 1 at focus 1) gets the fixed
     # 3x3 in-focus kernel.
     case("ZDefocus2 blur inside, in focus (ZDefocusCImg Blur Inside)",
@@ -3901,40 +3915,52 @@ CASES += [
 ]
 
 
-def zdefocus_case(image, size):
-    """ZDefocus2's disc against ZDefocusCImg's Disc aperture, at depth 2.
+def zdefocus_case(image, size, max_size=40., gaussian=False):
+    """ZDefocus2's disc (or Gaussian) against ZDefocusCImg's, at depth 2.
 
     The Depth input is 2 everywhere (depth.Z in the reference) and the focus
     is 1, so the blur radius is Size/2 everywhere. The checks: the output
     near the image edges (edge repeat), the ellipse of the non-square pixels
-    (Size is canonical) and the profile of the disc (a smooth edge at radius
-    Size/2 - 0.5).
+    (Size is canonical) and the profile of the disc (a smooth edge 0.57
+    inside the kernel radius of its level).
 
     The white cases are guards: a constant image stays constant with any
     normalized kernel, so they pass on master too, and they fail if the edge
     mode darkens or brightens the image edges (zero or mirrored pixels).
 
-    The reference's disc radius is piecewise constant in Size: in these
-    cases, where the blur diameter is Size, its step boundaries are at the
-    diameters 20/23 + C*(j + phi)^2 (steps of about 1 near Size 10), so a
-    continuous radius matches it only near one Size per step: sizes 10 and 8
-    on the ramp and impulse differ by up to 0.012 at the disc edge.
+    The blur radius goes in steps (the kernel levels of ZDefocusCImg), as
+    in the reference: at Maximum Size 40, the radii 5 and 4 (sizes 10 and 8)
+    get the kernels of radius 4.89 and 3.90, the middles of their steps. The
+    cases at Maximum Sizes 7.3 and 60 check the number of levels (2*7.3
+    rounded up, 15; at most 50) and their spacing. The Gaussian case (the
+    reference's shape 0) is a guard that the Gaussian aperture gets the same
+    kernel levels: it passes on master too.
 
     Args:
         image: the Source input (white, ramp or impulse).
         size: the Size (and size) of both nodes.
+        max_size: the Maximum Size (and max_size) of both nodes.
+        gaussian: compare the Gaussian apertures (shape 0) instead of the
+            discs.
 
     Returns:
         The case.
     """
-    return case("ZDefocus2 depth 2, focus 1, size %g, %s (ZDefocusCImg disc)"
-                % (size, image),
-                ("ZDefocus2", {"math": "depth", "center": 1., "size": size,
-                               "max_size": 40.}),
+    name = "size %g" % size
+    if max_size != 40.:
+        name += ", maximum %g" % max_size
+    nuke_params = {"math": "depth", "center": 1., "size": size,
+                   "max_size": max_size}
+    if gaussian:
+        nuke_params["shape"] = 0.
+    return case("ZDefocus2 depth 2, focus 1, %s, %s (ZDefocusCImg %s)"
+                % (name, image, "Gaussian" if gaussian else "disc"),
+                ("ZDefocus2", nuke_params),
                 (CIMG + "CImgZDefocus", {"depthType": "Depth", "focus": 1.,
-                                         "size": size, "maxSize": 40.,
+                                         "size": size, "maxSize": max_size,
                                          "useFocusPoint": 0,
-                                         "aperture": "Disc"}),
+                                         "aperture": ("Gaussian" if gaussian
+                                                      else "Disc")}),
                 nuke_inputs=[image],
                 clips={"Source": image, "Depth": "depth2"},
                 nuke_post=("d = nuke.nodes.Expression("
@@ -3946,6 +3972,9 @@ def zdefocus_case(image, size):
 
 CASES += [zdefocus_case(_image, _size) for _size in (20., 10., 8.)
           for _image in ("white", "ramp", "impulse")]
+CASES += [zdefocus_case(_image, _size, _max) for _size, _max in
+          ((9., 7.3), (14., 60.)) for _image in ("ramp", "impulse")]
+CASES += [zdefocus_case("impulse", 20., gaussian=True)]
 
 # ------------------------------------------------------------------ Time
 # "frame" has red = the frame number; hostDemo's clips have frames 0-25.

@@ -7,23 +7,25 @@ the open-source implementations, the improvements made before its release, how i
 parameters map onto those of Foundry's documented ZDefocus, and a survey of faster methods. The plug-in comes from issue
 [#32](https://github.com/NatronGitHub/openfx-misc/issues/32); the fixes and features of
 [#266](https://github.com/NatronGitHub/openfx-misc/issues/266) (the blur formula, depth types,
-soft slices, background fill, blur inside, Gaussian size, radii and defaults) were made before
+soft slices (later replaced by the kernel levels, 6.2), background fill, blur inside, Gaussian size, radii and defaults) were made before
 its first release.
 
 **TL;DR**
 
 - The blur is the thin-lens circle of confusion, which is linear in inverse depth: the blur of a
   pixel is proportional to its inverse-depth (or disparity) distance to the focus, and `Size` is
-  the blur radius at infinity (with no Depth of Focus). Slices evenly spaced in blur size are
-  evenly spaced in inverse depth, which is the right choice.
+  the blur radius at infinity (with no Depth of Focus). The blur radii go in steps, the kernel
+  levels, which are finer for small blurs (evenly spaced in the square root of the radius), as in
+  the reference's renders, and each level is a slice.
 - Six depth types: Depth, Disparity (zero at infinity), Disparity with Offset (stereo or
   monocular estimates, whose offset is unknown), Direct (a map that directly controls the
   blur), and Negated Depth and Negated Disparity.
-- Each pixel is shared by its two neighbouring slices, so a depth gradient shows no bands, and
-  the background hidden by each slice in front of the focal plane is filled before the slice is
-  merged, so a blurred foreground has no hard inner edge over a sharp background.
+- Each pixel is in the slice of its kernel level, and the background hidden by each slice in
+  front of the focal plane is filled before the slice is merged, so a blurred foreground has no
+  hard inner edge over a sharp background.
 - Remaining artifacts: fringes at antialiased depth edges (3.6), a filled background that can
-  look smeared (3.2), and a blend of two blur sizes instead of the exact one between slices (3.1).
+  look smeared (3.2), and steps of the blur radius on depth gradients, as in the reference's
+  renders (3.1).
 - Faster methods (section 8): the Disc aperture switches to the FFT at large radii, as the
   Gaussian does; a GPU path for the same layered method comes next.
 
@@ -183,27 +185,29 @@ All in `ZDefocusPlugin::render()` unless noted.
 6. **Load and classify.** The Source is premultiplied if it is not. Outside of the Source bounds,
    its edge pixels are repeated, with the depth of the repeated pixel (edge-repeat boundary
    conditions, 3.4: `loadPremultiplied()`, `sliceCoordinates()`). For each pixel: the signed
-   blur radius b (1.3) gives the slice coordinate q = b*n/Max in [-n, n] (n = Focus Slices,
-   `BlurModel::sliceCoordinate()`). With k0 = floor(q), the pixel has the weight 1 in slice k0 and
-   q - k0 in slice k0 + 1 (`sliceWeight()`, 6.2).
-7. **Slice bounding boxes**: each pixel is in the boxes of the slices where its weight is not 0.
+   blur radius b (1.3) gives the slice coordinate q, the kernel level of |b| with the sign of b
+   (`BlurModel::sliceCoordinate()`, `KernelLevels::level()`, 6.2). With m = Maximum Size,
+   r0 = 10/23, M = m - r0 and n = min(ceil(2m), 50) levels on each side, the level of |b| <= m is
+   min(n, floor((n + 1/2)*(sqrt((|b| - r0)/M) + r0/M))), and 0 for |b| <= r0. The pixel is in
+   slice q only (`sliceWeight()`).
+7. **Slice bounding boxes**: each pixel is in the box of its slice.
 8. **Per slice, from k = -n (farthest, most blurred background) to k = +n (nearest)**:
-   - kernel diameter s_k = 2*|k|*Max/n, times the render scale (and divided by the pixel aspect
-     ratio along x);
+   - kernel radius r_k = r0 + M*((|k| + 1/2)/(n + 1/2) - r0/M)^2, the middle of the step of
+     level |k| (`KernelLevels::radius()`), and 0 for k = 0, times the render scale (and divided
+     by the pixel aspect ratio along x);
    - crop the slice bounding box grown by the kernel radius (twice the kernel radius with the
      background fill below, which is blurred from the pixels around);
    - build a layer with C + 1 channels (`setWeightedImage()`): the premultiplied color of the
      slice pixels times their weight, and the weight (the slice mask M_k).
      For a slice in front of the focal plane (k > 0) with Fill Background on, C + 1 more
      channels: the premultiplied color behind the slice and its weight (`behindWeight()`:
-     clamp(k - q, 0, 1), the part of the pixel that is not in slice k or nearer, times
-     clamp(k + 1 - |q|, 0, 1), which leaves out the pixels blurrier than slice k);
+     1 for the pixels behind slice k, q < k, that are not blurrier than it, |q| <= k);
    - blur all channels with the aperture (`apertureBlur()`), with zero boundary conditions
      outside of the processed rectangle, which contains the kernel of every rendered pixel:
      Gaussian (`gaussianBlur()`: a separable Gaussian of standard deviation r/sqrt(8),
      truncated to |dx|, |dy| <= r, a direct convolution for small kernels and the FFT for
      large ones), antialiased elliptic disc (`discBlur()`, row prefix sums for small kernels and
-     the FFT for large ones: an edge at the ellipse of y radius r - 0.5, smoothed by a Gaussian
+     the FFT for large ones: an edge at the ellipse of y radius r - 0.57, smoothed by a Gaussian
      of standard deviation 0.23 pixel),
      or custom kernel
      (`customBlur()`, direct convolution or FFT);
@@ -212,9 +216,10 @@ All in `ZDefocusPlugin::render()` unless noted.
      part (1 - coverage) of the result gets the blurred color behind the slice divided by its
      blurred weight, in the proportion min(1, blurred weight/(1 - a)) of the part of the kernel
      that is not the slice;
-   - with Blur Inside, at k = 0: the in-focus pixels (q = 0) are a separate layer, blurred by the
-     Blur Inside kernel (1.4; a Gaussian of the same standard deviation at a reduced render
-     scale), merged after the rest of slice 0;
+   - with Blur Inside, at k = 0: the in-focus pixels (a blur of 0, not the other pixels of level
+     0, as in the reference's renders) are a separate layer, blurred by the Blur Inside kernel
+     (1.4; a Gaussian of the same standard deviation at a reduced render scale), merged after the
+     rest of slice 0;
    - merge over the accumulated result (`mergeOver()`), with a = clamp(blur(M_k), 0, 1):
      result = blur(C_k) + (1 - a)*result, coverage = a + (1 - a)*coverage. This is the
      Porter-Duff "over" [5, 1984].
@@ -230,14 +235,29 @@ size of the near slice's blur, where the near slice is semi-transparent.
 **Measured behaviour.** The defaults (7.3) match the reference node's renders at its defaults.
 At its default math ("far = 0", an inverse depth that is 0 at infinity), the reference's renders
 behave as Disparity: the blur radius is Size*|1 - disparity/focus|, so with the default focus of
-0 every pixel with a disparity above 0 gets Maximum Size, and the sky gets Size.
+0 every pixel with a disparity above 0 gets Maximum Size, and the sky gets Size. In the
+reference's renders, the kernel is the same within each step of the blur radius, and the step
+boundaries are those of step 6 within 3e-5 pixel (probed with the Disc on an impulse, at Maximum
+Size 1.3 to 160, and over the whole range of blur radii at Maximum Size 10, 20 and 40). This holds
+with its automatic layer spacing, its default, whatever its number of depth layers (10 to 200); with
+the automatic spacing off, its depth layers set the number of levels instead, with the same
+formula (probed with 10, 20, 40 and 100 layers, also above 2*Maximum Size and above 50). Its kernel
+in each step matches our Disc at the middle of the step (step 8), with the edge 0.57 inside the
+radius, within 9e-4 on the tests/nuke cases. A blur that reaches Maximum Size gets the last level,
+of radius about Maximum Size minus 0.87; the reference's Gaussian filter shape saturates the same
+way, so the levels are used for every aperture.
+
+What does not match: the edge is a single fit for all radii, so small blurs differ more. On an
+impulse, the difference grows as the kernel radius shrinks: 1.4e-4 at a radius of 9.9, 8.9e-4 at
+3.9, 1.0e-3 at 3.5 and 2.3e-3 at 2.9, at any Maximum Size. The Gaussian aperture, with the same
+levels, differs by up to 1.6e-3 at a radius of 4, and by at most 3.4e-4 from a radius of 8 on.
 
 ### 2.2 Complexity
 
-Let N be the number of pixels in the processing rectangle, C the number of channels (1 to 4) and
-n the number of slices on each side. Each non-empty slice blurs C + 1 channels over its (grown)
-bounding box (2C + 2 for the slices in front of the focal plane with Fill Background), so in the
-worst case (every slice spans the image):
+Let N be the number of pixels in the processing rectangle, C the number of channels (1 to 4) and n
+the number of kernel levels on each side (at most 50). Each non-empty slice blurs C + 1 channels
+over its (grown) bounding box (2C + 2 for the slices in front of the focal plane with Fill
+Background), so in the worst case (every slice spans the image):
 
 - Gaussian: O((C+1) * N * s) per slice for small kernels (two passes of s + 1 taps), and
   O((C+1)/2 * F log F) with the FFT for large ones (2.3), so the cost stops growing with the
@@ -249,9 +269,11 @@ worst case (every slice spans the image):
 - Custom, FFT: O((C+1)/2 * F log F) per slice, with F the padded FFT size (two channels per
   complex FFT, plus one FFT of the kernel).
 
-Sharing the pixels between two slices keeps the number of blurs, but a depth gradient makes the
-slice boxes about twice as wide, and Fill Background blurs C + 1 more channels in the slices in
-front of the focal plane. The measured render times are in #269.
+On a depth gradient, the slices are strips, each grown by its kernel radius on each side, so the
+cost grows with the number of levels that the gradient spans. Fill Background blurs C + 1 more
+channels in the slices in front of the focal plane. With a scattered depth (foliage, noise),
+every level used covers the whole frame, so the cost is that of up to 2n + 1 full-frame slices
+(101 at Maximum Size 25 and above, 41 at Maximum Size 10).
 
 Plus the tile overhead: each tile is processed with a margin of the maximum kernel half-size on
 each side, so small tiles cost (tile + 2*pad)^2 / tile^2 more.
@@ -263,7 +285,8 @@ Memory: the source (C floats per pixel), the slice coordinates, the result (C + 
 
 `customBlur()` uses the direct convolution when K*W*H < 100*F, where K is the number of kernel
 pixels and F the area of the zero-padded FFT, assuming 1 ns per pixel and kernel pixel for the
-direct convolution and 100 ns per FFT pixel (this cost model is out of date, #266). Both paths
+direct convolution and 100 ns per FFT pixel, the cost that the Gaussian and Disc apertures use
+(`kGaussianFFTCost`, measured with pocketfft on 1920x1080 frames). Both paths
 give the same results up to rounding and FFT ringing (the mask is clamped to [0, 1] for that),
 and both compute a true convolution (CImg's `convolve()` mirrors the kernel, as the FFT product
 does), which is the right operation for a scattering point spread function.
@@ -283,18 +306,16 @@ affected?
 
 ### 3.1 Discretization (banding between slices)
 
-If all pixels of a slice get the same blur, a continuous depth gradient (a floor, a wall seen at
-an angle) gets kernel diameter steps of 2*Max/n pixels: 1 pixel with the defaults (Maximum
-Size 10, 20 slices), 5 pixels with Maximum Size 50. The eye is most sensitive to these steps
-near focus, where the relative blur change is largest.
+All the pixels of a slice get the same blur, so a continuous depth gradient (a floor, a wall seen
+at an angle) gets steps of the kernel radius. The eye is most sensitive to these steps near
+focus, where the relative blur change is largest.
 
-*Handled* by sharing each pixel between its two neighbouring slices (6.2): its blur is a blend
-of the two slice blur sizes, which changes continuously with depth. On a disparity ramp with a
-blur from 0 to 40 pixels (disc, 10 slices), the largest step of the residual contrast between
-adjacent columns goes from 0.038 (hard slices) to 0.0036. The remaining error is that a blend of
-two discs is not the disc of the intermediate size (its edge is softer), which is relatively
-larger near focus; more slices reduce it at a linear cost. The final normalization also removes
-the dark seams ("cracks") that unnormalized layered methods show [15, 2005].
+*Affected*, as the reference's renders: the kernel levels (6.2) are evenly spaced in
+sqrt(r - r0), so the steps are 2*sqrt(M*(r - r0))/(n + 1/2) pixels of radius, finer near focus:
+with the defaults (Maximum Size 10, 20 levels), 0.23 pixel at a radius of 1 and 0.88 pixel at
+9; with Maximum Size 50 (50 levels), 0.21 pixel at 1 and 1.75 pixels at 40. The final
+normalization removes the dark seams ("cracks") that unnormalized layered methods show
+[15, 2005].
 
 ### 3.2 Partial occlusion (missing background behind a blurred foreground)
 
@@ -430,8 +451,9 @@ topic, the methods are listed in chronological order; the order across bullets i
 - Kraus and Strengert split the image into sub-images by depth with smooth matting functions,
   blur them with a pyramid (down- and up-sampling) normalized by alpha, fill the disoccluded
   regions by pyramidal interpolation, and composite them [21, 2007]. It is the closest published
-  relative of our design; it already contains the two improvements 6.2 (smooth assignment) and
-  6.3 (hole filling).
+  relative of our design; it already contains the improvement 6.3 (hole filling), and its
+  smooth matting functions blend neighbouring sub-images, as our slices did before the kernel
+  levels (6.2).
 - Kosloff, Tao and Barsky spread rectangles in constant time per pixel on layered scenes
   [27, 2009]. Schedl and Wimmer render separate depth layers and blur them with recursive
   Gaussians to solve partial occlusion [31, 2012], [32, 2013]; Selgrad et al. filter depth-peeled
@@ -567,19 +589,26 @@ The blur follows the documented formula (1.3): one formula for depth and dispari
 every focus value, and a Depth of Focus that is only a dead zone. With no Depth of Focus, the
 output is the thin-lens formula Size*|z_f/z - 1|.
 
-### 6.2 Soft (two-slice) assignment: no banding at the same number of slices
+### 6.2 Kernel levels: the reference's blur steps
 
-Each pixel has a continuous slice coordinate q = blur*n/Max in [-n, n], with k = floor(q) and
-t = q - k. It is *fully* (mask 1) in slice k, which is the farther of the two in compositing
-order, and with mask t (and premultiplied color t*C) in slice k + 1. Because slice k + 1 is
-composited over slice k, the result at that pixel is t*C + (1 - t)*1*C with coverage
-t + (1 - t) = 1: an exact linear blend of the two blur sizes, so the blur changes continuously
-with depth. This is the spirit of the smooth matting functions of Kraus and Strengert [21, 2007] and
-of interpolating between neighbouring layers in layered methods [31, 2012], [38, 2015].
+The first versions spread the slices evenly in blur size, n = Focus Slices on each side, and
+shared each pixel between its two neighbouring slices: with the slice coordinate q = blur*n/Max,
+k = floor(q) and t = q - k, it was fully in slice k and had the mask t in slice k + 1, a linear
+blend of two blur sizes in the spirit of the smooth matting functions of Kraus and Strengert
+[21, 2007]. Its blur changed continuously with depth, but a blend of two discs is not the disc
+of the intermediate size: against the reference's renders, the disc edge differed by up to 0.012
+at Maximum Size 40 (sizes 10 and 8).
 
-- Gain: no banding (3.1); fewer slices are needed for the same quality.
-- Cost: the same number of blurs, but each slice's bounding box grows (about twice as wide on a
-  depth gradient): see 2.2 for the measured times.
+The reference's blur radius goes in steps instead: its kernel is the same within each step, and the
+step boundaries are evenly spaced in sqrt(r - r0) (2.1). Each pixel is now in the slice of its
+kernel level (`KernelLevels`), whose kernel is the one of the middle of the step, and the number of
+slices is set by Maximum Size (2*Maximum Size rounded up on each side, at most 50), so the Focus
+Slices parameter is gone.
+
+- Gain: the reference's kernel at every blur size (2.1), and the steps are finer near focus.
+- Cost: hard steps on depth gradients (3.1), as in the reference's renders; up to 50 slices on
+  each side instead of the 20 of the former default, but on a depth gradient each slice is a
+  narrower strip.
 
 ### 6.3 Hole filling of the background before each nearer slice
 
@@ -611,19 +640,19 @@ little. It spreads less than the disc (0.72 to 0.76 times its standard deviation
 proxy renders, which always use it, look slightly sharper than a Disc render. It is a separable
 direct convolution for small kernels, and an FFT of the same kernel for large ones.
 
-The disc is an exact 2D kernel (`discWeight()`): its edge is the circle of radius r - 0.5 (an
-ellipse on non-square pixels, 1.5), half a pixel inside the blur radius, smoothed by a Gaussian of
-standard deviation 0.23 pixel across it, so a pixel at a distance d from the center weighs
-0.5*erfc((d - (r - 0.5))/(0.23*sqrt(2))). The edge ends near the blur radius (the weights are
-below 1e-6 beyond r + 0.6), so the kernel fits the padding of the radius; a radius of 1 pixel or
+The disc is an exact 2D kernel (`discWeight()`): its edge is the circle of radius r - 0.57 (an
+ellipse on non-square pixels, 1.5), about half a pixel inside the blur radius, smoothed by a
+Gaussian of standard deviation 0.23 pixel across it, so a pixel at a distance d from the center
+weighs 0.5*erfc((d - (r - 0.57))/(0.23*sqrt(2))). The edge ends near the blur radius (the weights
+are below 1e-6 beyond r + 0.53), so the kernel fits the padding of the radius; a radius of 1 pixel or
 less is almost sharp. Each kernel row is a sum of nested centered boxes (its weights decrease away
 from its center), each computed with one difference of row prefix sums, so the cost grows with
 the radius, not with the kernel area. Large kernels use the FFT of the same 2D kernel (2.3).
 
 ### 6.5 Depth types: Direct and Disparity with Offset
 
-- **Direct**: blur radius = Size*|v - focus|, larger values farther; the slices are evenly
-  spaced in this value.
+- **Direct**: blur radius = Size*|v - focus|, larger values farther; the kernel levels are those
+  of this blur radius.
 - **Negated Depth** and **Negated Disparity**: the Depth and Disparity types of -v.
 - **Disparity with Offset**: blur radius = Size*|d - d_f|, Size in pixels per disparity
   unit. Exact for stereo disparity with any convergence offset and for affine-invariant inverse
@@ -660,7 +689,7 @@ quotes below are from that page. The algorithm itself is not documented beyond t
 | blur inside | "When enabled, a small amount of blur is applied to the in-focus region." | Blur Inside (1.4) |
 | filter type, filter shape | filter type "disc", "bladed" or "image"; filter shape "Dissolves the filter shape between Gaussian at 0 and disc at 1." | Aperture: Gaussian (filter shape 0), Disc (filter shape 1), Custom (image) |
 | fill foreground | "When enabled, Nuke attempts to compensate for missing information by filling regions in the foreground which are revealed when the foreground goes out of focus." | Fill Background (3.2, 6.3) |
-| depth layers, automatic layer spacing, layer curve | "The number of depth layers to use for the blur."; "ZDefocus automatically works out how many depth layers to use, based on the maximum blur size"; "The curve to apply to the layer spacing." | Focus Slices on each side, evenly spaced in blur size, each pixel shared by two slices |
+| depth layers, automatic layer spacing, layer curve | "The number of depth layers to use for the blur."; "ZDefocus automatically works out how many depth layers to use, based on the maximum blur size"; "The curve to apply to the layer spacing." | no control: one slice per kernel level (6.2), set by Maximum Size, which is the reference's automatic layer spacing (its default); with the automatic spacing off, its depth layers set the number of levels (2.1), which we cannot do |
 
 ### 7.3 Defaults
 
@@ -675,17 +704,13 @@ The ZDefocusCImg defaults (2.1 says how they compare with the reference node's r
 | Size | 5 |
 | Maximum Size | 10 |
 | Aperture | Disc |
-| Focus Slices | 20 on each side |
 | Fill Background | on |
-
-The depth layers (7.2) are not the same control as the Focus Slices (the layers span the depth
-range, the slices are on each side of the focal plane and shared by neighbouring pixels), so the
-Focus Slices keep their own default.
 
 ### 7.4 What we lack
 
 - **far = 1** and **far = -1** math (#266).
-- **Layer control**: automatic spacing and a layer curve.
+- **Layer control**: turning the automatic layer spacing off to set the number of levels with the
+  depth layers (2.1), and a layer curve.
 - **Filters**: a disc-to-Gaussian blend (filter shape), a built-in bladed iris (blades,
   roundness, rotation, inner size/feather/brightness, catadioptric), an aspect ratio, and a
   resampling filter choice for image kernels. We have a disc, a Gaussian and an image kernel; the
@@ -703,7 +728,7 @@ with an unknown offset.
 This section asks which published methods look at least as good as ours and run much faster. Our
 realism criteria are partial occlusion, no banding, bokeh shape and highlights.
 
-Our reference speed (#269) uses 1920x1080 RGBA, 10 slices, Fill Background on and no Blur Inside,
+Our reference speed (#269) uses 1920x1080 RGBA, 10 slices (before the kernel levels), Fill Background on and no Blur Inside,
 on an 18-core Apple M5 Pro shared with other jobs. One frame takes:
 
 - Gaussian aperture: 0.9 to 1.3 s, for a maximum radius of 25 to 200 pixels (the FFT keeps it
