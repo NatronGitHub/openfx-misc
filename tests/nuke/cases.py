@@ -3127,6 +3127,26 @@ CASES += [
          ("IDistort", {"uv": "rgb", "uv_scale": 2, "filter": "impulse"}),
          (ofx_id("IDistort"), {"uvScale": [2, 2], "filter": "Impulse"}),
          **_idistort_inputs("uvwarp"), tolerance=1e-3),
+    # values outside the sliders: a large UV offset (most samples far outside the source); 1.5e-3 for the
+    # 1/64-pixel ties, as "IDistort uv = rgb" (maintainer, 2026-12-10)
+    case("IDistort uv offset -10",
+         ("IDistort", {"uv": "rgb", "uv_offset": -10}),
+         (ofx_id("IDistort"), {"uvOffset": [-10, -10]}),
+         **_idistort_inputs("uvwarp"), tolerance=1.5e-3),
+    case("IDistort uv offset 11",
+         ("IDistort", {"uv": "rgb", "uv_offset": 11}),
+         (ofx_id("IDistort"), {"uvOffset": [11, 11]}),
+         **_idistort_inputs("uvwarp"), tolerance=1.5e-3),
+    # extreme minification (a footprint of 69 to 128 pixels, wider than the kernel's cap of 16): the reference
+    # renders steps every second row there, ours is smooth (known, below)
+    case("IDistort uv scale -1000",
+         ("IDistort", {"uv": "rgb", "uv_scale": -1000}),
+         (ofx_id("IDistort"), {"uvScale": [-1000, -1000]}),
+         **_idistort_inputs("uvwarp"), tolerance=1e-3),
+    case("IDistort uv scale 1100",
+         ("IDistort", {"uv": "rgb", "uv_scale": 1100}),
+         (ofx_id("IDistort"), {"uvScale": [1100, 1100]}),
+         **_idistort_inputs("uvwarp"), tolerance=1e-3),
     # 1.5e-3: with the PAR of 16/15, a few sample positions fall exactly on a 1/64-pixel tie, which our
     # double-precision positions round to the other neighbour; one 1/64 step where the Cubic filter is
     # steepest (midway between two pixels: 1.5 times the ramp's 1/16 per pixel) is 3/2048 = 1.46e-3.
@@ -4935,6 +4955,12 @@ KNOWN = {
         # extra pixel (Rectangle), and Quadratic by default
         "Radial 2 area 100,100-600,476 softness 1", "Radial 2 softness 0.3, plinear",
         "Rectangle 2 softness 40"],
+    581: [
+        # IDistort with a UV Scale of -1000 or 1100: where the footprint is
+        # far wider than the kernel's cap (16 pixels), the reference's values
+        # step every second row (0.06 at most); no model found (neither a
+        # sample centre clamped to the source nor a narrower cap)
+        "IDistort uv scale -1000", "IDistort uv scale 1100"],
     DOCUMENTED: [
         # shears with Exact (the default) widen the filter on purpose; Off and Rows match
         "Transform skewX 0.3", "Transform skewY 0.3",
@@ -5001,7 +5027,9 @@ KNOWN = {
         # https://learn.foundry.com/nuke/content/reference_guide/transform_nodes/stmap.html
         # That sentence describes the input. Our Premultiplied divides the UV
         # and blur values by the UV alpha, while the tests/nuke reference
-        # renders show no effect from its knob (#352, #470)
+        # renders show no effect from its knob (#352, #470): the reference's
+        # renders ignore its documented premultiplied knob; ours follows the
+        # documentation (maintainer decision)
         "IDistort, alpha 0.5, premultiplied",
         "STMap uv = rgb, premultiplied, alpha 0.5",
         "STMap uv = rgb, premultiplied, alpha 0 on the left",
@@ -5075,4 +5103,5 @@ ISSUES = {
     318: 'Documented differences (intentional, from OFX, or accepted)',
     319: 'AppendClip: first output frame, fade curve, cross-dissolve',
     320: 'TimeDissolve: the dissolve starts before the In frame',
+    581: 'IDistort 3: UV Scale far outside the slider',
 }
