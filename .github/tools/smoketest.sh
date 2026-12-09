@@ -99,6 +99,14 @@
 #   shows a missing render or output, or an error or fatal message from the
 #   plug-in; or an output file is missing or empty.
 # - a bundle of BUNDLES is missing, or has fewer plug-ins than its minimum;
+# - a plug-in of a bundle that a release ships (not Test) has a major more than 1 above the
+#   highest major of its identifier in the previous release (tests/released-versions.txt, which
+#   names the release and its bundles), or, if the release did not ship its identifier, a major
+#   other than 1: an incompatible change gets one new major per release cycle, and a major that
+#   no release shipped changes in place. After each release (the post-release step in the
+#   Maintainer Guide's Releases checklist),
+#   .github/tools/released-versions.py > tests/released-versions.txt updates the file; until
+#   then, a warning says that a newer release tag than the file's exists;
 # - a PARAMS render is an identity (see PARAMS below);
 # - an entry of SKIP, IDENTITY, PARAMS or XFAIL is stale (see below).
 # Two cases are not failures: an identity effect (isIdentity) of the IDENTITY list
@@ -457,6 +465,86 @@ for l in open(sys.argv[1]):
 fi
 [ -s "$work/plugins.txt" ] || { echo "no plug-in found in $plugins${only:+ matching $only}"; exit 1; }
 echo "$(wc -l < "$work/plugins.txt" | tr -d ' ') plug-ins (identifier and major version) in $(ls "$work/path" | wc -l | tr -d ' ') bundles"
+
+# The majors, against the previous release (tests/released-versions.txt: line 1 is
+# "# release <tag> <date>", line 2 "# bundles <bundle>...", the bundles that the release
+# shipped, then "identifier major" lines; no later line starts with "# release " or
+# "# bundles "). Only the plug-ins of those bundles are checked. A tree
+# without the file (an older release tag) is not checked.
+majors_rc=0
+released=$top/tests/released-versions.txt
+if [ -f "$released" ]; then
+    # exit status: 3 for a plug-in above its allowed major, 2 for a malformed file (and 1 for
+    # a Python error)
+    python3 -I - "$work/plugins.txt" "$released" "$top" << 'EOF' || majors_rc=$?
+import re
+import subprocess
+import sys
+release, bundles, base = None, None, {}
+with open(sys.argv[2]) as f:
+    for num, line in enumerate(f, 1):
+        words = line.split()
+        if num == 1 and line.startswith("# release ") and len(words) >= 3:
+            release = words[2]
+        elif num == 2 and line.startswith("# bundles ") and len(words) >= 3:
+            bundles = set(words[2:])
+        elif num > 2 and line.startswith(("# release ", "# bundles ")):
+            # only lines 1 and 2 name the release and the bundles
+            print("FAIL  %s:%d: \"# release\" or \"# bundles\" after line 2: %r"
+                  % (sys.argv[2], num, line.rstrip("\n")))
+            sys.exit(2)
+        elif words and not line.startswith("#"):
+            if len(words) != 2 or not re.fullmatch(r"[0-9]+", words[1]):
+                print("FAIL  %s:%d: expected \"identifier major\": %r"
+                      % (sys.argv[2], num, line.rstrip("\n")))
+                sys.exit(2)
+            base[words[0]] = int(words[1])
+if release is None or bundles is None:
+    print("FAIL  %s: line %d is not \"# %s\"" % (sys.argv[2], 1 if release is None else 2,
+                                                  "release <tag> <date>" if release is None
+                                                  else "bundles <bundle>..."))
+    sys.exit(2)
+bad = 0
+with open(sys.argv[1]) as f:
+    for line in f:
+        bundle, pid, major = line.split()
+        if bundle not in bundles:
+            continue
+        if pid not in base:
+            if int(major) != 1:
+                print("FAIL  %s v%s (%s.ofx.bundle): major %s (a plug-in not in %s must be major 1)"
+                      % (pid, major, bundle, major, release))
+                bad += 1
+        elif int(major) > base[pid] + 1:
+            print("FAIL  %s v%s (%s.ofx.bundle): major %s, at most %d (its highest major in %s is %d)"
+                  % (pid, major, bundle, major, base[pid] + 1, release, base[pid]))
+            bad += 1
+print("majors: %s, against %s (tests/released-versions.txt)"
+      % ("%d major%s not allowed" % (bad, "" if bad == 1 else "s") if bad else "ok", release))
+
+
+def version(tag):
+    """Returns (major, minor, patch) of a Natron-X.Y.Z tag, or None for any other tag."""
+    m = re.fullmatch(r"Natron-([0-9]+)\.([0-9]+)\.([0-9]+)", tag)
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+# A release newer than the file's (a warning, not a failure). Nothing without git or tags
+# (a shallow clone).
+try:
+    tags = subprocess.run(["git", "-C", sys.argv[3], "tag", "--merged", "HEAD"], check=True,
+                          capture_output=True, text=True).stdout.split()
+except (OSError, subprocess.CalledProcessError):
+    tags = []
+newest = max((t for t in tags if version(t)), key=version, default=None)
+if newest and version(release) and version(newest) > version(release):
+    print("WARNING  majors baseline is %s but %s is released: regenerate "
+          "tests/released-versions.txt" % (release, newest))
+sys.exit(3 if bad else 0)
+EOF
+else
+    echo "note: no tests/released-versions.txt: the majors are not checked"
+fi
 
 # The lists, for the Python scripts below (one entry per line)
 printf '%s\n' "${SKIP[@]}" > "$work/skip.txt"
@@ -1078,6 +1166,13 @@ sys.exit(1 if bad or (stale and not lenient) else 0)
 EOF
 if [ -n "$failed_workers" ]; then
     echo "smoketest: workers failed: $failed_workers (their plug-ins or renders fail above: no status)"
+    status=1
+fi
+if [ "$majors_rc" = 3 ]; then
+    echo "smoketest: majors not allowed by the previous release (see \"majors:\" above)"
+    status=1
+elif [ "$majors_rc" != 0 ]; then
+    echo "smoketest: the majors are not checked: tests/released-versions.txt is malformed, or the check failed (see above)"
     status=1
 fi
 if [ -n "$out" ]; then
