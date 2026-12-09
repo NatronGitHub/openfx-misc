@@ -948,6 +948,10 @@ CASES += [
          (ofx_id("MultiplyPlugin"), {}), input="Aa", channels="rgba"),
     case("Multiply 2", ("Multiply", {"value": 2}),
          (ofx_id("MultiplyPlugin"), {"value": rgba(2)}), input="ramp"),
+    case("Multiply 2 alpha processed", ("Multiply", {"value": 2}),
+         (ofx_id("MultiplyPlugin"), {"value": rgba(2),
+                                     "NatronOfxParamProcessA": 1}),
+         input="Aa", channels="rgba"),
     case("Multiply 2, alpha (all channels)",
          ("Multiply", {"value": 2}),
          (ofx_id("MultiplyPlugin"), {"value": rgba(2)}), input="Aa",
@@ -1138,6 +1142,15 @@ CASES += [
              "MasterGain": rgba(2.), "MasterOffset": rgba(-.1),
              "MasterGamma": rgba(1.5), "mixLuminance": .7}),
          input="hues01", nuke_warmup=True, tolerance=1e-4),
+    # Mix Luminance after a Contrast (the probe case of test_param_ranges),
+    # on colours in [0, 1]: within 2e-4 of the reference (relatively above
+    # 1); the ramp's pixels with a negative channel and another above 1
+    # differ (see test_param_ranges)
+    case("ColorCorrect contrast 2, mix luminance 1",
+         ("ColorCorrect", {"contrast": 2., "mix_luminance": 1.}),
+         (ofx_id("ColorCorrectPlugin"), {"MasterContrast": rgba(2.),
+                                         "mixLuminance": 1.}),
+         input="hues01", nuke_warmup=True, relative="rgba", tolerance=2e-4),
     case("ColorCorrect test, greys", ("ColorCorrect", {"test": True}),
          (ofx_id("ColorCorrectPlugin"), {"test": 1}), input="grey_ramp",
          tolerance=1e-4),
@@ -2327,6 +2340,55 @@ for _name, _nuke, _ofx in (
         ("Transform", dict(_nuke, center=CENTRE["nuke"])),
         (TRANSFORM, dict(_ofx, center=CENTRE["ofx"])), input="ramp",
         region=INNER, channels="rgba", tolerance=1e-3))
+# Moving, with motion blur (they probe the shutter params in
+# test_param_ranges): keys at frames -1 and 1 (linear, 8 pixels per frame
+# along x and 4 along y; constant outside), rendered at frame 0 with the
+# default Shutter Offset (Start) or Custom. On the linear ramp, the render
+# is the ramp shifted by the mean motion over the shutter interval, so
+# Motion Blur (0 or not), Shutter and Shutter Custom Offset all move it by
+# 2 pixels or more (0.25 in red). The region stays 1 pixel inside the
+# image at the largest shift (8 and 4 pixels). The reference's render
+# differs from ours by up to 0.04 at Motion Blur 4 (0.08 at 1, with long
+# shutters), as point samples at the nearest pixels would: the tolerance
+# is above that.
+def _moving(start, end):
+    """A Nuke XY knob keyed linearly at frames -1 (start) and 1 (end)."""
+    return Script(" ".join("{curve L x-1 %r x1 %r}" % (a, b)
+                           for a, b in zip(start, end)))
+
+
+MOVING = dict(input="ramp", region=(9, 5, 23, 27), channels="rgba",
+              tolerance=0.06)
+# Shutter Offset Custom, so that Shutter Custom Offset is used.
+_CUSTOM = ({"shutteroffset": "custom"}, {"shutterOffset": "Custom"})
+_TRANSFORM_MOVING = (
+    {"translate": _moving([-8, -4], [8, 4]), "motionblur": 4.,
+     "center": CENTRE["nuke"]},
+    {"translate@-1": [cx(-8), -4], "translate@1": [cx(8), 4],
+     "motionBlur": 4., "center": CENTRE["ofx"]})
+_CORNERS = ((1, (0, 0)), (2, (32, 0)), (3, (32, 32)), (4, (0, 32)))
+_CORNER_PIN_MOVING = (
+    dict({"from%d" % _i: [_x, _y] for _i, (_x, _y) in _CORNERS},
+         motionblur=4.,
+         **{"to%d" % _i: _moving([_x - 8, _y - 4], [_x + 8, _y + 4])
+            for _i, (_x, _y) in _CORNERS}),
+    dict({"from%d" % _i: [cx(_x), _y] for _i, (_x, _y) in _CORNERS},
+         motionBlur=4.,
+         **{"to%d@%d" % (_i, _t): [cx(_x + 8 * _t), _y + 4 * _t]
+            for _i, (_x, _y) in _CORNERS for _t in (-1, 1)}))
+for _name, _nuke_extra, _ofx_extra in (
+        ("", {}, {}), (", custom shutter offset",) + _CUSTOM):
+    CASES += [
+        case("Transform moving, motion blur 4" + _name,
+             ("Transform", dict(_TRANSFORM_MOVING[0], **_nuke_extra)),
+             (TRANSFORM, dict(_TRANSFORM_MOVING[1], **_ofx_extra)),
+             **MOVING),
+        case("CornerPin2D moving, motion blur 4" + _name,
+             ("CornerPin2D", dict(_CORNER_PIN_MOVING[0], **_nuke_extra)),
+             (ofx_id("CornerPinPlugin"),
+              dict(_CORNER_PIN_MOVING[1], **_ofx_extra)),
+             **MOVING),
+    ]
 # Quarter turns about the centre with Impulse (#473): the rotations are
 # exact (https://github.com/NatronGitHub/openfx-supportext/issues/296). By
 # 180 degrees, each output pixel is exactly a source pixel, as in the
@@ -2451,8 +2513,7 @@ CASES += [
          **_MINIFY),
 ]
 CASES += [
-    # the centre is the image's, as in "Transform defaults": the range probes
-    # (test_param_ranges.py) render this case with a skew and a scale
+    # the centre is the image's, as in "Transform defaults"
     case("TransformMasked translate 3,-2 with a mask",
          ("TransformMasked", dict(MASKED, translate=[3, -2],
                                   filter="impulse", center=CENTRE["nuke"])),
@@ -2461,6 +2522,16 @@ CASES += [
                                             "center": CENTRE["ofx"]}),
          nuke_inputs=["checker", "mask"],
          clips={"Source": "checker", "Mask": "mask"}, channels="rgba"),
+    # the range probes (test_param_ranges.py) render this case: the ramp is
+    # not symmetric, so that a half turn changes it, and Mix and the mask
+    # matter
+    case("TransformMasked rotate 30 with a mask, ramp",
+         ("TransformMasked", dict(MASKED, rotate=30, center=CENTRE["nuke"])),
+         (ofx_id("TransformMaskedPlugin"), dict(ROWS, rotate=30,
+                                                center=CENTRE["ofx"])),
+         nuke_inputs=["ramp", "mask"],
+         clips={"Source": "ramp", "Mask": "mask"}, region=INNER,
+         channels="rgba", tolerance=1e-3),
     case("TransformMasked translate 3,-2 fringe on a mask",
          ("TransformMasked", dict(MASKED, translate=[3, -2],
                                   filter="impulse", fringe=True)),
@@ -2667,6 +2738,14 @@ CASES += [
     # box, so that the format and the RoD are the same.
     case("Card3D defaults", ("Card3D", {}),
          (ofx_id("Card3D"), {"format": "Size", "size": [cx(32), 32]}),
+         input="checker", channels="rgba", tolerance=1e-3),
+    # a real camera's Lens-In (the card is scaled by H.Aperture / Focal,
+    # 0.72); with Rows (Exact, the default, differs by 0.01 at this
+    # minification, #318)
+    case("Card3D lens-in focal 50, aperture 36, Rows",
+         ("Card3D", {"lens_in_focal": 50, "lens_in_haperture": 36}),
+         (ofx_id("Card3D"), dict(ROWS, format="Size", size=[cx(32), 32],
+                                 lensInFocal=50, lensInHAperture=36)),
          input="checker", channels="rgba", tolerance=1e-3),
     # quarter turns (#473): Card3D's rotations are exact at multiples of 90
     # degrees (the 90-degree pixel-edge tie: #492)
