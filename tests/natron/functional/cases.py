@@ -11,6 +11,9 @@
 - CopyOFX with the layers of its inputs (hostDemo's multiplane host has only
   the hard-coded layers, and renders the color layer), Inject, and the mask
   channel that Natron's channel selector of the Mask input picks.
+- VectorBlur next to a Source offset inside the format (a Crop, with pixels of the
+  format left of it and below it), which hostDemo cannot give: its view-size inputs
+  start at 0, 0, and its file inputs are their own format.
 """
 
 from natronlib import (CHANNEL_PLUGINS, CONSTANT, PREMULT_PLUGINS, STATISTICS, TOLERANCE, check,
@@ -388,3 +391,79 @@ CASES.update((f.__name__, (f, ())) for f in (copy_defaults_a_later, copy_layer_i
                                              copy_mask_from_b_layer, copy_layer_missing_in_a,
                                              copy_inject_no_mask, copy_to_layer_missing_in_b))
 
+
+# ---------------------------------------------------------------------------
+# VectorBlur with a Source offset inside the format (format pixels left of it and below it),
+# which hostDemo cannot give: its view-size inputs start at 0, 0, and its file inputs are their
+# own format.
+
+VECTOR_BLUR = "net.sf.openfx.VectorBlur"
+CROP = "net.sf.openfx.CropPlugin"
+
+
+def pixel_rgba(stats, x, y):
+    """The RGBA of the pixel (x, y) of the input of the ImageStatistics node stats."""
+    param(stats, "restrictToRectangle").set(True)
+    param(stats, "bottomLeft").set(float(x), float(y))
+    param(stats, "size").set(1., 1.)
+    param(stats, "analyzeFrame").trigger()
+    mean = param(stats, "statMean")
+    return tuple(mean.getValue(i) for i in range(4))
+
+
+def vector_blur_source_inside_format(app):
+    """VectorBlur (Scatter, uniform) next to a Source offset inside the format.
+
+    A Constant 1 cropped to x = 20..76, y = 100..140 (Crop 2, Reformat off, Black Outside on: the
+    Crop's output is black at x = 19 and y = 99, and 1 from x = 20).
+    - Moved by 12 pixels along x (UV Offset): the pixels of the format left of the Source are still
+      black pixels of weight 1, and the segments are cut at the format's edges, not at the
+      Source's, so x = 14 to 19 fade from 1/25 to 11/35, the reference host's values. With the
+      still pixels left out, x = 14 to 18 would be 1; with the cut at the Source's edges, x = 14
+      to 16 would receive nothing. Edge Defects on gives the same row (a guard).
+    - Moved by 2-D vectors along x pointing down, (10, -7.6), and along y pointing left,
+      (-7.6, 10): Edge Defects acts at the format's edges only, so the pixels below and left of
+      the Source are the same with it on and off. With Edge Defects at the Source's edges, the
+      taps on the row just below it (the column just left of it) would move inside.
+    """
+    require_plugins(VECTOR_BLUR, CROP, CONSTANT, STATISTICS)
+    crop = create(app, CROP, 2)
+    connect(crop, constant(app, (1., 1., 1., 1.)))
+    param(crop, "bottomLeft").set(20., 100.)
+    param(crop, "size").set(56., 40.)
+    param(crop, "reformat").set(False)
+    param(crop, "blackOutside").set(True)
+    stats = create(app, STATISTICS, 1)
+    connect(stats, crop)
+    for x, y, value in ((19, 120, 0.), (20, 120, 1.), (48, 99, 0.), (48, 100, 1.)):
+        check_rgba(pixel_rgba(stats, x, y), (value,) * 4, "Crop at (%d, %d)" % (x, y))
+    node = create(app, VECTOR_BLUR, 1)
+    connect(node, crop)
+    param(node, "uvOffset").set(12., 0.)
+    param(node, "motionAmount").set(1., 1.)
+    set_option(node, "blurType", "uniform")
+    stats = create(app, STATISTICS, 1)
+    connect(stats, node)
+    expected = (1. / 25, 3. / 27, 5. / 29, 7. / 31, 9. / 33, 11. / 35, 1.)
+    for edge_defects in (False, True):
+        param(node, "edgeDefects").set(edge_defects)
+        for x, value in zip(range(14, 21), expected):
+            check_rgba(pixel_rgba(stats, x, 120), (value,) * 4,
+                       "VectorBlur at x = %d, Edge Defects %s" % (x, edge_defects))
+    # 2-D vectors: below the bottom edge (row 98 is the row just below it) and left of the left edge
+    # (the Crop's RoD starts at x = 19 and y = 99)
+    for offset, pixels, beyond in (((10., -7.6), [(48, y) for y in range(95, 102)], (48, 98)),
+                                   ((-7.6, 10.), [(x, 120) for x in range(16, 23)], (18, 120))):
+        param(node, "uvOffset").set(*offset)
+        rows = {}
+        for edge_defects in (False, True):
+            param(node, "edgeDefects").set(edge_defects)
+            rows[edge_defects] = [pixel_rgba(stats, x, y) for x, y in pixels]
+        k = pixels.index(beyond)
+        check(rows[False][k][3] > 0.01, "VectorBlur %s: nothing reaches %s" % (offset, beyond))
+        for (x, y), off, on in zip(pixels, rows[False], rows[True]):
+            check_rgba(on, off, "VectorBlur %s at (%d, %d), Edge Defects on against off"
+                       % (offset, x, y))
+
+
+CASES[vector_blur_source_inside_format.__name__] = (vector_blur_source_inside_format, ())
