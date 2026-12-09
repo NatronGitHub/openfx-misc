@@ -74,7 +74,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              edge-repeat boundary conditions instead of a normalized convolution;
 //              Size and Maximum Size in canonical coordinates (an ellipse on non-square pixels);
 //              the Disc aperture is an exact 2D kernel with a smooth edge (not row-separable);
-//              the defaults are Disparity, Size 5, Maximum Size 10 and the Disc aperture
+//              the defaults are Disparity, Size 5, Maximum Size 10 and the Disc aperture;
+//              the Blur Inside kernel is [0.126653, 0.746694, 0.126653] (it was [0.125, 0.75, 0.125])
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -181,7 +182,7 @@ unnegatedDepthType(DepthTypeEnum depthType)
 
 #define kParamBlurInside "blurInside"
 #define kParamBlurInsideLabel "Blur Inside"
-#define kParamBlurInsideHint "Slightly blur the pixels that are in focus (with no blur: within the Depth of Focus, or exactly at the focus), with a 3x3 separable kernel [0.125, 0.75, 0.125] of variance 0.25 (a standard deviation of 0.5 pixel), the smallest blur that softens one-pixel edges. By design, only the in-focus region is blurred: the pixels that are out of focus are not affected, even slightly."
+#define kParamBlurInsideHint "Slightly blur the pixels that are in focus (with no blur: within the Depth of Focus, or exactly at the focus), with a 3x3 separable kernel [0.1267, 0.7467, 0.1267] of variance 0.2533 (a standard deviation of about 0.5 pixel), the smallest blur that softens one-pixel edges. By design, only the in-focus region is blurred: the pixels that are out of focus are not affected, even slightly."
 
 #define kParamAperture "aperture"
 #define kParamApertureLabel "Aperture"
@@ -660,10 +661,11 @@ customBlur(CImg<cimgpix_t>& img,
     convolveAllChannelsFFT(img, k, 1. / sum, effect);
 } // customBlur
 
-// The Blur Inside kernel: a separable [a, b, a] of variance 2a = 0.25 (a standard deviation of
-// 0.5 pixel), so a = 0.125 and b = 0.75, whatever the aperture.
-constexpr float kInsideCenter = 0.75f;
-constexpr float kInsideSide = (1.f - kInsideCenter) / 2;
+// The Blur Inside kernel: a separable [a, b, a] with a = 0.126653 and b = 1 - 2a, whatever the
+// aperture: a variance of 2a = 0.253306 (a standard deviation of 0.5033 pixel). It matches the
+// reference's renders of an in-focus impulse (0.557553, 0.094571 and 0.016041).
+constexpr float kInsideSide = 0.126653f;
+constexpr float kInsideCenter = 1.f - 2 * kInsideSide;
 
 // In-place "blur inside" of all channels of img (see kInsideCenter), at the render scale: a
 // Gaussian with the same standard deviation at a reduced scale.
@@ -673,7 +675,8 @@ insideBlur(CImg<cimgpix_t>& img,
            const ImageEffect& effect)
 {
     if ( isProxyScale(renderScale) ) {
-        truncatedGaussianBlur(img, 0.5 * renderScale.x, 0.5 * renderScale.y, 1, 1, effect);
+        const double sigma = std::sqrt(2. * kInsideSide);
+        truncatedGaussianBlur(img, sigma * renderScale.x, sigma * renderScale.y, 1, 1, effect);
         return;
     }
     const CImg<cimgpix_t> kx(3, 1, 1, 1, kInsideSide, kInsideCenter, kInsideSide);

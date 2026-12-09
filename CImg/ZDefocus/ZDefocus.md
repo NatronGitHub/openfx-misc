@@ -136,8 +136,9 @@ Focus never adds blur, and the blur stays monotonic in depth (without Blur Insid
 
 With **Blur Inside** (on by default; "When enabled, a small amount of blur is applied to the
 in-focus region" [87, 2026]), the pixels with no blur (in the depth of focus, or exactly at the focus)
-get a fixed 3x3 separable kernel [a, b, a] = [0.125, 0.75, 0.125]: a variance of 2a = 0.25,
-i.e. a standard deviation of 0.5 pixel, the smallest blur that softens one-pixel edges. By
+get a fixed 3x3 separable kernel [a, b, a] = [0.126653, 0.746694, 0.126653], which matches the
+reference's renders of an in-focus impulse: a variance of 2a = 0.2533, i.e. a standard deviation
+of about 0.5 pixel, the smallest blur that softens one-pixel edges. By
 design, only the in-focus region is blurred: the pixels that are out of focus, even slightly,
 are not affected, so the blur is discontinuous at the edge of the in-focus region.
 

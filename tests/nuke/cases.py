@@ -3874,6 +3874,19 @@ CASES += [
                                     "matrix22": 4, "matrix23": -1,
                                     "matrix32": -1}),
          input="ramp", channels="rgba", tolerance=1e-4),
+    # Blur Inside: an in-focus impulse (depth 1 at focus 1) gets the fixed
+    # 3x3 in-focus kernel.
+    case("ZDefocus2 blur inside, in focus (ZDefocusCImg Blur Inside)",
+         ("ZDefocus2", {"math": "depth", "center": 1.}),
+         (CIMG + "CImgZDefocus", {"depthType": "Depth", "focus": 1.,
+                                  "useFocusPoint": 0}),
+         nuke_inputs=["impulse"],
+         clips={"Source": "impulse", "Depth": "white"},
+         nuke_post=("d = nuke.nodes.Expression(inputs=[images['impulse']],"
+                    " expr0='1')\n"
+                    "d['channel0'].fromScript('depth.Z')\n"
+                    "n.setInput(0, d)"),
+         channels="rgb", tolerance=1e-5),
     # ZDefocusCImg's Disc against the reference's disc: zdefocus_case(),
     # below.
     case("ZDefocus2 defaults, depth 2 (ZDefocusCImg defaults)",
