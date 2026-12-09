@@ -123,10 +123,6 @@ KNOWN = {
         "no blend): an Integer gives every render that Nuke gives, so it "
         "stays one (the maintainer's decision, " + _DECISION + ")",
         "division"),
-    "net.sf.openfx.HSVToolPlugin": (
-        _RENDER_DECISION,
-        "hueRangeRolloff=-1 hueRangeRolloff=-1800 hueRangeRolloff=180 "
-        "hueRangeRolloff=181 hueRangeRolloff=1980"),
     "net.sf.openfx.IDistort": (_BUMP, "blurScale"),
     "net.sf.openfx.STMap": (_BUMP, "blurScale"),
     "net.sf.openfx.LensDistortion": (
@@ -512,10 +508,6 @@ def _param_probe_case(plugin, param):
 
 # The known render differences outside the slider: plug-in -> (the reason,
 # the "param=value" probes that differ, space-separated).
-_RENDER_DECISION = ("these values render differently from Nuke, and "
-                    "following it would change saved projects (a new major "
-                    "version): the maintainer's decision (" + _DECISION
-                    + ")")
 _RENDER_COST = ("ours caps the size at 1000, which bounds the memory of "
                 "the input region (padded by the size); Nuke does not (the "
                 "maintainer's rule, " + _DECISION + ")")

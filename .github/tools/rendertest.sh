@@ -1947,6 +1947,10 @@ tests=(
     # 2/3 -> 0.5 here); outside the mask, a non-Source Output Alpha is 0. With Output Alpha = Source,
     # the alpha is the source alpha (it was 0), also with Premultiply.
     "HSVTool default alpha|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none -i HMask=none -i SMask=none -i BMask=none"
+    # with the full hue range, Hue Range Rolloff 90 fades the hue coefficient from hue 0 to 90: 1 - 30 / 90 at hue 30
+    # (HSVTool 2); HSVTool 1 ignores the rolloff there (alpha 1, unchanged)
+    "HSVTool full range rolloff|net.sf.openfx.HSVToolPlugin|filter|float|tol=1e-5+mean=0.75,0.5,0.25,0.666667||-i Source=solid:0.75,0.5,0.25,1 -i Mask=none -i HMask=none -i SMask=none -i BMask=none hueRangeRolloff=90"
+    "HSVTool 1 full range rolloff unused|net.sf.openfx.HSVToolPlugin|filter|float|tol=1e-6+mean=0.75,0.5,0.25,1||-m 1 -i Source=solid:0.75,0.5,0.25,0.5 -i Mask=none hueRangeRolloff=90"
     "HSVTool mix 0 alpha|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none -i HMask=none -i SMask=none -i BMask=none mix=0"
     "HSVTool clamp black|net.sf.openfx.HSVToolPlugin|filter|float|notidentity+mean=0,0.5,0.75,1||-i Source=solid:-0.25,0.5,0.75,1 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=0 clampBlack=1"
     "HSVTool 1 default clamp black|net.sf.openfx.HSVToolPlugin|filter|float|notidentity+mean=0,0.5,0.75,1||-m 1 -i Source=solid:-0.25,0.5,0.75,1 -i Mask=none outputAlpha=0"

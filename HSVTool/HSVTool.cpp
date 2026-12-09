@@ -87,7 +87,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              SMask and BMask mask inputs, each with its Invert, whose alpha scales the hue, saturation or
 //              brightness range coefficient (issues #293, #495). A new Invert next to Output Alpha
 //              (off by default) writes 1 minus the coefficient (issue #495). Both versions: the output alpha of
-//              byte and short images is rounded, not truncated.
+//              byte and short images is rounded, not truncated. With the full Hue Range, the Hue Range Rolloff
+//              fades the hue coefficient from hue 0 to the rolloff (1 - hue / rolloff), and a negative one
+//              shrinks the range, as the reference does.
 //              Version 1.1 is kept, obsolete.
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
@@ -147,6 +149,7 @@ static constexpr unsigned kVersionComponentMasks = 2;
 #define kParamHueRangeRolloff "hueRangeRolloff"
 #define kParamHueRangeRolloffLabel "Hue Range Rolloff"
 #define kParamHueRangeRolloffHint "Interval (in degrees) around Hue Range, where the hue coefficient decreases progressively to zero (see Output Alpha)."
+#define kParamHueRangeRolloffHintFullRange " With the full Hue Range (e.g. 0 to 360), the coefficient goes from 1 at its end (e.g. hue 0) to 0 at the rolloff past it, and is 1 beyond; a negative rolloff shrinks the range at both ends."
 
 // The HMask, SMask and BMask inputs: the alpha of each one scales the hue, saturation or brightness range
 // coefficient
@@ -329,6 +332,12 @@ struct HSVToolValues
     bool weightByOutputAlpha;
     // the adjusted brightness is clamped to zero
     bool clampBrightness;
+    // with the full hue range, the Hue Range Rolloff still applies (see hueFullRangeCoeff())
+    bool rolloffWithFullRange;
+    // the hue range is the full circle (set by setValues())
+    bool hueFullRange;
+    // with the full hue range, its end (Hue Range's second value) modulo 360 (set by setValues())
+    double hueFullRangeEnd;
     HSVToolValues()
     {
         hueRange[0] = hueRange[1] = 0.;
@@ -349,6 +358,9 @@ struct HSVToolValues
         setVal = false;
         weightByOutputAlpha = false;
         clampBrightness = false;
+        rolloffWithFullRange = false;
+        hueFullRange = false;
+        hueFullRangeEnd = 0.;
     }
 
     // true if hsvtool() changes the hue, saturation or brightness of the pixels whose range
@@ -397,6 +409,30 @@ angleWithinRange(double h,
 
     return ( ( h1 < h0 && (h <= h1 || h0 <= h) ) ||
              (h0 <= h && h <= h1) );
+}
+
+// the hue coefficient with the full hue range (version 2), h being the hue from the end of the range (0 to
+// 360): a positive rolloff r fades the coefficient from 1 at the end to 0 at r (1 - h / r, for every h if r
+// is 360 or more), and the other hues keep 1; a negative rolloff shrinks the range to [-r, 360 + r] (empty
+// if r < -180; only h = 180 at r = -180), without a fade
+static inline
+double
+hueFullRangeCoeff(double h,
+                  double rolloff)
+{
+    // a NaN h fails every comparison: 0, as outside the range
+    if (rolloff > 0.) {
+        if ( (0. <= h) && (h < rolloff) ) {
+            return 1. - h / rolloff;
+        }
+
+        return (h >= rolloff) ? 1. : 0.;
+    }
+    if (rolloff < 0.) {
+        return ( (-rolloff <= h) && (h <= 360. + rolloff) ) ? 1. : 0.;
+    }
+
+    return (h == h) ? 1. : 0.;
 }
 
 // the hue, saturation and brightness range coefficients of a pixel: 1 within the range, going to 0 in the rolloff
@@ -662,7 +698,11 @@ public:
             // special case: select any hue (useful to rotate all colors)
             _values.hueRange[0] = 0.;
             _values.hueRange[1] = 360.;
-            _values.hueRolloff = 0.;
+            _values.hueFullRange = true;
+            _values.hueFullRangeEnd = normalizeAngle(h1);
+            if (!_values.rolloffWithFullRange) {
+                _values.hueRolloff = 0.;
+            }
             _values.hueRangeWithRolloff[0] = 0.;
             _values.hueRangeWithRolloff[1] = 360.;
             _values.hueMean = 0.;
@@ -731,7 +771,14 @@ public:
         const double h0mrolloff = _values.hueRangeWithRolloff[0];
         const double h1prolloff = _values.hueRangeWithRolloff[1];
         // the affected
-        if ( angleWithinRange(h, h0, h1) ) {
+        if (_values.hueFullRange && _values.rolloffWithFullRange) {
+            // the hue from the end of the range, in [0, 360] (NaN stays NaN)
+            double hFromEnd = h - _values.hueFullRangeEnd;
+            if (hFromEnd < 0.) {
+                hFromEnd += 360.;
+            }
+            k.h = (float)hueFullRangeCoeff(hFromEnd, _values.hueRolloff);
+        } else if ( angleWithinRange(h, h0, h1) ) {
             k.h = 1.f;
         } else {
             double c0 = 0.;
@@ -1552,6 +1599,7 @@ HSVToolPlugin::getValuesAtTime(double time) const
     values.weightByOutputAlpha = (_majorVersion >= kVersionOutputAlphaWeight);
     // Set Brightness (new in version 1.1) always clamps; the offset clamps from version 2 on
     values.clampBrightness = values.setVal || (_majorVersion >= kVersionOutputAlphaWeight);
+    values.rolloffWithFullRange = (_majorVersion >= kVersionOutputAlphaWeight);
 
     return values;
 }
@@ -2430,7 +2478,8 @@ HSVToolPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
         {
             DoubleParamDescriptor *param = desc.defineDoubleParam(kParamHueRangeRolloff);
             param->setLabel(kParamHueRangeRolloffLabel);
-            param->setHint(kParamHueRangeRolloffHint);
+            param->setHint( (majorVersion >= kVersionOutputAlphaWeight) ?
+                            kParamHueRangeRolloffHint kParamHueRangeRolloffHintFullRange : kParamHueRangeRolloffHint );
             param->setRange(-DBL_MAX, DBL_MAX);
             param->setDisplayRange(0., 180.);
             param->setDoubleType(eDoubleTypeAngle);
