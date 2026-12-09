@@ -226,6 +226,11 @@ equivalent to filling the hole with a normalized convolution of the far slice, a
 far slice's blur. The background fill of step 8 does the same before each near slice, at the
 size of the near slice's blur, where the near slice is semi-transparent.
 
+**Measured behaviour.** The defaults (7.3) match the reference node's renders at its defaults.
+At its default math ("far = 0", an inverse depth that is 0 at infinity), the reference's renders
+behave as Disparity: the blur radius is Size*|1 - disparity/focus|, so with the default focus of
+0 every pixel with a disparity above 0 gets Maximum Size, and the sky gets Size.
+
 ### 2.2 Complexity
 
 Let N be the number of pixels in the processing rectangle, C the number of channels (1 to 4) and
@@ -278,9 +283,9 @@ affected?
 ### 3.1 Discretization (banding between slices)
 
 If all pixels of a slice get the same blur, a continuous depth gradient (a floor, a wall seen at
-an angle) gets kernel diameter steps of 2*Max/n pixels: 5 pixels with the defaults (Maximum
-Size 50, 20 slices). The eye is most sensitive to these steps near focus, where the relative
-blur change is largest.
+an angle) gets kernel diameter steps of 2*Max/n pixels: 1 pixel with the defaults (Maximum
+Size 10, 20 slices), 5 pixels with Maximum Size 50. The eye is most sensitive to these steps
+near focus, where the relative blur change is largest.
 
 *Handled* by sharing each pixel between its two neighbouring slices (6.2): its blur is a blend
 of the two slice blur sizes, which changes continuously with depth. On a disparity ramp with a
@@ -658,19 +663,23 @@ quotes below are from that page. The algorithm itself is not documented beyond t
 
 ### 7.3 Defaults
 
-ZDefocusCImg uses the defaults documented on Foundry's page [87, 2026]:
+The ZDefocusCImg defaults (2.1 says how they compare with the reference node's renders):
 
-| Control | Documented default | ZDefocusCImg default |
-|---|---|---|
-| math / Depth Type | depth | Depth |
-| focus plane (C) / Focus | 0 | 0, Use Focus Point off |
-| depth of field / Depth of Focus | 0 | 0 |
-| blur inside / Blur Inside | enabled | on |
-| size / Size | 25 | 25 |
-| maximum / Maximum Size | 50 | 50 |
-| filter type, filter shape / Aperture | disc, filter shape 0: a Gaussian ("between Gaussian at 0 and disc at 1") | Gaussian |
-| depth layers / Focus Slices | 20 (automatic layer spacing enabled) | 20 on each side |
-| fill foreground / Fill Background | enabled | on |
+| Control | Default |
+|---|---|
+| Depth Type | Disparity |
+| Focus | 0, Use Focus Point off |
+| Depth of Focus | 0 |
+| Blur Inside | on |
+| Size | 5 |
+| Maximum Size | 10 |
+| Aperture | Disc |
+| Focus Slices | 20 on each side |
+| Fill Background | on |
+
+The depth layers (7.2) are not the same control as the Focus Slices (the layers span the depth
+range, the slices are on each side of the focal plane and shared by neighbouring pixels), so the
+Focus Slices keep their own default.
 
 ### 7.4 What we lack
 

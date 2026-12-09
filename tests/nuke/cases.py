@@ -3884,8 +3884,7 @@ CASES += [
                     " expr0='2')\n"
                     "d['channel0'].fromScript('depth.Z')\n"
                     "n.setInput(0, d)"),
-         channels="rgb", tolerance=1e-3,
-         known=266),
+         channels="rgb", tolerance=1e-3),
 ]
 
 
@@ -5055,7 +5054,6 @@ for _known, _names in KNOWN.items():
 
 # The short titles of the issues of known differences (xfail reasons).
 ISSUES = {
-    266: 'ZDefocus semantics',
     272: 'ColorCorrect, ColorMatrix, Saturation, HSVTool: Clamp Bla...',
     273: 'TimeBlur and motion blur: shutter limited to 0-2 frames;...',
     274: 'DirBlur, EdgeExtend, ChromaKeyer, SmoothPatchBased: say w...',

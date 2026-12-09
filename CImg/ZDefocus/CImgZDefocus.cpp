@@ -73,7 +73,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 1.0: initial version (#266); unreleased, so these changes are in place:
 //              edge-repeat boundary conditions instead of a normalized convolution;
 //              Size and Maximum Size in canonical coordinates (an ellipse on non-square pixels);
-//              the Disc aperture is an exact 2D kernel with a smooth edge (not row-separable)
+//              the Disc aperture is an exact 2D kernel with a smooth edge (not row-separable);
+//              the defaults are Disparity, Size 5, Maximum Size 10 and the Disc aperture
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -1489,7 +1490,7 @@ ZDefocusPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->appendOption(kParamDepthTypeOptionNegatedDepth);
         assert(param->getNOptions() == eDepthTypeNegatedDisparity);
         param->appendOption(kParamDepthTypeOptionNegatedDisparity);
-        param->setDefault( static_cast<int>(eDepthTypeDepth) );
+        param->setDefault( static_cast<int>(eDepthTypeDisparity) );
         if (page) {
             page->addChild(*param);
         }
@@ -1555,7 +1556,7 @@ ZDefocusPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setHint(kParamSizeHint);
         param->setRange(0., DBL_MAX);
         param->setDisplayRange(0., 100.);
-        param->setDefault(25.);
+        param->setDefault(5.);
         if (page) {
             page->addChild(*param);
         }
@@ -1566,7 +1567,7 @@ ZDefocusPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setHint(kParamMaxSizeHint);
         param->setRange(0., 1000.);
         param->setDisplayRange(0., 100.);
-        param->setDefault(50.);
+        param->setDefault(10.);
         if (page) {
             page->addChild(*param);
         }
@@ -1592,7 +1593,7 @@ ZDefocusPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->appendOption(kParamApertureOptionDisc);
         assert(param->getNOptions() == eApertureCustom);
         param->appendOption(kParamApertureOptionCustom);
-        param->setDefault( static_cast<int>(eApertureGaussian) );
+        param->setDefault( static_cast<int>(eApertureDisc) );
         if (page) {
             page->addChild(*param);
         }
