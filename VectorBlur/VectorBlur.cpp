@@ -113,7 +113,8 @@ enum OutputEnum
 #define kParamBlurUVOptionNone "None", "The vectors are used as they are.", "none"
 #define kParamBlurUVOptionUniform "Uniform", "The same weight all along the vector.", "uniform"
 #define kParamBlurUVOptionLinear "Linear", "A weight that falls from 1 at the pixel to 0 at half the length of the " \
-    "vector: a still pixel weighs as much as the middle of a moving one.", "linear"
+    "vector: a still pixel weighs as much as the middle of a moving one, and a vector shorter than one pixel " \
+    "weighs 1 more on its own pixel.", "linear"
 enum BlurUVEnum
 {
     eBlurUVNone = 0,
@@ -459,7 +460,8 @@ struct VectorBlurSettings
 
     // Blur UV Linear: the pixels of the segment of the vector (u, v) (already scaled, centred on the pixel), each
     // weighing by its length in the pixel and its share on the other axis, times 1 at the pixel down to 0 at
-    // half the length of the vector (the distance from the pixel); the weights do not sum to 1
+    // half the length of the vector (the distance from the pixel); the weights do not sum to 1. A segment
+    // shorter than one pixel adds 1 to the weight of its own pixel, as a still pixel has.
     void linearTaps(double u,
                     double v,
                     std::vector<VectorTap>& out) const
@@ -492,7 +494,11 @@ struct VectorBlurSettings
                 const int dx = alongX ? k : j;
                 const int dy = alongX ? j : k;
                 const double tent = 1. - std::sqrt( (double)dx * dx + (double)dy * dy ) / half;
-                const double w = cover * (i == 0 ? 1. - f : f) * tent;
+                double w = cover * (i == 0 ? 1. - f : f) * tent;
+                if ( (dx == 0) && (dy == 0) && (m1 - m0 < 1.) ) {
+                    // a segment shorter than one pixel also keeps the weight of a still pixel on its own pixel
+                    w += 1.;
+                }
                 if (w > 0.) {
                     const VectorTap t = {dx, dy, w};
                     out.push_back(t);

@@ -871,6 +871,21 @@ IMAGES["vb_rand_opaque"] = {
                         float((5 * x * x + 3 * y + 2 * x * y + 1) % 7 - 3),
                         _vb_rand(x, y)[2], 1.),
 }
+# VectorBlur, Blur UV: a block of vectors (3, -2) premultiplied by an alpha
+# that falls from 1 to 0 over three pixels around it (an anti-aliased edge).
+_VB_AA_A = ("max(0, 1 - max(max(10 - x, x - 21), max(max(10 - y, y - 21), 0))"
+            " / 3)")
+
+
+def _vb_aa_block(x, y):
+    a = max(0., 1. - max(10 - x, x - 21, 10 - y, y - 21, 0) / 3.)
+    return 3. * a, -2. * a, ((17 * x * x + 5 * y + 11 * x * y) % 23) / 23., a
+
+
+IMAGES["vb_aa_block"] = {
+    "nuke": ("3 * " + _VB_AA_A, "-2 * " + _VB_AA_A, _VB_RAND_B, _VB_AA_A),
+    "py": _vb_aa_block,
+}
 # VectorBlur, Scatter at the edges: every other row of the four left and right
 # columns moves along x, every other column of the four bottom and top rows
 # along y (from -5 to 5 pixels), towards and away from the edges.
@@ -4660,6 +4675,39 @@ CASES += [
          **dict(_VB_BLOCK, nuke_inputs=["vb_edges"],
                 clips={"Source": "vb_edges", "UV": "vb_edges"},
                 tolerance=1.2e-3)),
+    # Blur UV on premultiplied, anti-aliased edges (with and without UV Alpha)
+    case("VectorBlur2 blur_uv uniform, output uvs, alpha, vb_aa_block",
+         ("VectorBlur2", {"scale": 1, "output": "uvs", "blur_uv": "uniform",
+                          "alpha": "rgba.alpha"}),
+         (VECTORBLUR, {"motionAmount": [1, 1], "output": "UVs",
+                       "blurUV": "Uniform", "alpha": 3}),
+         nuke_post=_vb_forward("vb_aa_block"),
+         **dict(_VB_BLOCK, nuke_inputs=["vb_aa_block"],
+                clips={"Source": "vb_aa_block", "UV": "vb_aa_block"},
+                channels="rgba")),
+    case("VectorBlur2 blur_uv uniform, output uvs, vb_aa_block",
+         ("VectorBlur2", {"scale": 1, "output": "uvs", "blur_uv": "uniform"}),
+         (VECTORBLUR, {"motionAmount": [1, 1], "output": "UVs",
+                       "blurUV": "Uniform"}),
+         nuke_post=_vb_forward("vb_aa_block"),
+         **dict(_VB_BLOCK, nuke_inputs=["vb_aa_block"],
+                clips={"Source": "vb_aa_block", "UV": "vb_aa_block"},
+                channels="rgba")),
+    case("VectorBlur2 blur_uv linear, output uvs, vb_aa_block",
+         ("VectorBlur2", {"scale": 1, "output": "uvs", "blur_uv": "linear"}),
+         (VECTORBLUR, {"motionAmount": [1, 1], "output": "UVs",
+                       "blurUV": "Linear"}),
+         nuke_post=_vb_forward("vb_aa_block"),
+         **dict(_VB_BLOCK, nuke_inputs=["vb_aa_block"],
+                clips={"Source": "vb_aa_block", "UV": "vb_aa_block"},
+                channels="rgba", tolerance=6e-3)),
+    # (vectors shorter than a pixel, from small alphas)
+    case("VectorBlur2 blur_uv linear, output uvs, vb_rand",
+         ("VectorBlur2", {"scale": 1, "output": "uvs", "blur_uv": "linear"}),
+         (VECTORBLUR, {"motionAmount": [1, 1], "output": "UVs",
+                       "blurUV": "Linear"}),
+         nuke_post=_vb_forward("vb_rand"),
+         **dict(_VB_RAND_INSIDE, channels="rgba", tolerance=6e-3)),
     # a negative grow_bbox shrinks the region of definition
     case("VectorBlur2 grow_bbox -3, RoD",
          ("VectorBlur2", {"scale": 1, "grow_bbox": -3}),
