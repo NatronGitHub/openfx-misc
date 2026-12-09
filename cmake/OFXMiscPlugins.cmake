@@ -169,6 +169,7 @@ ofxmisc_plugin(Merge ID net.sf.openfx.Merge COMPONENTS THREADS MULTIPLANE)
 ofxmisc_plugin(Mirror ID net.sf.openfx.Mirror COMPONENTS THREADS)
 ofxmisc_plugin(MixViews ID net.sf.openfx.mixViewsPlugin COMPONENTS THREADS)
 ofxmisc_plugin(Multiply ID net.sf.openfx.MultiplyPlugin COMPONENTS THREADS)
+ofxmisc_plugin(Noise ID net.sf.openfx.NoisePlugin COMPONENTS THREADS TEXT GENERATOR RECTANGLE_INTERACT TRANSFORM_INTERACT RAMP)
 ofxmisc_plugin(NoOp ID net.sf.openfx.NoOpPlugin COMPONENTS THREADS GENERATOR RECTANGLE_INTERACT)
 ofxmisc_plugin(OneView ID net.sf.openfx.oneViewPlugin COMPONENTS THREADS)
 ofxmisc_plugin(PIK ID net.sf.openfx.PIK COMPONENTS THREADS LUT

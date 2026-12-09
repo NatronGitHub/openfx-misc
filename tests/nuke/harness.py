@@ -15,6 +15,7 @@ $HOSTDEMO_REAL as the real binary.
 """
 
 import glob
+import inspect
 import json
 import math
 import os
@@ -339,9 +340,13 @@ def nuke_script(case, result_path):
                 lines.append("images[%r] = nuke.nodes.Remove(inputs=[images[%r]],"
                              " channels='alpha')" % (name, name))
             if image.get("box"):
+                # "black": black outside the box (the reference's Crop adds a
+                # black border), as an OFX host gives no pixels there; else
+                # the reference repeats the box's edge pixels beyond it
                 lines += [
                     "images[%r] = nuke.nodes.Crop(inputs=[images[%r]],"
-                    " reformat=False, crop=False)" % (name, name),
+                    " reformat=False, crop=%r)"
+                    % (name, name, bool(image.get("black"))),
                     "images[%r]['box'].setValue(%r)"
                     % (name, list(image["box"]))]
     planes = case_planes(case)
@@ -380,6 +385,8 @@ def nuke_script(case, result_path):
             lines.append("n[%r].setValue(%r)" % (knob, value))
     if case.get("nuke_post"):
         lines.append(case["nuke_post"])
+    if case.get("compare") == "stats":
+        return "\n".join(lines + _nuke_stats_lines(case, result_path)) + "\n"
     lines += [
         # In `nuke -t`, samples taken at the initial frame (0) before any
         # frame change come back once more at the next frame (frame 1
@@ -444,6 +451,323 @@ def nuke_script(case, result_path):
     return "\n".join(lines) + "\n"
 
 
+# Statistical comparison ("compare": "stats"), for a node whose pattern
+# can't match pixel for pixel (a noise): the moments of the pixel values
+# over several renders, each one translated to its own tile of a grid
+# (STATS_OFFSET pixels apart, STATS_COLUMNS per row: the reference's lattice
+# points are in single precision, so the translations stay small enough that
+# the cases test the noise rather than the rounding), and their
+# autocorrelations at a lag of "lag" pixels along x and y, must agree.
+# Each statistic may differ by the case's tolerance (STATS_TOLERANCE by
+# default; relative for std) plus STATS_SIGMAS standard errors of the
+# difference (jackknife over the renders, on each side).
+#
+# A case with "histogram" also compares the distribution of the values: a
+# histogram of STATS_HISTOGRAM bins gives the STATS_QUANTILES and the
+# largest difference of the cumulative distributions (the Kolmogorov-
+# Smirnov distance "ks", at the bin edges). Their standard errors are batch
+# means over STATS_BATCHES groups of renders.
+#
+# The offsets are larger than the projects of the cases, and not whole
+# numbers of lattice cells at the usual sizes, so that each render has other
+# sub-cell phases.
+STATS_OFFSET = (1031.37, 1047.71)
+STATS_COLUMNS = 16
+STATS_SIGMAS = 4.
+STATS_TOLERANCE = {"mean": 1e-3, "std": 5e-3, "skew": 0.02,
+                   "kurtosis": 0.02, "acf_x": 0.02, "acf_y": 0.02}
+STATS_HISTOGRAM = (-0.5, 0.0025, 1200)  # the first edge, the width, bins
+STATS_QUANTILES = (0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99)
+STATS_HISTOGRAM_TOLERANCE = {"quantile": 5e-3, "ks": 1e-2}
+STATS_BATCHES = 16
+
+
+def stats_spec(case):
+    """The renders of a "stats" case.
+
+    case["stats"] has "samples" (the number of renders, default 16), "step"
+    (the pixel step of the grid, over the project, default 2), "lag" (in
+    pixels, a multiple of the step, default 8), "tolerance" (overrides of
+    STATS_TOLERANCE and STATS_HISTOGRAM_TOLERANCE), "histogram" (True to
+    compare the distributions too, default False) and "translate" (the
+    Nuke knob and the OFX param that translate the pattern, default
+    translate and transformTranslate).
+
+    Returns:
+        (nuke knob, OFX param, base, offsets, step, lag, histogram): base is
+        the case's translate in pixels (its Nuke knob value), offsets the
+        offset of each render in pixels, histogram STATS_HISTOGRAM or None.
+    """
+    spec = case["stats"]
+    nuke_knob, ofx_param = spec.get("translate",
+                                    ("translate", "transformTranslate"))
+    base = tuple(case["nuke"][1].get(nuke_knob, (0., 0.)))
+    offsets = [(STATS_OFFSET[0] * (k % STATS_COLUMNS),
+                STATS_OFFSET[1] * (k // STATS_COLUMNS))
+               for k in range(spec.get("samples", 16))]
+    step, lag = spec.get("step", 2), spec.get("lag", 8)
+    if lag % step:
+        raise CaseError("the lag %d is not a multiple of the step %d"
+                        % (lag, step))
+    histogram = STATS_HISTOGRAM if spec.get("histogram") else None
+    return nuke_knob, ofx_param, base, offsets, step, lag, histogram
+
+
+def _grid_sums(rows, lag, histogram=None):
+    """The sums of a "stats" render: [n, s1, s2, s3, s4, nx, sxx, ny, syy].
+
+    rows is the grid of values (a list of rows), lag in grid cells; sxx
+    (syy) sums the products of the values lag cells apart along x (y), nx
+    (ny) counts them. With a histogram (first edge, width, bins), the
+    counts of the bins follow, with the values below the first edge in the
+    first bin and those beyond the last edge in the last one. The same code
+    runs in Nuke's Python and here.
+    """
+    s = [0.] * (9 + (histogram[2] if histogram else 0))
+    for j, row in enumerate(rows):
+        for i, v in enumerate(row):
+            s[0] += 1.
+            s[1] += v
+            s[2] += v * v
+            s[3] += v * v * v
+            s[4] += v * v * v * v
+            if i + lag < len(row):
+                s[5] += 1.
+                s[6] += v * row[i + lag]
+            if j + lag < len(rows):
+                s[7] += 1.
+                s[8] += v * rows[j + lag][i]
+            if histogram:
+                b = int((v - histogram[0]) // histogram[1])
+                s[9 + min(max(b, 0), histogram[2] - 1)] += 1.
+    return s
+
+
+def _nuke_stats_lines(case, result_path):
+    """The end of the Nuke script of a "stats" case (see nuke_script).
+
+    For each render, it writes the _grid_sums of the red channel, and the
+    largest difference between red and the other channels on a sparser
+    grid.
+    """
+    knob, _, base, offsets, step, lag, histogram = stats_spec(case)
+    frame = case_frames(case)[0]
+    return inspect.getsource(_grid_sums).splitlines() + [
+        # change the frame first (see the end of nuke_script)
+        "nuke.frame(%d)" % (frame - FRAME_CHANGE_OFFSET),
+        "nuke.frame(%d)" % frame,
+        "results = {}",
+        "for k, (dx, dy) in enumerate(%r):" % (offsets,),
+        "    n[%r].setValue([%r + dx, %r + dy])" % (knob, base[0], base[1]),
+        "    rows = [[n.sample('rgba.red', x + 0.5, y + 0.5)",
+        "             for x in range(0, %d, %d)]" % (cases.PROJECT[0], step),
+        "            for y in range(0, %d, %d)]" % (cases.PROJECT[1], step),
+        "    others = max(abs(n.sample('rgba.' + ch, x + 0.5, y + 0.5)"
+        " - n.sample('rgba.red', x + 0.5, y + 0.5))",
+        "                 for ch in ('green', 'blue', 'alpha')",
+        "                 for y in range(0, %d, 32) for x in range(0, %d, 32))"
+        % (cases.PROJECT[1], cases.PROJECT[0]),
+        "    results[str(k)] = [_grid_sums(rows, %d, %r), others]"
+        % (lag // step, histogram),
+        "with open(%r, 'w') as f:" % result_path,
+        "    json.dump(results, f)",
+    ]
+
+
+def run_ofx_stats(prefix, case, work):
+    """The sums of a "stats" case's hostDemo renders, as in Nuke.
+
+    Returns:
+        A list of (_grid_sums, others), one per render.
+    """
+    _, param, base, offsets, step, lag, histogram = stats_spec(case)
+    plugin, params = case["ofx"]
+    case_dir = os.path.join(work, case_slug(case))
+    os.makedirs(case_dir, exist_ok=True)
+    results = []
+    for dx, dy in offsets:
+        render = dict(case, region="project",
+                      ofx=(plugin, dict(params, **{
+                          param: [cases.cx(base[0] + dx), base[1] + dy]})))
+        del render["compare"]
+        for old in glob.glob(os.path.join(case_dir, "out.*")):
+            os.remove(old)
+        command = ofx_command(prefix, render, work, case_dir)
+        _, env = hostdemo_command(prefix)
+        status = run_command(command, os.path.join(case_dir, "hostdemo.log"),
+                             HOSTDEMO_TIMEOUT, cwd=case_dir, env=env)
+        report_path = os.path.join(case_dir, "report.json")
+        if status != 0 or not os.path.exists(report_path):
+            raise CaseError("hostDemo failed (exit status %d), see %s"
+                            % (status, case_dir))
+        with open(report_path) as f:
+            output = json.load(f)["renders"][0]["output"]
+        if tuple(output["bounds"]) != (0, 0) + tuple(cases.PROJECT):
+            raise CaseError("the output bounds %r are not the project"
+                            % (output["bounds"],))
+        _, _, _, color = read_pfm(os.path.join(case_dir, output["files"][0]))
+        alpha = read_pfm(os.path.join(case_dir, output["files"][1]))[3]
+        rows = [[p[0] for p in row[::step]] for row in color[::step]]
+        others = max(abs(c - color[y][x][0])
+                     for y in range(0, cases.PROJECT[1], 32)
+                     for x in range(0, cases.PROJECT[0], 32)
+                     for c in color[y][x][1:] + alpha[y][x])
+        results.append((_grid_sums(rows, lag // step, histogram), others))
+    return results
+
+
+def _statistics(sums):
+    """The STATS_TOLERANCE statistics from the _grid_sums."""
+    n, s1, s2, s3, s4, nx, sxx, ny, syy = sums[:9]
+    m = s1 / n
+    var = max(s2 / n - m * m, 1e-300)
+    c3 = s3 / n - 3. * m * s2 / n + 2. * m ** 3
+    c4 = s4 / n - 4. * m * s3 / n + 6. * m * m * s2 / n - 3. * m ** 4
+    return {"mean": m, "std": math.sqrt(var),
+            "skew": c3 / var ** 1.5, "kurtosis": c4 / (var * var),
+            "acf_x": (sxx / nx - m * m) / var,
+            "acf_y": (syy / ny - m * m) / var}
+
+
+def _pooled(renders, skip=None):
+    """The statistics of the sums of all the renders but one (skip)."""
+    total = [0.] * len(renders[0][0])
+    for k, (sums, _) in enumerate(renders):
+        if k != skip:
+            total = [t + s for t, s in zip(total, sums)]
+    return _statistics(total)
+
+
+def _jackknife_se(renders):
+    """The jackknife standard error of each statistic over the renders."""
+    count = len(renders)
+    leave = [_pooled(renders, k) for k in range(count)]
+    se = {}
+    for stat in STATS_TOLERANCE:
+        values = [m[stat] for m in leave]
+        mean = sum(values) / count
+        se[stat] = math.sqrt((count - 1.) / count
+                             * sum((v - mean) ** 2 for v in values))
+    return se
+
+
+def _cdf(renders):
+    """The cumulative distribution at the upper bin edges of the renders."""
+    counts = [sum(c) for c in zip(*(sums[9:] for sums, _ in renders))]
+    total, cdf = sum(counts), []
+    for c in counts:
+        cdf.append((cdf[-1] if cdf else 0.) + c / total)
+    return cdf
+
+
+def _quantile(cdf, p):
+    """The quantile p of a _cdf, linear in its bin."""
+    first, width, _ = STATS_HISTOGRAM
+    for b, f in enumerate(cdf):
+        if f >= p:
+            below = cdf[b - 1] if b else 0.
+            return first + width * (b + (p - below) / (f - below))
+    return first + width * len(cdf)
+
+
+def _distribution(renders):
+    """The quantiles ("q1"...) and the _cdf of the renders."""
+    cdf = _cdf(renders)
+    result = {"q%g" % (100 * p): _quantile(cdf, p) for p in STATS_QUANTILES}
+    result["cdf"] = cdf
+    return result
+
+
+def _batches_se(renders):
+    """The standard errors of the _distribution, by batch means."""
+    size = len(renders) // STATS_BATCHES
+    if size < 1:
+        raise CaseError("a histogram needs at least %d renders"
+                        % STATS_BATCHES)
+    batches = [_distribution(renders[k * size:(k + 1) * size])
+               for k in range(STATS_BATCHES)]
+
+    def se(values):
+        mean = sum(values) / len(values)
+        return math.sqrt(sum((v - mean) ** 2 for v in values)
+                         / (len(values) - 1.) / len(values))
+    result = {q: se([b[q] for b in batches]) for q in batches[0]
+              if q != "cdf"}
+    result["cdf"] = [se(list(v)) for v in zip(*(b["cdf"] for b in batches))]
+    return result
+
+
+def compare_histograms(case, nuke_renders, ofx_renders):
+    """Compares the quantiles and the cumulative distributions.
+
+    Returns:
+        (worst, where), as compare_stats.
+    """
+    tolerance = dict(STATS_HISTOGRAM_TOLERANCE,
+                     **case["stats"].get("tolerance", {}))
+    nuke_d, ofx_d = _distribution(nuke_renders), _distribution(ofx_renders)
+    nuke_se, ofx_se = _batches_se(nuke_renders), _batches_se(ofx_renders)
+    worst, where = 0., []
+    for q in nuke_d:
+        if q == "cdf":
+            continue
+        diff = ofx_d[q] - nuke_d[q]
+        allowed = (tolerance["quantile"]
+                   + STATS_SIGMAS * math.hypot(nuke_se[q], ofx_se[q]))
+        worst = max(worst, abs(diff) / allowed)
+        where.append("%s: Nuke %.5g, openfx-misc %.5g (+-%.2g)"
+                     % (q, nuke_d[q], ofx_d[q], allowed))
+    ratio, ks, floor = 0., 0., 0.
+    for n, o, n_se, o_se in zip(nuke_d["cdf"], ofx_d["cdf"],
+                                nuke_se["cdf"], ofx_se["cdf"]):
+        sigmas = STATS_SIGMAS * math.hypot(n_se, o_se)
+        ratio = max(ratio, abs(o - n) / (tolerance["ks"] + sigmas))
+        ks, floor = max(ks, abs(o - n)), max(floor, sigmas)
+    worst = max(worst, ratio)
+    where.append("ks: %.3g (%.3g of its allowed difference; the largest "
+                 "%g standard errors %.2g)" % (ks, ratio, STATS_SIGMAS, floor))
+    return worst, "; ".join(where)
+
+
+def compare_stats(case, nuke_renders, ofx_renders):
+    """Compares the statistics of a "stats" case.
+
+    Returns:
+        (worst, where): the largest ratio of a statistic's difference to its
+        allowed difference (1 at the limit: use a case tolerance of 1), and
+        all the statistics.
+
+    Raises:
+        CaseError: a channel differs from red on one side (all the channels
+            must hold the same value), or a side has fewer than 2 renders.
+    """
+    for side, renders in (("Nuke", nuke_renders),
+                          ("openfx-misc", ofx_renders)):
+        if len(renders) < 2:
+            raise CaseError("%s: %d renders, at least 2 are needed"
+                            % (side, len(renders)))
+        others = max(o for _, o in renders)
+        if others > 1e-6:
+            raise CaseError("%s: the channels differ from red by up to %g"
+                            % (side, others))
+    tolerance = dict(STATS_TOLERANCE, **case["stats"].get("tolerance", {}))
+    nuke_s, ofx_s = _pooled(nuke_renders), _pooled(ofx_renders)
+    nuke_se, ofx_se = _jackknife_se(nuke_renders), _jackknife_se(ofx_renders)
+    worst, where = 0., []
+    for stat in STATS_TOLERANCE:
+        diff = ofx_s[stat] - nuke_s[stat]
+        allowed = tolerance[stat] * (nuke_s["std"] if stat == "std" else 1.)
+        allowed += STATS_SIGMAS * math.hypot(nuke_se[stat], ofx_se[stat])
+        worst = max(worst, abs(diff) / allowed)
+        where.append("%s: Nuke %.5g, openfx-misc %.5g (+-%.2g)"
+                     % (stat, nuke_s[stat], ofx_s[stat], allowed))
+    if case["stats"].get("histogram"):
+        ratio, more = compare_histograms(case, nuke_renders, ofx_renders)
+        worst = max(worst, ratio)
+        where.append(more)
+    return worst, "; ".join(where)
+
+
 def find_nuke():
     """The Nuke executable: $NUKE, or the newest one in /Applications."""
     if os.environ.get("NUKE"):
@@ -486,7 +810,8 @@ def run_nuke(nuke, case, work):
 
     Returns:
         A dict from (frame, view) to the list of [r, g, b, a] at
-        case_points(case).
+        case_points(case); for a "stats" case, the list of
+        ([n, s1, s2, s3, s4], others) of each render (_nuke_stats_lines).
     """
     name = case_slug(case)
     script = os.path.join(work, name + ".nuke.py")
@@ -504,6 +829,8 @@ def run_nuke(nuke, case, work):
                         % (status, log))
     with open(result_path) as f:
         results = json.load(f)
+    if case.get("compare") == "stats":  # one entry per render
+        return [results[str(k)] for k in range(len(results))]
     return {(float(k.split()[0]), k.split()[1]): v
             for k, v in results.items()}
 
@@ -760,7 +1087,8 @@ def run_ofx(prefix, case, work):
 
     Returns:
         A dict from (frame, view) to the list of [r, g, b, a] at
-        case_points(case).
+        case_points(case); None for a "render_fails" case whose render
+        failed.
     """
     case_dir = os.path.join(work, case_slug(case))
     os.makedirs(case_dir, exist_ok=True)
@@ -771,6 +1099,18 @@ def run_ofx(prefix, case, work):
     status = run_command(command, os.path.join(case_dir, "hostdemo.log"),
                          HOSTDEMO_TIMEOUT, cwd=case_dir, env=env)
     report_path = os.path.join(case_dir, "report.json")
+    if case.get("render_fails"):
+        # the plug-in must refuse to render (an error message), as the
+        # reference gives no image (its samples are 0, see run_case)
+        failed = False
+        if os.path.exists(report_path):
+            with open(report_path) as f:
+                failed = any(not r.get("render", {}).get("ok", True)
+                             for r in json.load(f).get("renders", []))
+        if status == 0 or not failed:
+            raise CaseError("hostDemo rendered (exit status %d), but the "
+                            "render must fail, see %s" % (status, case_dir))
+        return None
     if status != 0 or not os.path.exists(report_path):
         raise CaseError("hostDemo failed (exit status %d), see %s"
                         % (status, case_dir))
@@ -985,6 +1325,15 @@ def run_case(nuke, prefix, case, work):
         (max difference, where), as compare(): absolute, or relative in
         the case's "relative" channels.
     """
+    if case.get("compare") == "stats":
+        ofx_renders = run_ofx_stats(prefix, case, work)
+        worst, where = compare_stats(case, run_nuke(nuke, case, work),
+                                     ofx_renders)
+        # the statistics, for inspection (--keep)
+        with open(os.path.join(work, case_slug(case) + ".stats.txt"),
+                  "w") as f:
+            f.write("%.3g of the allowed difference; %s\n" % (worst, where))
+        return worst, where
     ofx_results = run_ofx(prefix, case, work)
     if "ofx_times" in case:
         # compare each Nuke frame with the hostDemo render at its time
@@ -996,4 +1345,7 @@ def run_case(nuke, prefix, case, work):
         ofx_results = {(float(frame_of[t]), view): values
                        for (t, view), values in ofx_results.items()}
     nuke_results = run_nuke(nuke, case, work)
+    if ofx_results is None:  # "render_fails": no image, 0 as in the reference
+        ofx_results = {key: [[0.] * 4 for _ in case_points(case)]
+                       for key in nuke_results}
     return compare(case, nuke_results, ofx_results)

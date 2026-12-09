@@ -22,6 +22,8 @@ The cases:
   - each of the R, G, B, A checkboxes of ColorLookup, and of the R, G, B
     checkboxes of HueCorrect, changes only its channel (#462);
   - the curves of ColorLookup, HueCorrect and HueKeyer (#317).
+  - Noise's Clip To over a Source whose region differs from its format
+    (#566): hostDemo gives a file input its bounds as its format.
 
 The pixel values are read with ImageStatistics (Analyze Frame), so no writer
 plug-in and no OpenColorIO configuration are needed.

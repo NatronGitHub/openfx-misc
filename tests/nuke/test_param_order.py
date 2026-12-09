@@ -127,6 +127,17 @@ NAMES = {
     "net.sf.openfx.Radial": dict(_OUTPUT, color1="color", **_AREA),
     "net.sf.openfx.Rectangle": dict(_OUTPUT, color1="color", **_AREA),
     "net.sf.openfx.RotoPlugin": _OUTPUT,
+    # The reference node has no area knob: our generator area is compared
+    # at the place it takes (after yrotate), so that its "size" doesn't
+    # match the reference's (our noiseSize). Our premult is the reference's
+    # premult channels, not an (un)premult checkbox.
+    "net.sf.openfx.NoisePlugin": dict(
+        _OUTPUT, noiseSize="size",
+        **{"premult" + _c: "premult" for _c in "RGBA"},
+        transformTranslate="translate", transformRotate="rotate",
+        transformScale="scale", transformSkewX="skewX",
+        transformSkewY="skewY", transformSkewOrder="skew_order",
+        transformCenter="center", bottomLeft="yrotate", size="yrotate"),
     "net.sf.openfx.TransformPlugin": {"invert": "invert_matrix"},
     "net.sf.openfx.TransformMaskedPlugin": {"invert": "invert_matrix"},
     "net.sf.openfx.CornerPinPlugin": dict(
