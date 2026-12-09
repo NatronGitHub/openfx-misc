@@ -72,6 +72,8 @@ Cases: CASES is a list of dicts with
   Source@Plane=solid:value,value,0,0 (Plane is ForwardMotionVector,
   BackMotionVector, StereoDisparityLeft or StereoDisparityRight), and in
   Nuke the two channels of the layer set to value by an Expression;
+- "render_fails": the reference gives no image (an error, its samples are
+  0): the OFX render must fail, and the reference's samples must be 0;
 - "known": the GitHub issue of a known difference that the case confirms
   (the test is an expected failure, see ISSUES); None means the outputs
   must match.
@@ -656,6 +658,8 @@ IMAGES["rect_beyond"] = {
 # The mask, defined from 3, 5 only (ErodeBlur: the alignment of its reduced
 # blur).
 IMAGES["mask_box35"] = dict(IMAGES["mask"], box=(3, 5, WIDTH, HEIGHT))
+# The same, black outside the box on both hosts (Noise's mask).
+IMAGES["mask_box35_black"] = dict(IMAGES["mask_box35"], black=True)
 # Aa01 on the bottom left quarter only (Roto Clip To).
 IMAGES["Aa01_box"] = dict(IMAGES["Aa01"], box=(0, 0, 16, 16))
 # An element on the left of the image (Mirror).
@@ -2280,6 +2284,345 @@ CASES += [
          (ofx_id("Rectangle"), {"bottomLeft": [cx(16), 0],
                                 "size": [cx(16), 24]}),
          input="checker", compare="rod", channels="rgba", tolerance=1e-6),
+]
+# Noise (#566): the pattern can't match pixel for pixel (the lattice hash
+# differs), so the cases compare the statistics of the value ("stats", see
+# harness.STATS_TOLERANCE): its mean, std, skew and kurtosis, and its
+# autocorrelation at "lag" pixels along x and y, over "samples" renders, each
+# one translated far away. The size is small where the case doesn't test it,
+# so that each render has many lattice cells. Translate and Center only move
+# the pattern (they are checked by the rendertest golden values).
+NOISE = ofx_id("NoisePlugin")
+
+
+def _noise(name, knobs, params, samples=16, lag=8, **stats):
+    """A Noise stats case (knobs: the Nuke knobs, params: the OFX ones)."""
+    return case("Noise " + name, ("Noise", knobs), (NOISE, params),
+                compare="stats", channels="rgba", tolerance=1.,
+                stats=dict(stats, samples=samples, lag=lag))
+
+
+def _noise_same(name, knobs, **kwargs):
+    """A Noise stats case whose OFX params have the Nuke knob names.
+
+    hostDemo takes the booleans as 0 or 1. NoiseOFX's size is canonical
+    and the reference's is in pixels: the x size is multiplied by the PAR,
+    so that both have the same cells.
+    """
+    params = {_NOISE_PARAMS.get(k, k): int(v) if isinstance(v, bool) else v
+              for k, v in knobs.items()}
+    if "size" in knobs:
+        params["noiseSize"] = [cx(knobs["size"][0]), knobs["size"][1]]
+    return _noise(name, knobs, params, **kwargs)
+
+
+# Nuke knob -> OFX param, where they differ; size and scale are 2D.
+_NOISE_PARAMS = {"size": "noiseSize", "rotate": "transformRotate",
+                 "scale": "transformScale", "skewX": "transformSkewX",
+                 "skewY": "transformSkewY", "skew_order": "transformSkewOrder",
+                 "center": "transformCenter",
+                 "invert_matrix": "invertMatrix"}
+CASES += [
+    # the defaults: size 350 has few cells per render, so more renders
+    _noise("defaults", {}, {}, samples=64, lag=64),
+    _noise_same("size 50", {"size": [50, 50]}, lag=16),
+    _noise_same("type turbulence, size 50", {"type": 1, "size": [50, 50]},
+                lag=16),
+    _noise_same("size (20, 80), anisotropic", {"size": [20, 80]}, lag=16),
+    _noise_same("size (-30, -30)", {"size": [-30, -30]}, lag=16),
+    _noise_same("octaves 1, size 50", {"octaves": 1, "size": [50, 50]},
+                lag=16),
+    _noise_same("octaves 4, size 50", {"octaves": 4, "size": [50, 50]},
+                lag=16),
+    # 0 octaves are one octave
+    _noise_same("octaves 0, size 50", {"octaves": 0, "size": [50, 50]},
+                lag=16),
+    # Nyquist: size 5 keeps 3 octaves of 10 (on), all 10 (off)
+    _noise_same("size 5, Nyquist on", {"size": [5, 5]}, lag=2),
+    _noise_same("size 5, Nyquist off", {"size": [5, 5], "nyquist": False},
+                lag=2),
+    # at the limit: size 4 keeps 2 octaves (octave 2 would be 0.5 cell/px)
+    _noise_same("size 4, Nyquist at the limit", {"size": [4, 4]}, lag=2),
+    # the cells per pixel along the pixel axis where they are fewest: 3
+    # octaves for size (5, 50) rotated 45 degrees, 6 without the rotation
+    _noise_same("size (5, 50), Nyquist", {"size": [5, 50]}, lag=2),
+    _noise_same("size (5, 50) rotate 45, Nyquist",
+                {"size": [5, 50], "rotate": 45}, lag=2),
+    # the transform scale counts: 4 octaves for size 50 scale 0.2
+    _noise_same("size 50 scale 0.2, Nyquist", {"size": [50, 50],
+                                                "scale": [.2, .2]}, lag=2),
+    _noise_same("lacunarity 3, size 50", {"lacunarity": 3., "size": [50, 50]},
+                lag=16),
+    _noise_same("lacunarity 1.5, gain 0.7, size 50",
+                {"lacunarity": 1.5, "gain": .7, "size": [50, 50]}, lag=16),
+    _noise_same("gain 0.3, size 50", {"gain": .3, "size": [50, 50]}, lag=16),
+    # gain 1 with 10 octaves: values below 0 (kept as they are by gamma) and
+    # above 1
+    _noise_same("gain 1, size 20, Nyquist off",
+                {"gain": 1., "size": [20, 20], "nyquist": False}, lag=8),
+    _noise_same("gamma 1, size 50", {"gamma": 1., "size": [50, 50]}, lag=16),
+    _noise_same("gamma 2, size 50", {"gamma": 2., "size": [50, 50]}, lag=16),
+    # gamma 0: 1 where the value is at least 1, else 0
+    _noise_same("gamma 0, gain 1, size 20, Nyquist off",
+                {"gamma": 0., "gain": 1., "size": [20, 20],
+                 "nyquist": False}, lag=8),
+    _noise_same("turbulence gamma 1, gain 0.7, size 50",
+                {"type": 1, "gamma": 1., "gain": .7, "size": [50, 50]},
+                lag=16),
+    # X/Y Rotate 0: the image is a lattice plane, its statistics depend on z
+    _noise_same("x/y rotate 0, z 0, size 20",
+                {"xrotate": 0., "yrotate": 0., "size": [20, 20]}, lag=8),
+    _noise_same("x/y rotate 0, z 0.25, size 20",
+                {"xrotate": 0., "yrotate": 0., "zoffset": .25,
+                 "size": [20, 20]}, lag=8),
+    _noise_same("x/y rotate 0, z 0.5, size 20",
+                {"xrotate": 0., "yrotate": 0., "zoffset": .5,
+                 "size": [20, 20]}, lag=8),
+    _noise_same("x rotate 60, y rotate 10, z 3.3, size 20",
+                {"xrotate": 60., "yrotate": 10., "zoffset": 3.3,
+                 "size": [20, 20]}, lag=8),
+    _noise_same("size (10, 40) rotate 30", {"size": [10, 40], "rotate": 30.},
+                lag=8),
+    _noise_same("size 20 scale (2, 0.5)", {"size": [20, 20],
+                                           "scale": [2., .5]}, lag=8),
+    _noise_same("size 20 skew X 1", {"size": [20, 20], "skewX": 1.}, lag=8),
+    _noise_same("size 20 skew Y 1", {"size": [20, 20], "skewY": 1.}, lag=8),
+    # the skew order: X then Y, or Y then X
+    _noise_same("size 20 skew 1 1 order XY",
+                {"size": [20, 20], "skewX": 1., "skewY": 1.}, lag=8),
+    _noise_same("size 20 skew 1 1 order YX",
+                {"size": [20, 20], "skewX": 1., "skewY": 1.,
+                 "skew_order": 1}, lag=8),
+    # Invert: scale (2, 0.5) inverted is (0.5, 2)
+    _noise_same("size 20 scale (2, 0.5) inverted",
+                {"size": [20, 20], "scale": [2., .5], "invert_matrix": True},
+                lag=8),
+    _noise_same("size 20 rotate 30 center (100, 50)",
+                {"size": [20, 20], "rotate": 30., "center": [100, 50]},
+                lag=8),
+    # Octaves is an integer: the reference truncates a fraction toward 0
+    _noise("octaves 2.5 (2), size 50", {"octaves": 2.5, "size": [50, 50]},
+           {"octaves": 2, "noiseSize": [cx(50), 50]}, lag=16),
+    # values outside the display ranges (none of them is clamped)
+    _noise_same("lacunarity -2, size 50", {"lacunarity": -2.,
+                                           "size": [50, 50]}, lag=16),
+    _noise_same("lacunarity 0, size 50", {"lacunarity": 0.,
+                                          "size": [50, 50]}, lag=16),
+    _noise_same("gain 2, 3 octaves, size 50",
+                {"gain": 2., "octaves": 3, "size": [50, 50]}, lag=16),
+    _noise_same("gain -0.5, size 50", {"gain": -.5, "size": [50, 50]},
+                lag=16),
+    _noise_same("x rotate 400, size 50", {"xrotate": 400.,
+                                          "size": [50, 50]}, lag=16),
+    _noise_same("z -5, size 50", {"zoffset": -5., "size": [50, 50]},
+                lag=16),
+    _noise_same("size (-20, -20)", {"size": [-20, -20]}, lag=8),
+    _noise_same("octaves 20, size 50", {"octaves": 20, "size": [50, 50]},
+                lag=16),
+    _noise_same("octaves 40, size 50", {"octaves": 40, "size": [50, 50]},
+                lag=16),
+    # the lattice points are in single precision: an octave adds nothing
+    # where its lattice point is past about 2^23 cells on every axis
+    _noise_same("octaves 30, gain 1, size 20, Nyquist off",
+                {"octaves": 30, "gain": 1., "size": [20, 20],
+                 "nyquist": False}, lag=8),
+    _noise_same("octaves 40, gain 1, size 20, Nyquist off",
+                {"octaves": 40, "gain": 1., "size": [20, 20],
+                 "nyquist": False}, lag=8),
+]
+# The distribution of the values (quantiles and the Kolmogorov-Smirnov
+# distance, see harness.STATS_HISTOGRAM), over 128 renders of size 10 cells,
+# so that its sampling floor (4 standard errors of the difference, about
+# 0.002 for the quantiles and 0.003 for the distance) is well below the
+# tolerance (STATS_HISTOGRAM_TOLERANCE). The Nyquist limit is off, so that
+# every octave is computed. The distribution doesn't depend on the size:
+# the defaults are compared at size 10 with the 9 octaves that the Nyquist
+# limit keeps at size 350.
+_HIST = {"size": [10, 10], "nyquist": False}
+
+
+def _noise_histogram(name, knobs, samples=128, lag=4):
+    """A Noise stats case that also compares the histograms."""
+    return _noise_same("histogram " + name, knobs, samples=samples, lag=lag,
+                       histogram=True)
+
+
+CASES += [
+    _noise_histogram("defaults (size 10, 9 octaves)", dict(_HIST, octaves=9)),
+    _noise_histogram("octaves 1", dict(_HIST, octaves=1)),
+    _noise_histogram("octaves 4", dict(_HIST, octaves=4)),
+    _noise_histogram("octaves 8", dict(_HIST, octaves=8)),
+    _noise_histogram("turbulence", dict(_HIST, type=1)),
+    _noise_histogram("x/y rotate 0, z 0",
+                     dict(_HIST, xrotate=0., yrotate=0.)),
+    _noise_histogram("x/y rotate 0, z 0.25",
+                     dict(_HIST, xrotate=0., yrotate=0., zoffset=.25)),
+    _noise_histogram("x/y rotate 0, z 0.5",
+                     dict(_HIST, xrotate=0., yrotate=0., zoffset=.5)),
+    _noise_histogram("gamma 1", dict(_HIST, gamma=1.)),
+    _noise_histogram("gamma 2", dict(_HIST, gamma=2.)),
+    _noise_histogram("size 5, Nyquist on", {"size": [5, 5]}, lag=2),
+    _noise_histogram("size 5, Nyquist off", {"size": [5, 5],
+                                             "nyquist": False}, lag=2),
+    _noise_histogram("lacunarity 3", dict(_HIST, lacunarity=3.)),
+]
+CASES += [
+    # a zero size or scale: the noise is 0 (0.5, then 0.25 after gamma 0.5)
+    case("Noise size (0, 20)", ("Noise", {"size": [0, 20]}),
+         (NOISE, {"noiseSize": [0, 20]}), **dict(GEN, tolerance=1e-6)),
+    case("Noise scale (0, 1)", ("Noise", {"scale": [0, 1]}),
+         (NOISE, {"transformScale": [0, 1]}), **dict(GEN, tolerance=1e-6)),
+    # the RoD: the project without an input, else the input's format (a
+    # 48x48 image, beyond the 32x32 format)
+    case("Noise RoD", ("Noise", {}), (NOISE, {}), compare="rod",
+         channels="rgba", tolerance=1e-6),
+    case("Noise RoD over an input", ("Noise", {}), (NOISE, {}),
+         input="rect_beyond", compare="rod", channels="rgba",
+         tolerance=1e-6),
+]
+# Noise drawn over its input (#566), on a flat noise: size 0 gives the noise
+# 0, so the value v is 0.5^(1/gamma) everywhere (0.5 at gamma 1), and each
+# case checks the compositing exactly. Aa01's colours go outside [0, 1] and
+# its alpha goes from 0 to 1.
+_DRAW_POINTS = {"nuke": {"p0": [4, 6], "p1": [26, 20]},
+                "ofx": {"p0": [cx(4), 6], "p1": [cx(26), 20]}}
+_DRAW_COLOURS = {"color0": [.1, .2, .3, .4], "color": [.9, .8, .7, .6]}
+_DRAW_MASK = {"nuke_inputs": ["Aa01", "mask"],
+              "clips": {"Source": "Aa01", "Mask": "mask"}}
+
+
+def _noise_draw(name, knobs, params, gamma=1., **kwargs):
+    """A flat Noise drawn over Aa01 (by default), the knobs and params added."""
+    kwargs = dict({"input": "Aa01", "channels": "rgba"}, **kwargs)
+    if "nuke_inputs" in kwargs:
+        del kwargs["input"]
+    return case("Noise draw " + name,
+                ("Noise", dict({"size": [0, 0], "gamma": gamma}, **knobs)),
+                (NOISE, dict({"noiseSize": [0, 0], "gamma": gamma}, **params)),
+                **kwargs)
+
+
+def _noise_ramp(ramp, **kwargs):
+    """A flat Noise with the colour ramp `ramp` (the Nuke option name)."""
+    return _noise_draw("ramp " + ramp,
+                       dict(_DRAW_COLOURS, ramp=ramp, **_DRAW_POINTS["nuke"]),
+                       dict(_DRAW_COLOURS, ramp=ramp.capitalize(),
+                            **_DRAW_POINTS["ofx"]), **kwargs)
+
+
+def _premult(channels):
+    """The Premult params of the channels (a subset of "rgba")."""
+    return {"premult" + c.upper(): 1 for c in channels}
+
+
+_NO_ALPHA = {"NatronOfxParamProcessA": 0}
+_ALPHA_ONLY = {"NatronOfxParamProcess" + _c: 0 for _c in "RGB"}
+CASES += [
+    _noise_draw("defaults (gamma 0.5)", {}, {}, gamma=.5),
+    _noise_draw("gamma 1", {}, {}),
+    _noise_draw("color", {"color": [.2, .4, .6, .8]},
+                {"color": [.2, .4, .6, .8]}),
+    # the colour isn't clamped
+    _noise_draw("color outside [0, 1]", {"color": [2., 1.5, -1., 3.]},
+                {"color": [2., 1.5, -1., 3.]}),
+    _noise_draw("color, no input", {"color": [.2, .4, .6, .8]},
+                {"color": [.2, .4, .6, .8]}, input=None,
+                **dict(GEN, tolerance=1e-6)),
+    _noise_draw("output rgb", {"output": "rgb"}, _NO_ALPHA),
+    _noise_draw("output alpha", {"output": "alpha"}, _ALPHA_ONLY),
+    _noise_draw("premult rgb", {"premult": "rgb"}, _premult("rgb")),
+    _noise_draw("premult rgba", {"premult": "rgba"}, _premult("rgba")),
+    _noise_draw("premult alpha", {"premult": "alpha"}, _premult("a")),
+    # Premult is any set of channels
+    _noise_draw("premult red", {"premult": Script("rgba.red")},
+                _premult("r")),
+    _noise_draw("premult red green",
+                {"premult": Script("rgba.red rgba.green")}, _premult("rg")),
+    _noise_draw("replace", {"replace": True}, {"replace": 1}),
+    _noise_draw("replace, output rgb", {"replace": True, "output": "rgb"},
+                dict(_NO_ALPHA, replace=1)),
+    _noise_draw("invert (gamma 4)", {"invert": True}, {"invert": 1},
+                gamma=4.),
+    _noise_draw("premult rgb, invert (gamma 4)",
+                {"premult": "rgb", "invert": True},
+                dict(_premult("rgb"), invert=1), gamma=4.),
+    # Opacity is clamped to [0, 1]
+    _noise_draw("opacity 0", {"opacity": 0.}, {"opacity": 0.}),
+    _noise_draw("opacity 0.5", {"opacity": .5}, {"opacity": .5}),
+    _noise_draw("opacity 2", {"opacity": 2.}, {"opacity": 2.}),
+    _noise_draw("opacity -0.5", {"opacity": -.5}, {"opacity": -.5}),
+    _noise_draw("replace, opacity 0.5", {"replace": True, "opacity": .5},
+                {"replace": 1, "opacity": .5}),
+    # the mask: the Mask input's alpha, or another of its channels
+    _noise_draw("mask", {}, {}, **_DRAW_MASK),
+    _noise_draw("mask inverted", {"invert_mask": True}, {"maskInvert": 1},
+                **_DRAW_MASK),
+    _noise_draw("mask, opacity 0.5", {"opacity": .5}, {"opacity": .5},
+                **_DRAW_MASK),
+    _noise_draw("premult rgb, mask", {"premult": "rgb"}, _premult("rgb"),
+                **_DRAW_MASK),
+    # the Mask input is 0 outside its region (black beyond the box)
+    _noise_draw("mask from 3, 5", {}, {}, nuke_inputs=["Aa01",
+                                                       "mask_box35_black"],
+                clips={"Source": "Aa01", "Mask": "mask_box35_black"}),
+    _noise_draw("mask from 3, 5, inverted", {"invert_mask": True},
+                {"maskInvert": 1},
+                nuke_inputs=["Aa01", "mask_box35_black"],
+                clips={"Source": "Aa01", "Mask": "mask_box35_black"}),
+    # a mask channel that the Mask image lacks (alpha of an RGB mask) is an
+    # error: no image
+    _noise_draw("mask without its channel (RGB mask, alpha)", {}, {},
+                nuke_inputs=["Aa01", "ramp_rgb"],
+                clips={"Source": "Aa01", "Mask": "ramp_rgb"},
+                render_fails=True),
+    _noise_draw("RGB mask, mask channel red", {"maskChannelMask": "rgba.red"},
+                {"maskChannelMask": "R"}, nuke_inputs=["Aa01", "ramp_rgb"],
+                clips={"Source": "Aa01", "Mask": "ramp_rgb"}),
+    _noise_draw("mask channel green", {"maskChannelMask": "rgba.green"},
+                {"maskChannelMask": "G"}, nuke_inputs=["Aa01", "hsv_matte"],
+                clips={"Source": "Aa01", "Mask": "hsv_matte"}),
+    # a channel of the input is the mask, even with the Mask input connected
+    _noise_draw("mask channel from the input", {"maskChannelInput":
+                                                "rgba.alpha"},
+                {"maskChannelInput": "A"}),
+    _noise_draw("mask channel from the input, inverted, mask connected",
+                {"maskChannelInput": "rgba.red", "invert_mask": True},
+                {"maskChannelInput": "R", "maskInvert": 1}, **_DRAW_MASK),
+    # the colour ramp, from color0 at p0 to color at p1
+    _noise_ramp("linear"),
+    _noise_ramp("smooth0"),
+    _noise_ramp("smooth1"),
+    _noise_ramp("smooth"),
+    _noise_draw("ramp linear, invert (gamma 4)",
+                dict(_DRAW_COLOURS, ramp="linear", invert=True,
+                     **_DRAW_POINTS["nuke"]),
+                dict(_DRAW_COLOURS, ramp="Linear", invert=1,
+                     **_DRAW_POINTS["ofx"]), gamma=4.),
+    # p0 = p1: color above the point, color0 elsewhere
+    _noise_draw("ramp linear, p0 = p1",
+                dict(_DRAW_COLOURS, ramp="linear", p0=[10, 12], p1=[10, 12]),
+                dict(_DRAW_COLOURS, ramp="Linear", p0=[cx(10), 12],
+                     p1=[cx(10), 12])),
+    # fewer than 0 octaves: none, the noise is 0 (0.25 after gamma 0.5)
+    case("Noise octaves -3", ("Noise", {"octaves": -3, "size": [20, 20]}),
+         (NOISE, {"octaves": -3, "noiseSize": [cx(20), 20]}),
+         **dict(GEN, tolerance=1e-6)),
+]
+# Clip To: the RoD over an input that goes beyond the format (rect_beyond)
+# and over one that covers part of it (mask_box35); Format is the default
+# ("Noise RoD over an input"). hostDemo gives a file input its bounds as
+# its format, so over mask_box35 only BBox and Intersect (the box on both
+# hosts) compare.
+CASES += [
+    case("Noise clip to %s, RoD over %s" % (_clip, _image),
+         ("Noise", {"cliptype": _clip}),
+         (NOISE, {"cliptype": {"bbox": "BBox"}.get(_clip,
+                                                   _clip.capitalize())}),
+         input=_image, compare="rod", channels="rgba", tolerance=1e-6)
+    for _image, _clips in (("rect_beyond", ("none", "bbox", "union",
+                                            "intersect")),
+                           ("mask_box35", ("bbox", "intersect")))
+    for _clip in _clips
 ]
 # ------------------------------------------------------------- Transform
 TRANSFORM = ofx_id("TransformPlugin")

@@ -7,12 +7,15 @@
   no parametric params): the R, G, B, A checkboxes of ColorLookup and the R, G,
   B checkboxes of HueCorrect (issue 462), and the curves of the three
   (https://github.com/NatronGitHub/openfx-misc/issues/317).
+- Noise's Clip To over a Source whose region is not its format: hostDemo gives
+  a file input its bounds as its format
+  (https://github.com/NatronGitHub/openfx-misc/issues/566).
 """
 
 from natronlib import (CHANNEL_PLUGINS, CONSTANT, PREMULT_PLUGINS, STATISTICS, TOLERANCE, check,
                        check_rgba, connect, constant, create, ExpectedFailure, natron_bug_2286,
                        param, per_plugin, process_param, require_plugins, rgba_mean, set_curve,
-                       UnexpectedPass)
+                       set_option, UnexpectedPass)
 
 # the saturation curve (dimension) of HueCorrect's "hue" param (x from 0 to 6)
 HUE_CORRECT_SAT = 1
@@ -158,5 +161,34 @@ def hue_keyer_amount(app):
     check_rgba(rgba_mean(app, node), (0.2, 0.4, 0.6, 1.), "HueKeyer amount 0")
 
 
+def noise_clip_to(app):
+    """Noise's Clip To over a Source whose region is not its format (#566).
+
+    hostDemo gives a file input its bounds as its format, so only a host can
+    tell BBox (Source's region), Format (Source's format), Union and Intersect
+    (of the two) apart; None is Union. The Source is a Constant with Extent
+    Size, from (-50, 100) to (150, 300), partly outside its format.
+    """
+    require_plugins("net.sf.openfx.NoisePlugin", CONSTANT)
+    source = constant(app, (0.2, 0.4, 0.6, 0.8))
+    set_option(source, "extent", "size")  # (the option ids)
+    param(source, "bottomLeft").set(-50., 100.)
+    param(source, "size").set(200., 200.)
+    node = create(app, "net.sf.openfx.NoisePlugin", 1)
+    connect(node, source)
+    fmt = source.getOutputFormat()  # in pixels: the default project format has a PAR of 1
+    fmt = (fmt.x1, fmt.y1, fmt.x2, fmt.y2)
+    box = (-50., 100., 150., 300.)
+    union = (min(fmt[0], box[0]), min(fmt[1], box[1]), max(fmt[2], box[2]), max(fmt[3], box[3]))
+    inter = (max(fmt[0], box[0]), max(fmt[1], box[1]), min(fmt[2], box[2]), min(fmt[3], box[3]))
+    for label, expected in (("bbox", box), ("format", fmt), ("union", union),
+                            ("intersect", inter), ("none", union)):
+        set_option(node, "cliptype", label)
+        rod = node.getRegionOfDefinition(1., 0)
+        got = (rod.x1, rod.y1, rod.x2, rod.y2)
+        check(all(abs(g - e) < 1e-6 for g, e in zip(got, expected)),
+              "Clip To %s: RoD %s, expected %s" % (label, got, expected))
+
+
 CASES.update((f.__name__, (f, ())) for f in (color_lookup_master, hue_correct_saturation,
-                                             hue_keyer_amount))
+                                             hue_keyer_amount, noise_clip_to))

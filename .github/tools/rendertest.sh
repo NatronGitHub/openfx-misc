@@ -710,6 +710,60 @@ tests=(
     "ColorWheel extent size, bounds|net.sf.openfx.ColorWheel|general|*|bounds=100,100,600,476||-i Source=none extent=1 bottomLeft=106.6667,100 size=533.3333,376 --frames 0 --window 0,0,720,576"
     "ColorWheel extent size, inside|net.sf.openfx.ColorWheel|general|*|nonconst||-i Source=none extent=1 bottomLeft=106.6667,100 size=533.3333,376 --frames 0 --window 250,190,450,390"
     "Rand|net.sf.openfx.Noise|general|*|nonconst||-i Source=none"
+    # NoiseOFX (#566): all the depths, tiles (the same pixels as the full render) and render scale 0.5
+    "Noise|net.sf.openfx.NoisePlugin|general|*|nonconst+premult=PreMultiplied||-i Source=none"
+    "Noise tile|net.sf.openfx.NoisePlugin|general|*|nonconst+tile||-i Source=none --frames 0 --window 100,100,300,250"
+    "Noise scale 0.5|net.sf.openfx.NoisePlugin|general|*|nonconst||-i Source=none --scale 0.5"
+    "Noise scale 0.5 tile|net.sf.openfx.NoisePlugin|general|float|nonconst+tile||-i Source=none --scale 0.5 --frames 0 --window 50,60,150,140"
+    "Noise turbulence|net.sf.openfx.NoisePlugin|general|*|nonconst||-i Source=none type=1"
+    # golden values at single pixels, from the NumPy prototype of the spec (the lattice hash, the
+    # octaves with their lattice points in single precision, the Nyquist limit, gamma, the 2D
+    # transform and the 3D rotation), in canonical coordinates: hostDemo's PAR is 768/720, so these
+    # values pin the x of the noise (x times the PAR)
+    "Noise golden defaults, pixel 100,200|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.2279522,0.2279522,0.2279522,0.2279522||-i Source=none --frames 0 --window 100,200,101,201"
+    "Noise golden defaults, pixel 523,77|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.3220606,0.3220606,0.3220606,0.3220606||-i Source=none --frames 0 --window 523,77,524,78"
+    "Noise golden defaults, pixel 719,575|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.4275356,0.4275356,0.4275356,0.4275356||-i Source=none --frames 0 --window 719,575,720,576"
+    "Noise golden turbulence size 50, 4 octaves, gamma 1, pixel 300,300|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.4670169,0.4670169,0.4670169,0.4670169||-i Source=none type=1 noiseSize=50,50 octaves=4 gamma=1 --frames 0 --window 300,300,301,301"
+    "Noise golden x/y rotate 0, z 0.37, size 20, 1 octave, gamma 1, pixel 31,45|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.6139639,0.6139639,0.6139639,0.6139639||-i Source=none xrotate=0 yrotate=0 zoffset=0.37 noiseSize=20,20 octaves=1 gamma=1 --frames 0 --window 31,45,32,46"
+    # Z has the period 16 without the 3D rotation (Z is added before it), not 8; the rotation mixes Z
+    # into x and y, so with the default rotation Z 16 is another pattern
+    "Noise golden x/y rotate 0, z 16.37 (as z 0.37: the period 16), size 20, 1 octave, gamma 1, pixel 31,45|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.613964,0.613964,0.613964,0.613964||-i Source=none xrotate=0 yrotate=0 zoffset=16.37 noiseSize=20,20 octaves=1 gamma=1 --frames 0 --window 31,45,32,46"
+    "Noise golden x/y rotate 0, z 8.37, size 20, 1 octave, gamma 1, pixel 31,45|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.4007169,0.4007169,0.4007169,0.4007169||-i Source=none xrotate=0 yrotate=0 zoffset=8.37 noiseSize=20,20 octaves=1 gamma=1 --frames 0 --window 31,45,32,46"
+    "Noise golden z 16 (default rotation), pixel 100,200|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.1802129,0.1802129,0.1802129,0.1802129||-i Source=none zoffset=16 --frames 0 --window 100,200,101,201"
+    "Noise golden lacunarity 3, gain 0.7, 6 octaves, size (30, 45), gamma 2, no Nyquist, pixel 412,250|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.8535706,0.8535706,0.8535706,0.8535706||-i Source=none lacunarity=3 gain=0.7 octaves=6 noiseSize=30,45 gamma=2 nyquist=0 --frames 0 --window 412,250,413,251"
+    "Noise golden transform, pixel 250,333|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.2514371,0.2514371,0.2514371,0.2514371||-i Source=none noiseSize=40,40 transformTranslate=12.8,7 transformRotate=30 transformScale=2,0.5 transformSkewX=0.3 transformCenter=106.66666666666667,50 --frames 0 --window 250,333,251,334"
+    "Noise golden transform skew Y, order YX, inverted, pixel 250,333|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.08898329,0.08898329,0.08898329,0.08898329||-i Source=none noiseSize=40,40 transformTranslate=12.8,7 transformRotate=30 transformScale=2,0.5 transformSkewX=0.3 transformSkewY=-0.2 transformSkewOrder=1 transformCenter=106.66666666666667,50 invertMatrix=1 --frames 0 --window 250,333,251,334"
+    "Noise golden render scale 0.5, gain 0.9, pixel 50,100|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.04239144,0.04239144,0.04239144,0.04239144||-i Source=none gain=0.9 --scale 0.5 --frames 0 --window 50,100,51,101"
+    "Noise golden full size, gain 0.9 (9 octaves: the render scale 0.5 case has 8), pixel 100,200|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.08476761,0.08476761,0.08476761,0.08476761||-i Source=none gain=0.9 --frames 0 --window 100,200,101,201"
+    "Noise golden Nyquist, anisotropic size (5, 50), pixel 77,88|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.2368152,0.2368152,0.2368152,0.2368152||-i Source=none noiseSize=5,50 gamma=1 --frames 0 --window 77,88,78,89"
+    "Noise golden Nyquist, size (5, 50), rotate 45, pixel 77,88|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.2879869,0.2879869,0.2879869,0.2879869||-i Source=none noiseSize=5,50 gamma=1 transformRotate=45 --frames 0 --window 77,88,78,89"
+    "Noise golden octaves 0, pixel 300,300|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.4857522,0.4857522,0.4857522,0.4857522||-i Source=none octaves=0 noiseSize=20,20 gamma=1 nyquist=0 --frames 0 --window 300,300,301,301"
+    "Noise golden negative value, gamma 0.5, pixel 0,143|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=-0.3805515,-0.3805515,-0.3805515,-0.3805515||-i Source=none noiseSize=20,20 gain=1 nyquist=0 --frames 0 --window 0,143,1,144"
+    "Noise golden negative value, gamma 0, pixel 0,143|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0,0,0,0||-i Source=none noiseSize=20,20 gain=1 nyquist=0 gamma=0 --frames 0 --window 0,143,1,144"
+    "Noise golden canonical x (pixel 75 is x 80 at PAR 768/720: lattice x 4), x/y rotate 0, size 20, 1 octave, gamma 1, pixel 75,10|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.625,0.625,0.625,0.625||-i Source=none xrotate=0 yrotate=0 noiseSize=20,20 octaves=1 gamma=1 --frames 0 --window 75,10,76,11"
+    # the drawing, at one pixel of a flat noise (size 0: the value 0.5, 0.25 after gamma 0.5) over a
+    # solid Source: the value v drawn with color C over Source is v C + (1 - v) Source, Premult and
+    # Replace drop the Source term, the Opacity and the Mask multiply v
+    "Noise draw over Source|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.4,0.55,0.7,0.85||-i Source=solid:0.2,0.4,0.6,0.8 noiseSize=0,0 --frames 0 --window 100,100,101,101"
+    "Noise draw Premult R|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.25,0.55,0.7,0.85||-i Source=solid:0.2,0.4,0.6,0.8 noiseSize=0,0 premultR=1 --frames 0 --window 100,100,101,101"
+    "Noise draw Premult RGBA|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.25,0.25,0.25,0.25||-i Source=solid:0.2,0.4,0.6,0.8 noiseSize=0,0 premultR=1 premultG=1 premultB=1 premultA=1 --frames 0 --window 100,100,101,101"
+    "Noise draw Replace|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.25,0.25,0.25,0.25||-i Source=solid:0.2,0.4,0.6,0.8 noiseSize=0,0 replace=1 --frames 0 --window 100,100,101,101"
+    "Noise draw Opacity 2 (clamped to 1)|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.4,0.55,0.7,0.85||-i Source=solid:0.2,0.4,0.6,0.8 noiseSize=0,0 opacity=2 --frames 0 --window 100,100,101,101"
+    "Noise draw Opacity 0.5|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.3,0.475,0.65,0.825||-i Source=solid:0.2,0.4,0.6,0.8 noiseSize=0,0 opacity=0.5 --frames 0 --window 100,100,101,101"
+    "Noise draw Invert|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.8,0.85,0.9,0.95||-i Source=solid:0.2,0.4,0.6,0.8 noiseSize=0,0 invert=1 --frames 0 --window 100,100,101,101"
+    "Noise draw Output RGB|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.4,0.55,0.7,0.8||-i Source=solid:0.2,0.4,0.6,0.8 noiseSize=0,0 NatronOfxParamProcessA=0 --frames 0 --window 100,100,101,101"
+    "Noise draw Color|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.65,0.55,0.575,0.85||-i Source=solid:0.2,0.4,0.6,0.8 noiseSize=0,0 color=2,1,0.5,1 --frames 0 --window 100,100,101,101"
+    "Noise draw Mask|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.28,0.46,0.64,0.82||-i Source=solid:0.2,0.4,0.6,0.8 noiseSize=0,0 -i Mask=solid:0,0,0,0.4 --frames 0 --window 100,100,101,101"
+    "Noise draw Invert Mask|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.32,0.49,0.66,0.83||-i Source=solid:0.2,0.4,0.6,0.8 noiseSize=0,0 -i Mask=solid:0,0,0,0.4 maskInvert=1 --frames 0 --window 100,100,101,101"
+    "Noise draw Mask Channel from Source A, Mask connected|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.36,0.52,0.68,0.84||-i Source=solid:0.2,0.4,0.6,0.8 noiseSize=0,0 -i Mask=solid:0,0,0,0.4 maskChannelInput=4 --frames 0 --window 100,100,101,101"
+    # the ramp Smooth at y 175, a quarter from Point 0 (100, 100) to Point 1 (100, 400): t^2 (3 - 2t) = 0.15625
+    "Noise draw ramp Smooth, pixel 100,175|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.1890625,0.3390625,0.4890625,0.6390625||-i Source=solid:0.2,0.4,0.6,0.8 noiseSize=0,0 ramp=4 --frames 0 --window 100,175,101,176"
+    # nothing drawn (Opacity 0, or no Output channel) is an identity only where Clip To keeps Source's
+    # RoD: a rod: input keeps the PAL format, so Clip To Format crops it
+    "Noise Opacity 0, Clip To Format, Source RoD past the format|net.sf.openfx.NoisePlugin|general|*|notidentity||-i Source=rod:-100,-50,900,700 opacity=0 --frames 0"
+    "Noise Opacity 0, Clip To BBox|net.sf.openfx.NoisePlugin|general|*|identity||-i Source=rod:-100,-50,900,700 opacity=0 cliptype=1 --frames 0"
+    "Noise no Output channel, Clip To Format, Source RoD past the format|net.sf.openfx.NoisePlugin|general|float|notidentity||-i Source=rod:-100,-50,900,700 NatronOfxParamProcessR=0 NatronOfxParamProcessG=0 NatronOfxParamProcessB=0 NatronOfxParamProcessA=0 --frames 0"
+    "Noise no Output channel, Clip To BBox|net.sf.openfx.NoisePlugin|general|float|identity||-i Source=rod:-100,-50,900,700 NatronOfxParamProcessR=0 NatronOfxParamProcessG=0 NatronOfxParamProcessB=0 NatronOfxParamProcessA=0 cliptype=1 --frames 0"
     "Rectangle|net.sf.openfx.Rectangle|general|*|nonconst||-i Source=none -i Mask=none bottomLeft=100,100 size=300,200"
     "Radial|net.sf.openfx.Radial|general|*|nonconst||-i Source=none -i Mask=none"
     "Ramp|net.sf.openfx.Ramp|general|*|nonconst||-i Source=none -i Mask=none"
@@ -721,6 +775,7 @@ tests=(
     "ColorBars generator|net.sf.openfx.ColorBars|generator|*|nonconst+bounds=0,0,720,576||-i Source=none"
     "ColorWheel generator|net.sf.openfx.ColorWheel|generator|*|nonconst||-i Source=none"
     "Rand generator|net.sf.openfx.Noise|generator|*|nonconst||-i Source=none"
+    "Noise generator|net.sf.openfx.NoisePlugin|generator|*|nonconst+bounds=0,0,720,576||-i Source=none"
     "Rectangle generator|net.sf.openfx.Rectangle|generator|*|nonconst||-i Source=none -i Mask=none bottomLeft=100,100 size=300,200"
     "Radial generator|net.sf.openfx.Radial|generator|*|nonconst||-i Source=none -i Mask=none"
     "Ramp generator|net.sf.openfx.Ramp|generator|*|nonconst||-i Source=none -i Mask=none"
