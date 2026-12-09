@@ -58,7 +58,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 "Each slice is blurred with its own blur size and merged over the farther ones, so that blurred foreground objects occlude the background. " \
 "A pixel between two slices is shared by both, so that its blur changes continuously with depth, and the background hidden by a blurred foreground is filled from the pixels around it ('Fill Background').\n" \
 "As for a thin lens, the blur size is proportional to the difference of inverse depth (or disparity) between a pixel and the depth of focus. " \
-"'Size' is the blur radius at infinity (with no Depth of Focus), and 'Maximum Size' the largest blur radius, in pixels at full resolution. " \
+"'Size' is the blur radius at infinity (with no Depth of Focus), and 'Maximum Size' the largest blur radius, in canonical coordinates (pixels at full resolution, along the vertical axis): on non-square pixels, the blur is a circle on the displayed image, an ellipse in pixels whose horizontal radius is the vertical one divided by the pixel aspect ratio. " \
 "Focus is in the units of the Depth input.\n" \
 "The aperture (the bokeh shape) may be a Gaussian, an antialiased disc, or a custom kernel given by the Filter input (for example made with the DiscBlades generator). " \
 "Draft renders and renders at a reduced scale (proxy) always use the Gaussian aperture.\n" \
@@ -71,7 +71,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginIdentifier    "net.sf.cimg.CImgZDefocus"
 // History:
 // version 1.0: initial version (#266); unreleased, so these changes are in place:
-//              edge-repeat boundary conditions instead of a normalized convolution
+//              edge-repeat boundary conditions instead of a normalized convolution;
+//              Size and Maximum Size in canonical coordinates (an ellipse on non-square pixels)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -162,11 +163,11 @@ unnegatedDepthType(DepthTypeEnum depthType)
 
 #define kParamSize "size"
 #define kParamSizeLabel "Size"
-#define kParamSizeHint "Blur radius (in pixels at full resolution) of objects at infinity, if 'Depth of Focus' is 0 (the depth of focus reduces all the blur radii). Size is a radius, the distance from the center of a point's blur to its edge, as for the radius of a circle of confusion; the kernel diameter is twice the Size. For 'Depth', the blur radius is Size*|1 - focus/depth|, and for 'Disparity', Size*|1 - disparity/focus|. For 'Disparity with Offset' and 'Direct', Size is the blur radius per unit of the Depth input: Size*|value - focus|."
+#define kParamSizeHint "Blur radius (in canonical coordinates: pixels at full resolution along the vertical axis, divided by the pixel aspect ratio along the horizontal axis) of objects at infinity, if 'Depth of Focus' is 0 (the depth of focus reduces all the blur radii). Size is a radius, the distance from the center of a point's blur to its edge, as for the radius of a circle of confusion; the kernel diameter is twice the Size. For 'Depth', the blur radius is Size*|1 - focus/depth|, and for 'Disparity', Size*|1 - disparity/focus|. For 'Disparity with Offset' and 'Direct', Size is the blur radius per unit of the Depth input: Size*|value - focus|."
 
 #define kParamMaxSize "maxSize"
 #define kParamMaxSizeLabel "Maximum Size"
-#define kParamMaxSizeHint "Maximum blur radius (in pixels at full resolution). The focus slices are spread evenly between 0 and this size. Larger values are slower to render and use more memory, because more of the input around each rendered tile is needed (about (width + 2*Maximum Size)*(height + 2*Maximum Size) pixels per tile, for each buffer)."
+#define kParamMaxSizeHint "Maximum blur radius (in canonical coordinates, as Size). The focus slices are spread evenly between 0 and this size. Larger values are slower to render and use more memory, because more of the input around each rendered tile is needed (about (width + 2*Maximum Size)*(height + 2*Maximum Size) pixels per tile, for each buffer)."
 
 #define kParamSlices "slices"
 #define kParamSlicesLabel "Focus Slices"
@@ -228,15 +229,28 @@ isProxyScale(const OfxPointD& renderScale)
     return (renderScale.x < 1.) || (renderScale.y < 1.);
 }
 
+// The blur radii in pixels at the render scale of a canonical blur radius (see kParamSizeHint):
+// the horizontal radius is the vertical one divided by the pixel aspect ratio par, so that the
+// blur is a circle on the displayed image.
+OfxPointD
+pixelRadius(double radius,
+            const OfxPointD& renderScale,
+            double par)
+{
+    return { radius * renderScale.x / par, radius * renderScale.y };
+}
+
 // The render window padding, in pixels at the render scale, for the maximum blur radius (Maximum
-// Size). render() and getRegionsOfInterest() must use the same padding.
+// Size), on pixels of aspect ratio par. render() and getRegionsOfInterest() must use the same
+// padding.
 OfxPointI
 renderPadding(double maxRadius,
-              const OfxPointD& renderScale)
+              const OfxPointD& renderScale,
+              double par)
 {
-    const double radius = (std::max)(0., maxRadius);
+    const OfxPointD radius = pixelRadius( (std::max)(0., maxRadius), renderScale, par );
 
-    return { blurPadding(radius * renderScale.x), blurPadding(radius * renderScale.y) };
+    return { blurPadding(radius.x), blurPadding(radius.y) };
 }
 
 // Pixel aspect ratio of a clip, falling back to 1 if the host returns an invalid value.
@@ -1172,7 +1186,8 @@ ZDefocusPlugin::render(const RenderArguments &args)
     // repeated, with their depth (edge-repeat boundary conditions): the image edges are neither
     // darkened nor brightened, and the masks of the near slices do not fall below 1 there (the
     // far slices would show through).
-    const OfxPointI pad = renderPadding(maxRadius, args.renderScale);
+    const double par = clipPAR(_srcClip);
+    const OfxPointI pad = renderPadding(maxRadius, args.renderScale, par);
     const OfxRectI procRect = { outRect.x1 - pad.x, outRect.y1 - pad.y, outRect.x2 + pad.x, outRect.y2 + pad.y };
     const int W = procRect.x2 - procRect.x1;
     const int H = procRect.y2 - procRect.y1;
@@ -1208,7 +1223,7 @@ ZDefocusPlugin::render(const RenderArguments &args)
                 return;
             }
             const double sliceRadius = std::abs(k) * maxRadius / slices;
-            const OfxPointD radius = { sliceRadius * args.renderScale.x, sliceRadius * args.renderScale.y };
+            const OfxPointD radius = pixelRadius(sliceRadius, args.renderScale, par);
             if ( !blurAndMergeSlice(context, k, radius, box, layer, result, *this) ) {
                 return;
             }
@@ -1260,8 +1275,9 @@ ZDefocusPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
     const double time = args.time;
     const ApertureEnum aperture = static_cast<ApertureEnum>( _aperture->getValueAtTime(time) );
     // same padding as in render(), converted from pixels to canonical coordinates
-    const OfxPointI pad = renderPadding(_maxSize->getValueAtTime(time), args.renderScale);
-    const double padX = pad.x * clipPAR(_srcClip) / args.renderScale.x;
+    const double par = clipPAR(_srcClip);
+    const OfxPointI pad = renderPadding(_maxSize->getValueAtTime(time), args.renderScale, par);
+    const double padX = pad.x * par / args.renderScale.x;
     const double padY = pad.y / args.renderScale.y;
     OfxRectD roi = args.regionOfInterest;
     roi.x1 -= padX;

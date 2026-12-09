@@ -151,9 +151,11 @@ acceptable CoC, c_max = Size*dof (a diameter).
 
 1. **Asymmetric apertures.** The custom kernel is used with the same orientation in front of and
    behind the focal plane. A real lens flips it (1.1). This only shows with asymmetric kernels.
-2. **Pixel aspect ratio.** Blur sizes are in pixels in both directions: on non-square-pixel
-   footage the bokeh is circular in pixels, so elliptic on display. There is no aspect ratio
-   parameter (Foundry's ZDefocus has one [87, 2026]).
+2. **Pixel aspect ratio.** Blur sizes are in canonical coordinates: in pixels along y, and
+   divided by the pixel aspect ratio along x (`pixelRadius()`), so on non-square-pixel footage
+   the bokeh is circular on display (an ellipse in pixels). There is no aspect ratio parameter
+   for an elliptic bokeh on display (Foundry's ZDefocus has one [87, 2026]); a Custom aperture
+   can be elliptic.
 3. **Focus point.** The focus is a single depth sample (`getFocusValue()`), read at the render
    scale: on a depth edge or a noisy depth map it is unstable, and a proxy render may read a
    different (downscaled) value than the full-resolution render.
@@ -185,7 +187,8 @@ All in `ZDefocusPlugin::render()` unless noted.
    q - k0 in slice k0 + 1 (`sliceWeight()`, 6.2).
 7. **Slice bounding boxes**: each pixel is in the boxes of the slices where its weight is not 0.
 8. **Per slice, from k = -n (farthest, most blurred background) to k = +n (nearest)**:
-   - kernel diameter s_k = 2*|k|*Max/n, times the render scale;
+   - kernel diameter s_k = 2*|k|*Max/n, times the render scale (and divided by the pixel aspect
+     ratio along x);
    - crop the slice bounding box grown by the kernel radius (twice the kernel radius with the
      background fill below, which is blurred from the pixels around);
    - build a layer with C + 1 channels (`setWeightedImage()`): the premultiplied color of the
