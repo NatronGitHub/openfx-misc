@@ -264,6 +264,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              ErodeBlur remaps or clamps the values (#324); EdgeExtend: not an identity with a small size (#337)
 // version 5.0 (Blur, Laplacian, Sharpen, Soften; version 4 kept): FIR Gaussian filter, the default (#312);
 //              Sharpen, Soften: Minimum and Maximum parameters, defaults 0 and 1 (#313)
+//              Laplacian: a Size of 0 leaves the image unchanged (version 4: black)
 // version 4.1 (EdgeDetect, kept for backward compatibility): also Prewitt filter and Threshold
 //              parameter, default 0 (#314, #406)
 // version 5.0 (EdgeDetect): fix the gradient direction in RMS multichannel mode; NaN/inf-safe premultiply
@@ -1787,6 +1788,7 @@ public:
         , _erodeBlurGaussian(blurPlugin == eBlurPluginErodeBlur && majorVersion >= kPluginVersionMajorErodeBlur)
         , _lastFilter(hasFIRGaussian(blurPlugin, majorVersion) ? eFilterGaussianFIR : eFilterQuadratic)
         , _edgeDetectV5(blurPlugin == eBlurPluginEdgeDetect && majorVersion >= kPluginVersionMajorEdgeDetect)
+        , _laplacianSizeZeroIdentity(blurPlugin == eBlurPluginLaplacian && majorVersion >= kPluginVersionMajorFIR)
         , _sharpenSoftenAmount(NULL)
         , _sharpenSoftenMinimum(NULL)
         , _sharpenSoftenMaximum(NULL)
@@ -2649,8 +2651,10 @@ public:
         }
 
         if (_blurPlugin == eBlurPluginLaplacian) {
-            cimg *= -1;
-            cimg += cimg0;
+            if ( !laplacianIsIdentity(params) ) {
+                cimg *= -1;
+                cimg += cimg0;
+            } // else cimg is the unblurred image
         } else if (_sharpenSoftenMinMax) { // Sharpen and Soften version 5
             // version 5: image + amount * (the difference between the image and its blurred version, with its
             // magnitude reduced by the Minimum and clamped to the Maximum)
@@ -2795,11 +2799,17 @@ public:
         return params.alphaThreshold > 0. && hasAlphaChannel;
     }
 
+    // Laplacian version 5: a Size of 0 leaves the image unchanged (version 4: the image minus itself, 0)
+    bool laplacianIsIdentity(const CImgBlurParams& params) const
+    {
+        return _laplacianSizeZeroIdentity && params.sizex == 0. && params.sizey == 0.;
+    }
+
     virtual bool isIdentity(const IsIdentityArguments &args,
                             const CImgBlurParams& params) OVERRIDE FINAL
     {
         if (_blurPlugin == eBlurPluginLaplacian) {
-            return false;
+            return laplacianIsIdentity(params);
         }
         if ( _blurPlugin == eBlurPluginEdgeDetect && edgeDetectMatteIsNoOp(params) ) {
             return true;
@@ -3601,6 +3611,7 @@ private:
     const bool _erodeBlurGaussian; // ErodeBlur version 5: FIR Gaussian blur and its thresholds (erodeBlurGeometry())
     const FilterEnum _lastFilter; // the last Filter option of this plug-in and version (FIR Gaussian, or Quadratic)
     const bool _edgeDetectV5; // EdgeDetect version 5: the Sum multichannel operation, and the version 5 defaults
+    const bool _laplacianSizeZeroIdentity; // Laplacian version 5: a Size of 0 leaves the image unchanged
     DoubleParam *_sharpenSoftenAmount;
     DoubleParam *_sharpenSoftenMinimum;
     DoubleParam *_sharpenSoftenMaximum;
