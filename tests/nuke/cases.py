@@ -3853,13 +3853,14 @@ CASES += [
          (CIMG + "CImgConvolve", {}), nuke_inputs=["ramp", "kernel"],
          clips={"Source": "ramp", "Filter": "kernel"}, channels="rgba",
          region=(2, 2, 30, 30), tolerance=1e-3),
-    case("Convolve2 coloured kernel (per channel in ConvolveCImg)",
+    # The reference's default filter channel is rgba.alpha: a single kernel
+    # for all channels, as ConvolveCImg's default Filter Channel (Alpha).
+    case("Convolve2 coloured kernel (Filter Channel Alpha by default)",
          ("Convolve2", {}), (CIMG + "CImgConvolve", {}),
          nuke_inputs=["checker", "kernel_rgb"],
          clips={"Source": "checker", "Filter": "kernel_rgb"},
          channels="rgba",
-         region=(2, 2, 30, 30), tolerance=1e-3,
-         known=316),
+         region=(2, 2, 30, 30), tolerance=1e-3),
     case("Matrix defaults (MatrixCImg 3x3)", ("Matrix", {}),
          ("eu.cimg.CImgMatrix3x3", {}), input="ramp", channels="rgba"),
     # The first matrix row of the reference is MatrixCImg's matrix3x.
@@ -5088,7 +5089,6 @@ ISSUES = {
     309: 'Retime: output range ignores the speed; no Box filter; No...',
     310: 'FrameBlend: blends 6 frames by default',
     311: 'Anaglyph, MixViews, SideBySide, JoinViews: limited to the...',
-    316: 'ConvolveCImg: per-channel kernels by default',
     317: 'Compatibility tests that cannot be automated yet',
     318: 'Documented differences (intentional, from OFX, or accepted)',
     319: 'AppendClip: first output frame, fade curve, cross-dissolve',

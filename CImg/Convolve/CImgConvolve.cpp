@@ -43,8 +43,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Convolve the Source input by the image in the Filter input (the convolution kernel), using the Fast Fourier Transform (FFT).\n" \
     "This can be used for example to simulate lens defocus (bokeh) with an arbitrary aperture shape, such as the one produced by the DiscBlades generator.\n" \
     "\n" \
-    "Each channel of Source is convolved by the corresponding channel of Filter (or by the Filter luminance or alpha, see the 'Filter Channel' parameter). " \
-    "With the default Filter Channel (RGBA), a colored Filter thus gives a different kernel for each channel; to use a single kernel for all channels, set Filter Channel to Alpha. " \
+    "By default ('Filter Channel' Alpha), all the channels of Source are convolved by the Filter alpha. " \
+    "'Filter Channel' can also use the Filter luminance, or convolve each channel of Source by the same channel of Filter (RGBA), so that a colored Filter gives a different kernel for each channel. " \
     "The kernel is the Filter image inside its region of definition (or the bounding box of its non-zero pixels, if smaller). " \
     "If 'Normalize' is checked, the result is divided by the sum of the kernel values, so that the overall image brightness is preserved.\n" \
     "\n" \
@@ -65,6 +65,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // History:
 // version 1.0: initial version; in the general context, Output has the components of Source (with an RGB
 //              Source and an RGBA Filter, Natron gave an RGBA Output, and the render failed) (issue #251)
+//              Unreleased, so changed in place: the default Filter Channel is Alpha (a single kernel
+//              for all channels), not RGBA
 // #271, in the current minor versions: a Fringe checkbox on the mask of the plug-ins with a Mask input
 //      (off by default) applies the effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult, where there is one
@@ -99,7 +101,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamFilterChannel "filterChannel"
 #define kParamFilterChannelLabel "Filter Channel"
-#define kParamFilterChannelHint "Which channel(s) of the Filter input are used as the convolution kernel. With RGBA (the default), a colored Filter gives a different kernel for each channel; Alpha uses a single kernel for all channels."
+#define kParamFilterChannelHint "Which channel(s) of the Filter input are used as the convolution kernel. Alpha (the default) uses a single kernel for all channels; with RGBA, a colored Filter gives a different kernel for each channel."
 #define kParamFilterChannelOptionRGBA "RGBA", "Each Source channel is convolved by the same channel of Filter. If Filter has a single (alpha) channel, it is used for all Source channels. If Filter has no alpha channel, the Source alpha is convolved by the Filter luminance.", "rgba"
 #define kParamFilterChannelOptionLuminance "Luminance", "All Source channels are convolved by the Filter luminance (Rec.709 luminance of RGB, or alpha if Filter has a single channel).", "luminance"
 #define kParamFilterChannelOptionAlpha "Alpha", "All Source channels are convolved by the Filter alpha (or by its luminance if Filter has no alpha channel).", "alpha"
@@ -109,7 +111,7 @@ enum FilterChannelEnum
     eFilterChannelLuminance,
     eFilterChannelAlpha,
 };
-#define kParamFilterChannelDefault eFilterChannelRGBA
+#define kParamFilterChannelDefault eFilterChannelAlpha
 
 #define kParamNormalize "normalize"
 #define kParamNormalizeLabel "Normalize"
