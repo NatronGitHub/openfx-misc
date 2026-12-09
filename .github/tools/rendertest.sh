@@ -1012,6 +1012,8 @@ tests=(
     # degenerate inputs that used to give NaN (or inf) pixels, which check() rejects. Grade:
     # gamma 0 maps values above 1 to FLT_MAX (was +inf), premultiplied by alpha 0 (was NaN).
     "Grade gamma 0 alpha 0|net.sf.openfx.GradePlugin|filter|*|mean=0,0,0,0||-i Source=solid:2,0.5,1,0 -i Mask=none gamma=0,0,0,0 premult=1"
+    "Grade gamma 0 up to 1|net.sf.openfx.GradePlugin|filter|float|tol=1e-6+mean=0.5,0.25,1,1||-i Source=solid:0.5,0.25,1,1 -i Mask=none gamma=0,0,0,1"
+    "Grade black point = white point|net.sf.openfx.GradePlugin|filter|float|tol=1e-6+mean=2500,1000,0,1||-i Source=solid:0.25,0.1,0,1 -i Mask=none whitePoint=0,0,0,1"
     # Grade: a small gamma (10^100 overflows the float range) is capped to FLT_MAX, as gamma 0
     "Grade gamma 0.01 alpha 0|net.sf.openfx.GradePlugin|filter|*|mean=0,0,0,0||-i Source=solid:10,10,10,0 -i Mask=none gamma=0.01,0.01,0.01,0.01 premult=1"
     # Grade (version 3 unless -m): above 1 the gamma curve is continued by its tangent at 1, as in Nuke
