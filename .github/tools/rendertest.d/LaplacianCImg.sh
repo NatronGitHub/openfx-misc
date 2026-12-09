@@ -10,5 +10,6 @@ tests+=(
 
     # below size 2/3, the FIR Gaussian does not blur: Laplacian 5 is 0 everywhere, while Laplacian 4 (IIR) is not
     "CImgLaplacian FIR small|net.sf.cimg.CImgLaplacian|filter|float|tol=1e-6+max=0,0,0,0||-i Source=file:impulse.pfm -i Mask=none size=0.5,0.5"
+    "CImgLaplacian size 0 identity|net.sf.cimg.CImgLaplacian|filter|float|identity||-i Source=file:impulse.pfm -i Mask=none size=0,0"
     "CImgLaplacian 4 small|net.sf.cimg.CImgLaplacian|filter|float|nonconst||-m 4 -i Source=file:impulse.pfm -i Mask=none size=0.5,0.5"
 )
