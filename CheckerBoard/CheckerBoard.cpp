@@ -57,6 +57,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //     scaled by the render scale), and the center lines are 3 pixels wide by default; the Grid Origin
 //     param starts the boxes from the center (the default, from the project) or the bottom-left corner
 //     (the Source RoD with Extent Default and Source connected) (#285). Version 1 is kept, obsolete.
+//     The vertical center line is drawn over the horizontal lines (version 1: under them).
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 0 // the minor version of the obsolete version 1
@@ -154,6 +155,7 @@ protected:
     double _centerlineInfY, _centerlineSupY;
     OfxRectD _rod;
     GridOriginEnum _gridOrigin;
+    bool _centerlinesOnTop; // version 2: the vertical center line is drawn over the horizontal lines
 
 public:
     /** @brief no arg ctor */
@@ -168,6 +170,7 @@ public:
         , _centerlineInfY(0.)
         , _centerlineSupY(0.)
         , _gridOrigin(eGridOriginCenter)
+        , _centerlinesOnTop(true)
     {
         _boxSize.x = _boxSize.y = 0.;
         _color0.r = _color0.g = _color0.b = _color0.a = 0.;
@@ -193,7 +196,8 @@ public:
                    double centerlineWidth,
                    const OfxRectD &rod,
                    GridOriginEnum gridOrigin,
-                   BoxSizeEnum boxSizeRounding)
+                   BoxSizeEnum boxSizeRounding,
+                   bool centerlinesOnTop)
     {
         if (pixelAspectRatio == 0) {
             pixelAspectRatio = 1.;
@@ -226,6 +230,7 @@ public:
         _rod.y1 = rod.y1 * renderScale.y;
         _rod.y2 = rod.y2 * renderScale.y;
         _gridOrigin = gridOrigin;
+        _centerlinesOnTop = centerlinesOnTop;
     }
 };
 
@@ -342,8 +347,12 @@ private:
                 // check if we are on a line
                 if ( ( (yline - _lineInfY) <= y ) && ( y < (yline + _lineSupY) ) ) {
                     for (int x = procWindow.x1; x < procWindow.x2; x++) {
+                        // version 2: the center lines are drawn over the lines, as in the tests/nuke reference
+                        const bool onCenterline = _centerlinesOnTop &&
+                                                  ( (center.x - _centerlineInfX) <= x ) && ( x < (center.x + _centerlineSupX) );
+                        const PIX* color = onCenterline ? centerlineColor : lineColor;
                         for (int c = 0; c < nComponents; ++c) {
-                            dstPix[c] = lineColor[c];
+                            dstPix[c] = color[c];
                         }
                         dstPix += nComponents;
                     }
@@ -529,7 +538,8 @@ CheckerBoardPlugin::setupAndProcess(CheckerBoardProcessorBase &processor,
             rod.y2 = off.y + siz.y;
         }
     }
-    processor.setValues(args.renderScale, dst->getPixelAspectRatio(), boxSize, color0, color1, color2, color3, lineColor, lineWidth, centerlineColor, centerlineWidth, rod, gridOrigin, boxSizeRounding);
+    processor.setValues(args.renderScale, dst->getPixelAspectRatio(), boxSize, color0, color1, color2, color3, lineColor, lineWidth, centerlineColor, centerlineWidth, rod, gridOrigin, boxSizeRounding,
+                        _majorVersion >= kVersionRoundedBoxes);
 
     // Call the base class process member, this will call the derived templated process code
     processor.process();
