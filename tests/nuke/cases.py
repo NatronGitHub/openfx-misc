@@ -754,7 +754,7 @@ LENS_ANAMORPHIC = {"lens": "Anamorphic", "anamorphicSqueeze": 2,
                    "distortionDenominator0": .1,
                    "distortionDenominatorX00": .1,
                    "distortionDenominatorY00": .05}
-OFX_LENS_ANAMORPHIC = {"k1": .1, "anamorphicSqueeze": 2,
+OFX_LENS_ANAMORPHIC = {"lens": "Anamorphic", "k1": .1, "anamorphicSqueeze": 2,
                        "asymmetricDistortion": [.1, .05]}
 # version 5: Twist and Scale too (with all the other params of the model)
 LENS_TWIST = dict(LENS_ANAMORPHIC, distortionDenominator1=.05,
@@ -3393,6 +3393,18 @@ CASES += [
          (ofx_id("LensDistortion"), dict(OFX_LENS_ANAMORPHIC,
                                          direction="Distort")),
          input="ramp", region=INNER, channels="rgba", tolerance=2e-3),
+    # A spherical lens (the default) ignores the anamorphic params (Undistort:
+    # the tolerance of the first case)
+    case("LensDistortion spherical lens, squeeze 2, twist 20, scale 1.5, asymmetric 0.1,0.05",
+         ("LensDistortion2", {"output": "Undistort", "distortionDenominator0": .1,
+                              "anamorphicSqueeze": 2, "anamorphicTwist": 20,
+                              "anamorphicScale": [1.5, 1.5],
+                              "distortionDenominatorX00": .1,
+                              "distortionDenominatorY00": .05}),
+         (ofx_id("LensDistortion"), {"k1": .1, "anamorphicSqueeze": 2, "anamorphicTwist": 20,
+                                     "anamorphicScale": [1.5, 1.5],
+                                     "asymmetricDistortion": [.1, .05]}),
+         input="ramp", region=INNER, channels="rgba", tolerance=0.0125),
     # The STMap output mode against the reference's backward (Distort) and
     # forward (Undistort) maps, copied to red and green: the model itself,
     # without the filter. The reference's forward map is not the exact
@@ -3479,7 +3491,7 @@ CASES += [
     case("LensDistortion scale 1.5,1.5, redistort",
          ("LensDistortion2", {"output": "Redistort", "lens": "Anamorphic",
                               "anamorphicScale": [1.5, 1.5]}),
-         (ofx_id("LensDistortion"), {"anamorphicScale": [1.5, 1.5],
+         (ofx_id("LensDistortion"), {"lens": "Anamorphic", "anamorphicScale": [1.5, 1.5],
                                      "direction": "Distort"}),
          input="ramp", region=INNER, channels="rgba", tolerance=2e-3),
     case("LensDistortion k1 -0.1, redistort",
