@@ -3873,21 +3873,8 @@ CASES += [
                                     "matrix22": 4, "matrix23": -1,
                                     "matrix32": -1}),
          input="ramp", channels="rgba", tolerance=1e-4),
-    # #269 changes ZDefocusCImg's semantics (#266); its new cases will
-    # replace these two.
-    case("ZDefocus2 depth 2, focus 1, size 20 (ZDefocusCImg)",
-         ("ZDefocus2", {"math": "depth", "center": 1., "size": 20.,
-                        "max_size": 40.}),
-         (CIMG + "CImgZDefocus", {"depthType": "Depth", "focus": 1.,
-                                  "size": 20., "maxSize": 40.,
-                                  "useFocusPoint": 0, "aperture": "Disc"}),
-         nuke_inputs=["impulse"],
-         clips={"Source": "impulse", "Depth": "depth2"},
-         nuke_post=("d = nuke.nodes.Expression(inputs=[images['impulse']],"
-                    " expr0='2')\n"
-                    "d['channel0'].fromScript('depth.Z')\n"
-                    "n.setInput(0, d)"),
-         channels="rgb", tolerance=1e-3, known=266),
+    # ZDefocusCImg's Disc against the reference's disc: zdefocus_case(),
+    # below.
     case("ZDefocus2 defaults, depth 2 (ZDefocusCImg defaults)",
          ("ZDefocus2", {}), (CIMG + "CImgZDefocus", {}),
          nuke_inputs=["impulse"],
@@ -3899,6 +3886,53 @@ CASES += [
          channels="rgb", tolerance=1e-3,
          known=266),
 ]
+
+
+def zdefocus_case(image, size):
+    """ZDefocus2's disc against ZDefocusCImg's Disc aperture, at depth 2.
+
+    The Depth input is 2 everywhere (depth.Z in the reference) and the focus
+    is 1, so the blur radius is Size/2 everywhere. The checks: the output
+    near the image edges (edge repeat), the ellipse of the non-square pixels
+    (Size is canonical) and the profile of the disc (a smooth edge at radius
+    Size/2 - 0.5).
+
+    The white cases are guards: a constant image stays constant with any
+    normalized kernel, so they pass on master too, and they fail if the edge
+    mode darkens or brightens the image edges (zero or mirrored pixels).
+
+    The reference's disc radius is piecewise constant in Size: in these
+    cases, where the blur diameter is Size, its step boundaries are at the
+    diameters 20/23 + C*(j + phi)^2 (steps of about 1 near Size 10), so a
+    continuous radius matches it only near one Size per step: sizes 10 and 8
+    on the ramp and impulse differ by up to 0.012 at the disc edge.
+
+    Args:
+        image: the Source input (white, ramp or impulse).
+        size: the Size (and size) of both nodes.
+
+    Returns:
+        The case.
+    """
+    return case("ZDefocus2 depth 2, focus 1, size %g, %s (ZDefocusCImg disc)"
+                % (size, image),
+                ("ZDefocus2", {"math": "depth", "center": 1., "size": size,
+                               "max_size": 40.}),
+                (CIMG + "CImgZDefocus", {"depthType": "Depth", "focus": 1.,
+                                         "size": size, "maxSize": 40.,
+                                         "useFocusPoint": 0,
+                                         "aperture": "Disc"}),
+                nuke_inputs=[image],
+                clips={"Source": image, "Depth": "depth2"},
+                nuke_post=("d = nuke.nodes.Expression("
+                           "inputs=[images['%s']], expr0='2')\n"
+                           "d['channel0'].fromScript('depth.Z')\n"
+                           "n.setInput(0, d)" % image),
+                channels="rgb", tolerance=1e-3)
+
+
+CASES += [zdefocus_case(_image, _size) for _size in (20., 10., 8.)
+          for _image in ("white", "ramp", "impulse")]
 
 # ------------------------------------------------------------------ Time
 # "frame" has red = the frame number; hostDemo's clips have frames 0-25.

@@ -72,7 +72,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // History:
 // version 1.0: initial version (#266); unreleased, so these changes are in place:
 //              edge-repeat boundary conditions instead of a normalized convolution;
-//              Size and Maximum Size in canonical coordinates (an ellipse on non-square pixels)
+//              Size and Maximum Size in canonical coordinates (an ellipse on non-square pixels);
+//              the Disc aperture is an exact 2D kernel with a smooth edge (not row-separable)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -185,7 +186,7 @@ unnegatedDepthType(DepthTypeEnum depthType)
 #define kParamApertureLabel "Aperture"
 #define kParamApertureHint "Shape of the aperture (the blur kernel). Draft renders and renders at a reduced scale (proxy) always use the Gaussian."
 #define kParamApertureOptionGaussian "Gaussian", "Gaussian aperture of standard deviation radius/sqrt(8), truncated at the blur radius horizontally and vertically. At the radius, this Gaussian is exp(-4) = 1.8 percent of its peak, so the truncation, which gives it the support of the disc, changes it little. Large kernels use the FFT.", "gaussian"
-#define kParamApertureOptionDisc "Disc", "Disc (circular) aperture with an antialiased edge, giving a bokeh effect: a pixel at a distance d from the center has the weight clamp(radius - d, 0, 1), a linear antialiasing over the last pixel inside the radius, so that the disc never reaches beyond its radius, and a radius of 1 pixel or less is sharp.", "disc"
+#define kParamApertureOptionDisc "Disc", "Disc (circular) aperture with an antialiased edge, giving a bokeh effect: the edge is at 'radius - 0.5', half a pixel inside the blur radius, and is smoothed by a Gaussian of standard deviation 0.23 pixel, so that the disc ends near the blur radius, and a radius of 1 pixel or less is almost sharp.", "disc"
 #define kParamApertureOptionCustom "Custom", "Custom aperture given by the Filter input, scaled so that its larger dimension is twice the blur radius. Large kernels use the FFT, which is slower than Disc. If the Filter input is not connected or empty, Disc is used.", "custom"
 enum ApertureEnum
 {
@@ -204,9 +205,9 @@ constexpr float kMinWeight = 1e-6f;
 // the mask of a single pixel, 1/(kernel area) (see fillHiddenBackground())
 constexpr double kFillMinPixelMask = 0.1;
 
-// The cost of the FFT of the Gaussian aperture, in direct convolution taps per pixel of the padded
-// FFT image (see truncatedGaussianBlur())
-constexpr double kGaussianFFTCost = 100.; // measured with pocketfft on 1920x1080 frames
+// The cost of an FFT convolution, in direct convolution taps per pixel of the padded FFT image
+// (see convolutionCost())
+constexpr double kFFTCost = 100.; // measured with pocketfft on 1920x1080 frames
 
 // The standard deviation of the Gaussian aperture of blur radius r is r/sqrt(8), and the kernel
 // is truncated to |dx|, |dy| <= r.
@@ -409,8 +410,8 @@ truncatedGaussianKernel(double sigma,
 }
 
 // The costs, in direct convolution taps, of convolving img by a kernel directly, at directTaps
-// taps per pixel, and with the FFT, at fftCost taps per pixel of the padded FFT image of area
-// fftArea. Each caller has its own cost model (FFT size and cost) and comparison.
+// taps per pixel, and with the FFT of the image zero-padded to (at least) paddedW x paddedH
+// pixels, at kFFTCost taps per pixel of the FFT image (see cimgFFTSize()).
 struct ConvolutionCost
 {
     double direct;
@@ -420,10 +421,13 @@ struct ConvolutionCost
 ConvolutionCost
 convolutionCost(const CImg<cimgpix_t>& img,
                 double directTaps,
-                double fftArea,
-                double fftCost)
+                int paddedW,
+                int paddedH)
 {
-    return { directTaps * img.width() * img.height(), fftCost * fftArea };
+    const double fftArea = static_cast<double>( cimgFFTSize( static_cast<unsigned int>(paddedW) ) ) *
+                           cimgFFTSize( static_cast<unsigned int>(paddedH) );
+
+    return { directTaps * img.width() * img.height(), kFFTCost * fftArea };
 }
 
 // In-place convolution of all channels of img by the centered kernel k times scale, with the FFT.
@@ -459,11 +463,9 @@ truncatedGaussianBlur(CImg<cimgpix_t>& img,
     }
     const CImg<cimgpix_t> kx = blurX ? truncatedGaussianKernel(sigmaX, halfX) : CImg<cimgpix_t>(1, 1, 1, 1, 1.f);
     const CImg<cimgpix_t> ky = blurY ? truncatedGaussianKernel(sigmaY, halfY).get_transpose() : CImg<cimgpix_t>(1, 1, 1, 1, 1.f);
-    // the direct convolution costs one tap per pixel and kernel pixel along each axis, the FFT
-    // about kGaussianFFTCost taps per pixel of the padded FFT image
-    const double fftArea = static_cast<double>( cimgFFTSize( static_cast<unsigned int>(img.width() + kx.width() - 1) ) ) *
-                           cimgFFTSize( static_cast<unsigned int>(img.height() + ky.height() - 1) );
-    const ConvolutionCost cost = convolutionCost(img, kx.width() + ky.height(), fftArea, kGaussianFFTCost);
+    // the direct convolution costs one tap per pixel and kernel pixel along each axis
+    const ConvolutionCost cost = convolutionCost( img, kx.width() + ky.height(),
+                                                  img.width() + kx.width() - 1, img.height() + ky.height() - 1 );
     if (cost.direct > cost.fft) {
         CImg<cimgpix_t> k( kx.width(), ky.height() );
         cimg_forXY(k, x, y) {
@@ -496,41 +498,94 @@ gaussianBlur(CImg<cimgpix_t>& img,
                            static_cast<int>( std::floor(rx) ), static_cast<int>( std::floor(ry) ), effect );
 }
 
-// In-place disc blur of all channels of a planar image, with elliptic radii rx, ry (in pixels).
+// The antialiased edge of the Disc aperture: a step smoothed by a Gaussian of this standard
+// deviation, in pixels (see discWeight()). The value is a fit: with it, the disc matches the
+// reference's renders of an impulse and a ramp at Size 20 (tests/nuke) within 1.4e-4 and 7.2e-4.
+constexpr double kDiscEdgeSigma = 0.23;
+
+// The pixels farther than this from the edge of the disc, in pixels, have a weight below 1e-6:
+// they are left out of the kernel.
+constexpr double kDiscEdgeSupport = 1.1;
+
+// The weight of the kernel pixel (dx, dy) of the Disc aperture whose edge is the ellipse of radii
+// ex, ey (in pixels): the step at the ellipse, smoothed by a Gaussian of standard deviation
+// kDiscEdgeSigma across it, 0.5*erfc((d - ey)/(sigma*sqrt(2))), with d the distance to the center
+// of the pixel center in the metric where the ellipse is the circle of radius ey.
+double
+discWeight(int dx,
+           int dy,
+           double ex,
+           double ey)
+{
+    const double d = std::hypot(dx * ey / ex, static_cast<double>(dy));
+
+    return 0.5 * std::erfc( (d - ey) / (kDiscEdgeSigma * std::sqrt(2.)) );
+}
+
+// Below this, the difference between the weights of two kernel pixels is a rounding error.
+constexpr double kWeightEpsilon = 1e-9;
+
+// In-place disc blur of all channels of a planar image, by the disc whose antialiased edge is the
+// ellipse of radii ex, ey (in pixels): each kernel pixel has the weight discWeight(), normalized.
 // Pixels outside of the image are zero, as with the other apertures (see render()).
-// The disc is antialiased: a pixel at distance d from the center of a disc of radius r is covered
-// by about clamp(r + 0.5 - d, 0, 1). This is approximated separately along each kernel row dy:
-// the row has a weight v (the coverage of its center pixel), and is a box filter whose two end
-// pixels have a fractional weight f, so that each row is computed in O(1) using row prefix sums:
-// O(width*height*(2*ry+1)) per channel. Exact along the two axes of the ellipse.
+// Each kernel row is symmetric and its weights decrease away from its center, so it is a sum of
+// nested centered boxes: a box of half-width j with the weight w(j) - w(j + 1). A box costs one
+// prefix-sum difference, and the inside of the ellipse is a single box per row, so a pixel costs
+// about one lookup per row and per edge pixel of the ellipse: O(width*height*(ex + ey)) per
+// channel. Large discs use the FFT of the same kernel, whose cost does not depend on its size.
 void
 discBlur(CImg<cimgpix_t>& img,
-         double rx,
-         double ry,
+         double ex,
+         double ey,
          const ImageEffect& effect)
 {
     const int W = img.width();
     const int H = img.height();
-    if ( (W <= 0) || (H <= 0) || ( (rx < 0.5) && (ry < 0.5) ) ) {
+    if ( (W <= 0) || (H <= 0) || !(ex > 0.) || !(ey > 0.) ) {
         return;
     }
-    // row dy: pixels |dx| < hw have weight v, pixels |dx| == hw have weight v*f
-    // (hw == 0: only the center pixel, with weight v)
-    struct KernelRow { int hw; float f; float v; };
-    const int Ry = static_cast<int>( std::floor(ry + 0.5) );
-    std::vector<KernelRow> rows(2 * Ry + 1);
+    // the kernel rows |dy| <= Ry and columns |dx| <= Rx: the pixels within kDiscEdgeSupport of
+    // the ellipse (along each axis)
+    const int Ry = static_cast<int>( std::floor(ey + kDiscEdgeSupport) );
+    const int Rx = static_cast<int>( std::floor( ex * (ey + kDiscEdgeSupport) / ey ) );
+    struct Box { int half; double weight; }; // the pixels |dx| <= half, with this weight
+    std::vector<std::vector<Box> > rows(2 * Ry + 1);
+    CImg<double> half(Rx + 1, 2 * Ry + 1); // the weights of the pixels dx >= 0, computed once
     double total = 0.; // sum of the kernel weights
     for (int dy = -Ry; dy <= Ry; ++dy) {
-        // the weight of the row pixels is zero at a = the half-chord of the ellipse of radii rx+0.5, ry+0.5
-        const double t = dy / (ry + 0.5);
-        const double a = (rx + 0.5) * std::sqrt( (std::max)(0., 1. - t * t) );
-        KernelRow& r = rows[dy + Ry];
-        r.hw = static_cast<int>( std::floor(a) );
-        r.f = static_cast<float>(a - r.hw);
-        r.v = static_cast<float>( (std::min)( 1., ry + 0.5 - std::abs(dy) ) );
-        total += r.v * ( (r.hw == 0) ? 1. : (2 * r.hw - 1 + 2 * r.f) );
+        std::vector<Box>& boxes = rows[dy + Ry];
+        double next = 0.; // the weight of pixel j + 1: the sum of the boxes so far
+        for (int j = Rx; j >= 0; --j) {
+            const double w = discWeight(j, dy, ex, ey);
+            half(j, dy + Ry) = w;
+            total += (j == 0) ? w : 2 * w;
+            // the pixels well inside the ellipse have the weight 1 up to rounding errors: one box
+            if (w - next > kWeightEpsilon) {
+                boxes.push_back( {j, w - next} );
+                next = w;
+            }
+        }
+    }
+    if ( !(total > 0.) ) {
+        return;
     }
     const double norm = 1. / total;
+    // the direct convolution costs about one tap per box and pixel, the FFT the same whatever
+    // the kernel size: use the FFT of the same kernel for large discs
+    double boxes = 0.;
+    for (const std::vector<Box>& r : rows) {
+        boxes += r.size();
+    }
+    const ConvolutionCost cost = convolutionCost(img, boxes, W + 2 * Rx, H + 2 * Ry);
+    if (cost.direct > cost.fft) {
+        CImg<cimgpix_t> k(2 * Rx + 1, 2 * Ry + 1);
+        cimg_forXY(k, x, y) {
+            k(x, y) = static_cast<cimgpix_t>( half(std::abs(x - Rx), y) );
+        }
+        convolveAllChannelsFFT(img, k, norm, effect);
+
+        return;
+    }
     CImg<double> prefix(W + 1, H);
     CImg<cimgpix_t> res(W, H);
     for (int c = 0; c < img.spectrum(); ++c) {
@@ -552,21 +607,9 @@ discBlur(CImg<cimgpix_t>& img,
                 if ( (yy < 0) || (yy >= H) ) {
                     continue;
                 }
-                const KernelRow& r = rows[dy + Ry];
-                double rowSum;
-                if (r.hw == 0) {
-                    rowSum = img(x, yy, 0, c);
-                } else {
-                    const int m = r.hw - 1; // half-width of the full-weight part
-                    rowSum = prefix( (std::min)(x + m, W - 1) + 1, yy ) - prefix( (std::max)(x - m, 0), yy );
-                    if (x - r.hw >= 0) {
-                        rowSum += r.f * img(x - r.hw, yy, 0, c);
-                    }
-                    if (x + r.hw < W) {
-                        rowSum += r.f * img(x + r.hw, yy, 0, c);
-                    }
+                for (const Box& b : rows[dy + Ry]) {
+                    sum += b.weight * ( prefix( (std::min)(x + b.half + 1, W), yy ) - prefix( (std::max)(x - b.half, 0), yy ) );
                 }
-                sum += r.v * rowSum;
             }
             res(x, y) = static_cast<cimgpix_t>(sum * norm);
         }
@@ -602,11 +645,9 @@ customBlur(CImg<cimgpix_t>& img,
     if ( !(sum > 0.) ) {
         return;
     }
-    // Direct convolution costs about 1 ns per pixel and kernel pixel, and the FFT about 100 ns per
-    // pixel of the zero-padded power-of-two image (measured with CImg 3.x without FFTW).
-    const double fftArea = static_cast<double>( cimg::nearest_pow2( static_cast<unsigned int>(img.width() + k.width() - 1) ) ) *
-                           cimg::nearest_pow2( static_cast<unsigned int>(img.height() + k.height() - 1) );
-    const ConvolutionCost cost = convolutionCost( img, static_cast<double>( k.size() ), fftArea, 100. );
+    // the direct convolution costs one tap per pixel and kernel pixel
+    const ConvolutionCost cost = convolutionCost( img, static_cast<double>( k.size() ),
+                                                  img.width() + k.width() - 1, img.height() + k.height() - 1 );
     if (cost.direct < cost.fft) {
         const CImg<cimgpix_t> kn = k / static_cast<cimgpix_t>(sum);
         for (int c = 0; c < img.spectrum() && !effect.abort(); ++c) {
@@ -656,9 +697,11 @@ apertureBlur(CImg<cimgpix_t>& img,
         customBlur(img, kernel, rx, ry, effect);
         break;
     case eApertureDisc:
-        // a pixel at distance d from the center has the weight clamp(r - d, 0, 1) for a radius r:
-        // the disc of discBlur() with a radius of r - 0.5
-        discBlur(img, rx - 0.5, ry - 0.5, effect);
+        // the edge is the ellipse of radii (rx, ry) shrunk by half a pixel (along y; along x, by
+        // the same factor), so that the antialiased edge ends near the blur radius
+        if (ry > 0.5) {
+            discBlur(img, rx * (ry - 0.5) / ry, ry - 0.5, effect);
+        }
         break;
     case eApertureGaussian:
         gaussianBlur(img, rx, ry, effect);

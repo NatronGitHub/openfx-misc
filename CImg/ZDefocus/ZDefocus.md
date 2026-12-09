@@ -24,8 +24,8 @@ its first release.
   merged, so a blurred foreground has no hard inner edge over a sharp background.
 - Remaining artifacts: fringes at antialiased depth edges (3.6), a filled background that can
   look smeared (3.2), and a blend of two blur sizes instead of the exact one between slices (3.1).
-- Faster methods (section 8): the cheapest large gain is the FFT for the Disc aperture at large
-  radii; a GPU path for the same layered method comes next.
+- Faster methods (section 8): the Disc aperture switches to the FFT at large radii, as the
+  Gaussian does; a GPU path for the same layered method comes next.
 
 ## 1. The model
 
@@ -201,8 +201,10 @@ All in `ZDefocusPlugin::render()` unless noted.
      outside of the processed rectangle, which contains the kernel of every rendered pixel:
      Gaussian (`gaussianBlur()`: a separable Gaussian of standard deviation r/sqrt(8),
      truncated to |dx|, |dy| <= r, a direct convolution for small kernels and the FFT for
-     large ones), antialiased elliptic disc (`discBlur()`, row prefix sums: a
-     pixel at a distance d from the center has the weight clamp(r - d, 0, 1)), or custom kernel
+     large ones), antialiased elliptic disc (`discBlur()`, row prefix sums for small kernels and
+     the FFT for large ones: an edge at the ellipse of y radius r - 0.5, smoothed by a Gaussian
+     of standard deviation 0.23 pixel),
+     or custom kernel
      (`customBlur()`, direct convolution or FFT);
    - fill the hidden background (`fillHiddenBackground()`, 3.2): where the blurred
      slice mask a is above a tenth of the mask of a single pixel (1/(kernel area)), the uncovered
@@ -234,9 +236,9 @@ worst case (every slice spans the image):
 - Gaussian: O((C+1) * N * s) per slice for small kernels (two passes of s + 1 taps), and
   O((C+1)/2 * F log F) with the FFT for large ones (2.3), so the cost stops growing with the
   blur size.
-- Disc: O((C+1) * N * s) per slice, with s the slice blur size in pixels (one prefix-sum
-  lookup per kernel row, about s + 1 rows), so O((C+1) * N * n * Max) over all slices in the
-  worst case.
+- Disc: O((C+1) * N * s) per slice for small kernels, with s the slice blur size in pixels
+  (one prefix-sum lookup per kernel row, about s + 1 rows, and per edge pixel of the disc,
+  about 2*s), and O((C+1)/2 * F log F) with the FFT for large ones (2.3).
 - Custom, direct: O((C+1) * N * s^2) per slice.
 - Custom, FFT: O((C+1)/2 * F log F) per slice, with F the padded FFT size (two channels per
   complex FFT, plus one FFT of the kernel).
@@ -263,7 +265,9 @@ does), which is the right operation for a scattering point spread function.
 The Gaussian (`truncatedGaussianBlur()`) uses the FFT, with the 2D product of its two 1D
 kernels, when the direct cost (the taps of the two 1D kernels per pixel) exceeds 100 times the
 area of the padded FFT image relative to the image (`cimgFFTSize()` sizes, measured with
-pocketfft): for kernels of radius above about 25 pixels on a 1920x1080 frame.
+pocketfft): for kernels of radius above about 25 pixels on a 1920x1080 frame. The Disc
+(`discBlur()`) uses the same switch, with the number of boxes of its kernel rows (one
+prefix-sum difference each) as the direct taps per pixel.
 
 ## 3. Artifacts and limitations of slice-based depth of field
 
@@ -601,10 +605,14 @@ little. It spreads less than the disc (0.72 to 0.76 times its standard deviation
 proxy renders, which always use it, look slightly sharper than a Disc render. It is a separable
 direct convolution for small kernels, and an FFT of the same kernel for large ones.
 
-The disc gives a pixel at a distance d from its center the weight clamp(r - d, 0, 1): a linear
-antialiasing over the last pixel inside the radius, so that the disc never reaches beyond its
-radius and its kernel fits the padding of half the diameter; a radius of 1 pixel or less is
-sharp.
+The disc is an exact 2D kernel (`discWeight()`): its edge is the circle of radius r - 0.5 (an
+ellipse on non-square pixels, 1.5), half a pixel inside the blur radius, smoothed by a Gaussian of
+standard deviation 0.23 pixel across it, so a pixel at a distance d from the center weighs
+0.5*erfc((d - (r - 0.5))/(0.23*sqrt(2))). The edge ends near the blur radius (the weights are
+below 1e-6 beyond r + 0.6), so the kernel fits the padding of the radius; a radius of 1 pixel or
+less is almost sharp. Each kernel row is a sum of nested centered boxes (its weights decrease away
+from its center), each computed with one difference of row prefix sums, so the cost grows with
+the radius, not with the kernel area. Large kernels use the FFT of the same 2D kernel (2.3).
 
 ### 6.5 Depth types: Direct and Disparity with Offset
 
