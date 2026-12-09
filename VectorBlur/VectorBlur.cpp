@@ -304,15 +304,15 @@ struct VectorBlurSettings
     bool lockBorder;
     bool outputUVs; // the output is the vectors, not the blur
     double geomX, geomY; // Blur UV: a vector in pixels of the image being rendered (the render scale; the PAR for the result)
-    int blurUV; // BlurUVEnum: how the vectors are blurred before they are used
+    BlurUVEnum blurUV; // how the vectors are blurred before they are used
     bool softLines; // Scatter: each segment is drawn three pixels wide
-    bool edgeDefects; // Scatter: the segments that cross the left and bottom edges weigh as in some hosts
+    bool edgeDefects; // Scatter: the segments that cross the left and bottom edges weigh asymmetrically
     int reach; // no tap is further than this along an axis
 
     VectorBlurSettings()
         : scaleX(1.), scaleY(1.), constantX(0.), constantY(0.), offset(-0.5), scatter(false), gaussian(false)
         , falloff(0.33), normalize(true), blackOutside(false), lockBorder(false), outputUVs(false), geomX(1.)
-        , geomY(1.), blurUV(0), softLines(false), edgeDefects(false), reach(1)
+        , geomY(1.), blurUV(eBlurUVNone), softLines(false), edgeDefects(false), reach(1)
     {
     }
 
@@ -649,7 +649,7 @@ protected:
             return;
         }
         const OfxRectI b = scatterBounds();
-        if (_s.blurUV != 0) {
+        if (_s.blurUV != eBlurUVNone) {
             blurVectors(b);
         }
         if (!_s.scatter || _s.outputUVs) {
@@ -739,7 +739,9 @@ protected:
 
     // Blur UV: each pixel of b spreads its vector along itself (centred on the pixel, with the edges of the
     // Source kept in place as Scatter does), uniform weights that sum to 1 or linear ones (see linearTaps); each
-    // pixel gets the mean of what it receives
+    // pixel gets the mean of what it receives. This runs in preProcess, on one thread, over the whole Source
+    // within the format, for each render call: it keeps five doubles per pixel and costs the length of the
+    // vectors per pixel.
     void blurVectors(const OfxRectI& b)
     {
         const int width = b.x2 - b.x1;
@@ -771,7 +773,7 @@ protected:
                 if ( (y == _scatterArea.y1) || (y == _scatterArea.y2 - 1) ) {
                     sv = 0.;
                 }
-                if (_s.blurUV == 2) {
+                if (_s.blurUV == eBlurUVLinear) {
                     _s.linearTaps(su, sv, taps);
                 } else {
                     _s.tapsFrom(su, sv, -0.5, false, false, taps);
@@ -1491,7 +1493,7 @@ VectorBlurPlugin::setupAndProcess(VectorBlurProcessorBase &processor,
     // Blur UV spreads the vectors in square pixels for the result, but in pixels for the UVs output
     s.geomX = s.outputUVs ? args.renderScale.x : args.renderScale.x / par;
     s.geomY = args.renderScale.y;
-    s.blurUV = _blurUV->getValueAtTime(time);
+    s.blurUV = (BlurUVEnum)_blurUV->getValueAtTime(time);
     s.softLines = _softLines->getValueAtTime(time);
     s.edgeDefects = _edgeDefects->getValueAtTime(time);
     // Blur Inside changes nothing
