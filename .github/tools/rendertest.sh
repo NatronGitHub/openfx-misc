@@ -2360,6 +2360,9 @@ tests=(
     # Source's, so a checker just inside the Source's right edge keeps the taps beyond it
     "VectorBlur Scatter still pixels outside the Source|net.sf.openfx.VectorBlur|general|float|tol=1e-4+mean=0.062205,0.062205,0.062205,0.062205||--views=main:384x288 -i Source=solid:1,1,1,1 -i UV=solid:12,0,0,1 -i Mask=none motionAmount=1,1 blurType=Uniform growBbox=16,0 --frames 0 --window 360,100,372,101"
     "VectorBlur Scatter cut at the format's edges|net.sf.openfx.VectorBlur|general|float|tol=1e-4+mean=0.270164,0.270164,0.270164,0.270164||--views=main:384x288 -i Source=checker:8 -i UV=solid:12,0,0,1 -i Mask=none motionAmount=1,1 blurType=Uniform growBbox=16,0 --frames 0 --window 350,100,360,101"
+    # VectorBlur Gather with Blur UV: Soft Lines (Scatter only, disabled with Gather) changes nothing
+    "VectorBlur Gather Blur UV|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.453323,0.453323,0.453323,0.453323||-i Source=checker:8 -i UV=checker:8 -i Mask=none uvOffset=6,0 motionAmount=2,2 blurUV=Uniform method=Gather --frames 0 --window 96,96,120,120"
+    "VectorBlur Gather Blur UV, Soft Lines checked|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.453323,0.453323,0.453323,0.453323||-i Source=checker:8 -i UV=checker:8 -i Mask=none uvOffset=6,0 motionAmount=2,2 blurUV=Uniform softLines=1 method=Gather --frames 0 --window 96,96,120,120"
     # VectorBlur Gather, UVs output: the vectors follow the UV Alpha rule of Gather (used as they are at an alpha of 1 or
     # above; no move at 0.01 or below)
     "VectorBlur Gather UVs, UV Alpha above 1|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0,2,0,0||-i Source=solid:1,1,1,1 -i UV=solid:0,2,0,2 -i Mask=none alpha=3 output=1 method=Gather --frames 0 --window 100,100,101,101"

@@ -209,7 +209,8 @@ enum BlurTypeEnum
 #define kParamSoftLines "softLines"
 #define kParamSoftLinesLabel "Soft Lines"
 #define kParamSoftLinesHint "Scatter: each pixel draws its segment three pixels wide (each pixel of the segment " \
-    "spread over the 3 by 3 pixels around it), for a softer blur. Still pixels are spread too."
+    "spread over the 3 by 3 pixels around it), for a softer blur. Still pixels are spread too, and so are the " \
+    "vectors of Blur UV."
 
 #define kParamBlurInside "blurInside"
 #define kParamBlurInsideLabel "Blur Inside"
@@ -810,6 +811,7 @@ protected:
             }
         }
         std::vector<VectorTap> taps;
+        const int soft = _s.softLines ? 1 : 0;
         for (int y = b.y1; y < b.y2; ++y) {
             if ( _effect.abort() ) {
                 return;
@@ -830,15 +832,20 @@ protected:
                     _s.tapsFrom(su, sv, -0.5, false, false, taps);
                 }
                 for (std::size_t t = 0; t < taps.size(); ++t) {
-                    const int tx = x + taps[t].dx;
-                    const int ty = y + taps[t].dy;
-                    if ( (tx < b.x1) || (b.x2 <= tx) || (ty < b.y1) || (b.y2 <= ty) ) {
-                        continue;
+                    // (Soft Lines: each tap is spread over the 3 by 3 pixels around it, as in the blur)
+                    for (int oy = -soft; oy <= soft; ++oy) {
+                        for (int ox = -soft; ox <= soft; ++ox) {
+                            const int tx = x + taps[t].dx + ox;
+                            const int ty = y + taps[t].dy + oy;
+                            if ( (tx < b.x1) || (b.x2 <= tx) || (ty < b.y1) || (b.y2 <= ty) ) {
+                                continue;
+                            }
+                            const std::size_t j = indexIn(b, tx, ty);
+                            accU[j] += taps[t].w * u[i];
+                            accV[j] += taps[t].w * v[i];
+                            weights[j] += taps[t].w;
+                        }
                     }
-                    const std::size_t j = indexIn(b, tx, ty);
-                    accU[j] += taps[t].w * u[i];
-                    accV[j] += taps[t].w * v[i];
-                    weights[j] += taps[t].w;
                 }
             }
         }
@@ -1550,7 +1557,7 @@ VectorBlurPlugin::setupAndProcess(VectorBlurProcessorBase &processor,
     s.geomX = s.outputUVs ? args.renderScale.x : args.renderScale.x / par;
     s.geomY = args.renderScale.y;
     s.blurUV = (BlurUVEnum)_blurUV->getValueAtTime(time);
-    s.softLines = _softLines->getValueAtTime(time);
+    s.softLines = s.scatter && _softLines->getValueAtTime(time); // (disabled with Gather)
     s.edgeDefects = _edgeDefects->getValueAtTime(time);
     // Blur Inside changes nothing
     OfxRectI srcRodPixel = {0, 0, 0, 0};
