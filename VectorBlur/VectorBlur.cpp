@@ -264,6 +264,20 @@ constexpr double kEdgeCut = 1.5;
 // a gaussian tap that weighs less than this (once the weights sum to 1) is left out
 constexpr double kMinGaussianWeight = 1e-7;
 
+// a double clamped to the range of floats
+static double
+clampToFloatRange(double d)
+{
+    return (std::max)( (double)-FLT_MAX, (std::min)(d, (double)FLT_MAX) );
+}
+
+// a double as a float, clamped to the range of floats
+static float
+toFloat(double d)
+{
+    return (float)clampToFloatRange(d);
+}
+
 // one weighted pixel of the blur of a vector, relative to the pixel of the vector
 struct VectorTap
 {
@@ -682,8 +696,8 @@ protected:
         if ( !std::isfinite(*u) || !std::isfinite(*v) ) {
             *u = *v = 0.;
         }
-        *u = (std::max)( (double)-FLT_MAX, (std::min)(*u, (double)FLT_MAX) );
-        *v = (std::max)( (double)-FLT_MAX, (std::min)(*v, (double)FLT_MAX) );
+        *u = clampToFloatRange(*u);
+        *v = clampToFloatRange(*v);
     }
 
     // the same, blurred by Blur UV within _fieldBounds
@@ -762,9 +776,10 @@ protected:
         }
         _fieldU.resize(n);
         _fieldV.resize(n);
+        // (means of values within the range of floats)
         for (std::size_t i = 0; i < n; ++i) {
-            _fieldU[i] = (float)( (weights[i] > 0.) ? accU[i] / weights[i] : u[i] );
-            _fieldV[i] = (float)( (weights[i] > 0.) ? accV[i] / weights[i] : v[i] );
+            _fieldU[i] = toFloat( (weights[i] > 0.) ? accU[i] / weights[i] : u[i] );
+            _fieldV[i] = toFloat( (weights[i] > 0.) ? accV[i] / weights[i] : v[i] );
         }
         _fieldBounds = b;
     }
@@ -926,8 +941,8 @@ private:
                 uvVector(x, y, &u, &v, &a);
                 std::fill(tmpPix, tmpPix + nComponents, 0.f);
                 if (nComponents >= 2) {
-                    tmpPix[0] = (float)u;
-                    tmpPix[1] = (float)v;
+                    tmpPix[0] = toFloat(u);
+                    tmpPix[1] = toFloat(v);
                 }
                 ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix);
                 keepUnprocessed(x, y, dstPix);
