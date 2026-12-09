@@ -23,7 +23,7 @@
 
 #include <cmath>
 #include <cstring>
-#include <cfloat> // DBL_MAX
+#include <cfloat> // DBL_MAX, FLT_MAX
 #include <algorithm>
 
 #include "ofxsProcessing.H"
@@ -44,7 +44,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // History:
 // version 1.0: initial version
 // version 2.0: use kNatronOfxParamProcess* parameters
-// version 2.1: NaN/inf-safe premultiply (SupportExt #73, #79)
+// version 2.1: NaN/inf-safe premultiply (SupportExt #73, #79);
+//              Value has no hard range, and the results are capped to the float range (a Value of 0 or
+//              below, used as 1e-8, gave +inf above 1)
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
@@ -187,6 +189,16 @@ private:
 };
 
 
+// pow of a positive value, capped to the float range: pow overflows to +inf with a large exponent (a Value of
+// 0 or below is used as 1e-8), which gives NaN when premultiplied by alpha = 0. A NaN input stays NaN, and the
+// result is unchanged whenever it fits in a float.
+static inline float
+cappedPow(float x,
+          float e)
+{
+    return (std::min)(std::pow(x, e), FLT_MAX);
+}
+
 template <class PIX, int nComponents, int maxValue>
 class GammaProcessor
     : public GammaProcessorBase
@@ -229,13 +241,13 @@ public:
                         // gamma function is not defined for negative values
                         tmpPix[c] = unpPix[c]; // pow would produce NaNs in that case (in Nuke, negative values produce v on output in Grade and Gamma)
                     } else if ( processR && (c == 0) ) {
-                        tmpPix[0] = (_value.r != 1.) ? std::pow(unpPix[0], (float)_value.r) : unpPix[0];
+                        tmpPix[0] = (_value.r != 1.) ? cappedPow(unpPix[0], (float)_value.r) : unpPix[0];
                     } else if ( processG && (c == 1) ) {
-                        tmpPix[1] = (_value.g != 1.) ? std::pow(unpPix[1], (float)_value.g) : unpPix[1];
+                        tmpPix[1] = (_value.g != 1.) ? cappedPow(unpPix[1], (float)_value.g) : unpPix[1];
                     } else if ( processB && (c == 2) ) {
-                        tmpPix[2] = (_value.b != 1.) ? std::pow(unpPix[2], (float)_value.b) : unpPix[2];
+                        tmpPix[2] = (_value.b != 1.) ? cappedPow(unpPix[2], (float)_value.b) : unpPix[2];
                     } else if ( processA && (c == 3) ) {
-                        tmpPix[3] = (_value.a != 1.) ? std::pow(unpPix[3], (float)_value.a) : unpPix[3];
+                        tmpPix[3] = (_value.a != 1.) ? cappedPow(unpPix[3], (float)_value.a) : unpPix[3];
                     } else {
                         tmpPix[c] = unpPix[c];
                     }
