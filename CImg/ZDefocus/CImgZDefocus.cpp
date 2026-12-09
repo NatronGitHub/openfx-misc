@@ -62,7 +62,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 "Focus is in the units of the Depth input.\n" \
 "The aperture (the bokeh shape) may be a Gaussian, an antialiased disc, or a custom kernel given by the Filter input (for example made with the DiscBlades generator). " \
 "Draft renders and renders at a reduced scale (proxy) always use the Gaussian aperture.\n" \
-"The Source image is processed as premultiplied, and pixels outside of it are ignored, so that the image edges are not darkened.\n" \
+"The Source image is processed as premultiplied, and its edge pixels are repeated outside of it (with their depth), so that the image edges are not darkened.\n" \
 "Uses the 'convolve' and 'FFT' functions from the CImg library.\n" \
 "CImg is a free, open-source library distributed under the CeCILL-C " \
 "(close to the GNU LGPL) or CeCILL (compatible with the GNU GPL) licenses. " \
@@ -70,7 +70,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kPluginIdentifier    "net.sf.cimg.CImgZDefocus"
 // History:
-// version 1.0: initial version (#266)
+// version 1.0: initial version (#266); unreleased, so these changes are in place:
+//              edge-repeat boundary conditions instead of a normalized convolution
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -165,7 +166,7 @@ unnegatedDepthType(DepthTypeEnum depthType)
 
 #define kParamMaxSize "maxSize"
 #define kParamMaxSizeLabel "Maximum Size"
-#define kParamMaxSizeHint "Maximum blur radius (in pixels at full resolution). The focus slices are spread evenly between 0 and this size. Larger values are slower to render, because more of the input around each rendered tile is needed."
+#define kParamMaxSizeHint "Maximum blur radius (in pixels at full resolution). The focus slices are spread evenly between 0 and this size. Larger values are slower to render and use more memory, because more of the input around each rendered tile is needed (about (width + 2*Maximum Size)*(height + 2*Maximum Size) pixels per tile, for each buffer)."
 
 #define kParamSlices "slices"
 #define kParamSlicesLabel "Focus Slices"
@@ -195,7 +196,7 @@ enum ApertureEnum
 // custom kernel pixels below this fraction of the kernel maximum are outside of the bokeh
 constexpr double kKernelThreshold = 1e-3;
 
-// Below this, a blurred weight (the blurred all-ones image, the coverage, 1 - a slice mask) is 0.
+// Below this, a blurred weight (the coverage, 1 - a slice mask) is 0.
 constexpr float kMinWeight = 1e-6f;
 
 // The background hidden by a slice is filled where its blurred mask is above this fraction of
@@ -674,28 +675,27 @@ addPixel(OfxRectI& b,
 }
 
 // The channels of a slice layer (see render()): the premultiplied slice image [0, nComps), the
-// slice mask, the all-ones image, and, with the background fill, the premultiplied background
-// behind the slice [behind(), behind() + nComps) and its mask.
+// slice mask, and, with the background fill, the premultiplied background behind the slice
+// [behind(), behind() + nComps) and its mask.
 struct LayerChannels
 {
     int nComps;
 
     int mask() const { return nComps; }
-    int ones() const { return nComps + 1; }
-    int behind() const { return nComps + 2; }
+    int behind() const { return nComps + 1; }
     int behindMask() const { return behind() + nComps; }
-    int sliceCount() const { return ones() + 1; } // without the background fill
+    int sliceCount() const { return mask() + 1; } // without the background fill
     int fillCount() const { return behindMask() + 1; } // with the background fill
 };
 
 // Before merging the blurred slice layer over result (see mergeOver()), fill the background that
-// the slice hides: where the slice covers result (its normalized blurred mask a is above minMask),
-// the part of result that is not covered yet (1 - coverage: the holes of the farther slices,
-// behind the slice and the nearer ones) gets the blurred background behind the slice, normalized
-// by its blurred weight (the layer channels after the all-ones image, see render()). The fill is
-// partial where the background around is only partly known: its fraction is the normalized
-// blurred background weight over 1 - a, the part of the kernel that is not the slice. This
-// fraction also keeps the estimate bounded where its weight is small (e.g. FFT rounding).
+// the slice hides: where the slice covers result (its blurred mask a is above minMask), the part
+// of result that is not covered yet (1 - coverage: the holes of the farther slices, behind the
+// slice and the nearer ones) gets the blurred background behind the slice, normalized by its
+// blurred weight (the layer channels after the slice mask, see render()). The fill is partial
+// where the background around is only partly known: its fraction is the blurred background
+// weight over 1 - a, the part of the kernel that is not the slice. This fraction also keeps the
+// estimate bounded where its weight is small (e.g. FFT rounding).
 // Without the fill, the final division by the coverage would show the slice color alone where its
 // blurred mask is partial: a hard inner edge on a blurred foreground over a sharp background
 // (ZDefocus.md, "Partial occlusion").
@@ -707,20 +707,19 @@ fillHiddenBackground(CImg<cimgpix_t>& result,
                      float minMask)
 {
     cimg_forXY(layer, x, y) {
-        const float ones = layer(x, y, 0, ch.ones());
         float& coverage = result(crop.x1 + x, crop.y1 + y, 0, ch.nComps);
-        if ( !(ones > kMinWeight) || !(coverage < 1.f) ) {
+        if ( !(coverage < 1.f) ) {
             continue;
         }
-        const float a = layer(x, y, 0, ch.mask()) / ones;
+        const float a = layer(x, y, 0, ch.mask());
         const float open = 1.f - a; // the part of the kernel that is not the slice
-        const float known = layer(x, y, 0, ch.behindMask()) / ones; // the part that is background
+        const float known = layer(x, y, 0, ch.behindMask()); // the part that is background
         if ( !(a > minMask) || !(open > kMinWeight) || !(known > 0.f) ) {
             continue;
         }
         const float hidden = 1.f - coverage;
         // fraction filled: min(1, known/open); the estimate: background color / known
-        const float scale = hidden / ( ones * (std::max)(known, open) );
+        const float scale = hidden / (std::max)(known, open);
         for (int c = 0; c < ch.nComps; ++c) {
             result(crop.x1 + x, crop.y1 + y, 0, c) += scale * layer(x, y, 0, ch.behind() + c);
         }
@@ -728,9 +727,8 @@ fillHiddenBackground(CImg<cimgpix_t>& result,
     }
 }
 
-// Merge the blurred slice layer (the slice color, the slice mask and the blurred all-ones image,
-// see render()) over result, at the offset (crop.x1, crop.y1). The slice is first normalized by
-// the blurred all-ones image (normalized convolution).
+// Merge the blurred slice layer (the premultiplied slice color and the slice mask, see render())
+// over result, at the offset (crop.x1, crop.y1).
 void
 mergeOver(CImg<cimgpix_t>& result,
           const CImg<cimgpix_t>& layer,
@@ -738,15 +736,11 @@ mergeOver(CImg<cimgpix_t>& result,
           const LayerChannels& ch)
 {
     cimg_forXY(layer, x, y) {
-        const float ones = layer(x, y, 0, ch.ones());
-        if ( !(ones > kMinWeight) ) {
-            continue;
-        }
         // clamp the mask: it may have small negative values (ringing) after the FFT
-        const float a = (std::max)( 0.f, (std::min)(1.f, layer(x, y, 0, ch.mask()) / ones) );
+        const float a = (std::max)( 0.f, (std::min)(1.f, layer(x, y, 0, ch.mask())) );
         for (int c = 0; c < ch.nComps; ++c) {
             float& r = result(crop.x1 + x, crop.y1 + y, 0, c);
-            r = layer(x, y, 0, c) / ones + (1.f - a) * r;
+            r = layer(x, y, 0, c) + (1.f - a) * r;
         }
         float& coverage = result(crop.x1 + x, crop.y1 + y, 0, ch.nComps);
         coverage = a + (1.f - a) * coverage;
@@ -761,17 +755,41 @@ isUnpremultipliedRGBA(PreMultiplicationEnum premult,
     return (nComps == 4) && (premult == eImageUnPreMultiplied);
 }
 
-// The Source image within rect, premultiplied.
+// The pixel of the (non-empty) rectangle bounds nearest to (x, y): outside of the Source bounds,
+// the edge pixels are repeated.
+OfxPointI
+clampToBounds(int x,
+              int y,
+              const OfxRectI& bounds)
+{
+    return { (std::max)( bounds.x1, (std::min)(x, bounds.x2 - 1) ), (std::max)( bounds.y1, (std::min)(y, bounds.y2 - 1) ) };
+}
+
+// The rectangle whose edge pixels are repeated outside of the Source: its region of definition
+// (the bounds of its addressable pixels may be smaller, if the host gives less than the region of
+// interest), or its bounds if the region of definition is empty.
+OfxRectI
+sourceEdges(const Image& src)
+{
+    const OfxRectI& rod = src.getRegionOfDefinition();
+
+    return (rod.x1 < rod.x2 && rod.y1 < rod.y2) ? rod : src.getBounds();
+}
+
+// The Source image within rect, premultiplied, with the edge pixels of edges repeated outside of
+// it. The pixels that the host did not give are zero.
 CImg<cimgpix_t>
 loadPremultiplied(const Image& src,
-                  const OfxRectI& rect)
+                  const OfxRectI& rect,
+                  const OfxRectI& edges)
 {
     const int nComps = src.getPixelComponentCount();
     const bool unpremultiplied = isUnpremultipliedRGBA(src.getPreMultiplication(), nComps);
     CImg<cimgpix_t> img(rect.x2 - rect.x1, rect.y2 - rect.y1, 1, nComps, 0.f);
 
     cimg_forXY(img, x, y) {
-        const float* s = static_cast<const float*>( src.getPixelAddress(rect.x1 + x, rect.y1 + y) );
+        const OfxPointI p = clampToBounds(rect.x1 + x, rect.y1 + y, edges);
+        const float* s = static_cast<const float*>( src.getPixelAddress(p.x, p.y) );
         if (s) {
             const float a = unpremultiplied ? s[3] : 1.f;
             for (int c = 0; c < nComps; ++c) {
@@ -783,12 +801,14 @@ loadPremultiplied(const Image& src,
     return img;
 }
 
-// The slice coordinate (see BlurModel) of each pixel of rect, from the Depth image.
-// A pixel without depth has the value 0: at infinity for Depth and Disparity, and a value of 0 for
-// Disparity with Offset and Direct.
+// The slice coordinate (see BlurModel) of each pixel of rect, from the Depth image. Outside of
+// the Source edges srcEdges (see sourceEdges()), a pixel has the depth of the Source edge pixel
+// that is repeated there (see loadPremultiplied()). A pixel without depth has the value 0: at
+// infinity for Depth and Disparity, and a value of 0 for Disparity with Offset and Direct.
 CImg<float>
 sliceCoordinates(const Image* depth,
                  const OfxRectI& rect,
+                 const OfxRectI& srcEdges,
                  CImgKernelChannelEnum depthChannel,
                  const BlurModel& blurModel)
 {
@@ -796,7 +816,8 @@ sliceCoordinates(const Image* depth,
     const int depthComps = depth ? depth->getPixelComponentCount() : 0;
 
     cimg_forXY(sliceCoord, x, y) {
-        const float* dp = depth ? static_cast<const float*>( depth->getPixelAddress(rect.x1 + x, rect.y1 + y) ) : nullptr;
+        const OfxPointI p = clampToBounds(rect.x1 + x, rect.y1 + y, srcEdges);
+        const float* dp = depth ? static_cast<const float*>( depth->getPixelAddress(p.x, p.y) ) : nullptr;
         sliceCoord(x, y) = blurModel.sliceCoordinate( dp ? cimgKernelValue(dp, depthComps, depthChannel) : 0. );
     }
 
@@ -884,23 +905,24 @@ blurAndMergeSlice(const SliceContext& ctx,
                   const ImageEffect& effect)
 {
     const LayerChannels& channels = ctx.channels;
-    // Only process the slice bounding box, grown by the kernel radius (where the blurred slice is
-    // non-zero) and by the kernel radius again (the pixels read to blur it, used by the
-    // normalization), so that small slices are cheap.
-    const int hx = blurPadding(radius.x);
-    const int hy = blurPadding(radius.y);
-    OfxRectI crop = {box.x1 - 2 * hx, box.y1 - 2 * hy, box.x2 + 2 * hx, box.y2 + 2 * hy};
-    Coords::rectIntersection(crop, ctx.procBox, &crop);
-    // The layer channels: the premultiplied slice image, the slice mask, the all-ones image,
-    // and, to fill the background hidden by the slices in front of the focal plane, the
-    // premultiplied background behind the slice and its mask. They are blurred together.
-    // With Blur Inside, the in-focus pixels (q = 0) are left out of slice 0, and blurred below.
     const bool fill = ctx.fillBackground && (k > 0);
     const bool inside = ctx.blurInside && (k == 0);
+    // Only process the slice bounding box, grown by the kernel radius (where the blurred slice is
+    // non-zero), so that small slices are cheap. The background behind the slice is used there
+    // too, and is blurred from the pixels around: with the fill, grow the box by the kernel
+    // radius again.
+    const int grow = fill ? 2 : 1;
+    const int hx = grow * blurPadding(radius.x);
+    const int hy = grow * blurPadding(radius.y);
+    OfxRectI crop = {box.x1 - hx, box.y1 - hy, box.x2 + hx, box.y2 + hy};
+    Coords::rectIntersection(crop, ctx.procBox, &crop);
+    // The layer channels: the premultiplied slice image, the slice mask, and, to fill the
+    // background hidden by the slices in front of the focal plane, the premultiplied background
+    // behind the slice and its mask. They are blurred together.
+    // With Blur Inside, the in-focus pixels (q = 0) are left out of slice 0, and blurred below.
     layer.assign(crop.x2 - crop.x1, crop.y2 - crop.y1, 1, fill ? channels.fillCount() : channels.sliceCount(), 0.f);
     setWeightedImage(layer, 0, ctx.img, ctx.sliceCoord, crop,
                      [k, inside](float q) { return (inside && q == 0.f) ? 0.f : sliceWeight(q, k); });
-    layer.get_shared_channel( channels.ones() ).fill(1.f);
     if (fill) {
         setWeightedImage(layer, channels.behind(), ctx.img, ctx.sliceCoord, crop, [k](float q) { return behindWeight(q, k); });
     }
@@ -916,7 +938,6 @@ blurAndMergeSlice(const SliceContext& ctx,
     if (inside) {
         layer.assign(crop.x2 - crop.x1, crop.y2 - crop.y1, 1, channels.sliceCount(), 0.f);
         setWeightedImage(layer, 0, ctx.img, ctx.sliceCoord, crop, [](float q) { return (q == 0.f) ? 1.f : 0.f; });
-        layer.get_shared_channel( channels.ones() ).fill(1.f);
         insideBlur(layer, ctx.renderScale, effect);
         mergeOver(result, layer, crop, channels);
     }
@@ -1140,27 +1161,33 @@ ZDefocusPlugin::render(const RenderArguments &args)
                                maxRadius,
                                slices );
 
-    // compute the region to process: the render window, padded by the maximum blur size
-    const OfxPointI pad = renderPadding(maxRadius, args.renderScale);
-    OfxRectI procRect = { renderWindow.x1 - pad.x, renderWindow.y1 - pad.y, renderWindow.x2 + pad.x, renderWindow.y2 + pad.y };
-    if ( !Coords::rectIntersection(procRect, src->getBounds(), &procRect) ) {
+    // the rendered pixels: the render window within the Source (outside of it, black)
+    const OfxRectI& srcBounds = src->getBounds();
+    OfxRectI outRect;
+    if ( !Coords::rectIntersection(renderWindow, srcBounds, &outRect) ) {
         return;
     }
+    // The region to process: the rendered pixels, padded by the maximum blur size, so that it
+    // contains the kernel of every rendered pixel. Outside of the Source, its edge pixels are
+    // repeated, with their depth (edge-repeat boundary conditions): the image edges are neither
+    // darkened nor brightened, and the masks of the near slices do not fall below 1 there (the
+    // far slices would show through).
+    const OfxPointI pad = renderPadding(maxRadius, args.renderScale);
+    const OfxRectI procRect = { outRect.x1 - pad.x, outRect.y1 - pad.y, outRect.x2 + pad.x, outRect.y2 + pad.y };
     const int W = procRect.x2 - procRect.x1;
     const int H = procRect.y2 - procRect.y1;
 
-    const CImg<cimgpix_t> img = loadPremultiplied(*src, procRect);
-    const CImg<float> sliceCoord = sliceCoordinates(depth.get(), procRect, depthChannel, blurModel);
+    const OfxRectI srcEdges = sourceEdges(*src);
+    const CImg<cimgpix_t> img = loadPremultiplied(*src, procRect, srcEdges);
+    const CImg<float> sliceCoord = sliceCoordinates(depth.get(), procRect, srcEdges, depthChannel, blurModel);
     const std::vector<OfxRectI> sliceBox = sliceBoxes(sliceCoord, slices);
 
     // Blur each slice and merge it over the result, from far (most negative) to near.
     // The last channel of result accumulates the slice masks (merged over), and is used to
     // normalize the result: this fills the holes left in the far slices by the near slices,
     // which would otherwise produce dark halos around in-focus foreground objects.
-    // Each slice is blurred as a normalized convolution: pixels outside of the processed region
-    // are zero for all apertures, and the blurred slice is divided by the blur of an all-ones
-    // image. Without this, the masks of the near slices would fall below 1 near the image edges,
-    // and the far slices would show through.
+    // Pixels outside of the processed region are zero for all apertures: only the processed
+    // pixels that are not rendered read them.
     const SliceContext context{ img, sliceCoord, {0, 0, W, H}, LayerChannels{nComps}, aperture, kernel,
                                 args.renderScale, fillBackground, blurInside };
     CImg<cimgpix_t> result(W, H, 1, nComps + 1, 0.f);
@@ -1190,10 +1217,7 @@ ZDefocusPlugin::render(const RenderArguments &args)
         return;
     }
 
-    OfxRectI outRect;
-    if ( Coords::rectIntersection(renderWindow, procRect, &outRect) ) {
-        writeOutput(result, procRect, outRect, src->getPreMultiplication(), *dst);
-    }
+    writeOutput(result, procRect, outRect, src->getPreMultiplication(), *dst);
 } // ZDefocusPlugin::render
 
 bool

@@ -174,31 +174,34 @@ All in `ZDefocusPlugin::render()` unless noted.
 3. **Focus** (`getFocusValue()`): the Focus parameter, or the Depth value at the Focus Point
    pixel.
 4. **Blur model** (`BlurModel`): the in-focus range and the slope of 1.3 and 1.4.
-5. **Processing rectangle**: the render window padded by the kernel half-size of the largest
-   kernel diameter, 2*Maximum Size (`blurPadding()` of a diameter d: 0.9*d + 3, i.e. 3.6
-   standard deviations, for the Gaussian, d/2 + 1 otherwise), clipped to the Source bounds. `getRegionsOfInterest()` requests the same padding
-   (`renderPadding()`).
-6. **Load and classify.** The Source is premultiplied if it is not. For each pixel: the signed
+5. **Processing rectangle**: the render window (within the Source bounds) padded by the largest
+   kernel radius, Maximum Size (`blurPadding()` of a radius r: ceil(r) + 1).
+   `getRegionsOfInterest()` requests the same padding (`renderPadding()`).
+6. **Load and classify.** The Source is premultiplied if it is not. Outside of the Source bounds,
+   its edge pixels are repeated, with the depth of the repeated pixel (edge-repeat boundary
+   conditions, 3.4: `loadPremultiplied()`, `sliceCoordinates()`). For each pixel: the signed
    blur radius b (1.3) gives the slice coordinate q = b*n/Max in [-n, n] (n = Focus Slices,
    `BlurModel::sliceCoordinate()`). With k0 = floor(q), the pixel has the weight 1 in slice k0 and
    q - k0 in slice k0 + 1 (`sliceWeight()`, 6.2).
 7. **Slice bounding boxes**: each pixel is in the boxes of the slices where its weight is not 0.
 8. **Per slice, from k = -n (farthest, most blurred background) to k = +n (nearest)**:
    - kernel diameter s_k = 2*|k|*Max/n, times the render scale;
-   - crop the slice bounding box grown by twice the kernel half-size;
-   - build a layer with C + 2 channels (`setWeightedImage()`): the premultiplied color of the
-     slice pixels times their weight, the weight (the slice mask M_k), and a constant 1 channel.
+   - crop the slice bounding box grown by the kernel radius (twice the kernel radius with the
+     background fill below, which is blurred from the pixels around);
+   - build a layer with C + 1 channels (`setWeightedImage()`): the premultiplied color of the
+     slice pixels times their weight, and the weight (the slice mask M_k).
      For a slice in front of the focal plane (k > 0) with Fill Background on, C + 1 more
      channels: the premultiplied color behind the slice and its weight (`behindWeight()`:
      clamp(k - q, 0, 1), the part of the pixel that is not in slice k or nearer, times
      clamp(k + 1 - |q|, 0, 1), which leaves out the pixels blurrier than slice k);
-   - blur all channels with the aperture (`apertureBlur()`), with zero boundary conditions:
+   - blur all channels with the aperture (`apertureBlur()`), with zero boundary conditions
+     outside of the processed rectangle, which contains the kernel of every rendered pixel:
      Gaussian (`gaussianBlur()`: a separable Gaussian of standard deviation r/sqrt(8),
      truncated to |dx|, |dy| <= r, a direct convolution for small kernels and the FFT for
      large ones), antialiased elliptic disc (`discBlur()`, row prefix sums: a
      pixel at a distance d from the center has the weight clamp(r - d, 0, 1)), or custom kernel
      (`customBlur()`, direct convolution or FFT);
-   - fill the hidden background (`fillHiddenBackground()`, 3.2): where the normalized blurred
+   - fill the hidden background (`fillHiddenBackground()`, 3.2): where the blurred
      slice mask a is above a tenth of the mask of a single pixel (1/(kernel area)), the uncovered
      part (1 - coverage) of the result gets the blurred color behind the slice divided by its
      blurred weight, in the proportion min(1, blurred weight/(1 - a)) of the part of the kernel
@@ -206,11 +209,8 @@ All in `ZDefocusPlugin::render()` unless noted.
    - with Blur Inside, at k = 0: the in-focus pixels (q = 0) are a separate layer, blurred by the
      Blur Inside kernel (1.4; a Gaussian of the same standard deviation at a reduced render
      scale), merged after the rest of slice 0;
-   - normalize by the blurred 1 channel ("ones"), which is the normalized convolution of
-     [6, 1993]: pixels outside the processed rectangle are ignored instead of being black, so
-     the image edges are not darkened;
-   - merge over the accumulated result (`mergeOver()`), with a = clamp(blur(M_k)/ones, 0, 1):
-     result = blur(C_k)/ones + (1 - a)*result, coverage = a + (1 - a)*coverage. This is the
+   - merge over the accumulated result (`mergeOver()`), with a = clamp(blur(M_k), 0, 1):
+     result = blur(C_k) + (1 - a)*result, coverage = a + (1 - a)*coverage. This is the
      Porter-Duff "over" [5, 1984].
 9. **Output**: result/coverage, then unpremultiplied if the Source was unpremultiplied.
 
@@ -224,18 +224,18 @@ size of the near slice's blur, where the near slice is semi-transparent.
 ### 2.2 Complexity
 
 Let N be the number of pixels in the processing rectangle, C the number of channels (1 to 4) and
-n the number of slices on each side. Each non-empty slice blurs C + 2 channels over its (grown)
-bounding box (2C + 3 for the slices in front of the focal plane with Fill Background), so in the
+n the number of slices on each side. Each non-empty slice blurs C + 1 channels over its (grown)
+bounding box (2C + 2 for the slices in front of the focal plane with Fill Background), so in the
 worst case (every slice spans the image):
 
-- Gaussian: O((C+2) * N * s) per slice for small kernels (two passes of s + 1 taps), and
-  O((C+2)/2 * F log F) with the FFT for large ones (2.3), so the cost stops growing with the
+- Gaussian: O((C+1) * N * s) per slice for small kernels (two passes of s + 1 taps), and
+  O((C+1)/2 * F log F) with the FFT for large ones (2.3), so the cost stops growing with the
   blur size.
-- Disc: O((C+2) * N * s) per slice, with s the slice blur size in pixels (one prefix-sum
-  lookup per kernel row, about s + 1 rows), so O((C+2) * N * n * Max) over all slices in the
+- Disc: O((C+1) * N * s) per slice, with s the slice blur size in pixels (one prefix-sum
+  lookup per kernel row, about s + 1 rows), so O((C+1) * N * n * Max) over all slices in the
   worst case.
-- Custom, direct: O((C+2) * N * s^2) per slice.
-- Custom, FFT: O((C+2)/2 * F log F) per slice, with F the padded FFT size (two channels per
+- Custom, direct: O((C+1) * N * s^2) per slice.
+- Custom, FFT: O((C+1)/2 * F log F) per slice, with F the padded FFT size (two channels per
   complex FFT, plus one FFT of the kernel).
 
 Sharing the pixels between two slices keeps the number of blurs, but a depth gradient makes the
@@ -336,11 +336,12 @@ methods do).
 
 ### 3.4 Image borders
 
-*Handled.* Every blur is a normalized convolution over the processed rectangle (the "ones"
-channel), so the borders are neither darkened nor brightened. The bokeh of a highlight near the
-border is renormalized (it is cut, and its visible part gets brighter), which is a reasonable
-choice for a full-frame plate. The output RoD is the Source RoD, so an element with a tight RoD
-over transparency does not fade out beyond it (#266).
+*Handled.* Outside of the Source, its edge pixels are repeated with their depth (edge-repeat
+boundary conditions), so the borders are neither darkened nor brightened, and a slice that
+reaches the border keeps its full mask there (the farther slices do not show through). A
+highlight on the border is repeated outside of it, so the border gets more of its light than the
+inside does. The output RoD is the Source RoD, so an element with a tight RoD over transparency
+does not fade out beyond it (#266).
 
 ### 3.5 Non-premultiplied inputs and alpha
 
@@ -400,8 +401,8 @@ topic, the methods are listed in chronological order; the order across bullets i
   Both are references for what an image-space method approximates; neither applies to a single
   image plus depth.
 - **Compositing and normalization.** The "over" operator and premultiplied alpha [5, 1984] are
-  the merge of section 2; dividing a blurred signal by the blurred certainty (our "ones" and
-  coverage channels) is the normalized convolution of Knutsson and Westin [6, 1993].
+  the merge of section 2; dividing a blurred signal by the blurred certainty (our coverage
+  channel) is the normalized convolution of Knutsson and Westin [6, 1993].
 
 ### 4.2 Layered (slice-based) image-space methods: our family
 
@@ -672,9 +673,9 @@ ZDefocusCImg uses the defaults documented on Foundry's page [87, 2026]:
 - **gamma correction and bloom** for display-referred input.
 - **mask**, **mix**, **GPU**.
 
-What we have that the documentation does not describe: normalized convolution at the image
-edges, the coverage normalization that avoids dark halos behind in-focus foregrounds, a
-large-kernel FFT path, and a disparity mode for maps with an unknown offset.
+What we have that the documentation does not describe: the coverage normalization that avoids
+dark halos behind in-focus foregrounds, a large-kernel FFT path, and a disparity mode for maps
+with an unknown offset.
 
 ## 8. Faster methods with equal or better realism
 

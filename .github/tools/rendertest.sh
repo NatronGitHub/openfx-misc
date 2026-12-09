@@ -2606,6 +2606,12 @@ tests=(
     # radius = Size*(|1 - d/d_f| - dof/2) = 10*(1.667 - 0.305) = 13.6 pixels, center weight
     # 0.0019 (in disparity units, 6.5 pixels: 0.0087)
     "CImgZDefocus depth of focus|net.sf.cimg.CImgZDefocus|general|float|max=0.00186,0.00186,0.00186,1+tol=0.0003||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:0.8,0.8,0.8,1 -i Filter=none depthType=1 useFocusPoint=0 focus=0.3 depthOfFocus=0.61 size=10 maxSize=20 slices=10 aperture=1"
+    # Edge-repeat boundary conditions: outside of the Source, its edge pixels are repeated. The
+    # vertical ramp (y + 0.5)/32, blurred by the Gaussian aperture of radius 4 (a radius of
+    # Size*|1 - focus/depth| = 8*|1 - 1/2|, exactly a slice; a standard deviation of sqrt(2),
+    # |dy| <= 4): row 0 is (0.5 + sum_{s>0} K(s)*s)/32 = 0.032429 (a normalized convolution,
+    # which ignores the pixels outside, gives 0.041832); the tile is the same as the full render
+    "CImgZDefocus edge repeat|net.sf.cimg.CImgZDefocus|general|float|tile+tol=1e-5+mean=0.032429,0.032429,0.032429,1||--frames 0 -i Source=file:vramp32.pfm -i Depth=solid:2,2,2,1 -i Filter=none depthType=0 useFocusPoint=0 focus=1 size=8 maxSize=40 slices=20 --window 0,0,32,1"
     # TimeBlur (#273), Divisions 1, Shutter 1, Centered at t = 10: version 2 shows the input at the current
     # time (frame 10), version 1 at the start of the shutter range (t = 9.5)
     "TimeBlur divisions 1|net.sf.openfx.TimeBlur|filter|float|identity+tol=0.05+mean=10,0,0,1||division=1 shutter=1 shutterOffset=0 --frames 10"
