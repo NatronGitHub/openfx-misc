@@ -40,16 +40,21 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kPluginName "ColorWheelOFX"
 #define kPluginGrouping "Image"
-#define kPluginDescription "Generate an image with a color wheel.\n" \
-    "\n" \
-    "The color wheel occupies the full area, minus a one-pixel black and transparent border. To set its size and position, set Extent to Size and use Bottom Left and Size.\n" \
+#define kPluginDescriptionStart "Generate an image with a color wheel.\n" \
+    "\n"
+#define kPluginDescriptionBorder2 "The color wheel occupies the full area, minus a black and transparent border of half a pixel width. "
+#define kPluginDescriptionBorder1 "The color wheel occupies the full area, minus a one-pixel black and transparent border. "
+#define kPluginDescriptionEnd "To set its size and position, set Extent to Size and use Bottom Left and Size.\n" \
     "The wheel is evaluated at the pixel centres, and the edge of the disc is anti-aliased."
 #define kPluginIdentifier "net.sf.openfx.ColorWheel"
 // history:
 // 1.0 initial version
 //     (no version change) the area params come after the wheel controls, as in the ColorWheel parameter
 //     order (#382). Params are identified by name, so saved projects are unchanged.
-#define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+// 2.0 the wheel radius is half the size minus half a pixel width, in x and in y (version 1: minus one pixel
+//     width in x, one pixel height in y), which fits the reference's renders. Version 1 (obsolete, same code)
+//     keeps its radius, so that existing projects render the same.
+#define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
 #define kSupportsByte true
@@ -348,7 +353,8 @@ class ColorWheelPlugin
 {
 public:
     /** @brief ctor */
-    ColorWheelPlugin(OfxImageEffectHandle handle)
+    ColorWheelPlugin(OfxImageEffectHandle handle,
+                     unsigned int majorVersion)
         : GeneratorPlugin(handle, true, kSupportsByte, kSupportsUShort, kSupportsHalf, kSupportsFloat)
         , _centerSaturation(NULL)
         , _edgeSaturation(NULL)
@@ -356,6 +362,7 @@ public:
         , _edgeValue(NULL)
         , _gamma(NULL)
         , _rotate(NULL)
+        , _halfPixelBorder(majorVersion >= 2)
     {
 
         _srcClip = fetchClip(kOfxImageEffectSimpleSourceClipName);
@@ -387,6 +394,7 @@ private:
     DoubleParam* _edgeValue;
     DoubleParam* _gamma;
     DoubleParam* _rotate;
+    const bool _halfPixelBorder; // version 2: a border of half a pixel width (version 1: one pixel)
     Clip* _srcClip;
 };
 
@@ -451,9 +459,14 @@ ColorWheelPlugin::setupAndProcess(ColorWheelProcessorBase &processor,
     }
     center.x = (rod.x2 + rod.x1) / 2;
     center.y = (rod.y2 + rod.y1) / 2;
-    // radius: always leave one black pixel on each side
+    // radius: leave a black border on each side, half a pixel width in version 2 (as the reference's renders,
+    // also in y), one pixel in version 1
     double par = _dstClip->getPixelAspectRatio();
-    radius = (std::min)( (rod.x2 - rod.x1) / 2 - par / args.renderScale.x, (rod.y2 - rod.y1) / 2 - 1 / args.renderScale.y );
+    if (_halfPixelBorder) {
+        radius = (std::min)( (rod.x2 - rod.x1) / 2, (rod.y2 - rod.y1) / 2 ) - 0.5 * par / args.renderScale.x;
+    } else {
+        radius = (std::min)( (rod.x2 - rod.x1) / 2 - par / args.renderScale.x, (rod.y2 - rod.y1) / 2 - 1 / args.renderScale.y );
+    }
     processor.setValues(centerSaturation, edgeSaturation, centerValue, edgeValue, gamma, rotate, center, radius);
 
     // Call the base class process member, this will call the derived templated process code
@@ -526,12 +539,19 @@ ColorWheelPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
     clipPreferences.setOutputPremultiplication(eImagePreMultiplied);
 }
 
-mDeclarePluginFactory(ColorWheelPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(ColorWheelPluginFactory, {ofxsThreadSuiteCheck();}, {});
+template<unsigned int majorVersion>
 void
-ColorWheelPluginFactory::describe(ImageEffectDescriptor &desc)
+ColorWheelPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
 {
     desc.setLabel(kPluginName);
-    desc.setPluginDescription(kPluginDescription);
+    if (majorVersion < kPluginVersionMajor) {
+        // version 1: a one-pixel border
+        desc.setPluginDescription(kPluginDescriptionStart kPluginDescriptionBorder1 kPluginDescriptionEnd);
+        desc.setIsObsolete(true);
+    } else {
+        desc.setPluginDescription(kPluginDescriptionStart kPluginDescriptionBorder2 kPluginDescriptionEnd);
+    }
     desc.setPluginGrouping(kPluginGrouping);
     desc.addSupportedContext(eContextGenerator);
     desc.addSupportedContext(eContextGeneral);
@@ -563,8 +583,9 @@ ColorWheelPluginFactory::describe(ImageEffectDescriptor &desc)
     generatorDescribe(desc, eGeneratorOverlayDrawSuite); // V2 (DrawSuite) and V1 (OpenGL)
 }
 
+template<unsigned int majorVersion>
 void
-ColorWheelPluginFactory::describeInContext(ImageEffectDescriptor &desc,
+ColorWheelPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc,
                                            ContextEnum context)
 {
     // there has to be an input clip, even for generators
@@ -663,16 +684,20 @@ ColorWheelPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     generatorDescribeArea(page, desc);
     generatorDescribeFrameRange(page, desc, context);
     generatorDescribeEnd(page, desc);
-} // ColorWheelPluginFactory::describeInContext
+} // ColorWheelPluginFactory<majorVersion>::describeInContext
 
+template<unsigned int majorVersion>
 ImageEffect*
-ColorWheelPluginFactory::createInstance(OfxImageEffectHandle handle,
-                                        ContextEnum /*context*/)
+ColorWheelPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
+                                                      ContextEnum /*context*/)
 {
-    return new ColorWheelPlugin(handle);
+    return new ColorWheelPlugin(handle, majorVersion);
 }
 
-static ColorWheelPluginFactory p(kPluginIdentifier, kPluginVersionMajor, kPluginVersionMinor);
+static ColorWheelPluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
+// version 1: a one-pixel border
+static ColorWheelPluginFactory<1> p1(kPluginIdentifier, 0);
 mRegisterPluginFactoryInstance(p)
+mRegisterPluginFactoryInstance(p1)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

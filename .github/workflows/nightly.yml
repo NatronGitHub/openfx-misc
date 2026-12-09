@@ -274,7 +274,7 @@ jobs:
             # the plug-ins (identifier and version) of Misc, CImg and Shadertoy in a release build:
             # no plug-in is lost in the split. The sum of their minimums in smoketest.sh's BUNDLES
             # (update both when a plug-in is added or removed).
-            plugins: 244
+            plugins: 245
     steps:
       - name: Checkout branch
         uses: actions/checkout@v5

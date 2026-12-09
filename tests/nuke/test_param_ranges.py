@@ -581,14 +581,6 @@ KNOWN_RENDERS = {
         "toe that is not decoded: the maintainer's decision ("
         + _DECISION + ")",
         "mixLuminance=1 mixLuminance=11 mixLuminance=2"),
-    "net.sf.openfx.ColorWheel": (
-        "Nuke's renders fit a wheel radius half a pixel larger (half the "
-        "height minus 0.5 pixel, ours minus 1), which the extrapolated "
-        "values of a Saturation of -10 and a Value of 11 show (0.7 and "
-        "1.2 %): changing it changes the released renders (a new major "
-        "version), the maintainer's decision (" + _DECISION + ")",
-        "centerSaturation=-10 centerValue=11 edgeSaturation=-10 "
-        "edgeValue=11"),
     "net.sf.openfx.GodRays": (
         _BUMP,
         "fromColor=11 scale=-0.9 scale=-1 scale=-98.9 scale=0 scale=0.1 "
