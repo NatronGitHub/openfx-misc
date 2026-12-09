@@ -253,6 +253,9 @@ constexpr int kPluginVersionUVSquarePixels = 3;
 //              Squeeze, Twist and Scale range over 0.1..10, -180..180 and 0.1..100, as in the tests/nuke
 //              reference (a value set outside them, by a script, renders as it is, as in the reference; version
 //              4.1 keeps an unbounded Squeeze).
+//              A Lens parameter of the Nuke model, Spherical by default, before Squeeze: with Spherical,
+//              Squeeze, Twist, Scale and Asymmetric have no effect (as in the tests/nuke reference; version 4.1
+//              has no Lens, and applies them).
 #define kPluginVersionLensDistortionMajor 5 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionLensDistortionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionLensDistortionMinorV4 1 // the minor version of the obsolete versions 2, 3 and 4
@@ -491,6 +494,16 @@ enum OutputModeEnum {
 
 #define kParamCenter "center"
 #define kParamCenterLabel "Center", "Offset of the distortion center from the image center."
+
+#define kParamLens "lens"
+#define kParamLensLabel "Lens", "The type of lens (version 5 and later): with Spherical, Squeeze, Twist, Scale and Asymmetric have no effect."
+#define kParamLensOptionSpherical "Spherical", "A spherical lens: the distortion is radial (K1, K2, Center).", "spherical"
+#define kParamLensOptionAnamorphic "Anamorphic", "An anamorphic lens: Squeeze, Twist, Scale and Asymmetric apply too.", "anamorphic"
+enum LensTypeEnum
+{
+    eLensTypeSpherical = 0,
+    eLensTypeAnamorphic,
+};
 
 #define kParamSqueeze "anamorphicSqueeze"
 #define kParamSqueezeLabel "Squeeze", "Anamorphic squeeze (only for anamorphic lens). From 0.1 to 10 in version 5 and later."
@@ -2448,6 +2461,7 @@ public:
         , _k1(NULL)
         , _k2(NULL)
         , _center(NULL)
+        , _lens(nullptr)
         , _squeeze(nullptr)
         , _twist(nullptr)
         , _anamorphicScale(nullptr)
@@ -2613,6 +2627,10 @@ public:
             _squeeze = fetchDoubleParam(kParamSqueeze);
             _asymmetric = fetchDouble2DParam(kParamAsymmetric);
             assert(_k1 && _k2 && _center && _squeeze && _asymmetric);
+            if ( paramExists(kParamLens) ) {
+                _lens = fetchChoiceParam(kParamLens);
+                assert(_lens);
+            }
             if ( paramExists(kParamTwist) ) {
                 _twist = fetchDoubleParam(kParamTwist);
                 _anamorphicScale = fetchDouble2DParam(kParamAnamorphicScale);
@@ -2823,6 +2841,7 @@ private:
     DoubleParam* _k1;
     DoubleParam* _k2;
     Double2DParam* _center;
+    ChoiceParam* _lens; // version 5 and later, else nullptr
     DoubleParam* _squeeze;
     DoubleParam* _twist; // version 5 and later, else nullptr
     Double2DParam* _anamorphicScale; // version 5 and later, else nullptr
@@ -3093,6 +3112,14 @@ DistortionPlugin::getDistortionModel(const OfxRectD& format, const OfxPointD& re
             _anamorphicScale->getValueAtTime(time, params.scaleX, params.scaleY);
             params.scaleX = (std::max)(0.001, params.scaleX);
             params.scaleY = (std::max)(0.001, params.scaleY);
+        }
+        // version 5: a spherical lens has no squeeze, twist, anamorphic scale or asymmetric distortion (a value that
+        // is not an option, from a corrupt project, is Anamorphic: every param applies, as in version 4)
+        if ( _lens && (_lens->getValueAtTime(time) == (int)eLensTypeSpherical) ) {
+            params.squeeze = 1.;
+            params.ax = params.ay = 0.;
+            params.twist = 0.;
+            params.scaleX = params.scaleY = 1.;
         }
         return new DistortionModelNuke(format, par, params);
         break;
@@ -4062,11 +4089,15 @@ DistortionPlugin::isIdentity(const IsIdentityArguments &args,
         case eDistortionModelNuke: {
             double k1 = _k1->getValueAtTime(time);
             double k2 = _k2->getValueAtTime(time);
-            double ax, ay;
-            _asymmetric->getValueAtTime(time, ax, ay);
+            double ax = 0., ay = 0.;
             double scaleX = 1., scaleY = 1.;
-            if (_anamorphicScale) {
-                _anamorphicScale->getValueAtTime(time, scaleX, scaleY);
+            // version 5: a spherical lens ignores the asymmetric distortion and the anamorphic scale
+            // (getDistortionModel)
+            if ( !_lens || (_lens->getValueAtTime(time) != (int)eLensTypeSpherical) ) {
+                _asymmetric->getValueAtTime(time, ax, ay);
+                if (_anamorphicScale) {
+                    _anamorphicScale->getValueAtTime(time, scaleX, scaleY);
+                }
             }
             identity = (k1 == 0.) && (k2 == 0.) && (ax == 0.) && (ay == 0.) && (scaleX == 1.) && (scaleY == 1.);
             break;
@@ -4826,11 +4857,22 @@ DistortionPlugin::updateVisibility()
         _k1->setIsSecretAndDisabled(distortionModel != eDistortionModelNuke);
         _k2->setIsSecretAndDisabled(distortionModel != eDistortionModelNuke);
         _center->setIsSecretAndDisabled(distortionModel != eDistortionModelNuke);
+        // version 5: a spherical lens ignores the squeeze, twist, anamorphic scale and asymmetric distortion (as
+        // getDistortionModel does), which are then disabled
+        bool spherical = false;
+        if (_lens) {
+            _lens->setIsSecretAndDisabled(distortionModel != eDistortionModelNuke);
+            spherical = ( _lens->getValue() == (int)eLensTypeSpherical );
+        }
         _squeeze->setIsSecretAndDisabled(distortionModel != eDistortionModelNuke);
         _asymmetric->setIsSecretAndDisabled(distortionModel != eDistortionModelNuke);
+        _squeeze->setEnabled(distortionModel == eDistortionModelNuke && !spherical);
+        _asymmetric->setEnabled(distortionModel == eDistortionModelNuke && !spherical);
         if (_twist) {
             _twist->setIsSecretAndDisabled(distortionModel != eDistortionModelNuke);
             _anamorphicScale->setIsSecretAndDisabled(distortionModel != eDistortionModelNuke);
+            _twist->setEnabled(distortionModel == eDistortionModelNuke && !spherical);
+            _anamorphicScale->setEnabled(distortionModel == eDistortionModelNuke && !spherical);
         }
 
         _pfFile->setIsSecretAndDisabled(distortionModel != eDistortionModelPFBarrel);
@@ -4929,7 +4971,7 @@ DistortionPlugin::changedParam(const InstanceChangedArgs &args,
         clearPersistentMessage(); // the "Unknown filter" error of the render
     }
     if (_plugin == eDistortionPluginLensDistortion) {
-        if ( (paramName == kParamDistortionModel) && (args.reason == eChangeUserEdit) ) {
+        if ( ( (paramName == kParamDistortionModel) || (paramName == kParamLens) ) && (args.reason == eChangeUserEdit) ) {
             updateVisibility();
         } else if ( (paramName == kParamPFFileReload) ||
             ( (paramName == kParamPFFile) && (args.reason == eChangeUserEdit) ) ) {
@@ -5420,7 +5462,19 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
                 page->addChild(*param);
             }
         }
-        // Nuke (Squeeze, Twist and Scale first, then K1, K2 and Center, as the tests/nuke reference)
+        // Nuke (Lens, Squeeze, Twist and Scale first, then K1, K2 and Center, as the tests/nuke reference)
+        if (majorVersion >= kPluginVersionLensDistortion5) {
+            ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamLens);
+            param->setLabelAndHint(kParamLensLabel);
+            assert(param->getNOptions() == eLensTypeSpherical);
+            param->appendOption(kParamLensOptionSpherical);
+            assert(param->getNOptions() == eLensTypeAnamorphic);
+            param->appendOption(kParamLensOptionAnamorphic);
+            param->setDefault( (int)eLensTypeSpherical );
+            if (page) {
+                page->addChild(*param);
+            }
+        }
         {
             DoubleParamDescriptor *param = desc.defineDoubleParam(kParamSqueeze);
             param->setLabelAndHint(kParamSqueezeLabel);
