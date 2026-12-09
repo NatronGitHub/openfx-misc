@@ -91,6 +91,35 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamChannelVLabel "V Channel"
 #define kParamChannelVHint "The channel of the UV input that holds the vertical move, in pixels."
 
+#define kParamPresets "mvPresets"
+#define kParamPresetsLabel "MV Presets"
+#define kParamPresetsHint "Set Blur UV, the UV Offset, Soft Lines, Normalize and Blur Inside to the conventions of " \
+    "the vectors of a renderer, when a preset is picked; they can be changed afterwards. The UV Offset is set as a " \
+    "whole while its two values are equal (as on a new node), and only its second value otherwise. A new node " \
+    "shows the first preset but keeps the defaults of the params: to apply the preset shown, pick another one " \
+    "first (some hosts only report a change)."
+#define kParamPresetsOptionScanline "Scanline Renderer", "Blur UV None, UV Offset 0, Soft Lines on, Normalize off.", "scanline"
+#define kParamPresetsOptionPRMan "PRMan", "Blur UV Uniform, UV Offset 0, Soft Lines on, Normalize on.", "prman"
+#define kParamPresetsOptionVRayClamped "V-Ray Velocity Clamped", "Blur UV Uniform, UV Offset -0.5, Soft Lines on, " \
+    "Normalize on.", "vrayvelocityclamped"
+#define kParamPresetsOptionVRay "V-Ray Velocity", "Blur UV None, UV Offset -0.5, Soft Lines on, Normalize off.", "vrayvelocity"
+#define kParamPresetsOptionArnold "Arnold", "Blur UV Uniform, UV Offset 0, Soft Lines off, Normalize off.", "arnold"
+#define kParamPresetsOptionModo "Modo", "Blur UV None, UV Offset 0, Soft Lines on, Normalize off.", "modo"
+#define kParamPresetsOptionModoRemap "Modo Remap", "Blur UV Uniform, UV Offset -0.5, Soft Lines on, Normalize off.", \
+    "modoremap"
+#define kParamPresetsOptionMentalRay "MentalRay", "Blur UV None, UV Offset 0, Soft Lines on, Normalize off.", "mentalray"
+enum PresetsEnum
+{
+    ePresetsScanline = 0,
+    ePresetsPRMan,
+    ePresetsVRayClamped,
+    ePresetsVRay,
+    ePresetsArnold,
+    ePresetsModo,
+    ePresetsModoRemap,
+    ePresetsMentalRay,
+};
+
 #define kParamOutput "output"
 #define kParamOutputLabel "Output"
 #define kParamOutputHint "What the output shows."
@@ -268,6 +297,28 @@ constexpr double kEdgeCut = 1.5;
 
 // a gaussian tap that weighs less than this (once the weights sum to 1) is left out
 constexpr double kMinGaussianWeight = 1e-7;
+
+// what each preset (PresetsEnum) sets: Blur UV, the UV Offset (both while they are equal, else the second), Soft
+// Lines and Normalize (and Blur Inside on)
+struct PresetValues
+{
+    BlurUVEnum blurUV;
+    double offsetV;
+    bool softLines;
+    bool normalize;
+};
+static const PresetValues kPresetValues[] = {
+    {eBlurUVNone, 0., true, false}, // Scanline Renderer
+    {eBlurUVUniform, 0., true, true}, // PRMan
+    {eBlurUVUniform, -0.5, true, true}, // V-Ray Velocity Clamped
+    {eBlurUVNone, -0.5, true, false}, // V-Ray Velocity
+    {eBlurUVUniform, 0., false, false}, // Arnold
+    {eBlurUVNone, 0., true, false}, // Modo
+    {eBlurUVUniform, -0.5, true, false}, // Modo Remap
+    {eBlurUVNone, 0., true, false}, // MentalRay
+};
+constexpr int kNPresets = (int)( sizeof(kPresetValues) / sizeof(kPresetValues[0]) );
+static_assert(kNPresets == (int)ePresetsMentalRay + 1, "one PresetValues per preset");
 
 // a double clamped to the range of floats
 static double
@@ -1257,6 +1308,9 @@ public:
             fetchDynamicMultiplaneChoiceParameter(kParamAlpha, args);
             onAllParametersFetched();
         }
+        _presets = fetchChoiceParam(kParamPresets);
+        _blurInside = fetchBooleanParam(kParamBlurInside);
+        assert(_presets && _blurInside);
         _output = fetchChoiceParam(kParamOutput);
         _blurUV = fetchChoiceParam(kParamBlurUV);
         _invertUV = fetchBooleanParam(kParamInvertUV);
@@ -1330,6 +1384,8 @@ private:
     ChoiceParam *_channelU;
     ChoiceParam *_channelV;
     ChoiceParam *_alpha;
+    ChoiceParam *_presets;
+    BooleanParam *_blurInside;
     ChoiceParam *_output;
     ChoiceParam *_blurUV;
     BooleanParam *_invertUV;
@@ -1894,6 +1950,20 @@ VectorBlurPlugin::changedParam(const InstanceChangedArgs &args,
     if ( (paramName == kParamMethod) || (paramName == kParamBlurType) ) {
         updateEnabled();
     }
+    if ( (paramName == kParamPresets) && (args.reason == eChangeUserEdit) ) {
+        const int i = _presets->getValueAtTime(args.time);
+        if ( (0 <= i) && (i < kNPresets) ) {
+            const PresetValues& p = kPresetValues[i];
+            const OfxPointD offset = _constant->getValueAtTime(args.time);
+            EditBlock eb(*this, kParamPresets, EditBlock::eBeginNow, EditBlock::eHostErrorsIgnore);
+            _blurUV->setValue( (int)p.blurUV );
+            // both offsets while they are equal (as on a new node), else only the second
+            _constant->setValue( (offset.x == offset.y) ? p.offsetV : offset.x, p.offsetV );
+            _softLines->setValue(p.softLines);
+            _normalize->setValue(p.normalize);
+            _blurInside->setValue(true);
+        }
+    }
     if (gIsMultiPlaneV2) {
         MultiPlaneEffect::changedParam(args, paramName);
     }
@@ -2059,8 +2129,33 @@ VectorBlurPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 #endif
         }
     }
-    // (the renderer presets, a choice that sets the params below to a renderer's conventions, go here once their
-    // values are known)
+    {
+        ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamPresets);
+        param->setLabel(kParamPresetsLabel);
+        param->setHint(kParamPresetsHint);
+        assert(param->getNOptions() == (int)ePresetsScanline);
+        param->appendOption(kParamPresetsOptionScanline);
+        assert(param->getNOptions() == (int)ePresetsPRMan);
+        param->appendOption(kParamPresetsOptionPRMan);
+        assert(param->getNOptions() == (int)ePresetsVRayClamped);
+        param->appendOption(kParamPresetsOptionVRayClamped);
+        assert(param->getNOptions() == (int)ePresetsVRay);
+        param->appendOption(kParamPresetsOptionVRay);
+        assert(param->getNOptions() == (int)ePresetsArnold);
+        param->appendOption(kParamPresetsOptionArnold);
+        assert(param->getNOptions() == (int)ePresetsModo);
+        param->appendOption(kParamPresetsOptionModo);
+        assert(param->getNOptions() == (int)ePresetsModoRemap);
+        param->appendOption(kParamPresetsOptionModoRemap);
+        assert(param->getNOptions() == (int)ePresetsMentalRay);
+        param->appendOption(kParamPresetsOptionMentalRay);
+        param->setDefault( (int)ePresetsScanline );
+        param->setAnimates(false);
+        param->setEvaluateOnChange(false);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
     {
         ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamOutput);
         param->setLabel(kParamOutputLabel);

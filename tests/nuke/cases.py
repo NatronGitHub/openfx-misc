@@ -4665,6 +4665,44 @@ CASES += [
                 clips={"Source": "uvblock", "UV": "uvblock"},
                 nuke_post=_vb_forward("uvblock"))),
 ]
+# VectorBlur2's mv_presets, as the reference's panel applies them (a new
+# node shows the first preset but keeps the defaults): each sets blur_uv,
+# uv_offset (both values while they are equal, as on a new node, else the
+# second), soft_lines and normalize, and turns blur_inside on. The
+# plug-in's MV Presets sets the same params when it is changed.
+_VB_PRESETS = [
+    # (option, blur_uv, v offset, soft_lines, normalize)
+    ("Scanline Renderer", "none", 0., True, False),
+    ("PRMan", "uniform", 0., True, True),
+    ("V-Ray Velocity Clamped", "uniform", -.5, True, True),
+    ("V-Ray Velocity", "none", -.5, True, False),
+    ("Arnold", "uniform", 0., False, False),
+    ("Modo", "none", 0., True, False),
+    ("Modo Remap", "uniform", -.5, True, False),
+    ("MentalRay", "none", 0., True, False),
+]
+CASES += [
+    case("VectorBlur2 mv_presets %s, vb_rand" % _option,
+         ("VectorBlur2", {"scale": 1, "blur_uv": _blur_uv,
+                          "uv_offset": _v, "soft_lines": _soft,
+                          "normalize": _normalize, "blur_inside": True}),
+         (VECTORBLUR, {"mvPresets": _option, "motionAmount": [1, 1]}),
+         nuke_post=_vb_forward("vb_rand"),
+         **dict(_VB_RAND_INSIDE, tolerance=2e-4))
+    for _option, _blur_uv, _v, _soft, _normalize in _VB_PRESETS
+] + [
+    # from unequal offsets: the first one is kept
+    case("VectorBlur2 mv_presets %s, uv_offset 0.3 -0.2, vb_rand" % _option,
+         ("VectorBlur2", {"scale": 1, "blur_uv": _blur_uv,
+                          "uv_offset": [.3, _v], "soft_lines": _soft,
+                          "normalize": _normalize, "blur_inside": True}),
+         (VECTORBLUR, {"uvOffset": [.3, -.2], "mvPresets": _option,
+                       "motionAmount": [1, 1]}),
+         nuke_post=_vb_forward("vb_rand"),
+         **dict(_VB_RAND_INSIDE, tolerance=2e-4))
+    for _option, _blur_uv, _v, _soft, _normalize in _VB_PRESETS
+    if _option in ("V-Ray Velocity", "Arnold")
+]
 
 CASES += _vb_legacy([
     # the defaults, with no vectors: the Source
