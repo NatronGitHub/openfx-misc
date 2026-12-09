@@ -2,13 +2,13 @@
 
 This document describes the ZDefocusCImg plug-in (`CImg/ZDefocus/CImgZDefocus.cpp`, identifier
 `net.sf.cimg.CImgZDefocus`, version 1.0): its thin-lens model, its algorithm, the artifacts of
-slice-based depth of field and how the plug-in handles them, a review of the literature and of
-the open-source implementations, the improvements made before its release, how its
-parameters map onto those of Foundry's documented ZDefocus, and a survey of faster methods. The plug-in comes from issue
+slice-based depth of field and how the plug-in handles them, a review of the literature and of the
+open-source implementations, the improvements made before its release, how its parameters map onto
+those of the reference node, and a survey of faster methods. The plug-in comes from issue
 [#32](https://github.com/NatronGitHub/openfx-misc/issues/32); the fixes and features of
-[#266](https://github.com/NatronGitHub/openfx-misc/issues/266) (the blur formula, depth types,
-soft slices (later replaced by the kernel levels, 6.2), background fill, blur inside, Gaussian size, radii and defaults) were made before
-its first release.
+[#266](https://github.com/NatronGitHub/openfx-misc/issues/266) (the blur formula, depth types, soft
+slices (later replaced by the kernel levels, 6.2), background fill, blur inside, Gaussian size, radii
+and defaults) were made before its first release.
 
 **TL;DR**
 
@@ -78,8 +78,8 @@ Two practical consequences:
 - For a fixed lens and aperture, c_inf depends on the focus distance (it is roughly proportional
   to 1/z_f). Animating Focus with a constant Size is therefore *not* a focus pull with a fixed
   aperture: the blur at infinity stays constant while it should grow when focusing nearer. The
-  parametrization by "blur at infinity" is the one of Foundry's ZDefocus [87, 2026] ("size: Sets the
-  size of the blur at infinite depth"); the physical one,
+  parametrization by "blur at infinity" makes Size the blur of the objects at infinite depth; the
+  physical one,
   blur = K*|1/z - 1/z_f| with K = A*f in pixel-depth units, or K*|d - d_f| for disparity, is the
   Disparity with Offset type (1.3).
 - Only the ratio z_f/z matters, so the depth map can be in any unit, as long as Focus and Depth of
@@ -126,18 +126,17 @@ are nearer for Disparity with Offset and farther for Direct. A NaN value is in f
 
 ### 1.4 Depth of focus
 
-`Depth of Focus` is a depth slice around the focus that is entirely in focus (the definition of
-Foundry's documentation [87, 2026]: "Sets a depth slice around the focus plane that is entirely in
-focus"). For Depth and Disparity (and the negated types), it is in units of the normalized
-defocus: the blur radius is Size*max(0, |s| - dof/2) (1.3), i.e. the in-focus range is
-[w_f*(1 - dof/2), w_f*(1 + dof/2)] in inverse depth w (with dof >= 2, everything behind the
-focus is in focus). For Disparity with Offset and Direct, it is in the units of the input:
-[focus - dof/2, focus + dof/2]. Inside, the blur is 0; outside, the blur grows linearly with the
-distance to the range, so it is continuous at the limits of the depth of focus. A Depth of
-Focus never adds blur, and the blur stays monotonic in depth (without Blur Inside).
+`Depth of Focus` is a depth slice around the focus that is entirely in focus. For Depth and
+Disparity (and the negated types), it is in units of the normalized defocus: the blur radius is
+Size*max(0, |s| - dof/2) (1.3), i.e. the in-focus range is [w_f*(1 - dof/2), w_f*(1 + dof/2)] in
+inverse depth w (with dof >= 2, everything behind the focus is in focus). For Disparity with Offset
+and Direct, it is in the units of the input: [focus - dof/2, focus + dof/2]. Inside, the blur is 0;
+outside, the blur grows linearly with the distance to the range, so it is continuous at the limits
+of the depth of focus. A Depth of Focus never adds blur, and the blur stays monotonic in depth
+(without Blur Inside).
 
-With **Blur Inside** (on by default; "When enabled, a small amount of blur is applied to the
-in-focus region" [87, 2026]), the pixels with no blur (in the depth of focus, or exactly at the focus)
+With **Blur Inside** (on by default: a small amount of blur is applied to the in-focus region),
+the pixels with no blur (in the depth of focus, or exactly at the focus)
 get a fixed 3x3 separable kernel [a, b, a] = [0.126653, 0.746694, 0.126653], which matches the
 reference's renders of an in-focus impulse: a variance of 2a = 0.2533, i.e. a standard deviation
 of about 0.5 pixel, the smallest blur that softens one-pixel edges. By
@@ -157,8 +156,7 @@ acceptable CoC, c_max = Size*dof (a diameter).
 2. **Pixel aspect ratio.** Blur sizes are in canonical coordinates: in pixels along y, and
    divided by the pixel aspect ratio along x (`pixelRadius()`), so on non-square-pixel footage
    the bokeh is circular on display (an ellipse in pixels). There is no aspect ratio parameter
-   for an elliptic bokeh on display (Foundry's ZDefocus has one [87, 2026]); a Custom aperture
-   can be elliptic.
+   for an elliptic bokeh on display; a Custom aperture can be elliptic.
 3. **Focus point.** The focus is a single depth sample (`getFocusValue()`), read at the render
    scale: on a depth edge or a noisy depth map it is unstable, and a proxy render may read a
    different (downscaled) value than the full-resolution render.
@@ -330,8 +328,7 @@ Just outside the silhouette the coverage is 1 and the pixel is a*F + (1 - a)*B. 
 both sides of the silhouette, the output jumps from F to (F + B)/2: the blurred foreground has a
 hard inner edge, and its blur only spreads outwards. The effect is weaker when the background is
 also blurred (its hole is partly filled by its own blur). This is the "partial occlusion"
-problem [13, 2003], [15, 2005], [26, 2009], [31, 2012], [69, 2022]; the "fill foreground" option of Foundry's ZDefocus
-targets it [87, 2026].
+problem [13, 2003], [15, 2005], [26, 2009], [31, 2012], [69, 2022].
 
 *Handled* by Fill Background (on by default, 6.3): before slice k > 0 is merged, the part of the
 result that it covers but that is not covered yet gets an estimate of the hidden background: the
@@ -397,22 +394,22 @@ foreground and background colors but belong to only one slice, so a fringe of fo
 gets the background blur, or the opposite. Estimated depth maps (stereo, monocular) are usually
 misaligned with the color edges by a few pixels, and often blurry.
 
-*Affected*, as all single-layer methods. Foundry's ZDefocus documentation recommends a non-antialiased depth map
-[87, 2026]. Mobile portrait-mode pipelines refine the depth with edge-aware filtering and
-matting before rendering [51, 2015], [54, 2018].
+*Affected*, as all single-layer methods. A depth map that is not antialiased limits it: each edge
+pixel then has the depth of one side, not a depth in between. Mobile portrait-mode pipelines refine
+the depth with edge-aware filtering and matting before rendering [51, 2015], [54, 2018].
 
 ### 3.7 Highlights and bokeh
 
 Bright bokeh discs only appear if the input is scene-linear and not clipped (the plug-in works in
-float, so HDR input works). There is no bloom or gamma option for display-referred input, as
-Foundry's ZDefocus has [87, 2026]. With the Gaussian aperture there are no bokeh shapes at all.
+float, so HDR input works). There is no bloom or gamma option for display-referred input. With the
+Gaussian aperture there are no bokeh shapes at all.
 
 ### 3.8 Other limitations
 
 - The kernel is the same over the whole slice: no cat's-eye or vignetting, no lens aberrations
   [33, 2013].
 - The focus is a single pixel sample (1.5, item 3).
-- No mask input, no mix, no "focal plane setup" view (Foundry's ZDefocus has these [87, 2026]).
+- No mask input, no mix, no view of the focal plane setup.
 - Pixels outside the Depth RoD have the value 0 (1.3): with a depth or disparity map smaller than
   the Source, the pixels outside it get the blur at infinity.
 
@@ -612,19 +609,18 @@ Slices parameter is gone.
 
 ### 6.3 Hole filling of the background before each nearer slice
 
-Before slice k > 0 is composited over the accumulated result, the parts of the result that slice
-k covers and that are not fully covered yet are filled with an estimate of the hidden background
-(3.2). The estimate is a normalized convolution, with slice k's kernel, of the source pixels
-behind slice k that are not blurrier than it. These pixels are blurred in the same pass as the
-slice (C + 1 more channels), so there is no extra blur call. The estimate only reads source
-pixels within the slice's kernel, so the render window padding does not change, and a tile is
-the same as the full render (up to FFT rounding with large custom kernels). The blurred
-foreground is then composited over a plausible background, which removes the hard inner edge of
-3.2 and lets the foreground become transparent near its edges. This is what layered methods with
-"hidden surface" approximations do [24, 2008], [26, 2009], [21, 2007], [31, 2012], and what the "fill foreground" option
-of Foundry's ZDefocus documents: "When enabled, Nuke attempts to compensate for missing
-information by filling regions in the foreground which are revealed when the foreground goes
-out of focus" [87, 2026]. Like that option, Fill Background can be switched off, since the filled background can show false detail.
+Before slice k > 0 is composited over the accumulated result, the parts of the result that slice k
+covers and that are not fully covered yet are filled with an estimate of the hidden background
+(3.2). The estimate is a normalized convolution, with slice k's kernel, of the source pixels behind
+slice k that are not blurrier than it. These pixels are blurred in the same pass as the slice (C + 1
+more channels), so there is no extra blur call. The estimate only reads source pixels within the
+slice's kernel, so the render window padding does not change, and a tile is the same as the full
+render (up to FFT rounding with large custom kernels). The blurred foreground is then composited
+over a plausible background, which removes the hard inner edge of 3.2 and lets the foreground become
+transparent near its edges. This is what layered methods with "hidden surface" approximations do
+[24, 2008], [26, 2009], [21, 2007], [31, 2012], and what an option that fills the regions revealed
+when the foreground goes out of focus does. Fill Background can be switched off, since the filled
+background can show false detail.
 
 An alternative is a normalized convolution (or a pull-push pyramid [44, 1996], [21, 2007]) of the
 accumulated (color, coverage) result instead of the source: the fill would have the blur of the
@@ -658,38 +654,37 @@ the radius, not with the kernel area. Large kernels use the FFT of the same 2D k
   unit. Exact for stereo disparity with any convergence offset and for affine-invariant inverse
   depth from monocular estimators [84, 2022], [85, 2024], and continuous at d_f = 0.
 
-## 7. Mapping onto Foundry's ZDefocus
+## 7. Mapping onto the reference node
 
-ZDefocusCImg's parameters follow the definitions of Foundry's ZDefocus documentation [87, 2026]
-(https://learn.foundry.com/nuke/content/reference_guide/filter_nodes/zdefocus.html); the
-quotes below are from that page. The algorithm itself is not documented beyond the controls.
+ZDefocusCImg's parameters map onto the controls of the same-named reference node as below (the
+first column has the names of its controls, the second what they do).
 
 ### 7.1 Math (depth interpretation)
 
-| math (documented) | Meaning (quoted) | ZDefocusCImg |
+| math | Meaning | ZDefocusCImg |
 |---|---|---|
-| direct | "The Z value in the depth channel directly controls blur." | Depth Type = Direct; subtracting the focus (radius Size*\|v - focus\|) is our extension: with a focus of 0, the size is multiplied by the depth value |
-| depth | "The Z value in the depth channel is the distance between the camera and whatever is in the image at that pixel." | Depth Type = Depth |
-| far = 0 | "The Z value in the depth channel is equal to 1/distance." | Depth Type = Disparity |
-| far = 1 | "Near plane = 0, far plane = 1." | missing (#266) |
-| -direct | "As with the direct mode, the Z value in the depth channel directly controls blur." | Depth Type = Disparity with Offset (larger values in front) |
-| -depth | "The Z value in the depth channel is -distance in front of the camera." | Depth Type = Negated Depth |
-| far = -0 | "The Z value in the depth channel is equal to -1/distance." | Depth Type = Negated Disparity |
-| far = -1 | "Near plane = 0, far plane = -1." | missing (#266) |
+| direct | The depth value directly controls the blur. | Depth Type = Direct; subtracting the focus (radius Size*\|v - focus\|) is our extension: with a focus of 0, the size is multiplied by the depth value |
+| depth | The depth value is the distance from the camera to the object at that pixel. | Depth Type = Depth |
+| far = 0 | The depth value is 1/distance. | Depth Type = Disparity |
+| far = 1 | The depth value is 0 at the near plane and 1 at the far plane. | missing (#266) |
+| -direct | As direct, the depth value directly controls the blur. | Depth Type = Disparity with Offset (larger values in front) |
+| -depth | The depth value is -distance in front of the camera. | Depth Type = Negated Depth |
+| far = -0 | The depth value is -1/distance. | Depth Type = Negated Disparity |
+| far = -1 | The depth value is 0 at the near plane and -1 at the far plane. | missing (#266) |
 
 ### 7.2 Controls
 
-| Control (documented) | Definition (quoted) | ZDefocusCImg |
+| Control | What it does | ZDefocusCImg |
 |---|---|---|
-| size | "Sets the size of the blur at infinite depth. Blur nearer the camera than the focus plane may be larger." | Size, a blur radius (the kernel diameter is 2*Size) |
-| maximum | "The filter size is clipped at this maximum value." | Maximum Size, a radius |
-| focus plane (C) | "Sets the Z depth of areas in the image that are entirely in focus." | Focus |
-| focal point | "Controls the position of the focal point widget in the Viewer." | Focus Point, used if Use Focus Point is on |
-| depth of field | "Sets a depth slice around the focus plane that is entirely in focus." | Depth of Focus (1.4) |
-| blur inside | "When enabled, a small amount of blur is applied to the in-focus region." | Blur Inside (1.4) |
-| filter type, filter shape | filter type "disc", "bladed" or "image"; filter shape "Dissolves the filter shape between Gaussian at 0 and disc at 1." | Aperture: Gaussian (filter shape 0), Disc (filter shape 1), Custom (image) |
-| fill foreground | "When enabled, Nuke attempts to compensate for missing information by filling regions in the foreground which are revealed when the foreground goes out of focus." | Fill Background (3.2, 6.3) |
-| depth layers, automatic layer spacing, layer curve | "The number of depth layers to use for the blur."; "ZDefocus automatically works out how many depth layers to use, based on the maximum blur size"; "The curve to apply to the layer spacing." | no control: one slice per kernel level (6.2), set by Maximum Size, which is the reference's automatic layer spacing (its default); with the automatic spacing off, its depth layers set the number of levels (2.1), which we cannot do |
+| size | The blur at infinite depth; nearer than the focus plane, the blur can be larger. | Size, a blur radius (the kernel diameter is 2*Size) |
+| maximum | The blur size is clipped at this value. | Maximum Size, a radius |
+| focus plane (C) | The depth that is entirely in focus. | Focus |
+| focal point | The position of the focal point in the image. | Focus Point, used if Use Focus Point is on |
+| depth of field | A depth slice around the focus plane that is entirely in focus. | Depth of Focus (1.4) |
+| blur inside | A small blur of the in-focus region. | Blur Inside (1.4) |
+| filter type, filter shape | filter type: disc, bladed or image; filter shape: from a Gaussian at 0 to a disc at 1 | Aperture: Gaussian (filter shape 0), Disc (filter shape 1), Custom (image) |
+| fill foreground | Fills the regions that a foreground reveals when it goes out of focus. | Fill Background (3.2, 6.3) |
+| depth layers, automatic layer spacing, layer curve | The number of depth layers; or a number of layers worked out from the maximum blur size; a curve applied to the layer spacing. | no control: one slice per kernel level (6.2), set by Maximum Size, which is the reference's automatic layer spacing (its default); with the automatic spacing off, its depth layers set the number of levels (2.1), which we cannot do |
 
 ### 7.3 Defaults
 
@@ -719,7 +714,7 @@ The ZDefocusCImg defaults (2.1 says how they compare with the reference node's r
 - **gamma correction and bloom** for display-referred input.
 - **mask**, **mix**, **GPU**.
 
-What we have that the documentation does not describe: the coverage normalization that avoids
+What we have that the reference node's controls do not offer: the coverage normalization that avoids
 dark halos behind in-focus foregrounds, a large-kernel FFT path, and a disparity mode for maps
 with an unknown offset.
 
@@ -801,8 +796,8 @@ read in the source (paywalled, or not stated there).
 ### 8.3 Summed-area tables and constant-time spreading
 
 - **Methods:**
-  - Crow (1984) [88] introduced summed-area tables.
-  - Hensley et al. (2005) [89] build them on the GPU.
+  - Crow (1984) [87] introduced summed-area tables.
+  - Hensley et al. (2005) [88] build them on the GPU.
   - Kosloff, Tao and Barsky (2009) [27] spread rectangles in constant time per pixel on
     layered scenes, with partial occlusion between layers.
 - **Quality:** layered like ours, so partial occlusion and no banding are the same. The basic
@@ -829,7 +824,7 @@ layers:
   46 ms is depth peeling (Table 1). The blur is Gaussian.
 - Selgrad et al. (2015) [38] and Franke et al. (2018) [43]: partially verified, no
   timing could be read.
-- Jeong et al. (2022) [90]: 22 to 27 ms per frame at 1920x1080 on an RTX 2080 Ti, with
+- Jeong et al. (2022) [89]: 22 to 27 ms per frame at 1920x1080 on an RTX 2080 Ti, with
   lens aberrations and highlights. Each highlight is rasterized from the scene, with multi-layer
   pinhole images for the rest. Partially verified: read in the authors' preprint, not in the
   published version.
@@ -1002,7 +997,6 @@ fallback. This keeps our model, so quality is the same, and our tests remain the
 84. R. Ranftl, K. Lasinger, D. Hafner, K. Schindler, V. Koltun. Towards robust monocular depth estimation: mixing datasets for zero-shot cross-dataset transfer. IEEE TPAMI 44(3):1623-1637, 2022. https://doi.org/10.1109/TPAMI.2020.3019967, arXiv:1907.01341
 85. L. Yang, B. Kang, Z. Huang, X. Xu, J. Feng, H. Zhao. Depth Anything: unleashing the power of large-scale unlabeled data. Proc. IEEE/CVF CVPR 2024, pp. 10371-10381. https://doi.org/10.1109/CVPR52733.2024.00987, arXiv:2401.10891
 86. L. Yang, B. Kang, Z. Huang, Z. Zhao, X. Xu, J. Feng, H. Zhao. Depth Anything V2. NeurIPS 2024 (Advances in Neural Information Processing Systems 37), pp. 21875-21911. arXiv:2406.09414. https://arxiv.org/abs/2406.09414
-87. Foundry. ZDefocus. Nuke Reference Guide, Filter nodes, 2026 (undated online page, so the year is that of access). https://learn.foundry.com/nuke/content/reference_guide/filter_nodes/zdefocus.html (fetched 2026-11-23)
-88. F. C. Crow. Summed-area tables for texture mapping. SIGGRAPH '84, Computer Graphics 18(3):207-212, 1984. https://doi.org/10.1145/964965.808600
-89. J. Hensley, T. Scheuermann, G. Coombe, M. Singh, A. Lastra. Fast summed-area table generation and its applications. Computer Graphics Forum 24(3):547-555, 2005 (Eurographics 2005). https://doi.org/10.1111/j.1467-8659.2005.00880.x (partially verified: the record is confirmed, the full text could not be read)
-90. Y. Jeong, S. Y. Baek, Y. Seok, G. B. Lee, S. Lee. Real-time dynamic bokeh rendering with efficient look-up table sampling. IEEE Transactions on Visualization and Computer Graphics 28(2):1373-1384, 2022. https://doi.org/10.1109/TVCG.2020.3014474
+87. F. C. Crow. Summed-area tables for texture mapping. SIGGRAPH '84, Computer Graphics 18(3):207-212, 1984. https://doi.org/10.1145/964965.808600
+88. J. Hensley, T. Scheuermann, G. Coombe, M. Singh, A. Lastra. Fast summed-area table generation and its applications. Computer Graphics Forum 24(3):547-555, 2005 (Eurographics 2005). https://doi.org/10.1111/j.1467-8659.2005.00880.x (partially verified: the record is confirmed, the full text could not be read)
+89. Y. Jeong, S. Y. Baek, Y. Seok, G. B. Lee, S. Lee. Real-time dynamic bokeh rendering with efficient look-up table sampling. IEEE Transactions on Visualization and Computer Graphics 28(2):1373-1384, 2022. https://doi.org/10.1109/TVCG.2020.3014474
