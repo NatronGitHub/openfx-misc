@@ -2409,18 +2409,47 @@ tests=(
     "Retime default After Hold|net.sf.openfx.Retime|general|float|identity+tol=0.005+mean=24.949,0,0,1||--frames 30"
     "Retime v1 default After Original|net.sf.openfx.Retime|general|float|identity+tol=0.1+mean=30,0,0,1||-m 1 --frames 30"
     # GodRays with gamma 0 computed pow(x, 1/0) of x = 1 up to rounding: the colors were 1 (or
-    # infinite); they are now interpolated geometrically from fromColor to toColor
-    "GodRays gamma 0|net.sf.openfx.GodRays|filter|float|mean=0.209,0.264,0.310,0.351||-i Source=checker:16 scale=0.7,0.7 fromColor=1,1,1,1 toColor=0.2,0.3,0.4,0.5 gamma=0,0,0,0"
+    # infinite). Version 1 interpolates them geometrically from fromColor to toColor (its Gamma is a power
+    # mean of the two colors, the geometric mean at 0); in version 2, every color is 1, whatever fromColor
+    # and toColor, as in the tests/nuke reference (the rays of the checker average to its mean)
+    "GodRays v1 gamma 0|net.sf.openfx.GodRays|filter|float|mean=0.209,0.264,0.310,0.351||-m 1 -i Source=checker:16 scale=0.7,0.7 fromColor=1,1,1,1 toColor=0.2,0.3,0.4,0.5 gamma=0,0,0,0"
+    "GodRays gamma 0|net.sf.openfx.GodRays|filter|float|mean=0.5,0.5,0.5,0.5||-i Source=checker:16 scale=0.7,0.7 fromColor=1,1,1,1 toColor=0.2,0.3,0.4,0.5 gamma=0,0,0,0 black_outside=0"
+    # version 1 keeps the colors of Natron 2.5 with a Gamma other than 1 (the power mean of fromColor and
+    # toColor): the same render as before
+    "GodRays v1 gamma 2|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.3005,0.3282,0.3538,0.3786||-m 1 -i Source=checker:16 scale=0.7,0.7 fromColor=1,1,1,1 toColor=0.2,0.3,0.4,0.5 gamma=2,2,2,2"
+    # version 2 with Black Outside off: the edge pixels of the source repeat beyond it, under the window
+    # across the left edge of the source
+    "GodRays black outside off|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.2705,0.2705,0.2705,0.2705||-i Source=checker:32 center=360,288 scale=0.5,0.5 black_outside=0 --window -32,200,32,264"
+    "GodRays black outside on|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.0213,0.0213,0.0213,0.0213||-i Source=checker:32 center=360,288 scale=0.5,0.5 black_outside=1 --window -32,200,32,264"
+    # GodRays 1 colors with a power that overflows (From Color 11, Gamma 300: 11^300 is beyond DBL_MAX) rendered
+    # inf; they are the same power mean, computed relative to the larger color
+    "GodRays v1 gamma 300|net.sf.openfx.GodRays|filter|float|range=1,11+mean=10.94,10.94,10.94,10.94||-m 1 -i Source=solid:1,1,1,1 scale=0.7,0.7 fromColor=11,11,11,11 toColor=1,1,1,1 gamma=300,300,300,300 --frames 0"
+    # ... and with powers that underflow (From 0.5, To 0.1, Gamma 2000: both powers are 0): 2.5.0 rendered them
+    # black; the power mean is 0.5 alpha^(1/2000), at least 0.4989 (alpha at least about 0.013)
+    "GodRays v1 gamma 2000 underflow|net.sf.openfx.GodRays|filter|float|range=0.498,0.5||-m 1 -i Source=solid:1,1,1,1 scale=0.7,0.7 fromColor=0.5,0.5,0.5,0.5 toColor=0.1,0.1,0.1,0.1 gamma=2000,2000,2000,2000 --frames 0"
+    # GodRays 2 Box where a pass scales down (Scale 0.25 on a one-pixel checker, Steps 1: the mean of the
+    # source and of a copy): the footprint average, 0.5 in the copy, so 0.25 to 0.75; Impulse, the nearest pixel
+    # (as Box was), gives 0 to 0.5 there
+    "GodRays box scale 0.25 checker|net.sf.openfx.GodRays|filter|float|range=0.24,0.76+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 center=360,288 scale=0.25,0.25 steps=1 filter=1 --frames 0 --window 300,250,340,290"
+    "GodRays impulse scale 0.25 checker|net.sf.openfx.GodRays|filter|float|range=0,0.5+mean=0.25,0.25,0.25,0.25||-i Source=checker:1 center=360,288 scale=0.25,0.25 steps=1 filter=0 --frames 0 --window 300,250,340,290"
+    # GodRays 2 with a negative Scale flips the rays through the light (the scale goes linearly from 1 through 0
+    # to -1, as in version 1): not an identity (its absolute value, 1, would be)
+    "GodRays scale -1 flips|net.sf.openfx.GodRays|filter|float|notidentity+nonconst+mean=0.1142,0.1142,0.1142,0.1142||-i Source=ramp center=200,150 scale=-1,-1 --frames 0"
+    # ... with version 2's colors (godRaysColor, on that direct path too): on a solid 0.5 with the edges repeated,
+    # 0.5 times the mean of c^(k/32), k < 32 (0.2548, 0.2962, 0.3321, 0.3646 for c = 0.2 ... 0.5, as "GodRays
+    # channels RGB"); Gamma 2 leaves them unchanged, where version 1's power mean differs
+    "GodRays scale -1 colors|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.2548,0.2962,0.3321,0.3646||-i Source=solid:0.5,0.5,0.5,0.5 scale=-1,-1 toColor=0.2,0.3,0.4,0.5 gamma=2,2,2,2 black_outside=0 --frames 0"
     # GodRays with scale 0 clamped it to 1e-4 and interpolated it geometrically (scales down to 1.3e-4,
     # each supersampled over up to 81x81 pixels per output pixel: minutes per frame, Natron#1005, and a
     # mean of 0.926 here, mostly the edge of the ramp). It is now interpolated linearly from 1 to 0, like
-    # a negative scale: the mean of ramp(center + (p - center) * 32 / k) over k = 1..32 is 0.641
-    "GodRays scale 0|net.sf.openfx.GodRays|filter|float|mean=0.641,0.641,0.641,0.641||-i Source=ramp center=200,150 scale=0,0 --window 280,200,312,232"
+    # a negative scale: the mean of ramp(center + (p - center) * 32 / k) over k = 1..32 is 0.641. Version 1
+    # (the interpolation is shared with version 2), whose tiles give the window
+    "GodRays scale 0|net.sf.openfx.GodRays|filter|float|mean=0.641,0.641,0.641,0.641||-m 1 -i Source=ramp center=200,150 scale=0,0 --window 280,200,312,232 black_outside=0"
     # The same on the Y axis, with a vertical ramp (any X scale gives the same result): scale 0 on Y
     # only, and with uniform scaling (Y takes the X scale). The mean of
     # vramp(center + (p - center) * 32 / k) over k = 1..32 is 0.578 (the old code gave 0.907)
-    "GodRays scale 0 Y|net.sf.openfx.GodRays|filter|float|mean=0.578,0.578,0.578,1||-i Source=file:vramp.pfm center=200,150 scale=5,0 --window 280,200,312,232"
-    "GodRays scale 0 uniform|net.sf.openfx.GodRays|filter|float|mean=0.578,0.578,0.578,1||-i Source=file:vramp.pfm center=200,150 uniform=1 scale=0,5 --window 280,200,312,232"
+    "GodRays scale 0 Y|net.sf.openfx.GodRays|filter|float|mean=0.578,0.578,0.578,1||-m 1 -i Source=file:vramp.pfm center=200,150 scale=5,0 --window 280,200,312,232 black_outside=0"
+    "GodRays scale 0 uniform|net.sf.openfx.GodRays|filter|float|mean=0.578,0.578,0.578,1||-m 1 -i Source=file:vramp.pfm center=200,150 uniform=1 scale=0,5 --window 280,200,312,232 black_outside=0"
     # SupportExt#185: with Mix < 1 and no mask, the RoD of TransformMasked and CornerPinMasked was the
     # transformed one, without the source, which the output blends with, and the RoI did not fetch
     # the source under the output. Translated by 200 (187.5 pixels at the PAR 768/720), the output is
@@ -2756,6 +2785,7 @@ tests=(
     # HueCorrect need parametric parameters, which hostDemo has only with --parametric, which smoketest and
     # rendertest do not pass yet (#569; smoketest.sh SKIP): tests/nuke only
     "TransformMasked channels RGB|net.sf.openfx.TransformMaskedPlugin|general|*|mean=0.740,0.740,0.740,1+tol=0.005||-i Source=solid:1,1,1,1 -i Mask=none translate=200,0 NatronOfxParamProcessA=0 --frames 0"
+    "GodRays v1 channels RGB|net.sf.openfx.GodRays|filter|float|mean=0.2548,0.2962,0.3321,0.5+tol=0.001||-m 1 -i Source=solid:0.5,0.5,0.5,0.5 scale=0.7,0.7 toColor=0.2,0.3,0.4,0.5 NatronOfxParamProcessA=0 --frames 0"
     "GodRays channels RGB|net.sf.openfx.GodRays|filter|float|mean=0.2548,0.2962,0.3321,0.5+tol=0.001||-i Source=solid:0.5,0.5,0.5,0.5 scale=0.7,0.7 toColor=0.2,0.3,0.4,0.5 NatronOfxParamProcessA=0 --frames 0 black_outside=0"
     "Dissolve 0.5 channels RGB|net.sf.openfx.DissolvePlugin|general|*|mean=0.5,0.5,0.5,1||-i 0=solid:0,0,0,1 -i 1=solid:1,1,1,0 -i Mask=none which=0.5 NatronOfxParamProcessA=0 --frames 0"
     "Dissolve 1 channels RGB|net.sf.openfx.DissolvePlugin|general|*|mean=1,1,1,1||-i 0=solid:0,0,0,1 -i 1=solid:1,1,1,0 -i Mask=none which=1 NatronOfxParamProcessA=0 --frames 0"
@@ -2766,9 +2796,10 @@ tests=(
     # frames, where the edges show. On such a host, LensDistortion's RoD always has the 1-pixel margin of
     # Black Outside (the fold is only known from the fetched image, after the RoD), which the folded value
     # fills: with 2, the edge pixels repeat there (0.4343, where Black Outside off on another host gives 0.4365).
-    "GodRays folded Black Outside, own Black Outside off|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.27644,0.27644,0.27644,0.27644||-i Source=checker:32 scale=0.5,0.5 black_outside=0 --transform-edges=1 --frames 0"
-    "GodRays folded Extend Edges, own Black Outside on|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.5,0.5,0.5,0.5||-i Source=checker:32 scale=0.5,0.5 black_outside=1 --transform-edges=2 --frames 0"
-    "GodRays folded none, own Black Outside on|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.27644,0.27644,0.27644,0.27644||-i Source=checker:32 scale=0.5,0.5 black_outside=1 --transform-edges=0 --frames 0"
+    # GodRays 2 renders tiles: these means are over the project.
+    "GodRays folded Black Outside, own Black Outside off|net.sf.openfx.GodRays|general|float|tol=0.001+mean=0.2764,0.2764,0.2764,0.2764||-i Source=checker:32 -i Mask=none scale=0.5,0.5 black_outside=0 --transform-edges=1 --frames 0"
+    "GodRays folded Extend Edges, own Black Outside on|net.sf.openfx.GodRays|general|float|tol=0.001+mean=0.5,0.5,0.5,0.5||-i Source=checker:32 -i Mask=none scale=0.5,0.5 black_outside=1 --transform-edges=2 --frames 0"
+    "GodRays folded none, own Black Outside on|net.sf.openfx.GodRays|general|float|tol=0.001+mean=0.2764,0.2764,0.2764,0.2764||-i Source=checker:32 -i Mask=none scale=0.5,0.5 black_outside=1 --transform-edges=0 --frames 0"
     "STMap folded Black Outside, own Black Outside off|net.sf.openfx.STMap|general|float|tol=0.001+mean=0.26663,0.26663,0.26663,0.26663||-i Source=checker:32 -i UV=ramp -i Mask=none uvOffset=0.5,0 black_outside=0 --transform-edges=1 --frames 0"
     "STMap folded Extend Edges, own Black Outside on|net.sf.openfx.STMap|general|float|tol=0.001+mean=0.48889,0.48889,0.48889,0.48889||-i Source=checker:32 -i UV=ramp -i Mask=none uvOffset=0.5,0 black_outside=1 --transform-edges=2 --frames 0"
     "STMap folded none, own Black Outside on|net.sf.openfx.STMap|general|float|tol=0.001+mean=0.26663,0.26663,0.26663,0.26663||-i Source=checker:32 -i UV=ramp -i Mask=none uvOffset=0.5,0 black_outside=1 --transform-edges=0 --frames 0"

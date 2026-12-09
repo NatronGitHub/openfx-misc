@@ -3495,15 +3495,121 @@ CASES.append(case(
                  "channels": "rgb"}),
     (ofx_id("GodRays"), {"scale": [2, 2], "steps": 5, "center": [cx(16), 16],
                          "NatronOfxParamProcessA": 0}),
-    input="ramp", channels="rgba", tolerance=2e-2,
+    input="ramp", channels="rgba", tolerance=1e-3,
     clips={"Source": "ramp", "Mask": "white"}))
+# (Steps 1 renders the same in both versions: a guard, it passes on master)
 for _steps in (1, 2, 3, 5):
     CASES.append(case(
         "GodRays scale 2, steps %d" % _steps,
         ("GodRays", {"scale": 2, "steps": _steps, "center": [16, 16]}),
         (ofx_id("GodRays"), {"scale": [2, 2], "steps": _steps,
                              "center": [cx(16), 16]}),
-        input="ramp", channels="rgba", tolerance=2e-2,
+        input="ramp", channels="rgba", tolerance=1e-3,
+        clips={"Source": "ramp", "Mask": "white"}))
+
+# GodRays colors (the reference's, measured with a one-pixel dot along a ray): a geometric decrease from From
+# Color to To Color, each at least 0.001^(1/Gamma); with Gamma 0, every color is 1. The first case has the
+# GodRays values of a production project. These are GodRays 2 renders (its colors and its renderer in Steps passes);
+# GodRays 1 renders as before, with its 2.5.0 colors.
+_GODRAYS_COLORS = [
+    ("scale 4, steps 5, from 3, to 0 0 0 1, gamma 2.07",
+     {"scale": 4, "steps": 5}, [3, 3, 3, 3], [0, 0, 0, 1], [2.0687805] * 4),
+    ("scale 2, steps 3, from 2, to 0.25, gamma 2",
+     {"scale": 2, "steps": 3}, [2, 2, 2, 2], [0.25, 0.25, 0.25, 0.25], [2] * 4),
+    ("scale 2, steps 3, from 2, to 0.05, gamma 0.5 1 2 4",
+     {"scale": 2, "steps": 3}, [2, 2, 2, 2], [0.05, 0.05, 0.05, 0.05], [0.5, 1, 2, 4]),
+    ("scale 2, steps 3, from 2, to 0.5, gamma 0",
+     {"scale": 2, "steps": 3}, [2, 2, 2, 2], [0.5, 0.5, 0.5, 0.5], [0] * 4),
+    ("scale 2, steps 3, from 3 0.5 0 1, to 0 1 2 0.01, gamma 1",
+     {"scale": 2, "steps": 3}, [3, 0.5, 0, 1], [0, 1, 2, 0.01], [1] * 4),
+    ("scale 2, steps 3, max, from 2, to 0.25, gamma 3",
+     {"scale": 2, "steps": 3, "max": True}, [2, 2, 2, 2], [0.25, 0.25, 0.25, 0.25], [3] * 4),
+]
+for _name, _knobs, _from, _to, _gamma in _GODRAYS_COLORS:
+    _nuke = dict(_knobs, center=[16, 16], from_color=_from, to_color=_to, gamma=_gamma)
+    _ofx = {"scale": [_knobs["scale"]] * 2, "steps": _knobs["steps"], "center": [cx(16), 16],
+            "fromColor": _from, "toColor": _to, "gamma": _gamma}
+    if _knobs.get("max"):
+        _ofx["max"] = 1
+    CASES.append(case(
+        "GodRays " + _name, ("GodRays", _nuke), (ofx_id("GodRays"), _ofx),
+        input="ramp", channels="rgba", tolerance=1e-3,
+        clips={"Source": "ramp", "Mask": "white"}))
+# the sample positions with a rotation (interpolated linearly) and a scale (geometrically)
+CASES.append(case(
+    "GodRays rotate 20, scale 1.5, steps 3",
+    ("GodRays", {"rotate": 20, "scale": 1.5, "steps": 3, "center": [16, 16]}),
+    (ofx_id("GodRays"), {"rotate": 20, "scale": [1.5, 1.5], "steps": 3, "center": [cx(16), 16]}),
+    input="ramp", channels="rgba", tolerance=1e-3,
+    clips={"Source": "ramp", "Mask": "white"}))
+# the reference node at its defaults, with only its input set (an identity: Scale 1; a guard, it passes on
+# master), a Scale below 1 (the rays point inward), and a mask (the output is mixed with the source under the
+# mask). The format of the cases has a PAR of 16/15: every case renders the passes in square pixels.
+CASES.append(case(
+    "GodRays defaults", ("GodRays", {}), (ofx_id("GodRays"), {}),
+    input="ramp", channels="rgba", tolerance=1e-3,
+    clips={"Source": "ramp", "Mask": "white"}))
+CASES.append(case(
+    "GodRays scale 0.5, steps 3",
+    ("GodRays", {"scale": 0.5, "steps": 3, "center": [16, 16]}),
+    (ofx_id("GodRays"), {"scale": [0.5, 0.5], "steps": 3, "center": [cx(16), 16]}),
+    input="ramp", channels="rgba", tolerance=1e-3,
+    clips={"Source": "ramp", "Mask": "white"}))
+CASES.append(case(
+    "GodRays scale 2, steps 3, masked",
+    ("GodRays", dict(MASKED, scale=2, steps=3, center=[16, 16])),
+    (ofx_id("GodRays"), {"scale": [2, 2], "steps": 3, "center": [cx(16), 16]}),
+    nuke_inputs=["ramp", "mask"], channels="rgba", tolerance=1e-3,
+    clips={"Source": "ramp", "Mask": "mask"}))
+# Translate: each intermediate image is a fractional power of the whole transform (probed on the reference with
+# a one-pixel dot), so the translation follows the scale and the rotation; alone, it grows linearly. Where the rays
+# leave the image, the reference renders treat the edges of the passes differently along x and y, a defect of the
+# reference, documented and not matched (maintainer, 2026-12-10): ours has one rule at every edge (black beyond the
+# box of each transformed copy, with Black Outside). Each case compares the frame without that strip (the first
+# columns and the top rows: 4 and 2 for the translation alone), and its full-frame twin is a documented difference
+# (DOCUMENTED). With a rotation, a ray that enters through the top strip still differs inside, by 1.03e-3 at
+# (8, 18); with a skew, the frame without the strip matches at 1e-3.
+for _name, _knobs, _region, _tolerance in (
+        ("translate 3 -2", {"translate": [3, -2]}, (4, 0, WIDTH, HEIGHT - 2), 1e-5),
+        ("translate 3 -2, scale 1.5", {"translate": [3, -2], "scale": 1.5}, None, 1e-5),
+        ("translate 3 -2, rotate 10", {"translate": [3, -2], "rotate": 10}, (5, 6, WIDTH, HEIGHT - 3), 1.5e-3),
+        ("translate 3 -2, skew 0.2", {"translate": [3, -2], "skew": 0.2}, (6, 0, WIDTH, HEIGHT - 3), 1e-3)):
+    _ofx = {"translate": [cx(_knobs["translate"][0]), _knobs["translate"][1]], "steps": 3, "center": [cx(16), 16]}
+    if "scale" in _knobs:
+        _ofx["scale"] = [_knobs["scale"]] * 2
+    if "rotate" in _knobs:
+        _ofx["rotate"] = _knobs["rotate"]
+    if "skew" in _knobs:
+        _ofx["skewX"] = _knobs["skew"]
+    _nuke = ("GodRays", dict(_knobs, steps=3, center=[16, 16]))
+    if _region is None:
+        CASES.append(case(
+            "GodRays %s, steps 3" % _name, _nuke, (ofx_id("GodRays"), _ofx),
+            input="ramp", channels="rgba", tolerance=_tolerance,
+            clips={"Source": "ramp", "Mask": "white"}))
+        continue
+    CASES.append(case(
+        "GodRays %s, steps 3" % _name, _nuke, (ofx_id("GodRays"), _ofx),
+        input="ramp", region=_region, channels="rgba", tolerance=_tolerance,
+        clips={"Source": "ramp", "Mask": "white"}))
+    CASES.append(case(
+        "GodRays %s, steps 3, full frame" % _name, _nuke, (ofx_id("GodRays"), _ofx),
+        input="ramp", channels="rgba", tolerance=1e-3,
+        clips={"Source": "ramp", "Mask": "white"}))
+# values outside the sliders (the parameter-range test): bright colors, which multiply any difference in the
+# filtering of the passes, and a Scale of -1 (it flips the rays through the light: known, DOCUMENTED)
+for _name, _nuke, _ofx, _tolerance in (
+        ("from 11", {"from_color": [11] * 4}, {"fromColor": [11] * 4}, 1e-3),
+        ("to 2", {"to_color": [2] * 4}, {"toColor": [2] * 4}, 1e-3),
+        ("to 11", {"to_color": [11] * 4}, {"toColor": [11] * 4}, 1e-3),
+        ("scale -1", {"scale": -1}, {"scale": [-1, -1]}, 1e-3),
+        # a Steps of 0 or less is the identity, From Color included (a guard: master clamps Steps to 0)
+        ("from 2, steps -1", {"from_color": [2] * 4, "steps": -1}, {"fromColor": [2] * 4, "steps": -1}, 1e-3)):
+    CASES.append(case(
+        "GodRays %s" % _name,
+        ("GodRays", dict({"scale": 2, "steps": 3, "center": [16, 16]}, **_nuke)),
+        (ofx_id("GodRays"), dict({"scale": [2, 2], "steps": 3, "center": [cx(16), 16]}, **_ofx)),
+        input="ramp", channels="rgba", tolerance=_tolerance,
         clips={"Source": "ramp", "Mask": "white"}))
 
 # ---------------------------------------------------------------- Filter
@@ -5010,7 +5116,21 @@ KNOWN = {
         "Log2Lin lin2log", "ColorWheel defaults, whole disc",
         "ColorWheel gamma 1, whole disc",
         "ColorWheel area 100,100-600,476, whole project",
-        "Ramp defaults", "Transform translate 0.5,0.25 cubic, edges",
+        "Ramp defaults",
+        # Black Outside: black beyond the RoD along both axes. The reference
+        # renders of this case match, exactly inside the frame, a filter
+        # whose taps beyond the source repeat its edge pixels along x and
+        # are black along y (and a whole-pixel translation along x is black
+        # beyond the source, as along y): an edge rule that depends on the
+        # axis, a defect of the reference, not matched (maintainer,
+        # 2026-12-10)
+        "Transform translate 0.5,0.25 cubic, edges",
+        # GodRays 2 where the rays leave the image: the reference's passes
+        # treat the edges differently along x and y (the top rows and the
+        # first columns), a defect of the reference, not matched
+        # (maintainer, 2026-12-10); the same renders without that strip pass
+        "GodRays translate 3 -2, steps 3, full frame", "GodRays translate 3 -2, rotate 10, steps 3, full frame",
+        "GodRays translate 3 -2, skew 0.2, steps 3, full frame",
         "Reformat to box 20x12 fit, box PAR = PAR",
         "Reformat to box 20x12 fit, reference black outside",
         "Blur size 4 on the ramp (edges)", "Convolve2 3x3 kernel, edges",
@@ -5035,6 +5155,10 @@ KNOWN = {
         "STMap uv = rgb, premultiplied, alpha 0 on the left",
         "IDistort uv = rgb, premultiplied, alpha ramp from 0",
         "STMap uv = rgb, blur = blue, premultiplied, alpha ramp from 0",
+        # GodRays 2 with a negative Scale: negative Scale flips the rays through
+        # the light, a feature kept from 1.0 (maintainer decision); the
+        # reference renders take its absolute value
+        "GodRays scale -1",
         # Premult supports only RGBA: the host converts an RGB input to RGBA
         # (ofxClipPreferences.rst), with an alpha of 1 in hostDemo and Natron,
         # so Premult passes it through (issue #474); the reference gives black
