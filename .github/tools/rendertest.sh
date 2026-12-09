@@ -2343,6 +2343,15 @@ tests=(
     # every depth and at render scale 0.5
     "VectorBlur Scatter Alpha tile|net.sf.openfx.VectorBlur|general|*|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none motionAmount=40,20 alpha=3 method=Scatter blurType=Uniform --frames 0 --window 100,100,300,250"
     "VectorBlur Scatter Alpha tile scale 0.5|net.sf.openfx.VectorBlur|general|float|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none motionAmount=40,20 alpha=3 method=Scatter --scale 0.5 blurType=Uniform --frames 0 --window 50,50,150,125"
+    # Scatter with the default gaussian weights, Blur UV, Soft Lines and Edge Defects: a window renders the same
+    # pixels as the full frame; Gather with Blur UV reads the vectors of the whole Source (its UVs output: vectors of 6
+    # to 7 pixels that change every 8 pixels, blurred across the window's left edge, one pixel past a change)
+    "VectorBlur Scatter gaussian Blur UV Soft Lines tile|net.sf.openfx.VectorBlur|general|float|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none motionAmount=40,20 alpha=3 blurUV=Linear softLines=1 edgeDefects=1 --frames 0 --window 100,100,300,250"
+    "VectorBlur Gather Blur UV tile|net.sf.openfx.VectorBlur|general|float|nonconst+tile||-i Source=checker:8 -i UV=checker:8 -i Mask=none uvOffset=6,0 motionAmount=2,2 blurUV=Uniform output=1 method=Gather --frames 0 --window 105,101,305,251"
+    # VectorBlur Gather, UVs output: the vectors follow the UV Alpha rule of Gather (used as they are at an alpha of 1 or
+    # above; no move at 0.01 or below)
+    "VectorBlur Gather UVs, UV Alpha above 1|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0,2,0,0||-i Source=solid:1,1,1,1 -i UV=solid:0,2,0,2 -i Mask=none alpha=3 output=1 method=Gather --frames 0 --window 100,100,101,101"
+    "VectorBlur Gather UVs, UV Alpha below 0.01|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0,0,0,0||-i Source=solid:1,1,1,1 -i UV=solid:0,0.001,0,0.005 -i Mask=none alpha=3 output=1 method=Gather --frames 0 --window 100,100,101,101"
     # Soft Lines at Motion Amount 0 (the default): every pixel is spread over 3 by 3, so it is no identity
     "VectorBlur Scatter Soft Lines at Motion Amount 0|net.sf.openfx.VectorBlur|general|float|notidentity+tol=1e-6+mean=0.111111,0.111111,0.111111,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none softLines=1 --frames 0 --window 32,32,33,33"
     # FrameBlend Min/Max where no frame is used (FgM > 0 everywhere): 0 (it was +-infinity)

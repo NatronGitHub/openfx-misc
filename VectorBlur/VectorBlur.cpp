@@ -95,7 +95,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamOutputHint "What the output shows."
 #define kParamOutputOptionResult "Result", "The blurred Source.", "result"
 #define kParamOutputOptionUVs "UVs", "The vectors the blur is made of, in pixels, before Motion Amount: U plus the " \
-    "first UV Offset in red, V plus the second one in green (both divided by the UV Alpha), and 0 in blue and alpha.", "uvs"
+    "first UV Offset in red, V plus the second one in green (both divided by the UV Alpha as the Method does), and 0 " \
+    "in blue and alpha.", "uvs"
 enum OutputEnum
 {
     eOutputResult = 0,
@@ -136,9 +137,10 @@ enum BlurUVEnum
 #define kParamAlphaHint "The channel of the UV input that the vectors are premultiplied by. Scatter: the vectors " \
     "(plus UV Offset) are divided by it, and each pixel of the Source weighs by it in the result (not in the " \
     "Normalize divisor), so the result is multiplied by it; a pixel where it is 0 or below does not move and " \
-    "brings its weight but no colour (the constant 0 gives black). Gather: where it is between 0.01 and 1, the vectors are divided by it; at 0.01 or " \
-    "below, the pixel does not move; at 1 or above, the vectors are used as they are. The default, the constant " \
-    "1, changes nothing. Not used without a UV input."
+    "brings its weight but no colour (the constant 0 gives black). Gather: where it is between 0.01 and 1, the " \
+    "vectors are divided by it; at 0.01 or below, the pixel does not move; at 1 or above, the vectors are used as " \
+    "they are. Blur UV and the UVs output follow the rule of the Method. The default, the constant 1, changes " \
+    "nothing. Not used without a UV input."
 
 #define kParamBlurType "blurType"
 #define kParamBlurTypeLabel "Blur Type"
@@ -642,36 +644,68 @@ protected:
         _reachUp = (int)std::ceil( (std::min)(hi, (double)_s.reach) ) + margin;
     }
 
-    // the vector of the pixel (x, y) (plus UV Offset, divided by its alpha *a, or 0 where the alpha is 0 or below),
-    // before Motion Amount; blurred by Blur UV within _fieldBounds
+    // the index of the pixel (x, y) in the row-by-row pixels of b
+    static std::size_t indexIn(const OfxRectI& b,
+                               int x,
+                               int y)
+    {
+        return (std::size_t)(y - b.y1) * (std::size_t)(b.x2 - b.x1) + (std::size_t)(x - b.x1);
+    }
+
+    // the vector of the pixel (x, y) of the UV input, plus UV Offset, before Motion Amount, with the alpha rule of
+    // the method: Scatter divides it by its alpha *a, or gives 0 where the alpha is 0 or below (*a is then 0);
+    // Gather divides it by an alpha below 1, and gives 0 where the alpha is 0.01 or below. Finite, and within
+    // the range of floats.
+    void rawVector(int x,
+                   int y,
+                   double* u,
+                   double* v,
+                   double* a) const
+    {
+        *a = _alpha.get(x, y);
+        *u = _u.get(x, y) + _s.constantX;
+        *v = _v.get(x, y) + _s.constantY;
+        if (_s.scatter) {
+            if (*a > 0.) {
+                *u /= *a;
+                *v /= *a;
+            } else {
+                *a = 0.;
+                *u = *v = 0.;
+            }
+        } else if ( !(*a > 0.01) ) {
+            *u = *v = 0.;
+        } else if (*a < 1.) {
+            *u /= *a;
+            *v /= *a;
+        }
+        if ( !std::isfinite(*u) || !std::isfinite(*v) ) {
+            *u = *v = 0.;
+        }
+        *u = (std::max)( (double)-FLT_MAX, (std::min)(*u, (double)FLT_MAX) );
+        *v = (std::max)( (double)-FLT_MAX, (std::min)(*v, (double)FLT_MAX) );
+    }
+
+    // the same, blurred by Blur UV within _fieldBounds
     void uvVector(int x,
                   int y,
                   double* u,
                   double* v,
                   double* a) const
     {
-        *a = _alpha.get(x, y);
-        if ( !(*a > 0.) ) {
-            *a = 0.;
-        }
         if ( !_fieldU.empty() && (_fieldBounds.x1 <= x) && (x < _fieldBounds.x2) && (_fieldBounds.y1 <= y) &&
              (y < _fieldBounds.y2) ) {
-            const std::size_t i = (std::size_t)(y - _fieldBounds.y1) * (std::size_t)(_fieldBounds.x2 - _fieldBounds.x1) +
-                                  (std::size_t)(x - _fieldBounds.x1);
+            *a = _alpha.get(x, y);
+            if ( _s.scatter && !(*a > 0.) ) {
+                *a = 0.;
+            }
+            const std::size_t i = indexIn(_fieldBounds, x, y);
             *u = _fieldU[i];
             *v = _fieldV[i];
 
             return;
         }
-        if (*a > 0.) {
-            *u = ( _u.get(x, y) + _s.constantX ) / *a;
-            *v = ( _v.get(x, y) + _s.constantY ) / *a;
-        } else {
-            *u = *v = 0.;
-        }
-        if ( !std::isfinite(*u) || !std::isfinite(*v) ) {
-            *u = *v = 0.;
-        }
+        rawVector(x, y, u, v, a);
     }
 
     // Blur UV: each pixel of b spreads its vector along itself (centred on the pixel, with the edges of the
@@ -689,8 +723,8 @@ protected:
         for (int y = b.y1; y < b.y2; ++y) {
             for (int x = b.x1; x < b.x2; ++x) {
                 double a;
-                const std::size_t i = (std::size_t)(y - b.y1) * width + (x - b.x1);
-                uvVector(x, y, &u[i], &v[i], &a);
+                const std::size_t i = indexIn(b, x, y);
+                rawVector(x, y, &u[i], &v[i], &a);
             }
         }
         std::vector<VectorTap> taps;
@@ -699,7 +733,7 @@ protected:
                 return;
             }
             for (int x = b.x1; x < b.x2; ++x) {
-                const std::size_t i = (std::size_t)(y - b.y1) * width + (x - b.x1);
+                const std::size_t i = indexIn(b, x, y);
                 double su = u[i] * _s.geomX;
                 double sv = v[i] * _s.geomY;
                 if ( (x == _scatterArea.x1) || (x == _scatterArea.x2 - 1) ) {
@@ -719,7 +753,7 @@ protected:
                     if ( (tx < b.x1) || (b.x2 <= tx) || (ty < b.y1) || (b.y2 <= ty) ) {
                         continue;
                     }
-                    const std::size_t j = (std::size_t)(ty - b.y1) * width + (tx - b.x1);
+                    const std::size_t j = indexIn(b, tx, ty);
                     accU[j] += taps[t].w * u[i];
                     accV[j] += taps[t].w * v[i];
                     weights[j] += taps[t].w;
@@ -815,28 +849,8 @@ protected:
                 double* u,
                 double* v) const
     {
-        if ( !_fieldU.empty() ) {
-            // Blur UV
-            double a;
-            uvVector(x, y, u, v, &a);
-            *u *= _s.scaleX;
-            *v *= _s.scaleY;
-            if ( !std::isfinite(*u) || !std::isfinite(*v) ) {
-                *u = *v = 0.;
-            }
-
-            return;
-        }
-        *u = _u.get(x, y) + _s.constantX;
-        *v = _v.get(x, y) + _s.constantY;
-        // premultiplied vectors: divided by an alpha below 1, and no move where the alpha is 0.01 or less
-        const double a = _alpha.get(x, y);
-        if ( !(a > 0.01) ) {
-            *u = *v = 0.;
-        } else if (a < 1.) {
-            *u /= a;
-            *v /= a;
-        }
+        double a;
+        uvVector(x, y, u, v, &a);
         *u *= _s.scaleX;
         *v *= _s.scaleY;
         if ( !std::isfinite(*u) || !std::isfinite(*v) ) {
@@ -1514,8 +1528,8 @@ reachInterval(double r1,
 }
 
 // The vectors are not known before the render: any pixel of the Source may be read (Gather) or may reach the
-// region (Scatter, which then also needs all the vectors). Gather reads the vector of each pixel of the region,
-// repeating the edge of the UV input outside of it: the RoI also has its nearest pixels.
+// region (Scatter, which then also needs all the vectors, as Blur UV does). Gather reads the vector of each pixel
+// of the region, repeating the edge of the UV input outside of it: the RoI also has its nearest pixels.
 void
 VectorBlurPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
                                        RegionOfInterestSetter &rois)
@@ -1533,7 +1547,9 @@ VectorBlurPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
     if ( !_uvClip || !_uvClip->isConnected() ) {
         return;
     }
-    if ( (MethodEnum)_method->getValueAtTime(time) == eMethodScatter ) {
+    // (Blur UV spreads the vectors of the whole Source, with either method)
+    if ( ( (MethodEnum)_method->getValueAtTime(time) == eMethodScatter ) ||
+         ( (BlurUVEnum)_blurUV->getValueAtTime(time) != eBlurUVNone ) ) {
         rois.setRegionOfInterest(*_uvClip, srcRod);
 
         return;
