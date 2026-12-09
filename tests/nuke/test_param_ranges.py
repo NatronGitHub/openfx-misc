@@ -202,6 +202,11 @@ REFERENCE_SIDES = {
     "net.sf.openfx.Log2Lin": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.MergePlugin": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.MultiplyPlugin": {"mix": ("clamped", "clamped")},
+    "net.sf.openfx.NoisePlugin": {
+        "opacity": ("clamped", "clamped"),
+        "gamma": ("clamped", "used"),
+        "color0": ("insensitive", "insensitive"),
+    },
     "net.sf.openfx.PIK": {"color": ("insensitive", "insensitive")},
     "net.sf.openfx.PLogLin": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.Quantize": {"mix": ("clamped", "clamped")},
@@ -364,6 +369,12 @@ USED_ELSEWHERE = {
                                       "from 0.1 and 10 (measured), and ours "
                                       "differs from it at 0.1 and below ("
                                       + _PROBES + ")")},
+    "net.sf.openfx.NoisePlugin": {
+        "color0": ("both", "drawn only with a Ramp, which the probe case "
+                           "has not; with a linear ramp, the reference "
+                           "draws Color 0 (-0.5, 1.5, 2, -1) as it is, below "
+                           "and above the slider (cases/Noise.py, \"ramp "
+                           "linear, color 0 outside [0, 1]\", measured)")},
     "net.sf.openfx.PIK": {
         "color": ("both", "the probe case's screen type (C-Blue) does not "
                           "use the colour; with Pick, every grey renders "
@@ -865,6 +876,20 @@ UNPROBED_PARAMS = {
             "the params as user edits, Nuke's Python does not run its "
             "knob callbacks); Nuke renders the probe case the same at every "
             "value" for _k in ("srcColor", "dstColor")},
+    cases.ofx_id("NoisePlugin"): {
+        _k: "a param of the noise pattern, which cannot match pixel for "
+            "pixel (the lattice hash differs: cases/Noise.py compares its "
+            "statistics); the probe case's noise is flat (Size (0, 20)), "
+            "so that only the drawing params are probed. Beyond both ends "
+            "of each slider, the statistics cases show that the reference "
+            "uses the value, which would render differently if it were "
+            "clamped (measured): Size -20, -30 and 1500 (with Scale 0.02), "
+            "Lacunarity -2, 0 and 20, Gain -0.5 and 2, X Rotate -30 and 400, "
+            "Z -5 and 6.25, Rotate -270 and 270, Scale -0.5 and 20, Skew X "
+            "and Skew Y -3 and 3: the hard ranges are unbounded"
+        for _k in ("noiseSize", "zoffset", "lacunarity", "gain",
+                   "transformRotate", "transformScale", "transformSkewX",
+                   "transformSkewY", "xrotate")},
     cases.ofx_id("TransformPlugin"): {
         _k: _SKEW for _k in ("skewX", "skewY")},
     cases.ofx_id("TransformMaskedPlugin"): {

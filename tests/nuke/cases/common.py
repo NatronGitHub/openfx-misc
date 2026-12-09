@@ -77,6 +77,9 @@ Cases: the CASES of each plug-in module are dicts with
   Source@Plane=solid:value,value,0,0 (Plane is ForwardMotionVector,
   BackMotionVector, StereoDisparityLeft or StereoDisparityRight), and in
   Nuke the two channels of the layer set to value by an Expression;
+- "render_fails": the reference gives no image (an error, its samples are
+  0): the OFX render must fail cleanly (kOfxStatFailed, as
+  harness.RenderFailed), and the reference's samples must be 0;
 - "known": the GitHub issue of a known difference that the case confirms
   (the test is an expected failure, see ISSUES); None means the outputs
   must match;
@@ -761,6 +764,14 @@ IMAGES["rect_beyond"] = {
 # The mask, defined from 3, 5 only (ErodeBlur: the alignment of its reduced
 # blur).
 IMAGES["mask_box35"] = dict(IMAGES["mask"], box=(3, 5, WIDTH, HEIGHT))
+
+# The same, black outside the box on both hosts (Noise's mask).
+IMAGES["mask_box35_black"] = dict(IMAGES["mask_box35"], black=True)
+
+# The same, with the WIDTH x HEIGHT format of the reference's side (Noise's
+# Clip To Format, Union and None).
+IMAGES["mask_box35_fmt"] = dict(IMAGES["mask_box35"],
+                                format=(0, 0, WIDTH, HEIGHT))
 
 # Aa01 on the bottom left quarter only (Roto Clip To).
 IMAGES["Aa01_box"] = dict(IMAGES["Aa01"], box=(0, 0, 16, 16))
