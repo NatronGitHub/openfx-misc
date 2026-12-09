@@ -912,9 +912,13 @@ EDGE_ALPHA_ONLY = {"NatronOfxParamProcessR": 0, "NatronOfxParamProcessG": 0,
                    "NatronOfxParamProcessB": 0, "NatronOfxParamProcessA": 1}
 
 # ---------------------------------------------------------------- Color
-# Saturation outputs differ by up to 8e-4 here (the Rec. 709 luminance
-# coefficients differ in the fourth decimal): tolerance 1e-3.
-SATURATION_TOLERANCE = 1e-3
+# The Rec. 709 luminance weights: Saturation 3 and ColorCorrect 3 use the
+# reference's (0.2125, 0.7154, 0.0721), and agree to float precision; a
+# weight off by 2e-4 (BT.709's 0.2126, 0.7152, 0.0722) differs by up to
+# 3e-4, which 1e-4 catches. Version 2 (0.2126729, 0.7151522, 0.0721750)
+# differs by up to 8e-4: tolerance 1e-3.
+SATURATION_TOLERANCE = 1e-4
+SATURATION_TOLERANCE_V2 = 1e-3
 CASES += [
     case("Add defaults", ("Add", {}), (ofx_id("AddPlugin"), {}),
          input="Aa", channels="rgba"),
@@ -1170,7 +1174,7 @@ CASES += [
     case("Saturation 2 0.5, clamp black off",
          ("Saturation", {"saturation": 0.5}),
          (ofx_id("SaturationPlugin"), {"saturation": 0.5, "clampBlack": 0}),
-         input="ramp", tolerance=SATURATION_TOLERANCE, major=2),
+         input="ramp", tolerance=SATURATION_TOLERANCE_V2, major=2),
     case("Saturation 2 on (.9, .1, .1)", ("Saturation", {"saturation": 2.}),
          (ofx_id("SaturationPlugin"), {"saturation": 2.}), input="red",
          tolerance=SATURATION_TOLERANCE),
@@ -3946,33 +3950,36 @@ CASES += [
 # ----------------------------------------------------------------- Views
 VIEWS = {"input": "views", "views": ["left", "right"], "frames": [4],
          "channels": "rgba", "tolerance": 1e-4}
+# Anaglyph uses the reference's Rec. 709 luminance weights (0.2125, 0.7154,
+# 0.0721); with BT.709's (0.2126, 0.7152, 0.0722), the outputs differ by up
+# to 4e-4, which this tolerance catches.
+ANAGLYPH_TOLERANCE = 1e-4
 CASES += [
-    # Outputs differ by up to 4e-4 here: tolerance 1e-3.
     case("Anaglyph defaults", ("Anaglyph", {}),
          (ofx_id("anaglyphPlugin"), {}),
-         **dict(VIEWS, views=["left"], tolerance=1e-3)),
+         **dict(VIEWS, views=["left"], tolerance=ANAGLYPH_TOLERANCE)),
     case("Anaglyph amount of colour 0.5", ("Anaglyph", {"amtcolour": .5}),
          (ofx_id("anaglyphPlugin"), {"amtcolor": .5}),
-         **dict(VIEWS, views=["left"], tolerance=1e-3)),
+         **dict(VIEWS, views=["left"], tolerance=ANAGLYPH_TOLERANCE)),
     case("MixViews 0.3", ("MixViews", {"mix": .3}),
          (ofx_id("mixViewsPlugin"), {"mix": .3}), **VIEWS),
     case("Anaglyph swap", ("Anaglyph", {"swap": True}),
          (ofx_id("anaglyphPlugin"), {"swap": 1}),
-         **dict(VIEWS, views=["left"], tolerance=1e-3)),
+         **dict(VIEWS, views=["left"], tolerance=ANAGLYPH_TOLERANCE)),
     case("Anaglyph horizontal offset 6", ("Anaglyph", {"offset": 6}),
          (ofx_id("anaglyphPlugin"), {"offset": 6}),
-         **dict(VIEWS, views=["left"], tolerance=1e-3)),
+         **dict(VIEWS, views=["left"], tolerance=ANAGLYPH_TOLERANCE)),
     # The views (#311), set by view index on our side (0 is left, 1 right):
     # the right view for the left eye, the left view for the right eye, or
     # the same view twice.
     case("Anaglyph views right left",
          ("Anaglyph", {"views": Script("right left")}),
          (ofx_id("anaglyphPlugin"), {"views": [1, 0]}),
-         **dict(VIEWS, views=["left"], tolerance=1e-3)),
+         **dict(VIEWS, views=["left"], tolerance=ANAGLYPH_TOLERANCE)),
     case("Anaglyph views right right",
          ("Anaglyph", {"views": Script("right right")}),
          (ofx_id("anaglyphPlugin"), {"views": [1, 1]}),
-         **dict(VIEWS, views=["left"], tolerance=1e-3)),
+         **dict(VIEWS, views=["left"], tolerance=ANAGLYPH_TOLERANCE)),
     case("MixViews views right left 0.3",
          ("MixViews", {"views": Script("right left"), "mix": .3}),
          (ofx_id("mixViewsPlugin"), {"views": [1, 0], "mix": .3}),

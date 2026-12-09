@@ -32,6 +32,7 @@
 #include "ofxsLut.h"
 #include "ofxsMacros.h"
 #include "ofxsThreadSuite.h"
+#include "../Saturation/Rec709Luminance.h"
 
 using namespace OFX;
 
@@ -60,7 +61,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              add the Mix Luminance and Test parameters (default 0 and off; a Mix Luminance below 0 is 0) (#289)
 // version 3.0: Clamp Black is off by default (#272); Contrast and Gamma also change the negative values, and
 //              a negative Contrast, Gamma 0, the negative gammas and the small gammas follow the reference (#289, see
-//              contrastGammaV3()). Version 2.2 is kept, obsolete.
+//              contrastGammaV3()); the Rec. 709 Luminance Math has the weights 0.2125, 0.7154 and 0.0721 (see
+//              colorCorrectLuminance()). Version 2.2 is kept, obsolete.
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
@@ -73,6 +75,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 static constexpr unsigned kVersionClampBlackOff = 3;
 // the first major version whose Contrast and Gamma follow the tests/nuke reference outside (0, 1] (issue #289)
 static constexpr unsigned kVersionContrastGamma = 3;
+// the first major version whose Rec. 709 luminance has the weights of the tests/nuke reference
+static constexpr unsigned kVersionReferenceRec709 = 3;
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -205,11 +209,30 @@ enum class ContrastGammaEnum
     eVersion3, // since kVersionContrastGamma
 };
 
+// The luminance with the Luminance Math formula, for the saturation and the tone ranges. With rec709Reference
+// (version 3), Rec. 709 has the weights of the tests/nuke reference, 0.2125, 0.7154 and 0.0721, which round the
+// ITU-R BT.709 weights differently; otherwise luminance() (0.2126729, 0.7151522, 0.0721750).
+template<typename T>
+T
+colorCorrectLuminance(T r,
+                      T g,
+                      T b,
+                      LuminanceMathEnum luminanceMath,
+                      bool rec709Reference)
+{
+    if ( rec709Reference && (luminanceMath == eLuminanceMathRec709) ) {
+        return (T)rec709Luminance(r, g, b);
+    }
+
+    return luminance(r, g, b, luminanceMath);
+}
+
 template<bool processR, bool processG, bool processB, bool processA>
 struct RGBAPixel
 {
     double r, g, b, a;
     LuminanceMathEnum luminanceMath;
+    bool rec709Reference; // see colorCorrectLuminance()
     ContrastGammaEnum contrastGamma;
 
     RGBAPixel(double r_,
@@ -217,12 +240,14 @@ struct RGBAPixel
               double b_,
               double a_,
               LuminanceMathEnum luminanceMath_,
+              bool rec709Reference_,
               ContrastGammaEnum contrastGamma_)
         : r(r_)
         , g(g_)
         , b(b_)
         , a(a_)
         , luminanceMath(luminanceMath_)
+        , rec709Reference(rec709Reference_)
         , contrastGamma(contrastGamma_)
     {
     }
@@ -267,7 +292,7 @@ private:
 
             return;
         }
-        double l = luminance(r, g, b, luminanceMath);
+        double l = colorCorrectLuminance(r, g, b, luminanceMath, rec709Reference);
         if (processR && c.r != 1.) {
             r = (1.f - c.r) * l + c.r * r;
         }
@@ -465,6 +490,7 @@ public:
         , _processB(false)
         , _processA(false)
         , _luminanceMath(eLuminanceMathRec709)
+        , _rec709Reference(true)
         , _mixLuminance(0.)
         , _test(false)
         , _contrastGamma(ContrastGammaEnum::eVersion3)
@@ -496,7 +522,8 @@ public:
                                bool processA,
                                double mixLuminance,
                                bool test,
-                               ContrastGammaEnum contrastGamma)
+                               ContrastGammaEnum contrastGamma,
+                               bool rec709Reference)
     {
         _masterValues = master;
         _shadowValues = shadow;
@@ -513,6 +540,7 @@ public:
         _mixLuminance = mixLuminance;
         _test = test;
         _contrastGamma = contrastGamma;
+        _rec709Reference = rec709Reference;
     }
 
 
@@ -534,6 +562,7 @@ protected:
     double _mixLuminance; // 0: the corrected luminance, 1: the input luminance
     bool _test; // show the tone ranges instead of the corrected colors
     ContrastGammaEnum _contrastGamma;
+    bool _rec709Reference; // see colorCorrectLuminance()
 };
 
 // floats don't clamp except if _clampBlack or _clampWhite
@@ -647,12 +676,12 @@ private:
                         double *b,
                         double *a)
     {
-        float l = static_cast<float>( luminance(*r, *g, *b, _luminanceMath) );
+        float l = static_cast<float>( colorCorrectLuminance(*r, *g, *b, _luminanceMath, _rec709Reference) );
         double s_scale = interpolate(0, l);
         double h_scale = interpolate(1, l);
         double m_scale = 1.f - s_scale - h_scale;
 
-        RGBAPixel<processR, processG, processB, processA> p(*r, *g, *b, *a, _luminanceMath, _contrastGamma);
+        RGBAPixel<processR, processG, processB, processA> p(*r, *g, *b, *a, _luminanceMath, _rec709Reference, _contrastGamma);
         p.applySMH(_shadowValues, s_scale,
                    _midtoneValues, m_scale,
                    _highlightsValues, h_scale,
@@ -664,6 +693,7 @@ private:
             // shift the sRGB-encoded r, g and b by the same value, as in the tests/nuke reference: all the
             // Luminance Math formulas of the encoded values are then shifted by that value (their weights
             // sum to 1, or the maximum), so that 1 gives the luminance of the encoded input
+            // (luminance(), not colorCorrectLuminance(): the tests/nuke reference's Mix Luminance has these weights)
             const double lIn = luminance( toSRGB(*r), toSRGB(*g), toSRGB(*b), _luminanceMath );
             const double eR = toSRGB(p.r);
             const double eG = toSRGB(p.g);
@@ -830,6 +860,7 @@ public:
         : ImageEffect(handle)
         , _supportsParametricParameter(supportsParametricParameter)
         , _contrastGamma(majorVersion >= kVersionContrastGamma ? ContrastGammaEnum::eVersion3 : ContrastGammaEnum::eVersion2)
+        , _rec709Reference(majorVersion >= kVersionReferenceRec709)
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _maskClip(NULL)
@@ -952,6 +983,7 @@ private:
 private:
     bool _supportsParametricParameter;
     const ContrastGammaEnum _contrastGamma;
+    const bool _rec709Reference; // see colorCorrectLuminance()
     // do not need to delete these, the ImageEffect is managing them for us
     Clip *_dstClip;
     Clip *_srcClip;
@@ -1082,7 +1114,8 @@ ColorCorrectPlugin::setupAndProcess(ColorCorrecterBase &processor,
     bool test = _test->getValueAtTime(time);
 
     processor.setColorControlValues(masterValues, shadowValues, midtoneValues, highlightValues, luminanceMath, premult, premultChannel, mix,
-                                    processR, processG, processB, processA, mixLuminance, test, _contrastGamma);
+                                    processR, processG, processB, processA, mixLuminance, test, _contrastGamma,
+                                    _rec709Reference);
     processor.process();
 } // ColorCorrectPlugin::setupAndProcess
 
@@ -1515,7 +1548,11 @@ ColorCorrectPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor
         param->setLabel(kParamLuminanceMathLabel);
         param->setHint(kParamLuminanceMathHint);
         assert(param->getNOptions() == eLuminanceMathRec709);
-        param->appendOption(kParamLuminanceMathOptionRec709);
+        if (majorVersion >= kVersionReferenceRec709) {
+            param->appendOption(kParamLuminanceMathOptionRec709Weights);
+        } else {
+            param->appendOption(kParamLuminanceMathOptionRec709);
+        }
         assert(param->getNOptions() == eLuminanceMathRec2020);
         param->appendOption(kParamLuminanceMathOptionRec2020);
         assert(param->getNOptions() == eLuminanceMathACESAP0);

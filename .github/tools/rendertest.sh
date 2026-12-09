@@ -894,6 +894,7 @@ tests=(
     "ColorCorrect mix luminance below 0|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e-6+mean=0.5,1,1.5,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none MasterGain=2,2,2,2 mixLuminance=-1"
     # a large Contrast is one power, (v / 0.18)^500 * 0.18: 0.1 and 0.15 underflow to 0 (not 0 * inf = NaN), 0.18 stays (to float precision raised to 500: 4e-6)
     "ColorCorrect contrast 500|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e-4+mean=0,0,0.18,1||-i Source=solid:0.1,0.15,0.18,1 -i Mask=none MasterContrast=500,500,500,500"
+    "ColorCorrect saturation 0 Rec. 709 weights|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e-6+mean=0.2125,0.2125,0.2125,1||-i Source=solid:1,0,0,1 -i Mask=none MasterSaturation=0,0,0,0"
     "ColorCorrect contrast 2 gamma 0 negatives|net.sf.openfx.ColorCorrectPlugin|filter|float|mean=-2,-2,-2,1||-i Source=solid:-2,-2,-2,1 -i Mask=none MasterContrast=2,2,2,2 MasterGamma=0,0,0,0"
     "ColorCorrect contrast 2 gamma 0.01 negatives|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e33+mean=-3.402823e38,-3.402823e38,-3.402823e38,1||-i Source=solid:-2,-2,-2,1 -i Mask=none MasterContrast=2,2,2,2 MasterGamma=0.01,0.01,0.01,0.01 --frames 0 --window 0,0,1,1"
     # ColorCorrect 3 Gamma on positive values (issue #289): Gamma 0 gives 1 (0 stays 0); a gamma below 0.001
@@ -919,6 +920,7 @@ tests=(
     # Saturation -1 (issue #292): a check of the formula, 2 * luma - colour, luma (Rec. 709) 0.4649.
     # It does not test the new minimum: hostDemo does not clamp parameters to their range
     "Saturation negative formula|net.sf.openfx.SaturationPlugin|filter|*|notidentity+mean=0.6798,0.4298,0.1798,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none saturation=-1"
+    "Saturation 0 Rec. 709 weights|net.sf.openfx.SaturationPlugin|filter|float|tol=1e-6+mean=0.2125,0.2125,0.2125,1||-i Source=solid:1,0,0,1 -i Mask=none saturation=0"
     "Clamp|net.sf.openfx.Clamp|filter|*|mean=1,0,0.5,1||-i Source=solid:1.5,-0.5,0.5,1 -i Mask=none"
     # WhiteBalance. The default (source 6504 K, i.e. D65, and the working space white
     # target) is an identity in the D65 working spaces (Rec. 709, Rec. 2020)
