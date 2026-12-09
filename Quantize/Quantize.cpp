@@ -59,7 +59,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // History:
 // version 1.0: initial version
 // version 1.1: NaN/inf-safe premultiply (SupportExt #73, #79);
-//              keep a premult value set by the user when the Source clip is connected after load (#460)
+//              keep a premult value set by the user when the Source clip is connected after load (#460);
+//              Colors has no hard range (2.5.0: 0 and above, no clamp in the render), and without dithering Colors 0
+//              and below render as in the reference host: two bug fixes, since 2.5.0 rendered 1 for the positive
+//              values with Colors 0, and inf or NaN with Colors 1 (now rendered as 2)
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
@@ -359,9 +362,10 @@ public:
                 // process the pixel (the actual computation goes here)
                 switch (_dither) {
                 case eDitherNone: {
-                    // no dithering (identical tu Nuke's Posterize)
+                    // no dithering (identical to the reference's Posterize). The test is on the product, as in the
+                    // reference: it also gives its output for colors <= 0 (for colors > 0, it is unpPix[c] <= 0)
                     for (int c = 0; c < 4; ++c) {
-                        float rounded = (unpPix[c] <= 0) ? std::floor(unpPix[c] * _colors) : std::ceil(unpPix[c] * _colors - 1.);
+                        float rounded = (unpPix[c] * _colors <= 0) ? std::floor(unpPix[c] * _colors) : std::ceil(unpPix[c] * _colors - 1.);
                         //tmpPix[c] = std::floor(unpPix[c] * _colors) / (_colors - 1.); // ok except when unpPix[c] * _colors is a positive integer
                         tmpPix[c] = rounded / (_colors - 1.);
                     }
@@ -728,8 +732,8 @@ QuantizePlugin::setupAndProcess(QuantizeProcessorBase &processor,
     _processA->getValueAtTime(time, processA);
 
     double colors = _colors->getValueAtTime(time);
-    if (colors < kParamColorsMin) {
-        // fewer than 2 levels is meaningless and would divide by (colors - 1) <= 0
+    if (colors == 1.) {
+        // 1 would divide by colors - 1 = 0
         colors = kParamColorsMin;
     }
     DitherEnum dither = (DitherEnum)_dither->getValueAtTime(time);
@@ -1018,7 +1022,7 @@ QuantizePluginFactory::describeInContext(ImageEffectDescriptor &desc,
         DoubleParamDescriptor* param = desc.defineDoubleParam(kParamColors);
         param->setLabel(kParamColorsLabel);
         param->setHint(kParamColorsHint);
-        param->setRange(kParamColorsMin, DBL_MAX);
+        param->setRange(-DBL_MAX, DBL_MAX); // as in the reference host
         param->setDisplayRange(kParamColorsMin, kParamColorsMax);
         param->setDefault(kParamColorsDefault);
         if (page) {
