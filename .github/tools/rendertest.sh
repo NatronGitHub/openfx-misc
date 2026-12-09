@@ -2366,6 +2366,10 @@ tests=(
     "VectorBlur Gather UVs, UV Alpha below 0.01|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0,0,0,0||-i Source=solid:1,1,1,1 -i UV=solid:0,0.001,0,0.005 -i Mask=none alpha=3 output=1 method=Gather --frames 0 --window 100,100,101,101"
     # Soft Lines at Motion Amount 0 (the default): every pixel is spread over 3 by 3, so it is no identity
     "VectorBlur Scatter Soft Lines at Motion Amount 0|net.sf.openfx.VectorBlur|general|float|notidentity+tol=1e-6+mean=0.111111,0.111111,0.111111,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none softLines=1 --frames 0 --window 32,32,33,33"
+    # a short gaussian segment far from its pixel (0.70 to 0.71 pixel above it, a deviation of 1.6e-3 pixel):
+    # the impulse moves to the pixel above, and its own pixel gets nothing (the weights do not underflow)
+    "VectorBlur Scatter gaussian of a short far segment|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=1,1,1,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none uvOffset=0,0.01 shutterOffset=70 motionFalloff=0.08 motionAmount=1,1 --frames 0 --window 32,33,33,34"
+    "VectorBlur Scatter gaussian of a short far segment, its pixel|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0,0,0,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none uvOffset=0,0.01 shutterOffset=70 motionFalloff=0.08 motionAmount=1,1 --frames 0 --window 32,32,33,33"
     # FrameBlend Min/Max where no frame is used (FgM > 0 everywhere): 0 (it was +-infinity)
     "FrameBlend Min no frame|net.sf.openfx.FrameBlend|filter|*|mean=0,0,0,0||-i Source=solid:0.5,0.5,0.5,1 -i FgM=solid:1,1,1,1 -i Mask=none operation=Min"
     # Product where no frame is used: the initial value, white (it was almost black on byte and short images, issue #335)
