@@ -48,8 +48,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginIdentifier "net.sf.openfx.PLogLin"
 // History:
 // version 1.0: initial version
-// version 1.1: channels with nGamma = 0 (Log to Lin), or linRef <= 0 or density = 0 (Lin to Log), are passed through;
-//              the results are capped to the float range;
+// version 1.1: Log to Lin with nGamma = 0 gives the limit of the formula (0, or the float maximum, negated with
+//              a negative linRef);
+//              channels with linRef <= 0 or density = 0 (Lin to Log) are passed through;
+//              the results are capped to the float range (NaN stays NaN);
 //              NaN/inf-safe premultiply (SupportExt #73, #79);
 //              keep a premult value set by the user when the Source clip is connected after load (#460);
 //              an Operation value that is not an option (a corrupt project) fails the render with an error (#506)
@@ -207,11 +209,24 @@ protected:
             return 0.;
         }
         // pow overflows to +inf with a tiny nGamma, which gives NaN when premultiplied by
-        // alpha = 0: cap the result to the float range (never NaN: linRef is finite and
-        // non-zero, pow is positive). It is unchanged whenever it fits in a float.
-        double ret = _linRef[c] * std::pow( 10.0, (xLog * 1023. - _logRef[c]) * _density[c] / _nGamma[c] );
+        // alpha = 0: cap the result to the float range. It is unchanged whenever it fits in
+        // a float, and NaN only for a NaN input (linRef is finite and non-zero, pow is
+        // positive), which stays NaN.
+        double exponent = (xLog * 1023. - _logRef[c]) * _density[c];
+        if (_nGamma[c] == 0.) {
+            // the limit of the formula: 10^(+inf) is +inf (capped below), 10^(-inf) is 0,
+            // and 10^(0/0) is taken as 1 (a NaN exponent stays NaN)
+            if (exponent > 0.) {
+                exponent = HUGE_VAL;
+            } else if (exponent < 0.) {
+                exponent = -HUGE_VAL;
+            }
+        } else {
+            exponent /= _nGamma[c];
+        }
+        double ret = _linRef[c] * std::pow(10.0, exponent);
 
-        return (std::max)( -(double)FLT_MAX, (std::min)(ret, (double)FLT_MAX) );
+        return (std::min)( (std::max)(ret, -(double)FLT_MAX), (double)FLT_MAX ); // NaN stays NaN
     }
 
     double lin2log(double xLin,
@@ -224,16 +239,11 @@ protected:
         double ratio = (std::min)( (std::max)(xLin, 1e-10) / _linRef[c], DBL_MAX );
         double ret = (_logRef[c] + std::log10(ratio) * _nGamma[c] / _density[c]) / 1023.;
 
-        return (std::max)( -(double)FLT_MAX, (std::min)(ret, (double)FLT_MAX) );
+        return (std::min)( (std::max)(ret, -(double)FLT_MAX), (double)FLT_MAX ); // NaN stays NaN
     }
 
     // the conversion is undefined for this channel with these parameters (it would divide by zero,
     // or take the log of a negative value): the channel is passed through
-    bool log2linUndefined(int c) const
-    {
-        return _nGamma[c] == 0.;
-    }
-
     bool lin2logUndefined(int c) const
     {
         return _linRef[c] <= 0. || _density[c] == 0.;
@@ -313,8 +323,7 @@ public:
 
     void multiThreadProcessImages(const OfxRectI& procWindow, const OfxPointD& rs) OVERRIDE FINAL
     {
-        // channels with nGamma = 0 are passed through (copied from the source)
-        ofxsProcessRGB<nComponents>(*this, _processR && !log2linUndefined(0), _processG && !log2linUndefined(1), _processB && !log2linUndefined(2), procWindow, rs);
+        ofxsProcessRGB<nComponents>(*this, _processR, _processG, _processB, procWindow, rs);
     } // multiThreadProcessImages
 
 public:

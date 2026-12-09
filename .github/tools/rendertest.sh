@@ -887,6 +887,10 @@ tests=(
     "ColorCorrect gamma negatives|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e-4+mean=-0.25,0.25,0.5625,1||-i Source=solid:-0.25,0.5,0.75,1 -i Mask=none MasterGamma=0.5,0.5,0.5,0.5"
     "ColorCorrect 2 gamma negatives|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e-4+mean=-0.25,0.25,0.5625,1||-m 2 -i Source=solid:-0.25,0.5,0.75,1 -i Mask=none MasterGamma=0.5,0.5,0.5,0.5 clampBlack=0"
     "ColorCorrect contrast gamma negatives|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e-3+mean=-7.716049,1.929012,9.765625,1||-i Source=solid:-0.25,0.5,0.75,1 -i Mask=none MasterContrast=2,2,2,2 MasterGamma=0.5,0.5,0.5,0.5"
+    # a Mix Luminance below 0 is 0: the corrected colour (Gain 2)
+    "ColorCorrect mix luminance below 0|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e-6+mean=0.5,1,1.5,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none MasterGain=2,2,2,2 mixLuminance=-1"
+    # a large Contrast is one power, (v / 0.18)^500 * 0.18: 0.1 and 0.15 underflow to 0 (not 0 * inf = NaN), 0.18 stays (to float precision raised to 500: 4e-6)
+    "ColorCorrect contrast 500|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e-4+mean=0,0,0.18,1||-i Source=solid:0.1,0.15,0.18,1 -i Mask=none MasterContrast=500,500,500,500"
     "ColorCorrect contrast 2 gamma 0 negatives|net.sf.openfx.ColorCorrectPlugin|filter|float|mean=-2,-2,-2,1||-i Source=solid:-2,-2,-2,1 -i Mask=none MasterContrast=2,2,2,2 MasterGamma=0,0,0,0"
     "ColorCorrect contrast 2 gamma 0.01 negatives|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e33+mean=-3.402823e38,-3.402823e38,-3.402823e38,1||-i Source=solid:-2,-2,-2,1 -i Mask=none MasterContrast=2,2,2,2 MasterGamma=0.01,0.01,0.01,0.01 --frames 0 --window 0,0,1,1"
     # ColorCorrect 3 Gamma on positive values (issue #289): Gamma 0 gives 1 (0 stays 0); a gamma below 0.001
@@ -1052,8 +1056,10 @@ tests=(
     "ColorCorrect test midtones|net.sf.openfx.ColorCorrectPlugin|filter|*|mean=0.25,0.25,0.25,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none test=1"
     "ColorCorrect test shadows/midtones|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e-4+mean=0,0.064815,0,1||-i Source=solid:0.03,0.03,0.03,1 -i Mask=none test=1"
     "ColorCorrect test midtones/highlights|net.sf.openfx.ColorCorrectPlugin|filter|*|mean=1,0.736,1,1||-i Source=solid:0.8,0.8,0.8,1 -i Mask=none test=1"
-    # PLogLin: the undefined conversions pass the channels through (were 1/0 and log of inf)
-    "PLogLin nGamma 0|net.sf.openfx.PLogLin|filter|*|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none nGamma=0,0,0"
+    # PLogLin Log to Lin with nGamma 0: the formula's limit, 0 below Log Reference (445 / 1023) and the float maximum
+    # above (capped inf)
+    "PLogLin nGamma 0|net.sf.openfx.PLogLin|filter|float|tol=1e33+mean=0,3.402823e38,3.402823e38,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none nGamma=0,0,0"
+    # PLogLin Lin to Log: the undefined conversions pass the channels through (were 1/0 and log of inf)
     "PLogLin linRef 0|net.sf.openfx.PLogLin|filter|*|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none operation=1 linRef=0,0,0"
     "PLogLin density 0|net.sf.openfx.PLogLin|filter|*|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none operation=1 density=0,0,0"
     # PLogLin: a tiny nGamma overflows pow (capped to FLT_MAX), premultiplied by alpha 0
@@ -1258,6 +1264,10 @@ tests=(
     # params and sends no clip instanceChanged, so the connection itself is not exercised here (#462).
     "Quantize premult not edited|net.sf.openfx.Quantize|filter|float|value:premultChanged=0||-i Source=checker:32 --frames 0"
     "Quantize premult edited|net.sf.openfx.Quantize|filter|float|value:premult=1+value:premultChanged=1||-i Source=checker:32 premult=1 --frames 0"
+    # Quantize without dithering: Colors 1 renders as Colors 2 (it would divide by 0), Colors 0 gives 0 (floor(0) / -1)
+    "Quantize colors 2|net.sf.openfx.Quantize|filter|float|tol=1e-6+mean=0,0,1,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none colors=2"
+    "Quantize colors 1 as 2|net.sf.openfx.Quantize|filter|float|tol=1e-6+mean=0,0,1,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none colors=1"
+    "Quantize colors 0|net.sf.openfx.Quantize|filter|float|tol=1e-6+mean=0,0,0,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none colors=0"
     "PLogLin premult edited|net.sf.openfx.PLogLin|filter|float|value:premult=1+value:premultChanged=1||-i Source=checker:32 premult=1 --frames 0"
     "Log2Lin premult edited|net.sf.openfx.Log2Lin|filter|float|value:premult=1+value:premultChanged=1||-i Source=checker:32 premult=1 --frames 0"
     "Clamp channels not edited|net.sf.openfx.Clamp|filter|float|value:processChanged=0||-i Source=checker:32 --frames 0"

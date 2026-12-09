@@ -48,10 +48,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // History:
 // version 1.0: initial version
 // version 1.1: also pass through the channels where black and white are almost equal (the offset rounds to 1),
-//              or where the offset overflows; Log to Lin results are capped to the float range;
+//              or where the offset overflows; Log to Lin results are capped to the float range (NaN stays NaN);
 //              NaN/inf-safe premultiply (SupportExt #73, #79);
 //              keep a premult value set by the user when the Source clip is connected after load (#460);
-//              an Operation value that is not an option (a corrupt project) fails the render with an error (#506)
+//              an Operation value that is not an option (a corrupt project) fails the render with an error (#506);
+//              Black, White and Gamma have no hard range, and a negative Gamma is used as is
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
@@ -163,7 +164,7 @@ enum OperationEnum
 
 #define kParamGamma "gamma"
 #define kParamGammaLabel "Gamma"
-#define kParamGammaHint "The film response gamma value (minimum 0.001)."
+#define kParamGammaHint "The film response gamma value. A gamma from 0 to 0.001 is used as 0.001."
 #define kParamGammaDefault 0.6
 #define kParamGammaMin 0.001
 
@@ -195,10 +196,10 @@ protected:
         double retval = _gain[c] * (std::pow(10., (1023. * xLog - _whitepoint[c]) * 0.002 / _gamma[c]) - _offset[c]);
 
         // pow overflows to +inf with a small gamma (e.g. kParamGammaMin), which gives NaN when
-        // premultiplied by alpha = 0: cap the result to the float range. The result is never
-        // NaN (the gain is finite and non-zero, the offset is finite), and it is unchanged
-        // whenever it fits in a float.
-        return (std::max)( -(double)FLT_MAX, (std::min)(retval, (double)FLT_MAX) );
+        // premultiplied by alpha = 0: cap the result to the float range. The result is NaN
+        // only for a NaN input (the gain is finite and non-zero, the offset is finite), which
+        // stays NaN, and it is unchanged whenever it fits in a float.
+        return (std::min)( (std::max)(retval, -(double)FLT_MAX), (double)FLT_MAX );
     }
 
     double lin2log(double xLin,
@@ -265,9 +266,10 @@ public:
         _processG = processG;
         _processB = processB;
         for (int c = 0; c < 3; ++c) {
-            // gamma <= 0 would divide by zero or have no meaning (the hard range is
-            // unbounded): it is used as kParamGammaMin
-            const double g = (std::max)(gamma[c], kParamGammaMin);
+            // a negative gamma is used as is, as in the reference host (the hard range was 0..1 in
+            // Natron 2.5.0, so no saved project has one); a gamma in [0, kParamGammaMin), which
+            // would divide by zero or overflow, is used as kParamGammaMin
+            const double g = (gamma[c] < 0.) ? gamma[c] : (std::max)(gamma[c], kParamGammaMin);
             const double e = (black[c] - white[c]) * 0.002 / g;
             // e >= log10(DBL_MAX) (e.g. black = 1023, white = 0, gamma = 0.001) makes the offset
             // overflow to +inf, the gain -0, and both conversions NaN: pass the channel through.

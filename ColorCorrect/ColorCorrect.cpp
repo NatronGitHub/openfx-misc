@@ -43,7 +43,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "The ranges of the shadows, midtones and highlights are controlled by the curves " \
     "in the \"Ranges\" tab.\n" \
     "The Contrast adjustment works using the formula: Output = (Input/0.18)^Contrast*0.18. " \
-    "Negative values are multiplied by (0.18^(1-Contrast))^(1/Gamma). Gamma 0 gives 1 for positive values and keeps the negative ones, " \
+    "Negative values are multiplied by (0.18^(1-Contrast))^(1/Gamma). A negative Contrast makes the positive values 0.18^(1-Contrast). Gamma 0 gives 1 for positive values and keeps the negative ones, " \
     "and a Gamma between 0 and 0.001 gives the same output as 0.001 " \
     "(before version 3, Contrast and Gamma left the negative values unchanged, and Gamma 0 gave 0 below 1 and the largest float above 1).\n" \
     "\n" \
@@ -57,10 +57,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 2.2: gamma = 0 gives its limit (0 below 1, 1 at 1, FLT_MAX above 1) instead of dividing by zero, and
 //              the results of a small gamma are capped to FLT_MAX; NaN/inf-safe premultiply
 //              (SupportExt #73, #79); a NaN value no longer converts NaN to int for the curve lookup (#178);
-//              add the Mix Luminance and Test parameters (default 0 and off) (#289)
+//              add the Mix Luminance and Test parameters (default 0 and off; a Mix Luminance below 0 is 0) (#289)
 // version 3.0: Clamp Black is off by default (#272); Contrast and Gamma also change the negative values, and
-//              Gamma 0 and the small gammas follow the reference (#289, see contrastGammaV3()). Version 2.2 is
-//              kept, obsolete.
+//              a negative Contrast, Gamma 0, the negative gammas and the small gammas follow the reference (#289, see
+//              contrastGammaV3()). Version 2.2 is kept, obsolete.
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
@@ -144,7 +144,7 @@ static const std::string kParamOffset = std::string("Offset");
 #define kParamMixLuminance "mixLuminance"
 #define kParamMixLuminanceLabel "Mix Luminance"
 #define kParamMixLuminanceHint "How much of the luminance of the input is kept after the color correction. " \
-    "0 keeps the luminance of the corrected image, 1 gives the luminance of the input. " \
+    "0 keeps the luminance of the corrected image, 1 gives the luminance of the input, and a value below 0 is 0. " \
     "The luminance is computed with the Luminance Math formula from the sRGB-encoded red, green and blue channels, " \
     "and the same value is added to the three sRGB-encoded channels of the corrected image."
 
@@ -334,7 +334,8 @@ private:
         return v;
     }
 
-    // Version 3, the tests/nuke reference: as version 2 for v > 0, negative values are multiplied by
+    // Version 3, the tests/nuke reference: as version 2 for v > 0 (but a negative contrast gives 0.18^(1 - contrast)
+    // before Gamma), negative values are multiplied by
     // (0.18^(1 - contrast))^(1 / gamma), Gamma 0 gives 1 for positive values and keeps the negative ones, a gamma
     // in (0, 0.001) is 0.001; the results are capped to the float range, and infinite or NaN values are kept
     static double contrastGammaV3(double v,
@@ -344,11 +345,16 @@ private:
         if ( !std::isfinite(v) || (v == 0.) ) {
             return v;
         }
-        // the exponent of Gamma (1 / gamma), as in the tests/nuke reference: 0 for gamma 0, at most 1000
-        const double exponent = (gamma == 0.) ? 0. : 1. / ( (gamma > 0. && gamma < kGammaMin) ? kGammaMin : gamma );
+        // the exponent of Gamma (1 / gamma), as in the tests/nuke reference: 0 for a gamma <= 0 (the positive
+        // values become 1, the negative ones are unchanged), at most 1000
+        const double exponent = (gamma > 0.) ? 1. / (std::max)(gamma, kGammaMin) : 0.;
         if (v > 0) {
             if (contrast != 1.) {
-                v = (std::min)( std::pow(v / 0.18, contrast) * 0.18, (double)FLT_MAX );
+                // as in the tests/nuke reference, a negative Contrast makes the positive values 0.18^(1 - contrast)
+                // ((v / 0.18)^contrast * 0.18 with the exponent of v at 0); computed as one power, so that a large
+                // Contrast neither overflows nor underflows to 0 * inf
+                v = (std::min)( (contrast < 0.) ? std::pow(0.18, 1. - contrast) : std::pow(v / 0.18, contrast) * 0.18,
+                                (double)FLT_MAX );
             }
 
             // pow of a positive value is never NaN; pow(0, 0) (contrast underflow, gamma 0) is 1
@@ -1071,7 +1077,8 @@ ColorCorrectPlugin::setupAndProcess(ColorCorrecterBase &processor,
     bool processG = _processG->getValueAtTime(time);
     bool processB = _processB->getValueAtTime(time);
     bool processA = _processA->getValueAtTime(time);
-    double mixLuminance = _mixLuminance->getValueAtTime(time);
+    // below 0, the luminance of the corrected image (NaN gives 0 too)
+    double mixLuminance = (std::max)( 0., _mixLuminance->getValueAtTime(time) );
     bool test = _test->getValueAtTime(time);
 
     processor.setColorControlValues(masterValues, shadowValues, midtoneValues, highlightValues, luminanceMath, premult, premultChannel, mix,
