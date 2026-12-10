@@ -21,9 +21,11 @@
  * OFX CImgEqualize plugin.
  */
 
+#include <algorithm> // max
 #include <memory>
 #include <cmath>
 #include <cfloat> // DBL_MAX
+#include <climits> // INT_MAX
 #include <cstring>
 #if defined(_WIN32) || defined(__WIN32__) || defined(WIN32)
 #include <windows.h>
@@ -56,7 +58,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 1.0: initial version
 // version 2.0: use kNatronOfxParamProcess* parameters
 // version 2.1: NaN/inf-safe premultiply (SupportExt #73, #79); Clamp to Range (on by default): values
-//      outside [Min, Max] count as Min or Max in the histogram
+//      outside [Min, Max] count as Min or Max in the histogram; NbLevels is at least 1
 // #271, in the current minor versions: a Fringe checkbox on the mask of the plug-ins with a Mask input
 //      (off by default) applies the effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult, where there is one
@@ -166,7 +168,8 @@ public:
             // both accept vmin > vmax)
             cimg.cut(vmin, vmax);
         }
-        cimg.equalize(params.nb_levels, vmin, vmax);
+        // at least one level, also on hosts that do not clamp the param to its range
+        cimg.equalize(std::max(1, params.nb_levels), vmin, vmax);
     }
 
     //virtual bool isIdentity(const IsIdentityArguments &/*args*/, const CImgEqualizeParams& /*params*/) OVERRIDE FINAL
@@ -235,6 +238,7 @@ CImgEqualizePluginFactory::describeInContext(ImageEffectDescriptor& desc,
         param->setLabel(kParamNbLevelsLabel);
         param->setHint(kParamNbLevelsHint);
         param->setDefault(kParamNbLevelsDefault);
+        param->setRange(1, INT_MAX);
         if (page) {
             page->addChild(*param);
         }
