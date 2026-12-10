@@ -14,19 +14,20 @@ and defaults) were made before its first release.
 
 - The blur is the thin-lens circle of confusion, which is linear in inverse depth: the blur of a
   pixel is proportional to its inverse-depth (or disparity) distance to the focus, and `Size` is
-  the blur radius at infinity (with no Depth of Focus). The blur radii go in steps, the kernel
+  the blur radius at infinity (with no Depth of Field). The blur radii go in steps, the kernel
   levels, which are finer for small blurs (evenly spaced in the square root of the radius), as in
   the reference's renders, and each level is a slice.
-- Six depth types: Depth, Disparity (zero at infinity), Disparity with Offset (stereo or
-  monocular estimates, whose offset is unknown), Direct (a map that directly controls the
-  blur), and Negated Depth and Negated Disparity.
+- The reference node's eight maths: Direct (a map that directly controls the blur), Depth,
+  Far = 0 (a disparity, zero at infinity), Far = 1 (a normalized depth buffer), and their
+  negated versions; -Direct also fits stereo or monocular disparity estimates, whose offset is
+  unknown. The reference node's parameters, setup outputs and filter controls (section 7).
 - Each pixel is in the slice of its kernel level, and the background hidden by each slice in
   front of the focal plane is filled before the slice is merged, so a blurred foreground has no
   hard inner edge over a sharp background.
 - Remaining artifacts: fringes at antialiased depth edges (3.6), a filled background that can
   look smeared (3.2), and steps of the blur radius on depth gradients, as in the reference's
   renders (3.1).
-- Faster methods (section 8): the Disc aperture switches to the FFT at large radii, as the
+- Faster methods (section 8): the Disc filter switches to the FFT at large radii, as the
   Gaussian does; a GPU path for the same layered method comes next.
 
 ## 1. The model
@@ -81,58 +82,68 @@ Two practical consequences:
   parametrization by "blur at infinity" makes Size the blur of the objects at infinite depth; the
   physical one,
   blur = K*|1/z - 1/z_f| with K = A*f in pixel-depth units, or K*|d - d_f| for disparity, is the
-  Disparity with Offset type (1.3).
+  Direct or -Direct math (1.3).
 - Only the ratio z_f/z matters, so the depth map can be in any unit, as long as Focus and Depth of
   Focus are in the same unit.
 
-### 1.3 Depth types
+### 1.3 Math (depth interpretations)
 
 `BlurModel` gives the signed blur radius of a pixel from its Depth value v (negative behind the
 focus, positive in front of it), clamped to [-Maximum Size, Maximum Size]; its kernel diameter
-is twice this radius.
+is twice this radius. C is Focus Plane (C).
 
-| Depth Type | Signed defocus s | Blur radius |
+| Math | Signed defocus s | Blur radius |
 |---|---|---|
-| Depth | focus/v - 1 | Size*max(0, \|s\| - dof/2) |
-| Disparity | v/focus - 1 | Size*max(0, \|s\| - dof/2) |
-| Disparity with Offset | v - focus | Size*max(0, \|s\| - dof/2) |
-| Direct | focus - v (larger values are farther) | Size*max(0, \|s\| - dof/2) |
-| Negated Depth, Negated Disparity | Depth and Disparity of -v, with a focus of -focus | |
+| Direct | C - v (larger values are farther) | Size*max(0, \|s\| - dof/2) |
+| Depth | C/v - 1 | Size*max(0, \|s\| - dof/2) |
+| Far = 0 (disparity) | v/C - 1 | Size*max(0, \|s\| - dof/2) |
+| Far = 1 | Far = 0 of w = 1 - v, with the focus 1 - C | |
+| -Direct | v - C (larger values are nearer) | Size*max(0, \|s\| - dof/2) |
+| -Depth | Depth of w = -v, with the focus \|C\| | |
+| Far = -0 | Far = 0 of w = -v, with the focus \|C\| | |
+| Far = -1 | Far = 0 of w = 1 + v, with the focus 1 - \|C\| | |
 
-For Depth and Disparity, the ratio focus/v (v/focus) is 0 when it is not positive or is NaN: a
-depth <= 0, a disparity <= 0, a negative focus and NaN values are at infinity. A pixel outside
-the Depth image has the value 0. With the same Size, Disparity with Offset and Direct give the
-same blur radius, Size*|v - focus|; they only differ by the order of the slices: larger values
-are nearer for Disparity with Offset and farther for Direct. A NaN value is in focus for them.
+For the depth and disparity maths, the ratio C/w (w/C) is 0 when it is not positive or is NaN: a
+depth <= 0, a disparity <= 0, a negative focus and NaN values are at infinity. So Far = 1 has
+its far plane (v = 1) at infinity, and Far = -1 its far plane at v = -1. In the negated maths,
+|C| is the value of |Z| in focus, so C may be given with either sign. A pixel outside the Depth
+image has the value 0. With the same Size, Direct and -Direct give the same blur radius,
+Size*|v - C|; they only differ by the order of the slices: larger values are farther for Direct
+and nearer for -Direct. A NaN value is in focus for them.
 
-- **Depth and Disparity.** With no Depth of Focus, the blur radius is Size*|1 - z_f/z|, the
-  thin-lens formula of 1.1, and Size is the blur at infinity. A Depth of Focus only subtracts a
-  dead zone (1.4), so the blur at infinity is then Size*(1 - dof/2), less than Size. A Disparity
-  map must be zero at infinity (d = k/z). The negated types are for maps of -depth and
+The reference node does not follow these definitions everywhere: its -Depth gives the blur
+2 - d (in units of Size) instead of d for C > 0, and its -Depth, Far = 1, Far = -0 and Far = -1
+put the pixels that are farther than the focus plane (by their tooltips) in front of it, in its
+setup views and in its renders. ZDefocusCImg follows the definitions; tests/nuke records these
+differences.
+
+- **Depth and Far = 0.** With no Depth of Field, the blur radius is Size*|1 - z_f/z|, the
+  thin-lens formula of 1.1, and Size is the blur at infinity. A Depth of Field only subtracts a
+  dead zone (1.4), so the blur at infinity is then Size*(1 - dof/2), less than Size. A disparity
+  map must be zero at infinity (d = k/z). The negated maths are for maps of -depth and
   -1/depth. The formula holds for every focus. With a focus of 0, a depth map is blurred by Size
   everywhere (the ratio is 0), and a disparity map by Maximum Size wherever the disparity is
   above 0 (the ratio is infinite), and by Size at a disparity of 0 (0/0 counts as 0). So neither
-  can keep a sky sharp: a sharp sky (a disparity of 0) is Disparity with Offset with a focus of
-  0.
-- **Disparity with Offset.** Stereo disparity maps are often relative to the convergence plane
-  (d = b*f_px/z - d0), and monocular depth estimators such as MiDaS or Depth Anything predict
-  *affine-invariant* inverse depth (unknown scale and shift) [84, 2022], [85, 2024]. d/d_f - 1 is wrong for
-  them, but Size*|d - d_f| is exact whatever the offset, because the offset cancels. Size is the
-  blur per unit of disparity (K of 1.2, with the scale of the map).
-- **Direct.** The value directly controls the blur: the radius is Size*|v - focus|, and larger
-  values are farther. For example a depth-like map that is linear in the blur. Depth of Focus is
+  can keep a sky sharp: a sharp sky (a disparity of 0) is -Direct with a focus of 0.
+- **-Direct for disparity maps with an offset.** Stereo disparity maps are often relative to the
+  convergence plane (d = b*f_px/z - d0), and monocular depth estimators such as MiDaS or Depth
+  Anything predict *affine-invariant* inverse depth (unknown scale and shift) [84, 2022], [85,
+  2024]. d/d_f - 1 is wrong for them, but Size*|d - d_f| is exact whatever the offset, because the
+  offset cancels. Size is the blur per unit of disparity (K of 1.2, with the scale of the map).
+- **Direct.** The value directly controls the blur: the radius is Size*|v - C|, and larger
+  values are farther. For example a depth-like map that is linear in the blur. Depth of Field is
   a dead zone in the same units. A renderer's unsigned defocus (CoC) pass is not a Direct map: it
   does not say which side of the focal plane a pixel is on, which the slice order needs.
 
 ### 1.4 Depth of focus
 
-`Depth of Focus` is a depth slice around the focus that is entirely in focus. For Depth and
-Disparity (and the negated types), it is in units of the normalized defocus: the blur radius is
+`Depth of Field` is a depth slice around the focus that is entirely in focus. For Depth and
+Far = 0 (and the other disparity and negated maths), it is in units of the normalized defocus: the blur radius is
 Size*max(0, |s| - dof/2) (1.3), i.e. the in-focus range is [w_f*(1 - dof/2), w_f*(1 + dof/2)] in
-inverse depth w (with dof >= 2, everything behind the focus is in focus). For Disparity with Offset
-and Direct, it is in the units of the input: [focus - dof/2, focus + dof/2]. Inside, the blur is 0;
+inverse depth w (with dof >= 2, everything behind the focus is in focus). For Direct
+and -Direct, it is in the units of the input: [focus - dof/2, focus + dof/2]. Inside, the blur is 0;
 outside, the blur grows linearly with the distance to the range, so it is continuous at the limits
-of the depth of focus. A Depth of Focus never adds blur, and the blur stays monotonic in depth
+of the depth of focus. A Depth of Field never adds blur, and the blur stays monotonic in depth
 (without Blur Inside).
 
 With **Blur Inside** (on by default: a small amount of blur is applied to the in-focus region),
@@ -170,9 +181,10 @@ acceptable CoC, c_max = Size*dof (a diameter).
 
 All in `ZDefocusPlugin::render()` unless noted.
 
-1. **Parameters.** In draft mode or at a reduced render scale the aperture is forced to
-   Gaussian. A Custom aperture without a usable Filter image falls back to Disc.
-2. **Custom kernel** (`getCustomKernel()`): the Filter alpha (or luminance) within its RoD,
+1. **Parameters.** In draft mode or at a reduced render scale the filter is forced to the
+   Gaussian. The Image filter without a usable Filter image falls back to the Disc. The setup
+   outputs are rendered by `renderSetup()` and `renderFilterShape()` instead of the steps below.
+2. **Image kernel** (`getCustomKernel()`): the Filter alpha (or luminance) within its RoD,
    cropped to the bounding box of the pixels above 1/1000 of the maximum.
 3. **Focus** (`getFocusValue()`): the Focus parameter, or the Depth value at the Focus Point
    pixel.
@@ -184,30 +196,32 @@ All in `ZDefocusPlugin::render()` unless noted.
    its edge pixels are repeated, with the depth of the repeated pixel (edge-repeat boundary
    conditions, 3.4: `loadPremultiplied()`, `sliceCoordinates()`). For each pixel: the signed
    blur radius b (1.3) gives the slice coordinate q, the kernel level of |b| with the sign of b
-   (`BlurModel::sliceCoordinate()`, `KernelLevels::level()`, 6.2). With m = Maximum Size,
-   r0 = 10/23, M = m - r0 and n = min(ceil(2m), 50) levels on each side, the level of |b| <= m is
-   min(n, floor((n + 1/2)*(sqrt((|b| - r0)/M) + r0/M))), and 0 for |b| <= r0. The pixel is in
+   (`BlurModel::sliceCoordinate()`, `KernelLevels::level()`, 6.2). With the automatic layer
+   spacing, m = Maximum Size, r0 = 10/23, M = m - r0 and n = min(ceil(2m), 50) levels on each
+   side, the level of |b| <= m is min(n, floor((n + 1/2)*(sqrt((|b| - r0)/M) + r0/M))), and 0 for
+   |b| <= r0; without it, n = Depth Layers and the step boundaries follow the Layer Curve
+   (`KernelLevels`). The pixel is in
    slice q only (`sliceWeight()`).
 7. **Slice bounding boxes**: each pixel is in the box of its slice.
 8. **Per slice, from k = -n (farthest, most blurred background) to k = +n (nearest)**:
-   - kernel radius r_k = r0 + M*((|k| + 1/2)/(n + 1/2) - r0/M)^2, the middle of the step of
-     level |k| (`KernelLevels::radius()`), and 0 for k = 0, times the render scale (and divided
-     by the pixel aspect ratio along x);
+   - kernel radius r_k, the middle of the step of level |k| (`KernelLevels::radius()`), times
+     the render scale (divided by the pixel aspect ratio along x, and by the Aspect Ratio along
+     the larger axis);
    - crop the slice bounding box grown by the kernel radius (twice the kernel radius with the
      background fill below, which is blurred from the pixels around);
    - build a layer with C + 1 channels (`setWeightedImage()`): the premultiplied color of the
      slice pixels times their weight, and the weight (the slice mask M_k).
-     For a slice in front of the focal plane (k > 0) with Fill Background on, C + 1 more
+     For a slice in front of the focal plane (k > 0) with Fill Foreground on, C + 1 more
      channels: the premultiplied color behind the slice and its weight (`behindWeight()`:
      1 for the pixels behind slice k, q < k, that are not blurrier than it, |q| <= k);
-   - blur all channels with the aperture (`apertureBlur()`), with zero boundary conditions
+   - blur all channels with the filter (`apertureBlur()`), with zero boundary conditions
      outside of the processed rectangle, which contains the kernel of every rendered pixel:
      Gaussian (`gaussianBlur()`: a separable Gaussian of standard deviation r/sqrt(8),
      truncated to |dx|, |dy| <= r, a direct convolution for small kernels and the FFT for
      large ones), antialiased elliptic disc (`discBlur()`, row prefix sums for small kernels and
      the FFT for large ones: an edge at the ellipse of y radius r - 0.57, smoothed by a Gaussian
-     of standard deviation 0.23 pixel),
-     or custom kernel
+     of standard deviation 0.23 pixel), a Filter Shape between 0 and 1 (`blendBlur()`: a flat
+     top out to the shape times the radius, then the Gaussian's falloff), or the Image kernel
      (`customBlur()`, direct convolution or FFT);
    - fill the hidden background (`fillHiddenBackground()`, 3.2): where the blurred
      slice mask a is above a tenth of the mask of a single pixel (1/(kernel area)), the uncovered
@@ -221,7 +235,9 @@ All in `ZDefocusPlugin::render()` unless noted.
    - merge over the accumulated result (`mergeOver()`), with a = clamp(blur(M_k), 0, 1):
      result = blur(C_k) + (1 - a)*result, coverage = a + (1 - a)*coverage. This is the
      Porter-Duff "over" [5, 1984].
-9. **Output**: result/coverage, then unpremultiplied if the Source was unpremultiplied.
+9. **Output**: result/coverage, then unpremultiplied if the Source was unpremultiplied. Gamma
+   Correction and Bloom (`gammaAndBloom()`) apply to the Source before step 6, and their inverse
+   gamma after; then the Mask, Mix and the processed channels (`mixPixel()`).
 
 The final division by coverage is what removes the dark halos: where a far slice has a hole
 (the pixels that belong to a nearer slice), its blurred color and its blurred mask are both
@@ -230,9 +246,9 @@ equivalent to filling the hole with a normalized convolution of the far slice, a
 far slice's blur. The background fill of step 8 does the same before each near slice, at the
 size of the near slice's blur, where the near slice is semi-transparent.
 
-**Measured behaviour.** The defaults (7.3) match the reference node's renders at its defaults.
+**Measured behaviour.** The defaults (7.2) match the reference node's renders at its defaults.
 At its default math ("far = 0", an inverse depth that is 0 at infinity), the reference's renders
-behave as Disparity: the blur radius is Size*|1 - disparity/focus|, so with the default focus of
+behave as Far = 0: the blur radius is Size*|1 - disparity/focus|, so with the default focus of
 0 every pixel with a disparity above 0 gets Maximum Size, and the sky gets Size. In the
 reference's renders, the kernel is the same within each step of the blur radius, and the step
 boundaries are those of step 6 within 3e-5 pixel (probed with the Disc on an impulse, at Maximum
@@ -247,7 +263,7 @@ way, so the levels are used for every aperture.
 
 What does not match: the edge is a single fit for all radii, so small blurs differ more. On an
 impulse, the difference grows as the kernel radius shrinks: 1.4e-4 at a radius of 9.9, 8.9e-4 at
-3.9, 1.0e-3 at 3.5 and 2.3e-3 at 2.9, at any Maximum Size. The Gaussian aperture, with the same
+3.9, 1.0e-3 at 3.5 and 2.3e-3 at 2.9, at any Maximum Size. The Gaussian filter, with the same
 levels, differs by up to 1.6e-3 at a radius of 4, and by at most 3.4e-4 from a radius of 8 on.
 
 ### 2.2 Complexity
@@ -268,7 +284,7 @@ Background), so in the worst case (every slice spans the image):
   complex FFT, plus one FFT of the kernel).
 
 On a depth gradient, the slices are strips, each grown by its kernel radius on each side, so the
-cost grows with the number of levels that the gradient spans. Fill Background blurs C + 1 more
+cost grows with the number of levels that the gradient spans. Fill Foreground blurs C + 1 more
 channels in the slices in front of the focal plane. With a scattered depth (foliage, noise),
 every level used covers the whole frame, so the cost is that of up to 2n + 1 full-frame slices
 (101 at Maximum Size 25 and above, 41 at Maximum Size 10).
@@ -283,7 +299,7 @@ Memory: the source (C floats per pixel), the slice coordinates, the result (C + 
 
 `customBlur()` uses the direct convolution when K*W*H < 100*F, where K is the number of kernel
 pixels and F the area of the zero-padded FFT, assuming 1 ns per pixel and kernel pixel for the
-direct convolution and 100 ns per FFT pixel, the cost that the Gaussian and Disc apertures use
+direct convolution and 100 ns per FFT pixel, the cost that the Gaussian and Disc filters use
 (`kGaussianFFTCost`, measured with pocketfft on 1920x1080 frames). Both paths
 give the same results up to rounding and FFT ringing (the mask is clamped to [0, 1] for that),
 and both compute a true convolution (CImg's `convolve()` mirrors the kernel, as the FFT product
@@ -330,7 +346,7 @@ hard inner edge, and its blur only spreads outwards. The effect is weaker when t
 also blurred (its hole is partly filled by its own blur). This is the "partial occlusion"
 problem [13, 2003], [15, 2005], [26, 2009], [31, 2012], [69, 2022].
 
-*Handled* by Fill Background (on by default, 6.3): before slice k > 0 is merged, the part of the
+*Handled* by Fill Foreground (on by default, 6.3): before slice k > 0 is merged, the part of the
 result that it covers but that is not covered yet gets an estimate of the hidden background: the
 source pixels behind slice k that are not blurrier than it, blurred with slice k's kernel (in
 the same pass as the slice) and normalized by their blurred weight. The foreground is then
@@ -402,7 +418,7 @@ the depth with edge-aware filtering and matting before rendering [51, 2015], [54
 
 Bright bokeh discs only appear if the input is scene-linear and not clipped (the plug-in works in
 float, so HDR input works). There is no bloom or gamma option for display-referred input. With the
-Gaussian aperture there are no bokeh shapes at all.
+Gaussian filter there are no bokeh shapes at all.
 
 ### 3.8 Other limitations
 
@@ -521,7 +537,7 @@ Gaussian-like blur, no bokeh shapes.
   defocus and radiance priors [71, 2023], lens-to-lens transformation [72, 2023], [73, 2023].
 - **Classical plus neural**: Peng et al.'s interactive portrait bokeh system [67, 2021]; the same
   group's BokehMe renders with a classical scatter driven by disparity (blur = K*(d - d_f), the
-  Disparity with Offset type of 1.3) and fixes the depth edges with a network [68, 2022], [75, 2025].
+  -Direct math of 1.3) and fixes the depth edges with a network [68, 2022], [75, 2025].
 - **Layered with inpainting**: MPIB builds a multiplane image from one image and its disparity,
   inpaints the hidden layers, blurs each and composites them [69, 2022]; Dr.Bokeh is a
   differentiable occlusion-aware layered renderer with background inpainting and explicitly
@@ -583,12 +599,12 @@ old output). Further improvements are listed in #266.
 ### 6.1 Blur model
 
 The blur follows the documented formula (1.3): one formula for depth and disparity maps, for
-every focus value, and a Depth of Focus that is only a dead zone. With no Depth of Focus, the
+every focus value, and a Depth of Field that is only a dead zone. With no Depth of Field, the
 output is the thin-lens formula Size*|z_f/z - 1|.
 
 ### 6.2 Kernel levels: the reference's blur steps
 
-The first versions spread the slices evenly in blur size, n = Focus Slices on each side, and
+The first versions spread the slices evenly in blur size, n slices on each side, and
 shared each pixel between its two neighbouring slices: with the slice coordinate q = blur*n/Max,
 k = floor(q) and t = q - k, it was fully in slice k and had the mask t in slice k + 1, a linear
 blend of two blur sizes in the spirit of the smooth matting functions of Kraus and Strengert
@@ -619,7 +635,7 @@ render (up to FFT rounding with large custom kernels). The blurred foreground is
 over a plausible background, which removes the hard inner edge of 3.2 and lets the foreground become
 transparent near its edges. This is what layered methods with "hidden surface" approximations do
 [24, 2008], [26, 2009], [21, 2007], [31, 2012], and what an option that fills the regions revealed
-when the foreground goes out of focus does. Fill Background can be switched off, since the filled
+when the foreground goes out of focus does. Fill Foreground can be switched off, since the filled
 background can show false detail.
 
 An alternative is a normalized convolution (or a pull-push pyramid [44, 1996], [21, 2007]) of the
@@ -629,7 +645,7 @@ the render window padding to stay tile-consistent.
 
 ### 6.4 Gaussian and disc kernels
 
-The Gaussian aperture of blur radius r has sigma = r/sqrt(8), truncated to |dx|, |dy| <= r. With
+The Gaussian filter of blur radius r has sigma = r/sqrt(8), truncated to |dx|, |dy| <= r. With
 this sigma, the Gaussian at the radius is exp(-4) = 1.8% of its peak, so the truncation, which
 gives the Gaussian the support of the disc (and an exact tile: no infinite tails), changes it
 little. It spreads less than the disc (0.72 to 0.76 times its standard deviation), so draft and
@@ -645,90 +661,84 @@ less is almost sharp. Each kernel row is a sum of nested centered boxes (its wei
 from its center), each computed with one difference of row prefix sums, so the cost grows with
 the radius, not with the kernel area. Large kernels use the FFT of the same 2D kernel (2.3).
 
-### 6.5 Depth types: Direct and Disparity with Offset
+### 6.5 The maths of the reference node
 
-- **Direct**: blur radius = Size*|v - focus|, larger values farther; the kernel levels are those
-  of this blur radius.
-- **Negated Depth** and **Negated Disparity**: the Depth and Disparity types of -v.
-- **Disparity with Offset**: blur radius = Size*|d - d_f|, Size in pixels per disparity
-  unit. Exact for stereo disparity with any convergence offset and for affine-invariant inverse
-  depth from monocular estimators [84, 2022], [85, 2024], and continuous at d_f = 0.
+- **Direct** and **-Direct**: blur radius = Size*|v - C|, larger values farther (Direct) or
+  nearer (-Direct); the kernel levels are those of this blur radius. -Direct is exact for stereo
+  disparity with any convergence offset and for affine-invariant inverse depth from monocular
+  estimators [84, 2022], [85, 2024], and continuous at d_f = 0.
+- **-Depth**, **Far = -0**: the Depth and Far = 0 maths of -v, with the focus |C|.
+- **Far = 1**, **Far = -1**: disparity maps 1 - v and 1 + v (1.3).
 
 ## 7. Mapping onto the reference node
 
-ZDefocusCImg's parameters map onto the controls of the same-named reference node as below (the
-first column has the names of its controls, the second what they do).
+ZDefocusCImg has the parameters of the same-named reference node, in the same order, with the
+same defaults and ranges, except as listed in 7.3 (the first column has the names of the
+reference's controls).
 
 ### 7.1 Math (depth interpretation)
 
-| math | Meaning | ZDefocusCImg |
-|---|---|---|
-| direct | The depth value directly controls the blur. | Depth Type = Direct; subtracting the focus (radius Size*\|v - focus\|) is our extension: with a focus of 0, the size is multiplied by the depth value |
-| depth | The depth value is the distance from the camera to the object at that pixel. | Depth Type = Depth |
-| far = 0 | The depth value is 1/distance. | Depth Type = Disparity |
-| far = 1 | The depth value is 0 at the near plane and 1 at the far plane. | missing (#266) |
-| -direct | As direct, the depth value directly controls the blur. | Depth Type = Disparity with Offset (larger values in front) |
-| -depth | The depth value is -distance in front of the camera. | Depth Type = Negated Depth |
-| far = -0 | The depth value is -1/distance. | Depth Type = Negated Disparity |
-| far = -1 | The depth value is 0 at the near plane and -1 at the far plane. | missing (#266) |
+The eight maths, in the reference's order (1.3): direct, depth, far = 0, far = 1, -direct,
+-depth, far = -0, far = -1. ZDefocusCImg follows their documented meaning where the reference's
+renders do not (1.3).
 
 ### 7.2 Controls
 
-| Control | What it does | ZDefocusCImg |
-|---|---|---|
-| size | The blur at infinite depth; nearer than the focus plane, the blur can be larger. | Size, a blur radius (the kernel diameter is 2*Size) |
-| maximum | The blur size is clipped at this value. | Maximum Size, a radius |
-| focus plane (C) | The depth that is entirely in focus. | Focus |
-| focal point | The position of the focal point in the image. | Focus Point, used if Use Focus Point is on |
-| depth of field | A depth slice around the focus plane that is entirely in focus. | Depth of Focus (1.4) |
-| blur inside | A small blur of the in-focus region. | Blur Inside (1.4) |
-| filter type, filter shape | filter type: disc, bladed or image; filter shape: from a Gaussian at 0 to a disc at 1 | Aperture: Gaussian (filter shape 0), Disc (filter shape 1), Custom (image) |
-| fill foreground | Fills the regions that a foreground reveals when it goes out of focus. | Fill Background (3.2, 6.3) |
-| depth layers, automatic layer spacing, layer curve | The number of depth layers; or a number of layers worked out from the maximum blur size; a curve applied to the layer spacing. | no control: one slice per kernel level (6.2), set by Maximum Size, which is the reference's automatic layer spacing (its default); with the automatic spacing off, its depth layers set the number of levels (2.1), which we cannot do |
-
-### 7.3 Defaults
-
-The ZDefocusCImg defaults (2.1 says how they compare with the reference node's renders):
-
-| Control | Default |
+| Control | ZDefocusCImg |
 |---|---|
-| Depth Type | Disparity |
-| Focus | 0, Use Focus Point off |
-| Depth of Focus | 0 |
-| Blur Inside | on |
-| Size | 5 |
-| Maximum Size | 10 |
-| Aperture | Disc |
-| Fill Background | on |
+| channels | R, G, B, A (the channels not processed are the Source's) |
+| depth channel | Depth Channel: a channel of the Depth input |
+| math | Math (1.3) |
+| output | Output: Result, Focal Plane Setup, Layer Setup, Filter Shape Setup |
+| show image | Show Image (Focal Plane Setup) |
+| fill foreground | Fill Foreground (3.2, 6.3) |
+| focus plane (C) | Focus Plane (C) |
+| focal point | Use Focus Point and Focal Point: the focus plane is read from the Depth input at the point at render time (the reference sets C when the point is moved in its viewer) |
+| depth of field | Depth of Field (1.4) |
+| blur inside | Blur Inside (1.4) |
+| size, maximum | Size and Maximum Size, radii (the kernel diameter is 2*Size) |
+| automatic layer spacing, depth layers, layer curve | Automatic Layer Spacing, Depth Layers (per side of the focus plane), Layer Curve (2.1) |
+| filter type | Filter Type: Disc or Image (the Filter input) |
+| filter shape, aspect ratio | Filter Shape (a Gaussian at 0, a disc at 1, a flat top with the Gaussian's falloff in between), Aspect Ratio |
+| gamma correction, bloom, bloom threshold, bloom gain | Gamma Correction (2.2 for the values between 0 and 1, the negative values set to 0 before the blur), Bloom, Bloom Threshold (on the Rec. 601 luma of the out-of-focus pixels), Bloom Gain (the boost 1 + (Bloom Gain - 1)*R/Maximum Size, with R the radius of the kernel level, also at level 0; the last level's radius is about Maximum Size - 0.87) |
+| mask, invert, fringe, mix | the Mask input, Invert Mask, Fringe, Mix |
 
-### 7.4 What we lack
+### 7.3 Differences
 
-- **far = 1** and **far = -1** math (#266).
-- **Layer control**: turning the automatic layer spacing off to set the number of levels with the
-  depth layers (2.1), and a layer curve.
-- **Filters**: a disc-to-Gaussian blend (filter shape), a built-in bladed iris (blades,
-  roundness, rotation, inner size/feather/brightness, catadioptric), an aspect ratio, and a
-  resampling filter choice for image kernels. We have a disc, a Gaussian and an image kernel; the
-  bladed iris can be made with the DiscBlades generator into the Filter input.
-- **Outputs**: focal plane setup, layer setup, filter shape setup.
-- **gamma correction and bloom** for display-referred input.
-- **mask**, **mix**, **GPU**.
+- **Layer Curve** has the range -1 to 1: the reference's slider goes from 0 to 5 and accepts
+  negative values, but its layers above 1 are those of 1, and below -1 those of -1.
+- **The reference's bloom** leaves the leftmost column of the image unbloomed, which ours does not
+  copy. With non-square pixels, its level 0 counts as its radius times the pixel aspect ratio
+  (0.464 instead of 0.436 at 1.0667), its other levels do not; ours uses the level radius. Both
+  are strict xfails in tests/nuke.
+- **The math defects** of 1.3 are not copied.
+- **Layer Setup** shows the levels that the blur uses. The reference's layer setup rounds the
+  blur to N - 1 even steps of the square root of the radius, which are not the levels its
+  renders use (2.1), so two pixels it shows in the same layer can get different blurs.
+- **Fill Foreground** off leaves the background hidden by the blurred foreground unfilled. The
+  reference's renders are the same with its fill foreground on and off.
+- **Not there yet**: the bladed filter (blades, roundness, rotation, inner size, feather and
+  brightness, catadioptric), and the Image filter's controls (filter channel, use input
+  channels, image filter and its clamp, filter bounds, legacy resize mode); the Image filter
+  uses the Filter alpha (or its luminance). The bladed iris can be made with the DiscBlades
+  generator into the Filter input.
+- **Host controls** (GPU) have no counterpart.
 
 What we have that the reference node's controls do not offer: the coverage normalization that avoids
-dark halos behind in-focus foregrounds, a large-kernel FFT path, and a disparity mode for maps
-with an unknown offset.
+dark halos behind in-focus foregrounds, a large-kernel FFT path, and a focus point read at render
+time.
 
 ## 8. Faster methods with equal or better realism
 
 This section asks which published methods look at least as good as ours and run much faster. Our
 realism criteria are partial occlusion, no banding, bokeh shape and highlights.
 
-Our reference speed (#269) uses 1920x1080 RGBA, 10 slices (before the kernel levels), Fill Background on and no Blur Inside,
+Our reference speed (#269) uses 1920x1080 RGBA, 10 slices (before the kernel levels), Fill Foreground on and no Blur Inside,
 on an 18-core Apple M5 Pro shared with other jobs. One frame takes:
 
-- Gaussian aperture: 0.9 to 1.3 s, for a maximum radius of 25 to 200 pixels (the FFT keeps it
+- Gaussian filter: 0.9 to 1.3 s, for a maximum radius of 25 to 200 pixels (the FFT keeps it
   flat);
-- Disc aperture: 2.6 s at radius 25, 5.7 s at 50, 17 s at 100 and 42 s at 200.
+- Disc filter: 2.6 s at radius 25, 5.7 s at 50, 17 s at 100 and 42 s at 200.
 
 The published speeds below come from the papers or slides cited. Each is on its own hardware,
 and none was re-measured here. "Partially verified" marks a speed or detail that we could not
@@ -746,7 +756,7 @@ read in the source (paywalled, or not stated there).
   - No banding: the CoC is continuous.
   - Bokeh shape and highlights are better: any shape, and bright pixels are scattered as sprites.
   - Partial occlusion is about equal. The background hidden by a blurred foreground is guessed
-    from neighbours, as our Fill Background does (6.3).
+    from neighbours, as our Fill Foreground does (6.3).
   - The weak points are the half-resolution gather and the sparse taps (49 taps in Jimenez's
     talk). At large radii these need median and reconstruction filters, so fine detail and exact
     kernel energy are lost. Halos at depth edges are handled by heuristics.
@@ -878,7 +888,7 @@ fallback. This keeps our model, so quality is the same, and our tests remain the
   replace a depth-driven effect.
 - **Seizinger et al. (2023)** [72]: no runtime in the paper.
 - **Quality:** the layered ones (MPIB, Dr.Bokeh) fill the hidden background with learned
-  inpainting, which is better than our Fill Background on large occluders.
+  inpainting, which is better than our Fill Foreground on large occluders.
 - **OFX fit:** poor, because these methods need the following:
   - a network runtime (ONNX Runtime or LibTorch) and model weights in the bundle;
   - a whole-image context, so tiles give different results;
@@ -890,7 +900,7 @@ fallback. This keeps our model, so quality is the same, and our tests remain the
 
 ### 8.7 Recommendation
 
-1. **Disc aperture through the FFT on large slices (CPU, small effort, same output up to float rounding).** This is
+1. **Disc filter through the FFT on large slices (CPU, small effort, same output up to float rounding).** This is
    not a new method but the largest measured gap. Our Gaussian already switches to the FFT and
    stays at about 1 s at every radius, while the direct disc grows to 42 s at radius 200. Giving
    the antialiased disc the Gaussian's FFT path (2.3), with the same cost switch, should bring

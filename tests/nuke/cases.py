@@ -622,6 +622,9 @@ IMAGES = {
     "black": _const(0., 0., 0., 1.),
     "depth2": _const(2., 2., 2., 1.),
     "depth4": _const(4., 4., 4., 1.),
+    # a depth just behind a focus of 1: a blur of 0.2 at Size 20
+    # (20*(1 - 1/1.010101)), in level 0
+    "depth_r02": _const(1.010101, 1.010101, 1.010101, 1.),
     "screen": _const(.1, .2, .8, 1.),
     "screen_green": _const(.2, .8, .1, 1.),
     # PIK: a screen colour with negative components, and two foregrounds.
@@ -3925,8 +3928,9 @@ def zdefocus_case(image, size, max_size=40., gaussian=False):
     inside the kernel radius of its level).
 
     The white cases are guards: a constant image stays constant with any
-    normalized kernel, so they pass on master too, and they fail if the edge
-    mode darkens or brightens the image edges (zero or mirrored pixels).
+    normalized kernel, and they fail if the edge mode darkens or brightens
+    the image edges (zero or mirrored pixels). On master they fail only
+    because its parameters differ.
 
     The blur radius goes in steps (the kernel levels of ZDefocusCImg), as
     in the reference: at Maximum Size 40, the radii 5 and 4 (sizes 10 and 8)
@@ -3934,7 +3938,7 @@ def zdefocus_case(image, size, max_size=40., gaussian=False):
     cases at Maximum Sizes 7.3 and 60 check the number of levels (2*7.3
     rounded up, 15; at most 50) and their spacing. The Gaussian case (the
     reference's shape 0) is a guard that the Gaussian aperture gets the same
-    kernel levels: it passes on master too.
+    kernel levels.
 
     Args:
         image: the Source input (white, ramp or impulse).
@@ -3959,8 +3963,8 @@ def zdefocus_case(image, size, max_size=40., gaussian=False):
                 (CIMG + "CImgZDefocus", {"depthType": "Depth", "focus": 1.,
                                          "size": size, "maxSize": max_size,
                                          "useFocusPoint": 0,
-                                         "aperture": ("Gaussian" if gaussian
-                                                      else "Disc")}),
+                                         "filterShape": (0. if gaussian
+                                                         else 1.)}),
                 nuke_inputs=[image],
                 clips={"Source": image, "Depth": "depth2"},
                 nuke_post=("d = nuke.nodes.Expression("
@@ -3975,6 +3979,239 @@ CASES += [zdefocus_case(_image, _size) for _size in (20., 10., 8.)
 CASES += [zdefocus_case(_image, _size, _max) for _size, _max in
           ((9., 7.3), (14., 60.)) for _image in ("ramp", "impulse")]
 CASES += [zdefocus_case("impulse", 20., gaussian=True)]
+
+
+def _split_depth(near, far):
+    """A Depth map: near on the left half (x < 16), far on the right."""
+    def pixel(x, y):
+        del y  # columns
+        v = near if x < WIDTH // 2 else far
+        return v, v, v, 1.
+    return {"nuke": ("x < %d ? %r : %r" % (WIDTH // 2, near, far),) * 3
+            + ("1",), "py": pixel}
+
+
+# The Depth maps of the ZDefocus cases: uniform (zdepth<value>), the
+# ramp's red (-1 to 3, left to right), and split in two halves.
+for _z in (-1., -.5, -.25, .25, .5, .75):
+    IMAGES["zdepth%g" % _z] = _const(_z, _z, _z, 1.)
+IMAGES["zdepth_ramp"] = {"nuke": (IMAGES["ramp"]["nuke"][0],) * 3 + ("1",),
+                         "py": lambda x, y: (_ramp(x, y)[0],) * 3 + (1.,)}
+IMAGES["zdepth_split"] = _split_depth(.5, 1.)
+IMAGES["zdepth_split_far1"] = _split_depth(.5, .75)
+
+
+def zdefocus_param_case(name, nuke_params, ofx_params, depth,
+                        image="impulse", **kwargs):
+    """ZDefocus2 against ZDefocusCImg with these params, Size 20, Maximum 40.
+
+    Args:
+        name: what the case checks (the case name is "ZDefocus2 " + name).
+        nuke_params: the knobs of ZDefocus2 (beyond size and max_size).
+        ofx_params: the params of ZDefocusCImg (beyond size and maxSize).
+        depth: the Depth image (its red, in depth.Z for the reference).
+        image: the Source input.
+        **kwargs: more case() arguments (channels, tolerance).
+
+    Returns:
+        The case.
+    """
+    kwargs.setdefault("tolerance", 1e-3)
+    nuke_expr = IMAGES[depth]["nuke"][0]
+    return case("ZDefocus2 " + name,
+                ("ZDefocus2", dict({"size": 20., "max_size": 40.},
+                                   **nuke_params)),
+                (CIMG + "CImgZDefocus", dict({"size": 20., "maxSize": 40.,
+                                              "useFocusPoint": 0},
+                                             **ofx_params)),
+                nuke_inputs=[image],
+                clips={"Source": image, "Depth": depth},
+                nuke_post=("d = nuke.nodes.Expression("
+                           "inputs=[images['%s']], expr0=%r)\n"
+                           "d['channel0'].fromScript('depth.Z')\n"
+                           "n.setInput(0, d)" % (image, nuke_expr)),
+                **kwargs)
+
+
+_DEPTH1 = ({"math": "depth", "center": 1.},
+           {"depthType": "Depth", "focus": 1.})
+CASES += [
+    # Math: each one gives the blur radius Size*0.5 = 10 here (Direct is a
+    # guard: master has it, under another parameter name).
+    zdefocus_param_case("direct, C 0, Z 0.5 (ZDefocusCImg Direct)",
+                        {"math": "direct", "center": 0.},
+                        {"depthType": "Direct", "focus": 0.}, "zdepth0.5"),
+    zdefocus_param_case("-direct, C 0, Z -0.5 (ZDefocusCImg -Direct)",
+                        {"math": "-direct", "center": 0.},
+                        {"depthType": "-Direct", "focus": 0.},
+                        "zdepth-0.5"),
+    zdefocus_param_case("far=1, C 0.5, Z 0.25 (ZDefocusCImg Far = 1)",
+                        {"math": "far=1", "center": .5},
+                        {"depthType": "Far = 1", "focus": .5}, "zdepth0.25"),
+    zdefocus_param_case("-depth, C -0.5, Z -1 (ZDefocusCImg -Depth)",
+                        {"math": "-depth", "center": -.5},
+                        {"depthType": "-Depth", "focus": -.5}, "zdepth-1"),
+    zdefocus_param_case("far=-0, C -0.5, Z -0.25 (ZDefocusCImg Far = -0)",
+                        {"math": "far=-0", "center": -.5},
+                        {"depthType": "Far = -0", "focus": -.5},
+                        "zdepth-0.25"),
+    zdefocus_param_case("far=-1, C -0.5, Z -0.25 (ZDefocusCImg Far = -1)",
+                        {"math": "far=-1", "center": -.5},
+                        {"depthType": "Far = -1", "focus": -.5},
+                        "zdepth-0.25"),
+    # Reference defects (DOCUMENTED): -depth with C > 0 gives the blur
+    # 2 - 0.5 (|C| = 0.5 is the distance in focus), and far=1 puts the
+    # farther half (Z 0.75, the far plane is 1) in front of the half in
+    # focus, so its blur covers it.
+    zdefocus_param_case("-depth, C 0.5, Z -1 (ZDefocusCImg -Depth)",
+                        {"math": "-depth", "center": .5},
+                        {"depthType": "-Depth", "focus": .5}, "zdepth-1"),
+    zdefocus_param_case("far=1, C 0.5, split depth (ZDefocusCImg Far = 1)",
+                        {"math": "far=1", "center": .5, "blur_dof": False},
+                        {"depthType": "Far = 1", "focus": .5,
+                         "blurInside": 0}, "zdepth_split_far1",
+                        image="ramp"),
+    # Output: the setup views, on the depth ramp (-1 to 3, focus 1, so the
+    # pixels Z <= 0 are at infinity).
+    zdefocus_param_case("focal plane setup (ZDefocusCImg Focal Plane Setup)",
+                        dict(_DEPTH1[0], output="focal plane setup"),
+                        dict(_DEPTH1[1], output="Focal Plane Setup"),
+                        "zdepth_ramp", image="ramp", channels="rgba"),
+    zdefocus_param_case("focal plane setup, no image "
+                        "(ZDefocusCImg Show Image off)",
+                        dict(_DEPTH1[0], output="focal plane setup",
+                             show_image=False),
+                        dict(_DEPTH1[1], output="Focal Plane Setup",
+                             showImage=0),
+                        "zdepth_ramp", image="ramp", channels="rgba"),
+    zdefocus_param_case("layer setup (ZDefocusCImg Layer Setup)",
+                        dict(_DEPTH1[0], output="layer setup"),
+                        dict(_DEPTH1[1], output="Layer Setup"),
+                        "zdepth_ramp", image="ramp", channels="rgba"),
+    # Depth layers: 10 layers, evenly spaced (curve 0), blended (0.5), in
+    # the square root of the radius (1, as the automatic spacing), and
+    # concentrated near Maximum Size (negative curves).
+    zdefocus_param_case("10 layers, curve 0 (ZDefocusCImg Depth Layers)",
+                        dict(_DEPTH1[0], autoLayerSpacing=False, layers=10,
+                             layerCurve=0.),
+                        dict(_DEPTH1[1], autoLayerSpacing=0, layers=10,
+                             layerCurve=0.), "depth2"),
+    zdefocus_param_case("10 layers, curve 0.5 (ZDefocusCImg Layer Curve)",
+                        dict(_DEPTH1[0], autoLayerSpacing=False, layers=10,
+                             layerCurve=.5),
+                        dict(_DEPTH1[1], autoLayerSpacing=0, layers=10,
+                             layerCurve=.5), "depth2"),
+    zdefocus_param_case("10 layers, curve -1 (ZDefocusCImg Layer Curve)",
+                        dict(_DEPTH1[0], autoLayerSpacing=False, layers=10,
+                             layerCurve=-1.),
+                        dict(_DEPTH1[1], autoLayerSpacing=0, layers=10,
+                             layerCurve=-1.), "depth2"),
+    zdefocus_param_case("10 layers (ZDefocusCImg Automatic Layer Spacing "
+                        "off)",
+                        dict(_DEPTH1[0], autoLayerSpacing=False, layers=10),
+                        dict(_DEPTH1[1], autoLayerSpacing=0, layers=10),
+                        "depth2"),
+    zdefocus_param_case("layer setup, 10 layers, curve 0.5 "
+                        "(ZDefocusCImg Layer Setup, Layer Curve)",
+                        dict(_DEPTH1[0], output="layer setup",
+                             autoLayerSpacing=False, layers=10,
+                             layerCurve=.5),
+                        dict(_DEPTH1[1], output="Layer Setup",
+                             autoLayerSpacing=0, layers=10, layerCurve=.5),
+                        "zdepth_ramp", image="ramp", channels="rgba"),
+    zdefocus_param_case("layer setup, 10 layers, curve -0.5 "
+                        "(ZDefocusCImg Layer Setup, Layer Curve)",
+                        dict(_DEPTH1[0], output="layer setup",
+                             autoLayerSpacing=False, layers=10,
+                             layerCurve=-.5),
+                        dict(_DEPTH1[1], output="Layer Setup",
+                             autoLayerSpacing=0, layers=10, layerCurve=-.5),
+                        "zdepth_ramp", image="ramp", channels="rgba"),
+    # The filter: shape 0.5 (flat, then the Gaussian's falloff), and the
+    # aspect ratio (width over height) of the disc.
+    zdefocus_param_case("filter shape 0.5 (ZDefocusCImg Filter Shape)",
+                        dict(_DEPTH1[0], shape=.5),
+                        dict(_DEPTH1[1], filterShape=.5), "depth2"),
+    # With non-square pixels (the cases' PAR 1.0667) and aspect 2, the
+    # disc is 0.13 pixel wider than the reference's (1.7e-3 at its edge).
+    zdefocus_param_case("aspect 2 (ZDefocusCImg Aspect Ratio)",
+                        dict(_DEPTH1[0], aspect=2.),
+                        dict(_DEPTH1[1], aspectRatio=2.), "depth2",
+                        tolerance=2e-3),
+    zdefocus_param_case("aspect 0.5 (ZDefocusCImg Aspect Ratio)",
+                        dict(_DEPTH1[0], aspect=.5),
+                        dict(_DEPTH1[1], aspectRatio=.5), "depth2"),
+    # Gamma correction (2.2 between 0 and 1), on the ramp.
+    zdefocus_param_case("gamma correction (ZDefocusCImg Gamma Correction)",
+                        dict(_DEPTH1[0], bloom_gamma=True),
+                        dict(_DEPTH1[1], bloomGamma=1), "depth2",
+                        image="ramp"),
+    # Bloom: the highlights (Rec. 601 luma above the threshold) are
+    # multiplied by 1 + (gain - 1)*R/Maximum Size before the blur, R the
+    # radius of their kernel level. The defaults (threshold 0.8, gain 2),
+    # then threshold 0.5 and gain 4 at a blur of 10 at Maximum Size 20, 40
+    # and 80 (R = 10.20, 10.09 and 9.70: the boost 2.53, 1.76 and 1.36).
+    # The tolerance of these three is relative above 1 (up to 5.7 here):
+    # the difference of the disc kernels at the edges of the
+    # highlights (3e-4 of the value, as in the disc cases) grows with the
+    # boosted values, to 2.1e-3 at Maximum Size 20 (3.8e-4 of 5.68). From
+    # x = 5: at x = 0, the reference is off by 1.05e-3 on 0.53 at Maximum
+    # Size 20 and by 1.04e-3 on -0.94 at Maximum Size 80; both are below 1,
+    # where the check is absolute, and just exceed 1e-3 (the leftmost 5
+    # columns differ a little more than the rest). The default bloom case
+    # covers the whole image.
+    zdefocus_param_case("bloom (ZDefocusCImg Bloom)",
+                        dict(_DEPTH1[0], bloom=True),
+                        dict(_DEPTH1[1], bloom=1), "depth2", image="ramp"),
+] + [
+    zdefocus_param_case("bloom threshold 0.5, gain 4, maximum %g "
+                        "(ZDefocusCImg Bloom Threshold, Bloom Gain)" % m,
+                        dict(_DEPTH1[0], bloom=True, bloom_threshold=.5,
+                             bloom_gain=4., max_size=m),
+                        dict(_DEPTH1[1], bloom=1, bloomThreshold=.5,
+                             bloomGain=4., maxSize=m), "depth2",
+                        image="ramp", region=(5, 0, 32, 32), relative="rgb")
+    for m in (20., 40., 80.)
+] + [
+    # The out-of-focus pixels of level 0 (a blur of 0.2, not blurred) are
+    # boosted too, by 1 + 3*0.436/40 = 1.0327. At square pixels: with
+    # non-square ones, the reference's level 0 counts as R times the pixel
+    # aspect ratio (0.464 at 1.0667), its other levels do not.
+    zdefocus_param_case("bloom, level 0, gain 4 (ZDefocusCImg Bloom)",
+                        dict(_DEPTH1[0], bloom=True, bloom_threshold=.5,
+                             bloom_gain=4.),
+                        dict(_DEPTH1[1], bloom=1, bloomThreshold=.5,
+                             bloomGain=4.), "depth_r02", image="ramp",
+                        nuke_par=1.),
+    # The Bloom leaves the in-focus pixels unchanged (focus 2, Blur Inside
+    # off): the ramp passes through.
+    zdefocus_param_case("bloom, in focus (ZDefocusCImg Bloom)",
+                        dict(_DEPTH1[0], bloom=True, bloom_threshold=.5,
+                             bloom_gain=4., center=2., blur_dof=False),
+                        dict(_DEPTH1[1], bloom=1, bloomThreshold=.5,
+                             bloomGain=4., focus=2., blurInside=0),
+                        "depth2", image="ramp"),
+    # Depth of Field 0.4: the blur radius is Size*(|1 - C/Z| - 0.2) = 6.
+    zdefocus_param_case("depth of field 0.4 (ZDefocusCImg Depth of Field)",
+                        dict(_DEPTH1[0], dof=.4),
+                        dict(_DEPTH1[1], depthOfFocus=.4), "depth2"),
+    # Fill Foreground off: the blurred near half (Z 0.5) over the half in
+    # focus.
+    zdefocus_param_case("fill foreground off (ZDefocusCImg Fill Foreground)",
+                        dict(_DEPTH1[0], fill_foreground=False,
+                             blur_dof=False),
+                        dict(_DEPTH1[1], fillForeground=0, blurInside=0),
+                        "zdepth_split", image="ramp"),
+    # Mix and the channels (alpha not processed: the premultiplied
+    # image's alpha passes through).
+    zdefocus_param_case("mix 0.5 (ZDefocusCImg Mix)",
+                        dict(_DEPTH1[0], mix=.5),
+                        dict(_DEPTH1[1], mix=.5), "depth2", image="ramp"),
+    zdefocus_param_case("channels rgb (ZDefocusCImg Process A off)",
+                        dict(_DEPTH1[0], channels=Script("rgb")),
+                        dict(_DEPTH1[1], NatronOfxParamProcessA=0), "depth2",
+                        image="premult", channels="rgba"),
+]
 
 # ------------------------------------------------------------------ Time
 # "frame" has red = the frame number; hostDemo's clips have frames 0-25.
@@ -5081,7 +5318,31 @@ KNOWN = {
         # where the reference outputs the equalized pixel wherever the mask
         # is not 0 (the counted pixels are the same)
         "HistEQ defaults (Input Range)", "HistEQ Fraction, negative",
-        "HistEQ Fraction, mask 0.5 left, 0 right"] + [
+        "HistEQ Fraction, mask 0.5 left, 0 right",
+        # Reference defects that ZDefocusCImg does not copy: the
+        # reference's -depth gives the blur 2 - d (here 1.5 instead of
+        # 0.5) for a positive C, and its far=1, far=-0 and far=-1 put the
+        # pixels farther than the focus plane in front of it (contrary to
+        # their tooltips); ZDefocusCImg follows the tooltips
+        "ZDefocus2 -depth, C 0.5, Z -1 (ZDefocusCImg -Depth)",
+        "ZDefocus2 far=1, C 0.5, split depth (ZDefocusCImg Far = 1)",
+        # The reference's Layer Setup does not show the layers that its
+        # renders use: it rounds the blur to N - 1 even steps of the
+        # square root of the radius (49 by default), where its renders
+        # blur with the N levels that ZDefocusCImg decodes (2.1 of
+        # ZDefocus.md). ZDefocusCImg shows the levels it renders, as the
+        # option's tooltip says.
+        "ZDefocus2 layer setup (ZDefocusCImg Layer Setup)",
+        "ZDefocus2 layer setup, 10 layers, curve 0.5 "
+        "(ZDefocusCImg Layer Setup, Layer Curve)",
+        "ZDefocus2 layer setup, 10 layers, curve -0.5 "
+        "(ZDefocusCImg Layer Setup, Layer Curve)",
+        # The reference's Fill Foreground has no effect: its renders with
+        # it off are those with it on (probed on a near half over an
+        # in-focus half, a nearer one, and over a far half);
+        # ZDefocusCImg's Fill Foreground off leaves the background hidden
+        # by the blurred foreground unfilled, as its tooltip says.
+        "ZDefocus2 fill foreground off (ZDefocusCImg Fill Foreground)"] + [
             "Ramp %s, horizontal" % _t
             for _t in ("linear", "plinear", "smooth0", "smooth1", "smooth")],
 }
