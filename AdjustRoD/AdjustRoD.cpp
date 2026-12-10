@@ -310,16 +310,14 @@ AdjustRoDPlugin::getSourcePAR() const
 }
 
 // Version 2: whole pixels at render scale 1, truncated toward zero: Add Pixels is in canonical coordinates, so
-// the x amount is divided by the pixel aspect ratio (as a float: e.g. 16 at PAR 768/720 gives 14 pixels, not 15).
+// the x amount is divided by the pixel aspect ratio (e.g. 16 at PAR 768/720 gives 15 pixels).
 OfxPointI
 AdjustRoDPlugin::getPixelAmounts(double time) const
 {
     double w = 0., h = 0.;
 
     _size->getValueAtTime(time, w, h);
-    // the PAR as a float, as the formats of the tests/nuke reference store it
-    const double parf = static_cast<double>( static_cast<float>( getSourcePAR() ) );
-    const double nx = (std::max)( -kMaxPixelAmount, (std::min)( kMaxPixelAmount, std::trunc(w / parf) ) );
+    const double nx = (std::max)( -kMaxPixelAmount, (std::min)( kMaxPixelAmount, std::trunc( w / getSourcePAR() ) ) );
     const double ny = (std::max)( -kMaxPixelAmount, (std::min)( kMaxPixelAmount, std::trunc(h) ) );
     const OfxPointI n = { static_cast<int>(nx), static_cast<int>(ny) };
 
