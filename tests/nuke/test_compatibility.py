@@ -25,3 +25,13 @@ def _param(case):
 def test_case(case, renderer):
     """Renders the case with Nuke and hostDemo; the pixels must match."""
     renderer.check(case)
+
+
+def test_case_slugs_unique():
+    """Each case (and each quality reference) has its own work files."""
+    named = list(cases.CASES)
+    named += [harness.quality_reference(c) for c in cases.CASES
+              if "quality" in c]
+    slugs = [harness.case_slug(c) for c in named]
+    assert len(set(slugs)) == len(slugs), sorted(
+        s for s in set(slugs) if slugs.count(s) > 1)

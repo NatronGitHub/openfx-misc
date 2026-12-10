@@ -51,8 +51,8 @@ class PluginMissing(CaseError):
 
 
 def case_slug(case):
-    """A file-name-safe version of the case name."""
-    return re.sub(r"[^A-Za-z0-9]+", "_", case["name"])
+    """A file-name-safe version of the case name (keeping "-" and ".")."""
+    return re.sub(r"[^A-Za-z0-9.-]+", "_", case["name"]).strip("_")
 
 
 def case_images(case):
