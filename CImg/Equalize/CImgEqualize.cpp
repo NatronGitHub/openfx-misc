@@ -21,9 +21,11 @@
  * OFX CImgEqualize plugin.
  */
 
+#include <algorithm> // max
 #include <memory>
 #include <cmath>
 #include <cfloat> // DBL_MAX
+#include <climits> // INT_MAX
 #include <cstring>
 #if defined(_WIN32) || defined(__WIN32__) || defined(WIN32)
 #include <windows.h>
@@ -55,7 +57,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // History:
 // version 1.0: initial version
 // version 2.0: use kNatronOfxParamProcess* parameters
-// version 2.1: NaN/inf-safe premultiply (SupportExt #73, #79)
+// version 2.1: NaN/inf-safe premultiply (SupportExt #73, #79); Clamp to Range (on by default): values
+//      outside [Min, Max] count as Min or Max in the histogram; NbLevels is at least 1
 // #271, in the current minor versions: a Fringe checkbox on the mask of the plug-ins with a Mask input
 //      (off by default) applies the effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult, where there is one
@@ -87,13 +90,21 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamMin "min_value"
 #define kParamMinLabel "Min Value"
-#define kParamMinHint "Minimum pixel value considered for the histogram computation. All pixel values lower than min_value will not be counted."
+#define kParamMinHint "Minimum pixel value considered for the histogram computation. Lower values count as Min if Clamp to Range is checked, else they are not counted."
 #define kParamMinDefault 0.0
 
 #define kParamMax "max_value"
 #define kParamMaxLabel "Max Value"
-#define kParamMaxHint "Maximum pixel value considered for the histogram computation. All pixel values higher than max_value will not be counted."
+#define kParamMaxHint "Maximum pixel value considered for the histogram computation. Higher values count as Max if Clamp to Range is checked, else they are not counted."
 #define kParamMaxDefault 1.0
+
+#define kParamClampToRange "clampToRange"
+#define kParamClampToRangeLabel "Clamp to Range"
+#define kParamClampToRangeHint \
+    "Values outside [Min, Max] count as Min or Max in the histogram and are equalized as such. " \
+    "Unchecked, they are not counted, and are left unchanged, except those less than one level " \
+    "((Max - Min) / (NbLevels - 1)) away from the range, which are equalized as Min or Max."
+#define kParamClampToRangeDefault true
 
 
 /// Equalize plugin
@@ -102,6 +113,7 @@ struct CImgEqualizeParams
     int nb_levels;
     double min_value;
     double max_value;
+    bool clampToRange;
 };
 
 class CImgEqualizePlugin
@@ -115,7 +127,8 @@ public:
         _nb_levels  = fetchIntParam(kParamNbLevels);
         _min_value  = fetchDoubleParam(kParamMin);
         _max_value  = fetchDoubleParam(kParamMax);
-        assert(_nb_levels && _min_value && _max_value);
+        _clampToRange = fetchBooleanParam(kParamClampToRange);
+        assert(_nb_levels && _min_value && _max_value && _clampToRange);
     }
 
     virtual void getValuesAtTime(double time,
@@ -124,6 +137,7 @@ public:
         _nb_levels->getValueAtTime(time, params.nb_levels);
         _min_value->getValueAtTime(time, params.min_value);
         _max_value->getValueAtTime(time, params.max_value);
+        _clampToRange->getValueAtTime(time, params.clampToRange);
     }
 
     // compute the roi required to compute rect, given params. This roi is then intersected with the image rod.
@@ -147,7 +161,15 @@ public:
     {
         // PROCESSING.
         // This is the only place where the actual processing takes place
-        cimg.equalize(params.nb_levels, (float)params.min_value, (float)params.max_value);
+        const float vmin = (float)params.min_value;
+        const float vmax = (float)params.max_value;
+        if (params.clampToRange) {
+            // equalize() leaves the values outside [vmin, vmax] out of the histogram (cut() and equalize()
+            // both accept vmin > vmax)
+            cimg.cut(vmin, vmax);
+        }
+        // at least one level, also on hosts that do not clamp the param to its range
+        cimg.equalize(std::max(1, params.nb_levels), vmin, vmax);
     }
 
     //virtual bool isIdentity(const IsIdentityArguments &/*args*/, const CImgEqualizeParams& /*params*/) OVERRIDE FINAL
@@ -161,6 +183,7 @@ private:
     IntParam *_nb_levels;
     DoubleParam *_min_value;
     DoubleParam *_max_value;
+    BooleanParam *_clampToRange;
 };
 
 
@@ -215,6 +238,7 @@ CImgEqualizePluginFactory::describeInContext(ImageEffectDescriptor& desc,
         param->setLabel(kParamNbLevelsLabel);
         param->setHint(kParamNbLevelsHint);
         param->setDefault(kParamNbLevelsDefault);
+        param->setRange(1, INT_MAX);
         if (page) {
             page->addChild(*param);
         }
@@ -237,6 +261,15 @@ CImgEqualizePluginFactory::describeInContext(ImageEffectDescriptor& desc,
         param->setDefault(kParamMaxDefault);
         param->setDisplayRange(0., 1.);
         param->setIncrement(0.001);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+    {
+        BooleanParamDescriptor *param = desc.defineBooleanParam(kParamClampToRange);
+        param->setLabel(kParamClampToRangeLabel);
+        param->setHint(kParamClampToRangeHint);
+        param->setDefault(kParamClampToRangeDefault);
         if (page) {
             page->addChild(*param);
         }

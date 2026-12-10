@@ -248,6 +248,10 @@ pfm("mergem.alpha.pfm", 48, 32, lambda x, y, c: ((x * 31 + y * 17) % 37) / 36., 
 # the edge-preserving smoothing of the bilateral filters
 pfm("bilat.pfm", 64, 48,
     lambda x, y, c: 1. if 30 <= x < 34 else 0.25 + 0.025 * ((x * 7 + y * 13) % 5 - 2))
+# eqhi.pfm, eq1.pfm, eq2.pfm: 64x48 PF, x 0 to 31 a constant (1 + 2^-23, one float step above 1; exactly
+# 1; 2), x 32 to 63 a ramp in x, (64 (x - 32) + 32.25) / 4095 (for EqualizeCImg's Clamp to Range)
+for name, v in (("eqhi", 1. + 2.**-23), ("eq1", 1.), ("eq2", 2.)):
+    pfm(name + ".pfm", 64, 48, lambda x, y, c, v=v: v if x < 32 else (64 * (x - 32) + 32.25) / 4095.)
 EOF2
 
 # check REPORT DEPTH EXPECT [CLIP=CRC32...]: check the --report JSON file of a
@@ -1765,6 +1769,22 @@ tests=(
     # 1,1 after the PAR); tiles must render as the full image
     "CImgMedian scale 0.5 tile|net.sf.cimg.CImgMedian|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=3,1 --scale 0.5 --frames 0 --window 50,50,150,125"
     "CImgErode scale 0.5 tile|net.sf.cimg.CImgErode|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=2.5,-1.5 --scale 0.5 --frames 0 --window 50,50,150,125"
+    # EqualizeCImg 2.1 (default levels 4096, Min 0, Max 1) on eq*.pfm: half a constant, half a ramp of 32 values
+    # u_k = (64 k + 32.25) / 4095 (48 pixels each). The histogram counts u_k in level floor(4096 u_k) = 64 k + 32,
+    # and CImg 4.1.1's lookup reads level floor(4095 u_k), the same one (its usual lookup is one level lower, #586;
+    # the patched lookup reads the histogram level): u_k becomes 48 (k + 1) / counted with either. Clamp to Range
+    # (the default) counts the constant as Max (1): counted = 3072, u_k becomes (k + 1) / 64, the constant 1, and
+    # the mean is (1536 + 48 * 528 / 64) / 3072 = 0.62890625, the same for 1 + 2^-23, 1 and 2 (their clamped
+    # value). Unchecked, 1 + 2^-23 and 2 are not counted: counted = 1536 and u_k becomes (k + 1) / 32. 1 + 2^-23
+    # is less than one level above Max: 4.1.1 maps it to 1 (the last level), the patched lookup leaves it
+    # unchanged, a mean of (1536 + 792) / 3072 = 0.7578125 (+ 2^-24 patched); 2 is left
+    # unchanged (mean (3072 + 792) / 3072 = 1.2578125); 1 is counted (0.62890625).
+    "CImgEqualize above max|net.sf.cimg.CImgEqualize|filter|float|tol=1e-6+mean=0.62890625,0.62890625,0.62890625,1||-i Source=file:eqhi.pfm"
+    "CImgEqualize max|net.sf.cimg.CImgEqualize|filter|float|tol=1e-6+mean=0.62890625,0.62890625,0.62890625,1||-i Source=file:eq1.pfm"
+    "CImgEqualize 2|net.sf.cimg.CImgEqualize|filter|float|tol=1e-6+mean=0.62890625,0.62890625,0.62890625,1||-i Source=file:eq2.pfm"
+    "CImgEqualize above max no clamp|net.sf.cimg.CImgEqualize|filter|float|tol=1e-6+mean=0.7578125,0.7578125,0.7578125,1||-i Source=file:eqhi.pfm clampToRange=0"
+    "CImgEqualize max no clamp|net.sf.cimg.CImgEqualize|filter|float|tol=1e-6+mean=0.62890625,0.62890625,0.62890625,1||-i Source=file:eq1.pfm clampToRange=0"
+    "CImgEqualize 2 no clamp|net.sf.cimg.CImgEqualize|filter|float|tol=1e-6+mean=1.2578125,1.2578125,1.2578125,1||-i Source=file:eq2.pfm clampToRange=0"
     # FilterErodeCImg: the alpha channel only by default; size 0 (box) is an identity; DilateCImg-like spread of
     # the impulse at (32, 24) with size -1 (box): the x weight of the next pixel is 2/PAR/2 + 0.5 - 1 = 0.9375
     "CImgFilterErode defaults|net.sf.cimg.CImgFilterErode|filter|float|notidentity+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none"
