@@ -284,6 +284,10 @@ if(BUILD_MISC)
     set(_testrender PLUGIN TestRender SOURCES Test/TestRender.cpp COMBINED_ONLY
       PROPERTIES OFXMISC_SUPPORTEXT_COMPONENTS THREADS)
   endif()
+  # DirBlur2 is compiled without fused multiply-adds, as on the macOS Clang build where tests/nuke checks its
+  # sample positions at ties (GCC fuses across statements by default; MSVC: the fp_contract pragma in the file)
+  set_source_files_properties(DirBlur2/DirBlur2.cpp PROPERTIES
+    COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>")
   ofx_plugin_bundle_group(Misc
     COMBINED_INFO_PLIST Misc/Info.plist
     ALSO_SEPARATE ${OFXMISC_STANDALONE_BUNDLES}

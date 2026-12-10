@@ -15,11 +15,19 @@ one frame short below speed 1, e.g. 1-19 instead of 1-20 at speed 0.5 for
 input frames 1-10 (https://github.com/NatronGitHub/openfx-misc/issues/524).
 hostDemo has no parametric params, so there Retime uses its Duration param
 instead of the speed (see rendertest.sh).
+
+DirBlur2 Linear with Mix below 1 mixes the blur with the Source under each
+pixel, but its region of interest covered only the samples, which outside of
+the format are the format's nearest pixels: on a Source larger than the format,
+the Source outside of the format was black in the mix (a version of
+DirBlur2 before its release). hostDemo gives every
+input the project as its format, or a file input its own box, so it cannot
+build that Source.
 """
 
-from natronlib import (CHANNEL_PLUGINS, CONSTANT, PREMULT_PLUGINS, STATISTICS, check, check_rgba,
-                       connect, constant, create, param, per_plugin, process_param, require_plugins,
-                       rgba_mean, set_curve)
+from natronlib import (CHANNEL_PLUGINS, CONSTANT, DIRBLUR2, PREMULT_PLUGINS, STATISTICS, check,
+                       check_rgba, connect, constant, create, param, per_plugin, process_param,
+                       require_plugins, rgba_mean, set_curve, set_option)
 
 
 def premult_restored(app, plugin_id, major):
@@ -161,3 +169,32 @@ def color_lookup_alpha_unchecked(app):
 
 
 CASES["color_lookup_alpha_unchecked"] = (color_lookup_alpha_unchecked, ())
+
+
+TRANSFORM = "net.sf.openfx.TransformPlugin"
+
+
+def dirblur2_linear_mix_outside_format(app):
+    """DirBlur2 Linear, Mix 0.5, outside the format: the Source under the pixel is mixed in.
+
+    A white Constant moved 200 pixels right (its box ends at x = 2120, the format at 1920);
+    Linear, Length 10, Angle 90: the samples of x = 2000 read the format's nearest pixel, white,
+    and the Source there is white: R, G, B are 1 (0.5 when the Source was left out). Alpha is not
+    blurred: it is that of the left edge of the format, 0 (left of the moved Constant), mixed
+    with the Source's 1.
+    """
+    require_plugins(DIRBLUR2, TRANSFORM, CONSTANT, STATISTICS)
+    move = create(app, TRANSFORM, 1)
+    connect(move, constant(app, (1., 1., 1., 1.)))
+    param(move, "translate").set(200., 0.)
+    node = create(app, DIRBLUR2, 1)
+    connect(node, move)
+    set_option(node, "type", "linear")
+    param(node, "length").set(10.)
+    param(node, "angle").set(90.)
+    param(node, "mix").set(0.5)
+    check_rgba(rgba_mean(app, node, (2000, 500, 1, 1)), (1., 1., 1., 0.5),
+               "DirBlur2 Linear, Mix 0.5, at x = 2000, outside the format")
+
+
+CASES["dirblur2_linear_mix_outside_format"] = (dirblur2_linear_mix_outside_format, ())

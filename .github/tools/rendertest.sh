@@ -214,6 +214,10 @@ pfm("convsrc.pfm", 720, 576, lambda x, y, c: ((x * 7919 + y * 104729 + c * 4099)
 pfm("convk.pfm", 7, 5, lambda x, y, c: 1. + ((x * 3 + y * 5 + c * 7) % 11))
 # vramp.pfm: a 720x576 PF vertical ramp, (y + 0.5) / 576 at row y (for the Y axis of GodRays scale 0)
 pfm("vramp.pfm", 720, 576, lambda x, y, c: (y + 0.5) / 576.)
+# vstep.pfm, hstep.pfm: 720x576 PF steps, 1 on rows y >= 288 (vstep) or on columns x < 200 (hstep), else 0 (sums of
+# samples that are exact in single precision)
+pfm("vstep.pfm", 720, 576, lambda x, y, c: 1. if y >= 288 else 0.)
+pfm("hstep.pfm", 720, 576, lambda x, y, c: 1. if x < 200 else 0.)
 # vramp32.pfm: a 32x32 PF vertical ramp, (y + 0.5) / 32 at row y (the quarter turns at PAR 16/15, #492)
 pfm("vramp32.pfm", 32, 32, lambda x, y, c: (y + 0.5) / 32.)
 # impulse.pfm: a 64x48 PF, black except a white pixel at (32,24) (for the "max" check of a blur);
@@ -242,6 +246,10 @@ pfm("mergem.alpha.pfm", 48, 32, lambda x, y, c: ((x * 31 + y * 17) % 37) / 36., 
 # the edge-preserving smoothing of the bilateral filters
 pfm("bilat.pfm", 64, 48,
     lambda x, y, c: 1. if 30 <= x < 34 else 0.25 + 0.025 * ((x * 7 + y * 13) % 5 - 2))
+# dirblur2ho.pfm: a 128x96 PF, pseudo-random colours whose red is 0 on every other 4x4 square (a holdout
+# for DirBlur2)
+pfm("dirblur2ho.pfm", 128, 96,
+    lambda x, y, c: 0. if c == 0 and (x // 4 + y // 4) % 2 else ((x * 7919 + y * 104729 + c * 4099) % 1009) / 1009.)
 EOF2
 
 # check REPORT DEPTH EXPECT [CLIP=CRC32...]: check the --report JSON file of a
@@ -2290,6 +2298,53 @@ tests=(
     # vramp(center + (p - center) * 32 / k) over k = 1..32 is 0.578 (the old code gave 0.907)
     "GodRays scale 0 Y|net.sf.openfx.GodRays|filter|float|mean=0.578,0.578,0.578,1||-i Source=file:vramp.pfm center=200,150 scale=5,0 --window 280,200,312,232"
     "GodRays scale 0 uniform|net.sf.openfx.GodRays|filter|float|mean=0.578,0.578,0.578,1||-i Source=file:vramp.pfm center=200,150 uniform=1 scale=0,5 --window 280,200,312,232"
+    # DirBlur2: tiles of each type (Linear near the edge, which it repeats; Radial in the corner, black
+    # outside; Zoom with a holdout), at render scale 1 and 0.5; on a white solid, Pixel Offset 1 makes the
+    # first of the 5 samples of each pixel black: 0.8, alpha kept (A is off by default); with Mix 0.5 or a
+    # mask of 0.5, 0.9. The default centre and target are (320, 240) and (480, 240) in pixels: x times the
+    # PAR 768/720 of the project (341.33 and 512), with or without normalised defaults.
+    "DirBlur2 defaults tile|net.sf.openfx.DirBlur2|filter|*|nonconst+tile||-i Source=checker:4 --frames 0 --window 300,200,420,300"
+    "DirBlur2 Linear edge tile|net.sf.openfx.DirBlur2|filter|float|nonconst+tile||-i Source=checker:4 type=Linear length=20 angle=30 pixelAspect=0.5 --frames 0 --window 0,0,100,80"
+    "DirBlur2 Linear target tile|net.sf.openfx.DirBlur2|filter|float|nonconst+tile||-i Source=checker:4 type=Linear useTarget=1 center=100,100 target=300,500 length=12 samples=2 --frames 0 --window 200,200,300,280"
+    "DirBlur2 Radial corner tile|net.sf.openfx.DirBlur2|filter|float|nonconst+tile||-i Source=checker:4 type=Radial length=10 quality=2 --frames 0 --window 600,450,720,576"
+    "DirBlur2 Zoom holdout tile|net.sf.openfx.DirBlur2|filter|float|nonconst+tile||-i Source=file:dirblur2ho.pfm holdout=R center=68,48 length=30 --frames 0 --window 70,30,110,70"
+    "DirBlur2 Linear edge tile scale 0.5|net.sf.openfx.DirBlur2|filter|float|nonconst+tile||-i Source=checker:4 type=Linear length=20 angle=30 --scale 0.5 --frames 0 --window 0,0,50,40"
+    "DirBlur2 Radial corner tile scale 0.5|net.sf.openfx.DirBlur2|filter|float|nonconst+tile||-i Source=checker:4 type=Radial length=10 center=300,200 --scale 0.5 --frames 0 --window 300,225,360,288"
+    "DirBlur2 Zoom tile scale 0.5|net.sf.openfx.DirBlur2|filter|float|nonconst+tile||-i Source=checker:4 length=30 center=100,80 --scale 0.5 --frames 0 --window 150,100,210,150"
+    "DirBlur2 pixel offset|net.sf.openfx.DirBlur2|filter|*|mean=0.8,0.8,0.8,1||-i Source=solid:1,1,1,1 pixelOffset=1 --frames 0"
+    "DirBlur2 pixel offset mix 0.5|net.sf.openfx.DirBlur2|filter|float|mean=0.9,0.9,0.9,1||-i Source=solid:1,1,1,1 pixelOffset=1 mix=0.5 --frames 0"
+    "DirBlur2 pixel offset mask 0.5|net.sf.openfx.DirBlur2|general|float|mean=0.9,0.9,0.9,1||-i Source=solid:1,1,1,1 -i Mask=solid:0.5,0.5,0.5,0.5 pixelOffset=1 --frames 0"
+    "DirBlur2 mix 0|net.sf.openfx.DirBlur2|filter|float|identity||-i Source=checker:4 mix=0 --frames 0"
+    # The limit of 32768 samples per pixel, on Sources of zeros and ones (exact sums), just under and just over it
+    # (above it, the samples are spread over the whole arc or length; the first 32768 samples alone would give
+    # 0.5754, 0.2140 and 0.2991 in the three cap cases, and all the samples wanted 0.5406452, 0.2125103 and
+    # 0.2962963: the cap cases are pinned at 1e-7). Radial about 200 pixels from the centre (360, 288), Length
+    # 1000 (one pixel of arc apart divided by Samples): Samples 8, just under the limit; Samples 9, about 35000
+    # wanted, 32768 spread over the arc (Samples 8.5 already reaches the limit)
+    "DirBlur2 Radial under the limit|net.sf.openfx.DirBlur2|filter|float|tol=1e-4+mean=0.5406408,0.5406408,0.5406408,1||-i Source=file:vstep.pfm type=Radial length=1000 samples=8 center=360,288 --frames 0 --window 558,286,562,290"
+    "DirBlur2 Radial cap|net.sf.openfx.DirBlur2|filter|float|tol=1e-7+mean=0.5406437,0.5406437,0.5406437,1||-i Source=file:vstep.pfm type=Radial length=1000 samples=9 center=360,288 --frames 0 --window 558,286,562,290"
+    # Linear, Length 1000, up, on row 500 of the rows y >= 288 (below row 0, the format repeats it): Samples 32,
+    # 32000 samples; Samples 33, 32768 spread over the length
+    "DirBlur2 Linear under the limit|net.sf.openfx.DirBlur2|filter|float|tol=1e-4+mean=0.2125313,0.2125313,0.2125313,1||-i Source=file:vstep.pfm type=Linear length=1000 samples=32 angle=0 --frames 0 --window 358,500,362,501"
+    "DirBlur2 Linear cap|net.sf.openfx.DirBlur2|filter|float|tol=1e-7+mean=0.2125244,0.2125244,0.2125244,1||-i Source=file:vstep.pfm type=Linear length=1000 samples=33 angle=0 --frames 0 --window 358,500,362,501"
+    # Zoom, 675 pixels right of the centre (canonical -400 at the PAR 1.0667), on the columns x < 200: Samples 48,
+    # 32400 samples; Samples 49, 32768 spread over the 675 pixels
+    "DirBlur2 Zoom under the limit|net.sf.openfx.DirBlur2|filter|float|tol=1e-4+mean=0.2962963,0.2962963,0.2962963,1||-i Source=file:hstep.pfm length=1000 samples=48 center=-400,288 --frames 0 --window 300,288,301,289"
+    "DirBlur2 Zoom cap|net.sf.openfx.DirBlur2|filter|float|tol=1e-7+mean=0.2962952,0.2962952,0.2962952,1||-i Source=file:hstep.pfm length=1000 samples=49 center=-400,288 --frames 0 --window 300,288,301,289"
+    # The limit itself: Linear, Length 1000, Samples 1000 (1e6 samples wanted, 32768 taken) on a solid 0.3, whose
+    # single-precision sum drifts with the number of samples (all of them: 0.3023814)
+    "DirBlur2 Linear limit|net.sf.openfx.DirBlur2|filter|float|tol=1e-6+mean=0.2999004,0.2999004,0.2999004,1||-i Source=solid:0.3,0.3,0.3,1 type=Linear length=1000 samples=1000 angle=0 --frames 0 --window 358,500,359,501"
+    # 16-bit images sum their samples exactly: Linear, Length 100, Samples 128 (a step of 1/128, 12800 samples), on
+    # 0.3 (19661 / 65535; their single-precision sum is not exact)
+    "DirBlur2 short sums|net.sf.openfx.DirBlur2|filter|short|tol=1e-6+mean=0.3000076,0.3000076,0.3000076,0.3000076||-i Source=solid:0.3,0.3,0.3,0.3 type=Linear length=100 samples=128 --frames 0 --window 358,500,362,501"
+    # A negative Pixel Offset adds samples beyond the length: the region of interest covers them (a tile is the same as the
+    # whole image)
+    "DirBlur2 Zoom negative pixel offset tile|net.sf.openfx.DirBlur2|filter|float|nonconst+tile||-i Source=checker:4 pixelOffset=-40 --frames 0 --window 560,230,640,250"
+    # The default Center and Target are canonical, (320, 240) and (480, 240), whatever the project's PAR (here
+    # 1.0667)
+    "DirBlur2 default positions|net.sf.openfx.DirBlur2|filter|float|value:center=320,240+value:target=480,240||-i Source=checker:32 --frames 0"
+    # Pixel Offset at render scale 0.5: the same share of the samples is left out as at scale 1 (4 of 5)
+    "DirBlur2 pixel offset scale 0.5|net.sf.openfx.DirBlur2|filter|float|mean=0.8,0.8,0.8,1||-i Source=solid:1,1,1,1 length=10 pixelOffset=2 --scale 0.5 --frames 0 --window 0,0,20,20"
     # SupportExt#185: with Mix < 1 and no mask, the RoD of TransformMasked and CornerPinMasked was the
     # transformed one, without the source, which the output blends with, and the RoI did not fetch
     # the source under the output. Translated by 200 (187.5 pixels at the PAR 768/720), the output is

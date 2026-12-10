@@ -8,6 +8,8 @@ These tests run openfx-misc plug-ins in Natron's headless renderer
   clip's `instanceChanged` as a user edit. Some hosts load projects in that
   order (#460).
 - **Parametric params**, which hostDemo does not have.
+- **A format other than the Source's box**: hostDemo gives every input the
+  project as its format, or a file input its own box.
 
 The cases:
 
@@ -16,12 +18,14 @@ The cases:
   connected later (#460); the output frame range of Retime 2 at constant
   and animated speeds, with Reverse input and for a one-frame input, and of
   Retime 1 (#524); ColorLookup with A unchecked premultiplies the colour by
-  the source's alpha (#271).
+  the source's alpha (#271); DirBlur2 Linear with Mix 0.5 mixes in the
+  Source outside of the format.
 - `functional/cases.py` (a behaviour each):
   - a new node still takes Premult and R, G, B, A from its first input (#462);
   - each of the R, G, B, A checkboxes of ColorLookup, and of the R, G, B
     checkboxes of HueCorrect, changes only its channel (#462);
-  - the curves of ColorLookup, HueCorrect and HueKeyer (#317).
+  - the curves of ColorLookup, HueCorrect and HueKeyer (#317);
+  - DirBlur2 Linear reads black outside of a Source smaller than the format.
 
 The pixel values are read with ImageStatistics (Analyze Frame), so no writer
 plug-in and no OpenColorIO configuration are needed.

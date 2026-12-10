@@ -156,6 +156,10 @@ NAMES = {
     "net.sf.openfx.STMap": {"channelU": "uv", "channelV": "uv",
                             "unpremultUV": "premultiplied"},
     "net.sf.openfx.GodRays": {"skewX": "skew", "skewY": "skew"},
+    "net.sf.openfx.DirBlur2": dict(
+        {"type": "BlurType", "center": "BlurCenter", "length": "BlurLength",
+         "angle": "BlurAngle"},
+        **{"NatronOfxParamProcess" + _c: "BlurLayer" for _c in "RGBA"}),
     "eu.cimg.EdgeDetect": {"filter": "edgedetector"},
     "eu.cimg.CImgMatrix3x3": {
         "matrix%d%d" % (_i, _j): "matrix"
