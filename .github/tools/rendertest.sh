@@ -225,6 +225,8 @@ pfm("vramp32.pfm", 32, 32, lambda x, y, c: (y + 0.5) / 32.)
 # impulse.pfm: a 64x48 PF, black except a white pixel at (32,24) (for the "max" check of a blur);
 # delta.pfm: a 1x1 PF kernel (for the "conv" check of an output that must be its input)
 pfm("impulse.pfm", 64, 48, lambda x, y, c: 1. if (x, y) == (32, 24) else 0.)
+# white16x8.pfm: a 16x8 PF of 1 (a constant ZDefocus Image filter)
+pfm("white16x8.pfm", 16, 8, lambda x, y, c: 1.)
 # impulse256.pfm, impulse256.alpha.pfm: a 256x256 PF and its alpha, transparent black except an
 # opaque white pixel at (128,128) (for large blurs: read as premultiplied, #premult, every channel
 # is the kernel; read as unpremultiplied, the default, the colour is 1 where the alpha is above
@@ -2680,6 +2682,26 @@ tests=(
     "CImgZDefocus bladed filter shape setup|net.sf.cimg.CImgZDefocus|general|float|tol=1e-6+mean=0.8,0.8,0.8,0.8||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none output=3 filterType=1 --window 127,127,128,128"
     "CImgZDefocus bladed catadioptric hole|net.sf.cimg.CImgZDefocus|general|float|tol=1e-6+mean=0,0,0,0||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none output=3 filterType=1 catadioptric=1 --window 127,127,128,128"
     # A Mask of 0: the Source is unchanged (the impulse keeps its peak of 1)
+    # Image filter without Legacy Resize Mode, Impulse, on a constant 16 x 8 Filter, at a blur radius
+    # of 10 (the level radius 10.09): the Filter's larger dimension becomes 2*floor(10.09) = 20
+    # pixels (its first and last pixel centers 19 pixels apart), the other one 10, so the impulse
+    # gives a box of 21 x 11 pixels of 1/231, centered (x 22 to 42, y 19 to 29)
+    "CImgZDefocus image, impulse, constant Filter|net.sf.cimg.CImgZDefocus|general|float|max=0.004329,0.004329,0.004329,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=file:white16x8.pfm@8,12 -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=20 maxSize=40 filterType=2 legacyResizeMode=0 imageFilter=0"
+    "CImgZDefocus image, impulse, constant Filter, box corner|net.sf.cimg.CImgZDefocus|general|float|tol=1e-6+mean=0.004329,0.004329,0.004329,1||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=file:white16x8.pfm@8,12 -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=20 maxSize=40 filterType=2 legacyResizeMode=0 imageFilter=0 --window 42,29,43,30"
+    "CImgZDefocus image, impulse, constant Filter, beyond the box|net.sf.cimg.CImgZDefocus|general|float|tol=1e-6+mean=0,0,0,1||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=file:white16x8.pfm@8,12 -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=20 maxSize=40 filterType=2 legacyResizeMode=0 imageFilter=0 --window 43,24,44,25"
+    # Lanczos6 rings below 0 beyond the edges of the resampled Filter (-0.000461 at 43,28, 132
+    # pixels below -1e-6), and Clamp Image Filter clamps the kernel to 0
+    "CImgZDefocus image, Lanczos6, ringing|net.sf.cimg.CImgZDefocus|general|float|tol=1e-6+mean=-0.000461,-0.000461,-0.000461,1||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=file:white16x8.pfm@8,12 -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=20 maxSize=40 filterType=2 legacyResizeMode=0 imageFilter=10 --window 43,28,44,29"
+    "CImgZDefocus image, Lanczos6, Clamp Image Filter|net.sf.cimg.CImgZDefocus|general|float|range=-1e-6,1||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=file:white16x8.pfm@8,12 -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=20 maxSize=40 filterType=2 legacyResizeMode=0 imageFilter=10 clampImageFilter=1"
+    # Filter Bounds Format, in legacy mode (the only mode where it acts), with the Filter's format
+    # (0,0,64,32, the hostDemo hook) larger than its region of definition (8,12,24,20): the
+    # 21 x 11 legacy kernel is resampled from the whole format, so the constant Filter becomes a
+    # small block off the kernel's center (6 x 3 pixels, x 24 to 29, y 23 to 25, peak 0.069264),
+    # and the impulse's own pixel (32,24) is 0. With Shape (or if Format acted as Shape), the
+    # kernel is the box of 1/231 (0.004329) on the Filter's region of definition.
+    "CImgZDefocus image, legacy, Filter Bounds Format|net.sf.cimg.CImgZDefocus|general|float|max=0.069264,0.069264,0.069264,1+tol=1e-5||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=file:white16x8.pfm@8,12%0,0,64,32 -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=20 maxSize=40 filterType=2 legacyResizeMode=1 filterBounds=1"
+    "CImgZDefocus image, legacy, Filter Bounds Format, center|net.sf.cimg.CImgZDefocus|general|float|tol=1e-6+mean=0,0,0,1||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=file:white16x8.pfm@8,12%0,0,64,32 -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=20 maxSize=40 filterType=2 legacyResizeMode=1 filterBounds=1 --window 32,24,33,25"
+    "CImgZDefocus image, legacy, Filter Bounds Shape, larger format|net.sf.cimg.CImgZDefocus|general|float|tol=1e-6+mean=0.004329,0.004329,0.004329,1||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=file:white16x8.pfm@8,12%0,0,64,32 -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=20 maxSize=40 filterType=2 legacyResizeMode=1 filterBounds=0 --window 32,24,33,25"
     "CImgZDefocus mask 0|net.sf.cimg.CImgZDefocus|general|float|max=1,1,1,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=solid:0,0,0,0"
     # TimeBlur (#273), Divisions 1, Shutter 1, Centered at t = 10: version 2 shows the input at the current
     # time (frame 10), version 1 at the start of the shutter range (t = 9.5)

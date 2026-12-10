@@ -338,6 +338,12 @@ def _kernel_rgb(x, y):
             float((x, y) == (15, 16)), float((x, y) == (15, 15)))
 
 
+def _bokeh_kernel(x, y):
+    a = (1. if 9 <= x < 15 and 13 <= y < 19 else
+         .5 if 17 <= x < 23 and 14 <= y < 17 else 0.)
+    return ((x - 8) / 16., float(x >= 16), float(y >= 16), a)
+
+
 IMAGES = {
     # Every channel goes outside [0, 1]: R from -1 to 3 (left to right),
     # G from -0.5 to 2 (bottom to top), B from 1.5 down to -0.5; opaque.
@@ -598,6 +604,16 @@ IMAGES = {
         "nuke": ("(x - 14) + 3 * (y - 14) + 1",) * 4,
         "py": _kernel,
         "box": (14, 14, 17, 17),
+    },
+    # A ZDefocus Image filter of 16 x 8 pixels (its box): an asymmetric
+    # alpha (a 6 x 6 square of 1 and a 6 x 3 rectangle of 0.5), a red ramp,
+    # green on its right half and blue on its top half.
+    "bokeh_kernel": {
+        "nuke": ("(x - 8) / 16", "x >= 16 ? 1 : 0", "y >= 16 ? 1 : 0",
+                 "(x >= 9 && x < 15 && y >= 13 && y < 19) ? 1 : "
+                 "((x >= 17 && x < 23 && y >= 14 && y < 17) ? 0.5 : 0)"),
+        "py": _bokeh_kernel,
+        "box": (8, 12, 24, 20),
     },
     # The same kernel with a different colour per channel.
     "kernel_rgb": {
@@ -4002,7 +4018,7 @@ IMAGES["zdepth_split_far1"] = _split_depth(.5, .75)
 
 
 def zdefocus_param_case(name, nuke_params, ofx_params, depth,
-                        image="impulse", **kwargs):
+                        image="impulse", filter=None, **kwargs):
     """ZDefocus2 against ZDefocusCImg with these params, Size 20, Maximum 40.
 
     Args:
@@ -4011,6 +4027,7 @@ def zdefocus_param_case(name, nuke_params, ofx_params, depth,
         ofx_params: the params of ZDefocusCImg (beyond size and maxSize).
         depth: the Depth image (its red, in depth.Z for the reference).
         image: the Source input.
+        filter: the Filter input, if any.
         **kwargs: more case() arguments (channels, tolerance).
 
     Returns:
@@ -4024,8 +4041,9 @@ def zdefocus_param_case(name, nuke_params, ofx_params, depth,
                 (CIMG + "CImgZDefocus", dict({"size": 20., "maxSize": 40.,
                                               "useFocusPoint": 0},
                                              **ofx_params)),
-                nuke_inputs=[image],
-                clips={"Source": image, "Depth": depth},
+                nuke_inputs=[image] + ([filter] if filter else []),
+                clips=dict({"Source": image, "Depth": depth},
+                           **({"Filter": filter} if filter else {})),
                 nuke_post=("d = nuke.nodes.Expression("
                            "inputs=[images['%s']], expr0=%r)\n"
                            "d['channel0'].fromScript('depth.Z')\n"
@@ -4263,6 +4281,55 @@ CASES += [
                              innerFeather=.2, innerBrightness=.3), "depth2",
                         region=(67, 67, 188, 188, 4), nuke_par=1.,
                         tolerance=5e-3),
+    # The Image filter on the impulse (the Filter is bokeh_kernel, 16 x 8):
+    # in legacy resize mode (a kernel of 21 x 11 pixels, filled by the
+    # Filter: within 1.8e-3 at the sharp edges of its alpha, 8e-5 on its red
+    # ramp), its Filter Channel and Use Input Channels; without it (a
+    # kernel of 20 x 10 pixels, resampled with the cubic), the reference's
+    # kernel is half a pixel off its center (a documented difference).
+    zdefocus_param_case("image, legacy resize mode (ZDefocusCImg Image, "
+                        "Legacy Resize Mode)",
+                        dict(_DEPTH1[0], filter_type="image",
+                             legacy_resize_mode=True),
+                        dict(_DEPTH1[1], filterType="Image",
+                             legacyResizeMode=1), "depth2",
+                        filter="bokeh_kernel", tolerance=2e-3),
+    zdefocus_param_case("image, legacy, filter channel red (ZDefocusCImg "
+                        "Filter Channel)",
+                        dict(_DEPTH1[0], filter_type="image",
+                             legacy_resize_mode=True,
+                             filter_channel=Script("rgba.red")),
+                        dict(_DEPTH1[1], filterType="Image",
+                             legacyResizeMode=1, filterChannel="R"),
+                        "depth2", filter="bokeh_kernel", tolerance=2e-3),
+    zdefocus_param_case("image, legacy, use input channels (ZDefocusCImg "
+                        "Use Input Channels)",
+                        dict(_DEPTH1[0], filter_type="image",
+                             legacy_resize_mode=True,
+                             use_input_channels=True),
+                        dict(_DEPTH1[1], filterType="Image",
+                             legacyResizeMode=1, useInputChannels=1),
+                        "depth2", filter="bokeh_kernel", tolerance=2e-3),
+    zdefocus_param_case("image, legacy, in focus, blur inside off "
+                        "(ZDefocusCImg Image: level 0)",
+                        dict(_DEPTH1[0], filter_type="image",
+                             legacy_resize_mode=True, center=2.,
+                             blur_dof=False),
+                        dict(_DEPTH1[1], filterType="Image",
+                             legacyResizeMode=1, focus=2., blurInside=0),
+                        "depth2", filter="bokeh_kernel"),
+    zdefocus_param_case("image, cubic (ZDefocusCImg Image Filter)",
+                        dict(_DEPTH1[0], filter_type="image",
+                             legacy_resize_mode=False),
+                        dict(_DEPTH1[1], filterType="Image", legacyResizeMode=0),
+                        "depth2", filter="bokeh_kernel"),
+    zdefocus_param_case("image, impulse (ZDefocusCImg Image Filter)",
+                        dict(_DEPTH1[0], filter_type="image",
+                             legacy_resize_mode=False,
+                             image_filter="impulse"),
+                        dict(_DEPTH1[1], filterType="Image", legacyResizeMode=0,
+                             imageFilter="Impulse"),
+                        "depth2", filter="bokeh_kernel"),
     # Gamma correction (2.2 between 0 and 1), on the ramp.
     zdefocus_param_case("gamma correction (ZDefocusCImg Gamma Correction)",
                         dict(_DEPTH1[0], bloom_gamma=True),
@@ -4305,6 +4372,14 @@ CASES += [
                         dict(_DEPTH1[1], bloom=1, bloomThreshold=.5,
                              bloomGain=4.), "depth_r02", image="ramp",
                         nuke_par=1.),
+    # The same at the cases' non-square pixels (PAR 1.0667), where the
+    # reference's defect shows (see KNOWN).
+    zdefocus_param_case("bloom, level 0, gain 4, PAR 1.0667 (ZDefocusCImg "
+                        "Bloom)",
+                        dict(_DEPTH1[0], bloom=True, bloom_threshold=.5,
+                             bloom_gain=4.),
+                        dict(_DEPTH1[1], bloom=1, bloomThreshold=.5,
+                             bloomGain=4.), "depth_r02", image="ramp"),
     # The Bloom leaves the in-focus pixels unchanged (focus 2, Blur Inside
     # off): the ramp passes through.
     zdefocus_param_case("bloom, in focus (ZDefocusCImg Bloom)",
@@ -5464,7 +5539,21 @@ KNOWN = {
         # in-focus half, a nearer one, and over a far half);
         # ZDefocusCImg's Fill Foreground off leaves the background hidden
         # by the blurred foreground unfilled, as its tooltip says.
-        "ZDefocus2 fill foreground off (ZDefocusCImg Fill Foreground)"] + [
+        "ZDefocus2 fill foreground off (ZDefocusCImg Fill Foreground)",
+        # Without Legacy Resize Mode, the reference's Image filter kernel has
+        # an even number of pixels and is half a pixel off its center, to
+        # the bottom left of the blurred pixel; ZDefocusCImg centers it.
+        # The reference's kernel size also depends on the size of the
+        # Filter: 18 x 8 pixels here (with a constant Filter and Impulse),
+        # where ZDefocusCImg's is 21 x 11 (ZDefocus.md 7.5).
+        "ZDefocus2 image, cubic (ZDefocusCImg Image Filter)",
+        "ZDefocus2 image, impulse (ZDefocusCImg Image Filter)",
+        # With non-square pixels, the reference's bloom counts its level 0
+        # as R times the pixel aspect ratio (0.464 at PAR 1.0667, 0.436 at
+        # PAR 1), and its other levels as R (probe p22). ZDefocusCImg uses
+        # R = 0.436 whatever the PAR (the boost 1.0327 at gain 4, the
+        # reference's 1.0348).
+        "ZDefocus2 bloom, level 0, gain 4, PAR 1.0667 (ZDefocusCImg Bloom)"] + [
             "Ramp %s, horizontal" % _t
             for _t in ("linear", "plinear", "smooth0", "smooth1", "smooth")],
 }

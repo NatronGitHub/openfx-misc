@@ -166,8 +166,9 @@ acceptable CoC, c_max = Size*dof (a diameter).
    behind the focal plane. A real lens flips it (1.1). This only shows with asymmetric kernels.
 2. **Pixel aspect ratio.** Blur sizes are in canonical coordinates: in pixels along y, and
    divided by the pixel aspect ratio along x (`pixelRadius()`), so on non-square-pixel footage
-   the bokeh is circular on display (an ellipse in pixels). There is no aspect ratio parameter
-   for an elliptic bokeh on display; a Custom aperture can be elliptic.
+   the bokeh is circular on display (an ellipse in pixels). Aspect Ratio gives an elliptic bokeh
+   on display, and the Image filter keeps the Filter's shape in pixels (its radius is the same
+   number of pixels along x and y, as in the reference: the Filter has the Source's pixels).
 3. **Focus point.** The focus is a single depth sample (`getFocusValue()`), read at the render
    scale: on a depth edge or a noisy depth map it is unstable, and a proxy render may read a
    different (downscaled) value than the full-resolution render.
@@ -184,8 +185,8 @@ All in `ZDefocusPlugin::render()` unless noted.
 1. **Parameters.** In draft mode or at a reduced render scale the filter is forced to the
    Gaussian. The Image filter without a usable Filter image falls back to the Disc. The setup
    outputs are rendered by `renderSetup()` and `renderFilterShape()` instead of the steps below.
-2. **Image kernel** (`getCustomKernel()`): the Filter alpha (or luminance) within its RoD,
-   cropped to the bounding box of the pixels above 1/1000 of the maximum.
+2. **Image kernel** (`getImageFilter()`): the Filter Channel (or each channel) within the Filter
+   bounds (7.5), resized for each slice (`resizeImageKernel()`).
 3. **Focus** (`getFocusValue()`): the Focus parameter, or the Depth value at the Focus Point
    pixel.
 4. **Blur model** (`BlurModel`): the in-focus range and the slope of 1.3 and 1.4.
@@ -223,7 +224,7 @@ All in `ZDefocusPlugin::render()` unless noted.
      of standard deviation 0.23 pixel), a Filter Shape between 0 and 1 (`blendBlur()`: a flat
      top out to the shape times the radius, then the Gaussian's falloff), the Bladed kernel
      (`bladedBlur()`, 7.4), or the Image kernel
-     (`customBlur()`, direct convolution or FFT);
+     (`imageBlur()`, direct convolution or FFT);
    - fill the hidden background (`fillHiddenBackground()`, 3.2): where the blurred
      slice mask a is above a tenth of the mask of a single pixel (1/(kernel area)), the uncovered
      part (1 - coverage) of the result gets the blurred color behind the slice divided by its
@@ -280,7 +281,8 @@ Background), so in the worst case (every slice spans the image):
 - Disc: O((C+1) * N * s) per slice for small kernels, with s the slice blur size in pixels
   (one prefix-sum lookup per kernel row, about s + 1 rows, and per edge pixel of the disc,
   about 2*s), and O((C+1)/2 * F log F) with the FFT for large ones (2.3).
-- Bladed and Image, direct: O((C+1) * N * s^2) per slice.
+- Bladed and Image, direct: O((C+1) * N * s^2) per slice (Image with Use Input Channels: one
+  convolution per channel).
 - Bladed and Image, FFT: O((C+1)/2 * F log F) per slice, with F the padded FFT size (two channels per
   complex FFT, plus one FFT of the kernel).
 
@@ -700,6 +702,7 @@ renders do not (1.3).
 | size, maximum | Size and Maximum Size, radii (the kernel diameter is 2*Size) |
 | automatic layer spacing, depth layers, layer curve | Automatic Layer Spacing, Depth Layers (per side of the focus plane), Layer Curve (2.1) |
 | filter type | Filter Type: Disc, Bladed or Image (the Filter input) |
+| legacy resize mode, filter channel, use input channels, image filter, clamp image filter, filter bounds | Legacy Resize Mode, Filter Channel, Use Input Channels, Image Filter, Clamp Image Filter, Filter Bounds (the Image filter, 7.5) |
 | filter shape, aspect ratio | Filter Shape (a Gaussian at 0, a disc at 1, a flat top with the Gaussian's falloff in between), Aspect Ratio (also of the Bladed filter) |
 | blades, roundness, rotation, inner size, inner feather, inner brightness, catadioptric size, catadioptric | Blades, Roundness, Rotation, Inner Size, Inner Feather, Inner Brightness, Catadioptric Size, Catadioptric (the Bladed filter, 7.4) |
 | gamma correction, bloom, bloom threshold, bloom gain | Gamma Correction (2.2 for the values between 0 and 1, the negative values set to 0 before the blur), Bloom, Bloom Threshold (on the Rec. 601 luma of the out-of-focus pixels), Bloom Gain (the boost 1 + (Bloom Gain - 1)*R/Maximum Size, with R the radius of the kernel level, also at level 0; the last level's radius is about Maximum Size - 0.87) |
@@ -709,10 +712,9 @@ renders do not (1.3).
 
 - **Layer Curve** has the range -1 to 1: the reference's slider goes from 0 to 5 and accepts
   negative values, but its layers above 1 are those of 1, and below -1 those of -1.
-- **The reference's bloom** leaves the leftmost column of the image unbloomed, which ours does not
-  copy. With non-square pixels, its level 0 counts as its radius times the pixel aspect ratio
-  (0.464 instead of 0.436 at 1.0667), its other levels do not; ours uses the level radius. Both
-  are strict xfails in tests/nuke.
+- **The reference's bloom**, with non-square pixels, counts its level 0 as its radius times the
+  pixel aspect ratio (0.464 instead of 0.436 at 1.0667), its other levels do not; ours uses the
+  level radius. It is a strict xfail in tests/nuke.
 - **The math defects** of 1.3 are not copied.
 - **Layer Setup** shows the levels that the blur uses. The reference's layer setup rounds the
   blur to N - 1 even steps of the square root of the radius, which are not the levels its
@@ -727,9 +729,10 @@ renders do not (1.3).
 - **At 2 blades and Roundness 0**, and when the catadioptric hole covers the filter, the filter
   has no area: ours keeps a lens of half-width half a pixel (up to one pixel thick), or the tips of
   its corners, as the reference's renders do (23 pixels for the line, 16 corner tips).
-- **Not there yet**: the Image filter's controls (filter channel, use input channels, image
-  filter and its clamp, filter bounds, legacy resize mode); the Image filter uses the Filter
-  alpha (or its luminance).
+- **The Image filter without Legacy Resize Mode** is centered: the reference's kernel has an even
+  number of pixels and is half a pixel off to the bottom left of the blurred pixel. Its size also
+  depends on the size of the Filter, which ours does not (7.5).
+- **The Filter Channel** is one of R, G, B, A and Luminance of the Filter input.
 - **Host controls** (GPU) have no counterpart.
 
 ### 7.4 The Bladed filter
@@ -750,6 +753,40 @@ within about 0.5 pixel for Roundness from -0.5 to 1 (2.5 pixels at Roundness -1)
 feather follows the reference's tooltip ("the size of the inner feather (% of outer disc size)")
 and renders; its online documentation describes another meaning (0.5 for no feather), which its
 renders do not show.
+
+### 7.5 The Image filter
+
+The kernel is the Filter Channel of the Filter input (with Use Input Channels, each channel of
+the Source is blurred with the same channel of the Filter, and the slice masks with the Filter
+Channel) within its region of definition (with Legacy Resize Mode and Filter Bounds Format, its
+format), centered on its center, and normalized. Level 0 is not blurred when its radius is at
+most 0.57 in canonical units (always with the automatic spacing), whatever the filter, and its
+in-focus pixels never are (only by Blur Inside). For a blur radius r (in
+pixels along both axes, whatever the pixel aspect ratio):
+
+- without Legacy Resize Mode, the larger dimension of the Filter becomes 2*floor(r) pixels and
+  the other one in proportion, rounded to an even number, with r the radius of the level; the
+  centers of the first and last Filter pixels go to those of the kernel, and the Filter is
+  resampled with Image Filter (widened by the ratio when the kernel is smaller than the
+  Filter), then clamped to 0 with Clamp Image Filter. The reference's kernel is about half a
+  pixel off its center (7.3), and its size also depends on the size of the Filter: at a blur
+  radius of 10 (a level from 9.70 to 10.48), with a constant Filter and Impulse, the larger
+  dimension of the kernel is as follows (in pixels: the extent of the non-zero weights, for both;
+  the nominal size of ours is 2*floor(r) = 20 whatever the Filter, and its extent varies only with
+  how the Filter's pixels are resampled; a documented difference):
+
+  | Filter | 16 | 17 | 20 | 30 | 40 | 48 |
+  |---|---|---|---|---|---|---|
+  | reference | 18 | 19 | 18 | 18 | 20 | 20 |
+  | ours | 21 | 20 | 19 | 21 | 19 | 19 |
+- with Legacy Resize Mode, the kernel is 2*ceil(r') + 1 pixels along each dimension (r' the
+  radius of that dimension, r along the larger one), the Filter Bounds fill it, and it is
+  resampled by area. These are the reference's kernel sizes (probed at blur radii 10 and 20);
+  its resampling is a little smoother at sharp Filter edges (1.8e-3 on a kernel of 21 x 11
+  pixels).
+
+Filter Bounds Format has no tests/nuke case; rendertest checks it with a Filter whose format
+(given with hostDemo's clip-format hook) is larger than its region of definition.
 
 What we have that the reference node's controls do not offer: the coverage normalization that avoids
 dark halos behind in-focus foregrounds, a large-kernel FFT path, and a focus point read at render
