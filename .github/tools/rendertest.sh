@@ -2343,23 +2343,26 @@ tests=(
     # every depth and at render scale 0.5
     "VectorBlur Scatter Alpha tile|net.sf.openfx.VectorBlur|general|*|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none motionAmount=40,20 alpha=3 method=Scatter blurType=Uniform --frames 0 --window 100,100,300,250"
     "VectorBlur Scatter Alpha tile scale 0.5|net.sf.openfx.VectorBlur|general|float|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none motionAmount=40,20 alpha=3 method=Scatter --scale 0.5 blurType=Uniform --frames 0 --window 50,50,150,125"
-    # Scatter with the default gaussian weights, Blur UV, Soft Lines and Edge Defects: a window renders the same
+    # Scatter with the default gaussian weights, Blur UV and Soft Lines: a window renders the same
     # pixels as the full frame; Gather with Blur UV reads the vectors of the whole Source (its UVs output: vectors of 6
     # to 7 pixels that change every 8 pixels, blurred across the window's left edge, one pixel past a change)
-    "VectorBlur Scatter gaussian Blur UV Soft Lines tile|net.sf.openfx.VectorBlur|general|float|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none motionAmount=40,20 alpha=3 blurUV=Linear softLines=1 edgeDefects=1 --frames 0 --window 100,100,300,250"
+    "VectorBlur Scatter gaussian Blur UV Soft Lines tile|net.sf.openfx.VectorBlur|general|float|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none motionAmount=40,20 alpha=3 blurUV=Linear softLines=1 --frames 0 --window 100,100,300,250"
     "VectorBlur Gather Blur UV tile|net.sf.openfx.VectorBlur|general|float|nonconst+tile||-i Source=checker:8 -i UV=checker:8 -i Mask=none uvOffset=6,0 motionAmount=2,2 blurUV=Uniform output=1 method=Gather --frames 0 --window 105,101,305,251"
-    # Edge Defects with a Shutter Offset of 1 and vectors that point down: the segments lie wholly below their pixels,
-    # and their taps on the row just below the bottom edge are mirrored up to row 1, so a window from row 1 renders
-    # them as the full frame does
-    "VectorBlur Scatter Edge Defects mirror tile|net.sf.openfx.VectorBlur|general|float|nonconst+tile||-i Source=checker:8 -i UV=solid:10,-7.6,0,1 -i Mask=none shutterOffset=1 edgeDefects=1 motionAmount=1,1 --frames 0 --window 100,1,140,12"
-    # the same at the left edge: segments along y, whose taps on the column just left of it go to column 1
-    "VectorBlur Scatter Edge Defects mirror tile, left edge|net.sf.openfx.VectorBlur|general|float|nonconst+tile||-i Source=checker:8 -i UV=solid:-7.6,10,0,1 -i Mask=none shutterOffset=1 edgeDefects=1 motionAmount=1,1 --frames 0 --window 1,100,12,140"
     # VectorBlur Scatter, a Source of 360x288 pixels (the view's size) in the 720x576 format, vectors (12, 0): the pixels
     # of the format right of the Source are still black pixels of weight 1, so the segments that reach them fade
     # (0.2683, 0.2174, 0.1589, 0.0909, 0.0110, then 0); and the segments are cut at the format's edges, not at the
     # Source's, so a checker just inside the Source's right edge keeps the taps beyond it
     "VectorBlur Scatter still pixels outside the Source|net.sf.openfx.VectorBlur|general|float|tol=1e-4+mean=0.062205,0.062205,0.062205,0.062205||--views=main:384x288 -i Source=solid:1,1,1,1 -i UV=solid:12,0,0,1 -i Mask=none motionAmount=1,1 blurType=Uniform growBbox=16,0 --frames 0 --window 360,100,372,101"
     "VectorBlur Scatter cut at the format's edges|net.sf.openfx.VectorBlur|general|float|tol=1e-4+mean=0.270164,0.270164,0.270164,0.270164||--views=main:384x288 -i Source=checker:8 -i UV=solid:12,0,0,1 -i Mask=none motionAmount=1,1 blurType=Uniform growBbox=16,0 --frames 0 --window 350,100,360,101"
+    # VectorBlur Scatter, the cut at the four edges of the format: vectors of 12 (square) pixels, Normalize off (each
+    # pixel is the sum of the weights it receives, so the cut's factor shows), 8 pixels at each edge. The four edges
+    # are cut alike, so the left and right edges give the same mean, and so do the bottom and top edges. The PAL pixel
+    # aspect (768/720) makes the vectors along x 11.25 pixels long, hence the two means (1-D model: 1.5028, 0.5917,
+    # ..., 1.0236, mean 0.926275 along x; 1.5104, 0.5937, ..., 1.0381, mean 0.920076 along y)
+    "VectorBlur Scatter cut at the left edge|net.sf.openfx.VectorBlur|general|float|tol=1e-4+mean=0.926275,0.926275,0.926275,0.926275||-i Source=solid:1,1,1,1 -i UV=solid:-12,0,0,1 -i Mask=none motionAmount=1,1 blurType=Uniform normalize=0 --frames 0 --window 0,100,8,101"
+    "VectorBlur Scatter cut at the right edge|net.sf.openfx.VectorBlur|general|float|tol=1e-4+mean=0.926275,0.926275,0.926275,0.926275||-i Source=solid:1,1,1,1 -i UV=solid:12,0,0,1 -i Mask=none motionAmount=1,1 blurType=Uniform normalize=0 --frames 0 --window 712,100,720,101"
+    "VectorBlur Scatter cut at the bottom edge|net.sf.openfx.VectorBlur|general|float|tol=1e-4+mean=0.920076,0.920076,0.920076,0.920076||-i Source=solid:1,1,1,1 -i UV=solid:0,-12,0,1 -i Mask=none motionAmount=1,1 blurType=Uniform normalize=0 --frames 0 --window 100,0,101,8"
+    "VectorBlur Scatter cut at the top edge|net.sf.openfx.VectorBlur|general|float|tol=1e-4+mean=0.920076,0.920076,0.920076,0.920076||-i Source=solid:1,1,1,1 -i UV=solid:0,12,0,1 -i Mask=none motionAmount=1,1 blurType=Uniform normalize=0 --frames 0 --window 100,568,101,576"
     # VectorBlur Gather with Blur UV: Soft Lines (Scatter only, disabled with Gather) changes nothing
     "VectorBlur Gather Blur UV|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.453323,0.453323,0.453323,0.453323||-i Source=checker:8 -i UV=checker:8 -i Mask=none uvOffset=6,0 motionAmount=2,2 blurUV=Uniform method=Gather --frames 0 --window 96,96,120,120"
     "VectorBlur Gather Blur UV, Soft Lines checked|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.453323,0.453323,0.453323,0.453323||-i Source=checker:8 -i UV=checker:8 -i Mask=none uvOffset=6,0 motionAmount=2,2 blurUV=Uniform softLines=1 method=Gather --frames 0 --window 96,96,120,120"

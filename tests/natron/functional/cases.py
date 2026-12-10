@@ -415,16 +415,14 @@ def vector_blur_source_inside_format(app):
     """VectorBlur (Scatter, uniform) next to a Source offset inside the format.
 
     A Constant 1 cropped to x = 20..76, y = 100..140 (Crop 2, Reformat off, Black Outside on: the
-    Crop's output is black at x = 19 and y = 99, and 1 from x = 20).
-    - Moved by 12 pixels along x (UV Offset): the pixels of the format left of the Source are still
-      black pixels of weight 1, and the segments are cut at the format's edges, not at the
-      Source's, so x = 14 to 19 fade from 1/25 to 11/35, the reference host's values. With the
-      still pixels left out, x = 14 to 18 would be 1; with the cut at the Source's edges, x = 14
-      to 16 would receive nothing. Edge Defects on gives the same row (a guard).
-    - Moved by 2-D vectors along x pointing down, (10, -7.6), and along y pointing left,
-      (-7.6, 10): Edge Defects acts at the format's edges only, so the pixels below and left of
-      the Source are the same with it on and off. With Edge Defects at the Source's edges, the
-      taps on the row just below it (the column just left of it) would move inside.
+    Crop's output is black at x = 19 and y = 99, and 1 from x = 20), moved by 12 pixels along x
+    (UV Offset): the pixels of the format left of the Source are still black pixels of weight 1,
+    and the segments are cut at the format's edges, not at the Source's, so x = 14 to 19 fade
+    from 1/25 to 11/35, the reference host's values. With the still pixels left out, x = 14 to 18
+    would be 1; with the cut at the Source's edges, x = 14 to 16 would receive nothing.
+
+    The same below the Source, moved by 12 pixels along y: y = 94 to 99 of column 48 get the
+    same values, since the plug-in treats both axes alike (not measured on the reference host).
     """
     require_plugins(VECTOR_BLUR, CROP, CONSTANT, STATISTICS)
     crop = create(app, CROP, 2)
@@ -439,31 +437,17 @@ def vector_blur_source_inside_format(app):
         check_rgba(pixel_rgba(stats, x, y), (value,) * 4, "Crop at (%d, %d)" % (x, y))
     node = create(app, VECTOR_BLUR, 1)
     connect(node, crop)
-    param(node, "uvOffset").set(12., 0.)
     param(node, "motionAmount").set(1., 1.)
     set_option(node, "blurType", "uniform")
     stats = create(app, STATISTICS, 1)
     connect(stats, node)
     expected = (1. / 25, 3. / 27, 5. / 29, 7. / 31, 9. / 33, 11. / 35, 1.)
-    for edge_defects in (False, True):
-        param(node, "edgeDefects").set(edge_defects)
-        for x, value in zip(range(14, 21), expected):
-            check_rgba(pixel_rgba(stats, x, 120), (value,) * 4,
-                       "VectorBlur at x = %d, Edge Defects %s" % (x, edge_defects))
-    # 2-D vectors: below the bottom edge (row 98 is the row just below it) and left of the left edge
-    # (the Crop's RoD starts at x = 19 and y = 99)
-    for offset, pixels, beyond in (((10., -7.6), [(48, y) for y in range(95, 102)], (48, 98)),
-                                   ((-7.6, 10.), [(x, 120) for x in range(16, 23)], (18, 120))):
+    for offset, pixels in (((12., 0.), [(x, 120) for x in range(14, 21)]),
+                           ((0., 12.), [(48, y) for y in range(94, 101)])):
         param(node, "uvOffset").set(*offset)
-        rows = {}
-        for edge_defects in (False, True):
-            param(node, "edgeDefects").set(edge_defects)
-            rows[edge_defects] = [pixel_rgba(stats, x, y) for x, y in pixels]
-        k = pixels.index(beyond)
-        check(rows[False][k][3] > 0.01, "VectorBlur %s: nothing reaches %s" % (offset, beyond))
-        for (x, y), off, on in zip(pixels, rows[False], rows[True]):
-            check_rgba(on, off, "VectorBlur %s at (%d, %d), Edge Defects on against off"
-                       % (offset, x, y))
+        for (x, y), value in zip(pixels, expected):
+            check_rgba(pixel_rgba(stats, x, y), (value,) * 4,
+                       "VectorBlur %s at (%d, %d)" % (offset, x, y))
 
 
 CASES[vector_blur_source_inside_format.__name__] = (vector_blur_source_inside_format, ())

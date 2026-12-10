@@ -23,7 +23,6 @@
 
 #include <cmath>
 #include <cfloat> // DBL_MAX, FLT_MAX
-#include <climits> // INT_MAX
 #include <cstdint>
 #include <algorithm>
 #include <map>
@@ -228,7 +227,9 @@ enum BlurTypeEnum
     "pixel of the output is the mean of what it receives: a moving object blurs over a still background, and a " \
     "still object stays sharp in front of a moving background. Within the format, the pixels on the left and " \
     "right edges of the Source do not move horizontally, and those on the bottom and top edges do not move " \
-    "vertically. A pixel of the format outside the Source counts as a still black pixel.", "scatter"
+    "vertically. A pixel of the format outside the Source counts as a still black pixel. A segment that goes " \
+    "beyond an edge of the format along the axis it follows most is cut 1.5 pixels beyond it, and its weights sum " \
+    "to 1 over what is left, alike at the four edges.", "scatter"
 #define kParamMethodOptionGather "Gather", "Each pixel is the mean of the Source along its own vector: faster, and " \
     "right where the vectors change slowly.", "gather"
 enum MethodEnum
@@ -247,17 +248,6 @@ enum MethodEnum
 #define kParamLockBorderLabel "Lock Border"
 #define kParamLockBorderHint "Gather: the outermost columns and rows of the output are only blurred along themselves " \
     "(the part of the vector that crosses the border is ignored)."
-
-#define kParamEdgeDefects "edgeDefects"
-#define kParamEdgeDefectsLabel "Edge Defects"
-#define kParamEdgeDefectsHint "Scatter: weigh the segments that cross the left and bottom edges of the format " \
-    "asymmetrically. A segment " \
-    "whose low end is A pixels beyond the edge is weighed as if it ended at -1 - A for A between -1 and 0 (with " \
-    "gaussian weights, below 0), and at -3 - A for A between -1.5 and -1; at A = -1 exactly, as it is. A segment " \
-    "that runs mostly along x draws its pixel on the row just below the bottom edge on the row just above it " \
-    "instead, and a segment that runs mostly along y draws its pixel on the column just left of the left edge on " \
-    "the column just right of it. Unchecked, a segment that goes beyond an edge is cut 1.5 pixels beyond it, and " \
-    "its weights sum to 1 over what is left, on every side."
 
 #ifdef OFX_EXTENSIONS_NATRON
 #define kParamProcessR kNatronOfxParamProcessR
@@ -293,7 +283,7 @@ static bool gIsMultiPlaneV2;
 // the longest segment, in pixels (for an infinite Source RoD)
 constexpr double kMaxReachPixels = 1e5;
 
-// Scatter: a segment is cut this far (in pixels) beyond the edges of the Source within the format
+// Scatter: a segment is cut this far (in pixels) beyond the edges of the format
 constexpr double kEdgeCut = 1.5;
 
 // a gaussian tap that weighs less than this (once the weights sum to 1) is left out
@@ -358,13 +348,12 @@ struct VectorBlurSettings
     double geomX, geomY; // Blur UV: a vector in pixels of the image being rendered (the render scale; the PAR for the result)
     BlurUVEnum blurUV; // how the vectors are blurred before they are used
     bool softLines; // Scatter: each segment is drawn three pixels wide
-    bool edgeDefects; // Scatter: the segments that cross the left and bottom edges weigh asymmetrically
     int reach; // no tap is further than this along an axis
 
     VectorBlurSettings()
         : scaleX(1.), scaleY(1.), constantX(0.), constantY(0.), offset(-0.5), scatter(false), gaussian(false)
         , falloff(0.33), normalize(true), blackOutside(false), lockBorder(false), outputUVs(false), geomX(1.)
-        , geomY(1.), blurUV(eBlurUVNone), softLines(false), edgeDefects(false), reach(1)
+        , geomY(1.), blurUV(eBlurUVNone), softLines(false), reach(1)
     {
     }
 
@@ -617,7 +606,7 @@ protected:
     OfxRectI _mirror; // the Source and the format: Gather mirrors the picture beyond
     OfxRectI _dstRod; // the region of definition of the output, in pixels: Lock Border locks its border
     OfxRectI _scatterArea; // Scatter: the Source within the format; the pixels on its edges do not move across them
-    OfxRectI _format; // Scatter: the format, where the segments are cut (and Edge Defects acts) at the edges
+    OfxRectI _format; // Scatter: the format, where the segments are cut at the edges
     int _reachDown, _reachUp; // Scatter: the segments of the Source go from y + _reachDown to y + _reachUp at most
     // Blur UV: the blurred vectors (before Motion Amount) of the pixels of _fieldBounds, row by row
     OfxRectI _fieldBounds;
@@ -718,7 +707,6 @@ protected:
                 hi = (std::max)( hi, (std::max)(t0 * v, t1 * v) );
             }
         }
-        // (a tap mirrored by Edge Defects lands at most one row above its pixel, within the margin)
         // one pixel more: the other axis is shared between two pixels (and one more for Soft Lines)
         const int margin = _s.softLines ? 3 : 2;
         _reachDown = (int)std::floor( (std::max)(lo, (double)-_s.reach) ) - margin;
@@ -894,46 +882,6 @@ protected:
         }
     }
 
-    // Edge Defects: the taps of a segment along x (of the pixel (x, y)) on the row just below the bottom edge of the
-    // format go to the row just above it (mirrored about the bottom row), and those of a segment along y on the
-    // column just left of the left edge go to the column just right of it; the gaussian weighs them there (the
-    // weights keep their sum). A mirrored tap lands at most one pixel above (right of) the pixel, which is within
-    // the format.
-    void mirrorAtEdges(int x,
-                       int y,
-                       double u,
-                       double v,
-                       std::vector<VectorTap>& taps) const
-    {
-        bool alongX;
-        double m0, m1;
-        _s.segment(u, v, _s.start(), &alongX, &m0, &m1);
-        // (the slope, the centre on the other axis and the gaussian of tapsFrom)
-        const double along = alongX ? u : v;
-        const double slope = (along != 0.) ? (alongX ? v : u) / along : 0.;
-        const double cOther = slope * 0.5 * (m0 + m1);
-        const double sigma = _s.falloff * 0.5 * (m1 - m0) * std::sqrt(1. + slope * slope);
-        const double g = (_s.gaussian && sigma > 1e-9) ? -0.5 / (sigma * sigma) : 0.;
-        const int below = alongX ? (_format.y1 - y) : (_format.x1 - x); // the edge, from the pixel (0 or below)
-        double before = 0., after = 0.;
-        for (std::size_t i = 0; i < taps.size(); ++i) {
-            before += taps[i].w;
-            int& j = alongX ? taps[i].dy : taps[i].dx; // the other axis
-            if (j == below - 1) {
-                const double d0 = j - cOther;
-                const double d1 = d0 + 2.;
-                j = below + 1;
-                taps[i].w *= std::exp( g * (d1 * d1 - d0 * d0) );
-            }
-            after += taps[i].w;
-        }
-        if ( (after > 0.) && (after != before) ) {
-            for (std::size_t i = 0; i < taps.size(); ++i) {
-                taps[i].w *= before / after;
-            }
-        }
-    }
-
     // Scatter: how a segment is cut at the edges of the format
     struct EdgeCut
     {
@@ -959,10 +907,7 @@ protected:
     // A segment that goes beyond the format along the axis it follows most is cut 1.5 pixels
     // beyond its edges: its taps beyond the cut are left out, and its weights are divided by what is left of
     // them (each tap weighs by the part of its piece of the segment within the cut), so that they sum to 1 over
-    // the cut segment. Edge Defects: at the left or bottom edge, the low end A of the segment (in pixels from the
-    // edge) counts as -1 - A between -1 and 0 (gaussian weights: below 0), and as -3 - A between -1.5 and -1. An
-    // end beyond A cuts the segment there; an end before A adds the weight of the first pixel of the segment,
-    // per pixel of length, over the difference.
+    // the cut segment. The four edges are treated alike.
     EdgeCut edgeCut(int x,
                     int y,
                     double u,
@@ -980,24 +925,13 @@ protected:
         }
         const int n = e.alongX ? (_format.x2 - _format.x1) : (_format.y2 - _format.y1);
         const double centre = 0.5 + (e.alongX ? (x - _format.x1) : (y - _format.y1));
-        const double a = centre + e.m0; // the low end of the segment, from the low edge
         e.lo = -kEdgeCut - centre;
         e.hi = n + kEdgeCut - centre;
-        double extra = 0.; // the length added before the low end
-        if ( _s.edgeDefects && (a <= 0.) && (a != -1.) && ( (a < 0.) || !_s.gaussian ) && (a >= -kEdgeCut) ) {
-            const double low = (a > -1.) ? -1. - a : -3. - a;
-            if (low > a) {
-                e.lo = (std::max)(e.lo, low - centre);
-            } else {
-                extra = a - low;
-            }
-        }
         e.cut = (e.m0 < e.lo) || (e.hi < e.m1);
-        if ( !e.cut && (extra == 0.) ) {
+        if (!e.cut) {
             return e;
         }
-        double sum = 0., within = 0., first = 0.;
-        int kFirst = INT_MAX;
+        double sum = 0., within = 0.;
         for (std::size_t i = 0; i < taps.size(); ++i) {
             const int k = e.alongX ? taps[i].dx : taps[i].dy;
             const double piece = (std::min)(k + 0.5, e.m1) - (std::max)(k - 0.5, e.m0);
@@ -1006,15 +940,7 @@ protected:
             }
             sum += taps[i].w;
             within += taps[i].w * e.within(k);
-            if (k < kFirst) {
-                kFirst = k;
-                first = 0.;
-            }
-            if (k == kFirst) {
-                first += taps[i].w / piece;
-            }
         }
-        within += extra * first;
         if (within > 1e-12) {
             e.factor = sum / within;
         }
@@ -1206,23 +1132,15 @@ private:
                 // does the segment of this pixel reach the window? (one pixel more: the other axis is shared
                 // between two pixels)
                 const double ax = (std::max)( (double)-_s.reach, (std::min)(t0 * u, t1 * u) );
-                double bx = (std::min)( (double)_s.reach, (std::max)(t0 * u, t1 * u) );
+                const double bx = (std::min)( (double)_s.reach, (std::max)(t0 * u, t1 * u) );
                 const double ay = (std::max)( (double)-_s.reach, (std::min)(t0 * v, t1 * v) );
-                double by = (std::min)( (double)_s.reach, (std::max)(t0 * v, t1 * v) );
-                if (_s.edgeDefects) {
-                    // a mirrored tap (mirrorAtEdges) lands on the column or the row just inside the format
-                    bx = (std::max)( bx, (double)(_format.x1 + 1 - x) );
-                    by = (std::max)( by, (double)(_format.y1 + 1 - y) );
-                }
+                const double by = (std::min)( (double)_s.reach, (std::max)(t0 * v, t1 * v) );
                 const int margin = _s.softLines ? 3 : 2;
                 if ( (x + bx + margin < procWindow.x1) || (x + ax - margin >= procWindow.x2) ||
                      (y + by + margin < procWindow.y1) || (y + ay - margin >= procWindow.y2) ) {
                     continue;
                 }
                 _s.taps(u, v, taps);
-                if (_s.edgeDefects) {
-                    mirrorAtEdges(x, y, u, v, taps);
-                }
                 const EdgeCut edge = edgeCut(x, y, u, v, taps);
                 // Soft Lines: each pixel of the segment (or the still pixel itself) is spread over the 3 by 3 pixels
                 // around it
@@ -1332,8 +1250,7 @@ public:
         _method = fetchChoiceParam(kParamMethod);
         _blackOutside = fetchBooleanParam(kParamBlackOutside);
         _lockBorder = fetchBooleanParam(kParamLockBorder);
-        _edgeDefects = fetchBooleanParam(kParamEdgeDefects);
-        assert(_blurUV && _softLines && _edgeDefects);
+        assert(_blurUV && _softLines);
         assert(_output && _invertUV && _constant && _blurType && _scale && _falloff && _offset && _growRoD && _normalize &&
                _method && _blackOutside && _lockBorder);
         _mix = fetchDoubleParam(kParamMix);
@@ -1373,7 +1290,6 @@ private:
         _falloff->setEnabled( (BlurTypeEnum)_blurType->getValue() == eBlurTypeGaussian );
         _normalize->setEnabled(scatter);
         _softLines->setEnabled(scatter);
-        _edgeDefects->setEnabled(scatter);
         _blackOutside->setEnabled(!scatter);
         _lockBorder->setEnabled(!scatter);
     }
@@ -1397,7 +1313,6 @@ private:
     ChoiceParam *_blurUV;
     BooleanParam *_invertUV;
     BooleanParam *_softLines;
-    BooleanParam *_edgeDefects;
     ChoiceParam *_method;
     ChoiceParam *_blurType;
     DoubleParam *_falloff;
@@ -1558,7 +1473,6 @@ VectorBlurPlugin::setupAndProcess(VectorBlurProcessorBase &processor,
     s.geomY = args.renderScale.y;
     s.blurUV = (BlurUVEnum)_blurUV->getValueAtTime(time);
     s.softLines = s.scatter && _softLines->getValueAtTime(time); // (disabled with Gather)
-    s.edgeDefects = _edgeDefects->getValueAtTime(time);
     // Blur Inside changes nothing
     OfxRectI srcRodPixel = {0, 0, 0, 0};
     OfxRectI mirror = srcRodPixel; // the Source and its format
@@ -2356,16 +2270,6 @@ VectorBlurPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamLockBorderLabel);
         param->setHint(kParamLockBorderHint);
         param->setDefault(true);
-        param->setAnimates(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
-    {
-        BooleanParamDescriptor *param = desc.defineBooleanParam(kParamEdgeDefects);
-        param->setLabel(kParamEdgeDefectsLabel);
-        param->setHint(kParamEdgeDefectsHint);
-        param->setDefault(false);
         param->setAnimates(false);
         if (page) {
             page->addChild(*param);

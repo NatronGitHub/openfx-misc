@@ -29,9 +29,8 @@ The cases:
   - VectorBlur next to a Source offset inside the format (a Crop, with
     pixels of the format left of it and below it), which hostDemo cannot
     give (its view-size inputs start at 0, 0, and its file inputs are their
-    own format): the still black pixels of the format around the Source,
-    the cut of the segments at the format's edges, and Edge Defects at the
-    format's edges only.
+    own format): the still black pixels of the format left of the Source and
+    below it, and the cut of the segments at the format's edges.
 
 The pixel values are read with ImageStatistics (Analyze Frame), so no writer
 plug-in and no OpenColorIO configuration are needed.
