@@ -22,9 +22,13 @@
  */
 
 #include <memory>
+#include <algorithm>
+#include <array>
 #include <climits> // INT_MAX
 #include <cmath>
+#include <cstddef>
 #include <cstring>
+#include <limits>
 #include <vector>
 #if defined(_WIN32) || defined(__WIN32__) || defined(WIN32)
 #include <windows.h>
@@ -48,6 +52,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginDescriptionHead \
     "Equalize histogram of brightness values.\n" \
     "Uses the 'equalize' function from the CImg library on the 'V' channel of the HSV decomposition of the image.\n"
+#define kPluginDescriptionMode \
+    "With Mode set to Fraction, the brightness of each pixel becomes the fraction of the pixels at or below its level " \
+    "instead (see the hint of Mode), and the hue and saturation are kept.\n"
 #define kPluginDescriptionChannels \
     "The HSV decomposition always uses the R, G and B channels, and only the processed channels are modified. " \
     "The alpha channel is equalized on its own only if no color channel is processed (e.g. on Alpha images).\n"
@@ -55,7 +62,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "CImg is a free, open-source library distributed under the CeCILL-C " \
     "(close to the GNU LGPL) or CeCILL (compatible with the GNU GPL) licenses. " \
     "It can be used in commercial applications (see http://cimg.eu)."
-#define kPluginDescription kPluginDescriptionHead kPluginDescriptionChannels kPluginDescriptionTail
+#define kPluginDescription kPluginDescriptionHead kPluginDescriptionMode kPluginDescriptionChannels kPluginDescriptionTail
 #define kPluginDescriptionLegacy kPluginDescriptionHead kPluginDescriptionTail
 
 #define kPluginIdentifier    "net.sf.cimg.CImgHistEQ"
@@ -66,7 +73,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 3.0: when only some of the R, G, B channels are processed, compute the HSV decomposition
 //              from R, G and B anyway, and only write the processed channels (version 2 used the
 //              processed channels as if they were R, G, B);
-//              NaN/inf-safe premultiply (SupportExt #73, #79)
+//              NaN/inf-safe premultiply (SupportExt #73, #79);
+//              Mode (Input Range by default, as before) adds Fraction: the brightness becomes the fraction of
+//              the pixels at or below its level, counting only the pixels where the mask is above 0
 // #271, in the current minor versions: a Fringe checkbox on the mask of the plug-ins with a Mask input
 //      (off by default) applies the effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult, where there is one
@@ -99,11 +108,35 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamNbLevelsHint "Number of histogram levels used for the equalization."
 #define kParamNbLevelsDefault 4096
 
+#define kParamMode "mode"
+#define kParamModeLabel "Mode"
+#define kParamModeHint \
+    "How the brightness (the largest of R, G and B) is equalized. The Mask input and Mix then blend the result " \
+    "with the input, in both modes."
+#define kParamModeOptionInputRange "Input Range", \
+    "The histogram covers the brightness range of the image, from its minimum to its maximum, and the equalized " \
+    "brightness spans that same range. The histogram counts every pixel, whatever the mask.", "inputRange"
+#define kParamModeOptionFraction "Fraction", \
+    "The brightness of a pixel becomes the fraction of the counted pixels whose brightness is at or below its " \
+    "level, between 0 (excluded) and 1: the brightest level gives 1, and a uniform image gives 1. The levels cover " \
+    "the brightness range of the counted pixels, extended to include 0, and a pixel goes to the nearest level. " \
+    "Only the pixels where the mask is above 0 are counted (all of them without a mask; Fringe does not change " \
+    "which pixels are counted), the others are left unchanged. A pixel whose brightness is 0 or less is shifted " \
+    "(the same amount is added to R, G and B) instead of scaled. Pixels with a NaN or infinite R, G or B are left " \
+    "out and unchanged.", "fraction"
+enum ModeEnum
+{
+    eModeInputRange = 0,
+    eModeFraction,
+};
+#define kParamModeDefault eModeInputRange
+
 
 /// HistEQ plugin
 struct CImgHistEQParams
 {
     int nb_levels;
+    ModeEnum mode;
     bool processR, processG, processB, processA;
 };
 
@@ -116,17 +149,24 @@ public:
                      int majorVersion)
         // version >= 3 gets all the channels in render() (no component remapping), in order to
         // compute the HSV decomposition from R, G and B even if some of them are not processed
-        : CImgFilterPluginHelper<CImgHistEQParams, false>(handle, /*usesMask=*/false, /*supportsComponentRemapping=*/ (majorVersion < 3) && kSupportsComponentRemapping, kSupportsTiles, kSupportsMultiResolution, kSupportsRenderScale, /*defaultUnpremult=*/ true)
+        // the mask selects the pixels counted in the histogram (Mode Fraction, version >= 3)
+        : CImgFilterPluginHelper<CImgHistEQParams, false>(handle, /*usesMask=*/ majorVersion >= 3, /*supportsComponentRemapping=*/ (majorVersion < 3) && kSupportsComponentRemapping, kSupportsTiles, kSupportsMultiResolution, kSupportsRenderScale, /*defaultUnpremult=*/ true)
+        , _mode(nullptr)
         , _legacyChannels(majorVersion < 3)
     {
         _nb_levels  = fetchIntParam(kParamNbLevels);
         assert(_nb_levels);
+        if (majorVersion >= 3) {
+            _mode = fetchChoiceParam(kParamMode);
+            assert(_mode);
+        }
     }
 
     virtual void getValuesAtTime(double time,
                                  CImgHistEQParams& params) OVERRIDE FINAL
     {
         _nb_levels->getValueAtTime(time, params.nb_levels);
+        params.mode = _mode ? static_cast<ModeEnum>( _mode->getValueAtTime(time) ) : eModeInputRange;
         params.processR = params.processG = params.processB = params.processA = true;
         if (_processR) {
             _processR->getValueAtTime(time, params.processR);
@@ -151,14 +191,14 @@ public:
                         const CImgHistEQParams& params,
                         int /*x1*/,
                         int /*y1*/,
-                        cimg_library::CImg<cimgpix_t>& /*mask*/,
+                        cimg_library::CImg<cimgpix_t>& mask,
                         cimg_library::CImg<cimgpix_t>& cimg,
                         int /*alphaChannel*/) OVERRIDE FINAL
     {
         // PROCESSING.
         // This is the only place where the actual processing takes place
         if (!_legacyChannels) {
-            renderAllChannels(params, cimg);
+            renderAllChannels(params, mask, cimg);
 
             return;
         }
@@ -190,9 +230,9 @@ public:
         }
     }
 
-    // CImg's equalize over [vmin, vmax] of the values. A uniform image is left unchanged, as before (equalize()
-    // would compute 0 / 0 and convert it to int there), and so is any image if nbLevels < 1 (a value saved before
-    // NbLevels had a range: 0 left the image unchanged).
+    // CImg's equalize over [vmin, vmax] of the values (Mode Input Range). A uniform image is left unchanged, as before
+    // (equalize() would compute 0 / 0 and convert it to int there), and so is any image if nbLevels < 1 (a value
+    // saved before NbLevels had a range: 0 left the image unchanged).
     static void equalizeInputRange(int nbLevels,
                                    cimg_library::CImg<cimgpix_t>& values)
     {
@@ -203,13 +243,86 @@ public:
         }
     }
 
+    // Mode Fraction: a value is counted (and equalized) if it is finite and the mask is above 0 at its pixel
+    static bool isCounted(const cimg_library::CImg<cimgpix_t>& mask,
+                          int x,
+                          int y,
+                          double v)
+    {
+        return (mask(x, y) > 0) && std::isfinite(v);
+    }
+
+    // Mode Fraction: each counted value becomes the fraction of the counted values at or below its level, in
+    // (0, 1]. The counted values are the finite ones of the pixels (x, y) where mask(x, y) > 0 (mask: one
+    // channel, the size of values); the others are left unchanged. The nbLevels levels cover
+    // [min(0, vmin), max(0, vmax)] of the counted values, and a value goes to the nearest level (the top one if
+    // that range is empty).
+    static void equalizeFraction(int nbLevels,
+                                 const cimg_library::CImg<cimgpix_t>& mask,
+                                 cimg_library::CImg<cimgpix_t>& values)
+    {
+        assert(nbLevels >= 1);
+        assert(mask.width() == values.width() && mask.height() == values.height() && mask.spectrum() == 1);
+        double lo = 0.;
+        double hi = 0.;
+        cimg_forXYC(values, x, y, c) {
+            const double v = values(x, y, 0, c);
+            if ( isCounted(mask, x, y, v) ) {
+                lo = (std::min)(lo, v);
+                hi = (std::max)(hi, v);
+            }
+        }
+        // 0 for an empty range (every value then goes to the top level) or a single level
+        const double scale = (hi > lo) ? (nbLevels - 1) / (hi - lo) : 0.;
+        std::vector<std::size_t> cumul(static_cast<std::size_t>(nbLevels), 0);
+        std::size_t count = 0;
+        cimg_forXYC(values, x, y, c) {
+            const double v = values(x, y, 0, c);
+            if ( isCounted(mask, x, y, v) ) {
+                ++cumul[levelOf(v, lo, scale, nbLevels)];
+                ++count;
+            }
+        }
+        for (std::size_t i = 1; i < cumul.size(); ++i) {
+            cumul[i] += cumul[i - 1];
+        }
+        cimg_forXYC(values, x, y, c) {
+            const double v = values(x, y, 0, c);
+            if ( isCounted(mask, x, y, v) ) {
+                values(x, y, 0, c) = static_cast<cimgpix_t>( static_cast<double>(cumul[levelOf(v, lo, scale, nbLevels)]) / count );
+            }
+        }
+    }
+
+    // the nearest of the nbLevels levels lo + i / scale, or the top one if scale is 0
+    static std::size_t levelOf(double v,
+                               double lo,
+                               double scale,
+                               int nbLevels)
+    {
+        if (scale == 0.) {
+            return static_cast<std::size_t>(nbLevels - 1);
+        }
+        const double level = std::floor( (v - lo) * scale + 0.5 );
+
+        return static_cast<std::size_t>( (std::min)( (std::max)(level, 0.), static_cast<double>(nbLevels - 1) ) );
+    }
+
     // version >= 3: cimg holds all the channels of the image (no component remapping)
     void renderAllChannels(const CImgHistEQParams& params,
+                           const cimg_library::CImg<cimgpix_t>& mask,
                            cimg_library::CImg<cimgpix_t>& cimg)
     {
+        const bool fraction = (params.mode == eModeFraction);
         const int nc = cimg.spectrum();
         const bool hasRGB = (nc >= 3);
         if ( hasRGB && (params.processR || params.processG || params.processB) ) {
+            const std::array<bool, 3> process = { params.processR, params.processG, params.processB };
+            if (fraction) {
+                renderFraction((std::max)(1, params.nb_levels), process, mask, cimg);
+
+                return;
+            }
             // HSV decomposition from R, G and B, whichever of them are processed
             cimg_library::CImg<cimgpix_t> h(cimg.width(), cimg.height(), 1, 1);
             cimg_library::CImg<cimgpix_t> s(cimg.width(), cimg.height(), 1, 1);
@@ -219,7 +332,6 @@ public:
                 Color::rgb_to_hsv(cimg(x, y, 0, 0), cimg(x, y, 0, 1), cimg(x, y, 0, 2), &h(x, y), &s(x, y), &v(x, y));
             }
             equalizeInputRange(params.nb_levels, v);
-            const bool process[3] = { params.processR, params.processG, params.processB };
             cimg_forXY(cimg, x, y) {
                 float rgb[3];
                 Color::hsv_to_rgb(h(x, y), s(x, y), v(x, y), &rgb[0], &rgb[1], &rgb[2]);
@@ -261,10 +373,44 @@ public:
                 sub(x, y, 0, i) = cimg(x, y, 0, channels[i]);
             }
         }
-        equalizeInputRange(params.nb_levels, sub);
+        if (fraction) {
+            equalizeFraction((std::max)(1, params.nb_levels), mask, sub);
+        } else {
+            equalizeInputRange(params.nb_levels, sub);
+        }
         for (int i = 0; i < (int)channels.size(); ++i) {
             cimg_forXY(cimg, x, y) {
                 cimg(x, y, 0, channels[i]) = sub(x, y, 0, i);
+            }
+        }
+    }
+
+    // Mode Fraction on R, G and B: the brightness V = max(R, G, B) becomes V' = its fraction (equalizeFraction),
+    // the colour is scaled by V' / V (the hue and saturation are kept), or shifted by V' - V where V <= 0;
+    // only the processed channels are written
+    static void renderFraction(int nbLevels,
+                               const std::array<bool, 3>& process,
+                               const cimg_library::CImg<cimgpix_t>& mask,
+                               cimg_library::CImg<cimgpix_t>& cimg)
+    {
+        cimg_library::CImg<cimgpix_t> v(cimg.width(), cimg.height(), 1, 1);
+        cimg_forXY(cimg, x, y) {
+            const float r = cimg(x, y, 0, 0), g = cimg(x, y, 0, 1), b = cimg(x, y, 0, 2);
+            // NaN if a channel is not finite (left out by equalizeFraction)
+            v(x, y) = ( std::isfinite(r) && std::isfinite(g) && std::isfinite(b) ) ? (std::max)((std::max)(r, g), b) : std::numeric_limits<cimgpix_t>::quiet_NaN();
+        }
+        const cimg_library::CImg<cimgpix_t> v0(v);
+        equalizeFraction(nbLevels, mask, v);
+        cimg_forXY(cimg, x, y) {
+            const float vin = v0(x, y);
+            if ( !isCounted(mask, x, y, vin) ) {
+                continue;
+            }
+            const float vout = v(x, y);
+            for (int c = 0; c < 3; ++c) {
+                if (process[c]) {
+                    cimg(x, y, 0, c) = (vin > 0) ? cimg(x, y, 0, c) * (vout / vin) : cimg(x, y, 0, c) + (vout - vin);
+                }
             }
         }
     }
@@ -278,6 +424,7 @@ private:
 
     // params
     IntParam *_nb_levels;
+    ChoiceParam *_mode; // version >= 3
     bool _legacyChannels; // version < 3: the processed channels were used as if they were R, G, B
 };
 
@@ -340,6 +487,19 @@ CImgHistEQPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor& 
         param->setHint(kParamNbLevelsHint);
         param->setDefault(kParamNbLevelsDefault);
         param->setRange(1, INT_MAX);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+    if (majorVersion >= 3) {
+        ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamMode);
+        param->setLabel(kParamModeLabel);
+        param->setHint(kParamModeHint);
+        assert(param->getNOptions() == eModeInputRange);
+        param->appendOption(kParamModeOptionInputRange);
+        assert(param->getNOptions() == eModeFraction);
+        param->appendOption(kParamModeOptionFraction);
+        param->setDefault( static_cast<int>(kParamModeDefault) );
         if (page) {
             page->addChild(*param);
         }

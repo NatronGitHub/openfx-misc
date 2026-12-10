@@ -160,6 +160,7 @@ NAMES = {
                             "unpremultUV": "premultiplied"},
     "net.sf.openfx.GodRays": {"skewX": "skew", "skewY": "skew"},
     "eu.cimg.EdgeDetect": {"filter": "edgedetector"},
+    "net.sf.cimg.CImgHistEQ": {"nb_levels": "histeqbins"},
     "eu.cimg.CImgMatrix3x3": {
         "matrix%d%d" % (_i, _j): "matrix"
         for _i in range(1, 4) for _j in range(1, 4)},
