@@ -279,7 +279,7 @@ jobs:
           cmake -S . -B build -G Ninja $CMAKE_OPTIONS \
               -DUSE_OSMESA=ON ${OSMESA_LINUX_OPTIONS:--DOSMESA_PATH=/opt/osmesa -DLLVM_PATH=/usr -DOSMESA_LICENSES_DIR=/opt/osmesa/licenses} \
               -DCMAKE_MODULE_LINKER_FLAGS=-Wl,--as-needed
-          cmake --build build
+          cmake --build build -j4
           # each bundle is an install component (openfx's add_ofx_plugin): net.sf.openfx.DenoiseSharpen.ofx.bundle,
           # net.sf.openfx.NoOpPlugin.ofx.bundle and Misc.ofx.bundle have the same plug-ins, so each
           # is installed, tested and packaged in its own prefix
@@ -289,7 +289,7 @@ jobs:
       - name: Build Shadertoy (OpenGL only)
         run: |
           cmake -S . -B build-shadertoy -G Ninja $SHADERTOY_OPTIONS -DUSE_OSMESA=OFF
-          cmake --build build-shadertoy
+          cmake --build build-shadertoy -j4
           cmake --install build-shadertoy --prefix "$PWD/install-shadertoy"
           ldd install*/OFX/Plugins/*.ofx.bundle/Contents/Linux-x86-64/*.ofx
       - name: Bundle Shadertoy's third-party libraries, check the bundles
@@ -389,7 +389,7 @@ jobs:
           git log -1 --format='source: %H %s'
           git -C .release-tools log -1 --format='release tools: %H %s'
           "$TOOLS"/check-release-source.sh
-      - name: Install MacPorts (cached), CMake, GNU sed and libomp
+      - name: Install MacPorts (cached), CMake, Ninja, GNU sed and libomp
         # gsed is needed by openfx/Support/include/osxDeploy.sh. See
         # .github/parameters/setup-macports.yaml (shared with ci.yml and nightly.yml).
         uses: melusina-org/setup-macports@103eded5f10979e927bffcd6d0b86cbbdb2c3bb3 # v1.1.6
@@ -402,8 +402,8 @@ jobs:
       - name: Build the full set, DenoiseSharpen and NoOp
         # Shadertoy is OpenGL only: it is also the standalone Shadertoy (OpenGL)
         run: |
-          cmake -S . -B build $CMAKE_OPTIONS $MACOS_OPTIONS "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
-          cmake --build build --parallel "$(getconf _NPROCESSORS_ONLN)"
+          cmake -S . -B build -G Ninja $CMAKE_OPTIONS $MACOS_OPTIONS "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+          cmake --build build -j4
           # each bundle is an install component; DenoiseSharpen and NoOp in their own prefixes (see Linux)
           for c in Misc CImg Shadertoy hostDemo; do cmake --install build --prefix "$PWD/install" --component $c; done
           cmake --install build --prefix "$PWD/install-denoisesharpen" --component DenoiseSharpen
@@ -421,10 +421,10 @@ jobs:
         run: |
           build() { # build ARCHS PLATFORM PREFIX
             "$TOOLS"/fetch-osmesa.sh "$OSMESA_RELEASE" "$2" "$PWD/osmesa-$2"
-            cmake -S . -B "build-osmesa-$2" $SHADERTOY_OPTIONS $MACOS_OPTIONS "-DCMAKE_OSX_ARCHITECTURES=$1" \
+            cmake -S . -B "build-osmesa-$2" -G Ninja $SHADERTOY_OPTIONS $MACOS_OPTIONS "-DCMAKE_OSX_ARCHITECTURES=$1" \
                 -DUSE_OSMESA=ON "-DOSMESA_PATH=$PWD/osmesa-$2/osmesa" "-DLLVM_PATH=$PWD/osmesa-$2/llvm" \
                 "-DOSMESA_LICENSES_DIR=$PWD/osmesa-$2/licenses"
-            cmake --build "build-osmesa-$2" --parallel "$(getconf _NPROCESSORS_ONLN)"
+            cmake --build "build-osmesa-$2" -j4
             cmake --install "build-osmesa-$2" --prefix "$3"
           }
           mac=macos14

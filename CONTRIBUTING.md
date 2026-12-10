@@ -50,10 +50,13 @@ Two submodules are needed:
 
 ## Building
 
-CMake is the only build system (3.21 or later; out-of-tree builds only):
+CMake is the only build system (3.21 or later; out-of-tree builds only), with the
+Ninja generator (`sudo port install ninja` on macOS, `ninja-build` with apt or dnf,
+`pacman -S ${MINGW_PACKAGE_PREFIX}-ninja` in MSYS2; without Ninja, drop `-G Ninja`:
+CMake's default generator works too):
 
-    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-    cmake --build build --parallel
+    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+    cmake --build build -j4
     cmake --install build --prefix <prefix>   # installs into <prefix>/OFX/Plugins
 
 Use `--prefix /usr` on Linux and `--prefix /Library` on macOS for the standard
