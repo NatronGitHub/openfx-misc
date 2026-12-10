@@ -87,6 +87,32 @@
 #   library (validateXMLString(): a '<', '&' or control character in the plug-in's label,
 #   grouping, description or another descriptor string, issue #454). These failures and the
 #   percent sign ones have the context "strings", so that no XFAIL entry matches them;
+# - a choice option id breaks the rule for saved projects (context "ids"). Natron saves a Choice
+#   parameter as its option index together with the option's id (kOfxParamPropChoiceEnum; the
+#   Support library uses the label when the plug-in gives no id), and a host that restores a
+#   Choice as a StrChoice matches the id exactly. The rule, against tests/released-choice-ids.txt
+#   (the option ids of the previous release, which it names, as hostDemo's default profile
+#   describes them):
+#   - an option keeps the id that it shipped with, and options are only appended: the released
+#     options of a parameter must still be its first options, with the same ids, and (with the
+#     default host profile, which made the file) no released option or parameter is gone, and
+#     no released choice is of another type, except the view parameters of OneView and
+#     SideBySide (VIEW_PARAMS below), which are listed for review;
+#   - another option is accepted when a plug-in of the release shipped the same id for a
+#     parameter of the same name (a shared option, e.g. a SupportExt format in a new plug-in or
+#     a new major); smoketest lists those that are not lowercase, with the released plug-in each
+#     comes from;
+#   - every other option needs an explicit id, lowercase and unique in its parameter. An option
+#     without an id whose label is already lowercase can't be told from an explicit id (hostDemo
+#     reports only the id).
+#   Not checked: the image plane and channel choices (an id with "OfxImagePlane": their options
+#   depend on the host), and the plug-ins that smoketest skips (SKIP below: ColorLookup,
+#   HueCorrect and HueKeyer) or that the build doesn't have. Shadertoy's cpuDriver choice exists
+#   only in OSMesa builds, and the file has it only if the release build had OSMesa. Without the
+#   file, or with a hostDemo whose describe JSON has no choiceEnums, the ids are not checked (with
+#   a note); a file without its "# release <tag> <date>" line, or with a malformed line, fails.
+#   After each release, .github/tools/released-choice-ids.py regenerates the file (see its
+#   docstring);
 # - in the filter context, the Output clip does not support every component
 #   that the Source clip supports (the spec says that Output always has the
 #   components of Source there), or, in a filter-context render, the Output components
@@ -614,10 +640,42 @@ tr '\n' '\0' < "$work/plugins.txt" | xargs -r -0 -n 1 -P "$jobs" "$0" --describe
 # The render jobs, one per line: "name|bundle|id|major|context|depth|Clip=spec;...|
 # PARAMS entry number|hostDemo argument;...|differs:N entry number" (the last three are
 # empty for a default render)
-python3 -I - "$work" "$quick" "${SMOKETEST_DEBUG:-0}" "$profile" "$gl_ok" "$gpu_ok" "$gen_ok" > "$work/jobs.txt" 2> "$work/describe-results.txt" << 'EOF' ||
+python3 -I - "$work" "$quick" "${SMOKETEST_DEBUG:-0}" "$profile" "$gl_ok" "$gpu_ok" "$gen_ok" "$top/tests/released-choice-ids.txt" > "$work/jobs.txt" 2> "$work/describe-results.txt" << 'EOF' ||
 import json, os, re, sys
 work, quick, debug, profile = sys.argv[1], sys.argv[2] == "1", sys.argv[3] == "1", sys.argv[4]
 gl_ok, gpu_ok, gen_ok = sys.argv[5] == "1", sys.argv[6] == "1", sys.argv[7] == "1"
+# the choice option ids of the previous release (see the header of smoketest.sh): by plug-in
+# version and parameter ("identifier major parameter id", the id a JSON string), and by
+# parameter name (id -> the released plug-in versions that have it); without the file, the ids
+# are not checked
+released_ids, released_by_name, release_of_ids = {}, {}, None
+choice_report = {"notes": [], "inherited": [], "retyped": []}  # for the summary (choice-ids.json)
+if os.path.isfile(sys.argv[8]):
+    # (a malformed file fails with exit status 2, as the majors check does; stderr is
+    # describe-results.txt, which smoketest prints when this script fails)
+    with open(sys.argv[8], encoding="utf-8") as f:
+        for num, line in enumerate(f, 1):
+            words = line.split()
+            if line.startswith("# release ") and len(words) >= 3:
+                release_of_ids = release_of_ids or words[2]
+            elif words and not line.startswith("#"):
+                fields = line.rstrip("\n").split(" ", 3)
+                try:
+                    rid = json.loads(fields[3]) if len(fields) == 4 else None
+                except ValueError:
+                    rid = None
+                if not isinstance(rid, str) or not re.fullmatch(r"[0-9]+", fields[1]):
+                    print("FAIL  %s:%d: expected \"identifier major parameter id\" (the id a JSON"
+                          " string): %r" % (sys.argv[8], num, line.rstrip("\n")), file=sys.stderr)
+                    sys.exit(2)
+                rpid, rmajor, rparam = fields[:3]
+                released_ids.setdefault((rpid, rmajor, rparam), []).append(rid)
+                released_by_name.setdefault(rparam, {}).setdefault(rid, []).append((rpid, int(rmajor)))
+    if release_of_ids is None:
+        print("FAIL  %s: no \"# release <tag> <date>\" line" % sys.argv[8], file=sys.stderr)
+        sys.exit(2)
+else:
+    choice_report["notes"].append("no tests/released-choice-ids.txt: the choice option ids are not checked")
 sys.stdout.reconfigure(newline="\n")  # jobs.txt: LF line ends on Windows too (bash reads them)
 sys.dont_write_bytecode = True  # no __pycache__ in the source tree
 sys.path.insert(0, os.environ["SMOKETEST_TOOLS"])
@@ -656,6 +714,79 @@ def text(path):
         return open(path, errors="replace").read().strip().replace("\n", " / ")
     except OSError:
         return "(no log)"
+def released_source(name, oid, pid):
+    """The released plug-in version that shipped oid for a parameter called name, or None: the
+    highest major of pid if it has it, else the first one in the file"""
+    have = released_by_name.get(name, {}).get(oid)
+    if not have:
+        return None
+    same = [m for p, m in have if p == pid]
+    return "%s v%d" % ((pid, max(same)) if same else have[0])
+# The released choices that may have another type now: the view parameters, defined with
+# defineViewParam() (SupportExt ofxsMultiView.h). A host with view choosers, such as Natron, keeps
+# them as its view menu; elsewhere (hostDemo) they are a view index. Any other released choice
+# that changed type fails: the host doesn't load a saved value whose type changed.
+VIEW_PARAMS = {("net.sf.openfx.oneViewPlugin", "2", "view"),
+               ("net.sf.openfx.sideBySidePlugin", "1", "view1"),
+               ("net.sf.openfx.sideBySidePlugin", "1", "view2")}
+def check_choice_ids(tag, pid, major, contexts):
+    """The failures of the choice option ids of a plug-in version (see the header)"""
+    bad, longest, types = [], {}, {}
+    for c in contexts.values():
+        for item in c.get("params") or []:
+            name, options, ids = item.get("name"), item.get("choiceOptions"), item.get("choiceEnums")
+            types[name] = item.get("type")
+            if "choiceEnums" not in item:
+                if not choice_report.get("old hostDemo"):
+                    choice_report["old hostDemo"] = True
+                    choice_report["notes"].append("this hostDemo has no choiceEnums in its --describe JSON:"
+                                                  " the choice option ids are not checked")
+                return []
+            if not options or ids is None or any("OfxImagePlane" in i for i in ids):
+                continue  # not a choice, or an image plane or channel choice (host-dependent)
+            if len(ids) != len(options):
+                bad.append("%s: %d ids for %d options" % (name, len(ids), len(options)))
+                continue
+            if len(ids) > len(longest.get(name, ())):
+                longest[name] = ids
+            # the released options start the options (a context may have fewer)
+            shipped = released_ids.get((pid, major, name), [])[:len(ids)]
+            if ids[:len(shipped)] != shipped:
+                bad.append("%s: the released options changed: ids %s, %s has %s"
+                           % (name, json.dumps(ids[:len(shipped)]), release_of_ids, json.dumps(shipped)))
+                shipped = []
+            for i, (label, oid) in enumerate(zip(options, ids)):
+                if i < len(shipped) or (oid and oid == oid.lower()):
+                    continue
+                source = released_source(name, oid, pid)
+                if source:
+                    # accepted: shipped by a plug-in of the release for a parameter of the same name
+                    choice_report["inherited"].append((tag, name, oid, source))
+                elif oid == label:
+                    bad.append("%s: %s has no id (the label is used)" % (name, json.dumps(label)))
+                else:
+                    bad.append("%s: id %s is not lowercase" % (name, json.dumps(oid)))
+            for oid in sorted(set(i for i in ids if ids.count(i) > 1)):
+                if ids.count(oid) > shipped.count(oid):
+                    bad.append("%s: id %s is used by %d options" % (name, json.dumps(oid), ids.count(oid)))
+    if profile == "default":
+        # no released option is gone: the longest list over the contexts has them all (the
+        # baseline was described with this profile; the --ofx14 and --ofx11 hosts may get fewer)
+        for (rpid, rmajor, name), shipped in released_ids.items():
+            if (rpid, rmajor) != (pid, major):
+                continue
+            have = longest.get(name)
+            if have is None and (rpid, rmajor, name) in VIEW_PARAMS and name in types:
+                choice_report["retyped"].append((tag, name, types[name]))  # listed for review
+            elif have is None and types.get(name) in ("OfxParamTypeChoice", "OfxParamTypeStrChoice"):
+                bad.append("%s: the released choice has no checked options" % name)
+            elif have is None and name in types:
+                bad.append("%s: the released choice is now %s" % (name, types[name]))
+            elif have is None:
+                bad.append("%s: the released parameter is gone" % name)
+            elif len(have) < len(shipped):
+                bad.append("%s: released options removed: %s" % (name, json.dumps(shipped[len(have):])))
+    return bad
 # describe-results.txt: "SKIP|tag|identifier||reason", "FAIL|tag|identifier|context|message"
 # (context: empty for hostDemo --describe failures) or "DESC|tag|identifier||reason" (OPENGL:
 # described, not rendered)
@@ -699,6 +830,11 @@ for line in open(os.path.join(work, "plugins.txt")):
     if percent:
         print("FAIL|%s|%s|strings|percent sign in describe-time strings (issue #66): %s"
               % (tag, pid, ", ".join(sorted(set(percent)))), file=sys.stderr)
+    # the choice option ids, against the previous release (see the header of smoketest.sh)
+    bad = check_choice_ids(tag, pid, major, contexts) if release_of_ids else []
+    if bad:
+        print("FAIL|%s|%s|ids|choice option ids: %s"
+              % (tag, pid, "; ".join(sorted(set(bad)))), file=sys.stderr)
     # no plug-in-cache XML warning: in a debug build, openfx's Support library (validateXMLString())
     # warns about a descriptor string (label, grouping, description...) with a '<', a '&' or a
     # control character, which breaks the plug-in cache of older hosts (issue #454). It also checks
@@ -805,6 +941,9 @@ for line in open(os.path.join(work, "plugins.txt")):
         print("FAIL|%s|%s||no render: no %s context, or no supported depth (contexts: %s)"
               % (tag, pid, "filter, general or generator" if gen_ok else "filter or general",
                  " ".join(contexts)), file=sys.stderr)
+choice_report["release"] = release_of_ids
+with open(os.path.join(work, "choice-ids.json"), "w", encoding="utf-8") as f:
+    json.dump(choice_report, f)
 EOF
     { cat "$work/describe-results.txt"; echo "smoketest: listing the renders failed"; exit 1; }
 nrenders=$(wc -l < "$work/jobs.txt" | tr -d ' ')
@@ -1091,6 +1230,30 @@ print()
 for k, v in notes.items():
     if v:
         print("not failures (%s): %s" % (k, ", ".join(sorted(v))))
+# the choice option ids: the notes, and those that only the release accepts (not lowercase, or the
+# label), shipped by a plug-in of the release for a parameter of the same name: "tag param: ids
+# (from the released plug-in)", for review
+try:
+    with open(os.path.join(work, "choice-ids.json"), encoding="utf-8") as f:
+        choice_report = json.load(f)
+except (OSError, ValueError):
+    choice_report = {"notes": [], "inherited": [], "retyped": []}
+for note_text in choice_report["notes"]:
+    print("note: " + note_text)
+groups = {}
+for itag, iparam, iid, isource in choice_report["inherited"]:
+    ids = groups.setdefault((itag, iparam, isource), [])
+    if iid not in ids:  # (once: the contexts of a plug-in may list it each)
+        ids.append(iid)
+retyped = sorted(set(tuple(x) for x in choice_report["retyped"]))
+if retyped:
+    print("choice parameters of %s that are no longer choices:" % choice_report["release"])
+    for itag, iparam, itype in retyped:
+        print("  %s %s: now %s" % (itag, iparam, itype))
+if groups:
+    print("choice ids accepted as shipped in %s by a parameter of the same name:" % choice_report["release"])
+    for (itag, iparam, isource), iids in sorted(groups.items()):
+        print("  %s %s: %s (from %s)" % (itag, iparam, ", ".join(json.dumps(i) for i in iids), isource))
 print("slowest renders: " + ", ".join("%s %ds" % (n, s) for s, n in times[:5]))
 # Stale entries: SKIP and PARAMS unless --only; XFAIL and IDENTITY in full mode only
 # (--quick does not render every context). They fail, except in a partial build
