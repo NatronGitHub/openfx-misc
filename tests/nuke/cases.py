@@ -4033,6 +4033,8 @@ def zdefocus_param_case(name, nuke_params, ofx_params, depth,
                 **kwargs)
 
 
+# The tolerance of the Bladed filter at a blur radius of 10 (see its cases).
+_BLADED_TOLERANCE = 2.5e-3
 _DEPTH1 = ({"math": "depth", "center": 1.},
            {"depthType": "Depth", "focus": 1.})
 CASES += [
@@ -4106,6 +4108,16 @@ CASES += [
                              layerCurve=-1.),
                         dict(_DEPTH1[1], autoLayerSpacing=0, layers=10,
                              layerCurve=-1.), "depth2"),
+    # Curve -1 gives level 0 a radius of about 6 pixels, which blurs the
+    # out-of-focus pixels of level 0 (above), but not the in-focus ones
+    # (focus 2, Blur Inside off): the impulse passes through.
+    zdefocus_param_case("10 layers, curve -1, in focus, blur inside off "
+                        "(ZDefocusCImg Layer Curve, Blur Inside)",
+                        dict(_DEPTH1[0], autoLayerSpacing=False, layers=10,
+                             layerCurve=-1., center=2., blur_dof=False),
+                        dict(_DEPTH1[1], autoLayerSpacing=0, layers=10,
+                             layerCurve=-1., focus=2., blurInside=0),
+                        "depth2"),
     zdefocus_param_case("10 layers (ZDefocusCImg Automatic Layer Spacing "
                         "off)",
                         dict(_DEPTH1[0], autoLayerSpacing=False, layers=10),
@@ -4141,6 +4153,116 @@ CASES += [
     zdefocus_param_case("aspect 0.5 (ZDefocusCImg Aspect Ratio)",
                         dict(_DEPTH1[0], aspect=.5),
                         dict(_DEPTH1[1], aspectRatio=.5), "depth2"),
+    # The Bladed filter on the impulse (a blur radius of 10, the level
+    # radius 10.09, 9.46 pixels along x at the PAR 1.0667: corners at 11.09
+    # and 10.46, the reference's at 11.5 and 10.5): its defaults (5 blades,
+    # roundness 0.2, an inner polygon at 0.8 of brightness 0.8), each
+    # control, and the aspect ratio. Tolerance 2.5e-3 (up to 2.2e-3 at the
+    # edge pixels): the maintainer chose a size that follows the blur radius
+    # continuously (corners at r + 1), and the reference's goes in steps of
+    # one pixel (corners at ceil(r) + 1/2), up to half a pixel apart.
+    zdefocus_param_case("bladed (ZDefocusCImg Bladed)",
+                        dict(_DEPTH1[0], filter_type="bladed"),
+                        dict(_DEPTH1[1], filterType="Bladed"), "depth2",
+                        tolerance=_BLADED_TOLERANCE),
+    zdefocus_param_case("bladed, 6 blades, roundness 0, rotation 90 "
+                        "(ZDefocusCImg Blades, Roundness, Rotation)",
+                        dict(_DEPTH1[0], filter_type="bladed", blades=6,
+                             roundness=0., rotation=90.),
+                        dict(_DEPTH1[1], filterType="Bladed", blades=6,
+                             roundness=0., rotation=90.), "depth2",
+                        tolerance=_BLADED_TOLERANCE),
+    zdefocus_param_case("bladed, roundness -0.5 (ZDefocusCImg Roundness)",
+                        dict(_DEPTH1[0], filter_type="bladed",
+                             roundness=-.5),
+                        dict(_DEPTH1[1], filterType="Bladed",
+                             roundness=-.5), "depth2",
+                        tolerance=_BLADED_TOLERANCE),
+    zdefocus_param_case("bladed, inner size 0.5, feather 0.2, brightness "
+                        "0.3 (ZDefocusCImg Inner Size, Inner Feather, "
+                        "Inner Brightness)",
+                        dict(_DEPTH1[0], filter_type="bladed",
+                             inner_size=.5, inner_feather=.2,
+                             inner_brightness=.3),
+                        dict(_DEPTH1[1], filterType="Bladed",
+                             innerSize=.5, innerFeather=.2,
+                             innerBrightness=.3), "depth2",
+                        tolerance=_BLADED_TOLERANCE),
+    zdefocus_param_case("bladed, catadioptric 0.5 (ZDefocusCImg "
+                        "Catadioptric, Catadioptric Size)",
+                        dict(_DEPTH1[0], filter_type="bladed",
+                             catadioptric=True, catadioptric_size=.5),
+                        dict(_DEPTH1[1], filterType="Bladed",
+                             catadioptric=1, catadioptricSize=.5), "depth2",
+                        tolerance=_BLADED_TOLERANCE),
+    zdefocus_param_case("bladed, aspect 0.5 (ZDefocusCImg Aspect Ratio)",
+                        dict(_DEPTH1[0], filter_type="bladed", aspect=.5),
+                        dict(_DEPTH1[1], filterType="Bladed",
+                             aspectRatio=.5), "depth2",
+                        tolerance=_BLADED_TOLERANCE),
+    # A fractional blur radius (3.5, the level radius 3.46, 3.24 pixels
+    # along x: corners at 4.46 and 4.24, the reference's at 4.5 and 4.5),
+    # where the sizes differ most for this small kernel: tolerance 6e-3
+    # (5.5e-3 at an edge pixel), for the same reason as above. The interior
+    # (the 5 x 5 pixels at the center, away from the edge pixels) is
+    # checked within 2e-3: it is 1.6e-3 brighter, as the filter's area is
+    # 9% smaller.
+    zdefocus_param_case("bladed, Size 7 (ZDefocusCImg Bladed: a fractional "
+                        "blur radius)",
+                        dict(_DEPTH1[0], filter_type="bladed", size=7.),
+                        dict(_DEPTH1[1], filterType="Bladed", size=7.),
+                        "depth2", tolerance=6e-3),
+    zdefocus_param_case("bladed, Size 7, interior (ZDefocusCImg Bladed: a "
+                        "fractional blur radius)",
+                        dict(_DEPTH1[0], filter_type="bladed", size=7.),
+                        dict(_DEPTH1[1], filterType="Bladed", size=7.),
+                        "depth2", region=(14, 14, 19, 19), tolerance=2e-3),
+    # The interior (13 x 13 pixels at the center) of two of the cases above,
+    # within 1e-3 (2.8e-4 and 8.2e-4), where their controls move the
+    # reference by 2.1e-3 and 3.3e-3 (the edge pixels differ by up to
+    # 2.2e-3, because of the size, so the whole image does not show them).
+    zdefocus_param_case("bladed, inner size 0.5, feather 0.2, brightness "
+                        "0.3, interior (ZDefocusCImg Inner Size, Inner "
+                        "Feather, Inner Brightness)",
+                        dict(_DEPTH1[0], filter_type="bladed",
+                             inner_size=.5, inner_feather=.2,
+                             inner_brightness=.3),
+                        dict(_DEPTH1[1], filterType="Bladed",
+                             innerSize=.5, innerFeather=.2,
+                             innerBrightness=.3), "depth2",
+                        region=(10, 10, 23, 23)),
+    zdefocus_param_case("bladed, roundness -0.5, interior (ZDefocusCImg "
+                        "Roundness)",
+                        dict(_DEPTH1[0], filter_type="bladed",
+                             roundness=-.5),
+                        dict(_DEPTH1[1], filterType="Bladed",
+                             roundness=-.5), "depth2",
+                        region=(10, 10, 23, 23)),
+    # In focus, without Blur Inside: level 0 is not blurred, whatever the
+    # filter (the image passes through).
+    zdefocus_param_case("bladed, in focus, blur inside off (ZDefocusCImg "
+                        "Bladed: level 0)",
+                        dict(_DEPTH1[0], filter_type="bladed", center=2.,
+                             blur_dof=False),
+                        dict(_DEPTH1[1], filterType="Bladed", focus=2.,
+                             blurInside=0), "depth2"),
+    # The Filter Shape Setup of the Bladed filter with an inner polygon
+    # (255 x 255 pixels, peak 1), one pixel in 4x4 over its center (a box of
+    # 121 pixels, within the polygon), where the inner controls move the
+    # reference by 0.5. Tolerance 5e-3 (3.8e-3 near the end of the feather):
+    # the polygon of the setup has its corners at 127.5 pixels, the
+    # reference's at about 128 (the continuous size, as above).
+    zdefocus_param_case("bladed, filter shape setup, inner size 0.5, "
+                        "feather 0.2, brightness 0.3 (ZDefocusCImg Filter "
+                        "Shape Setup)",
+                        dict(_DEPTH1[0], filter_type="bladed",
+                             output="filter shape setup", inner_size=.5,
+                             inner_feather=.2, inner_brightness=.3),
+                        dict(_DEPTH1[1], filterType="Bladed",
+                             output="Filter Shape Setup", innerSize=.5,
+                             innerFeather=.2, innerBrightness=.3), "depth2",
+                        region=(67, 67, 188, 188, 4), nuke_par=1.,
+                        tolerance=5e-3),
     # Gamma correction (2.2 between 0 and 1), on the ramp.
     zdefocus_param_case("gamma correction (ZDefocusCImg Gamma Correction)",
                         dict(_DEPTH1[0], bloom_gamma=True),

@@ -2676,6 +2676,9 @@ tests=(
     "CImgZDefocus defaults, sky|net.sf.cimg.CImgZDefocus|general|float|max=0.015206,0.015206,0.015206,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:0,0,0,1 -i Filter=none -i Mask=none"
     # The Filter Shape Setup output: the Disc filter at the center of its 255x255 image, of peak 1
     "CImgZDefocus filter shape setup|net.sf.cimg.CImgZDefocus|general|float|tol=1e-6+mean=1,1,1,1||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none output=3 --window 127,127,128,128"
+    # The Bladed filter's setup: Inner Brightness (0.8) at the center, and its catadioptric hole.
+    "CImgZDefocus bladed filter shape setup|net.sf.cimg.CImgZDefocus|general|float|tol=1e-6+mean=0.8,0.8,0.8,0.8||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none output=3 filterType=1 --window 127,127,128,128"
+    "CImgZDefocus bladed catadioptric hole|net.sf.cimg.CImgZDefocus|general|float|tol=1e-6+mean=0,0,0,0||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none output=3 filterType=1 catadioptric=1 --window 127,127,128,128"
     # A Mask of 0: the Source is unchanged (the impulse keeps its peak of 1)
     "CImgZDefocus mask 0|net.sf.cimg.CImgZDefocus|general|float|max=1,1,1,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=solid:0,0,0,0"
     # TimeBlur (#273), Divisions 1, Shutter 1, Centered at t = 10: version 2 shows the input at the current

@@ -162,7 +162,7 @@ acceptable CoC, c_max = Size*dof (a diameter).
 
 ### 1.5 Approximations
 
-1. **Asymmetric apertures.** The custom kernel is used with the same orientation in front of and
+1. **Asymmetric apertures.** The Image and Bladed kernels are used with the same orientation in front of and
    behind the focal plane. A real lens flips it (1.1). This only shows with asymmetric kernels.
 2. **Pixel aspect ratio.** Blur sizes are in canonical coordinates: in pixels along y, and
    divided by the pixel aspect ratio along x (`pixelRadius()`), so on non-square-pixel footage
@@ -221,7 +221,8 @@ All in `ZDefocusPlugin::render()` unless noted.
      large ones), antialiased elliptic disc (`discBlur()`, row prefix sums for small kernels and
      the FFT for large ones: an edge at the ellipse of y radius r - 0.57, smoothed by a Gaussian
      of standard deviation 0.23 pixel), a Filter Shape between 0 and 1 (`blendBlur()`: a flat
-     top out to the shape times the radius, then the Gaussian's falloff), or the Image kernel
+     top out to the shape times the radius, then the Gaussian's falloff), the Bladed kernel
+     (`bladedBlur()`, 7.4), or the Image kernel
      (`customBlur()`, direct convolution or FFT);
    - fill the hidden background (`fillHiddenBackground()`, 3.2): where the blurred
      slice mask a is above a tenth of the mask of a single pixel (1/(kernel area)), the uncovered
@@ -279,8 +280,8 @@ Background), so in the worst case (every slice spans the image):
 - Disc: O((C+1) * N * s) per slice for small kernels, with s the slice blur size in pixels
   (one prefix-sum lookup per kernel row, about s + 1 rows, and per edge pixel of the disc,
   about 2*s), and O((C+1)/2 * F log F) with the FFT for large ones (2.3).
-- Custom, direct: O((C+1) * N * s^2) per slice.
-- Custom, FFT: O((C+1)/2 * F log F) per slice, with F the padded FFT size (two channels per
+- Bladed and Image, direct: O((C+1) * N * s^2) per slice.
+- Bladed and Image, FFT: O((C+1)/2 * F log F) per slice, with F the padded FFT size (two channels per
   complex FFT, plus one FFT of the kernel).
 
 On a depth gradient, the slices are strips, each grown by its kernel radius on each side, so the
@@ -297,7 +298,7 @@ Memory: the source (C floats per pixel), the slice coordinates, the result (C + 
 
 ### 2.3 FFT/direct switch
 
-`customBlur()` uses the direct convolution when K*W*H < 100*F, where K is the number of kernel
+`kernelBlur()` (the Blend, Bladed and Image filters) uses the direct convolution when K*W*H < 100*F, where K is the number of kernel
 pixels and F the area of the zero-padded FFT, assuming 1 ns per pixel and kernel pixel for the
 direct convolution and 100 ns per FFT pixel, the cost that the Gaussian and Disc filters use
 (`kGaussianFFTCost`, measured with pocketfft on 1920x1080 frames). Both paths
@@ -698,8 +699,9 @@ renders do not (1.3).
 | blur inside | Blur Inside (1.4) |
 | size, maximum | Size and Maximum Size, radii (the kernel diameter is 2*Size) |
 | automatic layer spacing, depth layers, layer curve | Automatic Layer Spacing, Depth Layers (per side of the focus plane), Layer Curve (2.1) |
-| filter type | Filter Type: Disc or Image (the Filter input) |
-| filter shape, aspect ratio | Filter Shape (a Gaussian at 0, a disc at 1, a flat top with the Gaussian's falloff in between), Aspect Ratio |
+| filter type | Filter Type: Disc, Bladed or Image (the Filter input) |
+| filter shape, aspect ratio | Filter Shape (a Gaussian at 0, a disc at 1, a flat top with the Gaussian's falloff in between), Aspect Ratio (also of the Bladed filter) |
+| blades, roundness, rotation, inner size, inner feather, inner brightness, catadioptric size, catadioptric | Blades, Roundness, Rotation, Inner Size, Inner Feather, Inner Brightness, Catadioptric Size, Catadioptric (the Bladed filter, 7.4) |
 | gamma correction, bloom, bloom threshold, bloom gain | Gamma Correction (2.2 for the values between 0 and 1, the negative values set to 0 before the blur), Bloom, Bloom Threshold (on the Rec. 601 luma of the out-of-focus pixels), Bloom Gain (the boost 1 + (Bloom Gain - 1)*R/Maximum Size, with R the radius of the kernel level, also at level 0; the last level's radius is about Maximum Size - 0.87) |
 | mask, invert, fringe, mix | the Mask input, Invert Mask, Fringe, Mix |
 
@@ -717,12 +719,37 @@ renders do not (1.3).
   renders use (2.1), so two pixels it shows in the same layer can get different blurs.
 - **Fill Foreground** off leaves the background hidden by the blurred foreground unfilled. The
   reference's renders are the same with its fill foreground on and off.
-- **Not there yet**: the bladed filter (blades, roundness, rotation, inner size, feather and
-  brightness, catadioptric), and the Image filter's controls (filter channel, use input
-  channels, image filter and its clamp, filter bounds, legacy resize mode); the Image filter
-  uses the Filter alpha (or its luminance). The bladed iris can be made with the DiscBlades
-  generator into the Filter input.
+- **The Bladed filter's size** follows the blur radius continuously (its corners at r + 1); the
+  reference's goes in steps of one pixel (ceil(r) + 1/2), so the two differ by up to half a pixel.
+- **Roundness at 3 blades** stops at -0.705, where the sides reach the center (below it, the edge
+  would fold over itself). The reference's shape folds there and grows again: 29 pixels at -0.7,
+  83 at -1 (as at -0.6), so the two differ at 3 blades below -0.705.
+- **At 2 blades and Roundness 0**, and when the catadioptric hole covers the filter, the filter
+  has no area: ours keeps a lens of half-width half a pixel (up to one pixel thick), or the tips of
+  its corners, as the reference's renders do (23 pixels for the line, 16 corner tips).
+- **Not there yet**: the Image filter's controls (filter channel, use input channels, image
+  filter and its clamp, filter bounds, legacy resize mode); the Image filter uses the Filter
+  alpha (or its luminance).
 - **Host controls** (GPU) have no counterpart.
+
+### 7.4 The Bladed filter
+
+In units of the radius of its corners, the filter has Blades corners on the unit circle, the
+first one at the angle Rotation (counter-clockwise, 0 to the right). Each side is the blend
+(1 - Roundness)*(the straight side) + Roundness*(the arc of the unit circle between its ends),
+both parametrized evenly between the corners: Roundness 0 gives a polygon, 1 a circle, and
+negative values concave sides. Along each ray from the center, at the fraction p of the
+distance to the edge, the filter is Inner Brightness up to min(Inner Size, Inner Feather), 1
+beyond max(Inner Size, Inner Feather), and linear in between; Catadioptric cuts a round hole of
+radius Catadioptric Size. For a blur radius r, the corners are at r + 1, so the size follows the
+blur radius continuously (smoothly when Size is animated); the pixels near the edges are averaged
+over 8 x 8 samples. The reference's corners are at ceil(r) + 1/2 (exactly, at blur radii from 2 to
+24), so its size goes in steps of one pixel; r + 1 is the middle of these steps, within half a
+pixel of them. The shape matches the reference's filter shape setup and its renders of an impulse
+within about 0.5 pixel for Roundness from -0.5 to 1 (2.5 pixels at Roundness -1). Its inner
+feather follows the reference's tooltip ("the size of the inner feather (% of outer disc size)")
+and renders; its online documentation describes another meaning (0.5 for no feather), which its
+renders do not show.
 
 What we have that the reference node's controls do not offer: the coverage normalization that avoids
 dark halos behind in-focus foregrounds, a large-kernel FFT path, and a focus point read at render

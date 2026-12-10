@@ -28,6 +28,7 @@
  */
 
 #include <cmath>
+#include <cassert>
 #include <cfloat> // DBL_MAX
 #include <algorithm>
 #include <utility> // std::move
@@ -63,7 +64,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 "As for a thin lens, the blur size is proportional to the difference of inverse depth (or disparity) between a pixel and the focus plane. " \
 "'Size' is the blur radius at infinity (with no Depth of Field), and 'Maximum Size' the largest blur radius, in canonical coordinates (pixels at full resolution, along the vertical axis): on non-square pixels, the blur is a circle on the displayed image, an ellipse in pixels whose horizontal radius is the vertical one divided by the pixel aspect ratio. " \
 "The focus plane is in the units of the Depth input. The setup outputs show the blur of each pixel, its depth layer, and the filter shape.\n" \
-"The filter (the bokeh shape) may be a Gaussian, an antialiased disc, a blend of both, or a kernel given by the Filter input (for example made with the DiscBlades generator), with an aspect ratio. The highlights may be enhanced by a gamma correction and a bloom before the blur.\n" \
+"The filter (the bokeh shape) may be a Gaussian, an antialiased disc, a blend of both, a polygonal iris with rounded sides, an inner polygon and a catadioptric hole, or a kernel given by the Filter input (for example made with the DiscBlades generator), with an aspect ratio. The highlights may be enhanced by a gamma correction and a bloom before the blur.\n" \
 "Draft renders and renders at a reduced scale (proxy) always use the Gaussian filter.\n" \
 "The Source image is processed as premultiplied, and its edge pixels are repeated outside of it (with their depth), so that the image edges are not darkened.\n" \
 "Uses the 'convolve' and 'FFT' functions from the CImg library.\n" \
@@ -82,7 +83,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              the blur radii go in kernel levels, one slice per level (no Focus Slices parameter);
 //              the reference node's parameters: Math (8 options), Output (setup views), Show Image,
 //              Fill Foreground, Automatic Layer Spacing, Depth Layers, Layer Curve, Filter Type,
-//              Filter Shape, Aspect Ratio, Gamma Correction, Bloom, the channels, Mask and Mix
+//              Filter Shape, Aspect Ratio, Gamma Correction, Bloom, the channels, Mask and Mix;
+//              the Bladed filter and its controls (Blades to Catadioptric)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -210,10 +212,12 @@ constexpr int kFilterShapeSize = 255;
 #define kParamFilterTypeLabel "Filter Type"
 #define kParamFilterTypeHint "The aperture (the blur kernel, or bokeh). Draft renders and renders at a reduced scale (proxy) always use the Gaussian (a Disc of Filter Shape 0)."
 #define kParamFilterTypeOptionDisc "Disc", "A disc, or a Gaussian, or a blend of both (see 'Filter Shape').", "disc"
+#define kParamFilterTypeOptionBladed "Bladed", "A polygonal iris, as the blades of a camera diaphragm make (see 'Blades' to 'Catadioptric'). The radius of its corners is the blur radius plus one pixel.", "bladed"
 #define kParamFilterTypeOptionImage "Image", "The kernel given by the Filter input, scaled so that its larger dimension is twice the blur radius. Large kernels use the FFT, which is slower than Disc. If the Filter input is not connected or empty, Disc is used.", "image"
 enum FilterTypeEnum
 {
     eFilterTypeDisc = 0,
+    eFilterTypeBladed,
     eFilterTypeImage,
 };
 
@@ -223,7 +227,39 @@ enum FilterTypeEnum
 
 #define kParamAspectRatio "aspectRatio"
 #define kParamAspectRatioLabel "Aspect Ratio"
-#define kParamAspectRatioHint "Width over height of the filter (of the Disc and Image filters). The larger dimension is twice the blur radius: above 1, the filter is shorter, below 1, narrower."
+#define kParamAspectRatioHint "Width over height of the filter (of the Disc, Bladed and Image filters). The larger dimension is twice the blur radius: above 1, the filter is shorter, below 1, narrower."
+
+#define kParamBlades "blades"
+#define kParamBladesLabel "Blades"
+#define kParamBladesHint "The number of iris blades of the Bladed filter: 2 gives a lens (a line at Roundness 0), 3 a triangle, 4 a square, 5 a pentagon, 6 a hexagon, and so on."
+
+#define kParamRoundness "roundness"
+#define kParamRoundnessLabel "Roundness"
+#define kParamRoundnessHint "The rounding of the sides of the Bladed filter: 0 gives straight sides, 1 a circle, and negative values curve the sides inwards (each side is the blend of the straight side and of the arc of the circle through its ends, with the weight Roundness). The sides curve inwards at most until they meet the corners along the radius: at 3 blades, Roundness stops at -0.705; at 2 blades, a negative Roundness gives the same lens as a positive one."
+
+#define kParamRotation "rotation"
+#define kParamRotationLabel "Rotation"
+#define kParamRotationHint "The rotation of the Bladed filter, in degrees, counter-clockwise. At 0, a corner points to the right."
+
+#define kParamInnerSize "innerSize"
+#define kParamInnerSizeLabel "Inner Size"
+#define kParamInnerSizeHint "The size of the inner polygon of the Bladed filter, as a fraction of the outer polygon. The filter has the Inner Brightness up to the smaller of Inner Size and Inner Feather, the brightness 1 beyond the larger one, and goes linearly from one to the other in between."
+
+#define kParamInnerFeather "innerFeather"
+#define kParamInnerFeatherLabel "Inner Feather"
+#define kParamInnerFeatherHint "The other end of the feather of the inner polygon of the Bladed filter, as a fraction of the outer polygon (see 'Inner Size'): above Inner Size, the feather goes outwards, below it, inwards; at Inner Size, there is no feather."
+
+#define kParamInnerBrightness "innerBrightness"
+#define kParamInnerBrightnessLabel "Inner Brightness"
+#define kParamInnerBrightnessHint "The brightness of the inner polygon of the Bladed filter, relative to its edge (0 is black, 1 is as bright as the edge)."
+
+#define kParamCatadioptricSize "catadioptricSize"
+#define kParamCatadioptricSizeLabel "Catadioptric Size"
+#define kParamCatadioptricSizeHint "With Catadioptric, the radius of the hole in the center of the Bladed filter, as a fraction of the radius of its corners. A hole that covers the whole filter leaves the tips of its corners, half a pixel deep."
+
+#define kParamCatadioptric "catadioptric"
+#define kParamCatadioptricLabel "Catadioptric"
+#define kParamCatadioptricHint "Simulate a catadioptric (mirror) lens with the Bladed filter: the filter has a round hole in its center (see 'Catadioptric Size'), which gives ring-shaped bokeh."
 
 #define kParamBloomGamma "bloomGamma"
 #define kParamBloomGammaLabel "Gamma Correction"
@@ -277,6 +313,7 @@ enum ApertureEnum
     eApertureDisc,
     eApertureBlend,
     eApertureCustom,
+    eApertureBladed,
 };
 
 // custom kernel pixels below this fraction of the kernel maximum are outside of the bokeh
@@ -951,6 +988,202 @@ blendBlur(CImg<cimgpix_t>& img,
     kernelBlur(img, k, effect);
 }
 
+// The Bladed filter (see kParamFilterTypeOptionBladed), in coordinates where the radius of its
+// corners is 1: n corners on the unit circle, the first one at the angle Rotation; each side is
+// (1 - Roundness)*(the straight side) + Roundness*(the arc of the unit circle between its ends),
+// both parametrized evenly between the corners. Along each ray from the center, at the fraction p
+// of the distance to the edge, the filter is Inner Brightness up to the smaller of Inner Size and
+// Inner Feather, 1 beyond the larger one, and linear in between; with Catadioptric, it is 0
+// within Catadioptric Size of the center. These fit the reference's filter shape setup and its
+// renders of an impulse within about 0.5 pixel for Roundness from -0.5 to 1 (up to 2.5 pixels
+// at Roundness -1, where the sides are the most concave).
+class BladedFilter
+{
+public:
+    BladedFilter(int blades,
+                 double roundness,
+                 double rotationDegrees,
+                 double innerSize,
+                 double innerFeather,
+                 double innerBrightness,
+                 bool catadioptric,
+                 double catadioptricSize)
+        : _blades( (std::max)(2, blades) )
+        , _rotation(rotationDegrees * OFXS_PI / 180.)
+        , _rampStart( (std::min)(innerSize, innerFeather) )
+        , _rampEnd( (std::max)(innerSize, innerFeather) )
+        , _innerBrightness(innerBrightness)
+        , _hole(catadioptric ? catadioptricSize : 0.)
+    {
+        if ( !(std::isfinite(_rotation)) ) {
+            _rotation = 0.;
+        }
+        double rho = std::isfinite(roundness) ? (std::max)( -1., (std::min)(roundness, 1.) ) : 0.;
+        if (_blades == 2) {
+            // the two sides bound the same lens whichever way they curve
+            rho = std::abs(rho);
+        } else {
+            // the sides curve inwards at most until they leave the corners along the radius, so
+            // that the edge stays star-shaped (this limits Roundness to -0.705 at 3 blades)
+            const double side = 2. * OFXS_PI / _blades;
+            rho = (std::max)( rho, -std::sin(side) / ( side - std::sin(side) ) );
+        }
+        setSides(rho);
+    }
+
+    // The kernel of (2*hx + 1) x (2*hy + 1) pixels, with the radii of the corners (rx, ry) in
+    // pixels along x and y: each pixel is the average of the filter over its area (the pixels near
+    // the edges are supersampled). A filter with no area (2 blades of Roundness 0, or a hole that
+    // covers it) keeps some area: a lens of half-width half a pixel (a line up to one pixel thick),
+    // or the tips of its corners, half a pixel deep.
+    CImg<cimgpix_t> kernel(int hx,
+                           int hy,
+                           double rx,
+                           double ry) const
+    {
+        CImg<cimgpix_t> k(2 * hx + 1, 2 * hy + 1, 1, 1, 0);
+        if ( !(rx > 0.) || !(ry > 0.) ) {
+            return k;
+        }
+        const double onePixel = 1. / (std::min)(rx, ry); // about one pixel, in filter units
+        if ( (_blades == 2) && (_roundness < 0.5 * onePixel) ) {
+            // the half width of the lens is its roundness
+            BladedFilter thick(*this);
+            thick.setSides(0.5 * onePixel);
+
+            return thick.kernel(hx, hy, rx, ry);
+        }
+        const double hole = (std::min)(_hole, _maxEdge - 0.5 * onePixel);
+        // the step at the inner polygon, if its feather is shorter than a pixel
+        const bool innerStep = (_innerBrightness != 1.) && (_rampEnd - _rampStart < onePixel);
+        cimg_forXY(k, x, y) {
+            const double u = (x - hx) / rx;
+            const double v = (y - hy) / ry;
+            const double r = std::hypot(u, v);
+            const double edge = edgeRadius( std::atan2(v, u) );
+            const bool smooth = (std::abs(r - edge) > onePixel) && ( (hole <= 0.) || (std::abs(r - hole) > onePixel) ) &&
+                                ( !innerStep || (std::abs(r - _rampStart * edge) > onePixel) );
+            if (smooth) {
+                k(x, y) = static_cast<cimgpix_t>( value(u, v, hole) );
+                continue;
+            }
+            double sum = 0.;
+            for (int j = 0; j < kSuperSampling; ++j) {
+                for (int i = 0; i < kSuperSampling; ++i) {
+                    sum += value( (x - hx + (i + 0.5) / kSuperSampling - 0.5) / rx,
+                                  (y - hy + (j + 0.5) / kSuperSampling - 0.5) / ry, hole );
+                }
+            }
+            k(x, y) = static_cast<cimgpix_t>( sum / (kSuperSampling * kSuperSampling) );
+        }
+
+        return k;
+    }
+
+private:
+    // Tabulate the edge radius as a function of the angle within a side, of roundness rho: each
+    // side is (1 - rho)*(the straight side) + rho*(the arc between its ends).
+    void setSides(double rho)
+    {
+        _roundness = rho;
+        const double side = 2. * OFXS_PI / _blades;
+        _angles.resize(kSideSamples + 1);
+        _radii.resize(kSideSamples + 1);
+        for (int i = 0; i <= kSideSamples; ++i) {
+            const double t = static_cast<double>(i) / kSideSamples;
+            const double x = (1. - rho) * ( 1. + t * (std::cos(side) - 1.) ) + rho * std::cos(t * side);
+            const double y = (1. - rho) * t * std::sin(side) + rho * std::sin(t * side);
+            _angles[i] = std::atan2(y, x);
+            _radii[i] = std::hypot(x, y);
+        }
+        // edgeRadius() searches the angles
+        assert( std::is_sorted( _angles.begin(), _angles.end() ) );
+        _maxEdge = *std::max_element( _radii.begin(), _radii.end() );
+    }
+
+    // the filter at (x, y), in units of the radius of the corners, before antialiasing, with a
+    // hole of that radius
+    double value(double x,
+                 double y,
+                 double hole) const
+    {
+        const double r = std::hypot(x, y);
+        if (r < hole) {
+            return 0.;
+        }
+        const double edge = edgeRadius( std::atan2(y, x) );
+        if ( !(r <= edge) ) {
+            return 0.;
+        }
+        const double p = r / edge;
+        if (p <= _rampStart) {
+            return _innerBrightness;
+        }
+        if ( (p >= _rampEnd) || !(_rampEnd > _rampStart) ) {
+            return 1.;
+        }
+
+        return _innerBrightness + (1. - _innerBrightness) * (p - _rampStart) / (_rampEnd - _rampStart);
+    }
+
+    // the radius of the edge in the direction theta
+    double edgeRadius(double theta) const
+    {
+        const double side = 2. * OFXS_PI / _blades;
+        double a = std::fmod(theta - _rotation, side);
+        if (a < 0.) {
+            a += side;
+        }
+        // _angles is sorted (from 0 to side)
+        const std::vector<double>::const_iterator it = std::upper_bound(_angles.begin(), _angles.end(), a);
+        if ( it == _angles.begin() ) {
+            return _radii.front();
+        }
+        if ( it == _angles.end() ) {
+            return _radii.back();
+        }
+        const size_t i = static_cast<size_t>( it - _angles.begin() );
+        const double t = (a - _angles[i - 1]) / (_angles[i] - _angles[i - 1]);
+
+        return _radii[i - 1] + t * (_radii[i] - _radii[i - 1]);
+    }
+
+    static constexpr int kSideSamples = 1024;
+    static constexpr int kSuperSampling = 8;
+    int _blades;
+    double _rotation; // radians
+    double _rampStart;
+    double _rampEnd;
+    double _innerBrightness;
+    double _hole; // the radius of the catadioptric hole (0 if none)
+    double _roundness = 0.; // after the limits of the constructor
+    double _maxEdge = 1.; // the largest edge radius
+    std::vector<double> _angles; // the angle of the edge at kSideSamples + 1 even steps along a side
+    std::vector<double> _radii; // the radius of the edge there
+};
+
+// In-place blur of all channels of img by the Bladed filter, with the blur radii (rx, ry) in
+// pixels. The radius of its corners is r + 1 along each axis, so that its size follows the blur
+// radius continuously. (The reference's corners are at ceil(r) + 1/2, so its size goes in steps of
+// one pixel; r + 1 is the middle of these steps, within half a pixel of them.)
+void
+bladedBlur(CImg<cimgpix_t>& img,
+           const BladedFilter& filter,
+           double rx,
+           double ry,
+           const ImageEffect& effect)
+{
+    if ( !(rx > 0.) || !(ry > 0.) ) {
+        return;
+    }
+    const double cx = rx + 1.;
+    const double cy = ry + 1.;
+    // the box of the pixels that the filter covers, even partially
+    const int hx = static_cast<int>( std::ceil(cx - 0.5) );
+    const int hy = static_cast<int>( std::ceil(cy - 0.5) );
+    kernelBlur(img, filter.kernel(hx, hy, cx, cy), effect);
+}
+
 // The Blur Inside kernel: a separable [a, b, a] with a = 0.126653 and b = 1 - 2a, whatever the
 // aperture: a variance of 2a = 0.253306 (a standard deviation of 0.5033 pixel). It matches the
 // reference's renders of an in-focus impulse (0.557553, 0.094571 and 0.016041).
@@ -977,13 +1210,15 @@ insideBlur(CImg<cimgpix_t>& img,
 }
 
 // In-place blur of all channels of img by the aperture, with the blur radii (rx, ry) in pixels.
-// The custom kernel is only used by eApertureCustom, and the Filter Shape shape by eApertureBlend.
+// The custom kernel is only used by eApertureCustom, the Filter Shape shape by eApertureBlend,
+// and the bladed filter by eApertureBladed.
 // Returns false if the effect was aborted.
 bool
 apertureBlur(CImg<cimgpix_t>& img,
              ApertureEnum aperture,
              const CImg<cimgpix_t>& kernel,
              double shape,
+             const BladedFilter* bladed,
              double rx,
              double ry,
              const ImageEffect& effect)
@@ -1008,6 +1243,11 @@ apertureBlur(CImg<cimgpix_t>& img,
         break;
     case eApertureBlend:
         blendBlur(img, rx, ry, shape, effect);
+        break;
+    case eApertureBladed:
+        if (bladed) {
+            bladedBlur(img, *bladed, rx, ry, effect);
+        }
         break;
     }
 
@@ -1372,6 +1612,7 @@ struct SliceContext
     ApertureEnum aperture;
     const CImg<cimgpix_t>& kernel; // the custom aperture kernel
     double shape; // the Filter Shape of eApertureBlend
+    const BladedFilter* bladed; // the filter of eApertureBladed
     OfxPointD renderScale;
     bool fillBackground;
     bool blurInside;
@@ -1390,7 +1631,9 @@ blurAndMergeSlice(const SliceContext& ctx,
 {
     const LayerChannels& channels = ctx.channels;
     const bool fill = ctx.fillBackground && (k > 0);
-    const bool inside = ctx.blurInside && (k == 0);
+    // the in-focus pixels (isInFocus()) are in slice 0, but never get its kernel: with Blur Inside,
+    // they get the inside kernel; without it, they are not blurred
+    const bool focus = (k == 0);
     // Only process the slice bounding box, grown by the kernel radius (where the blurred slice is
     // non-zero), so that small slices are cheap. The background behind the slice is used there
     // too, and is blurred from the pixels around: with the fill, grow the box by the kernel
@@ -1403,14 +1646,14 @@ blurAndMergeSlice(const SliceContext& ctx,
     // The layer channels: the premultiplied slice image, the slice mask, and, to fill the
     // background hidden by the slices in front of the focal plane, the premultiplied background
     // behind the slice and its mask. They are blurred together.
-    // With Blur Inside, the in-focus pixels (isInFocus()) are left out of slice 0, and blurred below.
+    // The in-focus pixels are left out of slice 0, and merged below.
     layer.assign(crop.x2 - crop.x1, crop.y2 - crop.y1, 1, fill ? channels.fillCount() : channels.sliceCount(), 0.f);
     setWeightedImage(layer, 0, ctx.img, ctx.sliceCoord, crop,
-                     [k, inside](float q) { return (inside && isInFocus(q)) ? 0.f : sliceWeight(q, k); });
+                     [k, focus](float q) { return (focus && isInFocus(q)) ? 0.f : sliceWeight(q, k); });
     if (fill) {
         setWeightedImage(layer, channels.behind(), ctx.img, ctx.sliceCoord, crop, [k](float q) { return behindWeight(q, k); });
     }
-    if ( !apertureBlur(layer, ctx.aperture, ctx.kernel, ctx.shape, radius.x, radius.y, effect) ) {
+    if ( !apertureBlur(layer, ctx.aperture, ctx.kernel, ctx.shape, ctx.bladed, radius.x, radius.y, effect) ) {
         return false;
     }
     if (fill) {
@@ -1419,10 +1662,12 @@ blurAndMergeSlice(const SliceContext& ctx,
         fillHiddenBackground( result, layer, crop, channels, static_cast<float>(kFillMinPixelMask / kernelArea) );
     }
     mergeOver(result, layer, crop, channels);
-    if (inside) {
+    if (focus) {
         layer.assign(crop.x2 - crop.x1, crop.y2 - crop.y1, 1, channels.sliceCount(), 0.f);
         setWeightedImage(layer, 0, ctx.img, ctx.sliceCoord, crop, [](float q) { return isInFocus(q) ? 1.f : 0.f; });
-        insideBlur(layer, ctx.renderScale, effect);
+        if (ctx.blurInside) {
+            insideBlur(layer, ctx.renderScale, effect);
+        }
         mergeOver(result, layer, crop, channels);
     }
 
@@ -1464,6 +1709,14 @@ public:
         , _filterType( fetchChoiceParam(kParamFilterType) )
         , _filterShape( fetchDoubleParam(kParamFilterShape) )
         , _aspectRatio( fetchDoubleParam(kParamAspectRatio) )
+        , _blades( fetchIntParam(kParamBlades) )
+        , _roundness( fetchDoubleParam(kParamRoundness) )
+        , _rotation( fetchDoubleParam(kParamRotation) )
+        , _innerSize( fetchDoubleParam(kParamInnerSize) )
+        , _innerFeather( fetchDoubleParam(kParamInnerFeather) )
+        , _innerBrightness( fetchDoubleParam(kParamInnerBrightness) )
+        , _catadioptricSize( fetchDoubleParam(kParamCatadioptricSize) )
+        , _catadioptric( fetchBooleanParam(kParamCatadioptric) )
         , _bloomGamma( fetchBooleanParam(kParamBloomGamma) )
         , _bloom( fetchBooleanParam(kParamBloom) )
         , _bloomThreshold( fetchDoubleParam(kParamBloomThreshold) )
@@ -1483,6 +1736,8 @@ public:
         assert(_processR && _processG && _processB && _processA && _depthChannel && _math && _output && _showImage &&
                _fillForeground && _focus && _useFocusPoint && _focusPoint && _depthOfFocus && _blurInside && _size &&
                _maxSize && _autoLayerSpacing && _layers && _layerCurve && _filterType && _filterShape && _aspectRatio &&
+               _blades && _roundness && _rotation && _innerSize && _innerFeather && _innerBrightness && _catadioptricSize &&
+               _catadioptric &&
                _bloomGamma && _bloom && _bloomThreshold && _bloomGain && _maskInvert && _maskFringe && _mix);
 
         updateGUI();
@@ -1506,6 +1761,7 @@ private:
 
     // the custom aperture kernel from the Filter input; empty if it is not available
     CImg<cimgpix_t> getCustomKernel(const RenderArguments &args);
+    BladedFilter getBladedFilter(double time) const;
 
     // the kernel levels at the given time (see KernelLevels)
     KernelLevels getLevels(double time) const;
@@ -1547,6 +1803,14 @@ private:
     ChoiceParam* _filterType;
     DoubleParam* _filterShape;
     DoubleParam* _aspectRatio;
+    IntParam* _blades;
+    DoubleParam* _roundness;
+    DoubleParam* _rotation;
+    DoubleParam* _innerSize;
+    DoubleParam* _innerFeather;
+    DoubleParam* _innerBrightness;
+    DoubleParam* _catadioptricSize;
+    BooleanParam* _catadioptric;
     BooleanParam* _bloomGamma;
     BooleanParam* _bloom;
     DoubleParam* _bloomThreshold;
@@ -1625,6 +1889,15 @@ ZDefocusPlugin::getCustomKernel(const RenderArguments &args)
     kernel.crop(box.x1, box.y1, box.x2 - 1, box.y2 - 1);
 
     return (kernel.sum() > 0.) ? kernel : CImg<cimgpix_t>();
+}
+
+BladedFilter
+ZDefocusPlugin::getBladedFilter(double time) const
+{
+    return BladedFilter( _blades->getValueAtTime(time), _roundness->getValueAtTime(time), _rotation->getValueAtTime(time),
+                         _innerSize->getValueAtTime(time), _innerFeather->getValueAtTime(time),
+                         _innerBrightness->getValueAtTime(time), _catadioptric->getValueAtTime(time),
+                         _catadioptricSize->getValueAtTime(time) );
 }
 
 KernelLevels
@@ -1748,6 +2021,13 @@ ZDefocusPlugin::renderFilterShape(const RenderArguments &args,
     // pixels at full resolution)
     const double R = kFilterShapeSize / 2.;
     const OfxPointD radius = aspectRadius({R, R}, aspect);
+    // the Bladed filter, antialiased, at full resolution: it fills the image (its corners are at
+    // the radius R, along the larger dimension)
+    CImg<cimgpix_t> bladed;
+    if (filterType == eFilterTypeBladed) {
+        const int h = kFilterShapeSize / 2;
+        bladed = getBladedFilter(time).kernel(h, h, radius.x, radius.y);
+    }
     const double kernelScale = kernel.is_empty() ? 1. : kFilterShapeSize / static_cast<double>( (std::max)( kernel.width(), kernel.height() ) );
     const double kernelMax = kernel.is_empty() ? 1. : kernel.max();
     const int nComps = dst.getPixelComponentCount();
@@ -1761,7 +2041,13 @@ ZDefocusPlugin::renderFilterShape(const RenderArguments &args,
             const double px = (x + 0.5) / args.renderScale.x - R;
             const double py = (y + 0.5) / args.renderScale.y - R;
             double w = 0.;
-            if ( !kernel.is_empty() ) {
+            if ( !bladed.is_empty() ) {
+                const int bx = static_cast<int>( std::floor(px + R) );
+                const int by = static_cast<int>( std::floor(py + R) );
+                if ( (bx >= 0) && (by >= 0) && ( bx < bladed.width() ) && ( by < bladed.height() ) ) {
+                    w = bladed(bx, by);
+                }
+            } else if ( !kernel.is_empty() ) {
                 // the kernel, scaled to the image size and by the aspect ratio, centered
                 const double u = px / ( kernelScale * radius.x / R ) + kernel.width() / 2.;
                 const double v = py / ( kernelScale * radius.y / R ) + kernel.height() / 2.;
@@ -1869,6 +2155,10 @@ ZDefocusPlugin::render(const RenderArguments &args)
             aperture = eApertureCustom;
         }
     }
+    const BladedFilter bladed = getBladedFilter(time);
+    if ( !draft && (filterType == eFilterTypeBladed) ) {
+        aperture = eApertureBladed;
+    }
     const BlurModel blurModel( math,
                                getFocusValue(time, args.renderScale, depth.get(), depthChannel),
                                (std::max)( 0., _depthOfFocus->getValueAtTime(time) ),
@@ -1914,7 +2204,7 @@ ZDefocusPlugin::render(const RenderArguments &args)
     // Pixels outside of the processed region are zero for all apertures: only the processed
     // pixels that are not rendered read them.
     const SliceContext context{ img, sliceCoord, {0, 0, W, H}, LayerChannels{nComps}, aperture, kernel, shape,
-                                args.renderScale, fillForeground, blurInside };
+                                &bladed, args.renderScale, fillForeground, blurInside };
     CImg<cimgpix_t> result(W, H, 1, nComps + 1, 0.f);
     CImg<cimgpix_t> layer;
     try {
@@ -1932,7 +2222,13 @@ ZDefocusPlugin::render(const RenderArguments &args)
             if ( abort() ) {
                 return;
             }
-            const OfxPointD radius = aspectRadius( pixelRadius(levels.radius( std::abs(k) ), args.renderScale, par), aspect );
+            const double r = levels.radius( std::abs(k) );
+            // level 0 is not blurred, whatever the filter, when its radius is within the Disc's
+            // edge inset (as with the automatic spacing, where it is kLevelMinRadius), as in the
+            // reference's renders; a larger level 0 (from a negative Layer Curve) is blurred. This
+            // is decided in canonical units, whatever the pixel aspect ratio and the render scale.
+            const double rk = ( (k == 0) && (r <= kDiscEdgeInset) ) ? 0. : r;
+            const OfxPointD radius = aspectRadius( pixelRadius(rk, args.renderScale, par), aspect );
             if ( !blurAndMergeSlice(context, k, radius, box, layer, result, *this) ) {
                 return;
             }
@@ -2056,7 +2352,17 @@ ZDefocusPlugin::updateGUI()
     _showImage->setEnabled(static_cast<OutputEnum>( _output->getValue() ) == eOutputFocalPlane);
     _layers->setEnabled(!autoSpacing);
     _layerCurve->setEnabled(!autoSpacing);
-    _filterShape->setEnabled(static_cast<FilterTypeEnum>( _filterType->getValue() ) == eFilterTypeDisc);
+    const FilterTypeEnum filterType = static_cast<FilterTypeEnum>( _filterType->getValue() );
+    const bool bladed = (filterType == eFilterTypeBladed);
+    _filterShape->setEnabled(filterType == eFilterTypeDisc);
+    _blades->setEnabled(bladed);
+    _roundness->setEnabled(bladed);
+    _rotation->setEnabled(bladed);
+    _innerSize->setEnabled(bladed);
+    _innerFeather->setEnabled(bladed);
+    _innerBrightness->setEnabled(bladed);
+    _catadioptricSize->setEnabled( bladed && _catadioptric->getValue() );
+    _catadioptric->setEnabled(bladed);
     _bloomThreshold->setEnabled(bloom);
     _bloomGain->setEnabled(bloom);
 }
@@ -2066,7 +2372,7 @@ ZDefocusPlugin::changedParam(const InstanceChangedArgs & /*args*/,
                              const std::string &paramName)
 {
     if ( (paramName == kParamUseFocusPoint) || (paramName == kParamOutput) || (paramName == kParamAutoLayerSpacing) ||
-         (paramName == kParamFilterType) || (paramName == kParamBloom) ) {
+         (paramName == kParamFilterType) || (paramName == kParamCatadioptric) || (paramName == kParamBloom) ) {
         updateGUI();
     }
 }
@@ -2313,6 +2619,8 @@ ZDefocusPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setHint(kParamFilterTypeHint);
         assert(param->getNOptions() == eFilterTypeDisc);
         param->appendOption(kParamFilterTypeOptionDisc);
+        assert(param->getNOptions() == eFilterTypeBladed);
+        param->appendOption(kParamFilterTypeOptionBladed);
         assert(param->getNOptions() == eFilterTypeImage);
         param->appendOption(kParamFilterTypeOptionImage);
         param->setDefault( static_cast<int>(eFilterTypeDisc) );
@@ -2320,6 +2628,25 @@ ZDefocusPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     }
     defineDouble(desc, page, kParamFilterShape, kParamFilterShapeLabel, kParamFilterShapeHint, 1., 0., 1., 0., 1.);
     defineDouble(desc, page, kParamAspectRatio, kParamAspectRatioLabel, kParamAspectRatioHint, 1., 0.01, 100., 0.5, 2.);
+    {
+        IntParamDescriptor* param = desc.defineIntParam(kParamBlades);
+        param->setLabel(kParamBladesLabel);
+        param->setHint(kParamBladesHint);
+        param->setRange(2, 360);
+        param->setDisplayRange(2, 360);
+        param->setDefault(5);
+        addToPage(page, param);
+    }
+    defineDouble(desc, page, kParamRoundness, kParamRoundnessLabel, kParamRoundnessHint, 0.2, -1., 1., -1., 1.);
+    {
+        DoubleParamDescriptor* param = defineDouble(desc, page, kParamRotation, kParamRotationLabel, kParamRotationHint, 0., -DBL_MAX, DBL_MAX, 0., 360.);
+        param->setDoubleType(eDoubleTypeAngle);
+    }
+    defineDouble(desc, page, kParamInnerSize, kParamInnerSizeLabel, kParamInnerSizeHint, 0.8, 0., 1., 0., 1.);
+    defineDouble(desc, page, kParamInnerFeather, kParamInnerFeatherLabel, kParamInnerFeatherHint, 1., 0., 1., 0., 1.);
+    defineDouble(desc, page, kParamInnerBrightness, kParamInnerBrightnessLabel, kParamInnerBrightnessHint, 0.8, 0., 1., 0., 1.);
+    defineDouble(desc, page, kParamCatadioptricSize, kParamCatadioptricSizeLabel, kParamCatadioptricSizeHint, 0.3, 0., 1., 0., 1.);
+    defineBoolean(desc, page, kParamCatadioptric, kParamCatadioptricLabel, kParamCatadioptricHint, false);
     defineBoolean(desc, page, kParamBloomGamma, kParamBloomGammaLabel, kParamBloomGammaHint, false);
     defineBoolean(desc, page, kParamBloom, kParamBloomLabel, kParamBloomHint, false);
     defineDouble(desc, page, kParamBloomThreshold, kParamBloomThresholdLabel, kParamBloomThresholdHint, 0.8, -DBL_MAX, DBL_MAX, 0., 1.);
