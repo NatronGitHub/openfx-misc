@@ -25,12 +25,13 @@
 # commit b33dcc8f9f1acf1f276ded92c04f8231f6c23fcd is CImg 2.9.9
 # commit 81f0dd58ac6a178e8d2d20153827af76fe65357a is CImg 4.0.7 (tag v.4.0.7)
 # commit 1a9fef439d17b73d9af8d8e59b65df9c989fde7a is CImg 4.0.8 (tag v.4.0.8)
-# commit 5a359b5b840892c49e97880ce691317163347f95 is CImg 4.1.0 (tag v.4.1.0; its CImg.h is the
-#   one of gmic_4.1.0.tar.gz)
-CIMGVERSION=5a359b5b840892c49e97880ce691317163347f95
+# commit 5a359b5b840892c49e97880ce691317163347f95 is CImg 4.1.0 (tag v.4.1.0)
+# commit 86d066da5377ce964e02b9edd589a1529266becb is CImg 4.1.1 (tag v.4.1.1; its CImg.h differs
+#   from the one of gmic_4.1.1.tar.gz, CImg develop b57ce823, only in cimg_version: 410 at the tag)
+CIMGVERSION=86d066da5377ce964e02b9edd589a1529266becb
 # sha256 of the CImg.h of CIMGVERSION, as downloaded (before the patches): the CMake configure
 # checks it, and fails before patching on a mismatch. Update it with CIMGVERSION.
-CIMG_SHA256=e138f2dcab7d4c31f6636a91fac3b2d62b2bc26e5638d5d4bd3a75788a89f3ac
+CIMG_SHA256=e260a53cb85ff2dfd811e26665b48c939b0e52f21f03ef03dd9e5c16f076a7c3
 
 # CImg.h is patched with the same scripts as NatronGitHub/openfx-gmic, which uses the same CImg
 # version (the CImg.h of its GMICVER tarball), so that both get the same CImg code: the scripts in
@@ -44,12 +45,9 @@ CIMG_SHA256=e138f2dcab7d4c31f6636a91fac3b2d62b2bc26e5638d5d4bd3a75788a89f3ac
 # (CImg.h.version records them).
 # - cimg-omp-rand.sh: the random numbers of rand(), noise() and the math parser in OpenMP loops
 #   do not depend on thread scheduling (NatronGitHub/openfx-gmic#44, local fix)
-# - cimg-run-realloc.sh: a fill expression whose run() re-allocates G'MIC's image list fails with
-#   G'MIC's error instead of reading the freed image (NatronGitHub/openfx-gmic#243,
-#   GreycLab/gmic#231; G'MIC 4.1.0 has the error, CImg 4.1.0's _fill() still reads the freed image:
-#   GreycLab/CImg#514). It is inside '#ifdef cimg_mp_func_run', which only G'MIC defines: it
-#   changes nothing in openfx-misc's build (applied to keep CImg.h as openfx-gmic's).
-# CImg 4.1.0 has the fixes of the other scripts that 4.0.8 needed (removed in openfx-gmic#329):
+# CImg 4.1.1 has the fix of cimg-run-realloc.sh (_fill() no longer reads the image freed when run()
+# re-allocates G'MIC's image list, GreycLab/CImg#514; removed in openfx-gmic#355), and CImg 4.1.0
+# the fixes of the other scripts that 4.0.8 needed (removed in openfx-gmic#329):
 # vvar() and vargkth() with two arguments (GreycLab/CImg#501), the log1p, absmaxabs/minabs and
 # '+', '-', '*', '/' fusions that rewrote the code of a variable (GreycLab/CImg#502,
 # GreycLab/CImg#508), the vector assignments 'V = expr' and '(V) = expr' (GreycLab/CImg#505,
@@ -60,8 +58,8 @@ CIMG_SHA256=e138f2dcab7d4c31f6636a91fac3b2d62b2bc26e5638d5d4bd3a75788a89f3ac
 # assignment. A patch list (CIMG_PATCHES, POCKETFFT_PATCHES) may be empty ("CIMG_PATCHES=", e.g.
 # after a bump that makes all its patches unnecessary), as in openfx-gmic, but its line must be
 # there.
-CIMG_PATCHES_FROM=6f3e1aa1e201135a01c32924200cb38e8c3ae7fe
-CIMG_PATCHES=patches/cimg-omp-rand.sh patches/cimg-run-realloc.sh
+CIMG_PATCHES_FROM=c3ad10605c9679dff495057e8f789c480d750aa2
+CIMG_PATCHES=patches/cimg-omp-rand.sh
 
 # pocketfft (FFT=pocketfft), C++ header-only version, at a pinned commit of its 'cpp' branch: the
 # same commit and checksum as openfx-gmic's gmic_sources.txt (or its Makefile, before
