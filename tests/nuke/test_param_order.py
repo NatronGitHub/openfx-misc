@@ -34,8 +34,8 @@ EXCLUDED = {
         "no params in common (Nuke's viewassoc names the view of each input)",
     "net.sf.openfx.oneViewPlugin": "one param in common (view)",
     "net.sf.openfx.ShufflePlugin":
-        "Nuke's Shuffle has one channel-routing knob, not one param per "
-        "output channel",
+        "one param in common with Shuffle2 (its mappings are our output "
+        "channels; in1, out1 and the others have no param)",
     "net.sf.openfx.RGBToHSV": "Nuke's Colorspace is a different node",
     "net.sf.openfx.RGBToHSL": "Nuke's Colorspace is a different node",
     "net.sf.openfx.HSVToRGB": "Nuke's Colorspace is a different node",
@@ -111,6 +111,9 @@ NAMES = {
         for _c in ("", "R", "G", "B", "A")},
     "net.sf.openfx.KeyMix": {"maskInvert": "invertMask"},
     "net.sf.openfx.CopyRectanglePlugin": _AREA,
+    "net.sf.openfx.CopyPlugin": {
+        "layerCopy": "channels", "metadataFrom": "metainput",
+        "rangeFrom": "rangeinput"},
     "net.sf.openfx.KeyerPlugin": dict(
         {"mode": "operation"},
         # The four points of the key are Nuke's range.

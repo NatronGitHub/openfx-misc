@@ -68,9 +68,14 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              the multiplane suites, when the input has other components than the output. With a custom output
 //              plane and the default input disconnected, the Output components are set by Shuffle (those of the
 //              other input, else RGBA), not left to the host (issue #476).
-// versions 2.2, 3.2 and 4.0 (none in Natron 2.5.0, which has 2.0 and 3.0: changed in place): with the multiplane
+// versions 2.2, 3.2 and 4.0 (minor bumps of Natron 2.5.0's 2.0 and 3.0, and the new 4.0): with the multiplane
 //              suites, every channel of a disconnected input is 0, alpha included (it was 1), as the OFX spec says of
-//              a missing image (SupportExt #326, issue #504).
+//              a missing image (SupportExt #326, issue #504): Natron 2.5 projects saved with Shuffle 2.0 or 3.0 load
+//              2.2 or 3.2, so their render of a disconnected input's alpha changes (a bug fix).
+// version 4.0 only (not in Natron 2.5.0): the bounding box also includes B when it is connected, also when no
+//              channel is read from it (constant outputs), since B passes its other planes through (#540); versions 2
+//              and 3 keep the union of the inputs that are read, as their saved projects expect. The Copy plug-in
+//              has the bounding box choices (union, B or A).
 // versions 2.2, 3.2 and 4.0: an Output Components or Output Bit Depth value that is not an option (a corrupt project)
 //              fails the render with an error, instead of reading out of bounds (#499), and an Output Premult value
 //              that is not an option is Unpremultiplied (#506).
@@ -85,6 +90,8 @@ static constexpr unsigned kVersionDefaultB = 3;
 static constexpr unsigned kVersionUnswappedAB = 4;
 // version 4: with the multiplane suites, the channel defaults are found by their labels (issue #405)
 static constexpr unsigned kVersionChannelDefaultsByLabel = 4;
+// version 4: the bounding box includes B when it is connected, even if no channel is read from it (#540)
+static constexpr unsigned kVersionBBoxHasB = 4;
 
 // true if the version swaps A and B on hosts without the multiplane suites (version 3)
 static constexpr bool
@@ -729,6 +736,7 @@ private:
 private:
 
     bool isIdentityInternal(double time, Clip*& identityClip);
+    bool isIdentityChannels(double time, Clip*& identityClip);
 
     void updateInputChannelsVisibility(const MultiPlane::ImagePlaneDesc& plane);
 
@@ -817,8 +825,21 @@ struct IdentityChoiceData
     }
 };
 
+// An identity also needs the output's bounding box (getRegionOfDefinition()) to be that of the identity clip.
 bool
 ShufflePlugin::isIdentityInternal(double time,
+                                  Clip*& identityClip)
+{
+    if ( !isIdentityChannels(time, identityClip) ) {
+        return false;
+    }
+
+    // version 4: the box also has B, if it is connected
+    return (_majorVersion < kVersionBBoxHasB) || (identityClip == _srcClipB) || !_srcClipB->isConnected();
+}
+
+bool
+ShufflePlugin::isIdentityChannels(double time,
                                   Clip*& identityClip)
 {
     Clip * srcClipA = _srcClipA;
@@ -922,7 +943,7 @@ ShufflePlugin::isIdentityInternal(double time,
 
         return true;
     }
-} // ShufflePlugin::isIdentityInternal
+} // ShufflePlugin::isIdentityChannels
 
 bool
 ShufflePlugin::isIdentity(const IsIdentityArguments &args,
@@ -981,6 +1002,11 @@ ShufflePlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
                 useB = true;
             }
         }
+    }
+
+    if (_majorVersion >= kVersionBBoxHasB) {
+        // version 4: B passes its other planes through, so it is in the box
+        useB = true;
     }
 
     if ( (useA && srcClipAConnected) && (useB && srcClipBConnected) ) {
@@ -1094,7 +1120,7 @@ ShufflePlugin::setupAndProcess(ShufflerBase &processor,
     }
     if ( swapsAB(_majorVersion) ) {
         // Version 3 read the A channels from the B image and the B channels from the A image
-        // (and swapped A and B in isIdentityInternal()): kept so that version 3 projects render the same
+        // (and swapped A and B in isIdentityChannels()): kept so that version 3 projects render the same
         std::swap(srcImgA, srcImgB);
     }
     processor.setSrcImg(srcImgA, srcImgB);
