@@ -980,6 +980,13 @@ presetsFromDir(const string &dir, std::vector<ShadertoyPlugin::Preset>& presets)
                 continue;
             }
             string filename = dir + '/' + string(file, file_end);
+            // an optional third quoted field: the option id (a new preset needs one, lowercase)
+            string id;
+            const char* id_begin = std::strchr(file_end + 1, '"');
+            const char* id_end = id_begin ? std::strchr(id_begin + 1, '"') : NULL;
+            if (id_end != NULL) {
+                id.assign(id_begin + 1, id_end);
+            }
             //printf("%s,%s\n", description.c_str(), filename.c_str());
             // check if file is readable
             FILE* fps = std::fopen( filename.c_str(), "r" );
@@ -991,7 +998,7 @@ presetsFromDir(const string &dir, std::vector<ShadertoyPlugin::Preset>& presets)
             // make sure there is no preset with the same filename
             // fixes https://github.com/MrKepzie/Natron/issues/1724
             if ( filenames.find(filename) == filenames.end() ) {
-                presets.push_back( ShadertoyPlugin::Preset(description, filename) );
+                presets.push_back( ShadertoyPlugin::Preset(description, filename, id) );
             }
             filenames.insert(filename);
         }
@@ -2148,7 +2155,7 @@ ShadertoyPlugin::changedParam(const InstanceChangedArgs &args,
         _imageShaderPreset->resetOptions();
         _imageShaderPreset->appendOption("No preset");
         for (std::vector<ShadertoyPlugin::Preset>::iterator it = _presets.begin(); it != _presets.end(); ++it) {
-            _imageShaderPreset->appendOption(it->description, it->filename);
+            _imageShaderPreset->appendOption(it->description, it->filename, it->id);
         }
         _imageShaderPresetString->setValue("");
     } else if (paramName == kParamImageShaderPreset) {
@@ -2778,7 +2785,7 @@ ShadertoyPluginFactory::describeInContext(ImageEffectDescriptor &desc,
             param->setCascading(true);
             param->appendOption("No preset");
             for (std::vector<ShadertoyPlugin::Preset>::iterator it = gPresetsDefault.begin(); it != gPresetsDefault.end(); ++it) {
-                param->appendOption(it->description);
+                param->appendOption(it->description, "", it->id);
             }
             param->setEvaluateOnChange(false); // render is triggered using kParamImageShaderTriggerRender
             param->setAnimates(false);

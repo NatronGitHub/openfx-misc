@@ -2,6 +2,9 @@
 # and were adapted (parameters, renderscale, inputs) for the OpenFX Shadertoy.
 # Following is the list of plugins used to build the presets menu, taken from variable g_presets in
 # https://github.com/popcornmix/screensaver.shadertoy/blob/master/src/main.cpp
+# Each line is "menu label" "file" ["id"]. The id is saved in projects with the menu index: the
+# presets of Natron 2.5.0 have none (their label is their id) and keep it so; a new preset is
+# added at the end, with a lowercase id of its own.
 # The four last columns, which are ignored, specify the inputs:
 # -1: no input
 # 0-15: one of the default textures, indices 0 to 12 are tex00-tex12, 13 is tex15,
@@ -130,4 +133,4 @@
 "Warping/Warp" "warp.frag.glsl"
 "Warping/Texture" "warptex.frag.glsl"
 # (added at the end, so that the menu index of every earlier preset stays the same)
-"Source/Iterations/Coral" "iterationscoral-natron.frag.glsl"
+"Source/Iterations/Coral" "iterationscoral-natron.frag.glsl" "source/iterations/coral"

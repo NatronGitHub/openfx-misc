@@ -157,7 +157,8 @@ gpu_probe_why() {
 # shadertoy_presets BUNDLE: the presets of the Shadertoy.ofx.bundle BUNDLE, one "INDEX|NAME" line
 # each, INDEX being the option of its "Load from Preset" choice (imageShaderPreset; 0 is "No
 # preset"). As the plug-in's presetsFromDir: the lines of Contents/Resources/presets/default/
-# Shadertoy.txt that don't start with "#" and have two quoted strings (the name and the file),
+# Shadertoy.txt that don't start with "#" and have two quoted strings (the name and the file;
+# a third one, the option id, is not read here),
 # whose file exists, the first one of each file only. A line that the plug-in skips though it
 # isn't a comment or blank (fewer than four quotes, or a missing file) gets a warning on stderr.
 shadertoy_presets() {

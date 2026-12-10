@@ -315,14 +315,16 @@ public:
 
     struct Preset
     {
-        Preset(const std::string& d, const std::string& f)
+        Preset(const std::string& d, const std::string& f, const std::string& i)
         : description(d)
         , filename(f)
+        , id(i)
         {
         }
 
         std::string description;
         std::string filename;
+        std::string id; // the option id (empty: the description, as the presets of Natron 2.5.0)
     };
 
     // What the last compilation extracted from the shader, for updateExtra()
