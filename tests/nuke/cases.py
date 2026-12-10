@@ -3115,18 +3115,26 @@ CASES += [
          (ofx_id("Card3D"), {"format": "Size", "size": [cx(32), 32],
                              "cardTranslate": [0, 0, -1.6]}),
          **_MINIFY),
+    # 1.5e-3: with the PAR of 16/15, a few sample positions fall exactly on a 1/64-pixel tie, which our
+    # double-precision positions round to the other neighbour; one 1/64 step where the Cubic filter is
+    # steepest (midway between two pixels: 1.5 times the ramp's 1/16 per pixel) is 3/2048 = 1.46e-3.
+    # Bit-exact parity at ties is not a goal (maintainer, 2026-12-10)
     case("IDistort uv = rgb",
          ("IDistort", {"uv": "rgb"}),
          (ofx_id("IDistort"), {}),
-         **_idistort_inputs("uvwarp"), tolerance=1e-3),
+         **_idistort_inputs("uvwarp"), tolerance=1.5e-3),
     case("IDistort uv = rgb, uv scale 2, impulse",
          ("IDistort", {"uv": "rgb", "uv_scale": 2, "filter": "impulse"}),
          (ofx_id("IDistort"), {"uvScale": [2, 2], "filter": "Impulse"}),
          **_idistort_inputs("uvwarp"), tolerance=1e-3),
+    # 1.5e-3: with the PAR of 16/15, a few sample positions fall exactly on a 1/64-pixel tie, which our
+    # double-precision positions round to the other neighbour; one 1/64 step where the Cubic filter is
+    # steepest (midway between two pixels: 1.5 times the ramp's 1/16 per pixel) is 3/2048 = 1.46e-3.
+    # Bit-exact parity at ties is not a goal (maintainer, 2026-12-10)
     case("IDistort, alpha 0.5",
          ("IDistort", {"uv": "rgb"}),
          (ofx_id("IDistort"), {}),
-         **_idistort_inputs("uvwarp_a"), tolerance=1e-3),
+         **_idistort_inputs("uvwarp_a"), tolerance=1.5e-3),
     case("STMap uv = rgb", ("STMap", {"uv": "rgb"}),
          (ofx_id("STMap"), {}),
          **_stmap_inputs("ramp", "stmap"), tolerance=2e-3),
@@ -3189,10 +3197,14 @@ CASES += [
          ("IDistort", {"uv": "rgb", "uv_scale": 2, "filter": "box"}),
          (ofx_id("IDistort"), {"uvScale": [2, 2], "filter": "Box"}),
          **_idistort_inputs("uvwarp"), tolerance=1e-3),
+    # 1.5e-3: with the PAR of 16/15, a few sample positions fall exactly on a 1/64-pixel tie, which our
+    # double-precision positions round to the other neighbour; one 1/64 step where the Cubic filter is
+    # steepest (midway between two pixels: 1.5 times the ramp's 1/16 per pixel) is 3/2048 = 1.46e-3.
+    # Bit-exact parity at ties is not a goal (maintainer, 2026-12-10)
     case("IDistort uv = rgb, box",
          ("IDistort", {"uv": "rgb", "filter": "box"}),
          (ofx_id("IDistort"), {"filter": "Box"}),
-         **_idistort_inputs("uvwarp"), tolerance=1e-3),
+         **_idistort_inputs("uvwarp"), tolerance=1.5e-3),
     # where the map minifies (footprints of 1.5 and 3 pixels), the kernel
     # is stretched over the footprint with a quantized argument (#467); the
     # columns whose footprint stays inside the image
@@ -3271,11 +3283,15 @@ CASES += [
     # last column and row before alpha 0, a neighbour with a zero alpha has no
     # UV (version 3); taking its UV of 0 gave a footprint as wide as the UV
     # value (a blurred edge).
+    # 1.5e-3: with the PAR of 16/15, a few sample positions fall exactly on a 1/64-pixel tie, which our
+    # double-precision positions round to the other neighbour; one 1/64 step where the Cubic filter is
+    # steepest (midway between two pixels: 1.5 times the ramp's 1/16 per pixel) is 3/2048 = 1.46e-3.
+    # Bit-exact parity at ties is not a goal (maintainer, 2026-12-10)
     case("IDistort premultiplied, alpha 0 on the right and top",
          ("IDistort", {"uv": "rgb"}),
          (ofx_id("IDistort"), {"unpremultUV": 1}),
          **_idistort_inputs("uvwarp", ofx_uv="uvwarp_prt"),
-         region=(0, 0, 24, 24), tolerance=1e-3),
+         region=(0, 0, 24, 24), tolerance=1.5e-3),
     case("STMap premultiplied, alpha 0 on the right and top",
          ("STMap", {"uv": "rgb"}), (ofx_id("STMap"), {"unpremultUV": 1}),
          **_stmap_inputs("ramp", "stmap", ofx_uv="stmap_prt"),

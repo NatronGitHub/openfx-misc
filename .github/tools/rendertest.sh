@@ -2292,7 +2292,7 @@ tests=(
     "IDistort sub-pixel tie down|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0,0,0,0||-i Source=checker:64 -i UV=solid:0,0.0078125,0,1 -i Mask=none filter=2 --frames 0 --window 10,63,11,64"
     "IDistort sub-pixel tie up|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.03125,0.03125,0.03125,0.03125||-i Source=checker:64 -i UV=solid:0,0.0234375,0,1 -i Mask=none filter=2 --frames 0 --window 10,63,11,64"
     "IDistort v2 sub-pixel|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.3,0.3,0.3,0.3||-m 2 -i Source=checker:64 -i UV=solid:0,0.3,0,1 -i Mask=none filter=2 --frames 0 --window 10,63,11,64"
-    # U = 0.32 is divided by the PAR (16/15) in single precision: pixel 63 (black, white on its right) samples
+    # U = 0.32 is divided by the PAR (16/15): pixel 63 (black, white on its right) samples
     # x = 63.8, rounded to 63.796875; and at --scale 0.5, V = 0.6 is 0.3 pixel: pixel 31 (the edge is at 32)
     # samples y = 31.8, rounded to 31.796875
     "IDistort sub-pixel U through the PAR|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.296875,0.296875,0.296875,0.296875||-i Source=checker:64 -i UV=solid:0.32,0,0,1 -i Mask=none filter=2 --frames 0 --window 63,10,64,11"

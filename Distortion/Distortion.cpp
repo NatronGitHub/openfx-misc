@@ -182,15 +182,14 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              (#475, in versions 3.0 and 5.0 and the obsolete 2.1 and 4.1, not released yet) a Filter value
 //              outside the filter list (a corrupt project, a buggy host) fails the render with the error
 //              "Unknown filter" (it left the output unwritten, supportext#306)
-//              (#467, in version 3.0, not released yet) the sample position is computed in single precision
-//              (IDistort: U divided by the pixel aspect ratio in a float); without a blur, where the map
-//              magnifies, the filters other than Impulse interpolate at the nearest 1/64 pixel at the render
-//              scale (a tie to the even multiple), and where it minifies, their kernel is stretched over the
-//              footprint with the Blur Channel's quantized argument (it was the exact position and kernel);
-//              Box is the Cubic filter (it was bilinear, and the mean over the footprint); Impulse, with or
-//              without a blur, takes the pixel that contains the position plus 0.01 pixel. This matches the
-//              tests/nuke reference renders (the old renders differed by up to 0.0014 on ramps, about 0.03
-//              where the map minified, and took the other pixel near edges).
+//              (#467, in version 3.0, not released yet) without a blur, where the map magnifies, the filters
+//              other than Impulse interpolate at the nearest 1/64 pixel at the render scale (a tie to the even
+//              multiple), and where it minifies, their kernel is stretched over the footprint with the Blur
+//              Channel's quantized argument (it was the exact position and kernel); Box is the Cubic filter
+//              (it was bilinear, and the mean over the footprint); Impulse, with or without a blur, takes the
+//              pixel that contains the position plus 0.01 pixel. This matches the tests/nuke reference
+//              renders (the old renders differed by up to 0.0014 on ramps, about 0.03 where the map
+//              minified, and took the other pixel near edges), up to positions that fall on a tie.
 //              (#271, in version 3.0 and the obsolete 2.1, not released yet) Unpremult UV is labelled
 //              Premultiplied and comes after the mask params, as the reference's premultiplied knob; the
 //              shared (Un)premult checkbox, which did nothing, is secret. Rendered pixels are unchanged.
@@ -2178,19 +2177,8 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
                         // wrap u and v
                         u = wrap(u, _uWrap);
                         v = wrap(v, _vWrap);
-                        if (_uvBehaviour == eUVBehaviourV3) {
-                            // version 3: in single precision; with the 1/64-pixel rounding below, this decides
-                            // the ties as in the tests/nuke reference renders. Each product is stored in a
-                            // volatile float, so that no compiler fuses it with the sum (an FMA rounds once,
-                            // which could move a tie, and depends on the platform and the compiler).
-                            const volatile float px = static_cast<float>(u) * static_cast<float>(srcx2 - srcx1);
-                            const volatile float py = static_cast<float>(v) * static_cast<float>(srcy2 - srcy1);
-                            sx = static_cast<float>(srcx1) + px;
-                            sy = static_cast<float>(srcy1) + py;
-                        } else {
-                            sx = srcx1 + u * (srcx2 - srcx1);
-                            sy = srcy1 + v * (srcy2 - srcy1);         // 0,0 corresponds to the lower left corner of the first pixel
-                        }
+                        sx = srcx1 + u * (srcx2 - srcx1);
+                        sy = srcy1 + v * (srcy2 - srcy1);         // 0,0 corresponds to the lower left corner of the first pixel
                         // scale gradients by (srcx2 - srcx1)
                         if (filter != eFilterImpulse) {
                             sxx = ux * (srcx2 - srcx1);
@@ -2202,16 +2190,10 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
                     case eDistortionPluginIDistort:
                         // 0,0 corresponds to the lower left corner of the first pixel, so we have to add 0.5
                         // (x,y) = (0,0) and (u,v) = (0,0) means to pick color at (0.5,0.5)
-                        if (_uvBehaviour == eUVBehaviourV3) {
-                            // version 3: in single precision, U divided by the PAR in a float (no product, so
-                            // no FMA); with the 1/64-pixel rounding below, this decides the ties as in the
-                            // tests/nuke reference renders
-                            sx = static_cast<float>(x + 0.5) + static_cast<float>(u) / static_cast<float>(_uPar);
-                            sy = static_cast<float>(y + 0.5) + static_cast<float>(v);
-                        } else {
-                            sx = x + u + 0.5;
-                            sy = y + v + 0.5;
-                        }
+                        // IDistort 3: U in square pixels, divided by the PAR (_uPar is 1 in version 2, where
+                        // this is x + u + 0.5)
+                        sx = x + u / _uPar + 0.5;
+                        sy = y + v + 0.5;
                         if (filter != eFilterImpulse) {
                             sxx = 1 + ux;
                             sxy = uy;
