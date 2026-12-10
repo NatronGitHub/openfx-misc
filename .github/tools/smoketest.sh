@@ -159,7 +159,7 @@ fi
 # one only with --ofx11; these prefixes, which can be combined, only work at the start of the
 # reason or description field of the SKIP, IDENTITY and XFAIL lists).
 # (a regex can't have "|": one entry per plug-in, each checked for staleness)
-parametric="needs the parametric parameter suite (OfxParametricParameterSuite), which hostDemo does not provide (HostSupport's OFX_SUPPORTS_PARAMETRIC needs a host implementation of it): describeInContext fails with kOfxStatErrUnsupported"
+parametric="needs the parametric parameter suite (OfxParametricParameterSuite), which hostDemo offers only with --parametric, which smoketest does not pass yet (#569): without it, describeInContext fails with kOfxStatErrUnsupported"
 SKIP=(
     "net.sf.openfx.ColorLookupPlugin|$parametric"
     "net.sf.openfx.HueCorrect|$parametric"

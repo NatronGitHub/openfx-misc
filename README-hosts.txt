@@ -655,9 +655,7 @@ isNatron=0
 supportsDynamicChoices=0
 supportsCascadingChoices=0
 supportsChannelSelector=0
-canDistort=0
 supportsInteractKeyModifiers=0
-nativeOverlays=
 supportedCursors=
 suites=OfxImageEffectSuite,OfxPropertySuite,OfxParameterSuite,OfxMemorySuite,OfxMultiThreadSuite,OfxMessageSuite,OfxMessageSuiteV2,OfxProgressSuite,OfxTimeLineSuite,OfxInteractSuite,OfxImageEffectOpenGLRenderSuite,OfxOpenCLProgramSuite,OfxVegasProgressSuite,OfxVegasStereoscopicImageEffectSuite,OfxVegasKeyframeSuite,OfxHWndInteractSuite
 
@@ -717,9 +715,7 @@ isNatron=0
 supportsDynamicChoices=0
 supportsCascadingChoices=0
 supportsChannelSelector=0
-canDistort=0
 supportsInteractKeyModifiers=0
-nativeOverlays=
 supportedCursors=
 suites=OfxImageEffectSuite,OfxPropertySuite,OfxParameterSuite,OfxMemorySuite,OfxMultiThreadSuite,OfxMessageSuite,OfxMessageSuiteV2,OfxProgressSuite,OfxTimeLineSuite,OfxInteractSuite,OfxImageEffectOpenGLRenderSuite,OfxOpenCLProgramSuite,OfxVegasProgressSuite,OfxVegasStereoscopicImageEffectSuite,OfxVegasKeyframeSuite,OfxHWndInteractSuite
 

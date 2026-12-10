@@ -13,8 +13,8 @@ Retime 2's output frame range (its time domain) counts the input as whole
 frames: it ends at the last output frame that starts inside the input. It was
 one frame short below speed 1, e.g. 1-19 instead of 1-20 at speed 0.5 for
 input frames 1-10 (https://github.com/NatronGitHub/openfx-misc/issues/524).
-hostDemo has no parametric params, so there Retime uses its Duration param
-instead of the speed (see rendertest.sh).
+rendertest does not pass hostDemo --parametric yet (#569), so there Retime
+uses its Duration param instead of the speed (see rendertest.sh).
 """
 
 from natronlib import (CHANNEL_PLUGINS, CONSTANT, PREMULT_PLUGINS, STATISTICS, check, check_rgba,
