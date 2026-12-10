@@ -478,10 +478,13 @@ builds are allowed. `CImg/CImg.h` and `CImg/Inpaint/inpaint.h` are downloaded (a
 version given in `CImg/CImgVersion.mk`, again when it, the patches or `FFT` change).
 The bundles are assembled in `<build>/Plugins`, and `cmake --install` copies them into `<prefix>/OFX/Plugins` (openfx's `PLUGIN_INSTALLDIR`, relative to
 `CMAKE_INSTALL_PREFIX`). For the OpenFX plugins directory, use the
-prefix `/usr` on Linux and `/Library` on macOS:
+prefix `/usr` on Linux and `/Library` on macOS. The builds use the Ninja generator
+(`sudo port install ninja` on macOS, `ninja-build` with apt or dnf,
+`pacman -S ${MINGW_PACKAGE_PREFIX}-ninja` in MSYS2; without Ninja, drop `-G Ninja`:
+CMake's default generator works too):
 
-	cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-	cmake --build build --parallel
+	cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+	cmake --build build -j4
 	sudo cmake --install build --prefix /usr     # Linux: /usr/OFX/Plugins
 	sudo cmake --install build --prefix /Library # macOS: /Library/OFX/Plugins
 

@@ -88,7 +88,7 @@ build() {
     shift 3
     echo "::group::$b"
     cmake -S . -B "$b" "${options[@]}" "$@"
-    cmake --build "$b"
+    cmake --build "$b" -j4
     for c in Misc CImg Shadertoy; do cmake --install "$b" --prefix "$(w "$p")" --component $c; done
     if [ -n "$standalone" ]; then
         cmake --install "$b" --prefix "$(w "$p-denoisesharpen")" --component DenoiseSharpen
@@ -129,7 +129,7 @@ if [ -n "$osmesa" ]; then
     cmake -S . -B "$b" "${options[@]}" -DBUILD_MISC=OFF -DBUILD_CIMG_PLUGINS=OFF -DOFXMISC_STANDALONE_BUNDLES= \
         -DUSE_OSMESA=ON -DOSMESA_PATH="$(w "$osmesa/osmesa")" -DOSMESA_LICENSES_DIR="$(w "$osmesa/licenses")"
     tr -d '\r' < "$b/CMakeCache.txt" | grep -x 'USE_OSMESA:BOOL=ON' > /dev/null || { echo "ERROR: $b: USE_OSMESA is not ON"; exit 1; }
-    cmake --build "$b"
+    cmake --build "$b" -j4
     cmake --install "$b" --prefix "$(w "$out/install-shadertoy-osmesa")" --component Shadertoy
     mkdir -p "$out/symbols/Shadertoy-OSMesa/Win64"
     find "$b" -name '*.pdb' -not -path '*/CMakeFiles/*' -exec cp {} "$out/symbols/Shadertoy-OSMesa/Win64/" \;
@@ -140,7 +140,7 @@ fi
 if [ -n "$expat" ]; then
     echo "::group::$out/build-hostdemo"
     cmake -S . -B "$out/build-hostdemo" "${options[@]}" -DOFX_BUILD_HOSTDEMO=ON -DCMAKE_PREFIX_PATH="$(w "$expat")"
-    cmake --build "$out/build-hostdemo" --target hostDemo
+    cmake --build "$out/build-hostdemo" --target hostDemo -j4
     cmake --install "$out/build-hostdemo" --prefix "$(w "$out/hostdemo")" --component hostDemo
     cp "$expat"/bin/*expat*.dll "$out/hostdemo/bin/"
     # hostDemo.exe has the static CRT (/MT), but vcpkg's expat DLL imports the MSVC runtime DLLs

@@ -28,7 +28,8 @@
 # hostDemo is $HOSTDEMO if set, else DIR/bin/hostDemo (installed by openfx-misc's
 # CMake with -DOFX_BUILD_HOSTDEMO=ON), else it is built with openfx's CMake out of
 # the openfx tree, in a temporary directory (or in $HOSTDEMO_BUILD_DIR, kept
-# between runs if set), so that the openfx submodule stays clean.
+# between runs if set), so that the openfx submodule stays clean; with Ninja if it is
+# installed, on $CMAKE_BUILD_PARALLEL_LEVEL cores (default: 4).
 #
 # hostDemo renders the frames t=0 and t=1 (or --frames), both views of a stereo
 # frame (hostDemo is built with the OFX_EXTENSIONS_* of the plugins), of a PAL SD project
@@ -183,11 +184,16 @@ else
     b=${HOSTDEMO_BUILD_DIR:-$work/hostdemo}
     mkdir -p "$b"
     b=$(cd "$b" && pwd)
-    jobs=$(getconf _NPROCESSORS_ONLN 2> /dev/null || echo 2)
+    # CMake's own CMAKE_BUILD_PARALLEL_LEVEL, else 4
+    jobs=${CMAKE_BUILD_PARALLEL_LEVEL:-4}
     log=$b/build.log
+    # Ninja when it is installed, as every CMake build; a build directory configured earlier keeps
+    # its generator (CMake can't switch it in place)
+    gen=()
+    command -v ninja > /dev/null && [ ! -f "$b/CMakeCache.txt" ] && gen=(-G Ninja)
     echo "Building hostDemo in $b..."
     {
-        cmake -S "$top/openfx" -B "$b" -DCMAKE_BUILD_TYPE=Release -DBUILD_EXAMPLE_HOSTS=ON &&
+        cmake -S "$top/openfx" -B "$b" "${gen[@]}" -DCMAKE_BUILD_TYPE=Release -DBUILD_EXAMPLE_HOSTS=ON &&
             cmake --build "$b" --target hostDemo --parallel "$jobs"
     } > "$log" 2>&1 || { tail -n 50 "$log"; echo "hostDemo build failed"; exit 1; }
     HOSTDEMO=$b/HostSupport/examples/hostDemo

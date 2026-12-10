@@ -1,6 +1,6 @@
 # MacPorts setup for the macOS CI jobs (melusina-org/setup-macports).
-# Shared by ci.yml and nightly.yml so that both use the same cached
-# installation (the cache key is derived from this file).
+# Shared by ci.yml, nightly.yml and release.yml so that they use the same
+# cached installation (the cache key is derived from this file).
 version: '2.12.7'
 prefix: '/opt/local'
 ports:
@@ -10,5 +10,7 @@ ports:
   - name: libomp
   # CMake (the runner's /usr/local/bin/cmake is not on PATH: MacPorts only)
   - name: cmake
+  # Ninja, the generator of every CMake build
+  - name: ninja
   # pkg-config: Shadertoy's USE_OSMESA reads osmesa.pc (release.yml: OSMESA_PKGCONFIG_STATIC)
   - name: pkgconfig

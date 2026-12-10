@@ -17,6 +17,8 @@
 #                     Release with the SupportExt sources of DIR instead of the
 #                     submodule (-DOFXMISC_SUPPORTEXT_DIR=DIR -DOFX_BUILD_HOSTDEMO=ON
 #                     -DBUILD_TESTING=ON, plus $CMAKE_ARGS), and install it into PREFIX
+#                     (with Ninja if it is installed, on $CMAKE_BUILD_PARALLEL_LEVEL
+#                     cores, default: 4)
 #   --build DIR       the build directory of --supportext (default: a temporary one)
 #   --out DIR         keep the outputs (gzipped PFM files), reports and logs in DIR
 #   --only REGEX      only the plug-ins whose identifier matches REGEX (the whole
@@ -362,15 +364,17 @@ trap 'rm -rf "$work"' EXIT
 if [ -n "$supportext" ]; then
     supportext=$(cd "$supportext" && pwd)
     [ -n "$build" ] || build=$work/build
+    # Ninja when it is installed; a build directory configured earlier keeps its generator
     gen=()
-    command -v ninja > /dev/null && gen=(-G Ninja)
+    command -v ninja > /dev/null && [ ! -f "$build/CMakeCache.txt" ] && gen=(-G Ninja)
     echo "Building openfx-misc with the SupportExt of $supportext in $build..."
     # $CMAKE_ARGS is split into words on purpose
     # shellcheck disable=SC2086
     cmake -S "$top" -B "$build" "${gen[@]}" -DCMAKE_BUILD_TYPE=Release -DOFX_BUILD_HOSTDEMO=ON -DBUILD_TESTING=ON \
           -DOFXMISC_SUPPORTEXT_DIR="$supportext" $CMAKE_ARGS > "$work/configure.log" 2>&1 \
         || { cat "$work/configure.log"; echo "configure failed"; exit 1; }
-    cmake --build "$build" --parallel "$jobs" > "$work/build.log" 2>&1 \
+    # CMake's own CMAKE_BUILD_PARALLEL_LEVEL, else 4 (-j N is for the renders)
+    cmake --build "$build" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}" > "$work/build.log" 2>&1 \
         || { grep -E -B 2 -A 10 'error|Error' "$work/build.log" | head -n 200; echo "build failed"; exit 1; }
     mkdir -p "$prefix"
     cmake --install "$build" --prefix "$prefix" > "$work/install.log" 2>&1 \

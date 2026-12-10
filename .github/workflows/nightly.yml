@@ -194,7 +194,7 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
-      - name: Install MacPorts (cached), CMake, GNU sed and libomp
+      - name: Install MacPorts (cached), CMake, Ninja, GNU sed and libomp
         uses: melusina-org/setup-macports@103eded5f10979e927bffcd6d0b86cbbdb2c3bb3 # v1.1.6
         with:
           parameters: .github/parameters/setup-macports.yaml
@@ -215,8 +215,8 @@ jobs:
       - name: Build
         # The bundles are installed in install-<config>/OFX/Plugins.
         run: |
-          cmake -S . -B build ${{ matrix.options }}
-          cmake --build build --parallel "$(getconf _NPROCESSORS_ONLN)"
+          cmake -S . -B build -G Ninja ${{ matrix.options }}
+          cmake --build build -j4
           cmake --install build --prefix "$PWD/install-${{ matrix.config }}"
       - name: Load test
         run: .github/tools/loadtest.sh install-${{ matrix.config }}
@@ -290,7 +290,7 @@ jobs:
         # The bundles are installed in install-<config>/OFX/Plugins.
         run: |
           cmake -S . -B build -G Ninja ${{ matrix.options }}
-          cmake --build build
+          cmake --build build -j4
           cmake --install build --prefix "$PWD/install-${{ matrix.config }}"
       - name: Load test
         # The install tree. matrix.plugins: the expected number of
@@ -378,7 +378,7 @@ jobs:
         run: |
           set -eo pipefail
           cmake -S . -B build -G Ninja ${{ matrix.options }}
-          cmake --build build
+          cmake --build build -j4
           cmake --install build --prefix "$PWD/install-${{ matrix.config }}"
       - name: Load test
         run: |

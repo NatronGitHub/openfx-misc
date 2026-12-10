@@ -21,7 +21,8 @@
 # DIR: a directory under which the *.ofx.bundle are searched, or a bundle.
 # Linux and macOS (no dlopen on Windows). UNLOADTEST=<path>: another plugin-unload-test;
 # UNLOADTEST_BUILD=<dir>: the CMake build tree that has it (default: build). If the program is not
-# there yet, it is built (cmake --build <dir> --target plugin-unload-test).
+# there yet, it is built (cmake --build <dir> --target plugin-unload-test, on
+# $CMAKE_BUILD_PARALLEL_LEVEL cores, default: 4).
 set -eo pipefail
 tools=$(dirname "$0")
 . "$tools/lib.sh"
@@ -43,7 +44,7 @@ build=${UNLOADTEST_BUILD:-build}
 unloadtest=${UNLOADTEST:-$build/plugin-unload-test}
 if [ -z "$UNLOADTEST" ] && [ ! -x "$unloadtest" ]; then
     [ -f "$build/CMakeCache.txt" ] || { echo "unloadtest.sh: no CMake build tree in $build (UNLOADTEST_BUILD)"; exit 1; }
-    cmake --build "$build" --target plugin-unload-test
+    cmake --build "$build" --target plugin-unload-test --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
 fi
 [ -x "$unloadtest" ] || { echo "unloadtest.sh: $unloadtest is not a program"; exit 1; }
 

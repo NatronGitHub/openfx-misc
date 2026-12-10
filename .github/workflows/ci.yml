@@ -138,7 +138,7 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
-      - name: Install MacPorts (cached), CMake, GNU sed and libomp
+      - name: Install MacPorts (cached), CMake, Ninja, GNU sed and libomp
         # gsed is needed by openfx/Support/include/osxDeploy.sh, which
         # packages the release bundles. See .github/parameters/setup-macports.yaml.
         uses: melusina-org/setup-macports@103eded5f10979e927bffcd6d0b86cbbdb2c3bb3 # v1.1.6
@@ -164,13 +164,14 @@ jobs:
         run: |
           echo "PATH=$PATH"
           echo "MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-(unset: CMakeLists.txt default 14.0)}"
-          command -v c++ gsed cmake
+          command -v c++ gsed cmake ninja
           c++ --version
           cmake --version
+          echo "ninja $(ninja --version)"
       - name: Build (release)
         run: |
-          cmake -S . -B build $CMAKE_OPTIONS $MACOS_OPTIONS
-          cmake --build build --parallel "$(getconf _NPROCESSORS_ONLN)"
+          cmake -S . -B build -G Ninja $CMAKE_OPTIONS $MACOS_OPTIONS
+          cmake --build build -j4
           cmake --install build --prefix "$PWD/install"
       - name: Load test
         run: .github/tools/loadtest.sh install
@@ -237,7 +238,7 @@ jobs:
         run: |
           cmake -S . -B build -G Ninja $CMAKE_OPTIONS -DOFX_BUILD_HOSTDEMO=ON -DOFX_HOSTSUPPORT_OPENGL=ON \
               -DBUILD_TEMPLATES=ON
-          cmake --build build
+          cmake --build build -j4
           cmake --install build --prefix "$PWD/install"
       - name: Load test
         run: .github/tools/loadtest.sh install
@@ -408,7 +409,7 @@ jobs:
         # deployed, as release.yml; hostDemo for the smoke test (not packaged)
         run: |
           cmake -S . -B build -G Ninja $CMAKE_OPTIONS -DOFX_DEPLOY_BUNDLES=ON -DOFX_BUILD_HOSTDEMO=ON
-          cmake --build build
+          cmake --build build -j4
           cmake --install build --prefix "$PWD/install"
       - name: Check bundles (linuxCheckBundle.sh, EL9 baseline)
         # as release.yml: no bundled system library, symbol versions no newer than Rocky 9's
@@ -500,7 +501,7 @@ jobs:
         run: |
           set -eo pipefail
           cmake -S . -B build -G Ninja $CMAKE_OPTIONS $WINDOWS_OPTIONS
-          cmake --build build
+          cmake --build build -j4
           cmake --install build --prefix "$PWD/install"
       - name: Load test
         run: |
