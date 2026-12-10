@@ -22,6 +22,7 @@
  */
 
 #include <memory>
+#include <climits> // INT_MAX
 #include <cmath>
 #include <cstring>
 #include <vector>
@@ -72,6 +73,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      (off by default), divides and re-multiplies by 1 - alpha
 // in the current minor versions: the host may not render parts of a frame in parallel (the result depends
 //      on the whole image)
+// in the current minor versions: NbLevels is at least 1 (a host that clamps a saved 0, which left the image
+//      unchanged, to 1 would change that render); a uniform image is left unchanged without calling CImg's
+//      equalize() (which computed 0 / 0 there: same output)
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -162,9 +166,7 @@ public:
         // they were R, G, B (kept so old projects render the same)
         if (cimg.spectrum() < 3) {
             assert(cimg.spectrum() == 1); // Alpha image
-            float vmin, vmax;
-            vmin = cimg.min_max(vmax);
-            cimg.equalize(params.nb_levels, vmin, vmax);
+            equalizeInputRange(params.nb_levels, cimg);
         } else {
             cimg_pragma_openmp(parallel for if (cimg.size()>=1048576))
             cimg_forXY(cimg, x, y) {
@@ -176,9 +178,7 @@ public:
                 cimg(x, y, 0, 2) = v;
             }
             cimg_library::CImg<cimgpix_t> vchannel = cimg.get_shared_channel(2);
-            float vmin, vmax;
-            vmin = vchannel.min_max(vmax);
-            vchannel.equalize(params.nb_levels, vmin, vmax);
+            equalizeInputRange(params.nb_levels, vchannel);
             cimg_forXY(cimg, x, y) {
                 float r, g, b;
                 Color::hsv_to_rgb(cimg(x, y, 0, 0), cimg(x, y, 0, 1), cimg(x, y, 0, 2), &r, &g, &b);
@@ -187,6 +187,19 @@ public:
                 cimg(x, y, 0, 1) = g;
                 cimg(x, y, 0, 2) = b;
             }
+        }
+    }
+
+    // CImg's equalize over [vmin, vmax] of the values. A uniform image is left unchanged, as before (equalize()
+    // would compute 0 / 0 and convert it to int there), and so is any image if nbLevels < 1 (a value saved before
+    // NbLevels had a range: 0 left the image unchanged).
+    static void equalizeInputRange(int nbLevels,
+                                   cimg_library::CImg<cimgpix_t>& values)
+    {
+        float vmin, vmax;
+        vmin = values.min_max(vmax);
+        if ( (nbLevels >= 1) && (vmin != vmax) ) {
+            values.equalize(nbLevels, vmin, vmax);
         }
     }
 
@@ -205,9 +218,7 @@ public:
             cimg_forXY(cimg, x, y) {
                 Color::rgb_to_hsv(cimg(x, y, 0, 0), cimg(x, y, 0, 1), cimg(x, y, 0, 2), &h(x, y), &s(x, y), &v(x, y));
             }
-            float vmin, vmax;
-            vmin = v.min_max(vmax);
-            v.equalize(params.nb_levels, vmin, vmax);
+            equalizeInputRange(params.nb_levels, v);
             const bool process[3] = { params.processR, params.processG, params.processB };
             cimg_forXY(cimg, x, y) {
                 float rgb[3];
@@ -250,9 +261,7 @@ public:
                 sub(x, y, 0, i) = cimg(x, y, 0, channels[i]);
             }
         }
-        float vmin, vmax;
-        vmin = sub.min_max(vmax);
-        sub.equalize(params.nb_levels, vmin, vmax);
+        equalizeInputRange(params.nb_levels, sub);
         for (int i = 0; i < (int)channels.size(); ++i) {
             cimg_forXY(cimg, x, y) {
                 cimg(x, y, 0, channels[i]) = sub(x, y, 0, i);
@@ -330,6 +339,7 @@ CImgHistEQPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor& 
         param->setLabel(kParamNbLevelsLabel);
         param->setHint(kParamNbLevelsHint);
         param->setDefault(kParamNbLevelsDefault);
+        param->setRange(1, INT_MAX);
         if (page) {
             page->addChild(*param);
         }
