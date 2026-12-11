@@ -100,23 +100,27 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 // 1.1 (Transform, TransformMasked, DirBlur): the Lanczos4, Lanczos6 and Sinc4 filters (appended options) and the
-//      Downscale Filtering choice (after Black Outside): Off (the supersampling), Exact, Feline and Rows
+//      Downscale Filtering choice (after Black Outside): Supersampling, Exact, Feline, Rows and None
 //      (issue #270, SupportExt#280, SupportExt#332, SupportExt#349).
 //      Exact is the default in Transform and TransformMasked (a fix for aliasing: scaling down filters the
 //      image; it is exact for scales and for rotations with a uniform scale, and slightly soft for shears and
 //      for anisotropic scales after a rotation, which Feline filters along the directions they stretch and
 //      shrink the image, SupportExt#292), so their output changes where they scale down.
-//      It is Off by default in DirBlur, whose output is unchanged.
+//      It is Supersampling by default in DirBlur, whose output is unchanged.
 // 1.1 (Transform, TransformMasked): the Extend Edges checkbox (after Downscale Filtering, off by default, so projects
 //      render as before): with Black Outside off, the region of definition also covers the source's, filled by
 //      repeating the edge pixels (issue #534, SupportExt#346). The transform is concatenated with its edge
 //      handling on a host that folds it, Natron#2518 (#539, SupportExt#356); a concatenated Extend Edges is
 //      lost on other hosts.
-//      With Extend Edges, the source is widened across the edges that the output rows cross at a shallow angle
-//      (its x for rotations steeper than 45 degrees, and with a PAR other than 1 or an anisotropic scale, as
-//      the tests/nuke reference; it was always its y), SupportExt#363.
+//      Extend Edges renders as Black Outside off does, over the wider region: the filters clamp their taps to
+//      the source's edge, so beyond each edge its edge pixels repeat and beyond each corner a wedge takes the
+//      corner pixel's colour (SupportExt#380).
 // 1.1 (DirBlur): a draft render that concatenates the blur uses its Amount (the identity at Amount 0), not the
 //      full transform (SupportExt#364); renders that are not concatenated are unchanged.
+// 1.1 (Transform, TransformMasked, DirBlur): with Black Outside, where the image is scaled down, Downscale
+//      Filtering Supersampling, Exact and Feline fade its edges (the output pixels just outside the source keep
+//      their footprint; the outer half of each edge was lost) and the region of definition grows by the filter's
+//      reach (SupportExt#387).
 
 #define kParamSrcClipChanged "srcClipChanged"
 
@@ -586,7 +590,7 @@ DirBlurPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     TransformPluginDescribeInContext(desc, context, page);
 
-    Transform3x3DescribeInContextEnd(desc, context, page, true, Transform3x3Plugin::eTransform3x3ParamsTypeDirBlur, eTransform3x3FilteringSincPrefilter, eFilterDownscaleOff, /*maskFringe=*/ true); // Off by default: DirBlur 1.0 is released (issue #270)
+    Transform3x3DescribeInContextEnd(desc, context, page, true, Transform3x3Plugin::eTransform3x3ParamsTypeDirBlur, eTransform3x3FilteringSincPrefilter, eFilterDownscaleSupersampling, /*maskFringe=*/ true); // Supersampling by default: DirBlur 1.0 is released (issue #270)
 
     ofxsPremultDescribeParamChanged(desc, kParamSrcClipChanged, page);
 }

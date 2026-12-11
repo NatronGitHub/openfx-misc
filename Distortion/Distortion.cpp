@@ -206,6 +206,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              Outside or Extend Edges of the transforms concatenated from upstream replaces Black Outside (Extend
 //              Edges: the edge pixels repeat, as with Black Outside off); there, the RoD of LensDistortion always
 //              has the 1-pixel margin of Black Outside, which the folded value fills. Other hosts render as before.
+// (SupportExt#387, in IDistort and STMap 3.0 and 2.1, LensDistortion 5.0 and 4.1, 3.1 and 2.1, not released yet) with
+//              Black Outside, where the map scales the image down, the supersampling keeps the samples just
+//              outside the source edge, so the edges are antialiased instead of losing their outer half.
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 1 // the minor version of the obsolete version 2 (IDistort and STMap)
