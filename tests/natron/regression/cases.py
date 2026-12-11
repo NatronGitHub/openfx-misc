@@ -187,6 +187,9 @@ def histeq_finite_range(app, major, bad):
     connect(expression, source)
     param(expression, "expression").set("c==3?1:x==0?%s:x<32?0.25:0.75" % bad)
     node = create(app, HISTEQ, major)
+    if major >= 3:
+        # version 2 has no Mode (it always equalizes over the input range); 3 defaults to Fraction
+        set_option(node, "mode", "inputRange")
     connect(node, expression)
     # Premult off: unpremultiplying (by alpha 1) would clamp an infinite value to the largest
     # finite float, which is then equalized as such

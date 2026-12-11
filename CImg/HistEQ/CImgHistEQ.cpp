@@ -49,12 +49,14 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kPluginName          "HistEQCImg"
 #define kPluginGrouping      "Color"
-#define kPluginDescriptionHead \
-    "Equalize histogram of brightness values.\n" \
+#define kPluginDescriptionTitle \
+    "Equalize histogram of brightness values.\n"
+#define kPluginDescriptionHead kPluginDescriptionTitle \
     "Uses the 'equalize' function from the CImg library on the 'V' channel of the HSV decomposition of the image.\n"
 #define kPluginDescriptionMode \
-    "With Mode set to Fraction, the brightness of each pixel becomes the fraction of the pixels at or below its level " \
-    "instead (see the hint of Mode), and the hue and saturation are kept.\n"
+    "With Mode set to Fraction (the default), the brightness of each pixel becomes the fraction of the pixels at or " \
+    "below its level (see the hint of Mode), and the hue and saturation are kept. With Mode set to Input Range, the " \
+    "'equalize' function from the CImg library is applied to the 'V' channel of the HSV decomposition of the image.\n"
 #define kPluginDescriptionChannels \
     "The HSV decomposition always uses the R, G and B channels, and only the processed channels are modified. " \
     "The alpha channel is equalized on its own only if no color channel is processed (e.g. on Alpha images).\n"
@@ -62,7 +64,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "CImg is a free, open-source library distributed under the CeCILL-C " \
     "(close to the GNU LGPL) or CeCILL (compatible with the GNU GPL) licenses. " \
     "It can be used in commercial applications (see http://cimg.eu)."
-#define kPluginDescription kPluginDescriptionHead kPluginDescriptionMode kPluginDescriptionChannels kPluginDescriptionTail
+#define kPluginDescription kPluginDescriptionTitle kPluginDescriptionMode kPluginDescriptionChannels kPluginDescriptionTail
 #define kPluginDescriptionLegacy kPluginDescriptionHead kPluginDescriptionTail
 
 #define kPluginIdentifier    "net.sf.cimg.CImgHistEQ"
@@ -75,9 +77,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              from R, G and B anyway, and only write the processed channels (version 2 used the
 //              processed channels as if they were R, G, B);
 //              NaN/inf-safe premultiply (SupportExt #73, #79);
-//              Mode (Input Range by default, as before) adds Fraction: the brightness becomes the fraction of
-//              the pixels at or below its level, counting only the pixels where the mask is above 0;
-//              Input Range takes the range of the finite brightness values (as 2.1)
+//              Mode: Fraction (the default) makes the brightness the fraction of the pixels at or below its
+//              level, counting only the pixels where the mask is above 0; Input Range is the equalization of
+//              version 2, over the range of the finite brightness values (as 2.1)
 // #271, in the current minor versions: a Fringe checkbox on the mask of the plug-ins with a Mask input
 //      (off by default) applies the effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult, where there is one
@@ -113,8 +115,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamMode "mode"
 #define kParamModeLabel "Mode"
 #define kParamModeHint \
-    "How the brightness (the largest of R, G and B) is equalized. The Mask input and Mix then blend the result " \
-    "with the input, in both modes."
+    "How the brightness (the largest of R, G and B) is equalized (Fraction by default). The Mask input and Mix " \
+    "then blend the result with the input, in both modes."
 #define kParamModeOptionInputRange "Input Range", \
     "The histogram covers the brightness range of the image, from its minimum to its maximum, and the equalized " \
     "brightness spans that same range. The histogram counts every pixel, whatever the mask.", "inputRange"
@@ -131,7 +133,7 @@ enum ModeEnum
     eModeInputRange = 0,
     eModeFraction,
 };
-#define kParamModeDefault eModeInputRange
+#define kParamModeDefault eModeFraction
 
 
 /// HistEQ plugin
