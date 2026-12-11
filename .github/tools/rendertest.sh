@@ -2229,22 +2229,23 @@ tests=(
     # and 65 are white without blur (Blur Scale 0). The blur along x is 4 / PAR = 3.75 pixels (hostDemo's
     # PAR is 768/720), so with the Box filter (filter=1) the sampled area is 4.75 pixels wide: 2.875/4.75
     # and 3.875/4.75 white (mean 0.7105; version 2, in x pixels: 5 pixels wide, 3/5 and 4/5, mean 0.7).
-    # The default Cubic filter is a separable kernel 4.75 pixels wide along x, its scale rounded to 13/64
-    # (4.923 pixels): the white part of the normalized kernel weights gives a mean of 0.6922. tile: the render
+    # The default Cubic filter is a separable kernel 4.75 pixels wide along x, at that exact width: the white part
+    # of the normalized kernel weights gives a mean of 0.6983 (0.6922 with the scale rounded to 13/64, 4.923
+    # pixels, as the tests/nuke reference does). tile: the render
     # window matches the full render (the UV RoI includes the pixels around the window).
     "IDistort blur box|net.sf.openfx.IDistort|general|float|tile+mean=0.7105,0.7105,0.7105,0.7105||-i Source=checker:64 -i UV=solid:0,0,4,1 -i Mask=none channelBlur=2 filter=1 --frames 0 --window 64,10,66,20"
     "IDistort v2 blur box|net.sf.openfx.IDistort|general|float|mean=0.7,0.7,0.7,0.7||-m 2 -i Source=checker:64 -i UV=solid:0,0,4,1 -i Mask=none channelBlur=2 filter=1 --frames 0 --window 64,10,66,20"
-    "IDistort blur cubic|net.sf.openfx.IDistort|general|float|tile+tol=2e-3+mean=0.6922,0.6922,0.6922,0.6922||-i Source=checker:64 -i UV=solid:0,0,4,1 -i Mask=none channelBlur=2 --frames 0 --window 64,10,66,20"
+    "IDistort blur cubic|net.sf.openfx.IDistort|general|float|tile+tol=2e-3+mean=0.6983,0.6983,0.6983,0.6983||-i Source=checker:64 -i UV=solid:0,0,4,1 -i Mask=none channelBlur=2 --frames 0 --window 64,10,66,20"
     # the same with a sub-pixel U of 0.3: U is in square pixels, so it moves the sample by 0.3 / PAR = 0.28125
-    # pixels. The kernel is evaluated in 1/64 steps of its unit width, the nearest to each tap's offset, which
-    # gives 0.74503 (our output; tests/nuke checks this rounding against the reference); evaluated at the
-    # exact offsets, it would give 0.7406
-    "IDistort blur cubic sub-pixel|net.sf.openfx.IDistort|general|float|tile+tol=1e-4+mean=0.74503,0.74503,0.74503,0.74503||-i Source=checker:64 -i UV=solid:0.3,0,4,1 -i Mask=none channelBlur=2 --frames 0 --window 64,10,66,20"
+    # pixels. The kernel is evaluated at the exact width and offset of each tap, which gives 0.7483 (the tests/nuke
+    # reference rounds the scale to 13/64, which gives 0.7406, and the offsets to 1/64 steps of the kernel's unit
+    # width, which gives 0.74503)
+    "IDistort blur cubic sub-pixel|net.sf.openfx.IDistort|general|float|tile+tol=1e-4+mean=0.7483,0.7483,0.7483,0.7483||-i Source=checker:64 -i UV=solid:0.3,0,4,1 -i Mask=none channelBlur=2 --frames 0 --window 64,10,66,20"
     # a sheared footprint with a blur: V = 1440 x (ramp - 0.5), so dv/dX = 2, and the blur is 2 x the ramp
     # (about 1 pixel here). The footprint is longer along y (hypot(1 + 0.97, 2) against 1 + 0.91 along x), so
-    # the x kernel is the footprint's area divided by that length: 0.0768 near this checker edge (our output,
-    # from the rule that tests/nuke checks against the reference; the x kernel 1 + 0.91 wide would give 0.1392)
-    "IDistort blur shear|net.sf.openfx.IDistort|general|float|tile+tol=1e-3+mean=0.0768,0.0768,0.0768,0.0768||-i Source=checker:16 -i UV=ramp -i Mask=none uvOffset=0.5,0.5 uvScale=0,1440 channelBlur=2 blurScale=2 --frames 0 --window 350,100,352,102"
+    # the x kernel is the footprint's area divided by that length: 0.0797 near this checker edge at the exact
+    # width (0.0768 with the scale rounded to m/64; the x kernel 1 + 0.91 wide would give 0.1392)
+    "IDistort blur shear|net.sf.openfx.IDistort|general|float|tile+tol=1e-3+mean=0.0797,0.0797,0.0797,0.0797||-i Source=checker:16 -i UV=ramp -i Mask=none uvOffset=0.5,0.5 uvScale=0,1440 channelBlur=2 blurScale=2 --frames 0 --window 350,100,352,102"
     "IDistort blur scale 0|net.sf.openfx.IDistort|general|float|mean=1,1,1,1||-i Source=checker:64 -i UV=solid:0,0,4,1 -i Mask=none channelBlur=2 blurScale=0 filter=1 --frames 0 --window 64,10,66,20"
     # the same at render scale 0.5: the blur is in full-scale pixels, so the Box area is 1 + 1.875 pixels
     # wide at x=32 and 33 (the edge is at x=32): 1.9375/2.875 and 1 white (mean 0.837; 0.7 if the blur
@@ -2271,10 +2272,10 @@ tests=(
     # sampled every 2 x 3 pixels, each tap the mean of its 2x3 cell (a summed-area table), so the output is
     # 0.5 everywhere (point samples every 2 pixels would read only white or only black)
     "IDistort blur 64 checker 1|net.sf.openfx.IDistort|general|float|range=0.499,0.501+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 -i UV=solid:0,0,64,1 -i Mask=none channelBlur=2 --frames 0 --window 200,200,232,232"
-    # Clamp with Black Outside: at x=0, a Rifman kernel 1 + 8/PAR = 8.5 pixels wide (its scale rounded to
-    # 8/64: 8 pixels) reads 0.5625 of white
+    # Clamp with Black Outside: at x=0, a Rifman kernel 1 + 8/PAR = 8.5 pixels wide reads 0.5588 of white (0.5625
+    # with its scale rounded to 8/64: 8 pixels)
     # (the rest is the black outside), and the clamp to the values read (black included) keeps it
-    "IDistort blur clamp black outside|net.sf.openfx.IDistort|general|float|tol=2e-3+mean=0.5625,0.5625,0.5625,0.5625||-i Source=solid:1,1,1,1 -i UV=solid:0,0,8,1 -i Mask=none channelBlur=2 filter=6 clamp=1 black_outside=1 --frames 0 --window 0,100,1,101"
+    "IDistort blur clamp black outside|net.sf.openfx.IDistort|general|float|tol=2e-3+mean=0.5588,0.5588,0.5588,0.5588||-i Source=solid:1,1,1,1 -i UV=solid:0,0,8,1 -i Mask=none channelBlur=2 filter=6 clamp=1 black_outside=1 --frames 0 --window 0,100,1,101"
     # Clamp with the separable blur: Rifman's negative lobes would ring around the edges; clamped, the
     # values are within the source's [0, 1]
     "IDistort blur clamp|net.sf.openfx.IDistort|general|float|range=0,1||-i Source=checker:16 -i UV=solid:0,0,6,1 -i Mask=none channelBlur=2 filter=6 clamp=1 --frames 0 --window 40,40,120,120"
@@ -2291,9 +2292,9 @@ tests=(
     "STMap unpremult alpha 0|net.sf.openfx.STMap|general|float|mean=0,0,0,0||-i Source=solid:0.5,0.5,0.5,1 -i UV=solid:0,0,0,0 -i Mask=none unpremultUV=1 --frames 0"
     # Premultiplied with a fractional UV alpha (#271): the UV values, premultiplied by 0.25, are divided by it
     # (exactly: a power of two), so these sample as "IDistort sub-pixel U through the PAR" and "STMap
-    # sub-pixel 1/64" below (unchecked: 0.25 x the offset or position)
-    "IDistort premultiplied alpha 0.25|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.296875,0.296875,0.296875,0.296875||-i Source=checker:64 -i UV=solid:0.08,0,0,0.25 -i Mask=none unpremultUV=1 filter=2 --frames 0 --window 63,10,64,11"
-    "STMap premultiplied alpha 0.25|net.sf.openfx.STMap|general|float|tol=1e-6+mean=0.296875,0.296875,0.296875,0.296875||-i Source=checker:64 -i UV=solid:0.00364583325,0.0276909725,0,0.25 -i Mask=none unpremultUV=1 filter=2 --frames 0 --window 10,63,11,64"
+    # sub-pixel" below (unchecked: 0.25 x the offset or position)
+    "IDistort premultiplied alpha 0.25|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.3,0.3,0.3,0.3||-i Source=checker:64 -i UV=solid:0.08,0,0,0.25 -i Mask=none unpremultUV=1 filter=2 --frames 0 --window 63,10,64,11"
+    "STMap premultiplied alpha 0.25|net.sf.openfx.STMap|general|float|tol=1e-6+mean=0.300003,0.300003,0.300003,0.300003||-i Source=checker:64 -i UV=solid:0.00364583325,0.0276909725,0,0.25 -i Mask=none unpremultUV=1 filter=2 --frames 0 --window 10,63,11,64"
     # STMap and IDistort 3 without a blur (#302): where the UV map minifies (U scaled by 3.3, a ramp UV: 3.3
     # source pixels per output pixel along x), the filter's kernel is stretched over the footprint, so a
     # one-pixel checker averages to about 0.5 (supersampling gave up to 0.12 away from it); tiled renders are
@@ -2306,26 +2307,21 @@ tests=(
     # Bilinear filter (filter=2) pixel 60 samples x = 64.25, 0.75 white; version 2 samples 64.5, white
     "IDistort U square pixels|net.sf.openfx.IDistort|general|float|mean=0.75,0.75,0.75,0.75||-i Source=checker:64 -i UV=solid:4,0,0,1 -i Mask=none filter=2 --frames 0 --window 60,10,61,11"
     "IDistort v2 U pixels|net.sf.openfx.IDistort|general|float|mean=1,1,1,1||-m 2 -i Source=checker:64 -i UV=solid:4,0,0,1 -i Mask=none filter=2 --frames 0 --window 60,10,61,11"
-    # IDistort 3.0 without a blur samples at the nearest 1/64 pixel, a tie to the even multiple, which matches
-    # the tests/nuke reference renders (#467). V = 0.3: pixel 63 (black, white above) samples y = 63.8, rounded to
-    # 63.796875, so Bilinear (filter=2) gives 0.296875 (0.3 before). V = 1/128 and 3/128 are ties (63.5 + 0.5/64
-    # and 63.5 + 1.5/64): 0 and 2/64 (1/128 and 3/128 before). Version 2 is unchanged.
-    "IDistort sub-pixel 1/64|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.296875,0.296875,0.296875,0.296875||-i Source=checker:64 -i UV=solid:0,0.3,0,1 -i Mask=none filter=2 --frames 0 --window 10,63,11,64"
-    "IDistort sub-pixel tie down|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0,0,0,0||-i Source=checker:64 -i UV=solid:0,0.0078125,0,1 -i Mask=none filter=2 --frames 0 --window 10,63,11,64"
-    "IDistort sub-pixel tie up|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.03125,0.03125,0.03125,0.03125||-i Source=checker:64 -i UV=solid:0,0.0234375,0,1 -i Mask=none filter=2 --frames 0 --window 10,63,11,64"
+    # IDistort 3.0 without a blur samples at the exact position (the tests/nuke reference rounds it to 1/64
+    # pixel, a precision limit not copied). V = 0.3: pixel 63 (black, white above) samples y = 63.8, so Bilinear
+    # (filter=2) gives 0.3, as version 2.
+    "IDistort sub-pixel|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.3,0.3,0.3,0.3||-i Source=checker:64 -i UV=solid:0,0.3,0,1 -i Mask=none filter=2 --frames 0 --window 10,63,11,64"
     "IDistort v2 sub-pixel|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.3,0.3,0.3,0.3||-m 2 -i Source=checker:64 -i UV=solid:0,0.3,0,1 -i Mask=none filter=2 --frames 0 --window 10,63,11,64"
-    # U = 0.32 is divided by the PAR (16/15): pixel 63 (black, white on its right) samples
-    # x = 63.8, rounded to 63.796875; and at --scale 0.5, V = 0.6 is 0.3 pixel: pixel 31 (the edge is at 32)
-    # samples y = 31.8, rounded to 31.796875
-    "IDistort sub-pixel U through the PAR|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.296875,0.296875,0.296875,0.296875||-i Source=checker:64 -i UV=solid:0.32,0,0,1 -i Mask=none filter=2 --frames 0 --window 63,10,64,11"
-    "IDistort sub-pixel scale 0.5|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.296875,0.296875,0.296875,0.296875||-i Source=checker:64 -i UV=solid:0,0.6,0,1 -i Mask=none filter=2 --scale 0.5 --frames 0 --window 5,31,6,32"
-    # STMap 3.0 likewise (#467): V = 0.11076389 samples y = 576 V = 63.800003, rounded to 63.796875 (version 2:
-    # 0.300003)
-    "STMap sub-pixel 1/64|net.sf.openfx.STMap|general|float|tol=1e-6+mean=0.296875,0.296875,0.296875,0.296875||-i Source=checker:64 -i UV=solid:0.014583333,0.11076389,0,1 -i Mask=none filter=2 --frames 0 --window 10,63,11,64"
+    # U = 0.32 is divided by the PAR (16/15): pixel 63 (black, white on its right) samples x = 63.8; and at
+    # --scale 0.5, V = 0.6 is 0.3 pixel: pixel 31 (the edge is at 32) samples y = 31.8
+    "IDistort sub-pixel U through the PAR|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.3,0.3,0.3,0.3||-i Source=checker:64 -i UV=solid:0.32,0,0,1 -i Mask=none filter=2 --frames 0 --window 63,10,64,11"
+    "IDistort sub-pixel scale 0.5|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.3,0.3,0.3,0.3||-i Source=checker:64 -i UV=solid:0,0.6,0,1 -i Mask=none filter=2 --scale 0.5 --frames 0 --window 5,31,6,32"
+    # STMap 3.0 likewise: V = 0.11076389 samples y = 576 V = 63.800003, so 0.300003, as version 2
+    "STMap sub-pixel|net.sf.openfx.STMap|general|float|tol=1e-6+mean=0.300003,0.300003,0.300003,0.300003||-i Source=checker:64 -i UV=solid:0.014583333,0.11076389,0,1 -i Mask=none filter=2 --frames 0 --window 10,63,11,64"
     "STMap v2 sub-pixel|net.sf.openfx.STMap|general|float|tol=1e-6+mean=0.300003,0.300003,0.300003,0.300003||-m 2 -i Source=checker:64 -i UV=solid:0.014583333,0.11076389,0,1 -i Mask=none filter=2 --frames 0 --window 10,63,11,64"
-    # Box (filter=1) where the map magnifies averages the pixel's area: pixel 63 samples y = 63.796875, so
-    # 0.296875 (version 2 samples 63.8, 0.3)
-    "IDistort box magnified|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.296875,0.296875,0.296875,0.296875||-i Source=checker:64 -i UV=solid:0,0.3,0,1 -i Mask=none filter=1 --frames 0 --window 10,63,11,64"
+    # Box (filter=1) where the map magnifies averages the pixel's area: pixel 63 samples y = 63.8, so 0.3, as
+    # version 2
+    "IDistort box magnified|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.3,0.3,0.3,0.3||-i Source=checker:64 -i UV=solid:0,0.3,0,1 -i Mask=none filter=1 --frames 0 --window 10,63,11,64"
     "IDistort v2 box magnified|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.3,0.3,0.3,0.3||-m 2 -i Source=checker:64 -i UV=solid:0,0.3,0,1 -i Mask=none filter=1 --frames 0 --window 10,63,11,64"
     # Box (no blur) at a NaN position with a footprint of one pixel (stnan.pfm): the pixels render as with the other
     # filters, where ofxsFilterInterpolate2DSuper's Box integrated a NaN area (a debug build asserts, a release build
@@ -2343,10 +2339,11 @@ tests=(
     "IDistort box blur huge|net.sf.openfx.IDistort|general|float|tol=1e-4+mean=0.3870393,0.3870393,0.3870393,0.3870393||-i Source=checker:16 -i UV=solid:0,0.3,3e38,1 -i Mask=none filter=1 channelBlur=2 blurScale=100 --frames 0 --window 19,19,22,22"
     # where the map minifies, Box is the mean over the footprint: a tile matches the full render
     "STMap minify tile box|net.sf.openfx.STMap|general|float|nonconst+tile||-i Source=checker:3 -i UV=ramp -i Mask=none uvScale=3.3,1 filter=1 --frames 0 --window 60,200,160,300"
-    # where the map minifies (#467), the kernel is stretched over the footprint with a quantized argument:
-    # U = 3 (ramp - 0.0001), so pixel 100 samples x = 301.284 with a footprint of 3 pixels (a kernel scale
-    # rounded to 21/64), on checker:2 (V = 0: the bottom row, repeated below)
-    "STMap minify 3 value|net.sf.openfx.STMap|general|float|tol=1e-5+mean=0.400798,0.400798,0.400798,0.400798||-i Source=checker:2 -i UV=ramp -i Mask=none uvScale=3,0 uvOffset=0.0001,0 black_outside=0 --frames 0 --window 100,10,101,11"
+    # where the map minifies (#302), the kernel is stretched over the footprint: U = 3 (ramp - 0.0001), so
+    # pixel 100 samples x = 301.284 with a footprint of 3 pixels, on checker:2 (V = 0: the bottom row, repeated
+    # below), with the kernel read at the exact width and arguments (0.400798 with the width rounded to 64/21 and the
+    # arguments to 1/64; 0.402444 with only the width rounded)
+    "STMap minify 3 value|net.sf.openfx.STMap|general|float|tol=1e-5+mean=0.394667,0.394667,0.394667,0.394667||-i Source=checker:2 -i UV=ramp -i Mask=none uvScale=3,0 uvOffset=0.0001,0 black_outside=0 --frames 0 --window 100,10,101,11"
     # Impulse (filter=0) takes the pixel that contains the position plus 0.01 pixel (#467), a tie-break for
     # float UV maps aimed at pixel edges: V = 0.495 samples y = 63.995, which takes pixel 64 (white); version 2
     # takes pixel 63 (black)
