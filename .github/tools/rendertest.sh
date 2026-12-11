@@ -985,6 +985,11 @@ tests=(
     "Exposure ganged change back|net.sf.openfx.ExposurePlugin|filter|float|tol=1e-5+mean=0.25,0.7071068,0.125,1||-i Source=solid:0.25,0.5,0.125,1 -i Mask=none mode=0 gang=0 green=0.5 gang=1 red=1 red=0"
     # a new key between two keys (linear in hostDemo: Red was 1 at t=1): the change is 0.5, not 1.5
     "Exposure ganged new key|net.sf.openfx.ExposurePlugin|filter|float|tol=1e-5+mean=0.7071068,0.7071068,0.1767767,1||-i Source=solid:0.25,0.5,0.125,1 -i Mask=none mode=0 gang=0 red@0=0 red@2=2 gang=1 red@1=1.5 --frames 1"
+    # Adjust In converts Red, Green and Blue (and their keys) into the new unit: +1 stop stays +1 stop as 7.2
+    # lights, and back (as an undo does); keyed +1 stop at t=1 stays +1 stop as 90 code values
+    "Exposure Adjust In converts|net.sf.openfx.ExposurePlugin|filter|float|tol=1e-5+mean=0.5,1,0.25,1||-i Source=solid:0.25,0.5,0.125,1 -i Mask=none gang=1 mode=0 red=1 mode=1"
+    "Exposure Adjust In converts back|net.sf.openfx.ExposurePlugin|filter|float|tol=1e-5+mean=0.5,1,0.25,1||-i Source=solid:0.25,0.5,0.125,1 -i Mask=none gang=1 mode=0 red=1 mode=1 mode=0"
+    "Exposure Adjust In converts keys|net.sf.openfx.ExposurePlugin|filter|float|tol=1e-5+mean=0.5,1,0.25,1||-i Source=solid:0.25,0.5,0.125,1 -i Mask=none gang=1 mode=0 red@1=1 red@0=0 mode=3 --frames 1"
     # Gang is off by default: Red alone changes only red
     "Exposure gang off by default|net.sf.openfx.ExposurePlugin|filter|*|notidentity+mean=0.5,0.5,0.125,1||-i Source=solid:0.25,0.5,0.125,1 -i Mask=none mode=0 red=1"
     "Exposure gang off|net.sf.openfx.ExposurePlugin|filter|*|notidentity+mean=0.5,0.25,0.125,1||-i Source=solid:0.25,0.5,0.125,1 -i Mask=none mode=0 gang=0 red=1 green=-1"

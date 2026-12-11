@@ -24,6 +24,7 @@
 #include <cassert>
 #include <cmath>
 #include <cfloat> // DBL_MAX
+#include <initializer_list>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -101,7 +102,10 @@ enum ColorspaceEnum
 
 #define kParamMode "mode"
 #define kParamModeLabel "Adjust In"
-#define kParamModeHint "The unit of Red, Green and Blue (one stop is 7.2 printer lights, 0.18 density or 90 Cineon code values)."
+#define kParamModeHint \
+    "The unit of Red, Green and Blue (one stop is 7.2 printer lights, 0.18 density or 90 Cineon code values). " \
+    "Changing it converts their values, and their keys, into the new unit, so the render stays the same, and " \
+    "sets their slider range to the same span in every unit (2.046 densities, the whole Cineon range)."
 #define kParamModeOptionStops "Stops", "Powers of 2.", "stops"
 #define kParamModeOptionLights "Lights", "Printer lights (0.025 density, 12.5 Cineon code values).", "lights"
 #define kParamModeOptionDensities "Densities", "Densities of a negative film of gamma 0.6 (500 Cineon code values).", "densities"
@@ -142,6 +146,15 @@ constexpr double kCodeValuesPerStop = 90.;
 constexpr double kCodeValuesPerUnit[4] = { kCodeValuesPerStop, 12.5, 500., 1. };
 // The Cineon colorspace holds the code values divided by 1023.
 constexpr double kCineonCodeMax = 1023.;
+
+/** @brief The slider range of Red, Green and Blue in a unit: +-1023 code values (2.046 densities) in every unit. */
+static double
+changeDisplayMax(ModeEnum mode)
+{
+    assert(mode >= eModeStops && mode <= eModeCineon);
+
+    return kCineonCodeMax / kCodeValuesPerUnit[mode];
+}
 
 #define OFX_COMPONENTS_OK(c) ( (c) == ePixelComponentRGB || (c) == ePixelComponentRGBA )
 
@@ -434,6 +447,8 @@ public:
         _premultChanged = fetchBooleanParam(kParamPremultChanged);
         assert(_premultChanged);
         refreshChannelStates();
+        _modeState = static_cast<ModeEnum>( _mode->getValue() );
+        setChannelDisplayRanges(_modeState);
     }
 
 private:
@@ -461,6 +476,12 @@ private:
     /** @brief Gang: the user changed channel c (0, 1 or 2) at time; change the other two by the same amount. */
     void gangChange(int c, double time);
 
+    /** @brief Adjust In: convert the values and keys of Red, Green and Blue from one unit to another. */
+    void convertChannels(ModeEnum from, ModeEnum to);
+
+    /** @brief The slider range of Red, Green and Blue in a unit, if the host takes it. */
+    void setChannelDisplayRanges(ModeEnum mode);
+
 private:
     // do not need to delete these, the ImageEffect is managing them for us
     Clip *_dstClip;
@@ -484,6 +505,7 @@ private:
     BooleanParam* _premultChanged; // set to true the first time the user connects src
     ChannelState _channelStates[3]; // Red, Green and Blue after their last change (Gang)
     bool _changingChannels = false; // the plug-in changes Red, Green or Blue: not ganged, whatever the reason
+    ModeEnum _modeState = eModeDensities; // Adjust In after its last change (its conversions need the previous unit)
 };
 
 
@@ -713,6 +735,40 @@ ExposurePlugin::gangChange(int c,
 }
 
 void
+ExposurePlugin::convertChannels(ModeEnum from,
+                                ModeEnum to)
+{
+    assert(from >= eModeStops && from <= eModeCineon && to >= eModeStops && to <= eModeCineon);
+    const double ratio = kCodeValuesPerUnit[from] / kCodeValuesPerUnit[to];
+    const ScopedFlag changing(_changingChannels);
+
+    for (DoubleParam* param : { _red, _green, _blue }) {
+        const ChannelState s = channelState(*param);
+        if ( s.keys.empty() ) {
+            param->setValue(s.value * ratio);
+        } else {
+            for (const std::pair<double, double>& key : s.keys) {
+                param->setValueAtTime(key.first, key.second * ratio);
+            }
+        }
+    }
+}
+
+void
+ExposurePlugin::setChannelDisplayRanges(ModeEnum mode)
+{
+    const double max = changeDisplayMax(mode);
+
+    try {
+        _red->setDisplayRange(-max, max);
+        _green->setDisplayRange(-max, max);
+        _blue->setDisplayRange(-max, max);
+    } catch (const std::exception&) {
+        // a host that does not let the plug-in set the display range keeps the first one
+    }
+}
+
+void
 ExposurePlugin::changedParam(const InstanceChangedArgs &args,
                              const std::string &paramName)
 {
@@ -727,6 +783,17 @@ ExposurePlugin::changedParam(const InstanceChangedArgs &args,
             const ScopedFlag changing(_changingChannels);
             gangChange(channel, args.time);
         }
+        refreshChannelStates();
+
+        return;
+    }
+    if (paramName == kParamMode) {
+        const ModeEnum mode = static_cast<ModeEnum>( _mode->getValue() );
+        if ( (args.reason == eChangeUserEdit) && (mode != _modeState) ) {
+            convertChannels(_modeState, mode);
+        }
+        _modeState = mode;
+        setChannelDisplayRanges(mode);
         refreshChannelStates();
 
         return;
@@ -784,7 +851,7 @@ defineChange(ImageEffectDescriptor &desc,
     param->setHint(hint);
     param->setDefault(0.);
     param->setRange(-DBL_MAX, DBL_MAX); // Resolve requires range and display range or values are clamped to (-1,1)
-    param->setDisplayRange(-2.046, 2.046);
+    param->setDisplayRange( -changeDisplayMax(eModeDensities), changeDisplayMax(eModeDensities) ); // the default unit
     param->setIncrement(0.01);
     param->setAnimates(true);
     if (page) {
