@@ -167,8 +167,8 @@ NAMES = {
     "net.sf.cimg.CImgZDefocus": {
         "depthChannel": "z_channel", "depthType": "math",
         "focusPoint": "focal_point", "focus": "center",
-        "depthOfFocus": "dof", "slices": "layers", "aperture": "shape",
-        "blurInside": "blur_dof"},
+        "depthOfFocus": "dof", "blurInside": "blur_dof",
+        "filterShape": "shape", "aspectRatio": "aspect"},
     "net.sf.openfx.FrameRange": {"frameRange": "first_frame"},
     "net.sf.openfx.Retime": {"reverseInput": "reverse"},
     "net.sf.openfx.FrameBlend": {
