@@ -39,7 +39,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginGrouping "Transform"
 #define kPluginDescription "Translate / Rotate / Scale a 2D image.\n" \
     "Outside its region of definition, the input is black and transparent: with Black outside checked (the default), the filter blends the edge of the image with black; uncheck it to repeat the edge pixels, and check Extend Edges to also fill the source's area with them.\n" \
-    "This plugin concatenates transforms, except with Extend Edges checked."
+    "This plugin concatenates transforms. On a host that concatenates transforms without their edge handling, Extend Edges is lost where this plugin is concatenated."
 
 #define kPluginMaskedDescription "Translate / Rotate / Scale a 2D image, with optional masking.\n" \
     "With Black outside unchecked, the edge pixels are repeated, and Extend Edges also fills the source's area with them.\n" \
@@ -109,7 +109,14 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      It is Off by default in DirBlur, whose output is unchanged.
 // 1.1 (Transform, TransformMasked): the Extend Edges checkbox (after Downscale Filtering, off by default, so projects
 //      render as before): with Black Outside off, the region of definition also covers the source's, filled by
-//      repeating the edge pixels, and the transform is then not concatenated (issue #534, SupportExt#346).
+//      repeating the edge pixels (issue #534, SupportExt#346). The transform is concatenated with its edge
+//      handling on a host that folds it, Natron#2518 (#539, SupportExt#356); a concatenated Extend Edges is
+//      lost on other hosts.
+//      With Extend Edges, the source is widened across the edges that the output rows cross at a shallow angle
+//      (its x for rotations steeper than 45 degrees, and with a PAR other than 1 or an anisotropic scale, as
+//      the tests/nuke reference; it was always its y), SupportExt#363.
+// 1.1 (DirBlur): a draft render that concatenates the blur uses its Amount (the identity at Amount 0), not the
+//      full transform (SupportExt#364); renders that are not concatenated are unchanged.
 
 #define kParamSrcClipChanged "srcClipChanged"
 

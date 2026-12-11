@@ -117,7 +117,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "overlay of another node is shown). In other Natron versions and in other " \
     "hosts, only click, shift-click and Escape select points.\n" \
     "\n" \
-    "This plugin concatenates transforms, except with Extend Edges checked."
+    "This plugin concatenates transforms. On a host that concatenates transforms without their edge handling, Extend Edges is lost where this plugin is concatenated."
 
 #define kPluginIdentifier "net.sf.openfx.CornerPinPlugin"
 #define kPluginMaskedIdentifier "net.sf.openfx.CornerPinMaskedPlugin"
@@ -165,7 +165,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      differ when the pixel aspect ratio is not 1) (issue #270).
 // 2.1: the Extend Edges checkbox (after Downscale Filtering, off by default, so projects render as before; not in
 //      version 1): with Black Outside off, the region of definition also covers the source's, filled by repeating
-//      the edge pixels, and the transform is then not concatenated (issue #534, SupportExt#346).
+//      the edge pixels (issue #534, SupportExt#346). The transform is concatenated with its edge handling on a
+//      host that folds it, Natron#2518 (#539, SupportExt#356); a concatenated Extend Edges is lost on other hosts.
+//      With Extend Edges, the source is widened across the edges that the output rows cross at a shallow angle
+//      (its x for rotations steeper than 45 degrees, and with a PAR other than 1 or an anisotropic scale, as
+//      the tests/nuke reference; it was always its y), SupportExt#363.
 
 #define POINT_SIZE 5
 // Pick tolerance in screen pixels, through kOfxInteractPropPixelScale. As in RectangleInteract and
