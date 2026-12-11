@@ -58,12 +58,16 @@ def param(node, name):
     return p
 
 
-def set_option(node, name, label):
-    """Sets the choice param name of node to the option label."""
+def set_option(node, name, option):
+    """Sets the choice param name of node to the option whose id is option.
+
+    Natron's ChoiceParam.getOptions() gives the option ids (the label for an
+    OFX option that has none), not the labels shown in the menu.
+    """
     p = param(node, name)
     options = [str(o) for o in p.getOptions()]
-    check(label in options, "%s: no option %s in %s" % (name, label, options))
-    p.set(options.index(label))
+    check(option in options, "%s: no option %s in %s" % (name, option, options))
+    p.set(options.index(option))
 
 
 def constant(app, rgba, components="RGBA"):
