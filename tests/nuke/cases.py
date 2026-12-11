@@ -3770,6 +3770,13 @@ CASES += [
          (ofx_id("LensDistortion"), {"k1": -0.1, "direction": "Distort"}),
          input="ramp", region=INNER, channels="rgba", tolerance=2.5e-3),
 ]
+# GodRays 2 evaluates each pass's filter kernel at the exact width and tap distance. The reference reads its
+# filters from a table of 1/64 pixel: a tap's distance is rounded to the nearest entry (a tie toward -inf), a filter
+# widened by w reads round(64 / w) entries per pixel (an effective width of 64 / round(64 / w)), and its Mitchell is
+# the cubic of B = C = 0.33 (0.89 at 0 and 0.055 at one pixel; 1/3 gives 8/9 and 1/18). Those precision limits are
+# not copied (SupportExt's Rows option copies them for Transform). The tolerances are set just above the measured
+# differences they give (on the ramp, from 7.8e-4 to 2.1e-3 for the Scales above 1, Max included, and 5.7e-3 where
+# Scale 0.5 widens the filters; times the colors above 1).
 # the channels that GodRays does not process are the source's (#271)
 CASES.append(case(
     "GodRays scale 2, steps 5, channels rgb",
@@ -3815,14 +3822,15 @@ for _name, _knobs, _from, _to, _gamma in _GODRAYS_COLORS:
         _ofx["max"] = 1
     CASES.append(case(
         "GodRays " + _name, ("GodRays", _nuke), (ofx_id("GodRays"), _ofx),
-        input="ramp", channels="rgba", tolerance=1e-3,
+        # (Max: measured 2.12e-3, the brightest of the filtered samples)
+        input="ramp", channels="rgba", tolerance=2.5e-3 if _knobs.get("max") else 1e-3,
         clips={"Source": "ramp", "Mask": "white"}))
 # the sample positions with a rotation (interpolated linearly) and a scale (geometrically)
 CASES.append(case(
     "GodRays rotate 20, scale 1.5, steps 3",
     ("GodRays", {"rotate": 20, "scale": 1.5, "steps": 3, "center": [16, 16]}),
     (ofx_id("GodRays"), {"rotate": 20, "scale": [1.5, 1.5], "steps": 3, "center": [cx(16), 16]}),
-    input="ramp", channels="rgba", tolerance=1e-3,
+    input="ramp", channels="rgba", tolerance=1.5e-3,  # measured 1.11e-3
     clips={"Source": "ramp", "Mask": "white"}))
 # the reference node at its defaults, with only its input set (an identity: Scale 1; a guard, it passes on
 # master), a Scale below 1 (the rays point inward), and a mask (the output is mixed with the source under the
@@ -3835,7 +3843,7 @@ CASES.append(case(
     "GodRays scale 0.5, steps 3",
     ("GodRays", {"scale": 0.5, "steps": 3, "center": [16, 16]}),
     (ofx_id("GodRays"), {"scale": [0.5, 0.5], "steps": 3, "center": [cx(16), 16]}),
-    input="ramp", channels="rgba", tolerance=1e-3,
+    input="ramp", channels="rgba", tolerance=6.5e-3,  # measured 5.74e-3
     clips={"Source": "ramp", "Mask": "white"}))
 CASES.append(case(
     "GodRays scale 2, steps 3, masked",
@@ -3849,12 +3857,13 @@ CASES.append(case(
 # reference, documented and not matched (maintainer, 2026-12-10): ours has one rule at every edge (black beyond the
 # box of each transformed copy, with Black Outside). Each case compares the frame without that strip (the first
 # columns and the top rows: 4 and 2 for the translation alone), and its full-frame twin is a documented difference
-# (DOCUMENTED). With a rotation, a ray that enters through the top strip still differs inside, by 1.03e-3 at
-# (8, 18); with a skew, the frame without the strip matches at 1e-3.
+# (DOCUMENTED). With a rotation, a ray that enters through the top strip still differs inside (1.57e-3 at (5, 28),
+# with the exact filter taps); with a skew, the frame without the strip matches at 1e-3; with a scale, the exact
+# taps differ by 7.8e-4.
 for _name, _knobs, _region, _tolerance in (
         ("translate 3 -2", {"translate": [3, -2]}, (4, 0, WIDTH, HEIGHT - 2), 1e-5),
-        ("translate 3 -2, scale 1.5", {"translate": [3, -2], "scale": 1.5}, None, 1e-5),
-        ("translate 3 -2, rotate 10", {"translate": [3, -2], "rotate": 10}, (5, 6, WIDTH, HEIGHT - 3), 1.5e-3),
+        ("translate 3 -2, scale 1.5", {"translate": [3, -2], "scale": 1.5}, None, 1e-3),
+        ("translate 3 -2, rotate 10", {"translate": [3, -2], "rotate": 10}, (5, 6, WIDTH, HEIGHT - 3), 2e-3),
         ("translate 3 -2, skew 0.2", {"translate": [3, -2], "skew": 0.2}, (6, 0, WIDTH, HEIGHT - 3), 1e-3)):
     _ofx = {"translate": [cx(_knobs["translate"][0]), _knobs["translate"][1]], "steps": 3, "center": [cx(16), 16]}
     if "scale" in _knobs:
@@ -3881,9 +3890,10 @@ for _name, _knobs, _region, _tolerance in (
 # values outside the sliders (the parameter-range test): bright colors, which multiply any difference in the
 # filtering of the passes, and negative Scales (their absolute values) and a Scale of 0
 for _name, _nuke, _ofx, _tolerance in (
-        ("from 11", {"from_color": [11] * 4}, {"fromColor": [11] * 4}, 1e-3),
-        ("to 2", {"to_color": [2] * 4}, {"toColor": [2] * 4}, 1e-3),
-        ("to 11", {"to_color": [11] * 4}, {"toColor": [11] * 4}, 1e-3),
+        # (measured: 3.35e-3, 1.23e-3 and 3.52e-3)
+        ("from 11", {"from_color": [11] * 4}, {"fromColor": [11] * 4}, 4e-3),
+        ("to 2", {"to_color": [2] * 4}, {"toColor": [2] * 4}, 1.5e-3),
+        ("to 11", {"to_color": [11] * 4}, {"toColor": [11] * 4}, 4e-3),
         ("scale -1", {"scale": -1}, {"scale": [-1, -1]}, 1e-3),
         ("scale -2", {"scale": -2}, {"scale": [-2, -2]}, 1e-3),
         # Scale 0 is a Scale of 1e-5, the floor chosen so that Scale 0 looks as in the reference renders: the

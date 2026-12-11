@@ -109,10 +109,14 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      transformed copy, the same rule at every edge). A negative Scale counts as its absolute value, as in the
 //      tests/nuke reference renders (version 1 interpolates a Scale of 0 or less linearly through 0: the rays
 //      flip through the light), and a Scale of magnitude below 1e-5 (0 included) as 1e-5, interpolated
-//      geometrically as any other Scale (as in the reference renders), so that the passes render every Scale. A Steps of 0 or less, or an identity transform,
-//      renders the source times the mean of the colors of the intermediate images (From Color alone without a
-//      pass): it is an identity only if the colors are 1 (version 1 passes the source through). Box averages the
-//      footprint in every pass (the bilinear interpolation where a pass does not scale down). Everything else
+//      geometrically as any other Scale (as in the reference renders), so that the passes render every Scale.
+//      A Steps of 0 or less, or an identity transform, renders the source times the mean of the colors of the
+//      intermediate images (with Max, the largest; From Color alone without a pass): it is an identity only if
+//      the colors are 1 (version 1 passes the source through). Box averages the footprint in every pass, weighted
+//      by a tent (Bilinear's taps widened by the footprint, the bilinear interpolation where a pass does not scale
+//      down). Each pass evaluates
+//      the filter's kernel at the exact width and tap distance (not the 1/64-pixel table of SupportExt's Rows,
+//      fitted to the tests/nuke reference, with its rounded widths and its Mitchell of B = C = 0.33). Everything else
 //      listed for 1.1 is in 2.0 too.
 //      Version 1 (1.1) is kept, obsolete, for old projects.
 // #539, in every version (no bump): on a host that folds the edge handling of transforms (Natron#2518), the Black
@@ -1365,10 +1369,10 @@ godRaysTransformRect(const Matrix3x3& H,
     return true;
 }
 
-// The filter whose table godRaysSample reads for filter: Bilinear for Box (its footprint average), filter itself
-// otherwise
+// The kernel filter whose taps godRaysSample takes for filter: Bilinear for Box (its footprint average), filter
+// itself otherwise
 constexpr FilterEnum
-godRaysTableFilter(FilterEnum filter)
+godRaysTapsFilter(FilterEnum filter)
 {
     return (filter == eFilterBox) ? eFilterBilinear : filter;
 }
@@ -1454,7 +1458,7 @@ godRaysPlanRegions(FilterEnum filter,
             const Matrix3x3& H = plan->inv[i];
             const double w = (std::max)( (std::max)( std::abs( H(0,0) ), std::abs( H(0,1) ) ),
                                          (std::max)( std::abs( H(1,0) ), std::abs( H(1,1) ) ) );
-            const double reach = ofxsFilterRowsReach( godRaysTableFilter(filter), ofxsFilterPrefilterClampWidth(w) );
+            const double reach = ofxsFilterRadius( godRaysTapsFilter(filter) ) * ofxsFilterPrefilterClampWidth(w);
             const int margin = (int)std::ceil(2. * reach) + 2;
             OfxRectI read;
             // (a corner of the region at infinity or beyond the int range: the pass samples nothing)
@@ -1468,17 +1472,22 @@ godRaysPlanRegions(FilterEnum filter,
 }
 
 // The value of the intermediate image I at (fx, fy) (pixel coordinates, the centre of pixel (0,0) is at (0.5,0.5)),
-// sampled as ofxsFilterInterpolate2DRows samples an image: along the row of the output (J is the derivative of the
-// sample position over the output position), the filter of the Filter parameter widened where the pass scales
-// down, read from the 1/64-pixel table (ofxsFilterRowsTaps). The rectangle box is where I is defined (I.r is the
+// sampled along the row of the output, as ofxsFilterInterpolate2DRows samples an image (J is the derivative of the
+// sample position over the output position): the filter of the Filter parameter widened where the pass scales
+// down, its kernel evaluated at the exact width and tap distance (ofxsFilterPrefilterTaps; the tests/nuke
+// reference reads a table of 1/64 pixel, which ofxsFilterRowsTaps copies, with its rounded widths and its Mitchell
+// of B = C = 0.33: not used here). The rectangle box is where I is defined (I.r is the
 // part of it that was computed, which holds every tap): beyond it, the taps are its edge pixels (edge) or black.
-// Impulse takes the nearest pixel along the row, then on the line. Box averages the footprint, in every pass, with
-// Bilinear's taps widened by the widths (at least 1: where the pass doesn't scale down, the mean over one pixel is
+// Impulse takes the nearest pixel along the row, then on the line. Box averages the footprint, in every pass,
+// weighted by a tent: Bilinear's taps widened by the widths (at least 1: where the pass doesn't scale down, that is
 // the bilinear interpolation; ofxsFilterInterpolate2DRows supersamples Box, which it can't do on these images). With
 // clamp, the result is clamped to the range of the pixels read.
+// The largest radius of the kernels of godRaysSample: those of eFilterSetCubic (Cubic, Keys, Simon, Rifman,
+// Mitchell, Parzen and Notch, radius 2; Bilinear for Box, 1)
+constexpr int kGodRaysMaxRadius = ofxsFilterRadius(eFilterMitchell);
 // godRaysSample: beyond this many pixels from the box, every tap of a sample is beyond it (the widest reach of a
-// table, kOfxsFilterRowsTableRadius times the widest width, with room)
-constexpr double kGodRaysFar = 4. * kOfxsFilterRowsTableRadius * kOfxsFilterPrefilterMaxWidth;
+// kernel, kGodRaysMaxRadius times the widest width, with room)
+constexpr double kGodRaysFar = 4. * kGodRaysMaxRadius * kOfxsFilterPrefilterMaxWidth;
 
 template <int nComponents, FilterEnum filter, bool clamp>
 void
@@ -1543,10 +1552,10 @@ godRaysSample(const GodRaysBuffer<nComponents>& I,
     }
     // the taps, as indices from the start of I.r: clamped to it without black (where they are beyond the box, the
     // nearest pixel of I.r is the edge pixel of the box), and black beyond the box (passed as the RoD)
-    constexpr FilterEnum tableFilter = godRaysTableFilter(filter);
-    OfxsFilterRowsTaps<tableFilter> ta;
-    OfxsFilterRowsTaps<tableFilter> tc;
-    if ( !ofxsFilterRowsTaps<tableFilter>(fa, wa, !edge, ai1, ai2, a1, a2, &ta) ) {
+    constexpr FilterEnum tapsFilter = godRaysTapsFilter(filter);
+    OfxsFilterPrefilterTaps ta;
+    OfxsFilterPrefilterTaps tc;
+    if ( !ofxsFilterPrefilterTaps<tapsFilter>(fa, wa, !edge, ai1, ai2, a1, a2, &ta) ) {
         return;
     }
     double vmin[nComponents];
@@ -1561,7 +1570,7 @@ godRaysSample(const GodRaysBuffer<nComponents>& I,
         if (ta.k[i] == 0.) {
             continue;
         }
-        if ( !ofxsFilterRowsTaps<tableFilter>(nearBox(fc + slope * (ta.first + i + 0.5 - fa), c1, c2), wc, !edge, ci1, ci2, c1, c2, &tc) ) {
+        if ( !ofxsFilterPrefilterTaps<tapsFilter>(nearBox(fc + slope * (ta.first + i + 0.5 - fa), c1, c2), wc, !edge, ci1, ci2, c1, c2, &tc) ) {
             continue;
         }
         for (int j = 0; j < tc.n; ++j) {
@@ -1687,7 +1696,8 @@ GodRaysPlugin::getRecursiveSteps(double time) const
 // previous one and of the transformed one, and, with Black Outside, each image is black outside
 // its box (without, its edge pixels repeat everywhere). Each image is computed only over the region that the next
 // pass reads for the render window (godRaysPlanRegions), whose source region getRegionsOfInterest() asks for. This
-// matches the tests/nuke reference renders of ramps to about 1e-5, away from the edges that the rays leave.
+// matches the tests/nuke reference renders of ramps to about 1e-3 (the reference reads its filters from a table of
+// 1/64 pixel, godRaysSample evaluates them exactly), away from the edges that the rays leave.
 template <class PIX, int nComponents, int maxValue, FilterEnum filter, bool clamp>
 void
 GodRaysPlugin::renderRecursive(const RenderArguments &args)
