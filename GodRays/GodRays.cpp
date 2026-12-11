@@ -126,7 +126,7 @@ constexpr unsigned int kPluginVersionBlackOutside = 2;
 
 #define kParamToColor "toColor"
 #define kParamToColorLabel "To Color"
-#define kParamToColorHint "Color by which the final image is multiplied."
+#define kParamToColorHint "The color that the rays go towards: the colors of the intermediate images go from From Color towards To Color, the last image being at the amount (N-1)/N of the way, with N = 2^steps intermediate images, so it never quite reaches To Color."
 
 #define kParamGamma "gamma"
 #define kParamGammaLabel "Gamma"
