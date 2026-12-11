@@ -45,6 +45,9 @@ CIMG_SHA256=e260a53cb85ff2dfd811e26665b48c939b0e52f21f03ef03dd9e5c16f076a7c3
 # (CImg.h.version records them).
 # - cimg-omp-rand.sh: the random numbers of rand(), noise() and the math parser in OpenMP loops
 #   do not depend on thread scheduling (NatronGitHub/openfx-gmic#44, local fix)
+# - cimg-equalize-bins.sh: equalize() looks each value up in the histogram bin it was counted in
+#   (it read one bin lower), and leaves the values outside [vmin, vmax] and NaN unchanged
+#   (GreycLab/CImg#516, NatronGitHub/openfx-gmic#365)
 # CImg 4.1.1 has the fix of cimg-run-realloc.sh (_fill() no longer reads the image freed when run()
 # re-allocates G'MIC's image list, GreycLab/CImg#514; removed in openfx-gmic#355), and CImg 4.1.0
 # the fixes of the other scripts that 4.0.8 needed (removed in openfx-gmic#329):
@@ -58,8 +61,8 @@ CIMG_SHA256=e260a53cb85ff2dfd811e26665b48c939b0e52f21f03ef03dd9e5c16f076a7c3
 # assignment. A patch list (CIMG_PATCHES, POCKETFFT_PATCHES) may be empty ("CIMG_PATCHES=", e.g.
 # after a bump that makes all its patches unnecessary), as in openfx-gmic, but its line must be
 # there.
-CIMG_PATCHES_FROM=c3ad10605c9679dff495057e8f789c480d750aa2
-CIMG_PATCHES=patches/cimg-omp-rand.sh
+CIMG_PATCHES_FROM=334e5d679df8500f9c65b942348d98006d7b06f7
+CIMG_PATCHES=patches/cimg-omp-rand.sh patches/cimg-equalize-bins.sh
 
 # pocketfft (FFT=pocketfft), C++ header-only version, at a pinned commit of its 'cpp' branch: the
 # same commit and checksum as openfx-gmic's gmic_sources.txt (or its Makefile, before

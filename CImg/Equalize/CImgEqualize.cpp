@@ -65,6 +65,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      (off by default), divides and re-multiplies by 1 - alpha
 // in the current minor versions: the host may not render parts of a frame in parallel (the result depends
 //      on the whole image)
+// in the current minor versions: each value is equalized with the histogram level it was counted in (CImg's
+//      equalize() read the level below, #586), and values outside [Min, Max] (Clamp to Range unchecked) and NaN
+//      are left unchanged
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -102,8 +105,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamClampToRangeLabel "Clamp to Range"
 #define kParamClampToRangeHint \
     "Values outside [Min, Max] count as Min or Max in the histogram and are equalized as such. " \
-    "Unchecked, they are not counted, and are left unchanged, except those less than one level " \
-    "((Max - Min) / (NbLevels - 1)) away from the range, which are equalized as Min or Max."
+    "Unchecked, they are not counted, and are left unchanged."
 #define kParamClampToRangeDefault true
 
 

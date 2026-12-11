@@ -230,9 +230,9 @@ public:
         }
     }
 
-    // CImg's equalize over [vmin, vmax] of the values (Mode Input Range). A uniform image is left unchanged, as before
-    // (equalize() would compute 0 / 0 and convert it to int there), and so is any image if nbLevels < 1 (a value
-    // saved before NbLevels had a range: 0 left the image unchanged).
+    // CImg's equalize over [vmin, vmax] of the values (Mode Input Range). A uniform image is left unchanged (equalize()
+    // would map every value to vmin: the same), and so is any image if nbLevels < 1 (a value saved before NbLevels
+    // had a range: 0 left the image unchanged).
     static void equalizeInputRange(int nbLevels,
                                    cimg_library::CImg<cimgpix_t>& values)
     {
