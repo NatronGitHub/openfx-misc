@@ -3520,9 +3520,9 @@ for _steps in (1, 2, 3, 5):
         clips={"Source": "ramp", "Mask": "white"}))
 
 # GodRays colors (the reference's, measured with a one-pixel dot along a ray): a geometric decrease from From
-# Color to To Color, each at least 0.001^(1/Gamma); with Gamma 0, every color is 1. The first case has the
-# GodRays values of a production project. These are GodRays 2 renders (its colors and its renderer in Steps passes);
-# GodRays 1 renders as before, with its 2.5.0 colors.
+# Color to To Color, each at least 0.001^(1/Gamma), or 0 for a Gamma of 0 (where the reference's colors are all 1:
+# DOCUMENTED). The first case has the GodRays values of a production project. These are GodRays 2 renders (its
+# colors and its renderer in Steps passes); GodRays 1 renders as before, with its 2.5.0 colors.
 _GODRAYS_COLORS = [
     ("scale 4, steps 5, from 3, to 0 0 0 1, gamma 2.07",
      {"scale": 4, "steps": 5}, [3, 3, 3, 3], [0, 0, 0, 1], [2.0687805] * 4),
@@ -5171,6 +5171,17 @@ KNOWN = {
         # the light, a feature kept from 1.0 (maintainer decision); the
         # reference renders take its absolute value
         "GodRays scale -1",
+        # With Gamma 0, the reference's GodRays draws every intermediate
+        # image in the colour 1, ignoring From Color and To Color (#583,
+        # where GodRays 2 first copied it). We use the limit as Gamma
+        # tends to 0: the colours go geometrically from From Color to To
+        # Color with a floor of 0, as a negative Gamma also gives (GodRays
+        # 1.1's Gamma 0 is a geometric ramp too, over its own steps). This
+        # is a defect of the reference: the colour params stop working at
+        # the single value 0, while Gamma 0.01 renders the geometric ramp.
+        # Measured: 0.57 at most (x = 31, y = 0, red: the reference 2.465,
+        # ours 3.037). Evidence: this case passed when GodRays copied it.
+        "GodRays scale 2, steps 3, from 2, to 0.5, gamma 0",
         # Premult supports only RGBA: the host converts an RGB input to RGBA
         # (ofxClipPreferences.rst), with an alpha of 1 in hostDemo and Natron,
         # so Premult passes it through (issue #474); the reference gives black

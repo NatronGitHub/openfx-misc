@@ -98,8 +98,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      Gamma and Steps are unbounded: a Steps of 0 or less is an identity, and a Steps above 20 renders as 20 (from
 //      21 to 30, it allocated up to 77 GB of transforms, or failed)
 // 2.0: Black Outside is on by default (the area outside the source is black, it repeated the edge pixels); the
-//      colors decrease geometrically from From Color to To Color, each at least 0.001^(1/Gamma), and they are
-//      all 1 with Gamma 0 (godRaysColor; version 1 takes a power mean of From and To Color in the gamma space);
+//      colors decrease geometrically from From Color to To Color, each at least 0.001^(1/Gamma), or 0 for a
+//      Gamma of 0 or less (godRaysColor; version 1 takes a power mean of From and To Color in the gamma space);
 //      the rays are rendered in Steps passes (renderRecursive), which matches the tests/nuke reference renders
 //      away from the edges that the rays leave (with Black Outside, each pass is black beyond the box of its
 //      transformed copy, the same rule at every edge). A Scale of 0 or less is interpolated linearly through 0,
@@ -131,7 +131,7 @@ constexpr unsigned int kPluginVersionBlackOutside = 2;
 #define kParamGamma "gamma"
 #define kParamGammaLabel "Gamma"
 #define kParamGammaHintV1 "Gamma space in which the colors are interpolated. Higher values yield brighter intermediate images."
-#define kParamGammaHint "The colors decrease geometrically from From Color to To Color, each at least 0.001^(1/Gamma): higher values keep the far end of the rays brighter where To Color is darker. With 0, every color is 1."
+#define kParamGammaHint "The colors decrease geometrically from From Color to To Color, each at least 0.001^(1/Gamma): higher values keep the far end of the rays brighter where To Color is darker. With 0 or less, the floor is 0."
 
 #define USE_STEPS
 
@@ -164,7 +164,8 @@ constexpr int kGodRaysMaxStepsV1 = 20;
 // t < 1, for one component (this matches the tests/nuke reference renders of a one-pixel dot along a ray): the
 // colors decrease geometrically from From Color to To Color, which the last transform doesn't reach, in the
 // space of each component raised to the power Gamma, where each color is at least 0.001. So Gamma only sets the
-// floor of the colors, 0.001^(1/Gamma) (1e-3 for Gamma 1, 0.0316 for Gamma 2), and with Gamma 0 every color is 1.
+// floor of the colors, 0.001^(1/Gamma) (1e-3 for Gamma 1, 0.0316 for Gamma 2), and 0 for a Gamma of 0 or less (the
+// limit as Gamma tends to 0).
 inline double
 godRaysColor(double fromColor,
              double toColor,
@@ -176,9 +177,6 @@ godRaysColor(double fromColor,
     // (written so that a NaN color gives the floor)
     const double col1 = (fromColor > floorColor) ? fromColor : floorColor;
     const double col2 = (toColor > floorColor) ? toColor : floorColor;
-    if (g == 0.) {
-        return 1.;
-    }
     if ( (col1 == col2) || (t == 0.) ) {
         return col1;
     }

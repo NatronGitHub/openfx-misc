@@ -2424,10 +2424,15 @@ tests=(
     "Retime v1 default After Original|net.sf.openfx.Retime|general|float|identity+tol=0.1+mean=30,0,0,1||-m 1 --frames 30"
     # GodRays with gamma 0 computed pow(x, 1/0) of x = 1 up to rounding: the colors were 1 (or
     # infinite). Version 1 interpolates them geometrically from fromColor to toColor (its Gamma is a power
-    # mean of the two colors, the geometric mean at 0); in version 2, every color is 1, whatever fromColor
-    # and toColor, as in the tests/nuke reference (the rays of the checker average to its mean)
+    # mean of the two colors, the geometric mean at 0); version 2 takes the limit as Gamma tends to 0, a
+    # geometric decrease from fromColor to toColor with a floor of 0, as a negative Gamma does (the tests/nuke
+    # reference draws every color 1 there, a defect not copied)
     "GodRays v1 gamma 0|net.sf.openfx.GodRays|filter|float|mean=0.209,0.264,0.310,0.351||-m 1 -i Source=checker:16 scale=0.7,0.7 fromColor=1,1,1,1 toColor=0.2,0.3,0.4,0.5 gamma=0,0,0,0"
-    "GodRays gamma 0|net.sf.openfx.GodRays|filter|float|mean=0.5,0.5,0.5,0.5||-i Source=checker:16 scale=0.7,0.7 fromColor=1,1,1,1 toColor=0.2,0.3,0.4,0.5 gamma=0,0,0,0 black_outside=0"
+    # version 2, Gamma 0: the floor is 0, so an alpha To Color of 0.01, below Gamma 2's floor of 0.0316, is
+    # reached geometrically (Gamma 2 would floor it); red to blue, above every floor, are the colors of Gamma 2
+    # ("GodRays scale -1 colors": 0.2548, 0.2962, 0.3321)
+    "GodRays gamma 0|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.2548,0.2962,0.3321,0.1154||-i Source=checker:16 scale=0.7,0.7 fromColor=1,1,1,1 toColor=0.2,0.3,0.4,0.01 gamma=0,0,0,0 black_outside=0"
+    "GodRays gamma 2 floor|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.2548,0.2962,0.3321,0.1479||-i Source=checker:16 scale=0.7,0.7 fromColor=1,1,1,1 toColor=0.2,0.3,0.4,0.01 gamma=2,2,2,2 black_outside=0"
     # version 1 keeps the colors of Natron 2.5 with a Gamma other than 1 (the power mean of fromColor and
     # toColor): the same render as before
     "GodRays v1 gamma 2|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.3005,0.3282,0.3538,0.3786||-m 1 -i Source=checker:16 scale=0.7,0.7 fromColor=1,1,1,1 toColor=0.2,0.3,0.4,0.5 gamma=2,2,2,2"
