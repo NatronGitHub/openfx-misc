@@ -25,7 +25,12 @@ The cases:
   - the curves of ColorLookup, HueCorrect and HueKeyer (#317);
   - CopyOFX with layers: a channel of another layer of A into the alpha, Layer
     Copy Layer, a channel of A into another layer of B, Inject into mask.a, and
-    the mask channel picked by Natron's channel selector of the Mask input.
+    the mask channel picked by Natron's channel selector of the Mask input;
+  - VectorBlur next to a Source offset inside the format (a Crop, with
+    pixels of the format left of it and below it), which hostDemo cannot
+    give (its view-size inputs start at 0, 0, and its file inputs are their
+    own format): the still black pixels of the format left of the Source and
+    below it, and the cut of the segments at the format's edges.
 
 The pixel values are read with ImageStatistics (Analyze Frame), so no writer
 plug-in and no OpenColorIO configuration are needed.
