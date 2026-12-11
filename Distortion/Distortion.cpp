@@ -173,12 +173,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              takes the area mean (a summed-area table), with edge repeat when Black Outside is off. Version
 //              2.1 (obsolete) keeps the version-2 behaviour, so old projects render as before without an
 //              upstream transform.
-//              (#352, in version 3.0, not released yet) as the tests/nuke reference: the UV derivatives
+//              (#352, in version 3.0, not released yet) the UV derivatives
 //              are forward differences, on every row and column (0 on the last column and row; not the
 //              reference's du/dY of 0 on the first row), and the separable blur's kernel width along x is
 //              the length of (|dx/dX| + blur, dx/dY), at least 1 pixel (it was
-//              max(1, |dx/dX| + |dx/dY|) + blur), likewise along y; the kernel scale (1/width) is rounded to
-//              a multiple of 1/64, for widths up to 64/3 pixels.
+//              max(1, |dx/dX| + |dx/dY|) + blur), likewise along y, and the kernel is evaluated at that exact
+//              width (the reference rounds its scale, 1/width, to a multiple of 1/64 for widths up to 64/3
+//              pixels, so its blur width jumps by up to a third: not copied).
 //              (#302, in version 3.0, not released yet) without a blur, where the UV map minifies (its
 //              footprint is wider than one pixel), the filter's kernel is stretched over the footprint (the
 //              separable kernel above with no blur; Box: the area mean), instead of supersampling, which
@@ -186,15 +187,12 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              (#475, in versions 3.0 and 5.0 and the obsolete 2.1 and 4.1, not released yet) a Filter value
 //              outside the filter list (a corrupt project, a buggy host) fails the render with the error
 //              "Unknown filter" (it left the output unwritten, supportext#306)
-//              (#467, in version 3.0, not released yet) without a blur, where the map magnifies, the filters
-//              other than Impulse interpolate at the nearest 1/64 pixel at the render scale (a tie to the even
-//              multiple), and where it minifies, their kernel is stretched over the footprint with the Blur
-//              Channel's quantized argument (it was the exact position and kernel); Box stays the mean over
-//              the footprint (the tests/nuke reference renders Box as Cubic without a blur: not copied);
-//              Impulse, with or without a blur, takes the pixel that contains the position plus 0.01 pixel,
-//              a tie-break for float UV maps aimed at pixel edges. This matches the tests/nuke reference
-//              renders (the old renders differed by up to 0.0014 on ramps, about 0.03 where the map
-//              minified, and took the other pixel near edges), up to positions that fall on a tie.
+//              (#467, in version 3.0, not released yet) Impulse, with or without a blur, takes the pixel that
+//              contains the position plus 0.01 pixel, a tie-break for float UV maps aimed at pixel edges (it
+//              took the other pixel near edges), as the tests/nuke reference renders. Box stays the mean over
+//              the footprint (the reference renders Box as Cubic without a blur), and the sample positions and
+//              the kernel arguments stay exact (the reference rounds them to 1/64 steps, up to about 0.0014 on
+//              ramps), as is the kernel width: neither is copied.
 //              (#271, in version 3.0 and the obsolete 2.1, not released yet) Unpremult UV is labelled
 //              Premultiplied and comes after the mask params, as the reference's premultiplied knob; the
 //              shared (Un)premult checkbox, which did nothing, is secret. Rendered pixels are unchanged.
@@ -253,9 +251,8 @@ constexpr int kPluginVersionUVSquarePixels = 3;
 //              parameters of the Nuke model (anamorphic lens), with defaults that keep the output.
 //              Undistort is transparent black where the model has no inverse. Where the model (or an
 //              upstream transform) minifies, the source footprint of the output pixel comes from the
-//              model, and the filter's kernel is stretched over it (a separable kernel, evaluated exactly,
-//              where IDistort and STMap 3 without a blur quantize its argument; Box: the mean over the
-//              footprint; Impulse: still a point sample).
+//              model, and the filter's kernel is stretched over it (a separable kernel, as in IDistort and
+//              STMap 3 without a blur; Box: the mean over the footprint; Impulse: still a point sample).
 //              (#271, in versions 5.0 and the obsolete 2.1, 3.1 and 4.1, not released yet) the (Un)premult
 //              checkbox, which did nothing, is secret (no minor bump: rendered pixels are unchanged).
 //              Squeeze, Twist and Scale range over 0.1..10, -180..180 and 0.1..100, as in the tests/nuke
@@ -1070,37 +1067,18 @@ private:
 // the most taps along each axis of the separable blur: beyond that, the kernel is sampled every
 // stride pixels (a coarser, much cheaper, approximation for blurs of more than about 30 pixels)
 constexpr int kSeparableBlurMaxTaps = 64;
-// the separable blur's kernel scale (1/width) is rounded to a multiple of 1/kSeparableBlurScaleSteps
-constexpr double kSeparableBlurScaleSteps = 64.;
+// a separable kernel at most this much wider than one pixel is one pixel wide: the map magnifies there. It absorbs
+// the float rounding of an identity map's derivatives (a width of 1.0000001), and is 64/63.5 - 1, so that the
+// decision is that of the earlier rounding of the kernel scale to m/64
+constexpr double kMagnifiedWidthTolerance = 1. / 127.;
 // sample positions beyond this many pixels from the origin are outside any image (and the int conversions
-// below must not overflow); also the range of roundToSubpixel()
+// below must not overflow)
 constexpr double kSeparableBlurMaxPosition = 1e9;
-// IDistort and STMap 3 without a blur: the kernel filters sample on a grid of 1/kSubpixelSteps pixel (at the
-// render scale), the same steps as the separable blur's kernel scale
-constexpr double kSubpixelSteps = kSeparableBlurScaleSteps;
 // IDistort and STMap 3: Impulse takes the pixel that contains the sample position plus this many pixels,
 // along x and y: a tie-break for float UV maps. A map aimed at pixel edges (u = x / w) can give u * w = x - 3e-5
 // at w = 1000 after the float rounding, and floor() would take the pixel before the edge; the offset moves the
 // sample by at most 0.01 pixel, which no render shows
 constexpr double kNearestPixelOffset = 0.01;
-
-// IDistort and STMap 3 without a blur: a sample position (in pixels at the render scale) rounded to the
-// nearest 1/kSubpixelSteps pixel, a tie to the even multiple, which matches the tests/nuke reference renders
-// (#467). Far outside (or NaN): unchanged.
-static double
-roundToSubpixel(double v)
-{
-    if ( !(std::abs(v) < kSeparableBlurMaxPosition) ) {
-        return v;
-    }
-    const double t = v * kSubpixelSteps; // exact (a power of 2)
-    double r = std::floor(t + 0.5); // exact: |t| < 2^52
-    if ( (r - t == 0.5) && (std::fmod(r, 2.) != 0.) ) {
-        r -= 1.; // a tie: to the even multiple
-    }
-
-    return r / kSubpixelSteps;
-}
 
 // the radius of a filter's kernel, at scale 1
 static double
@@ -1729,12 +1707,11 @@ separableKernelWidth(double own,
     return (std::min)( (std::max)( 1., std::hypot(own, shear) ), maxWidth );
 }
 
-// true if the separable kernel of width w >= 1 (in pixels) is one pixel wide once its scale is rounded
-// (separableWeights: 1/w rounded to m/64, so for w <= 64/63.5)
+// true if the separable kernel of width w >= 1 (in pixels) counts as one pixel wide (kMagnifiedWidthTolerance)
 static bool
 separableWidthIsOnePixel(double w)
 {
-    return std::round(kSeparableBlurScaleSteps / w) >= kSeparableBlurScaleSteps;
+    return w <= 1. + kMagnifiedWidthTolerance;
 }
 
 // The kernel widths of the separable blur, in source pixels, for the footprint J and the blur (bx, by) in
@@ -1773,40 +1750,16 @@ separableBlurWidths(const Jacobian &J,
 }
 
 // the weights for a sample at c (pixel i covers [i, i+1), its center is i + 0.5) and a kernel width
-// w >= 1 (in pixels), normalized; the kernel is evaluated at (i + 0.5 - c) / w, or near it (quantize)
+// w >= 1 (in pixels), normalized; the kernel is evaluated at (i + 0.5 - c) / w
 static void
 separableWeights(FilterEnum filter,
                  double c,
                  double w,
-                 bool quantize,
                  SeparableWeights *sw)
 {
-    // the kernel's scale, 1/w, is rounded to m/64, m a whole number (as the tests/nuke reference, checked up
-    // to widths of 21.3 pixels, 64/3); wider kernels are not rounded (the reference's are not a rounded
-    // scale)
-    const bool rounded = ( w <= kSeparableBlurScaleSteps / 3. );
-    double m = 0.;
-    if (rounded) {
-        m = std::round(kSeparableBlurScaleSteps / w);
-        w = kSeparableBlurScaleSteps / m;
-    }
-    // quantize (the Blur Channel, with a rounded scale): the kernel is evaluated in 1/64 steps of its unit
-    // width (the kernel's argument at scale 1), the nearest to (i + 0.5 - c) / w = (i + 0.5 - c) * m / 64 (ties
-    // towards -infinity), with c * m first rounded to a multiple of 1/64, as the tests/nuke reference (checked
-    // with Cubic, radius 1, and Keys, radius 2); cm is c * m * 64, rounded (a whole number, exact in a double
-    // for |c| < kSeparableBlurMaxPosition)
-    quantize = quantize && rounded;
-    const double cm = quantize ? std::floor(c * m * kSeparableBlurScaleSteps + 0.5) : 0.;
-    auto argument = [&](int i) {
-        if (!quantize) {
-            return (i + 0.5 - c) / w;
-        }
-        // the argument in 1/64 steps is ((i + 0.5) * m * 64 - cm) / 64, rounded with ties towards -infinity:
-        // the smallest whole number >= (that - 1/2), computed from whole numbers only
-        const double n = (2. * i + 1.) * m * (kSeparableBlurScaleSteps / 2.) - cm - kSeparableBlurScaleSteps / 2.;
-
-        return std::ceil(n / kSeparableBlurScaleSteps) / kSeparableBlurScaleSteps;
-    };
+    // the kernel is evaluated at the exact width and argument (the tests/nuke reference rounds its scale, 1/w, to
+    // m/64 for widths up to 64/3, and the argument to 1/64 steps of the kernel's unit width: precision limits
+    // that are not copied)
     // the kernel's support, in pixels: the pixel centers strictly inside it have a non-zero weight
     const double radius = filterKernelRadius(filter) * w;
     const int i0 = static_cast<int>( std::floor(c - 0.5 - radius) ) + 1;
@@ -1818,7 +1771,7 @@ separableWeights(FilterEnum filter,
     sw->weights.clear();
     double sum = 0.;
     for (int i = sw->first; i <= i1; i += sw->stride) {
-        const double k = filterKernel( filter, argument(i) );
+        const double k = filterKernel( filter, (i + 0.5 - c) / w );
         sw->weights.push_back(k);
         sum += k;
     }
@@ -1854,7 +1807,6 @@ separableBlurSample(const Image *srcImg,
                     double sy,
                     double wx,
                     double wy,
-                    bool quantize,
                     SeparableWeights &wxs,
                     SeparableWeights &wys,
                     float *tmpPix)
@@ -1869,8 +1821,8 @@ separableBlurSample(const Image *srcImg,
     if ( (b.x2 <= b.x1) || (b.y2 <= b.y1) ) {
         return;
     }
-    separableWeights(filter, sx, wx, quantize, &wxs);
-    separableWeights(filter, sy, wy, quantize, &wys);
+    separableWeights(filter, sx, wx, &wxs);
+    separableWeights(filter, sy, wy, &wys);
     // a stride (a kernel wider than kSeparableBlurMaxTaps pixels) always reads cells, from the table
     const bool cells = (wxs.stride > 1) || (wys.stride > 1);
     const SummedAreaTable *sat = cells ? &lazySat.get() : nullptr;
@@ -2332,17 +2284,13 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
             }
             const bool stretched = (modelFootprint || uvFootprint) && !separableBlur && ( (wx > 1.) || (wy > 1.) ) && _srcImg;
             // IDistort and STMap 3 without a blur, with a kernel filter or Box (#467): the map magnifies when the
-            // kernel widths are one pixel once rounded as the separable kernel rounds them (a footprint up to
-            // 64/63.5 pixels wide, e.g. 1.0000001 from the float rounding of an identity map). Where it
-            // magnifies, the filter interpolates at the nearest 1/64 pixel; where it minifies, the filter's
-            // kernel is stretched over the footprint with a quantized argument, as the Blur Channel's. Box
-            // takes the mean over the footprint in both cases, as with a blur.
+            // kernel widths are at most one pixel, within kMagnifiedWidthTolerance (a footprint up to 1 + 1/127
+            // pixels wide, e.g. 1.0000001 from the float rounding of an identity map). Where it
+            // magnifies, the filter interpolates at the sample position; where it minifies, the filter's
+            // kernel is stretched over the footprint, as the Blur Channel's. Box takes the mean over the
+            // footprint in both cases, as with a blur.
             const bool uvMagnified = uvFootprint && separableWidthIsOnePixel(wx) && separableWidthIsOnePixel(wy);
-            const bool uvMinified = uvFootprint && !uvMagnified && (filter != eFilterBox);
-            if (uvMagnified) {
-                sx = roundToSubpixel(sx);
-                sy = roundToSubpixel(sy);
-            } else if ( v3 && uvPlugin && (filter == eFilterImpulse) ) {
+            if ( v3 && uvPlugin && (filter == eFilterImpulse) ) {
                 // Impulse takes the pixel that contains the position plus kNearestPixelOffset, a tie-break
                 // for float UV maps aimed at pixel edges (as the tests/nuke reference renders, #467): a sample
                 // less than 0.01 pixel before a pixel edge takes the next pixel
@@ -2377,22 +2325,14 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
                     // for a footprint of at most one pixel, boxBlurSample beyond; ofxsFilterInterpolate2D's Box is
                     // the nearest pixel)
                     ofxsFilterInterpolate2D<PIX, nComponents, filter, clamp>(sx, sy, _srcImg, _blackOutside, tmpPix);
-                } else if (uvMinified) {
-                    // the separable kernel with a quantized argument. With a clamping filter, it clamps to the
-                    // range of all its taps.
-                    separableBlurSample<PIX, nComponents, clamp>(_srcImg, _sat, _blackOutside, filter, sx, sy,
-                                                                 wx, wy, true, blurWeightsX, blurWeightsY, tmpPix);
                 } else if ( boxBlur || (stretched && (filter == eFilterBox)) ) {
                     boxBlurSample<PIX, nComponents>(_sat, _blackOutside, sx, sy, boxBlur ? J : F, tmpPix);
                 } else if (separableBlur || stretched) {
                     // with a clamping filter, the separable kernel clamps to the range of all its taps (the
                     // ordinary interpolation: of its neighbours), so the output may change slightly where
                     // the footprint becomes wider than one pixel
-                    // (the Blur Channel's kernel is quantized, LensDistortion 5's footprint is evaluated
-                    // exactly)
                     separableBlurSample<PIX, nComponents, clamp>(_srcImg, _sat, _blackOutside, filter, sx, sy,
-                                                                 wx, wy, separableBlur, blurWeightsX, blurWeightsY,
-                                                                 tmpPix);
+                                                                 wx, wy, blurWeightsX, blurWeightsY, tmpPix);
                 } else {
                     ofxsFilterInterpolate2DSuper<PIX, nComponents, filter, clamp>(sx, sy, J.xx, J.xy, J.yx, J.yy, _srcImg, _blackOutside, tmpPix);
                 }
