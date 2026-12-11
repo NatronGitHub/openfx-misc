@@ -3178,8 +3178,8 @@ CASES += [
          **_stmap_inputs("checker", "stmap_tie"), region=(0, 0, 30, 30),
          tolerance=1e-4),
     # Impulse takes the pixel that contains the position plus 0.01 pixel
-    # (#467): a sample less than 0.01 pixel before a pixel edge takes the
-    # next pixel. x is 0.005 pixel before an edge (the next pixel, another
+    # (#467), a tie-break for float UV maps aimed at pixel edges: a sample
+    # less than 0.01 pixel before a pixel edge takes the next pixel. x is 0.005 pixel before an edge (the next pixel, another
     # check every 4 pixels), y 0.005 after one (the same pixel); then the
     # threshold, 0.0098 (the next pixel) and 0.0102 (the same pixel) before
     # an edge

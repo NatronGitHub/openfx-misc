@@ -2347,8 +2347,9 @@ tests=(
     # U = 3 (ramp - 0.0001), so pixel 100 samples x = 301.284 with a footprint of 3 pixels (a kernel scale
     # rounded to 21/64), on checker:2 (V = 0: the bottom row, repeated below)
     "STMap minify 3 value|net.sf.openfx.STMap|general|float|tol=1e-5+mean=0.400798,0.400798,0.400798,0.400798||-i Source=checker:2 -i UV=ramp -i Mask=none uvScale=3,0 uvOffset=0.0001,0 black_outside=0 --frames 0 --window 100,10,101,11"
-    # Impulse (filter=0) takes the pixel that contains the position plus 0.01 pixel (#467): V = 0.495 samples
-    # y = 63.995, which takes pixel 64 (white); version 2 takes pixel 63 (black)
+    # Impulse (filter=0) takes the pixel that contains the position plus 0.01 pixel (#467), a tie-break for
+    # float UV maps aimed at pixel edges: V = 0.495 samples y = 63.995, which takes pixel 64 (white); version 2
+    # takes pixel 63 (black)
     "IDistort impulse near an edge|net.sf.openfx.IDistort|general|float|mean=1,1,1,1||-i Source=checker:64 -i UV=solid:0,0.495,0,1 -i Mask=none filter=0 --frames 0 --window 10,63,11,64"
     "IDistort v2 impulse near an edge|net.sf.openfx.IDistort|general|float|mean=0,0,0,0||-m 2 -i Source=checker:64 -i UV=solid:0,0.495,0,1 -i Mask=none filter=0 --frames 0 --window 10,63,11,64"
     # FrameBlend Min/Max where no frame is used (FgM > 0 everywhere): 0 (it was +-infinity)
