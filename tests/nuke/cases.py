@@ -5417,7 +5417,10 @@ def _twin(name, label, **kwargs):
 
 
 # Impulse 0.01 offset: only the columns whose x is 0.005 or 0.0098 pixel
-# before a checker edge differ (x = 3, 7, ... 27); y matches everywhere
+# before a checker edge differ (x = 3, 7, ... 27); y matches everywhere. The
+# twins hold the first 3 columns (90 of the 690 pixels that match): a region
+# can't skip every fourth column; they become a count bound (210 pixels)
+# once tests/nuke has one (#597).
 _twin("STMap shift 0.495,0.505, impulse, checker", "first 3 columns",
       region=(0, 0, 3, 30))
 _twin("STMap shift 0.4902,0.4898, impulse, checker", "first 3 columns",
@@ -5427,8 +5430,14 @@ _twin("IDistort uv = rgb, alpha ramp from 0", "rows below 22",
       region=(0, 0, WIDTH, 22))
 _twin("STMap uv = rgb, blur = blue, alpha ramp from 0", "bound",
       tolerance=1.8e-2)
+# the V flipped case differs only on the last column and the last row (47
+# of their 63 pixels): the others at the case's tolerance
 _twin("STMap uv = rgb, V flipped, blur = blue (1), blur scale 3, checker",
-      "bound", tolerance=0.14)
+      "without the last column and row", region=(0, 0, WIDTH - 1, HEIGHT - 1))
+# IDistort's UV Scale far outside the slider (#581): 87 and 67 of 1024
+# pixels differ, by up to 0.0666 and 0.0615
+_twin("IDistort uv scale -1000", "bound", tolerance=0.07)
+_twin("IDistort uv scale 1100", "bound", tolerance=0.065)
 # Box as the footprint mean
 _twin("STMap shift 0.3,0.7, box, checker", "bound", tolerance=0.16)
 _twin("STMap shift 0.4902,0.4898, box, checker", "bound", tolerance=2.5e-2)
@@ -5699,17 +5708,17 @@ KNOWN = {
         # pixel even where the map minifies (#352, where IDistort and STMap
         # 3 first copied it); on the first row, du/dY is 0 too (dV/dY, dU/dX
         # and dV/dX keep their values there). Version 3 uses central
-        # differences, one-sided
-        # on the first and last columns and rows. This is a defect of the
-        # reference: the footprint is shifted, and the last column and row
-        # alias. Measured, the largest difference: "IDistort uv = rgb, alpha
-        # ramp from 0" 0.015 (x = 7, y = 31, the last row, red: the
+        # differences, one-sided on the first and last columns and rows. This
+        # is a defect of the reference: the footprint is shifted, and the
+        # last column and row alias. Measured, the largest difference:
+        # "IDistort uv = rgb, alpha ramp from 0" 0.015 (x = 7, y = 31, the last row, red: the
         # reference 0.0236, ours 0.0087); "STMap uv = rgb, blur = blue,
         # alpha ramp from 0" 0.0175 (8, 0: -0.793, -0.775); "STMap uv =
         # rgb, V flipped, blur = blue (1), blur scale 3, checker" 0.131
         # (31, 31, the last column and row: 1.095, 0.964). Pixels beyond the
         # tolerance: 15 of 1024 (x = 7 and 8, y >= 22: a region twin), 150
-        # of 768 and 47 of 1024 (bound twins). Evidence: these
+        # of 768 (a bound twin) and 47 of 1024 (all on the last column and
+        # row: a region twin). Evidence: these
         # cases passed (at 2e-3, 4e-3 and 2e-2) with forward differences.
         ("IDistort uv = rgb, alpha ramp from 0", None),
         ("STMap uv = rgb, blur = blue, alpha ramp from 0", None),
