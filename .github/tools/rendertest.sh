@@ -2609,11 +2609,19 @@ tests=(
     # gives 0 to 0.5 there
     "GodRays box scale 0.25 checker|net.sf.openfx.GodRays|filter|float|range=0.24,0.76+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 center=360,288 scale=0.25,0.25 steps=1 filter=1 --frames 0 --window 300,250,340,290"
     "GodRays impulse scale 0.25 checker|net.sf.openfx.GodRays|filter|float|range=0,0.5+mean=0.25,0.25,0.25,0.25||-i Source=checker:1 center=360,288 scale=0.25,0.25 steps=1 filter=0 --frames 0 --window 300,250,340,290"
-    # ... and where a pass does not scale down (Scale 2, Steps 1: the copy is magnified by sqrt(2)): the mean over
-    # one pixel of the footprint, which is the bilinear interpolation, not the nearest pixel (Impulse)
-    "GodRays box scale 2 checker|net.sf.openfx.GodRays|filter|float|tol=1e-5+mean=0.27854,0.27854,0.27854,0.27854||-i Source=checker:1 center=360,288 scale=2,2 steps=1 filter=1 --frames 0 --window 361,289,362,290"
-    "GodRays bilinear scale 2 checker|net.sf.openfx.GodRays|filter|float|tol=1e-5+mean=0.27854,0.27854,0.27854,0.27854||-i Source=checker:1 center=360,288 scale=2,2 steps=1 filter=2 --frames 0 --window 361,289,362,290"
+    # Box weights each pixel by how much of the footprint covers it, at the exact width (not widened to one pixel), so
+    # that it differs from Bilinear and Impulse. Steps 1 averages the source with one copy scaled by sqrt(Scale) about
+    # the center (pixel 337.5, 288 at the PAR 768/720); at the output pixel (361, 289), the source is 0. Magnified
+    # (Scale 2): the copy samples (354.4706, 289.0607) with a footprint of 1/sqrt(2): Box covers pixel 354 on x, and
+    # rows 288 and 289 by 0.2929 and 0.4142, so 0.5 x 0.5858 = 0.292893 (Bilinear: 0.278544; Impulse: pixel (354, 289),
+    # 0.5). Scaled down (Scale 0.5): a footprint of sqrt(2), at (371.4411, 290.1213): Box 0.267767, Bilinear (its tent
+    # widened to sqrt(2)) 0.256702, Impulse 0.5.
+    "GodRays box scale 2 checker|net.sf.openfx.GodRays|filter|float|tol=1e-5+mean=0.292893,0.292893,0.292893,0.292893||-i Source=checker:1 center=360,288 scale=2,2 steps=1 filter=1 --frames 0 --window 361,289,362,290"
+    "GodRays bilinear scale 2 checker|net.sf.openfx.GodRays|filter|float|tol=1e-5+mean=0.278544,0.278544,0.278544,0.278544||-i Source=checker:1 center=360,288 scale=2,2 steps=1 filter=2 --frames 0 --window 361,289,362,290"
     "GodRays impulse scale 2 checker|net.sf.openfx.GodRays|filter|float|tol=1e-5+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 center=360,288 scale=2,2 steps=1 filter=0 --frames 0 --window 361,289,362,290"
+    "GodRays box scale 0.5 checker|net.sf.openfx.GodRays|filter|float|tol=1e-5+mean=0.267767,0.267767,0.267767,0.267767||-i Source=checker:1 center=360,288 scale=0.5,0.5 steps=1 filter=1 --frames 0 --window 361,289,362,290"
+    "GodRays bilinear scale 0.5 checker|net.sf.openfx.GodRays|filter|float|tol=1e-5+mean=0.256702,0.256702,0.256702,0.256702||-i Source=checker:1 center=360,288 scale=0.5,0.5 steps=1 filter=2 --frames 0 --window 361,289,362,290"
+    "GodRays impulse scale 0.5 checker|net.sf.openfx.GodRays|filter|float|tol=1e-5+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 center=360,288 scale=0.5,0.5 steps=1 filter=0 --frames 0 --window 361,289,362,290"
     # GodRays 1 with a negative Scale flips the rays through the light (the scale goes linearly from 1 through 0
     # to -1): not an identity (its absolute value, 1, would be)
     "GodRays v1 scale -1 flips|net.sf.openfx.GodRays|filter|float|notidentity+nonconst+mean=0.1142,0.1142,0.1142,0.1142||-m 1 -i Source=ramp center=200,150 scale=-1,-1 black_outside=1 --frames 0"

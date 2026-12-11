@@ -112,12 +112,12 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      geometrically as any other Scale (as in the reference renders), so that the passes render every Scale.
 //      A Steps of 0 or less, or an identity transform, renders the source times the mean of the colors of the
 //      intermediate images (with Max, the largest; From Color alone without a pass): it is an identity only if
-//      the colors are 1 (version 1 passes the source through). Box averages the footprint in every pass, weighted
-//      by a tent (Bilinear's taps widened by the footprint, the bilinear interpolation where a pass does not scale
-//      down). Each pass evaluates
-//      the filter's kernel at the exact width and tap distance (not the 1/64-pixel table of SupportExt's Rows,
-//      fitted to the tests/nuke reference, with its rounded widths and its Mitchell of B = C = 0.33). Everything else
-//      listed for 1.1 is in 2.0 too.
+//      the colors are 1 (version 1 passes the source through). Box weights each pixel by how much of the
+//      footprint covers it, in every pass (version 1 takes the nearest pixel where a transform does not scale
+//      down, as Impulse).
+//      Each pass evaluates the filter's kernel at the exact width and tap distance (not the 1/64-pixel table of
+//      SupportExt's Rows, fitted to the tests/nuke reference, with its rounded widths and its Mitchell of
+//      B = C = 0.33). Everything else listed for 1.1 is in 2.0 too.
 //      Version 1 (1.1) is kept, obsolete, for old projects.
 // #539, in every version (no bump): on a host that folds the edge handling of transforms (Natron#2518), the Black
 //      Outside or Extend Edges of the transforms concatenated from upstream replaces Black Outside (Extend Edges:
@@ -1369,12 +1369,47 @@ godRaysTransformRect(const Matrix3x3& H,
     return true;
 }
 
-// The kernel filter whose taps godRaysSample takes for filter: Bilinear for Box (its footprint average), filter
+// The kernel filter whose reach (its radius times the width clamped to at least 1) bounds the taps of
+// godRaysSample for filter: Bilinear for Box (godRaysBoxTaps reaches w / 2 + 1/2, at most max(w, 1)), filter
 // itself otherwise
 constexpr FilterEnum
-godRaysTapsFilter(FilterEnum filter)
+godRaysReachFilter(FilterEnum filter)
 {
     return (filter == eFilterBox) ? eFilterBilinear : filter;
+}
+
+// Box's taps along one axis at the source coordinate f, for a footprint of width w: each pixel [i, i + 1) weighted
+// by the length of the footprint [f - w/2, f + w/2] that covers it, normalised. The width is not widened to one
+// pixel: magnified (w < 1), Box is sharper than Bilinear and softer than Impulse; scaled down, it is the box
+// convolved with the pixel (a trapezoid), not Bilinear's widened tent. A width of 0 (or a NaN) takes the pixel that
+// contains f, as Impulse. The pixels and the arguments are those of ofxsFilterPrefilterTaps (with its width cap).
+inline bool
+godRaysBoxTaps(double f,
+               double w,
+               bool blackOutside,
+               int b1,
+               int b2,
+               int r1,
+               int r2,
+               OfxsFilterPrefilterTaps* taps)
+{
+    const double h = (w > 0.) ? 0.5 * (std::min)(w, kOfxsFilterPrefilterMaxWidth) : 0.;
+    if ( !(h > 0.) ) {
+        taps->k[0] = 1.;
+
+        return ofxsFilterTapsNormalise(ofxsNearestPixel(f), 1, 1., blackOutside, b1, b2, r1, r2, taps);
+    }
+    const double lo = f - h;
+    const double hi = f + h;
+    const int i1 = ofxsFloorToPixel(lo);
+    const int n = (std::min)( ofxsFloorToPixel(hi) - i1 + 1, OfxsFilterPrefilterTaps::capacity );
+    double sum = 0.;
+    for (int i = 0; i < n; ++i) {
+        taps->k[i] = (std::max)( 0., (std::min)(hi, i1 + i + 1.) - (std::max)(lo, (double)(i1 + i)) );
+        sum += taps->k[i];
+    }
+
+    return ofxsFilterTapsNormalise(i1, n, sum, blackOutside, b1, b2, r1, r2, taps);
 }
 
 // The projection of the rectangle r on the rectangle b: the pixels of b nearest to r (empty if either is empty)
@@ -1458,7 +1493,7 @@ godRaysPlanRegions(FilterEnum filter,
             const Matrix3x3& H = plan->inv[i];
             const double w = (std::max)( (std::max)( std::abs( H(0,0) ), std::abs( H(0,1) ) ),
                                          (std::max)( std::abs( H(1,0) ), std::abs( H(1,1) ) ) );
-            const double reach = ofxsFilterRadius( godRaysTapsFilter(filter) ) * ofxsFilterPrefilterClampWidth(w);
+            const double reach = ofxsFilterRadius( godRaysReachFilter(filter) ) * ofxsFilterPrefilterClampWidth(w);
             const int margin = (int)std::ceil(2. * reach) + 2;
             OfxRectI read;
             // (a corner of the region at infinity or beyond the int range: the pass samples nothing)
@@ -1478,10 +1513,10 @@ godRaysPlanRegions(FilterEnum filter,
 // reference reads a table of 1/64 pixel, which ofxsFilterRowsTaps copies, with its rounded widths and its Mitchell
 // of B = C = 0.33: not used here). The rectangle box is where I is defined (I.r is the
 // part of it that was computed, which holds every tap): beyond it, the taps are its edge pixels (edge) or black.
-// Impulse takes the nearest pixel along the row, then on the line. Box averages the footprint, in every pass,
-// weighted by a tent: Bilinear's taps widened by the widths (at least 1: where the pass doesn't scale down, that is
-// the bilinear interpolation; ofxsFilterInterpolate2DRows supersamples Box, which it can't do on these images). With
-// clamp, the result is clamped to the range of the pixels read.
+// Impulse takes the nearest pixel along the row, then on the line. Box weights each pixel by how much of the
+// footprint (of the exact width along each axis, not widened to one pixel) covers it, in every pass
+// (godRaysBoxTaps; ofxsFilterInterpolate2DRows supersamples Box, which it can't do on these images). With clamp, the
+// result is clamped to the range of the pixels read.
 // The largest radius of the kernels of godRaysSample: those of eFilterSetCubic (Cubic, Keys, Simon, Rifman,
 // Mitchell, Parzen and Notch, radius 2; Bilinear for Box, 1)
 constexpr int kGodRaysMaxRadius = ofxsFilterRadius(eFilterMitchell);
@@ -1532,8 +1567,8 @@ godRaysSample(const GodRaysBuffer<nComponents>& I,
     };
     const double fa = nearBox(rows ? fx : fy, a1, a2);
     const double fc = rows ? fy : fx;
-    const double wa = ofxsFilterPrefilterClampWidth( std::abs(along) );
-    const double wc = ofxsFilterPrefilterClampWidth( std::abs(rows ? Jyy : Jxy) );
+    const double ja = std::abs(along);
+    const double jc = std::abs(rows ? Jyy : Jxy);
     if (filter == eFilterImpulse) {
         const int ia = ofxsNearestPixel(fa);
         const int ic = ofxsNearestPixel( nearBox(fc + slope * (ia + 0.5 - fa), c1, c2) );
@@ -1550,12 +1585,19 @@ godRaysSample(const GodRaysBuffer<nComponents>& I,
 
         return;
     }
-    // the taps, as indices from the start of I.r: clamped to it without black (where they are beyond the box, the
-    // nearest pixel of I.r is the edge pixel of the box), and black beyond the box (passed as the RoD)
-    constexpr FilterEnum tapsFilter = godRaysTapsFilter(filter);
+    // the taps at f for the derivative j, as indices from the start of [i1, i2) (I.r): clamped to it without black
+    // (where they are beyond the box, the nearest pixel of I.r is the edge pixel of the box), and black beyond the
+    // box [b1, b2) (passed as the RoD)
+    auto taps = [edge](double f, double j, int i1, int i2, int b1, int b2, OfxsFilterPrefilterTaps* t) {
+        if constexpr (filter == eFilterBox) {
+            return godRaysBoxTaps(f, j, !edge, i1, i2, b1, b2, t);
+        } else {
+            return ofxsFilterPrefilterTaps<filter>(f, ofxsFilterPrefilterClampWidth(j), !edge, i1, i2, b1, b2, t);
+        }
+    };
     OfxsFilterPrefilterTaps ta;
     OfxsFilterPrefilterTaps tc;
-    if ( !ofxsFilterPrefilterTaps<tapsFilter>(fa, wa, !edge, ai1, ai2, a1, a2, &ta) ) {
+    if ( !taps(fa, ja, ai1, ai2, a1, a2, &ta) ) {
         return;
     }
     double vmin[nComponents];
@@ -1570,7 +1612,7 @@ godRaysSample(const GodRaysBuffer<nComponents>& I,
         if (ta.k[i] == 0.) {
             continue;
         }
-        if ( !ofxsFilterPrefilterTaps<tapsFilter>(nearBox(fc + slope * (ta.first + i + 0.5 - fa), c1, c2), wc, !edge, ci1, ci2, c1, c2, &tc) ) {
+        if ( !taps(nearBox(fc + slope * (ta.first + i + 0.5 - fa), c1, c2), jc, ci1, ci2, c1, c2, &tc) ) {
             continue;
         }
         for (int j = 0; j < tc.n; ++j) {
