@@ -7,7 +7,8 @@ These tests run openfx-misc plug-ins in Natron's headless renderer
   value as a project load restores it, and `connectInput()` then sends the
   clip's `instanceChanged` as a user edit. Some hosts load projects in that
   order (#460).
-- **Parametric params**, which hostDemo does not have.
+- **Parametric params**, which hostDemo has only with `--parametric`, which
+  smoketest and rendertest do not pass yet (#569).
 
 The cases:
 

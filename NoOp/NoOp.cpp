@@ -639,10 +639,7 @@ appendHostInfo(std::ostringstream& oss)
     oss << "supportsDynamicChoices=" << h.supportsDynamicChoices << '\n';
     oss << "supportsCascadingChoices=" << h.supportsCascadingChoices << '\n';
     oss << "supportsChannelSelector=" << h.supportsChannelSelector << '\n';
-    oss << "canDistort=" << h.canDistort << '\n';
     oss << "supportsInteractKeyModifiers=" << h.supportsInteractKeyModifiers << '\n';
-    joinTo(oss, "nativeOverlays", h.nativeInteracts,
-           [](const ImageEffectHostDescription::NativeOverlayHandle& n) -> const std::string& { return n.identifier; });
     joinTo(oss, "supportedCursors", h.supportedCursors, asIs);
 #endif
     oss << "suites=";

@@ -3,9 +3,10 @@
 - A new node takes Premult and R, G, B, A from its first input, through the
   clip's instanceChanged that connectInput() sends as a user edit
   (https://github.com/NatronGitHub/openfx-misc/issues/462).
-- ColorLookup, HueCorrect and HueKeyer, which hostDemo cannot render (it has
-  no parametric params): the R, G, B, A checkboxes of ColorLookup and the R, G,
-  B checkboxes of HueCorrect (issue 462), and the curves of the three
+- ColorLookup, HueCorrect and HueKeyer, which smoketest and rendertest do not
+  render (hostDemo has parametric params only with --parametric, #569): the
+  R, G, B, A checkboxes of ColorLookup and the R, G, B checkboxes of
+  HueCorrect (issue 462), and the curves of the three
   (https://github.com/NatronGitHub/openfx-misc/issues/317).
 - CopyOFX with the layers of its inputs (hostDemo's multiplane host has only
   the hard-coded layers, and renders the color layer), Inject, and the mask
@@ -61,9 +62,10 @@ def channels_fresh(app, plugin_id, major):
 def color_lookup_channels(app):
     """ColorLookup with one of R, G, B, A checked: only that channel changes (#462).
 
-    hostDemo has no parametric params, so it cannot render ColorLookup. The
-    master curve maps everything to 0.5 (alpha too, with Master Curve on Alpha):
-    the checked channel is 0.5, the others are the source's.
+    smoketest and rendertest do not render ColorLookup (hostDemo has parametric
+    params only with --parametric, #569). The master curve maps everything to
+    0.5 (alpha too, with Master Curve on Alpha): the checked channel is 0.5, the
+    others are the source's.
     """
     require_plugins("net.sf.openfx.ColorLookupPlugin", CONSTANT, STATISTICS)
     source = (0.2, 0.4, 0.6, 1.)
@@ -108,7 +110,8 @@ CASES.update((f.__name__, (f, ())) for f in (color_lookup_channels, hue_correct_
 
 
 # ---------------------------------------------------------------------------
-# The curves (#317): hostDemo has no parametric params, so they were checked by hand.
+# The curves (#317): smoketest and rendertest do not render them (hostDemo has
+# parametric params only with --parametric, #569), so they were checked by hand.
 
 # the amount and saturation threshold curves of HueKeyer's "hue" param (x from 0 to 6)
 HUE_KEYER_AMOUNT, HUE_KEYER_SAT_THRESHOLD = 0, 1

@@ -2314,8 +2314,9 @@ tests=(
     "FrameBlend Max no frame|net.sf.openfx.FrameBlend|filter|*|mean=0,0,0,0||-i Source=solid:0.5,0.5,0.5,1 -i FgM=solid:1,1,1,1 -i Mask=none operation=Max"
     "FrameBlend Min|net.sf.openfx.FrameBlend|filter|*|mean=0.5,0.25,0.75,1||-i Source=solid:0.5,0.25,0.75,1 -i FgM=none -i Mask=none operation=Min frameRange=-2,0"
     # Retime (#309), general context, float, on hostDemo's default input (frames 0 to 25, red = t in
-    # view 0, with the time drawn in black: tol=0.05). hostDemo has no parametric parameters, so the
-    # time domain is set by Duration (the speed is used on hosts with a Warp curve, e.g. Natron).
+    # view 0, with the time drawn in black: tol=0.05). hostDemo has parametric parameters only with
+    # --parametric, which rendertest does not pass yet (#569), so the time domain is set by Duration
+    # (the speed is used on hosts with a Warp curve, e.g. Natron).
     "Retime speed 1|net.sf.openfx.Retime|general|float|identity+timedomain=0,25+tol=0.05+mean=10,0,0,1||--frames 10"
     # (version 2's default filter is Box, which blends frames at speed 2: Linear here)
     "Retime speed 2|net.sf.openfx.Retime|general|float|identity+timedomain=0,25+tol=0.05+mean=20,0,0,1||filter=2 speed=2 --frames 10"
@@ -2345,7 +2346,7 @@ tests=(
     # mean 5.5 x 0.998; the Speed rule, to the input frame at t=12, would give frame 5 only); Linear blends
     # frames 7 and 8 at 7.25. Before and After are not used: -3 and 30, outside the input (0 to 25), are read
     # as they are, not Black or Loop. The time domain is the host's default (the input's), whatever Duration
-    # (hostDemo has no parametric parameters).
+    # (hostDemo has parametric parameters only with --parametric, which rendertest does not pass yet, #569).
     "Retime input frame keys Box|net.sf.openfx.Retime|general|float|notidentity+tol=0.05+mean=5.49,0,0,1||timing=1 -s lookup@0=0 -s lookup@20=10 --frames 11"
     "Retime input frame Linear|net.sf.openfx.Retime|general|float|notidentity+tol=0.05+mean=7.24,0,0,1||timing=1 lookup=7.25 filter=2 shutter=2 --frames 3"
     "Retime input frame before Black ignored|net.sf.openfx.Retime|general|float|tol=0.05+mean=-2.99,0,0,1||timing=1 lookup=-3 before=2 --frames 0"
@@ -2611,9 +2612,10 @@ tests=(
     "TimeBlur 1 divisions 1|net.sf.openfx.TimeBlur|filter|float|identity+tol=0.05+mean=9.48,0,0,1||-m 1 division=1 shutter=1 shutterOffset=0 --frames 10"
     # TimeDissolve, In 1 and Out 10 (the defaults): the In and Out frames are part of the dissolve
     # (issue #320). The curve abscissa is 0 at the frame before In and 1 at the frame after Out:
-    # frame 0 is A, frame 11 is B, and with the smoothstep curve (hostDemo has no parametric
-    # parameters) frame 1 has 3x^2-2x^3 = 0.0233 of B (x = 1/11), frame 10 has 0.9767 of B. Byte
-    # images truncate (0.0233 gives 5/255): tolerance 0.005 in byte, 0.0005 in short and float.
+    # frame 0 is A, frame 11 is B, and with the smoothstep curve (hostDemo has parametric parameters
+    # only with --parametric, which rendertest does not pass yet, #569) frame 1 has 3x^2-2x^3 = 0.0233
+    # of B (x = 1/11), frame 10 has 0.9767 of B. Byte images truncate (0.0233 gives 5/255): tolerance
+    # 0.005 in byte, 0.0005 in short and float.
     "TimeDissolve before In|net.sf.openfx.TimeDissolvePlugin|filter|*|identity+mean=0,0,0,1||-i A=solid:0,0,0,1 -i Source=solid:1,1,1,1 --frames 0"
     "TimeDissolve at In|net.sf.openfx.TimeDissolvePlugin|filter|byte|mean=0.0233,0.0233,0.0233,1+tol=0.005||-i A=solid:0,0,0,1 -i Source=solid:1,1,1,1 --frames 1"
     "TimeDissolve at In|net.sf.openfx.TimeDissolvePlugin|filter|short float|mean=0.02329,0.02329,0.02329,1+tol=0.0005||-i A=solid:0,0,0,1 -i Source=solid:1,1,1,1 --frames 1"
@@ -2740,7 +2742,8 @@ tests=(
     # #271: the channel selectors of TransformMasked, GodRays and Dissolve leave the other channels as in the
     # source (input 0 for Dissolve): alpha stays 1 (TransformMasked: 0.74 of the project is covered), 0.5 (GodRays,
     # 0.365 with A), and 1 (Dissolve 0.5 and 1 of an opaque input 0 and a transparent input 1). ColorLookup and
-    # HueCorrect need parametric parameters, which hostDemo does not have (smoketest.sh SKIP): tests/nuke only
+    # HueCorrect need parametric parameters, which hostDemo has only with --parametric, which smoketest and
+    # rendertest do not pass yet (#569; smoketest.sh SKIP): tests/nuke only
     "TransformMasked channels RGB|net.sf.openfx.TransformMaskedPlugin|general|*|mean=0.740,0.740,0.740,1+tol=0.005||-i Source=solid:1,1,1,1 -i Mask=none translate=200,0 NatronOfxParamProcessA=0 --frames 0"
     "GodRays channels RGB|net.sf.openfx.GodRays|filter|float|mean=0.2548,0.2962,0.3321,0.5+tol=0.001||-i Source=solid:0.5,0.5,0.5,0.5 scale=0.7,0.7 toColor=0.2,0.3,0.4,0.5 NatronOfxParamProcessA=0 --frames 0"
     "Dissolve 0.5 channels RGB|net.sf.openfx.DissolvePlugin|general|*|mean=0.5,0.5,0.5,1||-i 0=solid:0,0,0,1 -i 1=solid:1,1,1,0 -i Mask=none which=0.5 NatronOfxParamProcessA=0 --frames 0"
