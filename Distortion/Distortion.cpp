@@ -171,8 +171,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              2.1 (obsolete) keeps the version-2 behaviour, so old projects render as before without an
 //              upstream transform.
 //              (#352, in version 3.0, not released yet) as the tests/nuke reference: the UV derivatives
-//              are forward differences (0 on the last column and row), and the separable blur's kernel
-//              width along x is the length of (|dx/dX| + blur, dx/dY), at least 1 pixel (it was
+//              are forward differences, on every row and column (0 on the last column and row; not the
+//              reference's du/dY of 0 on the first row), and the separable blur's kernel width along x is
+//              the length of (|dx/dX| + blur, dx/dY), at least 1 pixel (it was
 //              max(1, |dx/dX| + |dx/dY|) + blur), likewise along y; the kernel scale (1/width) is rounded to
 //              a multiple of 1/64, for widths up to 64/3 pixels.
 //              (#302, in version 3.0, not released yet) without a blur, where the UV map minifies (its
@@ -2071,8 +2072,7 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
             switch (plugin) {
             case eDistortionPluginSTMap:
             case eDistortionPluginIDistort: {
-                // the previous pixels: only version 2 (central differences) reads them (version 3 only tests
-                // whether the pixel below exists)
+                // the previous pixels: only version 2 (central differences) reads them
                 const bool central = (_uvBehaviour != eUVBehaviourV3);
                 const PIX *uPix    = getPix(eUVChannelU, x, y  );
                 const PIX *uPix_xn = getPix(eUVChannelU, x + 1, y  );
@@ -2159,13 +2159,6 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
                         vx = v_xn - v;
                         uy = u_yn - u;
                         vy = v_yn - v;
-                        // on the first row of the UV image (no pixel below), du/dY is 0, as the tests/nuke
-                        // reference, for every filter (dv/dY is not, nor dv/dX on the first column). The image
-                        // is the UV RoI, one pixel larger than the render window, so this is the first row of the
-                        // UV RoD on a host that gives the RoI it is asked for.
-                        if ( !getPix(eUVChannelU, x, y - 1) ) {
-                            uy = 0.;
-                        }
                     } else {
                         // version 2: central differences
                         double u_xp = getVal(eUVChannelU, uPix_xp, uPix);

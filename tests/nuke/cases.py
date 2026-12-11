@@ -3342,7 +3342,7 @@ CASES += [
          **_idistort_inputs("uvwarp"), tolerance=1e-3),
     # V flipped, on the checker: dv/dY is negative (a flipped footprint), and
     # the kernel near the first UV row reads a source that is not linear
-    # in y (du/dY is 0 there, dv/dY is not)
+    # in y (the reference sets du/dY to 0 there: DOCUMENTED)
     case("STMap uv = rgb, V flipped, blur = blue (1), blur scale 3, checker",
          ("STMap", {"uv": "rgb", "blur": "rgba.blue", "blur_scale": 3}),
          (ofx_id("STMap"), {"channelBlur": 2, "blurScale": 3}),
@@ -5167,6 +5167,17 @@ KNOWN = {
         "STMap uv = rgb, premultiplied, alpha 0 on the left",
         "IDistort uv = rgb, premultiplied, alpha ramp from 0",
         "STMap uv = rgb, blur = blue, premultiplied, alpha ramp from 0",
+        # With IDistort or STMap, the reference sets the derivative of U
+        # along Y to 0 on the first row of the UV map, for every filter. It
+        # keeps the other three derivatives there, including dV/dX on the
+        # first column (#352, where IDistort and STMap 3 first copied it). We
+        # use the same forward differences on every row, and the last row
+        # and column repeat the edge. This is a defect of the reference: one
+        # derivative of one channel is changed on one edge only, so the blur
+        # footprint of that row is wrong, and it depends on how much of the
+        # map the host provides. Evidence: this case passed with the special
+        # case.
+        "STMap uv = rgb, V flipped, blur = blue (1), blur scale 3, checker",
         # GodRays 2 with a negative Scale: negative Scale flips the rays through
         # the light, a feature kept from 1.0 (maintainer decision); the
         # reference renders take its absolute value
