@@ -94,8 +94,9 @@ enum ColorspaceEnum
 #define kParamBlackPoint "blackPoint"
 #define kParamBlackPointLabel "Black Point"
 #define kParamBlackPointHint \
-    "In the Linear colorspace, the light is scaled as though its zero were at the value " \
-    "-Black Point / (1 - Black Point). Set it to the black offset of the log-to-linear conversion that the image " \
+    "In the Linear colorspace, with the exposure factor m and Black Point b, " \
+    "output = m x input + (m - 1) x b / (1 - b): the light is scaled as though its zero were at the value " \
+    "-b / (1 - b), and no change (m = 1) leaves the image unchanged, whatever b. Set it to the black offset of the log-to-linear conversion that the image " \
     "went through, e.g. 0.0108 for a Cineon conversion with black point 95, white point 685 and gamma 0.6 " \
     "(10^((95 - 685) x 0.002 / 0.6)), so that the exposure change matches the one made on the Cineon data. " \
     "Not used in the Cineon colorspace."
