@@ -19,7 +19,7 @@ uses its Duration param instead of the speed (see rendertest.sh).
 
 from natronlib import (CHANNEL_PLUGINS, CONSTANT, PREMULT_PLUGINS, STATISTICS, check, check_rgba,
                        connect, constant, create, param, per_plugin, process_param, require_plugins,
-                       rgba_mean, set_curve)
+                       rgba_mean, set_curve, set_option)
 
 
 def premult_restored(app, plugin_id, major):
@@ -161,3 +161,53 @@ def color_lookup_alpha_unchecked(app):
 
 
 CASES["color_lookup_alpha_unchecked"] = (color_lookup_alpha_unchecked, ())
+
+
+HISTEQ = "net.sf.cimg.CImgHistEQ"
+EXPRESSION = "net.sf.cimg.CImgExpression"
+
+
+def histeq_finite_range(app, major, bad):
+    """HistEQCImg Mode Input Range equalizes over the range of the finite values.
+
+    hostDemo inputs must be finite, so ExpressionCImg makes the bad column here.
+    The source is 64x48: a grey 0.25 at x < 32, 0.75 at x >= 32, and the bad value
+    (NaN, +inf or -inf) at x = 0. Over the other 63 columns, 0.25 becomes
+    0.25 + 0.5 * 31 / 63 (the share of the pixels at its level), 0.75 stays. The
+    range was that of CImg's min_max(), which starts from the first value: NaN
+    there gave a NaN range, which left the image unchanged, and an infinite value
+    an infinite range, which made every pixel infinite or NaN.
+    """
+    require_plugins(HISTEQ, EXPRESSION, CONSTANT, STATISTICS)
+    source = constant(app, (0.25, 0.25, 0.25, 1.))
+    set_option(source, "extent", "size")
+    param(source, "bottomLeft").set(0., 0.)
+    param(source, "size").set(64., 48.)
+    expression = create(app, EXPRESSION, 2)
+    connect(expression, source)
+    param(expression, "expression").set("c==3?1:x==0?%s:x<32?0.25:0.75" % bad)
+    node = create(app, HISTEQ, major)
+    if major >= 3:
+        # version 2 has no Mode (it always equalizes over the input range); 3 defaults to Fraction
+        set_option(node, "mode", "inputRange")
+    connect(node, expression)
+    # Premult off: unpremultiplying (by alpha 1) would clamp an infinite value to the largest
+    # finite float, which is then equalized as such
+    param(node, "premult").set(False)
+    stats = create(app, STATISTICS, 1)
+    connect(stats, node)
+    param(stats, "restrictToRectangle").set(True)
+    param(stats, "bottomLeft").set(1., 0.)
+    param(stats, "size").set(63., 48.)
+    param(stats, "analyzeFrame").trigger()
+    mean = param(stats, "statMean")
+    got = tuple(mean.getValue(i) for i in range(4))
+    grey = (31 * (0.25 + 0.5 * 31 / 63) + 32 * 0.75) / 63
+    check_rgba(got, (grey, grey, grey, 1.),
+               "HistEQCImg %d, Input Range, %s at x = 0" % (major, bad))
+
+
+for _major in (2, 3):
+    for _name, _bad in (("nan", "0/0"), ("inf", "1/0"), ("minus_inf", "-1/0")):
+        CASES["histeq_finite_range/%s/%d" % (_name, _major)] = (histeq_finite_range,
+                                                                (_major, _bad))

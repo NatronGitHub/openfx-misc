@@ -1654,9 +1654,9 @@ def _histeq_masked(name, image, region=None, mask="rgba.alpha", clip=None):
 
 
 CASES += [
-    # Mode Input Range (the default) keeps the input's brightness range
-    # (DOCUMENTED)
-    case("HistEQ defaults (Input Range)", ("HistEQ", {}), (HISTEQ, {}),
+    # Mode Fraction is the default; Mode Input Range has no counterpart in
+    # the reference, and rendertest covers it
+    case("HistEQ defaults", ("HistEQ", {}), (HISTEQ, {}),
          input="ramp", tolerance=HISTEQ_TOLERANCE),
     _histeq_case("Fraction", "ramp"),
     _histeq_case("Fraction, greys from -0.5 to 1.5", "grey_ramp"),
@@ -4996,15 +4996,13 @@ KNOWN = {
         # so Premult passes it through (issue #474); the reference gives black
         # (as if the alpha were 0)
         "Premult, RGB input",
-        # HistEQCImg's default Mode, Input Range, keeps the input's brightness
-        # range, where the reference outputs fractions in (0, 1] (Mode
-        # Fraction); with Fraction, a brightness of 0 or less is shifted (the
+        # HistEQCImg, Mode Fraction: a brightness of 0 or less is shifted (the
         # same amount added to R, G and B, as our hint says), where the
         # reference outputs a grey that loses the colour; and a mask between
         # 0 and 1 blends the result with the input by the mask (and Mix),
         # where the reference outputs the equalized pixel wherever the mask
         # is not 0 (the counted pixels are the same)
-        "HistEQ defaults (Input Range)", "HistEQ Fraction, negative",
+        "HistEQ Fraction, negative",
         "HistEQ Fraction, mask 0.5 left, 0 right"] + [
             "Ramp %s, horizontal" % _t
             for _t in ("linear", "plinear", "smooth0", "smooth1", "smooth")],

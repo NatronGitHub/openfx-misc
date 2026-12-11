@@ -236,6 +236,8 @@ pfm("diffb.pfm", 64, 48, lambda x, y, c: (0.5, 0.5, 0.25)[c])
 # mask, 1 on the left half and 0 on the right, for HistEQCImg
 pfm("histeq.pfm", 64, 48, lambda x, y, c: 0.25 if x < 32 else 0.75)
 pfm("histeqm.alpha.pfm", 64, 48, lambda x, y, c: 1. if x < 32 else 0., 1)
+# histeq3.pfm: a 64x48 PF, grey 0.25 at x < 16, 0.5 at 16 <= x < 32 and 0.75 at x >= 32, for HistEQCImg's levels
+pfm("histeq3.pfm", 64, 48, lambda x, y, c: 0.25 if x < 16 else 0.5 if x < 32 else 0.75)
 # kimpulse.pfm: a 64x64 PF, black except a white pixel at (32,32) (the filter kernels, #270)
 pfm("kimpulse.pfm", 64, 64, lambda x, y, c: 1. if (x, y) == (32, 32) else 0.)
 # mirror65.pfm: a 65x8 PF (an odd width), white at x 0 to 9, black elsewhere (Mirror at render scale 0.5)
@@ -1775,20 +1777,25 @@ tests=(
     "CImgErode scale 0.5 tile|net.sf.cimg.CImgErode|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=2.5,-1.5 --scale 0.5 --frames 0 --window 50,50,150,125"
     # EqualizeCImg 2.1 (default levels 4096, Min 0, Max 1) on eq*.pfm: half a constant, half a ramp of 32 values
     # u_k = (64 k + 32.25) / 4095 (48 pixels each). The histogram counts u_k in level floor(4096 u_k) = 64 k + 32,
-    # and CImg 4.1.1's lookup reads level floor(4095 u_k), the same one (its usual lookup is one level lower, #586;
-    # the patched lookup reads the histogram level): u_k becomes 48 (k + 1) / counted with either. Clamp to Range
+    # and equalize() looks it up in that level: u_k becomes 48 (k + 1) / counted. Clamp to Range
     # (the default) counts the constant as Max (1): counted = 3072, u_k becomes (k + 1) / 64, the constant 1, and
     # the mean is (1536 + 48 * 528 / 64) / 3072 = 0.62890625, the same for 1 + 2^-23, 1 and 2 (their clamped
-    # value). Unchecked, 1 + 2^-23 and 2 are not counted: counted = 1536 and u_k becomes (k + 1) / 32. 1 + 2^-23
-    # is less than one level above Max: 4.1.1 maps it to 1 (the last level), the patched lookup leaves it
-    # unchanged, a mean of (1536 + 792) / 3072 = 0.7578125 (+ 2^-24 patched); 2 is left
-    # unchanged (mean (3072 + 792) / 3072 = 1.2578125); 1 is counted (0.62890625).
+    # value). Unchecked, 1 + 2^-23 and 2 are not counted: counted = 1536 and u_k becomes (k + 1) / 32; they are
+    # left unchanged, a mean of (1536 + 792) / 3072 + 2^-24 = 0.7578125 (1 + 2^-23) and
+    # (3072 + 792) / 3072 = 1.2578125 (2); 1 is counted (0.62890625).
+    # With 2 levels, a uniform 0.6 is counted in level 1 and becomes 1 (CImg 4.1.1 looked it up one level lower,
+    # level 0, and gave 0, #586). A uniform 0.6 above Max 0.5, Clamp to Range unchecked, is left unchanged
+    # (4.1.1 looked it up in the last level, which is empty here since nothing is counted, and gave Min, 0). NaN
+    # values are left unchanged too: see
+    # the CImgExpression equalize() cases (hostDemo inputs must be finite).
     "CImgEqualize above max|net.sf.cimg.CImgEqualize|filter|float|tol=1e-6+mean=0.62890625,0.62890625,0.62890625,1||-i Source=file:eqhi.pfm"
     "CImgEqualize max|net.sf.cimg.CImgEqualize|filter|float|tol=1e-6+mean=0.62890625,0.62890625,0.62890625,1||-i Source=file:eq1.pfm"
     "CImgEqualize 2|net.sf.cimg.CImgEqualize|filter|float|tol=1e-6+mean=0.62890625,0.62890625,0.62890625,1||-i Source=file:eq2.pfm"
     "CImgEqualize above max no clamp|net.sf.cimg.CImgEqualize|filter|float|tol=1e-6+mean=0.7578125,0.7578125,0.7578125,1||-i Source=file:eqhi.pfm clampToRange=0"
     "CImgEqualize max no clamp|net.sf.cimg.CImgEqualize|filter|float|tol=1e-6+mean=0.62890625,0.62890625,0.62890625,1||-i Source=file:eq1.pfm clampToRange=0"
     "CImgEqualize 2 no clamp|net.sf.cimg.CImgEqualize|filter|float|tol=1e-6+mean=1.2578125,1.2578125,1.2578125,1||-i Source=file:eq2.pfm clampToRange=0"
+    "CImgEqualize 2 levels, uniform|net.sf.cimg.CImgEqualize|filter|float|mean=1,1,1,1||-i Source=solid:0.6,0.6,0.6,1 nb_levels=2"
+    "CImgEqualize 2 levels, above max no clamp|net.sf.cimg.CImgEqualize|filter|float|mean=0.6,0.6,0.6,1||-i Source=solid:0.6,0.6,0.6,1 nb_levels=2 max_value=0.5 clampToRange=0"
     # FilterErodeCImg: the alpha channel only by default; size 0 (box) is an identity; DilateCImg-like spread of
     # the impulse at (32, 24) with size -1 (box): the x weight of the next pixel is 2/PAR/2 + 0.5 - 1 = 0.9375
     "CImgFilterErode defaults|net.sf.cimg.CImgFilterErode|filter|float|notidentity+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none"
@@ -2479,19 +2486,29 @@ tests=(
     # by a hex digit gives x (120/255); CImg 4.1.0 gave the next character twice, the first one
     # lowercased ('\xG' was "gG": 103/255)
     "CImgExpression string \\x without hex digits|net.sf.cimg.CImgExpression|filter|float|mean=0.470588,0.470588,0.470588,0.470588+tol=0.0001||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=s='\\xG';s[0]/255"
-    # HistEQCImg on histeq.pfm (halves 0.25 and 0.75). Mode Input Range (the default) maps the left
+    # equalize() of the math parser (#586, https://github.com/GreycLab/CImg/issues/516): a NaN value is left
+    # unchanged (CImg 4.1.1 converted it to int, which is undefined: on ARM it became the first level, 0 here), and
+    # a value is looked up in the level it was counted in (with 2 levels, 0.6 becomes 1; 4.1.1 gave 0)
+    "CImgExpression equalize() NaN|net.sf.cimg.CImgExpression|filter|float|mean=1,1,1,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=E=equalize([0/0,0.6],2,0,1);isnan(E[0])"
+    "CImgExpression equalize() level|net.sf.cimg.CImgExpression|filter|float|mean=1,1,1,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=E=equalize([0.6,0.6],2,0,1);E[0]"
+    # HistEQCImg on histeq.pfm (halves 0.25 and 0.75). Mode Input Range (mode=0) maps the left
     # half to 0.5 (half the pixels are at or below it, in [0.25, 0.75]) and keeps the right one. A
-    # uniform image is kept (CImg's equalize() would divide 0 by 0 there), and so is any image with
-    # NbLevels 0 (a value saved before NbLevels had a minimum of 1).
-    "CImgHistEQ Input Range|net.sf.cimg.CImgHistEQ|filter|float|mean=0.625,0.625,0.625,1||-i Source=file:histeq.pfm -i Mask=none"
-    "CImgHistEQ Input Range, uniform|net.sf.cimg.CImgHistEQ|filter|float|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none"
-    "CImgHistEQ Input Range, NbLevels 0|net.sf.cimg.CImgHistEQ|filter|float|mean=0.5,0.5,0.5,1||-i Source=file:histeq.pfm -i Mask=none nb_levels=0"
-    # Mode Fraction maps the left half to 0.5 and the right one to 1, and a uniform image to 1 (scaled
-    # by 1 / 0.75); NbLevels 1 maps everything to 1, and so does NbLevels 0 (taken as 1). Masked by
-    # the alpha histeqm.alpha.pfm (the left half), Fraction counts the left half only (it becomes 1,
-    # the right half is kept), or the right half only with Invert (it becomes 1); a mask of 0.5
-    # counts every pixel and blends the result half-way (0.375 and 0.875). With Input Range instead,
-    # every max= below would be 0.75, and the means 0.625, except NbLevels 1 (0.75) and 0 (0.5).
+    # uniform image is kept, and so is any image with NbLevels 0 (a value saved before NbLevels had a
+    # minimum of 1). On histeq3.pfm (0.25, 0.5 and 0.75 on a quarter, a quarter and a half) with 2
+    # levels, 0.5 is counted in level 1 with 0.75 and becomes 0.75, 0.25 becomes 0.375: a mean of
+    # 0.65625 (CImg 4.1.1 looked 0.5 up in level 0 and gave 0.375, a mean of 0.5625, #586).
+    "CImgHistEQ Input Range|net.sf.cimg.CImgHistEQ|filter|float|mean=0.625,0.625,0.625,1||-i Source=file:histeq.pfm -i Mask=none mode=0"
+    "CImgHistEQ Input Range, 2 levels|net.sf.cimg.CImgHistEQ|filter|float|tol=1e-6+mean=0.65625,0.65625,0.65625,1||-i Source=file:histeq3.pfm -i Mask=none mode=0 nb_levels=2"
+    "CImgHistEQ Input Range, uniform|net.sf.cimg.CImgHistEQ|filter|float|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none mode=0"
+    "CImgHistEQ Input Range, NbLevels 0|net.sf.cimg.CImgHistEQ|filter|float|mean=0.5,0.5,0.5,1||-i Source=file:histeq.pfm -i Mask=none mode=0 nb_levels=0"
+    # Mode Fraction (mode=1, the default) maps the left half to 0.5 and the right one to 1, and a
+    # uniform image to 1 (scaled by 1 / 0.75); NbLevels 1 maps everything to 1, and so does NbLevels
+    # 0 (taken as 1). Masked by the alpha histeqm.alpha.pfm (the left half), Fraction counts the
+    # left half only (it becomes 1, the right half is kept), or the right half only with Invert (it
+    # becomes 1); a mask of 0.5 counts every pixel and blends the result half-way (0.375 and 0.875).
+    # With Input Range instead, every max= below would be 0.75, and the means 0.625, except
+    # NbLevels 1 (0.75) and 0 (0.5).
+    "CImgHistEQ defaults|net.sf.cimg.CImgHistEQ|filter|float|tol=1e-4+mean=0.75,0.75,0.75,1+max=1,1,1,1||-i Source=file:histeq.pfm -i Mask=none"
     "CImgHistEQ Fraction|net.sf.cimg.CImgHistEQ|filter|float|tol=1e-4+mean=0.75,0.75,0.75,1+max=1,1,1,1||-i Source=file:histeq.pfm -i Mask=none mode=1"
     "CImgHistEQ Fraction, uniform|net.sf.cimg.CImgHistEQ|filter|float|tol=1e-4+mean=0.333333,0.666667,1,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none mode=1"
     "CImgHistEQ Fraction, NbLevels 1|net.sf.cimg.CImgHistEQ|filter|float|tol=1e-4+mean=1,1,1,1||-i Source=file:histeq.pfm -i Mask=none mode=1 nb_levels=1"
