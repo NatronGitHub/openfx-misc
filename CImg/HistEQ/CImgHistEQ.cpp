@@ -69,13 +69,15 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // History:
 // version 1.0: initial version
 // version 2.0: use kNatronOfxParamProcess* parameters
-// version 2.1 (kept for backward compatibility): NaN/inf-safe premultiply (SupportExt #73, #79)
+// version 2.1 (kept for backward compatibility): NaN/inf-safe premultiply (SupportExt #73, #79); the range of
+//              the brightness is that of its finite values (a NaN or infinite one gave a NaN or infinite range)
 // version 3.0: when only some of the R, G, B channels are processed, compute the HSV decomposition
 //              from R, G and B anyway, and only write the processed channels (version 2 used the
 //              processed channels as if they were R, G, B);
 //              NaN/inf-safe premultiply (SupportExt #73, #79);
 //              Mode (Input Range by default, as before) adds Fraction: the brightness becomes the fraction of
-//              the pixels at or below its level, counting only the pixels where the mask is above 0
+//              the pixels at or below its level, counting only the pixels where the mask is above 0;
+//              Input Range takes the range of the finite brightness values (as 2.1)
 // #271, in the current minor versions: a Fringe checkbox on the mask of the plug-ins with a Mask input
 //      (off by default) applies the effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult, where there is one
@@ -230,15 +232,23 @@ public:
         }
     }
 
-    // CImg's equalize over [vmin, vmax] of the values (Mode Input Range). A uniform image is left unchanged (equalize()
-    // would map every value to vmin: the same), and so is any image if nbLevels < 1 (a value saved before NbLevels
-    // had a range: 0 left the image unchanged).
+    // CImg's equalize over [vmin, vmax] of the finite values (Mode Input Range): NaN and infinite values are not
+    // counted, and equalize() leaves them unchanged. A uniform image is left unchanged (equalize() would map every
+    // value to vmin: the same), and so is an image without finite values, and any image if nbLevels < 1 (a value
+    // saved before NbLevels had a range: 0 left the image unchanged).
     static void equalizeInputRange(int nbLevels,
                                    cimg_library::CImg<cimgpix_t>& values)
     {
-        float vmin, vmax;
-        vmin = values.min_max(vmax);
-        if ( (nbLevels >= 1) && (vmin != vmax) ) {
+        // not CImg's min_max(), which starts from the first value (NaN gives a NaN range) and counts infinities
+        float vmin = std::numeric_limits<float>::infinity();
+        float vmax = -std::numeric_limits<float>::infinity();
+        cimg_for(values, p, cimgpix_t) {
+            if ( std::isfinite(*p) ) {
+                vmin = (std::min)(vmin, *p);
+                vmax = (std::max)(vmax, *p);
+            }
+        }
+        if ( (nbLevels >= 1) && (vmin < vmax) ) {
             values.equalize(nbLevels, vmin, vmax);
         }
     }
