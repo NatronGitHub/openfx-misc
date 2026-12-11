@@ -191,8 +191,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              multiple), and where it minifies, their kernel is stretched over the footprint with the Blur
 //              Channel's quantized argument (it was the exact position and kernel); Box stays the mean over
 //              the footprint (the tests/nuke reference renders Box as Cubic without a blur: not copied);
-//              Impulse, with or without a blur, takes the pixel that contains the position plus 0.01 pixel.
-//              This matches the tests/nuke reference
+//              Impulse, with or without a blur, takes the pixel that contains the position plus 0.01 pixel,
+//              a tie-break for float UV maps aimed at pixel edges. This matches the tests/nuke reference
 //              renders (the old renders differed by up to 0.0014 on ramps, about 0.03 where the map
 //              minified, and took the other pixel near edges), up to positions that fall on a tie.
 //              (#271, in version 3.0 and the obsolete 2.1, not released yet) Unpremult UV is labelled
@@ -1079,7 +1079,9 @@ constexpr double kSeparableBlurMaxPosition = 1e9;
 // render scale), the same steps as the separable blur's kernel scale
 constexpr double kSubpixelSteps = kSeparableBlurScaleSteps;
 // IDistort and STMap 3: Impulse takes the pixel that contains the sample position plus this many pixels,
-// along x and y
+// along x and y: a tie-break for float UV maps. A map aimed at pixel edges (u = x / w) can give u * w = x - 3e-5
+// at w = 1000 after the float rounding, and floor() would take the pixel before the edge; the offset moves the
+// sample by at most 0.01 pixel, which no render shows
 constexpr double kNearestPixelOffset = 0.01;
 
 // IDistort and STMap 3 without a blur: a sample position (in pixels at the render scale) rounded to the
@@ -2341,9 +2343,9 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
                 sx = roundToSubpixel(sx);
                 sy = roundToSubpixel(sy);
             } else if ( v3 && uvPlugin && (filter == eFilterImpulse) ) {
-                // Impulse takes the pixel that contains the position plus kNearestPixelOffset, which matches
-                // the tests/nuke reference renders (#467): a sample less than 0.01 pixel before a pixel edge
-                // takes the next pixel
+                // Impulse takes the pixel that contains the position plus kNearestPixelOffset, a tie-break
+                // for float UV maps aimed at pixel edges (as the tests/nuke reference renders, #467): a sample
+                // less than 0.01 pixel before a pixel edge takes the next pixel
                 sx += kNearestPixelOffset;
                 sy += kNearestPixelOffset;
             }
