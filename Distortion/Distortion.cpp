@@ -101,7 +101,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "An optional Blur Channel adds blur. The Alpha Channel from UV is only used when the UV values are premultiplied (Premultiplied). " \
     "This plugin concatenates transforms upstream, so that if the nodes upstream output a 3x3 transform " \
     "(e.g. Transform, CornerPin, Dot, NoOp, Switch), the original image is sampled only once.\n" \
-    "In version 3, the Impulse filter takes the pixel that contains the sample position plus 0.01 pixel, and the Box " \
+    "In version 3, the Impulse filter takes the pixel that contains the sample position, and the Box " \
     "filter averages the area that the output pixel covers in the source (with a blur, the blurred area).\n" \
     "Version 2 (obsolete, kept for old projects) multiplies the output by the Alpha Channel from UV, and takes U in pixels along x.\n" \
     "This plugin concatenates transforms upstream." \
@@ -117,7 +117,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "An optional Blur Channel adds blur. The Alpha Channel from UV is only used when the UV values are premultiplied (Premultiplied). " \
     "This plugin concatenates transforms upstream, so that if the nodes upstream output a 3x3 transform " \
     "(e.g. Transform, CornerPin, Dot, NoOp, Switch), the original image is sampled only once.\n" \
-    "In version 3, the Impulse filter takes the pixel that contains the sample position plus 0.01 pixel, and the Box " \
+    "In version 3, the Impulse filter takes the pixel that contains the sample position, and the Box " \
     "filter averages the area that the output pixel covers in the source (with a blur, the blurred area).\n" \
     "Version 2 (obsolete, kept for old projects) multiplies the output by the Alpha Channel from UV, and has Black Outside on by default (version 3 repeats the edge pixels outside the source by default).\n" \
     "This plugin concatenates transforms upstream." \
@@ -188,8 +188,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              outside the filter list (a corrupt project, a buggy host) fails the render with the error
 //              "Unknown filter" (it left the output unwritten, supportext#306)
 //              (#467, in version 3.0, not released yet) Impulse, with or without a blur, takes the pixel that
-//              contains the position plus 0.01 pixel, a tie-break for float UV maps aimed at pixel edges (it
-//              took the other pixel near edges), as the tests/nuke reference renders. Box stays the mean over
+//              contains the position plus a tie-break for float UV maps aimed at pixel edges (1e-4 pixel, or
+//              the position times FLT_EPSILON)
+//              (the tests/nuke reference takes the pixel at the position plus 0.01 pixel, which shifts the
+//              image visibly near pixel edges: not copied). Box stays the mean over
 //              the footprint (the reference renders Box as Cubic without a blur), and the sample positions and
 //              the kernel arguments stay exact (the reference rounds them to 1/64 steps, up to about 0.0014 on
 //              ramps), as is the kernel width: neither is copied.
@@ -1077,11 +1079,20 @@ constexpr double kMagnifiedWidthTolerance = 1. / 127.;
 // sample positions beyond this many pixels from the origin are outside any image (and the int conversions
 // below must not overflow)
 constexpr double kSeparableBlurMaxPosition = 1e9;
-// IDistort and STMap 3: Impulse takes the pixel that contains the sample position plus this many pixels,
-// along x and y: a tie-break for float UV maps. A map aimed at pixel edges (u = x / w) can give u * w = x - 3e-5
-// at w = 1000 after the float rounding, and floor() would take the pixel before the edge; the offset moves the
-// sample by at most 0.01 pixel, which no render shows
-constexpr double kNearestPixelOffset = 0.01;
+// IDistort and STMap 3: Impulse takes the pixel that contains the sample position plus a tie-break for float UV
+// maps, along x and y. A map aimed at pixel edges (u = x / w) can give u * w = x - 3e-5 at w = 1000 after the float
+// rounding (half an ulp of a float u in [0.5, 1) is 3e-8, and the ulp of a float is at most FLT_EPSILON times its
+// value), and floor() would take the pixel before the edge. The tie-break is the position times FLT_EPSILON, which
+// covers that rounding at any width (1e-3 pixel at x = 8192), and at least this many pixels near 0; it moves no
+// sample visibly
+constexpr double kNearestPixelOffset = 1e-4;
+
+// the position s plus the Impulse tie-break (kNearestPixelOffset)
+inline double
+nearestPixelTieBreak(double s)
+{
+    return s + (std::max)( kNearestPixelOffset, std::abs(s) * FLT_EPSILON );
+}
 
 // the radius of a filter's kernel, at scale 1
 static double
@@ -2294,11 +2305,11 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
             // footprint in both cases, as with a blur.
             const bool uvMagnified = uvFootprint && separableWidthIsOnePixel(wx) && separableWidthIsOnePixel(wy);
             if ( v3 && uvPlugin && (filter == eFilterImpulse) ) {
-                // Impulse takes the pixel that contains the position plus kNearestPixelOffset, a tie-break
-                // for float UV maps aimed at pixel edges (as the tests/nuke reference renders, #467): a sample
-                // less than 0.01 pixel before a pixel edge takes the next pixel
-                sx += kNearestPixelOffset;
-                sy += kNearestPixelOffset;
+                // Impulse takes the pixel that contains the position plus a tie-break for float UV maps
+                // aimed at pixel edges (#467, nearestPixelTieBreak): a sample less than 1e-4 pixel (or the
+                // position times FLT_EPSILON) before a pixel edge takes the next pixel
+                sx = nearestPixelTieBreak(sx);
+                sy = nearestPixelTieBreak(sy);
             }
             if ( (_uvBehaviour == eUVBehaviourV3) && _unpremultUV && (a == 0.) && uvPlugin ) {
                 // premultiplied UV with a zero alpha: no UV (version 2 multiplies by the alpha, which also

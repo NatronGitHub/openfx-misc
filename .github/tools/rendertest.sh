@@ -2468,10 +2468,11 @@ tests=(
     # below), with the kernel read at the exact width and arguments (0.400798 with the width rounded to 64/21 and the
     # arguments to 1/64; 0.402444 with only the width rounded)
     "STMap minify 3 value|net.sf.openfx.STMap|general|float|tol=1e-5+mean=0.394667,0.394667,0.394667,0.394667||-i Source=checker:2 -i UV=ramp -i Mask=none uvScale=3,0 uvOffset=0.0001,0 black_outside=0 --frames 0 --window 100,10,101,11"
-    # Impulse (filter=0) takes the pixel that contains the position plus 0.01 pixel (#467), a tie-break for
-    # float UV maps aimed at pixel edges: V = 0.495 samples y = 63.995, which takes pixel 64 (white); version 2
-    # takes pixel 63 (black)
-    "IDistort impulse near an edge|net.sf.openfx.IDistort|general|float|mean=1,1,1,1||-i Source=checker:64 -i UV=solid:0,0.495,0,1 -i Mask=none filter=0 --frames 0 --window 10,63,11,64"
+    # Impulse (filter=0) takes the pixel that contains the position plus 1e-4 pixel (#467), a tie-break for
+    # float UV maps aimed at pixel edges: V = 0.49995 samples y = 63.99995, which takes pixel 64 (white), and
+    # V = 0.495 samples y = 63.995, which takes pixel 63 (black), as version 2
+    "IDistort impulse tie-break at an edge|net.sf.openfx.IDistort|general|float|mean=1,1,1,1||-i Source=checker:64 -i UV=solid:0,0.49995,0,1 -i Mask=none filter=0 --frames 0 --window 10,63,11,64"
+    "IDistort impulse near an edge|net.sf.openfx.IDistort|general|float|mean=0,0,0,0||-i Source=checker:64 -i UV=solid:0,0.495,0,1 -i Mask=none filter=0 --frames 0 --window 10,63,11,64"
     "IDistort v2 impulse near an edge|net.sf.openfx.IDistort|general|float|mean=0,0,0,0||-m 2 -i Source=checker:64 -i UV=solid:0,0.495,0,1 -i Mask=none filter=0 --frames 0 --window 10,63,11,64"
     # FrameBlend Min/Max where no frame is used (FgM > 0 everywhere): 0 (it was +-infinity)
     "FrameBlend Min no frame|net.sf.openfx.FrameBlend|filter|*|mean=0,0,0,0||-i Source=solid:0.5,0.5,0.5,1 -i FgM=solid:1,1,1,1 -i Mask=none operation=Min"

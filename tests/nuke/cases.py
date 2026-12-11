@@ -3434,12 +3434,11 @@ CASES += [
     case("STMap uv = rgb", ("STMap", {"uv": "rgb"}),
          (ofx_id("STMap"), {}),
          **_stmap_inputs("ramp", "stmap"), tolerance=2e-3),
-    # Impulse takes the pixel that contains the position plus 0.01 pixel
-    # (#467), a tie-break for float UV maps aimed at pixel edges: a sample
-    # less than 0.01 pixel before a pixel edge takes the next pixel. x is 0.005 pixel before an edge (the next pixel, another
-    # check every 4 pixels), y 0.005 after one (the same pixel); then the
-    # threshold, 0.0098 (the next pixel) and 0.0102 (the same pixel) before
-    # an edge
+    # Impulse takes the pixel that contains the position (plus a 1e-4 pixel
+    # tie-break for float UV maps aimed at pixel edges, #467). x is 0.005
+    # pixel before an edge, y 0.005 after one; then 0.0098 and 0.0102 pixel
+    # before an edge. The reference takes the pixel at the position plus
+    # 0.01 pixel (DOCUMENTED)
     case("STMap shift 0.495,0.505, impulse, checker",
          ("STMap", {"uv": "rgb", "filter": "impulse"}),
          (ofx_id("STMap"), {"filter": "Impulse"}),
@@ -5631,6 +5630,21 @@ KNOWN = {
         # the light, a feature kept from 1.0 (maintainer decision); the
         # reference renders take its absolute value
         ("GodRays scale -1", None),
+        # With Filter = Impulse, the reference's IDistort and STMap take the
+        # pixel that contains the sample position plus 0.01 pixel along x
+        # and y (#467, where IDistort and STMap 3 first copied it): measured
+        # on a checker, a sample 0.0098 pixel before a pixel edge takes the
+        # next pixel and one 0.0102 pixel before takes the same pixel, so
+        # the threshold is between 0.0098 and 0.0102. Version 3 takes the
+        # pixel that contains the position, with a tie-break of 1e-4 pixel
+        # for float UV maps aimed at pixel edges. This is a defect of the
+        # reference: a constant offset that shifts the image by up to a
+        # pixel near the pixel edges. Measured: the full contrast of the
+        # checker, 1.75 (x = 3, y = 0, red: the reference 1.5, ours -0.25),
+        # in both cases. Evidence: these cases passed at 1e-4 with the 0.01
+        # offset.
+        ("STMap shift 0.495,0.505, impulse, checker", None),
+        ("STMap shift 0.4902,0.4898, impulse, checker", None),
         # With Gamma 0, the reference's GodRays draws every intermediate
         # image in the colour 1, ignoring From Color and To Color (#583,
         # where GodRays 2 first copied it). We use the limit as Gamma
