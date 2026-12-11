@@ -4607,10 +4607,19 @@ CASES += _vb_legacy([
     case("VectorBlur constant 3 1",
          ("VectorBlur", {"uv": "none", "constant": [3, 1]}),
          (VECTORBLUR, {"uvOffset": [3, 1]}), input="hash"),
+    # (Gather reads up to 4 rows below each pixel; the reference mirrors
+    # below the bottom edge differently, so the bottom rows are compared
+    # apart, below)
     case("VectorBlur constant -2.5 4, offset 0",
          ("VectorBlur", {"uv": "none", "constant": [-2.5, 4], "offset": 0}),
          (VECTORBLUR, {"uvOffset": [-2.5, 4], "shutterOffset": 0}),
-         input="hash"),
+         input="hash", region=(0, 4, WIDTH, HEIGHT)),
+    # the bottom rows of the same: beyond the bottom edge the plug-in
+    # mirrors about the outer edge (DOCUMENTED)
+    case("VectorBlur constant -2.5 4, offset 0, the bottom rows",
+         ("VectorBlur", {"uv": "none", "constant": [-2.5, 4], "offset": 0}),
+         (VECTORBLUR, {"uvOffset": [-2.5, 4], "shutterOffset": 0}),
+         input="hash", region=(0, 0, WIDTH, 4)),
     case("VectorBlur constant 2 3, scale 2 0.5, offset -1",
          ("VectorBlur", {"uv": "none", "constant": [2, 3], "scale": [2, .5],
                          "offset": -1}),
@@ -4624,11 +4633,14 @@ CASES += _vb_legacy([
                          "offset": -.8}),
          (VECTORBLUR, {"uvOffset": [1.5, .5], "shutterOffset": -.8}),
          input="hash"),
+    # (from row 2: row 1 reads below the bottom edge, where the reference
+    # mirrors differently, by up to 0.057; the documented difference of
+    # "the bottom rows" above, not an expected failure of its own)
     case("VectorBlur constant -1 2.2, offset -0.25",
          ("VectorBlur", {"uv": "none", "constant": [-1, 2.2],
                          "offset": -.25}),
          (VECTORBLUR, {"uvOffset": [-1, 2.2], "shutterOffset": -.25}),
-         input="hash"),
+         input="hash", region=(0, 2, WIDTH, HEIGHT)),
     case("VectorBlur constant 0.3 -0.6",
          ("VectorBlur", {"uv": "none", "constant": [.3, -.6]}),
          (VECTORBLUR, {"uvOffset": [.3, -.6]}), input="hash"),
@@ -5851,6 +5863,17 @@ KNOWN = {
         # corner, where a segment goes beyond both edges, the reference's
         # weights were not decoded
         "VectorBlur2 gaussian, scale 2, offset 0, constant 5 0, vb_rand",
+        # VectorBlur, Gather with Black Outside off: below the bottom edge,
+        # the reference host's legacy VectorBlur mirrors the picture about
+        # the middle of the first row (the edge row is not repeated), and
+        # above the top edge about the outer edge of the last row (it is
+        # repeated). The plug-in mirrors about the outer edge on all four
+        # sides, so a mirrored input gives a mirrored output (the
+        # maintainer's decision on #542, 2026-12-11). Here Gather reads up
+        # to 4 rows below each pixel: rows 1 to 3 differ, by up to 0.24.
+        # Evidence: with the earlier mirror (about the middle of the first
+        # row), the whole-frame case matched within 1e-5.
+        "VectorBlur constant -2.5 4, offset 0, the bottom rows",
         # Premult supports only RGBA: the host converts an RGB input to RGBA
         # (ofxClipPreferences.rst), with an alpha of 1 in hostDemo and Natron,
         # so Premult passes it through (issue #474); the reference gives black

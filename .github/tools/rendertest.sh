@@ -2310,7 +2310,7 @@ tests=(
     # VectorBlur (uniform, Motion Amount 1): a vertical vector of 4 pixels (UV Offset, no UV input) spreads the impulse over rows 30-34 with the
     # weights 1/8, 1/4, 1/4, 1/4, 1/8 (Gather and Scatter); the vector read from a UV input at the Source's depth
     # (0.5 times 8); Mix; Black Outside (rows -3 to -1 weigh 2.5 of 10), Lock Border (the first column of a ramp,
-    # (x + 0.5) / 720, keeps its value; unlocked, its mirrored neighbours give 1.5 / 720); the region of
+    # (x + 0.5) / 720, keeps its value; unlocked, its neighbours mirrored about the edge: 1.125 / 720); the region of
     # definition grown by UV Offset (half of 4) and Grow RoD (3); tiles, with vectors that change across the picture
     "VectorBlur Gather impulse|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.25,0.25,0.25,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none uvOffset=0,4 motionAmount=1,1 blurType=Uniform method=Gather --frames 0 --window 32,32,33,33"
     "VectorBlur Gather impulse row 34|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.125,0.125,0.125,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none uvOffset=0,4 motionAmount=1,1 blurType=Uniform method=Gather --frames 0 --window 32,34,33,35"
@@ -2326,7 +2326,12 @@ tests=(
     # at render scale 0.5 the vector of UV Offset is 5 pixels: rows -1 to 3 for row 1, one of them outside
     "VectorBlur Black Outside at render scale 0.5|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.8,0.8,0.8,0.8||-i Source=solid:1,1,1,1 -i UV=none -i Mask=none uvOffset=0,10 blackOutside=1 --scale 0.5 motionAmount=1,1 blurType=Uniform method=Gather --frames 0 --window 50,1,51,2"
     "VectorBlur Lock Border|net.sf.openfx.VectorBlur|general|float|tol=1e-7+mean=0.000694444,0.000694444,0.000694444,0.000694444||-i Source=ramp -i UV=none -i Mask=none uvOffset=4.266666666666667,0 motionAmount=1,1 blurType=Uniform method=Gather --frames 0 --window 0,100,1,101"
-    "VectorBlur Lock Border off|net.sf.openfx.VectorBlur|general|float|tol=1e-7+mean=0.00208333,0.00208333,0.00208333,0.00208333||-i Source=ramp -i UV=none -i Mask=none uvOffset=4.266666666666667,0 lockBorder=0 motionAmount=1,1 blurType=Uniform method=Gather --frames 0 --window 0,100,1,101"
+    "VectorBlur Lock Border off|net.sf.openfx.VectorBlur|general|float|tol=1e-7+mean=0.0015625,0.0015625,0.0015625,0.0015625||-i Source=ramp -i UV=none -i Mask=none uvOffset=4.266666666666667,0 lockBorder=0 motionAmount=1,1 blurType=Uniform method=Gather --frames 0 --window 0,100,1,101"
+    # the same on the other three sides (a mirrored input gives a mirrored output): the last column of the ramp,
+    # (720 - 1.125) / 720, and the first and last rows of a vertical ramp, 1.125 / 576 and (576 - 1.125) / 576
+    "VectorBlur Lock Border off, right edge|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.9984375,0.9984375,0.9984375,0.9984375||-i Source=ramp -i UV=none -i Mask=none uvOffset=4.266666666666667,0 lockBorder=0 motionAmount=1,1 blurType=Uniform method=Gather --frames 0 --window 719,100,720,101"
+    "VectorBlur Lock Border off, bottom edge|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.001953125,0.001953125,0.001953125,1||-i Source=file:vramp.pfm -i UV=none -i Mask=none uvOffset=0,4 lockBorder=0 motionAmount=1,1 blurType=Uniform method=Gather --frames 0 --window 100,0,101,1"
+    "VectorBlur Lock Border off, top edge|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.998046875,0.998046875,0.998046875,1||-i Source=file:vramp.pfm -i UV=none -i Mask=none uvOffset=0,4 lockBorder=0 motionAmount=1,1 blurType=Uniform method=Gather --frames 0 --window 100,575,101,576"
     "VectorBlur Grow RoD|net.sf.openfx.VectorBlur|general|float|bounds=93,95,375,305||-i Source=rod:100,100,400,300 -i UV=none -i Mask=none uvOffset=0,4 growBbox=0,3 motionAmount=1,1 blurType=Uniform method=Gather --frames 0"
     # a Source beyond the format on every side: Gather grows it (UV Offset 3,1 and Grow RoD 2.4: 4 pixels, x divided
     # by the pixel aspect ratio: 3), Scatter stays within the format, unless the mix lets the Source through

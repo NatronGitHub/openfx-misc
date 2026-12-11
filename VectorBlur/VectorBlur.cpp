@@ -242,7 +242,7 @@ enum MethodEnum
 #define kParamBlackOutsideLabel "Black Outside"
 #define kParamBlackOutsideHint "Gather: outside of the Source the picture is black. If unchecked, the " \
     "pixels of the edge of the Source are repeated up to the format, and beyond the format and the Source the picture is " \
-    "mirrored (about the middle of the first column and row, and about the far edge of the last ones)."
+    "mirrored about their outer edges."
 
 #define kParamLockBorder "lockBorder"
 #define kParamLockBorderLabel "Lock Border"
@@ -1088,17 +1088,17 @@ private:
                         if (_s.blackOutside) {
                             continue;
                         }
-                        // beyond the format and the Source, mirrored about the middle of the first pixel, and about
-                        // the far edge of the last one (further than one reflection: the edge); then outside of
-                        // the Source, its nearest pixel
+                        // beyond the format and the Source (the bounding box of both), mirrored about their outer
+                        // edges, on all four sides (further than one reflection: the edge); then outside of the
+                        // Source, its nearest pixel
                         const OfxRectI& m = _mirror;
                         if (sx < m.x1) {
-                            sx = 2 * m.x1 - sx;
+                            sx = 2 * m.x1 - 1 - sx;
                         } else if (m.x2 <= sx) {
                             sx = 2 * m.x2 - 1 - sx;
                         }
                         if (sy < m.y1) {
-                            sy = 2 * m.y1 - sy;
+                            sy = 2 * m.y1 - 1 - sy;
                         } else if (m.y2 <= sy) {
                             sy = 2 * m.y2 - 1 - sy;
                         }
