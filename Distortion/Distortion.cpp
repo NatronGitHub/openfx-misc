@@ -173,9 +173,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              takes the area mean (a summed-area table), with edge repeat when Black Outside is off. Version
 //              2.1 (obsolete) keeps the version-2 behaviour, so old projects render as before without an
 //              upstream transform.
-//              (#352, in version 3.0, not released yet) the UV derivatives
-//              are forward differences, on every row and column (0 on the last column and row; not the
-//              reference's du/dY of 0 on the first row), and the separable blur's kernel width along x is
+//              (#352, in version 3.0, not released yet) the UV derivatives are central differences,
+//              one-sided on the first and last columns and rows (the reference's are forward differences,
+//              half a pixel off, with a derivative of 0 on the last column and row and a du/dY of 0 on the
+//              first row: not copied), and the separable blur's kernel width along x is
 //              the length of (|dx/dX| + blur, dx/dY), at least 1 pixel (it was
 //              max(1, |dx/dX| + |dx/dY|) + blur), likewise along y (the reference gives the longer row its
 //              length and the other axis the footprint's area divided by it, widths that swap where the rows
@@ -204,9 +205,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              2.1): the edge pixels repeat outside the source, as in the tests/nuke reference renders, also
 //              at a U or V of exactly 0 or 1 (black outside took half or a quarter of the edge pixel there).
 //              (in version 3.0, not released yet) with Premultiplied, a neighbouring UV pixel whose alpha is 0
-//              has no UV: the UV derivative towards it is 0 (its UV of 0 gave a footprint as large as the UV
-//              value, a blurred right or top edge of an object over a transparent background). Version 2.1
-//              is unchanged.
+//              has no UV: the UV derivative is one-sided there, from the other neighbour, or 0 if neither has
+//              a UV (its UV of 0 gave a footprint as large as the UV value, a blurred edge of an object over a
+//              transparent background). Version 2.1 is unchanged.
 // LensDistortion 5.0, IDistort and STMap 3.0: an Output Mode, Direction, Extent or U/V Wrap Mode value that is not
 //              an option (a corrupt project) fails the render with an error (#506)
 // (#539, in every version, no bump) on a host that folds the edge handling of transforms (Natron#2518), the Black
@@ -2043,13 +2044,11 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
             switch (plugin) {
             case eDistortionPluginSTMap:
             case eDistortionPluginIDistort: {
-                // the previous pixels: only version 2 (central differences) reads them
-                const bool central = (_uvBehaviour != eUVBehaviourV3);
                 const PIX *uPix    = getPix(eUVChannelU, x, y  );
                 const PIX *uPix_xn = getPix(eUVChannelU, x + 1, y  );
-                const PIX *uPix_xp = (central ? getPix(eUVChannelU, x - 1, y  ) : nullptr);
+                const PIX *uPix_xp = getPix(eUVChannelU, x - 1, y  );
                 const PIX *uPix_yn = getPix(eUVChannelU, x, y + 1);
-                const PIX *uPix_yp = (central ? getPix(eUVChannelU, x, y - 1) : nullptr);
+                const PIX *uPix_yp = getPix(eUVChannelU, x, y - 1);
                 const PIX *vPix, *vPix_xn, *vPix_xp, *vPix_yn, *vPix_yp;
                 if (_planeChannels[eUVChannelV].img == _planeChannels[eUVChannelU].img) {
                     vPix    = uPix;
@@ -2060,9 +2059,9 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
                 } else {
                     vPix =    getPix(eUVChannelV, x, y  );
                     vPix_xn = getPix(eUVChannelV, x + 1, y  );
-                    vPix_xp = (central ? getPix(eUVChannelV, x - 1, y  ) : nullptr);
+                    vPix_xp = getPix(eUVChannelV, x - 1, y  );
                     vPix_yn = getPix(eUVChannelV, x, y + 1);
-                    vPix_yp = (central ? getPix(eUVChannelV, x, y - 1) : nullptr);
+                    vPix_yp = getPix(eUVChannelV, x, y - 1);
                 }
                 const PIX *aPix, *aPix_xn, *aPix_xp, *aPix_yn, *aPix_yp;
                 if (_planeChannels[eUVChannelAlpha].img == _planeChannels[eUVChannelU].img) {
@@ -2080,9 +2079,9 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
                 } else {
                     aPix =    getPix(eUVChannelAlpha, x, y  );
                     aPix_xn = getPix(eUVChannelAlpha, x + 1, y  );
-                    aPix_xp = (central ? getPix(eUVChannelAlpha, x - 1, y  ) : nullptr);
+                    aPix_xp = getPix(eUVChannelAlpha, x - 1, y  );
                     aPix_yn = getPix(eUVChannelAlpha, x, y + 1);
-                    aPix_yp = (central ? getPix(eUVChannelAlpha, x, y - 1) : nullptr);
+                    aPix_yp = getPix(eUVChannelAlpha, x, y - 1);
                 }
                 // compute gradients before wrapping
                 double u = getVal(eUVChannelU, uPix, nullptr);
@@ -2098,53 +2097,61 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
                 }
 
                 double ux, uy, vx, vy;
-                {
+                if (_uvBehaviour == eUVBehaviourV3) {
+                    // version 3: central differences, one-sided where a neighbour has no UV (beyond the
+                    // edge of the UV image, or, with Premultiplied, a UV alpha of 0: its UV of 0 would give a
+                    // footprint as large as the UV value at the edge of an object over a transparent
+                    // background), and 0 where neither has one
+                    // the UV of a neighbour, if it has one
+                    struct NeighbourUV
+                    {
+                        bool ok;
+                        double u, v;
+                    };
+                    auto neighbour = [&](const PIX* pU, const PIX* pV, const PIX* pA) {
+                        NeighbourUV n = { true, getVal(eUVChannelU, pU, uPix), getVal(eUVChannelV, pV, vPix) };
+                        // no pixel there (beyond the UV image) in the U or V image, when it is connected
+                        n.ok = ( !_planeChannels[eUVChannelU].img || pU ) && ( !_planeChannels[eUVChannelV].img || pV );
+                        if (_unpremultUV) {
+                            const double na = getVal(eUVChannelAlpha, pA, aPix);
+                            n.ok = n.ok && (!_planeChannels[eUVChannelAlpha].img || pA) && (na != 0.);
+                            unpremult(na, &n.u, &n.v);
+                        }
+
+                        return n;
+                    };
+                    // the derivative of c from its next (n) and previous (p) neighbours
+                    auto derivative = [](double c, bool okn, double n, bool okp, double p) {
+                        return (okn && okp) ? (n - p) / 2. : okn ? (n - c) : okp ? (c - p) : 0.;
+                    };
+                    const NeighbourUV xn = neighbour(uPix_xn, vPix_xn, aPix_xn);
+                    const NeighbourUV xp = neighbour(uPix_xp, vPix_xp, aPix_xp);
+                    const NeighbourUV yn = neighbour(uPix_yn, vPix_yn, aPix_yn);
+                    const NeighbourUV yp = neighbour(uPix_yp, vPix_yp, aPix_yp);
+                    ux = derivative(u, xn.ok, xn.u, xp.ok, xp.u);
+                    vx = derivative(v, xn.ok, xn.v, xp.ok, xp.v);
+                    uy = derivative(u, yn.ok, yn.u, yp.ok, yp.u);
+                    vy = derivative(v, yn.ok, yn.v, yp.ok, yp.v);
+                } else {
+                    // version 2: central differences (a missing neighbour is the pixel itself)
                     double u_xn = getVal(eUVChannelU, uPix_xn, uPix);
                     double u_yn = getVal(eUVChannelU, uPix_yn, uPix);
                     double v_xn = getVal(eUVChannelV, vPix_xn, vPix);
                     double v_yn = getVal(eUVChannelV, vPix_yn, vPix);
+                    double u_xp = getVal(eUVChannelU, uPix_xp, uPix);
+                    double u_yp = getVal(eUVChannelU, uPix_yp, uPix);
+                    double v_xp = getVal(eUVChannelV, vPix_xp, vPix);
+                    double v_yp = getVal(eUVChannelV, vPix_yp, vPix);
                     if (_unpremultUV) {
-                        const double a_xn = getVal(eUVChannelAlpha, aPix_xn, aPix);
-                        const double a_yn = getVal(eUVChannelAlpha, aPix_yn, aPix);
-                        unpremult(a_xn, &u_xn, &v_xn);
-                        unpremult(a_yn, &u_yn, &v_yn);
-                        if (_uvBehaviour == eUVBehaviourV3) {
-                            // version 3: a neighbour with a zero UV alpha has no UV (premultiplied, its UV is
-                            // 0, which would give a footprint as large as the UV value at the right or top edge
-                            // of an object over a transparent background): its derivative is 0, as on the
-                            // last column (row). Version 2 keeps the neighbour's UV.
-                            if (a_xn == 0.) {
-                                u_xn = u;
-                                v_xn = v;
-                            }
-                            if (a_yn == 0.) {
-                                u_yn = u;
-                                v_yn = v;
-                            }
-                        }
+                        unpremult(getVal(eUVChannelAlpha, aPix_xn, aPix), &u_xn, &v_xn);
+                        unpremult(getVal(eUVChannelAlpha, aPix_yn, aPix), &u_yn, &v_yn);
+                        unpremult(getVal(eUVChannelAlpha, aPix_xp, aPix), &u_xp, &v_xp);
+                        unpremult(getVal(eUVChannelAlpha, aPix_yp, aPix), &u_yp, &v_yp);
                     }
-                    if (_uvBehaviour == eUVBehaviourV3) {
-                        // forward differences, as the tests/nuke reference: on the last column (row),
-                        // whose next pixel is the edge pixel itself, the derivative along x (y) is 0
-                        ux = u_xn - u;
-                        vx = v_xn - v;
-                        uy = u_yn - u;
-                        vy = v_yn - v;
-                    } else {
-                        // version 2: central differences
-                        double u_xp = getVal(eUVChannelU, uPix_xp, uPix);
-                        double u_yp = getVal(eUVChannelU, uPix_yp, uPix);
-                        double v_xp = getVal(eUVChannelV, vPix_xp, vPix);
-                        double v_yp = getVal(eUVChannelV, vPix_yp, vPix);
-                        if (_unpremultUV) {
-                            unpremult(getVal(eUVChannelAlpha, aPix_xp, aPix), &u_xp, &v_xp);
-                            unpremult(getVal(eUVChannelAlpha, aPix_yp, aPix), &u_yp, &v_yp);
-                        }
-                        ux = (u_xn - u_xp) / 2.;
-                        vx = (v_xn - v_xp) / 2.;
-                        uy = (u_yn - u_yp) / 2.;
-                        vy = (v_yn - v_yp) / 2.;
-                    }
+                    ux = (u_xn - u_xp) / 2.;
+                    vx = (v_xn - v_xp) / 2.;
+                    uy = (u_yn - u_yp) / 2.;
+                    vy = (v_yn - v_yp) / 2.;
                 }
                 u = (u - _uOffset) * _uScale; // IDistort 3: in square pixels, divided by _uPar below
                 ux *= _uScale / _uPar;

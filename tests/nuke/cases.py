@@ -3531,8 +3531,8 @@ CASES += [
     # documented difference, the tests/nuke reference renders show no effect
     # from its premultiplied knob, #470). STMap: the columns where alpha is
     # not 0 (the alpha-0 case above has the others). IDistort, with the
-    # checkbox off: ours is within 0.0013 of the reference (on one row:
-    # y = 18, x = 27 to 30; elsewhere 1e-3).
+    # checkbox off: a documented difference too (the reference's forward
+    # differences, KNOWN below).
     case("IDistort uv = rgb, alpha ramp from 0",
          ("IDistort", {"uv": "rgb"}), (ofx_id("IDistort"), {}),
          **_idistort_inputs("uvwarp_pa"), tolerance=2e-3),
@@ -3590,9 +3590,8 @@ CASES += [
          **_idistort_inputs("uvwarp"), tolerance=8e-3),
     # V flipped, on the checker: dv/dY is negative (a flipped footprint), and
     # the kernel near the first UV row reads a source that is not linear
-    # in y. The reference sets du/dY to 0 on that row, and we don't: 7.7e-3
-    # there, within the checker's tolerance for the reference's rounding
-    # (1.81e-2 elsewhere)
+    # in y. The reference sets du/dY to 0 on that row, and its derivatives
+    # are forward differences, 0 on the last row and column: DOCUMENTED
     case("STMap uv = rgb, V flipped, blur = blue (1), blur scale 3, checker",
          ("STMap", {"uv": "rgb", "blur": "rgba.blue", "blur_scale": 3}),
          (ofx_id("STMap"), {"channelBlur": 2, "blurScale": 3}),
@@ -5615,9 +5614,10 @@ KNOWN = {
         # Transform's Box does. This is a defect of the reference: two menu
         # options give the same render, and Box means something else once a
         # blur is set. Measured, the largest difference (red): "STMap shift
-        # 0.3,0.7" 0.154 (x = 7, y = 0: the reference 1.129, ours 0.975);
-        # "STMap shift 0.4902,0.4898" 0.024 (3, 8: 0.584, 0.608); "STMap uv =
-        # rgb" 0.632 (31, 1: 0.382, -0.25); "IDistort uv = rgb, uv scale 2"
+        # 0.3,0.7" 0.154 (x = 16, y = 11: the reference 1.129, ours 0.975);
+        # "STMap shift 0.4902,0.4898" 0.024 (3, 9: 0.584, 0.608); "STMap uv =
+        # rgb" 0.334 (5, 15: 0.084, -0.25; 0.632 at the last column with
+        # forward differences); "IDistort uv = rgb, uv scale 2"
         # 0.0155 (15, 3: -1.630, -1.646); "IDistort uv = rgb" 0.0142 (19, 8:
         # -0.989, -0.974). Evidence: with the copy, these cases matched the
         # reference within 1e-4 (the two shifts) and 1e-3 (the others).
@@ -5630,6 +5630,24 @@ KNOWN = {
         # the light, a feature kept from 1.0 (maintainer decision); the
         # reference renders take its absolute value
         ("GodRays scale -1", None),
+        # The reference's UV derivatives (the footprint of IDistort and
+        # STMap) are forward differences, u(x + 1) - u(x), on every pixel,
+        # so its footprint is half a pixel off; on the last column (row)
+        # the derivative along x (y) is 0, so the footprint there is one
+        # pixel even where the map minifies (#352, where IDistort and STMap
+        # 3 first copied it). Version 3 uses central differences, one-sided
+        # on the first and last columns and rows. This is a defect of the
+        # reference: the footprint is shifted, and the last column and row
+        # alias. Measured, the largest difference: "IDistort uv = rgb, alpha
+        # ramp from 0" 0.015 (x = 7, y = 31, the last row, red: the
+        # reference 0.0236, ours 0.0087); "STMap uv = rgb, blur = blue,
+        # alpha ramp from 0" 0.0175 (8, 0: -0.793, -0.775); "STMap uv =
+        # rgb, V flipped, blur = blue (1), blur scale 3, checker" 0.131
+        # (31, 31, the last column and row: 1.095, 0.964). Evidence: these
+        # cases passed (at 2e-3, 4e-3 and 2e-2) with forward differences.
+        ("IDistort uv = rgb, alpha ramp from 0", None),
+        ("STMap uv = rgb, blur = blue, alpha ramp from 0", None),
+        ("STMap uv = rgb, V flipped, blur = blue (1), blur scale 3, checker", None),
         # With Filter = Impulse, the reference's IDistort and STMap take the
         # pixel that contains the sample position plus 0.01 pixel along x
         # and y (#467, where IDistort and STMap 3 first copied it): measured
