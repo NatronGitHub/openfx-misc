@@ -5404,6 +5404,40 @@ CASES += [
 ]
 
 
+# ------------------------------------------- Twins of documented differences
+# Each known difference keeps a passing twin unless every compared pixel of it
+# fails (maintainer, 2026-12-11): the same render with its tolerance just above
+# the measured largest difference ("bound"), or without the pixels that differ
+# (a region), so that the accepted difference is held and a regression still
+# fails. (The GodRays Translate twins are with their cases above.)
+def _twin(name, label, **kwargs):
+    """Adds the twin of the case name: a copy named "name, label"."""
+    (base,) = [_c for _c in CASES if _c["name"] == name]
+    CASES.append(dict(base, name="%s, %s" % (name, label), **kwargs))
+
+
+# Impulse 0.01 offset: only the columns whose x is 0.005 or 0.0098 pixel
+# before a checker edge differ (x = 3, 7, ... 27); y matches everywhere
+_twin("STMap shift 0.495,0.505, impulse, checker", "first 3 columns",
+      region=(0, 0, 3, 30))
+_twin("STMap shift 0.4902,0.4898, impulse, checker", "first 3 columns",
+      region=(0, 0, 3, 30))
+# UV derivatives: the IDistort case differs only at x = 7 and 8, y >= 22
+_twin("IDistort uv = rgb, alpha ramp from 0", "rows below 22",
+      region=(0, 0, WIDTH, 22))
+_twin("STMap uv = rgb, blur = blue, alpha ramp from 0", "bound",
+      tolerance=1.8e-2)
+_twin("STMap uv = rgb, V flipped, blur = blue (1), blur scale 3, checker",
+      "bound", tolerance=0.14)
+# Box as the footprint mean
+_twin("STMap shift 0.3,0.7, box, checker", "bound", tolerance=0.16)
+_twin("STMap shift 0.4902,0.4898, box, checker", "bound", tolerance=2.5e-2)
+_twin("STMap uv = rgb, box, checker", "bound", tolerance=0.34)
+_twin("IDistort uv = rgb, uv scale 2, box (minifies)", "bound",
+      tolerance=1.6e-2)
+_twin("IDistort uv = rgb, box", "bound", tolerance=1.5e-2)
+
+
 # ----------------------------------------------- Known divergences, by case
 # The differences the runs found, with the issue that records each one
 # (DOCUMENTED: differences that are intentional, accepted, or come from
@@ -5649,7 +5683,9 @@ KNOWN = {
         # rgb" 0.334 (5, 15: 0.084, -0.25; 0.632 at the last column with
         # forward differences); "IDistort uv = rgb, uv scale 2"
         # 0.0155 (15, 3: -1.630, -1.646); "IDistort uv = rgb" 0.0142 (19, 8:
-        # -0.989, -0.974). Evidence: with the copy, these cases matched the
+        # -0.989, -0.974). Pixels beyond 2e-3: 371, 322, 360, 949 and 989
+        # (of 900, 900, 1024, 1024 and 1024); each has a bound twin.
+        # Evidence: with the copy, these cases matched the
         # reference within 1e-4 (the two shifts) and 1e-3 (the others).
         ("STMap shift 0.3,0.7, box, checker", None),
         ("STMap shift 0.4902,0.4898, box, checker", None),
@@ -5671,7 +5707,9 @@ KNOWN = {
         # reference 0.0236, ours 0.0087); "STMap uv = rgb, blur = blue,
         # alpha ramp from 0" 0.0175 (8, 0: -0.793, -0.775); "STMap uv =
         # rgb, V flipped, blur = blue (1), blur scale 3, checker" 0.131
-        # (31, 31, the last column and row: 1.095, 0.964). Evidence: these
+        # (31, 31, the last column and row: 1.095, 0.964). Pixels beyond the
+        # tolerance: 15 of 1024 (x = 7 and 8, y >= 22: a region twin), 150
+        # of 768 and 47 of 1024 (bound twins). Evidence: these
         # cases passed (at 2e-3, 4e-3 and 2e-2) with forward differences.
         ("IDistort uv = rgb, alpha ramp from 0", None),
         ("STMap uv = rgb, blur = blue, alpha ramp from 0", None),
@@ -5687,8 +5725,9 @@ KNOWN = {
         # reference: a constant offset that shifts the image by up to a
         # pixel near the pixel edges. Measured: the full contrast of the
         # checker, 1.75 (x = 3, y = 0, red: the reference 1.5, ours -0.25),
-        # in both cases. Evidence: these cases passed at 1e-4 with the 0.01
-        # offset.
+        # in both cases, on 210 of the 900 pixels (the columns x = 3, 7, ...
+        # 27: region twins without them). Evidence: these cases passed at
+        # 1e-4 with the 0.01 offset.
         ("STMap shift 0.495,0.505, impulse, checker", None),
         ("STMap shift 0.4902,0.4898, impulse, checker", None),
         # With Gamma 0, the reference's GodRays draws every intermediate
@@ -5700,7 +5739,8 @@ KNOWN = {
         # is a defect of the reference: the colour params stop working at
         # the single value 0, while Gamma 0.01 renders the geometric ramp.
         # Measured: 0.57 at most (x = 31, y = 0, red: the reference 2.465,
-        # ours 3.037). Evidence: this case passed when GodRays copied it.
+        # ours 3.037); all 1024 pixels differ (no twin). Evidence: this case
+        # passed when GodRays copied it.
         ("GodRays scale 2, steps 3, from 2, to 0.5, gamma 0", None),
         # With a Steps of 0 or less, the reference's GodRays passes the
         # source through unchanged: From Color (and To Color) are ignored. Its
@@ -5712,7 +5752,7 @@ KNOWN = {
         # a defect of the reference of the same kind as Gamma 0: a colour
         # param stops working at some values of another param. Measured: 2.94 at most
         # (x = 31, y = 0, red: the reference 2.9375, the source, ours
-        # 5.875, twice the source).
+        # 5.875, twice the source); all 1024 pixels differ (no twin).
         # Evidence: this case passed while GodRays 2 copied the pass-through.
         ("GodRays from 2, steps -1", None),
         # Premult supports only RGBA: the host converts an RGB input to RGBA
