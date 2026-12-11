@@ -2826,8 +2826,8 @@ CASES.append(case(
     "Transform skewX 1, checker",
     ("Transform", {"skewX": 1, "center": CENTRE["nuke"]}),
     (TRANSFORM, {"skewX": 1, "center": CENTRE["ofx"]}), **_MINIFY))
-# The same shears with the other Downscale Filtering options: Off (the
-# supersampling) and Rows match the reference; Feline, which filters them
+# The same shears with the other Downscale Filtering options: Supersampling
+# and Rows match the reference; Feline, which filters them
 # along the directions they stretch and shrink the image
 # (NatronGitHub/openfx-supportext#292), differs by design (DOCUMENTED).
 for _name, _knobs, _kwargs in (
@@ -2836,7 +2836,7 @@ for _name, _knobs, _kwargs in (
         ("skewY 0.3", {"skewY": .3},
          dict(input="ramp", region=INNER, channels="rgba", tolerance=1e-3)),
         ("skewX 1, checker", {"skewX": 1}, _MINIFY)):
-    for _option in ("Off", "Feline", "Rows"):
+    for _option in ("Supersampling", "Feline", "Rows"):
         CASES.append(case(
             "Transform %s, %s" % (_name, _option),
             ("Transform", dict(_knobs, center=CENTRE["nuke"])),

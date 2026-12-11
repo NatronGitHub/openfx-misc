@@ -1349,7 +1349,7 @@ tests=(
     # Downscale Filtering (#270, #493): a 1-pixel checker scaled by 0.4 aliases with the supersampling
     # (Off: 0.474 to 0.526); with Exact, the kernel widened by 2.5, it is uniform grey (0.4996 to 0.5004)
     "Transform prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|range=0.499,0.501||-i Source=checker:1 scale=0.4,0.4 downscaleFiltering=Exact --frames 0 --window 300,250,340,290"
-    "Transform no prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|tol=0.005+max=0.5263,0.5263,0.5263,0.5263||-i Source=checker:1 scale=0.4,0.4 downscaleFiltering=Off --frames 0 --window 300,250,340,290"
+    "Transform no prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|tol=0.005+max=0.5263,0.5263,0.5263,0.5263||-i Source=checker:1 scale=0.4,0.4 downscaleFiltering=Supersampling --frames 0 --window 300,250,340,290"
     # Downscale Filtering is Exact (1) by default in the current versions of Transform, TransformMasked,
     # CornerPin, CornerPinMasked, Card3D and Reformat, and Off (0) in DirBlur and in the obsolete
     # CornerPin, CornerPinMasked and Reformat 1 (#270, #493)
@@ -1367,9 +1367,11 @@ tests=(
     # with a similarity of canonical coordinates. (0,0) and (768,0) to (0,0) and (0,768) on the PAL input
     # (PAR 768/720): a rotation by 90 degrees, with a scale of 768/720 in pixels (the output RoD is
     # x -614.4..0, y 0..768 pixels) or of 1 in canonical coordinates (x -540..0 pixels, y 0..768),
-    # one more pixel on each side for the filter (except y1, clipped by the window at 0)
+    # one more pixel on each side for the filter (except y1, clipped by the window at 0); in pixels, version 1
+    # scales the image down along one axis, so with Black Outside its RoD grows by one more pixel on each side,
+    # where the edges fade (https://github.com/NatronGitHub/openfx-supportext/pull/387; it was -541,0,1,769)
     "CornerPin two pins pixel similarity|net.sf.openfx.CornerPinPlugin|filter|float|bounds=-616,0,1,769||-i Source=rod:0,0,768,576 enable3=0 enable4=0 from1=0,0 from2=768,0 to1=0,0 to2=0,768 --frames 0 --window -700,0,10,800"
-    "CornerPin 1 two pins canonical similarity|net.sf.openfx.CornerPinPlugin|filter|float|bounds=-541,0,1,769||-m 1 -i Source=rod:0,0,768,576 enable3=0 enable4=0 from1=0,0 from2=768,0 to1=0,0 to2=0,768 --frames 0 --window -700,0,10,800"
+    "CornerPin 1 two pins canonical similarity|net.sf.openfx.CornerPinPlugin|filter|float|bounds=-542,0,2,770||-m 1 -i Source=rod:0,0,768,576 enable3=0 enable4=0 from1=0,0 from2=768,0 to1=0,0 to2=0,768 --frames 0 --window -700,0,10,800"
     "Reformat prefilter scale 0.4 checker|net.sf.openfx.Reformat|filter|float|range=0.499,0.501||-i Source=checker:1 reformatType=Scale reformatScale=0.4,0.4 downscaleFiltering=Exact --frames 0 --window 100,100,140,140"
     # Feline also blurs it, less than Exact (EWA's Gaussian is narrower than the widened Cubic): 0.4904
     # to 0.5096, about a third of the supersampling's aliasing; the maximum and the value of the choice
@@ -1433,7 +1435,11 @@ tests=(
     # Card3D builds its own rotations (Rotate, and the camera's Window Roll) with the same exact sine
     # and cosine (#473); with its defaults, it renders these as Transform does.
     "Transform rotate 180 scale 0.25 impulse checker|net.sf.openfx.TransformPlugin|filter|float|range=0,0||-i Source=checker:1 rotate=180 scale=0.25,0.25 center=0,0 filter=Impulse --frames 0 --window -100,-100,-60,-60"
-    "Transform rotate 270 box checker|net.sf.openfx.TransformPlugin|filter|float|tol=2e-6+mean=0.4972376,0.4972376,0.4972376,0.4972376||-i Source=checker:1 rotate=270 center=360.5,288 filter=Box --frames 0"
+    # Box, a quarter turn of checker:1: at the PAR of 16/15 it scales one axis down by 15/16, so with Black
+    # Outside the RoD grows by Box's reach there and the edges fade
+    # (https://github.com/NatronGitHub/openfx-supportext/pull/387): the mean over the RoD is 0.4945055 (it was
+    # 0.4972376)
+    "Transform rotate 270 box checker|net.sf.openfx.TransformPlugin|filter|float|tol=2e-6+mean=0.4945055,0.4945055,0.4945055,0.4945055||-i Source=checker:1 rotate=270 center=360.5,288 filter=Box --frames 0"
     "Transform rotate 180 scale 0.25 centred impulse checker|net.sf.openfx.TransformPlugin|filter|float|range=0,0+bounds=269,215,451,361||-i Source=checker:1 rotate=180 scale=0.25,0.25 filter=Impulse --frames 0"
     "Transform rotate 90 centred impulse checker|net.sf.openfx.TransformPlugin|filter|float|bounds=89,0,631,576+tol=1e-6+mean=0.4981550,0.4981550,0.4981550,0.4981550||-i Source=checker:1 rotate=90 filter=Impulse --frames 0"
     "Transform rotate 90 PAR tie impulse column 8|net.sf.openfx.TransformPlugin|filter|float|tol=1e-6+mean=0.765625,0.765625,0.765625,1||-i Source=file:vramp32.pfm rotate=90 center=17.066666666666666,16 filter=Impulse --frames 0 --window 8,4,9,28"
@@ -1473,11 +1479,12 @@ tests=(
     "CornerPin prefilter Lanczos6 edge tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=250,200 to2=470,190 to3=460,380 to4=260,370 filter=Lanczos6 downscaleFiltering=Exact black_outside=0 --frames 0 --window 230,180,330,260"
     # Extend Edges (#534, https://github.com/NatronGitHub/openfx-supportext/pull/346), off by default: with Black
     # Outside off, the RoD is the transformed source RoD, here the 720x576 source scaled by 0.5 about its centre
-    # (180,144,540,432). Checked, the RoD also covers the source RoD (0,0,720,576), filled on each output row by
-    # repeating an end of the row's span of the transformed image
-    # (https://github.com/NatronGitHub/openfx-supportext/pull/352): a solid source gives a solid output, also in
+    # (180,144,540,432). Checked, the RoD also covers the source RoD (0,0,720,576), rendered as with Black Outside
+    # off: the filters clamp their taps to the source's edge, so beyond each edge its edge pixels repeat and beyond
+    # each corner a wedge takes the corner pixel's colour
+    # (https://github.com/NatronGitHub/openfx-supportext/pull/380): a solid source gives a solid output, also in
     # the corners outside the transformed image, and a tile there matches the full render, a rotated checker
-    # included (its span changes from row to row). With Black Outside on, Extend Edges changes
+    # included. With Black Outside on, Extend Edges changes
     # nothing. hostDemo's pixel aspect ratio is 16/15, so a translation of 200 is 187.5 pixels (the RoD ends at
     # 908), and the CornerPin "to" points at x 200 and 560 are pixels 187.5 and 525.
     "Transform extend edges default off|net.sf.openfx.TransformPlugin|filter|float|value:extendEdges=0+bounds=180,144,540,432||-i Source=solid:0.25,0.5,0.75,1 scale=0.5,0.5 black_outside=0 --frames 0"
@@ -1485,7 +1492,9 @@ tests=(
     "Transform extend edges corner|net.sf.openfx.TransformPlugin|filter|float|bounds=0,0,100,80+tol=1e-6+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 scale=0.5,0.5 black_outside=0 extendEdges=1 --frames 0 --window 0,0,100,80"
     "Transform extend edges translate|net.sf.openfx.TransformPlugin|filter|float|bounds=0,0,908,576+tol=1e-6+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 translate=200,0 black_outside=0 extendEdges=1 --frames 0 --window -100,-100,1100,700"
     "Transform extend edges tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile+bounds=0,0,200,150||-i Source=checker:3 scale=0.5,0.5 rotate=15 filter=Lanczos6 black_outside=0 extendEdges=1 --frames 0 --window 0,0,200,150"
-    "Transform extend edges black outside|net.sf.openfx.TransformPlugin|filter|float|bounds=179,143,541,433||-i Source=solid:0.25,0.5,0.75,1 scale=0.5,0.5 black_outside=1 extendEdges=1 --frames 0"
+    # (with Black Outside, the RoD of the image scaled down grows by the filter's reach, where its edges fade:
+    # https://github.com/NatronGitHub/openfx-supportext/pull/387; it was 179,143,541,433)
+    "Transform extend edges black outside|net.sf.openfx.TransformPlugin|filter|float|bounds=178,141,542,435||-i Source=solid:0.25,0.5,0.75,1 scale=0.5,0.5 black_outside=1 extendEdges=1 --frames 0"
     "TransformMasked extend edges scale 0.5|net.sf.openfx.TransformMaskedPlugin|general|float|value:extendEdges=1+bounds=0,0,720,576+tol=1e-6+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none scale=0.5,0.5 black_outside=0 extendEdges=1 --frames 0"
     "CornerPin extend edges default off|net.sf.openfx.CornerPinPlugin|filter|float|value:extendEdges=0+bounds=187,150,525,430||-i Source=solid:0.25,0.5,0.75,1 to1=200,150 to2=560,150 to3=560,430 to4=200,430 black_outside=0 --frames 0"
     "CornerPin extend edges|net.sf.openfx.CornerPinPlugin|filter|float|bounds=0,0,720,576+tol=1e-6+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 to1=200,150 to2=560,150 to3=560,430 to4=200,430 black_outside=0 extendEdges=1 --frames 0"

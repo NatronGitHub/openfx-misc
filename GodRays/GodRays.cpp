@@ -110,6 +110,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // #539, in every version (no bump): on a host that folds the edge handling of transforms (Natron#2518), the Black
 //      Outside or Extend Edges of the transforms concatenated from upstream replaces Black Outside (Extend Edges:
 //      the edge pixels repeat, as with Black Outside off). Other hosts render as before.
+// 1.1 and 2.0: with Black Outside, where a transform scales the image down, the supersampling keeps the samples
+//      just outside the source edge, so the edges are antialiased instead of losing their outer half
+//      (SupportExt#387).
 
 // GodRays 2: Black Outside on by default
 constexpr unsigned int kPluginVersionBlackOutside = 2;
@@ -1515,9 +1518,9 @@ godRaysSample(const GodRaysBuffer<nComponents>& I,
     }
     // the taps, as indices from the start of I.r: clamped to it without black (where they are beyond the box, the
     // nearest pixel of I.r is the edge pixel of the box), and black beyond the box (passed as the RoD)
-    OfxsFilterPrefilterTaps ta;
-    OfxsFilterPrefilterTaps tc;
     constexpr FilterEnum tableFilter = godRaysTableFilter(filter);
+    OfxsFilterRowsTaps<tableFilter> ta;
+    OfxsFilterRowsTaps<tableFilter> tc;
     if ( !ofxsFilterRowsTaps<tableFilter>(fa, wa, !edge, ai1, ai2, a1, a2, &ta) ) {
         return;
     }

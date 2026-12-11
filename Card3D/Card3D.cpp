@@ -101,7 +101,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // 1.1: importing a chan or Boujou file no longer sets NaN or infinite rotation and focal length keys (NaN audit);
 //      a transform matrix whose inverse overflows (huge entries, e.g. a concatenated source transform) is reported as not invertible (SupportExt #229)
 // 1.1: the Lanczos4, Lanczos6 and Sinc4 filters (appended options) and the
-//      Downscale Filtering choice (after Black Outside): Off (the supersampling), Exact, Feline and Rows
+//      Downscale Filtering choice (after Black Outside): Supersampling, Exact, Feline, Rows and None
 //      (issue #270, SupportExt#280, SupportExt#332, SupportExt#349).
 //      Exact is the default (a fix for aliasing: scaling down filters the image; it is exact for scales and for
 //      rotations with a uniform scale, and slightly soft for shears, anisotropic scales after a rotation and
@@ -111,6 +111,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      (getClipPreferences set it with the Source connected, which the spec only allows then).
 // 1.1: a source pixel aspect ratio that is 0, negative or NaN is taken as 1, for the Size output format
 //      and for the source format of the card (it gave an invalid output format or card).
+// 1.1: with Black Outside, where the image is scaled down, Downscale Filtering Supersampling, Exact and
+//      Feline fade its edges (the output pixels just outside the source keep their footprint; the outer
+//      half of each edge was lost) and the region of definition grows by the filter's reach
+//      (SupportExt#387).
 
 #define kParamSrcClipChanged "srcClipChanged"
 
