@@ -231,6 +231,12 @@ pfm("delta.pfm", 1, 1, lambda x, y, c: 1.)
 # diffa.pfm, diffb.pfm: 64x48 PF solid colours (0.25,0.5,0.75) and (0.5,0.5,0.25), for Difference
 # with opaque inputs (#opaque)
 pfm("diffa.pfm", 64, 48, lambda x, y, c: (0.25, 0.5, 0.75)[c])
+# stnan.pfm: a 64x48 PF STMap, U = 3e38 everywhere and V = (y + 0.5) / 48 (hostDemo reads only finite values: with
+# UV Scale 1e300 and U Wrap Mode Repeat, U wraps to inf - floor(inf), NaN, and the footprint stays one pixel wide)
+pfm("stnan.pfm", 64, 48, lambda x, y, c: (3e38, (y + 0.5) / 48., 0.)[c])
+# uvjinf.pfm: a 64x48 PF UV offset map, U = 0 and V = 0.3, except U = 3e38 at pixel (5,20): at UV Scale 1e300, pixel
+# (4,20) has a finite position and an infinite footprint (du/dX)
+pfm("uvjinf.pfm", 64, 48, lambda x, y, c: 3e38 if (x, y, c) == (5, 20, 0) else (0., 0.3, 0.)[c])
 pfm("diffb.pfm", 64, 48, lambda x, y, c: (0.5, 0.5, 0.25)[c])
 # histeq.pfm: a 64x48 PF, grey 0.25 on the left half (x < 32) and 0.75 on the right; histeqm.alpha.pfm: a 64x48 Pf
 # mask, 1 on the left half and 0 on the right, for HistEQCImg
@@ -604,6 +610,15 @@ else
     echo "note: hostDemo has no -c generator: the renders in the generator context are skipped"
 fi
 
+# Does hostDemo pass the edge handling of a folded transform to the plug-ins (--transform-edges=N,
+# openfx#509)? Its usage says so. Without it, the renders with --transform-edges are skipped.
+te_ok=0
+if grep -q -- '--transform-edges' usage.log; then
+    te_ok=1
+else
+    echo "note: hostDemo has no --transform-edges: the renders with folded edge handling are skipped"
+fi
+
 # Does hostDemo render with OpenGL here (--gpu=opengl: openfx#367, built with
 # OFX_HOSTSUPPORT_OPENGL, with an OpenGL context)? An older hostDemo rejects the option, one built
 # without it says so, one without a context warns: all name the option. A capable one only says
@@ -854,9 +869,11 @@ tests=(
     # the edge row of the shrunk image (the same mean), Black is transparent black
     "AdjustRoD shrink Nearest added rows|net.sf.openfx.AdjustRoDPlugin|filter|*|mean=0.134,0.134,0.134,0.134||-i Source=ramp addPixels=-100,100 boundary=1 --frames 0 --window 0,-50,100,-49"
     "AdjustRoD shrink Black added rows|net.sf.openfx.AdjustRoDPlugin|filter|*|mean=0,0,0,0||-i Source=ramp addPixels=-100,100 boundary=0 --frames 0 --window 0,-50,100,-49"
-    # version 2 truncates -16 / PAR to 14 whole pixels (the PAR as a float), version 1 shrinks by 16 canonical, 15
-    # pixels enclosing: the window 0-20 of the ramp renders the pixels 14 to 19 (mean 17 / 720) or 15 to 19 (17.5 / 720)
-    "AdjustRoD shrink whole pixels|net.sf.openfx.AdjustRoDPlugin|filter|float|tol=0.0002+mean=0.023611,0.023611,0.023611,0.023611||-i Source=ramp addPixels=-16,-16 --frames 0 --window 0,288,20,289"
+    # version 2 truncates -16 / PAR = -16 * 720 / 768 = -15 (exact in double) to 15 whole pixels, version 1 shrinks
+    # by 16 canonical, 15 pixels enclosing: in both, the window 0-20 of the ramp ((x + 0.5) / 720) renders the
+    # pixels 15 to 19 (mean 17.5 / 720). The tests/nuke reference shrinks by 14 there (its PAR is a float, and
+    # 16 / float(768/720) is just below 15); we don't match it to that rounding (maintainer, 2026-12-10).
+    "AdjustRoD shrink whole pixels|net.sf.openfx.AdjustRoDPlugin|filter|float|tol=0.0002+mean=0.024306,0.024306,0.024306,0.024306||-i Source=ramp addPixels=-16,-16 --frames 0 --window 0,288,20,289"
     "AdjustRoD v1 shrink|net.sf.openfx.AdjustRoDPlugin|filter|float|tol=0.0002+mean=0.024306,0.024306,0.024306,0.024306||-m 1 -i Source=ramp addPixels=-16,-16 --frames 0 --window 0,288,20,289"
     # the default amount: 25 in version 2 (23 pixels in x: the window -30 to -20 renders -23 to -21, the edge
     # pixels with Nearest), 0 (an identity) in version 1
@@ -1336,29 +1353,37 @@ tests=(
     "Card3D Lanczos4 solid|net.sf.openfx.Card3D|filter|float|multipar=true+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 filter=Lanczos4 cardRotate=0,0,10 --frames 0 --window 300,250,400,300"
     "Reformat Lanczos6 scale 0.5 solid|net.sf.openfx.Reformat|filter|float|multipar=true+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 reformatType=Scale reformatScale=0.5,0.5 filter=Lanczos6 --frames 0 --window 100,100,200,200"
     # Downscale Filtering (#270, #493): a 1-pixel checker scaled by 0.4 aliases with the supersampling
-    # (Off: 0.474 to 0.526); with Exact, the kernel widened by 2.5, it is uniform grey (0.4996 to 0.5004)
+    # (Supersampling: 0.474 to 0.526); with Exact, the kernel widened by 2.5, it is uniform grey (0.4996 to 0.5004)
     "Transform prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|range=0.499,0.501||-i Source=checker:1 scale=0.4,0.4 downscaleFiltering=Exact --frames 0 --window 300,250,340,290"
-    "Transform no prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|tol=0.005+max=0.5263,0.5263,0.5263,0.5263||-i Source=checker:1 scale=0.4,0.4 downscaleFiltering=Off --frames 0 --window 300,250,340,290"
+    "Transform no prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|tol=0.005+max=0.5263,0.5263,0.5263,0.5263||-i Source=checker:1 scale=0.4,0.4 downscaleFiltering=Supersampling --frames 0 --window 300,250,340,290"
     # Downscale Filtering is Exact (1) by default in the current versions of Transform, TransformMasked,
-    # CornerPin, CornerPinMasked, Card3D and Reformat, and Off (0) in DirBlur and in the obsolete
-    # CornerPin, CornerPinMasked and Reformat 1 (#270, #493)
+    # CornerPin, CornerPinMasked, Card3D and Reformat, and Supersampling (0) in DirBlur and in the obsolete
+    # Transform, TransformMasked, CornerPin, CornerPinMasked and Card3D 1 and Reformat 2 and 1, which render
+    # as Natron 2.5.0 did (#270, #493); Transform 1 at Scale 0.4 aliases as "Transform no prefilter scale 0.4
+    # checker"
     "Transform default prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|range=0.499,0.501+value:downscaleFiltering=1||-i Source=checker:1 scale=0.4,0.4 --frames 0 --window 300,250,340,290"
+    "Transform 1 default no prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|tol=0.005+max=0.5263,0.5263,0.5263,0.5263+value:downscaleFiltering=0||-m 1 -i Source=checker:1 scale=0.4,0.4 --frames 0 --window 300,250,340,290"
     "TransformMasked default prefilter|net.sf.openfx.TransformMaskedPlugin|general|float|value:downscaleFiltering=1||-i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
+    "TransformMasked 1 default no prefilter|net.sf.openfx.TransformMaskedPlugin|general|float|value:downscaleFiltering=0||-m 1 -i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
     "DirBlur default no prefilter|net.sf.openfx.DirBlur|general|float|value:downscaleFiltering=0||-i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
     "CornerPin default prefilter|net.sf.openfx.CornerPinPlugin|filter|float|value:downscaleFiltering=1||-i Source=checker:1 --frames 0 --window 300,250,340,290"
     "CornerPin 1 default no prefilter|net.sf.openfx.CornerPinPlugin|filter|float|value:downscaleFiltering=0||-m 1 -i Source=checker:1 --frames 0 --window 300,250,340,290"
     "CornerPinMasked default prefilter|net.sf.openfx.CornerPinMaskedPlugin|general|float|value:downscaleFiltering=1||-i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
     "CornerPinMasked 1 default no prefilter|net.sf.openfx.CornerPinMaskedPlugin|general|float|value:downscaleFiltering=0||-m 1 -i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
     "Card3D default prefilter scale 0.4 checker|net.sf.openfx.Card3D|filter|float|range=0.499,0.501+value:downscaleFiltering=1||-i Source=checker:1 cardUniformScale=0.4 --frames 0 --window 300,250,340,290"
+    "Card3D 1 default no prefilter|net.sf.openfx.Card3D|filter|float|value:downscaleFiltering=0||-m 1 -i Source=checker:1 --frames 0 --window 300,250,340,290"
     "Reformat default prefilter scale 0.4 checker|net.sf.openfx.Reformat|filter|float|range=0.499,0.501+value:downscaleFiltering=1||-i Source=checker:1 reformatType=Scale reformatScale=0.4,0.4 --frames 0 --window 100,100,140,140"
+    "Reformat 2 default no prefilter|net.sf.openfx.Reformat|filter|float|value:downscaleFiltering=0||-m 2 -i Source=checker:1 --frames 0 --window 100,100,140,140"
     "Reformat 1 default no prefilter|net.sf.openfx.Reformat|filter|float|value:downscaleFiltering=0||-m 1 -i Source=checker:1 --frames 0 --window 100,100,140,140"
     # CornerPin with two pins (#270): version 2 maps them with a similarity of the pixel grid, version 1
     # with a similarity of canonical coordinates. (0,0) and (768,0) to (0,0) and (0,768) on the PAL input
     # (PAR 768/720): a rotation by 90 degrees, with a scale of 768/720 in pixels (the output RoD is
     # x -614.4..0, y 0..768 pixels) or of 1 in canonical coordinates (x -540..0 pixels, y 0..768),
-    # one more pixel on each side for the filter (except y1, clipped by the window at 0)
+    # one more pixel on each side for the filter (except y1, clipped by the window at 0); in pixels, version 1
+    # scales the image down along one axis, so with Black Outside its RoD grows by one more pixel on each side,
+    # where the edges fade (https://github.com/NatronGitHub/openfx-supportext/pull/387; it was -541,0,1,769)
     "CornerPin two pins pixel similarity|net.sf.openfx.CornerPinPlugin|filter|float|bounds=-616,0,1,769||-i Source=rod:0,0,768,576 enable3=0 enable4=0 from1=0,0 from2=768,0 to1=0,0 to2=0,768 --frames 0 --window -700,0,10,800"
-    "CornerPin 1 two pins canonical similarity|net.sf.openfx.CornerPinPlugin|filter|float|bounds=-541,0,1,769||-m 1 -i Source=rod:0,0,768,576 enable3=0 enable4=0 from1=0,0 from2=768,0 to1=0,0 to2=0,768 --frames 0 --window -700,0,10,800"
+    "CornerPin 1 two pins canonical similarity|net.sf.openfx.CornerPinPlugin|filter|float|bounds=-542,0,2,770||-m 1 -i Source=rod:0,0,768,576 enable3=0 enable4=0 from1=0,0 from2=768,0 to1=0,0 to2=0,768 --frames 0 --window -700,0,10,800"
     "Reformat prefilter scale 0.4 checker|net.sf.openfx.Reformat|filter|float|range=0.499,0.501||-i Source=checker:1 reformatType=Scale reformatScale=0.4,0.4 downscaleFiltering=Exact --frames 0 --window 100,100,140,140"
     # Feline also blurs it, less than Exact (EWA's Gaussian is narrower than the widened Cubic): 0.4904
     # to 0.5096, about a third of the supersampling's aliasing; the maximum and the value of the choice
@@ -1422,7 +1447,11 @@ tests=(
     # Card3D builds its own rotations (Rotate, and the camera's Window Roll) with the same exact sine
     # and cosine (#473); with its defaults, it renders these as Transform does.
     "Transform rotate 180 scale 0.25 impulse checker|net.sf.openfx.TransformPlugin|filter|float|range=0,0||-i Source=checker:1 rotate=180 scale=0.25,0.25 center=0,0 filter=Impulse --frames 0 --window -100,-100,-60,-60"
-    "Transform rotate 270 box checker|net.sf.openfx.TransformPlugin|filter|float|tol=2e-6+mean=0.4972376,0.4972376,0.4972376,0.4972376||-i Source=checker:1 rotate=270 center=360.5,288 filter=Box --frames 0"
+    # Box, a quarter turn of checker:1: at the PAR of 16/15 it scales one axis down by 15/16, so with Black
+    # Outside the RoD grows by Box's reach there and the edges fade
+    # (https://github.com/NatronGitHub/openfx-supportext/pull/387): the mean over the RoD is 0.4945055 (it was
+    # 0.4972376)
+    "Transform rotate 270 box checker|net.sf.openfx.TransformPlugin|filter|float|tol=2e-6+mean=0.4945055,0.4945055,0.4945055,0.4945055||-i Source=checker:1 rotate=270 center=360.5,288 filter=Box --frames 0"
     "Transform rotate 180 scale 0.25 centred impulse checker|net.sf.openfx.TransformPlugin|filter|float|range=0,0+bounds=269,215,451,361||-i Source=checker:1 rotate=180 scale=0.25,0.25 filter=Impulse --frames 0"
     "Transform rotate 90 centred impulse checker|net.sf.openfx.TransformPlugin|filter|float|bounds=89,0,631,576+tol=1e-6+mean=0.4981550,0.4981550,0.4981550,0.4981550||-i Source=checker:1 rotate=90 filter=Impulse --frames 0"
     "Transform rotate 90 PAR tie impulse column 8|net.sf.openfx.TransformPlugin|filter|float|tol=1e-6+mean=0.765625,0.765625,0.765625,1||-i Source=file:vramp32.pfm rotate=90 center=17.066666666666666,16 filter=Impulse --frames 0 --window 8,4,9,28"
@@ -1462,11 +1491,12 @@ tests=(
     "CornerPin prefilter Lanczos6 edge tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=250,200 to2=470,190 to3=460,380 to4=260,370 filter=Lanczos6 downscaleFiltering=Exact black_outside=0 --frames 0 --window 230,180,330,260"
     # Extend Edges (#534, https://github.com/NatronGitHub/openfx-supportext/pull/346), off by default: with Black
     # Outside off, the RoD is the transformed source RoD, here the 720x576 source scaled by 0.5 about its centre
-    # (180,144,540,432). Checked, the RoD also covers the source RoD (0,0,720,576), filled on each output row by
-    # repeating an end of the row's span of the transformed image
-    # (https://github.com/NatronGitHub/openfx-supportext/pull/352): a solid source gives a solid output, also in
+    # (180,144,540,432). Checked, the RoD also covers the source RoD (0,0,720,576), rendered as with Black Outside
+    # off: the filters clamp their taps to the source's edge, so beyond each edge its edge pixels repeat and beyond
+    # each corner a wedge takes the corner pixel's colour
+    # (https://github.com/NatronGitHub/openfx-supportext/pull/380): a solid source gives a solid output, also in
     # the corners outside the transformed image, and a tile there matches the full render, a rotated checker
-    # included (its span changes from row to row). With Black Outside on, Extend Edges changes
+    # included. With Black Outside on, Extend Edges changes
     # nothing. hostDemo's pixel aspect ratio is 16/15, so a translation of 200 is 187.5 pixels (the RoD ends at
     # 908), and the CornerPin "to" points at x 200 and 560 are pixels 187.5 and 525.
     "Transform extend edges default off|net.sf.openfx.TransformPlugin|filter|float|value:extendEdges=0+bounds=180,144,540,432||-i Source=solid:0.25,0.5,0.75,1 scale=0.5,0.5 black_outside=0 --frames 0"
@@ -1474,7 +1504,9 @@ tests=(
     "Transform extend edges corner|net.sf.openfx.TransformPlugin|filter|float|bounds=0,0,100,80+tol=1e-6+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 scale=0.5,0.5 black_outside=0 extendEdges=1 --frames 0 --window 0,0,100,80"
     "Transform extend edges translate|net.sf.openfx.TransformPlugin|filter|float|bounds=0,0,908,576+tol=1e-6+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 translate=200,0 black_outside=0 extendEdges=1 --frames 0 --window -100,-100,1100,700"
     "Transform extend edges tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile+bounds=0,0,200,150||-i Source=checker:3 scale=0.5,0.5 rotate=15 filter=Lanczos6 black_outside=0 extendEdges=1 --frames 0 --window 0,0,200,150"
-    "Transform extend edges black outside|net.sf.openfx.TransformPlugin|filter|float|bounds=179,143,541,433||-i Source=solid:0.25,0.5,0.75,1 scale=0.5,0.5 black_outside=1 extendEdges=1 --frames 0"
+    # (with Black Outside, the RoD of the image scaled down grows by the filter's reach, where its edges fade:
+    # https://github.com/NatronGitHub/openfx-supportext/pull/387; it was 179,143,541,433)
+    "Transform extend edges black outside|net.sf.openfx.TransformPlugin|filter|float|bounds=178,141,542,435||-i Source=solid:0.25,0.5,0.75,1 scale=0.5,0.5 black_outside=1 extendEdges=1 --frames 0"
     "TransformMasked extend edges scale 0.5|net.sf.openfx.TransformMaskedPlugin|general|float|value:extendEdges=1+bounds=0,0,720,576+tol=1e-6+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none scale=0.5,0.5 black_outside=0 extendEdges=1 --frames 0"
     "CornerPin extend edges default off|net.sf.openfx.CornerPinPlugin|filter|float|value:extendEdges=0+bounds=187,150,525,430||-i Source=solid:0.25,0.5,0.75,1 to1=200,150 to2=560,150 to3=560,430 to4=200,430 black_outside=0 --frames 0"
     "CornerPin extend edges|net.sf.openfx.CornerPinPlugin|filter|float|bounds=0,0,720,576+tol=1e-6+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 to1=200,150 to2=560,150 to3=560,430 to4=200,430 black_outside=0 extendEdges=1 --frames 0"
@@ -2142,32 +2174,37 @@ tests=(
     # STMap output of the Nuke model with K1 0.05 and the center at 0.5,0, in the window x 100-200, y
     # 250-330: mean u 0.1692 (Undistort) or 0.2401 (Distort).
     "LensDistortion default undistort|net.sf.openfx.LensDistortion|general|float|mean=0.1692,0.5037,1,1||-i Source=checker:16 k1=0.05 center=0.5,0 outputMode=STMap --frames 0 --window 100,250,200,330"
+    # LensDistortion 5: with the Lens Spherical (the default), Squeeze, Twist, Scale and Asymmetric have no effect,
+    # as in the tests/nuke reference (the cases below set Anamorphic, lens=1)
+    "LensDistortion spherical lens ignores squeeze|net.sf.openfx.LensDistortion|general|float|mean=0.1692,0.5037,1,1||-i Source=checker:16 k1=0.05 center=0.5,0 anamorphicSqueeze=2 anamorphicTwist=30 anamorphicScale=1.5,1 asymmetricDistortion=0.1,0.05 outputMode=STMap --frames 0 --window 100,250,200,330"
+    # a spherical lens with K1 and K2 at 0 is an identity, whatever its anamorphic parameters
+    "LensDistortion spherical lens k 0 identity|net.sf.openfx.LensDistortion|general|float|identity+mean=0.5,0.5,0.5,0.5||-i Source=checker:16 anamorphicSqueeze=2 anamorphicTwist=30 anamorphicScale=1.5,1 asymmetricDistortion=0.1,0.05 --frames 0"
     "LensDistortion 4 default distort|net.sf.openfx.LensDistortion|general|float|mean=0.2401,0.5033,1,1||-m 4 -i Source=checker:16 k1=0.05 center=0.5,0 outputMode=STMap --frames 0 --window 100,250,200,330"
     # LensDistortion 5 Twist 30 and Scale 1.5,1 (no radial distortion, center 0.5,0, Distort): the STMap is
     # the scale along the twisted axes about the center, mean u 0.0116 and v 0.3521 in the same window
-    "LensDistortion twist scale|net.sf.openfx.LensDistortion|general|float|mean=0.0116,0.3521,1,1||-i Source=checker:16 center=0.5,0 anamorphicTwist=30 anamorphicScale=1.5,1 direction=0 outputMode=STMap --frames 0 --window 100,250,200,330"
+    "LensDistortion twist scale|net.sf.openfx.LensDistortion|general|float|mean=0.0116,0.3521,1,1||-i Source=checker:16 center=0.5,0 anamorphicTwist=30 anamorphicScale=1.5,1 direction=0 outputMode=STMap --frames 0 --window 100,250,200,330 lens=1"
     # Undistort (the default) with Twist and Scale: K1 0.05, center 0.5,0, in the same window, mean u, v
     # -0.0598, 1.1396 (Twist 45, Scale 2,0.5) and 0.2538, 0.5700 (Twist 20, Scale 1.2,0.9); the linear part
     # is inverted in closed form (Newton alone did not converge with Twist 45 and Scale 2,0.5)
-    "LensDistortion undistort twist 45 scale 2,0.5|net.sf.openfx.LensDistortion|general|float|mean=-0.0598,1.1396,1,1||-i Source=checker:16 k1=0.05 center=0.5,0 anamorphicTwist=45 anamorphicScale=2,0.5 outputMode=STMap --frames 0 --window 100,250,200,330"
-    "LensDistortion undistort twist 20 scale 1.2,0.9|net.sf.openfx.LensDistortion|general|float|mean=0.2538,0.57,1,1||-i Source=checker:16 k1=0.05 center=0.5,0 anamorphicTwist=20 anamorphicScale=1.2,0.9 outputMode=STMap --frames 0 --window 100,250,200,330"
+    "LensDistortion undistort twist 45 scale 2,0.5|net.sf.openfx.LensDistortion|general|float|mean=-0.0598,1.1396,1,1||-i Source=checker:16 k1=0.05 center=0.5,0 anamorphicTwist=45 anamorphicScale=2,0.5 outputMode=STMap --frames 0 --window 100,250,200,330 lens=1"
+    "LensDistortion undistort twist 20 scale 1.2,0.9|net.sf.openfx.LensDistortion|general|float|mean=0.2538,0.57,1,1||-i Source=checker:16 k1=0.05 center=0.5,0 anamorphicTwist=20 anamorphicScale=1.2,0.9 outputMode=STMap --frames 0 --window 100,250,200,330 lens=1"
     # LensDistortion 5 (#302): where the model minifies (Scale 3, or 1/3 with Undistort: three source pixels
     # per output pixel), the filter's kernel is stretched over the footprint of the output pixel, so a
     # one-pixel checker averages to 0.5. The filter's ordinary interpolation (version 4, here with a K1 of
     # -0.3) gives values from 0 to 1. No case has an upstream (concatenated) transform: hostDemo does not
     # concatenate; a minifying one also stretches the kernel (the footprint is in the original source).
-    "LensDistortion minify distort|net.sf.openfx.LensDistortion|general|float|range=0.45,0.55+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 anamorphicScale=3,3 direction=0 --frames 0 --window 300,250,400,330"
-    "LensDistortion minify undistort|net.sf.openfx.LensDistortion|general|float|range=0.45,0.55+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 anamorphicScale=0.333333,0.333333 --frames 0 --window 300,250,400,330"
+    "LensDistortion minify distort|net.sf.openfx.LensDistortion|general|float|range=0.45,0.55+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 anamorphicScale=3,3 direction=0 --frames 0 --window 300,250,400,330 lens=1"
+    "LensDistortion minify undistort|net.sf.openfx.LensDistortion|general|float|range=0.45,0.55+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 anamorphicScale=0.333333,0.333333 --frames 0 --window 300,250,400,330 lens=1"
     "LensDistortion 4 minify distort|net.sf.openfx.LensDistortion|general|float|max=1,1,1,1||-m 4 -i Source=checker:1 k1=-0.3 direction=0 --frames 0 --window 300,250,400,330"
     # the same at render scale 0.5 (checker:2 is one pixel at that scale), and with Box (the mean over the
     # 3x3-pixel footprint: 4/9 or 5/9). Impulse stays a point sample.
-    "LensDistortion minify scale 0.5|net.sf.openfx.LensDistortion|general|float|range=0.45,0.55+mean=0.5,0.5,0.5,0.5||-i Source=checker:2 anamorphicScale=3,3 direction=0 --scale 0.5 --frames 0 --window 150,125,200,165"
-    "LensDistortion minify box|net.sf.openfx.LensDistortion|general|float|range=0.44,0.56+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 anamorphicScale=3,3 direction=0 filter=Box --frames 0 --window 300,250,400,330"
+    "LensDistortion minify scale 0.5|net.sf.openfx.LensDistortion|general|float|range=0.45,0.55+mean=0.5,0.5,0.5,0.5||-i Source=checker:2 anamorphicScale=3,3 direction=0 --scale 0.5 --frames 0 --window 150,125,200,165 lens=1"
+    "LensDistortion minify box|net.sf.openfx.LensDistortion|general|float|range=0.44,0.56+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 anamorphicScale=3,3 direction=0 filter=Box --frames 0 --window 300,250,400,330 lens=1"
     # tiled renders are the same as the full render where the kernel is stretched (the RoI covers it), with
     # Cubic and Keys (radius 2), Distort and Undistort
-    "LensDistortion minify tile|net.sf.openfx.LensDistortion|general|float|nonconst+tile||-i Source=checker:3 k1=0.1 anamorphicScale=3,2.5 direction=0 --frames 0 --window 300,250,400,330"
-    "LensDistortion minify keys tile|net.sf.openfx.LensDistortion|general|float|nonconst+tile||-i Source=checker:3 k1=-0.2 anamorphicTwist=30 anamorphicScale=2.5,3 direction=0 filter=Keys --frames 0 --window 250,200,420,330"
-    "LensDistortion minify undistort tile|net.sf.openfx.LensDistortion|general|float|nonconst+tile||-i Source=checker:3 k1=0.05 anamorphicScale=0.35,0.4 filter=Keys --frames 0 --window 280,220,420,330"
+    "LensDistortion minify tile|net.sf.openfx.LensDistortion|general|float|nonconst+tile||-i Source=checker:3 k1=0.1 anamorphicScale=3,2.5 direction=0 --frames 0 --window 300,250,400,330 lens=1"
+    "LensDistortion minify keys tile|net.sf.openfx.LensDistortion|general|float|nonconst+tile||-i Source=checker:3 k1=-0.2 anamorphicTwist=30 anamorphicScale=2.5,3 direction=0 filter=Keys --frames 0 --window 250,200,420,330 lens=1"
+    "LensDistortion minify undistort tile|net.sf.openfx.LensDistortion|general|float|nonconst+tile||-i Source=checker:3 k1=0.05 anamorphicScale=0.35,0.4 filter=Keys --frames 0 --window 280,220,420,330 lens=1"
     # LensDistortion STMap output (u, v, 1, 1): PFBarrel squeeze 0, 3DE Classic filmback width 0 and
     # 3DE Standard cylindric bending b=-2 (sqrt(1+b)) gave a NaN RoD (nothing rendered). Models: 1
     # PFBarrel, 2 3DE Classic, 5 3DE4 Radial Standard Degree 4.
@@ -2198,22 +2235,23 @@ tests=(
     # and 65 are white without blur (Blur Scale 0). The blur along x is 4 / PAR = 3.75 pixels (hostDemo's
     # PAR is 768/720), so with the Box filter (filter=1) the sampled area is 4.75 pixels wide: 2.875/4.75
     # and 3.875/4.75 white (mean 0.7105; version 2, in x pixels: 5 pixels wide, 3/5 and 4/5, mean 0.7).
-    # The default Cubic filter is a separable kernel 4.75 pixels wide along x, its scale rounded to 13/64
-    # (4.923 pixels): the white part of the normalized kernel weights gives a mean of 0.6922. tile: the render
+    # The default Cubic filter is a separable kernel 4.75 pixels wide along x, at that exact width: the white part
+    # of the normalized kernel weights gives a mean of 0.6983 (0.6922 with the scale rounded to 13/64, 4.923
+    # pixels, as the tests/nuke reference does). tile: the render
     # window matches the full render (the UV RoI includes the pixels around the window).
     "IDistort blur box|net.sf.openfx.IDistort|general|float|tile+mean=0.7105,0.7105,0.7105,0.7105||-i Source=checker:64 -i UV=solid:0,0,4,1 -i Mask=none channelBlur=2 filter=1 --frames 0 --window 64,10,66,20"
     "IDistort v2 blur box|net.sf.openfx.IDistort|general|float|mean=0.7,0.7,0.7,0.7||-m 2 -i Source=checker:64 -i UV=solid:0,0,4,1 -i Mask=none channelBlur=2 filter=1 --frames 0 --window 64,10,66,20"
-    "IDistort blur cubic|net.sf.openfx.IDistort|general|float|tile+tol=2e-3+mean=0.6922,0.6922,0.6922,0.6922||-i Source=checker:64 -i UV=solid:0,0,4,1 -i Mask=none channelBlur=2 --frames 0 --window 64,10,66,20"
+    "IDistort blur cubic|net.sf.openfx.IDistort|general|float|tile+tol=2e-3+mean=0.6983,0.6983,0.6983,0.6983||-i Source=checker:64 -i UV=solid:0,0,4,1 -i Mask=none channelBlur=2 --frames 0 --window 64,10,66,20"
     # the same with a sub-pixel U of 0.3: U is in square pixels, so it moves the sample by 0.3 / PAR = 0.28125
-    # pixels. The kernel is evaluated in 1/64 steps of its unit width, the nearest to each tap's offset, which
-    # gives 0.74503 (our output; tests/nuke checks this rounding against the reference); evaluated at the
-    # exact offsets, it would give 0.7406
-    "IDistort blur cubic sub-pixel|net.sf.openfx.IDistort|general|float|tile+tol=1e-4+mean=0.74503,0.74503,0.74503,0.74503||-i Source=checker:64 -i UV=solid:0.3,0,4,1 -i Mask=none channelBlur=2 --frames 0 --window 64,10,66,20"
+    # pixels. The kernel is evaluated at the exact width and offset of each tap, which gives 0.7483 (the tests/nuke
+    # reference rounds the scale to 13/64, which gives 0.7406, and the offsets to 1/64 steps of the kernel's unit
+    # width, which gives 0.74503)
+    "IDistort blur cubic sub-pixel|net.sf.openfx.IDistort|general|float|tile+tol=1e-4+mean=0.7483,0.7483,0.7483,0.7483||-i Source=checker:64 -i UV=solid:0.3,0,4,1 -i Mask=none channelBlur=2 --frames 0 --window 64,10,66,20"
     # a sheared footprint with a blur: V = 1440 x (ramp - 0.5), so dv/dX = 2, and the blur is 2 x the ramp
     # (about 1 pixel here). The footprint is longer along y (hypot(1 + 0.97, 2) against 1 + 0.91 along x), so
-    # the x kernel is the footprint's area divided by that length: 0.0768 near this checker edge (our output,
-    # from the rule that tests/nuke checks against the reference; the x kernel 1 + 0.91 wide would give 0.1392)
-    "IDistort blur shear|net.sf.openfx.IDistort|general|float|tile+tol=1e-3+mean=0.0768,0.0768,0.0768,0.0768||-i Source=checker:16 -i UV=ramp -i Mask=none uvOffset=0.5,0.5 uvScale=0,1440 channelBlur=2 blurScale=2 --frames 0 --window 350,100,352,102"
+    # the x kernel is the footprint's area divided by that length: 0.0797 near this checker edge at the exact
+    # width (0.0768 with the scale rounded to m/64; the x kernel 1 + 0.91 wide would give 0.1392)
+    "IDistort blur shear|net.sf.openfx.IDistort|general|float|tile+tol=1e-3+mean=0.0797,0.0797,0.0797,0.0797||-i Source=checker:16 -i UV=ramp -i Mask=none uvOffset=0.5,0.5 uvScale=0,1440 channelBlur=2 blurScale=2 --frames 0 --window 350,100,352,102"
     "IDistort blur scale 0|net.sf.openfx.IDistort|general|float|mean=1,1,1,1||-i Source=checker:64 -i UV=solid:0,0,4,1 -i Mask=none channelBlur=2 blurScale=0 filter=1 --frames 0 --window 64,10,66,20"
     # the same at render scale 0.5: the blur is in full-scale pixels, so the Box area is 1 + 1.875 pixels
     # wide at x=32 and 33 (the edge is at x=32): 1.9375/2.875 and 1 white (mean 0.837; 0.7 if the blur
@@ -2240,10 +2278,10 @@ tests=(
     # sampled every 2 x 3 pixels, each tap the mean of its 2x3 cell (a summed-area table), so the output is
     # 0.5 everywhere (point samples every 2 pixels would read only white or only black)
     "IDistort blur 64 checker 1|net.sf.openfx.IDistort|general|float|range=0.499,0.501+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 -i UV=solid:0,0,64,1 -i Mask=none channelBlur=2 --frames 0 --window 200,200,232,232"
-    # Clamp with Black Outside: at x=0, a Rifman kernel 1 + 8/PAR = 8.5 pixels wide (its scale rounded to
-    # 8/64: 8 pixels) reads 0.5625 of white
+    # Clamp with Black Outside: at x=0, a Rifman kernel 1 + 8/PAR = 8.5 pixels wide reads 0.5588 of white (0.5625
+    # with its scale rounded to 8/64: 8 pixels)
     # (the rest is the black outside), and the clamp to the values read (black included) keeps it
-    "IDistort blur clamp black outside|net.sf.openfx.IDistort|general|float|tol=2e-3+mean=0.5625,0.5625,0.5625,0.5625||-i Source=solid:1,1,1,1 -i UV=solid:0,0,8,1 -i Mask=none channelBlur=2 filter=6 clamp=1 black_outside=1 --frames 0 --window 0,100,1,101"
+    "IDistort blur clamp black outside|net.sf.openfx.IDistort|general|float|tol=2e-3+mean=0.5588,0.5588,0.5588,0.5588||-i Source=solid:1,1,1,1 -i UV=solid:0,0,8,1 -i Mask=none channelBlur=2 filter=6 clamp=1 black_outside=1 --frames 0 --window 0,100,1,101"
     # Clamp with the separable blur: Rifman's negative lobes would ring around the edges; clamped, the
     # values are within the source's [0, 1]
     "IDistort blur clamp|net.sf.openfx.IDistort|general|float|range=0,1||-i Source=checker:16 -i UV=solid:0,0,6,1 -i Mask=none channelBlur=2 filter=6 clamp=1 --frames 0 --window 40,40,120,120"
@@ -2260,9 +2298,9 @@ tests=(
     "STMap unpremult alpha 0|net.sf.openfx.STMap|general|float|mean=0,0,0,0||-i Source=solid:0.5,0.5,0.5,1 -i UV=solid:0,0,0,0 -i Mask=none unpremultUV=1 --frames 0"
     # Premultiplied with a fractional UV alpha (#271): the UV values, premultiplied by 0.25, are divided by it
     # (exactly: a power of two), so these sample as "IDistort sub-pixel U through the PAR" and "STMap
-    # sub-pixel 1/64" below (unchecked: 0.25 x the offset or position)
-    "IDistort premultiplied alpha 0.25|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.296875,0.296875,0.296875,0.296875||-i Source=checker:64 -i UV=solid:0.08,0,0,0.25 -i Mask=none unpremultUV=1 filter=2 --frames 0 --window 63,10,64,11"
-    "STMap premultiplied alpha 0.25|net.sf.openfx.STMap|general|float|tol=1e-6+mean=0.296875,0.296875,0.296875,0.296875||-i Source=checker:64 -i UV=solid:0.00364583325,0.0276909725,0,0.25 -i Mask=none unpremultUV=1 filter=2 --frames 0 --window 10,63,11,64"
+    # sub-pixel" below (unchecked: 0.25 x the offset or position)
+    "IDistort premultiplied alpha 0.25|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.3,0.3,0.3,0.3||-i Source=checker:64 -i UV=solid:0.08,0,0,0.25 -i Mask=none unpremultUV=1 filter=2 --frames 0 --window 63,10,64,11"
+    "STMap premultiplied alpha 0.25|net.sf.openfx.STMap|general|float|tol=1e-6+mean=0.300003,0.300003,0.300003,0.300003||-i Source=checker:64 -i UV=solid:0.00364583325,0.0276909725,0,0.25 -i Mask=none unpremultUV=1 filter=2 --frames 0 --window 10,63,11,64"
     # STMap and IDistort 3 without a blur (#302): where the UV map minifies (U scaled by 3.3, a ramp UV: 3.3
     # source pixels per output pixel along x), the filter's kernel is stretched over the footprint, so a
     # one-pixel checker averages to about 0.5 (supersampling gave up to 0.12 away from it); tiled renders are
@@ -2275,36 +2313,46 @@ tests=(
     # Bilinear filter (filter=2) pixel 60 samples x = 64.25, 0.75 white; version 2 samples 64.5, white
     "IDistort U square pixels|net.sf.openfx.IDistort|general|float|mean=0.75,0.75,0.75,0.75||-i Source=checker:64 -i UV=solid:4,0,0,1 -i Mask=none filter=2 --frames 0 --window 60,10,61,11"
     "IDistort v2 U pixels|net.sf.openfx.IDistort|general|float|mean=1,1,1,1||-m 2 -i Source=checker:64 -i UV=solid:4,0,0,1 -i Mask=none filter=2 --frames 0 --window 60,10,61,11"
-    # IDistort 3.0 without a blur samples at the nearest 1/64 pixel, a tie to the even multiple, which matches
-    # the tests/nuke reference renders (#467). V = 0.3: pixel 63 (black, white above) samples y = 63.8, rounded to
-    # 63.796875, so Bilinear (filter=2) gives 0.296875 (0.3 before). V = 1/128 and 3/128 are ties (63.5 + 0.5/64
-    # and 63.5 + 1.5/64): 0 and 2/64 (1/128 and 3/128 before). Version 2 is unchanged.
-    "IDistort sub-pixel 1/64|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.296875,0.296875,0.296875,0.296875||-i Source=checker:64 -i UV=solid:0,0.3,0,1 -i Mask=none filter=2 --frames 0 --window 10,63,11,64"
-    "IDistort sub-pixel tie down|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0,0,0,0||-i Source=checker:64 -i UV=solid:0,0.0078125,0,1 -i Mask=none filter=2 --frames 0 --window 10,63,11,64"
-    "IDistort sub-pixel tie up|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.03125,0.03125,0.03125,0.03125||-i Source=checker:64 -i UV=solid:0,0.0234375,0,1 -i Mask=none filter=2 --frames 0 --window 10,63,11,64"
+    # IDistort 3.0 without a blur samples at the exact position (the tests/nuke reference rounds it to 1/64
+    # pixel, a precision limit not copied). V = 0.3: pixel 63 (black, white above) samples y = 63.8, so Bilinear
+    # (filter=2) gives 0.3, as version 2.
+    "IDistort sub-pixel|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.3,0.3,0.3,0.3||-i Source=checker:64 -i UV=solid:0,0.3,0,1 -i Mask=none filter=2 --frames 0 --window 10,63,11,64"
     "IDistort v2 sub-pixel|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.3,0.3,0.3,0.3||-m 2 -i Source=checker:64 -i UV=solid:0,0.3,0,1 -i Mask=none filter=2 --frames 0 --window 10,63,11,64"
-    # U = 0.32 is divided by the PAR (16/15) in single precision: pixel 63 (black, white on its right) samples
-    # x = 63.8, rounded to 63.796875; and at --scale 0.5, V = 0.6 is 0.3 pixel: pixel 31 (the edge is at 32)
-    # samples y = 31.8, rounded to 31.796875
-    "IDistort sub-pixel U through the PAR|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.296875,0.296875,0.296875,0.296875||-i Source=checker:64 -i UV=solid:0.32,0,0,1 -i Mask=none filter=2 --frames 0 --window 63,10,64,11"
-    "IDistort sub-pixel scale 0.5|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.296875,0.296875,0.296875,0.296875||-i Source=checker:64 -i UV=solid:0,0.6,0,1 -i Mask=none filter=2 --scale 0.5 --frames 0 --window 5,31,6,32"
-    # STMap 3.0 likewise (#467): V = 0.11076389 samples y = 576 V = 63.800003, rounded to 63.796875 (version 2:
-    # 0.300003)
-    "STMap sub-pixel 1/64|net.sf.openfx.STMap|general|float|tol=1e-6+mean=0.296875,0.296875,0.296875,0.296875||-i Source=checker:64 -i UV=solid:0.014583333,0.11076389,0,1 -i Mask=none filter=2 --frames 0 --window 10,63,11,64"
+    # U = 0.32 is divided by the PAR (16/15): pixel 63 (black, white on its right) samples x = 63.8; and at
+    # --scale 0.5, V = 0.6 is 0.3 pixel: pixel 31 (the edge is at 32) samples y = 31.8
+    "IDistort sub-pixel U through the PAR|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.3,0.3,0.3,0.3||-i Source=checker:64 -i UV=solid:0.32,0,0,1 -i Mask=none filter=2 --frames 0 --window 63,10,64,11"
+    "IDistort sub-pixel scale 0.5|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.3,0.3,0.3,0.3||-i Source=checker:64 -i UV=solid:0,0.6,0,1 -i Mask=none filter=2 --scale 0.5 --frames 0 --window 5,31,6,32"
+    # STMap 3.0 likewise: V = 0.11076389 samples y = 576 V = 63.800003, so 0.300003, as version 2
+    "STMap sub-pixel|net.sf.openfx.STMap|general|float|tol=1e-6+mean=0.300003,0.300003,0.300003,0.300003||-i Source=checker:64 -i UV=solid:0.014583333,0.11076389,0,1 -i Mask=none filter=2 --frames 0 --window 10,63,11,64"
     "STMap v2 sub-pixel|net.sf.openfx.STMap|general|float|tol=1e-6+mean=0.300003,0.300003,0.300003,0.300003||-m 2 -i Source=checker:64 -i UV=solid:0.014583333,0.11076389,0,1 -i Mask=none filter=2 --frames 0 --window 10,63,11,64"
-    # Box (filter=1) where the map magnifies interpolates as Cubic (#467): pixel 63 samples y = 63.796875, so
-    # 3 t^2 - 2 t^3 for t = 19/64; version 2 averages the pixel's area, 0.3
-    "IDistort box magnified|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.21207427978515625,0.21207427978515625,0.21207427978515625,0.21207427978515625||-i Source=checker:64 -i UV=solid:0,0.3,0,1 -i Mask=none filter=1 --frames 0 --window 10,63,11,64"
+    # Box (filter=1) where the map magnifies averages the pixel's area: pixel 63 samples y = 63.8, so 0.3, as
+    # version 2
+    "IDistort box magnified|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.3,0.3,0.3,0.3||-i Source=checker:64 -i UV=solid:0,0.3,0,1 -i Mask=none filter=1 --frames 0 --window 10,63,11,64"
     "IDistort v2 box magnified|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.3,0.3,0.3,0.3||-m 2 -i Source=checker:64 -i UV=solid:0,0.3,0,1 -i Mask=none filter=1 --frames 0 --window 10,63,11,64"
-    # where the map minifies, Box is the Cubic kernel stretched over the footprint (#467): a tile matches the
-    # full render
+    # Box (no blur) at a NaN position with a footprint of one pixel (stnan.pfm): the pixels render as with the other
+    # filters, where ofxsFilterInterpolate2DSuper's Box integrated a NaN area (a debug build asserts, a release build
+    # left the 9 pixels unwritten); in every version. Version 3 (Black Outside off by default) gives the edge pixel,
+    # version 2 (on) black
+    "STMap box NaN position|net.sf.openfx.STMap|general|float|tol=1e-6+mean=0.3333333,0.3333333,0.3333333,0.3333333||-i Source=checker:16 -i UV=file:stnan.pfm -i Mask=none uvScale=1e300,1 wrapU=1 filter=1 --frames 0 --window 19,19,22,22"
+    "STMap v2 box NaN position|net.sf.openfx.STMap|general|float|tol=1e-6+mean=0,0,0,0||-m 2 -i Source=checker:16 -i UV=file:stnan.pfm -i Mask=none uvScale=1e300,1 wrapU=1 filter=1 --frames 0 --window 19,19,22,22"
+    # Box at a finite position with an infinite footprint (uvjinf.pfm, pixel (4,20)): the per-pixel interpolation,
+    # where boxBlurSample got an infinite box (and version 2's ofxsFilterInterpolate2DSuper an infinite area); the
+    # white pixel at the position (master's version 2 rendered the same, so this only guards the result)
+    "IDistort box infinite footprint|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=1,1,1,1||-i Source=checker:16 -i UV=file:uvjinf.pfm -i Mask=none uvScale=1e300,1e300 filter=1 --frames 0 --window 4,20,5,21"
+    "IDistort v2 box infinite footprint|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=1,1,1,1||-m 2 -i Source=checker:16 -i UV=file:uvjinf.pfm -i Mask=none uvScale=1e300,1e300 filter=1 --frames 0 --window 4,20,5,21"
+    # a huge blur (3e38 at Blur Scale 100) with Box: capped at the largest blur, the mean of the frame around
+    # the pixel (finite)
+    "IDistort box blur huge|net.sf.openfx.IDistort|general|float|tol=1e-4+mean=0.3870393,0.3870393,0.3870393,0.3870393||-i Source=checker:16 -i UV=solid:0,0.3,3e38,1 -i Mask=none filter=1 channelBlur=2 blurScale=100 --frames 0 --window 19,19,22,22"
+    # where the map minifies, Box is the mean over the footprint: a tile matches the full render
     "STMap minify tile box|net.sf.openfx.STMap|general|float|nonconst+tile||-i Source=checker:3 -i UV=ramp -i Mask=none uvScale=3.3,1 filter=1 --frames 0 --window 60,200,160,300"
-    # where the map minifies (#467), the kernel is stretched over the footprint with a quantized argument:
-    # U = 3 (ramp - 0.0001), so pixel 100 samples x = 301.284 with a footprint of 3 pixels (a kernel scale
-    # rounded to 21/64), on checker:2 (V = 0: the bottom row, repeated below)
-    "STMap minify 3 value|net.sf.openfx.STMap|general|float|tol=1e-5+mean=0.400798,0.400798,0.400798,0.400798||-i Source=checker:2 -i UV=ramp -i Mask=none uvScale=3,0 uvOffset=0.0001,0 black_outside=0 --frames 0 --window 100,10,101,11"
-    # Impulse (filter=0) takes the pixel that contains the position plus 0.01 pixel (#467): V = 0.495 samples
-    # y = 63.995, which takes pixel 64 (white); version 2 takes pixel 63 (black)
+    # where the map minifies (#302), the kernel is stretched over the footprint: U = 3 (ramp - 0.0001), so
+    # pixel 100 samples x = 301.284 with a footprint of 3 pixels, on checker:2 (V = 0: the bottom row, repeated
+    # below), with the kernel read at the exact width and arguments (0.400798 with the width rounded to 64/21 and the
+    # arguments to 1/64; 0.402444 with only the width rounded)
+    "STMap minify 3 value|net.sf.openfx.STMap|general|float|tol=1e-5+mean=0.394667,0.394667,0.394667,0.394667||-i Source=checker:2 -i UV=ramp -i Mask=none uvScale=3,0 uvOffset=0.0001,0 black_outside=0 --frames 0 --window 100,10,101,11"
+    # Impulse (filter=0) takes the pixel that contains the position plus 0.01 pixel (#467), a tie-break for
+    # float UV maps aimed at pixel edges: V = 0.495 samples y = 63.995, which takes pixel 64 (white); version 2
+    # takes pixel 63 (black)
     "IDistort impulse near an edge|net.sf.openfx.IDistort|general|float|mean=1,1,1,1||-i Source=checker:64 -i UV=solid:0,0.495,0,1 -i Mask=none filter=0 --frames 0 --window 10,63,11,64"
     "IDistort v2 impulse near an edge|net.sf.openfx.IDistort|general|float|mean=0,0,0,0||-m 2 -i Source=checker:64 -i UV=solid:0,0.495,0,1 -i Mask=none filter=0 --frames 0 --window 10,63,11,64"
     # FrameBlend Min/Max where no frame is used (FgM > 0 everywhere): 0 (it was +-infinity)
@@ -2398,18 +2446,52 @@ tests=(
     "Retime default After Hold|net.sf.openfx.Retime|general|float|identity+tol=0.005+mean=24.949,0,0,1||--frames 30"
     "Retime v1 default After Original|net.sf.openfx.Retime|general|float|identity+tol=0.1+mean=30,0,0,1||-m 1 --frames 30"
     # GodRays with gamma 0 computed pow(x, 1/0) of x = 1 up to rounding: the colors were 1 (or
-    # infinite); they are now interpolated geometrically from fromColor to toColor
-    "GodRays gamma 0|net.sf.openfx.GodRays|filter|float|mean=0.209,0.264,0.310,0.351||-i Source=checker:16 scale=0.7,0.7 fromColor=1,1,1,1 toColor=0.2,0.3,0.4,0.5 gamma=0,0,0,0"
+    # infinite). Version 1 interpolates them geometrically from fromColor to toColor (its Gamma is a power
+    # mean of the two colors, the geometric mean at 0); version 2 takes the limit as Gamma tends to 0, a
+    # geometric decrease from fromColor to toColor with a floor of 0, as a negative Gamma does (the tests/nuke
+    # reference draws every color 1 there, a defect not copied)
+    "GodRays v1 gamma 0|net.sf.openfx.GodRays|filter|float|mean=0.209,0.264,0.310,0.351||-m 1 -i Source=checker:16 scale=0.7,0.7 fromColor=1,1,1,1 toColor=0.2,0.3,0.4,0.5 gamma=0,0,0,0"
+    # version 2, Gamma 0: the floor is 0, so an alpha To Color of 0.01, below Gamma 2's floor of 0.0316, is
+    # reached geometrically (Gamma 2 would floor it); red to blue, above every floor, are the colors of Gamma 2
+    # ("GodRays scale -1 colors": 0.2548, 0.2962, 0.3321)
+    "GodRays gamma 0|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.2548,0.2962,0.3321,0.1154||-i Source=checker:16 scale=0.7,0.7 fromColor=1,1,1,1 toColor=0.2,0.3,0.4,0.01 gamma=0,0,0,0 black_outside=0"
+    "GodRays gamma 2 floor|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.2548,0.2962,0.3321,0.1479||-i Source=checker:16 scale=0.7,0.7 fromColor=1,1,1,1 toColor=0.2,0.3,0.4,0.01 gamma=2,2,2,2 black_outside=0"
+    # version 1 keeps the colors of Natron 2.5 with a Gamma other than 1 (the power mean of fromColor and
+    # toColor): the same render as before
+    "GodRays v1 gamma 2|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.3005,0.3282,0.3538,0.3786||-m 1 -i Source=checker:16 scale=0.7,0.7 fromColor=1,1,1,1 toColor=0.2,0.3,0.4,0.5 gamma=2,2,2,2"
+    # version 2 with Black Outside off: the edge pixels of the source repeat beyond it, under the window
+    # across the left edge of the source
+    "GodRays black outside off|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.2705,0.2705,0.2705,0.2705||-i Source=checker:32 center=360,288 scale=0.5,0.5 black_outside=0 --window -32,200,32,264"
+    "GodRays black outside on|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.0213,0.0213,0.0213,0.0213||-i Source=checker:32 center=360,288 scale=0.5,0.5 black_outside=1 --window -32,200,32,264"
+    # GodRays 1 colors with a power that overflows (From Color 11, Gamma 300: 11^300 is beyond DBL_MAX) rendered
+    # inf; they are the same power mean, computed relative to the larger color
+    "GodRays v1 gamma 300|net.sf.openfx.GodRays|filter|float|range=1,11+mean=10.94,10.94,10.94,10.94||-m 1 -i Source=solid:1,1,1,1 scale=0.7,0.7 fromColor=11,11,11,11 toColor=1,1,1,1 gamma=300,300,300,300 --frames 0"
+    # ... and with powers that underflow (From 0.5, To 0.1, Gamma 2000: both powers are 0): 2.5.0 rendered them
+    # black; the power mean is 0.5 alpha^(1/2000), at least 0.4989 (alpha at least about 0.013)
+    "GodRays v1 gamma 2000 underflow|net.sf.openfx.GodRays|filter|float|range=0.498,0.5||-m 1 -i Source=solid:1,1,1,1 scale=0.7,0.7 fromColor=0.5,0.5,0.5,0.5 toColor=0.1,0.1,0.1,0.1 gamma=2000,2000,2000,2000 --frames 0"
+    # GodRays 2 Box where a pass scales down (Scale 0.25 on a one-pixel checker, Steps 1: the mean of the
+    # source and of a copy): the footprint average, 0.5 in the copy, so 0.25 to 0.75; Impulse, the nearest pixel
+    # (as Box was), gives 0 to 0.5 there
+    "GodRays box scale 0.25 checker|net.sf.openfx.GodRays|filter|float|range=0.24,0.76+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 center=360,288 scale=0.25,0.25 steps=1 filter=1 --frames 0 --window 300,250,340,290"
+    "GodRays impulse scale 0.25 checker|net.sf.openfx.GodRays|filter|float|range=0,0.5+mean=0.25,0.25,0.25,0.25||-i Source=checker:1 center=360,288 scale=0.25,0.25 steps=1 filter=0 --frames 0 --window 300,250,340,290"
+    # GodRays 2 with a negative Scale flips the rays through the light (the scale goes linearly from 1 through 0
+    # to -1, as in version 1): not an identity (its absolute value, 1, would be)
+    "GodRays scale -1 flips|net.sf.openfx.GodRays|filter|float|notidentity+nonconst+mean=0.1142,0.1142,0.1142,0.1142||-i Source=ramp center=200,150 scale=-1,-1 --frames 0"
+    # ... with version 2's colors (godRaysColor, on that direct path too): on a solid 0.5 with the edges repeated,
+    # 0.5 times the mean of c^(k/32), k < 32 (0.2548, 0.2962, 0.3321, 0.3646 for c = 0.2 ... 0.5, as "GodRays
+    # channels RGB"); Gamma 2 leaves them unchanged, where version 1's power mean differs
+    "GodRays scale -1 colors|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.2548,0.2962,0.3321,0.3646||-i Source=solid:0.5,0.5,0.5,0.5 scale=-1,-1 toColor=0.2,0.3,0.4,0.5 gamma=2,2,2,2 black_outside=0 --frames 0"
     # GodRays with scale 0 clamped it to 1e-4 and interpolated it geometrically (scales down to 1.3e-4,
     # each supersampled over up to 81x81 pixels per output pixel: minutes per frame, Natron#1005, and a
     # mean of 0.926 here, mostly the edge of the ramp). It is now interpolated linearly from 1 to 0, like
-    # a negative scale: the mean of ramp(center + (p - center) * 32 / k) over k = 1..32 is 0.641
-    "GodRays scale 0|net.sf.openfx.GodRays|filter|float|mean=0.641,0.641,0.641,0.641||-i Source=ramp center=200,150 scale=0,0 --window 280,200,312,232"
+    # a negative scale: the mean of ramp(center + (p - center) * 32 / k) over k = 1..32 is 0.641. Version 1
+    # (the interpolation is shared with version 2), whose tiles give the window
+    "GodRays scale 0|net.sf.openfx.GodRays|filter|float|mean=0.641,0.641,0.641,0.641||-m 1 -i Source=ramp center=200,150 scale=0,0 --window 280,200,312,232 black_outside=0"
     # The same on the Y axis, with a vertical ramp (any X scale gives the same result): scale 0 on Y
     # only, and with uniform scaling (Y takes the X scale). The mean of
     # vramp(center + (p - center) * 32 / k) over k = 1..32 is 0.578 (the old code gave 0.907)
-    "GodRays scale 0 Y|net.sf.openfx.GodRays|filter|float|mean=0.578,0.578,0.578,1||-i Source=file:vramp.pfm center=200,150 scale=5,0 --window 280,200,312,232"
-    "GodRays scale 0 uniform|net.sf.openfx.GodRays|filter|float|mean=0.578,0.578,0.578,1||-i Source=file:vramp.pfm center=200,150 uniform=1 scale=0,5 --window 280,200,312,232"
+    "GodRays scale 0 Y|net.sf.openfx.GodRays|filter|float|mean=0.578,0.578,0.578,1||-m 1 -i Source=file:vramp.pfm center=200,150 scale=5,0 --window 280,200,312,232 black_outside=0"
+    "GodRays scale 0 uniform|net.sf.openfx.GodRays|filter|float|mean=0.578,0.578,0.578,1||-m 1 -i Source=file:vramp.pfm center=200,150 uniform=1 scale=0,5 --window 280,200,312,232 black_outside=0"
     # SupportExt#185: with Mix < 1 and no mask, the RoD of TransformMasked and CornerPinMasked was the
     # transformed one, without the source, which the output blends with, and the RoI did not fetch
     # the source under the output. Translated by 200 (187.5 pixels at the PAR 768/720), the output is
@@ -2745,9 +2827,30 @@ tests=(
     # HueCorrect need parametric parameters, which hostDemo has only with --parametric, which smoketest and
     # rendertest do not pass yet (#569; smoketest.sh SKIP): tests/nuke only
     "TransformMasked channels RGB|net.sf.openfx.TransformMaskedPlugin|general|*|mean=0.740,0.740,0.740,1+tol=0.005||-i Source=solid:1,1,1,1 -i Mask=none translate=200,0 NatronOfxParamProcessA=0 --frames 0"
-    "GodRays channels RGB|net.sf.openfx.GodRays|filter|float|mean=0.2548,0.2962,0.3321,0.5+tol=0.001||-i Source=solid:0.5,0.5,0.5,0.5 scale=0.7,0.7 toColor=0.2,0.3,0.4,0.5 NatronOfxParamProcessA=0 --frames 0"
+    "GodRays v1 channels RGB|net.sf.openfx.GodRays|filter|float|mean=0.2548,0.2962,0.3321,0.5+tol=0.001||-m 1 -i Source=solid:0.5,0.5,0.5,0.5 scale=0.7,0.7 toColor=0.2,0.3,0.4,0.5 NatronOfxParamProcessA=0 --frames 0"
+    "GodRays channels RGB|net.sf.openfx.GodRays|filter|float|mean=0.2548,0.2962,0.3321,0.5+tol=0.001||-i Source=solid:0.5,0.5,0.5,0.5 scale=0.7,0.7 toColor=0.2,0.3,0.4,0.5 NatronOfxParamProcessA=0 --frames 0 black_outside=0"
     "Dissolve 0.5 channels RGB|net.sf.openfx.DissolvePlugin|general|*|mean=0.5,0.5,0.5,1||-i 0=solid:0,0,0,1 -i 1=solid:1,1,1,0 -i Mask=none which=0.5 NatronOfxParamProcessA=0 --frames 0"
     "Dissolve 1 channels RGB|net.sf.openfx.DissolvePlugin|general|*|mean=1,1,1,1||-i 0=solid:0,0,0,1 -i 1=solid:1,1,1,0 -i Mask=none which=1 NatronOfxParamProcessA=0 --frames 0"
+
+    # #539: hostDemo --transform-edges=N folds the edge handling of an upstream transform into the Source
+    # clip (1 Black Outside, 2 Extend Edges, 0 none). GodRays, STMap, IDistort and LensDistortion follow it,
+    # over their own Black Outside: 1 renders as Black Outside on, 2 as off, 0 keeps their setting. Full
+    # frames, where the edges show. On such a host, LensDistortion's RoD always has the 1-pixel margin of
+    # Black Outside (the fold is only known from the fetched image, after the RoD), which the folded value
+    # fills: with 2, the edge pixels repeat there (0.4343, where Black Outside off on another host gives 0.4365).
+    # GodRays 2 renders tiles: these means are over the project.
+    "GodRays folded Black Outside, own Black Outside off|net.sf.openfx.GodRays|general|float|tol=0.001+mean=0.2764,0.2764,0.2764,0.2764||-i Source=checker:32 -i Mask=none scale=0.5,0.5 black_outside=0 --transform-edges=1 --frames 0"
+    "GodRays folded Extend Edges, own Black Outside on|net.sf.openfx.GodRays|general|float|tol=0.001+mean=0.5,0.5,0.5,0.5||-i Source=checker:32 -i Mask=none scale=0.5,0.5 black_outside=1 --transform-edges=2 --frames 0"
+    "GodRays folded none, own Black Outside on|net.sf.openfx.GodRays|general|float|tol=0.001+mean=0.2764,0.2764,0.2764,0.2764||-i Source=checker:32 -i Mask=none scale=0.5,0.5 black_outside=1 --transform-edges=0 --frames 0"
+    "STMap folded Black Outside, own Black Outside off|net.sf.openfx.STMap|general|float|tol=0.001+mean=0.26663,0.26663,0.26663,0.26663||-i Source=checker:32 -i UV=ramp -i Mask=none uvOffset=0.5,0 black_outside=0 --transform-edges=1 --frames 0"
+    "STMap folded Extend Edges, own Black Outside on|net.sf.openfx.STMap|general|float|tol=0.001+mean=0.48889,0.48889,0.48889,0.48889||-i Source=checker:32 -i UV=ramp -i Mask=none uvOffset=0.5,0 black_outside=1 --transform-edges=2 --frames 0"
+    "STMap folded none, own Black Outside on|net.sf.openfx.STMap|general|float|tol=0.001+mean=0.26663,0.26663,0.26663,0.26663||-i Source=checker:32 -i UV=ramp -i Mask=none uvOffset=0.5,0 black_outside=1 --transform-edges=0 --frames 0"
+    "IDistort folded Black Outside, own Black Outside off|net.sf.openfx.IDistort|general|float|tol=0.001+mean=0.36979,0.36979,0.36979,0.36979||-i Source=checker:32 -i UV=solid:200,0,0,1 -i Mask=none black_outside=0 --transform-edges=1 --frames 0"
+    "IDistort folded Extend Edges, own Black Outside on|net.sf.openfx.IDistort|general|float|tol=0.001+mean=0.5,0.5,0.5,0.5||-i Source=checker:32 -i UV=solid:200,0,0,1 -i Mask=none black_outside=1 --transform-edges=2 --frames 0"
+    "IDistort folded none, own Black Outside on|net.sf.openfx.IDistort|general|float|tol=0.001+mean=0.36979,0.36979,0.36979,0.36979||-i Source=checker:32 -i UV=solid:200,0,0,1 -i Mask=none black_outside=1 --transform-edges=0 --frames 0"
+    "LensDistortion folded Black Outside, own Black Outside off|net.sf.openfx.LensDistortion|general|float|tol=0.001+mean=0.40792,0.40792,0.40792,0.40792||-i Source=checker:32 -i Mask=none k1=0.5 black_outside=0 --transform-edges=1 --frames 0"
+    "LensDistortion folded Extend Edges, own Black Outside on|net.sf.openfx.LensDistortion|general|float|tol=0.001+mean=0.43432,0.43432,0.43432,0.43432||-i Source=checker:32 -i Mask=none k1=0.5 black_outside=1 --transform-edges=2 --frames 0"
+    "LensDistortion folded none, own Black Outside on|net.sf.openfx.LensDistortion|general|float|tol=0.001+mean=0.40792,0.40792,0.40792,0.40792||-i Source=checker:32 -i Mask=none k1=0.5 black_outside=1 --transform-edges=0 --frames 0"
 )
 # Tiles against the full render (https://github.com/NatronGitHub/openfx-supportext/issues/281), next
 # to the Lanczos6 prefilter tiles above: Transform (rotated, RoD 234,174,486,402 with Black Outside
@@ -2942,6 +3045,12 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
             keep_render skipped
             continue
         fi
+        if [ $te_ok = 0 ] && [[ " $args " == *" --transform-edges="* ]]; then
+            printf 'SKIP  %-26s hostDemo has no --transform-edges\n' "$name"
+            skipped+=("$name")
+            keep_render skipped
+            continue
+        fi
         if [ "$ctx" = generator ] && [ $gen_ok = 0 ]; then
             printf 'SKIP  %-26s hostDemo has no generator context (-c generator)\n' "$name"
             skipped+=("$name")
@@ -3052,7 +3161,7 @@ if [ $n = 0 ]; then
 fi
 [ $gl_skipped = 0 ] || printf 'SKIP  %d OpenGL renders (--gpu=opengl): hostDemo does not render with OpenGL here\n' $gl_skipped
 echo
-echo "rendertest: $((n - ${#failed[@]} - ${#xfailed[@]} - ${#skipped[@]})) passed, ${#xfailed[@]} known bugs (XFAIL), ${#failed[@]} failed, ${#skipped[@]} skipped (no OpenGL or no generator context), $n renders in $(( $(date +%s) - start ))s"
+echo "rendertest: $((n - ${#failed[@]} - ${#xfailed[@]} - ${#skipped[@]})) passed, ${#xfailed[@]} known bugs (XFAIL), ${#failed[@]} failed, ${#skipped[@]} skipped (no OpenGL, no generator context or no --transform-edges), $n renders in $(( $(date +%s) - start ))s"
 if [ ${#failed[@]} -ne 0 ]; then
     printf 'failed: %s\n' "${failed[@]}"
     exit 1

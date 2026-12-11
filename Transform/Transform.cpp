@@ -38,11 +38,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginMaskedName "TransformMaskedOFX"
 #define kPluginGrouping "Transform"
 #define kPluginDescription "Translate / Rotate / Scale a 2D image.\n" \
-    "Outside its region of definition, the input is black and transparent: with Black outside checked (the default), the filter blends the edge of the image with black; uncheck it to repeat the edge pixels, and check Extend Edges to also fill the source's area with them.\n" \
-    "This plugin concatenates transforms, except with Extend Edges checked."
+    "Outside its region of definition, the input is black and transparent: with Black outside checked (the default), the filter blends the edge of the image with black; uncheck it to repeat the edge pixels, and (in version 2) check Extend Edges to also fill the source's area with them.\n" \
+    "This plugin concatenates transforms. On a host that concatenates transforms without their edge handling, Extend Edges is lost where this plugin is concatenated."
 
 #define kPluginMaskedDescription "Translate / Rotate / Scale a 2D image, with optional masking.\n" \
-    "With Black outside unchecked, the edge pixels are repeated, and Extend Edges also fills the source's area with them.\n" \
+    "With Black outside unchecked, the edge pixels are repeated, and (in version 2) Extend Edges also fills the source's area with them.\n" \
     "This plugin concatenates transforms upstream."
 #define kPluginIdentifier "net.sf.openfx.TransformPlugin"
 #define kPluginMaskedIdentifier "net.sf.openfx.TransformMaskedPlugin"
@@ -97,19 +97,38 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      effect only at the edge of the mask
 // #271, in the current minor versions: R, G, B and A checkboxes on TransformMasked (all checked by
 //      default) choose the channels to transform; the others are the source's, untransformed
-#define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1 of Transform and TransformMasked
+#define kPluginDirBlurVersionMajor 1 // DirBlur
+#define kPluginDirBlurVersionMinor 1
+// 2.0 (Transform, TransformMasked): Downscale Filtering defaults to Exact, and the Extend Edges checkbox, both
+//      described below, are in version 2 only; everything else listed for 1.1 is in 2.0 too. Version 1 (1.1,
+//      obsolete) keeps the defaults of Natron 2.5.0, so that its projects render as before (the parameter did
+//      not exist then, and a host restores only the non-default values of a saved project): Downscale Filtering
+//      defaults to Supersampling, and there is no Extend Edges.
+// 2.0 (Transform, TransformMasked): the Extend Edges checkbox (after Downscale Filtering, off by default, so projects
+//      render as before): with Black Outside off, the region of definition also covers the source's, filled by
+//      repeating the edge pixels (issue #534, SupportExt#346). The transform is concatenated with its edge
+//      handling on a host that folds it, Natron#2518 (#539, SupportExt#356); a concatenated Extend Edges is
+//      lost on other hosts.
+//      Extend Edges renders as Black Outside off does, over the wider region: the filters clamp their taps to
+//      the source's edge, so beyond each edge its edge pixels repeat and beyond each corner a wedge takes the
+//      corner pixel's colour (SupportExt#380).
 // 1.1 (Transform, TransformMasked, DirBlur): the Lanczos4, Lanczos6 and Sinc4 filters (appended options) and the
-//      Downscale Filtering choice (after Black Outside): Off (the supersampling), Exact, Feline and Rows
+//      Downscale Filtering choice (after Black Outside): Supersampling, Exact, Feline, Rows and None
 //      (issue #270, SupportExt#280, SupportExt#332, SupportExt#349).
-//      Exact is the default in Transform and TransformMasked (a fix for aliasing: scaling down filters the
+//      Exact is the default in Transform 2 and TransformMasked 2 (a fix for aliasing: scaling down filters the
 //      image; it is exact for scales and for rotations with a uniform scale, and slightly soft for shears and
 //      for anisotropic scales after a rotation, which Feline filters along the directions they stretch and
 //      shrink the image, SupportExt#292), so their output changes where they scale down.
-//      It is Off by default in DirBlur, whose output is unchanged.
-// 1.1 (Transform, TransformMasked): the Extend Edges checkbox (after Downscale Filtering, off by default, so projects
-//      render as before): with Black Outside off, the region of definition also covers the source's, filled by
-//      repeating the edge pixels, and the transform is then not concatenated (issue #534, SupportExt#346).
+//      It is Supersampling by default in version 1 and in DirBlur, whose output is unchanged.
+// 1.1 (DirBlur): a draft render that concatenates the blur uses its Amount (the identity at Amount 0), not the
+//      full transform (SupportExt#364); renders that are not concatenated are unchanged.
+// 1.1 (Transform, TransformMasked, DirBlur): with Black Outside, where the image is scaled down, Downscale
+//      Filtering Supersampling, Exact and Feline fade its edges (the output pixels just outside the source keep
+//      their footprint; the outer half of each edge was lost) and the region of definition grows by the filter's
+//      reach (SupportExt#387).
 
 #define kParamSrcClipChanged "srcClipChanged"
 
@@ -472,7 +491,7 @@ TransformPlugin::changedClip(const InstanceChangedArgs &args,
     }
 }
 
-mDeclarePluginFactory(TransformPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(TransformPluginFactory, {ofxsThreadSuiteCheck();}, {});
 static
 void
 TransformPluginDescribeInContext(ImageEffectDescriptor &desc,
@@ -484,8 +503,9 @@ TransformPluginDescribeInContext(ImageEffectDescriptor &desc,
     ofxsTransformDescribeParams(desc, page, NULL, /*isOpen=*/ true, /*oldParams=*/ true, /*hasAmount=*/ true, /*noTranslate=*/ false);
 }
 
+template<unsigned int majorVersion>
 void
-TransformPluginFactory::describe(ImageEffectDescriptor &desc)
+TransformPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
 {
     // basic labels
     desc.setLabel(kPluginName);
@@ -493,34 +513,40 @@ TransformPluginFactory::describe(ImageEffectDescriptor &desc)
     desc.setPluginDescription(kPluginDescription);
 
     Transform3x3Describe(desc, false);
+    if (majorVersion < kPluginVersionMajor) {
+        desc.setIsObsolete(true);
+    }
 
     ofxsSetOverlayInteractDescriptorV2(desc, new TransformOverlayDescriptorOldParamsV2);
 }
 
+template<unsigned int majorVersion>
 void
-TransformPluginFactory::describeInContext(ImageEffectDescriptor &desc,
-                                          ContextEnum context)
+TransformPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc,
+                                                        ContextEnum context)
 {
     // make some pages and to things in
     PageParamDescriptor *page = Transform3x3DescribeInContextBegin(desc, context, false);
 
     TransformPluginDescribeInContext(desc, context, page);
 
-    Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, eFilterDownscaleExact, /*maskFringe=*/ false, /*extendEdges=*/ true); // Exact by default (issue #270), Extend Edges (issue #534)
+    Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, (majorVersion >= 2) ? eFilterDownscaleExact : eFilterDownscaleSupersampling, /*maskFringe=*/ false, /*extendEdges=*/ majorVersion >= 2); // Exact and Extend Edges in version 2 (issues #270, #534)
 
     ofxsPremultDescribeParamChanged(desc, kParamSrcClipChanged, page);
 }
 
+template<unsigned int majorVersion>
 ImageEffect*
-TransformPluginFactory::createInstance(OfxImageEffectHandle handle,
-                                       ContextEnum /*context*/)
+TransformPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
+                                                     ContextEnum /*context*/)
 {
     return new TransformPlugin(handle, false, false);
 }
 
-mDeclarePluginFactory(TransformMaskedPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(TransformMaskedPluginFactory, {ofxsThreadSuiteCheck();}, {});
+template<unsigned int majorVersion>
 void
-TransformMaskedPluginFactory::describe(ImageEffectDescriptor &desc)
+TransformMaskedPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
 {
     // basic labels
     desc.setLabel(kPluginMaskedName);
@@ -528,13 +554,17 @@ TransformMaskedPluginFactory::describe(ImageEffectDescriptor &desc)
     desc.setPluginDescription(kPluginMaskedDescription);
 
     Transform3x3Describe(desc, true);
+    if (majorVersion < kPluginVersionMajor) {
+        desc.setIsObsolete(true);
+    }
 
     ofxsSetOverlayInteractDescriptorV2(desc, new TransformOverlayDescriptorOldParamsV2);
 }
 
+template<unsigned int majorVersion>
 void
-TransformMaskedPluginFactory::describeInContext(ImageEffectDescriptor &desc,
-                                                ContextEnum context)
+TransformMaskedPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc,
+                                                              ContextEnum context)
 {
     // make some pages and to things in
     PageParamDescriptor *page = Transform3x3DescribeInContextBegin(desc, context, true);
@@ -544,14 +574,15 @@ TransformMaskedPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     TransformPluginDescribeInContext(desc, context, page);
 
-    Transform3x3DescribeInContextEnd(desc, context, page, true, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, eFilterDownscaleExact, /*maskFringe=*/ true, /*extendEdges=*/ true); // Exact by default (issue #270), Extend Edges (issue #534)
+    Transform3x3DescribeInContextEnd(desc, context, page, true, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, (majorVersion >= 2) ? eFilterDownscaleExact : eFilterDownscaleSupersampling, /*maskFringe=*/ true, /*extendEdges=*/ majorVersion >= 2); // Exact and Extend Edges in version 2 (issues #270, #534)
 
     ofxsPremultDescribeParamChanged(desc, kParamSrcClipChanged, page);
 }
 
+template<unsigned int majorVersion>
 ImageEffect*
-TransformMaskedPluginFactory::createInstance(OfxImageEffectHandle handle,
-                                             ContextEnum /*context*/)
+TransformMaskedPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
+                                                           ContextEnum /*context*/)
 {
     return new TransformPlugin(handle, true, false);
 }
@@ -579,7 +610,7 @@ DirBlurPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     TransformPluginDescribeInContext(desc, context, page);
 
-    Transform3x3DescribeInContextEnd(desc, context, page, true, Transform3x3Plugin::eTransform3x3ParamsTypeDirBlur, eTransform3x3FilteringSincPrefilter, eFilterDownscaleOff, /*maskFringe=*/ true); // Off by default: DirBlur 1.0 is released (issue #270)
+    Transform3x3DescribeInContextEnd(desc, context, page, true, Transform3x3Plugin::eTransform3x3ParamsTypeDirBlur, eTransform3x3FilteringSincPrefilter, eFilterDownscaleSupersampling, /*maskFringe=*/ true); // Supersampling by default: DirBlur 1.0 is released (issue #270)
 
     ofxsPremultDescribeParamChanged(desc, kParamSrcClipChanged, page);
 }
@@ -591,11 +622,17 @@ DirBlurPluginFactory::createInstance(OfxImageEffectHandle handle,
     return new TransformPlugin(handle, true, true);
 }
 
-static TransformPluginFactory p1(kPluginIdentifier, kPluginVersionMajor, kPluginVersionMinor);
-static TransformMaskedPluginFactory p2(kPluginMaskedIdentifier, kPluginVersionMajor, kPluginVersionMinor);
-static DirBlurPluginFactory p3(kPluginDirBlurIdentifier, kPluginVersionMajor, kPluginVersionMinor);
+// Each major version needs its own factory class: FactoryMainEntryHelper stores
+// the plugin UID in a static shared by all objects of the same class.
+static TransformPluginFactory<kPluginVersionMajor> p1(kPluginIdentifier, kPluginVersionMinor);
+static TransformMaskedPluginFactory<kPluginVersionMajor> p2(kPluginMaskedIdentifier, kPluginVersionMinor);
+static TransformPluginFactory<1> p1v1(kPluginIdentifier, kPluginVersionMinorV1);
+static TransformMaskedPluginFactory<1> p2v1(kPluginMaskedIdentifier, kPluginVersionMinorV1);
+static DirBlurPluginFactory p3(kPluginDirBlurIdentifier, kPluginDirBlurVersionMajor, kPluginDirBlurVersionMinor);
 mRegisterPluginFactoryInstance(p1)
 mRegisterPluginFactoryInstance(p2)
+mRegisterPluginFactoryInstance(p1v1)
+mRegisterPluginFactoryInstance(p2v1)
 mRegisterPluginFactoryInstance(p3)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

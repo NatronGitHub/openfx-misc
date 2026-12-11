@@ -117,7 +117,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "overlay of another node is shown). In other Natron versions and in other " \
     "hosts, only click, shift-click and Escape select points.\n" \
     "\n" \
-    "This plugin concatenates transforms, except with Extend Edges checked."
+    "This plugin concatenates transforms. On a host that concatenates transforms without their edge handling, Extend Edges is lost where this plugin is concatenated."
 
 #define kPluginIdentifier "net.sf.openfx.CornerPinPlugin"
 #define kPluginMaskedIdentifier "net.sf.openfx.CornerPinMaskedPlugin"
@@ -153,19 +153,27 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // 1.1 and 2.1: new "Set to input format" button (appended), which copies the
 //      input format into the "from" points (issue #270); "Set to input rod" is unchanged.
 // 1.1 and 2.1: the Lanczos4, Lanczos6 and Sinc4 filters (appended options) and the
-//      Downscale Filtering choice (after Black Outside): Off (the supersampling), Exact, Feline and Rows
+//      Downscale Filtering choice (after Black Outside): Supersampling, Exact, Feline, Rows and None
 //      (issue #270, SupportExt#280, SupportExt#332, SupportExt#349).
 //      Exact is the default in version 2 (a fix for aliasing: scaling down filters the image; it is exact for
 //      scales and for rotations with a uniform scale, and slightly soft for shears, anisotropic scales after a
 //      rotation and perspectives, which Feline filters along the directions they stretch and shrink the image,
-//      SupportExt#292), so its output changes where it scales down. It is Off by default in version 1
+//      SupportExt#292), so its output changes where it scales down. It is Supersampling by default in version 1
 //      (obsolete), whose output is unchanged.
 // 2.1 (version 2 is not released yet, so this is fixed in place; version 1 is unchanged): with two pins
 //      enabled, the transform is a similarity of the pixel grid, not of canonical coordinates (they
 //      differ when the pixel aspect ratio is not 1) (issue #270).
 // 2.1: the Extend Edges checkbox (after Downscale Filtering, off by default, so projects render as before; not in
 //      version 1): with Black Outside off, the region of definition also covers the source's, filled by repeating
-//      the edge pixels, and the transform is then not concatenated (issue #534, SupportExt#346).
+//      the edge pixels (issue #534, SupportExt#346). The transform is concatenated with its edge handling on a
+//      host that folds it, Natron#2518 (#539, SupportExt#356); a concatenated Extend Edges is lost on other hosts.
+//      Extend Edges renders as Black Outside off does, over the wider region: the filters clamp their taps to
+//      the source's edge, so beyond each edge its edge pixels repeat and beyond each corner a wedge takes the
+//      corner pixel's colour (SupportExt#380).
+// 2.1 and 1.1: with Black Outside, where the image is scaled down, Downscale Filtering Supersampling, Exact
+//      and Feline fade its edges (the output pixels just outside the source keep their footprint; the outer
+//      half of each edge was lost) and the region of definition grows by the filter's reach
+//      (SupportExt#387).
 
 #define POINT_SIZE 5
 // Pick tolerance in screen pixels, through kOfxInteractPropPixelScale. As in RectangleInteract and
@@ -1820,7 +1828,7 @@ CornerPinPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &d
 
     CornerPinPluginDescribeInContext(desc, context, page);
 
-    Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, (majorVersion >= 2) ? eFilterDownscaleExact : eFilterDownscaleOff, /*maskFringe=*/ false, /*extendEdges=*/ majorVersion >= 2); // Exact and Extend Edges in version 2 (issues #270, #534)
+    Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, (majorVersion >= 2) ? eFilterDownscaleExact : eFilterDownscaleSupersampling, /*maskFringe=*/ false, /*extendEdges=*/ majorVersion >= 2); // Exact and Extend Edges in version 2 (issues #270, #534)
 
     // srcClipChanged
     ofxsPremultDescribeParamChanged(desc, kParamSrcClipChanged, page);
@@ -1864,7 +1872,7 @@ CornerPinMaskedPluginFactory<majorVersion>::describeInContext(ImageEffectDescrip
 
     CornerPinPluginDescribeInContext(desc, context, page);
 
-    Transform3x3DescribeInContextEnd(desc, context, page, true, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, (majorVersion >= 2) ? eFilterDownscaleExact : eFilterDownscaleOff, /*maskFringe=*/ true, /*extendEdges=*/ majorVersion >= 2); // Exact and Extend Edges in version 2 (issues #270, #534)
+    Transform3x3DescribeInContextEnd(desc, context, page, true, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, (majorVersion >= 2) ? eFilterDownscaleExact : eFilterDownscaleSupersampling, /*maskFringe=*/ true, /*extendEdges=*/ majorVersion >= 2); // Exact and Extend Edges in version 2 (issues #270, #534)
 
     // srcClipChanged
     ofxsPremultDescribeParamChanged(desc, kParamSrcClipChanged, page);

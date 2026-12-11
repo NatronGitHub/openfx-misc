@@ -1212,7 +1212,7 @@ ShufflePlugin::setupAndProcessMultiPlane(MultiPlaneShufflerBase & processor,
             } else {
                 p.img = clip->fetchImagePlane( args.time, args.renderView, ofxPlaneString.c_str() );
                 if (p.img) {
-                    clipPlanes.insert( std::make_pair(plane.getPlaneID(), p.img) );
+                    clipPlanes.insert( std::make_pair(ofxPlaneString, p.img) );
                     imagesHolder.appendImage(p.img);
                 }
             }

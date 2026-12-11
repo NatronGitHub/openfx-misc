@@ -10,6 +10,8 @@ cases need no writer plug-in and no OpenColorIO configuration.
 
 CONSTANT = "net.sf.openfx.ConstantPlugin"
 STATISTICS = "net.sf.openfx.ImageStatistics"
+SHUFFLE = "net.sf.openfx.ShufflePlugin"
+LAYER_RENAME = "net.sf.openfx.LayerRename"
 TOLERANCE = 1e-4
 
 
@@ -72,6 +74,25 @@ def constant(app, rgba, components="RGBA"):
     param(node, "color").set(*rgba)
     set_option(node, "outputComponents", components)
     return node
+
+
+def layer_source(app, layer, rgba):
+    """An image whose color is 1 and whose layer (e.g. "depth") is rgba.
+
+    A Constant whose color layer LayerRename renames, then a Shuffle that writes 1 into
+    the color layer and passes the other layer through. Needs CONSTANT, LAYER_RENAME and
+    SHUFFLE (require_plugins).
+    """
+    rename = create(app, LAYER_RENAME, 1)
+    connect(rename, constant(app, rgba))
+    param(rename, "find").set("Color")
+    param(rename, "replace").set(layer)
+    param(rename, "renameColor").set(True)
+    source = create(app, SHUFFLE, 4)
+    connect(source, rename)
+    for channel in "RGBA":
+        set_option(source, "output" + channel, "1")
+    return source
 
 
 def connect(node, source):

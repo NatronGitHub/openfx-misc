@@ -94,23 +94,33 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              longer, infinite or NaN shutter gives an infinite region of definition.
 //              (Known, not changed here: Directional Blur does nothing, since getInverseTransformCanonical()
 //              ignores the amount.)
-#define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
+// 2.0: Downscale Filtering defaults to Exact (described below); everything else listed for 1.1 is in 2.0 too.
+//      Version 1 (1.1, obsolete) keeps the defaults of Natron 2.5.0, so that its projects render as before (the
+//      parameter did not exist then, and a host restores only the non-default values of a saved project):
+//      Downscale Filtering defaults to Supersampling.
 // 1.1: rotations (Rotate, and the camera's Window Roll) by multiples of 90 degrees are exact (#473): cos 90 was
 //      6.1e-17, which could decide a tie at a pixel edge and move the bounding box by one pixel
 // 1.1: importing a chan or Boujou file no longer sets NaN or infinite rotation and focal length keys (NaN audit);
 //      a transform matrix whose inverse overflows (huge entries, e.g. a concatenated source transform) is reported as not invertible (SupportExt #229)
 // 1.1: the Lanczos4, Lanczos6 and Sinc4 filters (appended options) and the
-//      Downscale Filtering choice (after Black Outside): Off (the supersampling), Exact, Feline and Rows
+//      Downscale Filtering choice (after Black Outside): Supersampling, Exact, Feline, Rows and None
 //      (issue #270, SupportExt#280, SupportExt#332, SupportExt#349).
-//      Exact is the default (a fix for aliasing: scaling down filters the image; it is exact for scales and for
-//      rotations with a uniform scale, and slightly soft for shears, anisotropic scales after a rotation and
-//      perspectives, which Feline filters along the directions they stretch and shrink the image,
-//      SupportExt#292), so the output changes where the card scales the image down.
+//      Exact is the default in version 2 (a fix for aliasing: scaling down filters the image; it is exact for
+//      scales and for rotations with a uniform scale, and slightly soft for shears, anisotropic scales after a
+//      rotation and perspectives, which Feline filters along the directions they stretch and shrink the image,
+//      SupportExt#292), so the output changes where the card scales the image down; Supersampling in
+//      version 1.
 // 1.1: declares multiple clip PARs, so that hosts accept the output PAR of the Output Format
 //      (getClipPreferences set it with the Source connected, which the spec only allows then).
 // 1.1: a source pixel aspect ratio that is 0, negative or NaN is taken as 1, for the Size output format
 //      and for the source format of the card (it gave an invalid output format or card).
+// 1.1: with Black Outside, where the image is scaled down, Downscale Filtering Supersampling, Exact and
+//      Feline fade its edges (the output pixels just outside the source keep their footprint; the outer
+//      half of each edge was lost) and the region of definition grows by the filter's reach
+//      (SupportExt#387).
 
 #define kParamSrcClipChanged "srcClipChanged"
 
@@ -2093,11 +2103,12 @@ Card3DPlugin::changedClip(const InstanceChangedArgs &args,
     }
 }
 
-mDeclarePluginFactory(Card3DPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(Card3DPluginFactory, {ofxsThreadSuiteCheck();}, {});
 
 
+template<unsigned int majorVersion>
 void
-Card3DPluginFactory::describe(ImageEffectDescriptor &desc)
+Card3DPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
 {
     // basic labels
     desc.setLabel(kPluginName);
@@ -2105,6 +2116,9 @@ Card3DPluginFactory::describe(ImageEffectDescriptor &desc)
     desc.setPluginDescription(kPluginDescription);
 
     Transform3x3Describe(desc, false);
+    if (majorVersion < kPluginVersionMajor) {
+        desc.setIsObsolete(true);
+    }
     // getClipPreferences sets the output PAR (that of the Output Format) while the Source is
     // connected, which the spec only allows with multiple clip PARs; the render maps the source and
     // output PARs separately (getInverseTransformCanonical, Transform3x3)
@@ -2113,9 +2127,10 @@ Card3DPluginFactory::describe(ImageEffectDescriptor &desc)
 
 
 
+template<unsigned int majorVersion>
 void
-Card3DPluginFactory::describeInContext(ImageEffectDescriptor &desc,
-                                          ContextEnum context)
+Card3DPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc,
+                                                     ContextEnum context)
 {
     // make some pages and to things in
     PageParamDescriptor *page = Transform3x3DescribeInContextBegin(desc, context, false);
@@ -2346,7 +2361,7 @@ Card3DPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     }
 
-    Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, eFilterDownscaleExact); // Exact by default (issue #270)
+    Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, (majorVersion >= 2) ? eFilterDownscaleExact : eFilterDownscaleSupersampling); // Exact in version 2 (issue #270)
 
     ofxsPremultDescribeParamChanged(desc, kParamSrcClipChanged, page);
 
@@ -2362,15 +2377,20 @@ Card3DPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     }
 }
 
+template<unsigned int majorVersion>
 ImageEffect*
-Card3DPluginFactory::createInstance(OfxImageEffectHandle handle,
-                                       ContextEnum /*context*/)
+Card3DPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
+                                                  ContextEnum /*context*/)
 {
     return new Card3DPlugin(handle);
 }
 
 
-static Card3DPluginFactory p1(kPluginIdentifier, kPluginVersionMajor, kPluginVersionMinor);
+// Each major version needs its own factory class: FactoryMainEntryHelper stores
+// the plugin UID in a static shared by all objects of the same class.
+static Card3DPluginFactory<kPluginVersionMajor> p1(kPluginIdentifier, kPluginVersionMinor);
+static Card3DPluginFactory<1> p1v1(kPluginIdentifier, kPluginVersionMinorV1);
 mRegisterPluginFactoryInstance(p1)
+mRegisterPluginFactoryInstance(p1v1)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

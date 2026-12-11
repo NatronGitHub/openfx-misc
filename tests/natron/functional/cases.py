@@ -13,10 +13,11 @@
   channel that Natron's channel selector of the Mask input picks.
 """
 
-from natronlib import (CHANNEL_PLUGINS, CONSTANT, PREMULT_PLUGINS, STATISTICS, TOLERANCE, check,
-                       check_rgba, connect, constant, create, ExpectedFailure, natron_bug_2286,
-                       param, per_plugin, process_param, require_plugins, rgba_mean, set_curve,
-                       set_option, UnexpectedPass)
+from natronlib import (CHANNEL_PLUGINS, CONSTANT, LAYER_RENAME, PREMULT_PLUGINS, SHUFFLE,
+                       STATISTICS, TOLERANCE, check, check_rgba, connect, constant, create,
+                       ExpectedFailure, layer_source, natron_bug_2286, param, per_plugin,
+                       process_param, require_plugins, rgba_mean, set_curve, set_option,
+                       UnexpectedPass)
 
 # the saturation curve (dimension) of HueCorrect's "hue" param (x from 0 to 6)
 HUE_CORRECT_SAT = 1
@@ -171,8 +172,6 @@ CASES.update((f.__name__, (f, ())) for f in (color_lookup_master, hue_correct_sa
 # CopyOFX on a host with the multiplane suites and dynamic choices (Natron): the
 # layers of the inputs, which hostDemo cannot give.
 COPY = "net.sf.openfx.CopyPlugin"
-SHUFFLE = "net.sf.openfx.ShufflePlugin"
-LAYER_RENAME = "net.sf.openfx.LayerRename"
 # the option of the red channel of the color layer
 COLOR_R = "uk.co.thefoundry.OfxImagePlaneColour.R"
 # the inputs of CopyOFX (in the order of their definition: B, A, then the mask)
@@ -181,21 +180,8 @@ COPY_B_RGBA = (0.5, 0.6, 0.7, 0.8)
 
 
 def _depth_source(app):
-    """An image whose color is 1 and whose "depth" layer is 0.25, 0.5, 0.75, 1.
-
-    A Constant whose color layer LayerRename renames, then a Shuffle that writes 1 into
-    the color layer and passes depth through.
-    """
-    rename = create(app, LAYER_RENAME, 1)
-    connect(rename, constant(app, (0.25, 0.5, 0.75, 1.)))
-    param(rename, "find").set("Color")
-    param(rename, "replace").set("depth")
-    param(rename, "renameColor").set(True)
-    source = create(app, SHUFFLE, 4)
-    connect(source, rename)
-    for channel in "RGBA":
-        set_option(source, "output" + channel, "1")
-    return source
+    """An image whose color is 1 and whose "depth" layer is 0.25, 0.5, 0.75, 1."""
+    return layer_source(app, "depth", (0.25, 0.5, 0.75, 1.))
 
 
 def _copy_sources(app, depth=True):
