@@ -285,6 +285,7 @@ grouping).
 * ColorLookupOFX: Apply a parametric lookup curve to each channel separately. 
 * ColorSuppress: Remove a color/tint, or create a mask from that color.
 * EqualizeCImg: Equalize the histogram.
+* ExposureOFX: Adjust the exposure in stops, printer lights, film densities or Cineon code values.
 * GradeOFX: Modify the tonal spread of an image from the white and black points.
 * HistEqCImg: Equalize the luminance histogram. 
 * HSVToolOFX: Adjust hue, saturation and brightness, or perform color replacement.

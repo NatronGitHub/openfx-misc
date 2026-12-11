@@ -1689,6 +1689,155 @@ CASES += [
                    clip=_channel_as_alpha("histeq_red", "red")),
 ]
 
+# Exposure: the menu's Exposure node is EXPTool. Red, Green and Blue are in
+# the unit of Adjust In (mode), the same on both sides: 90 Cineon code
+# values per stop, 12.5 per printer light, 500 per density. The outputs go
+# well above 1 (x47 for one density): relative tolerance in RGB.
+EXPOSURE = ofx_id("ExposurePlugin")
+EXPOSURE_TOL = {"relative": "rgb"}
+
+
+def _rgb_knobs(red, green=None, blue=None):
+    """The reference's red, green and blue knobs (one value for all, or
+    three), which are also our params."""
+    return {"red": red, "green": red if green is None else green,
+            "blue": red if blue is None else blue}
+
+
+CASES += [
+    case("Exposure defaults", ("EXPTool", {}), (EXPOSURE, {}), input="Aa",
+         channels="rgba"),
+    # Densities is the default Adjust In
+    case("Exposure densities 0.5 (default Adjust In)",
+         ("EXPTool", _rgb_knobs(.5)), (EXPOSURE, _rgb_knobs(.5)),
+         input="ramp", **EXPOSURE_TOL),
+    case("Exposure densities -0.3",
+         ("EXPTool", dict(_rgb_knobs(-.3), mode="Densities")),
+         (EXPOSURE, dict(_rgb_knobs(-.3), mode="Densities")),
+         input="ramp", **EXPOSURE_TOL),
+    case("Exposure stops 1", ("EXPTool", dict(mode="Stops", **_rgb_knobs(1.))),
+         (EXPOSURE, dict(mode="Stops", **_rgb_knobs(1.))), input="ramp",
+         **EXPOSURE_TOL),
+    case("Exposure stops -1.5",
+         ("EXPTool", dict(mode="Stops", **_rgb_knobs(-1.5))),
+         (EXPOSURE, dict(mode="Stops", **_rgb_knobs(-1.5))), input="ramp",
+         **EXPOSURE_TOL),
+    case("Exposure lights 3", ("EXPTool", dict(mode="Lights", **_rgb_knobs(3.))),
+         (EXPOSURE, dict(mode="Lights", **_rgb_knobs(3.))), input="ramp",
+         **EXPOSURE_TOL),
+    case("Exposure Cineon code values 45",
+         ("EXPTool", dict(mode="Cineon", **_rgb_knobs(45.))),
+         (EXPOSURE, dict(mode="Cineon", **_rgb_knobs(45.))), input="ramp",
+         **EXPOSURE_TOL),
+    # The Cineon colorspace adds code values / 1023
+    case("Exposure Cineon colorspace, stops 1",
+         ("EXPTool", dict(colorspace="Cineon", mode="Stops", **_rgb_knobs(1.))),
+         (EXPOSURE, dict(colorspace="Cineon", mode="Stops",
+                         **_rgb_knobs(1.))), input="ramp", **EXPOSURE_TOL),
+    case("Exposure Cineon colorspace, lights -4",
+         ("EXPTool", dict(colorspace="Cineon", mode="Lights",
+                          **_rgb_knobs(-4.))),
+         (EXPOSURE, dict(colorspace="Cineon", mode="Lights",
+                         **_rgb_knobs(-4.))), input="ramp", **EXPOSURE_TOL),
+    case("Exposure Cineon colorspace, densities 0.2",
+         ("EXPTool", dict(colorspace="Cineon", **_rgb_knobs(.2))),
+         (EXPOSURE, dict(colorspace="Cineon", **_rgb_knobs(.2))),
+         input="ramp", **EXPOSURE_TOL),
+    case("Exposure Cineon colorspace, Cineon code values 30",
+         ("EXPTool", dict(colorspace="Cineon", mode="Cineon",
+                          **_rgb_knobs(30.))),
+         (EXPOSURE, dict(colorspace="Cineon", mode="Cineon",
+                         **_rgb_knobs(30.))), input="ramp", **EXPOSURE_TOL),
+    # Gang off: each channel its own change (gang is set first: with Gang
+    # on, our host's edit of one of them sets the other two)
+    case("Exposure gang off, stops 1, -0.5, 0.25",
+         ("EXPTool", dict(gang=False, mode="Stops",
+                          **_rgb_knobs(1., -.5, .25))),
+         (EXPOSURE, dict(gang=0, mode="Stops", **_rgb_knobs(1., -.5, .25))),
+         input="ramp", **EXPOSURE_TOL),
+    case("Exposure gang off, Cineon colorspace, densities 0.1, -0.2, 0.3",
+         ("EXPTool", dict(gang=False, colorspace="Cineon",
+                          **_rgb_knobs(.1, -.2, .3))),
+         (EXPOSURE, dict(gang=0, colorspace="Cineon",
+                         **_rgb_knobs(.1, -.2, .3))),
+         input="ramp", **EXPOSURE_TOL),
+    # Black Point b: output = m * input + (m - 1) * b / (1 - b)
+    case("Exposure black point 0.1, stops 1",
+         ("EXPTool", dict(blackpoint=.1, mode="Stops", **_rgb_knobs(1.))),
+         (EXPOSURE, dict(blackPoint=[.1] * 3, mode="Stops",
+                         **_rgb_knobs(1.))), input="ramp", **EXPOSURE_TOL),
+    case("Exposure black point 0.1, 0.2, -0.1, stops -1",
+         ("EXPTool", dict(blackpoint=[.1, .2, -.1], mode="Stops",
+                          **_rgb_knobs(-1.))),
+         (EXPOSURE, dict(blackPoint=[.1, .2, -.1], mode="Stops",
+                         **_rgb_knobs(-1.))), input="ramp", **EXPOSURE_TOL),
+    case("Exposure black point 2, stops 2",
+         ("EXPTool", dict(blackpoint=2., mode="Stops", **_rgb_knobs(2.))),
+         (EXPOSURE, dict(blackPoint=[2.] * 3, mode="Stops",
+                         **_rgb_knobs(2.))), input="ramp", **EXPOSURE_TOL),
+    # b = 1: the zero of the light is at infinity, every output is
+    # infinite (of the sign of the change)
+    case("Exposure black point 1, stops 1 (infinite)",
+         ("EXPTool", dict(blackpoint=1., mode="Stops", **_rgb_knobs(1.))),
+         (EXPOSURE, dict(blackPoint=[1.] * 3, mode="Stops",
+                         **_rgb_knobs(1.))), input="ramp", **EXPOSURE_TOL),
+    case("Exposure black point 1, no change",
+         ("EXPTool", {"blackpoint": 1.}),
+         (EXPOSURE, {"blackPoint": [1.] * 3}), input="ramp"),
+    case("Exposure black point 0.1, Cineon colorspace (not used)",
+         ("EXPTool", dict(blackpoint=.1, colorspace="Cineon", mode="Stops",
+                          **_rgb_knobs(1.))),
+         (EXPOSURE, dict(blackPoint=[.1] * 3, colorspace="Cineon",
+                         mode="Stops", **_rgb_knobs(1.))), input="ramp",
+         **EXPOSURE_TOL),
+    # Alpha is never changed, even with alpha in the reference's channels
+    case("Exposure stops 1, channels rgba (alpha unchanged)",
+         ("EXPTool", dict(channels="rgba", mode="Stops", **_rgb_knobs(1.))),
+         (EXPOSURE, dict(mode="Stops", **_rgb_knobs(1.))), input="Aa",
+         channels="rgba", **EXPOSURE_TOL),
+    case("Exposure stops 1, red only",
+         ("EXPTool", dict(channels=Script("rgba.red"), mode="Stops",
+                          **_rgb_knobs(1.))),
+         (EXPOSURE, dict(NatronOfxParamProcessG=0, NatronOfxParamProcessB=0,
+                         mode="Stops", **_rgb_knobs(1.))), input="ramp",
+         **EXPOSURE_TOL),
+    case("Exposure stops 1 on a mask",
+         ("EXPTool", dict(MASKED, mode="Stops", **_rgb_knobs(1.))),
+         (EXPOSURE, dict(mode="Stops", **_rgb_knobs(1.))),
+         nuke_inputs=["ramp", "mask"], clips={"Source": "ramp",
+                                              "Mask": "mask"},
+         **EXPOSURE_TOL),
+    case("Exposure stops 1, fringe on an inverted mask",
+         ("EXPTool", dict(MASKED, invert_mask=True, fringe=True, mode="Stops",
+                          **_rgb_knobs(1.))),
+         (EXPOSURE, dict(maskInvert=1, maskFringe=1, mode="Stops",
+                         **_rgb_knobs(1.))),
+         nuke_inputs=["ramp", "mask"], clips={"Source": "ramp",
+                                              "Mask": "mask"},
+         **EXPOSURE_TOL),
+    case("Exposure stops 1, mix 0.5",
+         ("EXPTool", dict(mix=.5, mode="Stops", **_rgb_knobs(1.))),
+         (EXPOSURE, dict(mix=.5, mode="Stops", **_rgb_knobs(1.))),
+         input="ramp", **EXPOSURE_TOL),
+    case("Exposure stops 1 unpremult by alpha",
+         ("EXPTool", dict(unpremult="rgba.alpha", mode="Stops",
+                          **_rgb_knobs(1.))),
+         (EXPOSURE, dict(premult=1, mode="Stops", **_rgb_knobs(1.))),
+         input="premult", region=(0, 1, WIDTH, HEIGHT), **EXPOSURE_TOL),
+    case("Exposure Cineon colorspace, stops 1 unpremult by alpha",
+         ("EXPTool", dict(unpremult="rgba.alpha", colorspace="Cineon",
+                          mode="Stops", **_rgb_knobs(1.))),
+         (EXPOSURE, dict(premult=1, colorspace="Cineon", mode="Stops",
+                         **_rgb_knobs(1.))),
+         input="premult", region=(0, 1, WIDTH, HEIGHT), **EXPOSURE_TOL),
+    case("Exposure stops 1 invert (un)premult (1 - alpha)",
+         ("EXPTool", dict(unpremult="rgba.alpha", invert_unpremult=True,
+                          mode="Stops", **_rgb_knobs(1.))),
+         (EXPOSURE, dict(premult=1, premultInvert=1, mode="Stops",
+                         **_rgb_knobs(1.))),
+         input="Aa", region=(0, 9, WIDTH, HEIGHT), **EXPOSURE_TOL),
+]
+
 # ---------------------------------------------------------------- Merge
 MERGE_OPERATORS = [
     "atop", "average", "color-burn", "color-dodge", "conjoint-over", "copy",
@@ -4920,6 +5069,13 @@ KNOWN = {
         "Radial 2 area 100,100-600,476 softness 1", "Radial 2 softness 0.3, plinear",
         "Rectangle 2 softness 40"],
     DOCUMENTED: [
+        # Exposure with Black Point 1 and no exposure change (red, green and
+        # blue 0): the reference outputs NaN in every processed channel (on
+        # the ramp, from -1 to 3), where ours leaves the image unchanged. No
+        # change must be no change; with a change, both sides give the same
+        # infinite values ("Exposure black point 1, stops 1 (infinite)"), as
+        # (m - 1) * b / (1 - b) is infinite at b = 1.
+        "Exposure black point 1, no change",
         # shears with Exact (the default) widen the filter on purpose; Off and Rows match
         "Transform skewX 0.3", "Transform skewY 0.3",
         "Transform skewX 1, checker",
