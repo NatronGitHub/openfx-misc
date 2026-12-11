@@ -1358,8 +1358,9 @@ tests=(
     "Transform no prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|tol=0.005+max=0.5263,0.5263,0.5263,0.5263||-i Source=checker:1 scale=0.4,0.4 downscaleFiltering=Supersampling --frames 0 --window 300,250,340,290"
     # Downscale Filtering is Exact (1) by default in the current versions of Transform, TransformMasked,
     # CornerPin, CornerPinMasked, Card3D and Reformat, and Supersampling (0) in DirBlur and in the obsolete
-    # Transform, TransformMasked, CornerPin, CornerPinMasked, Card3D and Reformat 1, which render as Natron
-    # 2.5.0 did (#270, #493); Transform 1 at Scale 0.4 aliases as "Transform no prefilter scale 0.4 checker"
+    # Transform, TransformMasked, CornerPin, CornerPinMasked and Card3D 1 and Reformat 2 and 1, which render
+    # as Natron 2.5.0 did (#270, #493); Transform 1 at Scale 0.4 aliases as "Transform no prefilter scale 0.4
+    # checker"
     "Transform default prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|range=0.499,0.501+value:downscaleFiltering=1||-i Source=checker:1 scale=0.4,0.4 --frames 0 --window 300,250,340,290"
     "Transform 1 default no prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|tol=0.005+max=0.5263,0.5263,0.5263,0.5263+value:downscaleFiltering=0||-m 1 -i Source=checker:1 scale=0.4,0.4 --frames 0 --window 300,250,340,290"
     "TransformMasked default prefilter|net.sf.openfx.TransformMaskedPlugin|general|float|value:downscaleFiltering=1||-i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
@@ -1372,6 +1373,7 @@ tests=(
     "Card3D default prefilter scale 0.4 checker|net.sf.openfx.Card3D|filter|float|range=0.499,0.501+value:downscaleFiltering=1||-i Source=checker:1 cardUniformScale=0.4 --frames 0 --window 300,250,340,290"
     "Card3D 1 default no prefilter|net.sf.openfx.Card3D|filter|float|value:downscaleFiltering=0||-m 1 -i Source=checker:1 --frames 0 --window 300,250,340,290"
     "Reformat default prefilter scale 0.4 checker|net.sf.openfx.Reformat|filter|float|range=0.499,0.501+value:downscaleFiltering=1||-i Source=checker:1 reformatType=Scale reformatScale=0.4,0.4 --frames 0 --window 100,100,140,140"
+    "Reformat 2 default no prefilter|net.sf.openfx.Reformat|filter|float|value:downscaleFiltering=0||-m 2 -i Source=checker:1 --frames 0 --window 100,100,140,140"
     "Reformat 1 default no prefilter|net.sf.openfx.Reformat|filter|float|value:downscaleFiltering=0||-m 1 -i Source=checker:1 --frames 0 --window 100,100,140,140"
     # CornerPin with two pins (#270): version 2 maps them with a similarity of the pixel grid, version 1
     # with a similarity of canonical coordinates. (0,0) and (768,0) to (0,0) and (0,768) on the PAL input
