@@ -4506,28 +4506,60 @@ CASES += [
 # vb_rand: diagonal vectors at the edges. A segment is cut 1.5 pixels beyond
 # the format along both axes: where it goes beyond the top edge along the
 # axis it does not follow most, its weights sum to 1 over the part that
-# stays within (these cases fail without that). Not compared: the bands
-# along the left and bottom edges, which the reference weighs
-# asymmetrically (the maintainer's decision, 2026-12-10), and the columns
-# from x = 28 at Shutter Offset 0, which receive segments mostly beyond the
-# right edge.
-IMAGES["vb_const_12_6"] = {"nuke": ("12", "6", "0", "1"),
-                           "py": lambda x, y: (12., 6., 0., 1.)}
+# stays within (the cases at offset 0 and at Motion Amount 2 fail without
+# that). Not compared: the bands along the left and bottom edges, which the
+# reference weighs asymmetrically (the maintainer's decision, 2026-12-10),
+# and along the right and top edges, the pixels that receive a segment with
+# more of its length beyond the cut than within: there the reference's
+# weights within the cut sum to within / beyond (less than 1), while the
+# plug-in's sum to 1 at all four edges (a documented difference, the
+# maintainer's decision: DOCUMENTED below, with the horizontal vector).
+for _n, _uv in (("5_3", (5., 3.)), ("m5_m3", (-5., -3.)), ("12_6", (12., 6.)),
+                ("5_0", (5., 0.)), ("0_3", (0., 3.))):
+    IMAGES["vb_const_" + _n] = {
+        "nuke": ("%g" % _uv[0], "%g" % _uv[1], "0", "1"),
+        "py": (lambda u, v: (lambda x, y: (u, v, 0., 1.)))(*_uv)}
 CASES += [
-    case("VectorBlur2 uniform, offset 0, constant 12 6, vb_rand",
-         ("VectorBlur2", {"scale": 1, "blur_type": "uniform", "offset": 0}),
-         (VECTORBLUR, {"motionAmount": [1, 1], "blurType": "Uniform",
-                       "shutterOffset": 0}),
-         nuke_post=_vb_forward_expr("vb_rand", "12", "6"),
+    case("VectorBlur2 %s, constant %s, vb_rand" % (_label, _n.replace("_", " ").replace("m", "-")),
+         ("VectorBlur2", _nk), (VECTORBLUR, _ofx),
+         nuke_post=_vb_forward_expr("vb_rand", *("%g" % _c for _c in _uv)),
          **dict(_VB_BLOCK, nuke_inputs=["vb_rand"],
-                clips={"Source": "vb_rand", "UV": "vb_const_12_6"},
-                region=(0, 0, 28, HEIGHT))),
-    case("VectorBlur2 gaussian, scale 2, constant 12 6, vb_rand",
-         ("VectorBlur2", {"scale": 2}), (VECTORBLUR, {"motionAmount": [2, 2]}),
-         nuke_post=_vb_forward_expr("vb_rand", "12", "6"),
-         **dict(_VB_BLOCK, nuke_inputs=["vb_rand"],
-                clips={"Source": "vb_rand", "UV": "vb_const_12_6"},
-                region=(22, 12, WIDTH, HEIGHT))),
+                clips={"Source": "vb_rand", "UV": "vb_const_" + _n},
+                region=_region))
+    for _n, _uv, _label, _nk, _ofx, _region in (
+        # segments that start at their pixel and go up and right: none
+        # crosses the left or bottom edge, so the whole frame is compared
+        ("5_3", (5, 3), "uniform, offset 0",
+         {"scale": 1, "blur_type": "uniform", "offset": 0},
+         {"motionAmount": [1, 1], "blurType": "Uniform", "shutterOffset": 0},
+         None),
+        # the same segments, from a vector of the other sign
+        ("m5_m3", (-5, -3), "uniform, offset -1",
+         {"scale": 1, "blur_type": "uniform", "offset": -1},
+         {"motionAmount": [1, 1], "blurType": "Uniform", "shutterOffset": -1},
+         None),
+        # the default offset and weights, from 4 pixels of the left and
+        # bottom edges
+        ("5_3", (5, 3), "gaussian", {"scale": 1}, {"motionAmount": [1, 1]},
+         (4, 4, WIDTH, HEIGHT)),
+        # the cut beyond the top edge, along the other axis (the columns
+        # from x = 28 receive segments mostly beyond the right edge)
+        ("12_6", (12, 6), "uniform, offset 0",
+         {"scale": 1, "blur_type": "uniform", "offset": 0},
+         {"motionAmount": [1, 1], "blurType": "Uniform", "shutterOffset": 0},
+         (0, 0, 28, HEIGHT)),
+        ("12_6", (12, 6), "gaussian, scale 2", {"scale": 2},
+         {"motionAmount": [2, 2]}, (22, 12, WIDTH, HEIGHT)),
+        # a vertical vector: the cut beyond the top edge along its own axis
+        ("0_3", (0, 3), "gaussian, scale 2, offset 0", {"scale": 2, "offset": 0},
+         {"motionAmount": [2, 2], "shutterOffset": 0}, None),
+        # a horizontal one: from x = 29, segments mostly beyond the right edge
+        # (DOCUMENTED); the same without the last three columns
+        ("5_0", (5, 0), "gaussian, scale 2, offset 0", {"scale": 2, "offset": 0},
+         {"motionAmount": [2, 2], "shutterOffset": 0}, None),
+        ("5_0", (5, 0), "gaussian, scale 2, offset 0, before x = 29",
+         {"scale": 2, "offset": 0}, {"motionAmount": [2, 2], "shutterOffset": 0},
+         (0, 0, 29, HEIGHT)))
 ]
 # VectorBlur2's mv_presets, as the reference's panel applies them (a new
 # node shows the first preset but keeps the defaults): each sets blur_uv,
@@ -5811,6 +5843,14 @@ KNOWN = {
         # differently, by no rule found
         "VectorBlur2 offset 0.5, vb_rand",
         "VectorBlur2 offset -1.5, uv_offset 2 -1.5, vb_rand",
+        # VectorBlur2 (the maintainer's decision on #542, 2026-12-11): past
+        # the right or top edge, when more of a segment lies beyond the cut
+        # than within, the reference's weights within the cut sum to
+        # within / beyond (less than 1), while the plug-in's sum to 1 at all
+        # four edges: up to 0.21 in the last three columns; in the top-right
+        # corner, where a segment goes beyond both edges, the reference's
+        # weights were not decoded
+        "VectorBlur2 gaussian, scale 2, offset 0, constant 5 0, vb_rand",
         # Premult supports only RGBA: the host converts an RGB input to RGBA
         # (ofxClipPreferences.rst), with an alpha of 1 in hostDemo and Natron,
         # so Premult passes it through (issue #474); the reference gives black
