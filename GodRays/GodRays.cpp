@@ -111,7 +111,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      flip through the light), and a Scale of magnitude below 1e-5 (0 included) as 1e-5, interpolated
 //      geometrically as any other Scale (as in the reference renders), so that the passes render every Scale. A Steps of 0 or less, or an identity transform,
 //      renders the source times the mean of the colors of the intermediate images (From Color alone without a
-//      pass): it is an identity only if the colors are 1 (version 1 passes the source through). Everything else
+//      pass): it is an identity only if the colors are 1 (version 1 passes the source through). Box averages the
+//      footprint in every pass (the bilinear interpolation where a pass does not scale down). Everything else
 //      listed for 1.1 is in 2.0 too.
 //      Version 1 (1.1) is kept, obsolete, for old projects.
 // #539, in every version (no bump): on a host that folds the edge handling of transforms (Natron#2518), the Black
@@ -1364,8 +1365,8 @@ godRaysTransformRect(const Matrix3x3& H,
     return true;
 }
 
-// The filter whose table godRaysSample reads for filter: Bilinear for Box (its footprint average where a pass scales
-// down), filter itself otherwise
+// The filter whose table godRaysSample reads for filter: Bilinear for Box (its footprint average), filter itself
+// otherwise
 constexpr FilterEnum
 godRaysTableFilter(FilterEnum filter)
 {
@@ -1471,10 +1472,10 @@ godRaysPlanRegions(FilterEnum filter,
 // sample position over the output position), the filter of the Filter parameter widened where the pass scales
 // down, read from the 1/64-pixel table (ofxsFilterRowsTaps). The rectangle box is where I is defined (I.r is the
 // part of it that was computed, which holds every tap): beyond it, the taps are its edge pixels (edge) or black.
-// Impulse takes the nearest pixel along the row, then on the line. Box does the same where the pass doesn't scale
-// down (both widths at most 1), and where it does, it averages the footprint with Bilinear's taps widened by the
-// widths (where ofxsFilterInterpolate2DRows supersamples Box, which it can't do on these images). With clamp, the
-// result is clamped to the range of the pixels read.
+// Impulse takes the nearest pixel along the row, then on the line. Box averages the footprint, in every pass, with
+// Bilinear's taps widened by the widths (at least 1: where the pass doesn't scale down, the mean over one pixel is
+// the bilinear interpolation; ofxsFilterInterpolate2DRows supersamples Box, which it can't do on these images). With
+// clamp, the result is clamped to the range of the pixels read.
 // godRaysSample: beyond this many pixels from the box, every tap of a sample is beyond it (the widest reach of a
 // table, kOfxsFilterRowsTableRadius times the widest width, with room)
 constexpr double kGodRaysFar = 4. * kOfxsFilterRowsTableRadius * kOfxsFilterPrefilterMaxWidth;
@@ -1524,7 +1525,7 @@ godRaysSample(const GodRaysBuffer<nComponents>& I,
     const double fc = rows ? fy : fx;
     const double wa = ofxsFilterPrefilterClampWidth( std::abs(along) );
     const double wc = ofxsFilterPrefilterClampWidth( std::abs(rows ? Jyy : Jxy) );
-    if ( (filter == eFilterImpulse) || ( (filter == eFilterBox) && !(wa > 1.) && !(wc > 1.) ) ) {
+    if (filter == eFilterImpulse) {
         const int ia = ofxsNearestPixel(fa);
         const int ic = ofxsNearestPixel( nearBox(fc + slope * (ia + 0.5 - fa), c1, c2) );
         if ( !edge && ( (ia < a1) || (ia >= a2) || (ic < c1) || (ic >= c2) ) ) {
