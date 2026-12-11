@@ -3885,7 +3885,8 @@ for _name, _nuke, _ofx, _tolerance in (
         ("to 2", {"to_color": [2] * 4}, {"toColor": [2] * 4}, 1e-3),
         ("to 11", {"to_color": [11] * 4}, {"toColor": [11] * 4}, 1e-3),
         ("scale -1", {"scale": -1}, {"scale": [-1, -1]}, 1e-3),
-        # a Steps of 0 or less is the identity, From Color included (a guard: master clamps Steps to 0)
+        # a Steps of 0 or less: one image, the source times From Color (the reference passes the source
+        # through: DOCUMENTED)
         ("from 2, steps -1", {"from_color": [2] * 4, "steps": -1}, {"fromColor": [2] * 4, "steps": -1}, 1e-3)):
     CASES.append(case(
         "GodRays %s" % _name,
@@ -5674,6 +5675,19 @@ KNOWN = {
         # Measured: 0.57 at most (x = 31, y = 0, red: the reference 2.465,
         # ours 3.037). Evidence: this case passed when GodRays copied it.
         ("GodRays scale 2, steps 3, from 2, to 0.5, gamma 0", None),
+        # With a Steps of 0 or less, the reference's GodRays passes the
+        # source through unchanged: From Color (and To Color) are ignored. Its
+        # documentation says that the number of intermediate images is
+        # 2^steps and that the initial image is multiplied by From Color, so
+        # 2^0 = 1 image times From Color. GodRays 2 renders that: the source
+        # times From Color (and, likewise, an identity transform renders the
+        # source times the mean of the colors, with Max the largest). This is
+        # a defect of the reference of the same kind as Gamma 0: a colour
+        # param stops working at some values of another param. Measured: 2.94 at most
+        # (x = 31, y = 0, red: the reference 2.9375, the source, ours
+        # 5.875, twice the source).
+        # Evidence: this case passed while GodRays 2 copied the pass-through.
+        ("GodRays from 2, steps -1", None),
         # Premult supports only RGBA: the host converts an RGB input to RGBA
         # (ofxClipPreferences.rst), with an alpha of 1 in hostDemo and Natron,
         # so Premult passes it through (issue #474); the reference gives black

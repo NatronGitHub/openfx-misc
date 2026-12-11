@@ -2595,6 +2595,15 @@ tests=(
     # ... and with powers that underflow (From 0.5, To 0.1, Gamma 2000: both powers are 0): 2.5.0 rendered them
     # black; the power mean is 0.5 alpha^(1/2000), at least 0.4989 (alpha at least about 0.013)
     "GodRays v1 gamma 2000 underflow|net.sf.openfx.GodRays|filter|float|range=0.498,0.5||-m 1 -i Source=solid:1,1,1,1 scale=0.7,0.7 fromColor=0.5,0.5,0.5,0.5 toColor=0.1,0.1,0.1,0.1 gamma=2000,2000,2000,2000 --frames 0"
+    # GodRays 2 with a Steps of 0 or less (one image, the source) or an identity transform (every image is the
+    # source) renders the source times the mean color of its images (with Max, the largest): From Color alone at
+    # Steps 0 (0.5 x 2), and 0.5 times the mean of c^(k/32), k < 32, for the identity (as "GodRays channels RGB").
+    # Version 1 passes the source through at Steps 0.
+    "GodRays steps 0 From Color|net.sf.openfx.GodRays|filter|float|notidentity+tol=0.001+mean=1,1,1,1||-i Source=solid:0.5,0.5,0.5,0.5 steps=0 fromColor=2,2,2,2 black_outside=0 --frames 0"
+    "GodRays steps -1 From Color|net.sf.openfx.GodRays|filter|float|notidentity+tol=0.001+mean=1,1,1,1||-i Source=solid:0.5,0.5,0.5,0.5 steps=-1 fromColor=2,2,2,2 black_outside=0 --frames 0"
+    "GodRays v1 steps 0 identity|net.sf.openfx.GodRays|filter|float|identity+mean=0.5,0.5,0.5,0.5||-m 1 -i Source=solid:0.5,0.5,0.5,0.5 steps=0 fromColor=2,2,2,2 --frames 0"
+    "GodRays identity transform colors|net.sf.openfx.GodRays|filter|float|notidentity+tol=0.001+mean=0.2548,0.2962,0.3321,0.3646||-i Source=solid:0.5,0.5,0.5,0.5 scale=1,1 toColor=0.2,0.3,0.4,0.5 gamma=2,2,2,2 black_outside=0 --frames 0"
+    "GodRays identity transform colors 1|net.sf.openfx.GodRays|filter|float|identity+mean=0.5,0.5,0.5,0.5||-i Source=solid:0.5,0.5,0.5,0.5 scale=1,1 --frames 0"
     # GodRays 2 Box where a pass scales down (Scale 0.25 on a one-pixel checker, Steps 1: the mean of the
     # source and of a copy): the footprint average, 0.5 in the copy, so 0.25 to 0.75; Impulse, the nearest pixel
     # (as Box was), gives 0 to 0.5 there

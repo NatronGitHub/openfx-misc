@@ -105,7 +105,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      transformed copy, the same rule at every edge). A Scale of 0 or less is interpolated linearly through 0,
 //      as in version 1 (the rays flip through the light and extend on both sides of it, a feature kept by the
 //      maintainer's decision), which passes can't compose: it renders the 2^Steps transforms directly, as
-//      version 1 (at most 2^20), with the colors of version 2. Everything else listed for 1.1 is in 2.0 too.
+//      version 1 (at most 2^20), with the colors of version 2. A Steps of 0 or less, or an identity transform,
+//      renders the source times the mean of the colors of the intermediate images (From Color alone without a
+//      pass): it is an identity only if the colors are 1 (version 1 passes the source through). Everything else
+//      listed for 1.1 is in 2.0 too.
 //      Version 1 (1.1) is kept, obsolete, for old projects.
 // #539, in every version (no bump): on a host that folds the edge handling of transforms (Natron#2518), the Black
 //      Outside or Extend Edges of the transforms concatenated from upstream replaces Black Outside (Extend Edges:
@@ -814,18 +817,37 @@ GodRaysPlugin::isIdentity(double time)
         _skewY->getValueAtTime(time, skewY);
     }
 
-    if ( (scale.x == 1.) && (scale.y == 1.) && (translate.x == 0.) && (translate.y == 0.) && (rotate == 0.) && (skewX == 0.) && (skewY == 0.) ) {
-        return true;
-    }
-
+    const bool identityTransform = (scale.x == 1.) && (scale.y == 1.) && (translate.x == 0.) && (translate.y == 0.) &&
+                                   (rotate == 0.) && (skewX == 0.) && (skewY == 0.);
     int steps;
     _steps->getValueAtTime(time, steps);
-    if (steps <= 0) {
-        // no intermediate image (a negative Steps too, as in the tests/nuke reference): the source, without From Color
+    // (version 1: a Steps of 0 or less is the source, without From Color)
+    if ( !identityTransform && (steps > 0) ) {
+        return false;
+    }
+    if (_majorVersion < kPluginVersionRecursive) {
         return true;
     }
+    // Version 2: every intermediate image is the source (an identity transform), or the only one is (a Steps of 0 or
+    // less), so the output is the source times the mean of their colors (with Max, the largest; From Color alone
+    // without a pass): an
+    // identity only if the colors are all 1. (The tests/nuke reference passes the source through at a Steps of 0 or
+    // less, From Color ignored: not copied.)
+    double fromColor[4] = {1., 1., 1., 1.};
+    double toColor[4] = {1., 1., 1., 1.};
+    if (_fromColor) {
+        _fromColor->getValueAtTime(time, fromColor[0], fromColor[1], fromColor[2], fromColor[3]);
+    }
+    if (_toColor) {
+        _toColor->getValueAtTime(time, toColor[0], toColor[1], toColor[2], toColor[3]);
+    }
+    for (int c = 0; c < 4; ++c) {
+        if ( (fromColor[c] != 1.) || ( (steps > 0) && (toColor[c] != 1.) ) ) {
+            return false;
+        }
+    }
 
-    return false;
+    return true;
 }
 
 bool
@@ -1738,9 +1760,8 @@ GodRaysPlugin::renderRecursive(const RenderArguments &args)
     std::vector<std::array<double, nComponents> > ratio(steps);
     for (int c = 0; c < nComponents; ++c) {
         const int ci = (nComponents == 1) ? 3 : c;
-        // no pass (a Steps of 0 or less): the source, without From Color, as isIdentity says, for a host that
-        // renders anyway
-        color0[c] = (steps == 0) ? 1. : godRaysColor(fromColor[ci], toColor[ci], gamma[ci], 0.);
+        // (without a pass, a Steps of 0 or less: the source times From Color)
+        color0[c] = godRaysColor(fromColor[ci], toColor[ci], gamma[ci], 0.);
         for (int i = 0; i < steps; ++i) {
             const double col = godRaysColor( fromColor[ci], toColor[ci], gamma[ci], std::ldexp(1., -(i + 1)) );
             ratio[i][c] = (color0[c] > 0.) ? col / color0[c] : 0.;
