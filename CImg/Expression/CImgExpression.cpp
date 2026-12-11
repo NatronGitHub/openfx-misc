@@ -219,6 +219,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      (off by default) applies the effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult, where there is one
 //      (off by default), divides and re-multiplies by 1 - alpha
+// in the current minor versions: the host may not render parts of a frame in parallel (the result depends
+//      on the whole image)
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 2 // Increment this when you have fixed a bug or made it faster.
 
@@ -229,11 +231,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kSupportsMultipleClipPARs false
 #define kSupportsMultipleClipDepths false
 #define kRenderThreadSafety eRenderFullySafe
-#if cimg_use_openmp!=0
+// an expression may read any pixel of the image, and statistics of the whole image: the host must not split a frame
+// into render windows rendered in parallel (kOfxImageEffectPluginPropHostFrameThreading), with or without OpenMP
 #define kHostFrameThreading false
-#else
-#define kHostFrameThreading true
-#endif
 #define kSupportsRGBA true
 #define kSupportsRGB true
 #define kSupportsXY true

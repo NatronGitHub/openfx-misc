@@ -232,6 +232,10 @@ pfm("delta.pfm", 1, 1, lambda x, y, c: 1.)
 # with opaque inputs (#opaque)
 pfm("diffa.pfm", 64, 48, lambda x, y, c: (0.25, 0.5, 0.75)[c])
 pfm("diffb.pfm", 64, 48, lambda x, y, c: (0.5, 0.5, 0.25)[c])
+# histeq.pfm: a 64x48 PF, grey 0.25 on the left half (x < 32) and 0.75 on the right; histeqm.alpha.pfm: a 64x48 Pf
+# mask, 1 on the left half and 0 on the right, for HistEQCImg
+pfm("histeq.pfm", 64, 48, lambda x, y, c: 0.25 if x < 32 else 0.75)
+pfm("histeqm.alpha.pfm", 64, 48, lambda x, y, c: 1. if x < 32 else 0., 1)
 # kimpulse.pfm: a 64x64 PF, black except a white pixel at (32,32) (the filter kernels, #270)
 pfm("kimpulse.pfm", 64, 64, lambda x, y, c: 1. if (x, y) == (32, 32) else 0.)
 # mirror65.pfm: a 65x8 PF (an odd width), white at x 0 to 9, black elsewhere (Mirror at render scale 0.5)
@@ -2474,6 +2478,26 @@ tests=(
     # by a hex digit gives x (120/255); CImg 4.1.0 gave the next character twice, the first one
     # lowercased ('\xG' was "gG": 103/255)
     "CImgExpression string \\x without hex digits|net.sf.cimg.CImgExpression|filter|float|mean=0.470588,0.470588,0.470588,0.470588+tol=0.0001||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=s='\\xG';s[0]/255"
+    # HistEQCImg on histeq.pfm (halves 0.25 and 0.75). Mode Input Range (the default) maps the left
+    # half to 0.5 (half the pixels are at or below it, in [0.25, 0.75]) and keeps the right one. A
+    # uniform image is kept (CImg's equalize() would divide 0 by 0 there), and so is any image with
+    # NbLevels 0 (a value saved before NbLevels had a minimum of 1).
+    "CImgHistEQ Input Range|net.sf.cimg.CImgHistEQ|filter|float|mean=0.625,0.625,0.625,1||-i Source=file:histeq.pfm -i Mask=none"
+    "CImgHistEQ Input Range, uniform|net.sf.cimg.CImgHistEQ|filter|float|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none"
+    "CImgHistEQ Input Range, NbLevels 0|net.sf.cimg.CImgHistEQ|filter|float|mean=0.5,0.5,0.5,1||-i Source=file:histeq.pfm -i Mask=none nb_levels=0"
+    # Mode Fraction maps the left half to 0.5 and the right one to 1, and a uniform image to 1 (scaled
+    # by 1 / 0.75); NbLevels 1 maps everything to 1, and so does NbLevels 0 (taken as 1). Masked by
+    # the alpha histeqm.alpha.pfm (the left half), Fraction counts the left half only (it becomes 1,
+    # the right half is kept), or the right half only with Invert (it becomes 1); a mask of 0.5
+    # counts every pixel and blends the result half-way (0.375 and 0.875). With Input Range instead,
+    # every max= below would be 0.75, and the means 0.625, except NbLevels 1 (0.75) and 0 (0.5).
+    "CImgHistEQ Fraction|net.sf.cimg.CImgHistEQ|filter|float|tol=1e-4+mean=0.75,0.75,0.75,1+max=1,1,1,1||-i Source=file:histeq.pfm -i Mask=none mode=1"
+    "CImgHistEQ Fraction, uniform|net.sf.cimg.CImgHistEQ|filter|float|tol=1e-4+mean=0.333333,0.666667,1,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none mode=1"
+    "CImgHistEQ Fraction, NbLevels 1|net.sf.cimg.CImgHistEQ|filter|float|tol=1e-4+mean=1,1,1,1||-i Source=file:histeq.pfm -i Mask=none mode=1 nb_levels=1"
+    "CImgHistEQ Fraction, NbLevels 0|net.sf.cimg.CImgHistEQ|filter|float|tol=1e-4+mean=1,1,1,1||-i Source=file:histeq.pfm -i Mask=none mode=1 nb_levels=0"
+    "CImgHistEQ Fraction, mask|net.sf.cimg.CImgHistEQ|filter|float|tol=1e-4+mean=0.875,0.875,0.875,1+max=1,1,1,1||-i Source=file:histeq.pfm -i Mask=file:histeq.pfm+histeqm.alpha.pfm mode=1"
+    "CImgHistEQ Fraction, inverted mask|net.sf.cimg.CImgHistEQ|filter|float|tol=1e-4+mean=0.625,0.625,0.625,1+max=1,1,1,1||-i Source=file:histeq.pfm -i Mask=file:histeq.pfm+histeqm.alpha.pfm mode=1 maskInvert=1"
+    "CImgHistEQ Fraction, mask 0.5|net.sf.cimg.CImgHistEQ|filter|float|tol=1e-4+mean=0.625,0.625,0.625,1+max=0.875,0.875,0.875,1||-i Source=file:histeq.pfm -i Mask=solid:0.5,0.5,0.5,0.5 mode=1"
     # symmetric_eigen() on the rank-deficient structure tensors of flat images and ramps
     # (GreycLab/gmic#221: NaN eigenvectors when the compiler contracts to FMAs): no NaN
     # output pixels (the float outputs are checked for NaN)
