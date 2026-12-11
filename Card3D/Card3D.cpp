@@ -1933,7 +1933,17 @@ Card3DPlugin::getInverseTransformCanonical(double time,
 
     double lensInFocal = _lensInFocal->getValueAtTime(time);
     double lensInHAperture = _lensInHAperture->getValueAtTime(time);
-    double a = lensInHAperture / (std::max)(1e-8, lensInFocal);
+    // a negative focal flips the card, and a focal of 0 renders nothing (black), as in the reference host (the
+    // 2.5.0 hard range was at least 1e-8); a NaN focal is 1e-8, as before
+    if (lensInFocal == 0.) {
+        return false;
+    }
+    if ( std::isnan(lensInFocal) ) {
+        lensInFocal = 1e-8;
+    } else if (std::abs(lensInFocal) < 1e-8) {
+        lensInFocal = std::copysign(1e-8, lensInFocal);
+    }
+    double a = lensInHAperture / lensInFocal;
     mat(0,0) *= a;
     mat(1,0) *= a;
     mat(2,0) *= a;
@@ -2173,8 +2183,8 @@ Card3DPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         DoubleParamDescriptor* param = desc.defineDoubleParam(kParamLensInFocal);
         param->setLabelAndHint(kParamLensInFocalLabel);
         param->setDefault(1.);
-        param->setRange(1e-8, DBL_MAX);
-        param->setDisplayRange(1e-8, 1.);
+        param->setRange(-DBL_MAX, DBL_MAX);
+        param->setDisplayRange(0., 1.);
         if (page) {
             page->addChild(*param);
         }
@@ -2184,8 +2194,8 @@ Card3DPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         DoubleParamDescriptor* param = desc.defineDoubleParam(kParamLensInHAperture);
         param->setLabelAndHint(kParamLensInHApertureLabel);
         param->setDefault(1.);
-        param->setRange(1e-8, DBL_MAX);
-        param->setDisplayRange(1e-8, 1.);
+        param->setRange(-DBL_MAX, DBL_MAX);
+        param->setDisplayRange(0., 1.);
         param->setLayoutHint(eLayoutHintDivider);
         if (page) {
             page->addChild(*param);

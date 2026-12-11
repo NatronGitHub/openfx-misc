@@ -23,6 +23,7 @@
  */
 
 #include <algorithm>
+#include <cfloat> // DBL_MAX
 #if defined(_WIN32) || defined(__WIN32__) || defined(WIN32)
 #include <windows.h>
 #endif
@@ -33,6 +34,7 @@
 #include "ofxsCoords.h"
 #include "ofxsThreadSuite.h"
 #include "ofxsMultiView.h"
+#include "../Saturation/Rec709Luminance.h"
 
 using namespace OFX;
 
@@ -44,7 +46,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginIdentifier "net.sf.openfx.anaglyphPlugin"
 // version 1.1: works on hosts without the multiview suites (OFX 1.4): it then has one view;
 // Views chooses the two views (by default views 0 and 1, as in version 1.0): the host's view pair
-// param where it has one, else two view indices
+// param where it has one, else two view indices; the luminance uses the reference host's weights (0.2125,
+// 0.7154, 0.0721; they were 0.2126, 0.7152, 0.0722: the output changes by less than 0.05%); Colour Amount has no
+// hard range, and an amount above 1 is used as 1
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -181,13 +185,13 @@ private:
     } // multiThreadProcessImages
 
 private:
-    /** @brief luminance from linear RGB according to Rec.709.
-       See http://www.poynton.com/notes/colour_and_gamma/ColorFAQ.html#RTFToC9 */
+    /** @brief luminance from linear RGB with the reference host's Rec. 709 weights (0.2125, 0.7154,
+       0.0721, which round the weights of ITU-R BT.709 differently: 0.2126, 0.7152, 0.0722). */
     static PIX luminance(PIX red,
                          PIX green,
                          PIX blue)
     {
-        return PIX(0.2126 * red + 0.7152 * green + 0.0722 * blue);
+        return PIX( rec709Luminance(red, green, blue) );
     }
 };
 
@@ -327,7 +331,7 @@ AnaglyphPlugin::setupAndProcess(AnaglyphBase &processor,
     processor.setRenderWindow(args.renderWindow, args.renderScale);
 
     // set the parameters
-    processor.setAmtColour(amtcolour);
+    processor.setAmtColour( (std::min)(amtcolour, 1.) ); // above 1, as 1 (the hard range is unbounded)
     processor.setSwap(swap);
     processor.setOffset( (int)std::floor(offset * args.renderScale.x + 0.5) );
 
@@ -514,7 +518,7 @@ AnaglyphPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamAmtColourLabel);
         param->setHint(kParamAmtColourHint);
         param->setDefault(0.);
-        param->setRange(0., 1.);
+        param->setRange(-DBL_MAX, DBL_MAX);
         param->setIncrement(0.01);
         param->setDisplayRange(0., 1.);
         param->setDoubleType(eDoubleTypeScale);

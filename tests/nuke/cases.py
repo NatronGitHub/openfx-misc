@@ -912,9 +912,13 @@ EDGE_ALPHA_ONLY = {"NatronOfxParamProcessR": 0, "NatronOfxParamProcessG": 0,
                    "NatronOfxParamProcessB": 0, "NatronOfxParamProcessA": 1}
 
 # ---------------------------------------------------------------- Color
-# Saturation outputs differ by up to 8e-4 here (the Rec. 709 luminance
-# coefficients differ in the fourth decimal): tolerance 1e-3.
-SATURATION_TOLERANCE = 1e-3
+# The Rec. 709 luminance weights: Saturation 3 and ColorCorrect 3 use the
+# reference's (0.2125, 0.7154, 0.0721), and agree to float precision; a
+# weight off by 2e-4 (BT.709's 0.2126, 0.7152, 0.0722) differs by up to
+# 3e-4, which 1e-4 catches. Version 2 (0.2126729, 0.7151522, 0.0721750)
+# differs by up to 8e-4: tolerance 1e-3.
+SATURATION_TOLERANCE = 1e-4
+SATURATION_TOLERANCE_V2 = 1e-3
 CASES += [
     case("Add defaults", ("Add", {}), (ofx_id("AddPlugin"), {}),
          input="Aa", channels="rgba"),
@@ -944,6 +948,10 @@ CASES += [
          (ofx_id("MultiplyPlugin"), {}), input="Aa", channels="rgba"),
     case("Multiply 2", ("Multiply", {"value": 2}),
          (ofx_id("MultiplyPlugin"), {"value": rgba(2)}), input="ramp"),
+    case("Multiply 2 alpha processed", ("Multiply", {"value": 2}),
+         (ofx_id("MultiplyPlugin"), {"value": rgba(2),
+                                     "NatronOfxParamProcessA": 1}),
+         input="Aa", channels="rgba"),
     case("Multiply 2, alpha (all channels)",
          ("Multiply", {"value": 2}),
          (ofx_id("MultiplyPlugin"), {"value": rgba(2)}), input="Aa",
@@ -1134,6 +1142,15 @@ CASES += [
              "MasterGain": rgba(2.), "MasterOffset": rgba(-.1),
              "MasterGamma": rgba(1.5), "mixLuminance": .7}),
          input="hues01", nuke_warmup=True, tolerance=1e-4),
+    # Mix Luminance after a Contrast (the probe case of test_param_ranges),
+    # on colours in [0, 1]: within 2e-4 of the reference (relatively above
+    # 1); the ramp's pixels with a negative channel and another above 1
+    # differ (see test_param_ranges)
+    case("ColorCorrect contrast 2, mix luminance 1",
+         ("ColorCorrect", {"contrast": 2., "mix_luminance": 1.}),
+         (ofx_id("ColorCorrectPlugin"), {"MasterContrast": rgba(2.),
+                                         "mixLuminance": 1.}),
+         input="hues01", nuke_warmup=True, relative="rgba", tolerance=2e-4),
     case("ColorCorrect test, greys", ("ColorCorrect", {"test": True}),
          (ofx_id("ColorCorrectPlugin"), {"test": 1}), input="grey_ramp",
          tolerance=1e-4),
@@ -1170,7 +1187,7 @@ CASES += [
     case("Saturation 2 0.5, clamp black off",
          ("Saturation", {"saturation": 0.5}),
          (ofx_id("SaturationPlugin"), {"saturation": 0.5, "clampBlack": 0}),
-         input="ramp", tolerance=SATURATION_TOLERANCE, major=2),
+         input="ramp", tolerance=SATURATION_TOLERANCE_V2, major=2),
     case("Saturation 2 on (.9, .1, .1)", ("Saturation", {"saturation": 2.}),
          (ofx_id("SaturationPlugin"), {"saturation": 2.}), input="red",
          tolerance=SATURATION_TOLERANCE),
@@ -1188,6 +1205,34 @@ CASES += [
          input="hues", tolerance=1e-4),
     case("HSVTool defaults (negatives)", ("HSVTool", {}),
          (ofx_id("HSVToolPlugin"), {}), input="ramp", channels="rgba"),
+    # The full hue range (the default) with a Hue Range Rolloff: the range
+    # ends at 360 (hue 0), and the hue coefficient fades from 1 at hue 0 to
+    # 0 at the rolloff; a negative rolloff shrinks the range (version 2)
+    case("HSVTool full hue range, rolloff 90",
+         ("HSVTool", {"huerolloffrange": 90.}),
+         (ofx_id("HSVToolPlugin"), {"hueRangeRolloff": 90.}), input="ramp",
+         channels="rgba", tolerance=1e-4),
+    case("HSVTool full hue range, rolloff 400",
+         ("HSVTool", {"huerolloffrange": 400.}),
+         (ofx_id("HSVToolPlugin"), {"hueRangeRolloff": 400.}), input="ramp",
+         channels="rgba", tolerance=1e-4),
+    case("HSVTool full hue range, rolloff -30",
+         ("HSVTool", {"huerolloffrange": -30.}),
+         (ofx_id("HSVToolPlugin"), {"hueRangeRolloff": -30.}), input="ramp",
+         channels="rgba", tolerance=1e-4),
+    case("HSVTool full hue range, rolloff 90, hue rotation 60",
+         ("HSVTool", {"huerolloffrange": 90., "huerotation": 60.}),
+         (ofx_id("HSVToolPlugin"), {"hueRangeRolloff": 90.,
+                                    "hueRotation": 60.}),
+         input="hues", channels="rgba", tolerance=1e-4),
+    # a full range that does not start at 0
+    case("HSVTool hue range 30 to 390, rolloff 90, hue rotation 60",
+         ("HSVTool", {"huesrcs": [30., 390.], "huerolloffrange": 90.,
+                      "huerotation": 60.}),
+         (ofx_id("HSVToolPlugin"), {"hueRange": [30., 390.],
+                                    "hueRangeRolloff": 90.,
+                                    "hueRotation": 60.}),
+         input="hues", channels="rgba", tolerance=1e-4),
     case("HSVTool 1 defaults, clamp black off", ("HSVTool", {}),
          (ofx_id("HSVToolPlugin"), {"clampBlack": 0}), input="hues",
          channels="rgba", tolerance=1e-4, major=1),
@@ -2738,6 +2783,55 @@ for _name, _nuke, _ofx in (
         ("Transform", dict(_nuke, center=CENTRE["nuke"])),
         (TRANSFORM, dict(_ofx, center=CENTRE["ofx"])), input="ramp",
         region=INNER, channels="rgba", tolerance=1e-3))
+# Moving, with motion blur (they probe the shutter params in
+# test_param_ranges): keys at frames -1 and 1 (linear, 8 pixels per frame
+# along x and 4 along y; constant outside), rendered at frame 0 with the
+# default Shutter Offset (Start) or Custom. On the linear ramp, the render
+# is the ramp shifted by the mean motion over the shutter interval, so
+# Motion Blur (0 or not), Shutter and Shutter Custom Offset all move it by
+# 2 pixels or more (0.25 in red). The region stays 1 pixel inside the
+# image at the largest shift (8 and 4 pixels). The reference's render
+# differs from ours by up to 0.04 at Motion Blur 4 (0.08 at 1, with long
+# shutters), as point samples at the nearest pixels would: the tolerance
+# is above that.
+def _moving(start, end):
+    """A Nuke XY knob keyed linearly at frames -1 (start) and 1 (end)."""
+    return Script(" ".join("{curve L x-1 %r x1 %r}" % (a, b)
+                           for a, b in zip(start, end)))
+
+
+MOVING = dict(input="ramp", region=(9, 5, 23, 27), channels="rgba",
+              tolerance=0.06)
+# Shutter Offset Custom, so that Shutter Custom Offset is used.
+_CUSTOM = ({"shutteroffset": "custom"}, {"shutterOffset": "Custom"})
+_TRANSFORM_MOVING = (
+    {"translate": _moving([-8, -4], [8, 4]), "motionblur": 4.,
+     "center": CENTRE["nuke"]},
+    {"translate@-1": [cx(-8), -4], "translate@1": [cx(8), 4],
+     "motionBlur": 4., "center": CENTRE["ofx"]})
+_CORNERS = ((1, (0, 0)), (2, (32, 0)), (3, (32, 32)), (4, (0, 32)))
+_CORNER_PIN_MOVING = (
+    dict({"from%d" % _i: [_x, _y] for _i, (_x, _y) in _CORNERS},
+         motionblur=4.,
+         **{"to%d" % _i: _moving([_x - 8, _y - 4], [_x + 8, _y + 4])
+            for _i, (_x, _y) in _CORNERS}),
+    dict({"from%d" % _i: [cx(_x), _y] for _i, (_x, _y) in _CORNERS},
+         motionBlur=4.,
+         **{"to%d@%d" % (_i, _t): [cx(_x + 8 * _t), _y + 4 * _t]
+            for _i, (_x, _y) in _CORNERS for _t in (-1, 1)}))
+for _name, _nuke_extra, _ofx_extra in (
+        ("", {}, {}), (", custom shutter offset",) + _CUSTOM):
+    CASES += [
+        case("Transform moving, motion blur 4" + _name,
+             ("Transform", dict(_TRANSFORM_MOVING[0], **_nuke_extra)),
+             (TRANSFORM, dict(_TRANSFORM_MOVING[1], **_ofx_extra)),
+             **MOVING),
+        case("CornerPin2D moving, motion blur 4" + _name,
+             ("CornerPin2D", dict(_CORNER_PIN_MOVING[0], **_nuke_extra)),
+             (ofx_id("CornerPinPlugin"),
+              dict(_CORNER_PIN_MOVING[1], **_ofx_extra)),
+             **MOVING),
+    ]
 # Quarter turns about the centre with Impulse (#473): the rotations are
 # exact (https://github.com/NatronGitHub/openfx-supportext/issues/296). By
 # 180 degrees, each output pixel is exactly a source pixel, as in the
@@ -2862,13 +2956,25 @@ CASES += [
          **_MINIFY),
 ]
 CASES += [
+    # the centre is the image's, as in "Transform defaults"
     case("TransformMasked translate 3,-2 with a mask",
          ("TransformMasked", dict(MASKED, translate=[3, -2],
-                                  filter="impulse")),
+                                  filter="impulse", center=CENTRE["nuke"])),
          (ofx_id("TransformMaskedPlugin"), {"translate": [cx(3), -2],
-                                            "filter": "Impulse"}),
+                                            "filter": "Impulse",
+                                            "center": CENTRE["ofx"]}),
          nuke_inputs=["checker", "mask"],
          clips={"Source": "checker", "Mask": "mask"}, channels="rgba"),
+    # the range probes (test_param_ranges.py) render this case: the ramp is
+    # not symmetric, so that a half turn changes it, and Mix and the mask
+    # matter
+    case("TransformMasked rotate 30 with a mask, ramp",
+         ("TransformMasked", dict(MASKED, rotate=30, center=CENTRE["nuke"])),
+         (ofx_id("TransformMaskedPlugin"), dict(ROWS, rotate=30,
+                                                center=CENTRE["ofx"])),
+         nuke_inputs=["ramp", "mask"],
+         clips={"Source": "ramp", "Mask": "mask"}, region=INNER,
+         channels="rgba", tolerance=1e-3),
     case("TransformMasked translate 3,-2 fringe on a mask",
          ("TransformMasked", dict(MASKED, translate=[3, -2],
                                   filter="impulse", fringe=True)),
@@ -3075,6 +3181,14 @@ CASES += [
     # box, so that the format and the RoD are the same.
     case("Card3D defaults", ("Card3D", {}),
          (ofx_id("Card3D"), {"format": "Size", "size": [cx(32), 32]}),
+         input="checker", channels="rgba", tolerance=1e-3),
+    # a real camera's Lens-In (the card is scaled by H.Aperture / Focal,
+    # 0.72); with Rows (Exact, the default, differs by 0.01 at this
+    # minification, #318)
+    case("Card3D lens-in focal 50, aperture 36, Rows",
+         ("Card3D", {"lens_in_focal": 50, "lens_in_haperture": 36}),
+         (ofx_id("Card3D"), dict(ROWS, format="Size", size=[cx(32), 32],
+                                 lensInFocal=50, lensInHAperture=36)),
          input="checker", channels="rgba", tolerance=1e-3),
     # quarter turns (#473): Card3D's rotations are exact at multiples of 90
     # degrees (the 90-degree pixel-edge tie: #492)
@@ -4358,33 +4472,36 @@ CASES += [
 # ----------------------------------------------------------------- Views
 VIEWS = {"input": "views", "views": ["left", "right"], "frames": [4],
          "channels": "rgba", "tolerance": 1e-4}
+# Anaglyph uses the reference's Rec. 709 luminance weights (0.2125, 0.7154,
+# 0.0721); with BT.709's (0.2126, 0.7152, 0.0722), the outputs differ by up
+# to 4e-4, which this tolerance catches.
+ANAGLYPH_TOLERANCE = 1e-4
 CASES += [
-    # Outputs differ by up to 4e-4 here: tolerance 1e-3.
     case("Anaglyph defaults", ("Anaglyph", {}),
          (ofx_id("anaglyphPlugin"), {}),
-         **dict(VIEWS, views=["left"], tolerance=1e-3)),
+         **dict(VIEWS, views=["left"], tolerance=ANAGLYPH_TOLERANCE)),
     case("Anaglyph amount of colour 0.5", ("Anaglyph", {"amtcolour": .5}),
          (ofx_id("anaglyphPlugin"), {"amtcolor": .5}),
-         **dict(VIEWS, views=["left"], tolerance=1e-3)),
+         **dict(VIEWS, views=["left"], tolerance=ANAGLYPH_TOLERANCE)),
     case("MixViews 0.3", ("MixViews", {"mix": .3}),
          (ofx_id("mixViewsPlugin"), {"mix": .3}), **VIEWS),
     case("Anaglyph swap", ("Anaglyph", {"swap": True}),
          (ofx_id("anaglyphPlugin"), {"swap": 1}),
-         **dict(VIEWS, views=["left"], tolerance=1e-3)),
+         **dict(VIEWS, views=["left"], tolerance=ANAGLYPH_TOLERANCE)),
     case("Anaglyph horizontal offset 6", ("Anaglyph", {"offset": 6}),
          (ofx_id("anaglyphPlugin"), {"offset": 6}),
-         **dict(VIEWS, views=["left"], tolerance=1e-3)),
+         **dict(VIEWS, views=["left"], tolerance=ANAGLYPH_TOLERANCE)),
     # The views (#311), set by view index on our side (0 is left, 1 right):
     # the right view for the left eye, the left view for the right eye, or
     # the same view twice.
     case("Anaglyph views right left",
          ("Anaglyph", {"views": Script("right left")}),
          (ofx_id("anaglyphPlugin"), {"views": [1, 0]}),
-         **dict(VIEWS, views=["left"], tolerance=1e-3)),
+         **dict(VIEWS, views=["left"], tolerance=ANAGLYPH_TOLERANCE)),
     case("Anaglyph views right right",
          ("Anaglyph", {"views": Script("right right")}),
          (ofx_id("anaglyphPlugin"), {"views": [1, 1]}),
-         **dict(VIEWS, views=["left"], tolerance=1e-3)),
+         **dict(VIEWS, views=["left"], tolerance=ANAGLYPH_TOLERANCE)),
     case("MixViews views right left 0.3",
          ("MixViews", {"views": Script("right left"), "mix": .3}),
          (ofx_id("mixViewsPlugin"), {"views": [1, 0], "mix": .3}),
@@ -4755,8 +4872,10 @@ CASES += [
 # ------------------------------------------------------------ ReConverge
 # The cases cover the convergence modes (shift right, left, both), the
 # offset, converge points inside and outside the image, no disparity, and
-# non-integer shifts (see #267 for the expected behaviour). Only the
-# Source channels are compared. Not compared: three views (hostDemo renders
+# non-integer shifts (see #267 for the expected behaviour). The offset is
+# an integer on both sides: a fractional reference offset (truncated by its
+# knob) is compared with its truncation. Only the Source channels are
+# compared. Not compared: three views (hostDemo renders
 # two) and proxy scale.
 
 # The disparity (disparityR.x in the reference, red of the OFX Disparity
@@ -4806,7 +4925,7 @@ _RECONVERGE = [
      {"convergeMode": 1}, True),
     ("shift both", 13.5, 9.5, {"convergemode": "shift both"},
      {"convergeMode": 2}, True),
-    ("offset 2.6", 13.5, 9.5, {"offset": 2.6}, {"offset": 2.6}, True),
+    ("offset 2.6", 13.5, 9.5, {"offset": 2.6}, {"offset": 2}, True),
     ("shift both offset 3", 13.5, 9.5,
      {"offset": 3, "convergemode": "shift both"},
      {"offset": 3, "convergeMode": 2}, True),
@@ -4816,7 +4935,7 @@ _RECONVERGE = [
      {"offset": -3}, False),
     ("no disparity, shift left, offset 5.9", None, None,
      {"offset": 5.9, "convergemode": "shift left"},
-     {"offset": 5.9, "convergeMode": 1}, False),
+     {"offset": 5, "convergeMode": 1}, False),
     # Truncation: d(30, 0) = 11, d(10, 0) = 1, d(2, 1) = -2.75.
     ("shift both d=11 o=3", 30.5, .5,
      {"offset": 3, "convergemode": "shift both"},
@@ -4825,7 +4944,7 @@ _RECONVERGE = [
      {"offset": 1, "convergemode": "shift both"},
      {"offset": 1, "convergeMode": 2}, True),
     ("shift right d=-2.75 o=2.6", 2.5, 1.5, {"offset": 2.6},
-     {"offset": 2.6}, True),
+     {"offset": 2}, True),
     ("shift both d=-2.75 o=-3", 2.5, 1.5,
      {"offset": -3, "convergemode": "shift both"},
      {"offset": -3, "convergeMode": 2}, True),

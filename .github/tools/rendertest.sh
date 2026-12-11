@@ -715,6 +715,9 @@ tests=(
     "CheckerBoard centre line|net.sf.openfx.CheckerBoardPlugin|general|*|mean=1,1,0,1||-i Source=none --frames 0 --window 359,10,362,11"
     "CheckerBoard next to the centre line|net.sf.openfx.CheckerBoardPlugin|general|float|mean=0.5,0.5,0.5,1||-i Source=none --frames 0 --window 362,10,363,11"
     "CheckerBoard 1 centre line|net.sf.openfx.CheckerBoardPlugin|general|*|mean=1,1,0,1||-m 1 -i Source=none --frames 0 --window 360,10,361,11"
+    # CheckerBoard 2: the vertical centre line is drawn over the horizontal lines (version 1: under them), so
+    # with a Line Width of 10 its whole column has the centre line's colour
+    "CheckerBoard centre line over the lines|net.sf.openfx.CheckerBoardPlugin|general|*|mean=1,1,0,1||-i Source=none lineWidth=10 --frames 0 --window 360,0,361,576"
     "CheckerBoard 1 next to the centre line|net.sf.openfx.CheckerBoardPlugin|general|float|mean=0.1,0.1,0.1,1||-m 1 -i Source=none --frames 0 --window 359,10,360,11"
     # ColorBars 1: the 40 IRE panel (top left), opaque, in video range (0.0625 + 0.85546875 * 0.4)
     "ColorBars 1 40 IRE|net.sf.openfx.ColorBars|general|float|comps=RGBA+mean=0.405,0.405,0.405,1||-m 1 -i Source=none --frames 0 --window 10,400,30,420"
@@ -722,6 +725,11 @@ tests=(
     "ColorBars -I|net.sf.openfx.ColorBars|general|float|tol=1e-4+mean=0,0.0048,0.048,0||-i Source=none --frames 0 --window 0,0,20,20"
     "ColorBars white|net.sf.openfx.ColorBars|general|float|tol=1e-4+mean=0.9911,0.9911,0.9911,0||-i Source=none --frames 0 --window 140,0,160,20"
     "ColorWheel|net.sf.openfx.ColorWheel|general|*|nonconst||-i Source=none"
+    # ColorWheel 1 (obsolete): the released wheel, radius half the height minus 1 pixel: the whole image, and the
+    # bottom row, outside the wheel. Version 2 (half a pixel, as the reference) covers part of that row.
+    "ColorWheel 1 released|net.sf.openfx.ColorWheel|general|float|tol=1e-5+mean=0.316015,0.316015,0.316015,0.584964||-m 1 -i Source=none --frames 0"
+    "ColorWheel 1 bottom row|net.sf.openfx.ColorWheel|general|float|tol=1e-6+mean=0,0,0,0||-m 1 -i Source=none --frames 0 --window 359,0,361,1"
+    "ColorWheel 2 bottom row|net.sf.openfx.ColorWheel|general|float|tol=1e-5+mean=0.09979,0.465747,-5.48e-05,0.465747||-i Source=none --frames 0 --window 359,0,361,1"
     # Extent = Size (issue #287): the output is the area (100-600 x 100-476 pixels), nothing outside it
     "ColorWheel extent size, bounds|net.sf.openfx.ColorWheel|general|*|bounds=100,100,600,476||-i Source=none extent=1 bottomLeft=106.6667,100 size=533.3333,376 --frames 0 --window 0,0,720,576"
     "ColorWheel extent size, inside|net.sf.openfx.ColorWheel|general|*|nonconst||-i Source=none extent=1 bottomLeft=106.6667,100 size=533.3333,376 --frames 0 --window 250,190,450,390"
@@ -903,6 +911,11 @@ tests=(
     "ColorCorrect gamma negatives|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e-4+mean=-0.25,0.25,0.5625,1||-i Source=solid:-0.25,0.5,0.75,1 -i Mask=none MasterGamma=0.5,0.5,0.5,0.5"
     "ColorCorrect 2 gamma negatives|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e-4+mean=-0.25,0.25,0.5625,1||-m 2 -i Source=solid:-0.25,0.5,0.75,1 -i Mask=none MasterGamma=0.5,0.5,0.5,0.5 clampBlack=0"
     "ColorCorrect contrast gamma negatives|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e-3+mean=-7.716049,1.929012,9.765625,1||-i Source=solid:-0.25,0.5,0.75,1 -i Mask=none MasterContrast=2,2,2,2 MasterGamma=0.5,0.5,0.5,0.5"
+    # a Mix Luminance below 0 is 0: the corrected colour (Gain 2)
+    "ColorCorrect mix luminance below 0|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e-6+mean=0.5,1,1.5,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none MasterGain=2,2,2,2 mixLuminance=-1"
+    # a large Contrast is one power, (v / 0.18)^500 * 0.18: 0.1 and 0.15 underflow to 0 (not 0 * inf = NaN), 0.18 stays (to float precision raised to 500: 4e-6)
+    "ColorCorrect contrast 500|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e-4+mean=0,0,0.18,1||-i Source=solid:0.1,0.15,0.18,1 -i Mask=none MasterContrast=500,500,500,500"
+    "ColorCorrect saturation 0 Rec. 709 weights|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e-6+mean=0.2125,0.2125,0.2125,1||-i Source=solid:1,0,0,1 -i Mask=none MasterSaturation=0,0,0,0"
     "ColorCorrect contrast 2 gamma 0 negatives|net.sf.openfx.ColorCorrectPlugin|filter|float|mean=-2,-2,-2,1||-i Source=solid:-2,-2,-2,1 -i Mask=none MasterContrast=2,2,2,2 MasterGamma=0,0,0,0"
     "ColorCorrect contrast 2 gamma 0.01 negatives|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e33+mean=-3.402823e38,-3.402823e38,-3.402823e38,1||-i Source=solid:-2,-2,-2,1 -i Mask=none MasterContrast=2,2,2,2 MasterGamma=0.01,0.01,0.01,0.01 --frames 0 --window 0,0,1,1"
     # ColorCorrect 3 Gamma on positive values (issue #289): Gamma 0 gives 1 (0 stays 0); a gamma below 0.001
@@ -928,6 +941,7 @@ tests=(
     # Saturation -1 (issue #292): a check of the formula, 2 * luma - colour, luma (Rec. 709) 0.4649.
     # It does not test the new minimum: hostDemo does not clamp parameters to their range
     "Saturation negative formula|net.sf.openfx.SaturationPlugin|filter|*|notidentity+mean=0.6798,0.4298,0.1798,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none saturation=-1"
+    "Saturation 0 Rec. 709 weights|net.sf.openfx.SaturationPlugin|filter|float|tol=1e-6+mean=0.2125,0.2125,0.2125,1||-i Source=solid:1,0,0,1 -i Mask=none saturation=0"
     "Clamp|net.sf.openfx.Clamp|filter|*|mean=1,0,0.5,1||-i Source=solid:1.5,-0.5,0.5,1 -i Mask=none"
     # WhiteBalance. The default (source 6504 K, i.e. D65, and the working space white
     # target) is an identity in the D65 working spaces (Rec. 709, Rec. 2020)
@@ -1024,6 +1038,12 @@ tests=(
     # degenerate inputs that used to give NaN (or inf) pixels, which check() rejects. Grade:
     # gamma 0 maps values above 1 to FLT_MAX (was +inf), premultiplied by alpha 0 (was NaN).
     "Grade gamma 0 alpha 0|net.sf.openfx.GradePlugin|filter|*|mean=0,0,0,0||-i Source=solid:2,0.5,1,0 -i Mask=none gamma=0,0,0,0 premult=1"
+    "Grade gamma 0 up to 1|net.sf.openfx.GradePlugin|filter|float|tol=1e-6+mean=0.5,0.25,1,1||-i Source=solid:0.5,0.25,1,1 -i Mask=none gamma=0,0,0,1"
+    "Grade black point = white point|net.sf.openfx.GradePlugin|filter|float|tol=1e-6+mean=2500,1000,0,1||-i Source=solid:0.25,0.1,0,1 -i Mask=none whitePoint=0,0,0,1"
+    # Gamma: a Value of 0 (used as 1e-8) gives 0 below 1 and FLT_MAX above 1 (was +inf)
+    "Gamma value 0|net.sf.openfx.GammaPlugin|filter|float|tol=1e33+mean=0,3.402823e38,1,1||-i Source=solid:0.5,2,1,1 -i Mask=none value=0,0,0,1"
+    # the same at a tight tolerance on every channel (hostDemo writes %.17g, so FLT_MAX is exact)
+    "Gamma value 0, tight|net.sf.openfx.GammaPlugin|filter|float|tol=1e-6+mean=0,3.4028234663852886e38,1,1||-i Source=solid:0.5,2,1,1 -i Mask=none value=0,0,0,1"
     # Grade: a small gamma (10^100 overflows the float range) is capped to FLT_MAX, as gamma 0
     "Grade gamma 0.01 alpha 0|net.sf.openfx.GradePlugin|filter|*|mean=0,0,0,0||-i Source=solid:10,10,10,0 -i Mask=none gamma=0.01,0.01,0.01,0.01 premult=1"
     # Grade (version 3 unless -m): above 1 the gamma curve is continued by its tangent at 1, as in Nuke
@@ -1068,8 +1088,10 @@ tests=(
     "ColorCorrect test midtones|net.sf.openfx.ColorCorrectPlugin|filter|*|mean=0.25,0.25,0.25,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none test=1"
     "ColorCorrect test shadows/midtones|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e-4+mean=0,0.064815,0,1||-i Source=solid:0.03,0.03,0.03,1 -i Mask=none test=1"
     "ColorCorrect test midtones/highlights|net.sf.openfx.ColorCorrectPlugin|filter|*|mean=1,0.736,1,1||-i Source=solid:0.8,0.8,0.8,1 -i Mask=none test=1"
-    # PLogLin: the undefined conversions pass the channels through (were 1/0 and log of inf)
-    "PLogLin nGamma 0|net.sf.openfx.PLogLin|filter|*|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none nGamma=0,0,0"
+    # PLogLin Log to Lin with nGamma 0: the formula's limit, 0 below Log Reference (445 / 1023) and the float maximum
+    # above (capped inf)
+    "PLogLin nGamma 0|net.sf.openfx.PLogLin|filter|float|tol=1e33+mean=0,3.402823e38,3.402823e38,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none nGamma=0,0,0"
+    # PLogLin Lin to Log: the undefined conversions pass the channels through (were 1/0 and log of inf)
     "PLogLin linRef 0|net.sf.openfx.PLogLin|filter|*|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none operation=1 linRef=0,0,0"
     "PLogLin density 0|net.sf.openfx.PLogLin|filter|*|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none operation=1 density=0,0,0"
     # PLogLin: a tiny nGamma overflows pow (capped to FLT_MAX), premultiplied by alpha 0
@@ -1274,6 +1296,10 @@ tests=(
     # params and sends no clip instanceChanged, so the connection itself is not exercised here (#462).
     "Quantize premult not edited|net.sf.openfx.Quantize|filter|float|value:premultChanged=0||-i Source=checker:32 --frames 0"
     "Quantize premult edited|net.sf.openfx.Quantize|filter|float|value:premult=1+value:premultChanged=1||-i Source=checker:32 premult=1 --frames 0"
+    # Quantize without dithering: Colors 1 renders as Colors 2 (it would divide by 0), Colors 0 gives 0 (floor(0) / -1)
+    "Quantize colors 2|net.sf.openfx.Quantize|filter|float|tol=1e-6+mean=0,0,1,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none colors=2"
+    "Quantize colors 1 as 2|net.sf.openfx.Quantize|filter|float|tol=1e-6+mean=0,0,1,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none colors=1"
+    "Quantize colors 0|net.sf.openfx.Quantize|filter|float|tol=1e-6+mean=0,0,0,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none colors=0"
     "PLogLin premult edited|net.sf.openfx.PLogLin|filter|float|value:premult=1+value:premultChanged=1||-i Source=checker:32 premult=1 --frames 0"
     "Log2Lin premult edited|net.sf.openfx.Log2Lin|filter|float|value:premult=1+value:premultChanged=1||-i Source=checker:32 premult=1 --frames 0"
     "Clamp channels not edited|net.sf.openfx.Clamp|filter|float|value:processChanged=0||-i Source=checker:32 --frames 0"
@@ -1335,6 +1361,8 @@ tests=(
     # a constant image stays constant (the weights sum to 1), also through CornerPin, Card3D and Reformat
     "Transform Lanczos6 rotate solid|net.sf.openfx.TransformPlugin|filter|*|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 rotate=30 filter=Lanczos6 --frames 0 --window 200,200,400,300"
     "CornerPin Sinc4 solid|net.sf.openfx.CornerPinPlugin|filter|float|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 filter=Sinc4 to2=700,30 --frames 0 --window 200,200,400,300"
+    # a Lens-In Focal of 0 renders black (no transform), as the reference
+    "Card3D lens-in focal 0 black|net.sf.openfx.Card3D|filter|*|max=0,0,0,0||-i Source=solid:0.25,0.5,0.75,1 lensInFocal=0 --frames 0 --window 300,250,400,300"
     "Card3D Lanczos4 solid|net.sf.openfx.Card3D|filter|float|multipar=true+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 filter=Lanczos4 cardRotate=0,0,10 --frames 0 --window 300,250,400,300"
     "Reformat Lanczos6 scale 0.5 solid|net.sf.openfx.Reformat|filter|float|multipar=true+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 reformatType=Scale reformatScale=0.5,0.5 filter=Lanczos6 --frames 0 --window 100,100,200,200"
     # Downscale Filtering (#270, #493): a 1-pixel checker scaled by 0.4 aliases with the supersampling
@@ -1616,7 +1644,7 @@ tests=(
     # shifted render window).
     "ReConverge both per half|net.sf.openfx.reConvergePlugin|general|float|mean=0.4,0.4,0.4,0.4||-i Source=solid:1,1,1,1 -i Disparity=solid:11,0,0,1 convergeMode=2 offset=3 --frames 0 --window 0,0,10,10"
     "ReConverge tile|net.sf.openfx.reConvergePlugin|general|float|nonconst+tile||-i Source=ramp -i Disparity=solid:-2.75,0,0,1 convergeMode=2 offset=-3 --frames 0 --window 100,60,300,200"
-    "ReConverge tile no disparity|net.sf.openfx.reConvergePlugin|general|*|nonconst+tile||-i Source=ramp -i Disparity=none convergeMode=1 offset=37.5 --frames 0 --window 100,60,300,200"
+    "ReConverge tile no disparity|net.sf.openfx.reConvergePlugin|general|*|nonconst+tile||-i Source=ramp -i Disparity=none convergeMode=1 offset=37 --frames 0 --window 100,60,300,200"
     # The view params (#311), on hostDemo's default input at frame 4: view 0 is (4,0,0,1), view 1
     # (0,4,4,1). With --ofx14, hostDemo has one view (view 0) and the view params change nothing. A
     # view index beyond the host's views (7) is its last view (1).
@@ -1730,6 +1758,7 @@ tests=(
     "CImgLaplacian FIR impulse|net.sf.cimg.CImgLaplacian|filter|float|tol=1e-4+mean=0.11111,0.11111,0.11111,0||-i Source=file:impulse.pfm -i Mask=none uniform=0 size=0,1 --frames 0 --window 32,24,33,25"
     # below size 2/3, the FIR Gaussian does not blur: Laplacian 5 is 0 everywhere, while Laplacian 4 (IIR) is not
     "CImgLaplacian FIR small|net.sf.cimg.CImgLaplacian|filter|float|tol=1e-6+max=0,0,0,0||-i Source=file:impulse.pfm -i Mask=none size=0.5,0.5"
+    "CImgLaplacian size 0 identity|net.sf.cimg.CImgLaplacian|filter|float|identity||-i Source=file:impulse.pfm -i Mask=none size=0,0"
     "CImgLaplacian 4 small|net.sf.cimg.CImgLaplacian|filter|float|nonconst||-m 4 -i Source=file:impulse.pfm -i Mask=none size=0.5,0.5"
     "CImgSharpen FIR impulse|net.sf.cimg.CImgSharpen|filter|float|tol=1e-4+mean=1.11111,1.11111,1.11111,1||-i Source=file:impulse.pfm -i Mask=none uniform=0 size=0,1 --frames 0 --window 32,24,33,25"
     "CImgSharpen maximum|net.sf.cimg.CImgSharpen|filter|float|tol=1e-4+mean=1.05,1.05,1.05,1||-i Source=file:impulse.pfm -i Mask=none uniform=0 size=0,1 maximum=0.05 --frames 0 --window 32,24,33,25"
@@ -2053,6 +2082,10 @@ tests=(
     # 2/3 -> 0.5 here); outside the mask, a non-Source Output Alpha is 0. With Output Alpha = Source,
     # the alpha is the source alpha (it was 0), also with Premultiply.
     "HSVTool default alpha|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none -i HMask=none -i SMask=none -i BMask=none"
+    # with the full hue range, Hue Range Rolloff 90 fades the hue coefficient from hue 0 to 90: 1 - 30 / 90 at hue 30
+    # (HSVTool 2); HSVTool 1 ignores the rolloff there (alpha 1, unchanged)
+    "HSVTool full range rolloff|net.sf.openfx.HSVToolPlugin|filter|float|tol=1e-5+mean=0.75,0.5,0.25,0.666667||-i Source=solid:0.75,0.5,0.25,1 -i Mask=none -i HMask=none -i SMask=none -i BMask=none hueRangeRolloff=90"
+    "HSVTool 1 full range rolloff unused|net.sf.openfx.HSVToolPlugin|filter|float|tol=1e-6+mean=0.75,0.5,0.25,1||-m 1 -i Source=solid:0.75,0.5,0.25,0.5 -i Mask=none hueRangeRolloff=90"
     "HSVTool mix 0 alpha|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none -i HMask=none -i SMask=none -i BMask=none mix=0"
     "HSVTool clamp black|net.sf.openfx.HSVToolPlugin|filter|float|notidentity+mean=0,0.5,0.75,1||-i Source=solid:-0.25,0.5,0.75,1 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=0 clampBlack=1"
     "HSVTool 1 default clamp black|net.sf.openfx.HSVToolPlugin|filter|float|notidentity+mean=0,0.5,0.75,1||-m 1 -i Source=solid:-0.25,0.5,0.75,1 -i Mask=none outputAlpha=0"

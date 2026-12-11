@@ -50,8 +50,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 1.1: with Softness and without Black Outside, the edge pixels whose centre is outside the crop
 //              rectangle (fractional edges, render scale < 1, PAR != 1) are black: the fade factor is clamped
 //              to [0,1] (it was 2t^2 > 0 for the negative t there) (#298)
-// version 2.0: the Softness falloff is a smoothstep over [-0.5, Softness + 0.5] pixels from each edge, the two
-//              axes multiplied; Black Outside is on by default (#298). Version 1 is kept, obsolete, for old projects.
+// version 2.0: the Softness falloff is a smoothstep over [-0.5, Softness + 0.5] pixels from each edge, the four
+//              edges multiplied; Black Outside is on by default (#298). Version 1 is kept, obsolete, for old projects.
 // versions 1.1 and 2.0: an Extent value that is not an option (a corrupt project) fails the render with an error (#506)
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
@@ -161,7 +161,7 @@ public:
     {
         _cropRectFull = cropRectFull;
         _blackOutside = blackOutside;
-        _softness = softness;
+        _softness = (std::max)(0., softness); // the hard range is unbounded: no softness below 0
         _falloff = falloff;
         _par = par;
         Coords::toPixelNearest(cropRectFull, renderScale, par, &_cropRectFullPixel);
@@ -241,8 +241,18 @@ private:
                             }
                         } else {
                             double tx, ty;
-                            tx = softnessFactor(_falloff, dx, _softness, _par); // a pixel is PAR wide in canonical x
-                            ty = softnessFactor(_falloff, dy, _softness, 1.);
+                            if (_falloff == eSoftnessFalloffSmoothstep) {
+                                // version 2: the factors of the four edges multiply, as in the reference host (a
+                                // Softness larger than half the rectangle overlaps the ramps of opposite edges;
+                                // elsewhere the far edge gives 1)
+                                tx = softnessFactor(_falloff, p.x - _cropRectFull.x1, _softness, _par) *
+                                     softnessFactor(_falloff, _cropRectFull.x2 - p.x, _softness, _par);
+                                ty = softnessFactor(_falloff, p.y - _cropRectFull.y1, _softness, 1.) *
+                                     softnessFactor(_falloff, _cropRectFull.y2 - p.y, _softness, 1.);
+                            } else {
+                                tx = softnessFactor(_falloff, dx, _softness, _par); // a pixel is PAR wide in canonical x
+                                ty = softnessFactor(_falloff, dy, _softness, 1.);
+                            }
                             double t = tx * ty;
                             if (t >= 1) {
                                 for (int k = 0; k < nComponents; ++k) {
@@ -943,7 +953,7 @@ CropPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc,
         DoubleParamDescriptor* param = desc.defineDoubleParam(kParamSoftness);
         param->setLabel(kParamSoftnessLabel);
         param->setDefault(0);
-        param->setRange(0., 1000.);
+        param->setRange(-DBL_MAX, DBL_MAX);
         param->setDisplayRange(0., 100.);
         param->setIncrement(1.);
         param->setHint( (majorVersion >= kVersionSmoothstepSoftness) ? kParamSoftnessHint : kParamSoftnessHintV1 );

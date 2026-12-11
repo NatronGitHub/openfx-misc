@@ -137,6 +137,10 @@ public:
         , _interactive(NULL)
         , _srcClipChanged(NULL)
     {
+        if (masked && !isDirBlur) {
+            // as the reference host's masked Transform: above 1, Mix multiplies the mask and the weight is clamped
+            setMixClamp(MixClampEnum::eMixClampWeight);
+        }
         // NON-GENERIC
         if (isDirBlur) {
             _dirBlurAmount = fetchDoubleParam(kParamTransform3x3DirBlurAmount);

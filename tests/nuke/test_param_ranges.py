@@ -1,0 +1,873 @@
+"""Parameter ranges: each plug-in against the Nuke node of the same name.
+
+Maintainer rule (2026-12-08): the parity tests also check that the ranges
+and the display ranges of the parameters match.
+
+The plug-ins and the param-to-knob names are those of test_param_order.py
+(PLUGINS, COMPARED, NAMES, COMMON_NAMES). A Nuke knob has one range
+(SetRange: knob.min() and knob.max()) and flags (harness.KNOB_FLAGS):
+SLIDER (a slider is shown), LOG_SLIDER, STORE_INTEGER (the value is an
+integer) and FORCE_RANGE (the stored value is clamped to the range). An OFX
+param has a hard range (kOfxParamPropMin/Max) and a display range
+(kOfxParamPropDisplayMin/Max), from hostDemo --describe. For each numeric
+param that maps to one numeric knob (a knob that several params map to is
+not compared):
+
+- type: an Integer param is a STORE_INTEGER knob, a Double (or colour)
+  param is not;
+- display range: on a knob with a slider, the display range of every
+  dimension is the knob's range, within our hard range (a knob without a
+  slider has no visible range: its difference is only reported, see
+  findings);
+- hard range: on a FORCE_RANGE knob, the hard range of every dimension is
+  the knob's range; otherwise it is unbounded (-DBL_MAX..DBL_MAX, or
+  INT_MIN..INT_MAX), unless the plug-in computes nothing there
+  (COMMON_HARD_RANGE_EXCEPTIONS and HARD_RANGE_EXCEPTIONS, with the
+  reason).
+
+LOG_SLIDER has no OFX equivalent: it is only reported.
+
+A known difference is a strict expected failure (KNOWN): a change that the
+maintainer has to decide (narrowing the hard range or changing the type of
+a param released in Natron 2.5.0 can change saved projects), or a plug-in
+that an open pull request fixes. It stays an expected failure only while
+the failing params are exactly those recorded, so a new difference fails,
+and a fixed one passes (a strict XPASS).
+"""
+
+import json
+import math
+import os
+import sys
+
+import pytest
+
+import cases
+import harness
+import test_param_order as order
+
+# The numeric param types of OFX.
+INT_TYPES = ("OfxParamTypeInteger", "OfxParamTypeInteger2D",
+             "OfxParamTypeInteger3D")
+DOUBLE_TYPES = ("OfxParamTypeDouble", "OfxParamTypeDouble2D",
+                "OfxParamTypeDouble3D", "OfxParamTypeRGB",
+                "OfxParamTypeRGBA")
+# The Nuke knob classes that have a range but are not numbers.
+NOT_NUMERIC_KNOBS = ("Boolean_Knob", "Enumeration_Knob", "Radio_Knob",
+                     "Pulldown_Knob", "Disable_Knob", "ColorChip_Knob")
+# The unbounded hard range of a Double and of an Integer param.
+DOUBLE_UNBOUNDED = (-sys.float_info.max, sys.float_info.max)
+INT_UNBOUNDED = (-2 ** 31, 2 ** 31 - 1)
+
+# The params whose hard range stays bounded although the knob has no
+# FORCE_RANGE, in every plug-in that has them: param -> the reason.
+COMMON_HARD_RANGE_EXCEPTIONS = {
+    "shutter": "the region of definition samples the transform every "
+               "quarter frame of the shutter interval (openfx-supportext's "
+               "transforms), an action that cannot be cancelled, so its "
+               "cost grows with the shutter; a negative one has no meaning",
+    "motionBlur": "each pixel takes up to 40 times Motion Blur samples, "
+                  "and abort is checked once per row only, so the cost of "
+                  "a row that cannot be cancelled grows with it; a "
+                  "negative one has no meaning",
+}
+
+# The same, by plug-in: plug-in -> {param: the reason}. Only for values
+# where the plug-in computes nothing.
+_PIXELS = ("a size in pixels: the render pads the input region by it on "
+           "each side, so its memory grows with the size (and a pass of "
+           "Erode or Dilate checks abort only at its end): it stays bounded "
+           "(the maintainer's rule: a reasonable hard range where a huge "
+           "value cannot be cancelled)")
+_CONTACT_SHEET = {
+    "resolution": "an output of less than one pixel has no meaning",
+    "gap": "a negative gap would overlap the cells, which the layout does "
+           "not draw",
+}
+HARD_RANGE_EXCEPTIONS = {
+    "net.sf.openfx.Reformat": {
+        "boxPar": "a pixel aspect ratio <= 0 has no meaning"},
+    "net.sf.cimg.CImgDilate": {"size": _PIXELS},
+    "net.sf.cimg.CImgErode": {"size": _PIXELS},
+    "net.sf.cimg.CImgFilterErode": {"size": _PIXELS},
+    "net.sf.cimg.CImgMedian": {"size": _PIXELS},
+    "net.sf.cimg.CImgZDefocus": {"maxSize": _PIXELS},
+    "net.sf.openfx.TimeBlur": {
+        "division": "fewer than 1 division divides by 0"},
+    "net.sf.openfx.AppendClip": {
+        _p: "a negative number of frames has no meaning (and -1 divides "
+            "by 0)" for _p in ("fadeIn", "fadeOut", "crossDissolve")},
+    "net.sf.openfx.ContactSheetOFX": _CONTACT_SHEET,
+    # Nuke's LayerContactSheet doesn't clamp its rows and columns (its
+    # ContactSheet does, to 1..4096)
+    "net.sf.openfx.LayerContactSheetOFX": dict(
+        _CONTACT_SHEET,
+        rowsColumns="fewer than one row or column has no meaning"),
+    "net.sf.openfx.anaglyphPlugin": {
+        "offset": "a shift in pixels: the region of interest of the source "
+                  "grows by half of it on each side, so the memory of the "
+                  "fetched source grows with it"},
+}
+
+# The reasons of the known differences. A maintainer's decision is listed
+# in the pull request that added this test (_DECISION).
+_DECISION = "listed in the pull request that added this test"
+_BUMP = "fixed in the next SupportExt and openfx bump"
+
+# The known differences: plug-in -> (the reason, the params whose checks
+# fail, space-separated). See the module docstring.
+KNOWN = {
+    "net.sf.openfx.TimeBlur": (
+        "Divisions is an Integer, a Double in Nuke, which renders a "
+        "fractional Divisions as its floor (2.5 and 2.9 render as 2, with "
+        "no blend): an Integer gives every render that Nuke gives, so it "
+        "stays one (the maintainer's decision, " + _DECISION + ")",
+        "division"),
+    "net.sf.openfx.IDistort": (_BUMP, "blurScale"),
+    "net.sf.openfx.STMap": (_BUMP, "blurScale"),
+    "net.sf.openfx.LensDistortion": (
+        _BUMP, "anamorphicScale anamorphicSqueeze anamorphicTwist k1 k2"),
+    "net.sf.openfx.GodRays": (
+        _BUMP, "gamma steps"),
+    "net.sf.cimg.CImgBlur": (
+        "fixed in #543", "size"),
+    "net.sf.cimg.CImgLaplacian": (
+        "fixed in #543", "size"),
+    "net.sf.cimg.CImgSharpen": (
+        "fixed in #543", "size"),
+    "net.sf.cimg.CImgSoften": (
+        "fixed in #543", "size"),
+    "eu.cimg.EdgeDetect": ("fixed in #543", "threshold"),
+    "eu.cimg.ErodeBlur": (
+        "fixed in #543", "blur quality"),
+}
+
+
+def _dims(value, dimension):
+    """A --describe range value as a list of one value per dimension."""
+    if isinstance(value, list):
+        return value
+    return [value] * dimension
+
+
+def _same(a, b):
+    """Two range bounds are equal (Nuke stores some as floats)."""
+    return math.isclose(a, b, rel_tol=1e-6, abs_tol=1e-9)
+
+
+def _same_range(lows, highs, low, high):
+    """Every (lows[i], highs[i]) is (low, high)."""
+    return all(_same(lo, low) and _same(hi, high)
+               for lo, hi in zip(lows, highs))
+
+
+def _fmt(lows, highs):
+    """A per-dimension range, written once if all dimensions agree."""
+    pairs = sorted(set(zip(lows, highs)))
+    text = ["%s..%s" % (_bound(lo), _bound(hi)) for lo, hi in pairs]
+    return " ".join(text)
+
+
+def _bound(value):
+    """A range bound, with the unbounded values written by name."""
+    names = {DOUBLE_UNBOUNDED[0]: "-DBL_MAX", DOUBLE_UNBOUNDED[1]: "DBL_MAX",
+             INT_UNBOUNDED[0]: "INT_MIN", INT_UNBOUNDED[1]: "INT_MAX"}
+    return names.get(value, "%.6g" % value)
+
+
+def compared(plugin, params, knobs):
+    """The numeric params compared with a knob.
+
+    Args:
+        plugin: the OFX plug-in identifier.
+        params: the plug-in's param dicts (harness.describe_params).
+        knobs: the Nuke node's knob dicts (harness.KNOB_SCRIPT).
+
+    Returns:
+        (pairs, shared): pairs is a list of (param dict, knob dict); shared
+        lists the numeric params left out because another param maps to
+        the same knob.
+    """
+    by_key = {order._key(k["name"]): k for k in knobs}
+    mapped = {}
+    for param in params:
+        if param["type"] not in INT_TYPES + DOUBLE_TYPES:
+            continue
+        name = order._mapped(plugin, param["name"])
+        knob = by_key.get(order._key(name)) if name else None
+        if (knob and "min" in knob
+                and knob["class"] not in NOT_NUMERIC_KNOBS):
+            mapped.setdefault(knob["name"], []).append(param)
+    pairs, shared = [], []
+    for knob_name, ps in mapped.items():
+        if len(ps) == 1:
+            pairs.append((ps[0], next(k for k in knobs
+                                      if k["name"] == knob_name)))
+        else:
+            shared += [p["name"] for p in ps]
+    return pairs, shared
+
+
+def findings(plugin, params, knobs):
+    """The range differences of a plug-in with its Nuke node.
+
+    Args:
+        plugin: the OFX plug-in identifier.
+        params: the plug-in's param dicts (harness.describe_params).
+        knobs: the Nuke node's knob dicts (harness.KNOB_SCRIPT).
+
+    Returns:
+        A list of (kind, param, knob, ours, Nuke's) tuples. The kinds
+        "type", "display" and "hard" fail the test; "display (no slider)"
+        and "log slider" are only reported; "hard (exception)" is a
+        difference listed in HARD_RANGE_EXCEPTIONS.
+    """
+    exceptions = dict(COMMON_HARD_RANGE_EXCEPTIONS,
+                      **HARD_RANGE_EXCEPTIONS.get(plugin, {}))
+    result = []
+    pairs, _ = compared(plugin, params, knobs)
+    for param, knob in pairs:
+        name = param["name"]
+        dimension = max(1, param["dimension"])
+        integer = param["type"] in INT_TYPES
+        ours_type = "Integer" if integer else "Double"
+        if integer != knob["integer"]:
+            result.append(("type", name, knob["name"], ours_type,
+                           "Integer" if knob["integer"] else "Double"))
+        nuke_range = "%s..%s" % (_bound(knob["min"]), _bound(knob["max"]))
+        # the display range is the knob's, within our hard range (which
+        # may be bounded: HARD_RANGE_EXCEPTIONS)
+        hard_lows = _dims(param["min"], dimension)
+        hard_highs = _dims(param["max"], dimension)
+        lows = _dims(param["displayMin"], dimension)
+        highs = _dims(param["displayMax"], dimension)
+        if not all(_same(lo, max(knob["min"], hard_lo))
+                   and _same(hi, min(knob["max"], hard_hi))
+                   for lo, hi, hard_lo, hard_hi
+                   in zip(lows, highs, hard_lows, hard_highs)):
+            kind = "display" if knob["slider"] else "display (no slider)"
+            result.append((kind, name, knob["name"], _fmt(lows, highs),
+                           nuke_range))
+        lows, highs = hard_lows, hard_highs
+        if knob["force_range"]:
+            expected, wanted = (knob["min"], knob["max"]), nuke_range
+        else:
+            expected = INT_UNBOUNDED if integer else DOUBLE_UNBOUNDED
+            wanted = "unbounded"
+        if not _same_range(lows, highs, *expected):
+            kind = "hard (exception)" if name in exceptions else "hard"
+            result.append((kind, name, knob["name"], _fmt(lows, highs),
+                           wanted))
+        if knob["log_slider"]:
+            result.append(("log slider", name, knob["name"], "linear",
+                           "log"))
+    return result
+
+
+FAILING_KINDS = ("type", "display", "hard")
+
+
+def test_tables():
+    """KNOWN, KNOWN_RENDERS and HARD_RANGE_EXCEPTIONS name compared
+    plug-ins (KNOWN_RENDERS: with a probe case)."""
+    missing = sorted(set(KNOWN_RENDERS) - set(PROBE_CASES))
+    assert not missing, "no probe case: %s" % missing
+    for table in (KNOWN, HARD_RANGE_EXCEPTIONS):
+        missing = sorted(set(table) - set(order.COMPARED))
+        assert not missing, "not a compared plug-in: %s" % missing
+
+
+def _record(renderer, kind, plugin, data):
+    """Writes a test's findings to the work directory (kept with --keep),
+    for a report of all the plug-ins."""
+    path = os.path.join(renderer.work, "ranges", "%s.%s.json"
+                        % (kind, harness.plugin_name(plugin)))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump({"plugin": plugin, "data": data}, f)
+
+
+def _param(plugin):
+    """The pytest parameter of a plug-in, with its marks."""
+    marks = [pytest.mark.nuke]
+    if plugin in KNOWN:
+        marks.append(pytest.mark.xfail(strict=True, raises=AssertionError,
+                                       reason=KNOWN[plugin][0]))
+    return pytest.param(plugin, id=harness.plugin_name(plugin),
+                        marks=marks)
+
+
+def ranges(renderer, plugin):
+    """The plug-in's param dicts and its Nuke node's knob dicts."""
+    node_class, context = order.PLUGINS[plugin]
+    batch = next(b for b in order.NUKE_BATCHES if node_class in b)
+    return (renderer.params(plugin, context),
+            renderer.knobs(node_class, batch))
+
+
+@pytest.mark.parametrize("plugin", [_param(p) for p in order.COMPARED])
+def test_param_ranges(plugin, renderer):
+    """The numeric params have the type and ranges of their Nuke knobs.
+
+    Only the range checks raise AssertionError (the xfail of a KNOWN
+    difference); the other checks fail with pytest.fail.
+    """
+    params, knobs = ranges(renderer, plugin)
+    node_class = order.PLUGINS[plugin][0]
+    found = findings(plugin, params, knobs)
+    _record(renderer, "ranges", plugin,
+            {"findings": found,
+             "shared": compared(plugin, params, knobs)[1]})
+    used = set(f[1] for f in found if f[0] == "hard (exception)")
+    stale = sorted(set(HARD_RANGE_EXCEPTIONS.get(plugin, {})) - used)
+    if stale:
+        pytest.fail("HARD_RANGE_EXCEPTIONS entries of %s whose hard range "
+                    "is not bounded (or that is not compared): %s"
+                    % (plugin, " ".join(stale)))
+    failed = [f for f in found if f[0] in FAILING_KINDS]
+    names = sorted(set(f[1] for f in failed))
+    known = KNOWN.get(plugin, (None, None))[1]
+    if failed and known and names != sorted(known.split()):
+        pytest.fail("the params with range differences are not the known "
+                    "ones (KNOWN)\n  known: %s\n  now:   %s"
+                    % (known, " ".join(names)))
+    assert not failed, "range differences with %s:\n%s" % (
+        node_class, "\n".join(
+            "  %s %s (knob %s): ours %s, Nuke %s" % f for f in failed))
+
+
+@pytest.mark.nuke
+def test_common_exceptions_used(renderer):
+    """Every COMMON_HARD_RANGE_EXCEPTIONS entry excuses a bounded range."""
+    unused = set(COMMON_HARD_RANGE_EXCEPTIONS)
+    missing = []
+    for plugin in order.COMPARED:
+        try:
+            params, knobs = ranges(renderer, plugin)
+        except pytest.skip.Exception:  # the plug-in is not installed
+            missing.append(plugin)
+            continue
+        unused -= set(f[1] for f in findings(plugin, params, knobs)
+                      if f[0] == "hard (exception)")
+    if unused and missing:
+        pytest.skip("partial install: %s may be used by %s"
+                    % (" ".join(sorted(unused)), " ".join(missing)))
+    assert not unused, ("COMMON_HARD_RANGE_EXCEPTIONS entries that excuse "
+                        "no bounded range: %s" % " ".join(sorted(unused)))
+
+
+# ------------------------------------------------- renders outside the slider
+# Maintainer rule (2026-12-08): a value outside the display range must
+# render what it renders in Nuke. For each compared param whose knob has a
+# slider (lo..hi), the plug-in's probe case (PROBE_CASES, or the param's
+# in PARAM_PROBE_CASE_NAMES) is rendered on
+# both sides with the param at its default, at lo, at hi and at each of
+# probe_values(lo, hi); everything else is as in the case. Our side gets
+# each value clamped to the param's hard range, as a host clamps it
+# (hostDemo doesn't). The renders at the default and at both bounds must
+# be the same as Nuke's: they are values inside the slider. Each value
+# outside the slider is classified on each side (classify): "used" (its
+# render differs from the render at the nearest bound), "clamped" (the
+# same as at the nearest bound), "reset" (the same as at the default) or
+# "error" (no render). Both sides must have the same class and the same
+# pixels. Every probe is compared, also those of a param that the case
+# depends on on neither side (reported as "independent"): ours may depend
+# on it where Nuke does not.
+
+# The probe case of a plug-in, when it is not its first case that compares
+# pixels and has no known difference: plug-in -> case name.
+PROBE_CASE_NAMES = {
+    # Process A on: the reference processes the alpha too (#271)
+    cases.ofx_id("AddPlugin"): "Add 0.1 alpha processed",
+    cases.ofx_id("MultiplyPlugin"): "Multiply 2 alpha processed",
+    # with its default channels (rgb), the reference ignores the colour's
+    # alpha (see the Constant cases)
+    cases.ofx_id("ConstantPlugin"): "Constant rgba (0.25, -0.5, 1.5, 0.75)",
+    # a case that is not an identity, so that Mix and the other params
+    # matter, and on an image that a half turn changes (rotate)
+    cases.ofx_id("TransformPlugin"): "Transform rotate 30",
+    cases.ofx_id("TransformMaskedPlugin"):
+        "TransformMasked rotate 30 with a mask, ramp",
+    "net.sf.cimg.CImgBlur": "Blur size 3, impulse (BlurCImg size 3)",
+    cases.ofx_id("GammaPlugin"): "Gamma 0.7",
+    cases.ofx_id("ColorMatrixPlugin"): "ColorMatrix Rec.709 to XYZ",
+    cases.ofx_id("ColorCorrectPlugin"): "ColorCorrect contrast 2",
+    "net.sf.cimg.CImgExpression": "Expression x/32 (CImgExpression x/32)",
+    cases.ofx_id("Clamp"): "Clamp -0.5..2 with clamp to 0.1..0.9",
+    # every Ramp case is a documented difference (PROBE_TOLERANCES)
+    cases.ofx_id("Ramp"): "Ramp defaults",
+}
+
+# The params probed with another case than the plug-in's probe case:
+# plug-in -> {param: the case name}. The shutter params need a moving
+# image, and Shutter Custom Offset the Custom Shutter Offset.
+_MOVING = {"motionBlur": "", "shutter": "",
+           "shutterCustomOffset": ", custom shutter offset"}
+PARAM_PROBE_CASE_NAMES = {
+    cases.ofx_id("TransformPlugin"): {
+        _p: "Transform moving, motion blur 4" + _s
+        for _p, _s in _MOVING.items()},
+    cases.ofx_id("CornerPinPlugin"): {
+        _p: "CornerPin2D moving, motion blur 4" + _s
+        for _p, _s in _MOVING.items()},
+}
+
+# The params that are not probed: plug-in -> {param: the reason}. They are
+# listed as skipped.
+_SKEW = ("documented differences (#318) at a skew of 1: Exact, the default "
+         "Downscale Filtering, widens the filter along shears, and the skew "
+         "brings the image edge in, where ours is black outside the image "
+         "and Nuke repeats the edge pixels")
+UNPROBED_PARAMS = {
+    cases.ofx_id("ColorCorrectPlugin"): {
+        "%s%s" % (_zone, _p): "the tone ranges are weighted differently "
+                              "(#289): every value differs"
+        for _zone in ("Shadows", "Midtones", "Highlights")
+        for _p in ("Saturation", "Contrast", "Gamma", "Gain", "Offset")},
+    cases.ofx_id("HSVToolPlugin"): {
+        _k: "a user edit of the source or destination colour sets the hue, "
+            "saturation and brightness ranges and rotation (hostDemo sets "
+            "the params as user edits, Nuke's Python does not run its "
+            "knob callbacks); Nuke renders the probe case the same at every "
+            "value" for _k in ("srcColor", "dstColor")},
+    cases.ofx_id("TransformPlugin"): {
+        _k: _SKEW for _k in ("skewX", "skewY")},
+    cases.ofx_id("TransformMaskedPlugin"): {
+        _k: _SKEW for _k in ("skewX", "skewY")},
+}
+
+
+# The factor from a knob value to the param value, where they differ:
+# plug-in -> {param: factor}.
+PROBE_FACTORS = {
+    # Erode is the reference's Dilate with the opposite size
+    "net.sf.cimg.CImgErode": {"size": -1.},
+}
+
+# The probe tolerance, where the probe case's is too tight for the values
+# outside the slider: plug-in -> (tolerance, the reason).
+PROBE_TOLERANCES = {
+    cases.ofx_id("Ramp"): (
+        6e-3, "the falloff curves differ by up to 0.005 of the colour "
+              "difference, a documented difference (#318); "
+              "COLOUR_SCALED_TOLERANCES scales it"),
+    cases.ofx_id("CopyRectanglePlugin"): (
+        1e-4, "a softness of 100 or more (six times the rectangle) "
+              "differs by up to 8e-5, the float precision of the ramp: "
+              "the tolerance of the other soft-edge cases"),
+}
+
+
+# The pairs of colour params whose difference scales the probe tolerance
+# (by max(1, |difference|)): plug-in -> (param, param). A probe of one of
+# them is compared with the other at its default.
+COLOUR_SCALED_TOLERANCES = {
+    cases.ofx_id("Ramp"): ("color0", "color1"),
+}
+
+
+def _probe_tolerance_case(plugin, case, params, name, value):
+    """The case whose tolerance compares the probe name=value (see
+    COLOUR_SCALED_TOLERANCES)."""
+    pair = COLOUR_SCALED_TOLERANCES.get(plugin, ())
+    if value is None or name not in pair:
+        return case
+    other = next(p for p in params
+                 if p["name"] == pair[1 - pair.index(name)])
+    span = max(abs(value - d)
+               for d in _dims(other["default"], max(1, other["dimension"])))
+    return dict(case, tolerance=case["tolerance"] * max(1., span))
+
+
+def _probe_cases():
+    """The probe case of each compared plug-in: PROBE_CASE_NAMES, else its
+    first case that compares pixels (not its region of definition) and has
+    no known difference (a plug-in whose cases all have one has none)."""
+    by_name = {case["name"]: case for case in cases.CASES}
+    result = {plugin: by_name[name]
+              for plugin, name in PROBE_CASE_NAMES.items()}
+    for case in cases.CASES:
+        plugin = case["ofx"][0]
+        if (plugin in order.COMPARED and plugin not in result
+                and case.get("compare") != "rod" and not case.get("known")):
+            result[plugin] = case
+    for plugin, (tolerance, _) in PROBE_TOLERANCES.items():
+        result[plugin] = dict(result[plugin], tolerance=tolerance)
+    return result
+
+
+PROBE_CASES = _probe_cases()
+_BY_NAME = {_case["name"]: _case for _case in cases.CASES}
+
+
+def _param_probe_case(plugin, param):
+    """The case that probes a param (PARAM_PROBE_CASE_NAMES, else the
+    plug-in's probe case)."""
+    name = PARAM_PROBE_CASE_NAMES.get(plugin, {}).get(param)
+    return _BY_NAME[name] if name else PROBE_CASES[plugin]
+
+# The known render differences outside the slider: plug-in -> (the reason,
+# the "param=value" probes that differ, space-separated).
+_RENDER_COST = ("ours caps the size at 1000, which bounds the memory of "
+                "the input region (padded by the size); Nuke does not (the "
+                "maintainer's rule, " + _DECISION + ")")
+_RENDER_PHASE = ("with Downscale Filtering Exact (the default, #318), ours "
+                 "filters at the exact sample positions; Rows, which reads "
+                 "its kernels from a table of 64 entries per pixel, "
+                 "matches Nuke's renders to 1e-7: up to 0.02 at a "
+                 "magnification of 5 or more, or a minification by 10")
+_ROWS_WORK = ("the fix is SupportExt's Rows width cap "
+              "(NatronGitHub/openfx-supportext#379)")
+_RENDER_ROTATED_MINIFY = (
+    "the probe case is rotated by 30 degrees, with Rows: a Scale of 0.1 "
+    "differs by up to 0.31 (0.19 with the mask), where Rows matches Nuke "
+    "at a Scale of 0.1 without the rotation and at a rotation without the "
+    "scale: the filter matches, and the difference is at a few edge "
+    "pixels that Nuke leaves black and Rows renders with Black Outside "
+    "(NatronGitHub/openfx-supportext#378)")
+_RENDER_STILL_BLUR = (
+    "with Motion Blur on (4 is the slider's end), Nuke's render of an "
+    "image, even a still one, fits 13 nearest-pixel samples per pixel at "
+    "fixed sub-pixel positions (x offsets -0.4, -0.4, -0.3, -0.3, -0.2, "
+    "-0.1, 0, 0.1, 0.2, 0.3, 0.3, 0.4, 0.4), without the filter (up to %s "
+    "here); "
+    "ours renders a still image as without motion blur. Following it "
+    "changes the renders of the projects that use motion blur (a new "
+    "major version): the maintainer's decision (" + _DECISION + ")")
+KNOWN_RENDERS = {
+    "eu.cimg.ErodeBlur": (
+        "fixed in #543",
+        "blur=-1 blur=-10 size=2100"),
+    "net.sf.cimg.CImgBlur": (
+        "fixed in #543",
+        "size=-1 size=-1000"),
+    "net.sf.cimg.CImgFilterErode": (
+        _RENDER_COST + "; at the slider's ends (100), Nuke's filter rings "
+        "to -4.6e-4 in alpha where ours stays 0",
+        "size=-100 size=-101 size=-2100 size=100 size=101 size=2100"),
+    "net.sf.cimg.CImgLaplacian": (
+        "fixed in #543",
+        "size=-1"),
+    "net.sf.cimg.CImgSharpen": (
+        "fixed in #543",
+        "size=-1 size=-1000 size=100 size=101 size=1100"),
+    "net.sf.cimg.CImgSoften": (
+        "fixed in #543",
+        "size=-1 size=-1000 size=100 size=101 size=1100"),
+    "net.sf.openfx.Card3D": (
+        "the Uniform Scale, a Lens-In H.Aperture of -10 or 11 (the same "
+        "renders as a Uniform Scale of 10 or 11: Nuke's Lens-In scales the "
+        "card by H.Aperture / Focal, as ours) and a Lens-In Focal of 2: "
+        + _RENDER_PHASE + "; a Lens-In Focal of -10 or 11 minifies the "
+        "card by 20 or 22, and ours widens the filter by at most 16 (Exact "
+        "and Rows), where Nuke's renders fit a filter widened up to 64 (a "
+        "model of that filter, read from a table of 64 entries per pixel, "
+        "gives Nuke's alpha of the centre pixels, 0.5714 and 0.5132; ours "
+        "0.6929 and 0.6193): "
+        + _ROWS_WORK + "; " + _RENDER_STILL_BLUR % "0.25",
+        "cardUniformScale=-0.99 cardUniformScale=-99.89 "
+        "cardUniformScale=10 cardUniformScale=109.9 cardUniformScale=11 "
+        "lensInFocal=-10 lensInFocal=11 lensInFocal=2 "
+        "lensInHAperture=-10 lensInHAperture=11 "
+        "motionBlur=4 motionBlur=44 motionBlur=5"),
+    "net.sf.openfx.ColorCorrectPlugin": (
+        "Mix Luminance after a Contrast of 2 (the probe case), at the "
+        "slider's end (1) already: both agree within 2e-4 (relatively "
+        "above 1) wherever the input is in [0, 1] (the case \"ColorCorrect "
+        "contrast 2, mix luminance 1\"); only the ramp's pixels that have "
+        "a negative channel and another above 1 differ: at pixel (0, 0), "
+        "input (-0.938, -0.461, 1.469), Nuke's red moves by about 0.38 of "
+        "the luminance shift at a Mix Luminance of 1, more at 2 and 11, a "
+        "toe that is not decoded: the maintainer's decision ("
+        + _DECISION + ")",
+        "mixLuminance=1 mixLuminance=11 mixLuminance=2"),
+    "net.sf.openfx.GodRays": (
+        _BUMP,
+        "fromColor=11 scale=-0.9 scale=-1 scale=-98.9 scale=0 scale=0.1 "
+        "toColor=11 toColor=2"),
+    "net.sf.openfx.IDistort": (
+        _BUMP,
+        "uvOffset=-10 uvOffset=11 uvScale=-1000 uvScale=1100"),
+    "net.sf.openfx.LensDistortion": (
+        _BUMP + " (k1 and k2 differ at the slider's ends; ours depends on "
+        "the Anamorphic Squeeze of a lens that is not anamorphic, Nuke does "
+        "not)",
+        "anamorphicSqueeze=-0.9 anamorphicSqueeze=-1 anamorphicSqueeze=-98.9 "
+        "anamorphicSqueeze=0 anamorphicSqueeze=0.1 anamorphicSqueeze=10 "
+        "anamorphicSqueeze=109 anamorphicSqueeze=11 "
+        "k1=-0.5 k1=-1.5 k1=-10.5 k1=0.5 k1=1.5 k1=10.5 k2=-0.5 k2=-1.5 "
+        "k2=-10.5 k2=0.5 k2=1.5 k2=10.5"),
+    "net.sf.openfx.Radial": (
+        "a documented difference (#318, the case \"Radial softness 0\"): "
+        "at a softness of 0 or below, Nuke's edge is not ours",
+        "softness=-1 softness=-10 softness=0"),
+    "net.sf.openfx.TransformPlugin": (
+        _RENDER_ROTATED_MINIFY,
+        "scale=0.1"),
+    "net.sf.openfx.TransformMaskedPlugin": (
+        _RENDER_ROTATED_MINIFY + "; " + _RENDER_STILL_BLUR % "0.019",
+        "motionBlur=4 motionBlur=44 motionBlur=5 scale=0.1"),
+}
+
+
+# The probes that are not rendered, because Nuke takes too long on them or
+# crashes: plug-in -> {"param=value": the reason}. They are listed as
+# skipped.
+UNPROBED = {
+    "net.sf.cimg.CImgMedian": {
+        "size=100": "a median of radius 100 takes Nuke more than 20 minutes",
+        **{_k: "Nuke 17.1 crashes on a negative median size"
+           for _k in ("size=-1", "size=-89")}},
+    "net.sf.openfx.Reformat": {
+        _k: "Nuke renders a black image for a scale above 10 (a Nuke defect)"
+        for _k in ("reformatScale=11", "reformatScale=109")},
+}
+
+# The probes where Nuke's render is a defect: plug-in -> {"param=value":
+# (the value whose Nuke render ours is compared with instead, the reason)}.
+REFERENCE_DEFECTS = {
+    "net.sf.openfx.HSVToolPlugin": {
+        "hueRotation=3780": (180., "a rotation of 21 half turns is a half "
+                             "turn, but Nuke renders some pixels black"),
+        "hueRotation=-3780": (-180., "a rotation of 21 half turns is a half "
+                              "turn, but Nuke renders some pixels black"),
+    },
+    "net.sf.openfx.CopyRectanglePlugin": {
+        _k: (0., "Nuke also copies the row below the rectangle for any "
+             "negative softness: it is used as 0")
+        for _k in ("softness=-1", "softness=-1000")},
+}
+
+
+def probe_values(lo, hi, integer):
+    """The values outside the slider range lo..hi that are probed.
+
+    Just outside each bound, far outside (ten times the range), and 0 and
+    -1 when the range is positive.
+    """
+    span = hi - lo
+    values = [lo - 1, hi + 1, lo - 10 * span, hi + 10 * span]
+    if lo > 0:
+        values += [0., -1.]
+    if integer:
+        values = [float(round(v)) for v in values]
+    result = []
+    for v in values:
+        if (v < lo or v > hi) and v not in result:
+            result.append(v)
+    return result
+
+
+def probed(plugin, params, knobs):
+    """The (param dict, knob dict) pairs probed: the knob has a slider, and
+    the param is not in UNPROBED_PARAMS."""
+    pairs, _ = compared(plugin, params, knobs)
+    excluded = UNPROBED_PARAMS.get(plugin, {})
+    return [(p, k) for p, k in pairs
+            if k["slider"] and p["name"] not in excluded]
+
+
+def _key(param, value):
+    """The key of a probe ("default" for None)."""
+    return "%s=%s" % (param, "default" if value is None else "%g" % value)
+
+
+# The relative tolerance of the values larger than 1 in magnitude (see
+# _same_render).
+RELATIVE_TOLERANCE = 1e-4
+
+
+def _same_render(case, a, b, across=False):
+    """Two probe renders are the same (errors only equal errors).
+
+    The values up to 1 in magnitude compare with the case's tolerance. The
+    larger ones compare relatively, with RELATIVE_TOLERANCE: outside the
+    slider, the values can be large (e.g. 36855 for a PLogLin Lin Reference
+    of 11), and the float precision of both renders is relative (about
+    1e-7, a few times more after a pow or a log; the probes agree to 2e-5).
+    An error is a clean render failure on our side (harness.RenderFailed:
+    a crash or a timeout fails the test) and any error on Nuke's. With
+    across (a is Nuke's), a finite value of b matches an inf or NaN of a:
+    ours stays finite where Nuke does not, the maintainer's decision.
+    """
+    if isinstance(a, str) or isinstance(b, str):
+        return isinstance(a, str) and isinstance(b, str)
+    return harness.compare(dict(case, relative="rgba",
+                                relative_tolerance=RELATIVE_TOLERANCE,
+                                finite_ours=across),
+                           a, b)[0] <= case["tolerance"]
+
+
+def _non_finite(render):
+    """The fraction of the inf and NaN values of a render (0 for an
+    error)."""
+    if isinstance(render, str):
+        return 0.
+    values = [v for pixels in render.values() for pixel in pixels
+              for v in pixel]
+    return sum(not math.isfinite(v) for v in values) / max(1, len(values))
+
+
+# The pixels of a probe whose Nuke render is mostly inf or NaN: they are
+# compared, but say little (a finite value of ours of the same sign matches
+# an inf, and any finite value a NaN).
+COMPARES_LITTLE = "same, compares little (Nuke: mostly inf or NaN)"
+
+
+def classify(case, renders, param, value, lo, hi):
+    """The class of a probe value on one side (see the section comment)."""
+    render = renders[_key(param, value)]
+    if isinstance(render, str):
+        return "error"
+    nearest = renders[_key(param, lo if value < lo else hi)]
+    if not isinstance(nearest, str) and _same_render(case, render, nearest):
+        return "clamped"
+    default = renders[_key(param, None)]
+    if not isinstance(default, str) and _same_render(case, render, default):
+        return "reset"
+    return "used"
+
+
+def probe_plan(plugin, params, knobs):
+    """The probes: a list of (param dict, knob dict, values), where values
+    are those of probe_values, minus the UNPROBED."""
+    slow = UNPROBED.get(plugin, {})
+    return [(p, k, [v for v in probe_values(k["min"], k["max"],
+                                            p["type"] in INT_TYPES)
+                    if _key(p["name"], v) not in slow])
+            for p, k in probed(plugin, params, knobs)]
+
+
+def render_findings(plugin, params, knobs, nuke_probes, ofx_probe):
+    """The renders outside the slider, on both sides.
+
+    Args:
+        plugin: the OFX plug-in identifier.
+        params: the plug-in's param dicts.
+        knobs: the Nuke node's knob dicts.
+        nuke_probes: a function (case, [(key, knob, value)]) -> {key:
+            render}, rendering all the probes in one Nuke process.
+        ofx_probe: a function (case) -> render (or error message).
+
+    Returns:
+        (rows, skipped, independent): rows is a list of (param, value,
+        Nuke's class, our class, pixels), value None for the default, where
+        pixels is "same", COMPARES_LITTLE or "differ" (the default and the
+        bounds have the class "default" or "bound" on both sides); skipped
+        lists the UNPROBED and UNPROBED_PARAMS; independent lists the params
+        that the probe case depends on on neither side (every render the
+        same as the default's, on both sides), whose rows are compared too.
+    """
+    plan = probe_plan(plugin, params, knobs)
+    defects = REFERENCE_DEFECTS.get(plugin, {})
+    # the Nuke probes, one Nuke process per probe case
+    nuke_lists = {}
+    for param, knob, values in plan:
+        case = _param_probe_case(plugin, param["name"])
+        nuke_list = nuke_lists.setdefault(case["name"], (case, []))[1]
+        substitutes = [defects[_key(param["name"], v)][0] for v in values
+                       if _key(param["name"], v) in defects]
+        for value in [None, knob["min"], knob["max"]] + values + substitutes:
+            item = (_key(param["name"], value), knob["name"], value)
+            if item not in nuke_list:
+                nuke_list.append(item)
+    nuke_by_case = {name: nuke_probes(case, nuke_list)
+                    for name, (case, nuke_list) in nuke_lists.items()}
+    for renders in nuke_by_case.values():
+        for key, (value, _) in defects.items():
+            # Nuke's render at the substitute value stands for its defect
+            if key in renders:
+                renders[key] = renders[_key(key.split("=")[0], value)]
+    rows, skipped, independent = [], [], []
+    for param, knob, values in plan:
+        name, lo, hi = param["name"], knob["min"], knob["max"]
+        case = _param_probe_case(plugin, name)
+        nuke_renders = nuke_by_case[case["name"]]
+        dimension = max(1, param["dimension"])
+        integer = param["type"] in INT_TYPES
+        hard = list(zip(_dims(param["min"], dimension),
+                        _dims(param["max"], dimension)))
+        ours = {}
+        factor = PROBE_FACTORS.get(plugin, {}).get(name, 1.)
+        for value in [None, lo, hi] + values:
+            # a host clamps the value to the hard range (hostDemo doesn't)
+            clamped = (None if value is None else
+                       [min(max(value * factor, h_lo), h_hi)
+                        for h_lo, h_hi in hard])
+            ours[_key(name, value)] = ofx_probe(harness.probe_case(
+                case, name, clamped, integer))
+        for value in [None, lo, hi] + values:
+            value_case = _probe_tolerance_case(plugin, case, params, name,
+                                               value)
+            if value is None or value in (lo, hi):
+                theirs_class = ours_class = ("default" if value is None
+                                             else "bound")
+            else:
+                theirs_class = classify(value_case, nuke_renders, name,
+                                        value, lo, hi)
+                ours_class = classify(value_case, ours, name, value, lo, hi)
+            pixels = ("same" if _same_render(
+                value_case, nuke_renders[_key(name, value)],
+                ours[_key(name, value)], across=True) else "differ")
+            non_finite = _non_finite(nuke_renders[_key(name, value)])
+            if pixels == "same" and non_finite:
+                # Nuke's class is not defined where it renders inf or NaN
+                # (ours stays finite there): the pixels decide
+                theirs_class = ours_class
+                if non_finite > .5:
+                    pixels = COMPARES_LITTLE
+            rows.append((name, value, theirs_class, ours_class, pixels))
+        keys = [_key(name, v) for v in [lo, hi] + values]
+        if all(_same_render(case, side[_key(name, None)], side[k])
+               for side in (nuke_renders, ours) for k in keys):
+            independent.append(name)
+    skipped += sorted(UNPROBED.get(plugin, {}))
+    skipped += sorted(UNPROBED_PARAMS.get(plugin, {}))
+    return rows, skipped, independent
+
+
+def _render_param(plugin):
+    """The pytest parameter of a plug-in's render test, with its marks."""
+    marks = [pytest.mark.nuke]
+    if plugin in KNOWN_RENDERS:
+        marks.append(pytest.mark.xfail(strict=True, raises=AssertionError,
+                                       reason=KNOWN_RENDERS[plugin][0]))
+    return pytest.param(plugin, id=harness.plugin_name(plugin), marks=marks)
+
+
+# The compared plug-ins whose cases all have a known difference (no probe
+# case): plug-in -> the reason, reported as a skip.
+NO_PROBE_CASE = {
+    "net.sf.cimg.CImgZDefocus": "every ZDefocus case is a known difference "
+                                "(#266)",
+}
+
+
+@pytest.mark.parametrize("plugin", [
+    _render_param(p) for p in order.COMPARED
+    if p in PROBE_CASES or p in NO_PROBE_CASE])
+def test_renders_outside_slider(plugin, renderer):
+    """Inside the slider and outside, each probe renders as in Nuke (see
+    above).
+
+    Only the render checks raise AssertionError (the xfail of a
+    KNOWN_RENDERS difference); the other checks fail with pytest.fail.
+    """
+    if plugin in NO_PROBE_CASE:
+        pytest.skip("no probe case: %s" % NO_PROBE_CASE[plugin])
+    params, knobs = ranges(renderer, plugin)
+    rows, skipped, independent = render_findings(
+        plugin, params, knobs, renderer.probes, renderer.ofx_probe)
+    _record(renderer, "renders", plugin, {"rows": rows, "skipped": skipped,
+                                          "independent": independent})
+    failed = [r for r in rows if r[2] != r[3] or r[4] == "differ"]
+    names = sorted(_key(r[0], r[1]) for r in failed)
+    known = KNOWN_RENDERS.get(plugin, (None, None))[1]
+    if failed and known and names != sorted(known.split()):
+        pytest.fail("the probes that render differently are not the known "
+                    "ones (KNOWN_RENDERS)\n  known: %s\n  now:   %s"
+                    % (known, " ".join(names)))
+    assert not failed, "renders outside the slider differ from %s:\n%s" % (
+        order.PLUGINS[plugin][0], "\n".join(
+            "  %s: Nuke %s, ours %s, pixels %s"
+            % ((_key(r[0], r[1]),) + r[2:]) for r in failed))

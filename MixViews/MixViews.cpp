@@ -22,6 +22,7 @@
  * Mix two views together.
  */
 
+#include <cfloat> // DBL_MAX
 #include "ofxsProcessing.H"
 #include "ofxsMacros.h"
 #include "ofxsThreadSuite.h"
@@ -453,7 +454,7 @@ MixViewsPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setHint(kParamMixHint);
         param->setDefault(0.);
         param->setIncrement(0.01);
-        param->setRange(0., 1.);
+        param->setRange(-DBL_MAX, DBL_MAX);
         param->setDisplayRange(0., 1.);
         param->setDoubleType(eDoubleTypeScale);
         param->setAnimates(true);

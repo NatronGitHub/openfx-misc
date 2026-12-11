@@ -75,7 +75,12 @@ _AREA = {"bottomLeft": "area", "size": "area"}
 # The output channels of a shape generator are Nuke's "output".
 _OUTPUT = {"NatronOfxParamProcess" + _c: "output" for _c in "RGBA"}
 
-# Our param name -> Nuke knob name, by plug-in (before COMMON_NAMES).
+# Our param name -> Nuke knob name, by plug-in (before COMMON_NAMES); None
+# where the knob of the same name is not the same param.
+_NOT_COLOR0 = {
+    # Nuke's color0 is the colour at the start of its ramp; ours is the
+    # colour outside the shape, which Nuke does not have
+    "color0": None}
 NAMES = {
     "net.sf.openfx.GradePlugin": {
         "offset": "add", "clampBlack": "black_clamp",
@@ -127,8 +132,10 @@ NAMES = {
     "net.sf.openfx.ColorWheel": _AREA,
     "net.sf.openfx.Ramp": dict(_OUTPUT, point0="p0", point1="p1",
                                color1="color"),
-    "net.sf.openfx.Radial": dict(_OUTPUT, color1="color", **_AREA),
-    "net.sf.openfx.Rectangle": dict(_OUTPUT, color1="color", **_AREA),
+    "net.sf.openfx.Radial": dict(_OUTPUT, color1="color", **_AREA,
+                                 **_NOT_COLOR0),
+    "net.sf.openfx.Rectangle": dict(_OUTPUT, color1="color", **_AREA,
+                                    **_NOT_COLOR0),
     "net.sf.openfx.RotoPlugin": _OUTPUT,
     "net.sf.openfx.TransformPlugin": {"invert": "invert_matrix"},
     "net.sf.openfx.TransformMaskedPlugin": {"invert": "invert_matrix"},
@@ -141,13 +148,15 @@ NAMES = {
         "reformatType": "type", "boxSize": "box_width",
         "boxPar": "box_pixel_aspect", "reformatScale": "scale",
         "reformatCentered": "center", "preserveBB": "pbb"},
+    # the knobs of the node's transform are those of the card (the Axis
+    # group is the transform of the axis input), as in the cases
     "net.sf.openfx.Card3D": dict(
-        {"axisXformOrder": "xform_order", "axisRotOrder": "rot_order",
-         "axisTranslate": "translate", "axisRotate": "rotate",
-         "axisScaling": "scaling", "axisUniformScale": "uniform_scale",
-         "axisSkew": "skew", "axisPivot": "pivot_translate",
-         "axisUseMatrix": "useMatrix"},
-        **{"axisMatrix%d%d" % (_i, _j): "matrix"
+        {"cardXformOrder": "xform_order", "cardRotOrder": "rot_order",
+         "cardTranslate": "translate", "cardRotate": "rotate",
+         "cardScaling": "scaling", "cardUniformScale": "uniform_scale",
+         "cardSkew": "skew", "cardPivot": "pivot_translate",
+         "cardUseMatrix": "useMatrix"},
+        **{"cardMatrix%d%d" % (_i, _j): "matrix"
            for _i in range(1, 5) for _j in range(1, 5)}),
     "net.sf.openfx.IDistort": {"channelU": "uv", "channelV": "uv",
                                "unpremultUV": "premultiplied"},
@@ -256,7 +265,8 @@ def knobs_by_key(knobs):
 
 
 def _mapped(plugin, param):
-    """The Nuke knob name that a param maps to (NAMES, then COMMON_NAMES)."""
+    """The Nuke knob name that a param maps to (NAMES, then COMMON_NAMES),
+    or None if it maps to none."""
     return NAMES.get(plugin, {}).get(param, COMMON_NAMES.get(param, param))
 
 
@@ -278,7 +288,8 @@ def common_orders(plugin, params, knobs):
     by_key = knobs_by_key(knobs)
     ours = []
     for param in params:
-        knob = by_key.get(_key(_mapped(plugin, param)))
+        name = _mapped(plugin, param)
+        knob = by_key.get(_key(name)) if name else None
         if knob and knob not in ours:
             ours.append(knob)
     nuke = [k for k in knobs if k in ours]
@@ -348,8 +359,9 @@ def test_param_order(plugin, renderer):
         by_key = knobs_by_key(knobs)
     except ValueError as ex:
         pytest.fail("%s: %s" % (node_class, ex))
+    # a None entry is stale without a knob of the param's name
     stale = sorted(p for p, k in NAMES.get(plugin, {}).items()
-                   if p not in params or _key(k) not in by_key)
+                   if p not in params or _key(k or p) not in by_key)
     if stale:
         pytest.fail("NAMES entries of %s without that param or knob: %s"
                     % (plugin, " ".join(stale)))

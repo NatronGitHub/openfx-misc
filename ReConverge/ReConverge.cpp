@@ -53,8 +53,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "its position in the left view, in pixels at full resolution. The disparity must be a float image (all the clips then get the float depth): an 8- or " \
     "16-bit disparity cannot hold a disparity in pixels, so it is ignored (with a warning). Without a " \
     "Disparity input, only the offset is applied.\n" \
-    "The disparity and the offset are each truncated to an integer number of pixels (in " \
-    "\"Shift Both\" mode, each half is truncated), so that the image is never resampled. The pixels shifted " \
+    "The disparity is truncated to an integer number of pixels (in \"Shift Both\" mode, each half of " \
+    "the disparity and of the offset is truncated), so that the image is never resampled. The pixels shifted " \
     "in are black and transparent, and the region of definition is the one of the source.\n" \
     "The views are identified by their index: the first view is the left view and the second " \
     "one the right view. Shift Right only shifts the right view, Shift Left only the left view, and Shift " \
@@ -63,8 +63,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "At a render scale below 1 (proxy), the shift is scaled and rounded to the nearest pixel. Only the " \
     "Source channels are output: other planes, such as a disparity, are not shifted."
 #define kPluginIdentifier "net.sf.openfx.reConvergePlugin"
-// version 1.0: the first working version: the offset became a double param (truncated in
-// render), and the converge point defaults to (0,0). An early,
+// version 1.0: the first working version: the converge point defaults to (0,0), and the offset
+// is an Int param, as the reference host's knob (which truncates a fractional value). An early,
 // unfinished version 1.0 (with an Int offset) was built in release in 2013-14, before Natron 1.0;
 // it was then only built in Debug.
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
@@ -92,7 +92,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamOffset "offset"
 #define kParamOffsetLabel "Convergence Offset"
 #define kParamOffsetHint \
-    "Disparity added after the convergence, in pixels at full resolution (truncated to an integer). " \
+    "Disparity added after the convergence, in pixels at full resolution. " \
     "Positive values bring the elements forward from the screen, negative values push them back."
 
 #define kParamConvergeMode "convergeMode"
@@ -308,7 +308,7 @@ public:
         _dispClip = (getContext() == eContextGeneral) ? fetchClip(kClipDisparity) : nullptr;
         _convergePoint = fetchDouble2DParam(kParamConvergePoint);
         _interactive = fetchBooleanParam(kParamInteractive);
-        _offset = fetchDoubleParam(kParamOffset);
+        _offset = fetchIntParam(kParamOffset);
         _convergeMode = fetchChoiceParam(kParamConvergeMode);
         assert(_convergePoint && _interactive && _offset && _convergeMode);
         updateConvergePointEnabled();
@@ -364,7 +364,7 @@ private:
     Clip *_dispClip = nullptr;
     Double2DParam *_convergePoint = nullptr;
     BooleanParam *_interactive = nullptr;
-    DoubleParam *_offset = nullptr;
+    IntParam *_offset = nullptr;
     ChoiceParam *_convergeMode = nullptr;
     // the 8- or 16-bit disparity warning is shown (renders may run concurrently)
     std::atomic<bool> _disparityWarned{false};
@@ -764,14 +764,13 @@ ReConvergePluginFactory::describeInContext(ImageEffectDescriptor &desc,
         }
     }
 
-    // offset: a double, truncated in render
+    // offset
     {
-        DoubleParamDescriptor *param = desc.defineDoubleParam(kParamOffset);
+        IntParamDescriptor *param = desc.defineIntParam(kParamOffset);
         param->setLabel(kParamOffsetLabel);
         param->setHint(kParamOffsetHint);
-        param->setDefault(0.);
+        param->setDefault(0);
         param->setDisplayRange(-100, 100);
-        param->setIncrement(1.);
         param->setAnimates(true);
         if (page) {
             page->addChild(*param);

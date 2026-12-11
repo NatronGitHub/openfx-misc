@@ -69,7 +69,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              and the results of a small gamma are capped to FLT_MAX;
 //              Normalize with no analyzed pixel leaves the black and white points unchanged;
 //              NaN/inf-safe premultiply (SupportExt #73, #79)
-// version 3.0: above 1, the gamma curve is continued by its tangent at 1 (output = 1 + (x - 1) / gamma), as in Nuke's Grade.
+// version 3.0: above 1, the gamma curve is continued by its tangent at 1 (output = 1 + (x - 1) / gamma);
+//              equal Black and White Points grade with a range of 1e-4 (version 2: a slope of 0); a Gamma of 0
+//              or below leaves the values up to 1 unchanged (version 2: 0 below 1).
 //              Version 2 (obsolete, same code) keeps the power curve above 1, so that existing projects render the same.
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
@@ -420,6 +422,17 @@ public:
         _processA = processA;
     }
 
+    // White Point - Black Point. When they are equal, version 3 uses a range of 1e-4 (a step of slope 1e4 at
+    // the point); version 2 used a slope of 0.
+    static double pointRange(double wp,
+                             double bp,
+                             bool version3)
+    {
+        double d = wp - bp;
+
+        return (d == 0. && version3) ? 1e-4 : d;
+    }
+
     void grade(double* v,
                double wp,
                double bp,
@@ -430,11 +443,18 @@ public:
                double gamma,
                bool gammaLinearAbove1)
     {
-        double d = wp - bp;
+        double d = pointRange(wp, bp, gammaLinearAbove1);
         double A = d != 0 ? mutiply * (white - black) / d : 0;
         double B = offset + black - A * bp;
 
         A = (A * *v) + B;
+        if ( (gamma <= 0) && gammaLinearAbove1 ) {
+            // version 3: the values up to 1 are unchanged, and above 1 the slope 1 / gamma of the tangent is
+            // infinite: the largest float (+inf would be NaN after premultiplying by alpha = 0)
+            *v = (A <= 1.) ? A : FLT_MAX;
+
+            return;
+        }
         if (gamma <= 0) {
             // the limit of pow(A, 1/gamma) when gamma -> 0+. Above 1, it is +infinity, but an
             // infinite value gives NaN when it is premultiplied by alpha = 0: use the largest
@@ -452,7 +472,7 @@ public:
         if (gamma == 1.) {
             *v = A;
         } else if (A <= 0) {
-            *v = A; // pow would produce NaNs in that case (in Nuke, negative values produce v on output in Grade and Gamma)
+            *v = A; // pow would produce NaNs in that case (negative values are output unchanged, as in Gamma)
         } else {
             double invgamma = 1. / gamma;
             // a small gamma makes pow overflow (to +inf, or to a double above the float range,
@@ -460,7 +480,7 @@ public:
             // above. pow of a positive value is never NaN, and the result is unchanged whenever
             // it fits in a float.
             if (gammaLinearAbove1 && A > 1.) {
-                // version 3: the tangent of the power curve at 1, as in Nuke's Grade
+                // version 3: the tangent of the power curve at 1
                 *v = (std::min)( 1. + (A - 1.) * invgamma, (double)FLT_MAX );
             } else {
                 *v = (std::min)( std::pow(A, invgamma), (double)FLT_MAX );
@@ -478,7 +498,10 @@ public:
                   double gamma,
                   bool gammaLinearAbove1)
     {
-        if (gamma != 1. && *v > 0) {
+        if ( (gamma <= 0) && gammaLinearAbove1 ) {
+            // version 3: the inverse of grade() (up to 1 unchanged, above 1 the largest float): above 1, 1
+            *v = (std::min)(*v, 1.);
+        } else if (gamma != 1. && *v > 0) {
             if (gammaLinearAbove1 && gamma > 0 && *v > 1.) {
                 // version 3: the inverse of the straight line that grade() uses above 1
                 *v = 1. + (*v - 1.) * gamma;
@@ -487,7 +510,7 @@ public:
             }
         }
 
-        double d = wp - bp;
+        double d = pointRange(wp, bp, gammaLinearAbove1);
         double A = d != 0 ? mutiply * (white - black) / d : 0;
         double B = offset + black - A * bp;
 
@@ -587,7 +610,7 @@ private:
     RGBAValues _multiply;
     RGBAValues _offset;
     RGBAValues _gamma;
-    bool _gammaLinearAbove1; // true from version 3
+    bool _gammaLinearAbove1; // true from version 3 (also: equal points use a range of 1e-4)
     bool _reverse;
     bool _clampBlack;
     bool _clampWhite;

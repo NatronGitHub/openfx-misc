@@ -1147,7 +1147,7 @@ ContactSheetPluginFactory<majorVersion>::describeInContext(OFX::ImageEffectDescr
         param->setLabel(kParamRowsColumnsLabel);
         param->setHint(kParamRowsColumnsHint);
         param->setDefault(3, 4);
-        param->setRange(1, 1, INT_MAX, INT_MAX);
+        param->setRange(1, 1, 4096, 4096);
         param->setDisplayRange(1, 1, 32, 32);
         param->setAnimates(false);
         if (page) {
