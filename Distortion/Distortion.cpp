@@ -102,7 +102,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "This plugin concatenates transforms upstream, so that if the nodes upstream output a 3x3 transform " \
     "(e.g. Transform, CornerPin, Dot, NoOp, Switch), the original image is sampled only once.\n" \
     "In version 3, the Impulse filter takes the pixel that contains the sample position plus 0.01 pixel, and the Box " \
-    "filter interpolates like Cubic without a blur (with a blur, it averages the blurred area).\n" \
+    "filter averages the area that the output pixel covers in the source (with a blur, the blurred area).\n" \
     "Version 2 (obsolete, kept for old projects) multiplies the output by the Alpha Channel from UV, and takes U in pixels along x.\n" \
     "This plugin concatenates transforms upstream." \
 
@@ -118,7 +118,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "This plugin concatenates transforms upstream, so that if the nodes upstream output a 3x3 transform " \
     "(e.g. Transform, CornerPin, Dot, NoOp, Switch), the original image is sampled only once.\n" \
     "In version 3, the Impulse filter takes the pixel that contains the sample position plus 0.01 pixel, and the Box " \
-    "filter interpolates like Cubic without a blur (with a blur, it averages the blurred area).\n" \
+    "filter averages the area that the output pixel covers in the source (with a blur, the blurred area).\n" \
     "Version 2 (obsolete, kept for old projects) multiplies the output by the Alpha Channel from UV, and has Black Outside on by default (version 3 repeats the edge pixels outside the source by default).\n" \
     "This plugin concatenates transforms upstream." \
 
@@ -150,7 +150,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 2.0: use kNatronOfxParamProcess* parameters
 // version 2.1: no NaN or infinite output: a source transform that sends a pixel to infinity gives
 //              transparent black (it used to sample at an infinite position), NaN audit;
-//              a transform matrix whose inverse overflows (huge entries, e.g. a concatenated source transform) is reported as not invertible (SupportExt #229)
+//              a transform matrix whose inverse overflows (huge entries, e.g. a concatenated source transform) is reported as not invertible (SupportExt #229);
+//              (#583, also in IDistort and STMap 3.0, LensDistortion 5.0 and 2.1 to 4.1) with Box, a NaN or infinite
+//              UV or blur renders as with the other filters (black, or the edge pixel without Black Outside): its
+//              footprint integral read outside the source (NaN), or got an infinite box (blur)
 // SupportExt#179, in the current minor versions (not released yet, so no further bump): with the Box
 //              filter, the thin band just outside the source image is black (Black Outside) or the
 //              edge colour, not about 4x the edge value (garbage).
@@ -186,9 +189,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              (#467, in version 3.0, not released yet) without a blur, where the map magnifies, the filters
 //              other than Impulse interpolate at the nearest 1/64 pixel at the render scale (a tie to the even
 //              multiple), and where it minifies, their kernel is stretched over the footprint with the Blur
-//              Channel's quantized argument (it was the exact position and kernel); Box is the Cubic filter
-//              (it was bilinear, and the mean over the footprint); Impulse, with or without a blur, takes the
-//              pixel that contains the position plus 0.01 pixel. This matches the tests/nuke reference
+//              Channel's quantized argument (it was the exact position and kernel); Box stays the mean over
+//              the footprint (the tests/nuke reference renders Box as Cubic without a blur: not copied);
+//              Impulse, with or without a blur, takes the pixel that contains the position plus 0.01 pixel.
+//              This matches the tests/nuke reference
 //              renders (the old renders differed by up to 0.0014 on ramps, about 0.03 where the map
 //              minified, and took the other pixel near edges), up to positions that fall on a tie.
 //              (#271, in version 3.0 and the obsolete 2.1, not released yet) Unpremult UV is labelled
@@ -1492,6 +1496,20 @@ composeJacobians(const Jacobian &a,
 // a footprint of one source pixel along each axis (no derivatives)
 constexpr Jacobian kIdentityJacobian = {1., 0., 0., 1.};
 
+// true if v is neither NaN nor infinite (OFX::IsNaN and OFX::IsInfinite, which no compiler option folds away)
+static inline bool
+isFinite(double v)
+{
+    return !OFX::IsNaN(v) && !OFX::IsInfinite(v);
+}
+
+// true if every entry of the footprint J is finite
+static inline bool
+isFinite(const Jacobian &J)
+{
+    return isFinite(J.xx) && isFinite(J.xy) && isFinite(J.yx) && isFinite(J.yy);
+}
+
 // The footprint in the source of the output pixel (x, y) of LensDistortion: the Jacobian of the
 // output-to-source map, by forward differences over one pixel.
 // Precondition: (sx, sy) is the source position of the pixel's center, i.e. the image of (x + 0.5, y + 0.5)
@@ -1513,10 +1531,7 @@ lensFootprint(const DistortionModel &model,
               double sx,
               double sy)
 {
-    auto finite = [](double v) { return !OFX::IsNaN(v) && !OFX::IsInfinite(v); };
-    auto finiteOrIdentity = [&](const Jacobian &j) {
-        return ( finite(j.xx) && finite(j.xy) && finite(j.yx) && finite(j.yy) ) ? j : kIdentityJacobian;
-    };
+    auto finiteOrIdentity = [](const Jacobian &j) { return isFinite(j) ? j : kIdentityJacobian; };
     const bool distort = (direction == eDirectionDistort); // the output-to-source map is undistort
     // the output-to-source map and its inverse, with whether the solve (if any) converged
     auto toSource = [&](double px, double py, double *qx, double *qy) {
@@ -2318,11 +2333,10 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
             // kernel widths are one pixel once rounded as the separable kernel rounds them (a footprint up to
             // 64/63.5 pixels wide, e.g. 1.0000001 from the float rounding of an identity map). Where it
             // magnifies, the filter interpolates at the nearest 1/64 pixel; where it minifies, the filter's
-            // kernel is stretched over the footprint with a quantized argument, as the Blur Channel's. Box is
-            // the Cubic filter in both. This matches the tests/nuke reference renders.
+            // kernel is stretched over the footprint with a quantized argument, as the Blur Channel's. Box
+            // takes the mean over the footprint in both cases, as with a blur.
             const bool uvMagnified = uvFootprint && separableWidthIsOnePixel(wx) && separableWidthIsOnePixel(wy);
-            const bool uvMinified = uvFootprint && !uvMagnified;
-            const FilterEnum uvFilter = (filter == eFilterBox) ? eFilterCubic : filter;
+            const bool uvMinified = uvFootprint && !uvMagnified && (filter != eFilterBox);
             if (uvMagnified) {
                 sx = roundToSubpixel(sx);
                 sy = roundToSubpixel(sy);
@@ -2349,20 +2363,22 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
                 tmpPix[2] = 1.; // a
                 tmpPix[3] = 1.; // be opaque
             } else {
-                if (filter == eFilterImpulse) {
+                if ( (filter == eFilterImpulse) ||
+                     ( (filter == eFilterBox) && !( isFinite(sx) && isFinite(sy) && isFinite(J) && isFinite(F) ) ) ) {
+                    // Box with a NaN or infinite position or footprint (a NaN or infinite UV or blur): the per-pixel
+                    // interpolation, which is NaN-safe (black, or the edge pixel without Black Outside), as with the
+                    // other filters. ofxsFilterInterpolate2DSuper's Box would integrate a NaN area and read out of
+                    // bounds, and boxBlurSample would give the summed-area table an infinite box.
                     ofxsFilterInterpolate2D<PIX, nComponents, filter, clamp>(sx, sy, _srcImg, _blackOutside, tmpPix);
-                } else if (uvMagnified) {
-                    if (filter == eFilterBox) {
-                        // Box: the Cubic filter (no negative weights: no clamp); it was the area of one pixel,
-                        // a bilinear interpolation
-                        ofxsFilterInterpolate2D<PIX, nComponents, eFilterCubic, false>(sx, sy, _srcImg, _blackOutside, tmpPix);
-                    } else {
-                        ofxsFilterInterpolate2D<PIX, nComponents, filter, clamp>(sx, sy, _srcImg, _blackOutside, tmpPix);
-                    }
+                } else if ( uvMagnified && (filter != eFilterBox) ) {
+                    // (Box goes on to the footprint mean, as version 2 and Transform do: ofxsFilterInterpolate2DSuper
+                    // for a footprint of at most one pixel, boxBlurSample beyond; ofxsFilterInterpolate2D's Box is
+                    // the nearest pixel)
+                    ofxsFilterInterpolate2D<PIX, nComponents, filter, clamp>(sx, sy, _srcImg, _blackOutside, tmpPix);
                 } else if (uvMinified) {
-                    // the separable kernel with a quantized argument (Box: Cubic's; it was the mean over the
-                    // footprint). With a clamping filter, it clamps to the range of all its taps.
-                    separableBlurSample<PIX, nComponents, clamp>(_srcImg, _sat, _blackOutside, uvFilter, sx, sy,
+                    // the separable kernel with a quantized argument. With a clamping filter, it clamps to the
+                    // range of all its taps.
+                    separableBlurSample<PIX, nComponents, clamp>(_srcImg, _sat, _blackOutside, filter, sx, sy,
                                                                  wx, wy, true, blurWeightsX, blurWeightsY, tmpPix);
                 } else if ( boxBlur || (stretched && (filter == eFilterBox)) ) {
                     boxBlurSample<PIX, nComponents>(_sat, _blackOutside, sx, sy, boxBlur ? J : F, tmpPix);
