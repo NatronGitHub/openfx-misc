@@ -2616,9 +2616,9 @@ tests=(
     # Blur Inside (on by default): an in-focus impulse gets the 3x3 kernel
     # [0.126653, 0.746694, 0.126653]^2, whose center weight is 0.557553
     "CImgZDefocus blur inside|net.sf.cimg.CImgZDefocus|general|float|max=0.557553,0.557553,0.557553,1+tol=1e-5||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=2"
-    # Blur Inside only blurs the pixels in focus (a blur of 0): a pixel just out of focus (radius
-    # 0.05, kernel level 0, so not blurred either) is not blurred by it: its peak is 1, not 0.5576
-    "CImgZDefocus blur inside, slightly out of focus|net.sf.cimg.CImgZDefocus|general|float|max=1,1,1,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2.01,2.01,2.01,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=2 size=10 maxSize=20"
+    # Blur Inside blurs every pixel that the defocus does not blur: a pixel just out of focus
+    # (radius 0.05, kernel level 0, which is not blurred) gets it too, as one in focus
+    "CImgZDefocus blur inside, slightly out of focus|net.sf.cimg.CImgZDefocus|general|float|max=0.557553,0.557553,0.557553,1+tol=1e-5||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2.01,2.01,2.01,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=2 size=10 maxSize=20"
     # A disparity map with a focus of 0: the ratio disparity/focus is infinite, so every pixel with
     # a disparity above 0 is blurred by Maximum Size, the last level (4 of 4 at Maximum Size 2),
     # of radius r0 + (M - r0)^2/M = 1.2512 pixels: center weight 0.7929 (2 pixels: 0.1432)

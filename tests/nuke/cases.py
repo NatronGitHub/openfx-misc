@@ -4363,23 +4363,25 @@ CASES += [
     for m in (20., 40., 80.)
 ] + [
     # The out-of-focus pixels of level 0 (a blur of 0.2, not blurred) are
-    # boosted too, by 1 + 3*0.436/40 = 1.0327. At square pixels: with
-    # non-square ones, the reference's level 0 counts as R times the pixel
-    # aspect ratio (0.464 at 1.0667), its other levels do not.
+    # boosted too, by 1 + 3*0.436/40 = 1.0327; without Blur Inside, which
+    # the reference does not apply to them (see KNOWN). At square pixels:
+    # with non-square ones, the reference's level 0 counts as R times the
+    # pixel aspect ratio (0.464 at 1.0667), its other levels do not.
     zdefocus_param_case("bloom, level 0, gain 4 (ZDefocusCImg Bloom)",
                         dict(_DEPTH1[0], bloom=True, bloom_threshold=.5,
-                             bloom_gain=4.),
+                             bloom_gain=4., blur_dof=False),
                         dict(_DEPTH1[1], bloom=1, bloomThreshold=.5,
-                             bloomGain=4.), "depth_r02", image="ramp",
-                        nuke_par=1.),
+                             bloomGain=4., blurInside=0), "depth_r02",
+                        image="ramp", nuke_par=1.),
     # The same at the cases' non-square pixels (PAR 1.0667), where the
     # reference's defect shows (see KNOWN).
     zdefocus_param_case("bloom, level 0, gain 4, PAR 1.0667 (ZDefocusCImg "
                         "Bloom)",
                         dict(_DEPTH1[0], bloom=True, bloom_threshold=.5,
-                             bloom_gain=4.),
+                             bloom_gain=4., blur_dof=False),
                         dict(_DEPTH1[1], bloom=1, bloomThreshold=.5,
-                             bloomGain=4.), "depth_r02", image="ramp"),
+                             bloomGain=4., blurInside=0), "depth_r02",
+                        image="ramp"),
     # The Bloom leaves the in-focus pixels unchanged (focus 2, Blur Inside
     # off): the ramp passes through.
     zdefocus_param_case("bloom, in focus (ZDefocusCImg Bloom)",
@@ -4388,6 +4390,11 @@ CASES += [
                         dict(_DEPTH1[1], bloom=1, bloomThreshold=.5,
                              bloomGain=4., focus=2., blurInside=0),
                         "depth2", image="ramp"),
+    # Blur Inside on level 0 (a blur of 0.2, which the defocus does not
+    # blur): the impulse gets the 3x3 Blur Inside kernel, as in focus.
+    zdefocus_param_case("blur inside, level 0 (ZDefocusCImg Blur Inside)",
+                        dict(_DEPTH1[0]), dict(_DEPTH1[1]), "depth_r02",
+                        tolerance=1e-5),
     # Depth of Field 0.4: the blur radius is Size*(|1 - C/Z| - 0.2) = 6.
     zdefocus_param_case("depth of field 0.4 (ZDefocusCImg Depth of Field)",
                         dict(_DEPTH1[0], dof=.4),
@@ -5548,6 +5555,15 @@ KNOWN = {
         # where ZDefocusCImg's is 21 x 11 (ZDefocus.md 7.5).
         "ZDefocus2 image, cubic (ZDefocusCImg Image Filter)",
         "ZDefocus2 image, impulse (ZDefocusCImg Image Filter)",
+        # With Blur Inside, the reference softens the pixels whose blur is
+        # exactly 0 (within the depth of field) with a kernel of about 0.5
+        # pixel, and leaves the pixels whose blur is up to about 0.43 pixel
+        # unblurred (the level-0 rule of #575). ZDefocusCImg applies the
+        # Blur Inside kernel to every pixel that the defocus does not blur.
+        # A defect: sharpness is not monotonic in depth, which makes a sharp
+        # band between the softened focus and the blurred background.
+        # Evidence: this case passed with the copy.
+        "ZDefocus2 blur inside, level 0 (ZDefocusCImg Blur Inside)",
         # With non-square pixels, the reference's bloom counts its level 0
         # as R times the pixel aspect ratio (0.464 at PAR 1.0667, 0.436 at
         # PAR 1), and its other levels as R (probe p22). ZDefocusCImg uses

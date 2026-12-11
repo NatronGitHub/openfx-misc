@@ -147,12 +147,12 @@ of the depth of focus. A Depth of Field never adds blur, and the blur stays mono
 (without Blur Inside).
 
 With **Blur Inside** (on by default: a small amount of blur is applied to the in-focus region),
-the pixels with no blur (in the depth of focus, or exactly at the focus)
-get a fixed 3x3 separable kernel [a, b, a] = [0.126653, 0.746694, 0.126653], which matches the
-reference's renders of an in-focus impulse: a variance of 2a = 0.2533, i.e. a standard deviation
-of about 0.5 pixel, the smallest blur that softens one-pixel edges. By
-design, only the in-focus region is blurred: the pixels that are out of focus, even slightly,
-are not affected, so the blur is discontinuous at the edge of the in-focus region.
+the pixels that the defocus does not blur (those with no blur, in the depth of focus or exactly
+at the focus, and those of an unblurred level 0, 6.2) get a fixed 3x3 separable kernel [a, b, a]
+= [0.126653, 0.746694, 0.126653], which matches the reference's renders of an in-focus impulse:
+a variance of 2a = 0.2533, i.e. a standard deviation of about 0.5 pixel, the smallest blur that
+softens one-pixel edges. So the sharpness stays monotonic in depth: no pixel near the focus is
+sharper than those in focus.
 
 Physically, the depth of field is the range where c is below an acceptable CoC c_max: in inverse
 depth it is symmetric, |1/z - 1/z_f| < c_max/(c_inf*z_f), and in depth it is asymmetric (more
@@ -230,10 +230,10 @@ All in `ZDefocusPlugin::render()` unless noted.
      part (1 - coverage) of the result gets the blurred color behind the slice divided by its
      blurred weight, in the proportion min(1, blurred weight/(1 - a)) of the part of the kernel
      that is not the slice;
-   - with Blur Inside, at k = 0: the in-focus pixels (a blur of 0, not the other pixels of level
-     0, as in the reference's renders) are a separate layer, blurred by the Blur Inside kernel
-     (1.4; a Gaussian of the same standard deviation at a reduced render scale), merged after the
-     rest of slice 0;
+   - with Blur Inside, at k = 0: the pixels that the defocus does not blur get the Blur Inside
+     kernel (1.4; a Gaussian of the same standard deviation at a reduced render scale): all of
+     slice 0 when level 0 is not blurred, else its in-focus pixels (a blur of 0), as a separate
+     layer merged after the rest of slice 0;
    - merge over the accumulated result (`mergeOver()`), with a = clamp(blur(M_k), 0, 1):
      result = blur(C_k) + (1 - a)*result, coverage = a + (1 - a)*coverage. This is the
      Porter-Duff "over" [5, 1984].
@@ -712,6 +712,10 @@ renders do not (1.3).
 
 - **Layer Curve** has the range -1 to 1: the reference's slider goes from 0 to 5 and accepts
   negative values, but its layers above 1 are those of 1, and below -1 those of -1.
+- **The reference's Blur Inside** blurs only the pixels whose blur is exactly 0 (in the depth of
+  focus, or at the focus), and leaves those of level 0 with a blur up to about 0.43 sharp, a sharp
+  band between the softened focus and the blurred background; ours blurs every pixel that the
+  defocus does not blur. It is a strict xfail in tests/nuke.
 - **The reference's bloom**, with non-square pixels, counts its level 0 as its radius times the
   pixel aspect ratio (0.464 instead of 0.436 at 1.0667), its other levels do not; ours uses the
   level radius. It is a strict xfail in tests/nuke.

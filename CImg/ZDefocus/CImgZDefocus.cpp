@@ -209,7 +209,7 @@ constexpr int kFilterShapeSize = 255;
 
 #define kParamBlurInside "blurInside"
 #define kParamBlurInsideLabel "Blur Inside"
-#define kParamBlurInsideHint "Slightly blur the pixels that are in focus (with no blur: within the Depth of Field, or exactly at the focus plane), with a 3x3 separable kernel [0.1267, 0.7467, 0.1267] of variance 0.2533 (a standard deviation of about 0.5 pixel), the smallest blur that softens one-pixel edges. By design, only the in-focus region is blurred: the pixels that are out of focus are not affected, even slightly."
+#define kParamBlurInsideHint "Slightly blur the pixels that the defocus does not blur (those in focus, within the Depth of Field or exactly at the focus plane, and those too close to the focus to be blurred), with a 3x3 separable kernel [0.1267, 0.7467, 0.1267] of variance 0.2533 (a standard deviation of about 0.5 pixel), the smallest blur that softens one-pixel edges."
 
 #define kParamBokehFilter "filterType"
 #define kParamBokehFilterLabel "Filter Type"
@@ -654,8 +654,9 @@ private:
     KernelLevels _levels;
 };
 
-// Whether a pixel with the slice coordinate q is in focus (its blur is 0, see BlurModel): Blur
-// Inside only blurs these pixels, not the out-of-focus pixels of level 0, as the reference does.
+// Whether a pixel with the slice coordinate q is in focus (its blur is 0, see BlurModel). These
+// pixels never get the level-0 kernel; Blur Inside blurs them, and also the other pixels of an
+// unblurred level 0 (see blurAndMergeSlice()).
 bool
 isInFocus(float q)
 {
@@ -1839,8 +1840,21 @@ blurAndMergeSlice(const SliceContext& ctx,
 {
     const LayerChannels& channels = ctx.channels;
     const bool fill = ctx.fillBackground && (k > 0);
-    // the in-focus pixels (isInFocus()) are in slice 0, but never get its kernel: with Blur Inside,
-    // they get the inside kernel; without it, they are not blurred
+    // The pixels that the defocus does not blur get the inside kernel with Blur Inside, and are
+    // left as they are without it: the in-focus pixels (isInFocus()), which are in slice 0 but
+    // never get its kernel, and all of slice 0 when level 0 is not blurred (a radius of 0).
+    if ( (k == 0) && (radius.x <= 0.) && (radius.y <= 0.) ) {
+        OfxRectI crop = {box.x1 - 1, box.y1 - 1, box.x2 + 1, box.y2 + 1};
+        Coords::rectIntersection(crop, ctx.procBox, &crop);
+        layer.assign(crop.x2 - crop.x1, crop.y2 - crop.y1, 1, channels.sliceCount(), 0.f);
+        setWeightedImage(layer, 0, ctx.img, ctx.sliceCoord, crop, [](float q) { return sliceWeight(q, 0); });
+        if (ctx.blurInside) {
+            insideBlur(layer, ctx.renderScale, effect);
+        }
+        mergeOver(result, layer, crop, channels);
+
+        return true;
+    }
     const bool focus = (k == 0);
     // Only process the slice bounding box, grown by the kernel radius (where the blurred slice is
     // non-zero), so that small slices are cheap. The background behind the slice is used there
@@ -2502,7 +2516,7 @@ ZDefocusPlugin::isIdentity(const IsIdentityArguments &args,
         return false;
     }
     // with no blur (every blur is at level 0 at Maximum Size kLevelMinRadius or less), Blur Inside
-    // still blurs the in-focus pixels; the Gamma Correction (which sets negative values to 0) and
+    // still blurs every pixel; the Gamma Correction (which sets negative values to 0) and
     // the Bloom change the image
     const bool noBlur = (_size->getValueAtTime(time) <= 0.) ||
                         (_maxSize->getValueAtTime(time) <= kLevelMinRadius);
