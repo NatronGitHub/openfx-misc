@@ -19,7 +19,8 @@ The cases:
   Retime 1 (#524); ColorLookup with A unchecked premultiplies the colour by
   the source's alpha (#271); HistEQCImg's Mode Input Range equalizes over the
   range of the finite values, with a NaN or infinite value in the image
-  (hostDemo inputs must be finite).
+  (hostDemo inputs must be finite); STMap and IDistort read U and V from a
+  layer other than the color layer (#603).
 - `functional/cases.py` (a behaviour each):
   - a new node still takes Premult and R, G, B, A from its first input (#462);
   - each of the R, G, B, A checkboxes of ColorLookup, and of the R, G, B
