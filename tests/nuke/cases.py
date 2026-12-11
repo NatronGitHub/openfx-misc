@@ -5594,9 +5594,24 @@ KNOWN = {
         ("Position 3,4 on an element, edges seen downstream",
          twin(873, 1.4)),
         # GodRays 2 where the rays leave the image: the reference's passes
-        # treat the edges differently along x and y (the top rows and the
-        # first columns), a defect of the reference, not matched
-        # (maintainer, 2026-12-10); the same renders without that strip pass
+        # treat the edges differently along x and y, a defect of the
+        # reference, not matched (maintainer, 2026-12-10). The rule found:
+        # its renders differ from one rule at every edge only in a strip
+        # along the first columns and the top rows (4 columns and 2 rows
+        # for Translate 3,-2 alone), where the rays leave the image; no
+        # model of that strip was found. Ours is black beyond the box of
+        # each transformed copy (Black Outside), at every edge. Measured, the
+        # largest difference: "translate 3 -2" 0.932 (x = 0, y = 29, green:
+        # the reference 1.374, ours 0.442); with "rotate 10" 0.665 (0, 31:
+        # 0.980, 0.316); with "skew 0.2" 0.912 (0, 8, blue: 1.452, 0.540).
+        # Pixels beyond the tolerance (1e-3, any channel), of the 1024
+        # compared: 184, all in the strip of 4 columns and 2 rows (every
+        # pixel of it); with "rotate 10", 168: 148 in its strip of 5
+        # columns, 6 bottom rows and 3 top rows (403 pixels), and 20 inside
+        # it (by at most 1.57e-3, the ray that enters through the top
+        # strip); with "skew 0.2", 187, all in its strip of 6 columns and 3
+        # rows (270 pixels). The same renders without that strip pass (the
+        # twins: not every pixel differs, so they are kept).
         ("GodRays translate 3 -2, steps 3, full frame", None),
         ("GodRays translate 3 -2, rotate 10, steps 3, full frame", None),
         ("GodRays translate 3 -2, skew 0.2, steps 3, full frame", None),
@@ -5646,7 +5661,9 @@ KNOWN = {
         # so its footprint is half a pixel off; on the last column (row)
         # the derivative along x (y) is 0, so the footprint there is one
         # pixel even where the map minifies (#352, where IDistort and STMap
-        # 3 first copied it). Version 3 uses central differences, one-sided
+        # 3 first copied it); on the first row, du/dY is 0 too (dV/dY, dU/dX
+        # and dV/dX keep their values there). Version 3 uses central
+        # differences, one-sided
         # on the first and last columns and rows. This is a defect of the
         # reference: the footprint is shifted, and the last column and row
         # alias. Measured, the largest difference: "IDistort uv = rgb, alpha
