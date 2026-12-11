@@ -212,6 +212,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // (SupportExt#387, in IDistort and STMap 3.0 and 2.1, LensDistortion 5.0 and 4.1, 3.1 and 2.1, not released yet) with
 //              Black Outside, where the map scales the image down, the supersampling keeps the samples just
 //              outside the source edge, so the edges are antialiased instead of losing their outer half.
+// (#603, in IDistort and STMap 3.0 and 2.1, not released yet) with the multiplane suites, a UV channel of a layer
+//              other than the color layer is read (it was the constant 1, or 0 for Blur: the layer was fetched
+//              by its name, not its OFX plane string).
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 1 // the minor version of the obsolete version 2 (IDistort and STMap)
@@ -3632,17 +3635,21 @@ DistortionPlugin::setupAndProcess(DistortionProcessorBase &processor,
                     p.fillZero = false;
                 } else {
                     std::map<std::string, Image*>& clipPlanes = fetchedPlanes[clip];
-                    std::map<std::string, Image*>::iterator foundPlane = clipPlanes.find(plane.getPlaneID());
+                    // fetchImagePlane takes the OFX plane string (kFnOfxImagePlaneColour, or a
+                    // Natron custom plane string), not the plane ID (which is the OFX string
+                    // only for the color plane)
+                    const std::string ofxPlaneString = MultiPlane::ImagePlaneDesc::mapPlaneToOFXPlaneString(plane);
+                    std::map<std::string, Image*>::iterator foundPlane = clipPlanes.find(ofxPlaneString);
                     if ( foundPlane != clipPlanes.end() ) {
                         p.img = foundPlane->second;
                     } else {
 #ifdef OFX_EXTENSIONS_NUKE
-                        p.img = clip->fetchImagePlane( time, args.renderView, plane.getPlaneID().c_str() );
+                        p.img = clip->fetchImagePlane( time, args.renderView, ofxPlaneString.c_str() );
 #else
                         p.img = ( clip && clip->isConnected() ) ? clip->fetchImage(time) : 0;
 #endif
                         if (p.img) {
-                            clipPlanes.insert( std::make_pair(plane.getPlaneID(), p.img) );
+                            clipPlanes.insert( std::make_pair(ofxPlaneString, p.img) );
                             imagesHolder.appendImage(p.img);
                         }
                     }

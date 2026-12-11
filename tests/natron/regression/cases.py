@@ -15,11 +15,18 @@ one frame short below speed 1, e.g. 1-19 instead of 1-20 at speed 0.5 for
 input frames 1-10 (https://github.com/NatronGitHub/openfx-misc/issues/524).
 rendertest does not pass hostDemo --parametric yet (#569), so there Retime
 uses its Duration param instead of the speed (see rendertest.sh).
+
+STMap and IDistort read a UV channel of a layer other than the color layer
+(e.g. a renderer's UV pass) as the constant 1: they asked the host for the
+layer by its name instead of its OFX plane string
+(https://github.com/NatronGitHub/openfx-misc/issues/603). hostDemo's
+multiplane host has only the hard-coded layers.
 """
 
-from natronlib import (CHANNEL_PLUGINS, CONSTANT, PREMULT_PLUGINS, STATISTICS, check, check_rgba,
-                       connect, constant, create, param, per_plugin, process_param, require_plugins,
-                       rgba_mean, set_curve)
+from natronlib import (CHANNEL_PLUGINS, CONSTANT, LAYER_RENAME, PREMULT_PLUGINS, SHUFFLE,
+                       STATISTICS, check, check_rgba, connect, constant, create, layer_source,
+                       param, per_plugin, process_param, require_plugins, rgba_mean, set_curve,
+                       set_option)
 
 
 def premult_restored(app, plugin_id, major):
@@ -161,3 +168,68 @@ def color_lookup_alpha_unchecked(app):
 
 
 CASES["color_lookup_alpha_unchecked"] = (color_lookup_alpha_unchecked, ())
+
+
+RAMP = "net.sf.openfx.Ramp"
+# the UV layer of the uv_layer cases: U is 0.3 and V is 0.6 (the color layer is 1). Not 0.25:
+# STMap 2 at U = V = 1 (the bug) gives 0.25 on both ramps (its filter half outside, at the corner).
+UV_LAYER = "uvpass"
+UV_LAYER_UV = (0.3, 0.6)
+UV_PLUGINS = [
+    ("net.sf.openfx.STMap", 3),
+    ("net.sf.openfx.STMap", 2),
+    ("net.sf.openfx.IDistort", 3),
+    ("net.sf.openfx.IDistort", 2),
+]
+
+
+def _ramp(app, rod, axis):
+    """A Ramp from 0 to 1 across the frame rod, along axis (0: x, 1: y)."""
+    node = create(app, RAMP, 3)
+    param(node, "point0").set(rod.x1, rod.y1)
+    if axis == 0:
+        param(node, "point1").set(rod.x2, rod.y1)
+    else:
+        param(node, "point1").set(rod.x1, rod.y2)
+    return node
+
+
+def uv_layer(app, plugin_id, major):
+    """STMap, IDistort: U and V taken from a layer other than the color layer (#603).
+
+    The UV input's uvpass layer has U 0.3 and V 0.6; before #603 they read as 1.
+    STMap samples the source at (0.3, 0.6) of the frame: on a ramp along x, the output
+    is 0.3, and on a ramp along y, 0.6. IDistort subtracts a UV Offset of (0.3, 0.6),
+    so that it samples the source where it is, and multiplies by a UV Scale of 200 (a
+    shift of 140 and 80 pixels with the U and V of 1): the output is its ramp source.
+    """
+    require_plugins(plugin_id, RAMP, CONSTANT, LAYER_RENAME, SHUFFLE, STATISTICS)
+    uv = layer_source(app, UV_LAYER, UV_LAYER_UV + (0., 1.))
+    rod = uv.getRegionOfDefinition(1, 0)
+    check(rod.x2 - rod.x1 >= 100 and rod.y2 - rod.y1 >= 100,
+          "the frame is %gx%g" % (rod.x2 - rod.x1, rod.y2 - rod.y1))
+    stmap = plugin_id.endswith("STMap")
+    for axis in (0, 1):
+        source = _ramp(app, rod, axis)
+        node = create(app, plugin_id, major)
+        # the inputs in the order of their definition: STMap has UV first, IDistort Source
+        uv_input = 0 if stmap else 1
+        check(node.connectInput(1 - uv_input, source), "cannot connect Source")
+        check(node.connectInput(uv_input, uv), "cannot connect UV")
+        set_option(node, "channelU", UV_LAYER + ".R")
+        set_option(node, "channelV", UV_LAYER + ".G")
+        if stmap:
+            # half a pixel of the smallest frame allowed above (100 pixels)
+            expected, tolerance = UV_LAYER_UV[axis], 0.005
+        else:
+            param(node, "uvOffset").set(*UV_LAYER_UV)
+            param(node, "uvScale").set(200., 200.)
+            expected, tolerance = rgba_mean(app, source)[0], 1e-3
+        got = rgba_mean(app, node)[0]
+        check(abs(got - expected) <= tolerance,
+              "%s along %s: the mean red is %.6g, expected %.6g"
+              % ("a ramp" if stmap else "a shift", "xy"[axis], got, expected))
+
+
+CASES.update(("uv_layer/%s/%d" % (plugin_id, major), (uv_layer, (plugin_id, major)))
+             for plugin_id, major in UV_PLUGINS)
