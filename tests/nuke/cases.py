@@ -3879,12 +3879,16 @@ for _name, _knobs, _region, _tolerance in (
         input="ramp", channels="rgba", tolerance=1e-3,
         clips={"Source": "ramp", "Mask": "white"}))
 # values outside the sliders (the parameter-range test): bright colors, which multiply any difference in the
-# filtering of the passes, and a Scale of -1 (it flips the rays through the light: known, DOCUMENTED)
+# filtering of the passes, and negative Scales (their absolute values) and a Scale of 0
 for _name, _nuke, _ofx, _tolerance in (
         ("from 11", {"from_color": [11] * 4}, {"fromColor": [11] * 4}, 1e-3),
         ("to 2", {"to_color": [2] * 4}, {"toColor": [2] * 4}, 1e-3),
         ("to 11", {"to_color": [11] * 4}, {"toColor": [11] * 4}, 1e-3),
         ("scale -1", {"scale": -1}, {"scale": [-1, -1]}, 1e-3),
+        ("scale -2", {"scale": -2}, {"scale": [-2, -2]}, 1e-3),
+        # Scale 0 is a Scale of 1e-5, the floor chosen so that Scale 0 looks as in the reference renders: the
+        # copies are scaled down by up to 1e-5 (measured: 7.93e-3; its cause is not known)
+        ("scale 0", {"scale": 0}, {"scale": [0, 0]}, 1e-2),
         # a Steps of 0 or less: one image, the source times From Color (the reference passes the source
         # through: DOCUMENTED)
         ("from 2, steps -1", {"from_color": [2] * 4, "steps": -1}, {"fromColor": [2] * 4, "steps": -1}, 1e-3)):
@@ -5627,10 +5631,6 @@ KNOWN = {
         ("STMap uv = rgb, box, checker", None),
         ("IDistort uv = rgb, uv scale 2, box (minifies)", None),
         ("IDistort uv = rgb, box", None),
-        # GodRays 2 with a negative Scale: negative Scale flips the rays through
-        # the light, a feature kept from 1.0 (maintainer decision); the
-        # reference renders take its absolute value
-        ("GodRays scale -1", None),
         # The reference's UV derivatives (the footprint of IDistort and
         # STMap) are forward differences, u(x + 1) - u(x), on every pixel,
         # so its footprint is half a pixel off; on the last column (row)

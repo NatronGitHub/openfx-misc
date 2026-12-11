@@ -218,7 +218,7 @@ pfm("autocrop.pfm", 64, 48, lambda x, y, c: 1. if 10 <= x < 42 and 8 <= y < 24 e
 # (for the "conv" check: an exact linear convolution)
 pfm("convsrc.pfm", 720, 576, lambda x, y, c: ((x * 7919 + y * 104729 + c * 4099) % 1009) / 1009.)
 pfm("convk.pfm", 7, 5, lambda x, y, c: 1. + ((x * 3 + y * 5 + c * 7) % 11))
-# vramp.pfm: a 720x576 PF vertical ramp, (y + 0.5) / 576 at row y (for the Y axis of GodRays scale 0)
+# vramp.pfm: a 720x576 PF vertical ramp, (y + 0.5) / 576 at row y (for the Y axis of GodRays v1 scale 0)
 pfm("vramp.pfm", 720, 576, lambda x, y, c: (y + 0.5) / 576.)
 # vramp32.pfm: a 32x32 PF vertical ramp, (y + 0.5) / 32 at row y (the quarter turns at PAR 16/15, #492)
 pfm("vramp32.pfm", 32, 32, lambda x, y, c: (y + 0.5) / 32.)
@@ -2609,24 +2609,33 @@ tests=(
     # (as Box was), gives 0 to 0.5 there
     "GodRays box scale 0.25 checker|net.sf.openfx.GodRays|filter|float|range=0.24,0.76+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 center=360,288 scale=0.25,0.25 steps=1 filter=1 --frames 0 --window 300,250,340,290"
     "GodRays impulse scale 0.25 checker|net.sf.openfx.GodRays|filter|float|range=0,0.5+mean=0.25,0.25,0.25,0.25||-i Source=checker:1 center=360,288 scale=0.25,0.25 steps=1 filter=0 --frames 0 --window 300,250,340,290"
-    # GodRays 2 with a negative Scale flips the rays through the light (the scale goes linearly from 1 through 0
-    # to -1, as in version 1): not an identity (its absolute value, 1, would be)
-    "GodRays scale -1 flips|net.sf.openfx.GodRays|filter|float|notidentity+nonconst+mean=0.1142,0.1142,0.1142,0.1142||-i Source=ramp center=200,150 scale=-1,-1 --frames 0"
-    # ... with version 2's colors (godRaysColor, on that direct path too): on a solid 0.5 with the edges repeated,
-    # 0.5 times the mean of c^(k/32), k < 32 (0.2548, 0.2962, 0.3321, 0.3646 for c = 0.2 ... 0.5, as "GodRays
-    # channels RGB"); Gamma 2 leaves them unchanged, where version 1's power mean differs
+    # GodRays 1 with a negative Scale flips the rays through the light (the scale goes linearly from 1 through 0
+    # to -1): not an identity (its absolute value, 1, would be)
+    "GodRays v1 scale -1 flips|net.sf.openfx.GodRays|filter|float|notidentity+nonconst+mean=0.1142,0.1142,0.1142,0.1142||-m 1 -i Source=ramp center=200,150 scale=-1,-1 black_outside=1 --frames 0"
+    # GodRays 2 takes the absolute value of a negative Scale: Scale -1 is the identity transform, so the output
+    # is the source times the mean color, on a solid 0.5: 0.5 times the mean of c^(k/32), k < 32 (0.2548,
+    # 0.2962, 0.3321, 0.3646 for c = 0.2 ... 0.5, as "GodRays channels RGB"); Gamma 2 leaves them unchanged,
+    # where version 1's power mean differs; and Scale -0.5 renders as 0.5 on the ramp
     "GodRays scale -1 colors|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.2548,0.2962,0.3321,0.3646||-i Source=solid:0.5,0.5,0.5,0.5 scale=-1,-1 toColor=0.2,0.3,0.4,0.5 gamma=2,2,2,2 black_outside=0 --frames 0"
+    "GodRays scale -0.5|net.sf.openfx.GodRays|filter|float|nonconst+tol=1e-6+mean=0.2763953,0.2763953,0.2763953,0.2763953||-i Source=ramp center=200,150 scale=-0.5,-0.5 --frames 0"
+    "GodRays scale 0.5|net.sf.openfx.GodRays|filter|float|nonconst+tol=1e-6+mean=0.2763953,0.2763953,0.2763953,0.2763953||-i Source=ramp center=200,150 scale=0.5,0.5 --frames 0"
     # GodRays with scale 0 clamped it to 1e-4 and interpolated it geometrically (scales down to 1.3e-4,
     # each supersampled over up to 81x81 pixels per output pixel: minutes per frame, Natron#1005, and a
     # mean of 0.926 here, mostly the edge of the ramp). It is now interpolated linearly from 1 to 0, like
     # a negative scale: the mean of ramp(center + (p - center) * 32 / k) over k = 1..32 is 0.641. Version 1
-    # (the interpolation is shared with version 2), whose tiles give the window
-    "GodRays scale 0|net.sf.openfx.GodRays|filter|float|mean=0.641,0.641,0.641,0.641||-m 1 -i Source=ramp center=200,150 scale=0,0 --window 280,200,312,232 black_outside=0"
+    # only (version 2 renders a Scale below 1e-5 as 1e-5, geometrically), whose tiles give the window
+    "GodRays v1 scale 0|net.sf.openfx.GodRays|filter|float|mean=0.641,0.641,0.641,0.641||-m 1 -i Source=ramp center=200,150 scale=0,0 --window 280,200,312,232 black_outside=0"
+    # Version 2 renders Scale 0 as 1e-5, interpolated geometrically like any other Scale (image k of the 32 is at
+    # the scale 1e-5^(k/32)): the same render as Scale 1e-5, and as -1e-6 (its absolute value, below the floor).
+    # With Black Outside, the copies that shrink towards the center are black around it: a mean of 0.0304553
+    "GodRays scale 0|net.sf.openfx.GodRays|filter|float|nonconst+tol=1e-6+mean=0.0304553,0.0304553,0.0304553,0.0304553||-i Source=ramp center=200,150 scale=0,0 --frames 0"
+    "GodRays scale 1e-5|net.sf.openfx.GodRays|filter|float|nonconst+tol=1e-6+mean=0.0304553,0.0304553,0.0304553,0.0304553||-i Source=ramp center=200,150 scale=1e-5,1e-5 --frames 0"
+    "GodRays scale -1e-6|net.sf.openfx.GodRays|filter|float|nonconst+tol=1e-6+mean=0.0304553,0.0304553,0.0304553,0.0304553||-i Source=ramp center=200,150 scale=-1e-6,-1e-6 --frames 0"
     # The same on the Y axis, with a vertical ramp (any X scale gives the same result): scale 0 on Y
     # only, and with uniform scaling (Y takes the X scale). The mean of
     # vramp(center + (p - center) * 32 / k) over k = 1..32 is 0.578 (the old code gave 0.907)
-    "GodRays scale 0 Y|net.sf.openfx.GodRays|filter|float|mean=0.578,0.578,0.578,1||-m 1 -i Source=file:vramp.pfm center=200,150 scale=5,0 --window 280,200,312,232 black_outside=0"
-    "GodRays scale 0 uniform|net.sf.openfx.GodRays|filter|float|mean=0.578,0.578,0.578,1||-m 1 -i Source=file:vramp.pfm center=200,150 uniform=1 scale=0,5 --window 280,200,312,232 black_outside=0"
+    "GodRays v1 scale 0 Y|net.sf.openfx.GodRays|filter|float|mean=0.578,0.578,0.578,1||-m 1 -i Source=file:vramp.pfm center=200,150 scale=5,0 --window 280,200,312,232 black_outside=0"
+    "GodRays v1 scale 0 uniform|net.sf.openfx.GodRays|filter|float|mean=0.578,0.578,0.578,1||-m 1 -i Source=file:vramp.pfm center=200,150 uniform=1 scale=0,5 --window 280,200,312,232 black_outside=0"
     # SupportExt#185: with Mix < 1 and no mask, the RoD of TransformMasked and CornerPinMasked was the
     # transformed one, without the source, which the output blends with, and the RoI did not fetch
     # the source under the output. Translated by 200 (187.5 pixels at the PAR 768/720), the output is

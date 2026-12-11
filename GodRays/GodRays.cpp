@@ -49,8 +49,12 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Setting toColor to black and gamma to 1 causes an exponential decay which is very similar to the real crepuscular rays.\n" \
     "This can also be used to create directional blur using a fixed number of samples (as opposed to DirBlur, which uses an adaptive sampling method).\n" \
     "Translate, rotate, scale and skew are combined into one transform, as in Transform. The intermediate images go from no transform to the full one along a fractional power of it: the rotation and the skew grow linearly, the scale geometrically, and the translation follows them, so a translation with a rotation makes the rays spiral, and a translation with a scale moves the rays' origin. Without rotation, scale and skew, the translation grows linearly.\n" \
-    "A negative scale flips the rays through the light: the scale goes linearly from 1 through 0 to the scale, so the rays extend on both sides of the center.\n" \
     "This plugin concatenates transforms upstream."
+
+#define kPluginDescriptionScaleV1 \
+    "\nA negative scale flips the rays through the light: the scale goes linearly from 1 through 0 to the scale, so the rays extend on both sides of the center."
+#define kPluginDescriptionScale \
+    "\nA negative scale counts as its absolute value. In version 1 (obsolete, kept for old projects), it flips the rays through the light."
 
 #define kPluginIdentifier "net.sf.openfx.GodRays"
 // SupportExt#179, in the current minor versions: with the Box
@@ -102,10 +106,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      Gamma of 0 or less (godRaysColor; version 1 takes a power mean of From and To Color in the gamma space);
 //      the rays are rendered in Steps passes (renderRecursive), which matches the tests/nuke reference renders
 //      away from the edges that the rays leave (with Black Outside, each pass is black beyond the box of its
-//      transformed copy, the same rule at every edge). A Scale of 0 or less is interpolated linearly through 0,
-//      as in version 1 (the rays flip through the light and extend on both sides of it, a feature kept by the
-//      maintainer's decision), which passes can't compose: it renders the 2^Steps transforms directly, as
-//      version 1 (at most 2^20), with the colors of version 2. A Steps of 0 or less, or an identity transform,
+//      transformed copy, the same rule at every edge). A negative Scale counts as its absolute value, as in the
+//      tests/nuke reference renders (version 1 interpolates a Scale of 0 or less linearly through 0: the rays
+//      flip through the light), and a Scale of magnitude below 1e-5 (0 included) as 1e-5, interpolated
+//      geometrically as any other Scale (as in the reference renders), so that the passes render every Scale. A Steps of 0 or less, or an identity transform,
 //      renders the source times the mean of the colors of the intermediate images (From Color alone without a
 //      pass): it is an identity only if the colors are 1 (version 1 passes the source through). Everything else
 //      listed for 1.1 is in 2.0 too.
@@ -160,6 +164,11 @@ constexpr unsigned int kPluginVersionBlackOutside = 2;
 
 // GodRays 2: the rays are rendered in Steps passes (renderRecursive)
 constexpr unsigned int kPluginVersionRecursive = 2;
+// GodRays 2: the smallest magnitude of Scale (a Scale of 0 renders as this one). The geometric interpolation of the
+// Scale has no limit at 0 (every intermediate scale s^(k/N) tends to 0), so any floor is a choice: 1e-5 is chosen so
+// that Scale 0 looks as in the tests/nuke reference renders (measured there: the first of the 8 intermediate images
+// of Steps 3 is at the scale 0.2367, and 1e-5^(1/8) = 0.2371)
+constexpr double kGodRaysScaleMin = 1e-5;
 // GodRays 1: the most steps (2^20 intermediate transforms)
 constexpr int kGodRaysMaxStepsV1 = 20;
 
@@ -206,7 +215,6 @@ protected:
     int _steps;
 #endif
     bool _max;
-    bool _geometricColors; // the colors of version 2 (godRaysColor), when it renders the transforms directly
 
 public:
 
@@ -218,7 +226,6 @@ public:
         , _steps(5)
 #endif
         , _max(false)
-        , _geometricColors(false)
     {
         for (int c = 0; c < 4; ++c) {
             _fromColor[c] = _toColor[c] = _gamma[c] = 1.;
@@ -250,11 +257,6 @@ public:
         _steps = steps;
 #endif
         _max = max;
-    }
-
-    void setGeometricColors(bool geometric)
-    {
-        _geometricColors = geometric;
     }
 };
 
@@ -315,19 +317,6 @@ private:
         // The "gamma"-interpolation is done in double precision: for |gamma| >= kGammaMin, its rounding
         // error is at most DBL_EPSILON / kGammaMin, about 2e-8 in relative value
         const double kGammaMin = 1e-8;
-        if (_geometricColors) {
-            // version 2 with a Scale of 0 or less (rendersPasses): the color of transform i, at the amount
-            // 1 - (i + 1) / n (Transform3x3Plugin::getInverseTransformsBlur), as the passes give it
-            const double n = (double)invtransformsize;
-            for (int c = 0; c < nComponents; ++c) {
-                const int ci = (nComponents == 1) ? 3 : c;
-                for (int i = 0; i < (int)invtransformsize; ++i) {
-                    _color[i][c] = godRaysColor(fromColor[ci], toColor[ci], gamma[ci], (n - 1 - i) / n);
-                }
-            }
-
-            return;
-        }
         // exponential decrease for gamma = 1, less than exponential for gamma > 1
         for (int c = 0; c < nComponents; ++c) {
             int ci = (nComponents == 1) ? 3 : c;
@@ -750,7 +739,7 @@ private:
     void getPasses(double time, int view, const OfxPointD& renderScale, bool fielded, double par, bool invert, int steps,
                    GodRaysPlan* plan) const;
     int getRecursiveSteps(double time) const;
-    bool rendersPasses(double time) const;
+    bool rendersPasses() const;
 
     virtual void getRegionsOfInterest(const RegionsOfInterestArguments &args, RegionOfInterestSetter &rois) OVERRIDE FINAL;
 
@@ -803,6 +792,11 @@ GodRaysPlugin::isIdentity(double time)
     }
     if (scaleUniform) {
         scale.y = scale.x;
+    }
+    if (_majorVersion >= kPluginVersionRecursive) {
+        // version 2: a negative Scale counts as its absolute value
+        scale.x = std::abs(scale.x);
+        scale.y = std::abs(scale.y);
     }
     if (_translate) {
         _translate->getValueAtTime(time, translate.x, translate.y);
@@ -877,7 +871,17 @@ GodRaysPlugin::getInverseTransformCanonical(double time,
     }
     OfxPointD scale = { 1., 1. };
     ofxsTransformGetScale(scaleParam, scaleUniform, &scale);
-    // A scale of exactly 0 (the rays go all the way to the center) is interpolated linearly, like
+    const bool v2 = (_majorVersion >= kPluginVersionRecursive);
+    if (v2) {
+        // version 2: a negative Scale counts as its absolute value, and one below kGodRaysScaleMin (0 included) as
+        // kGodRaysScaleMin, interpolated geometrically as any other Scale, which the passes (renderRecursive) can
+        // compose (a NaN stays NaN)
+        const double ax = std::abs(scaleParam.x);
+        const double ay = std::abs(scaleUniform ? scaleParam.x : scaleParam.y);
+        scale.x = (ax < kGodRaysScaleMin) ? kGodRaysScaleMin : ax;
+        scale.y = (ay < kGodRaysScaleMin) ? kGodRaysScaleMin : ay;
+    }
+    // Version 1: a scale of exactly 0 (the rays go all the way to the center) is interpolated linearly, like
     // the negative scales: the intermediate scales are 1 - amount, never 0 in the render (amount < 1),
     // and this is the limit of the linear interpolation for a scale tending to 0 from below. The full
     // transform (amount = 1, only used for the RoD and RoI) keeps the scale clamped to 1e-4 by
@@ -886,8 +890,8 @@ GodRaysPlugin::getInverseTransformCanonical(double time,
     // 81x81 source pixels at each output pixel (Natron#1005: 50-1000x slower than other scales);
     // that interpolation has no usable limit for a scale tending to 0 from above, since every
     // intermediate scale except the identity tends to 0.
-    const bool scaleXZero = (scaleParam.x == 0.);
-    const bool scaleYZero = ( (scaleUniform ? scaleParam.x : scaleParam.y) == 0. );
+    const bool scaleXZero = !v2 && (scaleParam.x == 0.);
+    const bool scaleYZero = !v2 && ( (scaleUniform ? scaleParam.x : scaleParam.y) == 0. );
     double rotate = 0.;
     if (_rotate) {
         _rotate->getValueAtTime(time, rotate);
@@ -1934,27 +1938,12 @@ GodRaysPlugin::renderRecursive(const RenderArguments &args)
     });
 } // renderRecursive
 
-// Whether the render is GodRays 2's Steps passes (renderRecursive): version 2 with a Scale above 0 along both axes.
-// A Scale of 0 or less is interpolated linearly through 0 (the rays flip through the light), which is not a power of
-// the transform, so the passes can't compose it: it renders the transforms directly, as version 1.
+// Whether the render is GodRays 2's Steps passes (renderRecursive): version 2. Version 1 renders the 2^Steps
+// transforms directly (Transform3x3Plugin).
 bool
-GodRaysPlugin::rendersPasses(double time) const
+GodRaysPlugin::rendersPasses() const
 {
-    if (_majorVersion < kPluginVersionRecursive) {
-        return false;
-    }
-    OfxPointD scaleParam = { 1., 1. };
-    if (_scale) {
-        _scale->getValueAtTime(time, scaleParam.x, scaleParam.y);
-    }
-    bool scaleUniform = false;
-    if (_scaleUniform) {
-        _scaleUniform->getValueAtTime(time, scaleUniform);
-    }
-    const double sy = scaleUniform ? scaleParam.x : scaleParam.y;
-
-    // (a NaN Scale renders the passes)
-    return !(scaleParam.x <= 0.) && !(sy <= 0.);
+    return _majorVersion >= kPluginVersionRecursive;
 }
 
 // The source region of GodRays 2: the region of the image 0 that its passes read for the RoI (godRaysPlanRegions),
@@ -1964,7 +1953,7 @@ void
 GodRaysPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
                                     RegionOfInterestSetter &rois)
 {
-    if ( !rendersPasses(args.time) ) {
+    if ( !rendersPasses() ) {
         Transform3x3Plugin::getRegionsOfInterest(args, rois);
 
         return;
@@ -2063,11 +2052,10 @@ GodRaysPlugin::renderInternalForBitDepth(const RenderArguments &args)
     // Clamp only for the filters that may overshoot (ofxsFilterUsesClamp); Lanczos4, Lanczos6 and Sinc4,
     // which this plug-in's Filter list doesn't have (eFilterSetCubic), render as Cubic
     const bool rendered = knownFilter && ofxsFilterDispatch<eFilterSetCubic>(filter, clamp, [&](auto f, auto c) {
-        if ( rendersPasses(args.time) ) {
+        if ( rendersPasses() ) {
             renderRecursive<PIX, nComponents, maxValue, decltype(f)::value, decltype(c)::value>(args);
         } else {
             GodRaysProcessor<PIX, nComponents, maxValue, decltype(f)::value, decltype(c)::value> fred(*this);
-            fred.setGeometricColors(_majorVersion >= kPluginVersionRecursive);
             setupAndProcess(fred, args);
         }
     });
@@ -2130,7 +2118,8 @@ GodRaysPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
-    desc.setPluginDescription(kPluginDescription);
+    desc.setPluginDescription( (majorVersion >= kPluginVersionRecursive) ? kPluginDescription kPluginDescriptionScale :
+                               kPluginDescription kPluginDescriptionScaleV1 );
     desc.setIsObsolete(majorVersion < kPluginVersionMajor);
 
     Transform3x3Describe(desc, true);
@@ -2155,8 +2144,12 @@ GodRaysPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
     ofxsTransformDescribeParams(desc, page, NULL, /*isOpen=*/ true, /*oldParams=*/ true, /*hasAmount=*/ true, /*noTranslate=*/ false);
     // Scale: what a negative scale does here
     if ( ParamDescriptor* scale = desc.getParamDescriptor(kParamTransformScaleOld) ) {
-        scale->setHint(kParamTransformScaleHint " A negative scale flips the rays through the light (the center): the "
-                       "scale goes linearly from 1 through 0 to the scale, so the rays extend on both sides of it.");
+        if (majorVersion >= kPluginVersionRecursive) {
+            scale->setHint(kParamTransformScaleHint " A negative scale counts as its absolute value.");
+        } else {
+            scale->setHint(kParamTransformScaleHint " A negative scale flips the rays through the light (the center): the "
+                           "scale goes linearly from 1 through 0 to the scale, so the rays extend on both sides of it.");
+        }
     }
 
     // invert
