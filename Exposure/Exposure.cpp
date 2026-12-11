@@ -24,6 +24,9 @@
 #include <cassert>
 #include <cmath>
 #include <cfloat> // DBL_MAX
+#include <optional>
+#include <utility>
+#include <vector>
 
 #include "ofxsProcessing.H"
 #include "ofxsMaskMix.h"
@@ -113,7 +116,11 @@ enum ModeEnum
 
 #define kParamGang "gang"
 #define kParamGangLabel "Gang"
-#define kParamGangHint "When checked, changing Red, Green or Blue sets the other two to the same value."
+#define kParamGangHint \
+    "When checked, changing one of Red, Green or Blue changes the other two by the same amount. No effect on " \
+    "the render by itself. Resetting one of them to its default, and values set by a script, loaded from a " \
+    "preset or linked to another parameter are changes too, which Gang then couples: turn it off before " \
+    "setting unequal values that way, and before exporting the node in a group or a script."
 
 #define kParamRed "red"
 #define kParamRedLabel "Red"
@@ -296,6 +303,79 @@ public:
 };
 
 
+/** @brief One of Red, Green and Blue as it was after its last change: its keys, or its value if it has none.
+   OFX gives instanceChanged only the new value, and Gang needs the change. */
+struct ChannelState
+{
+    double value = 0.;
+    std::vector<std::pair<double, double> > keys; // (time, value)
+};
+
+/** @brief The state of param. */
+static ChannelState
+channelState(const DoubleParam& param)
+{
+    ChannelState s;
+    const unsigned int nKeys = param.getNumKeys();
+
+    s.keys.reserve(nKeys);
+    for (unsigned int i = 0; i < nKeys; ++i) {
+        const double t = param.getKeyTime( static_cast<int>(i) );
+        s.keys.emplace_back( t, param.getValueAtTime(t) );
+    }
+    if (nKeys == 0) {
+        s.value = param.getValue();
+    }
+
+    return s;
+}
+
+/** @brief Whether the state has a key at time. */
+static bool
+channelStateHasKeyAt(const ChannelState& s,
+                     double time)
+{
+    for (const std::pair<double, double>& key : s.keys) {
+        if (std::abs(key.first - time) < 1e-6) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/** @brief The value of the state at time, or nothing if it is unknown: the param had keys, but none at time (the
+   value of the curve between its keys depends on the host's interpolation). */
+static std::optional<double>
+channelStateValueAt(const ChannelState& s,
+                    double time)
+{
+    if ( s.keys.empty() ) {
+        return s.value;
+    }
+    for (const std::pair<double, double>& key : s.keys) {
+        if (std::abs(key.first - time) < 1e-6) {
+            return key.second;
+        }
+    }
+
+    return std::nullopt;
+}
+
+/** @brief Sets a flag for its lifetime, then gives it back its previous value. */
+class ScopedFlag
+{
+public:
+    explicit ScopedFlag(bool& flag) : _flag(flag), _previous(flag) { _flag = true; }
+    ~ScopedFlag() { _flag = _previous; }
+    ScopedFlag(const ScopedFlag&) = delete;
+    ScopedFlag& operator=(const ScopedFlag&) = delete;
+
+private:
+    bool& _flag;
+    const bool _previous;
+};
+
 ////////////////////////////////////////////////////////////////////////////////
 /** @brief The plugin that does our work */
 class ExposurePlugin
@@ -353,6 +433,7 @@ public:
         assert(_mix && _maskInvert && _maskFringe);
         _premultChanged = fetchBooleanParam(kParamPremultChanged);
         assert(_premultChanged);
+        refreshChannelStates();
     }
 
 private:
@@ -373,6 +454,12 @@ private:
 
     /** @brief The coefficients of the R, G and B outputs at time. */
     ExposureCoefficients getCoefficients(double time) const;
+
+    /** @brief Read the state of Red, Green and Blue (after any change to them). */
+    void refreshChannelStates();
+
+    /** @brief Gang: the user changed channel c (0, 1 or 2) at time; change the other two by the same amount. */
+    void gangChange(int c, double time);
 
 private:
     // do not need to delete these, the ImageEffect is managing them for us
@@ -395,6 +482,8 @@ private:
     BooleanParam* _maskInvert;
     BooleanParam* _maskFringe;
     BooleanParam* _premultChanged; // set to true the first time the user connects src
+    ChannelState _channelStates[3]; // Red, Green and Blue after their last change (Gang)
+    bool _changingChannels = false; // the plug-in changes Red, Green or Blue: not ganged, whatever the reason
 };
 
 
@@ -548,7 +637,7 @@ ExposurePlugin::changedClip(const InstanceChangedArgs &args,
 }
 
 /** @brief Set a param of the gang to value: at time if it or the edited param is animated (so that the
-   gang keeps the same values at every keyed time), else its constant value. */
+   gang keeps its offsets at every keyed time), else its constant value. */
 static void
 setGanged(DoubleParam* param,
           double time,
@@ -563,26 +652,90 @@ setGanged(DoubleParam* param,
 }
 
 void
+ExposurePlugin::refreshChannelStates()
+{
+    _channelStates[0] = channelState(*_red);
+    _channelStates[1] = channelState(*_green);
+    _channelStates[2] = channelState(*_blue);
+}
+
+void
+ExposurePlugin::gangChange(int c,
+                           double time)
+{
+    DoubleParam* const params[3] = { _red, _green, _blue };
+    DoubleParam* const edited = params[c];
+    const ChannelState before = _channelStates[c]; // a copy: the changes below refresh _channelStates
+    const ChannelState after = channelState(*edited);
+    const double value = edited->getValueAtTime(time);
+    std::optional<double> previous = channelStateValueAt(before, time);
+
+    if ( after.keys.size() < before.keys.size() ) {
+        return; // keys were removed: not a change of value
+    }
+    if (previous) {
+        if ( !before.keys.empty() && !channelStateHasKeyAt(after, time) ) {
+            return; // the key at time was removed, or moved to another time: not a change of value
+        }
+    } else {
+        // only an edit that added a key at time between the keys, which are all still there, changes the value
+        // (a key moved in time keeps the number of keys)
+        if ( !channelStateHasKeyAt(after, time) || (after.keys.size() != before.keys.size() + 1) ) {
+            return;
+        }
+        for (const std::pair<double, double>& key : before.keys) {
+            if ( !channelStateHasKeyAt(after, key.first) ) {
+                return;
+            }
+        }
+        // read the curve without the new key, then put the key back: set it again first, so that a host that
+        // refuses the plug-in's keys refuses before the user's key is removed
+        edited->setValueAtTime(time, value);
+        edited->deleteKeyAtTime(time);
+        try {
+            previous = edited->getValueAtTime(time);
+        } catch (...) {
+            edited->setValueAtTime(time, value);
+            throw;
+        }
+        edited->setValueAtTime(time, value);
+    }
+    const double delta = value - *previous;
+    if (delta == 0.) {
+        return;
+    }
+    const bool editedIsAnimated = edited->getNumKeys() > 0;
+    for (int other = 0; other < 3; ++other) {
+        if (other != c) {
+            setGanged(params[other], time, params[other]->getValueAtTime(time) + delta, editedIsAnimated);
+        }
+    }
+}
+
+void
 ExposurePlugin::changedParam(const InstanceChangedArgs &args,
                              const std::string &paramName)
 {
+    const int channel = (paramName == kParamRed) ? 0 : (paramName == kParamGreen) ? 1 : (paramName == kParamBlue) ? 2 : -1;
+
+    if (channel >= 0) {
+        // the ganged changes (from gangChange) come back here, and only refresh the states.
+        // Restore Defaults on the whole node is not coupled when the host resets every param before notifying
+        // (Natron does), or resets and notifies them in param order: Gang (off by default) is defined before
+        // Red, Green and Blue, so it is already off here. Keep it before them.
+        if ( !_changingChannels && (args.reason == eChangeUserEdit) && _gang->getValueAtTime(args.time) ) {
+            const ScopedFlag changing(_changingChannels);
+            gangChange(channel, args.time);
+        }
+        refreshChannelStates();
+
+        return;
+    }
     if (args.reason != eChangeUserEdit) {
-        // the ganged params set below (eChangePluginEdit) don't come back here
         return;
     }
     if (paramName == kParamPremult) {
         _premultChanged->setValue(true);
-    } else if ( ( (paramName == kParamRed) || (paramName == kParamGreen) || (paramName == kParamBlue) ) &&
-                _gang->getValueAtTime(args.time) ) {
-        DoubleParam* const params[3] = { _red, _green, _blue };
-        DoubleParam* const edited = (paramName == kParamRed) ? _red : (paramName == kParamGreen) ? _green : _blue;
-        const double value = edited->getValueAtTime(args.time);
-        const bool editedIsAnimated = edited->getNumKeys() > 0;
-        for (int c = 0; c < 3; ++c) {
-            if (params[c] != edited) {
-                setGanged(params[c], args.time, value, editedIsAnimated);
-            }
-        }
     }
 }
 
@@ -721,7 +874,7 @@ ExposurePluginFactory::describeInContext(ImageEffectDescriptor &desc,
         BooleanParamDescriptor* param = desc.defineBooleanParam(kParamGang);
         param->setLabel(kParamGangLabel);
         param->setHint(kParamGangHint);
-        param->setDefault(true);
+        param->setDefault(false);
         param->setAnimates(false);
         param->setEvaluateOnChange(false); // only links the params, doesn't change the render
         if (page) {

@@ -1748,8 +1748,8 @@ CASES += [
                           **_rgb_knobs(30.))),
          (EXPOSURE, dict(colorspace="Cineon", mode="Cineon",
                          **_rgb_knobs(30.))), input="ramp", **EXPOSURE_TOL),
-    # Gang off: each channel its own change (gang is set first: with Gang
-    # on, our host's edit of one of them sets the other two)
+    # Gang off: each channel its own change (off by default here, on in the
+    # reference: set explicitly on both sides)
     case("Exposure gang off, stops 1, -0.5, 0.25",
          ("EXPTool", dict(gang=False, mode="Stops",
                           **_rgb_knobs(1., -.5, .25))),
