@@ -231,6 +231,12 @@ pfm("delta.pfm", 1, 1, lambda x, y, c: 1.)
 # diffa.pfm, diffb.pfm: 64x48 PF solid colours (0.25,0.5,0.75) and (0.5,0.5,0.25), for Difference
 # with opaque inputs (#opaque)
 pfm("diffa.pfm", 64, 48, lambda x, y, c: (0.25, 0.5, 0.75)[c])
+# stnan.pfm: a 64x48 PF STMap, U = 3e38 everywhere and V = (y + 0.5) / 48 (hostDemo reads only finite values: with
+# UV Scale 1e300 and U Wrap Mode Repeat, U wraps to inf - floor(inf), NaN, and the footprint stays one pixel wide)
+pfm("stnan.pfm", 64, 48, lambda x, y, c: (3e38, (y + 0.5) / 48., 0.)[c])
+# uvjinf.pfm: a 64x48 PF UV offset map, U = 0 and V = 0.3, except U = 3e38 at pixel (5,20): at UV Scale 1e300, pixel
+# (4,20) has a finite position and an infinite footprint (du/dX)
+pfm("uvjinf.pfm", 64, 48, lambda x, y, c: 3e38 if (x, y, c) == (5, 20, 0) else (0., 0.3, 0.)[c])
 pfm("diffb.pfm", 64, 48, lambda x, y, c: (0.5, 0.5, 0.25)[c])
 # histeq.pfm: a 64x48 PF, grey 0.25 on the left half (x < 32) and 0.75 on the right; histeqm.alpha.pfm: a 64x48 Pf
 # mask, 1 on the left half and 0 on the right, for HistEQCImg
@@ -2317,12 +2323,25 @@ tests=(
     # 0.300003)
     "STMap sub-pixel 1/64|net.sf.openfx.STMap|general|float|tol=1e-6+mean=0.296875,0.296875,0.296875,0.296875||-i Source=checker:64 -i UV=solid:0.014583333,0.11076389,0,1 -i Mask=none filter=2 --frames 0 --window 10,63,11,64"
     "STMap v2 sub-pixel|net.sf.openfx.STMap|general|float|tol=1e-6+mean=0.300003,0.300003,0.300003,0.300003||-m 2 -i Source=checker:64 -i UV=solid:0.014583333,0.11076389,0,1 -i Mask=none filter=2 --frames 0 --window 10,63,11,64"
-    # Box (filter=1) where the map magnifies interpolates as Cubic (#467): pixel 63 samples y = 63.796875, so
-    # 3 t^2 - 2 t^3 for t = 19/64; version 2 averages the pixel's area, 0.3
-    "IDistort box magnified|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.21207427978515625,0.21207427978515625,0.21207427978515625,0.21207427978515625||-i Source=checker:64 -i UV=solid:0,0.3,0,1 -i Mask=none filter=1 --frames 0 --window 10,63,11,64"
+    # Box (filter=1) where the map magnifies averages the pixel's area: pixel 63 samples y = 63.796875, so
+    # 0.296875 (version 2 samples 63.8, 0.3)
+    "IDistort box magnified|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.296875,0.296875,0.296875,0.296875||-i Source=checker:64 -i UV=solid:0,0.3,0,1 -i Mask=none filter=1 --frames 0 --window 10,63,11,64"
     "IDistort v2 box magnified|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=0.3,0.3,0.3,0.3||-m 2 -i Source=checker:64 -i UV=solid:0,0.3,0,1 -i Mask=none filter=1 --frames 0 --window 10,63,11,64"
-    # where the map minifies, Box is the Cubic kernel stretched over the footprint (#467): a tile matches the
-    # full render
+    # Box (no blur) at a NaN position with a footprint of one pixel (stnan.pfm): the pixels render as with the other
+    # filters, where ofxsFilterInterpolate2DSuper's Box integrated a NaN area (a debug build asserts, a release build
+    # left the 9 pixels unwritten); in every version. Version 3 (Black Outside off by default) gives the edge pixel,
+    # version 2 (on) black
+    "STMap box NaN position|net.sf.openfx.STMap|general|float|tol=1e-6+mean=0.3333333,0.3333333,0.3333333,0.3333333||-i Source=checker:16 -i UV=file:stnan.pfm -i Mask=none uvScale=1e300,1 wrapU=1 filter=1 --frames 0 --window 19,19,22,22"
+    "STMap v2 box NaN position|net.sf.openfx.STMap|general|float|tol=1e-6+mean=0,0,0,0||-m 2 -i Source=checker:16 -i UV=file:stnan.pfm -i Mask=none uvScale=1e300,1 wrapU=1 filter=1 --frames 0 --window 19,19,22,22"
+    # Box at a finite position with an infinite footprint (uvjinf.pfm, pixel (4,20)): the per-pixel interpolation,
+    # where boxBlurSample got an infinite box (and version 2's ofxsFilterInterpolate2DSuper an infinite area); the
+    # white pixel at the position (master's version 2 rendered the same, so this only guards the result)
+    "IDistort box infinite footprint|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=1,1,1,1||-i Source=checker:16 -i UV=file:uvjinf.pfm -i Mask=none uvScale=1e300,1e300 filter=1 --frames 0 --window 4,20,5,21"
+    "IDistort v2 box infinite footprint|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=1,1,1,1||-m 2 -i Source=checker:16 -i UV=file:uvjinf.pfm -i Mask=none uvScale=1e300,1e300 filter=1 --frames 0 --window 4,20,5,21"
+    # a huge blur (3e38 at Blur Scale 100) with Box: capped at the largest blur, the mean of the frame around
+    # the pixel (finite)
+    "IDistort box blur huge|net.sf.openfx.IDistort|general|float|tol=1e-4+mean=0.3870393,0.3870393,0.3870393,0.3870393||-i Source=checker:16 -i UV=solid:0,0.3,3e38,1 -i Mask=none filter=1 channelBlur=2 blurScale=100 --frames 0 --window 19,19,22,22"
+    # where the map minifies, Box is the mean over the footprint: a tile matches the full render
     "STMap minify tile box|net.sf.openfx.STMap|general|float|nonconst+tile||-i Source=checker:3 -i UV=ramp -i Mask=none uvScale=3.3,1 filter=1 --frames 0 --window 60,200,160,300"
     # where the map minifies (#467), the kernel is stretched over the footprint with a quantized argument:
     # U = 3 (ramp - 0.0001), so pixel 100 samples x = 301.284 with a footprint of 3 pixels (a kernel scale

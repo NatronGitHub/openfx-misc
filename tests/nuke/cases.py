@@ -3193,8 +3193,9 @@ CASES += [
          (ofx_id("STMap"), {"filter": "Impulse"}),
          **_stmap_inputs("checker", "stmap_edge2"), region=(0, 0, 30, 30),
          tolerance=1e-4),
-    # Box where the map magnifies interpolates as Cubic (#467): the shift by
-    # 0.3,0.7 and the positions near pixel edges above, on the checker
+    # Box where the map magnifies: the shift by 0.3,0.7 and the positions
+    # near pixel edges above, on the checker (the reference renders Box as
+    # Cubic there: DOCUMENTED)
     case("STMap shift 0.3,0.7, box, checker",
          ("STMap", {"uv": "rgb", "filter": "box"}),
          (ofx_id("STMap"), {"filter": "Box"}),
@@ -3207,8 +3208,8 @@ CASES += [
          tolerance=1e-4),
     # the zoom by 2 with a twist (magnifies); then IDistort's uvwarp with UV
     # Scale 2 (minifies), and its shear (a footprint of 1.0078 pixel, at most
-    # 64/63.5, so it magnifies: Box interpolates as Cubic at the nearest 1/64
-    # pixel)
+    # 64/63.5, so it magnifies). Box is the mean over the footprint (the
+    # reference's Box is Cubic without a blur: DOCUMENTED)
     case("STMap uv = rgb, box, checker",
          ("STMap", {"uv": "rgb", "filter": "box"}),
          (ofx_id("STMap"), {"filter": "Box"}),
@@ -5178,6 +5179,24 @@ KNOWN = {
         # map the host provides. Evidence: this case passed with the special
         # case.
         "STMap uv = rgb, V flipped, blur = blue (1), blur scale 3, checker",
+        # Without a Blur Channel, the reference's IDistort and STMap render
+        # Filter = Box exactly as Cubic; with a Blur Channel, Box is the mean
+        # over the footprint (#467, where IDistort and STMap 3 first copied
+        # it). We render Box as the footprint mean in both cases, as
+        # Transform's Box does. This is a defect of the reference: two menu
+        # options give the same render, and Box means something else once a
+        # blur is set. Measured, the largest difference (red): "STMap shift
+        # 0.3,0.7" 0.154 (x = 7, y = 0: the reference 1.129, ours 0.975);
+        # "STMap shift 0.4902,0.4898" 0.024 (3, 8: 0.584, 0.608); "STMap uv =
+        # rgb" 0.632 (31, 1: 0.382, -0.25); "IDistort uv = rgb, uv scale 2"
+        # 0.0155 (15, 3: -1.630, -1.646); "IDistort uv = rgb" 0.0142 (19, 8:
+        # -0.989, -0.974). Evidence: with the copy, these cases matched the
+        # reference within 1e-4 (the two shifts) and 1e-3 (the others).
+        "STMap shift 0.3,0.7, box, checker",
+        "STMap shift 0.4902,0.4898, box, checker",
+        "STMap uv = rgb, box, checker",
+        "IDistort uv = rgb, uv scale 2, box (minifies)",
+        "IDistort uv = rgb, box",
         # GodRays 2 with a negative Scale: negative Scale flips the rays through
         # the light, a feature kept from 1.0 (maintainer decision); the
         # reference renders take its absolute value
