@@ -2366,10 +2366,10 @@ tests=(
     # width, which gives 0.74503)
     "IDistort blur cubic sub-pixel|net.sf.openfx.IDistort|general|float|tile+tol=1e-4+mean=0.7483,0.7483,0.7483,0.7483||-i Source=checker:64 -i UV=solid:0.3,0,4,1 -i Mask=none channelBlur=2 --frames 0 --window 64,10,66,20"
     # a sheared footprint with a blur: V = 1440 x (ramp - 0.5), so dv/dX = 2, and the blur is 2 x the ramp
-    # (about 1 pixel here). The footprint is longer along y (hypot(1 + 0.97, 2) against 1 + 0.91 along x), so
-    # the x kernel is the footprint's area divided by that length: 0.0797 near this checker edge at the exact
-    # width (0.0768 with the scale rounded to m/64; the x kernel 1 + 0.91 wide would give 0.1392)
-    "IDistort blur shear|net.sf.openfx.IDistort|general|float|tile+tol=1e-3+mean=0.0797,0.0797,0.0797,0.0797||-i Source=checker:16 -i UV=ramp -i Mask=none uvOffset=0.5,0.5 uvScale=0,1440 channelBlur=2 blurScale=2 --frames 0 --window 350,100,352,102"
+    # (about 1 pixel here). Each axis gets the length of its own row of the blurred footprint: along x, 1 + 0.91
+    # (dx/dY is 0), which gives 0.1385 near this checker edge (the tests/nuke reference gives the longer row,
+    # along y, its length hypot(1 + 0.97, 2), and x the footprint's area divided by it: 0.0797)
+    "IDistort blur shear|net.sf.openfx.IDistort|general|float|tile+tol=1e-3+mean=0.1385,0.1385,0.1385,0.1385||-i Source=checker:16 -i UV=ramp -i Mask=none uvOffset=0.5,0.5 uvScale=0,1440 channelBlur=2 blurScale=2 --frames 0 --window 350,100,352,102"
     "IDistort blur scale 0|net.sf.openfx.IDistort|general|float|mean=1,1,1,1||-i Source=checker:64 -i UV=solid:0,0,4,1 -i Mask=none channelBlur=2 blurScale=0 filter=1 --frames 0 --window 64,10,66,20"
     # the same at render scale 0.5: the blur is in full-scale pixels, so the Box area is 1 + 1.875 pixels
     # wide at x=32 and 33 (the edge is at x=32): 1.9375/2.875 and 1 white (mean 0.837; 0.7 if the blur

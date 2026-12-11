@@ -177,7 +177,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              are forward differences, on every row and column (0 on the last column and row; not the
 //              reference's du/dY of 0 on the first row), and the separable blur's kernel width along x is
 //              the length of (|dx/dX| + blur, dx/dY), at least 1 pixel (it was
-//              max(1, |dx/dX| + |dx/dY|) + blur), likewise along y, and the kernel is evaluated at that exact
+//              max(1, |dx/dX| + |dx/dY|) + blur), likewise along y (the reference gives the longer row its
+//              length and the other axis the footprint's area divided by it, widths that swap where the rows
+//              have the same length: not copied), and the kernel is evaluated at that exact
 //              width (the reference rounds its scale, 1/width, to a multiple of 1/64 for widths up to 64/3
 //              pixels, so its blur width jumps by up to a third: not copied).
 //              (#302, in version 3.0, not released yet) without a blur, where the UV map minifies (its
@@ -1730,10 +1732,10 @@ separableWidthIsOnePixel(double w)
 
 // The kernel widths of the separable blur, in source pixels, for the footprint J and the blur (bx, by) in
 // source pixels, each in [1, maxWidth]. The blur lengthens the footprint along its own axes: the blurred
-// footprint B is J with |B.xx| = |J.xx| + bx and |B.yy| = |J.yy| + by. The axis whose row of B is longer
-// (e.g. hypot(B.xx, B.xy) along x) gets that length, and the other axis gets the area of B (|det B|)
-// divided by it, so that a shear does not blur more than the area of the footprint. The behaviour of the
-// tests/nuke reference.
+// footprint B is J with |B.xx| = |J.xx| + bx and |B.yy| = |J.yy| + by. Each axis gets the length of its row of B
+// (hypot(B.xx, B.xy) along x, hypot(B.yy, B.yx) along y), as without a blur (separableKernelWidth): the widths
+// are continuous in J (the tests/nuke reference gives the longer row its length and the other axis the area
+// of B divided by it, so its widths swap where the two rows have the same length: not copied).
 static void
 separableBlurWidths(const Jacobian &J,
                     double bx,
@@ -1744,23 +1746,9 @@ separableBlurWidths(const Jacobian &J,
 {
     const double bxx = (J.xx < 0.) ? (J.xx - bx) : (J.xx + bx);
     const double byy = (J.yy < 0.) ? (J.yy - by) : (J.yy + by);
-    const double lx = std::hypot(bxx, J.xy);
-    const double ly = std::hypot(byy, J.yx);
-    // (with finite but huge derivatives, beyond 1e150, the area may be inf - inf = NaN: then the shorter axis
-    // gets 1 pixel; such UV maps are not meaningful)
-    const double area = std::abs(bxx * byy - J.xy * J.yx);
-    double w0 = 0.;
-    double w1 = 0.;
-    if (lx >= ly) {
-        w0 = lx;
-        w1 = (lx > 0.) ? (area / lx) : 0.;
-    } else {
-        w0 = (ly > 0.) ? (area / ly) : 0.;
-        w1 = ly;
-    }
     // at least 1 pixel (a NaN gives 1), at most maxWidth
-    *wx = (std::min)( (std::max)(1., w0), maxWidth );
-    *wy = (std::min)( (std::max)(1., w1), maxWidth );
+    *wx = separableKernelWidth(bxx, J.xy, maxWidth);
+    *wy = separableKernelWidth(byy, J.yx, maxWidth);
 }
 
 // the weights for a sample at c (pixel i covers [i, i+1), its center is i + 0.5) and a kernel width
