@@ -4502,6 +4502,33 @@ CASES += [
                 clips={"Source": "uvblock", "UV": "uvblock"},
                 nuke_post=_vb_forward("uvblock"))),
 ]
+# VectorBlur2, one vector for the whole frame (as a camera move gives), on
+# vb_rand: diagonal vectors at the edges. A segment is cut 1.5 pixels beyond
+# the format along both axes: where it goes beyond the top edge along the
+# axis it does not follow most, its weights sum to 1 over the part that
+# stays within (these cases fail without that). Not compared: the bands
+# along the left and bottom edges, which the reference weighs
+# asymmetrically (the maintainer's decision, 2026-12-10), and the columns
+# from x = 28 at Shutter Offset 0, which receive segments mostly beyond the
+# right edge.
+IMAGES["vb_const_12_6"] = {"nuke": ("12", "6", "0", "1"),
+                           "py": lambda x, y: (12., 6., 0., 1.)}
+CASES += [
+    case("VectorBlur2 uniform, offset 0, constant 12 6, vb_rand",
+         ("VectorBlur2", {"scale": 1, "blur_type": "uniform", "offset": 0}),
+         (VECTORBLUR, {"motionAmount": [1, 1], "blurType": "Uniform",
+                       "shutterOffset": 0}),
+         nuke_post=_vb_forward_expr("vb_rand", "12", "6"),
+         **dict(_VB_BLOCK, nuke_inputs=["vb_rand"],
+                clips={"Source": "vb_rand", "UV": "vb_const_12_6"},
+                region=(0, 0, 28, HEIGHT))),
+    case("VectorBlur2 gaussian, scale 2, constant 12 6, vb_rand",
+         ("VectorBlur2", {"scale": 2}), (VECTORBLUR, {"motionAmount": [2, 2]}),
+         nuke_post=_vb_forward_expr("vb_rand", "12", "6"),
+         **dict(_VB_BLOCK, nuke_inputs=["vb_rand"],
+                clips={"Source": "vb_rand", "UV": "vb_const_12_6"},
+                region=(22, 12, WIDTH, HEIGHT))),
+]
 # VectorBlur2's mv_presets, as the reference's panel applies them (a new
 # node shows the first preset but keeps the defaults): each sets blur_uv,
 # uv_offset (both values while they are equal, as on a new node, else the

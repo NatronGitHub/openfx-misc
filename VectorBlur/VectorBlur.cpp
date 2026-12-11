@@ -228,7 +228,7 @@ enum BlurTypeEnum
     "still object stays sharp in front of a moving background. Within the format, the pixels on the left and " \
     "right edges of the Source do not move horizontally, and those on the bottom and top edges do not move " \
     "vertically. A pixel of the format outside the Source counts as a still black pixel. A segment that goes " \
-    "beyond an edge of the format along the axis it follows most is cut 1.5 pixels beyond it, and its weights sum " \
+    "beyond an edge of the format is cut 1.5 pixels beyond it, horizontally and vertically, and its weights sum " \
     "to 1 over what is left, alike at the four edges.", "scatter"
 #define kParamMethodOptionGather "Gather", "Each pixel is the mean of the Source along its own vector: faster, and " \
     "right where the vectors change slowly.", "gather"
@@ -904,10 +904,11 @@ protected:
         }
     };
 
-    // A segment that goes beyond the format along the axis it follows most is cut 1.5 pixels
-    // beyond its edges: its taps beyond the cut are left out, and its weights are divided by what is left of
-    // them (each tap weighs by the part of its piece of the segment within the cut), so that they sum to 1 over
-    // the cut segment. The four edges are treated alike.
+    // A segment that goes beyond the format is cut 1.5 pixels beyond its edges, along both axes: its taps
+    // beyond the cut are left out, and its weights are divided by what is left of them (each tap weighs by the
+    // part of its piece of the segment within the cut), so that they sum to 1 over the cut segment. The cut is
+    // an interval of the axis the segment follows most: where the segment is within 1.5 pixels of the format
+    // along that axis and along the other one. The four edges are treated alike.
     EdgeCut edgeCut(int x,
                     int y,
                     double u,
@@ -927,6 +928,20 @@ protected:
         const double centre = 0.5 + (e.alongX ? (x - _format.x1) : (y - _format.y1));
         e.lo = -kEdgeCut - centre;
         e.hi = n + kEdgeCut - centre;
+        // the other axis: the segment moves along it by slope per pixel of the main axis
+        const double along = e.alongX ? u : v;
+        const double slope = (along != 0.) ? (e.alongX ? v : u) / along : 0.;
+        const int nOther = e.alongX ? (_format.y2 - _format.y1) : (_format.x2 - _format.x1);
+        const double centreOther = 0.5 + (e.alongX ? (y - _format.y1) : (x - _format.x1));
+        const double loOther = -kEdgeCut - centreOther;
+        const double hiOther = nOther + kEdgeCut - centreOther;
+        // (only the pixels of the format splat, so the pixel itself is within the cut on both axes)
+        if (slope != 0.) {
+            const double a = loOther / slope;
+            const double b = hiOther / slope;
+            e.lo = (std::max)( e.lo, (std::min)(a, b) );
+            e.hi = (std::min)( e.hi, (std::max)(a, b) );
+        }
         e.cut = (e.m0 < e.lo) || (e.hi < e.m1);
         if (!e.cut) {
             return e;
