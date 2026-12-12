@@ -1,0 +1,42 @@
+# shellcheck shell=bash
+# The renders of BlurCImg, sourced by rendertest.sh (see the format of its test
+# list there).
+tests+=(
+    # Source and Output are RGBA only (issue #474): the host converts RGB and Alpha inputs to RGBA,
+    # and Premult and Unpremult set Output to RGBA only in the general context. hostDemo, as Natron,
+    # gives an RGB input an alpha of 1 (Opaque: passed through) and puts an Alpha input in all four
+    # channels, so R, G and B are multiplied (Premult: alpha squared) or divided (Unpremult: 1) by it.
+    "CImgBlur|net.sf.cimg.CImgBlur|filter|float|nonconst+changed:Source||-i Source=checker:8 -i Mask=none size=5,5 expandRoD=0"
+    "CImgBlur expandRoD|net.sf.cimg.CImgBlur|filter|float|nonconst+changed:Source||-i Source=checker:8 -i Mask=none size=5,5"
+
+    # (with Black Outside, the RoD of the image scaled down grows by the filter's reach, where its edges fade:
+    # https://github.com/NatronGitHub/openfx-supportext/pull/387; it was 179,143,541,433)
+    "CImgBlur scale 0.5|net.sf.cimg.CImgBlur|filter|float|mean=0.497,0.497,0.497,0.497||-i Source=checker:8 -i Mask=none size=5,5 expandRoD=0 --scale 0.5"
+
+    # filter=2: Box (FIR). The default IIR filters have an infinite support, so
+    # their tiles differ slightly (up to 0.003) from the full render.
+    "CImgBlur tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=5,5 expandRoD=0 filter=2 --frames 0 --window 100,100,300,250"
+
+    # The default channels (alpha only, #503): the tile check compares the filtered alpha. An Alpha
+    # input gives an Alpha output (one-channel files), an RGB input an RGB output (no alpha file).
+    "CImgBlur alpha threshold|net.sf.cimg.CImgBlur|filter|float|notidentity+mean=0.25,0.5,0.75,0||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none alphaThreshold=0.6 filter=2"
+    "CImgBlur size 0|net.sf.cimg.CImgBlur|filter|float|identity+mean=0.25,0.5,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none alphaThreshold=0.6"
+
+    # Blur, Laplacian, Sharpen and Soften 5 (#312, #313): the default FIR Gaussian, w(i) = 2^(-(2i/size)^2) for
+    # |i| <= 1.5*size, normalized; on the impulse, blurred in y only (x size 0): the centre is w(0), 1/1.125 for
+    # size 1, 0.093968 for size 10. Below size 2/3 the FIR Gaussian does nothing (an identity); the IIR Gaussian
+    # of version 4 blurs from size 0.24. Sharpen and Soften 5 add Amount times the difference d = 1 - w(0),
+    # with its magnitude reduced by the Minimum and clamped to the Maximum; version 4 adds Amount times d.
+    "CImgBlur FIR impulse|net.sf.cimg.CImgBlur|filter|float|tol=1e-4+mean=0.093968,0.093968,0.093968,1||-i Source=file:impulse.pfm -i Mask=none uniform=0 size=0,10 --frames 0 --window 32,24,33,25"
+    "CImgBlur FIR small|net.sf.cimg.CImgBlur|filter|float|identity+mean=0.25,0.5,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none size=0.5,0.5"
+    "CImgBlur 4 small|net.sf.cimg.CImgBlur|filter|float|notidentity+mean=0.25,0.5,0.75,0.5||-m 4 -i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none size=0.5,0.5"
+    "CImgBlur FIR tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=5,5 expandRoD=0 --frames 0 --window 100,100,300,250"
+    "CImgBlur FIR tile derivatives|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=4,4 orderX=1 orderY=2 expandRoD=0 --frames 0 --window 100,100,300,250"
+    "CImgBlur Box Quality tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,40 filter=2 quality=5 expandRoD=0 --frames 0 --window 100,100,300,250"
+    "CImgBlur Triangle Quality tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,40 filter=3 quality=5 expandRoD=0 --frames 0 --window 100,100,300,250"
+    "CImgBlur Quadratic Quality tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,40 filter=4 quality=5 expandRoD=0 --frames 0 --window 100,100,300,250"
+    "CImgBlur Box Quality even tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=24,24 filter=2 quality=4 expandRoD=0 --frames 0 --window 100,100,300,250"
+    "CImgBlur Box Quality expandRoD tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,40 filter=2 quality=5 --frames 0 --window 0,0,200,150"
+    "CImgBlur Quadratic Quality Nearest tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,20 filter=4 quality=5 boundary=1 --frames 0 --window 0,0,200,150"
+    "CImgBlur Triangle Quality scale 0.5 tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,40 filter=3 quality=5 --scale 0.5 --frames 0 --window 0,0,150,120"
+)

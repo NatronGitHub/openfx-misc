@@ -246,7 +246,16 @@ only the jobs that its changes need.
   selected renders; `RENDERTEST_ONLY=<regex>` runs some of them, and `-j N` (or
   `RENDERTEST_JOBS=N`) runs N test cases at a time, with the same output and exit
   status as one at a time. Add a case for each fix, and a `-m <major>` case for
-  an obsolete major version.
+  an obsolete major version, to the file of its plug-in,
+  `.github/tools/rendertest.d/<Plugin>.sh`, a new file for a plug-in that has
+  none: a pull request edits only the files of its plug-ins. `<Plugin>` is the
+  last part of the plug-in's identifier, without a final `Plugin`, with a
+  `CImg` prefix moved to the end, and with a capital first letter
+  (`net.sf.openfx.MergePlugin`: `Merge.sh`, `net.sf.cimg.CImgBlur`:
+  `BlurCImg.sh`). A file unsets the variables it sets, and relies only on what
+  `rendertest.sh` defines (`shadertoy_bundle`, `RENDERTEST_MERGE_ALL`, and
+  the functions `_stage_inputs` and `_tile_renders`, the tiles of the
+  transform plug-ins).
   `RENDERTEST_KEEP=<dir>` (an empty or new directory) keeps each render's
   `--report` JSON (with its output CRC32s) and status under `<dir>`, and
   `RENDERTEST_KEEP_IMAGES=1` its output images too.

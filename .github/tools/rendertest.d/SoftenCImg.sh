@@ -1,0 +1,12 @@
+# shellcheck shell=bash
+# The renders of SoftenCImg, sourced by rendertest.sh (see the format of its test
+# list there).
+tests+=(
+    # the default FIR Gaussian does not blur below size 2/3 (an identity); the IIR Gaussian of version 4 does
+    "CImgSoften FIR impulse|net.sf.cimg.CImgSoften|filter|float|tol=1e-4+mean=0.94444,0.94444,0.94444,1||-i Source=file:impulse.pfm -i Mask=none uniform=0 size=0,1 --frames 0 --window 32,24,33,25"
+    "CImgSoften 4 box|net.sf.cimg.CImgSoften|filter|float|tol=1e-4+mean=0.66667,0.66667,0.66667,1||-m 4 -i Source=file:impulse.pfm -i Mask=none uniform=0 size=0,3 filter=2 --frames 0 --window 32,24,33,25"
+    "CImgSoften box above 1|net.sf.cimg.CImgSoften|filter|float|tol=1e-4+mean=2.5,2.5,2.5,1||-i Source=file:impulse3.pfm -i Mask=none uniform=0 size=0,3 filter=2 --frames 0 --window 32,24,33,25"
+    "CImgSoften 4 box above 1|net.sf.cimg.CImgSoften|filter|float|tol=1e-4+mean=2,2,2,1||-m 4 -i Source=file:impulse3.pfm -i Mask=none uniform=0 size=0,3 filter=2 --frames 0 --window 32,24,33,25"
+    "CImgSoften FIR small|net.sf.cimg.CImgSoften|filter|float|identity+mean=0.25,0.5,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none size=0.5,0.5"
+    "CImgSoften 4 small|net.sf.cimg.CImgSoften|filter|float|notidentity||-m 4 -i Source=file:impulse.pfm -i Mask=none size=0.5,0.5"
+)

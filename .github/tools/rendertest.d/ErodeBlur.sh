@@ -1,0 +1,34 @@
+# shellcheck shell=bash
+# The renders of ErodeBlur, sourced by rendertest.sh (see the format of its test
+# list there).
+tests+=(
+    # ErodeBlur 4 remaps and clamps the values (here only the alpha, the default) even when the blur
+    # does nothing (size 0.25: (0.5 - 0.125) / 0.875), and the Blur Alpha Threshold zeroes the alpha
+    # even when a box-type filter does not blur (issue #324); with the default (Quasi-Gaussian)
+    # filter and a tiny size, the render skips the threshold: an identity.
+    "ErodeBlur 4 small|eu.cimg.ErodeBlur|filter|float|notidentity+mean=0.5,0.5,0.5,0.4286||-m 4 -i Source=solid:0.5,0.5,0.5,0.5 -i Mask=none size=0.25"
+
+    # ErodeBlur 4 with equal thresholds (#497; a NaN pixel fails the render): size -0.25 with Blur 3 gives
+    # 0 and 0, so a transparent alpha stays 0; size 0.25 with Blur 3 gives 1 and 1, so an opaque alpha stays
+    # 1 (the triangle filter of width 0.5 does not reach the next pixel center, even at the image edge)
+    "ErodeBlur 4 equal thresholds dilate|eu.cimg.ErodeBlur|filter|float|mean=0.5,0.5,0.5,0||-m 4 -i Source=solid:0.5,0.5,0.5,0 -i Mask=none size=-0.25 blur=3"
+    "ErodeBlur 4 equal thresholds erode|eu.cimg.ErodeBlur|filter|float|mean=0.5,0.5,0.5,1||-m 4 -i Source=solid:0.5,0.5,0.5,1 -i Mask=none size=0.25 blur=3"
+    "ErodeBlur defaults|eu.cimg.ErodeBlur|filter|float|notidentity+mean=0.5,0.5,0.5,0.3726+tol=0.001||-i Source=solid:0.5,0.5,0.5,0.1 -i Mask=none"
+    "ErodeBlur size 3 blur 0.5|eu.cimg.ErodeBlur|filter|float|mean=0.5,0.5,0.5,0.5253+tol=0.001||-i Source=solid:0.5,0.5,0.5,0.8 -i Mask=none size=3,3 blur=0.5"
+    "ErodeBlur size 0.25|eu.cimg.ErodeBlur|filter|float|mean=0.5,0.5,0.5,0.4166+tol=0.001||-i Source=solid:0.5,0.5,0.5,0.6 -i Mask=none size=0.25,0.25"
+    "ErodeBlur size 0|eu.cimg.ErodeBlur|filter|float|identity+mean=0.5,0.5,0.5,0.6||-i Source=solid:0.5,0.5,0.5,0.6 -i Mask=none size=0,0"
+    "ErodeBlur tile|eu.cimg.ErodeBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=-2.5,-2.5 blur=0.3 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 100,100,300,250"
+    "ErodeBlur tile quality|eu.cimg.ErodeBlur|filter|float|nonconst+tile+mean=0.2478,0.2478,0.2478,0.2478+tol=0.001||-i Source=checker:64 -i Mask=none size=12,8 quality=10 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 101,99,301,251"
+    "ErodeBlur tile quality right edge|eu.cimg.ErodeBlur|filter|float|nonconst+tile+mean=0.2535,0.2535,0.2535,0.2535+tol=0.001||-i Source=checker:64 -i Mask=none size=12,8 quality=10 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 640,200,720,300"
+    "ErodeBlur tile quality bottom right corner|eu.cimg.ErodeBlur|filter|float|nonconst+tile+mean=0.0820,0.0820,0.0820,0.0820+tol=0.001||-i Source=checker:64 -i Mask=none size=12,8 quality=10 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 640,0,720,80"
+    "ErodeBlur tile quality scale 0.5|eu.cimg.ErodeBlur|filter|float|nonconst+tile+mean=0.6671,0.6671,0.6671,0.6671+tol=0.001||-i Source=checker:64 -i Mask=none size=-6,-6 quality=4 --scale 0.5 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 51,49,151,125"
+    "ErodeBlur tile signs differ|eu.cimg.ErodeBlur|filter|float|nonconst+tile||-i Source=checker:16 -i Mask=none size=3,-2 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 100,100,300,250"
+    "ErodeBlur size 4,0 keeps the y edges|eu.cimg.ErodeBlur|filter|float|mean=0.5,0.5,0.5,0.5+tol=1e-6||-i Source=checker:64 -i Mask=none size=4,0 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 20,56,44,72"
+    "ErodeBlur size 4,0 erodes the x edges|eu.cimg.ErodeBlur|filter|float|mean=0.2676,0.2676,0.2676,0.2676+tol=0.001||-i Source=checker:64 -i Mask=none size=4,0 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 56,20,72,44"
+    "ErodeBlur tile scale 0.5|eu.cimg.ErodeBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=1.5,1.5 --scale 0.5 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 50,50,150,125"
+    "ErodeBlur tile alpha|eu.cimg.ErodeBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=-2.5,-2.5 blur=0.3 --frames 0 --window 100,100,300,250"
+    "ErodeBlur tile quality alpha|eu.cimg.ErodeBlur|filter|float|nonconst+tile||-i Source=checker:64 -i Mask=none size=12,8 quality=10 --frames 0 --window 101,99,301,251"
+    "ErodeBlur tile quality scale 0.5 alpha|eu.cimg.ErodeBlur|filter|float|nonconst+tile||-i Source=checker:64 -i Mask=none size=-6,-6 quality=4 --scale 0.5 --frames 0 --window 51,49,151,125"
+    "ErodeBlur tile Alpha input|eu.cimg.ErodeBlur|filter|float|comps=Alpha+nonconst+tile||-i Source=checker:8#alpha -i Mask=none size=-2.5,-2.5 blur=0.3 --frames 0 --window 100,100,300,250"
+    "ErodeBlur tile RGB input|eu.cimg.ErodeBlur|filter|float|comps=RGB+nonconst+tile||-i Source=checker:8#rgb -i Mask=none size=-2.5,-2.5 blur=0.3 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 100,100,300,250"
+)

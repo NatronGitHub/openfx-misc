@@ -1,0 +1,52 @@
+# shellcheck shell=bash
+# The renders of TransformMasked, sourced by rendertest.sh (see the format of its test
+# list there).
+tests+=(
+    # Hosts without normalised defaults (OFX 1.1 hosts such as VEGAS, and DaVinci Resolve; hostDemo
+    # --no-normalised-defaults): the default center (0.5, 0.5) is moved to the middle of the 768x576
+    # (canonical) project, not left at the bottom left corner, and Center Changed stays off (issue #66,
+    # SupportExt ofxsTransformDenormaliseDefaults). hostDemo sends no instanceChanged from
+    # createInstance, so the Center Changed restore is not exercised here. A host with normalised
+    # defaults gives the same center. A center set by the user stays (hostDemo sets it after
+    # createInstance, as a user edit, so Center Changed is on).
+    "TransformMasked center, no normalised defaults|net.sf.openfx.TransformMaskedPlugin|general|float|value:center=384,288+value:transformCenterChanged=0||-i Source=checker:32 -i Mask=none --frames 0 --no-normalised-defaults"
+
+    # Downscale Filtering is Exact (1) by default in the current versions of Transform, TransformMasked,
+    # CornerPin, CornerPinMasked, Card3D and Reformat, and Supersampling (0) in DirBlur and in the obsolete
+    # Transform, TransformMasked, CornerPin, CornerPinMasked and Card3D 1 and Reformat 2 and 1, which render
+    # as Natron 2.5.0 did (#270, #493); Transform 1 at Scale 0.4 aliases as "Transform no prefilter scale 0.4
+    # checker"
+    "TransformMasked default prefilter|net.sf.openfx.TransformMaskedPlugin|general|float|value:downscaleFiltering=1||-i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
+    "TransformMasked 1 default no prefilter|net.sf.openfx.TransformMaskedPlugin|general|float|value:downscaleFiltering=0||-m 1 -i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
+
+    # (with Black Outside, the RoD of the image scaled down grows by the filter's reach, where its edges fade:
+    # https://github.com/NatronGitHub/openfx-supportext/pull/387; it was 179,143,541,433)
+    "TransformMasked extend edges scale 0.5|net.sf.openfx.TransformMaskedPlugin|general|float|value:extendEdges=1+bounds=0,0,720,576+tol=1e-6+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none scale=0.5,0.5 black_outside=0 extendEdges=1 --frames 0"
+
+    # SupportExt#185: with Mix < 1 and no mask, the RoD of TransformMasked and CornerPinMasked was the
+    # transformed one, without the source, which the output blends with, and the RoI did not fetch
+    # the source under the output. Translated by 200 (187.5 pixels at the PAR 768/720), the output is
+    # now the whole project: 0.5 (half the source) on the left 187.5 pixels, 1 elsewhere, a mean of
+    # 0.870 (it was 0.824 and 0.857: no left part, and only half the source on part of the right)
+    "TransformMasked mix 0.5|net.sf.openfx.TransformMaskedPlugin|general|*|mean=0.870,0.870,0.870,0.870+tol=0.005||-i Source=solid:1,1,1,1 -i Mask=none translate=200,0 mix=0.5"
+
+    # #573: TransformMasked 2 weights the transformed image by mask x Mix clamped to [0, 1], at every Mix; version 1
+    # by mask x Mix, Mix clamped to [0, 1]. Translated by 200, the transformed image covers 0.740 of the project (0
+    # elsewhere) over the source 1: a weight w gives a mean of 1 - 0.260 w (mask 2: w = 1 in version 2, 2 in version
+    # 1; mask -1: 0 and -1; mask 0.5 at Mix 1.5: 0.75 and 0.5)
+    "TransformMasked mask 2|net.sf.openfx.TransformMaskedPlugin|general|float|mean=0.740,0.740,0.740,0.740+tol=0.005||-i Source=solid:1,1,1,1 -i Mask=solid:2,2,2,2 translate=200,0 --frames 0"
+    "TransformMasked 1 mask 2|net.sf.openfx.TransformMaskedPlugin|general|float|mean=0.479,0.479,0.479,0.479+tol=0.005||-m 1 -i Source=solid:1,1,1,1 -i Mask=solid:2,2,2,2 translate=200,0 --frames 0"
+    "TransformMasked mask -1|net.sf.openfx.TransformMaskedPlugin|general|float|mean=1,1,1,1+tol=0.005||-i Source=solid:1,1,1,1 -i Mask=solid:-1,-1,-1,-1 translate=200,0 --frames 0"
+    "TransformMasked 1 mask -1|net.sf.openfx.TransformMaskedPlugin|general|float|mean=1.260,1.260,1.260,1.260+tol=0.005||-m 1 -i Source=solid:1,1,1,1 -i Mask=solid:-1,-1,-1,-1 translate=200,0 --frames 0"
+    "TransformMasked mask 0.5 mix 1.5|net.sf.openfx.TransformMaskedPlugin|general|float|mean=0.805,0.805,0.805,0.805+tol=0.005||-i Source=solid:1,1,1,1 -i Mask=solid:0.5,0.5,0.5,0.5 translate=200,0 mix=1.5 --frames 0"
+    "TransformMasked 1 mask 0.5 mix 1.5|net.sf.openfx.TransformMaskedPlugin|general|float|mean=0.870,0.870,0.870,0.870+tol=0.005||-m 1 -i Source=solid:1,1,1,1 -i Mask=solid:0.5,0.5,0.5,0.5 translate=200,0 mix=1.5 --frames 0"
+    "TransformMasked shutter 1e30|net.sf.openfx.TransformMaskedPlugin|general|float|nonconst||-i Source=ramp -i Mask=none motionBlur=1 shutter=1e30"
+
+    # Fringe through the shared blenders and transforms: Dissolve (the whole dissolve at mask 0.5, 0.25 without
+    # Fringe) and TransformMasked (the whole transform: 0.74 of the project is covered, see "mix 0.5" above)
+    "TransformMasked fringe mask 0.5|net.sf.openfx.TransformMaskedPlugin|general|*|mean=0.740,0.740,0.740,0.740+tol=0.005||-i Source=solid:1,1,1,1 -i Mask=solid:0.5,0.5,0.5,0.5 translate=200,0 maskFringe=1 --frames 0"
+    "TransformMasked channels RGB|net.sf.openfx.TransformMaskedPlugin|general|*|mean=0.740,0.740,0.740,1+tol=0.005||-i Source=solid:1,1,1,1 -i Mask=none translate=200,0 NatronOfxParamProcessA=0 --frames 0"
+)
+# The tile renders of TransformMasked (see _tile_renders in rendertest.sh).
+_tile_renders "Transform" TransformMaskedPlugin "scale=0.3,0.3 rotate=15" \
+    "left_edge=214,280,239,330 top_left_corner=224,375,254,412" masked

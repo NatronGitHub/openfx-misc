@@ -1,0 +1,66 @@
+# shellcheck shell=bash
+# The renders of LensDistortion, sourced by rendertest.sh (see the format of its test
+# list there).
+tests+=(
+    # LensDistortion 3DE Anamorphic 4 with zero coefficients: Squeeze 1 (the default) is an
+    # identity, another squeeze is not (issue #326; it tested Squeeze 0)
+    "LensDistortion 3DE Anamorphic 4 default|net.sf.openfx.LensDistortion|general|*|identity+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 model=6"
+    "LensDistortion 3DE Anamorphic 4 squeeze 2|net.sf.openfx.LensDistortion|general|float|notidentity||-i Source=checker:16 model=6 tde4_Squeeze_X=2 direction=0"
+
+    # Squeeze-X 0 maps the image to its center column: the RoI (Distort) and the RoD (Undistort)
+    # are zero-wide before their margin, which aborted debug builds (issue #336). Distort: each
+    # output pixel samples the center column of the source, so the output is the solid colour
+    "LensDistortion 3DE Anamorphic 4 squeeze 0|net.sf.openfx.LensDistortion|general|*|notidentity+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 model=6 tde4_Squeeze_X=0 direction=0"
+    "LensDistortion 3DE Anamorphic 4 squeeze 0 undistort|net.sf.openfx.LensDistortion|general|float|notidentity||-i Source=checker:16 model=6 tde4_Squeeze_X=0 direction=1"
+
+    # Issue #554: in the general context, an RGB Source with a connected mask gives an RGB Output, with the
+    # expected values. These plug-ins set the Output to the components of their inputs, so that a host
+    # whose default differs from Support's (counting the mask or not) no longer makes them fail to render.
+    # hostDemo's default and Support's agree (both leave the masks out), so these cases check the result,
+    # not the plug-ins' own Output request: they pass with or without it.
+    "LensDistortion RGB with mask|net.sf.openfx.LensDistortion|general|*|comps=RGB+mean=0.25,0.5,0.75||--components rgba,rgb,alpha -i Source=solid:0.25,0.5,0.75,1#rgb -i Mask=solid:1,1,1,1 --frames 0"
+
+    # LensDistortion 5 (#302): Direction defaults to Undistort (version 4, obsolete: Distort). The
+    # STMap output of the Nuke model with K1 0.05 and the center at 0.5,0, in the window x 100-200, y
+    # 250-330: mean u 0.1692 (Undistort) or 0.2401 (Distort).
+    "LensDistortion default undistort|net.sf.openfx.LensDistortion|general|float|mean=0.1692,0.5037,1,1||-i Source=checker:16 k1=0.05 center=0.5,0 outputMode=STMap --frames 0 --window 100,250,200,330"
+
+    # LensDistortion 5: with the Lens Spherical (the default), Squeeze, Twist, Scale and Asymmetric have no effect,
+    # as in the tests/nuke reference (the cases below set Anamorphic, lens=1)
+    "LensDistortion spherical lens ignores squeeze|net.sf.openfx.LensDistortion|general|float|mean=0.1692,0.5037,1,1||-i Source=checker:16 k1=0.05 center=0.5,0 anamorphicSqueeze=2 anamorphicTwist=30 anamorphicScale=1.5,1 asymmetricDistortion=0.1,0.05 outputMode=STMap --frames 0 --window 100,250,200,330"
+    "LensDistortion spherical lens k 0 identity|net.sf.openfx.LensDistortion|general|float|identity+mean=0.5,0.5,0.5,0.5||-i Source=checker:16 anamorphicSqueeze=2 anamorphicTwist=30 anamorphicScale=1.5,1 asymmetricDistortion=0.1,0.05 --frames 0"
+    "LensDistortion 4 default distort|net.sf.openfx.LensDistortion|general|float|mean=0.2401,0.5033,1,1||-m 4 -i Source=checker:16 k1=0.05 center=0.5,0 outputMode=STMap --frames 0 --window 100,250,200,330"
+    "LensDistortion twist scale|net.sf.openfx.LensDistortion|general|float|mean=0.0116,0.3521,1,1||-i Source=checker:16 center=0.5,0 anamorphicTwist=30 anamorphicScale=1.5,1 direction=0 outputMode=STMap --frames 0 --window 100,250,200,330 lens=1"
+    "LensDistortion undistort twist 45 scale 2,0.5|net.sf.openfx.LensDistortion|general|float|mean=-0.0598,1.1396,1,1||-i Source=checker:16 k1=0.05 center=0.5,0 anamorphicTwist=45 anamorphicScale=2,0.5 outputMode=STMap --frames 0 --window 100,250,200,330 lens=1"
+    "LensDistortion undistort twist 20 scale 1.2,0.9|net.sf.openfx.LensDistortion|general|float|mean=0.2538,0.57,1,1||-i Source=checker:16 k1=0.05 center=0.5,0 anamorphicTwist=20 anamorphicScale=1.2,0.9 outputMode=STMap --frames 0 --window 100,250,200,330 lens=1"
+    "LensDistortion minify distort|net.sf.openfx.LensDistortion|general|float|range=0.45,0.55+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 anamorphicScale=3,3 direction=0 --frames 0 --window 300,250,400,330 lens=1"
+    "LensDistortion minify undistort|net.sf.openfx.LensDistortion|general|float|range=0.45,0.55+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 anamorphicScale=0.333333,0.333333 --frames 0 --window 300,250,400,330 lens=1"
+    "LensDistortion 4 minify distort|net.sf.openfx.LensDistortion|general|float|max=1,1,1,1||-m 4 -i Source=checker:1 k1=-0.3 direction=0 --frames 0 --window 300,250,400,330"
+    "LensDistortion minify scale 0.5|net.sf.openfx.LensDistortion|general|float|range=0.45,0.55+mean=0.5,0.5,0.5,0.5||-i Source=checker:2 anamorphicScale=3,3 direction=0 --scale 0.5 --frames 0 --window 150,125,200,165 lens=1"
+    "LensDistortion minify box|net.sf.openfx.LensDistortion|general|float|range=0.44,0.56+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 anamorphicScale=3,3 direction=0 filter=Box --frames 0 --window 300,250,400,330 lens=1"
+    "LensDistortion minify tile|net.sf.openfx.LensDistortion|general|float|nonconst+tile||-i Source=checker:3 k1=0.1 anamorphicScale=3,2.5 direction=0 --frames 0 --window 300,250,400,330 lens=1"
+    "LensDistortion minify keys tile|net.sf.openfx.LensDistortion|general|float|nonconst+tile||-i Source=checker:3 k1=-0.2 anamorphicTwist=30 anamorphicScale=2.5,3 direction=0 filter=Keys --frames 0 --window 250,200,420,330 lens=1"
+    "LensDistortion minify undistort tile|net.sf.openfx.LensDistortion|general|float|nonconst+tile||-i Source=checker:3 k1=0.05 anamorphicScale=0.35,0.4 filter=Keys --frames 0 --window 280,220,420,330 lens=1"
+    "LensDistortion PFBarrel squeeze 0|net.sf.openfx.LensDistortion|general|float|mean=0.5,0.5,1,1||-i Source=checker:16 model=1 pfSqueeze=0 outputMode=STMap direction=0"
+    "LensDistortion 3DE filmback 0|net.sf.openfx.LensDistortion|general|float|mean=0.5,0.5,1,1||-i Source=checker:16 model=2 tde4_filmback_width_cm=0 outputMode=STMap direction=0"
+    "LensDistortion 3DE b=-2|net.sf.openfx.LensDistortion|general|float|mean=0.5,0.5,1,1||-i Source=checker:16 model=5 tde4_B_Cylindric_Bending=-2 outputMode=STMap direction=0"
+
+    # LensDistortion with the Format extent (640x480, PAR 1) on a host without multiple clip PARs (#435):
+    # the output keeps the PAR of Source (768/720), and the format its canonical size, 600x480 pixels.
+    # The STMap output of the identity model at x = 300 is U = 300.5 / 600 (300.5 / 640 = 0.4695 when the
+    # model used the 640 pixels of the format)
+    # with a Format PAR of 2: 1280 canonical, 1200 pixels, U = 300.5 / 1200 (it was 300.5 / 640)
+    "LensDistortion format PAR 2, single clip PAR|net.sf.openfx.LensDistortion|general|float|tol=1e-4+mean=0.25042,0.41771,1,1||-i Source=checker:16 extent=0 NatronParamFormatPar=2 outputMode=STMap --frames 0 --window 300,200,301,201"
+    "LensDistortion format, single clip PAR|net.sf.openfx.LensDistortion|general|float|multipar=false+tol=1e-4+mean=0.50083,0.41771,1,1||-i Source=checker:16 extent=0 outputMode=STMap --frames 0 --window 300,200,301,201"
+
+    # #539: hostDemo --transform-edges=N folds the edge handling of an upstream transform into the Source
+    # clip (1 Black Outside, 2 Extend Edges, 0 none). GodRays, STMap, IDistort and LensDistortion follow it,
+    # over their own Black Outside: 1 renders as Black Outside on, 2 as off, 0 keeps their setting. Full
+    # frames, where the edges show. On such a host, LensDistortion's RoD always has the 1-pixel margin of
+    # Black Outside (the fold is only known from the fetched image, after the RoD), which the folded value
+    # fills: with 2, the edge pixels repeat there (0.4343, where Black Outside off on another host gives 0.4365).
+    # GodRays 2 renders tiles: these means are over the project.
+    "LensDistortion folded Black Outside, own Black Outside off|net.sf.openfx.LensDistortion|general|float|tol=0.001+mean=0.40792,0.40792,0.40792,0.40792||-i Source=checker:32 -i Mask=none k1=0.5 black_outside=0 --transform-edges=1 --frames 0"
+    "LensDistortion folded Extend Edges, own Black Outside on|net.sf.openfx.LensDistortion|general|float|tol=0.001+mean=0.43432,0.43432,0.43432,0.43432||-i Source=checker:32 -i Mask=none k1=0.5 black_outside=1 --transform-edges=2 --frames 0"
+    "LensDistortion folded none, own Black Outside on|net.sf.openfx.LensDistortion|general|float|tol=0.001+mean=0.40792,0.40792,0.40792,0.40792||-i Source=checker:32 -i Mask=none k1=0.5 black_outside=1 --transform-edges=0 --frames 0"
+)
