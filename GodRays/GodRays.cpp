@@ -145,21 +145,15 @@ constexpr unsigned int kPluginVersionBlackOutside = 2;
 #define kParamGammaHintV1 "Gamma space in which the colors are interpolated. Higher values yield brighter intermediate images."
 #define kParamGammaHint "The colors decrease geometrically from From Color to To Color, each at least 0.001^(1/Gamma): higher values keep the far end of the rays brighter where To Color is darker. With 0 or less, the floor is 0."
 
-#define USE_STEPS
 
-#ifdef USE_STEPS
 #define kParamSteps "steps"
 #define kParamStepsLabel "Steps"
 #define kParamStepsHint "The number of intermediate images is 2^steps, i.e. 32 for steps=5."
-#endif
 
 #define kParamMax "max"
 #define kParamMaxLabel "Max"
 #define kParamMaxHint "Output the brightest value at each pixel rather than the average."
 
-#ifndef USE_STEPS
-#define kTransform3x3MotionBlurCount 1000 // number of transforms used in the motion
-#endif
 
 #ifdef OFX_EXTENSIONS_NATRON
 #define OFX_COMPONENTS_OK(c) ((c)== ePixelComponentAlpha || (c) == ePixelComponentXY || (c) == ePixelComponentRGB || (c) == ePixelComponentRGBA)
@@ -209,6 +203,53 @@ godRaysColor(double fromColor,
     return col;
 }
 
+// The color of the transform i of the n transforms of GodRays 1, for one component (GodRays 2 uses godRaysColor): the
+// colors decrease geometrically from From Color to To Color (each at least 0.001), the transform 0 having To Color's
+// end, reinterpreted in the space of the colors raised to the power Gamma (a power mean), as in 2.5.0: exponential
+// for Gamma 1, less than exponential for Gamma > 1. The power mean is computed in double precision: for
+// |Gamma| >= kGammaMin, its rounding error is at most DBL_EPSILON / kGammaMin, about 2e-8 in relative value.
+inline double
+godRaysColorV1(double fromColor,
+               double toColor,
+               double g,
+               size_t n,
+               int i)
+{
+    const double kGammaMin = 1e-8;
+    double col1 = (std::max)(0.001, fromColor);
+    double col2 = (std::max)(0.001, toColor);
+    double col = col1 * std::pow(col2 / col1, (n - 1 - i) / (double)n);
+    if ( (g == 1.) || (col1 == col2) ) {
+        return col;
+    }
+    if (std::abs(g) < kGammaMin) {
+        // the limit for g -> 0 of the power mean below is the geometric mean. pow(..., 1. / g) would give infinity
+        // or 0 for a tiny g, since the mean of pow(col1, g) and pow(col2, g) is 1 up to rounding.
+        double alpha = (col - col2) / (col1 - col2);
+
+        return std::pow(col1, alpha) * std::pow(col2, 1 - alpha);
+    }
+    // reinterpret the color decrease in the gamma space
+    double alpha = (col - col2) / (col1 - col2);
+    double v = std::pow(std::pow(col1, g) * alpha +
+                        std::pow(col2, g) * (1 - alpha), 1. / g);
+    if ( !(v > 0.) || !(std::isfinite)(v) ) {
+        // a power overflowed or underflowed (a large or small color, a large |gamma|): compute the
+        // same power mean relative to the larger color (the smaller one for a negative gamma), so
+        // that the powers are at most 1. Both colors are at least 0.001, so a correct v is positive
+        // and finite, and those values are kept, bit-identical to 2.5.0's. A power mean lies
+        // between the two colors.
+        double lo = (std::min)(col1, col2);
+        double hi = (std::max)(col1, col2);
+        double m = (g > 0.) ? hi : lo;
+        v = m * std::pow(std::pow(col1 / m, g) * alpha +
+                         std::pow(col2 / m, g) * (1 - alpha), 1. / g);
+        v = (std::min)(hi, (std::max)(lo, v));
+    }
+
+    return v;
+}
+
 class GodRaysProcessorBase
     : public Transform3x3ProcessorBase
 {
@@ -216,9 +257,7 @@ protected:
     double _fromColor[4];
     double _toColor[4];
     double _gamma[4];
-#ifdef USE_STEPS
     int _steps;
-#endif
     bool _max;
 
 public:
@@ -227,9 +266,7 @@ public:
                          FilterEnum filter,
                          bool clamp)
         : Transform3x3ProcessorBase(instance, filter, clamp)
-#ifdef USE_STEPS
         , _steps(5)
-#endif
         , _max(false)
     {
         for (int c = 0; c < 4; ++c) {
@@ -246,9 +283,7 @@ public:
                            double fromColor[4],
                            double toColor[4],
                            double gamma[4],
-#ifdef USE_STEPS
                            int steps,
-#endif
                            bool max)
     {
         Transform3x3ProcessorBase::setValues(invtransform, 0, invtransformsize, blackOutside, motionblur, mix);
@@ -258,9 +293,7 @@ public:
             _toColor[c] = toColor[c];
             _gamma[c] = (gamma[c] > 0.) ? gamma[c] : 1.;
         }
-#ifdef USE_STEPS
         _steps = steps;
-#endif
         _max = max;
     }
 };
@@ -287,94 +320,80 @@ private:
                            double fromColor[4],
                            double toColor[4],
                            double gamma[4],
-#ifdef USE_STEPS
                            int steps,
-#endif
                            bool max) OVERRIDE FINAL
     {
         GodRaysProcessorBase::setValues(invtransform, invtransformsize, blackOutside, motionblur, mix, fromColor, toColor, gamma,
-#ifdef USE_STEPS
                                         steps,
-#endif
                                         max);
 
         _color.resize(invtransformsize);
-#ifdef GODRAYS_LINEAR_INTERPOLATION
-        // Linear interpolation is usually not whant the user wants, because in real life crepuscular rays have an exponential decrease in intensity.
-        int range = (std::max)(1, (int)invtransformsize); // works even if invtransformsize = 1
-        // Same as Nuke: toColor is never completely reached.
-        for (int i = 0; i < (int)invtransformsize; ++i) {
-            double alpha = (i + 1) / (double)range; // alpha is never 0
-            for (int c = 0; c < nComponents; ++c) {
-                int ci = (nComponents == 1) ? 3 : c;
-                double g = gamma[ci];
-                if (g != 1.) {
-                    _color[i][c] = std::pow(std::pow((std::max)(0., fromColor[ci]), g) * alpha +
-                                            std::pow((std::max)(0., toColor[ci]),  g) * (1 - alpha), 1. / g);
-                } else {
-                    _color[i][c] = fromColor[ci] * alpha + toColor[ci] * (1. - alpha);
-                }
-            }
-        }
-#else
-        // version 1 (GodRays 2 renders with renderRecursive and godRaysColor): the colors decrease geometrically
-        // from From Color to To Color, reinterpreted in the gamma space, as in 2.5.0.
-        // The "gamma"-interpolation is done in double precision: for |gamma| >= kGammaMin, its rounding
-        // error is at most DBL_EPSILON / kGammaMin, about 2e-8 in relative value
-        const double kGammaMin = 1e-8;
-        // exponential decrease for gamma = 1, less than exponential for gamma > 1
         for (int c = 0; c < nComponents; ++c) {
-            int ci = (nComponents == 1) ? 3 : c;
-            double g = gamma[ci];
-            double col1 = (std::max)(0.001, fromColor[ci]);
-            double col2 = (std::max)(0.001, toColor[ci]);
+            const int ci = (nComponents == 1) ? 3 : c; // an Alpha image takes the alpha color
             for (int i = invtransformsize - 1; i >= 0; --i) {
-                double col = col1 * std::pow(col2 / col1, (invtransformsize - 1 - i) / (double)invtransformsize);
-                if ( (g == 1.) || (col1 == col2) ) {
-                    _color[i][c] = col;
-                } else if (std::abs(g) < kGammaMin) {
-                    // the limit for g -> 0 of the "gamma"-interpolation below (a power mean) is the geometric
-                    // mean. pow(..., 1. / g) would give infinity or 0 for a tiny g, since the mean of
-                    // pow(col1, g) and pow(col2, g) is 1 up to rounding.
-                    double alpha = (col - col2) / (col1 - col2);
-                    _color[i][c] = std::pow(col1, alpha) * std::pow(col2, 1 - alpha);
-                } else {
-                    // "gamma"-interpolation
-                    // reinterpret the color descrease in a different gamma space
-                    double alpha = (col - col2) / (col1 - col2);
-                    double v = std::pow(std::pow(col1, g) * alpha +
-                                        std::pow(col2, g) * (1 - alpha), 1. / g);
-                    if ( !(v > 0.) || !(std::isfinite)(v) ) {
-                        // a power overflowed or underflowed (a large or small color, a large |gamma|): compute the
-                        // same power mean relative to the larger color (the smaller one for a negative gamma), so
-                        // that the powers are at most 1. Both colors are at least 0.001, so a correct v is positive
-                        // and finite, and those values are kept, bit-identical to 2.5.0's. A power mean lies
-                        // between the two colors.
-                        double lo = (std::min)(col1, col2);
-                        double hi = (std::max)(col1, col2);
-                        double m = (g > 0.) ? hi : lo;
-                        v = m * std::pow(std::pow(col1 / m, g) * alpha +
-                                         std::pow(col2 / m, g) * (1 - alpha), 1. / g);
-                        v = (std::min)(hi, (std::max)(lo, v));
-                    }
-                    _color[i][c] = v;
-                }
+                _color[i][c] = godRaysColorV1(fromColor[ci], toColor[ci], gamma[ci], invtransformsize, i);
             }
         }
-#endif
     }
 
     void multiThreadProcessImages(const OfxRectI& procWindow, const OfxPointD& rs) OVERRIDE FINAL
     {
         assert(_invtransform);
-        if (_motionblur == 0.) { // no motion blur
+        if (_motionblur == 0.) { // a single transform (no step)
             return multiThreadProcessImagesNoBlur(procWindow, rs);
-        } else { // motion blur
-            return multiThreadProcessImagesMotionBlur(procWindow, rs);
+        } else { // the 2^Steps transforms
+            return multiThreadProcessImagesSteps(procWindow, rs);
         }
     } // multiThreadProcessImages
 
 private:
+    // The source at the center of the pixel (x, y) through the inverse transform H (pixels), filtered over its
+    // footprint (the Jacobian of H at that point); black where H sends it to infinity or behind the camera
+    void sampleSource(const Matrix3x3& H,
+                      int x,
+                      int y,
+                      float tmpPix[nComponents]) const
+    {
+        // the coordinates of the center of the pixel in canonical coordinates
+        // see http://openfx.sourceforge.net/Documentation/1.3/ofxProgrammingReference.html#CanonicalCoordinates
+        Point3D canonicalCoords;
+        canonicalCoords.z = 1;
+        canonicalCoords.y = (double)y + 0.5;
+        canonicalCoords.x = (double)x + 0.5;
+        Point3D transformed = H * canonicalCoords;
+        if ( !_srcImg || (transformed.z <= 0.) ) {
+            // the back-transformed point is at infinity (==0) or behind the camera (<0)
+            for (int c = 0; c < nComponents; ++c) {
+                tmpPix[c] = 0;
+            }
+        } else {
+            double fx = transformed.z != 0 ? transformed.x / transformed.z : transformed.x;
+            double fy = transformed.z != 0 ? transformed.y / transformed.z : transformed.y;
+            if (filter == eFilterImpulse) {
+                ofxsFilterInterpolate2D<PIX, nComponents, filter, clamp>(fx, fy, _srcImg, _blackOutside, tmpPix);
+            } else {
+                double Jxx = (H(0,0) * transformed.z - transformed.x * H(2,0)) / (transformed.z * transformed.z);
+                double Jxy = (H(0,1) * transformed.z - transformed.x * H(2,1)) / (transformed.z * transformed.z);
+                double Jyx = (H(1,0) * transformed.z - transformed.y * H(2,0)) / (transformed.z * transformed.z);
+                double Jyy = (H(1,1) * transformed.z - transformed.y * H(2,1)) / (transformed.z * transformed.z);
+                ofxsFilterInterpolate2DSuper<PIX, nComponents, filter, clamp>(fx, fy, Jxx, Jxy, Jyx, Jyy, _srcImg, _blackOutside, tmpPix);
+            }
+        }
+    }
+
+    // The output pixel at (x, y): tmpPix masked and mixed with the source, the unprocessed channels being the source's
+    void writePixel(float tmpPix[nComponents],
+                    int x,
+                    int y,
+                    PIX* dstPix) const
+    {
+        ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _domask, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+        if ( !ofxsProcessChannelsAll(_process, nComponents) ) {
+            ofxsCopyBackUnprocessedChannels<PIX, nComponents>(_srcImg ? static_cast<const PIX*>( _srcImg->getPixelAddress(x, y) ) : nullptr, dstPix, _process);
+        }
+    }
+
+    // A single transform: the source through it, without a color
     void multiThreadProcessImagesNoBlur(const OfxRectI &procWindow, const OfxPointD& rs)
     {
         unused(rs);
@@ -385,246 +404,51 @@ private:
             if ( _effect.abort() ) {
                 break;
             }
-
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
-
-            // the coordinates of the center of the pixel in canonical coordinates
-            // see http://openfx.sourceforge.net/Documentation/1.3/ofxProgrammingReference.html#CanonicalCoordinates
-            Point3D canonicalCoords;
-            canonicalCoords.z = 1;
-            canonicalCoords.y = (double)y + 0.5;
-
             for (int x = procWindow.x1; x < procWindow.x2; ++x, dstPix += nComponents) {
-                // NON-GENERIC TRANSFORM
-
-                // the coordinates of the center of the pixel in canonical coordinates
-                // see http://openfx.sourceforge.net/Documentation/1.3/ofxProgrammingReference.html#CanonicalCoordinates
-                canonicalCoords.x = (double)x + 0.5;
-                Point3D transformed = H * canonicalCoords;
-                if ( !_srcImg || (transformed.z <= 0.) ) {
-                    // the back-transformed point is at infinity (==0) or behind the camera (<0)
-                    for (int c = 0; c < nComponents; ++c) {
-                        tmpPix[c] = 0;
-                    }
-                } else {
-                    double fx = transformed.z != 0 ? transformed.x / transformed.z : transformed.x;
-                    double fy = transformed.z != 0 ? transformed.y / transformed.z : transformed.y;
-                    if (filter == eFilterImpulse) {
-                        ofxsFilterInterpolate2D<PIX, nComponents, filter, clamp>(fx, fy, _srcImg, _blackOutside, tmpPix);
-                    } else {
-                        double Jxx = (H(0,0) * transformed.z - transformed.x * H(2,0)) / (transformed.z * transformed.z);
-                        double Jxy = (H(0,1) * transformed.z - transformed.x * H(2,1)) / (transformed.z * transformed.z);
-                        double Jyx = (H(1,0) * transformed.z - transformed.y * H(2,0)) / (transformed.z * transformed.z);
-                        double Jyy = (H(1,1) * transformed.z - transformed.y * H(2,1)) / (transformed.z * transformed.z);
-                        ofxsFilterInterpolate2DSuper<PIX, nComponents, filter, clamp>(fx, fy, Jxx, Jxy, Jyx, Jyy, _srcImg, _blackOutside, tmpPix);
-                    }
-                }
-
-                ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _domask, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
-                if ( !ofxsProcessChannelsAll(_process, nComponents) ) {
-                    // the channels that are not processed are the source's
-                    ofxsCopyBackUnprocessedChannels<PIX, nComponents>(_srcImg ? static_cast<const PIX*>( _srcImg->getPixelAddress(x, y) ) : nullptr, dstPix, _process);
-                }
+                sampleSource(H, x, y, tmpPix);
+                writePixel(tmpPix, x, y, dstPix);
             }
         }
     }
 
-    void multiThreadProcessImagesMotionBlur(const OfxRectI &procWindow, const OfxPointD& rs)
+    // The 2^Steps transforms: the mean (with Max, the maximum) of the source through each transform t times its color
+    void multiThreadProcessImagesSteps(const OfxRectI &procWindow, const OfxPointD& rs)
     {
         unused(rs);
         float tmpPix[nComponents];
+        const int n = (int)_invtransformsize;
 
-#ifndef USE_STEPS
-        const double maxErr2 = kTransform3x3ProcessorMotionBlurMaxError * kTransform3x3ProcessorMotionBlurMaxError; // maximum expected squared error
-        const int maxIt = kTransform3x3ProcessorMotionBlurMaxIterations; // maximum number of iterations
-        // Monte Carlo integration, starting with at least 13 regularly spaced samples, and then low discrepancy
-        // samples from the van der Corput sequence.
-#endif
         for (int y = procWindow.y1; y < procWindow.y2; ++y) {
             if ( _effect.abort() ) {
                 break;
             }
-
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
-
-            // the coordinates of the center of the pixel in canonical coordinates
-            // see http://openfx.sourceforge.net/Documentation/1.3/ofxProgrammingReference.html#CanonicalCoordinates
-            Point3D canonicalCoords;
-            canonicalCoords.z = 1;
-            canonicalCoords.y = (double)y + 0.5;
-
             for (int x = procWindow.x1; x < procWindow.x2; ++x, dstPix += nComponents) {
                 float max[nComponents];
                 double accPix[nComponents];
-                double mean[nComponents];
-#ifndef USE_STEPS
-                double accPix2[nComponents];
-                double var[nComponents];
-#endif
                 for (int c = 0; c < nComponents; ++c) {
                     max[c] = -FLT_MAX; // the brightest sample, also when every sample is negative (filter overshoot)
                     accPix[c] = 0;
-                    mean[c] = 0.;
-#ifndef USE_STEPS
-                    accPix2[c] = 0;
-                    var[c] = (double)maxValue * maxValue;
-#endif
                 }
-                int sample = 0;
-#ifdef USE_STEPS
-                const int minsamples = _invtransformsize;
-#else
-                const int minsamples = kTransform3x3ProcessorMotionBlurMinIterations; // minimum number of samples (at most maxIt/3
-                unsigned int seed = (unsigned int)( hash(hash( x + (unsigned int)(0x10000 * _motionblur) ) + y) );
-#endif
-                int maxsamples = minsamples;
-                while (sample < maxsamples) {
-                    for (; sample < maxsamples; ++sample) {
-                        int t;
-#ifdef USE_STEPS
-                        t = sample;
-#else
-                        //int t = 0.5*(van_der_corput<2>(seed1) + van_der_corput<3>(seed2)) * _invtransform.size();
-                        if (sample < minsamples) {
-                            // distribute the first samples evenly over the interval
-                            t = (int)( ( sample  + van_der_corput<2>(seed) ) * _invtransformsize / (double)minsamples );
-                        } else {
-                            t = (int)(van_der_corput<2>(seed) * _invtransformsize);
-                        }
-                        ++seed;
-#endif
-                        // NON-GENERIC TRANSFORM
-
-                        // the coordinates of the center of the pixel in canonical coordinates
-                        // see http://openfx.sourceforge.net/Documentation/1.3/ofxProgrammingReference.html#CanonicalCoordinates
-                        canonicalCoords.x = (double)x + 0.5;
-                        const Matrix3x3& H = _invtransform[t];
-                        Point3D transformed = H * canonicalCoords;
-                        if ( !_srcImg || (transformed.z <= 0.) ) {
-                            // the back-transformed point is at infinity (==0) or behind the camera (<0)
-                            for (int c = 0; c < nComponents; ++c) {
-                                tmpPix[c] = 0;
-                            }
-                        } else {
-                            double fx = transformed.z != 0 ? transformed.x / transformed.z : transformed.x;
-                            double fy = transformed.z != 0 ? transformed.y / transformed.z : transformed.y;
-                            if (filter == eFilterImpulse) {
-                                ofxsFilterInterpolate2D<PIX, nComponents, filter, clamp>(fx, fy, _srcImg, _blackOutside, tmpPix);
-                            } else {
-                                double Jxx = (H(0,0) * transformed.z - transformed.x * H(2,0)) / (transformed.z * transformed.z);
-                                double Jxy = (H(0,1) * transformed.z - transformed.x * H(2,1)) / (transformed.z * transformed.z);
-                                double Jyx = (H(1,0) * transformed.z - transformed.y * H(2,0)) / (transformed.z * transformed.z);
-                                double Jyy = (H(1,1) * transformed.z - transformed.y * H(2,1)) / (transformed.z * transformed.z);
-                                ofxsFilterInterpolate2DSuper<PIX, nComponents, filter, clamp>(fx, fy, Jxx, Jxy, Jyx, Jyy, _srcImg, _blackOutside, tmpPix);
-                            }
-                        }
-                        for (int c = 0; c < nComponents; ++c) {
-                            // multiply by color
-                            tmpPix[c] *= _color[t][c];
-                            if (_max) {
-                                max[c] = (std::max)(max[c], tmpPix[c]);
-                            }
-                            accPix[c] += tmpPix[c];
-#ifndef USE_STEPS
-                            accPix2[c] += tmpPix[c] * tmpPix[c];
-#endif
-                        }
-                    }
-#ifndef USE_STEPS
-                    // compute mean and variance (unbiased)
+                for (int t = 0; t < n; ++t) {
+                    sampleSource(_invtransform[t], x, y, tmpPix);
                     for (int c = 0; c < nComponents; ++c) {
-                        mean[c] = sample ? accPix[c] / sample : 0;
-                        if (sample <= 1) {
-                            var[c] = (double)maxValue * maxValue;
-                        } else {
-                            var[c] = (accPix2[c] - mean[c] * mean[c] * sample) / (sample - 1);
-                            // the variance of the mean is var[c]/n, so compute n so that it falls below some threashold (maxErr2).
-                            // Note that this could be improved/optimized further by variance reduction and importance sampling
-                            // http://www.scratchapixel.com/lessons/3d-basic-lessons/lesson-17-monte-carlo-methods-in-practice/variance-reduction-methods-a-quick-introduction-to-importance-sampling/
-                            // http://www.scratchapixel.com/lessons/3d-basic-lessons/lesson-xx-introduction-to-importance-sampling/
-                            // The threshold is computed by a simple rule of thumb:
-                            // - the error should be less than motionblur*maxValue/100
-                            // - the total number of iterations should be less than motionblur*100
-                            if (maxsamples < maxIt) {
-                                // compare in double before converting to int: var / maxErr2 can exceed
-                                // the int range for HDR images (UB: INT_MIN on x86, which kept the
-                                // minimum number of samples, saturation on arm64), as in SupportExt's
-                                // Transform3x3Processor. maxErr2 is 0 only if motionblur * maxValue / 1000
-                                // underflows when squared (no 0/0 or x/0): then take the most samples.
-                                if (maxErr2 <= 0.) {
-                                    maxsamples = maxIt;
-                                } else {
-                                    const double n = var[c] / maxErr2;
-                                    if ( n >= (double)maxIt ) {
-                                        maxsamples = maxIt;
-                                    } else if ( n > (double)maxsamples ) {
-                                        maxsamples = (int)n;
-                                    }
-                                }
-                            }
+                        tmpPix[c] *= _color[t][c];
+                        if (_max) {
+                            max[c] = (std::max)(max[c], tmpPix[c]);
                         }
-                    }
-#endif
-                }
-                if (_max) {
-                    for (int c = 0; c < nComponents; ++c) {
-                        tmpPix[c] = (float)max[c];
-                    }
-                } else {
-#ifdef USE_STEPS
-                    for (int c = 0; c < nComponents; ++c) {
-                        mean[c] = sample ? accPix[c] / sample : 0;
-                    }
-#endif
-                    for (int c = 0; c < nComponents; ++c) {
-                        tmpPix[c] = (float)mean[c];
+                        accPix[c] += tmpPix[c];
                     }
                 }
-                ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _domask, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
-                if ( !ofxsProcessChannelsAll(_process, nComponents) ) {
-                    // the channels that are not processed are the source's
-                    ofxsCopyBackUnprocessedChannels<PIX, nComponents>(_srcImg ? static_cast<const PIX*>( _srcImg->getPixelAddress(x, y) ) : nullptr, dstPix, _process);
+                for (int c = 0; c < nComponents; ++c) {
+                    tmpPix[c] = _max ? (float)max[c] : (float)(n ? accPix[c] / n : 0);
                 }
+                writePixel(tmpPix, x, y, dstPix);
             }
         }
-    } // multiThreadProcessImagesMotionBlur
+    } // multiThreadProcessImagesSteps
 
-#ifndef USE_STEPS
-    // Compute the /seed/th element of the van der Corput sequence
-    // see http://en.wikipedia.org/wiki/Van_der_Corput_sequence
-    template <int base>
-    double van_der_corput(unsigned int seed)
-    {
-        double base_inv;
-        int digit;
-        double r;
-
-        r = 0.0;
-
-        base_inv = 1.0 / ( (double)base );
-
-        while (seed != 0) {
-            digit = seed % base;
-            r = r + ( (double)digit ) * base_inv;
-            base_inv = base_inv / ( (double)base );
-            seed = seed / base;
-        }
-
-        return r;
-    }
-
-    unsigned int hash(unsigned int a)
-    {
-        a = (a ^ 61) ^ (a >> 16);
-        a = a + (a << 3);
-        a = a ^ (a >> 4);
-        a = a * 0x27d4eb2d;
-        a = a ^ (a >> 15);
-
-        return a;
-    }
-
-#endif
 
 private:
     class Pix
@@ -646,6 +470,8 @@ private:
 ////////////////////////////////////////////////////////////////////////////////
 /** @brief The plugin that does our work */
 struct GodRaysPlan; // (renderRecursive)
+struct GodRaysRenderParams; // (renderRecursive)
+struct GodRaysTransform; // (getInverseTransformCanonical)
 
 class GodRaysPlugin
     : public Transform3x3Plugin
@@ -667,9 +493,7 @@ public:
         , _fromColor(NULL)
         , _toColor(NULL)
         , _gamma(NULL)
-#ifdef USE_STEPS
         , _steps(NULL)
-#endif
         , _max(NULL)
         , _premultChanged(NULL)
         , _majorVersion(majorVersion)
@@ -693,10 +517,8 @@ public:
         _fromColor = fetchRGBAParam(kParamFromColor);
         _toColor = fetchRGBAParam(kParamToColor);
         _gamma = fetchRGBAParam(kParamGamma);
-#ifdef USE_STEPS
         _steps = fetchIntParam(kParamSteps);
         assert(_steps);
-#endif
         _max = fetchBooleanParam(kParamMax);
 
         assert(_fromColor && _toColor && _gamma && _max);
@@ -718,6 +540,8 @@ public:
 private:
     virtual bool isIdentity(double time) OVERRIDE FINAL;
     virtual bool getInverseTransformCanonical(double time, int view, double amount, bool invert, Matrix3x3* invtransform) const OVERRIDE FINAL;
+    GodRaysTransform getTransformParams(double time) const;
+    OfxPointD getFractionalTranslate(const GodRaysTransform& t, double amount) const;
 
     void resetCenter(double time);
 
@@ -737,10 +561,14 @@ private:
 
     /* set up and run a processor */
     void setupAndProcess(GodRaysProcessorBase &, const RenderArguments &args);
+    bool getBlackOutside(double time, const Image* src) const;
+    size_t getTransformsV1(const RenderArguments& args, const Image& src, const Image& dst, int steps,
+                           std::vector<Matrix3x3>* invtransform) const;
 
     // GodRays 2: the passes over the steps
     template <class PIX, int nComponents, int maxValue, FilterEnum filter, bool clamp>
     void renderRecursive(const RenderArguments &args);
+    GodRaysRenderParams getRenderParams(double time, const Image* src) const;
     void getPasses(double time, int view, const OfxPointD& renderScale, bool fielded, double par, bool invert, int steps,
                    GodRaysPlan* plan) const;
     int getRecursiveSteps(double time) const;
@@ -849,22 +677,119 @@ GodRaysPlugin::isIdentity(double time)
     return true;
 }
 
-bool
-GodRaysPlugin::getInverseTransformCanonical(double time,
-                                            int /*view*/,
-                                            double amount,
-                                            bool invert,
-                                            Matrix3x3* invtransform) const
+// The transform of GodRays at a time (getTransformParams): the full transform M, x -> center + translate + L (x - center),
+// with L the linear part made of scale, rotate (degrees) and the skews, in skewOrder. scaleXZero and scaleYZero mark
+// a version 1 Scale of exactly 0, which interpolates linearly (godRaysInterpolate).
+struct GodRaysTransform
+{
+    OfxPointD center = {0., 0.};
+    OfxPointD translate = {0., 0.};
+    OfxPointD scale = {1., 1.};
+    bool scaleXZero = false;
+    bool scaleYZero = false;
+    double rotate = 0.;
+    double skewX = 0.;
+    double skewY = 0.;
+    int skewOrder = 0;
+};
+
+// The scale, rotation (radians) and skews of the intermediate image at amount a (amount 1: the full transform):
+// scale^a for a positive scale (the geometric interpolation), else 1 + (scale - 1) a (the linear one, also for the
+// version 1 Scale of 0 and for a <= 0), and rotate a and the skews times a
+inline void
+godRaysInterpolate(const GodRaysTransform& t,
+                   double a,
+                   OfxPointD* sc,
+                   double* rads,
+                   double* kx,
+                   double* ky)
+{
+    *sc = t.scale;
+    if (a != 1.) {
+        if (t.scaleXZero) {
+            // linear interpolation from 1 to 0
+            sc->x = 1. - a;
+        } else if (t.scale.x <= 0. || a <= 0.) {
+            // linear interpolation
+            sc->x = 1. + (t.scale.x - 1.) * a;
+        } else {
+            // geometric interpolation
+            sc->x = std::pow(t.scale.x, a);
+        }
+        if (t.scaleYZero) {
+            // linear interpolation from 1 to 0
+            sc->y = 1. - a;
+        } else if (t.scale.y <= 0 || a <= 0.) {
+            // linear interpolation
+            sc->y = 1. + (t.scale.y - 1.) * a;
+        } else {
+            // geometric interpolation
+            sc->y = std::pow(t.scale.y, a);
+        }
+    }
+    *rads = ofxsToRadians(t.rotate * a);
+    *kx = t.skewX * a;
+    *ky = t.skewY * a;
+}
+
+// The number of intervals of Simpson's rule in godRaysLinearPartIntegral: at least 64 over [0, 1], and 64 per turn up
+// to 64 turns (at most 4096 intervals: the integrand is smooth over each turn, and more would only cost time at a huge
+// Rotate)
+inline int
+godRaysIntegralIntervals(const GodRaysTransform& t)
+{
+    const double turns = (std::min)( (std::max)( 1., std::fabs(t.rotate) / 360. ), 64. ); // (NaN gives 1)
+
+    return 2 * (int)std::ceil(32. * turns);
+}
+
+// J(a), the integral over s in [0, a] of the interpolated linear part L_s (a 2x2 matrix, row-major), by Simpson's
+// rule over n intervals (n even)
+inline void
+godRaysLinearPartIntegral(const GodRaysTransform& t,
+                          double a,
+                          int n,
+                          double J[4])
+{
+    J[0] = J[1] = J[2] = J[3] = 0.;
+    for (int k = 0; k <= n; ++k) {
+        const double w = (k == 0 || k == n) ? 1. : ( (k % 2) ? 4. : 2. );
+        OfxPointD sc;
+        double rads, kx, ky;
+        godRaysInterpolate(t, a * k / n, &sc, &rads, &kx, &ky);
+        const Matrix3x3 m = ofxsMatTransformCanonical(0., 0., sc.x, sc.y, kx, ky, (bool)t.skewOrder, rads, 0., 0.);
+        const double L[4] = { m(0, 0), m(0, 1), m(1, 0), m(1, 1) };
+        for (int e = 0; e < 4; ++e) {
+            J[e] += w * L[e];
+        }
+    }
+    for (int e = 0; e < 4; ++e) {
+        J[e] *= a / (3. * n);
+    }
+}
+
+// The transform at time (GodRaysTransform). Version 2: a negative Scale counts as its absolute value, and one below
+// kGodRaysScaleMin (0 included) as kGodRaysScaleMin, interpolated geometrically as any other Scale, which the passes
+// (renderRecursive) can compose (a NaN stays NaN).
+// Version 1: a scale of exactly 0 (the rays go all the way to the center) is interpolated linearly, like
+// the negative scales: the intermediate scales are 1 - amount, never 0 in the render (amount < 1),
+// and this is the limit of the linear interpolation for a scale tending to 0 from below. The full
+// transform (amount = 1, only used for the RoD and RoI) keeps the scale clamped to 1e-4 by
+// ofxsTransformGetScale, so that it stays invertible. That clamp used to select the geometric
+// interpolation pow(1e-4, amount), with scales down to 1.3e-4, each one supersampled over up to
+// 81x81 source pixels at each output pixel (Natron#1005: 50-1000x slower than other scales);
+// that interpolation has no usable limit for a scale tending to 0 from above, since every
+// intermediate scale except the identity tends to 0.
+GodRaysTransform
+GodRaysPlugin::getTransformParams(double time) const
 {
     // NON-GENERIC
-    OfxPointD center = { 0., 0. };
-
+    GodRaysTransform t;
     if (_center) {
-        _center->getValueAtTime(time, center.x, center.y);
+        _center->getValueAtTime(time, t.center.x, t.center.y);
     }
-    OfxPointD translate = { 0., 0. };
     if (_translate) {
-        _translate->getValueAtTime(time, translate.x, translate.y);
+        _translate->getValueAtTime(time, t.translate.x, t.translate.y);
     }
     OfxPointD scaleParam = { 1., 1. };
     if (_scale) {
@@ -874,144 +799,98 @@ GodRaysPlugin::getInverseTransformCanonical(double time,
     if (_scaleUniform) {
         _scaleUniform->getValueAtTime(time, scaleUniform);
     }
-    OfxPointD scale = { 1., 1. };
-    ofxsTransformGetScale(scaleParam, scaleUniform, &scale);
+    ofxsTransformGetScale(scaleParam, scaleUniform, &t.scale);
     const bool v2 = (_majorVersion >= kPluginVersionRecursive);
     if (v2) {
-        // version 2: a negative Scale counts as its absolute value, and one below kGodRaysScaleMin (0 included) as
-        // kGodRaysScaleMin, interpolated geometrically as any other Scale, which the passes (renderRecursive) can
-        // compose (a NaN stays NaN)
         const double ax = std::abs(scaleParam.x);
         const double ay = std::abs(scaleUniform ? scaleParam.x : scaleParam.y);
-        scale.x = (ax < kGodRaysScaleMin) ? kGodRaysScaleMin : ax;
-        scale.y = (ay < kGodRaysScaleMin) ? kGodRaysScaleMin : ay;
+        t.scale.x = (ax < kGodRaysScaleMin) ? kGodRaysScaleMin : ax;
+        t.scale.y = (ay < kGodRaysScaleMin) ? kGodRaysScaleMin : ay;
     }
-    // Version 1: a scale of exactly 0 (the rays go all the way to the center) is interpolated linearly, like
-    // the negative scales: the intermediate scales are 1 - amount, never 0 in the render (amount < 1),
-    // and this is the limit of the linear interpolation for a scale tending to 0 from below. The full
-    // transform (amount = 1, only used for the RoD and RoI) keeps the scale clamped to 1e-4 by
-    // ofxsTransformGetScale, so that it stays invertible. That clamp used to select the geometric
-    // interpolation pow(1e-4, amount), with scales down to 1.3e-4, each one supersampled over up to
-    // 81x81 source pixels at each output pixel (Natron#1005: 50-1000x slower than other scales);
-    // that interpolation has no usable limit for a scale tending to 0 from above, since every
-    // intermediate scale except the identity tends to 0.
-    const bool scaleXZero = !v2 && (scaleParam.x == 0.);
-    const bool scaleYZero = !v2 && ( (scaleUniform ? scaleParam.x : scaleParam.y) == 0. );
-    double rotate = 0.;
+    t.scaleXZero = !v2 && (scaleParam.x == 0.);
+    t.scaleYZero = !v2 && ( (scaleUniform ? scaleParam.x : scaleParam.y) == 0. );
     if (_rotate) {
-        _rotate->getValueAtTime(time, rotate);
+        _rotate->getValueAtTime(time, t.rotate);
     }
-    double skewX = 0.;
     if (_skewX) {
-        _skewX->getValueAtTime(time, skewX);
+        _skewX->getValueAtTime(time, t.skewX);
     }
-    double skewY = 0.;
     if (_skewY) {
-        _skewY->getValueAtTime(time, skewY);
+        _skewY->getValueAtTime(time, t.skewY);
     }
-    int skewOrder = 0;
     if (_skewOrder) {
-        _skewOrder->getValueAtTime(time, skewOrder);
+        _skewOrder->getValueAtTime(time, t.skewOrder);
     }
 
-    // the scale, rotation and skew of the intermediate image at amount a (amount 1: the full transform)
-    const OfxPointD fullScale = scale;
-    auto interpolate = [&](double a, OfxPointD* sc, double* rads, double* kx, double* ky) {
-        *sc = fullScale;
-        if (a != 1.) {
-            if (scaleXZero) {
-                // linear interpolation from 1 to 0
-                sc->x = 1. - a;
-            } else if (fullScale.x <= 0. || a <= 0.) {
-                // linear interpolation
-                sc->x = 1. + (fullScale.x - 1.) * a;
-            } else {
-                // geometric interpolation
-                sc->x = std::pow(fullScale.x, a);
-            }
-            if (scaleYZero) {
-                // linear interpolation from 1 to 0
-                sc->y = 1. - a;
-            } else if (fullScale.y <= 0 || a <= 0.) {
-                // linear interpolation
-                sc->y = 1. + (fullScale.y - 1.) * a;
-            } else {
-                // geometric interpolation
-                sc->y = std::pow(fullScale.y, a);
-            }
+    return t;
+}
+
+// The translation t_a of the intermediate image at amount a (amount != 1). The intermediate images are the powers M^a
+// of the full transform M (x -> center + translate + L (x - center), L its linear part), as in the tests/nuke
+// reference: where L is interpolated as a one-parameter group (rotate with a uniform scale, a scale alone, a skew
+// alone), M^a is x -> center + t_a + L_a (x - center) with t_a = J(a) J(1)^-1 translate and J(a) the integral of L_s
+// over s in [0, a] (godRaysLinearPartIntegral). So the translation follows the spiral or the geometric progression of
+// the other controls, and is linear without them (L_s = I); Simpson's rule on the interpolated L_s also covers the
+// other combinations. J(1) is the same for every pass of a render: it is cached.
+OfxPointD
+GodRaysPlugin::getFractionalTranslate(const GodRaysTransform& t,
+                                      double amount) const
+{
+    const int n = godRaysIntegralIntervals(t);
+    double Ja[4], J1[4];
+    godRaysLinearPartIntegral(t, amount, n, Ja);
+    {
+        const std::array<double, 8> key = { t.scale.x, t.scale.y, (double)t.scaleXZero, (double)t.scaleYZero, t.rotate,
+                                            t.skewX, t.skewY, (double)t.skewOrder };
+        std::lock_guard<std::mutex> lock(_j1Mutex);
+        if ( !_j1Cache.valid || (key != _j1Cache.key) ) {
+            godRaysLinearPartIntegral(t, 1., n, _j1Cache.J1.data());
+            _j1Cache.key = key;
+            _j1Cache.valid = true;
         }
-        *rads = ofxsToRadians(rotate * a);
-        *kx = skewX * a;
-        *ky = skewY * a;
-    };
-    // (the skews at amount, not into skewX and skewY: the integral below interpolates from them)
+        std::copy(_j1Cache.J1.begin(), _j1Cache.J1.end(), J1);
+    }
+    OfxPointD translate = t.translate;
+    const double det = J1[0] * J1[3] - J1[1] * J1[2];
+    // J(1) is singular for whole turns without a scale (then M is a translation of the rotated image: keep it linear)
+    if ( std::fabs(det) > 1e-6 * ( std::fabs(J1[0] * J1[3]) + std::fabs(J1[1] * J1[2]) + 1e-300 ) ) {
+        // u = J(1)^-1 translate, then t_a = J(a) u
+        const double ux = ( J1[3] * translate.x - J1[1] * translate.y) / det;
+        const double uy = (-J1[2] * translate.x + J1[0] * translate.y) / det;
+        translate.x = Ja[0] * ux + Ja[1] * uy;
+        translate.y = Ja[2] * ux + Ja[3] * uy;
+    } else {
+        translate.x *= amount;
+        translate.y *= amount;
+    }
+
+    return translate;
+}
+
+// The inverse (or, with invert, the direct) transform of the intermediate image at amount: its scale, rotation and
+// skews (godRaysInterpolate) and its translation (getFractionalTranslate), about the center
+bool
+GodRaysPlugin::getInverseTransformCanonical(double time,
+                                            int /*view*/,
+                                            double amount,
+                                            bool invert,
+                                            Matrix3x3* invtransform) const
+{
+    const GodRaysTransform t = getTransformParams(time);
+    OfxPointD scale;
     double rot = 0.;
     double skewXa = 0.;
     double skewYa = 0.;
-    interpolate(amount, &scale, &rot, &skewXa, &skewYa);
+    godRaysInterpolate(t, amount, &scale, &rot, &skewXa, &skewYa);
+    OfxPointD translate = t.translate;
     if ( (amount != 1.) && ( (translate.x != 0.) || (translate.y != 0.) ) ) {
-        // The intermediate images are the powers M^a of the full transform M (x -> center + translate + L (x - center),
-        // L its linear part), as in the tests/nuke reference: where L is interpolated as a one-parameter group (rotate
-        // with a uniform scale, a scale alone, a skew alone), M^a is x -> center + t_a + L_a (x - center) with
-        // t_a = J(a) J(1)^-1 translate and J(a) the integral of L_s over s in [0, a]. So the translation follows the
-        // spiral or the geometric progression of the other controls, and is linear without them (L_s = I). J is
-        // integrated with Simpson's rule on the interpolated L_s, which also covers the other combinations.
-        auto linearPart = [&](double a, double L[4]) {
-            OfxPointD sc;
-            double rads, kx, ky;
-            interpolate(a, &sc, &rads, &kx, &ky);
-            const Matrix3x3 m = ofxsMatTransformCanonical(0., 0., sc.x, sc.y, kx, ky, (bool)skewOrder, rads, 0., 0.);
-            L[0] = m(0, 0); L[1] = m(0, 1); L[2] = m(1, 0); L[3] = m(1, 1);
-        };
-        // at least 64 intervals over [0, 1], and 64 per turn up to 64 turns (at most 4096 intervals: the integrand
-        // is smooth over each turn, and more would only cost time at a huge Rotate)
-        const double turns = (std::min)( (std::max)( 1., std::fabs(rotate) / 360. ), 64. ); // (NaN gives 1)
-        const int n = 2 * (int)std::ceil(32. * turns);
-        auto integral = [&](double a, double J[4]) {
-            J[0] = J[1] = J[2] = J[3] = 0.;
-            for (int k = 0; k <= n; ++k) {
-                const double w = (k == 0 || k == n) ? 1. : ( (k % 2) ? 4. : 2. );
-                double L[4];
-                linearPart(a * k / n, L);
-                for (int e = 0; e < 4; ++e) {
-                    J[e] += w * L[e];
-                }
-            }
-            for (int e = 0; e < 4; ++e) {
-                J[e] *= a / (3. * n);
-            }
-        };
-        double Ja[4], J1[4];
-        integral(amount, Ja);
-        {
-            const std::array<double, 8> key = { fullScale.x, fullScale.y, (double)scaleXZero, (double)scaleYZero, rotate,
-                                                skewX, skewY, (double)skewOrder };
-            std::lock_guard<std::mutex> lock(_j1Mutex);
-            if ( !_j1Cache.valid || (key != _j1Cache.key) ) {
-                integral(1., _j1Cache.J1.data());
-                _j1Cache.key = key;
-                _j1Cache.valid = true;
-            }
-            std::copy(_j1Cache.J1.begin(), _j1Cache.J1.end(), J1);
-        }
-        const double det = J1[0] * J1[3] - J1[1] * J1[2];
-        // J(1) is singular for whole turns without a scale (then M is a translation of the rotated image: keep it linear)
-        if ( std::fabs(det) > 1e-6 * ( std::fabs(J1[0] * J1[3]) + std::fabs(J1[1] * J1[2]) + 1e-300 ) ) {
-            // u = J(1)^-1 translate, then t_a = J(a) u
-            const double ux = ( J1[3] * translate.x - J1[1] * translate.y) / det;
-            const double uy = (-J1[2] * translate.x + J1[0] * translate.y) / det;
-            translate.x = Ja[0] * ux + Ja[1] * uy;
-            translate.y = Ja[2] * ux + Ja[3] * uy;
-        } else {
-            translate.x *= amount;
-            translate.y *= amount;
-        }
+        translate = getFractionalTranslate(t, amount);
     }
-
+    const OfxPointD center = t.center;
     if (!invert) {
-        *invtransform = ofxsMatInverseTransformCanonical(translate.x, translate.y, scale.x, scale.y, skewXa, skewYa, (bool)skewOrder, rot, center.x, center.y);
+        *invtransform = ofxsMatInverseTransformCanonical(translate.x, translate.y, scale.x, scale.y, skewXa, skewYa, (bool)t.skewOrder, rot, center.x, center.y);
     } else {
-        *invtransform = ofxsMatTransformCanonical(translate.x, translate.y, scale.x, scale.y, skewXa, skewYa, (bool)skewOrder, rot, center.x, center.y);
+        *invtransform = ofxsMatTransformCanonical(translate.x, translate.y, scale.x, scale.y, skewXa, skewYa, (bool)t.skewOrder, rot, center.x, center.y);
     }
 
     return true;
@@ -1092,6 +971,84 @@ GodRaysPlugin::changedClip(const InstanceChangedArgs &args,
     }
 }
 
+// Black Outside at time. The edge handling of the transforms that the host folded into the source image's
+// (kFnOfxPropMatrix2D), on a host that folds it (kNatronOfxImageEffectHostPropSupportsTransformEdges): the setting of
+// the folded effect closest to the source that has Black Outside or Extend Edges on replaces this effect's Black
+// Outside, as in Transform3x3Plugin::setupAndProcess, which setupAndProcess replaces. Extend Edges repeats the edge
+// pixels, as Black Outside off does here (the rays are many transforms, and the source stays clamped in source space,
+// as Transform3x3's Extend Edges with motion blur). None (nothing folded, or another host): this effect's own.
+bool
+GodRaysPlugin::getBlackOutside(double time,
+                               const Image* src) const
+{
+    bool blackOutside = true;
+    if (_blackOutside) {
+        _blackOutside->getValueAtTime(time, blackOutside);
+    }
+#ifdef OFXS_SUPPORT_HAS_TRANSFORM_EDGES
+    if ( src && getImageEffectHostDescription()->supportsTransformEdges ) {
+        const TransformEdgesEnum folded = src->getTransformEdges();
+        if (folded != eTransformEdgesNone) {
+            blackOutside = (folded == eTransformEdgesBlackOutside);
+        }
+    }
+#else
+    unused(src);
+#endif
+
+    return blackOutside;
+}
+
+// Composes the n inverse transforms (pixels) with the inverse of the transform that the host attached to the source
+// image, if any (and invertible)
+inline void
+godRaysComposeWithSource(const Image& src,
+                         size_t n,
+                         Matrix3x3* invtransform)
+{
+    if ( src.getTransformIsIdentity() ) {
+        return;
+    }
+    double srcTransform[9]; // transform to apply to the source image, in pixel coordinates, from source to destination
+    src.getTransform(srcTransform);
+    const Matrix3x3 srcTransformMat(srcTransform[0], srcTransform[1], srcTransform[2],
+                                    srcTransform[3], srcTransform[4], srcTransform[5],
+                                    srcTransform[6], srcTransform[7], srcTransform[8]);
+    Matrix3x3 srcTransformInverse;
+    if ( srcTransformMat.inverse(&srcTransformInverse) ) {
+        for (size_t i = 0; i < n; ++i) {
+            invtransform[i] = srcTransformInverse * invtransform[i];
+        }
+    }
+}
+
+// GodRays 1: the inverse transforms (pixels) of the 2^Steps intermediate images, at the amounts k / 2^Steps, composed
+// with the transform attached to the source; returns their number (1 for the identity or a Steps of 0 or less)
+size_t
+GodRaysPlugin::getTransformsV1(const RenderArguments& args,
+                               const Image& src,
+                               const Image& dst,
+                               int steps,
+                               std::vector<Matrix3x3>* invtransform) const
+{
+    const double time = args.time;
+    bool invert = false;
+    if (_invert) {
+        _invert->getValueAtTime(time, invert);
+    }
+    const bool fielded = args.fieldToRender == eFieldLower || args.fieldToRender == eFieldUpper;
+    // at most 2^kGodRaysMaxStepsV1 transforms (72 MB of matrices; 2^30 would need 77 GB, and each output pixel
+    // reads every transform, so more steps would never finish)
+    const size_t invtransformsizealloc = (size_t)1 << (std::max)( 0, (std::min)(steps, kGodRaysMaxStepsV1) );
+    invtransform->resize(invtransformsizealloc);
+    const size_t n = getInverseTransformsBlur(time, args.renderView, args.renderScale, fielded, src.getPixelAspectRatio(),
+                                              dst.getPixelAspectRatio(), invert, 0., 1., &invtransform->front(), 0,
+                                              invtransformsizealloc);
+    godRaysComposeWithSource(src, n, &invtransform->front());
+
+    return n;
+}
+
 /* set up and run a processor */
 void
 GodRaysPlugin::setupAndProcess(GodRaysProcessorBase &processor,
@@ -1116,20 +1073,16 @@ GodRaysPlugin::setupAndProcess(GodRaysProcessorBase &processor,
 # endif
     auto_ptr<const Image> src( ( _srcClip && _srcClip->isConnected() ) ?
                                     _srcClip->fetchImage(args.time) : 0 );
-    size_t invtransformsizealloc = 0;
     size_t invtransformsize = 0;
     std::vector<Matrix3x3> invtransform;
     bool blackOutside = true;
     double motionblur = 1.;
     double mix = 1.;
-#ifdef USE_STEPS
     int steps = 5;
-#endif
 
     if ( !src.get() ) {
         // no source image, use a dummy transform
-        invtransformsizealloc = 1;
-        invtransform.resize(invtransformsizealloc);
+        invtransform.resize(1);
         invtransformsize = 1;
         invtransform[0].setNullTransform();
     } else {
@@ -1140,75 +1093,16 @@ GodRaysPlugin::setupAndProcess(GodRaysProcessorBase &processor,
         if ( (srcBitDepth != dstBitDepth) || (srcComponents != dstComponents) ) {
             throwSuiteStatusException(kOfxStatFailed);
         }
-        bool invert = false;
-        if (_invert) {
-            _invert->getValueAtTime(time, invert);
-        }
-        if (_blackOutside) {
-            _blackOutside->getValueAtTime(time, blackOutside);
-        }
-#ifdef OFXS_SUPPORT_HAS_TRANSFORM_EDGES
-        // The edge handling of the transforms that the host folded into the source image's (kFnOfxPropMatrix2D), on a
-        // host that folds it (kNatronOfxImageEffectHostPropSupportsTransformEdges): the setting of the folded effect
-        // closest to the source that has Black Outside or Extend Edges on replaces this effect's Black Outside, as in
-        // Transform3x3Plugin::setupAndProcess, which this function replaces. Extend Edges repeats the edge pixels, as
-        // Black Outside off does here (the rays are many transforms, and the source stays clamped in source space,
-        // as Transform3x3's Extend Edges with motion blur). None (nothing folded, or another host): this effect's own.
-        if ( getImageEffectHostDescription()->supportsTransformEdges ) {
-            const TransformEdgesEnum folded = src->getTransformEdges();
-            if (folded != eTransformEdgesNone) {
-                blackOutside = (folded == eTransformEdgesBlackOutside);
-            }
-        }
-#endif
+        blackOutside = getBlackOutside(time, src.get());
         if (_mix) {
             _mix->getValueAtTime(time, mix);
         }
-#ifndef USE_STEPS
-        if (_motionblur) {
-            _motionblur->getValueAtTime(time, motionblur);
-        }
-#endif
-        const bool fielded = args.fieldToRender == eFieldLower || args.fieldToRender == eFieldUpper;
-        const double srcpixelAspectRatio = src->getPixelAspectRatio();
-        const double dstpixelAspectRatio = dst->getPixelAspectRatio();
-
-#ifdef USE_STEPS
         if (_steps) {
             _steps->getValueAtTime(time, steps);
         }
-        // at most 2^kGodRaysMaxStepsV1 transforms (72 MB of matrices; 2^30 would need 77 GB, and each output pixel
-        // reads every transform, so more steps would never finish)
-        invtransformsizealloc = (size_t)1 << (std::max)( 0, (std::min)(steps, kGodRaysMaxStepsV1) );
-#else
-        invtransformsizealloc = kTransform3x3MotionBlurCount;
-#endif
-        invtransform.resize(invtransformsizealloc);
-        invtransformsize = getInverseTransformsBlur(time, args.renderView, args.renderScale, fielded, srcpixelAspectRatio, dstpixelAspectRatio, invert, 0., 1., &invtransform.front(), 0, invtransformsizealloc);
+        invtransformsize = getTransformsV1(args, *src, *dst, steps, &invtransform);
         if (invtransformsize == 1) {
             motionblur  = 0.;
-        }
-        // compose with the input transform
-        if ( !src->getTransformIsIdentity() ) {
-            double srcTransform[9]; // transform to apply to the source image, in pixel coordinates, from source to destination
-            src->getTransform(srcTransform);
-            Matrix3x3 srcTransformMat;
-            srcTransformMat(0,0) = srcTransform[0];
-            srcTransformMat(0,1) = srcTransform[1];
-            srcTransformMat(0,2) = srcTransform[2];
-            srcTransformMat(1,0) = srcTransform[3];
-            srcTransformMat(1,1) = srcTransform[4];
-            srcTransformMat(1,2) = srcTransform[5];
-            srcTransformMat(2,0) = srcTransform[6];
-            srcTransformMat(2,1) = srcTransform[7];
-            srcTransformMat(2,2) = srcTransform[8];
-            // invert it
-            Matrix3x3 srcTransformInverse;
-            if ( srcTransformMat.inverse(&srcTransformInverse) ) {
-                for (size_t i = 0; i < invtransformsize; ++i) {
-                    invtransform[i] = srcTransformInverse * invtransform[i];
-                }
-            }
         }
     }
 
@@ -1249,12 +1143,10 @@ GodRaysPlugin::setupAndProcess(GodRaysProcessorBase &processor,
     if (_max) {
         _max->getValueAtTime(time, max);
     }
-#ifdef USE_STEPS
     if (invtransformsize > 1) {
         // instruct the processor to use all transforms
         motionblur = -1.;
     }
-#endif
 
     // set the render window
     processor.setRenderWindow(args.renderWindow, args.renderScale);
@@ -1267,9 +1159,7 @@ GodRaysPlugin::setupAndProcess(GodRaysProcessorBase &processor,
                         fromColor,
                         toColor,
                         gamma,
-#ifdef USE_STEPS
                         steps,
-#endif
                         max);
 
     // Call the base class process member, this will call the derived templated process code
@@ -1506,6 +1396,54 @@ godRaysPlanRegions(FilterEnum filter,
     }
 }
 
+// The largest radius of the kernels of godRaysSample: those of eFilterSetCubic (Cubic, Keys, Simon, Rifman,
+// Mitchell, Parzen and Notch, radius 2; Bilinear for Box, 1)
+constexpr int kGodRaysMaxRadius = ofxsFilterRadius(eFilterMitchell);
+// godRaysSample: beyond this many pixels from the box, every tap of a sample is beyond it (the widest reach of a
+// kernel, kGodRaysMaxRadius times the widest width, with room)
+constexpr double kGodRaysFar = 4. * kGodRaysMaxRadius * kOfxsFilterPrefilterMaxWidth;
+
+
+// A coordinate f far beyond [b1, b2) (where every tap is beyond it) moved by a whole number of pixels to just beyond
+// it: the taps keep their weights and their values (the edge pixel, or black), and the pixel indices stay far from
+// the int range limits
+inline double
+godRaysNearBox(double f,
+               int b1,
+               int b2)
+{
+    if (f > b2 + kGodRaysFar) {
+        return f - std::floor( f - (b2 + kGodRaysFar) );
+    }
+    if (f < b1 - kGodRaysFar) {
+        return f + std::floor( (b1 - kGodRaysFar) - f );
+    }
+
+    return f;
+}
+
+// The taps of godRaysSample at f for the derivative j along one axis, as indices from the start of [i1, i2) (the
+// computed part of the image): clamped to it without Black Outside (edge; where they are beyond the box, the nearest
+// pixel of [i1, i2) is the edge pixel of the box), and black beyond the box [b1, b2) (passed as the RoD). Box weights
+// the pixels by their coverage (godRaysBoxTaps); the other filters are widened where j > 1 (ofxsFilterPrefilterTaps).
+template <FilterEnum filter>
+bool
+godRaysPassTaps(double f,
+                double j,
+                bool edge,
+                int i1,
+                int i2,
+                int b1,
+                int b2,
+                OfxsFilterPrefilterTaps* t)
+{
+    if constexpr (filter == eFilterBox) {
+        return godRaysBoxTaps(f, j, !edge, i1, i2, b1, b2, t);
+    } else {
+        return ofxsFilterPrefilterTaps<filter>(f, ofxsFilterPrefilterClampWidth(j), !edge, i1, i2, b1, b2, t);
+    }
+}
+
 // The value of the intermediate image I at (fx, fy) (pixel coordinates, the centre of pixel (0,0) is at (0.5,0.5)),
 // sampled along the row of the output, as ofxsFilterInterpolate2DRows samples an image (J is the derivative of the
 // sample position over the output position): the filter of the Filter parameter widened where the pass scales
@@ -1517,13 +1455,6 @@ godRaysPlanRegions(FilterEnum filter,
 // footprint (of the exact width along each axis, not widened to one pixel) covers it, in every pass
 // (godRaysBoxTaps; ofxsFilterInterpolate2DRows supersamples Box, which it can't do on these images). With clamp, the
 // result is clamped to the range of the pixels read.
-// The largest radius of the kernels of godRaysSample: those of eFilterSetCubic (Cubic, Keys, Simon, Rifman,
-// Mitchell, Parzen and Notch, radius 2; Bilinear for Box, 1)
-constexpr int kGodRaysMaxRadius = ofxsFilterRadius(eFilterMitchell);
-// godRaysSample: beyond this many pixels from the box, every tap of a sample is beyond it (the widest reach of a
-// kernel, kGodRaysMaxRadius times the widest width, with room)
-constexpr double kGodRaysFar = 4. * kGodRaysMaxRadius * kOfxsFilterPrefilterMaxWidth;
-
 template <int nComponents, FilterEnum filter, bool clamp>
 void
 godRaysSample(const GodRaysBuffer<nComponents>& I,
@@ -1552,26 +1483,13 @@ godRaysSample(const GodRaysBuffer<nComponents>& I,
     const int c1 = rows ? box.y1 : box.x1, c2 = rows ? box.y2 : box.x2;
     const int ai1 = rows ? I.r.x1 : I.r.y1, ai2 = rows ? I.r.x2 : I.r.y2;
     const int ci1 = rows ? I.r.y1 : I.r.x1, ci2 = rows ? I.r.y2 : I.r.x2;
-    // a coordinate far beyond the box (where every tap is beyond it) moves by a whole number of pixels to just
-    // beyond it: the taps keep their weights and their values (the edge pixel, or black), and the pixel indices stay
-    // far from the int range limits
-    auto nearBox = [](double f, int b1, int b2) {
-        if (f > b2 + kGodRaysFar) {
-            return f - std::floor( f - (b2 + kGodRaysFar) );
-        }
-        if (f < b1 - kGodRaysFar) {
-            return f + std::floor( (b1 - kGodRaysFar) - f );
-        }
-
-        return f;
-    };
-    const double fa = nearBox(rows ? fx : fy, a1, a2);
+    const double fa = godRaysNearBox(rows ? fx : fy, a1, a2);
     const double fc = rows ? fy : fx;
     const double ja = std::abs(along);
     const double jc = std::abs(rows ? Jyy : Jxy);
     if (filter == eFilterImpulse) {
         const int ia = ofxsNearestPixel(fa);
-        const int ic = ofxsNearestPixel( nearBox(fc + slope * (ia + 0.5 - fa), c1, c2) );
+        const int ic = ofxsNearestPixel( godRaysNearBox(fc + slope * (ia + 0.5 - fa), c1, c2) );
         if ( !edge && ( (ia < a1) || (ia >= a2) || (ic < c1) || (ic >= c2) ) ) {
             return;
         }
@@ -1585,19 +1503,9 @@ godRaysSample(const GodRaysBuffer<nComponents>& I,
 
         return;
     }
-    // the taps at f for the derivative j, as indices from the start of [i1, i2) (I.r): clamped to it without black
-    // (where they are beyond the box, the nearest pixel of I.r is the edge pixel of the box), and black beyond the
-    // box [b1, b2) (passed as the RoD)
-    auto taps = [edge](double f, double j, int i1, int i2, int b1, int b2, OfxsFilterPrefilterTaps* t) {
-        if constexpr (filter == eFilterBox) {
-            return godRaysBoxTaps(f, j, !edge, i1, i2, b1, b2, t);
-        } else {
-            return ofxsFilterPrefilterTaps<filter>(f, ofxsFilterPrefilterClampWidth(j), !edge, i1, i2, b1, b2, t);
-        }
-    };
     OfxsFilterPrefilterTaps ta;
     OfxsFilterPrefilterTaps tc;
-    if ( !taps(fa, ja, ai1, ai2, a1, a2, &ta) ) {
+    if ( !godRaysPassTaps<filter>(fa, ja, edge, ai1, ai2, a1, a2, &ta) ) {
         return;
     }
     double vmin[nComponents];
@@ -1612,7 +1520,7 @@ godRaysSample(const GodRaysBuffer<nComponents>& I,
         if (ta.k[i] == 0.) {
             continue;
         }
-        if ( !taps(nearBox(fc + slope * (ta.first + i + 0.5 - fa), c1, c2), jc, ci1, ci2, c1, c2, &tc) ) {
+        if ( !godRaysPassTaps<filter>(godRaysNearBox(fc + slope * (ta.first + i + 0.5 - fa), c1, c2), jc, edge, ci1, ci2, c1, c2, &tc) ) {
             continue;
         }
         for (int j = 0; j < tc.n; ++j) {
@@ -1730,6 +1638,268 @@ GodRaysPlugin::getRecursiveSteps(double time) const
     return (std::max)( 0, (std::min)(steps, 30) );
 }
 
+// The parameters of a GodRays 2 render (renderRecursive), read once at its time
+struct GodRaysRenderParams
+{
+    bool invert = false;
+    bool blackOutside = true; // this effect's, or the edge handling folded from upstream
+    double mix = 1.;
+    int steps = 0; // the number of passes (getRecursiveSteps)
+    double fromColor[4] = {1., 1., 1., 1.};
+    double toColor[4] = {1., 1., 1., 1.};
+    double gamma[4] = {1., 1., 1., 1.};
+    bool max = false;
+    bool doMasking = false;
+    bool maskInvert = false;
+    bool maskFringe = false;
+};
+
+// The colors of the passes (the fall-off from From Color towards To Color): color0, From Color's, multiplies the
+// source (the image 0), and ratio[i], the ratio of the colors of the amounts 2^-(i+1) and 0, multiplies the
+// transformed image of pass i. godRaysColor is geometric, so the products over the passes give the colors of the
+// 2^Steps amounts k / 2^Steps. Without a pass (a Steps of 0 or less), the output is the source times From Color.
+template <int nComponents>
+void
+godRaysPassColors(const GodRaysRenderParams& p,
+                  double color0[nComponents],
+                  std::vector<std::array<double, nComponents> >* ratio)
+{
+    ratio->assign( p.steps, std::array<double, nComponents>() );
+    for (int c = 0; c < nComponents; ++c) {
+        const int ci = (nComponents == 1) ? 3 : c; // an Alpha image takes the alpha color
+        color0[c] = godRaysColor(p.fromColor[ci], p.toColor[ci], p.gamma[ci], 0.);
+        for (int i = 0; i < p.steps; ++i) {
+            const double col = godRaysColor( p.fromColor[ci], p.toColor[ci], p.gamma[ci], std::ldexp(1., -(i + 1)) );
+            (*ratio)[i][c] = (color0[c] > 0.) ? col / color0[c] : 0.;
+        }
+    }
+}
+
+// The image 0 of the passes over the region img->r: the source times color0. Through a transform that the host
+// attached to the source (srcTransformed, srcInv its inverse in pixels), the source is filtered over its footprint,
+// as version 1 samples it (setupAndProcess); else its pixels are copied (black where the host gave smaller bounds
+// than the RoI).
+template <class PIX, int nComponents, FilterEnum filter, bool clamp>
+void
+godRaysFillImage0(ImageEffect& effect,
+                  const Image& src,
+                  bool srcTransformed,
+                  const Matrix3x3& srcInv,
+                  bool blackOutside,
+                  const double color0[nComponents],
+                  GodRaysBuffer<nComponents>* img)
+{
+    const OfxRectI r = img->r;
+    if ( godRaysRectIsEmpty(r) ) {
+        return;
+    }
+    const Image* s = &src;
+    godRaysForRows(r.y1, r.y2, [&](int y1, int y2) {
+        float tmpPix[nComponents];
+        for (int y = y1; y < y2; ++y) {
+            if ( effect.abort() ) {
+                return;
+            }
+            for (int x = r.x1; x < r.x2; ++x) {
+                float* p = img->at(x, y);
+                if (srcTransformed) {
+                    const double X = x + 0.5, Y = y + 0.5;
+                    const double tx = srcInv(0,0) * X + srcInv(0,1) * Y + srcInv(0,2);
+                    const double ty = srcInv(1,0) * X + srcInv(1,1) * Y + srcInv(1,2);
+                    const double z = srcInv(2,0) * X + srcInv(2,1) * Y + srcInv(2,2);
+                    if (z > 0.) {
+                        const double Jxx = (srcInv(0,0) * z - tx * srcInv(2,0)) / (z * z);
+                        const double Jxy = (srcInv(0,1) * z - tx * srcInv(2,1)) / (z * z);
+                        const double Jyx = (srcInv(1,0) * z - ty * srcInv(2,0)) / (z * z);
+                        const double Jyy = (srcInv(1,1) * z - ty * srcInv(2,1)) / (z * z);
+                        ofxsFilterInterpolate2DSuper<PIX, nComponents, filter, clamp>(tx / z, ty / z, Jxx, Jxy, Jyx, Jyy, s, blackOutside, tmpPix);
+                    } else {
+                        std::fill(tmpPix, tmpPix + nComponents, 0.f);
+                    }
+                } else {
+                    const PIX* sp = (const PIX*)s->getPixelAddress(x, y);
+                    for (int c = 0; c < nComponents; ++c) {
+                        tmpPix[c] = sp ? (float)sp[c] : 0.f;
+                    }
+                }
+                for (int c = 0; c < nComponents; ++c) {
+                    p[c] = (float)(color0[c] * tmpPix[c]);
+                }
+            }
+        }
+    });
+}
+
+// Pass i of renderRecursive: next (over its region) is the average, or with Max the maximum, of the previous image
+// img and of img transformed by the pass's inverse transform (godRaysSample) times its color ratio k. With Black
+// Outside, each term is black beyond its box (img's box, and the box of the transformed copy); without, the edge
+// pixels of img's box repeat.
+template <int nComponents, FilterEnum filter, bool clamp>
+void
+godRaysPass(ImageEffect& effect,
+            const GodRaysPlan& plan,
+            int i,
+            const double* k,
+            bool blackOutside,
+            bool max,
+            const GodRaysBuffer<nComponents>& img,
+            GodRaysBuffer<nComponents>* next)
+{
+    const OfxRectI r = next->r;
+    const OfxRectI b = plan.boxes[i];
+    const OfxRectI tb = plan.tboxes[i];
+    const bool sampleOk = plan.invOk[i] && plan.readOk[i] && !godRaysRectIsEmpty(b) && !godRaysRectIsEmpty(img.r);
+    const Matrix3x3 H = plan.inv[i];
+    const bool edge = plan.edges[i];
+    godRaysForRows(r.y1, r.y2, [&](int y1, int y2) {
+        double s[nComponents];
+        for (int y = y1; y < y2; ++y) {
+            if ( effect.abort() ) {
+                return;
+            }
+            for (int x = r.x1; x < r.x2; ++x) {
+                float* p = next->at(x, y);
+                // the previous image (black outside its box with Black Outside, else its edge)
+                double a[nComponents] = {};
+                if ( !godRaysRectIsEmpty(b) && !godRaysRectIsEmpty(img.r) && ( !blackOutside || godRaysRectContains(b, x, y) ) ) {
+                    int ax = x, ay = y;
+                    godRaysClampToRect(b, &ax, &ay);
+                    const float* q = img.at(ax, ay);
+                    for (int c = 0; c < nComponents; ++c) {
+                        a[c] = q[c];
+                    }
+                }
+                // the transformed image (black outside its box with Black Outside)
+                bool sampled = false;
+                if ( sampleOk && ( !blackOutside || godRaysRectContains(tb, x, y) ) ) {
+                    const double X = x + 0.5, Y = y + 0.5;
+                    const double z = H(2,0) * X + H(2,1) * Y + H(2,2);
+                    if (z > 0.) {
+                        godRaysSample<nComponents, filter, clamp>( img, b, edge, (H(0,0) * X + H(0,1) * Y + H(0,2)) / z,
+                                                                  (H(1,0) * X + H(1,1) * Y + H(1,2)) / z,
+                                                                  H(0,0), H(0,1), H(1,0), H(1,1), s );
+                        sampled = true;
+                    }
+                }
+                if (!sampled) {
+                    std::fill(s, s + nComponents, 0.);
+                }
+                for (int c = 0; c < nComponents; ++c) {
+                    const double t = k[c] * s[c];
+                    p[c] = (float)( max ? (std::max)(a[c], t) : 0.5 * (a[c] + t) );
+                }
+            }
+        }
+    });
+}
+
+// The output of renderRecursive: the last image img over the render window (black beyond its box with Black
+// Outside, else its edge pixels), masked and mixed with the source, the unprocessed channels being the source's
+template <class PIX, int nComponents, int maxValue>
+void
+godRaysWriteOutput(ImageEffect& effect,
+                   const GodRaysRenderParams& p,
+                   const OfxRectI& window,
+                   const OfxRectI& box,
+                   const GodRaysBuffer<nComponents>& img,
+                   const Image* s,
+                   const Image* m,
+                   const OfxsProcessChannels& process,
+                   Image* dst)
+{
+    godRaysForRows(window.y1, window.y2, [&](int y1, int y2) {
+        float tmpPix[nComponents];
+        for (int y = y1; y < y2; ++y) {
+            if ( effect.abort() ) {
+                return;
+            }
+            PIX* dstPix = (PIX*)dst->getPixelAddress(window.x1, y);
+            if (!dstPix) {
+                continue;
+            }
+            for (int x = window.x1; x < window.x2; ++x, dstPix += nComponents) {
+                if ( !godRaysRectIsEmpty(box) && !godRaysRectIsEmpty(img.r) && ( !p.blackOutside || godRaysRectContains(box, x, y) ) ) {
+                    int ix = x, iy = y;
+                    godRaysClampToRect(box, &ix, &iy);
+                    const float* q = img.at(ix, iy);
+                    std::copy(q, q + nComponents, tmpPix);
+                } else {
+                    std::fill(tmpPix, tmpPix + nComponents, 0.f);
+                }
+                ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, s, p.doMasking, m, (float)p.mix, p.maskInvert, dstPix, p.maskFringe);
+                if ( !ofxsProcessChannelsAll(process, nComponents) ) {
+                    ofxsCopyBackUnprocessedChannels<PIX, nComponents>(s ? static_cast<const PIX*>( s->getPixelAddress(x, y) ) : nullptr, dstPix, process);
+                }
+            }
+        }
+    });
+}
+
+// The parameters of a GodRays 2 render at time (src: the source image, whose folded edge handling, on a host that
+// folds it, replaces Black Outside, as in setupAndProcess)
+GodRaysRenderParams
+GodRaysPlugin::getRenderParams(double time,
+                               const Image* src) const
+{
+    GodRaysRenderParams p;
+    if (_invert) {
+        _invert->getValueAtTime(time, p.invert);
+    }
+    p.blackOutside = getBlackOutside(time, src);
+    if (_mix) {
+        _mix->getValueAtTime(time, p.mix);
+    }
+    p.steps = getRecursiveSteps(time);
+    if (_fromColor) {
+        _fromColor->getValueAtTime(time, p.fromColor[0], p.fromColor[1], p.fromColor[2], p.fromColor[3]);
+    }
+    if (_toColor) {
+        _toColor->getValueAtTime(time, p.toColor[0], p.toColor[1], p.toColor[2], p.toColor[3]);
+    }
+    if (_gamma) {
+        _gamma->getValueAtTime(time, p.gamma[0], p.gamma[1], p.gamma[2], p.gamma[3]);
+    }
+    if (_max) {
+        _max->getValueAtTime(time, p.max);
+    }
+    p.doMasking = ( ( !_maskApply || _maskApply->getValueAtTime(time) ) && _maskClip && _maskClip->isConnected() );
+    if (p.doMasking && _maskInvert) {
+        _maskInvert->getValueAtTime(time, p.maskInvert);
+    }
+    p.maskFringe = p.doMasking && _maskFringe && _maskFringe->getValueAtTime(time);
+
+    return p;
+}
+
+// The box of the image 0 of the passes: the source's RoD, or, through a transform that the host attached to the
+// source, the box of its image (the RoD of the output if a corner goes behind the camera or beyond the int range);
+// *srcInv is then the inverse of that transform (pixels), and *srcTransformed true
+inline OfxRectI
+godRaysSourceBox(const Image& src,
+                 const Image& dst,
+                 Matrix3x3* srcInv,
+                 bool* srcTransformed)
+{
+    const OfxRectI& rod = src.getRegionOfDefinition();
+    OfxRectI box0 = rod;
+    *srcTransformed = false;
+    if ( !src.getTransformIsIdentity() ) {
+        double t[9];
+        src.getTransform(t);
+        const Matrix3x3 srcMat(t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8]);
+        if ( srcMat.inverse(srcInv) ) {
+            *srcTransformed = true;
+            if ( !godRaysTransformRect(srcMat, rod, 0, 0, &box0) ) {
+                box0 = dst.getRegionOfDefinition();
+            }
+        } else {
+            box0 = OfxRectI{0, 0, 0, 0};
+        }
+    }
+
+    return box0;
+}
+
 // GodRays 2: Steps passes, each the average (or, with Max, the maximum) of the previous image and of its transform by
 // the next fractional power of the whole transform, from the largest, M^(1/2), to the smallest, M^(1/2^Steps), the
 // transformed image multiplied by the matching power of the ratio of the colors (godRaysColor). The 2^Steps samples
@@ -1740,6 +1910,9 @@ GodRaysPlugin::getRecursiveSteps(double time) const
 // pass reads for the render window (godRaysPlanRegions), whose source region getRegionsOfInterest() asks for. This
 // matches the tests/nuke reference renders of ramps to about 1e-3 (the reference reads its filters from a table of
 // 1/64 pixel, godRaysSample evaluates them exactly), away from the edges that the rays leave.
+// The stages, in order: the parameters (getRenderParams), the colors of the passes (godRaysPassColors), the plan of
+// the passes and of the regions to compute (getPasses, godRaysSourceBox, godRaysPlanRegions), the image 0
+// (godRaysFillImage0), the passes (godRaysPass), and the output (godRaysWriteOutput).
 template <class PIX, int nComponents, int maxValue, FilterEnum filter, bool clamp>
 void
 GodRaysPlugin::renderRecursive(const RenderArguments &args)
@@ -1763,232 +1936,46 @@ GodRaysPlugin::renderRecursive(const RenderArguments &args)
          ( ( src->getPixelDepth() != dst->getPixelDepth() ) || ( src->getPixelComponents() != dst->getPixelComponents() ) ) ) {
         throwSuiteStatusException(kOfxStatFailed);
     }
-    bool invert = false;
-    if (_invert) {
-        _invert->getValueAtTime(time, invert);
-    }
-    bool blackOutside = true;
-    if (_blackOutside) {
-        _blackOutside->getValueAtTime(time, blackOutside);
-    }
-#ifdef OFXS_SUPPORT_HAS_TRANSFORM_EDGES
-    // the folded edge handling of the upstream transforms, as in setupAndProcess
-    if ( src.get() && getImageEffectHostDescription()->supportsTransformEdges ) {
-        const TransformEdgesEnum folded = src->getTransformEdges();
-        if (folded != eTransformEdgesNone) {
-            blackOutside = (folded == eTransformEdgesBlackOutside);
-        }
-    }
-#endif
-    double mix = 1.;
-    if (_mix) {
-        _mix->getValueAtTime(time, mix);
-    }
-    const int steps = getRecursiveSteps(time);
-    double fromColor[4] = {1., 1., 1., 1.};
-    double toColor[4] = {1., 1., 1., 1.};
-    double gamma[4] = {1., 1., 1., 1.};
-    bool max = false;
-    if (_fromColor) {
-        _fromColor->getValueAtTime(time, fromColor[0], fromColor[1], fromColor[2], fromColor[3]);
-    }
-    if (_toColor) {
-        _toColor->getValueAtTime(time, toColor[0], toColor[1], toColor[2], toColor[3]);
-    }
-    if (_gamma) {
-        _gamma->getValueAtTime(time, gamma[0], gamma[1], gamma[2], gamma[3]);
-    }
-    if (_max) {
-        _max->getValueAtTime(time, max);
-    }
-    const bool doMasking = ( ( !_maskApply || _maskApply->getValueAtTime(time) ) && _maskClip && _maskClip->isConnected() );
-    auto_ptr<const Image> mask(doMasking ? _maskClip->fetchImage(time) : 0);
-    bool maskInvert = false;
-    if (doMasking && _maskInvert) {
-        _maskInvert->getValueAtTime(time, maskInvert);
-    }
-    const bool maskFringe = doMasking && _maskFringe && _maskFringe->getValueAtTime(time);
+    const GodRaysRenderParams p = getRenderParams( time, src.get() );
+    auto_ptr<const Image> mask(p.doMasking ? _maskClip->fetchImage(time) : 0);
     const OfxsProcessChannels process = _process.atTime(time);
     const OfxRectI& window = args.renderWindow;
 
-    // the colors: From Color's (the identity) on the source, and, in pass i, the ratio of the colors of the
-    // amounts 2^-(i+1) and 0 (godRaysColor is geometric: the products over the passes give the 2^Steps colors)
     double color0[nComponents];
-    std::vector<std::array<double, nComponents> > ratio(steps);
-    for (int c = 0; c < nComponents; ++c) {
-        const int ci = (nComponents == 1) ? 3 : c;
-        // (without a pass, a Steps of 0 or less: the source times From Color)
-        color0[c] = godRaysColor(fromColor[ci], toColor[ci], gamma[ci], 0.);
-        for (int i = 0; i < steps; ++i) {
-            const double col = godRaysColor( fromColor[ci], toColor[ci], gamma[ci], std::ldexp(1., -(i + 1)) );
-            ratio[i][c] = (color0[c] > 0.) ? col / color0[c] : 0.;
-        }
-    }
+    std::vector<std::array<double, nComponents> > ratio;
+    godRaysPassColors<nComponents>(p, color0, &ratio);
 
-    // the passes, and the box of the image 0: the source's RoD, or, through a transform that the host attached to the
-    // source, the box of its image (the RoD of the output if a corner goes behind the camera or beyond the int range)
     GodRaysPlan plan;
     OfxRectI box0 = {0, 0, 0, 0};
     Matrix3x3 srcInv; // the inverse of the transform attached to the source (pixels), if any
     bool srcTransformed = false;
     if ( src.get() ) {
         const bool fielded = args.fieldToRender == eFieldLower || args.fieldToRender == eFieldUpper;
-        getPasses(time, args.renderView, args.renderScale, fielded, src->getPixelAspectRatio(), invert, steps, &plan);
-        const OfxRectI& rod = src->getRegionOfDefinition();
-        box0 = rod;
-        if ( !src->getTransformIsIdentity() ) {
-            double t[9];
-            src->getTransform(t);
-            const Matrix3x3 srcMat(t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8]);
-            if ( srcMat.inverse(&srcInv) ) {
-                srcTransformed = true;
-                if ( !godRaysTransformRect(srcMat, rod, 0, 0, &box0) ) {
-                    box0 = dst->getRegionOfDefinition();
-                }
-            } else {
-                box0 = OfxRectI{0, 0, 0, 0};
-            }
-        }
+        getPasses(time, args.renderView, args.renderScale, fielded, src->getPixelAspectRatio(), p.invert, p.steps, &plan);
+        box0 = godRaysSourceBox(*src, *dst, &srcInv, &srcTransformed);
     }
-    godRaysPlanRegions(filter, blackOutside, box0, window, &plan);
-    const std::vector<OfxRectI>& boxes = plan.boxes;
-    const std::vector<OfxRectI>& regions = plan.regions;
+    godRaysPlanRegions(filter, p.blackOutside, box0, window, &plan);
 
-    // the image 0: the source (through the transform that the host attached to it), From Color times
     GodRaysBuffer<nComponents> img;
-    img.allocate(regions[0]);
-    if ( src.get() && !godRaysRectIsEmpty(regions[0]) ) {
-        const Image* s = src.get();
-        const OfxRectI r = regions[0];
-        godRaysForRows(r.y1, r.y2, [&](int y1, int y2) {
-            float tmpPix[nComponents];
-            for (int y = y1; y < y2; ++y) {
-                if ( abort() ) {
-                    return;
-                }
-                for (int x = r.x1; x < r.x2; ++x) {
-                    float* p = img.at(x, y);
-                    if (srcTransformed) {
-                        // filtered over its footprint, as version 1 samples it (setupAndProcess)
-                        const double X = x + 0.5, Y = y + 0.5;
-                        const double tx = srcInv(0,0) * X + srcInv(0,1) * Y + srcInv(0,2);
-                        const double ty = srcInv(1,0) * X + srcInv(1,1) * Y + srcInv(1,2);
-                        const double z = srcInv(2,0) * X + srcInv(2,1) * Y + srcInv(2,2);
-                        if (z > 0.) {
-                            const double Jxx = (srcInv(0,0) * z - tx * srcInv(2,0)) / (z * z);
-                            const double Jxy = (srcInv(0,1) * z - tx * srcInv(2,1)) / (z * z);
-                            const double Jyx = (srcInv(1,0) * z - ty * srcInv(2,0)) / (z * z);
-                            const double Jyy = (srcInv(1,1) * z - ty * srcInv(2,1)) / (z * z);
-                            ofxsFilterInterpolate2DSuper<PIX, nComponents, filter, clamp>(tx / z, ty / z, Jxx, Jxy, Jyx, Jyy, s, blackOutside, tmpPix);
-                        } else {
-                            std::fill(tmpPix, tmpPix + nComponents, 0.f);
-                        }
-                    } else {
-                        // (inside the RoD: black where the host gave smaller bounds than the RoI)
-                        const PIX* sp = (const PIX*)s->getPixelAddress(x, y);
-                        for (int c = 0; c < nComponents; ++c) {
-                            tmpPix[c] = sp ? (float)sp[c] : 0.f;
-                        }
-                    }
-                    for (int c = 0; c < nComponents; ++c) {
-                        p[c] = (float)(color0[c] * tmpPix[c]);
-                    }
-                }
-            }
-        });
+    img.allocate(plan.regions[0]);
+    if ( src.get() ) {
+        godRaysFillImage0<PIX, nComponents, filter, clamp>(*this, *src, srcTransformed, srcInv, p.blackOutside, color0, &img);
     }
-
-    // the passes
-    for (int i = 0; i < steps; ++i) {
+    for (int i = 0; i < p.steps; ++i) {
         if ( abort() ) {
             return;
         }
         GodRaysBuffer<nComponents> next;
-        next.allocate(regions[i + 1]);
-        const OfxRectI r = regions[i + 1];
-        const OfxRectI b = boxes[i];
-        const OfxRectI tb = plan.tboxes[i];
-        const bool sampleOk = plan.invOk[i] && plan.readOk[i] && !godRaysRectIsEmpty(b) && !godRaysRectIsEmpty(img.r);
-        const Matrix3x3 H = plan.inv[i];
-        const bool edge = plan.edges[i];
-        const double* k = ratio[i].data();
-        godRaysForRows(r.y1, r.y2, [&](int y1, int y2) {
-            double s[nComponents];
-            for (int y = y1; y < y2; ++y) {
-                if ( abort() ) {
-                    return;
-                }
-                for (int x = r.x1; x < r.x2; ++x) {
-                    float* p = next.at(x, y);
-                    // the previous image (black outside its box with Black Outside, else its edge)
-                    double a[nComponents] = {};
-                    if ( !godRaysRectIsEmpty(b) && !godRaysRectIsEmpty(img.r) && ( !blackOutside || godRaysRectContains(b, x, y) ) ) {
-                        int ax = x, ay = y;
-                        godRaysClampToRect(b, &ax, &ay);
-                        const float* q = img.at(ax, ay);
-                        for (int c = 0; c < nComponents; ++c) {
-                            a[c] = q[c];
-                        }
-                    }
-                    // the transformed image (black outside its box with Black Outside)
-                    bool sampled = false;
-                    if ( sampleOk && ( !blackOutside || godRaysRectContains(tb, x, y) ) ) {
-                        const double X = x + 0.5, Y = y + 0.5;
-                        const double z = H(2,0) * X + H(2,1) * Y + H(2,2);
-                        if (z > 0.) {
-                            godRaysSample<nComponents, filter, clamp>( img, b, edge, (H(0,0) * X + H(0,1) * Y + H(0,2)) / z,
-                                                                      (H(1,0) * X + H(1,1) * Y + H(1,2)) / z,
-                                                                      H(0,0), H(0,1), H(1,0), H(1,1), s );
-                            sampled = true;
-                        }
-                    }
-                    if (!sampled) {
-                        std::fill(s, s + nComponents, 0.);
-                    }
-                    for (int c = 0; c < nComponents; ++c) {
-                        const double t = k[c] * s[c];
-                        p[c] = (float)( max ? (std::max)(a[c], t) : 0.5 * (a[c] + t) );
-                    }
-                }
-            }
-        });
+        next.allocate(plan.regions[i + 1]);
+        godRaysPass<nComponents, filter, clamp>(*this, plan, i, ratio[i].data(), p.blackOutside, p.max, img, &next);
         img.px.swap(next.px);
         img.r = next.r;
     }
     if ( abort() ) {
         return;
     }
-
-    // the output: the last image over the render window, masked and mixed with the source
-    const OfxRectI box = boxes[steps];
-    const Image* s = src.get();
-    const Image* m = mask.get();
-    godRaysForRows(window.y1, window.y2, [&](int y1, int y2) {
-        float tmpPix[nComponents];
-        for (int y = y1; y < y2; ++y) {
-            if ( abort() ) {
-                return;
-            }
-            PIX* dstPix = (PIX*)dst->getPixelAddress(window.x1, y);
-            if (!dstPix) {
-                continue;
-            }
-            for (int x = window.x1; x < window.x2; ++x, dstPix += nComponents) {
-                if ( !godRaysRectIsEmpty(box) && !godRaysRectIsEmpty(img.r) && ( !blackOutside || godRaysRectContains(box, x, y) ) ) {
-                    int ix = x, iy = y;
-                    godRaysClampToRect(box, &ix, &iy);
-                    const float* q = img.at(ix, iy);
-                    std::copy(q, q + nComponents, tmpPix);
-                } else {
-                    std::fill(tmpPix, tmpPix + nComponents, 0.f);
-                }
-                ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, s, doMasking, m, (float)mix, maskInvert, dstPix, maskFringe);
-                if ( !ofxsProcessChannelsAll(process, nComponents) ) {
-                    ofxsCopyBackUnprocessedChannels<PIX, nComponents>(s ? static_cast<const PIX*>( s->getPixelAddress(x, y) ) : nullptr, dstPix, process);
-                }
-            }
-        }
-    });
+    godRaysWriteOutput<PIX, nComponents, maxValue>(*this, p, window, plan.boxes[p.steps], img, src.get(), mask.get(), process,
+                                                   dst.get());
 } // renderRecursive
 
 // Whether the render is GodRays 2's Steps passes (renderRecursive): version 2. Version 1 renders the 2^Steps
@@ -2263,7 +2250,6 @@ GodRaysPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
         }
     }
 
-#ifdef USE_STEPS
     // steps
     {
         IntParamDescriptor* param = desc.defineIntParam(kParamSteps);
@@ -2276,21 +2262,6 @@ GodRaysPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
             page->addChild(*param);
         }
     }
-#else
-    // motionBlur
-    {
-        DoubleParamDescriptor* param = desc.defineDoubleParam(kParamTransform3x3MotionBlur);
-        param->setLabel(kParamTransform3x3MotionBlurLabel);
-        param->setHint(kParamTransform3x3MotionBlurHint);
-        param->setDefault(1.);
-        param->setRange(0., 100.);
-        param->setIncrement(0.01);
-        param->setDisplayRange(0., 4.);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
-#endif
 
     // max
     {
