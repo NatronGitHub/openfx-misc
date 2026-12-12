@@ -1,0 +1,11 @@
+<?xml version="1.0" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg width="100%" height="100%" viewBox="0 0 128 128" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xml:space="preserve" style="fill-rule:evenodd;clip-rule:evenodd;stroke-linejoin:round;stroke-miterlimit:1.41421;">
+    <g id="Co Exposure">
+        <path d="M20,20L108,20L108,108L20,108Z" style="fill:none;stroke:#c8c8c8;stroke-width:8;"/>
+        <path d="M108,20L20,108L108,108Z" style="fill:#c8c8c8;fill-rule:nonzero;"/>
+        <path d="M37,47L57,47L57,53L37,53Z" style="fill:#c8c8c8;"/>
+        <path d="M44,40L50,40L50,60L44,60Z" style="fill:#c8c8c8;"/>
+        <path d="M71,79L91,79L91,85L71,85Z" style="fill:#000000;"/>
+    </g>
+</svg>
