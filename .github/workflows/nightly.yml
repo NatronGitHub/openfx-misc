@@ -277,10 +277,10 @@ jobs:
           - name: separate bundles
             config: separate
             options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release -DOFX_PLUGIN_BUNDLES=SEPARATE
-            # the plug-ins (identifier and version) of Misc, CImg and Shadertoy in a release build:
-            # no plug-in is lost in the split. The sum of their minimums in smoketest.sh's BUNDLES
-            # (update both when a plug-in is added or removed).
-            plugins: 256
+            # check the number of plug-ins (identifier and version) of Misc, CImg and Shadertoy in a
+            # release build: no plug-in is lost in the split. The expected number is counted in the
+            # sources, as smoketest.sh's BUNDLES (plugin-table.py counts --total).
+            count_plugins: true
     steps:
       - name: Checkout branch
         uses: actions/checkout@v5
@@ -304,13 +304,14 @@ jobs:
         if: contains(matrix.options, '-DBUILD_TESTING=ON') || contains(matrix.options, '-DCMAKE_BUILD_TYPE=Debug')
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
       - name: Load test
-        # The install tree. matrix.plugins: the expected number of
-        # plug-ins (ofxload's "<n> binaries, <m> plugins, <e> errors")
+        # The install tree. matrix.count_plugins: check the number of plug-ins (ofxload's
+        # "<n> binaries, <m> plugins, <e> errors") against the sources (plugin-table.py)
         run: |
           .github/tools/loadtest.sh install-${{ matrix.config }} | tee loadtest.log
-          if [ -n "${{ matrix.plugins }}" ]; then
+          if [ "${{ matrix.count_plugins }}" = true ]; then
+            want=$(python3 -I .github/tools/plugin-table.py counts --total)
             n=$(sed -n 's/^[0-9]* binaries, \([0-9]*\) plugins, .*/\1/p' loadtest.log | head -n 1)
-            [ "$n" = "${{ matrix.plugins }}" ] || { echo "::error::$n plug-ins, expected ${{ matrix.plugins }}"; exit 1; }
+            [ "$n" = "$want" ] || { echo "::error::$n plug-ins, expected $want"; exit 1; }
           fi
       - name: Render test (hostDemo)
         if: matrix.rendertest

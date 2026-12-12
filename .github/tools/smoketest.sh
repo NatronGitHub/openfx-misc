@@ -144,12 +144,21 @@ export SMOKETEST_TOOLS
 # ---------------------------------------------------------------------------
 # The expected bundles: "name:minimum number of plug-ins (identifier and major version)"
 # (the counts of a release build, which its "bundles:" line below prints, the same on every CI
-# platform; debug builds have more). A missing bundle, or one with fewer plug-ins, fails the
-# test (raise or lower the minimum when plug-ins are added or removed). Other bundles
-# (DebugProxy) are not required. SMOKETEST_BUNDLES replaces it.
-BUNDLES=(Misc:206 CImg:49 Shadertoy:1 Test:6)
-# shellcheck disable=SC2206
-[ -z "$SMOKETEST_BUNDLES" ] || BUNDLES=($SMOKETEST_BUNDLES)
+# platform; debug builds have more). A missing bundle, or one with fewer plug-ins (e.g. a plug-in
+# that its bundle lost), fails the test. The minimums are counted in the sources
+# (plugin-table.py counts: the mRegisterPluginFactoryInstance lines of the directories of
+# cmake/OFXMiscPlugins.cmake, Shadertoy and Test, outside the "#ifdef DEBUG" parts), so adding
+# or removing a plug-in changes nothing here. Other bundles (DebugProxy) are not required.
+# SMOKETEST_BUNDLES replaces it.
+if [ -n "$SMOKETEST_BUNDLES" ]; then
+    # shellcheck disable=SC2206
+    BUNDLES=($SMOKETEST_BUNDLES)
+else
+    # (tr: the CRLF line ends of a native python on Windows)
+    counts=$(python3 -I "$SMOKETEST_TOOLS/plugin-table.py" counts) ||
+        { echo "smoketest: plugin-table.py counts failed (the expected bundles)"; exit 1; }
+    read -r -a BUNDLES <<< "$(printf '%s' "$counts" | tr -d '\r')"
+fi
 if [ "${SMOKETEST_NO_TEST:-0}" = 1 ]; then
     with_test=("${BUNDLES[@]}") BUNDLES=()
     for b in "${with_test[@]}"; do [ "${b%%:*}" = Test ] || BUNDLES+=("$b"); done

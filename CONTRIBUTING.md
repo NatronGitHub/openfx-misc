@@ -128,9 +128,10 @@ fork them: report a missing feature to
    The configure fails if a directory registers a plug-in but has no line in
    the table.
 3. Add it to the plug-in list of `README.md`.
-4. Update the plug-in counts that the tests check: `BUNDLES` in
-   `.github/tools/smoketest.sh`, and `plugins:` of the "separate bundles" job
-   in `.github/workflows/nightly.yml`.
+
+The plug-in counts that the tests check (the bundles of `smoketest.sh`, the
+"separate bundles" job of `nightly.yml`) are counted in the sources by
+`.github/tools/plugin-table.py counts`: there is nothing to update.
 
 ## Plug-in structure
 
