@@ -50,8 +50,10 @@
 # - the --report JSON file shows a failed render, an output depth other than
 #   the requested one, or an error or fatal message from the plugin;
 # - the output at the first time does not have the expected mean value (mean=r,g,b,a,
-#   normalized to [0,1], within 0.01 or within the tolerance given by tol=; inf or -inf for an
-#   infinite mean, whose sign is checked on the output image),
+#   normalized to [0,1], within 0.01 or within the tolerance given by tol=, plus rtol= times the
+#   magnitude of the expected value if given (for mean= and max=), e.g. tol=1e-6+rtol=1e-6 for a
+#   channel near FLT_MAX next to channels near 1; inf or -inf for an infinite mean, whose sign is
+#   checked on the output image),
 #   the effect is not an identity at all times though it should be (identity:
 #   the isIdentity action), is an identity at some time though its render changes
 #   the input (notidentity: a host would pass the input through), does not have
@@ -497,12 +499,17 @@ if out0:
     mean = [None if v is None else v / scale for v in out0["mean"]]
     fmt = lambda f, v: "null" if v is None else f % v
     desc = "%s %s mean=%s" % (out0["depth"], out0["comps"], ",".join(fmt("%.3g", v) for v in mean))
-    # the tolerance of mean=. 0.01 by default: byte and short inputs and outputs
-    # are quantized
+    # the tolerance of mean= and max=: tol (0.01 by default: byte and short inputs and outputs
+    # are quantized), plus rtol times the magnitude of the expected value
     tol = 0.01
+    rtol = 0.
     for expect in expects.split("+"):
         if expect.startswith("tol="):
             tol = float(expect[4:])
+        elif expect.startswith("rtol="):
+            rtol = float(expect[5:])
+    far = lambda v, w: abs(v - w) > tol + rtol * abs(w)
+    tols = "tolerance %g%s" % (tol, " + %g |expected|" % rtol if rtol else "")
     for expect in expects.split("+"):
         if expect.startswith("range="):
             lo, hi = (float(v) for v in expect[6:].split(","))
@@ -522,7 +529,7 @@ if out0:
         elif expect == "nonconst":
             if out0["min"] == out0["max"]:
                 errors.append("t=0: constant output, expected an image")
-        elif expect.startswith("tol="):
+        elif expect.startswith("tol=") or expect.startswith("rtol="):
             pass
         elif expect.startswith("max="):
             want = [float(v) for v in expect[4:].split(",")]
@@ -530,9 +537,9 @@ if out0:
             # inf, -inf: an infinite maximum, which the report writes as null (a NaN pixel fails the render), and
             # whose sign is checked on the output image
             inf = float("inf")
-            if len(want) != len(got) or any((a is None) != (abs(b) == inf) or (a is not None and abs(a - b) > tol)
+            if len(want) != len(got) or any((a is None) != (abs(b) == inf) or (a is not None and far(a, b))
                                             for a, b in zip(got, want)):
-                errors.append("t=0: max %s, expected %s (tolerance %g)" % (",".join("%.7g" % v if v is not None else "null" for v in got), expect[4:], tol))
+                errors.append("t=0: max %s, expected %s (%s)" % (",".join("%.7g" % v if v is not None else "null" for v in got), expect[4:], tols))
             else:
                 # the sign of an infinite maximum, from the output image
                 errors += ["t=0: " + e for e in infsigns(out0, want, "max")]
@@ -545,8 +552,8 @@ if out0:
             if any((v is None) != (abs(w) == inf) for v, w in zip(mean, want)):
                 errors.append("t=0: no mean for channel(s) %s (null: no finite value, or an infinite mean), expected %s"
                               % (",".join(str(c) for c, v in enumerate(mean) if v is None), expect[5:]))
-            elif len(want) != len(mean) or any(v is not None and abs(v - w) > tol for v, w in zip(mean, want)):
-                errors.append("t=0: mean %s, expected %s (tolerance %g)" % (",".join(fmt("%.7g", v) for v in mean), expect[5:], tol))
+            elif len(want) != len(mean) or any(v is not None and far(v, w) for v, w in zip(mean, want)):
+                errors.append("t=0: mean %s, expected %s (%s)" % (",".join(fmt("%.7g", v) for v in mean), expect[5:], tols))
             else:
                 # the sign of an infinite mean, from the output image
                 errors += ["t=0: " + e for e in infsigns(out0, want, "mean")]

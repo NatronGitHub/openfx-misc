@@ -13,6 +13,6 @@ tests+=(
     # of 1/35 = 0.028571 in every channel (with RGBA, the centers of the normalized colour
     # kernels: 0.0439, 0.0240 and 0.0047)
     "CImgConvolve default Filter Channel|net.sf.cimg.CImgConvolve|filter|float|tol=1e-6+mean=0.028571,0.028571,0.028571,1||--frames 0 -i Source=file:impulse.pfm -i Filter=file:convk.pfm -i Mask=none filterCenter=2 --window 32,24,33,25"
-    "CImgConvolve two FLT_MAX pixels, tap|net.sf.cimg.CImgConvolve|filter|float|tol=1e33+mean=1.70141e38,1.70141e38,1.70141e38,1||--frames 0 -i Source=file:big64.pfm -i Filter=file:ends17.pfm -i Mask=none filterCenter=2 filterChannel=0 --window 18,24,19,25"
+    "CImgConvolve two FLT_MAX pixels, tap|net.sf.cimg.CImgConvolve|filter|float|tol=1e-6+rtol=1e-6+mean=1.701412e38,1.701412e38,1.701412e38,1||--frames 0 -i Source=file:big64.pfm -i Filter=file:ends17.pfm -i Mask=none filterCenter=2 filterChannel=0 --window 18,24,19,25"
     "CImgConvolve two FLT_MAX pixels, no tap|net.sf.cimg.CImgConvolve|filter|float|tol=1e-6+mean=0.5,0.5,0.5,1||--frames 0 -i Source=file:big64.pfm -i Filter=file:ends17.pfm -i Mask=none filterCenter=2 filterChannel=0 --window 19,24,20,25"
 )
