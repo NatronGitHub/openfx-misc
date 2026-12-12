@@ -3905,11 +3905,11 @@ for _name, _nuke, _ofx, _tolerance in (
         ("to 11", {"to_color": [11] * 4}, {"toColor": [11] * 4}, 4e-3),
         ("scale -1", {"scale": -1}, {"scale": [-1, -1]}, 1e-3),
         ("scale -2", {"scale": -2}, {"scale": [-2, -2]}, 1e-3),
-        # an identity transform (Scale 1): the source times the mean of the colors
+        # an identity transform (Scale 1): the source times the mean of the colors, in both
         ("to 0.25 (identity transform)", {"scale": 1, "to_color": [.25] * 4},
          {"scale": [1, 1], "toColor": [.25] * 4}, 1e-3),
         # Scale 0 is a Scale of 1e-5: the copies are scaled down by up to 1e-5, and the filters widen to the
-        # footprint (DOCUMENTED, with a bound twin)
+        # footprint (DOCUMENTED, with its twin)
         ("scale 0", {"scale": 0}, {"scale": [0, 0]}, 1e-3),
         # a Steps of 0 or less: one image, the source times From Color (the reference passes the source
         # through: DOCUMENTED)
@@ -5416,52 +5416,6 @@ CASES += [
 ]
 
 
-# ------------------------------------------- Twins of documented differences
-# Each known difference keeps a passing twin unless every compared pixel of it
-# fails (maintainer, 2026-12-11): the same render with its tolerance just above
-# the measured largest difference ("bound"), or without the pixels that differ
-# (a region), so that the accepted difference is held and a regression still
-# fails. (The GodRays Translate twins are with their cases above.)
-def _twin(name, label, **kwargs):
-    """Adds the twin of the case name: a copy named "name, label"."""
-    (base,) = [_c for _c in CASES if _c["name"] == name]
-    CASES.append(dict(base, name="%s, %s" % (name, label), **kwargs))
-
-
-# Impulse 0.01 offset: only the columns whose x is 0.005 or 0.0098 pixel
-# before a checker edge differ (x = 3, 7, ... 27); y matches everywhere. The
-# twins hold the first 3 columns (90 of the 690 pixels that match): a region
-# can't skip every fourth column; they become a count bound (210 pixels)
-# once tests/nuke has one (#597).
-_twin("STMap shift 0.495,0.505, impulse, checker", "first 3 columns",
-      region=(0, 0, 3, 30))
-_twin("STMap shift 0.4902,0.4898, impulse, checker", "first 3 columns",
-      region=(0, 0, 3, 30))
-# UV derivatives: the IDistort case differs only at x = 7 and 8, y >= 22
-_twin("IDistort uv = rgb, alpha ramp from 0", "rows below 22",
-      region=(0, 0, WIDTH, 22))
-_twin("STMap uv = rgb, blur = blue, alpha ramp from 0", "bound",
-      tolerance=1.8e-2)
-# the V flipped case differs only on the last column and the last row (47
-# of their 63 pixels): the others at the case's tolerance
-_twin("STMap uv = rgb, V flipped, blur = blue (1), blur scale 3, checker",
-      "without the last column and row", region=(0, 0, WIDTH - 1, HEIGHT - 1))
-# IDistort's UV Scale far outside the slider (#581): 87 and 67 of 1024
-# pixels differ, by up to 0.0666 and 0.0615
-_twin("IDistort uv scale -1000", "bound", tolerance=0.07)
-_twin("IDistort uv scale 1100", "bound", tolerance=0.065)
-# Box as the footprint mean
-_twin("STMap shift 0.3,0.7, box, checker", "bound", tolerance=0.16)
-_twin("STMap shift 0.4902,0.4898, box, checker", "bound", tolerance=2.5e-2)
-_twin("STMap uv = rgb, box, checker", "bound", tolerance=0.34)
-_twin("IDistort uv = rgb, uv scale 2, box (minifies)", "bound",
-      tolerance=1.6e-2)
-_twin("IDistort uv = rgb, box", "bound", tolerance=1.5e-2)
-# GodRays 2 at Scale 0: the passes' filters widen to the footprint, up to
-# 64 pixels
-_twin("GodRays scale 0", "bound", tolerance=1.7e-2)
-
-
 # ----------------------------------------------- Known divergences, by case
 # The differences the runs found, with the issue that records each one
 # (DOCUMENTED: differences that are intentional, accepted, or come from
@@ -5479,7 +5433,8 @@ KNOWN = {
         # far wider than the kernel's cap (16 pixels), the reference's values
         # step every second row (0.06 at most); no model found (neither a
         # sample centre clamped to the source nor a narrower cap)
-        ("IDistort uv scale -1000", None), ("IDistort uv scale 1100", None)],
+        ("IDistort uv scale -1000", twin(89, 0.069)),
+        ("IDistort uv scale 1100", twin(69, 0.064))],
     DOCUMENTED: [
         # Exposure with Black Point 1 and no exposure change (red, green and
         # blue 0): the reference outputs NaN in every processed channel (on
@@ -5670,9 +5625,11 @@ KNOWN = {
         # strip); with "skew 0.2", 187, all in its strip of 6 columns and 3
         # rows (270 pixels). The same renders without that strip pass (the
         # twins: not every pixel differs, so they are kept).
-        ("GodRays translate 3 -2, steps 3, full frame", None),
-        ("GodRays translate 3 -2, rotate 10, steps 3, full frame", None),
-        ("GodRays translate 3 -2, skew 0.2, steps 3, full frame", None),
+        ("GodRays translate 3 -2, steps 3, full frame", twin(186, 0.94)),
+        ("GodRays translate 3 -2, rotate 10, steps 3, full frame",
+         twin(170, 0.67)),
+        ("GodRays translate 3 -2, skew 0.2, steps 3, full frame",
+         twin(189, 0.92)),
         # The reference documents its premultiplied knob, for IDistort and
         # STMap, as "Check this if the UV and blur channels have been
         # premultiplied by the alpha channel, such as when output by a
@@ -5708,14 +5665,14 @@ KNOWN = {
         # forward differences); "IDistort uv = rgb, uv scale 2"
         # 0.0155 (15, 3: -1.630, -1.646); "IDistort uv = rgb" 0.0142 (19, 8:
         # -0.989, -0.974). Pixels beyond 2e-3: 371, 322, 360, 949 and 989
-        # (of 900, 900, 1024, 1024 and 1024); each has a bound twin.
+        # (of 900, 900, 1024, 1024 and 1024), which their twins allow.
         # Evidence: with the copy, these cases matched the
         # reference within 1e-4 (the two shifts) and 1e-3 (the others).
-        ("STMap shift 0.3,0.7, box, checker", None),
-        ("STMap shift 0.4902,0.4898, box, checker", None),
-        ("STMap uv = rgb, box, checker", None),
-        ("IDistort uv = rgb, uv scale 2, box (minifies)", None),
-        ("IDistort uv = rgb, box", None),
+        ("STMap shift 0.3,0.7, box, checker", twin(375, 0.16)),
+        ("STMap shift 0.4902,0.4898, box, checker", twin(326, 0.026)),
+        ("STMap uv = rgb, box, checker", twin(364, 0.34)),
+        ("IDistort uv = rgb, uv scale 2, box (minifies)", twin(959, 0.018)),
+        ("IDistort uv = rgb, box", twin(999, 0.017)),
         # The reference's UV derivatives (the footprint of IDistort and
         # STMap) are forward differences, u(x + 1) - u(x), on every pixel,
         # so its footprint is half a pixel off; on the last column (row)
@@ -5731,13 +5688,13 @@ KNOWN = {
         # alpha ramp from 0" 0.0175 (8, 0: -0.793, -0.775); "STMap uv =
         # rgb, V flipped, blur = blue (1), blur scale 3, checker" 0.131
         # (31, 31, the last column and row: 1.095, 0.964). Pixels beyond the
-        # tolerance: 15 of 1024 (x = 7 and 8, y >= 22: a region twin), 150
-        # of 768 (a bound twin) and 47 of 1024 (all on the last column and
-        # row: a region twin). Evidence: these
-        # cases passed (at 2e-3, 4e-3 and 2e-2) with forward differences.
-        ("IDistort uv = rgb, alpha ramp from 0", None),
-        ("STMap uv = rgb, blur = blue, alpha ramp from 0", None),
-        ("STMap uv = rgb, V flipped, blur = blue (1), blur scale 3, checker", None),
+        # tolerance: 15 of 1024 (x = 7 and 8, y >= 22), 150 of 768 and 47
+        # of 1024 (all on the last column and row), which their twins allow.
+        # Evidence: these cases passed (at 2e-3, 4e-3 and 2e-2) with forward differences.
+        ("IDistort uv = rgb, alpha ramp from 0", twin(17, 0.017)),
+        ("STMap uv = rgb, blur = blue, alpha ramp from 0", twin(152, 0.022)),
+        ("STMap uv = rgb, V flipped, blur = blue (1), blur scale 3, checker",
+         twin(49, 0.16)),
         # With Filter = Impulse, the reference's IDistort and STMap take the
         # pixel that contains the sample position plus 0.01 pixel along x
         # and y (#467, where IDistort and STMap 3 first copied it): measured
@@ -5750,10 +5707,10 @@ KNOWN = {
         # pixel near the pixel edges. Measured: the full contrast of the
         # checker, 1.75 (x = 3, y = 0, red: the reference 1.5, ours -0.25),
         # in both cases, on 210 of the 900 pixels (the columns x = 3, 7, ...
-        # 27: region twins without them). Evidence: these cases passed at
+        # 27), which their twins allow. Evidence: these cases passed at
         # 1e-4 with the 0.01 offset.
-        ("STMap shift 0.495,0.505, impulse, checker", None),
-        ("STMap shift 0.4902,0.4898, impulse, checker", None),
+        ("STMap shift 0.495,0.505, impulse, checker", twin(212, 1.8)),
+        ("STMap shift 0.4902,0.4898, impulse, checker", twin(212, 1.8)),
         # With Gamma 0, the reference's GodRays draws every intermediate
         # image in the colour 1, ignoring From Color and To Color (#583,
         # where GodRays 2 first copied it). We use the limit as Gamma
@@ -5771,10 +5728,11 @@ KNOWN = {
         # documentation says that the number of intermediate images is
         # 2^steps and that the initial image is multiplied by From Color, so
         # 2^0 = 1 image times From Color. GodRays 2 renders that: the source
-        # times From Color (and, likewise, an identity transform renders the
-        # source times the mean of the colors, with Max the largest). This is
-        # a defect of the reference of the same kind as Gamma 0: a colour
-        # param stops working at some values of another param. Measured: 2.94 at most
+        # times From Color. (With an identity transform, both render the
+        # source times the mean of the colors: "GodRays to 0.25 (identity
+        # transform)" passes.) This is a defect of the reference of the same
+        # kind as Gamma 0: a colour param stops working at some values of
+        # another param. Measured: 2.94 at most
         # (x = 31, y = 0, red: the reference 2.9375, the source, ours
         # 5.875, twice the source); all 1024 pixels differ (no twin).
         # Evidence: this case passed while GodRays 2 copied the pass-through.
@@ -5797,8 +5755,8 @@ KNOWN = {
         # narrower limit: with 16 pixels, ours matched them within 7.93e-3.
         # A limit on the filter width, not a defect of either; not matched.
         # Measured: 1.6e-2 at most, at 3 pixels from the center, 7.93e-3
-        # elsewhere (bound twin).
-        ("GodRays scale 0", None),
+        # elsewhere; 53 of the 1024 pixels past 1e-3, which its twin allows.
+        ("GodRays scale 0", twin(55, 0.017)),
         # Premult supports only RGBA: the host converts an RGB input to RGBA
         # (ofxClipPreferences.rst), with an alpha of 1 in hostDemo and Natron,
         # so Premult passes it through (issue #474); the reference gives black
