@@ -112,8 +112,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: .github/tools/check-cimg-patches.sh master
 
-  # The plug-in list of README.md (as ci.yml's lint job), here too because a change to README.md
-  # alone runs no PR CI (ci.yml ignores '**/*.md').
+  # The plug-in list of README.md (as ci.yml's Ubuntu job), here too because ci.yml skips its builds
+  # for a change to README.md alone (its changes job then runs the same check).
   # Rolling: no build
   readme:
     name: README plug-in list
