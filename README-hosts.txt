@@ -341,6 +341,8 @@ Misc:
   that variable set (e.g. OFX_PLUGIN_PATH=<prefix>/OFX/Plugins).
   The free Resolve 21.2 has no external scripting (the Preferences option, and access from another
   process, are Studio only): scripts run inside Resolve (Workspace > Scripts, or the Console).
+  Workspace > Scripts lists only Lua scripts (not Python), and that Lua has no io and no
+  os.execute; its print() goes to Resolve's stdout, not to the Console.
   Source: maintainer test, 2026-11-27, and Resolve's Developer/Scripting/README.md; see
   https://github.com/NatronGitHub/openfx-misc/issues/437.
 
