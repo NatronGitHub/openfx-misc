@@ -320,6 +320,9 @@ pfm("histeq3.pfm", 64, 48, lambda x, y, c: 0.25 if x < 16 else 0.5 if x < 32 els
 # only reads finite inputs, so an infinity comes from the plug-in's unpremult)
 pfm("infsrc.pfm", 64, 48, lambda x, y, c: (3e38, 5e-4, 2.5e-4)[c] if (x, y) == (0, 0) else 0.25 if x < 32 else 0.75)
 pfm("infsrc.alpha.pfm", 64, 48, lambda x, y, c: 1e-3 if (x, y) == (0, 0) else 1., 1)
+# infopp.pfm: infsrc.pfm, except that pixel (0,0) is (-3e38, 3e38, 2.5e-4), which unpremultiplies to (-inf, inf, 0.25)
+# with infsrc.alpha.pfm: opposite infinities in one pixel
+pfm("infopp.pfm", 64, 48, lambda x, y, c: (-3e38, 3e38, 2.5e-4)[c] if (x, y) == (0, 0) else 0.25 if x < 32 else 0.75)
 # kimpulse.pfm: a 64x64 PF, black except a white pixel at (32,32) (the filter kernels, #270)
 pfm("kimpulse.pfm", 64, 64, lambda x, y, c: 1. if (x, y) == (32, 32) else 0.)
 # mirror65.pfm: a 65x8 PF (an odd width), white at x 0 to 9, black elsewhere (Mirror at render scale 0.5)

@@ -23,7 +23,7 @@
 
 #include <cmath>
 #include <algorithm>
-#include <cfloat> // DBL_MAX, FLT_MAX
+#include <cfloat> // DBL_MAX
 
 #include "ofxsProcessing.H"
 #include "ofxsMaskMix.h"
@@ -31,6 +31,8 @@
 #include "ofxsCoords.h"
 #include "ofxsLut.h"
 #include "ofxsMacros.h"
+#include "ofxsMerging.h" // MergeImages2D::MergeLimit
+#include "ofxsNonFinite.h" // roundFromDouble
 #include "ofxsThreadSuite.h"
 
 using namespace OFX;
@@ -45,7 +47,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "The Contrast adjustment works using the formula: Output = (Input/0.18)^Contrast*0.18. " \
     "Negative values are multiplied by (0.18^(1-Contrast))^(1/Gamma). Gamma 0 gives 1 for positive values and keeps the negative ones, " \
     "and a Gamma between 0 and 0.001 gives the same output as 0.001 " \
-    "(before version 3, Contrast and Gamma left the negative values unchanged, and Gamma 0 gave 0 below 1 and the largest float above 1).\n" \
+    "(before version 3, Contrast and Gamma left the negative values unchanged, and Gamma 0 gave 0 below 1 and infinity above 1).\n" \
     "\n" \
     "See also: https://compositormathematic.wordpress.com/2013/07/06/gamma-contrast/"
 
@@ -54,13 +56,16 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 1.0: initial version
 // version 2.0: use kNatronOfxParamProcess* parameters
 // version 2.1: add range params
-// version 2.2: gamma = 0 gives its limit (0 below 1, 1 at 1, FLT_MAX above 1) instead of dividing by zero, and
-//              the results of a small gamma are capped to FLT_MAX; NaN/inf-safe premultiply
-//              (SupportExt #73, #79); a NaN value no longer converts NaN to int for the curve lookup (#178);
+// version 2.2: gamma = 0 gives its limit (0 below 1, 1 at 1, +inf above 1) instead of dividing by zero, and a
+//              result beyond the float range is +-inf (#661); NaN/inf-safe premultiply (SupportExt #73, #79);
+//              a NaN value no longer converts NaN to int for the curve lookup (#178);
 //              add the Mix Luminance and Test parameters (default 0 and off) (#289)
 // version 3.0: Clamp Black is off by default (#272); Contrast and Gamma also change the negative values, and
 //              Gamma 0 and the small gammas follow the reference (#289, see contrastGammaV3()). Version 2.2 is
 //              kept, obsolete.
+// #661, in the current minor versions: an infinite value gives no NaN in the luminance of the tone ranges, where
+//      they are weighted, in Saturation, Gain and the Mix Luminance shift: the result is the limit of the formula
+//      (a weight or a gain of 0 ignores it)
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
@@ -205,6 +210,25 @@ enum class ContrastGammaEnum
     eVersion3, // since kVersionContrastGamma
 };
 
+// The luminance of (r0, g0, b0) as a MergeLimit, the limit where every infinite value is the same huge value (see
+// RGBAPixel::saturated()): Maximum is one of the values, and the other formulas are linear, with the luminances of
+// the primaries as coefficients. The values must not be NaN.
+static MergeImages2D::MergeLimit
+luminanceLimit(double r0,
+               double g0,
+               double b0,
+               LuminanceMathEnum luminanceMath)
+{
+    using MergeImages2D::MergeLimit;
+    if (luminanceMath == eLuminanceMathMaximum) {
+        return MergeLimit( luminance(r0, g0, b0, luminanceMath) );
+    }
+
+    return luminance(1., 0., 0., luminanceMath) * MergeLimit(r0) +
+           luminance(0., 1., 0., luminanceMath) * MergeLimit(g0) +
+           luminance(0., 0., 1., luminanceMath) * MergeLimit(b0);
+}
+
 template<bool processR, bool processG, bool processB, bool processA>
 struct RGBAPixel
 {
@@ -244,21 +268,67 @@ struct RGBAPixel
         h.applyGroup(hValues);
 
         if (processR) {
-            r = s.r * s_scale + m.r * m_scale + h.r * h_scale;
+            r = weighted(s.r, s_scale, m.r, m_scale, h.r, h_scale);
         }
         if (processG) {
-            g = s.g * s_scale + m.g * m_scale + h.g * h_scale;
+            g = weighted(s.g, s_scale, m.g, m_scale, h.g, h_scale);
         }
         if (processB) {
-            b = s.b * s_scale + m.b * m_scale + h.b * h_scale;
+            b = weighted(s.b, s_scale, m.b, m_scale, h.b, h_scale);
         }
         if (processA) {
-            a = s.a * s_scale + m.a * m_scale + h.a * h_scale;
+            a = weighted(s.a, s_scale, m.a, m_scale, h.a, h_scale);
         }
         applyGroup(masterValues);
     }
 
 private:
+    // The sum of the shadows, midtones and highlights results weighted by their tone ranges. Where an infinite
+    // result makes it a NaN (inf * 0 for a range of weight 0, or opposite infinities), it is the limit of the sum,
+    // every infinite result being the same huge value (MergeLimit): a weight 0 ignores its range.
+    static double weighted(double vS,
+                           double wS,
+                           double vM,
+                           double wM,
+                           double vH,
+                           double wH)
+    {
+        const double v = vS * wS + vM * wM + vH * wH;
+        if ( !MergeImages2D::mergeMadeNaN(v, vS, wS, vM, wM, vH, wH) ) {
+            return v;
+        }
+        using MergeImages2D::MergeLimit;
+
+        return ( MergeLimit(vS) * wS + MergeLimit(vM) * wM + MergeLimit(vH) * wH ).value();
+    }
+
+    // (1 - c) l + c v, the result of Saturation c of the value v of luminance l. Where an infinite input makes it a
+    // NaN (0 inf with c = 0, or inf - inf, also in the luminance), it is the limit of the formula, every infinite
+    // input (r0, g0, b0) being the same huge value (MergeLimit), as in the Saturation plug-in.
+    double saturated(double result,
+                     double c,
+                     double v,
+                     double r0,
+                     double g0,
+                     double b0) const
+    {
+        if ( !MergeImages2D::mergeMadeNaN(result, c, r0, g0, b0) ) {
+            return result;
+        }
+        using MergeImages2D::MergeLimit;
+
+        return ( (1. - c) * luminanceLimit(r0, g0, b0, luminanceMath) + c * MergeLimit(v) ).value();
+    }
+
+    // c v, the Gain c of the value v: a gain of 0 gives 0 for an infinite value too (0 inf would be NaN)
+    static double gained(double v,
+                         double c)
+    {
+        const double result = v * c;
+
+        return MergeImages2D::mergeMadeNaN(result, v, c) ? 0. : result;
+    }
+
     void applySaturation(const ColorControlValues &c)
     {
         if (!(processR && c.r != 1.) &&
@@ -267,15 +337,18 @@ private:
 
             return;
         }
-        double l = luminance(r, g, b, luminanceMath);
+        const double r0 = r;
+        const double g0 = g;
+        const double b0 = b;
+        const double l = luminance(r0, g0, b0, luminanceMath);
         if (processR && c.r != 1.) {
-            r = (1.f - c.r) * l + c.r * r;
+            r = saturated( (1.f - c.r) * l + c.r * r0, c.r, r0, r0, g0, b0 );
         }
         if (processG && c.g != 1.) {
-            g = (1.f - c.g) * l + c.g * g;
+            g = saturated( (1.f - c.g) * l + c.g * g0, c.g, g0, r0, g0, b0 );
         }
         if (processB && c.b != 1.) {
-            b = (1.f - c.b) * l + c.b * b;
+            b = saturated( (1.f - c.b) * l + c.b * b0, c.b, b0, r0, g0, b0 );
         }
     }
 
@@ -318,7 +391,7 @@ private:
     }
 
     // Version 2: Contrast then Gamma, ((v / 0.18)^contrast * 0.18)^(1 / gamma), for v > 0; the other values are
-    // unchanged; Gamma 0 gives 0 below 1, 1 at 1, FLT_MAX above 1 (see gammaFunc())
+    // unchanged; Gamma 0 gives 0 below 1, 1 at 1, +inf above 1 (see gammaFunc())
     static double contrastGammaV2(double v,
                                   double contrast,
                                   double gamma)
@@ -336,7 +409,7 @@ private:
 
     // Version 3, the tests/nuke reference: as version 2 for v > 0, negative values are multiplied by
     // (0.18^(1 - contrast))^(1 / gamma), Gamma 0 gives 1 for positive values and keeps the negative ones, a gamma
-    // in (0, 0.001) is 0.001; the results are capped to the float range, and infinite or NaN values are kept
+    // in (0, 0.001) is 0.001; a result beyond the float range is +-inf, and infinite or NaN values are kept
     static double contrastGammaV3(double v,
                                   double contrast,
                                   double gamma)
@@ -348,16 +421,17 @@ private:
         const double exponent = (gamma == 0.) ? 0. : 1. / ( (gamma > 0. && gamma < kGammaMin) ? kGammaMin : gamma );
         if (v > 0) {
             if (contrast != 1.) {
-                v = (std::min)( std::pow(v / 0.18, contrast) * 0.18, (double)FLT_MAX );
+                v = std::pow(v / 0.18, contrast) * 0.18;
             }
 
-            // pow of a positive value is never NaN; pow(0, 0) (contrast underflow, gamma 0) is 1
-            return (std::min)( std::pow(v, exponent), (double)FLT_MAX );
+            // pow of a positive value, maybe +inf, is never NaN; pow(0, 0) (contrast underflow, gamma 0) and
+            // pow(inf, 0) (contrast overflow, gamma 0) are 1
+            return std::pow(v, exponent);
         }
-        // v < 0: the factor is positive, maybe +inf (capped to FLT_MAX), so that the product is in [-inf, 0]
-        const double factor = (std::min)( std::pow(std::pow(0.18, 1. - contrast), exponent), (double)FLT_MAX );
+        // v < 0: the factor is positive, maybe +inf, so that the product is in [-inf, 0]
+        const double factor = std::pow(std::pow(0.18, 1. - contrast), exponent);
 
-        return (std::max)( v * factor, -(double)FLT_MAX );
+        return v * factor;
     }
 
     // the smallest gamma (version 3): smaller ones give the same output, as in the tests/nuke reference
@@ -366,33 +440,32 @@ private:
     void applyGain(const ColorControlValues &c)
     {
         if (processR && c.r != 1.) {
-            r = r * c.r;
+            r = gained(r, c.r);
         }
         if (processG && c.g != 1.) {
-            g = g * c.g;
+            g = gained(g, c.g);
         }
         if (processB && c.b != 1.) {
-            b = b * c.b;
+            b = gained(b, c.b);
         }
         if (processA && c.a != 1.) {
-            a = a * c.a;
+            a = gained(a, c.a);
         }
     }
 
     // pow(v, 1/gamma) for v > 0. gamma = 0 would divide by zero: use the limit when gamma -> 0+
-    // (0 below 1, 1 at 1, and +infinity above 1, replaced by the largest float, as in Grade,
-    // because an infinite value gives NaN when it is multiplied by a zero range weight in
-    // applySMH, or premultiplied by alpha = 0)
+    // (0 below 1, 1 at 1, and +inf above 1). A small gamma may overflow to +inf too (pow of a
+    // positive value is never NaN): the weights of the tone ranges, Saturation and Gain give the
+    // limits of their formulas where an infinite value would make a NaN, and so do premultiply
+    // and mix (SupportExt)
     static double gammaFunc(double v,
                             double gamma)
     {
         if (gamma == 0.) {
-            return v < 1. ? 0. : (v == 1. ? 1. : (double)FLT_MAX);
+            return v < 1. ? 0. : (v == 1. ? 1. : HUGE_VAL);
         }
 
-        // a small gamma makes pow overflow to +inf, as gamma = 0 above: cap it to FLT_MAX (pow of
-        // a positive value is never NaN, and the result is unchanged whenever it fits in a float)
-        return (std::min)( std::pow(v, 1. / gamma), (double)FLT_MAX );
+        return std::pow(v, 1. / gamma);
     }
 
     void applyOffset(const ColorControlValues &c)
@@ -620,10 +693,11 @@ public:
                 double t_b = unpPix[2];
                 double t_a = unpPix[3];
                 colorTransform<processR, processG, processB, processA>(&t_r, &t_g, &t_b, &t_a);
-                tmpPix[0] = (float)t_r;
-                tmpPix[1] = (float)t_g;
-                tmpPix[2] = (float)t_b;
-                tmpPix[3] = (float)t_a;
+                // a result beyond the float range is +-inf
+                tmpPix[0] = roundFromDouble<float>(t_r);
+                tmpPix[1] = roundFromDouble<float>(t_g);
+                tmpPix[2] = roundFromDouble<float>(t_b);
+                tmpPix[3] = roundFromDouble<float>(t_a);
                 ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
                 // copy back original values from unprocessed channels
                 ofxsCopyBackUnprocessedChannels<PIX, nComponents, processR, processG, processB, processA>(srcPix, dstPix);
@@ -641,7 +715,12 @@ private:
                         double *b,
                         double *a)
     {
-        float l = static_cast<float>( luminance(*r, *g, *b, _luminanceMath) );
+        double lIn = luminance(*r, *g, *b, _luminanceMath);
+        if ( MergeImages2D::mergeMadeNaN(lIn, *r, *g, *b) ) {
+            // opposite infinities (inf - inf): the limit, as in Saturation
+            lIn = luminanceLimit(*r, *g, *b, _luminanceMath).value();
+        }
+        const float l = roundFromDouble<float>(lIn);
         double s_scale = interpolate(0, l);
         double h_scale = interpolate(1, l);
         double m_scale = 1.f - s_scale - h_scale;
@@ -653,19 +732,29 @@ private:
                    _masterValues);
         if ( (_mixLuminance != 0.) &&
              std::isfinite(*r) && std::isfinite(*g) && std::isfinite(*b) &&
-             std::isfinite(p.r) && std::isfinite(p.g) && std::isfinite(p.b) ) {
-            // (an infinite or NaN channel would make the shift NaN, and all the channels with it: no shift)
+             !std::isnan(p.r) && !std::isnan(p.g) && !std::isnan(p.b) ) {
+            // (an infinite or NaN input, or a NaN result, gives no shift)
             // shift the sRGB-encoded r, g and b by the same value, as in the tests/nuke reference: all the
             // Luminance Math formulas of the encoded values are then shifted by that value (their weights
             // sum to 1, or the maximum), so that 1 gives the luminance of the encoded input
-            const double lIn = luminance( toSRGB(*r), toSRGB(*g), toSRGB(*b), _luminanceMath );
-            const double eR = toSRGB(p.r);
+            const double lEnc = luminance( toSRGB(*r), toSRGB(*g), toSRGB(*b), _luminanceMath );
+            const double eR = toSRGB(p.r); // +-inf for +-inf
             const double eG = toSRGB(p.g);
             const double eB = toSRGB(p.b);
-            const double shift = _mixLuminance * ( lIn - luminance(eR, eG, eB, _luminanceMath) );
-            p.r = fromSRGB(eR + shift);
-            p.g = fromSRGB(eG + shift);
-            p.b = fromSRGB(eB + shift);
+            if ( std::isfinite(eR) && std::isfinite(eG) && std::isfinite(eB) ) {
+                const double shift = _mixLuminance * ( lEnc - luminance(eR, eG, eB, _luminanceMath) );
+                p.r = fromSRGB(eR + shift);
+                p.g = fromSRGB(eG + shift);
+                p.b = fromSRGB(eB + shift);
+            } else {
+                // an infinite result: the limit of the shift, every infinite value being the same huge value
+                // (MergeLimit), as in Saturation (fromSRGB gives +-inf for +-inf)
+                using MergeImages2D::MergeLimit;
+                const MergeLimit shift = _mixLuminance * ( lEnc - luminanceLimit(eR, eG, eB, _luminanceMath) );
+                p.r = fromSRGB( (MergeLimit(eR) + shift).value() );
+                p.g = fromSRGB( (MergeLimit(eG) + shift).value() );
+                p.b = fromSRGB( (MergeLimit(eB) + shift).value() );
+            }
         }
         if (_test) {
             testColor(s_scale, h_scale, &p.r, &p.g, &p.b);
@@ -712,11 +801,11 @@ private:
         return v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1. / 2.4) - 0.055;
     }
 
-    // the sRGB decoding, the inverse of toSRGB; a value beyond the float range is the largest float, as
-    // in gammaFunc
+    // the sRGB decoding, the inverse of toSRGB, not capped: beyond the float range, the output is +inf, as in
+    // gammaFunc
     static double fromSRGB(double v)
     {
-        return v <= 0.04045 ? v / 12.92 : (std::min)( std::pow( (v + 0.055) / 1.055, 2.4 ), (double)FLT_MAX );
+        return v <= 0.04045 ? v / 12.92 : std::pow( (v + 0.055) / 1.055, 2.4 );
     }
 
     double lookupTableValue(int curve, double parametricPos) const
