@@ -173,6 +173,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      and Feline fade its edges (the output pixels just outside the source keep their footprint; the outer
 //      half of each edge was lost) and the region of definition grows by the filter's reach
 //      (SupportExt#387).
+// 2.1 and 1.1: with the Box filter under a perspective, each output pixel integrates the source over the box of
+//      its four corners projected into the source, not over its footprint linearized at its centre, so a tiled
+//      render equals the whole render, also when the host concatenates an upstream perspective (SupportExt#397).
+//      Affine pins render as before.
 
 #define POINT_SIZE 5
 // Pick tolerance in screen pixels, through kOfxInteractPropPixelScale. As in RectangleInteract and

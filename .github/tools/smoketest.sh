@@ -107,7 +107,8 @@
 #   other than 1: an incompatible change gets one new major per release cycle, and a major that
 #   no release shipped changes in place. After each release (the post-release step in the
 #   Maintainer Guide's Releases checklist),
-#   .github/tools/released-versions.py > tests/released-versions.txt updates the file; until
+#   SupportExt/tools/released_versions.py tests/released-versions.json > tests/released-versions.txt
+#   updates the file; until
 #   then, a warning says that a newer release tag than the file's exists;
 # - a PARAMS render is an identity (see PARAMS below);
 # - an entry of SKIP, IDENTITY, PARAMS or XFAIL is stale (see below).

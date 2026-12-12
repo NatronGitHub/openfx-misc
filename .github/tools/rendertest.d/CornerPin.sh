@@ -28,6 +28,15 @@ tests+=(
     "CornerPin prefilter perspective tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=300,200 to2=420,180 to3=460,330 to4=330,300 filter=Lanczos4 downscaleFiltering=Exact --frames 0 --window 320,210,440,300"
     "CornerPin feline perspective tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=300,200 to2=420,180 to3=460,330 to4=330,300 filter=Lanczos4 downscaleFiltering=Feline --frames 0 --window 320,210,440,300"
     "CornerPin rows perspective tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=300,200 to2=420,180 to3=460,330 to4=330,300 filter=Mitchell downscaleFiltering=Rows --frames 0 --window 320,210,440,300"
+    # Box under a perspective integrates the box of each pixel's projected corners
+    # (https://github.com/NatronGitHub/openfx-supportext/pull/397). A regression guard of the RoI code (the
+    # covering pixels of the RoI): a tile is the same region of the whole render (it was before #397 too, since
+    # hostDemo concatenates no upstream transform).
+    "CornerPin box perspective tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=300,200 to2=420,180 to3=460,330 to4=330,300 filter=Box --frames 0 --window 320,210,440,300"
+    # The output of Box under a strong perspective (pins narrowing to the top), an 8x8 window where the source is
+    # compressed: with the projected-corner box, the mean is 0.511368; with the box of the footprint linearized at
+    # the pixel centre (before #397) it was 0.510115, 125 times the tolerance away
+    "CornerPin box strong perspective|net.sf.openfx.CornerPinPlugin|filter|float|tol=1e-5+mean=0.511368,0.511368,0.511368,0.511368||-i Source=checker:1 to1=100,100 to2=668,100 to3=420,300 to4=348,300 filter=Box --frames 0 --window 272,173,280,181"
     "CornerPin collinear to points|net.sf.openfx.CornerPinPlugin|filter|float|mean=0,0,0,0+range=0,0||-i Source=solid:0.25,0.5,0.75,1 to1=100,100 to2=200,100 to3=300,100 to4=400,100 --frames 0"
     "CornerPin prefilter Lanczos6 black outside tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=250,200 to2=470,190 to3=460,380 to4=260,370 filter=Lanczos6 downscaleFiltering=Exact black_outside=1 --frames 0 --window 0,0,300,250"
     "CornerPin prefilter Lanczos6 edge tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=250,200 to2=470,190 to3=460,380 to4=260,370 filter=Lanczos6 downscaleFiltering=Exact black_outside=0 --frames 0 --window 230,180,330,260"

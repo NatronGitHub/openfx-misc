@@ -2847,38 +2847,6 @@ DenoiseSharpenPlugin::extractChannels(const Image& src,
     }
 }
 
-// The weight of the result at pixel (x,y) in ofxsMaskMixPix() (masked, with its default eMaskClampNone and
-// eMixClamp): the Mask value (Invert, Fringe) times Mix clamped to [0, 1]. The source gets 1 - weight. A copy
-// of ofxsMaskMixPix()'s weight, until SupportExt has ofxsMaskMixWeight()
-// (https://github.com/NatronGitHub/openfx-supportext/issues/405).
-template <class PIX, int maxValue>
-static inline float
-maskMixWeight(int x,
-              int y,
-              bool doMasking,
-              const Image* mask,
-              float mix,
-              bool maskInvert,
-              bool maskFringe)
-{
-    float maskScale = 1.f;
-    if (doMasking) {
-        const PIX *maskPix = mask ? static_cast<const PIX *>( mask->getPixelAddress(x, y) ) : NULL;
-        if (!maskPix) {
-            maskScale = maskFringe ? ofxsMaskFringe(0.f, maskInvert) : (maskInvert ? 1.f : 0.f);
-        } else {
-            maskScale = clampToFloatRange( *maskPix / static_cast<float>(maxValue) );
-            if (maskFringe) {
-                maskScale = ofxsMaskFringe(maskScale, maskInvert);
-            } else if (maskInvert) {
-                maskScale = 1.f - maskScale;
-            }
-        }
-    }
-
-    return maskScale * ofxsMixClamped(mix, MixClampEnum::eMixClamp);
-}
-
 // The Noise and Sharpen outputs in 8-bit and 16-bit images, which cannot hold a negative value (issue
 // #635): the difference between the masked and mixed result, as ofxsMaskMixPix() computes it before
 // rounding and clamping, and the source sample, offset by half the range (0.5 means no difference) and
@@ -2887,7 +2855,7 @@ template <class PIX, int maxValue>
 static inline PIX
 offsetDifferenceSample(float result, //!< the premultiplied result, scaled to [0, maxValue] but not clamped
                        PIX source,
-                       float weight) //!< maskMixWeight()
+                       float weight) //!< ofxsMaskMixWeight()
 {
     const float src = static_cast<float>(source);
     float d = 0.f;
@@ -2959,7 +2927,7 @@ DenoiseSharpenPlugin::writeOutput(const OfxRectI& procWindow,
                 // of an Alpha image is A), so it gets the value of no difference, half the range.
                 float resultPix[nComponents];
                 ofxsPremult<PIX, nComponents, maxValue>(tmpPix, resultPix, p.premult, p.premultChannel, p.premultInvert);
-                const float weight = maskMixWeight<PIX, maxValue>(x, y, p.doMasking, mask, p.mix, p.maskInvert, p.maskFringe);
+                const float weight = OFX::ofxsMaskMixWeight<PIX, maxValue>(x, y, p.doMasking, mask, p.mix, p.maskInvert, p.maskFringe);
                 for (int c = 0; c < nComponents; ++c) {
                     dstPix[c] = offsetDifferenceSample<PIX, maxValue>(resultPix[c], srcPix[c],
                                                                       p.process[nComponents == 1 ? 3 : c] ? weight : 0.f);

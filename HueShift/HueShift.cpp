@@ -34,12 +34,18 @@
 #include "ofxsMacros.h"
 #include "ofxsThreadSuite.h"
 #include "ofxsMultiPlane.h"
+#include "ofxsMaskFromInput.h"
+#include "ofxsInjectProcessor.h"
 #ifdef OFX_EXTENSIONS_NATRON
 #include "ofxNatron.h"
 #endif
 
 using namespace OFX;
 using MultiPlane::ImagePlaneDesc;
+using MultiPlane::getColorPlaneString;
+using MultiPlane::getInjectPlaneString;
+// The channel of Mask From Input.
+using MaskChannel = MultiPlane::InputChannel;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
@@ -116,106 +122,14 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamMaskChannelInputLabel "Mask From Input"
 #define kParamMaskChannelInputHint "When not None, this channel of the input (clamped to [0, 1]) is the mask, " \
     "instead of the Mask input: any layer of the input on hosts with multiple layers, else the color layer."
-// the options without the multiplane suites (those of Copy's channel menus)
-#define kParamMaskChannelInputOptionNone "None", "No channel.", "none"
-#define kParamMaskChannelInputOptionR "R", "The red channel.", "r"
-#define kParamMaskChannelInputOptionG "G", "The green channel.", "g"
-#define kParamMaskChannelInputOptionB "B", "The blue channel.", "b"
-#define kParamMaskChannelInputOptionA "A", "The alpha channel.", "a"
-enum MaskChannelInputEnum
-{
-    eMaskChannelInputNone = 0,
-    eMaskChannelInputR,
-    eMaskChannelInputG,
-    eMaskChannelInputB,
-    eMaskChannelInputA,
-};
-
-// with the multiplane suites and custom layers (Natron) only, as in Copy
-#define kParamInject "inject"
-#define kParamInjectLabel "Inject"
-#define kParamInjectHint "Write the mask (as it is, before Invert Mask and Fringe) into the a channel of the mask " \
-    "layer of the output (on hosts that support custom layers). Without a mask (no Mask input, Mask From Input " \
-    "None), nothing is written."
-#define kInjectPlaneID "mask"
-#define kInjectPlaneChannel "a"
-
 #ifdef OFX_EXTENSIONS_NUKE
 // The host has the multiplane suite V2: custom layers (Inject) and the layers of the input in Mask From Input. Unlike
 // Copy, this does not need dynamic choices (HueShift has no other layer menu).
 bool gIsMultiPlanarV2 = false;
-// The host also has dynamic choices: the Mask From Input menu follows the input's layers (getClipPreferences());
-// without them, it lists the hard-coded layers, as Copy's menus.
-bool gHasDynamicChoices = false;
 #endif
-
-// The layers that the multiplane suites name without custom layers, as in Copy.
-const std::vector<const ImagePlaneDesc*>&
-hardCodedPlanes()
-{
-    static const std::vector<const ImagePlaneDesc*> planes = {
-        &ImagePlaneDesc::getDisparityLeftComponents(), &ImagePlaneDesc::getDisparityRightComponents(),
-        &ImagePlaneDesc::getBackwardMotionComponents(), &ImagePlaneDesc::getForwardMotionComponents()
-    };
-
-    return planes;
-}
-
-// The OFX plane string of the color layer.
-const std::string&
-colorPlaneString()
-{
-    static const std::string s = ImagePlaneDesc::mapPlaneToOFXPlaneString( ImagePlaneDesc::getRGBAComponents() );
-
-    return s;
-}
-
-// The OFX plane string of the mask layer that Inject writes.
-const std::string&
-injectPlaneString()
-{
-    static const std::string s = ImagePlaneDesc::mapPlaneToOFXPlaneString( ImagePlaneDesc(kInjectPlaneID, kInjectPlaneID, "", std::vector<std::string>{kInjectPlaneChannel}) );
-
-    return s;
-}
-
-// The channel of Mask From Input.
-struct MaskChannel
-{
-    enum KindEnum
-    {
-        eKindNone = 0, // None: the Mask input
-        eKindChannel,
-        eKindMissing, // a channel that the input does not have
-    };
-    KindEnum kind = eKindNone;
-    std::string plane; // its OFX plane string (colorPlaneString() for the color layer)
-    int index = 0; // the RGBA index in the color layer, else the index in the layer
-};
-
-// A choice option: its label, hint and name (enum), as in Copy.
-struct ChannelOption
-{
-    std::string label, hint, name;
-};
-
-// The options of Mask From Input with the multiplane suites: None, the color channels, then those of the input's
-// layers, with Copy's names (ImagePlaneDesc::getChannelOption()).
-std::vector<ChannelOption>
-maskChannelOptions(const std::vector<ImagePlaneDesc>& planes)
-{
-    std::vector<ChannelOption> options = { {kMultiPlanePlaneParamOptionNoneLabel, "No channel.", kMultiPlanePlaneParamOptionNone} };
-    for (const ImagePlaneDesc& plane : planes) {
-        for (int k = 0; k < plane.getNumComponents(); ++k) {
-            ChannelOption o;
-            plane.getChannelOption(k, &o.name, &o.label);
-            o.hint = o.label + " of the input.";
-            options.push_back(o);
-        }
-    }
-
-    return options;
-}
+// The options of Mask From Input: the fixed list without the multiplane suite V2; with it, the input's layers
+// (getClipPreferences()) on hosts with dynamic choices, else the hard-coded layers, as Copy's menus.
+MultiPlane::InputChannelMenu gMaskChannelMenu = MultiPlane::InputChannelMenu::eFixed;
 
 // The mask value of a pixel: channel index of img (the Mask input, the input, or one of its layers), or 0 where
 // there is no image.
@@ -230,46 +144,6 @@ maskValueAt(const Image* img,
 
     return p ? (float)p[index] : 0.f;
 }
-
-// Inject: writes the mask, as it is, into the mask layer of the output (0 where there is no mask).
-template <class PIX>
-class InjectProcessor
-    : public ImageProcessor
-{
-public:
-    InjectProcessor(ImageEffect &instance,
-                    const Image* maskImg,
-                    int maskIndex)
-        : ImageProcessor(instance)
-        , _maskImg(maskImg)
-        , _maskIndex(maskIndex)
-    {
-    }
-
-private:
-    void multiThreadProcessImages(const OfxRectI& procWindow, const OfxPointD& rs) OVERRIDE FINAL
-    {
-        unused(rs);
-        assert(_dstImg);
-        const int n = _dstImg->getPixelComponentCount();
-        for (int y = procWindow.y1; y < procWindow.y2; y++) {
-            if ( _effect.abort() ) {
-                break;
-            }
-            PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
-            for (int x = procWindow.x1; x < procWindow.x2; x++) {
-                const PIX v = (PIX)maskValueAt<PIX>(_maskImg, _maskIndex, x, y);
-                for (int c = 0; c < n; ++c) {
-                    dstPix[c] = v;
-                }
-                dstPix += n;
-            }
-        }
-    }
-
-    const Image* _maskImg;
-    int _maskIndex;
-};
 
 // The skew of CIE XYZ space that gives the color g (in linear RGB) X = Z = 0: X -= Y X_g / Y_g,
 // Z -= Y Z_g / Y_g. A color of luminance 0 gives no skew (the identity).
@@ -546,8 +420,8 @@ public:
         _maskFringe = fetchBooleanParam(kParamMaskFringe);
         _maskChannelInput = fetchChoiceParam(kParamMaskChannelInput);
         assert(_mix && _maskInvert && _maskFringe && _maskChannelInput);
-        if ( paramExists(kParamInject) ) {
-            _inject = fetchBooleanParam(kParamInject);
+        if ( paramExists(kMultiPlaneParamInject) ) {
+            _inject = fetchBooleanParam(kMultiPlaneParamInject);
         }
         _premultChanged = fetchBooleanParam(kParamPremultChanged);
         assert(_premultChanged);
@@ -575,11 +449,6 @@ private:
     /* the image of the Mask From Input channel c (the input, or its layer), to be deleted by the caller; its
        render scale, field and depth are checked */
     const Image* fetchMaskChannelImage(const RenderArguments &args, const MaskChannel& c);
-
-#ifdef OFX_EXTENSIONS_NUKE
-    /* the input's layers other than the color layer (multiplane suite V2) */
-    std::vector<ImagePlaneDesc> inputPlanes() const;
-#endif
 
     /* refresh the Mask From Input menu with the input's layers (multiplane suite V2 with dynamic choices) */
     void updateMaskChannelMenu();
@@ -686,12 +555,13 @@ HueShiftPlugin::setupAndProcess(HueShiftProcessorBase &processor,
         throwSuiteStatusException(kOfxStatFailed);
     }
     // the layer of Mask From Input, when it is not the color layer (the input itself)
-    const bool maskFromLayer = (maskCh.kind == MaskChannel::eKindChannel) && (maskCh.plane != colorPlaneString());
+    const bool maskFromLayer = (maskCh.kind == MaskChannel::eKindChannel) && (maskCh.plane != getColorPlaneString());
     auto_ptr<const Image> maskLayer( maskFromLayer ? fetchMaskChannelImage(args, maskCh) : 0 );
     bool doMasking = ( (maskCh.kind == MaskChannel::eKindNone) && ( !_maskApply || _maskApply->getValueAtTime(time) ) && _maskClip && _maskClip->isConnected() );
     auto_ptr<const Image> mask(doMasking ? _maskClip->fetchImage(time) : 0);
     if (maskCh.kind == MaskChannel::eKindChannel) {
-        // without the input (or its layer here), the mask is 0
+        // without the input (or its layer here), the mask is 0; the source is RGB or RGBA, so the RGBA index of a
+        // color channel is its component index
         processor.setMaskFromInput( maskFromLayer ? maskLayer.get() : src.get(), maskCh.index,
                                     _maskInvert->getValueAtTime(time), _maskFringe->getValueAtTime(time) );
     } else if (doMasking) {
@@ -789,7 +659,13 @@ HueShiftPlugin::renderInject(const RenderArguments &args,
             throwSuiteStatusException(kOfxStatErrImageFormat);
         }
     }
-    InjectProcessor<PIX> processor( *this, mask.get(), (maskCh.kind == MaskChannel::eKindChannel) ? maskCh.index : 0 );
+    // the component index of the channel in its image (the Mask input is Alpha)
+    int maskIndex = 0;
+    if (fromInput) {
+        maskIndex = (maskCh.plane == getColorPlaneString()) ?
+                    MultiPlane::getColorChannelComponentIndex(_srcClip->getPixelComponents(), maskCh.index) : maskCh.index;
+    }
+    MultiPlane::InjectProcessor<PIX> processor( *this, mask.get(), maskIndex );
     processor.setDstImg(dst);
     processor.setRenderWindow(args.renderWindow, args.renderScale);
     processor.process();
@@ -807,18 +683,18 @@ HueShiftPlugin::render(const RenderArguments &args)
     }
 #endif
     if ( planes.empty() ) {
-        planes.push_back( colorPlaneString() );
+        planes.push_back( getColorPlaneString() );
     }
     for (const std::string& requested : planes) {
         // the color layer is "Color" in the render arguments, kFnOfxImagePlaneColour in the plane strings
-        const bool isColor = ImagePlaneDesc::isColorPlane(requested) || (requested == colorPlaneString());
-        if ( !isColor && ( (requested != injectPlaneString()) || !injects(time) ) ) {
+        const bool isColor = ImagePlaneDesc::isColorPlane(requested) || (requested == getColorPlaneString());
+        if ( !isColor && ( (requested != getInjectPlaneString()) || !injects(time) ) ) {
             continue; // the other layers are passed through
         }
         auto_ptr<Image> dst;
 #ifdef OFX_EXTENSIONS_NUKE
         if (gIsMultiPlanarV2) {
-            dst.reset( _dstClip->fetchImagePlane( time, args.renderView, (isColor ? colorPlaneString() : requested).c_str() ) );
+            dst.reset( _dstClip->fetchImagePlane( time, args.renderView, (isColor ? getColorPlaneString() : requested).c_str() ) );
         } else
 #endif
         dst.reset( _dstClip->fetchImage(time) );
@@ -855,17 +731,17 @@ HueShiftPlugin::getClipComponents(const ClipComponentsArguments& args,
         return kOfxStatReplyDefault;
     }
     // the source passes its other layers through; Inject adds the mask layer to the output
-    clipComponents.addClipPlane(*_dstClip, colorPlaneString());
+    clipComponents.addClipPlane(*_dstClip, getColorPlaneString());
     if ( _srcClip && _srcClip->isConnected() ) {
-        clipComponents.addClipPlane(*_srcClip, colorPlaneString());
+        clipComponents.addClipPlane(*_srcClip, getColorPlaneString());
         // the layer of Mask From Input
         const MaskChannel c = maskChannel(args.time);
-        if ( (c.kind == MaskChannel::eKindChannel) && (c.plane != colorPlaneString()) ) {
+        if ( (c.kind == MaskChannel::eKindChannel) && (c.plane != getColorPlaneString()) ) {
             clipComponents.addClipPlane(*_srcClip, c.plane);
         }
     }
     if ( injects(args.time) ) {
-        clipComponents.addClipPlane(*_dstClip, injectPlaneString());
+        clipComponents.addClipPlane(*_dstClip, getInjectPlaneString());
     }
     clipComponents.setPassThroughClip(_srcClip, args.time, args.view);
 
@@ -876,117 +752,9 @@ HueShiftPlugin::getClipComponents(const ClipComponentsArguments& args,
 MaskChannel
 HueShiftPlugin::maskChannel(double time) const
 {
-    MaskChannel r;
-    const int i = _maskChannelInput->getValueAtTime(time);
-#ifdef OFX_EXTENSIONS_NUKE
-    if (gIsMultiPlanarV2) {
-        // the options of maskChannelOptions(): None first, then "layer.channel" names
-        if (i <= 0) {
-            return r;
-        }
-        if ( i >= _maskChannelInput->getNOptions() ) {
-            // the selected option is gone (a host with dynamic choices keeps the index when the input loses the layer)
-            r.kind = MaskChannel::eKindMissing;
-
-            return r;
-        }
-        std::string option;
-        bool byLabel = false;
-#ifdef OFX_EXTENSIONS_NATRON
-        _maskChannelInput->getEnum(i, option);
-#endif
-        if ( option.empty() ) {
-            _maskChannelInput->getOption(i, option);
-            byLabel = true;
-        }
-        if ( (option == kMultiPlanePlaneParamOptionNone) || ( byLabel && (option == kMultiPlanePlaneParamOptionNoneLabel) ) ) {
-            return r;
-        }
-        // the color layer, the hard-coded layers, then the input's layers
-        std::vector<ImagePlaneDesc> planes = {ImagePlaneDesc::getRGBAComponents()};
-        for (const ImagePlaneDesc* plane : hardCodedPlanes()) {
-            planes.push_back(*plane);
-        }
-        for ( const ImagePlaneDesc& plane : inputPlanes() ) {
-            planes.push_back(plane);
-        }
-        r.kind = MaskChannel::eKindMissing; // unless it is found
-        for (const ImagePlaneDesc& plane : planes) {
-            for (int k = 0; k < plane.getNumComponents(); ++k) {
-                std::string id, label;
-                plane.getChannelOption(k, &id, &label);
-                if ( (byLabel ? label : id) != option ) {
-                    continue;
-                }
-                if ( plane.isColorPlane() ) {
-                    static const std::string rgba = "RGBA";
-                    const std::size_t c = rgba.find(plane.getChannels()[k]);
-                    if (c != std::string::npos) {
-                        r.kind = MaskChannel::eKindChannel;
-                        r.plane = colorPlaneString();
-                        r.index = (int)c;
-                    }
-                } else {
-                    r.kind = MaskChannel::eKindChannel;
-                    r.plane = ImagePlaneDesc::mapPlaneToOFXPlaneString(plane);
-                    r.index = k;
-                }
-                break;
-            }
-            if (r.kind == MaskChannel::eKindChannel) {
-                break;
-            }
-        }
-    } else
-#endif
-    {
-        switch (i) {
-        case eMaskChannelInputNone:
-            return r;
-        case eMaskChannelInputR:
-        case eMaskChannelInputG:
-        case eMaskChannelInputB:
-        case eMaskChannelInputA:
-            r.kind = MaskChannel::eKindChannel;
-            r.plane = colorPlaneString();
-            r.index = i - (int)eMaskChannelInputR;
-            break;
-        default:
-            r.kind = MaskChannel::eKindMissing;
-
-            return r;
-        }
-    }
-    // an input without alpha (a disconnected input gives a mask of 0)
-    if ( (r.kind == MaskChannel::eKindChannel) && (r.plane == colorPlaneString()) && (r.index == 3) &&
-         _srcClip && _srcClip->isConnected() && (_srcClip->getPixelComponents() != ePixelComponentRGBA) ) {
-        r.kind = MaskChannel::eKindMissing;
-    }
-
-    return r;
+    // an input without alpha has no Mask From Input alpha (a disconnected input gives a mask of 0)
+    return MultiPlane::getInputChannel(*_maskChannelInput, time, gMaskChannelMenu, _srcClip);
 } // HueShiftPlugin::maskChannel
-
-#ifdef OFX_EXTENSIONS_NUKE
-std::vector<ImagePlaneDesc>
-HueShiftPlugin::inputPlanes() const
-{
-    std::vector<ImagePlaneDesc> planes;
-    if ( _srcClip && _srcClip->isConnected() ) {
-        std::vector<std::string> present;
-        _srcClip->getPlanesPresent(&present);
-        for (const std::string& p : present) {
-            if ( !ImagePlaneDesc::isColorPlane(p) && (p != colorPlaneString()) ) {
-                const ImagePlaneDesc plane = ImagePlaneDesc::mapOFXPlaneStringToPlane(p);
-                if (plane) {
-                    planes.push_back(plane);
-                }
-            }
-        }
-    }
-
-    return planes;
-}
-#endif
 
 const Image*
 HueShiftPlugin::fetchMaskChannelImage(const RenderArguments &args,
@@ -999,7 +767,7 @@ HueShiftPlugin::fetchMaskChannelImage(const RenderArguments &args,
     // owned here until it is checked (the checks throw)
     auto_ptr<const Image> img;
 #ifdef OFX_EXTENSIONS_NUKE
-    if ( gIsMultiPlanarV2 && (c.plane != colorPlaneString()) ) {
+    if ( gIsMultiPlanarV2 && (c.plane != getColorPlaneString()) ) {
         img.reset( _srcClip->fetchImagePlane( args.time, args.renderView, c.plane.c_str() ) );
     } else
 #endif
@@ -1017,28 +785,7 @@ HueShiftPlugin::fetchMaskChannelImage(const RenderArguments &args,
 void
 HueShiftPlugin::updateMaskChannelMenu()
 {
-#if defined(OFX_EXTENSIONS_NUKE) && defined(OFX_EXTENSIONS_NATRON)
-    if (!gIsMultiPlanarV2 || !gHasDynamicChoices) {
-        return;
-    }
-    // the color channels, and the layers that the input has (as Copy's Mask From B)
-    std::vector<ImagePlaneDesc> planes = {ImagePlaneDesc::getRGBAComponents()};
-    for ( const ImagePlaneDesc& plane : inputPlanes() ) {
-        planes.push_back(plane);
-    }
-    std::vector<std::string> labels, hints, names;
-    for ( const ChannelOption& o : maskChannelOptions(planes) ) {
-        labels.push_back(o.label);
-        hints.push_back(o.hint);
-        names.push_back(o.name);
-    }
-    std::vector<std::string> oldLabels, oldNames;
-    _maskChannelInput->getOptions(&oldLabels, nullptr, &oldNames);
-    if ( (labels != oldLabels) || ( !oldNames.empty() && (names != oldNames) ) ) {
-        // the host keeps the selected option by its name
-        _maskChannelInput->resetOptions(labels, hints, names);
-    }
-#endif
+    MultiPlane::updateInputChannelMenu(*_maskChannelInput, gMaskChannelMenu, _srcClip, /*inputName=*/ "the input");
 }
 
 void
@@ -1130,11 +877,10 @@ HueShiftPluginFactory::describe(ImageEffectDescriptor &desc)
 #endif
 #ifdef OFX_EXTENSIONS_NUKE
     // Inject writes a custom layer: the multiplane suite V2 only (as Copy); the other layers pass through
-    gIsMultiPlanarV2 = getImageEffectHostDescription()->isMultiPlanar && fetchSuite(kFnOfxImageEffectPlaneSuite, 2, true);
-#ifdef OFX_EXTENSIONS_NATRON
-    gHasDynamicChoices = getImageEffectHostDescription()->supportsDynamicChoices;
-#endif
+    gIsMultiPlanarV2 = MultiPlane::hostHasPlaneSuiteV2();
     if (gIsMultiPlanarV2) {
+        gMaskChannelMenu = MultiPlane::hostHasDynamicChoices() ? MultiPlane::InputChannelMenu::eInputLayers :
+                           MultiPlane::InputChannelMenu::eHardCodedLayers;
         desc.setIsMultiPlanar(true);
         desc.setPassThroughForNotProcessedPlanes(ePassThroughLevelPassThroughNonRenderedPlanes);
     }
@@ -1230,57 +976,12 @@ HueShiftPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     defineDouble(desc, page, kParamHueRotation, kParamHueRotationLabel, kParamHueRotationHint, 0., -180., 180.);
     defineDouble(desc, page, kParamBrightness, kParamBrightnessLabel, kParamBrightnessHint, 1., 0., 4.);
 
-    {
-        ChoiceParamDescriptor* param = desc.defineChoiceParam(kParamMaskChannelInput);
-        param->setLabel(kParamMaskChannelInputLabel);
-        param->setHint(kParamMaskChannelInputHint);
-#ifdef OFX_EXTENSIONS_NUKE
-        if (gIsMultiPlanarV2) {
-            // None and the color channels, then the input's layers (getClipPreferences()) with dynamic choices, else
-            // the hard-coded layers, as Copy's Mask From B
-            std::vector<ImagePlaneDesc> planes = {ImagePlaneDesc::getRGBAComponents()};
-            if (!gHasDynamicChoices) {
-                for (const ImagePlaneDesc* plane : hardCodedPlanes()) {
-                    planes.push_back(*plane);
-                }
-            }
-            for ( const ChannelOption& o : maskChannelOptions(planes) ) {
-                param->appendOption(o.label, o.hint, o.name);
-            }
-        } else
-#endif
-        {
-            assert(param->getNOptions() == eMaskChannelInputNone);
-            param->appendOption(kParamMaskChannelInputOptionNone);
-            assert(param->getNOptions() == eMaskChannelInputR);
-            param->appendOption(kParamMaskChannelInputOptionR);
-            assert(param->getNOptions() == eMaskChannelInputG);
-            param->appendOption(kParamMaskChannelInputOptionG);
-            assert(param->getNOptions() == eMaskChannelInputB);
-            param->appendOption(kParamMaskChannelInputOptionB);
-            assert(param->getNOptions() == eMaskChannelInputA);
-            param->appendOption(kParamMaskChannelInputOptionA);
-        }
-        param->setDefault( (int)eMaskChannelInputNone );
-        param->setAnimates(false); // the options change with the input's layers
-        // the layers that the render reads and writes (getClipComponents()) depend on it
-        desc.addClipPreferencesSlaveParam(*param);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    MultiPlane::Factory::describeInContextAddInputChannelChoice(desc, page, kParamMaskChannelInput, kParamMaskChannelInputLabel,
+                                                                kParamMaskChannelInputHint, /*inputName=*/ "the input",
+                                                                gMaskChannelMenu);
 #ifdef OFX_EXTENSIONS_NUKE
     if (gIsMultiPlanarV2) {
-        // the mask layer is a custom layer
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamInject);
-        param->setLabel(kParamInjectLabel);
-        param->setHint(kParamInjectHint);
-        param->setDefault(false);
-        param->setAnimates(false);
-        desc.addClipPreferencesSlaveParam(*param);
-        if (page) {
-            page->addChild(*param);
-        }
+        MultiPlane::Factory::describeInContextAddInjectParam(desc, page, kParamMaskChannelInputLabel, /*maskFringe=*/ true);
     }
 #endif
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);

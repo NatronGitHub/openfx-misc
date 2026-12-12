@@ -38,10 +38,13 @@
 #include "ofxsMacros.h"
 #include "ofxsChoiceToEnum.h"
 #include "ofxsMultiPlane.h"
+#include "ofxsMaskFromInput.h"
 #include "ofxsThreadSuite.h"
 
 using namespace OFX;
 using MultiPlane::ImagePlaneDesc;
+using MultiPlane::getColorPlaneString;
+using MultiPlane::getInjectPlaneString;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
@@ -167,15 +170,6 @@ enum InputEnum
 #define kParamMaskChannelInputHint "When not None, this channel of B is the mask, instead of the Mask input (any layer " \
     "of B on hosts with multiple layers, else the color layer)."
 
-// with the multiplane suites and custom layers (Natron) only
-#define kParamInject "inject"
-#define kParamInjectLabel "Inject"
-#define kParamInjectHint "Write the mask (as it is, before Invert Mask and Fringe) into the a channel of the mask " \
-    "layer of the output (on hosts that support custom layers). Without a mask (no Mask input, Mask From B None), " \
-    "nothing is written."
-#define kInjectPlaneID "mask"
-#define kInjectPlaneChannel "a"
-
 #define kParamUnpremult "unpremult"
 #define kParamUnpremultLabel "(Un)premult"
 #define kParamUnpremultHint "When not None, divide B by this channel of B before copying, and multiply the copied " \
@@ -208,18 +202,6 @@ channelsOf(PixelComponentEnum components)
     }
 }
 
-// The index of RGBA channel c in a pixel with these components, or -1 if it has none.
-int
-channelIndex(PixelComponentEnum components,
-             int c)
-{
-    if ( !channelsOf(components)[c] ) {
-        return -1;
-    }
-
-    return (components == ePixelComponentAlpha) ? 0 : c;
-}
-
 // The components of a set of RGBA channels: Alpha, RGB or RGBA (with the missing channels at 0).
 PixelComponentEnum
 componentsOf(std::bitset<4> channels)
@@ -234,15 +216,6 @@ componentsOf(std::bitset<4> channels)
     return channels[3] ? ePixelComponentRGBA : ePixelComponentRGB;
 }
 
-// The OFX plane string of the color layer.
-const std::string&
-colorPlaneString()
-{
-    static const std::string s = ImagePlaneDesc::mapPlaneToOFXPlaneString( ImagePlaneDesc::getRGBAComponents() );
-
-    return s;
-}
-
 // A channel: of the color layer (RGBA index), or of another layer (its OFX plane string and the channel index).
 struct ChannelRef
 {
@@ -254,7 +227,7 @@ struct ChannelRef
         eKindChannel,
     };
     KindEnum kind = eKindNone;
-    std::string plane; // the OFX plane string (colorPlaneString() for the color layer, empty for a layer that no input has)
+    std::string plane; // the OFX plane string (getColorPlaneString() for the color layer, empty for a layer that no input has)
     int index = 0; // the RGBA index in the color layer, else the index in the layer
 
     bool isChannel() const { return kind == eKindChannel; }
@@ -268,7 +241,7 @@ struct ChannelRef
     {
         ChannelRef r;
         r.kind = eKindChannel;
-        r.plane = colorPlaneString();
+        r.plane = getColorPlaneString();
         r.index = c;
 
         return r;
@@ -511,8 +484,8 @@ public:
             _layerCopyLayer = fetchChoiceParam(kParamLayerCopyLayer);
             onAllParametersFetched();
         }
-        if ( paramExists(kParamInject) ) {
-            _inject = fetchBooleanParam(kParamInject);
+        if ( paramExists(kMultiPlaneParamInject) ) {
+            _inject = fetchBooleanParam(kMultiPlaneParamInject);
         }
     }
 
@@ -600,57 +573,13 @@ private:
     DoubleParam* _mix = nullptr;
 };
 
-// The layers of the multiplane suites that every host has, besides the color layer (SupportExt's hard-coded layers,
-// which the menus of hosts without dynamic choices list).
-const std::vector<const ImagePlaneDesc*>&
-hardCodedPlanes()
-{
-    static const std::vector<const ImagePlaneDesc*> planes = {
-        &ImagePlaneDesc::getDisparityLeftComponents(), &ImagePlaneDesc::getDisparityRightComponents(),
-        &ImagePlaneDesc::getBackwardMotionComponents(), &ImagePlaneDesc::getForwardMotionComponents()
-    };
-
-    return planes;
-}
-
-// The OFX plane string of the mask layer that Inject writes.
-const std::string&
-injectPlaneString()
-{
-    static const std::string s = ImagePlaneDesc::mapPlaneToOFXPlaneString( ImagePlaneDesc(kInjectPlaneID, kInjectPlaneID, "", std::vector<std::string>{kInjectPlaneChannel}) );
-
-    return s;
-}
-
-// The layers that a channel option of the multiplane suites can name: the color layer, the hard-coded ones, those
-// of the clips, and those created on the effect (the To menus list them).
+// The layers that a channel option of the multiplane suites can name: those of getInputChannelPlanes() (the color
+// layer, the hard-coded ones, those of the clips), then those created on the effect (the To menus list them).
 std::vector<ImagePlaneDesc>
 candidatePlanes(const ImageEffect& effect,
                 const std::vector<const Clip*>& clips)
 {
-    std::vector<ImagePlaneDesc> planes = {ImagePlaneDesc::getRGBAComponents()};
-    for (const ImagePlaneDesc* plane : hardCodedPlanes()) {
-        planes.push_back(*plane);
-    }
-#ifdef OFX_EXTENSIONS_NUKE
-    for (const Clip* clip : clips) {
-        if ( !clip->isConnected() ) {
-            continue;
-        }
-        std::vector<std::string> present;
-        clip->getPlanesPresent(&present);
-        for (const std::string& p : present) {
-            if ( !ImagePlaneDesc::isColorPlane(p) && (p != colorPlaneString()) ) {
-                const ImagePlaneDesc plane = ImagePlaneDesc::mapOFXPlaneStringToPlane(p);
-                if ( plane && ( std::find(planes.begin(), planes.end(), plane) == planes.end() ) ) {
-                    planes.push_back(plane);
-                }
-            }
-        }
-    }
-#else
-    unused(clips);
-#endif
+    std::vector<ImagePlaneDesc> planes = MultiPlane::getInputChannelPlanes(clips);
 #ifdef OFX_EXTENSIONS_NATRON
     std::vector<std::string> created;
     effect.getExtraneousPlanesCreated(&created);
@@ -665,29 +594,6 @@ candidatePlanes(const ImageEffect& effect,
 #endif
 
     return planes;
-}
-
-// The selected option of a choice: its name (enum) if the host has them, else its label (byLabel).
-std::string
-selectedOption(const ChoiceParam* param,
-               double time,
-               bool* byLabel)
-{
-    const int i = param->getValueAtTime(time);
-    std::string option;
-    *byLabel = false;
-    if ( (i < 0) || ( i >= param->getNOptions() ) ) {
-        return option;
-    }
-#ifdef OFX_EXTENSIONS_NATRON
-    param->getEnum(i, option);
-#endif
-    if ( option.empty() ) {
-        param->getOption(i, option);
-        *byLabel = true;
-    }
-
-    return option;
 }
 
 std::optional<ChannelRef>
@@ -725,15 +631,14 @@ CopyPlugin::getChannel(ChoiceParam* param,
 
         return r;
     }
-    bool byLabel = false;
-    const std::string option = selectedOption(param, time, &byLabel);
+    const auto [option, byLabel] = MultiPlane::getSelectedOption(*param, time);
     if ( option.empty() ) {
         return std::nullopt;
     }
     // a host without option names (kOfxParamPropChoiceEnum) gives the label of None ("None"); the name and the label
     // of 0 and 1 are the same
     if ( (option == kMultiPlaneChannelParamOption0) || (option == kMultiPlaneChannelParamOption1) ||
-         (option == kMultiPlanePlaneParamOptionNone) || ( byLabel && (option == kMultiPlanePlaneParamOptionNoneLabel) ) ) {
+         MultiPlane::isNoneOption(option, byLabel) ) {
         // a To of 0, 1 or None copies nothing; a Copy of 0 (or None) writes 0, of 1 writes 1
         r.kind = !isFrom ? ChannelRef::eKindNone : (option == kMultiPlaneChannelParamOption1) ? ChannelRef::eKindOne : ChannelRef::eKindZero;
 
@@ -743,28 +648,14 @@ CopyPlugin::getChannel(ChoiceParam* param,
     // MultiPlaneEffect::getPlaneNeeded(), which reads the value at no particular time, gives the constant 0 for a
     // channel of a disconnected clip (Copy reads B when A is not connected), and the constant 0 or 1 for a color
     // channel that the clip lacks (Copy then keeps B's, or fails with "Missing input channel").
-    for ( const ImagePlaneDesc& plane : candidatePlanes(*this, {_srcClipA, _srcClipB}) ) {
-        for (int k = 0; k < plane.getNumComponents(); ++k) {
-            std::string id, label;
-            plane.getChannelOption(k, &id, &label);
-            if ( (byLabel ? label : id) != option ) {
-                continue;
-            }
-            if ( plane.isColorPlane() ) {
-                static const std::string rgba = "RGBA";
-                const std::size_t c = rgba.find(plane.getChannels()[k]);
-                if (c == std::string::npos) {
-                    return std::nullopt;
-                }
+    const MultiPlane::InputChannel found =
+        MultiPlane::findChannelOption(candidatePlanes(*this, {_srcClipA, _srcClipB}), option, byLabel);
+    if (found.kind == MultiPlane::InputChannel::eKindChannel) {
+        r.kind = ChannelRef::eKindChannel;
+        r.plane = found.plane;
+        r.index = found.index;
 
-                return ChannelRef::color( (int)c );
-            }
-            r.kind = ChannelRef::eKindChannel;
-            r.plane = ImagePlaneDesc::mapPlaneToOFXPlaneString(plane);
-            r.index = k;
-
-            return r;
-        }
+        return r;
     }
     // a channel of a layer that neither input has now ("layer.channel"): a To copies nothing (B passes through);
     // a Copy, Mask From B or (Un)premult channel makes the render fail with "Missing input channel"
@@ -819,15 +710,13 @@ CopyPlugin::getSettings(double time) const
         break;
     }
     if (_layerCopyLayer) {
-        bool byLabel = false;
-        const std::string option = selectedOption(_layerCopyLayer, time, &byLabel);
-        if ( !option.empty() && (option != kMultiPlanePlaneParamOptionNone) &&
-             !( byLabel && (option == kMultiPlanePlaneParamOptionNoneLabel) ) ) {
+        const auto [option, byLabel] = MultiPlane::getSelectedOption(*_layerCopyLayer, time);
+        if ( !option.empty() && !MultiPlane::isNoneOption(option, byLabel) ) {
             for ( const ImagePlaneDesc& plane : candidatePlanes(*this, {_srcClipA, _srcClipB}) ) {
                 std::string id, label;
                 plane.getPlaneOption(&id, &label);
                 if ( (byLabel ? label : id) == option ) {
-                    s.layerPlane = plane.isColorPlane() ? colorPlaneString() : ImagePlaneDesc::mapPlaneToOFXPlaneString(plane);
+                    s.layerPlane = plane.isColorPlane() ? getColorPlaneString() : ImagePlaneDesc::mapPlaneToOFXPlaneString(plane);
                     break;
                 }
             }
@@ -852,7 +741,7 @@ CopyPlugin::hasPlane(const Clip* clip,
     if ( !clip->isConnected() ) {
         return false;
     }
-    if (plane == colorPlaneString()) {
+    if (plane == getColorPlaneString()) {
         return true;
     }
 #ifdef OFX_EXTENSIONS_NUKE
@@ -873,7 +762,7 @@ CopyPlugin::hasChannel(const Clip* clip,
     if ( !c.isChannel() ) {
         return false;
     }
-    if (c.plane == colorPlaneString()) {
+    if (c.plane == getColorPlaneString()) {
         if ( (clip == _srcClipB) && !clip->isConnected() ) {
             return c.index < 3; // black RGB
         }
@@ -896,7 +785,7 @@ CopyPlugin::planChannel(const CopySettings& s,
                         const ChannelRef& c) const
 {
     ChannelPlan p; // B's
-    const bool isColor = (c.plane == colorPlaneString());
+    const bool isColor = (c.plane == getColorPlaneString());
     if ( s.premult && (c == s.unpremult) ) {
         return p; // the premult channel is not copied
     }
@@ -940,7 +829,7 @@ CopyPlugin::planChannel(const CopySettings& s,
             p.source = from;
         }
     }
-    if ( injects(s) && (c.plane == injectPlaneString()) ) {
+    if ( injects(s) && (c.plane == getInjectPlaneString()) ) {
         p = ChannelPlan();
         p.kind = ChannelPlan::eKindInject;
     }
@@ -953,7 +842,7 @@ CopyPlugin::otherOutputPlanes(const CopySettings& s) const
 {
     std::vector<std::string> planes;
     const auto add = [&](const std::string& p) {
-        if ( !p.empty() && (p != colorPlaneString()) && ( std::find(planes.begin(), planes.end(), p) == planes.end() ) ) {
+        if ( !p.empty() && (p != getColorPlaneString()) && ( std::find(planes.begin(), planes.end(), p) == planes.end() ) ) {
             planes.push_back(p);
         }
     };
@@ -966,7 +855,7 @@ CopyPlugin::otherOutputPlanes(const CopySettings& s) const
         add(s.layerPlane);
     }
     if ( injects(s) ) {
-        add( injectPlaneString() );
+        add( getInjectPlaneString() );
     }
 
     return planes;
@@ -1086,13 +975,13 @@ CopyPlugin::outputComponents(const CopySettings& s) const
     // copied into itself), so that the defaults on a B without alpha give an alpha of 0, as in the reference.
     std::bitset<4> channels = _srcClipB->isConnected() ? channelsOf( _srcClipB->getUnmappedPixelComponents() ) : std::bitset<4>(0x7);
     for (int i = 0; i < kChannelPairs; ++i) {
-        if ( s.to[i].isChannel() && (s.to[i].plane == colorPlaneString()) ) {
+        if ( s.to[i].isChannel() && (s.to[i].plane == getColorPlaneString()) ) {
             channels[s.to[i].index] = true;
         }
     }
     if ( _srcClipA->isConnected() ) {
         std::bitset<4> layer = s.layer;
-        if (s.layerPlane == colorPlaneString()) {
+        if (s.layerPlane == getColorPlaneString()) {
             layer.set();
         }
         channels |= layer & channelsOf( _srcClipA->getUnmappedPixelComponents() );
@@ -1258,12 +1147,12 @@ CopyPlugin::getClipComponents(const ClipComponentsArguments& args,
     // B passes its other layers through
     clipComponents.setPassThroughClip(_srcClipB, args.time, args.view);
     const std::optional<CopySettings> s = getSettings(args.time);
-    clipComponents.addClipPlane(*_dstClip, colorPlaneString());
+    clipComponents.addClipPlane(*_dstClip, getColorPlaneString());
     if ( _srcClipB->isConnected() ) {
-        clipComponents.addClipPlane(*_srcClipB, colorPlaneString());
+        clipComponents.addClipPlane(*_srcClipB, getColorPlaneString());
     }
     if ( _srcClipA->isConnected() ) {
-        clipComponents.addClipPlane(*_srcClipA, colorPlaneString());
+        clipComponents.addClipPlane(*_srcClipA, getColorPlaneString());
     }
     if (s) {
         for ( const std::string& plane : otherOutputPlanes(*s) ) {
@@ -1280,7 +1169,7 @@ CopyPlugin::getClipComponents(const ClipComponentsArguments& args,
         }
         // the (Un)premult and Mask From B channels of B
         for (const ChannelRef* c : {&s->unpremult, &s->maskFromB}) {
-            if ( c->isChannel() && (c->plane != colorPlaneString()) && hasPlane(_srcClipB, c->plane) ) {
+            if ( c->isChannel() && (c->plane != getColorPlaneString()) && hasPlane(_srcClipB, c->plane) ) {
                 clipComponents.addClipPlane(*_srcClipB, c->plane);
             }
         }
@@ -1298,7 +1187,7 @@ CopyPlugin::renderPlane(const RenderArguments &args,
                         Image* dst)
 {
     const double time = args.time;
-    const bool isColor = (plane == colorPlaneString());
+    const bool isColor = (plane == getColorPlaneString());
     // the images of the layers that are read, fetched once
     std::vector<std::pair<std::pair<const Clip*, std::string>, std::unique_ptr<const Image> > > images;
     const auto fetch = [&](Clip* clip, const std::string& p) -> const Image* {
@@ -1320,7 +1209,7 @@ CopyPlugin::renderPlane(const RenderArguments &args,
         if (img) {
             checkBadRenderScaleOrField(img, args);
             if ( (img->getPixelDepth() != dst->getPixelDepth()) ||
-                 ( (p == colorPlaneString()) && ( img->getPixelComponents() != clip->getPixelComponents() ) ) ) {
+                 ( (p == getColorPlaneString()) && ( img->getPixelComponents() != clip->getPixelComponents() ) ) ) {
                 delete img;
                 throwSuiteStatusException(kOfxStatErrImageFormat);
             }
@@ -1336,7 +1225,7 @@ CopyPlugin::renderPlane(const RenderArguments &args,
             return -1;
         }
 
-        return (c.plane == colorPlaneString()) ? channelIndex(clip->getPixelComponents(), c.index) : c.index;
+        return (c.plane == getColorPlaneString()) ? MultiPlane::getColorChannelComponentIndex(clip->getPixelComponents(), c.index) : c.index;
     };
 
     const Image* bImg = fetch(_srcClipB, plane);
@@ -1429,11 +1318,11 @@ CopyPlugin::render(const RenderArguments &args)
     }
 #endif
     if ( planes.empty() ) {
-        planes.push_back( colorPlaneString() );
+        planes.push_back( getColorPlaneString() );
     }
     for (const std::string& requested : planes) {
         // the color layer is "Color" in the render arguments, kFnOfxImagePlaneColour in the plane strings
-        const std::string plane = ImagePlaneDesc::isColorPlane(requested) ? colorPlaneString() : requested;
+        const std::string plane = ImagePlaneDesc::isColorPlane(requested) ? getColorPlaneString() : requested;
         auto_ptr<Image> dst;
 #ifdef OFX_EXTENSIONS_NUKE
         if (gIsMultiPlanar) {
@@ -1445,7 +1334,7 @@ CopyPlugin::render(const RenderArguments &args)
             throwSuiteStatusException(kOfxStatFailed);
         }
         if ( ( dst->getPixelDepth() != _dstClip->getPixelDepth() ) ||
-             ( (plane == colorPlaneString()) && ( dst->getPixelComponents() != _dstClip->getPixelComponents() ) ) ) {
+             ( (plane == getColorPlaneString()) && ( dst->getPixelComponents() != _dstClip->getPixelComponents() ) ) ) {
             setPersistentMessage(Message::eMessageError, "", "OFX Host gave image with wrong depth or components");
             throwSuiteStatusException(kOfxStatFailed);
         }
@@ -1495,12 +1384,8 @@ CopyPluginFactory::describe(ImageEffectDescriptor &desc)
 #endif
 #ifdef OFX_EXTENSIONS_NUKE
     // as Shuffle: the multiplane suites (V2 with dynamic choices: any layer; V1: the hard-coded layers)
-    bool supportsDynamicChoices = false;
-#ifdef OFX_EXTENSIONS_NATRON
-    supportsDynamicChoices = getImageEffectHostDescription()->supportsDynamicChoices;
-#endif
     gIsMultiPlanar = getImageEffectHostDescription()->isMultiPlanar;
-    gIsMultiPlanarV2 = gIsMultiPlanar && supportsDynamicChoices && fetchSuite(kFnOfxImageEffectPlaneSuite, 2, true);
+    gIsMultiPlanarV2 = MultiPlane::hostHasDynamicChoices() && MultiPlane::hostHasPlaneSuiteV2();
     if (gIsMultiPlanar) {
         desc.setIsMultiPlanar(true);
         // B passes the layers that Copy does not write through
@@ -1701,7 +1586,7 @@ CopyPluginFactory::describeInContext(ImageEffectDescriptor &desc,
             param->setLabel(kParamLayerCopyLayerLabel);
             param->setHint(kParamLayerCopyLayerHint);
             param->appendOption(kMultiPlanePlaneParamOptionNoneLabel, "", kMultiPlanePlaneParamOptionNone);
-            for (const ImagePlaneDesc* plane : hardCodedPlanes()) {
+            for ( const ImagePlaneDesc* plane : ImagePlaneDesc::getHardCodedNonColorPlanes() ) {
                 std::string id, label;
                 plane->getPlaneOption(&id, &label);
                 param->appendOption(label, "", id);
@@ -1733,16 +1618,7 @@ CopyPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     defineInputChoice(desc, page, kParamRangeFrom, kParamRangeFromLabel, kParamRangeFromHint);
     defineBChannelChoice(desc, page, kParamMaskChannelInput, kParamMaskChannelInputLabel, kParamMaskChannelInputHint);
     if (gIsMultiPlanarV2) {
-        // the mask layer is a custom layer
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamInject);
-        param->setLabel(kParamInjectLabel);
-        param->setHint(kParamInjectHint);
-        param->setDefault(false);
-        param->setAnimates(false);
-        desc.addClipPreferencesSlaveParam(*param);
-        if (page) {
-            page->addChild(*param);
-        }
+        MultiPlane::Factory::describeInContextAddInjectParam(desc, page, kParamMaskChannelInputLabel, /*maskFringe=*/ true);
     }
 
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
