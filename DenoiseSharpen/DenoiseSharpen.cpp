@@ -208,10 +208,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamOutputMode "outputMode"
 #define kParamOutputModeLabel "Output"
-#define kParamOutputModeHint "Select which image is output when analysis is locked. When analysis is not locked, the effect does nothing (the output is the source image)."
+#define kParamOutputModeHint "Select which image is output when analysis is locked. When analysis is not locked, the effect does nothing (the output is the source image). The Noise and Sharpen outputs are the difference between the result and the source. Float images hold the plain difference: 0 means no difference, and the unprocessed channels are 0. 8-bit and 16-bit images cannot hold negative values: the difference is computed before rounding, then offset by half the range and clamped, so 0.5 means no difference (also in the unprocessed channels, which have no difference), and differences beyond -0.5 or +0.5 are clipped."
 #define kParamOutputModeOptionResult "Result", "The result of denoising and sharpening the Source image.", "result"
-#define kParamOutputModeOptionNoise "Noise", "An image containing what would be added to the image to denoise it. If 'Denoise Amount' is zero, this image should be black. Only noise should be visible in this image. If you can see a lot of picture detail in the noise output, it means the current settings are denoising too hard and remove too much of the image, which leads to a smoothed result. Try to lower the noise levels or the noise level gain.", "noise"
-#define kParamOutputModeOptionSharpen "Sharpen", "An image containing what would be added to the image to sharpen it. If 'Sharpen Amount' is zero, this image should be black. Only image details should be visible in this image. If you can see a lot of noise in the sharpen output, it means the current settings are denoising not enough, which leads to a noisy result. Try to raise the noise levels or the noise level gain.", "sharpen"
+#define kParamOutputModeOptionNoise "Noise", "An image containing what would be added to the image to denoise it. If 'Denoise Amount' is zero, this image should be black (0.5 grey in 8-bit and 16-bit images). Only noise should be visible in this image. If you can see a lot of picture detail in the noise output, it means the current settings are denoising too hard and remove too much of the image, which leads to a smoothed result. Try to lower the noise levels or the noise level gain.", "noise"
+#define kParamOutputModeOptionSharpen "Sharpen", "An image containing what would be added to the image to sharpen it. If 'Sharpen Amount' is zero, this image should be black (0.5 grey in 8-bit and 16-bit images). Only image details should be visible in this image. If you can see a lot of noise in the sharpen output, it means the current settings are denoising not enough, which leads to a noisy result. Try to raise the noise levels or the noise level gain.", "sharpen"
 enum OutputModeEnum
 {
     eOutputModeResult = 0,
@@ -2838,10 +2838,65 @@ DenoiseSharpenPlugin::extractChannels(const Image& src,
     }
 }
 
+// The weight of the result at pixel (x,y) in ofxsMaskMixPix() (masked, with its default eMaskClampNone and
+// eMixClamp): the Mask value (Invert, Fringe) times Mix clamped to [0, 1]. The source gets 1 - weight. A copy
+// of ofxsMaskMixPix()'s weight, until SupportExt has ofxsMaskMixWeight()
+// (https://github.com/NatronGitHub/openfx-supportext/issues/405).
+template <class PIX, int maxValue>
+static inline float
+maskMixWeight(int x,
+              int y,
+              bool doMasking,
+              const Image* mask,
+              float mix,
+              bool maskInvert,
+              bool maskFringe)
+{
+    float maskScale = 1.f;
+    if (doMasking) {
+        const PIX *maskPix = mask ? static_cast<const PIX *>( mask->getPixelAddress(x, y) ) : NULL;
+        if (!maskPix) {
+            maskScale = maskFringe ? ofxsMaskFringe(0.f, maskInvert) : (maskInvert ? 1.f : 0.f);
+        } else {
+            maskScale = clampToFloatRange( *maskPix / static_cast<float>(maxValue) );
+            if (maskFringe) {
+                maskScale = ofxsMaskFringe(maskScale, maskInvert);
+            } else if (maskInvert) {
+                maskScale = 1.f - maskScale;
+            }
+        }
+    }
+
+    return maskScale * ofxsMixClamped(mix, MixClampEnum::eMixClamp);
+}
+
+// The Noise and Sharpen outputs in 8-bit and 16-bit images, which cannot hold a negative value (issue
+// #635): the difference between the masked and mixed result, as ofxsMaskMixPix() computes it before
+// rounding and clamping, and the source sample, offset by half the range (0.5 means no difference) and
+// then clamped and rounded to the sample range, so that it never wraps.
+template <class PIX, int maxValue>
+static inline PIX
+offsetDifferenceSample(float result, //!< the premultiplied result, scaled to [0, maxValue] but not clamped
+                       PIX source,
+                       float weight) //!< maskMixWeight()
+{
+    const float src = static_cast<float>(source);
+    float d = 0.f;
+    if (weight == 1.f) {
+        d = result - src;
+    } else if (weight != 0.f) {
+        d = ofxsMixValue(result, src, weight) - src;
+    }
+
+    return ofxsClampIfInt<PIX, maxValue>(d + 0.5f * maxValue, 0, maxValue);
+}
+
 // Stage 7, the output, on the render window: the processed channels are converted back from the colour
 // model (fromColorModel()), premultiplied, masked and mixed with the source (ofxsPremultMaskMixPix());
 // the unprocessed channels are those of the source. The Noise and Sharpen outputs are the difference
-// between this result and the source, 0 in the unprocessed channels.
+// between this result and the source: in float, the plain difference, 0 in the unprocessed channels; in
+// 8-bit and 16-bit images, offset by half the range and clamped, so 0.5 where there is no difference,
+// unprocessed channels included (offsetDifferenceSample()).
 template <class PIX, int nComponents, int maxValue>
 void
 DenoiseSharpenPlugin::writeOutput(const OfxRectI& procWindow,
@@ -2888,13 +2943,28 @@ DenoiseSharpenPlugin::writeOutput(const OfxRectI& procWindow,
                 }
             }
 
+            const bool difference = (p.outputMode == eOutputModeNoise) || (p.outputMode == eOutputModeSharpen);
+            if ( difference && (maxValue != 1) && srcPix ) {
+                // 8-bit and 16-bit Noise and Sharpen outputs: subtract the source from the unrounded
+                // result, then offset and clamp. An unchecked channel has no difference (the only channel
+                // of an Alpha image is A), so it gets the value of no difference, half the range.
+                float resultPix[nComponents];
+                ofxsPremult<PIX, nComponents, maxValue>(tmpPix, resultPix, p.premult, p.premultChannel, p.premultInvert);
+                const float weight = maskMixWeight<PIX, maxValue>(x, y, p.doMasking, mask, p.mix, p.maskInvert, p.maskFringe);
+                for (int c = 0; c < nComponents; ++c) {
+                    dstPix[c] = offsetDifferenceSample<PIX, maxValue>(resultPix[c], srcPix[c],
+                                                                      p.process[nComponents == 1 ? 3 : c] ? weight : 0.f);
+                }
+                dstPix += nComponents;
+                continue;
+            }
             ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, p.premult, p.premultChannel, p.premultInvert, x, y, srcPix, p.doMasking, mask, p.mix, p.maskInvert, dstPix, p.maskFringe);
-            if ( (p.outputMode == eOutputModeNoise) || (p.outputMode == eOutputModeSharpen) ) {
-                // if Output=Noise or Output=Sharpen, the unchecked channels should be zero on output (the
+            if (difference) {
+                // float Noise and Sharpen outputs: the plain difference, 0 in the unchecked channels (the
                 // only channel of an Alpha image is A)
                 if (srcPix) {
                     for (int c = 0; c < nComponents; ++c) {
-                        dstPix[c] = p.process[nComponents == 1 ? 3 : c] ? (dstPix[c] - srcPix[c]) : 0;
+                        dstPix[c] = p.process[nComponents == 1 ? 3 : c] ? static_cast<PIX>(dstPix[c] - srcPix[c]) : PIX();
                     }
                 }
             } else {

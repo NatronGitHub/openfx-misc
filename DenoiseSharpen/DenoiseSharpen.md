@@ -74,7 +74,7 @@ The render starts by unpremultiplying the source and converting it to the colour
 ([`extractChannels`](DenoiseSharpen.cpp#L2797-L2839)). Each processed channel then goes through
 the wavelet loop of [`wavelet_denoise`](DenoiseSharpen.cpp#L2371-L2471), which runs stages 2 to 6
 level by level, feeding the smoothed image of one level into the next. Finally
-[`writeOutput`](DenoiseSharpen.cpp#L2841-L2921) converts back and mixes the result with the source.
+[`writeOutput`](DenoiseSharpen.cpp#L2894-L2991) converts back and mixes the result with the source.
 The analysis is the dotted branch: it only sets the noise levels that stage 3 reads.
 
 Before the first stage, [`setup`](DenoiseSharpen.cpp#L2701-L2795) reads the parameters and
@@ -88,7 +88,7 @@ $\max\left((R + q)\,2^{L+1} - 1,\; (R + 3q)\,2^L - q\right)$ pixels around the r
 [`renderBorder`](DenoiseSharpen.cpp#L2622-L2634)), the second term only with $R > 0$; the first is
 the larger one except with the B3 filter and $R = 1$ (110 pixels instead of 95 at full resolution).
 `renderBorder` also sets the region of interest in
-[`getRegionsOfInterest`](DenoiseSharpen.cpp#L3001-L3071), so the two always agree. With an Adaptive
+[`getRegionsOfInterest`](DenoiseSharpen.cpp#L3071-L3141), so the two always agree. With an Adaptive
 Radius of 0 the threshold depends on the whole image, so the plug-in then asks for the whole source
 and does not support tiles.
 
@@ -323,7 +323,7 @@ change its last bits.
 
 The channels now hold the denoised picture in the colour model. The output stage brings it back to
 the image and combines it with the source
-([`writeOutput`](DenoiseSharpen.cpp#L2841-L2921)).
+([`writeOutput`](DenoiseSharpen.cpp#L2894-L2991)).
 
 Each pixel of the render window is converted back from the colour model
 ([`fromColorModel`](DenoiseSharpen.cpp#L1313-L1339)), premultiplied again if Premultiplied is
@@ -338,16 +338,20 @@ The Output choice selects what is written:
 - **Noise**: the result minus the source, with no sharpening, which should show only noise.
 - **Sharpen**: the result minus the source, with no denoising, which should show only details.
 
-In the Noise and Sharpen outputs the unprocessed channels are 0 (on an Alpha image, the only
-channel follows the A checkbox). In 8-bit and 16-bit images the difference is computed in integers
-and stored unsigned, so a negative difference wraps around to a large value: only float images show
-these outputs correctly.
+On an Alpha image, the only channel follows the A checkbox. A float image holds the plain
+difference: 0 means no difference, and the unprocessed channels are 0. An 8-bit or 16-bit image
+cannot hold a negative value, so the difference is taken first, between the masked and mixed result
+before it is rounded to a sample ([`maskMixWeight`](DenoiseSharpen.cpp#L2841-L2871)) and the source
+sample, and only then offset by half the range, clamped and rounded to the sample range
+([`offsetDifferenceSample`](DenoiseSharpen.cpp#L2873-L2892)). There, 0.5 (128 or 32768) means no
+difference, also in the unprocessed channels, which have no difference, and a difference beyond
+about $\pm 0.5$ is clipped instead of wrapping around.
 
 ## 8. Noise analysis
 
 All the thresholds rest on the noise levels $n_{c,f}$. The analysis measures them on a region of
 the image that should contain only noise, using the same decomposition
-([`analyzeNoiseLevelsForBitDepth`](DenoiseSharpen.cpp#L3457-L3655),
+([`analyzeNoiseLevelsForBitDepth`](DenoiseSharpen.cpp#L3527-L3725),
 [`sigma_mad`](DenoiseSharpen.cpp#L2473-L2528)).
 
 The region is the rectangle of Bottom Left and Size, at render scale 1, at least 80 by 80 pixels. It is read from
@@ -381,7 +385,7 @@ Analysis Warning and never change the noise levels:
 
 - too few pixels in the AnalysisMask (fewer than 80 × 80);
 - a colour channel with more than 2 % of its values clipped at its minimum (0 or below) or its
-  maximum (1 or above) ([`clippedChannelsReport`](DenoiseSharpen.cpp#L3385-L3455)), since clipping
+  maximum (1 or above) ([`clippedChannelsReport`](DenoiseSharpen.cpp#L3455-L3525)), since clipping
   hides noise;
 - details or texture: at levels 1 to 3 of a processed channel, the 90 % quantile of $|w_\ell|$ is
   more than 3.5 times its median, where Gaussian noise gives 2.44
