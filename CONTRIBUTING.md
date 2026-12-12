@@ -127,7 +127,10 @@ fork them: report a missing feature to
    resources (`<dir>/*.png`, `.svg`, `.py`, `.gizmo`, `.nps`) and its bundles.
    The configure fails if a directory registers a plug-in but has no line in
    the table.
-3. Add it to the plug-in list of `README.md`.
+3. Add it to the plug-in list of `README.md`, in its section, in alphabetical
+   order (CI checks both, before the build, with
+   `.github/tools/plugin-table.py check-readme .`; the weekly run checks the
+   list too, since a pull request that changes only `README.md` runs no CI).
 
 The plug-in counts that the tests check (the bundles of `smoketest.sh`, the
 "separate bundles" job of `nightly.yml`) are counted in the sources by

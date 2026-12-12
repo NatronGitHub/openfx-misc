@@ -8,6 +8,13 @@ Usage:
       smoketest.sh), or with --total the number of plug-ins of Misc, CImg and
       Shadertoy together (a release build without the Test bundle, e.g. the
       "separate bundles" job of nightly.yml).
+  plugin-table.py check-readme [SRCDIR]
+      Checks the plug-in list of README.md (its "* Name: description" lines,
+      from "### Image" to "Notes & Caveats"): every directory of the table,
+      Shadertoy and Test has an entry that names one of its plug-ins, and the
+      entries of each section are in alphabetical order (ignoring case; the
+      "* note ..." lines are not entries). Exit status 1 if not, with the
+      reasons.
 
 SRCDIR is the top of the source tree (default: that of this script). The
 plug-ins are counted in the sources: one plug-in (identifier and major
@@ -35,6 +42,8 @@ _IF = re.compile(r"^\s*#\s*if")
 _ELSE = re.compile(r"^\s*#\s*(else|elif)\b")
 _ENDIF = re.compile(r"^\s*#\s*endif\b")
 _REGISTER = re.compile(r"^\s*mRegisterPluginFactoryInstance\b")
+# The plug-in names (labels) of the sources
+_NAME = re.compile(r'^\s*#\s*define\s+kPlugin\w*Name\s+"([^"]+)"', re.M)
 
 
 def count_registrations(path):
@@ -90,16 +99,66 @@ def counts(top):
     return result
 
 
+def _key(name):
+    """A name compared with the README's: lower case, letters and digits,
+    without the "OFX" or "CImg" suffix, a "CImg" prefix or a "3x3" size."""
+    name = re.sub(r"[^a-z0-9]", "", name.lower())
+    name = re.sub(r"^cimg|(ofx|cimg)$", "", name)
+    return re.sub(r"\d+x\d+$", "", name)
+
+
+def check_readme(top):
+    """The problems of the plug-in list of README.md (see the docstring)."""
+    with open(os.path.join(top, "README.md")) as f:
+        text = f.read()
+    start, end = text.find("\n### Image\n"), text.find("\nNotes & Caveats\n")
+    if start < 0 or end < start:
+        return ["README.md: no plug-in list (from \"### Image\" to "
+                "\"Notes & Caveats\")"]
+    problems = []
+    keys = set()
+    section, titles = None, []
+    for line in text[start:end].split("\n") + ["### end"]:
+        if line.startswith("### "):
+            if [t.lower() for t in titles] != sorted(t.lower()
+                                                     for t in titles):
+                problems.append("README.md, section %s: the entries are not "
+                                "in alphabetical order: %s"
+                                % (section, ", ".join(titles)))
+            section, titles = line[4:], []
+        elif line.startswith("* ") and not line.startswith("* note"):
+            title = line[2:].split(":", 1)[0]
+            titles.append(title)
+            keys.add(_key(title))
+            keys |= set(_key(w) for w in re.split(r"[\s/,()]+", title) if w)
+    for name, directory, _ in table(top):
+        names = {os.path.basename(directory), re.sub(r"^CImg", "", name)}
+        for path in glob.glob(os.path.join(top, directory, "*.cpp")) + \
+                glob.glob(os.path.join(top, directory, "*.h")):
+            with open(path, errors="replace") as f:
+                names |= set(_NAME.findall(f.read()))
+        if not set(_key(n) for n in names) & keys:
+            problems.append("README.md: no entry for %s (%s), named as one of "
+                            "its plug-ins: %s" % (name, directory,
+                                                  ", ".join(sorted(names))))
+    return problems
+
+
 def main(argv):
     command, args = (argv[0], argv[1:]) if argv else (None, [])
     total = command == "counts" and "--total" in args
     args = [a for a in args if not (total and a == "--total")]
-    if (command != "counts" or len(args) > 1
+    if (command not in ("counts", "check-readme") or len(args) > 1
             or any(a.startswith("-") for a in args)):
         print(__doc__)
         return 2
     top = args[0] if args else os.path.join(os.path.dirname(
         os.path.abspath(__file__)), "..", "..")
+    if command == "check-readme":
+        problems = check_readme(top)
+        for p in problems:
+            print("FAIL  " + p)
+        return 1 if problems else 0
     result = counts(top)
     if total:
         print(sum(n for b, n in result.items() if b != "Test"))

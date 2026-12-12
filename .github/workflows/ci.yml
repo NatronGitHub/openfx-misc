@@ -325,6 +325,10 @@ jobs:
       - name: Check string literals (no percent sign)
         # a host may pass the plug-ins' strings to a printf-style function (issue #66)
         run: python3 .github/tools/check-percent-strings.py
+      - name: Check the plug-in list of README.md
+        # an entry for each directory of the plug-in table, in alphabetical order in each section
+        # (so that adding a plug-in rarely touches the lines that another one adds)
+        run: python3 .github/tools/plugin-table.py check-readme .
       - name: Test check-cimg-patches.sh (offline)
         # the weekly CImg check (nightly.yml) with stub curl and git (issue #457)
         run: .github/tools/tests/regression/check-cimg-patches-test.sh

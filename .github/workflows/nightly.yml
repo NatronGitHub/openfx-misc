@@ -112,6 +112,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: .github/tools/check-cimg-patches.sh master
 
+  # The plug-in list of README.md (as ci.yml's lint job), here too because a change to README.md
+  # alone runs no PR CI (ci.yml ignores '**/*.md').
+  # Rolling: no build
+  readme:
+    name: README plug-in list
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check the plug-in list of README.md
+        run: python3 .github/tools/plugin-table.py check-readme .
+
   # The inputs of the build key (the weekly rules, above): NAME=VALUE lines, and whether this run
   # publishes the weekly packages (the NATRON_TESTING condition, for the publish job's "if", which
   # can't read env).
