@@ -1,0 +1,448 @@
+# LensDistortion, IDistort and STMap: warping an image through a map
+
+## TL;DR
+
+The three plug-ins of `Distortion.cpp` warp the source through a map that gives, for each output pixel, the source
+position to read: LensDistortion computes it from a lens model, IDistort adds a displacement in pixels read from a UV
+image, and STMap reads a normalised position from a UV image. The source is then filtered over the footprint of the
+output pixel at that position, which the derivatives of the map give, so that a map that shrinks the image does not
+alias, and an optional blur channel widens the footprint.
+
+## Summary
+
+All three plug-ins render with the same processor. For each output pixel, the first stage finds the source position
+and its footprint, the parallelogram that the output pixel covers in the source. LensDistortion evaluates its lens
+model there: the model maps undistorted to distorted positions and back, one way in closed form and the other by
+Newton's method, and the Distort direction uses one way, Undistort the other. Its version 5 also takes the footprint
+from the model, by differences over one pixel. IDistort and STMap read the U and V channels of the UV input at the
+pixel and at its four neighbours, so that the derivatives of the map give the footprint; version 3 uses central
+differences, one-sided where a neighbour has no UV (beyond the UV image, or transparent when the UV is
+premultiplied). IDistort adds its UV, in pixels, to the pixel position; STMap maps its UV, from 0 to 1, to the source
+format, after wrapping it.
+
+The second stage filters the source at that position. When the host has attached a transform to the source (the
+plug-ins concatenate the transforms upstream), the position and the footprint go through its inverse first, so the
+original source is sampled once. Where the footprint is at most a pixel wide (the map magnifies), the Filter
+parameter interpolates as usual. Where it is wider (the map minifies), the filter's kernel is stretched to the
+footprint along each axis and applied as a separable filter, so that the result stays smooth as the map shrinks the
+image; Box takes the mean over the footprint instead, from a summed-area table. A Blur Channel lengthens the footprint
+by its value, in the same way. The last stage masks and mixes the result with the source and copies the channels
+that are not processed. LensDistortion can also output the map itself as an STMap.
+
+The regions that the host asks for come from the same maps. The region of definition of LensDistortion is the
+bounding box of the edges of the source mapped by the inverse of the render map, sampled along each edge, with
+rays cast from the center where the model has no inverse; the regions of interest are the render window mapped the
+other way. IDistort keeps the source's region, and STMap the UV input's.
+
+## Introduction
+
+This document follows the code of [`Distortion.cpp`](Distortion.cpp) and of the lens models in
+[`DistortionModel.h`](DistortionModel.h) and [`DistortionModel.cpp`](DistortionModel.cpp). It begins with the render
+setup, which gathers everything the processor needs, and then presents the lens models, since LensDistortion's
+positions, footprints and regions all come from them. The next three sections follow the processor for one output
+pixel: its source position (LensDistortion, then IDistort and STMap), the footprint and the filtering, and the output.
+The regions of definition and of interest come next, because they reuse the models and the position rules. The last
+sections cover the edge cases, the cost, a port to the GPU, and the known differences from the reference host, and the
+references close the document. The figures are made by [`doc/figures.py`](doc/figures.py), a standard-library Python
+script that reimplements the formulas in one or two dimensions. It writes each figure as an SVG, its source, and
+renders it with `rsvg-convert` to the PNG shown here.
+
+```mermaid
+flowchart LR
+    params["Parameters and inputs"] --> setup["1. render setup"]
+    setup --> model["2. lens model"]
+    model --> lens["3. LensDistortion: position from the model"]
+    uv["UV input"] --> uvpos["4. IDistort, STMap: position from the UV"]
+    setup --> uvpos
+    lens --> sample["5. footprint and filtering"]
+    uvpos --> sample
+    src["Source"] --> sample
+    sample --> out["6. mask, mix, channels"]
+    out --> dst["Output"]
+    model -.-> rod["7. region of definition"]
+    model -.-> roi["8. regions of interest"]
+```
+
+The solid arrows are the render: the setup gives the model (for LensDistortion) or the UV channels (for IDistort and
+STMap), each output pixel gets a source position from one of the two branches, and the filtering reads the source
+there. The dotted arrows are the regions, which the host asks for before the render and which use the same model.
+
+## 1. The render setup
+
+Before any pixel is processed, [`setupAndProcess`](Distortion.cpp#L3951-L4119) checks the choice parameters (a value
+that is not an option fails the render rather than render another option), fetches the output, the source and the
+mask, and prepares the inputs of the processor ([`DistortionProcessor`](Distortion.cpp#L1404-L1488)). For IDistort
+and STMap, the U, V, Alpha and Blur channels come from the UV input: on a multi-plane host, from the plane and channel
+that each parameter names ([`fetchUVPlanes`](Distortion.cpp#L3714-L3786)), otherwise from the channels of one float
+UV image ([`fetchUVChannels`](Distortion.cpp#L3790-L3866)). A missing U, V or Alpha channel is 1 (opaque), a missing
+Blur Channel is 0 (no blur).
+
+The setup also turns the parameters into the units of the render. The blur and the IDistort displacement are in
+full-scale source pixels, so they are multiplied by the render scale; in version 3 they are in square pixels, so the
+x scale is divided by the source pixel aspect ratio $p$ as well. The largest blur is the size of the source region of
+definition, which bounds the kernels. [`getRenderFormat`](Distortion.cpp#L3919-L3949) gives the format that the maps
+refer to, in pixels at the render scale: LensDistortion's ([`getLensDistortionFormat`](Distortion.cpp#L3553-L3666),
+from its Output Format parameter, the source format by default), the source format for STMap, whose UV range
+$[0, 1]$ maps to it. [`getBlackOutside`](Distortion.cpp#L3898-L3915) reads Black Outside, which a host that folds the
+edge handling of upstream transforms may override, and
+[`distortionSourceTransformInverse`](Distortion.cpp#L3870-L3891) inverts the transform that the host attached to
+the source, if any. For LensDistortion, the last piece is the lens model.
+
+## 2. The lens models and their inverses
+
+LensDistortion's map is a lens model, built at the render's format by
+[`getDistortionModel`](Distortion.cpp#L3521-L3550), one function per model: the default radial model with an
+anamorphic squeeze, an asymmetric term and a twist ([its builder](Distortion.cpp#L3228-L3261)), PFBarrel
+([`newModelPFBarrel`](Distortion.cpp#L3264-L3286)), the five 3DE models, which share their camera parameters
+([`get3DEParams`](Distortion.cpp#L3207-L3224), [`newModel3DEClassic`](Distortion.cpp#L3289-L3318),
+[`newModel3DEAnamorphic6`](Distortion.cpp#L3321-L3376), [`newModel3DEFishEye8`](Distortion.cpp#L3379-L3406),
+[`newModel3DEStandard`](Distortion.cpp#L3409-L3444), [`newModel3DEAnamorphic4`](Distortion.cpp#L3447-L3492)), and
+PanoTools ([`newModelPanoTools`](Distortion.cpp#L3495-L3517)).
+
+Every model is a [`DistortionModel`](DistortionModel.h#L29-L72) with two maps between pixel positions: `distort`,
+from an undistorted position to the distorted one, and `undistort`, its inverse. A model gives one of them in closed
+form, and the other is solved by Newton's method from the first
+([`DistortionModelUndistort`](DistortionModel.h#L75-L100), [`DistortionModelDistort`](DistortionModel.h#L103-L128)).
+The default model, for instance, gives `undistort` in normalised coordinates, where half the largest dimension of the
+format is 1. Write $(x, y)$ for a distorted position relative to the distortion center, $r^2 = x^2 + y^2$, $k_1$ and
+$k_2$ for the radial coefficients, $\sigma$ for the squeeze and $(a_x, a_y)$ for the asymmetric terms; then
+([the formula](DistortionModel.cpp#L368-L400))
+
+$$
+x_u = \frac{x}{1 + \left( (k_1 + k_2 r^2)\, r^2 + a_x y^2 \right) / \sigma}, \qquad
+y_u = \frac{y}{1 + (k_1 + k_2 r^2)\, r^2 + a_y x^2},
+$$
+
+and the twist and the anamorphic scale rotate and scale the result about the center
+([its class](DistortionModel.h#L184-L217)). Without squeeze or asymmetry, this is the radial map
+$r_u = r / (1 + k_1 r^2 + k_2 r^4)$, which the figure below plots for three sets of coefficients.
+
+![The radial part of the default model](doc/radial.png)
+
+A positive $k_1$ bends the curve below the identity: the undistorted image is smaller than the distorted one. With
+$k_2 > 0$ as well, the curve reaches a maximum, a fold of the model: beyond it, two distorted radii have the same
+undistorted radius, and the undistorted radii above the maximum have no distorted one. `distort`, solved by Newton,
+then does not converge there. The models report this through `distortConverged` and `undistortConverged`, which also
+try a more robust solver before giving up, and which the region of definition and version 5 use.
+
+## 3. LensDistortion: the source position of a pixel
+
+With the model built, the processor finds the source position of each output pixel. The output is the source seen
+through the model, so the position is the image of the pixel center $(x + \tfrac12, y + \tfrac12)$ by the map from
+output to source ([`lensSourcePosition`](Distortion.cpp#L2261-L2289)): `undistort` for the Distort direction, since
+the output is distorted and the source is not, and `distort` for Undistort. In version 5, where the solved map does
+not converge, no source position maps to the pixel, and it is transparent black; earlier versions take the last
+estimate of the solver.
+
+The footprint is one source pixel in versions 2 to 4. Version 5 computes it from the model
+([`lensFootprint`](Distortion.cpp#L1541-L1583)): the Jacobian $J$ of the output-to-source map, by differences over
+one pixel. On the closed-form side, these are the differences of the map itself at the next pixels; on the solved
+side, the inverse of the differences of the closed-form map over one source pixel, so that no other inverse is
+solved per pixel. Where that matrix is singular, or a solve fails, the footprint is one pixel.
+
+## 4. IDistort and STMap: the source position from the UV
+
+IDistort and STMap get the same two things from their UV input instead
+([`uvSourcePosition`](Distortion.cpp#L2200-L2256)). [`readUVPixels`](Distortion.cpp#L2082-L2125) reads U, V and the
+UV alpha $a$ at the pixel and at its four neighbours ([`DistortionUVPixels`](Distortion.cpp#L2062-L2068)). With
+Premultiplied, U, V and the blur are divided by $a$ (where $a \neq 0$). The derivatives of the UV over the output
+position come from the neighbours ([`uvDerivatives`](Distortion.cpp#L2133-L2194)). Version 2 takes central
+differences, with a missing neighbour replaced by the pixel itself. Version 3 takes central differences where both
+neighbours have a UV, one-sided differences where only one has, and 0 where neither has; a neighbour has no UV beyond
+the UV image, or, with Premultiplied, where its alpha is 0.
+
+This matters at the edge of an object rendered over a transparent background, where the UV of the background is 0.
+The figure below shows the width of the footprint along a row of an STMap whose U goes from 0 to 0.6 over an object
+that ends at $x = 20$, with a source format 32 pixels wide.
+
+![The footprint width of an STMap row at the edge of an object](doc/uv-footprint.png)
+
+Inside the object, the footprint is one pixel in both versions. On the last pixel of the object, the central
+difference of version 2 reads the background's U of 0 and gives a footprint of 9 pixels, a smear of the source along
+the edge; version 3 ignores the transparent neighbour and keeps one pixel.
+
+The UV then gets its offset and scale (UV Offset and UV Scale), and the two plug-ins turn it into a source position.
+For IDistort, with $(u, v)$ the displacement in pixels and $p$ the pixel aspect ratio of version 3 (1 in version 2),
+the position and its derivatives are
+
+$$
+s = \left(x + \tfrac12 + \frac{u}{p},\; y + \tfrac12 + v\right), \qquad
+S = \begin{pmatrix} 1 + u_x & u_y \\ v_x & 1 + v_y \end{pmatrix},
+$$
+
+where $u_x$, $u_y$, $v_x$ and $v_y$ are the derivatives of the UV along the output $x$ and $y$ (the $u$ ones divided
+by $p$ too). For STMap, with $[X_1, X_2) \times [Y_1, Y_2)$ the source format in pixels
+([`formatPixels`](Distortion.cpp#L2071-L2079)), $u$ and $v$ are first wrapped (Clamp, Repeat or Mirror), and
+
+$$
+s = \left(X_1 + u\,(X_2 - X_1),\; Y_1 + v\,(Y_2 - Y_1)\right), \qquad
+S = \begin{pmatrix} u_x\,(X_2 - X_1) & u_y\,(X_2 - X_1) \\ v_x\,(Y_2 - Y_1) & v_y\,(Y_2 - Y_1) \end{pmatrix}.
+$$
+
+The derivatives are taken before the wrap, so a Repeat does not make a footprint as wide as the image at each seam.
+The Blur Channel's value, if any, comes along with the position
+([`DistortionSourcePosition`](Distortion.cpp#L2049-L2058)).
+
+## 5. The footprint and the filtering
+
+The source position and its footprint are now known for every plug-in, and
+[`sampleSource`](Distortion.cpp#L2338-L2441) turns them into a filtered value. It first applies the blur: with
+$b_x$ and $b_y$ the blur along $x$ and $y$ in pixels at the render scale (the Blur Channel times Blur Scale, at most
+the largest blur), version 2 adds them to the lengths of the sides of the footprint
+([`addBlurToFootprint`](Distortion.cpp#L1591-L1623)), and version 3 adds them to the widths of the separable kernel
+below. The position and the footprints then go through the inverse $H$ of the upstream transform, if the host
+attached one ([`toOriginalSource`](Distortion.cpp#L2294-L2329)): the position becomes $H(s)$ in homogeneous
+coordinates, and each footprint is multiplied by the Jacobian of $H$ there, so that a transform upstream that shrinks
+the image also stretches the filter. A position that $H$ sends to infinity is transparent black.
+
+The next step decides how to filter. With $F$ the footprint (the model's in LensDistortion 5, otherwise the UV
+footprint $S$, after the upstream transform), the width of the separable kernel along each axis is the length of the
+corresponding row of $F$, between 1 and the widest kernel ([`separableKernelWidth`](Distortion.cpp#L1737-L1743)):
+
+$$
+w_x = \min\!\left(\max\!\left(1, \sqrt{F_{xx}^2 + F_{xy}^2}\right), w_{\max}\right), \qquad
+w_y = \min\!\left(\max\!\left(1, \sqrt{F_{yy}^2 + F_{yx}^2}\right), w_{\max}\right),
+$$
+
+with $w_{\max} = 2\,b_{\max} + 1$ for the largest blur $b_{\max}$ ([`separableMaxWidth`](Distortion.cpp#L1649-L1653)).
+With a blur, [`separableBlurWidths`](Distortion.cpp#L1758-L1771) lengthens the rows of the footprint by the blur
+first. Where both widths are one pixel, up to a tolerance of $1/127$ that absorbs the float rounding of an identity
+map ([`separableWidthIsOnePixel`](Distortion.cpp#L1746-L1750)), the map magnifies, and the filter interpolates the
+source at the position as a transform would. Where a width is larger, the map minifies, and the filter's continuous
+kernel ([`filterKernel`](Distortion.cpp#L1687-L1712)) is stretched to the width along that axis
+([`separableWeights`](Distortion.cpp#L1775-L1811)): the weight of the pixel center $i + \tfrac12$ along $x$ is
+$k\big((i + \tfrac12 - s_x)/w_x\big)$, normalised. The figure below shows the Keys kernel, the cubic convolution of
+Keys (1981) [[1]](#ref-1), at the same position with a width of 1 and stretched to 3 pixels.
+
+![The Keys kernel at a width of 1 and stretched to 3 pixels](doc/kernel-stretch.png)
+
+At a width of 1, the kernel interpolates between the four nearest pixels; stretched to 3, it averages about twelve
+pixels with the same shape, so the output is the source low-passed to the size of the footprint and the map does
+not alias. The kernel is continuous in the width, so the output does not jump where the map goes from magnifying to
+minifying.
+
+[`separableBlurSample`](Distortion.cpp#L1916-L2016) applies the separable kernel. A kernel wider than 64 taps reads
+cells instead of pixels: each tap is the mean of a cell of a stride of pixels, centred on the tap, from a summed-area
+table of the source, as Crow (1984) [[2]](#ref-2) introduced it ([`SummedAreaTable`](Distortion.cpp#L1121-L1348),
+built the first time a pixel needs it, [`LazySummedAreaTable`](Distortion.cpp#L1352-L1375)), so that a wide blur costs
+at most 64 by 64 reads. [`separableAxisCells`](Distortion.cpp#L1853-L1885) merges the cells beyond the image, which
+all read black or the edge, and [`SeparableRange`](Distortion.cpp#L1888-L1906) keeps the range of the values read for
+the filters that clamp. Box is a mean over the footprint rather than a kernel:
+[`boxBlurSample`](Distortion.cpp#L2021-L2045) averages the source over the bounding box of the footprint, from the
+summed-area table, in constant time for any size.
+
+The cases end up as follows. Impulse takes the pixel that contains the position; in IDistort and STMap 3, plus a
+tie-break of $10^{-4}$ pixel (or the position times the float epsilon), so that a float UV map aimed at the pixel
+edges takes the pixel after the edge ([`nearestPixelTieBreak`](Distortion.cpp#L1094-L1098)). In IDistort and STMap 3
+and in LensDistortion 5, the other filters interpolate where the map magnifies and use the stretched kernel where it
+minifies or with a blur. Box takes the footprint mean in both cases (by supersampling where the footprint is at most
+a pixel, from the summed-area table beyond), and the per-pixel interpolation where the position or the footprint is
+not finite. The earlier versions filter by supersampling over the footprint, the blurred one in version 2: the
+filter interpolates at several points spread over the footprint and averages them, which is a plain interpolation
+for a footprint of one pixel. A premultiplied UV with an alpha of 0 gives transparent black, and version 2
+multiplies the output by the UV alpha.
+
+## 6. The output
+
+The value is finished by [`writePixel`](Distortion.cpp#L2444-L2476), which masks and mixes it with the source and
+copies the channels that are not processed. [`multiThreadProcessImages`](Distortion.cpp#L2480-L2510) runs the three
+stages for every pixel of the render window. With the STMap Output Mode, LensDistortion writes the map instead of the
+image: the red and green channels are the source position normalised to the format,
+$\big((s_x - X_1)/(X_2 - X_1),\; (s_y - Y_1)/(Y_2 - Y_1)\big)$, and blue and alpha are 1, which STMap can apply later
+to any image of that format.
+
+## 7. The region of definition
+
+The host asks for the region of definition before the render, and each plug-in answers from its map
+([`getRegionOfDefinition`](Distortion.cpp#L5023-L5056)). STMap's is the UV input's, since the output has the
+geometry of the map, and IDistort's is the source's. LensDistortion's is the region where the distorted source lands
+([`getLensDistortionRoD`](Distortion.cpp#L4941-L5021)): write $G$ for the render map, from output to source
+positions, and $F$ for its inverse, so that the output is non-zero at $F$ of the source.
+[`lensDistortionRoDEdges`](Distortion.cpp#L4796-L4857) maps points along the edges of the source region by $F$, about
+one every 32 pixels (from 10 to 60 intervals per edge), and takes their bounding box. The figure below shows it for a
+16:9 source and $k_1 = -0.2$, in normalised coordinates.
+
+![The region of definition: the edges of the source through distort](doc/rod-edges.png)
+
+The curved image of the edges lies inside the source region, and the bounding box of the samples follows it; between
+the samples, the box misses the curve by the square of the interval, a fraction of a pixel.
+
+Where $F$ is solved and does not converge for some samples (beyond a fold, or from a starting point beyond a pole of
+$G$), their results may be arbitrarily far away and are not used.
+[`lensDistortionRoDFallback`](Distortion.cpp#L4862-L4891) then makes the region contain the format and the source
+region, since the render shows a mirrored copy of the source beyond a fold, and casts rays from the image of the
+source center, using $G$ only, to find where the image ends along each direction
+([`lensDistortionRoDRays`](Distortion.cpp#L4723-L4789)): it ends where $G$ leaves the source region or stops
+preserving orientation. A margin of 2 pixels is added, 3 with Black Outside (or on a host that may replace it),
+and with Crop To Format, [`cropLensDistortionRoD`](Distortion.cpp#L4899-L4936) clamps each side of the region to
+the format where the source was inside it, so that a distortion does not grow the format.
+
+## 8. The regions of interest
+
+The regions of interest are the other half of the same reasoning
+([`getRegionsOfInterest`](Distortion.cpp#L4556-L4592)).
+IDistort and STMap may read anywhere in the source, so they ask for its whole region, and for the render window of
+the UV input, one pixel larger for the derivatives. LensDistortion maps the edges of the render window by $G$, ten
+intervals per edge, and takes their bounding box with a margin ([`getLensDistortionRoI`](Distortion.cpp#L4442-L4554)).
+In version 5 with the Image output, the margin also holds the radius of the kernel stretched over the widest
+footprint at those points.
+
+## Edge cases
+
+The general rules above leave a few situations that need a decision, and each is listed here with what the plug-ins
+do.
+
+- **No inverse** (LensDistortion, beyond a fold of the model): version 5 gives transparent black where the solved map
+  does not converge; versions 2 to 4 take the last estimate of the solver.
+- **A degenerate model** (a Squeeze or an anamorphic Scale below 0.001, which the model's preconditions exclude):
+  it is taken as 0.001, and the margins of the regions keep a region that the model maps to a line non-empty.
+- **A NaN or infinite UV, blur or footprint**: the per-pixel interpolation of the filter, which gives black (or the
+  edge pixel without Black Outside), also for Box, which would otherwise integrate an infinite area.
+- **Premultiplied with an alpha of 0** (IDistort, STMap 3): transparent black, and that pixel is no neighbour for the
+  derivatives.
+- **A huge blur or footprint**: the kernels are at most $2\,b_{\max} + 1$ pixels wide, $b_{\max}$ the size of the
+  source, and positions beyond $10^9$ pixels are black, so a wild map costs a bounded time.
+- **A format less than a pixel wide** (STMap output): its U (or V) is 0.
+- **A transform attached upstream that is not invertible**: it is ignored, as if there were none.
+- **Black Outside off**: the source's edge pixels repeat beyond it; on a host that folds the edge handling of
+  upstream transforms, the folded setting replaces this one.
+- **A choice value that is not an option** (a corrupt project): the render fails with an error, and the regions use
+  one of the options.
+
+## Cost
+
+Each output pixel costs one evaluation of the map and of its footprint, and one filtered read. For LensDistortion,
+the map is a closed-form model or a Newton solve of a few iterations, and version 5 adds two more evaluations for the
+footprint; the STMap Output Mode followed by STMap avoids recomputing a static model on every frame. For IDistort
+and STMap, the map is five reads of the UV. The filtered read is the filter's ordinary interpolation where the map
+magnifies, and a separable kernel of $w_x$ by $w_y$ taps where it minifies or blurs, at most 64 by 64 cells; Box is
+four reads of the summed-area table, which is built once per render, in one pass over the source, the first time it
+is needed. The region of definition costs up to 240 evaluations of $F$, plus a few hundred rays when some do not
+converge.
+
+## Porting to the GPU
+
+The [cost](#cost) is one map evaluation and one filtered read per output pixel, with no dependency between pixels, and
+the only image-wide work is the summed-area table. That makes a GPU port possible for all three plug-ins, and worth it
+where the filtered read is wide (minifying maps and Blur Channels), since that read is where the time goes. The stages
+do not fit equally well, though: the sampler and the UV positions are plain gathers, the lens models are a lot of
+double-precision code, and the summed-area table is a prefix sum whose precision depends on the API.
+
+```mermaid
+flowchart LR
+    cpu["CPU: setup, regions, model"] --> map["map: position and footprint"]
+    uv["UV input"] --> map
+    src["Source"] --> sat["summed-area table: rows, then columns"]
+    map --> sample["filtered read"]
+    sat -.-> sample
+    src --> sample
+    sample --> out["mask, mix, channels"]
+```
+
+The setup ([`setupAndProcess`](Distortion.cpp#L3951-L4119)) and the regions
+([`getRegionOfDefinition`](Distortion.cpp#L5023-L5056), [`getRegionsOfInterest`](Distortion.cpp#L4556-L4592)) stay on
+the CPU: the host asks for the regions before the render, and the setup only produces constants for the kernels. The
+UV positions of IDistort and STMap ([`uvSourcePosition`](Distortion.cpp#L2200-L2256)) are one thread per output pixel
+that reads the UV at the pixel and at its four neighbours, a five-point stencil that neighbouring threads share, so a
+tile in shared or threadgroup memory saves reads but is not needed. LensDistortion's positions
+([`lensSourcePosition`](Distortion.cpp#L2261-L2289), [`lensFootprint`](Distortion.cpp#L1541-L1583)) are per pixel too,
+but they run the lens models, eight classes of closed forms and Newton solves written in double
+([`DistortionModel`](DistortionModel.h#L29-L72)). Rewriting them as kernels means porting every model and checking its
+convergence in float. The other way is to compute LensDistortion's map on the CPU, in double, as the STMap Output Mode
+already does for the position, together with its footprint, and to upload it as an image of six floats per pixel:
+LensDistortion then shares the GPU path of STMap, and a static model can keep its map from frame to frame.
+
+The filtered read ([`sampleSource`](Distortion.cpp#L2338-L2441)) is one thread per output pixel. Where the map
+magnifies, it is the filter's ordinary interpolation; where it minifies or blurs, it is the separable kernel of
+[`separableBlurSample`](Distortion.cpp#L1916-L2016), up to 64 by 64 taps or cells whose weights depend on the
+footprint of that pixel. Since every pixel has its own kernel, the image cannot be filtered in two separable passes,
+as a fixed blur would be, and the read stays a gather over a window that grows with the footprint. Neighbouring pixels
+read overlapping windows, so caches do most of the work, and a pixel that interpolates next to one that reads 4096
+cells makes its threads diverge, which costs time but not correctness. The summed-area table
+([`SummedAreaTable`](Distortion.cpp#L1121-L1348)) is the image-wide part: a prefix sum along the rows, then along the
+columns, which a GPU does as a parallel scan, one pass per axis. The CPU builds it only the first time a pixel needs
+it ([`LazySummedAreaTable`](Distortion.cpp#L1352-L1375)); a GPU has to decide before the read, from the Box filter, a
+Blur Channel, or a first pass over the footprints that finds the widest one with an atomic maximum, which gives the
+same result in any order. The memory traffic is then one pass for the map (or its upload), two for the table when it
+is needed, one for the read, and the output, with the map and the table as the only intermediate buffers.
+
+Precision is what decides the table. The CPU sums in double, four values per pixel, so a mean over a small box taken
+as the difference of two large sums keeps its digits. In float, the sums of a 4K image of values near 1 reach
+millions, where a float has a step of about a half, so a small box loses its mean entirely. CUDA and OpenCL with
+`cl_khr_fp64` can keep the table in double: consumer GPUs run double much slower than float, but a scan is limited by
+memory, not arithmetic. Metal has no double, and neither does the OpenGL of macOS, which runs on Metal, so there the
+table needs another scheme, such as per-tile tables relative to the tile with a coarse table of the tile sums, which
+keeps the sums small. The rest of the read is fine in float: positions of a few thousand pixels keep better than
+$10^{-3}$ pixel, and the tie-break of Impulse already scales with the float epsilon of the position. No stage needs
+atomics beyond the order-independent maximum, so the result is deterministic on one device and differs from the CPU by
+the rounding of float operations. The NaN and infinity rules (a non-finite UV, blur or footprint falls back to the
+per-pixel interpolation, a position beyond $10^9$ pixels is black) rely on tests that fast-math compilers remove: the
+kernels must be built without CUDA's `--use_fast_math`, with Metal's fast math turned off (it is on by default in the
+Metal compiler), and without OpenCL's `-cl-fast-relaxed-math` or `-cl-finite-math-only`.
+
+Of the four APIs, OpenGL covers the map, the UV positions and the read as fragment shaders that read their inputs with
+`texelFetch` (OpenGL 3.0), but its scans need fragment passes that double their stride, a logarithmic number of passes
+per axis, since compute shaders arrive only in OpenGL 4.3, beyond the 4.1 of macOS. CUDA, Metal and OpenCL run the
+same kernels as compute dispatches, and their scans are ordinary. In every API, the plug-ins' filters stay their own:
+the hardware bilinear filter of a texture sampler computes its weights in fixed point, with as few as 8 bits of
+fraction, and knows none of the stretched kernels, so the kernels read exact pixels, weight them themselves, and test
+Black Outside and the repeated edges against the source box rather than through sampler address modes. The kernels are
+arithmetic on floats, so one source in a C subset, with macros for the address spaces and the thread index, can serve
+CUDA, OpenCL C and the Metal Shading Language, and GLSL needs a wrapper of its own. OpenGL is the API to target first,
+for IDistort and STMap without the table, since this repository already builds OpenGL renders (Shadertoy) and it needs
+no new build dependency; then Metal, with the tiled table, which also gives the scheme for OpenGL's table; then CUDA
+and OpenCL, which can keep the table in double.
+
+On the OFX side, each plug-in declares the APIs it was built with on its descriptor:
+`kOfxImageEffectPropOpenGLRenderSupported` ("true", never "needed"), `kOfxImageEffectPropCudaRenderSupported` with
+`kOfxImageEffectPropCudaStreamSupported`, `kOfxImageEffectPropMetalRenderSupported` and
+`kOfxImageEffectPropOpenCLRenderSupported`, all from OFX 1.5. In a render action, the host says which one it chose
+with `kOfxImageEffectPropOpenGLEnabled`, `kOfxImageEffectPropCudaEnabled`, `kOfxImageEffectPropMetalEnabled` or
+`kOfxImageEffectPropOpenCLEnabled`, and passes the queue to use in `kOfxImageEffectPropCudaStream`,
+`kOfxImageEffectPropMetalCommandQueue` or `kOfxImageEffectPropOpenCLCommandQueue`; the plug-in enqueues its passes
+there and does not wait for them. With OpenGL, the images are textures (`kOfxImageEffectPropOpenGLTextureIndex` and
+`kOfxImageEffectPropOpenGLTextureTarget`), and the shader programs are built in `kOfxActionOpenGLContextAttached` and
+freed in `kOfxActionOpenGLContextDetached`. The UV input is one more clip, so it arrives on the GPU like the source;
+on a multi-plane host, its planes come through the same clip. The CPU path stays, and
+`kOfxImageEffectPropCPURenderSupported` (OFX 1.5.1) stays at its default, "true": it is the render on hosts without
+these APIs, OFX 1.4 hosts among them, which never set the enabled properties. The older majors (IDistort and STMap 2,
+LensDistortion 2 to 4) have descriptors of their own, which declare no GPU API and keep rendering on the CPU. Natron's
+2.6 branch renders OFX plug-ins with Metal, CUDA, OpenCL and OpenGL, tried in that order when a plug-in supports
+several, and on the CPU otherwise. The plug-ins have no OpenGL render today, so there is nothing to reuse but the
+plumbing of the plug-ins that have one.
+
+The port is large: the sampler with its six filters and the edge rules, the table in two precision schemes, the UV
+positions, the map upload of LensDistortion, the OFX plumbing of each API, and tests against the CPU renders for each
+plug-in. The order is the filtered read with the UV positions of STMap and IDistort 3 first, for the filters that need
+no table, then the table (Box and the widest footprints), then LensDistortion 5 with its map computed on the CPU and
+uploaded, and the lens models as kernels last, only if the upload turns out to cost more than the map.
+
+## Known differences from the reference host
+
+The plug-ins match the reference renders of ramps and checkers at the tolerances of the tests, except in the cases
+below, where the difference is a choice.
+
+- **Premultiplied** (IDistort, STMap): the reference documents its premultiplied option as describing a UV input
+  premultiplied by its alpha, but its renders do not change with it. The plug-ins follow the description: they divide
+  the UV and the blur by the UV alpha.
+- **Box without a blur** (IDistort, STMap): the reference renders Box as Cubic when there is no Blur Channel, and as
+  a mean over the footprint with one. The plug-ins always take the footprint mean, as Transform's Box does.
+- **The UV derivatives** (IDistort, STMap): the reference takes forward differences on every pixel, so its footprint
+  is half a pixel off, and it is one pixel on the last column and row even where the map minifies. The plug-ins take
+  central differences, one-sided at the edges.
+- **Impulse** (IDistort, STMap): the reference adds 0.01 pixel to the position before taking the pixel, which shifts
+  the image near the pixel edges. The plug-ins take the pixel that contains the position, with a tie-break of
+  $10^{-4}$ pixel for float maps.
+- **Beyond a fold** (LensDistortion): where the model has no inverse, the plug-in is transparent black, and near the
+  fold its inverse differs from the reference's estimate.
+- **Very wide footprints** (IDistort with a UV Scale of $\pm 1000$): the reference's values step every second row
+  where the footprint is far wider than its kernel cap; the plug-ins evaluate the kernel at the exact width.
+- **Filter precision**: the reference rounds the scale of a stretched kernel to multiples of $1/64$ and its argument to
+  steps of $1/64$, and it gives the longer row of the footprint its length and the other axis the area divided by it,
+  so its widths swap where the two rows have the same length. The plug-ins evaluate the kernel at the exact width and
+  argument, with widths that are continuous in the footprint.
+
+## References
+
+- <a id="ref-1"></a>[1] R. G. Keys, "Cubic convolution interpolation for digital image processing", IEEE Transactions on Acoustics, Speech, and Signal Processing, 29(6):1153-1160, 1981. <https://doi.org/10.1109/TASSP.1981.1163711>
+- <a id="ref-2"></a>[2] F. C. Crow, "Summed-area tables for texture mapping", Computer Graphics (Proceedings of SIGGRAPH 84), 18(3):207-212, 1984. <https://doi.org/10.1145/964965.808600>
