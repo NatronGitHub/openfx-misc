@@ -78,6 +78,11 @@ CASES += [
          (ofx_id("GradePlugin"), {"gamma": rgba(.5), "clampBlack": 0,
                                   "premult": 1, "premultInvert": 1}),
          input="alpha_beyond", channels="rgba", tolerance=1e-4),
+    # Beyond the float range, the output is +inf on both sides (#661):
+    # Gamma 0 of the greys above 1.
+    case("Grade gamma 0, greys above 1", ("Grade", {"gamma": 0.}),
+         (ofx_id("GradePlugin"), {"gamma": rgba(0.)}), input="grey_ramp",
+         region=(0, 24, WIDTH, HEIGHT), channels="rgb", tolerance=1e-4),
 ]
 
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].

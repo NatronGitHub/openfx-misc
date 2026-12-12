@@ -22,7 +22,7 @@
  */
 
 #include <cmath>
-#include <cfloat> // DBL_MAX, FLT_MAX
+#include <cfloat> // DBL_MAX
 #include <limits>
 #include <algorithm>
 
@@ -31,6 +31,7 @@
 #include "ofxsRGBAProcessing.h"
 #include "ofxsCoords.h"
 #include "ofxsMacros.h"
+#include "ofxsNonFinite.h" // roundFromDouble
 #include "ofxsThreadSuite.h"
 #include "ofxsMultiThread.h"
 #include <mutex>
@@ -65,11 +66,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // History:
 // version 1.0: initial version
 // version 2.0: use kNatronOfxParamProcess* parameters
-// version 2.1: gamma <= 0 gives FLT_MAX instead of +inf above 1 (NaN after premultiplying by alpha = 0),
-//              and the results of a small gamma are capped to FLT_MAX;
+// version 2.1: an infinite input with Multiply 0 (or White Point = Black Point) gives the offset, not NaN, and
+//              gamma <= 0 keeps a NaN input (it gave +inf) (#661);
 //              Normalize with no analyzed pixel leaves the black and white points unchanged;
 //              NaN/inf-safe premultiply (SupportExt #73, #79)
-// version 3.0: above 1, the gamma curve is continued by its tangent at 1 (output = 1 + (x - 1) / gamma), as in Nuke's Grade.
+// version 3.0: above 1, the gamma curve is continued by its tangent at 1 (output = 1 + (x - 1) / gamma), as in the tests/nuke reference.
 //              Version 2 (obsolete, same code) keeps the power curve above 1, so that existing projects render the same.
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
@@ -434,17 +435,20 @@ public:
         double A = d != 0 ? mutiply * (white - black) / d : 0;
         double B = offset + black - A * bp;
 
-        A = (A * *v) + B;
+        const double x = *v;
+        // the linear part; A = 0 with an infinite input would be 0 inf = NaN: its limit is B
+        A = (A == 0. && std::isinf(x)) ? B : (A * x) + B;
         if (gamma <= 0) {
-            // the limit of pow(A, 1/gamma) when gamma -> 0+. Above 1, it is +infinity, but an
-            // infinite value gives NaN when it is premultiplied by alpha = 0: use the largest
-            // float instead (also when gamma is negative, as before)
+            // the limit of pow(A, 1/gamma) when gamma -> 0+ (also when gamma is negative, as before);
+            // +inf above 1 (premultiply and mix keep it without NaN)
             if (A < 1.) {
                 *v = 0.;
             } else if (A == 1.) {
                 *v = 1.;
+            } else if (A > 1.) {
+                *v = HUGE_VAL;
             } else {
-                *v = FLT_MAX;
+                *v = A; // NaN stays NaN
             }
 
             return;
@@ -452,18 +456,16 @@ public:
         if (gamma == 1.) {
             *v = A;
         } else if (A <= 0) {
-            *v = A; // pow would produce NaNs in that case (in Nuke, negative values produce v on output in Grade and Gamma)
+            *v = A; // pow would produce NaNs in that case (in the tests/nuke reference, negative values produce v on output in Grade and Gamma)
         } else {
             double invgamma = 1. / gamma;
-            // a small gamma makes pow overflow (to +inf, or to a double above the float range,
-            // which is +inf as a float): cap it to FLT_MAX, the value of the gamma <= 0 branch
-            // above. pow of a positive value is never NaN, and the result is unchanged whenever
-            // it fits in a float.
+            // a small gamma may overflow (to +inf, or to a double above the float range, which is
+            // +inf as a float), as gamma <= 0 above; neither formula is NaN for A > 0
             if (gammaLinearAbove1 && A > 1.) {
-                // version 3: the tangent of the power curve at 1, as in Nuke's Grade
-                *v = (std::min)( 1. + (A - 1.) * invgamma, (double)FLT_MAX );
+                // version 3: the tangent of the power curve at 1, as in the tests/nuke reference
+                *v = 1. + (A - 1.) * invgamma;
             } else {
-                *v = (std::min)( std::pow(A, invgamma), (double)FLT_MAX );
+                *v = std::pow(A, invgamma);
             }
         }
     }
@@ -495,10 +497,8 @@ public:
         if (A != 0) {
             *v /= A;
         }
-        // pow overflows to +inf with a large (or negative) gamma: cap the result to the float
-        // range, as in grade(). It is never NaN (A and B are finite), and it is unchanged whenever
-        // it fits in a float.
-        *v = (std::max)( -(double)FLT_MAX, (std::min)(*v, (double)FLT_MAX) );
+        // pow may overflow to +inf with a large (or negative) gamma, and the division with a tiny A:
+        // the result is +-inf, never NaN (A and B are finite, A is not 0)
      }
 
     template<bool processR, bool processG, bool processB, bool processA>
@@ -638,10 +638,10 @@ public:
                     double t_a = unpPix[3];
                     invgrade<processR, processG, processB, processA>(&t_r, &t_g, &t_b, &t_a);
                     clamp<processR, processG, processB, processA>(&t_r, &t_g, &t_b, &t_a);
-                    tmpPix[0] = (float)t_r;
-                    tmpPix[1] = (float)t_g;
-                    tmpPix[2] = (float)t_b;
-                    tmpPix[3] = (float)t_a;
+                    tmpPix[0] = roundFromDouble<float>(t_r); // +-inf beyond the float range
+                    tmpPix[1] = roundFromDouble<float>(t_g);
+                    tmpPix[2] = roundFromDouble<float>(t_b);
+                    tmpPix[3] = roundFromDouble<float>(t_a);
                     ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
                     // increment the dst pixel
                     dstPix += nComponents;
@@ -666,10 +666,10 @@ public:
                 double t_a = unpPix[3];
                 grade<processR, processG, processB, processA>(&t_r, &t_g, &t_b, &t_a);
                 clamp<processR, processG, processB, processA>(&t_r, &t_g, &t_b, &t_a);
-                tmpPix[0] = (float)t_r;
-                tmpPix[1] = (float)t_g;
-                tmpPix[2] = (float)t_b;
-                tmpPix[3] = (float)t_a;
+                tmpPix[0] = roundFromDouble<float>(t_r); // +-inf beyond the float range
+                tmpPix[1] = roundFromDouble<float>(t_g);
+                tmpPix[2] = roundFromDouble<float>(t_b);
+                tmpPix[3] = roundFromDouble<float>(t_a);
                 ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
                 // increment the dst pixel
                 dstPix += nComponents;
