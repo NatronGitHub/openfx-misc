@@ -2622,6 +2622,9 @@ tests=(
     "GodRays box scale 0.5 checker|net.sf.openfx.GodRays|filter|float|tol=1e-5+mean=0.267767,0.267767,0.267767,0.267767||-i Source=checker:1 center=360,288 scale=0.5,0.5 steps=1 filter=1 --frames 0 --window 361,289,362,290"
     "GodRays bilinear scale 0.5 checker|net.sf.openfx.GodRays|filter|float|tol=1e-5+mean=0.256702,0.256702,0.256702,0.256702||-i Source=checker:1 center=360,288 scale=0.5,0.5 steps=1 filter=2 --frames 0 --window 361,289,362,290"
     "GodRays impulse scale 0.5 checker|net.sf.openfx.GodRays|filter|float|tol=1e-5+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 center=360,288 scale=0.5,0.5 steps=1 filter=0 --frames 0 --window 361,289,362,290"
+    # GodRays 2 with Invert: each pass's copy is transformed by the inverse transform, so Scale 2 inverted renders as
+    # Scale 0.5 (the bilinear case above: 0.256702; not inverted, Scale 2 gives 0.278544)
+    "GodRays bilinear scale 2 invert checker|net.sf.openfx.GodRays|filter|float|tol=1e-5+mean=0.256702,0.256702,0.256702,0.256702||-i Source=checker:1 center=360,288 scale=2,2 invert=1 steps=1 filter=2 --frames 0 --window 361,289,362,290"
     # GodRays 1 with a negative Scale flips the rays through the light (the scale goes linearly from 1 through 0
     # to -1): not an identity (its absolute value, 1, would be)
     "GodRays v1 scale -1 flips|net.sf.openfx.GodRays|filter|float|notidentity+nonconst+mean=0.1142,0.1142,0.1142,0.1142||-m 1 -i Source=ramp center=200,150 scale=-1,-1 black_outside=1 --frames 0"

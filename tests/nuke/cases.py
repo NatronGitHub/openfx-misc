@@ -3162,6 +3162,14 @@ CASES += [
                                             "maskFringe": 1}),
          nuke_inputs=["checker", "mask"],
          clips={"Source": "checker", "Mask": "mask"}, channels="rgba"),
+    # version 2 scales down with Exact by default, as Transform 2
+    case("TransformMasked scale 0.5 with a mask (minification)",
+         ("TransformMasked", dict(MASKED, scale=.5, center=CENTRE["nuke"])),
+         (ofx_id("TransformMaskedPlugin"), {"scale": [.5, .5],
+                                            "center": CENTRE["ofx"]}),
+         nuke_inputs=["checker", "mask"],
+         clips={"Source": "checker", "Mask": "mask"}, region=(9, 9, 23, 23),
+         channels="rgba", tolerance=1e-3),
     # the channels that are not transformed are the source's (#271)
     case("TransformMasked translate 3,-2, channels rgb",
          ("TransformMasked", {"translate": [3, -2], "filter": "impulse",
@@ -3897,6 +3905,9 @@ for _name, _nuke, _ofx, _tolerance in (
         ("to 11", {"to_color": [11] * 4}, {"toColor": [11] * 4}, 4e-3),
         ("scale -1", {"scale": -1}, {"scale": [-1, -1]}, 1e-3),
         ("scale -2", {"scale": -2}, {"scale": [-2, -2]}, 1e-3),
+        # an identity transform (Scale 1): the source times the mean of the colors
+        ("to 0.25 (identity transform)", {"scale": 1, "to_color": [.25] * 4},
+         {"scale": [1, 1], "toColor": [.25] * 4}, 1e-3),
         # Scale 0 is a Scale of 1e-5: the copies are scaled down by up to 1e-5, and the filters widen to the
         # footprint (DOCUMENTED, with a bound twin)
         ("scale 0", {"scale": 0}, {"scale": [0, 0]}, 1e-3),
