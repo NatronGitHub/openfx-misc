@@ -1359,6 +1359,16 @@ tests=(
     # PIK: a soft screen replace color with zero Rec.709 luminance (was 0/0 = NaN where alpha
     # is raised to 1 by Clip White, or a huge color with FMA contraction, e.g. on arm64): white
     "PIK replace color lum 0|net.sf.openfx.PIK|general|float|comps=RGBA+mean=0.0045,0.0045,0.0045,1||-i Fg=solid:0,0,0.25,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0,0,1 screenClipMax=0.5 screenReplaceColor=0.072175,0,-0.2126729 rgbal=0"
+    # PIK without Screen Subtraction (issue #633): the matte of Fg (0.3, 0.3, 0.56) against the Pick colour
+    # (0.1, 0.2, 0.8) is 0.6, and Fg is premultiplied by it before the clip and the masks. Clip Black 0.4
+    # lowers the matte to 1/3: F/3 (it was F/9/0.6). Clip White 0.5 raises it to 1, Hard Color adds 0.4 R:
+    # 0.6 F + 0.4 R (it was F + 0.4 R). An outside mask of 0.5 lowers it to 0.5: F/2 (it was F/4/0.6).
+    "PIK no screen subtraction clip lowers|net.sf.openfx.PIK|general|float|mean=0.1,0.1,0.1867,0.3333+tol=0.0005||-i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 ss=0 rgbal=0 screenClipMin=0.4"
+    "PIK no screen subtraction clip raises hard color|net.sf.openfx.PIK|general|float|mean=0.54,0.38,0.376,1+tol=0.0005||-i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 ss=0 rgbal=0 screenClipMax=0.5 screenReplace=2 screenReplaceColor=0.9,0.5,0.1"
+    "PIK no screen subtraction outside mask|net.sf.openfx.PIK|general|float|mean=0.15,0.15,0.28,0.5+tol=0.0005||-i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=solid:0.5,0.5,0.5,0.5 screenType=2 color=0.1,0.2,0.8 ss=0 rgbal=0"
+    "PIK 1 no screen subtraction clip lowers|net.sf.openfx.PIK|general|float|mean=0.1,0.1,0.1867,0.3333+tol=0.0005||-m 1 -i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 ss=0 rgbal=0 screenClipMin=0.4"
+    "PIK 1 no screen subtraction clip raises hard color|net.sf.openfx.PIK|general|float|mean=0.54,0.38,0.376,1+tol=0.0005||-m 1 -i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 ss=0 rgbal=0 screenClipMax=0.5 screenReplace=2 screenReplaceColor=0.9,0.5,0.1"
+    "PIK 1 no screen subtraction outside mask|net.sf.openfx.PIK|general|float|mean=0.15,0.15,0.28,0.5+tol=0.0005||-m 1 -i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=solid:0.5,0.5,0.5,0.5 screenType=2 color=0.1,0.2,0.8 ss=0 rgbal=0"
     # Difference: RGB from B, alpha = gain * sum of the squared RGB differences - offset, in an RGBA
     # unpremultiplied output (issue #275: RGB inputs gave an RGB output with the matte in blue;
     # hostDemo's inputs are RGBA, so the RGB case is not tested: only the RGBA output, the alpha
@@ -3605,7 +3615,8 @@ inside replace source|general|float||$_pik_masks insideReplace=1
 inside replace hard color|general|float||$_pik_masks insideReplace=2 insideReplaceColor=0.2,0.9,0.3
 inside replace soft color|general|float||$_pik_masks insideReplace=3 insideReplaceColor=0.2,0.9,0.3
 source alpha add to inside mask|general|float||sourceAlphaHandling=1
-no screen subtraction|general|float||ss=0 $_pik_masks $_pik_clip
+no screen subtraction|general|float|mean=0.169,0.135,0.134,0.48+tol=0.002|ss=0 $_pik_masks $_pik_clip
+no screen subtraction no clamp|general|float|mean=0.117,0.0558,0.0539,0.166+tol=0.002|ss=0 clampAlpha=0 rgbal=0 screenReplace=0
 no clamp|general|float||clampAlpha=0 rgbal=0
 no key|general|float||noKey=1 $_pik_masks
 Bg luminance and chroma|general|float||ubl=1 ubc=1

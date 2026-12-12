@@ -192,6 +192,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              sample (it was opaque black)
 // versions 1.1 and 2.0: Clean Plate output with C disconnected (and a screen type other than Pick) is not a
 //              pass-through of the disconnected C (which 1.0, in Natron 2.5, was): it is transparent black (issue #328)
+// versions 1.1 and 2.0: without Screen Subtraction, Fg is premultiplied by the matte before the screen matte
+//              clip and the masks (it was premultiplied after them), so that where the clip or the outside
+//              mask lowers the matte from a to a', the colour is Fg * a' (it was Fg * a'^2 / a), and the
+//              Screen and Inside Replace colours are added to the premultiplied colour, as with Screen
+//              Subtraction (they were multiplied by the matte too) (issue #633)
 // version 2.0: Luminance Match (with Screen Range), Autolevels (with the Yellow, Cyan and Magenta overrides) and
 //              RGBA Legal are implemented (issue #281); RGBA Legal is on by default, as in the IBKGizmo keyer, so
 //              that the alpha is at least the luminance of the screen-subtracted color (the alpha was 0 in
@@ -1042,6 +1047,19 @@ protected:
         }
     }
 
+    // Stage 4, the end: without screen subtraction, the colour out (Fg) is premultiplied by the matte, so
+    // that the clip and the masks scale it and the replace colours add to it, as they do with the
+    // screen-subtracted colour, which is already premultiplied. A negative matte (Clamp off) counts as 0.
+    static void premultiplyFg(float alpha,
+                              float out[4])
+    {
+        const float a = (std::max)(alpha, 0.f);
+
+        for (int i = 0; i < 3; ++i) {
+            out[i] = clampToFloatRange(out[i] * a);
+        }
+    }
+
     // Stage 5, the screen matte: Clip Black and Clip White. The clip function is piecewise linear and
     // continuous: 0 from 0 to screenClipMin, 0 to 1 from screenClipMin to screenClipMax, 1 from
     // screenClipMax to 1. Where it raises the alpha, Screen Replace adds colour; where it lowers it, the
@@ -1258,12 +1276,12 @@ protected:
     }
 
     // Stage 8, the output modes after the masks. Returns false if out is final (Status,
-    // Combined Matte, Intermediate), else true, and then sets the alpha and premultiplies the colour
-    // without screen subtraction.
-    bool outputMatteOrPremultiply(float alpha,
-                                  const float fg[4],
-                                  const float status[4],
-                                  float out[4]) const
+    // Combined Matte, Intermediate), else true, and then sets the alpha (the colour is already
+    // premultiplied).
+    bool outputMatteOrSetAlpha(float alpha,
+                               const float fg[4],
+                               const float status[4],
+                               float out[4]) const
     {
         if (_outputMode == eOutputModeStatus) {
             for (int i = 0; i < 4; ++i) {
@@ -1289,11 +1307,6 @@ protected:
             return false;
         }
 
-        if (!_ss) { // if no screen subtraction, just premult
-            for (int i = 0; i < 3; ++i) {
-                out[i] = clampToFloatRange(out[i] * alpha);
-            }
-        }
         out[3] = alpha;
 
         return true;
@@ -1379,11 +1392,14 @@ protected:
             }
         }
 
+        if (!_ss) {
+            premultiplyFg(alpha, out);
+        }
         clipScreenMatte(alpha, fg, out, status);
         applyInsideMask(inMask, alpha, fg, out, status);
         applyOutsideMask(outMask, alpha, out, status);
 
-        if ( !outputMatteOrPremultiply(alpha, fg, status, out) ) {
+        if ( !outputMatteOrSetAlpha(alpha, fg, status, out) ) {
             return;
         }
         if (_ubl || _ubc) {
