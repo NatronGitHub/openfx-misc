@@ -794,15 +794,25 @@ def compare(case, nuke_results, ofx_results):
     differences of values larger than 1 in magnitude are divided by the
     Nuke value.
 
+    With "outliers": N (the bound twin of an expected failure), up to N
+    pixels may be past "tolerance", and each of them must still be within
+    "outlier_tolerance"; an infinite difference (NaN or inf on one side) is
+    never allowed. With "nuke_inf_finite" (a twin too), an infinite Nuke
+    value against a finite openfx-misc one counts as equal.
+
     Returns:
         (max difference, where): the largest absolute difference (relative
-        in the "relative" channels); `where` describes the worst pixel.
+        in the "relative" channels) over the pixels, or, when the outliers
+        are allowed, over the pixels within the tolerance; `where`
+        describes that pixel, and the pixels past the tolerance.
 
     Raises:
-        CaseError: a render is missing, or nothing was compared.
+        CaseError: a render is missing, nothing was compared, "outliers"
+            has no "outlier_tolerance", or it allows every pixel.
     """
-    worst, where = 0., None
     compared = 0
+    nuke_inf_finite = case.get("nuke_inf_finite", False)
+    pixels = []  # (difference, where) of each pixel: its worst channel
     points = case_points(case)
     several = len(nuke_results) > 1
     for key in sorted(nuke_results):
@@ -812,6 +822,7 @@ def compare(case, nuke_results, ofx_results):
                             % (view, frame))
         nuke_values, ofx_values = nuke_results[key], ofx_results[key]
         for i, (x, y) in enumerate(points):
+            pixel, pixel_where = 0., None
             for c in case["channels"]:
                 compared += 1
                 n = nuke_values[i][CHANNEL_INDEX[c]]
@@ -821,19 +832,46 @@ def compare(case, nuke_results, ofx_results):
                 if math.isnan(n) or math.isnan(o):
                     d = math.inf
                 elif math.isinf(n) or math.isinf(o):
-                    d = 0. if n == o else math.inf
+                    d = 0. if n == o or (
+                        nuke_inf_finite and math.isfinite(o)) else math.inf
                 else:
                     d = abs(n - o)
                     if c in case.get("relative", ""):
                         d /= max(1., abs(n))
-                if d > worst or where is None:
-                    worst = max(worst, d)
-                    where = "%sx=%d y=%d %s: Nuke %.6g, openfx-misc %.6g" % (
-                        ("t=%g %s " % (frame, view)) if several else "",
-                        x, y, c, n, o)
+                if d > pixel or pixel_where is None:
+                    pixel = max(pixel, d)
+                    pixel_where = ("%sx=%d y=%d %s: Nuke %.6g, openfx-misc %.6g"
+                                   % (("t=%g %s " % (frame, view))
+                                      if several else "", x, y, c, n, o))
+            if pixel_where is None:
+                pixel_where = ("%sx=%d y=%d: NaN on both sides"
+                               % (("t=%g %s " % (frame, view))
+                                  if several else "", x, y))
+            pixels.append((pixel, pixel_where))
     if not compared:
         raise CaseError("nothing was compared (no frame, view, pixel or "
                         "channel)")
+    tolerance = case["tolerance"]
+    outliers = case.get("outliers", 0)
+    if outliers and "outlier_tolerance" not in case:
+        raise CaseError('"outliers" needs an "outlier_tolerance"')
+    if outliers >= len(pixels):
+        raise CaseError("%d outliers allow every pixel" % outliers)
+    past = sorted((p for p in pixels if p[0] > tolerance), reverse=True)
+    if (past and len(past) <= outliers
+            and math.isfinite(past[0][0])
+            and past[0][0] <= case["outlier_tolerance"]):
+        worst, where = max(p for p in pixels if p[0] <= tolerance)
+        return worst, where + (" (%d pixels past the tolerance, up to %.3g)"
+                               % (len(past), past[0][0]))
+    worst, where = max(pixels)
+    if past:
+        where += " (%d of %d pixels past the tolerance" % (len(past),
+                                                           len(pixels))
+        if outliers:
+            where += ", %d allowed up to %.3g" % (outliers,
+                                                  case["outlier_tolerance"])
+        where += ")"
     return worst, where
 
 
