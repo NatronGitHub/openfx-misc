@@ -3045,10 +3045,11 @@ for _angle in (90, 180):
 # exact phase and widens it by the exact scale, as a brute-force filter does
 # (maintainer's decision, 2026-12-05), so off that grid it differs by design
 # (0.005-0.016 on these translations). On the grid it matches, except for
-# Mitchell (the reference's table is the cubic of B = C = 0.33) and the sinc
-# filters (their tables are corrected so that entries one pixel apart sum to
-# 1), which Rows reproduces (SupportExt/doc/filtering.md). Rows is used off
-# the grid, and on it for those four filters.
+# Mitchell (the reference's table is the cubic of B = C = 0.33, which Rows no
+# longer copies: it uses 1/3, a documented difference) and the sinc filters
+# (their tables are corrected so that entries one pixel apart sum to 1),
+# which Rows reproduces (SupportExt/doc/filtering.md). Rows is used off the
+# grid, and on it for those four filters.
 for _nuke_filter, _ofx_filter in (("linear", "Bilinear"), ("cubic", "Cubic"),
                                   ("Keys", "Keys"), ("Simon", "Simon"),
                                   ("Rifman", "Rifman"),
@@ -3774,9 +3775,9 @@ CASES += [
 # filters from a table of 1/64 pixel: a tap's distance is rounded to the nearest entry (a tie toward -inf), a filter
 # widened by w reads round(64 / w) entries per pixel (an effective width of 64 / round(64 / w)), and its Mitchell is
 # the cubic of B = C = 0.33 (0.89 at 0 and 0.055 at one pixel; 1/3 gives 8/9 and 1/18). Those precision limits are
-# not copied (SupportExt's Rows option copies them for Transform). The tolerances are set just above the measured
-# differences they give (on the ramp, from 7.8e-4 to 2.1e-3 for the Scales above 1, Max included, and 5.7e-3 where
-# Scale 0.5 widens the filters; times the colors above 1).
+# not copied (SupportExt's Rows option copies the table and its widths for Transform, but not that Mitchell). The
+# tolerances are set just above the measured differences they give (on the ramp, from 7.8e-4 to 2.1e-3 for the
+# Scales above 1, Max included, and 5.7e-3 where Scale 0.5 widens the filters; times the colors above 1).
 # the channels that GodRays does not process are the source's (#271)
 CASES.append(case(
     "GodRays scale 2, steps 5, channels rgb",
@@ -3896,9 +3897,9 @@ for _name, _nuke, _ofx, _tolerance in (
         ("to 11", {"to_color": [11] * 4}, {"toColor": [11] * 4}, 4e-3),
         ("scale -1", {"scale": -1}, {"scale": [-1, -1]}, 1e-3),
         ("scale -2", {"scale": -2}, {"scale": [-2, -2]}, 1e-3),
-        # Scale 0 is a Scale of 1e-5, the floor chosen so that Scale 0 looks as in the reference renders: the
-        # copies are scaled down by up to 1e-5 (measured: 7.93e-3; its cause is not known)
-        ("scale 0", {"scale": 0}, {"scale": [0, 0]}, 1e-2),
+        # Scale 0 is a Scale of 1e-5: the copies are scaled down by up to 1e-5, and the filters widen to the
+        # footprint (DOCUMENTED, with a bound twin)
+        ("scale 0", {"scale": 0}, {"scale": [0, 0]}, 1e-3),
         # a Steps of 0 or less: one image, the source times From Color (the reference passes the source
         # through: DOCUMENTED)
         ("from 2, steps -1", {"from_color": [2] * 4, "steps": -1}, {"fromColor": [2] * 4, "steps": -1}, 1e-3)):
@@ -5445,6 +5446,9 @@ _twin("STMap uv = rgb, box, checker", "bound", tolerance=0.34)
 _twin("IDistort uv = rgb, uv scale 2, box (minifies)", "bound",
       tolerance=1.6e-2)
 _twin("IDistort uv = rgb, box", "bound", tolerance=1.5e-2)
+# GodRays 2 at Scale 0: the passes' filters widen to the footprint, up to
+# 64 pixels
+_twin("GodRays scale 0", "bound", tolerance=1.7e-2)
 
 
 # ----------------------------------------------- Known divergences, by case
@@ -5764,6 +5768,26 @@ KNOWN = {
         # 5.875, twice the source); all 1024 pixels differ (no twin).
         # Evidence: this case passed while GodRays 2 copied the pass-through.
         ("GodRays from 2, steps -1", None),
+        # Rows' Mitchell is the cubic of B = C = 1/3, the filter the menu
+        # names; the reference's table is that of B = C = 0.33 (0.89 at 0
+        # and 0.055 at one pixel, against 8/9 and 1/18), which Rows copied
+        # until SupportExt 183a814. A defect of the reference (its Mitchell is
+        # not Mitchell's), not matched. Measured, the largest difference:
+        # 0.0013 (x = 8, y = 6, red: the reference 0.99999, ours 0.99868) and
+        # 0.00126 (11, 5: 1.6205, 1.6217); 176 of 484 pixels beyond 1e-3 in
+        # each. Evidence: both passed at 1e-3 with B = C = 0.33.
+        ("Transform filter Mitchell, translate 0.3,0.6", twin(178, 0.0023)),
+        ("Transform filter Mitchell, translate 0.3125,0.59375",
+         twin(178, 0.0023)),
+        # GodRays 2 with a Scale of 0, which it renders as 1e-5: the copies
+        # of the first passes are scaled down to almost a point, and each
+        # pass widens its filter to the footprint, up to 64 pixels (SupportExt
+        # 183a814; 16 before). The reference renders are closer to a
+        # narrower limit: with 16 pixels, ours matched them within 7.93e-3.
+        # A limit on the filter width, not a defect of either; not matched.
+        # Measured: 1.6e-2 at most, at 3 pixels from the center, 7.93e-3
+        # elsewhere (bound twin).
+        ("GodRays scale 0", None),
         # Premult supports only RGBA: the host converts an RGB input to RGBA
         # (ofxClipPreferences.rst), with an alpha of 1 in hostDemo and Natron,
         # so Premult passes it through (issue #474); the reference gives black

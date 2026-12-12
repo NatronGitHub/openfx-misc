@@ -115,9 +115,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      the colors are 1 (version 1 passes the source through). Box weights each pixel by how much of the
 //      footprint covers it, in every pass (version 1 takes the nearest pixel where a transform does not scale
 //      down, as Impulse).
-//      Each pass evaluates the filter's kernel at the exact width and tap distance (not the 1/64-pixel table of
-//      SupportExt's Rows, fitted to the tests/nuke reference, with its rounded widths and its Mitchell of
-//      B = C = 0.33). Everything else listed for 1.1 is in 2.0 too.
+//      Each pass evaluates the filter's kernel at the exact width and tap distance, widened up to 64 pixels (not the
+//      1/64-pixel table of SupportExt's Rows, fitted to the tests/nuke reference, with its rounded widths).
+//      Everything else listed for 1.1 is in 2.0 too.
 //      Version 1 (1.1) is kept, obsolete, for old projects.
 // #539, in every version (no bump): on a host that folds the edge handling of transforms (Natron#2518), the Black
 //      Outside or Extend Edges of the transforms concatenated from upstream replaces Black Outside (Extend Edges:
@@ -1510,8 +1510,8 @@ godRaysPlanRegions(FilterEnum filter,
 // sampled along the row of the output, as ofxsFilterInterpolate2DRows samples an image (J is the derivative of the
 // sample position over the output position): the filter of the Filter parameter widened where the pass scales
 // down, its kernel evaluated at the exact width and tap distance (ofxsFilterPrefilterTaps; the tests/nuke
-// reference reads a table of 1/64 pixel, which ofxsFilterRowsTaps copies, with its rounded widths and its Mitchell
-// of B = C = 0.33: not used here). The rectangle box is where I is defined (I.r is the
+// reference reads a table of 1/64 pixel, which ofxsFilterRowsTaps copies, with its rounded widths: not used here).
+// The rectangle box is where I is defined (I.r is the
 // part of it that was computed, which holds every tap): beyond it, the taps are its edge pixels (edge) or black.
 // Impulse takes the nearest pixel along the row, then on the line. Box weights each pixel by how much of the
 // footprint (of the exact width along each axis, not widened to one pixel) covers it, in every pass
