@@ -1369,6 +1369,15 @@ tests=(
     "PIK 1 no screen subtraction clip lowers|net.sf.openfx.PIK|general|float|mean=0.1,0.1,0.1867,0.3333+tol=0.0005||-m 1 -i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 ss=0 rgbal=0 screenClipMin=0.4"
     "PIK 1 no screen subtraction clip raises hard color|net.sf.openfx.PIK|general|float|mean=0.54,0.38,0.376,1+tol=0.0005||-m 1 -i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 ss=0 rgbal=0 screenClipMax=0.5 screenReplace=2 screenReplaceColor=0.9,0.5,0.1"
     "PIK 1 no screen subtraction outside mask|net.sf.openfx.PIK|general|float|mean=0.15,0.15,0.28,0.5+tol=0.0005||-m 1 -i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=solid:0.5,0.5,0.5,0.5 screenType=2 color=0.1,0.2,0.8 ss=0 rgbal=0"
+    # PIK with Clamp off (issue #654): Fg (0.1, 0.2, 1.2) is bluer than the Pick colour (0.1, 0.2, 0.8), so its
+    # matte is -0.615. Clip Black raises it to 0, and the default Soft Color replace colour must not be added
+    # for the part of the raise below 0: transparent black, with Screen Subtraction (the screen subtraction
+    # leaves 0; the whole raise got the Soft Color, a colour at alpha 0) and without it (the premultiplication
+    # by max(alpha, 0) gives 0).
+    "PIK no clamp negative matte|net.sf.openfx.PIK|general|float|mean=0,0,0,0+tol=0.0005||-i Fg=solid:0.1,0.2,1.2,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 clampAlpha=0 rgbal=0"
+    "PIK no screen subtraction no clamp negative matte|net.sf.openfx.PIK|general|float|mean=0,0,0,0+tol=0.0005||-i Fg=solid:0.1,0.2,1.2,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 ss=0 clampAlpha=0 rgbal=0"
+    "PIK 1 no clamp negative matte|net.sf.openfx.PIK|general|float|mean=0,0,0,0+tol=0.0005||-m 1 -i Fg=solid:0.1,0.2,1.2,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 clampAlpha=0 rgbal=0"
+    "PIK 1 no screen subtraction no clamp negative matte|net.sf.openfx.PIK|general|float|mean=0,0,0,0+tol=0.0005||-m 1 -i Fg=solid:0.1,0.2,1.2,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 ss=0 clampAlpha=0 rgbal=0"
     # Difference: RGB from B, alpha = gain * sum of the squared RGB differences - offset, in an RGBA
     # unpremultiplied output (issue #275: RGB inputs gave an RGB output with the matte in blue;
     # hostDemo's inputs are RGBA, so the RGB case is not tested: only the RGBA output, the alpha
@@ -3616,7 +3625,6 @@ inside replace hard color|general|float||$_pik_masks insideReplace=2 insideRepla
 inside replace soft color|general|float||$_pik_masks insideReplace=3 insideReplaceColor=0.2,0.9,0.3
 source alpha add to inside mask|general|float||sourceAlphaHandling=1
 no screen subtraction|general|float|mean=0.169,0.135,0.134,0.48+tol=0.002|ss=0 $_pik_masks $_pik_clip
-no screen subtraction no clamp|general|float|mean=0.117,0.0558,0.0539,0.166+tol=0.002|ss=0 clampAlpha=0 rgbal=0 screenReplace=0
 no clamp|general|float||clampAlpha=0 rgbal=0
 no key|general|float||noKey=1 $_pik_masks
 Bg luminance and chroma|general|float||ubl=1 ubc=1

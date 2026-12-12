@@ -197,6 +197,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              mask lowers the matte from a to a', the colour is Fg * a' (it was Fg * a'^2 / a), and the
 //              Screen and Inside Replace colours are added to the premultiplied colour, as with Screen
 //              Subtraction (they were multiplied by the matte too) (issue #633)
+// versions 1.1 and 2.0: where Clip Black raises a negative matte (Clamp off) to 0, the Screen Replace colour is
+//              not added (the whole raise got the replace colour, so the pixel had a colour at alpha 0)
+//              (issue #654)
 // version 2.0: Luminance Match (with Screen Range), Autolevels (with the Yellow, Cyan and Magenta overrides) and
 //              RGBA Legal are implemented (issue #281); RGBA Legal is on by default, as in the IBKGizmo keyer, so
 //              that the alpha is at least the luminance of the screen-subtracted color (the alpha was 0 in
@@ -1052,7 +1055,7 @@ protected:
 
     // Stage 4, the end: without screen subtraction, the colour out (Fg) is premultiplied by the matte, so
     // that the clip and the masks scale it and the replace colours add to it, as they do with the
-    // screen-subtracted colour, which is already premultiplied. A negative matte (Clamp off) counts as 0.
+    // screen-subtracted colour, which is already premultiplied. A negative matte (Clamp off) gives no colour.
     static void premultiplyFg(float alpha,
                               float out[4])
     {
@@ -1065,8 +1068,9 @@ protected:
 
     // Stage 5, the screen matte: Clip Black and Clip White. The clip function is piecewise linear and
     // continuous: 0 from 0 to screenClipMin, 0 to 1 from screenClipMin to screenClipMax, 1 from
-    // screenClipMax to 1. Where it raises the alpha, Screen Replace adds colour; where it lowers it, the
-    // colour is premultiplied again. Updates the status (green where the alpha changed).
+    // screenClipMax to 1. Where it raises the alpha, Screen Replace adds colour for the part of the raise
+    // above 0; where it lowers it, the colour is premultiplied again. Updates the status (green where the
+    // alpha changed). The matte is in [0, 1] afterwards, even with Clamp off.
     void clipScreenMatte(float& alpha,
                          const float fg[4],
                          float out[4],
@@ -1091,8 +1095,11 @@ protected:
             //status[1] = 1;
             //status[2] = diff;
 
-            if ( outputsColor() ) {
-                addReplaceColor(_screenReplace, _screenReplaceColor, fg, diff, out);
+            // the replace colour fills only the part of the raise above 0: a negative matte (Clamp off)
+            // has no colour to make up for
+            const float replaceDiff = alphaClipped - (std::max)(alpha, 0.f);
+            if ( outputsColor() && (replaceDiff > 0.) ) {
+                addReplaceColor(_screenReplace, _screenReplaceColor, fg, replaceDiff, out);
             }
             alpha = alphaClipped;
         } else if (alphaClipped < alpha) {
@@ -1132,6 +1139,7 @@ protected:
             //status[1] = diff;
             //status[2] = 1;
 
+            assert(alpha >= 0.); // clipScreenMatte() leaves the matte in [0, 1]
             if ( outputsColor() ) {
                 addReplaceColor(_insideReplace, _insideReplaceColor, fg, diff, out);
             }
