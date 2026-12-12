@@ -20,14 +20,15 @@
 /*
  * The apertures (blur kernels, or bokeh) of the CImg lens blurs: the Gaussian, the Disc filter,
  * their blend, the Bladed filter and the Image filter (a kernel from the Filter input), how a
- * blur chooses between a direct convolution and the FFT, the loading of the Source and the
- * output mix. ZDefocus.md (in CImg/ZDefocus) describes them.
+ * blur chooses between a direct convolution and the FFT, the loading of the Source, the
+ * output mix, and the params of the Bladed and Image filters. ZDefocus.md (in CImg/ZDefocus)
+ * describes them.
  */
 
 #ifndef CImg_CImgAperture_h
 #define CImg_CImgAperture_h
 
-#include <cfloat> // FLT_MAX
+#include <cfloat> // FLT_MAX, DBL_MAX
 #include <cmath>
 #include <cassert>
 #include <algorithm>
@@ -1177,6 +1178,303 @@ writeOutput(const CImg<cimgpix_t>& result,
             mixPixel( d, static_cast<const float*>( src.getPixelAddress(x, y) ), x, y, nComps, mix );
         }
     }
+}
+
+// The params of the Bladed filter (see BladedParams)
+#define kParamBlades "blades"
+#define kParamBladesLabel "Blades"
+#define kParamBladesHint "The number of iris blades of the Bladed filter: 2 gives a lens (a line at Roundness 0), 3 a triangle, 4 a square, 5 a pentagon, 6 a hexagon, and so on."
+
+#define kParamRoundness "roundness"
+#define kParamRoundnessLabel "Roundness"
+#define kParamRoundnessHint "The rounding of the sides of the Bladed filter: 0 gives straight sides, 1 a circle, and negative values curve the sides inwards (each side is the blend of the straight side and of the arc of the circle through its ends, with the weight Roundness). The sides curve inwards at most until they meet the corners along the radius: at 3 blades, Roundness stops at -0.705; at 2 blades, a negative Roundness gives the same lens as a positive one."
+
+#define kParamRotation "rotation"
+#define kParamRotationLabel "Rotation"
+#define kParamRotationHint "The rotation of the Bladed filter, in degrees, counter-clockwise. At 0, a corner points to the right."
+
+#define kParamInnerSize "innerSize"
+#define kParamInnerSizeLabel "Inner Size"
+#define kParamInnerSizeHint "The size of the inner polygon of the Bladed filter, as a fraction of the outer polygon. The filter has the Inner Brightness up to the smaller of Inner Size and Inner Feather, the brightness 1 beyond the larger one, and goes linearly from one to the other in between."
+
+#define kParamInnerFeather "innerFeather"
+#define kParamInnerFeatherLabel "Inner Feather"
+#define kParamInnerFeatherHint "The other end of the feather of the inner polygon of the Bladed filter, as a fraction of the outer polygon (see 'Inner Size'): above Inner Size, the feather goes outwards, below it, inwards; at Inner Size, there is no feather."
+
+#define kParamInnerBrightness "innerBrightness"
+#define kParamInnerBrightnessLabel "Inner Brightness"
+#define kParamInnerBrightnessHint "The brightness of the inner polygon of the Bladed filter, relative to its edge (0 is black, 1 is as bright as the edge)."
+
+#define kParamCatadioptricSize "catadioptricSize"
+#define kParamCatadioptricSizeLabel "Catadioptric Size"
+#define kParamCatadioptricSizeHint "With Catadioptric, the radius of the hole in the center of the Bladed filter, as a fraction of the radius of its corners. A hole that covers the whole filter leaves the tips of its corners, half a pixel deep."
+
+#define kParamCatadioptric "catadioptric"
+#define kParamCatadioptricLabel "Catadioptric"
+#define kParamCatadioptricHint "Simulate a catadioptric (mirror) lens with the Bladed filter: the filter has a round hole in its center (see 'Catadioptric Size'), which gives ring-shaped bokeh."
+
+// Add a param to the page, if any.
+inline void
+addToPage(PageParamDescriptor* page,
+          ParamDescriptor* param)
+{
+    if (page) {
+        page->addChild(*param);
+    }
+}
+
+// Define a boolean param.
+inline BooleanParamDescriptor*
+defineBoolean(ImageEffectDescriptor &desc,
+              PageParamDescriptor* page,
+              const char* name,
+              const char* label,
+              const char* hint,
+              bool def)
+{
+    BooleanParamDescriptor* param = desc.defineBooleanParam(name);
+    param->setLabel(label);
+    param->setHint(hint);
+    param->setDefault(def);
+    addToPage(page, param);
+
+    return param;
+}
+
+// Define a double param.
+inline DoubleParamDescriptor*
+defineDouble(ImageEffectDescriptor &desc,
+             PageParamDescriptor* page,
+             const char* name,
+             const char* label,
+             const char* hint,
+             double def,
+             double min,
+             double max,
+             double displayMin,
+             double displayMax)
+{
+    DoubleParamDescriptor* param = desc.defineDoubleParam(name);
+    param->setLabel(label);
+    param->setHint(hint);
+    param->setRange(min, max);
+    param->setDisplayRange(displayMin, displayMax);
+    param->setDefault(def);
+    addToPage(page, param);
+
+    return param;
+}
+
+// The params of the Bladed filter, kParamBlades to kParamCatadioptric (see BladedFilter).
+struct BladedParams
+{
+    explicit BladedParams(ImageEffect& effect)
+        : blades( effect.fetchIntParam(kParamBlades) )
+        , roundness( effect.fetchDoubleParam(kParamRoundness) )
+        , rotation( effect.fetchDoubleParam(kParamRotation) )
+        , innerSize( effect.fetchDoubleParam(kParamInnerSize) )
+        , innerFeather( effect.fetchDoubleParam(kParamInnerFeather) )
+        , innerBrightness( effect.fetchDoubleParam(kParamInnerBrightness) )
+        , catadioptricSize( effect.fetchDoubleParam(kParamCatadioptricSize) )
+        , catadioptric( effect.fetchBooleanParam(kParamCatadioptric) )
+    {
+        assert(blades && roundness && rotation && innerSize && innerFeather && innerBrightness && catadioptricSize && catadioptric);
+    }
+
+    // the Bladed filter at the given time
+    BladedFilter filter(double time) const
+    {
+        return BladedFilter( blades->getValueAtTime(time), roundness->getValueAtTime(time), rotation->getValueAtTime(time),
+                             innerSize->getValueAtTime(time), innerFeather->getValueAtTime(time),
+                             innerBrightness->getValueAtTime(time), catadioptric->getValueAtTime(time),
+                             catadioptricSize->getValueAtTime(time) );
+    }
+
+    // enable the params if the Bladed filter is used
+    void setEnabled(bool bladed) const
+    {
+        blades->setEnabled(bladed);
+        roundness->setEnabled(bladed);
+        rotation->setEnabled(bladed);
+        innerSize->setEnabled(bladed);
+        innerFeather->setEnabled(bladed);
+        innerBrightness->setEnabled(bladed);
+        catadioptricSize->setEnabled( bladed && catadioptric->getValue() );
+        catadioptric->setEnabled(bladed);
+    }
+
+    // the ImageEffect owns these
+    IntParam* blades;
+    DoubleParam* roundness;
+    DoubleParam* rotation;
+    DoubleParam* innerSize;
+    DoubleParam* innerFeather;
+    DoubleParam* innerBrightness;
+    DoubleParam* catadioptricSize;
+    BooleanParam* catadioptric;
+};
+
+// Define the params of the Bladed filter (see BladedParams), in this order.
+inline void
+defineBladedParams(ImageEffectDescriptor &desc,
+                   PageParamDescriptor* page)
+{
+    {
+        IntParamDescriptor* param = desc.defineIntParam(kParamBlades);
+        param->setLabel(kParamBladesLabel);
+        param->setHint(kParamBladesHint);
+        param->setRange(2, 360);
+        param->setDisplayRange(2, 360);
+        param->setDefault(5);
+        addToPage(page, param);
+    }
+    defineDouble(desc, page, kParamRoundness, kParamRoundnessLabel, kParamRoundnessHint, 0.2, -1., 1., -1., 1.);
+    {
+        DoubleParamDescriptor* param = defineDouble(desc, page, kParamRotation, kParamRotationLabel, kParamRotationHint, 0., -DBL_MAX, DBL_MAX, 0., 360.);
+        param->setDoubleType(eDoubleTypeAngle);
+    }
+    defineDouble(desc, page, kParamInnerSize, kParamInnerSizeLabel, kParamInnerSizeHint, 0.8, 0., 1., 0., 1.);
+    defineDouble(desc, page, kParamInnerFeather, kParamInnerFeatherLabel, kParamInnerFeatherHint, 1., 0., 1., 0., 1.);
+    defineDouble(desc, page, kParamInnerBrightness, kParamInnerBrightnessLabel, kParamInnerBrightnessHint, 0.8, 0., 1., 0., 1.);
+    defineDouble(desc, page, kParamCatadioptricSize, kParamCatadioptricSizeLabel, kParamCatadioptricSizeHint, 0.3, 0., 1., 0., 1.);
+    defineBoolean(desc, page, kParamCatadioptric, kParamCatadioptricLabel, kParamCatadioptricHint, false);
+}
+
+// The params of the Image filter (see defineImageFilterParams()); the hint of Use Input Channels
+// is the plug-in's.
+#define kParamFilterChannel "filterChannel"
+#define kParamFilterChannelLabel "Filter Channel"
+#define kParamFilterChannelHint "The channel of the Filter input used as the kernel of the Image filter (unless 'Use Input Channels' is checked)."
+#define kParamFilterChannelOptionR "R", "Red channel.", "r"
+#define kParamFilterChannelOptionG "G", "Green channel.", "g"
+#define kParamFilterChannelOptionB "B", "Blue channel.", "b"
+#define kParamFilterChannelOptionA "A", "Alpha channel.", "a"
+#define kParamFilterChannelOptionLuminance "Luminance", "Rec.709 luminance of the RGB channels.", "luminance"
+
+#define kParamUseInputChannels "useInputChannels"
+#define kParamUseInputChannelsLabel "Use Input Channels"
+
+#define kParamImageFilter "imageFilter"
+#define kParamImageFilterLabel "Image Filter"
+#define kParamImageFilterHint "The filter that resamples the Filter image to the kernel size; when the kernel is smaller than the Filter image, the filter is widened by the ratio, so that every Filter pixel counts. The filters marked (*) have negative lobes (see 'Clamp Image Filter')."
+#define kParamClampImageFilter "clampImageFilter"
+#define kParamClampImageFilterLabel "Clamp Image Filter"
+#define kParamClampImageFilterHint "Set the negative values of the resampled kernel to 0, which removes the ringing of the image filters that have negative lobes."
+
+// Append the options of an Image Filter choice param (see kImageFilters), and set its default.
+inline void
+appendImageFilterOptions(ChoiceParamDescriptor* param)
+{
+    param->appendOption(kFilterImpulse);
+    param->appendOption(kFilterBilinear);
+    param->appendOption(kFilterCubic);
+    param->appendOption(kFilterKeys);
+    param->appendOption(kFilterSimon);
+    param->appendOption(kFilterRifman);
+    param->appendOption(kFilterMitchell);
+    param->appendOption(kFilterParzen);
+    param->appendOption(kFilterNotch);
+    param->appendOption(kFilterLanczos4);
+    param->appendOption(kFilterLanczos6);
+    param->appendOption(kFilterSinc4);
+    assert( param->getNOptions() == static_cast<int>( sizeof(kImageFilters) / sizeof(kImageFilters[0]) ) );
+    param->setDefault(kImageFilterDefault);
+}
+
+// Define the params of the Image filter, in this order: Filter Channel, Use Input Channels (whose
+// hint is useInputChannelsHint), Image Filter and Clamp Image Filter.
+inline void
+defineImageFilterParams(ImageEffectDescriptor &desc,
+                        PageParamDescriptor* page,
+                        const char* useInputChannelsHint)
+{
+    {
+        ChoiceParamDescriptor* param = desc.defineChoiceParam(kParamFilterChannel);
+        param->setLabel(kParamFilterChannelLabel);
+        param->setHint(kParamFilterChannelHint);
+        assert(param->getNOptions() == eCImgKernelR);
+        param->appendOption(kParamFilterChannelOptionR);
+        assert(param->getNOptions() == eCImgKernelG);
+        param->appendOption(kParamFilterChannelOptionG);
+        assert(param->getNOptions() == eCImgKernelB);
+        param->appendOption(kParamFilterChannelOptionB);
+        assert(param->getNOptions() == eCImgKernelA);
+        param->appendOption(kParamFilterChannelOptionA);
+        assert(param->getNOptions() == eCImgKernelLuminance);
+        param->appendOption(kParamFilterChannelOptionLuminance);
+        param->setDefault( static_cast<int>(eCImgKernelA) );
+        addToPage(page, param);
+    }
+    defineBoolean(desc, page, kParamUseInputChannels, kParamUseInputChannelsLabel, useInputChannelsHint, false);
+    {
+        ChoiceParamDescriptor* param = desc.defineChoiceParam(kParamImageFilter);
+        param->setLabel(kParamImageFilterLabel);
+        param->setHint(kParamImageFilterHint);
+        appendImageFilterOptions(param);
+        addToPage(page, param);
+    }
+    defineBoolean(desc, page, kParamClampImageFilter, kParamClampImageFilterLabel, kParamClampImageFilterHint, false);
+}
+
+// The Image filter of effect from its Filter input filterClip, for nComps Source channels, at
+// args.time: the kernel is filterChannel (and with perChannel the channels of the Source too)
+// within the Filter's region of definition, resized as imageFilter (an option of
+// appendImageFilterOptions()) and clamp say (see resizeImageKernel()). Empty if the Filter is not
+// connected or its kernel is zero everywhere.
+inline ImageFilter
+fetchImageFilter(ImageEffect& effect,
+                 Clip* filterClip,
+                 const RenderArguments &args,
+                 int nComps,
+                 int filterChannel,
+                 bool perChannel,
+                 int imageFilter,
+                 bool clamp)
+{
+    ImageFilter f;
+    const double time = args.time;
+
+    if ( !filterClip->isConnected() ) {
+        return f;
+    }
+    auto_ptr<const Image> filter( filterClip->fetchImage(time) );
+    if ( !filter.get() ) {
+        return f;
+    }
+    effect.checkBadRenderScaleOrField(filter, args);
+    if (filter->getPixelDepth() != eBitDepthFloat) {
+        cimgThrowBitDepthUnsupported(effect);
+    }
+    f.nComps = nComps;
+    f.perChannel = perChannel;
+    f.filter = kImageFilters[ ( (imageFilter >= 0) && ( imageFilter < static_cast<int>(sizeof(kImageFilters) / sizeof(kImageFilters[0]) ) ) ) ?
+                              imageFilter : kImageFilterDefault ];
+    f.clamp = clamp;
+    // the kernel is the Filter image within its (finite) RoD
+    OfxRectD rod;
+    OfxPointD formatCenter;
+    cimgGetFilterRoD(effect, filterClip, time, &rod, &formatCenter);
+    OfxRectI kernelRect;
+    Coords::toPixelEnclosing(rod, args.renderScale, filterClip->getPixelAspectRatio(), &kernelRect);
+    if ( Coords::rectIsEmpty(kernelRect) ) {
+        return f;
+    }
+    // the Filter Channel, and with Use Input Channels the channels of the Source (pixels outside of
+    // the Filter image are 0)
+    f.kernels.resize(1);
+    cimgExtractKernel(*filter, kernelRect, filterChannel, &f.kernels[0]);
+    if (f.perChannel) {
+        static const int rgba[4] = {eCImgKernelR, eCImgKernelG, eCImgKernelB, eCImgKernelA};
+        for (int c = 0; c < nComps; ++c) {
+            f.kernels.emplace_back();
+            cimgExtractKernel(*filter, kernelRect, (nComps == 1) ? eCImgKernelA : rgba[c], &f.kernels.back());
+        }
+    }
+    if ( !(f.kernels[0].sum() > 0.) ) {
+        f.kernels.clear(); // no kernel: the Disc filter
+    }
+
+    return f;
 }
 
 } // namespace CImgAperture
