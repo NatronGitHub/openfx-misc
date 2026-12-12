@@ -45,14 +45,14 @@ of the screen around it. A second, wider blur patches holes that the first one c
 This document follows the code of PIK in the order that a render runs it, then describes PIKColor.
 The first section covers the inputs and the parameters that are normalized before any pixel is
 processed, and the output modes that only show an input. Sections 2 to 10 are the stages of the
-keyer on one pixel, in the order of [`keyPixel`](PIK.cpp#L1355-L1420): the key, the screen
+keyer on one pixel, in the order of [`keyPixel`](PIK.cpp#L1434-L1501): the key, the screen
 subtraction, RGBA Legal and the clamp, the screen matte clip, the inside mask, the outside mask,
 the output modes, the Bg luminance and chroma, and finally the unpremultiplied and composite
 outputs. Each stage feeds the next one: the key gives the matte that the screen subtraction uses,
 and every later stage refines the matte or the colour. PIKColor then gets its own section, since it
 is a node graph built from PIK and other plug-ins, followed by how the two are used together. The
-last sections cover the edge cases, the cost, how a GPU port would work, and the comparison with
-the reference host. The
+last sections cover the edge cases, the cost, how a GPU port would work, the comparison with
+the reference host, and where the method comes from. The
 figures are drawn as SVG by [`doc/figures.py`](doc/figures.py), a standard-library Python script,
 which also renders them to the PNG files shown here (with `rsvg-convert`).
 
@@ -84,10 +84,10 @@ from Fg, minus the screen colour. The masks act on the matte, and Bg only enters
 
 All the stages work on finite float samples. The processor reads each input sample and makes it
 finite (NaN gives 0, and an infinite value the largest float of its sign); an RGB input has an
-opaque alpha ([`readPixel`](PIK.cpp#L1642-L1656)). The output is always RGBA, in 16-bit or float.
+opaque alpha ([`readPixel`](PIK.cpp#L1723-L1737)). The output is always RGBA, in 16-bit or float.
 
 Before the pixels, the colour parameters are normalized
-([`setValues`](PIK.cpp#L730-L852)). The Alpha Bias $b$ is a colour that the keyer treats as grey:
+([`setValues`](PIK.cpp#L749-L871)). The Alpha Bias $b$ is a colour that the keyer treats as grey:
 every PFg and C colour is divided by it, channel by channel, before the key. It is first divided by
 its own Rec. 709 luminance [[2]](#ref-2), so that only its hue matters. Let $\hat b = b / Y_{709}(b)$ be the
 normalized bias. The Despill Bias $d$ (the Alpha Bias itself if Use Alpha Bias for Despill is
@@ -101,7 +101,7 @@ non-red channel (blue for a green screen, green for a blue screen). Let $P$ be t
 (the Fg colour if PFg is not connected) divided by $\hat b$, and $F$ the Fg colour.
 
 The output modes that show one input run before any keying, in one loop over the render window
-([`outputInput`](PIK.cpp#L1556-L1640)):
+([`outputInput`](PIK.cpp#L1637-L1721)):
 
 - **Source**: PFg, or Fg if PFg is not connected (an RGB input is opaque).
 - **Source Alpha**: its alpha as a grey image, opaque (white for an RGB input).
@@ -110,7 +110,7 @@ The output modes that show one input run before any keying, in one loop over the
 - **Inside Mask**, **Outside Mask**: the mask as a grey image, opaque.
 
 Source, and the Clean Plate with C connected (and a screen type other than Pick), are also
-identities ([`isIdentity`](PIK.cpp#L2353-L2381)): PIK tells the host that the output is that input,
+identities ([`isIdentity`](PIK.cpp#L2441-L2469)): PIK tells the host that the output is that input,
 which OpenFX defines as a pass-through of the input unchanged. A host that honours the identity
 skips the render and outputs the input as it is: its NaN and infinite samples are not made finite,
 and an RGB input gets the alpha that the host's conversion to RGBA gives it, not necessarily an
@@ -121,8 +121,8 @@ kept because it is the spec's pass-through and it costs nothing; the Output Mode
 
 The key is the heart of the keyer: every later stage refines what it gives. It compares the colour
 difference of $P$ with that of the screen colour, as in the colour-difference matte that Smith and
-Blinn (1996) [[1]](#ref-1) analyse ([`pullKey`](PIK.cpp#L962-L988),
-[`keyAlpha`](PIK.cpp#L861-L889)).
+Blinn (1996) [[1]](#ref-1) analyse ([`pullKey`](PIK.cpp#L981-L1007),
+[`keyAlpha`](PIK.cpp#L880-L908)).
 
 With the Red Weight $w_r$ and the Blue/Green Weight $w_o$ (0.5 each by default), the key of a
 colour $X$ is
@@ -155,12 +155,12 @@ and the edge keeps some screen colour. That is what the weights are for: lowerin
 subjects less negative, so their edges soften. The figure in section 3 shows this.
 
 Two options correct $P$ before the key (version 2 only). **Autolevels**
-([`autolevels`](PIK.cpp#L891-L906)) lowers the two non-screen channels to the smallest of the three
+([`autolevels`](PIK.cpp#L910-L925)) lowers the two non-screen channels to the smallest of the three
 channels, which removes the colour-difference edges of saturated subjects. On a blue screen,
 Magenta keeps red and Cyan keeps green, both up to blue. On a green screen, Cyan keeps blue up to
 green, and Yellow keeps red, with the part above green halved.
 
-**Luminance Match** ([`luminanceMatch`](PIK.cpp#L928-L950)) helps with foreground areas brighter
+**Luminance Match** ([`luminanceMatch`](PIK.cpp#L947-L969)) helps with foreground areas brighter
 than the screen. With the Screen Range $\lambda$ (1 by default), it divides $P$ by $\lambda$; where
 $P$ is brighter than $\lambda C$, it instead scales $P$ to the luminance of $\lambda C$, then divides
 it by $\lambda$:
@@ -173,17 +173,17 @@ The luminance $Y$ is that of the Colorspace parameter (Rec. 709 [[2]](#ref-2), R
 [[3]](#ref-3), or the ACES AP0 or AP1 primaries). With Luminance Level enabled, the
 luminances also weigh the excess of the screen channel over the larger of the two others (clamped
 to [0, 1]) by the Luminance Level instead of the luminance coefficient of the screen channel
-([`matchLuminance`](PIK.cpp#L917-L926), [`screenExcess`](PIK.cpp#L908-L915)). The matte $\alpha$
+([`matchLuminance`](PIK.cpp#L936-L945), [`screenExcess`](PIK.cpp#L927-L934)). The matte $\alpha$
 is then the key of $P'$; the screen subtraction keeps using $\alpha_K$, the key without Luminance
 Match. With Luminance Match, a Screen Range of 0 or less makes the matte opaque, $\alpha = \alpha_K = 1$
-([`lumMatchOpaque`](PIK.cpp#L855-L856)). With No Key, there is no key at all: the matte is the
+([`lumMatchOpaque`](PIK.cpp#L874-L875)). With No Key, there is no key at all: the matte is the
 alpha of Fg.
 
 ## 3. Screen subtraction
 
 The key says how much screen each pixel still contains. The screen subtraction removes that much
 screen colour from the foreground colour, which is what makes edges and transparent areas take the
-foreground's colour instead of the screen's ([`despill`](PIK.cpp#L990-L1009)):
+foreground's colour instead of the screen's ([`despill`](PIK.cpp#L1009-L1028)):
 
 ```math
 D_i = \max\left( 0,\; F_i - (1 - \alpha_K)\,\hat d_i\, C_i \right), \qquad i \in \{r, g, b\},
@@ -209,12 +209,12 @@ colour, and on the screen it is 0.
 After the screen subtraction, the colour may be brighter than its alpha, which an over composite
 would turn into a glow. **RGBA Legal** (version 2, on by default) raises the alpha to the
 luminance of the screen-subtracted colour where it is lower, $\alpha \gets \max(\alpha, Y(D))$
-([`keyPixel`](PIK.cpp#L1376-L1380)). It uses $D$ even with Screen Subtraction off, and then
+([`keyPixel`](PIK.cpp#L1455-L1459)). It uses $D$ even with Screen Subtraction off, and then
 only changes the alpha.
 
 The **Screen Matte** output is this matte, as a grey opaque image. Then **Clamp** (on by
 default) clamps the alpha to [0, 1]. Without Screen Subtraction, the colour $F$ is now premultiplied
-by this matte, $F\,\max(\alpha, 0)$ ([`premultiplyFg`](PIK.cpp#L1056-L1067)), so that the next stages
+by this matte, $F\,\max(\alpha, 0)$ ([`premultiplyFg`](PIK.cpp#L1096-L1107)), so that the next stages
 edit a premultiplied colour, with or without Screen Subtraction. A negative matte, which only Clamp
 off leaves, gives no colour: the premultiplication uses 0 for it, and a later raise of the matte gets
 a replace colour only above 0 (section 5).
@@ -223,7 +223,7 @@ a replace colour only above 0 (section 5).
 
 The matte is now final as a key; the next stages edit it. The first edit stretches it: Clip Black
 $m$ and Clip White $M$ (0 and 1 by default) map the matte through a piecewise linear function
-([`clipScreenMatte`](PIK.cpp#L1069-L1122)),
+([`clipScreenMatte`](PIK.cpp#L1109-L1163)),
 
 ```math
 \alpha' = \begin{cases} 0 & \alpha \le m, \\ \dfrac{\alpha - m}{M - m} & m < \alpha < M, \\ 1 & \alpha \ge M, \end{cases}
@@ -238,37 +238,76 @@ Where the clip lowers the matte, the colour is scaled by $\alpha'/\alpha$, which
 again. Where it raises the matte by $\Delta = \alpha' - \max(\alpha, 0)$, the screen subtraction has
 removed colour that the new matte needs, and Screen Replace puts some back. A negative matte, which
 only Clamp off leaves, has no colour to make up for, so only the part of the raise above 0 counts
-([`addReplaceColor`](PIK.cpp#L1019-L1054)). In the colour outputs (Premultiplied, Unpremultiplied
-and Composite) the output colour gets:
+([`addReplaceColor`](PIK.cpp#L1047-L1094)). Call $D_0$ the colour at the end of stage 4, which the
+replace colours start from: $D$ with Screen Subtraction, $F\,\max(\alpha, 0)$ without. In the colour
+outputs (Premultiplied, Unpremultiplied and Composite) the output colour gets:
 
 - **None**: nothing;
-- **Source**: $\Delta\,F$;
+- **Source**: $\dfrac{\Delta}{1 - \max(\alpha, 0)}\,(F - D_0)$, the share of the raise in what stage 4
+  removed from Fg;
 - **Hard Color**: $\Delta\,R$, with $R$ the Screen Replace Color;
 - **Soft Color** (the default): $\Delta\,\hat R\,Y(F)$, with $\hat R$ the replace colour
-  normalized to unit luminance ([`normalizeReplaceColor`](PIK.cpp#L1429-L1456)), so that it takes
+  normalized to unit luminance ([`normalizeReplaceColor`](PIK.cpp#L1510-L1537)), so that it takes
   the brightness of the foreground.
+
+Source restores the colour that the screen subtraction took away, in proportion: the matte had
+$1 - \alpha$ left to rise, and it rises by $\Delta$ of it, so the same fraction of $F - D_0$ comes
+back. A matte raised to 1 gives back $F$ itself, the foreground before the subtraction, and a matte
+raised halfway gives back half of the removed screen colour. Without Screen Subtraction,
+$F - D_0 = F\,(1 - \alpha)$, so Source adds $\Delta\,F$ and the colour is $F\,\alpha'$. Version 1
+adds $\Delta\,F$ with Screen Subtraction too, which puts back the foreground colour on top of the
+subtracted one: a matte raised to 1 then gives $D + (1 - \alpha)\,F$, which is $F$ only where the
+screen colour equals the foreground colour.
 
 ## 6. Inside mask
 
-After the clip, the masks impose what the key cannot know. The inside mask (InM, a holdout or core
-matte) marks areas that are certainly foreground: where it is above the matte, the matte is raised
-to it ([`applyInsideMask`](PIK.cpp#L1124-L1148)). As with the clip, the raise $\Delta$ gets a
-replace colour (the clip leaves the matte in [0, 1], even with Clamp off, so $\Delta$ is the whole
-raise), the Inside Replace method and colour, in the colour outputs. With Source Alpha set
-to Add to Inside Mask, the alpha of Fg is added to the inside mask (the larger of the two is used).
-The masks are single-channel inputs, clamped to [0, 1].
+After the clip, the masks impose what the key cannot know. The masks are single-channel inputs,
+clamped to [0, 1], and each value is read as a coverage: the fraction of the pixel that the mask
+says is certainly foreground, or certainly background. The inside mask (InM, a holdout or core
+matte) marks areas that are certainly foreground. Its coverage $m_{in}$ and that of the matte
+combine as the union of two independent coverages ([`applyInsideMask`](PIK.cpp#L1165-L1210)):
+
+```math
+\alpha' = \alpha + m_{in} - \alpha\,m_{in} = 1 - (1 - \alpha)(1 - m_{in}) .
+```
+
+The pixel is uncovered only where neither the key nor the mask covers it. The result is 1 where
+either is 1, the matte where the mask is 0, and it is smooth in both, so a soft holdout adds a soft
+amount everywhere, also over a semi-transparent edge. The clip leaves the matte in [0, 1], even
+with Clamp off, so $\alpha'$ is in [0, 1] too.
+
+The output colour $O$ is blended by $m_{in}$ towards the opaque pixel $Q$, in the colour outputs:
+$O \gets O + m_{in}\,(Q - O)$. The opaque pixel is the colour of
+stage 4 made opaque with the Inside Replace method and colour, from the matte that the screen
+subtraction used, $\alpha_0 = \alpha_K$ clamped to [0, 1] (or the matte of stage 4 without Screen
+Subtraction): None gives $D_0$, Source gives $F$, Hard Color $D_0 + (1 - \alpha_0)\,R$ and Soft
+Color $D_0 + (1 - \alpha_0)\,\hat R\,Y(F)$, with the replace colours of section 5. Where the mask is 1,
+the pixel is the opaque foreground whatever the clip did to it. The opaque pixel is built from
+$\alpha_0$, not from the matte after RGBA Legal or the clip, so the replace colour fills the
+coverage that the screen subtraction took out. Where the clip changed nothing and the matte is
+still $\alpha_0$ (neither Luminance Match nor RGBA Legal changed it), the blend adds
+$\Delta = \alpha' - \alpha$ times the replace colour, as the clip does. With Source Alpha set to
+Add to Inside Mask, the alpha $a$ of Fg is added to the inside mask in the same way, as the union
+$m_{in} + a - m_{in}\,a$, before the mask is used.
 
 ## 7. Outside mask
 
-Then the outside mask (OutM, a garbage matte) marks areas that are certainly background. Where the matte
-is above $1 - m_{out}$, it is lowered to it, and the colour is scaled by the same ratio
-([`applyOutsideMask`](PIK.cpp#L1150-L1169)). It is applied after the inside mask, so it wins where
-both are set.
+Then the outside mask (OutM, a garbage matte) marks areas that are certainly background. A garbage
+matte of coverage $m_{out}$ holds out that fraction of the pixel, so the pixel keeps the fraction
+$1 - m_{out}$ of its matte and of its colour ([`applyOutsideMask`](PIK.cpp#L1212-L1248)):
+
+```math
+\alpha' = \alpha\,(1 - m_{out}), \qquad O \gets O\,(1 - m_{out}) .
+```
+
+The colour stays a premultiplied colour of the new matte, and the rule is smooth in both. It is
+applied after the inside mask, so it wins where both are set: where the outside mask is 1, the
+output is transparent black.
 
 ## 8. Output modes
 
 The matte and the colour are now final, and the Output Mode decides what to write
-([`outputMatteOrSetAlpha`](PIK.cpp#L1289-L1324)):
+([`outputMatteOrSetAlpha`](PIK.cpp#L1368-L1403)):
 
 - **Status**: a diagnostic image: black where the matte was 0, white where it was 1, grey where it
   was in between, green where the screen matte clip changed it, more blue where the inside mask
@@ -284,8 +323,8 @@ point, unless Use Bg Luminance or Chroma is checked.
 
 The two Use Bg options blend the edges with the background before the composite. This can hide the
 fringes that a bright or dark screen leaves on the edges. Both work in CIE xyY, which separates the
-luminance $Y$ from the chromaticity $(x, y)$ ([`applyBgLuminanceChroma`](PIK.cpp#L1259-L1287),
-[`rgbToxyY`](PIK.cpp#L1179-L1218), [`xyYToRGB`](PIK.cpp#L1220-L1257)). With $a = \max(0, \alpha)$,
+luminance $Y$ from the chromaticity $(x, y)$ ([`applyBgLuminanceChroma`](PIK.cpp#L1338-L1366),
+[`rgbToxyY`](PIK.cpp#L1258-L1297), [`xyYToRGB`](PIK.cpp#L1299-L1336)). With $a = \max(0, \alpha)$,
 and $(Y_B, x_B, y_B)$ the Bg colour in xyY:
 
 ```math
@@ -302,13 +341,13 @@ Version 1 converts Bg from Rec. 709 whatever the Colorspace.
 ## 10. Unpremultiplied and Composite
 
 The last stage produces the two remaining outputs
-([`unpremultiplyOrComposite`](PIK.cpp#L1326-L1353)). **Unpremultiplied** divides the colour by the
+([`unpremultiplyOrComposite`](PIK.cpp#L1405-L1432)). **Unpremultiplied** divides the colour by the
 alpha (0 where the alpha is not positive). **Composite** puts the result over Bg,
 $O + B\,(1 - \alpha)$ for the four channels, or Bg where the alpha is not positive: its alpha is
 that of the composite, the matte over the Bg alpha, which is opaque for a Bg without alpha. Where
 Bg has no sample (outside its region of definition), it is transparent, as any input there. Since
 the composite holds both images, its region of definition is the union of those of Fg and Bg
-([`getRegionOfDefinition`](PIK.cpp#L2319-L2334)), and where Fg has no sample the output is Bg; the other
+([`getRegionOfDefinition`](PIK.cpp#L2407-L2422)), and where Fg has no sample the output is Bg; the other
 outputs keep the region of definition of Fg. The result is then converted to the output depth.
 
 ## PIKColor: making the clean plate
@@ -414,8 +453,9 @@ against the colour at the edge of C instead, extend C with AdjustRoD (Border Con
 
 **Screen Subtraction off.** The colour is $F\,\alpha$ from the end of stage 4, so the clip and the
 masks edit it as they edit the screen-subtracted colour: where they lower the matte from $\alpha$ to
-$\alpha'$, the colour is $F\,\alpha'$, and where they raise it by $\Delta$, the replace colour is
-added to $F\,\alpha$ (Source gives $F\,\alpha'$, Hard Color $F\,\alpha + \Delta\,R$).
+$\alpha'$, the colour is $F\,\alpha'$, and where the clip raises it by $\Delta$, the replace colour is
+added to $F\,\alpha$ (Source gives $F\,\alpha'$, Hard Color $F\,\alpha + \Delta\,R$). The inside mask
+blends towards the opaque pixel, $F$ for Source.
 
 **Extreme parameters.** Weights are limited so that the keys stay finite. Biases below $10^{-4}$
 count as $10^{-4}$, and huge biases are bounded so that their luminance is finite. A replace colour
@@ -423,7 +463,11 @@ with no luminance is replaced by white when it is normalized.
 
 **Versions.** Version 1 has no Luminance Match, Luminance Level, Autolevels or RGBA Legal (they are
 hidden and off). It uses $K(C)$ rather than $K^+(C)$ in the key, and Rec. 709 for the Soft Color
-replace colours and the Bg conversion.
+replace colours and the Bg conversion. Version 1 also keeps the mask and Source rules of version 1.0:
+the inside mask raises the matte to $\max(\alpha, m_{in})$ and adds $\Delta$ times the Inside Replace
+colour, Add to Inside Mask uses the larger of the mask and the Fg alpha, the outside mask lowers the
+matte to $\min(\alpha, 1 - m_{out})$ and scales the colour by the same ratio, and Source adds
+$\Delta\,F$.
 
 ## Cost
 
@@ -440,7 +484,7 @@ point operations.
 
 The cost above already says most of what a GPU port involves: PIK is a point operation, and a
 point operation is the simplest thing to port. Each output pixel reads one sample of each input at
-its own position and computes [`keyPixel`](PIK.cpp#L1355-L1420) from them, a few tens of
+its own position and computes [`keyPixel`](PIK.cpp#L1434-L1501) from them, a few tens of
 operations with no loop over neighbours. A port is easy, but on its own it gains little: on the
 CPU the render is already limited by reading up to six images and writing one, and copying them to
 a GPU and back would cost more than the keying. It pays off when the host keeps the images on the
@@ -452,17 +496,17 @@ would come from ports of those plug-ins, not from a port of PIK.
 composite (section 10), run in one kernel with one thread per output pixel: there is no scatter,
 no reduction and no intermediate image. The memory traffic is one read of each input that the
 render uses and one write of the output. The outputs that only show an input (section 1) are
-copies. The parameters normalized before the render ([`setValues`](PIK.cpp#L730-L852)) stay on the
+copies. The parameters normalized before the render ([`setValues`](PIK.cpp#L749-L871)) stay on the
 host and reach the kernel as a small block of constants.
 
 **Precision and determinism.** Two parts of the CPU code need care. The keys are computed in
 double, with weights limited to about $1.3 \times 10^{269}$, so that any finite float sample gives a
-finite key ([`keyAlpha`](PIK.cpp#L861-L889)). In float, which Metal imposes (it has no double)
+finite key ([`keyAlpha`](PIK.cpp#L880-L908)). In float, which Metal imposes (it has no double)
 and consumer CUDA and OpenCL devices favour (their double is slow), a weight far outside the usual [0, 1] can make a key overflow to infinity; the kernel then
 needs guards that keep the ratio of the two keys finite, and it gives the CPU's result for every
 weight of a usable size. The second part is the handling of NaN
 and infinity: every sample is made finite when it is read (NaN becomes 0, infinity the largest
-float, [`readPixel`](PIK.cpp#L1642-L1656)), and this test is exactly what fast-math compilation
+float, [`readPixel`](PIK.cpp#L1723-L1737)), and this test is exactly what fast-math compilation
 removes, since it lets the compiler assume that there are no NaNs. The kernels must therefore be
 built without `--use_fast_math` (CUDA), without `-cl-fast-relaxed-math` or `-cl-finite-math-only`
 (OpenCL), with fast math turned off in the Metal compile options (it is on by default), and in
@@ -507,37 +551,68 @@ outputs that only show an input.
 ## Known differences from the reference host
 
 The compatibility tests compare PIK with the reference host's colour-difference keyer on
-twenty-four cases. Twenty-three are in the Premultiplied output: both screen types, RGBA Legal off,
+thirty-four cases. Thirty-three are in the Premultiplied output: both screen types, RGBA Legal off,
 no screen subtraction, Luminance Match with several screen ranges and luminance levels, a screen
-colour with negative components, Autolevels with each override, lowered weights, and three cases
+colour with negative components, Autolevels with each override, lowered weights, three cases
 without screen subtraction that use the screen matte clip, the outside mask, or both, with Hard
-Color screen replace. The last one is the Clean Plate output with C disconnected. All of them agree
-within $10^{-3}$ on the four channels, and no difference with that keyer is known.
+Color screen replace, and ten cases with screen subtraction that use the masks and the Source
+replace method. These are the outside mask; the inside mask with Hard Color (with RGBA Legal on and
+off) and with Source; the inside mask after Clip Black lowered the matte, and after Clip White raised
+it with Hard Color; both masks; Add to Inside Mask, with and without an inside mask; and Clip White
+with Screen Replace Source. The last one is the Clean Plate output with C disconnected. All of them
+agree within $10^{-3}$ on the four channels, and no difference with that keyer is known.
 
 That keyer has a Screen Subtraction switch but no clip, masks or replace colours. The reference
-host's other keyer has those, and always subtracts the screen. Where its clip or its outside mask
-lowers the matte from $\alpha$ to $\alpha'$ (with a replace colour), it scales the premultiplied
-colour by $\alpha'/\alpha$; where its clip or its inside mask raises the matte by $\Delta$, it adds
-$\Delta$ times the replace colour to the premultiplied colour. PIK does the same, with or without
-Screen Subtraction. The three cases with the clip and the outside mask therefore compare PIK with the
-colour-difference keyer followed by these rules (and PIK's own outside-mask matte, see below). The
-inside mask, the Source and Soft Color replace colours, the Bg options, the other output modes and
-the Alpha Bias are not compared.
+host's other keyer has those, and always subtracts the screen. Measured on it, the clip, the masks,
+Add to Inside Mask and the Source and Hard Color replace methods follow the rules of sections 5 to
+7: where the clip lowers the matte from $\alpha$ to $\alpha'$ (with a replace colour), the
+premultiplied colour is scaled by $\alpha'/\alpha$; where the clip raises it by $\Delta$, Hard Color
+adds $\Delta\,R$ and Source adds $\Delta/(1 - \alpha)$ of the removed colour; the inside mask gives
+the union of the coverages and blends towards the opaque pixel built from $\alpha_0$, and the outside
+mask multiplies the matte and the colour. The cases with the clip and the masks therefore compare
+PIK with the colour-difference keyer followed by these rules. The Soft Color replace colours, the Bg
+options, the other output modes and the Alpha Bias are not compared.
 
-Three behaviours of that other keyer differ from PIK, which keeps its own. Whether PIK should follow
-the first and the third is still open; for the second, PIK's rule is decided:
+One behaviour of that other keyer differs from PIK, which keeps its own rule: Replace None, where
+the clip lowers the matte. The other keyer leaves the premultiplied colour as it is and then raises
+the alpha to the largest colour component, which undoes part of the clip wherever colour is left.
+PIK scales the colour by $\alpha'/\alpha$ with every replace method, so the output is a valid
+premultiplied colour and Clip Black means the same whatever the replace method.
 
-- **The masks.** The other keyer multiplies the matte by $1 - m_{out}$ for the outside mask, and
-  combines the inside mask as $\alpha + m_{in} - \alpha\,m_{in}$. PIK lowers the matte to
-  $\min(\alpha, 1 - m_{out})$ and raises it to $\max(\alpha, m_{in})$, so that a mask value is a
-  bound on the matte (sections 6 and 7).
-- **Replace None, where the clip lowers the matte.** The other keyer leaves the premultiplied colour
-  as it is and then raises the alpha to the largest colour component, which undoes part of the clip
-  wherever colour is left. PIK scales the colour by $\alpha'/\alpha$ with every replace method, so
-  the output is a valid premultiplied colour and Clip Black means the same whatever the replace
-  method.
-- **Replace Source, where the matte is raised.** The other keyer adds $\Delta$ times the screen
-  colour, which puts back what the screen subtraction removed. PIK adds $\Delta\,F$.
+Version 1 keeps the mask and Source rules that PIK had before (see the versions in
+[Edge cases](#edge-cases)), which differ from that keyer's.
+
+## Origins
+
+PIK is inspired by two image-based keyers, Paul Lambert's IBK and Pieter Van Houte's KAK for
+Fusion, which both key the footage against a clean plate rather than a single screen colour. Its
+key comes from a formula that Tony Iraoka published in 2015, when he broke IBK down for a green
+screen [[4]](#ref-4):
+
+```math
+\alpha =
+\begin{cases}
+1 & \text{if } A_g - A_r\,rw - A_b\,gbw \le 0, \\
+\operatorname{clamp}\left( 1 - \dfrac{A_g - A_r\,rw - A_b\,gbw}{B_g - B_r\,rw - B_b\,gbw} \right) & \text{otherwise,}
+\end{cases}
+```
+
+where $A$ is the pre-processed foreground, $B$ the clean plate, $rw$ the red weight and $gbw$ the
+green/blue weight. With $A = P$, $B = C$, $w_r = rw$ and $w_o = gbw$, this is the matte
+$\alpha_K$ of section 2 followed by the clamp of section 4. PIK adds the guards for a screen colour
+without key and, from version 2, takes the negative components of the screen colour as 0.
+
+Two rules that act after the key were PIK's own design, added in October 2016: the inside and
+outside masks bounded the matte, as $\max(\alpha, m_{in})$ and $\min(\alpha, 1 - m_{out})$, and the
+Source replace method added $\Delta\,F$ where the matte was raised. Version 1 keeps them, so that
+saved projects render the same. Version 2 replaces them with better rules: the masks combine with
+the matte as coverages, smoothly in both ([section 6](#6-inside-mask) and
+[section 7](#7-outside-mask)), and Source puts back the colour that the screen subtraction removed
+([section 5](#5-screen-matte-clip)).
+
+For further reading, an IBK tutorial on image-based keying [[5]](#ref-5) and a video of the
+basic IBK workflow [[6]](#ref-6) show how the keyer and its clean plate are used, and
+the "IBK stacked technique" [[7]](#ref-7) stacks several keying passes for difficult footage.
 
 ## References
 
@@ -550,3 +625,17 @@ and international programme exchange", [itu.int/rec/R-REC-BT.709](https://www.it
 <a id="ref-3"></a>[3] ITU-R Recommendation BT.2020, "Parameter values for ultra-high definition television
 systems for production and international programme exchange",
 [itu.int/rec/R-REC-BT.2020](https://www.itu.int/rec/R-REC-BT.2020).
+
+<a id="ref-4"></a>[4] T. Iraoka, "secret of IBK", tiraokan. (blog), July 2015,
+[tiraoka.blogspot.com/2015/07/secret-of-ibk.html](https://tiraoka.blogspot.com/2015/07/secret-of-ibk.html).
+
+<a id="ref-5"></a>[5] The Foundry, "Image-Based Keying", Getting Started tutorial (archived
+copy of 2018),
+[web.archive.org](http://web.archive.org/web/20180324122402/http://help.thefoundry.co.uk:80/nuke/content/getting_started/tutorial3/image_based_keying.html).
+
+<a id="ref-6"></a>[6] Foundry, "Basic Workflows: Image Based Keyer (IBK) (Part 1)", video,
+[youtube.com/watch?v=-GmMC0AYXJ4](https://www.youtube.com/watch?v=-GmMC0AYXJ4).
+
+<a id="ref-7"></a>[7] Compositing Mentor, "Advanced Keying Breakdown: ALPHA 1.4 - IBK Stacked
+Technique", July 2014,
+[compositingmentor.com](https://compositingmentor.com/2014/07/19/advanced-keying-breakdown-alpha-1-4-ibk-stacked-technique/).

@@ -36,7 +36,7 @@
    Nuke doc tutorial:
    http://help.thefoundry.co.uk/nuke/content/getting_started/tutorial3/image_based_keying.html
 
-   Video tutorial by Steve Wright:
+   Video tutorial by Foundry (Basic Workflows: Image Based Keyer):
    https://www.youtube.com/watch?v=-GmMC0AYXJ4
 
    Advanced tutorial:
@@ -44,7 +44,7 @@
 
  */
 /*
-   http://tiraoka.blogspot.fr/2015/07/secret-of-ibk.html
+   https://tiraoka.blogspot.com/2015/07/secret-of-ibk.html
 
    secret of IBK
 
@@ -209,6 +209,16 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              limit), Autolevels also limits the two other channels to the screen channel, and negative
 //              screen color components count as 0 in the screen key (not in the despill).
 //              Version 1 keeps them all hidden and off.
+// version 2.0: the masks combine with the matte as coverages: the outside mask m multiplies the matte and the
+//              colour by 1 - m (version 1 lowered the matte to 1 - m where it was above), and the inside mask
+//              gives the matte alpha + m - alpha m, the colour blending by m towards the pixel made opaque
+//              with the Inside Replace method (version 1 raised the matte to m where it was below, and added
+//              the replace colour for the raise); "Add to Inside Mask" combines the Fg alpha with the inside
+//              mask the same way (version 1 used the larger of the two). The Source replace method puts back,
+//              where the matte is raised from alpha by d, the fraction d / (1 - alpha) of the colour that the
+//              screen subtraction (or, without Screen Subtraction, the premultiplication) removed, so that a
+//              matte raised to 1 gives the Fg colour (version 1 added d times the Fg colour). Version 1 keeps
+//              its rules (issue #655).
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -235,8 +245,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kClipBgHint "(optional) The background image. This is used in calculating fine edge detail when the 'Use Bg Luminance' or 'Use Bg Chroma' options are checked, and it is the background that the Composite output composites over."
 #define kClipInsideMask "InM"
 #define kClipInsideMaskHint "The Inside Mask, or holdout matte, or core matte, used to confirm areas that are definitely foreground."
+#define kClipInsideMaskHintV2 kClipInsideMaskHint " Where the mask is m, the matte becomes alpha + m - alpha*m (the union of the two coverages), and the color is blended by m towards the opaque foreground given by the Inside Replace method."
 #define kClipOutsidemask "OutM"
 #define kClipOutsideMaskHint "The Outside Mask, or garbage matte, used to remove unwanted objects (lighting rigs, and so on) from the foreground. The Outside Mask has priority over the Inside Mask, so that areas where both are one are considered to be outside."
+#define kClipOutsideMaskHintV2 kClipOutsideMaskHint " Where the mask is m, the matte and the color are multiplied by 1 - m."
 
 #define kParamScreenType "screenType"
 #define kParamScreenTypeLabel "Screen Type"
@@ -362,6 +374,7 @@ enum ScreenTypeEnum
     "How the alpha embedded in the Source input should be used"
 #define kParamSourceAlphaOptionIgnore "Ignore", "Ignore the source alpha.", "ignore"
 #define kParamSourceAlphaOptionAddToInsideMask "Add to Inside Mask", "Source alpha is added to the inside mask. Use for multi-pass keying.", "inside"
+#define kParamSourceAlphaOptionAddToInsideMaskV2 "Add to Inside Mask", "Source alpha is added to the inside mask, as the union of the two coverages (mask + alpha - mask*alpha). Use for multi-pass keying.", "inside"
 //#define kParamSourceAlphaOptionNormal "Normal", "Foreground key is multiplied by source alpha when compositing.", "normal"
 enum SourceAlphaEnum
 {
@@ -375,6 +388,7 @@ enum SourceAlphaEnum
 #define kParamInsideReplaceHint "What to do with the color of the pixels for which alpha was modified by the inside mask."
 #define kParamReplaceOptionNone "None", "Subtracted image is not affected by alpha modifications.", "none"
 #define kParamReplaceOptionSource "Source", "When alpha is modified, a corresponding amount of the Fg color is added.", "source"
+#define kParamReplaceOptionSourceV2 "Source", "When alpha is raised, a corresponding part of the color removed by the screen subtraction (or by the premultiplication, without Screen Subtraction) is put back: raising alpha to 1 gives the Fg color.", "source"
 #define kParamReplaceOptionHardColor "Hard Color", "When alpha is modified, a corresponding amount of the replace color is added.", "hardcolor"
 #define kParamReplaceOptionSoftColor "Soft Color", "When alpha is modified, a corresponding amount of the replace color is added, but the resulting luminance is matched with Fg.", "softcolor"
 enum ReplaceEnum
@@ -644,6 +658,7 @@ protected:
     bool _clampAlpha; // Clamp: Clamp matte to 0-1.
     bool _rgbal = false; // RGBA Legal: the alpha is at least the luminance of the screen-subtracted color.
     bool _positiveScreenKey = false; // the screen key ignores negative screen color components (version 2)
+    bool _coverageMasks = false; // the masks combine as coverages, Source restores the removed colour (version 2)
     double _screenClipMin;
     double _screenClipMax;
     ReplaceEnum _screenReplace;
@@ -711,6 +726,10 @@ public:
     // version 2: negative screen color components count as 0 in the screen key (not in the despill or
     // the luminance match)
     void setPositiveScreenKey(bool positiveScreenKey) { _positiveScreenKey = positiveScreenKey; }
+    // version 2: the masks combine with the matte as coverages (the outside mask m multiplies it by 1 - m,
+    // the inside mask gives alpha + m - alpha m and blends the colour towards the opaque pixel), and the
+    // Source replace method restores the colour removed by the screen subtraction (PIK.md, sections 5 to 7)
+    void setCoverageMasks(bool coverageMasks) { _coverageMasks = coverageMasks; }
 
     void setSrcImgs(const Image *fgImg,
                     const Image *pfgImg,
@@ -1016,11 +1035,24 @@ protected:
                _outputMode == eOutputModeComposite;
     }
 
-    // Screen Replace and Inside Replace: where a matte operation raised the alpha by diff, add diff times
-    // the source colour or the replace colour (Soft Color: scaled by the luminance of fg) to out.
+    // The colour at the end of stage 4, before the matte refinements, which the replace colours start
+    // from (version 2): the screen-subtracted colour, or Fg premultiplied by the matte without Screen
+    // Subtraction.
+    struct Stage4
+    {
+        float color[3]; // the colour D0
+        float removedAlpha; // the matte that D0 is the colour of: the one the screen subtraction used, in [0, 1]
+    };
+
+    // Screen Replace and Inside Replace: where a matte operation raised the alpha from `from` (at least 0) by
+    // diff, add diff times the replace colour (Soft Color: scaled by the luminance of fg) to out. Source
+    // adds diff times the Fg colour in version 1; in version 2, it puts back the fraction diff / (1 - from)
+    // of the colour that stage 4 removed from Fg, F - D0, so that raising the matte to 1 gives F.
     void addReplaceColor(ReplaceEnum replace,
                          const float replaceColor[3],
                          const float fg[4],
+                         const Stage4& stage4,
+                         float from,
                          float diff,
                          float out[4]) const
     {
@@ -1030,6 +1062,14 @@ protected:
                 break;
 
             case eReplaceSource:
+                if (_coverageMasks) {
+                    // diff <= 1 - from, since the matte is raised to at most 1: the fraction is in [0, 1]
+                    const double fraction = (from < 1.) ? (std::min)(diff / (1. - from), 1.) : 0.;
+                    for (int i = 0; i < 3; ++i) {
+                        out[i] = clampToFloatRange( out[i] + clampToFloatRange( (static_cast<double>(fg[i]) - stage4.color[i]) * fraction ) );
+                    }
+                    break;
+                }
                 // (all finite: the sum is finite or +-inf, kept in the float range)
                 for (int i = 0; i < 3; ++i) {
                     out[i] = clampToFloatRange(out[i] + fg[i] * diff);
@@ -1073,6 +1113,7 @@ protected:
     // alpha changed). The matte is in [0, 1] afterwards, even with Clamp off.
     void clipScreenMatte(float& alpha,
                          const float fg[4],
+                         const Stage4& stage4,
                          float out[4],
                          float status[4]) const
     {
@@ -1099,7 +1140,7 @@ protected:
             // has no colour to make up for
             const float replaceDiff = alphaClipped - (std::max)(alpha, 0.f);
             if ( outputsColor() && (replaceDiff > 0.) ) {
-                addReplaceColor(_screenReplace, _screenReplaceColor, fg, replaceDiff, out);
+                addReplaceColor(_screenReplace, _screenReplaceColor, fg, stage4, (std::max)(alpha, 0.f), replaceDiff, out);
             }
             alpha = alphaClipped;
         } else if (alphaClipped < alpha) {
@@ -1121,15 +1162,37 @@ protected:
         }
     }
 
-    // Stage 6, the inside mask: the alpha is raised to the inside mask, and Inside Replace adds colour
-    // there. A nonadditive mix between the key and the masks: the outside mask has priority over the
-    // inside mask, so the inside mask is applied first. Updates the status (blue where it applies).
+    // Stage 6, the inside mask. Version 2: the matte is the union of the two coverages, alpha + m - alpha m,
+    // and the colour is blended by m towards the opaque pixel, the stage 4 colour raised from its matte to 1
+    // with Inside Replace (Source gives Fg). Version 1: the alpha is raised to the inside mask, and Inside
+    // Replace adds colour for the raise. The outside mask has priority over the inside mask, so the inside
+    // mask is applied first. Updates the status (blue where it applies).
     void applyInsideMask(float inMask,
                          float& alpha,
                          const float fg[4],
+                         const Stage4& stage4,
                          float out[4],
                          float status[4]) const
     {
+        assert(alpha >= 0. && alpha <= 1.); // clipScreenMatte() leaves the matte in [0, 1]
+        if (_coverageMasks) {
+            if (inMask <= 0.) {
+                return;
+            }
+            const float raised = alpha + inMask * (1.f - alpha);
+            status[2] += (raised - alpha) / 2.;
+            if ( outputsColor() ) {
+                float opaque[4] = {stage4.color[0], stage4.color[1], stage4.color[2], 1.f};
+                addReplaceColor(_insideReplace, _insideReplaceColor, fg, stage4, stage4.removedAlpha, 1.f - stage4.removedAlpha, opaque);
+                for (int i = 0; i < 3; ++i) {
+                    // (both finite: the difference is finite or +-inf, kept in the float range)
+                    out[i] = clampToFloatRange( out[i] + inMask * clampToFloatRange(static_cast<double>(opaque[i]) - out[i]) );
+                }
+            }
+            alpha = raised;
+
+            return;
+        }
         if ( (inMask > 0.) && (alpha < inMask) ) {
             float diff = inMask - alpha;
             // method 1
@@ -1139,21 +1202,37 @@ protected:
             //status[1] = diff;
             //status[2] = 1;
 
-            assert(alpha >= 0.); // clipScreenMatte() leaves the matte in [0, 1]
             if ( outputsColor() ) {
-                addReplaceColor(_insideReplace, _insideReplaceColor, fg, diff, out);
+                addReplaceColor(_insideReplace, _insideReplaceColor, fg, stage4, alpha, diff, out);
             }
             alpha = inMask;
         }
     }
 
-    // Stage 7, the outside mask: the alpha is lowered to 1 - outside mask, and the colour premultiplied
+    // Stage 7, the outside mask. Version 2: the matte and the colour are multiplied by 1 - outside mask.
+    // Version 1: the alpha is lowered to 1 - outside mask where it is above, and the colour premultiplied
     // again. Updates the status (red where it applies).
     void applyOutsideMask(float outMask,
                           float& alpha,
                           float out[4],
                           float status[4]) const
     {
+        if (_coverageMasks) {
+            if (outMask <= 0.) {
+                return;
+            }
+            const float lowered = alpha * (1.f - outMask);
+            status[1] -= (alpha - lowered) / 2.;
+            status[2] -= (alpha - lowered) / 2.;
+            if ( outputsColor() ) {
+                for (int i = 0; i < 3; ++i) {
+                    out[i] = out[i] * (1.f - outMask);
+                }
+            }
+            alpha = lowered;
+
+            return;
+        }
         if ( (outMask > 0.) && (alpha > 1. - outMask) ) {
             assert(alpha > 0.);
             status[1] -= ( alpha - (1. - outMask) ) / 2.;
@@ -1406,8 +1485,10 @@ protected:
         if (!_ss) {
             premultiplyFg(alpha, out);
         }
-        clipScreenMatte(alpha, fg, out, status);
-        applyInsideMask(inMask, alpha, fg, out, status);
+        // the colour that the replace colours start from (version 2)
+        const Stage4 stage4 = { {out[0], out[1], out[2]}, std::clamp(_ss ? mattes.alphaKey : alpha, 0.f, 1.f) };
+        clipScreenMatte(alpha, fg, stage4, out, status);
+        applyInsideMask(inMask, alpha, fg, stage4, out, status);
         applyOutsideMask(outMask, alpha, out, status);
 
         if ( !outputMatteOrSetAlpha(alpha, fg, status, out) ) {
@@ -1691,8 +1772,14 @@ private:
                 const PIX *inMaskPix = (const PIX *)  (_inMaskImg ? _inMaskImg->getPixelAddress(x, y) : 0);
                 const PIX *outMaskPix = (const PIX *)  (_outMaskImg ? _outMaskImg->getPixelAddress(x, y) : 0);
                 const PIX *addedFgPix = (_sourceAlpha == eSourceAlphaAddToInsideMask) ? fgPix : nullptr;
-                const auto [inMask, outMask] =
-                    KeyerUtils::masks<PIX, maxValue>( inMaskPix, outMaskPix, KeyerUtils::insideMaskFromSource<PIX, maxValue>(addedFgPix, fgComponents == 4) );
+                const float addedAlpha = KeyerUtils::insideMaskFromSource<PIX, maxValue>(addedFgPix, fgComponents == 4);
+                // version 1: the larger of the inside mask and the Fg alpha; version 2: their union
+                auto [inMask, outMask] =
+                    KeyerUtils::masks<PIX, maxValue>( inMaskPix, outMaskPix, _coverageMasks ? 0.f : addedAlpha );
+                if (_coverageMasks && addedFgPix) {
+                    const float a = clampToUnit(addedAlpha);
+                    inMask = inMask + a - inMask * a;
+                }
 
                 float fg[4] = {0., 0., 0., 1.};
                 float pfg[4] = {0., 0., 0., 1.};
@@ -2217,6 +2304,7 @@ PIKPlugin::setupAndProcess(PIKProcessorBase &processor,
                         /*legacyColorspace=*/_majorVersion < 2);
     processor.setRGBALegal(rgbal);
     processor.setPositiveScreenKey(_majorVersion >= 2);
+    processor.setCoverageMasks(_majorVersion >= 2);
     processor.setDstImg( dst.get() );
     processor.setSrcImgs( fg.get(), ( /*!noKey &&*/ !( _pfgClip && _pfgClip->isConnected() ) ) ? fg.get() : pfg.get(), c.get(), bg.get(), inMask.get(), outMask.get() );
     processor.setRenderWindow(args.renderWindow, args.renderScale);
@@ -2605,7 +2693,7 @@ PIKPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc,
     // create the inside mask clip
     {
         ClipDescriptor *clip =  desc.defineClip(kClipInsideMask);
-        clip->setHint(kClipInsideMaskHint);
+        clip->setHint( (majorVersion >= 2) ? kClipInsideMaskHintV2 : kClipInsideMaskHint );
         clip->addSupportedComponent(ePixelComponentAlpha);
         clip->setTemporalClipAccess(false);
         clip->setOptional(true);
@@ -2615,7 +2703,7 @@ PIKPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc,
     {
         // outside mask clip (garbage matte)
         ClipDescriptor *clip =  desc.defineClip(kClipOutsidemask);
-        clip->setHint(kClipOutsideMaskHint);
+        clip->setHint( (majorVersion >= 2) ? kClipOutsideMaskHintV2 : kClipOutsideMaskHint );
         clip->addSupportedComponent(ePixelComponentAlpha);
         clip->setTemporalClipAccess(false);
         clip->setOptional(true);
@@ -3021,7 +3109,11 @@ PIKPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc,
             assert(param->getNOptions() == (int)eReplaceNone);
             param->appendOption(kParamReplaceOptionNone);
             assert(param->getNOptions() == (int)eReplaceSource);
-            param->appendOption(kParamReplaceOptionSource);
+            if (majorVersion >= 2) {
+                param->appendOption(kParamReplaceOptionSourceV2);
+            } else {
+                param->appendOption(kParamReplaceOptionSource);
+            }
             assert(param->getNOptions() == (int)eReplaceHardColor);
             param->appendOption(kParamReplaceOptionHardColor);
             assert(param->getNOptions() == (int)eReplaceSoftColor);
@@ -3070,7 +3162,11 @@ PIKPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc,
             assert(param->getNOptions() == (int)eSourceAlphaIgnore);
             param->appendOption(kParamSourceAlphaOptionIgnore);
             assert(param->getNOptions() == (int)eSourceAlphaAddToInsideMask);
-            param->appendOption(kParamSourceAlphaOptionAddToInsideMask);
+            if (majorVersion >= 2) {
+                param->appendOption(kParamSourceAlphaOptionAddToInsideMaskV2);
+            } else {
+                param->appendOption(kParamSourceAlphaOptionAddToInsideMask);
+            }
             //assert(param->getNOptions() == (int)eSourceAlphaNormal);
             //param->appendOption(kParamSourceAlphaOptionNormal, kParamSourceAlphaOptionNormalHint);
             param->setDefault( (int)eSourceAlphaIgnore );
@@ -3090,7 +3186,11 @@ PIKPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc,
             assert(param->getNOptions() == (int)eReplaceNone);
             param->appendOption(kParamReplaceOptionNone);
             assert(param->getNOptions() == (int)eReplaceSource);
-            param->appendOption(kParamReplaceOptionSource);
+            if (majorVersion >= 2) {
+                param->appendOption(kParamReplaceOptionSourceV2);
+            } else {
+                param->appendOption(kParamReplaceOptionSource);
+            }
             assert(param->getNOptions() == (int)eReplaceHardColor);
             param->appendOption(kParamReplaceOptionHardColor);
             assert(param->getNOptions() == (int)eReplaceSoftColor);

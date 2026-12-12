@@ -32,10 +32,43 @@ tests+=(
     "PIK replace color lum 0|net.sf.openfx.PIK|general|float|comps=RGBA+mean=0.0045,0.0045,0.0045,1||-i Fg=solid:0,0,0.25,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0,0,1 screenClipMax=0.5 screenReplaceColor=0.072175,0,-0.2126729 rgbal=0"
     "PIK no screen subtraction clip lowers|net.sf.openfx.PIK|general|float|mean=0.1,0.1,0.1867,0.3333+tol=0.0005||-i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 ss=0 rgbal=0 screenClipMin=0.4"
     "PIK no screen subtraction clip raises hard color|net.sf.openfx.PIK|general|float|mean=0.54,0.38,0.376,1+tol=0.0005||-i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 ss=0 rgbal=0 screenClipMax=0.5 screenReplace=2 screenReplaceColor=0.9,0.5,0.1"
-    "PIK no screen subtraction outside mask|net.sf.openfx.PIK|general|float|mean=0.15,0.15,0.28,0.5+tol=0.0005||-i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=solid:0.5,0.5,0.5,0.5 screenType=2 color=0.1,0.2,0.8 ss=0 rgbal=0"
+    "PIK no screen subtraction outside mask|net.sf.openfx.PIK|general|float|mean=0.09,0.09,0.168,0.3+tol=0.0005||-i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=solid:0.5,0.5,0.5,0.5 screenType=2 color=0.1,0.2,0.8 ss=0 rgbal=0"
     "PIK 1 no screen subtraction clip lowers|net.sf.openfx.PIK|general|float|mean=0.1,0.1,0.1867,0.3333+tol=0.0005||-m 1 -i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 ss=0 rgbal=0 screenClipMin=0.4"
     "PIK 1 no screen subtraction clip raises hard color|net.sf.openfx.PIK|general|float|mean=0.54,0.38,0.376,1+tol=0.0005||-m 1 -i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 ss=0 rgbal=0 screenClipMax=0.5 screenReplace=2 screenReplaceColor=0.9,0.5,0.1"
     "PIK 1 no screen subtraction outside mask|net.sf.openfx.PIK|general|float|mean=0.15,0.15,0.28,0.5+tol=0.0005||-m 1 -i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=solid:0.5,0.5,0.5,0.5 screenType=2 color=0.1,0.2,0.8 ss=0 rgbal=0"
+    # Version 2 combines the masks with the matte as coverages, and Replace Source puts back the colour that
+    # the screen subtraction removed. Fg (0.3, 0.3, 0.56) on the Pick colour (0.1, 0.2, 0.8): the matte is
+    # 0.6, the screen-subtracted colour D = (0.26, 0.22, 0.24). Outside mask 0.5: matte 0.6 * 0.5 = 0.3,
+    # colour D * 0.5 (version 1: matte min(0.6, 0.5), colour D * 0.5 / 0.6).
+    "PIK outside mask|net.sf.openfx.PIK|general|float|mean=0.13,0.11,0.12,0.3+tol=0.0005||-i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=solid:0.5,0.5,0.5,0.5 screenType=2 color=0.1,0.2,0.8 rgbal=0"
+    "PIK 1 outside mask|net.sf.openfx.PIK|general|float|mean=0.2167,0.1833,0.2,0.5+tol=0.0005||-m 1 -i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=solid:0.5,0.5,0.5,0.5 screenType=2 color=0.1,0.2,0.8 rgbal=0"
+    # Inside mask 0.5, Hard Color R = (0.9, 0.5, 0.1): matte 0.6 + 0.5 * 0.4 = 0.8, colour halfway from D to
+    # the opaque pixel D + 0.4 R, i.e. D + 0.2 R (version 1: the matte is already above the mask: D, 0.6)
+    "PIK inside mask hard color|net.sf.openfx.PIK|general|float|mean=0.44,0.32,0.26,0.8+tol=0.0005||-i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.2,0.8 rgbal=0 insideReplace=2 insideReplaceColor=0.9,0.5,0.1"
+    "PIK 1 inside mask hard color|net.sf.openfx.PIK|general|float|mean=0.26,0.22,0.24,0.6+tol=0.0005||-m 1 -i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.2,0.8 rgbal=0 insideReplace=2 insideReplaceColor=0.9,0.5,0.1"
+    # the same after Clip Black 0.3 (None) lowered the matte to 3/7 and the colour to D * 5/7: matte
+    # 3/7 + 0.5 * 4/7 = 5/7, colour halfway from D * 5/7 to D + 0.4 R
+    "PIK inside mask after clip|net.sf.openfx.PIK|general|float|mean=0.4029,0.2886,0.2257,0.7143+tol=0.0005||-i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.2,0.8 rgbal=0 screenClipMin=0.3 screenReplace=0 insideReplace=2 insideReplaceColor=0.9,0.5,0.1"
+    # Inside mask 0.5, Source: halfway from D to the opaque pixel, Fg
+    "PIK inside mask source|net.sf.openfx.PIK|general|float|mean=0.28,0.26,0.4,0.8+tol=0.0005||-i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.2,0.8 rgbal=0 insideReplace=1"
+    # Add to Inside Mask with an Fg alpha of 0.5 and an inside mask of 0.5: the mask is their union, 0.75,
+    # and the matte 0.6 + 0.75 * 0.4 = 0.9 (version 1: max(0.5, 0.5) is below the matte: 0.6)
+    "PIK source alpha add to inside mask|net.sf.openfx.PIK|general|float|mean=0.26,0.22,0.24,0.9+tol=0.0005||-i Fg=solid:0.3,0.3,0.56,0.5 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.2,0.8 rgbal=0 sourceAlphaHandling=1 insideReplace=0"
+    # Version 1, with Add to Inside Mask (Inside Replace None) and with Inside Replace Source: the inside
+    # mask, max(0.5, 0.5) in the first, is below the matte, which stays 0.6, with the colour D
+    "PIK 1 source alpha add to inside mask|net.sf.openfx.PIK|general|float|mean=0.26,0.22,0.24,0.6+tol=0.0005||-m 1 -i Fg=solid:0.3,0.3,0.56,0.5 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.2,0.8 rgbal=0 sourceAlphaHandling=1 insideReplace=0"
+    "PIK 1 inside mask source|net.sf.openfx.PIK|general|float|mean=0.26,0.22,0.24,0.6+tol=0.0005||-m 1 -i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.2,0.8 rgbal=0 insideReplace=1"
+    # RGBA Legal on, Fg (0.8, 0.8, 1.1): the key gives a0 = 1 - 0.3 / 0.65 = 0.5385 and D = (0.7538,
+    # 0.7077, 0.7308), whose luminance 0.7192 is the matte. Inside mask 0.5, Hard Color R = (0.9, 0.5,
+    # 0.1): matte 0.7192 + 0.5 * 0.2808 = 0.8596; the opaque pixel is built from a0, D + (1 - a0) R, so the
+    # colour is D + 0.2308 R (from the legalised matte, it would be D + 0.1404 R)
+    "PIK inside mask RGBA legal|net.sf.openfx.PIK|general|float|mean=0.9615,0.8231,0.7538,0.8596+tol=0.0005||-i Fg=solid:0.8,0.8,1.1,1 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.2,0.8 insideReplace=2 insideReplaceColor=0.9,0.5,0.1"
+    # Clip White 0.5 raises the matte from 0.6 to 1 with Screen Replace Source: the colour is Fg, all that
+    # the screen subtraction removed is put back (version 1: D + 0.4 Fg); Clip White 0.8 raises it to 0.75,
+    # which puts back 0.15 / 0.4 of Fg - D
+    "PIK screen replace source|net.sf.openfx.PIK|general|float|mean=0.3,0.3,0.56,1+tol=0.0005||-i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 rgbal=0 screenClipMax=0.5 screenReplace=1"
+    "PIK screen replace source partial|net.sf.openfx.PIK|general|float|mean=0.275,0.25,0.36,0.75+tol=0.0005||-i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 rgbal=0 screenClipMax=0.8 screenReplace=1"
+    "PIK 1 screen replace source|net.sf.openfx.PIK|general|float|mean=0.38,0.34,0.464,1+tol=0.0005||-m 1 -i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 rgbal=0 screenClipMax=0.5 screenReplace=1"
     "PIK no clamp negative matte|net.sf.openfx.PIK|general|float|mean=0,0,0,0+tol=0.0005||-i Fg=solid:0.1,0.2,1.2,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 clampAlpha=0 rgbal=0"
     "PIK no screen subtraction no clamp negative matte|net.sf.openfx.PIK|general|float|mean=0,0,0,0+tol=0.0005||-i Fg=solid:0.1,0.2,1.2,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 ss=0 clampAlpha=0 rgbal=0"
     "PIK 1 no clamp negative matte|net.sf.openfx.PIK|general|float|mean=0,0,0,0+tol=0.0005||-m 1 -i Fg=solid:0.1,0.2,1.2,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 clampAlpha=0 rgbal=0"
@@ -45,14 +78,14 @@ tests+=(
 
     # the same with screenType=2 (Pick) and Rec. 2020
     "PIK 1 Rec.2020 soft colors|net.sf.openfx.PIK|general|float|mean=0.2435,0.2943,0.1309,0.52||-m 1 -i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=1 alphaBias=0.2,0.8,0.3 screenReplaceColor=0.8,0.3,0.2 insideReplaceColor=0.3,0.2,0.9"
-    "PIK Rec.2020 soft colors|net.sf.openfx.PIK|general|float|mean=0.2319,0.29,0.128,0.52||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=1 alphaBias=0.2,0.8,0.3 screenReplaceColor=0.8,0.3,0.2 insideReplaceColor=0.3,0.2,0.9 rgbal=0"
-    "PIK Rec.709 soft colors|net.sf.openfx.PIK|general|float|mean=0.2518,0.2974,0.133,0.52||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=0 alphaBias=0.2,0.8,0.3 screenReplaceColor=0.8,0.3,0.2 insideReplaceColor=0.3,0.2,0.9 rgbal=0"
-    "PIK AP0 gray soft colors|net.sf.openfx.PIK|general|float|mean=0.258,0.2649,0.2717,0.5||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=2 alphaBias=0.5,0.5,0.5 screenReplaceColor=0.7,0.7,0.7 insideReplaceColor=0.4,0.4,0.4 rgbal=0"
-    "PIK AP0 bluish soft colors|net.sf.openfx.PIK|general|float|mean=0.0275,0.194,1.6536,0.5||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=2 screenReplaceColor=0,0.1,1 insideReplaceColor=0,0.099,1 rgbal=0"
-    "PIK AP0 blue soft colors|net.sf.openfx.PIK|general|float|mean=0.0275,0.0343,3.2353,0.5||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=2 screenReplaceColor=0,0,1 insideReplaceColor=0,0,1 rgbal=0"
+    "PIK Rec.2020 soft colors|net.sf.openfx.PIK|general|float|mean=0.3535,0.3967,0.7347,0.76||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=1 alphaBias=0.2,0.8,0.3 screenReplaceColor=0.8,0.3,0.2 insideReplaceColor=0.3,0.2,0.9 rgbal=0"
+    "PIK Rec.709 soft colors|net.sf.openfx.PIK|general|float|mean=0.3696,0.4045,0.7555,0.76||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=0 alphaBias=0.2,0.8,0.3 screenReplaceColor=0.8,0.3,0.2 insideReplaceColor=0.3,0.2,0.9 rgbal=0"
+    "PIK AP0 gray soft colors|net.sf.openfx.PIK|general|float|mean=0.2879,0.2959,0.3038,0.5613||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=2 alphaBias=0.5,0.5,0.5 screenReplaceColor=0.7,0.7,0.7 insideReplaceColor=0.4,0.4,0.4 rgbal=0"
+    "PIK AP0 bluish soft colors|net.sf.openfx.PIK|general|float|mean=0.0318,0.2171,1.8393,0.5613||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=2 screenReplaceColor=0,0.1,1 insideReplaceColor=0,0.099,1 rgbal=0"
+    "PIK AP0 blue soft colors|net.sf.openfx.PIK|general|float|mean=0.0318,0.0397,3.5967,0.5613||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=2 screenReplaceColor=0,0,1 insideReplaceColor=0,0,1 rgbal=0"
     "PIK 1 Rec.2020 Bg lum/chroma|net.sf.openfx.PIK|general|float|mean=0.4303,0.392,0.2097,0.52||-m 1 -i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=solid:0.6,0.3,0.2,1 -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=1 ubl=1 ubc=1 alphaBias=0.2,0.8,0.3 screenReplaceColor=0.8,0.3,0.2 insideReplaceColor=0.3,0.2,0.9"
-    "PIK Rec.2020 Bg lum/chroma|net.sf.openfx.PIK|general|float|mean=0.4695,0.3811,0.1991,0.52||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=solid:0.6,0.3,0.2,1 -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=1 ubl=1 ubc=1 alphaBias=0.2,0.8,0.3 screenReplaceColor=0.8,0.3,0.2 insideReplaceColor=0.3,0.2,0.9 rgbal=0"
-    "PIK Rec.709 Bg lum/chroma|net.sf.openfx.PIK|general|float|mean=0.5012,0.3865,0.2059,0.52||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=solid:0.6,0.3,0.2,1 -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=0 ubl=1 ubc=1 alphaBias=0.2,0.8,0.3 screenReplaceColor=0.8,0.3,0.2 insideReplaceColor=0.3,0.2,0.9 rgbal=0"
+    "PIK Rec.2020 Bg lum/chroma|net.sf.openfx.PIK|general|float|mean=0.553,0.4659,0.7157,0.76||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=solid:0.6,0.3,0.2,1 -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=1 ubl=1 ubc=1 alphaBias=0.2,0.8,0.3 screenReplaceColor=0.8,0.3,0.2 insideReplaceColor=0.3,0.2,0.9 rgbal=0"
+    "PIK Rec.709 Bg lum/chroma|net.sf.openfx.PIK|general|float|mean=0.5788,0.4756,0.7288,0.76||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=solid:0.6,0.3,0.2,1 -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=0 ubl=1 ubc=1 alphaBias=0.2,0.8,0.3 screenReplaceColor=0.8,0.3,0.2 insideReplaceColor=0.3,0.2,0.9 rgbal=0"
     "PIK clean plate C disconnected|net.sf.openfx.PIK|general|float|notidentity+mean=0,0,0,0||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=1 show=2"
     "PIK 1 clean plate C disconnected|net.sf.openfx.PIK|general|float|notidentity+mean=0,0,0,0||-m 1 -i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=1 show=2"
     "PIK 1 AP1 clean plate|net.sf.openfx.PIK|general|float|mean=0.3182,0.7158,0.3182,1||-m 1 -i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.9,0.15 colorspace=3 alphaBias=0.2,0.8,0.3 show=2"
@@ -87,7 +120,7 @@ combined matte|general|float||show=6 $_pik_masks $_pik_clip
 status|general|float||show=7 $_pik_masks $_pik_clip
 intermediate|general|float||show=8 $_pik_masks
 unpremultiplied|general|float||show=10 $_pik_masks $_pik_clip
-composite|general|float|mean=0.298,0.219,0.174,1+tol=0.002|show=11 $_pik_masks
+composite|general|float|mean=0.296,0.216,0.17,1+tol=0.002|show=11 $_pik_masks
 composite Bg alpha|general|float|mean=0.371,0.223,0.134,0.582+tol=0.002|show=11 -i Bg=file:pikbg.pfm+pikfg.alpha.pfm
 composite Bg luminance|general|float|mean=0.372,0.223,0.134,1+tol=0.002|show=11 ubl=1
 composite Bg smaller than Fg|general|float|mean=0.206,0.113,0.0787,0.587+tol=0.002|show=11 -i Bg=file:pikbghalf.pfm
@@ -105,7 +138,7 @@ inside replace source|general|float||$_pik_masks insideReplace=1
 inside replace hard color|general|float||$_pik_masks insideReplace=2 insideReplaceColor=0.2,0.9,0.3
 inside replace soft color|general|float||$_pik_masks insideReplace=3 insideReplaceColor=0.2,0.9,0.3
 source alpha add to inside mask|general|float||sourceAlphaHandling=1
-no screen subtraction|general|float|mean=0.169,0.135,0.134,0.48+tol=0.002|ss=0 $_pik_masks $_pik_clip
+no screen subtraction|general|float|mean=0.163,0.129,0.128,0.453+tol=0.002|ss=0 $_pik_masks $_pik_clip
 no clamp|general|float||clampAlpha=0 rgbal=0
 no key|general|float||noKey=1 $_pik_masks
 Bg luminance and chroma|general|float||ubl=1 ubc=1
