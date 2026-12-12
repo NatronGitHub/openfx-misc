@@ -36,7 +36,7 @@
    Nuke doc tutorial:
    http://help.thefoundry.co.uk/nuke/content/getting_started/tutorial3/image_based_keying.html
 
-   Video tutorial by Steve Wright:
+   Video tutorial by Foundry (Basic Workflows: Image Based Keyer):
    https://www.youtube.com/watch?v=-GmMC0AYXJ4
 
    Advanced tutorial:
@@ -44,7 +44,7 @@
 
  */
 /*
-   http://tiraoka.blogspot.fr/2015/07/secret-of-ibk.html
+   https://tiraoka.blogspot.com/2015/07/secret-of-ibk.html
 
    secret of IBK
 
