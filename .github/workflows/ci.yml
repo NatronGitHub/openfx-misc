@@ -23,7 +23,8 @@ name: Continuous Integration tests
 # Pushes are built only on master, RB-* and tags (not the final release tags,
 # which release.yml builds); feature branches are built
 # through their pull request (not twice). Draft pull requests run no CI: their jobs
-# show as "skipped", which means not run, not passed. Marking a PR ready runs CI
+# show as "skipped", which means not run, not passed (but GitHub counts a skipped job as a
+# passed check; a draft can't be queued). Marking a PR ready runs CI
 # (ready_for_review); by convention, the author rebases it on master first and puts it
 # back to draft by hand if CI fails. A branch can still be tested on demand with
 # workflow_dispatch, but that also builds macOS and uploads the bundles, and is grouped
@@ -51,6 +52,16 @@ name: Continuous Integration tests
 # the assets of the natron_testing release (the MSVC ones come from nightly.yml). No extra build:
 # they are the bundles that the job has just tested. The Ubuntu job makes none.
 #
+# Merge queue (merge_group): a pull request added to master's merge queue is tested on top of master
+# and of the pull requests ahead of it in the queue, on a temporary branch gh-readonly-queue/master/...,
+# and merged when its checks pass, with no rebase. Every merge group runs the Linux and Windows jobs,
+# unless it changes only the files that the push trigger ignores (paths-ignore below): merge_group has
+# no path filter, so the changes job decides from the group's files (merge_group.base_sha to head_sha),
+# never from the labels (a group can hold several pull requests). The ci:skip label applies only to the
+# pull request's own run. macOS never runs on merge groups (informative, and the scarcest runners), and
+# no merge group saves a ccache cache or uploads artifacts. A job skipped by its if: reports success,
+# also as a required check, so a docs-only group (or pull request) passes without building.
+#
 # Pinned or rolling (the weekly rules of https://github.com/NatronGitHub/Natron/issues/2156): only a
 # fully pinned job (a pinned container or SDK, and pinned sources) may skip a build whose build key
 # is unchanged. No job here is: each installs a toolchain or packages at run time (or builds
@@ -70,9 +81,12 @@ on:
       - 'Natron-*-[aA][lL][pP][hH][aA]*'
       # the release of Natron's testing bundles (natron-testing.yml), not a version
       - '!natron_testing'
-    # Files that no job here reads (pull_request: the same list). A run is skipped only when every
-    # changed file is ignored. Not tests/released-versions.txt, .github/tools or release.yml
-    # (build_linux_rocky9 compares its container), which the jobs read.
+    # Files that no job here reads. A run is skipped only when every changed file is ignored. Pull
+    # requests and merge groups have no paths-ignore: a workflow that a path filter skips reports no
+    # check at all, and a required check that is never reported blocks the merge (and the merge queue)
+    # for good; their changes job finds the same files (IGNORED below, which must stay in sync with
+    # this list) and skips the build jobs, which then report success. Not tests/released-versions.txt,
+    # .github/tools or release.yml (build_linux_rocky9 compares its container), which the jobs read.
     paths-ignore:
       - Documentation/**
       - '**/*.md'
@@ -90,21 +104,9 @@ on:
       - .github/parameters/release-python-requirements.txt
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore:
-      - Documentation/**
-      - '**/*.md'
-      - LICENSE
-      - README-hosts.txt
-      - gpl-header-c.txt
-      - .gitignore
-      # the tests against the reference host and in Resolve, run locally only
-      - 'tests/nuke/**'
-      - 'tests/resolve/**'
-      # the other workflows and their parameters
-      - .github/workflows/nightly.yml
-      - .github/workflows/natron-testing.yml
-      - .github/parameters/osmesa-install.sha256
-      - .github/parameters/release-python-requirements.txt
+  # the merge queue (see the header)
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
 
 permissions:
@@ -116,10 +118,14 @@ permissions:
 # pin them by SHA too.
 # Checkouts use persist-credentials: false: no step needs to push.
 
-# One run per PR or branch; a new push cancels the previous run, except for tags.
+# One run per PR or branch; a new push cancels the previous run, except for tags. A draft's runs (all
+# their jobs skipped) have a group of their own (-draft), so that the run of a push to a draft can never
+# cancel the run that marking it ready started. A merge group is grouped by its own ref
+# (gh-readonly-queue/master/pr-N-<sha>, one per queue entry), so that the runs of different groups never
+# cancel each other, and is never cancelled by another run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event.pull_request.draft && '-draft' || '' }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') && github.event_name != 'merge_group' }}
 
 env:
   # CMake options shared by the release builds: C++17, passed explicitly (OFX_CXX_STANDARD:
@@ -159,24 +165,31 @@ defaults:
 
 jobs:
   changes:
-    # Only for pull requests labelled ci:skip (see the header): which jobs do their changes need? The
-    # diff is that of the merge commit that the other jobs build (refs/pull/N/merge) against its first
-    # parent, the base branch's head.
-    # - full: the CI tier's files (the Maintainer Guide's "CI and packages", as NatronGitHub/openfx's
-    #   build.yml) override the label, and every job runs: a CMakeLists.txt or .cmake file, a file under
-    #   .github, a submodule pointer (a bump of openfx or SupportExt) or .gitmodules (a submodule's URL or
-    #   branch, which every checkout follows), the packaging files that CMake installs into the bundles
-    #   (each bundle's Info.plist), and the CImg sources (the CImg.h
-    #   version, CImg/CImgVersion.mk, its patches, CImg/patches/, every *.patch applied to compiled
-    #   sources, such as CImg/Inpaint/inpaint.h.patch, and the headers that all the CImg plug-ins share,
-    #   CImg/CImgFilter.h and CImg/CImgOperator.h).
-    # - cxx: the Windows jobs, which have no local build, also run for any other C, C++ or
-    #   Objective-C++ source or header (the guide: MSVC's and MinGW's headers define macros such as near).
-    # Each is false only when the diff was made and matches nothing; on any doubt (no merge commit, a
-    # failed step) the jobs run. continue-on-error: a failure here leaves them empty, so the jobs run,
+    # For pull requests (not drafts) and merge groups: which jobs do their changes need? A pull
+    # request's diff is that of the merge commit that the other jobs build (refs/pull/N/merge) against
+    # its first parent, the base branch's head; a merge group's is merge_group.base_sha to head_sha (the
+    # base branch, to master with this group's pull requests on top).
+    # - ignored files only (IGNORED: the push trigger's paths-ignore, see there): every build job is
+    #   skipped, and reports success.
+    # - otherwise, on a merge group, and on a pull request not labelled ci:skip: every job runs.
+    # - a pull request labelled ci:skip (see the header):
+    #   - full: the CI tier's files (the Maintainer Guide's "CI and packages", as NatronGitHub/openfx's
+    #     build.yml) override the label, and every job runs: a CMakeLists.txt or .cmake file, a file under
+    #     .github, a submodule pointer (a bump of openfx or SupportExt) or .gitmodules (a submodule's URL or
+    #     branch, which every checkout follows), the packaging files that CMake installs into the bundles
+    #     (each bundle's Info.plist), and the CImg sources (the CImg.h
+    #     version, CImg/CImgVersion.mk, its patches, CImg/patches/, every *.patch applied to compiled
+    #     sources, such as CImg/Inpaint/inpaint.h.patch, and the headers that all the CImg plug-ins share,
+    #     CImg/CImgFilter.h and CImg/CImgOperator.h).
+    #   - cxx: the Windows jobs, which have no local build, also run for any other C, C++ or
+    #     Objective-C++ source or header (the guide: MSVC's and MinGW's headers define macros such as near).
+    # - README.md: when the Ubuntu job would be skipped, its README plug-in list check runs here, and a
+    #   failure runs the Ubuntu job (a required check), which reports it.
+    # Each is false only when the diff was made and allows it; on any doubt (no merge commit, a failed
+    # step or grep) the jobs run. continue-on-error: a failure here leaves them empty, so the jobs run,
     # and doesn't make the run red.
-    name: Changed files (ci:skip pull requests)
-    if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'ci:skip') }}
+    name: Changed files
+    if: ${{ github.event_name == 'merge_group' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
     continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -191,28 +204,66 @@ jobs:
           persist-credentials: false
       - name: List the changed files
         id: diff
+        env:
+          # (through env, not in the script: no expression in a run block)
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+          CI_SKIP: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci:skip') }}
+          # the push trigger's paths-ignore, as one extended regular expression on the whole path
+          IGNORED: '^(Documentation/.*|.*\.md|LICENSE|README-hosts\.txt|gpl-header-c\.txt|\.gitignore|tests/(nuke|resolve)/.*|\.github/workflows/(nightly|natron-testing)\.yml|\.github/parameters/(osmesa-install\.sha256|release-python-requirements\.txt))$'
         run: |
           files="$RUNNER_TEMP/changed-files"
           raw="$RUNNER_TEMP/changed-raw"
           full=true cxx=true
-          if git rev-parse -q --verify 'HEAD^2^{commit}' > /dev/null; then
-            git diff --name-only --no-renames -z 'HEAD^1' HEAD > "$files"
-            git diff --raw --no-renames 'HEAD^1' HEAD > "$raw"
-            { echo '### Files changed by this pull request'; echo '```'; tr '\0' '\n' < "$files"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          base='' head=''
+          # grep with its status checked (fail closed): 0 a match, 1 none, and on an error (2) every job
+          # runs (failed=true), whatever the tests below decided
+          failed=false
+          match() { local rc=0; grep "$@" || rc=$?; if [ "$rc" -gt 1 ]; then failed=true; fi; return "$rc"; }
+          if [ "$EVENT" = merge_group ]; then
+            # the group's base (the checkout has the group's head and its parent, not always the base)
+            if [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ] && git fetch -q --no-tags --depth=1 origin "$BASE_SHA"; then
+              base=$BASE_SHA head=$HEAD_SHA
+            fi
+          elif git rev-parse -q --verify 'HEAD^2^{commit}' > /dev/null; then
+            base='HEAD^1' head=HEAD
+          fi
+          if [ -n "$base" ] && [ -n "$IGNORED" ]; then
+            git diff --name-only --no-renames -z "$base" "$head" > "$files"
+            git diff --raw --no-renames "$base" "$head" > "$raw"
+            { echo "### Files changed by this $EVENT"; echo '```'; tr '\0' '\n' < "$files"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
             # files first (grep -q on a file, not a pipe, which pipefail would fail on SIGPIPE); a
             # gitlink (mode 160000) on either side is a submodule pointer change
-            if grep -qzE '((^|/)CMakeLists\.txt|\.cmake|\.patch|(^|/)Info\.plist)$|^\.gitmodules$|(^|/)\.github/|^CImg/(CImgVersion\.mk|patches/|CImgFilter\.h$|CImgOperator\.h$)' "$files" ||
-               grep -qE '^:(160000 [0-7]{6}|[0-7]{6} 160000) ' "$raw"; then
+            if ! match -qvzE "$IGNORED" "$files"; then
+              echo "only files that no job reads changed: every build job is skipped"
+              full=false cxx=false
+            elif [ "$CI_SKIP" != true ]; then
+              echo "every job runs"
+            elif match -qzE '((^|/)CMakeLists\.txt|\.cmake|\.patch|(^|/)Info\.plist)$|^\.gitmodules$|(^|/)\.github/|^CImg/(CImgVersion\.mk|patches/|CImgFilter\.h$|CImgOperator\.h$)' "$files" ||
+                 match -qE '^:(160000 [0-7]{6}|[0-7]{6} 160000) ' "$raw"; then
               echo "::warning::ci:skip ignored: CI-tier files changed (CMake, .github, the submodules, a bundle's Info.plist or the CImg sources): every job runs"
-            elif grep -qziE '\.(c|cc|cpp|cxx|h|hh|hpp|hxx|inl|inc|m|mm)$' "$files"; then
+            elif match -qziE '\.(c|cc|cpp|cxx|h|hh|hpp|hxx|inl|inc|m|mm)$' "$files"; then
               echo "ci:skip: C or C++ change: the Linux jobs are skipped, the Windows jobs run"
               full=false
             else
               echo "ci:skip: no C or C++ change: every build job is skipped"
               full=false cxx=false
             fi
+            if [ "$failed" = true ]; then
+              echo "::warning::grep failed on the list of changed files: every job runs"
+              full=true cxx=true
+            fi
+            # README.md is ignored, but its plug-in list is checked in the Ubuntu job (a required
+            # check): when that job would be skipped, check the list here, and on a failure run the
+            # job, which fails at its README step, so that a wrong list is never merged
+            if [ "$full" = false ] && match -qzx 'README\.md' "$files" &&
+               ! python3 .github/tools/plugin-table.py check-readme .; then
+              echo "::error::the plug-in list of README.md is wrong: the Ubuntu job runs to report it"
+              full=true
+            fi
           else
-            echo "::warning::HEAD is not a merge commit, so the pull request's changes are unknown: every job runs"
+            echo "::warning::the changes are unknown (no merge commit, the merge group's base could not be fetched, or IGNORED is empty): every job runs"
           fi
           echo "full=$full" >> "$GITHUB_OUTPUT"
           echo "cxx=$cxx" >> "$GITHUB_OUTPUT"
@@ -225,9 +276,10 @@ jobs:
     # and is also built weekly (nightly.yml).
     needs: [build_linux, build_windows]
     # only once both have passed (their results, not success(): success() would also need the changes
-    # job, which is skipped unless the pull request is labelled ci:skip); not for draft pull requests:
-    # no job runs on drafts, CI runs when the PR is marked ready
-    if: ${{ !cancelled() && needs.build_linux.result == 'success' && needs.build_windows.result == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    # job, which is skipped on pushes and drafts); not for draft pull requests: no job runs on drafts,
+    # CI runs when the PR is marked ready; never for merge groups (see the header: the pull request's
+    # own run has built macOS, and merging doesn't wait for it)
+    if: ${{ !cancelled() && needs.build_linux.result == 'success' && needs.build_windows.result == 'success' && github.event_name != 'merge_group' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     timeout-minutes: 30
     # GitHub-hosted arm64 (Apple silicon) runner. The plugins are built with
     # the system Xcode clang and SDK, and only need the system OpenGL
@@ -306,12 +358,12 @@ jobs:
   # Rolling: apt-get on the ubuntu-24.04 image
   build_linux:
     name: Build Ubuntu 24.04
-    # no CI on draft pull requests, nor on those labelled ci:skip that change no CI-tier file (the
-    # changes job: its full is false only then, and empty when it is skipped, on every other event and
-    # pull request, or when it fails). It needs changes, so its if starts with !cancelled(): without it,
+    # no CI on draft pull requests, nor on pull requests and merge groups whose changes don't need it
+    # (the changes job: its full is false only then, and empty when it is skipped, on pushes and
+    # manual runs, or when it fails). It needs changes, so its if starts with !cancelled(): without it,
     # the skipped changes job would skip this job on every other event too.
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && needs.changes.outputs.full != 'false')) }}
+    if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.changes.outputs.full != 'false' }}
     # a run takes 13 to 19 minutes (build about 9, render test 5 to 6, smoke tests 2 to 3, plus the
     # setup); 30, as the UCRT64 job, so that a slow runner setup doesn't cancel it mid-test
     timeout-minutes: 30
@@ -353,9 +405,9 @@ jobs:
           echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
           echo "compiler=$(c++ --version | head -1 | tr -c 'A-Za-z0-9._\n-' _)" >> "$GITHUB_OUTPUT"
       - name: Restore the ccache cache
-        # the cache of the latest push to master (a pull request can read the caches of its base
-        # branch); saved on pushes to master only, at the end of the job, so that pull requests don't
-        # evict it (as NatronGitHub/openfx's build.yml, since https://github.com/NatronGitHub/openfx/pull/552)
+        # the cache of the latest push to master (a pull request or a merge group can read the caches of
+        # the default branch); saved on pushes to master only, at the end of the job, so that pull
+        # requests and merge groups don't evict it (as NatronGitHub/openfx's build.yml, since https://github.com/NatronGitHub/openfx/pull/552)
         uses: actions/cache/restore@v5
         with:
           path: .ccache
@@ -470,12 +522,12 @@ jobs:
   # Rolling: dnf (rocky9-setup.sh) in the digest-pinned container
   build_linux_rocky9:
     name: Build Rocky Linux 9 (Natron testing bundles)
-    # no CI on draft pull requests, nor on those labelled ci:skip that change no CI-tier file (the
-    # changes job: its full is false only then, and empty when it is skipped, on every other event and
-    # pull request, or when it fails). It needs changes, so its if starts with !cancelled(): without it,
+    # no CI on draft pull requests, nor on pull requests and merge groups whose changes don't need it
+    # (the changes job: its full is false only then, and empty when it is skipped, on pushes and
+    # manual runs, or when it fails). It needs changes, so its if starts with !cancelled(): without it,
     # the skipped changes job would skip this job on every other event too.
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && needs.changes.outputs.full != 'false')) }}
+    if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.changes.outputs.full != 'false' }}
     timeout-minutes: 40
     runs-on: ubuntu-24.04
     # the container of release.yml's build_linux, by digest (the step "Same container as
@@ -525,9 +577,9 @@ jobs:
           echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
           echo "compiler=$(g++ --version | head -1 | tr -c 'A-Za-z0-9._\n-' _)" >> "$GITHUB_OUTPUT"
       - name: Restore the ccache cache
-        # the cache of the latest push to master (a pull request can read the caches of its base
-        # branch); saved on pushes to master only, at the end of the job, so that pull requests don't
-        # evict it (as NatronGitHub/openfx's build.yml, since https://github.com/NatronGitHub/openfx/pull/552)
+        # the cache of the latest push to master (a pull request or a merge group can read the caches of
+        # the default branch); saved on pushes to master only, at the end of the job, so that pull
+        # requests and merge groups don't evict it (as NatronGitHub/openfx's build.yml, since https://github.com/NatronGitHub/openfx/pull/552)
         uses: actions/cache/restore@v5
         with:
           path: .ccache
@@ -590,12 +642,12 @@ jobs:
   # Rolling: MSYS2 packages (pacman, through setup-msys2)
   build_windows:
     name: Build Windows (MSYS2 UCRT64)
-    # no CI on draft pull requests, nor on those labelled ci:skip that change no C or C++ code (the
-    # changes job: its cxx is false only then, and empty when it is skipped, on every other event and
-    # pull request, or when it fails). It needs changes, so its if starts with !cancelled(): without it,
-    # the skipped changes job would skip this job on every other event too.
+    # no CI on draft pull requests, nor on pull requests and merge groups whose changes don't need it
+    # (the changes job: its cxx is false only then, and empty when it is skipped, on pushes and manual
+    # runs, or when it fails). It needs changes, so its if starts with !cancelled(): without it, the
+    # skipped changes job would skip this job on every other event too.
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && needs.changes.outputs.cxx != 'false')) }}
+    if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.changes.outputs.cxx != 'false' }}
     # a run took 13 to 24 minutes before the smoke test (build 11 to 21), which adds 2 to 3 minutes
     timeout-minutes: 40
     runs-on: windows-2022
@@ -659,9 +711,9 @@ jobs:
           echo "CCACHE_DIR=$(cygpath -m "$GITHUB_WORKSPACE")/.ccache" >> "$GITHUB_ENV"
           echo "compiler=$(c++ --version | head -1 | tr -c 'A-Za-z0-9._\n-' _)" >> "$GITHUB_OUTPUT"
       - name: Restore the ccache cache
-        # the cache of the latest push to master (a pull request can read the caches of its base
-        # branch); saved on pushes to master only, at the end of the job, so that pull requests don't
-        # evict it (as NatronGitHub/openfx's build.yml, since https://github.com/NatronGitHub/openfx/pull/552)
+        # the cache of the latest push to master (a pull request or a merge group can read the caches of
+        # the default branch); saved on pushes to master only, at the end of the job, so that pull
+        # requests and merge groups don't evict it (as NatronGitHub/openfx's build.yml, since https://github.com/NatronGitHub/openfx/pull/552)
         uses: actions/cache/restore@v5
         with:
           path: .ccache
@@ -777,12 +829,12 @@ jobs:
   # Rolling: the runner's MSVC (windows-2025)
   build_windows_msvc_arm64x:
     name: Build Windows MSVC Arm64X
-    # no CI on draft pull requests, nor on those labelled ci:skip that change no C or C++ code (the
-    # changes job: its cxx is false only then, and empty when it is skipped, on every other event and
-    # pull request, or when it fails). It needs changes, so its if starts with !cancelled(): without it,
-    # the skipped changes job would skip this job on every other event too.
+    # no CI on draft pull requests, nor on pull requests and merge groups whose changes don't need it
+    # (the changes job: its cxx is false only then, and empty when it is skipped, on pushes and manual
+    # runs, or when it fails). It needs changes, so its if starts with !cancelled(): without it, the
+    # skipped changes job would skip this job on every other event too.
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && needs.changes.outputs.cxx != 'false')) }}
+    if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.changes.outputs.cxx != 'false' }}
     timeout-minutes: 45
     runs-on: windows-2025
     steps:
