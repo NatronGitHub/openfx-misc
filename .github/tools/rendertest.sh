@@ -3508,17 +3508,18 @@ unset _merge_a _merge_b _merge_m _op _in _d3 _d2 _dv
 # must render the same): the color models, the B3 spline and linear wavelets, the global and adaptive
 # thresholds, the gains and amounts, sharpening, the Noise and Sharpen outputs, alpha, RGB and Alpha
 # inputs, mask and mix, render scale 0.5, a tile, an image too small for the five levels, and the noise
-# analysis (Analyze Noise Levels, which locks the analysis, then the render). On dsnoise.pfm (a noisy
-# ramp with a square); most checks are only nonconst and notidentity (and tile, comps), a few float
-# cases also check their mean, so that the ordinary runs catch a gross regression. The byte and short
-# Noise and Sharpen outputs check their mean and range: offset by half the range, 0.5 is no difference,
-# also in the unprocessed alpha, and a wrapped negative difference would give values near 1
-# (issue #635). With a mask, the narrower ranges show the weight of the Mask, its Invert, Fringe and
-# Mix: Mask Invert and Mix 0.7 scale the difference down (the unweighted Noise output reaches
-# 0.36..0.59), and with Fringe the right edge of the ramp mask (x >= 120, where 4 m (1 - m) <= 0.21)
-# keeps it within 0.47..0.53 (without Fringe, 0.447..0.537). Color Model and B3 Spline come before the
-# noise levels ($_ds_lock): changing them resets the noise levels to 0 (the analysis no longer applies),
-# which would make the render an identity.
+# analysis (Analyze Noise Levels, which locks the analysis, then the render; with the AnalysisMask,
+# the noise levels of its non-zero pixels whatever the Mask's Invert, and those of its zero pixels
+# with Invert AnalysisMask: issue #638). On dsnoise.pfm (a noisy ramp with a square); most checks are
+# only nonconst and notidentity (and tile, comps), a few float cases also check their mean, so that
+# the ordinary runs catch a gross regression. The byte and short Noise and Sharpen outputs check their
+# mean and range: offset by half the range, 0.5 is no difference, also in the unprocessed alpha, and a
+# wrapped negative difference would give values near 1 (issue #635). With a mask, the narrower ranges
+# show the weight of the Mask, its Invert, Fringe and Mix: Mask Invert and Mix 0.7 scale the difference
+# down (the unweighted Noise output reaches 0.36..0.59), and with Fringe the right edge of the ramp mask
+# (x >= 120, where 4 m (1 - m) <= 0.21) keeps it within 0.47..0.53 (without Fringe, 0.447..0.537).
+# Color Model and B3 Spline come before the noise levels ($_ds_lock): changing them resets the noise
+# levels to 0 (the analysis no longer applies), which would make the render an identity.
 # _stage_inputs "CLIP=SPEC..." ARGS: the -i of each CLIP=SPEC whose clip ARGS do not give (hostDemo
 # refuses a clip given twice), then ARGS
 _stage_inputs() {
@@ -3565,6 +3566,9 @@ small image|float|nonconst+notidentity|colorModel=3 $_ds_lock -i Source=file:mer
 analysis|float|nonconst|$_ds_rect -s analyzeNoiseLevels
 analysis linear wavelet Lab|float|nonconst|$_ds_rect useB3Spline=0 colorModel=1 -s analyzeNoiseLevels
 analysis mask alpha|float|nonconst|$_ds_rect NatronOfxParamProcessA=1 -i AnalysisMask=file:dsnoise.pfm+dsmask.alpha.pfm -s analyzeNoiseLevels
+analysis mask|float|nonconst+value:ylrNoiseLevelHigh=0.0183787+value:ylrNoiseLevelMedium=0.0204826|$_ds_rect -i AnalysisMask=file:dsnoise.pfm+dsmask.alpha.pfm -s analyzeNoiseLevels
+analysis mask, Mask Invert|float|nonconst+value:ylrNoiseLevelHigh=0.0183787+value:ylrNoiseLevelMedium=0.0204826|$_ds_rect -i AnalysisMask=file:dsnoise.pfm+dsmask.alpha.pfm maskInvert=1 -s analyzeNoiseLevels
+analysis mask inverted|float|nonconst+value:ylrNoiseLevelHigh=0.0309121+value:ylrNoiseLevelMedium=0.0305711|$_ds_rect -i AnalysisMask=file:dsnoise.pfm+dsmask.alpha.pfm analysisMaskInvert=1 -s analyzeNoiseLevels
 analysis source|float|nonconst|$_ds_rect -i AnalysisSource=file:dsnoise.pfm+dsmask.alpha.pfm -s analyzeNoiseLevels
 EOF
 # PIK, one case per stage, for .github/tools/crc-compare.sh, as DenoiseSharpen above: the output modes,

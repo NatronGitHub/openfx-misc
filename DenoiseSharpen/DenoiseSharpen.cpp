@@ -125,7 +125,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "\n" \
     "The simplest way to use this plugin is to leave the noise analysis area to the whole image, and click \"Analyze Noise Levels\". Once the analysis is done, \"Lock Noise Analysis\" is checked in order to avoid modifying the essential parameters by mistake.\n" \
     "\n" \
-    "If the image has many textured areas, it may be preferable to select an analysis area with flat colors, free from any details, shadows or highlights, to avoid considering texture as noise. The AnalysisMask input can be used to mask the analysis, if the rectangular area is not appropriate. Any non-zero pixels in the mask are taken into account. A good option for the AnalysisMask would be to take the inverse of the output of an edge detector and clamp it correctly so that all pixels near the edges have a value of zero.\n" \
+    "If the image has many textured areas, it may be preferable to select an analysis area with flat colors, free from any details, shadows or highlights, to avoid considering texture as noise. The AnalysisMask input can be used to mask the analysis, if the rectangular area is not appropriate. Any non-zero pixels in the mask are taken into account (the zero pixels if Invert AnalysisMask is checked; the Invert checkbox of the Mask input only applies to the render). A good option for the AnalysisMask would be to take the inverse of the output of an edge detector and clamp it correctly so that all pixels near the edges have a value of zero.\n" \
     "\n" \
     "The analysis warns if the analysis area is likely to give wrong noise levels: a color channel has many clipped values, or the area contains details or texture rather than flat areas (only the processed channels are checked), or the AnalysisMask leaves too few pixels. The warning is shown in the \"Analysis Warning\" parameter (hidden when there is no warning), until the next analysis or a change of the color model or of B3 Spline Interpolation. The coarse wavelet levels see the image up to about 15 pixels (linear wavelet) or 30 pixels (B3 spline wavelet) outside the AnalysisMask, so masking out an edge may not clear a warning about very low frequencies: the mask should also leave out a margin of that width around the edges.\n" \
     "\n" \
@@ -176,7 +176,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kClipAnalysisSource "AnalysisSource"
 #define kClipAnalysisSourceHint "An optional noise source. If connected, this is used instead of the Source input for the noise analysis. This is used to analyse noise from some footage by apply it on another footage, in case the footage to be denoised does not have enough flat areas."
 #define kClipAnalysisMask "AnalysisMask"
-#define kClipAnalysisMaskHint "An optional mask for the analysis area. This mask is intersected with the Analysis Rectangle. Non-zero pixels are taken into account in the noise analysis phase."
+#define kClipAnalysisMaskHint "An optional mask for the analysis area. This mask is intersected with the Analysis Rectangle. Non-zero pixels are taken into account in the noise analysis phase (zero pixels if Invert AnalysisMask is checked)."
+
+#define kParamAnalysisMaskInvert "analysisMaskInvert"
+#define kParamAnalysisMaskInvertLabel "Invert AnalysisMask"
+#define kParamAnalysisMaskInvertHint "When checked, the noise analysis takes into account the pixels where the AnalysisMask is zero, instead of the non-zero ones. The Invert checkbox of the Mask input only applies to the render, not to the analysis."
 
 #ifdef OFX_EXTENSIONS_NATRON
 #define kParamProcessR kNatronOfxParamProcessR
@@ -910,6 +914,7 @@ public:
         , _mix(NULL)
         , _maskApply(NULL)
         , _maskInvert(NULL)
+        , _analysisMaskInvert(NULL)
         , _maskFringe(NULL)
         , _premultChanged(NULL)
         , _b3(NULL)
@@ -944,6 +949,8 @@ public:
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
         _maskFringe = ( paramExists(kParamMaskFringe) ? fetchBooleanParam(kParamMaskFringe) : NULL );
         assert(_mix && _maskInvert);
+        _analysisMaskInvert = fetchBooleanParam(kParamAnalysisMaskInvert);
+        assert(_analysisMaskInvert);
 
         _processR = fetchBooleanParam(kParamProcessR);
         _processG = fetchBooleanParam(kParamProcessG);
@@ -1157,6 +1164,7 @@ private:
             }
         }
         _analyze->setEnabled( !locked );
+        _analysisMaskInvert->setEnabled( !locked );
     }
 
 private:
@@ -1258,6 +1266,7 @@ private:
     DoubleParam* _mix;
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
+    BooleanParam* _analysisMaskInvert; // only for the analysis (issue #638)
     BooleanParam* _maskFringe; // NULL if there is none (kParamMaskFringe is opt-in)
     BooleanParam* _premultChanged; // set to true the first time the user connects src
     BooleanParam* _b3;
@@ -3560,7 +3569,8 @@ DenoiseSharpenPlugin::analyzeNoiseLevelsForBitDepth(const InstanceChangedArgs &a
         throwSuiteStatusException(kOfxStatFailed);
     }
 
-    bool maskInvert = doMasking ? _maskInvert->getValueAtTime(time) : false;
+    // the AnalysisMask has its own Invert: the Mask's Invert only applies to the render (issue #638)
+    bool maskInvert = doMasking ? _analysisMaskInvert->getValueAtTime(time) : false;
     bool premult = _premult ? _premult->getValueAtTime(time) : false;
     int premultChannel = (premult && _premultChannel) ? _premultChannel->getValueAtTime(time) : 3;
     const bool premultInvert = premult && (_premultInvert && _premultInvert->getValueAtTime(time));
@@ -4095,6 +4105,21 @@ DenoiseSharpenPluginFactory::describeInContext(ImageEffectDescriptor &desc,
             }
         }
 
+        {
+            // the AnalysisMask's own Invert (issue #638)
+            BooleanParamDescriptor* param = desc.defineBooleanParam(kParamAnalysisMaskInvert);
+            param->setLabel(kParamAnalysisMaskInvertLabel);
+            param->setHint(kParamAnalysisMaskInvertHint);
+            param->setDefault(false);
+            param->setAnimates(false);
+            param->setEvaluateOnChange(false); // only used by the analysis
+            if (group) {
+                param->setParent(*group);
+            }
+            if (page) {
+                page->addChild(*param);
+            }
+        }
         {
             PushButtonParamDescriptor* param = desc.definePushButtonParam(kParamAnalyzeNoiseLevels);
             param->setLabel(kParamAnalyzeNoiseLevelsLabel);
