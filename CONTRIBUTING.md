@@ -127,10 +127,14 @@ fork them: report a missing feature to
    resources (`<dir>/*.png`, `.svg`, `.py`, `.gizmo`, `.nps`) and its bundles.
    The configure fails if a directory registers a plug-in but has no line in
    the table.
-3. Add it to the plug-in list of `README.md`.
-4. Update the plug-in counts that the tests check: `BUNDLES` in
-   `.github/tools/smoketest.sh`, and `plugins:` of the "separate bundles" job
-   in `.github/workflows/nightly.yml`.
+3. Add it to the plug-in list of `README.md`, in its section, in alphabetical
+   order (CI checks both, before the build, with
+   `.github/tools/plugin-table.py check-readme .`; the weekly run checks the
+   list too, since a pull request that changes only `README.md` runs no CI).
+
+The plug-in counts that the tests check (the bundles of `smoketest.sh`, the
+"separate bundles" job of `nightly.yml`) are counted in the sources by
+`.github/tools/plugin-table.py counts`: there is nothing to update.
 
 ## Plug-in structure
 
@@ -245,7 +249,16 @@ only the jobs that its changes need.
   selected renders; `RENDERTEST_ONLY=<regex>` runs some of them, and `-j N` (or
   `RENDERTEST_JOBS=N`) runs N test cases at a time, with the same output and exit
   status as one at a time. Add a case for each fix, and a `-m <major>` case for
-  an obsolete major version.
+  an obsolete major version, to the file of its plug-in,
+  `.github/tools/rendertest.d/<Plugin>.sh`, a new file for a plug-in that has
+  none: a pull request edits only the files of its plug-ins. `<Plugin>` is the
+  last part of the plug-in's identifier, without a final `Plugin`, with a
+  `CImg` prefix moved to the end, and with a capital first letter
+  (`net.sf.openfx.MergePlugin`: `Merge.sh`, `net.sf.cimg.CImgBlur`:
+  `BlurCImg.sh`). A file unsets the variables it sets, and relies only on what
+  `rendertest.sh` defines (`shadertoy_bundle`, `RENDERTEST_MERGE_ALL`, and
+  the functions `_stage_inputs` and `_tile_renders`, the tiles of the
+  transform plug-ins).
   `RENDERTEST_KEEP=<dir>` (an empty or new directory) keeps each render's
   `--report` JSON (with its output CRC32s) and status under `<dir>`, and
   `RENDERTEST_KEEP_IMAGES=1` its output images too.
@@ -254,7 +267,12 @@ only the jobs that its changes need.
   it to check that a refactoring or a build change keeps every output
   bit-identical; its header describes the results and exit statuses.
 - `tests/nuke`: compares plug-ins with a reference host, pixel by pixel, and
-  checks their parameter order; local only, see `tests/nuke/README.md`.
+  checks their parameter order; local only, see `tests/nuke/README.md`. The
+  cases of a plug-in are in its own module, `tests/nuke/cases/<Plugin>.py`
+  (with its known differences and the titles of their issues; its name is
+  given in `tests/nuke/README.md`), and the shared images and helpers in
+  `tests/nuke/cases/common.py`: a pull request edits only the modules of its
+  plug-ins.
 - The tests that run the plug-ins in Natron (NatronRenderer, its Python API or
   Natron projects) are in Natron-Tests, under `plugins/openfx-misc/`
   (https://github.com/NatronGitHub/Natron-Tests/tree/master/plugins/openfx-misc),

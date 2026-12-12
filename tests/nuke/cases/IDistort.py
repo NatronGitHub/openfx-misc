@@ -1,0 +1,186 @@
+"""The compatibility cases of IDistort (net.sf.openfx.IDistort)."""
+
+from cases.common import DOCUMENTED, case, ofx_id, twin
+
+CASES = []
+
+
+def _idistort_inputs(uv, ofx_uv=None):
+    """Returns the IDistort inputs of a case, with RGBA compared.
+
+    The reference node reads UV from its only image input (its second input
+    is the mask), so the UV image is our Source too.
+
+    Args:
+      uv: the image input of the reference node, and our Source and UV
+        (unless ofx_uv).
+      ofx_uv: another UV image for ours.
+
+    Returns:
+      The "nuke_inputs", "clips" and "channels" entries of the case.
+    """
+    return {"nuke_inputs": [uv],
+            "clips": {"Source": uv, "UV": ofx_uv or uv},
+            "channels": "rgba"}
+
+
+CASES += [
+    # IDistort and STMap: 2e-3, as the reference rounds the sample positions and the kernel arguments to
+    # 1/64 steps, which ours keep exact; one 1/64 step where the Cubic filter is steepest (midway between two
+    # pixels: 1.5 times the ramp's 1/16 per pixel) is 3/2048 = 1.46e-3 (no bit-exact parity: maintainer, 2026-12-10).
+    # Where a blur or a minification stretches the kernel, the rounding of each tap's argument adds up, and the
+    # reference also rounds the kernel's scale 1/w to m/64 for widths up to 64/3 (a relative width error of up
+    # to w/128, which ours keeps exact): 3e-3 to 8e-3 on the UV ramp (measured: 2.15e-3 to 7.1e-3), and 2e-2 on
+    # a checker (measured: 1.81e-2, about 1.5% of its contrast)
+    case("IDistort uv = rgb",
+         ("IDistort", {"uv": "rgb"}),
+         (ofx_id("IDistort"), {}),
+         **_idistort_inputs("uvwarp"), tolerance=2e-3),
+    case("IDistort uv = rgb, uv scale 2, impulse",
+         ("IDistort", {"uv": "rgb", "uv_scale": 2, "filter": "impulse"}),
+         (ofx_id("IDistort"), {"uvScale": [2, 2], "filter": "Impulse"}),
+         **_idistort_inputs("uvwarp"), tolerance=1e-3),
+    # values outside the sliders: a large UV offset (most samples far outside the source)
+    case("IDistort uv offset -10",
+         ("IDistort", {"uv": "rgb", "uv_offset": -10}),
+         (ofx_id("IDistort"), {"uvOffset": [-10, -10]}),
+         **_idistort_inputs("uvwarp"), tolerance=2e-3),
+    case("IDistort uv offset 11",
+         ("IDistort", {"uv": "rgb", "uv_offset": 11}),
+         (ofx_id("IDistort"), {"uvOffset": [11, 11]}),
+         **_idistort_inputs("uvwarp"), tolerance=2e-3),
+    # extreme minification (a footprint of 69 to 128 pixels, wider than the kernel's cap of 16): the reference
+    # renders steps every second row there, ours is smooth (known, below)
+    case("IDistort uv scale -1000",
+         ("IDistort", {"uv": "rgb", "uv_scale": -1000}),
+         (ofx_id("IDistort"), {"uvScale": [-1000, -1000]}),
+         **_idistort_inputs("uvwarp"), tolerance=2e-3),
+    case("IDistort uv scale 1100",
+         ("IDistort", {"uv": "rgb", "uv_scale": 1100}),
+         (ofx_id("IDistort"), {"uvScale": [1100, 1100]}),
+         **_idistort_inputs("uvwarp"), tolerance=2e-3),
+    case("IDistort, alpha 0.5",
+         ("IDistort", {"uv": "rgb"}),
+         (ofx_id("IDistort"), {}),
+         **_idistort_inputs("uvwarp_a"), tolerance=2e-3),
+    case("IDistort uv = rgb, uv scale 2, box (minifies)",
+         ("IDistort", {"uv": "rgb", "uv_scale": 2, "filter": "box"}),
+         (ofx_id("IDistort"), {"uvScale": [2, 2], "filter": "Box"}),
+         **_idistort_inputs("uvwarp"), tolerance=2e-3),
+    case("IDistort uv = rgb, box",
+         ("IDistort", {"uv": "rgb", "filter": "box"}),
+         (ofx_id("IDistort"), {"filter": "Box"}),
+         **_idistort_inputs("uvwarp"), tolerance=2e-3),
+    # UV premultiplied by alpha 0.5 (Premultiplied): the offsets are doubled
+    case("IDistort, alpha 0.5, premultiplied",
+         ("IDistort", {"uv": "rgb", "premultiplied": True}),
+         (ofx_id("IDistort"), {"unpremultUV": 1}),
+         **_idistort_inputs("uvwarp_a"), tolerance=2e-3),
+    # UV (and, for STMap, a blur) premultiplied by an alpha that is 0 on the
+    # 8 left columns, then fractional, with Premultiplied off and on (on: a
+    # documented difference, the tests/nuke reference renders show no effect
+    # from its premultiplied knob, #470). STMap: the columns where alpha is
+    # not 0 (the alpha-0 case above has the others). IDistort, with the
+    # checkbox off: a documented difference too (the reference's forward
+    # differences, KNOWN below).
+    case("IDistort uv = rgb, alpha ramp from 0",
+         ("IDistort", {"uv": "rgb"}), (ofx_id("IDistort"), {}),
+         **_idistort_inputs("uvwarp_pa"), tolerance=2e-3),
+    case("IDistort uv = rgb, premultiplied, alpha ramp from 0",
+         ("IDistort", {"uv": "rgb", "premultiplied": True}),
+         (ofx_id("IDistort"), {"unpremultUV": 1}),
+         **_idistort_inputs("uvwarp_pa"), tolerance=2e-3),
+    # Premultiplied on a UV pass whose alpha is 0 on the right and top (an
+    # object over a transparent background), against the reference with the
+    # same UV map not premultiplied: where alpha is not 0 they match. On the
+    # last column and row before alpha 0, a neighbour with a zero alpha has no
+    # UV (version 3); taking its UV of 0 gave a footprint as wide as the UV
+    # value (a blurred edge).
+    case("IDistort premultiplied, alpha 0 on the right and top",
+         ("IDistort", {"uv": "rgb"}),
+         (ofx_id("IDistort"), {"unpremultUV": 1}),
+         **_idistort_inputs("uvwarp", ofx_uv="uvwarp_prt"),
+         region=(0, 0, 24, 24), tolerance=2e-3),
+    # Blur channel: B of uvwarp goes from 1.47 (left) to -0.47 (right)
+    case("IDistort uv = rgb, blur = blue",
+         ("IDistort", {"uv": "rgb", "blur": "rgba.blue"}),
+         (ofx_id("IDistort"), {"channelBlur": 2}),
+         **_idistort_inputs("uvwarp"), tolerance=3e-3),
+    case("IDistort uv = rgb, blur = blue, blur scale 4",
+         ("IDistort", {"uv": "rgb", "blur": "rgba.blue", "blur_scale": 4}),
+         (ofx_id("IDistort"), {"channelBlur": 2, "blurScale": 4}),
+         **_idistort_inputs("uvwarp"), tolerance=8e-3),
+    # the whole frame: the blurred rows (B > 0 below y = 24) and the
+    # unblurred rows above (the ordinary filter at the exact position)
+    case("IDistort uv = rgb, blur = blue, blur scale 4, transposed, full frame",
+         ("IDistort", {"uv": "rgb", "blur": "rgba.blue", "blur_scale": 4}),
+         (ofx_id("IDistort"), {"channelBlur": 2, "blurScale": 4}),
+         **_idistort_inputs("uvwarp_t"), tolerance=8e-3),
+    # a radius-2 filter (Keys), whose kernels are wider: the whole frame,
+    # with the blurred columns (x < 24) (#467)
+    case("IDistort uv = rgb, blur = blue, blur scale 4, keys, full frame",
+         ("IDistort", {"uv": "rgb", "blur": "rgba.blue", "blur_scale": 4,
+                       "filter": "Keys"}),
+         (ofx_id("IDistort"), {"channelBlur": 2, "blurScale": 4,
+                               "filter": "Keys"}),
+         **_idistort_inputs("uvwarp"), tolerance=8e-3),
+]
+
+# Known differences (see common.py and README.md): issue -> [(case name, twin)].
+KNOWN = {
+    581: [
+        # IDistort with a UV Scale of -1000 or 1100: where the footprint is
+        # far wider than the kernel's cap (16 pixels), the reference's values
+        # step every second row (0.06 at most); no model found (neither a
+        # sample centre clamped to the source nor a narrower cap)
+        ("IDistort uv scale -1000", twin(89, 0.069)),
+        ("IDistort uv scale 1100", twin(69, 0.064))],
+    DOCUMENTED: [
+        # The reference documents its premultiplied knob, for IDistort and
+        # STMap, as "Check this if the UV and blur channels have been
+        # premultiplied by the alpha channel, such as when output by a
+        # renderer.":
+        # https://learn.foundry.com/nuke/content/reference_guide/transform_nodes/idistort.html
+        # https://learn.foundry.com/nuke/content/reference_guide/transform_nodes/stmap.html
+        # That sentence describes the input. Our Premultiplied divides the UV
+        # and blur values by the UV alpha, while the tests/nuke reference
+        # renders show no effect from its knob (#352, #470). The reference does
+        # not follow its documentation (a reference defect). All 1024 and all
+        # 768 compared pixels differ in the two STMap cases with no twin, by
+        # 1.67 and 1.71 (more than half the range of the values); in the
+        # others, 1018, 256 and 743 of the 1024 do (IDistort, alpha 0.5:
+        # its twin allows 1023, every pixel but one, up to 0.13).
+        ("IDistort, alpha 0.5, premultiplied", twin(1023, 0.13)),
+        ("IDistort uv = rgb, premultiplied, alpha ramp from 0",
+         twin(751, 0.33)),
+        ("IDistort uv = rgb, uv scale 2, box (minifies)", twin(959, 0.018)),
+        ("IDistort uv = rgb, box", twin(999, 0.017)),
+        # The reference's UV derivatives (the footprint of IDistort and
+        # STMap) are forward differences, u(x + 1) - u(x), on every pixel,
+        # so its footprint is half a pixel off; on the last column (row)
+        # the derivative along x (y) is 0, so the footprint there is one
+        # pixel even where the map minifies (#352, where IDistort and STMap
+        # 3 first copied it); on the first row, du/dY is 0 too (dV/dY, dU/dX
+        # and dV/dX keep their values there). Version 3 uses central
+        # differences, one-sided on the first and last columns and rows. This
+        # is a defect of the reference: the footprint is shifted, and the
+        # last column and row alias. Measured, the largest difference:
+        # "IDistort uv = rgb, alpha ramp from 0" 0.015 (x = 7, y = 31, the last row, red: the
+        # reference 0.0236, ours 0.0087); "STMap uv = rgb, blur = blue,
+        # alpha ramp from 0" 0.0175 (8, 0: -0.793, -0.775); "STMap uv =
+        # rgb, V flipped, blur = blue (1), blur scale 3, checker" 0.131
+        # (31, 31, the last column and row: 1.095, 0.964). Pixels beyond the
+        # tolerance: 15 of 1024 (x = 7 and 8, y >= 22), 150 of 768 and 47
+        # of 1024 (all on the last column and row), which their twins allow.
+        # Evidence: these cases passed (at 2e-3, 4e-3 and 2e-2) with forward differences.
+        ("IDistort uv = rgb, alpha ramp from 0", twin(17, 0.017))],
+}
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {"channelU": "uv", "channelV": "uv",
+                           "unpremultUV": "premultiplied"}
+
+# The titles of its issues (xfail reasons).
+ISSUES = {
+    581: 'IDistort 3: UV Scale far outside the slider',
+}

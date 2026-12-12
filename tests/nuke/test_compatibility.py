@@ -1,4 +1,4 @@
-"""One compatibility test per case of cases.py.
+"""One compatibility test per case of cases (tests/nuke/cases/).
 
 A case that matches is a plain test. A known difference is an expected
 failure (strict, so that a test that starts to match fails and the case

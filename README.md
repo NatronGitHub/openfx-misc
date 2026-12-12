@@ -248,11 +248,11 @@ grouping).
 ### Draw
 
 * DiscBladesOFX: Generate a lens aperture shape (disc, or polygon with curved blades), to be used e.g. as the Filter input of ConvolveCImg.
-* Rand: Generate a random field of noise.
 * NoiseCImg: Generate different kinds of noise.
 * PlasmaCImg: Generate plasma noise.
 * RadialOFX: Radial ramp.
 * RampOFX: Draw a ramp between 2 edges.
+* Rand: Generate a random field of noise.
 * RectangleOFX: Draw a rectangle.
 * RotoOFX: Create masks and shapes. Requires a host with mask editing
   capabilities (such as Natron).
@@ -265,12 +265,12 @@ grouping).
 * FrameBlendOFX: Blend frames.
 * FrameHoldOFX: Hold a frame, or subsample the input frames.
 * FrameRangeOFX: Change the frame range of a clip. Useful with AppendClip
+* NoTimeBlurOFX: Round fractional frames to integer values.
 * RetimeOFX: Change the timing of the input clip.
 * SlitScan: Per-pixel retiming.
-* TimeOffsetOFX: Move the input clip forward or backward in time.
 * TimeBlurOFX: Average frames over a fractional shutter period.
-* NoTimeBlurOFX: Round fractional frames to integer values.
 * TimeBufferRead/TimeBufferWrite: Read from an buffer written during a previous render.
+* TimeOffsetOFX: Move the input clip forward or backward in time.
 
 ### Channel
 
@@ -302,15 +302,15 @@ grouping).
 * Quantize: Reduce the number of color levels with posterization or dithering.
 * SaturationOFX: Modify the color saturation of an image.
 * Threshold: Threshold the selected channels to bring them within the 0-1 range.
-* Transform/RGBToHSV and HSVToRGB: Convert to/from HSV color representation.
-* Transform/RGBToHSL and HSLToRGB: Convert to/from HSL color representation. 
-* Transform/RGBToHSI and HSIToRGB: Convert to/from HSI color representation. 
-* Transform/RGBToYCbCr601, YCbCrToRGB601, RGBToYCbCr709 and YCbCrToRGB709: Convert to/from YCbCr color representation. 
-* Transform/RGBToYPbPr601, YPbPrToRGB601, RGBToYPbPr709 and YPbPrToRGB709: Convert to/from YPbPr color representation. 
-* Transform/RGBToYUV601, YUVToRGB601, RGBToYUV709 and YUVToRGB709: Convert to/from YUV color representation. 
-* Transform/RGBToYIQ, YIQToRGB, RGBToYDbDr and YDbDrToRGB: Convert to/from YIQ (NTSC) and YDbDr (SECAM) color representations.
 * Transform/RGB709ToLab and LabToRGB709: Convert to/from Lab color representation.
 * Transform/RGB709ToXYZ and XYZToRGB709: Convert to/from XYZ color representation.
+* Transform/RGBToHSI and HSIToRGB: Convert to/from HSI color representation. 
+* Transform/RGBToHSL and HSLToRGB: Convert to/from HSL color representation. 
+* Transform/RGBToHSV and HSVToRGB: Convert to/from HSV color representation.
+* Transform/RGBToYCbCr601, YCbCrToRGB601, RGBToYCbCr709 and YCbCrToRGB709: Convert to/from YCbCr color representation. 
+* Transform/RGBToYIQ, YIQToRGB, RGBToYDbDr and YDbDrToRGB: Convert to/from YIQ (NTSC) and YDbDr (SECAM) color representations.
+* Transform/RGBToYPbPr601, YPbPrToRGB601, RGBToYPbPr709 and YPbPrToRGB709: Convert to/from YPbPr color representation. 
+* Transform/RGBToYUV601, YUVToRGB601, RGBToYUV709 and YUVToRGB709: Convert to/from YUV color representation. 
 * VectorToColor: Convert x and y vector components to a color representation.
 * WhiteBalanceOFX: Correct the white balance by a chromatic adaptation (Bradford, CAT02...) from a source white (color temperature and tint, or a picked neutral color) to a target white, in linear RGB.
 
@@ -322,8 +322,8 @@ grouping).
 * DenoiseSharpen: Denoise and/or sharpen images using wavelet-based algorithms.
 * DilateCImg/ErodeCImg: Dilate/erode input stream by a rectangular structuring element of specified size and Neumann (a.k.a. nearest) boundary conditions.
 * DirBlur (Transform)OFX: Directional blur, the mean of transformed copies of the image.
-* DirBlur2OFX: Directional, zoom or radial blur: the mean of point samples of the image along a line, towards a centre or around it.
 * DirBlur2BareOFX (the inner step of DirBlur2OFX, not meant for direct use; the hosts that support the obsolete flag hide it; see DirBlur2OFX): the blur of DirBlur2OFX with Quality dividing Length and Center at full resolution.
+* DirBlur2OFX: Directional, zoom or radial blur: the mean of point samples of the image along a line, towards a centre or around it.
 * Distance: Compute the distance from each pixel to the closest zero-valued pixel.
 * EdgeDetectCImg: Perform edge detection by computing the image gradient magnitude.
 * EdgeExtend: Fill a matte (i.e. a non-opaque color image with an alpha channel) by extending the edges of the matte.
@@ -334,6 +334,7 @@ grouping).
 * GodRays: Average an image over a range of transforms, or create crepuscular rays.
 * InpaintCImg: Inpaint the areas indicated by the Mask input using patch-based inpainting.
 * Matrix3x3 and Matrix5x5: Apply a filter given by a 3x3 or 5x5 matrix.
+* MedianCImg: Apply a [median filter](https://en.wikipedia.org/wiki/Median_filter) to input images.
 * Shadertoy: Apply a [Shadertoy](http://www.shadertoy.com) fragment shaders (multipass shaders are not supported).
 * SharpenCImg: Sharpen the input stream by enhancing its Laplacian.
 * SharpenInvDiffCImg: Sharpen selected images by inverse diffusion.
@@ -342,7 +343,6 @@ grouping).
 * SmoothBilateralCImg: Blur input stream by bilateral filtering.
 * SmoothBilateralGuidedCImg: Apply joint/cross bilateral filtering on image A, guided by the intensity differences of image B.
 * SmoothGuidedCImg: Blur image, with the [Guided Image filter](http://research.microsoft.com/en-us/um/people/kahe/publications/pami12guidedfilter.pdf).
-* SmoothMedianCImg: Apply a [median filter](https://en.wikipedia.org/wiki/Median_filter) to input images.
 * SmoothPatchBasedCImg: Denoise selected images by non-local patch averaging.
 * SmoothRollingGuidanceCImg: Filter out details under a given scale using the [Rolling Guidance filter](http://www.cse.cuhk.edu.hk/~leojia/projects/rollguidance/).
 * SoftenCImg: Soften the input stream by reducing its Laplacian.
@@ -404,11 +404,11 @@ These plugins are compatible with the Sony Vegas and Nuke [multiview extensions]
 
 * ImageStatisticsOFX: Compute statistics over an image or a rectangular area, over a frame or a frame range, and the auto crop box: the bounding box of the pixels that are not black (by default), not zero, not transparent, or above a luminance threshold.
 * NoOpOFX: Copies the input to the output. Useful for inspecting the properties of input and output clips, and (Host Info button) what the host supports.
-* TestRenderOFX: Test some rendering features of the OFX host: tiles, multiresolution and render scale (Test bundle, debug builds only).
-* TestIdentityLeftHalfOFX: Test the renderWindow passed to isIdentity. The right half must always be inverted, even after zooming on the left half and panning right (Test bundle).
 * TestGarbageOutsideRenderWindowOFX: A buggy plugin that writes magenta outside its renderWindow. Magenta in the result is a host bug (Test bundle, debug builds only).
-* TestInfiniteRoIOFX: Asks for an infinite region of interest. The host must not hang, run out of memory or crash (Test bundle).
+* TestIdentityLeftHalfOFX: Test the renderWindow passed to isIdentity. The right half must always be inverted, even after zooming on the left half and panning right (Test bundle).
 * TestInfiniteRoDOFX: Returns an infinite region of definition. The checkerboard around the input must be clipped by the host, typically to the project extent (Test bundle).
+* TestInfiniteRoIOFX: Asks for an infinite region of interest. The host must not hang, run out of memory or crash (Test bundle).
+* TestRenderOFX: Test some rendering features of the OFX host: tiles, multiresolution and render scale (Test bundle, debug builds only).
 
 Notes & Caveats
 ---------------

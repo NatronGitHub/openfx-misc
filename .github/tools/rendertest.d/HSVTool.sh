@@ -1,0 +1,44 @@
+# shellcheck shell=bash
+# The renders of HSVTool, sourced by rendertest.sh (see the format of its test
+# list there).
+tests+=(
+    # HSVTool (issue #322): the default Output Alpha (Hue, full range) sets alpha to 1, even with Mix
+    # 0; Clamp Black (on by default in HSVTool 1, issue #272) clamps float images; a gain other than 1 adjusts (saturation
+    # 2/3 -> 0.5 here); outside the mask, a non-Source Output Alpha is 0. With Output Alpha = Source,
+    # the alpha is the source alpha (it was 0), also with Premultiply.
+    "HSVTool default alpha|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none -i HMask=none -i SMask=none -i BMask=none"
+    "HSVTool mix 0 alpha|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none -i HMask=none -i SMask=none -i BMask=none mix=0"
+    "HSVTool clamp black|net.sf.openfx.HSVToolPlugin|filter|float|notidentity+mean=0,0.5,0.75,1||-i Source=solid:-0.25,0.5,0.75,1 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=0 clampBlack=1"
+    "HSVTool 1 default clamp black|net.sf.openfx.HSVToolPlugin|filter|float|notidentity+mean=0,0.5,0.75,1||-m 1 -i Source=solid:-0.25,0.5,0.75,1 -i Mask=none outputAlpha=0"
+    "HSVTool default negatives|net.sf.openfx.HSVToolPlugin|filter|float|identity+mean=-0.25,0.5,0.75,1||-i Source=solid:-0.25,0.5,0.75,1 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=0"
+    "HSVTool gain|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.375,0.5625,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=0 clampBlack=0 saturationAdjustmentGain=0"
+    "HSVTool out of mask|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.25,0.5,0.75,0||-i Source=solid:0.25,0.5,0.75,1 -i Mask=file:autocrop.pfm -i HMask=none -i SMask=none -i BMask=none hueRotation=120 --frames 0 --window 100,100,200,200"
+
+    # no adjustment, Output Alpha = Source: an identity (Clamp Black does not change byte images)
+    "HSVTool no clamp|net.sf.openfx.HSVToolPlugin|filter|*|identity+mean=0.25,0.5,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=0 clampBlack=0"
+    "HSVTool clamp byte|net.sf.openfx.HSVToolPlugin|filter|byte|identity+mean=0.25,0.5,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=0"
+    "HSVTool source mix 0|net.sf.openfx.HSVToolPlugin|filter|*|identity+mean=0.25,0.5,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=0 hueRotation=120 mix=0"
+    "HSVTool source out of mask|net.sf.openfx.HSVToolPlugin|filter|*|identity+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=file:autocrop.pfm -i HMask=none -i SMask=none -i BMask=none outputAlpha=0 hueRotation=120 --frames 0 --window 100,100,200,200"
+    "HSVTool clamp white premult|net.sf.openfx.HSVToolPlugin|filter|byte|notidentity+mean=0.25,0.25,0.25,0.25||-i Source=solid:0.5,0.25,0.25,0.25 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=0 clampBlack=0 clampWhite=1 premult=1"
+    "HSVTool source alpha|net.sf.openfx.HSVToolPlugin|filter|*|mean=0.75,0.25,0.5,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=0 clampBlack=0 hueRotation=120"
+    "HSVTool premult|net.sf.openfx.HSVToolPlugin|filter|*|mean=0.375,0.125,0.25,0.5||-i Source=solid:0.125,0.25,0.375,0.5 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=0 clampBlack=0 premult=1 hueRotation=120"
+    "HSVTool set saturation|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.6,0.675,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=0 clampBlack=0 setSaturation=1 saturationAdjustment=0.2"
+    "HSVTool set brightness|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.16667,0.33333,0.5,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=0 clampBlack=0 setBrightness=1 brightnessAdjustment=0.5"
+    "HSVTool set saturation, rolloff, output hue|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.6,0.675,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=1 clampBlack=0 setSaturation=1 saturationAdjustment=0.2 saturationRange=0,0.5 saturationRangeRolloff=0.5"
+    "HSVTool 1 set saturation, rolloff, output hue|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.48333,0.61667,0.75,1||-m 1 -i Source=solid:0.25,0.5,0.75,1 -i Mask=none outputAlpha=1 clampBlack=0 setSaturation=1 saturationAdjustment=0.2 saturationRange=0,0.5 saturationRangeRolloff=0.5"
+    "HSVTool set saturation, rolloff, output source|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.6,0.675,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=0 clampBlack=0 setSaturation=1 saturationAdjustment=0.2 saturationRange=0,0.5 saturationRangeRolloff=0.5"
+    "HSVTool set brightness negative, rolloff|net.sf.openfx.HSVToolPlugin|filter|float|notidentity+mean=0.041667,0.083333,0.125,0.5||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=3 clampBlack=0 setBrightness=1 brightnessAdjustment=-0.5 brightnessRange=0.9,1.1 brightnessRangeRolloff=0.3"
+    "HSVTool set brightness negative|net.sf.openfx.HSVToolPlugin|filter|float|notidentity+mean=0,0,0,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=0 clampBlack=0 setBrightness=1 brightnessAdjustment=-0.5"
+    "HSVTool brightness negative|net.sf.openfx.HSVToolPlugin|filter|float|notidentity+mean=0,0,0,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=0 clampBlack=0 brightnessAdjustment=-1"
+    "HSVTool 1 set brightness negative|net.sf.openfx.HSVToolPlugin|filter|float|notidentity+mean=0,0,0,1||-m 1 -i Source=solid:0.25,0.5,0.75,1 -i Mask=none outputAlpha=0 clampBlack=0 setBrightness=1 brightnessAdjustment=-0.5"
+    "HSVTool 1 brightness negative|net.sf.openfx.HSVToolPlugin|filter|float|notidentity+mean=-0.08333,-0.16667,-0.25,1||-m 1 -i Source=solid:0.25,0.5,0.75,1 -i Mask=none outputAlpha=0 clampBlack=0 brightnessAdjustment=-1"
+    "HSVTool 1 negative colour, hue rotation|net.sf.openfx.HSVToolPlugin|filter|float|notidentity+mean=-0.1,-0.1,-0.1,1||-m 1 -i Source=solid:-0.1,-0.2,-0.3,1 -i Mask=none outputAlpha=0 clampBlack=0 saturationRange=-3,1 brightnessRange=-1,1 hueRotation=30"
+    "HSVTool hue mask|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.375,0.25,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none -i HMask=solid:1,1,1,0.5#alpha -i SMask=none -i BMask=none hueRotation=90"
+    "HSVTool hue mask inverted|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.5625,0.25,0.75,0.75||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none -i HMask=solid:1,1,1,0.25#alpha -i SMask=none -i BMask=none hueRotation=90 hueMaskInvert=1"
+    "HSVTool output alpha inverted|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.25,0.3125,0.75,0.75||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none -i HMask=solid:1,1,1,0.25#alpha -i SMask=none -i BMask=none hueRotation=90 outputAlphaInvert=1"
+    "HSVTool output alpha rounding|net.sf.openfx.HSVToolPlugin|filter|byte|mean=0.25098,0.50196,0.74902,0.49804+tol=0.002||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none -i HMask=solid:1,1,1,0.5#alpha -i SMask=none -i BMask=none hueMaskInvert=1"
+    "HSVTool saturation mask, output hue|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.75,0.25,0.75,1||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none -i HMask=none -i SMask=solid:1,1,1,0.5#alpha -i BMask=none hueRotation=90"
+    "HSVTool brightness mask, output brightness|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.20833,0.41667,0.625,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none -i HMask=none -i SMask=none -i BMask=solid:1,1,1,0.5#alpha outputAlpha=3 setBrightness=1 brightnessAdjustment=0.5"
+    "HSVTool hue mask and mask|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.3125,0.375,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=solid:1,1,1,0.5#alpha -i HMask=solid:1,1,1,0.5#alpha -i SMask=none -i BMask=none outputAlpha=0 hueRotation=90"
+    "HSVTool hue mask outside|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.25,0.5,0.75,0||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none -i HMask=file:autocrop.pfm -i SMask=none -i BMask=none hueRotation=120 --frames 0 --window 100,100,200,200"
+)

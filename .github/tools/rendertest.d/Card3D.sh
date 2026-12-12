@@ -1,0 +1,21 @@
+# shellcheck shell=bash
+# The renders of Card3D, sourced by rendertest.sh (see the format of its test
+# list there).
+tests+=(
+    # a constant image stays constant (the weights sum to 1), also through CornerPin, Card3D and Reformat
+    "Card3D Lanczos4 solid|net.sf.openfx.Card3D|filter|float|multipar=true+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 filter=Lanczos4 cardRotate=0,0,10 --frames 0 --window 300,250,400,300"
+    "Card3D default prefilter scale 0.4 checker|net.sf.openfx.Card3D|filter|float|range=0.499,0.501+value:downscaleFiltering=1||-i Source=checker:1 cardUniformScale=0.4 --frames 0 --window 300,250,340,290"
+    "Card3D 1 default no prefilter|net.sf.openfx.Card3D|filter|float|value:downscaleFiltering=0||-m 1 -i Source=checker:1 --frames 0 --window 300,250,340,290"
+
+    # tiled renders are the same as the full render with the prefilter (the RoI covers the widened
+    # kernel): anisotropic scale and rotation with the PAR of the PAL input, a perspective CornerPin,
+    # DirBlur (always the blurred path), motion blur, Lanczos6 near the image edge, render scale 0.5
+    # (the RoI divides by it), Reformat and Card3D (projective: the RoI takes the 16x cap)
+    "Card3D prefilter tile|net.sf.openfx.Card3D|filter|float|nonconst+tile||-i Source=checker:3 cardUniformScale=0.4 cardRotate=0,25,10 downscaleFiltering=Exact --frames 0 --window 300,220,420,330"
+    "Card3D feline tile|net.sf.openfx.Card3D|filter|float|nonconst+tile||-i Source=checker:3 cardUniformScale=0.4 cardRotate=0,25,10 downscaleFiltering=Feline --frames 0 --window 300,220,420,330"
+    "Card3D rows tile|net.sf.openfx.Card3D|filter|float|nonconst+tile||-i Source=checker:3 cardUniformScale=0.4 cardRotate=0,25,10 downscaleFiltering=Rows --frames 0 --window 300,220,420,330"
+    "Card3D rotate 90 PAR tie impulse column 8|net.sf.openfx.Card3D|filter|float|tol=1e-6+mean=0.765625,0.765625,0.765625,1||-i Source=file:vramp32.pfm format=Size size=34.13333333333333,32 cardRotate=0,0,90 filter=Impulse --frames 0 --window 8,4,9,28"
+    "Card3D rotate 90 PAR tie impulse column 23|net.sf.openfx.Card3D|filter|float|tol=1e-6+mean=0.265625,0.265625,0.265625,1||-i Source=file:vramp32.pfm format=Size size=34.13333333333333,32 cardRotate=0,0,90 filter=Impulse --frames 0 --window 23,4,24,28"
+    "Card3D rotate 180 scale 0.25 impulse checker|net.sf.openfx.Card3D|filter|float|range=0,0+bounds=269,215,451,361||-i Source=checker:1 cardRotate=0,0,180 cardUniformScale=0.25 filter=Impulse --frames 0"
+    "Card3D rotate 90 impulse checker|net.sf.openfx.Card3D|filter|float|bounds=89,0,631,576+tol=1e-6+mean=0.4981550,0.4981550,0.4981550,0.4981550||-i Source=checker:1 cardRotate=0,0,90 filter=Impulse --frames 0"
+)

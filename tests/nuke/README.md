@@ -5,12 +5,20 @@ These tests render small synthetic images through openfx-misc plug-ins
 Nuke, and compare the pixels. They are local tests: CI does not run them,
 and they are separate from openfx-misc's own tests (`.github/tools`).
 
-- `cases.py`: the input images and the cases (one test each).
+- `cases/`: the cases (one test each), one module per plug-in,
+  `cases/<Plugin>.py` (`<Plugin>` as in the test ids, e.g. `Merge.py`,
+  `BlurCImg.py`), with its `CASES`, its known differences (`KNOWN`) and the
+  images that only it uses; the shared images, helpers and constants are in
+  `cases/common.py` (its docstring gives the format of the images and the
+  cases), and `cases/__init__.py` gathers the modules (`import cases`:
+  `cases.CASES`, `cases.ISSUES`, `cases.IMAGES`...).
 - `harness.py`: the Nuke and hostDemo runners, PFM files and comparison.
 - `test_compatibility.py`, `conftest.py`, `pytest.ini`: the pytest suite.
 - `test_param_order.py`: for each plug-in with cases, its parameters must
   be in the same relative order as the knobs of the Nuke node (maintainer
-  rule, 2026-11-24); name differences are mapped in the test.
+  rule, 2026-11-24); name differences are mapped in the module of the
+  plug-in (`PARAM_NAMES`, and `PARAM_EXCLUDED`, `PARAM_KNOWN`), those of
+  all plug-ins in the test (`COMMON_NAMES`).
 
 A case that matches is a plain test. A known difference is a strict
 expected failure whose reason is the GitHub issue that records it (label
@@ -24,7 +32,7 @@ difference removes its `known=` and its twin in the same PR and runs
 Each known difference also has a passing twin, the case `<name>, bound`,
 so that an accepted difference that grows or spreads still fails. The
 twin is the same case with its `twin` keys (`known=..., twin=...` in
-`case()`, or `(name, twin)` in `KNOWN`):
+`case()`, or `(name, twin)` in the `KNOWN` of the plug-in's module):
 - `twin(outliers, outlier_tolerance)`: up to `outliers` pixels may be past
   the tolerance, each within `outlier_tolerance`; a NaN or an infinite
   difference never passes. `outliers` is the count of pixels past the
@@ -56,6 +64,24 @@ Every known difference has a twin, whatever its cause (a reference
 defect, a difference by design, an open issue), except those where every
 pixel differs by more than a tight bound (`None`). A change that moves a
 difference updates its twin.
+
+## Adding cases
+
+Add the cases of a plug-in to its module, `cases/<Plugin>.py`, and its
+known differences to the `KNOWN` of that module, with the titles of their
+issues in its `ISSUES` (an issue of several plug-ins has its title in
+`cases/common.py`). `<Plugin>` is the name of the plug-in in the test ids:
+the last part of its identifier, without a final `Plugin`, with a `CImg`
+prefix moved to the end, and with a capital first letter
+(`net.sf.openfx.MergePlugin`: `Merge.py`, `net.sf.cimg.CImgBlur`:
+`BlurCImg.py`). For a plug-in that has none, create the module
+(`CASES = []`, then the cases): the modules are found by their names. A
+module holds only the cases of its plug-in, except a loop over several
+plug-ins, whose other plug-ins it lists in `OTHER_PLUGINS`; `cases/__init__.py`
+checks it. An image or a helper that only that plug-in uses goes in its
+module (images: `IMAGES["name"] = ...`); one that several plug-ins use goes
+in `cases/common.py`. The tests of a plug-in run in the order of its
+`CASES`, the plug-ins in the order of their module names.
 
 ## Requirements
 

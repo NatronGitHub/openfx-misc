@@ -1,0 +1,26 @@
+# shellcheck shell=bash
+# The renders of CornerPinMasked, sourced by rendertest.sh (see the format of its test
+# list there).
+tests+=(
+    # Downscale Filtering is Exact (1) by default in the current versions of Transform, TransformMasked,
+    # CornerPin, CornerPinMasked, Card3D and Reformat, and Supersampling (0) in DirBlur and in the obsolete
+    # Transform, TransformMasked, CornerPin, CornerPinMasked and Card3D 1 and Reformat 2 and 1, which render
+    # as Natron 2.5.0 did (#270, #493); Transform 1 at Scale 0.4 aliases as "Transform no prefilter scale 0.4
+    # checker"
+    "CornerPinMasked default prefilter|net.sf.openfx.CornerPinMaskedPlugin|general|float|value:downscaleFiltering=1||-i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
+    "CornerPinMasked 1 default no prefilter|net.sf.openfx.CornerPinMaskedPlugin|general|float|value:downscaleFiltering=0||-m 1 -i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
+
+    # (with Black Outside, the RoD of the image scaled down grows by the filter's reach, where its edges fade:
+    # https://github.com/NatronGitHub/openfx-supportext/pull/387; it was 179,143,541,433)
+    "CornerPinMasked extend edges|net.sf.openfx.CornerPinMaskedPlugin|general|float|bounds=0,0,720,576+tol=1e-6+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none to1=200,150 to2=560,150 to3=560,430 to4=200,430 black_outside=0 extendEdges=1 --frames 0"
+
+    # SupportExt#185: with Mix < 1 and no mask, the RoD of TransformMasked and CornerPinMasked was the
+    # transformed one, without the source, which the output blends with, and the RoI did not fetch
+    # the source under the output. Translated by 200 (187.5 pixels at the PAR 768/720), the output is
+    # now the whole project: 0.5 (half the source) on the left 187.5 pixels, 1 elsewhere, a mean of
+    # 0.870 (it was 0.824 and 0.857: no left part, and only half the source on part of the right)
+    "CornerPinMasked mix 0.5|net.sf.openfx.CornerPinMaskedPlugin|general|*|mean=0.870,0.870,0.870,0.870+tol=0.005||-i Source=solid:1,1,1,1 -i Mask=none to1=200,0 to2=920,0 to3=920,576 to4=200,576 mix=0.5"
+)
+# The tile renders of CornerPinMasked (see _tile_renders in rendertest.sh).
+_tile_renders "CornerPin perspective" CornerPinMaskedPlugin "from3=720,288 from4=0,288 to1=0,0 to2=720,0 to3=460,300 to4=260,300" \
+    "right_edge=645,150,705,210 top_left_corner=0,330,60,380" masked

@@ -1,0 +1,81 @@
+"""The compatibility cases of Card3D (net.sf.openfx.Card3D)."""
+
+from cases.common import (DOCUMENTED, INNER, MINIFY, ROWS, case, cx, ofx_id,
+    twin)
+
+CASES = []
+
+CASES += [
+    case("Card3D scale 0.5",
+         ("Card3D", {"scaling": [.5, .5, 1]}),
+         (ofx_id("Card3D"), {"format": "Size", "size": [cx(32), 32],
+                             "cardScaling": [.5, .5, 1]}),
+         **MINIFY),
+]
+
+CASES += [
+    # Mirror Around Format (#301) is not compared: hostDemo gives a file input (the element) the format of its
+    # box, so that the format and the RoD are the same.
+    case("Card3D defaults", ("Card3D", {}),
+         (ofx_id("Card3D"), {"format": "Size", "size": [cx(32), 32]}),
+         input="checker", channels="rgba", tolerance=1e-3),
+    # quarter turns (#473): Card3D's rotations are exact at multiples of 90
+    # degrees (the 90-degree pixel-edge tie: #492)
+    case("Card3D rotate z 90 impulse (exact quarter turn)",
+         ("Card3D", {"rotate": [0, 0, 90], "filter": "impulse"}),
+         (ofx_id("Card3D"), {"format": "Size", "size": [cx(32), 32],
+                             "cardRotate": [0, 0, 90], "filter": "Impulse"}),
+         input="ramp", channels="rgba", tolerance=0.),
+    case("Card3D rotate z 180 impulse (exact quarter turn)",
+         ("Card3D", {"rotate": [0, 0, 180], "filter": "impulse"}),
+         (ofx_id("Card3D"), {"format": "Size", "size": [cx(32), 32],
+                             "cardRotate": [0, 0, 180], "filter": "Impulse"}),
+         input="ramp", channels="rgba", tolerance=0.),
+    case("Card3D rotate z 30",
+         ("Card3D", {"rotate": [0, 0, 30]}),
+         (ofx_id("Card3D"), dict(ROWS, format="Size", size=[cx(32), 32],
+                                 cardRotate=[0, 0, 30])),
+         input="ramp", region=INNER, channels="rgba", tolerance=1e-3),
+    case("Card3D rotate y 20, z 30",
+         ("Card3D", {"rotate": [0, 20, 30]}),
+         (ofx_id("Card3D"), dict(ROWS, format="Size", size=[cx(32), 32],
+                                 cardRotate=[0, 20, 30])),
+         input="ramp", region=INNER, channels="rgba", tolerance=1e-3),
+    case("Card3D skew x 20, rotate z 30",
+         ("Card3D", {"skew": [20, 0, 0], "rotate": [0, 0, 30]}),
+         (ofx_id("Card3D"), dict(ROWS, format="Size", size=[cx(32), 32],
+                                 cardSkew=[20, 0, 0], cardRotate=[0, 0, 30])),
+         input="ramp", region=INNER, channels="rgba", tolerance=1e-3),
+    # the card's depth (#436): Translate Z -2 and -1.6 scale the card by 0.5
+    # and 0.625 (on the 1/64 grid of the Transform minification cases)
+    case("Card3D translate z -2 (depth)",
+         ("Card3D", {"translate": [0, 0, -2]}),
+         (ofx_id("Card3D"), {"format": "Size", "size": [cx(32), 32],
+                             "cardTranslate": [0, 0, -2]}),
+         **MINIFY),
+    case("Card3D translate z -1.6 (depth)",
+         ("Card3D", {"translate": [0, 0, -1.6]}),
+         (ofx_id("Card3D"), {"format": "Size", "size": [cx(32), 32],
+                             "cardTranslate": [0, 0, -1.6]}),
+         **MINIFY),
+]
+
+# Known differences (see common.py and README.md): issue -> [(case name, twin)].
+KNOWN = {
+    DOCUMENTED: [
+        ("Card3D rotate y 20, z 30", twin(11, 0.0036)),
+        # A Card3D skew with a rotation about z (affine), by 0.0027 with
+        # Rows (0.0087 with Exact), probably comes from the matrix Card3D
+        # builds, as for CornerPin.
+        ("Card3D skew x 20, rotate z 30", twin(8, 0.0038))],
+}
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = dict(
+    {"axisXformOrder": "xform_order", "axisRotOrder": "rot_order",
+     "axisTranslate": "translate", "axisRotate": "rotate",
+     "axisScaling": "scaling", "axisUniformScale": "uniform_scale",
+     "axisSkew": "skew", "axisPivot": "pivot_translate",
+     "axisUseMatrix": "useMatrix"},
+    **{"axisMatrix%d%d" % (_i, _j): "matrix"
+       for _i in range(1, 5) for _j in range(1, 5)})

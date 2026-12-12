@@ -4,7 +4,7 @@ Maintainer rule (2026-11-24): the order of a plug-in's parameters stays as
 close as possible to the knob order of the node with the same name in
 Nuke. (No host should address parameters by index: the OFX API has none.)
 
-For each plug-in that has compatibility cases (cases.py), the test lists
+For each plug-in that has compatibility cases (cases/), the test lists
 the Nuke node's knobs in panel order (without the Node tab, the hidden
 knobs and the labels and separators) and the plug-in's params in
 definition order (hostDemo --describe lists them in that order; pages,
@@ -27,29 +27,22 @@ import pytest
 import cases
 import harness
 
-# The plug-ins that are not compared, with the reason.
-EXCLUDED = {
-    "net.sf.openfx.NoOpPlugin": "Nuke's NoOp has no knobs",
-    "net.sf.openfx.joinViewsPlugin":
-        "no params in common (Nuke's viewassoc names the view of each input)",
-    "net.sf.openfx.oneViewPlugin": "one param in common (view)",
-    "net.sf.openfx.ShufflePlugin":
-        "one param in common with Shuffle2 (its mappings are our output "
-        "channels; in1, out1 and the others have no param)",
-    "net.sf.openfx.RGBToHSV": "Nuke's Colorspace is a different node",
-    "net.sf.openfx.RGBToHSL": "Nuke's Colorspace is a different node",
-    "net.sf.openfx.HSVToRGB": "Nuke's Colorspace is a different node",
-    "net.sf.openfx.HSLToRGB": "Nuke's Colorspace is a different node",
-    "net.sf.openfx.RGBToYCbCr709": "Nuke's Colorspace is a different node",
-    "net.sf.openfx.YCbCrToRGB709": "Nuke's Colorspace is a different node",
-    "net.sf.openfx.RGBToYPbPr709": "Nuke's Colorspace is a different node",
-    "net.sf.openfx.YPbPrToRGB709": "Nuke's Colorspace is a different node",
-    "net.sf.openfx.RGB709ToXYZ": "Nuke's Colorspace is a different node",
-    "net.sf.openfx.RGB709ToLab": "Nuke's Colorspace is a different node",
-    "net.sf.openfx.switchPlugin": "one param in common (which)",
-    "net.sf.openfx.AdjustRoDPlugin": "one param in common (numpixels)",
-    "net.sf.openfx.Position": "one param in common (translate)",
-}
+
+# The plug-ins that are not compared, with the reason; our param name -> Nuke
+# knob name, by plug-in (before COMMON_NAMES); the known differences:
+# plug-in -> (the GitHub issue that records it, the params common with the
+# Nuke node, as Nuke knob names, in our order). The test is an expected
+# failure only while the common params keep exactly this order, so a new
+# misorder fails; a fixed order passes (a strict XPASS). Each is in the
+# module of its plug-in (cases/<Plugin>.py: PARAM_EXCLUDED, PARAM_NAMES,
+# PARAM_KNOWN).
+EXCLUDED = cases.table("PARAM_EXCLUDED")
+NAMES = cases.table("PARAM_NAMES")
+KNOWN = cases.table("PARAM_KNOWN")
+
+# The short titles of the issues (xfail reasons).
+ISSUES = cases.ISSUES
+
 
 # Our param name -> Nuke knob name, for all plug-ins, where they differ by
 # more than case, "_" and ".".
@@ -68,150 +61,6 @@ COMMON_NAMES = {
     # The (Un)premult checkbox is Nuke's "unpremult by" channel.
     "premult": "unpremult",
     "NatronParamFormatChoice": "format",
-}
-
-# A rectangle given by bottomLeft and size is Nuke's area (or box).
-_AREA = {"bottomLeft": "area", "size": "area"}
-# The output channels of a shape generator are Nuke's "output".
-_OUTPUT = {"NatronOfxParamProcess" + _c: "output" for _c in "RGBA"}
-
-# DirBlur2 and DirBlur2Bare (DirBlurWrapper and DirBlur have the same knobs)
-_DIRBLUR2_NAMES = dict(
-    {"type": "BlurType", "center": "BlurCenter", "length": "BlurLength",
-     "angle": "BlurAngle"},
-    **{"NatronOfxParamProcess" + _c: "BlurLayer" for _c in "RGBA"})
-
-# Our param name -> Nuke knob name, by plug-in (before COMMON_NAMES).
-NAMES = {
-    "net.sf.openfx.GradePlugin": {
-        "offset": "add", "clampBlack": "black_clamp",
-        "clampWhite": "white_clamp"},
-    "net.sf.openfx.ColorCorrectPlugin": {
-        # The Master group's params; the other groups' are named
-        # e.g. ShadowsGain, Nuke's shadows.gain.
-        "MasterSaturation": "saturation", "MasterContrast": "contrast",
-        "MasterGamma": "gamma", "MasterGain": "gain",
-        "MasterOffset": "offset",
-        "range": "lookup"},  # the tonal ranges (Nuke: a curve)
-    "net.sf.openfx.ColorMatrixPlugin": {
-        "output" + _c: "matrix" for _c in ("Red", "Green", "Blue", "Alpha")},
-    "net.sf.openfx.SaturationPlugin": {"luminanceMath": "mode"},
-    "net.sf.openfx.HSVToolPlugin": {
-        "hueRange": "huesrcs", "hueRangeRolloff": "huerolloffrange",
-        "saturationRange": "satsrcs", "saturationAdjustment": "saturation",
-        "saturationRangeRolloff": "satrolloffrange",
-        "brightnessRange": "brtsrcs", "brightnessAdjustment": "brightness",
-        "brightnessRangeRolloff": "brtrolloffrange",
-        # The reference's HMask, SMask and BMask channel knobs are our
-        # HMask, SMask and BMask inputs.
-        "hueMaskInvert": "invert_hue_mask",
-        "saturationMaskInvert": "invert_sat_mask",
-        "brightnessMaskInvert": "invert_bright_mask",
-        "outputAlpha": "output", "outputAlphaInvert": "invert_alpha_mask"},
-    "net.sf.openfx.Premult": {"premultChannel": "alpha"},
-    "net.sf.openfx.Unpremult": {"premultChannel": "alpha"},
-    "net.sf.openfx.MergePlugin": {
-        _side + "Channels" + _c: _knob
-        for _side, _knob in (("A", "Achannels"), ("B", "Bchannels"),
-                             ("Output", "output"))
-        for _c in ("", "R", "G", "B", "A")},
-    "net.sf.openfx.KeyMix": {"maskInvert": "invertMask"},
-    "net.sf.openfx.AddMix": {
-        _side + "Channels" + _c: _knob
-        for _side, _knob in (("A", "A"), ("B", "B"), ("Output", "output"))
-        for _c in "RGBA"},
-    "net.sf.openfx.CopyRectanglePlugin": _AREA,
-    "net.sf.openfx.CopyPlugin": {
-        "layerCopy": "channels", "metadataFrom": "metainput",
-        "rangeFrom": "rangeinput"},
-    "net.sf.openfx.KeyerPlugin": dict(
-        {"mode": "operation"},
-        # The four points of the key are Nuke's range.
-        **{_p: "range" for _p in ("softnessLower", "toleranceLower",
-                                  "center", "toleranceUpper",
-                                  "softnessUpper")}),
-    "net.sf.openfx.PIK": {
-        "screenType": "st", "color": "colour", "ubl": "ublu",
-        "ubc": "ubcr"},
-    "net.sf.openfx.ConstantPlugin": {"frameRange": "first"},
-    "net.sf.openfx.ColorWheel": _AREA,
-    "net.sf.openfx.Ramp": dict(_OUTPUT, point0="p0", point1="p1",
-                               color1="color"),
-    "net.sf.openfx.Radial": dict(_OUTPUT, color1="color", **_AREA),
-    "net.sf.openfx.Rectangle": dict(_OUTPUT, color1="color", **_AREA),
-    "net.sf.openfx.RotoPlugin": _OUTPUT,
-    "net.sf.openfx.TransformPlugin": {"invert": "invert_matrix"},
-    "net.sf.openfx.TransformMaskedPlugin": {"invert": "invert_matrix"},
-    "net.sf.openfx.CornerPinPlugin": dict(
-        {"setToInputRod": "set_to_input"},
-        **{"transform_row%d" % _i: "transform_matrix" for _i in (1, 2, 3)}),
-    "net.sf.openfx.CropPlugin": {
-        "bottomLeft": "box", "size": "box", "blackOutside": "crop"},
-    "net.sf.openfx.Reformat": {
-        "reformatType": "type", "boxSize": "box_width",
-        "boxPar": "box_pixel_aspect", "reformatScale": "scale",
-        "reformatCentered": "center", "preserveBB": "pbb"},
-    "net.sf.openfx.Card3D": dict(
-        {"axisXformOrder": "xform_order", "axisRotOrder": "rot_order",
-         "axisTranslate": "translate", "axisRotate": "rotate",
-         "axisScaling": "scaling", "axisUniformScale": "uniform_scale",
-         "axisSkew": "skew", "axisPivot": "pivot_translate",
-         "axisUseMatrix": "useMatrix"},
-        **{"axisMatrix%d%d" % (_i, _j): "matrix"
-           for _i in range(1, 5) for _j in range(1, 5)}),
-    "net.sf.openfx.IDistort": {"channelU": "uv", "channelV": "uv",
-                               "unpremultUV": "premultiplied"},
-    # the Nuke model's coefficients are LensDistortion2's NukeX Classic
-    # knobs; Direction is its Mode (output)
-    "net.sf.openfx.LensDistortion": {
-        "k1": "distortionDenominator0", "k2": "distortionDenominator1",
-        "center": "centre", "direction": "output"},
-    "net.sf.openfx.STMap": {"channelU": "uv", "channelV": "uv",
-                            "unpremultUV": "premultiplied"},
-    "net.sf.openfx.GodRays": {"skewX": "skew", "skewY": "skew"},
-    # VectorBlur2's knobs (the reference's menu node)
-    "net.sf.openfx.VectorBlur": {
-        "channelU": "uv", "channelV": "uv", "motionAmount": "scale",
-        "shutterOffset": "offset"},
-    "net.sf.openfx.DirBlur2": _DIRBLUR2_NAMES,
-    "net.sf.openfx.DirBlur2Bare": _DIRBLUR2_NAMES,
-    "eu.cimg.EdgeDetect": {"filter": "edgedetector"},
-    "net.sf.cimg.CImgHistEQ": {"nb_levels": "histeqbins"},
-    "eu.cimg.CImgMatrix3x3": {
-        "matrix%d%d" % (_i, _j): "matrix"
-        for _i in range(1, 4) for _j in range(1, 4)},
-    "net.sf.cimg.CImgZDefocus": {
-        "depthChannel": "z_channel", "depthType": "math",
-        "focusPoint": "focal_point", "focus": "center",
-        "depthOfFocus": "dof", "blurInside": "blur_dof",
-        "filterShape": "shape", "aspectRatio": "aspect"},
-    "net.sf.openfx.FrameRange": {"frameRange": "first_frame"},
-    "net.sf.openfx.Retime": {"reverseInput": "reverse"},
-    "net.sf.openfx.FrameBlend": {
-        "frameRange": "startframe", "inputRange": "getinputrange"},
-    "net.sf.openfx.TimeBlur": {"division": "divisions"},
-    "net.sf.openfx.TimeDissolvePlugin": {
-        "dissolveIn": "in", "dissolveOut": "out"},
-    "net.sf.openfx.AppendClip": {"crossDissolve": "dissolve"},
-    "net.sf.openfx.anaglyphPlugin": {"amtcolor": "amtcolour"},
-    "net.sf.openfx.ContactSheetOFX": {
-        "resolution": "width", "rowsColumns": "rows",
-        "frameRange": "startframe"},
-    "net.sf.openfx.LayerContactSheetOFX": {
-        "resolution": "width", "rowsColumns": "rows",
-        "autoDims": "autodims", "rowOrder": "roworder",
-        "colOrder": "colorder"},
-}
-
-# The known differences: plug-in -> (the GitHub issue that records it, the
-# params common with the Nuke node, as Nuke knob names, in our order). The
-# test is an expected failure only while the common params keep exactly this
-# order, so a new misorder fails; a fixed order passes (a strict XPASS).
-KNOWN = {
-}
-
-# The short titles of the issues (xfail reasons).
-ISSUES = {
 }
 
 
