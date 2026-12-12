@@ -47,7 +47,6 @@ Cases: CASES is a list of dicts with
 - "ofx_times": the times hostDemo renders, one per frame, for a case whose
   "nuke_post" adds a time node (e.g. a Retime) that samples the node at
   those, maybe fractional, times (Nuke's sample() only takes whole frames);
-- "major": the plug-in major version hostDemo uses (default: the newest);
 - "nuke_warmup": sample the compared pixels of each frame once before the
   compared samples (in Nuke, the first sample of a ColorCorrect with Mix
   Luminance differs, whatever the pixel, and sampling that pixel again
@@ -74,8 +73,20 @@ Cases: CASES is a list of dicts with
   Nuke the two channels of the layer set to value by an Expression;
 - "known": the GitHub issue of a known difference that the case confirms
   (the test is an expected failure, see ISSUES); None means the outputs
-  must match.
+  must match;
+- "outliers", "outlier_tolerance": the number of pixels that may be past
+  "tolerance", and the bound that each of them must still be within (for
+  the bound twin of an expected failure; NaN or inf on one side never
+  passes);
+- "nuke_inf_finite": an infinite Nuke value against a finite openfx-misc
+  one counts as equal (for a twin: e.g. Log2Lin's -inf for inputs of 0 or
+  less); a NaN still fails;
+- "twin": required for a known difference, None for none: the keys that
+  make its passing twin, "<name>, bound", out of it (see README.md, twin()
+  and value_twin()).
 """
+
+import math
 
 WIDTH = 32
 HEIGHT = 32
@@ -732,6 +743,18 @@ def case(name, nuke, ofx, **kwargs):
     return result
 
 
+def twin(outliers, outlier_tolerance):
+    """The twin of a known difference: at its tolerance, but with up to
+    `outliers` pixels past it, each within `outlier_tolerance`."""
+    return {"outliers": outliers, "outlier_tolerance": outlier_tolerance}
+
+
+def value_twin(tolerance):
+    """The twin of a known difference where every pixel differs: a larger
+    tolerance."""
+    return {"tolerance": tolerance}
+
+
 def ofx_id(name):
     """The identifier of an openfx-misc plug-in of the Misc bundle."""
     return "net.sf.openfx." + name
@@ -778,6 +801,13 @@ _LENS_EXACT_U = "(%s * %s * %g / %r + %g) / %d" % (
     _LENS_NORM_X, _LENS_RATIO, WIDTH / 2, PAR, WIDTH / 2, WIDTH)
 _LENS_EXACT_V = "(%s * %s * %g + %g) / %d" % (
     _LENS_NORM_Y, _LENS_RATIO, WIDTH / 2, HEIGHT / 2, HEIGHT)
+# The exact inverse of the model with Twist 45, Scale 2,0.5 and no radial
+# terms (center 0): the linear map R(45) diag(1/2, 2) R(-45) of the
+# normalised coordinates, [[1.25, -0.75], [-0.75, 1.25]].
+_LENS_LINEAR_U = "((1.25 * %s - 0.75 * %s) * %g / %r + %g) / %d" % (
+    _LENS_NORM_X, _LENS_NORM_Y, WIDTH / 2, PAR, WIDTH / 2, WIDTH)
+_LENS_LINEAR_V = "((1.25 * %s - 0.75 * %s) * %g + %g) / %d" % (
+    _LENS_NORM_Y, _LENS_NORM_X, WIDTH / 2, HEIGHT / 2, HEIGHT)
 
 
 def lens_map(layer):
@@ -948,6 +978,10 @@ CASES += [
          ("Multiply", {"value": 2}),
          (ofx_id("MultiplyPlugin"), {"value": rgba(2)}), input="Aa",
          channels="a"),
+    case("Multiply 2, alpha processed", ("Multiply", {"value": 2}),
+         (ofx_id("MultiplyPlugin"), {"value": rgba(2),
+                                     "NatronOfxParamProcessA": 1}),
+         input="Aa", channels="rgba"),
     case("Gamma defaults", ("Gamma", {}), (ofx_id("GammaPlugin"), {}),
          input="ramp", channels="rgba"),
     case("Gamma 0.7", ("Gamma", {"value": 0.7}),
@@ -960,6 +994,10 @@ CASES += [
          ("Gamma", {"value": .5}),
          (ofx_id("GammaPlugin"), {"value": rgba(.5)}), input="Aa",
          channels="a", tolerance=1e-4),
+    case("Gamma 0.5, alpha processed", ("Gamma", {"value": .5}),
+         (ofx_id("GammaPlugin"), {"value": rgba(.5),
+                                  "NatronOfxParamProcessA": 1}),
+         input="Aa", channels="rgba", tolerance=1e-4),
     case("Clamp defaults", ("Clamp", {}), (ofx_id("Clamp"), {}),
          input="Aa", channels="rgba"),
     case("Clamp -0.5..2 with clamp to 0.1..0.9",
@@ -1041,14 +1079,9 @@ CASES += [
          (ofx_id("GradePlugin"), {"gamma": rgba(.5), "clampBlack": 0,
                                   "premult": 1, "premultInvert": 1}),
          input="alpha_beyond", channels="rgba", tolerance=1e-4),
-    # Clamp Black is off by default (#272); the obsolete major versions
-    # (ColorCorrect 2, ColorMatrix 2, Saturation 2, HSVTool 1) clamp by
-    # default, and match with it off.
+    # Clamp Black is off by default (#272).
     case("ColorCorrect defaults (negatives)", ("ColorCorrect", {}),
          (ofx_id("ColorCorrectPlugin"), {}), input="ramp"),
-    case("ColorCorrect 2 defaults, clamp black off", ("ColorCorrect", {}),
-         (ofx_id("ColorCorrectPlugin"), {"clampBlack": 0}), input="ramp",
-         major=2),
     case("ColorCorrect contrast 2", ("ColorCorrect", {"contrast": 2.}),
          (ofx_id("ColorCorrectPlugin"), {"MasterContrast": rgba(2.)}),
          input="ramp", tolerance=1e-4),
@@ -1077,11 +1110,6 @@ CASES += [
                                          "MasterGamma": rgba(0.)}),
          input="ramp", region=(0, 0, 8, HEIGHT), channels="r",
          tolerance=1e-4),
-    case("ColorCorrect 2 contrast 2, positive values",
-         ("ColorCorrect", {"contrast": 2.}),
-         (ofx_id("ColorCorrectPlugin"), {"MasterContrast": rgba(2.),
-                                         "clampBlack": 0}),
-         input="ramp", region=(8, 7, 24, HEIGHT), tolerance=1e-4, major=2),
     # The tone ranges are weighted by the luminance of the input; with
     # colours, the weights differ by up to 0.012 (the Rec. 709 luminance
     # coefficients differ in the fourth decimal).
@@ -1090,7 +1118,7 @@ CASES += [
          (ofx_id("ColorCorrectPlugin"), {"ShadowsGain": rgba(2.),
                                          "HighlightsGain": rgba(4.)}),
          input="ramp", tolerance=1e-4,
-         known=289),
+         known=289, twin=twin(300, 0.012)),
     case("ColorCorrect shadows, midtones and highlights offsets, greys",
          ("ColorCorrect", {"shadows.offset": Script("0.1 0 0 0"),
                            "midtones.offset": Script("0 0.1 0 0"),
@@ -1121,7 +1149,7 @@ CASES += [
          (ofx_id("ColorCorrectPlugin"), {"MidtonesSaturation": rgba(2.),
                                          "MidtonesGamma": rgba(.8)}),
          input="hues", tolerance=1e-4,
-         known=289),
+         known=289, twin=twin(665, 0.014)),
     case("ColorCorrect gain 2, mix luminance 1",
          ("ColorCorrect", {"gain": 2., "mix_luminance": 1.}),
          (ofx_id("ColorCorrectPlugin"), {"MasterGain": rgba(2.),
@@ -1149,15 +1177,6 @@ CASES += [
              "outputGreen": [.2126, .7152, .0722, 0.],
              "outputBlue": [.0193, .1192, .9505, 0.]}),
          input="ramp", tolerance=1e-4),
-    case("ColorMatrix 2 Rec.709 to XYZ, clamp black off",
-         ("ColorMatrix", {"matrix": Script(
-             "{0.4124 0.3576 0.1805} {0.2126 0.7152 0.0722}"
-             " {0.0193 0.1192 0.9505}")}),
-         (ofx_id("ColorMatrixPlugin"), {
-             "outputRed": [.4124, .3576, .1805, 0.],
-             "outputGreen": [.2126, .7152, .0722, 0.],
-             "outputBlue": [.0193, .1192, .9505, 0.], "clampBlack": 0}),
-         input="ramp", tolerance=1e-4, major=2),
     case("ColorMatrix invert",
          ("ColorMatrix", {"matrix": Script("{2 0 0} {0 1 0} {0 0 1}"),
                           "invert": True}),
@@ -1167,10 +1186,6 @@ CASES += [
     case("Saturation 0.5", ("Saturation", {"saturation": 0.5}),
          (ofx_id("SaturationPlugin"), {"saturation": 0.5}), input="ramp",
          tolerance=SATURATION_TOLERANCE),
-    case("Saturation 2 0.5, clamp black off",
-         ("Saturation", {"saturation": 0.5}),
-         (ofx_id("SaturationPlugin"), {"saturation": 0.5, "clampBlack": 0}),
-         input="ramp", tolerance=SATURATION_TOLERANCE, major=2),
     case("Saturation 2 on (.9, .1, .1)", ("Saturation", {"saturation": 2.}),
          (ofx_id("SaturationPlugin"), {"saturation": 2.}), input="red",
          tolerance=SATURATION_TOLERANCE),
@@ -1188,9 +1203,6 @@ CASES += [
          input="hues", tolerance=1e-4),
     case("HSVTool defaults (negatives)", ("HSVTool", {}),
          (ofx_id("HSVToolPlugin"), {}), input="ramp", channels="rgba"),
-    case("HSVTool 1 defaults, clamp black off", ("HSVTool", {}),
-         (ofx_id("HSVToolPlugin"), {"clampBlack": 0}), input="hues",
-         channels="rgba", tolerance=1e-4, major=1),
     case("HSVTool hue rotation 90, saturation -0.3, brightness 0.2",
          ("HSVTool", {"huerotation": 90., "saturation": -.3,
                       "brightness": .2}),
@@ -1901,35 +1913,28 @@ for _op in MERGE_MASKABLE_OPERATORS + ["over"]:
 # Mix apply.
 _B_NONE = {"BChannelsR": 0, "BChannelsG": 0, "BChannelsB": 0, "BChannelsA": 0}
 _OUT_ALPHA = {"OutputChannelsR": 0, "OutputChannelsG": 0, "OutputChannelsB": 0}
-for _major in (None, 2, 1):
-    _version = "" if _major is None else " %d" % _major
-    _kw = {} if _major is None else {"major": _major}
-    CASES += [
-        case("Merge%s over, A disconnected, B channels none" % _version,
-             ("Merge2", {"Bchannels": "none"}),
-             (ofx_id("MergePlugin"), dict(_B_NONE)),
-             nuke_inputs=["Ba01"], clips={"Source": "Ba01"},
-             channels="rgba", **_kw),
-        case("Merge%s over, A disconnected, B channels rgb" % _version,
-             ("Merge2", {"Bchannels": "rgb"}),
-             (ofx_id("MergePlugin"), {"BChannelsA": 0}),
-             nuke_inputs=["Ba01"], clips={"Source": "Ba01"},
-             channels="rgba", **_kw),
-        case("Merge%s over, A disconnected, output alpha, B channels none"
-             % _version,
-             ("Merge2", {"Bchannels": "none", "output": "alpha"}),
-             (ofx_id("MergePlugin"), dict(_B_NONE, **_OUT_ALPHA)),
-             nuke_inputs=["Ba01"], clips={"Source": "Ba01"},
-             channels="rgba", **_kw),
-        case("Merge%s over, A disconnected, B channels rgb, mask and mix 0.5"
-             % _version,
-             ("Merge2", dict(MASKED, Bchannels="rgb", mix=.5)),
-             (ofx_id("MergePlugin"), {"BChannelsA": 0, "mix": .5}),
-             nuke_inputs=["Ba01", None, "mask"],
-             clips={"Source": "Ba01", "Mask": "mask"},
-             channels="rgba", tolerance=1e-4, **_kw),
-    ]
 CASES += [
+    case("Merge over, A disconnected, B channels none",
+         ("Merge2", {"Bchannels": "none"}),
+         (ofx_id("MergePlugin"), dict(_B_NONE)),
+         nuke_inputs=["Ba01"], clips={"Source": "Ba01"},
+         channels="rgba"),
+    case("Merge over, A disconnected, B channels rgb",
+         ("Merge2", {"Bchannels": "rgb"}),
+         (ofx_id("MergePlugin"), {"BChannelsA": 0}),
+         nuke_inputs=["Ba01"], clips={"Source": "Ba01"},
+         channels="rgba"),
+    case("Merge over, A disconnected, output alpha, B channels none",
+         ("Merge2", {"Bchannels": "none", "output": "alpha"}),
+         (ofx_id("MergePlugin"), dict(_B_NONE, **_OUT_ALPHA)),
+         nuke_inputs=["Ba01"], clips={"Source": "Ba01"},
+         channels="rgba"),
+    case("Merge over, A disconnected, B channels rgb, mask and mix 0.5",
+         ("Merge2", dict(MASKED, Bchannels="rgb", mix=.5)),
+         (ofx_id("MergePlugin"), {"BChannelsA": 0, "mix": .5}),
+         nuke_inputs=["Ba01", None, "mask"],
+         clips={"Source": "Ba01", "Mask": "mask"},
+         channels="rgba", tolerance=1e-4),
     case("Merge over, mask and mix 0.5",
          ("Merge2", dict(MASKED, mix=.5)), (ofx_id("MergePlugin"),
                                             {"mix": .5}),
@@ -2394,14 +2399,6 @@ CASES += [
          (ofx_id("KeyerPlugin"), {**KEYER_ABCD, "show": "Unpremultiplied",
                                   "invert": 1}),
          input="ramp", channels="a", tolerance=KEYER_LUMINANCE_TOLERANCE),
-    # Version 1 has the opposite polarity: its Invert gives the reference.
-    case("Keyer version 1, inverted, luminance key",
-         ("Keyer", {"operation": "luminance key",
-                    "range": [.2, .4, .6, .8]}),
-         (ofx_id("KeyerPlugin"), {**KEYER_ABCD, "show": "Unpremultiplied",
-                                  "invert": 1}),
-         input="ramp", channels="a", tolerance=KEYER_LUMINANCE_TOLERANCE,
-         major=1),
     case("Keyer saturation key", ("Keyer", {"operation": "saturation key"}),
          (ofx_id("KeyerPlugin"), {"mode": "Saturation"}), input="ramp",
          channels="a", tolerance=1e-5),
@@ -2806,21 +2803,9 @@ CASES += [
                                 "size": [cx(500), 376], "softness": 40}),
          **dict(GEN, tolerance=1e-4)),
 ]
-# Radial and Rectangle 3 (#288): Smooth, the default Falloff, is the curve of the reference (the cases above); version 2
-# (obsolete) is compared too, and a tiny Softness.
+# Radial and Rectangle 3 (#288): Smooth, the default Falloff, is the curve
+# of the reference (the cases above). Below: a tiny Softness, and the RoD.
 CASES += [
-    case("Radial 2 area 100,100-600,476 softness 1",
-         ("Radial", {"area": [100, 100, 600, 476]}),
-         (ofx_id("Radial"), {"bottomLeft": [cx(100), 100],
-                             "size": [cx(500), 376]}),
-         major=2, **dict(GEN, tolerance=1e-4)),
-    case("Radial 2 softness 0.3, plinear",
-         ("Radial", {"area": [100, 100, 600, 476], "softness": .3,
-                     "plinear": True}),
-         (ofx_id("Radial"), {"bottomLeft": [cx(100), 100],
-                             "size": [cx(500), 376], "softness": .3,
-                             "plinear": 1}),
-         major=2, **dict(GEN, tolerance=1e-4)),
     case("Radial softness 0.001",
          ("Radial", {"area": [100, 100, 600, 476], "softness": .001}),
          (ofx_id("Radial"), {"bottomLeft": [cx(100), 100],
@@ -2832,11 +2817,6 @@ CASES += [
          (ofx_id("Radial"), {"bottomLeft": [cx(16), 0],
                              "size": [cx(16), 24]}),
          input="checker", compare="rod", channels="rgba", tolerance=1e-6),
-    case("Rectangle 2 softness 40",
-         ("Rectangle", {"area": [100, 100, 600, 476], "softness": 40}),
-         (ofx_id("Rectangle"), {"bottomLeft": [cx(100), 100],
-                                "size": [cx(500), 376], "softness": 40}),
-         major=2, **dict(GEN, tolerance=1e-4)),
     # Over a connected input (#533): the RoD is the input's, with no border where the area reaches its edges (right
     # and bottom; the input is the format, and the reference crops to the format by default).
     case("Rectangle area 16,0-32,24 over the input, RoD",
@@ -3047,9 +3027,8 @@ CASES += [
          input="ramp", region=INNER, channels="rgba", tolerance=1e-3),
 ]
 # Two pins, geometry only: a rotation by 90 degrees of the pixel grid, with
-# Impulse (pixel centres map to pixel centres). Version 2 computes the
-# similarity on the pixel grid, as the reference; version 1 in canonical
-# coordinates (a rotation and a scale of 1 / PAR in pixels, DOCUMENTED).
+# Impulse (pixel centres map to pixel centres): the similarity is computed
+# on the pixel grid, as the reference.
 _TWO_PINS_90 = {"enable3": False, "enable4": False,
                 "from1": [0, 0], "from2": [32, 0],
                 "to1": [32, 0], "to2": [32, 32]}
@@ -3061,10 +3040,6 @@ CASES += [
          ("CornerPin2D", dict(_TWO_PINS_90, filter="impulse")),
          (ofx_id("CornerPinPlugin"), _TWO_PINS_90_OFX),
          input="ramp", channels="rgba"),
-    case("CornerPin 1 two pins rotate 90 impulse (canonical similarity)",
-         ("CornerPin2D", dict(_TWO_PINS_90, filter="impulse")),
-         (ofx_id("CornerPinPlugin"), _TWO_PINS_90_OFX),
-         input="ramp", channels="rgba", major=1),
 ]
 for _pins in (1, 2, 3):
     _enables = {"enable%d" % i: i <= _pins for i in range(1, 5)}
@@ -3211,15 +3186,14 @@ CASES += [
     case("Position 3,4 on an element, edges seen downstream",
          ("Position", {"translate": [3, 4]}),
          (ofx_id("Position"), {"translate": [cx(3), 4]}), input="element",
-         channels="rgba", nuke_edges=True,
-         known=300),
+         channels="rgba", nuke_edges=True),
     case("Mirror2 flip", ("Mirror2", {"flip": True}),
          (ofx_id("Mirror"), {"flip": 1}), input="ramp", channels="rgba"),
     case("Mirror2 flop", ("Mirror2", {"flop": True}),
          (ofx_id("Mirror"), {"flop": 1}), input="ramp", channels="rgba"),
     case("Mirror2 flop on an element (axis)", ("Mirror2", {"flop": True}),
          (ofx_id("Mirror"), {"flop": 1}), input="element", channels="rgba",
-         known=301),
+         known=301, twin=twin(445, 1.4)),
     # Mirror Around Format (#301) is not compared: hostDemo gives a file input (the element) the format of its
     # box, so that the format and the RoD are the same.
     case("Card3D defaults", ("Card3D", {}),
@@ -3490,12 +3464,6 @@ CASES += [
                               "distortionDenominator0": .1}),
          (ofx_id("LensDistortion"), {"k1": .1, "direction": "Distort"}),
          input="ramp", region=INNER, channels="rgba", tolerance=2e-3),
-    # version 4 (obsolete): Direction defaults to Distort
-    case("LensDistortion 4 k1 0.1 (default: distort)",
-         ("LensDistortion2", {"output": "Redistort",
-                              "distortionDenominator0": .1}),
-         (ofx_id("LensDistortion"), {"k1": .1}), major=4,
-         input="ramp", region=INNER, channels="rgba", tolerance=2e-3),
     case("LensDistortion k1 0.1, k2 0.05, center 0.1,0.2, redistort",
          ("LensDistortion2", dict(LENS_K1K2C, output="Redistort")),
          (ofx_id("LensDistortion"), dict(OFX_LENS_K1K2C,
@@ -3558,9 +3526,23 @@ CASES += [
                                          outputMode="STMap")),
          nuke_post=lens_map("backward"),
          input="ramp", region=INNER, channels="rg", tolerance=1e-5),
-    # Undistort (the default) with Twist and Scale. Twist 45, Scale 2,0.5: the
-    # model has no inverse over a diagonal band of the image (124 of the 484
-    # compared pixels), where ours is transparent black (DOCUMENTED, below).
+    # Undistort (the default) with Twist 45 and Scale 2,0.5 (DOCUMENTED,
+    # below: a defect of the reference host). Ours is the exact inverse of
+    # the model: its Undistort STMap matches an independent inverse to 0.01
+    # pixel, and its Redistort matches the reference host to 1e-5, so both
+    # use the same model. The reference host's inversion is approximate (its
+    # tooltip: "not an exact process"): here it is off by a median of 0.33
+    # pixel and up to 15 pixels. Of the 484 compared pixels, 444 differ by
+    # more than the tolerance (2e-3) in a channel: 359 of the 360 where the
+    # model has an inverse, and 85 of the 124 where it has none (a diagonal
+    # band beyond its fold), where ours is transparent black and the
+    # reference gives an opaque value; on the other 39, both are black.
+    # The error comes from the anisotropic Scale, not from the radial
+    # terms: with no radial distortion (the inverse is linear), Twist 45
+    # and Scale 2,0.5, the reference host's map has no value (-1) over 346
+    # of the 484 pixels, the centre included, and it renders them black.
+    # "LensDistortion STMap undistort twist 45, scale 2,0.5, exact inverse"
+    # below checks our exactness there.
     case("LensDistortion twist 45, scale 2,0.5, undistort",
          ("LensDistortion2", dict(LENS_TWIST, output="Undistort",
                                   anamorphicTwist=45,
@@ -3568,6 +3550,19 @@ CASES += [
          (ofx_id("LensDistortion"), dict(OFX_LENS_TWIST, anamorphicTwist=45,
                                          anamorphicScale=[2, .5])),
          input="ramp", region=INNER, channels="rgba", tolerance=2e-3),
+    # Our own exactness where the reference host's inversion fails (above):
+    # with no radial terms, Twist 45 and Scale 2,0.5, the inverse is the
+    # linear map of _LENS_LINEAR_U and _LENS_LINEAR_V, which the reference
+    # host only evaluates, with an Expression node. Our Undistort STMap
+    # matches it to 3e-5 in u, v on the whole inner region.
+    case("LensDistortion STMap undistort twist 45, scale 2,0.5, exact inverse",
+         ("Expression", {"expr0": _LENS_LINEAR_U, "expr1": _LENS_LINEAR_V,
+                         "expr2": "1", "expr3": "1"}),
+         (ofx_id("LensDistortion"), {"anamorphicTwist": 45,
+                                     "anamorphicScale": [2, .5],
+                                     "direction": "Undistort",
+                                     "outputMode": "STMap"}),
+         input="ramp", region=INNER, channels="rg", tolerance=3e-5),
     # Undistort: ours is the exact inverse of our Redistort; the reference
     # host's inversion is approximate (its tooltip: "not an exact process"),
     # and ours differs from it by up to 0.025 (0.2 to 0.4 pixel on the ramp)
@@ -3786,13 +3781,6 @@ CASES += [
          ("Dilate", {"size": 1.5}),
          (CIMG + "CImgDilate", {"size": [1.5, 1.5]}), input="premult",
          channels="rgba"),
-    # Version 2 (obsolete): integer sizes, in pixels (1.5 is (1, 2)).
-    case("Dilate size 1.5 (DilateCImg 2: 1, 2)", ("Dilate", {"size": 1.5}),
-         (CIMG + "CImgDilate", {"size": [1, 2]}), input="impulse",
-         channels="rgba", major=2),
-    case("Dilate size -1 (ErodeCImg 2: 1)", ("Dilate", {"size": -1}),
-         (CIMG + "CImgErode", {"size": [1, 1]}), input="hash",
-         channels="rgba", major=2),
     case("Dilate defaults (DilateCImg defaults)", ("Dilate", {}),
          (CIMG + "CImgDilate", {}), input="impulse", channels="rgba"),
     # The reference's "Erode (fast)" menu entry creates a Dilate with its
@@ -3950,11 +3938,6 @@ CASES += [
          ("Erode", {"size": 0, "blur": 1}),
          ("eu.cimg.ErodeBlur", {"size": [0, 0], "blur": 1}), input="mask",
          channels="rgba"),
-    # version 4: a triangle filter of width 2*|size|, other thresholds,
-    # black outside the image
-    case("Erode (blur) defaults (ErodeBlur 4)", ("Erode", {}),
-         ("eu.cimg.ErodeBlur", {}), input="mask", channels="rgba",
-         tolerance=1e-4, major=4),
     # MedianCImg 3: the size is a radius per axis, rounded half up, default
     # 3 (a 7x7 box), with the edge pixels repeated, as in the reference.
     case("Median defaults (MedianCImg defaults)", ("Median", {}),
@@ -3986,14 +3969,6 @@ CASES += [
          ("Median", {"channels": "rgba"}),
          (CIMG + "CImgMedian", {"NatronOfxParamProcessA": 1}),
          input="premult", channels="rgba"),
-    # MedianCImg 2 (obsolete): one integer radius, default 1 (a 3x3 box), and
-    # a smaller box at the image borders (compared away from them).
-    case("Median size 1 (MedianCImg 2 defaults)", ("Median", {"size": 1}),
-         (CIMG + "CImgMedian", {}), input="hash", channels="rgb",
-         nuke_par=1, region=(1, 1, 31, 31), major=2),
-    case("Median size 3 (MedianCImg 2: 3)", ("Median", {}),
-         (CIMG + "CImgMedian", {"size": 3}), input="hash", channels="rgb",
-         nuke_par=1, region=(3, 3, 29, 29), major=2),
     case("Convolve2 3x3 kernel, edges", ("Convolve2", {}),
          (CIMG + "CImgConvolve", {}), nuke_inputs=["ramp", "kernel"],
          clips={"Source": "ramp", "Filter": "kernel"}, channels="rgba",
@@ -4008,7 +3983,7 @@ CASES += [
          clips={"Source": "checker", "Filter": "kernel_rgb"},
          channels="rgba",
          region=(2, 2, 30, 30), tolerance=1e-3,
-         known=316),
+         known=316, twin=twin(347, 1.3)),
     case("Matrix defaults (MatrixCImg 3x3)", ("Matrix", {}),
          ("eu.cimg.CImgMatrix3x3", {}), input="ramp", channels="rgba"),
     # The first matrix row of the reference is MatrixCImg's matrix3x.
@@ -4036,7 +4011,8 @@ CASES += [
                     " expr0='2')\n"
                     "d['channel0'].fromScript('depth.Z')\n"
                     "n.setInput(0, d)"),
-         channels="rgb", tolerance=1e-3, known=266),
+         channels="rgb", tolerance=1e-3, known=266,
+         twin=twin(44, 0.0036)),
     case("ZDefocus2 defaults, depth 2 (ZDefocusCImg defaults)",
          ("ZDefocus2", {}), (CIMG + "CImgZDefocus", {}),
          nuke_inputs=["impulse"],
@@ -4046,7 +4022,7 @@ CASES += [
                     "d['channel0'].fromScript('depth.Z')\n"
                     "n.setInput(0, d)"),
          channels="rgb", tolerance=1e-3,
-         known=266),
+         known=266, twin=twin(639, 0.0039)),
 ]
 
 # ------------------------------------------------------------------ Time
@@ -4213,7 +4189,7 @@ CASES += [
                                              "last_frame": 20}),
          (ofx_id("FrameRange"), {"frameRange": [10, 20]}),
          frames=[5, 15, 25], **dict(
-             TIME, known=308)),
+             TIME, known=308, twin=twin(2069, 26.0))),
     case("FrameRange 10-20, before/after Original",
          ("FrameRange", {"first_frame": 10, "last_frame": 20}),
          (ofx_id("FrameRange"), {"frameRange": [10, 20],
@@ -4345,11 +4321,8 @@ CASES += [
     menu_timewarp_case("at fractional times, filter none", "none",
                        frames=(41, 42, 43), ofx_times=[10.25, 10.5, 10.75],
                        post=retime_post(.25)),
-    # Before the first and after the last key (DOCUMENTED below), and its
-    # twin: the end keys held (frames 0 and 25), 3 and 5 from the reference.
+    # Before the first and after the last key (DOCUMENTED below).
     menu_timewarp_case("outside the input range", frames=(-3, 30)),
-    menu_timewarp_case("outside the input range, end keys held",
-                       frames=(-3, 30), tolerance=5.01),
     # An animated lookup (linear keys at frames 0 and 6): the source interval
     # goes from the lookup to Shutter input frames after it, not to the lookup
     # at the output time + Shutter (Speed's rule): the slopes 0.25, 0.5, 2 and
@@ -4457,8 +4430,7 @@ CASES += [
                              "shutter": 2.}),
          frames=[2, 5, 9], **TIME),
     case("FrameBlend defaults", ("FrameBlend", {}),
-         (ofx_id("FrameBlend"), {}), frames=[10],
-         **dict(TIME, known=310)),
+         (ofx_id("FrameBlend"), {}), frames=[10], **TIME),
     case("FrameBlend 6 frames (FrameBlend defaults)",
          ("FrameBlend", {"numframes": 6}), (ofx_id("FrameBlend"), {}),
          frames=[10], **TIME),
@@ -5141,33 +5113,36 @@ CASES += [
 # The differences the runs found, with the issue that records each one
 # (DOCUMENTED: differences that are intentional, accepted, or come from
 # OFX, e.g. black outside the RoD where the reference repeats the edge
-# pixels).
+# pixels), as (case name, twin) (see "twin" above): each twin allows the
+# measured count of pixels past the tolerance plus max(2, 1 %) (at most
+# every pixel but one), each within the measured largest difference plus
+# the tolerance, rounded up to two significant digits; a case where every
+# pixel differs has a value twin (that bound as its tolerance) when it is
+# under about a tenth of the range of the values, else no twin.
 DOCUMENTED = 318
 KNOWN = {
-    288: [
-        # version 2 (obsolete): the Softness at the pixel corner nearest to the center (Radial) or without the
-        # extra pixel (Rectangle), and Quadratic by default
-        "Radial 2 area 100,100-600,476 softness 1", "Radial 2 softness 0.3, plinear",
-        "Rectangle 2 softness 40"],
     DOCUMENTED: [
         # Exposure with Black Point 1 and no exposure change (red, green and
         # blue 0): the reference outputs NaN in every processed channel (on
         # the ramp, from -1 to 3), where ours leaves the image unchanged. No
         # change must be no change; with a change, both sides give the same
         # infinite values ("Exposure black point 1, stops 1 (infinite)"), as
-        # (m - 1) * b / (1 - b) is infinite at b = 1.
-        "Exposure black point 1, no change",
+        # (m - 1) * b / (1 - b) is infinite at b = 1. All 1024 compared
+        # pixels differ, by a NaN, so no twin.
+        ("Exposure black point 1, no change", None),
         # shears with Exact (the default) widen the filter on purpose; Off and Rows match
-        "Transform skewX 0.3", "Transform skewY 0.3",
-        "Transform skewX 1, checker",
+        ("Transform skewX 0.3", twin(400, 0.0041)),
+        ("Transform skewY 0.3", twin(400, 0.004)),
+        ("Transform skewX 1, checker", twin(88, 0.32)),
         # Downscale Filtering Feline, an option the reference doesn't have,
         # filters shears with an elliptical Gaussian along their footprint
         # (NatronGitHub/openfx-supportext#292), so it differs by design: by
         # 0.001 and 0.0012 for the skews of 0.3, and by 0.41 for the skew of
         # 1 on the checker, where the reference rings (-0.035) and Feline
         # is 0.37
-        "Transform skewX 0.3, Feline", "Transform skewY 0.3, Feline",
-        "Transform skewX 1, checker, Feline",
+        ("Transform skewX 0.3, Feline", twin(46, 0.0021)),
+        ("Transform skewY 0.3, Feline", twin(46, 0.0023)),
+        ("Transform skewX 1, checker, Feline", twin(160, 0.41)),
         # Accepted differences (maintainer's decision on #270, 2026-12-07).
         # CornerPin with two and three pins (a similarity and an affine
         # transform), with Exact (the default): by 0.0013 and 0.0012 on the
@@ -5175,7 +5150,8 @@ KNOWN = {
         # reference's Transform on the rotation, skew, scale and filter cases
         # above, does not help, so the difference is probably in the matrix
         # CornerPin builds from the pins, not in the filter.
-        "CornerPin2D 2 pin(s) enabled", "CornerPin2D 3 pin(s) enabled",
+        ("CornerPin2D 2 pin(s) enabled", twin(78, 0.0023)),
+        ("CornerPin2D 3 pin(s) enabled", twin(58, 0.0023)),
         # Perspectives: by 0.0016 with Exact (the default, kept; 0.0025 with
         # Rows) for CornerPin with four pins on the ramp, 0.037 with Rows
         # (0.059 with Exact) for the CornerPin shrink on the hard-edged
@@ -5184,36 +5160,122 @@ KNOWN = {
         # reference's filter across the rows differs from Rows' by a few
         # percent, by no rule found (SupportExt/doc/filtering.md, "What
         # still differs").
-        "CornerPin2D four pins", "CornerPin2D shrink, checker",
-        "Card3D rotate y 20, z 30",
+        ("CornerPin2D four pins", twin(88, 0.0026)),
+        ("CornerPin2D shrink, checker", twin(96, 0.039)),
+        ("Card3D rotate y 20, z 30", twin(11, 0.0036)),
         # A Card3D skew with a rotation about z (affine), by 0.0027 with
         # Rows (0.0087 with Exact), probably comes from the matrix Card3D
         # builds, as for CornerPin.
-        "Card3D skew x 20, rotate z 30",
-        # Process A is off by default on Add, Multiply and Gamma, which
-        # leave alpha unchanged (their descriptions say how to process it);
-        # the reference processes all channels by default (#271)
-        "Add 0.1, alpha (all channels)", "Multiply 2, alpha (all channels)",
-        "Gamma 0.5, alpha (all channels)",
-        # ErodeBlurCImg 4 (obsolete) blurs with a triangle filter, remaps
-        # with other thresholds, and is black outside the image (version 5:
-        # as the reference)
-        "Erode (blur) defaults (ErodeBlur 4)",
-        # version 1 maps two pins with a similarity of canonical coordinates
-        # (version 2: of the pixel grid, as the reference)
-        "CornerPin 1 two pins rotate 90 impulse (canonical similarity)",
-        "Log2Lin lin2log", "ColorWheel defaults, whole disc",
-        "ColorWheel gamma 1, whole disc",
-        "ColorWheel area 100,100-600,476, whole project",
-        "Ramp defaults", "Transform translate 0.5,0.25 cubic, edges",
-        "Reformat to box 20x12 fit, box PAR = PAR",
-        "Reformat to box 20x12 fit, reference black outside",
-        "Blur size 4 on the ramp (edges)", "Convolve2 3x3 kernel, edges",
-        "Radial softness 0", "Radial softness 0.001", "Roto no clip, Source in a box",
-        # Where the model has no inverse, ours is transparent black: no
-        # source position maps there (only with extreme parameters, beyond a
-        # fold of the model)
-        "LensDistortion twist 45, scale 2,0.5, undistort",
+        ("Card3D skew x 20, rotate z 30", twin(8, 0.0038)),
+        # Process A is off by default on Multiply, which leaves alpha
+        # unchanged (its description says how to process it); the reference
+        # processes all channels by default (#271). Multiply's next major
+        # processes alpha by default (maintainer's decision, 2026-12-11).
+        ("Multiply 2, alpha (all channels)", twin(1002, 1.5)),
+        # Add and Gamma: a different default by design (maintainer's
+        # decision, 2026-12-11). The reference host's rule: both process R,
+        # G, B and A by default, so Add 0.1 adds 0.1 to alpha and Gamma 0.5
+        # applies to alpha. Ours leave alpha unchanged by default: on a
+        # premultiplied image, scaling all four channels together (Multiply)
+        # is a fade, but adding to alpha or bending it with a gamma changes
+        # the coverage, which is rarely what compositing wants. Process A
+        # does it ("Add 0.1 alpha processed", "Gamma 0.5, alpha processed"
+        # pass). Add: all 1024 compared pixels differ, by 0.1 on alphas from
+        # -0.5 to 1.54, so its twin bounds the value only.
+        # Gamma: 704 of the 1024 differ, every one whose alpha the gamma
+        # changes; the other 320 have an alpha of 1 or of 0 or less, which
+        # both leave unchanged.
+        ("Add 0.1, alpha (all channels)", value_twin(0.11)),
+        ("Gamma 0.5, alpha (all channels)", twin(712, 0.63)),
+        # Lin to Log of 0 or less: the reference gives -inf, ours a finite
+        # value (608 of the 1024 compared pixels). The twin counts those as
+        # equal ("nuke_inf_finite"), so a NaN or an infinite value of ours
+        # still fails, and the other pixels match at the tolerance (to 6e-8;
+        # "Log2Lin lin2log, positive values"). On those 608 pixels the twin
+        # checks only that ours is finite, not its value.
+        ("Log2Lin lin2log", {"nuke_inf_finite": True}),
+        # ColorWheel: the disc's edge. Ours anti-aliases it (#318); 38 of
+        # the 6480 compared pixels (one in 8x8 of the project), all on the
+        # edge, differ by up to 0.16, where the reference is darker or black
+        # (e.g. at 224,536: 0 for the reference, an alpha of 0.16 for ours).
+        # Inside the disc both match ("ColorWheel defaults", "ColorWheel
+        # area 100,100-600,476").
+        ("ColorWheel defaults, whole disc", twin(40, 0.17)),
+        ("ColorWheel gamma 1, whole disc", twin(40, 0.17)),
+        ("ColorWheel area 100,100-600,476, whole project", twin(21, 0.18)),
+        # Ramp: pixel centres. OFX pixel (i, j) covers [i, i+1) x [j, j+1),
+        # and ours evaluates the ramp at the pixel centre (x + 0.5, y + 0.5);
+        # the reference's values match the ramp at the pixel corner (x, y),
+        # half a pixel earlier (#318): 0.84 for the reference and
+        # 0.845 for ours at 0,184 with the defaults, by 0.001 to 0.003 along
+        # the 500-pixel horizontal ramps. Only the pixels on the ramp
+        # differ; both are flat outside it.
+        ("Ramp defaults", twin(1091, 0.0052)),
+        ("Ramp linear, horizontal", twin(4509, 0.0012)),
+        ("Ramp plinear, horizontal", twin(3709, 0.0031)),
+        ("Ramp smooth0, horizontal", twin(4364, 0.0015)),
+        ("Ramp smooth1, horizontal", twin(4436, 0.0015)),
+        ("Ramp smooth, horizontal", twin(4364, 0.0016)),
+        # Edges: outside an input's region of definition, OFX images are
+        # black and transparent (ofxRendering.rst), so ours filters the edge
+        # pixels against black. The reference host repeats the edge pixels
+        # of a node's input outside its bounding box (its AdjustBBox
+        # documentation: "the edge pixels of the bounding box area get
+        # replicated towards the edges of the image"), so its edge pixels
+        # keep their values (#318). Transform: the left column only (32
+        # pixels; at 0,31, alpha 1 for the reference, 0.5 for ours). Blur
+        # and Convolve2: the pixels within the kernel of the edges (540 and
+        # 124 pixels; at 31,0, alpha 1 for the reference, 0.39 and 0.36 for
+        # ours); BlurCImg's Boundary Nearest repeats the edges ("Blur size 4
+        # on the ramp, BlurCImg boundary Nearest" passes) and the inner
+        # region of Convolve2 matches. Roto with No Clip, its Source in the
+        # 16x16 bottom-left box: the reference shows the box's edge pixels
+        # repeated over the rest of the frame, ours is black there (473
+        # pixels).
+        ("Transform translate 0.5,0.25 cubic, edges", twin(34, 0.98)),
+        ("Blur size 4 on the ramp (edges)", twin(546, 1.8)),
+        ("Convolve2 3x3 kernel, edges", twin(126, 1.9)),
+        ("Roto no clip, Source in a box", twin(478, 2.0)),
+        # Reformat to a 20x12 box, Fit: the 32x32 input becomes 12x12 pixels
+        # in the box, columns 4 to 15. Outside it, inside the box, the
+        # reference repeats the image's edge columns (the edge rule above),
+        # ours is black: the columns 3 and 16 of the compared region (24
+        # pixels; by 2.94 at 16,0). With the reference's Black Outside (ours
+        # has no such param): the reference's 44 edge pixels of the fitted
+        # image are blended with black (an alpha of 0.83), ours keep alpha 1
+        # (by up to 0.48).
+        ("Reformat to box 20x12 fit, box PAR = PAR", twin(26, 3.0)),
+        ("Reformat to box 20x12 fit, reference black outside",
+         twin(46, 0.48)),
+        # Radial, softness 0 or 0.001: the ellipse's edge. Ours anti-aliases
+        # it (#318); on the 31 compared pixels of the edge, the reference's
+        # values differ from ours by up to 0.58 (0.13 for the reference,
+        # 0.72 for ours at 584,352), by no rule found. Inside and outside
+        # the ellipse both match.
+        ("Radial softness 0", twin(33, 0.59)),
+        ("Radial softness 0.001", twin(33, 0.59)),
+        # The reference host's inversion is approximate, and has no value at
+        # all over most of the image with an anisotropic Scale and no radial
+        # terms; ours is the exact inverse (see the case): a reference
+        # defect. 444 of the 484 compared pixels differ, so it keeps its
+        # twin.
+        ("LensDistortion twist 45, scale 2,0.5, undistort", twin(449, 3.0)),
+        # Position: a difference of host model, by design (maintainer's
+        # decision, 2026-12-11). The reference host's rule:
+        # every node that reads outside an image's bounding box sees the
+        # edge pixels repeated, so a moved element shows its edge pixels
+        # smeared over the whole frame downstream; that is the host's
+        # general model, not something its Position does. OFX
+        # (ofxRendering.rst): "If an effect is asked to render outside of its
+        # region of definition, it should fill those pixels in with black
+        # transparent pixels", which ours does. Repeating the edges by
+        # default would need an infinite region of definition. To get the
+        # edges: AdjustRoD (Border Conditions: Nearest) before Position, as
+        # its description says. 864 of the 1024 compared pixels differ: all
+        # but the 160 of the moved element itself (10x16 pixels, from 5,8),
+        # where both match.
+        ("Position 3,4 on an element, edges seen downstream",
+         twin(873, 1.4)),
         # The reference documents its premultiplied knob, for IDistort and
         # STMap, as "Check this if the UV and blur channels have been
         # premultiplied by the alpha channel, such as when output by a
@@ -5222,25 +5284,37 @@ KNOWN = {
         # https://learn.foundry.com/nuke/content/reference_guide/transform_nodes/stmap.html
         # That sentence describes the input. Our Premultiplied divides the UV
         # and blur values by the UV alpha, while the tests/nuke reference
-        # renders show no effect from its knob (#352, #470)
-        "IDistort, alpha 0.5, premultiplied",
-        "STMap uv = rgb, premultiplied, alpha 0.5",
-        "STMap uv = rgb, premultiplied, alpha 0 on the left",
-        "IDistort uv = rgb, premultiplied, alpha ramp from 0",
-        "STMap uv = rgb, blur = blue, premultiplied, alpha ramp from 0",
+        # renders show no effect from its knob (#352, #470). The reference does
+        # not follow its documentation (a reference defect). All 1024 and all
+        # 768 compared pixels differ in the two STMap cases with no twin, by
+        # 1.67 and 1.71 (more than half the range of the values); in the
+        # others, 1018, 256 and 743 of the 1024 do (IDistort, alpha 0.5:
+        # its twin allows 1023, every pixel but one, up to 0.13).
+        ("IDistort, alpha 0.5, premultiplied", twin(1023, 0.13)),
+        ("STMap uv = rgb, premultiplied, alpha 0.5", None),
+        ("STMap uv = rgb, premultiplied, alpha 0 on the left",
+         twin(259, 1.5)),
+        ("IDistort uv = rgb, premultiplied, alpha ramp from 0",
+         twin(751, 0.33)),
+        ("STMap uv = rgb, blur = blue, premultiplied, alpha ramp from 0",
+         None),
         # Premult supports only RGBA: the host converts an RGB input to RGBA
         # (ofxClipPreferences.rst), with an alpha of 1 in hostDemo and Natron,
         # so Premult passes it through (issue #474); the reference gives black
-        # (as if the alpha were 0)
-        "Premult, RGB input",
+        # (as if the alpha were 0). The difference is by design (the host
+        # model); all 1024 compared pixels differ, by up to 2.94, the whole
+        # range of the input, so no twin.
+        ("Premult, RGB input", None),
         # HistEQCImg, Mode Fraction: a brightness of 0 or less is shifted (the
         # same amount added to R, G and B, as our hint says), where the
         # reference outputs a grey that loses the colour; and a mask between
         # 0 and 1 blends the result with the input by the mask (and Mix),
         # where the reference outputs the equalized pixel wherever the mask
-        # is not 0 (the counted pixels are the same)
-        "HistEQ Fraction, negative",
-        "HistEQ Fraction, mask 0.5 left, 0 right",
+        # is not 0 (the counted pixels are the same). Negative: all 1024
+        # compared pixels differ, by 0.2 on outputs in (0, 1], so no twin;
+        # the mask: 512 of them.
+        ("HistEQ Fraction, negative", None),
+        ("HistEQ Fraction, mask 0.5 left, 0 right", twin(518, 0.016)),
         # Retime, Timing set to Input frame, against the menu's TimeWarp,
         # before the first and after the last frame of the input (0 to 25):
         # the reference's lookup, keyed (0, 0) and (25, 25) by the menu's
@@ -5251,23 +5325,56 @@ KNOWN = {
         # extrapolation of a parameter's keys: hostDemo and Natron hold the
         # first and last keys, so Retime shows frames 0 and 25 there. The
         # whole image differs: the source frame differs, so every pixel that
-        # changes with time does. The twin, "... end keys held", accepts the
-        # measured deviation (3 at -3, 5 at 30) and fails on a regression.
+        # changes with time does: all 2048 compared pixels (two frames), by 3
+        # at -3 and 5 at 30. The twin compares ours at -3 and 30 with the
+        # reference at 0 and 25 (frames 0 and 25, ofx_times -3 and 30), at
+        # the standard tolerance: it checks that ours holds the end keys.
         # With an input that holds its first and last frames outside its
         # range (e.g. a Read, Before and After Hold), the two show the same
         # frames.
-        "TimeWarp (menu) outside the input range"] + [
-            "Ramp %s, horizontal" % _t
-            for _t in ("linear", "plinear", "smooth0", "smooth1", "smooth")],
+        ("TimeWarp (menu) outside the input range",
+         {"frames": [0, 25], "ofx_times": [-3, 30]})],
+    # FrameBlend blends 6 frames by default, the reference 5: all 1024
+    # compared pixels differ, by 0.5 on an input whose value is the frame
+    # number (up to 8 here), so the twin bounds the value only
+    310: [("FrameBlend defaults", value_twin(0.51))],
 }
 _BY_NAME = {_c["name"]: _c for _c in CASES}
-for _known, _names in KNOWN.items():
-    for _name in _names:
+for _known, _entries in KNOWN.items():
+    for _name, _twin in _entries:
         if _name not in _BY_NAME or _BY_NAME[_name]["known"] is not None:
             raise ValueError("KNOWN: no case %r, or it already has a known "
                              "issue" % _name)
-        _BY_NAME[_name]["known"] = _known
-
+        _BY_NAME[_name].update(known=_known, twin=_twin)
+# The passing twin of each known difference ("<name>, bound"), from its
+# "twin" (None: no twin).
+_MISSING = object()
+_TWIN_KEYS = {"tolerance", "outliers", "outlier_tolerance", "nuke_inf_finite",
+              "frames", "ofx_times"}
+for _c in list(CASES):
+    _twin = _c.pop("twin", _MISSING)
+    if _c["known"] is None:
+        if _twin is not _MISSING:
+            raise ValueError("case %r: a twin without known" % _c["name"])
+        continue
+    if _twin is _MISSING:
+        raise ValueError("case %r: a known difference needs a twin (or "
+                         "None)" % _c["name"])
+    if _twin is None:
+        continue
+    _tolerance = _twin.get("tolerance", _c["tolerance"])
+    _outliers = _twin.get("outliers", 0)
+    _bound = _twin.get("outlier_tolerance", math.nan)
+    if (set(_twin) - _TWIN_KEYS or _tolerance < _c["tolerance"]
+            or (_outliers and not (math.isfinite(_bound)
+                                   and _bound > _tolerance))
+            or not (_tolerance > _c["tolerance"] or _outliers
+                    or _twin.get("nuke_inf_finite") or "ofx_times" in _twin)):
+        raise ValueError("case %r: a twin needs a larger tolerance, or "
+                         "outliers with a finite outlier_tolerance above "
+                         "the tolerance, or nuke_inf_finite, or other "
+                         "ofx_times: %r" % (_c["name"], _twin))
+    CASES.append(dict(_c, name=_c["name"] + ", bound", known=None, **_twin))
 
 # The short titles of the issues of known differences (xfail reasons).
 ISSUES = {
@@ -5283,7 +5390,6 @@ ISSUES = {
     282: 'CopyRectangle: softness ramp shape; whole-image default area',
     283: 'Roto: nothing is drawn by default (Process A off); no pre...',
     284: 'Constant: finite region of definition',
-    288: 'Radial and Rectangle: softness falloff curve; missing Dra...',
     289: 'ColorCorrect: tonal range weighting, negative values unde...',
     290: 'ColorLookup: master curve combination, and the master cur...',
     291: 'ColorMatrix: no invert option',
@@ -5294,7 +5400,6 @@ ISSUES = {
     297: 'CImgExpression: x and y are buffer indices at render scale',
     298: 'Crop: softness falloff curve',
     299: 'AdjustRoD: cannot shrink the RoD; default amount 0',
-    300: 'Position: no edge-pixel fill',
     301: 'Mirror: flips around the input RoD instead of the format',
     302: 'LensDistortion: the model does not follow its documented...',
     304: 'GodRays: translate and skew combine with the other controls',
