@@ -33,7 +33,7 @@
 // Merge 3 (issue #277): the operators that differ from SupportExt's (ofxsMerging.h) outside [0, 1], alpha
 // values clamped to [0, 1] where they weigh the inputs, and Alpha masking that leaves each input unchanged where
 // the other one is transparent. Merge 1 and 2 keep MergeImages2D::mergePixel() unchanged.
-// The results match the tests/nuke reference (tests/nuke/cases.py: the Merge cases, with values from -1 to 3 and
+// The results match the tests/nuke reference (tests/nuke/cases/Merge.py: the Merge cases, with values from -1 to 3 and
 // alphas from -0.5 to 1.44). Foundry's documentation of the Merge node
 // (https://learn.foundry.com/nuke/content/reference_guide/merge_nodes/merge.html) gives the formulas in [0, 1].
 // Floating point only (maxValue 1): the processor works in float.

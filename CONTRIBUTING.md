@@ -255,7 +255,12 @@ only the jobs that its changes need.
   it to check that a refactoring or a build change keeps every output
   bit-identical; its header describes the results and exit statuses.
 - `tests/nuke`: compares plug-ins with a reference host, pixel by pixel, and
-  checks their parameter order; local only, see `tests/nuke/README.md`.
+  checks their parameter order; local only, see `tests/nuke/README.md`. The
+  cases of a plug-in are in its own module, `tests/nuke/cases/<Plugin>.py`
+  (with its known differences and the titles of their issues; its name is
+  given in `tests/nuke/README.md`), and the shared images and helpers in
+  `tests/nuke/cases/common.py`: a pull request edits only the modules of its
+  plug-ins.
 - The tests that run the plug-ins in Natron (NatronRenderer, its Python API or
   Natron projects) are in Natron-Tests, under `plugins/openfx-misc/`
   (https://github.com/NatronGitHub/Natron-Tests/tree/master/plugins/openfx-misc),

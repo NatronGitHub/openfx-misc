@@ -822,7 +822,7 @@ and last the Disc's tiled prefix sums, whose precision needs the most testing.
 ZDefocusCImg has the parameters of the same-named node of the reference host, in the same order,
 with the same defaults and ranges, and renders as it does at its defaults, within the differences
 below. It follows that node's
-features, not its defects; the parity tests ([tests/nuke/cases.py](../../tests/nuke/cases.py))
+features, not its defects; the parity tests ([tests/nuke/cases/ZDefocusCImg.py](../../tests/nuke/cases/ZDefocusCImg.py))
 record each difference below with a bound on its size.
 
 - **The disc's edge.** The reference's disc edge is softer than the area coverage of ours and

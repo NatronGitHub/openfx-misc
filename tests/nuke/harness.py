@@ -4,7 +4,8 @@ Each case renders the same small synthetic images through a Nuke node (in
 Nuke's terminal mode, `nuke --nc --safe -t`, one process per case: a Nuke
 Non-Commercial session allows only 10 node objects) and through the
 matching openfx-misc plug-in (with openfx's hostDemo), and compares the
-pixel values. The cases and the input images are in cases.py.
+pixel values. The cases and the input images are in cases/ (one module per
+plug-in, see cases/__init__.py).
 
 hostDemo's project is PAL SD (768x576 canonical, 720x576 pixels, pixel
 aspect ratio 768/720), so the Nuke formats get the same pixel aspect ratio:
@@ -128,7 +129,7 @@ def case_ofx_times(case):
     Retime) that asks the node for the matching, maybe fractional, time.
 
     Args:
-        case: a case dict (cases.py).
+        case: a case dict (cases/common.py).
 
     Returns:
         A list of times (float), one per frame.
@@ -408,7 +409,7 @@ def nuke_script(case, result_path):
     warmup = case.get("nuke_warmup")
     if warmup:
         # A first pass, whose values are kept apart: the first samples of a
-        # ColorCorrect with Mix Luminance differ (see cases.py).
+        # ColorCorrect with Mix Luminance differ (see cases/ColorCorrect.py).
         lines += [
             "        warm = [[out.sample(ch, x + 0.5, y + 0.5) for ch in %s]"
             % channels,
@@ -995,17 +996,9 @@ def run_quality_case(nuke, prefix, case, work):
                                flat_renders(converged, black=True))}
 
 
-def plugin_name(identifier):
-    """The short name of a plug-in, for test ids.
-
-    It is the last part of the OFX identifier, without "Plugin" and with
-    "CImg" at the end (e.g. Merge, BlurCImg).
-    """
-    plugin = identifier.split(".")[-1]
-    plugin = re.sub(r"Plugin$", "", plugin)
-    if plugin.startswith("CImg"):
-        plugin = plugin[len("CImg"):] + "CImg"
-    return plugin[0].upper() + plugin[1:]
+# The short name of a plug-in, for test ids (e.g. Merge, BlurCImg): that of
+# the modules of cases.
+plugin_name = cases.plugin_name
 
 
 def case_id(case):
