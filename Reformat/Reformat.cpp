@@ -85,6 +85,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // 2.1 and 1.2: with Black Outside, where the image is scaled down, Downscale Filtering Supersampling and
 //      Exact fade its edges (the output pixels just outside the source keep their footprint; the outer half of
 //      each edge was lost) and the region of definition grows by the filter's reach (SupportExt#387).
+// 3.0, 2.1 and 1.2: with the Box filter, when the host concatenates an upstream perspective (Preserve BBox
+//      lets it), each output pixel integrates the source over the box of its four corners projected into the
+//      source, not over its footprint linearized at its centre, so a tiled render equals the whole render
+//      (SupportExt#397). Renders that are not concatenated with a perspective are unchanged.
 
 #define kParamUseRoD "useRoD"
 #define kParamUseRoDLabel "Use Source RoD"

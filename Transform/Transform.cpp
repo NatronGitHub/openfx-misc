@@ -143,6 +143,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      Filtering Supersampling, Exact and Feline fade its edges (the output pixels just outside the source keep
 //      their footprint; the outer half of each edge was lost) and the region of definition grows by the filter's
 //      reach (SupportExt#387).
+// 1.1 and 2.0 (Transform, TransformMasked, DirBlur): with the Box filter, when the host concatenates an upstream
+//      perspective, each output pixel integrates the source over the box of its four corners projected into the
+//      source, not over its footprint linearized at its centre, so a tiled render equals the whole render
+//      (SupportExt#397). Renders that are not concatenated with a perspective are unchanged.
 
 #define kParamSrcClipChanged "srcClipChanged"
 
