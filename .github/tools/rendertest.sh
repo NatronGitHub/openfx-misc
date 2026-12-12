@@ -2388,10 +2388,17 @@ tests=(
     # frames 7 and 8 at 7.25. Before and After are not used: -3 and 30, outside the input (0 to 25), are read
     # as they are, not Black or Loop. The time domain is the host's default (the input's), whatever Duration
     # (hostDemo has parametric parameters only with --parametric, which rendertest does not pass yet, #569).
-    "Retime input frame keys Box|net.sf.openfx.Retime|general|float|notidentity+tol=0.05+mean=5.49,0,0,1||timing=1 -s lookup@0=0 -s lookup@20=10 --frames 11"
-    "Retime input frame Linear|net.sf.openfx.Retime|general|float|notidentity+tol=0.05+mean=7.24,0,0,1||timing=1 lookup=7.25 filter=2 shutter=2 --frames 3"
-    "Retime input frame before Black ignored|net.sf.openfx.Retime|general|float|tol=0.05+mean=-2.99,0,0,1||timing=1 lookup=-3 before=2 --frames 0"
-    "Retime input frame after Loop ignored|net.sf.openfx.Retime|general|float|tol=0.05+mean=29.94,0,0,1||timing=1 lookup=30 after=3 --frames 0"
+    # Input frame is set before Timing here: setting Timing keys an Input frame that was never set (below).
+    "Retime input frame keys Box|net.sf.openfx.Retime|general|float|notidentity+tol=0.05+mean=5.49,0,0,1||-s lookup@0=0 -s lookup@20=10 timing=1 --frames 11"
+    "Retime input frame Linear|net.sf.openfx.Retime|general|float|notidentity+tol=0.05+mean=7.24,0,0,1||lookup=7.25 timing=1 filter=2 shutter=2 --frames 3"
+    "Retime input frame before Black ignored|net.sf.openfx.Retime|general|float|tol=0.05+mean=-2.99,0,0,1||lookup=-3 timing=1 before=2 --frames 0"
+    "Retime input frame after Loop ignored|net.sf.openfx.Retime|general|float|tol=0.05+mean=29.94,0,0,1||lookup=30 timing=1 after=3 --frames 0"
+    # Setting Timing to Input frame (#598) keys an Input frame that was never set (no keys, value 0) to the
+    # identity over the input frame range (hostDemo's: 0 to 25), as the reference's menu node: t=10 shows input
+    # frame 10. An Input frame already set is kept (7 at t=3: input frame 7, an identity). hostDemo cannot
+    # disconnect Source (tests/natron covers the project range of a disconnected or one-frame input).
+    "Retime input frame default keys|net.sf.openfx.Retime|general|float|identity+tol=0.05+mean=10,0,0,1+keys:lookup=2+keyrange:lookup=0,25||timing=1 --frames 10"
+    "Retime input frame set is kept|net.sf.openfx.Retime|general|float|identity+tol=0.05+mean=6.99,0,0,1+keys:lookup=0+value:lookup=7||lookup=7 timing=1 --frames 3"
     "Retime filter timing triggers clip preferences|net.sf.openfx.Retime|filter|float|clipprefs=timing||--frames 0"
     # Shutter has no range, as the reference's shutter and length (negative: back from the output time), and a
     # 0 to 1 slider

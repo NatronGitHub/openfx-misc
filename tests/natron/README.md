@@ -25,6 +25,9 @@ The cases:
   - each of the R, G, B, A checkboxes of ColorLookup, and of the R, G, B
     checkboxes of HueCorrect, changes only its channel (#462);
   - the curves of ColorLookup, HueCorrect and HueKeyer (#317);
+  - Retime 2, Timing set to Input frame: Input frame, if never set, is keyed
+    to the identity over the input frame range (the project's for a
+    one-frame or disconnected input), and one already set is kept (#598);
   - CopyOFX with layers: a channel of another layer of A into the alpha, Layer
     Copy Layer, a channel of A into another layer of B, Inject into mask.a, and
     the mask channel picked by Natron's channel selector of the Mask input.

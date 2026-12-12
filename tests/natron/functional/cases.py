@@ -8,6 +8,10 @@
   R, G, B, A checkboxes of ColorLookup and the R, G, B checkboxes of
   HueCorrect (issue 462), and the curves of the three
   (https://github.com/NatronGitHub/openfx-misc/issues/317).
+- Retime 2, Timing set to Input frame: an Input frame that was never set is
+  keyed to the identity over the input frame range (the project's for a
+  one-frame or disconnected input), and one already set is kept
+  (https://github.com/NatronGitHub/openfx-misc/issues/598).
 - CopyOFX with the layers of its inputs (hostDemo's multiplane host has only
   the hard-coded layers, and renders the color layer), Inject, and the mask
   channel that Natron's channel selector of the Mask input picks.
@@ -388,3 +392,68 @@ CASES.update((f.__name__, (f, ())) for f in (copy_defaults_a_later, copy_layer_i
                                              copy_mask_from_b_layer, copy_layer_missing_in_a,
                                              copy_inject_no_mask, copy_to_layer_missing_in_b))
 
+
+RETIME = "net.sf.openfx.Retime"
+
+
+def _key_times(p):
+    """The key times of the first dimension of the animated param p."""
+    times = []
+    for i in range(p.getNumKeys(0)):
+        got = p.getKeyTime(i, 0)  # (found, time)
+        check(got[0], "no key %d" % i)
+        times.append(got[1])
+    return times
+
+
+def retime_input_frame_keys(app, input_range):
+    """Retime 2: setting Timing to Input frame keys Input frame to the identity (#598).
+
+    As the node of the reference's menu does, the keys are at the first and last frames of the
+    input, or of the project if the input has a single frame or is disconnected.
+
+    Args:
+        app: the Natron app.
+        input_range: the frame range of the Constant input, or None for no input.
+    """
+    require_plugins(RETIME, CONSTANT)
+    node = create(app, RETIME, 2)
+    if input_range is not None:
+        source = constant(app, (0.5, 0.25, 0.125, 1.))
+        param(source, "frameRange").set(*input_range)
+        connect(node, source)
+    if input_range is not None and input_range[1] > input_range[0]:
+        first, last = input_range
+    else:
+        project = app.getProjectParam("frameRange")
+        first, last = project.getValue(0), project.getValue(1)
+    lookup = param(node, "lookup")
+    check(lookup.getNumKeys(0) == 0, "Input frame has keys before Timing is set")
+    set_option(node, "timing", "frame")  # Input frame
+    times = _key_times(lookup)
+    check(times == [first, last], "Input frame keys at %s, expected %s" % (times, [first, last]))
+    # a quarter of the way too: an ease-in/ease-out curve also gives the middle
+    for t in (first, first + (last - first) / 4., (first + last) / 2., last):
+        got = lookup.getValueAtTime(t, 0)
+        check(abs(got - t) <= TOLERANCE, "Input frame at %g is %g, expected %g" % (t, got, t))
+
+
+def retime_input_frame_kept(app):
+    """Retime 2: an Input frame already set (7) is kept when Timing is set to Input frame (#598)."""
+    require_plugins(RETIME, CONSTANT)
+    node = create(app, RETIME, 2)
+    source = constant(app, (0.5, 0.25, 0.125, 1.))
+    param(source, "frameRange").set(5, 15)
+    connect(node, source)
+    lookup = param(node, "lookup")
+    lookup.set(7.)
+    set_option(node, "timing", "frame")  # Input frame
+    check(lookup.getNumKeys(0) == 0, "Input frame got keys at %s" % _key_times(lookup))
+    got = lookup.getValue(0)
+    check(got == 7., "Input frame is %g, expected 7" % got)
+
+
+CASES.update(("retime_input_frame_keys/" + name, (retime_input_frame_keys, (input_range,)))
+             for name, input_range in (("input_5_15", (5, 15)), ("one_frame", (7, 7)),
+                                       ("no_input", None)))
+CASES["retime_input_frame_kept"] = (retime_input_frame_kept, ())

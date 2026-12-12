@@ -4071,19 +4071,83 @@ def timewarp_case(name, lookup, filter_="box", length=None, frames=(0, 3),
         The case.
     """
     nuke = {"filter": filter_}
-    ofx = {"timing": "Input frame", "filter": filter_.capitalize()}
+    # Input frame is set before Timing: setting Timing to Input frame keys
+    # an Input frame that was never set (see menu_timewarp_post).
+    ofx = {}
     if isinstance(lookup, tuple):
         nuke["lookup"] = Script("{curve L x0 %r x6 %r}" % lookup)
         ofx["lookup@0"], ofx["lookup@6"] = lookup
     else:
         nuke["lookup"] = lookup
         ofx["lookup"] = lookup
+    ofx.update({"timing": "Input frame", "filter": filter_.capitalize()})
     if length is not None:
         nuke["length"] = length
         ofx["shutter"] = length
     ofx.update(ofx_extra or {})
     return case("TimeWarp lookup " + name, ("TimeWarp", nuke),
                 (ofx_id("Retime"), ofx), frames=list(frames), **TIME)
+
+
+def menu_timewarp_post(knobs=None, post=None):
+    """A "nuke_post" that makes n the node of the reference's Time menu.
+
+    The menu's TimeWarp entry runs a helper that creates a TimeWarp after
+    the selected node and keys its lookup to the identity over that node's
+    frame range (the project's if it has a single frame): here the input,
+    "frame", frames 0 to 25. The node of the case (n) is replaced by it.
+
+    Args:
+        knobs: the knobs set after the helper, e.g. the filter.
+        post: more Python lines, run after that (e.g. retime_post).
+
+    Returns:
+        The Python lines, for `nuke -t`.
+    """
+    lines = [
+        "from nukescripts.toolbars import create_time_warp",
+        "_src = n.input(0)",
+        "nuke.delete(n)",
+        # (no nuke.allNodes(): a Non-Commercial session allows only 10
+        # node objects)
+        "nuke.selectAll()",
+        "nuke.invertSelection()",
+        "_src.setSelected(True)",
+        "create_time_warp()",
+        "n = nuke.selectedNode()",
+        "assert n.Class() == 'TimeWarp' and n.input(0) is _src",
+        "_keys = [(k.x, k.y) for k in n['lookup'].animation(0).keys()]",
+        "assert _keys == [(0., 0.), (25., 25.)], _keys",
+    ]
+    lines += ["n[%r].setValue(%r)" % item for item in (knobs or {}).items()]
+    if post:
+        lines.append(post)
+    return "\n".join(lines)
+
+
+def menu_timewarp_case(name, filter_=None, frames=(0, 3, 12, 25),
+                       **kwargs):
+    """Retime, Timing set to Input frame, against the menu's TimeWarp.
+
+    Args:
+        name: the case name, after "TimeWarp (menu) ".
+        filter_: the filter (none, nearest or box), None for the default.
+        frames: the compared frames.
+        **kwargs: more case keys (e.g. a "nuke_post" for menu_timewarp_post
+            and "ofx_times").
+
+    Returns:
+        The case.
+    """
+    knobs, ofx = {}, {"timing": "Input frame"}
+    if filter_ is not None:
+        knobs["filter"] = filter_
+        ofx["filter"] = filter_.capitalize()
+    post = kwargs.pop("post", None)
+    return case("TimeWarp (menu) " + name, ("TimeWarp", {}),
+                (ofx_id("Retime"), ofx),
+                nuke_post=menu_timewarp_post(knobs, post),
+                frames=list(frames), **dict(TIME, **kwargs))
 
 
 def retime_post(speed):
@@ -4263,12 +4327,29 @@ CASES += [
     timewarp_case("7.25, length -100, box", 7.25, length=-100.),
     timewarp_case("7.25, length 0.5, box", 7.25, length=.5),
     timewarp_case("7.25, length 3.5, box", 7.25, length=3.5),
-    # The defaults: the reference's lookup is 0 (frame 0 at every time), and
-    # so is Input frame; Box with a length (Shutter) of 1.
-    case("TimeWarp defaults, Retime input frame defaults",
-         ("TimeWarp", {}),
-         (ofx_id("Retime"), {"timing": "Input frame"}),
-         frames=[0, 3], **TIME),
+    # The menu's TimeWarp (its lookup keyed to the identity over the input,
+    # frames 0 to 25), and Retime with Timing set to Input frame (keyed the
+    # same way): the input plays as it is, through the default filter, Box,
+    # with a length (Shutter) of 1, and through Nearest and None.
+    menu_timewarp_case("defaults, Retime Timing: Input frame"),
+    menu_timewarp_case("filter nearest", "nearest"),
+    menu_timewarp_case("filter none", "none"),
+    # At fractional times (a Retime downstream, filter none, samples the node
+    # at frame * speed): 10.25 to 10.75; Box averages 10.25 to 11.25.
+    menu_timewarp_case("at fractional times", frames=(41, 42, 43),
+                       ofx_times=[10.25, 10.5, 10.75],
+                       post=retime_post(.25)),
+    menu_timewarp_case("at fractional times, filter nearest", "nearest",
+                       frames=(41, 42, 43), ofx_times=[10.25, 10.5, 10.75],
+                       post=retime_post(.25)),
+    menu_timewarp_case("at fractional times, filter none", "none",
+                       frames=(41, 42, 43), ofx_times=[10.25, 10.5, 10.75],
+                       post=retime_post(.25)),
+    # Before the first and after the last key (DOCUMENTED below), and its
+    # twin: the end keys held (frames 0 and 25), 3 and 5 from the reference.
+    menu_timewarp_case("outside the input range", frames=(-3, 30)),
+    menu_timewarp_case("outside the input range, end keys held",
+                       frames=(-3, 30), tolerance=5.01),
     # An animated lookup (linear keys at frames 0 and 6): the source interval
     # goes from the lookup to Shutter input frames after it, not to the lookup
     # at the output time + Shutter (Speed's rule): the slopes 0.25, 0.5, 2 and
@@ -5159,7 +5240,23 @@ KNOWN = {
         # where the reference outputs the equalized pixel wherever the mask
         # is not 0 (the counted pixels are the same)
         "HistEQ Fraction, negative",
-        "HistEQ Fraction, mask 0.5 left, 0 right"] + [
+        "HistEQ Fraction, mask 0.5 left, 0 right",
+        # Retime, Timing set to Input frame, against the menu's TimeWarp,
+        # before the first and after the last frame of the input (0 to 25):
+        # the reference's lookup, keyed (0, 0) and (25, 25) by the menu's
+        # helper, extrapolates the identity (lookup(-3) = -3, lookup(30) =
+        # 30), and its output shows input frames -3 and 30 (red -3 and 30:
+        # the input, a Constant whose colour is the frame, gives them).
+        # Retime keys Input frame the same way, but OFX has no API for the
+        # extrapolation of a parameter's keys: hostDemo and Natron hold the
+        # first and last keys, so Retime shows frames 0 and 25 there. The
+        # whole image differs: the source frame differs, so every pixel that
+        # changes with time does. The twin, "... end keys held", accepts the
+        # measured deviation (3 at -3, 5 at 30) and fails on a regression.
+        # With an input that holds its first and last frames outside its
+        # range (e.g. a Read, Before and After Hold), the two show the same
+        # frames.
+        "TimeWarp (menu) outside the input range"] + [
             "Ramp %s, horizontal" % _t
             for _t in ("linear", "plinear", "smooth0", "smooth1", "smooth")],
 }
