@@ -172,7 +172,7 @@ for _name, _knobs, _kwargs in (
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
 KNOWN = {
     DOCUMENTED: [
-        # shears with Exact (the default) widen the filter on purpose; Off and Rows match
+        # shears with Exact (the default) widen the filter on purpose; Supersampling and Rows match
         ("Transform skewX 0.3", twin(400, 0.0041)),
         ("Transform skewY 0.3", twin(400, 0.004)),
         ("Transform skewX 1, checker", twin(88, 0.32)),
