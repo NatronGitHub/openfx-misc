@@ -22,7 +22,6 @@
  */
 
 #include <cmath>
-#include <cfloat> // DBL_MAX, FLT_MAX
 #include <algorithm>
 //#include <iostream>
 
@@ -31,6 +30,7 @@
 #include "ofxsRGBAProcessing.h"
 #include "ofxsCoords.h"
 #include "ofxsMacros.h"
+#include "ofxsNonFinite.h" // roundFromDouble
 #include "ofxsThreadSuite.h"
 #include "ofxsChoiceToEnum.h"
 
@@ -49,7 +49,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // History:
 // version 1.0: initial version
 // version 1.1: channels with nGamma = 0 (Log to Lin), or linRef <= 0 or density = 0 (Lin to Log), are passed through;
-//              the results are capped to the float range;
+//              a result beyond the float range is +-inf, an infinite input gives the limit (no NaN) (#661);
 //              NaN/inf-safe premultiply (SupportExt #73, #79);
 //              keep a premult value set by the user when the Source clip is connected after load (#460);
 //              an Operation value that is not an option (a corrupt project) fails the render with an error (#506)
@@ -206,25 +206,34 @@ protected:
             // the result is 0 (and pow may overflow to +inf, and 0 * inf is NaN)
             return 0.;
         }
-        // pow overflows to +inf with a tiny nGamma, which gives NaN when premultiplied by
-        // alpha = 0: cap the result to the float range (never NaN: linRef is finite and
-        // non-zero, pow is positive). It is unchanged whenever it fits in a float.
-        double ret = _linRef[c] * std::pow( 10.0, (xLog * 1023. - _logRef[c]) * _density[c] / _nGamma[c] );
+        double e = (xLog * 1023. - _logRef[c]) * _density[c] / _nGamma[c];
+        if ( std::isnan(e) && !std::isnan(xLog) ) {
+            // an infinite input with density 0 (inf * 0): the limit, 0
+            e = 0.;
+        }
 
-        return (std::max)( -(double)FLT_MAX, (std::min)(ret, (double)FLT_MAX) );
+        // pow may overflow to +inf with a tiny nGamma: the result is +-inf, never NaN (linRef is
+        // finite and non-zero, pow is positive)
+        return _linRef[c] * std::pow(10.0, e);
     }
 
     double lin2log(double xLin,
                    int c)
     {
-        // the log argument is positive (linRef > 0: lin2logUndefined), but it may overflow to
-        // +inf with a tiny linRef, and log(inf) * nGamma is NaN if nGamma = 0: cap it. Also cap
-        // the result to the float range (it overflows with a tiny density). Both are unchanged
-        // whenever they are finite and the result fits in a float.
-        double ratio = (std::min)( (std::max)(xLin, 1e-10) / _linRef[c], DBL_MAX );
-        double ret = (_logRef[c] + std::log10(ratio) * _nGamma[c] / _density[c]) / 1023.;
+        // the log argument is positive (linRef > 0: lin2logUndefined); for a finite input whose
+        // ratio overflows (a tiny linRef), the log is the difference of the logs
+        const double x = (std::max)(xLin, 1e-10);
+        const double ratio = x / _linRef[c];
+        const double logRatio = ( std::isinf(ratio) && std::isfinite(x) ) ?
+                                std::log10(x) - std::log10(_linRef[c]) : std::log10(ratio);
+        double term = logRatio * _nGamma[c] / _density[c];
+        if ( std::isnan(term) && !std::isnan(xLin) ) {
+            // an infinite input with nGamma = 0 (inf * 0): the limit, 0
+            term = 0.;
+        }
 
-        return (std::max)( -(double)FLT_MAX, (std::min)(ret, (double)FLT_MAX) );
+        // the result may overflow to +-inf with a tiny density, or be +inf for an infinite input
+        return (_logRef[c] + term) / 1023.;
     }
 
     // the conversion is undefined for this channel with these parameters (it would divide by zero,
@@ -342,7 +351,7 @@ public:
                     if ( ( (c == 0) && processR ) ||
                          ( (c == 1) && processG ) ||
                          ( (c == 2) && processB ) ) {
-                        tmpPix[c] = log2lin(unpPix[c], c);
+                        tmpPix[c] = roundFromDouble<float>( log2lin(unpPix[c], c) ); // +-inf beyond the float range
                     } else {
                         tmpPix[c] = unpPix[c]; // copied back from the source below
                     }
@@ -414,7 +423,7 @@ public:
                     if ( ( (c == 0) && processR ) ||
                          ( (c == 1) && processG ) ||
                          ( (c == 2) && processB ) ) {
-                        tmpPix[c] = lin2log(unpPix[c], c);
+                        tmpPix[c] = roundFromDouble<float>( lin2log(unpPix[c], c) );
                     } else {
                         tmpPix[c] = unpPix[c]; // copied back from the source below
                     }
