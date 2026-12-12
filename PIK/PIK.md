@@ -51,8 +51,8 @@ the output modes, the Bg luminance and chroma, and finally the unpremultiplied a
 outputs. Each stage feeds the next one: the key gives the matte that the screen subtraction uses,
 and every later stage refines the matte or the colour. PIKColor then gets its own section, since it
 is a node graph built from PIK and other plug-ins, followed by how the two are used together. The
-last sections cover the edge cases, the cost, how a GPU port would work, and the comparison with
-the reference host. The
+last sections cover the edge cases, the cost, how a GPU port would work, the comparison with
+the reference host, and where the method comes from. The
 figures are drawn as SVG by [`doc/figures.py`](doc/figures.py), a standard-library Python script,
 which also renders them to the PNG files shown here (with `rsvg-convert`).
 
@@ -539,6 +539,38 @@ the first and the third is still open; for the second, PIK's rule is decided:
 - **Replace Source, where the matte is raised.** The other keyer adds $\Delta$ times the screen
   colour, which puts back what the screen subtraction removed. PIK adds $\Delta\,F$.
 
+## Origins
+
+PIK is inspired by two image-based keyers, Paul Lambert's IBK and Pieter Van Houte's KAK for
+Fusion, which both key the footage against a clean plate rather than a single screen colour. Its
+key comes from a formula that Tony Iraoka published in 2015, when he broke IBK down for a green
+screen [[4]](#ref-4):
+
+```math
+\alpha =
+\begin{cases}
+1 & \text{if } A_g - A_r\,rw - A_b\,gbw \le 0, \\
+\operatorname{clamp}\left( 1 - \dfrac{A_g - A_r\,rw - A_b\,gbw}{B_g - B_r\,rw - B_b\,gbw} \right) & \text{otherwise,}
+\end{cases}
+```
+
+where $A$ is the pre-processed foreground, $B$ the clean plate, $rw$ the red weight and $gbw$ the
+green/blue weight. With $A = P$, $B = C$, $w_r = rw$ and $w_o = gbw$, this is the matte
+$\alpha_K$ of section 2 followed by the clamp of section 4. PIK adds the guards for a screen colour
+without key and, from version 2, takes the negative components of the screen colour as 0.
+
+Two rules that act after the key are PIK's own design, added in October 2016: the inside and
+outside masks bound the matte, as $\max(\alpha, m_{in})$ and $\min(\alpha, 1 - m_{out})$, and the
+Source replace method adds $\Delta\,F$ where the matte is raised. They do not
+follow the reference host's other keyer, whose rules are listed in the
+[known differences](#known-differences-from-the-reference-host): a mask value that bounds the matte
+is what a holdout or a garbage matte means, and adding the foreground rather than the screen colour
+does not put back what the screen subtraction removed. This is why PIK keeps its rules.
+
+For further reading, an IBK tutorial on image-based keying [[5]](#ref-5) and a video of the
+basic IBK workflow [[6]](#ref-6) show how the keyer and its clean plate are used, and
+the "IBK stacked technique" [[7]](#ref-7) stacks several keying passes for difficult footage.
+
 ## References
 
 <a id="ref-1"></a>[1] A. R. Smith and J. F. Blinn, "Blue screen matting", Proceedings of SIGGRAPH 96,
@@ -550,3 +582,17 @@ and international programme exchange", [itu.int/rec/R-REC-BT.709](https://www.it
 <a id="ref-3"></a>[3] ITU-R Recommendation BT.2020, "Parameter values for ultra-high definition television
 systems for production and international programme exchange",
 [itu.int/rec/R-REC-BT.2020](https://www.itu.int/rec/R-REC-BT.2020).
+
+<a id="ref-4"></a>[4] T. Iraoka, "secret of IBK", tiraokan. (blog), July 2015,
+[tiraoka.blogspot.com/2015/07/secret-of-ibk.html](https://tiraoka.blogspot.com/2015/07/secret-of-ibk.html).
+
+<a id="ref-5"></a>[5] The Foundry, "Image-Based Keying", Nuke Getting Started tutorial (archived
+copy of 2018),
+[web.archive.org](http://web.archive.org/web/20180324122402/http://help.thefoundry.co.uk:80/nuke/content/getting_started/tutorial3/image_based_keying.html).
+
+<a id="ref-6"></a>[6] Foundry, "Nuke | Basic Workflows: Image Based Keyer (IBK) (Part 1)", video,
+[youtube.com/watch?v=-GmMC0AYXJ4](https://www.youtube.com/watch?v=-GmMC0AYXJ4).
+
+<a id="ref-7"></a>[7] Compositing Mentor, "Advanced Keying Breakdown: ALPHA 1.4 - IBK Stacked
+Technique", July 2014,
+[compositingmentor.com](https://compositingmentor.com/2014/07/19/advanced-keying-breakdown-alpha-1-4-ibk-stacked-technique/).
