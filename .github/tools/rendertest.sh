@@ -543,7 +543,7 @@ if out0:
                 errors.append("t=0: no mean for channel(s) %s (null: no finite value, or an infinite mean), expected %s"
                               % (",".join(str(c) for c, v in enumerate(mean) if v is None), expect[5:]))
             elif len(want) != len(mean) or any(v is not None and abs(v - w) > tol for v, w in zip(mean, want)):
-                errors.append("t=0: mean %s, expected %s (tolerance %g)" % (",".join("%.7g" % v for v in mean), expect[5:], tol))
+                errors.append("t=0: mean %s, expected %s (tolerance %g)" % (",".join(fmt("%.7g", v) for v in mean), expect[5:], tol))
             else:
                 # the sign of an infinite mean, from the output image
                 errors += ["t=0: " + e for e in infsigns(out0, want, "mean")]
@@ -3343,18 +3343,19 @@ tests=(
     # lower one counts more pixels, and 2.5e-5 (above the peak alpha) gives 0
     "CImgZDefocus disc, FFT, unpremultiplied|net.sf.cimg.CImgZDefocus|general|float|tol=1e-5+max=1,1,1,0.0000241305+mean=0.637894,0.637894,0.637894,0.0000152588||--frames 0 -i Source=file:impulse256.pfm+impulse256.alpha.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=240 maxSize=130 blurInside=0"
     # An infinite pixel of the premultiplied Source (+inf and -inf: hot64.pfm) only reaches the
-    # pixels whose kernel covers it, as with a direct convolution, where it gives +-inf (which the
-    # output clamps to +-FLT_MAX), and the constant 0.5 around stays 0.5 beyond it. The Disc of
+    # pixels whose kernel covers it, as with a direct convolution, where it gives +-inf (kept
+    # infinite by the output; the alpha 2 of the hot pixel adds its kernel weight to the alpha
+    # 1 there), and the constant 0.5 around stays 0.5 beyond it. The Disc of
     # radius 4 (as for "disc edge", |dx| <= 3 and |dy| <= 3 at the pixel aspect ratio of PAL), on
     # the direct path: its prefix sums spread them over the rest of the row (inf - inf is NaN).
     # Along the row, the last pixel of the +inf disc, (13,24), the first of the -inf one, (15,24),
     # the pixel between them, and the rest of the row to the right; along the column, the last
     # pixel in, (10,27), and the first out
-    "CImgZDefocus non-finite pixels, disc, last in|net.sf.cimg.CImgZDefocus|general|float|tol=1e33+mean=3.40282e38,3.40282e38,3.40282e38,1||--frames 0 -i Source=file:hot64.pfm+hot64.alpha.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=8 maxSize=40 --window 13,24,14,25"
-    "CImgZDefocus non-finite pixels, disc, -inf|net.sf.cimg.CImgZDefocus|general|float|tol=1e33+mean=-3.40282e38,-3.40282e38,-3.40282e38,1||--frames 0 -i Source=file:hot64.pfm+hot64.alpha.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=8 maxSize=40 --window 15,24,16,25"
+    "CImgZDefocus non-finite pixels, disc, last in|net.sf.cimg.CImgZDefocus|general|float|tol=1e-5+mean=inf,inf,inf,1.019915||--frames 0 -i Source=file:hot64.pfm+hot64.alpha.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=8 maxSize=40 --window 13,24,14,25"
+    "CImgZDefocus non-finite pixels, disc, -inf|net.sf.cimg.CImgZDefocus|general|float|tol=1e-5+mean=-inf,-inf,-inf,1.019915||--frames 0 -i Source=file:hot64.pfm+hot64.alpha.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=8 maxSize=40 --window 15,24,16,25"
     "CImgZDefocus non-finite pixels, disc, between|net.sf.cimg.CImgZDefocus|general|float|tol=1e-6+mean=0.5,0.5,0.5,1||--frames 0 -i Source=file:hot64.pfm+hot64.alpha.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=8 maxSize=40 --window 14,24,15,25"
     "CImgZDefocus non-finite pixels, disc, right|net.sf.cimg.CImgZDefocus|general|float|range=0.4999,1.0001||--frames 0 -i Source=file:hot64.pfm+hot64.alpha.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=8 maxSize=40 --window 22,24,64,25"
-    "CImgZDefocus non-finite pixels, disc, column in|net.sf.cimg.CImgZDefocus|general|float|tol=1e33+mean=3.40282e38,3.40282e38,3.40282e38,1||--frames 0 -i Source=file:hot64.pfm+hot64.alpha.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=8 maxSize=40 --window 10,27,11,28"
+    "CImgZDefocus non-finite pixels, disc, column in|net.sf.cimg.CImgZDefocus|general|float|tol=1e-5+mean=inf,inf,inf,1.026077||--frames 0 -i Source=file:hot64.pfm+hot64.alpha.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=8 maxSize=40 --window 10,27,11,28"
     "CImgZDefocus non-finite pixels, disc, column out|net.sf.cimg.CImgZDefocus|general|float|tol=1e-6+mean=0.5,0.5,0.5,1||--frames 0 -i Source=file:hot64.pfm+hot64.alpha.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=8 maxSize=40 --window 10,28,11,29"
     # The Disc of radius 40 (Size 80 at Maximum Size 130), on the FFT path (the FFT routine of
     # ConvolveCImg), which leaves the non-finite pixels out of the FFT and adds them back over
@@ -3362,11 +3363,12 @@ tests=(
     # starts at x 162 (without the add-back, the pixels inside would be about 0.5; an inf in the
     # FFT spread NaN over the whole image). The last pixel in along the row, every pixel between
     # the two discs, the first pixel of the -inf one, and the last pixel in and the first out along
-    # the column
-    "CImgZDefocus non-finite pixels, disc, FFT, last in|net.sf.cimg.CImgZDefocus|general|float|tol=1e33+mean=3.40282e38,3.40282e38,3.40282e38,1||--frames 0 -i Source=file:hot256.pfm+hot256.alpha.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=80 maxSize=130 blurInside=0 --window 128,90,129,91"
+    # the column. The alpha 2 of a hot pixel adds its kernel weight to the alpha 1 of the pixels
+    # it reaches: 1.000139 along the row, 1.000046 at the end of the column
+    "CImgZDefocus non-finite pixels, disc, FFT, last in|net.sf.cimg.CImgZDefocus|general|float|tol=1e-5+mean=inf,inf,inf,1.000139||--frames 0 -i Source=file:hot256.pfm+hot256.alpha.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=80 maxSize=130 blurInside=0 --window 128,90,129,91"
     "CImgZDefocus non-finite pixels, disc, FFT, between|net.sf.cimg.CImgZDefocus|general|float|range=0.4999,1.0001||--frames 0 -i Source=file:hot256.pfm+hot256.alpha.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=80 maxSize=130 blurInside=0 --window 129,90,162,91"
-    "CImgZDefocus non-finite pixels, disc, FFT, -inf|net.sf.cimg.CImgZDefocus|general|float|tol=1e33+mean=-3.40282e38,-3.40282e38,-3.40282e38,1||--frames 0 -i Source=file:hot256.pfm+hot256.alpha.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=80 maxSize=130 blurInside=0 --window 162,90,163,91"
-    "CImgZDefocus non-finite pixels, disc, FFT, column in|net.sf.cimg.CImgZDefocus|general|float|tol=1e33+mean=3.40282e38,3.40282e38,3.40282e38,1||--frames 0 -i Source=file:hot256.pfm+hot256.alpha.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=80 maxSize=130 blurInside=0 --window 90,131,91,132"
+    "CImgZDefocus non-finite pixels, disc, FFT, -inf|net.sf.cimg.CImgZDefocus|general|float|tol=1e-5+mean=-inf,-inf,-inf,1.000139||--frames 0 -i Source=file:hot256.pfm+hot256.alpha.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=80 maxSize=130 blurInside=0 --window 162,90,163,91"
+    "CImgZDefocus non-finite pixels, disc, FFT, column in|net.sf.cimg.CImgZDefocus|general|float|tol=1e-5+mean=inf,inf,inf,1.000046||--frames 0 -i Source=file:hot256.pfm+hot256.alpha.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=80 maxSize=130 blurInside=0 --window 90,131,91,132"
     "CImgZDefocus non-finite pixels, disc, FFT, column out|net.sf.cimg.CImgZDefocus|general|float|tol=1e-5+mean=0.5,0.5,0.5,1||--frames 0 -i Source=file:hot256.pfm+hot256.alpha.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=80 maxSize=130 blurInside=0 --window 90,132,91,133"
     # An opaque in-focus pixel hides the blurred farther slice behind it, even where that is
     # infinite (0 * inf is NaN): the -inf at (18,24), at depth 2 (x < 20, blurred by the Disc of
@@ -3377,7 +3379,7 @@ tests=(
     # +inf, blurred by the Disc of the last level (radius 3.13 at Maximum Size 4, |dx| <= 3), up
     # to (15,24); the rest of the row stays 0.5 (a clamp to FLT_MAX gave finite sums too large
     # for the prefix sums, 0.382 to the right of the discs)
-    "CImgZDefocus bloom beyond the float range, last in|net.sf.cimg.CImgZDefocus|general|float|tol=1e33+mean=3.40282e38,3.40282e38,3.40282e38,1||--frames 0 -i Source=file:big64.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=8 maxSize=4 bloom=1 bloomThreshold=0.8 bloomGain=4 --window 15,24,16,25"
+    "CImgZDefocus bloom beyond the float range, last in|net.sf.cimg.CImgZDefocus|general|float|tol=1e-6+mean=inf,inf,inf,1||--frames 0 -i Source=file:big64.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=8 maxSize=4 bloom=1 bloomThreshold=0.8 bloomGain=4 --window 15,24,16,25"
     "CImgZDefocus bloom beyond the float range, right|net.sf.cimg.CImgZDefocus|general|float|range=0.4999,1.0001||--frames 0 -i Source=file:big64.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=8 maxSize=4 bloom=1 bloomThreshold=0.8 bloomGain=4 --window 16,24,64,25"
     # Edge-repeat boundary conditions: outside of the Source, its edge pixels are repeated. The
     # vertical ramp (y + 0.5)/32, blurred by the Gaussian (Filter Shape 0) at the blur radius 4 (the
