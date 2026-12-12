@@ -86,11 +86,11 @@ on:
     # check at all, and a required check that is never reported blocks the merge (and the merge queue)
     # for good; their changes job finds the same files (IGNORED below, which must stay in sync with
     # this list) and skips the build jobs, which then report success. Not tests/released-versions.txt,
-    # .github/tools or release.yml (build_linux_rocky9 compares its container), which the jobs read.
+    # .github/tools or release.yml (build_linux_rocky9 compares its container), which the jobs read,
+    # nor LICENSE, which package-release.sh ships in the bundles.
     paths-ignore:
       - Documentation/**
       - '**/*.md'
-      - LICENSE
       - README-hosts.txt
       - gpl-header-c.txt
       - .gitignore
@@ -211,7 +211,7 @@ jobs:
           HEAD_SHA: ${{ github.event.merge_group.head_sha }}
           CI_SKIP: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci:skip') }}
           # the push trigger's paths-ignore, as one extended regular expression on the whole path
-          IGNORED: '^(Documentation/.*|.*\.md|LICENSE|README-hosts\.txt|gpl-header-c\.txt|\.gitignore|tests/(nuke|resolve)/.*|\.github/workflows/(nightly|natron-testing)\.yml|\.github/parameters/(osmesa-install\.sha256|release-python-requirements\.txt))$'
+          IGNORED: '^(Documentation/.*|.*\.md|README-hosts\.txt|gpl-header-c\.txt|\.gitignore|tests/(nuke|resolve)/.*|\.github/workflows/(nightly|natron-testing)\.yml|\.github/parameters/(osmesa-install\.sha256|release-python-requirements\.txt))$'
         run: |
           files="$RUNNER_TEMP/changed-files"
           raw="$RUNNER_TEMP/changed-raw"
@@ -250,10 +250,6 @@ jobs:
               echo "ci:skip: no C or C++ change: every build job is skipped"
               full=false cxx=false
             fi
-            if [ "$failed" = true ]; then
-              echo "::warning::grep failed on the list of changed files: every job runs"
-              full=true cxx=true
-            fi
             # README.md is ignored, but its plug-in list is checked in the Ubuntu job (a required
             # check): when that job would be skipped, check the list here, and on a failure run the
             # job, which fails at its README step, so that a wrong list is never merged
@@ -261,6 +257,11 @@ jobs:
                ! python3 .github/tools/plugin-table.py check-readme .; then
               echo "::error::the plug-in list of README.md is wrong: the Ubuntu job runs to report it"
               full=true
+            fi
+            # last, so that a grep error in any test above, the README one included, runs every job
+            if [ "$failed" = true ]; then
+              echo "::warning::grep failed on the list of changed files: every job runs"
+              full=true cxx=true
             fi
           else
             echo "::warning::the changes are unknown (no merge commit, the merge group's base could not be fetched, or IGNORED is empty): every job runs"
