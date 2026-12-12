@@ -47,7 +47,6 @@ Cases: CASES is a list of dicts with
 - "ofx_times": the times hostDemo renders, one per frame, for a case whose
   "nuke_post" adds a time node (e.g. a Retime) that samples the node at
   those, maybe fractional, times (Nuke's sample() only takes whole frames);
-- "major": the plug-in major version hostDemo uses (default: the newest);
 - "nuke_warmup": sample the compared pixels of each frame once before the
   compared samples (in Nuke, the first sample of a ColorCorrect with Mix
   Luminance differs, whatever the pixel, and sampling that pixel again
@@ -1041,14 +1040,9 @@ CASES += [
          (ofx_id("GradePlugin"), {"gamma": rgba(.5), "clampBlack": 0,
                                   "premult": 1, "premultInvert": 1}),
          input="alpha_beyond", channels="rgba", tolerance=1e-4),
-    # Clamp Black is off by default (#272); the obsolete major versions
-    # (ColorCorrect 2, ColorMatrix 2, Saturation 2, HSVTool 1) clamp by
-    # default, and match with it off.
+    # Clamp Black is off by default (#272).
     case("ColorCorrect defaults (negatives)", ("ColorCorrect", {}),
          (ofx_id("ColorCorrectPlugin"), {}), input="ramp"),
-    case("ColorCorrect 2 defaults, clamp black off", ("ColorCorrect", {}),
-         (ofx_id("ColorCorrectPlugin"), {"clampBlack": 0}), input="ramp",
-         major=2),
     case("ColorCorrect contrast 2", ("ColorCorrect", {"contrast": 2.}),
          (ofx_id("ColorCorrectPlugin"), {"MasterContrast": rgba(2.)}),
          input="ramp", tolerance=1e-4),
@@ -1077,11 +1071,6 @@ CASES += [
                                          "MasterGamma": rgba(0.)}),
          input="ramp", region=(0, 0, 8, HEIGHT), channels="r",
          tolerance=1e-4),
-    case("ColorCorrect 2 contrast 2, positive values",
-         ("ColorCorrect", {"contrast": 2.}),
-         (ofx_id("ColorCorrectPlugin"), {"MasterContrast": rgba(2.),
-                                         "clampBlack": 0}),
-         input="ramp", region=(8, 7, 24, HEIGHT), tolerance=1e-4, major=2),
     # The tone ranges are weighted by the luminance of the input; with
     # colours, the weights differ by up to 0.012 (the Rec. 709 luminance
     # coefficients differ in the fourth decimal).
@@ -1149,15 +1138,6 @@ CASES += [
              "outputGreen": [.2126, .7152, .0722, 0.],
              "outputBlue": [.0193, .1192, .9505, 0.]}),
          input="ramp", tolerance=1e-4),
-    case("ColorMatrix 2 Rec.709 to XYZ, clamp black off",
-         ("ColorMatrix", {"matrix": Script(
-             "{0.4124 0.3576 0.1805} {0.2126 0.7152 0.0722}"
-             " {0.0193 0.1192 0.9505}")}),
-         (ofx_id("ColorMatrixPlugin"), {
-             "outputRed": [.4124, .3576, .1805, 0.],
-             "outputGreen": [.2126, .7152, .0722, 0.],
-             "outputBlue": [.0193, .1192, .9505, 0.], "clampBlack": 0}),
-         input="ramp", tolerance=1e-4, major=2),
     case("ColorMatrix invert",
          ("ColorMatrix", {"matrix": Script("{2 0 0} {0 1 0} {0 0 1}"),
                           "invert": True}),
@@ -1167,10 +1147,6 @@ CASES += [
     case("Saturation 0.5", ("Saturation", {"saturation": 0.5}),
          (ofx_id("SaturationPlugin"), {"saturation": 0.5}), input="ramp",
          tolerance=SATURATION_TOLERANCE),
-    case("Saturation 2 0.5, clamp black off",
-         ("Saturation", {"saturation": 0.5}),
-         (ofx_id("SaturationPlugin"), {"saturation": 0.5, "clampBlack": 0}),
-         input="ramp", tolerance=SATURATION_TOLERANCE, major=2),
     case("Saturation 2 on (.9, .1, .1)", ("Saturation", {"saturation": 2.}),
          (ofx_id("SaturationPlugin"), {"saturation": 2.}), input="red",
          tolerance=SATURATION_TOLERANCE),
@@ -1188,9 +1164,6 @@ CASES += [
          input="hues", tolerance=1e-4),
     case("HSVTool defaults (negatives)", ("HSVTool", {}),
          (ofx_id("HSVToolPlugin"), {}), input="ramp", channels="rgba"),
-    case("HSVTool 1 defaults, clamp black off", ("HSVTool", {}),
-         (ofx_id("HSVToolPlugin"), {"clampBlack": 0}), input="hues",
-         channels="rgba", tolerance=1e-4, major=1),
     case("HSVTool hue rotation 90, saturation -0.3, brightness 0.2",
          ("HSVTool", {"huerotation": 90., "saturation": -.3,
                       "brightness": .2}),
@@ -1901,35 +1874,28 @@ for _op in MERGE_MASKABLE_OPERATORS + ["over"]:
 # Mix apply.
 _B_NONE = {"BChannelsR": 0, "BChannelsG": 0, "BChannelsB": 0, "BChannelsA": 0}
 _OUT_ALPHA = {"OutputChannelsR": 0, "OutputChannelsG": 0, "OutputChannelsB": 0}
-for _major in (None, 2, 1):
-    _version = "" if _major is None else " %d" % _major
-    _kw = {} if _major is None else {"major": _major}
-    CASES += [
-        case("Merge%s over, A disconnected, B channels none" % _version,
-             ("Merge2", {"Bchannels": "none"}),
-             (ofx_id("MergePlugin"), dict(_B_NONE)),
-             nuke_inputs=["Ba01"], clips={"Source": "Ba01"},
-             channels="rgba", **_kw),
-        case("Merge%s over, A disconnected, B channels rgb" % _version,
-             ("Merge2", {"Bchannels": "rgb"}),
-             (ofx_id("MergePlugin"), {"BChannelsA": 0}),
-             nuke_inputs=["Ba01"], clips={"Source": "Ba01"},
-             channels="rgba", **_kw),
-        case("Merge%s over, A disconnected, output alpha, B channels none"
-             % _version,
-             ("Merge2", {"Bchannels": "none", "output": "alpha"}),
-             (ofx_id("MergePlugin"), dict(_B_NONE, **_OUT_ALPHA)),
-             nuke_inputs=["Ba01"], clips={"Source": "Ba01"},
-             channels="rgba", **_kw),
-        case("Merge%s over, A disconnected, B channels rgb, mask and mix 0.5"
-             % _version,
-             ("Merge2", dict(MASKED, Bchannels="rgb", mix=.5)),
-             (ofx_id("MergePlugin"), {"BChannelsA": 0, "mix": .5}),
-             nuke_inputs=["Ba01", None, "mask"],
-             clips={"Source": "Ba01", "Mask": "mask"},
-             channels="rgba", tolerance=1e-4, **_kw),
-    ]
 CASES += [
+    case("Merge over, A disconnected, B channels none",
+         ("Merge2", {"Bchannels": "none"}),
+         (ofx_id("MergePlugin"), dict(_B_NONE)),
+         nuke_inputs=["Ba01"], clips={"Source": "Ba01"},
+         channels="rgba"),
+    case("Merge over, A disconnected, B channels rgb",
+         ("Merge2", {"Bchannels": "rgb"}),
+         (ofx_id("MergePlugin"), {"BChannelsA": 0}),
+         nuke_inputs=["Ba01"], clips={"Source": "Ba01"},
+         channels="rgba"),
+    case("Merge over, A disconnected, output alpha, B channels none",
+         ("Merge2", {"Bchannels": "none", "output": "alpha"}),
+         (ofx_id("MergePlugin"), dict(_B_NONE, **_OUT_ALPHA)),
+         nuke_inputs=["Ba01"], clips={"Source": "Ba01"},
+         channels="rgba"),
+    case("Merge over, A disconnected, B channels rgb, mask and mix 0.5",
+         ("Merge2", dict(MASKED, Bchannels="rgb", mix=.5)),
+         (ofx_id("MergePlugin"), {"BChannelsA": 0, "mix": .5}),
+         nuke_inputs=["Ba01", None, "mask"],
+         clips={"Source": "Ba01", "Mask": "mask"},
+         channels="rgba", tolerance=1e-4),
     case("Merge over, mask and mix 0.5",
          ("Merge2", dict(MASKED, mix=.5)), (ofx_id("MergePlugin"),
                                             {"mix": .5}),
@@ -2394,14 +2360,6 @@ CASES += [
          (ofx_id("KeyerPlugin"), {**KEYER_ABCD, "show": "Unpremultiplied",
                                   "invert": 1}),
          input="ramp", channels="a", tolerance=KEYER_LUMINANCE_TOLERANCE),
-    # Version 1 has the opposite polarity: its Invert gives the reference.
-    case("Keyer version 1, inverted, luminance key",
-         ("Keyer", {"operation": "luminance key",
-                    "range": [.2, .4, .6, .8]}),
-         (ofx_id("KeyerPlugin"), {**KEYER_ABCD, "show": "Unpremultiplied",
-                                  "invert": 1}),
-         input="ramp", channels="a", tolerance=KEYER_LUMINANCE_TOLERANCE,
-         major=1),
     case("Keyer saturation key", ("Keyer", {"operation": "saturation key"}),
          (ofx_id("KeyerPlugin"), {"mode": "Saturation"}), input="ramp",
          channels="a", tolerance=1e-5),
@@ -2806,21 +2764,9 @@ CASES += [
                                 "size": [cx(500), 376], "softness": 40}),
          **dict(GEN, tolerance=1e-4)),
 ]
-# Radial and Rectangle 3 (#288): Smooth, the default Falloff, is the curve of the reference (the cases above); version 2
-# (obsolete) is compared too, and a tiny Softness.
+# Radial and Rectangle 3 (#288): Smooth, the default Falloff, is the curve
+# of the reference (the cases above). Below: a tiny Softness, and the RoD.
 CASES += [
-    case("Radial 2 area 100,100-600,476 softness 1",
-         ("Radial", {"area": [100, 100, 600, 476]}),
-         (ofx_id("Radial"), {"bottomLeft": [cx(100), 100],
-                             "size": [cx(500), 376]}),
-         major=2, **dict(GEN, tolerance=1e-4)),
-    case("Radial 2 softness 0.3, plinear",
-         ("Radial", {"area": [100, 100, 600, 476], "softness": .3,
-                     "plinear": True}),
-         (ofx_id("Radial"), {"bottomLeft": [cx(100), 100],
-                             "size": [cx(500), 376], "softness": .3,
-                             "plinear": 1}),
-         major=2, **dict(GEN, tolerance=1e-4)),
     case("Radial softness 0.001",
          ("Radial", {"area": [100, 100, 600, 476], "softness": .001}),
          (ofx_id("Radial"), {"bottomLeft": [cx(100), 100],
@@ -2832,11 +2778,6 @@ CASES += [
          (ofx_id("Radial"), {"bottomLeft": [cx(16), 0],
                              "size": [cx(16), 24]}),
          input="checker", compare="rod", channels="rgba", tolerance=1e-6),
-    case("Rectangle 2 softness 40",
-         ("Rectangle", {"area": [100, 100, 600, 476], "softness": 40}),
-         (ofx_id("Rectangle"), {"bottomLeft": [cx(100), 100],
-                                "size": [cx(500), 376], "softness": 40}),
-         major=2, **dict(GEN, tolerance=1e-4)),
     # Over a connected input (#533): the RoD is the input's, with no border where the area reaches its edges (right
     # and bottom; the input is the format, and the reference crops to the format by default).
     case("Rectangle area 16,0-32,24 over the input, RoD",
@@ -3047,9 +2988,8 @@ CASES += [
          input="ramp", region=INNER, channels="rgba", tolerance=1e-3),
 ]
 # Two pins, geometry only: a rotation by 90 degrees of the pixel grid, with
-# Impulse (pixel centres map to pixel centres). Version 2 computes the
-# similarity on the pixel grid, as the reference; version 1 in canonical
-# coordinates (a rotation and a scale of 1 / PAR in pixels, DOCUMENTED).
+# Impulse (pixel centres map to pixel centres): the similarity is computed
+# on the pixel grid, as the reference.
 _TWO_PINS_90 = {"enable3": False, "enable4": False,
                 "from1": [0, 0], "from2": [32, 0],
                 "to1": [32, 0], "to2": [32, 32]}
@@ -3061,10 +3001,6 @@ CASES += [
          ("CornerPin2D", dict(_TWO_PINS_90, filter="impulse")),
          (ofx_id("CornerPinPlugin"), _TWO_PINS_90_OFX),
          input="ramp", channels="rgba"),
-    case("CornerPin 1 two pins rotate 90 impulse (canonical similarity)",
-         ("CornerPin2D", dict(_TWO_PINS_90, filter="impulse")),
-         (ofx_id("CornerPinPlugin"), _TWO_PINS_90_OFX),
-         input="ramp", channels="rgba", major=1),
 ]
 for _pins in (1, 2, 3):
     _enables = {"enable%d" % i: i <= _pins for i in range(1, 5)}
@@ -3490,12 +3426,6 @@ CASES += [
                               "distortionDenominator0": .1}),
          (ofx_id("LensDistortion"), {"k1": .1, "direction": "Distort"}),
          input="ramp", region=INNER, channels="rgba", tolerance=2e-3),
-    # version 4 (obsolete): Direction defaults to Distort
-    case("LensDistortion 4 k1 0.1 (default: distort)",
-         ("LensDistortion2", {"output": "Redistort",
-                              "distortionDenominator0": .1}),
-         (ofx_id("LensDistortion"), {"k1": .1}), major=4,
-         input="ramp", region=INNER, channels="rgba", tolerance=2e-3),
     case("LensDistortion k1 0.1, k2 0.05, center 0.1,0.2, redistort",
          ("LensDistortion2", dict(LENS_K1K2C, output="Redistort")),
          (ofx_id("LensDistortion"), dict(OFX_LENS_K1K2C,
@@ -3786,13 +3716,6 @@ CASES += [
          ("Dilate", {"size": 1.5}),
          (CIMG + "CImgDilate", {"size": [1.5, 1.5]}), input="premult",
          channels="rgba"),
-    # Version 2 (obsolete): integer sizes, in pixels (1.5 is (1, 2)).
-    case("Dilate size 1.5 (DilateCImg 2: 1, 2)", ("Dilate", {"size": 1.5}),
-         (CIMG + "CImgDilate", {"size": [1, 2]}), input="impulse",
-         channels="rgba", major=2),
-    case("Dilate size -1 (ErodeCImg 2: 1)", ("Dilate", {"size": -1}),
-         (CIMG + "CImgErode", {"size": [1, 1]}), input="hash",
-         channels="rgba", major=2),
     case("Dilate defaults (DilateCImg defaults)", ("Dilate", {}),
          (CIMG + "CImgDilate", {}), input="impulse", channels="rgba"),
     # The reference's "Erode (fast)" menu entry creates a Dilate with its
@@ -3950,11 +3873,6 @@ CASES += [
          ("Erode", {"size": 0, "blur": 1}),
          ("eu.cimg.ErodeBlur", {"size": [0, 0], "blur": 1}), input="mask",
          channels="rgba"),
-    # version 4: a triangle filter of width 2*|size|, other thresholds,
-    # black outside the image
-    case("Erode (blur) defaults (ErodeBlur 4)", ("Erode", {}),
-         ("eu.cimg.ErodeBlur", {}), input="mask", channels="rgba",
-         tolerance=1e-4, major=4),
     # MedianCImg 3: the size is a radius per axis, rounded half up, default
     # 3 (a 7x7 box), with the edge pixels repeated, as in the reference.
     case("Median defaults (MedianCImg defaults)", ("Median", {}),
@@ -3986,14 +3904,6 @@ CASES += [
          ("Median", {"channels": "rgba"}),
          (CIMG + "CImgMedian", {"NatronOfxParamProcessA": 1}),
          input="premult", channels="rgba"),
-    # MedianCImg 2 (obsolete): one integer radius, default 1 (a 3x3 box), and
-    # a smaller box at the image borders (compared away from them).
-    case("Median size 1 (MedianCImg 2 defaults)", ("Median", {"size": 1}),
-         (CIMG + "CImgMedian", {}), input="hash", channels="rgb",
-         nuke_par=1, region=(1, 1, 31, 31), major=2),
-    case("Median size 3 (MedianCImg 2: 3)", ("Median", {}),
-         (CIMG + "CImgMedian", {"size": 3}), input="hash", channels="rgb",
-         nuke_par=1, region=(3, 3, 29, 29), major=2),
     case("Convolve2 3x3 kernel, edges", ("Convolve2", {}),
          (CIMG + "CImgConvolve", {}), nuke_inputs=["ramp", "kernel"],
          clips={"Source": "ramp", "Filter": "kernel"}, channels="rgba",
@@ -5144,11 +5054,6 @@ CASES += [
 # pixels).
 DOCUMENTED = 318
 KNOWN = {
-    288: [
-        # version 2 (obsolete): the Softness at the pixel corner nearest to the center (Radial) or without the
-        # extra pixel (Rectangle), and Quadratic by default
-        "Radial 2 area 100,100-600,476 softness 1", "Radial 2 softness 0.3, plinear",
-        "Rectangle 2 softness 40"],
     DOCUMENTED: [
         # Exposure with Black Point 1 and no exposure change (red, green and
         # blue 0): the reference outputs NaN in every processed channel (on
@@ -5195,13 +5100,6 @@ KNOWN = {
         # the reference processes all channels by default (#271)
         "Add 0.1, alpha (all channels)", "Multiply 2, alpha (all channels)",
         "Gamma 0.5, alpha (all channels)",
-        # ErodeBlurCImg 4 (obsolete) blurs with a triangle filter, remaps
-        # with other thresholds, and is black outside the image (version 5:
-        # as the reference)
-        "Erode (blur) defaults (ErodeBlur 4)",
-        # version 1 maps two pins with a similarity of canonical coordinates
-        # (version 2: of the pixel grid, as the reference)
-        "CornerPin 1 two pins rotate 90 impulse (canonical similarity)",
         "Log2Lin lin2log", "ColorWheel defaults, whole disc",
         "ColorWheel gamma 1, whole disc",
         "ColorWheel area 100,100-600,476, whole project",
@@ -5283,7 +5181,6 @@ ISSUES = {
     282: 'CopyRectangle: softness ramp shape; whole-image default area',
     283: 'Roto: nothing is drawn by default (Process A off); no pre...',
     284: 'Constant: finite region of definition',
-    288: 'Radial and Rectangle: softness falloff curve; missing Dra...',
     289: 'ColorCorrect: tonal range weighting, negative values unde...',
     290: 'ColorLookup: master curve combination, and the master cur...',
     291: 'ColorMatrix: no invert option',
