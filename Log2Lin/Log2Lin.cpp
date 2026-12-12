@@ -22,7 +22,7 @@
  */
 
 #include <cmath>
-#include <cfloat> // DBL_MAX, FLT_MAX
+#include <cfloat> // DBL_MAX
 #include <algorithm>
 //#include <iostream>
 
@@ -31,6 +31,7 @@
 #include "ofxsRGBAProcessing.h"
 #include "ofxsCoords.h"
 #include "ofxsMacros.h"
+#include "ofxsNonFinite.h" // roundFromDouble
 #include "ofxsThreadSuite.h"
 #include "ofxsChoiceToEnum.h"
 
@@ -48,7 +49,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // History:
 // version 1.0: initial version
 // version 1.1: also pass through the channels where black and white are almost equal (the offset rounds to 1),
-//              or where the offset overflows; Log to Lin results are capped to the float range;
+//              or where the offset overflows; a Log to Lin result beyond the float range is +-inf (#661);
 //              NaN/inf-safe premultiply (SupportExt #73, #79);
 //              keep a premult value set by the user when the Source clip is connected after load (#460);
 //              an Operation value that is not an option (a corrupt project) fails the render with an error (#506)
@@ -192,13 +193,9 @@ protected:
     double log2lin(double xLog,
                    int c)
     {
-        double retval = _gain[c] * (std::pow(10., (1023. * xLog - _whitepoint[c]) * 0.002 / _gamma[c]) - _offset[c]);
-
-        // pow overflows to +inf with a small gamma (e.g. kParamGammaMin), which gives NaN when
-        // premultiplied by alpha = 0: cap the result to the float range. The result is never
-        // NaN (the gain is finite and non-zero, the offset is finite), and it is unchanged
-        // whenever it fits in a float.
-        return (std::max)( -(double)FLT_MAX, (std::min)(retval, (double)FLT_MAX) );
+        // pow may overflow to +inf with a small gamma (e.g. kParamGammaMin): the result is +-inf,
+        // never NaN (the gain is finite and non-zero, the offset is finite)
+        return _gain[c] * (std::pow(10., (1023. * xLog - _whitepoint[c]) * 0.002 / _gamma[c]) - _offset[c]);
     }
 
     double lin2log(double xLin,
@@ -332,7 +329,7 @@ public:
                     if ( ( (c == 0) && processR ) ||
                          ( (c == 1) && processG ) ||
                          ( (c == 2) && processB ) ) {
-                        tmpPix[c] = log2lin(unpPix[c], c);
+                        tmpPix[c] = roundFromDouble<float>( log2lin(unpPix[c], c) ); // +-inf beyond the float range
                     } else {
                         tmpPix[c] = unpPix[c];
                     }
@@ -401,7 +398,7 @@ public:
 
                 // process the pixel (the actual computation goes here)
                 for (int c = 0; c < 3; ++c) {
-                    tmpPix[c] = lin2log(unpPix[c], c);
+                    tmpPix[c] = roundFromDouble<float>( lin2log(unpPix[c], c) );
                 }
                 tmpPix[3] = unpPix[3];
                 ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
