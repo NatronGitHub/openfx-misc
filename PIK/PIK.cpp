@@ -421,7 +421,10 @@ enum ColorspaceEnum
 #define kParamOutputMode "show"
 #define kParamOutputModeLabel "Output Mode"
 #define kParamOutputModeHint \
-    "What image to output."
+    "What image to output. The Source output, and the Clean Plate output with C connected (and a Screen Type other " \
+    "than Pick), are pass-throughs of their input: a host that uses this shortcut outputs the input unchanged, so " \
+    "its NaN and infinite samples stay as they are, and an RGB input gets the alpha that the host gives it. When " \
+    "PIK renders these outputs itself, it replaces those samples with finite ones and makes an RGB input opaque."
 #define kParamOutputModeOptionSource "Source", "The PFg input (or Fg input, if PFg is not connected).", "source"
 #define kParamOutputModeOptionSourceAlpha "Source Alpha", "The Alpha channel from the PFg input (or Fg input, if PFg is not connected), displayed as luminance.", "sourcealpha"
 #define kParamOutputModeOptionCleanPlate "Clean Plate", "The clean plate from the C input; if C is not connected, the screen color with the Pick screen type, else transparent black.", "cleanplate"
