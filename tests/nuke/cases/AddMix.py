@@ -79,3 +79,9 @@ KNOWN = {
         # 704 of 1024 pixels, by up to 0.44
         ("AddMix A disconnected, alpha", twin(712, 0.44))],
 }
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {
+    _side + "Channels" + _c: _knob
+    for _side, _knob in (("A", "A"), ("B", "B"), ("Output", "output"))
+    for _c in "RGBA"}

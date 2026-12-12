@@ -21,3 +21,6 @@ CASES += [
          clips={"Source": "Ba", "A": "Aa", "Mask": "mask"},
          channels="rgba", tolerance=1e-5),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {"maskInvert": "invertMask"}

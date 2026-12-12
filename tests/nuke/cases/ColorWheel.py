@@ -1,6 +1,6 @@
 """The compatibility cases of ColorWheel (net.sf.openfx.ColorWheel)."""
 
-from cases.common import DOCUMENTED, GEN, case, cx, ofx_id, twin
+from cases.common import DOCUMENTED, GEN, PARAM_AREA, case, cx, ofx_id, twin
 
 CASES = []
 
@@ -60,3 +60,6 @@ KNOWN = {
         ("ColorWheel gamma 1, whole disc", twin(40, 0.17)),
         ("ColorWheel area 100,100-600,476, whole project", twin(21, 0.18))],
 }
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = PARAM_AREA

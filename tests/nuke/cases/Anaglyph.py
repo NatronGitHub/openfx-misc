@@ -48,3 +48,6 @@ CASES +=     sized("Anaglyph sizes, center right",
              ("Anaglyph", {"views": Script("left right")}),
              (ofx_id("anaglyphPlugin"), {"views": [0, 1]}), (0, 0, 30, 24),
              views=["left"], tolerance=1e-3)
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {"amtcolor": "amtcolour"}

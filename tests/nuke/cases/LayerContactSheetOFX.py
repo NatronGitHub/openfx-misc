@@ -129,3 +129,9 @@ CASES += [
     _layer_contact_sheet("4 layers, automatic, 64x64, gap 2", 64, 64, 3, 4,
                          auto=True, gap=2, planes=LAYER_PLANES[1:]),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {
+    "resolution": "width", "rowsColumns": "rows",
+    "autoDims": "autodims", "rowOrder": "roworder",
+    "colOrder": "colorder"}

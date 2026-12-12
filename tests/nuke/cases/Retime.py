@@ -360,3 +360,6 @@ KNOWN = {
         ("TimeWarp (menu) outside the input range",
          {"frames": [0, 25], "ofx_times": [-3, 30]})],
 }
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {"reverseInput": "reverse"}

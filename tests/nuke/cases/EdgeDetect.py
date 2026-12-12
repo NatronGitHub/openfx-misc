@@ -59,3 +59,6 @@ CASES += [
                                      threshold=2.5)),
          input="greychecker", channels="rgba", tolerance=1e-4),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {"filter": "edgedetector"}

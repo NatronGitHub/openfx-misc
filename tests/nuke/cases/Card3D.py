@@ -69,3 +69,13 @@ KNOWN = {
         # builds, as for CornerPin.
         ("Card3D skew x 20, rotate z 30", twin(8, 0.0038))],
 }
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = dict(
+    {"axisXformOrder": "xform_order", "axisRotOrder": "rot_order",
+     "axisTranslate": "translate", "axisRotate": "rotate",
+     "axisScaling": "scaling", "axisUniformScale": "uniform_scale",
+     "axisSkew": "skew", "axisPivot": "pivot_translate",
+     "axisUseMatrix": "useMatrix"},
+    **{"axisMatrix%d%d" % (_i, _j): "matrix"
+       for _i in range(1, 5) for _j in range(1, 5)})

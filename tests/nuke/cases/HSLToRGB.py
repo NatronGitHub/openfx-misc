@@ -13,3 +13,6 @@ CASES += [
          ("Colorspace", {"colorspace_in": "HSL", "colorspace_out": "sRGB"}),
          (ofx_id("HSLToRGB"), {}), input="hues01", tolerance=1e-4),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_EXCLUDED = "Nuke's Colorspace is a different node"

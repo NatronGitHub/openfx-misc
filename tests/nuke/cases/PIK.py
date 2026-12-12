@@ -191,3 +191,8 @@ CASES.append(case(
     ("IBKColourV3", {"screen_type": "blue"}),
     (ofx_id("PIK"), {"screenType": "C-Blue", "show": "Clean Plate"}),
     nuke_inputs=[None], clips={"Source": "hues01"}, channels="rgba"))
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {
+    "screenType": "st", "color": "colour", "ubl": "ublu",
+    "ubc": "ubcr"}

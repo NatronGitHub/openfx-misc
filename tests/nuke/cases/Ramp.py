@@ -1,6 +1,6 @@
 """The compatibility cases of Ramp (net.sf.openfx.Ramp)."""
 
-from cases.common import DOCUMENTED, GEN, case, cx, ofx_id, twin
+from cases.common import DOCUMENTED, GEN, PARAM_OUTPUT, case, cx, ofx_id, twin
 
 CASES = []
 
@@ -36,3 +36,7 @@ KNOWN = {
         ("Ramp smooth1, horizontal", twin(4436, 0.0015)),
         ("Ramp smooth, horizontal", twin(4364, 0.0016))],
 }
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = dict(PARAM_OUTPUT, point0="p0", point1="p1",
+                           color1="color")

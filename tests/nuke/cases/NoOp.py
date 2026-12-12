@@ -18,3 +18,6 @@ CASES += [
          input="views", views=["left", "right"], frames=[0, 4],
          channels="rgba", tolerance=1e-6),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_EXCLUDED = "Nuke's NoOp has no knobs"

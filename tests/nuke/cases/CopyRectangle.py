@@ -1,6 +1,6 @@
 """The compatibility cases of CopyRectangle (net.sf.openfx.CopyRectanglePlugin)."""
 
-from cases.common import case, cx, ofx_id
+from cases.common import PARAM_AREA, case, cx, ofx_id
 
 CASES = []
 
@@ -41,3 +41,6 @@ CASES += [
          nuke_inputs=["black", "white"], clips={"B": "black", "A": "white"},
          channels="rgba", tolerance=1e-4),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = PARAM_AREA

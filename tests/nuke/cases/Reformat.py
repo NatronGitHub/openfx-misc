@@ -55,3 +55,9 @@ KNOWN = {
         ("Reformat to box 20x12 fit, reference black outside",
          twin(46, 0.48))],
 }
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {
+    "reformatType": "type", "boxSize": "box_width",
+    "boxPar": "box_pixel_aspect", "reformatScale": "scale",
+    "reformatCentered": "center", "preserveBB": "pbb"}

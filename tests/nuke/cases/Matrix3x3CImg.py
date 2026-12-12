@@ -19,3 +19,8 @@ CASES += [
                                     "matrix32": -1}),
          input="ramp", channels="rgba", tolerance=1e-4),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {
+    "matrix%d%d" % (_i, _j): "matrix"
+    for _i in range(1, 4) for _j in range(1, 4)}

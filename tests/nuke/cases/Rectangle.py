@@ -1,6 +1,6 @@
 """The compatibility cases of Rectangle (net.sf.openfx.Rectangle)."""
 
-from cases.common import GEN, case, cx, ofx_id
+from cases.common import GEN, PARAM_AREA, PARAM_OUTPUT, case, cx, ofx_id
 
 CASES = []
 
@@ -29,3 +29,6 @@ CASES += [
                                 "size": [cx(16), 24]}),
          input="checker", compare="rod", channels="rgba", tolerance=1e-6),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = dict(PARAM_OUTPUT, color1="color", **PARAM_AREA)

@@ -218,3 +218,6 @@ KNOWN = {
         # elsewhere; 53 of the 1024 pixels past 1e-3, which its twin allows.
         ("GodRays scale 0", twin(55, 0.017))],
 }
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {"skewX": "skew", "skewY": "skew"}

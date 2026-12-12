@@ -60,3 +60,8 @@ CASES += [
          clips={"A": "element"}, channels="rgba",
          context="general", region=(1, 0, WIDTH, HEIGHT)),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_EXCLUDED = (
+    "one param in common with Shuffle2 (its mappings are our output "
+    "channels; in1, out1 and the others have no param)")

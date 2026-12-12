@@ -963,3 +963,9 @@ KNOWN = {
         ("VectorBlur2 invert_uv, blur_uv linear, offset 0, vb_rand",
          dict(twin(224, 5.5), tolerance=1))],
 }
+
+# Parameter order (test_param_order.py).
+    # VectorBlur2's knobs (the reference's menu node)
+PARAM_NAMES = {
+    "channelU": "uv", "channelV": "uv", "motionAmount": "scale",
+    "shutterOffset": "offset"}

@@ -24,3 +24,7 @@ CASES += [
                                         "invert": 1}),
          input="ramp"),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {
+    "output" + _c: "matrix" for _c in ("Red", "Green", "Blue", "Alpha")}

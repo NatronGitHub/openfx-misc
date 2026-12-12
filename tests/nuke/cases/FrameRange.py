@@ -19,3 +19,6 @@ CASES += [
                                  "after": "Original"}),
          frames=[5, 15, 25], **TIME),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {"frameRange": "first_frame"}

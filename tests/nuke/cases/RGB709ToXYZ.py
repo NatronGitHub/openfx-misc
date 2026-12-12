@@ -9,3 +9,6 @@ CASES += [
          ("Colorspace", {"colorspace_out": "CIE-XYZ"}),
          (ofx_id("RGB709ToXYZ"), {}), input="hues", tolerance=5e-4),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_EXCLUDED = "Nuke's Colorspace is a different node"

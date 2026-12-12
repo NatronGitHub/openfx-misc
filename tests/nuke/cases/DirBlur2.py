@@ -1,7 +1,7 @@
 """The compatibility cases of DirBlur2 (net.sf.openfx.DirBlur2)."""
 
-from cases.common import (DB_C, DB_LIN, DB_RAD, DOCUMENTED, db, db_rod,
-    quality_twin, twin, value_twin)
+from cases.common import (DB_C, DB_LIN, DB_RAD, DOCUMENTED,
+    PARAM_DIRBLUR2_NAMES, db, db_rod, quality_twin, twin, value_twin)
 
 CASES = []
 
@@ -1061,3 +1061,6 @@ KNOWN = {
         ("DirBlurWrapper radial, PixelAspect 2, pixeloffset 2, samples 3, RoD",
          value_twin(5.1))],
 }
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = PARAM_DIRBLUR2_NAMES

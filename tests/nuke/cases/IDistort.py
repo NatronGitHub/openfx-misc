@@ -176,6 +176,10 @@ KNOWN = {
         ("IDistort uv = rgb, alpha ramp from 0", twin(17, 0.017))],
 }
 
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {"channelU": "uv", "channelV": "uv",
+                           "unpremultUV": "premultiplied"}
+
 # The titles of its issues (xfail reasons).
 ISSUES = {
     581: 'IDistort 3: UV Scale far outside the slider',

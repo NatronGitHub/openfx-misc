@@ -240,3 +240,6 @@ KNOWN = {
 # The plug-ins of the cases of a loop of this module over several plug-ins
 # (see __init__.py).
 OTHER_PLUGINS = ("TransformMasked",)
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {"invert": "invert_matrix"}

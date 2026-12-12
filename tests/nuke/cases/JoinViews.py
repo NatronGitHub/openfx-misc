@@ -21,3 +21,7 @@ CASES += [
          clips={"Left": "keymix_A", "Right": "keymix_B"},
          **dict(VIEWS3, input=None)),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_EXCLUDED = (
+    "no params in common (Nuke's viewassoc names the view of each input)")

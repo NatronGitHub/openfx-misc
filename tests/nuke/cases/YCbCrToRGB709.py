@@ -10,3 +10,6 @@ CASES += [
          (ofx_id("YCbCrToRGB709"), {"transferFunction": "sRGB"}),
          input="hues01", tolerance=1e-4),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_EXCLUDED = "Nuke's Colorspace is a different node"

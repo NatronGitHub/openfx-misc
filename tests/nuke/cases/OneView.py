@@ -16,3 +16,6 @@ CASES += [
     case("OneView 3 views, center", ("OneView", {"view": "center"}),
          (ofx_id("oneViewPlugin"), {"view": 2}), **VIEWS3),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_EXCLUDED = "one param in common (view)"

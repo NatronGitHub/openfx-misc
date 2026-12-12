@@ -52,3 +52,6 @@ CASES += [
          nuke_inputs=["frame", "white"], clips={"1": "frame", "2": "white"},
          frames=[1, 2, 3, 24, 47, 48, 49], channels="rgba", tolerance=1e-4),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {"crossDissolve": "dissolve"}

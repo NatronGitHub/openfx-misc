@@ -110,3 +110,10 @@ CASES += [
          nuke_inputs=["Ba", "Aa"], clips={"Source": "Ba", "A": "Aa"},
          channels="rgba", tolerance=1e-4),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {
+    _side + "Channels" + _c: _knob
+    for _side, _knob in (("A", "Achannels"), ("B", "Bchannels"),
+                         ("Output", "output"))
+    for _c in ("", "R", "G", "B", "A")}

@@ -95,3 +95,8 @@ CASES += [
                                    "checker", "ramp"], gap=3,
                    column_order="Snake"),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {
+    "resolution": "width", "rowsColumns": "rows",
+    "frameRange": "startframe"}

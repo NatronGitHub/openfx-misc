@@ -1359,4 +1359,16 @@ ISSUES = {
     318: 'Documented differences (intentional, from OFX, or accepted)',
 }
 
+# A rectangle given by bottomLeft and size is Nuke's area (or box).
+PARAM_AREA = {"bottomLeft": "area", "size": "area"}
+
+# The output channels of a shape generator are Nuke's "output".
+PARAM_OUTPUT = {"NatronOfxParamProcess" + _c: "output" for _c in "RGBA"}
+
+# DirBlur2 and DirBlur2Bare (DirBlurWrapper and DirBlur have the same knobs)
+PARAM_DIRBLUR2_NAMES = dict(
+    {"type": "BlurType", "center": "BlurCenter", "length": "BlurLength",
+     "angle": "BlurAngle"},
+    **{"NatronOfxParamProcess" + _c: "BlurLayer" for _c in "RGBA"})
+
 # The known differences are in the KNOWN of each plug-in module.

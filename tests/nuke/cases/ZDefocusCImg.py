@@ -783,3 +783,10 @@ KNOWN = {
         ("ZDefocus2 channels rgb (ZDefocusCImg Process A off)",
          twin(245, 0.0043))],
 }
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {
+    "depthChannel": "z_channel", "depthType": "math",
+    "focusPoint": "focal_point", "focus": "center",
+    "depthOfFocus": "dof", "blurInside": "blur_dof",
+    "filterShape": "shape", "aspectRatio": "aspect"}

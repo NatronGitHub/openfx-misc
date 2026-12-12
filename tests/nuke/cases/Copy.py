@@ -289,3 +289,8 @@ KNOWN = {
     DOCUMENTED: [
         ("Copy rgba, fringe on an inverted mask", twin(259, 3.9))],
 }
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {
+    "layerCopy": "channels", "metadataFrom": "metainput",
+    "rangeFrom": "rangeinput"}

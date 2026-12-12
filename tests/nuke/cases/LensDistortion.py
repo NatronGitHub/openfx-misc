@@ -256,3 +256,10 @@ KNOWN = {
         # twin.
         ("LensDistortion twist 45, scale 2,0.5, undistort", twin(449, 3.0))],
 }
+
+# Parameter order (test_param_order.py).
+    # the Nuke model's coefficients are LensDistortion2's NukeX Classic
+    # knobs; Direction is its Mode (output)
+PARAM_NAMES = {
+    "k1": "distortionDenominator0", "k2": "distortionDenominator1",
+    "center": "centre", "direction": "output"}

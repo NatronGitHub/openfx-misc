@@ -11,3 +11,7 @@ CASES += [
          ("FrameBlend", {"numframes": 6}), (ofx_id("FrameBlend"), {}),
          frames=[10], **TIME),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {
+    "frameRange": "startframe", "inputRange": "getinputrange"}

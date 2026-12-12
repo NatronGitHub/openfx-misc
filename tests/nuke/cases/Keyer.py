@@ -119,3 +119,11 @@ CASES += [
          context="general", channels="a",
          tolerance=KEYER_LUMINANCE_TOLERANCE),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = dict(
+    {"mode": "operation"},
+    # The four points of the key are Nuke's range.
+    **{_p: "range" for _p in ("softnessLower", "toleranceLower",
+                              "center", "toleranceUpper",
+                              "softnessUpper")})

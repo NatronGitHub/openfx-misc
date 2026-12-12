@@ -26,3 +26,7 @@ CASES += [
          frames=[1, 3, 13, 21], ofx_times=[0.5, 1.5, 6.5, 10.5],
          channels="rgba", tolerance=1e-4),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {
+    "dissolveIn": "in", "dissolveOut": "out"}

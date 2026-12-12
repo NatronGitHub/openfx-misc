@@ -1,6 +1,6 @@
 """The compatibility cases of Roto (net.sf.openfx.RotoPlugin)."""
 
-from cases.common import DOCUMENTED, case, ofx_id, twin
+from cases.common import DOCUMENTED, PARAM_OUTPUT, case, ofx_id, twin
 
 CASES = []
 
@@ -71,3 +71,6 @@ KNOWN = {
     DOCUMENTED: [
         ("Roto no clip, Source in a box", twin(478, 2.0))],
 }
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = PARAM_OUTPUT

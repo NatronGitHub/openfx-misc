@@ -10,3 +10,6 @@ CASES += [
          nuke_inputs=["Ba", "Aa"], clips={"Source": "Ba", "1": "Aa"},
          channels="rgba"),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_EXCLUDED = "one param in common (which)"

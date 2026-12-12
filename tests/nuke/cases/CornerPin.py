@@ -88,3 +88,8 @@ KNOWN = {
         ("CornerPin2D four pins", twin(88, 0.0026)),
         ("CornerPin2D shrink, checker", twin(96, 0.039))],
 }
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = dict(
+    {"setToInputRod": "set_to_input"},
+    **{"transform_row%d" % _i: "transform_matrix" for _i in (1, 2, 3)})

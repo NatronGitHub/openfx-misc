@@ -29,3 +29,6 @@ KNOWN = {
         # range of the input, so no twin.
         ("Premult, RGB input", None)],
 }
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {"premultChannel": "alpha"}

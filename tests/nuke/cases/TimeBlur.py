@@ -61,3 +61,6 @@ CASES += [
                                "shutterOffset": "Start"}),
          frames=[10], **TIME),  # hostDemo does not enforce the maximum
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {"division": "divisions"}

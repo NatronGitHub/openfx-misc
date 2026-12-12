@@ -179,3 +179,7 @@ KNOWN = {
         ("STMap shift 0.495,0.505, impulse, checker", twin(212, 1.8)),
         ("STMap shift 0.4902,0.4898, impulse, checker", twin(212, 1.8))],
 }
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {"channelU": "uv", "channelV": "uv",
+                        "unpremultUV": "premultiplied"}

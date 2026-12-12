@@ -295,3 +295,17 @@ CASES += [
     for _output, _conversion, _option in (("hue", "hue", 1),
                                           ("min(all)", "all", 7))
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {
+    "hueRange": "huesrcs", "hueRangeRolloff": "huerolloffrange",
+    "saturationRange": "satsrcs", "saturationAdjustment": "saturation",
+    "saturationRangeRolloff": "satrolloffrange",
+    "brightnessRange": "brtsrcs", "brightnessAdjustment": "brightness",
+    "brightnessRangeRolloff": "brtrolloffrange",
+    # The reference's HMask, SMask and BMask channel knobs are our
+    # HMask, SMask and BMask inputs.
+    "hueMaskInvert": "invert_hue_mask",
+    "saturationMaskInvert": "invert_sat_mask",
+    "brightnessMaskInvert": "invert_bright_mask",
+    "outputAlpha": "output", "outputAlphaInvert": "invert_alpha_mask"}

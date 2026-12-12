@@ -25,3 +25,6 @@ CASES += [
          (ofx_id("AdjustRoDPlugin"), {"addPixels": [16, 16]}),
          input="element", channels="rgba", region=(0, 0, 26, 32)),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_EXCLUDED = "one param in common (numpixels)"

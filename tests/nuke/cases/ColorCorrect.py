@@ -93,3 +93,12 @@ CASES += [
          (ofx_id("ColorCorrectPlugin"), {"test": 1}), input="grey_ramp",
          tolerance=1e-4),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {
+    # The Master group's params; the other groups' are named
+    # e.g. ShadowsGain, Nuke's shadows.gain.
+    "MasterSaturation": "saturation", "MasterContrast": "contrast",
+    "MasterGamma": "gamma", "MasterGain": "gain",
+    "MasterOffset": "offset",
+    "range": "lookup"}  # the tonal ranges (Nuke: a curve)

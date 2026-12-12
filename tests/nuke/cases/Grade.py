@@ -98,3 +98,8 @@ KNOWN = {
         ("Grade fringe on an inverted mask", twin(259, 3.0)),
         ("Grade fringe on an inverted mask -0.5 to 1.5", twin(259, 3.0))],
 }
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {
+    "offset": "add", "clampBlack": "black_clamp",
+    "clampWhite": "white_clamp"}

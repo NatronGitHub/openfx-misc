@@ -34,3 +34,6 @@ CASES += [
          nuke_inputs=["hues01", "mask"],
          clips={"Source": "hues01", "Mask": "mask"}, tolerance=1e-4),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_EXCLUDED = "Nuke's Colorspace is a different node"

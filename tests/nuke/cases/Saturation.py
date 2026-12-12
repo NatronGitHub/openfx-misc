@@ -24,3 +24,6 @@ CASES += [
                                        "luminanceMath": "Max"}),
          input="hues", tolerance=1e-4),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {"luminanceMath": "mode"}

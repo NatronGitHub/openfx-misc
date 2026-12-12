@@ -31,3 +31,6 @@ CASES += [
          (ofx_id("ConstantPlugin"), {"outputComponents": "Alpha",
                                      "color": [.25, -.5, 1.5, .75]}), **GEN),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {"frameRange": "first"}

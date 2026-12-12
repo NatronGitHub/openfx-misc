@@ -12,3 +12,6 @@ CASES += [
     case("Unpremult, RGB input", ("Unpremult", {}), (ofx_id("Unpremult"), {}),
          input="ramp_rgb", channels="rgb"),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {"premultChannel": "alpha"}

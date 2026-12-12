@@ -1,7 +1,7 @@
 """The compatibility cases of DirBlur2Bare (net.sf.openfx.DirBlur2Bare)."""
 
-from cases.common import (DB_C, DB_LIN, DB_RAD, DOCUMENTED, db, db_rod,
-    quality_twin, twin, value_twin)
+from cases.common import (DB_C, DB_LIN, DB_RAD, DOCUMENTED,
+    PARAM_DIRBLUR2_NAMES, db, db_rod, quality_twin, twin, value_twin)
 
 CASES = []
 
@@ -44,3 +44,6 @@ KNOWN = {
         ("DirBlur zoom, length -10, centre 100,80, Quality 2, RoD",
          value_twin(3.1))],
 }
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = PARAM_DIRBLUR2_NAMES

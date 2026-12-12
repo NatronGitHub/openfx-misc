@@ -34,3 +34,6 @@ KNOWN = {
         ("Position 3,4 on an element, edges seen downstream",
          twin(873, 1.4))],
 }
+
+# Parameter order (test_param_order.py).
+PARAM_EXCLUDED = "one param in common (translate)"

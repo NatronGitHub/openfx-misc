@@ -41,3 +41,7 @@ CASES += [
                                  "blackOutside": 0}),
          input="ramp", channels="rgba", tolerance=1e-3),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {
+    "bottomLeft": "box", "size": "box", "blackOutside": "crop"}

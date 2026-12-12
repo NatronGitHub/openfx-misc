@@ -140,3 +140,6 @@ KNOWN = {
         ("HistEQ Fraction, negative", None),
         ("HistEQ Fraction, mask 0.5 left, 0 right", twin(518, 0.016))],
 }
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {"nb_levels": "histeqbins"}

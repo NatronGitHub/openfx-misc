@@ -55,3 +55,6 @@ CASES += [
          input="ramp", clips={"Source": "ramp", "Mask": "white"},
          channels="rgba"),
 ]
+
+# Parameter order (test_param_order.py).
+PARAM_NAMES = {"invert": "invert_matrix"}
