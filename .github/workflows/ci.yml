@@ -86,11 +86,11 @@ on:
     # check at all, and a required check that is never reported blocks the merge (and the merge queue)
     # for good; their changes job finds the same files (IGNORED below, which must stay in sync with
     # this list) and skips the build jobs, which then report success. Not tests/released-versions.txt,
-    # .github/tools or release.yml (build_linux_rocky9 compares its container), which the jobs read.
+    # .github/tools or release.yml (build_linux_rocky9 compares its container), which the jobs read,
+    # nor LICENSE, which package-release.sh ships in the bundles.
     paths-ignore:
       - Documentation/**
       - '**/*.md'
-      - LICENSE
       - README-hosts.txt
       - gpl-header-c.txt
       - .gitignore
@@ -211,7 +211,7 @@ jobs:
           HEAD_SHA: ${{ github.event.merge_group.head_sha }}
           CI_SKIP: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci:skip') }}
           # the push trigger's paths-ignore, as one extended regular expression on the whole path
-          IGNORED: '^(Documentation/.*|.*\.md|LICENSE|README-hosts\.txt|gpl-header-c\.txt|\.gitignore|tests/(nuke|resolve)/.*|\.github/workflows/(nightly|natron-testing)\.yml|\.github/parameters/(osmesa-install\.sha256|release-python-requirements\.txt))$'
+          IGNORED: '^(Documentation/.*|.*\.md|README-hosts\.txt|gpl-header-c\.txt|\.gitignore|tests/(nuke|resolve)/.*|\.github/workflows/(nightly|natron-testing)\.yml|\.github/parameters/(osmesa-install\.sha256|release-python-requirements\.txt))$'
         run: |
           files="$RUNNER_TEMP/changed-files"
           raw="$RUNNER_TEMP/changed-raw"
