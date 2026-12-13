@@ -11,6 +11,7 @@ tests+=(
     # Saturation -1 (issue #292): a check of the formula, 2 * luma - colour, luma (Rec. 709) 0.4649.
     # It does not test the new minimum: hostDemo does not clamp parameters to their range
     "Saturation negative formula|net.sf.openfx.SaturationPlugin|filter|*|notidentity+mean=0.6798,0.4298,0.1798,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none saturation=-1"
+    "Saturation 0 Rec. 709 weights|net.sf.openfx.SaturationPlugin|filter|float|tol=1e-6+mean=0.2125,0.2125,0.2125,1||-i Source=solid:1,0,0,1 -i Mask=none saturation=0"
 
     # The colour plug-ins keep the infinity, and give no NaN where their formula meets it: a zero matrix
     # coefficient (ColorMatrix, WhiteBalance with XYZ Scaling in XYZ), Multiply by 0, Saturation 2 ((1 - s) l + s v

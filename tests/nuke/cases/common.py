@@ -1097,9 +1097,11 @@ SELF_TEST_IMAGES = dict(IMAGES)
 EDGE_ALPHA_ONLY = {"NatronOfxParamProcessR": 0, "NatronOfxParamProcessG": 0,
                    "NatronOfxParamProcessB": 0, "NatronOfxParamProcessA": 1}
 
-# Saturation outputs differ by up to 8e-4 here (the Rec. 709 luminance
-# coefficients differ in the fourth decimal): tolerance 1e-3.
-SATURATION_TOLERANCE = 1e-3
+# The Rec. 709 luminance weights: Saturation 3 and ColorCorrect 3 use the
+# reference's (0.2125, 0.7154, 0.0721), and agree to float precision; a
+# weight off by 2e-4 (BT.709's 0.2126, 0.7152, 0.0722) differs by up to
+# 3e-4, which 1e-4 catches.
+SATURATION_TOLERANCE = 1e-4
 
 # Compared over the PAL project, one pixel in 8x8. Nuke positions are in
 # pixels, OFX ones canonical.

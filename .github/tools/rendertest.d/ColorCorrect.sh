@@ -19,6 +19,7 @@ tests+=(
     "ColorCorrect contrast gamma negatives|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e-3+mean=-7.716049,1.929012,9.765625,1||-i Source=solid:-0.25,0.5,0.75,1 -i Mask=none MasterContrast=2,2,2,2 MasterGamma=0.5,0.5,0.5,0.5"
     "ColorCorrect mix luminance below 0|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e-6+mean=0.5,1,1.5,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none MasterGain=2,2,2,2 mixLuminance=-1"
     "ColorCorrect contrast 500|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e-4+mean=0,0,0.18,1||-i Source=solid:0.1,0.15,0.18,1 -i Mask=none MasterContrast=500,500,500,500"
+    "ColorCorrect saturation 0 Rec. 709 weights|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e-6+mean=0.2125,0.2125,0.2125,1||-i Source=solid:1,0,0,1 -i Mask=none MasterSaturation=0,0,0,0"
     "ColorCorrect contrast 2 gamma 0 negatives|net.sf.openfx.ColorCorrectPlugin|filter|float|mean=-2,-2,-2,1||-i Source=solid:-2,-2,-2,1 -i Mask=none MasterContrast=2,2,2,2 MasterGamma=0,0,0,0"
     # a result beyond the float range is -inf or +inf (issue #661), as in the tests/nuke reference
     "ColorCorrect contrast 2 gamma 0.01 negatives|net.sf.openfx.ColorCorrectPlugin|filter|float|mean=-inf,-inf,-inf,1||-i Source=solid:-2,-2,-2,1 -i Mask=none MasterContrast=2,2,2,2 MasterGamma=0.01,0.01,0.01,0.01 --frames 0 --window 0,0,1,1"
