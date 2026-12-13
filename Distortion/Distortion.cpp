@@ -1076,8 +1076,9 @@ private:
 // stride pixels (a coarser, much cheaper, approximation for blurs of more than about 30 pixels)
 constexpr int kSeparableBlurMaxTaps = 64;
 // a separable kernel at most this much wider than one pixel is one pixel wide: the map magnifies there. It absorbs
-// the float rounding of an identity map's derivatives (a width of 1.0000001), and is 64/63.5 - 1, so that the
-// decision is that of the earlier rounding of the kernel scale to m/64
+// the float rounding of an identity map's derivatives (a width of 1.0000001) with a wide margin, and is small
+// enough that a map that minifies by more than 1/127 (0.8 %) is filtered. The tests/nuke tolerances of IDistort and
+// STMap were measured with it.
 constexpr double kMagnifiedWidthTolerance = 1. / 127.;
 // sample positions beyond this many pixels from the origin are outside any image (and the int conversions
 // below must not overflow)
