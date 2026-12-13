@@ -656,7 +656,11 @@ DirBlurPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     TransformPluginDescribeInContext(desc, context, page);
 
-    Transform3x3DescribeInContextEnd(desc, context, page, true, Transform3x3Plugin::eTransform3x3ParamsTypeDirBlur, eTransform3x3FilteringSincPrefilter, eFilterDownscaleSupersampling, /*maskFringe=*/ true); // Supersampling by default: DirBlur 1.0 is released (issue #270)
+    Transform3x3DescribeOptions options;
+    options.filtering = eTransform3x3FilteringSincPrefilter;
+    options.downscaleDefault = eFilterDownscaleSupersampling; // DirBlur 1.0 is released (issue #270)
+    options.maskFringe = true;
+    Transform3x3DescribeInContextEnd(desc, context, page, true, Transform3x3Plugin::eTransform3x3ParamsTypeDirBlur, options);
 
     ofxsPremultDescribeParamChanged(desc, kParamSrcClipChanged, page);
 }

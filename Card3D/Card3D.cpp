@@ -2365,7 +2365,10 @@ Card3DPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc
 
     }
 
-    Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, (majorVersion >= 2) ? eFilterDownscaleExact : eFilterDownscaleSupersampling); // Exact in version 2 (issue #270)
+    Transform3x3DescribeOptions options;
+    options.filtering = eTransform3x3FilteringSincPrefilter;
+    options.downscaleDefault = (majorVersion >= 2) ? eFilterDownscaleExact : eFilterDownscaleSupersampling; // Exact in version 2 (issue #270)
+    Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, options);
 
     ofxsPremultDescribeParamChanged(desc, kParamSrcClipChanged, page);
 
