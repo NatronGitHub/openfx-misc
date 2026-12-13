@@ -222,33 +222,6 @@ enum BlurTypeEnum
 #define kParamNormalizeHint "Divide each pixel by the weights it received. If unchecked, a pixel that " \
     "receives little gets darker, and one that receives a lot gets brighter."
 
-#ifdef OFX_EXTENSIONS_NATRON
-#define kParamProcessR kNatronOfxParamProcessR
-#define kParamProcessRLabel kNatronOfxParamProcessRLabel
-#define kParamProcessRHint kNatronOfxParamProcessRHint
-#define kParamProcessG kNatronOfxParamProcessG
-#define kParamProcessGLabel kNatronOfxParamProcessGLabel
-#define kParamProcessGHint kNatronOfxParamProcessGHint
-#define kParamProcessB kNatronOfxParamProcessB
-#define kParamProcessBLabel kNatronOfxParamProcessBLabel
-#define kParamProcessBHint kNatronOfxParamProcessBHint
-#define kParamProcessA kNatronOfxParamProcessA
-#define kParamProcessALabel kNatronOfxParamProcessALabel
-#define kParamProcessAHint kNatronOfxParamProcessAHint
-#else
-#define kParamProcessR      "processR"
-#define kParamProcessRLabel "R"
-#define kParamProcessRHint  "Process red component."
-#define kParamProcessG      "processG"
-#define kParamProcessGLabel "G"
-#define kParamProcessGHint  "Process green component."
-#define kParamProcessB      "processB"
-#define kParamProcessBLabel "B"
-#define kParamProcessBHint  "Process blue component."
-#define kParamProcessA      "processA"
-#define kParamProcessALabel "A"
-#define kParamProcessAHint  "Process alpha component."
-#endif
 
 static bool gIsMultiPlaneV1;
 static bool gIsMultiPlaneV2;
@@ -1182,11 +1155,8 @@ public:
         assert(_uvClip);
         _maskClip = fetchClip("Mask");
         assert(!_maskClip || !_maskClip->isConnected() || _maskClip->getPixelComponents() == ePixelComponentAlpha);
-        _processR = fetchBooleanParam(kParamProcessR);
-        _processG = fetchBooleanParam(kParamProcessG);
-        _processB = fetchBooleanParam(kParamProcessB);
-        _processA = fetchBooleanParam(kParamProcessA);
-        assert(_processR && _processG && _processB && _processA);
+        _process = ofxsProcessFetchParams(*this);
+        assert(_process.r && _process.g && _process.b && _process.a);
         _channelU = fetchChoiceParam(kParamChannelU);
         _channelV = fetchChoiceParam(kParamChannelV);
         _alpha = fetchChoiceParam(kParamAlpha);
@@ -1294,10 +1264,7 @@ private:
     Clip *_srcClip;
     Clip *_uvClip;
     Clip *_maskClip;
-    BooleanParam *_processR;
-    BooleanParam *_processG;
-    BooleanParam *_processB;
-    BooleanParam *_processA;
+    OfxsProcessParams _process; // R, G, B and A (ofxsProcessDescribeParams)
     ChoiceParam *_channelU;
     ChoiceParam *_channelV;
     ChoiceParam *_alpha;
@@ -1377,8 +1344,8 @@ VectorBlurPlugin::setupAndProcess(VectorBlurProcessorBase &processor,
     const PixelRegions regions = src.get() ? pixelRegions(time, args.renderScale, par) : PixelRegions();
     s.reach = regions.reach;
     processor.setRoDs(regions.scatterArea, regions.format);
-    processor.setProcess( _processR->getValueAtTime(time), _processG->getValueAtTime(time),
-                          _processB->getValueAtTime(time), _processA->getValueAtTime(time) );
+    const OfxsProcessChannels process = _process.atTime(time);
+    processor.setProcess(process.r, process.g, process.b, process.a);
     processor.setValues( channels[0], channels[1], channels[2], s, _mix->getValueAtTime(time) );
     processor.setDstImg( dst.get() );
     processor.setSrcImg( src.get() );
@@ -1600,8 +1567,8 @@ VectorBlurPlugin::isIdentity(const IsIdentityArguments &args,
 {
     const double time = args.time;
 
-    const bool processed = _processR->getValueAtTime(time) || _processG->getValueAtTime(time) ||
-                           _processB->getValueAtTime(time) || _processA->getValueAtTime(time);
+    const OfxsProcessChannels process = _process.atTime(time);
+    const bool processed = process.r || process.g || process.b || process.a;
     if ( !processed || (_mix->getValueAtTime(time) == 0.) ) {
         identityClip = _srcClip;
 
@@ -1955,25 +1922,7 @@ VectorBlurPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     // make some pages and to things in
     PageParamDescriptor *page = desc.definePageParam("Controls");
 
-    {
-        const char* const names[4] = {kParamProcessR, kParamProcessG, kParamProcessB, kParamProcessA};
-        const char* const labels[4] = {kParamProcessRLabel, kParamProcessGLabel, kParamProcessBLabel, kParamProcessALabel};
-        const char* const hints[4] = {kParamProcessRHint, kParamProcessGHint, kParamProcessBHint, kParamProcessAHint};
-        for (int i = 0; i < 4; ++i) {
-            BooleanParamDescriptor* param = desc.defineBooleanParam(names[i]);
-            param->setLabel(labels[i]);
-            param->setHint(hints[i]);
-            param->setDefault(true);
-#ifdef OFX_EXTENSIONS_NUKE
-            if (i < 3) {
-                param->setLayoutHint(eLayoutHintNoNewLine, 1);
-            }
-#endif
-            if (page) {
-                page->addChild(*param);
-            }
-        }
-    }
+    ofxsProcessDescribeParams(desc, page);
     {
         std::vector<std::string> clipsForChannels(1);
         clipsForChannels[0] = kClipUV;
