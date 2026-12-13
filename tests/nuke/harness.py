@@ -846,39 +846,15 @@ def difference(ref, ours, relative=False, nuke_inf_finite=False):
     return d / max(1., abs(ref)) if relative else d
 
 
-def compare(case, nuke_results, ofx_results):
-    """Compares the Nuke and openfx-misc renders of a case.
-
-    Each value as difference(), relative in the channels of "relative"
-    (e.g. "g"); with "encloses" (a "rod" case), only by how much each side
-    of the region is inside the reference's (it overrides
-    "nuke_inf_finite": a side of the reference's region that is infinite
-    outwards still fails). A pixel's difference is that of its worst
-    channel.
-
-    With "outliers": N (the bound twin of an expected failure), up to N
-    pixels may be past "tolerance", and each of them must still be within
-    "outlier_tolerance"; an infinite difference (NaN or inf on one side) is
-    never allowed. With "nuke_inf_finite" (a twin too), an infinite Nuke
-    value against a finite openfx-misc one counts as equal.
-
-    With "relative_tolerance", a difference in the "relative" channels is
-    scaled so that it compares with the case's tolerance as it compares
-    with max(tolerance, relative_tolerance |n|): the allowance never falls
-    below the case's tolerance. With "finite_ours", a finite value of ours
-    matches Nuke's NaN, and Nuke's inf or -inf if it has the same sign (not
-    0): ours stays finite where Nuke overflows (FLT_MAX, or the value of
-    the formula's finite limit).
+def pixel_differences(case, nuke_results, ofx_results):
+    """The difference of each pixel of two renders, as compare() takes it.
 
     Returns:
-        (max difference, where): the largest absolute difference (relative
-        in the "relative" channels) over the pixels, or, when the outliers
-        are allowed, over the pixels within the tolerance; `where`
-        describes that pixel, and the pixels past the tolerance.
+        A list of (difference, where): the difference of the pixel's worst
+        channel, and a description of it.
 
     Raises:
-        CaseError: a render is missing, nothing was compared, "outliers"
-            has no "outlier_tolerance", or it allows every pixel.
+        CaseError: a render is missing, or nothing was compared.
     """
     compared = 0
     nuke_inf_finite = case.get("nuke_inf_finite", False)
@@ -897,13 +873,19 @@ def compare(case, nuke_results, ofx_results):
                 compared += 1
                 n = nuke_values[i][CHANNEL_INDEX[c]]
                 o = ofx_values[i][CHANNEL_INDEX[c]]
-                if math.isnan(n) and math.isnan(o):
+                nan_ours_fails = case.get("nan_ours_inf") and math.isnan(o)
+                if math.isnan(n) and math.isnan(o) and not nan_ours_fails:
                     continue
                 relative = c in case.get("relative", "")
-                if (case.get("finite_ours") and not math.isfinite(n)
+                if nan_ours_fails:
+                    d = math.inf  # a NaN of ours fails, even against NaN
+                elif (case.get("finite_ours") and not math.isfinite(n)
                         and math.isfinite(o)
                         and (math.isnan(n) or o * n > 0.)):
                     d = 0.  # ours stays finite where Nuke overflows
+                elif (case.get("nan_ours_inf") and math.isnan(n)
+                      and math.isinf(o)):
+                    d = 0.  # Nuke's NaN where our formula overflows to inf
                 elif (relative and case.get("relative_tolerance")
                       and math.isfinite(n) and math.isfinite(o)
                       and abs(n) > 1.):
@@ -930,6 +912,47 @@ def compare(case, nuke_results, ofx_results):
     if not compared:
         raise CaseError("nothing was compared (no frame, view, pixel or "
                         "channel)")
+    return pixels
+
+
+def compare(case, nuke_results, ofx_results):
+    """Compares the Nuke and openfx-misc renders of a case.
+
+    Each value as difference(), relative in the channels of "relative"
+    (e.g. "g"); with "encloses" (a "rod" case), only by how much each side
+    of the region is inside the reference's (it overrides
+    "nuke_inf_finite": a side of the reference's region that is infinite
+    outwards still fails). A pixel's difference is that of its worst
+    channel.
+
+    With "outliers": N (the bound twin of an expected failure), up to N
+    pixels may be past "tolerance", and each of them must still be within
+    "outlier_tolerance"; an infinite difference (NaN or inf on one side) is
+    never allowed. With "nuke_inf_finite" (a twin too), an infinite Nuke
+    value against a finite openfx-misc one counts as equal.
+
+    With "relative_tolerance", a difference in the "relative" channels is
+    scaled so that it compares with the case's tolerance as it compares
+    with max(tolerance, relative_tolerance |n|): the allowance never falls
+    below the case's tolerance. With "finite_ours", a finite value of ours
+    matches Nuke's NaN, and Nuke's inf or -inf if it has the same sign (not
+    0): ours stays finite where Nuke overflows (FLT_MAX, or the value of
+    the formula's finite limit). With "nan_ours_inf", our inf or -inf
+    matches Nuke's NaN: where both formulas overflow, ours to inf (the
+    float result, the project's overflow rule) and Nuke to NaN; and a NaN
+    of ours always fails, even where Nuke renders NaN.
+
+    Returns:
+        (max difference, where): the largest absolute difference (relative
+        in the "relative" channels) over the pixels, or, when the outliers
+        are allowed, over the pixels within the tolerance; `where`
+        describes that pixel, and the pixels past the tolerance.
+
+    Raises:
+        CaseError: a render is missing, nothing was compared, "outliers"
+            has no "outlier_tolerance", or it allows every pixel.
+    """
+    pixels = pixel_differences(case, nuke_results, ofx_results)
     tolerance = case["tolerance"]
     outliers = case.get("outliers", 0)
     if outliers and "outlier_tolerance" not in case:

@@ -50,8 +50,8 @@ KNOWN = {
         # Radial, softness 0 or 0.001: the ellipse's edge. Ours anti-aliases
         # it (#318); on the 31 compared pixels of the edge, the reference's
         # values differ from ours by up to 0.58 (0.13 for the reference,
-        # 0.72 for ours at 584,352), by no rule found. Inside and outside
-        # the ellipse both match.
+        # 0.72 for ours at 584,352). Inside and outside the ellipse both
+        # match.
         ("Radial softness 0", twin(33, 0.59)),
         ("Radial softness 0.001", twin(33, 0.59))],
 }

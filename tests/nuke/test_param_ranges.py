@@ -124,8 +124,11 @@ HARD_RANGE_EXCEPTIONS = {
 # in the pull request that added this test (_DECISION).
 _DECISION = "listed in the pull request that added this test"
 _SCALE = ("openfx-supportext's transform params give Scale the hard range "
-          "-10000..10000 (SCALE_MAX), the reference none: a range is a "
-          "feature, so it is unbounded in SupportExt, then bumped here")
+          "-10000..10000 (SCALE_MAX) at the pinned submodule, the reference "
+          "none: fixed in openfx-supportext 52e203a7 "
+          "(https://github.com/NatronGitHub/openfx-supportext/pull/420); the "
+          "SupportExt bump deletes this entry (GodRays, Transform, "
+          "TransformMasked)")
 
 # The known differences: plug-in -> (the reason, the params whose checks
 # fail, space-separated). See the module docstring.
@@ -268,9 +271,20 @@ FAILING_KINDS = ("type", "display", "hard")
 
 def test_tables():
     """KNOWN, KNOWN_RENDERS and HARD_RANGE_EXCEPTIONS name compared
-    plug-ins (KNOWN_RENDERS: with a probe case)."""
+    plug-ins (KNOWN_RENDERS: with a probe case, and bounds whose keys name
+    its probes, or "*", with a bound for every probe)."""
     missing = sorted(set(KNOWN_RENDERS) - set(PROBE_CASES))
     assert not missing, "no probe case: %s" % missing
+    for plugin, entry in KNOWN_RENDERS.items():
+        assert len(entry) == 3, "%s: not (reason, probes, bounds)" % plugin
+        stray = sorted(set(entry[2]) - set(entry[1].split()) - {"*"})
+        assert not stray, "%s: bounds of no probe: %s" % (plugin, stray)
+        unbound = sorted(set(entry[1].split()) - set(entry[2])
+                         if "*" not in entry[2] else ())
+        assert not unbound, "%s: probes without a bound: %s" % (plugin,
+                                                               unbound)
+    missing = sorted(set(BOUND_NAN_OURS_INF) - set(KNOWN_RENDERS))
+    assert not missing, "BOUND_NAN_OURS_INF without bounds: %s" % missing
     for table in (KNOWN, HARD_RANGE_EXCEPTIONS):
         missing = sorted(set(table) - set(order.COMPARED))
         assert not missing, "not a compared plug-in: %s" % missing
@@ -453,13 +467,18 @@ PROBE_TOLERANCES = {
               "COLOUR_SCALED_TOLERANCES scales it"),
     cases.ofx_id("HueShift"): (
         2e-4, "the values reach 90 at a Saturation of 44 (float rounding, "
-              "relatively 3e-6), and a Hue Rotation of 21 half turns "
-              "rounds to 4e-5"),
+              "relatively 3e-6); the values above 1 compare relatively, but "
+              "those of 1 or less compare absolutely and need this "
+              "tolerance (at 5e-5, Saturation -40 and 44 differ); a Hue "
+              "Rotation of 21 half turns rounds to 4e-5"),
     "net.sf.openfx.DirBlur2Bare": (
         2e-3, "as DirBlur2"),
     "net.sf.openfx.DirBlur2": (
         2e-3, "at 101 and 1090 samples, a few samples on a pixel edge round "
               "to the other pixel (up to 0.0018 on 2 values)"),
+    "net.sf.openfx.GodRays": (
+        4e-3, "the colours above 1 (From Color and To Color 2 and 11) "
+              "differ by their float rounding, up to 0.0038"),
     cases.ofx_id("CopyRectanglePlugin"): (
         1e-4, "a softness of 100 or more (six times the rectangle) "
               "differs by up to 8e-5, the float precision of the ramp: "
@@ -517,8 +536,17 @@ def _param_probe_case(plugin, param):
     name = PARAM_PROBE_CASE_NAMES.get(plugin, {}).get(param)
     return _BY_NAME[name] if name else PROBE_CASES[plugin]
 
+
 # The known render differences outside the slider: plug-in -> (the reason,
-# the "param=value" probes that differ, space-separated).
+# the "param=value" probes that differ, space-separated, and their bounds).
+# The bounds are the passing twins of the strict xfail (G41): "param=value"
+# (or "*", every other probe) -> (outliers, outlier_tolerance), up to
+# outliers pixels past the probe case's tolerance, each within
+# outlier_tolerance, set just above the measured deviation (outliers 0:
+# every pixel within outlier_tolerance); or ALL_DIFFER, a probe whose every
+# compared pixel differs (or that fails to render on a side), which has no
+# twin. A known probe past its bound fails (pytest.fail).
+ALL_DIFFER = "all differ"
 _RENDER_COST = ("ours caps the size at 1000, which bounds the memory of "
                 "the input region (padded by the size); Nuke does not (the "
                 "maintainer's rule, " + _DECISION + ")")
@@ -538,14 +566,19 @@ _RENDER_ROTATED_MINIFY = (
     "(NatronGitHub/openfx-supportext#378)")
 _RENDER_SHARPEN = (
     "at a Size of 100 (the slider's end) or more, the edges of the checker "
-    "differ by up to 6.4e-4 (the tails of the blur that both subtract); "
+    "differ by up to 4.5e-4, the tails of the blur that both subtract "
+    "(the twins bound every pixel just above it); "
     "beyond 1000: " + _RENDER_COST)
 _SHUTTER_PASS_THROUGH = (
     "Shutter Custom Offset beyond the keys (1, 2, 21, -2, -21): every "
     "transform of the shutter is the same, and ours passes the source "
     "through (as at the identity of the current time) instead of "
     "rendering that transform "
-    "(https://github.com/NatronGitHub/openfx-supportext/issues/419)")
+    "(https://github.com/NatronGitHub/openfx-supportext/issues/419): fixed "
+    "in openfx-supportext 52e203a7 "
+    "(https://github.com/NatronGitHub/openfx-supportext/pull/420); the "
+    "SupportExt bump deletes the shutterCustomOffset probes of Transform and "
+    "CornerPin")
 _RENDER_STILL_BLUR = (
     "with Motion Blur on (4 is the slider's end), Nuke's render of an "
     "image, even a still one, fits 13 nearest-pixel samples per pixel at "
@@ -560,23 +593,34 @@ KNOWN_RENDERS = {
         "at its default Size (the probe case's is -3), the edge of the mask "
         "differs by up to 0.008 in alpha (192 of 4096 values), as in #565 "
         "(the edge of the reduced blur)",
-        "size=default"),
+        "size=default",
+        {"size=default": (0, 0.0087)}),
     "net.sf.cimg.CImgDefocus": (
         "an Aspect Ratio of 0 or less, a defect of the reference: at 0, its "
         "vertical line keeps half of the image (a white impulse gives three "
         "pixels of 0.167, ours 0.333: the filter is not normalized); at -1 "
         "it renders negative values (the sum of the image's RGB values is "
-        "-21, against 3 at the default) and at -50 black; ours is the normalized vertical line of an Aspect Ratio of "
-        "0, at every value of 0 or less",
-        "ratio=-1 ratio=-50 ratio=0"),
+        "-21, against 3 at the default) and at -50 black; ours is the "
+        "normalized vertical line of an Aspect Ratio of 0, at every value "
+        "of 0 or less",
+        "ratio=-1 ratio=-50 ratio=0",
+        {"ratio=-1": (3, 0.13), "ratio=-50": (3, 0.37), "ratio=0": (3, 0.19)}),
     "net.sf.cimg.CImgFilterErode": (
-        _RENDER_COST + "; at the slider's ends (100), Nuke's filter rings "
-        "to -4.6e-4 in alpha where ours stays 0",
-        "size=-100 size=-101 size=-2100 size=100 size=101 size=2100"),
+        _RENDER_COST + "; at the slider's ends (100), the reference's "
+        "alpha goes down to -4.6e-4 where ours stays 0 (the twins bound "
+        "every pixel just above it)",
+        "size=-100 size=-101 size=-2100 size=100 size=101 size=2100",
+        {"size=-100": (0, 5e-05), "size=-101": (0, 0.00038),
+         "size=-2100": (0, 0.029), "size=100": (0, 0.0005),
+         "size=101": (0, 0.00038), "size=2100": ALL_DIFFER}),
     "net.sf.cimg.CImgSharpen": (
-        _RENDER_SHARPEN, "size=100 size=101 size=1100"),
+        _RENDER_SHARPEN, "size=100 size=101 size=1100",
+        {"size=100": (0, 0.0005), "size=101": (0, 0.00048),
+         "size=1100": (0, 0.00011)}),
     "net.sf.cimg.CImgSoften": (
-        _RENDER_SHARPEN, "size=100 size=101 size=1100"),
+        _RENDER_SHARPEN, "size=100 size=101 size=1100",
+        {"size=100": (0, 0.00036), "size=101": (0, 0.00034),
+         "size=1100": (0, 8e-05)}),
     "net.sf.openfx.Card3D": (
         "the Uniform Scale, a Lens-In H.Aperture of -10 or 11 (the same "
         "renders as a Uniform Scale of 10 or 11: Nuke's Lens-In scales the "
@@ -592,7 +636,15 @@ KNOWN_RENDERS = {
         "cardUniformScale=10 cardUniformScale=109.9 cardUniformScale=11 "
         "lensInFocal=-10 lensInFocal=11 "
         "lensInHAperture=-10 lensInHAperture=11 "
-        "motionBlur=4 motionBlur=44 motionBlur=5"),
+        "motionBlur=4 motionBlur=44 motionBlur=5",
+        {"cardUniformScale=-0.99": (190, 0.022),
+         "cardUniformScale=-99.89": (160, 0.011),
+         "cardUniformScale=10": (100, 0.018),
+         "cardUniformScale=109.9": (165, 0.013),
+         "cardUniformScale=11": (105, 0.021), "lensInFocal=-10": (14, 0.036),
+         "lensInFocal=11": (14, 0.021), "lensInHAperture=-10": (100, 0.018),
+         "lensInHAperture=11": (105, 0.021), "motionBlur=4": ALL_DIFFER,
+         "motionBlur=44": ALL_DIFFER, "motionBlur=5": ALL_DIFFER}),
     "net.sf.openfx.ColorCorrectPlugin": (
         "Mix Luminance after a Contrast of 2 (the probe case), at the "
         "slider's end (1) already: both agree within 2e-4 (relatively "
@@ -603,7 +655,9 @@ KNOWN_RENDERS = {
         "the luminance shift at a Mix Luminance of 1, more at 2 and 11, a "
         "toe that is not decoded: the maintainer's decision ("
         + _DECISION + ")",
-        "mixLuminance=1 mixLuminance=11 mixLuminance=2"),
+        "mixLuminance=1 mixLuminance=11 mixLuminance=2",
+        {"mixLuminance=1": (830, 0.38), "mixLuminance=11": (690, 38),
+         "mixLuminance=2": (800, 0.97)}),
     "net.sf.openfx.GodRays": (
         "a Rotate of 180 or more turns the intermediate images so far that "
         "some of them leave the frame's corners: every pixel that differs "
@@ -614,12 +668,19 @@ KNOWN_RENDERS = {
         "treats the edges of its passes differently along x and y (up to "
         "0.94 at 180, 0.38 at 3780): the documented edge difference of the "
         "full-frame cases of cases/GodRays.py (the maintainer's decision of "
-        "2026-12-10, not copied); the colours above "
-        "1 (From Color 2 and 11, To Color 2 and 11) differ by their float "
-        "rounding (up to 0.004); the Scales of 0.1 or less differ",
-        "fromColor=11 fromColor=2 rotate=-180 rotate=-181 rotate=-3780 "
-        "rotate=180 rotate=181 rotate=3780 scale=-0.9 scale=0 scale=0.1 "
-        "toColor=11 toColor=2"),
+        "2026-12-10, not copied); a Scale of 0.1 or less, or -0.9, shrinks "
+        "the passes to a few pixels: both hosts lose the same part of the "
+        "image (the sums of the red channel agree within 2 %: 240 and 236 "
+        "at 0.1, 62.3 both at 0, 954 and 937 at -0.9), and they filter the "
+        "shrunk passes differently (up to 0.083 at 0.1, 0.007 at 0, and 0.6 "
+        "at -0.9 at the flipped edges)",
+        "rotate=-180 rotate=-181 rotate=-3780 rotate=180 rotate=181 "
+        "rotate=3780 scale=-0.9 scale=0 scale=0.1",
+        {"rotate=-180": (145, 0.95), "rotate=-181": (145, 0.95),
+         "rotate=-3780": (215, 0.4), "rotate=180": (145, 0.95),
+         "rotate=181": (145, 0.95), "rotate=3780": (215, 0.4),
+         "scale=-0.9": (295, 0.65), "scale=0": (32, 0.0077),
+         "scale=0.1": (860, 0.09)}),
     "net.sf.openfx.IDistort": (
         "a UV Scale of 100 or more widens the filter footprint past the "
         "reference's kernel cap: at 1100 and -1000 the reference's values "
@@ -630,7 +691,9 @@ KNOWN_RENDERS = {
         "footprints\" and \"Filter precision\" differences of "
         "Distortion/Distortion.md (ours evaluates the kernel at the exact "
         "width)",
-        "uvScale=-1000 uvScale=100 uvScale=101 uvScale=1100"),
+        "uvScale=-1000 uvScale=100 uvScale=101 uvScale=1100",
+        {"uvScale=-1000": (92, 0.073), "uvScale=100": (190, 0.012),
+         "uvScale=101": (190, 0.012), "uvScale=1100": (72, 0.068)}),
     "net.sf.openfx.LensDistortion": (
         "from the slider's ends (-0.5 and 0.5) on, k1 and k2 put the probe "
         "case's corners beyond a fold of the model, where Undistort has no "
@@ -643,40 +706,70 @@ KNOWN_RENDERS = {
         "on 64 pixels: the documented \"Beyond a fold\" difference of "
         "Distortion/Distortion.md",
         "k1=-0.5 k1=-1.5 k1=-10.5 k1=0.5 k1=1.5 k1=10.5 k2=-0.5 k2=-1.5 "
-        "k2=-10.5 k2=0.5 k2=1.5 k2=10.5"),
+        "k2=-10.5 k2=0.5 k2=1.5 k2=10.5",
+        {"k1=-0.5": (340, 0.08), "k1=-1.5": (482, 1.8),
+         "k1=-10.5": (105, 1.25), "k1=0.5": (400, 3.1), "k1=1.5": (285, 2.9),
+         "k1=10.5": (100, 2.4), "k2=-0.5": (475, 1.6), "k2=-1.5": ALL_DIFFER,
+         "k2=-10.5": (105, 1.3), "k2=0.5": (380, 2.9), "k2=1.5": (350, 2.6),
+         "k2=10.5": (105, 2.1)}),
     "net.sf.openfx.Radial": (
-        "a documented difference (#318, the case \"Radial softness 0\"): "
-        "at a softness of 0 or below, Nuke's edge is not ours",
-        "softness=-1 softness=-10 softness=0"),
+        "a softness of 0 or below is 0 on both sides, the documented "
+        "difference of the case \"Radial softness 0\" (#318): ours "
+        "anti-aliases the ellipse's edge; on the 31 compared pixels of the "
+        "edge the reference's values differ from ours by up to 0.58, and "
+        "inside and outside the ellipse both match",
+        "softness=-1 softness=-10 softness=0",
+        {"*": (33, 0.59)}),
     "net.sf.openfx.TransformPlugin": (
         _RENDER_ROTATED_MINIFY + "; " + _SHUTTER_PASS_THROUGH,
         "scale=0.1 shutterCustomOffset=-2 shutterCustomOffset=-21 "
-        "shutterCustomOffset=1 shutterCustomOffset=2 shutterCustomOffset=21"),
+        "shutterCustomOffset=1 shutterCustomOffset=2 shutterCustomOffset=21",
+        {"scale=0.1": (9, 0.34), "*": ALL_DIFFER}),
     cases.ofx_id("CornerPinPlugin"): (
         _SHUTTER_PASS_THROUGH,
         "shutterCustomOffset=-2 shutterCustomOffset=-21 "
-        "shutterCustomOffset=1 shutterCustomOffset=2 shutterCustomOffset=21"),
+        "shutterCustomOffset=1 shutterCustomOffset=2 shutterCustomOffset=21",
+        {"*": ALL_DIFFER}),
     cases.ofx_id("CornerPinMaskedPlugin"): (
         _RENDER_STILL_BLUR % "0.51",
-        "motionBlur=4 motionBlur=44 motionBlur=5"),
+        "motionBlur=4 motionBlur=44 motionBlur=5",
+        {"*": ALL_DIFFER}),
     "net.sf.openfx.DirBlur2": (
-        "a Pixel Aspect of 0 is used as 1e-6, a documented difference "
-        "(#318, the cases \"DirBlurWrapper ... PixelAspect 0\")",
-        "pixelAspect=0"),
+        "a Pixel Aspect of 0: ours uses it as 1e-6; the reference's samples "
+        "all read column 0 (x divided by 0), so that each of its rows is "
+        "one value, a defect: the documented difference of the cases "
+        "\"DirBlurWrapper ... PixelAspect 0\" (#318)",
+        "pixelAspect=0",
+        {"pixelAspect=0": (1023, 0.65)}),
     "net.sf.openfx.ExposurePlugin": (
-        "a Black Point of 2 or 21: the reference renders its default, ours "
-        "the slider's end (the same pixels here; Black Point loses its cap "
-        "in #681, then re-check); a Red, Green or Blue of 42.966 (2^42.966 "
-        "stops): the reference gives NaN, a defect, ours infinity",
-        "blackPoint=2 blackPoint=21 blue=42.966 green=42.966 red=42.966"),
+        "a Black Point of 2 or 21: the probe case changes the exposure by 0 "
+        "stops, where Black Point changes nothing on either side (the same "
+        "pixels at every value); the classes differ only because the "
+        "reference renders NaN at 1, the end of its range (0 times an "
+        "infinite offset), so that 2 and 21 look reset to its default and "
+        "ours (finite at 1) clamped; Black Point has no cap below 1 (#683, "
+        "decided in #681); a Red, Green or Blue of 42.966: the multiplier "
+        "exceeds the float range, so ours renders +inf (the float result "
+        "of the formula, the overflow rule of #666), and the reference NaN, "
+        "a defect",
+        "blackPoint=2 blackPoint=21 blue=42.966 green=42.966 red=42.966",
+        {"blackPoint=2": (0, 1e-5), "blackPoint=21": (0, 1e-5),
+         "*": ALL_DIFFER}),
     "net.sf.openfx.Log2Lin": (
-        "a Gamma of 0 (the slider's end): the reference gives NaN (664 of "
-        "1216 values), a defect not copied; ours uses a gamma from 0 to "
-        "0.001 as 0.001",
-        "gamma=0"),
+        "a Gamma of 0 (the slider's end): the reference gives NaN on 664 of "
+        "the 912 RGB values and 0 on the others, a defect not copied; ours "
+        "uses a gamma from 0 to 0.001 as 0.001, and renders +inf on 349 of "
+        "those 664 values (the formula's overflow, #666), finite values up "
+        "to 4.2e36 on the other 315, and the reference's 0 exactly on the "
+        "248 others (the bound: no pixel past the probe case's tolerance, "
+        "with our inf matching the reference's NaN and a NaN of ours "
+        "failing, BOUND_NAN_OURS_INF)",
+        "gamma=0",
+        {"gamma=0": (0, 1e-3)}),
     "net.sf.openfx.DirBlur2Bare": (
         "a Pixel Aspect of 0 is used as 1e-6, as in DirBlur2 (#318)",
-        "pixelAspect=0"),
+        "pixelAspect=0",
+        {"pixelAspect=0": (1023, 0.65)}),
     "net.sf.openfx.VectorBlur": (
         "a Motion Amount of 100 (the slider's end) or more makes every "
         "segment of the probe case's vectors, (3, -2), cross every edge: "
@@ -687,10 +780,52 @@ KNOWN_RENDERS = {
         "case \"VectorBlur2 uniform, vb_edges\" (the maintainer's decision "
         "of 2026-12-10, not copied)",
         "motionAmount=-1000 motionAmount=100 motionAmount=101 "
-        "motionAmount=1100"),
+        "motionAmount=1100",
+        {"motionAmount=-1000": (760, 0.39), "motionAmount=100": (750, 0.36),
+         "motionAmount=101": (750, 0.36), "motionAmount=1100": (760, 0.39)}),
     "net.sf.openfx.TransformMaskedPlugin": (
         _RENDER_ROTATED_MINIFY + "; " + _RENDER_STILL_BLUR % "0.019",
-        "motionBlur=4 motionBlur=44 motionBlur=5 scale=0.1"),
+        "motionBlur=4 motionBlur=44 motionBlur=5 scale=0.1",
+        {"motionBlur=4": (370, 0.021), "motionBlur=44": (370, 0.021),
+         "motionBlur=5": (370, 0.021), "scale=0.1": (8, 0.21)}),
+    "eu.cimg.EdgeDetectWrapper": (
+        "Erode Size 0 (the default): the documented difference of the "
+        "cases \"EdgeDetectWrapper defaults\" (cases/EdgeDetectWrapper.py, "
+        "#318), where the reference still dilates the edges; all 1024 "
+        "compared pixels differ, by up to 0.866, so no twin; a Blur Size "
+        "of 2100 or -2100 (the reference renders both the same, its "
+        "magnitude, as ours): " + _RENDER_COST + "; the reference's edges "
+        "are 0.03 to 0.07 in alpha there, and all 1024 pixels differ, by "
+        "up to 0.128 (more than the signal: no tight value bound, so no "
+        "twin)",
+        "blurSize=-2100 blurSize=2100 erodeSize=default",
+        {"blurSize=-2100": ALL_DIFFER, "blurSize=2100": ALL_DIFFER,
+         "erodeSize=default": ALL_DIFFER}),
+    "net.sf.openfx.HSVToolPlugin": (
+        "a Hue Rotation of 21 half turns (3780 or -3780), a reference "
+        "defect not copied (#318): the reference renders black (RGB 0) "
+        "every pixel whose channels are all in [0, 1], the 104 such pixels "
+        "of the probe case, and the others as a half turn (180 or -180), "
+        "as ours renders them all; on those 104 pixels the values differ "
+        "by up to 0.969",
+        "hueRotation=-3780 hueRotation=3780",
+        {"hueRotation=-3780": (110, 1.), "hueRotation=3780": (110, 1.)}),
+    "net.sf.openfx.CopyRectanglePlugin": (
+        "a negative Softness (-1 or -1000), a reference defect not copied "
+        "(#318): the reference copies the rectangle as with a Softness of "
+        "0, and also the row just below it (the 16 pixels of y = 7 under "
+        "the area 8,8-24,20); ours uses a negative Softness as 0, and those "
+        "16 pixels differ by up to 1.5",
+        "softness=-1 softness=-1000",
+        {"softness=-1": (17, 1.6), "softness=-1000": (17, 1.6)}),
+    "net.sf.openfx.Reformat": (
+        "a Scale of 11 or 109, a reference defect not copied (#318): the "
+        "reference renders every pixel 0, RGBA (at 10, the scaled image); "
+        "ours renders the scaled image, so all 1024 compared pixels "
+        "differ, by up to 1 (the whole signal: no tight value bound, so no "
+        "twin)",
+        "reformatScale=109 reformatScale=11",
+        {"*": ALL_DIFFER}),
 }
 
 
@@ -702,24 +837,6 @@ UNPROBED = {
         "size=100": "a median of radius 100 takes Nuke more than 20 minutes",
         **{_k: "Nuke 17.1 crashes on a negative median size"
            for _k in ("size=-1", "size=-89")}},
-    "net.sf.openfx.Reformat": {
-        _k: "Nuke renders a black image for a scale above 10 (a Nuke defect)"
-        for _k in ("reformatScale=11", "reformatScale=109")},
-}
-
-# The probes where Nuke's render is a defect: plug-in -> {"param=value":
-# (the value whose Nuke render ours is compared with instead, the reason)}.
-REFERENCE_DEFECTS = {
-    "net.sf.openfx.HSVToolPlugin": {
-        "hueRotation=3780": (180., "a rotation of 21 half turns is a half "
-                             "turn, but Nuke renders some pixels black"),
-        "hueRotation=-3780": (-180., "a rotation of 21 half turns is a half "
-                              "turn, but Nuke renders some pixels black"),
-    },
-    "net.sf.openfx.CopyRectanglePlugin": {
-        _k: (0., "Nuke also copies the row below the rectangle for any "
-             "negative softness: it is used as 0")
-        for _k in ("softness=-1", "softness=-1000")},
 }
 
 
@@ -834,35 +951,31 @@ def render_findings(plugin, params, knobs, nuke_probes, ofx_probe):
         ofx_probe: a function (case) -> render (or error message).
 
     Returns:
-        (rows, skipped, independent): rows is a list of (param, value,
-        Nuke's class, our class, pixels), value None for the default, where
-        pixels is "same", COMPARES_LITTLE or "differ" (the default and the
-        bounds have the class "default" or "bound" on both sides); skipped
-        lists the UNPROBED and UNPROBED_PARAMS; independent lists the params
-        that the probe case depends on on neither side (every render the
-        same as the default's, on both sides), whose rows are compared too.
+        (rows, skipped, independent, deviations): rows is a list of (param,
+        value, Nuke's class, our class, pixels), value None for the
+        default, where pixels is "same", COMPARES_LITTLE or "differ" (the
+        default and the bounds have the class "default" or "bound" on both
+        sides); skipped lists the UNPROBED and UNPROBED_PARAMS; independent
+        lists the params that the probe case depends on on neither side
+        (every render the same as the default's, on both sides), whose rows
+        are compared too; deviations maps the "param=value" of each row
+        whose pixels differ to (its pixel differences, the case they were
+        compared with: harness.pixel_differences), or to None where a side
+        failed to render.
     """
     plan = probe_plan(plugin, params, knobs)
-    defects = REFERENCE_DEFECTS.get(plugin, {})
     # the Nuke probes, one Nuke process per probe case
     nuke_lists = {}
     for param, knob, values in plan:
         case = _param_probe_case(plugin, param["name"])
         nuke_list = nuke_lists.setdefault(case["name"], (case, []))[1]
-        substitutes = [defects[_key(param["name"], v)][0] for v in values
-                       if _key(param["name"], v) in defects]
-        for value in [None, knob["min"], knob["max"]] + values + substitutes:
+        for value in [None, knob["min"], knob["max"]] + values:
             item = (_key(param["name"], value), knob["name"], value)
             if item not in nuke_list:
                 nuke_list.append(item)
     nuke_by_case = {name: nuke_probes(case, nuke_list)
                     for name, (case, nuke_list) in nuke_lists.items()}
-    for renders in nuke_by_case.values():
-        for key, (value, _) in defects.items():
-            # Nuke's render at the substitute value stands for its defect
-            if key in renders:
-                renders[key] = renders[_key(key.split("=")[0], value)]
-    rows, skipped, independent = [], [], []
+    rows, skipped, independent, deviations = [], [], [], {}
     for param, knob, values in plan:
         name, lo, hi = param["name"], knob["min"], knob["max"]
         case = _param_probe_case(plugin, name)
@@ -901,13 +1014,73 @@ def render_findings(plugin, params, knobs, nuke_probes, ofx_probe):
                 if non_finite > .5:
                     pixels = COMPARES_LITTLE
             rows.append((name, value, theirs_class, ours_class, pixels))
+            if pixels == "differ":
+                theirs, mine = (nuke_renders[_key(name, value)],
+                                ours[_key(name, value)])
+                deviations[_key(name, value)] = (
+                    None if isinstance(theirs, str) or isinstance(mine, str)
+                    else (harness.pixel_differences(
+                        _bound_case(value_case, plugin), theirs, mine),
+                        value_case))
         keys = [_key(name, v) for v in [lo, hi] + values]
         if all(_same_render(case, side[_key(name, None)], side[k])
                for side in (nuke_renders, ours) for k in keys):
             independent.append(name)
     skipped += sorted(UNPROBED.get(plugin, {}))
     skipped += sorted(UNPROBED_PARAMS.get(plugin, {}))
-    return rows, skipped, independent
+    return rows, skipped, independent, deviations
+
+
+# The plug-ins whose bounds pair the reference's NaN with our inf or -inf,
+# where a NaN of ours fails even against the reference's NaN (harness
+# "nan_ours_inf"): plug-in -> the reason.
+BOUND_NAN_OURS_INF = {
+    "net.sf.openfx.Log2Lin": "at a Gamma of 0, the reference's NaN where our "
+                             "formula (at a gamma of 0.001) overflows to "
+                             "+inf",
+}
+
+
+def _bound_case(case, plugin):
+    """The case that compares a probe of plugin with its bound: as
+    _same_render, and BOUND_NAN_OURS_INF."""
+    return dict(case, relative="rgba", relative_tolerance=RELATIVE_TOLERANCE,
+                finite_ours=True,
+                nan_ours_inf=plugin in BOUND_NAN_OURS_INF)
+
+
+def _bound_failure(key, deviation, bound):
+    """Why a known probe is past its bound (KNOWN_RENDERS), or None.
+
+    bound is ALL_DIFFER, or (outliers, outlier_tolerance): up to outliers
+    pixels past the probe case's tolerance, each within outlier_tolerance
+    (harness.compare's "outliers"); outliers 0 makes outlier_tolerance the
+    tolerance of every pixel.
+    """
+    if deviation is None:
+        return (None if bound == ALL_DIFFER else
+                "%s: a side failed to render (only ALL_DIFFER allows it)"
+                % key)
+    pixels, case = deviation
+    tolerance = case["tolerance"]
+    past = sorted((d for d, _ in pixels if d > tolerance), reverse=True)
+    measured = ("%d of %d pixels past %g, up to %.3g"
+                % (len(past), len(pixels), tolerance, past[0] if past else 0.))
+    if bound is None:
+        return "%s: no bound (measured: %s)" % (key, measured)
+    if bound == ALL_DIFFER:
+        return (None if len(past) == len(pixels) else
+                "%s: ALL_DIFFER, but %s" % (key, measured))
+    outliers, outlier_tolerance = bound
+    if outliers == 0:
+        ok = all(math.isfinite(d) and d <= outlier_tolerance
+                 for d, _ in pixels)
+    else:
+        ok = (len(past) <= outliers
+              and all(math.isfinite(d) and d <= outlier_tolerance
+                      for d in past))
+    return None if ok else "%s: past its bound %r (measured: %s)" % (
+        key, bound, measured)
 
 
 def _render_param(plugin):
@@ -923,7 +1096,8 @@ def _render_param(plugin):
 # case): plug-in -> the reason, reported as a skip.
 NO_PROBE_CASE = {
     "net.sf.cimg.CImgZDefocus": "every ZDefocus case is a known difference "
-                                "(#266)",
+                                "(#266); Size and Aspect Ratio outside the "
+                                "slider: cases/ZDefocusCImg.py",
 }
 
 
@@ -940,7 +1114,7 @@ def test_renders_outside_slider(plugin, renderer):
     if plugin in NO_PROBE_CASE:
         pytest.skip("no probe case: %s" % NO_PROBE_CASE[plugin])
     params, knobs = ranges(renderer, plugin)
-    rows, skipped, independent = render_findings(
+    rows, skipped, independent, deviations = render_findings(
         plugin, params, knobs, renderer.probes, renderer.ofx_probe)
     _record(renderer, "renders", plugin, {"rows": rows, "skipped": skipped,
                                           "independent": independent})
@@ -951,6 +1125,17 @@ def test_renders_outside_slider(plugin, renderer):
         pytest.fail("the probes that render differently are not the known "
                     "ones (KNOWN_RENDERS)\n  known: %s\n  now:   %s"
                     % (known, " ".join(names)))
+    if known:
+        # the bound twin of each known probe (G41): a known difference that
+        # grows fails, not only an unknown one
+        bounds = KNOWN_RENDERS[plugin][2]
+        past = [_bound_failure(k, deviations[k],
+                               bounds.get(k, bounds.get("*")))
+                for k in sorted(deviations)]
+        past = [p for p in past if p]
+        if past:
+            pytest.fail("known probes past their bounds (KNOWN_RENDERS):\n  "
+                        + "\n  ".join(past))
     assert not failed, "renders outside the slider differ from %s:\n%s" % (
         order.PLUGINS[plugin][0], "\n".join(
             "  %s: Nuke %s, ours %s, pixels %s"
