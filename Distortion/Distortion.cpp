@@ -3889,28 +3889,12 @@ distortionSourceTransformInverse(const Image* src,
 #endif
 }
 
-// Black Outside at time. The edge handling of the transforms that the host folded into the source image's
-// (kFnOfxPropMatrix2D), on a host that folds it (kNatronOfxImageEffectHostPropSupportsTransformEdges): the setting of
-// the folded effect closest to the source that has Black Outside or Extend Edges on replaces this effect's Black
-// Outside, as in SupportExt's Transform3x3Plugin::setupAndProcess. Extend Edges repeats the edge pixels, as Black
-// Outside off does here. None (nothing folded, or another host): this effect's own Black Outside.
+// Black Outside at time, replaced by the folded edge handling of src (ofxsFoldedBlackOutside())
 bool
 DistortionPlugin::getBlackOutside(double time,
                                   const Image* src) const
 {
-    bool blackOutside = _blackOutside->getValueAtTime(time);
-#ifdef OFXS_SUPPORT_HAS_TRANSFORM_EDGES
-    if ( src && getImageEffectHostDescription()->supportsTransformEdges ) {
-        const TransformEdgesEnum folded = src->getTransformEdges();
-        if (folded != eTransformEdgesNone) {
-            blackOutside = (folded == eTransformEdgesBlackOutside);
-        }
-    }
-#else
-    unused(src);
-#endif
-
-    return blackOutside;
+    return ofxsFoldedBlackOutside( src, _blackOutside->getValueAtTime(time) );
 }
 
 // The format that the maps refer to, in pixels at the render scale: LensDistortion's (getLensDistortionFormat), else
