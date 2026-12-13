@@ -42,6 +42,12 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "MultiplyOFX"
 #define kPluginGrouping "Color/Math"
 #define kPluginDescription \
+    "Multiply the selected channels by a constant. All four channels are processed by default: on a premultiplied " \
+    "image, multiplying R, G, B and A by the same value fades it. On an unpremultiplied image, uncheck A to keep its " \
+    "opacity.\n\n" \
+    "(Un)premult is unchecked by default. When it is checked, the colours are divided by alpha before the " \
+    "multiplication and re-multiplied by it afterwards, and alpha is left unchanged, even if A is checked."
+#define kPluginDescriptionV2 \
     "Multiply the selected channels by a constant. Alpha is left unchanged unless A is checked."
 
 #define kPluginIdentifier "net.sf.openfx.MultiplyPlugin"
@@ -53,8 +59,15 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
 //      divides and re-multiplies by 1 - alpha
-#define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+// version 3.0: A (Process A) is on by default, so that all four channels are processed by default; (Un)premult is
+//      off by default (it is no longer checked from the source clip), and when it is on, alpha is left
+//      unprocessed (#620)
+#define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV2 1 // the minor version of the obsolete version 2
+
+#define kVersionProcessAlpha 3 // the first major version that processes alpha by default, with (Un)premult off by
+                               // default and alpha left unprocessed when it is on
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -261,8 +274,10 @@ class MultiplyPlugin
 {
 public:
     /** @brief ctor */
-    MultiplyPlugin(OfxImageEffectHandle handle)
+    MultiplyPlugin(OfxImageEffectHandle handle,
+                   unsigned int majorVersion)
         : ImageEffect(handle)
+        , _majorVersion(majorVersion)
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _maskClip(NULL)
@@ -320,11 +335,14 @@ private:
 
     virtual bool isIdentity(const IsIdentityArguments &args, Clip * &identityClip, double &identityTime, int& view, std::string& plane) OVERRIDE FINAL;
 
+    virtual void getClipPreferences(ClipPreferencesSetter &clipPreferences) OVERRIDE FINAL;
+
     /** @brief called when a clip has just been changed in some way (a rewire maybe) */
     virtual void changedClip(const InstanceChangedArgs &args, const std::string &clipName) OVERRIDE FINAL;
     virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL;
 
 private:
+    const unsigned int _majorVersion;
     // do not need to delete these, the ImageEffect is managing them for us
     Clip *_dstClip;
     Clip *_srcClip;
@@ -413,6 +431,11 @@ MultiplyPlugin::setupAndProcess(MultiplyProcessorBase &processor,
     bool premult;
     int premultChannel;
     _premult->getValueAtTime(args.time, premult);
+    if ( premult && (_majorVersion >= kVersionProcessAlpha) ) {
+        // version 3: with (Un)premult, alpha (the premult channel) is left unprocessed, and the colours are
+        // re-multiplied by the input's alpha
+        processA = false;
+    }
     _premultChannel->getValueAtTime(args.time, premultChannel);
     double mix;
     _mix->getValueAtTime(args.time, mix);
@@ -496,6 +519,9 @@ MultiplyPlugin::isIdentity(const IsIdentityArguments &args,
     _processG->getValueAtTime(args.time, processG);
     _processB->getValueAtTime(args.time, processB);
     _processA->getValueAtTime(args.time, processA);
+    if ( processA && (_majorVersion >= kVersionProcessAlpha) && _premult->getValueAtTime(args.time) ) {
+        processA = false; // with (Un)premult, alpha is left unprocessed
+    }
     RGBAValues value;
     _value->getValueAtTime(args.time, value.r, value.g, value.b, value.a);
     if ( ( !processR || (value.r == 1.) ) &&
@@ -516,11 +542,28 @@ MultiplyPlugin::isIdentity(const IsIdentityArguments &args,
     return false;
 } // MultiplyPlugin::isIdentity
 
+/* Override the clip preferences */
+void
+MultiplyPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
+{
+    // processing alpha (A, by default in version 3) on an opaque RGBA input gives an alpha that is not 1, and the
+    // colours multiplied by the same Value are the premultiplied ones
+    if ( (_majorVersion >= kVersionProcessAlpha) && _srcClip && _srcClip->isConnected() &&
+         (_srcClip->getPixelComponents() == ePixelComponentRGBA) &&
+         (_srcClip->getPreMultiplication() == eImageOpaque) &&
+         _processA->getValue() ) {
+        clipPreferences.setOutputPremultiplication(eImagePreMultiplied);
+    }
+}
+
 void
 MultiplyPlugin::changedClip(const InstanceChangedArgs &args,
                             const std::string &clipName)
 {
-    ofxsPremultUpdateFromSourceClip(args, clipName, _srcClip, _premult, _premultChanged);
+    // version 3: (Un)premult is off by default, and connecting a premultiplied source no longer checks it
+    if (_majorVersion < kVersionProcessAlpha) {
+        ofxsPremultUpdateFromSourceClip(args, clipName, _srcClip, _premult, _premultChanged);
+    }
 }
 
 void
@@ -532,14 +575,20 @@ MultiplyPlugin::changedParam(const InstanceChangedArgs &args,
     }
 }
 
-mDeclarePluginFactory(MultiplyPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(MultiplyPluginFactory, {ofxsThreadSuiteCheck();}, {});
+template<unsigned int majorVersion>
 void
-MultiplyPluginFactory::describe(ImageEffectDescriptor &desc)
+MultiplyPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
 {
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
-    desc.setPluginDescription(kPluginDescription kParamPremultAutoDescription);
+    if (majorVersion >= kVersionProcessAlpha) {
+        desc.setPluginDescription(kPluginDescription);
+    } else {
+        desc.setPluginDescription(kPluginDescriptionV2 kParamPremultAutoDescription);
+    }
+    desc.setIsObsolete(majorVersion < kPluginVersionMajor);
 
     desc.addSupportedContext(eContextFilter);
     desc.addSupportedContext(eContextGeneral);
@@ -563,8 +612,9 @@ MultiplyPluginFactory::describe(ImageEffectDescriptor &desc)
 #endif
 }
 
+template<unsigned int majorVersion>
 void
-MultiplyPluginFactory::describeInContext(ImageEffectDescriptor &desc,
+MultiplyPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc,
                                          ContextEnum context)
 {
     // Source clip only in the filter context
@@ -637,7 +687,10 @@ MultiplyPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         BooleanParamDescriptor* param = desc.defineBooleanParam(kParamProcessA);
         param->setLabel(kParamProcessALabel);
         param->setHint(kParamProcessAHint);
-        param->setDefault(false);
+        param->setDefault(majorVersion >= kVersionProcessAlpha);
+        if (majorVersion >= kVersionProcessAlpha) {
+            desc.addClipPreferencesSlaveParam(*param); // the output premultiplication (getClipPreferences)
+        }
         if (page) {
             page->addChild(*param);
         }
@@ -663,14 +716,18 @@ MultiplyPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
 } // MultiplyPluginFactory::describeInContext
 
+template<unsigned int majorVersion>
 ImageEffect*
-MultiplyPluginFactory::createInstance(OfxImageEffectHandle handle,
+MultiplyPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
                                       ContextEnum /*context*/)
 {
-    return new MultiplyPlugin(handle);
+    return new MultiplyPlugin(handle, majorVersion);
 }
 
-static MultiplyPluginFactory p(kPluginIdentifier, kPluginVersionMajor, kPluginVersionMinor);
+static MultiplyPluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
+// version 2: alpha is left unchanged by default (A off)
+static MultiplyPluginFactory<2> p_v2(kPluginIdentifier, kPluginVersionMinorV2);
 mRegisterPluginFactoryInstance(p)
+mRegisterPluginFactoryInstance(p_v2)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT
