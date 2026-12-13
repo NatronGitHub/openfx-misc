@@ -19,6 +19,14 @@ CASES += [
     case("Card3D defaults", ("Card3D", {}),
          (ofx_id("Card3D"), {"format": "Size", "size": [cx(32), 32]}),
          input="checker", channels="rgba", tolerance=1e-3),
+    # a real camera's Lens-In (the card is scaled by H.Aperture / Focal,
+    # 0.72); with Rows (Exact, the default, differs by 0.01 at this
+    # minification, #318)
+    case("Card3D lens-in focal 50, aperture 36, Rows",
+         ("Card3D", {"lens_in_focal": 50, "lens_in_haperture": 36}),
+         (ofx_id("Card3D"), dict(ROWS, format="Size", size=[cx(32), 32],
+                                 lensInFocal=50, lensInHAperture=36)),
+         input="checker", channels="rgba", tolerance=1e-3),
     # quarter turns (#473): Card3D's rotations are exact at multiples of 90
     # degrees (the 90-degree pixel-edge tie: #492)
     case("Card3D rotate z 90 impulse (exact quarter turn)",

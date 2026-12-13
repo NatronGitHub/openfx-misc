@@ -51,6 +51,21 @@ class PluginMissing(CaseError):
     """The plug-in is not in the install (e.g. a Debug-only plug-in)."""
 
 
+class RenderFailed(CaseError):
+    """The plug-in failed an action cleanly (kOfxStatFailed): hostDemo
+    exited with status 1 and wrote its report. Not a crash or a timeout."""
+
+
+def _failed_cleanly(report):
+    """Some action or render of a hostDemo report returned kOfxStatFailed."""
+    if isinstance(report, dict):
+        return (report.get("status") == "kOfxStatFailed"
+                or any(_failed_cleanly(v) for v in report.values()))
+    if isinstance(report, list):
+        return any(_failed_cleanly(v) for v in report)
+    return False
+
+
 def case_slug(case):
     """A file-name-safe version of the case name (keeping "-" and ".")."""
     return re.sub(r"[^A-Za-z0-9.-]+", "_", case["name"]).strip("_")
@@ -784,11 +799,16 @@ def run_ofx(prefix, case, work):
     status = run_command(command, os.path.join(case_dir, "hostdemo.log"),
                          HOSTDEMO_TIMEOUT, cwd=case_dir, env=env)
     report_path = os.path.join(case_dir, "report.json")
-    if status != 0 or not os.path.exists(report_path):
+    report = None
+    if os.path.exists(report_path):
+        with open(report_path) as f:
+            report = json.load(f)
+    if status == 1 and report is not None and _failed_cleanly(report):
+        raise RenderFailed("the plug-in failed (kOfxStatFailed), see %s"
+                           % case_dir)
+    if status != 0 or report is None:
         raise CaseError("hostDemo failed (exit status %d), see %s"
                         % (status, case_dir))
-    with open(report_path) as f:
-        report = json.load(f)
     results = {}
     project_views = case_project_views(case)
     for render in report.get("renders", []):
@@ -842,6 +862,14 @@ def compare(case, nuke_results, ofx_results):
     never allowed. With "nuke_inf_finite" (a twin too), an infinite Nuke
     value against a finite openfx-misc one counts as equal.
 
+    With "relative_tolerance", a difference in the "relative" channels is
+    scaled so that it compares with the case's tolerance as it compares
+    with max(tolerance, relative_tolerance |n|): the allowance never falls
+    below the case's tolerance. With "finite_ours", a finite value of ours
+    matches Nuke's NaN, and Nuke's inf or -inf if it has the same sign (not
+    0): ours stays finite where Nuke overflows (FLT_MAX, or the value of
+    the formula's finite limit).
+
     Returns:
         (max difference, where): the largest absolute difference (relative
         in the "relative" channels) over the pixels, or, when the outliers
@@ -871,8 +899,20 @@ def compare(case, nuke_results, ofx_results):
                 o = ofx_values[i][CHANNEL_INDEX[c]]
                 if math.isnan(n) and math.isnan(o):
                     continue
-                d = difference(n, o, c in case.get("relative", ""),
-                               nuke_inf_finite)
+                relative = c in case.get("relative", "")
+                if (case.get("finite_ours") and not math.isfinite(n)
+                        and math.isfinite(o)
+                        and (math.isnan(n) or o * n > 0.)):
+                    d = 0.  # ours stays finite where Nuke overflows
+                elif (relative and case.get("relative_tolerance")
+                      and math.isfinite(n) and math.isfinite(o)
+                      and abs(n) > 1.):
+                    # within max(tolerance, relative_tolerance |n|)
+                    d = abs(n - o)
+                    d = min(d, d / abs(n) * case["tolerance"]
+                            / case["relative_tolerance"])
+                else:
+                    d = difference(n, o, relative, nuke_inf_finite)
                 if case.get("encloses") and math.isfinite(d):
                     # a region that contains the reference's: only the
                     # sides inside it count (x1, y1 in r, g; x2, y2 in b, a)
@@ -1204,12 +1244,13 @@ def probe_case(case, param, value, integer):
 
 
 def run_ofx_probe(prefix, case, work):
-    """A probe render with hostDemo: its results, or the error message."""
+    """A probe render with hostDemo: its results, or the error message of a
+    clean render failure (RenderFailed). A crash or a timeout raises."""
     try:
         return ofx_by_frame(case, run_ofx(prefix, case, work))
     except PluginMissing:
         raise
-    except CaseError as ex:
+    except RenderFailed as ex:
         return str(ex)
 
 
@@ -1249,11 +1290,17 @@ for key, knob, value in PROBES:
             # every component (setValue(v) leaves the alpha of a colour)
             for i in range(n[knob].arraySize()):
                 n[knob].setValue(value, i)
+    except Exception as ex:
+        # not a render error: the test fails (run_nuke_probes)
+        probe_results[key] = 'script error: %%s' %% ex
+        n[knob].fromScript(saved)
+        continue
+    try:
         probe_results[key] = _probe_sample()
         if n.hasError():
             probe_results[key] = 'node error'
     except Exception as ex:
-        probe_results[key] = 'error: %%s' %% ex
+        probe_results[key] = 'render error: %%s' %% ex
     n[knob].fromScript(saved)
 with open(PROBE_RESULT, 'w') as f:
     json.dump(probe_results, f)
@@ -1272,7 +1319,12 @@ def run_nuke_probes(nuke, case, probes, work):
 
     Returns:
         A dict from key to a dict from (frame, view) to the list of
-        [r, g, b, a] at case_points(case), or to the error message.
+        [r, g, b, a] at case_points(case), or to the error message of the
+        render ("node error", or "render error: ...").
+
+    Raises:
+        CaseError: Nuke failed, or could not set a probe's value (an error
+            of the probe, not of the render).
     """
     name = case_slug(case) + ".probes"
     result_path = os.path.join(work, name + ".nuke.json")
@@ -1309,6 +1361,11 @@ def run_nuke_probes(nuke, case, probes, work):
                         % (status, log))
     with open(result_path) as f:
         results = json.load(f)
+    bad = sorted(key for key, value in results.items()
+                 if isinstance(value, str) and value.startswith("script "))
+    if bad:
+        raise CaseError("Nuke could not set the probes %s, see %s"
+                        % (" ".join(bad), result_path))
     return {key: value if isinstance(value, str) else
             {(float(k.split()[0]), k.split()[1]): v
              for k, v in value.items()}

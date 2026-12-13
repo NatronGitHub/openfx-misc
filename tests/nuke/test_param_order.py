@@ -121,7 +121,8 @@ def knobs_by_key(knobs):
 
 
 def _mapped(plugin, param):
-    """The Nuke knob name that a param maps to (NAMES, then COMMON_NAMES)."""
+    """The Nuke knob name that a param maps to (NAMES, then COMMON_NAMES),
+    or None if it maps to none."""
     return NAMES.get(plugin, {}).get(param, COMMON_NAMES.get(param, param))
 
 
@@ -143,7 +144,8 @@ def common_orders(plugin, params, knobs):
     by_key = knobs_by_key(knobs)
     ours = []
     for param in params:
-        knob = by_key.get(_key(_mapped(plugin, param)))
+        name = _mapped(plugin, param)
+        knob = by_key.get(_key(name)) if name else None
         if knob and knob not in ours:
             ours.append(knob)
     nuke = [k for k in knobs if k in ours]
@@ -213,8 +215,9 @@ def test_param_order(plugin, renderer):
         by_key = knobs_by_key(knobs)
     except ValueError as ex:
         pytest.fail("%s: %s" % (node_class, ex))
+    # a None entry is stale without a knob of the param's name
     stale = sorted(p for p, k in NAMES.get(plugin, {}).items()
-                   if p not in params or _key(k) not in by_key)
+                   if p not in params or _key(k or p) not in by_key)
     if stale:
         pytest.fail("NAMES entries of %s without that param or knob: %s"
                     % (plugin, " ".join(stale)))

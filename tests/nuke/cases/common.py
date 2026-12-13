@@ -1391,4 +1391,11 @@ PARAM_DIRBLUR2_NAMES = dict(
      "angle": "BlurAngle"},
     **{"NatronOfxParamProcess" + _c: "BlurLayer" for _c in "RGBA"})
 
+# Our param name -> Nuke knob name, by plug-in (before COMMON_NAMES); None
+# where the knob of the same name is not the same param.
+PARAM_NOT_COLOR0 = {
+    # Nuke's color0 is the colour at the start of its ramp; ours is the
+    # colour outside the shape, which Nuke does not have
+    "color0": None}
+
 # The known differences are in the KNOWN of each plug-in module.

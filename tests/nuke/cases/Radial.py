@@ -1,7 +1,7 @@
 """The compatibility cases of Radial (net.sf.openfx.Radial)."""
 
-from cases.common import (DOCUMENTED, GEN, PARAM_AREA, PARAM_OUTPUT, case, cx,
-    ofx_id, twin)
+from cases.common import (DOCUMENTED, GEN, PARAM_AREA, PARAM_NOT_COLOR0,
+    PARAM_OUTPUT, case, cx, ofx_id, twin)
 
 CASES = []
 
@@ -57,4 +57,5 @@ KNOWN = {
 }
 
 # Parameter order (test_param_order.py).
-PARAM_NAMES = dict(PARAM_OUTPUT, color1="color", **PARAM_AREA)
+PARAM_NAMES = dict(PARAM_OUTPUT, color1="color", **PARAM_AREA,
+                   **PARAM_NOT_COLOR0)

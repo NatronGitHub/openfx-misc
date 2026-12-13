@@ -1,7 +1,7 @@
 """The compatibility cases of Transform (net.sf.openfx.TransformPlugin)."""
 
-from cases.common import (CENTRE, DOCUMENTED, INNER, MINIFY, ROWS, case, cx,
-    ofx_id, twin)
+from cases.common import (CENTRE, DOCUMENTED, INNER, MINIFY, ROWS, Script,
+    case, cx, ofx_id, twin)
 
 CASES = []
 
@@ -38,6 +38,62 @@ for _name, _nuke, _ofx in (
         ("Transform", dict(_nuke, center=CENTRE["nuke"])),
         (TRANSFORM, dict(_ofx, center=CENTRE["ofx"])), input="ramp",
         region=INNER, channels="rgba", tolerance=1e-3))
+
+
+# Moving, with motion blur (they probe the shutter params in
+# test_param_ranges): keys at frames -1 and 1 (linear, 8 pixels per frame
+# along x and 4 along y; constant outside), rendered at frame 0 with the
+# default Shutter Offset (Start) or Custom. On the linear ramp, the render
+# is the ramp shifted by the mean motion over the shutter interval, so
+# Motion Blur (0 or not), Shutter and Shutter Custom Offset all move it by
+# 2 pixels or more (0.25 in red). The region stays 1 pixel inside the
+# image at the largest shift (8 and 4 pixels). The reference's render
+# differs from ours by up to 0.04 at Motion Blur 4 (0.08 at 1, with long
+# shutters), as point samples at the nearest pixels would: the tolerance
+# is above that.
+def _moving(start, end):
+    """A Nuke XY knob keyed linearly at frames -1 (start) and 1 (end)."""
+    return Script(" ".join("{curve L x-1 %r x1 %r}" % (a, b)
+                           for a, b in zip(start, end)))
+
+
+MOVING = dict(input="ramp", region=(9, 5, 23, 27), channels="rgba",
+              tolerance=0.06)
+
+# Shutter Offset Custom, so that Shutter Custom Offset is used.
+_CUSTOM = ({"shutteroffset": "custom"}, {"shutterOffset": "Custom"})
+
+_TRANSFORM_MOVING = (
+    {"translate": _moving([-8, -4], [8, 4]), "motionblur": 4.,
+     "center": CENTRE["nuke"]},
+    {"translate@-1": [cx(-8), -4], "translate@1": [cx(8), 4],
+     "motionBlur": 4., "center": CENTRE["ofx"]})
+
+_CORNERS = ((1, (0, 0)), (2, (32, 0)), (3, (32, 32)), (4, (0, 32)))
+
+_CORNER_PIN_MOVING = (
+    dict({"from%d" % _i: [_x, _y] for _i, (_x, _y) in _CORNERS},
+         motionblur=4.,
+         **{"to%d" % _i: _moving([_x - 8, _y - 4], [_x + 8, _y + 4])
+            for _i, (_x, _y) in _CORNERS}),
+    dict({"from%d" % _i: [cx(_x), _y] for _i, (_x, _y) in _CORNERS},
+         motionBlur=4.,
+         **{"to%d@%d" % (_i, _t): [cx(_x + 8 * _t), _y + 4 * _t]
+            for _i, (_x, _y) in _CORNERS for _t in (-1, 1)}))
+
+for _name, _nuke_extra, _ofx_extra in (
+        ("", {}, {}), (", custom shutter offset",) + _CUSTOM):
+    CASES += [
+        case("Transform moving, motion blur 4" + _name,
+             ("Transform", dict(_TRANSFORM_MOVING[0], **_nuke_extra)),
+             (TRANSFORM, dict(_TRANSFORM_MOVING[1], **_ofx_extra)),
+             **MOVING),
+        case("CornerPin2D moving, motion blur 4" + _name,
+             ("CornerPin2D", dict(_CORNER_PIN_MOVING[0], **_nuke_extra)),
+             (ofx_id("CornerPinPlugin"),
+              dict(_CORNER_PIN_MOVING[1], **_ofx_extra)),
+             **MOVING),
+    ]
 
 # Quarter turns about the centre with Impulse (#473): the rotations are
 # exact (https://github.com/NatronGitHub/openfx-supportext/issues/296). By
@@ -239,7 +295,7 @@ KNOWN = {
 
 # The plug-ins of the cases of a loop of this module over several plug-ins
 # (see __init__.py).
-OTHER_PLUGINS = ("TransformMasked",)
+OTHER_PLUGINS = ("CornerPin", "TransformMasked",)
 
 # Parameter order (test_param_order.py).
 PARAM_NAMES = {"invert": "invert_matrix"}
