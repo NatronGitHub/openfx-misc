@@ -5,8 +5,6 @@ from cases.common import TIME, case, ofx_id, twin
 CASES = []
 
 CASES += [
-    # FrameHold is not compared: in `nuke -t`, sampling FrameHold returns
-    # its input unchanged, so the reference cannot be rendered.
     case("FrameRange 10-20", ("FrameRange", {"first_frame": 10,
                                              "last_frame": 20}),
          (ofx_id("FrameRange"), {"frameRange": [10, 20]}),
