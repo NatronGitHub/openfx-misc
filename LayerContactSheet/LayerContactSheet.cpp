@@ -75,6 +75,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginIdentifier "net.sf.openfx.LayerContactSheetOFX"
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
 // 2.0: the cells of ContactSheet 2 (a whole number of pixels, the gap on their left and bottom sides and on
 //      the right and top sides of the sheet, in columns and rows that need not be whole numbers of pixels:
 //      see ContactSheet::shownPieces()) and its cubic filter; the standard layers first; Automatic
@@ -988,7 +989,7 @@ LayerContactSheetPluginFactory<majorVersion>::createInstance(OfxImageEffectHandl
 
 static LayerContactSheetPluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
 mRegisterPluginFactoryInstance(p)
-static LayerContactSheetPluginFactory<1> p1(kPluginIdentifier, 1);
+static LayerContactSheetPluginFactory<1> p1(kPluginIdentifier, kPluginVersionMinorV1);
 mRegisterPluginFactoryInstance(p1)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

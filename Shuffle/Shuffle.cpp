@@ -90,7 +90,7 @@ static constexpr unsigned kVersionDefaultB = 3;
 static constexpr unsigned kVersionUnswappedAB = 4;
 // version 4: with the multiplane suites, the channel defaults are found by their labels (issue #405)
 static constexpr unsigned kVersionChannelDefaultsByLabel = 4;
-// version 4: the bounding box includes B when it is connected, even if no channel is read from it (#540)
+// version 4: the bounding box includes B when it is connected (see the History above, #540)
 static constexpr unsigned kVersionBBoxHasB = 4;
 
 // true if the version swaps A and B on hosts without the multiplane suites (version 3)

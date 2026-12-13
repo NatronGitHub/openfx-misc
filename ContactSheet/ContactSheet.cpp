@@ -87,6 +87,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginIdentifier "net.sf.openfx.ContactSheetOFX"
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
 // 2.0: (unreleased) the clips of inputs 10 to 15 (and 10 to 127 in Natron) are named "10", "11", ...:
 //      ContactSheet 1 wrote the digits in reverse order ("01", "11", "21", ...; issue #401). Version 1 is kept,
 //      obsolete, with the old clip names and the old layout.
@@ -1312,7 +1313,7 @@ ContactSheetPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle han
 static ContactSheetPluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
 mRegisterPluginFactoryInstance(p)
 // 1.1: the inputs 10 to 15 are named "01", "11", ..., "51" (see clipName)
-static ContactSheetPluginFactory<1> p1(kPluginIdentifier, 1);
+static ContactSheetPluginFactory<1> p1(kPluginIdentifier, kPluginVersionMinorV1);
 mRegisterPluginFactoryInstance(p1)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

@@ -173,8 +173,9 @@ hueShiftMatrix(const OfxRGBColourD& inGray,
                double hueRotation,
                double brightness)
 {
-    // linear Rec. 709 RGB to CIE XYZ (D65): the classic sRGB matrix (IEC 61966-2-1, also in a
-    // comment of Color::rgb709_to_xyz, which uses slightly different coefficients)
+    // linear Rec. 709 RGB to CIE XYZ (D65): the classic sRGB matrix (IEC 61966-2-1, also in a comment of
+    // Color::rgb709_to_xyz). It is kept rather than Color::rgb709_to_xyz, whose coefficients (Lindbloom's) differ
+    // by up to 8e-5: the tests/nuke cases of HueShift, at a tolerance of 1e-4, were measured with these.
     const Matrix3x3 rgbToXyz(0.412453, 0.357580, 0.180423,
                              0.212671, 0.715160, 0.072169,
                              0.019334, 0.119193, 0.950227);

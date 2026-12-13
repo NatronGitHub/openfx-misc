@@ -63,6 +63,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      the channels to dissolve; the others are input 0's
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -724,7 +725,7 @@ DissolvePluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
 // the plugin UID in a static shared by all objects of the same class.
 static DissolvePluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
 // version 1: isIdentity returns input 0 outside the mask (deprecated, kept so old projects render the same)
-static DissolvePluginFactory<1> p1(kPluginIdentifier, 1); // 1.1: NULL Source renders black (see History)
+static DissolvePluginFactory<1> p1(kPluginIdentifier, kPluginVersionMinorV1);
 mRegisterPluginFactoryInstance(p)
 mRegisterPluginFactoryInstance(p1)
 
