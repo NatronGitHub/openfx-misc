@@ -71,6 +71,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginDescription "Card3D.\n" \
     "This effect applies a transform that corresponds to projecting the source image onto a 3D card in space. The 3D card is positioned relative to the Axis position, and the Camera position may also be given. The Axis may be used to apply the same global motion to several cards.\n" \
     "The Z of the card's Translate sets its depth: the card is at distance 1 in front of the camera by default (Z = -1), and with the Perspective projection, moving it away (e.g. Z = -2) makes it look smaller, as an object further away would. To put several elements at different depths, use one Card3D per element, give each one its own Translate Z, give them all the same Axis and Camera (link these parameters, or, on hosts with camera inputs, connect the same camera), and merge the results. Changing the camera's focal length then scales all the cards alike, while moving the shared Camera or Axis in Z scales each card according to its depth.\n" \
+    "In version 2, Clamp sets the negative output values to 0 and keeps the values above 0 (see its hint for Downscale Filtering Rows); in version 1, it limits the output to the range of the nearby source values.\n" \
     "This plugin concatenates transforms."
 
 #define kPluginIdentifier "net.sf.openfx.Card3D"
@@ -95,8 +96,15 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              (Known, not changed here: Directional Blur does nothing, since getInverseTransformCanonical()
 //              ignores the amount.)
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
+#define kPluginVersionMajorClamp 2 // the first major of Card3D with the new Clamp and Deringing
+// 2.1 (version 2 is not released yet, so this is fixed in place; version 1 is unchanged): Clamp sets the negative
+//      output values to 0 and keeps the values above 0, the overshoot of the sharp filters above 1 included, as
+//      Transform 2 and CornerPin 2 do and as the reference host's Card3D does, and the Deringing checkbox (after
+//      Clamp, off by default) limits that ringing to the range of the nearby source values, one filtering pass at a
+//      time (ofxsFilterClampFromMajor, SupportExt#371). Version 1 keeps the Clamp of Natron 2.5.0, to the range of
+//      the nearby source values, and has no Deringing.
 // 2.0: Downscale Filtering defaults to Exact (described below); everything else listed for 1.1 is in 2.0 too.
 //      Version 1 (1.1, obsolete) keeps the defaults of Natron 2.5.0, so that its projects render as before (the
 //      parameter did not exist then, and a host restores only the non-default values of a saved project):
@@ -2368,6 +2376,7 @@ Card3DPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc
     Transform3x3DescribeOptions options;
     options.filtering = eTransform3x3FilteringSincPrefilter;
     options.downscaleDefault = (majorVersion >= 2) ? eFilterDownscaleExact : eFilterDownscaleSupersampling; // Exact in version 2 (issue #270)
+    options.filterClamp = ofxsFilterClampFromMajor(majorVersion, kPluginVersionMajorClamp);
     Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, options);
 
     ofxsPremultDescribeParamChanged(desc, kParamSrcClipChanged, page);
