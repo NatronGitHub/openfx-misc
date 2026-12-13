@@ -1,6 +1,6 @@
 """The compatibility cases of Log2Lin (net.sf.openfx.Log2Lin)."""
 
-from cases.common import DOCUMENTED, HEIGHT, case, ofx_id
+from cases.common import DOCUMENTED, HEIGHT, WIDTH, case, ofx_id
 
 CASES = []
 
@@ -15,6 +15,14 @@ CASES += [
          ("Log2Lin", {"operation": "lin2log"}),
          (ofx_id("Log2Lin"), {"operation": "Lin to Log"}), input="ramp",
          region=(8, 7, 24, HEIGHT), tolerance=1e-4),
+    # Gamma 0.01: the code values above 877 overflow the float range, +inf
+    # on both sides (#661); relative, since the result multiplies the float
+    # rounding of the input by about 470.
+    case("Log2Lin gamma 0.01, greys from 0.86",
+         ("Log2Lin", {"gamma": .01}),
+         (ofx_id("Log2Lin"), {"gamma": [.01] * 3}),
+         input="grey_ramp", region=(0, 22, WIDTH, HEIGHT), channels="rgb",
+         tolerance=1e-4, relative="rgb"),
 ]
 
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].

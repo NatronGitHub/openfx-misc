@@ -18,8 +18,8 @@ CASES += [
                                          "MasterGamma": rgba(.8)}),
          input="ramp", tolerance=1e-4),
     # Gamma 0 gives 1 for positive values and keeps the negative ones; a
-    # gamma below 0.001 is 0.001 (compared up to 1: beyond, the outputs
-    # are infinite in Nuke, FLT_MAX in openfx-misc).
+    # gamma below 0.001 is 0.001 (the cases up to 1 here; above 1, after
+    # the negative values).
     case("ColorCorrect gamma 0, greys", ("ColorCorrect", {"gamma": 0.}),
          (ofx_id("ColorCorrectPlugin"), {"MasterGamma": rgba(0.)}),
          input="grey_ramp", tolerance=1e-4),
@@ -35,6 +35,21 @@ CASES += [
          ("ColorCorrect", {"contrast": 2., "gamma": 0.}),
          (ofx_id("ColorCorrectPlugin"), {"MasterContrast": rgba(2.),
                                          "MasterGamma": rgba(0.)}),
+         input="ramp", region=(0, 0, 8, HEIGHT), channels="r",
+         tolerance=1e-4),
+    # Beyond the float range, the outputs are infinite on both sides
+    # (#661): Gamma 0.001 of the greys above 1 (relative: the largest
+    # measured difference of the finite values is 5.4e-6), and Contrast 2,
+    # Gamma 0.01 of the negative red, -inf.
+    case("ColorCorrect gamma 0.001, greys above 1",
+         ("ColorCorrect", {"gamma": .001}),
+         (ofx_id("ColorCorrectPlugin"), {"MasterGamma": rgba(.001)}),
+         input="grey_ramp", region=(0, 24, WIDTH, HEIGHT), channels="rgb",
+         tolerance=1e-5, relative="rgb"),
+    case("ColorCorrect contrast 2, gamma 0.01, negative red",
+         ("ColorCorrect", {"contrast": 2., "gamma": .01}),
+         (ofx_id("ColorCorrectPlugin"), {"MasterContrast": rgba(2.),
+                                         "MasterGamma": rgba(.01)}),
          input="ramp", region=(0, 0, 8, HEIGHT), channels="r",
          tolerance=1e-4),
     # The tone ranges are weighted by the luminance of the input; with
@@ -89,6 +104,29 @@ CASES += [
              "MasterGain": rgba(2.), "MasterOffset": rgba(-.1),
              "MasterGamma": rgba(1.5), "mixLuminance": .7}),
          input="hues01", nuke_warmup=True, tolerance=1e-4),
+    # Mix Luminance 0.5 with Gamma 0.001 on the ramp at x 17 to 31 (red
+    # 1.19 to 2.94, which Gamma 0.001 overflows: above 1.09) and y 0 to 11
+    # (green -0.46 to 0.40, blue 0.41 to -0.47, which don't) (#661). The
+    # reference renders NaN in red, green and blue of all 180 pixels
+    # (measured); ours gives the limit of the shift of the encoded values,
+    # -inf, so red stays +inf and green and blue become -inf. A NaN output
+    # is a defect, not copied; no twin, since every compared pixel is NaN
+    # on the reference side. Where nothing overflows (x 7 to 16), the
+    # outputs match (the next case; up to 1e9, where v^1000 amplifies the
+    # float rounding: the largest measured relative difference is 3.5e-4).
+    case("ColorCorrect gamma 0.001, mix luminance 0.5, red infinite",
+         ("ColorCorrect", {"gamma": .001, "mix_luminance": .5}),
+         (ofx_id("ColorCorrectPlugin"), {"MasterGamma": rgba(.001),
+                                         "mixLuminance": .5}),
+         input="ramp", region=(17, 0, WIDTH, 12), channels="rgb",
+         nuke_warmup=True, tolerance=1e-4, relative="rgb",
+         known=318, twin=None),
+    case("ColorCorrect gamma 0.001, mix luminance 0.5, no overflow",
+         ("ColorCorrect", {"gamma": .001, "mix_luminance": .5}),
+         (ofx_id("ColorCorrectPlugin"), {"MasterGamma": rgba(.001),
+                                         "mixLuminance": .5}),
+         input="ramp", region=(7, 0, 17, 12), channels="rgb",
+         nuke_warmup=True, tolerance=5e-4, relative="rgb"),
     case("ColorCorrect test, greys", ("ColorCorrect", {"test": True}),
          (ofx_id("ColorCorrectPlugin"), {"test": 1}), input="grey_ramp",
          tolerance=1e-4),
