@@ -97,6 +97,12 @@ HARD_RANGE_EXCEPTIONS = {
     "net.sf.cimg.CImgFilterErode": {"size": _PIXELS},
     "net.sf.cimg.CImgMedian": {"size": _PIXELS},
     "net.sf.cimg.CImgZDefocus": {"maxSize": _PIXELS},
+    # -1000..1000: a negative size is its magnitude, as in the reference
+    "net.sf.cimg.CImgBlur": {"size": _PIXELS},
+    "net.sf.cimg.CImgLaplacian": {"size": _PIXELS},
+    "net.sf.cimg.CImgSharpen": {"size": _PIXELS},
+    "net.sf.cimg.CImgSoften": {"size": _PIXELS},
+    "eu.cimg.EdgeDetectWrapper": {"blurSize": _PIXELS},
     "net.sf.openfx.TimeBlur": {
         "division": "fewer than 1 division divides by 0"},
     "net.sf.openfx.AppendClip": {
@@ -133,18 +139,6 @@ KNOWN = {
     "net.sf.openfx.GodRays": (_SCALE, "scale"),
     cases.ofx_id("TransformPlugin"): (_SCALE, "scale"),
     cases.ofx_id("TransformMaskedPlugin"): (_SCALE, "scale"),
-    "net.sf.cimg.CImgBlur": (
-        "Size and Quality keep the hard range 0..1000 pixels that #543 "
-        "gave them, the reference none, " + _DECISION, "quality size"),
-    "net.sf.cimg.CImgLaplacian": (
-        "fixed in #543", "size"),
-    "net.sf.cimg.CImgSharpen": (
-        "fixed in #543", "size"),
-    "net.sf.cimg.CImgSoften": (
-        "fixed in #543", "size"),
-    "eu.cimg.EdgeDetect": ("fixed in #543", "threshold"),
-    "eu.cimg.ErodeBlur": (
-        "fixed in #543", "blur quality"),
 }
 
 
@@ -542,6 +536,10 @@ _RENDER_ROTATED_MINIFY = (
     "scale: the filter matches, and the difference is at a few edge "
     "pixels that Nuke leaves black and Rows renders with Black Outside "
     "(NatronGitHub/openfx-supportext#378)")
+_RENDER_SHARPEN = (
+    "at a Size of 100 (the slider's end) or more, the edges of the checker "
+    "differ by up to 6.4e-4 (the tails of the blur that both subtract); "
+    "beyond 1000: " + _RENDER_COST)
 _SHUTTER_PASS_THROUGH = (
     "Shutter Custom Offset beyond the keys (1, 2, 21, -2, -21): every "
     "transform of the shutter is the same, and ours passes the source "
@@ -559,24 +557,18 @@ _RENDER_STILL_BLUR = (
     "major version): the maintainer's decision (" + _DECISION + ")")
 KNOWN_RENDERS = {
     "eu.cimg.ErodeBlur": (
-        "fixed in #543",
-        "blur=-1 blur=-10 size=2100"),
-    "net.sf.cimg.CImgBlur": (
-        "fixed in #543",
-        "size=-1 size=-1000"),
+        "at its default Size (the probe case's is -3), the edge of the mask "
+        "differs by up to 0.008 in alpha (192 of 4096 values), as in #565 "
+        "(the edge of the reduced blur)",
+        "size=default"),
     "net.sf.cimg.CImgFilterErode": (
         _RENDER_COST + "; at the slider's ends (100), Nuke's filter rings "
         "to -4.6e-4 in alpha where ours stays 0",
         "size=-100 size=-101 size=-2100 size=100 size=101 size=2100"),
-    "net.sf.cimg.CImgLaplacian": (
-        "fixed in #543",
-        "size=-1"),
     "net.sf.cimg.CImgSharpen": (
-        "fixed in #543",
-        "size=-1 size=-1000 size=100 size=101 size=1100"),
+        _RENDER_SHARPEN, "size=100 size=101 size=1100"),
     "net.sf.cimg.CImgSoften": (
-        "fixed in #543",
-        "size=-1 size=-1000 size=100 size=101 size=1100"),
+        _RENDER_SHARPEN, "size=100 size=101 size=1100"),
     "net.sf.openfx.Card3D": (
         "the Uniform Scale, a Lens-In H.Aperture of -10 or 11 (the same "
         "renders as a Uniform Scale of 10 or 11: Nuke's Lens-In scales the "

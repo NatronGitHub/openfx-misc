@@ -15,6 +15,8 @@ tests+=(
     # threshold 1.2 on the two pixels (33,24) and (33,25): 1 is removed, sqrt(2) is kept, so the
     # mean is sqrt(2)/2 (without the threshold, (1 + sqrt(2)) / 2 = 1.2071)
     "EdgeDetectCImg Prewitt threshold|eu.cimg.EdgeDetect|filter|float|tol=1e-4+mean=0.707107,0.707107,0.707107,1||-i Source=file:impulse.pfm -i Mask=none filter=8 multiChannel=0 output=0 threshold=1.2 --frames 0 --window 33,24,34,26"
+    # a negative Threshold (#578: no hard range) is no threshold, as 0
+    "EdgeDetectCImg Prewitt threshold -1|eu.cimg.EdgeDetect|filter|float|tol=1e-4+mean=1.207107,1.207107,1.207107,1||-i Source=file:impulse.pfm -i Mask=none filter=8 multiChannel=0 output=0 threshold=-1 --frames 0 --window 33,24,34,26"
     "EdgeDetectCImg 4 Sobel impulse|eu.cimg.EdgeDetect|filter|float|tol=1e-4+mean=0.25,0.25,0.25,1||-m 4 -i Source=file:impulse.pfm -i Mask=none filter=1 multiChannel=0 --frames 0 --window 33,24,34,25"
     "EdgeDetectCImg 4 Prewitt impulse|eu.cimg.EdgeDetect|filter|float|tol=1e-4+mean=0.166667,0.166667,0.166667,1||-m 4 -i Source=file:impulse.pfm -i Mask=none filter=8 multiChannel=0 --frames 0 --window 33,24,34,25"
     "EdgeDetectCImg Sobel normalize impulse|eu.cimg.EdgeDetect|filter|float|tol=1e-4+mean=0.25,0.25,0.25,1||-i Source=file:impulse.pfm -i Mask=none filter=1 multiChannel=0 output=0 normalize=1 --frames 0 --window 33,24,34,25"

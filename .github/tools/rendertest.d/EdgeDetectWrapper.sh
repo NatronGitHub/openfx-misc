@@ -13,6 +13,8 @@ tests+=(
     # to it and 0.579989 on the diagonal (the kernels 2^-(2i/size)^2, normalized).
     "EdgeDetectWrapperCImg blur 4 impulse|eu.cimg.EdgeDetectWrapper|general|float|tol=1e-5+mean=0,0,0,0.354725||-i Source=file:impulse.pfm -i Mask=none blurSize=4,4 --frames 0 --window 33,24,34,25"
     "EdgeDetectWrapperCImg blur 4 impulse diagonal|eu.cimg.EdgeDetectWrapper|general|float|tol=1e-5+mean=0,0,0,0.579989||-i Source=file:impulse.pfm -i Mask=none blurSize=4,4 --frames 0 --window 33,25,34,26"
+    # a negative Blur Size is its magnitude (#578), as BlurCImg's Size: the pixels of "blur 4 impulse"
+    "EdgeDetectWrapperCImg blur -4 impulse|eu.cimg.EdgeDetectWrapper|general|float|tol=1e-5+mean=0,0,0,0.354725||-i Source=file:impulse.pfm -i Mask=none blurSize=-4,-4 --frames 0 --window 33,24,34,25"
     # The post-erosion is ErodeBlurCImg's, clamped to [0,1]: a dilation of 2 fills the centre of
     # the ring of edges (0 without it, above), in the alpha matte and in the processed channels.
     "EdgeDetectWrapperCImg dilate 2 impulse centre|eu.cimg.EdgeDetectWrapper|general|float|tol=1e-4+mean=1,1,1,1||-i Source=file:impulse.pfm -i Mask=none erodeSize=-2 --frames 0 --window 32,24,33,25"
