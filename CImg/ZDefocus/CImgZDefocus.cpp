@@ -1601,7 +1601,7 @@ ZDefocusPlugin::isIdentity(const IsIdentityArguments &args,
                           !_bloomGamma->getValueAtTime(time);
     const bool noProcess = !_processR->getValueAtTime(time) && !_processG->getValueAtTime(time) &&
                            !_processB->getValueAtTime(time) && !_processA->getValueAtTime(time);
-    if ( !_depthClip->isConnected() || noChange || noProcess || (_mix->getValueAtTime(time) <= 0.) ) {
+    if ( !_depthClip->isConnected() || noChange || noProcess || !(_mix->getValueAtTime(time) > 0.) ) { // NaN too, as OutputMix
         identityClip = _srcClip;
 
         return true;

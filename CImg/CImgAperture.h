@@ -1212,7 +1212,9 @@ struct OutputMix
             m = maskFringe ? ofxsMaskFringe(v, maskInvert) : (maskInvert ? 1.f - v : v);
         }
 
-        return static_cast<float>(mix) * m;
+        // Mix has no hard range, as the reference's knob; the render clamps it to [0, 1] (NaN gives 0), as the
+        // reference's render and SupportExt's mixing functions do (MixClampEnum::eMixClamp)
+        return static_cast<float>( ofxsMixClamped(mix, MixClampEnum::eMixClamp) ) * m;
     }
 
     // whether component c of an image of nComps components is processed

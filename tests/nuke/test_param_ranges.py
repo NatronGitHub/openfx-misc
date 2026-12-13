@@ -561,6 +561,14 @@ KNOWN_RENDERS = {
         "differs by up to 0.008 in alpha (192 of 4096 values), as in #565 "
         "(the edge of the reduced blur)",
         "size=default"),
+    "net.sf.cimg.CImgDefocus": (
+        "an Aspect Ratio of 0 or less, a defect of the reference: at 0, its "
+        "vertical line keeps half of the image (a white impulse gives three "
+        "pixels of 0.167, ours 0.333: the filter is not normalized); at -1 "
+        "it renders negative values (the sum of the image's RGB values is "
+        "-21, against 3 at the default) and at -50 black; ours is the normalized vertical line of an Aspect Ratio of "
+        "0, at every value of 0 or less",
+        "ratio=-1 ratio=-50 ratio=0"),
     "net.sf.cimg.CImgFilterErode": (
         _RENDER_COST + "; at the slider's ends (100), Nuke's filter rings "
         "to -4.6e-4 in alpha where ours stays 0",
