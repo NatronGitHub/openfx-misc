@@ -65,6 +65,46 @@ for _pins in (1, 2, 3):
                 "to3": [cx(29), 31], "to4": [cx(1), 30]})),
         input="ramp", region=INNER, channels="rgba", tolerance=1e-3))
 
+# Clamp in version 2, as in Transform 2 (#571, Natron#2865): it sets the
+# negative values to 0 and keeps the overshoot above 1 of a sharp filter.
+# The four pins translated by 0.3125,0.59375 (the Transform Clamp cases):
+# Rifman rings on both sides of the checker's edges, whose red and green also
+# go below 0. With Downscale Filtering Rows, which also sets to 0 the negative
+# results of its first pass, it matches the reference; with the default,
+# Exact, only the negative output values are set to 0
+# (DOCUMENTED, https://github.com/NatronGitHub/openfx-supportext/issues/402).
+_FROM = {"from1": [0, 0], "from2": [32, 0], "from3": [32, 32],
+         "from4": [0, 32]}
+
+
+def pins_translated(dx, dy):
+    """The "to" points: the "from" points (_FROM) translated by dx,dy."""
+    return {"to%d" % i: [_FROM["from%d" % i][0] + dx,
+                         _FROM["from%d" % i][1] + dy] for i in range(1, 5)}
+
+
+def ofx_pins(to):
+    """The OFX values of _FROM and of the "to" points to (x canonical)."""
+    pins = dict(_FROM, **to)
+    return {k: [cx(v[0]), v[1]] for k, v in pins.items()}
+
+
+_TO = pins_translated(.3125, .59375)
+for _plugin, _kwargs in (
+        ("CornerPin", {}),
+        # its Mask clip is mandatory in hostDemo's general context
+        ("CornerPinMasked", dict(clips={"Source": "checker",
+                                        "Mask": "white"}))):
+    for _suffix, _downscale in ((", Rows", ROWS), (" (Exact)", {})):
+        CASES.append(case(
+            "%s filter Rifman, pins translated 0.3125,0.59375, clamp%s"
+            % (_plugin, _suffix),
+            ("CornerPin2D", dict(_FROM, filter="Rifman", clamp=True, **_TO)),
+            (ofx_id(_plugin + "Plugin"), dict(
+                _downscale, filter="Rifman", clamp=1, **ofx_pins(_TO))),
+            input="checker", region=INNER, channels="rgba", tolerance=1e-3,
+            **_kwargs))
+
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
 KNOWN = {
     DOCUMENTED: [
@@ -86,8 +126,27 @@ KNOWN = {
         # percent, by no rule found (SupportExt/doc/filtering.md, "What
         # still differs").
         ("CornerPin2D four pins", twin(88, 0.0026)),
-        ("CornerPin2D shrink, checker", twin(96, 0.039))],
+        ("CornerPin2D shrink, checker", twin(96, 0.039)),
+        # CornerPin and CornerPinMasked 2, Clamp with a sharp filter on an
+        # image whose first filtering pass goes below 0, as Transform's
+        # (cases/Transform.py): the reference sets to 0 the negative results
+        # of its first filtering pass as well as those of the output; ours
+        # sets only the negative output values to 0, except with Downscale
+        # Filtering Rows, which matches the reference (the ", Rows" cases):
+        # the maintainer kept SupportExt's Clamp so
+        # (https://github.com/NatronGitHub/openfx-supportext/issues/402).
+        # Measured on CornerPin and CornerPinMasked alike: 272 of 484 pixels,
+        # by up to 0.344 (x = 8, y = 9, red: the reference 0.547, ours
+        # 0.203)
+        ("CornerPin filter Rifman, pins translated 0.3125,0.59375, clamp "
+         "(Exact)", twin(275, 0.35)),
+        ("CornerPinMasked filter Rifman, pins translated 0.3125,0.59375, "
+         "clamp (Exact)", twin(275, 0.35))],
 }
+
+# The plug-ins of the cases of a loop of this module over several plug-ins
+# (see __init__.py).
+OTHER_PLUGINS = ("CornerPinMasked",)
 
 # Parameter order (test_param_order.py).
 PARAM_NAMES = dict(

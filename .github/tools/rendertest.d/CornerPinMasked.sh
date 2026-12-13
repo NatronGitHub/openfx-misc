@@ -14,6 +14,17 @@ tests+=(
     # https://github.com/NatronGitHub/openfx-supportext/pull/387; it was 179,143,541,433)
     "CornerPinMasked extend edges|net.sf.openfx.CornerPinMaskedPlugin|general|float|bounds=0,0,720,576+tol=1e-6+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none to1=200,150 to2=560,150 to3=560,430 to4=200,430 black_outside=0 extendEdges=1 --frames 0"
 
+    # #671: CornerPinMasked 2 weights the transformed image by mask x Mix clamped to [0, 1], at every Mix, as
+    # TransformMasked 2 (#573); version 1 by mask x Mix, Mix clamped to [0, 1]. The pins translated by 200, as in
+    # "CornerPinMasked mix 0.5" below: a weight w gives a mean of 1 - 0.260 w (mask 2: w = 1 in version 2, 2 in
+    # version 1; mask -1: 0 and -1; mask 0.5 at Mix 1.5: 0.75 and 0.5), as "TransformMasked mask 2"
+    "CornerPinMasked mask 2|net.sf.openfx.CornerPinMaskedPlugin|general|float|mean=0.740,0.740,0.740,0.740+tol=0.005||-i Source=solid:1,1,1,1 -i Mask=solid:2,2,2,2 to1=200,0 to2=920,0 to3=920,576 to4=200,576 --frames 0"
+    "CornerPinMasked 1 mask 2|net.sf.openfx.CornerPinMaskedPlugin|general|float|mean=0.479,0.479,0.479,0.479+tol=0.005||-m 1 -i Source=solid:1,1,1,1 -i Mask=solid:2,2,2,2 to1=200,0 to2=920,0 to3=920,576 to4=200,576 --frames 0"
+    "CornerPinMasked mask -1|net.sf.openfx.CornerPinMaskedPlugin|general|float|mean=1,1,1,1+tol=0.005||-i Source=solid:1,1,1,1 -i Mask=solid:-1,-1,-1,-1 to1=200,0 to2=920,0 to3=920,576 to4=200,576 --frames 0"
+    "CornerPinMasked 1 mask -1|net.sf.openfx.CornerPinMaskedPlugin|general|float|mean=1.260,1.260,1.260,1.260+tol=0.005||-m 1 -i Source=solid:1,1,1,1 -i Mask=solid:-1,-1,-1,-1 to1=200,0 to2=920,0 to3=920,576 to4=200,576 --frames 0"
+    "CornerPinMasked mask 0.5 mix 1.5|net.sf.openfx.CornerPinMaskedPlugin|general|float|mean=0.805,0.805,0.805,0.805+tol=0.005||-i Source=solid:1,1,1,1 -i Mask=solid:0.5,0.5,0.5,0.5 to1=200,0 to2=920,0 to3=920,576 to4=200,576 mix=1.5 --frames 0"
+    "CornerPinMasked 1 mask 0.5 mix 1.5|net.sf.openfx.CornerPinMaskedPlugin|general|float|mean=0.870,0.870,0.870,0.870+tol=0.005||-m 1 -i Source=solid:1,1,1,1 -i Mask=solid:0.5,0.5,0.5,0.5 to1=200,0 to2=920,0 to3=920,576 to4=200,576 mix=1.5 --frames 0"
+
     # SupportExt#185: with Mix < 1 and no mask, the RoD of TransformMasked and CornerPinMasked was the
     # transformed one, without the source, which the output blends with, and the RoI did not fetch
     # the source under the output. Translated by 200 (187.5 pixels at the PAR 768/720), the output is
