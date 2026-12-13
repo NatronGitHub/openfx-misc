@@ -4,8 +4,8 @@
 tests+=(
     # Retime (#309), general context, float, on hostDemo's default input (frames 0 to 25, red = t in
     # view 0, with the time drawn in black: tol=0.05). hostDemo has parametric parameters only with
-    # --parametric, which rendertest does not pass yet (#569), so the time domain is set by Duration
-    # (the speed is used on hosts with a Warp curve, e.g. Natron).
+    # --parametric, which these cases don't pass, so the time domain is set by Duration (the speed is
+    # used on hosts with a Warp curve, e.g. Natron).
     "Retime speed 1|net.sf.openfx.Retime|general|float|identity+timedomain=0,25+tol=0.05+mean=10,0,0,1||--frames 10"
 
     # (version 2's default filter is Box, which blends frames at speed 2: Linear here)

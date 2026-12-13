@@ -46,9 +46,9 @@
 #include <cmath>
 #include <cstdio>
 
-#include "../../../Merge/MergeV3.h"
-#include "../../../Rectangle/ShapeDraw.h"
-#include "../../../Roto/RotoPremult.h"
+#include "Merge/MergeV3.h"
+#include "Rectangle/ShapeDraw.h"
+#include "Roto/RotoPremult.h"
 
 namespace {
 

@@ -6,7 +6,9 @@
 #   openfx-misc-<VERSION>-<PLATFORM>.zip                   -> <PREFIX><VERSION>.zip (the full set)
 #   openfx-misc-<NAME>-<VERSION>-<PLATFORM>.zip            -> <PREFIX><VERSION>-<NAME>.zip
 #                                                             (Shadertoy-OpenGL, DenoiseSharpen, NoOp,
-#                                                             and Shadertoy-OSMesa if it is there)
+#                                                             and Shadertoy-OSMesa: required on
+#                                                             windows-x86_64-msvc, which always builds
+#                                                             it, copied elsewhere if it is there)
 #   openfx-misc-symbols-<PLATFORM>.zip                     -> <PREFIX><VERSION>-symbols.zip
 #   the TESTLOGs, concatenated                             -> <PREFIX><VERSION>-tests.txt
 # where PREFIX is openfx-misc-master-<PLATFORM>- and VERSION is package-release.sh's
@@ -43,7 +45,9 @@ for name in Shadertoy-OpenGL DenoiseSharpen NoOp; do
     [ -f "$f" ] || err "$f not found"
     cp "$f" "$out/$prefix$version-$name.zip"
 done
+# (package-release.sh --shadertoy-osmesa: x64 MSVC only, osmesa-install has no MSVC OSMesa for ARM64)
 f=$dist/openfx-misc-Shadertoy-OSMesa-$version-$platform.zip
+[ -f "$f" ] || [ "$platform" != windows-x86_64-msvc ] || err "$f not found"
 [ ! -f "$f" ] || cp "$f" "$out/$prefix$version-Shadertoy-OSMesa.zip"
 f=$dist/openfx-misc-symbols-$platform.zip
 [ -f "$f" ] || err "$f not found"

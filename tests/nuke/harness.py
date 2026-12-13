@@ -792,24 +792,24 @@ def run_ofx(prefix, case, work):
     return results
 
 
-def difference(n, o, relative=False, nuke_inf_finite=False):
-    """The difference between a reference value n and a value o.
+def difference(ref, ours, relative=False, nuke_inf_finite=False):
+    """The difference between a reference value ref and our value ours.
 
     NaN on both sides counts as equal; NaN on one side only is an infinite
     difference, and so is an infinite value on one side only, or of
-    different signs, unless nuke_inf_finite and n is infinite and o finite
-    (then 0). If relative, the difference of values larger than 1 in
-    magnitude is divided by |n|.
+    different signs, unless nuke_inf_finite and ref is infinite and ours
+    finite (then 0). If relative, the difference of values larger than 1 in
+    magnitude is divided by |ref|.
     """
-    if math.isnan(n) and math.isnan(o):
+    if math.isnan(ref) and math.isnan(ours):
         return 0.
-    if math.isnan(n) or math.isnan(o):
+    if math.isnan(ref) or math.isnan(ours):
         return math.inf
-    if math.isinf(n) or math.isinf(o):
-        return 0. if n == o or (nuke_inf_finite and math.isfinite(o)) \
-            else math.inf
-    d = abs(n - o)
-    return d / max(1., abs(n)) if relative else d
+    if math.isinf(ref) or math.isinf(ours):
+        return (0. if ref == ours or (nuke_inf_finite and math.isfinite(ours))
+                else math.inf)
+    d = abs(ref - ours)
+    return d / max(1., abs(ref)) if relative else d
 
 
 def compare(case, nuke_results, ofx_results):

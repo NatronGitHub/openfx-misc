@@ -68,7 +68,8 @@
 # program), and bash 5.1 or later is needed for that.
 #
 # Each render is one hostDemo run (--no-std-paths --no-cache: only the bundle of
-# the plug-in is in OFX_PLUGIN_PATH), at t=0 and 1 (both views: hostDemo is
+# the plug-in is in OFX_PLUGIN_PATH; --parametric, the parametric parameter suite, when this
+# hostDemo has it, except with --ofx11), at t=0 and 1 (both views: hostDemo is
 # built with the OFX_EXTENSIONS_* of the plug-ins; one view with --ofx14 or --ofx11), on the PAL SD project
 # (720x576), with the outputs in float PFM files. The inputs are: ramp for the
 # first input clip, checker:16 for the second one, a solid colour for the
@@ -169,14 +170,17 @@ fi
 # one only with --ofx11; these prefixes, which can be combined, only work at the start of the
 # reason or description field of the SKIP, IDENTITY and XFAIL lists).
 # (a regex can't have "|": one entry per plug-in, each checked for staleness)
-parametric="needs the parametric parameter suite (OfxParametricParameterSuite), which hostDemo offers only with --parametric, which smoketest does not pass yet (#569): without it, describeInContext fails with kOfxStatErrUnsupported"
+# (the plug-ins that need the parametric parameter suite, OfxParametricParameterSuite: hostDemo
+# offers it with --parametric, which hostDemo --ofx11 refuses, since OFX 1.1 has none; with a
+# hostDemo without --parametric, these entries also apply without the "ofx11:" prefix, see below)
+parametric_ids=(net.sf.openfx.ColorLookupPlugin net.sf.openfx.HueCorrect net.sf.openfx.HueKeyer)
 SKIP=(
-    "net.sf.openfx.ColorLookupPlugin|$parametric"
-    "net.sf.openfx.HueCorrect|$parametric"
-    "net.sf.openfx.HueKeyer|$parametric"
     "net.sf.openfx.TimeBufferRead|debug:reads the buffer of a TimeBufferWrite instance of the same name, in the same host process (getClipPreferences fails: No TimeBuffer exists with name \"\")"
     "net.sf.openfx.TimeBufferWrite|debug:writes the buffer of a TimeBufferRead instance of the same name, in the same host process (render fails: No TimeBuffer exists with name \"\")"
 )
+for id in "${parametric_ids[@]}"; do
+    SKIP+=("$id|ofx11:needs the parametric parameter suite, which hostDemo --ofx11 refuses (OFX 1.1 has none): describeInContext fails with kOfxStatErrUnknown")
+done
 # The OpenGL-only plug-ins: "identifier regex|why" (the whole identifier). They are described
 # with hostDemo --opengl-describe (only they: it changes the host description), and their CPU
 # renders are skipped when a context says they need OpenGL ("needed"). If hostDemo renders with
@@ -290,6 +294,8 @@ watchdog() {
     shift 2
     # --ofx14 or --ofx11: an OFX 1.4 or OFX 1.1 host
     [ "${SMOKETEST_PROFILE:-default}" = default ] || host=("--$SMOKETEST_PROFILE")
+    # the parametric parameter suite, when the main script found it (the file "parametric")
+    [ ! -f "$SMOKETEST_WORK/parametric" ] || host+=(--parametric)
     status=0
     ( OFX_PLUGIN_PATH=$(native_path "$SMOKETEST_WORK/path/$bundle")
       export OFX_PLUGIN_PATH
@@ -560,6 +566,25 @@ else
     echo "note: no tests/released-versions.txt: the majors are not checked"
 fi
 
+# hostDemo's usage, for the probes below (to a file, not to a pipe: a hostDemo that survives its kill
+# would keep a pipe open, see lib.sh's run_with_watchdog)
+( timed "$HOSTDEMO" -h ) > "$work/usage.log" 2>&1 || true
+# Does hostDemo offer the parametric parameter suite (--parametric)? Its usage says so, and a
+# hostDemo built without the suite (not by openfx's CMake build) refuses the option before -h. Then
+# every describe and render has it (watchdog), except with --ofx11, which refuses it; without it,
+# the plug-ins of parametric_ids are skipped.
+if [ "$profile" = ofx11 ]; then
+    :
+elif grep -q -- '--parametric' "$work/usage.log" &&
+     ( timed "$HOSTDEMO" --parametric -h ) > "$work/parametric.log" 2>&1; then
+    : > "$work/parametric"
+else
+    echo "note: $HOSTDEMO has no --parametric: the plug-ins with parametric parameters are skipped"
+    for id in "${parametric_ids[@]}"; do
+        SKIP+=("$id|needs the parametric parameter suite, which this hostDemo does not have (no --parametric): describeInContext fails with kOfxStatErrUnsupported")
+    done
+fi
+
 # The lists, for the Python scripts below (one entry per line)
 printf '%s\n' "${SKIP[@]}" > "$work/skip.txt"
 printf '%s\n' "${OPENGL[@]}" > "$work/opengl.txt"
@@ -627,7 +652,6 @@ fi
 # older hostDemo only has filter and general, and the generator contexts are not rendered (a
 # generator-only plug-in then fails with "no render").
 gen_ok=0
-( timed "$HOSTDEMO" -h ) > "$work/usage.log" 2>&1 || true
 if grep -q 'filter|general|generator' "$work/usage.log"; then
     gen_ok=1
 else

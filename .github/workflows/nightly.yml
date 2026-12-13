@@ -199,10 +199,12 @@ jobs:
             config: release
             options: -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=20
           # OpenMP: Apple clang with the MacPorts libomp (not deployed). FFT=pow2: CImg's own FFT
-          # (no FFT library), the configuration of the rare builds without one.
+          # (no FFT library), the configuration of the rare builds without one, whose FFT renders
+          # (CImgConvolve and CImgZDefocus) the render test checks (rendertest_only).
           - name: OpenMP pow2
             config: release
-            options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release -DFFT=pow2
+            options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release -DFFT=pow2 -DOFX_BUILD_HOSTDEMO=ON
+            rendertest_only: '^CImg(Convolve|ZDefocus)'
     steps:
       - name: Checkout branch
         uses: actions/checkout@v5
@@ -228,6 +230,7 @@ jobs:
           case $m in ''|*[!0-9]*) echo "bad macOS version $v"; exit 1;; esac
           echo "MACOSX_DEPLOYMENT_TARGET=$m.0" >> "$GITHUB_ENV"
       - name: Build
+        id: build
         # The bundles are installed in install-<config>/OFX/Plugins.
         run: |
           cmake -S . -B build -G Ninja ${{ matrix.options }}
@@ -243,14 +246,24 @@ jobs:
       - name: Unload test
         # dlclose() really unloads each binary (CImg.ofx too, on macOS: #449)
         run: .github/tools/unloadtest.sh install-${{ matrix.config }}
-      # (the release build only: matrix.rendertest)
+      # (the release build: matrix.rendertest; OpenMP pow2: only the renders of matrix.rendertest_only)
       - name: Render test (hostDemo)
-        if: matrix.rendertest
+        if: matrix.rendertest || matrix.rendertest_only
         timeout-minutes: 15
-        # (-j: the test cases on every core, their output in order)
-        run: .github/tools/rendertest.sh -j "$(sysctl -n hw.ncpu)" install-${{ matrix.config }}
+        env:
+          RENDERTEST_ONLY: ${{ matrix.rendertest_only }}
+        # (-j: the test cases on every core, their output in order; OpenMP pow2: half as many cases at a
+        # time as cores, with the CImg plug-ins on 2 threads each, as on Ubuntu)
+        run: |
+          jobs=$(sysctl -n hw.ncpu)
+          if [ -n "$RENDERTEST_ONLY" ]; then
+            jobs=$(( jobs / 2 > 1 ? jobs / 2 : 1 ))
+            export OMP_NUM_THREADS=2
+          fi
+          .github/tools/rendertest.sh -j "$jobs" install-${{ matrix.config }}
       - name: Smoke test (hostDemo, all plug-ins)
-        if: matrix.rendertest
+        # also after a failed render test (or load test): its results are independent
+        if: matrix.rendertest && !cancelled() && steps.build.outcome == 'success'
         timeout-minutes: 15
         run: .github/tools/smoketest.sh install-${{ matrix.config }}
 
@@ -259,7 +272,7 @@ jobs:
     name: Ubuntu 24.04 ${{ matrix.name }}
     if: inputs.only != 'windows-msvc' && inputs.only != 'windows'
     # debug: the full smoke test of the -O0 build (with OpenMP) is much slower
-    timeout-minutes: ${{ matrix.config == 'debug' && 75 || 30 }}
+    timeout-minutes: ${{ matrix.config == 'debug' && 90 || 30 }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -308,6 +321,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libglu1-mesa-dev libgl-dev libexpat1-dev cmake ninja-build ${{ matrix.packages }}
       - name: Build
+        id: build
         # The bundles are installed in install-<config>/OFX/Plugins.
         run: |
           cmake -S . -B build -G Ninja ${{ matrix.options }}
@@ -330,22 +344,18 @@ jobs:
           fi
       - name: Render test (hostDemo)
         if: matrix.rendertest
-        # debug (-O0): the same limit as the smoke test (the release render test takes about 8 min)
+        # debug (-O0): the same limit as the smoke test (the release render test takes about 4.5 min at -j)
         timeout-minutes: ${{ matrix.config == 'debug' && 50 || 15 }}
         run: |
           # -j: half as many test cases at a time as cores (their output in order), with the OpenMP
-          # plug-ins (CImg) on 2 threads each, as ci.yml; debug (-O0, OpenMP): one at a time, as before,
-          # since each render may take most of RENDERTEST_TIMEOUT
+          # plug-ins (CImg) on 2 threads each, as ci.yml; debug (-O0) too
           jobs=$(( $(nproc) / 2 > 1 ? $(nproc) / 2 : 1 ))
-          if [ "${{ matrix.config }}" = debug ]; then
-            export RENDERTEST_DEBUG=1
-            jobs=1
-          else
-            export OMP_NUM_THREADS=2
-          fi
+          export OMP_NUM_THREADS=2
+          [ "${{ matrix.config }}" != debug ] || export RENDERTEST_DEBUG=1
           .github/tools/rendertest.sh -j "$jobs" install-${{ matrix.config }}
       - name: Smoke test (hostDemo, all plug-ins)
-        if: matrix.rendertest
+        # also after a failed render test (or load test): its results are independent
+        if: matrix.rendertest && !cancelled() && steps.build.outcome == 'success'
         # debug (-O0): SMOKETEST_DEBUG=1 for the "debug:" entries, and 600 s per render
         # (CImg plug-ins at -O0, with OpenMP)
         timeout-minutes: ${{ matrix.config == 'debug' && 50 || 15 }}

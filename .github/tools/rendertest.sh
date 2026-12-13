@@ -27,7 +27,7 @@
 # RENDERTEST_KEEP_IMAGES=1 also keeps its output images (out.*). The status is "label (depth)|"
 # followed by ok=1 or ok=0 (whether the render passed its checks, before the known bugs and the
 # expected errors are applied), ref=failed (a reference render failed: not rendered, no report) or
-# skipped (no OpenGL, or no generator context: not rendered, no report).
+# skipped (no OpenGL, no generator context or no --transform-edges: not rendered, no report).
 # .github/tools/crc-compare.sh uses it to check that two builds render bit-identical outputs.
 # The plugins are the *.ofx.bundle found under the DIRs, e.g. a CMake install prefix
 # (cmake --install build --prefix DIR). A bundle found twice is an error.
@@ -786,7 +786,8 @@ hostdemo() {
 }
 
 # Does hostDemo have the generator context (-c generator, openfx#484)? Its usage says so. Without
-# it, the renders in the generator context are skipped.
+# it, the renders in the generator context are skipped. (The hostDemo of the openfx submodule has it,
+# and --transform-edges below: these two probes are for an older hostDemo given as $HOSTDEMO.)
 gen_ok=0
 # (to a file, not to a pipe: a hostDemo that survives its kill would keep a pipe open, see lib.sh's
 # run_with_watchdog)
@@ -941,10 +942,11 @@ keep_render() {
 # numbered from N + 1, in the current directory ($work, or with -j N the case's own directory, with
 # links to the input files). Prints their results, and writes the failed, known-bug (XFAIL) and
 # skipped renders to the file "results", one per line ("failed|NAME", "xfailed|NAME",
-# "skipped|NAME"), and the number of the skipped OpenGL renders ("gl_skipped|N").
+# "skipped|NAME"), and the number of the renders skipped for each reason: no OpenGL ("gl_skipped|N"),
+# no --transform-edges ("te_skipped|N") and no generator context ("gen_skipped|N").
 render_case() {
     local t=$1 n=$2
-    local failed=() xfailed=() skipped=() gl_skipped=0
+    local failed=() xfailed=() skipped=() gl_skipped=0 te_skipped=0 gen_skipped=0
     IFS='|' read -r label id ctx depths expect bug args <<< "$t"
     [ "$depths" != '*' ] || depths="byte short float"
     case "$bug" in debug:*) [ $debug = 1 ] && bug=${bug#debug:} || bug= ;; esac
@@ -1032,13 +1034,13 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
         fi
         if [ $te_ok = 0 ] && [[ " $args " == *" --transform-edges="* ]]; then
             printf 'SKIP  %-26s hostDemo has no --transform-edges\n' "$name"
-            skipped+=("$name")
+            skipped+=("$name") te_skipped=$((te_skipped + 1))
             keep_render skipped
             continue
         fi
         if [ "$ctx" = generator ] && [ $gen_ok = 0 ]; then
             printf 'SKIP  %-26s hostDemo has no generator context (-c generator)\n' "$name"
-            skipped+=("$name")
+            skipped+=("$name") gen_skipped=$((gen_skipped + 1))
             keep_render skipped
             continue
         fi
@@ -1143,6 +1145,8 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
         for x in ${xfailed[@]+"${xfailed[@]}"}; do echo "xfailed|$x"; done
         for x in ${skipped[@]+"${skipped[@]}"}; do echo "skipped|$x"; done
         echo "gl_skipped|$gl_skipped"
+        echo "te_skipped|$te_skipped"
+        echo "gen_skipped|$gen_skipped"
     } > results
 }
 
@@ -1171,7 +1175,7 @@ for t in "${tests[@]}"; do
 done
 
 # add_results FILE: add the results of a test case (the "results" file of render_case) to the totals
-failed=() xfailed=() skipped=() gl_skipped=0
+failed=() xfailed=() skipped=() gl_skipped=0 te_skipped=0 gen_skipped=0
 add_results() {
     local kind x
     while IFS='|' read -r kind x; do
@@ -1180,6 +1184,8 @@ add_results() {
             xfailed) xfailed+=("$x") ;;
             skipped) skipped+=("$x") ;;
             gl_skipped) gl_skipped=$((gl_skipped + x)) ;;
+            te_skipped) te_skipped=$((te_skipped + x)) ;;
+            gen_skipped) gen_skipped=$((gen_skipped + x)) ;;
         esac
     done < "$1"
 }
@@ -1261,8 +1267,14 @@ if [ $n = 0 ]; then
     exit 1
 fi
 [ $gl_skipped = 0 ] || printf 'SKIP  %d OpenGL renders (--gpu=opengl): hostDemo does not render with OpenGL here\n' $gl_skipped
+# the reasons of the skipped renders, with their counts (only the reasons that happened)
+why=
+[ $gl_skipped = 0 ] || why="$why, $gl_skipped no OpenGL"
+[ $gen_skipped = 0 ] || why="$why, $gen_skipped no generator context"
+[ $te_skipped = 0 ] || why="$why, $te_skipped no --transform-edges"
+why=${why#, }
 echo
-echo "rendertest: $((n - ${#failed[@]} - ${#xfailed[@]} - ${#skipped[@]})) passed, ${#xfailed[@]} known bugs (XFAIL), ${#failed[@]} failed, ${#skipped[@]} skipped (no OpenGL, no generator context or no --transform-edges), $n renders in $(( $(date +%s) - start ))s"
+echo "rendertest: $((n - ${#failed[@]} - ${#xfailed[@]} - ${#skipped[@]})) passed, ${#xfailed[@]} known bugs (XFAIL), ${#failed[@]} failed, ${#skipped[@]} skipped${why:+ ($why)}, $n renders in $(( $(date +%s) - start ))s"
 if [ ${#failed[@]} -ne 0 ]; then
     printf 'failed: %s\n' "${failed[@]}"
     exit 1

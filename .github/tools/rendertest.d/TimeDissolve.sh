@@ -5,7 +5,7 @@ tests+=(
     # TimeDissolve, In 1 and Out 10 (the defaults): the In and Out frames are part of the dissolve
     # (issue #320). The curve abscissa is 0 at the frame before In and 1 at the frame after Out:
     # frame 0 is A, frame 11 is B, and with the smoothstep curve (hostDemo has parametric parameters
-    # only with --parametric, which rendertest does not pass yet, #569) frame 1 has 3x^2-2x^3 = 0.0233
+    # only with --parametric, which these cases don't pass) frame 1 has 3x^2-2x^3 = 0.0233
     # of B (x = 1/11), frame 10 has 0.9767 of B. Byte images truncate (0.0233 gives 5/255): tolerance
     # 0.005 in byte, 0.0005 in short and float.
     "TimeDissolve before In|net.sf.openfx.TimeDissolvePlugin|filter|*|identity+mean=0,0,0,1||-i A=solid:0,0,0,1 -i Source=solid:1,1,1,1 --frames 0"
