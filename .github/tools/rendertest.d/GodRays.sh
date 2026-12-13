@@ -56,9 +56,9 @@ tests+=(
 
     # #271: the channel selectors of TransformMasked, GodRays and Dissolve leave the other channels as in the
     # source (input 0 for Dissolve): alpha stays 1 (TransformMasked: 0.74 of the project is covered), 0.5 (GodRays,
-    # 0.365 with A), and 1 (Dissolve 0.5 and 1 of an opaque input 0 and a transparent input 1). ColorLookup and
-    # HueCorrect need parametric parameters, which hostDemo has only with --parametric, which smoketest and
-    # rendertest do not pass yet (#569; smoketest.sh SKIP): tests/nuke only
+    # 0.365 with A), and 1 (Dissolve 0.5 and 1 of an opaque input 0 and a transparent input 1). The channel
+    # selectors of ColorLookup and HueCorrect (parametric parameters: hostDemo --parametric) are checked in
+    # tests/nuke only
     "GodRays v1 channels RGB|net.sf.openfx.GodRays|filter|float|mean=0.2548,0.2962,0.3321,0.5+tol=0.001||-m 1 -i Source=solid:0.5,0.5,0.5,0.5 scale=0.7,0.7 toColor=0.2,0.3,0.4,0.5 NatronOfxParamProcessA=0 --frames 0"
     "GodRays channels RGB|net.sf.openfx.GodRays|filter|float|mean=0.2548,0.2962,0.3321,0.5+tol=0.001||-i Source=solid:0.5,0.5,0.5,0.5 scale=0.7,0.7 toColor=0.2,0.3,0.4,0.5 NatronOfxParamProcessA=0 --frames 0 black_outside=0"
 
