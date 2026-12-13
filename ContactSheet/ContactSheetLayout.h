@@ -196,176 +196,7 @@ cellRoD(Index cell,
     return cellRoD(cell, grid, rod, cellRect);
 }
 
-// Integer divisions rounded down and up, for b > 0.
-constexpr long long
-floorDiv(long long a,
-         long long b)
-{
-    return (a >= 0) ? (a / b) : -( (-a + b - 1) / b );
-}
-
-constexpr long long
-ceilDiv(long long a,
-        long long b)
-{
-    return -floorDiv(-a, b);
-}
-
-// Pixels p1 to p2 - 1.
-struct PixelSpan
-{
-    long long p1;
-    long long p2;
-};
-
-// size pixels split into n equal spans, which are not whole numbers of pixels: span a (a whole
-// number, or a half one with a row shift, given as a2 = 2 * a) is the pixels
-// [ceil(a * size / n), ceil((a + 1) * size / n)).
-constexpr PixelSpan
-sheetSpan(long long a2,
-          long long size,
-          long long n)
-{
-    return PixelSpan{ ceilDiv(a2 * size, 2 * n), ceilDiv( (a2 + 2) * size, 2 * n ) };
-}
-
-// The inverse of sheetSpan(): the whole number k such that pixel p is in span 2 * k + s2 (in halves).
-constexpr long long
-sheetSpanAt(long long p,
-            long long size,
-            long long n,
-            long long s2)
-{
-    return floorDiv(2 * p * n - s2 * size, 2 * size);
-}
-
-// Whether every pixel around size pixels split into n spans shifted by s2 halves is in the span
-// that sheetSpanAt() gives (a compile-time check of the two functions).
-constexpr bool
-sheetSpansAreInverse(long long size,
-                     long long n,
-                     long long s2)
-{
-    for (long long p = -size; p < 2 * size; ++p) {
-        const long long k = sheetSpanAt(p, size, n, s2);
-        const PixelSpan span = sheetSpan(2 * k + s2, size, n);
-        if ( (p < span.p1) || (span.p2 <= p) ) {
-            return false;
-        }
-    }
-
-    return true;
-}
-
-// (one evaluation per set, each of 3 * size steps, within the default limits of the compilers)
-static_assert(sheetSpansAreInverse(130, 4, 0), "sheetSpanAt() must be the inverse of sheetSpan()");
-static_assert(sheetSpansAreInverse(129, 4, 0), "sheetSpanAt() must be the inverse of sheetSpan()");
-static_assert(sheetSpansAreInverse(133, 4, 0), "sheetSpanAt() must be the inverse of sheetSpan()");
-static_assert(sheetSpansAreInverse(64, 3, 0), "sheetSpanAt() must be the inverse of sheetSpan()");
-static_assert(sheetSpansAreInverse(130, 16, 0), "sheetSpanAt() must be the inverse of sheetSpan()");
-static_assert(sheetSpansAreInverse(40, 2, 1), "sheetSpanAt() must be the inverse of sheetSpan()");
-static_assert(sheetSpansAreInverse(61, 3, -1), "sheetSpanAt() must be the inverse of sheetSpan()");
-static_assert(sheetSpansAreInverse(7, 5, 3), "sheetSpanAt() must be the inverse of sheetSpan()");
-
-// The output of a grid with whole-pixel cells, in pixels at render scale 1: its bottom left
-// corner, its width, and its height minus the gap at its top (where nothing is drawn).
-struct SheetPixels
-{
-    long long x = 0;
-    long long y = 0;
-    long long width = 0;
-    long long height = 0;
-};
-
-inline SheetPixels
-sheetPixels(const Grid& grid,
-            const OfxRectD& rod)
-{
-    SheetPixels s;
-    s.x = static_cast<long long>( std::floor(rod.x1 / grid.par + 0.5) );
-    s.y = static_cast<long long>( std::floor(rod.y1 + 0.5) );
-    s.width = static_cast<long long>( std::floor( (rod.x2 - rod.x1) / grid.par + 0.5 ) );
-    s.height = static_cast<long long>( std::floor(rod.y2 - rod.y1 + 0.5) ) - grid.gap;
-
-    return s;
-}
-
-// The row shift, in halves of a row (it is a whole number of half rows).
-inline long long
-rowShiftHalves(const Grid& grid)
-{
-    return std::llround(2. * grid.rowShift);
-}
-
-// With whole-pixel cells, the output is split into columns of width / columns pixels and rows of
-// (height - gap) / rows pixels (see shownPieces()). The pixels (at render scale 1) of the column and row of the cell at index c of
-// populated row r.
-inline OfxRectD
-shownArea(const Grid& grid,
-          const OfxRectD& rod,
-          int r,
-          int c)
-{
-    assert( hasWholePixelCells(grid) );
-    const SheetPixels s = sheetPixels(grid, rod);
-    const int x = displayColumn(grid, r, c);
-    OfxRectD shown;
-    if (displayColumn(grid, r, 0) == 0) {
-        const PixelSpan span = sheetSpan(2LL * x, s.width, grid.columns);
-        shown.x1 = static_cast<double>(s.x + span.p1);
-        shown.x2 = static_cast<double>(s.x + span.p2);
-    } else {
-        // from the right
-        const PixelSpan span = sheetSpan(2LL * (grid.columns - 1 - x), s.width, grid.columns);
-        shown.x1 = static_cast<double>(s.x + s.width - span.p2);
-        shown.x2 = static_cast<double>(s.x + s.width - span.p1);
-    }
-    const PixelSpan span = sheetSpan(2LL * displayRow(grid, r) + rowShiftHalves(grid), s.height, grid.rows);
-    shown.y1 = static_cast<double>(s.y + span.p1);
-    shown.y2 = static_cast<double>(s.y + span.p2);
-
-    return shown;
-}
-
-// The inverse of shownArea(): the number of the cell whose content the output shows at pixel
-// (px, py) (at render scale 1). Return false outside the cells and in the gap at the top.
-inline bool
-shownCellAt(const Grid& grid,
-            const OfxRectD& rod,
-            long long px,
-            long long py,
-            long long* cell)
-{
-    assert( hasWholePixelCells(grid) );
-    const SheetPixels s = sheetPixels(grid, rod);
-    px -= s.x;
-    py -= s.y;
-    if ( (px < 0) || (s.width <= px) || (py < 0) || (s.height <= py) ) {
-        return false;
-    }
-    const long long y = sheetSpanAt(py, s.height, grid.rows, rowShiftHalves(grid));
-    if ( (y < 0) || (grid.rows <= y) ) {
-        return false;
-    }
-    const int r = displayRow( grid, static_cast<int>(y) ); // displayRow() is its own inverse
-    const long long x = (displayColumn(grid, r, 0) == 0) ?
-                        sheetSpanAt(px, s.width, grid.columns, 0) :
-                        grid.columns - 1 - sheetSpanAt(s.width - 1 - px, s.width, grid.columns, 0);
-    if ( (x < 0) || (grid.columns <= x) ) {
-        return false;
-    }
-    const int c = displayColumn( grid, r, static_cast<int>(x) ); // so is displayColumn(), for a given row
-    *cell = static_cast<long long>(r) * grid.columns + c;
-#ifndef NDEBUG
-    const OfxRectD shown = shownArea(grid, rod, r, c);
-    assert(shown.x1 <= px + s.x && px + s.x < shown.x2 && shown.y1 <= py + s.y && py + s.y < shown.y2);
-#endif
-
-    return true;
-}
-
-// The number of the cell at point p of the grid that covers rod (the inverse of cellRoD()): with
-// whole-pixel cells, the cell whose content the output shows at p (see shownPieces()).
+// The number of the cell at point p of the grid that covers rod (the inverse of cellRoD()).
 // Return false if p is outside rod or outside the cells.
 inline bool
 cellAt(const Grid& grid,
@@ -381,13 +212,9 @@ cellAt(const Grid& grid,
         // cells of no height (more rows than half the pixels) are empty (see placeInCell())
         return false;
     }
-    if ( hasWholePixelCells(grid) ) {
-        return shownCellAt(grid, rod, static_cast<long long>( std::floor(p.x / grid.par) ),
-                           static_cast<long long>( std::floor(p.y) ), cell);
-    }
-    // cells that divide the RoD evenly
-    const double cellw = (rod.x2 - rod.x1) / grid.columns;
-    const double cellh = (rod.y2 - rod.y1) / grid.rows;
+    // whole-pixel cells from the bottom left corner of rod, or cells that divide the RoD evenly
+    const double cellw = hasWholePixelCells(grid) ? (grid.cellWidth * grid.par) : ( (rod.x2 - rod.x1) / grid.columns );
+    const double cellh = hasWholePixelCells(grid) ? grid.cellHeight : ( (rod.y2 - rod.y1) / grid.rows );
     if ( (cellw <= 0.) || (cellh <= 0.) ) {
         return false;
     }
@@ -566,59 +393,7 @@ placeInCell(const OfxRectI& srcFormat,
     return p;
 }
 
-// With whole-pixel cells, the output is still split into columns of equal widths (width / columns),
-// and the output minus the gap at its top into rows of equal heights ((height - gap) / rows): these
-// are not whole numbers of pixels when the cells don't divide them, and the cells and the columns
-// then drift apart by up to the gap plus (columns - 1) / 2 pixels (the rows by up to
-// (rows - 1) / 2 pixels). Each column (and row) shows the content
-// of its cell (its gap, its image and the rest of the cell), repeated with the period of the cell
-// size: where the column starts before its cell, it shows the end of the cell, and where it ends
-// after its cell, the start of the cell (the gap, then the left edge of the image). In a row filled
-// from right to left, the columns are counted from the right side of the output; the rows are
-// always counted from the bottom, and nothing is drawn in the gap at the top of the output.
-// The pieces of p (the placement of the image of cell number "cell" of grid, in the output rod)
-// that the output shows: p shifted by whole cells and clipped to the column and the row of the
-// cell. Only p (unchanged) for a grid without whole-pixel cells.
-template<class Index>
-inline std::vector<Placement>
-shownPieces(Index cell,
-            const Grid& grid,
-            const OfxRectD& rod,
-            const Placement& p)
-{
-    std::vector<Placement> pieces;
-    if ( !hasWholePixelCells(grid) ) {
-        pieces.push_back(p);
-
-        return pieces;
-    }
-    const OfxRectD shown = shownArea(grid, rod, static_cast<int>(cell / grid.columns), static_cast<int>(cell % grid.columns));
-    const double cw = grid.cellWidth;
-    const double ch = grid.cellHeight;
-    // the shifts (in cells) for which the shifted cell may meet shown
-    const int kx1 = static_cast<int>( std::floor( (shown.x1 - p.cell.x2) / cw ) );
-    const int kx2 = static_cast<int>( std::ceil( (shown.x2 - p.cell.x1) / cw ) );
-    const int ky1 = static_cast<int>( std::floor( (shown.y1 - p.cell.y2) / ch ) );
-    const int ky2 = static_cast<int>( std::ceil( (shown.y2 - p.cell.y1) / ch ) );
-    for (int ky = ky1; ky <= ky2; ++ky) {
-        for (int kx = kx1; kx <= kx2; ++kx) {
-            Placement q = p;
-            q.cell.x1 += kx * cw;
-            q.cell.x2 += kx * cw;
-            q.cell.y1 += ky * ch;
-            q.cell.y2 += ky * ch;
-            q.x0 += kx * cw;
-            q.y0 += ky * ch;
-            if ( Coords::rectIntersection(q.cell, shown, &q.cell) && !Coords::rectIsEmpty(q.cell) ) {
-                pieces.push_back(q);
-            }
-        }
-    }
-
-    return pieces;
-} // shownPieces
-
-// The output pixels at renderScale of a cell (or piece) given in output pixels at render scale 1:
+// The output pixels at renderScale of a cell given in output pixels at render scale 1:
 // adjacent cells give adjacent windows.
 inline OfxRectI
 cellWindow(const OfxRectD& cell,
@@ -633,21 +408,16 @@ cellWindow(const OfxRectD& cell,
     return win;
 }
 
-// Whether one of the pieces meets the render window (in output pixels at renderScale), in the
-// window that drawPlacedImage() draws.
+// Whether the placement p meets the render window (in output pixels at renderScale), in the window that
+// drawPlacedImage() draws.
 inline bool
-piecesMeetWindow(const std::vector<Placement>& pieces,
-                 const OfxRectI& renderWindow,
-                 const OfxPointD& renderScale)
+placementMeetsWindow(const Placement& p,
+                     const OfxRectI& renderWindow,
+                     const OfxPointD& renderScale)
 {
-    for (const Placement& q : pieces) {
-        OfxRectI meet;
-        if ( Coords::rectIntersection(cellWindow(q.cell, renderScale), renderWindow, &meet) && !Coords::rectIsEmpty(meet) ) {
-            return true;
-        }
-    }
+    OfxRectI meet;
 
-    return false;
+    return Coords::rectIntersection(cellWindow(p.cell, renderScale), renderWindow, &meet) && !Coords::rectIsEmpty(meet);
 }
 
 // The resampling filter of ContactSheet 2 is the cubic BC-spline with B = 0 and C = 0
@@ -657,27 +427,6 @@ inline double
 filterRadius(double scale)
 {
     return (std::max)(1., 1. / scale);
-}
-
-// When magnifying, the filter phase (the position of a sample between two input pixel centres) is
-// rounded to 1/kFilterPhases of an input pixel, which matches the tests/nuke reference (a
-// magnification by 2.4 differed by about 1% of the contrast without it). Minifications use the
-// exact positions.
-constexpr double kFilterPhases = 64.;
-
-// The position u (in input pixel coordinates: input pixel j covers [j, j + 1)) at which a sample
-// is filtered, for scale output pixels per input pixel.
-inline double
-filterPosition(double u,
-               double scale)
-{
-    if ( !(scale > 1.) ) {
-        return u;
-    }
-    const double c = u - 0.5; // from the centre of input pixel 0
-    const double j = std::floor(c);
-
-    return j + std::floor( (c - j) * kFilterPhases + 0.5 ) / kFilterPhases + 0.5;
 }
 
 // The filter taps of n output samples along one axis: sample i reads the input pixels
@@ -692,7 +441,7 @@ struct FilterTaps
     std::vector<float> weight;
 };
 
-// The taps of the output samples whose centres are at u0 + i / scale (i in [0, n); see filterPosition()), in input pixel
+// The taps of the output samples whose centres are at u0 + i / scale (i in [0, n)), in input pixel
 // coordinates (input pixel j covers [j, j + 1)), for scale output pixels per input pixel.
 inline FilterTaps
 filterTaps(double u0,
@@ -706,7 +455,7 @@ filterTaps(double u0,
     taps.offset.push_back(0);
     const double r = filterRadius(scale);
     for (int i = 0; i < n; ++i) {
-        const double u = filterPosition(u0 + i / scale, scale);
+        const double u = u0 + i / scale;
         if (std::fabs(u) < 1e9) { // else too far (or NaN): no tap
             const int j1 = static_cast<int>( std::floor(u - r - 0.5) );
             const int j2 = static_cast<int>( std::ceil(u + r - 0.5) );
@@ -864,21 +613,19 @@ drawPlacedImage(const Image* src,
     resampleColumns(rows, rowMin, yTaps, win, depth, dst);
 } // drawPlacedImage
 
-// Draw the pieces (see shownPieces()) of the (float) src image, whose format is srcFormat, in the
-// (float) dst image, after checking src with checkImageFormat().
+// Draw the (float) src image, whose format is srcFormat, at the placement p in the (float) dst image, after
+// checking src with checkImageFormat().
 inline void
-drawPieces(ImageEffect& effect,
-           const Image& src,
-           Image* dst,
-           const std::vector<Placement>& pieces,
-           const OfxRectI& srcFormat,
-           const OfxRectI& renderWindow,
-           const OfxPointD& renderScale)
+drawPlacement(ImageEffect& effect,
+              const Image& src,
+              Image* dst,
+              const Placement& p,
+              const OfxRectI& srcFormat,
+              const OfxRectI& renderWindow,
+              const OfxPointD& renderScale)
 {
     checkImageFormat(effect, src);
-    for (const Placement& piece : pieces) {
-        drawPlacedImage(&src, dst, piece, srcFormat, renderWindow, renderScale);
-    }
+    drawPlacedImage(&src, dst, p, srcFormat, renderWindow, renderScale);
 }
 
 } // namespace ContactSheet

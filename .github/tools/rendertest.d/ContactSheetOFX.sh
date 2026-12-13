@@ -31,20 +31,32 @@ tests+=(
     "ContactSheet gap|net.sf.openfx.ContactSheetOFX|filter|float|mean=0,0,0,0||-i Source=solid:1,1,1,1${cs_none1} resolution=64,64 rowsColumns=2,2 gap=8 --frames 0 --window 2,12,6,16"
     "ContactSheet gap image|net.sf.openfx.ContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1${cs_none1} resolution=64,64 rowsColumns=2,2 gap=8 --frames 0 --window 10,12,14,16"
     "ContactSheet gap image scale 0.5|net.sf.openfx.ContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1${cs_none1} resolution=64,64 rowsColumns=2,2 gap=8 --frames 0 --scale 0.5 --window 6,6,12,10"
-    "ContactSheet magnified 2.4|net.sf.openfx.ContactSheetOFX|filter|float|tol=0.002+mean=0.1911,0.1911,0.1911,0.1911||-i Source=checker:1${cs_none1} resolution=1728,1383 rowsColumns=1,1 --frames 0 --window 42,42,43,43"
+    # A one-pixel checker magnified by 2.4: output pixel (42, 42) samples the input at about 17.71, between
+    # the pixel centres 17.5 and 18.5, so the cubic weights are about 0.888 and 0.112 along each axis, and
+    # the value 2 x 0.888 x 0.112 = 0.199 (the exact sample position; 2.0 rounded it to 1/64 of a pixel).
+    "ContactSheet magnified 2.4|net.sf.openfx.ContactSheetOFX|filter|float|tol=0.002+mean=0.1991,0.1991,0.1991,0.1991||-i Source=checker:1${cs_none1} resolution=1728,1383 rowsColumns=1,1 --frames 0 --window 42,42,43,43"
     "ContactSheet 1 gap|net.sf.openfx.ContactSheetOFX|filter|float|mean=1,1,1,1||-m 1 -i Source=solid:1,1,1,1${cs1_none1} resolution=64,64 rowsColumns=2,2 gap=8 --frames 0 --window 4,12,8,16"
     "ContactSheet input 10|net.sf.openfx.ContactSheetOFX|filter|float|mean=0.5,0.5,0.5,1||-i Source=solid:1,1,1,1 -i 10=solid:0.5,0.5,0.5,1${cs_only10} resolution=128,128 rowsColumns=4,4 rowOrder=0 --frames 0 --window 68,36,76,44"
     "ContactSheet 1 input 10|net.sf.openfx.ContactSheetOFX|filter|float|mean=0.5,0.5,0.5,1||-m 1 -i Source=solid:1,1,1,1 -i 01=solid:0.5,0.5,0.5,1${cs1_only10} resolution=128,128 rowsColumns=4,4 rowOrder=0 --frames 0 --window 68,36,76,44"
 
-    # Columns that the cells don't divide (#562), at render scales 1 and 0.5: 16 cells of 33 pixels
-    # ((520 - 0) / 16 rounded) in columns of 32.5, right to left. The only image is in the rightmost
-    # cell (x 495 to 528, clipped at 520), whose column starts at x = 487 (520 - 32.5, rounded down)
-    # and shows the end of the cell there: the right part of the image, which fills the cell width.
-    "ContactSheet wrapped column|net.sf.openfx.ContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1${cs_none1} resolution=520,32 rowsColumns=1,16 colOrder=1 --frames 0 --window 488,8,492,16"
-    "ContactSheet wrapped column scale 0.5|net.sf.openfx.ContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1${cs_none1} resolution=520,32 rowsColumns=1,16 colOrder=1 --frames 0 --scale 0.5 --window 244,4,246,8"
-    "ContactSheet wrapped row|net.sf.openfx.ContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1${cs_none1} resolution=64,520 rowsColumns=16,1 rowOrder=0 --frames 0 --window 4,488,12,492"
-    "ContactSheet wrapped row scale 0.5|net.sf.openfx.ContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1${cs_none1} resolution=64,520 rowsColumns=16,1 rowOrder=0 --frames 0 --scale 0.5 --window 2,244,6,246"
+    # Columns that the cells don't divide, at render scales 1 and 0.5 (2.1): 16 cells of 33 pixels
+    # ((520 - 0) / 16 rounded), right to left. The only image is in the rightmost cell (x 495 to 528,
+    # clipped at 520), which it fills, and the cell next to it (x 462 to 495) is empty: the image is
+    # drawn in its cell only (2.0 split the sheet into columns of 32.5 pixels and showed the end of
+    # the cell from x = 487, the cell's gap and image edge shown twice, as the tests/nuke reference
+    # shows them).
+    "ContactSheet column that the cells don't divide|net.sf.openfx.ContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1${cs_none1} resolution=520,32 rowsColumns=1,16 colOrder=1 --frames 0 --window 500,8,504,16"
+    "ContactSheet column that the cells don't divide, next cell|net.sf.openfx.ContactSheetOFX|filter|float|mean=0,0,0,0||-i Source=solid:1,1,1,1${cs_none1} resolution=520,32 rowsColumns=1,16 colOrder=1 --frames 0 --window 488,8,492,16"
+    "ContactSheet column that the cells don't divide, next cell scale 0.5|net.sf.openfx.ContactSheetOFX|filter|float|mean=0,0,0,0||-i Source=solid:1,1,1,1${cs_none1} resolution=520,32 rowsColumns=1,16 colOrder=1 --frames 0 --scale 0.5 --window 244,4,246,8"
+    # Rows that the cells don't divide: 16 rows of 33 pixels, from the top. The image, which fills the
+    # cell height, is in the top cell (y 495 to 528, clipped at 520); the cell below it is empty.
+    "ContactSheet row that the cells don't divide|net.sf.openfx.ContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1${cs_none1} resolution=64,520 rowsColumns=16,1 rowOrder=0 --frames 0 --window 4,500,12,504"
+    "ContactSheet row that the cells don't divide, next cell|net.sf.openfx.ContactSheetOFX|filter|float|mean=0,0,0,0||-i Source=solid:1,1,1,1${cs_none1} resolution=64,520 rowsColumns=16,1 rowOrder=0 --frames 0 --window 4,488,12,492"
+    "ContactSheet row that the cells don't divide, next cell scale 0.5|net.sf.openfx.ContactSheetOFX|filter|float|mean=0,0,0,0||-i Source=solid:1,1,1,1${cs_none1} resolution=64,520 rowsColumns=16,1 rowOrder=0 --frames 0 --scale 0.5 --window 2,244,6,246"
+    # Center Rows with cells of 34 pixels ((134 - 0) / 4 rounded): the 2 images from the top are shifted
+    # down by one row, the first in the cell from y = 68 to 102, which it fills (its top pixel row
+    # is filtered against the black outside the image); nothing above it.
     "ContactSheet Center Rows, rows that don't divide|net.sf.openfx.ContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1 -i 1=solid:0.5,0.5,0.5,1${cs_none2} resolution=64,134 rowsColumns=4,1 rowOrder=0 centerRows=1 --frames 0 --window 4,99,12,100"
-    "ContactSheet Center Rows, rows that don't divide, empty row|net.sf.openfx.ContactSheetOFX|filter|float|mean=0,0,0,0||-i Source=solid:1,1,1,1 -i 1=solid:0.5,0.5,0.5,1${cs_none2} resolution=64,134 rowsColumns=4,1 rowOrder=0 centerRows=1 --frames 0 --window 4,101,12,102"
+    "ContactSheet Center Rows, rows that don't divide, empty row|net.sf.openfx.ContactSheetOFX|filter|float|mean=0,0,0,0||-i Source=solid:1,1,1,1 -i 1=solid:0.5,0.5,0.5,1${cs_none2} resolution=64,134 rowsColumns=4,1 rowOrder=0 centerRows=1 --frames 0 --window 4,102,12,103"
 )
 unset cs_none10 cs_none1 cs1_none1 cs_none2 cs_none3 cs_only10 cs1_only10
