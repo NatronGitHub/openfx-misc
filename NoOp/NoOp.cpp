@@ -388,17 +388,7 @@ NoOpPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
 void
 NoOpPlugin::render(const RenderArguments &args)
 {
-    const double time = args.time;
-    bool forceCopy;
-
-    _forceCopy->getValueAtTime(time, forceCopy);
-
-#ifdef DEBUG
-    if (!forceCopy) {
-        setPersistentMessage(Message::eMessageError, "", "OFX Host should not render");
-        throwSuiteStatusException(kOfxStatFailed);
-    }
-#endif
+    // an identity unless Force Copy is set (isIdentity()), but a host may render it anyway: copy the input
 
     assert( kSupportsMultipleClipPARs   || !_srcClip || !_srcClip->isConnected() || _srcClip->getPixelAspectRatio() == _dstClip->getPixelAspectRatio() );
     assert( kSupportsMultipleClipDepths || !_srcClip || !_srcClip->isConnected() || _srcClip->getPixelDepth()       == _dstClip->getPixelDepth() );

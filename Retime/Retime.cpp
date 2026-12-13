@@ -1336,14 +1336,7 @@ RetimePlugin::render(const RenderArguments &args)
     SourceFrames frames;
     getSourceFrames(time, args.fieldToRender, &frames);
 
-#ifdef DEBUG
-    if (!frames.blended && !frames.boxed && !frames.fromBlack) {
-        // should be caught by isIdentity!
-        setPersistentMessage(Message::eMessageError, "", "OFX Host should not render");
-        throwSuiteStatusException(kOfxStatFailed);
-    }
-#endif
-
+    // a single source frame (an identity, see isIdentity()) is copied: a host may render an identity effect
     // do the rendering
     if (dstComponents == ePixelComponentRGBA) {
         renderInternal<4>(args, frames, dstBitDepth);
