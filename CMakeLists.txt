@@ -470,7 +470,7 @@ if(BUILD_CIMG_PLUGINS)
 # except that pocketfft is the default for all licences (no dependency, no global FFTW planner
 # shared with other plug-ins, and faster than FFTW in our benchmarks).
 # OFX_LICENSE: GPL (default), or COMMERCIAL (Natron's NATRON_LICENSE), which does not use FFTW (GPL).
-# FFT: the library of the Fourier transforms of ConvolveCImg, ZDefocusCImg and the fft() of
+# FFT: the library of the Fourier transforms of ConvolveCImg, DefocusCImg, ZDefocusCImg and the fft() of
 # ExpressionCImg (CImgFFTConvolve.h):
 # fftw3 (FFTW, GPL, multithreaded, opt-in), pocketfft (BSD-3-Clause, header-only, downloaded at
 # POCKETFFTCOMMIT, through CImg's cimg_use_pocketfft, CImg >= 4.0.8), or pow2 (CImg's own FFT,

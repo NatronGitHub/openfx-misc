@@ -19,7 +19,10 @@ Images: IMAGES maps a name to a dict with
 - "premult": the OFX clip is premultiplied (#premult); "box": (x1, y1, x2,
   y2), the image is only defined there (a smaller PFM file at x1, y1 in
   OFX, whose RoD and format are the box; a Crop without black outside in
-  Nuke, whose format stays WIDTH x HEIGHT).
+  Nuke, whose format stays WIDTH x HEIGHT); "format": (x1, y1, x2, y2), the
+  format of the OFX clip of a "box" image (hostDemo's %x1,y1,x2,y2; without
+  it, the format is the box), e.g. the WIDTH x HEIGHT format of the Nuke
+  side.
 The "noop" cases check that both sides get the same pixels.
 
 Cases: the CASES of each plug-in module are dicts with

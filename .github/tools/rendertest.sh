@@ -292,6 +292,12 @@ pfm("hot64.alpha.pfm", 64, 48, lambda x, y, c: 2. if (x, y) in ((10, 24), (18, 2
 pfm("hot256.pfm", 256, 256, lambda x, y, c: {(90, 90): fmax, (200, 90): -fmax}.get((x, y), 0.5))
 pfm("hot256.alpha.pfm", 256, 256, lambda x, y, c: 2. if (x, y) in ((90, 90), (200, 90)) else 1., nc=1)
 pfm("depthsplit64.pfm", 64, 48, lambda x, y, c: 2. if x < 20 else 1.)
+# hotimp64.pfm, hotimp64.alpha.pfm: a 64x48 PF of transparent black, with an impulse of 1e6 at
+# (32,24) at alpha 1 and the colours FLT_MAX at (10,24) at alpha 2, which premultiply to +inf
+# (DefocusCImg's Full Precision: beyond both kernels the image is exactly 0, where an FFT's
+# round-off on the bright impulse would leave values far above 1e-6, negative ones included)
+pfm("hotimp64.pfm", 64, 48, lambda x, y, c: {(10, 24): fmax, (32, 24): 1e6}.get((x, y), 0.))
+pfm("hotimp64.alpha.pfm", 64, 48, lambda x, y, c: {(10, 24): 2., (32, 24): 1.}.get((x, y), 0.), nc=1)
 # big64.pfm: a 64x48 PF of 0.5, with FLT_MAX at (10,24) and (12,24), opaque (two pixels whose sum
 # overflows); ends17.pfm: a 17x1 PF kernel of 0 except 1 at both ends (taps at dx = -8 and +8)
 pfm("big64.pfm", 64, 48, lambda x, y, c: fmax if (x, y) in ((10, 24), (12, 24)) else 0.5)

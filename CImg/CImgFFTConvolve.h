@@ -21,7 +21,7 @@
 //  CImgFFTConvolve.h
 //
 //  Helpers for the plugins that convolve an image by a kernel given by a "Filter" input image,
-//  using the FFT: ConvolveCImg and ZDefocusCImg (custom aperture).
+//  using the FFT: ConvolveCImg, DefocusCImg and ZDefocusCImg (custom aperture).
 //
 
 #ifndef Misc_CImgFFTConvolve_h
@@ -48,7 +48,7 @@
 #endif
 
 // To be called by the load action (the factory's load()) of the plug-ins that use the FFT:
-// ConvolveCImg, ZDefocusCImg, and ExpressionCImg (the math parser's fft()).
+// ConvolveCImg, DefocusCImg, ZDefocusCImg, and ExpressionCImg (the math parser's fft()).
 // With FFT=fftw3 (opt-in): FFTW is usually a shared library (Natron's SDK, MacPorts) with a single
 // global planner (MinGW builds link it statically: each binary has its own), which other plug-ins
 // of the host process use too, e.g. openfx-gmic's GMIC.ofx, whose CImg plans under another mutex
