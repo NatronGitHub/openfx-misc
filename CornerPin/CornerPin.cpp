@@ -122,6 +122,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "\n" \
     "This plugin concatenates transforms. On a host that concatenates transforms without their edge handling, Extend Edges is lost where this plugin is concatenated."
 
+#define kPluginMaskedDescription \
+    "\n" \
+    "\n" \
+    "In version 2, the transformed image is weighted by the mask times Mix, clamped to [0, 1]: a mask above 1 or " \
+    "below 0 counts as 1 or 0 at Mix 1, and a Mix above 1 multiplies the mask. Version 1 weights it by the mask " \
+    "times Mix clamped to [0, 1], without clamping the product."
+
 #define kPluginIdentifier "net.sf.openfx.CornerPinPlugin"
 #define kPluginMaskedIdentifier "net.sf.openfx.CornerPinMaskedPlugin"
 // SupportExt#179, in the current minor versions: with the Box
@@ -151,7 +158,12 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      effect only at the edge of the mask
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 2 // Increment this when you have fixed a bug or made it faster.
-#define kPluginVersionMajorClamp 2 // the first major of CornerPin and CornerPinMasked with the new Clamp and Deringing
+#define kPluginVersionMajorClamp 2 // the first major of CornerPin and CornerPinMasked with the new Clamp, Deringing and mask weight
+// 2.2 (CornerPinMasked): where a mask is applied, the transformed image is weighted by the mask times Mix, clamped to
+//      [0, 1], at every Mix, as in TransformMasked 2 (#573, #671, SupportExt#369): a mask above 1 or below 0 no
+//      longer extrapolates the transform, and a Mix above 1 multiplies the mask. Without a mask, Mix is clamped to
+//      [0, 1], as in version 1. Version 1 keeps the weights of Natron 2.5.0: the mask, unclamped, times Mix clamped
+//      to [0, 1].
 // 2.2: Clamp sets the negative output values to 0 and keeps the values above 0, the overshoot of the sharp filters
 //      above 1 included, and the Deringing checkbox (after Clamp, off by default) limits that ringing to the range of
 //      the nearby source values, one filtering pass at a time, as in Transform 2 (#571, SupportExt#371, Natron#2865).
@@ -301,6 +313,13 @@ public:
 #ifdef OFX_EXTENSIONS_NATRON
             _overlaySelectedOnRectangleStart[i] = false;
 #endif
+        }
+        if (masked) {
+            // CornerPinMasked: version 2 weights the transformed image by the mask times Mix, clamped to [0, 1], at
+            // every Mix, as TransformMasked 2 (#573, #671); version 1 keeps the weights of Natron 2.5.0 (the raw
+            // mask times Mix, Mix clamped to [0, 1])
+            setMaskClamp( ofxsMaskClampFromMajor(majorVersion, kPluginVersionMajorClamp) );
+            setMixClamp( (majorVersion >= kPluginVersionMajorClamp) ? MixClampEnum::eMixClampWeight : MixClampEnum::eMixClamp );
         }
         // NON-GENERIC
         for (int i = 0; i < 4; ++i) {
@@ -1883,7 +1902,7 @@ CornerPinMaskedPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc
     // basic labels
     desc.setLabel(kPluginMaskedName);
     desc.setPluginGrouping(kPluginGrouping);
-    desc.setPluginDescription(kPluginDescription);
+    desc.setPluginDescription(kPluginDescription kPluginMaskedDescription);
 
     Transform3x3Describe(desc, true);
     if (majorVersion < kPluginVersionMajor) {
