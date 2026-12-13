@@ -2812,9 +2812,15 @@ public:
             sxBase = sx * sRatio; // sx is the total size (see getValuesAtTime())
             syBase = sy * sRatio;
         }
-        // ErodeBlur: the remap thresholds (the other plug-ins do not remap)
+        if (_erodeBlurGaussian) {
+            // ErodeBlur version 5 has its own stage (the alpha threshold is 0 for ErodeBlur)
+            erodeBlurStage(args, params, x1, y1, cimg);
+
+            return;
+        }
+        // ErodeBlur version 4: the remap thresholds (the other plug-ins do not remap)
         const ErodeBlurThresholds remap = (_blurPlugin == eBlurPluginErodeBlur) ?
-                                          erodeThresholds(params, args.renderScale) : ErodeBlurThresholds{0., 0.};
+                                          erodeThresholdsV4(params) : ErodeBlurThresholds{0., 0.};
         //std::cout << "renderScale=" << args.renderScale.x << ',' << args.renderScale.y << std::endl;
         //std::cout << "renderWindow=" << args.renderWindow.x1 << ',' << args.renderWindow.y1 << ',' << args.renderWindow.x2 << ',' << args.renderWindow.y2 << std::endl;
         //std::cout << "cimg=" << cimg.width() << ',' << cimg.height() << std::endl;
@@ -2853,22 +2859,7 @@ public:
                 scale = ipow(params.bloomRatio, i);
             }
 
-            // with the Quality, the Periodic boundary (not offered) is Nearest, as in the other paths that take
-            // boundary_i as a bool
-            // (size 0 goes through blur(), which keeps the Box, Triangle and Quadratic identity a render)
-            const bool reduced = usesQuality(params) && (sx > 0. || sy > 0.) &&
-                                 !blurIsSkipped(params.filter, sx, params.orderX, sy, params.orderY, scale);
-            const BlurResult blurred = _erodeBlurGaussian ?
-                                       reducedBlur(args, reducedBlurFactor(sx, params.erodeQuality), reducedBlurFactor(sy, params.erodeQuality),
-                                                   true, sx, sy, x1, y1, cimg_blur) :
-                                       reduced ?
-                                       reducedBlur(args, blurQualityFactor(params, sx * scale), blurQualityFactor(params, sy * scale),
-                                                   (bool)params.boundary_i, sx * scale, sy * scale, x1, y1, cimg_blur, params.filter) :
-                                       blur(params.filter,
-                                sx, params.orderX,
-                                sy, params.orderY,
-                                scale, (bool)params.boundary_i,
-                                cimg_blur);
+            const BlurResult blurred = blurStage(args, params, sx, sy, scale, x1, y1, cimg_blur);
             const double derivative = derivativeScale(params, args.renderScale);
             if (derivative != 1.) {
                 cimg_blur *= derivative;
@@ -2913,7 +2904,7 @@ public:
         } else if (_blurPlugin == eBlurPluginBloom) {
             cimg = cimg1 / params.count;
         } else if (_blurPlugin == eBlurPluginErodeBlur) {
-            erodeBlurRemap(cimg, remap.t0, remap.t1, _erodeBlurGaussian);
+            erodeBlurRemap(cimg, remap.t0, remap.t1, /*stepIfCrossed=*/ false); // version 4
         }
         if ( thresholdsAlpha(params, alphaChannel != -1) ) {
             cimg_forXY(cimg, x, y) {
@@ -3063,19 +3054,11 @@ public:
         return erodeBlurGeometry(params.erodeSizeX * renderScale.x / params.par, params.erodeSizeY * renderScale.y);
     }
 
-    // ErodeBlur: the remap thresholds at the render scale. Version 5: those of erodeBlurThresholds() for the
-    // radius of the geometry (none at size 0: render() returns before the remap). Version 4: the image is
-    // blurred with the triangle filter of width 2*|size| (blurredStep()), the value of the blurred step edge at
-    // size - 0.5 is mapped to 0 and its value at size + 0.5 to 1, Blur moving the inner one towards the edge.
-    ErodeBlurThresholds erodeThresholds(const CImgBlurParams& params,
-                                        const OfxPointD& renderScale) const
+    // ErodeBlur version 4: the remap thresholds. The image is blurred with the triangle filter of width 2*|size|
+    // (blurredStep()), the value of the blurred step edge at size - 0.5 is mapped to 0 and its value at size + 0.5
+    // to 1, Blur moving the inner one towards the edge. (Version 5: erodeBlurStage().)
+    static ErodeBlurThresholds erodeThresholdsV4(const CImgBlurParams& params)
     {
-        if (_erodeBlurGaussian) {
-            const ErodeBlurGeometry g = erodeGeometry(params, renderScale);
-            const double r = g.radius();
-
-            return (r > 0.) ? erodeBlurThresholds(r, params.erodeBlur, g.erode) : ErodeBlurThresholds{0., 0.};
-        }
         const double s = 2 * std::abs(params.erodeSize);
 
         return {blurredStep( s, (params.erodeSize - 0.5) * ((params.erodeSize > 0) ? (1 - params.erodeBlur) : 1) ),
@@ -3485,6 +3468,56 @@ public:
         if ( abort() ) { return BlurResult::eAborted; }
         cimg_blur.boxfilter(static_cast<float>(sy * scale), orderY, 'y', boundary, iter);
 #     endif
+
+        return BlurResult::eBlurred;
+    }
+
+    // The blur of render() (one pass of the loop: scale is Bloom's kernel scale, 1 for the other plug-ins), of
+    // sizes sx and sy in pixels at the render scale: with the Quality (Blur version 5: usesQuality()), on the
+    // reduced image (reducedBlur()), else at full resolution (blur()). ErodeBlur version 5 uses
+    // erodeBlurStage(). x1, y1 is the pixel position of the image origin.
+    BlurResult blurStage(const RenderArguments &args,
+                         const CImgBlurParams& params,
+                         double sx,
+                         double sy,
+                         double scale,
+                         int x1,
+                         int y1,
+                         cimg_library::CImg<cimgpix_t>& img)
+    {
+        // with the Quality, the Periodic boundary (not offered) is Nearest, as in the other paths that take
+        // boundary_i as a bool
+        // (size 0 goes through blur(), which keeps the Box, Triangle and Quadratic identity a render)
+        const bool reduced = usesQuality(params) && (sx > 0. || sy > 0.) &&
+                             !blurIsSkipped(params.filter, sx, params.orderX, sy, params.orderY, scale);
+        if (reduced) {
+            return reducedBlur(args, blurQualityFactor(params, sx * scale), blurQualityFactor(params, sy * scale),
+                               (bool)params.boundary_i, sx * scale, sy * scale, x1, y1, img, params.filter);
+        }
+
+        return blur(params.filter, sx, params.orderX, sy, params.orderY, scale, (bool)params.boundary_i, img);
+    }
+
+    // ErodeBlur version 5: the erosion (or dilation) of img by the signed sizes params.erodeSizeX and
+    // erodeSizeY (canonical, erodeGeometry()) with params.erodeBlur and params.erodeQuality: the FIR Gaussian
+    // blur of erodeBlurGeometry() on the image reduced as the Quality says, the nearest pixel repeated outside
+    // the image, then the remap of erodeBlurThresholds(), clamped to [0,1]. Sizes 0, 0 leave img unchanged
+    // (BlurResult::eSkipped). x1, y1 is the pixel position of the image origin.
+    BlurResult erodeBlurStage(const RenderArguments &args,
+                              const CImgBlurParams& params,
+                              int x1,
+                              int y1,
+                              cimg_library::CImg<cimgpix_t>& img)
+    {
+        const ErodeBlurGeometry g = erodeGeometry(params, args.renderScale);
+        const BlurResult blurred = reducedBlur(args, reducedBlurFactor(g.sx, params.erodeQuality),
+                                               reducedBlurFactor(g.sy, params.erodeQuality),
+                                               /*neumann=*/ true, g.sx, g.sy, x1, y1, img);
+        if (blurred != BlurResult::eBlurred) {
+            return blurred;
+        }
+        const ErodeBlurThresholds remap = erodeBlurThresholds(g.radius(), params.erodeBlur, g.erode);
+        erodeBlurRemap(img, remap.t0, remap.t1, /*stepIfCrossed=*/ true);
 
         return BlurResult::eBlurred;
     }
