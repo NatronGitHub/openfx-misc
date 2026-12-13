@@ -513,15 +513,26 @@ def run_nuke(nuke, case, work):
             for k, v in results.items()}
 
 
-def hostdemo_command(prefix):
-    """The command that runs hostDemo, and its environment."""
+# The plug-ins whose describeInContext needs the parametric parameter suite,
+# which hostDemo offers only with --parametric (#569). hostDemo can't set the
+# points of a curve, so the cases use the default curves
+# (https://github.com/NatronGitHub/openfx/issues/578).
+PARAMETRIC_PLUGINS = {"net.sf.openfx.ColorLookupPlugin",
+                      "net.sf.openfx.HueCorrect", "net.sf.openfx.HueKeyer"}
+
+
+def hostdemo_command(prefix, plugin=None):
+    """The command that runs hostDemo (for plugin), and its environment."""
     hostdemo = (os.environ.get("HOSTDEMO")
                 or os.path.join(prefix, "bin", "hostDemo"))
     env = dict(os.environ,
                OFX_PLUGIN_PATH=os.path.join(prefix, "OFX", "Plugins"))
     if os.environ.get("HOSTDEMO") and not env.get("HOSTDEMO_REAL"):
         env["HOSTDEMO_REAL"] = os.path.join(prefix, "bin", "hostDemo")
-    return [hostdemo, "--no-std-paths", "--no-cache", "--quiet"], env
+    command = [hostdemo, "--no-std-paths", "--no-cache", "--quiet"]
+    if plugin in PARAMETRIC_PLUGINS:
+        command.append("--parametric")
+    return command, env
 
 
 # hostDemo --describe results by plug-in identifier, for the process (one
@@ -547,7 +558,7 @@ def _describe_contexts(prefix, plugin, work):
         if isinstance(_DESCRIPTIONS[key], CaseError):
             raise _DESCRIPTIONS[key]
         return _DESCRIPTIONS[key]
-    command, env = hostdemo_command(prefix)
+    command, env = hostdemo_command(prefix, plugin)
     describe_dir = os.path.join(work, "describe")
     os.makedirs(describe_dir, exist_ok=True)
     path = os.path.join(describe_dir, "%s.%d.json" % (plugin, os.getpid()))
@@ -669,7 +680,7 @@ def ofx_command(prefix, case, work, case_dir):
         if clip not in contexts[context]:
             raise CaseError("%s has no clip %s in the %s context"
                             % (plugin, clip, context))
-    command, _ = hostdemo_command(prefix)
+    command, _ = hostdemo_command(prefix, plugin)
     x1, y1, x2, y2, _ = case_region(case)
     command += ["-p", plugin, "-c", context, "-d", "float",
                 "--format", "pfm", "--frames",
