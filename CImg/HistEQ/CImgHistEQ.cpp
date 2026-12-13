@@ -89,9 +89,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      (off by default), divides and re-multiplies by 1 - alpha
 // in the current minor versions: the host may not render parts of a frame in parallel (the result depends
 //      on the whole image)
-// in the current minor versions: NbLevels is at least 1 (a host that clamps a saved 0, which left the image
-//      unchanged, to 1 would change that render); a uniform image is left unchanged without calling CImg's
-//      equalize() (which computed 0 / 0 there: same output)
+// in the current minor versions: NbLevels has no hard range, as the reference's knob (below 1, Input Range
+//      keeps the image, as a 0 saved by 2.5.0 did, and Fraction uses one level); a uniform image is left
+//      unchanged without calling CImg's equalize() (which computed 0 / 0 there: same output)
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -112,7 +112,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamNbLevels "nb_levels"
 #define kParamNbLevelsLabel "NbLevels"
-#define kParamNbLevelsHint "Number of histogram levels used for the equalization."
+#define kParamNbLevelsHint "Number of histogram levels used for the equalization (below 1: Input Range leaves the image unchanged, Fraction uses one level)."
 #define kParamNbLevelsDefault 4096
 
 #define kParamMode "mode"
@@ -531,7 +531,7 @@ CImgHistEQPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor& 
         param->setLabel(kParamNbLevelsLabel);
         param->setHint(kParamNbLevelsHint);
         param->setDefault(kParamNbLevelsDefault);
-        param->setRange(1, INT_MAX);
+        param->setRange(INT_MIN, INT_MAX); // below 1: Input Range keeps the image, Fraction uses 1 level
         if (page) {
             page->addChild(*param);
         }
