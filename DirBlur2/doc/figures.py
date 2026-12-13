@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Draws the figures of DirBlur.md: where the samples of one pixel fall.
+"""Draws the figures of DirBlur2.md: where the samples of one pixel fall.
 
 Run from this directory: python3 figures.py. It writes linear.svg, zoom.svg,
 radial.svg and quality.svg next to it, with only the standard library, and
-the PNG of each, which DirBlur.md shows: rendered at twice the size by
+the PNG of each, which DirBlur2.md shows: rendered at twice the size by
 rsvg-convert (librsvg), then stripped of every chunk but the image data and
 recompressed. The sample positions follow DirBlur2.cpp at Quality 1 and
 Pixel Aspect 1 (pixel (x, y) is sampled at its index, its centre; a sample

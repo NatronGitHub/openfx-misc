@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draw the figures of VectorBlur.md as PNG files.
 
-Run from anywhere: python3 VectorBlur/doc/vectorblur_figures.py
+Run from anywhere: python3 VectorBlur/doc/figures.py
 writes taps.svg, soft-lines.svg and scatter-1d.svg next to this script, the
 sources, and the PNG of each, which VectorBlur.md shows: rendered at twice its
 size by rsvg-convert (librsvg, e.g. from MacPorts), then saved with no metadata

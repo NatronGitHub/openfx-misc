@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make the figures of ZDefocus.md (SVG sources and the PNGs that the doc shows).
 
-Run from anywhere: python3 make_figures.py writes disc_coverage, layer_spacing
+Run from anywhere: python3 figures.py writes disc_coverage, layer_spacing
 and bloom_gain, each as .svg and .png, next to this script. The PNG is the SVG
 rasterized at twice its size by rsvg-convert (librsvg), keeping only its image
 chunks (no metadata), recompressed. The formulas are

@@ -1,6 +1,8 @@
 # BlurCImg, ErodeBlurCImg and their family: the algorithms
 
-**TL;DR.** One source file, [CImgBlur.cpp](CImgBlur.cpp), implements nine plug-ins, all built on a separable blur:
+## TL;DR
+
+One source file, [CImgBlur.cpp](CImgBlur.cpp), implements nine plug-ins, all built on a separable blur:
 Blur, Laplacian, Sharpen, Soften, ChromaBlur, Bloom, ErodeBlur, EdgeExtend and EdgeDetect. The current versions
 blur with a FIR Gaussian or with Box, Triangle and Quadratic filters sampled at the pixels. Above a size of Quality
 pixels, the blur runs on a copy of the image reduced by an integer factor, and the result is enlarged again.

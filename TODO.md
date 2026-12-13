@@ -110,8 +110,6 @@ Should be maskable, so that it can be used to compute statistics over an image a
 
 Create OpenFX equivalents to the following Nuke nodes:
 
-- Channel group
-  - *Copy*
 - Color group
   - *Sampler* (+sampler along a segment)
 - Filter group

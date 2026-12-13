@@ -1,6 +1,8 @@
 # ZDefocusCImg: the algorithm
 
-**TL;DR.** ZDefocusCImg blurs an image according to a depth map, as a lens with a shallow depth
+## TL;DR
+
+ZDefocusCImg blurs an image according to a depth map, as a lens with a shallow depth
 of field would. It gives each pixel a blur radius from its depth with the thin-lens formula,
 groups the pixels into depth layers of equal blur, blurs each layer with the aperture (a disc,
 a Gaussian, a polygonal iris or a user kernel), and stacks the blurred layers from far to near
