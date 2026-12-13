@@ -31,4 +31,7 @@ tests+=(
     "ErodeBlur tile quality scale 0.5 alpha|eu.cimg.ErodeBlur|filter|float|nonconst+tile||-i Source=checker:64 -i Mask=none size=-6,-6 quality=4 --scale 0.5 --frames 0 --window 51,49,151,125"
     "ErodeBlur tile Alpha input|eu.cimg.ErodeBlur|filter|float|comps=Alpha+nonconst+tile||-i Source=checker:8#alpha -i Mask=none size=-2.5,-2.5 blur=0.3 --frames 0 --window 100,100,300,250"
     "ErodeBlur tile RGB input|eu.cimg.ErodeBlur|filter|float|comps=RGB+nonconst+tile||-i Source=checker:8#rgb -i Mask=none size=-2.5,-2.5 blur=0.3 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 100,100,300,250"
+    # ErodeBlur 5 takes the pixels outside the image as the nearest pixel: a matte that fills the image
+    # keeps its border (PIKColor's Erode1: alpha only, both sizes from Erode, Blur 0)
+    "ErodeBlur alpha 1 keeps the image border|eu.cimg.ErodeBlur|filter|float|mean=0.5,0.5,0.5,1+tol=1e-6||-i Source=solid:0.5,0.5,0.5,1 -i Mask=none size=2,2 blur=0 --frames 0 --window 0,0,8,8"
 )

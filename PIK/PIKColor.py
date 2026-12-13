@@ -327,7 +327,7 @@ def createInstance(app,group):
     # End of node "Invert1"
 
     # Start of node "Erode1"
-    lastNode = app.createNode("eu.cimg.ErodeBlur", 4, group)
+    lastNode = app.createNode("eu.cimg.ErodeBlur", 5, group)
     lastNode.setScriptName("Erode1")
     lastNode.setLabel("Erode1")
     lastNode.setPosition(138, 33)
@@ -338,6 +338,7 @@ def createInstance(app,group):
     param = lastNode.getParam("size")
     if param is not None:
         param.setValue(0, 0)
+        param.setValue(0, 1)
         del param
 
     param = lastNode.getParam("premultChanged")
@@ -954,7 +955,7 @@ def createInstance(app,group):
     # End of node "Shuffle1"
 
     # Start of node "FilterErode1"
-    lastNode = app.createNode("net.sf.cimg.CImgErodeSmooth", 2, group)
+    lastNode = app.createNode("net.sf.cimg.CImgFilterErode", 1, group)
     lastNode.setScriptName("FilterErode1")
     lastNode.setLabel("FilterErode1")
     lastNode.setPosition(579, 428)
@@ -988,11 +989,6 @@ def createInstance(app,group):
         param.setValue(0, 1)
         del param
 
-    param = lastNode.getParam("expandRoD")
-    if param is not None:
-        param.setValue(False)
-        del param
-
     param = lastNode.getParam("filter")
     if param is not None:
         param.set("Gaussian")
@@ -1012,7 +1008,7 @@ def createInstance(app,group):
     # End of node "FilterErode1"
 
     # Start of node "FilterErode2"
-    lastNode = app.createNode("net.sf.cimg.CImgErodeSmooth", 2, group)
+    lastNode = app.createNode("net.sf.cimg.CImgFilterErode", 1, group)
     lastNode.setScriptName("FilterErode2")
     lastNode.setLabel("FilterErode2")
     lastNode.setPosition(803, 431)
@@ -1044,11 +1040,6 @@ def createInstance(app,group):
     if param is not None:
         param.setValue(2, 0)
         param.setValue(2, 1)
-        del param
-
-    param = lastNode.getParam("expandRoD")
-    if param is not None:
-        param.setValue(False)
         del param
 
     param = lastNode.getParam("filter")
@@ -1123,6 +1114,7 @@ def createInstance(app,group):
     del param
     param = groupErode1.getParam("size")
     param.setExpression("thisGroup.erode.get()", False, 0)
+    param.setExpression("thisGroup.erode.get()", False, 1)
     del param
     param = groupSwitch1.getParam("which")
     param.setExpression("1-thisGroup.filt.get()", False, 0)

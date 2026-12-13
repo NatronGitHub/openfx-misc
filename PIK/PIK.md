@@ -365,13 +365,13 @@ flowchart TB
     clamp --> pik["PIK: Fg = PFg = C = graded Source, InM, weights 1, RGBA Legal off"]
     inm[InM] --> pik
     pik --> inv["Invert alpha: the screen matte"]
-    inv --> erode[ErodeBlur alpha by Erode]
+    inv --> erode[ErodeBlur 5: alpha eroded by Erode]
     src --> sc3[Source RGB + screen matte alpha]
     erode --> sc3
     sc3 --> pm[Premult: foreground blacked out]
     pm --> blur["Blur Size (FIR Gaussian)"]
     blur --> unp[Unpremult: the filled plate]
-    unp --> holes["holes: where its red is 0, grown by ErodeSmooth (Filter, Patch Black)"]
+    unp --> holes["holes: where its red is 0, grown by FilterErodeCImg (Filter, Patch Black)"]
     unp --> cc1[plate + filled mask]
     cc1 --> wide["Blur Size × 3 × Patch Black, Unpremult"]
     wide --> patch[wide plate in the holes]
@@ -386,12 +386,14 @@ flowchart TB
 
 The graph runs top to bottom. First the footage is graded by Lights (a multiplier) and Darks (an
 offset), clamped at 0, and keyed by an internal PIK
-([`PIK2`](PIKColor.py#L780-L817)) whose Fg, PFg and C are all the graded footage, with both
+([`PIK2`](PIKColor.py#L781-L818)) whose Fg, PFg and C are all the graded footage, with both
 weights at 1 and RGBA Legal off. With $C = P$ the key gives
 $\alpha_K = 1 - K(P)/K(P) = 0$ wherever the key of the pixel is positive (screen-like pixels), and
 1 where it is not (the foreground, and the inside mask). Grading changes which pixels have a
 positive key: lowering the Darks of the screen channel pushes dark screen-like pixels out of the
-screen. Inverting this alpha gives the screen matte (1 on the screen), which Erode shrinks (ErodeBlur).
+screen. Inverting this alpha gives the screen matte (1 on the screen), which Erode shrinks
+(ErodeBlur 5, the pixels outside the image being the nearest pixel, so that the matte is not
+eroded from the image border).
 
 The clean plate itself is a normalized blur. The ungraded footage is multiplied by the screen
 matte, which blacks the foreground out, then blurred by Size $z$ (10 by default) and divided by the
@@ -404,13 +406,19 @@ a gradient, and a 39-pixel subject in the middle.
 Near the edges of the subject, the plate continues the screen with the colour of its border.
 Further in than the reach of the blur ($1.5\,z$), no screen pixel is left, and the plate is
 black. These are the black holes that **Patch Black** $p$ fills. A mask of the holes (where the red of
-the plate is 0) is grown by an ErodeSmooth, by $2p\,z/5$ with Filter checked (the
-default), else by $z/5$. A second plate made with a blur of size $3p\,z$ is put over
+the plate is 0) is grown by a FilterErodeCImg with the Gaussian filter (a maximum weighted by
+$2^{-(2d/D)^2}$ at the distance $d$, with $D = 2r + 1$ for a growth $r$), by $2p\,z/5$ with
+Filter checked (the default), else by $z/5$. A second plate made with a blur of size $3p\,z$ is put over
 the first one there. Finally, the alpha of the output is the eroded screen matte, and Level scales
 the whole result.
 
 The parameters are Screen Type (Blue by default), Size, Darks and Lights, Erode, Patch Black (0 by
 default, no patch), Filter, and Level ([`PIKColor.py`](PIKColor.py#L42-L221)).
+
+Erode1 is an ErodeBlur, which takes the pixels outside the image as the nearest pixel: a screen
+matte that reaches the border of the image stays 1 there whatever Erode is, and so does the clean
+plate. The holes are grown by a FilterErodeCImg, a weighted maximum, so that a growth of $r$ pixels
+moves the edge of the mask by $r$ with a soft transition of about one pixel.
 
 ## Using PIK and PIKColor together
 
@@ -581,6 +589,27 @@ premultiplied colour and Clip Black means the same whatever the replace method.
 
 Version 1 keeps the mask and Source rules that PIK had before (see the versions in
 [Edge cases](#edge-cases)), which differ from that keyer's.
+
+PIKColor was compared with the reference host's clean-plate group on a 128 by 96 blue screen with
+three hard-edged subjects (radii 4, 9 and 24 pixels), by default and with Erode 0.5, 2 and 4.5,
+Patch Black 1 (with and without Filter), Patch Black 2.5 with Erode 1.5, and Size 4 with Patch
+Black 3. The colour outside the subjects agrees within $2\times10^{-4}$, and the alpha within
+$10^{-4}$, except with Erode 0.5, where the edge of the matte differs by up to 0.002: ErodeBlur's
+own documented difference at sizes up to 1 pixel.
+
+The colour differs inside the largest subject, at the edge of its black hole. There the blurred
+screen matte that the plate is divided by is not 0 but tiny, $10^{-9}$ to $10^{-7}$ (below the
+float epsilon, $1.2\times10^{-7}$). PIKColor's Unpremult leaves the colour of such a pixel
+undivided, so it stays black, while the reference divides it and gets the screen colour of that
+place: by default, a one-pixel ring of 16 pixels around the hole, black in PIKColor and the screen
+colour in the reference (a difference of up to 0.7), 44 pixels with Erode 2 and 68 with Erode 4.5.
+Divided, these pixels agree with the reference within $1.1\times10^{-7}$; where the blurred matte is
+exactly 0, both are black. With Patch Black the ring is not a hole (its red is tiny but not 0), but
+it still shows. The soft edge of the grown hole mask lets $1 - w$ of the black ring through ($w$,
+the weight of the grown mask there, one pixel from the hole: about 0.97 with Filter, 0.90 without,
+at Size 10 and Patch Black 1), and the wide blur of the patch averages it in, so the patched inside
+of the subject differs by up to 0.03 with Filter and 0.08 with Filter off, the most on the ring
+(0.01 elsewhere). Size 4 with Patch Black 3 agrees everywhere.
 
 ## Origins
 

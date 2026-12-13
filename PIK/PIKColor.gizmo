@@ -152,12 +152,12 @@ push $N191a4330
   xpos -18
   ypos 190
  }
- OFXeu.cimg.erodeblur_v4 {
+ OFXeu.cimg.erodeblur_v5 {
   NatronOfxParamProcessR false
   NatronOfxParamProcessG false
   NatronOfxParamProcessB false
   NatronOfxParamProcessA true
-  size {{erode}}
+  size {{erode} {erode}}
   blur 0
   expandRoD true
   premult false
@@ -335,14 +335,13 @@ set N191caea0 [stack 0]
   ypos 477
  }
 set N1ba5ba00 [stack 0]
- OFXnet.sf.cimg.cimgerodesmooth_v2 {
+ OFXnet.sf.cimg.cimgfiltererode_v1 {
   NatronOfxParamProcessR false
   NatronOfxParamProcessG false
   NatronOfxParamProcessB false
   NatronOfxParamProcessA true
   size {{(-Size/5)} {(-Size/5)}}
   filter Gaussian
-  expandRoD false
   premult false
   premultChannel A
   maskInvert false
@@ -353,14 +352,13 @@ set N1ba5ba00 [stack 0]
   ypos 535
  }
 push $N1ba5ba00
- OFXnet.sf.cimg.cimgerodesmooth_v2 {
+ OFXnet.sf.cimg.cimgfiltererode_v1 {
   NatronOfxParamProcessR false
   NatronOfxParamProcessG false
   NatronOfxParamProcessB false
   NatronOfxParamProcessA true
   size {{(-Size/5)*multi*2} {(-Size/5)*multi*2}}
   filter Gaussian
-  expandRoD false
   premult false
   premultChannel A
   maskInvert false
