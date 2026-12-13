@@ -70,6 +70,11 @@ COMMON_HARD_RANGE_EXCEPTIONS = {
                   "and abort is checked once per row only, so the cost of "
                   "a row that cannot be cancelled grows with it; a "
                   "negative one has no meaning",
+    "shutterCustomOffset": "as the shutter: the region of definition "
+                           "samples the transform every quarter frame "
+                           "from the offset (openfx-supportext's "
+                           "ofxsShutter, -1000..1000 frames), an action "
+                           "that cannot be cancelled",
 }
 
 # The same, by plug-in: plug-in -> {param: the reason}. Only for values
@@ -112,7 +117,9 @@ HARD_RANGE_EXCEPTIONS = {
 # The reasons of the known differences. A maintainer's decision is listed
 # in the pull request that added this test (_DECISION).
 _DECISION = "listed in the pull request that added this test"
-_BUMP = "fixed in the next SupportExt and openfx bump"
+_SCALE = ("openfx-supportext's transform params give Scale the hard range "
+          "-10000..10000 (SCALE_MAX), the reference none: a range is a "
+          "feature, so it is unbounded in SupportExt, then bumped here")
 
 # The known differences: plug-in -> (the reason, the params whose checks
 # fail, space-separated). See the module docstring.
@@ -123,14 +130,12 @@ KNOWN = {
         "no blend): an Integer gives every render that Nuke gives, so it "
         "stays one (the maintainer's decision, " + _DECISION + ")",
         "division"),
-    "net.sf.openfx.IDistort": (_BUMP, "blurScale"),
-    "net.sf.openfx.STMap": (_BUMP, "blurScale"),
-    "net.sf.openfx.LensDistortion": (
-        _BUMP, "anamorphicScale anamorphicSqueeze anamorphicTwist k1 k2"),
-    "net.sf.openfx.GodRays": (
-        _BUMP, "gamma steps"),
+    "net.sf.openfx.GodRays": (_SCALE, "scale"),
+    cases.ofx_id("TransformPlugin"): (_SCALE, "scale"),
+    cases.ofx_id("TransformMaskedPlugin"): (_SCALE, "scale"),
     "net.sf.cimg.CImgBlur": (
-        "fixed in #543", "size"),
+        "Size and Quality keep the hard range 0..1000 pixels that #543 "
+        "gave them, the reference none, " + _DECISION, "quality size"),
     "net.sf.cimg.CImgLaplacian": (
         "fixed in #543", "size"),
     "net.sf.cimg.CImgSharpen": (
@@ -452,6 +457,10 @@ PROBE_TOLERANCES = {
         6e-3, "the falloff curves differ by up to 0.005 of the colour "
               "difference, a documented difference (#318); "
               "COLOUR_SCALED_TOLERANCES scales it"),
+    cases.ofx_id("HueShift"): (
+        2e-4, "the values reach 90 at a Saturation of 44 (float rounding, "
+              "relatively 3e-6), and a Hue Rotation of 21 half turns "
+              "rounds to 4e-5"),
     cases.ofx_id("CopyRectanglePlugin"): (
         1e-4, "a softness of 100 or more (six times the rectangle) "
               "differs by up to 8e-5, the float precision of the ramp: "
@@ -482,15 +491,17 @@ def _probe_tolerance_case(plugin, case, params, name, value):
 
 def _probe_cases():
     """The probe case of each compared plug-in: PROBE_CASE_NAMES, else its
-    first case that compares pixels (not its region of definition) and has
-    no known difference (a plug-in whose cases all have one has none)."""
+    first case that compares pixels (not its region of definition, nor the
+    statistics of a noise) and has no known difference (a plug-in whose
+    cases all have one has none)."""
     by_name = {case["name"]: case for case in cases.CASES}
     result = {plugin: by_name[name]
               for plugin, name in PROBE_CASE_NAMES.items()}
     for case in cases.CASES:
         plugin = case["ofx"][0]
         if (plugin in order.COMPARED and plugin not in result
-                and case.get("compare") != "rod" and not case.get("known")):
+                and case.get("compare") not in ("rod", "stats")
+                and not case.get("known")):
             result[plugin] = case
     for plugin, (tolerance, _) in PROBE_TOLERANCES.items():
         result[plugin] = dict(result[plugin], tolerance=tolerance)
@@ -526,6 +537,12 @@ _RENDER_ROTATED_MINIFY = (
     "scale: the filter matches, and the difference is at a few edge "
     "pixels that Nuke leaves black and Rows renders with Black Outside "
     "(NatronGitHub/openfx-supportext#378)")
+_SHUTTER_PASS_THROUGH = (
+    "Shutter Custom Offset beyond the keys (1, 2, 21, -2, -21): every "
+    "transform of the shutter is the same, and ours passes the source "
+    "through (as at the identity of the current time) instead of "
+    "rendering that transform "
+    "(https://github.com/NatronGitHub/openfx-supportext/issues/419)")
 _RENDER_STILL_BLUR = (
     "with Motion Blur on (4 is the slider's end), Nuke's render of an "
     "image, even a still one, fits 13 nearest-pixel samples per pixel at "
@@ -558,7 +575,7 @@ KNOWN_RENDERS = {
     "net.sf.openfx.Card3D": (
         "the Uniform Scale, a Lens-In H.Aperture of -10 or 11 (the same "
         "renders as a Uniform Scale of 10 or 11: Nuke's Lens-In scales the "
-        "card by H.Aperture / Focal, as ours) and a Lens-In Focal of 2: "
+        "card by H.Aperture / Focal, as ours): "
         + _RENDER_PHASE + "; a Lens-In Focal of -10 or 11 minifies the "
         "card by 20 or 22, and ours widens the filter by at most 16 (Exact "
         "and Rows), where Nuke's renders fit a filter widened up to 64 (a "
@@ -568,7 +585,7 @@ KNOWN_RENDERS = {
         + _ROWS_WORK + "; " + _RENDER_STILL_BLUR % "0.25",
         "cardUniformScale=-0.99 cardUniformScale=-99.89 "
         "cardUniformScale=10 cardUniformScale=109.9 cardUniformScale=11 "
-        "lensInFocal=-10 lensInFocal=11 lensInFocal=2 "
+        "lensInFocal=-10 lensInFocal=11 "
         "lensInHAperture=-10 lensInHAperture=11 "
         "motionBlur=4 motionBlur=44 motionBlur=5"),
     "net.sf.openfx.ColorCorrectPlugin": (
@@ -583,19 +600,43 @@ KNOWN_RENDERS = {
         + _DECISION + ")",
         "mixLuminance=1 mixLuminance=11 mixLuminance=2"),
     "net.sf.openfx.GodRays": (
-        _BUMP,
-        "fromColor=11 scale=-0.9 scale=-1 scale=-98.9 scale=0 scale=0.1 "
+        "a Rotate of 180 or more turns the intermediate images so far that "
+        "some of them leave the frame's corners: every pixel that differs "
+        "(138 at 180, 207 at 3780) has a pass whose sample lies within 2 "
+        "pixels of the source's edge or beyond it, and the others match to "
+        "6e-4; there both hosts turn the rays alike (neither wraps the "
+        "angle, 180 and 181 agree, 180 and -180 mirror), but the reference "
+        "treats the edges of its passes differently along x and y (up to "
+        "0.94 at 180, 0.38 at 3780): the documented edge difference of the "
+        "full-frame cases of cases/GodRays.py (the maintainer's decision of "
+        "2026-12-10, not copied); the colours above "
+        "1 (From Color 2 and 11, To Color 2 and 11) differ by their float "
+        "rounding (up to 0.004); the Scales of 0.1 or less differ",
+        "fromColor=11 fromColor=2 rotate=-180 rotate=-181 rotate=-3780 "
+        "rotate=180 rotate=181 rotate=3780 scale=-0.9 scale=0 scale=0.1 "
         "toColor=11 toColor=2"),
     "net.sf.openfx.IDistort": (
-        _BUMP,
-        "uvOffset=-10 uvOffset=11 uvScale=-1000 uvScale=1100"),
+        "a UV Scale of 100 or more widens the filter footprint past the "
+        "reference's kernel cap: at 1100 and -1000 the reference's values "
+        "step every second row (rows 1-2, 3-4, ... differ by at most 0.011 "
+        "in red, the next pairs by 0.115), up to 0.066 from ours, and at 100 "
+        "and 101 its kernel scale and argument, rounded to steps of 1/64, "
+        "differ from ours by up to 0.011: the documented \"Very wide "
+        "footprints\" and \"Filter precision\" differences of "
+        "Distortion/Distortion.md (ours evaluates the kernel at the exact "
+        "width)",
+        "uvScale=-1000 uvScale=100 uvScale=101 uvScale=1100"),
     "net.sf.openfx.LensDistortion": (
-        _BUMP + " (k1 and k2 differ at the slider's ends; ours depends on "
-        "the Anamorphic Squeeze of a lens that is not anamorphic, Nuke does "
-        "not)",
-        "anamorphicSqueeze=-0.9 anamorphicSqueeze=-1 anamorphicSqueeze=-98.9 "
-        "anamorphicSqueeze=0 anamorphicSqueeze=0.1 anamorphicSqueeze=10 "
-        "anamorphicSqueeze=109 anamorphicSqueeze=11 "
+        "from the slider's ends (-0.5 and 0.5) on, k1 and k2 put the probe "
+        "case's corners beyond a fold of the model, where Undistort has no "
+        "inverse or its Newton solver converges slowly: ours (version 5) is "
+        "transparent black where the solver does not converge (104 pixels at "
+        "k1 0.5, 176 at k2 0.5, against the reference's 4 and 24), where the "
+        "reference keeps its last estimate (up to 2.87 there), and the "
+        "converged estimates differ near the fold (0.073 at k1 -0.5, 1.48 at "
+        "k2 -0.5, with no black pixel); from 10.5 on, the reference is black "
+        "on 64 pixels: the documented \"Beyond a fold\" difference of "
+        "Distortion/Distortion.md",
         "k1=-0.5 k1=-1.5 k1=-10.5 k1=0.5 k1=1.5 k1=10.5 k2=-0.5 k2=-1.5 "
         "k2=-10.5 k2=0.5 k2=1.5 k2=10.5"),
     "net.sf.openfx.Radial": (
@@ -603,8 +644,42 @@ KNOWN_RENDERS = {
         "at a softness of 0 or below, Nuke's edge is not ours",
         "softness=-1 softness=-10 softness=0"),
     "net.sf.openfx.TransformPlugin": (
-        _RENDER_ROTATED_MINIFY,
-        "scale=0.1"),
+        _RENDER_ROTATED_MINIFY + "; " + _SHUTTER_PASS_THROUGH,
+        "scale=0.1 shutterCustomOffset=-2 shutterCustomOffset=-21 "
+        "shutterCustomOffset=1 shutterCustomOffset=2 shutterCustomOffset=21"),
+    cases.ofx_id("CornerPinPlugin"): (
+        _SHUTTER_PASS_THROUGH,
+        "shutterCustomOffset=-2 shutterCustomOffset=-21 "
+        "shutterCustomOffset=1 shutterCustomOffset=2 shutterCustomOffset=21"),
+    cases.ofx_id("CornerPinMaskedPlugin"): (
+        _RENDER_STILL_BLUR % "0.51",
+        "motionBlur=4 motionBlur=44 motionBlur=5"),
+    "net.sf.openfx.DirBlur2": (
+        "a Pixel Aspect of 0 is used as 1e-6, a documented difference "
+        "(#318, the cases \"DirBlurWrapper ... PixelAspect 0\")",
+        "pixelAspect=0"),
+    "net.sf.openfx.ExposurePlugin": (
+        "a Black Point of 2 or 21: the reference renders its default, ours "
+        "the slider's end (the same pixels here; Black Point loses its cap "
+        "in #681, then re-check); a Red, Green or Blue of 42.966 (2^42.966 "
+        "stops): the reference gives NaN, a defect, ours infinity",
+        "blackPoint=2 blackPoint=21 blue=42.966 green=42.966 red=42.966"),
+    "net.sf.openfx.Log2Lin": (
+        "a Gamma of 0 (the slider's end): the reference gives NaN (664 of "
+        "1216 values), a defect not copied; ours uses a gamma from 0 to "
+        "0.001 as 0.001",
+        "gamma=0"),
+    "net.sf.openfx.VectorBlur": (
+        "a Motion Amount of 100 (the slider's end) or more makes every "
+        "segment of the probe case's vectors, (3, -2), cross every edge: "
+        "ours cuts a segment at the edges and its weights sum to 1 over "
+        "what is left, so 100, 101, 1100 and -1000 render alike, while the "
+        "reference weighs the segments that cross the left and bottom edges "
+        "asymmetrically (up to 0.36 here): the documented difference of the "
+        "case \"VectorBlur2 uniform, vb_edges\" (the maintainer's decision "
+        "of 2026-12-10, not copied)",
+        "motionAmount=-1000 motionAmount=100 motionAmount=101 "
+        "motionAmount=1100"),
     "net.sf.openfx.TransformMaskedPlugin": (
         _RENDER_ROTATED_MINIFY + "; " + _RENDER_STILL_BLUR % "0.019",
         "motionBlur=4 motionBlur=44 motionBlur=5 scale=0.1"),
