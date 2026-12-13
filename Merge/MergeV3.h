@@ -81,19 +81,8 @@ formula(MergingFunctionEnum f)
 
 // The formulas below compute on T: double, or MergeLimit (ofxsMerging.h), the limit of the formula where every
 // infinite input is the same huge value, which mergePixel() takes only where the double formula made a NaN from
-// inputs that are not NaN. The comparisons are on the values (num(): for a MergeLimit, +-inf or its finite
-// limit); with T = double, every helper is the expression it replaces.
-inline double
-num(double v)
-{
-    return v;
-}
-
-inline double
-num(const MergeLimit& v)
-{
-    return v.value();
-}
+// inputs that are not NaN. The comparisons are on the values (mergeLimitValue(): for a MergeLimit, +-inf or its
+// finite limit); with T = double, every helper is the expression it replaces.
 
 // M, the huge value that every infinite input is in a MergeLimit (coefficient 1)
 inline MergeLimit
@@ -161,7 +150,7 @@ T
 minOf(const T& x,
       const T& y)
 {
-    return ( num(y) < num(x) ) ? y : x;
+    return ( mergeLimitValue(y) < mergeLimitValue(x) ) ? y : x;
 }
 
 template <typename T>
@@ -169,21 +158,21 @@ T
 maxOf(const T& x,
       const T& y)
 {
-    return ( num(x) < num(y) ) ? y : x;
+    return ( mergeLimitValue(x) < mergeLimitValue(y) ) ? y : x;
 }
 
 template <typename T>
 T
 positive(const T& v)
 {
-    return ( num(v) > 0. ) ? v : T(0.); // NaN gives 0
+    return ( mergeLimitValue(v) > 0. ) ? v : T(0.); // NaN gives 0
 }
 
 template <typename T>
 T
 clamp01(const T& v)
 {
-    return ( num(v) > 1. ) ? T(1.) : positive(v);
+    return ( mergeLimitValue(v) > 1. ) ? T(1.) : positive(v);
 }
 
 // "A+B-AB if 0<A<1 and 0<B<1, otherwise max(A,B)"
@@ -192,7 +181,7 @@ T
 screen(const T& A,
        const T& B)
 {
-    return ( (0. < num(A) ) && (num(A) < 1.) && (0. < num(B) ) && (num(B) < 1.) ) ? (A + B - A * B) : maxOf(A, B);
+    return ( (0. < mergeLimitValue(A) ) && (mergeLimitValue(A) < 1.) && (0. < mergeLimitValue(B) ) && (mergeLimitValue(B) < 1.) ) ? (A + B - A * B) : maxOf(A, B);
 }
 
 // The operator f on one channel (Alpha masking off): A and B are the channel values, a and b the alphas
@@ -208,7 +197,7 @@ channel(const T& Ain,
     T B = Bin;
     switch (f) {
     case eMergeColorBurn: {
-        if (num(A) <= 0.) {
+        if (mergeLimitValue(A) <= 0.) {
             return T(0.);
         }
         const T Bp = positive(B);
@@ -216,7 +205,7 @@ channel(const T& Ain,
         return 1. - (1. - Bp) / divisor( maxOf(A, 1. - Bp) ); // the denominator is >= A > 0
     }
     case eMergeColorDodge: {
-        if (num(A) >= 1.) {
+        if (mergeLimitValue(A) >= 1.) {
             return T(1.);
         }
         const T Bp = positive(B);
@@ -225,19 +214,19 @@ channel(const T& Ain,
     }
     case eMergeDivide:
 
-        return ( num(B) > 0. ) ? (A / divisor(B) ) : A;
+        return ( mergeLimitValue(B) > 0. ) ? (A / divisor(B) ) : A;
     case eMergeExclusion:
 
-        return ( (num(A) >= 0.) && (num(B) >= 0.) ) ? (A + B - 2. * A * B) : (A + B);
+        return ( (mergeLimitValue(A) >= 0.) && (mergeLimitValue(B) >= 0.) ) ? (A + B - 2. * A * B) : (A + B);
     case eMergeGeometric:
 
-        return ( (num(A) > 0.) && (num(B) > 0.) ) ? ( 2. * A * B / divisor(A + B) ) : T(0.);
+        return ( (mergeLimitValue(A) > 0.) && (mergeLimitValue(B) > 0.) ) ? ( 2. * A * B / divisor(A + B) ) : T(0.);
     case eMergeHardLight:
 
-        return (num(2. * A) < 1.) ? (2. * positive(A) * positive(B) ) : ( 1. - 2. * ( 1. - minOf( A, T(1.) ) ) * ( 1. - clamp01(B) ) );
+        return (mergeLimitValue(2. * A) < 1.) ? (2. * positive(A) * positive(B) ) : ( 1. - 2. * ( 1. - minOf( A, T(1.) ) ) * ( 1. - clamp01(B) ) );
     case eMergeOverlay:
 
-        return (num(2. * B) < 1.) ? (2. * positive(A) * positive(B) ) : ( 1. - 2. * ( 1. - minOf( B, T(1.) ) ) * ( 1. - clamp01(A) ) );
+        return (mergeLimitValue(2. * B) < 1.) ? (2. * positive(A) * positive(B) ) : ( 1. - 2. * ( 1. - minOf( B, T(1.) ) ) * ( 1. - clamp01(A) ) );
     case eMergeScreen:
 
         return screen(A, B);
@@ -246,13 +235,13 @@ channel(const T& Ain,
         B = positive(B);
         const T AB = A * B;
 
-        return (num(AB) < 1.) ? (2. * AB + B * B * (1. - AB) ) : (2. * AB);
+        return (mergeLimitValue(AB) < 1.) ? (2. * AB + B * B * (1. - AB) ) : (2. * AB);
     }
     default: {
         // the other separable operators are those of SupportExt, on one channel, which keep an infinite input
         // and guard their own NaNs
-        const float Af = roundFromDouble<float>( num(A) );
-        const float Bf = roundFromDouble<float>( num(B) );
+        const float Af = roundFromDouble<float>( mergeLimitValue(A) );
+        const float Bf = roundFromDouble<float>( mergeLimitValue(B) );
         float r = 0.f;
         MergeImages2D::mergePixel<f, float, 1, 1>(false, &Af, static_cast<float>(a), &Bf, static_cast<float>(b), &r);
 
@@ -291,7 +280,7 @@ maskedTerm(const T& A,
         return (Ab + Ba) / 2.;
     case eMergeColorBurn:
 
-        return ( (num(A) <= 0.) || (num(Ab + Ba) <= a * b) ) ? T(0.) : ( a * (Ab + Ba - a * b) / divisor(A) );
+        return ( (mergeLimitValue(A) <= 0.) || (mergeLimitValue(Ab + Ba) <= a * b) ) ? T(0.) : ( a * (Ab + Ba - a * b) / divisor(A) );
     case eMergeColorDodge:
 
         return ( (a > 0.) && (b > 0.) ) ? ( a * b * channel<f>(A / a, B / b, 1., 1.) ) : T(0.);
@@ -300,10 +289,10 @@ maskedTerm(const T& A,
         return absOf(Ab - Ba);
     case eMergeDivide:
 
-        return ( num(B) > 0. ) ? (A / divisor(B) ) : Ab;
+        return ( mergeLimitValue(B) > 0. ) ? (A / divisor(B) ) : Ab;
     case eMergeExclusion:
 
-        return ( (num(A) >= 0.) && (num(B) >= 0.) ) ? (Ab + Ba - 2. * A * B) : (Ab + Ba);
+        return ( (mergeLimitValue(A) >= 0.) && (mergeLimitValue(B) >= 0.) ) ? (Ab + Ba - 2. * A * B) : (Ab + Ba);
     case eMergeFrom:
 
         return a * b * (B - A);
@@ -312,7 +301,7 @@ maskedTerm(const T& A,
         return channel<f>(A, B, a, b);
     case eMergeHardLight:
 
-        return (num(2. * A) < a) ? (2. * A * B) : ( a * b - 2. * ( b - minOf( B, T(b) ) ) * ( a - minOf( A, T(a) ) ) );
+        return (mergeLimitValue(2. * A) < a) ? (2. * A * B) : ( a * b - 2. * ( b - minOf( B, T(b) ) ) * ( a - minOf( A, T(a) ) ) );
     case eMergeHypot:
 
         return a * b * sqrtOf(A * A + B * B);
@@ -327,16 +316,16 @@ maskedTerm(const T& A,
         return a * b * (A - B);
     case eMergeMultiply:
 
-        return ( (num(A) < 0.) && (num(B) < 0.) ) ? Ab : (A * B);
+        return ( (mergeLimitValue(A) < 0.) && (mergeLimitValue(B) < 0.) ) ? Ab : (A * B);
     case eMergeOverlay:
 
-        return (num(2. * B) < b) ? (2. * A * B) : ( a * b - 2. * ( a - minOf( A, T(a) ) ) * ( b - minOf( B, T(b) ) ) );
+        return (mergeLimitValue(2. * B) < b) ? (2. * A * B) : ( a * b - 2. * ( a - minOf( A, T(a) ) ) * ( b - minOf( B, T(b) ) ) );
     case eMergePlus:
 
         return Ab + Ba;
     case eMergeSoftLight:
 
-        return ( (a > 0.) && (b > 0.) && (num(A * B) < a) ) ? ( 2. * A * B + (a / b) * B * B * (1. - A * B / a) ) : (2. * A * B);
+        return ( (a > 0.) && (b > 0.) && (mergeLimitValue(A * B) < a) ) ? ( 2. * A * B + (a / b) * B * B * (1. - A * B / a) ) : (2. * A * B);
     default:
 
         // the operators that are not in the reference host's list (freeze, grain-extract, grain-merge, pinlight,

@@ -124,18 +124,8 @@ enum OutputModeEnum
 
 // The suppression computes on T: double, or MergeLimit (ofxsMerging.h), the limit of the formulas where every
 // infinite input is the same huge value M, which the processor takes only where the double computation made a
-// NaN from inputs that are not NaN (inf - inf). With T = double, each helper is the expression it replaces.
-inline double
-num(double v)
-{
-    return v;
-}
-
-inline double
-num(const MergeImages2D::MergeLimit& v)
-{
-    return v.value();
-}
+// NaN from inputs that are not NaN (inf - inf). With T = double, each helper is the expression it replaces
+// (mergeLimitValue() gives the value of either).
 
 // x > y; for a MergeLimit, the limit of x - y is positive, so that infinities of different weights compare
 inline bool
@@ -332,11 +322,11 @@ protected:
                 if ( greater(diff1, diff2) ) {
                     g = g - diff2;
                     r = r - diff2;
-                    pixelModified += std::abs( num(diff2) );
+                    pixelModified += std::abs( MergeImages2D::mergeLimitValue(diff2) );
                 } else {
                     g = g - diff1;
                     r = r - diff1;
-                    pixelModified += std::abs( num(diff1) );
+                    pixelModified += std::abs( MergeImages2D::mergeLimitValue(diff1) );
                 }
             }
         }
@@ -349,11 +339,11 @@ protected:
                 if ( greater(diff1, diff2) ) {
                     b = b - diff2;
                     r = r - diff2;
-                    pixelModified += std::abs( num(diff2) );
+                    pixelModified += std::abs( MergeImages2D::mergeLimitValue(diff2) );
                 } else {
                     b = b - diff1;
                     r = r - diff1;
-                    pixelModified += std::abs( num(diff1) );
+                    pixelModified += std::abs( MergeImages2D::mergeLimitValue(diff1) );
                 }
             }
         }
@@ -366,11 +356,11 @@ protected:
                 if ( greater(diff1, diff2) ) {
                     g = g - diff2;
                     b = b - diff2;
-                    pixelModified += std::abs( num(diff2) );
+                    pixelModified += std::abs( MergeImages2D::mergeLimitValue(diff2) );
                 } else {
                     g = g - diff1;
                     b = b - diff1;
-                    pixelModified += std::abs( num(diff1) );
+                    pixelModified += std::abs( MergeImages2D::mergeLimitValue(diff1) );
                 }
             }
         }
@@ -380,7 +370,7 @@ protected:
             if ( greater(r, g) && greater(r, b) ) {
                 const T diff1 = ( r - maxOf(g, b) ) * _redSuppress;
                 r = r - diff1;
-                pixelModified += std::abs( num(diff1) );
+                pixelModified += std::abs( MergeImages2D::mergeLimitValue(diff1) );
             }
         }
 
@@ -389,7 +379,7 @@ protected:
             if ( greater(g, b) && greater(g, r) ) {
                 const T diff1 = ( g - maxOf(b, r) ) * _greenSuppress;
                 g = g - diff1;
-                pixelModified += std::abs( num(diff1) );
+                pixelModified += std::abs( MergeImages2D::mergeLimitValue(diff1) );
             }
         }
 
@@ -398,7 +388,7 @@ protected:
             if ( greater(b, g) && greater(b, r) ) {
                 const T diff1 = ( b - maxOf(g, r) ) * _blueSuppress;
                 b = b - diff1;
-                pixelModified += std::abs( num(diff1) );
+                pixelModified += std::abs( MergeImages2D::mergeLimitValue(diff1) );
             }
         }
 
