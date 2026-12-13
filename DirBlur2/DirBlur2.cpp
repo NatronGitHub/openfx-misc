@@ -157,18 +157,17 @@ enum HoldoutEnum
 
 #define kParamQuality "quality"
 #define kParamQualityLabel "Quality"
-#define kParamQualityHint "The blur is rendered on the Source made Quality times smaller (the whole part of this " \
-    "value, at least 1: each pixel the mean of a square of Quality by Quality pixels, the pixels beyond the " \
+#define kParamQualityHint "The blur is rendered on the Source made Quality times smaller (at least 1: each pixel " \
+    "the mean of a square of Quality by Quality pixels, the pixels beyond the " \
     "Source being its edge pixels), then scaled back up (bilinearly): faster, but less sharp. Length and Center " \
     "are divided by it, so the blur keeps its size and its place. 1 is the best quality."
-#define kParamQualityBareHint "The whole part of this value (at least 1) divides Length for Linear and Zoom, and " \
+#define kParamQualityBareHint "This value (at least 1) divides Length for Linear and Zoom, and " \
     "the coordinates of Center for Zoom and Radial (the centre moves towards the origin), at full resolution: " \
     "the inner step of the Quality of DirBlur2OFX, the node to use."
 
 #define kParamPixelOffset "pixelOffset"
 #define kParamPixelOffsetLabel "Pixel Offset"
-#define kParamPixelOffsetHint "Zoom: the first samples of each pixel, as many as the whole part of this value, count " \
-    "as black. A negative value adds as many samples before the pixel, on the other side from the centre (towards " \
+#define kParamPixelOffsetHint "Zoom: the first samples of each pixel, as many as this value, count as black. A negative value adds as many samples before the pixel, on the other side from the centre (towards " \
     "it with a negative Length); the mean is still divided by the number of samples without them, so the result can " \
     "be brighter than the Source. With a holdout, they count as samples: the smear then takes as many more. The " \
     "pixel at the centre, which has no direction, is kept."
@@ -258,11 +257,11 @@ radialSamples(double theta,
     return steps;
 }
 
-// the whole part of Quality, at least 1
+// Quality, at least 1
 static double
-qualityDivisor(double quality)
+qualityDivisor(int quality)
 {
-    return (std::max)( 1., std::floor(quality) );
+    return (std::max)( 1., (double)quality );
 }
 
 // a pixel coordinate, kept in [INT_MIN / 2, INT_MAX / 2]: an infinite region (kOfxFlagInfiniteMin and Max) stays far
@@ -1058,8 +1057,8 @@ public:
         _useTarget = fetchBooleanParam(kParamUseTarget);
         _samples = fetchDoubleParam(kParamSamples);
         _pixelAspect = fetchDoubleParam(kParamPixelAspect);
-        _quality = fetchDoubleParam(kParamQuality);
-        _pixelOffset = fetchDoubleParam(kParamPixelOffset);
+        _quality = fetchIntParam(kParamQuality);
+        _pixelOffset = fetchIntParam(kParamPixelOffset);
         assert(_type && _holdout && _center && _length && _angle && _target && _useTarget && _samples &&
                _pixelAspect && _quality && _pixelOffset);
         _mix = fetchDoubleParam(kParamMix);
@@ -1161,14 +1160,14 @@ private:
     }
 
     // Zoom: the number of first samples that count as black (negative: the number of samples added before the
-    // pixel), at the render scale: the whole part of Pixel Offset (rounded towards 0)
+    // pixel), at the render scale: Pixel Offset
     int pixelOffsetSamples(double time,
                            double renderScale) const
     {
-        const double offset = std::trunc( _pixelOffset->getValueAtTime(time) );
+        const double offset = _pixelOffset->getValueAtTime(time);
         const double skip = std::floor(offset * renderScale + 0.5);
 
-        // (NaN gives 0)
+        // (a NaN render scale gives 0)
         return (int)(std::max)( (double)-kMaxSamples, (std::min)( (double)kMaxSamples, (skip == skip) ? skip : 0. ) );
     }
 
@@ -1257,7 +1256,7 @@ private:
         OfxRectI format = {0, 0, 0, 0};
     };
 
-    // the whole part of Quality, at least 1 (and at most INT_MAX / 4)
+    // Quality, at least 1 (and at most INT_MAX / 4)
     int shrinkFactor(double time) const
     {
         return (int)(std::min)( qualityDivisor( _quality->getValueAtTime(time) ), (double)(INT_MAX / 4) );
@@ -1291,8 +1290,8 @@ private:
     BooleanParam *_useTarget;
     DoubleParam *_samples;
     DoubleParam *_pixelAspect;
-    DoubleParam *_quality;
-    DoubleParam *_pixelOffset;
+    IntParam *_quality;
+    IntParam *_pixelOffset;
     DoubleParam* _mix;
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
@@ -1988,6 +1987,29 @@ defineDouble(ImageEffectDescriptor &desc,
     }
 }
 
+// an integer param with any value (the render clamps the values it cannot use), and a slider range
+static void
+defineInt(ImageEffectDescriptor &desc,
+          PageParamDescriptor *page,
+          const char* name,
+          const char* label,
+          const char* hint,
+          int defaultValue,
+          int displayMin,
+          int displayMax)
+{
+    IntParamDescriptor *param = desc.defineIntParam(name);
+
+    param->setLabel(label);
+    param->setHint(hint);
+    param->setDefault(defaultValue);
+    param->setRange(INT_MIN, INT_MAX);
+    param->setDisplayRange(displayMin, displayMax);
+    if (page) {
+        page->addChild(*param);
+    }
+}
+
 static void
 describeInContextDirBlur2(ImageEffectDescriptor &desc,
                           bool bare)
@@ -2080,9 +2102,8 @@ describeInContextDirBlur2(ImageEffectDescriptor &desc,
     }
     defineDouble(desc, page, kParamSamples, kParamSamplesLabel, kParamSamplesHint, 1., DoubleRange{1., 100.});
     defineDouble(desc, page, kParamPixelAspect, kParamPixelAspectLabel, kParamPixelAspectHint, 1., DoubleRange{0., 2.});
-    defineDouble(desc, page, kParamQuality, kParamQualityLabel, bare ? kParamQualityBareHint : kParamQualityHint, 1.,
-                 DoubleRange{1., 4.});
-    defineDouble(desc, page, kParamPixelOffset, kParamPixelOffsetLabel, kParamPixelOffsetHint, 0., DoubleRange{0., 640.});
+    defineInt(desc, page, kParamQuality, kParamQualityLabel, bare ? kParamQualityBareHint : kParamQualityHint, 1, 1, 4);
+    defineInt(desc, page, kParamPixelOffset, kParamPixelOffsetLabel, kParamPixelOffsetHint, 0, 0, 640);
 
     ofxsMaskMixDescribeParams(desc, page);
 } // describeInContextDirBlur2

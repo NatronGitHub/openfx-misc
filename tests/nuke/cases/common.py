@@ -1186,6 +1186,10 @@ def _db_params(knobs, shift=.5):
                 cx(value[0] + shift), value[1] + shift]
         elif knob == "BlurLayer":
             params.update(_DB_LAYERS[value])
+        elif knob in ("Quality", "pixeloffset"):
+            # Integer params on both sides: the reference's knob takes a
+            # fractional value as its whole part (rounded towards 0)
+            params[_DB_KNOBS[knob]] = int(value)
         else:
             params[_DB_KNOBS[knob]] = _DB_VALUES.get(value, value)
     return params
@@ -1292,6 +1296,14 @@ def db_rod(name, knobs, **kwargs):
 DB_LIN = {"BlurType": "linear"}
 
 DB_RAD = {"BlurType": "radial"}
+
+# DirBlur2's default Center and Target, (320, 240) and (480, 240), are
+# canonical: pixels (300, 240) and (450, 240) at the PAR of the tests, where
+# the reference's defaults are pixels (320, 240) and (480, 240). The reference
+# is set to ours, which stay at their defaults, minus half a pixel (see
+# _db_params()); also DirBlur2Bare's.
+DB_DEFPOS = {"nuke_post": "n['BlurCenter'].setValue([299.5, 239.5])\n"
+                           "n['target'].setValue([449.5, 239.5])"}
 
 DB_C = {"BlurCenter": [10, 20]}
 

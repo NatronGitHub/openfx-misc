@@ -461,6 +461,11 @@ PROBE_TOLERANCES = {
         2e-4, "the values reach 90 at a Saturation of 44 (float rounding, "
               "relatively 3e-6), and a Hue Rotation of 21 half turns "
               "rounds to 4e-5"),
+    "net.sf.openfx.DirBlur2Bare": (
+        2e-3, "as DirBlur2"),
+    "net.sf.openfx.DirBlur2": (
+        2e-3, "at 101 and 1090 samples, a few samples on a pixel edge round "
+              "to the other pixel (up to 0.0018 on 2 values)"),
     cases.ofx_id("CopyRectanglePlugin"): (
         1e-4, "a softness of 100 or more (six times the rectangle) "
               "differs by up to 8e-5, the float precision of the ramp: "
@@ -669,6 +674,9 @@ KNOWN_RENDERS = {
         "1216 values), a defect not copied; ours uses a gamma from 0 to "
         "0.001 as 0.001",
         "gamma=0"),
+    "net.sf.openfx.DirBlur2Bare": (
+        "a Pixel Aspect of 0 is used as 1e-6, as in DirBlur2 (#318)",
+        "pixelAspect=0"),
     "net.sf.openfx.VectorBlur": (
         "a Motion Amount of 100 (the slider's end) or more makes every "
         "segment of the probe case's vectors, (3, -2), cross every edge: "
