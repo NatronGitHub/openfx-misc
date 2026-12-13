@@ -116,6 +116,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "overlay of another node is shown). In earlier Natron versions and in other " \
     "hosts, only click, shift-click and Escape select points.\n" \
     "\n" \
+    "In version 2, Clamp sets the negative output values to 0 and keeps the values above 0 (see its hint for " \
+    "Downscale Filtering Rows), and Deringing limits the ringing of the sharp filters to the range of the nearby " \
+    "source values; in version 1, Clamp limits the output to the range of the nearby source values.\n" \
+    "\n" \
     "This plugin concatenates transforms. On a host that concatenates transforms without their edge handling, Extend Edges is lost where this plugin is concatenated."
 
 #define kPluginIdentifier "net.sf.openfx.CornerPinPlugin"
@@ -146,7 +150,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // #271, in the current minor versions: a Fringe checkbox on the mask of CornerPinMasked (off by default) applies the
 //      effect only at the edge of the mask
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinor 2 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMajorClamp 2 // the first major of CornerPin and CornerPinMasked with the new Clamp and Deringing
+// 2.2: Clamp sets the negative output values to 0 and keeps the values above 0, the overshoot of the sharp filters
+//      above 1 included, and the Deringing checkbox (after Clamp, off by default) limits that ringing to the range of
+//      the nearby source values, one filtering pass at a time, as in Transform 2 (#571, SupportExt#371, Natron#2865).
+//      At the identity, the source passes through, whatever the filter (Clamp still sets its negative values to 0).
+//      Version 1 keeps the Clamp of Natron 2.5.0, to the range of the nearby source values, and has no Deringing.
 // 2.1: overlay point selection, host selection rectangle param (Natron);
 //      a transform matrix whose inverse overflows (huge entries, e.g. a concatenated source transform) is reported as not invertible (SupportExt #229)
 // 1.1 and 2.1: new "Set to input format" button (appended), which copies the
@@ -1803,6 +1813,24 @@ CornerPinPluginDescribeInContextAppended(ImageEffectDescriptor &desc,
     }
 }
 
+// The filtering options of CornerPin and CornerPinMasked: in version 2, Downscale Filtering Exact by default, Extend
+// Edges (issues #270, #534), and Clamp and Deringing as in Transform 2 (#571); version 1 keeps the defaults and the
+// Clamp of Natron 2.5.0
+static
+Transform3x3DescribeOptions
+CornerPinPluginDescribeOptions(unsigned int majorVersion,
+                               bool maskFringe)
+{
+    Transform3x3DescribeOptions options;
+    options.filtering = eTransform3x3FilteringSincPrefilter;
+    options.downscaleDefault = (majorVersion >= 2) ? eFilterDownscaleExact : eFilterDownscaleSupersampling;
+    options.maskFringe = maskFringe;
+    options.extendEdges = majorVersion >= 2;
+    options.filterClamp = ofxsFilterClampFromMajor(majorVersion, kPluginVersionMajorClamp);
+
+    return options;
+}
+
 mDeclarePluginFactoryVersioned(CornerPinPluginFactory, {ofxsThreadSuiteCheck();}, {});
 template<unsigned int majorVersion>
 void
@@ -1831,7 +1859,7 @@ CornerPinPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &d
 
     CornerPinPluginDescribeInContext(desc, context, page);
 
-    Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, (majorVersion >= 2) ? eFilterDownscaleExact : eFilterDownscaleSupersampling, /*maskFringe=*/ false, /*extendEdges=*/ majorVersion >= 2); // Exact and Extend Edges in version 2 (issues #270, #534)
+    Transform3x3DescribeInContextEnd(desc, context, page, false, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, CornerPinPluginDescribeOptions(majorVersion, /*maskFringe=*/ false));
 
     // srcClipChanged
     ofxsPremultDescribeParamChanged(desc, kParamSrcClipChanged, page);
@@ -1875,7 +1903,7 @@ CornerPinMaskedPluginFactory<majorVersion>::describeInContext(ImageEffectDescrip
 
     CornerPinPluginDescribeInContext(desc, context, page);
 
-    Transform3x3DescribeInContextEnd(desc, context, page, true, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, eTransform3x3FilteringSincPrefilter, (majorVersion >= 2) ? eFilterDownscaleExact : eFilterDownscaleSupersampling, /*maskFringe=*/ true, /*extendEdges=*/ majorVersion >= 2); // Exact and Extend Edges in version 2 (issues #270, #534)
+    Transform3x3DescribeInContextEnd(desc, context, page, true, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur, CornerPinPluginDescribeOptions(majorVersion, /*maskFringe=*/ true));
 
     // srcClipChanged
     ofxsPremultDescribeParamChanged(desc, kParamSrcClipChanged, page);

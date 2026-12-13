@@ -41,6 +41,18 @@ tests+=(
     "CornerPin prefilter Lanczos6 black outside tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=250,200 to2=470,190 to3=460,380 to4=260,370 filter=Lanczos6 downscaleFiltering=Exact black_outside=1 --frames 0 --window 0,0,300,250"
     "CornerPin prefilter Lanczos6 edge tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=250,200 to2=470,190 to3=460,380 to4=260,370 filter=Lanczos6 downscaleFiltering=Exact black_outside=0 --frames 0 --window 230,180,330,260"
     "CornerPin extend edges default off|net.sf.openfx.CornerPinPlugin|filter|float|value:extendEdges=0+bounds=187,150,525,430||-i Source=solid:0.25,0.5,0.75,1 to1=200,150 to2=560,150 to3=560,430 to4=200,430 black_outside=0 --frames 0"
+    # Clamp and Deringing, as in Transform 2 (#571, Natron#2865): the impulse of kimpulse.pfm moved up by 0.25 pixel
+    # (the four pins translated), Sinc4 overshoots to 1.00962 at row 32 and undershoots to -0.14423 at row 34,
+    # -0.20192 at row 31 (see "Transform Sinc4 impulse" in rendertest.d/Transform.sh); in version 2, Clamp sets the negative
+    # values to 0 and keeps the overshoot above 1, Deringing clamps each 1D pass to the range of the values it read;
+    # in version 1, Clamp limits each 1D pass to its two nearest pixels
+    "CornerPin 1 Sinc4 clamp impulse|net.sf.openfx.CornerPinPlugin|filter|float|tol=1e-4+mean=1,1,1,1||-m 1 -i Source=file:kimpulse.pfm from1=0,0 from2=768,0 from3=768,576 from4=0,576 to1=0,0.25 to2=768,0.25 to3=768,576.25 to4=0,576.25 filter=Sinc4 clamp=1 --frames 0 --window 32,32,33,33"
+    "CornerPin 1 Sinc4 clamp impulse row 31|net.sf.openfx.CornerPinPlugin|filter|float|tol=1e-4+mean=0,0,0,1||-m 1 -i Source=file:kimpulse.pfm from1=0,0 from2=768,0 from3=768,576 from4=0,576 to1=0,0.25 to2=768,0.25 to3=768,576.25 to4=0,576.25 filter=Sinc4 clamp=1 --frames 0 --window 32,31,33,32"
+    "CornerPin Sinc4 clamp impulse|net.sf.openfx.CornerPinPlugin|filter|float|tol=1e-4+mean=1.00962,1.00962,1.00962,1||-i Source=file:kimpulse.pfm from1=0,0 from2=768,0 from3=768,576 from4=0,576 to1=0,0.25 to2=768,0.25 to3=768,576.25 to4=0,576.25 filter=Sinc4 clamp=1 --frames 0 --window 32,32,33,33"
+    "CornerPin Sinc4 clamp impulse row 31|net.sf.openfx.CornerPinPlugin|filter|float|tol=1e-4+mean=0,0,0,1||-i Source=file:kimpulse.pfm from1=0,0 from2=768,0 from3=768,576 from4=0,576 to1=0,0.25 to2=768,0.25 to3=768,576.25 to4=0,576.25 filter=Sinc4 clamp=1 --frames 0 --window 32,31,33,32"
+    "CornerPin Sinc4 deringing impulse|net.sf.openfx.CornerPinPlugin|filter|float|tol=1e-4+mean=1,1,1,1||-i Source=file:kimpulse.pfm from1=0,0 from2=768,0 from3=768,576 from4=0,576 to1=0,0.25 to2=768,0.25 to3=768,576.25 to4=0,576.25 filter=Sinc4 deringing=1 --frames 0 --window 32,32,33,33"
+    "CornerPin Sinc4 deringing impulse row 31|net.sf.openfx.CornerPinPlugin|filter|float|tol=1e-4+mean=0,0,0,1||-i Source=file:kimpulse.pfm from1=0,0 from2=768,0 from3=768,576 from4=0,576 to1=0,0.25 to2=768,0.25 to3=768,576.25 to4=0,576.25 filter=Sinc4 deringing=1 --frames 0 --window 32,31,33,32"
+    "CornerPin default clamp deringing|net.sf.openfx.CornerPinPlugin|filter|float|value:clamp=0+value:deringing=0||-i Source=checker:1 --frames 0 --window 300,250,340,290"
     "CornerPin extend edges|net.sf.openfx.CornerPinPlugin|filter|float|bounds=0,0,720,576+tol=1e-6+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 to1=200,150 to2=560,150 to3=560,430 to4=200,430 black_outside=0 extendEdges=1 --frames 0"
 )
 # The tile renders of CornerPin (see _tile_renders in rendertest.sh).
