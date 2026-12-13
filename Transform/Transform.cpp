@@ -101,7 +101,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // #271, in the current minor versions: R, G, B and A checkboxes on TransformMasked (all checked by
 //      default) choose the channels to transform; the others are the source's, untransformed
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1 of Transform and TransformMasked
 #define kPluginVersionMajorClamp 2 // the first major of Transform and TransformMasked with the new Clamp and mask weight
 #define kPluginDirBlurVersionMajor 1 // DirBlur
@@ -119,11 +119,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      Extend Edges renders as Black Outside off does, over the wider region: the filters clamp their taps to
 //      the source's edge, so beyond each edge its edge pixels repeat and beyond each corner a wedge takes the
 //      corner pixel's colour (SupportExt#380).
-// 2.0 (TransformMasked): where a mask is applied, the transformed image is weighted by the mask times Mix, clamped
+// 2.1 (TransformMasked): where a mask is applied, the transformed image is weighted by the mask times Mix, clamped
 //      to [0, 1], at every Mix (#573, SupportExt#369): a mask above 1 or below 0 no longer extrapolates the
 //      transform, and a Mix above 1 multiplies the mask. Without a mask, Mix is clamped to [0, 1], as in version 1.
 //      Version 1 keeps the weights of Natron 2.5.0: the mask, unclamped, times Mix clamped to [0, 1].
-// 2.0 (Transform, TransformMasked): Clamp sets the negative output values to 0 and keeps the values above 0, the
+// 2.1 (Transform, TransformMasked): Clamp sets the negative output values to 0 and keeps the values above 0, the
 //      overshoot of the sharp filters above 1 included, and the Deringing checkbox (after Clamp, off by default)
 //      limits that ringing to the range of the nearby source values, one filtering pass at a time (#571,
 //      SupportExt#371). At the identity, the source passes through, whatever the filter (Clamp still sets its negative
@@ -143,7 +143,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      Filtering Supersampling, Exact and Feline fade its edges (the output pixels just outside the source keep
 //      their footprint; the outer half of each edge was lost) and the region of definition grows by the filter's
 //      reach (SupportExt#387).
-// 1.1 and 2.0 (Transform, TransformMasked, DirBlur): with the Box filter, when the host concatenates an upstream
+// 1.1 and 2.1 (Transform, TransformMasked, DirBlur): with the Box filter, when the host concatenates an upstream
 //      perspective, each output pixel integrates the source over the box of its four corners projected into the
 //      source, not over its footprint linearized at its centre, so a tiled render equals the whole render
 //      (SupportExt#397). Renders that are not concatenated with a perspective are unchanged.
