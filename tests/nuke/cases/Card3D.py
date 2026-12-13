@@ -60,6 +60,26 @@ CASES += [
          **MINIFY),
 ]
 
+# Clamp in version 2, as in Transform 2 and CornerPin 2: it sets the
+# negative values to 0 and keeps the overshoot above 1 of a sharp filter
+# (version 1 limited the output to the range of the nearby source values,
+# which removes that overshoot: 1.5 where the reference gives 2.02). The card
+# is 1 unit wide, the 32 pixels of the format, so this is the translation of
+# the Transform Clamp cases, 0.3125,0.59375 pixels: Rifman rings on both
+# sides of the checker's edges, whose red and green also go below 0. With the
+# default Downscale Filtering, Exact, it differs as the Transform Clamp cases
+# with Exact do (only the negative output values are set to 0,
+# https://github.com/NatronGitHub/openfx-supportext/issues/402), so it uses
+# Rows.
+CASES.append(case(
+    "Card3D filter Rifman, translate 0.3125,0.59375 pixels, clamp",
+    ("Card3D", {"translate": [.3125 / 32, .59375 / 32, -1],
+                "filter": "Rifman", "clamp": True}),
+    (ofx_id("Card3D"), dict(ROWS, format="Size", size=[cx(32), 32],
+                            cardTranslate=[.3125 / 32, .59375 / 32, -1],
+                            filter="Rifman", clamp=1)),
+    input="checker", region=INNER, channels="rgba", tolerance=1e-3))
+
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
 KNOWN = {
     DOCUMENTED: [

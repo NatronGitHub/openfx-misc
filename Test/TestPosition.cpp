@@ -202,7 +202,7 @@ TestPositionPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     }
 
     //Transform3x3DescribeInContextEnd(desc, context, page, /*masked=*/true);
-    ofxsMaskMixDescribeParams(desc, page, /*maskFringe=*/ true);
+    ofxsMaskMixDescribeParams(desc, page); // TestPosition reads neither its mask nor Mix: no Fringe checkbox
 }
 
 ImageEffect*

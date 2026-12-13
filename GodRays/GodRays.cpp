@@ -47,7 +47,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Average an image over a range of transforms.\n" \
     "This can be used to create crepuscular rays (also called God rays) by setting the scale and center parameters: scale governs the length of rays, and center should be set to the Sun or light position (which may be outside of the image).\n" \
     "Setting toColor to black and gamma to 1 causes an exponential decay which is very similar to the real crepuscular rays.\n" \
-    "This can also be used to create directional blur using a fixed number of samples (as opposed to DirBlur, which uses an adaptive sampling method).\n" \
+    "This can also be used to create directional blur using a fixed number of samples, unlike DirBlur (Transform), which uses an adaptive sampling method.\n" \
     "Translate, rotate, scale and skew are combined into one transform, as in Transform. The intermediate images go from no transform to the full one along a fractional power of it: the rotation and the skew grow linearly, the scale geometrically, and the translation follows them, so a translation with a rotation makes the rays spiral, and a translation with a scale moves the rays' origin. Without rotation, scale and skew, the translation grows linearly.\n" \
     "This plugin concatenates transforms upstream."
 
@@ -102,7 +102,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      Gamma and Steps are unbounded: a Steps of 0 or less is an identity, and a Steps above 20 renders as 20 (from
 //      21 to 30, it allocated up to 77 GB of transforms, or failed)
 // 2.0: Black Outside is on by default (the area outside the source is black, it repeated the edge pixels); the
-//      colors decrease geometrically from From Color to To Color, each at least 0.001^(1/Gamma), or 0 for a
+//      colors go geometrically from From Color towards To Color, each at least 0.001^(1/Gamma), or 0 for a
 //      Gamma of 0 or less (godRaysColor; version 1 takes a power mean of From and To Color in the gamma space);
 //      the rays are rendered in Steps passes (renderRecursive), which matches the tests/nuke reference renders
 //      away from the edges that the rays leave (with Black Outside, each pass is black beyond the box of its
@@ -143,7 +143,7 @@ constexpr unsigned int kPluginVersionBlackOutside = 2;
 #define kParamGamma "gamma"
 #define kParamGammaLabel "Gamma"
 #define kParamGammaHintV1 "Gamma space in which the colors are interpolated. Higher values yield brighter intermediate images."
-#define kParamGammaHint "The colors decrease geometrically from From Color to To Color, each at least 0.001^(1/Gamma): higher values keep the far end of the rays brighter where To Color is darker. With 0 or less, the floor is 0."
+#define kParamGammaHint "The colors go geometrically from From Color towards To Color, each at least 0.001^(1/Gamma): higher values keep the far end of the rays brighter where To Color is darker. With 0 or less, the floor is 0."
 
 
 #define kParamSteps "steps"
@@ -173,7 +173,7 @@ constexpr int kGodRaysMaxStepsV1 = 20;
 
 // The color of the intermediate image at the amount t of the transform, from 0 (the identity, From Color) to
 // t < 1, for one component (this matches the tests/nuke reference renders of a one-pixel dot along a ray): the
-// colors decrease geometrically from From Color to To Color, which the last transform doesn't reach, in the
+// colors go geometrically from From Color towards To Color, which the last transform doesn't reach, in the
 // space of each component raised to the power Gamma, where each color is at least 0.001. So Gamma only sets the
 // floor of the colors, 0.001^(1/Gamma) (1e-3 for Gamma 1, 0.0316 for Gamma 2), and 0 for a Gamma of 0 or less (the
 // limit as Gamma tends to 0).
@@ -204,7 +204,7 @@ godRaysColor(double fromColor,
 }
 
 // The color of the transform i of the n transforms of GodRays 1, for one component (GodRays 2 uses godRaysColor): the
-// colors decrease geometrically from From Color to To Color (each at least 0.001), the transform 0 having To Color's
+// colors go geometrically from From Color towards To Color (each at least 0.001), the transform 0 having To Color's
 // end, reinterpreted in the space of the colors raised to the power Gamma (a power mean), as in 2.5.0: exponential
 // for Gamma 1, less than exponential for Gamma > 1. The power mean is computed in double precision: for
 // |Gamma| >= kGammaMin, its rounding error is at most DBL_EPSILON / kGammaMin, about 2e-8 in relative value.
@@ -254,10 +254,6 @@ class GodRaysProcessorBase
     : public Transform3x3ProcessorBase
 {
 protected:
-    double _fromColor[4];
-    double _toColor[4];
-    double _gamma[4];
-    int _steps;
     bool _max;
 
 public:
@@ -266,14 +262,12 @@ public:
                          FilterEnum filter,
                          bool clamp)
         : Transform3x3ProcessorBase(instance, filter, clamp)
-        , _steps(5)
         , _max(false)
     {
-        for (int c = 0; c < 4; ++c) {
-            _fromColor[c] = _toColor[c] = _gamma[c] = 1.;
-        }
     }
 
+    // the colors are those of each transform, which the processor computes from From Color, To Color, Gamma and
+    // the number of transforms (GodRaysProcessor::setValues())
     virtual void setValues(const Matrix3x3* invtransform, //!< non-generic - must be in PIXEL coords
                            size_t invtransformsize,
                            // all generic parameters below
@@ -283,17 +277,17 @@ public:
                            double fromColor[4],
                            double toColor[4],
                            double gamma[4],
-                           int steps,
-                           bool max)
+                           bool max) = 0;
+
+protected:
+    void setBaseValues(const Matrix3x3* invtransform, //!< non-generic - must be in PIXEL coords
+                       size_t invtransformsize,
+                       bool blackOutside,
+                       double motionblur,
+                       double mix,
+                       bool max)
     {
         Transform3x3ProcessorBase::setValues(invtransform, 0, invtransformsize, blackOutside, motionblur, mix);
-
-        for (int c = 0; c < 4; ++c) {
-            _fromColor[c] = fromColor[c];
-            _toColor[c] = toColor[c];
-            _gamma[c] = (gamma[c] > 0.) ? gamma[c] : 1.;
-        }
-        _steps = steps;
         _max = max;
     }
 };
@@ -320,12 +314,9 @@ private:
                            double fromColor[4],
                            double toColor[4],
                            double gamma[4],
-                           int steps,
                            bool max) OVERRIDE FINAL
     {
-        GodRaysProcessorBase::setValues(invtransform, invtransformsize, blackOutside, motionblur, mix, fromColor, toColor, gamma,
-                                        steps,
-                                        max);
+        setBaseValues(invtransform, invtransformsize, blackOutside, motionblur, mix, max);
 
         _color.resize(invtransformsize);
         for (int c = 0; c < nComponents; ++c) {
@@ -1159,7 +1150,6 @@ GodRaysPlugin::setupAndProcess(GodRaysProcessorBase &processor,
                         fromColor,
                         toColor,
                         gamma,
-                        steps,
                         max);
 
     // Call the base class process member, this will call the derived templated process code
@@ -1202,12 +1192,6 @@ godRaysRectContains(const OfxRectI& r,
                     int y)
 {
     return (r.x1 <= x) && (x < r.x2) && (r.y1 <= y) && (y < r.y2);
-}
-
-inline bool
-godRaysRectIsEmpty(const OfxRectI& r)
-{
-    return (r.x2 <= r.x1) || (r.y2 <= r.y1);
 }
 
 // The pixel of the rectangle b (not empty) nearest to (x, y): the edge pixels repeat beyond it
@@ -1307,26 +1291,12 @@ inline OfxRectI
 godRaysProject(const OfxRectI& r,
                const OfxRectI& b)
 {
-    if ( godRaysRectIsEmpty(r) || godRaysRectIsEmpty(b) ) {
+    if ( Coords::rectIsEmpty(r) || Coords::rectIsEmpty(b) ) {
         return OfxRectI{0, 0, 0, 0};
     }
 
     return OfxRectI{ (std::max)( b.x1, (std::min)(r.x1, b.x2 - 1) ), (std::max)( b.y1, (std::min)(r.y1, b.y2 - 1) ),
                      (std::min)( b.x2, (std::max)(r.x2, b.x1 + 1) ), (std::min)( b.y2, (std::max)(r.y2, b.y1 + 1) ) };
-}
-
-inline OfxRectI
-godRaysUnion(const OfxRectI& a,
-             const OfxRectI& b)
-{
-    if ( godRaysRectIsEmpty(a) ) {
-        return b;
-    }
-    if ( godRaysRectIsEmpty(b) ) {
-        return a;
-    }
-
-    return OfxRectI{ (std::min)(a.x1, b.x1), (std::min)(a.y1, b.y1), (std::max)(a.x2, b.x2), (std::max)(a.y2, b.y2) };
 }
 
 // The plan of renderRecursive() for one render window: the passes, and the region of each intermediate image to
@@ -1365,10 +1335,10 @@ godRaysPlanRegions(FilterEnum filter,
         plan->edges[i] = !blackOutside;
         Matrix3x3 fwd;
         OfxRectI tb = {0, 0, 0, 0};
-        if ( plan->invOk[i] && !godRaysRectIsEmpty(b) && plan->inv[i].inverse(&fwd) &&
+        if ( plan->invOk[i] && !Coords::rectIsEmpty(b) && plan->inv[i].inverse(&fwd) &&
              godRaysTransformRect(fwd, b, 0, 0, &tb) ) {
             plan->tboxes[i] = tb;
-            plan->boxes[i + 1] = godRaysUnion(b, tb);
+            Coords::rectBoundingBox(b, tb, &plan->boxes[i + 1]);
         } else {
             plan->boxes[i + 1] = b;
         }
@@ -1377,7 +1347,7 @@ godRaysPlanRegions(FilterEnum filter,
     for (int i = steps - 1; i >= 0; --i) {
         const OfxRectI& next = plan->regions[i + 1];
         OfxRectI need = next;
-        if ( plan->invOk[i] && !godRaysRectIsEmpty(next) ) {
+        if ( plan->invOk[i] && !Coords::rectIsEmpty(next) ) {
             // the taps of the filter (godRaysSample), beyond the pixel of the sample: its reach at the widest of its
             // widths, on the row and across it (the line across moves by at most one pixel per pixel along it)
             const Matrix3x3& H = plan->inv[i];
@@ -1388,7 +1358,7 @@ godRaysPlanRegions(FilterEnum filter,
             OfxRectI read;
             // (a corner of the region at infinity or beyond the int range: the pass samples nothing)
             if ( godRaysTransformRect(H, next, margin, margin, &read) ) {
-                need = godRaysUnion(need, read);
+                Coords::rectBoundingBox(need, read, &need);
                 plan->readOk[i] = 1;
             }
         }
@@ -1469,7 +1439,7 @@ godRaysSample(const GodRaysBuffer<nComponents>& I,
               double* out)
 {
     std::fill(out, out + nComponents, 0.);
-    if ( godRaysRectIsEmpty(I.r) || godRaysRectIsEmpty(box) || (fx != fx) || (fy != fy) ) {
+    if ( Coords::rectIsEmpty(I.r) || Coords::rectIsEmpty(box) || (fx != fx) || (fy != fy) ) {
         return;
     }
     const bool rows = !(std::abs(Jxx) < std::abs(Jyx));
@@ -1690,7 +1660,7 @@ godRaysFillImage0(ImageEffect& effect,
                   GodRaysBuffer<nComponents>* img)
 {
     const OfxRectI r = img->r;
-    if ( godRaysRectIsEmpty(r) ) {
+    if ( Coords::rectIsEmpty(r) ) {
         return;
     }
     const Image* s = &src;
@@ -1748,7 +1718,7 @@ godRaysPass(ImageEffect& effect,
     const OfxRectI r = next->r;
     const OfxRectI b = plan.boxes[i];
     const OfxRectI tb = plan.tboxes[i];
-    const bool sampleOk = plan.invOk[i] && plan.readOk[i] && !godRaysRectIsEmpty(b) && !godRaysRectIsEmpty(img.r);
+    const bool sampleOk = plan.invOk[i] && plan.readOk[i] && !Coords::rectIsEmpty(b) && !Coords::rectIsEmpty(img.r);
     const Matrix3x3 H = plan.inv[i];
     const bool edge = plan.edges[i];
     godRaysForRows(r.y1, r.y2, [&](int y1, int y2) {
@@ -1761,7 +1731,7 @@ godRaysPass(ImageEffect& effect,
                 float* p = next->at(x, y);
                 // the previous image (black outside its box with Black Outside, else its edge)
                 double a[nComponents] = {};
-                if ( !godRaysRectIsEmpty(b) && !godRaysRectIsEmpty(img.r) && ( !blackOutside || godRaysRectContains(b, x, y) ) ) {
+                if ( !Coords::rectIsEmpty(b) && !Coords::rectIsEmpty(img.r) && ( !blackOutside || godRaysRectContains(b, x, y) ) ) {
                     int ax = x, ay = y;
                     godRaysClampToRect(b, &ax, &ay);
                     const float* q = img.at(ax, ay);
@@ -1818,7 +1788,7 @@ godRaysWriteOutput(ImageEffect& effect,
                 continue;
             }
             for (int x = window.x1; x < window.x2; ++x, dstPix += nComponents) {
-                if ( !godRaysRectIsEmpty(box) && !godRaysRectIsEmpty(img.r) && ( !p.blackOutside || godRaysRectContains(box, x, y) ) ) {
+                if ( !Coords::rectIsEmpty(box) && !Coords::rectIsEmpty(img.r) && ( !p.blackOutside || godRaysRectContains(box, x, y) ) ) {
                     int ix = x, iy = y;
                     godRaysClampToRect(box, &ix, &iy);
                     const float* q = img.at(ix, iy);
@@ -2037,7 +2007,7 @@ GodRaysPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
         // (the regions don't depend on Black Outside)
         godRaysPlanRegions(filter, true, box0, window, &plan);
         OfxRectI r0 = plan.regions[0];
-        if ( !godRaysRectIsEmpty(r0) ) {
+        if ( !Coords::rectIsEmpty(r0) ) {
             // one pixel more on each side: the footprint of a transform that the host attaches to the source
             // (renderRecursive filters it, the RoI is in this effect's coordinates)
             r0.x1 -= 1;

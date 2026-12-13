@@ -196,11 +196,8 @@ OPENGL=(
 # output fails, so that a plug-in that becomes an identity by default is noticed.
 IDENTITY=(
     "net.sf.openfx.TrackerPM|trackers are identity effects (SupportExt's GenericTrackerPlugin)"
-    # debug builds: render posts "OFX Host should not render" and fails (kOfxStatFailed) when
-    # it is called for an identity (release builds copy the input)
-    "net.sf.openfx.NoOpPlugin@filter|debug:an identity unless Force Copy is set"
-    "net.sf.openfx.NoTimeBlurPlugin@filter|debug:always an identity: the Source at another time"
-    "net.sf.openfx.Retime|debug:an identity at the default speed (1: whole source frames)"
+    # debug builds: TestGroups, a host-test plug-in, posts "OFX Host should not render" and fails
+    # (kOfxStatFailed) when it is rendered as an identity (release builds copy the input)
     "net.sf.openfx.TestGroups|debug:an identity unless Force Copy is set (Test bundle)"
 )
 # (the entries of SKIP, OPENGL, IDENTITY, INPUTS, PARAMS and XFAIL are split at "|": no "|" in the regexes)

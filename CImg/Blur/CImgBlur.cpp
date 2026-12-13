@@ -266,6 +266,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              Sharpen, Soften: Minimum and Maximum parameters, defaults 0 and 1 (#313);
 //              Blur: Quality parameter, default 15 (the FIR Gaussian, Box, Triangle and Quadratic blurs on a
 //              reduced image, as ErodeBlur 5); Box, Triangle and Quadratic sampled at the pixels (#543)
+// version 5.1 (Blur): the sampled Quadratic blurs from a size of 2/3, where it starts to reach the next pixel,
+//              instead of jumping from the identity to a visible blur at a size of 1
 // version 4.1 (EdgeDetect, kept for backward compatibility): also Prewitt filter and Threshold
 //              parameter, default 0 (#314, #406)
 // version 5.0 (EdgeDetect): fix the gradient direction in RMS multichannel mode; NaN/inf-safe premultiply
@@ -286,6 +288,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginVersionMajorEdgeDetect 5
 #define kPluginVersionMajorErodeBlur 5
 #define kPluginVersionMajorFIR 5 // Blur, Laplacian, Sharpen, Soften
+#define kPluginVersionMinorFIR 0 // Laplacian, Sharpen, Soften
+#define kPluginVersionMinorBlurFIR 1 // Blur
 #define kPluginVersionMinorOld 1 // version 3, kept for backward compatibility
 #define kPluginVersionMinorEdgeExtend 1
 #define kPluginVersionMajor 4 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
@@ -326,7 +330,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamSize "size"
 #define kParamSizeLabel "Size"
-#define kParamSizeHint "Size (diameter) of the filter kernel, in pixel units (>=0). The standard deviation of the corresponding Gaussian is size/2.4 (size/2.3548 for the FIR Gaussian, whose full width at half maximum is the size). No blur is applied if size < 0.24 (Gaussian and quasi-Gaussian), < 2/3 (FIR Gaussian) or <= 1 (box, triangle and quadratic)."
+#define kParamSizeHint "Size (diameter) of the filter kernel, in pixel units (>=0). The standard deviation of the corresponding Gaussian is size/2.4 (size/2.3548 for the FIR Gaussian, whose full width at half maximum is the size). No blur is applied if size < 0.24 (Gaussian and quasi-Gaussian), < 2/3 (FIR Gaussian), <= 1 (box, triangle and quadratic; <= 2/3 for the quadratic of Blur 5 without derivatives)."
 #define kParamSizeDefault 0.
 #define kParamSizeDefaultLaplacian 3.
 
@@ -1537,14 +1541,28 @@ reducedBlurFactor(double size,
     return static_cast<int>( (std::min)( f, static_cast<double>(kFirGaussianMaxRadius) ) );
 }
 
+// Blur version 5: true if the Box, Triangle or Quadratic filter of the given size (pixels), sampled at the
+// pixels, is the identity (also for NaN): it reaches no pixel next to the centre. Box (of width the size) and
+// Triangle (of half-width the size) do so up to a size of 1; Quadratic, the quadratic B-spline of knot spacing
+// the size, reaches 1.5 times the size, and does so up to a size of 2/3, so that its kernel grows from the
+// identity as the size goes past 2/3.
+inline bool
+sampledFilterIsNoOp(FilterEnum filter,
+                    double size)
+{
+    const double reach = (filter == eFilterQuadratic) ? 1.5 * size : size;
+
+    return !(reach > 1.); // also for NaN
+}
+
 // Blur version 5: the radius of the half kernel of the Box, Triangle or Quadratic filter of the given size
 // (pixels), sampled at the pixels (makeSampledKernel()): the last pixel that the continuous filter reaches, 0
-// for a size of at most 1 (or NaN).
+// for the identity (sampledFilterIsNoOp()).
 inline int
 sampledKernelRadius(FilterEnum filter,
                     double size)
 {
-    if ( !(size > 1.) ) { // also for NaN
+    if ( sampledFilterIsNoOp(filter, size) ) {
         return 0;
     }
     size = (std::min)(size, static_cast<double>(kFirGaussianMaxRadius) / 2);
@@ -1555,7 +1573,7 @@ sampledKernelRadius(FilterEnum filter,
     return static_cast<int>( std::ceil( ( (filter == eFilterTriangle) ? 1. : 1.5 ) * size ) ) - 1;
 }
 
-// Blur version 5: the half kernel w(0..radius) of the Box filter of the given size (pixels, > 1), sampled at
+// Blur version 5: the half kernel w(0..radius) of the Box filter of the given size (pixels, > 1: not the identity), sampled at
 // the pixels: the part of each pixel that is within size/2 of the centre, divided by the size (so that a
 // partial pixel at each end keeps the sum at 1 for any size).
 inline std::vector<double>
@@ -1572,7 +1590,8 @@ makeSampledBoxKernel(double size,
 }
 
 // Blur version 5: the half kernel w(0..radius) of the Triangle filter (1 - |i|/size) or of the Quadratic one
-// (the quadratic B-spline of knot spacing size) of the given size (pixels, > 1), sampled at the pixels and
+// (the quadratic B-spline of knot spacing size) of the given size (pixels, not the identity: > 1 for the
+// Triangle, > 2/3 for the Quadratic), sampled at the pixels and
 // normalized so that the full kernel sums to 1 (a no-op for an integer size).
 inline std::vector<double>
 makeSampledSplineKernel(bool triangle,
@@ -1598,12 +1617,12 @@ makeSampledSplineKernel(bool triangle,
 }
 
 // Blur version 5: the half kernel of the Box, Triangle or Quadratic filter of the given size (pixels),
-// sampled at the pixels (sampledKernelRadius()): {1}, the identity, for a size of at most 1 (or NaN).
+// sampled at the pixels (sampledKernelRadius()): {1} for the identity (sampledFilterIsNoOp()).
 inline std::vector<double>
 makeSampledKernel(FilterEnum filter,
                   double size)
 {
-    if ( !(size > 1.) ) { // also for NaN
+    if ( sampledFilterIsNoOp(filter, size) ) {
         return std::vector<double>(1, 1.);
     }
     size = (std::min)(size, static_cast<double>(kFirGaussianMaxRadius) / 2);
@@ -2641,7 +2660,7 @@ public:
                     cimgPadRect(*dstRoD, gaussianMargin(params, sx) + params.orderX, gaussianMargin(params, sy) + params.orderY, dstRoD);
                 }
             } else if ( (params.filter == eFilterBox) || (params.filter == eFilterTriangle) || (params.filter == eFilterQuadratic) ) {
-                if ( (sx <= 1) && (sy <= 1) && (params.orderX == 0) && (params.orderY == 0) ) {
+                if ( boxFamilyIsNoOp(params, sx, sy) ) {
                     return false; // identity
                 }
                 if ( usesQuality(params) ) {
@@ -2973,7 +2992,7 @@ public:
             // Deriche works for size >= 0.24 (nsigma >= 0.1).
             ret = gaussianIsNoOp(params.filter, sx, params.orderX, sy, params.orderY, 1.);
         } else if ( (params.filter == eFilterBox) || (params.filter == eFilterTriangle) || (params.filter == eFilterQuadratic) ) {
-            ret = (sx <= 1 && sy <= 1 && params.orderX == 0 && params.orderY == 0);
+            ret = boxFamilyIsNoOp(params, sx, sy);
         } else {
             assert(false);
         }
@@ -3217,7 +3236,7 @@ public:
                                  int f,
                                  const CImgBlurParams& params)
     {
-        if ( !(s > 1.) ) { // the identity (also for NaN)
+        if ( sampledFilterIsNoOp(params.filter, s) ) { // the identity (also for NaN)
             return 0;
         }
         const double margin = static_cast<double>(f) * ( sampledKernelRadius(params.filter, s / f) + 2 ) + 1.;
@@ -3277,6 +3296,20 @@ public:
                               double s)
     {
         return (std::max)( 3, (int)std::ceil(s * 1.5) ) + reducedBlurMargin( blurQualityFactor(params, s) );
+    }
+
+    // true if the Box, Triangle or Quadratic filter of sizes sx and sy (pixels) is the identity: in Blur
+    // version 5 (usesQuality()), the sampled filters (sampledFilterIsNoOp()); otherwise (the versions before 5,
+    // and the derivatives), a size of at most 1 and no derivative
+    static bool boxFamilyIsNoOp(const CImgBlurParams& params,
+                                double sx,
+                                double sy)
+    {
+        if ( usesQuality(params) ) {
+            return sampledFilterIsNoOp(params.filter, sx) && sampledFilterIsNoOp(params.filter, sy);
+        }
+
+        return sx <= 1 && sy <= 1 && params.orderX == 0 && params.orderY == 0;
     }
 
     // versions before 5 of the Box, Triangle and Quadratic filters: the number of times the Box filter is applied
@@ -4897,13 +4930,13 @@ mRegisterPluginFactoryInstance(old4p7)
 static CImgErodeBlurPluginFactory<kPluginVersionMajor> old4p5(kPluginIdentifierErodeBlur, kPluginVersionMinor);
 mRegisterPluginFactoryInstance(old4p5)
 
-static CImgBlurPluginFactory<kPluginVersionMajorFIR> p1(kPluginIdentifier, 0);
-static CImgLaplacianPluginFactory<kPluginVersionMajorFIR> p2(kPluginIdentifierLaplacian, 0);
+static CImgBlurPluginFactory<kPluginVersionMajorFIR> p1(kPluginIdentifier, kPluginVersionMinorBlurFIR);
+static CImgLaplacianPluginFactory<kPluginVersionMajorFIR> p2(kPluginIdentifierLaplacian, kPluginVersionMinorFIR);
 static CImgChromaBlurPluginFactory<kPluginVersionMajor> p3(kPluginIdentifierChromaBlur, kPluginVersionMinor);
 static CImgBloomPluginFactory<kPluginVersionMajor> p4(kPluginIdentifierBloom, kPluginVersionMinor);
 static CImgErodeBlurPluginFactory<kPluginVersionMajorErodeBlur> p5(kPluginIdentifierErodeBlur, 0);
-static CImgSharpenPluginFactory<kPluginVersionMajorFIR> p6(kPluginIdentifierSharpen, 0);
-static CImgSoftenPluginFactory<kPluginVersionMajorFIR> p7(kPluginIdentifierSoften, 0);
+static CImgSharpenPluginFactory<kPluginVersionMajorFIR> p6(kPluginIdentifierSharpen, kPluginVersionMinorFIR);
+static CImgSoftenPluginFactory<kPluginVersionMajorFIR> p7(kPluginIdentifierSoften, kPluginVersionMinorFIR);
 static CImgEdgeExtendPluginFactory<kPluginVersionMajor> p8(kPluginIdentifierEdgeExtend, kPluginVersionMinorEdgeExtend);
 static CImgEdgeDetectPluginFactory<kPluginVersionMajorEdgeDetect> p9(kPluginIdentifierEdgeDetect, 0);
 mRegisterPluginFactoryInstance(p1)

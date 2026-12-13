@@ -1149,7 +1149,7 @@ ReformatPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &de
         }
     }
 
-    // filter, clamp, black outside, then Preserve BBox (the order of Foundry's Reformat panel)
+    // filter, clamp, black outside, then Preserve BBox (the order of the reference host's Reformat panel)
     ofxsFilterDescribeParamsInterpolate2D(desc, page, /*blackOutsideDefault*/ false, eFilterSetSinc);
 
     // after the filter parameters (issue #270): Exact in version 3, Supersampling in versions 2 and 1 (as 2.5.0

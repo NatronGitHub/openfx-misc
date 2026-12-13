@@ -87,8 +87,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              Setting Timing to Input frame when Input frame has never been set (no keys, the default 0) keys it
 //              to the identity over the input frame range (the project's for a single frame or no input), as
 //              the reference's menu node does (#598).
+// version 2.1: Box averages the whole source interval, however long, instead of the middle 100000 frames (or fields)
+//              of a longer one
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
 
 #define kSupportsTiles 1
@@ -118,7 +120,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamFilterOptionNearest "Nearest", "Pick the input frame at the middle of the source interval of the output frame (see Box and Shutter): at speed 1, the input frame at the same time; at speed 2, output frame 2 shows input frame 5 (the interval is 4 to 6, and input frame n covers the times n to n+1).", "nearest"
 #define kParamFilterOptionNearestV1 "Nearest", "Pick input image with nearest integer time. Half frames are rounded up (e.g. 1.5 gives frame 2).", "nearest"
 #define kParamFilterOptionLinear "Linear", "Blend the two nearest images with linear interpolation.", "linear"
-#define kParamFilterOptionBox "Box", "Average the input frames covered by the output frame (from the output time to Shutter frames after it, or before it when Shutter is negative, mapped to the input time), each weighted by the part of it that is covered (input frame n covers the times from n to n+1). At speed 1, this is the input frame; faster speeds blend several frames (motion blur, e.g. at speed 2 output frame 2 averages input frames 4 and 5; beyond " STRINGISE(kBoxMaxFrames) " input frames, only the middle part of the interval is averaged); slower speeds show each input frame on several output frames. At the ends of the input frame range, the frames outside it are read according to Before/After, so the first and last frames fade (to black, or to what the input gives there) unless Before/After is Hold. In the Retimer context, where the host only gives the source time of the current frame, Box (and Nearest) read the frame at that time (rounded down).", "box"
+#define kParamFilterOptionBox "Box", "Average the input frames covered by the output frame (from the output time to Shutter frames after it, or before it when Shutter is negative, mapped to the input time), each weighted by the part of it that is covered (input frame n covers the times from n to n+1). At speed 1, this is the input frame; faster speeds blend several frames (motion blur, e.g. at speed 2 output frame 2 averages input frames 4 and 5); slower speeds show each input frame on several output frames. At the ends of the input frame range, the frames outside it are read according to Before/After, so the first and last frames fade (to black, or to what the input gives there) unless Before/After is Hold. In the Retimer context, where the host only gives the source time of the current frame, Box (and Nearest) read the frame at that time (rounded down).", "box"
 
 // version 2: source frame n covers the times n to n+1 (Box, Nearest, Shutter, Reverse input), the time
 // domain follows the speed, and the defaults are Box and Hold (see the History)
@@ -131,12 +133,6 @@ enum FilterEnum
     eFilterLinear,
     eFilterBox,
 };
-
-// a cost bound on the source interval averaged by the Box filter, whose length is |Speed x Shutter| frames (or
-// fields), or |Shutter| with Timing: Input frame: beyond kBoxMaxFrames source frames, only the part around
-// its middle is averaged (unlike the reference, which has no bound). It covers up to kBoxMaxFrames + 1
-// samples, the first and last ones partially.
-#define kBoxMaxFrames 100000
 
 #define kParamFilterDefault eFilterBox // version 2
 #define kParamFilterDefaultV1 eFilterLinear
@@ -367,8 +363,8 @@ private:
     const char* getChoices(double time, FilterEnum *filter, BeforeAfterEnum *before, BeforeAfterEnum *after);
 };
 
-// Box filter: accumulate weight * src into a double buffer that covers the render window (double: up to
-// kBoxMaxFrames + 1 small weights).
+// Box filter: accumulate weight * src into a double buffer that covers the render window (double: one small
+// weight per frame of the interval).
 // Pixels missing from src (outside its bounds, or no image) are transparent black.
 template <class PIX, int nComponents>
 class BoxAccumulator
@@ -876,9 +872,8 @@ RetimePlugin::getSourceFrames(double time,
     }
     if (frames->boxed) {
         // merge the samples that read the same frame (e.g. Hold), and the black ones, keeping the order of their
-        // first occurrence (O(n log n): up to kBoxMaxFrames + 1 samples)
-        std::vector<BoxSample> merged;
-        merged.reserve( frames->box.size() );
+        // first occurrence (O(n log n) for n samples)
+        std::vector<BoxSample> merged; // no reserve: Hold, Loop and Bounce merge a long interval into few frames
         std::map<double, std::size_t> mergedIndex; // the time of a sample that is not black -> its index in merged
         const std::size_t noIndex = (std::size_t)-1;
         std::size_t blackIndex = noIndex;
@@ -985,13 +980,10 @@ RetimePlugin::getBoxSamples(double time,
     std::vector<BoxSample> samples;
     const std::optional<OfxRangeD> interval = getSourceInterval(time, fieldToRender, getShutter(time));
     if ( interval && (interval->max > interval->min) ) {
-        double a = interval->min;
-        double b = interval->max;
-        if (b - a > kBoxMaxFrames * step) {
-            const double middle = (a + b) / 2;
-            a = middle - kBoxMaxFrames * step / 2;
-            b = middle + kBoxMaxFrames * step / 2;
-        }
+        // the whole interval, however long, as the reference host: one sample per frame (or field) that it
+        // covers, which renderBox() fetches one at a time, checking abort() between them
+        const double a = interval->min;
+        const double b = interval->max;
         const double first = std::floor(a / step);
         const double last = std::ceil(b / step) - 1;
         for (double n = first; n <= last; ++n) {
@@ -1344,14 +1336,7 @@ RetimePlugin::render(const RenderArguments &args)
     SourceFrames frames;
     getSourceFrames(time, args.fieldToRender, &frames);
 
-#ifdef DEBUG
-    if (!frames.blended && !frames.boxed && !frames.fromBlack) {
-        // should be caught by isIdentity!
-        setPersistentMessage(Message::eMessageError, "", "OFX Host should not render");
-        throwSuiteStatusException(kOfxStatFailed);
-    }
-#endif
-
+    // a single source frame (an identity, see isIdentity()) is copied: a host may render an identity effect
     // do the rendering
     if (dstComponents == ePixelComponentRGBA) {
         renderInternal<4>(args, frames, dstBitDepth);

@@ -56,7 +56,7 @@ Ninja generator (`sudo port install ninja` on macOS, `ninja-build` with apt or d
 CMake's default generator works too):
 
     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-    cmake --build build -j4
+    cmake --build build -j$(nproc)            # macOS: -j$(sysctl -n hw.ncpu)
     cmake --install build --prefix <prefix>   # installs into <prefix>/OFX/Plugins
 
 Use `--prefix /usr` on Linux and `--prefix /Library` on macOS for the standard

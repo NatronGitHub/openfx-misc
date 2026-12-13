@@ -76,17 +76,23 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "its images fill the first rows, and the other rows are empty, unless Center Rows is checked.\n" \
     "Each cell is a whole number of pixels: (Resolution - Gap) / Columns wide and (Resolution - Gap) / Rows high, rounded, " \
     "and the cells start at the bottom left corner of the output, so that the Gap is on the left and bottom sides of each cell, " \
-    "and on the right and top sides of the sheet. When the cells don't divide the output, the output is still split into " \
-    "columns of Resolution / Columns pixels (counted from the right side in a row that goes from right to left), and rows of " \
-    "(Resolution - Gap) / Rows pixels from the bottom: each column and row shows the content of its cell, repeated every cell " \
-    "where they extend past it, so that the gap of a cell and up to (Columns - 1) / 2 pixels of the edge of its image " \
-    "may appear next to it. With Enable Selection, a click selects the cell whose content the clicked pixel shows.\n" \
+    "and on the right and top sides of the sheet, give or take the rounding: where the cells don't divide the sheet, " \
+    "the last column and row may end up to Columns / 2 (Rows / 2) pixels before or past the Gap, the edge of the sheet cuts " \
+    "a cell that goes past it, and the pixels that no cell covers are black.\n" \
     "Each image is scaled to fit its cell minus the gap, keeping its aspect ratio, with a smooth (cubic) filter, " \
     "and it is black outside its input. The output has square pixels (on hosts that support clips of different pixel " \
     "aspect ratios): Resolution is in square pixels, and the inputs may have any pixel aspect ratio."
 #define kPluginIdentifier "net.sf.openfx.ContactSheetOFX"
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
+// 2.1: (unreleased) when the cells don't divide the output, each cell is drawn at its whole-pixel place, clipped
+//      to itself, and a click with Enable Selection selects the cell under the pointer. Since 2.0 (issue #562),
+//      the output was split into columns of Resolution / Columns and rows of (Resolution - Gap) / Rows pixels,
+//      each showing its cell repeated every cell, so that each cell's gap and up to (Columns - 1) / 2 pixels of
+//      the edge of its image were shown twice, as the tests/nuke reference shows them; not copied any more.
+//      A magnified image is filtered at the exact sample positions (2.0 rounded the filter phase to 1/64 of an
+//      input pixel, only to land on the values of the tests/nuke reference).
 // 2.0: (unreleased) the clips of inputs 10 to 15 (and 10 to 127 in Natron) are named "10", "11", ...:
 //      ContactSheet 1 wrote the digits in reverse order ("01", "11", "21", ...; issue #401). Version 1 is kept,
 //      obsolete, with the old clip names and the old layout.
@@ -95,15 +101,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      left and bottom sides (it was half the gap on each side, in cells that divide the output evenly); the
 //      image is at its exact (sub-pixel) place, resampled with the cubic filter (it was box-filtered into whole
 //      pixels); the output pixel aspect ratio is 1 on hosts that support multiple clip PARs (it was the one of
-//      the inputs), and the inputs may have different PARs. When an image is magnified, the filter phase is
-//      rounded to 1/64 of an input pixel (a magnification by 2.4 differed by about 1% of the contrast). The
-//      tests/nuke cases of ContactSheet match.
-//      (unreleased, fixed in place, issue #562) when the cells don't divide the output, the columns are
-//      Resolution / Columns wide (counted from the right in a right-to-left row) and the rows
-//      (Resolution - Gap) / Rows high, each showing its cell repeated every cell (see shownPieces()); a cell was
-//      clipped to itself, and the cells of a right-to-left row were up to Gap + (Columns - 1) / 2 pixels to the
-//      right. A click with Enable Selection selects the cell whose content the clicked pixel shows (nothing in the
-//      gap at the top).
+//      the inputs), and the inputs may have different PARs.
 // 1.1: (unreleased) the Snake column order, the Center Rows option, and the hints that say how the cells are placed;
 //      a click with Enable Selection sets Selection Frame to first + the frame index, as the overlay reads it
 //      (it was the frame index alone, so the highlighted cell was not the clicked one unless Frame Range starts at 0);
@@ -462,9 +460,7 @@ ContactSheetPlugin::render(const OFX::RenderArguments &args)
                 if (!placement || !srcClip || !srcClip->isConnected() ) {
                     continue;
                 }
-                const std::vector<ContactSheet::Placement> pieces =
-                    ContactSheet::shownPieces(count * i + frame, grid, rod, *placement);
-                if ( !ContactSheet::piecesMeetWindow(pieces, args.renderWindow, args.renderScale) ) {
+                if ( !ContactSheet::placementMeetsWindow(*placement, args.renderWindow, args.renderScale) ) {
                     continue;
                 }
                 const double srcTime = absolute ? (first + frame) : (time + first + frame);
@@ -473,7 +469,7 @@ ContactSheetPlugin::render(const OFX::RenderArguments &args)
 #                 ifndef NDEBUG
                     checkBadRenderScaleOrField(src, args);
 #                 endif
-                    ContactSheet::drawPieces(*this, *src, dst.get(), pieces, sf.format, args.renderWindow, args.renderScale);
+                    ContactSheet::drawPlacement(*this, *src, dst.get(), *placement, sf.format, args.renderWindow, args.renderScale);
                 }
             }
             framesLeft -= clipCount;
@@ -574,15 +570,11 @@ ContactSheetPlugin::getRegionsOfInterest(const OFX::RegionsOfInterestArguments &
                 }
                 const std::optional<ContactSheet::Placement> placement =
                     ContactSheet::placeInCell(sf.format, sf.par, cellRoD, gap, center, dstPar);
-                if (!placement) {
-                    continue;
-                }
-                for ( const ContactSheet::Placement& piece : ContactSheet::shownPieces(count * i + frame, grid, rod, *placement) ) {
-                    const std::optional<OfxRectD> pieceRoI =
-                        ContactSheet::placedImageRoI(args.regionOfInterest, piece, sf.format, sf.par, dstPar, args.renderScale);
-                    if (pieceRoI) {
-                        Coords::rectBoundingBox(srcRoI, *pieceRoI, &srcRoI);
-                    }
+                const std::optional<OfxRectD> frameRoI = placement ?
+                    ContactSheet::placedImageRoI(args.regionOfInterest, *placement, sf.format, sf.par, dstPar, args.renderScale) :
+                    std::nullopt;
+                if (frameRoI) {
+                    Coords::rectBoundingBox(srcRoI, *frameRoI, &srcRoI);
                 }
             }
             rois.setRegionOfInterest(*_srcClip[i], srcRoI);
@@ -1312,7 +1304,7 @@ ContactSheetPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle han
 static ContactSheetPluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
 mRegisterPluginFactoryInstance(p)
 // 1.1: the inputs 10 to 15 are named "01", "11", ..., "51" (see clipName)
-static ContactSheetPluginFactory<1> p1(kPluginIdentifier, 1);
+static ContactSheetPluginFactory<1> p1(kPluginIdentifier, kPluginVersionMinorV1);
 mRegisterPluginFactoryInstance(p1)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

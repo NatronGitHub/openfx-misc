@@ -123,11 +123,7 @@ NoTimeBlurPlugin::getSourceTime(double time)
 void
 NoTimeBlurPlugin::render(const RenderArguments &args)
 {
-#ifdef DEBUG
-    setPersistentMessage(Message::eMessageError, "", "OFX Host should not render");
-    throwSuiteStatusException(kOfxStatFailed);
-#endif
-
+    // always an identity (isIdentity()), but a host may render it anyway: copy the source frame
     const double time = args.time;
 
     assert( kSupportsMultipleClipPARs   || !_srcClip || !_srcClip->isConnected() || _srcClip->getPixelAspectRatio() == _dstClip->getPixelAspectRatio() );

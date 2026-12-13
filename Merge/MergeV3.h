@@ -34,8 +34,7 @@
 // values clamped to [0, 1] where they weigh the inputs, and Alpha masking that leaves each input unchanged where
 // the other one is transparent. Merge 1 and 2 keep MergeImages2D::mergePixel() unchanged.
 // The results match the tests/nuke reference (tests/nuke/cases/Merge.py: the Merge cases, with values from -1 to 3 and
-// alphas from -0.5 to 1.44). Foundry's documentation of the Merge node
-// (https://learn.foundry.com/nuke/content/reference_guide/merge_nodes/merge.html) gives the formulas in [0, 1].
+// alphas from -0.5 to 1.44). The reference host's documentation of its Merge node gives the formulas in [0, 1].
 // Floating point only (maxValue 1): the processor works in float.
 namespace MergeV3 {
 
@@ -340,7 +339,7 @@ maskedTerm(const T& A,
         return ( (a > 0.) && (b > 0.) && (num(A * B) < a) ) ? ( 2. * A * B + (a / b) * B * B * (1. - A * B / a) ) : (2. * A * B);
     default:
 
-        // the operators that are not in Foundry's list (freeze, grain-extract, grain-merge, pinlight,
+        // the operators that are not in the reference host's list (freeze, grain-extract, grain-merge, pinlight,
         // reflect): the general formula of W3C Compositing and Blending Level 1, 0 where an alpha is 0
         return ( (a > 0.) && (b > 0.) ) ? ( a * b * channel<f>(A / a, B / b, 1., 1.) ) : T(0.);
     }
@@ -392,9 +391,9 @@ clampAlpha(float a)
 // - In the other (separable) operators, the alphas a and b are clamped to [0, 1] where they weigh the inputs
 //   (over: "A+B(1-a)" with a = 1.44 gave a negative contribution of B).
 // - Alpha masking (RGBA, with a maskable operator): "the input images are unchanged where the other image
-//   has zero alpha, and the output alpha is set to a+b-a*b" (Foundry): the color is A(1-b) + B(1-a) + T
-//   (maskedTerm()), and the alpha is a+b-ab in [0, 1], else max(a, b) (as screen), as in matte. Merge 2 only
-//   replaced the output alpha.
+//   has zero alpha, and the output alpha is set to a+b-a*b" (the reference host's documentation): the color is
+//   A(1-b) + B(1-a) + T (maskedTerm()), and the alpha is a+b-ab in [0, 1], else max(a, b) (as screen), as in
+//   matte. Merge 2 only replaced the output alpha.
 // - An infinite input (color or alpha) is a valid value, which is kept: each result is computed in double on the
 //   inputs as they are, and only where that makes a NaN from inputs that are not NaN (inf - inf, inf * 0,
 //   inf / inf) is it the limit of the formula, every infinite input being the same huge value (MergeLimit, as in

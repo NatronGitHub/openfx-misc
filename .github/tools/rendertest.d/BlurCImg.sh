@@ -38,5 +38,12 @@ tests+=(
     "CImgBlur Box Quality even tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=24,24 filter=2 quality=4 expandRoD=0 --frames 0 --window 100,100,300,250"
     "CImgBlur Box Quality expandRoD tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,40 filter=2 quality=5 --frames 0 --window 0,0,200,150"
     "CImgBlur Quadratic Quality Nearest tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,20 filter=4 quality=5 boundary=1 --frames 0 --window 0,0,200,150"
+    # Blur 5.1: the sampled Quadratic, the quadratic B-spline of knot spacing the size, reaches 1.5 times the size,
+    # so it blurs from a size of 2/3, continuously across 1: on the impulse, blurred in y only, the centre is
+    # 0.75 / (0.75 + (1.5 - 1/size)^2), 0.832192 at size 0.9 and 0.749925 at size 1.0001 (in 5.0, the identity
+    # up to size 1, and 0.75 just above it); below 2/3, the identity.
+    "CImgBlur Quadratic 0.9 impulse|net.sf.cimg.CImgBlur|filter|float|notidentity+tol=1e-4+mean=0.832192,0.832192,0.832192,1||-i Source=file:impulse.pfm -i Mask=none uniform=0 filter=4 size=0,0.9 --frames 0 --window 32,24,33,25"
+    "CImgBlur Quadratic 1.0001 impulse|net.sf.cimg.CImgBlur|filter|float|notidentity+tol=1e-4+mean=0.749925,0.749925,0.749925,1||-i Source=file:impulse.pfm -i Mask=none uniform=0 filter=4 size=0,1.0001 --frames 0 --window 32,24,33,25"
+    "CImgBlur Quadratic 0.6|net.sf.cimg.CImgBlur|filter|float|identity+mean=0.25,0.5,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none filter=4 size=0.6,0.6"
     "CImgBlur Triangle Quality scale 0.5 tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,40 filter=3 quality=5 --scale 0.5 --frames 0 --window 0,0,150,120"
 )

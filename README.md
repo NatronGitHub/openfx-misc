@@ -491,7 +491,7 @@ prefix `/usr` on Linux and `/Library` on macOS. The builds use the Ninja generat
 CMake's default generator works too):
 
 	cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-	cmake --build build -j4
+	cmake --build build -j$(nproc)                # macOS: -j$(sysctl -n hw.ncpu)
 	sudo cmake --install build --prefix /usr     # Linux: /usr/OFX/Plugins
 	sudo cmake --install build --prefix /Library # macOS: /Library/OFX/Plugins
 

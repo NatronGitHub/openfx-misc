@@ -13,11 +13,10 @@ tests+=(
     "LayerContactSheet defaults|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1 --frames 0 --window 100,100,108,108"
     "LayerContactSheet defaults second column|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=0,0,0,0||-i Source=solid:1,1,1,1 --frames 0 --window 1600,100,1608,108"
 
-    # Columns that the cells don't divide (#562), at render scales 1 and 0.5: 16 cells of 33 pixels
-    # ((520 - 0) / 16 rounded) in columns of 32.5, right to left. The only image is in the rightmost
-    # cell (x 495 to 528, clipped at 520), whose column starts at x = 487 (520 - 32.5, rounded down)
-    # and shows the end of the cell there: the right part of the image, which fills the cell width.
-    "LayerContactSheet wrapped column|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1 resolution=520,32 rowsColumns=1,16 autoDims=0 colOrder=1 --frames 0 --window 488,8,492,16"
-    "LayerContactSheet wrapped column scale 0.5|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1 resolution=520,32 rowsColumns=1,16 autoDims=0 colOrder=1 --frames 0 --scale 0.5 --window 244,4,246,8"
-    "LayerContactSheet wrapped row scale 0.5|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1 resolution=64,520 rowsColumns=16,1 autoDims=0 --frames 0 --scale 0.5 --window 2,244,6,246"
+    # Columns and rows that the cells don't divide (2.1), as in ContactSheet: 16 cells of 33 pixels; the
+    # only image fills its cell (x or y 495 to 520), and the cell next to it is empty.
+    "LayerContactSheet column that the cells don't divide|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1 resolution=520,32 rowsColumns=1,16 autoDims=0 colOrder=1 --frames 0 --window 500,8,504,16"
+    "LayerContactSheet column that the cells don't divide, next cell|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=0,0,0,0||-i Source=solid:1,1,1,1 resolution=520,32 rowsColumns=1,16 autoDims=0 colOrder=1 --frames 0 --window 488,8,492,16"
+    "LayerContactSheet column that the cells don't divide, next cell scale 0.5|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=0,0,0,0||-i Source=solid:1,1,1,1 resolution=520,32 rowsColumns=1,16 autoDims=0 colOrder=1 --frames 0 --scale 0.5 --window 244,4,246,8"
+    "LayerContactSheet row that the cells don't divide, next cell scale 0.5|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=0,0,0,0||-i Source=solid:1,1,1,1 resolution=64,520 rowsColumns=16,1 autoDims=0 --frames 0 --scale 0.5 --window 2,244,6,246"
 )

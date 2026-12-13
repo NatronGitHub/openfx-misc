@@ -38,6 +38,8 @@
 #include "ofxNatron.h"
 #endif
 
+#include "../Merge/MergePixelInComponents.h"
+
 using namespace OFX;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
@@ -145,33 +147,6 @@ inline float
 toFloat(double v)
 {
     return ( std::isfinite(v) && (std::fabs(v) > FLT_MAX) ) ? (float)std::copysign( (double)FLT_MAX, v ) : (float)v;
-}
-
-// the input pixel srcPix, which has srcNComponents components (1, 3 or 4, checked in setupAndProcess), as RGBA
-// in buf: an RGB pixel is opaque, and an Alpha pixel is (0, 0, 0, a). It is Merge's pixelInComponents
-// (Merge/Merge.cpp) for an RGBA output, without its XY case. Each input is read in its own components
-// (getClipPreferences keeps them). A and B support Alpha: a host that maps an Alpha input to RGBA may give
-// (a, a, a, a) (hostDemo, and Natron 2.5 or a Natron 2.6 project with its Natron 2.5 alpha-to-colour option;
-// Natron 2.6 gives (0, 0, 0, a) by default, Natron's Engine/ImageConvert.cpp).
-template <class PIX, int maxValue>
-const PIX*
-pixelAsRGBA(const PIX* srcPix,
-            int srcNComponents,
-            PIX (&buf)[4])
-{
-    assert(srcNComponents == 1 || srcNComponents == 3 || srcNComponents == 4 || !srcPix);
-    if ( !srcPix || (srcNComponents == 4) ) {
-        return srcPix;
-    }
-    for (int c = 0; c < 4; ++c) {
-        if (srcNComponents == 1) {
-            buf[c] = (c == 3) ? srcPix[0] : PIX(0);
-        } else {
-            buf[c] = (c < 3) ? srcPix[c] : PIX(maxValue);
-        }
-    }
-
-    return buf;
 }
 
 // w * v, but 0 where the weight is 0 (also for an infinite v)
@@ -293,7 +268,7 @@ private:
         unused(rs);
         assert(nComponents == 3 || nComponents == 4);
         float tmpPix[4] = {0.f, 0.f, 0.f, 0.f};
-        PIX bufA[4]; // an A or B pixel as RGBA (pixelAsRGBA)
+        PIX bufA[4]; // an A or B pixel as RGBA (pixelInComponents: an RGB pixel is opaque, an Alpha pixel (0, 0, 0, a))
         PIX bufB[4];
         for (int y = procWindow.y1; y < procWindow.y2; y++) {
             if ( _effect.abort() ) {
@@ -303,9 +278,9 @@ private:
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
 
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
-                const PIX *srcPixA = pixelAsRGBA<PIX, maxValue>( (const PIX *) (_srcImgA ? _srcImgA->getPixelAddress(x, y) : 0), _srcNCompsA, bufA );
+                const PIX *srcPixA = pixelInComponents<PIX, 4, maxValue>( (const PIX *) (_srcImgA ? _srcImgA->getPixelAddress(x, y) : 0), _srcNCompsA, bufA );
                 // as RGBA, so also in the Output's components (RGB or RGBA) for the channels of B and the mix
-                const PIX *srcPixB = pixelAsRGBA<PIX, maxValue>( (const PIX *) (_srcImgB ? _srcImgB->getPixelAddress(x, y) : 0), _srcNCompsB, bufB );
+                const PIX *srcPixB = pixelInComponents<PIX, 4, maxValue>( (const PIX *) (_srcImgB ? _srcImgB->getPixelAddress(x, y) : 0), _srcNCompsB, bufB );
                 double a[4] = {0., 0., 0., 0.};
                 double b[4] = {0., 0., 0., 0.};
                 for (int c = 0; c < 4; ++c) {
@@ -491,7 +466,7 @@ AddMixPlugin::setupAndProcess(AddMixProcessorBase &processor,
 # ifndef NDEBUG
             checkBadRenderScaleOrField(src, args);
 # endif
-            // an input with other components is read as RGBA (pixelAsRGBA), like in Merge (issue #487)
+            // an input with other components is read as RGBA (pixelInComponents), like in Merge (issue #487)
             const int srcNComps = src->getPixelComponentCount();
             if ( (src->getPixelDepth() != dstBitDepth) || ( (srcNComps != 1) && (srcNComps != 3) && (srcNComps != 4) ) ) {
                 throwSuiteStatusException(kOfxStatErrImageFormat);
@@ -613,7 +588,9 @@ AddMixPlugin::isIdentity(const IsIdentityArguments &args,
                          , int& /*view*/, std::string& /*plane*/)
 {
     // An Alpha B is rendered, not passed through: the host would convert it to the Output's RGBA itself, which
-    // may give (b, b, b, b) (see pixelAsRGBA), where render() gives (0, 0, 0, b).
+    // may give (b, b, b, b) (hostDemo, and Natron 2.5 or a Natron 2.6 project with its Natron 2.5 alpha-to-colour
+    // option; Natron 2.6 gives (0, 0, 0, a) by default, Natron's Engine/ImageConvert.cpp), where render() reads it
+    // in its own components (pixelInComponents, Merge/MergePixelInComponents.h) and gives (0, 0, 0, b).
     if ( _srcClipB->isConnected() && (_srcClipB->getPixelComponents() == ePixelComponentAlpha) ) {
         return false;
     }
@@ -631,7 +608,7 @@ void
 AddMixPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
 {
     // General context: "all input clips may be remapped, as can the output clip" (ofxClipPreferences.rst).
-    // The output is RGBA, as in Merge. A and B keep their own components: each is read in them (pixelAsRGBA), so
+    // The output is RGBA, as in Merge. A and B keep their own components: each is read in them (pixelInComponents), so
     // that an RGB input is opaque and an Alpha input (0, 0, 0, a) whatever the other input is. They are set
     // explicitly: by default, the host maps optional inputs to the most components of the inputs (HostSupport's
     // setDefaultClipPreferences), and the colours of an Alpha input would then be the host's conversion

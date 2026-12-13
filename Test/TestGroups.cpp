@@ -198,6 +198,12 @@ TestGroupsPlugin::render(const RenderArguments &args)
     _forceCopy->getValueAtTime(time, forceCopy);
 
 #ifdef DEBUG
+    // A host-test plug-in: in debug builds, a render while it is an identity (Force Copy off) fails, so that a
+    // host that renders identity effects shows. A host need not call isIdentity (it "can be called by a host
+    // before it attempts to render", ofxImageEffect.h), so render must also give the identity's result, as the
+    // other plug-ins do (NoOp copies its input). After a kOfxStatOK reply, the effect "should not have its render
+    // action called"; hostDemo renders it anyway, on purpose, to check the output, and this guard shows such a
+    // host. smoketest.sh lists this one.
     if (!forceCopy) {
         setPersistentMessage(Message::eMessageError, "", "OFX Host should not render");
         throwSuiteStatusException(kOfxStatFailed);

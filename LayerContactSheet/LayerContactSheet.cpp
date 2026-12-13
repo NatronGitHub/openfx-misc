@@ -74,10 +74,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "The color layer comes first, then depth, the motion vectors, the disparities and the masks, then the other layers."
 #define kPluginIdentifier "net.sf.openfx.LayerContactSheetOFX"
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
+// 2.1: as ContactSheet 2.1, each cell is drawn at its whole-pixel place, clipped to itself, when the cells don't
+//      divide the sheet (2.0 repeated each cell's content across columns and rows of a fractional size), and a
+//      magnified layer is filtered at the exact sample positions (2.0 rounded them to 1/64 of an input pixel)
 // 2.0: the cells of ContactSheet 2 (a whole number of pixels, the gap on their left and bottom sides and on
-//      the right and top sides of the sheet, in columns and rows that need not be whole numbers of pixels:
-//      see ContactSheet::shownPieces()) and its cubic filter; the standard layers first; Automatic
+//      the right and top sides of the sheet) and its cubic filter; the standard layers first; Automatic
 //      Rows/Columns gives the smallest number of columns whose rows fit in the height of the sheet; the Snake
 //      column order. Version 1 is kept for the projects that use it.
 // 1.1: an empty source format no longer gives NaN cell sizes and image areas (NaN audit);
@@ -508,9 +511,7 @@ LayerContactSheetPlugin::render(const OFX::RenderArguments &args)
             if ( !placement || !_srcClip || !_srcClip->isConnected() ) {
                 continue;
             }
-            const std::vector<ContactSheet::Placement> pieces =
-                ContactSheet::shownPieces(layer, sheet.grid, sheet.rod, *placement);
-            if ( !ContactSheet::piecesMeetWindow(pieces, args.renderWindow, args.renderScale) ) {
+            if ( !ContactSheet::placementMeetsWindow(*placement, args.renderWindow, args.renderScale) ) {
                 continue;
             }
             auto_ptr<const Image> src( _srcClip->fetchImagePlane( time, planes[layer].c_str() ) );
@@ -518,7 +519,7 @@ LayerContactSheetPlugin::render(const OFX::RenderArguments &args)
 #             ifndef NDEBUG
                 checkBadRenderScaleOrField(src, args);
 #             endif
-                ContactSheet::drawPieces(*this, *src, dst.get(), pieces, sheet.sf.format, args.renderWindow, args.renderScale);
+                ContactSheet::drawPlacement(*this, *src, dst.get(), *placement, sheet.sf.format, args.renderWindow, args.renderScale);
             }
             continue;
         }
@@ -988,7 +989,7 @@ LayerContactSheetPluginFactory<majorVersion>::createInstance(OfxImageEffectHandl
 
 static LayerContactSheetPluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
 mRegisterPluginFactoryInstance(p)
-static LayerContactSheetPluginFactory<1> p1(kPluginIdentifier, 1);
+static LayerContactSheetPluginFactory<1> p1(kPluginIdentifier, kPluginVersionMinorV1);
 mRegisterPluginFactoryInstance(p1)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

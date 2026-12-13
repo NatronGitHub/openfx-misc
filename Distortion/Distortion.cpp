@@ -103,8 +103,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "(e.g. Transform, CornerPin, Dot, NoOp, Switch), the original image is sampled only once.\n" \
     "In version 3, the Impulse filter takes the pixel that contains the sample position, and the Box " \
     "filter averages the area that the output pixel covers in the source (with a blur, the blurred area).\n" \
-    "Version 2 (obsolete, kept for old projects) multiplies the output by the Alpha Channel from UV, and takes U in pixels along x.\n" \
-    "This plugin concatenates transforms upstream." \
+    "Version 2 (obsolete, kept for old projects) multiplies the output by the Alpha Channel from UV, and takes U in pixels along x."
 
 #define kPluginIDistortIdentifier "net.sf.openfx.IDistort"
 
@@ -119,8 +118,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "(e.g. Transform, CornerPin, Dot, NoOp, Switch), the original image is sampled only once.\n" \
     "In version 3, the Impulse filter takes the pixel that contains the sample position, and the Box " \
     "filter averages the area that the output pixel covers in the source (with a blur, the blurred area).\n" \
-    "Version 2 (obsolete, kept for old projects) multiplies the output by the Alpha Channel from UV, and has Black Outside on by default (version 3 repeats the edge pixels outside the source by default).\n" \
-    "This plugin concatenates transforms upstream." \
+    "Version 2 (obsolete, kept for old projects) multiplies the output by the Alpha Channel from UV, and has Black Outside on by default (version 3 repeats the edge pixels outside the source by default)."
 
 #define kPluginSTMapIdentifier "net.sf.openfx.STMap"
 
@@ -135,7 +133,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "- feed the LensDistortion output into the UV input of STMap, and feed the footage into the Source input of STMap.\n" \
     "\n" \
     "With extreme parameters (beyond a fold of the model), the model has no inverse at some output pixels: no source position maps to them, and Undistort gives transparent black there (versions 2 to 4 give the last estimate of the inverse).\n" \
-    "This plugin concatenates transforms upstream." \
+    "This plugin concatenates transforms upstream."
 
 #define kPluginLensDistortionIdentifier "net.sf.openfx.LensDistortion"
 
@@ -1076,8 +1074,9 @@ private:
 // stride pixels (a coarser, much cheaper, approximation for blurs of more than about 30 pixels)
 constexpr int kSeparableBlurMaxTaps = 64;
 // a separable kernel at most this much wider than one pixel is one pixel wide: the map magnifies there. It absorbs
-// the float rounding of an identity map's derivatives (a width of 1.0000001), and is 64/63.5 - 1, so that the
-// decision is that of the earlier rounding of the kernel scale to m/64
+// the float rounding of an identity map's derivatives (a width of 1.0000001) with a wide margin, and is small
+// enough that a map that minifies by more than 1/127 (0.8 %) is filtered. The tests/nuke tolerances of IDistort and
+// STMap were measured with it.
 constexpr double kMagnifiedWidthTolerance = 1. / 127.;
 // sample positions beyond this many pixels from the origin are outside any image (and the int conversions
 // below must not overflow)

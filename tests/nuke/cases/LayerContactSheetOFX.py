@@ -1,6 +1,6 @@
 """The compatibility cases of LayerContactSheetOFX (net.sf.openfx.LayerContactSheetOFX)."""
 
-from cases.common import case, ofx_id
+from cases.common import DOCUMENTED, case, ofx_id, twin
 
 CASES = []
 
@@ -50,21 +50,18 @@ CASES += [
     _layer_contact_sheet("2x2 cells of 32x32, from the bottom", 64, 64, 2, 2,
                          row_order="BottomTop"),
     # cells of 32x32 with a gap of 4 on their left and bottom sides: the
-    # layer, scaled by 0.875, is in the top right one. The columns are 33
-    # pixels wide (132 / 4): the last one also shows the start of the cell
-    # again, the gap and the left edge of the filtered layer (#562).
+    # layer, scaled by 0.875, is in the top right one, and the right margin
+    # (x 128 to 132) stays black (a known difference, below)
     _layer_contact_sheet("3x4 cells, gap 4, right to left", 132, 100, 3, 4,
                          gap=4, col_order="RightLeft"),
-    # cells of 33 pixels (130 / 4 rounded) in columns of 32.5, counted from
-    # the right: the column of the layer starts 2 pixels before its cell
-    # and shows the right edge of the layer there (#562)
+    # cells of 33 pixels (130 / 4 rounded), from the left of the sheet: the
+    # edge of the sheet cuts the last one
     _layer_contact_sheet("1x4 cells, right to left, 130 wide", 130, 32, 1, 4,
                          col_order="RightLeft"),
-    # 32.25-pixel columns of 32-pixel cells: the first column ends with the
-    # first pixel of its cell again
+    # 32-pixel cells (129 / 4): the last pixel column stays black
     _layer_contact_sheet("1x4 cells, 129 wide", 129, 32, 1, 4),
-    # the layer in the top right cell of 33x33, in a column of 32.5 pixels
-    # counted from the right and a row of (134 - 4) / 4 from the bottom
+    # the layer in the top right cell of 33x33 (130 / 4 rounded, after the
+    # gap)
     _layer_contact_sheet("4x4 cells, gap 4, center, right to left, 134x134",
                          134, 134, 4, 4, gap=4, center=True,
                          col_order="RightLeft", image="ramp"),
@@ -108,7 +105,7 @@ CASES += [
     _layer_contact_sheet("5 layers, automatic, 96x64", 96, 64, 3, 4,
                          auto=True, planes=LAYER_PLANES),
     # the other row and column orders, with columns and rows that the cells
-    # don't divide (#562)
+    # don't divide
     _layer_contact_sheet("5 layers, 2x3 cells, right to left, 98x67", 98, 67,
                          2, 3, col_order="RightLeft", planes=LAYER_PLANES),
     _layer_contact_sheet("5 layers, 2x3 cells, right to left from the bottom,"
@@ -129,6 +126,45 @@ CASES += [
     _layer_contact_sheet("4 layers, automatic, 64x64, gap 2", 64, 64, 3, 4,
                          auto=True, gap=2, planes=LAYER_PLANES[1:]),
 ]
+
+# Known differences (see common.py and README.md): issue -> [(case name, twin)].
+# Sheets that the cells don't divide: the reference shows each cell's gap and
+# image edge twice, and keeps its last Gap rows and columns black, as in
+# ContactSheetOFX.py; ours draws each cell once, and the pixels that no cell
+# covers are black. Measured: 29 to 144 pixels per case past the tolerance,
+# the largest where our cell draws the top edge of the layer in the
+# reference's black margin (4x4, gap 4, center, right to left, 134x134: at
+# (131, 130), the reference 0, ours 2.91). The twins bound the pixels of those
+# slivers.
+# Magnifications other than by 2 (the defaults included): the reference's
+# values match the cubic filter with the phase of each sample rounded to 1/64
+# of an input pixel, as in ContactSheetOFX.py; ours filters at the exact
+# positions. Measured: at most 0.016 (the defaults), on test images of about
+# -1 to 3. "5 layers, 2x3 cells, right to left, 98x67" has both differences.
+KNOWN = {
+    DOCUMENTED: [
+        ("LayerContactSheet 3x4 cells, gap 4, right to left",
+         twin(31, 0.016)),
+        ("LayerContactSheet 1x4 cells, right to left, 130 wide",
+         twin(34, 1.6)),
+        ("LayerContactSheet 1x4 cells, 129 wide", twin(34, 1.6)),
+        ("LayerContactSheet 4x4 cells, gap 4, center, right to left, 134x134",
+         twin(92, 3.)),
+        ("LayerContactSheet 5 layers, 2x3 cells, right to left, 98x67",
+         twin(482, 1.1)),
+        ("LayerContactSheet 5 layers, 2x3 cells, snake, gap 3, 97x69",
+         twin(146, 0.5)),
+        ("LayerContactSheet 5 layers, 2x3 cells, from the bottom, center, "
+         "gap 2, 100x61", twin(60, 0.5)),
+        ("LayerContactSheet 4 layers, automatic, 64x64, gap 2",
+         twin(60, 0.0032)),
+        # magnifications
+        ("LayerContactSheet defaults", twin(2958, 0.016)),
+        ("LayerContactSheet 1x1 cell, lines, scale 1.59", twin(760, 0.012)),
+        ("LayerContactSheet 1x1 cell, lines, scale 2.4, center",
+         twin(1888, 0.0095)),
+    ],
+}
 
 # Parameter order (test_param_order.py).
 PARAM_NAMES = {
