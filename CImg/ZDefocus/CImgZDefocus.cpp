@@ -185,11 +185,11 @@ constexpr int kFilterShapeSize = 255;
 
 #define kParamDepthOfFocus "depthOfFocus"
 #define kParamDepthOfFocusLabel "Depth of Field"
-#define kParamDepthOfFocusHint "Width of the region around the focus plane that is in focus (not blurred). For the depth and disparity maths, it is in units of the normalized defocus |1 - C/Z| (|Z/C - 1|): the blur radius is Size*max(0, |1 - C/Z| - dof/2). For 'Direct' and '-Direct', it is in the units of the Depth input. It is a dead zone: it never adds blur."
+#define kParamDepthOfFocusHint "Width of the region around the focus plane that is in focus (not blurred). For the depth and disparity maths, it is in units of the normalized defocus |1 - C/Z| (|Z/C - 1|): the blur radius is Size*max(0, |1 - C/Z| - dof/2). For 'Direct' and '-Direct', it is in the units of the Depth input. It is a dead zone: it never adds blur (a negative value is 0)."
 
 #define kParamSize "size"
 #define kParamSizeLabel "Size"
-#define kParamSizeHint "Blur radius (in canonical coordinates: pixels at full resolution along the vertical axis, divided by the pixel aspect ratio along the horizontal axis) of objects at infinity, if 'Depth of Field' is 0 (the depth of field reduces all the blur radii). Size is a radius, the distance from the center of a point's blur to its edge, as for the radius of a circle of confusion; the kernel diameter is twice the Size. For 'Direct', Size is the blur radius for |Z - C| = 1."
+#define kParamSizeHint "Blur radius (in canonical coordinates: pixels at full resolution along the vertical axis, divided by the pixel aspect ratio along the horizontal axis) of objects at infinity, if 'Depth of Field' is 0 (the depth of field reduces all the blur radii). Size is a radius, the distance from the center of a point's blur to its edge, as for the radius of a circle of confusion; the kernel diameter is twice the Size. For 'Direct', Size is the blur radius for |Z - C| = 1. A negative Size is 0 (no blur)."
 
 #define kParamMaxSize "maxSize"
 #define kParamMaxSizeLabel "Maximum Size"
@@ -205,7 +205,7 @@ constexpr int kFilterShapeSize = 255;
 
 #define kParamLayerCurve "layerCurve"
 #define kParamLayerCurveLabel "Layer Curve"
-#define kParamLayerCurveHint "With the automatic layer spacing off, the spacing of the depth layers: 0 spaces them evenly in blur radius; positive values concentrate them near the focus plane (1 spaces them evenly in the square root of the blur radius, as the automatic spacing); negative values concentrate them far from the focal plane, near Maximum Size (-1 spaces them evenly in the square of the blur radius)."
+#define kParamLayerCurveHint "With the automatic layer spacing off, the spacing of the depth layers: 0 spaces them evenly in blur radius; positive values concentrate them near the focus plane (1 spaces them evenly in the square root of the blur radius, as the automatic spacing); negative values concentrate them far from the focal plane, near Maximum Size (-1 spaces them evenly in the square of the blur radius). Above 1, the spacing of 1; below -1, that of -1."
 
 #define kParamBlurInside "blurInside"
 #define kParamBlurInsideLabel "Blur Inside"
@@ -232,7 +232,8 @@ enum FilterTypeEnum
 
 #define kParamAspectRatio "aspectRatio"
 #define kParamAspectRatioLabel "Aspect Ratio"
-#define kParamAspectRatioHint "Width over height of the filter (of the Disc and Bladed filters). The larger dimension is twice the blur radius: above 1, the filter is shorter, below 1, narrower."
+#define kParamAspectRatioHint "Width over height of the filter (of the Disc and Bladed filters). The larger dimension is twice the blur radius: above 1, the filter is shorter, below 1, narrower. It ranges from 0.01 to 100 (beyond, the nearest limit: 0 or less gives a vertical line); NaN is a round filter, as 1."
+#define kAspectRatioMin 0.01
 
 #define kParamBloomGamma "bloomGamma"
 #define kParamBloomGammaLabel "Gamma Correction"
@@ -248,7 +249,7 @@ enum FilterTypeEnum
 
 #define kParamBloomGain "bloomGain"
 #define kParamBloomGainLabel "Bloom Gain"
-#define kParamBloomGainHint "With Bloom, the boost of the highlights above 'Bloom Threshold', which grows with the blur: a highlight is multiplied by 1 + (Bloom Gain - 1)*R/Rmax, with R the blur radius of its depth layer and Rmax that of the most blurred layer (the layer of Maximum Size), so that the most blurred highlights get the full Bloom Gain, and those that are not blurred none."
+#define kParamBloomGainHint "With Bloom, the boost of the highlights above 'Bloom Threshold', which grows with the blur: a highlight is multiplied by 1 + (Bloom Gain - 1)*R/Rmax, with R the blur radius of its depth layer and Rmax that of the most blurred layer (the layer of Maximum Size), so that the most blurred highlights get the full Bloom Gain, and those that are not blurred none. A Bloom Gain below 1 darkens the highlights the same way (below 0, they become negative)."
 
 #ifdef OFX_EXTENSIONS_NATRON
 #define kParamProcessR kNatronOfxParamProcessR
@@ -1029,10 +1030,14 @@ private:
 
     // the Image filter from the Filter input (nComps Source channels); empty if it is not available
     ImageFilter getImageFilter(const RenderArguments &args, int nComps);
+    double filterShapeAt(double time) const;
     BladedFilter getBladedFilter(double time) const;
 
     // the kernel levels at the given time (see KernelLevels)
     KernelLevels getLevels(double time) const;
+
+    // the Size at the given time: a negative Size (or NaN) is 0, no blur
+    double sizeAt(double time) const;
 
     // the blur model at the given time, with the kernel levels levels (see BlurModel)
     BlurModel getBlurModel(double time, const OfxPointD& renderScale, const Image* depth, CImgKernelChannelEnum depthChannel,
@@ -1135,6 +1140,13 @@ ZDefocusPlugin::getImageFilter(const RenderArguments &args,
                              _clampImageFilter->getValueAtTime(time) );
 }
 
+// the Filter Shape at a time, in [0, 1] (the param has no hard range, as the reference's knob)
+double
+ZDefocusPlugin::filterShapeAt(double time) const
+{
+    return clampTo( _filterShape->getValueAtTime(time), 0., 1. );
+}
+
 BladedFilter
 ZDefocusPlugin::getBladedFilter(double time) const
 {
@@ -1153,6 +1165,14 @@ ZDefocusPlugin::getLevels(double time) const
                          _layerCurve->getValueAtTime(time) );
 }
 
+double
+ZDefocusPlugin::sizeAt(double time) const
+{
+    const double size = _size->getValueAtTime(time);
+
+    return (size > 0.) ? size : 0.; // NaN too
+}
+
 BlurModel
 ZDefocusPlugin::getBlurModel(double time,
                              const OfxPointD& renderScale,
@@ -1163,7 +1183,7 @@ ZDefocusPlugin::getBlurModel(double time,
     return BlurModel( static_cast<MathEnum>( _math->getValueAtTime(time) ),
                       getFocusValue(time, renderScale, depth, depthChannel),
                       (std::max)( 0., _depthOfFocus->getValueAtTime(time) ),
-                      _size->getValueAtTime(time),
+                      sizeAt(time),
                       levels );
 }
 
@@ -1178,14 +1198,17 @@ ZDefocusPlugin::discAperture(double shape)
 }
 
 // The blur radii (rx, ry) of a filter of aspect ratio (width over height) aspect, whose larger
-// dimension is the blur radius r (see kParamAspectRatioHint).
+// dimension is the blur radius r (see kParamAspectRatioHint): the aspect ratio is clamped to
+// [kAspectRatioMin, 1/kAspectRatioMin] (0 or less is a vertical line, as in DefocusCImg), and NaN
+// is 1.
 OfxPointD
 aspectRadius(const OfxPointD& r,
              double aspect)
 {
-    if ( !(aspect > 0.) ) {
+    if ( std::isnan(aspect) ) {
         return r;
     }
+    aspect = (std::max)( kAspectRatioMin, (std::min)(aspect, 1. / kAspectRatioMin) );
 
     return { r.x * (std::min)(1., aspect), r.y * (std::min)(1., 1. / aspect) };
 }
@@ -1199,7 +1222,7 @@ ZDefocusPlugin::renderSetup(const RenderArguments &args,
 {
     const double time = args.time;
     const CImgKernelChannelEnum depthChannel = static_cast<CImgKernelChannelEnum>( _depthChannel->getValueAtTime(time) );
-    const double size = _size->getValueAtTime(time);
+    const double size = sizeAt(time);
     const double maxRadius = _maxSize->getValueAtTime(time);
     const KernelLevels levels = getLevels(time);
     const BlurModel blurModel = getBlurModel(time, args.renderScale, depth, depthChannel, levels);
@@ -1261,7 +1284,7 @@ ZDefocusPlugin::renderFilterShape(const RenderArguments &args,
 {
     const double time = args.time;
     const FilterTypeEnum filterType = static_cast<FilterTypeEnum>( _filterType->getValueAtTime(time) );
-    const double shape = _filterShape->getValueAtTime(time);
+    const double shape = filterShapeAt(time);
     const double aspect = _aspectRatio->getValueAtTime(time);
     const ApertureEnum aperture = discAperture(shape);
     CImg<cimgpix_t> kernel;
@@ -1395,7 +1418,7 @@ ZDefocusPlugin::getAperture(const RenderArguments &args,
     const double time = args.time;
     // in draft mode or proxy mode, always use the Gaussian aperture
     const bool draft = args.renderQualityDraft || isProxyScale(args.renderScale);
-    ApertureChoice choice{ draft ? eApertureGaussian : discAperture( _filterShape->getValueAtTime(time) ), ImageFilter() };
+    ApertureChoice choice{ draft ? eApertureGaussian : discAperture( filterShapeAt(time) ), ImageFilter() };
 
     if (draft) {
         return choice;
@@ -1536,7 +1559,7 @@ ZDefocusPlugin::renderResult(const RenderArguments &args,
     // 3. blur and merge the slices. Pixels outside of the processed region are zero for all
     // apertures: only the processed pixels that are not rendered read them.
     const SliceContext context{ img, sliceCoord, {0, 0, W, H}, LayerChannels{nComps}, aperture.aperture, aperture.image,
-                                _filterShape->getValueAtTime(time), &bladed, args.renderScale,
+                                filterShapeAt(time), &bladed, args.renderScale,
                                 _fillForeground->getValueAtTime(time), _blurInside->getValueAtTime(time) };
     CImg<cimgpix_t> result(W, H, 1, nComps + 1, 0.f);
     try {
@@ -1572,7 +1595,7 @@ ZDefocusPlugin::isIdentity(const IsIdentityArguments &args,
     // with no blur (every blur is at level 0 at Maximum Size kLevelMinRadius or less), Blur Inside
     // still blurs every pixel; the Gamma Correction (which sets negative values to 0) and
     // the Bloom change the image
-    const bool noBlur = (_size->getValueAtTime(time) <= 0.) ||
+    const bool noBlur = (sizeAt(time) == 0.) ||
                         (_maxSize->getValueAtTime(time) <= kLevelMinRadius);
     const bool noChange = noBlur && !_blurInside->getValueAtTime(time) && !_bloom->getValueAtTime(time) &&
                           !_bloomGamma->getValueAtTime(time);
@@ -1846,7 +1869,7 @@ ZDefocusPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     defineBoolean(desc, page, kParamShowImage, kParamShowImageLabel, kParamShowImageHint, true);
     defineBoolean(desc, page, kParamFillForeground, kParamFillForegroundLabel, kParamFillForegroundHint, true);
     {
-        DoubleParamDescriptor* param = defineDouble(desc, page, kParamFocus, kParamFocusLabel, kParamFocusHint, 0., -DBL_MAX, DBL_MAX, 0., 100.);
+        DoubleParamDescriptor* param = defineDouble(desc, page, kParamFocus, kParamFocusLabel, kParamFocusHint, 0., -DBL_MAX, DBL_MAX, 0., 1.);
         param->setIncrement(0.1);
     }
     defineBoolean(desc, page, kParamUseFocusPoint, kParamUseFocusPointLabel, kParamUseFocusPointHint, false);
@@ -1863,9 +1886,9 @@ ZDefocusPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         }
         addToPage(page, param);
     }
-    defineDouble(desc, page, kParamDepthOfFocus, kParamDepthOfFocusLabel, kParamDepthOfFocusHint, 0., 0., DBL_MAX, 0., 1.);
+    defineDouble(desc, page, kParamDepthOfFocus, kParamDepthOfFocusLabel, kParamDepthOfFocusHint, 0., -DBL_MAX, DBL_MAX, 0., 1.);
     defineBoolean(desc, page, kParamBlurInside, kParamBlurInsideLabel, kParamBlurInsideHint, true);
-    defineDouble(desc, page, kParamSize, kParamSizeLabel, kParamSizeHint, 5., 0., DBL_MAX, 1., 100.);
+    defineDouble(desc, page, kParamSize, kParamSizeLabel, kParamSizeHint, 5., -DBL_MAX, DBL_MAX, 1., 100.);
     defineDouble(desc, page, kParamMaxSize, kParamMaxSizeLabel, kParamMaxSizeHint, 10., 0., 1000., 1., 100.);
     defineBoolean(desc, page, kParamAutoLayerSpacing, kParamAutoLayerSpacingLabel, kParamAutoLayerSpacingHint, true);
     {
@@ -1877,7 +1900,7 @@ ZDefocusPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setDefault(50);
         addToPage(page, param);
     }
-    defineDouble(desc, page, kParamLayerCurve, kParamLayerCurveLabel, kParamLayerCurveHint, 1., -1., 1., -1., 1.);
+    defineDouble(desc, page, kParamLayerCurve, kParamLayerCurveLabel, kParamLayerCurveHint, 1., -DBL_MAX, DBL_MAX, 0., 5.);
     {
         ChoiceParamDescriptor* param = desc.defineChoiceParam(kParamBokehFilter);
         param->setLabel(kParamBokehFilterLabel);
@@ -1892,13 +1915,13 @@ ZDefocusPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         addToPage(page, param);
     }
     defineImageFilterParams(desc, page, kParamUseInputChannelsHint);
-    defineDouble(desc, page, kParamFilterShape, kParamFilterShapeLabel, kParamFilterShapeHint, 1., 0., 1., 0., 1.);
-    defineDouble(desc, page, kParamAspectRatio, kParamAspectRatioLabel, kParamAspectRatioHint, 1., 0.01, 100., 0.5, 2.);
+    defineDouble(desc, page, kParamFilterShape, kParamFilterShapeLabel, kParamFilterShapeHint, 1., -DBL_MAX, DBL_MAX, 0., 1.);
+    defineDouble(desc, page, kParamAspectRatio, kParamAspectRatioLabel, kParamAspectRatioHint, 1., -DBL_MAX, DBL_MAX, 0.5, 2.);
     defineBladedParams(desc, page);
     defineBoolean(desc, page, kParamBloomGamma, kParamBloomGammaLabel, kParamBloomGammaHint, false);
     defineBoolean(desc, page, kParamBloom, kParamBloomLabel, kParamBloomHint, false);
     defineDouble(desc, page, kParamBloomThreshold, kParamBloomThresholdLabel, kParamBloomThresholdHint, 0.8, -DBL_MAX, DBL_MAX, 0., 1.);
-    defineDouble(desc, page, kParamBloomGain, kParamBloomGainLabel, kParamBloomGainHint, 2., 0., DBL_MAX, 1., 4.);
+    defineDouble(desc, page, kParamBloomGain, kParamBloomGainLabel, kParamBloomGainHint, 2., -DBL_MAX, DBL_MAX, 1., 4.);
     ofxsMaskMixDescribeParams(desc, page, /*maskFringe=*/true);
 } // ZDefocusPluginFactory::describeInContext
 

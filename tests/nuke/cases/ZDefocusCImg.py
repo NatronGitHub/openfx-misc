@@ -555,6 +555,20 @@ CASES += [
                         dict(_DEPTH1[0], channels=Script("rgb")),
                         dict(_DEPTH1[1], NatronOfxParamProcessA=0), "depth2",
                         image="premult", channels="rgba"),
+    # Size and Aspect Ratio past their sliders' low ends, where the
+    # reference's renders are defects (see KNOWN).
+    zdefocus_param_case("size 0 (ZDefocusCImg Size)",
+                        dict(_DEPTH1[0], size=0.),
+                        dict(_DEPTH1[1], size=0.), "depth2"),
+    zdefocus_param_case("size -10 (ZDefocusCImg Size)",
+                        dict(_DEPTH1[0], size=-10.),
+                        dict(_DEPTH1[1], size=-10.), "depth2"),
+    zdefocus_param_case("aspect 0 (ZDefocusCImg Aspect Ratio)",
+                        dict(_DEPTH1[0], aspect=0.),
+                        dict(_DEPTH1[1], aspectRatio=0.), "depth2"),
+    zdefocus_param_case("aspect -0.5 (ZDefocusCImg Aspect Ratio)",
+                        dict(_DEPTH1[0], aspect=-.5),
+                        dict(_DEPTH1[1], aspectRatio=-.5), "depth2"),
 ]
 
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
@@ -781,7 +795,26 @@ KNOWN = {
         ("ZDefocus2 mask, inverted, fringe (ZDefocusCImg Invert Mask, "
          "Fringe)", twin(485, 0.24)),
         ("ZDefocus2 channels rgb (ZDefocusCImg Process A off)",
-         twin(245, 0.0043))],
+         twin(245, 0.0043)),
+        # Size and Aspect Ratio below their sliders: three reference
+        # defects, not copied, and the evidence for the Aspect Ratio clamp.
+        # The reference renders black (every pixel 0) at a Size of 0, and
+        # at a Size of -10 spreads the impulse into a haze of about 2.3e-4
+        # over all 1024 pixels (0.23 in all); ZDefocusCImg uses a Size of 0
+        # or less as 0: no defocus blur, only Blur Inside's 3x3 kernel (on
+        # by default), whose 9 pixels differ, by up to 0.5625 at its
+        # center. At an Aspect Ratio of 0 the reference renders black too;
+        # ZDefocusCImg uses an Aspect Ratio in [0.01, 100] (0.01 below it),
+        # where 19 pixels differ, by up to 0.066. The evidence: the
+        # reference renders an Aspect Ratio of -0.5 exactly as 0.01 (the
+        # same values at every pixel), as ZDefocusCImg does; there, the 19
+        # pixels of the thin disc's edge differ by up to 0.030, the disc's
+        # softer edge in the reference (as in the disc cases above).
+        ("ZDefocus2 size 0 (ZDefocusCImg Size)", twin(10, 0.57)),
+        ("ZDefocus2 size -10 (ZDefocusCImg Size)", twin(10, 0.57)),
+        ("ZDefocus2 aspect 0 (ZDefocusCImg Aspect Ratio)", twin(20, 0.07)),
+        ("ZDefocus2 aspect -0.5 (ZDefocusCImg Aspect Ratio)",
+         twin(20, 0.032))],
 }
 
 # Parameter order (test_param_order.py).

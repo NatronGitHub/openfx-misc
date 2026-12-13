@@ -45,7 +45,7 @@ Source through the Mask and Mix.
 
 This document describes the plug-in for a maintainer who reads its code for the first time. It
 follows the code: each section explains one stage of the render, in the order in which
-[`ZDefocusPlugin::renderResult()`](CImgZDefocus.cpp#L1485-L1558) runs them, and links to
+[`ZDefocusPlugin::renderResult()`](CImgZDefocus.cpp#L1493-L1566) runs them, and links to
 the lines that implement it, in [CImgZDefocus.cpp](CImgZDefocus.cpp) and in
 [CImgAperture.h](../CImgAperture.h), which holds the apertures and the image loading and
 output functions that other lens blurs can share.
@@ -113,8 +113,8 @@ the same orientation on both sides.
 
 With the model in place, the render can be read as a sequence of stages, each one turning the
 output of the previous one into something closer to the final image. The flowchart below shows
-them as [`renderResult()`](CImgZDefocus.cpp#L1485-L1558) runs them; the setup outputs branch
-off before the defocus, in [`render()`](CImgZDefocus.cpp#L1426-L1483).
+them as [`renderResult()`](CImgZDefocus.cpp#L1493-L1566) runs them; the setup outputs branch
+off before the defocus, in [`render()`](CImgZDefocus.cpp#L1434-L1491).
 
 ```mermaid
 flowchart TD
@@ -140,22 +140,22 @@ Result branch from top to bottom.
 The first stage reads the parameters and decides how the render will be done; nothing is
 computed on pixels yet, but every later stage depends on its choices.
 
-The kernel levels come from [`getLevels()`](CImgZDefocus.cpp#L1144-L1154): with Automatic
+The kernel levels come from [`getLevels()`](CImgZDefocus.cpp#L1152-L1162): with Automatic
 Layer Spacing, from Maximum Size alone, and without it from Depth Layers and Layer Curve
 (section 6 gives the formula). The aperture comes from
-[`getAperture()`](CImgZDefocus.cpp#L1391-L1415). Draft renders and renders at a reduced
+[`getAperture()`](CImgZDefocus.cpp#L1399-L1423). Draft renders and renders at a reduced
 render scale (proxy) always use the Gaussian, which is the cheapest aperture and the one that
 depends least on the exact kernel size. Otherwise, Filter Type Disc gives the Gaussian at Filter
 Shape 0, the disc at 1 and their blend in between
-([`discAperture()`](CImgZDefocus.cpp#L1170-L1178)); Bladed gives the polygonal iris; and
+([`discAperture()`](CImgZDefocus.cpp#L1178-L1186)); Bladed gives the polygonal iris; and
 Image gives the kernel of the Filter input
-([`getImageFilter()`](CImgZDefocus.cpp#L1127-L1136)), or the Disc if the Filter input is
+([`getImageFilter()`](CImgZDefocus.cpp#L1128-L1144)), or the Disc if the Filter input is
 not connected, empty, or zero everywhere in its Filter Channel.
 
-The blur model ([`getBlurModel()`](CImgZDefocus.cpp#L1156-L1168)) gathers the Math, the
+The blur model ([`getBlurModel()`](CImgZDefocus.cpp#L1164-L1176)) gathers the Math, the
 focus, the Depth of Field and `Size`. The focus is Focus Plane (C), or, with Use Focus Point, the
 Depth value at the Focal Point, read at render time from the Depth image
-([`getFocusValue()`](CImgZDefocus.cpp#L1103-L1125)); if that pixel is not available or is
+([`getFocusValue()`](CImgZDefocus.cpp#L1104-L1126)); if that pixel is not available or is
 NaN, Focus Plane (C) is used. The Mask image and Mix give the
 [`OutputMix`](../CImgAperture.h#L1195-L1224) that the last stage applies.
 
@@ -163,7 +163,7 @@ The last choice is the processed region. A rendered pixel receives light from ev
 the largest kernel radius around it, so the region to process is the render window (within the
 Source bounds) padded by the blur padding of Maximum Size: $\lceil r\rceil + 1$ pixels for a
 radius $r$ in pixels ([`blurPadding()`](../CImgAperture.h#L74-L81),
-[`renderPadding()`](../CImgAperture.h#L102-L114)). [`getRegionsOfInterest()`](CImgZDefocus.cpp#L1610-L1658)
+[`renderPadding()`](../CImgAperture.h#L102-L114)). [`getRegionsOfInterest()`](CImgZDefocus.cpp#L1618-L1666)
 asks the host for the same padding, converted to canonical coordinates, and also for the Focal
 Point pixel of the Depth input and, with the Image filter, for the whole Filter image.
 
@@ -333,7 +333,7 @@ on.
 ## 8. Processing the slices
 
 Everything so far prepared the slices; this stage does the defocus itself, and almost all the
-work of a render. [`defocusSlices()`](CImgZDefocus.cpp#L1358-L1389) visits the slices from the farthest
+work of a render. [`defocusSlices()`](CImgZDefocus.cpp#L1366-L1397) visits the slices from the farthest
 ($k = -N$, the most blurred background) to the nearest ($k = +N$), skips the empty ones, and calls
 [`blurAndMergeSlice()`](CImgZDefocus.cpp#L894-L939) on each. Far to near is the order of the "over"
 operator: each slice is merged over the slices behind it, so the nearer ones occlude the farther
@@ -363,9 +363,9 @@ other pixels of level 0, which get its kernel only when level 0 is blurred.
 ### 8.1 The kernel radii of a slice
 
 The kernel of slice $k$ has the radius $R_{\lvert k\rvert}$ of its level (section 6), converted to
-pixels ([`slicePixelRadius()`](CImgZDefocus.cpp#L1341-L1356)): $r_x = R\,s_x/p$ and $r_y = R\,s_y$ with
+pixels ([`slicePixelRadius()`](CImgZDefocus.cpp#L1349-L1364)): $r_x = R\,s_x/p$ and $r_y = R\,s_y$ with
 the render scale and the pixel aspect ratio of section 3, then shrunk along one axis by Aspect
-Ratio $\eta$ ([`aspectRadius()`](CImgZDefocus.cpp#L1180-L1191)), $r_x \leftarrow r_x\min(1, \eta)$ and
+Ratio $\eta$ ([`aspectRadius()`](CImgZDefocus.cpp#L1188-L1199)), $r_x \leftarrow r_x\min(1, \eta)$ and
 $r_y \leftarrow r_y\min(1, 1/\eta)$, so that the larger dimension of the kernel stays twice the
 blur radius. The Image filter is the exception: the Filter image has the Source's pixels, so it
 keeps its shape in pixels, and its radius is the same number of pixels along x and y,
@@ -632,7 +632,7 @@ image) are the Source's.
 
 The Output parameter can show, instead of the defocused image, the intermediate results that help
 set the effect up; they skip the stages above and read the same model.
-[`renderSetup()`](CImgZDefocus.cpp#L1193-L1256) renders two of them. Focal Plane Setup shows
+[`renderSetup()`](CImgZDefocus.cpp#L1201-L1264) renders two of them. Focal Plane Setup shows
 the blur of each pixel before the kernel levels, divided by `Size` and at most Maximum Size over
 `Size`: in red for the pixels in front of the focus plane, in green (1) for those in focus, and in
 blue for those behind it, with an alpha of 0. With Show Image, the Source at half intensity shows
@@ -640,7 +640,7 @@ under the colours, at half intensity too, with its alpha. Layer Setup shows the 
 the kernel levels: the kernel radius of each level over `Size` (on the last level, the blur
 itself, at most Maximum Size), so that the pixels shown with the same value get the same blur.
 
-[`renderFilterShape()`](CImgZDefocus.cpp#L1258-L1339) renders Filter Shape Setup: the
+[`renderFilterShape()`](CImgZDefocus.cpp#L1266-L1347) renders Filter Shape Setup: the
 kernel of the aperture, at a blur radius of 127.5 pixels in a 255x255 image, normalized to a peak
 of 1 in all channels. For the Disc it is the area coverage of each output pixel; the box test
 around it allows half an output pixel beyond the radius along the smaller axis, where the Disc's
@@ -684,7 +684,7 @@ order of the plug-in's controls, with their defaults, for reference.
 The stages handle a few situations that the general description passes over; they are gathered
 here, since each one involves several stages.
 
-- **No effect.** [`isIdentity()`](CImgZDefocus.cpp#L1560-L1588) passes the Source through when
+- **No effect.** [`isIdentity()`](CImgZDefocus.cpp#L1568-L1596) passes the Source through when
   the Depth input is not connected, when no channel is processed, when Mix is 0, or when nothing
   changes the image: no blur (`Size` 0, or a Maximum Size of at most $r_0$, where every blur is
   level 0) with Blur Inside, Bloom and Gamma Correction off.
@@ -897,9 +897,9 @@ record each difference below with a bound on its size.
   $5.2\cdot10^{-3}$ on values up to 2.7.
 - **Fill Foreground off** leaves the hidden background unfilled; the reference renders the same
   with its fill on and off.
-- **Layer Curve** has the range $[-1, 1]$; the reference's curves above 1 give the levels of 1,
-  and below -1 those of -1. Its Layer Setup rounds the blur to steps that are not those of its
-  renders; ours shows the levels that the blur uses.
+- **Layer Setup**: the reference's rounds the blur to steps that are not those of its renders;
+  ours shows the levels that the blur uses. (Layer Curve itself matches: curves above 1 give the
+  levels of 1, and below -1 those of -1, on both.)
 - **The Bladed filter's size** follows the blur radius (corners at $r + 1$); the reference's goes
   in steps of one pixel ($\lceil r\rceil + 1/2$), so the two differ by up to half a pixel. Below a
   Roundness of -0.705 at 3 blades, the reference's shape folds over itself and grows again.
