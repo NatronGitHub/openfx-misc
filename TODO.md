@@ -115,6 +115,5 @@ Create OpenFX equivalents to the following Nuke nodes:
 - Color group
   - *Sampler* (+sampler along a segment)
 - Filter group
-  - *Defocus*
   - *Glow*
 

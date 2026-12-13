@@ -18,11 +18,11 @@
  * ***** END LICENSE BLOCK ***** */
 
 /*
- * The apertures (blur kernels, or bokeh) of the CImg lens blurs: the Gaussian, the Disc filter,
- * their blend, the Bladed filter and the Image filter (a kernel from the Filter input), how a
- * blur chooses between a direct convolution and the FFT, the loading of the Source, the
- * output mix, and the params of the Bladed and Image filters. ZDefocus.md (in CImg/ZDefocus)
- * describes them.
+ * The apertures (blur kernels, or bokeh) of the CImg lens blurs, ZDefocusCImg and DefocusCImg:
+ * the Gaussian, the Disc filters, their blend, the Bladed filter and the Image filter (a kernel
+ * from the Filter input), how a blur chooses between a direct convolution and the FFT, the
+ * loading of the Source, the output mix, and the params of the Bladed and Image filters.
+ * ZDefocus.md (in CImg/ZDefocus) describes them.
  */
 
 #ifndef CImg_CImgAperture_h
@@ -57,6 +57,7 @@ enum ApertureEnum
     eApertureBlend,
     eApertureBladed,
     eApertureImage,
+    eApertureSpanDisc, // DefocusCImg's Disc (see spanDiscBlur())
 };
 
 // Below this, a blurred weight (the coverage, 1 - a slice mask) is 0.
@@ -177,14 +178,16 @@ convolveAllChannelsFFT(CImg<cimgpix_t>& img,
 // In-place separable Gaussian blur of all channels of img, of standard deviations (sigmaX,
 // sigmaY), truncated to |dx| <= halfX and |dy| <= halfY, with zero boundary conditions (as the
 // other apertures). Large kernels use the FFT, whose cost does not depend on the kernel size,
-// with the same (separable) kernel; small ones a direct convolution along each axis.
+// with the same (separable) kernel; small ones a direct convolution along each axis. Without
+// allowFFT, every kernel uses the direct convolution.
 inline void
 truncatedGaussianBlur(CImg<cimgpix_t>& img,
                       double sigmaX,
                       double sigmaY,
                       int halfX,
                       int halfY,
-                      const ImageEffect& effect)
+                      const ImageEffect& effect,
+                      bool allowFFT = true)
 {
     const bool blurX = (halfX > 0) && (sigmaX > 0.);
     const bool blurY = (halfY > 0) && (sigmaY > 0.);
@@ -196,7 +199,7 @@ truncatedGaussianBlur(CImg<cimgpix_t>& img,
     // the direct convolution costs one tap per pixel and kernel pixel along each axis
     const ConvolutionCost cost = convolutionCost( img, kx.width() + ky.height(),
                                                   img.width() + kx.width() - 1, img.height() + ky.height() - 1 );
-    if (cost.direct > cost.fft) {
+    if ( allowFFT && (cost.direct > cost.fft) ) {
         CImg<cimgpix_t> k( kx.width(), ky.height() );
         cimg_forXY(k, x, y) {
             k(x, y) = kx(x) * ky(0, y);
@@ -222,10 +225,11 @@ inline void
 gaussianBlur(CImg<cimgpix_t>& img,
              double rx,
              double ry,
-             const ImageEffect& effect)
+             const ImageEffect& effect,
+             bool allowFFT = true)
 {
     truncatedGaussianBlur( img, rx * kGaussianSigmaPerRadius, ry * kGaussianSigmaPerRadius,
-                           static_cast<int>( std::floor(rx) ), static_cast<int>( std::floor(ry) ), effect );
+                           static_cast<int>( std::floor(rx) ), static_cast<int>( std::floor(ry) ), effect, allowFFT );
 }
 
 // The edge of the Disc aperture is kDiscEdgeInset pixel inside the blur radius along the larger
@@ -303,6 +307,37 @@ discWeight(int dx,
     return ellipseCoverage(dx - 0.5, dx + 0.5, dy - 0.5, dy + 0.5, ex, ey);
 }
 
+// The weight of the kernel pixel (dx, dy) of the span disc of radii (rx, ry) in pixels (see
+// spanDiscBlur()).
+inline double
+spanDiscWeight(int dx,
+               int dy,
+               double rx,
+               double ry)
+{
+    const int ady = std::abs(dy);
+    // the coverage of the row: the last one is partially covered
+    const double row = (std::min)( 1., (std::max)(0., ry - (ady - 1) ) );
+    if ( !(row > 0.) ) {
+        return 0.;
+    }
+    // the half-width of the row, from the axis of the quarter of the disc
+    const double t = (std::max)(0, ady - 1);
+    const double u = (ry > 0.) ? (t / ry) : 0.;
+    const double w = rx * std::sqrt( (std::max)(0., 1. - u * u) );
+
+    return row * (std::min)( 1., (std::max)(0., w - (std::abs(dx) - 1) ) );
+}
+
+// The edge of a disc kernel (see boxRowKernel()): the fraction of each pixel's area inside the
+// ellipse (discWeight(), ZDefocusCImg's Disc), or the spans of the span disc (spanDiscWeight(),
+// DefocusCImg's Disc).
+enum DiscEdgeEnum
+{
+    eDiscEdgeArea,
+    eDiscEdgeSpan,
+};
+
 // Below this, the difference between the weights of two kernel pixels is a rounding error.
 constexpr double kWeightEpsilon = 1e-9;
 
@@ -347,15 +382,16 @@ struct BoxRowKernel
 };
 
 // The disc kernel of (2*Rx + 1) x (2*Ry + 1) pixels whose pixel (dx, dy) has the weight
-// discWeight(dx, dy, ex, ey), as nested boxes. The weights of each row decrease away from its
-// center (each row is symmetric), so that the row is a sum of nested centered boxes: a box of
-// half-width j with the weight w(j) - w(j + 1). The pixels well inside the disc have the weight 1
-// up to rounding errors, so its inside is a single box per row.
+// discWeight(dx, dy, ex, ey) (spanDiscWeight() with eDiscEdgeSpan), as nested boxes. The weights
+// of each row decrease away from its center (each row is symmetric), so that the row is a sum of
+// nested centered boxes: a box of half-width j with the weight w(j) - w(j + 1). The pixels well
+// inside the disc have the weight 1 up to rounding errors, so its inside is a single box per row.
 inline BoxRowKernel
 boxRowKernel(int Rx,
              int Ry,
              double ex,
-             double ey)
+             double ey,
+             DiscEdgeEnum edge = eDiscEdgeArea)
 {
     BoxRowKernel k;
     k.Rx = Rx;
@@ -366,7 +402,7 @@ boxRowKernel(int Rx,
         std::vector<BoxRowKernel::Box>& boxes = k.rows[dy + Ry];
         double next = 0.; // the weight of pixel j + 1: the sum of the boxes so far
         for (int j = Rx; j >= 0; --j) {
-            const double w = discWeight(j, dy, ex, ey);
+            const double w = (edge == eDiscEdgeSpan) ? spanDiscWeight(j, dy, ex, ey) : discWeight(j, dy, ex, ey);
             k.half(j, dy + Ry) = w;
             k.total += (j == 0) ? w : 2 * w;
             if (w - next > kWeightEpsilon) {
@@ -384,15 +420,20 @@ boxRowKernel(int Rx,
 // Pixels outside of the image are zero. The prefix sums leave out the non-finite pixels (NaN or
 // +-inf), which would make every later prefix sum of the row non-finite, and so every box to their
 // right (inf - inf is NaN): a box that holds one is summed pixel by pixel, so that the non-finite
-// value only reaches the pixels whose kernel covers it, as with any direct convolution.
+// value only reaches the pixels whose kernel covers it, as with any direct convolution. With
+// rowStep > 1, only the rows y of img where y + rowOrigin is a multiple of rowStep are used (the
+// others must be zero).
 inline void
 boxRowConvolve(CImg<cimgpix_t>& img,
                const BoxRowKernel& k,
                double norm,
-               const ImageEffect& effect)
+               const ImageEffect& effect,
+               int rowStep = 1,
+               int rowOrigin = 0)
 {
     const int W = img.width();
     const int H = img.height();
+    rowStep = (std::max)(1, rowStep);
     CImg<double> prefix(W + 1, H);
     CImg<int> nonFinite(W + 1, H); // the same prefix counts of the non-finite pixels
     CImg<cimgpix_t> res(W, H);
@@ -419,7 +460,10 @@ boxRowConvolve(CImg<cimgpix_t>& img,
         }
         cimg_forXY(res, x, y) {
             double sum = 0.;
-            for (int dy = -k.Ry; dy <= k.Ry; ++dy) {
+            // the first kernel row dy whose row yy = y + dy is used: y + dy + rowOrigin is a
+            // multiple of rowStep; then every rowStep-th row
+            const int dy0 = -k.Ry + ( ( -(y - k.Ry + rowOrigin) ) % rowStep + rowStep ) % rowStep;
+            for (int dy = dy0; dy <= k.Ry; dy += rowStep) {
                 const int yy = y + dy;
                 if ( (yy < 0) || (yy >= H) ) {
                     continue;
@@ -445,35 +489,42 @@ boxRowConvolve(CImg<cimgpix_t>& img,
 }
 
 // In-place blur of all channels of a planar image by the disc kernel of (2*Rx + 1) x (2*Ry + 1)
-// pixels of edge radii ex, ey (see boxRowKernel()), normalized. Pixels outside of the image are
-// zero, as with the other apertures. The direct convolution costs about two taps per box and
-// pixel (its two prefix sums): O(width*height*(Rx + Ry)) per channel. Large kernels use the FFT of
-// the same kernel, whose cost does not depend on its size.
+// pixels of edge radii ex, ey and edge edge (see boxRowKernel()), normalized. Pixels outside of
+// the image are zero, as with the other apertures. The direct convolution costs about two taps
+// per box and pixel (its two prefix sums): O(width*height*(Rx + Ry)) per channel. Large kernels
+// use the FFT of the same kernel, whose cost does not depend on its size (unless allowFFT is
+// false). With rowStep > 1, only the rows y of img where y + rowOrigin is a multiple of rowStep
+// may be non-zero (the others must be zero): the direct convolution skips the others.
 inline void
 boxRowBlur(CImg<cimgpix_t>& img,
            int Rx,
            int Ry,
            double ex,
            double ey,
-           const ImageEffect& effect)
+           const ImageEffect& effect,
+           DiscEdgeEnum edge = eDiscEdgeArea,
+           bool allowFFT = true,
+           int rowStep = 1,
+           int rowOrigin = 0)
 {
     const int W = img.width();
     const int H = img.height();
     if ( (W <= 0) || (H <= 0) || (Rx < 0) || (Ry < 0) ) {
         return;
     }
-    const BoxRowKernel k = boxRowKernel(Rx, Ry, ex, ey);
+    const BoxRowKernel k = boxRowKernel(Rx, Ry, ex, ey, edge);
     if ( !(k.total > 0.) ) {
         return;
     }
     const double norm = 1. / k.total;
-    const ConvolutionCost cost = convolutionCost(img, 2. * k.boxCount(), W + 2 * Rx, H + 2 * Ry);
-    if (cost.direct > cost.fft) {
+    rowStep = (std::max)(1, rowStep);
+    const ConvolutionCost cost = convolutionCost(img, 2. * k.boxCount() / rowStep, W + 2 * Rx, H + 2 * Ry);
+    if ( allowFFT && (cost.direct > cost.fft) ) {
         convolveAllChannelsFFT(img, k.image(), norm, effect);
 
         return;
     }
-    boxRowConvolve(img, k, norm, effect);
+    boxRowConvolve(img, k, norm, effect, rowStep, rowOrigin);
 }
 
 // In-place disc blur of all channels of a planar image, by the disc whose antialiased edge is the
@@ -483,7 +534,8 @@ inline void
 discBlur(CImg<cimgpix_t>& img,
          double ex,
          double ey,
-         const ImageEffect& effect)
+         const ImageEffect& effect,
+         bool allowFFT = true)
 {
     if ( !(ex > 0.) || !(ey > 0.) ) {
         return;
@@ -491,7 +543,7 @@ discBlur(CImg<cimgpix_t>& img,
     // the kernel rows |dy| <= Ry and columns |dx| <= Rx: the pixels that the ellipse covers
     const int Ry = static_cast<int>( std::floor(ey + 0.5) );
     const int Rx = static_cast<int>( std::floor(ex + 0.5) );
-    boxRowBlur(img, Rx, Ry, ex, ey, effect);
+    boxRowBlur(img, Rx, Ry, ex, ey, effect, eDiscEdgeArea, allowFFT);
 }
 
 // Whether img has a pixel that is not finite (NaN or +-inf).
@@ -507,14 +559,85 @@ hasNonFinite(const CImg<cimgpix_t>& img)
     return false;
 }
 
+// In-place blur of all channels of a planar image by the span disc of radii (rx, ry) in pixels
+// (DefocusCImg's Disc): the ellipse of radii (rx, ry) whose four quarters are pulled one pixel
+// apart along both axes, so that a radius of 1 is a 3x3 box and the kernel is 2*ceil(r) + 1 pixels
+// wide. Each row dy is a span of half-width w = rx*sqrt(1 - (max(0, |dy| - 1)/ry)^2) whose end
+// pixel has the fraction of it that the span covers, min(1, max(0, w - (|dx| - 1))); the rows have
+// the weight min(1, max(0, ry - (|dy| - 1))), so that the last one counts for the fraction of it
+// that the disc covers. The reference's renders of an impulse are this kernel within 3e-9 (their
+// float rounding), at radii 0.5 to 30, aspect ratios 0.5 and 2, and a pixel aspect ratio of 2.
+inline void
+spanDiscBlur(CImg<cimgpix_t>& img,
+             double rx,
+             double ry,
+             const ImageEffect& effect,
+             bool allowFFT = true,
+             int rowStep = 1,
+             int rowOrigin = 0)
+{
+    if ( !(rx >= 0.) || !(ry >= 0.) || ( (rx <= 0.) && (ry <= 0.) ) ) {
+        return;
+    }
+    const int Rx = static_cast<int>( std::ceil(rx) );
+    const int Ry = static_cast<int>( std::ceil(ry) );
+    boxRowBlur(img, Rx, Ry, rx, ry, effect, eDiscEdgeSpan, allowFFT, rowStep, rowOrigin);
+}
+
+// In-place direct convolution of all channels of img by the centered kernel k (of odd sizes),
+// normalized by sum, with zero boundary conditions. The non-finite pixels (NaN or +-inf) are left
+// out of the convolution, which would give 0 * inf = NaN at the output pixels where their kernel
+// weight is 0, and their products by the kernel are then added over their footprint where the
+// weight is not 0, as cimgConvolveFFT() does: they only reach the pixels whose kernel covers them.
+inline void
+kernelConvolveDirect(CImg<cimgpix_t>& img,
+                     const CImg<cimgpix_t>& k,
+                     double sum,
+                     const ImageEffect& effect)
+{
+    const CImg<cimgpix_t> kn = k / static_cast<cimgpix_t>(sum);
+    const int cx = k.width() / 2;
+    const int cy = k.height() / 2;
+    struct NonFinite
+    {
+        int x, y;
+        cimgpix_t v;
+    };
+    std::vector<NonFinite> nonFinite;
+    for (int c = 0; c < img.spectrum() && !effect.abort(); ++c) {
+        CImg<cimgpix_t> channel = img.get_shared_channel(c);
+        nonFinite.clear();
+        cimg_forXY(channel, x, y) {
+            if ( !std::isfinite( channel(x, y) ) ) {
+                nonFinite.push_back( { x, y, channel(x, y) } );
+                channel(x, y) = 0.f;
+            }
+        }
+        channel.convolve(kn, 0); // zero boundary conditions, centered kernel
+        // a convolution: the pixel p reaches the pixels p + (kx - cx, ky - cy) with the weight
+        // kn(kx, ky)
+        for (const NonFinite& p : nonFinite) {
+            cimg_forXY(kn, kx, ky) {
+                const int x = p.x + kx - cx;
+                const int y = p.y + ky - cy;
+                if ( (kn(kx, ky) != 0) && (x >= 0) && ( x < channel.width() ) && (y >= 0) && ( y < channel.height() ) ) {
+                    channel(x, y) += kn(kx, ky) * p.v;
+                }
+            }
+        }
+    }
+}
+
 // In-place blur of all channels of img by the centered kernel k (of odd sizes), normalized. Pixels
-// outside of the image are zero. An image with non-finite pixels takes the FFT path, which only
-// spreads them over the kernel pixels that are not zero: a direct convolution would also give
-// 0 * inf = NaN at the others.
+// outside of the image are zero. The direct convolution (see kernelConvolveDirect()) is used for
+// small kernels, and for every kernel without allowFFT; the FFT for the others, and also for the
+// small kernels of an image with non-finite pixels (which keeps ZDefocusCImg's renders), as both
+// keep the non-finite pixels within their kernel.
 inline void
 kernelBlur(CImg<cimgpix_t>& img,
            const CImg<cimgpix_t>& k,
-           const ImageEffect& effect)
+           const ImageEffect& effect,
+           bool allowFFT = true)
 {
     const double sum = k.sum();
     if ( !(sum > 0.) ) {
@@ -523,11 +646,8 @@ kernelBlur(CImg<cimgpix_t>& img,
     // the direct convolution costs one tap per pixel and kernel pixel
     const ConvolutionCost cost = convolutionCost( img, static_cast<double>( k.size() ),
                                                   img.width() + k.width() - 1, img.height() + k.height() - 1 );
-    if ( (cost.direct < cost.fft) && !hasNonFinite(img) ) {
-        const CImg<cimgpix_t> kn = k / static_cast<cimgpix_t>(sum);
-        for (int c = 0; c < img.spectrum() && !effect.abort(); ++c) {
-            img.get_shared_channel(c).convolve(kn, 0); // zero boundary conditions, centered kernel
-        }
+    if ( !allowFFT || ( (cost.direct < cost.fft) && !hasNonFinite(img) ) ) {
+        kernelConvolveDirect(img, k, sum, effect);
 
         return;
     }
@@ -662,14 +782,15 @@ imageBlur(CImg<cimgpix_t>& img,
           const ImageFilter& f,
           double rx,
           double ry,
-          const ImageEffect& effect)
+          const ImageEffect& effect,
+          bool allowFFT = true)
 {
     if ( f.empty() || !(rx > 0.) || !(ry > 0.) ) {
         return;
     }
     const CImg<cimgpix_t> k0 = resizeImageKernel(f.kernels[0], rx, ry, f);
     if ( !f.perChannel || (f.nComps <= 0) ) {
-        kernelBlur(img, k0, effect);
+        kernelBlur(img, k0, effect, allowFFT);
 
         return;
     }
@@ -680,7 +801,7 @@ imageBlur(CImg<cimgpix_t>& img,
     for (int c = 0; c < img.spectrum() && !effect.abort(); ++c) {
         const int comp = c % (f.nComps + 1); // nComps is the mask of the group
         CImg<cimgpix_t> channel = img.get_shared_channel(c);
-        kernelBlur(channel, (comp < f.nComps) ? kc[comp] : k0, effect);
+        kernelBlur(channel, (comp < f.nComps) ? kc[comp] : k0, effect, allowFFT);
     }
 } // imageBlur
 
@@ -705,7 +826,8 @@ blendBlur(CImg<cimgpix_t>& img,
           double rx,
           double ry,
           double shape,
-          const ImageEffect& effect)
+          const ImageEffect& effect,
+          bool allowFFT = true)
 {
     const int hx = static_cast<int>( std::floor(rx) );
     const int hy = static_cast<int>( std::floor(ry) );
@@ -718,7 +840,7 @@ blendBlur(CImg<cimgpix_t>& img,
         const double dy = (hy > 0) ? (y - hy) / ry : 0.;
         k(x, y) = static_cast<cimgpix_t>( blendWeight(std::hypot(dx, dy), shape) );
     }
-    kernelBlur(img, k, effect);
+    kernelBlur(img, k, effect, allowFFT);
 }
 
 // The Bladed filter (see kParamBokehFilterOptionBladed), in coordinates where the radius of its
@@ -904,7 +1026,8 @@ bladedBlur(CImg<cimgpix_t>& img,
            const BladedFilter& filter,
            double rx,
            double ry,
-           const ImageEffect& effect)
+           const ImageEffect& effect,
+           bool allowFFT = true)
 {
     if ( !(rx > 0.) || !(ry > 0.) ) {
         return;
@@ -914,12 +1037,17 @@ bladedBlur(CImg<cimgpix_t>& img,
     // the box of the pixels that the filter covers, even partially
     const int hx = static_cast<int>( std::ceil(cx - 0.5) );
     const int hy = static_cast<int>( std::ceil(cy - 0.5) );
-    kernelBlur(img, filter.kernel(hx, hy, cx, cy), effect);
+    kernelBlur(img, filter.kernel(hx, hy, cx, cy), effect, allowFFT);
 }
 
 // In-place blur of all channels of img by the aperture, with the blur radii (rx, ry) in pixels.
 // The Image filter is only used by eApertureImage, the Filter Shape shape by eApertureBlend,
-// and the bladed filter by eApertureBladed.
+// and the bladed filter by eApertureBladed. Without allowFFT, no aperture uses the FFT (whose
+// round-off leaves tiny values, of the order of 1e-7 times the image values, where the blur is
+// zero), not even on an image with non-finite pixels (see kernelBlur()). rowStep and rowOrigin
+// are only used by eApertureSpanDisc (see boxRowBlur()): the caller zeroes the rows that it skips,
+// and the other apertures would blur these zeros as any other pixel, so the caller gives them
+// rowStep 1.
 // Returns false if the effect was aborted.
 inline bool
 apertureBlur(CImg<cimgpix_t>& img,
@@ -929,11 +1057,14 @@ apertureBlur(CImg<cimgpix_t>& img,
              const BladedFilter* bladed,
              double rx,
              double ry,
-             const ImageEffect& effect)
+             const ImageEffect& effect,
+             bool allowFFT = true,
+             int rowStep = 1,
+             int rowOrigin = 0)
 {
     switch (aperture) {
     case eApertureImage:
-        imageBlur(img, image, rx, ry, effect);
+        imageBlur(img, image, rx, ry, effect, allowFFT);
         break;
     case eApertureDisc: {
         // the edge is the ellipse of radii (rx, ry) shrunk by kDiscEdgeInset along its larger
@@ -941,19 +1072,22 @@ apertureBlur(CImg<cimgpix_t>& img,
         const double e = (std::max)(rx, ry);
         if (e > kDiscEdgeInset) {
             const double f = (e - kDiscEdgeInset) / e;
-            discBlur(img, rx * f, ry * f, effect);
+            discBlur(img, rx * f, ry * f, effect, allowFFT);
         }
         break;
     }
+    case eApertureSpanDisc:
+        spanDiscBlur(img, rx, ry, effect, allowFFT, rowStep, rowOrigin);
+        break;
     case eApertureGaussian:
-        gaussianBlur(img, rx, ry, effect);
+        gaussianBlur(img, rx, ry, effect, allowFFT);
         break;
     case eApertureBlend:
-        blendBlur(img, rx, ry, shape, effect);
+        blendBlur(img, rx, ry, shape, effect, allowFFT);
         break;
     case eApertureBladed:
         if (bladed) {
-            bladedBlur(img, *bladed, rx, ry, effect);
+            bladedBlur(img, *bladed, rx, ry, effect, allowFFT);
         }
         break;
     }

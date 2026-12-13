@@ -225,7 +225,7 @@ along with openfx-misc.  If not, see <http://www.gnu.org/licenses/gpl-2.0.html>
 
 Third-party code: the CImg plugins use [CImg](https://github.com/GreycLab/CImg)
 (CeCILL-C or CeCILL), downloaded at build time (see below), and, for their Fourier transforms
-(ConvolveCImg, ZDefocusCImg), [pocketfft](https://github.com/mreineck/pocketfft)
+(ConvolveCImg, DefocusCImg, ZDefocusCImg), [pocketfft](https://github.com/mreineck/pocketfft)
 (BSD-3-Clause, header-only, downloaded at build time; the default), or optionally
 [FFTW](https://www.fftw.org) (GPL, opt-in). Builds with pocketfft include its licence,
 `Licence_pocketfft.txt`, in `CImg.ofx.bundle/Contents/Resources`.
@@ -319,6 +319,7 @@ grouping).
 * BlurCImg: Blur input stream by a quasi-Gaussian or Gaussian filter (recursive implementation), or compute derivatives.
 * ChromaBlurCImg: Blur the chrominance components (usually to prep strongly compressed and chroma subsampled footage for keying).
 * ConvolveCImg: Convolve the input by an arbitrary kernel image (e.g. an aperture shape, for bokeh effects), using the FFT.
+* DefocusCImg: Lens blur (defocus) of the whole image, with an antialiased disc, Gaussian, bladed (polygonal iris) or custom (bokeh kernel from the Filter input, e.g. made with DiscBlades) aperture.
 * DenoiseSharpen: Denoise and/or sharpen images using wavelet-based algorithms.
 * DilateCImg/ErodeCImg: Dilate/erode input stream by a rectangular structuring element of specified size and Neumann (a.k.a. nearest) boundary conditions.
 * DirBlur (Transform)OFX: Directional blur, the mean of transformed copies of the image.
@@ -574,7 +575,7 @@ to the prefix (or absolute). The main options are:
 ### CImg.h and FFT
 
 The CImg plugins take `-DFFT=pocketfft|pow2|fftw3`, the library of the Fourier
-transforms of ConvolveCImg, ZDefocusCImg and the `fft()` of ExpressionCImg:
+transforms of ConvolveCImg, DefocusCImg, ZDefocusCImg and the `fft()` of ExpressionCImg:
 - `pocketfft` (default): header-only, downloaded at a pinned commit, any image size.
   It has no dependency and no global state shared with other plugins, and it was faster
   than FFTW in our benchmarks. On Windows it is single-threaded (`POCKETFFT_NO_MULTITHREADING`,

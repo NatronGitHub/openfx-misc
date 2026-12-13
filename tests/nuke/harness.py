@@ -650,6 +650,8 @@ def ofx_input_spec(name, case_dir):
     spec = "file:%s+%s.alpha.pfm" % (rgb, name)
     if (x1, y1) != (0, 0):
         spec += "@%d,%d" % (x1, y1)
+    if image.get("format"):
+        spec += "%%%d,%d,%d,%d" % image["format"]
     if image.get("premult"):
         spec += "#premult"
     if image.get("rgb"):

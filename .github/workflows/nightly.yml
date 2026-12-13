@@ -200,11 +200,11 @@ jobs:
             options: -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=20
           # OpenMP: Apple clang with the MacPorts libomp (not deployed). FFT=pow2: CImg's own FFT
           # (no FFT library), the configuration of the rare builds without one, whose FFT renders
-          # (CImgConvolve and CImgZDefocus) the render test checks (rendertest_only).
+          # (CImgConvolve, CImgDefocus and CImgZDefocus) the render test checks (rendertest_only).
           - name: OpenMP pow2
             config: release
             options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release -DFFT=pow2 -DOFX_BUILD_HOSTDEMO=ON
-            rendertest_only: '^CImg(Convolve|ZDefocus)'
+            rendertest_only: '^CImg(Convolve|Z?Defocus)'
     steps:
       - name: Checkout branch
         uses: actions/checkout@v5

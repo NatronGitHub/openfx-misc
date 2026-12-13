@@ -47,7 +47,7 @@
 #endif
 
 #include "CImgFilter.h" // CImg.h, with the abort mechanism used by all CImg plugins
-#include "CImgAperture.h" // the apertures, the Source loading and the output mix
+#include "CImgAperture.h" // the apertures, the Source loading and the output mix, shared with DefocusCImg
 
 using namespace OFX;
 using namespace cimg_library;

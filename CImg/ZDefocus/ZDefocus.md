@@ -55,7 +55,8 @@ the kernel levels and the slices, the gamma correction and the bloom, the proces
 slice (its kernel, the choice between a direct convolution and the FFT, the fill of the hidden
 background, the merge, and Blur Inside), and the output. The setup outputs, which show the
 intermediate results instead of the defocused image, come next, and then a reference list of
-the parameters.
+the parameters. Section 8.7 gives the variants of the apertures that only DefocusCImg, the lens
+blur without depth, uses.
 
 The last part steps back from the code: the edge cases and how each one is handled, the cost of
 a render, what a port to the GPU would take, the known differences from the reference host whose
@@ -154,19 +155,19 @@ focus, the Depth of Field and `Size`. The focus is Focus Plane (C), or, with Use
 Depth value at the Focal Point, read at render time from the Depth image
 ([`getFocusValue()`](CImgZDefocus.cpp#L1103-L1125)); if that pixel is not available or is
 NaN, Focus Plane (C) is used. The Mask image and Mix give the
-[`OutputMix`](../CImgAperture.h#L1061-L1090) that the last stage applies.
+[`OutputMix`](../CImgAperture.h#L1195-L1224) that the last stage applies.
 
 The last choice is the processed region. A rendered pixel receives light from every pixel within
 the largest kernel radius around it, so the region to process is the render window (within the
 Source bounds) padded by the blur padding of Maximum Size: $\lceil r\rceil + 1$ pixels for a
-radius $r$ in pixels ([`blurPadding()`](../CImgAperture.h#L73-L80),
-[`renderPadding()`](../CImgAperture.h#L101-L113)). [`getRegionsOfInterest()`](CImgZDefocus.cpp#L1610-L1658)
+radius $r$ in pixels ([`blurPadding()`](../CImgAperture.h#L74-L81),
+[`renderPadding()`](../CImgAperture.h#L102-L114)). [`getRegionsOfInterest()`](CImgZDefocus.cpp#L1610-L1658)
 asks the host for the same padding, converted to canonical coordinates, and also for the Focal
 Point pixel of the Depth input and, with the Image filter, for the whole Filter image.
 
 Blur sizes are in canonical coordinates. A canonical radius $r$ is $r\,s_y$ pixels along y and
 $r\,s_x/p$ along x, with $(s_x, s_y)$ the render scale and $p$ the pixel aspect ratio
-([`pixelRadius()`](../CImgAperture.h#L90-L99)), so that on non-square pixels the bokeh is a circle on the
+([`pixelRadius()`](../CImgAperture.h#L91-L100)), so that on non-square pixels the bokeh is a circle on the
 displayed image and an ellipse in pixels.
 
 ## 4. Loading the Source
@@ -174,13 +175,13 @@ displayed image and an ellipse in pixels.
 The slices are cut out of the Source and blurred, and both operations need the Source in a form
 where blurring is meaningful, which is what this stage provides.
 
-[`loadPremultiplied()`](../CImgAperture.h#L1011-L1041) copies the processed region of the Source into a
+[`loadPremultiplied()`](../CImgAperture.h#L1145-L1175) copies the processed region of the Source into a
 planar float image, premultiplied: an unpremultiplied RGBA Source has its colours multiplied by
 its alpha, since blurring unpremultiplied colours would give the transparent pixels' colours as
 much weight as the opaque ones (an alpha below 0 counts as 0, as in the other plug-ins).
 Outside of the Source, the pixels repeat the nearest edge pixel
-of its region of definition ([`clampToBounds()`](../CImgAperture.h#L972-L980),
-[`sourceEdges()`](../CImgAperture.h#L982-L991)). These edge-repeat boundary conditions keep the image edges
+of its region of definition ([`clampToBounds()`](../CImgAperture.h#L1106-L1114),
+[`sourceEdges()`](../CImgAperture.h#L1116-L1125)). These edge-repeat boundary conditions keep the image edges
 from darkening (with zeros outside) or from brightening, and the same repeat applies to the
 depth (next section), so that a slice that reaches the edge keeps its full mask there and the
 farther slices do not show through it. The pixels that the host did not provide are zero.
@@ -393,31 +394,31 @@ same blur, so the fill costs no extra blur call.
 ### 8.3 The apertures
 
 The aperture is the kernel of the blur, and so the shape of the bokeh.
-[`apertureBlur()`](../CImgAperture.h#L920-L962) blurs all the channels of the layer with it, in place,
+[`apertureBlur()`](../CImgAperture.h#L1043-L1096) blurs all the channels of the layer with it, in place,
 with zero boundary conditions outside of the crop: the processed region already contains the
 kernel of every rendered pixel, so only the pixels that are processed but not rendered read
 these zeros. Each aperture is a true convolution (the kernel is mirrored, as the FFT product
 mirrors it), which is the right operation for a point spread function. In what follows,
 $(r_x, r_y)$ are the kernel radii in pixels of section 8.1.
 
-**The Gaussian** ([`gaussianBlur()`](../CImgAperture.h#L219-L229)) has the standard deviation $r/\sqrt8$
+**The Gaussian** ([`gaussianBlur()`](../CImgAperture.h#L222-L233)) has the standard deviation $r/\sqrt8$
 along each axis, truncated to $\lvert dx\rvert \le \lfloor r_x\rfloor$ and $\lvert dy\rvert \le
-\lfloor r_y\rfloor$ ([`truncatedGaussianBlur()`](../CImgAperture.h#L177-L217)). With this
+\lfloor r_y\rfloor$ ([`truncatedGaussianBlur()`](../CImgAperture.h#L178-L220)). With this
 standard deviation, the Gaussian at the radius is $e^{-4}$, 1.8 % of its peak, so the truncation
 gives it the support of the disc, and an exact tile, while changing it little. It is separable,
 and spreads less than the disc (0.72 to 0.76 times its standard deviation), so draft and proxy
 renders, which always use it, look slightly sharper than a Disc render.
 
-**The Disc** ([`discBlur()`](../CImgAperture.h#L479-L495)) is an exact antialiased ellipse. Its edge is the
+**The Disc** ([`discBlur()`](../CImgAperture.h#L530-L547)) is an exact antialiased ellipse. Its edge is the
 ellipse of radii $(e_x, e_y) = (r_x, r_y)\,(e - 1/2)/e$, with $e = \max(r_x, r_y)$: half a
-pixel inside the blur radius along the larger axis ([`kDiscEdgeInset`](../CImgAperture.h#L231-L235)),
+pixel inside the blur radius along the larger axis ([`kDiscEdgeInset`](../CImgAperture.h#L235-L239)),
 so that along that axis the kernel pixels, those that the ellipse covers even partly, are the
 pixels whose centers are within the blur radius, and the kernel fits the blur padding. Each
 kernel pixel weighs the area of the pixel square inside the ellipse
-([`discWeight()`](../CImgAperture.h#L295-L304), [`ellipseCoverage()`](../CImgAperture.h#L275-L293)): scaled along
+([`discWeight()`](../CImgAperture.h#L299-L308), [`ellipseCoverage()`](../CImgAperture.h#L279-L297)): scaled along
 x, the ellipse is a circle, and the area of a circle within a rectangle is a sum of four corner
-areas ([`discCornerArea()`](../CImgAperture.h#L263-L273)), each an exact integral of
-$\sqrt{R^2 - u^2}$ ([`discQuadrantArea()`](../CImgAperture.h#L237-L261)). The figure below shows two
+areas ([`discCornerArea()`](../CImgAperture.h#L267-L277)), each an exact integral of
+$\sqrt{R^2 - u^2}$ ([`discQuadrantArea()`](../CImgAperture.h#L241-L265)). The figure below shows two
 rows of the Disc kernel of blur radius 4.3, whose edge is the circle of radius 3.8.
 
 ![The weights of two rows of the Disc kernel of radius 4.3](doc/disc_coverage.png)
@@ -431,20 +432,20 @@ radius continuously.
 
 The weights of each kernel row decrease away from its center, so the row is a sum of nested
 centered boxes: a box of half-width $j$ with the weight $w(j) - w(j + 1)$
-([`boxRowKernel()`](../CImgAperture.h#L349-L380)). The inside of the ellipse, where the weights are 1, is
+([`boxRowKernel()`](../CImgAperture.h#L384-L416)). The inside of the ellipse, where the weights are 1, is
 a single box per row, and each edge pixel adds one. A box costs one difference of the prefix
-sums of its row ([`boxRowConvolve()`](../CImgAperture.h#L382-L445)), so a pixel costs about one lookup
+sums of its row ([`boxRowConvolve()`](../CImgAperture.h#L418-L489)), so a pixel costs about one lookup
 per row and per edge pixel: the cost grows with the radius, not with the kernel area.
-[`boxRowBlur()`](../CImgAperture.h#L447-L477) normalizes the kernel by the sum of its weights and picks
+[`boxRowBlur()`](../CImgAperture.h#L491-L528) normalizes the kernel by the sum of its weights and picks
 between this direct convolution and the FFT (section 8.4).
 
 **The blend** of the two, for a Filter Shape $\phi$ in $(0, 1)$
-([`blendBlur()`](../CImgAperture.h#L701-L722), [`blendWeight()`](../CImgAperture.h#L687-L699)), is flat up to $\phi$
+([`blendBlur()`](../CImgAperture.h#L822-L844), [`blendWeight()`](../CImgAperture.h#L808-L820)), is flat up to $\phi$
 times the radius and falls off as the Gaussian beyond it: with $d$ the distance to the center in
 units of the radius and $t = (d - \phi)/(1 - \phi)$, the weight is 1 for $t \le 0$ and
 $e^{-4t^2}$ beyond, truncated as the Gaussian. At $\phi = 0$ this is the Gaussian aperture.
 
-**The Bladed filter** ([`BladedFilter`](../CImgAperture.h#L724-L896), [`bladedBlur()`](../CImgAperture.h#L898-L918))
+**The Bladed filter** ([`BladedFilter`](../CImgAperture.h#L846-L1018), [`bladedBlur()`](../CImgAperture.h#L1020-L1041))
 is a polygonal iris. In units of the radius of its corners, it has Blades corners on the unit
 circle, the first at the angle Rotation (counter-clockwise, 0 to the right), and each side is
 $(1 - \rho)$ times the straight side plus $\rho$ times the arc of the unit circle between its
@@ -460,11 +461,11 @@ averaged over $8\times 8$ samples. A filter with no area (2 blades at Roundness 
 covers everything) keeps a line half a pixel thick, or the tips of its corners, half a pixel
 deep.
 
-**The Image filter** ([`ImageFilter`](../CImgAperture.h#L537-L549), [`imageBlur()`](../CImgAperture.h#L656-L685)) is
+**The Image filter** ([`ImageFilter`](../CImgAperture.h#L657-L669), [`imageBlur()`](../CImgAperture.h#L776-L806)) is
 the Filter Channel of the Filter input within its region of definition, centered on its center.
-For a kernel radius $r$, [`resizeImageKernel()`](../CImgAperture.h#L605-L654) scales the Filter so
+For a kernel radius $r$, [`resizeImageKernel()`](../CImgAperture.h#L725-L774) scales the Filter so
 that its larger dimension spans $2r$ pixels (the other in proportion), puts its center on the
-kernel center, and resamples it with Image Filter ([`resampleWeights()`](../CImgAperture.h#L551-L583)),
+kernel center, and resamples it with Image Filter ([`resampleWeights()`](../CImgAperture.h#L671-L703)),
 widened by the ratio when the kernel is smaller than the Filter so that every Filter pixel
 counts; Clamp Image Filter then sets the negative values to 0. The kernel stays within the blur
 padding. With Use Input Channels, each colour channel of the Source is blurred with the same
@@ -473,10 +474,10 @@ channel of the Filter, and the masks with the Filter Channel.
 ### 8.4 Direct convolution or FFT
 
 Each aperture can blur directly or with an FFT of the same kernel, and the choice only changes
-the cost, so it is made by a cost model ([`convolutionCost()`](../CImgAperture.h#L151-L161)). A direct
+the cost, so it is made by a cost model ([`convolutionCost()`](../CImgAperture.h#L152-L162)). A direct
 convolution costs $T$ taps per pixel of the image, $T\,WH$ in all, with $W\times H$ the size of
 the layer. An FFT convolution of the image zero-padded by the kernel costs
-$\kappa\,F$, with $\kappa = 100$ ([`kFFTCost`](../CImgAperture.h#L65-L67), measured with pocketfft on
+$\kappa\,F$, with $\kappa = 100$ ([`kFFTCost`](../CImgAperture.h#L66-L68), measured with pocketfft on
 1920x1080 frames) and $F$ the area of the padded FFT image, each side rounded up to a fast FFT
 size (`cimgFFTSize()` in [CImgFFTConvolve.h](../CImgFFTConvolve.h): the smallest 5-smooth number
 at least as large). The flowchart shows the choice for each aperture.
@@ -565,17 +566,62 @@ in a crop grown by one pixel for the Blur Inside kernel. When it is blurred, its
 pixels get the level-0 kernel as any slice, and its in-focus pixels are merged after them,
 over the blurred slice 0.
 
+### 8.7 DefocusCImg: the span disc, the row step and Full Precision
+
+DefocusCImg, the lens blur without depth, blurs the whole image with one kernel and no slices,
+through the same apertures of [CImgAperture.h](../CImgAperture.h), the same loading of the
+Source (section 4) and the same output (section 9). Three variants of these apertures are its
+own, and ZDefocusCImg never uses them: each one is a defaulted argument that keeps
+ZDefocusCImg's behaviour.
+
+**The span disc** ([`spanDiscBlur()`](../CImgAperture.h#L562-L585), [`spanDiscWeight()`](../CImgAperture.h#L310-L330))
+is DefocusCImg's Disc at Filter Shape 1. It is the ellipse of radii $(r_x, r_y)$ whose four
+quarters are pulled one pixel apart along both axes, so that a radius of 1 gives a $3\times 3$
+box and the kernel is $2\lceil r\rceil + 1$ pixels wide. Each row is a span whose end pixel has
+the fraction of it that the span covers, and the last row has the fraction of it that the
+disc covers:
+
+$$
+w(d_x, d_y) = \min\bigl(1, \max(0, h(d_y) - (|d_x| - 1))\bigr)\,
+\min\bigl(1, \max(0, r_y - (|d_y| - 1))\bigr),
+\qquad
+h(d_y) = r_x \sqrt{1 - \left(\frac{\max(0, |d_y| - 1)}{r_y}\right)^2}.
+$$
+
+Its rows are sums of nested boxes, as the Disc's (section 8.3), so it goes through the same
+prefix sums ([`boxRowBlur()`](../CImgAperture.h#L491-L528) with `eDiscEdgeSpan`), and the same
+handling of the NaN and infinite pixels (section 12).
+
+**The row step** is DefocusCImg's Quality, for the span disc only. From a vertical radius of
+twice Quality on, the blur uses one row of the Source in $n = \lfloor r_y/\text{Quality}\rfloor$,
+the rows whose absolute $y$ is a multiple of $n$, so that a tile gives the same pixels as a full
+render. DefocusCImg zeroes the other rows of the Source and of the coverage channel before the
+blur, and [`boxRowConvolve()`](../CImgAperture.h#L418-L489) skips them, which divides its cost by
+$n$; the output, divided by the coverage (section 9), is normalized by the weights of the rows
+that each pixel uses, and a constant image stays constant. The other apertures blur every row,
+since they would not skip the zeroed rows, and with Use Input Channels the coverage, blurred
+with the Filter Channel's kernel, would not weigh the sampled rows as each channel's kernel does.
+
+**Full Precision** (DefocusCImg's Method) never uses the FFT, whose round-off leaves values of
+the order of $10^{-7}$ times the image values where the blur is zero: every aperture convolves
+directly, whatever the cost model of section 8.4 says. This also holds on an image with NaN or
+infinite pixels: the direct convolution of the blend, Bladed and Image kernels
+([`kernelConvolveDirect()`](../CImgAperture.h#L587-L629)) leaves them out, then adds their
+products by the kernel over their footprint, as the FFT path does, so that they only reach the
+pixels whose kernel covers them. With Accelerated (the default) and in ZDefocusCImg, such an
+image takes the FFT path for these kernels (section 12).
+
 ## 9. The output
 
 The slices are merged; the last stage turns the merged result into the output image, inverting
-on each pixel what the earlier stages did to the Source ([`writeOutput()`](../CImgAperture.h#L1148-L1181)).
-It divides the result by its coverage ([`normalizeByCoverage()`](../CImgAperture.h#L1108-L1124)),
+on each pixel what the earlier stages did to the Source ([`writeOutput()`](../CImgAperture.h#L1282-L1315)).
+It divides the result by its coverage ([`normalizeByCoverage()`](../CImgAperture.h#L1242-L1258)),
 which fills the holes of the far slices (section 8.5); a pixel whose coverage is below $10^{-6}$
-([`kMinWeight`](../CImgAperture.h#L62-L63)) is 0. It inverts the Gamma Correction
-([`inverseGammaCorrect()`](../CImgAperture.h#L1126-L1133)). It unpremultiplies the colours of an
-unpremultiplied RGBA Source ([`unpremultiplyPixel()`](../CImgAperture.h#L1135-L1146)); below an
+([`kMinWeight`](../CImgAperture.h#L63-L64)) is 0. It inverts the Gamma Correction
+([`inverseGammaCorrect()`](../CImgAperture.h#L1260-L1267)). It unpremultiplies the colours of an
+unpremultiplied RGBA Source ([`unpremultiplyPixel()`](../CImgAperture.h#L1269-L1280)); below an
 alpha of $10^{-6}$, which cannot be told from the FFT's round-off (it scales with the image
-values), the colours are 0 rather than an arbitrary quotient. Last, [`mixPixel()`](../CImgAperture.h#L1092-L1106)
+values), the colours are 0 rather than an arbitrary quotient. Last, [`mixPixel()`](../CImgAperture.h#L1226-L1240)
 mixes the pixel with the Source: by Mix times the Mask (inverted with Invert Mask, through the
 fringe with Fringe), and the channels that are not processed (R, G, B, A; A for a single-channel
 image) are the Source's.
@@ -661,15 +707,15 @@ here, since each one involves several stages.
   Focal Point falls back to Focus Plane (C) (section 3). The Source values are not filtered: a
   NaN or an infinity reaches the pixels whose kernel covers it, as with any direct convolution,
   and no others. The Disc's prefix sums leave the non-finite pixels out, and a box that holds one
-  is summed pixel by pixel ([`boxRowConvolve()`](../CImgAperture.h#L382-L445)). The FFT convolutions
+  is summed pixel by pixel ([`boxRowConvolve()`](../CImgAperture.h#L418-L489)). The FFT convolutions
   zero them, and also the finite pixels so large that a frequency would overflow the float range,
   and add their products by the kernel over their footprints afterwards
   ([`cimgConvolveFFT()`](../CImgFFTConvolve.h#L217-L372)); the footprint is the kernel pixels that are not
   zero. An image with a non-finite pixel always takes this FFT path for the Bladed, blend and
-  Image filters ([`kernelBlur()`](../CImgAperture.h#L510-L535)), whose direct convolution would also give
+  Image filters ([`kernelBlur()`](../CImgAperture.h#L631-L655)), whose direct convolution would also give
   $0\cdot\infty$ = NaN at the zero pixels of the kernel, so both paths give the same footprint.
-  The premultiplication is the one of the other plug-ins ([`premultipliedAlpha()`](../CImgAperture.h#L993-L1000),
-  [`premultiply()`](../CImgAperture.h#L1002-L1009)): an alpha at or below 0, or NaN, is 0 and gives colours of
+  The premultiplication is the one of the other plug-ins ([`premultipliedAlpha()`](../CImgAperture.h#L1127-L1134),
+  [`premultiply()`](../CImgAperture.h#L1136-L1143)): an alpha at or below 0, or NaN, is 0 and gives colours of
   0, an infinite colour included, and an infinite alpha counts as FLT_MAX. An opaque slice hides
   what is behind it, even a NaN or an infinity ([`mergeOver()`](CImgZDefocus.cpp#L695-L715)). A float product
   that overflows, in the premultiplication, is an infinity, and so is the Bloom's boosted colour
@@ -729,22 +775,22 @@ not worth it for the small blurs of a preview, which a CPU already renders in a 
 second. No stage is a poor fit, but two need care: the Disc's prefix sums, because of their
 precision, and the list of the pixels that the FFT leaves out, which is a scatter.
 
-**The per-pixel stages.** [`loadPremultiplied()`](../CImgAperture.h#L1011-L1041) with its edge repeat,
+**The per-pixel stages.** [`loadPremultiplied()`](../CImgAperture.h#L1145-L1175) with its edge repeat,
 [`sliceCoordinates()`](CImgZDefocus.cpp#L717-L738), [`applyGammaCorrection()`](CImgZDefocus.cpp#L774-L789),
 [`applyBloom()`](CImgZDefocus.cpp#L791-L822), [`setSliceLayer()`](CImgZDefocus.cpp#L873-L892),
 [`fillHiddenBackground()`](CImgZDefocus.cpp#L656-L693), [`mergeOver()`](CImgZDefocus.cpp#L695-L715) and
-[`writeOutput()`](../CImgAperture.h#L1148-L1181) each read and write one pixel (the edge repeat reads a clamped
+[`writeOutput()`](../CImgAperture.h#L1282-L1315) each read and write one pixel (the edge repeat reads a clamped
 address). Each is one thread per output pixel, one pass over its image, with no shared memory. The
 slice bounding boxes of [`sliceBoxes()`](CImgZDefocus.cpp#L740-L753) are a reduction, with integer min and max
 atomics or a tree reduction, both deterministic. The images that stay on the GPU are the Source,
 the slice coordinates, the result ($n_c + 1$ channels) and one layer: the memory of section 13,
 which fits a GPU of a few GB up to 4K.
 
-**The blurs.** The Gaussian ([`gaussianBlur()`](../CImgAperture.h#L219-L229)) is two separable 1D passes:
+**The blurs.** The Gaussian ([`gaussianBlur()`](../CImgAperture.h#L222-L233)) is two separable 1D passes:
 one thread per output pixel, its row or column of taps staged in shared (threadgroup) memory, and
 one intermediate image. The blend, Bladed and Image filters are a 2D gather with the kernel in
 constant or shared memory, $(2r + 1)^2$ taps per pixel, and, as on the CPU, the FFT takes over
-above some radius, set by a cost model measured on the GPU. The Disc ([`boxRowConvolve()`](../CImgAperture.h#L382-L445))
+above some radius, set by a cost model measured on the GPU. The Disc ([`boxRowConvolve()`](../CImgAperture.h#L418-L489))
 needs the prefix sums of each row: a parallel scan per row (one workgroup per row, or a
 decoupled look-back scan), then a gather of two prefix values per box. The FFT path
 ([`cimgConvolveFFT()`](../CImgFFTConvolve.h#L217-L372)) is a library FFT of the padded layer, a per-frequency
@@ -752,7 +798,7 @@ product with the kernel's FFT, and an inverse FFT: three passes over the padded 
 kernel's FFT once per slice. Its add-back of the left-out pixels is a scatter; on a GPU it is better
 as a gather, each output pixel looping over the left-out pixels within the kernel radius, found
 through a compacted list (a stream compaction, which is itself a scan), so that the sum order does
-not depend on the scheduling. The kernel weights ([`discWeight()`](../CImgAperture.h#L295-L304), the Bladed
+not depend on the scheduling. The kernel weights ([`discWeight()`](../CImgAperture.h#L299-L308), the Bladed
 polygon, the Image filter's resampling) stay on the CPU: they are small, computed once per level,
 and uploaded.
 
