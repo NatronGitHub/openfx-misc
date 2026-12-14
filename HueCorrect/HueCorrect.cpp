@@ -89,6 +89,8 @@ static bool gParametricPeriodic = false;
 //      divides and re-multiplies by 1 - alpha
 // #271, in the current minor versions: R, G and B checkboxes (all checked by default) choose
 //      the channels to process; the others are the source's
+// #598, in the current minor versions: HueKeyer has an Invert checkbox (checked by default, the
+//      previous output); unchecked, the output alpha is the key itself instead of 1 - key
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -1119,16 +1121,22 @@ mRegisterPluginFactoryInstance(p)
 #define kPluginKeyerDescription \
     "Compute a key depending on hue value.\n" \
     "Hue and saturation are computed from the the source RGB values. Depending on the hue value, the various adjustment values are computed, and then applied:\n" \
-    "amount: output transparency for the given hue (amount=1 means alpha=0).\n" \
-    "sat_thrsh: if source saturation is below this value, the output transparency is gradually decreased."
+    "amount: the key for the given hue.\n" \
+    "sat_thrsh: if source saturation is below this value, the key is gradually decreased.\n" \
+    "The output alpha is 1 - key when Invert is checked (the default: amount=1 means alpha=0, which mattes a foreground from a bluescreen), and the key itself otherwise."
 
 #define kPluginKeyerIdentifier "net.sf.openfx.HueKeyer"
 
 #define kParamKeyerHue "hue"
 #define kParamKeyerHueLabel "Hue Curves"
 #define kParamKeyerHueHint "Hue-dependent alpha lookup curves:\n" \
-    "amount: transparency (1-alpha) amount for the given hue\n" \
-    "sat_thrsh: if source saturation is below this value, transparency is decreased progressively."
+    "amount: the key for the given hue (1-alpha when Invert is checked)\n" \
+    "sat_thrsh: if source saturation is below this value, the key is decreased progressively."
+
+#define kParamKeyerInvert "invert"
+#define kParamKeyerInvertLabel "Invert"
+#define kParamKeyerInvertHint "Output 1 - key in alpha (the default), which is useful for matting a foreground from a bluescreen. Unchecked, the output alpha is the key itself."
+#define kParamKeyerInvertDefault true
 
 #define kCurveKeyerAmount 0
 #define kCurveKeyerSatThrsh 1
@@ -1140,15 +1148,19 @@ class HueKeyerProcessorBase
 {
 protected:
     const Image *_srcImg;
+    bool _invert; // the output alpha is 1 - key (else the key)
 
 public:
     HueKeyerProcessorBase(ImageEffect &instance)
         : ImageProcessor(instance)
         , _srcImg(NULL)
+        , _invert(kParamKeyerInvertDefault)
     {
     }
 
     void setSrcImg(const Image *v) {_srcImg = v; }
+
+    void setInvert(bool v) {_invert = v; }
 };
 
 template<class PIX, int maxValue>
@@ -1254,8 +1266,9 @@ private:
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
                 if (!srcPix) {
+                    // no source: the key is 0
                     std::fill( dstPix, dstPix + 3, PIX() );
-                    dstPix[3] = maxValue;
+                    dstPix[3] = _invert ? maxValue : 0;
                 } else {
                     std::copy(srcPix, srcPix + 3, dstPix);
                     float r = sampleToFloat<PIX, maxValue>(srcPix[0]);
@@ -1284,7 +1297,7 @@ private:
                         a = amount * s / sat_thrsh;
                     }
                     std::copy(srcPix, srcPix + 3, dstPix);
-                    dstPix[3] = floatToSample<PIX, maxValue>(1. - a);
+                    dstPix[3] = floatToSample<PIX, maxValue>(_invert ? 1. - a : a);
                 }
                 // increment the dst pixel
                 dstPix += nComponents;
@@ -1325,6 +1338,8 @@ public:
         : ImageEffect(handle)
         , _dstClip(NULL)
         , _srcClip(NULL)
+        , _hue(NULL)
+        , _invert(NULL)
     {
 
         _dstClip = fetchClip(kOfxImageEffectOutputClipName);
@@ -1338,6 +1353,8 @@ public:
                                _srcClip->getPixelComponents() == ePixelComponentRGBA) ) );
 
         _hue = fetchParametricParam(kParamKeyerHue);
+        _invert = fetchBooleanParam(kParamKeyerInvert);
+        assert(_hue && _invert);
     }
 
 private:
@@ -1352,6 +1369,7 @@ private:
     Clip *_dstClip;
     Clip *_srcClip;
     ParametricParam  *_hue;
+    BooleanParam *_invert;
 };
 
 
@@ -1403,6 +1421,7 @@ HueKeyerPlugin::setupAndProcess(HueKeyerProcessorBase &processor,
 
     processor.setDstImg( dst.get() );
     processor.setSrcImg( src.get() );
+    processor.setInvert( _invert->getValueAtTime(time) );
     processor.setRenderWindow(args.renderWindow, args.renderScale);
     processor.process();
 } // HueKeyerPlugin::setupAndProcess
@@ -1580,6 +1599,17 @@ HueKeyerPluginFactory::describeInContext(ImageEffectDescriptor &desc,
             }
         }
 
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+
+    // invert, after the curves (the reference knob order)
+    {
+        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamKeyerInvert);
+        param->setLabel(kParamKeyerInvertLabel);
+        param->setHint(kParamKeyerInvertHint);
+        param->setDefault(kParamKeyerInvertDefault);
         if (page) {
             page->addChild(*param);
         }

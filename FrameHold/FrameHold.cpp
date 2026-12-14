@@ -22,6 +22,8 @@
  */
 
 #include <algorithm>
+#include <cfloat> // DBL_MAX
+#include <climits> // INT_MAX
 #include <cmath>
 #include <string>
 #include <stdio.h> // for snprintf & _snprintf
@@ -59,8 +61,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              the sublabel shows the frame as the host displays it (kOfxImageClipPropDisplayTimeOffset, display only);
 //              a "Set to Current Frame" button sets First Frame; on Natron >= 2.6, connecting the Source sets First Frame
 //              to the current frame if it was never set (#307)
-#define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+// version 2.0: First Frame and Increment are fractional, and a Mode parameter (first) says how they are used:
+//              Whole Frames (the default) truncates them toward zero, Fractional Time uses them as they are
+//              (#598). With whole values, both modes and version 1 hold the same frames. Version 1 (integer
+//              First Frame and Increment) is kept, obsolete, for old projects.
+#define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -68,6 +75,23 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kSupportsMultipleClipPARs false
 #define kSupportsMultipleClipDepths false
 #define kRenderThreadSafety eRenderFullySafe
+
+#define kParamRoundingMode "roundingMode"
+#define kParamRoundingModeLabel "Mode"
+#define kParamRoundingModeHint "How First Frame and Increment are used."
+#define kParamRoundingModeOptionWhole "Whole Frames", "Truncate First Frame and Increment toward zero to whole numbers of frames (e.g. 5.75 gives 5, -2.75 gives -2), so that only whole input frames are held.", "whole"
+#define kParamRoundingModeOptionFractional "Fractional Time", "Use the exact First Frame and Increment, which may hold the input at times between frames.", "fractional"
+
+enum RoundingModeEnum
+{
+    eRoundingModeWhole = 0,
+    eRoundingModeFractional,
+};
+
+#define kParamRoundingModeDefault eRoundingModeWhole
+
+// the first major version with a fractional First Frame and Increment, and the Mode
+static constexpr unsigned kVersionFractional = 2;
 
 #define kParamFirstFrame "firstFrame"
 #define kParamFirstFrameLabel "First Frame"
@@ -81,7 +105,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamSetToCurrentFrameHint "Set First Frame to the current frame, within the frame range of the Source (a key at that frame if First Frame is animated)."
 #define kParamIncrement "increment"
 #define kParamIncrementLabel "Increment"
-#define kParamIncrementHint "If increment is 0, only the \"firstFrame\" will be held. If it is positive, every multiple of \"increment\" plus \"firstFrame\" will be held for \"increment\" frames afterwards (before if it is negative)."
+#define kParamIncrementHint "If Increment is 0, only First Frame is held. If it is positive, First Frame plus every multiple of Increment is held for Increment frames afterwards."
 
 ////////////////////////////////////////////////////////////////////////////////
 /** @brief The plugin that does our work */
@@ -90,12 +114,17 @@ class FrameHoldPlugin
 {
 public:
     /** @brief ctor */
-    FrameHoldPlugin(OfxImageEffectHandle handle)
+    FrameHoldPlugin(OfxImageEffectHandle handle,
+                    unsigned majorVersion)
         : ImageEffect(handle)
+        , _majorVersion(majorVersion)
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _firstFrame(NULL)
         , _increment(NULL)
+        , _firstFrameV2(NULL)
+        , _incrementV2(NULL)
+        , _roundingMode(NULL)
         , _firstFrameInitialised(NULL)
         , _sublabel(NULL)
     {
@@ -109,11 +138,18 @@ public:
                                _srcClip->getPixelComponents() == ePixelComponentRGB ||
                                _srcClip->getPixelComponents() == ePixelComponentRGBA) ) );
 
-        _firstFrame = fetchIntParam(kParamFirstFrame);
-        _increment = fetchIntParam(kParamIncrement);
+        if (_majorVersion >= kVersionFractional) {
+            _roundingMode = fetchChoiceParam(kParamRoundingMode);
+            _firstFrameV2 = fetchDoubleParam(kParamFirstFrame);
+            _incrementV2 = fetchDoubleParam(kParamIncrement);
+        } else {
+            _firstFrame = fetchIntParam(kParamFirstFrame);
+            _increment = fetchIntParam(kParamIncrement);
+        }
         _firstFrameInitialised = fetchBooleanParam(kParamFirstFrameInitialised);
         _sublabel = fetchStringParam(kNatronOfxParamStringSublabelName);
-        assert(_firstFrame && _increment && _firstFrameInitialised && _sublabel);
+        assert( ( (_firstFrame && _increment) || (_firstFrameV2 && _incrementV2 && _roundingMode) ) &&
+                _firstFrameInitialised && _sublabel );
 
         // finally
         syncPrivateData();
@@ -139,7 +175,13 @@ private:
     }
 
 private:
+    // First Frame and Increment at time t, as they are used (truncated in Whole Frames mode)
+    void getFirstFrameAndIncrement(double t, double& firstFrame, double& increment) const;
+
     double getSourceTime(double time) const;
+
+    // the number of keys of First Frame
+    int getFirstFrameNumKeys() const;
 
     void updateSublabel(double time);
 
@@ -148,11 +190,15 @@ private:
     static bool hostSkipsChangedClipOnLoad();
 
 private:
+    const unsigned _majorVersion;
     // do not need to delete these, the ImageEffect is managing them for us
     Clip *_dstClip;            /**< @brief Mandated output clips */
     Clip *_srcClip;            /**< @brief Mandated input clips */
-    IntParam  *_firstFrame;
-    IntParam  *_increment;
+    IntParam  *_firstFrame;    /**< @brief version 1 */
+    IntParam  *_increment;     /**< @brief version 1 */
+    DoubleParam *_firstFrameV2; /**< @brief version 2: maybe fractional */
+    DoubleParam *_incrementV2;  /**< @brief version 2: maybe fractional */
+    ChoiceParam *_roundingMode; /**< @brief version 2 */
     BooleanParam *_firstFrameInitialised;
     StringParam *_sublabel;
 };
@@ -164,39 +210,73 @@ private:
 ////////////////////////////////////////////////////////////////////////////////
 // basic plugin render function, just a skelington to instantiate templates from
 
-// figure the frame we should be retiming from
+void
+FrameHoldPlugin::getFirstFrameAndIncrement(double t,
+                                           double& firstFrame,
+                                           double& increment) const
+{
+    if (_majorVersion < kVersionFractional) {
+        // version 1 has no Mode: its integer values are whole numbers of frames
+        firstFrame = _firstFrame->getValueAtTime(t);
+        increment = _increment->getValueAtTime(t);
+
+        return;
+    }
+    firstFrame = _firstFrameV2->getValueAtTime(t);
+    increment = _incrementV2->getValueAtTime(t);
+    if (static_cast<RoundingModeEnum>( _roundingMode->getValueAtTime(t) ) == eRoundingModeWhole) {
+        firstFrame = std::trunc(firstFrame);
+        increment = std::trunc(increment);
+    }
+}
+
+// figure the frame we should be retiming from: First Frame, or with an Increment, the latest multiple of
+// Increment after First Frame that is not after t (the same in both modes: only the values differ)
 double
 FrameHoldPlugin::getSourceTime(double t) const
 {
-    int firstFrame, increment;
+    double firstFrame, increment;
 
-    _firstFrame->getValueAtTime(t, firstFrame);
-    _increment->getValueAtTime(t, increment);
-
-    if (increment == 0) {
+    getFirstFrameAndIncrement(t, firstFrame, increment);
+    if ( !std::isfinite(firstFrame) ) {
+        // a non-finite First Frame (from an expression or a link): hold the default frame
+        firstFrame = kParamFirstFrameDefault;
+    }
+    if (increment == 0.) {
         return firstFrame;
     }
+    // At an exact multiple of a fractional Increment, the quotient may be just below a whole number
+    // (e.g. 33 / 1.1 or (2 - 0.1) / 0.1): add a small relative epsilon before the floor, so that the
+    // multiple itself is held.
+    const double q = (t - firstFrame) / increment;
+    const double sourceTime = firstFrame + increment * std::floor( q + 1e-9 * std::max( 1., std::abs(q) ) );
 
-    return firstFrame + increment * std::floor( (t - firstFrame) / increment );
+    // a NaN Increment, a tiny one that overflows the quotient, or an infinite one (inf * 0): hold First Frame
+    return std::isfinite(sourceTime) ? sourceTime : firstFrame;
+}
+
+int
+FrameHoldPlugin::getFirstFrameNumKeys() const
+{
+    return (_majorVersion >= kVersionFractional) ? _firstFrameV2->getNumKeys() : _firstFrame->getNumKeys();
 }
 
 void
 FrameHoldPlugin::updateSublabel(double time)
 {
     char label[80];
-    int firstFrame, increment;
+    double firstFrame, increment;
 
-    _firstFrame->getValueAtTime(time, firstFrame);
-    _increment->getValueAtTime(time, increment);
+    getFirstFrameAndIncrement(time, firstFrame, increment);
     // First Frame is stored in the OFX time domain of the Source clip (never convert it), but it is shown
     // as the host displays it: add the display time offset of the clip the time refers to (the Source).
     // It is 0 on hosts that do not set kOfxImageClipPropDisplayTimeOffset (OFX 1.4 hosts).
     Clip* clip = _srcClip ? _srcClip : _dstClip;
     double displayFirstFrame = firstFrame + clip->getDisplayTimeOffset();
-    if (increment == 0) {
+    if (increment == 0.) {
         snprintf(label, sizeof(label), "frame %.10g", displayFirstFrame);
     } else {
-        snprintf(label, sizeof(label), "frame %.10g+n*%d", displayFirstFrame, increment);
+        snprintf(label, sizeof(label), "frame %.10g+n*%.10g", displayFirstFrame, increment);
     }
     _sublabel->setValue(label);
 }
@@ -219,7 +299,13 @@ FrameHoldPlugin::setFirstFrameToCurrentFrame(double time)
             frame = static_cast<int>( std::max( first, std::min(last, static_cast<double>(frame)) ) );
         }
     }
-    if (_firstFrame->getNumKeys() > 0) {
+    if (_majorVersion >= kVersionFractional) {
+        if (_firstFrameV2->getNumKeys() > 0) {
+            _firstFrameV2->setValueAtTime(currentFrame, frame);
+        } else {
+            _firstFrameV2->setValue(frame);
+        }
+    } else if (_firstFrame->getNumKeys() > 0) {
         _firstFrame->setValueAtTime(currentFrame, frame);
     } else {
         _firstFrame->setValue(frame);
@@ -317,7 +403,8 @@ FrameHoldPlugin::changedParam(const InstanceChangedArgs &args,
             _firstFrameInitialised->setValue(true);
         }
         updateSublabel(args.time);
-    } else if ( (paramName == kParamIncrement) && (args.reason == eChangeUserEdit) ) {
+    } else if ( ( (paramName == kParamIncrement) || (paramName == kParamRoundingMode) ) &&
+                (args.reason == eChangeUserEdit) ) {
         updateSublabel(args.time);
     } else if ( (paramName == kParamSetToCurrentFrame) && (args.reason == eChangeUserEdit) ) {
         setFirstFrameToCurrentFrame(args.time);
@@ -338,8 +425,9 @@ FrameHoldPlugin::changedClip(const InstanceChangedArgs &args,
     // also still be its default: an old project has no flag, and a value set from a script, an expression or
     // a link does not set it.
     if ( hostSkipsChangedClipOnLoad() && _srcClip && _srcClip->isConnected() &&
-         !_firstFrameInitialised->getValue() && (_firstFrame->getNumKeys() == 0) &&
-         (_firstFrame->getValue() == kParamFirstFrameDefault) ) {
+         !_firstFrameInitialised->getValue() && (getFirstFrameNumKeys() == 0) &&
+         ( ( (_majorVersion >= kVersionFractional) ? _firstFrameV2->getValue() : _firstFrame->getValue() ) ==
+           kParamFirstFrameDefault ) ) {
         setFirstFrameToCurrentFrame(args.time);
 
         return;
@@ -348,9 +436,10 @@ FrameHoldPlugin::changedClip(const InstanceChangedArgs &args,
     updateSublabel(args.time);
 }
 
-mDeclarePluginFactory(FrameHoldPluginFactory,; , {});
+mDeclarePluginFactoryVersioned(FrameHoldPluginFactory,; , {});
+template<unsigned int majorVersion>
 void
-FrameHoldPluginFactory::load()
+FrameHoldPluginFactory<majorVersion>::load()
 {
     ofxsThreadSuiteCheck();
     // we can't be used on hosts that don't perfrom temporal clip access
@@ -360,9 +449,12 @@ FrameHoldPluginFactory::load()
 }
 
 /** @brief The basic describe function, passed a plugin descriptor */
+template<unsigned int majorVersion>
 void
-FrameHoldPluginFactory::describe(ImageEffectDescriptor &desc)
+FrameHoldPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
 {
+    // version 1 (Natron 2.5 and earlier) is kept for old projects
+    desc.setIsObsolete(majorVersion < kPluginVersionMajor);
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
@@ -397,8 +489,9 @@ FrameHoldPluginFactory::describe(ImageEffectDescriptor &desc)
 }
 
 /** @brief The describe in context function, passed a plugin descriptor and a context */
+template<unsigned int majorVersion>
 void
-FrameHoldPluginFactory::describeInContext(ImageEffectDescriptor &desc,
+FrameHoldPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc,
                                           ContextEnum /*context*/)
 {
     // we are a transition, so define the sourceTo input clip
@@ -420,8 +513,36 @@ FrameHoldPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     // make some pages and to things in
     PageParamDescriptor *page = desc.definePageParam("Controls");
 
-    // firstFrame
-    {
+    // roundingMode (version 2), first (the reference knob order)
+    if (majorVersion >= kVersionFractional) {
+        ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamRoundingMode);
+        param->setLabel(kParamRoundingModeLabel);
+        param->setHint(kParamRoundingModeHint);
+        assert(param->getNOptions() == eRoundingModeWhole);
+        param->appendOption(kParamRoundingModeOptionWhole);
+        assert(param->getNOptions() == eRoundingModeFractional);
+        param->appendOption(kParamRoundingModeOptionFractional);
+        param->setDefault( (int)kParamRoundingModeDefault );
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+
+    // firstFrame: fractional in version 2
+    if (majorVersion >= kVersionFractional) {
+        DoubleParamDescriptor *param = desc.defineDoubleParam(kParamFirstFrame);
+        param->setLabel(kParamFirstFrameLabel);
+        param->setHint(kParamFirstFrameHint);
+        param->setDefault(kParamFirstFrameDefault);
+        param->setRange(-DBL_MAX, DBL_MAX);
+        param->setDisplayRange(0., 100.);
+        param->setIncrement(1.);
+        param->setAnimates(true);
+        param->setLayoutHint(eLayoutHintNoNewLine, 1);
+        if (page) {
+            page->addChild(*param);
+        }
+    } else {
         IntParamDescriptor *param = desc.defineIntParam(kParamFirstFrame);
         param->setLabel(kParamFirstFrameLabel);
         param->setHint(kParamFirstFrameHint);
@@ -455,8 +576,20 @@ FrameHoldPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         }
     }
 
-    // increment
-    {
+    // increment: fractional in version 2
+    if (majorVersion >= kVersionFractional) {
+        DoubleParamDescriptor *param = desc.defineDoubleParam(kParamIncrement);
+        param->setLabel(kParamIncrementLabel);
+        param->setHint(kParamIncrementHint);
+        param->setDefault(0.);
+        param->setRange(0., DBL_MAX);
+        param->setDisplayRange(0., 100.);
+        param->setIncrement(1.);
+        param->setAnimates(true);
+        if (page) {
+            page->addChild(*param);
+        }
+    } else {
         IntParamDescriptor *param = desc.defineIntParam(kParamIncrement);
         param->setLabel(kParamIncrementLabel);
         param->setHint(kParamIncrementHint);
@@ -483,14 +616,17 @@ FrameHoldPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 } // FrameHoldPluginFactory::describeInContext
 
 /** @brief The create instance function, the plugin must return an object derived from the \ref ImageEffect class */
+template<unsigned int majorVersion>
 ImageEffect*
-FrameHoldPluginFactory::createInstance(OfxImageEffectHandle handle,
-                                       ContextEnum /*context*/)
+FrameHoldPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
+                                                     ContextEnum /*context*/)
 {
-    return new FrameHoldPlugin(handle);
+    return new FrameHoldPlugin(handle, majorVersion);
 }
 
-static FrameHoldPluginFactory p(kPluginIdentifier, kPluginVersionMajor, kPluginVersionMinor);
+static FrameHoldPluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
 mRegisterPluginFactoryInstance(p)
+static FrameHoldPluginFactory<1> p_v1(kPluginIdentifier, kPluginVersionMinorV1);
+mRegisterPluginFactoryInstance(p_v1)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT
