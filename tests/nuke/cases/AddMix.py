@@ -12,10 +12,10 @@ CASES = []
 # lutA(a) A / (a + A), as the reference does at alpha 0 and 0.0001: rendertest
 # checks both). The reference has no mask (its AddMix has no mask knobs), so
 # the Mask input is checked by rendertest only. The curves are the defaults:
-# hostDemo can't set the points of an OFX parametric param (#569), so other
-# curves, and Nonlinear with curves that add up to more than 1 (the
-# reference gives inf for finite inputs, a defect; ours the largest float),
-# are untested.
+# the harness doesn't set the points of a parametric param, so other curves,
+# and Nonlinear with curves that add up to more than 1 (the reference gives inf
+# for finite inputs, a defect; ours the largest float), are checked by
+# rendertest only (hostDemo --parametric -s lut:C=X0,Y0,...).
 ADDMIX = ofx_id("AddMix")
 
 _ADDMIX = {"nuke_inputs": ["Ba", "Aa"], "clips": {"B": "Ba", "A": "Aa"},

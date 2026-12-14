@@ -290,11 +290,12 @@ TestOpenGLPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
 void
 TestOpenGLPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
 {
-    // We have to do this because the processing code does not support varying components for srcClip and dstClip
-    // (The OFX spec doesn't state a default value for this)
-    // (an unconnected Source has no components, kOfxImageComponentNone: Output then keeps the host's)
+    // The processing code needs Source and Output to have the same components. In the filter context, the Output
+    // "will always be the same as the Source clip" (ofxImageEffectContexts.rst); in the general context, the
+    // Output gets the Source's components (an unconnected Source has none, kOfxImageComponentNone: Output then
+    // keeps the host's)
     const PixelComponentEnum srcComps = _srcClip->getPixelComponents();
-    if (srcComps != ePixelComponentNone) {
+    if ( (getContext() == eContextGeneral) && (srcComps != ePixelComponentNone) ) {
         clipPreferences.setClipComponents(*_dstClip, srcComps);
     }
 

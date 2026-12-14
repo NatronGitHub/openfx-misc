@@ -1861,11 +1861,12 @@ Card3DPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args, Ofx
 void
 Card3DPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
 {
-    //We have to do this because the processing code does not support varying components for uvClip and srcClip
-    PixelComponentEnum dstPixelComps = getDefaultOutputClipComponents();
-
-    if (_srcClip) {
-        clipPreferences.setClipComponents(*_srcClip, dstPixelComps);
+    // The processing code needs Source to have the Output's components. In the filter context it does:
+    // "mandated input clips cannot have their component types remapped, nor can the output"
+    // (ofxClipPreferences.rst), and the Output "will always be the same as the Source clip"
+    // (ofxImageEffectContexts.rst). In the general context, Source gets the default Output components.
+    if ( _srcClip && (getContext() == eContextGeneral) ) {
+        clipPreferences.setClipComponents( *_srcClip, getDefaultOutputClipComponents() );
     }
     OfxRectI format;
     double par;

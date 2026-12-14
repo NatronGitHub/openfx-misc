@@ -1548,7 +1548,7 @@ ShufflePlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
     PixelComponentEnum srcOtherComps = _srcClipOther ? _srcClipOther->getUnmappedPixelComponents() : ePixelComponentNone;
     if (_isFilterContext) {
         // "a plugin cannot change the component type of the Output clip, it will always be the same as the Source clip"
-        // (ofxImageEffectContexts.rst, The Filter Context)
+        // (ofxImageEffectContexts.rst, The Filter Context): for the premultiplication below only
         dstPixelComps = srcDefaultComps;
     } else if (dstPlane.isColorPlane()) {
         // If the output plane is the color plane, set the pixel components to one of the OpenFX defaults selected by the user
@@ -1564,11 +1564,16 @@ ShufflePlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
             dstPixelComps = (srcOtherComps != ePixelComponentNone) ? srcOtherComps : ePixelComponentRGBA;
         }
     }
-    if ( _dstClip && (dstPixelComps != ePixelComponentNone) ) {
-        clipPreferences.setClipComponents(*_dstClip, dstPixelComps);
-    }
-    if (_srcClipDefault) {
-        clipPreferences.setClipComponents(*_srcClipDefault, srcDefaultComps);
+    // "In all contexts, except for the general context, mandated input clips cannot have their component types
+    // remapped, nor can the output" (ofxClipPreferences.rst): in the filter context, the Output and Source (the only
+    // input) keep the host's components, which a host that follows the spec would keep anyway
+    if (!_isFilterContext) {
+        if ( _dstClip && (dstPixelComps != ePixelComponentNone) ) {
+            clipPreferences.setClipComponents(*_dstClip, dstPixelComps);
+        }
+        if (_srcClipDefault) {
+            clipPreferences.setClipComponents(*_srcClipDefault, srcDefaultComps);
+        }
     }
     if (_srcClipOther) {
         clipPreferences.setClipComponents(*_srcClipOther, srcOtherComps);

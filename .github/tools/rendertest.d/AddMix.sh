@@ -7,6 +7,13 @@ tests+=(
     "AddMix default|net.sf.openfx.AddMix|general|*|notidentity+mean=0.35,0.325,0.525,0.625||-i A=solid:0.8,0.1,0.3,0.25 -i B=solid:0.2,0.4,0.6,0.5 -i Mask=none"
     "AddMix default, parametric curves|net.sf.openfx.AddMix|general|*|notidentity+mean=0.35,0.325,0.525,0.625||--parametric -i A=solid:0.8,0.1,0.3,0.25 -i B=solid:0.2,0.4,0.6,0.5 -i Mask=none"
 
+    # curves set through hostDemo's parametric suite (-s lut:C=X0,Y0,...): lutA(a) = a / 2 and lutB(a) = 1 give
+    # 0.125 A + B, alpha 1 - (1 - 0.5); with Nonlinear, lutA = lutB = 1 add up to more than 1: the red sum,
+    # compress(3) + compress(1) = 1.25, reaches 1 and gives the largest float, the green one
+    # 2 compress(0.2) = 1/3 gives 0.5
+    "AddMix curves set|net.sf.openfx.AddMix|general|*|mean=0.3,0.4125,0.6375,0.5||--parametric -i A=solid:0.8,0.1,0.3,0.25 -i B=solid:0.2,0.4,0.6,0.5 -i Mask=none lut:0=0,0,1,0.5 lut:1=0,1,1,1"
+    "AddMix nonlinear, curves over 1|net.sf.openfx.AddMix|general|float|mean=3.4028235e38,0.5,0,0.5+rtol=1e-6||--parametric -i A=solid:3,0.2,0,0.25 -i B=solid:1,0.2,0,0.5 -i Mask=none nonlinear=1 lut:0=0,1,1,1 lut:1=0,1,1,1"
+
     # Premultiplied: A / a x lutA(a) = A, plus B x 0.75; where the alpha of A is 0, A is added
     "AddMix premultiplied|net.sf.openfx.AddMix|general|*|mean=0.95,0.4,0.75,0.625||-i A=solid:0.8,0.1,0.3,0.25 -i B=solid:0.2,0.4,0.6,0.5 -i Mask=none premultiplied=1"
     "AddMix premultiplied, A alpha 0|net.sf.openfx.AddMix|general|*|mean=0.5,0.6,0.7,0.5||-i A=solid:0.3,0.2,0.1,0 -i B=solid:0.2,0.4,0.6,0.5 -i Mask=none premultiplied=1"

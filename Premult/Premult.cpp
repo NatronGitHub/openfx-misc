@@ -950,13 +950,14 @@ PremultPlugin<isPremult>::getClipPreferences(ClipPreferencesSetter &clipPreferen
 
     // Source and Output support only RGBA: the host converts RGB and Alpha inputs ("it must map the clip to RGBA
     // in a manner that is transparent to the plugin. Similarly for any other component types that the plugin
-    // does not support on an input", ofxClipPreferences.rst). Only undo MultiPlaneEffect, which sets a clip to
-    // the components of the selected plane (RGB for a 3-channel plane, none with All Planes): Source, or, with
-    // newer SupportExt versions, Output in the general context. RGBA, their only supported type, is no remap; in
-    // the filter context, Output always has Source's components.
-    clipPreferences.setClipComponents(*_srcClip, ePixelComponentRGBA);
+    // does not support on an input", ofxClipPreferences.rst). MultiPlaneEffect::getClipPreferences()
+    // (SupportExt/ofxsMultiPlane.cpp) sets only the Output, to the components of the selected plane (RGB for a
+    // 3-channel plane), and only in the general context, where "all input clips may be remapped, as can the
+    // output clip" (ofxClipPreferences.rst): undo it there with RGBA, the only supported type (Source too,
+    // which a host gives RGBA anyway). In the filter context, Output always has Source's components, and neither
+    // can be remapped.
     if (getContext() == eContextGeneral) {
-        // "In the general context, all input clips may be remapped, as can the output clip" (ofxClipPreferences.rst)
+        clipPreferences.setClipComponents(*_srcClip, ePixelComponentRGBA);
         clipPreferences.setClipComponents(*_dstClip, ePixelComponentRGBA);
     }
 }
