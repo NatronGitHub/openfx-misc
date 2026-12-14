@@ -48,7 +48,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // Views chooses the two views (by default views 0 and 1, as in version 1.0): the host's view pair
 // param where it has one, else two view indices; the luminance uses the reference host's weights (0.2125,
 // 0.7154, 0.0721; they were 0.2126, 0.7152, 0.0722: the output changes by less than 0.05%); Colour Amount has no
-// hard range, and an amount above 1 is used as 1
+// hard minimum (a negative amount is used), and its hard maximum stays 1, as in the reference host
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -331,7 +331,7 @@ AnaglyphPlugin::setupAndProcess(AnaglyphBase &processor,
     processor.setRenderWindow(args.renderWindow, args.renderScale);
 
     // set the parameters
-    processor.setAmtColour( (std::min)(amtcolour, 1.) ); // above 1, as 1 (the hard range is unbounded)
+    processor.setAmtColour( (std::min)(amtcolour, 1.) ); // the hard maximum, for hosts that don't enforce it
     processor.setSwap(swap);
     processor.setOffset( (int)std::floor(offset * args.renderScale.x + 0.5) );
 
@@ -518,7 +518,7 @@ AnaglyphPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamAmtColourLabel);
         param->setHint(kParamAmtColourHint);
         param->setDefault(0.);
-        param->setRange(-DBL_MAX, DBL_MAX);
+        param->setRange(-DBL_MAX, 1.);
         param->setIncrement(0.01);
         param->setDisplayRange(0., 1.);
         param->setDoubleType(eDoubleTypeScale);

@@ -1153,7 +1153,7 @@ private:
         return std::isfinite(length) ? length : 0.;
     }
 
-    // the Samples param, at least 1
+    // the Samples param, at least 1 (its hard minimum, for hosts that don't enforce it)
     double samples(double time) const
     {
         return (std::max)( 1., _samples->getValueAtTime(time) );
@@ -1965,7 +1965,8 @@ struct DoubleRange
     double min, max;
 };
 
-// a double param with any value (the render clamps the values it cannot use), and a slider range
+// a double param with no hard maximum, and no hard minimum unless hardMin is given (the render clamps the values it
+// cannot use), and a slider range
 static void
 defineDouble(ImageEffectDescriptor &desc,
              PageParamDescriptor *page,
@@ -1973,14 +1974,15 @@ defineDouble(ImageEffectDescriptor &desc,
              const char* label,
              const char* hint,
              double defaultValue,
-             const DoubleRange& displayRange)
+             const DoubleRange& displayRange,
+             double hardMin = -DBL_MAX)
 {
     DoubleParamDescriptor *param = desc.defineDoubleParam(name);
 
     param->setLabel(label);
     param->setHint(hint);
     param->setDefault(defaultValue);
-    param->setRange(-DBL_MAX, DBL_MAX);
+    param->setRange(hardMin, DBL_MAX);
     param->setDisplayRange(displayRange.min, displayRange.max);
     if (page) {
         page->addChild(*param);
@@ -2100,7 +2102,8 @@ describeInContextDirBlur2(ImageEffectDescriptor &desc,
             page->addChild(*param);
         }
     }
-    defineDouble(desc, page, kParamSamples, kParamSamplesLabel, kParamSamplesHint, 1., DoubleRange{1., 100.});
+    // at least 1, as the reference clamps it
+    defineDouble(desc, page, kParamSamples, kParamSamplesLabel, kParamSamplesHint, 1., DoubleRange{1., 100.}, 1.);
     defineDouble(desc, page, kParamPixelAspect, kParamPixelAspectLabel, kParamPixelAspectHint, 1., DoubleRange{0., 2.});
     defineInt(desc, page, kParamQuality, kParamQualityLabel, bare ? kParamQualityBareHint : kParamQualityHint, 1, 1, 4);
     defineInt(desc, page, kParamPixelOffset, kParamPixelOffsetLabel, kParamPixelOffsetHint, 0, 0, 640);

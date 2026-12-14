@@ -673,7 +673,7 @@ CheckerBoardPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor
         Double2DParamDescriptor* param = desc.defineDouble2DParam(kParamBoxSize);
         param->setLabel(kParamBoxSizeLabel);
         param->setHint(kParamBoxSizeHint);
-        param->setRange(-DBL_MAX, -DBL_MAX, DBL_MAX, DBL_MAX);
+        param->setRange(1, 1, DBL_MAX, DBL_MAX);
         param->setDisplayRange(1, 1, 100, 100);
         param->setDoubleType(eDoubleTypeXY);
         param->setDefault(64, 64);
@@ -776,7 +776,7 @@ CheckerBoardPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor
         param->setLabel(kParamLineWidthLabel);
         param->setHint(kParamLineWidthHint);
         param->setDefault(0.);
-        param->setRange(-DBL_MAX, DBL_MAX);
+        param->setRange(0., DBL_MAX);
         param->setDisplayRange(0, 10);
         param->setAnimates(true); // can animate
         if (page) {
@@ -805,7 +805,7 @@ CheckerBoardPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor
         param->setLabel(kParamCenterLineWidthLabel);
         param->setHint(kParamCenterLineWidthHint);
         param->setDefault(majorVersion >= kVersionRoundedBoxes ? 3 : 1);
-        param->setRange(-DBL_MAX, DBL_MAX);
+        param->setRange(0., DBL_MAX);
         param->setDisplayRange(0, 10);
         param->setAnimates(true); // can animate
         if (page) {

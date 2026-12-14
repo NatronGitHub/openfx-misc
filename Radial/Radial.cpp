@@ -170,7 +170,9 @@ public:
         _btmLeft = btmLeft;
         _size = size;
         _angle = angle;
-        _softness = (std::max)(0., softness); // above 1, the ramp covers less than the ellipse, as in the reference
+        // the hard minimum, for hosts that don't enforce it; above 1, the ramp covers less than the ellipse, as in
+        // the reference
+        _softness = (std::max)(0., softness);
         _plinear = plinear;
     }
 
@@ -1139,7 +1141,7 @@ RadialPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc
         param->setHint(kParamSoftnessHint);
         param->setDefault(1.);
         param->setIncrement(0.01);
-        param->setRange(-DBL_MAX, DBL_MAX);
+        param->setRange(0., DBL_MAX);
         param->setDisplayRange(0., 1.);
         param->setDigits(2);
         param->setLayoutHint(eLayoutHintNoNewLine, 1);

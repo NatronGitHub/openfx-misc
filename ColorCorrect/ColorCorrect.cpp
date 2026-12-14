@@ -1198,7 +1198,7 @@ ColorCorrectPlugin::setupAndProcess(ColorCorrecterBase &processor,
     bool processG = _processG->getValueAtTime(time);
     bool processB = _processB->getValueAtTime(time);
     bool processA = _processA->getValueAtTime(time);
-    // below 0, the luminance of the corrected image (NaN gives 0 too)
+    // the hard minimum, for hosts that don't enforce it (NaN gives 0 too)
     double mixLuminance = (std::max)( 0., _mixLuminance->getValueAtTime(time) );
     bool test = _test->getValueAtTime(time);
 
@@ -1687,7 +1687,7 @@ ColorCorrectPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor
         param->setLabel(kParamMixLuminanceLabel);
         param->setHint(kParamMixLuminanceHint);
         param->setDefault(0.);
-        param->setRange(-DBL_MAX, DBL_MAX);
+        param->setRange(0., DBL_MAX);
         param->setDisplayRange(0., 1.);
         if (page) {
             page->addChild(*param);

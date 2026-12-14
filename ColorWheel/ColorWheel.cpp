@@ -149,7 +149,7 @@ public:
         _edgeSaturation = edgeSaturation;
         _centerValue = centerValue;
         _edgeValue = edgeValue;
-        _gamma = (std::min)(gamma, 1.); // a gamma above 1 renders as 1 (the hard range is unbounded)
+        _gamma = (std::min)(gamma, 1.); // the hard maximum, for hosts that don't enforce it
         _rotate = rotate - 360 * std::floor(rotate / 360.); // bring rotate between 0 and 360
         _center = center;
         _radius = radius;
@@ -664,7 +664,7 @@ ColorWheelPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &
         param->setLabel(kParamGammaLabel);
         param->setHint(kParamGammaHint);
         param->setDefault(kParamGammaDefault);
-        param->setRange(-DBL_MAX, DBL_MAX);
+        param->setRange(0., 1.);
         param->setDisplayRange(0., 1.);
         if (page) {
             page->addChild(*param);

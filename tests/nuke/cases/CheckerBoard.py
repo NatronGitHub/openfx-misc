@@ -47,3 +47,13 @@ for _where, _region in sorted(CHECKER_REGIONS.items()):
              region=_region, channels="rgba")
         for _origin, _origin_name in ((0, "centre"), (1, "bottom left"))
     ]
+
+# The probe case of Line Width, Line Color and Box Size (test_param_ranges):
+# a line of 2 pixels at the box edges of the corner (x = 0 and y = 48),
+# where the centerline is not.
+CASES += [
+    case("CheckerBoard line width 2, corner",
+         ("CheckerBoard2", {"linewidth": 2}),
+         (ofx_id("CheckerBoardPlugin"), {"lineWidth": 2}),
+         region=CHECKER_REGIONS["corner"], channels="rgba"),
+]

@@ -161,7 +161,7 @@ public:
     {
         _cropRectFull = cropRectFull;
         _blackOutside = blackOutside;
-        _softness = (std::max)(0., softness); // the hard range is unbounded: no softness below 0
+        _softness = (std::max)(0., softness); // the hard minimum, for hosts that don't enforce it
         _falloff = falloff;
         _par = par;
         Coords::toPixelNearest(cropRectFull, renderScale, par, &_cropRectFullPixel);
@@ -953,7 +953,7 @@ CropPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc,
         DoubleParamDescriptor* param = desc.defineDoubleParam(kParamSoftness);
         param->setLabel(kParamSoftnessLabel);
         param->setDefault(0);
-        param->setRange(-DBL_MAX, DBL_MAX);
+        param->setRange(0., DBL_MAX);
         param->setDisplayRange(0., 100.);
         param->setIncrement(1.);
         param->setHint( (majorVersion >= kVersionSmoothstepSoftness) ? kParamSoftnessHint : kParamSoftnessHintV1 );

@@ -19,20 +19,39 @@ not compared):
   dimension is the knob's range, within our hard range (a knob without a
   slider has no visible range: its difference is only reported, see
   findings);
-- hard range: on a FORCE_RANGE knob, the hard range of every dimension is
-  the knob's range; otherwise it is unbounded (-DBL_MAX..DBL_MAX, or
-  INT_MIN..INT_MAX), unless the plug-in computes nothing there
-  (COMMON_HARD_RANGE_EXCEPTIONS and HARD_RANGE_EXCEPTIONS, with the
-  reason).
+- hard range (the maintainer's rule, 2026-12-14): on a FORCE_RANGE knob,
+  the knob's range. Otherwise each side follows what the reference renders
+  for a value beyond the slider on that side (REFERENCE_SIDES, measured by
+  the render test below):
+  - used (a different picture): unbounded (-DBL_MAX or DBL_MAX, INT_MIN or
+    INT_MAX), and our render must match the reference's;
+  - clamped (the picture at the slider's bound): bounded at the slider's
+    bound, so that the host clamps the value, as the reference does;
+  - reset (the picture at the default): bounded at the slider's bound, as
+    for a clamp, and any pixel difference that is left is a known render
+    difference: copying the reset would copy a likely defect;
+  - error (no picture): bounded at the slider's bound when it is exact (a
+    closed bound, such as a count of at least 1), and our render of the
+    clamped value is accepted; for an open bound, such as Scale > 0
+    (OPEN_BOUNDS), unbounded, and the plug-in fails to render there too,
+    never a tiny epsilon bound.
+  A side is clamped or reset only if no setup uses the value: the probe
+  case must render differently at the bound and a tenth of the range inside
+  it (else the side is "insensitive", counted as used), and the sides that
+  a mask, a mode or more inputs use are listed in COMMON_USED_ELSEWHERE and
+  USED_ELSEWHERE. Another bounded hard range than the rule's is allowed
+  only where the plug-in computes nothing beyond it (time or memory:
+  COMMON_HARD_RANGE_EXCEPTIONS and HARD_RANGE_EXCEPTIONS, with the
+  reason). The render code keeps its cheap clamps and guards, for the
+  hosts that do not enforce hard ranges.
 
 LOG_SLIDER has no OFX equivalent: it is only reported.
 
 A known difference is a strict expected failure (KNOWN): a change that the
-maintainer has to decide (narrowing the hard range or changing the type of
-a param released in Natron 2.5.0 can change saved projects), or a plug-in
-that an open pull request fixes. It stays an expected failure only while
-the failing params are exactly those recorded, so a new difference fails,
-and a fixed one passes (a strict XPASS).
+maintainer has to decide, a param that openfx-supportext defines (fixed
+there first), or a plug-in that an open pull request fixes. It stays an
+expected failure only while the failing params are exactly those recorded,
+so a new difference fails, and a fixed one passes (a strict XPASS).
 """
 
 import json
@@ -59,8 +78,339 @@ NOT_NUMERIC_KNOBS = ("Boolean_Knob", "Enumeration_Knob", "Radio_Knob",
 DOUBLE_UNBOUNDED = (-sys.float_info.max, sys.float_info.max)
 INT_UNBOUNDED = (-2 ** 31, 2 ** 31 - 1)
 
-# The params whose hard range stays bounded although the knob has no
-# FORCE_RANGE, in every plug-in that has them: param -> the reason.
+# The hard-range rule (the maintainer's, 2026-12-14): the reference's class of
+# the values outside the slider on each side of each probed param, measured
+# by test_renders_outside_slider (reference_sides), which fails if they
+# change: plug-in -> {param: (below the slider, above it)}, "clamped",
+# "reset", "error" or "insensitive" (a side that the probe case cannot tell,
+# see reference_sides: the rule counts it as used, and every insensitive side
+# has its reason in COMMON_USED_ELSEWHERE, USED_ELSEWHERE or a hard-range
+# exception, see test_tables); a param or a plug-in that is not listed is
+# "used" on both sides. Regenerate it from the "sides" of the renders.*.json
+# files that the render test writes (pytest --keep).
+REFERENCE_SIDES = {
+    "eu.cimg.CImgMatrix3x3": {"mix": ("clamped", "clamped")},
+    "eu.cimg.EdgeDetect": {"threshold": ("clamped", "used")},
+    "eu.cimg.EdgeDetectWrapper": {
+        "threshold": ("insensitive", "insensitive"),
+        "erodeSize": ("insensitive", "insensitive"),
+    },
+    "eu.cimg.ErodeBlur": {
+        "size": ("insensitive", "insensitive"),
+        "mix": ("clamped", "clamped"),
+    },
+    "net.sf.cimg.CImgBlur": {"mix": ("clamped", "clamped")},
+    "net.sf.cimg.CImgConvolve": {"mix": ("clamped", "clamped")},
+    "net.sf.cimg.CImgDefocus": {
+        "defocus": ("used", "clamped"),
+        "mix": ("clamped", "clamped"),
+    },
+    "net.sf.cimg.CImgDilate": {
+        "size": ("insensitive", "insensitive"),
+        "mix": ("clamped", "clamped"),
+    },
+    "net.sf.cimg.CImgErode": {
+        "size": ("insensitive", "insensitive"),
+        "mix": ("clamped", "clamped"),
+    },
+    "net.sf.cimg.CImgExpression": {"mix": ("clamped", "clamped")},
+    "net.sf.cimg.CImgFilterErode": {"mix": ("clamped", "clamped")},
+    "net.sf.cimg.CImgLaplacian": {"mix": ("clamped", "clamped")},
+    "net.sf.cimg.CImgMedian": {"mix": ("clamped", "clamped")},
+    "net.sf.cimg.CImgSharpen": {
+        "minimum": ("used", "insensitive"),
+        "maximum": ("used", "insensitive"),
+        "mix": ("clamped", "clamped"),
+    },
+    "net.sf.cimg.CImgSoften": {
+        "minimum": ("used", "insensitive"),
+        "maximum": ("used", "insensitive"),
+        "mix": ("clamped", "clamped"),
+    },
+    "net.sf.openfx.AddPlugin": {"mix": ("clamped", "clamped")},
+    "net.sf.openfx.Card3D": {
+        "motionBlur": ("clamped", "insensitive"),
+        "shutter": ("insensitive", "insensitive"),
+        "shutterCustomOffset": ("insensitive", "insensitive"),
+    },
+    "net.sf.openfx.CheckerBoardPlugin": {
+        "boxSize": ("clamped", "used"),
+        "lineWidth": ("clamped", "used"),
+        "centerlineWidth": ("clamped", "used"),
+    },
+    "net.sf.openfx.Clamp": {"mix": ("clamped", "clamped")},
+    "net.sf.openfx.ColorCorrectPlugin": {
+        "mixLuminance": ("clamped", "used"),
+        "mix": ("clamped", "clamped"),
+    },
+    "net.sf.openfx.ColorMatrixPlugin": {"mix": ("clamped", "clamped")},
+    "net.sf.openfx.ColorWheel": {"gamma": ("clamped", "clamped")},
+    "net.sf.openfx.CopyPlugin": {"mix": ("clamped", "clamped")},
+    "net.sf.openfx.CopyRectanglePlugin": {"softness": ("used", "insensitive")},
+    "net.sf.openfx.CornerPinMaskedPlugin": {
+        "motionBlur": ("clamped", "insensitive"),
+        "shutter": ("insensitive", "insensitive"),
+        "shutterCustomOffset": ("insensitive", "insensitive"),
+    },
+    "net.sf.openfx.CornerPinPlugin": {
+        "motionBlur": ("clamped", "insensitive"),
+        "shutter": ("clamped", "used"),
+        "shutterCustomOffset": ("used", "insensitive"),
+    },
+    "net.sf.openfx.CropPlugin": {"softness": ("clamped", "used")},
+    "net.sf.openfx.DirBlur2": {
+        "angle": ("insensitive", "insensitive"),
+        "samples": ("clamped", "used"),
+        "mix": ("clamped", "clamped"),
+    },
+    "net.sf.openfx.DirBlur2Bare": {
+        "angle": ("insensitive", "insensitive"),
+        "samples": ("clamped", "used"),
+    },
+    "net.sf.openfx.DissolvePlugin": {"which": ("clamped", "clamped")},
+    "net.sf.openfx.ExposurePlugin": {"mix": ("insensitive", "insensitive")},
+    "net.sf.openfx.FrameBlend": {"mix": ("clamped", "clamped")},
+    "net.sf.openfx.GammaPlugin": {
+        "value": ("clamped", "used"),
+        "mix": ("clamped", "clamped"),
+    },
+    "net.sf.openfx.GodRays": {
+        "fromColor": ("clamped", "used"),
+        "toColor": ("clamped", "used"),
+        "mix": ("clamped", "clamped"),
+    },
+    "net.sf.openfx.GradePlugin": {"mix": ("clamped", "clamped")},
+    "net.sf.openfx.HSVToolPlugin": {
+        "saturationAdjustment": ("clamped", "used"),
+        "saturationRangeRolloff": ("insensitive", "insensitive"),
+        "brightnessAdjustment": ("clamped", "used"),
+        "brightnessRangeRolloff": ("insensitive", "insensitive"),
+    },
+    "net.sf.openfx.HueShift": {
+        "inGray": ("insensitive", "insensitive"),
+        "outGray": ("insensitive", "insensitive"),
+        "color": ("used", "insensitive"),
+        "mix": ("insensitive", "insensitive"),
+    },
+    "net.sf.openfx.IDistort": {"blurScale": ("insensitive", "insensitive")},
+    "net.sf.openfx.Invert": {"mix": ("clamped", "clamped")},
+    "net.sf.openfx.KeyMix": {"mix": ("clamped", "clamped")},
+    "net.sf.openfx.LensDistortion": {
+        "anamorphicSqueeze": ("insensitive", "insensitive"),
+        "anamorphicTwist": ("insensitive", "insensitive"),
+    },
+    "net.sf.openfx.Log2Lin": {"mix": ("clamped", "clamped")},
+    "net.sf.openfx.MergePlugin": {"mix": ("clamped", "clamped")},
+    "net.sf.openfx.MultiplyPlugin": {"mix": ("clamped", "clamped")},
+    "net.sf.openfx.PIK": {"color": ("insensitive", "insensitive")},
+    "net.sf.openfx.PLogLin": {"mix": ("clamped", "clamped")},
+    "net.sf.openfx.Quantize": {"mix": ("clamped", "clamped")},
+    "net.sf.openfx.Radial": {"softness": ("clamped", "used")},
+    "net.sf.openfx.Rectangle": {"softness": ("clamped", "used")},
+    "net.sf.openfx.Reformat": {"reformatScale": ("error", "used")},
+    "net.sf.openfx.Retime": {"shutter": ("insensitive", "insensitive")},
+    "net.sf.openfx.STMap": {"blurScale": ("insensitive", "insensitive")},
+    "net.sf.openfx.SaturationPlugin": {"mix": ("clamped", "clamped")},
+    "net.sf.openfx.TimeBlur": {
+        "division": ("clamped", "used"),
+        "shutter": ("clamped", "used"),
+        "shutterCustomOffset": ("insensitive", "insensitive"),
+    },
+    "net.sf.openfx.TransformMaskedPlugin": {
+        "motionBlur": ("clamped", "insensitive"),
+        "shutter": ("insensitive", "insensitive"),
+        "shutterCustomOffset": ("insensitive", "insensitive"),
+        "mix": ("clamped", "used"),
+    },
+    "net.sf.openfx.TransformPlugin": {
+        "motionBlur": ("clamped", "insensitive"),
+        "shutter": ("clamped", "used"),
+        "shutterCustomOffset": ("used", "insensitive"),
+    },
+    "net.sf.openfx.VectorBlur": {
+        "uvOffset": ("insensitive", "insensitive"),
+        "motionFalloff": ("insensitive", "insensitive"),
+        "shutterOffset": ("insensitive", "insensitive"),
+        "growBbox": ("used", "insensitive"),
+        "mix": ("insensitive", "insensitive"),
+    },
+    "net.sf.openfx.anaglyphPlugin": {"amtcolor": ("used", "clamped")},
+}
+
+# The sides that the probe case renders as clamped or reset, but that another
+# setup uses (a mask, a mode, more inputs, another colour), and the reasons
+# of the insensitive sides (where no probe case can tell): they are "used",
+# so the hard range is unbounded there. param -> (side, the reason), side
+# "low", "high" or "both"; in every plug-in that has the param, and by
+# plug-in.
+COMMON_USED_ELSEWHERE = {
+    "mix": ("both", "openfx-supportext's ofxsMixDescribeParams gives every "
+                    "plug-in the same Mix, unbounded; the reference uses a "
+                    "Mix outside [0, 1] in some nodes: with a mask, its "
+                    "masked Transform multiplies the mask by Mix before it "
+                    "clamps the weight to [0, 1] (a mask of 0.25 and a Mix "
+                    "of 2 give 0.5, ofxsMaskMix.h's eMixClampWeight), and "
+                    "its CopyRectangle and AddMix extrapolate; the probe "
+                    "cases have no mask, and the other nodes clamp Mix to "
+                    "[0, 1] (ofxsMaskMix.h's eMixClamp): a Mix range per "
+                    "plug-in is pending the maintainer's decision"),
+}
+# Why a colour param's probes cannot tell its use.
+_FIXED_PROBES = "the probes set every channel to the same value, a grey"
+# The issue that lists the sides that a probe case could not tell, and the
+# render differences found while probing them (G37).
+_PROBES = "https://github.com/NatronGitHub/openfx-misc/issues/707"
+USED_ELSEWHERE = {
+    "eu.cimg.EdgeDetectWrapper": {
+        "threshold": ("both", "the probe case's edges are all above 5 or 0, "
+                              "so that no threshold near the slider's ends "
+                              "removes one; EdgeDetect's Threshold, the same "
+                              "stage, is clamped at 0 and used above 5 (the "
+                              "bokeh kernel), but the wrapper's render of "
+                              "that image differs from the reference's at "
+                              "the defaults (" + _PROBES + ")"),
+        "erodeSize": ("both", "a size in pixels: at -9 or 9, the erosion "
+                              "or the dilation of the probe case's edges "
+                              "has removed or filled all of the 32-pixel "
+                              "image (on the checker, 210 renders "
+                              "differently from 10, measured)")},
+    "eu.cimg.ErodeBlur": {
+        "size": ("both", "a size in pixels: at -90 or 90, the erosion or the "
+                         "dilation has removed or filled all of the "
+                         "32-pixel image")},
+    "net.sf.cimg.CImgDefocus": {
+        "defocus": ("high", "with a Scaling of 0.5, the reference renders a "
+                            "Defocus of 150 differently from 100 (and 150 as "
+                            "200): its limit is not on Defocus, and the "
+                            "probe case's Scaling is 1")},
+    "net.sf.cimg.CImgSharpen": {
+        _p: ("high", "the probe case's differences are below 0.9; on the "
+                     "kernel image (differences above 1), the reference "
+                     "renders 2 and 11 differently from 1 (measured), but "
+                     "ours differs from it there at the defaults ("
+                     + _PROBES + ")") for _p in ("minimum", "maximum")},
+    "net.sf.cimg.CImgSoften": {
+        _p: ("high", "as Sharpen's") for _p in ("minimum", "maximum")},
+    "net.sf.openfx.CopyRectanglePlugin": {
+        "softness": ("high", "a fade wider than the 32-pixel image: from 90 "
+                             "on, the factor changes by less than the "
+                             "tolerance (measured on the area 2,2-30,30: "
+                             "1.1e-5 from 90 to 100, 9.3e-6 from 100 to "
+                             "200, 0.0014 from 50 to 90)")},
+    "net.sf.openfx.DirBlur2": {
+        "angle": ("both", "an angle: the default Zoom blur does not use it, "
+                          "and with a Linear blur the probes outside the "
+                          "slider are whole turns (-3600, 3960) or within "
+                          "the tolerance of the bound (-1, 361); a quarter "
+                          "turn past the slider is another direction (-90 "
+                          "renders as 270 and 450 as 90, and differently "
+                          "from 0 and 360, up to 0.68, measured)")},
+    "net.sf.openfx.DirBlur2Bare": {"angle": ("both", "as DirBlur2's")},
+    "net.sf.openfx.DissolvePlugin": {
+        "which": ("high", "with more inputs, Which selects them up to the "
+                          "number of inputs minus 1; the probe case has "
+                          "two: a static hard range cannot follow the "
+                          "inputs, and the render clamps Which to the last "
+                          "connected input")},
+    "net.sf.openfx.HSVToolPlugin": {
+        **{_p: ("low", ("the probe case has the full ranges, where -1 "
+                        "already takes the whole %s away; ours uses a value "
+                        "below -1 in the rolloff of a narrower range, and "
+                        "Set Saturation and Set Brightness compute "
+                        "adjustments below -1; the reference showed no "
+                        "change below -1 in the cases tried (-2 renders as "
+                        "-1 on the ramp, and with ranges 0.2-0.6 and "
+                        "rolloffs 0.2 on the hues, -0.8 renders as -1 "
+                        "already: %s)") % (_w, _PROBES))
+           for _p, _w in (("saturationAdjustment", "saturation"),
+                          ("brightnessAdjustment", "brightness"))},
+        **{_p: ("both", "the probe case has the full ranges, where a "
+                        "rolloff changes nothing; with ranges 0.2-0.6 on "
+                        "the hues, the reference uses a negative rolloff "
+                        "(-1 renders differently from 0, where ours uses "
+                        "it as 0: " + _PROBES + "); the high side was "
+                        "insensitive in every case tried (0.9 renders as "
+                        "1)")
+           for _p in ("saturationRangeRolloff", "brightnessRangeRolloff")}},
+    "net.sf.openfx.HueShift": {
+        **{_p: ("both", "a grey's chromaticity does not depend on its "
+                        "value, so every grey renders as the default (" +
+                        _FIXED_PROBES + "); a colour outside [0, 1] that is "
+                        "not a grey is used: (-0.1, 0.2, 0.3) renders "
+                        "differently from (0, 0.2, 0.3) and (0.1, 0.2, "
+                        "0.3), up to 1.4 (measured)")
+           for _p in ("inGray", "outGray")},
+        "color": ("high", "only the colour's chromaticity is used: every grey "
+                          "renders the same (" + _FIXED_PROBES + "), and a "
+                          "colour above 1 that is not a grey has the "
+                          "chromaticity of no colour in [0, 1]")},
+    "net.sf.openfx.IDistort": {
+        "blurScale": ("both", "the probe case has no Blur channel; with Blur "
+                              "= blue, the reference renders -1 and 101 "
+                              "differently from 0 and 100 (measured), and "
+                              "ours differs from it there (" + _PROBES +
+                              ")")},
+    "net.sf.openfx.LensDistortion": {
+        "anamorphicTwist": ("both", "an angle, of period 90 in the probe "
+                                    "case's model: -180, -90, 0, 90 and 180 "
+                                    "render the same, and 45 differently "
+                                    "(up to 0.0016, measured); the probes "
+                                    "outside the slider are whole half "
+                                    "turns or within the tolerance of the "
+                                    "bound"),
+        "anamorphicSqueeze": ("both", "the probe case has no anamorphic "
+                                      "lens; with one, the reference "
+                                      "renders 0, -1 and 109 differently "
+                                      "from 0.1 and 10 (measured), and ours "
+                                      "differs from it at 0.1 and below ("
+                                      + _PROBES + ")")},
+    "net.sf.openfx.PIK": {
+        "color": ("both", "the probe case's screen type (C-Blue) does not "
+                          "use the colour; with Pick, every grey renders "
+                          "the same (" + _FIXED_PROBES + "), and a colour "
+                          "outside [0, 1] that is not a grey is used: (-0.5, "
+                          "0, 1) and (0, 0, 2) render differently from (0, "
+                          "0, 1), by 0.33 (measured)")},
+    "net.sf.openfx.STMap": {
+        "blurScale": ("both", "the probe case has no Blur channel; with Blur "
+                              "= blue, the reference renders -1000 "
+                              "differently from 0, and above the slider "
+                              "blurs wider than the 32-pixel image (90, 100 "
+                              "and 200 render the same, 50 differently, "
+                              "measured), and ours differs from it there at "
+                              "the defaults already (" + _PROBES + ")")},
+    "net.sf.openfx.VectorBlur": {
+        "growBbox": ("high", "it grows the region of definition only, "
+                             "which the probes do not compare (0 to 200 "
+                             "render the same pixels, measured)"),
+        **{_p: ("both", "the probe case cannot tell; with Scale 2 and a "
+                        "Motion Falloff of 0.5, the reference uses both "
+                        "sides, and ours differs from it there, at the "
+                        "slider's ends already (" + _PROBES + ")")
+           for _p in ("uvOffset", "shutterOffset")},
+        "motionFalloff": ("both", "the probe case cannot tell; the "
+                                  "reference's knob forces its range to "
+                                  "0.08-1: with Scale 2, its low side was "
+                                  "measured clamped at 0.08, and a value "
+                                  "above 1, reachable only through a "
+                                  "script, renders differently from 1, "
+                                  "where ours stops at 1 (" + _PROBES +
+                                  ")")},
+}
+
+# The "error" sides whose bound is open (the value at the bound is valid,
+# beyond it is not, e.g. Scale > 0): unbounded, and the plug-in fails to
+# render there, as the reference does (a tiny epsilon bound shows badly in
+# the user interface). plug-in -> {param: (side, the reason)}.
+OPEN_BOUNDS = {
+    "net.sf.openfx.Reformat": {
+        "reformatScale": ("low", "a Scale of 0 or below is an error (Scale "
+                                 "> 0)")},
+}
+
+# The params whose hard range stays bounded where the rule wants it
+# unbounded (or bounded elsewhere), in every plug-in that has them: param ->
+# the reason (the maintainer's decision of #700: they stay bounded).
 COMMON_HARD_RANGE_EXCEPTIONS = {
     "shutter": "the region of definition samples the transform every "
                "quarter frame of the shutter interval (openfx-supportext's "
@@ -103,8 +453,6 @@ HARD_RANGE_EXCEPTIONS = {
     "net.sf.cimg.CImgSharpen": {"size": _PIXELS},
     "net.sf.cimg.CImgSoften": {"size": _PIXELS},
     "eu.cimg.EdgeDetectWrapper": {"blurSize": _PIXELS},
-    "net.sf.openfx.TimeBlur": {
-        "division": "fewer than 1 division divides by 0"},
     "net.sf.openfx.AppendClip": {
         _p: "a negative number of frames has no meaning (and -1 divides "
             "by 0)" for _p in ("fadeIn", "fadeOut", "crossDissolve")},
@@ -120,9 +468,12 @@ HARD_RANGE_EXCEPTIONS = {
                   "fetched source grows with it"},
 }
 
-# The reasons of the known differences. A maintainer's decision is listed
-# in the pull request that added this test (_DECISION).
-_DECISION = "listed in the pull request that added this test"
+# The reasons of the known differences. The maintainer's decisions are in
+# _DECISION.
+_DECISION = "https://github.com/NatronGitHub/openfx-misc/issues/700"
+# The open question of that issue.
+_OPEN = ("an open question of "
+         "https://github.com/NatronGitHub/openfx-misc/issues/700")
 _SCALE = ("openfx-supportext's transform params give Scale the hard range "
           "-10000..10000 (SCALE_MAX) at the pinned submodule, the reference "
           "none: fixed in openfx-supportext 52e203a7 "
@@ -137,7 +488,7 @@ KNOWN = {
         "Divisions is an Integer, a Double in Nuke, which renders a "
         "fractional Divisions as its floor (2.5 and 2.9 render as 2, with "
         "no blend): an Integer gives every render that Nuke gives, so it "
-        "stays one (the maintainer's decision, " + _DECISION + ")",
+        "stays one (the maintainer's decision: " + _DECISION + ")",
         "division"),
     "net.sf.openfx.GodRays": (_SCALE, "scale"),
     cases.ofx_id("TransformPlugin"): (_SCALE, "scale"),
@@ -210,6 +561,46 @@ def compared(plugin, params, knobs):
     return pairs, shared
 
 
+def rule_sides(plugin, param):
+    """The reference's (low, high) classes of a param for the hard-range
+    rule: REFERENCE_SIDES, with the insensitive sides and those of
+    USED_ELSEWHERE as "used"."""
+    sides = ["used" if c == "insensitive" else c for c in
+             REFERENCE_SIDES.get(plugin, {}).get(param, ("used", "used"))]
+    elsewhere = dict(COMMON_USED_ELSEWHERE,
+                     **USED_ELSEWHERE.get(plugin, {})).get(param)
+    if elsewhere:
+        for i, side in enumerate(("low", "high")):
+            if elsewhere[0] in (side, "both"):
+                sides[i] = "used"
+    return tuple(sides)
+
+
+def expected_hard_range(plugin, param, knob, integer):
+    """The hard range that the rule expects (see the module docstring), and
+    its description.
+
+    Returns:
+        ((low, high), text).
+    """
+    unbounded = INT_UNBOUNDED if integer else DOUBLE_UNBOUNDED
+    if knob["force_range"]:
+        return ((knob["min"], knob["max"]),
+                "%s..%s (FORCE_RANGE)" % (_bound(knob["min"]),
+                                          _bound(knob["max"])))
+    open_sides = OPEN_BOUNDS.get(plugin, {}).get(param, ("", ""))[0]
+    bounds, text = [], []
+    for i, (side, cls) in enumerate(zip(("low", "high"),
+                                        rule_sides(plugin, param))):
+        bounded = (cls in ("clamped", "reset")
+                   or (cls == "error" and open_sides not in (side, "both")))
+        bounds.append((knob["min"], knob["max"])[i] if bounded
+                      else unbounded[i])
+        text.append("%s %s" % (side, cls))
+    return tuple(bounds), "%s..%s (%s)" % (
+        _bound(bounds[0]), _bound(bounds[1]), ", ".join(text))
+
+
 def findings(plugin, params, knobs):
     """The range differences of a plug-in with its Nuke node.
 
@@ -250,16 +641,11 @@ def findings(plugin, params, knobs):
             kind = "display" if knob["slider"] else "display (no slider)"
             result.append((kind, name, knob["name"], _fmt(lows, highs),
                            nuke_range))
-        lows, highs = hard_lows, hard_highs
-        if knob["force_range"]:
-            expected, wanted = (knob["min"], knob["max"]), nuke_range
-        else:
-            expected = INT_UNBOUNDED if integer else DOUBLE_UNBOUNDED
-            wanted = "unbounded"
-        if not _same_range(lows, highs, *expected):
+        expected, wanted = expected_hard_range(plugin, name, knob, integer)
+        if not _same_range(hard_lows, hard_highs, *expected):
             kind = "hard (exception)" if name in exceptions else "hard"
-            result.append((kind, name, knob["name"], _fmt(lows, highs),
-                           wanted))
+            result.append((kind, name, knob["name"],
+                           _fmt(hard_lows, hard_highs), wanted))
         if knob["log_slider"]:
             result.append(("log slider", name, knob["name"], "linear",
                            "log"))
@@ -270,9 +656,10 @@ FAILING_KINDS = ("type", "display", "hard")
 
 
 def test_tables():
-    """KNOWN, KNOWN_RENDERS and HARD_RANGE_EXCEPTIONS name compared
-    plug-ins (KNOWN_RENDERS: with a probe case, and bounds whose keys name
-    its probes, or "*", with a bound for every probe)."""
+    """KNOWN, KNOWN_RENDERS, HARD_RANGE_EXCEPTIONS and the rule's tables
+    name compared plug-ins (KNOWN_RENDERS: with a probe case, and bounds
+    whose keys name its probes, or "*", with a bound for every probe), and
+    the rule's tables hold valid classes and sides."""
     missing = sorted(set(KNOWN_RENDERS) - set(PROBE_CASES))
     assert not missing, "no probe case: %s" % missing
     for plugin, entry in KNOWN_RENDERS.items():
@@ -285,9 +672,38 @@ def test_tables():
                                                                unbound)
     missing = sorted(set(BOUND_NAN_OURS_INF) - set(KNOWN_RENDERS))
     assert not missing, "BOUND_NAN_OURS_INF without bounds: %s" % missing
-    for table in (KNOWN, HARD_RANGE_EXCEPTIONS):
+    for table in (KNOWN, HARD_RANGE_EXCEPTIONS, REFERENCE_SIDES,
+                  USED_ELSEWHERE, OPEN_BOUNDS, PROBE_VARIANTS):
         missing = sorted(set(table) - set(order.COMPARED))
         assert not missing, "not a compared plug-in: %s" % missing
+    for plugin, params in REFERENCE_SIDES.items():
+        for name, classes in params.items():
+            assert (len(classes) == 2 and classes != ("used", "used")
+                    and set(classes) <= {"used", "clamped", "reset",
+                                         "error", "insensitive"}), (
+                plugin, name, classes)
+            # an insensitive side has its reason: a hard-range exception,
+            # or COMMON_USED_ELSEWHERE or USED_ELSEWHERE
+            elsewhere = dict(COMMON_USED_ELSEWHERE,
+                             **USED_ELSEWHERE.get(plugin, {})).get(name)
+            excepted = name in dict(COMMON_HARD_RANGE_EXCEPTIONS,
+                                    **HARD_RANGE_EXCEPTIONS.get(plugin, {}))
+            for side, cls in zip(("low", "high"), classes):
+                assert cls != "insensitive" or excepted or (
+                    elsewhere and elsewhere[0] in (side, "both")), (
+                    "an insensitive side without a reason: %s %s %s"
+                    % (plugin, name, side))
+    for table in [COMMON_USED_ELSEWHERE] + list(USED_ELSEWHERE.values()) + [
+            *OPEN_BOUNDS.values()]:
+        for name, (side, _) in table.items():
+            assert side in ("low", "high", "both"), (name, side)
+    for plugin, params in OPEN_BOUNDS.items():
+        for name, (side, _) in params.items():
+            classes = REFERENCE_SIDES.get(plugin, {}).get(name, ())
+            assert all(classes[i] == "error" for i, s in
+                       enumerate(("low", "high")) if side in (s, "both")), (
+                "OPEN_BOUNDS of a side that is not an error: %s %s"
+                % (plugin, name))
 
 
 def _record(renderer, kind, plugin, data):
@@ -414,7 +830,9 @@ PROBE_CASE_NAMES = {
 
 # The params probed with another case than the plug-in's probe case:
 # plug-in -> {param: the case name}. The shutter params need a moving
-# image, and Shutter Custom Offset the Custom Shutter Offset.
+# image, and Shutter Custom Offset the Custom Shutter Offset; the others need
+# a case where the param changes the render near both ends of the slider
+# (else their sides are "insensitive", see reference_sides).
 _MOVING = {"motionBlur": "", "shutter": "",
            "shutterCustomOffset": ", custom shutter offset"}
 PARAM_PROBE_CASE_NAMES = {
@@ -424,6 +842,18 @@ PARAM_PROBE_CASE_NAMES = {
     cases.ofx_id("CornerPinPlugin"): {
         _p: "CornerPin2D moving, motion blur 4" + _s
         for _p, _s in _MOVING.items()},
+    cases.ofx_id("CheckerBoardPlugin"): {
+        _p: "CheckerBoard line width 2, corner"
+        for _p in ("lineWidth", "lineColor", "boxSize")},
+    cases.ofx_id("CropPlugin"): {"softness": "Crop 2,2-30,30"},
+    cases.ofx_id("DifferencePlugin"): {"gain": "Difference offset -0.5"},
+    "eu.cimg.EdgeDetect": {
+        "threshold": "EdgeDetect defaults on the bokeh kernel"},
+    cases.ofx_id("ExposurePlugin"): {"blackPoint": "Exposure stops 1"},
+    cases.ofx_id("GodRays"): {
+        "gamma": "GodRays scale 2, steps 3, from 2, to 0.25, gamma 2"},
+    cases.ofx_id("HueShift"): {
+        "color": "HueShift saturation along the default axis 2"},
 }
 
 # The params that are not probed: plug-in -> {param: the reason}. They are
@@ -549,12 +979,14 @@ def _param_probe_case(plugin, param):
 ALL_DIFFER = "all differ"
 _RENDER_COST = ("ours caps the size at 1000, which bounds the memory of "
                 "the input region (padded by the size); Nuke does not (the "
-                "maintainer's rule, " + _DECISION + ")")
+                "maintainer's decision: " + _DECISION + ")")
 _RENDER_PHASE = ("with Downscale Filtering Exact (the default, #318), ours "
                  "filters at the exact sample positions; Rows, which reads "
                  "its kernels from a table of 64 entries per pixel, "
                  "matches Nuke's renders to 1e-7: up to 0.02 at a "
-                 "magnification of 5 or more, or a minification by 10")
+                 "magnification of 5 or more, or a minification by 10; "
+                 "Exact stays the default (the maintainer's decision: "
+                 + _DECISION + "), and PROBE_VARIANTS compares Rows too")
 _ROWS_WORK = ("the fix is SupportExt's Rows width cap "
               "(NatronGitHub/openfx-supportext#379)")
 _RENDER_ROTATED_MINIFY = (
@@ -587,7 +1019,7 @@ _RENDER_STILL_BLUR = (
     "here); "
     "ours renders a still image as without motion blur. Following it "
     "changes the renders of the projects that use motion blur (a new "
-    "major version): the maintainer's decision (" + _DECISION + ")")
+    "major version): " + _OPEN)
 KNOWN_RENDERS = {
     "eu.cimg.ErodeBlur": (
         "at its default Size (the probe case's is -3), the edge of the mask "
@@ -653,7 +1085,7 @@ KNOWN_RENDERS = {
         "a negative channel and another above 1 differ: at pixel (0, 0), "
         "input (-0.938, -0.461, 1.469), Nuke's red moves by about 0.38 of "
         "the luminance shift at a Mix Luminance of 1, more at 2 and 11, a "
-        "toe that is not decoded: the maintainer's decision ("
+        "toe that is not decoded: ours is kept (the maintainer's decision: "
         + _DECISION + ")",
         "mixLuminance=1 mixLuminance=11 mixLuminance=2",
         {"mixLuminance=1": (830, 0.38), "mixLuminance=11": (690, 38),
@@ -673,14 +1105,19 @@ KNOWN_RENDERS = {
         "image (the sums of the red channel agree within 2 %: 240 and 236 "
         "at 0.1, 62.3 both at 0, 954 and 937 at -0.9), and they filter the "
         "shrunk passes differently (up to 0.083 at 0.1, 0.007 at 0, and 0.6 "
-        "at -0.9 at the flipped edges)",
-        "rotate=-180 rotate=-181 rotate=-3780 rotate=180 rotate=181 "
-        "rotate=3780 scale=-0.9 scale=0 scale=0.1",
+        "at -0.9 at the flipped edges); a Gamma of 0: the reference draws "
+        "every intermediate image in the colour 1, a defect not copied (the "
+        "case \"GodRays scale 2, steps 3, from 2, to 0.5, gamma 0\"), up "
+        "to 0.135 here; a Gamma of 53: float rounding, up to 0.00115 on 64 "
+        "pixels",
+        "gamma=0 gamma=53 rotate=-180 rotate=-181 rotate=-3780 rotate=180 "
+        "rotate=181 rotate=3780 scale=-0.9 scale=0 scale=0.1",
         {"rotate=-180": (145, 0.95), "rotate=-181": (145, 0.95),
          "rotate=-3780": (215, 0.4), "rotate=180": (145, 0.95),
          "rotate=181": (145, 0.95), "rotate=3780": (215, 0.4),
          "scale=-0.9": (295, 0.65), "scale=0": (32, 0.0077),
-         "scale=0.1": (860, 0.09)}),
+         "scale=0.1": (860, 0.09), "gamma=0": (0, 0.14),
+         "gamma=53": (70, 0.0013)}),
     "net.sf.openfx.IDistort": (
         "a UV Scale of 100 or more widens the filter footprint past the "
         "reference's kernel cap: at 1100 and -1000 the reference's values "
@@ -742,19 +1179,11 @@ KNOWN_RENDERS = {
         "pixelAspect=0",
         {"pixelAspect=0": (1023, 0.65)}),
     "net.sf.openfx.ExposurePlugin": (
-        "a Black Point of 2 or 21: the probe case changes the exposure by 0 "
-        "stops, where Black Point changes nothing on either side (the same "
-        "pixels at every value); the classes differ only because the "
-        "reference renders NaN at 1, the end of its range (0 times an "
-        "infinite offset), so that 2 and 21 look reset to its default and "
-        "ours (finite at 1) clamped; Black Point has no cap below 1 (#683, "
-        "decided in #681); a Red, Green or Blue of 42.966: the multiplier "
-        "exceeds the float range, so ours renders +inf (the float result "
-        "of the formula, the overflow rule of #666), and the reference NaN, "
-        "a defect",
-        "blackPoint=2 blackPoint=21 blue=42.966 green=42.966 red=42.966",
-        {"blackPoint=2": (0, 1e-5), "blackPoint=21": (0, 1e-5),
-         "*": ALL_DIFFER}),
+        "a Red, Green or Blue of 42.966: the multiplier exceeds the float "
+        "range, so ours renders +inf (the float result of the formula, the "
+        "overflow rule of #666), and the reference NaN, a defect",
+        "blue=42.966 green=42.966 red=42.966",
+        {"*": ALL_DIFFER}),
     "net.sf.openfx.Log2Lin": (
         "a Gamma of 0 (the slider's end): the reference gives NaN on 664 of "
         "the 912 RGB values and 0 on the others, a defect not copied; ours "
@@ -829,6 +1258,44 @@ KNOWN_RENDERS = {
 }
 
 
+# The second comparison of every probe of a plug-in, with other OFX params
+# (#700: Card3D and Transform keep Exact as their default Downscale
+# Filtering, and are compared with both Exact and Rows): plug-in -> (the
+# label, the OFX params set on the probe case, the bound of every probe, as
+# in KNOWN_RENDERS, {"param=value": its own bound}, the reason). The
+# reference's renders are those of the main comparison. A probe past its
+# bound fails (pytest.fail), so these are passing checks, not expected
+# failures.
+PROBE_VARIANTS = {
+    "net.sf.openfx.Card3D": (
+        "Rows", {"downscaleFiltering": "Rows"}, (0, 1e-6),
+        {"lensInFocal=-10": (16, 0.03), "lensInFocal=11": (8, 0.007),
+         **{"motionBlur=%s" % _v: ALL_DIFFER for _v in ("4", "5", "44")}},
+        "Rows reads its kernels from a table of 64 entries per pixel, as "
+        "the reference's renders fit: every probe within 1e-6 (1.2e-7 "
+        "measured), except a Lens-In Focal of -10 or 11, which minifies the "
+        "card by 20 or 22, past the filter widening of 16 (up to 0.027 on 16 "
+        "pixels and 0.006 on 8), and Motion Blur on a still image (" + _OPEN
+        + "); the main comparison uses Exact, the default"),
+    "net.sf.openfx.TransformPlugin": (
+        "Exact", {"downscaleFiltering": "Exact"}, (0, 0.013),
+        {"scale=-0.9": (0, 0.22), "scale=0.1": (30, 0.19),
+         **{"%s=%s" % (_p, _v): (0, 0.045) for _p, _vs in (
+             ("motionBlur", ("default", "0", "4", "-1", "5", "-40", "44")),
+             ("shutter", ("default", "0", "2", "-1", "3", "-20", "22")),
+             ("shutterCustomOffset", ("default", "-1"))) for _v in _vs},
+         **{"shutterCustomOffset=%s" % _v: ALL_DIFFER
+            for _v in ("-2", "-21", "1", "2", "21")}},
+        "Exact, the default, filters at the exact sample positions: every "
+        "pixel within 0.013 (0.012 measured, at a Scale of 10 or 11), "
+        "except a Scale of -0.9 (up to 0.214), and 0.1 (up to 0.184 on 26 "
+        "pixels, the edge pixels of KNOWN_RENDERS), the moving case of the "
+        "shutter params (up to 0.042, within that case's tolerance), and "
+        "Shutter Custom Offset beyond the keys (KNOWN_RENDERS); the main "
+        "comparison uses Rows, which matches the reference"),
+}
+
+
 # The probes that are not rendered, because Nuke takes too long on them or
 # crashes: plug-in -> {"param=value": the reason}. They are listed as
 # skipped.
@@ -857,6 +1324,68 @@ def probe_values(lo, hi, integer):
         if (v < lo or v > hi) and v not in result:
             result.append(v)
     return result
+
+
+def inside_values(lo, hi, integer):
+    """The values inside the slider lo..hi, a tenth of the range from each
+    bound, that tell whether the probe case depends on the param near that
+    bound (reference_sides): {"low": value, "high": value}, without a side
+    whose value would not be inside."""
+    step = .1 * (hi - lo)
+    if integer:
+        step = max(1., float(round(step)))
+    values = {"low": lo + step, "high": hi - step}
+    return {side: v for side, v in values.items() if lo < v < hi}
+
+
+def reference_sides(case, renders, param, values, lo, hi, integer):
+    """The reference's class of the values outside the slider, on each side
+    (the hard-range rule, see the module docstring).
+
+    Args:
+        case: the probe case.
+        renders: the reference's probe renders.
+        param: the param name.
+        values: the probed values outside the slider.
+        lo: the slider's minimum.
+        hi: the slider's maximum.
+        integer: an Integer param.
+
+    Returns:
+        (low, high): each "used", "clamped", "reset" or "error" when every
+        value of that side has that class, or "insensitive" where the case
+        cannot tell: a side whose values all look clamped while the case
+        renders the same at the bound and a tenth of the range inside it,
+        or all look reset while the case renders the same a tenth inside
+        the bound and at the default (a box larger than the image, an
+        erosion that has removed everything, a param that the case does
+        not use). The rule counts an insensitive side as used, and so two
+        other cases: a side whose values have different classes (e.g.
+        "clamped" just outside the slider and "error" far outside) is
+        "used"; and an Integer slider of span 1 or less has no value
+        inside it, so that a clamped or reset side is "insensitive".
+    """
+    near = inside_values(lo, hi, integer)
+    result = []
+    for side in ("low", "high"):
+        side_values = [v for v in values if (v < lo) == (side == "low")]
+        classes = set(classify(case, renders, param, v, lo, hi)
+                      for v in side_values)
+        cls = classes.pop() if len(classes) == 1 else "used"
+        if cls in ("clamped", "reset"):
+            bound = renders[_key(param, lo if side == "low" else hi)]
+            inside = (renders[_key(param, near[side])] if side in near
+                      else None)
+            # clamped: the bound against the value inside; reset: the
+            # value inside against the default
+            other = bound if cls == "clamped" else renders[_key(param,
+                                                                None)]
+            if (inside is None or isinstance(other, str)
+                    or isinstance(inside, str)
+                    or _same_render(case, other, inside)):
+                cls = "insensitive"
+        result.append(cls)
+    return tuple(result)
 
 
 def probed(plugin, params, knobs):
@@ -951,8 +1480,9 @@ def render_findings(plugin, params, knobs, nuke_probes, ofx_probe):
         ofx_probe: a function (case) -> render (or error message).
 
     Returns:
-        (rows, skipped, independent, deviations): rows is a list of (param,
-        value, Nuke's class, our class, pixels), value None for the
+        (rows, skipped, independent, deviations, sides, variant): rows is a
+        list of
+        (param, value, Nuke's class, our class, pixels), value None for the
         default, where pixels is "same", COMPARES_LITTLE or "differ" (the
         default and the bounds have the class "default" or "bound" on both
         sides); skipped lists the UNPROBED and UNPROBED_PARAMS; independent
@@ -961,7 +1491,10 @@ def render_findings(plugin, params, knobs, nuke_probes, ofx_probe):
         are compared too; deviations maps the "param=value" of each row
         whose pixels differ to (its pixel differences, the case they were
         compared with: harness.pixel_differences), or to None where a side
-        failed to render.
+        failed to render; sides maps each probed param to the reference's
+        (low, high) classes (reference_sides); variant maps the
+        "param=value" of every probe to its deviation (as in deviations)
+        with the OFX params of PROBE_VARIANTS, for a plug-in that has some.
     """
     plan = probe_plan(plugin, params, knobs)
     # the Nuke probes, one Nuke process per probe case
@@ -969,13 +1502,18 @@ def render_findings(plugin, params, knobs, nuke_probes, ofx_probe):
     for param, knob, values in plan:
         case = _param_probe_case(plugin, param["name"])
         nuke_list = nuke_lists.setdefault(case["name"], (case, []))[1]
-        for value in [None, knob["min"], knob["max"]] + values:
+        integer = param["type"] in INT_TYPES
+        for value in ([None, knob["min"], knob["max"]] + values
+                      + list(inside_values(knob["min"], knob["max"],
+                                           integer).values())):
             item = (_key(param["name"], value), knob["name"], value)
             if item not in nuke_list:
                 nuke_list.append(item)
     nuke_by_case = {name: nuke_probes(case, nuke_list)
                     for name, (case, nuke_list) in nuke_lists.items()}
-    rows, skipped, independent, deviations = [], [], [], {}
+    rows, skipped, independent, deviations, sides = [], [], [], {}, {}
+    variant = {}
+    variant_params = PROBE_VARIANTS.get(plugin, (None, {}))[1]
     for param, knob, values in plan:
         name, lo, hi = param["name"], knob["min"], knob["max"]
         case = _param_probe_case(plugin, name)
@@ -984,7 +1522,7 @@ def render_findings(plugin, params, knobs, nuke_probes, ofx_probe):
         integer = param["type"] in INT_TYPES
         hard = list(zip(_dims(param["min"], dimension),
                         _dims(param["max"], dimension)))
-        ours = {}
+        ours, ours_variant = {}, {}
         factor = PROBE_FACTORS.get(plugin, {}).get(name, 1.)
         for value in [None, lo, hi] + values:
             # a host clamps the value to the hard range (hostDemo doesn't)
@@ -993,6 +1531,11 @@ def render_findings(plugin, params, knobs, nuke_probes, ofx_probe):
                         for h_lo, h_hi in hard])
             ours[_key(name, value)] = ofx_probe(harness.probe_case(
                 case, name, clamped, integer))
+            if variant_params:
+                variant_case = dict(case, ofx=(plugin, dict(
+                    case["ofx"][1], **variant_params)))
+                ours_variant[_key(name, value)] = ofx_probe(
+                    harness.probe_case(variant_case, name, clamped, integer))
         for value in [None, lo, hi] + values:
             value_case = _probe_tolerance_case(plugin, case, params, name,
                                                value)
@@ -1014,6 +1557,14 @@ def render_findings(plugin, params, knobs, nuke_probes, ofx_probe):
                 if non_finite > .5:
                     pixels = COMPARES_LITTLE
             rows.append((name, value, theirs_class, ours_class, pixels))
+            if variant_params:
+                theirs, mine = (nuke_renders[_key(name, value)],
+                                ours_variant[_key(name, value)])
+                variant[_key(name, value)] = (
+                    None if isinstance(theirs, str) or isinstance(mine, str)
+                    else (harness.pixel_differences(
+                        _bound_case(value_case, plugin), theirs, mine),
+                        value_case))
             if pixels == "differ":
                 theirs, mine = (nuke_renders[_key(name, value)],
                                 ours[_key(name, value)])
@@ -1026,9 +1577,11 @@ def render_findings(plugin, params, knobs, nuke_probes, ofx_probe):
         if all(_same_render(case, side[_key(name, None)], side[k])
                for side in (nuke_renders, ours) for k in keys):
             independent.append(name)
+        sides[name] = reference_sides(case, nuke_renders, name, values, lo,
+                                      hi, integer)
     skipped += sorted(UNPROBED.get(plugin, {}))
     skipped += sorted(UNPROBED_PARAMS.get(plugin, {}))
-    return rows, skipped, independent, deviations
+    return rows, skipped, independent, deviations, sides, variant
 
 
 # The plug-ins whose bounds pair the reference's NaN with our inf or -inf,
@@ -1064,8 +1617,10 @@ def _bound_failure(key, deviation, bound):
     pixels, case = deviation
     tolerance = case["tolerance"]
     past = sorted((d for d, _ in pixels if d > tolerance), reverse=True)
-    measured = ("%d of %d pixels past %g, up to %.3g"
-                % (len(past), len(pixels), tolerance, past[0] if past else 0.))
+    measured = ("%d of %d pixels past %g, up to %.3g (all pixels: up to "
+                "%.3g)" % (len(past), len(pixels), tolerance,
+                           past[0] if past else 0.,
+                           max((d for d, _ in pixels), default=0.)))
     if bound is None:
         return "%s: no bound (measured: %s)" % (key, measured)
     if bound == ALL_DIFFER:
@@ -1081,6 +1636,18 @@ def _bound_failure(key, deviation, bound):
                       for d in past))
     return None if ok else "%s: past its bound %r (measured: %s)" % (
         key, bound, measured)
+
+
+def _closed_error(plugin, row, lows):
+    """A row that the rule accepts: the reference fails to render a value
+    beyond a closed bound, where our hard range clamps it to the bound."""
+    name, value, theirs, ours = row[:4]
+    if value is None or (theirs, ours) != ("error", "clamped"):
+        return False
+    side = "low" if value < lows[name] else "high"
+    cls = rule_sides(plugin, name)[0 if side == "low" else 1]
+    open_sides = OPEN_BOUNDS.get(plugin, {}).get(name, ("", ""))[0]
+    return cls == "error" and open_sides not in (side, "both")
 
 
 def _render_param(plugin):
@@ -1114,17 +1681,46 @@ def test_renders_outside_slider(plugin, renderer):
     if plugin in NO_PROBE_CASE:
         pytest.skip("no probe case: %s" % NO_PROBE_CASE[plugin])
     params, knobs = ranges(renderer, plugin)
-    rows, skipped, independent, deviations = render_findings(
-        plugin, params, knobs, renderer.probes, renderer.ofx_probe)
+    rows, skipped, independent, deviations, sides, variant = (
+        render_findings(plugin, params, knobs, renderer.probes,
+                        renderer.ofx_probe))
     _record(renderer, "renders", plugin, {"rows": rows, "skipped": skipped,
-                                          "independent": independent})
-    failed = [r for r in rows if r[2] != r[3] or r[4] == "differ"]
+                                          "independent": independent,
+                                          "sides": sides})
+    # the checks that fail with pytest.fail, reported together
+    problems = []
+    # the reference's classes must be those that the hard-range rule was
+    # applied with (REFERENCE_SIDES)
+    table = REFERENCE_SIDES.get(plugin, {})
+    changed = ["%s: recorded %s, now %s" % (
+        name, "/".join(table.get(name, ("used", "used"))), "/".join(cs))
+        for name, cs in sorted(sides.items())
+        if cs != table.get(name, ("used", "used"))]
+    changed += ["%s: recorded, not probed" % name
+                for name in sorted(set(table) - set(sides))]
+    if changed:
+        problems.append("the reference's classes outside the slider are not "
+                        "those of REFERENCE_SIDES (low/high):\n  "
+                        + "\n  ".join(changed))
+    if plugin in PROBE_VARIANTS:
+        # the second comparison (#700): every probe within its bound
+        label, _, bound, bounds, _ = PROBE_VARIANTS[plugin]
+        past = [_bound_failure(k, variant[k], bounds.get(k, bound))
+                for k in sorted(variant)]
+        past = [p for p in past if p]
+        if past:
+            problems.append("probes with %s past their bounds "
+                            "(PROBE_VARIANTS):\n  %s"
+                            % (label, "\n  ".join(past)))
+    lows = {p["name"]: k["min"] for p, k in probed(plugin, params, knobs)}
+    failed = [r for r in rows if (r[2] != r[3] or r[4] == "differ")
+              and not _closed_error(plugin, r, lows)]
     names = sorted(_key(r[0], r[1]) for r in failed)
     known = KNOWN_RENDERS.get(plugin, (None, None))[1]
     if failed and known and names != sorted(known.split()):
-        pytest.fail("the probes that render differently are not the known "
-                    "ones (KNOWN_RENDERS)\n  known: %s\n  now:   %s"
-                    % (known, " ".join(names)))
+        problems.append("the probes that render differently are not the "
+                        "known ones (KNOWN_RENDERS)\n  known: %s\n  now:   %s"
+                        % (known, " ".join(names)))
     if known:
         # the bound twin of each known probe (G41): a known difference that
         # grows fails, not only an unknown one
@@ -1134,8 +1730,10 @@ def test_renders_outside_slider(plugin, renderer):
                 for k in sorted(deviations)]
         past = [p for p in past if p]
         if past:
-            pytest.fail("known probes past their bounds (KNOWN_RENDERS):\n  "
-                        + "\n  ".join(past))
+            problems.append("known probes past their bounds "
+                            "(KNOWN_RENDERS):\n  " + "\n  ".join(past))
+    if problems:
+        pytest.fail("\n".join(problems))
     assert not failed, "renders outside the slider differ from %s:\n%s" % (
         order.PLUGINS[plugin][0], "\n".join(
             "  %s: Nuke %s, ours %s, pixels %s"

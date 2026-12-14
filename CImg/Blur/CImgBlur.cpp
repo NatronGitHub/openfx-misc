@@ -4445,8 +4445,9 @@ CImgBlurPlugin::describeInContext(ImageEffectDescriptor& desc,
         param->setLabel(kParamEdgeDetectThresholdLabel);
         param->setHint( edgeDetectWrapper ? kParamEdgeDetectWrapperThresholdHint :
                         (majorVersion >= kPluginVersionMajorEdgeDetect) ? kParamEdgeDetectThresholdHint : kParamEdgeDetectThresholdHintV4 );
-        // version 5 (and EdgeDetectWrapper): any value (below 0, as 0: the edge values are not negative)
-        param->setRange( (majorVersion >= kPluginVersionMajorEdgeDetect) ? -DBL_MAX : 0., DBL_MAX );
+        // at least 0, as in the reference host (the edge values are not negative, so a negative threshold
+        // removes no edge, as 0); EdgeDetectWrapper: any value (its probes could not tell a clamp)
+        param->setRange(edgeDetectWrapper ? -DBL_MAX : 0., DBL_MAX);
         // version 5: the Sobel and Prewitt edges are not normalized (e.g. Sobel with Sum gives 12 next
         // to a unit step in R, G and B); the slider is the reference's, 0 to 5
         param->setDisplayRange(0., (majorVersion >= kPluginVersionMajorEdgeDetect) ? 5. : 1.);
