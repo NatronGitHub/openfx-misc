@@ -352,8 +352,9 @@ private:
         // input being the same huge value (MergeLimit): a zero coefficient ignores its channel, opposite
         // infinities of the same weight cancel, and otherwise the larger weight wins.
         if ( MergeImages2D::mergeMadeNaN(comp, inR, inG, inB, inA, m.r, m.g, m.b, m.a) ) {
-            using MergeImages2D::MergeLimit;
-            comp = ( MergeLimit(m.r) * inR + MergeLimit(m.g) * inG + MergeLimit(m.b) * inB + MergeLimit(m.a) * inA ).value();
+            const double row[4] = { m.r, m.g, m.b, m.a };
+            const double in[4] = { inR, inG, inB, inA };
+            comp = MergeImages2D::mergeLimitDot(row, in);
         }
 
         if ( _clampBlack && (comp < 0.) ) {

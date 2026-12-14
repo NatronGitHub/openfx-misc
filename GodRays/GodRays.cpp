@@ -32,6 +32,7 @@
 
 #include "ofxsTransform3x3.h"
 #include "ofxsChoiceToEnum.h"
+#include "ofxsFilter.h" // ofxsFoldedBlackOutside
 #include "ofxsTransformInteract.h"
 #include "ofxsCoords.h"
 #include "ofxsRGBAProcessing.h" // ofxsPremultDescribeParamChanged
@@ -962,12 +963,9 @@ GodRaysPlugin::changedClip(const InstanceChangedArgs &args,
     }
 }
 
-// Black Outside at time. The edge handling of the transforms that the host folded into the source image's
-// (kFnOfxPropMatrix2D), on a host that folds it (kNatronOfxImageEffectHostPropSupportsTransformEdges): the setting of
-// the folded effect closest to the source that has Black Outside or Extend Edges on replaces this effect's Black
-// Outside, as in Transform3x3Plugin::setupAndProcess, which setupAndProcess replaces. Extend Edges repeats the edge
-// pixels, as Black Outside off does here (the rays are many transforms, and the source stays clamped in source space,
-// as Transform3x3's Extend Edges with motion blur). None (nothing folded, or another host): this effect's own.
+// Black Outside at time, replaced by the folded edge handling of src (ofxsFoldedBlackOutside()). Extend Edges is
+// Black Outside off: the rays are many transforms, and the source stays clamped in source space, as Transform3x3's
+// Extend Edges with motion blur.
 bool
 GodRaysPlugin::getBlackOutside(double time,
                                const Image* src) const
@@ -976,18 +974,8 @@ GodRaysPlugin::getBlackOutside(double time,
     if (_blackOutside) {
         _blackOutside->getValueAtTime(time, blackOutside);
     }
-#ifdef OFXS_SUPPORT_HAS_TRANSFORM_EDGES
-    if ( src && getImageEffectHostDescription()->supportsTransformEdges ) {
-        const TransformEdgesEnum folded = src->getTransformEdges();
-        if (folded != eTransformEdgesNone) {
-            blackOutside = (folded == eTransformEdgesBlackOutside);
-        }
-    }
-#else
-    unused(src);
-#endif
 
-    return blackOutside;
+    return ofxsFoldedBlackOutside(src, blackOutside);
 }
 
 // Composes the n inverse transforms (pixels) with the inverse of the transform that the host attached to the source

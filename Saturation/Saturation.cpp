@@ -60,6 +60,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              rest where the infinities cancel (Saturation 1 keeps the input)
 // versions 2.1 and 3.0: a Luminance Math value that is not an option (a corrupt project) fails the render with an
 //              error (#506)
+// versions 2.1 and 3.0: the luminance is SupportExt's OFX::luminance(), whose CCIR 601 coefficients are floats:
+//              the CCIR 601 luminance (and version 2's ACES AP1) differs from 2.0's by float rounding only
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
@@ -208,53 +210,13 @@ public:
     }
 
     // The luminance of (r, g, b) on T: double, or MergeLimit (the limit where every infinite input is the same
-    // huge value, see saturate()). Maximum compares the values (for a MergeLimit, the larger limit).
+    // huge value, see saturate()). Maximum on a MergeLimit is the larger limit (its operator<).
     template<typename T>
     T luminanceOf(const T& r,
                   const T& g,
                   const T& b) const
     {
-        switch (_luminanceMath) {
-        case eLuminanceMathRec709:
-        default:
-
-            return Color::rgb709_to_y(r, g, b);
-        case eLuminanceMathRec2020: // https://www.itu.int/dms_pubrec/itu-r/rec/bt/R-REC-BT.2087-0-201510-I!!PDF-E.pdf
-
-            return Color::rgb2020_to_y(r, g, b);
-        case eLuminanceMathACESAP0: // https://en.wikipedia.org/wiki/Academy_Color_Encoding_System#Converting_ACES_RGB_values_to_CIE_XYZ_values
-
-            return Color::rgbACESAP0_to_y(r, g, b);
-        case eLuminanceMathACESAP1: // https://en.wikipedia.org/wiki/Academy_Color_Encoding_System#Converting_ACES_RGB_values_to_CIE_XYZ_values
-
-            return Color::rgbACESAP1_to_y(r, g, b);
-        case eLuminanceMathCcir601:
-
-            return 0.2989 * r + 0.5866 * g + 0.1145 * b;
-        case eLuminanceMathAverage:
-
-            return (r + g + b) / 3;
-        case eLuminanceMathMaximum:
-
-            return maximumOf(r, g, b);
-        }
-    }
-
-    static double maximumOf(double r,
-                            double g,
-                            double b)
-    {
-        return (std::max)((std::max)(r, g), b);
-    }
-
-    static MergeImages2D::MergeLimit maximumOf(const MergeImages2D::MergeLimit& r,
-                                               const MergeImages2D::MergeLimit& g,
-                                               const MergeImages2D::MergeLimit& b)
-    {
-        const double v[3] = { r.value(), g.value(), b.value() };
-        const int i = (v[0] < v[1]) ? ( (v[1] < v[2]) ? 2 : 1 ) : ( (v[0] < v[2]) ? 2 : 0 );
-
-        return (i == 0) ? r : (i == 1) ? g : b;
+        return OFX::luminance(r, g, b, _luminanceMath);
     }
 
     // (1 - s) l + s v, the saturated value v of luminance l. An infinite input is kept: only where this makes a

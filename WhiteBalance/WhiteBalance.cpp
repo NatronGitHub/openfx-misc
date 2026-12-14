@@ -508,7 +508,7 @@ protected:
     bool _maskInvert;
     bool _maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
     bool _processR, _processG, _processB;
-    float _m[9]; // the RGB to RGB matrix, row-major
+    float _m[3][3]; // the RGB to RGB matrix, one row per output channel
 
 public:
 
@@ -527,8 +527,11 @@ public:
         , _processG(false)
         , _processB(false)
     {
-        std::fill(_m, _m + 9, 0.f);
-        _m[0] = _m[4] = _m[8] = 1.f;
+        for (int i = 0; i < 3; ++i) {
+            for (int j = 0; j < 3; ++j) {
+                _m[i][j] = (i == j) ? 1.f : 0.f;
+            }
+        }
     }
 
     void setSrcImg(const Image *v)
@@ -559,8 +562,10 @@ public:
                    bool processG,
                    bool processB)
     {
-        for (int i = 0; i < 9; ++i) {
-            _m[i] = (float)m.m[i];
+        for (int i = 0; i < 3; ++i) {
+            for (int j = 0; j < 3; ++j) {
+                _m[i][j] = (float)m.m[3 * i + j];
+            }
         }
         _premult = premult;
         _premultChannel = premultChannel;
@@ -572,20 +577,20 @@ public:
 };
 
 
-// m[0] r + m[1] g + m[2] b, one row of the white balance matrix applied to p = (r, g, b). An infinite input is
-// kept: only where the sum makes a NaN from values that are not NaN (a zero coefficient times an infinity, or
+// m[0] r + m[1] g + m[2] b, one row of the white balance matrix applied to the pixel pix = (r, g, b). An infinite
+// input is kept: only where the sum makes a NaN from values that are not NaN (a zero coefficient times an infinity, or
 // opposite infinities) is it the limit of the sum, every infinite input being the same huge value (MergeLimit):
 // a zero coefficient ignores its channel, opposite infinities of the same weight cancel, and otherwise the larger
-// weight wins.
+// weight wins (mergeLimitDot).
 inline float
-matrixRow(const float m[3],
-          const float p[3])
+matrixRow(const float (&m)[3],
+          const float* pix)
 {
-    const float v = m[0] * p[0] + m[1] * p[1] + m[2] * p[2];
-    if ( MergeImages2D::mergeMadeNaN(v, p[0], p[1], p[2], m[0], m[1], m[2]) ) {
-        using MergeImages2D::MergeLimit;
+    const float v = m[0] * pix[0] + m[1] * pix[1] + m[2] * pix[2];
+    if ( MergeImages2D::mergeMadeNaN(v, pix[0], pix[1], pix[2], m[0], m[1], m[2]) ) {
+        const float p[3] = { pix[0], pix[1], pix[2] };
 
-        return roundFromDouble<float>( ( MergeLimit(m[0]) * p[0] + MergeLimit(m[1]) * p[1] + MergeLimit(m[2]) * p[2] ).value() );
+        return roundFromDouble<float>( MergeImages2D::mergeLimitDot(m, p) );
     }
 
     return v;
@@ -626,9 +631,9 @@ public:
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
                 ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
-                tmpPix[0] = processR ? matrixRow(&_m[0], unpPix) : unpPix[0];
-                tmpPix[1] = processG ? matrixRow(&_m[3], unpPix) : unpPix[1];
-                tmpPix[2] = processB ? matrixRow(&_m[6], unpPix) : unpPix[2];
+                tmpPix[0] = processR ? matrixRow(_m[0], unpPix) : unpPix[0];
+                tmpPix[1] = processG ? matrixRow(_m[1], unpPix) : unpPix[1];
+                tmpPix[2] = processB ? matrixRow(_m[2], unpPix) : unpPix[2];
                 tmpPix[3] = unpPix[3];
                 ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
                 // copy back original values from unprocessed channels (and alpha)

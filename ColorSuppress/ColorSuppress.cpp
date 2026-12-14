@@ -21,6 +21,7 @@
  * OFX ColorSuppress plugin.
  */
 
+#include <algorithm> // std::max
 #include <cmath>
 #include <cstring>
 #include <cfloat> // DBL_MAX
@@ -124,42 +125,9 @@ enum OutputModeEnum
 
 // The suppression computes on T: double, or MergeLimit (ofxsMerging.h), the limit of the formulas where every
 // infinite input is the same huge value M, which the processor takes only where the double computation made a
-// NaN from inputs that are not NaN (inf - inf). With T = double, each helper is the expression it replaces.
-inline double
-num(double v)
-{
-    return v;
-}
-
-inline double
-num(const MergeImages2D::MergeLimit& v)
-{
-    return v.value();
-}
-
-// x > y; for a MergeLimit, the limit of x - y is positive, so that infinities of different weights compare
-inline bool
-greater(double x,
-        double y)
-{
-    return x > y;
-}
-
-inline bool
-greater(const MergeImages2D::MergeLimit& x,
-        const MergeImages2D::MergeLimit& y)
-{
-    return (x - y).value() > 0.;
-}
-
-// (std::max)(x, y)
-template <typename T>
-T
-maxOf(const T& x,
-      const T& y)
-{
-    return greater(y, x) ? y : x;
-}
+// NaN from inputs that are not NaN (inf - inf). The comparisons (<, std::max) work on either: on a MergeLimit,
+// operator< orders the limits, so that infinities of different weights compare; mergeLimitValue() gives the value
+// of either.
 
 class ColorSuppressProcessorBase
     : public ImageProcessor
@@ -261,51 +229,14 @@ public:
     }
 
 protected:
+    // The luminance of (r, g, b) on T: double, or MergeLimit (whose Maximum uses its operator<)
     template<typename T>
     T
-    luminance(T r,
-              T g,
-              T b)
+    luminanceOf(const T& r,
+                const T& g,
+                const T& b) const
     {
         return OFX::luminance(r, g, b, _luminanceMath);
-    }
-
-    double luminanceOf(double r,
-                       double g,
-                       double b)
-    {
-        return luminance(r, g, b);
-    }
-
-    // OFX::luminance() on a MergeLimit (whose Maximum would need an operator<)
-    MergeImages2D::MergeLimit luminanceOf(const MergeImages2D::MergeLimit& r,
-                                          const MergeImages2D::MergeLimit& g,
-                                          const MergeImages2D::MergeLimit& b)
-    {
-        switch (_luminanceMath) {
-        case eLuminanceMathRec709:
-        default:
-
-            return Color::rgb709_to_y(r, g, b);
-        case eLuminanceMathRec2020:
-
-            return Color::rgb2020_to_y(r, g, b);
-        case eLuminanceMathACESAP0:
-
-            return Color::rgbACESAP0_to_y(r, g, b);
-        case eLuminanceMathACESAP1:
-
-            return Color::rgbACESAP1_to_y(r, g, b);
-        case eLuminanceMathCcir601:
-
-            return 0.2989f * r + 0.5866f * g + 0.1145f * b;
-        case eLuminanceMathAverage:
-
-            return (r + g + b) / 3.;
-        case eLuminanceMathMaximum:
-
-            return maxOf(maxOf(r, g), b);
-        }
     }
 
     // Suppresses the colors of (r, g, b), and with Preserve Luminance shifts it back to the luminance of the input.
@@ -326,79 +257,79 @@ protected:
 
         // Yellow
         if (_yellowSuppress != 0.0) {
-            if ( greater(g, b) && greater(r, b) ) {
+            if ( (b < g) && (b < r) ) {
                 const T diff1 = (g - b) * _yellowSuppress;
                 const T diff2 = (r - b) * _yellowSuppress;
-                if ( greater(diff1, diff2) ) {
+                if (diff2 < diff1) {
                     g = g - diff2;
                     r = r - diff2;
-                    pixelModified += std::abs( num(diff2) );
+                    pixelModified += std::abs( MergeImages2D::mergeLimitValue(diff2) );
                 } else {
                     g = g - diff1;
                     r = r - diff1;
-                    pixelModified += std::abs( num(diff1) );
+                    pixelModified += std::abs( MergeImages2D::mergeLimitValue(diff1) );
                 }
             }
         }
 
         // Magenta
         if (_magentaSuppress != 0.0) {
-            if ( greater(b, g) && greater(r, g) ) {
+            if ( (g < b) && (g < r) ) {
                 const T diff1 = (b - g) * _magentaSuppress;
                 const T diff2 = (r - g) * _magentaSuppress;
-                if ( greater(diff1, diff2) ) {
+                if (diff2 < diff1) {
                     b = b - diff2;
                     r = r - diff2;
-                    pixelModified += std::abs( num(diff2) );
+                    pixelModified += std::abs( MergeImages2D::mergeLimitValue(diff2) );
                 } else {
                     b = b - diff1;
                     r = r - diff1;
-                    pixelModified += std::abs( num(diff1) );
+                    pixelModified += std::abs( MergeImages2D::mergeLimitValue(diff1) );
                 }
             }
         }
 
         // Cyan
         if (_cyanSuppress != 0.0) {
-            if ( greater(g, r) && greater(b, r) ) {
+            if ( (r < g) && (r < b) ) {
                 const T diff1 = (g - r) * _cyanSuppress;
                 const T diff2 = (b - r) * _cyanSuppress;
-                if ( greater(diff1, diff2) ) {
+                if (diff2 < diff1) {
                     g = g - diff2;
                     b = b - diff2;
-                    pixelModified += std::abs( num(diff2) );
+                    pixelModified += std::abs( MergeImages2D::mergeLimitValue(diff2) );
                 } else {
                     g = g - diff1;
                     b = b - diff1;
-                    pixelModified += std::abs( num(diff1) );
+                    pixelModified += std::abs( MergeImages2D::mergeLimitValue(diff1) );
                 }
             }
         }
 
         // Red
         if (_redSuppress != 0.0) {
-            if ( greater(r, g) && greater(r, b) ) {
-                const T diff1 = ( r - maxOf(g, b) ) * _redSuppress;
+            if ( (g < r) && (b < r) ) {
+                const T diff1 = ( r - (std::max)(g, b) ) * _redSuppress;
                 r = r - diff1;
-                pixelModified += std::abs( num(diff1) );
+                pixelModified += std::abs( MergeImages2D::mergeLimitValue(diff1) );
             }
         }
 
         // Green
         if (_greenSuppress != 0.0) {
-            if ( greater(g, b) && greater(g, r) ) {
-                const T diff1 = ( g - maxOf(b, r) ) * _greenSuppress;
+            if ( (b < g) && (r < g) ) {
+                const T diff1 = ( g - (std::max)(b, r) ) * _greenSuppress;
                 g = g - diff1;
-                pixelModified += std::abs( num(diff1) );
+                pixelModified += std::abs( MergeImages2D::mergeLimitValue(diff1) );
             }
         }
 
         // Blue
         if (_blueSuppress != 0.0) {
-            if ( greater(b, g) && greater(b, r) ) {
-                const T diff1 = ( b - maxOf(g, r) ) * _blueSuppress;
+            if ( (g < b) && (r < b) ) {
+                const T diff1 = ( b - (std::max)(g, r) ) * _blueSuppress;
                 b = b - diff1;
-                pixelModified += std::abs( num(diff1) );
+                pixelModified += std::abs( MergeImages2D::mergeLimitValue(diff1) );
             }
         }
 
