@@ -54,9 +54,9 @@ name: Binary release
 # selected ref: every job checks out the source (the tag, or the ref), and the commit of the
 # workflow (github.sha) into .release-tools (sparse: .github and CImg's CeCILL-C text), whose
 # check-release-source.sh, rocky9-setup.sh, fetch-osmesa.sh, build-osmesa.sh, bundle-linux-libs.sh,
-# render-shadertoy-osmesa.sh, unloadtest.sh, msvc-build.sh, package-release.sh and
-# .github/parameters are used ($TOOLS), so a fixed workflow can rebuild an older tag (one that
-# check-release-source.sh accepts: from the MSVC OSMesa Shadertoy on). The source
+# render-shadertoy-osmesa.sh, unloadtest.sh, msvc-build.sh, check-x86-64-v2.sh, package-release.sh
+# and .github/parameters are used ($TOOLS), so a fixed workflow can rebuild an older tag (one that
+# check-release-source.sh accepts: from the x86-64-v2 Windows build, openfx's OFX_X86_64_V2, on). The source
 # keeps its own CMakeLists.txt and test scripts (loadtest.sh, smoketest.sh: their lists belong to
 # its plug-ins; ofxload.cpp); check-release-source.sh fails at once when the source lacks the CMake options or
 # test scripts that this workflow uses (a tag older than the release tooling). On a tag push, or a
@@ -750,6 +750,8 @@ jobs:
             [ -z "$symbols" ] || symbols_item="- \`openfx-misc-symbols-<version>-<platform>\` (Windows MSVC): the debug symbols (.pdb) of the binaries, for crash reports; not needed to use the plug-ins."
             cat > notes.md << EOF
           openfx-misc binaries of \`$tag\`, for Linux x86_64 (Rocky Linux 9, glibc 2.34, and later), Windows 10 or later (x64, and Windows 11 on Arm; built with Microsoft Visual C++) and macOS 14 or later (universal).
+
+          **Processor**: the x86-64 downloads (\`linux-x86_64\`, \`windows-x86_64-msvc\`) need a processor with SSE4.2 (x86-64-v2); on an older one, the host may stop with an illegal-instruction error. [How to check the processor](https://natron.readthedocs.io/en/rb-2.6/guide/getstarted-installation.html#checking-the-processor) (the [microarchitecture levels](https://en.wikipedia.org/wiki/X86-64#Microarchitecture_levels)): on Linux, \`/lib64/ld-linux-x86-64.so.2 --help\` lists x86-64-v2 as supported; on Windows 11, Sysinternals Coreinfo marks SSE4.2 with a \`*\`; on Windows 10, CPU-Z lists SSE4.2 among its instructions.
 
           Downloads, per platform (\`linux-x86_64\`, \`macos-universal\`, \`windows-x86_64-msvc\` for x64, \`windows-arm64x-msvc\` for Windows on Arm):
           - \`openfx-misc-<version>-<platform>\`: the full set, the plug-ins that Natron includes: \`Misc.ofx.bundle\`, \`CImg.ofx.bundle\` and \`Shadertoy.ofx.bundle\`$full_osmesa.

@@ -33,7 +33,10 @@ each platform: `linux-x86_64` (built on Rocky Linux 9), `macos-universal` (macOS
 and, built with Microsoft Visual C++, `windows-x86_64-msvc` (x64) and `windows-arm64x-msvc`
 (Windows on Arm: Arm64X binaries in `Contents/Win-arm64ec`, for Arm64EC hosts, and ARM64 ones in
 `Contents/Win-arm64`, for native ARM64 hosts; it has no `Contents/Win64`, so an x64 host emulated
-on Windows on Arm that looks only there, as most x64 hosts do, needs `windows-x86_64-msvc`):
+on Windows on Arm that looks only there, as most x64 hosts do, needs `windows-x86_64-msvc`).
+The x86-64 downloads, `linux-x86_64` and `windows-x86_64-msvc`, need a processor with SSE4.2
+(x86-64-v2: see [how to check the processor](https://natron.readthedocs.io/en/rb-2.6/guide/getstarted-installation.html#checking-the-processor)).
+The downloads of each platform:
 
 - `openfx-misc-<version>-<platform>`: the full set, the same plugins as in Natron:
   `Misc.ofx.bundle`, `CImg.ofx.bundle` and `Shadertoy.ofx.bundle`. On Linux, macOS and Windows
@@ -117,11 +120,11 @@ as `Natron-2.5.0`) and for builds that a maintainer starts by hand:
    - `openfx-misc-build-macos-release`: macOS plugins for Apple silicon (arm64),
      macOS 14 or later.
    - `openfx-misc-build-windows-release`: Windows (64-bit, MSYS2 UCRT64) plugins,
-     Windows 10 or later (they use the Universal C Runtime).
+     Windows 10 or later (they use the Universal C Runtime), on a processor with SSE4.2.
 
    Weekly Windows builds (every Saturday, and on demand), made with MSVC, are also kept for
    30 days on the [weekly builds page](https://github.com/NatronGitHub/openfx-misc/actions/workflows/nightly.yml):
-   `openfx-misc-nightly-windows-msvc-x64` (x64) and `openfx-misc-nightly-windows-msvc-arm64x`
+   `openfx-misc-nightly-windows-msvc-x64` (x64, SSE4.2) and `openfx-misc-nightly-windows-msvc-arm64x`
    (Windows on Arm: Arm64X binaries in `Contents/Win-arm64ec`, for Arm64EC hosts, and ARM64
    ones in `Contents/Win-arm64`, for native ARM64 hosts). Each holds the zip files of a
    release: the full set, Shadertoy (OpenGL only, and on x64 also OSMesa), DenoiseSharpen and

@@ -631,6 +631,8 @@ if(BUILD_TESTING)
   set_target_properties(functional_infinite_limits PROPERTIES CXX_STANDARD ${OFX_CXX_STANDARD} CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
   target_include_directories(functional_infinite_limits PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${OFXMISC_SUPPORTEXT_DIR})
   target_link_libraries(functional_infinite_limits PRIVATE openfx::Support)
+  # the plug-ins' code generation (OFX_OPTFLAG, OFX_X86_64_V2), for the formulas it checks
+  ofx_target_optflag(functional_infinite_limits)
   add_test(NAME functional_infinite_limits COMMAND functional_infinite_limits)
 endif()
 

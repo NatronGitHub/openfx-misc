@@ -663,8 +663,10 @@ jobs:
       # checks it). No OpenMP: with MSYS2's libgomp, -static still
       # leaves a libgomp-1.dll dependency (rejected by loadtest.sh, CI run 44066372220).
       # OFX_BUILD_HOSTDEMO: openfx's hostDemo, in install/bin, for the smoke test;
-      # OFX_HOSTSUPPORT_OPENGL: its OpenGL renders (--gpu=opengl, a WGL context on Mesa llvmpipe)
-      WINDOWS_OPTIONS: -DCMAKE_MODULE_LINKER_FLAGS=-static -DOFX_USE_OPENMP=OFF -DOFX_BUILD_HOSTDEMO=ON -DOFX_HOSTSUPPORT_OPENGL=ON
+      # OFX_HOSTSUPPORT_OPENGL: its OpenGL renders (--gpu=opengl, a WGL context on Mesa llvmpipe);
+      # OFX_X86_64_V2: the plug-ins are compiled for x86-64-v2 (-march=x86-64-v2), Natron's x86-64
+      # baseline (an x86-64 processor with SSE4.2), checked by check-x86-64-v2.sh
+      WINDOWS_OPTIONS: -DCMAKE_MODULE_LINKER_FLAGS=-static -DOFX_USE_OPENMP=OFF -DOFX_BUILD_HOSTDEMO=ON -DOFX_HOSTSUPPORT_OPENGL=ON -DOFX_X86_64_V2=ON
     steps:
       - name: Checkout branch
         uses: actions/checkout@v5
@@ -728,6 +730,7 @@ jobs:
         run: |
           set -eo pipefail
           cmake -S . -B build -G Ninja $CMAKE_OPTIONS $WINDOWS_OPTIONS $CCACHE_LAUNCHERS
+          .github/tools/check-x86-64-v2.sh build -march=x86-64-v2
           cmake --build build -j4
           cmake --install build --prefix "$PWD/install"
       - name: Functional tests (ctest)

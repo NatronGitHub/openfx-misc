@@ -380,14 +380,15 @@ jobs:
         include:
           # -static everywhere: loadtest.sh fails on a MinGW runtime DLL dependency.
           # No OpenMP: -static still leaves a libgomp-1.dll dependency (see ci.yml).
+          # OFX_X86_64_V2: -march=x86-64-v2, Natron's x86-64 baseline (see ci.yml)
           - name: debug
             config: debug
-            options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Debug -DCMAKE_MODULE_LINKER_FLAGS=-static -DOFX_USE_OPENMP=OFF -DOFX_BUILD_HOSTDEMO=ON
+            options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Debug -DCMAKE_MODULE_LINKER_FLAGS=-static -DOFX_USE_OPENMP=OFF -DOFX_BUILD_HOSTDEMO=ON -DOFX_X86_64_V2=ON
           # C++20 (release): also the Test bundle and hostDemo's OpenGL renders, for the whole render
           # test (rendertest: full, below)
           - name: C++20
             config: release
-            options: -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=20 -DCMAKE_MODULE_LINKER_FLAGS=-static -DOFX_USE_OPENMP=OFF -DOFX_BUILD_HOSTDEMO=ON -DBUILD_TESTING=ON -DOFX_HOSTSUPPORT_OPENGL=ON
+            options: -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=20 -DCMAKE_MODULE_LINKER_FLAGS=-static -DOFX_USE_OPENMP=OFF -DOFX_BUILD_HOSTDEMO=ON -DBUILD_TESTING=ON -DOFX_HOSTSUPPORT_OPENGL=ON -DOFX_X86_64_V2=ON
             rendertest: full
     steps:
       - name: Checkout branch
@@ -424,6 +425,7 @@ jobs:
         run: |
           set -eo pipefail
           cmake -S . -B build -G Ninja ${{ matrix.options }}
+          .github/tools/check-x86-64-v2.sh build -march=x86-64-v2
           cmake --build build -j4
           cmake --install build --prefix "$PWD/install-${{ matrix.config }}"
       - name: Functional tests (ctest)
