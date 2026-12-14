@@ -1316,6 +1316,21 @@ def retime_post(speed):
         "    n[_k].setValue(_v)"])
 
 
+def time_offset_post(offset):
+    """A "nuke_post" that samples the node through a TimeOffset.
+
+    Args:
+        offset: the TimeOffset's offset: Nuke frame f samples the node at
+            the time f - offset.
+
+    Returns:
+        The Python lines, for `nuke -t`.
+    """
+    return "\n".join([
+        "n = nuke.nodes.TimeOffset(inputs=[n])",
+        "n['time_offset'].setValue(%r)" % offset])
+
+
 VIEWS = {"input": "views", "views": ["left", "right"], "frames": [4],
          "channels": "rgba", "tolerance": 1e-4}
 

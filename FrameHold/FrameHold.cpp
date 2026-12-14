@@ -64,7 +64,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 2.0: First Frame and Increment are fractional, and a Mode parameter (first) says how they are used:
 //              Whole Frames (the default) truncates them toward zero, Fractional Time uses them as they are
 //              (#598). With whole values, both modes and version 1 hold the same frames. Version 1 (integer
-//              First Frame and Increment) is kept, obsolete, for old projects.
+//              First Frame and Increment) is kept, obsolete, for old projects. Increment may be negative
+//              (#686): the earliest multiple that is not before the current frame is held.
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
@@ -105,7 +106,8 @@ static constexpr unsigned kVersionFractional = 2;
 #define kParamSetToCurrentFrameHint "Set First Frame to the current frame, within the frame range of the Source (a key at that frame if First Frame is animated)."
 #define kParamIncrement "increment"
 #define kParamIncrementLabel "Increment"
-#define kParamIncrementHint "If Increment is 0, only First Frame is held. If it is positive, First Frame plus every multiple of Increment is held for Increment frames afterwards."
+#define kParamIncrementHint "If Increment is 0, only First Frame is held. Otherwise, only the frames First Frame plus a whole multiple of Increment are used: with a positive Increment, the latest of them that is not after the current frame is held; with a negative one, the earliest of them that is not before it."
+#define kParamIncrementHintV1 "If Increment is 0, only First Frame is held. If it is positive, First Frame plus every multiple of Increment is held for Increment frames afterwards."
 
 ////////////////////////////////////////////////////////////////////////////////
 /** @brief The plugin that does our work */
@@ -230,8 +232,10 @@ FrameHoldPlugin::getFirstFrameAndIncrement(double t,
     }
 }
 
-// figure the frame we should be retiming from: First Frame, or with an Increment, the latest multiple of
-// Increment after First Frame that is not after t (the same in both modes: only the values differ)
+// figure the frame we should be retiming from: First Frame, or with an Increment, First Frame plus the
+// multiple of Increment given by the floor of (t - First Frame) / Increment: with a positive Increment,
+// the latest of them that is not after t, with a negative one (version 2), the earliest of them that is
+// not before t (the same in both modes: only the values differ)
 double
 FrameHoldPlugin::getSourceTime(double t) const
 {
@@ -276,7 +280,9 @@ FrameHoldPlugin::updateSublabel(double time)
     if (increment == 0.) {
         snprintf(label, sizeof(label), "frame %.10g", displayFirstFrame);
     } else {
-        snprintf(label, sizeof(label), "frame %.10g+n*%.10g", displayFirstFrame, increment);
+        // a negative Increment in parentheses: "frame 10+n*(-3)"
+        snprintf(label, sizeof(label), (increment < 0.) ? "frame %.10g+n*(%.10g)" : "frame %.10g+n*%.10g",
+                 displayFirstFrame, increment);
     }
     _sublabel->setValue(label);
 }
@@ -582,7 +588,7 @@ FrameHoldPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &d
         param->setLabel(kParamIncrementLabel);
         param->setHint(kParamIncrementHint);
         param->setDefault(0.);
-        param->setRange(0., DBL_MAX);
+        param->setRange(-DBL_MAX, DBL_MAX); // negative: hold the earliest multiple that is not before the frame (#686)
         param->setDisplayRange(0., 100.);
         param->setIncrement(1.);
         param->setAnimates(true);
@@ -592,7 +598,7 @@ FrameHoldPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &d
     } else {
         IntParamDescriptor *param = desc.defineIntParam(kParamIncrement);
         param->setLabel(kParamIncrementLabel);
-        param->setHint(kParamIncrementHint);
+        param->setHint(kParamIncrementHintV1);
         param->setDefault(0);
         param->setRange(0, INT_MAX);
         param->setDisplayRange(0, INT_MAX);
