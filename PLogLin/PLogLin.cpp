@@ -48,7 +48,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginIdentifier "net.sf.openfx.PLogLin"
 // History:
 // version 1.0: initial version
-// version 1.1: channels with nGamma = 0 (Log to Lin), or linRef <= 0 or density = 0 (Lin to Log), are passed through;
+// version 1.1: Log to Lin with nGamma = 0 gives the limit of the formula (0, or +inf, negated with a negative
+//              linRef); channels with linRef <= 0 or density = 0 (Lin to Log) are passed through;
 //              a result beyond the float range is +-inf, an infinite input gives the limit (no NaN) (#661);
 //              NaN/inf-safe premultiply (SupportExt #73, #79);
 //              keep a premult value set by the user when the Source clip is connected after load (#460);
@@ -206,15 +207,26 @@ protected:
             // the result is 0 (and pow may overflow to +inf, and 0 * inf is NaN)
             return 0.;
         }
-        double e = (xLog * 1023. - _logRef[c]) * _density[c] / _nGamma[c];
-        if ( std::isnan(e) && !std::isnan(xLog) ) {
+        double exponent = (xLog * 1023. - _logRef[c]) * _density[c];
+        if ( std::isnan(exponent) && !std::isnan(xLog) ) {
             // an infinite input with density 0 (inf * 0): the limit, 0
-            e = 0.;
+            exponent = 0.;
+        }
+        if (_nGamma[c] == 0.) {
+            // the limit of the formula: 10^(+inf) is +inf, 10^(-inf) is 0, and 10^(0/0) is taken as 1 (a NaN
+            // exponent stays NaN)
+            if (exponent > 0.) {
+                exponent = HUGE_VAL;
+            } else if (exponent < 0.) {
+                exponent = -HUGE_VAL;
+            }
+        } else {
+            exponent /= _nGamma[c];
         }
 
-        // pow may overflow to +inf with a tiny nGamma: the result is +-inf, never NaN (linRef is
-        // finite and non-zero, pow is positive)
-        return _linRef[c] * std::pow(10.0, e);
+        // pow may overflow to +inf with a tiny nGamma: the result is +-inf, never NaN for a non-NaN input (linRef
+        // is finite and non-zero, pow is positive)
+        return _linRef[c] * std::pow(10.0, exponent);
     }
 
     double lin2log(double xLin,
@@ -238,11 +250,6 @@ protected:
 
     // the conversion is undefined for this channel with these parameters (it would divide by zero,
     // or take the log of a negative value): the channel is passed through
-    bool log2linUndefined(int c) const
-    {
-        return _nGamma[c] == 0.;
-    }
-
     bool lin2logUndefined(int c) const
     {
         return _linRef[c] <= 0. || _density[c] == 0.;
@@ -322,8 +329,7 @@ public:
 
     void multiThreadProcessImages(const OfxRectI& procWindow, const OfxPointD& rs) OVERRIDE FINAL
     {
-        // channels with nGamma = 0 are passed through (copied from the source)
-        ofxsProcessRGB<nComponents>(*this, _processR && !log2linUndefined(0), _processG && !log2linUndefined(1), _processB && !log2linUndefined(2), procWindow, rs);
+        ofxsProcessRGB<nComponents>(*this, _processR, _processG, _processB, procWindow, rs);
     } // multiThreadProcessImages
 
 public:
@@ -919,7 +925,7 @@ PLogLinPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         RGBParamDescriptor* param = desc.defineRGBParam(kParamLinRef);
         param->setLabel(kParamLinRefLabel);
         param->setHint(kParamLinRefHint);
-        param->setRange(0, 0, 0, 1, 1, 1);
+        param->setRange(-DBL_MAX, -DBL_MAX, -DBL_MAX, DBL_MAX, DBL_MAX, DBL_MAX);
         param->setDisplayRange(0, 0, 0, 1, 1, 1);
         param->setDefault(kParamLinRefDefault, kParamLinRefDefault, kParamLinRefDefault);
         if (page) {
@@ -931,7 +937,7 @@ PLogLinPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         RGBParamDescriptor* param = desc.defineRGBParam(kParamLogRef);
         param->setLabel(kParamLogRefLabel);
         param->setHint(kParamLogRefHint);
-        param->setRange(0, 0, 0, 1023, 1023, 1023);
+        param->setRange(-DBL_MAX, -DBL_MAX, -DBL_MAX, DBL_MAX, DBL_MAX, DBL_MAX);
         param->setDisplayRange(0, 0, 0, 1023, 1023, 1023);
         param->setDefault(kParamLogRefDefault, kParamLogRefDefault, kParamLogRefDefault);
         if (page) {
@@ -943,7 +949,7 @@ PLogLinPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         RGBParamDescriptor* param = desc.defineRGBParam(kParamNGamma);
         param->setLabel(kParamNGammaLabel);
         param->setHint(kParamNGammaHint);
-        param->setRange(0, 0, 0, 1, 1, 1);
+        param->setRange(-DBL_MAX, -DBL_MAX, -DBL_MAX, DBL_MAX, DBL_MAX, DBL_MAX);
         param->setDisplayRange(0, 0, 0, 1, 1, 1);
         param->setDefault(kParamNGammaDefault, kParamNGammaDefault, kParamNGammaDefault);
         if (page) {
@@ -955,7 +961,7 @@ PLogLinPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         RGBParamDescriptor* param = desc.defineRGBParam(kParamDensity);
         param->setLabel(kParamDensityLabel);
         param->setHint(kParamDensityHint);
-        param->setRange(0, 0, 0, 0.01, 0.01, 0.01);
+        param->setRange(-DBL_MAX, -DBL_MAX, -DBL_MAX, DBL_MAX, DBL_MAX, DBL_MAX);
         param->setDisplayRange(0, 0, 0, 0.01, 0.01, 0.01);
         param->setDefault(kParamDensityDefault, kParamDensityDefault, kParamDensityDefault);
         if (page) {

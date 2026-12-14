@@ -127,6 +127,15 @@ CASES += [
                                          "mixLuminance": .5}),
          input="ramp", region=(7, 0, 17, 12), channels="rgb",
          nuke_warmup=True, tolerance=5e-4, relative="rgb"),
+    # Mix Luminance after a Contrast (the probe case of test_param_ranges),
+    # on colours in [0, 1]: within 2e-4 of the reference (relatively above
+    # 1); the ramp's pixels with a negative channel and another above 1
+    # differ (see test_param_ranges)
+    case("ColorCorrect contrast 2, mix luminance 1",
+         ("ColorCorrect", {"contrast": 2., "mix_luminance": 1.}),
+         (ofx_id("ColorCorrectPlugin"), {"MasterContrast": rgba(2.),
+                                         "mixLuminance": 1.}),
+         input="hues01", nuke_warmup=True, relative="rgba", tolerance=2e-4),
     case("ColorCorrect test, greys", ("ColorCorrect", {"test": True}),
          (ofx_id("ColorCorrectPlugin"), {"test": 1}), input="grey_ramp",
          tolerance=1e-4),

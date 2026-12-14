@@ -20,6 +20,7 @@ tests+=(
     "CheckerBoard centre line|net.sf.openfx.CheckerBoardPlugin|general|*|mean=1,1,0,1||-i Source=none --frames 0 --window 359,10,362,11"
     "CheckerBoard next to the centre line|net.sf.openfx.CheckerBoardPlugin|general|float|mean=0.5,0.5,0.5,1||-i Source=none --frames 0 --window 362,10,363,11"
     "CheckerBoard 1 centre line|net.sf.openfx.CheckerBoardPlugin|general|*|mean=1,1,0,1||-m 1 -i Source=none --frames 0 --window 360,10,361,11"
+    "CheckerBoard centre line over the lines|net.sf.openfx.CheckerBoardPlugin|general|*|mean=1,1,0,1||-i Source=none lineWidth=10 --frames 0 --window 360,0,361,576"
     "CheckerBoard 1 next to the centre line|net.sf.openfx.CheckerBoardPlugin|general|float|mean=0.1,0.1,0.1,1||-m 1 -i Source=none --frames 0 --window 359,10,360,11"
 
     # the generator context (hostDemo -c generator): the optional Source is disconnected, and the

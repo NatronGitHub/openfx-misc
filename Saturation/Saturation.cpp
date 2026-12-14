@@ -33,6 +33,7 @@
 #include "ofxsLut.h"
 #include "ofxsMacros.h"
 #include "ofxsChoiceToEnum.h"
+#include "Rec709Luminance.h"
 #ifdef OFX_EXTENSIONS_NATRON
 #include "ofxNatron.h"
 #endif
@@ -44,6 +45,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "SaturationOFX"
 #define kPluginGrouping "Color"
 #define kPluginDescription "Modify the color saturation of an image.\n" \
+    "The luminance is computed with the Luminance Math formula; the default, Rec. 709, is 0.2125 R + 0.7154 G + 0.0721 B."
+#define kPluginDescriptionV2 "Modify the color saturation of an image.\n" \
     "The luminance is computed with the Luminance Math formula; the default, Rec. 709, is 0.2126729 R + 0.7151522 G + 0.0721750 B."
 
 #define kPluginIdentifier "net.sf.openfx.SaturationPlugin"
@@ -54,14 +57,16 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              the mask-RoD identity test is skipped on hosts without multi-resolution, and premult defaults to
 //              false for a non-RGBA source (#240); the saturation can be negative (complementary colours) (#292)
 // version 3.0: fix ACES AP1 luminance math (version 2 used CCIR 601); Clamp Black is off by default, so that
-//              the default node keeps negative values (#272); as 2.1 otherwise. Version 2.1 is kept, obsolete.
+//              the default node keeps negative values (#272); the Rec. 709 luminance math has the weights 0.2125,
+//              0.7154 and 0.0721 (see kVersionReferenceRec709); as 2.1 otherwise. Version 2.1 is kept, obsolete.
 // versions 2.1 and 3.0: an infinite input gives no NaN (0 inf with Saturation 1, or inf - inf, also in the
 //              luminance): the result is the limit of the formula, an infinity of the larger weight, or the finite
 //              rest where the infinities cancel (Saturation 1 keeps the input)
 // versions 2.1 and 3.0: a Luminance Math value that is not an option (a corrupt project) fails the render with an
 //              error (#506)
 // versions 2.1 and 3.0: the luminance is SupportExt's OFX::luminance(), whose CCIR 601 coefficients are floats:
-//              the CCIR 601 luminance (and version 2's ACES AP1) differs from 2.0's by float rounding only
+//              the CCIR 601 luminance (and version 2's ACES AP1) differs from 2.0's by float rounding only; version
+//              3's Rec. 709 is rec709Luminance() instead (Rec709Luminance.h, see kVersionReferenceRec709)
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
@@ -74,6 +79,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 static constexpr unsigned kVersionClampBlackOff = 3;
 // the first major version whose ACES AP1 luminance math is not CCIR 601
 static constexpr unsigned kVersionAcesAp1Fixed = 3;
+// the first major version whose Rec. 709 luminance has the weights of the tests/nuke reference (0.2125, 0.7154 and
+// 0.0721, which round the ITU-R BT.709 weights differently; version 2: 0.2126729, 0.7151522 and 0.0721750)
+static constexpr unsigned kVersionReferenceRec709 = 3;
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -159,6 +167,7 @@ public:
         , _processA(false)
         , _saturation(0.)
         , _luminanceMath(eLuminanceMathRec709)
+        , _rec709Reference(true)
         , _clampBlack(true)
         , _clampWhite(true)
     {
@@ -186,6 +195,7 @@ public:
 
     void setValues(double saturation,
                    LuminanceMathEnum luminanceMath,
+                   bool rec709Reference,
                    bool clampBlack,
                    bool clampWhite,
                    bool premult,
@@ -198,6 +208,7 @@ public:
     {
         _saturation = saturation;
         _luminanceMath = luminanceMath;
+        _rec709Reference = rec709Reference;
         _clampBlack = clampBlack;
         _clampWhite = clampWhite;
         _premult = premult;
@@ -216,6 +227,10 @@ public:
                   const T& g,
                   const T& b) const
     {
+        if (_rec709Reference && (_luminanceMath == eLuminanceMathRec709)) {
+            return rec709Luminance(r, g, b);
+        }
+
         return OFX::luminance(r, g, b, _luminanceMath);
     }
 
@@ -290,6 +305,7 @@ public:
 private:
     double _saturation;
     LuminanceMathEnum _luminanceMath;
+    bool _rec709Reference; // version 3: the weights of kVersionReferenceRec709
     bool _clampBlack;
     bool _clampWhite;
 };
@@ -382,6 +398,7 @@ public:
         , _maskFringe(NULL)
         , _premultChanged(NULL)
         , _legacyAcesAp1(majorVersion < kVersionAcesAp1Fixed)
+        , _rec709Reference(majorVersion >= kVersionReferenceRec709)
     {
 
         _dstClip = fetchClip(kOfxImageEffectOutputClipName);
@@ -452,6 +469,7 @@ private:
     BooleanParam* _maskFringe; // NULL if there is none (kParamMaskFringe is opt-in)
     BooleanParam* _premultChanged; // set to true the first time the user connects src
     bool _legacyAcesAp1; // versions 1 and 2 computed "ACES AP1" luminance as CCIR 601, keep it so that old projects render the same
+    bool _rec709Reference; // see kVersionReferenceRec709
 };
 
 
@@ -526,7 +544,7 @@ SaturationPlugin::setupAndProcess(SaturationProcessorBase &processor,
     bool processB = _processB->getValueAtTime(time);
     bool processA = _processA->getValueAtTime(time);
 
-    processor.setValues(saturation, luminanceMath,
+    processor.setValues(saturation, luminanceMath, _rec709Reference,
                         clampBlack, clampWhite, premult, premultChannel, mix,
                         processR, processG, processB, processA);
     processor.process();
@@ -662,7 +680,8 @@ SaturationPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
-    desc.setPluginDescription(kPluginDescription kParamPremultAutoDescription);
+    desc.setPluginDescription( (majorVersion >= kVersionReferenceRec709) ? kPluginDescription kParamPremultAutoDescription :
+                               kPluginDescriptionV2 kParamPremultAutoDescription );
     desc.setIsObsolete(majorVersion < kPluginVersionMajor);
 
     desc.addSupportedContext(eContextFilter);
@@ -775,7 +794,11 @@ SaturationPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &
         param->setLabel(kParamLuminanceMathLabel);
         param->setHint(kParamLuminanceMathHint);
         assert(param->getNOptions() == eLuminanceMathRec709);
-        param->appendOption(kParamLuminanceMathOptionRec709);
+        if (majorVersion >= kVersionReferenceRec709) {
+            param->appendOption(kParamLuminanceMathOptionRec709Weights);
+        } else {
+            param->appendOption(kParamLuminanceMathOptionRec709);
+        }
         assert(param->getNOptions() == eLuminanceMathRec2020);
         param->appendOption(kParamLuminanceMathOptionRec2020);
         assert(param->getNOptions() == eLuminanceMathACESAP0);

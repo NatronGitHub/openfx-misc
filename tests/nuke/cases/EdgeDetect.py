@@ -58,6 +58,11 @@ CASES += [
          ("eu.cimg.EdgeDetect", dict(EDGE_ALPHA_ONLY, filter="Sobel",
                                      threshold=2.5)),
          input="greychecker", channels="rgba", tolerance=1e-4),
+    # edges of several magnitudes, weak ones included (the probe case of
+    # Threshold, test_param_ranges)
+    case("EdgeDetect defaults on the bokeh kernel", ("EdgeDetect", {}),
+         ("eu.cimg.EdgeDetect", {}), input="bokeh_kernel", channels="rgba",
+         tolerance=1e-4),
 ]
 
 # Parameter order (test_param_order.py).

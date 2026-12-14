@@ -1,17 +1,29 @@
 """The compatibility cases of TransformMasked (net.sf.openfx.TransformMaskedPlugin)."""
 
-from cases.common import CENTRE, MASKED, case, cx, ofx_id
+from cases.common import CENTRE, INNER, MASKED, ROWS, case, cx, ofx_id
 
 CASES = []
 
 CASES += [
+    # the centre is the image's, as in "Transform defaults"
     case("TransformMasked translate 3,-2 with a mask",
          ("TransformMasked", dict(MASKED, translate=[3, -2],
-                                  filter="impulse")),
+                                  filter="impulse", center=CENTRE["nuke"])),
          (ofx_id("TransformMaskedPlugin"), {"translate": [cx(3), -2],
-                                            "filter": "Impulse"}),
+                                            "filter": "Impulse",
+                                            "center": CENTRE["ofx"]}),
          nuke_inputs=["checker", "mask"],
          clips={"Source": "checker", "Mask": "mask"}, channels="rgba"),
+    # the range probes (test_param_ranges.py) render this case: the ramp is
+    # not symmetric, so that a half turn changes it, and Mix and the mask
+    # matter
+    case("TransformMasked rotate 30 with a mask, ramp",
+         ("TransformMasked", dict(MASKED, rotate=30, center=CENTRE["nuke"])),
+         (ofx_id("TransformMaskedPlugin"), dict(ROWS, rotate=30,
+                                                center=CENTRE["ofx"])),
+         nuke_inputs=["ramp", "mask"],
+         clips={"Source": "ramp", "Mask": "mask"}, region=INNER,
+         channels="rgba", tolerance=1e-3),
     case("TransformMasked translate 3,-2 fringe on a mask",
          ("TransformMasked", dict(MASKED, translate=[3, -2],
                                   filter="impulse", fringe=True)),

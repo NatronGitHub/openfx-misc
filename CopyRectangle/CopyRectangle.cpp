@@ -333,7 +333,9 @@ private:
                             tmpPix[k] = A * multiplier + B * (1.f - multiplier);
                         }
                     }
-                    ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPixB, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix);
+                    // as the reference host, Mix extrapolates on both sides of [0, 1]
+                    ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPixB, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix,
+                                                                     false, MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClampNone);
                 } else {
                     for (int k = 0; k < nComponents; ++k) {
                         dstPix[k] = srcPixB ? srcPixB[k] : PIX();
@@ -524,7 +526,7 @@ CopyRectanglePlugin::setupAndProcess(CopyRectangleProcessorBase &processor,
     Coords::toPixelEnclosing(rectangle, args.renderScale, par, &rectanglePixel);
     double softness;
     _softness->getValueAtTime(args.time, softness);
-    softness *= args.renderScale.x;
+    softness = (std::max)( 0., (std::min)(softness, 100.) ) * args.renderScale.x; // the hard range is unbounded: 0..100 are used
 
     bool processR;
     bool processG;
@@ -541,7 +543,7 @@ CopyRectanglePlugin::setupAndProcess(CopyRectangleProcessorBase &processor,
     if (_majorVersion >= kVersionSmoothstepSoftness) {
         double softnessCanonical;
         _softness->getValueAtTime(args.time, softnessCanonical);
-        processor.setValuesV3(rectangle, softnessCanonical, par);
+        processor.setValuesV3(rectangle, (std::max)( 0., (std::min)(softnessCanonical, 100.) ), par);
     }
 
     // Call the base class process member, this will call the derived templated process code
@@ -883,7 +885,7 @@ CopyRectanglePluginFactory<majorVersion>::describeInContext(ImageEffectDescripto
         DoubleParamDescriptor* param = desc.defineDoubleParam(kParamSoftness);
         param->setLabel(kParamSoftnessLabel);
         param->setDefault(0);
-        param->setRange(0., 100.);
+        param->setRange(-DBL_MAX, DBL_MAX);
         param->setDisplayRange(0., 100.);
         param->setIncrement(1.);
         param->setHint( (majorVersion >= kVersionSmoothstepSoftness) ? kParamSoftnessHint : kParamSoftnessHintV2 );

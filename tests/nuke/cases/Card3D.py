@@ -19,6 +19,14 @@ CASES += [
     case("Card3D defaults", ("Card3D", {}),
          (ofx_id("Card3D"), {"format": "Size", "size": [cx(32), 32]}),
          input="checker", channels="rgba", tolerance=1e-3),
+    # a real camera's Lens-In (the card is scaled by H.Aperture / Focal,
+    # 0.72); with Rows (Exact, the default, differs by 0.01 at this
+    # minification, #318)
+    case("Card3D lens-in focal 50, aperture 36, Rows",
+         ("Card3D", {"lens_in_focal": 50, "lens_in_haperture": 36}),
+         (ofx_id("Card3D"), dict(ROWS, format="Size", size=[cx(32), 32],
+                                 lensInFocal=50, lensInHAperture=36)),
+         input="checker", channels="rgba", tolerance=1e-3),
     # quarter turns (#473): Card3D's rotations are exact at multiples of 90
     # degrees (the 90-degree pixel-edge tie: #492)
     case("Card3D rotate z 90 impulse (exact quarter turn)",
@@ -90,12 +98,14 @@ KNOWN = {
         ("Card3D skew x 20, rotate z 30", twin(8, 0.0038))],
 }
 
-# Parameter order (test_param_order.py).
+# Parameter order (test_param_order.py): the knobs of the node's transform
+# are those of the card (the Axis group is the transform of the axis
+# input), as in the cases.
 PARAM_NAMES = dict(
-    {"axisXformOrder": "xform_order", "axisRotOrder": "rot_order",
-     "axisTranslate": "translate", "axisRotate": "rotate",
-     "axisScaling": "scaling", "axisUniformScale": "uniform_scale",
-     "axisSkew": "skew", "axisPivot": "pivot_translate",
-     "axisUseMatrix": "useMatrix"},
-    **{"axisMatrix%d%d" % (_i, _j): "matrix"
+    {"cardXformOrder": "xform_order", "cardRotOrder": "rot_order",
+     "cardTranslate": "translate", "cardRotate": "rotate",
+     "cardScaling": "scaling", "cardUniformScale": "uniform_scale",
+     "cardSkew": "skew", "cardPivot": "pivot_translate",
+     "cardUseMatrix": "useMatrix"},
+    **{"cardMatrix%d%d" % (_i, _j): "matrix"
        for _i in range(1, 5) for _j in range(1, 5)})

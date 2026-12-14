@@ -2,8 +2,10 @@
 # The renders of PLogLin, sourced by rendertest.sh (see the format of its test
 # list there).
 tests+=(
-    # PLogLin: the undefined conversions pass the channels through (were 1/0 and log of inf)
-    "PLogLin nGamma 0|net.sf.openfx.PLogLin|filter|*|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none nGamma=0,0,0"
+    # PLogLin Log to Lin with nGamma 0: the formula's limit, 0 below Log Reference (445 / 1023) and +inf above
+    "PLogLin nGamma 0|net.sf.openfx.PLogLin|filter|float|mean=0,inf,inf,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none nGamma=0,0,0"
+
+    # PLogLin Lin to Log: the undefined conversions pass the channels through (were 1/0 and log of inf)
     "PLogLin linRef 0|net.sf.openfx.PLogLin|filter|*|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none operation=1 linRef=0,0,0"
     "PLogLin density 0|net.sf.openfx.PLogLin|filter|*|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none operation=1 density=0,0,0"
 

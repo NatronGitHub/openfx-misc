@@ -96,15 +96,15 @@ constexpr double kMaxPixelRadius = 100000.;
 
 #define kParamDefocus "defocus"
 #define kParamDefocusLabel "Defocus"
-#define kParamDefocusHint "The blur radius, in canonical coordinates: pixels at full resolution along the vertical axis (along the horizontal axis, the radius in pixels is divided by the pixel aspect ratio, so that the blur is round on the displayed image). It is the distance from the center of a point's blur to its edge: the Disc of radius r is 2*ceil(r) + 1 pixels wide, and the Disc of radius 1 is a 3x3 box. The radii (with Aspect Ratio and Scaling) are at most 1000."
+#define kParamDefocusHint "The blur radius, in canonical coordinates: pixels at full resolution along the vertical axis (along the horizontal axis, the radius in pixels is divided by the pixel aspect ratio, so that the blur is round on the displayed image). It is the distance from the center of a point's blur to its edge: the Disc of radius r is 2*ceil(r) + 1 pixels wide, and the Disc of radius 1 is a 3x3 box. A negative Defocus is its magnitude. The radii (with Aspect Ratio and Scaling) are at most 1000."
 
 #define kParamAspectRatio "ratio"
 #define kParamAspectRatioLabel "Aspect Ratio"
-#define kParamAspectRatioHint "Width over height of the filter: the horizontal radius is Defocus times Aspect Ratio (above 1, the filter is wider; below 1, narrower), and the vertical radius is Defocus."
+#define kParamAspectRatioHint "Width over height of the filter: the horizontal radius is Defocus times Aspect Ratio (above 1, the filter is wider; below 1, narrower), and the vertical radius is Defocus. 0 or less gives a vertical line."
 
 #define kParamScale "scale"
 #define kParamScaleLabel "Scaling"
-#define kParamScaleHint "A multiplier of the horizontal and vertical radii, on top of Defocus and Aspect Ratio. The radii are at most 1000."
+#define kParamScaleHint "A multiplier of the horizontal and vertical radii, on top of Defocus and Aspect Ratio; a negative value is its magnitude. The radii are at most 1000."
 
 #define kParamQuality "quality"
 #define kParamQualityLabel "Quality"
@@ -307,12 +307,14 @@ DefocusPlugin::blurRadius(double time,
                           double par,
                           bool imageFilter) const
 {
-    const double defocus = clampRadius( _defocus->getValueAtTime(time) );
+    // the params have no hard range, as the reference's knobs: a negative Defocus or Scaling is its magnitude, as
+    // in the reference's render, and an Aspect Ratio of 0 or less is 0 (a vertical line)
+    const double defocus = clampRadius( std::fabs( _defocus->getValueAtTime(time) ) );
     const double aspect = clampRadius( _aspectRatio->getValueAtTime(time) );
     const OfxPointD scale = _scale->getValueAtTime(time);
     // the canonical radii, then the radii in pixels, which also keeps them within an int
-    const double rx = clampRadius(defocus * aspect * clampRadius(scale.x), kMaxRadius);
-    const double ry = clampRadius(defocus * clampRadius(scale.y), kMaxRadius);
+    const double rx = clampRadius(defocus * aspect * clampRadius( std::fabs(scale.x) ), kMaxRadius);
+    const double ry = clampRadius(defocus * clampRadius( std::fabs(scale.y) ), kMaxRadius);
     const OfxPointD r = pixelRadius(1., renderScale, imageFilter ? 1. : par);
 
     return { clampRadius(rx * r.x, kMaxPixelRadius), clampRadius(ry * r.y, kMaxPixelRadius) };
@@ -457,7 +459,7 @@ DefocusPlugin::isIdentity(const IsIdentityArguments &args,
     const bool noBlur = !(radius.x > 0.) && !(radius.y > 0.);
     const bool noProcess = !_processR->getValueAtTime(time) && !_processG->getValueAtTime(time) &&
                            !_processB->getValueAtTime(time) && !_processA->getValueAtTime(time);
-    if ( noBlur || noProcess || (_mix->getValueAtTime(time) <= 0.) ) {
+    if ( noBlur || noProcess || !(_mix->getValueAtTime(time) > 0.) ) { // NaN too, as OutputMix
         identityClip = _srcClip;
 
         return true;
@@ -663,14 +665,14 @@ DefocusPluginFactory::describeInContext(ImageEffectDescriptor &desc,
             }
         }
     }
-    defineDouble(desc, page, kParamDefocus, kParamDefocusLabel, kParamDefocusHint, 1., 0., DBL_MAX, 0., 100.);
-    defineDouble(desc, page, kParamAspectRatio, kParamAspectRatioLabel, kParamAspectRatioHint, 1., 0., DBL_MAX, 0., 5.);
+    defineDouble(desc, page, kParamDefocus, kParamDefocusLabel, kParamDefocusHint, 1., -DBL_MAX, DBL_MAX, 0., 100.);
+    defineDouble(desc, page, kParamAspectRatio, kParamAspectRatioLabel, kParamAspectRatioHint, 1., -DBL_MAX, DBL_MAX, 0., 5.);
     {
         Double2DParamDescriptor* param = desc.defineDouble2DParam(kParamScale);
         param->setLabel(kParamScaleLabel);
         param->setHint(kParamScaleHint);
         param->setDoubleType(eDoubleTypeScale);
-        param->setRange(0., 0., DBL_MAX, DBL_MAX);
+        param->setRange(-DBL_MAX, -DBL_MAX, DBL_MAX, DBL_MAX);
         param->setDisplayRange(1., 1., 10., 10.);
         param->setDefault(1., 1.);
         addToPage(page, param);
@@ -679,7 +681,7 @@ DefocusPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         IntParamDescriptor* param = desc.defineIntParam(kParamQuality);
         param->setLabel(kParamQualityLabel);
         param->setHint(kParamQualityHint);
-        param->setRange(0, INT_MAX);
+        param->setRange(INT_MIN, INT_MAX);
         param->setDisplayRange(0, 20);
         param->setDefault(20);
         addToPage(page, param);

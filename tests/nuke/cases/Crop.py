@@ -40,6 +40,13 @@ CASES += [
                                  "size": [cx(24), 24], "softness": 4,
                                  "blackOutside": 0}),
          input="ramp", channels="rgba", tolerance=1e-3),
+    # the probe case of Softness (test_param_ranges): a large rectangle,
+    # where a Softness of 90 and 100 fade differently
+    case("Crop 2,2-30,30",
+         ("Crop", {"box": [2, 2, 30, 30]}),
+         (ofx_id("CropPlugin"), {"bottomLeft": [cx(2), 2],
+                                 "size": [cx(28), 28]}),
+         input="ramp", channels="rgba"),
 ]
 
 # Parameter order (test_param_order.py).

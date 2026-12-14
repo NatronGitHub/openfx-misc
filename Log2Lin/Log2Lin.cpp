@@ -52,7 +52,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              or where the offset overflows; a Log to Lin result beyond the float range is +-inf (#661);
 //              NaN/inf-safe premultiply (SupportExt #73, #79);
 //              keep a premult value set by the user when the Source clip is connected after load (#460);
-//              an Operation value that is not an option (a corrupt project) fails the render with an error (#506)
+//              an Operation value that is not an option (a corrupt project) fails the render with an error (#506);
+//              Black, White and Gamma have no hard range, and a negative Gamma is used as is
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
@@ -164,7 +165,7 @@ enum OperationEnum
 
 #define kParamGamma "gamma"
 #define kParamGammaLabel "Gamma"
-#define kParamGammaHint "The film response gamma value (minimum 0.001)."
+#define kParamGammaHint "The film response gamma value. A gamma from 0 to 0.001 is used as 0.001."
 #define kParamGammaDefault 0.6
 #define kParamGammaMin 0.001
 
@@ -262,9 +263,10 @@ public:
         _processG = processG;
         _processB = processB;
         for (int c = 0; c < 3; ++c) {
-            // gamma = 0 would divide by zero (projects may hold values below the
-            // param minimum, and hosts may not enforce the range)
-            const double g = (std::max)(gamma[c], kParamGammaMin);
+            // a negative gamma is used as is, as in the reference host (the hard range was 0..1 in
+            // Natron 2.5.0, so no saved project has one); a gamma in [0, kParamGammaMin), which
+            // would divide by zero or overflow, is used as kParamGammaMin
+            const double g = (gamma[c] < 0.) ? gamma[c] : (std::max)(gamma[c], kParamGammaMin);
             const double e = (black[c] - white[c]) * 0.002 / g;
             // e >= log10(DBL_MAX) (e.g. black = 1023, white = 0, gamma = 0.001) makes the offset
             // overflow to +inf, the gain -0, and both conversions NaN: pass the channel through.
@@ -887,7 +889,7 @@ Log2LinPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamBlackLabel);
         param->setHint(kParamBlackHint);
         param->setDefault(kParamBlackDefault, kParamBlackDefault, kParamBlackDefault);
-        param->setRange(0, 0, 0, 1023, 1023, 1023);
+        param->setRange(-DBL_MAX, -DBL_MAX, -DBL_MAX, DBL_MAX, DBL_MAX, DBL_MAX);
         param->setDisplayRange(0, 0, 0, 1023, 1023, 1023);
         if (page) {
             page->addChild(*param);
@@ -899,7 +901,7 @@ Log2LinPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamWhiteLabel);
         param->setHint(kParamWhiteHint);
         param->setDefault(kParamWhiteDefault, kParamWhiteDefault, kParamWhiteDefault);
-        param->setRange(0, 0, 0, 1023, 1023, 1023);
+        param->setRange(-DBL_MAX, -DBL_MAX, -DBL_MAX, DBL_MAX, DBL_MAX, DBL_MAX);
         param->setDisplayRange(0, 0, 0, 1023, 1023, 1023);
         if (page) {
             page->addChild(*param);
@@ -910,8 +912,8 @@ Log2LinPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         RGBParamDescriptor* param = desc.defineRGBParam(kParamGamma);
         param->setLabel(kParamGammaLabel);
         param->setHint(kParamGammaHint);
-        param->setRange(kParamGammaMin, kParamGammaMin, kParamGammaMin, 1, 1, 1);
-        param->setDisplayRange(kParamGammaMin, kParamGammaMin, kParamGammaMin, 1, 1, 1);
+        param->setRange(-DBL_MAX, -DBL_MAX, -DBL_MAX, DBL_MAX, DBL_MAX, DBL_MAX);
+        param->setDisplayRange(0, 0, 0, 1, 1, 1);
         param->setDefault(kParamGammaDefault, kParamGammaDefault, kParamGammaDefault);
         if (page) {
             page->addChild(*param);

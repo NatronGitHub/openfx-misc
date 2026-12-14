@@ -1097,9 +1097,11 @@ SELF_TEST_IMAGES = dict(IMAGES)
 EDGE_ALPHA_ONLY = {"NatronOfxParamProcessR": 0, "NatronOfxParamProcessG": 0,
                    "NatronOfxParamProcessB": 0, "NatronOfxParamProcessA": 1}
 
-# Saturation outputs differ by up to 8e-4 here (the Rec. 709 luminance
-# coefficients differ in the fourth decimal): tolerance 1e-3.
-SATURATION_TOLERANCE = 1e-3
+# The Rec. 709 luminance weights: Saturation 3 and ColorCorrect 3 use the
+# reference's (0.2125, 0.7154, 0.0721), and agree to float precision; a
+# weight off by 2e-4 (BT.709's 0.2126, 0.7152, 0.0722) differs by up to
+# 3e-4, which 1e-4 catches.
+SATURATION_TOLERANCE = 1e-4
 
 # Compared over the PAL project, one pixel in 8x8. Nuke positions are in
 # pixels, OFX ones canonical.
@@ -1184,6 +1186,10 @@ def _db_params(knobs, shift=.5):
                 cx(value[0] + shift), value[1] + shift]
         elif knob == "BlurLayer":
             params.update(_DB_LAYERS[value])
+        elif knob in ("Quality", "pixeloffset"):
+            # Integer params on both sides: the reference's knob takes a
+            # fractional value as its whole part (rounded towards 0)
+            params[_DB_KNOBS[knob]] = int(value)
         else:
             params[_DB_KNOBS[knob]] = _DB_VALUES.get(value, value)
     return params
@@ -1291,6 +1297,14 @@ DB_LIN = {"BlurType": "linear"}
 
 DB_RAD = {"BlurType": "radial"}
 
+# DirBlur2's default Center and Target, (320, 240) and (480, 240), are
+# canonical: pixels (300, 240) and (450, 240) at the PAR of the tests, where
+# the reference's defaults are pixels (320, 240) and (480, 240). The reference
+# is set to ours, which stay at their defaults, minus half a pixel (see
+# _db_params()); also DirBlur2Bare's.
+DB_DEFPOS = {"nuke_post": "n['BlurCenter'].setValue([299.5, 239.5])\n"
+                           "n['target'].setValue([449.5, 239.5])"}
+
 DB_C = {"BlurCenter": [10, 20]}
 
 # "frame" has red = the frame number; hostDemo's clips have frames 0-25.
@@ -1388,5 +1402,12 @@ PARAM_DIRBLUR2_NAMES = dict(
     {"type": "BlurType", "center": "BlurCenter", "length": "BlurLength",
      "angle": "BlurAngle"},
     **{"NatronOfxParamProcess" + _c: "BlurLayer" for _c in "RGBA"})
+
+# Our param name -> Nuke knob name, by plug-in (before COMMON_NAMES); None
+# where the knob of the same name is not the same param.
+PARAM_NOT_COLOR0 = {
+    # Nuke's color0 is the colour at the start of its ramp; ours is the
+    # colour outside the shape, which Nuke does not have
+    "color0": None}
 
 # The known differences are in the KNOWN of each plug-in module.

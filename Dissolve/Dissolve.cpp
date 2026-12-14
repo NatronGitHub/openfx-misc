@@ -22,6 +22,7 @@
  */
 
 #include <cmath>
+#include <cfloat> // DBL_MAX
 #include <algorithm>
 
 #include "ofxsImageEffect.h"
@@ -53,7 +54,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              although isIdentity returned true, e.g. by hostDemo) renders black instead of crashing
 //              (SupportExt copyPixels)
 // version 2.0: isIdentity returns the 'from' input outside the mask, as render does; a NULL Source
-//              image renders black instead of crashing
+//              image renders black instead of crashing; Which is clamped to the last connected input
+//              (it faded to black past it when the host gives more inputs than are connected)
 // version 1.1 and 2.0: in the transition context, the components of the
 //              SourceFrom and SourceTo clips are not set any more (the plug-in "cannot change any of the pixel
 //              preferences of any of the clips" there); the general context is unchanged (issue #217)
@@ -111,6 +113,7 @@ public:
                    unsigned int majorVersion)
         : ImageEffect(handle)
         , _legacyIsIdentity(majorVersion < 2)
+        , _legacyWhichRange(majorVersion < 2)
         , _dstClip(NULL)
         , _srcClip(numerousInputs ? kClipSourceCount : 2)
         , _which(NULL)
@@ -171,7 +174,8 @@ public:
 
 private:
 
-    void updateRange()
+    // the last input that the slider and the render use: input 1, or the last connected one after it
+    int lastConnectedSource() const
     {
         int maxconnected = 1;
 
@@ -180,7 +184,22 @@ private:
                 maxconnected = i;
             }
         }
-        _which->setDisplayRange(0, maxconnected);
+
+        return maxconnected;
+    }
+
+    // Which at time t, clamped to [0, the last input]; version 1 clamps to the last input clip, connected
+    // or not, and fades to black past the last connected one
+    double whichAtTime(double t) const
+    {
+        const int last = _legacyWhichRange ? (int)_srcClip.size() - 1 : lastConnectedSource();
+
+        return (std::max)( 0., (std::min)(_which->getValueAtTime(t), (double)last) );
+    }
+
+    void updateRange()
+    {
+        _which->setDisplayRange( 0, lastConnectedSource() );
     }
 
     template<int nComponents>
@@ -191,6 +210,8 @@ private:
 
     // version 1 returned input 0 instead of the "from" input from isIdentity outside the mask
     bool _legacyIsIdentity;
+    // version 1 clamped Which to the last input clip instead of the last connected one
+    bool _legacyWhichRange;
     // do not need to delete these, the ImageEffect is managing them for us
     Clip *_dstClip;
     std::vector<Clip *> _srcClip;
@@ -255,7 +276,7 @@ DissolvePlugin::setupAndProcess(ImageBlenderMaskedBase &processor,
 # endif
     
     // get the transition value
-    double which = (std::max)( 0., (std::min)(_which->getValueAtTime(args.time), (double)_srcClip.size() - 1) );
+    double which = whichAtTime(args.time);
     int prev = int(std::floor(which));
     int next = int(std::ceil(which));
 
@@ -409,7 +430,7 @@ DissolvePlugin::isIdentity(const IsIdentityArguments &args,
                            , int& /*view*/, std::string& /*plane*/)
 {
     // get the transition value
-    double which = (std::max)( 0., (std::min)(_which->getValueAtTime(args.time), (double)_srcClip.size() - 1) );
+    double which = whichAtTime(args.time);
     int prev = (int)which;
 
     //int next = (std::min)((int)which+1,(int)_srcClip.size()-1);
@@ -461,7 +482,7 @@ void
 DissolvePlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
                                      RegionOfInterestSetter &rois)
 {
-    double which = (std::max)( 0., (std::min)(_which->getValueAtTime(args.time), (double)_srcClip.size() - 1) );
+    double which = whichAtTime(args.time);
     unsigned prev = (unsigned)std::floor(which);
     unsigned next = (unsigned)std::ceil(which);
     const OfxRectD emptyRoI = {0., 0., 0., 0.};
@@ -495,7 +516,7 @@ DissolvePlugin::getBlendRegionOfDefinition(const RegionOfDefinitionArguments &ar
                                            OfxRectD &rod)
 {
     // get the transition value
-    double which = (std::max)( 0., (std::min)(_which->getValueAtTime(args.time), (double)_srcClip.size() - 1) );
+    double which = whichAtTime(args.time);
     int prev = (int)which;
     int next = (std::min)( (int)which + 1, (int)_srcClip.size() - 1 );
 
@@ -697,7 +718,9 @@ DissolvePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &de
         DoubleParamDescriptor *param = desc.defineDoubleParam(kParamWhich);
         param->setLabel(kParamWhichLabel);
         param->setHint(kParamWhichHint);
-        param->setRange(0, clipSourceCount - 1);
+        // below 0, the first input, as in the reference host; no hard maximum: the last input depends on how many are
+        // connected, and the render clamps Which to the last connected input (whichAtTime)
+        param->setRange(0., DBL_MAX);
         param->setDisplayRange(0, clipSourceCount - 1);
         if (page) {
             page->addChild(*param);

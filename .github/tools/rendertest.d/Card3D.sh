@@ -2,6 +2,8 @@
 # The renders of Card3D, sourced by rendertest.sh (see the format of its test
 # list there).
 tests+=(
+    # a Lens-In Focal of 0 renders black (no transform), as the reference
+    "Card3D lens-in focal 0 black|net.sf.openfx.Card3D|filter|*|max=0,0,0,0||-i Source=solid:0.25,0.5,0.75,1 lensInFocal=0 --frames 0 --window 300,250,400,300"
     # a constant image stays constant (the weights sum to 1), also through CornerPin, Card3D and Reformat
     "Card3D Lanczos4 solid|net.sf.openfx.Card3D|filter|float|multipar=true+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 filter=Lanczos4 cardRotate=0,0,10 --frames 0 --window 300,250,400,300"
     "Card3D default prefilter scale 0.4 checker|net.sf.openfx.Card3D|filter|float|range=0.499,0.501+value:downscaleFiltering=1||-i Source=checker:1 cardUniformScale=0.4 --frames 0 --window 300,250,340,290"

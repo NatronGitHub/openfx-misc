@@ -2179,6 +2179,10 @@ GodRaysPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
         param->setLabel(kParamFromColorLabel);
         param->setHint(kParamFromColorHint);
         param->setDefault(1., 1., 1., 1.);
+        // below 0, as 0 (the colors have a floor, see godRaysColor() and godRaysColorV1()), as in the reference
+        // host; Resolve requires range and display range or values are clamped to (-1,1)
+        param->setRange(0., 0., 0., 0., DBL_MAX, DBL_MAX, DBL_MAX, DBL_MAX);
+        param->setDisplayRange(0., 0., 0., 0., 1., 1., 1., 1.);
         if (page) {
             page->addChild(*param);
         }
@@ -2190,6 +2194,10 @@ GodRaysPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
         param->setLabel(kParamToColorLabel);
         param->setHint(kParamToColorHint);
         param->setDefault(1., 1., 1., 1.);
+        // below 0, as 0 (the colors have a floor, see godRaysColor() and godRaysColorV1()), as in the reference
+        // host; Resolve requires range and display range or values are clamped to (-1,1)
+        param->setRange(0., 0., 0., 0., DBL_MAX, DBL_MAX, DBL_MAX, DBL_MAX);
+        param->setDisplayRange(0., 0., 0., 0., 1., 1., 1., 1.);
         if (page) {
             page->addChild(*param);
         }

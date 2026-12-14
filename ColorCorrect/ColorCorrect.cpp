@@ -34,6 +34,7 @@
 #include "ofxsMerging.h" // MergeImages2D::MergeLimit
 #include "ofxsNonFinite.h" // roundFromDouble
 #include "ofxsThreadSuite.h"
+#include "../Saturation/Rec709Luminance.h"
 
 using namespace OFX;
 
@@ -45,7 +46,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "The ranges of the shadows, midtones and highlights are controlled by the curves " \
     "in the \"Ranges\" tab.\n" \
     "The Contrast adjustment works using the formula: Output = (Input/0.18)^Contrast*0.18. " \
-    "Negative values are multiplied by (0.18^(1-Contrast))^(1/Gamma). Gamma 0 gives 1 for positive values and keeps the negative ones, " \
+    "Negative values are multiplied by (0.18^(1-Contrast))^(1/Gamma). A negative Contrast makes the positive values 0.18^(1-Contrast). Gamma 0 gives 1 for positive values and keeps the negative ones, " \
     "and a Gamma between 0 and 0.001 gives the same output as 0.001 " \
     "(before version 3, Contrast and Gamma left the negative values unchanged, and Gamma 0 gave 0 below 1 and infinity above 1).\n" \
     "\n" \
@@ -59,10 +60,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 2.2: gamma = 0 gives its limit (0 below 1, 1 at 1, +inf above 1) instead of dividing by zero, and a
 //              result beyond the float range is +-inf (#661); NaN/inf-safe premultiply (SupportExt #73, #79);
 //              a NaN value no longer converts NaN to int for the curve lookup (#178);
-//              add the Mix Luminance and Test parameters (default 0 and off) (#289)
+//              add the Mix Luminance and Test parameters (default 0 and off; a Mix Luminance below 0 is 0) (#289)
 // version 3.0: Clamp Black is off by default (#272); Contrast and Gamma also change the negative values, and
-//              Gamma 0 and the small gammas follow the reference (#289, see contrastGammaV3()). Version 2.2 is
-//              kept, obsolete.
+//              a negative Contrast, Gamma 0, the negative gammas and the small gammas follow the reference (#289, see
+//              contrastGammaV3()); the Rec. 709 Luminance Math has the weights 0.2125, 0.7154 and 0.0721 (see
+//              colorCorrectLuminance()). Version 2.2 is kept, obsolete.
 // #661, in the current minor versions: an infinite value gives no NaN in the luminance of the tone ranges, where
 //      they are weighted, in Saturation, Gain and the Mix Luminance shift: the result is the limit of the formula
 //      (a weight or a gain of 0 ignores it)
@@ -78,6 +80,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 static constexpr unsigned kVersionClampBlackOff = 3;
 // the first major version whose Contrast and Gamma follow the tests/nuke reference outside (0, 1] (issue #289)
 static constexpr unsigned kVersionContrastGamma = 3;
+// the first major version whose Rec. 709 luminance has the weights of the tests/nuke reference
+static constexpr unsigned kVersionReferenceRec709 = 3;
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -149,7 +153,7 @@ static const std::string kParamOffset = std::string("Offset");
 #define kParamMixLuminance "mixLuminance"
 #define kParamMixLuminanceLabel "Mix Luminance"
 #define kParamMixLuminanceHint "How much of the luminance of the input is kept after the color correction. " \
-    "0 keeps the luminance of the corrected image, 1 gives the luminance of the input. " \
+    "0 keeps the luminance of the corrected image, 1 gives the luminance of the input, and a value below 0 is 0. " \
     "The luminance is computed with the Luminance Math formula from the sRGB-encoded red, green and blue channels, " \
     "and the same value is added to the three sRGB-encoded channels of the corrected image."
 
@@ -210,23 +214,42 @@ enum class ContrastGammaEnum
     eVersion3, // since kVersionContrastGamma
 };
 
+// The luminance with the Luminance Math formula, for the saturation and the tone ranges. With rec709Reference
+// (version 3), Rec. 709 has the weights of the tests/nuke reference, 0.2125, 0.7154 and 0.0721, which round the
+// ITU-R BT.709 weights differently; otherwise luminance() (0.2126729, 0.7151522, 0.0721750).
+template<typename T>
+T
+colorCorrectLuminance(T r,
+                      T g,
+                      T b,
+                      LuminanceMathEnum luminanceMath,
+                      bool rec709Reference)
+{
+    if ( rec709Reference && (luminanceMath == eLuminanceMathRec709) ) {
+        return (T)rec709Luminance(r, g, b);
+    }
+
+    return luminance(r, g, b, luminanceMath);
+}
+
 // The luminance of (r0, g0, b0) as a MergeLimit, the limit where every infinite value is the same huge value (see
 // RGBAPixel::saturated()): Maximum is one of the values, and the other formulas are linear, with the luminances of
-// the primaries as coefficients. The values must not be NaN.
+// the primaries as coefficients (those of colorCorrectLuminance()). The values must not be NaN.
 static MergeImages2D::MergeLimit
 luminanceLimit(double r0,
                double g0,
                double b0,
-               LuminanceMathEnum luminanceMath)
+               LuminanceMathEnum luminanceMath,
+               bool rec709Reference)
 {
     using MergeImages2D::MergeLimit;
     if (luminanceMath == eLuminanceMathMaximum) {
         return MergeLimit( luminance(r0, g0, b0, luminanceMath) );
     }
 
-    return luminance(1., 0., 0., luminanceMath) * MergeLimit(r0) +
-           luminance(0., 1., 0., luminanceMath) * MergeLimit(g0) +
-           luminance(0., 0., 1., luminanceMath) * MergeLimit(b0);
+    return colorCorrectLuminance(1., 0., 0., luminanceMath, rec709Reference) * MergeLimit(r0) +
+           colorCorrectLuminance(0., 1., 0., luminanceMath, rec709Reference) * MergeLimit(g0) +
+           colorCorrectLuminance(0., 0., 1., luminanceMath, rec709Reference) * MergeLimit(b0);
 }
 
 template<bool processR, bool processG, bool processB, bool processA>
@@ -234,6 +257,7 @@ struct RGBAPixel
 {
     double r, g, b, a;
     LuminanceMathEnum luminanceMath;
+    bool rec709Reference; // see colorCorrectLuminance()
     ContrastGammaEnum contrastGamma;
 
     RGBAPixel(double r_,
@@ -241,12 +265,14 @@ struct RGBAPixel
               double b_,
               double a_,
               LuminanceMathEnum luminanceMath_,
+              bool rec709Reference_,
               ContrastGammaEnum contrastGamma_)
         : r(r_)
         , g(g_)
         , b(b_)
         , a(a_)
         , luminanceMath(luminanceMath_)
+        , rec709Reference(rec709Reference_)
         , contrastGamma(contrastGamma_)
     {
     }
@@ -317,7 +343,7 @@ private:
         }
         using MergeImages2D::MergeLimit;
 
-        return ( (1. - c) * luminanceLimit(r0, g0, b0, luminanceMath) + c * MergeLimit(v) ).value();
+        return ( (1. - c) * luminanceLimit(r0, g0, b0, luminanceMath, rec709Reference) + c * MergeLimit(v) ).value();
     }
 
     // c v, the Gain c of the value v: a gain of 0 gives 0 for an infinite value too (0 inf would be NaN)
@@ -340,7 +366,7 @@ private:
         const double r0 = r;
         const double g0 = g;
         const double b0 = b;
-        const double l = luminance(r0, g0, b0, luminanceMath);
+        const double l = colorCorrectLuminance(r0, g0, b0, luminanceMath, rec709Reference);
         if (processR && c.r != 1.) {
             r = saturated( (1.f - c.r) * l + c.r * r0, c.r, r0, r0, g0, b0 );
         }
@@ -407,7 +433,8 @@ private:
         return v;
     }
 
-    // Version 3, the tests/nuke reference: as version 2 for v > 0, negative values are multiplied by
+    // Version 3, the tests/nuke reference: as version 2 for v > 0 (but a negative contrast gives 0.18^(1 - contrast)
+    // before Gamma), negative values are multiplied by
     // (0.18^(1 - contrast))^(1 / gamma), Gamma 0 gives 1 for positive values and keeps the negative ones, a gamma
     // in (0, 0.001) is 0.001; a result beyond the float range is +-inf, and infinite or NaN values are kept
     static double contrastGammaV3(double v,
@@ -417,11 +444,15 @@ private:
         if ( !std::isfinite(v) || (v == 0.) ) {
             return v;
         }
-        // the exponent of Gamma (1 / gamma), as in the tests/nuke reference: 0 for gamma 0, at most 1000
-        const double exponent = (gamma == 0.) ? 0. : 1. / ( (gamma > 0. && gamma < kGammaMin) ? kGammaMin : gamma );
+        // the exponent of Gamma (1 / gamma), as in the tests/nuke reference: 0 for a gamma <= 0 (the positive
+        // values become 1, the negative ones are unchanged), at most 1000
+        const double exponent = (gamma > 0.) ? 1. / (std::max)(gamma, kGammaMin) : 0.;
         if (v > 0) {
             if (contrast != 1.) {
-                v = std::pow(v / 0.18, contrast) * 0.18;
+                // as in the tests/nuke reference, a negative Contrast makes the positive values 0.18^(1 - contrast)
+                // ((v / 0.18)^contrast * 0.18 with the exponent of v at 0); computed as one power, so that a large
+                // Contrast does not underflow to 0 * inf (an overflow is +inf)
+                v = (contrast < 0.) ? std::pow(0.18, 1. - contrast) : std::pow(v / 0.18, contrast) * 0.18;
             }
 
             // pow of a positive value, maybe +inf, is never NaN; pow(0, 0) (contrast underflow, gamma 0) and
@@ -535,6 +566,7 @@ public:
         , _mixLuminance(0.)
         , _test(false)
         , _contrastGamma(ContrastGammaEnum::eVersion3)
+        , _rec709Reference(true)
     {
     }
 
@@ -563,7 +595,8 @@ public:
                                bool processA,
                                double mixLuminance,
                                bool test,
-                               ContrastGammaEnum contrastGamma)
+                               ContrastGammaEnum contrastGamma,
+                               bool rec709Reference)
     {
         _masterValues = master;
         _shadowValues = shadow;
@@ -580,6 +613,7 @@ public:
         _mixLuminance = mixLuminance;
         _test = test;
         _contrastGamma = contrastGamma;
+        _rec709Reference = rec709Reference;
     }
 
 
@@ -601,6 +635,7 @@ protected:
     double _mixLuminance; // 0: the corrected luminance, 1: the input luminance
     bool _test; // show the tone ranges instead of the corrected colors
     ContrastGammaEnum _contrastGamma;
+    bool _rec709Reference; // see colorCorrectLuminance()
 };
 
 // floats don't clamp except if _clampBlack or _clampWhite
@@ -715,17 +750,17 @@ private:
                         double *b,
                         double *a)
     {
-        double lIn = luminance(*r, *g, *b, _luminanceMath);
+        double lIn = colorCorrectLuminance(*r, *g, *b, _luminanceMath, _rec709Reference);
         if ( MergeImages2D::mergeMadeNaN(lIn, *r, *g, *b) ) {
             // opposite infinities (inf - inf): the limit, as in Saturation
-            lIn = luminanceLimit(*r, *g, *b, _luminanceMath).value();
+            lIn = luminanceLimit(*r, *g, *b, _luminanceMath, _rec709Reference).value();
         }
         const float l = roundFromDouble<float>(lIn);
         double s_scale = interpolate(0, l);
         double h_scale = interpolate(1, l);
         double m_scale = 1.f - s_scale - h_scale;
 
-        RGBAPixel<processR, processG, processB, processA> p(*r, *g, *b, *a, _luminanceMath, _contrastGamma);
+        RGBAPixel<processR, processG, processB, processA> p(*r, *g, *b, *a, _luminanceMath, _rec709Reference, _contrastGamma);
         p.applySMH(_shadowValues, s_scale,
                    _midtoneValues, m_scale,
                    _highlightsValues, h_scale,
@@ -737,6 +772,7 @@ private:
             // shift the sRGB-encoded r, g and b by the same value, as in the tests/nuke reference: all the
             // Luminance Math formulas of the encoded values are then shifted by that value (their weights
             // sum to 1, or the maximum), so that 1 gives the luminance of the encoded input
+            // (luminance(), not colorCorrectLuminance(): the tests/nuke reference's Mix Luminance has these weights)
             const double lEnc = luminance( toSRGB(*r), toSRGB(*g), toSRGB(*b), _luminanceMath );
             const double eR = toSRGB(p.r); // +-inf for +-inf
             const double eG = toSRGB(p.g);
@@ -750,7 +786,7 @@ private:
                 // an infinite result: the limit of the shift, every infinite value being the same huge value
                 // (MergeLimit), as in Saturation (fromSRGB gives +-inf for +-inf)
                 using MergeImages2D::MergeLimit;
-                const MergeLimit shift = _mixLuminance * ( lEnc - luminanceLimit(eR, eG, eB, _luminanceMath) );
+                const MergeLimit shift = _mixLuminance * ( lEnc - luminanceLimit(eR, eG, eB, _luminanceMath, false) );
                 p.r = fromSRGB( (MergeLimit(eR) + shift).value() );
                 p.g = fromSRGB( (MergeLimit(eG) + shift).value() );
                 p.b = fromSRGB( (MergeLimit(eB) + shift).value() );
@@ -913,6 +949,7 @@ public:
         : ImageEffect(handle)
         , _supportsParametricParameter(supportsParametricParameter)
         , _contrastGamma(majorVersion >= kVersionContrastGamma ? ContrastGammaEnum::eVersion3 : ContrastGammaEnum::eVersion2)
+        , _rec709Reference(majorVersion >= kVersionReferenceRec709)
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _maskClip(NULL)
@@ -1035,6 +1072,7 @@ private:
 private:
     bool _supportsParametricParameter;
     const ContrastGammaEnum _contrastGamma;
+    const bool _rec709Reference; // see colorCorrectLuminance()
     // do not need to delete these, the ImageEffect is managing them for us
     Clip *_dstClip;
     Clip *_srcClip;
@@ -1160,11 +1198,13 @@ ColorCorrectPlugin::setupAndProcess(ColorCorrecterBase &processor,
     bool processG = _processG->getValueAtTime(time);
     bool processB = _processB->getValueAtTime(time);
     bool processA = _processA->getValueAtTime(time);
-    double mixLuminance = _mixLuminance->getValueAtTime(time);
+    // the hard minimum, for hosts that don't enforce it (NaN gives 0 too)
+    double mixLuminance = (std::max)( 0., _mixLuminance->getValueAtTime(time) );
     bool test = _test->getValueAtTime(time);
 
     processor.setColorControlValues(masterValues, shadowValues, midtoneValues, highlightValues, luminanceMath, premult, premultChannel, mix,
-                                    processR, processG, processB, processA, mixLuminance, test, _contrastGamma);
+                                    processR, processG, processB, processA, mixLuminance, test, _contrastGamma,
+                                    _rec709Reference);
     processor.process();
 } // ColorCorrectPlugin::setupAndProcess
 
@@ -1597,7 +1637,11 @@ ColorCorrectPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor
         param->setLabel(kParamLuminanceMathLabel);
         param->setHint(kParamLuminanceMathHint);
         assert(param->getNOptions() == eLuminanceMathRec709);
-        param->appendOption(kParamLuminanceMathOptionRec709);
+        if (majorVersion >= kVersionReferenceRec709) {
+            param->appendOption(kParamLuminanceMathOptionRec709Weights);
+        } else {
+            param->appendOption(kParamLuminanceMathOptionRec709);
+        }
         assert(param->getNOptions() == eLuminanceMathRec2020);
         param->appendOption(kParamLuminanceMathOptionRec2020);
         assert(param->getNOptions() == eLuminanceMathACESAP0);
@@ -1643,7 +1687,7 @@ ColorCorrectPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor
         param->setLabel(kParamMixLuminanceLabel);
         param->setHint(kParamMixLuminanceHint);
         param->setDefault(0.);
-        param->setRange(0., 1.);
+        param->setRange(0., DBL_MAX);
         param->setDisplayRange(0., 1.);
         if (page) {
             page->addChild(*param);

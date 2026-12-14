@@ -312,7 +312,9 @@ private:
                     const double v = 1. - weighted(wB, 1. - b[3]);
                     tmpPix[3] = _outputChannels[3] ? toFloat(v * maxValue) : (srcPixB ? (float)srcPixB[3] : 0.f);
                 }
-                ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPixB, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                // as the reference host, Mix extrapolates on both sides of [0, 1]
+                ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPixB, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
+                                                                 MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClampNone);
                 // increment the dst pixel
                 dstPix += nComponents;
             }

@@ -13,6 +13,9 @@ tests+=(
     # nothing one pixel beyond the radius vertically (y + 6); a tile is the same region of the
     # full render
     "CImgDefocus defocus 5|net.sf.cimg.CImgDefocus|general|float|max=0.009908,0.009908,0.009908,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Filter=none -i Mask=none defocus=5"
+    # a negative Defocus (#578: no hard range) is its magnitude, and a Mix above 1 is 1
+    "CImgDefocus defocus -5|net.sf.cimg.CImgDefocus|general|float|max=0.009908,0.009908,0.009908,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Filter=none -i Mask=none defocus=-5"
+    "CImgDefocus defocus 5, mix 2|net.sf.cimg.CImgDefocus|general|float|max=0.009908,0.009908,0.009908,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Filter=none -i Mask=none defocus=5 mix=2"
     "CImgDefocus defocus 5, row end|net.sf.cimg.CImgDefocus|general|float|tol=1e-6+mean=0.006812,0.006812,0.006812,1||--frames 0 -i Source=file:impulse.pfm -i Filter=none -i Mask=none defocus=5 --window 37,24,38,25"
     "CImgDefocus defocus 5, beyond the radius|net.sf.cimg.CImgDefocus|general|float|tol=1e-6+mean=0,0,0,1||--frames 0 -i Source=file:impulse.pfm -i Filter=none -i Mask=none defocus=5 --window 32,30,33,31"
     "CImgDefocus defocus 5, tile|net.sf.cimg.CImgDefocus|general|float|tile+tol=1e-6+mean=0.009225,0.009225,0.009225,1||--frames 0 -i Source=file:impulse.pfm -i Filter=none -i Mask=none defocus=5 --window 30,20,38,28"

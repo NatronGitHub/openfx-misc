@@ -1212,7 +1212,9 @@ struct OutputMix
             m = maskFringe ? ofxsMaskFringe(v, maskInvert) : (maskInvert ? 1.f - v : v);
         }
 
-        return static_cast<float>(mix) * m;
+        // Mix has no hard range, as the reference's knob; the render clamps it to [0, 1] (NaN gives 0), as the
+        // reference's render and SupportExt's mixing functions do (MixClampEnum::eMixClamp)
+        return static_cast<float>( ofxsMixClamped(mix, MixClampEnum::eMixClamp) ) * m;
     }
 
     // whether component c of an image of nComps components is processed
@@ -1399,6 +1401,15 @@ defineDouble(ImageEffectDescriptor &desc,
     return param;
 }
 
+// v within [lo, hi] (NaN gives lo)
+inline double
+clampTo(double v,
+        double lo,
+        double hi)
+{
+    return (v >= lo) ? (std::min)(v, hi) : lo;
+}
+
 // The params of the Bladed filter, kParamBlades to kParamCatadioptric (see BladedFilter).
 struct BladedParams
 {
@@ -1415,13 +1426,15 @@ struct BladedParams
         assert(blades && roundness && rotation && innerSize && innerFeather && innerBrightness && catadioptricSize && catadioptric);
     }
 
-    // the Bladed filter at the given time
+    // the Bladed filter at the given time: Roundness, Inner Size, Inner Brightness and Catadioptric Size have no
+    // hard range (as the reference's knobs), and a value outside the slider is used as its nearest end (Roundness
+    // by BladedFilter, where NaN gives 0)
     BladedFilter filter(double time) const
     {
-        return BladedFilter( blades->getValueAtTime(time), roundness->getValueAtTime(time), rotation->getValueAtTime(time),
-                             innerSize->getValueAtTime(time), innerFeather->getValueAtTime(time),
-                             innerBrightness->getValueAtTime(time), catadioptric->getValueAtTime(time),
-                             catadioptricSize->getValueAtTime(time) );
+        return BladedFilter( blades->getValueAtTime(time), roundness->getValueAtTime(time),
+                             rotation->getValueAtTime(time), clampTo( innerSize->getValueAtTime(time), 0., 1. ),
+                             innerFeather->getValueAtTime(time), clampTo( innerBrightness->getValueAtTime(time), 0., 1. ),
+                             catadioptric->getValueAtTime(time), clampTo( catadioptricSize->getValueAtTime(time), 0., 1. ) );
     }
 
     // enable the params if the Bladed filter is used
@@ -1462,15 +1475,15 @@ defineBladedParams(ImageEffectDescriptor &desc,
         param->setDefault(5);
         addToPage(page, param);
     }
-    defineDouble(desc, page, kParamRoundness, kParamRoundnessLabel, kParamRoundnessHint, 0.2, -1., 1., -1., 1.);
+    defineDouble(desc, page, kParamRoundness, kParamRoundnessLabel, kParamRoundnessHint, 0.2, -DBL_MAX, DBL_MAX, -1., 1.);
     {
         DoubleParamDescriptor* param = defineDouble(desc, page, kParamRotation, kParamRotationLabel, kParamRotationHint, 0., -DBL_MAX, DBL_MAX, 0., 360.);
         param->setDoubleType(eDoubleTypeAngle);
     }
-    defineDouble(desc, page, kParamInnerSize, kParamInnerSizeLabel, kParamInnerSizeHint, 0.8, 0., 1., 0., 1.);
+    defineDouble(desc, page, kParamInnerSize, kParamInnerSizeLabel, kParamInnerSizeHint, 0.8, -DBL_MAX, DBL_MAX, 0., 1.);
     defineDouble(desc, page, kParamInnerFeather, kParamInnerFeatherLabel, kParamInnerFeatherHint, 1., 0., 1., 0., 1.);
-    defineDouble(desc, page, kParamInnerBrightness, kParamInnerBrightnessLabel, kParamInnerBrightnessHint, 0.8, 0., 1., 0., 1.);
-    defineDouble(desc, page, kParamCatadioptricSize, kParamCatadioptricSizeLabel, kParamCatadioptricSizeHint, 0.3, 0., 1., 0., 1.);
+    defineDouble(desc, page, kParamInnerBrightness, kParamInnerBrightnessLabel, kParamInnerBrightnessHint, 0.8, -DBL_MAX, DBL_MAX, 0., 1.);
+    defineDouble(desc, page, kParamCatadioptricSize, kParamCatadioptricSizeLabel, kParamCatadioptricSizeHint, 0.3, -DBL_MAX, DBL_MAX, 0., 1.);
     defineBoolean(desc, page, kParamCatadioptric, kParamCatadioptricLabel, kParamCatadioptricHint, false);
 }
 

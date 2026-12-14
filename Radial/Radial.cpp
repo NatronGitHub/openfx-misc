@@ -114,7 +114,7 @@ static constexpr unsigned kVersionNoBorderOverSource = 3;
 // kParamProcessR, G, B and A are in ShapeDraw.h
 #define kParamSoftness "softness"
 #define kParamSoftnessLabel "Softness"
-#define kParamSoftnessHint "Softness of the radial ramp. Draws an anti-aliased disc or ellipse if zero."
+#define kParamSoftnessHint "Softness of the radial ramp, as a fraction of the radius. Draws an anti-aliased disc or ellipse if zero. Above 1, the center is not fully opaque."
 
 #define kParamAngle kParamRectangleInteractAngle
 #define kParamAngleLabel kParamRectangleInteractAngleLabel
@@ -170,7 +170,9 @@ public:
         _btmLeft = btmLeft;
         _size = size;
         _angle = angle;
-        _softness = (std::max)( 0., (std::min)(softness, 1.) );
+        // the hard minimum, for hosts that don't enforce it; above 1, the ramp covers less than the ellipse, as in
+        // the reference
+        _softness = (std::max)(0., softness);
         _plinear = plinear;
     }
 
@@ -1139,7 +1141,7 @@ RadialPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc
         param->setHint(kParamSoftnessHint);
         param->setDefault(1.);
         param->setIncrement(0.01);
-        param->setRange(0., 1.);
+        param->setRange(0., DBL_MAX);
         param->setDisplayRange(0., 1.);
         param->setDigits(2);
         param->setLayoutHint(eLayoutHintNoNewLine, 1);

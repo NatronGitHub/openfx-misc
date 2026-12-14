@@ -28,11 +28,16 @@ tests+=(
     # of version 4 blurs from size 0.24. Sharpen and Soften 5 add Amount times the difference d = 1 - w(0),
     # with its magnitude reduced by the Minimum and clamped to the Maximum; version 4 adds Amount times d.
     "CImgBlur FIR impulse|net.sf.cimg.CImgBlur|filter|float|tol=1e-4+mean=0.093968,0.093968,0.093968,1||-i Source=file:impulse.pfm -i Mask=none uniform=0 size=0,10 --frames 0 --window 32,24,33,25"
+    # a negative Size (#578: -1000..1000) is its magnitude
+    "CImgBlur FIR impulse, size -10|net.sf.cimg.CImgBlur|filter|float|tol=1e-4+mean=0.093968,0.093968,0.093968,1||-i Source=file:impulse.pfm -i Mask=none uniform=0 size=0,-10 --frames 0 --window 32,24,33,25"
     "CImgBlur FIR small|net.sf.cimg.CImgBlur|filter|float|identity+mean=0.25,0.5,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none size=0.5,0.5"
     "CImgBlur 4 small|net.sf.cimg.CImgBlur|filter|float|notidentity+mean=0.25,0.5,0.75,0.5||-m 4 -i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none size=0.5,0.5"
     "CImgBlur FIR tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=5,5 expandRoD=0 --frames 0 --window 100,100,300,250"
     "CImgBlur FIR tile derivatives|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=4,4 orderX=1 orderY=2 expandRoD=0 --frames 0 --window 100,100,300,250"
     "CImgBlur Box Quality tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,40 filter=2 quality=5 expandRoD=0 --frames 0 --window 100,100,300,250"
+    # a negative Quality (#578: no hard range) is 0
+    "CImgBlur Box Quality 0|net.sf.cimg.CImgBlur|filter|float|max=0.515125,0.515125,0.515125,0.515125+tol=1e-5||-i Source=checker:8 -i Mask=none size=40,40 filter=2 quality=0 expandRoD=0 --frames 0 --window 100,100,300,250"
+    "CImgBlur Box Quality -5|net.sf.cimg.CImgBlur|filter|float|max=0.515125,0.515125,0.515125,0.515125+tol=1e-5||-i Source=checker:8 -i Mask=none size=40,40 filter=2 quality=-5 expandRoD=0 --frames 0 --window 100,100,300,250"
     "CImgBlur Triangle Quality tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,40 filter=3 quality=5 expandRoD=0 --frames 0 --window 100,100,300,250"
     "CImgBlur Quadratic Quality tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,40 filter=4 quality=5 expandRoD=0 --frames 0 --window 100,100,300,250"
     "CImgBlur Box Quality even tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=24,24 filter=2 quality=4 expandRoD=0 --frames 0 --window 100,100,300,250"

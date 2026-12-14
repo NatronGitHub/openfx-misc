@@ -70,7 +70,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              gamma <= 0 keeps a NaN input (it gave +inf) (#661);
 //              Normalize with no analyzed pixel leaves the black and white points unchanged;
 //              NaN/inf-safe premultiply (SupportExt #73, #79)
-// version 3.0: above 1, the gamma curve is continued by its tangent at 1 (output = 1 + (x - 1) / gamma), as in the tests/nuke reference.
+// version 3.0: above 1, the gamma curve is continued by its tangent at 1 (output = 1 + (x - 1) / gamma), as in
+//              the tests/nuke reference; equal Black and White Points grade with a range of 1e-4 (version 2: a
+//              slope of 0); a Gamma of 0 or below leaves the values up to 1 unchanged (version 2: 0 below 1).
 //              Version 2 (obsolete, same code) keeps the power curve above 1, so that existing projects render the same.
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
@@ -421,6 +423,17 @@ public:
         _processA = processA;
     }
 
+    // White Point - Black Point. When they are equal, version 3 uses a range of 1e-4 (a step of slope 1e4 at
+    // the point); version 2 used a slope of 0.
+    static double pointRange(double wp,
+                             double bp,
+                             bool version3)
+    {
+        double d = wp - bp;
+
+        return (d == 0. && version3) ? 1e-4 : d;
+    }
+
     void grade(double* v,
                double wp,
                double bp,
@@ -431,13 +444,20 @@ public:
                double gamma,
                bool gammaLinearAbove1)
     {
-        double d = wp - bp;
+        double d = pointRange(wp, bp, gammaLinearAbove1);
         double A = d != 0 ? mutiply * (white - black) / d : 0;
         double B = offset + black - A * bp;
 
         const double x = *v;
         // the linear part; A = 0 with an infinite input would be 0 inf = NaN: its limit is B
         A = (A == 0. && std::isinf(x)) ? B : (A * x) + B;
+        if ( (gamma <= 0) && gammaLinearAbove1 ) {
+            // version 3: the values up to 1 are unchanged (NaN too), and above 1 the slope 1 / gamma of the tangent
+            // is infinite: +inf (premultiply and mix keep it without NaN)
+            *v = ( (A <= 1.) || std::isnan(A) ) ? A : HUGE_VAL;
+
+            return;
+        }
         if (gamma <= 0) {
             // the limit of pow(A, 1/gamma) when gamma -> 0+ (also when gamma is negative, as before);
             // +inf above 1 (premultiply and mix keep it without NaN)
@@ -480,7 +500,10 @@ public:
                   double gamma,
                   bool gammaLinearAbove1)
     {
-        if (gamma != 1. && *v > 0) {
+        if ( (gamma <= 0) && gammaLinearAbove1 ) {
+            // version 3: the inverse of grade() (up to 1 unchanged, above 1 the largest float): above 1, 1
+            *v = (std::min)(*v, 1.);
+        } else if (gamma != 1. && *v > 0) {
             if (gammaLinearAbove1 && gamma > 0 && *v > 1.) {
                 // version 3: the inverse of the straight line that grade() uses above 1
                 *v = 1. + (*v - 1.) * gamma;
@@ -489,7 +512,7 @@ public:
             }
         }
 
-        double d = wp - bp;
+        double d = pointRange(wp, bp, gammaLinearAbove1);
         double A = d != 0 ? mutiply * (white - black) / d : 0;
         double B = offset + black - A * bp;
 
@@ -587,7 +610,7 @@ private:
     RGBAValues _multiply;
     RGBAValues _offset;
     RGBAValues _gamma;
-    bool _gammaLinearAbove1; // true from version 3
+    bool _gammaLinearAbove1; // true from version 3 (also: equal points use a range of 1e-4)
     bool _reverse;
     bool _clampBlack;
     bool _clampWhite;

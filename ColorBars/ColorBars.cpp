@@ -668,7 +668,7 @@ ColorBarsPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &d
         if (majorVersion >= kVersionLinearBars) {
             param->setHint(kParamBarIntensityHintV2);
             param->setDefault(kParamBarIntensityDefaultV2);
-            param->setRange(0., DBL_MAX);
+            param->setRange(-DBL_MAX, DBL_MAX);
             param->setDisplayRange(0., 1.);
         } else {
             param->setHint(kParamBarIntensityHint);

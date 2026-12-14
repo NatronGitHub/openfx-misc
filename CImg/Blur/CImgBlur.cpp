@@ -282,7 +282,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 5.0 (Blur, Laplacian, Sharpen, Soften; version 4 kept): FIR Gaussian filter, the default (#312);
 //              Sharpen, Soften: Minimum and Maximum parameters, defaults 0 and 1 (#313);
 //              Blur: Quality parameter, default 15 (the FIR Gaussian, Box, Triangle and Quadratic blurs on a
-//              reduced image, as ErodeBlur 5); Box, Triangle and Quadratic sampled at the pixels (#543)
+//              reduced image, as ErodeBlur 5); Box, Triangle and Quadratic sampled at the pixels (#543);
+//              Laplacian: a Size of 0 leaves the image unchanged (version 4: black)
 // version 5.1 (Blur): the sampled Quadratic blurs from a size of 2/3, where it starts to reach the next pixel,
 //              instead of jumping from the identity to a visible blur at a size of 1
 // version 4.1 (EdgeDetect, kept for backward compatibility): also Prewitt filter and Threshold
@@ -304,6 +305,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      (off by default) applies the effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult, where there is one
 //      (off by default), divides and re-multiplies by 1 - alpha
+// #578, in the current minor versions (3.1, 4.1, 5.x): Size ranges over -1000..1000, a negative Size
+//      being its magnitude; in Blur 5 and ErodeBlur 5, Quality has no hard range; in ErodeBlur 5, Blur
+//      has none; in EdgeDetect 5, Threshold has none; EdgeDetectWrapper 1 (not released, changed in place):
+//      the same Threshold, Blur Size over -1000..1000 (a negative size its magnitude), and no hard range
+//      for Blur Quality
 #define kPluginVersionMajorEdgeDetect 5
 #define kPluginVersionMajorEdgeDetectWrapper 1 // a new plug-in
 #define kPluginVersionMajorEdgeDetectWrapperInner 5 // the EdgeDetect version that EdgeDetectWrapper 1 runs: an
@@ -352,7 +358,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamSize "size"
 #define kParamSizeLabel "Size"
-#define kParamSizeHint "Size (diameter) of the filter kernel, in pixel units (>=0). The standard deviation of the corresponding Gaussian is size/2.4 (size/2.3548 for the FIR Gaussian, whose full width at half maximum is the size). No blur is applied if size < 0.24 (Gaussian and quasi-Gaussian), < 2/3 (FIR Gaussian), <= 1 (box, triangle and quadratic; <= 2/3 for the quadratic of Blur 5 without derivatives)."
+#define kParamSizeHint "Size (diameter) of the filter kernel, in pixel units (a negative size is its magnitude). The standard deviation of the corresponding Gaussian is size/2.4 (size/2.3548 for the FIR Gaussian, whose full width at half maximum is the size). No blur is applied if size < 0.24 (Gaussian and quasi-Gaussian), < 2/3 (FIR Gaussian), <= 1 (box, triangle and quadratic; <= 2/3 for the quadratic of Blur 5 without derivatives)."
 #define kParamSizeDefault 0.
 #define kParamSizeDefaultLaplacian 3.
 
@@ -781,7 +787,7 @@ enum EdgeDetectOutputEnum
 #define kGroupEdgeDetectWrapper "preBlurPostErode"
 #define kGroupEdgeDetectWrapperLabel "PreBlur/PostErode"
 #define kParamEdgeDetectWrapperErodeHint "Erode (positive) or dilate (negative) the edges after the edge detection and the Threshold, by this size in pixels along x and y (x: divided by the pixel aspect ratio), as ErodeBlurCImg does with Blur 0 and Quality 15. The result is clamped to [0,1]. 0 leaves the edges unchanged."
-#define kParamEdgeDetectWrapperBlurHint "Size of the blur applied before the edge detection, along x and y, in pixels (x: divided by the pixel aspect ratio): the FIR Gaussian filter of BlurCImg, whose full width at half maximum is the size, the nearest pixel being repeated outside the image. With the Quasi-Gaussian, Gaussian, Box, Triangle and Quadratic detectors, the size of their derivative filter instead."
+#define kParamEdgeDetectWrapperBlurHint "Size of the blur applied before the edge detection, along x and y, in pixels (x: divided by the pixel aspect ratio): the FIR Gaussian filter of BlurCImg, whose full width at half maximum is the size, the nearest pixel being repeated outside the image. A negative size is its magnitude. With the Quasi-Gaussian, Gaussian, Box, Triangle and Quadratic detectors, the size of their derivative filter instead."
 #define kParamEdgeDetectWrapperBlurQuality "blurQuality"
 #define kParamEdgeDetectWrapperBlurQualityLabel "Blur Quality"
 #define kParamEdgeDetectWrapperBlurQualityHint "The Quality of the blur before the edge detection: above a blur size of Quality pixels, " kParamQualityHintReduction " Only for the Simple, Sobel, Rotation Invariant and Prewitt detectors."
@@ -2145,6 +2151,7 @@ private:
         , _lastFilter(hasFIRGaussian(blurPlugin, majorVersion) ? eFilterGaussianFIR : eFilterQuadratic)
         , _edgeDetectV5(blurPlugin == eBlurPluginEdgeDetect && majorVersion >= kPluginVersionMajorEdgeDetect)
         , _edgeDetectWrapper(edgeDetectWrapper)
+        , _laplacianSizeZeroIdentity(blurPlugin == eBlurPluginLaplacian && majorVersion >= kPluginVersionMajorFIR)
         , _sharpenSoftenAmount(NULL)
         , _sharpenSoftenMinimum(NULL)
         , _sharpenSoftenMaximum(NULL)
@@ -2491,6 +2498,9 @@ public:
             if (_edgeDetectWrapper) {
                 // the detector's derivative filter or the pre-blur: see the end of getValuesAtTime()
                 _edgeDetectWrapperBlur->getValueAtTime(time, params.sizex, params.sizey);
+                // a negative size is its magnitude, as BlurCImg's (hard range -1000..1000)
+                params.sizex = std::abs(params.sizex);
+                params.sizey = std::abs(params.sizey);
             } else {
                 params.sizey = params.sizex = _edgeDetectBlur->getValueAtTime(time);
             }
@@ -2503,6 +2513,9 @@ public:
                    _blurPlugin == eBlurPluginBloom);
 
             _size->getValueAtTime(time, params.sizex, params.sizey);
+            // a negative size is its magnitude, as in the reference (hard range -1000..1000)
+            params.sizex = std::abs(params.sizex);
+            params.sizey = std::abs(params.sizey);
             bool uniform = _uniform->getValueAtTime(time);
             if (uniform) {
                 params.sizey = params.sizex;
@@ -3037,8 +3050,10 @@ public:
         }
 
         if (_blurPlugin == eBlurPluginLaplacian) {
-            cimg *= -1;
-            cimg += cimg0;
+            if ( !laplacianIsIdentity(params) ) {
+                cimg *= -1;
+                cimg += cimg0;
+            } // else cimg is the unblurred image
         } else if (_sharpenSoftenMinMax) { // Sharpen and Soften version 5
             // version 5: image + amount * (the difference between the image and its blurred version, with its
             // magnitude reduced by the Minimum and clamped to the Maximum)
@@ -3079,11 +3094,17 @@ public:
         return params.alphaThreshold > 0. && hasAlphaChannel;
     }
 
+    // Laplacian version 5: a Size of 0 leaves the image unchanged (version 4: the image minus itself, 0)
+    bool laplacianIsIdentity(const CImgBlurParams& params) const
+    {
+        return _laplacianSizeZeroIdentity && params.sizex == 0. && params.sizey == 0.;
+    }
+
     virtual bool isIdentity(const IsIdentityArguments &args,
                             const CImgBlurParams& params) OVERRIDE FINAL
     {
         if (_blurPlugin == eBlurPluginLaplacian) {
-            return false;
+            return laplacianIsIdentity(params);
         }
         if ( _blurPlugin == eBlurPluginEdgeDetect && edgeDetectMatteIsNoOp(params) ) {
             return true;
@@ -4227,6 +4248,7 @@ private:
     const FilterEnum _lastFilter; // the last Filter option of this plug-in and version (FIR Gaussian, or Quadratic)
     const bool _edgeDetectV5; // EdgeDetect version 5: the Sum multichannel operation, and the version 5 defaults
     const bool _edgeDetectWrapper; // EdgeDetectWrapper: EdgeDetect version 5 with a pre-blur and a post-erosion
+    const bool _laplacianSizeZeroIdentity; // Laplacian version 5: a Size of 0 leaves the image unchanged
     DoubleParam *_sharpenSoftenAmount;
     DoubleParam *_sharpenSoftenMinimum;
     DoubleParam *_sharpenSoftenMaximum;
@@ -4423,10 +4445,12 @@ CImgBlurPlugin::describeInContext(ImageEffectDescriptor& desc,
         param->setLabel(kParamEdgeDetectThresholdLabel);
         param->setHint( edgeDetectWrapper ? kParamEdgeDetectWrapperThresholdHint :
                         (majorVersion >= kPluginVersionMajorEdgeDetect) ? kParamEdgeDetectThresholdHint : kParamEdgeDetectThresholdHintV4 );
-        param->setRange(0., DBL_MAX);
+        // at least 0, as in the reference host (the edge values are not negative, so a negative threshold
+        // removes no edge, as 0); EdgeDetectWrapper: any value (its probes could not tell a clamp)
+        param->setRange(edgeDetectWrapper ? -DBL_MAX : 0., DBL_MAX);
         // version 5: the Sobel and Prewitt edges are not normalized (e.g. Sobel with Sum gives 12 next
-        // to a unit step in R, G and B)
-        param->setDisplayRange(0., (majorVersion >= kPluginVersionMajorEdgeDetect) ? 20. : 1.);
+        // to a unit step in R, G and B); the slider is the reference's, 0 to 5
+        param->setDisplayRange(0., (majorVersion >= kPluginVersionMajorEdgeDetect) ? 5. : 1.);
         param->setDefault(0.);
         if (page) {
             page->addChild(*param);
@@ -4508,7 +4532,8 @@ CImgBlurPlugin::describeInContext(ImageEffectDescriptor& desc,
             DoubleParamDescriptor *param = desc.defineDoubleParam(kParamErodeBlur);
             param->setLabel(kParamErodeBlurLabel);
             param->setHint( (majorVersion >= kPluginVersionMajorErodeBlur) ? kParamErodeBlurHint : kParamErodeBlurHintV4 );
-            param->setRange(-0.5, DBL_MAX);
+            // version 5: any value (a negative Blur below the step's is the step, erodeBlurRemap())
+            param->setRange( (majorVersion >= kPluginVersionMajorErodeBlur) ? -DBL_MAX : -0.5, DBL_MAX );
             param->setDisplayRange(0, 1);
             param->setDefault(0);
             param->setDigits(1);
@@ -4522,7 +4547,7 @@ CImgBlurPlugin::describeInContext(ImageEffectDescriptor& desc,
             IntParamDescriptor *param = desc.defineIntParam(kParamErodeQuality);
             param->setLabel(kParamErodeQualityLabel);
             param->setHint(kParamErodeQualityHint);
-            param->setRange(0, 1000);
+            param->setRange(INT_MIN, INT_MAX); // below 0: as 0; the Size bounds the cost
             param->setDisplayRange(0, 100);
             param->setDefault(kParamErodeQualityDefault);
             if (page) {
@@ -4582,7 +4607,8 @@ CImgBlurPlugin::describeInContext(ImageEffectDescriptor& desc,
             Double2DParamDescriptor *param = desc.defineDouble2DParam(kParamSize);
             param->setLabel(kParamSizeLabel);
             param->setHint(kParamSizeHint);
-            param->setRange(0, 0, 1000, 1000);
+            // up to 1000 pixels either way: the render pads the input region by the size (its memory grows with it)
+            param->setRange(-1000, -1000, 1000, 1000);
             if (blurPlugin == eBlurPluginChromaBlur) {
                 param->setDisplayRange(0, 0, 10, 10);
             } else {
@@ -4746,7 +4772,7 @@ CImgBlurPlugin::describeInContext(ImageEffectDescriptor& desc,
         IntParamDescriptor *param = desc.defineIntParam(kParamErodeQuality);
         param->setLabel(kParamErodeQualityLabel);
         param->setHint(kParamBlurQualityHint);
-        param->setRange(0, 1000);
+        param->setRange(INT_MIN, INT_MAX); // below 0: as 0; the Size bounds the cost
         param->setDisplayRange(0, 100);
         param->setDefault(kParamBlurQualityDefault);
         if (page) {
@@ -4906,8 +4932,9 @@ CImgBlurPlugin::describeInContextEdgeDetectWrapper(ImageEffectDescriptor& desc,
         Double2DParamDescriptor *param = desc.defineDouble2DParam(kParamEdgeDetectBlur);
         param->setLabel(kParamEdgeDetectBlurLabel);
         param->setHint(kParamEdgeDetectWrapperBlurHint);
-        param->setRange(0., 0., DBL_MAX, DBL_MAX);
-        param->setDisplayRange(0., 0., 100., 100.);
+        // up to 1000 pixels either way, as BlurCImg's Size: a negative size is its magnitude
+        param->setRange(-1000., -1000., 1000., 1000.);
+        param->setDisplayRange(-100., -100., 100., 100.);
         param->setDefault(0., 0.);
         param->setDoubleType(eDoubleTypeXY);
         param->setDigits(1);
@@ -4923,7 +4950,7 @@ CImgBlurPlugin::describeInContextEdgeDetectWrapper(ImageEffectDescriptor& desc,
         IntParamDescriptor *param = desc.defineIntParam(kParamEdgeDetectWrapperBlurQuality);
         param->setLabel(kParamEdgeDetectWrapperBlurQualityLabel);
         param->setHint(kParamEdgeDetectWrapperBlurQualityHint);
-        param->setRange(0, 1000);
+        param->setRange(INT_MIN, INT_MAX); // below 0: as 0; the Blur Size bounds the cost
         param->setDisplayRange(0, 100);
         param->setDefault(kParamBlurQualityDefault);
         if (group) {

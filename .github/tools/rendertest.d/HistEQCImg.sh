@@ -12,6 +12,8 @@ tests+=(
     "CImgHistEQ Input Range, 2 levels|net.sf.cimg.CImgHistEQ|filter|float|tol=1e-6+mean=0.65625,0.65625,0.65625,1||-i Source=file:histeq3.pfm -i Mask=none mode=0 nb_levels=2"
     "CImgHistEQ Input Range, uniform|net.sf.cimg.CImgHistEQ|filter|float|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none mode=0"
     "CImgHistEQ Input Range, NbLevels 0|net.sf.cimg.CImgHistEQ|filter|float|mean=0.5,0.5,0.5,1||-i Source=file:histeq.pfm -i Mask=none mode=0 nb_levels=0"
+    # a negative NbLevels (#578: no hard range) leaves the image unchanged, as 0
+    "CImgHistEQ Input Range, NbLevels -1|net.sf.cimg.CImgHistEQ|filter|float|mean=0.5,0.5,0.5,1||-i Source=file:histeq.pfm -i Mask=none mode=0 nb_levels=-1"
 
     # Mode Fraction (mode=1, the default) maps the left half to 0.5 and the right one to 1, and a
     # uniform image to 1 (scaled by 1 / 0.75); NbLevels 1 maps everything to 1, and so does NbLevels
