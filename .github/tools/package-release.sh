@@ -141,6 +141,31 @@ winpthreads are in LICENSES/.
 EOF
 }
 
+# processor_paragraph OS: the README paragraph of the x86-64 bundles (Linux, and the Windows x64
+# ones: MSYS2 and MSVC; readme, testing_readme): they are compiled for x86-64-v2 (Rocky Linux 9's
+# GCC default; OFX_X86_64_V2 on Windows), so they need a processor with SSE4.2
+processor_paragraph() {
+    cat << 'EOF'
+
+On x86-64, the bundles need a processor with SSE4.2 (the x86-64-v2
+microarchitecture level): on an older processor, the host may stop with an
+illegal-instruction error. How to check the processor:
+  https://natron.readthedocs.io/en/rb-2.6/guide/getstarted-installation.html#checking-the-processor
+  (the levels: https://en.wikipedia.org/wiki/X86-64#Microarchitecture_levels)
+EOF
+    case "$1" in
+        Linux) cat << 'EOF'
+On Linux, "/lib64/ld-linux-x86-64.so.2 --help" lists x86-64-v2 as supported.
+EOF
+            ;;
+        Windows) cat << 'EOF'
+On Windows 11, Sysinternals Coreinfo marks SSE4.2 with a "*"; on Windows 10,
+CPU-Z lists SSE4.2 among its instructions.
+EOF
+            ;;
+    esac
+}
+
 # msvc_paragraph: the README paragraph of the MSVC Windows bundles, with the architecture folders
 # of the full set's Misc.ofx.bundle (readme, testing_readme)
 msvc_paragraph() {
@@ -234,9 +259,11 @@ runtime (libgomp.so.1, e.g. the libgomp package), which Misc.ofx (DenoiseSharpen
 CImg.ofx and the standalone net.sf.openfx.DenoiseSharpen.ofx need. Any other library is in the
 bundle (<bundle>.ofx.bundle/Libraries).
 EOF
+            processor_paragraph Linux
             ;;
         Windows)
             if [ -z "$msvc" ]; then mingw_paragraph; else msvc_paragraph; fi
+            [ ! -d "$full/Misc.ofx.bundle/Contents/Win64" ] || processor_paragraph Windows
             ;;
     esac
     cat << EOF
@@ -438,6 +465,7 @@ bundled: the bundles need the system's glibc 2.34 or later, libstdc++ and
 libgcc_s (GCC 11 or later), the OpenGL library (libGL.so.1) and GCC's OpenMP
 runtime (libgomp.so.1).
 EOF
+            processor_paragraph Linux
             ;;
         Windows)
             if [ -z "$msvc" ]; then
@@ -446,6 +474,7 @@ EOF
             else
                 msvc_paragraph
             fi
+            [ ! -d "$full/Misc.ofx.bundle/Contents/Win64" ] || processor_paragraph Windows
             ;;
     esac
     echo

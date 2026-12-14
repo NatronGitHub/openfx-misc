@@ -1,8 +1,8 @@
 #!/bin/bash
 # Check that a source tree (the built tag or branch) can be built and packaged by release.yml.
 # release.yml takes its release tools (this script, rocky9-setup.sh, fetch-osmesa.sh,
-# build-osmesa.sh, bundle-linux-libs.sh, unloadtest.sh, msvc-build.sh, package-release.sh,
-# .github/parameters/)
+# build-osmesa.sh, bundle-linux-libs.sh, unloadtest.sh, msvc-build.sh, check-x86-64-v2.sh,
+# package-release.sh, .github/parameters/)
 # from the workflow's own commit, and builds the source tree with its own CMakeLists.txt and test
 # scripts (loadtest.sh, smoketest.sh, whose lists belong to its plug-ins): the source must have the
 # CMake options, the test scripts and openfx's plugin-unload-test that release.yml uses, else the
@@ -52,6 +52,11 @@ fi
 # archive, with its CRT
 if ! grep -q OSMesa_MSVC_RUNTIME_LIBRARY CMakeLists.txt; then
     echo "ERROR: $PWD/CMakeLists.txt has no MSVC OSMesa (find_package(OSMesa CONFIG), OSMesa_MSVC_RUNTIME_LIBRARY)"
+    status=1
+fi
+# the x86-64-v2 build of the MSVC x64 bundles (msvc-build.sh: openfx's OFX_X86_64_V2)
+if ! grep -qs OFX_X86_64_V2 openfx/cmake/OpenFX.cmake; then
+    echo "ERROR: $PWD/openfx/cmake/OpenFX.cmake has no OFX_X86_64_V2 (msvc-build.sh x64)"
     status=1
 fi
 for v in OFXLOAD LOADTEST_ARCHDIR; do

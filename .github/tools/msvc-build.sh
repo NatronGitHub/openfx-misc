@@ -30,6 +30,8 @@
 # OSMesa for ARM64, so the arm64x bundles have no OSMesa Shadertoy.
 # OUTDIR defaults to msvc-<arch>. Its build directories are removed first: every run is a clean
 # build (an Arm64EC build must not reuse a CMake cache, or the linker inputs, of an older one).
+# x64: built for x86-64-v2 (/arch:SSE4.2, openfx's OFX_X86_64_V2): the binaries need an x86-64
+# processor with SSE4.2.
 # Static CRT (CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded, /MT): no vcruntime/msvcp DLL to ship; the
 # check below fails on an import of an MSVC runtime DLL.
 # No OpenMP: if it is ever enabled for MSVC, vcomp140.dll must be shipped app-local in the bundle
@@ -80,6 +82,13 @@ options=(-G Ninja -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17
     "-DCMAKE_MODULE_LINKER_FLAGS_RELEASE=/DEBUG:FULL /OPT:REF /OPT:ICF /INCREMENTAL:NO /PDBALTPATH:%_PDB%"
     -DOFX_USE_OPENMP=OFF -DBUILD_TESTING=OFF -DUSE_OSMESA=OFF)
 [ -z "$standalone" ] || options+=("-DOFXMISC_STANDALONE_BUNDLES=DenoiseSharpen;NoOp")
+# x64: the x86-64-v2 baseline of Natron's x86-64 packages (an x86-64 processor with SSE4.2):
+# openfx's OFX_X86_64_V2 compiles the plug-ins and openfx::Support with /arch:SSE4.2, which
+# check-x86-64-v2.sh (next to this script: the release tools of release.yml) checks after each
+# configure. Not for arm64x (ARM64 and Arm64EC).
+[ "$arch" != x64 ] || options+=(-DOFX_X86_64_V2=ON)
+tools=$(cd "$(dirname "$0")" && pwd)
+check_x86_64_v2() { [ "$arch" != x64 ] || "$tools/check-x86-64-v2.sh" "$1" /arch:SSE4.2; }
 
 # build BUILDDIR PREFIX SYMBOLDIR [CMAKE_OPTION...]: configure, build and install the bundles into
 # PREFIX, and copy the binaries' .pdb into OUTDIR/symbols/SYMBOLDIR
@@ -88,6 +97,7 @@ build() {
     shift 3
     echo "::group::$b"
     cmake -S . -B "$b" "${options[@]}" "$@"
+    check_x86_64_v2 "$b"
     cmake --build "$b" -j4
     for c in Misc CImg Shadertoy; do cmake --install "$b" --prefix "$(w "$p")" --component $c; done
     if [ -n "$standalone" ]; then
@@ -129,6 +139,7 @@ if [ -n "$osmesa" ]; then
     cmake -S . -B "$b" "${options[@]}" -DBUILD_MISC=OFF -DBUILD_CIMG_PLUGINS=OFF -DOFXMISC_STANDALONE_BUNDLES= \
         -DUSE_OSMESA=ON -DOSMESA_PATH="$(w "$osmesa/osmesa")" -DOSMESA_LICENSES_DIR="$(w "$osmesa/licenses")"
     tr -d '\r' < "$b/CMakeCache.txt" | grep -x 'USE_OSMESA:BOOL=ON' > /dev/null || { echo "ERROR: $b: USE_OSMESA is not ON"; exit 1; }
+    check_x86_64_v2 "$b"
     cmake --build "$b" -j4
     cmake --install "$b" --prefix "$(w "$out/install-shadertoy-osmesa")" --component Shadertoy
     mkdir -p "$out/symbols/Shadertoy-OSMesa/Win64"
