@@ -327,6 +327,7 @@ grouping).
 * DirBlur2OFX: Directional, zoom or radial blur: the mean of point samples of the image along a line, towards a centre or around it.
 * Distance: Compute the distance from each pixel to the closest zero-valued pixel.
 * EdgeDetectCImg: Perform edge detection by computing the image gradient magnitude.
+* EdgeDetectWrapperCImg: Edge detection between a blur and an erosion: the blur of BlurCImg, the edges of EdgeDetectCImg and their threshold, then the erosion or dilation of ErodeBlurCImg.
 * EdgeExtend: Fill a matte (i.e. a non-opaque color image with an alpha channel) by extending the edges of the matte.
 * ErodeBlurCImg: Erode or dilate a mask by smoothing.
 * ErodeSmoothCImg (obsolete, kept for existing projects; see FilterErodeCImg): Erode or dilate input stream using a [normalized power-weighted filter](http://dx.doi.org/10.1109/ICPR.2004.1334273).

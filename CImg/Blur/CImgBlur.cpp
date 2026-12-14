@@ -242,6 +242,22 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 "With the Alpha output and Separate, the matte is the sum of the per-channel gradient magnitudes.\n" \
     kPluginDescriptionEdgeDetectEnd
 
+#define kPluginNameEdgeDetectWrapper          "EdgeDetectWrapperCImg"
+#define kPluginDescriptionEdgeDetectWrapper \
+"Perform edge detection as EdgeDetectCImg does, with a blur before it and an erosion or a dilation after it.\n" \
+"\n" \
+"- The image is first blurred by Blur Size, as BlurCImg blurs it with its FIR Gaussian filter (the nearest pixel repeated outside the image): above a size of Blur Quality pixels, the blur is computed on a reduced image.\n" \
+"- The edges are then detected as EdgeDetectCImg detects them, with the same detectors and multi-channel operations, followed by the optional non-maxima suppression. The edges weaker than the Threshold are set to 0.\n" \
+"- Last, Erode Size erodes (positive) or dilates (negative) the edges, as ErodeBlurCImg does with Blur 0 and Quality 15: its output is clamped to [0,1]. An Erode Size of 0 leaves the edges unchanged.\n" \
+"With the Quasi-Gaussian, Gaussian, Box, Triangle and Quadratic detectors, which compute the gradient with their own derivative filter, Blur Size is the size of that filter, as in EdgeDetectCImg, and Blur Quality is not used.\n" \
+"\n" \
+"By default, one edge matte, computed from the processed channels, is written into alpha, and R, G and B are kept (Output). The edges can also replace the processed channels.\n" \
+"\n" \
+    kPluginDescriptionEdgeDetectMultiChannel \
+"- Sum: the sum, over the channels, of the absolute values of the horizontal and vertical gradients (the default).\n" \
+"With the Alpha output and Separate, the matte is the sum of the per-channel gradient magnitudes.\n" \
+    kPluginDescriptionEdgeDetectEnd
+
 #define kPluginIdentifier    "net.sf.cimg.CImgBlur"
 #define kPluginIdentifierLaplacian    "net.sf.cimg.CImgLaplacian"
 #define kPluginIdentifierSharpen    "net.sf.cimg.CImgSharpen"
@@ -251,6 +267,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginIdentifierErodeBlur    "eu.cimg.ErodeBlur"
 #define kPluginIdentifierEdgeExtend    "eu.cimg.EdgeExtend"
 #define kPluginIdentifierEdgeDetect    "eu.cimg.EdgeDetect"
+#define kPluginIdentifierEdgeDetectWrapper    "eu.cimg.EdgeDetectWrapper"
 
 // History:
 // version 1.0: initial version
@@ -281,11 +298,16 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              -0.25 with Blur 3), the values equal to them are kept instead of becoming NaN (#497)
 // all versions not in Natron 2.5 (3.1, 4.1, 5.0): a Filter, Colorspace, Multichannel Operation or Output value
 //              that is not an option (a corrupt project) fails the render with an error (#499)
+// EdgeDetectWrapper version 1.0: EdgeDetect 5 between a pre-blur (Blur 5's FIR Gaussian, with Blur Quality)
+//              and a post-erosion (ErodeBlur 5's, Blur 0, Quality 15), the threshold before the erosion (#598)
 // #271, in the current minor versions: a Fringe checkbox on the mask of the plug-ins with a Mask input
 //      (off by default) applies the effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult, where there is one
 //      (off by default), divides and re-multiplies by 1 - alpha
 #define kPluginVersionMajorEdgeDetect 5
+#define kPluginVersionMajorEdgeDetectWrapper 1 // a new plug-in
+#define kPluginVersionMajorEdgeDetectWrapperInner 5 // the EdgeDetect version that EdgeDetectWrapper 1 runs: an
+                                                    // EdgeDetect major bump leaves it there
 #define kPluginVersionMajorErodeBlur 5
 #define kPluginVersionMajorFIR 5 // Blur, Laplacian, Sharpen, Soften
 #define kPluginVersionMinorFIR 0 // Laplacian, Sharpen, Soften
@@ -754,6 +776,18 @@ enum EdgeDetectOutputEnum
 #define kParamEdgeDetectBlur "blurSize"
 #define kParamEdgeDetectBlurLabel "Blur Size"
 #define kParamEdgeDetectBlurHint "Size of the blur kernel applied before edge detection."
+
+// EdgeDetectWrapper: the pre-blur and the post-erosion, in a group as in the node of the same name
+#define kGroupEdgeDetectWrapper "preBlurPostErode"
+#define kGroupEdgeDetectWrapperLabel "PreBlur/PostErode"
+#define kParamEdgeDetectWrapperErodeHint "Erode (positive) or dilate (negative) the edges after the edge detection and the Threshold, by this size in pixels along x and y (x: divided by the pixel aspect ratio), as ErodeBlurCImg does with Blur 0 and Quality 15. The result is clamped to [0,1]. 0 leaves the edges unchanged."
+#define kParamEdgeDetectWrapperBlurHint "Size of the blur applied before the edge detection, along x and y, in pixels (x: divided by the pixel aspect ratio): the FIR Gaussian filter of BlurCImg, whose full width at half maximum is the size, the nearest pixel being repeated outside the image. With the Quasi-Gaussian, Gaussian, Box, Triangle and Quadratic detectors, the size of their derivative filter instead."
+#define kParamEdgeDetectWrapperBlurQuality "blurQuality"
+#define kParamEdgeDetectWrapperBlurQualityLabel "Blur Quality"
+#define kParamEdgeDetectWrapperBlurQualityHint "The Quality of the blur before the edge detection: above a blur size of Quality pixels, " kParamQualityHintReduction " Only for the Simple, Sobel, Rotation Invariant and Prewitt detectors."
+#define kParamEdgeDetectWrapperNMSHint "Perform non-maxima suppression after the edge detection, before the Threshold: only values that are maximal in the direction orthogonal to the contour are kept. For multi-channel images, the contour direction estimation depends on the multi-channel operation."
+#define kParamEdgeDetectWrapperThresholdHint "Edge values below this value are set to 0 (after the non-maxima suppression, before the erosion). With 0, no edge is removed. " \
+    kParamEdgeDetectThresholdHintScale
 
 #define kParamExpandRoD "expandRoD"
 #define kParamExpandRoDLabel "Expand RoD"
@@ -1387,6 +1421,8 @@ struct CImgBlurParams
     bool edgeDetectNormalize; // divide the Sobel and Prewitt kernels by 8 and 6 (always in version 4)
     bool edgeDetectNMS;
     double edgeDetectThreshold;
+    double preBlurX, preBlurY; // EdgeDetectWrapper: the sizes of the blur before the edge detection (x divided by the PAR), else 0
+    int preBlurQuality; // EdgeDetectWrapper: the Blur Quality of that blur
     bool expandRoD;
     bool cropToFormat;
     double alphaThreshold;
@@ -1404,6 +1440,7 @@ enum BlurPluginEnum
     eBlurPluginErodeBlur,
     eBlurPluginEdgeExtend,
     eBlurPluginEdgeDetect,
+    eBlurPluginEdgeDetectWrapper, // EdgeDetect version 5 between a pre-blur and a post-erosion (CImgBlurPlugin: _edgeDetectWrapper)
 };
 
 // Blur, Laplacian, Sharpen and Soften: the plug-ins that have the FIR Gaussian filter from version 5
@@ -1421,6 +1458,7 @@ isFIRFamily(BlurPluginEnum blurPlugin)
     case eBlurPluginErodeBlur:
     case eBlurPluginEdgeExtend:
     case eBlurPluginEdgeDetect:
+    case eBlurPluginEdgeDetectWrapper:
         break;
     }
 
@@ -1439,7 +1477,26 @@ latestMajorVersion(BlurPluginEnum blurPlugin)
         return kPluginVersionMajorErodeBlur;
     }
 
+    if (blurPlugin == eBlurPluginEdgeDetectWrapper) {
+        return kPluginVersionMajorEdgeDetectWrapper;
+    }
+
     return (blurPlugin == eBlurPluginEdgeDetect) ? kPluginVersionMajorEdgeDetect : kPluginVersionMajor;
+}
+
+// EdgeDetectWrapper is EdgeDetect version 5 with a pre-blur and a post-erosion: the plug-in and the major version
+// whose code it runs
+inline BlurPluginEnum
+innerBlurPlugin(BlurPluginEnum blurPlugin)
+{
+    return (blurPlugin == eBlurPluginEdgeDetectWrapper) ? eBlurPluginEdgeDetect : blurPlugin;
+}
+
+inline int
+innerMajorVersion(BlurPluginEnum blurPlugin,
+                  int majorVersion)
+{
+    return (blurPlugin == eBlurPluginEdgeDetectWrapper) ? kPluginVersionMajorEdgeDetectWrapperInner : majorVersion;
 }
 
 // true if the plug-in version has the FIR Gaussian filter (the default)
@@ -2064,6 +2121,17 @@ public:
     CImgBlurPlugin(OfxImageEffectHandle handle,
                    BlurPluginEnum blurPlugin = eBlurPluginBlur,
                    int majorVersion = kPluginVersionMajor)
+        : CImgBlurPlugin(handle, innerBlurPlugin(blurPlugin), innerMajorVersion(blurPlugin, majorVersion),
+                         /*edgeDetectWrapper=*/ blurPlugin == eBlurPluginEdgeDetectWrapper)
+    {
+    }
+
+private:
+    // EdgeDetectWrapper: blurPlugin is eBlurPluginEdgeDetect, majorVersion its version 5, and edgeDetectWrapper is true
+    CImgBlurPlugin(OfxImageEffectHandle handle,
+                   BlurPluginEnum blurPlugin,
+                   int majorVersion,
+                   bool edgeDetectWrapper)
         : CImgFilterPluginHelper<CImgBlurParams, false>(handle, /*usesMask=*/false,
                                                         blurPlugin == eBlurPluginChromaBlur ? false : kSupportsComponentRemapping,
                                                         kSupportsTiles,
@@ -2076,6 +2144,7 @@ public:
         , _erodeBlurGaussian(blurPlugin == eBlurPluginErodeBlur && majorVersion >= kPluginVersionMajorErodeBlur)
         , _lastFilter(hasFIRGaussian(blurPlugin, majorVersion) ? eFilterGaussianFIR : eFilterQuadratic)
         , _edgeDetectV5(blurPlugin == eBlurPluginEdgeDetect && majorVersion >= kPluginVersionMajorEdgeDetect)
+        , _edgeDetectWrapper(edgeDetectWrapper)
         , _sharpenSoftenAmount(NULL)
         , _sharpenSoftenMinimum(NULL)
         , _sharpenSoftenMaximum(NULL)
@@ -2105,6 +2174,8 @@ public:
         , _edgeDetectThreshold(NULL)
         , _edgeDetectOutput(NULL)
         , _edgeDetectNormalize(NULL)
+        , _edgeDetectWrapperBlur(NULL)
+        , _edgeDetectWrapperBlurQuality(NULL)
         , _expandRoD(NULL)
         , _cropToFormat(NULL)
         , _alphaThreshold(NULL)
@@ -2188,7 +2259,15 @@ public:
         if (_blurPlugin == eBlurPluginEdgeDetect) {
             _edgeDetectFilter = fetchChoiceParam(kParamEdgeDetectFilter);
             _edgeDetectMultiChannel = fetchChoiceParam(kParamEdgeDetectMultiChannel);
-            _edgeDetectBlur = fetchDoubleParam(kParamEdgeDetectBlur);
+            if (_edgeDetectWrapper) {
+                // the pre-blur is two-dimensional, with its Quality
+                _edgeDetectWrapperBlur = fetchDouble2DParam(kParamEdgeDetectBlur);
+                _edgeDetectWrapperBlurQuality = fetchIntParam(kParamEdgeDetectWrapperBlurQuality);
+                assert(_edgeDetectWrapperBlur && _edgeDetectWrapperBlurQuality);
+            } else {
+                _edgeDetectBlur = fetchDoubleParam(kParamEdgeDetectBlur);
+                assert(_edgeDetectBlur);
+            }
             _edgeDetectErode = fetchDoubleParam(kParamEdgeDetectErode);
             _edgeDetectNMS = fetchBooleanParam(kParamEdgeDetectNMS);
             _edgeDetectThreshold = fetchDoubleParam(kParamEdgeDetectThreshold);
@@ -2197,7 +2276,7 @@ public:
                 _edgeDetectNormalize = fetchBooleanParam(kParamEdgeDetectNormalize);
                 assert(_edgeDetectNormalize);
             }
-            assert(_edgeDetectFilter && _edgeDetectMultiChannel && _edgeDetectBlur && _edgeDetectErode && _edgeDetectNMS && _edgeDetectThreshold);
+            assert(_edgeDetectFilter && _edgeDetectMultiChannel && _edgeDetectErode && _edgeDetectNMS && _edgeDetectThreshold);
             assert( (_edgeDetectOutput != NULL) == (majorVersion >= kPluginVersionMajorEdgeDetect) );
         } else {
             // kParamFilter and kParamEdgeDetectFilter have the same value
@@ -2252,6 +2331,8 @@ public:
         updateQualityEnabled();
     }
 
+public:
+
     virtual void changedParam(const InstanceChangedArgs &args,
                               const std::string &paramName) OVERRIDE FINAL
     {
@@ -2289,6 +2370,10 @@ public:
         if (_edgeDetectNormalize && _edgeDetectFilter) {
             const int filter = _edgeDetectFilter->getValue();
             _edgeDetectNormalize->setEnabled(filter == eEdgeDetectFilterSobel || filter == eEdgeDetectFilterPrewitt);
+        }
+        if (_edgeDetectWrapperBlurQuality && _edgeDetectFilter) {
+            const auto filter = ofxsChoiceToEnum(_edgeDetectFilter->getValue(), eEdgeDetectFilterPrewitt);
+            _edgeDetectWrapperBlurQuality->setEnabled( filter && edgeDetectFilterIs3x3(*filter) );
         }
         const bool outputAlpha = (_edgeDetectOutput->getValue() == eEdgeDetectOutputAlpha);
         if (_premult) {
@@ -2361,7 +2446,12 @@ public:
             params.edgeExtendUnpremult = false;
         } else if (_blurPlugin == eBlurPluginEdgeDetect) {
             assert(!_erodeSize && !_erodeBlur);
-            params.erodeSize = _edgeDetectErode->getValueAtTime(time);
+            // EdgeDetectWrapper: the post-erosion of ErodeBlur 5 (erodeBlurStage()), with Blur 0 and Quality 15,
+            // instead of EdgeDetect's own erosion
+            params.erodeSize = _edgeDetectWrapper ? 0. : _edgeDetectErode->getValueAtTime(time);
+            if (_edgeDetectWrapper) {
+                params.erodeSizeX = params.erodeSizeY = _edgeDetectErode->getValueAtTime(time);
+            }
             params.erodeBlur = 0.;
         } else {
             assert(_blurPlugin == eBlurPluginBlur ||
@@ -2398,7 +2488,12 @@ public:
         if (_blurPlugin == eBlurPluginEdgeExtend) {
             params.sizey = params.sizex = params.edgeExtendSize; // used for RoD/RoI
         } else if (_blurPlugin == eBlurPluginEdgeDetect) {
-            params.sizey = params.sizex = _edgeDetectBlur->getValueAtTime(time);
+            if (_edgeDetectWrapper) {
+                // the detector's derivative filter or the pre-blur: see the end of getValuesAtTime()
+                _edgeDetectWrapperBlur->getValueAtTime(time, params.sizex, params.sizey);
+            } else {
+                params.sizey = params.sizex = _edgeDetectBlur->getValueAtTime(time);
+            }
         } else if (_blurPlugin != eBlurPluginErodeBlur) {
             assert(_blurPlugin == eBlurPluginBlur ||
                    _blurPlugin == eBlurPluginLaplacian ||
@@ -2607,6 +2702,54 @@ public:
 
         params.cropToFormat = _cropToFormat ? _cropToFormat->getValueAtTime(time) : false;
         params.alphaThreshold = _alphaThreshold ? _alphaThreshold->getValueAtTime(time) : 0.;
+
+        // EdgeDetectWrapper: with the 3x3 detectors, the blur size is that of the pre-blur (blurStage(), Blur 5's
+        // FIR Gaussian with the Quality); with the others, as in EdgeDetect, that of their derivative filter
+        params.preBlurX = params.preBlurY = 0.;
+        params.preBlurQuality = kParamBlurQualityDefault;
+        if ( _edgeDetectWrapper && edgeDetectFilterIs3x3(params.edgeDetectFilter) ) {
+            params.preBlurX = params.sizex; // divided by the PAR
+            params.preBlurY = params.sizey;
+            params.sizex = params.sizey = 0.;
+            params.preBlurQuality = (std::max)( 0, _edgeDetectWrapperBlurQuality->getValueAtTime(time) );
+        }
+    }
+
+    // EdgeDetect: true for the detectors that compute the gradient with a 3x3 kernel (after a Gaussian pre-blur),
+    // false for those that compute it with a derivative filter of the blur size
+    static bool edgeDetectFilterIs3x3(EdgeDetectFilterEnum filter)
+    {
+        return filter == eEdgeDetectFilterSimple || filter == eEdgeDetectFilterSobel ||
+               filter == eEdgeDetectFilterRotationInvariant || filter == eEdgeDetectFilterPrewitt;
+    }
+
+    // EdgeDetectWrapper: the parameters of the pre-blur, as those of Blur version 5 with the FIR Gaussian filter,
+    // the Quality and the nearest pixel repeated outside the image (blurStage())
+    static CImgBlurParams preBlurParams(const CImgBlurParams& params)
+    {
+        CImgBlurParams b = params;
+        b.filter = eFilterGaussianFIR;
+        b.orderX = b.orderY = 0;
+        b.quality = params.preBlurQuality;
+        b.boundary_i = 1;
+        b.sizex = params.preBlurX;
+        b.sizey = params.preBlurY;
+
+        return b;
+    }
+
+    // EdgeDetectWrapper: the margin, in pixels, that the pre-blur and the post-erosion read around a pixel (and
+    // spread it), beyond those of EdgeDetect
+    static OfxPointI edgeDetectWrapperMargin(const CImgBlurParams& params,
+                                             const OfxPointD& renderScale)
+    {
+        const CImgBlurParams b = preBlurParams(params);
+        const double bx = renderScale.x * b.sizex;
+        const double by = renderScale.y * b.sizey;
+        const ErodeBlurGeometry g = erodeGeometry(params, renderScale);
+
+        return { ( (bx > 0.) ? gaussianMargin(b, bx) : 0 ) + erodeBlurMargin(g.sx, params),
+                 ( (by > 0.) ? gaussianMargin(b, by) : 0 ) + erodeBlurMargin(g.sy, params) };
     }
 
     // Blur version 5, with the Quality (usesQuality()): *dstRoD is srcRoD expanded by the true reach of the
@@ -2676,6 +2819,12 @@ public:
                 assert(false);
             }
 
+            retval = true;
+        }
+        if ( _edgeDetectWrapper && params.expandRoD && !Coords::rectIsEmpty(srcRoD) ) {
+            // the processed channels: the pre-blur and a dilation also spread the edges
+            const OfxPointI m = edgeDetectWrapperMargin(params, renderScale);
+            cimgPadRect(*dstRoD, m.x, m.y, dstRoD);
             retval = true;
         }
 #ifdef OFX_EXTENSIONS_NATRON
@@ -2773,6 +2922,10 @@ public:
             const int erodeY = (int)std::floor(std::abs(params.erodeSize) * renderScale.y) + nms;
             cimgPadRect(*roi, erodeX, erodeY, roi);
         }
+        if (_edgeDetectWrapper) {
+            const OfxPointI m = edgeDetectWrapperMargin(params, renderScale);
+            cimgPadRect(*roi, m.x, m.y, roi);
+        }
     }
 
     virtual void render(const RenderArguments &args,
@@ -2791,7 +2944,7 @@ public:
 
         if (_blurPlugin == eBlurPluginEdgeDetect) {
             // EdgeDetect has its own render function
-            return renderEdgeDetect(args, params, cimg, alphaChannel);
+            return renderEdgeDetect(args, params, x1, y1, cimg, alphaChannel);
         }
        // PROCESSING.
         // This is the only place where the actual processing takes place
@@ -2812,9 +2965,15 @@ public:
             sxBase = sx * sRatio; // sx is the total size (see getValuesAtTime())
             syBase = sy * sRatio;
         }
-        // ErodeBlur: the remap thresholds (the other plug-ins do not remap)
+        if (_erodeBlurGaussian) {
+            // ErodeBlur version 5 has its own stage (the alpha threshold is 0 for ErodeBlur)
+            erodeBlurStage(args, params, x1, y1, cimg);
+
+            return;
+        }
+        // ErodeBlur version 4: the remap thresholds (the other plug-ins do not remap)
         const ErodeBlurThresholds remap = (_blurPlugin == eBlurPluginErodeBlur) ?
-                                          erodeThresholds(params, args.renderScale) : ErodeBlurThresholds{0., 0.};
+                                          erodeThresholdsV4(params) : ErodeBlurThresholds{0., 0.};
         //std::cout << "renderScale=" << args.renderScale.x << ',' << args.renderScale.y << std::endl;
         //std::cout << "renderWindow=" << args.renderWindow.x1 << ',' << args.renderWindow.y1 << ',' << args.renderWindow.x2 << ',' << args.renderWindow.y2 << std::endl;
         //std::cout << "cimg=" << cimg.width() << ',' << cimg.height() << std::endl;
@@ -2853,22 +3012,7 @@ public:
                 scale = ipow(params.bloomRatio, i);
             }
 
-            // with the Quality, the Periodic boundary (not offered) is Nearest, as in the other paths that take
-            // boundary_i as a bool
-            // (size 0 goes through blur(), which keeps the Box, Triangle and Quadratic identity a render)
-            const bool reduced = usesQuality(params) && (sx > 0. || sy > 0.) &&
-                                 !blurIsSkipped(params.filter, sx, params.orderX, sy, params.orderY, scale);
-            const BlurResult blurred = _erodeBlurGaussian ?
-                                       reducedBlur(args, reducedBlurFactor(sx, params.erodeQuality), reducedBlurFactor(sy, params.erodeQuality),
-                                                   true, sx, sy, x1, y1, cimg_blur) :
-                                       reduced ?
-                                       reducedBlur(args, blurQualityFactor(params, sx * scale), blurQualityFactor(params, sy * scale),
-                                                   (bool)params.boundary_i, sx * scale, sy * scale, x1, y1, cimg_blur, params.filter) :
-                                       blur(params.filter,
-                                sx, params.orderX,
-                                sy, params.orderY,
-                                scale, (bool)params.boundary_i,
-                                cimg_blur);
+            const BlurResult blurred = blurStage(args, params, sx, sy, scale, x1, y1, cimg_blur);
             const double derivative = derivativeScale(params, args.renderScale);
             if (derivative != 1.) {
                 cimg_blur *= derivative;
@@ -2913,7 +3057,7 @@ public:
         } else if (_blurPlugin == eBlurPluginBloom) {
             cimg = cimg1 / params.count;
         } else if (_blurPlugin == eBlurPluginErodeBlur) {
-            erodeBlurRemap(cimg, remap.t0, remap.t1, _erodeBlurGaussian);
+            erodeBlurRemap(cimg, remap.t0, remap.t1, /*stepIfCrossed=*/ false); // version 4
         }
         if ( thresholdsAlpha(params, alphaChannel != -1) ) {
             cimg_forXY(cimg, x, y) {
@@ -3056,6 +3200,9 @@ public:
     // describeInContext function for plugin factories
     static void describeInContext(ImageEffectDescriptor& desc, ContextEnum context, int majorVersion, int minorVersion, BlurPluginEnum blurPlugin = eBlurPluginBlur);
 
+    // the params of EdgeDetectWrapper that EdgeDetect does not have (describeInContext())
+    static void describeInContextEdgeDetectWrapper(ImageEffectDescriptor& desc, PageParamDescriptor* page);
+
     // ErodeBlur version 5: the geometry at the render scale
     static ErodeBlurGeometry erodeGeometry(const CImgBlurParams& params,
                                            const OfxPointD& renderScale)
@@ -3063,19 +3210,11 @@ public:
         return erodeBlurGeometry(params.erodeSizeX * renderScale.x / params.par, params.erodeSizeY * renderScale.y);
     }
 
-    // ErodeBlur: the remap thresholds at the render scale. Version 5: those of erodeBlurThresholds() for the
-    // radius of the geometry (none at size 0: render() returns before the remap). Version 4: the image is
-    // blurred with the triangle filter of width 2*|size| (blurredStep()), the value of the blurred step edge at
-    // size - 0.5 is mapped to 0 and its value at size + 0.5 to 1, Blur moving the inner one towards the edge.
-    ErodeBlurThresholds erodeThresholds(const CImgBlurParams& params,
-                                        const OfxPointD& renderScale) const
+    // ErodeBlur version 4: the remap thresholds. The image is blurred with the triangle filter of width 2*|size|
+    // (blurredStep()), the value of the blurred step edge at size - 0.5 is mapped to 0 and its value at size + 0.5
+    // to 1, Blur moving the inner one towards the edge. (Version 5: erodeBlurStage().)
+    static ErodeBlurThresholds erodeThresholdsV4(const CImgBlurParams& params)
     {
-        if (_erodeBlurGaussian) {
-            const ErodeBlurGeometry g = erodeGeometry(params, renderScale);
-            const double r = g.radius();
-
-            return (r > 0.) ? erodeBlurThresholds(r, params.erodeBlur, g.erode) : ErodeBlurThresholds{0., 0.};
-        }
         const double s = 2 * std::abs(params.erodeSize);
 
         return {blurredStep( s, (params.erodeSize - 0.5) * ((params.erodeSize > 0) ? (1 - params.erodeBlur) : 1) ),
@@ -3359,7 +3498,9 @@ public:
 
     // ErodeBlur version 5, Blur version 5: the blur of sizes sx and sy (in pixels) on the image reduced by fx
     // and fy (reducedBlurAxis()): the FIR Gaussian, or the Box, Triangle or Quadratic filter (Blur); x1, y1 is the
-    // pixel position of the image origin
+    // pixel position of the image origin. The region read (outside it, the nearest pixel is repeated, or black) is
+    // the source RoD, or with imageRegion the whole image (an image computed from the source, which may extend
+    // beyond its RoD: EdgeDetectWrapper's edges)
     BlurResult reducedBlur(const RenderArguments &args,
                          int fx,
                          int fy,
@@ -3369,13 +3510,14 @@ public:
                          int x1,
                          int y1,
                          cimg_library::CImg<cimgpix_t>& img,
-                         FilterEnum filter = eFilterGaussianFIR)
+                         FilterEnum filter = eFilterGaussianFIR,
+                         bool imageRegion = false)
     {
         if ( !(sx > 0.) && !(sy > 0.) ) {
             return BlurResult::eSkipped; // size 0
         }
         OfxRectI rod = {x1, y1, x1 + img.width(), y1 + img.height()};
-        if ( _srcClip && _srcClip->isConnected() ) {
+        if ( !imageRegion && _srcClip && _srcClip->isConnected() ) {
             Coords::toPixelEnclosing(_srcClip->getRegionOfDefinition(args.time), args.renderScale, _srcClip->getPixelAspectRatio(), &rod);
         }
         auto aborted = [this]() { return abort(); };
@@ -3489,14 +3631,69 @@ public:
         return BlurResult::eBlurred;
     }
 
-    // EdgeDetect: alphaChannel is the alpha channel of cimg, or -1
+    // The blur of render() (one pass of the loop: scale is Bloom's kernel scale, 1 for the other plug-ins), of
+    // sizes sx and sy in pixels at the render scale: with the Quality (Blur version 5: usesQuality()), on the
+    // reduced image (reducedBlur()), else at full resolution (blur()). ErodeBlur version 5 uses
+    // erodeBlurStage(). x1, y1 is the pixel position of the image origin.
+    BlurResult blurStage(const RenderArguments &args,
+                         const CImgBlurParams& params,
+                         double sx,
+                         double sy,
+                         double scale,
+                         int x1,
+                         int y1,
+                         cimg_library::CImg<cimgpix_t>& img)
+    {
+        // with the Quality, the Periodic boundary (not offered) is Nearest, as in the other paths that take
+        // boundary_i as a bool
+        // (size 0 goes through blur(), which keeps the Box, Triangle and Quadratic identity a render)
+        const bool reduced = usesQuality(params) && (sx > 0. || sy > 0.) &&
+                             !blurIsSkipped(params.filter, sx, params.orderX, sy, params.orderY, scale);
+        if (reduced) {
+            return reducedBlur(args, blurQualityFactor(params, sx * scale), blurQualityFactor(params, sy * scale),
+                               (bool)params.boundary_i, sx * scale, sy * scale, x1, y1, img, params.filter);
+        }
+
+        return blur(params.filter, sx, params.orderX, sy, params.orderY, scale, (bool)params.boundary_i, img);
+    }
+
+    // ErodeBlur version 5: the erosion (or dilation) of img by the signed sizes params.erodeSizeX and
+    // erodeSizeY (canonical, erodeGeometry()) with params.erodeBlur and params.erodeQuality: the FIR Gaussian
+    // blur of erodeBlurGeometry() on the image reduced as the Quality says, the nearest pixel repeated outside
+    // the image (the source RoD, or with imageRegion the edges of img: reducedBlur()), then the remap of
+    // erodeBlurThresholds(), clamped to [0,1]. Sizes 0, 0 leave img unchanged (BlurResult::eSkipped). x1, y1 is
+    // the pixel position of the image origin.
+    BlurResult erodeBlurStage(const RenderArguments &args,
+                              const CImgBlurParams& params,
+                              int x1,
+                              int y1,
+                              cimg_library::CImg<cimgpix_t>& img,
+                              bool imageRegion = false)
+    {
+        const ErodeBlurGeometry g = erodeGeometry(params, args.renderScale);
+        const BlurResult blurred = reducedBlur(args, reducedBlurFactor(g.sx, params.erodeQuality),
+                                               reducedBlurFactor(g.sy, params.erodeQuality),
+                                               /*neumann=*/ true, g.sx, g.sy, x1, y1, img, eFilterGaussianFIR,
+                                               imageRegion);
+        if (blurred != BlurResult::eBlurred) {
+            return blurred;
+        }
+        const ErodeBlurThresholds remap = erodeBlurThresholds(g.radius(), params.erodeBlur, g.erode);
+        erodeBlurRemap(img, remap.t0, remap.t1, /*stepIfCrossed=*/ true);
+
+        return BlurResult::eBlurred;
+    }
+
+    // EdgeDetect: alphaChannel is the alpha channel of cimg, or -1; x1, y1 is the pixel position of its origin
     void renderEdgeDetect(const RenderArguments &args,
                           const CImgBlurParams& params,
+                          int x1,
+                          int y1,
                           cimg_library::CImg<cimgpix_t>& cimg,
                           int alphaChannel)
     {
         if (!params.edgeDetectOutputAlpha) {
-            detectEdges(args, params, cimg, EdgeDetectResult::eChannels);
+            edgeDetectStages(args, params, x1, y1, cimg, EdgeDetectResult::eChannels);
 
             return;
         }
@@ -3515,7 +3712,7 @@ public:
             return;
         }
         CImg<cimgpix_t> matte = cimg.get_channels(0, nInputs - 1);
-        detectEdges(args, params, matte, EdgeDetectResult::eMatte);
+        edgeDetectStages(args, params, x1, y1, matte, EdgeDetectResult::eMatte);
         if ( abort() ) { return; }
         assert(matte.spectrum() == 1 && matte.width() == cimg.width() && matte.height() == cimg.height());
         cimg_forXY(matte, x, y) {
@@ -3564,6 +3761,32 @@ public:
         eMatte, // one channel: the combined edges (the sum of the per-channel magnitudes in Separate mode)
     };
 
+    // The edges of img, in place (see detectEdges()). EdgeDetectWrapper: Blur 5's blur before (blurStage(), with
+    // preBlurParams()), and ErodeBlur 5's erosion after (erodeBlurStage()), so that the threshold of
+    // detectEdges() comes before the erosion. x1, y1 is the pixel position of the image origin.
+    void edgeDetectStages(const RenderArguments &args,
+                          const CImgBlurParams& params,
+                          int x1,
+                          int y1,
+                          cimg_library::CImg<cimgpix_t>& img,
+                          EdgeDetectResult result)
+    {
+        if (params.preBlurX > 0. || params.preBlurY > 0.) {
+            assert(_edgeDetectWrapper);
+            const CImgBlurParams b = preBlurParams(params);
+            if (blurStage(args, b, args.renderScale.x * b.sizex, args.renderScale.y * b.sizey, 1., x1, y1, img) ==
+                BlurResult::eAborted) {
+                return;
+            }
+        }
+        detectEdges(args, params, img, result);
+        if ( _edgeDetectWrapper && !abort() ) {
+            // the edges may extend beyond the source RoD (Expand RoD): with a reduction, the erosion repeats
+            // their own last pixels, as it does without one (firGaussian()); erodeSize 0: unchanged
+            erodeBlurStage(args, params, x1, y1, img, /*imageRegion=*/ true);
+        }
+    }
+
     // The edges of cimg, in place. With EdgeDetectResult::eMatte, cimg must not be shared: it is
     // replaced by a single channel.
     void detectEdges(const RenderArguments &args,
@@ -3581,10 +3804,7 @@ public:
         CImgList<cimgpix_t> grad;
 
 
-        if (params.edgeDetectFilter == eEdgeDetectFilterSimple ||
-            params.edgeDetectFilter == eEdgeDetectFilterSobel ||
-            params.edgeDetectFilter == eEdgeDetectFilterRotationInvariant ||
-            params.edgeDetectFilter == eEdgeDetectFilterPrewitt) {
+        if ( edgeDetectFilterIs3x3(params.edgeDetectFilter) ) {
             /*
             - -1 = Backward finite differences
             - 0 = Centered finite differences
@@ -4006,6 +4226,7 @@ private:
     const bool _erodeBlurGaussian; // ErodeBlur version 5: FIR Gaussian blur and its thresholds (erodeBlurGeometry())
     const FilterEnum _lastFilter; // the last Filter option of this plug-in and version (FIR Gaussian, or Quadratic)
     const bool _edgeDetectV5; // EdgeDetect version 5: the Sum multichannel operation, and the version 5 defaults
+    const bool _edgeDetectWrapper; // EdgeDetectWrapper: EdgeDetect version 5 with a pre-blur and a post-erosion
     DoubleParam *_sharpenSoftenAmount;
     DoubleParam *_sharpenSoftenMinimum;
     DoubleParam *_sharpenSoftenMaximum;
@@ -4035,6 +4256,8 @@ private:
     DoubleParam *_edgeDetectThreshold;
     ChoiceParam *_edgeDetectOutput;
     BooleanParam *_edgeDetectNormalize; // version 5
+    Double2DParam *_edgeDetectWrapperBlur; // EdgeDetectWrapper: the pre-blur sizes (instead of _edgeDetectBlur)
+    IntParam *_edgeDetectWrapperBlurQuality;
     BooleanParam *_expandRoD;
     BooleanParam *_cropToFormat;
     DoubleParam *_alphaThreshold;
@@ -4088,6 +4311,10 @@ CImgBlurPlugin::describe(ImageEffectDescriptor& desc,
         desc.setLabel(kPluginNameEdgeDetect);
         desc.setPluginDescription( (majorVersion >= kPluginVersionMajorEdgeDetect) ? kPluginDescriptionEdgeDetect : kPluginDescriptionEdgeDetectV4 );
         break;
+    case eBlurPluginEdgeDetectWrapper:
+        desc.setLabel(kPluginNameEdgeDetectWrapper);
+        desc.setPluginDescription(kPluginDescriptionEdgeDetectWrapper);
+        break;
     }
     desc.setPluginGrouping(kPluginGrouping);
 
@@ -4119,6 +4346,11 @@ CImgBlurPlugin::describeInContext(ImageEffectDescriptor& desc,
                                   int /*minorVersion*/,
                                   BlurPluginEnum blurPlugin)
 {
+    // EdgeDetectWrapper: the params of EdgeDetect version 5, with its own pre-blur and post-erosion params
+    const bool edgeDetectWrapper = (blurPlugin == eBlurPluginEdgeDetectWrapper);
+    majorVersion = innerMajorVersion(blurPlugin, majorVersion);
+    blurPlugin = innerBlurPlugin(blurPlugin);
+
     // create the clips and params
 
     bool processRGB;
@@ -4189,7 +4421,8 @@ CImgBlurPlugin::describeInContext(ImageEffectDescriptor& desc,
     if (blurPlugin == eBlurPluginEdgeDetect) {
         DoubleParamDescriptor *param = desc.defineDoubleParam(kParamEdgeDetectThreshold);
         param->setLabel(kParamEdgeDetectThresholdLabel);
-        param->setHint( (majorVersion >= kPluginVersionMajorEdgeDetect) ? kParamEdgeDetectThresholdHint : kParamEdgeDetectThresholdHintV4 );
+        param->setHint( edgeDetectWrapper ? kParamEdgeDetectWrapperThresholdHint :
+                        (majorVersion >= kPluginVersionMajorEdgeDetect) ? kParamEdgeDetectThresholdHint : kParamEdgeDetectThresholdHintV4 );
         param->setRange(0., DBL_MAX);
         // version 5: the Sobel and Prewitt edges are not normalized (e.g. Sobel with Sum gives 12 next
         // to a unit step in R, G and B)
@@ -4547,37 +4780,41 @@ CImgBlurPlugin::describeInContext(ImageEffectDescriptor& desc,
                 page->addChild(*param);
             }
         }
-        {
-            DoubleParamDescriptor *param = desc.defineDoubleParam(kParamEdgeDetectBlur);
-            param->setLabel(kParamEdgeDetectBlurLabel);
-            param->setHint(kParamEdgeDetectBlurHint);
-            param->setRange(0., DBL_MAX);
-            param->setDisplayRange(0., 100.);
-            param->setDefault(0);
-            param->setDigits(1);
-            param->setIncrement(0.1);
-            if (page) {
-                page->addChild(*param);
+        if (edgeDetectWrapper) {
+            describeInContextEdgeDetectWrapper(desc, page);
+        } else {
+            {
+                DoubleParamDescriptor *param = desc.defineDoubleParam(kParamEdgeDetectBlur);
+                param->setLabel(kParamEdgeDetectBlurLabel);
+                param->setHint(kParamEdgeDetectBlurHint);
+                param->setRange(0., DBL_MAX);
+                param->setDisplayRange(0., 100.);
+                param->setDefault(0);
+                param->setDigits(1);
+                param->setIncrement(0.1);
+                if (page) {
+                    page->addChild(*param);
+                }
             }
-        }
-        {
-            DoubleParamDescriptor *param = desc.defineDoubleParam(kParamEdgeDetectErode);
-            param->setLabel(kParamEdgeDetectErodeLabel);
-            param->setHint(kParamEdgeDetectErodeHint);
-            param->setDisplayRange(-10, 10);
-            param->setDefault(0);
-            param->setDigits(1);
-            param->setIncrement(0.1);
-            if (page) {
-                page->addChild(*param);
+            {
+                DoubleParamDescriptor *param = desc.defineDoubleParam(kParamEdgeDetectErode);
+                param->setLabel(kParamEdgeDetectErodeLabel);
+                param->setHint(kParamEdgeDetectErodeHint);
+                param->setDisplayRange(-10, 10);
+                param->setDefault(0);
+                param->setDigits(1);
+                param->setIncrement(0.1);
+                if (page) {
+                    page->addChild(*param);
+                }
             }
-        }
-        {
-            BooleanParamDescriptor *param = desc.defineBooleanParam(kParamEdgeDetectNMS);
-            param->setLabel(kParamEdgeDetectNMSLabel);
-            param->setHint(kParamEdgeDetectNMSHint);
-            if (page) {
-                page->addChild(*param);
+            {
+                BooleanParamDescriptor *param = desc.defineBooleanParam(kParamEdgeDetectNMS);
+                param->setLabel(kParamEdgeDetectNMSLabel);
+                param->setHint(kParamEdgeDetectNMSHint);
+                if (page) {
+                    page->addChild(*param);
+                }
             }
         }
     }
@@ -4627,6 +4864,76 @@ CImgBlurPlugin::describeInContext(ImageEffectDescriptor& desc,
     }
     CImgBlurPlugin::describeInContextEnd(desc, context, page, blurPlugin != eBlurPluginEdgeExtend);
 } // CImgBlurPlugin::describeInContext
+
+// EdgeDetectWrapper: Non-Maxima Suppression (an extra of EdgeDetect), then, in a group as in the node of the same
+// name, the post-erosion size, the pre-blur size (two-dimensional) and its Quality
+void
+CImgBlurPlugin::describeInContextEdgeDetectWrapper(ImageEffectDescriptor& desc,
+                                                   PageParamDescriptor* page)
+{
+    {
+        BooleanParamDescriptor *param = desc.defineBooleanParam(kParamEdgeDetectNMS);
+        param->setLabel(kParamEdgeDetectNMSLabel);
+        param->setHint(kParamEdgeDetectWrapperNMSHint);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+    GroupParamDescriptor* group = desc.defineGroupParam(kGroupEdgeDetectWrapper);
+    if (group) {
+        group->setLabel(kGroupEdgeDetectWrapperLabel);
+        group->setOpen(true);
+        if (page) {
+            page->addChild(*group);
+        }
+    }
+    {
+        DoubleParamDescriptor *param = desc.defineDoubleParam(kParamEdgeDetectErode);
+        param->setLabel(kParamEdgeDetectErodeLabel);
+        param->setHint(kParamEdgeDetectWrapperErodeHint);
+        param->setDisplayRange(-10, 10);
+        param->setDefault(0);
+        param->setDigits(1);
+        param->setIncrement(0.1);
+        if (group) {
+            param->setParent(*group);
+        }
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+    {
+        Double2DParamDescriptor *param = desc.defineDouble2DParam(kParamEdgeDetectBlur);
+        param->setLabel(kParamEdgeDetectBlurLabel);
+        param->setHint(kParamEdgeDetectWrapperBlurHint);
+        param->setRange(0., 0., DBL_MAX, DBL_MAX);
+        param->setDisplayRange(0., 0., 100., 100.);
+        param->setDefault(0., 0.);
+        param->setDoubleType(eDoubleTypeXY);
+        param->setDigits(1);
+        param->setIncrement(0.1);
+        if (group) {
+            param->setParent(*group);
+        }
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+    {
+        IntParamDescriptor *param = desc.defineIntParam(kParamEdgeDetectWrapperBlurQuality);
+        param->setLabel(kParamEdgeDetectWrapperBlurQualityLabel);
+        param->setHint(kParamEdgeDetectWrapperBlurQualityHint);
+        param->setRange(0, 1000);
+        param->setDisplayRange(0, 100);
+        param->setDefault(kParamBlurQualityDefault);
+        if (group) {
+            param->setParent(*group);
+        }
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+}
 
 //
 // CImgBlurPluginFactory
@@ -4902,6 +5209,34 @@ CImgEdgeDetectPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle h
     return new CImgBlurPlugin(handle, eBlurPluginEdgeDetect, majorVersion);
 }
 
+//
+// CImgEdgeDetectWrapperPluginFactory
+//
+mDeclarePluginFactoryVersioned(CImgEdgeDetectWrapperPluginFactory, {ofxsThreadSuiteCheck();}, {});
+
+template<unsigned int majorVersion>
+void
+CImgEdgeDetectWrapperPluginFactory<majorVersion>::describe(ImageEffectDescriptor& desc)
+{
+    return CImgBlurPlugin::describe(desc, this->getMajorVersion(), this->getMinorVersion(), eBlurPluginEdgeDetectWrapper);
+}
+
+template<unsigned int majorVersion>
+void
+CImgEdgeDetectWrapperPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor& desc,
+                                                                    ContextEnum context)
+{
+    return CImgBlurPlugin::describeInContext(desc, context, this->getMajorVersion(), this->getMinorVersion(), eBlurPluginEdgeDetectWrapper);
+}
+
+template<unsigned int majorVersion>
+ImageEffect*
+CImgEdgeDetectWrapperPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
+                                                                 ContextEnum /*context*/)
+{
+    return new CImgBlurPlugin(handle, eBlurPluginEdgeDetectWrapper, majorVersion);
+}
+
 
 // Declare old versions for backward compatibility.
 // They have default for processAlpha set to false
@@ -4948,5 +5283,7 @@ mRegisterPluginFactoryInstance(p6)
 mRegisterPluginFactoryInstance(p7)
 mRegisterPluginFactoryInstance(p8)
 mRegisterPluginFactoryInstance(p9)
+static CImgEdgeDetectWrapperPluginFactory<kPluginVersionMajorEdgeDetectWrapper> p10(kPluginIdentifierEdgeDetectWrapper, 0);
+mRegisterPluginFactoryInstance(p10)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

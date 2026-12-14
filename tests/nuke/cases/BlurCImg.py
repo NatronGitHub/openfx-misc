@@ -153,6 +153,19 @@ CASES += [
          (CIMG + "CImgBlur", {"size": [30, 30], "expandRoD": 0,
                               "filter": "Quadratic", "boundary": "Nearest"}),
          input="ramp", channels="rgba", tolerance=1e-5),
+    # an odd factor (3) on the checker, where the reduction, the reduced
+    # kernel and the enlargement all matter (a linear ramp hides them):
+    # EdgeDetectWrapper's pre-blur at these sizes
+    case("Blur size 40, default Quality, gaussian, checker",
+         ("Blur", {"size": 40}),
+         (CIMG + "CImgBlur", {"size": [40, 40], "expandRoD": 0,
+                              "boundary": "Nearest"}),
+         input="checker", channels="rgba", tolerance=1e-5),
+    case("Blur size 10, Quality 4, gaussian, checker",
+         ("Blur", {"size": 10, "quality": 4}),
+         (CIMG + "CImgBlur", {"size": [10, 10], "quality": 4,
+                              "expandRoD": 0, "boundary": "Nearest"}),
+         input="checker", channels="rgba", tolerance=1e-5),
     # the default (Black) boundary on the impulse (its edges are black: both
     # boundaries give the reference)
     case("Blur size 12, Quality 4, box, impulse, Black boundary",
