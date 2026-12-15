@@ -157,6 +157,22 @@ CASES += [
     # Minimum clips the low values (a fifth of the grain at level 0.1)
     _grain("minimum 0.09, 0.08, 0.07", _same({"minimum": [.09, .08, .07]}),
            levels=(.1, .5)),
+    # beyond the sliders, the sides that the cases above don't reach
+    # (test_param_ranges.py's NO_PROBE_CASE): Size above 100 (along x,
+    # where the lag shows it: at 100, the case fails), Irregularity below 0
+    # (at 0 or at its default, the case fails), Black below 0 and above 1
+    # (at 0 and 1, or at the default 0, it fails), Minimum below 0 (at
+    # level 0 and Black 0.1, where it clips the grain at -0.05; at 0, it
+    # fails)
+    _grain("red size (300, 3), lag 100",
+           _same({"red_size": [300., 3.]}), lags=((100, 0),)),
+    _grain("irregularity -0.5", _same({"red_i": -.5, "green_i": -.5,
+                                       "blue_i": -.5})),
+    _grain("black -0.05, 1.5, 0.1", _same({"black": [-.05, 1.5, .1]}),
+           levels=(0., .5)),
+    _grain("minimum -0.05, black 0.1", _same({"black": .1,
+                                              "minimum": -.05}),
+           levels=(0., .5)),
     # the alpha mix: alpha 0.5, inverted, 0, and 2 (clamped to 1); off
     _grain("alpha 0.5", _same({}), alpha=.5),
     _grain("alpha 0.5, maskinvert", _same({"maskinvert": True}), alpha=.5),

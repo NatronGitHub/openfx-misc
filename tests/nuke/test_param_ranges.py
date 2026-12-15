@@ -956,15 +956,16 @@ def _probe_tolerance_case(plugin, case, params, name, value):
 def _probe_cases():
     """The probe case of each compared plug-in: PROBE_CASE_NAMES, else its
     first case that compares pixels (not its region of definition, nor the
-    statistics or the slide of a noise) and has no known difference (a
-    plug-in whose cases all have one has none)."""
+    statistics of a noise or a grain, nor the slide of a noise) and has no
+    known difference (a plug-in whose cases all have one has none)."""
     by_name = {case["name"]: case for case in cases.CASES}
     result = {plugin: by_name[name]
               for plugin, name in PROBE_CASE_NAMES.items()}
     for case in cases.CASES:
         plugin = case["ofx"][0]
         if (plugin in order.COMPARED and plugin not in result
-                and case.get("compare") not in ("rod", "stats", "slide")
+                and case.get("compare") not in ("rod", "stats", "slide",
+                                                "grain")
                 and not case.get("known")):
             result[plugin] = case
     for plugin, (tolerance, _) in PROBE_TOLERANCES.items():
@@ -1656,9 +1657,27 @@ def _render_param(plugin):
     return pytest.param(plugin, id=harness.plugin_name(plugin), marks=marks)
 
 
-# The compared plug-ins whose cases all have a known difference (no probe
-# case): plug-in -> the reason, reported as a skip.
+# The compared plug-ins without a probe case, because all their cases have
+# a known difference or compare statistics: plug-in -> the reason, reported
+# as a skip.
 NO_PROBE_CASE = {
+    cases.ofx_id("GrainPlugin"):
+        "every Grain case compares the statistics of the grain, which "
+        "cannot match pixel for pixel (the noise's hash differs: "
+        "cases/Grain.py). Beyond both ends of each slider, a statistics "
+        "case passes with the value on both sides: Size -3 (\"sizes "
+        "(10, 4), 1.5, -3\") and 300 (\"red size (300, 3), lag 100\"), "
+        "Irregularity -0.5 (\"irregularity -0.5\") and 1.5, 2 "
+        "(\"irregularities 0.3, 1, 1.5\", \"irregularity 2\"), Intensity "
+        "-0.4 (\"intensity -0.4\") and 2 (\"intensities 0.2, 1, 2\"), "
+        "Black -0.05 and 1.5 (\"black -0.05, 1.5, 0.1\"), Minimum -0.05 "
+        "(\"minimum -0.05, black 0.1\") and 0.09 (\"minimum 0.09, 0.08, "
+        "0.07\"). Controls with our side clamped to the slider or reset to "
+        "the default fail (measured) for Size -3 reset, Size 300 clamped, "
+        "and Irregularity -0.5, Black -0.05 and 1.5 and Minimum -0.05 "
+        "clamped and reset; for the other sides, a clamp or a reset would "
+        "change the compared statistics (no grain, or another amplitude or "
+        "plane). Seed has no slider: the hard ranges are unbounded",
     "net.sf.cimg.CImgZDefocus": "every ZDefocus case is a known difference "
                                 "(#266); Size and Aspect Ratio outside the "
                                 "slider: cases/ZDefocusCImg.py",
