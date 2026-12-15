@@ -788,6 +788,117 @@ def compare_stats(case, nuke_renders, ofx_renders):
     return worst, "; ".join(where)
 
 
+# Slide comparison ("compare": "slide"), for a node whose pattern can't match
+# pixel for pixel (a noise) but moves in a way that a knob change predicts:
+# each side renders the case's region (step 1) at each of the two values of
+# case["slide"]["knob"] (the OFX param "param", by default the same name),
+# and the lag of the second render from the first, the whole-pixel shift at
+# the peak of their normalized cross-correlation within "max_lag" pixels,
+# must be the same on both sides, to the case's tolerance (in pixels). The
+# peak must be clear on each side (a correlation of at least
+# SLIDE_MIN_PEAK), so that the case tests the slide and not the noise.
+SLIDE_MIN_PEAK = 0.9
+
+
+def slide_lag(first, second, max_lag):
+    """The lag of second from first.
+
+    The lag (dx, dy) maximizes the normalized correlation of second(x, y)
+    with first(x - dx, y - dy) over their overlap: the pattern moved by
+    (dx, dy). Each grid is normalized by its own mean and deviation, so
+    the correlation at the peak may be a little over 1.
+
+    Args:
+        first: a grid of values (a list of rows, y up).
+        second: a grid of the same size.
+        max_lag: the largest |dx| and |dy| searched, in pixels.
+
+    Returns:
+        (dx, dy, correlation) at the peak.
+    """
+    def normalized(rows):
+        values = [v for row in rows for v in row]
+        mean = sum(values) / len(values)
+        std = math.sqrt(max(sum((v - mean) ** 2 for v in values)
+                            / len(values), 1e-300))
+        return [[(v - mean) / std for v in row] for row in rows]
+
+    a, b = normalized(first), normalized(second)
+    height, width = len(a), len(a[0])
+    best = (0, 0, -math.inf)
+    for dy in range(-max_lag, max_lag + 1):
+        rows = range(max(dy, 0), height + min(dy, 0))
+        for dx in range(-max_lag, max_lag + 1):
+            x1, x2 = max(dx, 0), width + min(dx, 0)
+            total = sum(sum(map(float.__mul__, b[y][x1:x2],
+                                a[y - dy][x1 - dx:x2 - dx])) for y in rows)
+            r = total / (len(rows) * (x2 - x1))
+            if r > best[2]:
+                best = (dx, dy, r)
+    return best
+
+
+def run_slide_case(nuke, prefix, case, work):
+    """Renders a "slide" case on both sides and compares the lags.
+
+    Args:
+        nuke: the reference host's runner (run_nuke_probes).
+        prefix: the OFX install prefix of the plug-ins.
+        case: the case, whose "slide" entry gives the knob (and param)
+            and its two values, and the max_lag of the search.
+        work: the work directory.
+
+    Returns:
+        (worst, where), as compare(): worst is the largest difference of
+        the lags along x and y, in pixels.
+
+    Raises:
+        CaseError: the case does not have two values, a render failed, or
+            a side's peak is not clear or is at the edge of the search.
+    """
+    spec = case["slide"]
+    if len(spec["values"]) != 2:
+        raise CaseError("a slide case has two values, not %d"
+                        % len(spec["values"]))
+    knob, param = spec["knob"], spec.get("param", spec["knob"])
+    x1, _, x2, _, step = case_region(case)
+    if step != 1:
+        raise CaseError("a slide case compares every pixel (step 1)")
+    width = x2 - x1
+    key = (float(case_frames(case)[0]), case_views(case)[0])
+
+    def grid(values):
+        return [[p[0] for p in values[j * width:(j + 1) * width]]
+                for j in range(len(values) // width)]
+
+    probes = [(str(k), knob, v) for k, v in enumerate(spec["values"])]
+    nuke_results = run_nuke_probes(nuke, case, probes, work)
+    renders = {"Nuke": [], "openfx-misc": []}
+    for k, value in enumerate(spec["values"]):
+        result = nuke_results[str(k)]
+        if isinstance(result, str):
+            raise CaseError("Nuke, %s %r: %s" % (knob, value, result))
+        renders["Nuke"].append(grid(result[key]))
+        result = run_ofx_probe(prefix, probe_case(case, param, [value],
+                                                  False), work)
+        if isinstance(result, str):
+            raise CaseError("openfx-misc, %s %r: %s" % (param, value, result))
+        renders["openfx-misc"].append(grid(result[key]))
+    lags, where = {}, []
+    for side, (first, second) in renders.items():
+        lags[side] = slide_lag(first, second, spec["max_lag"])
+        where.append("%s: lag (%d, %d), correlation %.3f"
+                     % ((side,) + lags[side]))
+        if lags[side][2] < SLIDE_MIN_PEAK:
+            raise CaseError("no clear peak: %s" % where[-1])
+        # a peak at the edge of the search may be past it
+        if max(abs(lags[side][0]), abs(lags[side][1])) >= spec["max_lag"]:
+            raise CaseError("the peak is at max_lag: %s" % where[-1])
+    worst = max(abs(o - n) for o, n in zip(lags["openfx-misc"][:2],
+                                           lags["Nuke"][:2]))
+    return worst, "; ".join(where)
+
+
 def find_nuke():
     """The Nuke executable: $NUKE, or the newest one in /Applications."""
     if os.environ.get("NUKE"):
@@ -1569,6 +1680,8 @@ def run_case(nuke, prefix, case, work):
                   "w") as f:
             f.write("%.3g of the allowed difference; %s\n" % (worst, where))
         return worst, where
+    if case.get("compare") == "slide":
+        return run_slide_case(nuke, prefix, case, work)
     try:
         ofx_results = ofx_by_frame(case, run_ofx(prefix, case, work))
     except RenderFailed:

@@ -956,15 +956,15 @@ def _probe_tolerance_case(plugin, case, params, name, value):
 def _probe_cases():
     """The probe case of each compared plug-in: PROBE_CASE_NAMES, else its
     first case that compares pixels (not its region of definition, nor the
-    statistics of a noise) and has no known difference (a plug-in whose
-    cases all have one has none)."""
+    statistics or the slide of a noise) and has no known difference (a
+    plug-in whose cases all have one has none)."""
     by_name = {case["name"]: case for case in cases.CASES}
     result = {plugin: by_name[name]
               for plugin, name in PROBE_CASE_NAMES.items()}
     for case in cases.CASES:
         plugin = case["ofx"][0]
         if (plugin in order.COMPARED and plugin not in result
-                and case.get("compare") not in ("rod", "stats")
+                and case.get("compare") not in ("rod", "stats", "slide")
                 and not case.get("known")):
             result[plugin] = case
     for plugin, (tolerance, _) in PROBE_TOLERANCES.items():
