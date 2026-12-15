@@ -57,6 +57,7 @@ so a new difference fails, and a fixed one passes (a strict XPASS).
 import json
 import math
 import os
+import re
 import sys
 
 import pytest
@@ -661,9 +662,26 @@ def test_tables():
     """KNOWN, KNOWN_RENDERS, HARD_RANGE_EXCEPTIONS and the rule's tables
     name compared plug-ins (KNOWN_RENDERS: with a probe case, and bounds
     whose keys name its probes, or "*", with a bound for every probe), and
-    the rule's tables hold valid classes and sides."""
+    the rule's tables hold valid classes and sides; every compared plug-in
+    has either a probe case or a NO_PROBE_CASE reason, except those in
+    PROBE_CASE_SKIPPED, whose reason cites their issue."""
     missing = sorted(set(KNOWN_RENDERS) - set(PROBE_CASES))
     assert not missing, "no probe case: %s" % missing
+    # neither: the plug-in would drop out of test_renders_outside_slider;
+    # both: its probe case would never run (NO_PROBE_CASE skips first)
+    neither = sorted(set(order.COMPARED) - set(PROBE_CASES)
+                     - set(NO_PROBE_CASE))
+    assert not neither, ("no probe case and no NO_PROBE_CASE reason: %s"
+                         % neither)
+    both = sorted((set(PROBE_CASES) & set(NO_PROBE_CASE))
+                  - set(PROBE_CASE_SKIPPED))
+    assert not both, "a probe case and a NO_PROBE_CASE reason: %s" % both
+    stale = sorted(set(PROBE_CASE_SKIPPED)
+                   - (set(PROBE_CASES) & set(NO_PROBE_CASE)))
+    assert not stale, "stale PROBE_CASE_SKIPPED entries: %s" % stale
+    for plugin, issue in PROBE_CASE_SKIPPED.items():
+        assert re.search(re.escape(issue) + r"\b", NO_PROBE_CASE[plugin]), (
+            "%s: the NO_PROBE_CASE reason does not cite %s" % (plugin, issue))
     for plugin, entry in KNOWN_RENDERS.items():
         assert len(entry) == 3, "%s: not (reason, probes, bounds)" % plugin
         stray = sorted(set(entry[2]) - set(entry[1].split()) - {"*"})
@@ -675,7 +693,8 @@ def test_tables():
     missing = sorted(set(BOUND_NAN_OURS_INF) - set(KNOWN_RENDERS))
     assert not missing, "BOUND_NAN_OURS_INF without bounds: %s" % missing
     for table in (KNOWN, HARD_RANGE_EXCEPTIONS, REFERENCE_SIDES,
-                  USED_ELSEWHERE, OPEN_BOUNDS, PROBE_VARIANTS):
+                  USED_ELSEWHERE, OPEN_BOUNDS, PROBE_VARIANTS,
+                  NO_PROBE_CASE, PROBE_CASE_SKIPPED):
         missing = sorted(set(table) - set(order.COMPARED))
         assert not missing, "not a compared plug-in: %s" % missing
     for plugin, params in REFERENCE_SIDES.items():
@@ -1658,29 +1677,40 @@ def _render_param(plugin):
 
 
 # The compared plug-ins without a probe case, because all their cases have
-# a known difference or compare statistics: plug-in -> the reason, reported
-# as a skip.
+# a known difference or compare statistics, or whose probe case is not
+# run yet (PROBE_CASE_SKIPPED): plug-in -> the reason, reported as a skip.
 NO_PROBE_CASE = {
+    # Beyond both ends of each slider, a statistics case of cases/Grain.py
+    # passes with the value on both sides: Size -3 ("sizes (10, 4), 1.5,
+    # -3") and 300 ("red size (300, 3), lag 100"), Irregularity -0.5
+    # ("irregularity -0.5") and 1.5, 2 ("irregularities 0.3, 1, 1.5",
+    # "irregularity 2"), Intensity -0.4 ("intensity -0.4") and 2
+    # ("intensities 0.2, 1, 2"), Black -0.05 and 1.5 ("black -0.05, 1.5,
+    # 0.1"), Minimum -0.05 ("minimum -0.05, black 0.1") and 0.09 ("minimum
+    # 0.09, 0.08, 0.07"). Controls with our side clamped to the slider or
+    # reset to the default fail (measured) for Size -3 reset, Size 300
+    # clamped, and Irregularity -0.5, Black -0.05 and 1.5 and Minimum -0.05
+    # clamped and reset; for the other sides, a clamp or a reset would
+    # change the compared statistics (no grain, or another amplitude or
+    # plane). Seed has no slider.
     cases.ofx_id("GrainPlugin"):
-        "every Grain case compares the statistics of the grain, which "
-        "cannot match pixel for pixel (the noise's hash differs: "
-        "cases/Grain.py). Beyond both ends of each slider, a statistics "
-        "case passes with the value on both sides: Size -3 (\"sizes "
-        "(10, 4), 1.5, -3\") and 300 (\"red size (300, 3), lag 100\"), "
-        "Irregularity -0.5 (\"irregularity -0.5\") and 1.5, 2 "
-        "(\"irregularities 0.3, 1, 1.5\", \"irregularity 2\"), Intensity "
-        "-0.4 (\"intensity -0.4\") and 2 (\"intensities 0.2, 1, 2\"), "
-        "Black -0.05 and 1.5 (\"black -0.05, 1.5, 0.1\"), Minimum -0.05 "
-        "(\"minimum -0.05, black 0.1\") and 0.09 (\"minimum 0.09, 0.08, "
-        "0.07\"). Controls with our side clamped to the slider or reset to "
-        "the default fail (measured) for Size -3 reset, Size 300 clamped, "
-        "and Irregularity -0.5, Black -0.05 and 1.5 and Minimum -0.05 "
-        "clamped and reset; for the other sides, a clamp or a reset would "
-        "change the compared statistics (no grain, or another amplitude or "
-        "plane). Seed has no slider: the hard ranges are unbounded",
-    "net.sf.cimg.CImgZDefocus": "every ZDefocus case is a known difference "
-                                "(#266); Size and Aspect Ratio outside the "
-                                "slider: cases/ZDefocusCImg.py",
+        "Grain's cases compare grain statistics, not pixels (the noise's "
+        "hash differs), and its statistics cases beyond both ends of each "
+        "slider pass, so its hard ranges stay unbounded (cases/Grain.py)",
+    "net.sf.cimg.CImgZDefocus": "the reference's classes outside the "
+                                "slider are not recorded yet "
+                                "(#712, PROBE_CASE_SKIPPED); "
+                                "Size and Aspect Ratio outside the slider: "
+                                "cases/ZDefocusCImg.py",
+}
+
+
+# The plug-ins that have a probe case but are skipped through NO_PROBE_CASE
+# all the same, until their probes are recorded: plug-in -> the issue.
+PROBE_CASE_SKIPPED = {
+    # its probe case runs, but the reference's classes outside the slider
+    # (insensitive, clamped) are not recorded in REFERENCE_SIDES yet
+    "net.sf.cimg.CImgZDefocus": "#712",
 }
 
 
