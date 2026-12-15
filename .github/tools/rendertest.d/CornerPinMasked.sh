@@ -3,7 +3,7 @@
 # list there).
 tests+=(
     # Downscale Filtering is Exact (1) by default in the current versions of Transform, TransformMasked,
-    # CornerPin, CornerPinMasked, Card3D and Reformat, and Supersampling (0) in DirBlur and in the obsolete
+    # CornerPin, CornerPinMasked, Card3D and Reformat, and Supersampling (0) in DirBlur 1 and in the obsolete
     # Transform, TransformMasked, CornerPin, CornerPinMasked and Card3D 1 and Reformat 2 and 1, which render
     # as Natron 2.5.0 did (#270, #493); Transform 1 at Scale 0.4 aliases as "Transform no prefilter scale 0.4
     # checker"

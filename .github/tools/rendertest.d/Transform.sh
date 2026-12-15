@@ -76,7 +76,7 @@ tests+=(
 
     # tiled renders are the same as the full render with the prefilter (the RoI covers the widened
     # kernel): anisotropic scale and rotation with the PAR of the PAL input, a perspective CornerPin,
-    # DirBlur (always the blurred path), motion blur, Lanczos6 near the image edge, render scale 0.5
+    # DirBlur 1 (always the blurred path), motion blur, Lanczos6 near the image edge, render scale 0.5
     # (the RoI divides by it), Reformat and Card3D (projective: the RoI takes the 16x cap)
     "Transform prefilter scale 0.5 tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.4 rotate=30 filter=Lanczos4 downscaleFiltering=Exact --scale 0.5 --frames 0 --window 140,110,210,165"
     "Transform prefilter rotate scale tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.25,0.6 rotate=45 filter=Cubic downscaleFiltering=Exact --frames 0 --window 280,220,420,330"

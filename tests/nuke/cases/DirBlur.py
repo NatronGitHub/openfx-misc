@@ -1,7 +1,7 @@
-"""The compatibility cases of DirBlur2 (net.sf.openfx.DirBlur2)."""
+"""The compatibility cases of DirBlur (net.sf.openfx.DirBlur)."""
 
 from cases.common import (DB_C, DB_DEFPOS, DB_LIN, DB_RAD, DOCUMENTED,
-    PARAM_DIRBLUR2_NAMES, db, db_rod, quality_twin, twin, value_twin)
+    PARAM_DIRBLUR_NAMES, db, db_rod, quality_twin, twin, value_twin)
 
 CASES = []
 
@@ -99,7 +99,7 @@ CASES += [
     db("zoom, alpha not blurred, Quality 3, RGB",
         dict(DB_C, BlurLength=6, Quality=3), input="hash_alpha_ramp",
         channels="rgb"),
-    # (the pixels in the reference's region of definition: DirBlur2's is
+    # (the pixels in the reference's region of definition: DirBlur's is
     # larger, the maintainer's decision of 2026-12-11, and outside of it the
     # blur of the boxes beyond the Source shows, where the reference's is cut)
     db("zoom, Source smaller than the format, Quality 3",
@@ -625,11 +625,11 @@ CASES += [
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
 KNOWN = {
     DOCUMENTED: [
-        # DirBlur2 does not copy these behaviours of the reference:
+        # DirBlur does not copy these behaviours of the reference:
         # - Linear with a Length gives each channel that is not blurred (alpha,
         #   by default) the Source value at the left edge of the format, pixel
         #   (x1 of the format, y), on the same row, clamped to the format;
-        #   DirBlur2 keeps the Source there, as Zoom and Radial do (DirBlur2
+        #   DirBlur keeps the Source there, as Zoom and Radial do (DirBlur
         #   had the rule from the commit "DirBlur2: the reference's defaults,
         #   edges, region of definition and pixels" until "DirBlur2: no copy of
         #   three reference defects"). Measured on hash and hash_alpha_ramp (32
@@ -639,7 +639,7 @@ KNOWN = {
         #   (all but column 0), by up to 0.0303; with BlurLayer rgba.red,
         #   alpha, none or rgba.blue, the 992 pixels in each channel not
         #   blurred, by up to 0.966; with Holdout alpha (few samples, the
-        #   quality check), DirBlur2 is at max 1, mean 0.190 from the reference
+        #   quality check), DirBlur is at max 1, mean 0.190 from the reference
         #   at Samples 100, the reference at 0.135, 0.0308, and at the same
         #   Samples 650 pixels differ, in alpha, by up to 1. Each case has its
         #   twin (that of Holdout alpha compares equal); the blurred channels
@@ -665,27 +665,27 @@ KNOWN = {
         #   example, with Zoom, Length 6, centre (10, 20) and Quality 3 on
         #   hash_alpha_ramp (alpha not blurred), the alpha differs most on the
         #   first and last rows: on y = 0 the reference gives 0.0215 to 0.0508
-        #   and DirBlur2 0 to 0.0303 (the Source); on y = 29 to 31 the
+        #   and DirBlur 0 to 0.0303 (the Source); on y = 29 to 31 the
         #   reference is lower, by up to 0.0108 (at (31, 31): 0.9892 against
         #   1). On y = 1 to 28, x = 0 and x = 29 to 31 differ by at most 7e-4,
         #   and the other pixels match. The blurred channels match (the RGB
         #   twin of this case passes). This is a defect: the channels that are
         #   not blurred are meant to pass through unchanged, as they do in the
         #   reference at Quality 1; the wrapper changes them only as a side
-        #   effect of resizing the whole image (DirBlur2 never had it).
+        #   effect of resizing the whole image (DirBlur never had it).
         #   Measured: 240 of the 1024 pixels differ, in alpha, by up to 0.0215;
         #   the case has its twin (the RGB case is strict).
         ("DirBlurWrapper zoom, alpha not blurred, Quality 3",
          twin(243, 0.022)),
         # - Linear, Use Target with Target on Center (no direction): every
         #   channel of every pixel is that left-edge pixel, (x1 of the format,
-        #   y), its only sample; DirBlur2 does not blur (no direction: the
-        #   Source; DirBlur2 had the rule from the commit "DirBlur2: negative
+        #   y), its only sample; DirBlur does not blur (no direction: the
+        #   Source; DirBlur had the rule from the commit "DirBlur2: negative
         #   Length, fractional Samples, no hard limits; fixes" until "DirBlur2:
         #   no copy of three reference defects"). Measured: with Length 6 or
         #   -5, 992 of the 1024 pixels differ (column 0 is its own left edge),
         #   by up to 0.966; at Quality 2 with Pixel Aspect 2 and 4 samples,
-        #   DirBlur2Bare 992 pixels, by up to 0.966, and DirBlur2 all 1024
+        #   DirBlurBare 992 pixels, by up to 0.966, and DirBlur all 1024
         #   pixels, by up to 0.486 (the shrink and enlargement change every
         #   pixel, more than a tenth of the range of the values): that case
         #   has no twin; the others have theirs, which, with 992 of the 1024
@@ -699,13 +699,13 @@ KNOWN = {
          "Quality 2, PixelAspect 2", None),
         # - Pixel Aspect 0: a sample that moves horizontally has no finite x
         #   (its step in x is divided by 0) and reads column 0 (x = 0) of the
-        #   Source; DirBlur2 takes 1e-6, the limit of a small Pixel Aspect
-        #   (DirBlur2 had the rule from the commit "DirBlur2: negative Length,
+        #   Source; DirBlur takes 1e-6, the limit of a small Pixel Aspect
+        #   (DirBlur had the rule from the commit "DirBlur2: negative Length,
         #   fractional Samples, no hard limits; fixes" until "DirBlur2: no copy
         #   of three reference defects"). Measured: Zoom, Length 6: 958 of the
         #   1024 pixels differ, by up to 0.871 in R; with Holdout alpha, 936,
         #   by up to 0.966; few samples (the quality check, against the
-        #   reference at Samples 100): Zoom, Length -5, DirBlur2 at max 0.588,
+        #   reference at Samples 100): Zoom, Length -5, DirBlur at max 0.588,
         #   mean 0.135 (the reference at 0.0966, 0.0247); Radial, 0.965, 0.344
         #   (0.0240, 0.00248), with the centre on a pixel 0.965, 0.342 (0.0271,
         #   0.00330); Linear, 0.282, 0.0642 (0.183, 0.0568). At the same
@@ -729,14 +729,14 @@ KNOWN = {
         #   samples beyond each pixel, but drops those on a row farther from
         #   the centre than the pixel's row and, with a negative Length, those
         #   past the row Length - 1 beyond the centre, so the added samples
-        #   show only on near-horizontal rays. DirBlur2 keeps every added
+        #   show only on near-horizontal rays. DirBlur keeps every added
         #   sample; like the reference, it divides by the number of samples
         #   with a Pixel Offset of 0, so the result can be brighter than the
         #   Source. The row rule depends on the orientation: rotating the input
         #   by 90 degrees changes the result, not just its position. For
         #   example, on a white solid with Zoom, Length 5 and Pixel Offset -2,
         #   a pixel 200 rows above the centre is 1 in the reference and 1.4 in
-        #   DirBlur2 (DirBlur2 had the row rule from the commit "DirBlur2:
+        #   DirBlur (DirBlur had the row rule from the commit "DirBlur2:
         #   negative Length, fractional Samples, no hard limits; fixes" until
         #   "DirBlur2: no copy of the row rules of Pixel Offset and Holdout").
         #   Measured on hash (32 x 32, centre (16, 16)): Pixel Offset -1, 637
@@ -754,19 +754,19 @@ KNOWN = {
         #   horizontal ray): the reference gives the pixel just left of the
         #   centre the Source value of the pixel nearest the centre (its own
         #   up to half-way, that of the pixel to its right past it), whatever
-        #   the Length, its sign and the Pixel Offset. DirBlur2 treats it as
+        #   the Length, its sign and the Pixel Offset. DirBlur treats it as
         #   any pixel that close: with a positive Length it is its only
         #   sample, black with a Pixel Offset of 1 or more, and with a
         #   negative Length it is blurred. On the hash input, the Source is
         #   (0.323, 0.621, 0.304) at (10, 20) and (0, 0.621, 0.391) at
         #   (11, 20). With Length -6 and centre (10.5, 20), (10, 20) is
         #   (0.323, 0.621, 0.304) in the reference and (0.263, 0.632, 0.609)
-        #   in DirBlur2, while (11, 20), as close to the centre, is
+        #   in DirBlur, while (11, 20), as close to the centre, is
         #   (0.328, 0.632, 0.464) in both. With Length 6 and Pixel Offset 1,
         #   (10, 20) is (0.323, 0.621, 0.304) in the reference and black in
-        #   DirBlur2, and (11, 20) is black in both. With Length 6 and centre
+        #   DirBlur, and (11, 20) is black in both. With Length 6 and centre
         #   (10.6, 20), (10, 20) is (0, 0.621, 0.391) in the reference and
-        #   its Source in DirBlur2: the default Length and Pixel Offset show
+        #   its Source in DirBlur: the default Length and Pixel Offset show
         #   it too. The same at centres (10.4, 20), (10.9, 20) and (16.5, 15),
         #   with Length -2, Pixel Offset -2, 0 and 1, with a Holdout, and in
         #   DirBlurWrapper at Quality 1. It is not a tie-break: it holds off
@@ -774,14 +774,14 @@ KNOWN = {
         #   (10, 20.4), (10, 20.5) and (10, 20.6), Length 6 and -6, Pixel
         #   Offset 0 and 1) and off the row (centres (10.5, 20.2) and
         #   (10.5, 20.5)), the reference treats both pixels near the centre
-        #   as DirBlur2 does. It is a defect: on the row of the centre only,
+        #   as DirBlur does. It is a defect: on the row of the centre only,
         #   and on one side of the centre only, a pixel takes the value of
-        #   another pixel (issue #602; DirBlur2 never had the rule). Measured
+        #   another pixel (issue #602; DirBlur never had the rule). Measured
         #   on the region (8, 20)-(14, 21), 6 pixels: one pixel differs,
         #   (10, 20), in 3 channels with Length -6 (by up to 0.304 in B: the
-        #   reference 0.304, DirBlur2 0.609) and with Pixel Offset 1 (0.621
+        #   reference 0.304, DirBlur 0.609) and with Pixel Offset 1 (0.621
         #   in G against 0), in 2 with centre (10.6, 20) (0.323 in R: the
-        #   reference 0, DirBlur2 0.323). Each case has its twin, which
+        #   reference 0, DirBlur 0.323). Each case has its twin, which
         #   allows that pixel.
         ("DirBlurWrapper zoom, length -6, centre between pixels on its row",
          twin(3, 0.31)),
@@ -796,28 +796,28 @@ KNOWN = {
         #   pixel or more past the centre, so on a horizontal ray it never
         #   stops before the edge of the image; with a negative Length, it
         #   stops Length rows above (rounded down) or below (rounded up) the
-        #   pixel. DirBlur2 stops at the same distances measured along the ray.
+        #   pixel. DirBlur stops at the same distances measured along the ray.
         #   The row stop depends on the ray's orientation, and is asymmetric
         #   between up and down. For example, with Holdout R on rendertest.sh's
-        #   dirblur2hw input, a pixel on a horizontal ray smears on past the
-        #   held pixels to the green in the reference (0.5 in G), and DirBlur2
+        #   dirblurhw input, a pixel on a horizontal ray smears on past the
+        #   held pixels to the green in the reference (0.5 in G), and DirBlur
         #   stops one pixel past the centre (0). The cases with a negative
         #   Pixel Offset also show the row rule above. At a Quality above 1,
         #   the same row stop shows in the shrunk image: with DirBlurWrapper,
         #   Zoom, Length 6, centre (10, 20), Holdout alpha and Quality 3 on the
         #   hash_holdout input. The case has one sample per pixel, so it is
         #   judged against the reference at Samples 100, in RGB (the alpha, not
-        #   blurred, is the Quality difference above): DirBlur2 is at a
+        #   blurred, is the Quality difference above): DirBlur is at a
         #   distance of 0.492 (max; the reference's 0.762) and 0.0701
         #   (mean) from it, the reference at Samples 1 at 0.762 and 0.0554. At
         #   Quality 3 the alpha of the shrunk image is a box mean, and a box is
         #   free only if none of its columns is a multiple of 5 and none of its
         #   rows is 4 modulo 5: about 84 % of the shrunk pixels are held. The
-        #   walk then often finds nothing before DirBlur2's stop, one pixel
+        #   walk then often finds nothing before DirBlur's stop, one pixel
         #   past the centre, where the reference's row stop lets it go on. For
-        #   example, at (19, 19), G: the reference 0.264, DirBlur2 0, the
-        #   reference at Samples 100 0.383; in G, 28 pixels are 0 in DirBlur2
-        #   and above 0.1 in the reference. (DirBlur2 had the row stop from the
+        #   example, at (19, 19), G: the reference 0.264, DirBlur 0, the
+        #   reference at Samples 100 0.383; in G, 28 pixels are 0 in DirBlur
+        #   and above 0.1 in the reference. (DirBlur had the row stop from the
         #   commit "DirBlur2: Holdout stop row, Radial far from the centre,
         #   single-precision sums", and for a negative Length from "DirBlur2:
         #   negative Length, fractional Samples, no hard limits; fixes", until
@@ -827,7 +827,7 @@ KNOWN = {
         #   against 0.391); Length -2, Pixel Offset -3, 261, by up to 1.85;
         #   Pixel Offset -3, 794, by up to 2.62; Holdout red, Length 6.1, Pixel
         #   Offset -1, Samples 3, 106, by up to 0.188. The cases with few
-        #   samples, against the reference at Samples 100 (DirBlur2's distance,
+        #   samples, against the reference at Samples 100 (DirBlur's distance,
         #   max and mean, then the reference's at the same Samples): Holdout
         #   alpha 0.481, 0.0347 (0.481, 0.0325); Holdout red, Samples 3, 0.360,
         #   0.00870 (0.360, 0.00600); Length 20, 0.533, 0.0420 (0.826, 0.0337);
@@ -869,14 +869,14 @@ KNOWN = {
         #   Quality q moves its result half a pixel to the right, on x only:
         #   after its shrink and enlargement, a ramp r = x comes back as x -
         #   0.5 at q = 2 and 4, but as x at q = 3, and a ramp r = y comes back
-        #   as y at every q. DirBlur2 stays centred on both axes (the output
+        #   as y at every q. DirBlur stays centred on both axes (the output
         #   pixel x reads the shrunk image at (x + 0.5) / q - 0.5). A defect:
         #   the y axis and the odd q are centred, and nothing moves the blur by
-        #   half a pixel along x only (DirBlur2 never had it: the commit
+        #   half a pixel along x only (DirBlur never had it: the commit
         #   "DirBlur2: Quality renders the blur on a smaller image" centres the
         #   enlargement on both axes). These cases also show the centre shift
         #   below. Measured, few samples, against the reference at Samples 100
-        #   (DirBlur2, then the reference at the same Samples, max and mean):
+        #   (DirBlur, then the reference at the same Samples, max and mean):
         #   Zoom, Length 13, Quality 2.7, 0.155, 0.0193 (0.177, 0.0170);
         #   Radial, Length 20, Quality 2, 0.183, 0.0103 (0.0249, 0.00337);
         #   Linear, Quality 2, Samples 2, 0.129, 0.0209 (0.152, 0.0147). Each
@@ -898,13 +898,13 @@ KNOWN = {
         #   the start angle is 81.1 degrees: its first sample, which is the
         #   pixel itself everywhere else, reads the pixel 2 columns to the
         #   right (r cos = 1.57, rounded), and the whole column is a seam.
-        #   DirBlur2 turns that pixel from +-90 degrees, at its distance |vy|
-        #   (DirBlur2 had the rule from the commit "DirBlur2: the reference's
+        #   DirBlur turns that pixel from +-90 degrees, at its distance |vy|
+        #   (DirBlur had the rule from the commit "DirBlur2: the reference's
         #   defaults, edges, region of definition and pixels" until "DirBlur2:
         #   Radial turns the pixels on the centre's column from themselves").
         #   It is a defect: a distance in pixels stands for an angle, on one
         #   column only. Few samples: judged against the reference at Samples
-        #   100, which has the rule too (DirBlur2's distance, max and mean,
+        #   100, which has the rule too (DirBlur's distance, max and mean,
         #   then the reference's at the same Samples): with centre (16, 16) and
         #   Length 20, 0.636, 0.0120 (0.0720, 0.00898); with Length 2 and Pixel
         #   Aspect 2, 0.936, 0.0232 (0.224, 0.0155); with centre (16, 12),
@@ -931,12 +931,12 @@ KNOWN = {
         #   Source); with a Length times Samples below 1, the whole image is
         #   the Source whatever Pixel Offset and Holdout are. These are jumps
         #   at the radius 1 / Samples with no meaning of their own, from the
-        #   floor count. DirBlur2 takes max(1, floor(d * Samples)) samples, the
+        #   floor count. DirBlur takes max(1, floor(d * Samples)) samples, the
         #   first one the pixel itself, and treats the pixel as any other: a
         #   negative Pixel Offset adds its samples (divided by the 1 sample
         #   without them), and a Holdout replaces a held pixel by the walk
         #   towards the centre; only the pixel at the centre, which has no
-        #   direction, keeps itself, and Length 0 is no blur (DirBlur2 had the
+        #   direction, keeps itself, and Length 0 is no blur (DirBlur had the
         #   reference's rules from the commits "DirBlur2: negative Length,
         #   fractional Samples, no hard limits; fixes" and "DirBlur2: the
         #   Linear divisor, exact sums of integer images, no fused
@@ -945,9 +945,9 @@ KNOWN = {
         #   black", until "DirBlur2: Zoom treats the pixels near the centre as
         #   any other"). For example, with centre (10.5, 20), Length 6 and
         #   Pixel Offset -2, (10, 20) is (0.323, 0.621, 0.304) in the reference
-        #   (its Source) and 2.24 in G in DirBlur2 (3 samples); with Holdout
+        #   (its Source) and 2.24 in G in DirBlur (3 samples); with Holdout
         #   alpha and centre (10.5, 20.5) on hash_holdout, (10, 21) is 0.710 in
-        #   R in the reference (held, kept) and 0 in DirBlur2 (no free sample
+        #   R in the reference (held, kept) and 0 in DirBlur (no free sample
         #   before the walk stops, one pixel past the centre); with Pixel
         #   Offset -2 too, 0.217 in B against 2.13. Measured: with Pixel Offset
         #   -2, 2 of the 6 compared pixels differ, by up to 1.62 in G; with
@@ -967,30 +967,30 @@ KNOWN = {
         #   C / q, whose pixel covers q (C / q) to q (C / q) + q at full size:
         #   the blur is centred at C + q / 2 in OFX coordinates (pixel x covers
         #   x to x + 1), (q - 1) / 2 pixels up and to the right of the centre C
-        #   + 0.5 it is given; its inner DirBlur alone (DirBlur2Bare's
+        #   + 0.5 it is given; its inner DirBlur alone (DirBlurBare's
         #   reference) centres at C / q + 0.5, (q - 1) / (2 q) pixels up and to
-        #   the right of DirBlur2Bare's (C + 0.5) / q. DirBlur2 centres the
+        #   the right of DirBlurBare's (C + 0.5) / q. DirBlur centres the
         #   shrunk blur at the same place as the full one: the centre c (OFX)
         #   divided by q, at the index c / q - 0.5 of the image q times smaller
-        #   (DirBlur2 had the reference's rule, the index centre divided by q,
+        #   (DirBlur had the reference's rule, the index centre divided by q,
         #   from the commit "DirBlur2: negative Length, fractional Samples, no
-        #   hard limits; fixes" for DirBlur2Bare and "DirBlur2: Quality renders
-        #   the blur on a smaller image" for DirBlur2, whose Quality hint said
+        #   hard limits; fixes" for DirBlurBare and "DirBlur2: Quality renders
+        #   the blur on a smaller image" for DirBlur, whose Quality hint said
         #   "within (Quality - 1) / 2 pixels up and to the right", until
         #   "DirBlur2: Quality keeps the blur centred where it is"). It is a
         #   defect: a lower Quality moves the blur. Few samples: judged against
         #   the reference at Samples 100, at its own centre, with Length 13 and
-        #   centre (10, 20) DirBlur2 is at max 0.265, mean 0.01927 from it at
+        #   centre (10, 20) DirBlur is at max 0.265, mean 0.01927 from it at
         #   Quality 3 (the reference at the same Samples: 0.265, 0.01924); with
         #   Length -6 at Quality 3.5, 0.211, 0.0274 (0.183, 0.0259);
-        #   DirBlur2Bare with Length 13 at Quality 2.7, 0.532, 0.0397 (0.297,
+        #   DirBlurBare with Length 13 at Quality 2.7, 0.532, 0.0397 (0.297,
         #   0.0369), with Radial, Length 20 and centre (16, 16) at Quality 2,
         #   0.141, 0.0140 (0.0688, 0.00891). The cases of the options at
         #   Quality 3 move their reference centre by the 1 pixel instead
         #   (_DB_Q3_OPTIONS). The Radial region at Quality 3.5 follows the
         #   centre: the reference's starts at (-14, -14) in DirBlurWrapper,
-        #   DirBlur2's at (-11, -11), 3 pixels inside (both end at (44, 44));
-        #   DirBlur2Bare's is (-32, -32, 43, 43), the reference's (-33, -33,
+        #   DirBlur's at (-11, -11), 3 pixels inside (both end at (44, 44));
+        #   DirBlurBare's is (-32, -32, 43, 43), the reference's (-33, -33,
         #   44, 44), one pixel inside on every side: all its 4 values differ,
         #   but by 1 pixel on a region 77 pixels wide, a tight bound, so it has
         #   a twin too. Each case has its twin.
@@ -1010,22 +1010,22 @@ KNOWN = {
         #   centre, so a pixel outside of the box of the Source and the centre
         #   reads the Source only within the reach of the samples (L, or the
         #   samples that a negative Pixel Offset adds): the reference's pixels
-        #   beyond that are black. DirBlur2's region is that box grown by the
+        #   beyond that are black. DirBlur's region is that box grown by the
         #   reach, rounded down, plus one pixel, on every side, so it is
         #   smaller where the reference's is twice the length, and it still
-        #   holds every pixel that DirBlur2 fills (DirBlur2 had the reference's
+        #   holds every pixel that DirBlur fills (DirBlur had the reference's
         #   region as a lower bound from the commit "DirBlur2: the Zoom region
         #   of definition holds every pixel it fills" until "DirBlur2: the Zoom
         #   region of definition with a negative Length is the one it fills").
         #   Measured on hash (32 x 32; the reference's region, then
-        #   DirBlur2's): Length -5, centre (16, 16), (-9, -9, 43, 43) and (-6,
+        #   DirBlur's): Length -5, centre (16, 16), (-9, -9, 43, 43) and (-6,
         #   -6, 38, 38); Length -10.7, centre (-50.5, -30.7), (-70, -50, 53,
         #   53) and (-62, -43, 43, 43); Length -5, centre (320.6, 240.4), (-9,
         #   -9, 331, 251) and (-6, -6, 329, 248); Length -10, centre (100, 80),
         #   Quality 2, in DirBlurWrapper (-20, -20, 122, 102) and (-14, -14,
         #   116, 96), in DirBlur (-9, -9, 61, 51) and (-6, -6, 58, 48). Where
         #   the reach is larger than twice the length (Length -0.7 and -0.4, or
-        #   Pixel Offset -60), DirBlur2's region encloses the reference's. Each
+        #   Pixel Offset -60), DirBlur's region encloses the reference's. Each
         #   case has a twin with a tolerance just above its largest side
         #   difference, 3 to 10 pixels on regions 44 to 140 pixels wide.
         ("DirBlurWrapper zoom, length -5, RoD", value_twin(5.1)),
@@ -1038,16 +1038,16 @@ KNOWN = {
         # - Radial with a Pixel Aspect other than 1, the region of definition:
         #   the reference's is the box of the circle around the centre through
         #   the farthest corner of the Source, whatever Pixel Aspect is, but
-        #   its samples, like DirBlur2's, lie on an ellipse (x divided by Pixel
+        #   its samples, like DirBlur's, lie on an ellipse (x divided by Pixel
         #   Aspect at the same distance): at Pixel Aspect 2 its region is wider
         #   than what its samples fill, and lower than it, which cuts its blur
-        #   above and below. DirBlur2's region is the box of the ellipse
-        #   through that corner (DirBlur2 had the circle from the commit
+        #   above and below. DirBlur's region is the box of the ellipse
+        #   through that corner (DirBlur had the circle from the commit
         #   "DirBlur2: the reference's defaults, edges, region of definition
         #   and pixels" until "DirBlur2: the Linear and Radial regions of
         #   definition follow Pixel Aspect"). Measured, Pixel Aspect 2, Pixel
         #   Offset 2, Samples 3, centre (16, 16) on hash: the reference (-7,
-        #   -7, 39, 39), DirBlur2 (-2, -21, 35, 54), 5 and 4 pixels inside
+        #   -7, 39, 39), DirBlur (-2, -21, 35, 54), 5 and 4 pixels inside
         #   along x, 14 and 15 outside along y. The case has its twin, at a
         #   tolerance of 5.1.
         ("DirBlurWrapper radial, PixelAspect 2, pixeloffset 2, samples 3, RoD",
@@ -1055,4 +1055,4 @@ KNOWN = {
 }
 
 # Parameter order (test_param_order.py).
-PARAM_NAMES = PARAM_DIRBLUR2_NAMES
+PARAM_NAMES = PARAM_DIRBLUR_NAMES

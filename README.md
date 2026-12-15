@@ -326,9 +326,8 @@ grouping).
 * DefocusCImg: Lens blur (defocus) of the whole image, with an antialiased disc, Gaussian, bladed (polygonal iris) or custom (bokeh kernel from the Filter input, e.g. made with DiscBlades) aperture.
 * DenoiseSharpen: Denoise and/or sharpen images using wavelet-based algorithms.
 * DilateCImg/ErodeCImg: Dilate/erode input stream by a rectangular structuring element of specified size and Neumann (a.k.a. nearest) boundary conditions.
-* DirBlur (Transform)OFX: Directional blur, the mean of transformed copies of the image.
-* DirBlur2BareOFX (the inner step of DirBlur2OFX, not meant for direct use; the hosts that support the obsolete flag hide it; see DirBlur2OFX): the blur of DirBlur2OFX with Quality dividing Length and Center at full resolution.
-* DirBlur2OFX: Directional, zoom or radial blur: the mean of point samples of the image along a line, towards a centre or around it.
+* DirBlurBareOFX (the inner step of DirBlurOFX, not meant for direct use; the hosts that support the obsolete flag hide it; see DirBlurOFX): the blur of DirBlurOFX with Quality dividing Length and Center at full resolution.
+* DirBlurOFX: Directional, zoom or radial blur: the mean of point samples of the image along a line, towards a centre or around it (version 2; the obsolete version 1, DirBlur (Transform)OFX, is the mean of transformed copies of the image).
 * Distance: Compute the distance from each pixel to the closest zero-valued pixel.
 * EdgeDetectCImg: Perform edge detection by computing the image gradient magnitude.
 * EdgeDetectWrapperCImg: Edge detection between a blur and an erosion: the blur of BlurCImg, the edges of EdgeDetectCImg and their threshold, then the erosion or dilation of ErodeBlurCImg.
@@ -427,7 +426,7 @@ If you use the Roto plugin in any other host than [Natron](http://natron.inria.f
 
 This is because Resolve does not support the `kOfxParamPropDefaultCoordinateSystem` property, and gives the plugin the normalised default as is (e.g. a size of 1x1 pixels instead of the project size). Two workarounds exist:
 
-- SupportExt's `ofxsNormalisedDefaults.h` (`ofxsSetDefaultCoordinateSystemNormalised()` in describe, `ofxsDenormaliseUntouchedDefault()` in the constructor), used by Card3D, CopyRectangle, Distortion, ImageStatistics, NoOp, Position, TrackerPM and ZDefocusCImg (Focus Point), and, through SupportExt's `ofxsTransformDenormaliseDefaults()`, by the Center of Transform, TransformMasked, DirBlur and GodRays. New code should use it.
+- SupportExt's `ofxsNormalisedDefaults.h` (`ofxsSetDefaultCoordinateSystemNormalised()` in describe, `ofxsDenormaliseUntouchedDefault()` in the constructor), used by Card3D, CopyRectangle, Distortion, ImageStatistics, NoOp, Position, TrackerPM and ZDefocusCImg (Focus Point), and, through SupportExt's `ofxsTransformDenormaliseDefaults()`, by the Center of Transform, TransformMasked, DirBlur 1 and GodRays. New code should use it.
 - the older secret boolean parameter (`kParamDefaultsNormalised`, look for the comment "Some hosts (e.g. Resolve) may not support normalized defaults"), used by CornerPin, DenoiseSharpen, HSVTool and SupportExt's ofxsGenerator (thus Crop, Rectangle, Radial and the other generators).
 
 ### ColorLookup does not work on Nuke 8 to 11, DaVinci Resolve...

@@ -1139,7 +1139,7 @@ MINIFY = dict(input="checker", region=(9, 9, 23, 23), channels="rgba",
 
 CIMG = "net.sf.cimg."
 
-# DirBlur2 (#544): the mean of nearest-pixel samples, back along a direction
+# DirBlur (#544): the mean of nearest-pixel samples, back along a direction
 # (Linear), towards the centre (Zoom) or around it (Radial, in degrees).
 # Outside of the format, Linear reads the nearest pixel of the format;
 # outside of the Source, all three read black. The channels that are not
@@ -1147,12 +1147,12 @@ CIMG = "net.sf.cimg."
 # left edge of the format: documented, not copied).
 # A negative Length blurs Zoom away from the centre and Radial clockwise.
 # The reference's menu creates DirBlurWrapper, which the cases compare with
-# DirBlur2; its inner step, DirBlur, is compared with DirBlur2Bare, obsolete
-# (kept out of the menus), in its Quality cases only: the two differ only at
-# Quality 2 and above.
-DIRBLUR2 = ofx_id("DirBlur2")
+# DirBlurOFX; its inner step, the reference's DirBlur node, is compared with
+# DirBlurBare, obsolete (kept out of the menus), in its Quality cases only:
+# the two differ only at Quality 2 and above.
+DIRBLUR = ofx_id("DirBlur")
 
-DIRBLUR2_BARE = ofx_id("DirBlur2Bare")
+DIRBLUR_BARE = ofx_id("DirBlurBare")
 
 # BlurLayer: the channels to blur (R, G and B by default).
 _DB_LAYERS = {
@@ -1178,17 +1178,17 @@ _DB_VALUES = {"zoom": "Zoom", "radial": "Radial", "linear": "Linear",
               "rgba.alpha": "A", True: 1, False: 0}
 
 
-# Positions: the reference samples pixel (x, y) at (x, y), DirBlur2 at its
+# Positions: the reference samples pixel (x, y) at (x, y), DirBlur at its
 # centre, (x + 0.5, y + 0.5) (OFX): the reference's BlurCenter and target
-# are DirBlur2's minus half a pixel. At a Quality q above 1, the reference
+# are DirBlur's minus half a pixel. At a Quality q above 1, the reference
 # divides that position by q in the image q times smaller, which puts its
-# centre (q - 1) / 2 pixels up and to the right of DirBlur2's (documented
+# centre (q - 1) / 2 pixels up and to the right of DirBlur's (documented
 # below); the cases of the options at Quality 3 shift by q / 2 = 1.5 pixels
 # instead, so that both blur the same image.
 def _db_params(knobs, shift=.5):
-    """DirBlur2's params from the reference's knobs (positions in pixels).
+    """DirBlur's params from the reference's knobs (positions in pixels).
 
-    shift: what DirBlur2's positions add to the reference's, in pixels.
+    shift: what DirBlur's positions add to the reference's, in pixels.
     """
     params = {}
     for knob, value in knobs.items():
@@ -1206,9 +1206,9 @@ def _db_params(knobs, shift=.5):
     return params
 
 
-# DirBlur2 with few samples (Samples up to _DB_FEW): the quality check (see
+# DirBlur with few samples (Samples up to _DB_FEW): the quality check (see
 # harness.run_quality_case()). How a point-sampling blur places its few
-# samples is not a feature to copy: DirBlur2's render must be at most as far
+# samples is not a feature to copy: DirBlur's render must be at most as far
 # from the reference's render at Samples 100 (the converged blur) as the
 # reference's own render at the same Samples, in max and in mean, give or
 # take _DB_QUALITY_TOLERANCE (rounding).
@@ -1259,12 +1259,13 @@ _DB_Q3_OPTIONS = ("zoom, holdout alpha, Quality 3",
 
 
 def db(name, knobs, node="DirBlurWrapper", shift=.5, **kwargs):
-    """A DirBlur2 case: the reference's knobs, RGBA of "hash" compared.
+    """A DirBlur case: the reference's knobs, RGBA of "hash" compared.
 
     With few samples, the quality criterion instead (see _DB_QUALITY).
     The reference is its node `node`, whose name starts the case name:
-    DirBlurWrapper, the node of its menu, compares DirBlur2, and DirBlur,
-    its inner step, DirBlur2Bare (its Quality cases only).
+    DirBlurWrapper, the node of its menu, compares DirBlurOFX, and the
+    reference's DirBlur node, its inner step, DirBlurBare (its Quality cases
+    only).
     """
     if name in _DB_Q3_OPTIONS:
         shift = 1.5
@@ -1275,24 +1276,24 @@ def db(name, knobs, node="DirBlurWrapper", shift=.5, **kwargs):
     if few and not equal:
         kwargs = dict(kwargs, quality=_DB_QUALITY)
     return case(node + " " + name, (node, knobs),
-                (DIRBLUR2_BARE if node == "DirBlur" else DIRBLUR2,
+                (DIRBLUR_BARE if node == "DirBlur" else DIRBLUR,
                  _db_params(knobs, shift)),
                 **dict(dict(input="hash", channels="rgba"), **kwargs))
 
 
 def db_rod(name, knobs, **kwargs):
-    """A DirBlur2 case that compares the regions of definition (bbox).
+    """A DirBlur case that compares the regions of definition (bbox).
 
     The region may be larger than the reference's, never smaller
-    ("encloses"): DirBlur2 grows the Source by the reach of the samples, the
+    ("encloses"): DirBlur grows the Source by the reach of the samples, the
     same on every side, plus one pixel, where the reference's Zoom is one
     pixel smaller than that at the bottom left, even though its samples
     read the Source there, and its Linear is rounded to its own residues
     (the maintainer's decisions of 2026-12-10 and 2026-12-11); its Radial
     box is that of the circle around its centre, half a pixel lower left
-    than DirBlur2's (see _db_params()). Where the reference's region holds
+    than DirBlur's (see _db_params()). Where the reference's region holds
     pixels that cannot read the Source (Zoom with a negative Length, Radial
-    with a Pixel Aspect other than 1), DirBlur2's is smaller on those sides:
+    with a Pixel Aspect other than 1), DirBlur's is smaller on those sides:
     a documented difference (KNOWN).
     """
     return db(name + ", RoD", knobs,
@@ -1308,11 +1309,11 @@ DB_LIN = {"BlurType": "linear"}
 
 DB_RAD = {"BlurType": "radial"}
 
-# DirBlur2's default Center and Target, (320, 240) and (480, 240), are
+# DirBlur's default Center and Target, (320, 240) and (480, 240), are
 # canonical: pixels (300, 240) and (450, 240) at the PAR of the tests, where
 # the reference's defaults are pixels (320, 240) and (480, 240). The reference
 # is set to ours, which stay at their defaults, minus half a pixel (see
-# _db_params()); also DirBlur2Bare's.
+# _db_params()); also DirBlurBare's.
 DB_DEFPOS = {"nuke_post": "n['BlurCenter'].setValue([299.5, 239.5])\n"
                            "n['target'].setValue([449.5, 239.5])"}
 
@@ -1408,8 +1409,9 @@ PARAM_AREA = {"bottomLeft": "area", "size": "area"}
 # The output channels of a shape generator are Nuke's "output".
 PARAM_OUTPUT = {"NatronOfxParamProcess" + _c: "output" for _c in "RGBA"}
 
-# DirBlur2 and DirBlur2Bare (DirBlurWrapper and DirBlur have the same knobs)
-PARAM_DIRBLUR2_NAMES = dict(
+# DirBlurOFX and DirBlurBare (the reference's DirBlurWrapper and DirBlur
+# have the same knobs)
+PARAM_DIRBLUR_NAMES = dict(
     {"type": "BlurType", "center": "BlurCenter", "length": "BlurLength",
      "angle": "BlurAngle"},
     **{"NatronOfxParamProcess" + _c: "BlurLayer" for _c in "RGBA"})

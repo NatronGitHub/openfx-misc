@@ -976,7 +976,7 @@ def _param_helpers(tree):
     """The private helpers that the tables use: {_NAME: PARAM_NAME}.
 
     They are the top-level assignments of a private name (_AREA,
-    _DIRBLUR2_NAMES) that a value of EXCLUDED, NAMES or KNOWN reads; they
+    _DIRBLUR_NAMES) that a value of EXCLUDED, NAMES or KNOWN reads; they
     go to common.py, renamed PARAM_<NAME>.
     """
     private = set()

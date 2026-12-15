@@ -59,7 +59,7 @@ twin is the same case with its `twin` keys (`known=..., twin=...` in
   and ours a finite one by design (Log2Lin): those count as equal, a NaN
   still fails.
 - `quality_twin(max, mean)`, for a case of few samples judged by its
-  distance to the converged render (`quality`, DirBlur2): larger quality
+  distance to the converged render (`quality`, DirBlur): larger quality
   tolerances, in max and in mean, each 1.05 times the measured excess of
   ours over the reference's distance, rounded up to two significant
   digits, or 1e-5 where ours is not farther; or
