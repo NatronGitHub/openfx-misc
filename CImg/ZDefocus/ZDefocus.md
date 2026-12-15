@@ -32,39 +32,198 @@ in, so that a blurred foreground becomes transparent near its edges instead of k
 inner edge (Fill Foreground). And the pixels that the defocus does not blur get a very small
 blur of their own (Blur Inside), so that nothing near the focus is sharper than the focus itself.
 
-The aperture decides the shape of the bokeh. The Disc is an exact antialiased ellipse, computed
-with prefix sums of nested boxes, the Gaussian is separable, and both switch to an FFT
-convolution of the same kernel when the kernel is large enough for it to be cheaper; the
-polygonal (Bladed) and user (Image) kernels are convolved directly or with the FFT by the same
-cost rule. A gamma correction and a bloom can brighten the highlights before the blur, so that
-they show the shape of the aperture. The output is the merged result divided by its coverage,
-with the gamma correction inverted, unpremultiplied if the Source was, and mixed with the
-Source through the Mask and Mix.
+The aperture decides the shape of the bokeh. The Disc is an exact antialiased ellipse, computed with
+prefix sums of nested boxes, the Gaussian is separable, and both switch to a fast Fourier transform
+(FFT) convolution of the same kernel when the kernel is large enough for it to be cheaper; the
+polygonal (Bladed) and user (Image) kernels are convolved directly or with the FFT by the same cost
+rule. A gamma correction and a bloom can brighten the highlights before the blur, so that they show
+the shape of the aperture. The output is the merged result divided by its coverage, with the gamma
+correction inverted, unpremultiplied if the Source was, and mixed with the Source through the Mask
+and Mix.
 
 ## Introduction
 
 This document describes the plug-in for a maintainer who reads its code for the first time. It
-follows the code: each section explains one stage of the render, in the order in which
+follows the code: each numbered section explains one stage of the render, in the order in which
 [`ZDefocusPlugin::renderResult()`](CImgZDefocus.cpp#L1508-L1581) runs them, and links to
 the lines that implement it, in [CImgZDefocus.cpp](CImgZDefocus.cpp) and in
 [CImgAperture.h](../CImgAperture.h), which holds the apertures and the image loading and
 output functions that other lens blurs can share.
 
-The first section gives the physical model, since every later formula derives from it, and the
-second gives an overview of the whole pipeline as a flowchart. The sections that follow take the
-stages one by one: the render setup, the loading of the Source, the blur radius of each pixel,
-the kernel levels and the slices, the gamma correction and the bloom, the processing of each
-slice (its kernel, the choice between a direct convolution and the FFT, the fill of the hidden
-background, the merge, and Blur Inside), and the output. The setup outputs, which show the
-intermediate results instead of the defocused image, come next, and then a reference list of
-the parameters. Section 8.7 gives the variants of the apertures that only DefocusCImg, the lens
-blur without depth, uses.
+A review of previous work comes first: it places ZDefocusCImg in the literature on depth of
+field, so that the reader knows the existing approaches and their limits before meeting the
+choices this plug-in makes. The numbered sections then follow the code. The first one gives the
+physical model, since every later formula derives from it, and the second gives an overview of
+the whole pipeline as a flowchart. The sections that follow take the stages one by one: the
+render setup, the loading of the Source, the blur radius of each pixel, the kernel levels and
+the slices, the gamma correction and the bloom, the processing of each slice (its kernel, the
+choice between a direct convolution and the FFT, the fill of the hidden background, the merge,
+and Blur Inside), and the output. The setup outputs, which show the intermediate results instead
+of the defocused image, come next, and then a reference list of the parameters. Section 8.7
+gives the variants of the apertures that only DefocusCImg, the lens blur without depth, uses.
 
 The last part steps back from the code: the edge cases and how each one is handled, the cost of
 a render, what a port to the GPU would take, the known differences from the reference host whose
 parameters ZDefocusCImg follows, and the limitations that every slice-based depth of field
-shares. It ends with a review of the
-literature and the references.
+shares. It ends with the references.
+
+## Previous work
+
+Blurring a single image by its depth, without colours leaking across the depth edges and with a
+believable view behind a blurred foreground, is an old problem, and ZDefocusCImg follows one of the
+families of methods that address it. This section reviews them, from the foundations to the learned
+methods, and says where ZDefocusCImg stands relative to each. The bullets are ordered by topic;
+within each bullet the methods are in chronological order, except that the papers of one group are
+kept together.
+
+### Foundations
+
+- **Thin lens and post-process blur.** Potmesil and Chakravarty introduced the lens and aperture
+  camera model and the first post-process depth of field: each pixel of a pinhole rendering is
+  spread by its circle of confusion (CoC, a scatter) [[1]](#ref-1) (1981), [[2]](#ref-2) (1982). It
+  is the model of section 1; it has no partial occlusion and leaks intensity.
+- **Ground truth.** Distributed ray tracing samples the lens and gets visibility right
+  [[3]](#ref-3) (1984); the accumulation buffer averages renderings from many lens positions
+  [[4]](#ref-4) (1990). Both are references for what an image-space method approximates; neither
+  applies to a single image plus depth.
+- **Compositing and normalization.** The "over" operator and premultiplied alpha [[5]](#ref-5)
+  (1984) are the merge of section 8.5; dividing a blurred signal by the blurred certainty (the
+  coverage channel of ZDefocusCImg) is the normalized convolution of Knutsson and Westin
+  [[6]](#ref-6) (1993).
+
+### Layered (slice-based) image-space methods: the family of ZDefocusCImg
+
+- Scofield splits the image into depth layers, blurs each with an FFT and composites them back to
+  front [[7]](#ref-7) (1992): the direct ancestor of ZDefocusCImg.
+- Barsky and colleagues surveyed camera models and image-based techniques [[11]](#ref-11) (2003),
+  [[12]](#ref-12) (2003) and analysed the two artifacts of layered methods [[13]](#ref-13) (2003),
+  [[15]](#ref-15) (2005): *discretization* (seams and dark or transparent bands between depth
+  slices, section 16.1) and *occlusion* (missing hidden background, section 8.5), with fixes by
+  object identification and by extending slices under their occluders. Their vision-realistic
+  rendering uses the same depth-sliced blur with measured eye point spread functions (PSFs)
+  [[14]](#ref-14) (2004). Barsky and Kosloff later surveyed depth of field algorithms
+  [[16]](#ref-16) (2008).
+- Kraus and Strengert split the image into sub-images by depth with smooth matting functions, blur
+  them with a pyramid (down- and up-sampling) normalized by alpha, fill the disoccluded regions by
+  pyramidal interpolation, and composite them [[21]](#ref-21) (2007). It is the closest published
+  relative of ZDefocusCImg; it already contains the hole filling of section 8.5, and its smooth
+  matting functions blend neighbouring sub-images, where the slices of ZDefocusCImg have hard steps
+  (section 6).
+- Kosloff, Tao and Barsky spread rectangles in constant time per pixel on layered scenes
+  [[27]](#ref-27) (2009). Schedl and Wimmer render separate depth layers and blur them with
+  recursive Gaussians to solve partial occlusion [[31]](#ref-31) (2012), [[32]](#ref-32) (2013);
+  Selgrad et al. filter depth-peeled layers [[38]](#ref-38) (2015); Franke et al. splat on multiple
+  layers with tiles [[43]](#ref-43) (2018). These assume a renderer that can output hidden layers,
+  which a compositor rarely has.
+
+### Gather and scatter on a single layer
+
+- **Gather** (each output pixel averages its neighbours): Rokita used repeated small convolutions
+  [[8]](#ref-8) (1993), [[9]](#ref-9) (1996); Demers' survey classifies the approaches (ray
+  tracing, accumulation buffer, layered, forward-mapped "scatter" and reverse-mapped "gather"
+  z-buffer) [[17]](#ref-17) (2004); Hammon blends sharp, small-blur and large-blur images with a
+  smoothed near-field CoC [[23]](#ref-23) (2007); Zhou et al. weight a separable gather by depth to
+  reduce leakage [[22]](#ref-22) (2007); Lee et al. gather from anisotropically filtered mipmaps
+  [[25]](#ref-25) (2009).
+- **Scatter** (each input pixel spreads its CoC): Shinya's ray distribution buffer stores per-pixel
+  lens-ray visibility to fix the visibility errors of post-filtering [[10]](#ref-10) (1994); Lee,
+  Kim and Choi splat points on per-pixel layers [[24]](#ref-24) (2008); Leimkühler et al. splat
+  sparse Laplacian kernels and integrate, at a constant cost per pixel [[42]](#ref-42) (2018).
+- **Scatter-as-gather in games**: separate near and far fields, tile-based maximum CoC, dilation,
+  and gathering only neighbours whose CoC reaches the pixel [[34]](#ref-34) (2013), [[35]](#ref-35)
+  (2014), [[40]](#ref-40) (2018); a single-pass spiral gather [[41]](#ref-41) (2018). These are
+  fast and smooth but use heuristics for occlusion; the hidden background of the near field is
+  guessed from neighbours. ZDefocusCImg handles the occlusion by merging its slices instead;
+  it also estimates the hidden background from the pixels around it, but only from those behind the
+  slice and not blurrier than it (sections 8.2 and 8.5).
+- **Bokeh shapes**: polygonal apertures with separable or skewed box passes [[30]](#ref-30) (2012),
+  spectral bokeh with lens stops and aberrations [[33]](#ref-33) (2013), variable circular kernels
+  [[36]](#ref-36) (2014), low-rank separable approximations of arbitrary kernels [[37]](#ref-37)
+  (2015), and circular bokeh with complex separable kernels [[39]](#ref-39) (2017). ZDefocusCImg
+  approximates none of its kernels with separable or box passes: its Disc is exact (a sum of row
+  boxes, not an approximation), and its other apertures are convolved directly or with the FFT
+  (sections 8.3 and 8.4).
+
+### Diffusion
+
+Depth of field as heat diffusion with a depth-dependent conductivity avoids leakage across depth
+edges: Bertalmío et al. [[18]](#ref-18) (2004), Kass, Lefohn and Owens with a GPU tridiagonal
+solver [[19]](#ref-19) (2006), and Kosloff and Barsky for generalized focus surfaces
+[[20]](#ref-20) (2007). Diffusion gives a Gaussian-like blur, no bokeh shapes; ZDefocusCImg
+prevents the leakage with its slices instead, and keeps the shape of the aperture.
+
+### Multiview, light fields and layered representations
+
+- Lee, Eisemann and Seidel ray-trace a layered depth image from many lens samples, which gives
+  partial occlusion close to the accumulation buffer [[26]](#ref-26) (2009), and extend it to lens
+  aberrations and focus control [[28]](#ref-28) (2010). Yu, Wang and Yu synthesize and filter a
+  light field from an image and its depth [[29]](#ref-29) (2010).
+- The Lumigraph introduced the pull-push hole filling [[44]](#ref-44) (1996), and light-field
+  refocusing gives correct partial occlusion with real data [[45]](#ref-45) (1996),
+  [[47]](#ref-47) (2000), [[48]](#ref-48) (2005).
+- Layered depth images keep several surfaces per pixel [[46]](#ref-46) (1998), and Telea's
+  fast-marching inpainting [[50]](#ref-50) (2004) is a cheap classical way to fill what a single
+  layer lacks. Multiplane images (RGBA planes evenly spaced in inverse depth, composited with
+  "over") [[55]](#ref-55) (2018), [[56]](#ref-56) (2019) are exactly the slice structure of
+  ZDefocusCImg; Mildenhall et al. also give sampling guidelines for the number of planes in
+  disparity. Shih et al. inpaint color and depth behind occluders in a layered depth image
+  [[59]](#ref-59) (2020).
+
+### Computational photography: synthetic defocus from depth or stereo
+
+- Bae and Durand magnify the existing defocus of a photograph from an estimated blur map
+  [[49]](#ref-49) (2007); ZDefocusCImg adds defocus from a depth map instead of magnifying the
+  defocus already in the image.
+- Google's Lens Blur computes edge-aware stereo depth in bilateral space [[51]](#ref-51) (2015);
+  Portrait Mode on Pixel phones combines person segmentation and dual-pixel depth with a fast
+  physically inspired renderer [[54]](#ref-54) (2018). Both show how much depth refinement at edges
+  matters (section 16.3).
+- Hach et al. (ARRI) render cinematic bokeh on live-action plates with depth and measured lens
+  kernels [[52]](#ref-52) (2015): the most production-oriented reference. Yang et al. synthesize
+  dynamic depth of field on mobile [[53]](#ref-53) (2016); Zhang et al. render synthetic defocus on
+  RGB-D video and choose the focus with a learned look-ahead [[57]](#ref-57) (2019); Busam et al.
+  refocus from stereo with depth planes [[58]](#ref-58) (2019).
+- Monocular depth estimators [[84]](#ref-84) (2022), [[85]](#ref-85) (2024), [[86]](#ref-86) (2024)
+  now make depth available for any plate, but their output is relative inverse depth (unknown scale
+  and shift), see section 5.
+
+### Learning-based bokeh
+
+- **End-to-end networks without depth**: the AIM 2019 challenge [[63]](#ref-63), the EBB! dataset
+  and PyNET [[64]](#ref-64) (2020), the AIM 2020 challenge [[65]](#ref-65), DMSHN [[66]](#ref-66)
+  (2021), the Mobile AI 2022 challenge [[70]](#ref-70), and a vision transformer preprint
+  [[83]](#ref-83) (2022); ZDefocusCImg needs a depth input, but no training, and its result is
+  deterministic.
+- **Networks with depth**: DeepLens (depth estimation, lens blur network and
+  super-resolution) [[60]](#ref-60) (2018), DeepFocus for near-eye displays [[61]](#ref-61) (2018),
+  dense dynamic filtering [[62]](#ref-62) (2019), defocus and radiance priors [[71]](#ref-71)
+  (2023), lens-to-lens transformation [[72]](#ref-72) (2023), [[73]](#ref-73) (2023).
+- **Classical plus neural**: Peng et al.'s interactive portrait bokeh system [[67]](#ref-67) (2021);
+  the same group's BokehMe renders with a classical scatter driven by disparity (blur = K*(d - d_f),
+  the -Direct option of the Math parameter, section 5) and fixes the depth edges with a network
+  [[68]](#ref-68) (2022), [[75]](#ref-75) (2025).
+- **Layered with inpainting**: MPIB builds a multiplane image from one image and its disparity,
+  inpaints the hidden layers, blurs each and composites them [[69]](#ref-69) (2022); Dr.Bokeh is a
+  differentiable occlusion-aware layered renderer with background inpainting and explicitly targets
+  color bleeding and partial occlusion [[74]](#ref-74) (2024). These are the method of ZDefocusCImg,
+  with its hidden-background fill, done with a learned inpainting.
+- **Diffusion models** (2023-2026): generative bokeh [[76]](#ref-76) (2023), defocus control in
+  text-to-image generation [[77]](#ref-77) (2025), one-step diffusion lens blur with a CoC
+  constraint [[78]](#ref-78) (2025), video refocusing [[79]](#ref-79) (2025), controllable
+  apertures [[80]](#ref-80) (2025), efficient diffusion bokeh [[81]](#ref-81) (2026), and
+  any-to-any bokeh editing [[82]](#ref-82) (2026). They give the most realistic partial occlusion
+  today, but they hallucinate content, are not deterministic or tile-able, and their licenses are
+  often non-commercial: not suitable for an OFX plug-in, but useful as quality references.
+
+### Where ZDefocusCImg stands
+
+Of these families, ZDefocusCImg takes the layered one. It cuts a single image and its depth into
+slices of equal blur, blurs each slice with the kernel of its aperture, and merges the slices
+with the "over" operator; with Fill Foreground (on by default), it fills the hidden background
+before it merges each slice in front of the focus. It is deterministic, can be computed tile by
+tile, and needs nothing but the image and its depth, which is what a compositing plug-in can rely
+on. The rest of this document describes it, starting from the thin-lens model of Potmesil and
+Chakravarty [[1]](#ref-1) that the classical image-space methods above share.
 
 ## 1. The thin-lens model
 
@@ -968,140 +1127,7 @@ The kernel is also the same over the whole slice, so there is no cat's-eye bokeh
 no lens aberration [[33]](#ref-33) (2013); and the focus is a single Depth sample, unstable on a
 depth edge or a noisy depth map, which a proxy render reads at its own scale.
 
-## 17. Related work
-
-These limitations are those of a whole family of methods, and the literature on depth of field
-places ZDefocusCImg among them: this section reviews it by family, from the foundations to the
-learned methods. Within each topic, the methods are listed in chronological order; the order across
-bullets is by topic.
-
-### 17.1 Foundations
-
-- **Thin lens and post-process blur.** Potmesil and Chakravarty introduced the lens and aperture
-  camera model and the first post-process depth of field: each pixel of a pinhole rendering is
-  spread by its circle of confusion (a scatter) [[1]](#ref-1) (1981), [[2]](#ref-2) (1982). It is
-  the model of section 1; it has no partial occlusion and leaks intensity.
-- **Ground truth.** Distributed ray tracing samples the lens and gets visibility right
-  [[3]](#ref-3) (1984); the accumulation buffer averages renderings from many lens positions
-  [[4]](#ref-4) (1990). Both are references for what an image-space method approximates; neither
-  applies to a single image plus depth.
-- **Compositing and normalization.** The "over" operator and premultiplied alpha [[5]](#ref-5)
-  (1984) are the merge of section 8.5; dividing a blurred signal by the blurred certainty (our
-  coverage channel) is the normalized convolution of Knutsson and Westin [[6]](#ref-6) (1993).
-
-### 17.2 Layered (slice-based) image-space methods: our family
-
-- Scofield splits the image into depth layers, blurs each with an FFT and composites them back to
-  front [[7]](#ref-7) (1992): the direct ancestor of ZDefocusCImg.
-- Barsky and colleagues surveyed camera models and image-based techniques [[11]](#ref-11) (2003),
-  [[12]](#ref-12) (2003) and analysed the two artifacts of layered methods [[13]](#ref-13) (2003),
-  [[15]](#ref-15) (2005): *discretization* (seams and dark or transparent bands between depth
-  slices, 16.1) and *occlusion* (missing hidden background, 8.5), with fixes by object
-  identification and by extending slices under their occluders. Their vision-realistic rendering
-  uses the same depth-sliced blur with measured eye PSFs [[14]](#ref-14) (2004). Barsky and Kosloff
-  later surveyed DOF algorithms [[16]](#ref-16) (2008).
-- Kraus and Strengert split the image into sub-images by depth with smooth matting functions, blur
-  them with a pyramid (down- and up-sampling) normalized by alpha, fill the disoccluded regions by
-  pyramidal interpolation, and composite them [[21]](#ref-21) (2007). It is the closest published
-  relative of our design; it already contains the hole filling of section 8.5, and its smooth
-  matting functions blend neighbouring sub-images, where our slices have hard steps (section 6).
-- Kosloff, Tao and Barsky spread rectangles in constant time per pixel on layered scenes
-  [[27]](#ref-27) (2009). Schedl and Wimmer render separate depth layers and blur them with
-  recursive Gaussians to solve partial occlusion [[31]](#ref-31) (2012), [[32]](#ref-32) (2013);
-  Selgrad et al. filter depth-peeled layers [[38]](#ref-38) (2015); Franke et al. splat on multiple
-  layers with tiles [[43]](#ref-43) (2018). These assume a renderer that can output hidden layers,
-  which a compositor rarely has.
-
-### 17.3 Gather and scatter on a single layer
-
-- **Gather** (each output pixel averages its neighbours): Rokita used repeated small convolutions
-  [[8]](#ref-8) (1993), [[9]](#ref-9) (1996); Demers' survey classifies the approaches (ray
-  tracing, accumulation buffer, layered, forward-mapped "scatter" and reverse-mapped "gather"
-  z-buffer) [[17]](#ref-17) (2004); Hammon blends sharp, small-blur and large-blur images with a
-  smoothed near-field CoC [[23]](#ref-23) (2007); Zhou et al. weight a separable gather by depth to
-  reduce leakage [[22]](#ref-22) (2007); Lee et al. gather from anisotropically filtered mipmaps
-  [[25]](#ref-25) (2009).
-- **Scatter** (each input pixel spreads its CoC): Shinya's ray distribution buffer stores per-pixel
-  lens-ray visibility to fix the visibility errors of post-filtering [[10]](#ref-10) (1994); Lee,
-  Kim and Choi splat points on per-pixel layers [[24]](#ref-24) (2008); Leimkühler et al. splat
-  sparse Laplacian kernels and integrate, at a constant cost per pixel [[42]](#ref-42) (2018).
-- **Scatter-as-gather in games**: separate near and far fields, tile-based maximum CoC, dilation,
-  and gathering only neighbours whose CoC reaches the pixel [[34]](#ref-34) (2013), [[35]](#ref-35)
-  (2014), [[40]](#ref-40) (2018); a single-pass spiral gather [[41]](#ref-41) (2018). These are
-  fast and smooth but use heuristics for occlusion; the hidden background of the near field is
-  guessed from neighbours.
-- **Bokeh shapes**: polygonal apertures with separable or skewed box passes [[30]](#ref-30) (2012),
-  spectral bokeh with lens stops and aberrations [[33]](#ref-33) (2013), variable circular kernels
-  [[36]](#ref-36) (2014), low-rank separable approximations of arbitrary kernels [[37]](#ref-37)
-  (2015), and circular bokeh with complex separable kernels [[39]](#ref-39) (2017).
-
-### 17.4 Diffusion
-
-Depth of field as heat diffusion with a depth-dependent conductivity avoids leakage across depth
-edges: Bertalmío et al. [[18]](#ref-18) (2004), Kass, Lefohn and Owens with a GPU tridiagonal
-solver [[19]](#ref-19) (2006), and Kosloff and Barsky for generalized focus surfaces
-[[20]](#ref-20) (2007). Diffusion gives a Gaussian-like blur, no bokeh shapes.
-
-### 17.5 Multiview, light fields and layered representations
-
-- Lee, Eisemann and Seidel ray-trace a layered depth image from many lens samples, which gives
-  partial occlusion close to the accumulation buffer [[26]](#ref-26) (2009), and extend it to lens
-  aberrations and focus control [[28]](#ref-28) (2010). Yu, Wang and Yu synthesize and filter a
-  light field from an image and its depth [[29]](#ref-29) (2010).
-- Light-field refocusing gives correct partial occlusion with real data [[45]](#ref-45) (1996),
-  [[47]](#ref-47) (2000), [[48]](#ref-48) (2005); the Lumigraph introduced the pull-push hole
-  filling [[44]](#ref-44) (1996).
-- Layered depth images keep several surfaces per pixel [[46]](#ref-46) (1998). Multiplane images
-  (RGBA planes evenly spaced in inverse depth, composited with "over") [[55]](#ref-55) (2018),
-  [[56]](#ref-56) (2019) are exactly our slice structure; Mildenhall et al. also give sampling
-  guidelines for the number of planes in disparity. Shih et al. inpaint color and depth behind
-  occluders in a layered depth image [[59]](#ref-59) (2020). Telea's fast-marching inpainting
-  [[50]](#ref-50) (2004) is a cheap classical alternative.
-
-### 17.6 Computational photography: synthetic defocus from depth or stereo
-
-- Bae and Durand magnify the existing defocus of a photograph from an estimated blur map
-  [[49]](#ref-49) (2007).
-- Google's Lens Blur computes edge-aware stereo depth in bilateral space [[51]](#ref-51) (2015);
-  Portrait Mode on Pixel phones combines person segmentation and dual-pixel depth with a fast
-  physically inspired renderer [[54]](#ref-54) (2018). Both show how much depth refinement at edges
-  matters (16.3).
-- Hach et al. (ARRI) render cinematic bokeh on live-action plates with depth and measured lens
-  kernels [[52]](#ref-52) (2015): the most production-oriented reference. Yang et al. synthesize
-  dynamic depth of field on mobile [[53]](#ref-53) (2016); Zhang et al. render synthetic defocus on
-  RGB-D video and choose the focus with a learned look-ahead [[57]](#ref-57) (2019); Busam et al.
-  refocus from stereo with depth planes [[58]](#ref-58) (2019).
-- Monocular depth estimators [[84]](#ref-84) (2022), [[85]](#ref-85) (2024), [[86]](#ref-86) (2024)
-  now make depth available for any plate, but their output is relative inverse depth (unknown scale
-  and shift), see section 5.
-
-### 17.7 Learning-based bokeh
-
-- **End-to-end networks without depth**: the AIM 2019 challenge [[63]](#ref-63), the EBB! dataset
-  and PyNET [[64]](#ref-64) (2020), the AIM 2020 challenge [[65]](#ref-65), DMSHN [[66]](#ref-66)
-  (2021), the Mobile AI 2022 challenge [[70]](#ref-70), and a vision transformer preprint
-  [[83]](#ref-83) (2022). **With depth**: DeepLens (depth estimation, lens blur network and
-  super-resolution) [[60]](#ref-60) (2018), DeepFocus for near-eye displays [[61]](#ref-61) (2018),
-  dense dynamic filtering [[62]](#ref-62) (2019), defocus and radiance priors [[71]](#ref-71)
-  (2023), lens-to-lens transformation [[72]](#ref-72) (2023), [[73]](#ref-73) (2023).
-- **Classical plus neural**: Peng et al.'s interactive portrait bokeh system [[67]](#ref-67)
-  (2021); the same group's BokehMe renders with a classical scatter driven by disparity (blur =
-  K*(d - d_f), the -Direct math of section 5) and fixes the depth edges with a network
-  [[68]](#ref-68) (2022), [[75]](#ref-75) (2025).
-- **Layered with inpainting**: MPIB builds a multiplane image from one image and its disparity,
-  inpaints the hidden layers, blurs each and composites them [[69]](#ref-69) (2022); Dr.Bokeh is a
-  differentiable occlusion-aware layered renderer with background inpainting and explicitly targets
-  color bleeding and partial occlusion [[74]](#ref-74) (2024). These are our method, with its
-  hidden-background fill, done with a learned inpainting.
-- **Diffusion models** (2023-2026): generative bokeh [[76]](#ref-76) (2023), defocus control in
-  text-to-image generation [[77]](#ref-77) (2025), one-step diffusion lens blur with a CoC
-  constraint [[78]](#ref-78) (2025), video refocusing [[79]](#ref-79) (2025), controllable
-  apertures [[80]](#ref-80) (2025), efficient diffusion bokeh [[81]](#ref-81) (2026), and
-  any-to-any bokeh editing [[82]](#ref-82) (2026). They give the most realistic partial occlusion
-  today, but they hallucinate content, are not deterministic or tile-able, and their licenses are
-  often non-commercial: not suitable for an OFX plug-in, but useful as quality references.
-
-## 18. References
+## 17. References
 
 1. <a id="ref-1"></a>M. Potmesil, I. Chakravarty. A lens and aperture camera model for synthetic image generation. SIGGRAPH '81, Computer Graphics 15(3):297-305, 1981. https://doi.org/10.1145/965161.806818
 2. <a id="ref-2"></a>M. Potmesil, I. Chakravarty. Synthetic image generation with a lens and aperture camera model. ACM Transactions on Graphics 1(2):85-108, 1982. https://doi.org/10.1145/357299.357300
