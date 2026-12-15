@@ -252,6 +252,7 @@ grouping).
 
 * DiscBladesOFX: Generate a lens aperture shape (disc, or polygon with curved blades), to be used e.g. as the Filter input of ConvolveCImg.
 * NoiseCImg: Generate different kinds of noise.
+* NoiseOFX: Generate a fractal gradient noise (fBm or turbulence), with a 2D transform and a 3D rotation of the noise.
 * PlasmaCImg: Generate plasma noise.
 * RadialOFX: Radial ramp.
 * RampOFX: Draw a ramp between 2 edges.

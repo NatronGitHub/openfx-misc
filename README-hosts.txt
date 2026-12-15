@@ -232,10 +232,12 @@ Caveats/Bugs:
   Source: https://github.com/NatronGitHub/openfx-misc/issues/46 (the 1x1 DenoiseSharpen analysis
   box). Since NatronGitHub/openfx#351, BaseDoubleParam::getDefaultCoordinateSystem() returns
   canonical when the property is absent, instead of throwing.
-- kOfxParamTypeInteger2D kOfxParamTypeInteger3D are not supported (crash when opening the parameters
-  page), at least in Generators. This no longer crashes in Resolve 21.2: ColorWheel's Int2D Frame
-  Range and its hidden Int2D format Size work. Source: maintainer test, 2026-11-27,
-  openfx-misc 3dfdaf7 with SupportExt e0498f4 (see NatronGitHub/openfx-supportext#219).
+- kOfxParamTypeInteger2D kOfxParamTypeInteger3D were reported as not supported (crash when opening
+  the parameters page), at least in Generators. This is not reproduced in Resolve 21.2: ColorWheel's
+  Int2D Frame Range and its hidden Int2D format Size work (source: maintainer test, 2026-11-27,
+  openfx-misc 3dfdaf7 with SupportExt e0498f4, see NatronGitHub/openfx-supportext#219), and an
+  Int3D param in a Generator (NoiseOFX's Period) displays, edits, animates and saves correctly
+  (source: maintainer test, Resolve (free) 21.2, 2026-12-13).
 - kOfxImageEffectInstancePropSequentialRender property is missing on the host and the Image Effect
   descriptor (but exists on the image effect instance). See the "missing in Resolve" comments in
   openfx Support's ofxsImageEffect.cpp and TimeBuffer.cpp. Since NatronGitHub/openfx#351,

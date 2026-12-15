@@ -202,6 +202,11 @@ REFERENCE_SIDES = {
     "net.sf.openfx.Log2Lin": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.MergePlugin": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.MultiplyPlugin": {"mix": ("clamped", "clamped")},
+    "net.sf.openfx.NoisePlugin": {
+        "opacity": ("clamped", "clamped"),
+        "gamma": ("clamped", "used"),
+        "color0": ("insensitive", "insensitive"),
+    },
     "net.sf.openfx.PIK": {"color": ("insensitive", "insensitive")},
     "net.sf.openfx.PLogLin": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.Quantize": {"mix": ("clamped", "clamped")},
@@ -364,6 +369,12 @@ USED_ELSEWHERE = {
                                       "from 0.1 and 10 (measured), and ours "
                                       "differs from it at 0.1 and below ("
                                       + _PROBES + ")")},
+    "net.sf.openfx.NoisePlugin": {
+        "color0": ("both", "drawn only with a Ramp, which the probe case "
+                           "has not; with a linear ramp, the reference "
+                           "draws Color 0 (-0.5, 1.5, 2, -1) as it is, below "
+                           "and above the slider (cases/Noise.py, \"ramp "
+                           "linear, color 0 outside [0, 1]\", measured)")},
     "net.sf.openfx.PIK": {
         "color": ("both", "the probe case's screen type (C-Blue) does not "
                           "use the colour; with Pick, every grey renders "
@@ -474,12 +485,6 @@ _DECISION = "https://github.com/NatronGitHub/openfx-misc/issues/700"
 # The open question of that issue.
 _OPEN = ("an open question of "
          "https://github.com/NatronGitHub/openfx-misc/issues/700")
-_SCALE = ("openfx-supportext's transform params give Scale the hard range "
-          "-10000..10000 (SCALE_MAX) at the pinned submodule, the reference "
-          "none: fixed in openfx-supportext 52e203a7 "
-          "(https://github.com/NatronGitHub/openfx-supportext/pull/420); the "
-          "SupportExt bump deletes this entry (GodRays, Transform, "
-          "TransformMasked)")
 
 # The known differences: plug-in -> (the reason, the params whose checks
 # fail, space-separated). See the module docstring.
@@ -490,9 +495,6 @@ KNOWN = {
         "no blend): an Integer gives every render that Nuke gives, so it "
         "stays one (the maintainer's decision: " + _DECISION + ")",
         "division"),
-    "net.sf.openfx.GodRays": (_SCALE, "scale"),
-    cases.ofx_id("TransformPlugin"): (_SCALE, "scale"),
-    cases.ofx_id("TransformMaskedPlugin"): (_SCALE, "scale"),
 }
 
 
@@ -874,6 +876,20 @@ UNPROBED_PARAMS = {
             "the params as user edits, Nuke's Python does not run its "
             "knob callbacks); Nuke renders the probe case the same at every "
             "value" for _k in ("srcColor", "dstColor")},
+    cases.ofx_id("NoisePlugin"): {
+        _k: "a param of the noise pattern, which cannot match pixel for "
+            "pixel (the lattice hash differs: cases/Noise.py compares its "
+            "statistics); the probe case's noise is flat (Size (0, 20)), "
+            "so that only the drawing params are probed. Beyond both ends "
+            "of each slider, the statistics cases show that the reference "
+            "uses the value, which would render differently if it were "
+            "clamped (measured): Size -20, -30 and 1500 (with Scale 0.02), "
+            "Lacunarity -2, 0 and 20, Gain -0.5 and 2, X Rotate -30 and 400, "
+            "Z -5 and 6.25, Rotate -270 and 270, Scale -0.5 and 20, Skew X "
+            "and Skew Y -3 and 3: the hard ranges are unbounded"
+        for _k in ("noiseSize", "zoffset", "lacunarity", "gain",
+                   "transformRotate", "transformScale", "transformSkewX",
+                   "transformSkewY", "xrotate")},
     cases.ofx_id("TransformPlugin"): {
         _k: _SKEW for _k in ("skewX", "skewY")},
     cases.ofx_id("TransformMaskedPlugin"): {
@@ -1001,16 +1017,6 @@ _RENDER_SHARPEN = (
     "differ by up to 4.5e-4, the tails of the blur that both subtract "
     "(the twins bound every pixel just above it); "
     "beyond 1000: " + _RENDER_COST)
-_SHUTTER_PASS_THROUGH = (
-    "Shutter Custom Offset beyond the keys (1, 2, 21, -2, -21): every "
-    "transform of the shutter is the same, and ours passes the source "
-    "through (as at the identity of the current time) instead of "
-    "rendering that transform "
-    "(https://github.com/NatronGitHub/openfx-supportext/issues/419): fixed "
-    "in openfx-supportext 52e203a7 "
-    "(https://github.com/NatronGitHub/openfx-supportext/pull/420); the "
-    "SupportExt bump deletes the shutterCustomOffset probes of Transform and "
-    "CornerPin")
 _RENDER_STILL_BLUR = (
     "with Motion Blur on (4 is the slider's end), Nuke's render of an "
     "image, even a still one, fits 13 nearest-pixel samples per pixel at "
@@ -1158,15 +1164,7 @@ KNOWN_RENDERS = {
         "softness=-1 softness=-10 softness=0",
         {"*": (33, 0.59)}),
     "net.sf.openfx.TransformPlugin": (
-        _RENDER_ROTATED_MINIFY + "; " + _SHUTTER_PASS_THROUGH,
-        "scale=0.1 shutterCustomOffset=-2 shutterCustomOffset=-21 "
-        "shutterCustomOffset=1 shutterCustomOffset=2 shutterCustomOffset=21",
-        {"scale=0.1": (9, 0.34), "*": ALL_DIFFER}),
-    cases.ofx_id("CornerPinPlugin"): (
-        _SHUTTER_PASS_THROUGH,
-        "shutterCustomOffset=-2 shutterCustomOffset=-21 "
-        "shutterCustomOffset=1 shutterCustomOffset=2 shutterCustomOffset=21",
-        {"*": ALL_DIFFER}),
+        _RENDER_ROTATED_MINIFY, "scale=0.1", {"scale=0.1": (9, 0.34)}),
     cases.ofx_id("CornerPinMaskedPlugin"): (
         _RENDER_STILL_BLUR % "0.51",
         "motionBlur=4 motionBlur=44 motionBlur=5",
@@ -1283,16 +1281,15 @@ PROBE_VARIANTS = {
          **{"%s=%s" % (_p, _v): (0, 0.045) for _p, _vs in (
              ("motionBlur", ("default", "0", "4", "-1", "5", "-40", "44")),
              ("shutter", ("default", "0", "2", "-1", "3", "-20", "22")),
-             ("shutterCustomOffset", ("default", "-1"))) for _v in _vs},
-         **{"shutterCustomOffset=%s" % _v: ALL_DIFFER
-            for _v in ("-2", "-21", "1", "2", "21")}},
+             ("shutterCustomOffset", ("default", "-1"))) for _v in _vs}},
         "Exact, the default, filters at the exact sample positions: every "
         "pixel within 0.013 (0.012 measured, at a Scale of 10 or 11), "
         "except a Scale of -0.9 (up to 0.214), and 0.1 (up to 0.184 on 26 "
         "pixels, the edge pixels of KNOWN_RENDERS), the moving case of the "
-        "shutter params (up to 0.042, within that case's tolerance), and "
-        "Shutter Custom Offset beyond the keys (KNOWN_RENDERS); the main "
-        "comparison uses Rows, which matches the reference"),
+        "shutter params (up to 0.042, within that case's tolerance; "
+        "Shutter Custom Offset beyond the keys, a still image, renders "
+        "within 1e-6); the main comparison uses Rows, which matches the "
+        "reference"),
 }
 
 
