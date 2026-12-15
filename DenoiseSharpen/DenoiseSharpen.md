@@ -78,14 +78,14 @@ level by level, feeding the smoothed image of one level into the next. Finally
 The analysis is the dotted branch: it only sets the noise levels that stage 3 reads.
 
 Before the first stage, [`setup`](DenoiseSharpen.cpp#L2710-L2804) reads the parameters and
-computes the source window. Each level smooths with taps up to $q\,2^\ell$ pixels away, where $q$
+computes the source window. Each level smooths with taps up to $`q\,2^\ell`$ pixels away, where $q$
 is 2 for the B3 spline filter and 1 for the linear one, so the coefficients of the last level $L$
-at this render scale depend on the source within $q\,(2^{L+1} - 1)$ pixels. The adaptive threshold
-(section 4) looks at a window of $(R + q)\,2^L$ pixels around each pixel at that level, where $R$ is
+at this render scale depend on the source within $`q\,(2^{L+1} - 1)`$ pixels. The adaptive threshold
+(section 4) looks at a window of $`(R + q)\,2^L`$ pixels around each pixel at that level, where $R$ is
 the Adaptive Radius. So the render reads a border of
-$\max\left((R + q)\,2^{L+1} - 1,\; (R + 3q)\,2^L - q\right)$ pixels around the render window
+$`\max\left((R + q)\,2^{L+1} - 1,\; (R + 3q)\,2^L - q\right)`$ pixels around the render window
 ([`borderSize`](DenoiseSharpen.cpp#L2615-L2629), through
-[`renderBorder`](DenoiseSharpen.cpp#L2631-L2643)), the second term only with $R > 0$; the first is
+[`renderBorder`](DenoiseSharpen.cpp#L2631-L2643)), the second term only with $`R \gt 0`$; the first is
 the larger one except with the B3 filter and $R = 1$ (110 pixels instead of 95 at full resolution).
 `renderBorder` also sets the region of interest in
 [`getRegionsOfInterest`](DenoiseSharpen.cpp#L3080-L3150), so the two always agree. With an Adaptive
@@ -228,12 +228,12 @@ smaller. With the denoise amount $a$ of the channel, the shrinkage is only parti
 ```math
 \tilde w =
 \begin{cases}
-w - a\,T\,\operatorname{sgn}(w) & \text{if } |w| > T, \\
-(1 - a)\, w & \text{otherwise.}
+w - a\,T\,\mathrm{sgn}(w) & \text{if } |w| > T,
+\\ (1 - a)\, w & \text{otherwise.}
 \end{cases}
 ```
 
-With $a = 1$ this is the usual soft threshold $S_T(w) = \operatorname{sgn}(w)\max(|w| - T, 0)$,
+With $a = 1$ this is the usual soft threshold $S_T(w) = \mathrm{sgn}(w)\max(|w| - T, 0)$,
 which section 5 also uses. The figure shows what one coefficient contributes to the result for
 $T = 1$. The blue curve is the soft threshold, which flattens small coefficients and moves large
 ones by $T$. The green curve is the partial shrinkage of a Denoise Amount of 0.5. The red curve
@@ -243,8 +243,8 @@ adds the sharpening of section 5.
 
 Where the signal variance $\sigma_y^2$ comes from decides between the two modes. With an Adaptive
 Radius of 0, it is the mean of $w^2$ over the whole source window, one threshold per level
-([`shrinkAndAddDetails`](DenoiseSharpen.cpp#L2277-L2297)). With an Adaptive Radius $R > 0$ (4 by
-default), it is the mean of $w^2$ in a square window of radius $(R + q)\,2^\ell$ pixels around each
+([`shrinkAndAddDetails`](DenoiseSharpen.cpp#L2277-L2297)). With an Adaptive Radius $`R \gt 0`$ (4 by
+default), it is the mean of $w^2$ in a square window of radius $`(R + q)\,2^\ell`$ pixels around each
 pixel, clipped to the image, so that each pixel gets its own threshold. The window grows with the
 level, like the filter. The local means come from a summed-area table of $w^2$: one pass of prefix
 sums along the rows ([`sumSquaresAlongRow`](DenoiseSharpen.cpp#L1598-L1616)), one along the columns
@@ -276,7 +276,7 @@ a radius $r$ that Sharpen Size $z$ sets
 
 where $A_s$ is the Sharpen Amount (0 by default, and 0 with the Noise output). A size of 8 centres
 the boost on level 0, and each doubling of the size moves it one level coarser. The default size,
-10, gives $r \approx 0.32$. The level then adds $\beta_j\,S_T(w)$ to the result: the strictly
+10, gives $r \approx 0.32$. The level then adds $`\beta_j\,S_T(w)`$ to the result: the strictly
 soft-thresholded coefficient, whatever the denoise amount. The figure shows $\beta_j / A_s$ for
 three sizes.
 
@@ -364,7 +364,7 @@ coefficients is estimated by the median absolute deviation of Donoho and Johnsto
 ([`absoluteDetailsMedian`](DenoiseSharpen.cpp#L1681-L1712), [`madSigma`](DenoiseSharpen.cpp#L1714-L1721)),
 
 ```math
-\hat\sigma_\ell = \frac{\operatorname{median}\,|w_\ell|}{0.6745},
+\hat\sigma_\ell = \frac{\mathrm{median}\,|w_\ell|}{0.6745},
 ```
 
 which is the standard deviation of a Gaussian noise, and is little affected by a few large
@@ -453,7 +453,7 @@ a GPU does well, and a port of the render is possible and worth it; the noise an
 are per-pixel operations: one thread per pixel, one pass each. The decomposition (section 2) is,
 at each level, two separable passes with five (B3) or three (linear) taps, $2^\ell$ pixels apart:
 each output pixel gathers its taps, so it maps to one thread per pixel, with a tile of the input
-and its border in shared (threadgroup) memory, of $q\,2^\ell$ pixels on each side at level
+and its border in shared (threadgroup) memory, of $`q\,2^\ell`$ pixels on each side at level
 $\ell$. The four channels are best processed together, as one RGBA float image, which makes every
 read and write a single vector access. The shrinkage, the sharpening and the reconstruction
 (sections 4 to 6) are again per pixel, and they can be fused into the column pass of their level,
@@ -481,7 +481,7 @@ a sequential float sum, so the global threshold changes only in its last bits. T
 table is already in float on the CPU, and it loses precision far from the corner of the source
 window (section 4); a GPU scan adds in another order, so it rounds differently, by the same order
 of magnitude as a tile and the full render differ today. A box sum computed separably, which reads
-$2(R + q)\,2^\ell + 1$ coefficients per pixel and per direction, would avoid that loss, at a higher
+$`2(R + q)\,2^\ell + 1`$ coefficients per pixel and per direction, would avoid that loss, at a higher
 cost for large radii. The threshold formula needs no change: its $10^{-30}$ floor is a normal float.
 The render does not test for NaN or infinity (see the edge cases): they spread through the filter,
 and a NaN coefficient fails both comparisons of the soft threshold. Fast-math compilation may

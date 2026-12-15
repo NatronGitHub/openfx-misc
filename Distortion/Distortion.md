@@ -108,10 +108,10 @@ format is 1. Write $(x, y)$ for a distorted position relative to the distortion 
 $k_2$ for the radial coefficients, $\sigma$ for the squeeze and $(a_x, a_y)$ for the asymmetric terms; then
 ([the formula](DistortionModel.cpp#L368-L400))
 
-$$
+```math
 x_u = \frac{x}{1 + \left( (k_1 + k_2 r^2)\, r^2 + a_x y^2 \right) / \sigma}, \qquad
 y_u = \frac{y}{1 + (k_1 + k_2 r^2)\, r^2 + a_y x^2},
-$$
+```
 
 and the twist and the anamorphic scale rotate and scale the result about the center
 ([its class](DistortionModel.h#L184-L217)). Without squeeze or asymmetry, this is the radial map
@@ -120,7 +120,7 @@ $r_u = r / (1 + k_1 r^2 + k_2 r^4)$, which the figure below plots for three sets
 ![The radial part of the default model](doc/radial.png)
 
 A positive $k_1$ bends the curve below the identity: the undistorted image is smaller than the distorted one. With
-$k_2 > 0$ as well, the curve reaches a maximum, a fold of the model: beyond it, two distorted radii have the same
+$`k_2 \gt 0`$ as well, the curve reaches a maximum, a fold of the model: beyond it, two distorted radii have the same
 undistorted radius, and the undistorted radii above the maximum have no distorted one. `distort`, solved by Newton,
 then does not converge there. The models report this through `distortConverged` and `undistortConverged`, which also
 try a more robust solver before giving up, and which the region of definition and version 5 use.
@@ -165,19 +165,19 @@ The UV then gets its offset and scale (UV Offset and UV Scale), and the two plug
 For IDistort, with $(u, v)$ the displacement in pixels and $p$ the pixel aspect ratio of version 3 (1 in version 2),
 the position and its derivatives are
 
-$$
+```math
 s = \left(x + \tfrac12 + \frac{u}{p},\; y + \tfrac12 + v\right), \qquad
 S = \begin{pmatrix} 1 + u_x & u_y \\ v_x & 1 + v_y \end{pmatrix},
-$$
+```
 
 where $u_x$, $u_y$, $v_x$ and $v_y$ are the derivatives of the UV along the output $x$ and $y$ (the $u$ ones divided
 by $p$ too). For STMap, with $[X_1, X_2) \times [Y_1, Y_2)$ the source format in pixels
 ([`formatPixels`](Distortion.cpp#L2070-L2078)), $u$ and $v$ are first wrapped (Clamp, Repeat or Mirror), and
 
-$$
+```math
 s = \left(X_1 + u\,(X_2 - X_1),\; Y_1 + v\,(Y_2 - Y_1)\right), \qquad
 S = \begin{pmatrix} u_x\,(X_2 - X_1) & u_y\,(X_2 - X_1) \\ v_x\,(Y_2 - Y_1) & v_y\,(Y_2 - Y_1) \end{pmatrix}.
-$$
+```
 
 The derivatives are taken before the wrap, so a Repeat does not make a footprint as wide as the image at each seam.
 The Blur Channel's value, if any, comes along with the position
@@ -199,12 +199,12 @@ The next step decides how to filter. With $F$ the footprint (the model's in Lens
 footprint $S$, after the upstream transform), the width of the separable kernel along each axis is the length of the
 corresponding row of $F$, between 1 and the widest kernel ([`separableKernelWidth`](Distortion.cpp#L1736-L1742)):
 
-$$
+```math
 w_x = \min\!\left(\max\!\left(1, \sqrt{F_{xx}^2 + F_{xy}^2}\right), w_{\max}\right), \qquad
 w_y = \min\!\left(\max\!\left(1, \sqrt{F_{yy}^2 + F_{yx}^2}\right), w_{\max}\right),
-$$
+```
 
-with $w_{\max} = 2\,b_{\max} + 1$ for the largest blur $b_{\max}$ ([`separableMaxWidth`](Distortion.cpp#L1648-L1652)).
+with $`w_{\max} = 2\,b_{\max} + 1`$ for the largest blur $b_{\max}$ ([`separableMaxWidth`](Distortion.cpp#L1648-L1652)).
 With a blur, [`separableBlurWidths`](Distortion.cpp#L1757-L1770) lengthens the rows of the footprint by the blur
 first. Where both widths are one pixel, up to a tolerance of $1/127$ that absorbs the float rounding of an identity
 map ([`separableWidthIsOnePixel`](Distortion.cpp#L1745-L1749)), the map magnifies, and the filter interpolates the
@@ -248,7 +248,7 @@ The value is finished by [`writePixel`](Distortion.cpp#L2443-L2475), which masks
 copies the channels that are not processed. [`multiThreadProcessImages`](Distortion.cpp#L2479-L2509) runs the three
 stages for every pixel of the render window. With the STMap Output Mode, LensDistortion writes the map instead of the
 image: the red and green channels are the source position normalised to the format,
-$\big((s_x - X_1)/(X_2 - X_1),\; (s_y - Y_1)/(Y_2 - Y_1)\big)$, and blue and alpha are 1, which STMap can apply later
+$`\big((s_x - X_1)/(X_2 - X_1),\; (s_y - Y_1)/(Y_2 - Y_1)\big)`$, and blue and alpha are 1, which STMap can apply later
 to any image of that format.
 
 ## 7. The region of definition
@@ -300,7 +300,7 @@ do.
   edge pixel without Black Outside), also for Box, which would otherwise integrate an infinite area.
 - **Premultiplied with an alpha of 0** (IDistort, STMap 3): transparent black, and that pixel is no neighbour for the
   derivatives.
-- **A huge blur or footprint**: the kernels are at most $2\,b_{\max} + 1$ pixels wide, $b_{\max}$ the size of the
+- **A huge blur or footprint**: the kernels are at most $`2\,b_{\max} + 1`$ pixels wide, $b_{\max}$ the size of the
   source, and positions beyond $10^9$ pixels are black, so a wild map costs a bounded time.
 - **A format less than a pixel wide** (STMap output): its U (or V) is 0.
 - **A transform attached upstream that is not invertible**: it is ignored, as if there were none.

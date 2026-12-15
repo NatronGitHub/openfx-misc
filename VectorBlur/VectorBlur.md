@@ -47,15 +47,15 @@ Everything starts from one vector per pixel, so the first stage decides what tha
 
 [`rawVector`](VectorBlur.cpp#L675-L697) then forms the vector before Motion Amount:
 
-$$
+```math
 (u_0, v_0) = \begin{cases} \dfrac{(U + c_x,\; V + c_y)}{\alpha} & \text{if } \alpha > 0, \\[1ex] (0, 0) & \text{otherwise,} \end{cases}
-$$
+```
 
 and sets it to 0 if either component is not finite, then clamps each component to the range of floats. UV Alpha therefore only unpremultiplies the vectors: a pixel whose alpha is 0 or below does not move, and the colours are never weighted by it. [`splatVector`](VectorBlur.cpp#L826-L839) scales the vector, possibly blurred by the next stage, into pixels of the image being rendered. With Motion Amount $(M_x, M_y)$, render scale $(r_x, r_y)$ and pixel aspect ratio $\rho$ of the Source,
 
-$$
+```math
 (u, v) = \left(u_0 \, \frac{M_x r_x}{\rho},\; v_0 \, M_y r_y\right),
-$$
+```
 
 again set to 0 if not finite. The division by $\rho$ converts the square-pixel $U$ into pixels of the image. These scale factors are computed once per render by [`renderSettings`](VectorBlur.cpp#L1455-L1483).
 
@@ -77,29 +77,29 @@ Every stage so far and every stage after depends on one question: which pixels d
 
 [`segment`](VectorBlur.cpp#L320-L336) measures that segment along its main axis, the axis the vector follows most ($x$ when $|u| \ge |v|$). Call $a$ the component of the vector along the main axis and $b$ the other one. Along the main axis the segment covers $[m_0, m_1]$ with
 
-$$
+```math
 m_0 = \max\!\big(\min(t_0 a, t_1 a),\, -R\big), \qquad m_1 = \min\!\big(\max(t_0 a, t_1 a),\, R\big),
-$$
+```
 
 where the reach $R$ is the width plus the height of the Source in pixels, plus 2, at most $10^5$ (a longer segment adds nothing). On the other axis the line moves by the slope $\kappa = b / a$ per pixel ($|\kappa| \le 1$; $\kappa = 0$ when $a = 0$).
 
 [`forEachCoveredPixel`](VectorBlur.cpp#L416-L438) walks the pixels $k$ of the main axis from $\lfloor m_0 + \tfrac12 \rfloor$ to $\lceil m_1 - \tfrac12 \rceil$. In pixel $k$ the segment is
 
-$$
+```math
 \ell_k = \min\!\big(m_1, k + \tfrac12\big) - \max\!\big(m_0, k - \tfrac12\big)
-$$
+```
 
 long. On the other axis the line is at $\kappa k$, between the pixels $j_0 = \lfloor \kappa k \rfloor$ and $j_0 + 1$; with $f = \kappa k - j_0$, the first gets $\ell_k (1 - f)$ and the second $\ell_k f$. This is a line drawn with antialiasing along the minor axis, and its weights add up to the length of the segment.
 
 [`tapsFrom`](VectorBlur.cpp#L346-L378) turns these into the taps of the blur. For Blur Type Uniform they are used as they are. For Gaussian, [`weighByGaussian`](VectorBlur.cpp#L451-L474) multiplies each tap at $(k, j)$ (main axis, other axis) by
 
-$$
+```math
 \exp\!\left(-\frac{(k - c)^2 + (j - \kappa c)^2}{2 \sigma^2}\right), \qquad c = \frac{m_0 + m_1}{2}, \qquad \sigma = F \cdot \frac{m_1 - m_0}{2} \sqrt{1 + \kappa^2},
-$$
+```
 
 where $F$ is Motion Falloff and $\sigma$ is therefore $F$ times half the length of the segment, measured along the line. The gaussian is taken relative to its largest value on the taps, so that a short segment far from its pixel does not underflow to zero. Motion Falloff is at least 0.08, but a segment shorter than about $10^{-8}$ pixel still has a gaussian of no width: when $\sigma$ is not above $10^{-9}$, [`middleTap`](VectorBlur.cpp#L440-L449) puts all the weight on the pixel at the middle of the segment. Finally [`normalizeTaps`](VectorBlur.cpp#L476-L499) divides the weights by their sum, so that every moving pixel brings a total weight of 1, and drops the gaussian taps lighter than $10^{-7}$. A segment of no length, or one whose weights sum to 0, is a single tap of weight 1 on the pixel itself: a still pixel.
 
-Blur UV Linear uses its own taps, from [`linearTaps`](VectorBlur.cpp#L380-L413): the same pixels, with each weight multiplied by $1 - d / D$, where $d$ is the distance from the tap to the pixel and $D = \max(|t_0|, |t_1|) \cdot \|(u, v)\|$ is the distance from the pixel to the far end of the segment, keeping only positive weights. A segment shorter than one pixel is read as the pixel itself, one pixel long, so that the weights change continuously from a still pixel (weight 1 on itself) to a moving one.
+Blur UV Linear uses its own taps, from [`linearTaps`](VectorBlur.cpp#L380-L413): the same pixels, with each weight multiplied by $1 - d / D$, where $d$ is the distance from the tap to the pixel and $`D = \max(|t_0|, |t_1|) \cdot \|(u, v)\|`$ is the distance from the pixel to the far end of the segment, keeping only positive weights. A segment shorter than one pixel is read as the pixel itself, one pixel long, so that the weights change continuously from a still pixel (weight 1 on itself) to a moving one.
 
 The figure below shows the three kinds of taps for the vector $(5.2, 2.0)$ at the default Shutter Offset. Each square is a pixel, shaded by its weight relative to the largest in its panel; the red square is the pixel whose vector it is, and the orange line is its segment.
 
@@ -138,7 +138,7 @@ The total weight is the same in both panels; Soft Lines only spreads it, which h
 
 Once every Source pixel that can reach the band has been splatted, each pixel of the band holds a sum of weighted colours $S$ and a sum of weights $W$, and [`writeScatterResult`](VectorBlur.cpp#L1103-L1132) turns them into the output. This is where Normalize and the hole fill act, and they decide how the result looks wherever motion is uneven.
 
-A pixel of the format outside the Source counts as a still black pixel: it adds 1 to $W$ and nothing to $S$, so the blur fades to black at the edge of a Source smaller than the format, as if the Source were padded with black. With Normalize, the output is $S / W$ wherever $W > 0$: the mean of the colours that landed on the pixel. A pixel that received no weight at all, inside the format, is a hole and keeps the Source. Without Normalize, the output is $S$ itself: every moving pixel brings a total weight of 1, so brightness is conserved overall, but a pixel that receives little is darker and one that receives a lot is brighter, and a hole is black. The mix with the Source, the mask and the channels that are not processed come last, as in the other filters.
+A pixel of the format outside the Source counts as a still black pixel: it adds 1 to $W$ and nothing to $S$, so the blur fades to black at the edge of a Source smaller than the format, as if the Source were padded with black. With Normalize, the output is $S / W$ wherever $`W \gt 0`$: the mean of the colours that landed on the pixel. A pixel that received no weight at all, inside the format, is a hole and keeps the Source. Without Normalize, the output is $S$ itself: every moving pixel brings a total weight of 1, so brightness is conserved overall, but a pixel that receives little is darker and one that receives a lot is brighter, and a hole is black. The mix with the Source, the mask and the channels that are not processed come last, as in the other filters.
 
 The graph below shows the decision for one output pixel.
 
@@ -176,7 +176,7 @@ The scatter is the usual output, but checking the vectors often matters more tha
 
 The render needs to know which pixels it can draw, and the host needs to know which pixels to ask for; both follow from the scatter above. [`getRegionsOfInterest`](VectorBlur.cpp#L1604-L1623) asks for the whole Source and the same region of the UV input, because the vectors are not known before the render and any pixel of the Source may reach any output pixel.
 
-[`getRoD`](VectorBlur.cpp#L1680-L1757) computes the region of definition. The UV input can move pixels anywhere, so its vectors cannot grow the region before the render; what can is the constant part of the motion, UV Offset, and Grow RoD, which the user sets when the vectors move pixels out of the Source. With the move of UV Offset in pixels $(\delta_x, \delta_y) = (c_x M_x / \rho,\; c_y M_y)$, each side of the Source moves by $(o + \tfrac12)\,\delta$ and grows outwards by $\tfrac12 |\delta|$ plus Grow RoD (in square pixels) plus one pixel for Soft Lines (when anything moves, or with Blur Inside). [`growSide`](VectorBlur.cpp#L1634-L1660) rounds each side outwards, the low sides down and the high sides up, so that the region never cuts the blur. When the total growth is negative (a negative Grow RoD larger than the rest), each side moves in by it instead, and the move of UV Offset does not apply. When the Source covers the format, UV Offset does not grow it, since the pixels outside the format do not move.
+[`getRoD`](VectorBlur.cpp#L1680-L1757) computes the region of definition. The UV input can move pixels anywhere, so its vectors cannot grow the region before the render; what can is the constant part of the motion, UV Offset, and Grow RoD, which the user sets when the vectors move pixels out of the Source. With the move of UV Offset in pixels $`(\delta_x, \delta_y) = (c_x M_x / \rho,\; c_y M_y)`$, each side of the Source moves by $`(o + \tfrac12)\,\delta`$ and grows outwards by $\tfrac12 |\delta|$ plus Grow RoD (in square pixels) plus one pixel for Soft Lines (when anything moves, or with Blur Inside). [`growSide`](VectorBlur.cpp#L1634-L1660) rounds each side outwards, the low sides down and the high sides up, so that the region never cuts the blur. When the total growth is negative (a negative Grow RoD larger than the rest), each side moves in by it instead, and the move of UV Offset does not apply. When the Source covers the format, UV Offset does not grow it, since the pixels outside the format do not move.
 
 The format bounds the result, because only the pixels within it move: [`clampSide`](VectorBlur.cpp#L1662-L1678) keeps each side within the format, unless the mix or a mask lets the Source show through beyond it. A Source entirely outside the format draws nothing, so its region is empty, or the Source's own where the mix or the mask lets it through. The output with Output set to UVs has the Source's region.
 
@@ -226,7 +226,7 @@ The stages above have been described for ordinary vectors and images; these are 
 
 The edge cases above set the bounds; within them, the cost is dominated by the length of the vectors. Let $N$ be the number of pixels of the Source within the format and $L$ the mean length of the segments in pixels.
 
-The scatter costs $O(L)$ per Source pixel for the taps, times 9 with Soft Lines, plus $O(L)$ for a segment cut at the edges. Each band visits every pixel of the rows that may reach it, so with bands of height $h$ and a vertical reach of $r$ rows (up and down together), the total is about $N \,(1 + r / h)$ pixel visits, of which only those that reach the band compute taps. Each band keeps one accumulator of $n + 1$ doubles per pixel of its window, for $n$ components.
+The scatter costs $O(L)$ per Source pixel for the taps, times 9 with Soft Lines, plus $O(L)$ for a segment cut at the edges. Each band visits every pixel of the rows that may reach it, so with bands of height $h$ and a vertical reach of $r$ rows (up and down together), the total is about $`N \,(1 + r / h)`$ pixel visits, of which only those that reach the band compute taps. Each band keeps one accumulator of $n + 1$ doubles per pixel of its window, for $n$ components.
 
 Blur UV adds $O(N L)$ on one thread, once per render call, over the whole Source within the format, and keeps five doubles per pixel while it runs, then two floats per pixel for the field. On a large image with long vectors this is the slowest stage, since it does not use the threads; it is also repeated for every tile when the host renders in tiles.
 
