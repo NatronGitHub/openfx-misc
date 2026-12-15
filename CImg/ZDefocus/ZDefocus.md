@@ -228,23 +228,23 @@ Chakravarty [[1]](#ref-1) that the classical image-space methods above share.
 ## 1. The thin-lens model
 
 Every stage of the plug-in computes something that this model defines, so it comes first. A thin
-lens of focal length $f$ and aperture diameter $A = f/F_\#$ ($F_\#$ is the f-number) is focused at
+lens of focal length $f$ and aperture diameter $`A = f/F_\#`$ ($`F_\#`$ is the f-number) is focused at
 the distance $z_f$: the sensor is at the image distance $\ell_f = f z_f/(z_f - f)$. A point at the
 distance $z$ is imaged at $\ell = f z/(z - f)$, and its cone of light cuts the sensor in a disc,
 the circle of confusion [[1]](#ref-1) (1981). By similar triangles, its diameter $c$ on the sensor
 is
 
-$$
+```math
 c = A\,\frac{\lvert \ell - \ell_f\rvert}{\ell} = \frac{A f}{z_f - f}\left\lvert 1 - \frac{z_f}{z}\right\rvert .
-$$
+```
 
 Three consequences shape the plug-in. At infinity the diameter is $c_\infty = A f/(z_f - f)$, so
-$c = c_\infty\,\lvert 1 - z_f/z\rvert$: the blur is $c_\infty$ times a *normalized defocus*
+$`c = c_\infty\,\lvert 1 - z_f/z\rvert`$: the blur is $c_\infty$ times a *normalized defocus*
 $\lvert z_f/z - 1\rvert$, which is 0 at the focus plane, 1 at infinity, and grows without bound for
 near objects (it is 1 at $z = z_f/2$ and 2 at $z = z_f/3$). Written as
-$c = c_\infty z_f\,\lvert 1/z - 1/z_f\rvert$, the blur is linear in inverse depth. And for a
+$`c = c_\infty z_f\,\lvert 1/z - 1/z_f\rvert`$, the blur is linear in inverse depth. And for a
 rectified stereo pair of baseline $b$ and focal length $f_{px}$ in pixels, the disparity is
-$d = b f_{px}/z$, so the blur in pixels is about $(A/b)\,\lvert d - d_f\rvert$: linear in
+$d = b f_{px}/z$, so the blur in pixels is about $`(A/b)\,\lvert d - d_f\rvert`$: linear in
 disparity, with no need to know the distance, which is why synthetic defocus from stereo or
 dual-pixel data works directly in disparity [[51]](#ref-51) (2015), [[54]](#ref-54) (2018).
 
@@ -260,7 +260,7 @@ pixels, so `Size` is 17. Since only the ratio $z_f/z$ matters, the depth map can
 as long as the focus and the depth of field are in the same unit. Two caveats follow from the
 same formula: for a fixed lens, $c_\infty$ is about proportional to $1/z_f$, so animating the
 focus with a constant `Size` is not a focus pull at a fixed aperture; and the physical blur
-$K\,\lvert 1/z - 1/z_f\rvert$, with $K$ in pixel-depth units, is the Direct math of section 5.
+$`K\,\lvert 1/z - 1/z_f\rvert`$, with $K$ in pixel-depth units, is the Direct math of section 5.
 
 The model has the usual limits of post-process depth of field [[1]](#ref-1) (1981), [[12]](#ref-12)
 (2003): no vignetting or cat's-eye bokeh, no aberrations, no focus breathing, no diffraction, and
@@ -326,8 +326,8 @@ radius $r$ in pixels ([`blurPadding()`](../CImgAperture.h#L74-L81),
 asks the host for the same padding, converted to canonical coordinates, and also for the Focal
 Point pixel of the Depth input and, with the Image filter, for the whole Filter image.
 
-Blur sizes are in canonical coordinates. A canonical radius $r$ is $r\,s_y$ pixels along y and
-$r\,s_x/p$ along x, with $(s_x, s_y)$ the render scale and $p$ the pixel aspect ratio
+Blur sizes are in canonical coordinates. A canonical radius $r$ is $`r\,s_y`$ pixels along y and
+$`r\,s_x/p`$ along x, with $(s_x, s_y)$ the render scale and $p$ the pixel aspect ratio
 ([`pixelRadius()`](../CImgAperture.h#L91-L100)), so that on non-square pixels the bokeh is a circle on the
 displayed image and an ellipse in pixels.
 
@@ -377,17 +377,17 @@ infinity, so Far = 1 has its far plane ($v = 1$) at infinity and Far = -1 has it
 the negated maths, $\lvert C\rvert$ is the value of $\lvert Z\rvert$ in focus, so the focus can be
 given with either sign. The blur radius is then
 
-$$
-b = \operatorname{sign}(s)\;\mathrm{Size}\cdot\max\!\left(0,\ \lvert s\rvert - \frac{\mathrm{dof}}{2}\right),
-$$
+```math
+b = \mathrm{sign}(s)\;\mathrm{Size}\cdot\max\!\left(0,\ \lvert s\rvert - \frac{\mathrm{dof}}{2}\right),
+```
 
 with dof the Depth of Field ([`BlurModel::blurRadius()`](CImgZDefocus.cpp#L502-L515)). For Depth and
 Far = 0 with no depth of field, this is the thin-lens formula
 $\mathrm{Size}\cdot\lvert 1 - z_f/z\rvert$, and `Size` is the blur at infinity, whatever the
 focus. The Depth of Field is a dead zone: it subtracts from the defocus and never adds blur, so
 the blur stays continuous and monotonic in depth. For the depth and disparity maths it is in
-units of normalized defocus, so the in-focus range is $[w_f(1 - \mathrm{dof}/2),\ w_f(1 +
-\mathrm{dof}/2)]$ in inverse depth, symmetric in inverse depth as the physical depth of field is;
+units of normalized defocus, so the in-focus range is $[w_f(1 - \mathrm{dof}/2),\ w_f(1 + \mathrm{dof}/2)]$
+ in inverse depth, symmetric in inverse depth as the physical depth of field is;
 for Direct and -Direct it is in the units of the Depth input.
 
 Direct and -Direct give the same blur radius, $\mathrm{Size}\cdot\lvert v - C\rvert$, and only
@@ -410,17 +410,17 @@ Let $m$ be Maximum Size, $r_0 = 10/23$ the smallest blurred radius, $M = m - r_0
 number of levels on each side of the focus and $c$ the Layer Curve clamped to $[-1, 1]$ (the param has no hard range). The radius at
 the position $u \in [0, 1]$ is
 
-$$
+```math
 R(u) = \begin{cases}
-(1 - c)\,M u + c\left(r_0 + M\,\max(0, u - r_0/M)^2\right) & c \ge 0,\\
-(1 + c)\,M u - c\left(r_0 + M\sqrt{\max(0, u - r_0/M)}\right) & c < 0.
+(1 - c)\,M u + c\left(r_0 + M\,\max(0, u - r_0/M)^2\right) & c \ge 0,
+\\ (1 + c)\,M u - c\left(r_0 + M\sqrt{\max(0, u - r_0/M)}\right) & c < 0.
 \end{cases}
-$$
+```
 
 The step boundaries are $R(k/(N + 1/2))$ for $k = 1, \dots, N$; the level of a blur radius
 $\lvert b\rvert$ (clamped to $m$) is the number of boundaries at or below it, and the kernel of
-level $k < N$ is the middle of its step, $\tfrac12\left(R(\tfrac{k}{N + 1/2}) + R(\tfrac{k +
-1}{N + 1/2})\right)$, while level $N$ has the radius $R(1)$. With Automatic Layer Spacing,
+level $k \lt N$ is the middle of its step,
+$\tfrac12\left(R(\tfrac{k}{N + 1/2}) + R(\tfrac{k + 1}{N + 1/2})\right)$, while level $N$ has the radius $R(1)$. With Automatic Layer Spacing,
 $N = \min(\lceil 2m\rceil, 50)$ and $c = 1$: the boundaries are evenly spaced in
 $\sqrt{r - r_0}$, which makes the steps finer for small blurs, where the eye sees them best, and
 the last level has the radius $r_0 + (M - r_0)^2/M$, about $m - 0.87$. Without it, $N$ is Depth
@@ -474,9 +474,9 @@ out-of-focus pixel whose Rec. 709 luminance $0.2126R + 0.7152G + 0.0722B$ (after
 correction) is above Bloom Threshold has its RGB multiplied by the factor of its level
 ([`bloomFactors()`](CImgZDefocus.cpp#L756-L773)),
 
-$$
+```math
 g_k = 1 + (\mathrm{Bloom\ Gain} - 1)\,\frac{R_k}{R_{\max}},
-$$
+```
 
 with $R_k$ the kernel radius of its level (0 for an unblurred level 0) and $R_{\max}$ the radius
 of the last level. The boost grows with the blur, the most blurred highlights get the full gain,
@@ -522,14 +522,14 @@ other pixels of level 0, which get its kernel only when level 0 is blurred.
 ### 8.1 The kernel radii of a slice
 
 The kernel of slice $k$ has the radius $R_{\lvert k\rvert}$ of its level (section 6), converted to
-pixels ([`slicePixelRadius()`](CImgZDefocus.cpp#L1364-L1379)): $r_x = R\,s_x/p$ and $r_y = R\,s_y$ with
+pixels ([`slicePixelRadius()`](CImgZDefocus.cpp#L1364-L1379)): $`r_x = R\,s_x/p`$ and $`r_y = R\,s_y`$ with
 the render scale and the pixel aspect ratio of section 3, then shrunk along one axis by Aspect
 Ratio $\eta$ ([`aspectRadius()`](CImgZDefocus.cpp#L1200-L1214)), $r_x \leftarrow r_x\min(1, \eta)$ and
 $r_y \leftarrow r_y\min(1, 1/\eta)$, so that the larger dimension of the kernel stays twice the
 blur radius. $\eta$ is clamped to $[0.01, 100]$ first, so that 0 or less gives a vertical line,
 as in DefocusCImg, and NaN is 1. The Image filter is the exception: the Filter image has the Source's pixels, so it
 keeps its shape in pixels, and its radius is the same number of pixels along x and y,
-$R\,s_x = R\,s_y$ at a uniform render scale, whatever the pixel aspect ratio and Aspect Ratio.
+$`R\,s_x = R\,s_y`$ at a uniform render scale, whatever the pixel aspect ratio and Aspect Ratio.
 
 ### 8.2 The slice layer
 
@@ -544,10 +544,10 @@ channels) hold the premultiplied Source times the slice weight of each pixel, an
 holds the weight itself, the slice mask $M_k$ ([`setWeightedImage()`](CImgZDefocus.cpp#L574-L597)).
 The in-focus pixels are left out of slice 0 here; section 8.6 merges them separately.
 
-For a slice in front of the focus ($k > 0$) with Fill Foreground on, the layer has $n_c + 1$ more
+For a slice in front of the focus ($k \gt 0$) with Fill Foreground on, the layer has $n_c + 1$ more
 channels: the premultiplied Source behind the slice and its mask, with the weight of
 [`behindWeight()`](CImgZDefocus.cpp#L560-L572), which is 1 for the pixels behind slice $k$ (slice
-$j < k$) that are not blurrier than it ($\lvert j\rvert \le k$). The blurrier pixels are left
+$j \lt k$) that are not blurrier than it ($\lvert j\rvert \le k$). The blurrier pixels are left
 out because they would be blurred here with the smaller kernel of slice $k$ and show as sharp
 texture around the blurred foreground. This background is blurred from the pixels around the
 slice, so the crop is grown by twice the kernel padding. Both halves of the layer go through the
@@ -564,15 +564,15 @@ mirrors it), which is the right operation for a point spread function. In what f
 $(r_x, r_y)$ are the kernel radii in pixels of section 8.1.
 
 **The Gaussian** ([`gaussianBlur()`](../CImgAperture.h#L222-L233)) has the standard deviation $r/\sqrt8$
-along each axis, truncated to $\lvert dx\rvert \le \lfloor r_x\rfloor$ and $\lvert dy\rvert \le
-\lfloor r_y\rfloor$ ([`truncatedGaussianBlur()`](../CImgAperture.h#L178-L220)). With this
+along each axis, truncated to $\lvert dx\rvert \le \lfloor r_x\rfloor$ and
+$\lvert dy\rvert \le \lfloor r_y\rfloor$ ([`truncatedGaussianBlur()`](../CImgAperture.h#L178-L220)). With this
 standard deviation, the Gaussian at the radius is $e^{-4}$, 1.8 % of its peak, so the truncation
 gives it the support of the disc, and an exact tile, while changing it little. It is separable,
 and spreads less than the disc (0.72 to 0.76 times its standard deviation), so draft and proxy
 renders, which always use it, look slightly sharper than a Disc render.
 
 **The Disc** ([`discBlur()`](../CImgAperture.h#L530-L547)) is an exact antialiased ellipse. Its edge is the
-ellipse of radii $(e_x, e_y) = (r_x, r_y)\,(e - 1/2)/e$, with $e = \max(r_x, r_y)$: half a
+ellipse of radii $`(e_x, e_y) = (r_x, r_y)\,(e - 1/2)/e`$, with $e = \max(r_x, r_y)$: half a
 pixel inside the blur radius along the larger axis ([`kDiscEdgeInset`](../CImgAperture.h#L235-L239)),
 so that along that axis the kernel pixels, those that the ellipse covers even partly, are the
 pixels whose centers are within the blur radius, and the kernel fits the blur padding. Each
@@ -637,9 +637,9 @@ channel of the Filter, and the masks with the Filter Channel.
 
 Each aperture can blur directly or with an FFT of the same kernel, and the choice only changes
 the cost, so it is made by a cost model ([`convolutionCost()`](../CImgAperture.h#L152-L162)). A direct
-convolution costs $T$ taps per pixel of the image, $T\,WH$ in all, with $W\times H$ the size of
+convolution costs $T$ taps per pixel of the image, $`T\,WH`$ in all, with $W\times H$ the size of
 the layer. An FFT convolution of the image zero-padded by the kernel costs
-$\kappa\,F$, with $\kappa = 100$ ([`kFFTCost`](../CImgAperture.h#L66-L68), measured with pocketfft on
+$`\kappa\,F`$, with $\kappa = 100$ ([`kFFTCost`](../CImgAperture.h#L66-L68), measured with pocketfft on
 1920x1080 frames) and $F$ the area of the padded FFT image, each side rounded up to a fast FFT
 size (`cimgFFTSize()` in [CImgFFTConvolve.h](../CImgFFTConvolve.h): the smallest 5-smooth number
 at least as large). The flowchart shows the choice for each aperture.
@@ -670,7 +670,7 @@ Once the slice is blurred, it is merged over the result, but a blurred foregroun
 that this subsection solves first. A blurred foreground object should be semi-transparent near its
 edges and show the background behind it, which a single image does not contain: the background
 slice has a hole where the foreground is. Without a fill, inside the silhouette the background
-contributes nothing, the coverage there is the foreground's blurred mask $a < 1$, and the final
+contributes nothing, the coverage there is the foreground's blurred mask $a \lt 1$, and the final
 division by the coverage gives the pure foreground colour; just outside, the pixel is
 $aF + (1 - a)B$. With $a \approx 1/2$ on both sides of the silhouette, the output jumps from $F$ to
 $(F + B)/2$: the blurred foreground has a hard inner edge, the "partial occlusion" problem of
@@ -680,15 +680,15 @@ layered methods [[13]](#ref-13) (2003), [[15]](#ref-15) (2005), [[26]](#ref-26) 
 With Fill Foreground, [`fillHiddenBackground()`](CImgZDefocus.cpp#L657-L694) fills it before the
 merge. Let $\alpha$ be the coverage of the result at a pixel, $a$ the blurred slice mask, and
 $\beta$ and $B_\beta$ the blurred mask and premultiplied colour of the background behind the
-slice (section 8.2). Where $\alpha < 1$ and $a$ is above a tenth of the mask of a single pixel,
+slice (section 8.2). Where $\alpha \lt 1$ and $a$ is above a tenth of the mask of a single pixel,
 $0.1/\max(1, \pi r_x r_y)$ ([`kFillMinPixelMask`](CImgZDefocus.cpp#L282-L284)), the uncovered part
 $1 - \alpha$ of the result gets the estimate $B_\beta/\beta$ of the hidden background, in the
 proportion $\min(1, \beta/(1 - a))$ of the part of the kernel that is not the slice:
 
-$$
+```math
 \text{result} \mathrel{+}= \frac{1 - \alpha}{\max(\beta,\ 1 - a)}\,B_\beta,\qquad
 \alpha \mathrel{+}= (1 - \alpha)\,\min\!\left(1,\ \frac{\beta}{1 - a}\right).
-$$
+```
 
 The fill is partial where the background around is only partly known, and the final division by
 the coverage fills the rest with the visible background, as without the fill. The same proportion
@@ -701,9 +701,9 @@ foreground-to-background difference, the slope of the blur itself.
 [[5]](#ref-5) (1984): with $a$ the blurred mask clamped to $[0, 1]$ and $L$ the blurred
 premultiplied colour of the slice,
 
-$$
+```math
 \text{result} \leftarrow L + (1 - a)\,\text{result},\qquad \alpha \leftarrow a + (1 - a)\,\alpha .
-$$
+```
 
 The coverage $\alpha$, in the last channel of the result, is what the output divides by: where a
 far slice has a hole (the pixels of a nearer slice), its blurred colour and its blurred mask are
@@ -743,12 +743,12 @@ box and the kernel is $2\lceil r\rceil + 1$ pixels wide. Each row is a span whos
 the fraction of it that the span covers, and the last row has the fraction of it that the
 disc covers:
 
-$$
+```math
 w(d_x, d_y) = \min\bigl(1, \max(0, h(d_y) - (|d_x| - 1))\bigr)\,
 \min\bigl(1, \max(0, r_y - (|d_y| - 1))\bigr),
 \qquad
 h(d_y) = r_x \sqrt{1 - \left(\frac{\max(0, |d_y| - 1)}{r_y}\right)^2}.
-$$
+```
 
 Its rows are sums of nested boxes, as the Disc's (section 8.3), so it goes through the same
 prefix sums ([`boxRowBlur()`](../CImgAperture.h#L491-L528) with `eDiscEdgeSpan`), and the same
@@ -887,7 +887,7 @@ here, since each one involves several stages.
   whole slice on the FFT path and over the rest of its row on the Disc's direct path, since the
   sums round to that value's precision. On the Source edge, a non-finite pixel is repeated over
   the padding beyond it, as any edge pixel (section 4). The output holds no infinity and no NaN:
-  the output mix gives an infinity as $\pm$FLT_MAX and a NaN (an infinity and its opposite in
+  the output mix gives an infinity as ±FLT_MAX and a NaN (an infinity and its opposite in
   one kernel, or an infinity over a coverage near 0) as 0.
 - **Image borders.** Outside of the Source, the edge pixels are repeated with their depth (section
   4): the borders are neither darkened nor brightened, but a highlight on the border is repeated
@@ -908,20 +908,20 @@ non-empty slice blurs $n_c + 1$ channels over its grown bounding box ($2n_c + 2$
 front of the focus with Fill Foreground, over a box grown twice as much). Per slice that spans the
 whole region, a direct blur costs about
 
-- $(n_c + 1)\,P\,(4r + 2)$ for the Gaussian, two 1D passes of $2r + 1$ taps;
-- $(n_c + 1)\,P\,2(2r + 1 + n_e)$ for the Disc, with $n_e$ the edge pixels of the ellipse, about
+- $`(n_c + 1)\,P\,(4r + 2)`$ for the Gaussian, two 1D passes of $2r + 1$ taps;
+- $`(n_c + 1)\,P\,2(2r + 1 + n_e)`$ for the Disc, with $n_e$ the edge pixels of the ellipse, about
   $2r$: linear in $r$;
-- $(n_c + 1)\,P\,(2r + 1)^2$ for the blend, the Bladed and the Image filters, with one convolution
+- $`(n_c + 1)\,P\,(2r + 1)^2`$ for the blend, the Bladed and the Image filters, with one convolution
   per channel for Image with Use Input Channels;
 
-and an FFT blur about $100\,F$ per channel, with $F$ the padded FFT area, whatever the kernel
+and an FFT blur about $`100\,F`$ per channel, with $F$ the padded FFT area, whatever the kernel
 size (section 8.4), so the cost of a slice stops growing with its blur once the FFT is cheaper.
 
 The number of slices depends on the depth. On a depth gradient, the slices are strips, each grown
 by its kernel radius, so the cost grows with the number of levels that the gradient spans; with a
 scattered depth (foliage, noise), every level used spans the frame, up to $2N + 1$ full-frame
 slices (101 from Maximum Size 25 on, 41 at Maximum Size 10). A tile adds the padding of Maximum
-Size on each side, so small tiles cost $(t + 2\,\mathrm{pad})^2/t^2$ times more than their own
+Size on each side, so small tiles cost $`(t + 2\,\mathrm{pad})^2/t^2`$ times more than their own
 $t^2$ pixels. On the FFT path, each pixel that the FFT leaves out (section 12) costs one kernel
 area per slice, as a direct convolution would. The memory is the Source ($n_c$ floats per pixel),
 the slice coordinates, the result ($n_c + 1$) and one layer ($n_c + 1$, or $2n_c + 2$), plus
@@ -968,8 +968,8 @@ and uploaded.
 prefix sums and the per-pixel accumulation of its boxes. Metal has no double, and consumer CUDA
 and OpenCL devices run it many times slower than float. In float, a box, the difference of two
 prefix sums of a row of $W$ values of magnitude $v$, has a relative error of about
-$\varepsilon\,W$, with $\varepsilon = 2^{-24}$ (the prefix sum's own error grows to about
-$\varepsilon\,W^2 v/2$): $2.4\times 10^{-4}$ on a 4K row, close to the $10^{-3}$ tolerance of the
+$`\varepsilon\,W`$, with $\varepsilon = 2^{-24}$ (the prefix sum's own error grows to about
+$`\varepsilon\,W^2 v/2`$): $2.4\times 10^{-4}$ on a 4K row, close to the $10^{-3}$ tolerance of the
 parity tests and visible in the darks next to a highlight. The scan should therefore restart
 every tile of 256 pixels or so (a box then subtracts at most two tile-local sums and adds the
 tile totals between them), or use a compensated (two-float) sum; with either, a float kernel
@@ -1041,14 +1041,14 @@ record each difference below with a bound on its size.
   from a radius of 8 on. The kernel levels themselves match the reference's steps within
   $3\cdot10^{-5}$ pixel.
 - **The maths.** The reference's -Depth gives the blur $2 - d$ (in units of `Size`) instead of
-  $d$ for $C > 0$, and its -Depth, Far = 1, Far = -0 and Far = -1 put the pixels that are farther
+  $d$ for $C \gt 0$, and its -Depth, Far = 1, Far = -0 and Far = -1 put the pixels that are farther
   than the focus plane in front of it; ZDefocusCImg follows the documented meaning of each math.
 - **Blur Inside.** The reference blurs only the pixels whose blur is exactly 0 and leaves the
   other pixels of level 0 sharp, a sharp band between the softened focus and the blurred
   background; ours softens every pixel that the defocus does not blur. Its kernel is also
   slightly stronger: $[0.126653, 0.746694, 0.126653]$ against our $[1/8, 3/4, 1/8]$.
 - **The Bloom.** The reference multiplies a highlight by
-  $1 + (\mathrm{Gain} - 1)\,R/\mathrm{Maximum\ Size}$, so the highlights at Maximum Size never get
+  $`1 + (\mathrm{Gain} - 1)\,R/\mathrm{Maximum\ Size}`$, so the highlights at Maximum Size never get
   the full gain, boosts the unblurred pixels of level 0, and on non-square pixels counts its level
   0 as its radius times the pixel aspect ratio. Ours divides by the radius of the last level and
   leaves the unblurred pixels alone. Its threshold applies to the Rec. 601 luma, ours to the Rec.

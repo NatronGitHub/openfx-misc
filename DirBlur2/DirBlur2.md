@@ -61,11 +61,15 @@ The parameters are in canonical coordinates, but the blur works on pixels of the
 
 The geometry then depends on the type. [`linearGeometry`](DirBlur2.cpp#L1466-L1478) turns the direction into a step per sample. [`centreGeometry`](DirBlur2.cpp#L1484-L1497) places the centre of Zoom and Radial in the pixels of the (possibly shrunk) image. Let $(c_x, c_y)$ be the centre in pixels, measured from the bottom-left corner of pixel $(0, 0)$:
 
-$$c_x = \frac{\text{Center}_x \cdot r}{p}, \qquad c_y = \text{Center}_y \cdot r .$$
+```math
+c_x = \frac{\text{Center}_x \cdot r}{p}, \qquad c_y = \text{Center}_y \cdot r .
+```
 
 The centre used by the samples is the index of the pixel whose centre it is, in the image $q$ times smaller:
 
-$$z_x = \frac{c_x}{q} - \frac{1}{2}, \qquad z_y = \frac{c_y}{q} - \frac{1}{2} .$$
+```math
+z_x = \frac{c_x}{q} - \frac{1}{2}, \qquad z_y = \frac{c_y}{q} - \frac{1}{2} .
+```
 
 The division by $q$ is done on the position measured from the corner, not on the index. That is what keeps the blur in place at every Quality, and the Quality section comes back to it. Finally, [`zoomOptions`](DirBlur2.cpp#L1503-L1512) reads the direction of Zoom (outward for a negative Length), Pixel Offset ([`pixelOffsetSamples`](DirBlur2.cpp#L1190-L1200)) and Holdout. A Length of 0 is no blur at all, whatever Pixel Offset and Holdout are. At Quality 1, and in DirBlur2Bare, that makes the plug-in an identity ([`isIdentity`](DirBlur2.cpp#L1567-L1604)); at a Quality above 1, DirBlur2 still shrinks and enlarges the Source.
 
@@ -77,7 +81,9 @@ Linear is the simplest geometry, so it comes first. Its direction is a unit vect
 
 Sample $k$ of the pixel $(x, y)$ is at
 
-$$\left(x - \frac{k}{s}\,\frac{d_x}{a},\; y - \frac{k}{s}\, d_y\right), \qquad k = 0, \dots, n - 1,$$
+```math
+\left(x - \frac{k}{s}\,\frac{d_x}{a},\; y - \frac{k}{s}\, d_y\right), \qquad k = 0, \dots, n - 1,
+```
 
 so the samples go back against the direction. A Pixel Aspect $a$ divides the horizontal step, as if the pixels were $a$ times wider. Each position is rounded to the nearest pixel with [`nearestPixel`](DirBlur2.cpp#L223-L230), $\lfloor v + 0.5 \rfloor$, so halves go up. Then it is moved to the nearest pixel of the format, which makes Linear read the edge pixels outside the format. Outside the Source but inside the format, it reads black.
 
@@ -91,11 +97,15 @@ The eight samples step down and to the left, against the direction up-right, one
 
 Zoom replaces the fixed direction of Linear with one direction per pixel: the ray from the pixel to the centre. [`zoomRay`](DirBlur2.cpp#L727-L760) computes that ray. The vector from the centre is $(v_x, v_y) = (x - z_x, y - z_y)$, and with Pixel Aspect its length is
 
-$$\ell = \sqrt{(a\,v_x)^2 + v_y^2} .$$
+```math
+\ell = \sqrt{(a\,v_x)^2 + v_y^2} .
+```
 
 Sample $k$ of the pixel is at
 
-$$\left(x - \frac{k}{s}\,\frac{a\,v_x}{\ell\,|a|},\; y - \frac{k}{s}\,\frac{v_y}{\ell}\right),$$
+```math
+\left(x - \frac{k}{s}\,\frac{a\,v_x}{\ell\,|a|},\; y - \frac{k}{s}\,\frac{v_y}{\ell}\right),
+```
 
 $1/s$ pixel apart along the ray, towards the centre, or away from it with a negative Length (the signs of both steps change). A pixel closer to the centre than $L$ would overshoot it, so it takes only $\max(1, \lfloor \ell s \rfloor)$ samples, and the samples of the plain walk do not go past the centre (with a holdout, the walk may go one pixel past it, as the next section explains). The pixel at the centre ($\ell = 0$) has no direction, so it is its only sample ([`zoom`](DirBlur2.cpp#L802-L820)).
 
@@ -127,13 +137,15 @@ flowchart LR
     C -- no --> E
 ```
 
-The loop above is [`zoomWalk`](DirBlur2.cpp#L762-L800): `skip` is the Pixel Offset, `wanted` is $n$ (plus the added samples, with a holdout), and `tMax` is the distance limit along the ray. Without a holdout, the samples that a negative Pixel Offset adds ($k < 0$) are not counted in `taken`, so the walk still takes its $n$ samples from $k = 0$; with a holdout, they count towards `wanted`, which includes them.
+The loop above is [`zoomWalk`](DirBlur2.cpp#L762-L800): `skip` is the Pixel Offset, `wanted` is $n$ (plus the added samples, with a holdout), and `tMax` is the distance limit along the ray. Without a holdout, the samples that a negative Pixel Offset adds ($`k \lt 0`$) are not counted in `taken`, so the walk still takes its $n$ samples from $k = 0$; with a holdout, they count towards `wanted`, which includes them.
 
 ## Radial: samples on an arc
 
-Radial keeps Zoom's centre but moves the samples around it instead of towards it. [`radial`](DirBlur2.cpp#L840-L865) works in polar coordinates, with $x$ multiplied by Pixel Aspect. The pixel is at distance $\rho = \sqrt{(a\,v_x)^2 + v_y^2}$ from the centre. Its start angle is $\varphi_0 = \arctan\left(\frac{v_y}{a\,v_x}\right)$, given by [`radialStartAngle`](DirBlur2.cpp#L824-L838): it is $\pm\pi/2$ on the vertical line through the centre. Left of the centre the distance is taken negative instead of adding half a turn: let $\rho_\pm$ be that signed distance, and $\delta$ the angle between two samples, negative for a clockwise blur. Sample $k$ is at
+Radial keeps Zoom's centre but moves the samples around it instead of towards it. [`radial`](DirBlur2.cpp#L840-L865) works in polar coordinates, with $x$ multiplied by Pixel Aspect. The pixel is at distance $`\rho = \sqrt{(a\,v_x)^2 + v_y^2}`$ from the centre. Its start angle is $`\varphi_0 = \arctan\left(\frac{v_y}{a\,v_x}\right)`$, given by [`radialStartAngle`](DirBlur2.cpp#L824-L838): it is $\pm\pi/2$ on the vertical line through the centre. Left of the centre the distance is taken negative instead of adding half a turn: let $\rho_\pm$ be that signed distance, and $\delta$ the angle between two samples, negative for a clockwise blur. Sample $k$ is at
 
-$$\left(z_x + \frac{\rho_\pm \cos(\varphi_0 + k\,\delta)}{a},\; z_y + \rho_\pm \sin(\varphi_0 + k\,\delta)\right),$$
+```math
+\left(z_x + \frac{\rho_\pm \cos(\varphi_0 + k\,\delta)}{a},\; z_y + \rho_\pm \sin(\varphi_0 + k\,\delta)\right),
+```
 
 on the ellipse through the pixel, $1/|a|$ times as wide as it is high (a circle at Pixel Aspect 1).
 
@@ -145,7 +157,7 @@ The red pixel is turned 40 degrees counter-clockwise around the green cross, one
 
 ## Quality: the blur of a smaller image
 
-The geometry sections assumed $q = 1$. Quality $q > 1$ reuses all of them on an image $q$ times smaller, so it can be explained only now. The steps are in [`processShrunk`](DirBlur2.cpp#L683-L714).
+The geometry sections assumed $q = 1$. Quality $`q \gt 1`$ reuses all of them on an image $q$ times smaller, so it can be explained only now. The steps are in [`processShrunk`](DirBlur2.cpp#L683-L714).
 
 ```mermaid
 flowchart LR
@@ -205,7 +217,7 @@ The geometry above has a few points where the formulas need care. Each case belo
 
 ## Cost
 
-Each output pixel costs one read per sample, so the render time is proportional to the number of output pixels times the number of samples: $n \approx L s$ for Linear and Zoom, and about $\theta \rho\, s / 57.3$ for Radial far from the centre. Linear is summed row by row, so its reads are sequential within a row. Zoom with a holdout may walk further than $n$ steps to replace held samples, up to $2^{24}$ steps. Quality $q$ divides the number of blurred pixels by $q^2$, and for Linear and Zoom also Length by $q$, so their blur costs about $q^3$ times less (Radial, whose Length is an angle, about $q^2$). The box means and the bilinear enlargement add a cost proportional to the image size.
+Each output pixel costs one read per sample, so the render time is proportional to the number of output pixels times the number of samples: $n \approx L s$ for Linear and Zoom, and about $`\theta \rho\, s / 57.3`$ for Radial far from the centre. Linear is summed row by row, so its reads are sequential within a row. Zoom with a holdout may walk further than $n$ steps to replace held samples, up to $2^{24}$ steps. Quality $q$ divides the number of blurred pixels by $q^2$, and for Linear and Zoom also Length by $q$, so their blur costs about $q^3$ times less (Radial, whose Length is an angle, about $q^2$). The box means and the bilinear enlargement add a cost proportional to the image size.
 
 ## Porting to the GPU
 

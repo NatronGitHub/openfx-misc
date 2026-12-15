@@ -85,9 +85,9 @@ starts. [`getTransformParams`](GodRays.cpp#L774-L817) reads the parameters into 
 [`GodRaysTransform`](GodRays.cpp#L674-L685): the center $c$, the translation $t$, the scale $(s_x, s_y)$, the
 rotation $\theta$ (in degrees), the skews $(k_x, k_y)$ and their order. The full transform maps a point $x$ to
 
-$$
+```math
 M(x) = c + t + L\,(x - c),
-$$
+```
 
 where $L$ is the $2\times2$ linear part made of the scale, the rotation and the skews. Version 2 counts a negative
 Scale as its absolute value, and a Scale whose magnitude is below $10^{-5}$ (0 included) as $10^{-5}$
@@ -96,22 +96,22 @@ every intermediate scale $s^{k/N}$ tends to 0 with $s$, so any floor is a choice
 Scale of 0 close to those of the reference renders (the last section says how close).
 
 [`godRaysInterpolate`](GodRays.cpp#L690-L724) gives the linear part $L_a$ at the amount $a$: the scale $s^a$ along
-each axis (geometric), the rotation $a\,\theta$ and the skews $a\,k_x$ and $a\,k_y$. Version 1 interpolates a Scale
-of 0 or less linearly instead, as $1 + (s - 1)\,a$, so that its rays go through the light. The translation cannot be
+each axis (geometric), the rotation $`a\,\theta`$ and the skews $`a\,k_x`$ and $`a\,k_y`$. Version 1 interpolates a Scale
+of 0 or less linearly instead, as $`1 + (s - 1)\,a`$, so that its rays go through the light. The translation cannot be
 interpolated linearly as well, because the copies would then drift away from the spiral or the zoom that the other
 controls describe. The power $M^a$ of the transform above is
 
-$$
+```math
 M^a(x) = c + t_a + L_a\,(x - c), \qquad t_a = J(a)\,J(1)^{-1}\,t, \qquad J(a) = \int_0^a L_u\,\mathrm{d}u,
-$$
+```
 
 which is exact where $u \mapsto L_u$ is a one-parameter group (a rotation with a uniform scale, a scale alone, a skew
 alone), and a smooth interpolation for the other combinations. Without rotation, scale or skew, $L_u$ is the
-identity, $J(a) = a\,I$, and the translation grows linearly. [`godRaysLinearPartIntegral`](GodRays.cpp#L739-L760)
+identity, $`J(a) = a\,I`$, and the translation grows linearly. [`godRaysLinearPartIntegral`](GodRays.cpp#L739-L760)
 computes $J(a)$ with Simpson's rule over $n$ intervals, where
 [`godRaysIntegralIntervals`](GodRays.cpp#L729-L735) takes 64 intervals per turn of the rotation, at least 64 and at
 most 4096, since the integrand is smooth over each turn.
-[`getFractionalTranslate`](GodRays.cpp#L826-L859) then solves for $J(1)^{-1}\,t$; $J(1)$ is the same for every
+[`getFractionalTranslate`](GodRays.cpp#L826-L859) then solves for $`J(1)^{-1}\,t`$; $J(1)$ is the same for every
 copy of a render, so it is cached. Where $J(1)$ is singular, which happens for whole turns without a scale, the
 translation stays linear in $a$.
 
@@ -125,10 +125,10 @@ Once the amounts are known, each one gets a color, and that color is what turns 
 component, with From Color $c_1$, To Color $c_2$ and Gamma $\gamma$, [`godRaysColor`](GodRays.cpp#L180-L204) gives
 the color at the amount $t$ as
 
-$$
+```math
 f = \begin{cases} 0.001^{1/\gamma} & \gamma > 0 \\ 0 & \gamma \le 0 \end{cases}, \qquad
 \bar c_j = \max(c_j, f), \qquad \mathrm{col}(t) = \bar c_1 \left(\frac{\bar c_2}{\bar c_1}\right)^{t}.
-$$
+```
 
 The colors go geometrically from From Color towards To Color, and since the amounts stop at $(N-1)/N$, the last
 copy never quite reaches To Color. The figure below plots them for From Color 1, To Color 0 and three Gammas, with
@@ -139,8 +139,9 @@ Steps 5.
 With To Color 0, the floor $f$ replaces it, so Gamma only sets how dark the far end of the rays gets: a thousandth
 for Gamma 1, about 3 % for Gamma 2. A Gamma of 0 or less takes the limit, a floor of 0.
 
-Because the colors are geometric, the color of a sum of amounts is the product of the ratios: $\mathrm{col}(a+b) /
-\mathrm{col}(0) = (\mathrm{col}(a)/\mathrm{col}(0)) \cdot (\mathrm{col}(b)/\mathrm{col}(0))$. Version 2 relies on
+Because the colors are geometric, the color of a sum of amounts is the product of the ratios:
+$\mathrm{col}(a+b) / \mathrm{col}(0) = (\mathrm{col}(a)/\mathrm{col}(0)) \cdot (\mathrm{col}(b)/\mathrm{col}(0))$.
+Version 2 relies on
 this. [`godRaysPassColors`](GodRays.cpp#L1631-L1646) gives the color $\mathrm{col}(0)$ (From Color) that multiplies
 the source, and for each pass $i$ the ratio $r_i = \mathrm{col}(2^{-(i+1)}) / \mathrm{col}(0)$ that multiplies its
 transformed copy.
@@ -170,7 +171,7 @@ proportional to the render window, and the region of interest on the source (sec
 ## 4. The first image
 
 The plan gives the region $R_0$ of the first image, which [`godRaysFillImage0`](GodRays.cpp#L1652-L1701) fills with
-the source times From Color, $I_0 = \mathrm{col}(0)\,\mathrm{Src}$, in a float buffer
+the source times From Color, $`I_0 = \mathrm{col}(0)\,\mathrm{Src}`$, in a float buffer
 ([`GodRaysBuffer`](GodRays.cpp#L1162-L1187)). The pixels are copied, black where the host gave an image smaller than
 the region asked for. When the host attached a transform to the source, the source is filtered through its inverse
 over the footprint, as version 1 samples it, so that the passes start from the image that this effect sees.
@@ -180,11 +181,11 @@ over the footprint, as version 1 samples it, so that the passes start from the i
 The passes are the heart of version 2. Pass $i$ computes the next image over its region $R_{i+1}$
 ([`godRaysPass`](GodRays.cpp#L1707-L1764)):
 
-$$
+```math
 I_{i+1}(x) = \tfrac12 \left( I_i(x) + r_i\, I_i\!\left(H_i\, x\right) \right),
-$$
+```
 
-or, with Max, $\max\!\left(I_i(x),\, r_i\, I_i(H_i\, x)\right)$. With Black Outside, the first term is black beyond
+or, with Max, $`\max\!\left(I_i(x),\, r_i\, I_i(H_i\, x)\right)`$. With Black Outside, the first term is black beyond
 the box $B_i$ and the second beyond the box of the transformed copy, the same rule at every edge; without, the
 edge pixels of $B_i$ repeat.
 
@@ -192,11 +193,11 @@ Why this gives the average over the $N$ amounts can be seen by expanding the pas
 that transforms an image by $M^a$, so that $T_a T_b = T_{a+b}$, and $\mathrm{col}$ for the colors above. Each pass
 applies $\tfrac12 (\mathrm{id} + r_i T_{2^{-(i+1)}})$, and the product of these $S$ factors is
 
-$$
+```math
 I_S = \prod_{i=0}^{S-1} \tfrac12\left(\mathrm{id} + r_i\,T_{2^{-(i+1)}}\right) I_0
 = \frac{1}{N} \sum_{k=0}^{N-1} \frac{\mathrm{col}(k/N)}{\mathrm{col}(0)}\; T_{k/N}\, I_0
 = \frac{1}{N} \sum_{k=0}^{N-1} \mathrm{col}(k/N)\; T_{k/N}\, \mathrm{Src},
-$$
+```
 
 since each $k$ has one set of binary digits, that is, one choice of the passes whose transform it takes. This is
 exactly the average of version 1, except that each copy is resampled once per pass instead of once. The figure
@@ -209,7 +210,7 @@ The two curves are on top of each other: the largest difference is 0.0015, for a
 interpolating an interpolated image. With Max, each pass keeps the larger of its two terms instead of their mean,
 which gives the brightest of the copies, again up to the interpolation.
 
-Each sample $I_i(H_i\,x)$ comes from [`godRaysSample`](GodRays.cpp#L1428-L1526), which filters the intermediate
+Each sample $`I_i(H_i\,x)`$ comes from [`godRaysSample`](GodRays.cpp#L1428-L1526), which filters the intermediate
 image along the row of the output, the way a transform samples its source: the derivative $J$ of the sample
 position over the output position gives the width of the footprint along the row and across it, and the taps of
 the Filter parameter are laid out along the row and then across, on a line that follows the slope of the

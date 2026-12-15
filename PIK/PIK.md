@@ -136,14 +136,14 @@ and the matte is
 ```math
 \alpha_K =
 \begin{cases}
-1 & \text{if } C_k \le 0,\ K(P) \le 0 \text{ or } K^+(C) \le 0, \\
-1 - \dfrac{K(P)}{K^+(C)} & \text{otherwise,}
+1 & \text{if } C_k \le 0,\ K(P) \le 0 \text{ or } K^+(C) \le 0,
+\\ 1 - \dfrac{K(P)}{K^+(C)} & \text{otherwise,}
 \end{cases}
 ```
 
 where $K^+(C)$ is the key of $C$ with its red and other channel taken as 0 where they are
-negative (from version 2; version 1 used $K(C)$). Since $K$ is linear, a pixel that mixes the
-foreground $S$ with the screen, $P = a\,S + (1 - a)\,C$, has
+negative (from version 2; version 1 used $`K(C)`$). Since $K$ is linear, a pixel that mixes the
+foreground $S$ with the screen, $`P = a\,S + (1 - a)\,C`$, has
 
 ```math
 \alpha_K = a \left( 1 - \frac{K(S)}{K(C)} \right) ,
@@ -214,7 +214,7 @@ only changes the alpha.
 
 The **Screen Matte** output is this matte, as a grey opaque image. Then **Clamp** (on by
 default) clamps the alpha to [0, 1]. Without Screen Subtraction, the colour $F$ is now premultiplied
-by this matte, $F\,\max(\alpha, 0)$ ([`premultiplyFg`](PIK.cpp#L1096-L1107)), so that the next stages
+by this matte, $`F\,\max(\alpha, 0)`$ ([`premultiplyFg`](PIK.cpp#L1096-L1107)), so that the next stages
 edit a premultiplied colour, with or without Screen Subtraction. A negative matte, which only Clamp
 off leaves, gives no colour: the premultiplication uses 0 for it, and a later raise of the matte gets
 a replace colour only above 0 (section 5).
@@ -239,14 +239,14 @@ again. Where it raises the matte by $\Delta = \alpha' - \max(\alpha, 0)$, the sc
 removed colour that the new matte needs, and Screen Replace puts some back. A negative matte, which
 only Clamp off leaves, has no colour to make up for, so only the part of the raise above 0 counts
 ([`addReplaceColor`](PIK.cpp#L1047-L1094)). Call $D_0$ the colour at the end of stage 4, which the
-replace colours start from: $D$ with Screen Subtraction, $F\,\max(\alpha, 0)$ without. In the colour
+replace colours start from: $D$ with Screen Subtraction, $`F\,\max(\alpha, 0)`$ without. In the colour
 outputs (Premultiplied, Unpremultiplied and Composite) the output colour gets:
 
 - **None**: nothing;
-- **Source**: $\dfrac{\Delta}{1 - \max(\alpha, 0)}\,(F - D_0)$, the share of the raise in what stage 4
+- **Source**: $`\dfrac{\Delta}{1 - \max(\alpha, 0)}\,(F - D_0)`$, the share of the raise in what stage 4
   removed from Fg;
-- **Hard Color**: $\Delta\,R$, with $R$ the Screen Replace Color;
-- **Soft Color** (the default): $\Delta\,\hat R\,Y(F)$, with $\hat R$ the replace colour
+- **Hard Color**: $`\Delta\,R`$, with $R$ the Screen Replace Color;
+- **Soft Color** (the default): $`\Delta\,\hat R\,Y(F)`$, with $\hat R$ the replace colour
   normalized to unit luminance ([`normalizeReplaceColor`](PIK.cpp#L1510-L1537)), so that it takes
   the brightness of the foreground.
 
@@ -254,9 +254,9 @@ Source restores the colour that the screen subtraction took away, in proportion:
 $1 - \alpha$ left to rise, and it rises by $\Delta$ of it, so the same fraction of $F - D_0$ comes
 back. A matte raised to 1 gives back $F$ itself, the foreground before the subtraction, and a matte
 raised halfway gives back half of the removed screen colour. Without Screen Subtraction,
-$F - D_0 = F\,(1 - \alpha)$, so Source adds $\Delta\,F$ and the colour is $F\,\alpha'$. Version 1
-adds $\Delta\,F$ with Screen Subtraction too, which puts back the foreground colour on top of the
-subtracted one: a matte raised to 1 then gives $D + (1 - \alpha)\,F$, which is $F$ only where the
+$`F - D_0 = F\,(1 - \alpha)`$, so Source adds $`\Delta\,F`$ and the colour is $`F\,\alpha'`$. Version 1
+adds $`\Delta\,F`$ with Screen Subtraction too, which puts back the foreground colour on top of the
+subtracted one: a matte raised to 1 then gives $`D + (1 - \alpha)\,F`$, which is $F$ only where the
 screen colour equals the foreground colour.
 
 ## 6. Inside mask
@@ -277,18 +277,18 @@ amount everywhere, also over a semi-transparent edge. The clip leaves the matte 
 with Clamp off, so $\alpha'$ is in [0, 1] too.
 
 The output colour $O$ is blended by $m_{in}$ towards the opaque pixel $Q$, in the colour outputs:
-$O \gets O + m_{in}\,(Q - O)$. The opaque pixel is the colour of
+$`O \gets O + m_{in}\,(Q - O)`$. The opaque pixel is the colour of
 stage 4 made opaque with the Inside Replace method and colour, from the matte that the screen
 subtraction used, $\alpha_0 = \alpha_K$ clamped to [0, 1] (or the matte of stage 4 without Screen
-Subtraction): None gives $D_0$, Source gives $F$, Hard Color $D_0 + (1 - \alpha_0)\,R$ and Soft
-Color $D_0 + (1 - \alpha_0)\,\hat R\,Y(F)$, with the replace colours of section 5. Where the mask is 1,
+Subtraction): None gives $D_0$, Source gives $F$, Hard Color $`D_0 + (1 - \alpha_0)\,R`$ and Soft
+Color $`D_0 + (1 - \alpha_0)\,\hat R\,Y(F)`$, with the replace colours of section 5. Where the mask is 1,
 the pixel is the opaque foreground whatever the clip did to it. The opaque pixel is built from
 $\alpha_0$, not from the matte after RGBA Legal or the clip, so the replace colour fills the
 coverage that the screen subtraction took out. Where the clip changed nothing and the matte is
 still $\alpha_0$ (neither Luminance Match nor RGBA Legal changed it), the blend adds
 $\Delta = \alpha' - \alpha$ times the replace colour, as the clip does. With Source Alpha set to
 Add to Inside Mask, the alpha $a$ of Fg is added to the inside mask in the same way, as the union
-$m_{in} + a - m_{in}\,a$, before the mask is used.
+$`m_{in} + a - m_{in}\,a`$, before the mask is used.
 
 ## 7. Outside mask
 
@@ -329,8 +329,8 @@ and $(Y_B, x_B, y_B)$ the Bg colour in xyY:
 
 ```math
 \begin{aligned}
-\text{Use Bg Chroma:} &\quad (x, y) \gets a\,(x, y) + (1 - a)\,(x_B, y_B) \quad \text{where } Y_B > 0, \\
-\text{Use Bg Luminance:} &\quad Y \gets Y \left( a + 5.38845\,(1 - a)\, Y_B \right) .
+\text{Use Bg Chroma:} &\quad (x, y) \gets a\,(x, y) + (1 - a)\,(x_B, y_B) \quad \text{where } Y_B > 0,
+\\ \text{Use Bg Luminance:} &\quad Y \gets Y \left( a + 5.38845\,(1 - a)\, Y_B \right) .
 \end{aligned}
 ```
 
@@ -343,7 +343,7 @@ Version 1 converts Bg from Rec. 709 whatever the Colorspace.
 The last stage produces the two remaining outputs
 ([`unpremultiplyOrComposite`](PIK.cpp#L1405-L1432)). **Unpremultiplied** divides the colour by the
 alpha (0 where the alpha is not positive). **Composite** puts the result over Bg,
-$O + B\,(1 - \alpha)$ for the four channels, or Bg where the alpha is not positive: its alpha is
+$`O + B\,(1 - \alpha)`$ for the four channels, or Bg where the alpha is not positive: its alpha is
 that of the composite, the matte over the Bg alpha, which is opaque for a Bg without alpha. Where
 Bg has no sample (outside its region of definition), it is transparent, as any input there. Since
 the composite holds both images, its region of definition is the union of those of Fg and Bg
@@ -404,11 +404,11 @@ a gradient, and a 39-pixel subject in the middle.
 ![PIKColor on one row: the source, the screen matte, the clean plate and the true screen](doc/clean-plate.png)
 
 Near the edges of the subject, the plate continues the screen with the colour of its border.
-Further in than the reach of the blur ($1.5\,z$), no screen pixel is left, and the plate is
+Further in than the reach of the blur ($`1.5\,z`$), no screen pixel is left, and the plate is
 black. These are the black holes that **Patch Black** $p$ fills. A mask of the holes (where the red of
 the plate is 0) is grown by a FilterErodeCImg with the Gaussian filter (a maximum weighted by
-$2^{-(2d/D)^2}$ at the distance $d$, with $D = 2r + 1$ for a growth $r$), by $2p\,z/5$ with
-Filter checked (the default), else by $z/5$. A second plate made with a blur of size $3p\,z$ is put over
+$2^{-(2d/D)^2}$ at the distance $d$, with $D = 2r + 1$ for a growth $r$), by $`2p\,z/5`$ with
+Filter checked (the default), else by $z/5$. A second plate made with a blur of size $`3p\,z`$ is put over
 the first one there. Finally, the alpha of the output is the eroded screen matte, and Level scales
 the whole result.
 
@@ -459,10 +459,10 @@ than Fg), the screen colour is transparent black, which is what an image is ther
 positive, so the matte is opaque, and the screen subtraction leaves the colour as it is. To key
 against the colour at the edge of C instead, extend C with AdjustRoD (Border Conditions: Nearest).
 
-**Screen Subtraction off.** The colour is $F\,\alpha$ from the end of stage 4, so the clip and the
+**Screen Subtraction off.** The colour is $`F\,\alpha`$ from the end of stage 4, so the clip and the
 masks edit it as they edit the screen-subtracted colour: where they lower the matte from $\alpha$ to
-$\alpha'$, the colour is $F\,\alpha'$, and where the clip raises it by $\Delta$, the replace colour is
-added to $F\,\alpha$ (Source gives $F\,\alpha'$, Hard Color $F\,\alpha + \Delta\,R$). The inside mask
+$\alpha'$, the colour is $`F\,\alpha'`$, and where the clip raises it by $\Delta$, the replace colour is
+added to $`F\,\alpha`$ (Source gives $`F\,\alpha'`$, Hard Color $`F\,\alpha + \Delta\,R`$). The inside mask
 blends towards the opaque pixel, $F$ for Source.
 
 **Extreme parameters.** Weights are limited so that the keys stay finite. Biases below $10^{-4}$
@@ -475,7 +475,7 @@ replace colours and the Bg conversion. Version 1 also keeps the mask and Source 
 the inside mask raises the matte to $\max(\alpha, m_{in})$ and adds $\Delta$ times the Inside Replace
 colour, Add to Inside Mask uses the larger of the mask and the Fg alpha, the outside mask lowers the
 matte to $\min(\alpha, 1 - m_{out})$ and scales the colour by the same ratio, and Source adds
-$\Delta\,F$.
+$`\Delta\,F`$.
 
 ## Cost
 
@@ -485,7 +485,7 @@ of definition); PFg with No Key, and Bg without the Bg options or the Composite 
 read. The cost is a few tens of
 floating-point operations per pixel. The xyY conversions of Use Bg Luminance and Chroma roughly
 double it. PIKColor costs much more, because of its blurs: two Gaussian blurs of the whole image
-($z$ and $3p\,z$), an erosion and a smoothing of the alpha, plus a PIK and a dozen
+($z$ and $`3p\,z`$), an erosion and a smoothing of the alpha, plus a PIK and a dozen
 point operations.
 
 ## Porting to the GPU
@@ -575,7 +575,7 @@ host's other keyer has those, and always subtracts the screen. Measured on it, t
 Add to Inside Mask and the Source and Hard Color replace methods follow the rules of sections 5 to
 7: where the clip lowers the matte from $\alpha$ to $\alpha'$ (with a replace colour), the
 premultiplied colour is scaled by $\alpha'/\alpha$; where the clip raises it by $\Delta$, Hard Color
-adds $\Delta\,R$ and Source adds $\Delta/(1 - \alpha)$ of the removed colour; the inside mask gives
+adds $`\Delta\,R`$ and Source adds $\Delta/(1 - \alpha)$ of the removed colour; the inside mask gives
 the union of the coverages and blends towards the opaque pixel built from $\alpha_0$, and the outside
 mask multiplies the matte and the colour. The cases with the clip and the masks therefore compare
 PIK with the colour-difference keyer followed by these rules. The Soft Color replace colours, the Bg
@@ -621,8 +621,8 @@ screen [[4]](#ref-4):
 ```math
 \alpha =
 \begin{cases}
-1 & \text{if } A_g - A_r\,rw - A_b\,gbw \le 0, \\
-\operatorname{clamp}\left( 1 - \dfrac{A_g - A_r\,rw - A_b\,gbw}{B_g - B_r\,rw - B_b\,gbw} \right) & \text{otherwise,}
+1 & \text{if } A_g - A_r\,rw - A_b\,gbw \le 0,
+\\ \mathrm{clamp}\left( 1 - \dfrac{A_g - A_r\,rw - A_b\,gbw}{B_g - B_r\,rw - B_b\,gbw} \right) & \text{otherwise,}
 \end{cases}
 ```
 
@@ -633,7 +633,7 @@ without key and, from version 2, takes the negative components of the screen col
 
 Two rules that act after the key were PIK's own design, added in October 2016: the inside and
 outside masks bounded the matte, as $\max(\alpha, m_{in})$ and $\min(\alpha, 1 - m_{out})$, and the
-Source replace method added $\Delta\,F$ where the matte was raised. Version 1 keeps them, so that
+Source replace method added $`\Delta\,F`$ where the matte was raised. Version 1 keeps them, so that
 saved projects render the same. Version 2 replaces them with better rules: the masks combine with
 the matte as coverages, smoothly in both ([section 6](#6-inside-mask) and
 [section 7](#7-outside-mask)), and Source puts back the colour that the screen subtraction removed
