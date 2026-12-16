@@ -37,6 +37,7 @@
 #include "ofxsCoords.h"
 #include "ofxsMacros.h"
 #include "ofxsCurves.h"
+#include "ofxsTime.h" // ofxsFrameIsInfiniteMin, ofxsFrameIsInfiniteMax
 #ifdef OFX_EXTENSIONS_NATRON
 #include "ofxNatron.h"
 #endif
@@ -67,6 +68,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              (#319) the fades are quadratic ((k/(N+1))^2) and the cross-dissolve a
 //              smoothstep, as the tests/nuke reference (version 1: linear)
 // version 1.1: (the deprecated version 1) a NULL Source image renders black instead of crashing
+// versions 1.1 and 2.0: an input with an infinite end (kOfxFlagInfiniteMin/Max, e.g. a generator's) lasts until the end
+//              of time: the time domain ends at kOfxFlagInfiniteMax after it, instead of a sum that overflowed an int
+//              (undefined behaviour) or a finite end; an input with an infinite start is read at the output time,
+//              instead of near frame kOfxFlagInfiniteMin, until its last frame (Natron#3010)
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -346,6 +351,67 @@ dissolveWeight(double x,
     return linear ? x : ofxsCurveInUnit(OfxsCurveEnum::eSmooth, x); // x in (0, 1): the smoothstep
 }
 
+// a frame of an input's frame range, in the 64-bit integers where getSources() adds the clip lengths, which can't overflow
+// there (each clip adds at most 2^32 frames): truncated as the int it was, an infinite end (kOfxFlagInfiniteMin/Max,
+// +-infinity, e.g. a generator's range) is the flag, and NaN is 0. A direct conversion to int of a value outside the int
+// range, or the int sum of an infinite range's length, was undefined behaviour.
+static long long
+appendClipFrame(double t)
+{
+    if ( std::isnan(t) ) {
+        return 0;
+    }
+    if ( ofxsFrameIsInfiniteMin(t) ) {
+        return kOfxFlagInfiniteMin;
+    }
+    if ( ofxsFrameIsInfiniteMax(t) ) {
+        return kOfxFlagInfiniteMax;
+    }
+
+    return static_cast<long long>(t);
+}
+
+// the last output frame as an int: past kOfxFlagInfiniteMax (an input with an infinite end, or inputs that add up to
+// more frames), the infinite flag, so that the time domain ends at infinity
+static int
+appendClipLastFrame(long long f)
+{
+    return static_cast<int>( std::clamp<long long>(f, kOfxFlagInfiniteMin, kOfxFlagInfiniteMax) );
+}
+
+// the last output frame of a clip of frames clipMin to clipMax that starts at output frame outMin: a clip with an
+// infinite end (a generator's) lasts until the end of time, so that the time domain ends at kOfxFlagInfiniteMax; a
+// clip with an infinite start and a finite end is read at the output time (appendClipSourceTime()), so it ends at
+// output frame clipMax (at outMin if clipMax is before it)
+static long long
+appendClipOutMax(long long clipMin,
+                 long long clipMax,
+                 long long outMin)
+{
+    if (clipMax >= kOfxFlagInfiniteMax) {
+        return kOfxFlagInfiniteMax;
+    }
+    if (clipMin <= kOfxFlagInfiniteMin) {
+        return (std::max)(outMin, clipMax);
+    }
+
+    return outMin + (clipMax - clipMin);
+}
+
+// the source frame of a clip of frames from clipMin, which starts at output frame outMin, shown at output time: a clip
+// with an infinite start (a generator's) has no first frame to offset from, so it is read at the output time
+static double
+appendClipSourceTime(long long clipMin,
+                     long long outMin,
+                     double time)
+{
+    if (clipMin <= kOfxFlagInfiniteMin) {
+        return time;
+    }
+
+    return static_cast<double>(clipMin) + (time - static_cast<double>(outMin));
+}
+
 // copy the getSources() results to the non-NULL output pointers
 static void
 setSources(int clip0,
@@ -409,14 +475,14 @@ AppendClipPlugin::getSources(int firstFrame,
     double t1 = -1;
     double alpha1 = 0.;
     // find the clips where we are (clip0 and clip1)
-    int clip0Min = -1;
-    int clip0Max = -1;
-    int clip0OutMin = firstFrame;
-    int clip0OutMax = firstFrame - 1;
-    int clip1Min = -1;
-    int clip1Max = -1;
-    int clip1OutMin = firstFrame;
-    int clip1OutMax = firstFrame - 1;
+    long long clip0Min = -1;
+    long long clip0Max = -1;
+    long long clip0OutMin = firstFrame;
+    long long clip0OutMax = firstFrame - 1LL;
+    long long clip1Min = -1;
+    long long clip1Max = -1;
+    long long clip1OutMin = firstFrame;
+    long long clip1OutMax = firstFrame - 1LL;
     int lastClip = static_cast<int>( _srcClip.size() ) - 1;
     while ( lastClip >= 0 && !_srcClip[lastClip]->isConnected() ) {
         --lastClip;
@@ -425,7 +491,7 @@ AppendClipPlugin::getSources(int firstFrame,
         // no clip, just be black, and lastFrame = firstFrame-1
         setSources(clip0, t0, alpha0, clip1, t1, alpha1, clip0_p, t0_p, alpha0_p, clip1_p, t1_p, alpha1_p);
         if (lastFrame) {
-            *lastFrame = clip1OutMax;
+            *lastFrame = appendClipLastFrame(clip1OutMax);
         }
 
         return;
@@ -451,7 +517,7 @@ AppendClipPlugin::getSources(int firstFrame,
                     // before the first clip, the solution is trivial
                     clip0 = i;
                     // render clip0
-                    t0 = r.min + (time - firstFrame);
+                    t0 = appendClipSourceTime(appendClipFrame(r.min), firstFrame, time);
                     alpha0 =  (fadeIn == 0);
                     setSources(clip0, t0, alpha0, clip1, t1, alpha1, clip0_p, t0_p, alpha0_p, clip1_p, t1_p, alpha1_p);
                     assert(!lastFrame);
@@ -459,22 +525,22 @@ AppendClipPlugin::getSources(int firstFrame,
                     return;
                 }
                 clip1 = i;
-                clip1Min = (int)r.min;
-                clip1Max = (int)r.max;
+                clip1Min = appendClipFrame(r.min);
+                clip1Max = appendClipFrame(r.max);
                 clip1OutMin = firstFrame;
-                clip1OutMax = (std::max)(firstFrame + (int)(r.max - r.min), firstFrame);
+                clip1OutMax = (std::max)( appendClipOutMax(clip1Min, clip1Max, firstFrame), static_cast<long long>(firstFrame) );
 
                 continue; // proceed to extract clip1 etc.
             }
             // get info for this clip
             int clip2 = i;
-            int clip2Min = (int)r.min;
-            int clip2Max = (int)r.max;
+            long long clip2Min = appendClipFrame(r.min);
+            long long clip2Max = appendClipFrame(r.max);
             assert(clip1OutMax >= clip0OutMax);
-            int clip2OutMin = (std::max)(clip0OutMax + 1, // next clip must start after end of the forelast Clip (never more than 2 clips at the same time)
+            long long clip2OutMin = (std::max)(clip0OutMax + 1, // next clip must start after end of the forelast Clip (never more than 2 clips at the same time)
                                        clip1OutMax + 1 - crossDissolve);
-            int clip2OutMax = (std::max)( clip1OutMax, // clip end should be at least the end of the previous clip
-                                        clip2OutMin + (clip2Max - clip2Min) );
+            long long clip2OutMax = (std::max)( clip1OutMax, // clip end should be at least the end of the previous clip
+                                        appendClipOutMax(clip2Min, clip2Max, clip2OutMin) );
 
             // if time is before this clip, we're done
             if ( !lastFrame && (time < clip2OutMin) ) {
@@ -502,7 +568,7 @@ AppendClipPlugin::getSources(int firstFrame,
 
     if (lastFrame) {
         // set last frame and exit (used in getFrameRange and changedClip/changedParam)
-        *lastFrame = clip1OutMax;
+        *lastFrame = appendClipLastFrame(clip1OutMax);
 
         return;
     }
@@ -518,14 +584,14 @@ AppendClipPlugin::getSources(int firstFrame,
                 (clip1 != -1) && ( clip1OutMin <= time) && ( time <= clip1OutMax) ) {
         // clip0 and clip1: cross-dissolve
         assert(clip1OutMin + crossDissolve - 1 >= clip0OutMax);
-        t0 = clip0Min + (time - clip0OutMin);
+        t0 = appendClipSourceTime(clip0Min, clip0OutMin, time);
         alpha0 = 1. - dissolveWeight( (time + 1 - clip1OutMin) / (double)(crossDissolve + 1), _linearCurves );
         assert(0 < alpha0 && alpha0 < 1.);
-        t1 = clip1Min + (time - clip1OutMin);
+        t1 = appendClipSourceTime(clip1Min, clip1OutMin, time);
         alpha1 = (std::max)(0., 1. - alpha0);
     } else if ( (clip0 != -1) && (clip0OutMin <= time) && (time <= clip0OutMax) ) {
         // clip0 only
-        t0 = clip0Min + (time - clip0OutMin);
+        t0 = appendClipSourceTime(clip0Min, clip0OutMin, time);
         alpha0 = 1.;
         clip1 = -1;
         t1 = 0.;
@@ -542,9 +608,9 @@ AppendClipPlugin::getSources(int firstFrame,
         clip1Min = -1;
         clip1Max = -1;
         clip1OutMin = firstFrame;
-        clip1OutMax = firstFrame - 1;
+        clip1OutMax = firstFrame - 1LL;
 
-        t0 = clip0Min + (time - clip0OutMin);
+        t0 = appendClipSourceTime(clip0Min, clip0OutMin, time);
         alpha0 = 1.;
         t1 = -1;
         alpha1 = 0.;
@@ -560,9 +626,9 @@ AppendClipPlugin::getSources(int firstFrame,
         clip1Min = -1;
         clip1Max = -1;
         clip1OutMin = firstFrame;
-        clip1OutMax = firstFrame - 1;
+        clip1OutMax = firstFrame - 1LL;
 
-        t0 = clip0Min + (time - clip0OutMin);
+        t0 = appendClipSourceTime(clip0Min, clip0OutMin, time);
         alpha0 = (fadeOut == 0);
         t1 = -1;
         alpha1 = 0.;
