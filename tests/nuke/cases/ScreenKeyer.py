@@ -12,7 +12,8 @@ that varies, so that every case sees keyed, partly keyed and opaque pixels.
 
 import math
 
-from cases.common import (HEIGHT, IMAGES, PAR, WIDTH, _HASH, case, twin)
+from cases.common import (DOCUMENTED, HEIGHT, IMAGES, PAR, WIDTH, _HASH, case,
+                          twin)
 
 CASES = []
 
@@ -404,8 +405,9 @@ CASES += [
         screenSoftness=2.)),
     sk("ScreenKeyer crop Colour, Colour, softness 2", dict(
         _CROP, screenSoftness=2.)),
-    # where the Colour method fills the source, the processed matte is the
-    # mean of the Edge Colour's red, green and blue (0.4667 here)
+    # where the Colour method fills the source, ScreenKeyer's matte is the
+    # Edge Colour's own key, the reference's the mean of its red, green and
+    # blue (0.4667 here)
     sk("ScreenKeyer crop Colour, Repeat, softness 3, opaque Edge Colour",
        dict(_CROP, SourceYMethod="Repeat", screenSoftness=3.,
             SourceEdgeColour=(.8, .5, .1, 1.))),
@@ -610,5 +612,17 @@ KNOWN = {
         # The twin compares the other columns at the standard tolerance.
         ("ScreenKeyer PAR of the project", {"region": (0, 0, WIDTH - 1,
                                                        HEIGHT)}),
+    ],
+    # The intended differences of #729 (DOCUMENTED), by behaviour.
+    DOCUMENTED: [
+        # Behaviour 1: where a Colour crop fills the source and a spatial
+        # stage is on, ScreenKeyer keeps the Edge Colour's key; the
+        # reference's matte there is the mean of its red, green and blue
+        # (0.4 for (0.1, 0.9, 0.2), keyed to 1 here). The filled pixels
+        # differ, the kept ones match.
+        ("ScreenKeyer crop Colour, Colour, softness 2", twin(674, .61)),
+        ("ScreenKeyer crop Colour, Repeat, softness 3, opaque Edge Colour",
+         twin(514, .54)),
+        ("ScreenKeyer crop Colour, Colour, rollback 1", twin(674, .61)),
     ],
 }

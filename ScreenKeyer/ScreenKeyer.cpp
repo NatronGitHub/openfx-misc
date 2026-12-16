@@ -1442,13 +1442,13 @@ processMatte(const Buffer& a,
 
 // The screen matte processing with a crop: the matte a (over the whole image) is processed on the
 // rectangle that the crop keeps, as an image of its own (its edges repeated by the operators), and
-// the crop method maps the processed matte outside it. Where the Colour method fills the source,
-// the processed matte is the mean of the Edge Colour's red, green and blue, whatever its alpha and
-// the processing (measured on the reference's renders with softness, dilate, despot and rollback;
-// 0 for a black Edge Colour). This may be a reference implementation bug: the Edge Colour's own
-// key would be more natural there; it is followed for compatibility.
+// the crop method maps the processed matte outside it. The pixels that the Colour method fills
+// keep the Edge Colour's own key, unblurred (fill, the matte of the unblurred source) and only
+// clipped: the value they have with every spatial size at 0, so that the fill does not depend on
+// the spatial sizes.
 void
 cropProcessMatte(const Buffer& a,
+                 const Buffer& fill,
                  const MatteParams& p,
                  const OfxRectI& image,
                  const CropParams& crop,
@@ -1472,13 +1472,30 @@ cropProcessMatte(const Buffer& a,
     Buffer processed;
     processMatte(keptIn, p, kept, aborted, processed);
     out = Buffer(a.rect, 1);
+#ifdef SCREENKEYER_KL_COMPAT
+    // The reference implementation: where the Colour method fills the source and a spatial stage
+    // is on, the processed matte is the mean of the Edge Colour's red, green and blue, whatever its
+    // key and its alpha (with no spatial stage, the filled pixels keep the Edge Colour's key).
+    // Doubted: its user guide makes the Edge Colour a fill colour of the source, keyed like any
+    // other source pixel, which is what it does without processing; with processing the matte
+    // reads the colour as a mask, so it jumps with any spatial size: a fill with the Screen Colour
+    // (0.2, 0.3, 0.9) keys to 0 at a Screen Softness of 0 and to 7/15 = 0.467 at 1e-4, and the Edge
+    // Colour's alpha plays no part.
+    // Changed: the fill keeps the key that the guide describes and that every spatial size of 0
+    // gives, so that the result is continuous in the sizes.
+    (void)fill;
     const float edgeMean = (float)( ( (double)crop.edge[0] + crop.edge[1] + crop.edge[2] ) / 3. );
+#endif
     forEachRow(a.rect.y1, a.rect.y2, [&](int y) {
         const int ry = y - image.y1;
         for (int x = a.rect.x1; x < a.rect.x2; ++x) {
             const int rx = x - image.x1;
             const bool filled = ( (crop.xMethod == eCropColor) && !inX[rx] ) || ( (crop.yMethod == eCropColor) && !inY[ry] );
+#ifdef SCREENKEYER_KL_COMPAT
             *out.at(x, y) = filled ? edgeMean : *processed.at(image.x1 + ix[rx], image.y1 + iy[ry]);
+#else
+            *out.at(x, y) = filled ? (float)clipMatte(*fill.at(x, y), p.clipMin, p.clipMax) : *processed.at(image.x1 + ix[rx], image.y1 + iy[ry]);
+#endif
         }
     });
 }
@@ -1916,7 +1933,7 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
     Buffer processed;
     try {
         if ( spatial && crop.active() ) {
-            cropProcessMatte(matteIn, matte, image, crop, aborted, processed);
+            cropProcessMatte(matteIn, alpha, matte, image, crop, aborted, processed);
         } else {
             processMatte(matteIn, matte, image, aborted, processed);
         }

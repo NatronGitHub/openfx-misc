@@ -329,10 +329,13 @@ Edge Colour (function `cropSource`).
 
 With a crop, the spatial operators of section 3 run on the kept rectangle as on an image of its
 own, so that they see the kept pixels only, with the edges of the rectangle as image edges. The
-crop methods then map the processed matte outside the rectangle, as they map the source. In the
-pixels that the Colour method fills, the processed matte is the mean of the Edge Colour's red,
-green and blue, $(e_r + e_g + e_b)/3$, whatever its alpha (function `cropProcessMatte`). This
-follows the reference implementation's renders and may be a reference implementation bug (section 10).
+crop methods then map the processed matte outside the rectangle, as they map the source. The
+pixels that the Colour method fills are not processed: their screen matte is the key of the Edge
+Colour's red, green and blue (section 1, unblurred), clipped by Clip Black and Clip White, the
+value that they have with every spatial size at 0 (function `cropProcessMatte`). So the fill does
+not depend on the spatial sizes, and an Edge Colour equal to the Screen Colour keys away. The
+replace colours there see only the change that the clip makes, and the Edge Colour's alpha is
+their source alpha (section 5).
 
 ## 8. Pre-blur
 
@@ -389,12 +392,21 @@ the rollback run it twice, so large sizes on large images are still slow. A host
 surroundings within the reach of the sizes; with a crop and any spatial stage or pre-blur, each
 render processes the whole image.
 
+ScreenKeyer differs on purpose from the reference implementation's renders in these behaviours,
+which it treats as defects:
+
+- the pixels that a Colour crop fills keep the Edge Colour's own key under spatial processing
+  (section 7), where the reference's processed matte there is the mean of the Edge Colour's red,
+  green and blue, whatever its key and its alpha.
+
+A build with the preprocessor macro `SCREENKEYER_KL_COMPAT` defined (it is not by default, and no
+build option or parameter sets it) restores the reference implementation's behaviour for these
+items: the Colour crop's fill under spatial processing.
+
 These behaviours follow the reference implementation's renders and may be a reference
 implementation bug; they are kept for compatibility:
 
 - the skip in the grow operator (section 3.1);
-- the processed matte of the pixels that a Colour crop fills, the mean of the Edge Colour's red,
-  green and blue (section 7).
 - the Inside Mask view with Add To Inside Mask, which adds the source alpha to the raw mask on all
   four channels (values up to 2), or the Edge Colour channel by channel where a Colour crop fills
   the source, instead of showing the mask that the matte uses (section 6).

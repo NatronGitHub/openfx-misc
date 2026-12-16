@@ -28,6 +28,14 @@ tests+=(
     # first screen pixel past the edge has a screen matte of 1 (0.97 if the aspect were ignored).
     "ScreenKeyer dilate along x at PAR 16/15|net.sf.openfx.ScreenKeyer|filter|float|mean=1,1,1,1+tol=1e-6||-i Source=file:skhstep.pfm balanceSet=1 screenColor=0.2,0.3,0.9 screenDilate=0.9375 show=2 --frames 0 --window 32,24,33,25"
     "ScreenKeyer dilate along y at PAR 16/15|net.sf.openfx.ScreenKeyer|filter|float|mean=1,1,1,1+tol=1e-6||-i Source=file:skvstep.pfm balanceSet=1 screenColor=0.2,0.3,0.9 screenDilate=0.9375 show=2 --frames 0 --window 32,24,33,25"
+    # The pixels that a Colour crop fills keep the Edge Colour's own key, clipped, whatever the
+    # spatial sizes: with Left 0.5 and a Screen Softness of 2, the filled pixel x = 2 has the screen
+    # matte of the Edge Colour, 0 for the Screen Colour itself, 1 for a green or a black one, as with
+    # every size at 0.
+    "ScreenKeyer Colour crop, screen colour, softness|net.sf.openfx.ScreenKeyer|general|float|mean=0,0,0,1+tol=1e-6||$_sk cropLeft=0.5 cropEdgeColor=0.2,0.3,0.9,1 screenSoftness=2 show=2 --frames 0 --window 2,10,3,11"
+    "ScreenKeyer Colour crop, screen colour, no softness|net.sf.openfx.ScreenKeyer|general|float|mean=0,0,0,1+tol=1e-6||$_sk cropLeft=0.5 cropEdgeColor=0.2,0.3,0.9,1 show=2 --frames 0 --window 2,10,3,11"
+    "ScreenKeyer Colour crop, green, softness|net.sf.openfx.ScreenKeyer|general|float|mean=1,1,1,1+tol=1e-6||$_sk cropLeft=0.5 cropEdgeColor=0.1,0.9,0.2,1 screenSoftness=2 show=2 --frames 0 --window 2,10,3,11"
+    "ScreenKeyer Colour crop, black, softness|net.sf.openfx.ScreenKeyer|general|float|mean=1,1,1,1+tol=1e-6||$_sk cropLeft=0.5 cropEdgeColor=0,0,0,0 screenSoftness=2 show=2 --frames 0 --window 2,10,3,11"
     "ScreenKeyer view status|net.sf.openfx.ScreenKeyer|general|float|mean=0.5,0.5,0.5,1+tol=0.0005||$_sk show=6"
     # a huge key (gain 1e10 on a blue of 3e38: about 1e58) removes the whole pixel: the despilled
     # colour and the matte are 0, never NaN, also through the spatial stages
