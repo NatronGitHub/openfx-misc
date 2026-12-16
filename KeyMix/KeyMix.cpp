@@ -38,6 +38,7 @@
 #include "ofxsRGBAProcessing.h" // ofxsMaskRoDExcludesRenderWindow
 #include "ofxsMacros.h"
 #include "ofxsThreadSuite.h"
+#include "ofxsTime.h"
 
 using namespace OFX;
 
@@ -70,6 +71,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      is the previous output bounding box (issue #278); where isIdentity returns B (Mix 0, no A channel,
 //      no Mask or Apply Mask off), the RoD is B's (it was the union with A when no A channel was
 //      processed or Apply Mask was off; the pixels are the same)
+// 1.1 and 2.0: in the general context, the time domain is the union of the frame ranges of the connected inputs
+//      (B and A; the Mask never counts), the spec's rule applied to them; a host that follows the OFX spec made it
+//      infinite (every input is optional there); with neither B nor A connected, the host decides (Natron#3010)
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -286,6 +290,9 @@ private:
     // override the rod call
     virtual bool getRegionOfDefinition(const RegionOfDefinitionArguments &args, OfxRectD &rod) OVERRIDE FINAL;
 
+    /* the union of the connected inputs' frame ranges, in the general context */
+    virtual bool getTimeDomain(OfxRangeD &range) OVERRIDE FINAL;
+
     /* Override the render */
     virtual void render(const RenderArguments &args) OVERRIDE FINAL;
 
@@ -338,6 +345,18 @@ private:
     ChoiceParam* _bbox;
 };
 
+
+// The OFX spec only calls kOfxImageEffectActionGetTimeDomain in the general context, where every input is optional (its
+// default would be infinite): the spec's rule applied to the connected non-mask inputs, their union
+bool
+KeyMixPlugin::getTimeDomain(OfxRangeD &range)
+{
+    if (getContext() != eContextGeneral) {
+        return false;
+    }
+
+    return ofxsTimeDomainUnionOfConnectedClips({ _srcClipB, _srcClipA }, range);
+}
 
 // override the rod call
 bool
