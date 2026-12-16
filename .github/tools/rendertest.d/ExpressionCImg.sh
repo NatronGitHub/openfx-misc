@@ -28,4 +28,32 @@ tests+=(
     "CImgExpression string \\x without hex digits|net.sf.cimg.CImgExpression|filter|float|mean=0.470588,0.470588,0.470588,0.470588+tol=0.0001||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=s='\\xG';s[0]/255"
     "CImgExpression equalize() NaN|net.sf.cimg.CImgExpression|filter|float|mean=1,1,1,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=E=equalize([0/0,0.6],2,0,1);isnan(E[0])"
     "CImgExpression equalize() level|net.sf.cimg.CImgExpression|filter|float|mean=1,1,1,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=E=equalize([0.6,0.6],2,0,1);E[0]"
+
 )
+
+# merge() in a parallel evaluation ('*' prefix), with a start value of 1 for S, written into pixel
+# (0,0) of the red channel. In a CImg bundle built with OpenMP, the evaluation runs in 64 chunks
+# whatever the number of threads (CImg/patches/cimg-merge-ordered.sh,
+# NatronGitHub/openfx-gmic#409), and S's start value counts once per chunk: S is 64 (before, the
+# number of threads), and the red mean is 0.25 + 63.75/(720*576). A bundle built without OpenMP
+# evaluates the expression once, on one thread: S is 1, and the red mean 0.25 + 0.75/(720*576)
+# (NatronGitHub/openfx-gmic#425).
+# The bundle uses OpenMP if it links an OpenMP runtime (libgomp, libomp, Intel's libiomp5, MSVC's
+# vcomp*.dll).
+_cimg_openmp=0
+# shellcheck disable=SC2154  # bundles and top: set by rendertest.sh
+while IFS= read -r _b; do
+    case "$_b" in */CImg.ofx.bundle) ;; *) continue ;; esac
+    case "$_b" in /*) ;; *) _b=$top/${_b#./} ;; esac
+    for _bin in "$_b"/Contents/*/CImg.ofx; do
+        if [ -f "$_bin" ] && LC_ALL=C grep -a -q -i -E 'lib(g|i)?omp|vcomp[0-9]' "$_bin"; then
+            _cimg_openmp=1
+        fi
+    done
+done <<< "$bundles"
+if [ $_cimg_openmp = 1 ]; then
+    tests+=("CImgExpression merge() in chunks (OpenMP)|net.sf.cimg.CImgExpression|filter|float|mean=0.250154,0.5,0.75,1+tol=0.000001||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=*begin(S=1);end(merge(S,+);i(0,0,0,0)=S);i")
+else
+    tests+=("CImgExpression merge() one pass (no OpenMP)|net.sf.cimg.CImgExpression|filter|float|mean=0.250002,0.5,0.75,1+tol=0.000001||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=*begin(S=1);end(merge(S,+);i(0,0,0,0)=S);i")
+fi
+unset _b _bin _cimg_openmp
