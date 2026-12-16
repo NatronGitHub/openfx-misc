@@ -46,6 +46,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginDescriptionBorder1 "The color wheel occupies the full area, minus a one-pixel black and transparent border. "
 #define kPluginDescriptionEnd "To set its size and position, set Extent to Size and use Bottom Left and Size.\n" \
     "The wheel is evaluated at the pixel centres, and the edge of the disc is anti-aliased."
+#define kPluginDescriptionFrameRange2 "\n" \
+    "In the general context, when From Source is checked (it is checked by default, unchecked in version 1), Frame Range takes the frame range of Source, or 1-1 without a connected Source; when it is unchecked, Frame Range sets the frame range."
 #define kPluginIdentifier "net.sf.openfx.ColorWheel"
 // history:
 // 1.0 initial version
@@ -54,8 +56,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // 2.0 the wheel radius is half the size minus half a pixel width, in x and in y (version 1: minus one pixel
 //     width in x, one pixel height in y), which fits the reference's renders. Version 1 (obsolete, same code)
 //     keeps its radius, so that existing projects render the same.
+//     (2.0, not in Natron 2.5.0, changed in place) In the general context, From Source is checked by default:
+//     Frame Range follows a connected Source's frame range, 1-1 without it (openfx-supportext#425).
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+// version 2 (not in Natron 2.5.0, changed in place): From Source checked by default, the frame range of a connected
+// Source, else 1-1 (ofxsGenerator.h)
+static constexpr unsigned kVersionFrameRangeFromSource = 2;
 
 #define kSupportsByte true
 #define kSupportsUShort true
@@ -550,7 +557,7 @@ ColorWheelPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
         desc.setPluginDescription(kPluginDescriptionStart kPluginDescriptionBorder1 kPluginDescriptionEnd);
         desc.setIsObsolete(true);
     } else {
-        desc.setPluginDescription(kPluginDescriptionStart kPluginDescriptionBorder2 kPluginDescriptionEnd);
+        desc.setPluginDescription(kPluginDescriptionStart kPluginDescriptionBorder2 kPluginDescriptionEnd kPluginDescriptionFrameRange2);
     }
     desc.setPluginGrouping(kPluginGrouping);
     desc.addSupportedContext(eContextGenerator);
@@ -682,7 +689,7 @@ ColorWheelPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &
     }
 
     generatorDescribeArea(page, desc);
-    generatorDescribeFrameRange(page, desc, context);
+    generatorDescribeFrameRange(page, desc, context, ofxsGeneratorFrameRangeFromMajor(majorVersion, kVersionFrameRangeFromSource));
     generatorDescribeEnd(page, desc);
 } // ColorWheelPluginFactory<majorVersion>::describeInContext
 

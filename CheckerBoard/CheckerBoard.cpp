@@ -44,11 +44,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginDescription \
     "Generate an image with a checkerboard.\n" \
     "The boxes start from the Grid Origin: the center of the image (the default), or its bottom-left corner. Counting boxes from there, Color 0 fills box (0,0) and every other box and row, Color 1 box (1,0), Color 2 box (1,1) and Color 3 box (0,1). The box size is rounded to the nearest pixel (at full size). The center lines always go through the center of the image.\n" \
-    "A frame range may be specified for operators that need it."
+    "In the general context, when From Source is checked (it is checked by default, unchecked in version 1), Frame Range takes the frame range of Source, or 1-1 without a connected Source; when it is unchecked, Frame Range sets the frame range."
 #define kPluginDescriptionV1 \
     "Generate an image with a checkerboard (version 1, obsolete: version 2 rounds the box size to the nearest pixel, and its center lines are 3 pixels wide by default).\n" \
     "The boxes start from the center of the image: Color 0 fills the box on the top-right of the center and every other box and row, Color 1 the box on its left, Color 2 the box below that and Color 3 the box below Color 0. The center lines are 1 pixel wide by default.\n" \
-    "A frame range may be specified for operators that need it."
+    "In the general context, when From Source is checked (it is unchecked by default), Frame Range takes the frame range of Source, or 1-1 without a connected Source; when it is unchecked, Frame Range sets the frame range."
 
 #define kPluginIdentifier "net.sf.openfx.CheckerBoardPlugin"
 // history:
@@ -58,12 +58,17 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //     param starts the boxes from the center (the default, from the project) or the bottom-left corner
 //     (the Source RoD with Extent Default and Source connected) (#285). Version 1 is kept, obsolete.
 //     The vertical center line is drawn over the horizontal lines (version 1: under them).
+//     (2.0, not in Natron 2.5.0, changed in place) In the general context, From Source is checked by default:
+//     Frame Range follows a connected Source's frame range, 1-1 without it (openfx-supportext#425).
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 0 // the minor version of the obsolete version 1
 
 // version 2: the box size rounded to whole pixels, Grid Origin, and 3-pixel center lines by default
 static constexpr unsigned kVersionRoundedBoxes = 2;
+// version 2 (not in Natron 2.5.0, changed in place): From Source checked by default, the frame range of a connected
+// Source, else 1-1 (ofxsGenerator.h)
+static constexpr unsigned kVersionFrameRangeFromSource = 2;
 
 #define kSupportsByte true
 #define kSupportsUShort true
@@ -666,7 +671,8 @@ CheckerBoardPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor
 
     PageParamDescriptor *page = desc.definePageParam("Controls");
 
-    generatorDescribeInContext(page, desc, *dstClip, eGeneratorExtentDefault, ePixelComponentRGBA, true,  context);
+    generatorDescribeInContext(page, desc, *dstClip, eGeneratorExtentDefault, ePixelComponentRGBA, true,  context, /*reformat=*/ true,
+                               ofxsGeneratorFrameRangeFromMajor(majorVersion, kVersionFrameRangeFromSource));
 
     // boxSize
     {
