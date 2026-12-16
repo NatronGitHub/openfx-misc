@@ -1,0 +1,419 @@
+# ScreenKeyer: the algorithm
+
+## TL;DR
+
+ScreenKeyer pulls a matte from a blue or green screen by comparing each pixel with one screen colour:
+the ratio of a weighted colour difference in the pixel to the same difference in the screen colour
+is the amount of screen in the pixel. The despill subtracts that much screen colour, and the matte
+is raised to the largest channel of the despilled colour, so the result is always a legal
+premultiplied colour. A chain of matte operations (clip, rollback, despot, dilate, softness),
+masks, crops and ten views complete the keyer.
+
+## Summary
+
+A pixel $X$ is compared with one screen colour $S$. The largest channel of $S$ is the *primary*
+channel $p$, and the *saturation* of any colour is its primary channel minus a weighted mean of
+the two others; Screen Balance $b$ chooses the weights. The key amount $k$ is the saturation of
+the pixel divided by that of the screen colour. Screen Gain $g$ desaturates the screen colour
+towards its grey mean, $S_g = \bar S + (S - \bar S)/g$, and scales the ratio, so that a gain above
+1 keys more. Alpha Bias and Despill Bias are colours that divide both the pixel and the screen
+colour channel by channel before the key, which changes the weights where the screen is not a pure
+primary. Three tuning gains scale the primary channel of the pixel along a smooth curve of its own
+value, so that the shadows, the midtones and the highlights can be keyed more or less strongly.
+
+The despilled colour is $`D = \max(0, X - k\,S_g)`$, a premultiplied colour, and the matte is the
+larger of $1 - k$ and the largest channel of $D$. The *screen matte* is then processed: Clip Black
+and Clip White stretch it, Clip Rollback restores the edges that the clip removed, Screen Despot
+Black and White remove small spots, Screen Dilate grows or shrinks it by a sub-pixel distance, and
+Screen Softness blurs it. Where a stage raises the matte, the Screen Replace method puts colour
+back; where it lowers it, the colour is scaled with it. The inside mask blends towards an opaque
+foreground, the outside mask removes colour and matte, and the source alpha can be added to the
+inside mask or multiplied in. The crops replace the source outside a rectangle before everything
+else. The views show the inputs, each matte, a colour-coded status image, or the result.
+
+Everything is computed in floating point, on each pixel of the source's region of definition,
+with operators that do not depend on how the host splits the image into tiles or threads. The
+known limits are listed at the end: they are the cases where another implementation of the same
+stages may give other values (a few pixels of grey mattes in the grow operator).
+
+## Introduction
+
+A colour-difference keyer separates a foreground from an evenly lit coloured screen with
+arithmetic on each pixel, without a model of the foreground. Its strength is that the matte and the
+despill come from the same number, the amount of screen in the pixel, so that semi-transparent
+edges, hair and motion blur keep their colour once the screen is removed. Its weakness is that it
+needs a screen of high saturation in one primary, and that foreground colours that contain that
+primary (cyan and yellow on a green screen) become partly transparent; the biases and the tuning
+gains exist to correct those cases.
+
+The sections follow the order in which a render runs. Section 1 is the key and the despill, and
+section 2 the tuning curve that enters the key. Section 3 is the processing of the screen matte,
+section 4 the replace colours that its changes call for, and section 5 the inside and outside masks
+and the source alpha. Section 6 lists the views, section 7 the crops and section 8 the pre-blur,
+which changes only the image that the matte is computed from. Section 9 covers the degenerate
+settings and non-finite values, and section 10 the known limitations. The history of the method and
+the references close the document.
+
+```mermaid
+flowchart LR
+    src[Source] --> crop[7. crops]
+    crop --> key[1. key and despill]
+    tune[2. tuning] --> key
+    crop --> pre[8. pre-blur]
+    pre -- matte of the blurred source --> proc
+    key -- matte --> proc[3. clip, rollback, despot, dilate, softness]
+    proc --> rep[4. replace colour]
+    key -- despilled colour --> rep
+    rep --> inm[5. inside mask]
+    InM --> inm
+    inm --> outm[5. outside mask]
+    OutM --> outm
+    outm --> sa[5. source alpha]
+    sa --> views[6. views]
+    Bg --> views
+```
+
+## 1. The key and the despill
+
+### 1.1 Balance weights and saturation
+
+Let $p$ be the index of the largest channel of the screen colour (after the bias of section 1.3; the
+first one on a tie), $h$ the other channel with the larger screen value and $\ell$ the one with the
+smaller value (the first of the two on a tie). The weights are
+
+```math
+w_p = 1, \qquad w_h = -b, \qquad w_\ell = -(1 - b),
+```
+
+and the saturation of a colour $Y$ is $\mathrm{sat}(Y) = \sum_i w_i Y_i$. At $b = 0$ the primary is
+compared with the smaller of the two other screen channels, at $b = 1$ with the larger one, and at
+$b = 0.5$ with their mean. Because the weights sum to 0, a grey has no saturation.
+
+Each user edit of the Screen Colour sets the Screen Balance $b$ to 0.95 when the colour's blue channel
+is larger than both its red and its green (compared in single precision, as entered), and to 0.5
+otherwise, ties included. A change of the balance that this rule did not make turns on the hidden
+boolean `balanceSet`, saved with the project, and while it is on the Screen Colour leaves the
+balance alone (function `changedParam`). The rule compares the colour as entered, not the biased
+colour that the key uses; this follows the reference implementation and may be a reference
+implementation bug (section 10).
+
+No parameter enables, disables or hides another: the Despill Bias, for example, stays editable
+while it is ganged with the Alpha Bias, and then has no effect.
+
+### 1.2 Gain
+
+Screen Gain $g$ (at least $10^{-4}$, so that a gain of 0 never divides by zero) desaturates the
+screen colour towards its mean $\bar S$:
+
+```math
+S_g = \bar S + \frac{S - \bar S}{g}, \qquad
+k = \max\left(0,\; g\,\frac{\mathrm{sat}(X)}{\mathrm{sat}(S_g)}\right).
+```
+
+Since the grey part of $S_g$ has no saturation, $\mathrm{sat}(S_g) = \mathrm{sat}(S)/g$, and a mix
+$`X = t\,S`$ of the screen gets $k = g^2 t$: the gain acts twice on the matte, and the despill
+subtracts the less saturated colour $S_g$.
+
+The screen colour enters the key rounded to single precision, the precision of the images, so that
+a pixel of that colour keys exactly to $k = 1$; at $g = 1$, $S_g$ is that rounded colour. The colour
+as entered chooses the primary channel and its neighbours and decides whether the screen is grey
+after the bias (section 1.3).
+
+### 1.3 Biases
+
+The Alpha Bias $B$ enters through the inverse of its channels, $\beta_i = 1/B_i$ (0 for a zero
+channel): both $X$ and $S_g$ are multiplied by $\beta$ channel by channel before the saturations
+and the choice of the primary. A positive scale of the bias changes nothing, so only its hue and its
+sign matter. A negative grey bias makes the smallest channel of the screen colour the primary one,
+and keys the opposite hue; a bias with a zero mean, such as $(1, -1, 0)$, follows the same rule. A
+zero channel leaves that channel out of both saturations instead of dividing by zero. The despill key $k_d$ is the same expression with the Despill Bias,
+or the alpha key $k$ itself when Use Alpha Bias for Despill is on (the default).
+
+### 1.4 Despill and matte
+
+```math
+D_i = \begin{cases} \max(0,\; X_i - k_d\,S_{g,i}) & k_d > 0, \\ X_i & \text{otherwise,} \end{cases}
+\qquad
+\alpha = \mathrm{clamp}\left(\max\left(1 - k,\; \max_i D_i\right), 0, 1\right).
+```
+
+$D$ is the foreground colour premultiplied by its coverage, and raising the matte to its largest
+channel keeps it a legal premultiplied colour: a bright foreground that happens to contain the
+screen's primary is never made more transparent than its own colour allows.
+
+The code is the class `ScreenKey` of [ScreenKeyer.cpp](ScreenKeyer.cpp).
+
+## 2. Tuning
+
+The Shadow, Midtones and Highlights Gains $G_\text{low}$, $G_\text{mid}$, $G_\text{high}$ scale the
+primary channel of the pixel in the numerator of both keys:
+
+```math
+\mathrm{sat}'(X) = \mathrm{sat}(X) + \bigl(G(X_p) - 1\bigr)\,X_p,
+```
+
+with the bias applied to both terms as in section 1.3, and $X_p$ the unbiased primary channel
+clamped to $[0, 1]$. The screen colour's saturation is not tuned, so a gain above 1 at a level keys
+the pixels of that level more.
+
+The curve $G$ is a uniform cubic B-spline in a warped level $u \in [0, 1]$: the warp is piecewise
+linear and takes the levels $0, \mu/2, \mu, (1 + \mu)/2, 1$ ($\mu$ is Mid Tones At) to
+$u = 0, \tfrac14, \tfrac12, \tfrac34, 1$, and the control values are $G_\text{low}$ up to $u = 0$,
+the mean of $G_\text{low}$ and $G_\text{mid}$ at $\tfrac14$, $G_\text{mid}$ at $\tfrac12$, the mean
+of $G_\text{mid}$ and $G_\text{high}$ at $\tfrac34$ and $G_\text{high}$ from $u = 1$. The curve is
+sampled on a table of $n = 1024$ entries, whose knots are the entries $\lfloor n q \rfloor$ of the
+five levels, and read with linear interpolation at $`(n - 1)\,X_p`$ (function `tuningTable`). All
+gains at 1 give $G = 1$.
+
+## 3. Screen matte processing
+
+The matte $\alpha$ goes through five stages, in this order; each is skipped at its default. The
+spatial sizes are in pixels of a square-pixel image at full resolution: the value, times the
+render scale, is the number of pixels, the same along both axes.
+
+1. **Clip Black and Clip White** ($c_\text{lo}$, $c_\text{hi}$) stretch the matte linearly:
+   $\alpha_c = \mathrm{clamp}((\alpha - c_\text{lo})/(c_\text{hi} - c_\text{lo}), 0, 1)$, and 0 where
+   the two levels are equal (Clip Black above Clip White inverts the matte).
+2. **Clip Rollback** $r$ restores the edges that the clip removed (formula below).
+3. **Screen Despot Black** closes the matte (a dilation, then an erosion, by its size), and
+   **Screen Despot White** opens it (an erosion, then a dilation).
+4. **Screen Dilate** grows (positive) or shrinks (negative) the matte.
+5. **Screen Softness** blurs it.
+
+### 3.1 The grow operator
+
+Dilation, erosion, the despots and the rollback share one sub-pixel operator,
+$\mathrm{grow}(\alpha, r)$, function `grow`. A neighbour at offset $j$ has the weight
+$w_j = \mathrm{clamp}(|r| + 1 - \lVert j \rVert, 0, 1)$: full weight inside the radius, a linear
+fall-off over the next pixel; the centre has the weight 1. The value $v$ of a pixel is a chain of
+lerps that starts at 0 and visits the offsets one at a time, each reading the unprocessed matte:
+
+```math
+v \leftarrow 0, \qquad v \leftarrow \max\bigl(v,\; v + w_j\,(\alpha_j - v)\bigr) \quad \text{for each offset } j \text{ in turn.}
+```
+
+The offsets come in raster order, $\Delta y$ then $\Delta x$ ascending (row 0 at the bottom), except
+that from $|r| = 1.5$ up the offsets of weight 1 with
+$\max(|\Delta x|, |\Delta y|) \le \lfloor |r| + 0.5 \rfloor - 1$ come first. Neighbours outside the
+image are skipped, and so is an offset whose left ($\Delta x - 1$) or lower ($\Delta y - 1$)
+kernel neighbour has a larger weight and a matte value at least $\alpha_j$. A negative $r$ is the
+same operator on $1 - \alpha$. This matches the reference implementation's single-threaded
+renders; the skip is exact for a maximum of weighted values but not for a chain of
+lerps, and may be a reference implementation bug (section 10). The value of each pixel depends only
+on its neighbourhood, so the result does not depend on how the image is split between tiles or
+threads. Shortcuts give the same values up to the rounding of the last lerp: where the matte is
+uniform over the kernel's square, the result is that value (the centre, of weight 1, sets it and
+no later lerp moves it); where $|r|$ reaches across the whole image (at least its diagonal), every
+weight is 1 and the result is the image's maximum; the offsets that come first, of weight 1, are
+never skipped, so their part of the chain is the maximum of the matte over them, which one sliding
+maximum per kernel row gives; and once $v$ reaches the largest value of the kernel's square, no
+later lerp can move it, so the chain stops there. A kernel window of more than about four
+million offsets (a size of about 1000 pixels that does not cover the image) is refused with an
+error message instead of a render.
+
+### 3.2 Rollback
+
+With $\alpha_b = \mathrm{clamp}((\alpha - c_\text{lo})/(1 - c_\text{lo}), 0, 1)$ the matte clipped at
+Clip Black only, and $\alpha_{cc}$ the clipped matte with the black clip applied a second time,
+
+```math
+\alpha_r = \max\left(\min\bigl(\mathrm{grow}(\alpha_c, -r),\, \alpha_{cc}\bigr),\;
+\min\bigl(\mathrm{grow}(\alpha_b, r),\, \alpha\bigr)\right).
+```
+
+The clipped matte is eroded by $r$, and around it the unclipped matte comes back, up to the
+black-clipped matte dilated by $r$. Without a clip there is nothing to roll back.
+
+### 3.3 Softness
+
+Screen Softness $s$ is three passes of a box of radius $\rho = s/3$ along each axis. The box of real
+radius $\rho$ has the weight 1 on $|i| \le \lfloor \rho \rfloor$ and $\rho - \lfloor \rho \rfloor$ on
+the next pixel, normalised to a sum of 1; outside the image, the matte repeats its edge (function
+`blurPlane`). This holds while $\rho$ is at most the image size less one along that axis. Past it,
+the reference implementation's renders act as if $\rho$ were that size less one, with each pass
+repeating the edge of its own input, and ScreenKeyer does the same. This was measured on square
+images, up to $\rho = 19.4$ and at $\rho = 210$ on a 32-pixel image; where the rule switches
+between these two radii is not measured. A blur that stops growing at the image size may be a
+reference implementation bug; it is followed for compatibility (section 10). The passes along $y$
+run first, then those along $x$, each with a running sum: the box passes along the two axes
+commute, so this is the same blur up to rounding. A blur that would need a margin of more than
+about four million pixels along an axis is refused with an error message instead of a render.
+
+## 4. Replace colours
+
+Where a stage raises the matte from $a$ to $`a' \gt a`$, by $\Delta = a' - a$, colour is added to the
+despilled colour $C$ (which starts as $D$); where it lowers it, $C$ is scaled by $a'/a$ (0 where
+$a = 0$). With $R$ the replace colour and a bar for the mean of the three channels:
+
+| Method | $`\Delta \gt 0`$ |
+|---|---|
+| None | $C$ (and no scaling where the matte is lowered) |
+| Source | $`C + \Delta\,(X - D)/(1 - a)`$: the removed spill, in proportion |
+| Hard Colour | $`C + \Delta\,R`$ |
+| Soft Colour | $`C + \Delta\,\hat R\,\sigma`$, with $\hat R = R/\bar R$, or $(1, 1, 1)$ when $\bar R = 0$ |
+
+Soft Colour gives the replace colour the brightness of the spill that the despill removed, the
+mean $\overline{X - D}$ over the three channels. Where the despill key $k_d$ is at most 1, it takes
+its magnitude, $\sigma = |\overline{X - D}|$, so that a pixel darker than the screen colour, whose
+despill clips some channels at 0, still gets colour back; above 1 it takes the signed mean,
+$\sigma = \overline{X - D}$. The same rule holds for the inside replace. After
+the replace, the screen matte is legalised once more,
+$\alpha_1 = \mathrm{clamp}(\max(\alpha_s, \max_i C_i), 0, 1)$, where $\alpha_s$ is the processed
+matte (function `replaceColour`).
+
+## 5. Masks and source alpha
+
+The inside mask $m_i$ is the InM input's luminance (the mean of R, G and B), inverted luminance,
+alpha or inverted alpha, clamped to $[0, 1]$; it is 0 outside the input's region of definition and
+where it is NaN. It blends the result towards the opaque pixel that the Inside Replace method
+makes from the despill key alone, $a_0 = \mathrm{clamp}(1 - k_d, 0, 1)$:
+
+```math
+C_\text{in} = \mathrm{replace}(D, X;\; a_0 \to 1), \qquad
+C_2 = (1 - m_i)\,C + m_i\,C_\text{in}, \qquad \alpha_2 = \alpha_1 + m_i\,(1 - \alpha_1).
+```
+
+The outside mask $m_o$ (OutM, the same rules) then removes colour and matte,
+$`C_3 = (1 - m_o)\,C_2`$ and $`\alpha_3 = (1 - m_o)\,\alpha_2`$, so it wins where both masks are set.
+Source Alpha $a_s$ is ignored by default; Add To Inside Mask replaces $m_i$ by
+$m_i + a_s(1 - m_i)$ (by $a_s$ without InM); Normal multiplies $C_3$ and $\alpha_3$ by $a_s$. The
+final matte is legalised a last time, $\alpha_f = \mathrm{clamp}(\max(\alpha_3, \max_i C_{3,i}), 0, 1)$.
+
+## 6. Views
+
+| View | RGB | A |
+|---|---|---|
+| Source | the cropped source | its alpha |
+| Source Alpha | $a_s$ as grey | 1 |
+| Screen Matte | $\alpha_1$ as grey | 1 |
+| Inside Mask | the raw inside mask as grey; with Add To Inside Mask, plus $a_s$, or plus the Edge Colour's RGB where a Colour crop fills the source | 1 ($1 + a_s$ with Add To Inside Mask) |
+| Outside Mask | the raw component as grey | 1 |
+| Combined Matte | $\alpha_f$ as grey | 1 |
+| Status | see below | 1 |
+| Intermediate Result | the source colour $X$ | $\alpha_f$ |
+| Final Result | $C_3$; with Unpremultiply Result, $C_3/\alpha_f$ | $\alpha_f$ |
+| Composite | $`C_3 + (1 - \alpha_f)\,\text{Bg}`$ | $`\alpha_f + (1 - \alpha_f)\,\text{Bg}_a`$ |
+
+Status starts from black where $\alpha_f \le \varepsilon = 2^{-15}$, white where
+$\alpha_f \ge 1 - \varepsilon$ and grey elsewhere, then blends, each amount clamped to $[0, 1]$,
+towards green by the raise of the screen matte processing $\alpha_s - \alpha$, towards blue by
+$m_i(1 - a_0)$, and towards dark red $(0.25, 0, 0)$ by $m_o$ where $`\alpha_2 \gt 0`$ and, with Source
+Alpha Normal, by $1 - a_s$ where the matte before it is positive. Unpremultiply Result divides
+every pixel with $\alpha_f \ge 2^{-24}$, however small, and leaves the colour 0 below it. The
+reference implementation's final alphas near 0 are multiples of $2^{-24}$, and its renders divide at
+every one of them; a smaller $\alpha_f$ is a rounding residue of the key (on a pixel within a rounding
+of the screen colour, for example), which the reference computes as 0.
+
+## 7. Source crops
+
+Left, Right, Bottom and Top are fractions of the source's width and height. Along an axis of $n$
+pixels, with lo and hi the smaller and the larger of the two bounds, the kept pixels are
+$`\lfloor \text{lo}\,n \rfloor \le i \lt \lfloor \text{hi}\,n \rfloor`$; equal bounds, or an empty span,
+do not crop that axis. Outside them, X Method and Y Method give the Edge Colour (alpha included),
+the nearest kept pixel (Repeat), the mirror image with the edge pixel repeated (Reflect), or the
+kept span repeated periodically (Wrap). A pixel outside on an axis whose method is Colour takes the
+Edge Colour (function `cropSource`).
+
+With a crop, the spatial operators of section 3 run on the kept rectangle as on an image of its
+own, so that they see the kept pixels only, with the edges of the rectangle as image edges. The
+crop methods then map the processed matte outside the rectangle, as they map the source. In the
+pixels that the Colour method fills, the processed matte is the mean of the Edge Colour's red,
+green and blue, $(e_r + e_g + e_b)/3$, whatever its alpha (function `cropProcessMatte`). This
+follows the reference implementation's renders and may be a reference implementation bug (section 10).
+
+## 8. Pre-blur
+
+Screen PreBlur changes only the matte: the source is blurred with the kernel of section 3.3 (black
+outside the image, and with no limit on $\rho$ but the margin of section 3.3), and the matte that enters section 3 is made from the blurred source
+$\tilde X$. Without spatial processing (no rollback, despot, dilate or softness), it is the key of
+the blurred source legalised with the despilled colour of the unblurred one,
+$\mathrm{clamp}(\max(1 - k(\tilde X), \max_i D_i), 0, 1)$, so that a pre-blur alone never makes
+an opaque foreground pixel transparent. With spatial processing, it is the whole matte of the
+blurred source, $\mathrm{clamp}(\max(1 - k(\tilde X), \max_i \tilde D_i), 0, 1)$, which the
+operators then shape. The despill, the replace colours and the masks use the unblurred source in
+both cases, so grain is smoothed out of the matte without softening the colour.
+
+With a crop and no spatial processing, the pre-blur runs on the cropped source over the whole
+image, so the kept pixels near the crop's edge see the pixels that the crop method puts outside it
+(the Edge Colour, or the repeated, reflected or wrapped pixels). The crop methods then map its
+matte outside the kept rectangle: the pixels that a Colour method fills key from the unblurred Edge
+Colour, and a pixel outside on a Repeat axis takes the blurred matte of the nearest kept pixel. A Clip Rollback above 0 counts as spatial processing, with or without a
+clip.
+
+## 9. Edge cases
+
+A biased screen colour $\beta S_g$ whose channels are exactly equal, a grey or black screen without
+bias included, has no saturation: ScreenKeyer then keys nothing, and the result is the source with
+an alpha of 1 ($(0.5, 0.5, 0.5 + 10^{-7})$ already keys). A screen colour that is not grey but whose
+weighted saturation is 0 at the chosen balance (such as (0.1, 0.7, 0.7) at a balance of 1) keys the
+pixels of negative saturation completely, to transparent black, and passes the others with an alpha
+of 1; this may be a reference implementation bug (section 10). Negative screen components follow the equations. A Screen Gain of 0 or below keys as $10^{-4}$, and a zero bias channel drops that
+channel from the key. Clip Black equal to Clip White gives a matte of 0.
+
+A NaN in the source gives a NaN key: that channel and the matte stay NaN, the other channels pass
+through, and Status is grey. The spatial stages count a NaN matte as 0, so it does not spread to
+its neighbours, and the pre-blur counts a NaN channel as 0. An infinite primary channel keys the
+pixel to transparent black; an infinite other channel gives a key of 0. NaN in a mask counts as 0.
+
+## 10. Known limitations
+
+The grow operator of section 3.1 follows the reference's renders on binary and grey mattes at the
+sizes tested (up to 1.5, 2 on binary mattes, and 3 and -3), and the despots inherit it. On a grey
+matte, a few pixels differ at 2.5 (by up to 0.023) and at 2 (by 1.6e-4): the order in which the
+reference visits the offsets of those sizes is not fully known. The rollback with both clip levels
+on a ramp also differs, on one column (by 0.004). The matte processing is not reversible: a despot of the
+opposite polarity (Despot Black on an isolated white pixel) changes the spot instead of keeping it.
+
+The reference's grow results change from one render to the next when it renders with several
+threads, at the boundaries of the stripes of rows that it gives each thread. ScreenKeyer follows its
+single-threaded renders, which are deterministic, and its own results do not depend on threads or
+tiles.
+
+Near the matte's edges, the grow costs about $2|r|$ steps per pixel for the offsets of weight 1
+(one sliding maximum per kernel row) plus the ordered chain over the ring of fractional weights,
+about $2\pi |r|$ offsets; the uniform areas take the shortcut of section 3.1, and the despots and
+the rollback run it twice, so large sizes on large images are still slow. A host that renders in tiles repeats, for each tile, the processing of the tile's
+surroundings within the reach of the sizes; with a crop and any spatial stage or pre-blur, each
+render processes the whole image.
+
+These behaviours follow the reference implementation's renders and may be a reference
+implementation bug; they are kept for compatibility:
+
+- the skip in the grow operator (section 3.1);
+- the processed matte of the pixels that a Colour crop fills, the mean of the Edge Colour's red,
+  green and blue (section 7).
+- the Inside Mask view with Add To Inside Mask, which adds the source alpha to the raw mask on all
+  four channels (values up to 2), or the Edge Colour channel by channel where a Colour crop fills
+  the source, instead of showing the mask that the matte uses (section 6).
+- a screen colour that is not grey but has no saturation at its balance, which keys the pixels of
+  negative saturation to transparent black (section 9).
+- the automatic Screen Balance, which compares the Screen Colour as entered rather than the biased
+  colour of the key (section 1.1).
+- the Screen Softness past the image size, whose box radius stops at the image size less one,
+  each pass repeating its own edges (section 3.3).
+
+The reference floors the outside mask to a multiple of $2^{-16}$ before using it; ScreenKeyer
+uses the mask as it is, a difference below the tests' tolerance that no test covers.
+
+## History
+
+The colour-difference process comes from film: Petro Vlahos's blue-screen process replaced the
+blue record of the foreground by the green record plus a colour-difference mask [[1]](#ref-1), and
+his later electronic version [[2]](#ref-2) is the form that Smith and Blinn analyse [[3]](#ref-3).
+ScreenKeyer's parameters and views follow those of the Keylight keyer, which The Foundry
+developed from an algorithm of the Computer Film Company [[4]](#ref-4); this implementation, its
+equations and its operators are openfx-misc's own.
+
+## References
+
+<a id="ref-1"></a>[1] P. Vlahos, "Composite color photography", US patent 3,158,477, 1964,
+[patents.google.com/patent/US3158477A](https://patents.google.com/patent/US3158477A/en).
+
+<a id="ref-2"></a>[2] P. Vlahos, "Electronic composite photography", US patent 3,595,987, 1971,
+[patents.google.com/patent/US3595987A](https://patents.google.com/patent/US3595987A/en).
+
+<a id="ref-3"></a>[3] A. R. Smith and J. F. Blinn, "Blue screen matting", Proceedings of SIGGRAPH 96,
+pp. 259-268, 1996, [doi:10.1145/237170.237263](https://doi.org/10.1145/237170.237263).
+
+<a id="ref-4"></a>[4] Foundry, "Keylight", Nuke reference guide,
+[learn.foundry.com/nuke/content/reference_guide/keyer_nodes/keylight.html](https://learn.foundry.com/nuke/content/reference_guide/keyer_nodes/keylight.html).

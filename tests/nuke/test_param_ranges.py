@@ -209,6 +209,30 @@ REFERENCE_SIDES = {
         "color0": ("insensitive", "insensitive"),
     },
     "net.sf.openfx.PIK": {"color": ("insensitive", "insensitive")},
+    "net.sf.openfx.ScreenKeyer": {
+        "alphaBias": ("used", "insensitive"),
+        "despillBias": ("used", "insensitive"),
+        "cropBottom": ("clamped", "clamped"),
+        "cropEdgeColor": ("clamped", "clamped"),
+        "cropLeft": ("clamped", "clamped"),
+        "cropRight": ("clamped", "clamped"),
+        "cropTop": ("clamped", "clamped"),
+        "highlightsGain": ("clamped", "used"),
+        "midPoint": ("clamped", "clamped"),
+        "midtonesGain": ("clamped", "used"),
+        "screenBalance": ("clamped", "clamped"),
+        "screenClipMax": ("clamped", "clamped"),
+        "screenClipMin": ("clamped", "clamped"),
+        "screenClipRollback": ("clamped", "insensitive"),
+        "screenColor": ("insensitive", "insensitive"),
+        "screenDespotBlack": ("clamped", "insensitive"),
+        "screenDespotWhite": ("clamped", "insensitive"),
+        "screenDilate": ("insensitive", "insensitive"),
+        "screenGain": ("clamped", "used"),
+        "screenPreBlur": ("clamped", "used"),
+        "screenSoftness": ("clamped", "used"),
+        "shadowGain": ("clamped", "used"),
+    },
     "net.sf.openfx.PLogLin": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.Quantize": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.Radial": {"softness": ("clamped", "used")},
@@ -286,6 +310,24 @@ USED_ELSEWHERE = {
                      + _PROBES + ")") for _p in ("minimum", "maximum")},
     "net.sf.cimg.CImgSoften": {
         _p: ("high", "as Sharpen's") for _p in ("minimum", "maximum")},
+    "net.sf.openfx.ScreenKeyer": {
+        **{_p: ("high", "the probe case renders the same at 0.9 and 1: "
+                        "the bias weights the two channels other than the "
+                        "screen's primary, and the case's colours do not "
+                        "tell the top of the slider; below 0, the "
+                        "reference uses the value")
+           for _p in ("alphaBias", "despillBias")},
+        "screenColor": ("both", _FIXED_PROBES + ", which has no "
+                                "saturation: nothing is keyed"),
+        "screenDilate": ("both", "a size in pixels: at -58 or 58, the "
+                                 "erosion or the dilation of the probe "
+                                 "case's step has removed or filled all of "
+                                 "the 32-pixel image"),
+        **{_p: ("high", "a size in pixels: at 58, the probe case's "
+                        "operation already covers all of the 32-pixel "
+                        "image") for _p in ("screenClipRollback",
+                                            "screenDespotBlack",
+                                            "screenDespotWhite")}},
     "net.sf.openfx.CopyRectanglePlugin": {
         "softness": ("high", "a fade wider than the 32-pixel image: from 90 "
                              "on, the factor changes by less than the "
@@ -487,6 +529,15 @@ _DECISION = "https://github.com/NatronGitHub/openfx-misc/issues/700"
 # The known differences: plug-in -> (the reason, the params whose checks
 # fail, space-separated). See the module docstring.
 KNOWN = {
+    "net.sf.openfx.ScreenKeyer": (
+        "the reference's sliders of the sizes in pixels span 0.028 of the "
+        "width of the project's format (57.344 for 2048 pixels, -57.344 to "
+        "57.344 for Screen Dilate); the described display ranges stay 0 to "
+        "50 (-50 to 50), and the instance changes them to 0.028 of the "
+        "source format's width on the hosts that allow it (the maintainer's "
+        "decision, 2026-12-15; #720)",
+        "screenPreBlur screenClipRollback screenDilate screenSoftness "
+        "screenDespotBlack screenDespotWhite"),
     "net.sf.openfx.TimeBlur": (
         "Divisions is an Integer, a Double in Nuke, which renders a "
         "fractional Divisions as its floor (2.5 and 2.9 render as 2, with "
@@ -844,6 +895,8 @@ PROBE_CASE_NAMES = {
     cases.ofx_id("Clamp"): "Clamp -0.5..2 with clamp to 0.1..0.9",
     # every Ramp case is a documented difference (PROBE_TOLERANCES)
     cases.ofx_id("Ramp"): "Ramp defaults",
+    # a black screen colour (the default) keys nothing
+    "net.sf.openfx.ScreenKeyer": "ScreenKeyer blue screen",
 }
 
 # The params probed with another case than the plug-in's probe case:
@@ -872,6 +925,22 @@ PARAM_PROBE_CASE_NAMES = {
         "gamma": "GodRays scale 2, steps 3, from 2, to 0.25, gamma 2"},
     cases.ofx_id("HueShift"): {
         "color": "HueShift saturation along the default axis 2"},
+    "net.sf.openfx.ScreenKeyer": dict(
+        **{_p: "ScreenKeyer clip 0.2-0.7, Hard Colour"
+         for _p in ("screenClipMin", "screenClipMax", "screenReplaceColor")},
+        **{_p: "ScreenKeyer crop Colour, Colour"
+         for _p in ("cropLeft", "cropRight", "cropBottom", "cropTop",
+                    "cropEdgeColor")},
+        screenClipRollback="ScreenKeyer rollback 1, clip black 0.3, ramp",
+        despillBias="ScreenKeyer despill bias, not ganged",
+        midPoint="ScreenKeyer midtones gain 2",
+        screenPreBlur="ScreenKeyer pre-blur 1.5, step",
+        screenDilate="ScreenKeyer dilate 2, step",
+        screenSoftness="ScreenKeyer softness 3, step",
+        screenDespotBlack="ScreenKeyer despot black 3, holes",
+        screenDespotWhite="ScreenKeyer despot white 3, white spots",
+        insideReplaceColor="ScreenKeyer inside mask, Hard Colour, "
+                           "clip white 0.6"),
 }
 
 # The params that are not probed: plug-in -> {param: the reason}. They are
@@ -1045,6 +1114,18 @@ _RENDER_STILL_BLUR = (
     "reference that ours does not copy (the maintainer's decision: "
     + _DECISION + ")")
 KNOWN_RENDERS = {
+    "net.sf.openfx.ScreenKeyer": (
+        "a Screen Softness of 630 on the 32-pixel image, where the "
+        "reference's box radius stops at 31 pixels (the image size less one) "
+        "and each pass repeats its own edges, as ours do: most values still "
+        "differ, by up to 5.1e-4 (#721); an Inside Replace Colour "
+        "of -10 or 11 scales the float rounding of the inside mask, up to "
+        "1.6e-4",
+        "insideReplaceColor=-10 insideReplaceColor=11 "
+        "screenSoftness=630.784",
+        {"insideReplaceColor=-10": (0, 0.0002),
+         "insideReplaceColor=11": (0, 0.0002),
+         "screenSoftness=630.784": (0, 0.00062)}),
     "eu.cimg.ErodeBlur": (
         "at its default Size (the probe case's is -3), the edge of the mask "
         "differs by up to 0.008 in alpha (192 of 4096 values), as in #565 "

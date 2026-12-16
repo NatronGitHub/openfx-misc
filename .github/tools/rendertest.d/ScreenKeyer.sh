@@ -1,0 +1,38 @@
+# shellcheck shell=bash
+# The renders of ScreenKeyer, sourced by rendertest.sh (see the format of its test
+# list there).
+#
+# Screen colour S = (0.2, 0.3, 0.9) (blue primary, balance 0.5): the screen saturation is
+# 0.9 - 0.5 * 0.2 - 0.5 * 0.3 = 0.65. The source X = (0.35, 0.3, 0.4) has the saturation 0.075,
+# so the key is k = 0.075 / 0.65 = 0.115385, the despilled colour D = X - k S = (0.326923,
+# 0.265385, 0.296154) and the matte max(1 - k, max D) = 0.884615.
+# balanceSet=1 comes first: each user edit of the Screen Colour otherwise sets the balance (0.95
+# for this blue screen), see the balance tests below.
+_sk="-i Source=solid:0.35,0.3,0.4,1 -i InM=none -i OutM=none -i Bg=none balanceSet=1 screenColor=0.2,0.3,0.9"
+tests+=(
+    # the pure screen colour is fully keyed
+    "ScreenKeyer screen colour|net.sf.openfx.ScreenKeyer|general|float|mean=0,0,0,0||-i Source=solid:0.2,0.3,0.9,1 -i InM=none -i OutM=none -i Bg=none balanceSet=1 screenColor=0.2,0.3,0.9"
+    # a grey (here the default black) screen colour keys nothing: the source, opaque
+    "ScreenKeyer black screen|net.sf.openfx.ScreenKeyer|general|float|mean=0.35,0.3,0.4,1||-i Source=solid:0.35,0.3,0.4,0.5 -i InM=none -i OutM=none -i Bg=none"
+    "ScreenKeyer key and despill|net.sf.openfx.ScreenKeyer|general|float byte short|mean=0.3269,0.2654,0.2962,0.8846+tol=0.005||$_sk"
+    # Clip White 0.6 raises the matte to 1; Hard Colour adds (1 - 0.884615) times red
+    "ScreenKeyer clip white hard colour|net.sf.openfx.ScreenKeyer|general|float|mean=0.4423,0.2654,0.2962,1+tol=0.0005||$_sk screenClipMax=0.6 screenReplace=2 screenReplaceColor=1,0,0"
+    # the outside mask 0.4 multiplies colour and matte by 0.6
+    "ScreenKeyer outside mask|net.sf.openfx.ScreenKeyer|general|float|mean=0.1962,0.1592,0.1777,0.5308+tol=0.0005||${_sk/-i OutM=none/-i OutM=solid:0,0,0,0.4} outsideComponent=3"
+    # the inside mask 0.4 blends towards the opaque pixel D + (1 - 0.884615) green
+    "ScreenKeyer inside mask hard colour|net.sf.openfx.ScreenKeyer|general|float|mean=0.3269,0.3115,0.2962,0.9308+tol=0.0005||${_sk/-i InM=none/-i InM=solid:0,0,0,0.4} insideComponent=3 insideReplace=2 insideReplaceColor=0,1,0"
+    # the spatial stages leave a uniform matte unchanged
+    "ScreenKeyer softness dilate despot|net.sf.openfx.ScreenKeyer|general|float|mean=0.3269,0.2654,0.2962,0.8846+tol=0.0005||$_sk screenSoftness=3 screenDilate=1.5 screenDespotBlack=2 screenDespotWhite=1"
+    "ScreenKeyer view status|net.sf.openfx.ScreenKeyer|general|float|mean=0.5,0.5,0.5,1+tol=0.0005||$_sk show=6"
+    # a huge key (gain 1e10 on a blue of 3e38: about 1e58) removes the whole pixel: the despilled
+    # colour and the matte are 0, never NaN, also through the spatial stages
+    "ScreenKeyer huge key|net.sf.openfx.ScreenKeyer|general|float|mean=0,0,0,0||-i Source=solid:0,0,3e38,1 -i InM=none -i OutM=none -i Bg=none balanceSet=1 screenColor=0.2,0.3,0.9 screenGain=1e10 screenSoftness=2 screenDilate=1"
+    "ScreenKeyer filter context|net.sf.openfx.ScreenKeyer|filter|float|mean=0.3269,0.2654,0.2962,0.8846+tol=0.0005||-i Source=solid:0.35,0.3,0.4,1 balanceSet=1 screenColor=0.2,0.3,0.9"
+    # Each user edit of the Screen Colour sets the Screen Balance: 0.95 when blue is larger than red
+    # and green, else 0.5 (ties included); a balance set by hand turns balanceSet on, which stops it.
+    "ScreenKeyer balance from a blue screen|net.sf.openfx.ScreenKeyer|general|float|value:screenBalance=0.95+value:balanceSet=0||-i Source=solid:0.35,0.3,0.4,1 -i InM=none -i OutM=none -i Bg=none screenColor=0.2,0.3,0.9 --frames 0"
+    "ScreenKeyer balance from a green screen|net.sf.openfx.ScreenKeyer|general|float|value:screenBalance=0.5+value:balanceSet=0||-i Source=solid:0.35,0.3,0.4,1 -i InM=none -i OutM=none -i Bg=none screenColor=0.2,0.3,0.9 screenColor=0.1,0.8,0.2 --frames 0"
+    "ScreenKeyer balance from a tie|net.sf.openfx.ScreenKeyer|general|float|value:screenBalance=0.5+value:balanceSet=0||-i Source=solid:0.35,0.3,0.4,1 -i InM=none -i OutM=none -i Bg=none screenColor=0.2,0.3,0.9 screenColor=0.5,0.2,0.5 --frames 0"
+    "ScreenKeyer balance set by hand|net.sf.openfx.ScreenKeyer|general|float|value:screenBalance=0.7+value:balanceSet=1||-i Source=solid:0.35,0.3,0.4,1 -i InM=none -i OutM=none -i Bg=none screenBalance=0.7 screenColor=0.2,0.3,0.9 --frames 0"
+)
+unset _sk

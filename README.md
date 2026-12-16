@@ -365,6 +365,7 @@ grouping).
 * KeyerOFX: A collection of simple keyers. 
 * MatteMonitor: A Matte Monitor, as described in "Digital Compositing for Film and Video" by Steve Wright.
 * PIK: A per-pixel color difference keyer that uses a mix operation instead of a max operation to combine the non-backing screen channels.
+* ScreenKeyer: A colour-difference keyer that keys against one screen colour, with an intrinsic despill.
 * note that HSVToolOFX (in the "Color" section) can also be used as a keyer.
 
 ### Merge
