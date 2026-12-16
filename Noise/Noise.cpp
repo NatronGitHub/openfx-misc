@@ -169,7 +169,7 @@ enum ClipTypeEnum
 #define kParamMaskChannelMaskHint "The channel of the Mask input that the noise value is multiplied by, where Mask is connected and Mask Channel from Source is None: any layer of the input on hosts with multiple layers, else the color layer. The render fails if the Mask image lacks that channel (A of an RGB image)."
 #define kParamMaskChannelInput "maskChannelInput"
 #define kParamMaskChannelInputLabel "Mask Channel from Source"
-#define kParamMaskChannelInputHint "If not None, the channel of Source that the noise value is multiplied by (the Mask input is then not used): any layer of Source on hosts with multiple layers, else the color layer. The render fails if Source lacks that channel."
+#define kParamMaskChannelInputHint "If not None, the channel of Source that the noise value is multiplied by (the Mask input is then not used): any layer of Source on hosts with multiple layers, else the color layer. The render fails if Source lacks that channel (A of an RGB image, B and A of an XY image, whose R and G are X and Y)."
 #define kParamMaskChannelMaskDefault 4 // A: the channel options of every menu are None, then R, G, B, A
 #ifdef OFX_EXTENSIONS_NUKE
 // The host has the multiplane suite V2: the layers of the inputs in the mask menus, and Inject.
