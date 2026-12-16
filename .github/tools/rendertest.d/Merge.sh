@@ -75,6 +75,15 @@ tests+=(
     "Merge general RGBA A, unmapped RGB B|net.sf.openfx.MergePlugin|general|*|comps=RGBA+mean=0.55,0.55,0.55,1||--keep-components=inputs -i A=solid:0.4,0.4,0.4,0.5 -i B=solid:0.3,0.3,0.3,0.6#rgb -i Mask=none --frames 0"
     "Merge filter unmapped RGBA A, Alpha Source|net.sf.openfx.MergePlugin|filter|*|comps=Alpha+mean=0.8||--keep-components=inputs -i A=solid:0.4,0.4,0.4,0.5 -i Source=solid:0.3,0.3,0.3,0.6#alpha -i Mask=none --frames 0"
 
+    # Without a mask, the merged pixel is the output only at Mix 1 with every output channel checked: over (A 0.4, a
+    # 0.5; B 0.3, b 0.6) is A + B(1-a) = 0.55, alpha 0.8; at Mix 0.5 with B: 0.425, alpha 0.7; with Output R off,
+    # R is B's, 0.3. plus (A 0.9, a 0.5; B 0.6, b 0.6) at Mix 0.5: 0.5 x 1.5 + 0.5 x 0.6 = 1.05 (byte: clamped to
+    # 1), alpha 0.5 x 1.1 + 0.5 x 0.6 = 0.85
+    "Merge over, no mask, Mix 0.5|net.sf.openfx.MergePlugin|filter|*|mean=0.425,0.425,0.425,0.7||-i A=solid:0.4,0.4,0.4,0.5 -i Source=solid:0.3,0.3,0.3,0.6 -i Mask=none mix=0.5 --frames 0"
+    "Merge over, no mask, Output R off|net.sf.openfx.MergePlugin|filter|*|mean=0.3,0.55,0.55,0.8||-i A=solid:0.4,0.4,0.4,0.5 -i Source=solid:0.3,0.3,0.3,0.6 -i Mask=none OutputChannelsR=0 --frames 0"
+    "Merge plus, no mask, Mix 0.5|net.sf.openfx.MergePlugin|filter|float|mean=1.05,1.05,1.05,0.85||-i A=solid:0.9,0.9,0.9,0.5 -i Source=solid:0.6,0.6,0.6,0.6 -i Mask=none operation=plus mix=0.5 --frames 0"
+    "Merge plus, no mask, Mix 0.5, byte|net.sf.openfx.MergePlugin|filter|byte|mean=1,1,1,0.85||-i A=solid:0.9,0.9,0.9,0.5 -i Source=solid:0.6,0.6,0.6,0.6 -i Mask=none operation=plus mix=0.5 --frames 0"
+
     # A merge beyond the float range is +inf, not FLT_MAX (openfx-supportext#395): Merge Plus (versions 3 and 2),
     # Roto's over, FrameBlend's Sum
     "Merge plus overflow|net.sf.openfx.MergePlugin|filter|float|max=inf,0,0,1||-i A=solid:3e38,0,0,0.5 -i Source=solid:3e38,0,0,0.5 -i Mask=none operation=plus --frames 0 --window 0,0,1,1"
