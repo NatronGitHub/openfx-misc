@@ -158,12 +158,12 @@ REFERENCE_SIDES = {
         "shutterCustomOffset": ("used", "insensitive"),
     },
     "net.sf.openfx.CropPlugin": {"softness": ("clamped", "used")},
-    "net.sf.openfx.DirBlur2": {
+    "net.sf.openfx.DirBlur": {
         "angle": ("insensitive", "insensitive"),
         "samples": ("clamped", "used"),
         "mix": ("clamped", "clamped"),
     },
-    "net.sf.openfx.DirBlur2Bare": {
+    "net.sf.openfx.DirBlurBare": {
         "angle": ("insensitive", "insensitive"),
         "samples": ("clamped", "used"),
     },
@@ -302,7 +302,7 @@ USED_ELSEWHERE = {
                              "tolerance (measured on the area 2,2-30,30: "
                              "1.1e-5 from 90 to 100, 9.3e-6 from 100 to "
                              "200, 0.0014 from 50 to 90)")},
-    "net.sf.openfx.DirBlur2": {
+    "net.sf.openfx.DirBlur": {
         "angle": ("both", "an angle: the default Zoom blur does not use it, "
                           "and with a Linear blur the probes outside the "
                           "slider are whole turns (-3600, 3960) or within "
@@ -310,7 +310,7 @@ USED_ELSEWHERE = {
                           "turn past the slider is another direction (-90 "
                           "renders as 270 and 450 as 90, and differently "
                           "from 0 and 360, up to 0.68, measured)")},
-    "net.sf.openfx.DirBlur2Bare": {"angle": ("both", "as DirBlur2's")},
+    "net.sf.openfx.DirBlurBare": {"angle": ("both", "as DirBlur's")},
     "net.sf.openfx.DissolvePlugin": {
         "which": ("high", "with more inputs, Which selects them up to the "
                           "number of inputs minus 1; the probe case has "
@@ -917,9 +917,9 @@ PROBE_TOLERANCES = {
               "those of 1 or less compare absolutely and need this "
               "tolerance (at 5e-5, Saturation -40 and 44 differ); a Hue "
               "Rotation of 21 half turns rounds to 4e-5"),
-    "net.sf.openfx.DirBlur2Bare": (
-        2e-3, "as DirBlur2"),
-    "net.sf.openfx.DirBlur2": (
+    "net.sf.openfx.DirBlurBare": (
+        2e-3, "as DirBlur"),
+    "net.sf.openfx.DirBlur": (
         2e-3, "at 101 and 1090 samples, a few samples on a pixel edge round "
               "to the other pixel (up to 0.0018 on 2 values)"),
     "net.sf.openfx.GodRays": (
@@ -1169,7 +1169,7 @@ KNOWN_RENDERS = {
         _RENDER_STILL_BLUR % "0.51",
         "motionBlur=4 motionBlur=44 motionBlur=5",
         {"*": ALL_DIFFER}),
-    "net.sf.openfx.DirBlur2": (
+    "net.sf.openfx.DirBlur": (
         "a Pixel Aspect of 0: ours uses it as 1e-6; the reference's samples "
         "all read column 0 (x divided by 0), so that each of its rows is "
         "one value, a defect: the documented difference of the cases "
@@ -1193,8 +1193,8 @@ KNOWN_RENDERS = {
         "failing, BOUND_NAN_OURS_INF)",
         "gamma=0",
         {"gamma=0": (0, 1e-3)}),
-    "net.sf.openfx.DirBlur2Bare": (
-        "a Pixel Aspect of 0 is used as 1e-6, as in DirBlur2 (#318)",
+    "net.sf.openfx.DirBlurBare": (
+        "a Pixel Aspect of 0 is used as 1e-6, as in DirBlur (#318)",
         "pixelAspect=0",
         {"pixelAspect=0": (1023, 0.65)}),
     "net.sf.openfx.VectorBlur": (

@@ -1,16 +1,16 @@
-"""The compatibility cases of DirBlur2Bare (net.sf.openfx.DirBlur2Bare)."""
+"""The compatibility cases of DirBlurBare (net.sf.openfx.DirBlurBare)."""
 
 from cases.common import (DB_C, DB_DEFPOS, DB_LIN, DB_RAD, DOCUMENTED,
-    PARAM_DIRBLUR2_NAMES, db, db_rod, quality_twin, twin, value_twin)
+    PARAM_DIRBLUR_NAMES, db, db_rod, quality_twin, twin, value_twin)
 
 CASES = []
 
 CASES += [
-    # the defaults (Quality 1: as DirBlur2), the probe case of
+    # the defaults (Quality 1: as DirBlur), the probe case of
     # test_param_ranges (its other cases are known differences or few
     # samples)
     db("defaults", {}, input="hash_holdout", node="DirBlur", **DB_DEFPOS),
-    # DirBlur2Bare: Quality divides Length (Linear, Zoom) and the
+    # DirBlurBare: Quality divides Length (Linear, Zoom) and the
     # centre (Zoom, Radial), at full resolution
     db("zoom, length 13, Quality 2.7",
         dict(DB_C, BlurLength=13, Quality=2.7), node="DirBlur"),
@@ -50,4 +50,4 @@ KNOWN = {
 }
 
 # Parameter order (test_param_order.py).
-PARAM_NAMES = PARAM_DIRBLUR2_NAMES
+PARAM_NAMES = PARAM_DIRBLUR_NAMES

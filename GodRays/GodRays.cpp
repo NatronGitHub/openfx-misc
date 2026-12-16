@@ -48,7 +48,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Average an image over a range of transforms.\n" \
     "This can be used to create crepuscular rays (also called God rays) by setting the scale and center parameters: scale governs the length of rays, and center should be set to the Sun or light position (which may be outside of the image).\n" \
     "Setting toColor to black and gamma to 1 causes an exponential decay which is very similar to the real crepuscular rays.\n" \
-    "This can also be used to create directional blur using a fixed number of samples, unlike DirBlur (Transform), which uses an adaptive sampling method.\n" \
+    "This can also be used to create directional blur using a fixed number of samples, unlike version 1 of DirBlur (obsolete), which uses an adaptive sampling method.\n" \
     "Translate, rotate, scale and skew are combined into one transform, as in Transform. The intermediate images go from no transform to the full one along a fractional power of it: the rotation and the skew grow linearly, the scale geometrically, and the translation follows them, so a translation with a rotation makes the rays spiral, and a translation with a scale moves the rays' origin. Without rotation, scale and skew, the translation grows linearly.\n" \
     "This plugin concatenates transforms upstream."
 

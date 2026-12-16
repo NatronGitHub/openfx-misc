@@ -56,7 +56,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "- zoom blur: set Scale (e.g. 1.1) around Center;\n" \
     "- radial (spin) blur: set Rotate around Center;\n" \
     "- linear blur: set Translate.\n" \
-    "This is not the DirBlur node of other compositing applications: it has no blur type, length or angle controls; use the transform parameters instead.\n" \
+    "This is version 1 of DirBlur, obsolete: version 2 blurs along a direction, towards a centre or around it, with blur type, length and angle controls.\n" \
     "This plugin concatenates transforms upstream."
 #define kPluginDirBlurIdentifier "net.sf.openfx.DirBlur"
 // History (Transform, TransformMasked, DirBlur):
@@ -104,7 +104,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1 of Transform and TransformMasked
 #define kPluginVersionMajorClamp 2 // the first major of Transform and TransformMasked with the new Clamp and mask weight
-#define kPluginDirBlurVersionMajor 1 // DirBlur
+#define kPluginDirBlurVersionMajor 1 // DirBlur 1, obsolete: DirBlur 2 is DirBlur/DirBlur.cpp
 #define kPluginDirBlurVersionMinor 1
 // 2.0 (Transform, TransformMasked): Downscale Filtering defaults to Exact, and the Extend Edges checkbox, both
 //      described below, are in version 2 only; everything else listed for 1.1 is in 2.0 too. Version 1 (1.1,
@@ -643,6 +643,8 @@ DirBlurPluginFactory::describe(ImageEffectDescriptor &desc)
     desc.setPluginDescription(kPluginDirBlurDescription);
 
     Transform3x3Describe(desc, true);
+    // DirBlur 2 (DirBlur/DirBlur.cpp) replaces it; this major stays for the saved projects
+    desc.setIsObsolete(true);
 
     ofxsSetOverlayInteractDescriptorV2(desc, new TransformOverlayDescriptorOldParamsV2);
 }

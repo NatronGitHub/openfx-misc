@@ -392,19 +392,19 @@ pfm("pikbg.pfm", 64, 48, pikbg)
 # than Fg)
 pfm("pikbghalf.pfm", 32, 48, pikbg)
 pfm("pikbgwide.pfm", 128, 48, pikbg)
-# dirblur2ho.pfm: a 128x96 PF, pseudo-random colours whose red is 0 on every other 4x4 square (a holdout
-# for DirBlur2)
-pfm("dirblur2ho.pfm", 128, 96,
+# dirblurho.pfm: a 128x96 PF, pseudo-random colours whose red is 0 on every other 4x4 square (a holdout
+# for DirBlur)
+pfm("dirblurho.pfm", 128, 96,
     lambda x, y, c: 0. if c == 0 and (x // 4 + y // 4) % 2 else ((x * 7919 + y * 104729 + c * 4099) % 1009) / 1009.)
-# dirblur2a.pfm, dirblur2a.alpha.pfm: 64x48 PF, a grey of 0.5 and an alpha ramp in x, (x + 0.5) / 64 (for
-# DirBlur2's channels that are not blurred)
-pfm("dirblur2a.pfm", 64, 48, lambda x, y, c: 0.5)
-pfm("dirblur2a.alpha.pfm", 64, 48, lambda x, y, c: (x + 0.5) / 64., 1)
-# dirblur2hw.pfm: 48x48 PF, red 1 for 5 <= x < 25 (held by a Holdout on R), green 0.5 for x >= 25, blue 0 (for
-# DirBlur2's Holdout walk along a horizontal ray)
-pfm("dirblur2hw.pfm", 48, 48, lambda x, y, c: (1. if 5 <= x < 25 else 0., 0.5 if x >= 25 else 0., 0.)[c])
-# dirblur2q.pfm: 64x48 PF, red a one-pixel checker, green (x + 0.5) / 64, blue (y + 0.5) / 48 (for DirBlur2's Quality)
-pfm("dirblur2q.pfm", 64, 48, lambda x, y, c: (float((x + y) % 2), (x + 0.5) / 64., (y + 0.5) / 48.)[c])
+# dirblura.pfm, dirblura.alpha.pfm: 64x48 PF, a grey of 0.5 and an alpha ramp in x, (x + 0.5) / 64 (for
+# DirBlur's channels that are not blurred)
+pfm("dirblura.pfm", 64, 48, lambda x, y, c: 0.5)
+pfm("dirblura.alpha.pfm", 64, 48, lambda x, y, c: (x + 0.5) / 64., 1)
+# dirblurhw.pfm: 48x48 PF, red 1 for 5 <= x < 25 (held by a Holdout on R), green 0.5 for x >= 25, blue 0 (for
+# DirBlur's Holdout walk along a horizontal ray)
+pfm("dirblurhw.pfm", 48, 48, lambda x, y, c: (1. if 5 <= x < 25 else 0., 0.5 if x >= 25 else 0., 0.)[c])
+# dirblurq.pfm: 64x48 PF, red a one-pixel checker, green (x + 0.5) / 64, blue (y + 0.5) / 48 (for DirBlur's Quality)
+pfm("dirblurq.pfm", 64, 48, lambda x, y, c: (float((x + y) % 2), (x + 0.5) / 64., (y + 0.5) / 48.)[c])
 EOF2
 
 # check REPORT DEPTH EXPECT [CLIP=CRC32...]: check the --report JSON file of a
