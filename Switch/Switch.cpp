@@ -28,6 +28,7 @@
 #include "ofxsMacros.h"
 #include "ofxsCopier.h"
 #include "ofxsCoords.h"
+#include "ofxsTime.h"
 #ifdef OFX_EXTENSIONS_NATRON
 #include "ofxNatron.h"
 #endif
@@ -62,7 +63,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              render and getRegionsOfInterest no longer assert in debug builds: the spec says that the
 //              host should not call render after isIdentity returns true, but some hosts (e.g. hostDemo)
 //              do; render copies the selected input, and checks the image formats in debug builds too;
-//              a disconnected selected input renders black instead of crashing (SupportExt copyPixels)
+//              a disconnected selected input renders black instead of crashing (SupportExt copyPixels);
+//              in the general context, the time domain is the union of the frame ranges of the connected inputs
+//              (the spec's rule applied to them; a host that follows the OFX spec made it infinite, every input being
+//              optional), and the host decides with no input connected (Natron#3010)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -120,6 +124,9 @@ private:
     // override the roi call
     virtual void getRegionsOfInterest(const RegionsOfInterestArguments &args, RegionOfInterestSetter &rois) OVERRIDE FINAL;
     virtual bool getRegionOfDefinition(const RegionOfDefinitionArguments &args, OfxRectD &rod) OVERRIDE FINAL;
+
+    /* the union of the connected inputs' frame ranges, in the general context */
+    virtual bool getTimeDomain(OfxRangeD &range) OVERRIDE FINAL;
 
 #ifdef OFX_EXTENSIONS_NUKE
     /** @brief recover a transform matrix from an effect */
@@ -283,6 +290,19 @@ SwitchPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
         }
         rois.setRegionOfInterest(*_srcClip[i], (i == (unsigned)input) ? args.regionOfInterest : emptyRoI);
     }
+}
+
+// The OFX spec only calls kOfxImageEffectActionGetTimeDomain in the general context, where every input is optional (its
+// default would be infinite): the spec's rule applied to the connected inputs, their union (whichever input Which
+// selects: Which may animate, and the time domain does not depend on time)
+bool
+SwitchPlugin::getTimeDomain(OfxRangeD &range)
+{
+    if (getContext() != eContextGeneral) {
+        return false;
+    }
+
+    return ofxsTimeDomainUnionOfConnectedClips(_srcClip.begin(), _srcClip.end(), range);
 }
 
 bool
