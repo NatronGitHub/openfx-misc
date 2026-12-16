@@ -10,8 +10,6 @@ in five steps (from the pure screen to the pure foreground), with an alpha
 that varies, so that every case sees keyed, partly keyed and opaque pixels.
 """
 
-import math
-
 from cases.common import (DOCUMENTED, HEIGHT, IMAGES, PAR, WIDTH, _HASH, case,
                           twin)
 
@@ -41,28 +39,14 @@ _OFX_NAME = {v: k for k, v in PARAM_NAMES.items()}
 # the reference loses the last column of its source (see "PAR of the
 # project" below).
 #
-# The spatial sizes, in the reference and in ScreenKeyer, are pixels times
-# the source's pixel aspect ratio, on both axes. hostDemo gives every clip
-# its project's PAR (16/15), so a size of s on a reference format of aspect
-# nuke_par (s * nuke_par pixels) is s * nuke_par / PAR on the OFX side, with
-# the value chosen so that times PAR it gives exactly s * nuke_par. So
-# ScreenKeyer itself always runs at 16/15 here, where the Source's and the
-# project's PAR are equal: the cases at a nuke_par of 2 test the reference's
-# rule at that aspect, through this mapping.
-SIZE_KNOBS = ("preBlur", "screenClipRollback", "screenGrowShrink",
-              "screenSoftness", "screenDespotBlack", "screenDespotWhite")
+# ScreenKeyer's spatial sizes are pixels whatever the pixel aspect ratio,
+# so on hostDemo (whose clips have its project's PAR, 16/15) they act as
+# the same number of pixels as the reference's on square pixels. The
+# reference multiplies them by its source's pixel aspect ratio: the cases at
+# a nuke_par other than 1 are documented differences (behaviour 6 of #729).
 
 
-def _ofx_size(pixels):
-    """The OFX size that hostDemo's PAR turns into exactly pixels."""
-    u = pixels / PAR
-    for v in (u, math.nextafter(u, math.inf), math.nextafter(u, -math.inf)):
-        if v * PAR == pixels:
-            return v
-    raise ValueError("no OFX size gives %r pixels" % pixels)
-
-
-def _ofx_params(knobs, nuke_par):
+def _ofx_params(knobs):
     params = {}
     for knob, value in knobs.items():
         name = _OFX_NAME.get(knob, knob)
@@ -70,8 +54,6 @@ def _ofx_params(knobs, nuke_par):
             value = int(value)
         elif isinstance(value, tuple):
             value = list(value)
-        elif knob in SIZE_KNOBS:
-            value = _ofx_size(value * nuke_par)
         params[name] = value
     return params
 
@@ -97,7 +79,7 @@ def sk(name, knobs, source="sk_blue", inm=None, outm=None, bg=None,
     # on a node whose panel was opened, never on these scripted nodes, while
     # hostDemo's params are user edits: balanceSet, set first, keeps ours from
     # changing the balance too (the rule has its own rendertest).
-    params = dict(balanceSet=1, **_ofx_params(knobs, args["nuke_par"]))
+    params = dict(balanceSet=1, **_ofx_params(knobs))
     return case(name, (NODE, nuke_knobs), (PLUGIN, params), **args)
 
 
@@ -508,9 +490,11 @@ CASES += [
        source="sk_step"),
 ]
 
-# Non-square pixels: each size times the source's pixel aspect ratio, on
-# both axes (a dilate of 1 at aspect 2 acts as 2 pixels along x and y).
-# On hostDemo's PAR, sizes of 15/16 of a whole number of pixels.
+# Non-square pixels: the reference multiplies each size by its source's
+# pixel aspect ratio, on both axes (a dilate of 1 at aspect 2 acts as 2
+# pixels along x and y), where ScreenKeyer's sizes stay pixels (behaviour 6
+# of #729). On hostDemo's PAR, sizes that the reference turns into a whole
+# number of pixels.
 for _par, _label, _sizes in ((2., "2", (1., 1.5)), (PAR, "of the project",
                                                      (1.875, 2.8125))):
     for _size in _sizes:
@@ -637,5 +621,32 @@ KNOWN = {
         # nothing; the reference keys the pixels of negative saturation to
         # transparent black. The others match.
         ("ScreenKeyer zero-saturation screen", twin(831, 1.1)),
+        # Behaviour 6: ScreenKeyer's sizes are pixels; the reference's are
+        # multiplied by its source's pixel aspect ratio (2, or hostDemo's
+        # 16/15), on both axes. The pixels near the edges differ, by up to 1
+        # on binary mattes.
+        ("ScreenKeyer PAR 2, dilate 1, step", twin(34, 1.1)),
+        ("ScreenKeyer PAR 2, dilate 1.5, step", twin(66, 1.1)),
+        ("ScreenKeyer PAR 2, dilate 1, block", twin(66, 1.1)),
+        ("ScreenKeyer PAR 2, softness 1", twin(290, .087)),
+        ("ScreenKeyer PAR 2, pre-blur 1, step", twin(254, .12)),
+        ("ScreenKeyer PAR 2, despot white 1, spots", twin(7, .087)),
+        ("ScreenKeyer PAR 2, rollback 1, clip white 0.6, ramp",
+         twin(258, .12)),
+        ("ScreenKeyer PAR of the project, dilate 1.875, step",
+         twin(34, .13)),
+        ("ScreenKeyer PAR of the project, dilate 2.8125, step",
+         twin(34, .19)),
+        ("ScreenKeyer PAR of the project, dilate 1.875, block",
+         twin(62, .15)),
+        ("ScreenKeyer PAR of the project, softness 1.875", twin(286, .0071)),
+        ("ScreenKeyer PAR of the project, pre-blur 1.875, step",
+         twin(254, .0089)),
+        ("ScreenKeyer PAR of the project, despot black 1.875, holes",
+         twin(66, .11)),
+        ("ScreenKeyer PAR of the project, despot white 1.875, spots",
+         twin(83, .11)),
+        ("ScreenKeyer PAR of the project, rollback 1.875, clip white 0.6, "
+         "ramp", twin(194, .015)),
     ],
 }

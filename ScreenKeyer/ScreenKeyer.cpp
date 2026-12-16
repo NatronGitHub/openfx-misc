@@ -76,8 +76,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "multiplied in. The crops replace the source outside a rectangle before keying.\n" \
     "\n" \
     "The spatial sizes (Screen PreBlur, Clip Rollback, the despots, Screen Dilate and Screen " \
-    "Softness) are in pixels at full resolution, the same along both axes. On non-square pixels, they " \
-    "are multiplied by the pixel aspect ratio of the Source.\n" \
+    "Softness) are in pixels at full resolution, the same along both axes; the pixel aspect ratio does " \
+    "not change them.\n" \
     "\n" \
     "The View chooses the output: the (cropped) source, its alpha, the screen matte, the masks, the " \
     "combined matte, a status image, the source with the final matte, the keyed result, or that " \
@@ -172,7 +172,7 @@ enum ViewEnum
 
 #define kParamPreBlur "screenPreBlur"
 #define kParamPreBlurLabel "Screen PreBlur"
-#define kParamPreBlurHint "Blur the image that the screen matte is computed from by this size, in pixels (times the pixel aspect ratio on non-square pixels; the colour is still despilled from the unblurred source). This helps with grainy or compressed footage."
+#define kParamPreBlurHint "Blur the image that the screen matte is computed from by this size, in pixels (the colour is still despilled from the unblurred source). This helps with grainy or compressed footage."
 
 #define kGroupScreenMatte "screenMatte"
 #define kGroupScreenMatteLabel "Screen Matte"
@@ -187,23 +187,23 @@ enum ViewEnum
 
 #define kParamScreenClipRollback "screenClipRollback"
 #define kParamScreenClipRollbackLabel "Clip Rollback"
-#define kParamScreenClipRollbackHint "Restore the edges that the clip removed, within this distance in pixels (times the pixel aspect ratio on non-square pixels) of the clipped matte."
+#define kParamScreenClipRollbackHint "Restore the edges that the clip removed, within this distance in pixels of the clipped matte."
 
 #define kParamScreenDilate "screenDilate"
 #define kParamScreenDilateLabel "Screen Dilate"
-#define kParamScreenDilateHint "Grow (positive) or shrink (negative) the screen matte by this distance in pixels (times the pixel aspect ratio on non-square pixels), with sub-pixel precision."
+#define kParamScreenDilateHint "Grow (positive) or shrink (negative) the screen matte by this distance in pixels, with sub-pixel precision."
 
 #define kParamScreenSoftness "screenSoftness"
 #define kParamScreenSoftnessLabel "Screen Softness"
-#define kParamScreenSoftnessHint "Blur the screen matte by this size in pixels (times the pixel aspect ratio on non-square pixels)."
+#define kParamScreenSoftnessHint "Blur the screen matte by this size in pixels."
 
 #define kParamScreenDespotBlack "screenDespotBlack"
 #define kParamScreenDespotBlackLabel "Screen Despot Black"
-#define kParamScreenDespotBlackHint "Remove the black spots up to this size in pixels (times the pixel aspect ratio on non-square pixels) from the opaque areas of the screen matte (a dilation followed by an erosion)."
+#define kParamScreenDespotBlackHint "Remove the black spots up to this size in pixels from the opaque areas of the screen matte (a dilation followed by an erosion)."
 
 #define kParamScreenDespotWhite "screenDespotWhite"
 #define kParamScreenDespotWhiteLabel "Screen Despot White"
-#define kParamScreenDespotWhiteHint "Remove the white spots up to this size in pixels (times the pixel aspect ratio on non-square pixels) from the transparent areas of the screen matte (an erosion followed by a dilation)."
+#define kParamScreenDespotWhiteHint "Remove the white spots up to this size in pixels from the transparent areas of the screen matte (an erosion followed by a dilation)."
 
 #define kParamReplaceOptionNone "None", "The colour is left as it is.", "none"
 #define kParamReplaceOptionSource "Source", "The spill that the despill removed is added back, in proportion to the raise of the matte.", "source"
@@ -1663,8 +1663,7 @@ private:
     // described range, 0 to 50.
     void updateSizeDisplayRanges();
 
-    // The factor from a spatial size to pixels: the render scale (x) times the Source's pixel
-    // aspect ratio, the same along both axes.
+    // The factor from a spatial size to pixels: the render scale (x), the same along both axes.
     double sizeScale(double renderScale) const;
     // The spatial sizes at time, in pixels: each value times scale (sizeScale()).
     MatteParams matteParams(double time, double scale) const;
@@ -1714,18 +1713,29 @@ private:
     ChoiceParam* _outsideComponent;
 };
 
-// A spatial size is a number of pixels at full resolution, multiplied by the render scale and by
-// the Source's pixel aspect ratio, and applied equally along both axes: at an aspect of 2, a Screen
-// Dilate of 2 grows the matte by 4 pixels along x and along y. It is neither a canonical length
-// (which would be size / PAR pixels along x and size along y) nor a plain pixel count. The project's
-// pixel aspect ratio plays no part. This follows the reference's renders (ScreenKeyer.md, section 3).
-// This may be a reference implementation bug; it is followed for compatibility.
+// A spatial size is a number of pixels at full resolution, multiplied by the render scale and
+// applied equally along both axes, whatever the Source's or the project's pixel aspect ratio, as
+// in the CImg plug-ins: the operators stay isotropic (one radius).
+#ifdef SCREENKEYER_KL_COMPAT
+// The reference implementation also multiplies every size by the Source's pixel aspect ratio, on
+// both axes: at an aspect of 2, a Screen Dilate of 2 grows the matte by 4 pixels along x and y.
+// Doubted: its user guide says nothing about the aspect, and no coordinate convention gives this
+// factor (a canonical length is size / PAR pixels along x and size along y; a pixel count is size
+// on both): it is the inverse of the canonical x conversion, applied to both axes, so the same
+// settings give twice the softness, grow and despot on an anamorphic plate as on its desqueezed
+// version, and settings don't carry across formats.
+// Changed: a plain pixel count, which equals the reference on square pixels.
+#endif
 double
 ScreenKeyerPlugin::sizeScale(double renderScale) const
 {
+#ifdef SCREENKEYER_KL_COMPAT
     const double par = ( _srcClip && _srcClip->isConnected() ) ? _srcClip->getPixelAspectRatio() : 1.;
 
     return renderScale * ( (par > 0.) ? par : 1. );
+#else
+    return renderScale;
+#endif
 }
 
 MatteParams
@@ -2394,8 +2404,8 @@ defineDouble(ImageEffectDescriptor &desc,
     return param;
 }
 
-// A spatial size: pixels at full resolution, times the Source's pixel aspect ratio on both axes
-// (ScreenKeyerPlugin::sizeScale), so not a canonical X length.
+// A spatial size: pixels at full resolution on both axes (ScreenKeyerPlugin::sizeScale), so not a
+// canonical X length.
 void
 defineSize(ImageEffectDescriptor &desc,
            PageParamDescriptor* page,

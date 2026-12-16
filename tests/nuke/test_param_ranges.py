@@ -987,13 +987,6 @@ UNPROBED_PARAMS = {
 PROBE_FACTORS = {
     # Erode is the reference's Dilate with the opposite size
     "net.sf.cimg.CImgErode": {"size": -1.},
-    # ScreenKeyer's sizes are pixels times the source's PAR, hostDemo's 16/15
-    # (the reference's probe formats have square pixels): see
-    # cases/ScreenKeyer.py
-    "net.sf.openfx.ScreenKeyer": {
-        _p: 1. / cases.PAR
-        for _p in ("screenPreBlur", "screenClipRollback", "screenDilate",
-                   "screenSoftness", "screenDespotBlack", "screenDespotWhite")},
 }
 
 # The probe tolerance, where the probe case's is too tight for the values
