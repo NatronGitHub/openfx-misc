@@ -48,6 +48,21 @@ CIMG_SHA256=e260a53cb85ff2dfd811e26665b48c939b0e52f21f03ef03dd9e5c16f076a7c3
 # - cimg-equalize-bins.sh: equalize() looks each value up in the histogram bin it was counted in
 #   (it read one bin lower), and leaves the values outside [vmin, vmax] and NaN unchanged
 #   (GreycLab/CImg#516, NatronGitHub/openfx-gmic#365)
+# - cimg-patchmatch-grid.sh: matchpatch() (2D) can run in a fixed grid of tiles, so that its result
+#   does not depend on the number of threads, when the hook cimg_matchpatch_grid() returns a grid
+#   size; openfx-misc does not define the hook (0 by default: CImg's code, unchanged), and no
+#   plug-in here calls matchpatch() (NatronGitHub/openfx-gmic#396)
+# - cimg-merge-ordered.sh: in a build with OpenMP (cimg_use_openmp: Natron's packages on every
+#   platform, and this repository's Linux builds; not MSVC, and not this repository's macOS and
+#   UCRT64 builds, configured with OFX_USE_OPENMP=OFF), a parallel fill() or eval() whose
+#   expression uses the math parser's merge() (e.g. CImgExpression's "*...end(merge(S,+))") runs
+#   as if by 64 threads, whatever the number of threads, and merges their values in order, so that
+#   its result is the same at each render and for any number of threads. The hook
+#   cimg_mp_chunks_on() is not defined here, so this is always on in such builds.
+#   A merged variable's start value then counts 64 times, and begin_t() and end_t() run 64 times;
+#   a build without OpenMP evaluates such an expression once, on one thread, as before
+#   (NatronGitHub/openfx-gmic#425). Expressions without merge() are unchanged
+#   (NatronGitHub/openfx-gmic#405, NatronGitHub/openfx-gmic#409)
 # CImg 4.1.1 has the fix of cimg-run-realloc.sh (_fill() no longer reads the image freed when run()
 # re-allocates G'MIC's image list, GreycLab/CImg#514; removed in openfx-gmic#355), and CImg 4.1.0
 # the fixes of the other scripts that 4.0.8 needed (removed in openfx-gmic#329):
@@ -61,8 +76,8 @@ CIMG_SHA256=e260a53cb85ff2dfd811e26665b48c939b0e52f21f03ef03dd9e5c16f076a7c3
 # assignment. A patch list (CIMG_PATCHES, POCKETFFT_PATCHES) may be empty ("CIMG_PATCHES=", e.g.
 # after a bump that makes all its patches unnecessary), as in openfx-gmic, but its line must be
 # there.
-CIMG_PATCHES_FROM=334e5d679df8500f9c65b942348d98006d7b06f7
-CIMG_PATCHES=patches/cimg-omp-rand.sh patches/cimg-equalize-bins.sh
+CIMG_PATCHES_FROM=c578200eed3954c37864937384a54e3f2b2e5030
+CIMG_PATCHES=patches/cimg-omp-rand.sh patches/cimg-equalize-bins.sh patches/cimg-patchmatch-grid.sh patches/cimg-merge-ordered.sh
 
 # pocketfft (FFT=pocketfft), C++ header-only version, at a pinned commit of its 'cpp' branch: the
 # same commit and checksum as openfx-gmic's gmic_sources.txt (or its Makefile, before

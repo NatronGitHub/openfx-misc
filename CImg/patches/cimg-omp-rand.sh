@@ -30,8 +30,9 @@
 #
 # Not fixed: patchmatch (its propagation loops read the rows of other threads and update the
 # penalty atomically, so it varies with scheduling whatever the seeds: its loops are left as they
-# are), G'MIC's 'parallel' command (threads of one render sharing the global generator), a team
-# size changed by OMP_DYNAMIC, and concurrent renders (they share the global generator).
+# are here; with grid > 0, cimg-patchmatch-grid.sh runs them in tiles, issue #396), G'MIC's
+# 'parallel' command (threads of one render sharing the global generator), a team size changed by
+# OMP_DYNAMIC, and concurrent renders (they share the global generator).
 #
 # Running it again on a patched file does nothing. The script fails in any other case: some of the
 # expected code missing (e.g. after a GMICVER bump: then check what upstream changed, and update
