@@ -313,13 +313,8 @@ noiseValue(const NoiseValues& nv,
         } else {
             OFX::Noise::fbm<3, 1>(p, &sum, nv.octaves, nv.lacunarity, nv.gain, 0, nv.period);
         }
-        // a huge Gain makes an octave's amplitude infinite: times an octave of 0 (at a lattice point), or
-        // added to an infinite octave of the other sign, that is NaN, which the noise does not have: 0
-        // (here until SupportExt's fbm and turbulence guard it themselves:
-        // https://github.com/NatronGitHub/openfx-supportext/issues/429)
-        if ( OFX::IsNaN(sum) ) {
-            sum = 0.;
-        }
+        // never NaN (ofxsNoise.h fbm and turbulence): with a huge Gain, an octave of 0 (at a lattice point) adds
+        // nothing even at an infinite amplitude, and a sum of infinite octaves of opposite signs is 0
     }
     double v = nv.turbulence ? sum : (0.5 + 0.5 * sum);
     if ( !(nv.gamma > 0.) ) {
