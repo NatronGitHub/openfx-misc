@@ -68,6 +68,9 @@ Cases: the CASES of each plug-in module are dicts with
   e.g. 1 for a node whose output always has square pixels, so that the
   images have the same pixels on both sides (hostDemo gives all the clips
   the PAR of the project);
+- "nuke_threads": the number of render threads of the Nuke process (its
+  -m option; default Nuke's own), e.g. 1 for a node whose renders depend on
+  how Nuke splits the image between its threads;
 - "region": the compared pixels, (x1, y1, x2, y2[, step]) or "project"
   (the PAL project, one pixel in 8x8); default the WIDTH x HEIGHT image;
   generators, "project" regions and "project_format" cases use the PAL

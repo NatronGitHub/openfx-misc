@@ -69,6 +69,9 @@ twin is the same case with its `twin` keys (`known=..., twin=...` in
 - `{"frames": ..., "ofx_times": ...}`, where ours shows a known other
   frame (TimeWarp outside the input range: ours holds the end keys): the
   reference's frames that ours must match, at the standard tolerance.
+- `{"region": (x1, y1, x2, y2)}`, where the difference is confined to
+  pixels that a region can leave out (a column or a row): the other pixels,
+  at the standard tolerance.
 - `None` (no twin) where every pixel differs by more than that; the note
   says why it differs and that all N pixels do.
 

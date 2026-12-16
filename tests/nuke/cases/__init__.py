@@ -107,7 +107,7 @@ for _known, _entries in KNOWN.items():
         _BY_NAME[_name].update(known=_known, twin=_twin)
 _MISSING = object()
 _TWIN_KEYS = {"tolerance", "outliers", "outlier_tolerance", "nuke_inf_finite",
-              "frames", "ofx_times", "quality"}
+              "frames", "ofx_times", "quality", "region"}
 for _c in list(CASES):
     _twin = _c.pop("twin", _MISSING)
     if _c["known"] is None:
@@ -128,11 +128,12 @@ for _c in list(CASES):
             or ("quality" in _twin and "quality" not in _c)
             or not (_tolerance > _c["tolerance"] or _outliers
                     or _twin.get("nuke_inf_finite") or "ofx_times" in _twin
-                    or _twin.get("quality"))):
+                    or _twin.get("quality") or "region" in _twin)):
         raise ValueError("case %r: a twin needs a larger tolerance, or "
                          "outliers with a finite outlier_tolerance above "
                          "the tolerance, or nuke_inf_finite, or other "
-                         "ofx_times, or larger quality tolerances: %r"
+                         "ofx_times, or larger quality tolerances, or a "
+                         "region: %r"
                          % (_c["name"], _twin))
     _bound_case = dict(_c, name=_c["name"] + ", bound", known=None)
     _bound_case.update((k, v) for k, v in _twin.items() if k != "quality")

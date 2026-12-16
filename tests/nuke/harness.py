@@ -32,6 +32,12 @@ NUKE_TIMEOUT = 300  # seconds, per case
 # (~/.nuke, $NUKE_PATH), which could set knob defaults or callbacks of
 # their own, but keeps Nuke's own plugins/knobdefaults.py.
 NUKE_ARGS = ["--nc", "--safe", "-t"]
+# The node classes of Nuke's own OFX plug-ins (e.g. its keyers) start with
+# "OFX": --safe does not load them, so those runs drop --safe and get an
+# empty HOME and no $NUKE_PATH or $OFX_PLUGIN_PATH instead, which keeps the
+# user's init files and plug-ins out as well (and a Non-Commercial session
+# loads no third-party OFX plug-in).
+OFX_NODE_PREFIX = "OFX"
 HOSTDEMO_TIMEOUT = 300  # seconds, per case
 FIRST_FRAME, LAST_FRAME = 0, 25  # hostDemo's clip frame range
 PROJECT_STEP = 8  # compare one pixel in 8x8 over the project area
@@ -379,7 +385,8 @@ def nuke_script(case, result_path):
             lines += ["images[%r]['channel%d'].setValue(%r)" % (name, i, layer),
                       "images[%r]['expr%d'].setValue(%r)"
                       % (name, i, repr(value))]
-    lines.append("n = nuke.nodes.%s()" % node_class)
+    # getattr: the classes of Nuke's OFX plug-ins have dots in their names
+    lines.append("n = getattr(nuke.nodes, %r)()" % node_class)
     # nuke.nodes skips the knob defaults (nuke.knobDefault, e.g. Nuke's
     # plugins/knobdefaults.py), which createNode applies to the node a user
     # creates: apply them to the node under test, before the case's knobs.
@@ -934,6 +941,28 @@ def run_command(command, log, timeout, **kwargs):
         raise CaseError("cannot run %s: %s" % (command[0], ex)) from ex
 
 
+def nuke_command(nuke, node_classes, work, *args, threads=None):
+    """The Nuke command line that runs args, and its run_command kwargs.
+
+    Nodes of Nuke's own OFX plug-ins (OFX_NODE_PREFIX) need a run without
+    --safe, in an empty HOME (a directory of work). threads, if given, is
+    the number of render threads (Nuke's -m).
+    """
+    if threads is not None:
+        nuke = [nuke, "-m", str(int(threads))]
+    else:
+        nuke = [nuke]
+    if not any(c.startswith(OFX_NODE_PREFIX) for c in node_classes):
+        return nuke + NUKE_ARGS + list(args), {}
+    home = os.path.join(work, "nuke_home")
+    os.makedirs(home, exist_ok=True)
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("NUKE_PATH", "OFX_PLUGIN_PATH")}
+    env["HOME"] = home
+    return (nuke + [a for a in NUKE_ARGS if a != "--safe"] + list(args),
+            {"env": env})
+
+
 def run_nuke(nuke, case, work):
     """Renders a case with Nuke, in its own process.
 
@@ -953,8 +982,9 @@ def run_nuke(nuke, case, work):
     with open(script, "w") as f:
         f.write(nuke_script(case, result_path))
     log = os.path.join(work, name + ".nuke.log")
-    status = run_command([nuke] + NUKE_ARGS + [script], log, NUKE_TIMEOUT,
-                         cwd=work)
+    command, kwargs = nuke_command(nuke, [case["nuke"][0]], work, script,
+                                   threads=case.get("nuke_threads"))
+    status = run_command(command, log, NUKE_TIMEOUT, cwd=work, **kwargs)
     if status != 0 or not os.path.exists(result_path):
         raise CaseError("Nuke failed (exit status %d), see %s: are you "
                         "signed in to Nuke Non-Commercial (or licensed)?"
@@ -1614,8 +1644,9 @@ def nuke_knobs(nuke, node_classes, work):
                    "not_param_knobs": list(NOT_PARAM_KNOBS),
                    "flags": KNOB_FLAGS}, f)
     log = os.path.join(work, name + ".nuke.log")
-    status = run_command([nuke] + NUKE_ARGS + [script, args_path], log,
-                         NUKE_TIMEOUT, cwd=work)
+    command, kwargs = nuke_command(nuke, node_classes, work, script,
+                                   args_path)
+    status = run_command(command, log, NUKE_TIMEOUT, cwd=work, **kwargs)
     if status != 0 or not os.path.exists(result_path):
         raise CaseError("Nuke failed (exit status %d), see %s"
                         % (status, log))
@@ -1843,8 +1874,9 @@ def run_nuke_probes(nuke, case, probes, work):
                 "'rgba.alpha')\n")
         f.write(PROBE_SCRIPT)
     log = os.path.join(work, name + ".nuke.log")
-    status = run_command([nuke] + NUKE_ARGS + [script], log,
-                         NUKE_TIMEOUT * 4, cwd=work)
+    command, kwargs = nuke_command(nuke, [node_class], work, script,
+                                   threads=case.get("nuke_threads"))
+    status = run_command(command, log, NUKE_TIMEOUT * 4, cwd=work, **kwargs)
     if status != 0 or not os.path.exists(result_path):
         raise CaseError("Nuke failed (exit status %d), see %s"
                         % (status, log))
