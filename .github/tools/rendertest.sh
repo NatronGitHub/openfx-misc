@@ -341,6 +341,19 @@ pfm("mergea.alpha.pfm", 48, 32, lambda x, y, c: -0.5 + 2. * ((x * 3571 + y * 7) 
 pfm("mergeb.pfm", 48, 32, lambda x, y, c: -1. + 4. * ((x * 104729 + y * 7919 + c * 6007) % 103) / 102.)
 pfm("mergeb.alpha.pfm", 48, 32, lambda x, y, c: -0.5 + 2. * ((x * 13 + y * 3571) % 43) / 42., 1)
 pfm("mergem.alpha.pfm", 48, 32, lambda x, y, c: ((x * 31 + y * 17) % 37) / 36., 1)
+# mergewa.pfm, mergewb.pfm (and their alphas), mergewm.alpha.pfm: 200x24 versions of the above (rows of more than
+# one block of SupportExt's row merge, 64 pixels), where some values at x >= 100 are huge (+-3e38, which overflow
+# in a sum, or 1e19 to 1e30, beyond the plain formulas' range of 1e18), for the exact path of the Merge operators
+_huge = (3e38, -3e38, 1e20, -1e30, 2e18)
+pfm("mergewa.pfm", 200, 24, lambda x, y, c: _huge[(x + y + c) % 5] if x >= 100 and (x * 7 + y * 13 + c * 5) % 89 == 0
+    else -1. + 4. * ((x * 7919 + y * 104729 + c * 4099) % 101) / 100.)
+pfm("mergewa.alpha.pfm", 200, 24, lambda x, y, c: (3e38, -1e20, 1e19)[(x + y) % 3] if x >= 100 and (x * 3 + y * 5) % 71 == 0
+    else -0.5 + 2. * ((x * 3571 + y * 7) % 41) / 40., 1)
+pfm("mergewb.pfm", 200, 24, lambda x, y, c: _huge[(x + 2 * y + c) % 5] if x >= 100 and (x * 11 + y * 3 + c * 7) % 83 == 0
+    else -1. + 4. * ((x * 104729 + y * 7919 + c * 6007) % 103) / 102.)
+pfm("mergewb.alpha.pfm", 200, 24, lambda x, y, c: (-3e38, 1e20, 1e30)[(x + y) % 3] if x >= 100 and (x * 5 + y * 3) % 67 == 0
+    else -0.5 + 2. * ((x * 13 + y * 3571) % 43) / 42., 1)
+pfm("mergewm.alpha.pfm", 200, 24, lambda x, y, c: ((x * 31 + y * 17) % 37) / 36., 1)
 # bilat.pfm: a 64x48 PF, a white line at x 30 to 33 on a textured grey (0.2 to 0.3, mean 0.25), for
 # the edge-preserving smoothing of the bilateral filters
 pfm("bilat.pfm", 64, 48,

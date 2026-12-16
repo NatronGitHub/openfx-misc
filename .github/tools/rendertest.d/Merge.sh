@@ -114,6 +114,31 @@ for _op in $(seq 0 38); do
         tests+=("Merge operator $_op B alone|net.sf.openfx.MergePlugin|filter|$_dv|nonconst||-i A=none -i Source=$_merge_b $_in")
     fi
 done
+# Rows of more than one block of SupportExt's row merge (64 pixels), with huge values (mergewa.pfm, ...; hostDemo
+# takes only finite inputs, but +-3e38 overflows to infinities in sums): A at (16,8) over B, masked at Mix 0.7 (and
+# without a mask, at Mix 1), so that the rows have runs of A and B, of B alone and of neither. These cases are for .github/tools/crc-compare.sh, which compares their outputs between
+# two builds: their check is only the components (the means of results that are infinite, of both signs, or NaN,
+# are NaN), and --allow-unwritten compares a NaN result rather than failing the render. By default: over and plus
+# in Merge 3 and over in Merge 2, float. RENDERTEST_MERGE_ALL=1: every operator, in Merge 3 at all depths (also
+# without a mask) and with Alpha masking, and in Merge 2, float.
+_merge_a=file:mergewa.pfm+mergewa.alpha.pfm@16,8
+_merge_b=file:mergewb.pfm+mergewb.alpha.pfm
+for _op in $(seq 0 38); do
+    _in="-i A=$_merge_a -i Source=$_merge_b -i Mask=file:mergewm.alpha.pfm mix=0.7 operation=$_op --frames 0 --allow-unwritten"
+    _d3= _d2= _dm= _dn=
+    if [ "${RENDERTEST_MERGE_ALL:-0}" = 1 ]; then
+        _d3='*' _d2=float _dm=float _dn='*'
+    else
+        case $_op in
+            28) _d3=float _d2=float _dn=float ;; # over
+            31) _d3=float ;; # plus
+        esac
+    fi
+    [ -z "$_d3" ] || tests+=("Merge operator $_op wide, huge values|net.sf.openfx.MergePlugin|filter|$_d3|comps=RGBA||$_in")
+    [ -z "$_d2" ] || tests+=("Merge 2 operator $_op wide, huge values|net.sf.openfx.MergePlugin|filter|$_d2|comps=RGBA||-m 2 $_in")
+    [ -z "$_dm" ] || tests+=("Merge operator $_op wide, huge values, alpha masking|net.sf.openfx.MergePlugin|filter|$_dm|comps=RGBA||$_in screenAlpha=1")
+    [ -z "$_dn" ] || tests+=("Merge operator $_op wide, huge values, no mask|net.sf.openfx.MergePlugin|filter|$_dn|comps=RGBA||-i A=$_merge_a -i Source=$_merge_b -i Mask=none operation=$_op --frames 0 --allow-unwritten")
+done
 # Merge 1 with A disconnected takes B alone whatever the operator
 tests+=("Merge 1 operator 28 B alone|net.sf.openfx.MergePlugin|filter|float|nonconst||-m 1 -i A=none -i Source=$_merge_b -i Mask=$_merge_m mix=0.7 operation=28 --frames 0 BChannelsG=0")
-unset _merge_a _merge_b _merge_m _op _in _d3 _d2 _dv
+unset _merge_a _merge_b _merge_m _op _in _d3 _d2 _dv _dm _dn
