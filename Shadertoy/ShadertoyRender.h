@@ -1561,7 +1561,7 @@ ShadertoyPlugin::RENDERFUNC(const OFX::RenderArguments &args)
     assert(OSMesaGetCurrentContext() == NULL); // the thread should have no Mesa context attached
     CPUDriverEnum cpuDriver = eCPUDriverSoftPipe;
     if (_cpuDriver) {
-        cpuDriver = (CPUDriverEnum)_cpuDriver->getValueAtTime(time);
+        cpuDriver = cpuDriverOfOption( _cpuDriver->getValueAtTime(time) );
     }
     // we pass the address of the first pixel, which depends on the sign of rowBytes
     GLsizei bufferWidth = renderWindow.x2 - renderWindow.x1;
