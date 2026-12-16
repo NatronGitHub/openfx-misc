@@ -32,6 +32,7 @@
 #include "ofxsCoords.h"
 #include "ofxsMultiPlane.h"
 #include "ofxsChoiceToEnum.h"
+#include "ofxsTime.h"
 
 using namespace OFX;
 
@@ -79,6 +80,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // versions 2.2, 3.2 and 4.0: an Output Components or Output Bit Depth value that is not an option (a corrupt project)
 //              fails the render with an error, instead of reading out of bounds (#499), and an Output Premult value
 //              that is not an option is Unpremultiplied (#506).
+// versions 3.2 and 4.0: in the general context, the time domain is the union of the frame ranges of the connected
+//              inputs (A and B, both optional), the spec's rule applied to them; with neither connected, the host
+//              decides. A host that follows the OFX spec counted only the non-optional inputs: none, an infinite time
+//              domain (Natron#3010). Version 2, where A is mandatory, keeps the host's default.
 #define kPluginVersionMajor 4 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 2 // the minor version of the obsolete version 2
@@ -718,6 +723,9 @@ private:
     virtual bool getRegionOfDefinition(const RegionOfDefinitionArguments &args, OfxRectD &rod) OVERRIDE FINAL;
     virtual OfxStatus getClipComponents(const ClipComponentsArguments& args, ClipComponentsSetter& clipComponents) OVERRIDE FINAL;
 
+    /* the union of the connected inputs' frame ranges, in the general context */
+    virtual bool getTimeDomain(OfxRangeD &range) OVERRIDE FINAL;
+
     /** @brief get the clip preferences */
     virtual void getClipPreferences(ClipPreferencesSetter &clipPreferences) OVERRIDE FINAL;
 
@@ -954,6 +962,19 @@ ShufflePlugin::isIdentity(const IsIdentityArguments &args,
     const double time = args.time;
 
     return isIdentityInternal(time, identityClip);
+}
+
+// The OFX spec only calls kOfxImageEffectActionGetTimeDomain in the general context, and its default counts only the
+// non-optional inputs: from version 3, A and B are both optional (its default would be infinite); in version 2, A is
+// mandatory and the default is its frame range
+bool
+ShufflePlugin::getTimeDomain(OfxRangeD &range)
+{
+    if ( (getContext() != eContextGeneral) || (_majorVersion < kVersionDefaultB) ) {
+        return false;
+    }
+
+    return ofxsTimeDomainUnionOfConnectedClips({ _srcClipA, _srcClipB }, range);
 }
 
 bool
