@@ -63,4 +63,11 @@ tests+=(
     "LensDistortion folded Black Outside, own Black Outside off|net.sf.openfx.LensDistortion|general|float|tol=0.001+mean=0.40792,0.40792,0.40792,0.40792||-i Source=checker:32 -i Mask=none k1=0.5 black_outside=0 --transform-edges=1 --frames 0"
     "LensDistortion folded Extend Edges, own Black Outside on|net.sf.openfx.LensDistortion|general|float|tol=0.001+mean=0.43432,0.43432,0.43432,0.43432||-i Source=checker:32 -i Mask=none k1=0.5 black_outside=1 --transform-edges=2 --frames 0"
     "LensDistortion folded none, own Black Outside on|net.sf.openfx.LensDistortion|general|float|tol=0.001+mean=0.40792,0.40792,0.40792,0.40792||-i Source=checker:32 -i Mask=none k1=0.5 black_outside=1 --transform-edges=0 --frames 0"
+
+    # The time domain in the general context, where Source is optional (Natron#3010): the connected Source's frame
+    # range (hostDemo gives every connected input the frames 0-25), else the host's default; the Mask never counts
+    "LensDistortion range, Source|net.sf.openfx.LensDistortion|general|float|timedomain=0,25||-i Source=ramp -i Mask=none --frames 0"
+    "LensDistortion range, Mask only|net.sf.openfx.LensDistortion|general|float|timedomain=default||-i Source=none -i Mask=ramp --frames 0"
+    "LensDistortion range, no input|net.sf.openfx.LensDistortion|general|float|timedomain=default||-i Source=none -i Mask=none --frames 0"
+    "LensDistortion 4 range, Source|net.sf.openfx.LensDistortion|general|float|timedomain=0,25||-m 4 -i Source=ramp -i Mask=none --frames 0"
 )

@@ -84,6 +84,7 @@
 #include "ofxsMultiPlane.h"
 #include "ofxsGenerator.h"
 #include "ofxsFormatResolution.h"
+#include "ofxsTime.h"
 
 #include "DistortionModel.h"
 
@@ -267,6 +268,10 @@ constexpr int kPluginVersionUVSquarePixels = 3;
 //              A Lens parameter of the Nuke model, Spherical by default, before Squeeze: with Spherical,
 //              Squeeze, Twist, Scale and Asymmetric have no effect (as in the tests/nuke reference; version 4.1
 //              has no Lens, and applies them).
+// versions 2.1, 3.1, 4.1 and 5.0: in the general context, the time domain is the frame range of the connected Source
+//              (optional there; the Mask never counts), the spec's rule applied to the connected non-mask inputs; a
+//              host that follows the OFX spec made it infinite; with no Source connected, the host decides
+//              (Natron#3010)
 #define kPluginVersionLensDistortionMajor 5 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionLensDistortionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionLensDistortionMinorV4 1 // the minor version of the obsolete versions 2, 3 and 4
@@ -2851,6 +2856,9 @@ private:
     void cropLensDistortionRoD(double time, const OfxPointD& renderScale, const OfxRectD& rodPixel,
                                const OfxRectD& srcRodPixel, OfxRectD* rod);
     virtual bool getRegionOfDefinition(const RegionOfDefinitionArguments &args, OfxRectD &rod) OVERRIDE FINAL;
+
+    /* the union of the connected inputs' frame ranges, in the general context */
+    virtual bool getTimeDomain(OfxRangeD &range) OVERRIDE FINAL;
 #ifdef OFX_EXTENSIONS_NUKE
     virtual OfxStatus getClipComponents(const ClipComponentsArguments& args, ClipComponentsSetter& clipComponents) OVERRIDE FINAL;
 #endif
@@ -5001,6 +5009,20 @@ DistortionPlugin::getLensDistortionRoD(const RegionOfDefinitionArguments &args,
     cropLensDistortionRoD(time, args.renderScale, rodPixel, srcRodPixel, &rod);
 
     return true;
+}
+
+// The OFX spec only calls kOfxImageEffectActionGetTimeDomain in the general context, where LensDistortion's inputs are all
+// optional (its default would be infinite): there, the spec's rule applied to the connected non-mask inputs, the
+// connected Source's frame range (the Mask never counts). IDistort and STMap, whose inputs are mandatory, keep the
+// host's default
+bool
+DistortionPlugin::getTimeDomain(OfxRangeD &range)
+{
+    if ( (_plugin != eDistortionPluginLensDistortion) || (getContext() != eContextGeneral) ) {
+        return false;
+    }
+
+    return ofxsTimeDomainUnionOfConnectedClips({ _srcClip }, range);
 }
 
 bool
