@@ -8,6 +8,16 @@ tests+=(
     # the generator context (hostDemo -c generator): the optional Source is disconnected, and the
     # RoD is the project extent (720x576 pixels), as in the general context without Source
     "Rectangle generator|net.sf.openfx.Rectangle|generator|*|nonconst||-i Source=none -i Mask=none bottomLeft=100,100 size=300,200"
+    # the time domain (openfx-supportext#425): version 3 has From Source checked by default: a connected Source's
+    # frame range (hostDemo's inputs have frames 0 to 25), else 1-1; version 2 has it unchecked: Frame Range (1-1
+    # by default), with or without Source, and checked, the Source's range
+    "Rectangle time domain, Source|net.sf.openfx.Rectangle|general|float|timedomain=0,25||-i Mask=none --frames 0"
+    "Rectangle time domain, Source, From Source set|net.sf.openfx.Rectangle|general|float|timedomain=0,25+value:frameRange=0,25||-i Mask=none frameRangeFromSource=1 --frames 0"
+    "Rectangle time domain, no Source|net.sf.openfx.Rectangle|general|float|timedomain=1,1||-i Source=none -i Mask=none --frames 1"
+    "Rectangle time domain, Source, From Source off|net.sf.openfx.Rectangle|general|float|timedomain=1,1||-i Mask=none frameRangeFromSource=0 --frames 1"
+    "Rectangle 2 time domain, Source|net.sf.openfx.Rectangle|general|float|timedomain=1,1||-m 2 -i Mask=none --frames 1"
+    "Rectangle 2 time domain, no Source|net.sf.openfx.Rectangle|general|float|timedomain=1,1||-m 2 -i Source=none -i Mask=none --frames 1"
+    "Rectangle 2 time domain, Source, From Source on|net.sf.openfx.Rectangle|general|float|timedomain=0,25+value:frameRange=0,25||-m 2 -i Mask=none frameRangeFromSource=1 --frames 0"
 
     # Radial (softness 0) and Rectangle (a 200x200 shape at 100,100) over a solid Source: Invert draws Color 0 (black and
     # transparent) inside and Color 1 (white) outside; Premultiply sets the Source RGB to black outside of the

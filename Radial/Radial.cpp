@@ -72,7 +72,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "If no source is connected, this effect behaves like a generator. Its region of definition is:\n" \
     "- The selected format if the Extent parameter is a format.\n" \
     "- The project output format if Color0 is not black and transparent.\n" \
-    "- The selected extent (or the bounding box of the rotated ellipse, if Angle is not zero) plus a one-pixel border if Color0 is black and transparent."
+    "- The selected extent (or the bounding box of the rotated ellipse, if Angle is not zero) plus a one-pixel border if Color0 is black and transparent.\n" \
+    "\n" \
+    "In the general context, when From Source is checked (it is checked by default, unchecked in version 2), Frame Range takes the frame range of Source, or 1-1 without a connected Source; when it is unchecked, Frame Range sets the frame range."
 
 #define kPluginIdentifier "net.sf.openfx.Radial"
 // History:
@@ -88,6 +90,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              center), with no other antialiasing, and Falloff is Smooth by default (it was Quadratic): the soft edge
 //              matches the tests/nuke reference (#288). With a connected Source, Expand RoD gives the union of the
 //              Source RoD and the ellipse, without the transparent 1-pixel border around the ellipse (#533).
+//              In the general context, From Source is checked by default: Frame Range follows a connected Source's
+//              frame range, 1-1 without it (openfx-supportext#425); version 2 has it unchecked by default.
 //              Version 2 is kept, obsolete, with its output.
 // versions 2.2 and 3.0: an infinite Source under an opaque shape gives the shape color, not NaN (inf * 0)
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
@@ -98,6 +102,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 static constexpr unsigned kVersionPixelCenterSoftness = 3;
 // version 3: with a connected Source, Expand RoD adds no transparent 1-pixel border to the ellipse (#533)
 static constexpr unsigned kVersionNoBorderOverSource = 3;
+// version 3: From Source checked by default, the frame range of a connected Source, else 1-1 (ofxsGenerator.h)
+static constexpr unsigned kVersionFrameRangeFromSource = 3;
 
 #define kSupportsByte true
 #define kSupportsUShort true
@@ -1118,7 +1124,8 @@ RadialPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc
 
     ShapeDraw::describeParams(desc, page);
 
-    generatorDescribeInContext(page, desc, *dstClip, eGeneratorExtentSize, ePixelComponentRGBA, false,  context);
+    generatorDescribeInContext(page, desc, *dstClip, eGeneratorExtentSize, ePixelComponentRGBA, false,  context, /*reformat=*/ true,
+                               ofxsGeneratorFrameRangeFromMajor(majorVersion, kVersionFrameRangeFromSource));
 
     // angle
     {
