@@ -53,6 +53,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 2.0: the Softness falloff is a smoothstep over [-0.5, Softness + 0.5] pixels from each edge, the four
 //              edges multiplied; Black Outside is on by default (#298). Version 1 is kept, obsolete, for old projects.
 // versions 1.1 and 2.0: an Extent value that is not an option (a corrupt project) fails the render with an error (#506)
+// versions 1.1 and 2.0 (not in Natron 2.5.0, changed in place): no Frame Range, a bug: Crop gives no time domain, and
+//     its Frame Range did nothing (openfx-supportext#425). In a Natron 2.5.0 project that set it, the saved value is
+//     ignored and the render is the same.
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
@@ -906,7 +909,7 @@ CropPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
 template<unsigned int majorVersion>
 void
 CropPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc,
-                                                   ContextEnum context)
+                                                   ContextEnum /*context*/)
 {
     // Source clip only in the filter context
     // create the mandated source clip
@@ -946,7 +949,10 @@ CropPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc,
             page->addChild(*param);
         }
     }
-    generatorDescribeInContext(page, desc, /*unused*/ *dstClip, eGeneratorExtentSize, /*unused*/ ePixelComponentRGBA, /*useOutputComponentsAndDepth=*/ false, context, /*reformat=*/ false);
+    // Crop gives no time domain: no Frame Range or From Source (all versions; version 1's Frame Range did nothing)
+    generatorDescribeFormat(page, desc, eGeneratorExtentSize, /*reformat=*/ false);
+    generatorDescribeArea(page, desc);
+    generatorDescribeEnd(page, desc);
 
     // softness
     {
