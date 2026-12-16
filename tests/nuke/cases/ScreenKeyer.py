@@ -543,7 +543,9 @@ for _par, _label, _sizes in ((2., "2", (1., 1.5)), (PAR, "of the project",
 
 # Degenerate settings.
 CASES += [
-    # a screen whose saturation is 0 at balance 1
+    # a screen whose saturation is 0 at balance 1: ScreenKeyer keys nothing,
+    # the reference keys the pixels of negative saturation to transparent
+    # black
     sk("ScreenKeyer zero-saturation screen",
        {"screenColour": (.1, .7, .7), "screenBalance": 1.}),
     sk("ScreenKeyer negative screen colour",
@@ -631,5 +633,9 @@ KNOWN = {
         ("ScreenKeyer view Inside Mask, Add To Inside Mask", twin(770, 1.1)),
         ("ScreenKeyer view Inside Mask, Add To Inside Mask, Colour crop",
          twin(938, 1.1)),
+        # Behaviour 3: a screen colour without saturation at its balance keys
+        # nothing; the reference keys the pixels of negative saturation to
+        # transparent black. The others match.
+        ("ScreenKeyer zero-saturation screen", twin(831, 1.1)),
     ],
 }

@@ -360,10 +360,10 @@ clip.
 
 A biased screen colour $\beta S_g$ whose channels are exactly equal, a grey or black screen without
 bias included, has no saturation: ScreenKeyer then keys nothing, and the result is the source with
-an alpha of 1 ($(0.5, 0.5, 0.5 + 10^{-7})$ already keys). A screen colour that is not grey but whose
-weighted saturation is 0 at the chosen balance (such as (0.1, 0.7, 0.7) at a balance of 1) keys the
-pixels of negative saturation completely, to transparent black, and passes the others with an alpha
-of 1; this may be a reference implementation bug (section 10). Negative screen components follow the equations. A Screen Gain of 0 or below keys as $10^{-4}$, and a zero bias channel drops that
+an alpha of 1 ($(0.5, 0.5, 0.5 + 10^{-7})$ already keys). So does a screen colour that is not grey
+but whose weighted saturation $\mathrm{sat}(\beta S_g)$ is exactly 0 at the chosen balance (such as
+(0.1, 0.7, 0.7) at a balance of 1), for the alpha key and for the despill key alike: with nothing
+to compare, no pixel is keyed. Negative screen components follow the equations. A Screen Gain of 0 or below keys as $10^{-4}$, and a zero bias channel drops that
 channel from the key. Clip Black equal to Clip White gives a matte of 0.
 
 A NaN in the source gives a NaN key: that channel and the matte stay NaN, the other channels pass
@@ -402,18 +402,18 @@ which it treats as defects:
   with an alpha of 1 (section 6), where the reference's view adds the source alpha to the raw mask
   on all four channels (values up to 2), or the Edge Colour channel by channel where a Colour crop
   fills the source.
+- a screen colour that is not grey but has no saturation at its balance keys nothing (section 9),
+  where the reference keys the pixels of negative saturation to transparent black.
 
 A build with the preprocessor macro `SCREENKEYER_KL_COMPAT` defined (it is not by default, and no
 build option or parameter sets it) restores the reference implementation's behaviour for these
-items: the Colour crop's fill under spatial processing, and the Inside Mask view with Add To Inside
-Mask.
+items: the Colour crop's fill under spatial processing, the Inside Mask view with Add To Inside
+Mask, and the screen colours without saturation.
 
 These behaviours follow the reference implementation's renders and may be a reference
 implementation bug; they are kept for compatibility:
 
 - the skip in the grow operator (section 3.1);
-- a screen colour that is not grey but has no saturation at its balance, which keys the pixels of
-  negative saturation to transparent black (section 9).
 - the automatic Screen Balance, which compares the Screen Colour as entered rather than the biased
   colour of the key (section 1.1).
 - the spatial sizes on non-square pixels, which are multiplied by the Source's pixel aspect ratio

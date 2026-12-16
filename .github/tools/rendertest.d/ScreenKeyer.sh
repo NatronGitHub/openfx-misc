@@ -41,6 +41,11 @@ tests+=(
     # Colour's alpha 0.5 (not its colour) where a Colour crop fills the source.
     "ScreenKeyer view Inside Mask, Add To Inside Mask|net.sf.openfx.ScreenKeyer|general|float|mean=0.75,0.75,0.75,1+tol=1e-6||-i Source=solid:0.2,0.3,0.9,0.5 -i InM=solid:0,0,0,0.5 -i OutM=none -i Bg=none balanceSet=1 screenColor=0.2,0.3,0.9 insideComponent=3 sourceAlphaHandling=1 show=3 --frames 0"
     "ScreenKeyer view Inside Mask, Add To Inside Mask, Colour crop|net.sf.openfx.ScreenKeyer|general|float|mean=0.5,0.5,0.5,1+tol=1e-6||$_sk sourceAlphaHandling=1 cropLeft=0.5 cropEdgeColor=0.3,0.6,0.9,0.5 show=3 --frames 0 --window 2,10,3,11"
+    # A screen colour that is not grey but has no saturation at its balance ((0.1, 0.7, 0.7) at a
+    # balance of 1) keys nothing, as a grey one: each pixel passes unchanged with an alpha of 1,
+    # whatever the sign of its saturation.
+    "ScreenKeyer zero-saturation screen, negative saturation|net.sf.openfx.ScreenKeyer|general|float|mean=0.2,0.1,0.5,1+tol=1e-6||-i Source=solid:0.2,0.1,0.5,1 -i InM=none -i OutM=none -i Bg=none balanceSet=1 screenColor=0.1,0.7,0.7 screenBalance=1 --frames 0"
+    "ScreenKeyer zero-saturation screen, positive saturation|net.sf.openfx.ScreenKeyer|general|float|mean=0.2,0.5,0.1,1+tol=1e-6||-i Source=solid:0.2,0.5,0.1,1 -i InM=none -i OutM=none -i Bg=none balanceSet=1 screenColor=0.1,0.7,0.7 screenBalance=1 --frames 0"
     "ScreenKeyer view status|net.sf.openfx.ScreenKeyer|general|float|mean=0.5,0.5,0.5,1+tol=0.0005||$_sk show=6"
     # a huge key (gain 1e10 on a blue of 3e38: about 1e58) removes the whole pixel: the despilled
     # colour and the matte are 0, never NaN, also through the spatial stages

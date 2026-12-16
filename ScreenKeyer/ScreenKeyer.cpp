@@ -833,22 +833,36 @@ public:
             // a grey (or black) biased screen colour has no saturation: nothing is keyed
             return 0.;
         }
+#ifdef SCREENKEYER_KL_COMPAT
+        // The reference implementation: a screen colour that is not grey but has no saturation at
+        // its balance, such as (0.1, 0.7, 0.7) at balance 1, keys the pixels of negative saturation
+        // completely (transparent black) and passes the others, as if the ratio were divided by -0
+        // (at other gains, the sign of a rounding residue decides).
+        // Doubted: its user guide calls a pixel whose primary is not the screen's a foreground pixel,
+        // completely opaque, and the reference itself keys nothing for a grey screen; a screen
+        // without saturation has nothing to compare, and of the pixels (0.2, 0.1, 0.5) and
+        // (0.2, 0.5, 0.1), one becomes transparent black, which one depending on the tie.
+        // Changed: such a screen keys nothing, as a grey one does.
         const bool zeroSaturation = (_screenSaturation == 0.);
         if ( !(_screenSaturation > 0.) && !zeroSaturation ) {
             return 0.; // NaN
         }
+#else
+        if ( !(_screenSaturation > 0.) ) {
+            // no saturation at the balance (a screen colour that is not grey, such as (0.1, 0.7, 0.7)
+            // at balance 1): nothing to compare, so nothing is keyed, as for a grey screen; NaN too
+            return 0.;
+        }
+#endif
         double saturation = _weight[0] * x[0] + _weight[1] * x[1] + _weight[2] * x[2];
         if (_tuning) {
             saturation += ( tuningGain(x[_primary]) - 1. ) * _inverseBias[_primary] * x[_primary];
         }
+#ifdef SCREENKEYER_KL_COMPAT
         if (zeroSaturation) {
-            // A screen colour that is not grey but has no saturation at its balance, such as
-            // (0.1, 0.7, 0.7) at balance 1: the pixels of negative saturation are keyed completely
-            // (transparent black), the others pass, as if the ratio were divided by -0. Measured on
-            // the reference's renders at a Screen Gain of 1. This may be a reference implementation
-            // bug; it is followed for compatibility.
             return (saturation < 0.) ? std::numeric_limits<double>::infinity() : 0.;
         }
+#endif
         const double k = _gain * saturation / _screenSaturation;
 
         return (k < 0.) ? 0. : k; // NaN stays NaN
