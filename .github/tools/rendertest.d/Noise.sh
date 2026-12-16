@@ -81,6 +81,12 @@ tests+=(
     # RoD is the project extent (720x576 pixels), as in the general context without Source
     "Rand generator|net.sf.openfx.Noise|generator|*|nonconst||-i Source=none"
     "Noise generator|net.sf.openfx.NoisePlugin|generator|*|nonconst+bounds=0,0,720,576||-i Source=none"
+    # the time domain (openfx-supportext#425): with From Source (checked by default), a connected Source's frame
+    # range (hostDemo's inputs have frames 0 to 25), else 1-1; unchecked, Frame Range (1-1 by default)
+    "Noise time domain, Source|net.sf.openfx.NoisePlugin|general|float|timedomain=0,25||--frames 0"
+    "Noise time domain, Source, From Source set|net.sf.openfx.NoisePlugin|general|float|timedomain=0,25+value:frameRange=0,25||frameRangeFromSource=1 --frames 0"
+    "Noise time domain, no Source|net.sf.openfx.NoisePlugin|general|float|timedomain=1,1||-i Source=none --frames 1"
+    "Noise time domain, Source, From Source off|net.sf.openfx.NoisePlugin|general|float|timedomain=1,1||frameRangeFromSource=0 --frames 1"
 
     # With --view-params, hostDemo has the view chooser and view pair params, so the plug-ins
     # define them instead of their index fallback; the values are the same view indices.

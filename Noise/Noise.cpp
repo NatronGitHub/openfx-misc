@@ -63,12 +63,18 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "\n" \
     "The noise is computed in canonical coordinates: x/y Size, Translate and Center are in the host's coordinates (pixels times the pixel aspect ratio horizontally), so the noise keeps its shape on an anamorphic project.\n" \
     "\n" \
-    "The noise is drawn over Source in the Output channels: with a noise value v (after Invert, times Opacity and the mask), each channel is v * color + Source * (1 - v), where 1 - v is taken as 0 for v above 1. The channels in Premult, and with Replace all the Output channels, are v * color, without Source. The color is Color, or with Ramp a gradient from Color 0 at Point 0 to Color at Point 1. The other channels are Source's."
+    "The noise is drawn over Source in the Output channels: with a noise value v (after Invert, times Opacity and the mask), each channel is v * color + Source * (1 - v), where 1 - v is taken as 0 for v above 1. The channels in Premult, and with Replace all the Output channels, are v * color, without Source. The color is Color, or with Ramp a gradient from Color 0 at Point 0 to Color at Point 1. The other channels are Source's.\n" \
+    "\n" \
+    "In the general context, when From Source is checked (it is checked by default), Frame Range takes the frame range of Source, or 1-1 without a connected Source; when it is unchecked, Frame Range sets the frame range."
 #define kPluginIdentifier "net.sf.openfx.NoisePlugin"
 // history:
 // 1.0 initial version
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+
+// The default of From Source, next to Frame Range (general context): checked, the frame range is Source's, 1-1 without
+// it (ofxsGenerator.h); version 1 is the first one, so it is checked
+constexpr GeneratorFrameRangeEnum kFrameRangeDefault = GeneratorFrameRangeEnum::eGeneratorFrameRangeFromSource;
 
 #define kSupportsByte true
 #define kSupportsUShort true
@@ -1218,10 +1224,11 @@ NoisePlugin::changedParam(const InstanceChangedArgs &args,
 }
 
 void
-NoisePlugin::changedClip(const InstanceChangedArgs & /*args*/,
-                         const std::string & /*clipName*/)
+NoisePlugin::changedClip(const InstanceChangedArgs &args,
+                         const std::string &clipName)
 {
     clearPersistentMessage(); // a missing mask channel (setupAndProcess) may be fixed
+    GeneratorPlugin::changedClip(args, clipName); // From Source: Frame Range follows Source
 }
 
 void
@@ -1699,7 +1706,7 @@ NoisePluginFactory::describeInContext(ImageEffectDescriptor &desc,
     defineColor(desc, page, colorGroup, kParamColor0, kParamColor0Label, kParamColor0Hint, 0.);
     definePoint(desc, page, colorGroup, kParamPoint0, kParamPoint0Label, kParamPoint0Hint, kParamPoint0Default);
 
-    generatorDescribeFrameRange(page, desc, context);
+    generatorDescribeFrameRange(page, desc, context, kFrameRangeDefault);
     generatorDescribeEnd(page, desc);
 } // NoisePluginFactory::describeInContext
 
