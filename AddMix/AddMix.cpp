@@ -34,6 +34,7 @@
 #include "ofxsCoords.h"
 #include "ofxsMacros.h"
 #include "ofxsThreadSuite.h"
+#include "ofxsTime.h"
 #ifdef OFX_EXTENSIONS_NATRON
 #include "ofxNatron.h"
 #endif
@@ -389,6 +390,9 @@ private:
 
     virtual bool getRegionOfDefinition(const RegionOfDefinitionArguments &args, OfxRectD &rod) OVERRIDE FINAL;
 
+    /* the union of the connected inputs' frame ranges, in the general context */
+    virtual bool getTimeDomain(OfxRangeD &range) OVERRIDE FINAL;
+
     virtual bool isIdentity(const IsIdentityArguments &args, Clip * &identityClip, double &identityTime, int& view, std::string& plane) OVERRIDE FINAL;
 
     virtual void getClipPreferences(ClipPreferencesSetter &clipPreferences) OVERRIDE FINAL;
@@ -555,6 +559,19 @@ AddMixPlugin::render(const RenderArguments &args)
         }
     }
 } // AddMixPlugin::render
+
+// The OFX spec only calls kOfxImageEffectActionGetTimeDomain in the general context (AddMix's only one), and its default
+// counts only the non-optional inputs: B and A are optional, so it would be infinite (Natron#3010). The Mask never
+// counts.
+bool
+AddMixPlugin::getTimeDomain(OfxRangeD &range)
+{
+    if (getContext() != eContextGeneral) {
+        return false;
+    }
+
+    return ofxsTimeDomainUnionOfConnectedClips({ _srcClipB, _srcClipA }, range);
+}
 
 // the union of the RoDs of A and B (B's where the output is B)
 bool
