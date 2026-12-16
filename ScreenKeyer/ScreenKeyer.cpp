@@ -115,7 +115,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamViewOptionSource "Source", "The source, after the crops.", "source"
 #define kParamViewOptionSourceAlpha "Source Alpha", "The alpha of the source, as grey.", "sourcealpha"
 #define kParamViewOptionScreenMatte "Screen Matte", "The screen matte, after the screen matte processing and the replace colour, as grey.", "screenmatte"
-#define kParamViewOptionInsideMask "Inside Mask", "The inside mask, as grey. When Source Alpha is Add To Inside Mask, the source alpha is added to all four channels.", "insidemask"
+#define kParamViewOptionInsideMask "Inside Mask", "The inside mask, as grey. When Source Alpha is Add To Inside Mask, the inside mask with the source alpha added, as the matte uses it.", "insidemask"
 #define kParamViewOptionOutsideMask "Outside Mask", "The outside mask, as grey.", "outsidemask"
 #define kParamViewOptionCombinedMatte "Combined Matte", "The final matte, after the masks and the source alpha, as grey.", "combinedmatte"
 #define kParamViewOptionStatus "Status", "Black where the result is transparent, white where it is opaque, grey elsewhere; green where the screen matte processing raised the matte, blue where the inside mask raised it, dark red where the outside mask or the source alpha lowered it.", "status"
@@ -1962,6 +1962,7 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
     }
     const bool hasInside = inM.get() || (sourceAlpha == eSourceAlphaAddToInsideMask);
     const bool hasOutside = outM.get() != 0;
+#ifdef SCREENKEYER_KL_COMPAT
     // the pixels that a Colour crop fills (for the Inside Mask view with Add To Inside Mask)
     std::vector<int> cropIx, cropIy;
     std::vector<char> cropInX, cropInY;
@@ -1971,6 +1972,7 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
         cropAxis(image.x2 - image.x1, crop.left, crop.right, crop.xMethod, cropIx, cropInX);
         cropAxis(image.y2 - image.y1, crop.bottom, crop.top, crop.yMethod, cropIy, cropInY);
     }
+#endif
 
     forEachRow(work.y1, work.y2, [&](int y) {
         for (int x = work.x1; x < work.x2; ++x) {
@@ -1997,12 +1999,18 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                 }
             }
             if (view == eViewInsideMask) {
-                // The raw inside mask, as grey. With Add To Inside Mask, the source alpha is added to
-                // all four channels (values up to 2, the alpha 1 + a), not the union that the matte
-                // uses; where a Colour crop fills the source, the Edge Colour is added channel by
-                // channel instead. Measured on the reference's renders, with and without an inside
-                // mask. This may be a reference implementation bug; it is followed for
-                // compatibility.
+#ifdef SCREENKEYER_KL_COMPAT
+                // The reference implementation: with Add To Inside Mask, the view adds the source
+                // alpha to all four channels of the raw mask (values up to 2, the alpha 1 + a), and
+                // where a Colour crop fills the source it adds the Edge Colour channel by channel
+                // ((0.3, 0.6, 0.9, 0.5) shows (0.3, 0.6, 0.9, 1.5)).
+                // Doubted: its user guide says that the view displays the mask that firms up the
+                // foreground, which with Add To Inside Mask is m + a (1 - m), the union that the
+                // matte uses; the view shows a plain sum instead, out of [0, 1], in the alpha too
+                // (every other matte view has an alpha of 1), and a colour in a mask view: an inside
+                // mask of 0.5 and a source alpha of 0.5 show (1, 1, 1, 1.5) where the matte uses 0.75.
+                // Changed: the view shows the mask that the matte uses, as the other matte views do.
+                // (The labels and hints describe the default build, also in this one.)
                 const double add = (sourceAlpha == eSourceAlphaAddToInsideMask) ? sa : 0.;
                 const bool filled = colourFill &&
                                     ( ( (crop.xMethod == eCropColor) && !cropInX[x - image.x1] ) ||
@@ -2011,6 +2019,16 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                     o[c] = (float)( rawIn + (filled ? p[c] : add) );
                 }
                 o[3] = (float)(1. + add);
+#else
+                // The raw inside mask, as grey; with Add To Inside Mask, the inside mask that the
+                // matte uses, the union with the source alpha (the cropped source's: the Edge
+                // Colour's alpha where a Colour crop fills it). The two differ in clamping: the raw
+                // mask is shown as the input gives it (a value above 1 stays above 1, as without
+                // Add To Inside Mask in the reference implementation), while the union is the
+                // value that the matte uses, of the mask clamped to [0, 1]; #729 fixed both rules.
+                o[0] = o[1] = o[2] = (float)( (sourceAlpha == eSourceAlphaAddToInsideMask) ? mi : rawIn );
+                o[3] = 1.f;
+#endif
                 continue;
             }
             if (view == eViewOutsideMask) {

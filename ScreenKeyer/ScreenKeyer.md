@@ -299,7 +299,7 @@ final matte is legalised a last time, $\alpha_f = \mathrm{clamp}(\max(\alpha_3, 
 | Source | the cropped source | its alpha |
 | Source Alpha | $a_s$ as grey | 1 |
 | Screen Matte | $\alpha_1$ as grey | 1 |
-| Inside Mask | the raw inside mask as grey; with Add To Inside Mask, plus $a_s$, or plus the Edge Colour's RGB where a Colour crop fills the source | 1 ($1 + a_s$ with Add To Inside Mask) |
+| Inside Mask | the raw inside mask as grey; with Add To Inside Mask, the $m_i + a_s(1 - m_i)$ (or $a_s$) that the matte uses | 1 |
 | Outside Mask | the raw component as grey | 1 |
 | Combined Matte | $\alpha_f$ as grey | 1 |
 | Status | see below | 1 |
@@ -398,18 +398,20 @@ which it treats as defects:
 - the pixels that a Colour crop fills keep the Edge Colour's own key under spatial processing
   (section 7), where the reference's processed matte there is the mean of the Edge Colour's red,
   green and blue, whatever its key and its alpha.
+- the Inside Mask view with Add To Inside Mask shows the inside mask that the matte uses, as grey
+  with an alpha of 1 (section 6), where the reference's view adds the source alpha to the raw mask
+  on all four channels (values up to 2), or the Edge Colour channel by channel where a Colour crop
+  fills the source.
 
 A build with the preprocessor macro `SCREENKEYER_KL_COMPAT` defined (it is not by default, and no
 build option or parameter sets it) restores the reference implementation's behaviour for these
-items: the Colour crop's fill under spatial processing.
+items: the Colour crop's fill under spatial processing, and the Inside Mask view with Add To Inside
+Mask.
 
 These behaviours follow the reference implementation's renders and may be a reference
 implementation bug; they are kept for compatibility:
 
 - the skip in the grow operator (section 3.1);
-- the Inside Mask view with Add To Inside Mask, which adds the source alpha to the raw mask on all
-  four channels (values up to 2), or the Edge Colour channel by channel where a Colour crop fills
-  the source, instead of showing the mask that the matte uses (section 6).
 - a screen colour that is not grey but has no saturation at its balance, which keys the pixels of
   negative saturation to transparent black (section 9).
 - the automatic Screen Balance, which compares the Screen Colour as entered rather than the biased

@@ -36,6 +36,11 @@ tests+=(
     "ScreenKeyer Colour crop, screen colour, no softness|net.sf.openfx.ScreenKeyer|general|float|mean=0,0,0,1+tol=1e-6||$_sk cropLeft=0.5 cropEdgeColor=0.2,0.3,0.9,1 show=2 --frames 0 --window 2,10,3,11"
     "ScreenKeyer Colour crop, green, softness|net.sf.openfx.ScreenKeyer|general|float|mean=1,1,1,1+tol=1e-6||$_sk cropLeft=0.5 cropEdgeColor=0.1,0.9,0.2,1 screenSoftness=2 show=2 --frames 0 --window 2,10,3,11"
     "ScreenKeyer Colour crop, black, softness|net.sf.openfx.ScreenKeyer|general|float|mean=1,1,1,1+tol=1e-6||$_sk cropLeft=0.5 cropEdgeColor=0,0,0,0 screenSoftness=2 show=2 --frames 0 --window 2,10,3,11"
+    # The Inside Mask view with Add To Inside Mask shows the mask that the matte uses, as grey with an
+    # alpha of 1: m + a (1 - m) = 0.75 for an inside mask and a source alpha of 0.5, and the Edge
+    # Colour's alpha 0.5 (not its colour) where a Colour crop fills the source.
+    "ScreenKeyer view Inside Mask, Add To Inside Mask|net.sf.openfx.ScreenKeyer|general|float|mean=0.75,0.75,0.75,1+tol=1e-6||-i Source=solid:0.2,0.3,0.9,0.5 -i InM=solid:0,0,0,0.5 -i OutM=none -i Bg=none balanceSet=1 screenColor=0.2,0.3,0.9 insideComponent=3 sourceAlphaHandling=1 show=3 --frames 0"
+    "ScreenKeyer view Inside Mask, Add To Inside Mask, Colour crop|net.sf.openfx.ScreenKeyer|general|float|mean=0.5,0.5,0.5,1+tol=1e-6||$_sk sourceAlphaHandling=1 cropLeft=0.5 cropEdgeColor=0.3,0.6,0.9,0.5 show=3 --frames 0 --window 2,10,3,11"
     "ScreenKeyer view status|net.sf.openfx.ScreenKeyer|general|float|mean=0.5,0.5,0.5,1+tol=0.0005||$_sk show=6"
     # a huge key (gain 1e10 on a blue of 3e38: about 1e58) removes the whole pixel: the despilled
     # colour and the matte are 0, never NaN, also through the spatial stages

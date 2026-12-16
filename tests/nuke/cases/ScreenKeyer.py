@@ -564,8 +564,8 @@ CASES += [
     sk("ScreenKeyer view Inside Mask, Add To Inside Mask",
        dict(BLUE, show="Inside Mask", sourceAlphaHandling="Add To Inside Mask",
             insideComponent="Luminance"), inm="sk_mask"),
-    # where a Colour crop fills the source, the Edge Colour is added
-    # channel by channel
+    # where a Colour crop fills the source, the reference adds the Edge
+    # Colour channel by channel; ScreenKeyer shows the Edge Colour's alpha
     sk("ScreenKeyer view Inside Mask, Add To Inside Mask, Colour crop",
        dict(BLUE, show="Inside Mask", sourceAlphaHandling="Add To Inside Mask",
             SourceCropL=.2, SourceCropR=.7, SourceCropB=.1, SourceCropT=.8,
@@ -624,5 +624,12 @@ KNOWN = {
         ("ScreenKeyer crop Colour, Repeat, softness 3, opaque Edge Colour",
          twin(514, .54)),
         ("ScreenKeyer crop Colour, Colour, rollback 1", twin(674, .61)),
+        # Behaviour 2: with Add To Inside Mask, ScreenKeyer's Inside Mask view
+        # shows m + a (1 - m), alpha 1; the reference's adds the source alpha
+        # (or the Edge Colour) to all four channels, up to 2. The pixels of
+        # alpha 0 match.
+        ("ScreenKeyer view Inside Mask, Add To Inside Mask", twin(770, 1.1)),
+        ("ScreenKeyer view Inside Mask, Add To Inside Mask, Colour crop",
+         twin(938, 1.1)),
     ],
 }
