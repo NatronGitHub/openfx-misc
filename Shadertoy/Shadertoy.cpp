@@ -60,6 +60,7 @@
 #include "ofxOpenGLRender.h"
 #include "ofxsCoords.h"
 #include "ofxsFormatResolution.h"
+#include "ofxsTime.h"
 
 using namespace OFX;
 
@@ -650,7 +651,10 @@ namespace Shadertoy {
 //      the Output is RGBA (opaque for RGB, as Natron made it), instead of the unsupported RGB; the Output
 //      components are only set in the general context, since the plug-in cannot change them in the filter
 //      and generator contexts (issue #217);
-//      a Format value that is not an option (a corrupt project) leaves the format size and PAR as they are (#506)
+//      a Format value that is not an option (a corrupt project) leaves the format size and PAR as they are (#506);
+//      in the general context, the time domain is the union of the frame ranges of the connected iChannels (all
+//      optional), the spec's rule applied to them; a host that follows the OFX spec made it infinite; with no input
+//      connected, the host decides (Natron#3010)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -1334,6 +1338,18 @@ ShadertoyPlugin::render(const RenderArguments &args)
     }
 #endif // HAVE_OSMESA
     throwSuiteStatusException(kOfxStatFailed);
+}
+
+// The OFX spec only calls kOfxImageEffectActionGetTimeDomain in the general context, where the iChannels are all
+// optional (its default would be infinite): the spec's rule applied to the connected inputs, their union
+bool
+ShadertoyPlugin::getTimeDomain(OfxRangeD &range)
+{
+    if (getContext() != eContextGeneral) {
+        return false;
+    }
+
+    return ofxsTimeDomainUnionOfConnectedClips(_srcClips.begin(), _srcClips.end(), range);
 }
 
 // overriding getRegionOfDefinition is necessary to tell the host that we do not support render scale

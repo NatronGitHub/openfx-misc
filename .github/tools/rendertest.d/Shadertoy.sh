@@ -11,6 +11,12 @@ tests+=(
     # RGB texture: the same RGB, and an opaque alpha
     # https://github.com/NatronGitHub/openfx/pull/387
     "Shadertoy OpenGL RGB input|net.sf.openfx.Shadertoy|general|*|mean=0.511,0.505,0.5,1||--gpu=opengl -i iChannel0=ramp#rgb"
+
+    # Functional (Natron#3010): the iChannels are all optional, so the time domain is the union of
+    # the connected ones (hostDemo gives each the frames 0-25), and the host's default without one
+    # https://github.com/NatronGitHub/Natron/issues/3010
+    "Shadertoy OpenGL range, iChannel1|net.sf.openfx.Shadertoy|general|float|timedomain=0,25||--gpu=opengl -i iChannel0=none -i iChannel1=ramp -i iChannel2=none -i iChannel3=none --frames 0"
+    "Shadertoy OpenGL range, no input|net.sf.openfx.Shadertoy|general|float|timedomain=default||--gpu=opengl -i iChannel0=none -i iChannel1=none -i iChannel2=none -i iChannel3=none --frames 0"
 )
 # Every Shadertoy preset (the "Load from Preset" choice, lib.sh's shadertoy_presets) compiles and
 # renders, with OpenGL, without NaN (hostDemo fails a float output with NaN): MergeOut and Color
