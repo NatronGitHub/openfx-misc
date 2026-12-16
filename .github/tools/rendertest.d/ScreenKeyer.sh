@@ -23,6 +23,11 @@ tests+=(
     "ScreenKeyer inside mask hard colour|net.sf.openfx.ScreenKeyer|general|float|mean=0.3269,0.3115,0.2962,0.9308+tol=0.0005||${_sk/-i InM=none/-i InM=solid:0,0,0,0.4} insideComponent=3 insideReplace=2 insideReplaceColor=0,1,0"
     # the spatial stages leave a uniform matte unchanged
     "ScreenKeyer softness dilate despot|net.sf.openfx.ScreenKeyer|general|float|mean=0.3269,0.2654,0.2962,0.8846+tol=0.0005||$_sk screenSoftness=3 screenDilate=1.5 screenDespotBlack=2 screenDespotWhite=1"
+    # The sizes are pixels times the Source's pixel aspect ratio (hostDemo's 16/15), on both axes: a
+    # Screen Dilate of 0.9375 grows the binary matte by exactly one pixel along x and along y, so the
+    # first screen pixel past the edge has a screen matte of 1 (0.97 if the aspect were ignored).
+    "ScreenKeyer dilate along x at PAR 16/15|net.sf.openfx.ScreenKeyer|filter|float|mean=1,1,1,1+tol=1e-6||-i Source=file:skhstep.pfm balanceSet=1 screenColor=0.2,0.3,0.9 screenDilate=0.9375 show=2 --frames 0 --window 32,24,33,25"
+    "ScreenKeyer dilate along y at PAR 16/15|net.sf.openfx.ScreenKeyer|filter|float|mean=1,1,1,1+tol=1e-6||-i Source=file:skvstep.pfm balanceSet=1 screenColor=0.2,0.3,0.9 screenDilate=0.9375 show=2 --frames 0 --window 32,24,33,25"
     "ScreenKeyer view status|net.sf.openfx.ScreenKeyer|general|float|mean=0.5,0.5,0.5,1+tol=0.0005||$_sk show=6"
     # a huge key (gain 1e10 on a blue of 3e38: about 1e58) removes the whole pixel: the despilled
     # colour and the matte are 0, never NaN, also through the spatial stages

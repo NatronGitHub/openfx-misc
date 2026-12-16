@@ -168,8 +168,21 @@ gains at 1 give $G = 1$.
 ## 3. Screen matte processing
 
 The matte $\alpha$ goes through five stages, in this order; each is skipped at its default. The
-spatial sizes are in pixels of a square-pixel image at full resolution: the value, times the
-render scale, is the number of pixels, the same along both axes.
+spatial sizes (these stages' and the pre-blur's of section 8) are numbers of pixels: a size $s$
+acts as
+
+```math
+s_\text{px} = s \cdot \sigma \cdot a
+```
+
+pixels along both axes, where $\sigma$ is the render scale and $a$ the pixel aspect ratio of the
+Source image (function `sizeScale`). On square pixels at full resolution, a size is the number of
+pixels. On non-square pixels, it grows with the aspect along $x$ and along $y$ alike: at $a = 2$, a
+Screen Dilate of 2 grows the matte by 4 pixels in both directions, and at an aspect of
+$16/15$ (768/720) a size of $1.875$ acts as 2 pixels. The pixel aspect ratio of the project plays no part. A
+length in canonical coordinates would instead be $s/a$ pixels along $x$ and $s$ along $y$, the same
+distance on the displayed image in both directions; the rule above follows the reference
+implementation's renders and may be a reference implementation bug (section 10).
 
 1. **Clip Black and Clip White** ($c_\text{lo}$, $c_\text{hi}$) stretch the matte linearly:
    $\alpha_c = \mathrm{clamp}((\alpha - c_\text{lo})/(c_\text{hi} - c_\text{lo}), 0, 1)$, and 0 where
@@ -389,6 +402,8 @@ implementation bug; they are kept for compatibility:
   negative saturation to transparent black (section 9).
 - the automatic Screen Balance, which compares the Screen Colour as entered rather than the biased
   colour of the key (section 1.1).
+- the spatial sizes on non-square pixels, which are multiplied by the Source's pixel aspect ratio
+  along both axes instead of being lengths in canonical coordinates (section 3).
 - the Screen Softness past the image size, whose box radius stops at the image size less one,
   each pass repeating its own edges (section 3.3).
 

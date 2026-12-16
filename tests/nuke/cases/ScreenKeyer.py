@@ -10,6 +10,8 @@ in five steps (from the pure screen to the pure foreground), with an alpha
 that varies, so that every case sees keyed, partly keyed and opaque pixels.
 """
 
+import math
+
 from cases.common import (HEIGHT, IMAGES, PAR, WIDTH, _HASH, case, twin)
 
 CASES = []
@@ -33,14 +35,33 @@ PARAM_NAMES = {
 }
 _OFX_NAME = {v: k for k, v in PARAM_NAMES.items()}
 
-# The reference's formats have square pixels (nuke_par): with the PAR of
-# hostDemo's project and no spatial processing or pre-blur, the reference
-# loses the last column of its source (see "PAR of the project" below). Its spatial sizes then act as that many
-# pixels, and so do ours (canonical sizes, as many pixels on both axes).
+# The reference's formats have square pixels unless a case sets nuke_par:
+# with the PAR of hostDemo's project and no spatial processing or pre-blur,
+# the reference loses the last column of its source (see "PAR of the
+# project" below).
+#
+# The spatial sizes, in the reference and in ScreenKeyer, are pixels times
+# the source's pixel aspect ratio, on both axes. hostDemo gives every clip
+# its project's PAR (16/15), so a size of s on a reference format of aspect
+# nuke_par (s * nuke_par pixels) is s * nuke_par / PAR on the OFX side, with
+# the value chosen so that times PAR it gives exactly s * nuke_par. So
+# ScreenKeyer itself always runs at 16/15 here, where the Source's and the
+# project's PAR are equal: the cases at a nuke_par of 2 test the reference's
+# rule at that aspect, through this mapping.
+SIZE_KNOBS = ("preBlur", "screenClipRollback", "screenGrowShrink",
+              "screenSoftness", "screenDespotBlack", "screenDespotWhite")
 
 
+def _ofx_size(pixels):
+    """The OFX size that hostDemo's PAR turns into exactly pixels."""
+    u = pixels / PAR
+    for v in (u, math.nextafter(u, math.inf), math.nextafter(u, -math.inf)):
+        if v * PAR == pixels:
+            return v
+    raise ValueError("no OFX size gives %r pixels" % pixels)
 
-def _ofx_params(knobs):
+
+def _ofx_params(knobs, nuke_par):
     params = {}
     for knob, value in knobs.items():
         name = _OFX_NAME.get(knob, knob)
@@ -48,6 +69,8 @@ def _ofx_params(knobs):
             value = int(value)
         elif isinstance(value, tuple):
             value = list(value)
+        elif knob in SIZE_KNOBS:
+            value = _ofx_size(value * nuke_par)
         params[name] = value
     return params
 
@@ -73,7 +96,7 @@ def sk(name, knobs, source="sk_blue", inm=None, outm=None, bg=None,
     # on a node whose panel was opened, never on these scripted nodes, while
     # hostDemo's params are user edits: balanceSet, set first, keeps ours from
     # changing the balance too (the rule has its own rendertest).
-    params = dict(balanceSet=1, **_ofx_params(knobs))
+    params = dict(balanceSet=1, **_ofx_params(knobs, args["nuke_par"]))
     return case(name, (NODE, nuke_knobs), (PLUGIN, params), **args)
 
 
@@ -482,6 +505,39 @@ CASES += [
     sk("ScreenKeyer pre-blur 1.5, step", dict(BLUE, preBlur=1.5),
        source="sk_step"),
 ]
+
+# Non-square pixels: each size times the source's pixel aspect ratio, on
+# both axes (a dilate of 1 at aspect 2 acts as 2 pixels along x and y).
+# On hostDemo's PAR, sizes of 15/16 of a whole number of pixels.
+for _par, _label, _sizes in ((2., "2", (1., 1.5)), (PAR, "of the project",
+                                                     (1.875, 2.8125))):
+    for _size in _sizes:
+        CASES.append(sk("ScreenKeyer PAR %s, dilate %g, step"
+                        % (_label, _size),
+                        dict(BLUE, screenGrowShrink=_size), source="sk_step",
+                        nuke_par=_par))
+    _size = _sizes[0]
+    CASES += [
+        sk("ScreenKeyer PAR %s, dilate %g, block" % (_label, _size),
+           dict(BLUE, screenGrowShrink=_size), source="sk_block",
+           nuke_par=_par),
+        sk("ScreenKeyer PAR %s, softness %g" % (_label, _size),
+           dict(BLUE, screenSoftness=_size), source="sk_block",
+           nuke_par=_par),
+        sk("ScreenKeyer PAR %s, pre-blur %g, step" % (_label, _size),
+           dict(BLUE, preBlur=_size), source="sk_step", nuke_par=_par),
+        sk("ScreenKeyer PAR %s, despot black %g, holes" % (_label, _size),
+           dict(BLUE, screenDespotBlack=_size), source="sk_holes",
+           nuke_par=_par),
+        # (spots of 1 and 2 pixels: a despot of 1 pixel keeps the larger)
+        sk("ScreenKeyer PAR %s, despot white %g, spots" % (_label, _size),
+           dict(BLUE, screenDespotWhite=_size), source="sk_spots",
+           nuke_par=_par),
+        sk("ScreenKeyer PAR %s, rollback %g, clip white 0.6, ramp"
+           % (_label, _size),
+           dict(BLUE, screenClipMax=.6, screenClipRollback=_size),
+           source="sk_ramp", nuke_par=_par),
+    ]
 
 # Degenerate settings.
 CASES += [
