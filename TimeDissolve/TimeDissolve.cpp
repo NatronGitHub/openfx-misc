@@ -33,6 +33,7 @@
 #include "ofxsCopier.h"
 #include "ofxsMacros.h"
 #include "ofxsCoords.h"
+#include "ofxsTime.h"
 #ifdef OFX_EXTENSIONS_NATRON
 #include "ofxNatron.h"
 #endif
@@ -52,7 +53,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // History:
 // version 1.0: initial version
 // version 1.1: a NULL Source image (disconnected input; render is called although isIdentity returned true,
-//              e.g. by hostDemo) renders black instead of crashing (SupportExt copyPixels)
+//              e.g. by hostDemo) renders black instead of crashing (SupportExt copyPixels); in the general context,
+//              the time domain is the union of the frame ranges of the connected inputs, the spec's rule applied to
+//              them (a host that follows the OFX spec made it infinite, both inputs being optional), and the host
+//              decides with no input connected (Natron#3010)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -136,6 +140,9 @@ public:
     // override the roi call
     virtual void getRegionsOfInterest(const RegionsOfInterestArguments &args, RegionOfInterestSetter &rois) OVERRIDE FINAL;
     virtual bool getRegionOfDefinition(const RegionOfDefinitionArguments &args, OfxRectD &rod) OVERRIDE FINAL;
+
+    /* the union of the connected inputs' frame ranges, in the general context */
+    virtual bool getTimeDomain(OfxRangeD &range) OVERRIDE FINAL;
 
     /** @brief get the clip preferences */
     virtual void getClipPreferences(ClipPreferencesSetter &clipPreferences) OVERRIDE FINAL;
@@ -408,6 +415,18 @@ TimeDissolvePlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
     } else if (which >= 1.) {
         rois.setRegionOfInterest(*_srcClipA, emptyRoI);
     }
+}
+
+// The OFX spec only calls kOfxImageEffectActionGetTimeDomain in the general context, where both inputs are optional (its
+// default would be infinite): the spec's rule applied to the connected inputs, their union
+bool
+TimeDissolvePlugin::getTimeDomain(OfxRangeD &range)
+{
+    if (getContext() != eContextGeneral) {
+        return false;
+    }
+
+    return ofxsTimeDomainUnionOfConnectedClips({ _srcClipB, _srcClipA }, range);
 }
 
 bool
