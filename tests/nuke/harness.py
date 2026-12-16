@@ -1669,8 +1669,13 @@ def run_case(nuke, prefix, case, work):
 
     Returns:
         (max difference, where), as compare(): absolute, or relative in
-        the case's "relative" channels.
+        the case's "relative" channels; for a "stats" or "grain" case,
+        the largest ratio of a statistic's difference to its allowed
+        difference, and where (compare_stats(), grain.run_case()).
     """
+    if case.get("compare") == "grain":
+        import grain  # pylint: disable=import-outside-toplevel
+        return grain.run_case(nuke, prefix, case, work)
     if case.get("compare") == "stats":
         ofx_renders = run_ofx_stats(prefix, case, work)
         worst, where = compare_stats(case, run_nuke(nuke, case, work),

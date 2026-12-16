@@ -49,7 +49,10 @@ Cases: the CASES of each plug-in module are dicts with
   for views of different sizes, where the pixels differ outside an input's
   box (Nuke repeats its edges, OFX inputs are black there); with
   "encloses", the region may be larger than Nuke's, never smaller (only
-  the sides inside Nuke's count, against "tolerance");
+  the sides inside Nuke's count, against "tolerance"); "grain" compares
+  the statistics of the grain, the output minus a flat input, instead (its
+  histogram and power spectrum per channel, level and seed; "grain": the
+  spec, see grain.py), with "tolerance" 1;
 - "ofx_times": the times hostDemo renders, one per frame, for a case whose
   "nuke_post" adds a time node (e.g. a Retime) that samples the node at
   those, maybe fractional, times (Nuke's sample() only takes whole frames);
