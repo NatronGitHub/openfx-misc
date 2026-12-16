@@ -446,77 +446,91 @@ isIdentityForBOnlyVersioned(MergingFunctionEnum f,
     return isIdentityForBOnly(f) && !( (majorVersion >= 3) && (f == eMergeScreen) );
 }
 
-// The merge of one pixel: Merge 3's (MergeV3::mergePixel()), or that of Merge 1 and 2, unchanged. The operator
-// f is chosen at run time, once per render, through a pointer to this function (mergePixelFunction()), so that
-// the processor is compiled once per pixel type and component count, and each operator once per component
-// count, in float. Each pixel calls it, as before: the processors compiled per operator often did not inline
-// it either. A row kernel, with separate passes over each row (or blocks of a row) to convert the inputs,
-// merge and mask, was 3-17% slower on one thread for the cheap operators (issue #522).
+// The merge of a row of n pixels: Merge 3's, or that of Merge 1 and 2, unchanged. SupportExt's row merge
+// (MergeImages2D::mergePixels()) runs the operators' plain formulas on blocks of pixels, which vectorize, and
+// gives the same results as its mergePixel(); Merge 3's operators and Alpha masking that differ from SupportExt's
+// (MergeV3::takesSupportExtChannels()) are merged pixel by pixel (MergeV3::mergePixel()). A, B, dst: n pixels of
+// nComponents values, dst may be B; a, b: their n alphas, which this may change (Merge 3 clamps them). The
+// operator f is chosen at run time, once per render, through a pointer to this function (mergeRowFunction()),
+// so that the processor is compiled once per pixel type and component count, and each operator once per
+// component count, in float.
 template <MergingFunctionEnum f, int nComponents>
 void
-mergePixelVersioned(unsigned int majorVersion,
-                    bool doAlphaMasking,
-                    const float *A,
-                    float a,
-                    const float *B,
-                    float b,
-                    float* dst)
+mergeRowVersioned(unsigned int majorVersion,
+                  bool doAlphaMasking,
+                  const float *A,
+                  float *a,
+                  const float *B,
+                  float *b,
+                  float* dst,
+                  std::size_t n)
 {
-    if (majorVersion >= 3) {
-        MergeV3::mergePixel<f, nComponents>(doAlphaMasking, A, a, B, b, dst);
-    } else {
-        MergeImages2D::mergePixel<f, float, nComponents, 1>(doAlphaMasking, A, a, B, b, dst);
+    if ( (majorVersion >= 3) && isSeparable(f) ) {
+        if ( !MergeV3::takesSupportExtChannels<f, nComponents>(doAlphaMasking) ) {
+            for (std::size_t i = 0; i < n; ++i) {
+                MergeV3::mergePixel<f, nComponents>(doAlphaMasking, A + i * nComponents, a[i], B + i * nComponents, b[i],
+                                                    dst + i * nComponents);
+            }
+
+            return;
+        }
+        for (std::size_t i = 0; i < n; ++i) {
+            a[i] = MergeV3::clampAlpha(a[i]);
+            b[i] = MergeV3::clampAlpha(b[i]);
+        }
+        doAlphaMasking = false;
     }
+    MergeImages2D::mergePixels<f, float, nComponents, 1>(doAlphaMasking, A, a, B, b, dst, n);
 }
 
-using MergePixelFunction = void (*)(unsigned int majorVersion, bool doAlphaMasking, const float* A, float a,
-                                    const float* B, float b, float* dst);
+using MergeRowFunction = void (*)(unsigned int majorVersion, bool doAlphaMasking, const float* A, float* a,
+                                  const float* B, float* b, float* dst, std::size_t n);
 
-// The merge of operator f (mergePixelVersioned())
+// The merge of operator f (mergeRowVersioned())
 template <int nComponents>
-MergePixelFunction
-mergePixelFunction(MergingFunctionEnum f)
+MergeRowFunction
+mergeRowFunction(MergingFunctionEnum f)
 {
     switch (f) {
-    case eMergeATop: return &mergePixelVersioned<eMergeATop, nComponents>;
-    case eMergeAverage: return &mergePixelVersioned<eMergeAverage, nComponents>;
-    case eMergeColor: return &mergePixelVersioned<eMergeColor, nComponents>;
-    case eMergeColorBurn: return &mergePixelVersioned<eMergeColorBurn, nComponents>;
-    case eMergeColorDodge: return &mergePixelVersioned<eMergeColorDodge, nComponents>;
-    case eMergeConjointOver: return &mergePixelVersioned<eMergeConjointOver, nComponents>;
-    case eMergeCopy: return &mergePixelVersioned<eMergeCopy, nComponents>;
-    case eMergeDifference: return &mergePixelVersioned<eMergeDifference, nComponents>;
-    case eMergeDisjointOver: return &mergePixelVersioned<eMergeDisjointOver, nComponents>;
-    case eMergeDivide: return &mergePixelVersioned<eMergeDivide, nComponents>;
-    case eMergeExclusion: return &mergePixelVersioned<eMergeExclusion, nComponents>;
-    case eMergeFreeze: return &mergePixelVersioned<eMergeFreeze, nComponents>;
-    case eMergeFrom: return &mergePixelVersioned<eMergeFrom, nComponents>;
-    case eMergeGeometric: return &mergePixelVersioned<eMergeGeometric, nComponents>;
-    case eMergeGrainExtract: return &mergePixelVersioned<eMergeGrainExtract, nComponents>;
-    case eMergeGrainMerge: return &mergePixelVersioned<eMergeGrainMerge, nComponents>;
-    case eMergeHardLight: return &mergePixelVersioned<eMergeHardLight, nComponents>;
-    case eMergeHue: return &mergePixelVersioned<eMergeHue, nComponents>;
-    case eMergeHypot: return &mergePixelVersioned<eMergeHypot, nComponents>;
-    case eMergeIn: return &mergePixelVersioned<eMergeIn, nComponents>;
-    case eMergeLuminosity: return &mergePixelVersioned<eMergeLuminosity, nComponents>;
-    case eMergeMask: return &mergePixelVersioned<eMergeMask, nComponents>;
-    case eMergeMatte: return &mergePixelVersioned<eMergeMatte, nComponents>;
-    case eMergeMax: return &mergePixelVersioned<eMergeMax, nComponents>;
-    case eMergeMin: return &mergePixelVersioned<eMergeMin, nComponents>;
-    case eMergeMinus: return &mergePixelVersioned<eMergeMinus, nComponents>;
-    case eMergeMultiply: return &mergePixelVersioned<eMergeMultiply, nComponents>;
-    case eMergeOut: return &mergePixelVersioned<eMergeOut, nComponents>;
-    case eMergeOver: return &mergePixelVersioned<eMergeOver, nComponents>;
-    case eMergeOverlay: return &mergePixelVersioned<eMergeOverlay, nComponents>;
-    case eMergePinLight: return &mergePixelVersioned<eMergePinLight, nComponents>;
-    case eMergePlus: return &mergePixelVersioned<eMergePlus, nComponents>;
-    case eMergeReflect: return &mergePixelVersioned<eMergeReflect, nComponents>;
-    case eMergeSaturation: return &mergePixelVersioned<eMergeSaturation, nComponents>;
-    case eMergeScreen: return &mergePixelVersioned<eMergeScreen, nComponents>;
-    case eMergeSoftLight: return &mergePixelVersioned<eMergeSoftLight, nComponents>;
-    case eMergeStencil: return &mergePixelVersioned<eMergeStencil, nComponents>;
-    case eMergeUnder: return &mergePixelVersioned<eMergeUnder, nComponents>;
-    case eMergeXOR: return &mergePixelVersioned<eMergeXOR, nComponents>;
+    case eMergeATop: return &mergeRowVersioned<eMergeATop, nComponents>;
+    case eMergeAverage: return &mergeRowVersioned<eMergeAverage, nComponents>;
+    case eMergeColor: return &mergeRowVersioned<eMergeColor, nComponents>;
+    case eMergeColorBurn: return &mergeRowVersioned<eMergeColorBurn, nComponents>;
+    case eMergeColorDodge: return &mergeRowVersioned<eMergeColorDodge, nComponents>;
+    case eMergeConjointOver: return &mergeRowVersioned<eMergeConjointOver, nComponents>;
+    case eMergeCopy: return &mergeRowVersioned<eMergeCopy, nComponents>;
+    case eMergeDifference: return &mergeRowVersioned<eMergeDifference, nComponents>;
+    case eMergeDisjointOver: return &mergeRowVersioned<eMergeDisjointOver, nComponents>;
+    case eMergeDivide: return &mergeRowVersioned<eMergeDivide, nComponents>;
+    case eMergeExclusion: return &mergeRowVersioned<eMergeExclusion, nComponents>;
+    case eMergeFreeze: return &mergeRowVersioned<eMergeFreeze, nComponents>;
+    case eMergeFrom: return &mergeRowVersioned<eMergeFrom, nComponents>;
+    case eMergeGeometric: return &mergeRowVersioned<eMergeGeometric, nComponents>;
+    case eMergeGrainExtract: return &mergeRowVersioned<eMergeGrainExtract, nComponents>;
+    case eMergeGrainMerge: return &mergeRowVersioned<eMergeGrainMerge, nComponents>;
+    case eMergeHardLight: return &mergeRowVersioned<eMergeHardLight, nComponents>;
+    case eMergeHue: return &mergeRowVersioned<eMergeHue, nComponents>;
+    case eMergeHypot: return &mergeRowVersioned<eMergeHypot, nComponents>;
+    case eMergeIn: return &mergeRowVersioned<eMergeIn, nComponents>;
+    case eMergeLuminosity: return &mergeRowVersioned<eMergeLuminosity, nComponents>;
+    case eMergeMask: return &mergeRowVersioned<eMergeMask, nComponents>;
+    case eMergeMatte: return &mergeRowVersioned<eMergeMatte, nComponents>;
+    case eMergeMax: return &mergeRowVersioned<eMergeMax, nComponents>;
+    case eMergeMin: return &mergeRowVersioned<eMergeMin, nComponents>;
+    case eMergeMinus: return &mergeRowVersioned<eMergeMinus, nComponents>;
+    case eMergeMultiply: return &mergeRowVersioned<eMergeMultiply, nComponents>;
+    case eMergeOut: return &mergeRowVersioned<eMergeOut, nComponents>;
+    case eMergeOver: return &mergeRowVersioned<eMergeOver, nComponents>;
+    case eMergeOverlay: return &mergeRowVersioned<eMergeOverlay, nComponents>;
+    case eMergePinLight: return &mergeRowVersioned<eMergePinLight, nComponents>;
+    case eMergePlus: return &mergeRowVersioned<eMergePlus, nComponents>;
+    case eMergeReflect: return &mergeRowVersioned<eMergeReflect, nComponents>;
+    case eMergeSaturation: return &mergeRowVersioned<eMergeSaturation, nComponents>;
+    case eMergeScreen: return &mergeRowVersioned<eMergeScreen, nComponents>;
+    case eMergeSoftLight: return &mergeRowVersioned<eMergeSoftLight, nComponents>;
+    case eMergeStencil: return &mergeRowVersioned<eMergeStencil, nComponents>;
+    case eMergeUnder: return &mergeRowVersioned<eMergeUnder, nComponents>;
+    case eMergeXOR: return &mergeRowVersioned<eMergeXOR, nComponents>;
     }
 
     return nullptr; // not an operator (the render fails before, see renderForBitDepth())
@@ -544,13 +558,13 @@ protected:
     std::bitset<4> _bChannels;
     std::bitset<4> _outputChannels;
     MergingFunctionEnum _operation;
-    MergePixelFunction _mergePixel; // the merge of _operation, for the processor's component count
+    MergeRowFunction _mergeRow; // the merge of _operation, for the processor's component count
 
 public:
 
     MergeProcessorBase(ImageEffectVersioned &instance,
                        MergingFunctionEnum operation,
-                       MergePixelFunction mergePixel) //!< the merge of operation (mergePixelFunction())
+                       MergeRowFunction mergeRow) //!< the merge of operation (mergeRowFunction())
         : ImageProcessor(instance)
         , _majorVersion( instance.getMajorVersion() )
         , _srcImgAs()
@@ -569,9 +583,9 @@ public:
         , _bChannels()
         , _outputChannels()
         , _operation(operation)
-        , _mergePixel(mergePixel)
+        , _mergeRow(mergeRow)
     {
-        assert(_mergePixel);
+        assert(_mergeRow);
     }
 
     void setSrcImg(const std::vector<const Image*>& As,
@@ -622,7 +636,7 @@ public:
 };
 
 
-// The processor of one pixel type and component count: the operator is _mergePixel, chosen at run time
+// The processor of one pixel type and component count: the operator is _mergeRow, chosen at run time
 template <class PIX, int nComponents, int maxValue>
 class MergeProcessor
     : public MergeProcessorBase
@@ -630,7 +644,7 @@ class MergeProcessor
 public:
     MergeProcessor(ImageEffectVersioned &instance,
                    MergingFunctionEnum operation)
-        : MergeProcessorBase( instance, operation, mergePixelFunction<nComponents>(operation) )
+        : MergeProcessorBase( instance, operation, mergeRowFunction<nComponents>(operation) )
     {
     }
 
@@ -678,138 +692,186 @@ private:
     void multiThreadProcessImages(const OfxRectI& procWindow, const OfxPointD& rs) OVERRIDE FINAL
     {
         unused(rs);
-        const MergePixelFunction mergePixel = _mergePixel;
-        assert(mergePixel);
+        const MergeRowFunction mergeRow = _mergeRow;
+        assert(mergeRow);
+        if (procWindow.x2 <= procWindow.x1) {
+            return;
+        }
         // If the operator is not identity when B only is connected, still process
         // one A input, even if none is connected.
         // This behavior was introduced in version 2.0.
         const bool bAlone = _srcImgAs.empty() && ( isIdentityForBOnlyVersioned(_operation, _majorVersion) || (_majorVersion == 1) );
-        float tmpPix[nComponents];
-        float tmpA[nComponents];
-        float tmpB[nComponents];
         PIX bufA[nComponents]; // an A or B pixel in the Output's components (pixelInComponents)
         PIX bufB[nComponents];
         const bool alphaFromA = alphaUsesAChannel(nComponents, _majorVersion);
-
+        // the A and B checkboxes of each component
+        bool aChannel[nComponents];
+        bool bChannel[nComponents];
         for (int c = 0; c < nComponents; ++c) {
-            tmpA[c] = tmpB[c] = 0.;
+            aChannel[c] = _aChannels[alphaFromA ? 3 : c];
+            bChannel[c] = _bChannels[alphaFromA ? 3 : c];
         }
+        // One row, in float: the A and B pixels (normalized), their alphas, and the result (rowDst), which is
+        // the B of the next A input; merged: whether each pixel is merged with the current A input.
+        const std::size_t n = procWindow.x2 - procWindow.x1;
+        std::vector<float> rowA(n * nComponents);
+        std::vector<float> rowB(n * nComponents);
+        std::vector<float> rowDst(n * nComponents);
+        std::vector<float> alphaA(n);
+        std::vector<float> alphaB(n);
+        std::vector<unsigned char> merged(n);
+        // merge each run of merged pixels: A with B into rowDst (B may be rowDst)
+        const auto mergeRuns = [&](const float* B) {
+            for (std::size_t k = 0; k < n; ) {
+                if (!merged[k]) {
+                    ++k;
+                    continue;
+                }
+                std::size_t end = k + 1;
+                while (end < n && merged[end]) {
+                    ++end;
+                }
+                mergeRow(_majorVersion, _alphaMasking, &rowA[k * nComponents], &alphaA[k], B + k * nComponents, &alphaB[k],
+                         &rowDst[k * nComponents], end - k);
+                k = end;
+            }
+        };
+
+        // the output is the merged pixel: no mask, Mix 1, and every output channel checked
+        bool copyMerged = !_doMasking && (static_cast<float>(_mix) == 1.f);
+        for (int c = 0; c < nComponents; ++c) {
+            copyMerged = copyMerged && _outputChannels[nComponents > 1 ? c : 3];
+        }
+        // the first A input
+        const Image* const imgA0 = _srcImgAs.empty() ? NULL : _srcImgAs[0];
+        const int nCompsA0 = _srcImgAs.empty() ? 0 : _srcNCompsAs[0];
+
         for (int y = procWindow.y1; y < procWindow.y2; ++y) {
             if ( _effect.abort() ) {
                 break;
             }
 
-            PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
-
-            for (int x = procWindow.x1; x < procWindow.x2; ++x) {
+            for (std::size_t k = 0; k < n; ++k) {
+                const int x = procWindow.x1 + static_cast<int>(k);
+                float* tmpPix = &rowDst[k * nComponents];
+                const PIX *srcPixB = pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(_srcImgB ? _srcImgB->getPixelAddress(x, y) : NULL), _srcNCompsB, bufB );
                 if (bAlone) {
                     // B alone: the checked output channels are B's channels whose B checkbox is on, else 0,
                     // and the unchecked output channels are B's (issue #328; matches tests/nuke). Before,
                     // B was copied whole, and the unchecked output channels were 0.
-                    const PIX *srcPixB = pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(_srcImgB ? _srcImgB->getPixelAddress(x, y) : NULL), _srcNCompsB, bufB );
                     for (int c = 0; c < nComponents; ++c) {
-                        const bool bChannel = _bChannels[alphaFromA ? 3 : c];
-                        tmpPix[c] = (bChannel && srcPixB) ? static_cast<float>(srcPixB[c]) : 0.f;
+                        tmpPix[c] = (bChannel[c] && srcPixB) ? static_cast<float>(srcPixB[c]) : 0.f;
                     }
-                    ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPixB, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
-                    for (int c = 0; c < nComponents; ++c) {
-                        if (!_outputChannels[nComponents > 1 ? c : 3]) {
-                            dstPix[c] = srcPixB ? srcPixB[c] : 0;
-                        }
-                    }
-                } else {
-                    // process the first connected A input first
-
-                    std::size_t i = 0;
-                    const PIX *srcPixA = ( (_srcImgAs.size() && _srcImgAs[i]) ?
-                                           pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>( _srcImgAs[i]->getPixelAddress(x, y) ), _srcNCompsAs[i], bufA ) : NULL );
-                    const PIX *srcPixB = pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(_srcImgB ? _srcImgB->getPixelAddress(x, y) : NULL), _srcNCompsB, bufB );
-
-
-                    float b = 0.;
-                    if (_rotoMaskImgB) {
-                        const PIX *rotoMaskPix = (const PIX *)_rotoMaskImgB->getPixelAddress(x, y);
-                        if (rotoMaskPix) {
-                            b = finiteSample<PIX, maxValue>(*rotoMaskPix) / (float)maxValue; // see getAlphaA
-                            if (_maskInvert) {
-                                b = 1. - b;
-                            }
-                        }
-                    }
-
-                    if (srcPixA || srcPixB) {
-                        for (std::size_t c = 0; c < nComponents; ++c) {
-                            // all images are supposed to be black and transparent outside o
-                            tmpA[c] = (_aChannels[alphaFromA ? 3 : c] && srcPixA) ? ( (float)srcPixA[c] / maxValue ) : 0.f;
-                            tmpB[c] = (_bChannels[alphaFromA ? 3 : c] && srcPixB) ? ( (float)srcPixB[c] / maxValue ) : 0.f;
-                        }
-
-                        // work in float: clamping is done when mixing
-                        float a = getAlphaA(i, srcPixA, tmpA, x, y);
-                        if (!_rotoMaskImgB) {
-                            if (nComponents == 4) {
-                                b = tmpB[nComponents - 1];
-                            } else if (nComponents == 1) {
-                                b = tmpB[0];
-                            } else {
-                                b = (_bChannels[3] && srcPixB) ? 1. : 0.;
-                            }
-                        }
-
-                        mergePixel(_majorVersion, _alphaMasking, tmpA, a, tmpB, b, tmpPix);
-                    } else {
-                        // everything is black and transparent
-                        for (int c = 0; c < nComponents; ++c) {
-                            tmpPix[c] = 0;
-                        }
-                    }
-
-                    for (std::size_t i = 1; i < _srcImgAs.size(); ++i) {
-                        // process the other connected A inputs
-
-                        srcPixA = pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(_srcImgAs[i] ? _srcImgAs[i]->getPixelAddress(x, y) : NULL), _srcNCompsAs[i], bufA );
-
-                        // Since version 3, like the first A input, the other A inputs are
-                        // merged as transparent black outside of their image.
-                        // Before version 3, they were skipped there.
-                        if ( srcPixA || (_majorVersion >= 3) ) {
-                            for (std::size_t c = 0; c < nComponents; ++c) {
-                                // all images are supposed to be black and transparent outside o
-                                tmpA[c] = (_aChannels[alphaFromA ? 3 : c] && srcPixA) ? ( (float)srcPixA[c] / maxValue ) : 0.f;
-                            }
-
-                            // work in float: clamping is done when mixing
-                            float a = getAlphaA(i, srcPixA, tmpA, x, y);
-
-                            // Update b from the previously computed value.
-                            // see https://github.com/MrKepzie/Natron/issues/1648
-                            if (nComponents == 4) {
-                                b = tmpPix[nComponents - 1];
-                            } else if (nComponents == 1) {
-                                b = tmpPix[0];
-                            } else {
-                                b = 1.;
-                            }
-
-                            mergePixel(_majorVersion, _alphaMasking, tmpA, a, tmpPix, b, tmpPix);
-                        }
-                    }
-
-                    // tmpPix has 4 components, but we only need the first nComponents
-
-                    // denormalize
-                    for (int c = 0; c < nComponents; ++c) {
-                        tmpPix[c] *= maxValue;
-                    }
-
-                    ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPixB, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
-                    for (int c = 0; c < nComponents; ++c) {
-                        if (!_outputChannels[nComponents > 1 ? c : 3]) {
-                            dstPix[c] = srcPixB ? srcPixB[c] : 0;
+                    continue;
+                }
+                // the first connected A input, merged with B
+                std::size_t i = 0;
+                const PIX *srcPixA = pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(imgA0 ? imgA0->getPixelAddress(x, y) : NULL), nCompsA0, bufA );
+                float b = 0.;
+                if (_rotoMaskImgB) {
+                    const PIX *rotoMaskPix = (const PIX *)_rotoMaskImgB->getPixelAddress(x, y);
+                    if (rotoMaskPix) {
+                        b = finiteSample<PIX, maxValue>(*rotoMaskPix) / (float)maxValue; // see getAlphaA
+                        if (_maskInvert) {
+                            b = 1. - b;
                         }
                     }
                 }
 
+                merged[k] = (srcPixA || srcPixB);
+                if (merged[k]) {
+                    float* tmpA = &rowA[k * nComponents];
+                    float* tmpB = &rowB[k * nComponents];
+                    for (std::size_t c = 0; c < nComponents; ++c) {
+                        // all images are supposed to be black and transparent outside o
+                        tmpA[c] = (aChannel[c] && srcPixA) ? ( (float)srcPixA[c] / maxValue ) : 0.f;
+                        tmpB[c] = (bChannel[c] && srcPixB) ? ( (float)srcPixB[c] / maxValue ) : 0.f;
+                    }
+
+                    // work in float: clamping is done when mixing
+                    alphaA[k] = getAlphaA(i, srcPixA, tmpA, x, y);
+                    if (!_rotoMaskImgB) {
+                        if (nComponents == 4) {
+                            b = tmpB[nComponents - 1];
+                        } else if (nComponents == 1) {
+                            b = tmpB[0];
+                        } else {
+                            b = (_bChannels[3] && srcPixB) ? 1. : 0.;
+                        }
+                    }
+                    alphaB[k] = b;
+                } else {
+                    // everything is black and transparent
+                    for (int c = 0; c < nComponents; ++c) {
+                        tmpPix[c] = 0;
+                    }
+                }
+            }
+            if (!bAlone) {
+                mergeRuns( rowB.data() );
+            }
+
+            for (std::size_t i = 1; i < _srcImgAs.size(); ++i) {
+                // process the other connected A inputs
+                const Image* const imgA = _srcImgAs[i];
+                for (std::size_t k = 0; k < n; ++k) {
+                    const int x = procWindow.x1 + static_cast<int>(k);
+                    const PIX *srcPixA = pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(imgA ? imgA->getPixelAddress(x, y) : NULL), _srcNCompsAs[i], bufA );
+
+                    // Since version 3, like the first A input, the other A inputs are
+                    // merged as transparent black outside of their image.
+                    // Before version 3, they were skipped there.
+                    merged[k] = ( srcPixA || (_majorVersion >= 3) );
+                    if (merged[k]) {
+                        float* tmpA = &rowA[k * nComponents];
+                        for (std::size_t c = 0; c < nComponents; ++c) {
+                            // all images are supposed to be black and transparent outside o
+                            tmpA[c] = (aChannel[c] && srcPixA) ? ( (float)srcPixA[c] / maxValue ) : 0.f;
+                        }
+
+                        // work in float: clamping is done when mixing
+                        alphaA[k] = getAlphaA(i, srcPixA, tmpA, x, y);
+
+                        // Update b from the previously computed value.
+                        // see https://github.com/MrKepzie/Natron/issues/1648
+                        const float* tmpPix = &rowDst[k * nComponents];
+                        if (nComponents == 4) {
+                            alphaB[k] = tmpPix[nComponents - 1];
+                        } else if (nComponents == 1) {
+                            alphaB[k] = tmpPix[0];
+                        } else {
+                            alphaB[k] = 1.;
+                        }
+                    }
+                }
+                mergeRuns( rowDst.data() );
+            }
+
+            // denormalize the merged pixels (B alone is not normalized), mask and mix with B, and copy B's unchecked
+            // output channels
+            const float scale = bAlone ? 1.f : (float)maxValue;
+            PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
+            for (std::size_t k = 0; k < n; ++k) {
+                const int x = procWindow.x1 + static_cast<int>(k);
+                float* tmpPix = &rowDst[k * nComponents];
+                for (int c = 0; c < nComponents; ++c) {
+                    tmpPix[c] *= scale;
+                }
+                if (copyMerged) {
+                    // what ofxsMaskMixPix gives without a mask at Mix 1
+                    for (int c = 0; c < nComponents; ++c) {
+                        dstPix[c] = ofxsClampIfInt<PIX, maxValue>(tmpPix[c], 0, maxValue);
+                    }
+                    dstPix += nComponents;
+                    continue;
+                }
+                const PIX *srcPixB = pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(_srcImgB ? _srcImgB->getPixelAddress(x, y) : NULL), _srcNCompsB, bufB );
+                ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPixB, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                for (int c = 0; c < nComponents; ++c) {
+                    if (!_outputChannels[nComponents > 1 ? c : 3]) {
+                        dstPix[c] = srcPixB ? srcPixB[c] : 0;
+                    }
+                }
                 dstPix += nComponents;
             }
         }

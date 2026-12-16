@@ -239,7 +239,8 @@ channel(const T& Ain,
     }
     default: {
         // the other separable operators are those of SupportExt, on one channel, which keep an infinite input
-        // and guard their own NaNs
+        // and guard their own NaNs. An operator given its own case above must also have a formula(): Merge's row
+        // merge takes SupportExt's for those without one (takesSupportExtChannels())
         const float Af = roundFromDouble<float>( mergeLimitValue(A) );
         const float Bf = roundFromDouble<float>( mergeLimitValue(B) );
         float r = 0.f;
@@ -375,6 +376,25 @@ clampAlpha(float a)
     return (a < 0.f) ? 0.f : ( (a > 1.f) ? 1.f : a );
 }
 
+// Whether mergePixel() applies Alpha masking to operator f on nComponents components
+template <MergingFunctionEnum f, int nComponents>
+inline bool
+alphaMasked(bool doAlphaMasking)
+{
+    return (nComponents == 4) && doAlphaMasking && isMaskable(f);
+}
+
+// Whether mergePixel() of operator f is SupportExt's on every channel with the alphas clamped (clampAlpha()) and
+// without Alpha masking: a separable operator that Merge 3 didn't change (no formula(), so channel()'s default
+// case), other than atop and matte, whose output alpha it changed, where Alpha masking doesn't apply.
+template <MergingFunctionEnum f, int nComponents>
+inline bool
+takesSupportExtChannels(bool doAlphaMasking)
+{
+    return isSeparable(f) && (*formula(f) == '\0') && (f != eMergeATop) && (f != eMergeMatte) &&
+           !alphaMasked<f, nComponents>(doAlphaMasking);
+}
+
 // Merge 3's mergePixel(): A and B have nComponents (at most 4) components, a and b are their alphas.
 // - The HSL modes are those of Merge 2 (MergeImages2D::mergePixel()).
 // - In the other (separable) operators, the alphas a and b are clamped to [0, 1] where they weigh the inputs
@@ -406,7 +426,7 @@ mergePixel(bool doAlphaMasking,
     const float bRaw = b;
     a = clampAlpha(aRaw);
     b = clampAlpha(bRaw);
-    const bool masked = (nComponents == 4) && doAlphaMasking && isMaskable(f);
+    const bool masked = alphaMasked<f, nComponents>(doAlphaMasking);
     if ( (nComponents == 4) && ( masked || (f == eMergeMatte) ) ) {
         // the alpha of Alpha masking and of matte ("Aa+B(1-a)"): a+b-ab in [0, 1], else max(a, b), which makes
         // no NaN

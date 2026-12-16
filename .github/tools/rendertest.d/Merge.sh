@@ -75,6 +75,15 @@ tests+=(
     "Merge general RGBA A, unmapped RGB B|net.sf.openfx.MergePlugin|general|*|comps=RGBA+mean=0.55,0.55,0.55,1||--keep-components=inputs -i A=solid:0.4,0.4,0.4,0.5 -i B=solid:0.3,0.3,0.3,0.6#rgb -i Mask=none --frames 0"
     "Merge filter unmapped RGBA A, Alpha Source|net.sf.openfx.MergePlugin|filter|*|comps=Alpha+mean=0.8||--keep-components=inputs -i A=solid:0.4,0.4,0.4,0.5 -i Source=solid:0.3,0.3,0.3,0.6#alpha -i Mask=none --frames 0"
 
+    # Without a mask, the merged pixel is the output only at Mix 1 with every output channel checked: over (A 0.4, a
+    # 0.5; B 0.3, b 0.6) is A + B(1-a) = 0.55, alpha 0.8; at Mix 0.5 with B: 0.425, alpha 0.7; with Output R off,
+    # R is B's, 0.3. plus (A 0.9, a 0.5; B 0.6, b 0.6) at Mix 0.5: 0.5 x 1.5 + 0.5 x 0.6 = 1.05 (byte: clamped to
+    # 1), alpha 0.5 x 1.1 + 0.5 x 0.6 = 0.85
+    "Merge over, no mask, Mix 0.5|net.sf.openfx.MergePlugin|filter|*|mean=0.425,0.425,0.425,0.7||-i A=solid:0.4,0.4,0.4,0.5 -i Source=solid:0.3,0.3,0.3,0.6 -i Mask=none mix=0.5 --frames 0"
+    "Merge over, no mask, Output R off|net.sf.openfx.MergePlugin|filter|*|mean=0.3,0.55,0.55,0.8||-i A=solid:0.4,0.4,0.4,0.5 -i Source=solid:0.3,0.3,0.3,0.6 -i Mask=none OutputChannelsR=0 --frames 0"
+    "Merge plus, no mask, Mix 0.5|net.sf.openfx.MergePlugin|filter|float|mean=1.05,1.05,1.05,0.85||-i A=solid:0.9,0.9,0.9,0.5 -i Source=solid:0.6,0.6,0.6,0.6 -i Mask=none operation=plus mix=0.5 --frames 0"
+    "Merge plus, no mask, Mix 0.5, byte|net.sf.openfx.MergePlugin|filter|byte|mean=1,1,1,0.85||-i A=solid:0.9,0.9,0.9,0.5 -i Source=solid:0.6,0.6,0.6,0.6 -i Mask=none operation=plus mix=0.5 --frames 0"
+
     # A merge beyond the float range is +inf, not FLT_MAX (openfx-supportext#395): Merge Plus (versions 3 and 2),
     # Roto's over, FrameBlend's Sum
     "Merge plus overflow|net.sf.openfx.MergePlugin|filter|float|max=inf,0,0,1||-i A=solid:3e38,0,0,0.5 -i Source=solid:3e38,0,0,0.5 -i Mask=none operation=plus --frames 0 --window 0,0,1,1"
@@ -114,6 +123,31 @@ for _op in $(seq 0 38); do
         tests+=("Merge operator $_op B alone|net.sf.openfx.MergePlugin|filter|$_dv|nonconst||-i A=none -i Source=$_merge_b $_in")
     fi
 done
+# Rows of more than one block of SupportExt's row merge (64 pixels), with huge values (mergewa.pfm, ...; hostDemo
+# takes only finite inputs, but +-3e38 overflows to infinities in sums): A at (16,8) over B, masked at Mix 0.7 (and
+# without a mask, at Mix 1), so that the rows have runs of A and B, of B alone and of neither. These cases are for .github/tools/crc-compare.sh, which compares their outputs between
+# two builds: their check is only the components (the means of results that are infinite, of both signs, or NaN,
+# are NaN), and --allow-unwritten compares a NaN result rather than failing the render. By default: over and plus
+# in Merge 3 and over in Merge 2, float. RENDERTEST_MERGE_ALL=1: every operator, in Merge 3 at all depths (also
+# without a mask) and with Alpha masking, and in Merge 2, float.
+_merge_a=file:mergewa.pfm+mergewa.alpha.pfm@16,8
+_merge_b=file:mergewb.pfm+mergewb.alpha.pfm
+for _op in $(seq 0 38); do
+    _in="-i A=$_merge_a -i Source=$_merge_b -i Mask=file:mergewm.alpha.pfm mix=0.7 operation=$_op --frames 0 --allow-unwritten"
+    _d3= _d2= _dm= _dn=
+    if [ "${RENDERTEST_MERGE_ALL:-0}" = 1 ]; then
+        _d3='*' _d2=float _dm=float _dn='*'
+    else
+        case $_op in
+            28) _d3=float _d2=float _dn=float ;; # over
+            31) _d3=float ;; # plus
+        esac
+    fi
+    [ -z "$_d3" ] || tests+=("Merge operator $_op wide, huge values|net.sf.openfx.MergePlugin|filter|$_d3|comps=RGBA||$_in")
+    [ -z "$_d2" ] || tests+=("Merge 2 operator $_op wide, huge values|net.sf.openfx.MergePlugin|filter|$_d2|comps=RGBA||-m 2 $_in")
+    [ -z "$_dm" ] || tests+=("Merge operator $_op wide, huge values, alpha masking|net.sf.openfx.MergePlugin|filter|$_dm|comps=RGBA||$_in screenAlpha=1")
+    [ -z "$_dn" ] || tests+=("Merge operator $_op wide, huge values, no mask|net.sf.openfx.MergePlugin|filter|$_dn|comps=RGBA||-i A=$_merge_a -i Source=$_merge_b -i Mask=none operation=$_op --frames 0 --allow-unwritten")
+done
 # Merge 1 with A disconnected takes B alone whatever the operator
 tests+=("Merge 1 operator 28 B alone|net.sf.openfx.MergePlugin|filter|float|nonconst||-m 1 -i A=none -i Source=$_merge_b -i Mask=$_merge_m mix=0.7 operation=28 --frames 0 BChannelsG=0")
-unset _merge_a _merge_b _merge_m _op _in _d3 _d2 _dv
+unset _merge_a _merge_b _merge_m _op _in _d3 _d2 _dv _dm _dn
