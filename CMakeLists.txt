@@ -62,7 +62,8 @@
 #      MSVC: the CMake config of an osmesa-install MSVC archive (find_package(OSMesa CONFIG):
 #      in OSMESA_PATH, the archive's osmesa/ directory, or CMAKE_PREFIX_PATH), with
 #      CMAKE_MSVC_RUNTIME_LIBRARY set to its CRT (windows-msvc-mt: MultiThreaded,
-#      windows-msvc-md: MultiThreadedDLL)
+#      windows-msvc-md: MultiThreadedDLL). The CPU Driver menu lists the Gallium drivers that a
+#      link test finds in that OSMesa (softpipe, llvmpipe, swr)
 #   -DOSMESA_PKGCONFIG_STATIC=ON (default OFF; not used by MSVC): with USE_OSMESA and
 #      OSMESA_PATH's osmesa.pc, link the static libMangledOSMesa32.a with all the flags of
 #      "pkg-config --static" (its Libs.private, e.g. -lsynchronization -lws2_32 on Windows), as
@@ -441,6 +442,64 @@ if(BUILD_SHADERTOY)
       add_library(OSMesa::OSMesa INTERFACE IMPORTED)
       set_target_properties(OSMesa::OSMesa PROPERTIES INTERFACE_LINK_LIBRARIES "${_osmesa_libs}")
     endif()
+    # The Gallium drivers of the linked OSMesa, the options of the CPU Driver menu: OSMesa is linked
+    # statically, so the drivers it has now are the ones Shadertoy renders with. Each driver is a
+    # link test (nothing runs: cross-compiling works) of its screen-creation function, which
+    # Gallium's sw_screen_create_named() calls: softpipe_create_screen, llvmpipe_create_screen and
+    # swr_create_screen (OpenSWR, removed in Mesa 22.0, see its docs/relnotes/22.0.0.rst). The tests
+    # run at every configure (a few seconds), so a new OSMesa in the same prefix is seen. If OSMesa
+    # doesn't link in a test program at all (a warning), or has neither softpipe nor llvmpipe (a
+    # shared OSMesa doesn't export them; swr never comes without them), the drivers can't be told:
+    # softpipe and llvmpipe, the drivers of every osmesa-install build since Mesa 22.
+    include(CheckCXXSourceCompiles)
+    set(_saved_vars CMAKE_REQUIRED_LIBRARIES CMAKE_REQUIRED_QUIET CMAKE_TRY_COMPILE_TARGET_TYPE
+        CMAKE_TRY_COMPILE_CONFIGURATION)
+    foreach(_v ${_saved_vars})
+      set(_saved_${_v} "${${_v}}")
+    endforeach()
+    set(CMAKE_REQUIRED_LIBRARIES OSMesa::OSMesa)
+    set(CMAKE_REQUIRED_QUIET ON)
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE) # a link test, even if a toolchain file says STATIC_LIBRARY
+    # a configuration of the imported OSMesa::OSMesa with multi-config generators (Visual Studio)
+    if(CMAKE_BUILD_TYPE)
+      set(CMAKE_TRY_COMPILE_CONFIGURATION "${CMAKE_BUILD_TYPE}")
+    else()
+      set(CMAKE_TRY_COMPILE_CONFIGURATION Release)
+    endif()
+    unset(SHADERTOY_OSMESA_LINKS CACHE)
+    check_cxx_source_compiles("extern \"C\" void* OSMesaCreateContextAttribs(const int*, void*);
+int main() { return OSMesaCreateContextAttribs(0, 0) != 0; }" SHADERTOY_OSMESA_LINKS)
+    set(_osmesa_drivers)
+    if(SHADERTOY_OSMESA_LINKS)
+      foreach(_driver softpipe llvmpipe swr)
+        unset(SHADERTOY_OSMESA_HAS_${_driver} CACHE)
+        check_cxx_source_compiles("extern \"C\" void* ${_driver}_create_screen(void*);
+int main() { return ${_driver}_create_screen(0) != 0; }" SHADERTOY_OSMESA_HAS_${_driver})
+        if(SHADERTOY_OSMESA_HAS_${_driver})
+          list(APPEND _osmesa_drivers ${_driver})
+        endif()
+      endforeach()
+    endif()
+    foreach(_v ${_saved_vars})
+      if("${_saved_${_v}}" STREQUAL "")
+        unset(${_v})
+      else()
+        set(${_v} "${_saved_${_v}}")
+      endif()
+    endforeach()
+    if(NOT SHADERTOY_OSMESA_LINKS)
+      message(WARNING "Shadertoy: OSMesa doesn't link in a test program (see the configure log), so its Gallium drivers can't be told: the CPU Driver menu has softpipe and llvmpipe")
+      set(_osmesa_drivers softpipe llvmpipe)
+    elseif(NOT _osmesa_drivers MATCHES "softpipe|llvmpipe")
+      message(STATUS "Shadertoy: OSMesa has no softpipe or llvmpipe symbol (a shared OSMesa?): assuming softpipe and llvmpipe")
+      set(_osmesa_drivers softpipe llvmpipe)
+    else()
+      message(STATUS "Shadertoy: OSMesa's Gallium drivers: ${_osmesa_drivers}")
+    endif()
+    foreach(_driver ${_osmesa_drivers})
+      string(TOUPPER "${_driver}" _driver)
+      target_compile_definitions(Shadertoy PRIVATE OFX_OSMESA_HAS_${_driver})
+    endforeach()
     set_property(SOURCE Shadertoy/ShadertoyRenderMesa.cpp APPEND PROPERTY INCLUDE_DIRECTORIES ${_osmesa_includes})
     # Shadertoy links OSMesa::OSMesa without its usage requirements (LINK_ONLY): the include
     # directories of the MSVC config's (Mesa's GL/gl.h) and its USE_MGL_NAMESPACE are only for

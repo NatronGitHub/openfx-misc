@@ -25,6 +25,7 @@
 #define Misc_Shadertoy_h
 
 #include <memory>
+#include <vector>
 #include <climits>
 #include <cfloat> // DBL_MAX
 
@@ -346,6 +347,14 @@ public:
 
 #ifdef HAVE_OSMESA
     static bool OSMesaDriverSelectable();
+    // the drivers of the CPU Driver menu, in its order: those that the linked OSMesa has
+    static const std::vector<CPUDriverEnum>& cpuDriverOptions();
+    // the driver of a CPU Driver menu index, a position in cpuDriverOptions(); an index past the
+    // options (e.g. a saved swr, the last option of older builds) gives the default driver, llvmpipe
+    // if it is an option, else the first option
+    static CPUDriverEnum cpuDriverOfOption(int index);
+    // the menu index of the default driver
+    static int cpuDriverDefaultOption();
 #endif
 
 public:

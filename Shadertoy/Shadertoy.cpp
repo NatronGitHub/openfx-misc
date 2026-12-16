@@ -890,11 +890,14 @@ namespace Shadertoy {
 #ifdef HAVE_OSMESA
 #define kParamCPUDriver "cpuDriver"
 #define kParamCPUDriverLabel "CPU Driver"
-#define kParamCPUDriverHint "Driver for CPU rendering. May be \"softpipe\" , \"llvmpipe\"  or \"swr\" (OpenSWR, not always available)."
-#define kParamCPUDriverOptionSoftPipe "softpipe", "Gallium softpipe driver from Mesa. A reference signle-threaded driver (slower, has GL_EXT_texture_filter_anisotropic GL_ARB_texture_query_lod GL_ARB_pipeline_statistics_query).", "softpipe"
-#define kParamCPUDriverOptionLLVMPipe "llvmpipe", "Gallium llvmpipe driver from Mesa, if available. Uses LLVM for x86 JIT code generation and is multi-threaded (faster, has GL_ARB_buffer_storage GL_EXT_polygon_offset_clamp).", "llvmpipe"
-#define kParamCPUDriverOptionSWR "swr", "OpenSWR driver from Mesa, if available. Fully utilizes modern instruction sets like AVX and AVX2 to achieve high rendering performance.", "swr"
-#define kParamCPUDriverDefault ShadertoyPlugin::eCPUDriverLLVMPipe
+#define kParamCPUDriverHint "Driver for CPU rendering, among the Mesa drivers that this build of the plug-in includes."
+#define kParamCPUDriverOptionSoftPipe "softpipe", "Gallium softpipe driver from Mesa. A single-threaded reference driver (slower, has GL_EXT_texture_filter_anisotropic GL_ARB_texture_query_lod GL_ARB_pipeline_statistics_query).", "softpipe"
+#define kParamCPUDriverOptionLLVMPipe "llvmpipe", "Gallium llvmpipe driver from Mesa. Uses LLVM for JIT code generation and is multi-threaded (faster, has GL_ARB_buffer_storage GL_EXT_polygon_offset_clamp).", "llvmpipe"
+#define kParamCPUDriverOptionSWR "swr", "OpenSWR driver from Mesa. Fully utilizes modern instruction sets like AVX and AVX2 to achieve high rendering performance.", "swr"
+#define kParamCPUDriverDefault ShadertoyPlugin::eCPUDriverLLVMPipe // if available, else the first option
+#if !defined(OFX_OSMESA_HAS_SOFTPIPE) && !defined(OFX_OSMESA_HAS_LLVMPIPE) && !defined(OFX_OSMESA_HAS_SWR)
+#error "HAVE_OSMESA: define OFX_OSMESA_HAS_SOFTPIPE, OFX_OSMESA_HAS_LLVMPIPE or OFX_OSMESA_HAS_SWR (the Gallium drivers of OSMesa, which CMakeLists.txt finds)"
+#endif
 #endif
 
 #define kParamRendererInfo "rendererInfo"
@@ -2305,6 +2308,51 @@ ShadertoyPlugin::changedParam(const InstanceChangedArgs &args,
     }
 } // ShadertoyPlugin::changedParam
 
+#if defined(HAVE_OSMESA)
+const std::vector<ShadertoyPlugin::CPUDriverEnum>&
+ShadertoyPlugin::cpuDriverOptions()
+{
+    static const std::vector<CPUDriverEnum> drivers = {
+#ifdef OFX_OSMESA_HAS_SOFTPIPE
+        eCPUDriverSoftPipe,
+#endif
+#ifdef OFX_OSMESA_HAS_LLVMPIPE
+        eCPUDriverLLVMPipe,
+#endif
+#ifdef OFX_OSMESA_HAS_SWR
+        eCPUDriverSWR,
+#endif
+    };
+
+    return drivers;
+}
+
+int
+ShadertoyPlugin::cpuDriverDefaultOption()
+{
+    const std::vector<CPUDriverEnum>& drivers = cpuDriverOptions();
+    for (std::size_t i = 0; i < drivers.size(); ++i) {
+        if (drivers[i] == kParamCPUDriverDefault) {
+            return static_cast<int>(i);
+        }
+    }
+
+    return 0;
+}
+
+ShadertoyPlugin::CPUDriverEnum
+ShadertoyPlugin::cpuDriverOfOption(int index)
+{
+    const std::vector<CPUDriverEnum>& drivers = cpuDriverOptions();
+    if ( (index < 0) || ( index >= static_cast<int>( drivers.size() ) ) ) {
+        index = cpuDriverDefaultOption();
+    }
+
+    return drivers[index];
+}
+
+#endif // HAVE_OSMESA
+
 mDeclarePluginFactory(ShadertoyPluginFactory, {ofxsThreadSuiteCheck();}, {});
 #if 0
 void
@@ -3285,13 +3333,22 @@ ShadertoyPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         ChoiceParamDescriptor* param = desc.defineChoiceParam(kParamCPUDriver);
         param->setLabel(kParamCPUDriverLabel);
         param->setHint(kParamCPUDriverHint);
-        assert(param->getNOptions() == ShadertoyPlugin::eCPUDriverSoftPipe);
-        param->appendOption(kParamCPUDriverOptionSoftPipe);
-        assert(param->getNOptions() == ShadertoyPlugin::eCPUDriverLLVMPipe);
-        param->appendOption(kParamCPUDriverOptionLLVMPipe);
-        assert(param->getNOptions() == ShadertoyPlugin::eCPUDriverSWR);
-        param->appendOption(kParamCPUDriverOptionSWR);
-        param->setDefault(kParamCPUDriverDefault);
+        // only the drivers of this OSMesa, in the order of the enum (each keeps its option ID): a saved
+        // driver that it doesn't have renders with the default (cpuDriverOfOption())
+        for (ShadertoyPlugin::CPUDriverEnum driver : ShadertoyPlugin::cpuDriverOptions()) {
+            switch (driver) {
+            case ShadertoyPlugin::eCPUDriverSoftPipe:
+                param->appendOption(kParamCPUDriverOptionSoftPipe);
+                break;
+            case ShadertoyPlugin::eCPUDriverLLVMPipe:
+                param->appendOption(kParamCPUDriverOptionLLVMPipe);
+                break;
+            case ShadertoyPlugin::eCPUDriverSWR:
+                param->appendOption(kParamCPUDriverOptionSWR);
+                break;
+            }
+        }
+        param->setDefault( ShadertoyPlugin::cpuDriverDefaultOption() );
         param->setAnimates(false);
         if (page) {
             page->addChild(*param);
