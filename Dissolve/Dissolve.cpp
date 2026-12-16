@@ -36,6 +36,7 @@
 #include "ofxsCopier.h"
 #include "ofxsMacros.h"
 #include "ofxsCoords.h"
+#include "ofxsTime.h"
 #ifdef OFX_EXTENSIONS_NATRON
 #include "ofxNatron.h"
 #endif
@@ -63,6 +64,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      effect only at the edge of the mask
 // #271, in the current minor versions: R, G, B and A checkboxes (all checked by default) choose
 //      the channels to dissolve; the others are input 0's
+// version 1.1 and 2.0: in the general context, the time domain is the union of the frame ranges of the connected
+//              inputs (the spec's rule applied to the connected non-mask inputs); a host that follows the OFX spec
+//              made it infinite (every input is optional there); with no input connected, the host decides
+//              (Natron#3010)
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
@@ -156,6 +161,9 @@ public:
     // override the roi call
     virtual void getRegionsOfInterest(const RegionsOfInterestArguments &args, RegionOfInterestSetter &rois) OVERRIDE FINAL;
     virtual bool getRegionOfDefinition(const RegionOfDefinitionArguments &args, OfxRectD &rod) OVERRIDE FINAL;
+
+    /* the union of the connected inputs' frame ranges, in the general context */
+    virtual bool getTimeDomain(OfxRangeD &range) OVERRIDE FINAL;
 
     /** @brief get the clip preferences */
     virtual void getClipPreferences(ClipPreferencesSetter &clipPreferences) OVERRIDE FINAL;
@@ -493,6 +501,18 @@ DissolvePlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
             rois.setRegionOfInterest(*_srcClip[i], emptyRoI);
         }
     }
+}
+
+// The OFX spec only calls kOfxImageEffectActionGetTimeDomain in the general context, where every input is optional (its
+// default would be infinite): the spec's rule applied to the connected non-mask inputs, their union
+bool
+DissolvePlugin::getTimeDomain(OfxRangeD &range)
+{
+    if (getContext() != eContextGeneral) {
+        return false;
+    }
+
+    return ofxsTimeDomainUnionOfConnectedClips(_srcClip.begin(), _srcClip.end(), range);
 }
 
 bool
