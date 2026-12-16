@@ -63,6 +63,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      (off by default), divides and re-multiplies by 1 - alpha
 // in the current minor versions: the host may not render parts of a frame in parallel (the result depends
 //      on the whole image)
+// in the current minor versions: in the general context, the time domain is the frame range of the connected Source
+//      (optional; the Mask never counts), the spec's rule applied to the connected non-mask inputs; a host that
+//      follows the OFX spec made it infinite; with no Source connected, the host decides (Natron#3010)
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 

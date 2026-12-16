@@ -29,6 +29,11 @@ tests+=(
     "CImgExpression equalize() NaN|net.sf.cimg.CImgExpression|filter|float|mean=1,1,1,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=E=equalize([0/0,0.6],2,0,1);isnan(E[0])"
     "CImgExpression equalize() level|net.sf.cimg.CImgExpression|filter|float|mean=1,1,1,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=E=equalize([0.6,0.6],2,0,1);E[0]"
 
+    # The time domain in the general context, where Source is optional (Natron#3010): the connected Source's frame
+    # range (hostDemo gives every connected input the frames 0-25), else the host's default; the Mask never counts
+    "ExpressionCImg range, Source|net.sf.cimg.CImgExpression|general|float|timedomain=0,25||-i Source=ramp -i Mask=none --frames 0"
+    "ExpressionCImg range, Mask only|net.sf.cimg.CImgExpression|general|float|timedomain=default||-i Source=none -i Mask=ramp --frames 0"
+    "ExpressionCImg range, no input|net.sf.cimg.CImgExpression|general|float|timedomain=default||-i Source=none -i Mask=none --frames 0"
 )
 
 # merge() in a parallel evaluation ('*' prefix), with a start value of 1 for S, written into pixel
