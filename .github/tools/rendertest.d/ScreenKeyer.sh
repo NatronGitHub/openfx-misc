@@ -28,6 +28,11 @@ tests+=(
     # neighbour, along x and along y (0.434 if the size were multiplied by the aspect).
     "ScreenKeyer dilate along x at PAR 16/15|net.sf.openfx.ScreenKeyer|filter|float|mean=0.4,0.4,0.4,1+tol=1e-6||-i Source=file:skhstep.pfm balanceSet=1 screenColor=0.2,0.3,0.9 screenDilate=0.4 screenReplace=0 show=2 --frames 0 --window 32,24,33,25"
     "ScreenKeyer dilate along y at PAR 16/15|net.sf.openfx.ScreenKeyer|filter|float|mean=0.4,0.4,0.4,1+tol=1e-6||-i Source=file:skvstep.pfm balanceSet=1 screenColor=0.2,0.3,0.9 screenDilate=0.4 screenReplace=0 show=2 --frames 0 --window 32,24,33,25"
+    # The grow skips an offset whose heavier left or lower kernel neighbour is at least as large:
+    # just past a straight edge, a Screen Dilate of 0.75 visits (-1,-1) (weight 0.33579), then
+    # (-1,0) (weight 0.75): 0.33579 + 0.75 * 0.66421 = 0.83395, and skips (-1,1) (0.88971 without
+    # the skip; the sub-pixel coverage is 0.75).
+    "ScreenKeyer grow skip|net.sf.openfx.ScreenKeyer|filter|float|mean=0.83395,0.83395,0.83395,1+tol=2e-5||-i Source=file:skhstep.pfm balanceSet=1 screenColor=0.2,0.3,0.9 screenDilate=0.75 screenReplace=0 show=2 --frames 0 --window 32,24,33,25"
     # The pixels that a Colour crop fills keep the Edge Colour's own key, clipped, whatever the
     # spatial sizes: with Left 0.5 and a Screen Softness of 2, the filled pixel x = 2 has the screen
     # matte of the Edge Colour, 0 for the Screen Colour itself, 1 for a green or a black one, as with

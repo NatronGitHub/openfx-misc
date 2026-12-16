@@ -998,10 +998,16 @@ windowMinMax(const Buffer& a,
 // The offsets come in raster order (dy, then dx, ascending), except that from |r| = 1.5 up the
 // offsets of weight 1 with max(|dx|, |dy|) <= floor(|r| + 0.5) - 1 come first. Neighbours outside
 // the image are skipped, and so is an offset whose left (dx - 1) or lower (dy - 1) kernel neighbour
-// has a larger weight and a value at least a_j. An erosion is 1 - grow(1 - a).
-// This follows the reference's renders (ScreenKeyer.md, section 10, for the sizes that differ). The skip is a
-// shortcut that is exact for a maximum of weighted values but not for a chain of lerps: it may be a
-// reference implementation bug; it is followed for compatibility.
+// has a larger weight and a value at least a_j: that neighbour already counted the same edge. An
+// erosion is 1 - grow(1 - a). This follows the reference implementation's renders (ScreenKeyer.md,
+// section 10, for the sizes that differ).
+// Doubted: the skip makes the operator non-monotone on grey mattes: with a Screen Dilate of 1.7, a
+// pixel whose neighbours at (2, 0) and (2, 1) are 0.99 and 1 gets 0.835, and raising the first to
+// 1 lowers it to 0.700.
+// Kept: the chain alone counts a straight edge several times, through the neighbours (-1, -1),
+// (-1, 0) and (-1, 1), and overshoots the sub-pixel coverage; the skip removes part of that. Just
+// past a straight edge, a size of 0.75 gives 0.834 against the ideal 0.75, where the full chain
+// gives 0.890.
 //
 // Shortcuts give the chain's value up to the rounding of its last lerp: where the matte is uniform
 // over the kernel's square, the centre (weight 1, never skipped) sets v to that value and no later
@@ -1254,8 +1260,11 @@ boxPass(const std::vector<float>& s,
 //   at most the image size less one along that axis; past it, rho is that size less one and each
 //   pass repeats the edge pixels of its own input (measured on square images: up to rho = 19.4 and
 //   at rho = 210 with a size of 32; where the rule switches between them is not measured).
-//   A blur that stops growing at the image size may be a reference implementation bug; it is
-//   followed for compatibility.
+//   Doubted: a blur that stops growing at a size looks like a limit rather than a design.
+//   Kept: past the image size, a box with repeated edges only adds weight to the edge pixels, and
+//   its limit would be the mean of the two edges rather than of the image; the bound keeps the
+//   widest useful blur, and real settings never reach it (above a softness of 5757 on a
+//   1920-pixel axis, 93 on a 32-pixel one; proxies scale the size and the image together).
 // The passes along y run first, then those along x (the box passes along the two axes commute).
 // A blur that would need a margin of more than kMaxBlurMargin pixels fails with a message.
 void
@@ -2049,7 +2058,7 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                 // Colour's alpha where a Colour crop fills it). The two differ in clamping: the raw
                 // mask is shown as the input gives it (a value above 1 stays above 1, as without
                 // Add To Inside Mask in the reference implementation), while the union is the
-                // value that the matte uses, of the mask clamped to [0, 1]; #729 fixed both rules.
+                // value that the matte uses, of the mask clamped to [0, 1]; both are intended (#729).
                 o[0] = o[1] = o[2] = (float)( (sourceAlpha == eSourceAlphaAddToInsideMask) ? mi : rawIn );
                 o[3] = 1.f;
 #endif
@@ -2252,9 +2261,13 @@ ScreenKeyerPlugin::changedParam(const InstanceChangedArgs &args,
     if ( (paramName == kParamScreenColor) && (args.reason == eChangeUserEdit) ) {
         // Each user edit of the Screen Colour sets the Screen Balance, unless it was set by hand: 0.95
         // when the blue channel is larger than both red and green (in float, as entered: not the
-        // biased colour that the key uses), 0.5 otherwise. This follows the reference
-        // implementation's interface; comparing the unbiased colour may be a reference
-        // implementation bug.
+        // biased colour that the key uses), 0.5 otherwise, as the reference implementation does.
+        // Doubted: the key compares biased colours, so a rule on the unbiased colour could pick the
+        // other default when a strongly non-grey bias flips the primary.
+        // Kept: this is the documented default for the kind of screen that was shot (about 0.95 for
+        // blue screens, 0.5 for green ones, set when the screen colour is picked, until the balance
+        // is set by hand), which the colour as picked tells; the bias corrects a cast for the key,
+        // not the kind of screen, and is normally set after the screen colour.
         if ( _balanceSet->getValue() ) {
             return;
         }

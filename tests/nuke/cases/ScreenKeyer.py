@@ -443,6 +443,13 @@ CASES += [
 for _size in (1., 2., 3., -1., -2.):
     CASES.append(sk("ScreenKeyer dilate %g, step" % _size,
                     dict(BLUE, screenGrowShrink=_size), source="sk_step"))
+# Fractional sizes where two neighbouring offsets both have fractional
+# weights (about 0.414 to 1, and 1.236 to 1.5): the grow skips an offset
+# whose heavier left or lower neighbour is at least as large, so the pixel
+# just past the edge is 0.83395 at 0.75 (0.88971 with the whole chain).
+for _size in (.6, .75, 1.3):
+    CASES.append(sk("ScreenKeyer dilate %g, step" % _size,
+                    dict(BLUE, screenGrowShrink=_size), source="sk_step"))
 for _size in (1., 3.):
     CASES.append(sk("ScreenKeyer despot black %g, spots" % _size,
                     dict(BLUE, screenDespotBlack=_size), source="sk_spots"))
@@ -493,8 +500,8 @@ CASES += [
 # Non-square pixels: the reference multiplies each size by its source's
 # pixel aspect ratio, on both axes (a dilate of 1 at aspect 2 acts as 2
 # pixels along x and y), where ScreenKeyer's sizes stay pixels (behaviour 6
-# of #729). On hostDemo's PAR, sizes that the reference turns into a whole
-# number of pixels.
+# of #729). On hostDemo's PAR, the cases use sizes that the reference turns
+# into a whole number of pixels.
 for _par, _label, _sizes in ((2., "2", (1., 1.5)), (PAR, "of the project",
                                                      (1.875, 2.8125))):
     for _size in _sizes:

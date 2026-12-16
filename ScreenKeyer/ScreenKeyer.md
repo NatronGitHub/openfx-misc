@@ -93,9 +93,10 @@ Each user edit of the Screen Colour sets the Screen Balance $b$ to 0.95 when the
 is larger than both its red and its green (compared in single precision, as entered), and to 0.5
 otherwise, ties included. A change of the balance that this rule did not make turns on the hidden
 boolean `balanceSet`, saved with the project, and while it is on the Screen Colour leaves the
-balance alone (function `changedParam`). The rule compares the colour as entered, not the biased
-colour that the key uses; this follows the reference implementation and may be a reference
-implementation bug (section 10).
+balance alone (function `changedParam`). The rule picks the default from the kind of screen that
+was shot, blue or another colour, which the colour as entered tells; it does not look at the
+biased colour that the key uses, since a bias corrects a colour cast for the key rather than
+changing the kind of screen, and it is normally set after the screen colour.
 
 No parameter enables, disables or hides another: the Despill Bias, for example, stays editable
 while it is ganged with the Alpha Bias, and then has no effect.
@@ -198,10 +199,18 @@ The offsets come in raster order, $\Delta y$ then $\Delta x$ ascending (row 0 at
 that from $|r| = 1.5$ up the offsets of weight 1 with
 $\max(|\Delta x|, |\Delta y|) \le \lfloor |r| + 0.5 \rfloor - 1$ come first. Neighbours outside the
 image are skipped, and so is an offset whose left ($\Delta x - 1$) or lower ($\Delta y - 1$)
-kernel neighbour has a larger weight and a matte value at least $\alpha_j$. A negative $r$ is the
-same operator on $1 - \alpha$. This matches the reference implementation's single-threaded
-renders; the skip is exact for a maximum of weighted values but not for a chain of
-lerps, and may be a reference implementation bug (section 10). The value of each pixel depends only
+kernel neighbour has a larger weight and a matte value at least $\alpha_j$: that neighbour already
+counted the same edge. A negative $r$ is the same operator on $1 - \alpha$. This matches the
+reference implementation's single-threaded renders (see section 10 for the sizes that differ).
+
+The skip is part of the operator's sub-pixel design. The chain alone is a union of the neighbours'
+weights: on a straight binary edge, the three neighbours $(-1, -1)$, $(-1, 0)$ and $(-1, 1)$ all see
+the edge, and the pixel just past it overshoots its sub-pixel coverage. At $r = 0.75$, that pixel
+is 0.834 with the skip and 0.890 without it, where the coverage is 0.75. The price is that the
+operator is not strictly monotone on grey mattes: with $r = 1.7$, a pixel whose neighbours at
+$(2, 0)$ and $(2, 1)$ are 0.99 and 1 is 0.835, and raising the first one to 1 lowers it to 0.700.
+
+The value of each pixel depends only
 on its neighbourhood, so the result does not depend on how the image is split between tiles or
 threads. Shortcuts give the same values up to the rounding of the last lerp: where the matte is
 uniform over the kernel's square, the result is that value (the centre, of weight 1, sets it and
@@ -235,9 +244,10 @@ the next pixel, normalised to a sum of 1; outside the image, the matte repeats i
 the reference implementation's renders act as if $\rho$ were that size less one, with each pass
 repeating the edge of its own input, and ScreenKeyer does the same. This was measured on square
 images, up to $\rho = 19.4$ and at $\rho = 210$ on a 32-pixel image; where the rule switches
-between these two radii is not measured. A blur that stops growing at the image size may be a
-reference implementation bug; it is followed for compatibility (section 10). The passes along $y$
-run first, then those along $x$, each with a running sum: the box passes along the two axes
+between these two radii is not measured. This is a bound: past the image size, a box with
+repeated edges only adds weight to the edge pixels, and its limit would be the mean of the two
+edges rather than of the image, so the bound keeps the widest useful blur. Real settings never
+reach it (it starts above a softness of 5757 on a 1920-pixel axis). The passes along $y$ run first, then those along $x$, each with a running sum: the box passes along the two axes
 commute, so this is the same blur up to rounding. A blur that would need a margin of more than
 about four million pixels along an axis is refused with an error message instead of a render.
 
@@ -363,7 +373,8 @@ pixel to transparent black; an infinite other channel gives a key of 0. NaN in a
 ## 10. Known limitations
 
 The grow operator of section 3.1 follows the reference's renders on binary and grey mattes at the
-sizes tested (up to 1.5, 2 on binary mattes, and 3 and -3), and the despots inherit it. On a grey
+sizes tested (up to 1.5, among them 0.6, 0.75 and 1.3 on a straight edge; 2 on binary mattes; and
+3 and -3), and the despots inherit it. On a grey
 matte, a few pixels differ at 2.5 (by up to 0.023) and at 2 (by 1.6e-4): the order in which the
 reference visits the offsets of those sizes is not fully known. The rollback with both clip levels
 on a ramp also differs, on one column (by 0.004). The matte processing is not reversible: a despot of the
@@ -401,17 +412,8 @@ which it treats as defects:
 A build with the preprocessor macro `SCREENKEYER_KL_COMPAT` defined (it is not by default, and no
 build option or parameter sets it) restores the reference implementation's behaviour for these
 items: the Colour crop's fill under spatial processing, the Inside Mask view with Add To Inside
-Mask, the screen colours without saturation, and the
-sizes on non-square pixels.
-
-These behaviours follow the reference implementation's renders and may be a reference
-implementation bug; they are kept for compatibility:
-
-- the skip in the grow operator (section 3.1);
-- the automatic Screen Balance, which compares the Screen Colour as entered rather than the biased
-  colour of the key (section 1.1).
-- the Screen Softness past the image size, whose box radius stops at the image size less one,
-  each pass repeating its own edges (section 3.3).
+Mask, the screen colours without saturation, and the sizes on non-square pixels. The labels and
+hints describe the default build in both.
 
 The reference floors the outside mask to a multiple of $2^{-16}$ before using it; ScreenKeyer
 uses the mask as it is, a difference below the tests' tolerance that no test covers.
