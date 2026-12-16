@@ -52,7 +52,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // Note: this plugin was initially named NoiseOFX, but was renamed to Rand (like the Shake node)
 #define kPluginName "Rand"
 #define kPluginGrouping "Draw"
-#define kPluginDescription "Generate a random field of noise. The field does not resample if you change the resolution or density (you can animate the density without pixels randomly changing)."
+#define kPluginDescription "Generate a random field of noise. The field does not resample if you change the resolution or density (you can animate the density without pixels randomly changing).\n" \
+    "In the general context, when From Source is checked (it is unchecked by default), Frame Range takes the frame range of Source, or 1-1 without a connected Source; when it is unchecked, Frame Range sets the frame range."
 #define kPluginIdentifier "net.sf.openfx.Noise" // don't ever change the plugin ID
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
