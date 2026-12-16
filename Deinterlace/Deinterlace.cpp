@@ -30,6 +30,7 @@
 #include "ofxsMultiThread.h"
 #include "ofxsProcessing.H"
 #include "ofxsMacros.h"
+#include "ofxsTime.h"
 
 using namespace OFX;
 
@@ -53,7 +54,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 1.0: initial version
 // version 1.1: images of less than 3 columns or rows whose bounds don't start at x = 0 are copied
 //              instead of dereferencing a NULL pixel address; an unsupported bit depth fails the
-//              render instead of leaving the output unwritten (#254)
+//              render instead of leaving the output unwritten (#254); with Double frame rate, an input frame
+//              range with an infinite end (a generator's) keeps the input time domain, instead of a doubled
+//              range with a meaningless end (Natron#3010)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -708,7 +711,11 @@ DeinterlacePlugin::getTimeDomain(OfxRangeD &range)
 {
     // this should only be called in the general context, ever!
     if ( isDoubleFramerate() && _srcClip && _srcClip->isConnected() ) {
-        OfxRangeD srcRange = _srcClip->getFrameRange();
+        const OfxRangeD srcRange = _srcClip->getFrameRange();
+        // an infinite end (a generator's) can't be doubled: keep the input time domain
+        if ( ofxsFrameIsInfiniteMin(srcRange.min) || ofxsFrameIsInfiniteMax(srcRange.max) ) {
+            return false;
+        }
         const double first = std::floor(srcRange.min);
         range.min = srcRange.min;
         range.max = first + 2. * (srcRange.max - first) + 1.;
