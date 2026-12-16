@@ -39,11 +39,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "ConstantOFX"
 #define kPluginGrouping "Image"
 #define kPluginDescription "Generate an image with a constant color.\n" \
-    "Unless Infinite is checked, the image covers only the Extent (the project format by default, or the Source extent if Source is connected): it is black and transparent outside, e.g. after a Transform or in a Merge with a larger input."
+    "Unless Infinite is checked, the image covers only the Extent (the project format by default, or the Source extent if Source is connected): it is black and transparent outside, e.g. after a Transform or in a Merge with a larger input.\n" \
+    "In the general context, when From Source is checked (it is unchecked by default), Frame Range takes the frame range of Source, or 1-1 without a connected Source; when it is unchecked, Frame Range sets the frame range."
 #define kPluginIdentifier "net.sf.openfx.ConstantPlugin"
 #define kPluginSolidName "SolidOFX"
 #define kPluginSolidDescription "Generate an image with a constant opaque color.\n" \
-    "Unless Infinite is checked, the image covers only the Extent (the project format by default, or the Source extent if Source is connected): it is black and transparent outside."
+    "Unless Infinite is checked, the image covers only the Extent (the project format by default, or the Source extent if Source is connected): it is black and transparent outside.\n" \
+    "In the general context, when From Source is checked (it is unchecked by default), Frame Range takes the frame range of Source, or 1-1 without a connected Source; when it is unchecked, Frame Range sets the frame range."
 #define kPluginSolidIdentifier "net.sf.openfx.Solid"
 // history:
 // 1.0 initial version

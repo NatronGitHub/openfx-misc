@@ -19,4 +19,11 @@ tests+=(
     # the generator context (hostDemo -c generator): the optional Source is disconnected, and the
     # RoD is the project extent (720x576 pixels), as in the general context without Source
     "Constant generator|net.sf.openfx.ConstantPlugin|generator|*|mean=1,0,1,0.5+bounds=0,0,720,576||-i Source=none color=1,0,1,0.5"
+
+    # the time domain (openfx-supportext#425): version 1 is in Natron 2.5.0, so From Source is unchecked by default
+    # and Frame Range (1-1 by default) sets it, Source connected or not; checked, a connected Source's frame range
+    # (hostDemo's inputs have frames 0 to 25), which Frame Range shows
+    "Constant time domain, Source|net.sf.openfx.ConstantPlugin|general|float|timedomain=1,1||--frames 1"
+    "Constant time domain, no Source|net.sf.openfx.ConstantPlugin|general|float|timedomain=1,1||-i Source=none --frames 1"
+    "Constant time domain, Source, From Source on|net.sf.openfx.ConstantPlugin|general|float|timedomain=0,25+value:frameRange=0,25||frameRangeFromSource=1 --frames 0"
 )

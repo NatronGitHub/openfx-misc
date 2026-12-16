@@ -121,7 +121,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamMaskChannelInput "maskChannelInput"
 #define kParamMaskChannelInputLabel "Mask From Input"
 #define kParamMaskChannelInputHint "When not None, this channel of the input (clamped to [0, 1]) is the mask, " \
-    "instead of the Mask input: any layer of the input on hosts with multiple layers, else the color layer."
+    "instead of the Mask input: any layer of the input on hosts with multiple layers, else the color layer. The render fails if the input lacks that channel (A of an RGB image, B and A of an XY image, whose R and G are X and Y)."
 #ifdef OFX_EXTENSIONS_NUKE
 // The host has the multiplane suite V2: custom layers (Inject) and the layers of the input in Mask From Input. Unlike
 // Copy, this does not need dynamic choices (HueShift has no other layer menu).

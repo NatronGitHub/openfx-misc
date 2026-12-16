@@ -248,18 +248,7 @@ REFERENCE_SIDES = {
 # so the hard range is unbounded there. param -> (side, the reason), side
 # "low", "high" or "both"; in every plug-in that has the param, and by
 # plug-in.
-COMMON_USED_ELSEWHERE = {
-    "mix": ("both", "openfx-supportext's ofxsMixDescribeParams gives every "
-                    "plug-in the same Mix, unbounded; the reference uses a "
-                    "Mix outside [0, 1] in some nodes: with a mask, its "
-                    "masked Transform multiplies the mask by Mix before it "
-                    "clamps the weight to [0, 1] (a mask of 0.25 and a Mix "
-                    "of 2 give 0.5, ofxsMaskMix.h's eMixClampWeight), and "
-                    "its CopyRectangle and AddMix extrapolate; the probe "
-                    "cases have no mask, and the other nodes clamp Mix to "
-                    "[0, 1] (ofxsMaskMix.h's eMixClamp): a Mix range per "
-                    "plug-in is pending the maintainer's decision"),
-}
+COMMON_USED_ELSEWHERE = {}
 # Why a colour param's probes cannot tell its use.
 _FIXED_PROBES = "the probes set every channel to the same value, a grey"
 # The issue that lists the sides that a probe case could not tell, and the
@@ -450,14 +439,25 @@ _CONTACT_SHEET = {
     "gap": "a negative gap would overlap the cells, which the layout does "
            "not draw",
 }
+# A Mix that the render clamps to [0, 1] (openfx-supportext's eMixClamp, which
+# gives it that hard range), where no probe case tells the reference's
+# sides: nothing is computed beyond the bounds
+_MIX_CLAMPED = ("the render clamps Mix to [0, 1] (openfx-supportext's "
+                "ofxsMaskMix.h eMixClamp, whose hard range is 0..1): a Mix "
+                "outside it computes nothing more, and no probe case tells "
+                "the reference's sides")
 HARD_RANGE_EXCEPTIONS = {
+    "net.sf.openfx.ExposurePlugin": {"mix": _MIX_CLAMPED},
+    "net.sf.openfx.HueShift": {"mix": _MIX_CLAMPED},
+    "net.sf.openfx.VectorBlur": {"mix": _MIX_CLAMPED},
     "net.sf.openfx.Reformat": {
         "boxPar": "a pixel aspect ratio <= 0 has no meaning"},
     "net.sf.cimg.CImgDilate": {"size": _PIXELS},
     "net.sf.cimg.CImgErode": {"size": _PIXELS},
     "net.sf.cimg.CImgFilterErode": {"size": _PIXELS},
     "net.sf.cimg.CImgMedian": {"size": _PIXELS},
-    "net.sf.cimg.CImgZDefocus": {"maxSize": _PIXELS},
+    # no probe case (NO_PROBE_CASE)
+    "net.sf.cimg.CImgZDefocus": {"maxSize": _PIXELS, "mix": _MIX_CLAMPED},
     # -1000..1000: a negative size is its magnitude, as in the reference
     "net.sf.cimg.CImgBlur": {"size": _PIXELS},
     "net.sf.cimg.CImgLaplacian": {"size": _PIXELS},
@@ -956,15 +956,15 @@ def _probe_tolerance_case(plugin, case, params, name, value):
 def _probe_cases():
     """The probe case of each compared plug-in: PROBE_CASE_NAMES, else its
     first case that compares pixels (not its region of definition, nor the
-    statistics of a noise) and has no known difference (a plug-in whose
-    cases all have one has none)."""
+    statistics or the slide of a noise) and has no known difference (a
+    plug-in whose cases all have one has none)."""
     by_name = {case["name"]: case for case in cases.CASES}
     result = {plugin: by_name[name]
               for plugin, name in PROBE_CASE_NAMES.items()}
     for case in cases.CASES:
         plugin = case["ofx"][0]
         if (plugin in order.COMPARED and plugin not in result
-                and case.get("compare") not in ("rod", "stats")
+                and case.get("compare") not in ("rod", "stats", "slide")
                 and not case.get("known")):
             result[plugin] = case
     for plugin, (tolerance, _) in PROBE_TOLERANCES.items():

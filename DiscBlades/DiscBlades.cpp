@@ -47,7 +47,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "with optionally curved blades and soft edges.\n" \
     "The shape is white, with an antialiased edge, and the output is premultiplied (alpha is the shape coverage).\n" \
     "The shape is centered on the center of the output extent (plus the given offset), " \
-    "so that it can be used directly as the Filter input of the ConvolveCImg node to simulate lens defocus (bokeh)."
+    "so that it can be used directly as the Filter input of the ConvolveCImg node to simulate lens defocus (bokeh).\n" \
+    "In the general context, when From Source is checked (it is checked by default), Frame Range takes the frame range of Source, or 1-1 without a connected Source; when it is unchecked, Frame Range sets the frame range."
 
 #define kPluginIdentifier "net.sf.openfx.DiscBlades"
 // history:
@@ -55,6 +56,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //     (no version change) removed the XY render branch: Output never declares XY, so the generator
 //     never offers it and a conforming host never gives it; other components give kOfxStatErrFormat
 //     (issue #226). Output is unchanged.
+//     (1.0, not in Natron 2.5.0, changed in place) In the general context, From Source is checked by default:
+//     Frame Range follows a connected Source's frame range, 1-1 without it (openfx-supportext#425).
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -460,7 +463,9 @@ DiscBladesPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     PageParamDescriptor *page = desc.definePageParam("Controls");
 
-    generatorDescribeInContext(page, desc, *dstClip, eGeneratorExtentDefault, ePixelComponentRGBA, true, context);
+    // version 1 is not in Natron 2.5.0: From Source is checked by default, changed in place (ofxsGenerator.h)
+    generatorDescribeInContext(page, desc, *dstClip, eGeneratorExtentDefault, ePixelComponentRGBA, true, context, /*reformat=*/ true,
+                               GeneratorFrameRangeEnum::eGeneratorFrameRangeFromSource);
 
     {
         DoubleParamDescriptor* param = desc.defineDoubleParam(kParamRadius);

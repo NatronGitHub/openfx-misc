@@ -319,7 +319,7 @@ public:
             // every Mix, as TransformMasked 2 (#573, #671); version 1 keeps the weights of Natron 2.5.0 (the raw
             // mask times Mix, Mix clamped to [0, 1])
             setMaskClamp( ofxsMaskClampFromMajor(majorVersion, kPluginVersionMajorClamp) );
-            setMixClamp( (majorVersion >= kPluginVersionMajorClamp) ? MixClampEnum::eMixClampWeight : MixClampEnum::eMixClamp );
+            setMixClamp( ofxsMixClampFromMajor(majorVersion, kPluginVersionMajorClamp) );
         }
         // NON-GENERIC
         for (int i = 0; i < 4; ++i) {
@@ -1846,6 +1846,9 @@ CornerPinPluginDescribeOptions(unsigned int majorVersion,
     options.maskFringe = maskFringe;
     options.extendEdges = majorVersion >= 2;
     options.filterClamp = ofxsFilterClampFromMajor(majorVersion, kPluginVersionMajorClamp);
+    // the masked plug-in's Mix (none without a mask): its hard range follows the instance's mixClamp (0 and up with
+    // eMixClampWeight, where a Mix above 1 multiplies the mask; else 0..1)
+    options.mixClamp = ofxsMixClampFromMajor(majorVersion, kPluginVersionMajorClamp);
 
     return options;
 }

@@ -8,6 +8,16 @@ tests+=(
     # the generator context (hostDemo -c generator): the optional Source is disconnected, and the
     # RoD is the project extent (720x576 pixels), as in the general context without Source
     "Radial generator|net.sf.openfx.Radial|generator|*|nonconst||-i Source=none -i Mask=none"
+    # the time domain (openfx-supportext#425): version 3 has From Source checked by default: a connected Source's
+    # frame range (hostDemo's inputs have frames 0 to 25), else 1-1; version 2 has it unchecked: Frame Range (1-1
+    # by default), with or without Source, and checked, the Source's range
+    "Radial time domain, Source|net.sf.openfx.Radial|general|float|timedomain=0,25||-i Mask=none --frames 0"
+    "Radial time domain, Source, From Source set|net.sf.openfx.Radial|general|float|timedomain=0,25+value:frameRange=0,25||-i Mask=none frameRangeFromSource=1 --frames 0"
+    "Radial time domain, no Source|net.sf.openfx.Radial|general|float|timedomain=1,1||-i Source=none -i Mask=none --frames 1"
+    "Radial time domain, Source, From Source off|net.sf.openfx.Radial|general|float|timedomain=1,1||-i Mask=none frameRangeFromSource=0 --frames 1"
+    "Radial 2 time domain, Source|net.sf.openfx.Radial|general|float|timedomain=1,1||-m 2 -i Mask=none --frames 1"
+    "Radial 2 time domain, no Source|net.sf.openfx.Radial|general|float|timedomain=1,1||-m 2 -i Source=none -i Mask=none --frames 1"
+    "Radial 2 time domain, Source, From Source on|net.sf.openfx.Radial|general|float|timedomain=0,25+value:frameRange=0,25||-m 2 -i Mask=none frameRangeFromSource=1 --frames 0"
 
     # render scale 0.5 (the means are those of the full-scale renders), tiles
     # (--window: the same pixels as the full render), and a fractional time

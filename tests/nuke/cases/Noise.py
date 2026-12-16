@@ -1,5 +1,7 @@
 """The compatibility cases of Noise (net.sf.openfx.NoisePlugin)."""
 
+import math
+
 from cases.common import (DOCUMENTED, GEN, PAR, PARAM_OUTPUT, Script, case,
                           cx, ofx_id, value_twin)
 
@@ -146,6 +148,52 @@ CASES += [
     _noise_same("size 20 rotate 30 center (100, 50)",
                 {"size": [20, 20], "rotate": 30., "center": [100, 50]},
                 lag=8),
+]
+
+# The direction of X Rotate and Y Rotate, and their order, which the stats
+# can't tell (a plane tilted one way or the other has the same statistics).
+# Z moves the image plane along its normal, so the pattern doesn't slide with
+# it; but with a z period of 16 cells (the reference's, Period (0, 0, 16) in
+# NoiseOFX), the image at Z + 16 c is the image at Z moved by 16 (a, b)
+# cells, where (a, b, c) is the lattice z axis in the frame of the image
+# plane: (sin(y) cos(x), -sin(x), cos(y) cos(x)) for the rotation about Y,
+# then about X (NoiseOFX's Rx(-x) Ry(-y)), (sin(y), -sin(x) cos(y),
+# cos(y) cos(x)) for the other order. The cases compare that slide ("slide",
+# see harness.run_slide_case), which a flipped angle changes by 32 pixels or
+# more and the other order by 6; the sizes and angles make it whole pixels
+# (sin 30 = 1/2; sin and cos 3/5 and 4/5 at 36.87 degrees). Measured, the
+# same on both sides: (16, 0) pixels for Y Rotate 30 (size 2), (0, -16) for
+# X Rotate 30, (24, -30) for X and Y Rotate 36.87 (size 3.125), where the
+# other order would give (30, -24).
+_SLIDE_Z = .3
+_SLIDE_ANGLE = math.degrees(math.atan2(3., 4.))
+
+
+def _noise_slide(name, size, xrotate, yrotate):
+    """A Noise "slide" case: one octave, Z from _SLIDE_Z to a period."""
+    period_z = 16. * math.cos(math.radians(xrotate)) * math.cos(
+        math.radians(yrotate))
+    knobs = {"size": [size, size], "octaves": 1, "xrotate": xrotate,
+             "yrotate": yrotate}
+    params = {"noiseSize": [cx(size), size], "octaves": 1,
+              "xrotate": xrotate, "yrotate": yrotate,
+              "period": _NOISE_PERIOD}
+    return case("Noise slide " + name, ("Noise", knobs), (NOISE, params),
+                compare="slide", channels="rgba", tolerance=1.,
+                region=(100, 100, 196, 196, 1),
+                slide={"knob": "zoffset", "max_lag": 32,
+                       "values": [_SLIDE_Z, _SLIDE_Z + period_z]})
+
+
+CASES += [
+    _noise_slide("y rotate 30", 2., 0., 30.),
+    _noise_slide("y rotate -30", 2., 0., -30.),
+    _noise_slide("x rotate 30", 2., 30., 0.),
+    _noise_slide("x rotate -30", 2., -30., 0.),
+    # the order: (24, -30) pixels, (30, -24) for the other one
+    _noise_slide("x and y rotate 36.87", 3.125, _SLIDE_ANGLE, _SLIDE_ANGLE),
+    _noise_slide("x rotate 36.87, y rotate -36.87", 3.125, _SLIDE_ANGLE,
+                 -_SLIDE_ANGLE),
 ]
 
 # The pixel aspect ratio. The reference's Noise is in pixels on a format of

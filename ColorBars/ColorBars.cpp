@@ -47,7 +47,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginDescription \
     "Generate an image with SMPTE color bars, in linear RGB (no alpha: 0 if the output is RGBA).\n" \
     "The top two thirds have seven bars at Bar Intensity (0 to 1 on the slider, 0.5 by default): gray, yellow, cyan, green, magenta, red and blue. Below them, a strip of blue, magenta, cyan and gray patches, alternating with black. The bottom quarter has the -I, white, +Q and black patches and the black-level steps (PLUGE); in 8-bit output, the below-black step clips to black.\n" \
-    "PAL removes the NTSC-specific patches: the seven bars fill the image."
+    "PAL removes the NTSC-specific patches: the seven bars fill the image.\n" \
+    "In the general context, when From Source is checked (it is checked by default, unchecked in version 1), Frame Range takes the frame range of Source, or 1-1 without a connected Source; when it is unchecked, Frame Range sets the frame range."
 #define kPluginDescriptionV1 \
     "Generate an image with SMPTE RP 219:2002 color bars (version 1, obsolete: version 2 draws the SMPTE bars in linear RGB, and has a PAL option).\n" \
     "Bar Intensity is in IRE (75 by default, i.e. 75 percent bars), and alpha is opaque (1).\n" \
@@ -59,12 +60,17 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // 2.0 the bars of the ColorBars node of the same name: SMPTE bars in linear RGB, Bar Intensity from
 //     0 to 1 (0.5 by default), no alpha (RGB output by default), and PAL, which removes the
 //     NTSC-specific patches (#286). Version 1 is kept, obsolete.
+//     (2.0, not in Natron 2.5.0, changed in place) In the general context, From Source is checked by default:
+//     Frame Range follows a connected Source's frame range, 1-1 without it (openfx-supportext#425).
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 0 // the minor version of the obsolete version 1
 
 // version 2: the SMPTE bars in linear RGB, PAL, and an RGB output by default
 static constexpr unsigned kVersionLinearBars = 2;
+// version 2 (not in Natron 2.5.0, changed in place): From Source checked by default, the frame range of a connected
+// Source, else 1-1 (ofxsGenerator.h)
+static constexpr unsigned kVersionFrameRangeFromSource = 2;
 
 #define kSupportsByte true
 #define kSupportsUShort true
@@ -660,7 +666,8 @@ ColorBarsPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &d
 
     // version 2: RGB by default (the bars have no alpha)
     generatorDescribeInContext(page, desc, *dstClip, eGeneratorExtentDefault,
-                               majorVersion >= kVersionLinearBars ? ePixelComponentRGB : ePixelComponentRGBA, true, context);
+                               majorVersion >= kVersionLinearBars ? ePixelComponentRGB : ePixelComponentRGBA, true, context, /*reformat=*/ true,
+                               ofxsGeneratorFrameRangeFromMajor(majorVersion, kVersionFrameRangeFromSource));
 
     {
         DoubleParamDescriptor* param = desc.defineDoubleParam(kParamBarIntensity);

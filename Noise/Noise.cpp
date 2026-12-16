@@ -63,12 +63,18 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "\n" \
     "The noise is computed in canonical coordinates: x/y Size, Translate and Center are in the host's coordinates (pixels times the pixel aspect ratio horizontally), so the noise keeps its shape on an anamorphic project.\n" \
     "\n" \
-    "The noise is drawn over Source in the Output channels: with a noise value v (after Invert, times Opacity and the mask), each channel is v * color + Source * (1 - v), where 1 - v is taken as 0 for v above 1. The channels in Premult, and with Replace all the Output channels, are v * color, without Source. The color is Color, or with Ramp a gradient from Color 0 at Point 0 to Color at Point 1. The other channels are Source's."
+    "The noise is drawn over Source in the Output channels: with a noise value v (after Invert, times Opacity and the mask), each channel is v * color + Source * (1 - v), where 1 - v is taken as 0 for v above 1. The channels in Premult, and with Replace all the Output channels, are v * color, without Source. The color is Color, or with Ramp a gradient from Color 0 at Point 0 to Color at Point 1. The other channels are Source's.\n" \
+    "\n" \
+    "In the general context, when From Source is checked (it is checked by default), Frame Range takes the frame range of Source, or 1-1 without a connected Source; when it is unchecked, Frame Range sets the frame range."
 #define kPluginIdentifier "net.sf.openfx.NoisePlugin"
 // history:
 // 1.0 initial version
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+
+// The default of From Source, next to Frame Range (general context): checked, the frame range is Source's, 1-1 without
+// it (ofxsGenerator.h); version 1 is the first one, so it is checked
+constexpr GeneratorFrameRangeEnum kFrameRangeDefault = GeneratorFrameRangeEnum::eGeneratorFrameRangeFromSource;
 
 #define kSupportsByte true
 #define kSupportsUShort true
@@ -163,7 +169,7 @@ enum ClipTypeEnum
 #define kParamMaskChannelMaskHint "The channel of the Mask input that the noise value is multiplied by, where Mask is connected and Mask Channel from Source is None: any layer of the input on hosts with multiple layers, else the color layer. The render fails if the Mask image lacks that channel (A of an RGB image)."
 #define kParamMaskChannelInput "maskChannelInput"
 #define kParamMaskChannelInputLabel "Mask Channel from Source"
-#define kParamMaskChannelInputHint "If not None, the channel of Source that the noise value is multiplied by (the Mask input is then not used): any layer of Source on hosts with multiple layers, else the color layer. The render fails if Source lacks that channel."
+#define kParamMaskChannelInputHint "If not None, the channel of Source that the noise value is multiplied by (the Mask input is then not used): any layer of Source on hosts with multiple layers, else the color layer. The render fails if Source lacks that channel (A of an RGB image, B and A of an XY image, whose R and G are X and Y)."
 #define kParamMaskChannelMaskDefault 4 // A: the channel options of every menu are None, then R, G, B, A
 #ifdef OFX_EXTENSIONS_NUKE
 // The host has the multiplane suite V2: the layers of the inputs in the mask menus, and Inject.
@@ -313,13 +319,8 @@ noiseValue(const NoiseValues& nv,
         } else {
             OFX::Noise::fbm<3, 1>(p, &sum, nv.octaves, nv.lacunarity, nv.gain, 0, nv.period);
         }
-        // a huge Gain makes an octave's amplitude infinite: times an octave of 0 (at a lattice point), or
-        // added to an infinite octave of the other sign, that is NaN, which the noise does not have: 0
-        // (here until SupportExt's fbm and turbulence guard it themselves:
-        // https://github.com/NatronGitHub/openfx-supportext/issues/429)
-        if ( OFX::IsNaN(sum) ) {
-            sum = 0.;
-        }
+        // never NaN (ofxsNoise.h fbm and turbulence): with a huge Gain, an octave of 0 (at a lattice point) adds
+        // nothing even at an infinite amplitude, and a sum of infinite octaves of opposite signs is 0
     }
     double v = nv.turbulence ? sum : (0.5 + 0.5 * sum);
     if ( !(nv.gamma > 0.) ) {
@@ -1223,10 +1224,11 @@ NoisePlugin::changedParam(const InstanceChangedArgs &args,
 }
 
 void
-NoisePlugin::changedClip(const InstanceChangedArgs & /*args*/,
-                         const std::string & /*clipName*/)
+NoisePlugin::changedClip(const InstanceChangedArgs &args,
+                         const std::string &clipName)
 {
     clearPersistentMessage(); // a missing mask channel (setupAndProcess) may be fixed
+    GeneratorPlugin::changedClip(args, clipName); // From Source: Frame Range follows Source
 }
 
 void
@@ -1704,7 +1706,7 @@ NoisePluginFactory::describeInContext(ImageEffectDescriptor &desc,
     defineColor(desc, page, colorGroup, kParamColor0, kParamColor0Label, kParamColor0Hint, 0.);
     definePoint(desc, page, colorGroup, kParamPoint0, kParamPoint0Label, kParamPoint0Hint, kParamPoint0Default);
 
-    generatorDescribeFrameRange(page, desc, context);
+    generatorDescribeFrameRange(page, desc, context, kFrameRangeDefault);
     generatorDescribeEnd(page, desc);
 } // NoisePluginFactory::describeInContext
 
