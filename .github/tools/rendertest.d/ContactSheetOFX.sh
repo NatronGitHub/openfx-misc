@@ -58,5 +58,10 @@ tests+=(
     # is filtered against the black outside the image); nothing above it.
     "ContactSheet Center Rows, rows that don't divide|net.sf.openfx.ContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1 -i 1=solid:0.5,0.5,0.5,1${cs_none2} resolution=64,134 rowsColumns=4,1 rowOrder=0 centerRows=1 --frames 0 --window 4,99,12,100"
     "ContactSheet Center Rows, rows that don't divide, empty row|net.sf.openfx.ContactSheetOFX|filter|float|mean=0,0,0,0||-i Source=solid:1,1,1,1 -i 1=solid:0.5,0.5,0.5,1${cs_none2} resolution=64,134 rowsColumns=4,1 rowOrder=0 centerRows=1 --frames 0 --window 4,102,12,103"
+
+    # The time domain in the general context (Natron#3010): the union of the connected inputs' frame ranges (hostDemo
+    # gives every connected input the frames 0-25), else the host's default
+    "ContactSheet range, 1 only|net.sf.openfx.ContactSheetOFX|general|float|timedomain=0,25||-i 0=none -i 1=ramp${cs_none2} --frames 0"
+    "ContactSheet range, no input|net.sf.openfx.ContactSheetOFX|general|float|timedomain=default||-i 0=none${cs_none1} --frames 0"
 )
 unset cs_none10 cs_none1 cs1_none1 cs_none2 cs_none3 cs_only10 cs1_only10
