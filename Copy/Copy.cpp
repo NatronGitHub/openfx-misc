@@ -40,6 +40,7 @@
 #include "ofxsMultiPlane.h"
 #include "ofxsMaskFromInput.h"
 #include "ofxsThreadSuite.h"
+#include "ofxsTime.h"
 
 using namespace OFX;
 using MultiPlane::ImagePlaneDesc;
@@ -153,8 +154,9 @@ enum BBoxEnum
 #define kParamRangeFrom "rangeFrom"
 #define kParamRangeFromLabel "Range From"
 #define kParamRangeFromHint "The input whose frame range the output gets. All: the union of the frame ranges of B and " \
-    "A. When A is not connected, B's. When B is not connected, its frame range is the host's (in Natron, the " \
-    "project's)."
+    "A. An input that is not connected doesn't count: when the chosen inputs are not connected, the union of the " \
+    "frame ranges of the connected inputs among B and A (the Mask never counts), and with neither connected, the host " \
+    "decides."
 #define kParamInputOptionB "B", "Input B.", "b"
 #define kParamInputOptionA "A", "Input A.", "a"
 #define kParamInputOptionAll "All", "Both inputs.", "all"
@@ -1066,29 +1068,31 @@ CopyPlugin::isIdentity(const IsIdentityArguments &args,
     return true;
 }
 
+// The OFX spec only calls kOfxImageEffectActionGetTimeDomain in the general context (Copy's only one). An unconnected
+// input never counts: its frame range is the host's choice (Natron gives the project's), and the spec's default counts
+// only the non-optional inputs (every Copy input is optional, so it would be infinite, Natron#3010).
 bool
 CopyPlugin::getTimeDomain(OfxRangeD &range)
 {
-    // a disconnected B has the host's frame range (in Natron, the project's), as an empty input
-    const OfxRangeD rangeB = _srcClipB->getFrameRange();
-    range = rangeB;
-    if ( !_srcClipA->isConnected() ) {
-        return true;
+    if (getContext() != eContextGeneral) {
+        return false;
     }
-    const OfxRangeD rangeA = _srcClipA->getFrameRange();
+    bool found = false;
     switch ( ofxsChoiceToEnum(_rangeFrom->getValue(), eInputAll).value_or(eInputB) ) {
     case eInputB:
+        found = ofxsTimeDomainUnionOfConnectedClips({ _srcClipB }, range);
         break;
     case eInputA:
-        range = rangeA;
+        found = ofxsTimeDomainUnionOfConnectedClips({ _srcClipA }, range);
         break;
     case eInputAll:
-        range.min = (std::min)(rangeB.min, rangeA.min);
-        range.max = (std::max)(rangeB.max, rangeA.max);
+        found = ofxsTimeDomainUnionOfConnectedClips({ _srcClipB, _srcClipA }, range);
         break;
     }
 
-    return true;
+    // Range From's inputs disconnected: the union of the connected inputs (the Mask never counts); none: the host
+    // decides
+    return found || ofxsTimeDomainUnionOfConnectedClips({ _srcClipB, _srcClipA }, range);
 }
 
 void

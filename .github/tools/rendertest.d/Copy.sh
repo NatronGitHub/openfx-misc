@@ -33,6 +33,10 @@ tests+=(
     "Copy nothing connected|net.sf.openfx.CopyPlugin|general|float|mean=0,0,0,0|error:no input~Missing input channel|-i A=none -i B=none -i Mask=none"
     "Copy range from B|net.sf.openfx.CopyPlugin|general|float|timedomain=0,25||-i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8 -i Mask=none"
     "Copy range from all|net.sf.openfx.CopyPlugin|general|float|timedomain=0,25||-i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8 -i Mask=none rangeFrom=All"
+    # Range From's input disconnected: the union of the connected inputs (hostDemo gives every connected input the
+    # frames 0-25), never the unconnected input's range, and never the Mask's (Natron#3010)
+    "Copy range from B, no B|net.sf.openfx.CopyPlugin|general|float|timedomain=0,25||-i A=solid:0.1,0.2,0.3,0.4 -i B=none -i Mask=none"
+    "Copy range from A, no A|net.sf.openfx.CopyPlugin|general|float|timedomain=0,25||-i A=none -i B=solid:0.5,0.6,0.7,0.8 -i Mask=none rangeFrom=A"
     "Copy metadata from B|net.sf.openfx.CopyPlugin|general|float|premult=UnPreMultiplied+mean=0.5,0.6,0.7,0.8||-i A=file:diffa.pfm#opaque -i B=solid:0.5,0.6,0.7,0.8 -i Mask=none to0=None"
     "Copy metadata from A|net.sf.openfx.CopyPlugin|general|float|premult=Opaque+mean=0.5,0.6,0.7,0.8||-i A=file:diffa.pfm#opaque -i B=solid:0.5,0.6,0.7,0.8 -i Mask=none to0=None metadataFrom=A"
     "Copy metadata from all|net.sf.openfx.CopyPlugin|general|float|premult=Opaque+mean=0.5,0.6,0.7,0.8||-i A=file:diffa.pfm#opaque -i B=solid:0.5,0.6,0.7,0.8 -i Mask=none to0=None metadataFrom=All"
