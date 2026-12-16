@@ -769,7 +769,8 @@ AddMixPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         }
     }
 
-    ofxsMaskMixDescribeParams(desc, page, /*maskFringe=*/ true);
+    // Mix extrapolates (eMixClampNone in the render): no hard range
+    ofxsMaskMixDescribeParams(desc, page, /*maskFringe=*/ true, MixClampEnum::eMixClampNone);
 } // AddMixPluginFactory::describeInContext
 
 ImageEffect*

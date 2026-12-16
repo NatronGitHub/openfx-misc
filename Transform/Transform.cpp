@@ -541,6 +541,9 @@ TransformPluginDescribeOptions(unsigned int majorVersion,
     options.maskFringe = maskFringe;
     options.extendEdges = majorVersion >= 2;
     options.filterClamp = ofxsFilterClampFromMajor(majorVersion, kPluginVersionMajorClamp);
+    // the masked plug-in's Mix (none without a mask): its hard range follows the instance's mixClamp (0 and up with
+    // eMixClampWeight, where a Mix above 1 multiplies the mask; else 0..1)
+    options.mixClamp = ofxsMixClampFromMajor(majorVersion, kPluginVersionMajorClamp);
 
     return options;
 }
@@ -630,7 +633,7 @@ TransformMaskedPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle 
     // keeps the weights of Natron 2.5.0 (the raw mask times Mix, Mix clamped to [0, 1])
     return new TransformPlugin(handle, true, false,
                                ofxsMaskClampFromMajor(majorVersion, kPluginVersionMajorClamp),
-                               (majorVersion >= kPluginVersionMajorClamp) ? MixClampEnum::eMixClampWeight : MixClampEnum::eMixClamp);
+                               ofxsMixClampFromMajor(majorVersion, kPluginVersionMajorClamp));
 }
 
 mDeclarePluginFactory(DirBlurPluginFactory, {ofxsThreadSuiteCheck();}, {});

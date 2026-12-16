@@ -894,7 +894,8 @@ CopyRectanglePluginFactory<majorVersion>::describeInContext(ImageEffectDescripto
         }
     }
 
-    ofxsMaskMixDescribeParams(desc, page);
+    // Mix extrapolates (eMixClampNone in the render): no hard range
+    ofxsMaskMixDescribeParams(desc, page, /*maskFringe=*/ false, MixClampEnum::eMixClampNone);
 } // CopyRectanglePluginFactory::describeInContext
 
 static CopyRectanglePluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
