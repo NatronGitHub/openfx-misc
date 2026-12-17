@@ -23,7 +23,7 @@
 
 #include <algorithm> // std::min, std::max
 #include <cmath>
-#include <cfloat> // DBL_MAX
+#include <cfloat> // DBL_MAX, FLT_MIN
 
 #include "ofxsThreadSuite.h"
 #include "ofxsProcessing.H"
@@ -97,8 +97,8 @@ enum WaveformEnum
 
 #define kParamRadius "radius"
 #define kParamRadiusLabel "Radius"
-#define kParamRadiusHint "The radius of the star, in canonical coordinates (pixels at full scale, times the pixel aspect ratio horizontally), before the Transform. Background is drawn outside it. The default is 0.4 times the project height."
-#define kParamRadiusDefault 0.4 // times the project height, converted to canonical coordinates at the instance creation
+#define kParamRadiusHint "The radius of the star, in canonical coordinates (pixels at full scale, times the pixel aspect ratio horizontally), before the Transform. Background is drawn outside it. A new instance gets 0.4 times the project height; resetting the parameter gives 0.4."
+#define kParamRadiusDefault 0.4 // a new instance gets 0.4 times the project height (the constructor converts it); a reset gives 0.4
 
 // Set at the instance creation, then cleared: Radius still has its default, 0.4, which the constructor multiplies by
 // the project height. Radius has no normalised default (kOfxParamPropDefaultCoordinateSystem), since Natron converts
@@ -365,10 +365,10 @@ SectorStarPlugin::getStarValues(double time,
         }
     }
     // a zero scale (the star shrinks to a point) or a Radius that is not positive: no star. The scale test is not
-    // redundant: ofxsMatInverseTransformCanonical replaces a zero scale by FLT_MIN, which leaves the matrix finite and
+    // redundant: ofxsMatInverseTransformCanonical replaces a scale below FLT_MIN by FLT_MIN, which leaves the matrix finite and
     // invertible
     v->empty = !(radius > 0.) || !std::isfinite(radius) || !finite || !(det != 0.) ||
-               (scale.x == 0.) || (scale.y == 0.);
+               (std::fabs(scale.x) < FLT_MIN) || (std::fabs(scale.y) < FLT_MIN);
 }
 
 void
@@ -641,9 +641,8 @@ SectorStarPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamRadiusLabel);
         param->setHint(kParamRadiusHint);
         param->setDoubleType(eDoubleTypeY);
-        if ( param->supportsDefaultCoordinateSystem() ) {
-            param->setDefaultCoordinateSystem(eCoordinatesCanonical); // converted by the constructor, see kParamRadiusDefaultNormalised
-        }
+        // canonical (setDoubleType writes it where the host has the property); converted by the constructor, see
+        // kParamRadiusDefaultNormalised
         param->setDefault(kParamRadiusDefault);
         param->setRange(0., DBL_MAX);
         param->setDisplayRange(0., 1000.); // Resolve requires a display range
