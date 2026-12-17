@@ -254,7 +254,7 @@ enum ReplaceEnum
 #define kParamSourceAlphaHint "What to do with the alpha of the source."
 #define kParamSourceAlphaOptionIgnore "Ignore", "The source alpha is not used.", "ignore"
 #define kParamSourceAlphaOptionAddToInsideMask "Add To Inside Mask", "The source alpha is added to the inside mask (their union, m + a - m a).", "addtoinsidemask"
-#define kParamSourceAlphaOptionNormal "Normal", "The result is multiplied by the source alpha.", "normal"
+#define kParamSourceAlphaOptionNormal "Normal", "The result is multiplied by the source alpha, capped at 1.", "normal"
 enum SourceAlphaEnum
 {
     eSourceAlphaIgnore = 0,
@@ -2256,11 +2256,17 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
             double C3[3] = { (1. - mo) * C2[0], (1. - mo) * C2[1], (1. - mo) * C2[2] };
             double a3 = (1. - mo) * a2;
             const double a3BeforeSource = a3;
+            // Normal: the source alpha, capped at 1 (NaN and infinities have no effect)
+            // Doubted: a negative source alpha is not clamped, as in the reference implementation's
+            // renders: the colour and the final alpha go negative (this may be a reference bug).
+            // Kept: as measured; a source alpha below 0 is outside what a source normally holds, and
+            // the negative result shows it rather than hiding it.
+            const double sn = std::isfinite(sa) ? std::min(sa, 1.) : 1.;
             if (sourceAlpha == eSourceAlphaNormal) {
                 for (int c = 0; c < 3; ++c) {
-                    C3[c] *= sa;
+                    C3[c] *= sn;
                 }
-                a3 *= sa;
+                a3 *= sn;
             }
             const double af = legalMatte(a3, C3);
 
@@ -2290,7 +2296,7 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                     lerp(a2 > 0. ? mo : 0., 0.25, 0., 0.);
                 }
                 if (sourceAlpha == eSourceAlphaNormal) {
-                    lerp(a3BeforeSource > 0. ? 1. - sa : 0., 0.25, 0., 0.);
+                    lerp(a3BeforeSource > 0. ? 1. - sn : 0., 0.25, 0., 0.);
                 }
                 o[0] = (float)st[0];
                 o[1] = (float)st[1];

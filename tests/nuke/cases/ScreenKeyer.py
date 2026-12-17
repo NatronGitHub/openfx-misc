@@ -144,6 +144,31 @@ IMAGES["sk_warm_tiny"] = {
     "py": lambda x, y: (.8, .6, .3, 2. ** (-10 - 14 * x / 31.))}
 
 
+# Source alphas outside [0, 1]: eight colours along x (the blue screen
+# scaled by 1, 0.75, 0.5, 0.25 and 0, a warm foreground, black and a bright
+# spill), eight source alphas along y, repeated every 8 pixels.
+_RANGE_COLOURS = [tuple(c * f for c in (.2, .3, .9))
+                  for f in (1., .75, .5, .25, 0.)] + [
+                      (.8, .4, .2), (0., 0., 0.), (.6, .7, 1.2)]
+_RANGE_ALPHAS = (-1., -.2, 0., .3, 1., 1.00001, 1.5, 3.)
+
+
+def _sk_alpha_range(x, y):
+    return _RANGE_COLOURS[x % 8] + (_RANGE_ALPHAS[y % 8],)
+
+
+def _pick(var, values):
+    """A Nuke expression of values[fmod(var, 8)]."""
+    return "".join("fmod(%s, 8) == %d ? %r : " % (var, i, v)
+                   for i, v in enumerate(values[:-1])) + repr(values[-1])
+
+
+IMAGES["sk_alpha_range"] = {
+    "nuke": tuple(_pick("x", [c[i] for c in _RANGE_COLOURS])
+                  for i in range(3)) + (_pick("y", _RANGE_ALPHAS),),
+    "py": _sk_alpha_range}
+
+
 # A pure screen colour that is not a float, (0.3, 0.3, 0.65): its pixels key to
 # alpha 0 exactly in the reference's renders. A key that compared the float
 # pixel with the double Screen Colour would leave an alpha of about 1e-7
@@ -392,6 +417,14 @@ CASES += [
        dict(BLUE, sourceAlphaHandling="Add To Inside Mask",
             insideComponent="Luminance"), inm="sk_mask"),
 ]
+
+# Source alphas outside [0, 1] with Normal: the source alpha is capped at 1,
+# a negative one passes through (the colour goes negative)
+for _view in ("Final Result", "Status"):
+    CASES.append(sk("ScreenKeyer source alpha Normal, out of range, %s, rgb"
+                    % _view,
+                    dict(BLUE, sourceAlphaHandling="Normal", show=_view),
+                    source="sk_alpha_range", channels="rgb"))
 
 # The views, on one setup that uses every stage.
 _ALL = dict(BLUE, screenClipMin=.1, screenClipMax=.8,

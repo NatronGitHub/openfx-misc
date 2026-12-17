@@ -315,7 +315,10 @@ clipped matte, which a Clip Black makes common.
 The outside mask $m_o$ (OutM, the same rules) then removes colour and matte,
 $`C_3 = (1 - m_o)\,C_2`$ and $`\alpha_3 = (1 - m_o)\,\alpha_2`$, so it wins where both masks are set.
 Source Alpha $a_s$ is ignored by default; Add To Inside Mask replaces $m_i$ by
-$m_i + a_s(1 - m_i)$ (by $a_s$ without InM); Normal multiplies $C_3$ and $\alpha_3$ by $a_s$. The
+$m_i + a_s(1 - m_i)$ (by $a_s$ without InM); Normal multiplies $C_3$ and $\alpha_3$ by
+$\min(a_s, 1)$, or by 1 where $a_s$ is NaN or infinite. A negative source alpha is not clamped,
+as in the reference implementation's renders: the colour and the alpha go negative, which may be a
+reference bug. The
 final matte is legalised a last time, $\alpha_f = \mathrm{clamp}(\max(\alpha_3, \max_i C_{3,i}), 0, 1)$.
 
 ## 6. Views
