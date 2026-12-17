@@ -25,6 +25,7 @@
 #include <cstring>
 #include <algorithm>
 #include <bitset>
+#include <initializer_list>
 #ifdef DEBUG
 #include <iostream>
 #endif
@@ -79,6 +80,15 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      (0, 0, 0, a), an RGB input is opaque), instead of failing (kOfxStatErrImageFormat) when an input image has
 //      other components than the Output, on a host that doesn't apply the components that KeyMix requests, or
 //      that gives the Output other components than A's (issue #697). Renders on the other hosts are unchanged.
+// 2.0 (unreleased, fixed in place, issue #627): A, and B in the general context, keep their own components (RGB,
+//      RGBA or Alpha), which the render reads in the Output's (an Alpha input is (0, 0, 0, a), as in Merge 3 and
+//      AddMix), instead of being mapped to the Output's components by the host, whose conversion gave the colours
+//      of an Alpha input (e.g. (a, a, a, a)); a B with other components than the Output is rendered, not passed
+//      through (the host would convert it too). KeyMix 1 renders as before: Natron 2.5 projects rely on the host's
+//      conversion.
+
+// From version 2, the inputs keep their own components (setClipOwnComponents(), see the History above)
+static constexpr unsigned kVersionInputsOwnComponents = 2;
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -269,6 +279,7 @@ public:
                  unsigned int majorVersion)
         : ImageEffect(handle)
         , _alphaOnlyUsesR(majorVersion < 2)
+        , _inputsKeepOwnComponents(majorVersion >= kVersionInputsOwnComponents)
         , _dstClip(NULL)
         , _srcClipA(NULL)
         , _srcClipB(NULL)
@@ -346,6 +357,7 @@ private:
     void renderForBitDepth(const RenderArguments &args);
 
     bool _alphaOnlyUsesR; // version 1: with Alpha-only images, the R checkbox controls alpha
+    bool _inputsKeepOwnComponents; // version 2: the inputs keep their own components (issue #627)
     // do not need to delete these, the ImageEffect is managing them for us
     Clip *_dstClip;
     Clip *_srcClipA;
@@ -561,22 +573,34 @@ void
 KeyMixPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
 {
     PixelComponentEnum outputComps = getDefaultOutputClipComponents();
+    // version 2: the inputs keep their own components, and render() reads them in the Output's (pixelInComponents);
+    // version 1: they are mapped to the Output's components, as Natron 2.5 projects expect
+    const bool ownComponents = _inputsKeepOwnComponents;
 
     if (getContext() == eContextFilter) {
         // "In all contexts, except for the general context, mandated input clips cannot have their
         // component types remapped, nor can the output" (ofxClipPreferences.rst), and in the filter
         // context the Output "will always be the same as the Source clip" (ofxImageEffectContexts.rst):
-        // remap only A, to the default Output components, which are the components of Source (B), or, with
-        // Source disconnected, the host's default (the union of the other inputs), so that A has the
-        // Output's components on the hosts that apply it (render() reads A in the Output's components
-        // anyway, pixelInComponents, so that a host that gives the Output other components still renders)
-        clipPreferences.setClipComponents(*_srcClipA, outputComps);
+        // remap only A, which is optional. Version 1 maps it to the default Output components, which are the
+        // components of Source (B), or, with Source disconnected, the host's default (the union of the other
+        // inputs); render() reads A in the Output's components anyway (pixelInComponents), so that a host that
+        // gives the Output other components still renders.
+        if (ownComponents) {
+            setClipOwnComponents(clipPreferences, *_srcClipA);
+        } else {
+            clipPreferences.setClipComponents(*_srcClipA, outputComps);
+        }
     } else {
         // General context: "all input clips may be remapped, as can the output clip"
         // (ofxClipPreferences.rst), so that the Output does not depend on the host's default
         clipPreferences.setClipComponents(*_dstClip, outputComps);
-        clipPreferences.setClipComponents(*_srcClipA, outputComps);
-        clipPreferences.setClipComponents(*_srcClipB, outputComps);
+        for (Clip* clip : { _srcClipA, _srcClipB }) {
+            if (ownComponents) {
+                setClipOwnComponents(clipPreferences, *clip);
+            } else {
+                clipPreferences.setClipComponents(*clip, outputComps);
+            }
+        }
     }
 #ifdef OFX_EXTENSIONS_NATRON
     // the output format is the format of the B clip if it is connected
@@ -595,6 +619,12 @@ KeyMixPlugin::isIdentity(const IsIdentityArguments &args,
                          , int& /*view*/, std::string& /*plane*/)
 {
     const double time = args.time;
+
+    // From version 2, a B with other components than the Output is rendered, not passed through
+    // (inputComponentsDifferFromOutput(), issue #627)
+    if ( _inputsKeepOwnComponents && inputComponentsDifferFromOutput(*_srcClipB, *_dstClip) ) {
+        return false;
+    }
 
     // as getRegionOfDefinition() assumes
     if ( outputIsB(time) ) {

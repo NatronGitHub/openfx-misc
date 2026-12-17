@@ -76,7 +76,20 @@ tests+=(
     "Merge 2 range, no input|net.sf.openfx.MergePlugin|general|float|timedomain=default||-m 2 -i A=none -i B=none -i Mask=none --frames 0"
     "Merge 1 range, connected inputs|net.sf.openfx.MergePlugin|general|float|timedomain=0,25||-m 1 -i A=none -i B=ramp -i Mask=none --frames 0"
     "Merge general Alpha inputs|net.sf.openfx.MergePlugin|general|float|comps=Alpha+mean=0.8||-i A=solid:0.4,0.4,0.4,0.5#alpha -i B=solid:0.3,0.3,0.3,0.6#alpha -i Mask=none --frames 0"
-    "Merge general Alpha A, RGBA B|net.sf.openfx.MergePlugin|general|*|comps=RGBA+mean=0.65,0.65,0.65,0.8||-i A=solid:0.4,0.4,0.4,0.5#alpha -i B=solid:0.3,0.3,0.3,0.6 -i Mask=none --frames 0"
+    # Issue #627: the A inputs (and B in the general context) keep their own components, and an Alpha input is
+    # (0, 0, 0, a) whatever the host's conversion of Alpha to RGBA (hostDemo's is (a, a, a, a)): over gives
+    # B (1 - a) = 0.15 (it was 0.65 with A mapped to RGBA by the host) and A = 0.4 (it was 0.7); an Alpha B is
+    # rendered, not passed through (an identity would give the host's conversion). From Merge 3 only: Merge 1 and 2
+    # keep asking the host to map the inputs, whose conversion Natron 2.5 projects rely on (0.65 on hostDemo)
+    "Merge general Alpha A, RGBA B|net.sf.openfx.MergePlugin|general|*|comps=RGBA+mean=0.15,0.15,0.15,0.8||-i A=solid:0.4,0.4,0.4,0.5#alpha -i B=solid:0.3,0.3,0.3,0.6 -i Mask=none --frames 0"
+    "Merge filter Alpha A, RGBA Source|net.sf.openfx.MergePlugin|filter|*|comps=RGBA+mean=0.15,0.15,0.15,0.8||-i A=solid:0.4,0.4,0.4,0.5#alpha -i Source=solid:0.3,0.3,0.3,0.6 -i Mask=none --frames 0"
+    "Merge general RGBA A, Alpha B|net.sf.openfx.MergePlugin|general|*|notidentity+comps=RGBA+mean=0.4,0.4,0.4,0.8||-i A=solid:0.4,0.4,0.4,0.5 -i B=solid:0.3,0.3,0.3,0.6#alpha -i Mask=none --frames 0"
+    "Merge general Alpha B, Mix 0|net.sf.openfx.MergePlugin|general|*|notidentity+comps=RGBA+mean=0,0,0,0.6||-i A=solid:0.4,0.4,0.4,0.5 -i B=solid:0.3,0.3,0.3,0.6#alpha -i Mask=none mix=0 --frames 0"
+    "Merge 2 general Alpha A, RGBA B (host's conversion)|net.sf.openfx.MergePlugin|general|*|comps=RGBA+mean=0.65,0.65,0.65,0.8||-m 2 -i A=solid:0.4,0.4,0.4,0.5#alpha -i B=solid:0.3,0.3,0.3,0.6 -i Mask=none --frames 0"
+    "Merge 2 filter Alpha A, RGBA Source (host's conversion)|net.sf.openfx.MergePlugin|filter|*|comps=RGBA+mean=0.65,0.65,0.65,0.8||-m 2 -i A=solid:0.4,0.4,0.4,0.5#alpha -i Source=solid:0.3,0.3,0.3,0.6 -i Mask=none --frames 0"
+    # A host that ignores the components that Merge requests for the inputs (--keep-components=inputs): Merge
+    # reads them in the Output's (#487). Merge 3 now requests their own components, so these give the same as the
+    # cases above, but they still cover such hosts (and Merge 1 and 2 on them)
     "Merge general unmapped Alpha A, RGBA B|net.sf.openfx.MergePlugin|general|*|comps=RGBA+mean=0.15,0.15,0.15,0.8||--keep-components=inputs -i A=solid:0.4,0.4,0.4,0.5#alpha -i B=solid:0.3,0.3,0.3,0.6 -i Mask=none --frames 0"
     "Merge general RGBA A, unmapped Alpha B|net.sf.openfx.MergePlugin|general|*|comps=RGBA+mean=0.4,0.4,0.4,0.8||--keep-components=inputs -i A=solid:0.4,0.4,0.4,0.5 -i B=solid:0.3,0.3,0.3,0.6#alpha -i Mask=none --frames 0"
     "Merge general RGBA A, unmapped RGB B|net.sf.openfx.MergePlugin|general|*|comps=RGBA+mean=0.55,0.55,0.55,1||--keep-components=inputs -i A=solid:0.4,0.4,0.4,0.5 -i B=solid:0.3,0.3,0.3,0.6#rgb -i Mask=none --frames 0"

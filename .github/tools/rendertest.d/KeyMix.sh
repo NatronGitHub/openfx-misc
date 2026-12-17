@@ -32,6 +32,15 @@ tests+=(
     "KeyMix general unmapped RGB A, RGBA B|net.sf.openfx.KeyMix|general|*|notidentity+comps=RGBA+mean=0.4,0.4,0.4,1||--components rgba,rgb,alpha --keep-components=inputs -i A=solid:0.4,0.4,0.4,0.5#rgb -i B=solid:0.25,0.5,0.75,0.5 -i Mask=solid:1,1,1,1 --frames 0"
     "KeyMix general RGBA A, unmapped Alpha B|net.sf.openfx.KeyMix|general|*|notidentity+comps=RGBA+mean=0.2,0.2,0.2,0.55||--keep-components=inputs -i A=solid:0.4,0.4,0.4,0.5 -i B=solid:0.3,0.3,0.3,0.6#alpha -i Mask=solid:0.5,0.5,0.5,0.5 --frames 0"
 
+    # Issue #627: from KeyMix 2, A (and B in the general context) keep their own components, so an Alpha A is
+    # (0, 0, 0, a) whatever the host's conversion of Alpha to RGBA (hostDemo's is (a, a, a, a)); an Alpha B is
+    # rendered, not passed through, without a mask too. KeyMix 1 keeps asking the host to map them (Natron 2.5
+    # projects rely on its conversion)
+    "KeyMix general Alpha A, RGBA B|net.sf.openfx.KeyMix|general|*|notidentity+comps=RGBA+mean=0,0,0,0.5||-i A=solid:0.4,0.4,0.4,0.5#alpha -i B=solid:0.25,0.5,0.75,1 -i Mask=solid:1,1,1,1 --frames 0"
+    "KeyMix filter Alpha A, RGBA Source|net.sf.openfx.KeyMix|filter|*|notidentity+comps=RGBA+mean=0,0,0,0.5||-i A=solid:0.4,0.4,0.4,0.5#alpha -i Source=solid:0.25,0.5,0.75,1 -i Mask=solid:1,1,1,1 --frames 0"
+    "KeyMix general Alpha B, no mask|net.sf.openfx.KeyMix|general|*|notidentity+comps=RGBA+mean=0,0,0,0.6||-i A=solid:0.4,0.4,0.4,0.5 -i B=solid:0.3,0.3,0.3,0.6#alpha -i Mask=none --frames 0"
+    "KeyMix 1 general Alpha A, RGBA B (host's conversion)|net.sf.openfx.KeyMix|general|*|notidentity+comps=RGBA+mean=0.5,0.5,0.5,0.5||-m 1 -i A=solid:0.4,0.4,0.4,0.5#alpha -i B=solid:0.25,0.5,0.75,1 -i Mask=solid:1,1,1,1 --frames 0"
+
     # The time domain in the general context (Natron#3010): the union of the connected inputs' frame ranges (hostDemo
     # gives every connected input the frames 0-25), else the host's default; the Mask never counts
     "KeyMix range, A only|net.sf.openfx.KeyMix|general|float|timedomain=0,25||-i A=ramp -i B=none -i Mask=none --frames 0"
