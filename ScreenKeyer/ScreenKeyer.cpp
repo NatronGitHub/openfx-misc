@@ -1602,8 +1602,17 @@ processMatte(const Buffer& a,
     Buffer t1, t2;
     if ( (p.rollback > 0.) && p.clipped() ) {
         // The clipped matte eroded by the rollback, capped by the clip with the black clip applied
-        // twice; under it the unclipped matte comes back, up to the black-clipped matte dilated by
-        // the rollback.
+        // twice; under it the unclipped matte comes back, up to the larger of the black-clipped
+        // matte dilated by the rollback and the twice-clipped matte (not dilated). With one clip
+        // level the twice-clipped term never exceeds the other, so it matters only with both. This
+        // follows the reference implementation's renders at the integer sizes 1, 2 and 3 with one
+        // clip level; with both, a few columns differ on grey steps at 1, 1.5 and 3.2 and on a ramp
+        // at 1.067 (ScreenKeyer-compat.md, section 4).
+        // Doubted: below a size of 1 with both clip levels, the reference's renders fit no single
+        // formula (on steps they are asymmetric, the twice-clipped term applying at a step's left
+        // edge but not at its right edge, as its grow is below 1.5); this may be a reference bug.
+        // Kept: the rule of the sizes from 1 at every size, which is continuous in the size and
+        // symmetric.
         Buffer blackClipped(a.rect, 1), capped(a.rect, 1);
         forEachPixel(a.rect, [&](size_t i) {
             const double v = std::isnan(a.data[i]) ? 0. : a.data[i];
@@ -1614,7 +1623,8 @@ processMatte(const Buffer& a,
         grow(blackClipped, p.rollback, image, aborted, t2);
         forEachPixel(a.rect, [&](size_t i) {
             const double v = std::isnan(a.data[i]) ? 0. : a.data[i];
-            cur.data[i] = (float)std::max( std::min(t1.data[i], capped.data[i]), (float)std::min( (double)t2.data[i], v ) );
+            cur.data[i] = (float)std::max( std::min(t1.data[i], capped.data[i]),
+                                            (float)std::min( (double)std::max(t2.data[i], capped.data[i]), v ) );
         });
     }
     // a despot grows by r then by -r: Despot Black dilates first, Despot White erodes first

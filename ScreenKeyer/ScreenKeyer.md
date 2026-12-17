@@ -229,11 +229,24 @@ Clip Black only, and $\alpha_{cc}$ the clipped matte with the black clip applied
 
 ```math
 \alpha_r = \max\left(\min\bigl(\mathrm{grow}(\alpha_c, -r),\, \alpha_{cc}\bigr),\;
-\min\bigl(\mathrm{grow}(\alpha_b, r),\, \alpha\bigr)\right).
+\min\bigl(\max(\mathrm{grow}(\alpha_b, r),\, \alpha_{cc}),\, \alpha\bigr)\right).
 ```
 
-The clipped matte is eroded by $r$, and around it the unclipped matte comes back, up to the
-black-clipped matte dilated by $r$. Without a clip there is nothing to roll back.
+The clipped matte is eroded by $r$, and around it the unclipped matte comes back, up to the larger
+of the black-clipped matte dilated by $r$ and the twice-clipped matte $\alpha_{cc}$, which is not
+dilated. $\alpha_{cc}$ matters only when both clip levels are set: with Clip Black at 0 it equals
+$\alpha_c$, and with Clip White at 1 it never exceeds $\alpha_b$, so with one level the restored
+term is the dilated black-clipped matte alone. Without a clip there is nothing to roll back.
+
+This follows the reference implementation's renders at sizes of 1 and above on ramps, and with
+one clip level everywhere. On grey steps with both levels, a few columns still differ: at a size
+of 1 the pixel just left of a higher step, where the clipped matte is above the unclipped one,
+keeps the clipped matte in the reference and the unclipped one here (by up to 0.048 with clips of
+0.2 and 0.8). Below 1, with both
+clip levels, its renders fit no single formula: on steps they are asymmetric (the twice-clipped
+term acts at a step's left edge but not at its right edge, as its grow does below 1.5), which may
+be a reference bug. ScreenKeyer keeps the formula above at every size, which is continuous in the
+size and symmetric; with one clip level, it matches at every size.
 
 ### 3.3 Softness
 
@@ -386,7 +399,7 @@ sizes tested (up to 1.5, among them 0.6, 0.75 and 1.3 on a straight edge; 2 on b
 3 and -3), and the despots inherit it. On a grey
 matte, a few pixels differ at 2.5 (by up to 0.023) and at 2 (by 1.6e-4): the order in which the
 reference visits the offsets of those sizes is not fully known. The rollback with both clip levels
-on a ramp also differs, on one column (by 0.004). The matte processing is not reversible: a despot of the
+differs on grey steps, by a few columns, and below a size of 1 (section 3.2). The matte processing is not reversible: a despot of the
 opposite polarity (Despot Black on an isolated white pixel) changes the spot instead of keeping it.
 
 The reference's grow results change from one render to the next when it renders with several

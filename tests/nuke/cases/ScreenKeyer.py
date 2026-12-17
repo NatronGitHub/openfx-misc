@@ -197,6 +197,22 @@ IMAGES["sk_ramp"] = {
                   for f, s in zip((.8, .6, .3), (.2, .3, .9))) + ("1",),
     "py": _sk_ramp}
 
+# Grey steps: eight matte levels from 0 to 1 along x, four pixels each (the
+# blue screen mixed with the warm foreground by t, whose matte is about
+# 1.615 t up to 1).
+def _sk_steps(x, y):
+    del y  # along x
+    t = (x // 4) / 7. * .619
+    return tuple(s + (f - s) * t for f, s in zip((.8, .6, .3), (.2, .3, .9))
+                 ) + (1.,)
+
+
+_STEPS_T = "(floor(x / 4) / 7 * 0.619)"
+IMAGES["sk_steps"] = {
+    "nuke": tuple("%r + (%r - %r) * %s" % (s, f, s, _STEPS_T)
+                  for f, s in zip((.8, .6, .3), (.2, .3, .9))) + ("1",),
+    "py": _sk_steps}
+
 # Spots: the foreground on the left half with screen holes of 1 and 2
 # pixels, the screen on the right half with foreground spots of 1 and 2
 # pixels.
@@ -492,6 +508,21 @@ CASES += [
     sk("ScreenKeyer rollback 2, clip 0.2-0.8, ramp",
        dict(BLUE, screenClipMin=.2, screenClipMax=.8,
             screenClipRollback=2.), source="sk_ramp"),
+    # both clip levels: the restored term is the larger of the dilated
+    # black-clipped matte and the twice-clipped matte (not dilated)
+    sk("ScreenKeyer rollback 1, clip 0.2-0.8, steps",
+       dict(BLUE, screenClipMin=.2, screenClipMax=.8,
+            screenClipRollback=1.), source="sk_steps"),
+    sk("ScreenKeyer rollback 1.5, clip 0.2-0.8, steps",
+       dict(BLUE, screenClipMin=.2, screenClipMax=.8,
+            screenClipRollback=1.5), source="sk_steps"),
+    sk("ScreenKeyer rollback 3, clip 0.2-0.6, steps",
+       dict(BLUE, screenClipMin=.2, screenClipMax=.6,
+            screenClipRollback=3.), source="sk_steps"),
+    # below a size of 1 the reference's renders fit no single formula
+    sk("ScreenKeyer rollback 0.5, clip 0.2-0.8, steps",
+       dict(BLUE, screenClipMin=.2, screenClipMax=.8,
+            screenClipRollback=.5), source="sk_steps"),
     sk("ScreenKeyer rollback 1, clip black 0.3, step",
        dict(BLUE, screenClipMin=.3, screenClipRollback=1.),
        source="sk_step"),
@@ -586,8 +617,8 @@ ISSUE_PAR_COLUMN = 719
 ISSUES = {
     ISSUE_GROW_ORDER: "ScreenKeyer: the grow operator's offset order at "
                       "sizes 2 and 2.5 on grey mattes",
-    ISSUE_ROLLBACK: "ScreenKeyer: Clip Rollback with both clips on a ramp, "
-                    "one column",
+    ISSUE_ROLLBACK: "ScreenKeyer: Clip Rollback with both clips on grey "
+                    "steps",
     ISSUE_PAR_COLUMN: "tests/nuke: the reference's keyer loses the last "
                       "column at hostDemo's PAR",
 }
@@ -604,9 +635,14 @@ KNOWN = {
         ("ScreenKeyer dilate 2, random", twin(2, 2.6e-4)),
     ],
     ISSUE_ROLLBACK: [
-        # Clip Black 0.2 and Clip White 0.8 with a rollback of 1 on the
-        # ramp: one column (x = 19) is 0.004 off.
-        ("ScreenKeyer rollback 1, clip 0.2-0.8, ramp", twin(36, .0041)),
+        # Clip Black 0.2 and Clip White 0.8 on the grey steps: the pixel
+        # just left of a higher step (x = 19, where the clipped matte 0.619
+        # is above the unclipped 0.571 and the twice-clipped 0.524) is the
+        # clipped matte in the reference, the unclipped one in ScreenKeyer
+        # (0.048 off); at 1.5 three more columns differ by up to as much.
+        # The ramps and the steps at 3 with Clip White 0.6 match.
+        ("ScreenKeyer rollback 1, clip 0.2-0.8, steps", twin(43, .048)),
+        ("ScreenKeyer rollback 1.5, clip 0.2-0.8, steps", twin(139, .048)),
     ],
     ISSUE_PAR_COLUMN: [
         # With the PAR of hostDemo's project (768/720) on the reference
@@ -666,5 +702,10 @@ KNOWN = {
          twin(83, .11)),
         ("ScreenKeyer PAR of the project, rollback 1.875, clip white 0.6, "
          "ramp", twin(194, .015)),
+        # Below a rollback of 1 with both clip levels, the reference's renders
+        # fit no single formula (asymmetric on steps, as its grow below
+        # 1.5); ScreenKeyer keeps the rule of the sizes from 1 (section 3.2
+        # of ScreenKeyer.md). Five columns differ, by up to 0.066.
+        ("ScreenKeyer rollback 0.5, clip 0.2-0.8, steps", twin(170, .066)),
     ],
 }
