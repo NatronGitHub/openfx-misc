@@ -1,0 +1,284 @@
+# ScreenKeyer: compatibility with Keylight
+
+## TL;DR
+
+ScreenKeyer's parameters, views and equations follow those of Keylight, a commercial
+colour-difference keyer, and its tests compare the two renders pixel by pixel. Four behaviours of
+Keylight's renders look like defects, so the default build of ScreenKeyer does not reproduce them; a
+build with the preprocessor macro `SCREENKEYER_KL_COMPAT` reproduces them. This document lists them,
+then the behaviours that both builds follow although they may be defects, then the differences that
+neither build reproduces, each with the test that shows it.
+
+## Summary
+
+[ScreenKeyer: the algorithm](ScreenKeyer.md) describes what ScreenKeyer computes, stage by stage.
+That design was built from black-box renders of Keylight: the same inputs and parameter values given
+to both keyers, the outputs compared pixel by pixel, and the equations fitted until the residuals
+fell to the rounding of single-precision arithmetic. Keylight's renders were made with one render
+thread, because its renders with several threads change from one render to the next (section 4).
+Every statement below about Keylight is a statement about those renders: "the renders match …"
+means that a model with that rule reproduces them, not that Keylight is known to compute it that
+way.
+
+Section 1 lists the four behaviours that only the compatibility build reproduces: the matte of the
+pixels that a Colour crop fills under spatial processing, the Inside Mask view with Add To Inside
+Mask, the key of a screen colour with no saturation, and the spatial sizes on non-square pixels.
+Section 2 lists the behaviours that both builds follow, as measured, although they may be defects:
+they are features of the method that cost nothing to keep, or their alternative is not known.
+Section 3 lists the differences that no build reproduces, because they come from the precision or
+the threading of Keylight's renders rather than from its method. Section 4 lists the known
+differences that are still open.
+
+## Introduction
+
+A plug-in that imitates another keyer has to decide, for each behaviour of the other keyer's
+renders, whether it is a feature that users rely on or an accident of its implementation. The rule
+that ScreenKeyer follows is to match the features (the parameters, their defaults and ranges, and
+the visible result of every stage) and to match the measured behaviour even where it may be a
+defect, unless that behaviour breaks a property that a user can expect: continuity in a parameter,
+the meaning of a view, or a size that does not depend on how the pixels are shaped. Those exceptions
+are the four behaviours of section 1. They stay available in a build of their own, for users who
+need renders identical to Keylight's.
+
+The tests live in two places of the openfx-misc repository. The pixel comparisons with Keylight are
+the cases of
+[tests/nuke/cases/ScreenKeyer.py](../tests/nuke/cases/ScreenKeyer.py), named below by their case
+name; each case renders Keylight single-threaded and ScreenKeyer through the OFX test host hostDemo,
+and compares the pixels with a tolerance of $10^{-4}$. A difference that is known is a strict
+expected failure, paired with a passing *twin* that bounds it (how many pixels may differ, and by how
+much at most), so that the difference is accepted and a regression still fails. The renders that
+check ScreenKeyer alone, against values computed by hand, are those of
+[.github/tools/rendertest.d/ScreenKeyer.sh](../.github/tools/rendertest.d/ScreenKeyer.sh). The
+section numbers in brackets refer to [ScreenKeyer: the algorithm](ScreenKeyer.md).
+
+## 1. The compatibility build
+
+`SCREENKEYER_KL_COMPAT` is not defined by default, and no build option or parameter defines it: it
+is set by hand on the compiler's command line (`-DSCREENKEYER_KL_COMPAT`). The parameters, their
+labels and their hints are the same in both builds, and describe the default build. The code of
+each behaviour sits in an `#ifdef SCREENKEYER_KL_COMPAT` block of
+[ScreenKeyer.cpp](ScreenKeyer.cpp), next to the default code, with a comment that says what the
+renders show and why the default differs.
+
+In the default build, the cases of this section are documented expected failures (their twins
+bound the difference). The compatibility build runs the same cases, with one limit: hostDemo's
+clips have the pixel aspect ratio of its project, 16/15, and the cases render Keylight on square
+pixels, so in that build every case with a spatial size differs by the factor of section 1.4. The
+cases that it can check match Keylight at the standard tolerance: those of sections 1.2 and 1.3,
+and those of section 1.4 that render Keylight at the project's aspect (`ScreenKeyer PAR of the
+project, …`, eight cases). The cases of section 1.1 all have a spatial size, so this suite does not
+check the compatibility build's Colour fill.
+
+### 1.1 The Colour crop's fill under spatial processing
+
+Where the Colour method of a crop fills the source ([section 7](ScreenKeyer.md#7-source-crops)) and
+any spatial stage is on (a rollback, a despot, a dilate or a softness), Keylight's renders give the
+filled pixels a processed matte equal to the mean of the Edge Colour's red, green and blue, whatever
+its key and its alpha: an Edge Colour of (0.1, 0.9, 0.2) gives 0.4 there, (0.8, 0.5, 0.1) and the
+blue screen colour (0.2, 0.3, 0.9) give 7/15, and black gives 0. With no spatial stage, the same
+pixels keep the Edge Colour's own key. So the fill jumps as soon as a spatial size leaves 0: an Edge
+Colour equal to the screen colour keys to 0 at a Screen Softness of 0 and to 0.467 at $10^{-4}$.
+
+The default build keeps the Edge Colour's own key, clipped, at every spatial size: the value of
+every size at 0, so that the fill does not jump with the sizes, and the Edge Colour stays a fill
+colour of the source, keyed like any other pixel. The compatibility build uses the mean of red,
+green and blue.
+
+Tests: the cases `ScreenKeyer crop Colour, Colour, softness 2`, `ScreenKeyer crop Colour, Repeat,
+softness 3, opaque Edge Colour` and `ScreenKeyer crop Colour, Colour, rollback 1`; the renders
+`ScreenKeyer Colour crop, screen colour, softness` and its three neighbours check the default
+build's rule.
+
+### 1.2 The Inside Mask view with Add To Inside Mask
+
+With Source Alpha set to Add To Inside Mask, Keylight's Inside Mask view adds the source alpha to all
+four channels of the raw inside mask, so that it shows values up to 2, its alpha included (every
+other matte view has an alpha of 1); where a Colour crop fills the source, it adds the Edge Colour
+channel by channel instead ((0.3, 0.6, 0.9, 0.5) with no inside mask shows (0.3, 0.6, 0.9, 1.5)). The
+matte itself uses the union $m + a(1 - m)$ of the mask $m$ and the source alpha $a$, so an inside
+mask of 0.5 and a source alpha of 0.5 show (1, 1, 1, 1.5) where the matte uses 0.75.
+
+The default build shows the mask that the matte uses, as grey with an alpha of 1
+([section 6](ScreenKeyer.md#6-views)); the compatibility build shows the sum.
+
+Tests: the cases `ScreenKeyer view Inside Mask, Add To Inside Mask` and `ScreenKeyer view Inside
+Mask, Add To Inside Mask, Colour crop`; the renders `ScreenKeyer view Inside Mask, Add To Inside
+Mask` and `…, Colour crop` check the default build.
+
+### 1.3 A screen colour without saturation
+
+A screen colour that is not grey but whose weighted saturation is exactly 0 at the chosen balance,
+such as (0.1, 0.7, 0.7) at a balance of 1, has no colour difference to compare with. Keylight's
+renders then keep the pixels of positive saturation unchanged with an alpha of 1 and key the others
+to transparent black: the renders match a key ratio of plus infinity for a negative saturation
+and of 0 for a positive one. At other gains, where the screen's saturation is a rounding residue
+instead of an exact 0, the renders match the ratio to that residue, whose sign then decides.
+
+The default build keys nothing, as for a grey screen
+([section 9](ScreenKeyer.md#9-edge-cases)): with nothing to compare, no pixel is keyed. The
+compatibility build reproduces the sign rule for an exact 0.
+
+Tests: the case `ScreenKeyer zero-saturation screen`; the renders `ScreenKeyer zero-saturation
+screen, negative saturation` and `…, positive saturation` check the default build.
+
+### 1.4 The spatial sizes on non-square pixels
+
+Keylight's renders multiply every spatial size (Clip Rollback, the despots, Screen Dilate, Screen
+Softness and Screen PreBlur) by the pixel aspect ratio of the source, and apply the result along
+both axes: on a source of aspect 2, a Screen Dilate of 2 renders exactly as a dilate of 4 on square
+pixels, along $x$ and $y$ alike; on aspects of 0.5 and 1.0667 the factor is the same. The project
+format's aspect plays no part. No coordinate convention gives this factor: a length in the host's
+canonical coordinates would be $s/\mathrm{PAR}$ pixels along $x$ and $s$ along $y$, and a pixel count
+would ignore the aspect.
+
+The default build counts the sizes in pixels, the same along both axes, whatever the aspect
+([section 3](ScreenKeyer.md#3-screen-matte-processing)), as openfx-misc's other filters do; on
+square pixels the two builds agree. The compatibility build multiplies them by the source's aspect.
+
+Tests: the cases `ScreenKeyer PAR 2, …` and `ScreenKeyer PAR of the project, …` (a dilate, a block, a
+softness, a pre-blur, both despots and a rollback, at an aspect of 2 and at hostDemo's 16/15); the
+renders `ScreenKeyer dilate along x at PAR 16/15` and `… along y …` check the default build.
+
+## 2. Behaviours that both builds follow
+
+Section 1 listed the behaviours that only one build reproduces. The behaviours below may also be
+defects, but both builds follow Keylight's renders there: each is either a property of the method
+that users can rely on, or a case outside the normal range of the inputs whose alternative would be
+a guess.
+
+**The grow skips dominated offsets.** The grow operator behind Screen Dilate, the despots and the
+rollback ([section 3.1](ScreenKeyer.md#31-the-grow-operator)) skips a kernel offset whose left or
+lower neighbour has a larger weight and a matte value at least as large. That makes it non-monotone
+on grey mattes (raising a pixel from 0.99 to 1 can lower a neighbour from 0.835 to 0.700), but keeps
+a straight edge closer to its sub-pixel coverage: at a size of 0.75 the pixel just past the edge is
+0.834, against an ideal 0.75 and 0.890 without the skip. Tests: the cases `ScreenKeyer dilate 0.6,
+step`, `… 0.75, step` and `… 1.3, step`, and the render `ScreenKeyer grow skip`.
+
+**The core rectangle comes first.** From a size of 1.5 up, the renders match a chain that visits a
+core rectangle of offsets first, then the others in raster order. The rule was read off pairs of
+grey pixels: every output pixel that two grey pixels reach tells which of the two offsets the chain
+visited first. Tests: the cases `ScreenKeyer dilate 2.5`, `ScreenKeyer dilate 2.5, cells`, `… 3.5,
+cells` and `… 4, cells`.
+
+**The Screen Balance follows the Screen Colour.** Each edit of the Screen Colour in Keylight's panel
+sets the Screen Balance to 0.95 when the colour's blue is the largest of its channels, and to 0.5
+otherwise, until the balance is set by hand; a scripted change of the colour does not
+([section 1.1](ScreenKeyer.md#11-balance-weights-and-saturation)). This was measured by hand in the
+panel; the comparison cases set the balance explicitly. Tests: the renders `ScreenKeyer balance from
+a blue screen` and its three neighbours, for ScreenKeyer's rule.
+
+**The softness stops growing past the image size.** Past a box radius of the image size less one,
+the renders act as if the radius were that size less one, with each pass repeating the edges of its
+own input ([section 3.3](ScreenKeyer.md#33-softness)). Real settings never reach it (above a
+softness of 5757 on a 1920-pixel axis). Test: `test_param_ranges.py`'s renders outside the slider
+ranges, Screen Softness 630.784 on a 32-pixel image (section 4).
+
+**Clip Rollback with both clip levels below a size of 1.** At sizes of 1 and above, the renders match
+the rollback of [section 3.2](ScreenKeyer.md#32-rollback) on ramps. Below 1 they fit no single
+formula: on grey steps they are asymmetric, as the grow is below 1.5. Both builds keep the rule of
+the sizes from 1, which is continuous and symmetric. Test: the case `ScreenKeyer rollback 0.5, clip
+0.2-0.8, steps`, a documented expected failure (five columns differ, by up to 0.066).
+
+**The source alpha outside $[0, 1]$.** With Add To Inside Mask, the renders match an inside mask
+$m + a(1 - m)$ that is neither clamped before the sum nor capped after it: a source alpha of 1.5
+extrapolates the colour and raises the final alpha above 1, and the Status view's blue weight goes
+above 1 too. With Normal, they match a source alpha capped at 1 but not clamped below 0: a negative
+source alpha makes the colour and the final alpha negative. A negative, NaN or infinite sum gives
+no inside mask, and a NaN or infinite source alpha leaves Normal without effect. The final alpha caps only the colour term at 1,
+$\max(\alpha_3, \min(\max_i C_{3,i}, 1))$, and the Intermediate Result view clamps it to $[0, 1]$
+([section 5](ScreenKeyer.md#5-masks-and-source-alpha)). Tests: the cases `ScreenKeyer source alpha
+Normal, out of range, …` and `ScreenKeyer source alpha Add To Inside Mask, out of range, …` (source
+alphas from -1 to 3), and the renders `ScreenKeyer source alpha Normal above 1`, `ScreenKeyer Add To
+Inside Mask above 1` and `ScreenKeyer final alpha above 1`.
+
+**NaN under spatial processing.** On a flat matte of 0.5, a NaN pixel softens, grows, erodes and
+closes in Keylight's renders exactly as a pixel of matte 1 (within $4.6 \times 10^{-5}$), and the
+maxima of a matte and a colour drop a NaN channel and keep a NaN matte
+([section 9](ScreenKeyer.md#9-edge-cases)). Both builds follow this. It has no automated test:
+hostDemo accepts only finite inputs, and a finite source never gives a NaN matte; the measurement is
+a single-threaded render of that flat matte with one NaN pixel.
+
+**Unpremultiply Result down to $2^{-24}$.** The renders match a division of the colour by every
+final alpha of at least $2^{-24}$ in magnitude, however small, and a colour of 0 below it: a pure
+screen colour keys to an alpha of exactly 0, and the alphas that an outside mask or a source alpha
+makes tiny are divided back to the foreground's colour. ScreenKeyer uses the same threshold, the
+spacing of single-precision values just below 1, below which an alpha is a rounding residue
+([section 6](ScreenKeyer.md#6-views)). Tests: the cases `ScreenKeyer unpremultiply, tiny alphas`,
+`…, pure screen` and `…, tiny source alphas`.
+
+**The inside mask adds to the processed matte.** The renders match an inside mask that raises the
+processed matte, not the Screen Matte view's $\max(\alpha_s, \max_i C_i)$
+([section 5](ScreenKeyer.md#5-masks-and-source-alpha)). Tests: the cases `ScreenKeyer inside mask,
+clip black 0.5` and `…, Combined Matte`, and the render `ScreenKeyer inside mask on the processed
+matte`.
+
+## 3. Differences that no build reproduces
+
+Section 2 ended the list of behaviours that ScreenKeyer follows. The differences below come from how
+Keylight's renders compute, not from what they compute, so neither build reproduces them.
+
+**Sixteen-bit mattes and masks.** The renders match a screen matte truncated to multiples of
+$1/65535$ before and after the spatial processing, and inside and outside masks truncated to
+multiples of $1/65535$ (and an outside mask floored to a multiple of $2^{-16}$). ScreenKeyer keeps
+them in floating point. The difference is up to about $1.5 \times 10^{-5}$ in the matte, below the
+tests' tolerance, except where a parameter scales it: an Inside Replace Colour of -10 or 11 scales
+the mask's truncation to $1.6 \times 10^{-4}$ in the colour. Test: `test_param_ranges.py`'s renders
+outside the slider ranges, Inside Replace Colour -10 and 11, known differences with a bound of
+$2 \times 10^{-4}$.
+
+**Stripes of rows with several threads.** With several render threads, Keylight's renders of the
+grow, the despots and the rollback change from one render to the next near the boundaries of the
+horizontal stripes of rows that each thread renders, by up to 0.46 on synthetic mattes. The
+single-threaded renders are deterministic, and ScreenKeyer follows them; its own results do not
+depend on threads or tiles. Test: every comparison case renders Keylight
+with one thread, and two full runs gave the same results.
+
+**Rounding residues of the final alpha.** Where the source alpha is 0 under Source Alpha Normal,
+some of Keylight's final alphas are residues of $3 \times 10^{-8}$ or $6 \times 10^{-8}$ instead of 0,
+and Unpremultiply Result divides them into the colour of the matte before the source alpha; which
+pixels keep a residue follows the rounding of a single-precision computation, not a rule.
+ScreenKeyer's alpha there is 0, and its unpremultiplied colour 0. Test: the case `ScreenKeyer
+unpremultiply, source alpha Normal, every stage`, a documented expected failure (80 of 1024 pixels
+differ, by up to 1 in colour).
+
+**The pre-blur and non-finite or huge values.** In Keylight's renders, a NaN or an infinite source
+channel spoils the blurred source over the whole quadrant above and to the right of it, and finite
+values of $10^6$ leave residues of up to 0.07 in the matte along the blur's passes. ScreenKeyer's blur
+counts a NaN as 0 and spreads nothing ([section 8](ScreenKeyer.md#8-pre-blur)). There is no
+automated test, for the same reason as NaN above; the measurement is single-threaded renders of a
+40 by 40 image with one special pixel, at pre-blurs of 0.5, 1 and 2.
+
+**The last column at a non-square project aspect.** With the pixel aspect ratio of hostDemo's
+project (16/15) and no spatial processing or pre-blur, Keylight's output loses the last column of
+its source (colour 0, alpha as for a black pixel); with any spatial stage it keeps it. ScreenKeyer
+keeps it. Test: the case `ScreenKeyer PAR of the project`, a documented expected failure whose twin
+compares the other columns at the standard tolerance.
+
+**The described range of the size sliders.** Keylight describes the sliders of its spatial sizes as
+spanning 0.028 of the width of the project's format (57.344 for 2048 pixels). ScreenKeyer describes
+them as 0 to 50 (-50 to 50 for Screen Dilate) and sets them to 0.028 of the source format's width on
+the hosts that let a plug-in change a slider's range. Test: `test_param_ranges.py`, a known
+difference of the six size parameters.
+
+## 4. Open differences
+
+The last differences are those whose rule is not known yet; each is a strict expected failure with a
+twin that bounds it.
+
+**The grow on grey mattes at a size of 2.** On the 32 by 32 grey test matte, one pixel differs by
+$1.6 \times 10^{-4}$ at a Screen Dilate of 2, where three or more grey neighbours interact; pairs of
+grey pixels match at every size measured. Test: the case `ScreenKeyer dilate 2, random`.
+
+**Clip Rollback with both clip levels on grey steps.** At a size of 1 with Clip Black 0.2 and Clip
+White 0.8, on steps of eight grey levels, the pixel just left of a higher step (where the clipped
+matte, 0.619, is above the unclipped one, 0.571, and the twice-clipped one, 0.524) is the clipped
+matte in Keylight's renders and the unclipped matte in ScreenKeyer's, 0.048 apart; at 1.5, three more
+columns differ by as much. Ramps, and steps with Clip White 0.6 at a size of 3, match. Tests: the
+cases `ScreenKeyer rollback 1, clip 0.2-0.8, steps` and `ScreenKeyer rollback 1.5, clip 0.2-0.8,
+steps`.
+
+**A Screen Softness far outside the slider.** At 630.784 on a 32-pixel image, most values differ by
+up to $5.1 \times 10^{-4}$: Keylight's box radius stops at the image size less one, as ScreenKeyer's
+does, but where its rule switches between the radii measured (19.4 and 210) is not known. Test:
+`test_param_ranges.py`'s renders outside the slider ranges, a known difference with a bound of
+$6.2 \times 10^{-4}$.

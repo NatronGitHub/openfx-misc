@@ -1253,8 +1253,8 @@ growKernel(double radius,
 // (all of weight 1; 1 by 1 half-sizes at 1.5 and 2, 1 by 2 at 2.5, 2 by 2 at 3 and 3.5). Neighbours outside
 // the image are skipped, and so is an offset whose left (dx - 1) or lower (dy - 1) kernel neighbour
 // has a larger weight and a value at least a_j: that neighbour already counted the same edge. An
-// erosion is 1 - grow(1 - a). This follows the reference implementation's renders (ScreenKeyer.md,
-// section 10, for the sizes that differ).
+// erosion is 1 - grow(1 - a). This follows the reference implementation's renders
+// (ScreenKeyer-compat.md, section 4, for the sizes that differ).
 // Doubted: the skip makes the operator non-monotone on grey mattes: with a Screen Dilate of 1.7, a
 // pixel whose neighbours at (2, 0) and (2, 1) are 0.99 and 1 gets 0.835, and raising the first to
 // 1 lowers it to 0.700.
