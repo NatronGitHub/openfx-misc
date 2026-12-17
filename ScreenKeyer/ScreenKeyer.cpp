@@ -371,11 +371,26 @@ nanMax(double a,
     return std::max(a, b);
 }
 
+// The largest channel of the colour c, NaN if any is NaN.
+inline double
+nanMax3(const double c[3])
+{
+    return nanMax( c[0], nanMax(c[1], c[2]) );
+}
+
 // v clamped to [0, 1]; NaN stays NaN.
 inline double
 clamp01(double v)
 {
     return v < 0. ? 0. : (v > 1. ? 1. : v);
+}
+
+// The matte a raised to the largest channel of the colour c, clamped to [0, 1] (NaN stays NaN).
+inline double
+legalMatte(double a,
+           const double c[3])
+{
+    return clamp01( nanMax( a, nanMax3(c) ) );
 }
 
 // v clamped to [0, 1]; NaN gives 0 (a lerp amount, a mask).
@@ -615,6 +630,27 @@ writePixels(Image& img,
     });
 }
 
+// Writes the RGBA buffer in over rect into img (an alpha image takes its alpha).
+void
+writeImage(Image& img,
+           const OfxRectI& rect,
+           const Buffer& in)
+{
+    switch ( img.getPixelDepth() ) {
+    case eBitDepthUByte:
+        writePixels<unsigned char, 255>(img, rect, in);
+        break;
+    case eBitDepthUShort:
+        writePixels<unsigned short, 65535>(img, rect, in);
+        break;
+    case eBitDepthFloat:
+        writePixels<float, 1>(img, rect, in);
+        break;
+    default:
+        throwSuiteStatusException(kOfxStatErrUnsupported);
+    }
+}
+
 //////////////////////////////////////////////////////////////////////////////
 // Source crops (ScreenKeyer.md, "Source crops").
 
@@ -685,6 +721,71 @@ struct CropParams
     }
 };
 
+// What the crop makes of each pixel of the source's bounds image: the pixel of the crop that it
+// shows, or the Edge Colour where a Colour method fills it.
+class CropMap
+{
+public:
+    CropMap(const CropParams& crop,
+            const OfxRectI& image)
+        : _image(image)
+        , _xColor(crop.xMethod == eCropColor)
+        , _yColor(crop.yMethod == eCropColor)
+    {
+        cropAxis(image.x2 - image.x1, crop.left, crop.right, crop.xMethod, _ix, _inX);
+        cropAxis(image.y2 - image.y1, crop.bottom, crop.top, crop.yMethod, _iy, _inY);
+    }
+
+    // Whether a Colour method fills the pixel (x, y).
+    bool filled(int x,
+                int y) const
+    {
+        return ( _xColor && !_inX[x - _image.x1] ) || ( _yColor && !_inY[y - _image.y1] );
+    }
+
+    // The pixel of the crop that (x, y) shows (where it is not filled).
+    int sourceX(int x) const { return _image.x1 + _ix[x - _image.x1]; }
+    int sourceY(int y) const { return _image.y1 + _iy[y - _image.y1]; }
+
+    // The rectangle that the crop keeps.
+    OfxRectI kept() const
+    {
+        const int w = _image.x2 - _image.x1, h = _image.y2 - _image.y1;
+        OfxRectI k;
+
+        k.x1 = _image.x1 + (int)( std::find(_inX.begin(), _inX.end(), 1) - _inX.begin() );
+        k.x2 = _image.x1 + w - (int)( std::find(_inX.rbegin(), _inX.rend(), 1) - _inX.rbegin() );
+        k.y1 = _image.y1 + (int)( std::find(_inY.begin(), _inY.end(), 1) - _inY.begin() );
+        k.y2 = _image.y1 + h - (int)( std::find(_inY.rbegin(), _inY.rend(), 1) - _inY.rbegin() );
+
+        return k;
+    }
+
+private:
+    OfxRectI _image;
+    bool _xColor, _yColor;
+    std::vector<int> _ix, _iy;
+    std::vector<char> _inX, _inY;
+};
+
+// The one-channel buffer out over rect (inside image): where the crop fills a pixel, fill(x, y);
+// elsewhere, the pixel of the one-channel buffer kept (over the crop's pixels) that the crop shows.
+template<class F>
+void
+mapThroughCrop(const CropMap& map,
+               const Buffer& kept,
+               const OfxRectI& rect,
+               const F& fill,
+               Buffer& out)
+{
+    out = Buffer(rect, 1);
+    forEachRow(rect.y1, rect.y2, [&](int y) {
+        for (int x = rect.x1; x < rect.x2; ++x) {
+            *out.at(x, y) = map.filled(x, y) ? (float)fill(x, y) : *kept.at( map.sourceX(x), map.sourceY(y) );
+        }
+    });
+}
+
 // The cropped source over rect (inside the source's bounds srcBounds), from the source pixels src
 // (which cover srcBounds when the crop is active, rect otherwise).
 void
@@ -702,21 +803,11 @@ cropSource(const Buffer& src,
 
         return;
     }
-    std::vector<int> ix, iy;
-    std::vector<char> inX, inY;
-    cropAxis(srcBounds.x2 - srcBounds.x1, crop.left, crop.right, crop.xMethod, ix, inX);
-    cropAxis(srcBounds.y2 - srcBounds.y1, crop.bottom, crop.top, crop.yMethod, iy, inY);
+    const CropMap map(crop, srcBounds);
     forEachRow(rect.y1, rect.y2, [&](int y) {
-        const int ry = y - srcBounds.y1;
         for (int x = rect.x1; x < rect.x2; ++x) {
-            const int rx = x - srcBounds.x1;
-            float* o = out.at(x, y);
-            if ( ( (crop.xMethod == eCropColor) && !inX[rx] ) || ( (crop.yMethod == eCropColor) && !inY[ry] ) ) {
-                std::copy(crop.edge, crop.edge + 4, o);
-            } else {
-                const float* p = src.at(srcBounds.x1 + ix[rx], srcBounds.y1 + iy[ry]);
-                std::copy(p, p + 4, o);
-            }
+            const float* p = map.filled(x, y) ? crop.edge : src.at( map.sourceX(x), map.sourceY(y) );
+            std::copy( p, p + 4, out.at(x, y) );
         }
     });
 }
@@ -1523,13 +1614,12 @@ processMatte(const Buffer& a,
             cur.data[i] = (float)std::max( std::min(t1.data[i], capped.data[i]), (float)std::min( (double)t2.data[i], v ) );
         });
     }
-    if (p.despotBlack > 0.) {
-        grow(cur, p.despotBlack, image, aborted, t1);
-        grow(t1, -p.despotBlack, image, aborted, cur);
-    }
-    if (p.despotWhite > 0.) {
-        grow(cur, -p.despotWhite, image, aborted, t1);
-        grow(t1, p.despotWhite, image, aborted, cur);
+    // a despot grows by r then by -r: Despot Black dilates first, Despot White erodes first
+    for (const double r : { p.despotBlack, -p.despotWhite }) {
+        if (r != 0.) {
+            grow(cur, r, image, aborted, t1);
+            grow(t1, -r, image, aborted, cur);
+        }
     }
     if (p.dilate != 0.) {
         grow(cur, p.dilate, image, aborted, t1);
@@ -1557,23 +1647,14 @@ cropProcessMatte(const Buffer& a,
                  const AbortFn& aborted,
                  Buffer& out)
 {
-    const int w = image.x2 - image.x1, h = image.y2 - image.y1;
-    std::vector<int> ix, iy;
-    std::vector<char> inX, inY;
-    cropAxis(w, crop.left, crop.right, crop.xMethod, ix, inX);
-    cropAxis(h, crop.bottom, crop.top, crop.yMethod, iy, inY);
-    OfxRectI kept;
-    kept.x1 = image.x1 + (int)( std::find(inX.begin(), inX.end(), 1) - inX.begin() );
-    kept.x2 = image.x1 + w - (int)( std::find(inX.rbegin(), inX.rend(), 1) - inX.rbegin() );
-    kept.y1 = image.y1 + (int)( std::find(inY.begin(), inY.end(), 1) - inY.begin() );
-    kept.y2 = image.y1 + h - (int)( std::find(inY.rbegin(), inY.rend(), 1) - inY.rbegin() );
+    const CropMap map(crop, image);
+    const OfxRectI kept = map.kept();
     Buffer keptIn(kept, 1);
-    for (int y = kept.y1; y < kept.y2; ++y) {
+    forEachRow(kept.y1, kept.y2, [&](int y) {
         std::copy( a.at(kept.x1, y), a.at(kept.x1, y) + (kept.x2 - kept.x1), keptIn.at(kept.x1, y) );
-    }
+    });
     Buffer processed;
     processMatte(keptIn, p, kept, aborted, processed);
-    out = Buffer(a.rect, 1);
 #ifdef SCREENKEYER_KL_COMPAT
     // The reference implementation: where the Colour method fills the source and a spatial stage
     // is on, the processed matte is the mean of the Edge Colour's red, green and blue, whatever its
@@ -1587,19 +1668,10 @@ cropProcessMatte(const Buffer& a,
     // gives, so that the result is continuous in the sizes.
     (void)fill;
     const float edgeMean = (float)( ( (double)crop.edge[0] + crop.edge[1] + crop.edge[2] ) / 3. );
-#endif
-    forEachRow(a.rect.y1, a.rect.y2, [&](int y) {
-        const int ry = y - image.y1;
-        for (int x = a.rect.x1; x < a.rect.x2; ++x) {
-            const int rx = x - image.x1;
-            const bool filled = ( (crop.xMethod == eCropColor) && !inX[rx] ) || ( (crop.yMethod == eCropColor) && !inY[ry] );
-#ifdef SCREENKEYER_KL_COMPAT
-            *out.at(x, y) = filled ? edgeMean : *processed.at(image.x1 + ix[rx], image.y1 + iy[ry]);
+    mapThroughCrop(map, processed, a.rect, [&](int, int) { return edgeMean; }, out);
 #else
-            *out.at(x, y) = filled ? (float)clipMatte(*fill.at(x, y), p.clipMin, p.clipMax) : *processed.at(image.x1 + ix[rx], image.y1 + iy[ry]);
+    mapThroughCrop(map, processed, a.rect, [&](int x, int y) { return clipMatte(*fill.at(x, y), p.clipMin, p.clipMax); }, out);
 #endif
-        }
-    });
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -1905,12 +1977,7 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
     const OfxRectI work = rectIntersect(window, image);
     if ( !src.get() || Coords::rectIsEmpty(work) ) {
         // transparent black outside the source
-        switch ( dst->getPixelDepth() ) {
-        case eBitDepthUByte: writePixels<unsigned char, 255>(*dst, window, out); break;
-        case eBitDepthUShort: writePixels<unsigned short, 65535>(*dst, window, out); break;
-        case eBitDepthFloat: writePixels<float, 1>(*dst, window, out); break;
-        default: throwSuiteStatusException(kOfxStatErrUnsupported);
-        }
+        writeImage(*dst, window, out);
 
         return;
     }
@@ -1972,92 +2039,77 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
     Buffer alpha; // the legalised matte of the unblurred source
     Buffer processed; // the processed screen matte
     if (keyed) {
-        alpha = Buffer(matteRect, 1);
-        Buffer despilledMax(matteRect, 1); // the largest channel of the despilled colour
-        forEachRow(matteRect.y1, matteRect.y2, [&](int y) {
-            for (int x = matteRect.x1; x < matteRect.x2; ++x) {
-                const float* p = source.at(x, y);
-                const double X[3] = { p[0], p[1], p[2] };
-                const double ka = alphaKey.key(X);
-                const double kd = ganged ? ka : despillKey.key(X);
-                double D[3];
-                despillKey.despill(X, kd, D);
-                const double dMax = nanMax( D[0], nanMax(D[1], D[2]) );
-                *despilledMax.at(x, y) = (float)dMax;
-                *alpha.at(x, y) = (float)clamp01( nanMax(1. - ka, dMax) );
-            }
-        });
-        // the matte before processing. With the pre-blur and spatial processing, the matte of the blurred
-        // source (its key legalised with its own despilled colour); with the pre-blur alone, the key of
-        // the blurred source legalised with the despilled colour of the source, which the pre-blur does
-        // not change
-        const bool spatial = matte.spatial();
-        Buffer matteIn;
-        if (preBlur > 0.) {
-            Buffer rgb(sourceRect, 3);
-            forEachPixel(sourceRect, [&](size_t i) {
-                std::copy(&source.data[4 * i], &source.data[4 * i] + 3, &rgb.data[3 * i]);
-            });
-            Buffer blurred;
-            try {
-                blurPlane(rgb, preBlur, image, false, aborted, blurred);
-            } catch (const RenderError& e) {
-                setPersistentMessage( Message::eMessageError, "", e.what() );
-                throwSuiteStatusException(kOfxStatFailed);
-            }
-            matteIn = Buffer(matteRect, 1);
+        try {
+            alpha = Buffer(matteRect, 1);
+            Buffer despilledMax(matteRect, 1); // the largest channel of the despilled colour
             forEachRow(matteRect.y1, matteRect.y2, [&](int y) {
                 for (int x = matteRect.x1; x < matteRect.x2; ++x) {
-                    const float* p = blurred.at(x, y);
+                    const float* p = source.at(x, y);
                     const double X[3] = { p[0], p[1], p[2] };
                     const double ka = alphaKey.key(X);
-                    double dMax = *despilledMax.at(x, y);
-                    if (spatial) {
-                        double D[3];
-                        despillKey.despill(X, ganged ? ka : despillKey.key(X), D);
-                        dMax = nanMax( D[0], nanMax(D[1], D[2]) );
-                    }
-                    *matteIn.at(x, y) = (float)clamp01( nanMax(1. - ka, dMax) );
+                    const double kd = ganged ? ka : despillKey.key(X);
+                    double D[3];
+                    despillKey.despill(X, kd, D);
+                    *despilledMax.at(x, y) = (float)nanMax3(D);
+                    *alpha.at(x, y) = (float)legalMatte(1. - ka, D);
                 }
             });
-            if ( crop.active() && !spatial ) {
-                // Outside the kept rectangle, as if the crop came after the blur: the pixels that a Colour
-                // method fills key from the unblurred Edge Colour, the others take the blurred matte of the
-                // kept pixel that the crop method maps them to (measured on the reference's renders with
-                // Colour and Repeat crops; Reflect and Wrap use their own maps). With spatial processing,
-                // cropProcessMatte maps the processed matte the same way.
-                std::vector<int> ix, iy;
-                std::vector<char> inX, inY;
-                cropAxis(image.x2 - image.x1, crop.left, crop.right, crop.xMethod, ix, inX);
-                cropAxis(image.y2 - image.y1, crop.bottom, crop.top, crop.yMethod, iy, inY);
-                Buffer mapped(matteRect, 1);
+            // the matte before processing. With the pre-blur and spatial processing, the matte of the
+            // blurred source (its key legalised with its own despilled colour); with the pre-blur alone,
+            // the key of the blurred source legalised with the despilled colour of the source, which the
+            // pre-blur does not change
+            const bool spatial = matte.spatial();
+            Buffer matteIn;
+            if (preBlur > 0.) {
+                Buffer rgb(sourceRect, 3);
+                forEachPixel(sourceRect, [&](size_t i) {
+                    std::copy(&source.data[4 * i], &source.data[4 * i] + 3, &rgb.data[3 * i]);
+                });
+                Buffer blurred;
+                blurPlane(rgb, preBlur, image, false, aborted, blurred);
+                matteIn = Buffer(matteRect, 1);
                 forEachRow(matteRect.y1, matteRect.y2, [&](int y) {
-                    const int ry = y - image.y1;
                     for (int x = matteRect.x1; x < matteRect.x2; ++x) {
-                        const int rx = x - image.x1;
-                        const bool filled = ( (crop.xMethod == eCropColor) && !inX[rx] ) || ( (crop.yMethod == eCropColor) && !inY[ry] );
-                        *mapped.at(x, y) = filled ? *alpha.at(x, y) : *matteIn.at(image.x1 + ix[rx], image.y1 + iy[ry]);
+                        const float* p = blurred.at(x, y);
+                        const double X[3] = { p[0], p[1], p[2] };
+                        const double ka = alphaKey.key(X);
+                        double D[3];
+                        if (spatial) {
+                            despillKey.despill(X, ganged ? ka : despillKey.key(X), D);
+                        } else {
+                            D[0] = D[1] = D[2] = *despilledMax.at(x, y);
+                        }
+                        *matteIn.at(x, y) = (float)legalMatte(1. - ka, D);
                     }
                 });
-                matteIn = std::move(mapped);
+                if ( crop.active() && !spatial ) {
+                    // Outside the kept rectangle, as if the crop came after the blur: the pixels that a
+                    // Colour method fills key from the unblurred Edge Colour, the others take the blurred
+                    // matte of the kept pixel that the crop method maps them to (measured on the
+                    // reference's renders with Colour and Repeat crops; Reflect and Wrap use their own
+                    // maps). With spatial processing, cropProcessMatte maps the processed matte the same
+                    // way.
+                    Buffer mapped;
+                    mapThroughCrop(CropMap(crop, image), matteIn, matteRect, [&](int x, int y) { return *alpha.at(x, y); }, mapped);
+                    matteIn = std::move(mapped);
+                }
             }
-        }
-        if ( abort() ) {
-            return;
-        }
-        try {
+            if ( abort() ) {
+                return;
+            }
             if ( spatial && crop.active() ) {
                 cropProcessMatte( (preBlur > 0.) ? matteIn : alpha, alpha, matte, image, crop, aborted, processed );
             } else {
                 processMatte( (preBlur > 0.) ? matteIn : alpha, matte, image, aborted, processed );
             }
+            matteIn = Buffer();
+            if ( abort() ) {
+                return;
+            }
         } catch (const RenderError& e) {
+            // a spatial size too large for this image (blurPlane, grow)
             setPersistentMessage( Message::eMessageError, "", e.what() );
             throwSuiteStatusException(kOfxStatFailed);
-        }
-        matteIn = Buffer();
-        if ( abort() ) {
-            return;
         }
     }
 
@@ -2079,14 +2131,9 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
     const bool hasOutside = outM.get() != 0;
 #ifdef SCREENKEYER_KL_COMPAT
     // the pixels that a Colour crop fills (for the Inside Mask view with Add To Inside Mask)
-    std::vector<int> cropIx, cropIy;
-    std::vector<char> cropInX, cropInY;
     const bool colourFill = (view == eViewInsideMask) && (sourceAlpha == eSourceAlphaAddToInsideMask) && crop.active() &&
                             (crop.xMethod == eCropColor || crop.yMethod == eCropColor);
-    if (colourFill) {
-        cropAxis(image.x2 - image.x1, crop.left, crop.right, crop.xMethod, cropIx, cropInX);
-        cropAxis(image.y2 - image.y1, crop.bottom, crop.top, crop.yMethod, cropIy, cropInY);
-    }
+    std::unique_ptr<const CropMap> fillMap( colourFill ? new CropMap(crop, image) : 0 );
 #endif
 
     forEachRow(work.y1, work.y2, [&](int y) {
@@ -2127,9 +2174,7 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                 // Changed: the view shows the mask that the matte uses, as the other matte views do.
                 // (The labels and hints describe the default build, also in this one.)
                 const double add = (sourceAlpha == eSourceAlphaAddToInsideMask) ? sa : 0.;
-                const bool filled = colourFill &&
-                                    ( ( (crop.xMethod == eCropColor) && !cropInX[x - image.x1] ) ||
-                                      ( (crop.yMethod == eCropColor) && !cropInY[y - image.y1] ) );
+                const bool filled = fillMap && fillMap->filled(x, y);
                 for (int c = 0; c < 3; ++c) {
                     o[c] = (float)( rawIn + (filled ? p[c] : add) );
                 }
@@ -2165,7 +2210,7 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
             const double as = *processed.at(x, y);
             double C[3] = { D[0], D[1], D[2] };
             replaceColour(C, X, D, kd, a, as, screenReplace, screenReplaceColor);
-            const double a1 = clamp01( nanMax( as, nanMax( C[0], nanMax(C[1], C[2]) ) ) );
+            const double a1 = legalMatte(as, C);
             // inside mask: a blend towards the opaque pixel
             double C2[3] = { C[0], C[1], C[2] };
             double a2 = a1;
@@ -2187,7 +2232,7 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                 }
                 a3 *= sa;
             }
-            const double af = clamp01( nanMax( a3, nanMax( C3[0], nanMax(C3[1], C3[2]) ) ) );
+            const double af = legalMatte(a3, C3);
 
             switch (view) {
             case eViewScreenMatte:
@@ -2253,12 +2298,7 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
         }
     });
 
-    switch ( dst->getPixelDepth() ) {
-    case eBitDepthUByte: writePixels<unsigned char, 255>(*dst, window, out); break;
-    case eBitDepthUShort: writePixels<unsigned short, 65535>(*dst, window, out); break;
-    case eBitDepthFloat: writePixels<float, 1>(*dst, window, out); break;
-    default: throwSuiteStatusException(kOfxStatErrUnsupported);
-    }
+    writeImage(*dst, window, out);
 } // ScreenKeyerPlugin::render
 
 bool
