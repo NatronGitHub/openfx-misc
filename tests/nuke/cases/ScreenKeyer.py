@@ -726,14 +726,11 @@ CASES += [
 # The issues of the known differences.
 ISSUE_GROW_ORDER = 717
 ISSUE_ROLLBACK = 718
-ISSUE_PAR_COLUMN = 719
 ISSUES = {
     ISSUE_GROW_ORDER: "ScreenKeyer: the grow operator's offset order at "
                       "sizes 2 and 2.5 on grey mattes",
     ISSUE_ROLLBACK: "ScreenKeyer: Clip Rollback with both clips on grey "
                     "steps",
-    ISSUE_PAR_COLUMN: "tests/nuke: the reference's keyer loses the last "
-                      "column at hostDemo's PAR",
 }
 
 # The known differences. The reference side renders with one thread (see
@@ -757,17 +754,19 @@ KNOWN = {
         ("ScreenKeyer rollback 1, clip 0.2-0.8, steps", twin(43, .048)),
         ("ScreenKeyer rollback 1.5, clip 0.2-0.8, steps", twin(139, .048)),
     ],
-    ISSUE_PAR_COLUMN: [
-        # With the PAR of hostDemo's project (768/720) on the reference
-        # side and no spatial processing or pre-blur, the reference's output
-        # loses the last column of its source (x = 31: colour 0, alpha as
-        # for a black pixel); the cases "PAR of the project, ..." keep it.
-        # The twin compares the other columns at the standard tolerance.
+    # The intended differences (DOCUMENTED): a defect of the reference
+    # that ScreenKeyer does not copy (#719), and those of #729, by behaviour.
+    DOCUMENTED: [
+        # #719: with the PAR of hostDemo's project (768/720) on the
+        # reference side and no spatial processing or pre-blur, the
+        # reference's output loses the last column of its source (x = 31:
+        # colour 0, alpha as for a black pixel), a defect that depends on
+        # the project's PAR alone; ScreenKeyer keeps it, and so does the
+        # reference with any spatial stage (the cases "PAR of the project,
+        # ..."). The twin compares the other columns at the standard
+        # tolerance.
         ("ScreenKeyer PAR of the project", {"region": (0, 0, WIDTH - 1,
                                                        HEIGHT)}),
-    ],
-    # The intended differences of #729 (DOCUMENTED), by behaviour.
-    DOCUMENTED: [
         # Behaviour 1: where a Colour crop fills the source and a spatial
         # stage is on, ScreenKeyer keeps the Edge Colour's key; the
         # reference's matte there is the mean of its red, green and blue
