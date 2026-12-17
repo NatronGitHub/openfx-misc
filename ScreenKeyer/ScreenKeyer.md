@@ -196,8 +196,16 @@ v \leftarrow 0, \qquad v \leftarrow \max\bigl(v,\; v + w_j\,(\alpha_j - v)\bigr)
 ```
 
 The offsets come in raster order, $\Delta y$ then $\Delta x$ ascending (row 0 at the bottom), except
-that from $|r| = 1.5$ up the offsets of weight 1 with
-$\max(|\Delta x|, |\Delta y|) \le \lfloor |r| + 0.5 \rfloor - 1$ come first. Neighbours outside the
+that from $|r| = 1.5$ up the offsets of a core rectangle $|\Delta y| \le h_y$,
+$|\Delta x| \le h_x$ come first, with
+
+```math
+h_y = \lfloor |r| / \sqrt{2} \rfloor, \qquad h_x = \Bigl\lfloor \sqrt{r^2 - h_y^2} \Bigr\rfloor,
+```
+
+the widest rectangle of offsets whose corner lies within $|r|$, all of weight 1: 1 by 1 (in
+half-sizes) at 1.5 and 2, 1 by 2 at 2.5, 2 by 2 at 3 and 3.5, 2 by 3 at 4. The order within the
+core does not matter, since every weight there is 1. Neighbours outside the
 image are skipped, and so is an offset whose left ($\Delta x - 1$) or lower ($\Delta y - 1$)
 kernel neighbour has a larger weight and a matte value at least $\alpha_j$: that neighbour already
 counted the same edge. A negative $r$ is the same operator on $1 - \alpha$. This matches the
@@ -395,10 +403,9 @@ pixel to transparent black; an infinite other channel gives a key of 0. NaN in a
 ## 10. Known limitations
 
 The grow operator of section 3.1 follows the reference's renders on binary and grey mattes at the
-sizes tested (up to 1.5, among them 0.6, 0.75 and 1.3 on a straight edge; 2 on binary mattes; and
-3 and -3), and the despots inherit it. On a grey
-matte, a few pixels differ at 2.5 (by up to 0.023) and at 2 (by 1.6e-4): the order in which the
-reference visits the offsets of those sizes is not fully known. The rollback with both clip levels
+sizes tested (up to 1.5, among them 0.6, 0.75 and 1.3 on a straight edge; 2 on binary mattes; 2.5,
+3 and -3 on a grey matte; and 2.5, 3.5 and 4 on pairs of grey pixels), and the despots inherit it.
+On a grey matte, one pixel differs at 2 (by 1.6e-4), where three or more grey neighbours interact. The rollback with both clip levels
 differs on grey steps, by a few columns, and below a size of 1 (section 3.2). The matte processing is not reversible: a despot of the
 opposite polarity (Despot Black on an isolated white pixel) changes the spot instead of keeping it.
 

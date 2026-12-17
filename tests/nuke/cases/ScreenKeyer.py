@@ -213,6 +213,32 @@ IMAGES["sk_steps"] = {
                   for f, s in zip((.8, .6, .3), (.2, .3, .9))) + ("1",),
     "py": _sk_steps}
 
+# Two-pixel cells: four 16 x 16 cells, each with a grey pixel at (6, 6) of
+# the cell and a second one at an offset (1, 2), (0, 2), (3, 1) or (1, 3)
+# from it, of mattes about 0.6 and 0.9 (swapped in two cells), on the
+# screen. Each output pixel that both reach tells which of its two kernel
+# offsets the grow visits first.
+_CELLS = (((0, 0), (1, 2), .6, .9), ((16, 0), (0, 2), .9, .6),
+          ((0, 16), (3, 1), .6, .9), ((16, 16), (1, 3), .9, .6))
+_CELL_PIXELS = {}
+for (_cx, _cy), (_ox, _oy), _a, _b in _CELLS:
+    _CELL_PIXELS[(_cx + 6, _cy + 6)] = _a / 1.615
+    _CELL_PIXELS[(_cx + 6 + _ox, _cy + 6 + _oy)] = _b / 1.615
+
+
+def _sk_cells(x, y):
+    t = _CELL_PIXELS.get((x, y), 0.)
+    return tuple(s + (f - s) * t for f, s in zip((.8, .6, .3), (.2, .3, .9))
+                 ) + (1.,)
+
+
+_CELLS_T = "".join("x == %d && y == %d ? %r : " % (_x, _y, _t)
+                   for (_x, _y), _t in sorted(_CELL_PIXELS.items())) + "0"
+IMAGES["sk_cells"] = {
+    "nuke": tuple("%r + (%r - %r) * (%s)" % (s, f, s, _CELLS_T)
+                  for f, s in zip((.8, .6, .3), (.2, .3, .9))) + ("1",),
+    "py": _sk_cells}
+
 # Spots: the foreground on the left half with screen holes of 1 and 2
 # pixels, the screen on the right half with foreground spots of 1 and 2
 # pixels.
@@ -465,6 +491,13 @@ CASES += [
     sk("ScreenKeyer dilate -1.5, random", dict(BLUE, screenGrowShrink=-1.5)),
 ]
 
+# The order of the grow's offsets: from 1.5 up, a core rectangle of offsets
+# comes first (1 by 2 half-sizes at 2.5, 2 by 2 at 3.5, 2 by 3 at 4), then
+# the others in raster order.
+for _size in (2.5, 3.5, 4.):
+    CASES.append(sk("ScreenKeyer dilate %g, cells" % _size,
+                    dict(BLUE, screenGrowShrink=_size), source="sk_cells"))
+
 # The spatial stages on axis-aligned edges and isolated spots, at whole
 # sizes (the operator of the reference matches there).
 for _size in (1., 2., 3., -1., -2.):
@@ -628,10 +661,10 @@ ISSUES = {
 # largest deviation measured plus the tolerance (2026-12-16).
 KNOWN = {
     ISSUE_GROW_ORDER: [
-        # The order of the grow operator's offsets: the measured order is
-        # exact below 1.5 and at 3 on these images, but at 2.5 two pixels
-        # of the grey matte are 0.023 off and at 2 one pixel 1.6e-4.
-        ("ScreenKeyer dilate 2.5", twin(3, .024)),
+        # The order of the grow operator's offsets: the core rectangle first
+        # makes every size of these images exact (the two-pixel cells at
+        # 2.5, 3.5 and 4 included), but at 2 one pixel of the grey matte is
+        # 1.6e-4 off, where three or more grey neighbours interact.
         ("ScreenKeyer dilate 2, random", twin(2, 2.6e-4)),
     ],
     ISSUE_ROLLBACK: [

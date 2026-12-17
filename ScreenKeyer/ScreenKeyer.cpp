@@ -1141,7 +1141,9 @@ windowMinMax(const Buffer& a,
 // w_j = clamp(|r| + 1 - |j|, 0, 1) (|j| Euclidean), the centre 1. The value of a pixel is a chain of
 // lerps from 0 over the offsets, each reading the unprocessed matte: v = max(v, v + w_j (a_j - v)).
 // The offsets come in raster order (dy, then dx, ascending), except that from |r| = 1.5 up the
-// offsets of weight 1 with max(|dx|, |dy|) <= floor(|r| + 0.5) - 1 come first. Neighbours outside
+// offsets of a core rectangle come first: |dy| <= hy = floor(|r| / sqrt(2)) and
+// |dx| <= hx = floor(sqrt(r^2 - hy^2)), the widest rectangle of offsets whose corner is within |r|
+// (all of weight 1; 1 by 1 half-sizes at 1.5 and 2, 1 by 2 at 2.5, 2 by 2 at 3 and 3.5). Neighbours outside
 // the image are skipped, and so is an offset whose left (dx - 1) or lower (dy - 1) kernel neighbour
 // has a larger weight and a value at least a_j: that neighbour already counted the same edge. An
 // erosion is 1 - grow(1 - a). This follows the reference implementation's renders (ScreenKeyer.md,
@@ -1158,7 +1160,7 @@ windowMinMax(const Buffer& a,
 // over the kernel's square, the centre (weight 1, never skipped) sets v to that value and no later
 // lerp moves it; where the size reaches every pixel of the image from every pixel of rect, every
 // weight is 1 and nothing is skipped, so the chain is the image's maximum; the offsets of weight 1
-// in the inner square (pass 0) are a plain maximum, one sliding maximum per kernel row; and the
+// in the core rectangle (pass 0) are a plain maximum, one sliding maximum per kernel row; and the
 // chain stops once v reaches the largest value of the kernel's square, which no lerp can pass.
 void
 grow(const Buffer& a,
@@ -1213,7 +1215,14 @@ grow(const Buffer& a,
     if ( (double)(dx2 - dx1 + 1) * (dy2 - dy1 + 1) > kMaxGrowWindow ) {
         throw RenderError("ScreenKeyer: a Screen Dilate, Despot or Clip Rollback this large on this image needs too much memory; use a smaller size.");
     }
-    const double inner = std::floor(radius + 0.5) - 1.; // the inner square, from 1.5 up
+    // the core rectangle, from 1.5 up: |dy| <= hy and |dx| <= hx, the widest rectangle of offsets
+    // whose corner is within the radius (all of weight 1)
+    const bool hasCore = radius >= 1.5;
+    const int hy = hasCore ? (int)std::floor(radius / std::sqrt(2.) ) : -1;
+    const int hx = hasCore ? (int)std::floor( std::sqrt(radius * radius - (double)hy * hy) ) : -1;
+    auto inCore = [&](int dx, int dy) {
+        return hasCore && (std::abs(dy) <= hy) && (std::abs(dx) <= hx);
+    };
     auto weightAt = [&](int dx, int dy) {
         return ( (dx == 0) && (dy == 0) ) ? 1. : std::min( std::max(radius + 1. - std::sqrt( (double)dx * dx + (double)dy * dy ), 0.), 1. );
     };
@@ -1228,7 +1237,7 @@ grow(const Buffer& a,
                 if (w <= 0.) {
                     continue;
                 }
-                const bool first = (inner >= 1.) && (w >= 1.) && (std::max(std::abs(dx), std::abs(dy)) <= inner);
+                const bool first = inCore(dx, dy);
                 if ( first == (pass == 0) ) {
                     index[(size_t)(dy - dy1) * width + (dx - dx1)] = (int)offsets.size();
                     offsets.push_back( { dx, dy, w, -1, -1 } );
@@ -1252,7 +1261,7 @@ grow(const Buffer& a,
         }
     }
     index = std::vector<int>();
-    // The offsets of pass 0 (weight 1, in the inner square) are never skipped (no neighbour has a
+    // The offsets of pass 0 (weight 1, in the core rectangle) are never skipped (no neighbour has a
     // larger weight), and the matte is at least 0, so their part of the chain is the plain maximum
     // of the matte over them (up to the rounding of the last lerp). Along each kernel row dy they are
     // the run |dx| <= run[dy] (the weight falls with |dx|): a sliding maximum along the image row
@@ -1260,8 +1269,7 @@ grow(const Buffer& a,
     // from the pass-0 offsets of the window, so the setup costs no more than the window; a run cut
     // by the window gives the same maxima, since the offsets outside it never reach image.
     size_t ringBegin = 0;
-    while ( (ringBegin < offsets.size()) && (inner >= 1.) && (offsets[ringBegin].w >= 1.) &&
-            (std::max(std::abs(offsets[ringBegin].dx), std::abs(offsets[ringBegin].dy)) <= inner) ) {
+    while ( (ringBegin < offsets.size()) && inCore(offsets[ringBegin].dx, offsets[ringBegin].dy) ) {
         ++ringBegin;
     }
     std::vector<int> run( (size_t)(dy2 - dy1 + 1), -1 ); // indexed by dy - dy1; -1: no pass-0 offset
