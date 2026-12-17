@@ -323,7 +323,11 @@ Normal multiplies $C_3$ and $\alpha_3$ by
 $\min(a_s, 1)$, or by 1 where $a_s$ is NaN or infinite. A negative source alpha is not clamped,
 as in the reference implementation's renders: the colour and the alpha go negative, which may be a
 reference bug. The
-final matte is legalised a last time, $\alpha_f = \mathrm{clamp}(\max(\alpha_3, \max_i C_{3,i}), 0, 1)$.
+final matte is raised a last time to the colour, capped at 1:
+$\alpha_f = \max(\alpha_3, \min(\max_i C_{3,i}, 1))$. Within $[0, 1]$ this is a clamp of
+$\max(\alpha_3, \max_i C_{3,i})$; $\alpha_3$ leaves $[0, 1]$ only through the source alpha, above
+1 with Add To Inside Mask and below 0 with Normal, and $\alpha_f$ keeps it, as in the reference
+implementation's renders.
 
 ## 6. Views
 
@@ -336,7 +340,7 @@ final matte is legalised a last time, $\alpha_f = \mathrm{clamp}(\max(\alpha_3, 
 | Outside Mask | the raw component as grey | 1 |
 | Combined Matte | $\alpha_f$ as grey | 1 |
 | Status | see below | 1 |
-| Intermediate Result | the source colour $X$ | $\alpha_f$ |
+| Intermediate Result | the source colour $X$ | $\alpha_f$ clamped to $[0, 1]$ |
 | Final Result | $C_3$; with Unpremultiply Result, $C_3/\alpha_f$ | $\alpha_f$ |
 | Composite | $`C_3 + (1 - \alpha_f)\,\text{Bg}`$ | $`\alpha_f + (1 - \alpha_f)\,\text{Bg}_a`$ |
 
@@ -345,7 +349,8 @@ $\alpha_f \ge 1 - \varepsilon$ and grey elsewhere, then blends, each amount clam
 towards green by the raise of the screen matte processing $\alpha_s - \alpha$, towards blue by
 $m_i(1 - a_0)$, and towards dark red $(0.25, 0, 0)$ by $m_o$ where $`\alpha_2 \gt 0`$ and, with Source
 Alpha Normal, by $1 - a_s$ where the matte before it is positive. Unpremultiply Result divides
-every pixel with $\alpha_f \ge 2^{-24}$, however small, and leaves the colour 0 below it. The
+every pixel with $|\alpha_f| \ge 2^{-24}$, however small (a negative alpha from Source Alpha Normal
+included), and leaves the colour 0 below it. The
 reference implementation's final alphas near 0 are multiples of $2^{-24}$, and its renders divide at
 every one of them; a smaller $\alpha_f$ is a rounding residue of the key (on a pixel within a rounding
 of the screen colour, for example), which the reference computes as 0.

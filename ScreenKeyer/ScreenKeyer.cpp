@@ -140,7 +140,7 @@ enum ViewEnum
 
 #define kParamUnpremultiply "unpremultiply"
 #define kParamUnpremultiplyLabel "Unpremultiply Result"
-#define kParamUnpremultiplyHint "In the Final Result view, divide the colour by the alpha (0 where the alpha is 0, or below 2^-24)."
+#define kParamUnpremultiplyHint "In the Final Result view, divide the colour by the alpha (0 where the alpha is 0, or below 2^-24 in magnitude)."
 
 #define kParamScreenColor "screenColor"
 #define kParamScreenColorLabel "Screen Colour"
@@ -2274,7 +2274,11 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                 }
                 a3 *= sn;
             }
-            const double af = legalMatte(a3, C3);
+            // the final matte: raised to the colour's largest channel capped at 1 (chainMax), the
+            // matte itself not clamped: it leaves [0, 1] only through the source alpha (above 1 with
+            // Add To Inside Mask, negative with Normal)
+            const double C3capped[3] = { std::min(C3[0], 1.), std::min(C3[1], 1.), std::min(C3[2], 1.) };
+            const double af = chainMax(a3, C3capped);
 
             switch (view) {
             case eViewScreenMatte:
@@ -2321,7 +2325,7 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                 o[0] = p[0];
                 o[1] = p[1];
                 o[2] = p[2];
-                o[3] = (float)af;
+                o[3] = (float)clamp01(af);
                 break;
             case eViewComposite:
                 for (int c = 0; c < 3; ++c) {
@@ -2338,8 +2342,9 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
             case eViewFinalResult:
             default:
                 for (int c = 0; c < 3; ++c) {
-                    // divided wherever the alpha is at least kUnpremultiplyMinAlpha, else 0
-                    o[c] = (float)( unpremultiply ? ( (af >= kUnpremultiplyMinAlpha) ? C3[c] / af : 0. ) : C3[c] );
+                    // divided wherever the alpha is at least kUnpremultiplyMinAlpha in magnitude (a
+                    // negative one from Source Alpha Normal included), else 0
+                    o[c] = (float)( unpremultiply ? ( (std::abs(af) >= kUnpremultiplyMinAlpha) ? C3[c] / af : 0. ) : C3[c] );
                 }
                 o[3] = (float)af;
                 break;

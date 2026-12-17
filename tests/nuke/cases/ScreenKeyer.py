@@ -438,6 +438,23 @@ for _view, _inm in (("Final Result", None), ("Final Result", "sk_mask"),
                                         if _inm else {})),
                     source="sk_alpha_range", inm=_inm, channels="rgb"))
 
+# The final alpha caps only the colour term at 1, so it leaves [0, 1]
+# with the source alpha (the Intermediate Result view clamps it)
+for _view in ("Final Result", "Combined Matte", "Intermediate Result"):
+    CASES.append(sk("ScreenKeyer source alpha Normal, out of range, %s"
+                    % _view,
+                    dict(BLUE, sourceAlphaHandling="Normal", show=_view),
+                    source="sk_alpha_range"))
+    CASES.append(sk("ScreenKeyer source alpha Add To Inside Mask, out of "
+                    "range, %s, with InM" % _view,
+                    dict(BLUE, sourceAlphaHandling="Add To Inside Mask",
+                         insideComponent="Alpha", show=_view),
+                    source="sk_alpha_range", inm="sk_mask"))
+CASES.append(sk("ScreenKeyer source alpha Normal, out of range, "
+                "unpremultiply",
+                dict(BLUE, sourceAlphaHandling="Normal", unPreMultiply=True),
+                source="sk_alpha_range"))
+
 # The views, on one setup that uses every stage.
 _ALL = dict(BLUE, screenClipMin=.1, screenClipMax=.8,
             insideComponent="Luminance", outsideComponent="Inverted Alpha",
@@ -459,6 +476,14 @@ CASES += [
     sk("ScreenKeyer unpremultiply, tiny source alphas",
        dict(BLUE, unPreMultiply=True, sourceAlphaHandling="Normal"),
        source="sk_warm_tiny"),
+    # every stage with Source Alpha Normal and Unpremultiply Result: where
+    # the source alpha is 0, some of the reference's final alphas are float
+    # residues of a few 1e-8 that its division turns into colour
+    sk("ScreenKeyer unpremultiply, source alpha Normal, every stage",
+       dict(BLUE, screenClipMin=.37, screenClipMax=.95, screenSoftness=3.9,
+            insideComponent="Inverted Alpha", outsideComponent="Luminance",
+            sourceAlphaHandling="Normal", unPreMultiply=True),
+       inm="sk_mask", outm="sk_mask"),
     sk("ScreenKeyer view Status, clip", dict(BLUE, show="Status",
                                              screenClipMin=.3,
                                              screenClipMax=.6)),
@@ -785,5 +810,15 @@ KNOWN = {
         # 1.5); ScreenKeyer keeps the rule of the sizes from 1 (section 3.2
         # of ScreenKeyer.md). Five columns differ, by up to 0.066.
         ("ScreenKeyer rollback 0.5, clip 0.2-0.8, steps", twin(170, .066)),
+        # Unpremultiply Result where the source alpha is 0 (Source Alpha
+        # Normal): some of the reference's final alphas there are float
+        # rounding residues of 3e-8 or 6e-8 instead of 0, which its division
+        # turns into the colour of the matte before the source alpha;
+        # ScreenKeyer's alpha is 0 and its colour 0. Which pixels keep a
+        # residue follows the rounding of a single-precision computation, not
+        # a rule, and the alpha itself differs by less than the tolerance.
+        # 80 pixels differ, by up to 1 in colour.
+        ("ScreenKeyer unpremultiply, source alpha Normal, every stage",
+         twin(91, 1.1)),
     ],
 }

@@ -57,6 +57,9 @@ tests+=(
     # Add To Inside Mask adds the source alpha as it is: a source alpha of 1.5 without an InM gives
     # an inside mask of 1.5 (1 if it were clamped), which the Inside Mask view shows
     "ScreenKeyer Add To Inside Mask above 1|net.sf.openfx.ScreenKeyer|general|float|mean=1.5,1.5,1.5,1+tol=1e-6||${_sk/solid:0.35,0.3,0.4,1/solid:0.35,0.3,0.4,1.5} sourceAlphaHandling=1 show=3 --frames 0"
+    # The final alpha caps only the colour term at 1: with that inside mask of 1.5, the matte
+    # 0.884615 + 1.5 (1 - 0.884615) = 1.057692 stays above 1 in the Combined Matte
+    "ScreenKeyer final alpha above 1|net.sf.openfx.ScreenKeyer|general|float|mean=1.0577,1.0577,1.0577,1+tol=1e-4||${_sk/solid:0.35,0.3,0.4,1/solid:0.35,0.3,0.4,1.5} sourceAlphaHandling=1 insideReplace=0 show=5 --frames 0"
     # A screen colour that is not grey but has no saturation at its balance ((0.1, 0.7, 0.7) at a
     # balance of 1) keys nothing, as a grey one: each pixel passes unchanged with an alpha of 1,
     # whatever the sign of its saturation.
