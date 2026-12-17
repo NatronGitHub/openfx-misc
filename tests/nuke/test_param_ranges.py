@@ -51,7 +51,10 @@ A known difference is a strict expected failure (KNOWN): a change that the
 maintainer has to decide, a param that openfx-supportext defines (fixed
 there first), or a plug-in that an open pull request fixes. It stays an
 expected failure only while the failing params are exactly those recorded,
-so a new difference fails, and a fixed one passes (a strict XPASS).
+so a new difference fails, and a fixed one passes (a strict XPASS). A
+documented difference (DOCUMENTED, #318), intended or decided, is the same
+strict expected failure, kept apart from the open ones; the renders have
+the same two tables (KNOWN_RENDERS, DOCUMENTED_RENDERS).
 """
 
 import json
@@ -529,15 +532,6 @@ _DECISION = "https://github.com/NatronGitHub/openfx-misc/issues/700"
 # The known differences: plug-in -> (the reason, the params whose checks
 # fail, space-separated). See the module docstring.
 KNOWN = {
-    "net.sf.openfx.ScreenKeyer": (
-        "the reference's sliders of the sizes in pixels span 0.028 of the "
-        "width of the project's format (57.344 for 2048 pixels, -57.344 to "
-        "57.344 for Screen Dilate); the described display ranges stay 0 to "
-        "50 (-50 to 50), and the instance changes them to 0.028 of the "
-        "source format's width on the hosts that allow it (the maintainer's "
-        "decision, 2026-12-15; #720)",
-        "screenPreBlur screenClipRollback screenDilate screenSoftness "
-        "screenDespotBlack screenDespotWhite"),
     "net.sf.openfx.TimeBlur": (
         "Divisions is an Integer, a Double in Nuke, which renders a "
         "fractional Divisions as its floor (2.5 and 2.9 render as 2, with "
@@ -545,6 +539,22 @@ KNOWN = {
         "stays one (the maintainer's decision: " + _DECISION + ")",
         "division"),
 }
+
+# The documented differences (#318): intended or decided, with the same
+# (reason, params) entries and the same strict expected failure as KNOWN.
+DOCUMENTED = {
+    "net.sf.openfx.ScreenKeyer": (
+        "#318: the reference's sliders of the sizes in pixels span 0.028 of "
+        "the width of the project's format (57.344 for 2048 pixels, -57.344 "
+        "to 57.344 for Screen Dilate), a range per format that no OFX "
+        "descriptor can express: the descriptor keeps 0 to 50 (-50 to 50 "
+        "for Screen Dilate), and the instance sets 0.028 of the source "
+        "format's width on the hosts that allow it (the maintainer's "
+        "decision, 2026-12-15)",
+        "screenPreBlur screenClipRollback screenDilate screenSoftness "
+        "screenDespotBlack screenDespotWhite"),
+}
+EXPECTED = dict(KNOWN, **DOCUMENTED)
 
 
 def _dims(value, dimension):
@@ -707,13 +717,18 @@ FAILING_KINDS = ("type", "display", "hard")
 
 
 def test_tables():
-    """KNOWN, KNOWN_RENDERS, HARD_RANGE_EXCEPTIONS and the rule's tables
-    name compared plug-ins (KNOWN_RENDERS: with a probe case, and bounds
-    whose keys name its probes, or "*", with a bound for every probe), and
-    the rule's tables hold valid classes and sides; every compared plug-in
-    has either a probe case or a NO_PROBE_CASE reason, except those in
-    PROBE_CASE_SKIPPED, whose reason cites their issue."""
-    missing = sorted(set(KNOWN_RENDERS) - set(PROBE_CASES))
+    """KNOWN, DOCUMENTED, KNOWN_RENDERS, DOCUMENTED_RENDERS,
+    HARD_RANGE_EXCEPTIONS and the rule's tables name compared plug-ins
+    (KNOWN_RENDERS and DOCUMENTED_RENDERS: with a probe case, and bounds
+    whose keys name its probes, or "*", with a bound for every probe), no
+    plug-in is both KNOWN and DOCUMENTED, and the rule's tables hold valid
+    classes and sides; every compared plug-in has either a probe case or a
+    NO_PROBE_CASE reason, except those in PROBE_CASE_SKIPPED, whose reason
+    cites their issue."""
+    assert not set(KNOWN) & set(DOCUMENTED), "both KNOWN and DOCUMENTED"
+    assert not set(KNOWN_RENDERS) & set(DOCUMENTED_RENDERS), (
+        "both KNOWN_RENDERS and DOCUMENTED_RENDERS")
+    missing = sorted(set(EXPECTED_RENDERS) - set(PROBE_CASES))
     assert not missing, "no probe case: %s" % missing
     # neither: the plug-in would drop out of test_renders_outside_slider;
     # both: its probe case would never run (NO_PROBE_CASE skips first)
@@ -730,7 +745,7 @@ def test_tables():
     for plugin, issue in PROBE_CASE_SKIPPED.items():
         assert re.search(re.escape(issue) + r"\b", NO_PROBE_CASE[plugin]), (
             "%s: the NO_PROBE_CASE reason does not cite %s" % (plugin, issue))
-    for plugin, entry in KNOWN_RENDERS.items():
+    for plugin, entry in EXPECTED_RENDERS.items():
         assert len(entry) == 3, "%s: not (reason, probes, bounds)" % plugin
         stray = sorted(set(entry[2]) - set(entry[1].split()) - {"*"})
         assert not stray, "%s: bounds of no probe: %s" % (plugin, stray)
@@ -738,9 +753,9 @@ def test_tables():
                          if "*" not in entry[2] else ())
         assert not unbound, "%s: probes without a bound: %s" % (plugin,
                                                                unbound)
-    missing = sorted(set(BOUND_NAN_OURS_INF) - set(KNOWN_RENDERS))
+    missing = sorted(set(BOUND_NAN_OURS_INF) - set(EXPECTED_RENDERS))
     assert not missing, "BOUND_NAN_OURS_INF without bounds: %s" % missing
-    for table in (KNOWN, HARD_RANGE_EXCEPTIONS, REFERENCE_SIDES,
+    for table in (KNOWN, DOCUMENTED, HARD_RANGE_EXCEPTIONS, REFERENCE_SIDES,
                   USED_ELSEWHERE, OPEN_BOUNDS, PROBE_VARIANTS,
                   NO_PROBE_CASE, PROBE_CASE_SKIPPED):
         missing = sorted(set(table) - set(order.COMPARED))
@@ -788,9 +803,9 @@ def _record(renderer, kind, plugin, data):
 def _param(plugin):
     """The pytest parameter of a plug-in, with its marks."""
     marks = [pytest.mark.nuke]
-    if plugin in KNOWN:
+    if plugin in EXPECTED:
         marks.append(pytest.mark.xfail(strict=True, raises=AssertionError,
-                                       reason=KNOWN[plugin][0]))
+                                       reason=EXPECTED[plugin][0]))
     return pytest.param(plugin, id=harness.plugin_name(plugin),
                         marks=marks)
 
@@ -807,8 +822,8 @@ def ranges(renderer, plugin):
 def test_param_ranges(plugin, renderer):
     """The numeric params have the type and ranges of their Nuke knobs.
 
-    Only the range checks raise AssertionError (the xfail of a KNOWN
-    difference); the other checks fail with pytest.fail.
+    Only the range checks raise AssertionError (the xfail of a KNOWN or
+    DOCUMENTED difference); the other checks fail with pytest.fail.
     """
     params, knobs = ranges(renderer, plugin)
     node_class = order.PLUGINS[plugin][0]
@@ -824,10 +839,10 @@ def test_param_ranges(plugin, renderer):
                     % (plugin, " ".join(stale)))
     failed = [f for f in found if f[0] in FAILING_KINDS]
     names = sorted(set(f[1] for f in failed))
-    known = KNOWN.get(plugin, (None, None))[1]
+    known = EXPECTED.get(plugin, (None, None))[1]
     if failed and known and names != sorted(known.split()):
         pytest.fail("the params with range differences are not the known "
-                    "ones (KNOWN)\n  known: %s\n  now:   %s"
+                    "ones (KNOWN or DOCUMENTED)\n  known: %s\n  now:   %s"
                     % (known, " ".join(names)))
     assert not failed, "range differences with %s:\n%s" % (
         node_class, "\n".join(
@@ -1114,18 +1129,6 @@ _RENDER_STILL_BLUR = (
     "reference that ours does not copy (the maintainer's decision: "
     + _DECISION + ")")
 KNOWN_RENDERS = {
-    "net.sf.openfx.ScreenKeyer": (
-        "a Screen Softness of 630 on the 32-pixel image, where the "
-        "reference's box radius stops at 31 pixels (the image size less one) "
-        "and each pass repeats its own edges, as ours do: most values still "
-        "differ, by up to 5.1e-4 (#721); an Inside Replace Colour "
-        "of -10 or 11 scales the float rounding of the inside mask, up to "
-        "1.6e-4",
-        "insideReplaceColor=-10 insideReplaceColor=11 "
-        "screenSoftness=630.784",
-        {"insideReplaceColor=-10": (0, 0.0002),
-         "insideReplaceColor=11": (0, 0.0002),
-         "screenSoftness=630.784": (0, 0.00062)}),
     "eu.cimg.ErodeBlur": (
         "at its default Size (the probe case's is -3), the edge of the mask "
         "differs by up to 0.008 in alpha (192 of 4096 values), as in #565 "
@@ -1352,6 +1355,25 @@ KNOWN_RENDERS = {
         "twin)",
         "reformatScale=109 reformatScale=11",
         {"*": ALL_DIFFER}),
+}
+
+# The documented differences of the renders (#318), as KNOWN_RENDERS.
+DOCUMENTED_RENDERS = {
+    "net.sf.openfx.ScreenKeyer": (
+        "#318: a Screen Softness of 630 on the 32-pixel image, a blur far "
+        "beyond the image: the reference's renders act as if the box radius "
+        "were the image size less one (31 pixels), with each pass repeating "
+        "the edges of its own input, as ours do, but most values still "
+        "differ, by up to 5.1e-4, a rounding difference; an Inside Replace "
+        "Colour of -10 or 11 scales the difference from the reference's "
+        "renders, which match an inside mask truncated to multiples of "
+        "1/65535, up to 1.6e-4 (ScreenKeyer keeps the mask in floating "
+        "point)",
+        "insideReplaceColor=-10 insideReplaceColor=11 "
+        "screenSoftness=630.784",
+        {"insideReplaceColor=-10": (0, 0.0002),
+         "insideReplaceColor=11": (0, 0.0002),
+         "screenSoftness=630.784": (0, 0.00062)}),
 }
 
 
@@ -1750,10 +1772,13 @@ def _closed_error(plugin, row, lows):
 def _render_param(plugin):
     """The pytest parameter of a plug-in's render test, with its marks."""
     marks = [pytest.mark.nuke]
-    if plugin in KNOWN_RENDERS:
+    if plugin in EXPECTED_RENDERS:
         marks.append(pytest.mark.xfail(strict=True, raises=AssertionError,
-                                       reason=KNOWN_RENDERS[plugin][0]))
+                                       reason=EXPECTED_RENDERS[plugin][0]))
     return pytest.param(plugin, id=harness.plugin_name(plugin), marks=marks)
+
+
+EXPECTED_RENDERS = dict(KNOWN_RENDERS, **DOCUMENTED_RENDERS)
 
 
 # The compared plug-ins without a probe case, because all their cases have
@@ -1802,7 +1827,8 @@ def test_renders_outside_slider(plugin, renderer):
     above).
 
     Only the render checks raise AssertionError (the xfail of a
-    KNOWN_RENDERS difference); the other checks fail with pytest.fail.
+    KNOWN_RENDERS or DOCUMENTED_RENDERS difference); the other checks fail
+    with pytest.fail.
     """
     if plugin in NO_PROBE_CASE:
         pytest.skip("no probe case: %s" % NO_PROBE_CASE[plugin])
@@ -1842,22 +1868,24 @@ def test_renders_outside_slider(plugin, renderer):
     failed = [r for r in rows if (r[2] != r[3] or r[4] == "differ")
               and not _closed_error(plugin, r, lows)]
     names = sorted(_key(r[0], r[1]) for r in failed)
-    known = KNOWN_RENDERS.get(plugin, (None, None))[1]
+    known = EXPECTED_RENDERS.get(plugin, (None, None))[1]
     if failed and known and names != sorted(known.split()):
         problems.append("the probes that render differently are not the "
-                        "known ones (KNOWN_RENDERS)\n  known: %s\n  now:   %s"
+                        "known ones (KNOWN_RENDERS or DOCUMENTED_RENDERS)"
+                        "\n  known: %s\n  now:   %s"
                         % (known, " ".join(names)))
     if known:
         # the bound twin of each known probe (G41): a known difference that
         # grows fails, not only an unknown one
-        bounds = KNOWN_RENDERS[plugin][2]
+        bounds = EXPECTED_RENDERS[plugin][2]
         past = [_bound_failure(k, deviations[k],
                                bounds.get(k, bounds.get("*")))
                 for k in sorted(deviations)]
         past = [p for p in past if p]
         if past:
-            problems.append("known probes past their bounds "
-                            "(KNOWN_RENDERS):\n  " + "\n  ".join(past))
+            problems.append("known probes past their bounds (KNOWN_RENDERS "
+                            "or DOCUMENTED_RENDERS):\n  "
+                            + "\n  ".join(past))
     if problems:
         pytest.fail("\n".join(problems))
     assert not failed, "renders outside the slider differ from %s:\n%s" % (
