@@ -40,4 +40,10 @@ tests+=(
     "AddMix Alpha B, mix 0|net.sf.openfx.AddMix|general|*|notidentity+comps=RGBA+mean=0,0,0,0.5||-i A=solid:0.8,0.1,0.3,0.25 -i B=solid:0.2,0.4,0.6,0.5#alpha -i Mask=none mix=0"
     "AddMix RGBA A, Alpha B|net.sf.openfx.AddMix|general|*|comps=RGBA+mean=0.2,0.025,0.075,0.625||-i A=solid:0.8,0.1,0.3,0.25 -i B=solid:0.2,0.4,0.6,0.5#alpha -i Mask=none"
     "AddMix bbox union|net.sf.openfx.AddMix|general|*|notidentity+bounds=0,0,270,288||-i A=rod:0,0,96,96 -i B=rod:192,192,288,288 -i Mask=none --frames 0"
+
+    # The time domain (Natron#3010): the union of the connected inputs' frame ranges (hostDemo gives every connected
+    # input the frames 0-25), else the host's default; the Mask never counts
+    "AddMix range, A only|net.sf.openfx.AddMix|general|float|timedomain=0,25||-i A=ramp -i B=none -i Mask=none --frames 0"
+    "AddMix range, Mask only|net.sf.openfx.AddMix|general|float|timedomain=default||-i A=none -i B=none -i Mask=ramp --frames 0"
+    "AddMix range, no input|net.sf.openfx.AddMix|general|float|timedomain=default||-i A=none -i B=none -i Mask=none --frames 0"
 )

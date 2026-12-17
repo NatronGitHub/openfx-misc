@@ -30,6 +30,7 @@
 #include "ofxsCopier.h"
 #include "ofxsMacros.h"
 #include "ofxsThreadSuite.h"
+#include "ofxsTime.h" // ofxsFrameIsInfiniteMin, ofxsFrameIsInfiniteMax
 
 using namespace OFX;
 
@@ -49,6 +50,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 2.0: Time Offset is fractional, and a Mode parameter (first) says how it is used: Whole Frames (the
 //              default) truncates it toward zero, Fractional Time uses it as is; the frame range is offset by the
 //              truncated offset (#306). Version 1 (an integer offset) is kept, obsolete, for old projects.
+// versions 1.1 and 2.0: an infinite end of the Source's frame range (kOfxFlagInfiniteMin or kOfxFlagInfiniteMax, e.g.
+//              a generator's) stays infinite in the time domain, instead of being offset into a huge finite range
+//              (a Write rendered billions of frames, Natron#3010)
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
@@ -230,8 +234,10 @@ TimeOffsetPlugin::getTimeDomain(OfxRangeD &range)
         // how many frames on the input clip
         OfxRangeD srcRange = _srcClip->getFrameRange();
 
-        range.min = srcRange.min + getFrameRangeOffset(srcRange.min);
-        range.max = srcRange.max + getFrameRangeOffset(srcRange.max);
+        // an infinite end (kOfxFlagInfiniteMin/Max, e.g. a generator's range) stays infinite: offset, it would be a
+        // huge finite range (a Write would render billions of frames)
+        range.min = ofxsFrameIsInfiniteMin(srcRange.min) ? srcRange.min : srcRange.min + getFrameRangeOffset(srcRange.min);
+        range.max = ofxsFrameIsInfiniteMax(srcRange.max) ? srcRange.max : srcRange.max + getFrameRangeOffset(srcRange.max);
 
         return true;
     }

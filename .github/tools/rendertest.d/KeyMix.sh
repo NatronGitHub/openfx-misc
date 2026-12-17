@@ -24,4 +24,10 @@ tests+=(
     # hostDemo's default and Support's agree (both leave the masks out), so these cases check the result,
     # not the plug-ins' own Output request: they pass with or without it.
     "KeyMix general RGB with mask|net.sf.openfx.KeyMix|general|*|comps=RGB+mean=1,1,1||--components rgba,rgb,alpha -i A=solid:1,1,1,1#rgb -i B=solid:0.25,0.5,0.75,1#rgb -i Mask=solid:1,1,1,1 --frames 0"
+
+    # The time domain in the general context (Natron#3010): the union of the connected inputs' frame ranges (hostDemo
+    # gives every connected input the frames 0-25), else the host's default; the Mask never counts
+    "KeyMix range, A only|net.sf.openfx.KeyMix|general|float|timedomain=0,25||-i A=ramp -i B=none -i Mask=none --frames 0"
+    "KeyMix range, no input|net.sf.openfx.KeyMix|general|float|timedomain=default||-i A=none -i B=none -i Mask=none --frames 0"
+    "KeyMix 1 range, B only|net.sf.openfx.KeyMix|general|float|timedomain=0,25||-m 1 -i A=none -i B=ramp -i Mask=none --frames 0"
 )

@@ -19,4 +19,8 @@ tests+=(
     # at frame 5 weighted by 1 - 0.432 (x = 5/11)
     "TimeDissolve default input|net.sf.openfx.TimeDissolvePlugin|filter|float|mean=2.834,0,0,1+framesdiffer||-i A=default -i Source=solid:0,0,0,1 --frames 5,1,10"
     "TimeDissolve A disconnected at In|net.sf.openfx.TimeDissolvePlugin|filter|short float|mean=0.02329,0.02329,0.02329,0.02329+tol=0.0005||-i A=none -i Source=solid:1,1,1,1 --frames 1"
+
+    # The time domain in the general context (Natron#3010): the union of the connected inputs' frame ranges (hostDemo
+    # gives every connected input the frames 0-25)
+    "TimeDissolve range, A only|net.sf.openfx.TimeDissolvePlugin|general|float|timedomain=0,25||-i A=ramp -i B=none --frames 0"
 )

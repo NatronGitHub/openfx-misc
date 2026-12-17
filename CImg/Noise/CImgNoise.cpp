@@ -63,6 +63,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      (off by default) applies the effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult, where there is one
 //      (off by default), divides and re-multiplies by 1 - alpha
+// in the current minor versions: in the general context, the time domain is the frame range of the connected Source
+//      (optional; the Mask never counts), the spec's rule applied to the connected non-mask inputs; a host that
+//      follows the OFX spec made it infinite; with no Source connected, the host decides (Natron#3010)
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 

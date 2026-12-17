@@ -42,6 +42,7 @@
 #include "ofxsMaskMix.h"
 #include "ofxsMacros.h"
 #include "ofxsThreadSuite.h"
+#include "ofxsTime.h"
 #include "ofxsNonFinite.h" // finiteSample
 #include "MergeV3.h"
 #include "MergePixelInComponents.h"
@@ -175,6 +176,11 @@ enum MergePluginEnum
 // 3.0 (unreleased, fixed in place): in the general context, the time domain is the frame range of B, or of
 //      A with the new "Range From" parameter (default B), instead of the host default (issue #277).
 //      Rendered images are unchanged. Versions 1 and 2 keep the host default, with no parameter.
+// 1.1, 2.1 and 3.0 (unreleased, fixed in place, Natron#3010): in the general context, the time domain is the
+//      union of the frame ranges of the connected inputs (the Mask never counts) in versions 1 and 2, and in version 3
+//      when Range From's input is not connected; with no input connected, the host decides. This is the spec's
+//      rule applied to the connected non-mask inputs; a host that follows the spec gave an infinite time domain
+//      (the default counts only the non-optional inputs, and every Merge input is optional).
 // 3.0 (unreleased, fixed in place, issue #277): the operators match the tests/nuke reference (MergeV3):
 //      Alpha masking leaves each input unchanged where the other one has zero alpha, with a blend term on
 //      premultiplied colors (it only set the output alpha), and its alpha is a+b-ab in [0, 1], else max(a, b);
@@ -278,10 +284,10 @@ enum BBoxEnum
 
 #define kParamRangeFrom "rangeFrom"
 #define kParamRangeFromLabel "Range From"
-#define kParamRangeFromHint "Which input's frame range is passed to the output (the frame range of the effect). If that input is not connected, the host decides."
+#define kParamRangeFromHint "Which input's frame range is passed to the output (the frame range of the effect). If that input is not connected, the union of the frame ranges of the connected inputs (the Mask never counts); with no input connected, the host decides."
 #define kParamRangeFromOptionB "B", "Frame range of input B.", "b"
 #define kParamRangeFromOptionA "A", "Frame range of input A.", "a"
-#define kRangeFromMinMajor 3 // Range From is in versions 3 and later (versions 1 and 2: the host default)
+#define kRangeFromMinMajor 3 // Range From is in versions 3 and later (versions 1 and 2: the union of the connected inputs)
 
 enum RangeFromEnum
 {
@@ -1478,20 +1484,27 @@ MergePlugin::changedParam(const InstanceChangedArgs &args,
 
 // The OFX spec (kOfxImageEffectActionGetTimeDomain) only calls this in the general context; the
 // default is the union of the frame ranges of the non-optional clips (all Merge clips are optional
-// there, so the default is infinite). Versions 1 and 2 (no Range From) keep the host default.
+// there, so the default is infinite). Range From's input (versions 3 and later), else the union of the
+// frame ranges of the connected inputs (the spec's rule applied to the connected non-mask inputs); the Mask never
+// counts.
 bool
 MergePlugin::getTimeDomain(OfxRangeD &range)
 {
-    if ( !_rangeFrom || (getContext() != eContextGeneral) ) {
+    if (getContext() != eContextGeneral) {
         return false;
     }
-    const Clip* clip = ( static_cast<RangeFromEnum>( _rangeFrom->getValue() ) == eRangeFromA ) ? _srcClipAs[0] : _srcClipB;
-    if ( !clip || !clip->isConnected() ) {
-        return false;
-    }
-    range = clip->getFrameRange();
+    if (_rangeFrom) {
+        const Clip* clip = ( static_cast<RangeFromEnum>( _rangeFrom->getValue() ) == eRangeFromA ) ? _srcClipAs[0] : _srcClipB;
+        if ( clip && clip->isConnected() ) {
+            range = clip->getFrameRange();
 
-    return true;
+            return true;
+        }
+    }
+    std::vector<const Clip*> clips( _srcClipAs.begin(), _srcClipAs.end() );
+    clips.push_back(_srcClipB);
+
+    return ofxsTimeDomainUnionOfConnectedClips(clips.begin(), clips.end(), range);
 }
 
 bool

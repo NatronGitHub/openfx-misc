@@ -51,4 +51,15 @@ tests+=(
     "Shuffle 2 multiplane B none, alpha from B|net.sf.openfx.ShufflePlugin|general|float|mean=0.1,0.2,0.3,0||-m 2 --multiplane -i A=solid:0.1,0.2,0.3,0.4 -i B=none -s outputR=A.Color.R -s outputG=A.Color.G -s outputB=A.Color.B -s outputA=B.Color.A"
     "Shuffle multiplane A none, colour from A|net.sf.openfx.ShufflePlugin|general|float|mean=0,0,0,0.8||--multiplane -i A=none -i B=solid:0.5,0.6,0.7,0.8 -s outputR=A.Color.R -s outputG=A.Color.G -s outputB=A.Color.B -s outputA=B.Color.A"
     "Shuffle multiplane A none, alpha from A|net.sf.openfx.ShufflePlugin|general|float|mean=0.5,0.6,0.7,0||--multiplane -i A=none -i B=solid:0.5,0.6,0.7,0.8 -s outputA=A.Color.A"
+
+    # The time domain in the general context (Natron#3010): from version 3, where A and B are both optional, the
+    # union of the connected inputs' frame ranges (hostDemo gives every connected input the frames 0-25); in versions
+    # 1 and 2, A is mandatory, and the host's default (A's frame range) applies (with no input connected, or only an
+    # input that no channel reads, the output is empty, and rendertest checks only rendered cases)
+    "Shuffle range, A only|net.sf.openfx.ShufflePlugin|general|float|timedomain=0,25||-i A=ramp -i B=none outputR=0 outputG=1 outputB=2 outputA=3 --frames 0"
+    "Shuffle range, B only|net.sf.openfx.ShufflePlugin|general|float|timedomain=0,25||-i A=none -i B=ramp --frames 0"
+    "Shuffle 3 range, A and B|net.sf.openfx.ShufflePlugin|general|float|timedomain=0,25||-m 3 -i A=ramp -i B=ramp --frames 0"
+    "Shuffle 2 range, A and B (host default)|net.sf.openfx.ShufflePlugin|general|float|timedomain=default||-m 2 -i A=ramp -i B=ramp --frames 0"
+    "Shuffle 1 range, A and B (host default)|net.sf.openfx.ShufflePlugin|general|float|timedomain=default||-m 1 -i A=ramp -i B=ramp --frames 0"
+    "Shuffle range, filter context (host default)|net.sf.openfx.ShufflePlugin|filter|float|timedomain=default||-i Source=ramp --frames 0"
 )

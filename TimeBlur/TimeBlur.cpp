@@ -35,7 +35,7 @@
 
 #include "ofxsPixelProcessor.h"
 #include "ofxsCoords.h"
-#include "ofxsShutter.h"
+#include "ofxsTime.h"
 #include "ofxsMaskMix.h"
 #include "ofxsMacros.h"
 

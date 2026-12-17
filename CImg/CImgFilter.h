@@ -39,6 +39,7 @@
 #include "ofxsCopier.h"
 #include "ofxsCoords.h"
 #include "ofxsRGBAProcessing.h" // ofxsMaskRoDExcludesRenderWindow
+#include "ofxsTime.h"
 #ifdef OFX_EXTENSIONS_NATRON
 #include "ofxNatron.h"
 #endif
@@ -395,6 +396,20 @@ public:
     // (not final: plugins with extra input clips may override it to set the RoI on these clips, but must call this one)
     virtual void getRegionsOfInterest(const OFX::RegionsOfInterestArguments &args, OFX::RegionOfInterestSetter &rois) OVERRIDE;
     virtual bool getRegionOfDefinition(const OFX::RegionOfDefinitionArguments &args, OfxRectD &rod) OVERRIDE FINAL;
+
+    // the time domain, only called in the general context: with an optional Source (sourceIsOptional), every input is
+    // optional there, so the spec's default (the union of the non-optional inputs) would be infinite: the spec's rule
+    // applied to the connected non-mask inputs, i.e. the connected Source's frame range (the Mask never counts); the
+    // host decides with no Source connected (Natron#3010). A mandatory Source gives the host's default, its frame
+    // range.
+    virtual bool getTimeDomain(OfxRangeD &range) OVERRIDE
+    {
+        if ( !sourceIsOptional || (getContext() != OFX::eContextGeneral) ) {
+            return false;
+        }
+
+        return OFX::ofxsTimeDomainUnionOfConnectedClips({ _srcClip }, range);
+    }
 
     /* Override the render */
     virtual void render(const OFX::RenderArguments &args) OVERRIDE FINAL;

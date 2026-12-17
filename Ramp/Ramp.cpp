@@ -35,6 +35,7 @@
 #endif
 #include "ofxsThreadSuite.h"
 #include "ofxsChoiceToEnum.h"
+#include "ofxsTime.h"
 
 #ifdef __APPLE__
 #ifndef GL_SILENCE_DEPRECATION
@@ -74,6 +75,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //     (no version change) the params follow the Ramp parameter order: mask controls, points, type, colors
 //     (#383). Params are identified by name, so saved projects are unchanged.
 // versions 2.1 and 3.0: a Type value that is not an option (a corrupt project) fails the render with an error (#506)
+// versions 2.1 and 3.0: in the general context, the time domain is the frame range of the connected Source (optional;
+//     the Mask never counts), the spec's rule applied to the connected non-mask inputs; a host that follows the OFX
+//     spec made it infinite; with no Source connected, the host decides (Natron#3010)
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -461,6 +465,9 @@ private:
     /* override is identity */
     virtual bool isIdentity(const IsIdentityArguments &args, Clip * &identityClip, double &identityTime, int& view, std::string& plane) OVERRIDE FINAL;
 
+    /* the union of the connected inputs' frame ranges, in the general context */
+    virtual bool getTimeDomain(OfxRangeD &range) OVERRIDE FINAL;
+
     /* Override the clip preferences */
     void getClipPreferences(ClipPreferencesSetter &clipPreferences) OVERRIDE FINAL;
 
@@ -660,6 +667,19 @@ RampPlugin::render(const RenderArguments &args)
         assert(dstComponents == ePixelComponentAlpha);
         renderInternal<1>(args, dstBitDepth);
     }
+}
+
+// The OFX spec only calls kOfxImageEffectActionGetTimeDomain in the general context, where Source is optional (its
+// default would be infinite): the spec's rule applied to the connected non-mask inputs, the connected Source's frame
+// range; the Mask never counts
+bool
+RampPlugin::getTimeDomain(OfxRangeD &range)
+{
+    if (getContext() != eContextGeneral) {
+        return false;
+    }
+
+    return ofxsTimeDomainUnionOfConnectedClips({ _srcClip }, range);
 }
 
 bool

@@ -19,4 +19,11 @@ tests+=(
     "Dissolve fringe mask 0.5|net.sf.openfx.DissolvePlugin|general|*|mean=0.5,0.5,0.5,1||-i 0=solid:0,0,0,1 -i 1=solid:1,1,1,1 -i Mask=solid:0.5,0.5,0.5,0.5 which=0.5 maskFringe=1 --frames 0"
     "Dissolve 0.5 channels RGB|net.sf.openfx.DissolvePlugin|general|*|mean=0.5,0.5,0.5,1||-i 0=solid:0,0,0,1 -i 1=solid:1,1,1,0 -i Mask=none which=0.5 NatronOfxParamProcessA=0 --frames 0"
     "Dissolve 1 channels RGB|net.sf.openfx.DissolvePlugin|general|*|mean=1,1,1,1||-i 0=solid:0,0,0,1 -i 1=solid:1,1,1,0 -i Mask=none which=1 NatronOfxParamProcessA=0 --frames 0"
+
+    # The time domain in the general context (Natron#3010): the union of the connected inputs' frame ranges (hostDemo
+    # gives every connected input the frames 0-25), else the host's default; the Mask never counts
+    "Dissolve range, 1 only|net.sf.openfx.DissolvePlugin|general|float|timedomain=0,25||-i 0=none -i 1=ramp -i Mask=none --frames 0"
+    "Dissolve range, Mask only|net.sf.openfx.DissolvePlugin|general|float|timedomain=default||-i 0=none -i 1=none -i Mask=ramp --frames 0"
+    "Dissolve range, no input|net.sf.openfx.DissolvePlugin|general|float|timedomain=default||-i 0=none -i 1=none -i Mask=none --frames 0"
+    "Dissolve 1 range, 0 only|net.sf.openfx.DissolvePlugin|general|float|timedomain=0,25||-m 1 -i 0=ramp -i 1=none -i Mask=none --frames 0"
 )

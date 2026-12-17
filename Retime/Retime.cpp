@@ -50,6 +50,7 @@
 #include "ofxsMacros.h"
 #include "ofxsCoords.h"
 #include "ofxsChoiceToEnum.h"
+#include "ofxsTime.h"
 #include "../FrameRange/FrameRangeBeforeAfter.h"
 
 using namespace OFX;
@@ -88,7 +89,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              to the identity over the input frame range (the project's for a single frame or no input), as
 //              the reference's menu node does (#598).
 // version 2.1: Box averages the whole source interval, however long, instead of the middle 100000 frames (or fields)
-//              of a longer one
+//              of a longer one. Versions 2.1 and 1.1: an input frame range with an infinite end (a generator's) keeps
+//              the input time domain, instead of a scaled range with a meaningless end (Natron#3010)
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
@@ -138,10 +140,10 @@ enum FilterEnum
 #define kParamFilterDefaultV1 eFilterLinear
 
 // version 2 only (version 1: 1)
-#define kParamShutter "shutter"
-#define kParamShutterLabel "Shutter"
-#define kParamShutterHint "Length of the source interval of an output frame, in output frames, for the Box and Nearest filters: it goes from the output time to Shutter frames after it, mapped to the input time. Box averages the input frames in it, and Nearest takes the input frame at its middle. 1 covers the whole output frame; with 0, Box shows the input frame at the output time; a negative value goes back from the output time (e.g. -1: the output frame before it). Ignored (and disabled) with the None and Linear filters, and in the Retimer context, where the host gives the source time. With Timing: Input frame, it is in input frames, from the Input frame (back from it when negative)."
-#define kParamShutterDefault 1.
+#define kParamRetimeShutter "shutter"
+#define kParamRetimeShutterLabel "Shutter"
+#define kParamRetimeShutterHint "Length of the source interval of an output frame, in output frames, for the Box and Nearest filters: it goes from the output time to Shutter frames after it, mapped to the input time. Box averages the input frames in it, and Nearest takes the input frame at its middle. 1 covers the whole output frame; with 0, Box shows the input frame at the output time; a negative value goes back from the output time (e.g. -1: the output frame before it). Ignored (and disabled) with the None and Linear filters, and in the Retimer context, where the host gives the source time. With Timing: Input frame, it is in input frames, from the Input frame (back from it when negative)."
+#define kParamRetimeShutterDefault 1.
 
 // version 2 only
 #define kParamTiming "timing"
@@ -309,7 +311,7 @@ public:
         _after = fetchChoiceParam(kParamAfter);
         assert(_filter && _before && _after);
         if (_majorVersion >= kVersionFrameIntervals) {
-            _shutter = fetchDoubleParam(kParamShutter);
+            _shutter = fetchDoubleParam(kParamRetimeShutter);
             assert(_shutter);
             updateShutterEnabled();
             if (getContext() != eContextRetimer) {
@@ -349,7 +351,7 @@ private:
     void getSourceFrames(double time, FieldEnum fieldToRender, SourceFrames *frames);
     std::vector<BoxSample> getBoxSamples(double time, double sourceTime, FieldEnum fieldToRender);
     std::optional<OfxRangeD> getSourceInterval(double time, FieldEnum fieldToRender, double shutter);
-    double getShutter(double time) const { return _shutter ? _shutter->getValueAtTime(time) : kParamShutterDefault; }
+    double getShutter(double time) const { return _shutter ? _shutter->getValueAtTime(time) : kParamRetimeShutterDefault; }
     void updateShutterEnabled();
     void updateTimingEnabled();
     void keyLookupToInputRange();
@@ -1231,6 +1233,11 @@ RetimePlugin::getTimeDomain(OfxRangeD &range)
     }
     // how many frames on the input clip
     const OfxRangeD srcRange = _srcClip->getFrameRange();
+    // an infinite end (a generator's) can't be scaled: a retimed infinite range is still infinite, so keep the input
+    // time domain (the arithmetic below would give a finite end near frame 0, or one beyond int)
+    if ( ofxsFrameIsInfiniteMin(srcRange.min) || ofxsFrameIsInfiniteMax(srcRange.max) ) {
+        return false;
+    }
     if (_duration) {
         assert(!_warp);
         // Hosts without parametric parameters: the Duration param sets the duration of the effect
@@ -1598,10 +1605,10 @@ RetimePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc
         }
     }
     if (majorVersion >= kVersionFrameIntervals) {
-        DoubleParamDescriptor *param = desc.defineDoubleParam(kParamShutter);
-        param->setLabel(kParamShutterLabel);
-        param->setHint(kParamShutterHint);
-        param->setDefault(kParamShutterDefault);
+        DoubleParamDescriptor *param = desc.defineDoubleParam(kParamRetimeShutter);
+        param->setLabel(kParamRetimeShutterLabel);
+        param->setHint(kParamRetimeShutterHint);
+        param->setDefault(kParamRetimeShutterDefault);
         param->setIncrement(0.1);
         // no range, as the reference's (negative: back from the output time)
         param->setDisplayRange(0., 1.);

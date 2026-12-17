@@ -48,6 +48,7 @@
 #include "ofxNatron.h"
 #include "ofxsCopier.h"
 #include "ofxsCoords.h"
+#include "ofxsTime.h"
 #include "ofxsFilter.h"
 #include "ContactSheetLayout.h"
 #include "ofxsOGLHiDPI.h"
@@ -109,6 +110,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      in the filter context, Source is RGBA, so that the RGBA Output has the components of Source, as the
 //      OpenFX spec mandates (issue #190); images with padded rows or negative row bytes
 //      (kOfxImagePropRowBytes) are drawn correctly instead of skewed or out of bounds (issue #232)
+// 1.1 and 2.1: (unreleased) in the general context, the time domain is the union of the frame ranges of the connected
+//      inputs (the spec's rule applied to them); a host that follows the OFX spec made it infinite (every input is
+//      optional there); with no input connected, the host decides (Natron#3010)
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -259,6 +263,9 @@ private:
     // override the roi call
     virtual void getRegionsOfInterest(const OFX::RegionsOfInterestArguments &args, OFX::RegionOfInterestSetter &rois) OVERRIDE FINAL;
     virtual bool getRegionOfDefinition(const OFX::RegionOfDefinitionArguments &args, OfxRectD &rod) OVERRIDE FINAL;
+
+    /* the union of the connected inputs' frame ranges, in the general context */
+    virtual bool getTimeDomain(OfxRangeD &range) OVERRIDE FINAL;
 
     /** Override the get frames needed action */
     virtual void getFramesNeeded(const OFX::FramesNeededArguments &args, OFX::FramesNeededSetter &frames) OVERRIDE FINAL;
@@ -634,6 +641,18 @@ ContactSheetPlugin::getRegionsOfInterest(const OFX::RegionsOfInterestArguments &
         framesLeft -= clipCount;
         ++i;
     }
+}
+
+// The OFX spec only calls kOfxImageEffectActionGetTimeDomain in the general context, where every input is optional (its
+// default would be infinite): the spec's rule applied to the connected inputs, their union
+bool
+ContactSheetPlugin::getTimeDomain(OfxRangeD &range)
+{
+    if (getContext() != eContextGeneral) {
+        return false;
+    }
+
+    return OFX::ofxsTimeDomainUnionOfConnectedClips(_srcClip.begin(), _srcClip.end(), range);
 }
 
 bool
