@@ -78,7 +78,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      parameter did not exist then, and a host restores only the non-default values of a saved project):
 //      Downscale Filtering defaults to Supersampling.
 // 2.1 and 1.2: the Lanczos4, Lanczos6 and Sinc4 filters (appended options) and
-//      the Downscale Filtering choice (after the filter parameters): Supersampling and Exact
+//      the Downscale Filtering choice (after the filter parameters): Exact and Supersampling
 //      (issue #270, issue #493, SupportExt#280, SupportExt#312, SupportExt#332). Its transform is always
 //      axis-aligned, so Exact is exact.
 //      Exact is the default in version 3 (a fix for aliasing: scaling down filters the image), so its
@@ -1178,9 +1178,9 @@ ReformatPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &de
     ofxsFilterDescribeParamsInterpolate2D(desc, page, /*blackOutsideDefault*/ false, eFilterSetSinc);
 
     // after the filter parameters (issue #270): Exact in version 3, Supersampling in versions 2 and 1 (as 2.5.0
-    // rendered); Supersampling and Exact only (issue #493): the transform is axis-aligned, where Exact is exact
+    // rendered); Exact and Supersampling only (issue #493): the transform is axis-aligned, where Exact is exact
     ofxsFilterDescribeParamDownscale(desc, page, (majorVersion >= 3) ? eFilterDownscaleExact : eFilterDownscaleSupersampling,
-                                     eFilterDownscaleSetSupersamplingExact);
+                                     eFilterDownscaleSetExactSupersampling);
 
     // Preserve bounding box
     {
