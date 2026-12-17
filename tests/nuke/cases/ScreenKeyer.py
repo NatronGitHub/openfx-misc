@@ -10,6 +10,8 @@ in five steps (from the pure screen to the pure foreground), with an alpha
 that varies, so that every case sees keyed, partly keyed and opaque pixels.
 """
 
+import os
+
 from cases.common import (DOCUMENTED, HEIGHT, IMAGES, PAR, WIDTH, _HASH, case,
                           twin)
 
@@ -58,6 +60,22 @@ def _ofx_params(knobs):
     return params
 
 
+# The compatibility mode, for a ScreenKeyer built with -DSCREENKEYER_KL_COMPAT
+# (ScreenKeyer-compat.md): run the suite with SCREENKEYER_KL_COMPAT=1 in the
+# environment. That build multiplies its sizes by its source's pixel aspect
+# ratio, hostDemo's 16/15, as the reference does: the reference side of every
+# case with a spatial size then renders at that aspect too, so that the sizes
+# compare like for like. The PAR 2 cases are included: hostDemo's clips keep
+# its project's aspect, so that mode cannot test the build at an aspect of 2,
+# and those cases repeat the checks at 16/15. The cases without a spatial
+# size keep square pixels, where the reference keeps the last column of its
+# source (see "PAR of the project"). The documented differences that this
+# build reproduces are expected to pass (_COMPAT_FIXED, at the end).
+COMPAT = os.environ.get("SCREENKEYER_KL_COMPAT") == "1"
+_SPATIAL = ("preBlur", "screenClipRollback", "screenGrowShrink",
+            "screenSoftness", "screenDespotBlack", "screenDespotWhite")
+
+
 def sk(name, knobs, source="sk_blue", inm=None, outm=None, bg=None,
        **kwargs):
     """A case: the reference node and ScreenKeyer with the same knobs."""
@@ -68,13 +86,16 @@ def sk(name, knobs, source="sk_blue", inm=None, outm=None, bg=None,
         if image:
             clips[clip] = image
     # The reference side of every case is set up here only (its knobs, its
-    # inputs, one render thread). With several threads, the reference
-    # renders its grow in horizontal stripes whose boundary rows change from
-    # one render to the next; with one, its renders are deterministic.
+    # inputs, one render thread). With several threads, the reference's
+    # renders of the grow change from one render to the next, along rows
+    # whose place moves with the number of threads; with one, they are
+    # deterministic.
     args = dict(nuke_inputs=[source, inm, outm, bg], clips=clips,
                 channels="rgba", tolerance=1e-4, context="general",
                 nuke_par=1., nuke_threads=1)
     args.update(kwargs)
+    if COMPAT and any(knobs.get(k) for k in _SPATIAL):
+        args["nuke_par"] = PAR
     # The reference sets the Screen Balance from each Screen Colour edit only
     # on a node whose panel was opened, never on these scripted nodes, while
     # hostDemo's params are user edits: balanceSet, set first, keeps ours from
@@ -646,6 +667,8 @@ CASES += [
        dict(BLUE, preBlur=2., screenClipMin=.3)),
     sk("ScreenKeyer pre-blur 3, inside mask",
        dict(BLUE, preBlur=3., insideComponent="Luminance"), inm="sk_mask"),
+    sk("ScreenKeyer pre-blur 3.2, inside mask",
+       dict(BLUE, preBlur=3.2, insideComponent="Luminance"), inm="sk_mask"),
     sk("ScreenKeyer pre-blur 2, dilate 1, step",
        dict(BLUE, preBlur=2., screenGrowShrink=1.), source="sk_step"),
     sk("ScreenKeyer pre-blur 1.5, step", dict(BLUE, preBlur=1.5),
@@ -728,14 +751,20 @@ ISSUE_GROW_ORDER = 717
 ISSUE_ROLLBACK = 718
 ISSUES = {
     ISSUE_GROW_ORDER: "ScreenKeyer: the grow operator's offset order at "
-                      "sizes 2 and 2.5 on grey mattes",
-    ISSUE_ROLLBACK: "ScreenKeyer: Clip Rollback with both clips on grey "
-                    "steps",
+                      "size 2 on grey mattes",
+    ISSUE_ROLLBACK: "ScreenKeyer: Clip Rollback at non-integer sizes and "
+                    "on grey steps",
 }
 
 # The known differences. The reference side renders with one thread (see
 # sk()), so its renders are deterministic; each twin's bound is the
 # largest deviation measured plus the tolerance (2026-12-16).
+# The twins of a difference confined to the last column: every other column
+# at the standard tolerance, and that column alone.
+_ALL_BUT_LAST = {"region": (0, 0, WIDTH - 1, HEIGHT)}
+_LAST = (WIDTH - 1, 0, WIDTH, HEIGHT)
+
+
 KNOWN = {
     ISSUE_GROW_ORDER: [
         # The order of the grow operator's offsets: the core rectangle first
@@ -750,7 +779,9 @@ KNOWN = {
         # is above the unclipped 0.571 and the twice-clipped 0.524) is the
         # clipped matte in the reference, the unclipped one in ScreenKeyer
         # (0.048 off); at 1.5 three more columns differ by up to as much.
-        # The ramps and the steps at 3 with Clip White 0.6 match.
+        # The ramps at the integer sizes 1 and 2, and the steps at 3 with
+        # Clip White 0.6, match; the non-integer sizes 1.067 (ramp) and 3.2
+        # (steps) differ (see the compatibility mode below).
         ("ScreenKeyer rollback 1, clip 0.2-0.8, steps", twin(43, .048)),
         ("ScreenKeyer rollback 1.5, clip 0.2-0.8, steps", twin(139, .048)),
     ],
@@ -764,9 +795,9 @@ KNOWN = {
         # the project's PAR alone; ScreenKeyer keeps it, and so does the
         # reference with any spatial stage (the cases "PAR of the project,
         # ..."). The twin compares the other columns at the standard
-        # tolerance.
-        ("ScreenKeyer PAR of the project", {"region": (0, 0, WIDTH - 1,
-                                                       HEIGHT)}),
+        # tolerance; the last column has no bound, as its 32 pixels all
+        # differ by up to 1, the whole range.
+        ("ScreenKeyer PAR of the project", _ALL_BUT_LAST),
         # Behaviour 1: where a Colour crop fills the source and a spatial
         # stage is on, ScreenKeyer keeps the Edge Colour's key; the
         # reference's matte there is the mean of its red, green and blue
@@ -823,11 +854,75 @@ KNOWN = {
         # Normal): some of the reference's final alphas there are float
         # rounding residues of 3e-8 or 6e-8 instead of 0, which its division
         # turns into the colour of the matte before the source alpha;
-        # ScreenKeyer's alpha is 0 and its colour 0. Which pixels keep a
-        # residue follows the rounding of a single-precision computation, not
-        # a rule, and the alpha itself differs by less than the tolerance.
+        # ScreenKeyer's alpha is 0 and its colour 0. No rule was found for
+        # which pixels keep a residue, and the alpha itself differs by less
+        # than the tolerance.
         # 80 pixels differ, by up to 1 in colour.
         ("ScreenKeyer unpremultiply, source alpha Normal, every stage",
          twin(91, 1.1)),
     ],
 }
+
+# The compatibility mode (see COMPAT above). The documented differences that
+# the compatibility build reproduces (behaviours 1, 2, 3 and 6 of #729) are
+# expected to match, but for one pixel of the Colour fill under a rollback
+# (below).
+_COMPAT_FIXED = [
+    "ScreenKeyer crop Colour, Colour, softness 2",
+    "ScreenKeyer crop Colour, Colour, rollback 1",
+    "ScreenKeyer crop Colour, Repeat, softness 3, opaque Edge Colour",
+    "ScreenKeyer view Inside Mask, Add To Inside Mask",
+    "ScreenKeyer view Inside Mask, Add To Inside Mask, Colour crop",
+    "ScreenKeyer zero-saturation screen",
+] + [_name for _name, _twin in KNOWN[DOCUMENTED]
+     if _name.startswith("ScreenKeyer PAR ")
+     and _name != "ScreenKeyer PAR of the project"]
+# The other differences of that mode, measured with that build (2026-12-17).
+# Its spatial sizes are 16/15 of the cases' on both sides, so the rollbacks
+# with both clips run at sizes between those of the default cases, and the
+# grow at 2.133 instead of 2.
+_COMPAT_KNOWN = {
+    ISSUE_GROW_ORDER: {
+        # a dilate of 2.133: the pixel of #717 matches there
+        "ScreenKeyer dilate 2, random": None,
+    },
+    ISSUE_ROLLBACK: {
+        # rollbacks at the non-integer sizes 1.067 and 3.2 (the default
+        # build differs there too, by as much, at square pixels): with both
+        # clips, 32 pixels of the ramp, up to 0.004, and 64 pixels of the
+        # steps, up to 0.051; on the steps at 1.067, 127 pixels, up to 0.048
+        "ScreenKeyer rollback 1, clip 0.2-0.8, steps": twin(138, .048),
+        "ScreenKeyer rollback 1, clip 0.2-0.8, ramp": twin(43, .0041),
+        "ScreenKeyer rollback 3, clip 0.2-0.6, steps": twin(75, .051),
+        # with Clip White alone, next to the Colour crop's fill: one pixel,
+        # by 0.0185 (a case size of 0.9375, a rollback of 1 on both sides,
+        # matches)
+        "ScreenKeyer crop Colour, Colour, rollback 1": twin(2, .019),
+    },
+    DOCUMENTED: {
+        # a pre-blur with an inside mask, no other spatial stage, at the
+        # project's aspect: the reference's renders match an inside mask of
+        # 0 in the last column (x = 31), the lost column of "PAR of the
+        # project" (25 pixels, where the mask is above 0; the same at a
+        # pre-blur of 2, so not a fractional size). The first twin compares
+        # the other columns at the standard tolerance, the second the last
+        # column, where 25 of the 32 pixels differ, by up to 0.343.
+        "ScreenKeyer pre-blur 3, inside mask":
+            [_ALL_BUT_LAST, dict(twin(27, .35), region=_LAST)],
+        "ScreenKeyer pre-blur 3.2, inside mask":
+            [_ALL_BUT_LAST, dict(twin(27, .35), region=_LAST)],
+        # the float residues of the final alpha: 112 pixels at these sizes
+        "ScreenKeyer unpremultiply, source alpha Normal, every stage":
+            twin(123, 1.1),
+    },
+}
+if COMPAT:
+    for _issue, _changes in _COMPAT_KNOWN.items():
+        _entries = [(_n, _changes.get(_n, _t)) for _n, _t in KNOWN[_issue]
+                    if _n not in _COMPAT_FIXED]
+        _names = {_n for _n, _t in _entries}
+        _entries += [(_n, _t) for _n, _t in _changes.items()
+                     if _n not in _names]
+        KNOWN[_issue] = [(_n, _t) for _n, _t in _entries if _t is not None]
+    KNOWN = {_issue: _entries for _issue, _entries in KNOWN.items()
+             if _entries}

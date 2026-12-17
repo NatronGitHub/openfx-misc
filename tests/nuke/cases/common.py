@@ -104,9 +104,10 @@ Cases: the CASES of each plug-in module are dicts with
   one counts as equal (for a twin: e.g. Log2Lin's -inf for inputs of 0 or
   less); a NaN still fails;
 - "twin": required for a known difference, None for none: the keys that
-  make its passing twin, "<name>, bound", out of it (see README.md, twin(),
-  value_twin() and quality_twin(); "quality": None compares a quality case
-  equal to the reference at the same sample count).
+  make its passing twin, "<name>, bound", out of it, or a list of them
+  ("<name>, bound 2", ...) (see README.md, twin(), value_twin() and
+  quality_twin(); "quality": None compares a quality case equal to the
+  reference at the same sample count).
 """
 
 import math

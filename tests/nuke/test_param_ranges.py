@@ -1778,6 +1778,22 @@ def _render_param(plugin):
     return pytest.param(plugin, id=harness.plugin_name(plugin), marks=marks)
 
 
+# ScreenKeyer's compatibility mode (cases/ScreenKeyer.py): the reference
+# side of its spatial probe cases renders at hostDemo's project aspect, so a
+# probe that sets their size to 0 or below (no spatial processing) loses the
+# reference's last column there, the documented difference of "ScreenKeyer
+# PAR of the project": 32 pixels (one column), by up to 1.
+if cases.MODULES["ScreenKeyer"].COMPAT:
+    _SK_COLUMN = " ".join(
+        "%s=%s" % (_p, _v)
+        for _p in ("screenClipRollback", "screenDespotBlack",
+                   "screenDespotWhite", "screenPreBlur", "screenSoftness")
+        for _v in ("-1", "-573.44", "0", "default")) + " screenDilate=default"
+    _sk = DOCUMENTED_RENDERS["net.sf.openfx.ScreenKeyer"]
+    DOCUMENTED_RENDERS["net.sf.openfx.ScreenKeyer"] = (
+        _sk[0] + "; in the compatibility mode, the probes without spatial "
+        "processing lose the reference's last column at the project's aspect",
+        _sk[1] + " " + _SK_COLUMN, dict(_sk[2], **{"*": (43, 1.1)}))
 EXPECTED_RENDERS = dict(KNOWN_RENDERS, **DOCUMENTED_RENDERS)
 
 
