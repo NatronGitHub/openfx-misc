@@ -426,6 +426,18 @@ for _view in ("Final Result", "Status"):
                     dict(BLUE, sourceAlphaHandling="Normal", show=_view),
                     source="sk_alpha_range", channels="rgb"))
 
+# Source alphas outside [0, 1] with Add To Inside Mask: the sum with the
+# inside mask is not clamped (above 1 the colour extrapolates); a negative
+# one counts as 0
+for _view, _inm in (("Final Result", None), ("Final Result", "sk_mask"),
+                    ("Status", "sk_mask")):
+    CASES.append(sk("ScreenKeyer source alpha Add To Inside Mask, out of "
+                    "range, %s%s, rgb" % (_view, ", with InM" if _inm else ""),
+                    dict(BLUE, sourceAlphaHandling="Add To Inside Mask",
+                         show=_view, **({"insideComponent": "Alpha"}
+                                        if _inm else {})),
+                    source="sk_alpha_range", inm=_inm, channels="rgb"))
+
 # The views, on one setup that uses every stage.
 _ALL = dict(BLUE, screenClipMin=.1, screenClipMax=.8,
             insideComponent="Luminance", outsideComponent="Inverted Alpha",

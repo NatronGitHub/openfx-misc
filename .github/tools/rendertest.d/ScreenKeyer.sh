@@ -54,6 +54,9 @@ tests+=(
     # Source Alpha Normal caps the source alpha at 1: a source alpha of 1.5 leaves the key and
     # despill result (D, 0.884615) unchanged (times 1.5 if it were not capped)
     "ScreenKeyer source alpha Normal above 1|net.sf.openfx.ScreenKeyer|general|float|mean=0.3269,0.2654,0.2962,0.8846+tol=0.0005||${_sk/solid:0.35,0.3,0.4,1/solid:0.35,0.3,0.4,1.5} sourceAlphaHandling=2 --frames 0"
+    # Add To Inside Mask adds the source alpha as it is: a source alpha of 1.5 without an InM gives
+    # an inside mask of 1.5 (1 if it were clamped), which the Inside Mask view shows
+    "ScreenKeyer Add To Inside Mask above 1|net.sf.openfx.ScreenKeyer|general|float|mean=1.5,1.5,1.5,1+tol=1e-6||${_sk/solid:0.35,0.3,0.4,1/solid:0.35,0.3,0.4,1.5} sourceAlphaHandling=1 show=3 --frames 0"
     # A screen colour that is not grey but has no saturation at its balance ((0.1, 0.7, 0.7) at a
     # balance of 1) keys nothing, as a grey one: each pixel passes unchanged with an alpha of 1,
     # whatever the sign of its saturation.

@@ -2182,8 +2182,14 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
             if (hasInside) {
                 mi = amount01(rawIn);
                 if (sourceAlpha == eSourceAlphaAddToInsideMask) {
-                    const double s = amount01(sa);
-                    mi = inM.get() ? mi + s * (1. - mi) : s;
+                    // the union with the source alpha, which is not clamped first; a negative, NaN or
+                    // infinite sum gives 0
+                    // Doubted: the sum is not capped at 1, as in the reference implementation's
+                    // renders: a source alpha above 1 makes the inside mask extrapolate the colour
+                    // and raise the alpha above 1 (this may be a reference bug).
+                    // Kept: as measured; the union of a mask and an alpha in [0, 1] stays in [0, 1].
+                    const double m = inM.get() ? mi + sa * (1. - mi) : sa;
+                    mi = ( std::isfinite(m) && (m > 0.) ) ? m : 0.;
                 }
             }
             if (view == eViewInsideMask) {
@@ -2290,7 +2296,14 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                 };
                 lerp(as - a, 0., 1., 0.);
                 if (hasInside) {
-                    lerp(mi * (1. - a0), 0., 0., 1.);
+                    // the inside mask's weight is not capped at 1 (the mask can be above 1 with Add
+                    // To Inside Mask)
+                    const double t = mi * (1. - a0);
+                    if (t > 0.) {
+                        st[0] += t * (0. - st[0]);
+                        st[1] += t * (0. - st[1]);
+                        st[2] += t * (1. - st[2]);
+                    }
                 }
                 if (hasOutside) {
                     lerp(a2 > 0. ? mo : 0., 0.25, 0., 0.);
