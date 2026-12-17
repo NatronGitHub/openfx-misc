@@ -18,6 +18,28 @@ CASES += [
     case("Blur size 1, impulse (BlurCImg size 1)",
          ("Blur", {"size": 1}), (CIMG + "CImgBlur", {"size": [1, 1]}),
          input="impulse", tolerance=1e-5),
+    # A size that differs along x and y (#564): the first value is the x
+    # size, on both sides, with the default filter and with Box.
+    case("Blur size 12,4, impulse (BlurCImg size 12,4)",
+         ("Blur", {"size": [12, 4]}),
+         (CIMG + "CImgBlur", {"size": [12, 4], "uniform": 0}),
+         input="impulse", tolerance=1e-4),
+    case("Blur size 4,12, box, impulse (BlurCImg size 4,12, Box)",
+         ("Blur", {"size": [4, 12], "filter": "box"}),
+         (CIMG + "CImgBlur", {"size": [4, 12], "uniform": 0,
+                              "filter": "Box"}),
+         input="impulse", tolerance=1e-4),
+    # The size of the report, [24, 12], with the default Quality (15): x is
+    # reduced by 2, y is not.
+    case("Blur size 24,12, impulse (BlurCImg size 24,12)",
+         ("Blur", {"size": [24, 12]}),
+         (CIMG + "CImgBlur", {"size": [24, 12], "uniform": 0}),
+         input="impulse", tolerance=1e-4),
+    # The same with the axes swapped: y is reduced by 2, x is not.
+    case("Blur size 12,24, impulse (BlurCImg size 12,24)",
+         ("Blur", {"size": [12, 24]}),
+         (CIMG + "CImgBlur", {"size": [12, 24], "uniform": 0}),
+         input="impulse", tolerance=1e-4),
     # Both sizes are canonical: the x size in pixels is the size / PAR.
     case("Blur size 4 on the ramp (edges)", ("Blur", {"size": 4}),
          (CIMG + "CImgBlur", {"size": [4, 4]}),
@@ -245,6 +267,12 @@ KNOWN = {
         ("Blur size 16, Quality 4, gaussian", twin(970, 0.062)),
         ("Blur size 16, Quality 4, gaussian, Expand RoD (crop off)",
          twin(970, 0.062)),
+        # Size 24,12 at the default Quality 15 reduces x by 2 and leaves y
+        # as it is, so only the x rule above differs: 16 of 1024 pixels, up
+        # to 1.03e-4 (x = 25, y = 16). Size 12,24 reduces y only and passes,
+        # so the size's x and y are not swapped.
+        ("Blur size 24,12, impulse (BlurCImg size 24,12)",
+         twin(18, 1.1e-4)),
         # The reduction factor (#543). Ours is the one the Quality hint
         # describes, ceil(size / Quality), the smallest that makes the
         # filter no larger than Quality pixels on the reduced image. The
