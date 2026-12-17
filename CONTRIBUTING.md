@@ -210,21 +210,21 @@ of truth:
 - The CMake configure downloads `CImg.h` at that commit, checks its SHA-256,
   and applies the patches. `CImg.h` is the same for every `FFT`: CImg has
   pocketfft support itself (`cimg_use_pocketfft`), and includes
-  `pocketfft_hdronly.h` from the `CImg` directory.
-- `CImg/patches/pocketfft-*.sh`, if any (none today), are copies of openfx-gmic's
-  `patches/pocketfft-*.sh` too, applied to `pocketfft_hdronly.h` in the order of
-  its `POCKETFFT_PATCHES`, at each configure, on a copy of the downloaded header. Our
-  `CIMG_PATCHES` and `POCKETFFT_PATCHES` lists are in `CImg/CImgVersion.mk`.
+  `pocketfft_hdronly.h`, which comes from SupportExt's `supportext_pocketfft()`,
+  as in openfx-gmic: its pin and its patches are in SupportExt
+  (`cmake/pocketfft.cmake`, `cmake/pocketfft-patches/`). `CImg/` must contain
+  no `pocketfft_hdronly.h`, since `CImg.h` would include a copy next to it
+  before SupportExt's: delete any copy (and any `pocketfft_hdronly.h.orig` or
+  `Licence_pocketfft.txt` there).
 
 To check that they still match openfx-gmic's master, run
 `.github/tools/check-cimg-patches.sh [REF]` from the top of the source tree
-(the weekly CI runs it too). It reads `GMICVER`, `CIMG_PATCHES`, `POCKETFFT_PATCHES`,
-`POCKETFFTCOMMIT` and `POCKETFFT_SHA256` from openfx-gmic's `gmic_sources.txt`
+(the weekly CI runs it too). It reads `GMICVER` and `CIMG_PATCHES` from openfx-gmic's `gmic_sources.txt`
 (or its `Makefile`, for an older REF that has no `gmic_sources.txt`), and
 compares them with `CImg/CImgVersion.mk`. If they
 differ, update the version and the patches together, in one pull request.
 openfx-gmic may have no patch scripts left: the check accepts that only when
-its `CIMG_PATCHES` and `POCKETFFT_PATCHES` are both empty. The `FFT` choices
+its `CIMG_PATCHES` is empty. The `FFT` choices
 (pocketfft by default) and the offline configure are in README.md,
 [CImg.h and FFT](README.md#cimgh-and-fft).
 
