@@ -46,6 +46,7 @@
 #include "ofxsMultiThread.h"
 #include "ofxsMacros.h"
 #include "ofxsCoords.h"
+#include "ofxsNonFinite.h"
 #include "ofxsThreadSuite.h"
 
 using namespace OFX;
@@ -506,6 +507,22 @@ forEachRow(int y1,
     loop.multiThread();
 }
 
+// Runs f(i) for the index i of each pixel of rect in a buffer over rect, row by row over the host's
+// threads (for the operations of one pixel).
+template<class F>
+void
+forEachPixel(const OfxRectI& rect,
+             const F& f)
+{
+    const size_t w = (size_t)std::max(0, rect.x2 - rect.x1);
+
+    forEachRow(rect.y1, rect.y2, [&](int y) {
+        for (size_t i = (size_t)(y - rect.y1) * w, end = i + w; i < end; ++i) {
+            f(i);
+        }
+    });
+}
+
 // Reads the pixels of img over rect into an RGBA buffer: an RGB image has an alpha of 1, an alpha
 // image a colour of 0, and the pixels outside the image are 0.
 template<class PIX, int maxValue>
@@ -515,28 +532,27 @@ readPixels(const Image& img,
            const OfxRectI& rect,
            Buffer& out)
 {
-    const OfxRectI& b = img.getBounds();
+    // (out is 0 where nothing is read)
+    const OfxRectI in = rectIntersect( rect, img.getBounds() );
+    if ( Coords::rectIsEmpty(in) ) {
+        return;
+    }
 
-    forEachRow(rect.y1, rect.y2, [&](int y) {
-        for (int x = rect.x1; x < rect.x2; ++x) {
-            float* o = out.at(x, y);
-            if ( (x < b.x1) || (x >= b.x2) || (y < b.y1) || (y >= b.y2) ) {
-                o[0] = o[1] = o[2] = o[3] = 0.f;
-                continue;
-            }
-            const PIX* p = (const PIX*)img.getPixelAddress(x, y);
-            if (!p) {
-                o[0] = o[1] = o[2] = o[3] = 0.f;
-                continue;
-            }
+    // the pixels of a row of the image are contiguous: one address per row
+    forEachRow(in.y1, in.y2, [&](int y) {
+        const PIX* p = (const PIX*)img.getPixelAddress(in.x1, y);
+        if (!p) {
+            return;
+        }
+        float* o = out.at(in.x1, y);
+        for (int x = in.x1; x < in.x2; ++x, p += nComponents, o += 4) {
             if (nComponents == 1) {
-                o[0] = o[1] = o[2] = 0.f;
-                o[3] = (float)p[0] / maxValue;
+                o[3] = sampleToFloat<PIX, maxValue>(p[0]);
             } else {
                 for (int c = 0; c < 3; ++c) {
-                    o[c] = (float)p[c] / maxValue;
+                    o[c] = sampleToFloat<PIX, maxValue>(p[c]);
                 }
-                o[3] = (nComponents == 4) ? (float)p[3] / maxValue : 1.f;
+                o[3] = (nComponents == 4) ? sampleToFloat<PIX, maxValue>(p[3]) : 1.f;
             }
         }
     });
@@ -574,14 +590,19 @@ writePixels(Image& img,
             const Buffer& in)
 {
     const int nComponents = img.getPixelComponentCount();
+    const OfxRectI out = rectIntersect( rect, img.getBounds() );
+    if ( Coords::rectIsEmpty(out) ) {
+        return;
+    }
 
-    forEachRow(rect.y1, rect.y2, [&](int y) {
-        for (int x = rect.x1; x < rect.x2; ++x) {
-            PIX* p = (PIX*)img.getPixelAddress(x, y);
-            if (!p) {
-                continue;
-            }
-            const float* v = in.at(x, y);
+    // the pixels of a row of the image are contiguous: one address per row
+    forEachRow(out.y1, out.y2, [&](int y) {
+        PIX* p = (PIX*)img.getPixelAddress(out.x1, y);
+        if (!p) {
+            return;
+        }
+        const float* v = in.at(out.x1, y);
+        for (int x = out.x1; x < out.x2; ++x, p += nComponents, v += 4) {
             for (int c = 0; c < nComponents; ++c) {
                 const float f = v[nComponents == 1 ? 3 : c];
                 if (maxValue == 1) {
@@ -931,6 +952,42 @@ blurReach(double size)
     return (size > 0.) ? 3 * ( (int)std::floor( std::min(size / 3., 1e7) ) + 1 ) : 0;
 }
 
+// The minimum (into lo) and the maximum (into hi) of the n values v over [i - r, i + r] (within
+// [0, n)) for each i, with monotonic queues of indices (q: room for n of them); lo or hi may be null.
+void
+slidingMinMax(const float* v,
+              int n,
+              int r,
+              std::vector<int>& q,
+              float* lo,
+              float* hi)
+{
+    q.resize( (size_t)n );
+    for (int pass = 0; pass < 2; ++pass) {
+        float* const out = pass ? hi : lo;
+        if (!out) {
+            continue;
+        }
+        const bool max = pass == 1;
+        int head = 0, tail = 0; // the queue is q[head, tail)
+        int next = 0;
+        for (int i = 0; i < n; ++i) {
+            const int last = std::min(n - 1, i + r);
+            for (; next <= last; ++next) {
+                const float x = v[next];
+                while ( (tail > head) && ( max ? (v[q[tail - 1]] <= x) : (v[q[tail - 1]] >= x) ) ) {
+                    --tail;
+                }
+                q[tail++] = next;
+            }
+            while (q[head] < i - r) {
+                ++head;
+            }
+            out[i] = v[q[head]];
+        }
+    }
+}
+
 // The minimum and maximum of the one-channel buffer a over the square of half-size r around each
 // pixel of rect, within rect (one sliding window per row, then per column).
 void
@@ -944,50 +1001,45 @@ windowMinMax(const Buffer& a,
     Buffer rowLo(rect, 1), rowHi(rect, 1);
     lo = Buffer(rect, 1);
     hi = Buffer(rect, 1);
-    // one axis of n values at stride: the min and max over [i - r, i + r] (monotonic queues)
-    auto slide = [r](int n, const std::function<float(int)>& get, const std::function<void(int, float, float)>& set) {
-        std::vector<int> qlo, qhi; // indices, as deques in vectors with a head
-        size_t hlo = 0, hhi = 0;
-        int next = 0;
-        for (int i = 0; i < n; ++i) {
-            const int last = std::min(n - 1, i + r);
-            for (; next <= last; ++next) {
-                const float v = get(next);
-                while ( (qlo.size() > hlo) && (get(qlo.back()) >= v) ) {
-                    qlo.pop_back();
-                }
-                qlo.push_back(next);
-                while ( (qhi.size() > hhi) && (get(qhi.back()) <= v) ) {
-                    qhi.pop_back();
-                }
-                qhi.push_back(next);
-            }
-            while (qlo[hlo] < i - r) {
-                ++hlo;
-            }
-            while (qhi[hhi] < i - r) {
-                ++hhi;
-            }
-            set( i, get(qlo[hlo]), get(qhi[hhi]) );
-        }
-    };
     const int w = rect.x2 - rect.x1, h = rect.y2 - rect.y1;
     forEachRow(rect.y1, rect.y2, [&](int y) {
         if ( aborted() ) {
             return;
         }
-        slide(w, [&](int i) { return *a.at(rect.x1 + i, y); },
-              [&](int i, float l, float u) { *rowLo.at(rect.x1 + i, y) = l; *rowHi.at(rect.x1 + i, y) = u; });
+        std::vector<int> q;
+        slidingMinMax(a.at(rect.x1, y), w, r, q, rowLo.at(rect.x1, y), rowHi.at(rect.x1, y));
     });
-    // the columns, as rows of x (forEachRow splits them between the threads)
-    forEachRow(rect.x1, rect.x2, [&](int x) {
+    // the columns, in blocks of kBlock columns (forEachRow splits the blocks between the threads),
+    // each copied to a row: the copies read and write whole cache lines
+    const int kBlock = 16;
+    forEachRow(0, (w + kBlock - 1) / kBlock, [&](int block) {
         if ( aborted() ) {
             return;
         }
-        slide(h, [&](int i) { return *rowLo.at(x, rect.y1 + i); },
-              [&](int i, float l, float) { *lo.at(x, rect.y1 + i) = l; });
-        slide(h, [&](int i) { return *rowHi.at(x, rect.y1 + i); },
-              [&](int i, float, float u) { *hi.at(x, rect.y1 + i) = u; });
+        const int x1 = rect.x1 + block * kBlock, nb = std::min(kBlock, rect.x2 - x1);
+        std::vector<int> q;
+        std::vector<float> cols( (size_t)nb * h ), res( (size_t)h );
+        for (int pass = 0; pass < 2; ++pass) {
+            const Buffer& in = pass ? rowHi : rowLo;
+            Buffer& out = pass ? hi : lo;
+            for (int i = 0; i < h; ++i) {
+                const float* row = in.at(x1, rect.y1 + i);
+                for (int j = 0; j < nb; ++j) {
+                    cols[(size_t)j * h + i] = row[j];
+                }
+            }
+            for (int j = 0; j < nb; ++j) {
+                float* col = &cols[(size_t)j * h];
+                slidingMinMax(col, h, r, q, pass ? 0 : res.data(), pass ? res.data() : 0);
+                std::copy(res.begin(), res.end(), col);
+            }
+            for (int i = 0; i < h; ++i) {
+                float* row = out.at(x1, rect.y1 + i);
+                for (int j = 0; j < nb; ++j) {
+                    row[j] = cols[(size_t)j * h + i];
+                }
+            }
+        }
     });
 }
 
@@ -1131,6 +1183,32 @@ grow(const Buffer& a,
     auto inside = [&](int nx, int ny) {
         return (nx >= image.x1) && (nx < image.x2) && (ny >= image.y1) && (ny < image.y2);
     };
+    // the values that the chain reads, value() over the pixels of image that the window reaches
+    // from rect, computed once: the plane m over pr (row length pw), and each offset's position in it
+    const OfxRectI pr = rectIntersect( { rect.x1 + dx1, rect.y1 + dy1, rect.x2 + dx2, rect.y2 + dy2 }, image );
+    const ptrdiff_t pw = pr.x2 - pr.x1;
+    std::vector<double> m( (size_t)pw * (pr.y2 - pr.y1) );
+    forEachRow(pr.y1, pr.y2, [&](int y) {
+        double* row = &m[(size_t)(y - pr.y1) * pw];
+        for (int x = pr.x1; x < pr.x2; ++x) {
+            row[x - pr.x1] = value(x, y);
+        }
+    });
+    struct Step { int dx, dy; ptrdiff_t at; double w; int nk; int sdx[2], sdy[2]; ptrdiff_t sat[2]; }; // nk skip neighbours
+    std::vector<Step> steps;
+    for (size_t i = ringBegin; i < offsets.size(); ++i) {
+        const Offset& o = offsets[i];
+        Step st = { o.dx, o.dy, o.dy * pw + o.dx, o.w, 0, { 0, 0 }, { 0, 0 }, { 0, 0 } };
+        for (int k : { o.left, o.below }) {
+            if (k >= 0) {
+                st.sdx[st.nk] = offsets[k].dx;
+                st.sdy[st.nk] = offsets[k].dy;
+                st.sat[st.nk] = offsets[k].dy * pw + offsets[k].dx;
+                ++st.nk;
+            }
+        }
+        steps.push_back(st);
+    }
     out = Buffer(rect, 1);
     forEachRow(rect.y1, rect.y2, [&](int y) {
         if ( aborted() ) {
@@ -1140,7 +1218,6 @@ grow(const Buffer& a,
         const int w = rect.x2 - rect.x1;
         std::vector<double> first(w, 0.);
         std::vector<int> queue;
-        std::vector<double> rowValues;
         for (int dy = dy1; (ringBegin > 0) && (dy <= dy2); ++dy) {
             const int ny = y + dy;
             const int k = run[(size_t)(dy - dy1)];
@@ -1151,10 +1228,7 @@ grow(const Buffer& a,
             if (n1 >= n2) {
                 continue;
             }
-            rowValues.resize( (size_t)(n2 - n1) );
-            for (int nx = n1; nx < n2; ++nx) {
-                rowValues[nx - n1] = value(nx, ny);
-            }
+            const double* rowValues = &m[(size_t)(ny - pr.y1) * pw + (n1 - pr.x1)];
             // a monotonic queue of positions (values decreasing) over the window [x - k, x + k]
             queue.assign( (size_t)(n2 - n1), 0 );
             size_t qh = 0, qt = 0;
@@ -1176,31 +1250,30 @@ grow(const Buffer& a,
                 }
             }
         }
+        // the pixels whose whole window is inside image need no inside() test
+        const bool rowInside = (y + dy1 >= image.y1) && (y + dy2 < image.y2);
         for (int x = rect.x1; x < rect.x2; ++x) {
+            // the index of (x, y) in m, possibly outside pr: only the positions inside image are read
+            const ptrdiff_t c = (ptrdiff_t)(y - pr.y1) * pw + (x - pr.x1);
             const bool inValid = valid.x1 <= x && x < valid.x2 && valid.y1 <= y && y < valid.y2;
             if ( inValid && (*lo.at(x, y) == *hi.at(x, y)) ) {
-                const double c = value(x, y);
-                *out.at(x, y) = (float)(erode ? 1. - c : c);
+                *out.at(x, y) = (float)(erode ? 1. - m[c] : m[c]);
                 continue;
             }
             // the largest value in the kernel's square (of the eroded matte when eroding)
             const double top = inValid ? (erode ? 1. - *lo.at(x, y) : (double)*hi.at(x, y)) : 1.;
+            const bool all = rowInside && (x + dx1 >= image.x1) && (x + dx2 < image.x2);
             double v = first[x - rect.x1];
-            for (size_t i = ringBegin; i < offsets.size() && v < top; ++i) {
-                const Offset& o = offsets[i];
-                const int nx = x + o.dx;
-                const int ny = y + o.dy;
-                if ( !inside(nx, ny) ) {
+            for (size_t i = 0; i < steps.size() && v < top; ++i) {
+                const Step& o = steps[i];
+                if ( !all && !inside(x + o.dx, y + o.dy) ) {
                     continue;
                 }
-                const double an = value(nx, ny);
+                const double an = m[c + o.at];
                 bool skip = false;
-                for (int k : { o.left, o.below }) {
-                    if (k >= 0) {
-                        const int sx = x + offsets[k].dx, sy = y + offsets[k].dy;
-                        if ( inside(sx, sy) && (value(sx, sy) >= an) ) {
-                            skip = true;
-                        }
+                for (int j = 0; j < o.nk; ++j) {
+                    if ( ( all || inside(x + o.sdx[j], y + o.sdy[j]) ) && (m[c + o.sat[j]] >= an) ) {
+                        skip = true;
                     }
                 }
                 if (!skip) {
@@ -1213,7 +1286,8 @@ grow(const Buffer& a,
 }
 
 // One pass of the box of radius n + f (weight 1 on |i| <= n, f on |i| = n + 1, normalised) on the
-// n values of s, beyond whose ends the end values repeat; the result goes to t. A running sum when
+// n values of s, beyond whose ends the end values repeat; the result goes to t (pad is scratch
+// space). A running sum when
 // the values are finite and at most 2^20 in magnitude, else the direct sum (an infinite or huge
 // value would leave a residue in a running sum). The sum is re-seeded every max(1024, 2n + 1)
 // values (O(1) work per value), so that its drift stays about that many roundings of the window's
@@ -1223,11 +1297,17 @@ void
 boxPass(const std::vector<float>& s,
         int n,
         double f,
+        std::vector<float>& pad,
         std::vector<float>& t)
 {
     const int len = (int)s.size();
     const double norm = 1. / (2 * n + 1 + 2 * f);
-    auto at = [&](int i) { return (double)s[std::min(std::max(i, 0), len - 1)]; };
+    // s with its end values repeated n + 1 times beyond each end, in pad: s[i] is pad[i + n + 1]
+    pad.resize( (size_t)len + 2 * (n + 1) );
+    std::fill(pad.begin(), pad.begin() + (n + 1), s.front());
+    std::copy( s.begin(), s.end(), pad.begin() + (n + 1) );
+    std::fill(pad.begin() + (n + 1) + len, pad.end(), s.back());
+    const float* const at = pad.data() + (n + 1); // at[i] for i in [-n - 1, len + n]
     bool moderate = true;
     for (float v : s) {
         if ( !(std::abs(v) <= 1048576.f) ) {
@@ -1242,12 +1322,12 @@ boxPass(const std::vector<float>& s,
         if ( !moderate || (p % reseed == 0) ) {
             inner = 0.;
             for (int i = -n; i <= n; ++i) {
-                inner += at(p + i);
+                inner += (double)at[p + i];
             }
         } else {
-            inner += at(p + n) - at(p - n - 1);
+            inner += (double)at[p + n] - (double)at[p - n - 1];
         }
-        const double ends = (f > 0.) ? f * ( at(p - n - 1) + at(p + n + 1) ) : 0.;
+        const double ends = (f > 0.) ? f * ( (double)at[p - n - 1] + (double)at[p + n + 1] ) : 0.;
         t[p] = (float)( (inner + ends) * norm );
     }
 }
@@ -1308,15 +1388,15 @@ blurPlane(const Buffer& in,
     // the three passes along one axis: src(i) is the input at coordinate i of [v1, v2), the valid
     // range, and dst(i, value) takes the output at each coordinate i of [o1, o2)
     auto blur1D = [&](const Axis& A, int v1, int v2, int o1, int o2, bool zeroOutside, int i1, int i2,
-                      const std::function<float(int)>& src, const std::function<void(int, float)>& dst) {
-        std::vector<float> a, b;
+                      const auto& src, const auto& dst) {
+        std::vector<float> a, b, pad;
         const int lo = A.capped ? v1 : o1 - A.margin, hi = A.capped ? v2 : o2 + A.margin;
         a.resize( (size_t)(hi - lo) );
         for (int i = lo; i < hi; ++i) {
             a[i - lo] = ( zeroOutside && ( (i < i1) || (i >= i2) ) ) ? 0.f : src( std::min(std::max(i, v1), v2 - 1) );
         }
         for (int pass = 0; pass < 3; ++pass) {
-            boxPass(a, A.n, A.f, b);
+            boxPass(a, A.n, A.f, pad, b);
             std::swap(a, b);
         }
         for (int i = o1; i < o2; ++i) {
@@ -1412,14 +1492,13 @@ processMatte(const Buffer& a,
 {
     const double lo = p.clipMin, hi = p.clipMax;
 
-    out = Buffer(a.rect, 1);
     // a NaN matte counts as 0 in the spatial operators, so that it does not spread
     const bool spatial = p.spatial();
     Buffer clipped(a.rect, 1);
-    for (size_t i = 0; i < a.data.size(); ++i) {
+    forEachPixel(a.rect, [&](size_t i) {
         const double v = (spatial && std::isnan(a.data[i])) ? 0. : a.data[i];
         clipped.data[i] = (float)clipMatte(v, lo, hi);
-    }
+    });
     if (!spatial) {
         out = std::move(clipped);
 
@@ -1432,17 +1511,17 @@ processMatte(const Buffer& a,
         // twice; under it the unclipped matte comes back, up to the black-clipped matte dilated by
         // the rollback.
         Buffer blackClipped(a.rect, 1), capped(a.rect, 1);
-        for (size_t i = 0; i < a.data.size(); ++i) {
+        forEachPixel(a.rect, [&](size_t i) {
             const double v = std::isnan(a.data[i]) ? 0. : a.data[i];
             blackClipped.data[i] = (float)( (lo < 1.) ? clamp01( (v - lo) / (1. - lo) ) : (v >= 1. ? 1. : 0.) );
             capped.data[i] = (float)( (lo < 1.) ? clamp01( (clipped.data[i] - lo) / (1. - lo) ) : clipped.data[i] );
-        }
+        });
         grow(clipped, -p.rollback, image, aborted, t1);
         grow(blackClipped, p.rollback, image, aborted, t2);
-        for (size_t i = 0; i < a.data.size(); ++i) {
+        forEachPixel(a.rect, [&](size_t i) {
             const double v = std::isnan(a.data[i]) ? 0. : a.data[i];
             cur.data[i] = (float)std::max( std::min(t1.data[i], capped.data[i]), (float)std::min( (double)t2.data[i], v ) );
-        }
+        });
     }
     if (p.despotBlack > 0.) {
         grow(cur, p.despotBlack, image, aborted, t1);
@@ -1888,95 +1967,98 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
     // the key and the despill, on the matte rectangle
     const ScreenKey alphaKey(screen, alphaBias, gain, balance, tuningPtr);
     const ScreenKey despillKey(screen, ganged ? alphaBias : despillBias, gain, balance, tuningPtr);
-    Buffer alpha(matteRect, 1); // the legalised matte of the unblurred source
-    Buffer despilledMax(matteRect, 1); // the largest channel of the despilled colour
-    forEachRow(matteRect.y1, matteRect.y2, [&](int y) {
-        for (int x = matteRect.x1; x < matteRect.x2; ++x) {
-            const float* p = source.at(x, y);
-            const double X[3] = { p[0], p[1], p[2] };
-            const double ka = alphaKey.key(X);
-            const double kd = ganged ? ka : despillKey.key(X);
-            double D[3];
-            despillKey.despill(X, kd, D);
-            const double dMax = nanMax( D[0], nanMax(D[1], D[2]) );
-            *despilledMax.at(x, y) = (float)dMax;
-            *alpha.at(x, y) = (float)clamp01( nanMax(1. - ka, dMax) );
+    // The views of the source and of the masks use neither the matte nor its processing.
+    const bool keyed = (view != eViewSource) && (view != eViewSourceAlpha) && (view != eViewInsideMask) && (view != eViewOutsideMask);
+    Buffer alpha; // the legalised matte of the unblurred source
+    Buffer processed; // the processed screen matte
+    if (keyed) {
+        alpha = Buffer(matteRect, 1);
+        Buffer despilledMax(matteRect, 1); // the largest channel of the despilled colour
+        forEachRow(matteRect.y1, matteRect.y2, [&](int y) {
+            for (int x = matteRect.x1; x < matteRect.x2; ++x) {
+                const float* p = source.at(x, y);
+                const double X[3] = { p[0], p[1], p[2] };
+                const double ka = alphaKey.key(X);
+                const double kd = ganged ? ka : despillKey.key(X);
+                double D[3];
+                despillKey.despill(X, kd, D);
+                const double dMax = nanMax( D[0], nanMax(D[1], D[2]) );
+                *despilledMax.at(x, y) = (float)dMax;
+                *alpha.at(x, y) = (float)clamp01( nanMax(1. - ka, dMax) );
+            }
+        });
+        // the matte before processing. With the pre-blur and spatial processing, the matte of the blurred
+        // source (its key legalised with its own despilled colour); with the pre-blur alone, the key of
+        // the blurred source legalised with the despilled colour of the source, which the pre-blur does
+        // not change
+        const bool spatial = matte.spatial();
+        Buffer matteIn;
+        if (preBlur > 0.) {
+            Buffer rgb(sourceRect, 3);
+            forEachPixel(sourceRect, [&](size_t i) {
+                std::copy(&source.data[4 * i], &source.data[4 * i] + 3, &rgb.data[3 * i]);
+            });
+            Buffer blurred;
+            try {
+                blurPlane(rgb, preBlur, image, false, aborted, blurred);
+            } catch (const RenderError& e) {
+                setPersistentMessage( Message::eMessageError, "", e.what() );
+                throwSuiteStatusException(kOfxStatFailed);
+            }
+            matteIn = Buffer(matteRect, 1);
+            forEachRow(matteRect.y1, matteRect.y2, [&](int y) {
+                for (int x = matteRect.x1; x < matteRect.x2; ++x) {
+                    const float* p = blurred.at(x, y);
+                    const double X[3] = { p[0], p[1], p[2] };
+                    const double ka = alphaKey.key(X);
+                    double dMax = *despilledMax.at(x, y);
+                    if (spatial) {
+                        double D[3];
+                        despillKey.despill(X, ganged ? ka : despillKey.key(X), D);
+                        dMax = nanMax( D[0], nanMax(D[1], D[2]) );
+                    }
+                    *matteIn.at(x, y) = (float)clamp01( nanMax(1. - ka, dMax) );
+                }
+            });
+            if ( crop.active() && !spatial ) {
+                // Outside the kept rectangle, as if the crop came after the blur: the pixels that a Colour
+                // method fills key from the unblurred Edge Colour, the others take the blurred matte of the
+                // kept pixel that the crop method maps them to (measured on the reference's renders with
+                // Colour and Repeat crops; Reflect and Wrap use their own maps). With spatial processing,
+                // cropProcessMatte maps the processed matte the same way.
+                std::vector<int> ix, iy;
+                std::vector<char> inX, inY;
+                cropAxis(image.x2 - image.x1, crop.left, crop.right, crop.xMethod, ix, inX);
+                cropAxis(image.y2 - image.y1, crop.bottom, crop.top, crop.yMethod, iy, inY);
+                Buffer mapped(matteRect, 1);
+                forEachRow(matteRect.y1, matteRect.y2, [&](int y) {
+                    const int ry = y - image.y1;
+                    for (int x = matteRect.x1; x < matteRect.x2; ++x) {
+                        const int rx = x - image.x1;
+                        const bool filled = ( (crop.xMethod == eCropColor) && !inX[rx] ) || ( (crop.yMethod == eCropColor) && !inY[ry] );
+                        *mapped.at(x, y) = filled ? *alpha.at(x, y) : *matteIn.at(image.x1 + ix[rx], image.y1 + iy[ry]);
+                    }
+                });
+                matteIn = std::move(mapped);
+            }
         }
-    });
-    // the matte before processing. With the pre-blur and spatial processing, the matte of the blurred
-    // source (its key legalised with its own despilled colour); with the pre-blur alone, the key of
-    // the blurred source legalised with the despilled colour of the source, which the pre-blur does
-    // not change
-    const bool spatial = matte.spatial();
-    Buffer matteIn;
-    if (preBlur > 0.) {
-        Buffer rgb(sourceRect, 3);
-        for (size_t i = 0, n = rgb.data.size() / 3; i < n; ++i) {
-            std::copy(&source.data[4 * i], &source.data[4 * i] + 3, &rgb.data[3 * i]);
+        if ( abort() ) {
+            return;
         }
-        Buffer blurred;
         try {
-            blurPlane(rgb, preBlur, image, false, aborted, blurred);
+            if ( spatial && crop.active() ) {
+                cropProcessMatte( (preBlur > 0.) ? matteIn : alpha, alpha, matte, image, crop, aborted, processed );
+            } else {
+                processMatte( (preBlur > 0.) ? matteIn : alpha, matte, image, aborted, processed );
+            }
         } catch (const RenderError& e) {
             setPersistentMessage( Message::eMessageError, "", e.what() );
             throwSuiteStatusException(kOfxStatFailed);
         }
-        matteIn = Buffer(matteRect, 1);
-        forEachRow(matteRect.y1, matteRect.y2, [&](int y) {
-            for (int x = matteRect.x1; x < matteRect.x2; ++x) {
-                const float* p = blurred.at(x, y);
-                const double X[3] = { p[0], p[1], p[2] };
-                const double ka = alphaKey.key(X);
-                double dMax = *despilledMax.at(x, y);
-                if (spatial) {
-                    double D[3];
-                    despillKey.despill(X, ganged ? ka : despillKey.key(X), D);
-                    dMax = nanMax( D[0], nanMax(D[1], D[2]) );
-                }
-                *matteIn.at(x, y) = (float)clamp01( nanMax(1. - ka, dMax) );
-            }
-        });
-        if ( crop.active() && !spatial ) {
-            // Outside the kept rectangle, as if the crop came after the blur: the pixels that a Colour
-            // method fills key from the unblurred Edge Colour, the others take the blurred matte of the
-            // kept pixel that the crop method maps them to (measured on the reference's renders with
-            // Colour and Repeat crops; Reflect and Wrap use their own maps). With spatial processing,
-            // cropProcessMatte maps the processed matte the same way.
-            std::vector<int> ix, iy;
-            std::vector<char> inX, inY;
-            cropAxis(image.x2 - image.x1, crop.left, crop.right, crop.xMethod, ix, inX);
-            cropAxis(image.y2 - image.y1, crop.bottom, crop.top, crop.yMethod, iy, inY);
-            Buffer mapped(matteRect, 1);
-            forEachRow(matteRect.y1, matteRect.y2, [&](int y) {
-                const int ry = y - image.y1;
-                for (int x = matteRect.x1; x < matteRect.x2; ++x) {
-                    const int rx = x - image.x1;
-                    const bool filled = ( (crop.xMethod == eCropColor) && !inX[rx] ) || ( (crop.yMethod == eCropColor) && !inY[ry] );
-                    *mapped.at(x, y) = filled ? *alpha.at(x, y) : *matteIn.at(image.x1 + ix[rx], image.y1 + iy[ry]);
-                }
-            });
-            matteIn = std::move(mapped);
+        matteIn = Buffer();
+        if ( abort() ) {
+            return;
         }
-    } else {
-        matteIn = alpha;
-    }
-    if ( abort() ) {
-        return;
-    }
-    Buffer processed;
-    try {
-        if ( spatial && crop.active() ) {
-            cropProcessMatte(matteIn, alpha, matte, image, crop, aborted, processed);
-        } else {
-            processMatte(matteIn, matte, image, aborted, processed);
-        }
-    } catch (const RenderError& e) {
-        setPersistentMessage( Message::eMessageError, "", e.what() );
-        throwSuiteStatusException(kOfxStatFailed);
-    }
-    matteIn = Buffer();
-    if ( abort() ) {
-        return;
     }
 
     // the masks and the background, on the rendered pixels
