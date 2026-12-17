@@ -483,9 +483,6 @@ HARD_RANGE_EXCEPTIONS = {
 # The reasons of the known differences. The maintainer's decisions are in
 # _DECISION.
 _DECISION = "https://github.com/NatronGitHub/openfx-misc/issues/700"
-# The open question of that issue.
-_OPEN = ("an open question of "
-         "https://github.com/NatronGitHub/openfx-misc/issues/700")
 
 # The known differences: plug-in -> (the reason, the params whose checks
 # fail, space-separated). See the module docstring.
@@ -1043,9 +1040,10 @@ _RENDER_STILL_BLUR = (
     "fixed sub-pixel positions (x offsets -0.4, -0.4, -0.3, -0.3, -0.2, "
     "-0.1, 0, 0.1, 0.2, 0.3, 0.3, 0.4, 0.4), without the filter (up to %s "
     "here); "
-    "ours renders a still image as without motion blur. Following it "
-    "changes the renders of the projects that use motion blur (a new "
-    "major version): " + _OPEN)
+    "ours renders a still image as without motion blur. Those samples "
+    "alias the edges and snap sub-pixel positions, a defect of the "
+    "reference that ours does not copy (the maintainer's decision: "
+    + _DECISION + ")")
 KNOWN_RENDERS = {
     "eu.cimg.ErodeBlur": (
         "at its default Size (the probe case's is -3), the edge of the mask "
@@ -1293,8 +1291,9 @@ PROBE_VARIANTS = {
         "the reference's renders fit: every probe within 1e-6 (1.2e-7 "
         "measured), except a Lens-In Focal of -10 or 11, which minifies the "
         "card by 20 or 22, past the filter widening of 16 (up to 0.027 on 16 "
-        "pixels and 0.006 on 8), and Motion Blur on a still image (" + _OPEN
-        + "); the main comparison uses Exact, the default"),
+        "pixels and 0.006 on 8), and Motion Blur on a still image (a "
+        "defect of the reference, KNOWN_RENDERS); the main comparison uses "
+        "Exact, the default"),
     "net.sf.openfx.TransformPlugin": (
         "Exact", {"downscaleFiltering": "Exact"}, (0, 0.013),
         {"scale=-0.9": (0, 0.22), "scale=0.1": (30, 0.19),
