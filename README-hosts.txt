@@ -41,8 +41,11 @@ software may notice them (#318).
   Radial (from version 3) and ColorWheel are evaluated there; evaluating them at pixel corners would
   shift a ramp by half a pixel.
 - Anti-aliasing: the edge of the ColorWheel disc, and the edge of Radial with Softness 0 (or a
-  Softness narrower than a pixel, from Radial 3), are anti-aliased: a pixel that the edge crosses
-  gets a fraction of the colour. Source: ColorWheel.cpp, Radial.cpp.
+  Softness narrower than a pixel, from Radial 3), are anti-aliased. From ColorWheel 2, a pixel
+  whose centre lies outside the radius is black, and the alpha falls linearly from 1 to 0 over the
+  last pixel width (in x) inside the radius, at the pixel centres. In ColorWheel 1 and Radial, a
+  pixel that the edge crosses gets a fraction of the colour. Source: ColorWheel.cpp, Radial.cpp;
+  tests/nuke ColorWheel cases.
 - Luminance weights: the Rec. 709 option of Luminance Math (the default of every Luminance Math
   parameter) computes 0.2126729 R + 0.7151522 G + 0.0721750 B (rgb709_to_y() in ofxsLut.h,
   SupportExt). Other published Rec. 709 weights, such as the rounded 0.2126, 0.7152, 0.0722, differ
