@@ -282,8 +282,14 @@ makes from the despill key alone, $a_0 = \mathrm{clamp}(1 - k_d, 0, 1)$:
 
 ```math
 C_\text{in} = \mathrm{replace}(D, X;\; a_0 \to 1), \qquad
-C_2 = (1 - m_i)\,C + m_i\,C_\text{in}, \qquad \alpha_2 = \alpha_1 + m_i\,(1 - \alpha_1).
+C_2 = (1 - m_i)\,C + m_i\,C_\text{in}, \qquad \alpha_2 = \alpha'_s + m_i\,(1 - \alpha'_s), \quad
+\alpha'_s = \mathrm{clamp}(\alpha_s, 0, 1).
 ```
+
+The mask adds to the processed matte $\alpha_s$ (the clipped matte without processing), not to
+the Screen Matte view's $\alpha_1 = \max(\alpha_s, \max_i C_i)$: the despilled colour raises the
+alpha only in the final matte below. The two differ where the despilled colour is above the
+clipped matte, which a Clip Black makes common.
 
 The outside mask $m_o$ (OutM, the same rules) then removes colour and matte,
 $`C_3 = (1 - m_o)\,C_2`$ and $`\alpha_3 = (1 - m_o)\,\alpha_2`$, so it wins where both masks are set.

@@ -331,6 +331,17 @@ CASES += [
             gangBiases=False), inm="sk_mask"),
     sk("ScreenKeyer inside mask, component None",
        dict(BLUE, insideComponent="None"), inm="sk_mask"),
+    # the inside mask adds to the processed matte, not to the Screen Matte
+    # view's max(matte, despilled colour): they differ where Clip Black
+    # lowers the matte below the despilled colour (Screen Replace None, so
+    # that the colour is not lowered with the matte)
+    sk("ScreenKeyer inside mask, clip black 0.5, Combined Matte",
+       dict(BLUE, insideComponent="Alpha", screenClipMin=.5,
+            screenReplaceMethod="None", show="Combined Matte"),
+       inm="sk_mask"),
+    sk("ScreenKeyer inside mask, clip black 0.5",
+       dict(BLUE, insideComponent="Alpha", screenClipMin=.5,
+            screenReplaceMethod="None"), inm="sk_mask"),
     sk("ScreenKeyer source alpha Normal",
        dict(BLUE, sourceAlphaHandling="Normal")),
     sk("ScreenKeyer source alpha Add To Inside Mask",

@@ -2215,16 +2215,18 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
             double C[3] = { D[0], D[1], D[2] };
             replaceColour(C, X, D, kd, a, as, screenReplace, screenReplaceColor);
             const double a1 = legalMatte(as, C);
-            // inside mask: a blend towards the opaque pixel
+            // inside mask: a blend towards the opaque pixel. The mask adds to the processed matte, not
+            // to the Screen Matte view's a1: the despilled colour raises the alpha only in the final
+            // matte below.
             double C2[3] = { C[0], C[1], C[2] };
-            double a2 = a1;
+            double a2 = clamp01(as);
             if (hasInside) {
                 double Cin[3] = { D[0], D[1], D[2] };
                 replaceColour(Cin, X, D, kd, a0, 1., insideReplace, insideReplaceColor);
                 for (int c = 0; c < 3; ++c) {
                     C2[c] = (1. - mi) * C[c] + mi * Cin[c];
                 }
-                a2 = a1 + mi * (1. - a1);
+                a2 = a2 + mi * (1. - a2);
             }
             // outside mask
             double C3[3] = { (1. - mo) * C2[0], (1. - mo) * C2[1], (1. - mo) * C2[2] };
