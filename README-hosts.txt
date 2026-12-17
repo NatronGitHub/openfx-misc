@@ -493,6 +493,15 @@ suites=OfxImageEffectSuite,OfxPropertySuite,OfxParameterSuite,OfxMemorySuite,Ofx
 - the isidentity action may point to a frame on the output clip, which is useful for generators and
   readers
 - the OFX plugin cache is in  ~/Library/Caches/INRIA/Natron/OFXLoadCache/OFXCache_*.xml
+- a 1D double param with a normalised default (kOfxParamPropDefaultCoordinateSystem
+  kOfxParamCoordinatesNormalised) is converted by the project width, whatever its double type: a
+  kOfxParamDoubleTypeY or YAbsolute default is multiplied by the width, not the height that the
+  spec's Y types mean (only the deprecated kOfxParamDoubleTypeNormalisedY/YAbsolute are converted
+  by the height). Source: KnobDouble::denormalize in Engine/KnobTypes.cpp (Natron v2.5.0 l.395,
+  RB-2.6 l.388: "(e == eValueIsNormalizedNone) && (dimension == 0)" returns value * rod.width()),
+  reported as https://github.com/NatronGitHub/Natron/issues/3037. Workaround: give the default in
+  canonical coordinates and convert it in the plug-in (SectorStar's Radius:
+  kParamRadiusDefaultNormalised).
 
 * Sony Catalyst Edit
 
