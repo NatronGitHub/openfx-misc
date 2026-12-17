@@ -55,7 +55,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //     order (#382). Params are identified by name, so saved projects are unchanged.
 // 2.0 the wheel radius is half the size minus half a pixel width, in x and in y (version 1: minus one pixel
 //     width in x, one pixel height in y), which fits the reference's renders. Version 1 (obsolete, same code)
-//     keeps its radius, so that existing projects render the same.
+//     keeps its radius, so that existing projects render the same. The edge of the disc is a linear ramp of
+//     the alpha over the last pixel width inside the radius, at the pixel centres, which fits the reference's
+//     renders (version 1: the coverage interpolated between the pixel corners nearest to and farthest from the
+//     centre).
 //     (2.0, not in Natron 2.5.0, changed in place) In the general context, From Source is checked by default:
 //     Frame Range follows a connected Source's frame range, 1-1 without it (openfx-supportext#425).
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
@@ -126,6 +129,7 @@ protected:
     double _rotate;
     OfxPointD _center; // in canonical coordinates
     double _radius;
+    bool _edgeRamp; // version 2: the edge is a one-pixel linear ramp inside the radius
 
 public:
     /** @brief no arg ctor */
@@ -139,6 +143,7 @@ public:
         , _rotate(0.)
         , _center()
         , _radius(1.)
+        , _edgeRamp(false)
     {
         _center.x = _center.y = 0.;
     }
@@ -150,7 +155,8 @@ public:
                    const double gamma,
                    const double rotate,
                    const OfxPointD& center,
-                   const double radius)
+                   const double radius,
+                   const bool edgeRamp)
     {
         _centerSaturation = centerSaturation;
         _edgeSaturation = edgeSaturation;
@@ -160,6 +166,7 @@ public:
         _rotate = rotate - 360 * std::floor(rotate / 360.); // bring rotate between 0 and 360
         _center = center;
         _radius = radius;
+        _edgeRamp = edgeRamp;
     }
 };
 
@@ -239,6 +246,7 @@ private:
         OfxPointD r; // radius in pixel
         r.x = _radius * rs.x / par;
         r.y = _radius * rs.y;
+        const double radiusX = r.x; // the radius in pixels, in x (r is hidden by the colour below)
 
         // push pixels
         for (int y = procWindow.y1; y < procWindow.y2; y++) {
@@ -254,8 +262,10 @@ private:
 
                 // approximate subpixel rendering of the disc:
                 // - test the pixel corner closer to the center. if it is outside, the pixel is fully outside
-                // - test the pixel corner farther to the center. if it is inside, the pixel is fully outside
-                // - else the pixel is mixed, and its value is (color0*abs(sqrt(dsq_farther)-1)+color1_smoothed*abs(sqrt(dsq_closer)-1))/(sqrt(dsq_farther)+sqrt(dsq_closer))
+                // - version 1: test the pixel corner farther to the center. if it is inside, the pixel is fully
+                //   inside; else the pixel is mixed, and its alpha is interpolated between the two corners
+                // - version 2: the corners only skip the pixels fully outside; the alpha is a ramp at the pixel
+                //   centre (see below)
                 OfxPointD p_closer = {(double)x, (double)y};
                 OfxPointD p_farther = {(double)x, (double)y};
 
@@ -336,11 +346,18 @@ private:
                         }
                         colorToPIX(color, dstPix);
 
-                        if (dsq_farther > 1) {
+                        float a = 1.f;
+                        if (_edgeRamp) {
+                            // version 2: the alpha falls linearly from 1 to 0 over the last pixel (in x) inside
+                            // the radius, at the pixel centre
+                            a = (float)(std::max)( 0., (std::min)( (1. - d) * radiusX, 1. ) );
+                        } else if (dsq_farther > 1) {
                             // mixed pixel, partly inside / partly outside
                             assert(dsq_closer < 1 && dsq_farther > 1);
+                            a = ( 1 - std::sqrt(dsq_closer) ) / ( std::sqrt(dsq_farther) - std::sqrt(dsq_closer) );
+                        }
+                        if (a < 1.f) {
                             // now mix with the outside pix;
-                            float a = ( 1 - std::sqrt(dsq_closer) ) / ( std::sqrt(dsq_farther) - std::sqrt(dsq_closer) );
                             for (int c = 0; c < nComponents; ++c) {
                                 dstPix[c] *= a;
                             }
@@ -474,7 +491,7 @@ ColorWheelPlugin::setupAndProcess(ColorWheelProcessorBase &processor,
     } else {
         radius = (std::min)( (rod.x2 - rod.x1) / 2 - par / args.renderScale.x, (rod.y2 - rod.y1) / 2 - 1 / args.renderScale.y );
     }
-    processor.setValues(centerSaturation, edgeSaturation, centerValue, edgeValue, gamma, rotate, center, radius);
+    processor.setValues(centerSaturation, edgeSaturation, centerValue, edgeValue, gamma, rotate, center, radius, _halfPixelBorder);
 
     // Call the base class process member, this will call the derived templated process code
     processor.process();
