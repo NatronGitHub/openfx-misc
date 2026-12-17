@@ -1392,7 +1392,8 @@ grow(const Buffer& a,
 // One pass of the box of radius n + f (weight 1 on |i| <= n, f on |i| = n + 1, normalised) on the
 // values of s, beyond whose ends the end values repeat; the result goes to t (pad is scratch
 // space). A running sum when the values are finite and at most 2^20 in magnitude, else the direct
-// sum (an infinite or huge value would leave a residue in a running sum). The sum is re-seeded
+// sum (an infinite or huge value would leave a residue in a running sum), where opposite
+// infinities in one window give 0 rather than NaN. The sum is re-seeded
 // every max(1024, 2n + 1) values (O(1) work per value), so that its drift stays about that many
 // roundings of the window's largest value: a relative error of about max(1024, 2n + 1) * 2^-53 of
 // that value, about 1e-7 absolute for values up to 2^20 while 2n + 1 <= 1024, growing in
@@ -1433,6 +1434,9 @@ boxPass(const std::vector<float>& s,
         }
         const double ends = (f > 0.) ? f * ( (double)at[p - n - 1] + (double)at[p + n + 1] ) : 0.;
         t[p] = (float)( (inner + ends) * norm );
+        if ( !moderate && std::isnan(t[p]) ) {
+            t[p] = 0.f; // opposite infinities in the window: 0, as a NaN input, so that it does not spread
+        }
     }
 }
 
@@ -2110,10 +2114,9 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                 if ( crop.active() && !spatial ) {
                     // Outside the kept rectangle, as if the crop came after the blur: the pixels that a
                     // Colour method fills key from the unblurred Edge Colour, the others take the blurred
-                    // matte of the kept pixel that the crop method maps them to (measured on the
-                    // reference's renders with Colour and Repeat crops; Reflect and Wrap use their own
-                    // maps). With spatial processing, cropProcessMatte maps the processed matte the same
-                    // way.
+                    // matte of the kept pixel that the crop method maps them to (as the reference
+                    // implementation's renders do with Colour, Repeat, Reflect and Wrap crops). With
+                    // spatial processing, cropProcessMatte maps the processed matte the same way.
                     Buffer mapped;
                     mapThroughCrop(CropMap(crop, image), matteIn, matteRect, [&](int x, int y) { return *alpha.at(x, y); }, mapped);
                     matteIn = std::move(mapped);

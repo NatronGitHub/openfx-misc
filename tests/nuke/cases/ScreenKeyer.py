@@ -524,6 +524,16 @@ CASES += [
         _CROP, preBlur=2.)),
     sk("ScreenKeyer crop Repeat, Colour, pre-blur 2", dict(
         _CROP, SourceXMethod="Repeat", preBlur=2.)),
+    # on a Reflect or Wrap axis, the pixels outside the crop take the blurred
+    # matte of the kept pixel that the method maps them to
+    sk("ScreenKeyer crop Reflect, Wrap, pre-blur 2", dict(
+        BLUE, SourceCropL=.15, SourceCropR=.8, SourceCropB=.2,
+        SourceCropT=.85, SourceXMethod="Reflect", SourceYMethod="Wrap",
+        preBlur=2.)),
+    sk("ScreenKeyer crop Wrap, Reflect, pre-blur 2", dict(
+        BLUE, SourceCropL=.15, SourceCropR=.8, SourceCropB=.2,
+        SourceCropT=.85, SourceXMethod="Wrap", SourceYMethod="Reflect",
+        preBlur=2.)),
     sk("ScreenKeyer crop Colour, Colour, rollback 1", dict(
         _CROP, screenClipMax=.6, screenClipRollback=1.)),
 ]

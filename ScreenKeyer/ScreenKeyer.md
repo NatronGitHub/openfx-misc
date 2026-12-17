@@ -394,7 +394,8 @@ With a crop and no spatial processing, the pre-blur runs on the cropped source o
 image, so the kept pixels near the crop's edge see the pixels that the crop method puts outside it
 (the Edge Colour, or the repeated, reflected or wrapped pixels). The crop methods then map its
 matte outside the kept rectangle: the pixels that a Colour method fills key from the unblurred Edge
-Colour, and a pixel outside on a Repeat axis takes the blurred matte of the nearest kept pixel. A Clip Rollback above 0 counts as spatial processing, with or without a
+Colour, and a pixel outside on a Repeat, Reflect or Wrap axis takes the blurred matte of the kept
+pixel that the crop method maps it to (the nearest one for Repeat). A Clip Rollback above 0 counts as spatial processing, with or without a
 clip.
 
 ## 9. Edge cases
@@ -414,7 +415,8 @@ $C_i > m$ ? $C_i$ : $m$ (function `chainMax`), so a NaN channel drops out and a 
 softness), a NaN matte counts as 1, an opaque pixel, both in the operators and in the matte that
 the replace colours start from: it does not spread to its neighbours, the processed matte, the
 Screen Matte view and the final alpha there are finite, and the colour keeps NaN only in the
-source's NaN channels. The pre-blur counts a NaN channel as 0. An infinite primary channel keys the
+source's NaN channels. The pre-blur and the softness count a NaN channel as 0, and opposite infinities within one
+blur window give 0 there, so neither spreads a NaN. An infinite primary channel keys the
 pixel to transparent black; an infinite other channel gives a key of 0. NaN in a mask counts as 0.
 
 ## 10. Known limitations
