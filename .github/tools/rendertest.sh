@@ -427,6 +427,9 @@ pfm("dirblura.alpha.pfm", 64, 48, lambda x, y, c: (x + 0.5) / 64., 1)
 pfm("dirblurhw.pfm", 48, 48, lambda x, y, c: (1. if 5 <= x < 25 else 0., 0.5 if x >= 25 else 0., 0.)[c])
 # dirblurq.pfm: 64x48 PF, red a one-pixel checker, green (x + 0.5) / 64, blue (y + 0.5) / 48 (for DirBlur's Quality)
 pfm("dirblurq.pfm", 64, 48, lambda x, y, c: (float((x + y) % 2), (x + 0.5) / 64., (y + 0.5) / 48.)[c])
+# chromastep.pfm: 64x48 PF, a red (0.8, 0.2, 0.2) on the columns x < 32, else a blue (0.2, 0.2, 0.8) (for
+# ChromaBlurCImg: the chromaticity of each colour is blurred across the edge, its luminance kept)
+pfm("chromastep.pfm", 64, 48, lambda x, y, c: (.8, .2, .2)[c] if x < 32 else (.2, .2, .8)[c])
 EOF2
 
 # check REPORT DEPTH EXPECT [CLIP=CRC32...]: check the --report JSON file of a
