@@ -33,7 +33,6 @@
 #include "ofxsMatrix2D.h"
 #include "ofxsTransformInteract.h"
 #include "ofxsCoords.h"
-#include "ofxsParamHelpers.h" // ofxsSetDefaultCoordinateSystemNormalised, ofxsHostIgnoresNormalisedDefaults
 #include "ofxsNonFinite.h" // roundFromDouble
 #include "ofxsSectorStar.h"
 #ifdef OFX_EXTENSIONS_NATRON
@@ -93,13 +92,19 @@ enum WaveformEnum
 
 #define kParamCycles "cycles"
 #define kParamCyclesLabel "Cycles"
-#define kParamCyclesHint "The number of periods of the pattern around the circle (a crest and a trough each). The ISO 12233 resolution method uses 144 or 72."
+#define kParamCyclesHint "The number of periods of the pattern around the circle (a crest and a trough each). The ISO 12233 resolution method uses 144 or 72. The render time grows with Cycles: where the pattern is finer than the pixels (inside a radius of about Cycles / 8 pixels), each pixel costs about Cycles operations."
 #define kParamCyclesDefault 144
 
 #define kParamRadius "radius"
 #define kParamRadiusLabel "Radius"
 #define kParamRadiusHint "The radius of the star, in canonical coordinates (pixels at full scale, times the pixel aspect ratio horizontally), before the Transform. Background is drawn outside it. The default is 0.4 times the project height."
-#define kParamRadiusDefault 0.4 // normalised: times the project height
+#define kParamRadiusDefault 0.4 // times the project height, converted to canonical coordinates at the instance creation
+
+// Set at the instance creation, then cleared: Radius still has its default, 0.4, which the constructor multiplies by
+// the project height. Radius has no normalised default (kOfxParamPropDefaultCoordinateSystem), since Natron converts
+// a 1D normalised default by the project width whatever its double type (README-hosts.txt): this works the same on
+// every host.
+#define kParamRadiusDefaultNormalised "radiusDefaultNormalised"
 
 #define kParamCenterRadius "centerRadius"
 #define kParamCenterRadiusLabel "Center Radius"
@@ -180,6 +185,7 @@ private:
         // the radius of a disc that contains the footprint, about its center
         const double rad = 0.5 * std::hypot( std::abs(e1[0]) + std::abs(e2[0]), std::abs(e1[1]) + std::abs(e2[1]) );
         const double rMax = _v.inside.rMax;
+        const double rMin = _v.inside.rMin;
         for (int y = procWindow.y1; y < procWindow.y2; ++y) {
             if ( _effect.abort() ) {
                 break;
@@ -194,7 +200,11 @@ private:
                     const double cx = A[0][0] * xc + A[0][1] * yc + A[0][2];
                     const double cy = A[1][0] * xc + A[1][1] * yc + A[1][2];
                     const double dist = std::hypot(cx - _v.inside.cx, cy - _v.inside.cy);
-                    if ( !(dist - rad > rMax) ) {
+                    if (dist + rad < rMin) {
+                        // inside the center disc: the mean of the colors
+                        w1 = 0.5;
+                        win = 1.;
+                    } else if ( !(dist - rad > rMax) ) {
                         w1 = SectorStar::meanOverParallelogram(_v.color1, cx, cy, e1, e2);
                         // the footprint straddles the circle of radius rMax: the fraction inside it
                         win = (dist + rad < rMax) ? 1. : SectorStar::meanOverParallelogram(_v.inside, cx, cy, e1, e2);
@@ -241,10 +251,18 @@ public:
         _skewOrder = fetchChoiceParam(kParamTransformSkewOrder);
         _center = fetchDouble2DParam(kParamTransformCenter);
         assert(_translate && _rotate && _scale && _scaleUniform && _skewX && _skewY && _skewOrder && _center);
-        // on a host that ignores normalised defaults: the untouched default center (the project's center) and
-        // radius (times the project height) in canonical coordinates
+        // on a host that ignores normalised defaults: the untouched default center (the project's center) in canonical
+        // coordinates
         ofxsTransformDenormaliseDefaults(*this);
-        denormaliseUntouchedRadius();
+        // on every host, a new instance's Radius: 0.4 times the project height (kParamRadiusDefaultNormalised)
+        BooleanParam* radiusDefaultNormalised = fetchBooleanParam(kParamRadiusDefaultNormalised);
+        assert(radiusDefaultNormalised);
+        if ( radiusDefaultNormalised->getValue() ) {
+            if (_radius->getNumKeys() == 0) {
+                _radius->setValue(_radius->getValue() * getProjectSize().y);
+            }
+            radiusDefaultNormalised->setValue(false);
+        }
     }
 
 private:
@@ -264,10 +282,6 @@ private:
 
     void getStarValues(double time, const OfxPointD& renderScale, double par, StarValues* v);
 
-    // Radius as ofxsDenormaliseUntouchedDefault() does for a 2D position or size (ofxsParamHelpers.h): its
-    // normalised default is a size along y
-    void denormaliseUntouchedRadius();
-
     Clip* _srcClip = NULL;
     ChoiceParam* _waveform = NULL;
     IntParam* _cycles = NULL;
@@ -285,22 +299,6 @@ private:
     ChoiceParam* _skewOrder = NULL;
     Double2DParam* _center = NULL;
 };
-
-void
-SectorStarPlugin::denormaliseUntouchedRadius()
-{
-    if ( !ofxsHostIgnoresNormalisedDefaults() || (_radius->getNumKeys() > 0) ) {
-        return;
-    }
-    const double v = _radius->getValue();
-    if ( v != _radius->getDefault() ) {
-        return; // edited, or already converted
-    }
-    const double r = v * getProjectSize().y;
-    if (r != v) {
-        _radius->setValue(r);
-    }
-}
 
 // The chart is in canonical coordinates mapped through the inverse of the Transform: the star is
 // centered at Center, and Translate moves it. The output pixel (x, y) at render scale renderScale is
@@ -333,7 +331,9 @@ SectorStarPlugin::getStarValues(double time,
     p.cycles = (std::max)(_cycles->getValueAtTime(time), 1);
     p.phase = 0.;
     p.rMax = radius;
-    p.rMin = ofxsClamp(_centerRadius->getValueAtTime(time), 0., 1.) * radius;
+    // (the param's range is [0, 1]: a value beyond it, or NaN, from a host that ignores it is clamped, NaN to 0)
+    const double centerRadius = _centerRadius->getValueAtTime(time);
+    p.rMin = ( (centerRadius > 0.) ? (std::min)(centerRadius, 1.) : 0. ) * radius;
     p.cx = center.x;
     p.cy = center.y;
     p.mean = 0.5;
@@ -342,6 +342,7 @@ SectorStarPlugin::getStarValues(double time,
     p.outer = 0.;
     v->color1 = p;
     p.binary = false;
+    p.cycles = 1; // the amplitude is 0: only the areas count, and one cycle costs the least
     p.mean = 1.;
     p.amplitude = 0.;
     p.inner = 1.;
@@ -363,7 +364,9 @@ SectorStarPlugin::getStarValues(double time,
             finite = finite && std::isfinite(v->A[i][j]);
         }
     }
-    // a zero scale (the star shrinks to a point) or a Radius that is not positive: no star
+    // a zero scale (the star shrinks to a point) or a Radius that is not positive: no star. The scale test is not
+    // redundant: ofxsMatInverseTransformCanonical replaces a zero scale by FLT_MIN, which leaves the matrix finite and
+    // invertible
     v->empty = !(radius > 0.) || !std::isfinite(radius) || !finite || !(det != 0.) ||
                (scale.x == 0.) || (scale.y == 0.);
 }
@@ -638,7 +641,9 @@ SectorStarPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamRadiusLabel);
         param->setHint(kParamRadiusHint);
         param->setDoubleType(eDoubleTypeY);
-        ofxsSetDefaultCoordinateSystemNormalised(*param); // see ofxsParamHelpers.h (#236)
+        if ( param->supportsDefaultCoordinateSystem() ) {
+            param->setDefaultCoordinateSystem(eCoordinatesCanonical); // converted by the constructor, see kParamRadiusDefaultNormalised
+        }
         param->setDefault(kParamRadiusDefault);
         param->setRange(0., DBL_MAX);
         param->setDisplayRange(0., 1000.); // Resolve requires a display range
@@ -683,6 +688,17 @@ SectorStarPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     generatorDescribeArea(page, desc);
     generatorDescribeFrameRange(page, desc, context, kFrameRangeDefault);
+    {
+        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamRadiusDefaultNormalised);
+        param->setDefault(true);
+        param->setEvaluateOnChange(false);
+        param->setIsSecretAndDisabled(true);
+        param->setIsPersistent(true);
+        param->setAnimates(false);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
     generatorDescribeEnd(page, desc);
 } // SectorStarPluginFactory::describeInContext
 
