@@ -49,8 +49,9 @@ fi
 [ -x "$unloadtest" ] || { echo "unloadtest.sh: $unloadtest is not a program"; exit 1; }
 
 # CImg.ofx is included on macOS too: its pocketfft thread pool has no thread-local variable since
-# pocketfft 2b80f5e8 (POCKETFFTCOMMIT, CImgVersion.mk), so this is also the regression test of #449
-# (https://github.com/NatronGitHub/openfx-misc/issues/449), on macOS and (PT_TLS) on Linux.
+# pocketfft 2b80f5e8 (the pin of SupportExt's cmake/pocketfft.cmake), so this is also the
+# regression test of #449 (https://github.com/NatronGitHub/openfx-misc/issues/449), on macOS and
+# (PT_TLS) on Linux.
 binaries=()
 while IFS= read -r f; do
     binaries+=("$f" "$f")

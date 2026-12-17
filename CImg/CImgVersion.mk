@@ -35,8 +35,7 @@ CIMG_SHA256=e260a53cb85ff2dfd811e26665b48c939b0e52f21f03ef03dd9e5c16f076a7c3
 
 # CImg.h is patched with the same scripts as NatronGitHub/openfx-gmic, which uses the same CImg
 # version (the CImg.h of its GMICVER tarball), so that both get the same CImg code: the scripts in
-# CImg/patches/ are verbatim copies of openfx-gmic's patches/cimg-*.sh (and, for pocketfft,
-# patches/pocketfft-*.sh, see POCKETFFT_PATCHES below) at the openfx-gmic commit
+# CImg/patches/ are verbatim copies of openfx-gmic's patches/cimg-*.sh at the openfx-gmic commit
 # CIMG_PATCHES_FROM. openfx-gmic is the source of truth: fix or update the scripts there, then copy
 # them again and update CIMG_PATCHES_FROM (.github/tools/check-cimg-patches.sh, run weekly, reports
 # a drift). They are applied in the order of CIMG_PATCHES, as in openfx-gmic's gmic_sources.txt
@@ -74,25 +73,10 @@ CIMG_SHA256=e260a53cb85ff2dfd811e26665b48c939b0e52f21f03ef03dd9e5c16f076a7c3
 # fftw_cleanup_threads() at unload (GreycLab/CImg#500), and cimg_snprintf() with MSVC
 # (GreycLab/CImg#507).
 # cmake/OFXMiscCImg.cmake reads these variables: keep each on one line, as a plain "NAME=value"
-# assignment. A patch list (CIMG_PATCHES, POCKETFFT_PATCHES) may be empty ("CIMG_PATCHES=", e.g.
-# after a bump that makes all its patches unnecessary), as in openfx-gmic, but its line must be
-# there.
+# assignment. CIMG_PATCHES may be empty ("CIMG_PATCHES=", e.g. after a bump that makes all its
+# patches unnecessary), as in openfx-gmic, but its line must be there.
 CIMG_PATCHES_FROM=dd6c593d3603e26a5be2271312fc3f6608acc724
 CIMG_PATCHES=patches/cimg-omp-rand.sh patches/cimg-equalize-bins.sh patches/cimg-patchmatch-grid.sh patches/cimg-merge-ordered.sh
 
-# pocketfft (FFT=pocketfft), C++ header-only version, at a pinned commit of its 'cpp' branch: the
-# same commit and checksum as openfx-gmic's gmic_sources.txt (or its Makefile, before
-# openfx-gmic #263)
-POCKETFFTCOMMIT=2b80f5e8f323e5c5f5aa8f4f579265d9c364728d
-POCKETFFT_SHA256=c24d4e4ad1bc3a4b58fe658b90f3675588d5cb73787fb728e439fa1135c1fe5d
-# Local patches to pocketfft_hdronly.h, applied in order, the same as openfx-gmic's
-# POCKETFFT_PATCHES (copies of its scripts at CIMG_PATCHES_FROM, as the CImg patches): none since
-# 2b80f5e8, whose thread pool has no thread_local variables
-# (https://github.com/mreineck/pocketfft/pull/3; macOS never unloads a binary that has one:
-# https://github.com/NatronGitHub/openfx-misc/issues/449, why:
-# https://github.com/NatronGitHub/openfx/issues/385). When it is empty, the configure uses the
-# header unpatched and says so; it fails if the header it uses has thread_local (#449), patched or
-# not. The configure applies the patches at each run to a copy of the downloaded header (kept
-# unpatched as CImg/pocketfft_hdronly.h.orig, checked against POCKETFFT_SHA256), and writes
-# CImg/pocketfft_hdronly.h when the result changed.
-POCKETFFT_PATCHES=
+# pocketfft (FFT=pocketfft) is not pinned here: the CImg plug-ins take it from SupportExt's
+# supportext_pocketfft(), at the pin of SupportExt's cmake/pocketfft.cmake, as openfx-gmic does.

@@ -532,7 +532,7 @@ if(BUILD_CIMG_PLUGINS)
 # FFT: the library of the Fourier transforms of ConvolveCImg, DefocusCImg, ZDefocusCImg and the fft() of
 # ExpressionCImg (CImgFFTConvolve.h):
 # fftw3 (FFTW, GPL, multithreaded, opt-in), pocketfft (BSD-3-Clause, header-only, downloaded at
-# POCKETFFTCOMMIT, through CImg's cimg_use_pocketfft, CImg >= 4.0.8), or pow2 (CImg's own FFT,
+# SupportExt's pin by supportext_pocketfft(), through CImg's cimg_use_pocketfft, CImg >= 4.0.8), or pow2 (CImg's own FFT,
 # which only handles power-of-two sizes: the images are padded to the next power of two). Empty
 # (default): pocketfft. COMMERCIAL builds can't use FFTW.
 set(OFX_LICENSE "GPL" CACHE STRING "GPL, or COMMERCIAL (no FFTW)")
@@ -554,7 +554,7 @@ if(OFX_LICENSE STREQUAL "COMMERCIAL" AND CIMG_FFT STREQUAL "fftw3")
   message(FATAL_ERROR "OFX_LICENSE=COMMERCIAL needs FFT=pocketfft or pow2, not \"${CIMG_FFT}\" (FFTW is GPL)")
 endif()
 
-# CImg/CImg.h (downloaded and patched), CImg/Inpaint/inpaint.h and pocketfft (FFT=pocketfft)
+# CImg/CImg.h (downloaded and patched) and CImg/Inpaint/inpaint.h
 include(cmake/OFXMiscCImg.cmake)
 
 set(_cimg_fft_licence)
@@ -624,18 +624,8 @@ int main() { fftw_make_planner_thread_safe(); return 0; }" CIMG_FFTW3_HAS_PLANNE
   endif()
   list(APPEND _cimg_defs cimg_use_fftw3)
 elseif(CIMG_FFT STREQUAL "pocketfft")
-  # pocketfft, header-only (CImg/pocketfft_hdronly.h), multithreaded (std::thread) except on Windows
-  find_package(Threads REQUIRED)
-  list(APPEND _cimg_libs Threads::Threads)
+  # pocketfft, header-only, from supportext_pocketfft() (below, for every CImg target)
   list(APPEND _cimg_defs cimg_use_pocketfft)
-  # Windows (MinGW and MSVC): single-threaded pocketfft, as openfx-gmic (NatronGitHub/openfx-gmic#94).
-  # Its static thread pool is destroyed when the host unloads the plug-in (FreeLibrary runs the DLL's
-  # static destructors under the loader lock): ~thread_pool() joins the worker threads, which wait
-  # for that lock in LdrShutdownThread (deadlock). CImg.h is unchanged; OpenMP is not involved.
-  if(WIN32)
-    list(APPEND _cimg_defs POCKETFFT_NO_MULTITHREADING)
-  endif()
-  set(_cimg_fft_licence "${CIMG_POCKETFFT_LICENCE}")
 endif()
 message(STATUS "CImg plug-ins: ${OFX_LICENSE}, FFT: ${CIMG_FFT}, CImg ${CIMGVERSION} patched as openfx-gmic ${CIMG_PATCHES_FROM}")
 # MSVC is OpenMP 2.0 and has issues (https://github.com/dtschump/CImg/issues/208): the table's
@@ -648,6 +638,27 @@ ofx_plugin_bundle_group(CImg
   NO_DEPLOY
   OUT_TARGETS _cimg_targets
   ${OFXMISC_CIMG_PLUGINS})
+if(CIMG_FFT STREQUAL "pocketfft")
+  # pocketfft_hdronly.h at SupportExt's pin, for every CImg target (they share CImg's inline code):
+  # multithreaded (std::thread), except on Windows (MinGW and MSVC), single-threaded as in
+  # openfx-gmic (NatronGitHub/openfx-gmic#94): its static thread pool is destroyed when the host
+  # unloads the plug-in (FreeLibrary runs the DLL's static destructors under the loader lock), and
+  # ~thread_pool() joins the worker threads, which wait for that lock in LdrShutdownThread
+  # (deadlock). Offline builds: -DSUPPORTEXT_POCKETFFT=<path>, the unpatched header at the pin.
+  if(WIN32)
+    set(_pocketfft_threads NO_MULTITHREADING)
+  else()
+    set(_pocketfft_threads MULTITHREADING)
+  endif()
+  foreach(_t IN LISTS _cimg_targets)
+    supportext_pocketfft(${_t} ${_pocketfft_threads})
+  endforeach()
+  # its licence (BSD-3-Clause asks for its notice in binary distributions), in the bundle's
+  # Resources as Licence_pocketfft.txt (package-release.sh)
+  get_property(_licence GLOBAL PROPERTY SUPPORTEXT_POCKETFFT_LICENCE)
+  set(_cimg_fft_licence "${CMAKE_CURRENT_BINARY_DIR}/generated/Licence_pocketfft.txt")
+  configure_file("${_licence}" "${_cimg_fft_licence}" COPYONLY)
+endif()
 foreach(_t IN LISTS _cimg_targets)
   get_target_property(_components ${_t} OFXMISC_SUPPORTEXT_COMPONENTS)
   get_target_property(_openmp ${_t} OFXMISC_OPENMP)
