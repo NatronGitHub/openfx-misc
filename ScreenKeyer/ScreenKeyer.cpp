@@ -1594,11 +1594,13 @@ processMatte(const Buffer& a,
 {
     const double lo = p.clipMin, hi = p.clipMax;
 
-    // a NaN matte counts as 0 in the spatial operators, so that it does not spread
+    // Under spatial processing a NaN matte counts as 1 (an opaque pixel, as in the reference
+    // implementation's renders), so that it does not spread; the replace of render() starts from
+    // the same value. The clip alone keeps NaN.
     const bool spatial = p.spatial();
     Buffer clipped(a.rect, 1);
     forEachPixel(a.rect, [&](size_t i) {
-        const double v = (spatial && std::isnan(a.data[i])) ? 0. : a.data[i];
+        const double v = (spatial && std::isnan(a.data[i])) ? 1. : a.data[i];
         clipped.data[i] = (float)clipMatte(v, lo, hi);
     });
     if (!spatial) {
@@ -1623,14 +1625,14 @@ processMatte(const Buffer& a,
         // symmetric.
         Buffer blackClipped(a.rect, 1), capped(a.rect, 1);
         forEachPixel(a.rect, [&](size_t i) {
-            const double v = std::isnan(a.data[i]) ? 0. : a.data[i];
+            const double v = std::isnan(a.data[i]) ? 1. : a.data[i];
             blackClipped.data[i] = (float)( (lo < 1.) ? clamp01( (v - lo) / (1. - lo) ) : (v >= 1. ? 1. : 0.) );
             capped.data[i] = (float)( (lo < 1.) ? clamp01( (clipped.data[i] - lo) / (1. - lo) ) : clipped.data[i] );
         });
         grow(clipped, -p.rollback, image, aborted, t1);
         grow(blackClipped, p.rollback, image, aborted, t2);
         forEachPixel(a.rect, [&](size_t i) {
-            const double v = std::isnan(a.data[i]) ? 0. : a.data[i];
+            const double v = std::isnan(a.data[i]) ? 1. : a.data[i];
             cur.data[i] = (float)std::max( std::min(t1.data[i], capped.data[i]),
                                             (float)std::min( (double)std::max(t2.data[i], capped.data[i]), v ) );
         });
@@ -2057,6 +2059,7 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
     const ScreenKey despillKey(screen, ganged ? alphaBias : despillBias, gain, balance, tuningPtr);
     // The views of the source and of the masks use neither the matte nor its processing.
     const bool keyed = (view != eViewSource) && (view != eViewSourceAlpha) && (view != eViewInsideMask) && (view != eViewOutsideMask);
+    const bool spatial = matte.spatial();
     Buffer alpha; // the legalised matte of the unblurred source
     Buffer processed; // the processed screen matte
     if (keyed) {
@@ -2079,7 +2082,6 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
             // blurred source (its key legalised with its own despilled colour); with the pre-blur alone,
             // the key of the blurred source legalised with the despilled colour of the source, which the
             // pre-blur does not change
-            const bool spatial = matte.spatial();
             Buffer matteIn;
             if (preBlur > 0.) {
                 Buffer rgb(sourceRect, 3);
@@ -2226,7 +2228,9 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
             const double kd = ganged ? ka : despillKey.key(X);
             double D[3];
             despillKey.despill(X, kd, D);
-            const double a = *alpha.at(x, y);
+            // the matte that the replace starts from: under spatial processing a NaN matte is 1, as
+            // in processMatte()
+            const double a = ( spatial && std::isnan( *alpha.at(x, y) ) ) ? 1. : *alpha.at(x, y);
             const double a0 = clamp01(1. - kd); // the despill key alone
             // screen matte processing and its replace colour
             const double as = *processed.at(x, y);
