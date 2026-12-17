@@ -365,9 +365,11 @@ jobs:
     # the skipped changes job would skip this job on every other event too.
     needs: changes
     if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.changes.outputs.full != 'false' }}
-    # a run takes 13 to 19 minutes (build about 9, render test 5 to 6, smoke tests 2 to 3, plus the
-    # setup); 30, as the UCRT64 job, so that a slow runner setup doesn't cancel it mid-test
-    timeout-minutes: 30
+    # a run takes 16 minutes with a warm ccache (build about 2, render test about 10, smoke tests 4,
+    # plus the setup); a change to shared headers (a SupportExt bump) misses the ccache (build about
+    # 11), and on a slow runner (render test up to 13, whose step limit is 20) the job then takes
+    # about 32; 45, so that such a run isn't cancelled mid-test
+    timeout-minutes: 45
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout branch
@@ -455,7 +457,7 @@ jobs:
         # Renders the generators and some filters at the three depths, and checks
         # the outputs; Shadertoy and TestOpenGL also with OpenGL (RENDERTEST_GPU=require:
         # hostDemo --gpu=opengl must work here), and every Shadertoy preset with OpenGL.
-        timeout-minutes: 15
+        timeout-minutes: 20
         env:
           RENDERTEST_GPU: require
           # the OpenMP plug-ins (CImg) on 2 threads: they still run multithreaded, and the 2 cases
