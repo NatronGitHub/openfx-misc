@@ -396,7 +396,9 @@ to compare, no pixel is keyed. Negative screen components follow the equations. 
 channel from the key. Clip Black equal to Clip White gives a matte of 0.
 
 A NaN in the source gives a NaN key: that channel and the matte stay NaN, the other channels pass
-through, and Status is grey. Under spatial processing (a rollback, a despot, a dilate or a
+through, and Status is grey. Every maximum of a matte and colour channels (the legalised mattes
+of sections 1.4 and 4, the final alpha of section 5) raises the matte $m$ to each channel in turn,
+$C_i > m$ ? $C_i$ : $m$ (function `chainMax`), so a NaN channel drops out and a NaN matte stays NaN. Under spatial processing (a rollback, a despot, a dilate or a
 softness), a NaN matte counts as 1, an opaque pixel, both in the operators and in the matte that
 the replace colours start from: it does not spread to its neighbours, the processed matte, the
 Screen Matte view and the final alpha there are finite, and the colour keeps NaN only in the

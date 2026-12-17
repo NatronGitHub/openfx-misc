@@ -360,23 +360,24 @@ static const double kSizeDisplayWidthFraction = 0.028;
 //////////////////////////////////////////////////////////////////////////////
 // Small helpers.
 
-// The larger of a and b, NaN if either is NaN (std::max would drop a NaN in b).
+// The matte m raised to each channel of the colour c in turn, "c > m ? c : m": a NaN channel drops
+// out (the comparison is false) and a NaN m stays NaN, as in the reference implementation's renders.
 inline double
-nanMax(double a,
-       double b)
+chainMax(double m,
+         const double c[3])
 {
-    if ( std::isnan(a) || std::isnan(b) ) {
-        return std::numeric_limits<double>::quiet_NaN();
+    for (int i = 0; i < 3; ++i) {
+        m = (c[i] > m) ? c[i] : m;
     }
 
-    return std::max(a, b);
+    return m;
 }
 
-// The largest channel of the colour c, NaN if any is NaN.
+// The largest channel of the colour c; NaN channels drop out (-infinity if all are NaN).
 inline double
 nanMax3(const double c[3])
 {
-    return nanMax( c[0], nanMax(c[1], c[2]) );
+    return chainMax(-std::numeric_limits<double>::infinity(), c);
 }
 
 // v clamped to [0, 1]; NaN stays NaN.
@@ -386,12 +387,13 @@ clamp01(double v)
     return v < 0. ? 0. : (v > 1. ? 1. : v);
 }
 
-// The matte a raised to the largest channel of the colour c, clamped to [0, 1] (NaN stays NaN).
+// The matte a raised to the largest channel of the colour c, clamped to [0, 1]: a NaN channel drops
+// out, and a NaN matte stays NaN (chainMax).
 inline double
 legalMatte(double a,
            const double c[3])
 {
-    return clamp01( nanMax( a, nanMax3(c) ) );
+    return clamp01( chainMax(a, c) );
 }
 
 // v clamped to [0, 1]; NaN gives 0 (a lerp amount, a mask).
