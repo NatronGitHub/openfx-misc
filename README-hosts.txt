@@ -908,11 +908,15 @@ src/upstream-notes/ofx.md:
   Neither Autodesk's public documentation nor the Logik forum (forum.logik.tv) says more (searched
   2026-12-02). Premult and Unpremult never request Alpha (RGBA only), so they are not affected.
   Merge requests an Alpha Output only in the general context, when the host reports all its
-  connected inputs as Alpha; in the filter context, it requests Alpha for its A inputs when the
-  Source is Alpha. Merge renders either way: it follows the Output image's components, and reads an
-  input image with other components in the Output's (an Alpha input in an RGBA Output is
-  (0, 0, 0, a)); it failed before with kOfxStatErrImageFormat. Source: Premult.cpp, Merge.cpp
-  (getClipPreferences, pixelInComponents); #487.
+  connected inputs as Alpha. From Merge 3, each A input, and B in the general context, keeps its
+  own components (RGB, RGBA or Alpha, #627); Merge 1 and 2 request the Output's components for
+  them (Alpha for the A inputs in the filter context when the Source is Alpha). Merge renders
+  either way: it follows the Output image's components, and reads an input image with other
+  components in the Output's (an Alpha input in an RGBA Output is (0, 0, 0, a)); it failed before
+  with kOfxStatErrImageFormat. KeyMix and AddMix read their inputs the same way, and AddMix and
+  KeyMix 2 also keep the inputs' own components. Source: Premult.cpp, KeyMix.cpp, AddMix.cpp,
+  Merge.cpp (getClipPreferences, inputsKeepOwnComponents), Merge/MergePixelInComponents.h
+  (setClipOwnComponents, pixelInComponents); #487, #627, #697.
 
 * FilmLight Baselight
 

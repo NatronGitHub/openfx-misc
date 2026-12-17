@@ -191,6 +191,12 @@ enum MergePluginEnum
 //      Versions 1 and 2 render as before.
 // 1.1, 2.1 and 3.0: an Operation value that is not an option (a corrupt project) fails the render with an
 //      error (#506)
+// 3.0 (unreleased, fixed in place, issue #627): the A inputs, and B in the general context, keep their own
+//      components (RGB, RGBA or Alpha), which the render reads in the Output's (pixelInComponents: an Alpha input
+//      is (0, 0, 0, a)), instead of being mapped to the Output's components by the host, whose conversion gave the
+//      colours of an Alpha input (e.g. (a, a, a, a)); a B with other components than the Output is rendered, not
+//      passed through (the host would convert it too). Merge 1 and 2 render as before: Natron 2.5 projects rely on
+//      the host's conversion.
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -403,6 +409,17 @@ alphaUsesAChannel(int nComponents,
     return (nComponents == 1) && (majorVersion >= 3);
 }
 
+
+// From version 3, the A inputs, and B in the general context, keep their own components (RGB, RGBA or Alpha), and
+// the render reads them in the Output's (setClipOwnComponents(), pixelInComponents(): an Alpha input is (0, 0, 0, a)
+// on every host, issue #627). Versions 1 and 2, which Natron 2.5 shipped, keep asking the host to map them to the
+// Output's components, whose conversion of an Alpha input their saved projects rely on (Natron's "Natron 2.5 alpha
+// to color" project option).
+constexpr bool
+inputsKeepOwnComponents(unsigned int majorVersion)
+{
+    return majorVersion >= 3;
+}
 
 // The description of operator e in Merge majorVersion: the formula of the operators that Merge 3 changed
 // (MergeV3::formula()), else SupportExt's.
@@ -1454,18 +1471,29 @@ MergePlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
         outputComps = ePixelComponentRGBA;
     }
 
+    const bool ownComponents = inputsKeepOwnComponents( getMajorVersion() );
     if (getContext() == eContextFilter) {
         // "In all contexts, except for the general context, mandated input clips cannot have their
         // component types remapped, nor can the output" (ofxClipPreferences.rst), and in the filter
-        // context the Output "will always be the same as the Source clip" (ofxImageEffectContexts.rst).
-        // Source (B) is RGBA or Alpha there (an RGB Source is mapped to RGBA by the host): remap only A.
+        // context the Output "will always be the same as the Source clip" (ofxImageEffectContexts.rst):
+        // Source (B) and the Output are left as they are. Source is RGBA or Alpha there (an RGB Source is mapped
+        // to RGBA by the host). The A inputs are optional: "optional clips can always have their component types
+        // remapped" (ofxClipPreferences.rst).
         outputComps = (_srcClipB->getUnmappedPixelComponents() == ePixelComponentAlpha) ? ePixelComponentAlpha : ePixelComponentRGBA;
     } else {
         clipPreferences.setClipComponents(*_dstClip, outputComps);
-        clipPreferences.setClipComponents(*_srcClipB, outputComps);
+        if (ownComponents) {
+            setClipOwnComponents(clipPreferences, *_srcClipB);
+        } else {
+            clipPreferences.setClipComponents(*_srcClipB, outputComps);
+        }
     }
-    for (std::size_t i = 0; i < _srcClipAs.size(); ++i) {
-        clipPreferences.setClipComponents(*_srcClipAs[i], outputComps);
+    for (Clip* clip : _srcClipAs) {
+        if (ownComponents) {
+            setClipOwnComponents(clipPreferences, *clip);
+        } else {
+            clipPreferences.setClipComponents(*clip, outputComps);
+        }
     }
 }
 
@@ -1514,6 +1542,15 @@ MergePlugin::isIdentity(const IsIdentityArguments &args,
                         , int& /*view*/, std::string& plane)
 {
     const double time = args.time;
+
+    // From version 3, a B with other components than the Output (in the general context) is rendered, not passed
+    // through (inputComponentsDifferFromOutput(), issue #627). Only for the colour plane (an empty plane where the
+    // host gives none): MergeRoto's RotoMask plane doesn't read B.
+    if ( inputsKeepOwnComponents( getMajorVersion() ) && ( plane.empty() || (plane == kFnOfxImagePlaneColour) ) &&
+         inputComponentsDifferFromOutput(*_srcClipB, *_dstClip) ) {
+        return false;
+    }
+
     double mix;
 
     _mix->getValueAtTime(time, mix);

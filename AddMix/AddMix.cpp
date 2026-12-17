@@ -606,11 +606,12 @@ AddMixPlugin::isIdentity(const IsIdentityArguments &args,
                          double & /*identityTime*/
                          , int& /*view*/, std::string& /*plane*/)
 {
-    // An Alpha B is rendered, not passed through: the host would convert it to the Output's RGBA itself, which
-    // may give (b, b, b, b) (hostDemo, and Natron 2.5 or a Natron 2.6 project with its Natron 2.5 alpha-to-colour
-    // option; Natron 2.6 gives (0, 0, 0, a) by default, Natron's Engine/ImageConvert.cpp), where render() reads it
-    // in its own components (pixelInComponents, Merge/MergePixelInComponents.h) and gives (0, 0, 0, b).
-    if ( _srcClipB->isConnected() && (_srcClipB->getPixelComponents() == ePixelComponentAlpha) ) {
+    // A B with other components than the Output (an Alpha or RGB B) is rendered, not passed through: the host would
+    // convert it to the Output's RGBA itself, which may give an Alpha B (b, b, b, b) (hostDemo, and Natron 2.5 or a
+    // Natron 2.6 project with its Natron 2.5 alpha-to-colour option; Natron 2.6 gives (0, 0, 0, a) by default,
+    // Natron's Engine/ImageConvert.cpp), where render() reads it in its own components (pixelInComponents) and gives
+    // (0, 0, 0, b) (inputComponentsDifferFromOutput(), Merge/MergePixelInComponents.h).
+    if ( inputComponentsDifferFromOutput(*_srcClipB, *_dstClip) ) {
         return false;
     }
     // outside the mask RoD, the mask is 0 and render() gives B
@@ -634,10 +635,7 @@ AddMixPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
     // ((a, a, a, a) on hostDemo).
     clipPreferences.setClipComponents(*_dstClip, ePixelComponentRGBA);
     for (Clip* clip : { _srcClipA, _srcClipB }) {
-        const PixelComponentEnum comps = clip->isConnected() ? clip->getUnmappedPixelComponents() : ePixelComponentNone;
-        if ( (comps == ePixelComponentRGBA) || (comps == ePixelComponentRGB) || (comps == ePixelComponentAlpha) ) {
-            clipPreferences.setClipComponents(*clip, comps);
-        }
+        setClipOwnComponents(clipPreferences, *clip);
     }
 #ifdef OFX_EXTENSIONS_NATRON
     // the output format is the format of the B clip if it is connected

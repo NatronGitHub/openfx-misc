@@ -16,6 +16,8 @@ Images: IMAGES maps a name to a dict with
   "nuke": the frame times the colour of each view (VIEW_COLOURS; one
   Constant per view and a JoinViews in Nuke);
 - "rgb": the image has no alpha (hostDemo #rgb, a Remove of alpha in Nuke);
+  "alpha": the image has only an alpha (hostDemo #alpha, a Remove of rgb in
+  Nuke);
 - "premult": the OFX clip is premultiplied (#premult); "box": (x1, y1, x2,
   y2), the image is only defined there (a smaller PFM file at x1, y1 in
   OFX, whose RoD and format are the box; a Crop without black outside in
@@ -930,6 +932,11 @@ IMAGES["ramp_rgb"] = dict(IMAGES["ramp"], rgb=True)
 IMAGES["Aa_alpha"] = dict(IMAGES["Aa"], alpha=True)
 
 IMAGES["Ba_alpha"] = dict(IMAGES["Ba"], alpha=True)
+
+# The same for "Aa01" and "Ba01", whose alphas are in [0, 1] (Merge, KeyMix).
+IMAGES["Aa01_alpha"] = dict(IMAGES["Aa01"], alpha=True)
+
+IMAGES["Ba01_alpha"] = dict(IMAGES["Ba01"], alpha=True)
 
 
 def _alpha_beyond(x, y):

@@ -111,6 +111,24 @@ CASES += [
          channels="rgba", tolerance=1e-4),
 ]
 
+# An Alpha A (#627): its colours are 0, whatever the host's conversion of
+# Alpha to RGBA (hostDemo's copies the alpha into them).
+CASES += [
+    case("Merge %s, Alpha A" % _op, ("Merge2", {"operation": _op}),
+         (ofx_id("MergePlugin"), {"operation": _op}),
+         nuke_inputs=["Ba01", "Aa01_alpha"],
+         clips={"Source": "Ba01", "A": "Aa01_alpha"},
+         channels="rgba", tolerance=1e-4)
+    for _op in ("over", "plus")]
+# An Alpha B, in the general context (in the filter context, B is the
+# Source, whose components the Output has).
+CASES.append(case(
+    "Merge over, Alpha B", ("Merge2", {"operation": "over"}),
+    (ofx_id("MergePlugin"), {"operation": "over"}),
+    nuke_inputs=["Ba01_alpha", "Aa01"],
+    clips={"B": "Ba01_alpha", "A": "Aa01"}, context="general",
+    channels="rgba", tolerance=1e-4))
+
 # Parameter order (test_param_order.py).
 PARAM_NAMES = {
     _side + "Channels" + _c: _knob
