@@ -52,17 +52,18 @@ CIMG_SHA256=e260a53cb85ff2dfd811e26665b48c939b0e52f21f03ef03dd9e5c16f076a7c3
 #   does not depend on the number of threads, when the hook cimg_matchpatch_grid() returns a grid
 #   size; openfx-misc does not define the hook (0 by default: CImg's code, unchanged), and no
 #   plug-in here calls matchpatch() (NatronGitHub/openfx-gmic#396)
-# - cimg-merge-ordered.sh: in a build with OpenMP (cimg_use_openmp: Natron's packages on every
-#   platform, and this repository's Linux builds; not MSVC, and not this repository's macOS and
-#   UCRT64 builds, configured with OFX_USE_OPENMP=OFF), a parallel fill() or eval() whose
-#   expression uses the math parser's merge() (e.g. CImgExpression's "*...end(merge(S,+))") runs
-#   as if by 64 threads, whatever the number of threads, and merges their values in order, so that
-#   its result is the same at each render and for any number of threads. The hook
-#   cimg_mp_chunks_on() is not defined here, so this is always on in such builds.
-#   A merged variable's start value then counts 64 times, and begin_t() and end_t() run 64 times;
-#   a build without OpenMP evaluates such an expression once, on one thread, as before
-#   (NatronGitHub/openfx-gmic#425). Expressions without merge() are unchanged
-#   (NatronGitHub/openfx-gmic#405, NatronGitHub/openfx-gmic#409)
+# - cimg-merge-ordered.sh: a parallel fill() or eval() whose expression uses the math parser's
+#   merge() (e.g. CImgExpression's "*...end(merge(S,+))") runs in at most 64 chunks (fewer for very
+#   few pixels, or for more than 2^18 merged values), whatever the number of threads, and merges
+#   their values in chunk order, so that its result is the same at each render and for any number
+#   of threads. A build without OpenMP (MSVC; this repository's UCRT64 builds, and its macOS CI,
+#   release and weekly release builds, configured with OFX_USE_OPENMP=OFF; a default CMake build
+#   on macOS links libomp) runs the same chunks one after the other, so that it gives the same
+#   result as a build with OpenMP (cimg_use_openmp: Natron's packages on every platform, and this
+#   repository's Linux builds). The hook cimg_mp_chunks_on() is not defined here, so this is
+#   always on. A merged variable's start value then counts once per chunk, and begin_t() and
+#   end_t() run once per chunk. Expressions without merge() are unchanged
+#   (NatronGitHub/openfx-gmic#405, NatronGitHub/openfx-gmic#409, NatronGitHub/openfx-gmic#425)
 # CImg 4.1.1 has the fix of cimg-run-realloc.sh (_fill() no longer reads the image freed when run()
 # re-allocates G'MIC's image list, GreycLab/CImg#514; removed in openfx-gmic#355), and CImg 4.1.0
 # the fixes of the other scripts that 4.0.8 needed (removed in openfx-gmic#329):
@@ -76,7 +77,7 @@ CIMG_SHA256=e260a53cb85ff2dfd811e26665b48c939b0e52f21f03ef03dd9e5c16f076a7c3
 # assignment. A patch list (CIMG_PATCHES, POCKETFFT_PATCHES) may be empty ("CIMG_PATCHES=", e.g.
 # after a bump that makes all its patches unnecessary), as in openfx-gmic, but its line must be
 # there.
-CIMG_PATCHES_FROM=c578200eed3954c37864937384a54e3f2b2e5030
+CIMG_PATCHES_FROM=dd6c593d3603e26a5be2271312fc3f6608acc724
 CIMG_PATCHES=patches/cimg-omp-rand.sh patches/cimg-equalize-bins.sh patches/cimg-patchmatch-grid.sh patches/cimg-merge-ordered.sh
 
 # pocketfft (FFT=pocketfft), C++ header-only version, at a pinned commit of its 'cpp' branch: the

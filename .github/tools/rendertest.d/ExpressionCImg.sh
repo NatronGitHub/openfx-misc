@@ -34,31 +34,14 @@ tests+=(
     "ExpressionCImg range, Source|net.sf.cimg.CImgExpression|general|float|timedomain=0,25||-i Source=ramp -i Mask=none --frames 0"
     "ExpressionCImg range, Mask only|net.sf.cimg.CImgExpression|general|float|timedomain=default||-i Source=none -i Mask=ramp --frames 0"
     "ExpressionCImg range, no input|net.sf.cimg.CImgExpression|general|float|timedomain=default||-i Source=none -i Mask=none --frames 0"
+    # merge() in a parallel evaluation ('*' prefix), written into pixel (0,0) of the red channel.
+    # The evaluation runs in 64 chunks, whether or not the CImg bundle uses OpenMP, and whatever
+    # the number of threads (CImg/patches/cimg-merge-ordered.sh, NatronGitHub/openfx-gmic#409,
+    # NatronGitHub/openfx-gmic#425). S's start value counts once per chunk: S is 64, and the red
+    # mean is 0.25 + 63.75/(720*576).
+    "CImgExpression merge() in 64 chunks|net.sf.cimg.CImgExpression|filter|float|mean=0.250154,0.5,0.75,1+tol=0.000001||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=*begin(S=1);end(merge(S,+);i(0,0,0,0)=S);i"
+    # The chunks merge in a fixed order: '=' keeps the value of the last chunk. Each chunk keeps in
+    # F the offset of its first value, x+w*(y+h*c); the last chunk starts at 63/64 of the
+    # 720*576*4 values, at 1632960, and the red mean is 0.25 + 1632959.75/(720*576).
+    "CImgExpression merge() chunk order|net.sf.cimg.CImgExpression|filter|float|mean=4.187499,0.5,0.75,1+tol=0.000001||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=*begin(F=-1);if(F<0,F=x+w*(y+h*c));end(merge(F,=);i(0,0,0,0)=F);i"
 )
-
-# merge() in a parallel evaluation ('*' prefix), with a start value of 1 for S, written into pixel
-# (0,0) of the red channel. In a CImg bundle built with OpenMP, the evaluation runs in 64 chunks
-# whatever the number of threads (CImg/patches/cimg-merge-ordered.sh,
-# NatronGitHub/openfx-gmic#409), and S's start value counts once per chunk: S is 64 (before, the
-# number of threads), and the red mean is 0.25 + 63.75/(720*576). A bundle built without OpenMP
-# evaluates the expression once, on one thread: S is 1, and the red mean 0.25 + 0.75/(720*576)
-# (NatronGitHub/openfx-gmic#425).
-# The bundle uses OpenMP if it links an OpenMP runtime (libgomp, libomp, Intel's libiomp5, MSVC's
-# vcomp*.dll).
-_cimg_openmp=0
-# shellcheck disable=SC2154  # bundles and top: set by rendertest.sh
-while IFS= read -r _b; do
-    case "$_b" in */CImg.ofx.bundle) ;; *) continue ;; esac
-    case "$_b" in /*) ;; *) _b=$top/${_b#./} ;; esac
-    for _bin in "$_b"/Contents/*/CImg.ofx; do
-        if [ -f "$_bin" ] && LC_ALL=C grep -a -q -i -E 'lib(g|i)?omp|vcomp[0-9]' "$_bin"; then
-            _cimg_openmp=1
-        fi
-    done
-done <<< "$bundles"
-if [ $_cimg_openmp = 1 ]; then
-    tests+=("CImgExpression merge() in chunks (OpenMP)|net.sf.cimg.CImgExpression|filter|float|mean=0.250154,0.5,0.75,1+tol=0.000001||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=*begin(S=1);end(merge(S,+);i(0,0,0,0)=S);i")
-else
-    tests+=("CImgExpression merge() one pass (no OpenMP)|net.sf.cimg.CImgExpression|filter|float|mean=0.250002,0.5,0.75,1+tol=0.000001||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=*begin(S=1);end(merge(S,+);i(0,0,0,0)=S);i")
-fi
-unset _b _bin _cimg_openmp
