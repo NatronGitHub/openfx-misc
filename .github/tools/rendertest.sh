@@ -85,7 +85,14 @@
 # - the parameters after the run (the results of an analysis: -s button presses
 #   a push button) do not have the expected value at t=0 (value:NAME=v,...),
 #   number of keys (keys:NAME=N) or first and last key times
-#   (keyrange:NAME=first,last).
+#   (keyrange:NAME=first,last). The value of a Choice parameter is its option
+#   index, or its option label (value:NAME=Label: a value that has a character
+#   other than 0-9 . , e E + -, taken whole, commas and spaces included, with %2B
+#   for a "+" and %25 for a "%"; the index of that label in the options that the
+#   plug-in describes in the context of the render, with its -m), so that a
+#   reordered option list needs no edit. The labels are those of the descriptor:
+#   a menu that an instance rebuilds (the multi-plane channel menus) and a
+#   StrChoice parameter can't be checked by label.
 # The output images are not compared to reference images.
 # Known plugin bugs are expected failures (XFAIL), with the message that their
 # failure must show; a crash of an XFAIL render (e.g. a segmentation fault)
@@ -427,7 +434,7 @@ EOF2
 # reasons of the failure, if any (exit status 1).
 check() {
     python3 -I - "$@" << 'EOF'
-import array, json, sys
+import array, json, re, sys, urllib.parse
 path, depth, expects = sys.argv[1:4]
 def readpfm(path):
     # (width, height, number of channels, pixels) of a little-endian float PFM file (bottom row
@@ -713,7 +720,31 @@ if out0:
                 continue
             keys = p.get("keys") or []
             if kind == "value":
-                want = [float(v) for v in want.split(",")]
+                if not want:
+                    errors.append("%s: empty expected value" % pname)
+                    continue
+                if re.fullmatch(r"[-+0-9.eE,]+", want):
+                    # numbers (the same character set as the describe test in render_case)
+                    try:
+                        want = [float(v) for v in want.split(",")]
+                    except ValueError:
+                        errors.append("%s: %r is not a list of numbers" % (pname, want))
+                        continue
+                else:
+                    # an option label (a Choice parameter): its index in the options of the describe
+                    label = urllib.parse.unquote(want)
+                    options = None
+                    if refs.get("choices"):
+                        with open(refs["choices"]) as f:
+                            options = json.load(f).get(pname)
+                    if options is None:
+                        errors.append("%s: no option labels (not a Choice parameter, or the describe action failed)"
+                                      " for the value %r" % (pname, label))
+                        continue
+                    if label not in options:
+                        errors.append("%s: %r is not one of its options %s" % (pname, label, options))
+                        continue
+                    want = [float(options.index(label))]
                 def close(got):
                     # got: a number, a list, or None (no value, or NaN)
                     got = got if isinstance(got, list) else [got]
@@ -950,7 +981,7 @@ keep_render() {
     mkdir -p "$dir"
     case "$1" in
         ok=*)
-            cp report.json full.json ref-*.json "$dir/" 2> /dev/null || true
+            cp report.json full.json ref-*.json choices.json "$dir/" 2> /dev/null || true
             [ -z "$RENDERTEST_KEEP_IMAGES" ] || cp out.* "$dir/" 2> /dev/null || true
             ;;
     esac
@@ -986,11 +1017,20 @@ render_case() {
         bugmsg=${bug##*~}
         bug=${bug%~*}
     fi
-    # multipar=, clipprefs=, min= and display=: the plug-in's flags and parameters in the context of the render, with
-    # its -m (once per test)
-    multipar= clipprefs= mins= displays=
-    case "+$expect+" in
-        *+multipar=*|*+clipprefs=*|*+min=*|*+display=*)
+    # multipar=, clipprefs=, min=, display= and value:NAME=Label: the plug-in's flags and parameters in the context of
+    # the render, with its -m (once per test); choices.json maps each Choice parameter to its option labels
+    multipar= clipprefs= mins= displays= describe=
+    rm -f choices.json
+    IFS=+ read -r -a parts <<< "$expect"
+    for x in "${parts[@]}"; do
+        case "$x" in
+            multipar=*|clipprefs=*|min=*|display=*) describe=1 ;;
+            # a value with a character other than 0-9 . , e E + -: an option label (the same test as in check)
+            value:*=*) case "${x#*=}" in *[!0-9.,eE+-]*) describe=1 ;; esac ;;
+        esac
+    done
+    case "$describe" in
+        1)
             major=()
             # shellcheck disable=SC2086
             set -- $args
@@ -1011,6 +1051,8 @@ def one(v):
     return v[0] if isinstance(v, list) and len(v) == 1 else v
 r = [p["name"] + ":" + repr(one(p["displayMin"])) + "," + repr(one(p["displayMax"])) for p in d["params"]
      if isinstance(one(p.get("displayMin")), (int, float)) and isinstance(one(p.get("displayMax")), (int, float))]
+with open("choices.json", "w") as out:
+    json.dump({p["name"]: p["choiceOptions"] for p in d["params"] if isinstance(p.get("choiceOptions"), list)}, out)
 print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreferencesSlaveParams") or []) or "-",
       ",".join(m) or "-", ";".join(r) or "-")' desc.json "$ctx" 2>> desc.log |
                                   tr -d '\r'); then
@@ -1070,6 +1112,7 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
         [ -z "$clipprefs" ] || refs+=("clipprefs=$clipprefs")
         [ -z "$mins" ] || refs+=("mins=$mins")
         [ -z "$displays" ] || refs+=("displays=$displays")
+        [ ! -f choices.json ] || refs+=("choices=choices.json")
         for e in ${expect//+/ }; do
             case "$e" in
                 changed:*)

@@ -11,13 +11,13 @@ tests+=(
     # createInstance, as a user edit, so Center Changed is on).
     "TransformMasked center, no normalised defaults|net.sf.openfx.TransformMaskedPlugin|general|float|value:center=384,288+value:transformCenterChanged=0||-i Source=checker:32 -i Mask=none --frames 0 --no-normalised-defaults"
 
-    # Downscale Filtering is Exact (1) by default in the current versions of Transform, TransformMasked,
-    # CornerPin, CornerPinMasked, Card3D and Reformat, and Supersampling (0) in DirBlur 1 and in the obsolete
+    # Downscale Filtering is Exact by default in the current versions of Transform, TransformMasked,
+    # CornerPin, CornerPinMasked, Card3D and Reformat, and Supersampling in DirBlur 1 and in the obsolete
     # Transform, TransformMasked, CornerPin, CornerPinMasked and Card3D 1 and Reformat 2 and 1, which render
     # as Natron 2.5.0 did (#270, #493); Transform 1 at Scale 0.4 aliases as "Transform no prefilter scale 0.4
     # checker"
-    "TransformMasked default prefilter|net.sf.openfx.TransformMaskedPlugin|general|float|value:downscaleFiltering=1||-i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
-    "TransformMasked 1 default no prefilter|net.sf.openfx.TransformMaskedPlugin|general|float|value:downscaleFiltering=0||-m 1 -i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
+    "TransformMasked default prefilter|net.sf.openfx.TransformMaskedPlugin|general|float|value:downscaleFiltering=Exact||-i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
+    "TransformMasked 1 default no prefilter|net.sf.openfx.TransformMaskedPlugin|general|float|value:downscaleFiltering=Supersampling||-m 1 -i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
 
     # (with Black Outside, the RoD of the image scaled down grows by the filter's reach, where its edges fade:
     # https://github.com/NatronGitHub/openfx-supportext/pull/387; it was 179,143,541,433)
