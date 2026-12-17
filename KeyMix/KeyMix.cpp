@@ -38,6 +38,7 @@
 #include "ofxsRGBAProcessing.h" // ofxsMaskRoDExcludesRenderWindow
 #include "ofxsMacros.h"
 #include "ofxsThreadSuite.h"
+#include "../Merge/MergePixelInComponents.h"
 #include "ofxsTime.h"
 
 using namespace OFX;
@@ -74,6 +75,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // 1.1 and 2.0: in the general context, the time domain is the union of the frame ranges of the connected inputs
 //      (B and A; the Mask never counts), the spec's rule applied to them; a host that follows the OFX spec made it
 //      infinite (every input is optional there); with neither B nor A connected, the host decides (Natron#3010)
+// 1.1 and 2.0: the render reads A and B in the Output's components (pixelInComponents, as Merge: an Alpha input is
+//      (0, 0, 0, a), an RGB input is opaque), instead of failing (kOfxStatErrImageFormat) when an input image has
+//      other components than the Output, on a host that doesn't apply the components that KeyMix requests, or
+//      that gives the Output other components than A's (issue #697). Renders on the other hosts are unchanged.
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -142,6 +147,8 @@ class KeyMixProcessorBase
 protected:
     const Image *_srcImgA;
     const Image *_srcImgB;
+    int _srcNCompsA; // the components of A and B, which may differ from the Output's (pixelInComponents)
+    int _srcNCompsB;
     const Image *_maskImg;
     double _mix;
     bool _maskInvert;
@@ -155,6 +162,8 @@ public:
         : ImageProcessor(instance)
         , _srcImgA(NULL)
         , _srcImgB(NULL)
+        , _srcNCompsA(0)
+        , _srcNCompsB(0)
         , _maskImg(NULL)
         , _mix(1.)
         , _maskInvert(false)
@@ -168,6 +177,8 @@ public:
     {
         _srcImgA = A;
         _srcImgB = B;
+        _srcNCompsA = A ? A->getPixelComponentCount() : 0;
+        _srcNCompsB = B ? B->getPixelComponentCount() : 0;
     }
 
     void setMaskImg(const Image *v,
@@ -202,6 +213,8 @@ private:
         // Version 1 used the R checkbox for it, which is kept so that old projects render the same.
         const bool alphaFromA = (nComponents == 1) && !_alphaOnlyUsesR;
         float tmpPix[4] = {0.f, 0.f, 0.f, 0.f};
+        PIX bufA[nComponents]; // an A or B pixel in the Output's components (pixelInComponents)
+        PIX bufB[nComponents];
 
         for (int y = procWindow.y1; y < procWindow.y2; ++y) {
             if ( _effect.abort() ) {
@@ -211,8 +224,8 @@ private:
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
 
             for (int x = procWindow.x1; x < procWindow.x2; ++x) {
-                const PIX *srcPixA = (const PIX *)  (_srcImgA ? _srcImgA->getPixelAddress(x, y) : 0);
-                const PIX *srcPixB = (const PIX *)  (_srcImgB ? _srcImgB->getPixelAddress(x, y) : 0);
+                const PIX *srcPixA = pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(_srcImgA ? _srcImgA->getPixelAddress(x, y) : NULL), _srcNCompsA, bufA );
+                const PIX *srcPixB = pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(_srcImgB ? _srcImgB->getPixelAddress(x, y) : NULL), _srcNCompsB, bufB );
 
 
                 if (srcPixA) {
@@ -444,9 +457,8 @@ KeyMixPlugin::setupAndProcess(KeyMixProcessorBase &processor,
 # ifndef NDEBUG
         checkBadRenderScaleOrField(srcA, args);
 # endif
-        BitDepthEnum srcBitDepth      = srcA->getPixelDepth();
-        PixelComponentEnum srcComponents = srcA->getPixelComponents();
-        if ( (srcBitDepth != dstBitDepth) || (srcComponents != dstComponents) ) {
+        // A is read in the Output's components (pixelInComponents), but must have its depth
+        if (srcA->getPixelDepth() != dstBitDepth) {
             throwSuiteStatusException(kOfxStatErrImageFormat);
         }
     }
@@ -455,9 +467,8 @@ KeyMixPlugin::setupAndProcess(KeyMixProcessorBase &processor,
 # ifndef NDEBUG
         checkBadRenderScaleOrField(srcB, args);
 # endif
-        BitDepthEnum srcBitDepth      = srcB->getPixelDepth();
-        PixelComponentEnum srcComponents = srcB->getPixelComponents();
-        if ( (srcBitDepth != dstBitDepth) || (srcComponents != dstComponents) ) {
+        // B too
+        if (srcB->getPixelDepth() != dstBitDepth) {
             throwSuiteStatusException(kOfxStatErrImageFormat);
         }
     }
@@ -556,8 +567,9 @@ KeyMixPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
         // component types remapped, nor can the output" (ofxClipPreferences.rst), and in the filter
         // context the Output "will always be the same as the Source clip" (ofxImageEffectContexts.rst):
         // remap only A, to the default Output components, which are the components of Source (B), or, with
-        // Source disconnected, the host's default (the union of the other inputs), so that A always has
-        // the Output's components, which render() requires
+        // Source disconnected, the host's default (the union of the other inputs), so that A has the
+        // Output's components on the hosts that apply it (render() reads A in the Output's components
+        // anyway, pixelInComponents, so that a host that gives the Output other components still renders)
         clipPreferences.setClipComponents(*_srcClipA, outputComps);
     } else {
         // General context: "all input clips may be remapped, as can the output clip"
