@@ -2,9 +2,10 @@
 # Patch CImg.h, extracted from the G'MIC sources, so that the math parser's merge() of
 # inter-thread variables (e.g. 'eval' with "end(merge(C,+))", as in covariance_vectors, which
 # transfer_pca and Stylize use) gives the same result at each run, and, in chunks, whatever the
-# number of OpenMP threads. Usage: cimg-merge-ordered.sh <CImg.h>
+# number of OpenMP threads, with or without OpenMP. Usage: cimg-merge-ordered.sh <CImg.h>
 # https://github.com/NatronGitHub/openfx-gmic/issues/405
 # https://github.com/NatronGitHub/openfx-gmic/issues/409
+# https://github.com/NatronGitHub/openfx-gmic/issues/425
 #
 # A parallel evaluation (fill, eval) gives each thread its own copy of the variables and its part
 # of the image (static schedule), and merges the copies into the first thread's at the end, in a
@@ -37,18 +38,24 @@
 # nothing is merged. The chunks cost a few percent in some evaluations (they reset the variables of
 # the thread at each chunk): hence the switch. Evaluations without merge() are unchanged.
 #
+# A build without OpenMP runs the same chunks, one after the other, as one OpenMP thread does
+# (#425): eval() on a set of points, and fill() where CImg's default (adaptive) OpenMP mode would
+# run the expression in parallel ('*' or ':' expressions, or large enough parallelizable ones).
+# Without the chunks, such a build evaluated merge() expressions as one thread, and gave another
+# result than the builds with OpenMP (e.g. 1 instead of 64 for "*begin(S=1);end(merge(S,+))").
+#
 # Running it again on a patched file does nothing. The script fails in any other case: the code
 # not found as expected (e.g. after a GMICVER bump: then check what upstream changed, and update or
 # remove this patch), or CRLF line endings. Only POSIX sh and awk are used, for Linux, macOS and
 # MSYS2.
 set -e
 f="$1"
-tag="// openfx-gmic patch (issues #405, #409)"
-npatched=22
+tag="// openfx-gmic patch (issues #405, #409, #425)"
+npatched=24
 
 fail() {
   echo "Error: $f: $1" >&2
-  echo "Error: the CImg sources changed: update or remove patches/cimg-merge-ordered.sh (openfx-gmic issues #405, #409)" >&2
+  echo "Error: the CImg sources changed: update or remove patches/cimg-merge-ordered.sh (openfx-gmic issues #405, #409, #425)" >&2
   rm -f "$f.patched" "$f.chunks"
   exit 1
 }
@@ -68,7 +75,7 @@ fi
 
 n=`tagged "$f"`
 if [ "$n" = $npatched ]; then
-  echo "$f: inter-thread merges already in thread order or in fixed chunks (issues #405, #409)"
+  echo "$f: inter-thread merges already in thread order or in fixed chunks (issues #405, #409, #425)"
   exit 0
 fi
 [ "$n" = 0 ] || fail "partly patched ($n of $npatched patched lines)"
@@ -86,12 +93,14 @@ cat > "$f.chunks" <<'CHUNKS'
     // runs begin_t(), its items and end_t(); thread 0 then takes the state of chunk 0, and merges
     // the merged variables of chunks 1..K-1 into it in chunk order, with merge(). Used in a
     // parallel region where 'mp' is the parser of thread 0 and 'lmp' the one of the current thread,
-    // and where the shared _cimg_mp_cbuf, _cimg_mp_cmem0, _cimg_mp_cmem and _cimg_mp_crng are
-    // declared before the region (the merged values of the chunks, the start state, chunk 0's
-    // state): _cimg_mp_chunks_begin(number of items,try) is followed by the body of a chunk, which
-    // evaluates items _o0 to _o1 - 1 with 'lmp', then by _cimg_mp_chunks_end(type of the parser,
-    // catch,condition of the merge). 'try' and 'catch' wrap each chunk (a chunk is skipped after an
-    // abort or an error).
+    // or, without OpenMP, in a sequential evaluation where 'lmp' is 'mp', which runs the chunks one
+    // after the other as one OpenMP thread does, so that it gives the same result (issue #425).
+    // The shared _cimg_mp_cbuf, _cimg_mp_cmem0, _cimg_mp_cmem and _cimg_mp_crng are declared before
+    // (the merged values of the chunks, the start state, chunk 0's state), with _cimg_mp_chunked
+    // (whether to run in chunks): _cimg_mp_chunks_begin(number of items,try) is followed by the
+    // body of a chunk, which evaluates items _o0 to _o1 - 1 with 'lmp', then by
+    // _cimg_mp_chunks_end(type of the parser,catch,condition of the merge). 'try' and 'catch' wrap
+    // each chunk (a chunk is skipped after an abort or an error).
 #ifndef cimg_mp_chunks_on
 #define cimg_mp_chunks_on(mp) true
 #endif
@@ -149,6 +158,62 @@ cat > "$f.chunks" <<'CHUNKS'
   } \
   cimg_pragma_openmp(barrier)
 
+    // The chunks of eval() on a set of points, and of fill() with a vector or a scalar expression,
+    // shared by the parallel and sequential paths. Without OpenMP, fill() takes the parallel path's
+    // chunks where CImg's default (adaptive) OpenMP mode would run it in parallel, when it merges
+    // variables in chunks (_cimg_mp_openmp_if; openfx-gmic patch, issue #425).
+#if cimg_use_openmp!=0
+#define _cimg_mp_openmp_if(cond) cimg_openmp_if(cond)
+#else
+#define _cimg_mp_openmp_if(cond) if (_cimg_mp_chunked && (cond))
+#endif
+#define _cimg_mp_chunks_eval \
+  _cimg_mp_chunks_begin(res.height(),_cimg_mp_chunks_none) { \
+    for (cimg_uint64 _o = _o0; _o<_o1; ++_o) { \
+      const unsigned int i4 = 4*(unsigned int)_o; \
+      res[(unsigned int)_o] = lmp((double)xyzc[i4],(double)xyzc[i4 + 1],(double)xyzc[i4 + 2], \
+                                  (double)xyzc[i4 + 3]); \
+    } \
+  } _cimg_mp_chunks_end(_cimg_math_parser,_cimg_mp_chunks_none,true)
+#define _cimg_mp_chunks_fill_vector \
+  _cimg_mp_chunks_begin((cimg_uint64)_width*_height*_depth,_cimg_abort_try_openmp) { \
+    int x = (int)(_o0%_width), y = (int)((_o0/_width)%_height), \
+      z = (int)(_o0/((cimg_uint64)_width*_height)); \
+    CImg<doubleT> res(1,mode&4?0:lmp.result_dim); \
+    for (cimg_uint64 _o = _o0; _o<_o1; ) { \
+      cimg_abort_test; \
+      const int _x0 = x, _x1 = (int)std::min((cimg_uint64)_width,(cimg_uint64)x + (_o1 - _o)); \
+      if (mode&4) for ( ; x<_x1; ++x) lmp(x,y,z,0); \
+      else { \
+        T *_ptrd = data(x,y,z,0); \
+        for ( ; x<_x1; ++x) { \
+          lmp(x,y,z,0,res._data); \
+          const double *const ptrs = res._data; \
+          for (unsigned int n = 0; n<N; ++n) _ptrd[n*whd] = (T)ptrs[n]; \
+          ++_ptrd; \
+        } \
+      } \
+      _o+=(cimg_uint64)(_x1 - _x0); x = 0; \
+      if (++y==height()) { y = 0; ++z; } \
+    } \
+  } _cimg_mp_chunks_end(_cimg_math_parser_t,_cimg_abort_catch_openmp _cimg_abort_catch_fill_openmp, \
+                        !is_error_expr)
+#define _cimg_mp_chunks_fill_scalar \
+  _cimg_mp_chunks_begin((cimg_uint64)_width*_height*_depth*_spectrum,_cimg_abort_try_openmp) { \
+    const cimg_uint64 _q = _o0/_width; \
+    int x = (int)(_o0%_width), y = (int)(_q%_height), z = (int)((_q/_height)%_depth), \
+      c = (int)(_q/((cimg_uint64)_height*_depth)); \
+    for (cimg_uint64 _o = _o0; _o<_o1; ) { \
+      cimg_abort_test; \
+      const int _x0 = x, _x1 = (int)std::min((cimg_uint64)_width,(cimg_uint64)x + (_o1 - _o)); \
+      if (mode&4) for ( ; x<_x1; ++x) lmp(x,y,z,c); \
+      else { T *_ptrd = data(x,y,z,c); for ( ; x<_x1; ++x) *(_ptrd++) = (T)lmp(x,y,z,c); } \
+      _o+=(cimg_uint64)(_x1 - _x0); x = 0; \
+      if (++y==height()) { y = 0; if (++z==depth()) { z = 0; ++c; } } \
+    } \
+  } _cimg_mp_chunks_end(_cimg_math_parser_t,_cimg_abort_catch_openmp _cimg_abort_catch_fill_openmp, \
+                        !is_error_expr)
+
 CHUNKS
 
 awk -v tag="$tag" -v chunks="$f.chunks" '
@@ -158,27 +223,44 @@ function indent(s) { sub(/[^ \t].*$/, "", s); return s }
 END {
   merge = "cimg_pragma_openmp(barrier) cimg_pragma_openmp(critical) { lmp.merge(mp); }"
   sig = "CImg<doubleT> _eval(CImg<T> *const output, const char *const expression, const CImg<t>& xyzc,"
+  evalmp = "_cimg_math_parser mp(expression,\"eval\",*this,output,list_images,false);"
   vec = "if (M2==_width) { _cimg_fill_openmp_vector(YZ,y,z,X,x,0,y,z,1) }"
   sca = "if (M2==_width) { _cimg_fill_openmp_scalar(YZC,y,z,c,X,x,0,y,z,c,1) }"
-  nm = nb = ne = ns = nc = nv = nt = 0
+  # the decision, before the parallel region and the sequential path (the same for all threads)
+  vars = "const bool _cimg_mp_chunked = !mp.memmerge.is_empty() && cimg_mp_chunks_on(mp); " tag "\n" \
+         "CImg<doubleT> _cimg_mp_cbuf, _cimg_mp_cmem0, _cimg_mp_cmem; cimg_uint64 _cimg_mp_crng = 0; " tag
+  nm = nb = ne = ns = nc = nv = nt = nq = nf = 0
   for (i = 1; i <= n; i++) {
     if (T[i] == merge) {
       nm++
       R[i] = indent(L[i]) "cimg_pragma_openmp(barrier) if (!_cimg_mp_chunked && mp.memmerge) " \
         "for (int _k = 1; _k<omp_get_num_threads(); ++_k) { if (omp_get_thread_num()==_k) lmp.merge(mp); " \
         "cimg_pragma_openmp(barrier) } " tag ": in thread order, or by _cimg_mp_chunks_end"
+      # the end of the parallel path of fill(): its chunks without OpenMP
+      if (fill != "" && T[i + 1] == "}" && T[i + 2] == "if (&lmp!=&mp) delete &lmp;" && T[i + 3] == "}" &&
+          T[i + 4] == "#endif") {
+        nf++; d = indent(L[i + 3])
+        P[i + 4] = "#else " tag "\n" d "{ _cimg_math_parser_t &lmp = mp; _cimg_mp_chunks_fill_" fill " } " tag "\n"
+        fill = ""
+      }
     }
-    else if (T[i] == "lmp.begin_t();") {
-      nb++; R[i] = indent(L[i]) "if (!_cimg_mp_chunked) lmp.begin_t(); " tag
-      # the decision, before the parallel region (the same for all threads)
-      for (j = i - 1; j > i - 10 && j > 0; j--)
-        if (T[j] ~ /^const int num_threads = \(int\)std::min\(/) {
-          nt++; P[j] = indent(L[j]) "const bool _cimg_mp_chunked = !mp.memmerge.is_empty() && cimg_mp_chunks_on(mp); " tag "\n" \
-                  indent(L[j]) "CImg<doubleT> _cimg_mp_cbuf, _cimg_mp_cmem0, _cimg_mp_cmem; cimg_uint64 _cimg_mp_crng = 0; " tag "\n"
-          break
-        }
-    }
+    else if (T[i] == "lmp.begin_t();") { nb++; R[i] = indent(L[i]) "if (!_cimg_mp_chunked) lmp.begin_t(); " tag }
     else if (T[i] == "lmp.end_t();" && T[i + 1] == merge) { ne++; R[i] = indent(L[i]) "if (!_cimg_mp_chunked) lmp.end_t(); " tag }
+    else if (T[i] == evalmp) { nt++; d = indent(L[i]); A[i] = d vars; gsub(/\n/, "\n" d, A[i]) }
+    else if (T[i] == "bool is_parallelizable = false;" && index(T[i + 1], "cimg_openmp_if(*expression==") == 1 &&
+             T[i + 2] == "(M2>=2 || M1>=4096) && M1*M2>=32))" && T[i + 3] == "is_parallelizable = true;") {
+      nt++; d = indent(L[i]); P[i] = d vars; gsub(/\n/, "\n" d, P[i]); P[i] = P[i] "\n"
+      R[i + 1] = L[i + 1]; sub(/cimg_openmp_if\(/, "_cimg_mp_openmp_if(", R[i + 1]); R[i + 1] = R[i + 1] " " tag
+    }
+    else if (T[i] == "#else" && T[i + 1] == "mp.begin_t();" && T[i + 2] == "const t *ps = xyzc._data;") {
+      # the sequential eval() on a set of points: its chunks
+      for (k = i + 3; k < i + 10 && k < n && T[k] != "mp.end_t();"; k++) ;
+      if (T[k] == "mp.end_t();" && T[k + 1] == "#endif") {
+        nq++; d = indent(L[i + 1])
+        P[i + 1] = d "if (_cimg_mp_chunked) { _cimg_math_parser &lmp = mp; _cimg_mp_chunks_eval } else { " tag "\n"
+        A[k] = d "} " tag
+      }
+    }
     else if (T[i] == sig && T[i - 1] == "template<typename t>") {
       ns++
       while ((getline line < chunks) > 0) P[i - 1] = P[i - 1] line "\n"
@@ -188,71 +270,21 @@ END {
           for (k = j + 2; k <= n && T[k] != "res[i] = lmp(x,y,z,c);"; k++) ;
           if (T[k + 1] != "}") break
           d = indent(L[j])
-          P[j] = d "if (_cimg_mp_chunked) { " tag "\n" \
-                 d "  _cimg_mp_chunks_begin(res.height(),_cimg_mp_chunks_none) {\n" \
-                 d "    for (cimg_uint64 _o = _o0; _o<_o1; ++_o) {\n" \
-                 d "      const unsigned int i4 = 4*(unsigned int)_o;\n" \
-                 d "      res[(unsigned int)_o] = lmp((double)xyzc[i4],(double)xyzc[i4 + 1],(double)xyzc[i4 + 2],\n" \
-                 d "                                  (double)xyzc[i4 + 3]);\n" \
-                 d "    }\n" \
-                 d "  } _cimg_mp_chunks_end(_cimg_math_parser,_cimg_mp_chunks_none,true)\n" \
-                 d "} else { " tag "\n"
+          P[j] = d "if (_cimg_mp_chunked) { _cimg_mp_chunks_eval } else { " tag "\n"
           A[k + 1] = d "} " tag
           nc++
           break
         }
     }
-    else if (T[i] == vec) {
-      nv++; d = indent(L[i])
-      P[i] = d "if (_cimg_mp_chunked) { " tag "\n" \
-             d "  _cimg_mp_chunks_begin((cimg_uint64)_width*_height*_depth,_cimg_abort_try_openmp) {\n" \
-             d "    int x = (int)(_o0%_width), y = (int)((_o0/_width)%_height),\n" \
-             d "      z = (int)(_o0/((cimg_uint64)_width*_height));\n" \
-             d "    CImg<doubleT> res(1,mode&4?0:lmp.result_dim);\n" \
-             d "    for (cimg_uint64 _o = _o0; _o<_o1; ) {\n" \
-             d "      cimg_abort_test;\n" \
-             d "      const int _x0 = x, _x1 = (int)std::min((cimg_uint64)_width,(cimg_uint64)x + (_o1 - _o));\n" \
-             d "      if (mode&4) for ( ; x<_x1; ++x) lmp(x,y,z,0);\n" \
-             d "      else {\n" \
-             d "        T *_ptrd = data(x,y,z,0);\n" \
-             d "        for ( ; x<_x1; ++x) {\n" \
-             d "          lmp(x,y,z,0,res._data);\n" \
-             d "          const double *const ptrs = res._data;\n" \
-             d "          for (unsigned int n = 0; n<N; ++n) _ptrd[n*whd] = (T)ptrs[n];\n" \
-             d "          ++_ptrd;\n" \
-             d "        }\n" \
-             d "      }\n" \
-             d "      _o+=(cimg_uint64)(_x1 - _x0); x = 0;\n" \
-             d "      if (++y==height()) { y = 0; ++z; }\n" \
-             d "    }\n" \
-             d "  } _cimg_mp_chunks_end(_cimg_math_parser_t,_cimg_abort_catch_openmp _cimg_abort_catch_fill_openmp,\n" \
-             d "                        !is_error_expr)\n" \
-             d "} " tag "\n"
-      R[i] = d "else " T[i]
-    }
-    else if (T[i] == sca) {
-      nv++; d = indent(L[i])
-      P[i] = d "if (_cimg_mp_chunked) { " tag "\n" \
-             d "  _cimg_mp_chunks_begin((cimg_uint64)_width*_height*_depth*_spectrum,_cimg_abort_try_openmp) {\n" \
-             d "    const cimg_uint64 _q = _o0/_width;\n" \
-             d "    int x = (int)(_o0%_width), y = (int)(_q%_height), z = (int)((_q/_height)%_depth),\n" \
-             d "      c = (int)(_q/((cimg_uint64)_height*_depth));\n" \
-             d "    for (cimg_uint64 _o = _o0; _o<_o1; ) {\n" \
-             d "      cimg_abort_test;\n" \
-             d "      const int _x0 = x, _x1 = (int)std::min((cimg_uint64)_width,(cimg_uint64)x + (_o1 - _o));\n" \
-             d "      if (mode&4) for ( ; x<_x1; ++x) lmp(x,y,z,c);\n" \
-             d "      else { T *_ptrd = data(x,y,z,c); for ( ; x<_x1; ++x) *(_ptrd++) = (T)lmp(x,y,z,c); }\n" \
-             d "      _o+=(cimg_uint64)(_x1 - _x0); x = 0;\n" \
-             d "      if (++y==height()) { y = 0; if (++z==depth()) { z = 0; ++c; } }\n" \
-             d "    }\n" \
-             d "  } _cimg_mp_chunks_end(_cimg_math_parser_t,_cimg_abort_catch_openmp _cimg_abort_catch_fill_openmp,\n" \
-             d "                        !is_error_expr)\n" \
-             d "} " tag "\n"
+    else if (T[i] == vec || T[i] == sca) {
+      nv++; d = indent(L[i]); fill = (T[i] == vec) ? "vector" : "scalar"
+      P[i] = d "if (_cimg_mp_chunked) { _cimg_mp_chunks_fill_" fill " } " tag "\n"
       R[i] = d "else " T[i]
     }
   }
-  if (nm != 3 || nb != 3 || ne != 3 || nt != 3 || ns != 1 || nc != 1 || nv != 2) {
-    print "found " nm " merges, " nb " begin_t, " ne " end_t, " nt " parallel regions, " ns " eval() signatures, " nc " eval() loops, " nv " fill() loops" > "/dev/stderr"
+  if (nm != 3 || nb != 3 || ne != 3 || nt != 2 || ns != 1 || nc != 1 || nv != 2 || nq != 1 || nf != 2) {
+    print "found " nm " merges, " nb " begin_t, " ne " end_t, " nt " decisions, " ns " eval() signatures, " \
+      nc " eval() loops, " nv " fill() loops, " nq " sequential eval(), " nf " sequential fill()" > "/dev/stderr"
     exit 1
   }
   for (i = 1; i <= n; i++) {
@@ -260,10 +292,10 @@ END {
     print ((i in R) ? R[i] : L[i])
     if (i in A) print A[i]
   }
-}' "$f" > "$f.patched" || fail "the code to patch is not as expected (3 merges, begin_t and end_t, the loops of eval() and fill())"
+}' "$f" > "$f.patched" || fail "the code to patch is not as expected (3 merges, begin_t and end_t, the loops of eval() and fill(), with or without OpenMP)"
 rm -f "$f.chunks"
 
 n=`tagged "$f.patched"`
 [ "$n" = $npatched ] || fail "the patch did not apply ($n patched lines instead of $npatched)"
 mv "$f.patched" "$f"
-echo "$f: patched so that the inter-thread merges are done in thread order, or in fixed chunks (issues #405, #409)"
+echo "$f: patched so that the inter-thread merges are done in thread order, or in fixed chunks (issues #405, #409, #425)"
