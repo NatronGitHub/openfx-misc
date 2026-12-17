@@ -261,6 +261,7 @@ grouping).
 * RectangleOFX: Draw a rectangle.
 * RotoOFX: Create masks and shapes. Requires a host with mask editing
   capabilities (such as Natron).
+* SectorStar: Generate a sector star test chart (sinusoidal or binary), each pixel the exact mean of the chart over its area, through any 2D transform.
   
 
 ### Time

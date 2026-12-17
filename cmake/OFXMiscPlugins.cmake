@@ -193,6 +193,7 @@ ofxmisc_plugin(Reformat ID net.sf.openfx.Reformat COMPONENTS THREADS TRANSFORM3X
 ofxmisc_plugin(Retime ID net.sf.openfx.Retime COMPONENTS THREADS)
 ofxmisc_plugin(Roto ID net.sf.openfx.RotoPlugin COMPONENTS THREADS)
 ofxmisc_plugin(Saturation ID net.sf.openfx.SaturationPlugin COMPONENTS THREADS)
+ofxmisc_plugin(SectorStar ID net.sf.openfx.SectorStar COMPONENTS THREADS GENERATOR RECTANGLE_INTERACT TRANSFORM_INTERACT)
 ofxmisc_plugin(Shuffle ID net.sf.openfx.ShufflePlugin COMPONENTS THREADS MULTIPLANE)
 ofxmisc_plugin(SideBySide ID net.sf.openfx.sideBySidePlugin COMPONENTS THREADS)
 ofxmisc_plugin(SlitScan ID net.sf.openfx.SlitScan COMPONENTS THREADS)
