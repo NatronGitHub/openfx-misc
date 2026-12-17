@@ -40,6 +40,8 @@ tests+=(
     "CornerPin collinear to points|net.sf.openfx.CornerPinPlugin|filter|float|mean=0,0,0,0+range=0,0||-i Source=solid:0.25,0.5,0.75,1 to1=100,100 to2=200,100 to3=300,100 to4=400,100 --frames 0"
     "CornerPin prefilter Lanczos6 black outside tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=250,200 to2=470,190 to3=460,380 to4=260,370 filter=Lanczos6 downscaleFiltering=Exact black_outside=1 --frames 0 --window 0,0,300,250"
     "CornerPin prefilter Lanczos6 edge tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=250,200 to2=470,190 to3=460,380 to4=260,370 filter=Lanczos6 downscaleFiltering=Exact black_outside=0 --frames 0 --window 230,180,330,260"
+    # Extend Edges: as in Transform.sh (the RoD, the source's edge pixels repeated over the source RoD); the "to"
+    # points at x 200 and 560 are pixels 187.5 and 525 (hostDemo's pixel aspect ratio is 16/15)
     "CornerPin extend edges default off|net.sf.openfx.CornerPinPlugin|filter|float|value:extendEdges=0+bounds=187,150,525,430||-i Source=solid:0.25,0.5,0.75,1 to1=200,150 to2=560,150 to3=560,430 to4=200,430 black_outside=0 --frames 0"
     # Clamp and Deringing, as in Transform 2 (#571, Natron#2865): the impulse of kimpulse.pfm moved up by 0.25 pixel
     # (the four pins translated), Sinc4 overshoots to 1.00962 at row 32 and undershoots to -0.14423 at row 34,

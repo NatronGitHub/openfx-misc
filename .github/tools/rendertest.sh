@@ -27,7 +27,8 @@
 # RENDERTEST_KEEP_IMAGES=1 also keeps its output images (out.*). The status is "label (depth)|"
 # followed by ok=1 or ok=0 (whether the render passed its checks, before the known bugs and the
 # expected errors are applied), ref=failed (a reference render failed: not rendered, no report) or
-# skipped (no OpenGL, no generator context or no --transform-edges: not rendered, no report).
+# skipped (no OpenGL, no generator context, no --transform-edges, or no Invert for a changed:CLIP
+# copy: not rendered, no report).
 # .github/tools/crc-compare.sh uses it to check that two builds render bit-identical outputs.
 # The plugins are the *.ofx.bundle found under the DIRs, e.g. a CMake install prefix
 # (cmake --install build --prefix DIR). A bundle found twice is an error.
@@ -81,7 +82,8 @@
 #   is the same image as an input (changed:Clip: the CRC32 of the output
 #   must differ from the one of the input Clip, copied at the same depth by
 #   Invert with no channel to process; NoOp would be simpler, but its debug
-#   builds fail when rendered, since it is always an identity).
+#   builds fail when rendered, since it is always an identity). Without Invert in the plug-in path
+#   (e.g. a prefix with one bundle), these renders are skipped.
 # - the parameters after the run (the results of an analysis: -s button presses
 #   a push button) do not have the expected value at t=0 (value:NAME=v,...),
 #   number of keys (keys:NAME=N) or first and last key times
@@ -425,6 +427,9 @@ pfm("dirblura.alpha.pfm", 64, 48, lambda x, y, c: (x + 0.5) / 64., 1)
 pfm("dirblurhw.pfm", 48, 48, lambda x, y, c: (1. if 5 <= x < 25 else 0., 0.5 if x >= 25 else 0., 0.)[c])
 # dirblurq.pfm: 64x48 PF, red a one-pixel checker, green (x + 0.5) / 64, blue (y + 0.5) / 48 (for DirBlur's Quality)
 pfm("dirblurq.pfm", 64, 48, lambda x, y, c: (float((x + y) % 2), (x + 0.5) / 64., (y + 0.5) / 48.)[c])
+# chromastep.pfm: 64x48 PF, a red (0.8, 0.2, 0.2) on the columns x < 32, else a blue (0.2, 0.2, 0.8) (for
+# ChromaBlurCImg: the chromaticity of each colour is blurred across the edge, its luminance kept)
+pfm("chromastep.pfm", 64, 48, lambda x, y, c: (.8, .2, .2)[c] if x < 32 else (.2, .2, .8)[c])
 EOF2
 
 # check REPORT DEPTH EXPECT [CLIP=CRC32...]: check the --report JSON file of a
@@ -878,6 +883,17 @@ else
     fi
 fi
 
+# Is Invert installed (the copy of a changed:CLIP input)? Without it, the renders with a changed:CLIP
+# check are skipped, not failed: the plug-in under test is not rendered. hostDemo's "plug-in ... not
+# found" says so; any other failure of the probe leaves inv_ok=1, so that those renders fail and show it.
+inv_ok=1
+if ! hostdemo invprobe.log -p net.sf.openfx.Invert --describe invprobe.json &&
+       grep -q -E -e '^Error: plug-in .* not found' invprobe.log; then
+    inv_ok=0
+    echo "note: net.sf.openfx.Invert is not installed: the renders with a changed:CLIP check are skipped"
+fi
+rm -f invprobe.log invprobe.json
+
 # The renders, one per line: "label|plugin id|context|depths|expected output|
 # known bug|hostDemo arguments" (no quotes in the arguments: they are split
 # into words). depths: * for byte, short and float. The plugins all support
@@ -993,10 +1009,11 @@ keep_render() {
 # links to the input files). Prints their results, and writes the failed, known-bug (XFAIL) and
 # skipped renders to the file "results", one per line ("failed|NAME", "xfailed|NAME",
 # "skipped|NAME"), and the number of the renders skipped for each reason: no OpenGL ("gl_skipped|N"),
-# no --transform-edges ("te_skipped|N") and no generator context ("gen_skipped|N").
+# no --transform-edges ("te_skipped|N"), no generator context ("gen_skipped|N") and no Invert for a
+# changed:CLIP copy ("inv_skipped|N").
 render_case() {
     local t=$1 n=$2
-    local failed=() xfailed=() skipped=() gl_skipped=0 te_skipped=0 gen_skipped=0
+    local failed=() xfailed=() skipped=() gl_skipped=0 te_skipped=0 gen_skipped=0 inv_skipped=0
     IFS='|' read -r label id ctx depths expect bug args <<< "$t"
     [ "$depths" != '*' ] || depths="byte short float"
     case "$bug" in debug:*) [ $debug = 1 ] && bug=${bug#debug:} || bug= ;; esac
@@ -1105,6 +1122,12 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
             keep_render skipped
             continue
         fi
+        if [ $inv_ok = 0 ] && [[ "+$expect+" == *"+changed:"* ]]; then
+            printf 'SKIP  %-26s Invert is not installed (the copy of a changed: input)\n' "$name"
+            skipped+=("$name") inv_skipped=$((inv_skipped + 1))
+            keep_render skipped
+            continue
+        fi
         # the reference reports of this render only (RENDERTEST_KEEP keeps them)
         rm -f full.json ref-*.json
         refs=("frames=$frames" "views=$views" "gpu=$gpu") refok=1
@@ -1209,6 +1232,7 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
         echo "gl_skipped|$gl_skipped"
         echo "te_skipped|$te_skipped"
         echo "gen_skipped|$gen_skipped"
+        echo "inv_skipped|$inv_skipped"
     } > results
 }
 
@@ -1237,7 +1261,7 @@ for t in "${tests[@]}"; do
 done
 
 # add_results FILE: add the results of a test case (the "results" file of render_case) to the totals
-failed=() xfailed=() skipped=() gl_skipped=0 te_skipped=0 gen_skipped=0
+failed=() xfailed=() skipped=() gl_skipped=0 te_skipped=0 gen_skipped=0 inv_skipped=0
 add_results() {
     local kind x
     while IFS='|' read -r kind x; do
@@ -1248,6 +1272,7 @@ add_results() {
             gl_skipped) gl_skipped=$((gl_skipped + x)) ;;
             te_skipped) te_skipped=$((te_skipped + x)) ;;
             gen_skipped) gen_skipped=$((gen_skipped + x)) ;;
+            inv_skipped) inv_skipped=$((inv_skipped + x)) ;;
         esac
     done < "$1"
 }
@@ -1334,6 +1359,7 @@ why=
 [ $gl_skipped = 0 ] || why="$why, $gl_skipped no OpenGL"
 [ $gen_skipped = 0 ] || why="$why, $gen_skipped no generator context"
 [ $te_skipped = 0 ] || why="$why, $te_skipped no --transform-edges"
+[ $inv_skipped = 0 ] || why="$why, $inv_skipped no Invert"
 why=${why#, }
 echo
 echo "rendertest: $((n - ${#failed[@]} - ${#xfailed[@]} - ${#skipped[@]})) passed, ${#xfailed[@]} known bugs (XFAIL), ${#failed[@]} failed, ${#skipped[@]} skipped${why:+ ($why)}, $n renders in $(( $(date +%s) - start ))s"

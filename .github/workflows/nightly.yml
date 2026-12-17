@@ -253,7 +253,8 @@ jobs:
         env:
           RENDERTEST_ONLY: ${{ matrix.rendertest_only }}
         # (-j: the test cases on every core, their output in order; OpenMP pow2: half as many cases at a
-        # time as cores, with the CImg plug-ins on 2 threads each, as on Ubuntu)
+        # time as cores, with OMP_NUM_THREADS=2, as on Ubuntu: CImgDefocus and CImgZDefocus run on two
+        # threads, CImgConvolve, a CImg filter, on one in hostDemo; see ci.yml)
         run: |
           jobs=$(sysctl -n hw.ncpu)
           if [ -n "$RENDERTEST_ONLY" ]; then
@@ -347,8 +348,9 @@ jobs:
         # debug (-O0): the same limit as the smoke test (the release render test takes about 4.5 min at -j)
         timeout-minutes: ${{ matrix.config == 'debug' && 50 || 15 }}
         run: |
-          # -j: half as many test cases at a time as cores (their output in order), with the OpenMP
-          # plug-ins (CImg) on 2 threads each, as ci.yml; debug (-O0) too
+          # -j: half as many test cases at a time as cores (their output in order), with
+          # OMP_NUM_THREADS=2, as ci.yml (which says which plug-ins it applies to; the CImg filters of
+          # CImgFilter.h run on one thread in hostDemo); debug (-O0) too
           jobs=$(( $(nproc) / 2 > 1 ? $(nproc) / 2 : 1 ))
           export OMP_NUM_THREADS=2
           [ "${{ matrix.config }}" != debug ] || export RENDERTEST_DEBUG=1

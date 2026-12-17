@@ -94,9 +94,28 @@ tests+=(
     "Transform prefilter motion blur tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 -s scale@0=0.3,0.3 -s scale@1=0.2,0.2 -s rotate@0=0 -s rotate@1=10 motionBlur=1 downscaleFiltering=Exact --frames 0 --window 280,220,420,330"
     "Transform feline motion blur tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 -s scale@0=0.3,0.3 -s scale@1=0.2,0.2 -s rotate@0=0 -s rotate@1=10 motionBlur=0.25 downscaleFiltering=Feline --frames 0 --window 280,220,420,330"
     "Transform Lanczos6 edge tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:5 translate=3,2.5 rotate=10 filter=Lanczos6 --frames 0 --window 0,0,120,90"
+    # Downscale Filtering Exact, Lanczos6, tiles against the full render
+    # (https://github.com/NatronGitHub/openfx-supportext/issues/281): the source RoI of each tile comes
+    # from the effect's own transform (https://github.com/NatronGitHub/openfx-supportext/pull/283).
+    # Black Outside on: a tile from the corner of the RoD (black, outside the transformed image) across
+    # the image corner (it is clipped to the RoD). Black Outside off: a tile over the image corner.
+    # Regression (https://github.com/NatronGitHub/openfx-supportext/issues/273, fixed in
+    # https://github.com/NatronGitHub/openfx-supportext/pull/286): with Black Outside off, a tile of
+    # the RoD whose source RoI misses the source rendered black instead of repeating the source edge
+    # (the RoI now reaches the nearest edge of the source). Transform: a corner of the RoD (the
+    # bounding box of the rotated image) outside the image. The CornerPin case is one of the tiles of
+    # CornerPin.sh ("CornerPin perspective black outside 0 top left corner tile").
     "Transform prefilter Lanczos6 black outside tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=15 filter=Lanczos6 downscaleFiltering=Exact black_outside=1 --frames 0 --window 0,0,300,250"
     "Transform prefilter Lanczos6 edge tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=15 filter=Lanczos6 downscaleFiltering=Exact black_outside=0 --frames 0 --window 230,180,330,260"
     "Transform prefilter Lanczos6 edge RoD corner tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=15 filter=Lanczos6 downscaleFiltering=Exact black_outside=0 --frames 0 --window 234,375,254,398"
+
+    # Extend Edges (#534, https://github.com/NatronGitHub/openfx-supportext/pull/346), off by default: with Black
+    # Outside off, the RoD is the transformed source RoD, here the 720x576 source scaled by 0.5 about its centre
+    # (180,144,540,432). Checked, the RoD also covers the source RoD (0,0,720,576), where the filters repeat the
+    # source's edge pixels, as with Black Outside off: a solid source gives a solid output, also in the corners
+    # outside the transformed image, and a tile there matches the full render, a rotated checker included. With
+    # Black Outside on, Extend Edges changes nothing. hostDemo's pixel aspect ratio is 16/15, so a translation of
+    # 200 is 187.5 pixels (the RoD ends at 908). CornerPin, TransformMasked and CornerPinMasked have cases of it too.
     "Transform extend edges default off|net.sf.openfx.TransformPlugin|filter|float|value:extendEdges=0+bounds=180,144,540,432||-i Source=solid:0.25,0.5,0.75,1 scale=0.5,0.5 black_outside=0 --frames 0"
     "Transform extend edges scale 0.5|net.sf.openfx.TransformPlugin|filter|float|bounds=0,0,720,576+tol=1e-6+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 scale=0.5,0.5 black_outside=0 extendEdges=1 --frames 0"
     "Transform extend edges corner|net.sf.openfx.TransformPlugin|filter|float|bounds=0,0,100,80+tol=1e-6+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 scale=0.5,0.5 black_outside=0 extendEdges=1 --frames 0 --window 0,0,100,80"
