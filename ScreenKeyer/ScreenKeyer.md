@@ -316,6 +316,9 @@ reference implementation's final alphas near 0 are multiples of $2^{-24}$, and i
 every one of them; a smaller $\alpha_f$ is a rounding residue of the key (on a pixel within a rounding
 of the screen colour, for example), which the reference computes as 0.
 
+The Source, Source Alpha, Inside Mask and Outside Mask views don't compute the matte: a size
+that the screen matte processing refuses (sections 3.1 and 3.3) fails only in the other views.
+
 ## 7. Source crops
 
 Left, Right, Bottom and Top are fractions of the source's width and height. Along an axis of $n$

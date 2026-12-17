@@ -39,6 +39,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -538,8 +539,10 @@ forEachPixel(const OfxRectI& rect,
     });
 }
 
-// Reads the pixels of img over rect into an RGBA buffer: an RGB image has an alpha of 1, an alpha
-// image a colour of 0, and the pixels outside the image are 0.
+// Reads the pixels of img over rect into out, an RGBA buffer over rect that must be zero-filled:
+// only the channels that the image has are written (an RGB image also gets an alpha of 1), so an
+// alpha image keeps a colour of 0, and the pixels outside the image (or in a row that it doesn't
+// give) stay 0.
 template<class PIX, int maxValue>
 void
 readPixels(const Image& img,
@@ -547,7 +550,6 @@ readPixels(const Image& img,
            const OfxRectI& rect,
            Buffer& out)
 {
-    // (out is 0 where nothing is read)
     const OfxRectI in = rectIntersect( rect, img.getBounds() );
     if ( Coords::rectIsEmpty(in) ) {
         return;
@@ -1344,7 +1346,8 @@ grow(const Buffer& a,
         // the pixels whose whole window is inside image need no inside() test
         const bool rowInside = (y + dy1 >= image.y1) && (y + dy2 < image.y2);
         for (int x = rect.x1; x < rect.x2; ++x) {
-            // the index of (x, y) in m, possibly outside pr: only the positions inside image are read
+            // the index of (x, y) in m: (x, y) is in pr, since rect is inside image and the window
+            // contains (0, 0); the offsets from it are read only at positions inside image
             const ptrdiff_t c = (ptrdiff_t)(y - pr.y1) * pw + (x - pr.x1);
             const bool inValid = valid.x1 <= x && x < valid.x2 && valid.y1 <= y && y < valid.y2;
             if ( inValid && (*lo.at(x, y) == *hi.at(x, y)) ) {
@@ -1377,13 +1380,13 @@ grow(const Buffer& a,
 }
 
 // One pass of the box of radius n + f (weight 1 on |i| <= n, f on |i| = n + 1, normalised) on the
-// n values of s, beyond whose ends the end values repeat; the result goes to t (pad is scratch
-// space). A running sum when
-// the values are finite and at most 2^20 in magnitude, else the direct sum (an infinite or huge
-// value would leave a residue in a running sum). The sum is re-seeded every max(1024, 2n + 1)
-// values (O(1) work per value), so that its drift stays about that many roundings of the window's
-// largest value: a relative error of about max(1024, 2n + 1) * 2^-53 of that value, about 1e-7
-// absolute for values up to 2^20 while 2n + 1 <= 1024, growing in proportion to 2n + 1 beyond.
+// values of s, beyond whose ends the end values repeat; the result goes to t (pad is scratch
+// space). A running sum when the values are finite and at most 2^20 in magnitude, else the direct
+// sum (an infinite or huge value would leave a residue in a running sum). The sum is re-seeded
+// every max(1024, 2n + 1) values (O(1) work per value), so that its drift stays about that many
+// roundings of the window's largest value: a relative error of about max(1024, 2n + 1) * 2^-53 of
+// that value, about 1e-7 absolute for values up to 2^20 while 2n + 1 <= 1024, growing in
+// proportion to 2n + 1 beyond.
 void
 boxPass(const std::vector<float>& s,
         int n,
@@ -2133,7 +2136,8 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
     // the pixels that a Colour crop fills (for the Inside Mask view with Add To Inside Mask)
     const bool colourFill = (view == eViewInsideMask) && (sourceAlpha == eSourceAlphaAddToInsideMask) && crop.active() &&
                             (crop.xMethod == eCropColor || crop.yMethod == eCropColor);
-    std::unique_ptr<const CropMap> fillMap( colourFill ? new CropMap(crop, image) : 0 );
+    const std::optional<CropMap> fillMap =
+        colourFill ? std::optional<CropMap>(std::in_place, crop, image) : std::nullopt;
 #endif
 
     forEachRow(work.y1, work.y2, [&](int y) {
