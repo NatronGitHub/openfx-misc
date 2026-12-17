@@ -21,7 +21,8 @@ tests+=(
     # context; B disconnected: A's (an identity on A). Versions 2 and 3 keep the box of the inputs that are
     # read: by default, version 2 reads A, and version 3 reads B, which it swaps with A on hosts without the
     # multiplane suites, so both are an identity on A; reading only A's channels in another order (not an
-    # identity) gives A's box, without B.
+    # identity) gives the box of the input read, without the other one: A in version 2, B in version 3, whose A
+    # channels read B on these hosts (issue #716).
     "Shuffle bbox, all from A|net.sf.openfx.ShufflePlugin|general|*|notidentity+bounds=0,0,270,288||-i A=rod:0,0,96,96 -i B=rod:192,192,288,288 outputR=0 outputG=1 outputB=2 outputA=3 --frames 0"
     "Shuffle bbox, all from A, B none|net.sf.openfx.ShufflePlugin|general|*|identity+bounds=0,0,90,96||-i A=rod:0,0,96,96 -i B=none outputR=0 outputG=1 outputB=2 outputA=3 --frames 0"
     "Shuffle bbox, constant outputs|net.sf.openfx.ShufflePlugin|general|*|notidentity+bounds=180,192,270,288||-i A=rod:0,0,96,96 -i B=rod:192,192,288,288 outputR=5 outputG=5 outputB=5 outputA=5 --frames 0"
@@ -29,10 +30,18 @@ tests+=(
     "Shuffle 2 bbox, all from A|net.sf.openfx.ShufflePlugin|general|*|identity+bounds=0,0,90,96||-m 2 -i A=rod:0,0,96,96 -i B=rod:192,192,288,288 --frames 0"
     "Shuffle 3 bbox, all from A|net.sf.openfx.ShufflePlugin|general|*|identity+bounds=0,0,90,96||-m 3 -i A=rod:0,0,96,96 -i B=rod:192,192,288,288 --frames 0"
     "Shuffle 2 bbox, A swizzled|net.sf.openfx.ShufflePlugin|general|*|notidentity+bounds=0,0,90,96||-m 2 -i A=rod:0,0,96,96 -i B=rod:192,192,288,288 outputR=1 outputG=0 outputB=2 outputA=3 --frames 0"
-    "Shuffle 3 bbox, A swizzled|net.sf.openfx.ShufflePlugin|general|*|notidentity+bounds=0,0,90,96||-m 3 -i A=rod:0,0,96,96 -i B=rod:192,192,288,288 outputR=1 outputG=0 outputB=2 outputA=3 --frames 0"
+    "Shuffle 3 bbox, A swizzled|net.sf.openfx.ShufflePlugin|general|*|notidentity+bounds=180,192,270,288||-m 3 -i A=rod:0,0,96,96 -i B=rod:192,192,288,288 outputR=1 outputG=0 outputB=2 outputA=3 --frames 0"
+    # Version 3 with only one input connected (issue #716): its channels that read that input (the B channels
+    # read A, and the A channels B, on these hosts) give the output its box and pixels; it was empty
+    "Shuffle 3 A only|net.sf.openfx.ShufflePlugin|general|*|identity+mean=0.1,0.2,0.3,0.4||-m 3 -i A=solid:0.1,0.2,0.3,0.4 -i B=none"
+    "Shuffle 3 B only, A channels|net.sf.openfx.ShufflePlugin|general|*|identity+mean=0.5,0.6,0.7,0.8||-m 3 -i A=none -i B=solid:0.5,0.6,0.7,0.8 outputR=0 outputG=1 outputB=2 outputA=3"
+    "Shuffle 3 bbox, A only|net.sf.openfx.ShufflePlugin|general|*|identity+bounds=0,0,90,96||-m 3 -i A=rod:0,0,96,96 -i B=none --frames 0"
     "Shuffle multiplane bbox, all from A|net.sf.openfx.ShufflePlugin|general|float|notidentity+bounds=0,0,270,288||--multiplane -i A=rod:0,0,96,96 -i B=rod:192,192,288,288 -s outputR=A.Color.R -s outputG=A.Color.G -s outputB=A.Color.B -s outputA=A.Color.A --frames 0"
     "Shuffle 3 A and B|net.sf.openfx.ShufflePlugin|general|*|mean=0.7,0.2,0.5,0.4||-m 3 -i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8 outputR=2 outputG=7 outputB=0 outputA=9"
-    "Shuffle 3 B none|net.sf.openfx.ShufflePlugin|general|*|mean=0,0,0,0||-m 3 -i A=solid:0.1,0.2,0.3,0.4 -i B=none outputR=2 outputG=1 outputB=0 outputA=3"
+    # version 3, B disconnected, every channel an A channel, which reads B on these hosts: the output is empty
+    # (no input that a channel reads is connected; it had A's box, issue #716), and hostDemo reports an empty
+    # region of definition as a failed render
+    "Shuffle 3 B none|net.sf.openfx.ShufflePlugin|general|*|mean=0,0,0,0|error:empty output~render failed|-m 3 -i A=solid:0.1,0.2,0.3,0.4 -i B=none outputR=2 outputG=1 outputB=0 outputA=3"
     "Shuffle 2 A and B|net.sf.openfx.ShufflePlugin|general|*|mean=0.3,0.6,0.1,0.8||-m 2 -i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8 outputR=2 outputG=7 outputB=0 outputA=9"
     "Shuffle 3 default|net.sf.openfx.ShufflePlugin|general|float|mean=0.1,0.2,0.3,0.4||-m 3 -i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8"
     "Shuffle filter|net.sf.openfx.ShufflePlugin|filter|*|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1"

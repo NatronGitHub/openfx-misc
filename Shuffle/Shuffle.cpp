@@ -84,6 +84,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              inputs (A and B, both optional), the spec's rule applied to them; with neither connected, the host
 //              decides. A host that follows the OFX spec counted only the non-optional inputs: none, an infinite time
 //              domain (Natron#3010). Version 2, where A is mandatory, keeps the host's default.
+// version 3.2 (not in Natron 2.5.0, fixed in place): on hosts without the multiplane suites, the bounding box and
+//              the identity follow the inputs that the render reads, A and B swapped: with only A or only B connected,
+//              the output was empty, or had the box of the input that no channel reads (issue #716).
 #define kPluginVersionMajor 4 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 2 // the minor version of the obsolete version 2
@@ -744,6 +747,21 @@ private:
 private:
 
     bool isIdentityInternal(double time, Clip*& identityClip);
+    // On hosts without the multiplane suites, the inputs that the A and B channels read: A and B, swapped in version 3
+    // (as in setupAndProcess(), kept so that version 3 projects render the same)
+    struct ReadClips
+    {
+        Clip* a; // the input that the A channels read
+        Clip* b; // the input that the B channels read
+    };
+    ReadClips readClipsAB() const
+    {
+        if ( swapsAB(_majorVersion) ) {
+            return { _srcClipB, _srcClipA };
+        }
+
+        return { _srcClipA, _srcClipB };
+    }
     bool isIdentityChannels(double time, Clip*& identityClip);
 
     void updateInputChannelsVisibility(const MultiPlane::ImagePlaneDesc& plane);
@@ -850,10 +868,6 @@ bool
 ShufflePlugin::isIdentityChannels(double time,
                                   Clip*& identityClip)
 {
-    Clip * srcClipA = _srcClipA;
-    Clip * srcClipB = _srcClipB;
-    PixelComponentEnum srcAComponents = srcClipA ? srcClipA->getPixelComponents() : ePixelComponentNone;
-    PixelComponentEnum srcBComponents = srcClipB ? srcClipB->getPixelComponents() : ePixelComponentNone;
     PixelComponentEnum dstComponents = _dstClip ? _dstClip->getPixelComponents() : ePixelComponentNone;
 
     if (!gIsMultiPlanarV2 && !gIsMultiPlanarV1) {
@@ -862,15 +876,17 @@ ShufflePlugin::isIdentityChannels(double time,
         InputChannelEnum b = InputChannelEnum( _channelParam[2]->getValueAtTime(time) );
         InputChannelEnum a = InputChannelEnum( _channelParam[3]->getValueAtTime(time) );
 
-        // Version 3 swapped A and B here (and in setupAndProcess()): kept so that version 3 projects render the same
-        const bool swapAB = swapsAB(_majorVersion);
-        if ( (r == eInputChannelAR) && (g == eInputChannelAG) && (b == eInputChannelAB) && (a == eInputChannelAA) && srcClipA && (srcAComponents == dstComponents) ) {
-            identityClip = swapAB ? srcClipB : srcClipA;
+        // the inputs that the A and B channels read (swapped in version 3, see readClipsAB())
+        const ReadClips read = readClipsAB();
+        Clip* const readA = read.a;
+        Clip* const readB = read.b;
+        if ( (r == eInputChannelAR) && (g == eInputChannelAG) && (b == eInputChannelAB) && (a == eInputChannelAA) && readA && (readA->getPixelComponents() == dstComponents) ) {
+            identityClip = readA;
 
             return true;
         }
-        if ( (r == eInputChannelBR) && (g == eInputChannelBG) && (b == eInputChannelBB) && (a == eInputChannelBA) && srcClipB && (srcBComponents == dstComponents) ) {
-            identityClip = swapAB ? srcClipA : srcClipB;
+        if ( (r == eInputChannelBR) && (g == eInputChannelBG) && (b == eInputChannelBB) && (a == eInputChannelBA) && readB && (readB->getPixelComponents() == dstComponents) ) {
+            identityClip = readB;
 
             return true;
         }
@@ -993,12 +1009,14 @@ ShufflePlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
     // compute the union of the RoDs (may be empty if clips are not connected)
     Clip * srcClipA = _srcClipA;
     Clip * srcClipB = _srcClipB;
-    bool srcClipAConnected = srcClipA && srcClipA->isConnected();
-    bool srcClipBConnected = srcClipB && srcClipB->isConnected();
     bool useA = false;
     bool useB = false;
 
     if (!gIsMultiPlanarV2 && !gIsMultiPlanarV1) {
+        // the inputs that the A and B channels read (swapped in version 3, see readClipsAB())
+        const ReadClips read = readClipsAB();
+        srcClipA = read.a;
+        srcClipB = read.b;
         for (int i = 0; i < 4; ++i) {
             InputChannelEnum c = InputChannelEnum( _channelParam[i]->getValueAtTime(time) );
 
@@ -1029,6 +1047,8 @@ ShufflePlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
         // version 4: B passes its other planes through, so it is in the box
         useB = true;
     }
+    const bool srcClipAConnected = srcClipA && srcClipA->isConnected();
+    const bool srcClipBConnected = srcClipB && srcClipB->isConnected();
 
     if ( (useA && srcClipAConnected) && (useB && srcClipBConnected) ) {
         OfxRectD rodA = srcClipA->getRegionOfDefinition(args.time);
