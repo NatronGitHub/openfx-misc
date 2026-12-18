@@ -54,7 +54,8 @@
 #   -DFFT=pocketfft|pow2|fftw3: the FFT of the CImg plugins: pocketfft
 #      (default: header-only, downloaded), pow2 (CImg's own FFT, images padded to a power of two:
 #      slower), or fftw3 (opt-in, GPL only: FFTW >= 3.3.5, found with pkg-config)
-#   -DBUILD_TESTING=ON|OFF (the Test bundle and the functional ctests, tests/formulas),
+#   -DBUILD_TESTING=ON|OFF (the Test bundle and the functional ctests, tests/formulas and
+#      MatchGrade/tests; MatchGrade's Pitié checks need a Python 3 with NumPy),
 #   -DBUILD_DEBUGPROXY=ON|OFF (default: ON in Debug builds)
 #   -DBUILD_TEMPLATES=ON (default OFF): the Templates bundle, the model plug-ins of Templates/
 #      (developers and CI only: it checks that they still compile; not for installation)
@@ -730,6 +731,65 @@ if(BUILD_TESTING)
   # the plug-ins' code generation (OFX_OPTFLAG, OFX_X86_64_V2), for the formulas it checks
   ofx_target_optflag(functional_infinite_limits)
   add_test(NAME functional_infinite_limits COMMAND functional_infinite_limits)
+endif()
+
+########################################################################
+# functional_matchgrade_pitie_cxx17, _cxx20 (ctest, BUILD_TESTING): MatchGrade/tests/test_pitie.cpp runs
+# MatchGrade's pitie.h, built as C++17 and as C++20 with the plug-ins' code generation, on the
+# synthetic cases of MatchGrade/tests/cpp_check.py, which compares its results with those of
+# pitie.py (MatchGrade.md, section 14). Needs a Python 3 with NumPy; not added without one.
+########################################################################
+if(BUILD_TESTING)
+  find_package(Python3 COMPONENTS Interpreter)
+  set(_mg_numpy FALSE)
+  if(Python3_Interpreter_FOUND)
+    execute_process(COMMAND ${Python3_EXECUTABLE} -c "import numpy" RESULT_VARIABLE _mg_numpy_result
+      OUTPUT_QUIET ERROR_QUIET)
+    if(_mg_numpy_result EQUAL 0)
+      set(_mg_numpy TRUE)
+    endif()
+  endif()
+  foreach(_std 17 20)
+    set(_t functional_matchgrade_pitie_cxx${_std})
+    add_executable(${_t} MatchGrade/tests/test_pitie.cpp)
+    set_target_properties(${_t} PROPERTIES CXX_STANDARD ${_std} CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+    target_include_directories(${_t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/MatchGrade)
+    ofx_target_optflag(${_t})
+    if(_mg_numpy)
+      add_test(NAME ${_t} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/MatchGrade/tests/cpp_check.py
+        $<TARGET_FILE:${_t}> ${CMAKE_CURRENT_BINARY_DIR}/${_t}.cases)
+    else()
+      if(Python3_Interpreter_FOUND)
+        message(STATUS "${_t}: ${Python3_EXECUTABLE} has no NumPy, test not added (set Python3_EXECUTABLE to a Python 3 with NumPy)")
+      else()
+        message(STATUS "${_t}: no Python 3 found, test not added (set Python3_EXECUTABLE to a Python 3 with NumPy)")
+      endif()
+    endif()
+  endforeach()
+  # functional_matchgrade_core: MatchGrade/tests/test_core.cpp checks the bases E_k and the .csp
+  # round trips (MatchGrade.md, sections 6.4 and 11), and, when CMake finds OpenColorIO, that its
+  # readers read the exports as the plug-in applies them
+  add_executable(functional_matchgrade_core MatchGrade/tests/test_core.cpp MatchGrade/MatchGradeCore.cpp
+    MatchGrade/MatchGradeExport.cpp MatchGrade/MatchGradeAnalysis.cpp)
+  set_target_properties(functional_matchgrade_core PROPERTIES CXX_STANDARD ${OFX_CXX_STANDARD} CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+  target_include_directories(functional_matchgrade_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/MatchGrade ${OFXMISC_SUPPORTEXT_DIR})
+  ofx_target_optflag(functional_matchgrade_core)
+  find_package(OpenColorIO CONFIG QUIET)
+  if(OpenColorIO_FOUND)
+    target_compile_definitions(functional_matchgrade_core PRIVATE MATCHGRADE_TEST_OCIO)
+    target_link_libraries(functional_matchgrade_core PRIVATE OpenColorIO::OpenColorIO)
+  else()
+    message(STATUS "functional_matchgrade_core: no OpenColorIO, its comparisons not built")
+  endif()
+  add_test(NAME functional_matchgrade_core COMMAND functional_matchgrade_core ${CMAKE_CURRENT_BINARY_DIR})
+  # functional_matchgrade_hostdemo (OFX_BUILD_HOSTDEMO): MatchGrade/tests/hostdemo_check.py renders
+  # the build tree's MatchGrade on hostDemo: Smoothness 0, and the panel states at the begin-edit
+  # and end-edit actions (MatchGrade.md, sections 1.1 and 12.7)
+  if(OFX_BUILD_HOSTDEMO AND Python3_Interpreter_FOUND)
+    add_test(NAME functional_matchgrade_hostdemo COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/MatchGrade/tests/hostdemo_check.py $<TARGET_FILE:hostDemo> ${OFX_PLUGIN_BUILD_DIR}
+      ${CMAKE_CURRENT_BINARY_DIR}/functional_matchgrade_hostdemo.out)
+  endif()
 endif()
 
 ########################################################################

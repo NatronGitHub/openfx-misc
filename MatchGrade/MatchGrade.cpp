@@ -2940,13 +2940,13 @@ MatchGradePluginFactory::describeInContext(ImageEffectDescriptor &desc,
     defineDouble(desc, page, kParamPitieSmoothness, kParamPitieSmoothnessLabel, kParamPitieSmoothnessHint, 1., 0., 100., 0., 5.)->setAnimates(false);
     defineButton(desc, page, kParamAnalyze, kParamAnalyzeLabel, kParamAnalyzeHint);
     {
-        defineRGB(desc, page, kParamSlope, kParamSlopeLabel, kParamSlopeHint, 1., 0., 4.)->setLayoutHint(eLayoutHintNoNewLine, 1);
+        defineRGB(desc, page, kParamSlope, kParamSlopeLabel, kParamSlopeHint, 1., 0., 1.)->setLayoutHint(eLayoutHintNoNewLine, 1);
         defineBoolean(desc, page, kParamLockSlope, kParamLockSlopeLabel, kParamLockSlopeHint, false)->setEvaluateOnChange(false);
-        defineRGB(desc, page, kParamOffset, kParamOffsetLabel, kParamOffsetHint, kOffsetDefault, -1., 1.)->setLayoutHint(eLayoutHintNoNewLine, 1);
+        defineRGB(desc, page, kParamOffset, kParamOffsetLabel, kParamOffsetHint, kOffsetDefault, 0., 1.)->setLayoutHint(eLayoutHintNoNewLine, 1);
         defineBoolean(desc, page, kParamLockOffset, kParamLockOffsetLabel, kParamLockOffsetHint, false)->setEvaluateOnChange(false);
-        defineRGB(desc, page, kParamPower, kParamPowerLabel, kParamPowerHint, kPowerDefault, 0., 4.)->setLayoutHint(eLayoutHintNoNewLine, 1);
+        defineRGB(desc, page, kParamPower, kParamPowerLabel, kParamPowerHint, kPowerDefault, 0., 1.)->setLayoutHint(eLayoutHintNoNewLine, 1);
         defineBoolean(desc, page, kParamLockPower, kParamLockPowerLabel, kParamLockPowerHint, false)->setEvaluateOnChange(false);
-        defineDouble(desc, page, kParamSaturation, kParamSaturationLabel, kParamSaturationHint, 1., -DBL_MAX, DBL_MAX, 0., 4.)->setLayoutHint(eLayoutHintNoNewLine, 1);
+        defineDouble(desc, page, kParamSaturation, kParamSaturationLabel, kParamSaturationHint, 1., -DBL_MAX, DBL_MAX, 0., 1.)->setLayoutHint(eLayoutHintNoNewLine, 1);
         defineBoolean(desc, page, kParamLockSaturation, kParamLockSaturationLabel, kParamLockSaturationHint, false)->setEvaluateOnChange(false);
     }
     {

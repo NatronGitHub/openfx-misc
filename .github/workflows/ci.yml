@@ -334,7 +334,8 @@ jobs:
           cmake --build build -j4
           cmake --install build --prefix "$PWD/install"
       - name: Functional tests (ctest)
-        # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), a few milliseconds
+        # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), a few milliseconds;
+        # MatchGrade's Pitie check against pitie.py, where NumPy is installed (Ubuntu, UCRT64), a few seconds
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
       - name: Load test
         run: .github/tools/loadtest.sh install
@@ -395,11 +396,12 @@ jobs:
         run: .github/tools/tests/regression/watchdog-test.sh
       - name: Install Ubuntu system packages
         # libexpat1-dev: openfx's HostSupport (hostDemo) uses the system expat; libegl1, libegl-mesa0,
-        # libgl1-mesa-dri: EGL and Mesa llvmpipe, for hostDemo --gpu=opengl (Shadertoy, TestOpenGL)
+        # libgl1-mesa-dri: EGL and Mesa llvmpipe, for hostDemo --gpu=opengl (Shadertoy, TestOpenGL);
+        # python3-numpy: MatchGrade's Pitie check (ctest functional_matchgrade_pitie_*)
         run: |
           sudo apt-get update
           sudo apt-get install -y libglu1-mesa-dev libgl-dev libexpat1-dev cmake ninja-build \
-              libegl1 libegl-mesa0 libgl1-mesa-dri ccache
+              libegl1 libegl-mesa0 libgl1-mesa-dri ccache python3-numpy
       - name: ccache directory and key
         id: ccache
         # CCACHE_DIR in the workspace (also in a container, where the workspace is mounted); the key's
@@ -429,7 +431,8 @@ jobs:
           cmake --build build -j4
           cmake --install build --prefix "$PWD/install"
       - name: Functional tests (ctest)
-        # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), a few milliseconds
+        # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), a few milliseconds;
+        # MatchGrade's Pitie check against pitie.py, where NumPy is installed (Ubuntu, UCRT64), a few seconds
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
       - name: Load test
         run: .github/tools/loadtest.sh install
@@ -608,7 +611,8 @@ jobs:
           check=$(sed -n 's/^OFX_LINUX_CHECK_BUNDLE:[A-Z]*=//p' build/CMakeCache.txt)
           "$check" install/OFX/Plugins
       - name: Functional tests (ctest)
-        # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), a few milliseconds
+        # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), a few milliseconds;
+        # MatchGrade's Pitie check against pitie.py, where NumPy is installed (Ubuntu, UCRT64), a few seconds
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
       - name: Load test
         run: .github/tools/loadtest.sh install
@@ -688,10 +692,11 @@ jobs:
           update: false
           cache: true
           # pacboy: the packages of the msystem (UCRT64), without hard-coded prefixes
-          # (expat: hostDemo's HostSupport; python: smoketest.sh's scripts; mesa: Mesa's
-          # opengl32.dll and llvmpipe, for hostDemo's OpenGL renders)
+          # (expat: hostDemo's HostSupport; python: smoketest.sh's scripts; python-numpy: MatchGrade's
+          # Pitie check, ctest functional_matchgrade_pitie_*; mesa: Mesa's opengl32.dll and llvmpipe,
+          # for hostDemo's OpenGL renders)
           install: git base-devel
-          pacboy: cc:p cmake:p ninja:p expat:p python:p mesa:p
+          pacboy: cc:p cmake:p ninja:p expat:p python:p python-numpy:p mesa:p
       - name: Move Mesa's DLLs out of the MSYS2 bin folder (only hostDemo's OpenGL renders load them)
         # as openfx's CI (build.yml): the runner has no GPU, and System32's opengl32.dll is OpenGL
         # 1.1 (GDI). Mesa's DLLs go into a folder of their own, where the smoke test
@@ -735,12 +740,16 @@ jobs:
       - name: Build (release)
         run: |
           set -eo pipefail
-          cmake -S . -B build -G Ninja $CMAKE_OPTIONS $WINDOWS_OPTIONS $CCACHE_LAUNCHERS
+          # MSYS2's Python, which has python-numpy: find_package(Python3) would take the runner's own
+          # Python first, without NumPy (MatchGrade's Pitie ctests need it)
+          test -x /ucrt64/bin/python.exe
+          cmake -S . -B build -G Ninja $CMAKE_OPTIONS $WINDOWS_OPTIONS $CCACHE_LAUNCHERS -DPython3_EXECUTABLE="$(cygpath -m /ucrt64/bin/python.exe)"
           .github/tools/check-x86-64-v2.sh build -march=x86-64-v2
           cmake --build build -j4
           cmake --install build --prefix "$PWD/install"
       - name: Functional tests (ctest)
-        # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), a few milliseconds
+        # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), a few milliseconds;
+        # MatchGrade's Pitie check against pitie.py, where NumPy is installed (Ubuntu, UCRT64), a few seconds
         run: |
           set -eo pipefail
           ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error

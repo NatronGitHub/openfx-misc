@@ -38,6 +38,9 @@ NUKE_ARGS = ["--nc", "--safe", "-t"]
 # user's init files and plug-ins out as well (and a Non-Commercial session
 # loads no third-party OFX plug-in).
 OFX_NODE_PREFIX = "OFX"
+# Nuke's NukeX-only node classes: their processes run with --nukex (a NukeX session, which Nuke
+# Non-Commercial includes)
+NUKEX_NODE_CLASSES = {"MatchGrade"}
 HOSTDEMO_TIMEOUT = 300  # seconds, per case
 FIRST_FRAME, LAST_FRAME = 0, 25  # hostDemo's clip frame range
 PROJECT_STEP = 8  # compare one pixel in 8x8 over the project area
@@ -946,12 +949,15 @@ def nuke_command(nuke, node_classes, work, *args, threads=None):
 
     Nodes of Nuke's own OFX plug-ins (OFX_NODE_PREFIX) need a run without
     --safe, in an empty HOME (a directory of work). threads, if given, is
-    the number of render threads (Nuke's -m).
+    the number of render threads (Nuke's -m). NukeX-only nodes
+    (NUKEX_NODE_CLASSES) run in a NukeX session (--nukex).
     """
     if threads is not None:
         nuke = [nuke, "-m", str(int(threads))]
     else:
         nuke = [nuke]
+    if any(c in NUKEX_NODE_CLASSES for c in node_classes):
+        nuke.append("--nukex")
     if not any(c.startswith(OFX_NODE_PREFIX) for c in node_classes):
         return nuke + NUKE_ARGS + list(args), {}
     home = os.path.join(work, "nuke_home")

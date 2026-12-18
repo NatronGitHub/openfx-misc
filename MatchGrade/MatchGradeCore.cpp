@@ -1639,17 +1639,22 @@ transfer1D(std::vector<double>* a,
 #endif
     const std::vector<double> FS = cdf(*a, wa);
     const std::vector<double> FT = cdf(b, wb);
-    // f_j: the leftmost grid coordinate where F_T, linear between grid points, reaches F_S(j)
+    // f_j: the leftmost grid coordinate where F_T, linear between grid points, reaches F_S(j).
+    // F_S(j) often equals a plateau of F_T exactly (both clouds with the same mass below a gap),
+    // where the leftmost inverse jumps across the plateau: the comparison allows kCdfTie, far
+    // above the sums' rounding and far below a real difference, so that the rounding of the
+    // sums (fused multiply-adds, the input's last bit) can't decide between the two ends.
+    const double kCdfTie = 1e-10;
     std::vector<double> f(M);
     for (int j = 0; j < M; ++j) {
-        const int i = static_cast<int>( std::lower_bound(FT.begin(), FT.end(), FS[j]) - FT.begin() );
+        const int i = static_cast<int>( std::lower_bound(FT.begin(), FT.end(), FS[j] - kCdfTie) - FT.begin() );
         if (i == 0) {
             f[j] = 0.;
         } else if (i >= M) {
             f[j] = M - 1.;
         } else {
             const double d = FT[i] - FT[i - 1];
-            f[j] = i - 1 + ( (d > 0.) ? (FS[j] - FT[i - 1]) / d : 1. );
+            f[j] = i - 1 + ( (d > 0.) ? std::min(1., (FS[j] - FT[i - 1]) / d) : 1. );
         }
     }
     // the polyline through (j, f_j), continued outside through the half-bin identity anchors

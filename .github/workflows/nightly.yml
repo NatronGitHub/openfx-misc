@@ -238,7 +238,7 @@ jobs:
           cmake --install build --prefix "$PWD/install-${{ matrix.config }}"
       - name: Functional tests (ctest)
         # the per-pixel formulas that a render can't reach (tests/formulas), built with BUILD_TESTING (ON by default
-        # in Debug builds); a few milliseconds
+        # in Debug builds), a few milliseconds; MatchGrade's Pitie check against pitie.py, where NumPy is installed
         if: contains(matrix.options, '-DBUILD_TESTING=ON') || contains(matrix.options, '-DCMAKE_BUILD_TYPE=Debug')
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
       - name: Load test
@@ -317,10 +317,11 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - name: Install Ubuntu system packages
-        # libexpat1-dev: openfx's HostSupport (hostDemo, debug) uses the system expat
+        # libexpat1-dev: openfx's HostSupport (hostDemo, debug) uses the system expat; python3-numpy:
+        # MatchGrade's Pitie check (ctest functional_matchgrade_pitie_*)
         run: |
           sudo apt-get update
-          sudo apt-get install -y libglu1-mesa-dev libgl-dev libexpat1-dev cmake ninja-build ${{ matrix.packages }}
+          sudo apt-get install -y libglu1-mesa-dev libgl-dev libexpat1-dev cmake ninja-build python3-numpy ${{ matrix.packages }}
       - name: Build
         id: build
         # The bundles are installed in install-<config>/OFX/Plugins.
@@ -330,7 +331,7 @@ jobs:
           cmake --install build --prefix "$PWD/install-${{ matrix.config }}"
       - name: Functional tests (ctest)
         # the per-pixel formulas that a render can't reach (tests/formulas), built with BUILD_TESTING (ON by default
-        # in Debug builds); a few milliseconds
+        # in Debug builds), a few milliseconds; MatchGrade's Pitie check against pitie.py, where NumPy is installed
         if: contains(matrix.options, '-DBUILD_TESTING=ON') || contains(matrix.options, '-DCMAKE_BUILD_TYPE=Debug')
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
       - name: Load test
@@ -409,9 +410,10 @@ jobs:
           update: false
           cache: true
           # pacboy: the packages of the msystem (UCRT64), without hard-coded prefixes (the same
-          # as ci.yml, so that both share one cache; mesa: the OpenGL renders of the C++20 job)
+          # as ci.yml, so that both share one cache; python-numpy: MatchGrade's Pitie check; mesa: the
+          # OpenGL renders of the C++20 job)
           install: git base-devel
-          pacboy: cc:p cmake:p ninja:p expat:p python:p mesa:p
+          pacboy: cc:p cmake:p ninja:p expat:p python:p python-numpy:p mesa:p
       - name: Move Mesa's DLLs out of the MSYS2 bin folder (only hostDemo's OpenGL renders load them)
         # as ci.yml's UCRT64 job: Mesa's DLLs go into a folder of their own, where the render test
         # runs a copy of hostDemo, which then loads Mesa's opengl32.dll (llvmpipe)
@@ -426,13 +428,16 @@ jobs:
       - name: Build
         run: |
           set -eo pipefail
-          cmake -S . -B build -G Ninja ${{ matrix.options }}
+          # MSYS2's Python, which has python-numpy: find_package(Python3) would take the runner's own
+          # Python first, without NumPy (MatchGrade's Pitie ctests need it)
+          test -x /ucrt64/bin/python.exe
+          cmake -S . -B build -G Ninja ${{ matrix.options }} -DPython3_EXECUTABLE="$(cygpath -m /ucrt64/bin/python.exe)"
           .github/tools/check-x86-64-v2.sh build -march=x86-64-v2
           cmake --build build -j4
           cmake --install build --prefix "$PWD/install-${{ matrix.config }}"
       - name: Functional tests (ctest)
         # the per-pixel formulas that a render can't reach (tests/formulas), built with BUILD_TESTING (ON by default
-        # in Debug builds); a few milliseconds
+        # in Debug builds), a few milliseconds; MatchGrade's Pitie check against pitie.py, where NumPy is installed
         if: contains(matrix.options, '-DBUILD_TESTING=ON') || contains(matrix.options, '-DCMAKE_BUILD_TYPE=Debug')
         run: |
           set -eo pipefail
