@@ -259,10 +259,18 @@ parse(const unsigned char* data,
     for (int c = 0; c < 3; ++c) {
         a.lo[c] = getF64(data + 20 + 8 * c);
         a.hi[c] = getF64(data + 44 + 8 * c);
+#ifdef MATCHGRADE_NX_COMPAT
+        // MatchGrade-compat.md, section 2.6: an infinite Source sample makes the domain infinite,
+        // and the table that it gives is rendered (as NaN), so only a NaN domain is refused
+        if ( std::isnan(a.lo[c]) || std::isnan(a.hi[c]) || !(a.lo[c] < a.hi[c]) ) {
+            return ParseStatus::eBadValue;
+        }
+#else
         // an empty domain (lo == hi) would divide by zero in every cell lookup
         if ( !std::isfinite(a.lo[c]) || !std::isfinite(a.hi[c]) || !(a.lo[c] < a.hi[c]) ) {
             return ParseStatus::eBadValue;
         }
+#endif
     }
     a.values.resize(3 * nodes);
     a.weights.resize(nodes);

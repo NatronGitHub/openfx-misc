@@ -56,6 +56,10 @@ public:
 private:
     // The interpolation inside the linear domain.
     void interpolate(const double x[3], double y[3]) const;
+    // The cell i and fraction f of x in each channel (f not clamped).
+    void cells(const double x[3], int i[3], double f[3]) const;
+    // The trilinear interpolation in the cells i at the fractions f.
+    void interpolateCells(const int i[3], const double f[3], double y[3]) const;
 
     int _n;
     bool _log;

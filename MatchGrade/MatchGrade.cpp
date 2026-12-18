@@ -31,6 +31,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
+#include <initializer_list>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -338,6 +341,19 @@ enum PitieApplyEnum
 #define kParamLockOffsetLabel "Lock"
 #define kParamLockOffsetHint "Keep the offset when the CDL is fitted."
 
+// The CDL defaults of a fresh node: the identity (MatchGrade.md, section 4.5).
+#ifdef MATCHGRADE_NX_COMPAT
+// MatchGrade-compat.md, section 2.1: the reference's defaults, slope 1, offset 1, power 0 and
+// saturation 1, which would render as a constant; the default build uses the identity, what a user
+// expects of a CDL that nothing has set. Natron saves only non-default values, so a node that was
+// never analysed reads differently in the two builds (MatchGrade-compat.md, section 3).
+#define kOffsetDefault 1.
+#define kPowerDefault 0.
+#else
+#define kOffsetDefault 0.
+#define kPowerDefault 1.
+#endif
+
 #define kParamPower "power"
 #define kParamPowerLabel "Power"
 #define kParamPowerHint "The CDL power, per channel. Recalculate CDL fits it to the table, unless it is locked."
@@ -394,6 +410,13 @@ enum PitieApplyEnum
 #define kStatusCancelled "The analysis was cancelled."
 #define kStatusNoSourceSample "The mask selects no pixel of the Source: the grade is the identity."
 #define kStatusNoTargetSample "The mask selects no pixel of the Target: the grade is the identity."
+#ifdef MATCHGRADE_NX_COMPAT
+// MatchGrade-compat.md, section 2.8: Match Different Clip's table of an empty selection is NaN
+#define kStatusNoSourceSampleNaN "The mask selects no pixel of the Source: every graded pixel is NaN."
+#define kStatusNoTargetSampleNaN "The mask selects no pixel of the Target: every graded pixel is NaN."
+// and of both selections empty: no table
+#define kStatusNoSampleNoTable "The mask selects no pixel of either clip: no grade is stored."
+#endif
 
 // The reference frames: a list of frame numbers, separated by spaces (or commas), held in a string
 // parameter. A frame is kept once; the list is sorted.
@@ -543,7 +566,14 @@ maskSelects(MaskEnum mask,
     case eMaskAlpha:
         return alpha > 0.f;
     case eMaskInverted:
+#ifdef MATCHGRADE_NX_COMPAT
+        // MatchGrade-compat.md, section 2.5: the reference selects alpha <= 0, the complement of
+        // the Alpha test, which leaves out every partly transparent pixel; the default build
+        // selects alpha below 1, the non-white areas
+        return !(alpha > 0.f);
+#else
         return (1.f - alpha) > 0.f;
+#endif
     }
 
     return true;
@@ -697,22 +727,81 @@ finite3(const float* v)
     return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
 }
 
+bool
+inside(const OfxRectI& r,
+       int x,
+       int y)
+{
+    return (x >= r.x1) && (x < r.x2) && (y >= r.y1) && (y < r.y2);
+}
+
+// How the samples of an analysis are read: the default build's rules, or the reference's
+// (MatchGrade-compat.md, sections 2.6 and 2.7) in the compatibility build, for the reference's
+// tasks (not Match Different Clip (Pitié)).
+struct SampleRules
+{
+    bool keepNonFinite = false;   // section 2.6
+    bool border = false;          // section 2.7
+    OfxRectI format = {0, 0, 0, 0}; // the clip's format, for the border
+};
+
+SampleRules
+sampleRules(bool referenceTask,
+            const OfxRectI& format)
+{
+    SampleRules r;
+#ifdef MATCHGRADE_NX_COMPAT
+    r.keepNonFinite = referenceTask;
+    r.border = referenceTask;
+    r.format = format;
+#else
+    (void)referenceTask;
+    (void)format;
+#endif
+
+    return r;
+}
+
+// The pixels that an analysis reads from an image. In the compatibility build, an image whose
+// region of definition is smaller than its format gets a one-pixel border of transparent black,
+// which the reference samples and counts in N (MatchGrade-compat.md, section 2.7).
+OfxRectI
+sampledRegion(const FloatImage& img,
+              const SampleRules& rules)
+{
+    OfxRectI b = img.bounds;
+    const OfxRectI& f = rules.format;
+    if ( rules.border && (b.x1 >= f.x1) && (b.x2 <= f.x2) && (b.y1 >= f.y1) && (b.y2 <= f.y2) &&
+         ( (b.x1 > f.x1) || (b.x2 < f.x2) || (b.y1 > f.y1) || (b.y2 < f.y2) ) ) {
+        b.x1 -= 1;
+        b.y1 -= 1;
+        b.x2 += 1;
+        b.y2 += 1;
+    }
+
+    return b;
+}
+
+const float kTransparentBlack[4] = {0.f, 0.f, 0.f, 0.f};
+
 // Adds one reference frame's samples (MatchGrade.md, sections 5.1 and 5.2).
 void
 addGradedSamples(const FloatImage& src,
                  const FloatImage& tgt,
                  const Pairing& pairing,
+                 const SampleRules& rules,
                  MatchGrade::GradedSamples* samples)
 {
-    const OfxRectI& b = src.bounds;
+    const OfxRectI b = sampledRegion(src, rules);
+    const OfxRectI tb = sampledRegion(tgt, rules);
     if (samples->domain.empty() && samples->pairs.empty() && (samples->firstFramePixels == 0)) {
         // the threshold's N: the first reference frame's region of definition
         samples->firstFramePixels = static_cast<std::size_t>(b.x2 - b.x1) * (b.y2 - b.y1);
     }
     for (int y = b.y1; y < b.y2; ++y) {
         for (int x = b.x1; x < b.x2; ++x) {
-            const float* s = src.at(x, y);
-            if ( !finite3(s) ) {
+            const float* s = inside(src.bounds, x, y) ? src.at(x, y) : kTransparentBlack;
+            if ( !rules.keepNonFinite && !finite3(s) ) {
                 continue;
             }
             samples->domain.insert(samples->domain.end(), s, s + 3);
@@ -720,7 +809,13 @@ addGradedSamples(const FloatImage& src,
                 continue;
             }
             float t[4];
-            if ( !targetAt(tgt, pairing, x, y, t) || !finite3(t) ) {
+            if ( !targetAt(tgt, pairing, x, y, t) ) {
+                if ( pairing.align || !inside(tb, x, y) ) {
+                    continue;
+                }
+                std::copy(kTransparentBlack, kTransparentBlack + 4, t); // the Target's border
+            }
+            if ( !rules.keepNonFinite && !finite3(t) ) {
                 continue;
             }
             samples->pairs.insert(samples->pairs.end(), s, s + 3);
@@ -730,17 +825,18 @@ addGradedSamples(const FloatImage& src,
 }
 
 // Adds one frame of one clip to the samples of Match Different Clip (MatchGrade.md, section 6.1):
-// the mask reads the clip's own alpha.
-void
+// the mask reads the clip's own alpha. Returns the number of pixels read.
+std::size_t
 addClipSamples(const FloatImage& img,
                MaskEnum mask,
+               const SampleRules& rules,
                MatchGrade::ClipSamples* samples)
 {
-    const OfxRectI& b = img.bounds;
+    const OfxRectI b = sampledRegion(img, rules);
     for (int y = b.y1; y < b.y2; ++y) {
         for (int x = b.x1; x < b.x2; ++x) {
-            const float* p = img.at(x, y);
-            if ( !finite3(p) ) {
+            const float* p = inside(img.bounds, x, y) ? img.at(x, y) : kTransparentBlack;
+            if ( !rules.keepNonFinite && !finite3(p) ) {
                 continue;
             }
             samples->domain.insert(samples->domain.end(), p, p + 3);
@@ -749,6 +845,32 @@ addClipSamples(const FloatImage& img,
             }
         }
     }
+
+    return static_cast<std::size_t>(b.x2 - b.x1) * (b.y2 - b.y1);
+}
+
+// The colours that Auto Detect reads: in the compatibility build, the samples may hold
+// non-finite values (MatchGrade-compat.md, section 2.6), which Auto Detect leaves out (a choice
+// of the plug-in: the reference's rule for them is not measured).
+std::vector<float>
+finiteColours(const std::vector<float>& colours)
+{
+    std::vector<float> out;
+    out.reserve( colours.size() );
+    for (std::size_t i = 0; i + 2 < colours.size(); i += 3) {
+        if ( finite3(&colours[i]) ) {
+            out.insert(out.end(), &colours[i], &colours[i] + 3);
+        }
+    }
+
+    return out;
+}
+
+bool
+detectLog(const std::vector<float>& colours,
+          const SampleRules& rules)
+{
+    return rules.keepNonFinite ? MatchGrade::autoDetectLog( finiteColours(colours) ) : MatchGrade::autoDetectLog(colours);
 }
 
 // The parameters that the per-frame analysis depends on (MatchGrade.md, section 9).
@@ -845,6 +967,9 @@ private:
 #endif
     ) OVERRIDE FINAL;
     virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL;
+#ifdef MATCHGRADE_NX_COMPAT
+    virtual void beginEdit() OVERRIDE FINAL;
+#endif
     virtual bool getRegionOfDefinition(const RegionOfDefinitionArguments &args, OfxRectD &rod) OVERRIDE FINAL;
     virtual void getRegionsOfInterest(const RegionsOfInterestArguments &args, RegionOfInterestSetter &rois) OVERRIDE FINAL;
 
@@ -902,7 +1027,9 @@ private:
     Pairing pairing(double time, const OfxPointD& renderScale) const;
 
     // The panel states (MatchGrade.md, section 1.1): what is shown and what can be used.
+    // updatePanel applies them when the build's rule says so (MatchGrade-compat.md, section 2.17).
     void updatePanel();
+    void applyPanelStates();
     // The status line before any analysis, from the reference frames.
     std::string idleStatus() const;
     void setStatus(const std::string& text);
@@ -983,6 +1110,9 @@ private:
 
     std::mutex _perFrameMutex;      // the last per-frame analysis
     bool _perFrameValid = false;
+#ifdef MATCHGRADE_NX_COMPAT
+    bool _edited = false; // a begin-edit action came (MatchGrade-compat.md, section 2.17)
+#endif
     PerFrameKey _perFrameKey;
     std::shared_ptr<const MatchGrade::Lut> _perFrameLut;
 };
@@ -1052,7 +1182,8 @@ MatchGradePlugin::MatchGradePlugin(OfxImageEffectHandle handle)
     }
     loadAnalysis();
     // The default build applies the panel states when the node is made, so that a node made by a
-    // script has the panel of a node made from the menu (MatchGrade.md, section 1.1).
+    // script has the panel of a node made from the menu (MatchGrade.md, section 1.1); the
+    // compatibility build waits for the first begin-edit action (updatePanel).
     updatePanel();
     updateTiles();
 }
@@ -1067,6 +1198,31 @@ MatchGradePlugin::updateTiles()
     const bool whole = perFrame() || ( kHasPitie && (_task->getValue() == eTaskPitie) && _pitieRegrain->getValue() );
     setSupportsTiles(kSupportsTiles && !whole);
 }
+
+void
+MatchGradePlugin::updatePanel()
+{
+#ifdef MATCHGRADE_NX_COMPAT
+    // MatchGrade-compat.md, section 2.17: the reference sets the panel states only once its panel
+    // has been opened, so a node made by a script keeps every parameter enabled and visible. The
+    // states follow the panel, from the first kOfxActionBeginInstanceEdit on, even after the last
+    // editor closes, whatever the change's reason; the default build applies them from the start,
+    // since they depend only on the parameter values.
+    if (!_edited) {
+        return;
+    }
+#endif
+    applyPanelStates();
+}
+
+#ifdef MATCHGRADE_NX_COMPAT
+void
+MatchGradePlugin::beginEdit()
+{
+    _edited = true;
+    applyPanelStates();
+}
+#endif
 
 std::vector<unsigned char>
 MatchGradePlugin::storedBlock() const
@@ -1169,7 +1325,7 @@ MatchGradePlugin::setStatus(const std::string& text)
 }
 
 void
-MatchGradePlugin::updatePanel()
+MatchGradePlugin::applyPanelStates()
 {
     const TaskEnum task = static_cast<TaskEnum>( _task->getValue() );
     const bool different = (task != eTaskGraded);
@@ -1250,7 +1406,7 @@ MatchGradePlugin::updatePanel()
     _writeLut->setIsSecret(perFrameMode);
     _outFile->setEnabled(analysed);
     _writeLut->setEnabled(analysed);
-} // MatchGradePlugin::updatePanel
+} // MatchGradePlugin::applyPanelStates
 
 void
 MatchGradePlugin::changedParam(const InstanceChangedArgs &args,
@@ -1353,12 +1509,14 @@ MatchGradePlugin::isIdentity(const IsIdentityArguments &args,
     if ( showsAlignedTarget(args.time) ) {
         return false;
     }
+#ifndef MATCHGRADE_NX_COMPAT
     if ( !perFrame() && !isAnalysed() ) {
         // before any analysis, the Matched output is the Source (MatchGrade.md, section 4.4)
         identityClip = _srcClip;
 
         return true;
     }
+#endif
 
     return false;
 }
@@ -1459,7 +1617,7 @@ MatchGradePlugin::gradedSamples(const std::vector<int>& frames,
             const OfxRectI fs = clipFormat(_srcClip, time);
             p.cropRect = alignedCrop( p, targetContentBox(tgt, fs), fs );
         }
-        addGradedSamples(src, tgt, p, samples);
+        addGradedSamples( src, tgt, p, sampleRules( true, clipFormat(_srcClip, time) ), samples );
     }
     if ( samples->pairs.empty() ) {
         *reason = "No Source sample is selected: check the Mask and the reference frames.";
@@ -1538,23 +1696,50 @@ MatchGradePlugin::fitAndSetCDL(double time)
     MatchGrade::CDL cdl = cdlAt(time);
     double error[3];
     MatchGrade::fitCDL(*a, locks, &cdl, error);
+    // set(f, values): runs the parameter change f. In the compatibility build, the fit on a table
+    // with a non-finite node returns a NaN saturation and a NaN cdlError (MatchGrade-compat.md,
+    // section 2.6), which a host may refuse (hostDemo answers kOfxStatErrValue): the parameter then
+    // keeps its previous value, so that the analysis still stores its table and sets the status.
+    auto set = [](const std::function<void()>& f,
+                  std::initializer_list<double> values) {
+#ifdef MATCHGRADE_NX_COMPAT
+        bool finite = true;
+        for (double v : values) {
+            finite = finite && std::isfinite(v);
+        }
+        if (!finite) {
+            try {
+                f();
+            } catch (const OFX::Exception::Suite&) {
+                // refused by the host: the previous value stays
+            }
+
+            return;
+        }
+#else
+        (void)values;
+#endif
+        f();
+    };
     if (!locks.slope) {
-        setRGB(_slope, time, cdl.slope);
+        set([&] { setRGB(_slope, time, cdl.slope); }, {cdl.slope[0], cdl.slope[1], cdl.slope[2]});
     }
     if (!locks.offset) {
-        setRGB(_offset, time, cdl.offset);
+        set([&] { setRGB(_offset, time, cdl.offset); }, {cdl.offset[0], cdl.offset[1], cdl.offset[2]});
     }
     if (!locks.power) {
-        setRGB(_power, time, cdl.power);
+        set([&] { setRGB(_power, time, cdl.power); }, {cdl.power[0], cdl.power[1], cdl.power[2]});
     }
     if (!locks.saturation) {
-        if (_saturation->getNumKeys() > 0) {
-            _saturation->setValueAtTime(time, cdl.saturation);
-        } else {
-            _saturation->setValue(cdl.saturation);
-        }
+        set([&] {
+            if (_saturation->getNumKeys() > 0) {
+                _saturation->setValueAtTime(time, cdl.saturation);
+            } else {
+                _saturation->setValue(cdl.saturation);
+            }
+        }, {cdl.saturation});
     }
-    _cdlError->setValue(error[0], error[1], error[2]);
+    set([&] { _cdlError->setValue(error[0], error[1], error[2]); }, {error[0], error[1], error[2]});
 }
 
 void
@@ -1783,7 +1968,7 @@ MatchGradePlugin::analyze(double time)
         return;
     }
     const PreLutEnum preLut = static_cast<PreLutEnum>( _preLut->getValue() );
-    const bool log = (preLut == ePreLutAuto) ? MatchGrade::autoDetectLog(samples.domain) : (preLut == ePreLutLog);
+    const bool log = (preLut == ePreLutAuto) ? detectLog( samples.domain, sampleRules(true, OfxRectI()) ) : (preLut == ePreLutLog);
     std::size_t trusted = 0;
     const MatchGrade::Analysis a = MatchGrade::analyzeGraded(samples, _lutRes->getValue(), log, &trusted);
     storeAnalysis(a);
@@ -1832,10 +2017,11 @@ MatchGradePlugin::differentSamples(const std::vector<int>& sourceFrames,
             if ( f.empty() ) {
                 continue;
             }
+            const SampleRules rules = sampleRules( _task->getValue() == eTaskDifferent, clipFormat(clip, frame) );
+            const std::size_t pixels = addClipSamples(f, static_cast<MaskEnum>( _mask->getValueAtTime(frame) ), rules, &clipSamples);
             if ( !pass && (samples->firstFramePixels == 0) ) {
-                samples->firstFramePixels = static_cast<std::size_t>(f.bounds.x2 - f.bounds.x1) * (f.bounds.y2 - f.bounds.y1);
+                samples->firstFramePixels = pixels;
             }
-            addClipSamples(f, static_cast<MaskEnum>( _mask->getValueAtTime(frame) ), &clipSamples);
         }
     }
 
@@ -1852,14 +2038,34 @@ MatchGradePlugin::analyzeDifferent(double time,
     }
     const PreLutEnum preLut = static_cast<PreLutEnum>( _preLut->getValue() );
     // Auto Detect looks at the Source alone (MatchGrade.md, sections 6.5 and 7)
-    const bool log = (preLut == ePreLutAuto) ? MatchGrade::autoDetectLog(samples.source.domain) : (preLut == ePreLutLog);
+    const bool log = (preLut == ePreLutAuto) ? detectLog( samples.source.domain, sampleRules(true, OfxRectI()) ) : (preLut == ePreLutLog);
     const int n = _lutRes->getValue();
     if ( samples.source.selected.empty() || samples.target.selected.empty() ) {
         // the identity table, and the reason (section 6.6)
+#ifdef MATCHGRADE_NX_COMPAT
+        if ( samples.source.selected.empty() && samples.target.selected.empty() ) {
+            // MatchGrade-compat.md, section 2.8: with both selections empty, the reference stores
+            // no table at all, so the node renders as before any analysis (section 2.2)
+            storeAnalysis( MatchGrade::Analysis() );
+            setStatus(kStatusNoSampleNoTable);
+
+            return;
+        }
+        // MatchGrade-compat.md, section 2.8: with one selection empty, the reference stores a NaN
+        // table, so that every graded pixel is NaN; the default build stores the identity and says
+        // why
+        MatchGrade::Analysis nanTable = MatchGrade::identityDifferent(samples, n, log);
+        std::fill( nanTable.values.begin(), nanTable.values.end(), std::numeric_limits<float>::quiet_NaN() );
+        storeAnalysis(nanTable);
+        _preLutUsed->setValue(log ? ePreLutUsedLog : ePreLutUsedLinear);
+        fitAndSetCDL(time);
+        setStatus(samples.source.selected.empty() ? kStatusNoSourceSampleNaN : kStatusNoTargetSampleNaN);
+#else
         storeAnalysis( MatchGrade::identityDifferent(samples, n, log) );
         _preLutUsed->setValue(log ? ePreLutUsedLog : ePreLutUsedLinear);
         fitAndSetCDL(time);
         setStatus(samples.source.selected.empty() ? kStatusNoSourceSample : kStatusNoTargetSample);
+#endif
 
         return;
     }
@@ -1971,9 +2177,10 @@ MatchGradePlugin::perFrameLut(const RenderArguments& args,
             p.cropRect = alignedCrop( p, targetContentBox(tgt, fs), fs );
         }
         MatchGrade::GradedSamples samples;
-        addGradedSamples(src, tgt, p, &samples);
+        const SampleRules rules = sampleRules( true, scaledFormat(args) );
+        addGradedSamples(src, tgt, p, rules, &samples);
         if ( !samples.pairs.empty() ) {
-            const bool log = (key.preLut == ePreLutAuto) ? MatchGrade::autoDetectLog(samples.domain) : (key.preLut == ePreLutLog);
+            const bool log = (key.preLut == ePreLutAuto) ? detectLog(samples.domain, rules) : (key.preLut == ePreLutLog);
             lut = std::make_shared<const MatchGrade::Lut>( MatchGrade::analyzeGraded(samples, key.n, log, NULL) );
         }
     }
@@ -2095,6 +2302,14 @@ MatchGradePlugin::renderMatched(const RenderArguments &args,
             }
             if (nComponents == 4) {
                 d[3] = s[3]; // the output alpha is the Source's
+#ifdef MATCHGRADE_NX_COMPAT
+                // MatchGrade-compat.md, section 2.4: a pixel that the reference's 3D LUT grades gets
+                // alpha 0, which breaks the compositing that follows; the default build keeps the
+                // Source's alpha with either transform
+                if (!cdl && !exact) {
+                    d[3] = PIX(0);
+                }
+#endif
             }
         }
     }
@@ -2160,6 +2375,16 @@ MatchGradePlugin::renderForDepth(const RenderArguments &args,
 
         return;
     }
+#ifdef MATCHGRADE_NX_COMPAT
+    if ( !perFrame() && !isAnalysed() ) {
+        // MatchGrade-compat.md, section 2.2: before any analysis the reference renders transparent
+        // black, with either Transform, the same defect as the lost alpha of section 2.4; the
+        // default build passes the Source through, as a failed analysis does
+        renderMatched<PIX, nComponents, maxValue>(args, dst, NULL, NULL, NULL, NULL, eMaskNone);
+
+        return;
+    }
+#endif
     std::unique_ptr<const Image> src( ( _srcClip && _srcClip->isConnected() ) ? _srcClip->fetchImage(args.time) : NULL );
     if (src) {
         checkBadRenderScaleOrField(src, args);
@@ -2717,9 +2942,9 @@ MatchGradePluginFactory::describeInContext(ImageEffectDescriptor &desc,
     {
         defineRGB(desc, page, kParamSlope, kParamSlopeLabel, kParamSlopeHint, 1., 0., 4.)->setLayoutHint(eLayoutHintNoNewLine, 1);
         defineBoolean(desc, page, kParamLockSlope, kParamLockSlopeLabel, kParamLockSlopeHint, false)->setEvaluateOnChange(false);
-        defineRGB(desc, page, kParamOffset, kParamOffsetLabel, kParamOffsetHint, 0., -1., 1.)->setLayoutHint(eLayoutHintNoNewLine, 1);
+        defineRGB(desc, page, kParamOffset, kParamOffsetLabel, kParamOffsetHint, kOffsetDefault, -1., 1.)->setLayoutHint(eLayoutHintNoNewLine, 1);
         defineBoolean(desc, page, kParamLockOffset, kParamLockOffsetLabel, kParamLockOffsetHint, false)->setEvaluateOnChange(false);
-        defineRGB(desc, page, kParamPower, kParamPowerLabel, kParamPowerHint, 1., 0., 4.)->setLayoutHint(eLayoutHintNoNewLine, 1);
+        defineRGB(desc, page, kParamPower, kParamPowerLabel, kParamPowerHint, kPowerDefault, 0., 4.)->setLayoutHint(eLayoutHintNoNewLine, 1);
         defineBoolean(desc, page, kParamLockPower, kParamLockPowerLabel, kParamLockPowerHint, false)->setEvaluateOnChange(false);
         defineDouble(desc, page, kParamSaturation, kParamSaturationLabel, kParamSaturationHint, 1., -DBL_MAX, DBL_MAX, 0., 4.)->setLayoutHint(eLayoutHintNoNewLine, 1);
         defineBoolean(desc, page, kParamLockSaturation, kParamLockSaturationLabel, kParamLockSaturationHint, false)->setEvaluateOnChange(false);
