@@ -136,6 +136,10 @@ Analysis identityDifferent(const DifferentSamples& samples, int n, bool log);
 void toWorkingSpace(Colourspace space, const double rgb[3], double out[3]);
 void fromWorkingSpace(Colourspace space, const double in[3], double rgb[3]);
 
+// The stored domain of a clip (sections 5.2, 6.1 and 12.1): the per-channel extremes of its finite
+// colours (3 per sample), in the pre-LUT's units; a constant channel gets a domain 0.002 wide.
+void clipDomain(const std::vector<float>& colours, bool log, double lo[3], double hi[3]);
+
 // The trust threshold (section 5.4).
 std::uint32_t trustThreshold(std::size_t pixels, int n);
 

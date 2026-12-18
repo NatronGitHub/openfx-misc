@@ -46,10 +46,25 @@
 #include "MatchGradeAnalysis.h"
 #include "MatchGradeCore.h"
 #include "MatchGradeUtil.h"
+#include "MatchGradePitie.h"
 
 using namespace OFX;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
+
+#ifndef MATCHGRADE_NO_PITIE
+#define kHasPitie true
+#define kPluginDescriptionPitie \
+    "Match Different Clip (Pitié): the same goal, with the iterative distribution transfer of " \
+    "Pitié, Kokaram and Dahyot (2007) along rotated axes, optionally followed by their " \
+    "regraining, which keeps the Source's gradients.\n" \
+    "\n"
+#else
+// OFX_LICENSE=COMMERCIAL builds leave out Match Different Clip (Pitié): its code (pitie.h) ports
+// GPL-2.0 code (MatchGrade.md, section 12)
+#define kHasPitie false
+#define kPluginDescriptionPitie ""
+#endif
 
 #define kPluginName "MatchGrade"
 #define kPluginGrouping "Color"
@@ -64,10 +79,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "analysis matches the colour distributions of the Source and Target reference frames, " \
     "iteratively along three axes of a working colourspace.\n" \
     "\n" \
-    "Match Different Clip (Pitié): the same goal, with the iterative distribution transfer of " \
-    "Pitié, Kokaram and Dahyot (2007) along rotated axes, optionally followed by their " \
-    "regraining, which keeps the Source's gradients.\n" \
-    "\n" \
+    kPluginDescriptionPitie \
     "Add reference frames with Add Current Frame (to the Source's list, and in the Match " \
     "Different Clip tasks to the Target's), then press Analyze Reference Frames. The grade is " \
     "stored in the node and applied to every frame of the Source; it can be written to a file " \
@@ -376,6 +388,8 @@ enum PitieApplyEnum
 #define kStatusNeedNewAnalysis "A parameter of the analysis changed: press Analyze Reference Frames for a new analysis."
 #define kStatusPerFrame "Each rendered frame is analysed on its own."
 #define kStatusCancelled "The analysis was cancelled."
+#define kStatusNoSourceSample "The mask selects no pixel of the Source: the grade is the identity."
+#define kStatusNoTargetSample "The mask selects no pixel of the Target: the grade is the identity."
 
 // The reference frames: a list of frame numbers, separated by spaces (or commas), held in a string
 // parameter. A frame is kept once; the list is sorted.
@@ -732,6 +746,46 @@ imageHash(const FloatImage& img,
     return h;
 }
 
+// The Matched colour of x: the CDL if cdl is not NULL, else the exact Pitié transport if exact is
+// not NULL, else the table (MatchGrade.md, sections 4 and 12.6).
+void
+gradeColour(const double x[3],
+            double y[3],
+            const MatchGrade::Lut* lut,
+            const MatchGrade::CDL* cdl,
+            const MatchGrade::PitieTransport* exact)
+{
+    if (cdl) {
+        cdl->apply(x, y);
+    } else if (exact) {
+        exact->apply(x, y);
+    } else {
+        lut->apply(x, y);
+    }
+}
+
+// What a regrained frame depends on (MatchGrade.md, section 12.7): the frame, the analysis and
+// the render parameters of the graded frame.
+struct RegrainKey
+{
+    double time = 0.;
+    double scale[2] = {0., 0.};
+    std::shared_ptr<const MatchGrade::Analysis> analysis; // kept alive, compared by address
+    double smoothness = 0.;
+    bool exact = false;
+    bool cdl = false;
+    double terms[10] = {}; // the CDL's slope, offset, power and saturation, when cdl is set
+    int mask = 0;
+    unsigned long long hash = 0;
+
+    bool operator==(const RegrainKey& o) const
+    {
+        return time == o.time && scale[0] == o.scale[0] && scale[1] == o.scale[1] && analysis == o.analysis &&
+               smoothness == o.smoothness && exact == o.exact && cdl == o.cdl && std::equal(terms, terms + 10, o.terms) &&
+               mask == o.mask && hash == o.hash;
+    }
+};
+
 class MatchGradePlugin
     : public ImageEffect
 {
@@ -752,11 +806,24 @@ private:
 
     template <class PIX, int nComponents, int maxValue>
     void renderForDepth(const RenderArguments &args, Image* dst);
-    // The Matched output: the table, or the CDL if cdl is not NULL, or the input unchanged if both are
-    // NULL (MatchGrade.md, section 4).
+    // The Matched output: the CDL if cdl is not NULL, else the exact transport if exact is not NULL,
+    // else the table, or the input unchanged if all three are NULL (MatchGrade.md, sections 4 and
+    // 12.6).
     template <class PIX, int nComponents, int maxValue>
     void renderMatched(const RenderArguments &args, Image* dst, const Image* src, const MatchGrade::Lut* lut,
-                       const MatchGrade::CDL* cdl, MaskEnum mask);
+                       const MatchGrade::CDL* cdl, const MatchGrade::PitieTransport* exact, MaskEnum mask);
+    // The render window of a whole frame computed in float.
+    template <class PIX, int nComponents, int maxValue>
+    void renderFrame(const RenderArguments &args, Image* dst, const FloatImage& frame);
+    // Regrain (section 12.7): the whole Source frame graded and regrained, cached per frame and per
+    // analysis; NULL if the render was aborted.
+    std::shared_ptr<const FloatImage> regrainedFrame(const RenderArguments &args, const Image* src,
+                                                     const std::shared_ptr<const MatchGrade::Analysis>& analysis,
+                                                     const MatchGrade::Lut* lut, const MatchGrade::CDL* cdl,
+                                                     const MatchGrade::PitieTransport* exact, MaskEnum mask,
+                                                     double smoothness);
+    // Whether the render regrains the Source frame (section 12.7).
+    bool regrains(double time) const;
     // Show Aligned Target (MatchGrade.md, section 10).
     template <class PIX, int nComponents, int maxValue>
     void renderAligned(const RenderArguments &args, Image* dst, const FloatImage& tgt, const Pairing& p);
@@ -771,7 +838,9 @@ private:
     // reply to progressUpdate, or the abort query.
     bool cancelled(double done);
     SamplesStatus gradedSamples(const std::vector<int>& frames, MatchGrade::GradedSamples* samples, std::string* reason);
+    bool differentSamples(const std::vector<int>& sourceFrames, MatchGrade::DifferentSamples* samples);
     void analyzeDifferent(double time, const std::vector<int>& sourceFrames);
+    void analyzePitie(double time, const std::vector<int>& sourceFrames);
     void storeAnalysis(const MatchGrade::Analysis& a);
     // The CDL fit with the current locks, written to the CDL parameters and cdlError (section 8).
     void fitAndSetCDL(double time);
@@ -856,6 +925,12 @@ private:
     mutable std::mutex _analysisMutex;
     std::shared_ptr<const MatchGrade::Analysis> _analysis; // never null; empty before any analysis
     std::shared_ptr<const MatchGrade::Lut> _lut;           // its table, NULL before any analysis
+    std::shared_ptr<const MatchGrade::PitieTransport> _transport; // its Pitié transport, or NULL
+
+    std::mutex _regrainMutex;       // the last regrained frame (section 12.7)
+    bool _regrainValid = false;
+    RegrainKey _regrainKey;
+    std::shared_ptr<const FloatImage> _regrained;
 
     std::mutex _perFrameMutex;      // the last per-frame analysis
     bool _perFrameValid = false;
@@ -936,11 +1011,11 @@ MatchGradePlugin::MatchGradePlugin(OfxImageEffectHandle handle)
 void
 MatchGradePlugin::updateTiles()
 {
-    // The per-frame analysis works on the whole frame: with tiles, every render call would
-    // convert, hash and analyse the whole frame again. "V1.4: It is now possible (defined) to
+    // The per-frame analysis and the regraining work on the whole frame: with tiles, every render
+    // call would convert, hash and analyse or regrain the whole frame again. "V1.4: It is now possible (defined) to
     // change OfxImageEffectPropSupportsTiles in Instance Changed" (ofxImageEffect.h); on older
     // hosts the instance keeps the descriptor's value.
-    const bool whole = perFrame();
+    const bool whole = perFrame() || ( kHasPitie && (_task->getValue() == eTaskPitie) && _pitieRegrain->getValue() );
     setSupportsTiles(kSupportsTiles && !whole);
 }
 
@@ -966,7 +1041,17 @@ MatchGradePlugin::loadAnalysis()
 {
     const std::vector<unsigned char> block = storedBlock();
     auto a = std::make_shared<MatchGrade::Analysis>();
-    const MatchGrade::ParseStatus s = MatchGrade::parse(block.data(), block.size(), a.get());
+    MatchGrade::ParseStatus s = MatchGrade::parse(block.data(), block.size(), a.get());
+    std::shared_ptr<MatchGrade::PitieTransport> transport;
+    if ( kHasPitie && (s == MatchGrade::ParseStatus::eOK) && !a->transport.empty() ) {
+        // the Pitié transport (MatchGrade.md, section 12.5); a build without the task applies the
+        // table alone
+        transport = std::make_shared<MatchGrade::PitieTransport>();
+        if ( !transport->decode(a->transport) ) {
+            s = MatchGrade::ParseStatus::eBadValue;
+            transport.reset();
+        }
+    }
     if ( (s == MatchGrade::ParseStatus::eOK) || (s == MatchGrade::ParseStatus::eEmpty) ) {
         clearPersistentMessage();
     } else {
@@ -981,6 +1066,7 @@ MatchGradePlugin::loadAnalysis()
     std::lock_guard<std::mutex> lock(_analysisMutex);
     _analysis = std::move(a);
     _lut = std::move(lut);
+    _transport = std::move(transport);
 }
 
 bool
@@ -1073,7 +1159,7 @@ MatchGradePlugin::updatePanel()
         _pitieApply, _pitieRegrain, _pitieSmoothness,
     };
     for (Param* p : pitie) {
-        p->setIsSecret(task != eTaskPitie);
+        p->setIsSecret(!kHasPitie || task != eTaskPitie);
     }
     Param* const alignment[] = { _align, _alignScale, _alignTranslation, _autoCrop, _showAligned };
     for (Param* p : alignment) {
@@ -1420,8 +1506,12 @@ MatchGradePlugin::analyze(double time)
 
         return;
     }
-    if (task != eTaskGraded) {
-        setStatus("This build of MatchGrade cannot analyse Match Different Clip (Pitié) yet.");
+    if (task == eTaskPitie) {
+        if (kHasPitie) {
+            analyzePitie(time, frames);
+        } else {
+            setStatus("Match Different Clip (Pitié) is not part of this build.");
+        }
 
         return;
     }
@@ -1460,9 +1550,11 @@ MatchGradePlugin::analyze(double time)
     setStatus( MatchGrade::analysisSummary("Match Graded Source", a, trusted) );
 } // MatchGradePlugin::analyze
 
-void
-MatchGradePlugin::analyzeDifferent(double time,
-                                   const std::vector<int>& sourceFrames)
+// The samples of both Match Different Clip tasks (MatchGrade.md, sections 6.1 and 12.1): false,
+// with the status line set, if the analysis cannot run.
+bool
+MatchGradePlugin::differentSamples(const std::vector<int>& sourceFrames,
+                                   MatchGrade::DifferentSamples* samples)
 {
     std::string text;
     _targetRefFrames->getValue(text);
@@ -1470,41 +1562,51 @@ MatchGradePlugin::analyzeDifferent(double time,
     if ( sourceFrames.empty() || targetFrames.empty() ) {
         setStatus(kStatusNeedBothFrames);
 
-        return;
+        return false;
     }
     if ( !_tgtClip || !_tgtClip->isConnected() ) {
         storeAnalysis( MatchGrade::Analysis() );
         setStatus("The analysis needs a Target.");
 
-        return;
+        return false;
     }
-    MatchGrade::DifferentSamples samples;
-    {
-        ProgressScope progress(*this, "MatchGrade: analysing the reference frames");
-        // the progress: the frames read so far, of both clips
-        const double total = double( sourceFrames.size() + targetFrames.size() );
-        std::size_t done = 0;
-        for (int pass = 0; pass < 2; ++pass) {
-            Clip* clip = pass ? _tgtClip : _srcClip;
-            const std::vector<int>& frames = pass ? targetFrames : sourceFrames;
-            MatchGrade::ClipSamples& clipSamples = pass ? samples.target : samples.source;
-            for (int frame : frames) {
-                if ( cancelled(done++ / total) ) {
-                    setStatus(kStatusCancelled);
+    ProgressScope progress(*this, "MatchGrade: analysing the reference frames");
+    // the progress: the frames read so far, of both clips
+    const double total = double( sourceFrames.size() + targetFrames.size() );
+    std::size_t done = 0;
+    for (int pass = 0; pass < 2; ++pass) {
+        Clip* clip = pass ? _tgtClip : _srcClip;
+        const std::vector<int>& frames = pass ? targetFrames : sourceFrames;
+        MatchGrade::ClipSamples& clipSamples = pass ? samples->target : samples->source;
+        // the frames in increasing order, each from its bottom row (section 12.1's order)
+        for (int frame : frames) {
+            if ( cancelled(done++ / total) ) {
+                setStatus(kStatusCancelled);
 
-                    return;
-                }
-                std::unique_ptr<const Image> img( fetchWholeImage(clip, frame) );
-                const FloatImage f = toFloat( img.get() );
-                if ( f.empty() ) {
-                    continue;
-                }
-                if ( !pass && (samples.firstFramePixels == 0) ) {
-                    samples.firstFramePixels = static_cast<std::size_t>(f.bounds.x2 - f.bounds.x1) * (f.bounds.y2 - f.bounds.y1);
-                }
-                addClipSamples(f, static_cast<MaskEnum>( _mask->getValueAtTime(frame) ), &clipSamples);
+                return false;
             }
+            std::unique_ptr<const Image> img( fetchWholeImage(clip, frame) );
+            const FloatImage f = toFloat( img.get() );
+            if ( f.empty() ) {
+                continue;
+            }
+            if ( !pass && (samples->firstFramePixels == 0) ) {
+                samples->firstFramePixels = static_cast<std::size_t>(f.bounds.x2 - f.bounds.x1) * (f.bounds.y2 - f.bounds.y1);
+            }
+            addClipSamples(f, static_cast<MaskEnum>( _mask->getValueAtTime(frame) ), &clipSamples);
         }
+    }
+
+    return true;
+}
+
+void
+MatchGradePlugin::analyzeDifferent(double time,
+                                   const std::vector<int>& sourceFrames)
+{
+    MatchGrade::DifferentSamples samples;
+    if ( !differentSamples(sourceFrames, &samples) ) {
+        return;
     }
     const PreLutEnum preLut = static_cast<PreLutEnum>( _preLut->getValue() );
     // Auto Detect looks at the Source alone (MatchGrade.md, sections 6.5 and 7)
@@ -1515,8 +1617,7 @@ MatchGradePlugin::analyzeDifferent(double time,
         storeAnalysis( MatchGrade::identityDifferent(samples, n, log) );
         _preLutUsed->setValue(log ? ePreLutUsedLog : ePreLutUsedLinear);
         fitAndSetCDL(time);
-        setStatus(samples.source.selected.empty() ? "The mask selects no pixel of the Source: the grade is the identity." :
-                  "The mask selects no pixel of the Target: the grade is the identity.");
+        setStatus(samples.source.selected.empty() ? kStatusNoSourceSample : kStatusNoTargetSample);
 
         return;
     }
@@ -1538,6 +1639,51 @@ MatchGradePlugin::analyzeDifferent(double time,
     fitAndSetCDL(time);
     setStatus( MatchGrade::analysisSummary("Match Different Clip", a, trusted) );
 } // MatchGradePlugin::analyzeDifferent
+
+void
+MatchGradePlugin::analyzePitie(double time,
+                               const std::vector<int>& sourceFrames)
+{
+    MatchGrade::DifferentSamples samples;
+    if ( !differentSamples(sourceFrames, &samples) ) {
+        return;
+    }
+    MatchGrade::PitieSettings settings;
+    settings.iterations = _pitieIterations->getValue();
+    settings.random = (_pitieRotations->getValue() == ePitieRotationsRandom);
+    settings.seed = static_cast<std::uint64_t>( std::max(_pitieSeed->getValue(), 0) );
+    settings.relaxation = _pitieRelaxation->getValue();
+    settings.bins = _pitieBins->getValue();
+    settings.acescct = (_pitieWorkingSpace->getValue() == ePitieWorkingSpaceACEScct);
+    // Auto Detect: the log pre-LUT with ACEScct, the linear one with Linear (section 12.5)
+    const PreLutEnum preLut = static_cast<PreLutEnum>( _preLut->getValue() );
+    const bool log = (preLut == ePreLutAuto) ? settings.acescct : (preLut == ePreLutLog);
+    MatchGrade::Analysis a;
+    MatchGrade::PitieStatus st;
+    {
+        ProgressScope progress(*this, "MatchGrade: matching the colour distributions");
+        st = MatchGrade::analyzePitie(samples, _lutRes->getValue(), log, settings, [this](double done) { return cancelled(done); }, &a);
+    }
+    if (st == MatchGrade::PitieStatus::eAborted) {
+        setStatus(kStatusCancelled);
+
+        return;
+    }
+    if (st != MatchGrade::PitieStatus::eOK) {
+        storeAnalysis( MatchGrade::Analysis() );
+        setStatus("The distribution transfer refused its parameters.");
+
+        return;
+    }
+    storeAnalysis(a);
+    _preLutUsed->setValue(log ? ePreLutUsedLog : ePreLutUsedLinear);
+    fitAndSetCDL(time);
+    if ( samples.source.selected.empty() || samples.target.selected.empty() ) {
+        setStatus(samples.source.selected.empty() ? kStatusNoSourceSample : kStatusNoTargetSample);
+    } else {
+        setStatus( MatchGrade::analysisSummary( "Match Different Clip (Pitié)", a, a.nodeCount() ) );
+    }
+} // MatchGradePlugin::analyzePitie
 
 std::shared_ptr<const MatchGrade::Lut>
 MatchGradePlugin::perFrameLut(const RenderArguments& args,
@@ -1644,8 +1790,8 @@ MatchGradePlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
         return;
     }
     const bool frame = perFrame();
-    if (frame) {
-        // the per-frame analysis reads the whole frame
+    if ( frame || regrains(args.time) ) {
+        // the per-frame analysis and the regraining read the whole frame
         rois.setRegionOfInterest( *_srcClip, _srcClip->getRegionOfDefinition(args.time) );
     }
     if ( !_tgtClip || !_tgtClip->isConnected() ) {
@@ -1668,6 +1814,7 @@ MatchGradePlugin::renderMatched(const RenderArguments &args,
                                 const Image* src,
                                 const MatchGrade::Lut* lut,
                                 const MatchGrade::CDL* cdl,
+                                const MatchGrade::PitieTransport* exact,
                                 MaskEnum mask)
 {
     const OfxRectI& w = args.renderWindow;
@@ -1691,7 +1838,7 @@ MatchGradePlugin::renderMatched(const RenderArguments &args,
                 std::copy(s, s + nComponents, d);
                 continue;
             }
-            if (!lut && !cdl) {
+            if (!lut && !cdl && !exact) {
                 std::copy(s, s + nComponents, d); // the identity
                 continue;
             }
@@ -1699,11 +1846,7 @@ MatchGradePlugin::renderMatched(const RenderArguments &args,
                 toFloatValue<PIX, maxValue>(s[0]), toFloatValue<PIX, maxValue>(s[1]), toFloatValue<PIX, maxValue>(s[2]),
             };
             double yout[3];
-            if (cdl) {
-                cdl->apply(xin, yout);
-            } else {
-                lut->apply(xin, yout);
-            }
+            gradeColour(xin, yout, lut, cdl, exact);
             for (int c = 0; c < 3; ++c) {
                 d[c] = fromFloatValue<PIX, maxValue>( static_cast<float>(yout[c]) );
             }
@@ -1758,7 +1901,7 @@ MatchGradePlugin::renderForDepth(const RenderArguments &args,
         if ( img && ( (img->getPixelDepth() != dst->getPixelDepth()) || (img->getPixelComponents() != dst->getPixelComponents()) ) ) {
             throwSuiteStatusException(kOfxStatErrImageFormat);
         }
-        renderMatched<PIX, nComponents, maxValue>(args, dst, img.get(), NULL, NULL, eMaskNone);
+        renderMatched<PIX, nComponents, maxValue>(args, dst, img.get(), NULL, NULL, NULL, eMaskNone);
 
         return;
     }
@@ -1783,6 +1926,7 @@ MatchGradePlugin::renderForDepth(const RenderArguments &args,
     const MaskEnum mask = _applyToMask->getValueAtTime(args.time) ? static_cast<MaskEnum>( _mask->getValueAtTime(args.time) ) : eMaskNone;
     std::shared_ptr<const MatchGrade::Analysis> analysis;
     std::shared_ptr<const MatchGrade::Lut> lut;
+    std::shared_ptr<const MatchGrade::PitieTransport> transport;
     MatchGrade::CDL cdl;
     bool useCDL = false;
     if ( perFrame() ) {
@@ -1791,6 +1935,7 @@ MatchGradePlugin::renderForDepth(const RenderArguments &args,
         std::lock_guard<std::mutex> lock(_analysisMutex);
         analysis = _analysis;
         lut = _lut;
+        transport = _transport;
     }
     // before any analysis, the Source with either Transform, as isIdentity says (section 4.4)
     if ( !perFrame() && analysis && !analysis->empty() && (_transform->getValueAtTime(args.time) == eTransformCDL) ) {
@@ -1799,12 +1944,149 @@ MatchGradePlugin::renderForDepth(const RenderArguments &args,
     }
     if (!lut && !useCDL) {
         // nothing to apply: the Source (before any analysis, or a per-frame analysis without a sample)
-        renderMatched<PIX, nComponents, maxValue>(args, dst, src.get(), NULL, NULL, eMaskNone);
+        renderMatched<PIX, nComponents, maxValue>(args, dst, src.get(), NULL, NULL, NULL, eMaskNone);
 
         return;
     }
-    renderMatched<PIX, nComponents, maxValue>(args, dst, src.get(), lut.get(), useCDL ? &cdl : NULL, mask);
+    // Match Different Clip (Pitié)'s Apply (section 12.6): Exact applies the stored transport, with
+    // Transform set to 3D LUT; an analysis without a transport applies its table
+    const bool pitie = kHasPitie && !perFrame() && (_task->getValue() == eTaskPitie);
+    const MatchGrade::PitieTransport* exact =
+        (pitie && !useCDL && (_pitieApply->getValueAtTime(args.time) == ePitieApplyExact) ) ? transport.get() : NULL;
+    if ( src && regrains(args.time) ) {
+        const std::shared_ptr<const FloatImage> frame =
+            regrainedFrame( args, src.get(), analysis, lut.get(), useCDL ? &cdl : NULL, exact, mask,
+                            _pitieSmoothness->getValueAtTime(args.time) );
+        if (frame) {
+            renderFrame<PIX, nComponents, maxValue>(args, dst, *frame);
+        }
+
+        return;
+    }
+    renderMatched<PIX, nComponents, maxValue>(args, dst, src.get(), lut.get(), useCDL ? &cdl : NULL, exact, mask);
 } // MatchGradePlugin::renderForDepth
+
+bool
+MatchGradePlugin::regrains(double time) const
+{
+    // Smoothness 0 bypasses the whole regraining stage (section 12.7)
+    return kHasPitie && !perFrame() && (_task->getValue() == eTaskPitie) && _pitieRegrain->getValueAtTime(time) &&
+           (_pitieSmoothness->getValueAtTime(time) > 0.);
+}
+
+std::shared_ptr<const FloatImage>
+MatchGradePlugin::regrainedFrame(const RenderArguments &args,
+                                 const Image* srcImg,
+                                 const std::shared_ptr<const MatchGrade::Analysis>& analysis,
+                                 const MatchGrade::Lut* lut,
+                                 const MatchGrade::CDL* cdl,
+                                 const MatchGrade::PitieTransport* exact,
+                                 MaskEnum mask,
+                                 double smoothness)
+{
+    const FloatImage src = toFloat(srcImg);
+    if ( src.empty() ) {
+        return std::make_shared<const FloatImage>(src);
+    }
+    RegrainKey key;
+    key.time = args.time;
+    key.scale[0] = args.renderScale.x;
+    key.scale[1] = args.renderScale.y;
+    key.analysis = analysis;
+    key.smoothness = smoothness;
+    key.exact = (exact != NULL);
+    key.cdl = (cdl != NULL);
+    if (cdl) {
+        for (int c = 0; c < 3; ++c) {
+            key.terms[c] = cdl->slope[c];
+            key.terms[3 + c] = cdl->offset[c];
+            key.terms[6 + c] = cdl->power[c];
+        }
+        key.terms[9] = cdl->saturation;
+    }
+    key.mask = mask;
+    key.hash = imageHash(src, 14695981039346656037ull);
+    // one computation per frame: the other render threads of the frame wait for it
+    std::lock_guard<std::mutex> lock(_regrainMutex);
+    if (_regrainValid && (_regrainKey == key) ) {
+        return _regrained;
+    }
+
+    // the graded frame I_R, rows from the top as regrain.m's images (section 12.7)
+    const OfxRectI& b = src.bounds;
+    const int w = b.x2 - b.x1;
+    const int h = b.y2 - b.y1;
+    const std::size_t count = static_cast<std::size_t>(w) * h;
+    std::vector<float> i0(3 * count), ir(3 * count);
+    std::vector<char> selected(count);
+    for (int r = 0; r < h; ++r) {
+        if ( abort() ) {
+            return std::shared_ptr<const FloatImage>();
+        }
+        for (int x = 0; x < w; ++x) {
+            const std::size_t i = static_cast<std::size_t>(r) * w + x;
+            const float* s = src.at(b.x1 + x, b.y2 - 1 - r);
+            selected[i] = maskSelects(mask, s[3]);
+            const double xin[3] = { s[0], s[1], s[2] };
+            double yout[3] = { s[0], s[1], s[2] };
+            if (selected[i]) {
+                gradeColour(xin, yout, lut, cdl, exact);
+            }
+            for (int c = 0; c < 3; ++c) {
+                i0[3 * i + c] = s[c];
+                ir[3 * i + c] = static_cast<float>(yout[c]);
+            }
+        }
+    }
+    std::vector<float> j;
+    if (MatchGrade::regrainFrame(i0, ir, w, h, smoothness, [this] { return abort(); }, &j) != MatchGrade::PitieStatus::eOK) {
+        return std::shared_ptr<const FloatImage>();
+    }
+    // the pixels that the mask leaves out pass unchanged (section 4.3); the alpha is the Source's
+    auto out = std::make_shared<FloatImage>(src);
+    for (int r = 0; r < h; ++r) {
+        for (int x = 0; x < w; ++x) {
+            const std::size_t i = static_cast<std::size_t>(r) * w + x;
+            if (selected[i]) {
+                float* d = out->at(b.x1 + x, b.y2 - 1 - r);
+                d[0] = j[3 * i];
+                d[1] = j[3 * i + 1];
+                d[2] = j[3 * i + 2];
+            }
+        }
+    }
+    _regrainKey = key;
+    _regrained = out;
+    _regrainValid = true;
+
+    return out;
+} // MatchGradePlugin::regrainedFrame
+
+template <class PIX, int nComponents, int maxValue>
+void
+MatchGradePlugin::renderFrame(const RenderArguments &args,
+                              Image* dst,
+                              const FloatImage& frame)
+{
+    const OfxRectI& w = args.renderWindow;
+    const OfxRectI& b = frame.bounds;
+    for (int y = w.y1; y < w.y2; ++y) {
+        PIX* d = static_cast<PIX*>( dst->getPixelAddress(w.x1, y) );
+        if (!d) {
+            continue;
+        }
+        for (int x = w.x1; x < w.x2; ++x, d += nComponents) {
+            if ( frame.empty() || (x < b.x1) || (x >= b.x2) || (y < b.y1) || (y >= b.y2) ) {
+                std::fill(d, d + nComponents, PIX(0));
+                continue;
+            }
+            const float* v = frame.at(x, y);
+            for (int c = 0; c < nComponents; ++c) {
+                d[c] = fromFloatValue<PIX, maxValue>(v[c]);
+            }
+        }
+    }
+}
 
 void
 MatchGradePlugin::render(const RenderArguments &args)
@@ -2043,8 +2325,10 @@ MatchGradePluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->appendOption(kParamTaskOptionGraded);
         assert(param->getNOptions() == eTaskDifferent);
         param->appendOption(kParamTaskOptionDifferent);
-        assert(param->getNOptions() == eTaskPitie);
-        param->appendOption(kParamTaskOptionPitie);
+        if (kHasPitie) {
+            assert(param->getNOptions() == eTaskPitie);
+            param->appendOption(kParamTaskOptionPitie);
+        }
         param->setDefault(eTaskGraded);
     }
     {

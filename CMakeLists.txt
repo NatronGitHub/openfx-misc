@@ -49,7 +49,8 @@
 #   -DOFXMISC_ARM64X=ARM64|ARM64EC -DOFXMISC_ARM64X_DIR=<dir> (MSVC): Arm64X plug-ins, from an ARM64
 #      build then an Arm64EC build (cmake/OFXMiscArm64X.cmake; .github/tools/msvc-build.sh arm64x)
 #   -DOFX_LICENSE=GPL (default) or COMMERCIAL (Natron's NATRON_LICENSE, as in
-#      openfx-gmic): COMMERCIAL builds refuse FFT=fftw3 (FFTW is GPL)
+#      openfx-gmic): COMMERCIAL builds refuse FFT=fftw3 (FFTW is GPL) and leave out MatchGrade's
+#      Match Different Clip (Pitié) (its code ports GPL code)
 #   -DFFT=pocketfft|pow2|fftw3: the FFT of the CImg plugins: pocketfft
 #      (default: header-only, downloaded), pow2 (CImg's own FFT, images padded to a power of two:
 #      slower), or fftw3 (opt-in, GPL only: FFTW >= 3.3.5, found with pkg-config)
@@ -521,6 +522,23 @@ int main() { return ${_driver}_create_screen(0) != 0; }" SHADERTOY_OSMESA_HAS_${
 endif()
 
 ########################################################################
+# Licence (OFX_LICENSE): GPL (default), or COMMERCIAL (Natron's NATRON_LICENSE), which leaves out
+# the GPL-only code: FFTW in the CImg plug-ins (below), and MatchGrade's Match Different Clip
+# (Pitié)
+########################################################################
+set(OFX_LICENSE "GPL" CACHE STRING "GPL, or COMMERCIAL (no FFTW, no MatchGrade Pitié task)")
+set_property(CACHE OFX_LICENSE PROPERTY STRINGS GPL COMMERCIAL)
+if(NOT OFX_LICENSE MATCHES "^(GPL|COMMERCIAL)$")
+  message(FATAL_ERROR "OFX_LICENSE must be GPL or COMMERCIAL, not \"${OFX_LICENSE}\"")
+endif()
+# MatchGrade's Match Different Clip (Pitié) ports GPL-2.0 code (MatchGrade/pitie.h, from
+# https://github.com/frcs/colour-transfer): OFX_LICENSE=COMMERCIAL builds leave it out
+if(OFX_LICENSE STREQUAL "COMMERCIAL")
+  set_property(SOURCE MatchGrade/MatchGrade.cpp MatchGrade/MatchGradePitie.cpp APPEND PROPERTY
+    COMPILE_DEFINITIONS MATCHGRADE_NO_PITIE)
+endif()
+
+########################################################################
 # CImg.ofx.bundle
 ########################################################################
 if(BUILD_CIMG_PLUGINS)
@@ -535,11 +553,6 @@ if(BUILD_CIMG_PLUGINS)
 # SupportExt's pin by supportext_pocketfft(), through CImg's cimg_use_pocketfft, CImg >= 4.0.8), or pow2 (CImg's own FFT,
 # which only handles power-of-two sizes: the images are padded to the next power of two). Empty
 # (default): pocketfft. COMMERCIAL builds can't use FFTW.
-set(OFX_LICENSE "GPL" CACHE STRING "GPL, or COMMERCIAL (no FFTW)")
-set_property(CACHE OFX_LICENSE PROPERTY STRINGS GPL COMMERCIAL)
-if(NOT OFX_LICENSE MATCHES "^(GPL|COMMERCIAL)$")
-  message(FATAL_ERROR "OFX_LICENSE must be GPL or COMMERCIAL, not \"${OFX_LICENSE}\"")
-endif()
 set(FFT "" CACHE STRING "FFT of the CImg plug-ins: pocketfft (empty: the default), pow2, or fftw3 (GPL only)")
 set_property(CACHE FFT PROPERTY STRINGS "" pocketfft pow2 fftw3)
 if(FFT)

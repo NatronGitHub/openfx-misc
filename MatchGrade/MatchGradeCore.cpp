@@ -1308,6 +1308,15 @@ analyzeDifferent(const DifferentSamples& samples,
     return a;
 } // analyzeDifferent
 
+void
+clipDomain(const std::vector<float>& colours,
+           bool log,
+           double lo[3],
+           double hi[3])
+{
+    computeDomain(colours, log, lo, hi);
+}
+
 std::string
 analysisSummary(const char* task,
                 const Analysis& a,
