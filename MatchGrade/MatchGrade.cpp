@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <cfloat> // DBL_MAX
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <mutex>
@@ -43,6 +44,7 @@
 #include "ofxsMacros.h"
 #include "ofxsThreadSuite.h"
 
+#include "MatchGradeAlign.h"
 #include "MatchGradeAnalysis.h"
 #include "MatchGradeCore.h"
 #include "MatchGradeUtil.h"
@@ -619,6 +621,46 @@ alignedCrop(const Pairing& pairing,
     return r;
 }
 
+// An image for the alignment's estimate (MatchGradeAlign.h): its colours, rows from the bottom.
+MatchGrade::AlignImage
+toAlignImage(const FloatImage& img)
+{
+    MatchGrade::AlignImage a;
+    a.width = img.bounds.x2 - img.bounds.x1;
+    a.height = img.bounds.y2 - img.bounds.y1;
+    a.x1 = img.bounds.x1;
+    a.y1 = img.bounds.y1;
+    a.rgb.resize(3 * static_cast<std::size_t>(a.width) * a.height);
+    for (std::size_t i = 0; i < static_cast<std::size_t>(a.width) * a.height; ++i) {
+        for (int c = 0; c < 3; ++c) {
+            a.rgb[3 * i + c] = img.px[4 * i + c];
+        }
+    }
+
+    return a;
+}
+
+// The Target's content box of the alignment's step 2, in pixels, for Crop Target (MatchGrade.md,
+// the alignment's step 12); the Target's bounds when it has no detail. sourceFormat gives the
+// Source's size for the analysis level of step 1.
+OfxRectI
+targetContentBox(const FloatImage& tgt,
+                 const OfxRectI& sourceFormat)
+{
+    if ( tgt.empty() ) {
+        return tgt.bounds;
+    }
+    const int maxDim = std::max( std::max(sourceFormat.x2 - sourceFormat.x1, sourceFormat.y2 - sourceFormat.y1),
+                                 std::max(tgt.bounds.x2 - tgt.bounds.x1, tgt.bounds.y2 - tgt.bounds.y1) );
+    int box[4];
+    if ( !MatchGrade::alignContentBox(toAlignImage(tgt), maxDim, box) ) {
+        return tgt.bounds;
+    }
+    const OfxRectI r = { tgt.bounds.x1 + box[0], tgt.bounds.y1 + box[1], tgt.bounds.x1 + box[2], tgt.bounds.y1 + box[3] };
+
+    return r;
+}
+
 // The Target as the analysis sees it at the Source pixel (x, y): the pixel at the same
 // coordinates, or the aligned Target. Returns false where the Target has no data.
 bool
@@ -829,6 +871,8 @@ private:
     void renderAligned(const RenderArguments &args, Image* dst, const FloatImage& tgt, const Pairing& p);
     bool showsAlignedTarget(double time) const;
 
+    // Align Target to Source (MatchGrade.md, section 10), on the current frame.
+    void alignTarget(double time);
     // Analyze Reference Frames (MatchGrade.md, sections 5, 7 and 8).
     void analyze(double time);
     // The outcome of the sample collection: the samples are ready, the user cancelled, or the
@@ -1217,6 +1261,10 @@ MatchGradePlugin::changedParam(const InstanceChangedArgs &args,
         updatePanel();
 
         return;
+    } else if (paramName == kParamAlign) {
+        alignTarget(args.time);
+
+        return;
     } else if (paramName == kParamCalculateCDL) {
         fitAndSetCDL(args.time);
 
@@ -1394,7 +1442,8 @@ MatchGradePlugin::gradedSamples(const std::vector<int>& frames,
             continue;
         }
         if (p.crop) {
-            p.cropRect = alignedCrop(p, tgt.bounds, clipFormat(_srcClip, time) );
+            const OfxRectI fs = clipFormat(_srcClip, time);
+            p.cropRect = alignedCrop( p, targetContentBox(tgt, fs), fs );
         }
         addGradedSamples(src, tgt, p, samples);
     }
@@ -1493,6 +1542,52 @@ MatchGradePlugin::fitAndSetCDL(double time)
     }
     _cdlError->setValue(error[0], error[1], error[2]);
 }
+
+void
+MatchGradePlugin::alignTarget(double time)
+{
+    if ( !_srcClip || !_srcClip->isConnected() || !_tgtClip || !_tgtClip->isConnected() ) {
+        setStatus("Align Target to Source needs a Source and a Target.");
+
+        return;
+    }
+    std::unique_ptr<const Image> s( fetchWholeImage(_srcClip, time) );
+    std::unique_ptr<const Image> t( fetchWholeImage(_tgtClip, time) );
+    const FloatImage src = toFloat( s.get() );
+    const FloatImage tgt = toFloat( t.get() );
+    if ( src.empty() || tgt.empty() ) {
+        setStatus("Align Target to Source needs a Source and a Target image at this frame.");
+
+        return;
+    }
+    const OfxRectI fs = clipFormat(_srcClip, time);
+    const int format[4] = { fs.x1, fs.y1, fs.x2, fs.y2 };
+    MatchGrade::AlignResult r;
+    {
+        ProgressScope progress(*this, "MatchGrade: aligning the Target to the Source");
+        r = MatchGrade::alignImages(toAlignImage(src), toAlignImage(tgt), format, [this](double done) { return cancelled(done); });
+    }
+    if ( !r.ok && (r.reason == "cancelled") ) {
+        setStatus("The alignment was cancelled.");
+
+        return;
+    }
+    if (!r.ok) {
+        // the parameters keep their values (MatchGrade.md, section 10)
+        setStatus("Align Target to Source failed: " + r.reason + ".");
+
+        return;
+    }
+    // Translation is canonical: pixels along x times the Source's pixel aspect ratio
+    const double par = _srcClip->getPixelAspectRatio();
+    _alignScale->setValue(r.s[0], r.s[1]);
+    _alignTranslation->setValue(r.t[0] * ( (par > 0.) ? par : 1. ), r.t[1]);
+    char buf[256];
+    std::snprintf(buf, sizeof buf, "Aligned: Scale %.6g, %.6g, Translation %.6g, %.6g.%s", r.s[0], r.s[1],
+                  r.t[0] * ( (par > 0.) ? par : 1. ), r.t[1], isAnalysed() ? " Press Analyze Reference Frames for a new analysis." : "");
+    setStatus(buf);
+    updatePanel();
+} // MatchGradePlugin::alignTarget
 
 void
 MatchGradePlugin::analyze(double time)
@@ -1725,7 +1820,8 @@ MatchGradePlugin::perFrameLut(const RenderArguments& args,
     }
     if ( sameFormat && !src.empty() ) {
         if (p.crop) {
-            p.cropRect = alignedCrop( p, tgt.bounds, scaledFormat(args) );
+            const OfxRectI fs = scaledFormat(args);
+            p.cropRect = alignedCrop( p, targetContentBox(tgt, fs), fs );
         }
         MatchGrade::GradedSamples samples;
         addGradedSamples(src, tgt, p, &samples);
@@ -1910,7 +2006,8 @@ MatchGradePlugin::renderForDepth(const RenderArguments &args,
         const FloatImage tgt = toFloat( t.get() );
         Pairing p = pairing(args.time, args.renderScale);
         if (p.crop) {
-            p.cropRect = alignedCrop( p, tgt.bounds, scaledFormat(args) );
+            const OfxRectI fs = scaledFormat(args);
+            p.cropRect = alignedCrop( p, targetContentBox(tgt, fs), fs );
         }
         renderAligned<PIX, nComponents, maxValue>(args, dst, tgt, p);
 

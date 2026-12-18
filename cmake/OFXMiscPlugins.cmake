@@ -41,6 +41,8 @@
 # - NO_ID_CHECK: an ID (prefix + dir) that no plug-in identifier of the sources starts with;
 # - LINK_GL: its own code calls OpenGL (an overlay), without a SupportExt component that links it;
 # - FFT: uses CImg/CImgFFTConvolve.h (its bundle gets the FFT licence, e.g. Licence_pocketfft.txt);
+# - POCKETFFT: includes pocketfft_hdronly.h itself (SupportExt's supportext_pocketfft(),
+#   single-threaded); its bundle gets Licence_pocketfft.txt (property OFXMISC_POCKETFFT);
 # - OPENMP: compiled with OpenMP (not with MSVC), plus the SupportExt component OPENMP
 #   (ofxsOpenMP.cpp, OFX::ofxsPinOpenMPRuntime(); property OFXMISC_OPENMP);
 # - the CImg ones (DIR CImg/...) also get CImg/CImgFilter.cpp and OPENMP.
@@ -52,7 +54,7 @@
 # ofxmisc_plugin(): appends "PLUGIN <name> ..." to OFXMISC_<group>_PLUGINS (the arguments of
 # ofx_plugin_bundle_group) and its name to OFXMISC_<group>_NAMES
 function(ofxmisc_plugin NAME)
-  cmake_parse_arguments(PARSE_ARGV 1 _p "OPENMP;DEBUG_ONLY;FFT;LINK_GL;NO_ID_CHECK" "DIR;ID" "COMPONENTS;SOURCES;PYPLUGS")
+  cmake_parse_arguments(PARSE_ARGV 1 _p "OPENMP;DEBUG_ONLY;FFT;POCKETFFT;LINK_GL;NO_ID_CHECK" "DIR;ID" "COMPONENTS;SOURCES;PYPLUGS")
   if(_p_UNPARSED_ARGUMENTS OR NOT _p_ID)
     message(FATAL_ERROR "ofxmisc_plugin(${NAME}): bad arguments (ID is required): ${_p_UNPARSED_ARGUMENTS}")
   endif()
@@ -115,6 +117,9 @@ function(ofxmisc_plugin NAME)
   if(_p_FFT) # its bundle gets the FFT library's licence (CMakeLists.txt)
     list(APPEND _args PROPERTIES OFXMISC_FFT ON)
   endif()
+  if(_p_POCKETFFT) # pocketfft for its bundle, with the licence (CMakeLists.txt)
+    list(APPEND _args PROPERTIES OFXMISC_POCKETFFT ON)
+  endif()
   set(OFXMISC_${_group}_PLUGINS ${OFXMISC_${_group}_PLUGINS} ${_args} PARENT_SCOPE)
   set(OFXMISC_${_group}_NAMES ${OFXMISC_${_group}_NAMES} ${NAME} PARENT_SCOPE)
 endfunction()
@@ -170,7 +175,7 @@ ofxmisc_plugin(KeyMix ID net.sf.openfx.KeyMix COMPONENTS THREADS)
 ofxmisc_plugin(LayerContactSheet ID net.sf.openfx.LayerContactSheetOFX COMPONENTS TEXT)
 ofxmisc_plugin(LayerRename ID net.sf.openfx.LayerRename COMPONENTS THREADS MULTIPLANE)
 ofxmisc_plugin(Log2Lin ID net.sf.openfx.Log2Lin COMPONENTS THREADS LUT)
-ofxmisc_plugin(MatchGrade ID net.sf.openfx.MatchGrade COMPONENTS THREADS)
+ofxmisc_plugin(MatchGrade ID net.sf.openfx.MatchGrade POCKETFFT COMPONENTS THREADS)
 ofxmisc_plugin(MatteMonitor ID net.sf.openfx.MatteMonitorPlugin COMPONENTS THREADS)
 ofxmisc_plugin(Merge ID net.sf.openfx.Merge COMPONENTS THREADS MULTIPLANE)
 ofxmisc_plugin(Mirror ID net.sf.openfx.Mirror COMPONENTS THREADS)

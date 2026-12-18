@@ -231,7 +231,8 @@ Third-party code: the CImg plugins use [CImg](https://github.com/GreycLab/CImg)
 (ConvolveCImg, DefocusCImg, ZDefocusCImg), [pocketfft](https://github.com/mreineck/pocketfft)
 (BSD-3-Clause, header-only, downloaded at build time; the default), or optionally
 [FFTW](https://www.fftw.org) (GPL, opt-in). Builds with pocketfft include its licence,
-`Licence_pocketfft.txt`, in `CImg.ofx.bundle/Contents/Resources`.
+`Licence_pocketfft.txt`, in `CImg.ofx.bundle/Contents/Resources`. MatchGrade's alignment also
+uses pocketfft, and `Misc.ofx.bundle/Contents/Resources` has the same licence file.
 
 Contents
 --------

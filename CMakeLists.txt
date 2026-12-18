@@ -287,9 +287,11 @@ if(BUILD_MISC)
     set(_testrender PLUGIN TestRender SOURCES Test/TestRender.cpp COMBINED_ONLY
       PROPERTIES OFXMISC_SUPPORTEXT_COMPONENTS THREADS)
   endif()
+  # NO_DEPLOY: the pocketfft licence is added below, before ofx_deploy_bundle
   ofx_plugin_bundle_group(Misc
     COMBINED_INFO_PLIST Misc/Info.plist
     ALSO_SEPARATE ${OFXMISC_STANDALONE_BUNDLES}
+    NO_DEPLOY
     COMMON_INCLUDE_DIRECTORIES ${PROJECT_SOURCE_DIR}/Misc ${OFXMISC_GLEXT_INCLUDE_DIR} # randomGenerator.H...
     OUT_TARGETS _misc_targets
     ${OFXMISC_MISC_PLUGINS} ${_testrender})
@@ -304,6 +306,17 @@ if(BUILD_MISC)
       list(APPEND _components OPENMP)
     endif()
     supportext_add_sources(${_t} COMPONENTS ${_components})
+    get_target_property(_pocketfft ${_t} OFXMISC_POCKETFFT)
+    if(_pocketfft) # MatchGrade's alignment: pocketfft_hdronly.h, single-threaded (its calls are)
+      supportext_pocketfft(${_t} NO_MULTITHREADING)
+      # its licence (BSD-3-Clause asks for its notice in binary distributions), in the bundle's
+      # Resources as Licence_pocketfft.txt
+      get_property(_licence GLOBAL PROPERTY SUPPORTEXT_POCKETFFT_LICENCE)
+      set(_misc_fft_licence "${CMAKE_CURRENT_BINARY_DIR}/generated/Licence_pocketfft.txt")
+      configure_file("${_licence}" "${_misc_fft_licence}" COPYONLY)
+      ofx_plugin_resources(${_t} "${_misc_fft_licence}")
+    endif()
+    ofx_deploy_bundle(${_t})
   endforeach()
 endif(BUILD_MISC)
 
