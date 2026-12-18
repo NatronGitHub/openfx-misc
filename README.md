@@ -299,6 +299,7 @@ grouping).
 * HueShiftOFX: Shift the hue and change the saturation in CIE XYZ space, with a single 3x3 matrix.
 * InvertOFX: Inverse the selected channels.
 * Log2LinOFX: Convert from/to the logarithmic space used by Cineon files
+* MatchGrade: Match the colours of one clip to another with a 3D LUT or a CDL, from a graded version of the same shot or from a different clip.
 * Math/AddOFX: Add a constant to the selected channels.
 * Math/ClipTestOFX: Draw zebra stripes on all pixels outside of the specified range.
 * Math/ColorMatrixOFX: Multiply the RGBA channels by an arbitrary 4x4 matrix.
