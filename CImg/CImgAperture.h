@@ -415,6 +415,10 @@ boxRowKernel(int Rx,
     return k;
 }
 
+// The smallest image (in pixels) whose rows boxRowConvolve() processes in parallel, in CImg's default
+// OpenMP mode (cimg_openmp_if_size(): mode 0 never does, mode 1 always does).
+constexpr double kParallelMinPixels = 65536.;
+
 // In-place direct convolution of all channels of img by the box-row kernel k, times norm. Each
 // box costs one difference of the prefix sums of its row, so a pixel costs one lookup per box.
 // Pixels outside of the image are zero. The prefix sums leave out the non-finite pixels (NaN or
@@ -423,6 +427,11 @@ boxRowKernel(int Rx,
 // value only reaches the pixels whose kernel covers it, as with any direct convolution. With
 // rowStep > 1, only the rows y of img where y + rowOrigin is a multiple of rowStep are used (the
 // others must be zero).
+// Each output row is summed box by box over the whole row (the inner loop runs along x, on
+// contiguous prefix sums), and the rows in parallel (OpenMP, see kParallelMinPixels): each pixel
+// adds the same terms in the same order as a pixel-by-pixel loop, so the result does not depend on
+// the loop order or on the number of threads. The non-finite counts are only read on the rows that
+// have one.
 inline void
 boxRowConvolve(CImg<cimgpix_t>& img,
                const BoxRowKernel& k,
@@ -436,13 +445,14 @@ boxRowConvolve(CImg<cimgpix_t>& img,
     rowStep = (std::max)(1, rowStep);
     CImg<double> prefix(W + 1, H);
     CImg<int> nonFinite(W + 1, H); // the same prefix counts of the non-finite pixels
-    CImg<cimgpix_t> res(W, H);
+    CImg<double> acc(W, H); // the sums of the output pixels
     for (int c = 0; c < img.spectrum(); ++c) {
         if ( effect.abort() ) {
             return;
         }
         // prefix(x, y): the sum of the finite pixels of row y left of x
-        cimg_forY(img, y) {
+        cimg_pragma_openmp(parallel for cimg_openmp_if_size(static_cast<double>(W) * H, kParallelMinPixels))
+        for (int y = 0; y < H; ++y) {
             double sum = 0.;
             int count = 0;
             prefix(0, y) = 0.;
@@ -458,8 +468,10 @@ boxRowConvolve(CImg<cimgpix_t>& img,
                 nonFinite(x + 1, y) = count;
             }
         }
-        cimg_forXY(res, x, y) {
-            double sum = 0.;
+        cimg_pragma_openmp(parallel for cimg_openmp_if_size(static_cast<double>(W) * H, kParallelMinPixels))
+        for (int y = 0; y < H; ++y) {
+            double* const s = acc.data(0, y);
+            std::fill(s, s + W, 0.);
             // the first kernel row dy whose row yy = y + dy is used: y + dy + rowOrigin is a
             // multiple of rowStep; then every rowStep-th row
             const int dy0 = -k.Ry + ( ( -(y - k.Ry + rowOrigin) ) % rowStep + rowStep ) % rowStep;
@@ -468,23 +480,45 @@ boxRowConvolve(CImg<cimgpix_t>& img,
                 if ( (yy < 0) || (yy >= H) ) {
                     continue;
                 }
+                const double* const p = prefix.data(0, yy);
+                const int* const n = nonFinite.data(0, yy);
+                const bool rowNonFinite = (n[W] != 0);
+                const cimgpix_t* const row = img.data(0, yy, 0, c);
                 for (const BoxRowKernel::Box& b : k.rows[dy + k.Ry]) {
-                    const int x1 = (std::max)(x - b.half, 0);
-                    const int x2 = (std::min)(x + b.half + 1, W);
-                    if ( nonFinite(x2, yy) != nonFinite(x1, yy) ) {
-                        double box = 0.;
-                        for (int xx = x1; xx < x2; ++xx) {
-                            box += img(xx, yy, 0, c);
+                    const double w = b.weight;
+                    const int h = b.half;
+                    // the pixels x in [x1, x2) of the box at x, clamped to the row
+                    const auto addClamped = [&](int xBegin, int xEnd) {
+                        for (int x = xBegin; x < xEnd; ++x) {
+                            const int x1 = (std::max)(x - h, 0);
+                            const int x2 = (std::min)(x + h + 1, W);
+                            if ( rowNonFinite && (n[x2] != n[x1]) ) {
+                                double box = 0.;
+                                for (int xx = x1; xx < x2; ++xx) {
+                                    box += row[xx];
+                                }
+                                s[x] += w * box;
+                            } else {
+                                s[x] += w * (p[x2] - p[x1]);
+                            }
                         }
-                        sum += b.weight * box;
-                    } else {
-                        sum += b.weight * ( prefix(x2, yy) - prefix(x1, yy) );
+                    };
+                    // on a row of finite pixels, the boxes x in [h, W - h) are within the row
+                    const int in1 = (std::min)(h, W);
+                    const int in2 = rowNonFinite ? in1 : (std::max)(in1, W - h);
+                    addClamped(0, in1);
+                    for (int x = in1; x < in2; ++x) {
+                        s[x] += w * (p[x + h + 1] - p[x - h]);
                     }
+                    addClamped(in2, W);
                 }
             }
-            res(x, y) = static_cast<cimgpix_t>(sum * norm);
         }
-        img.get_shared_channel(c) = res;
+        cimgpix_t* const out = img.data(0, 0, 0, c);
+        const double* const a = acc.data();
+        for (std::size_t i = 0, size = static_cast<std::size_t>(W) * H; i < size; ++i) {
+            out[i] = static_cast<cimgpix_t>(a[i] * norm);
+        }
     }
 }
 
