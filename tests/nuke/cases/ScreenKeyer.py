@@ -13,7 +13,7 @@ that varies, so that every case sees keyed, partly keyed and opaque pixels.
 import os
 
 from cases.common import (DOCUMENTED, HEIGHT, IMAGES, PAR, WIDTH, _HASH, case,
-                          twin)
+                          twin, value_twin)
 
 CASES = []
 
@@ -609,6 +609,11 @@ CASES += [
        source="sk_block"),
     sk("ScreenKeyer softness 5", dict(BLUE, screenSoftness=5.),
        source="sk_block"),
+    # a box radius of the image size less one (31), then far past it
+    sk("ScreenKeyer softness 93, block", dict(BLUE, screenSoftness=93.),
+       source="sk_block"),
+    sk("ScreenKeyer softness 300, block", dict(BLUE, screenSoftness=300.),
+       source="sk_block"),
     sk("ScreenKeyer softness 2, random", dict(BLUE, screenSoftness=2.)),
     sk("ScreenKeyer pre-blur 3", dict(BLUE, preBlur=3.)),
     sk("ScreenKeyer pre-blur 3, softness 2", dict(BLUE, preBlur=3.,
@@ -920,6 +925,12 @@ KNOWN = {
         # of a running sum (no rule found); ScreenKeyer's blur leaves none.
         # 128 pixels differ, by up to 0.0144 (measured 2026-12-18).
         ("ScreenKeyer pre-blur 2, a pixel of 1e6", twin(132, .015)),
+        # A Screen Softness past the image size (ScreenKeyer-compat.md,
+        # section 3): from a box radius of 32 on a 32-pixel image,
+        # ScreenKeyer's blur stops growing, and the reference's renders keep
+        # changing up to a radius of about 100: every pixel of the block
+        # differs, by up to 0.0342 (measured 2026-12-18).
+        ("ScreenKeyer softness 300, block", value_twin(.035)),
         # A Screen Replace of Hard Colour 11 after a Screen Dilate or a Screen
         # Softness of 1: the reference's renders differ from ScreenKeyer's by up
         # to 3.43e-4 (219 pixels) and 5.61e-4 (552 pixels), about two 16-bit
@@ -1039,6 +1050,9 @@ _COMPAT_KNOWN = {
             [_ALL_BUT_LAST, dict(twin(27, .35), region=_LAST)],
         "ScreenKeyer pre-blur 3.2, inside mask":
             [_ALL_BUT_LAST, dict(twin(27, .35), region=_LAST)],
+        # the softness at 16/15 of 93, a box radius of 33 past the image
+        # size: every pixel of the block, by up to 0.0211
+        "ScreenKeyer softness 93, block": value_twin(.022),
         # the scaled 16-bit cases (#749 above): 136 pixels up to 3.36e-4 and
         # 552 pixels up to 5.06e-4 at the sizes 1.067
         "ScreenKeyer dilate 1, Hard Colour 11": twin(140, 3.5e-4),

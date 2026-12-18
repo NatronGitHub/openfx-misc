@@ -1360,11 +1360,11 @@ KNOWN_RENDERS = {
 # The documented differences of the renders (#318), as KNOWN_RENDERS.
 DOCUMENTED_RENDERS = {
     "net.sf.openfx.ScreenKeyer": (
-        "#318: a Screen Softness of 630 on the 32-pixel image, a blur far "
-        "beyond the image: the reference's renders act as if the box radius "
-        "were the image size less one (31 pixels), with each pass repeating "
-        "the edges of its own input, as ours do, but most values still "
-        "differ, by up to 5.1e-4, a rounding difference; an Inside Replace "
+        "#318: a Screen Softness of 630 on the 32-pixel step: the "
+        "reference's renders keep changing up to a box radius of about 100 "
+        "and on this image settle within 5.1e-4 of ours, which stop at the "
+        "image size less one (they differ elsewhere, ScreenKeyer-compat.md "
+        "section 3); an Inside Replace "
         "Colour of -10 or 11 scales the difference from the reference's "
         "renders, which match an inside mask truncated to multiples of "
         "1/65535, up to 1.6e-4 (ScreenKeyer keeps the mask in floating "

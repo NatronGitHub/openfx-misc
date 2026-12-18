@@ -327,14 +327,6 @@ otherwise, until the balance is set by hand; a scripted change of the colour doe
 comparison cases set the balance explicitly. Tests: the renders `ScreenKeyer balance from a blue
 screen` and its three neighbours, for ScreenKeyer's rule.
 
-**The softness stops growing past the image size.** At a box radius far past the image size (210 on
-a 32-pixel image), the renders act as if the radius were the image size less one, with each pass
-repeating the edges of its own input ([section 3.3](ScreenKeyer.md#33-softness)); up to a radius of
-19.4 they follow the radius. Where between the two the cap starts was not measured; ScreenKeyer caps
-the radius at the image size less one. Real settings never reach it (above a softness of 5757 on a
-1920-pixel axis). Test: `test_param_ranges.py`'s renders outside the slider ranges, Screen Softness
-630.784 on a 32-pixel image (section 3).
-
 **Masks outside their region of definition.** ScreenKeyer reads a mask as transparent black outside
 its region of definition, as the OpenFX specification asks of a plug-in that gets no image there
 ("assume the image was black and transparent", `kOfxStatFailed` of `clipGetImage` in
@@ -426,11 +418,18 @@ Both builds keep the rule of the sizes from 1, which is continuous and symmetric
 reproduces the renders below 1. Test: the case `ScreenKeyer rollback 0.5, clip 0.2-0.8, steps`, a
 documented expected failure (five columns differ, by up to 0.066).
 
-**A Screen Softness far outside the slider.** At 630.784 on a 32-pixel image, most values differ by
-up to $5.1 \times 10^{-4}$: the renders act as if the box radius were the image size less one, as
-ScreenKeyer's does, and the values still differ by rounding. ScreenKeyer keeps its own rounding.
-Test: `test_param_ranges.py`'s renders outside the slider ranges, a documented difference with a
-bound of $6.2 \times 10^{-4}$.
+**A Screen Softness past the image size.** Up to a box radius of the image size less one (31 on a
+32-pixel image, a softness of 93), the renders follow the radius, as ScreenKeyer's do. From a radius
+of 32 on, ScreenKeyer's blur stops growing ([section 3.3](ScreenKeyer.md#33-softness)), but the
+renders keep changing up to a radius of about 100, and the values they settle on match ScreenKeyer's
+only on an image that is constant along $y$: on a vertical step, within $5.1 \times 10^{-4}$ at
+radii of 100 and 210 (0.115 apart at 32); on the 32 by 32 block, every pixel differs by up to 0.034.
+No rule was found, and real settings never reach it (above a softness of 5757 on a 1920-pixel axis).
+Tests: the cases `ScreenKeyer softness 93, block` (matches the default build; in the compatibility
+mode, at a radius of 33, a documented expected failure, every pixel by up to 0.021) and `ScreenKeyer
+softness 300, block` (a documented expected failure, every pixel by up to 0.034), and
+`test_param_ranges.py`'s Screen Softness 630.784 on the step, a documented difference with a bound
+of $6.2 \times 10^{-4}$.
 
 ## 4. Open differences
 

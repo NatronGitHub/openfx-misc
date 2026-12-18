@@ -1530,12 +1530,12 @@ boxPass(const std::vector<float>& s,
 
 // Blurs each channel of in with three passes of a box of radius rho = size/3 per axis (the box of
 // real radius rho has the weight 1 on |i| <= floor(rho) and rho - floor(rho) on the next pixel,
-// normalised). NaN counts as 0. As in the reference's renders:
+// normalised). NaN counts as 0. As in the reference's renders (except past the image size, below):
 // - without edgeRepeat (the pre-blur), the pixels outside image are 0;
 // - with edgeRepeat (the softness), the input's edge pixels are repeated outside image while rho is
-//   at most the image size less one along that axis; past it, rho is that size less one and each
-//   pass repeats the edge pixels of its own input (measured on square images: up to rho = 19.4 and
-//   at rho = 210 with a size of 32; where the rule switches between them is not measured).
+//   at most the image size less one along that axis (measured up to rho = 31 on 32 pixels); past
+//   it, rho is that size less one and each pass repeats the edge pixels of its own input, where the
+//   reference's renders keep changing up to rho = 100 or so (ScreenKeyer-compat.md, section 3).
 //   This is a bound: past the image size, a box with repeated edges only adds weight to the edge
 //   pixels, and its limit would be the mean of the two edges rather than of the image; the bound
 //   keeps the widest useful blur, and real settings never reach it (above a softness of 5757 on a
