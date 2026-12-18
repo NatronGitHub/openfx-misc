@@ -68,6 +68,9 @@ Cases: the CASES of each plug-in module are dicts with
   e.g. 1 for a node whose output always has square pixels, so that the
   images have the same pixels on both sides (hostDemo gives all the clips
   the PAR of the project);
+- "nuke_threads": the number of render threads of the Nuke process (its
+  -m option; default Nuke's own), e.g. 1 for a node whose renders depend on
+  how Nuke splits the image between its threads;
 - "region": the compared pixels, (x1, y1, x2, y2[, step]) or "project"
   (the PAL project, one pixel in 8x8); default the WIDTH x HEIGHT image;
   generators, "project" regions and "project_format" cases use the PAL
@@ -101,9 +104,10 @@ Cases: the CASES of each plug-in module are dicts with
   one counts as equal (for a twin: e.g. Log2Lin's -inf for inputs of 0 or
   less); a NaN still fails;
 - "twin": required for a known difference, None for none: the keys that
-  make its passing twin, "<name>, bound", out of it (see README.md, twin(),
-  value_twin() and quality_twin(); "quality": None compares a quality case
-  equal to the reference at the same sample count).
+  make its passing twin, "<name>, bound", out of it, or a list of them
+  ("<name>, bound 2", ...) (see README.md, twin(), value_twin() and
+  quality_twin(); "quality": None compares a quality case equal to the
+  reference at the same sample count).
 """
 
 import math

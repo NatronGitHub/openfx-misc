@@ -51,7 +51,10 @@ A known difference is a strict expected failure (KNOWN): a change that the
 maintainer has to decide, a param that openfx-supportext defines (fixed
 there first), or a plug-in that an open pull request fixes. It stays an
 expected failure only while the failing params are exactly those recorded,
-so a new difference fails, and a fixed one passes (a strict XPASS).
+so a new difference fails, and a fixed one passes (a strict XPASS). A
+documented difference (DOCUMENTED, #318), intended or decided, is the same
+strict expected failure, kept apart from the open ones; the renders have
+the same two tables (KNOWN_RENDERS, DOCUMENTED_RENDERS).
 """
 
 import json
@@ -209,6 +212,30 @@ REFERENCE_SIDES = {
         "color0": ("insensitive", "insensitive"),
     },
     "net.sf.openfx.PIK": {"color": ("insensitive", "insensitive")},
+    "net.sf.openfx.ScreenKeyer": {
+        "alphaBias": ("used", "insensitive"),
+        "despillBias": ("used", "insensitive"),
+        "cropBottom": ("clamped", "clamped"),
+        "cropEdgeColor": ("clamped", "clamped"),
+        "cropLeft": ("clamped", "clamped"),
+        "cropRight": ("clamped", "clamped"),
+        "cropTop": ("clamped", "clamped"),
+        "highlightsGain": ("clamped", "used"),
+        "midPoint": ("clamped", "clamped"),
+        "midtonesGain": ("clamped", "used"),
+        "screenBalance": ("clamped", "clamped"),
+        "screenClipMax": ("clamped", "clamped"),
+        "screenClipMin": ("clamped", "clamped"),
+        "screenClipRollback": ("clamped", "insensitive"),
+        "screenColor": ("insensitive", "insensitive"),
+        "screenDespotBlack": ("clamped", "insensitive"),
+        "screenDespotWhite": ("clamped", "insensitive"),
+        "screenDilate": ("insensitive", "insensitive"),
+        "screenGain": ("clamped", "used"),
+        "screenPreBlur": ("clamped", "used"),
+        "screenSoftness": ("clamped", "used"),
+        "shadowGain": ("clamped", "used"),
+    },
     "net.sf.openfx.PLogLin": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.Quantize": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.Radial": {"softness": ("clamped", "used")},
@@ -286,6 +313,24 @@ USED_ELSEWHERE = {
                      + _PROBES + ")") for _p in ("minimum", "maximum")},
     "net.sf.cimg.CImgSoften": {
         _p: ("high", "as Sharpen's") for _p in ("minimum", "maximum")},
+    "net.sf.openfx.ScreenKeyer": {
+        **{_p: ("high", "the probe case renders the same at 0.9 and 1: "
+                        "the bias weights the two channels other than the "
+                        "screen's primary, and the case's colours do not "
+                        "tell the top of the slider; below 0, the "
+                        "reference uses the value")
+           for _p in ("alphaBias", "despillBias")},
+        "screenColor": ("both", _FIXED_PROBES + ", which has no "
+                                "saturation: nothing is keyed"),
+        "screenDilate": ("both", "a size in pixels: at -58 or 58, the "
+                                 "erosion or the dilation of the probe "
+                                 "case's step has removed or filled all of "
+                                 "the 32-pixel image"),
+        **{_p: ("high", "a size in pixels: at 58, the probe case's "
+                        "operation already covers all of the 32-pixel "
+                        "image") for _p in ("screenClipRollback",
+                                            "screenDespotBlack",
+                                            "screenDespotWhite")}},
     "net.sf.openfx.CopyRectanglePlugin": {
         "softness": ("high", "a fade wider than the 32-pixel image: from 90 "
                              "on, the factor changes by less than the "
@@ -495,6 +540,22 @@ KNOWN = {
         "division"),
 }
 
+# The documented differences (#318): intended or decided, with the same
+# (reason, params) entries and the same strict expected failure as KNOWN.
+DOCUMENTED = {
+    "net.sf.openfx.ScreenKeyer": (
+        "#318: the reference's sliders of the sizes in pixels span 0.028 of "
+        "the width of the project's format (57.344 for 2048 pixels, -57.344 "
+        "to 57.344 for Screen Dilate), a range per format that no OFX "
+        "descriptor can express: the descriptor keeps 0 to 50 (-50 to 50 "
+        "for Screen Dilate), and the instance sets 0.028 of the source "
+        "format's width on the hosts that allow it (the maintainer's "
+        "decision, 2026-12-15)",
+        "screenPreBlur screenClipRollback screenDilate screenSoftness "
+        "screenDespotBlack screenDespotWhite"),
+}
+EXPECTED = dict(KNOWN, **DOCUMENTED)
+
 
 def _dims(value, dimension):
     """A --describe range value as a list of one value per dimension."""
@@ -656,13 +717,18 @@ FAILING_KINDS = ("type", "display", "hard")
 
 
 def test_tables():
-    """KNOWN, KNOWN_RENDERS, HARD_RANGE_EXCEPTIONS and the rule's tables
-    name compared plug-ins (KNOWN_RENDERS: with a probe case, and bounds
-    whose keys name its probes, or "*", with a bound for every probe), and
-    the rule's tables hold valid classes and sides; every compared plug-in
-    has either a probe case or a NO_PROBE_CASE reason, except those in
-    PROBE_CASE_SKIPPED, whose reason cites their issue."""
-    missing = sorted(set(KNOWN_RENDERS) - set(PROBE_CASES))
+    """KNOWN, DOCUMENTED, KNOWN_RENDERS, DOCUMENTED_RENDERS,
+    HARD_RANGE_EXCEPTIONS and the rule's tables name compared plug-ins
+    (KNOWN_RENDERS and DOCUMENTED_RENDERS: with a probe case, and bounds
+    whose keys name its probes, or "*", with a bound for every probe), no
+    plug-in is both KNOWN and DOCUMENTED, and the rule's tables hold valid
+    classes and sides; every compared plug-in has either a probe case or a
+    NO_PROBE_CASE reason, except those in PROBE_CASE_SKIPPED, whose reason
+    cites their issue."""
+    assert not set(KNOWN) & set(DOCUMENTED), "both KNOWN and DOCUMENTED"
+    assert not set(KNOWN_RENDERS) & set(DOCUMENTED_RENDERS), (
+        "both KNOWN_RENDERS and DOCUMENTED_RENDERS")
+    missing = sorted(set(EXPECTED_RENDERS) - set(PROBE_CASES))
     assert not missing, "no probe case: %s" % missing
     # neither: the plug-in would drop out of test_renders_outside_slider;
     # both: its probe case would never run (NO_PROBE_CASE skips first)
@@ -679,7 +745,7 @@ def test_tables():
     for plugin, issue in PROBE_CASE_SKIPPED.items():
         assert re.search(re.escape(issue) + r"\b", NO_PROBE_CASE[plugin]), (
             "%s: the NO_PROBE_CASE reason does not cite %s" % (plugin, issue))
-    for plugin, entry in KNOWN_RENDERS.items():
+    for plugin, entry in EXPECTED_RENDERS.items():
         assert len(entry) == 3, "%s: not (reason, probes, bounds)" % plugin
         stray = sorted(set(entry[2]) - set(entry[1].split()) - {"*"})
         assert not stray, "%s: bounds of no probe: %s" % (plugin, stray)
@@ -687,9 +753,9 @@ def test_tables():
                          if "*" not in entry[2] else ())
         assert not unbound, "%s: probes without a bound: %s" % (plugin,
                                                                unbound)
-    missing = sorted(set(BOUND_NAN_OURS_INF) - set(KNOWN_RENDERS))
+    missing = sorted(set(BOUND_NAN_OURS_INF) - set(EXPECTED_RENDERS))
     assert not missing, "BOUND_NAN_OURS_INF without bounds: %s" % missing
-    for table in (KNOWN, HARD_RANGE_EXCEPTIONS, REFERENCE_SIDES,
+    for table in (KNOWN, DOCUMENTED, HARD_RANGE_EXCEPTIONS, REFERENCE_SIDES,
                   USED_ELSEWHERE, OPEN_BOUNDS, PROBE_VARIANTS,
                   NO_PROBE_CASE, PROBE_CASE_SKIPPED):
         missing = sorted(set(table) - set(order.COMPARED))
@@ -737,9 +803,9 @@ def _record(renderer, kind, plugin, data):
 def _param(plugin):
     """The pytest parameter of a plug-in, with its marks."""
     marks = [pytest.mark.nuke]
-    if plugin in KNOWN:
+    if plugin in EXPECTED:
         marks.append(pytest.mark.xfail(strict=True, raises=AssertionError,
-                                       reason=KNOWN[plugin][0]))
+                                       reason=EXPECTED[plugin][0]))
     return pytest.param(plugin, id=harness.plugin_name(plugin),
                         marks=marks)
 
@@ -756,8 +822,8 @@ def ranges(renderer, plugin):
 def test_param_ranges(plugin, renderer):
     """The numeric params have the type and ranges of their Nuke knobs.
 
-    Only the range checks raise AssertionError (the xfail of a KNOWN
-    difference); the other checks fail with pytest.fail.
+    Only the range checks raise AssertionError (the xfail of a KNOWN or
+    DOCUMENTED difference); the other checks fail with pytest.fail.
     """
     params, knobs = ranges(renderer, plugin)
     node_class = order.PLUGINS[plugin][0]
@@ -773,10 +839,10 @@ def test_param_ranges(plugin, renderer):
                     % (plugin, " ".join(stale)))
     failed = [f for f in found if f[0] in FAILING_KINDS]
     names = sorted(set(f[1] for f in failed))
-    known = KNOWN.get(plugin, (None, None))[1]
+    known = EXPECTED.get(plugin, (None, None))[1]
     if failed and known and names != sorted(known.split()):
         pytest.fail("the params with range differences are not the known "
-                    "ones (KNOWN)\n  known: %s\n  now:   %s"
+                    "ones (KNOWN or DOCUMENTED)\n  known: %s\n  now:   %s"
                     % (known, " ".join(names)))
     assert not failed, "range differences with %s:\n%s" % (
         node_class, "\n".join(
@@ -844,6 +910,8 @@ PROBE_CASE_NAMES = {
     cases.ofx_id("Clamp"): "Clamp -0.5..2 with clamp to 0.1..0.9",
     # every Ramp case is a documented difference (PROBE_TOLERANCES)
     cases.ofx_id("Ramp"): "Ramp defaults",
+    # a black screen colour (the default) keys nothing
+    "net.sf.openfx.ScreenKeyer": "ScreenKeyer blue screen",
 }
 
 # The params probed with another case than the plug-in's probe case:
@@ -872,6 +940,22 @@ PARAM_PROBE_CASE_NAMES = {
         "gamma": "GodRays scale 2, steps 3, from 2, to 0.25, gamma 2"},
     cases.ofx_id("HueShift"): {
         "color": "HueShift saturation along the default axis 2"},
+    "net.sf.openfx.ScreenKeyer": dict(
+        **{_p: "ScreenKeyer clip 0.2-0.7, Hard Colour"
+         for _p in ("screenClipMin", "screenClipMax", "screenReplaceColor")},
+        **{_p: "ScreenKeyer crop Colour, Colour"
+         for _p in ("cropLeft", "cropRight", "cropBottom", "cropTop",
+                    "cropEdgeColor")},
+        screenClipRollback="ScreenKeyer rollback 1, clip black 0.3, ramp",
+        despillBias="ScreenKeyer despill bias, not ganged",
+        midPoint="ScreenKeyer midtones gain 2",
+        screenPreBlur="ScreenKeyer pre-blur 1.5, step",
+        screenDilate="ScreenKeyer dilate 2, step",
+        screenSoftness="ScreenKeyer softness 3, step",
+        screenDespotBlack="ScreenKeyer despot black 3, holes",
+        screenDespotWhite="ScreenKeyer despot white 3, white spots",
+        insideReplaceColor="ScreenKeyer inside mask, Hard Colour, "
+                           "clip white 0.6"),
 }
 
 # The params that are not probed: plug-in -> {param: the reason}. They are
@@ -1273,6 +1357,25 @@ KNOWN_RENDERS = {
         {"*": ALL_DIFFER}),
 }
 
+# The documented differences of the renders (#318), as KNOWN_RENDERS.
+DOCUMENTED_RENDERS = {
+    "net.sf.openfx.ScreenKeyer": (
+        "#318: a Screen Softness of 630 on the 32-pixel image, a blur far "
+        "beyond the image: the reference's renders act as if the box radius "
+        "were the image size less one (31 pixels), with each pass repeating "
+        "the edges of its own input, as ours do, but most values still "
+        "differ, by up to 5.1e-4, a rounding difference; an Inside Replace "
+        "Colour of -10 or 11 scales the difference from the reference's "
+        "renders, which match an inside mask truncated to multiples of "
+        "1/65535, up to 1.6e-4 (ScreenKeyer keeps the mask in floating "
+        "point)",
+        "insideReplaceColor=-10 insideReplaceColor=11 "
+        "screenSoftness=630.784",
+        {"insideReplaceColor=-10": (0, 0.0002),
+         "insideReplaceColor=11": (0, 0.0002),
+         "screenSoftness=630.784": (0, 0.00062)}),
+}
+
 
 # The second comparison of every probe of a plug-in, with other OFX params
 # (#700: Card3D and Transform keep Exact as their default Downscale
@@ -1669,10 +1772,29 @@ def _closed_error(plugin, row, lows):
 def _render_param(plugin):
     """The pytest parameter of a plug-in's render test, with its marks."""
     marks = [pytest.mark.nuke]
-    if plugin in KNOWN_RENDERS:
+    if plugin in EXPECTED_RENDERS:
         marks.append(pytest.mark.xfail(strict=True, raises=AssertionError,
-                                       reason=KNOWN_RENDERS[plugin][0]))
+                                       reason=EXPECTED_RENDERS[plugin][0]))
     return pytest.param(plugin, id=harness.plugin_name(plugin), marks=marks)
+
+
+# ScreenKeyer's compatibility mode (cases/ScreenKeyer.py): the reference
+# side of its spatial probe cases renders at hostDemo's project aspect, so a
+# probe that sets their size to 0 or below (no spatial processing) loses the
+# reference's last column there, the documented difference of "ScreenKeyer
+# PAR of the project": 32 pixels (one column), by up to 1.
+if cases.MODULES["ScreenKeyer"].COMPAT:
+    _SK_COLUMN = " ".join(
+        "%s=%s" % (_p, _v)
+        for _p in ("screenClipRollback", "screenDespotBlack",
+                   "screenDespotWhite", "screenPreBlur", "screenSoftness")
+        for _v in ("-1", "-573.44", "0", "default")) + " screenDilate=default"
+    _sk = DOCUMENTED_RENDERS["net.sf.openfx.ScreenKeyer"]
+    DOCUMENTED_RENDERS["net.sf.openfx.ScreenKeyer"] = (
+        _sk[0] + "; in the compatibility mode, the probes without spatial "
+        "processing lose the reference's last column at the project's aspect",
+        _sk[1] + " " + _SK_COLUMN, dict(_sk[2], **{"*": (43, 1.1)}))
+EXPECTED_RENDERS = dict(KNOWN_RENDERS, **DOCUMENTED_RENDERS)
 
 
 # The compared plug-ins without a probe case, because all their cases have
@@ -1721,7 +1843,8 @@ def test_renders_outside_slider(plugin, renderer):
     above).
 
     Only the render checks raise AssertionError (the xfail of a
-    KNOWN_RENDERS difference); the other checks fail with pytest.fail.
+    KNOWN_RENDERS or DOCUMENTED_RENDERS difference); the other checks fail
+    with pytest.fail.
     """
     if plugin in NO_PROBE_CASE:
         pytest.skip("no probe case: %s" % NO_PROBE_CASE[plugin])
@@ -1761,22 +1884,24 @@ def test_renders_outside_slider(plugin, renderer):
     failed = [r for r in rows if (r[2] != r[3] or r[4] == "differ")
               and not _closed_error(plugin, r, lows)]
     names = sorted(_key(r[0], r[1]) for r in failed)
-    known = KNOWN_RENDERS.get(plugin, (None, None))[1]
+    known = EXPECTED_RENDERS.get(plugin, (None, None))[1]
     if failed and known and names != sorted(known.split()):
         problems.append("the probes that render differently are not the "
-                        "known ones (KNOWN_RENDERS)\n  known: %s\n  now:   %s"
+                        "known ones (KNOWN_RENDERS or DOCUMENTED_RENDERS)"
+                        "\n  known: %s\n  now:   %s"
                         % (known, " ".join(names)))
     if known:
         # the bound twin of each known probe (G41): a known difference that
         # grows fails, not only an unknown one
-        bounds = KNOWN_RENDERS[plugin][2]
+        bounds = EXPECTED_RENDERS[plugin][2]
         past = [_bound_failure(k, deviations[k],
                                bounds.get(k, bounds.get("*")))
                 for k in sorted(deviations)]
         past = [p for p in past if p]
         if past:
-            problems.append("known probes past their bounds "
-                            "(KNOWN_RENDERS):\n  " + "\n  ".join(past))
+            problems.append("known probes past their bounds (KNOWN_RENDERS "
+                            "or DOCUMENTED_RENDERS):\n  "
+                            + "\n  ".join(past))
     if problems:
         pytest.fail("\n".join(problems))
     assert not failed, "renders outside the slider differ from %s:\n%s" % (

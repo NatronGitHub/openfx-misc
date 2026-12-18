@@ -282,6 +282,11 @@ pfm("vramp32.pfm", 32, 32, lambda x, y, c: (y + 0.5) / 32.)
 # impulse.pfm: a 64x48 PF, black except a white pixel at (32,24) (for the "max" check of a blur);
 # delta.pfm: a 1x1 PF kernel (for the "conv" check of an output that must be its input)
 pfm("impulse.pfm", 64, 48, lambda x, y, c: 1. if (x, y) == (32, 24) else 0.)
+# skhstep.pfm, skvstep.pfm: 64x48 PF, a warm foreground (0.8, 0.6, 0.3) on the columns x < 32
+# (skhstep) or the rows y < 24 (skvstep), else a blue screen (0.2, 0.3, 0.9): a binary ScreenKeyer
+# matte with an edge along y or x
+pfm("skhstep.pfm", 64, 48, lambda x, y, c: (.8, .6, .3)[c] if x < 32 else (.2, .3, .9)[c])
+pfm("skvstep.pfm", 64, 48, lambda x, y, c: (.8, .6, .3)[c] if y < 24 else (.2, .3, .9)[c])
 # white16x8.pfm: a 16x8 PF of 1 (a constant ZDefocus Image filter)
 pfm("white16x8.pfm", 16, 8, lambda x, y, c: 1.)
 # impulse256.pfm, impulse256.alpha.pfm: a 256x256 PF and its alpha, transparent black except an

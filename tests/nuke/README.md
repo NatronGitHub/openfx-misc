@@ -69,6 +69,12 @@ twin is the same case with its `twin` keys (`known=..., twin=...` in
 - `{"frames": ..., "ofx_times": ...}`, where ours shows a known other
   frame (TimeWarp outside the input range: ours holds the end keys): the
   reference's frames that ours must match, at the standard tolerance.
+- `{"region": (x1, y1, x2, y2)}`, where the difference is confined to
+  pixels that a region can leave out (a column or a row): the other pixels,
+  at the standard tolerance.
+- a list of twins, where one alone can't bound every pixel (a region
+  that leaves out a column, and a bound on that column alone): the cases
+  `<name>, bound`, `<name>, bound 2`, ...
 - `None` (no twin) where every pixel differs by more than that; the note
   says why it differs and that all N pixels do.
 
@@ -118,4 +124,6 @@ in `cases/common.py`. The tests of a plug-in run in the order of its
 `$HOSTDEMO` (with `$HOSTDEMO_REAL`) runs hostDemo through a wrapper.
 Test ids are `<plug-in>/<case>`, e.g. `Merge/over alpha outside 0-1`:
 `-k Merge` selects one plug-in. `--keep DIR` keeps the scripts, logs and
-images of each case for inspection.
+images of each case for inspection. `SCREENKEYER_KL_COMPAT=1` runs the
+ScreenKeyer cases in their compatibility mode, for a ScreenKeyer built with
+`-DSCREENKEYER_KL_COMPAT` (see `cases/ScreenKeyer.py`).
