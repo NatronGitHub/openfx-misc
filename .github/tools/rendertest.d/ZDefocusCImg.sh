@@ -49,7 +49,8 @@ tests+=(
     "CImgZDefocus disparity focus 0|net.sf.cimg.CImgZDefocus|general|float|max=0.601671,0.601671,0.601671,1+tol=1e-5||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:0.5,0.5,0.5,1 -i Filter=none -i Mask=none depthType=2 useFocusPoint=0 focus=0 size=1 maxSize=2 blurInside=0"
 
     # At Maximum Size 10/23 (0.4348) or less, every blur is at kernel level 0 (no blur): without
-    # Blur Inside, the effect is an identity (the defaults blur a disparity above 0 by Maximum Size)
+    # Blur Inside, the effect is an identity (the defaults blur a disparity above 0 by Maximum Size).
+    # The hard range starts at 1 (#712); hostDemo does not clamp to it, as some hosts don't.
     "CImgZDefocus Maximum Size 0.43|net.sf.cimg.CImgZDefocus|general|float|identity+max=1,1,1,1||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none maxSize=0.43 blurInside=0"
 
     # Level 0 of radius at most 1 is not blurred, and gets Blur Inside: with 5 layers and curve 0 at

@@ -1140,7 +1140,8 @@ ZDefocusPlugin::getImageFilter(const RenderArguments &args,
                              _clampImageFilter->getValueAtTime(time) );
 }
 
-// the Filter Shape at a time, in [0, 1] (the param has no hard range, as the reference's knob)
+// the Filter Shape at a time, in [0, 1]: the hard range starts at 0, and a value above 1, which the
+// hard range allows, renders as 1 (#756)
 double
 ZDefocusPlugin::filterShapeAt(double time) const
 {
@@ -1889,7 +1890,7 @@ ZDefocusPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     defineDouble(desc, page, kParamDepthOfFocus, kParamDepthOfFocusLabel, kParamDepthOfFocusHint, 0., -DBL_MAX, DBL_MAX, 0., 1.);
     defineBoolean(desc, page, kParamBlurInside, kParamBlurInsideLabel, kParamBlurInsideHint, true);
     defineDouble(desc, page, kParamSize, kParamSizeLabel, kParamSizeHint, 5., -DBL_MAX, DBL_MAX, 1., 100.);
-    defineDouble(desc, page, kParamMaxSize, kParamMaxSizeLabel, kParamMaxSizeHint, 10., 0., 1000., 1., 100.);
+    defineDouble(desc, page, kParamMaxSize, kParamMaxSizeLabel, kParamMaxSizeHint, 10., 1., 1000., 1., 100.);
     defineBoolean(desc, page, kParamAutoLayerSpacing, kParamAutoLayerSpacingLabel, kParamAutoLayerSpacingHint, true);
     {
         IntParamDescriptor* param = desc.defineIntParam(kParamLayers);
@@ -1915,7 +1916,7 @@ ZDefocusPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         addToPage(page, param);
     }
     defineImageFilterParams(desc, page, kParamUseInputChannelsHint);
-    defineDouble(desc, page, kParamFilterShape, kParamFilterShapeLabel, kParamFilterShapeHint, 1., -DBL_MAX, DBL_MAX, 0., 1.);
+    defineDouble(desc, page, kParamFilterShape, kParamFilterShapeLabel, kParamFilterShapeHint, 1., 0., DBL_MAX, 0., 1.);
     defineDouble(desc, page, kParamAspectRatio, kParamAspectRatioLabel, kParamAspectRatioHint, 1., -DBL_MAX, DBL_MAX, 0.5, 2.);
     defineBladedParams(desc, page);
     defineBoolean(desc, page, kParamBloomGamma, kParamBloomGammaLabel, kParamBloomGammaHint, false);
