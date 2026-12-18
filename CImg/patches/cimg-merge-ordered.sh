@@ -161,7 +161,10 @@ cat > "$f.chunks" <<'CHUNKS'
     // The chunks of eval() on a set of points, and of fill() with a vector or a scalar expression,
     // shared by the parallel and sequential paths. Without OpenMP, fill() takes the parallel path's
     // chunks where CImg's default (adaptive) OpenMP mode would run it in parallel, when it merges
-    // variables in chunks (_cimg_mp_openmp_if; openfx-gmic patch, issue #425).
+    // variables in chunks (_cimg_mp_openmp_if; openfx-gmic patch, issue #425). With OpenMP,
+    // cimg::openmp_mode(0) skips the chunks and mode 1 chunks small fills too; without, a build
+    // acts as mode 2, the default, which neither gmic.cpp nor the plug-ins change. The "(true) &&
+    // _nc>1" of _cimg_mp_chunks_eval is MSVC's warning C4127 only at /W4, which no build uses.
 #if cimg_use_openmp!=0
 #define _cimg_mp_openmp_if(cond) cimg_openmp_if(cond)
 #else
