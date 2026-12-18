@@ -1377,6 +1377,37 @@ DOCUMENTED_RENDERS = {
 }
 
 
+# ScreenKeyer's default build evaluates the tuning curve's warp exactly, where
+# the reference's renders fit a table of 1024 entries read at (n - 1) v, the
+# documented difference of "ScreenKeyer tuning, ramp of every level"
+# (cases/ScreenKeyer.py; the compatibility mode reads the table): every probe
+# of a gain on "ScreenKeyer blue screen", and of the Mid Point on "ScreenKeyer
+# midtones gain 2", differs by a few 1e-3 at most, bounded just above the
+# deviation measured.
+if not cases.MODULES["ScreenKeyer"].COMPAT:
+    _SK_TUNING = {
+        **{"shadowGain=%s" % _v: (0, 0.00048) for _v in ("-1", "-20", "0",
+                                                          "2")},
+        "shadowGain=3": (0, 0.00096), "shadowGain=22": (0, 0.0058),
+        **{"midtonesGain=%s" % _v: (0, 0.0024) for _v in ("-1", "-20", "0")},
+        "midtonesGain=2": (0, 0.0021), "midtonesGain=3": (0, 0.0042),
+        "midtonesGain=22": (0, 0.0088),
+        **{"highlightsGain=%s" % _v: (0, 0.0024) for _v in ("-1", "-20",
+                                                             "0")},
+        "highlightsGain=2": (0, 0.0021), "highlightsGain=3": (0, 0.003),
+        "highlightsGain=22": (0, 0.0062),
+        **{"midPoint=%s" % _v: (0, 0.00086) for _v in ("-1", "-10", "0")},
+        **{"midPoint=%s" % _v: (0, 0.00065) for _v in ("1", "2", "11")},
+        "midPoint=default": (0, 0.0021),
+    }
+    _sk = DOCUMENTED_RENDERS["net.sf.openfx.ScreenKeyer"]
+    DOCUMENTED_RENDERS["net.sf.openfx.ScreenKeyer"] = (
+        _sk[0] + "; the tuning curve's warp, evaluated exactly where the "
+        "reference's renders fit a table of 1024 entries, differs by up to "
+        "8e-3 on the probes of the gains and the Mid Point",
+        " ".join(sorted(_sk[1].split() + list(_SK_TUNING))),
+        dict(_sk[2], **_SK_TUNING))
+
 # The second comparison of every probe of a plug-in, with other OFX params
 # (#700: Card3D and Transform keep Exact as their default Downscale
 # Filtering, and are compared with both Exact and Rows): plug-in -> (the

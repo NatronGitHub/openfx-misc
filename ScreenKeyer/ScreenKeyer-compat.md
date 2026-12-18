@@ -3,7 +3,7 @@
 ## TL;DR
 
 ScreenKeyer's parameters, views and equations follow those of Keylight, a commercial
-colour-difference keyer, and its tests compare the two renders pixel by pixel. Four behaviours of
+colour-difference keyer, and its tests compare the two renders pixel by pixel. Five behaviours of
 Keylight's renders look like defects, so the default build of ScreenKeyer does not reproduce them; a
 build with the preprocessor macro `SCREENKEYER_KL_COMPAT` reproduces them. This document lists them,
 then the behaviours that both builds follow although they may be defects, then the differences that
@@ -19,11 +19,11 @@ renders with several threads change from one render to the next (section 3). Eve
 about Keylight is a statement about those renders: "the renders match …" means that a model with
 that rule reproduces them, not that Keylight is known to compute it that way.
 
-Four behaviours of those renders break a property that a user can expect, so only the compatibility
+Five behaviours of those renders break a property that a user can expect, so only the compatibility
 build reproduces them: a Colour crop's fill whose matte jumps as soon as a spatial size leaves 0, an
 Inside Mask view that shows a sum out of $[0, 1]$ instead of the mask that the matte uses, a screen
-colour without saturation that keys some pixels anyway, and spatial sizes multiplied by the pixel
-aspect ratio. Both builds follow the other measured behaviours that may be defects, and neither
+colour without saturation that keys some pixels anyway, spatial sizes multiplied by the pixel
+aspect ratio, and a tuning curve shifted from its levels by the table that samples it. Both builds follow the other measured behaviours that may be defects, and neither
 reproduces a few differences: rounding, renders that change with the number of threads, and defects
 at the edges of the image or of the inputs' range.
 
@@ -35,8 +35,8 @@ that ScreenKeyer follows is to match the features (the parameters, their default
 the visible result of every stage) and to match the measured behaviour even where it may be a
 defect, unless that behaviour breaks a property that a user can expect: continuity in a parameter,
 the meaning of a view or of an input (a screen colour with nothing to compare keys nothing), or a
-size that does not depend on how the pixels are shaped. Those exceptions are the four behaviours of
-section 1. They stay available in a build of their own, for users who need renders closer to
+size that does not depend on how the pixels are shaped, or a gain curve placed at the levels that
+Mid Tones At sets. Those exceptions are the five behaviours of section 1. They stay available in a build of their own, for users who need renders closer to
 Keylight's.
 
 The tests live in two places of the openfx-misc repository. The pixel comparisons with Keylight are
@@ -50,9 +50,10 @@ renders that check ScreenKeyer alone, against values computed by hand, are those
 named "section N" go to [ScreenKeyer: the algorithm](ScreenKeyer.md); a plain "(section N)" is a
 section of this document.
 
-Section 1 lists the four behaviours that only the compatibility build reproduces: the matte of the
+Section 1 lists the five behaviours that only the compatibility build reproduces: the matte of the
 pixels that a Colour crop fills under spatial processing, the Inside Mask view with Add To Inside
-Mask, the key of a screen colour with no saturation, and the spatial sizes on non-square pixels.
+Mask, the key of a screen colour with no saturation, the spatial sizes on non-square pixels, and the
+table of the tuning curve.
 Section 2 lists the behaviours that both builds follow, as measured, although they may be defects:
 they are features of the method that cost nothing to keep, or their alternative is not known.
 Section 3 lists the differences that no build reproduces: values that Keylight's renders round or
@@ -67,12 +68,13 @@ is set by hand on the compiler's command line (`-DSCREENKEYER_KL_COMPAT`). The p
 labels and their hints are the same in both builds, and describe the default build. The code of each
 behaviour sits in an `#ifdef SCREENKEYER_KL_COMPAT` block of [ScreenKeyer.cpp](ScreenKeyer.cpp),
 next to the default code, with a comment that says what the renders show and why the default
-differs: the Colour crop's fill in [`cropProcessMatte`](ScreenKeyer.cpp#L1718-L1734), the Inside
-Mask view in the function `render` ([its setup](ScreenKeyer.cpp#L2196-L2202) and [its pixel
-loop](ScreenKeyer.cpp#L2235-L2262)), the screen colour without saturation in the method
-`ScreenKey::key` ([the test of the screen's saturation](ScreenKeyer.cpp#L952-L972) and [the sign
-rule](ScreenKeyer.cpp#L977-L981)), and the sizes in [`sizeScale`](ScreenKeyer.cpp#L1952-L1958),
-after [its comment](ScreenKeyer.cpp#L1939-L1948).
+differs: the Colour crop's fill in [`cropProcessMatte`](ScreenKeyer.cpp#L1763-L1779), the Inside
+Mask view in the function `render` ([its setup](ScreenKeyer.cpp#L2238-L2244) and [its pixel
+loop](ScreenKeyer.cpp#L2277-L2304)), the screen colour without saturation in the method
+`ScreenKey::key` ([the test of the screen's saturation](ScreenKeyer.cpp#L1008-L1028) and [the sign
+rule](ScreenKeyer.cpp#L1033-L1037)), the sizes in [`sizeScale`](ScreenKeyer.cpp#L1997-L2003),
+after [its comment](ScreenKeyer.cpp#L1984-L1993), and the tuning table in the class `TuningCurve`
+([its table](ScreenKeyer.cpp#L875-L895) and [its reading](ScreenKeyer.cpp#L911-L918)).
 
 In the default build, the cases of this section are documented expected failures (their twins bound
 the difference). The same suite has a mode for the compatibility build, set by the environment
@@ -88,8 +90,8 @@ Keylight at that aspect too in every case with a spatial size: both sides then w
 case's sizes. The cases without a spatial size keep square pixels on Keylight's side, where Keylight
 keeps the last column of its source (section 3).
 
-In that mode, the cases of sections 1.1 to 1.3, and those of section 1.4 at the aspect of 16/15,
-match Keylight at the standard tolerance, except one pixel of
+In that mode, the cases of sections 1.1 to 1.3 and 1.5, and those of section 1.4 at the aspect of
+16/15, match Keylight at the standard tolerance, except one pixel of
 `ScreenKeyer crop Colour, Colour, rollback 1`, 0.0185 off next to the fill at a rollback of 1.067;
 the same case at a size of 0.9375, a rollback of 1 on both sides, matches (section 4). The mode
 cannot test the compatibility build at an aspect of 2, since hostDemo's clips keep the aspect of its
@@ -185,6 +187,30 @@ Tests: the cases `ScreenKeyer PAR 2, …` and `ScreenKeyer PAR of the project, �
 a softness, a pre-blur, both despots and a rollback, at an aspect of 2 and at hostDemo's 16/15), for
 the default build at both aspects and for the compatibility build at 16/15 only; the renders
 `ScreenKeyer dilate along x at PAR 16/15` and `… along y …` check the default build.
+
+### 1.5 The tuning curve's table
+
+The tuning curve of [section 2](ScreenKeyer.md#2-tuning) is a B-spline in a warped level, which
+takes the levels 0, $\mu/2$, $\mu$, $(1 + \mu)/2$ and 1 ($\mu$ the Mid Tones At) to $u = 0$,
+$\tfrac14$, $\tfrac12$, $\tfrac34$ and 1. Keylight's renders match that curve sampled on a table of
+$n = 1024$ entries whose knots are the entries $\lfloor n q \rfloor$ of the five levels $q$, read
+with linear interpolation at $(n - 1)\,v$ for the level $v$: on a ramp of the primary channel
+through every entry, they match that rule to $2.5 \times 10^{-7}$ and differ from the warp
+evaluated exactly by up to $4.0 \times 10^{-3}$ in the output (Mid Tones At 0.5, gains 0, 2 and 0).
+A level $q$ is read at the entry $(n - 1)\,q$ while its knot sits at $\lfloor n q \rfloor$, and the
+last entry stops short of $u = 1$, so the curve is shifted from the warp by up to one entry in the
+level. The difference in $G$ is about $1.5 \times 10^{-3}$ per unit of gain difference at a Mid
+Tones At of 0.5, and grows near 1, where the top piece of the warp has few entries: 0.013 at 0.95,
+0.05 at 0.99 and 0.18 at 0.998 per unit of $G_\text{high} - G_\text{mid}$, so up to 0.35 for the
+gains 0, 2 and 0.
+
+The default build evaluates the warp exactly, with no table, so that the curve is placed at the
+levels that Mid Tones At sets; the compatibility build uses the table.
+
+Tests: the cases `ScreenKeyer shadow gain 1.5`, `… midtones gain 2`, `… highlights gain 0.3`,
+`ScreenKeyer tuning, mid tones at …` (0.25, 0.95 and 0), `ScreenKeyer tuning, green, gain 1.5` and
+`ScreenKeyer tuning, ramp of every level`; the render `ScreenKeyer tuning at white` checks the
+default build.
 
 ## 2. Behaviours that both builds follow
 

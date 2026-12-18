@@ -338,6 +338,12 @@ def _only(holes, spots):
 IMAGES["sk_holes"] = _only(True, False)
 IMAGES["sk_white_spots"] = _only(False, True)
 
+# A ramp of the blue primary over every level of a 1024-entry table:
+# (0.1, 0.15, v) with v = (x + 32 y) / 1023, opaque (for the tuning curve).
+IMAGES["sk_tuning_ramp"] = {
+    "nuke": ("0.1", "0.15", "(x + %d * y) / 1023." % WIDTH, "1"),
+    "py": lambda x, y: (.1, .15, (x + WIDTH * y) / 1023., 1.)}
+
 BLUE = {"screenColour": SCREENS["blue"]}
 GREEN = {"screenColour": SCREENS["green"]}
 RED = {"screenColour": SCREENS["red"]}
@@ -377,6 +383,9 @@ CASES += [
     sk("ScreenKeyer tuning, green, gain 1.5",
        dict(GREEN, midGain=.6, highGain=1.5, screenGain=1.5),
        source="sk_green"),
+    sk("ScreenKeyer tuning, ramp of every level",
+       dict(BLUE, midPoint=.5, lowGain=0., midGain=2., highGain=0.),
+       source="sk_tuning_ramp"),
     # a grey screen keys nothing
     sk("ScreenKeyer grey screen", {"screenColour": (.5, .5, .5)}),
 ]
@@ -869,6 +878,19 @@ KNOWN = {
         # 1.5); ScreenKeyer keeps the rule of the sizes from 1 (section 3.2
         # of ScreenKeyer.md). Five columns differ, by up to 0.066.
         ("ScreenKeyer rollback 0.5, clip 0.2-0.8, steps", twin(170, .066)),
+        # The tuning curve: ScreenKeyer evaluates the warp of its levels
+        # exactly; the reference's renders match the curve sampled on a
+        # table of 1024 entries whose knots are the entries floor(1024 q)
+        # of the levels q, read at 1023 v, shifted from the warp by up to
+        # one entry (the compatibility build's rule). Measured 2026-12-18.
+        ("ScreenKeyer shadow gain 1.5", twin(150, 2.3e-4)),
+        ("ScreenKeyer midtones gain 2", twin(565, 1.9e-3)),
+        ("ScreenKeyer highlights gain 0.3", twin(754, 1.6e-3)),
+        ("ScreenKeyer tuning, mid tones at 0.25", twin(617, 1.2e-3)),
+        ("ScreenKeyer tuning, mid tones at 0.95", twin(7, 3.3e-4)),
+        ("ScreenKeyer tuning, mid tones at 0", twin(720, 5.2e-4)),
+        ("ScreenKeyer tuning, green, gain 1.5", twin(337, 2.9e-3)),
+        ("ScreenKeyer tuning, ramp of every level", twin(597, 4.2e-3)),
         # Unpremultiply Result where the source alpha is 0 (Source Alpha
         # Normal): some of the reference's final alphas there are float
         # rounding residues of 3e-8 or 6e-8 instead of 0, which its division
@@ -883,9 +905,9 @@ KNOWN = {
 }
 
 # The compatibility mode (see COMPAT above). The documented differences that
-# the compatibility build reproduces (behaviours 1, 2, 3 and 6 of #729) are
-# expected to match, but for one pixel of the Colour fill under a rollback
-# (below).
+# the compatibility build reproduces (behaviours 1, 2, 3 and 6 of #729, and the
+# tuning table) are expected to match, but for one pixel of the Colour fill
+# under a rollback (below).
 _COMPAT_FIXED = [
     "ScreenKeyer crop Colour, Colour, softness 2",
     "ScreenKeyer crop Colour, Colour, rollback 1",
@@ -893,6 +915,14 @@ _COMPAT_FIXED = [
     "ScreenKeyer view Inside Mask, Add To Inside Mask",
     "ScreenKeyer view Inside Mask, Add To Inside Mask, Colour crop",
     "ScreenKeyer zero-saturation screen",
+    "ScreenKeyer shadow gain 1.5",
+    "ScreenKeyer midtones gain 2",
+    "ScreenKeyer highlights gain 0.3",
+    "ScreenKeyer tuning, mid tones at 0.25",
+    "ScreenKeyer tuning, mid tones at 0.95",
+    "ScreenKeyer tuning, mid tones at 0",
+    "ScreenKeyer tuning, green, gain 1.5",
+    "ScreenKeyer tuning, ramp of every level",
 ] + [_name for _name, _twin in KNOWN[DOCUMENTED]
      if _name.startswith("ScreenKeyer PAR ")
      and _name != "ScreenKeyer PAR of the project"]

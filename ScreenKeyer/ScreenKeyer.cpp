@@ -335,8 +335,10 @@ enum MaskComponentEnum
 #define kParamOutsideComponentLabel "OutM Component"
 #define kParamOutsideComponentHint "The channel of the OutM input that is the outside mask."
 
-// The size of the sampled tuning curve (see tuningTable()).
+#ifdef SCREENKEYER_KL_COMPAT
+// The size of the sampled tuning curve (see TuningCurve).
 static const int kTuningTableSize = 1024;
+#endif
 // The smallest Screen Gain: smaller ones, 0 included, key as this one (no division by zero).
 static const double kMinScreenGain = 1e-4;
 // The Status view: final alphas below this are transparent (black), and at least 1 minus this, opaque.
@@ -848,7 +850,8 @@ tuningSpline(double u,
     const double s = std::min(std::max(u, -1.), 2.) * 4.;
     double g = 0.;
 
-    for (int k = -6; k <= 10; ++k) {
+    // the basis functions of support [-2, 2] around s (the others are 0)
+    for (int k = (int)std::floor(s) - 1, kEnd = (int)std::floor(s) + 2; k <= kEnd; ++k) {
         const double c = (k <= 0) ? low : (k == 1) ? (low + mid) / 2 : (k == 2) ? mid : (k == 3) ? (mid + high) / 2 : high;
         g += c * bspline3(s - k);
     }
@@ -856,41 +859,94 @@ tuningSpline(double u,
     return g;
 }
 
-// The tuning curve sampled on kTuningTableSize entries: the levels 0, m/2, m, (1 + m)/2 and 1 (m the
-// mid point) are at the entries floor(n q), between which the warped level goes linearly from j/4 to
-// (j + 1)/4.
-std::vector<double>
-tuningTable(double midPoint,
-            double low,
-            double mid,
-            double high)
+// The tuning curve G of the primary channel's level v: the warp takes the levels 0, m/2, m, (1 + m)/2
+// and 1 (m the mid point) to the warped levels 0, 1/4, 1/2, 3/4 and 1, linearly in between, and G is
+// the spline of tuningSpline() at the warped level.
+class TuningCurve
 {
-    const int n = kTuningTableSize;
-    const double m = std::min(std::max(midPoint, 0.), 1.);
-    const int knots[5] = { 0, (int)std::floor(n * m / 2), (int)std::floor(n * m), (int)std::floor(n * (1 + m) / 2), n };
-    std::vector<double> table(n);
+public:
+    TuningCurve(double midPoint,
+                double low,
+                double mid,
+                double high)
+    {
+        const double m = std::min(std::max(midPoint, 0.), 1.);
 
-    for (int j = 0; j < 4; ++j) {
-        for (int i = knots[j]; i < knots[j + 1]; ++i) {
-            const double u = ( j + (double)(i - knots[j]) / (knots[j + 1] - knots[j]) ) / 4.;
-            table[i] = tuningSpline(u, low, mid, high);
+#ifdef SCREENKEYER_KL_COMPAT
+        // The reference implementation: the curve sampled on a table of n = 1024 entries, whose knots
+        // are the entries floor(n q) of the five levels q, read with linear interpolation at
+        // (n - 1) v (black-box renders of a ramp of every entry match this rule to 2.5e-7).
+        // Doubted: a level q is read at the entry (n - 1) q while its knot is at floor(n q), and the
+        // last entry stops short of the warped level 1, so the curve is shifted from the warp by up
+        // to one entry in the level. The difference in G is about 1.5e-3 per unit of gain
+        // difference at a mid point of 0.5, and grows near a mid point of 1, where the top piece
+        // has few entries: 0.013 at 0.95, 0.05 at 0.99 and 0.18 at 0.998 (0.35 for the gains 0, 2
+        // and 0).
+        // Changed: the warp is evaluated exactly, with no table.
+        const int n = kTuningTableSize;
+        const int knots[5] = { 0, (int)std::floor(n * m / 2), (int)std::floor(n * m), (int)std::floor(n * (1 + m) / 2), n };
+        _table.resize(n);
+        for (int j = 0; j < 4; ++j) {
+            for (int i = knots[j]; i < knots[j + 1]; ++i) {
+                const double u = ( j + (double)(i - knots[j]) / (knots[j + 1] - knots[j]) ) / 4.;
+                _table[i] = tuningSpline(u, low, mid, high);
+            }
         }
+#else
+        _levels[0] = 0.;
+        _levels[1] = m / 2;
+        _levels[2] = m;
+        _levels[3] = (1 + m) / 2;
+        _levels[4] = 1.;
+        _gains[0] = low;
+        _gains[1] = mid;
+        _gains[2] = high;
+#endif
     }
 
-    return table;
-}
+    // The gain at the level v, clamped to [0, 1] (a NaN reads as 0).
+    double operator()(double v) const
+    {
+        v = clamp01( std::isnan(v) ? 0. : v );
+#ifdef SCREENKEYER_KL_COMPAT
+        const int n = (int)_table.size();
+        const double x = v * (n - 1);
+        const int i = std::min( (int)std::floor(x), n - 2 );
+        const double f = x - i;
+
+        return _table[i] + f * (_table[i + 1] - _table[i]);
+#else
+        // the first piece that holds v and is not empty (at m = 0 or 1, two pieces are)
+        int j = 0;
+        while ( j < 3 && !(v <= _levels[j + 1] && _levels[j] < _levels[j + 1]) ) {
+            ++j;
+        }
+        const double u = ( j + (v - _levels[j]) / (_levels[j + 1] - _levels[j]) ) / 4.;
+
+        return tuningSpline(u, _gains[0], _gains[1], _gains[2]);
+#endif
+    }
+
+private:
+#ifdef SCREENKEYER_KL_COMPAT
+    std::vector<double> _table;
+#else
+    double _levels[5]; // the levels 0, m/2, m, (1 + m)/2 and 1
+    double _gains[3]; // the low, mid and high gains
+#endif
+};
 
 // The precomputed constants of one key (the alpha key or the despill key).
 class ScreenKey
 {
 public:
     // screen: the screen colour; bias: the alpha or despill bias; gain >= kMinScreenGain;
-    // balance in [0, 1]; tuning: the sampled tuning curve, empty for none.
+    // balance in [0, 1]; tuning: the tuning curve, null for none.
     ScreenKey(const double screen[3],
               const double bias[3],
               double gain,
               double balance,
-              const std::vector<double>* tuning)
+              const TuningCurve* tuning)
         : _gain(gain)
         , _tuning(tuning)
     {
@@ -972,7 +1028,7 @@ public:
 #endif
         double saturation = _weight[0] * x[0] + _weight[1] * x[1] + _weight[2] * x[2];
         if (_tuning) {
-            saturation += ( tuningGain(x[_primary]) - 1. ) * _inverseBias[_primary] * x[_primary];
+            saturation += ( (*_tuning)(x[_primary]) - 1. ) * _inverseBias[_primary] * x[_primary];
         }
 #ifdef SCREENKEYER_KL_COMPAT
         if (zeroSaturation) {
@@ -1008,19 +1064,8 @@ public:
     const double* screenGained() const { return _screenGained; }
 
 private:
-    double tuningGain(double v) const
-    {
-        const std::vector<double>& t = *_tuning;
-        const int n = (int)t.size();
-        const double x = clamp01( std::isnan(v) ? 0. : v ) * (n - 1);
-        const int i = std::min( (int)std::floor(x), n - 2 );
-        const double f = x - i;
-
-        return t[i] + f * (t[i + 1] - t[i]);
-    }
-
     double _gain;
-    const std::vector<double>* _tuning;
+    const TuningCurve* _tuning;
     double _screenGained[3];
     double _inverseBias[3];
     double _weight[3]; // the balance weights times the inverse bias
@@ -2066,11 +2111,8 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
     const double low = std::max(0., _shadowGain->getValueAtTime(time));
     const double mid = std::max(0., _midtonesGain->getValueAtTime(time));
     const double high = std::max(0., _highlightsGain->getValueAtTime(time));
-    std::vector<double> tuning;
-    if ( !(low == 1. && mid == 1. && high == 1.) ) {
-        tuning = tuningTable(midPoint, low, mid, high);
-    }
-    const std::vector<double>* tuningPtr = tuning.empty() ? 0 : &tuning;
+    const TuningCurve tuning(midPoint, low, mid, high);
+    const TuningCurve* tuningPtr = (low == 1. && mid == 1. && high == 1.) ? 0 : &tuning;
 
     // regions: the matte is needed over the rendered pixels plus the reach of its processing, and
     // the source over that plus the reach of the pre-blur (or all of it, for the crops)

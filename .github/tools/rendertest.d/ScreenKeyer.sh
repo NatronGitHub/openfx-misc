@@ -69,6 +69,11 @@ tests+=(
     # whatever the sign of its saturation.
     "ScreenKeyer zero-saturation screen, negative saturation|net.sf.openfx.ScreenKeyer|general|float|mean=0.2,0.1,0.5,1+tol=1e-6||-i Source=solid:0.2,0.1,0.5,1 -i InM=none -i OutM=none -i Bg=none balanceSet=1 screenColor=0.1,0.7,0.7 screenBalance=1 --frames 0"
     "ScreenKeyer zero-saturation screen, positive saturation|net.sf.openfx.ScreenKeyer|general|float|mean=0.2,0.5,0.1,1+tol=1e-6||-i Source=solid:0.2,0.5,0.1,1 -i InM=none -i OutM=none -i Bg=none balanceSet=1 screenColor=0.1,0.7,0.7 screenBalance=1 --frames 0"
+    # The tuning curve is the warp of its five levels evaluated exactly: at white, with Midtones Gain 2
+    # and Shadow and Highlights Gains 0, G(1) = 2/12, so (0.1, 0.15, 1), of saturation 0.875, keys by
+    # k = (2 (0.875) + (2/12 - 1) 2) / 1.3 = 0.064103: D = (0.087179, 0.130769, 0.942308), alpha
+    # 0.942308 (a 1024-entry table read at 1023 v, the compatibility build's, gives 0.939593 in blue).
+    "ScreenKeyer tuning at white|net.sf.openfx.ScreenKeyer|general|float|mean=0.087179,0.130769,0.942308,0.942308+tol=2e-6||-i Source=solid:0.1,0.15,1,1 -i InM=none -i OutM=none -i Bg=none balanceSet=1 screenColor=0.2,0.3,0.9 shadowGain=0 midtonesGain=2 highlightsGain=0 --frames 0"
     "ScreenKeyer view status|net.sf.openfx.ScreenKeyer|general|float|mean=0.5,0.5,0.5,1+tol=0.0005||$_sk show=6"
     # a huge key (gain 1e10 on a blue of 3e38: about 1e58) removes the whole pixel: the despilled
     # colour and the matte are 0, never NaN, also through the spatial stages
