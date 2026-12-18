@@ -480,17 +480,19 @@ CASES += [
             insideComponent="Luminance"), inm="sk_mask"),
 ]
 
-# Source alphas outside [0, 1] with Normal: the source alpha is capped at 1,
-# a negative one passes through (the colour goes negative)
+# Source alphas outside [0, 1] with Normal: the reference caps the source
+# alpha at 1 and passes a negative one through (the colour goes negative);
+# ScreenKeyer clamps it to [0, 1] (behaviour 1.9 of ScreenKeyer-compat.md)
 for _view in ("Final Result", "Status"):
     CASES.append(sk("ScreenKeyer source alpha Normal, out of range, %s, rgb"
                     % _view,
                     dict(BLUE, sourceAlphaHandling="Normal", show=_view),
                     source="sk_alpha_range", channels="rgb"))
 
-# Source alphas outside [0, 1] with Add To Inside Mask: the sum with the
-# inside mask is not clamped (above 1 the colour extrapolates); a negative
-# one counts as 0
+# Source alphas outside [0, 1] with Add To Inside Mask: the reference does
+# not clamp the sum with the inside mask (above 1 the colour extrapolates),
+# and a negative sum counts as 0; ScreenKeyer clamps the source alpha to
+# [0, 1] first (behaviour 1.8 of ScreenKeyer-compat.md)
 for _view, _inm in (("Final Result", None), ("Final Result", "sk_mask"),
                     ("Status", "sk_mask")):
     CASES.append(sk("ScreenKeyer source alpha Add To Inside Mask, out of "
@@ -500,8 +502,9 @@ for _view, _inm in (("Final Result", None), ("Final Result", "sk_mask"),
                                         if _inm else {})),
                     source="sk_alpha_range", inm=_inm, channels="rgb"))
 
-# The final alpha caps only the colour term at 1, so it leaves [0, 1]
-# with the source alpha (the Intermediate Result view clamps it)
+# The final alpha caps only the colour term at 1, so in the reference's
+# renders it leaves [0, 1] with the source alpha (the Intermediate Result
+# view clamps it); ScreenKeyer's stays within [0, 1]
 for _view in ("Final Result", "Combined Matte", "Intermediate Result"):
     CASES.append(sk("ScreenKeyer source alpha Normal, out of range, %s"
                     % _view,
@@ -819,6 +822,10 @@ _ALL_BUT_LAST = {"region": (0, 0, WIDTH - 1, HEIGHT)}
 _LAST = (WIDTH - 1, 0, WIDTH, HEIGHT)
 
 
+# The prefixes of the names of the cases with source alphas out of range.
+_SA_N = "ScreenKeyer source alpha Normal, out of range, "
+_SA_A = "ScreenKeyer source alpha Add To Inside Mask, out of range, "
+
 KNOWN = {
     ISSUE_GROW_ORDER: [
         # The order of the grow operator's offsets: the core rectangle first
@@ -922,6 +929,24 @@ KNOWN = {
         # 2026-12-18.
         ("ScreenKeyer dilate 1, Hard Colour 11", twin(225, 3.6e-4)),
         ("ScreenKeyer softness 1, Hard Colour 11", twin(565, 5.9e-4)),
+        # Source alphas outside [0, 1] (behaviours 1.8 and 1.9 of
+        # ScreenKeyer-compat.md): ScreenKeyer clamps the source alpha to
+        # [0, 1]; the reference's renders use it as it is with Add To Inside
+        # Mask (above 1 the colour extrapolates and the alpha goes above 1, a
+        # negative sum gives no inside mask) and cap it at 1 only with Normal
+        # (a negative one makes the colour and the alpha negative). The
+        # pixels of those alphas differ, 64 to 192 of 1024, by up to the
+        # whole signal (4 after the unpremultiply); measured 2026-12-18.
+        (_SA_N + "Final Result, rgb", twin(66, 0.84)),
+        (_SA_A + "Final Result, rgb", twin(164, 0.98)),
+        (_SA_A + "Final Result, with InM, rgb", twin(196, 0.98)),
+        (_SA_A + "Status, with InM, rgb", twin(196, 2.1)),
+        (_SA_N + "Final Result", twin(66, 0.84)),
+        (_SA_A + "Final Result, with InM", twin(196, 2.1)),
+        (_SA_N + "Combined Matte", twin(66, 0.46)),
+        (_SA_A + "Combined Matte, with InM", twin(196, 2.1)),
+        (_SA_A + "Intermediate Result, with InM", twin(74, 0.53)),
+        (_SA_N + "unpremultiply", twin(66, 4.2)),
         # The tuning curve: ScreenKeyer evaluates the warp of its levels
         # exactly; the reference's renders match the curve sampled on a
         # table of 1024 entries whose knots are the entries floor(1024 q)
@@ -949,9 +974,9 @@ KNOWN = {
 }
 
 # The compatibility mode (see COMPAT above). The documented differences that
-# the compatibility build reproduces (behaviours 1, 2, 3 and 6 of #729, and the
-# tuning table) are expected to match, but for one pixel of the Colour fill
-# under a rollback (below).
+# the compatibility build reproduces (behaviours 1, 2, 3 and 6 of #729, the
+# tuning table and the source alphas out of range) are expected to match, but
+# for one pixel of the Colour fill under a rollback (below).
 _COMPAT_FIXED = [
     "ScreenKeyer crop Colour, Colour, softness 2",
     "ScreenKeyer crop Colour, Colour, rollback 1",
@@ -967,6 +992,16 @@ _COMPAT_FIXED = [
     "ScreenKeyer tuning, mid tones at 0",
     "ScreenKeyer tuning, green, gain 1.5",
     "ScreenKeyer tuning, ramp of every level",
+    _SA_N + "Final Result, rgb",
+    _SA_A + "Final Result, rgb",
+    _SA_A + "Final Result, with InM, rgb",
+    _SA_A + "Status, with InM, rgb",
+    _SA_N + "Final Result",
+    _SA_A + "Final Result, with InM",
+    _SA_N + "Combined Matte",
+    _SA_A + "Combined Matte, with InM",
+    _SA_A + "Intermediate Result, with InM",
+    _SA_N + "unpremultiply",
 ] + [_name for _name, _twin in KNOWN[DOCUMENTED]
      if _name.startswith("ScreenKeyer PAR ")
      and _name != "ScreenKeyer PAR of the project"]

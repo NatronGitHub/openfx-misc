@@ -549,8 +549,8 @@ DOCUMENTED = {
         "to 57.344 for Screen Dilate), a range per format that no OFX "
         "descriptor can express: the descriptor keeps 0 to 50 (-50 to 50 "
         "for Screen Dilate), and the instance sets 0.028 of the source "
-        "format's width on the hosts that allow it (the maintainer's "
-        "decision, 2026-12-15)",
+        "format's width (in the compatibility build, the project's) on the "
+        "hosts that allow it (the maintainer's decision, 2026-12-15)",
         "screenPreBlur screenClipRollback screenDilate screenSoftness "
         "screenDespotBlack screenDespotWhite"),
 }

@@ -3,12 +3,12 @@
 ## TL;DR
 
 ScreenKeyer's parameters, views and equations follow those of Keylight, a commercial
-colour-difference keyer, and its tests compare the two renders pixel by pixel. Seven behaviours of
+colour-difference keyer, and its tests compare the two renders pixel by pixel. Nine behaviours of
 Keylight's renders look like defects and have a rule that is known, so the default build of
 ScreenKeyer does what a user can expect instead, and a build with the preprocessor macro
-`SCREENKEYER_KL_COMPAT` reproduces them. This document lists them, then the measured behaviours that
-both builds follow as features, then the differences that neither build reproduces, each with the
-test that shows it.
+`SCREENKEYER_KL_COMPAT` reproduces them. This document lists them, then the measured behaviours
+that both builds follow as features, then the differences that neither build reproduces, each with
+the test that shows it.
 
 ## Summary
 
@@ -20,15 +20,17 @@ renders with several threads change from one render to the next (section 3). Eve
 about Keylight is a statement about those renders: "the renders match …" means that a model with
 that rule reproduces them, not that Keylight is known to compute it that way.
 
-Seven behaviours of those renders break a property that a user can expect, so only the compatibility
+Nine behaviours of those renders break a property that a user can expect, so only the compatibility
 build reproduces them: a Colour crop's fill whose matte jumps as soon as a spatial size leaves 0, an
 Inside Mask view that shows a sum out of $[0, 1]$ instead of the mask that the matte uses, a screen
-colour without saturation that keys some pixels anyway, spatial sizes multiplied by the pixel aspect
-ratio, a tuning curve shifted from its levels by the table that samples it, mattes and masks kept at
-16 bits, and size sliders fitted to the project's width rather than the source's. Both builds follow
-the other measured behaviours, which are features of the method, and neither reproduces a few
-differences whose rule is not known: rounding residues, renders that change with the number of
-threads, and defects at the edges of the image or of the inputs' range.
+colour without saturation that keys some pixels anyway, spatial sizes multiplied by the pixel
+aspect ratio, a tuning curve shifted from its levels by the table that samples it, an inside mask
+that a source alpha outside $[0, 1]$ takes out of $[0, 1]$, a negative source alpha that makes the
+result negative, mattes and masks kept at 16 bits, and size sliders fitted to the project's width
+rather than the source's. Both builds follow the other measured behaviours, which are features of
+the method, and neither reproduces a few differences whose rule is not known: rounding residues,
+renders that change with the number of threads, and defects at the edges of the image or of the
+inputs' range.
 
 ## Introduction
 
@@ -39,9 +41,10 @@ the visible result of every stage), and, where a measured behaviour is an accide
 known, to do what a user can expect in the default build and to reproduce the accident in the
 compatibility build, for users who need renders closer to Keylight's. A user can expect continuity
 in a parameter, a view or an input that means what its name says (a mask view shows the mask, a
-screen colour with nothing to compare keys nothing), a size that does not depend on how the pixels
-are shaped, a gain curve placed at the levels that Mid Tones At sets, floating-point mattes, and a
-slider that fits the image. The seven exceptions are the behaviours of section 1.
+screen colour with nothing to compare keys nothing, a mask and a coverage stay within $[0, 1]$), a
+size that does not depend on how the pixels are shaped, a gain curve placed at the levels that
+Mid Tones At sets, floating-point mattes, and a slider that fits the image. The nine exceptions are
+the behaviours of section 1.
 
 The tests live in two places of the openfx-misc repository. The pixel comparisons with Keylight are
 the cases of [tests/nuke/cases/ScreenKeyer.py](../tests/nuke/cases/ScreenKeyer.py), named below by
@@ -54,15 +57,15 @@ renders that check ScreenKeyer alone, against values computed by hand, are those
 named "section N" go to [ScreenKeyer: the algorithm](ScreenKeyer.md); a plain "(section N)" is a
 section of this document.
 
-Section 1 lists the seven behaviours that only the compatibility build reproduces: the matte of the
+Section 1 lists the nine behaviours that only the compatibility build reproduces: the matte of the
 pixels that a Colour crop fills under spatial processing, the Inside Mask view with Add To Inside
 Mask, the key of a screen colour with no saturation, the spatial sizes on non-square pixels, the
-table of the tuning curve, the 16-bit mattes and masks, and the range of the size sliders. Section 2
-lists the measured behaviours that both builds follow as features of the method. Section 3 lists the
-differences that no build reproduces, because their rule is not known or they are rounding: values
-that Keylight's renders round, renders that change with the number of threads, and defects at the
-edges of the image or of the inputs' range. Section 4 lists the known differences that are still
-open.
+table of the tuning curve, Add To Inside Mask and Normal with a source alpha outside $[0, 1]$, the
+16-bit mattes and masks, and the range of the size sliders. Section 2 lists the measured behaviours
+that both builds follow as features of the method. Section 3 lists the differences that no build
+reproduces, because their rule is not known or they are rounding: values that Keylight's renders
+round, renders that change with the number of threads, and defects at the edges of the image or of
+the inputs' range. Section 4 lists the known differences that are still open.
 
 ## 1. The compatibility build
 
@@ -71,17 +74,19 @@ is set by hand on the compiler's command line (`-DSCREENKEYER_KL_COMPAT`). The p
 labels and their hints are the same in both builds, and describe the default build. The code of each
 behaviour sits in an `#ifdef SCREENKEYER_KL_COMPAT` block of [ScreenKeyer.cpp](ScreenKeyer.cpp),
 next to the default code, with a comment that says what the renders show and why the default
-differs: the Colour crop's fill in [`cropProcessMatte`](ScreenKeyer.cpp#L1803-L1819), the Inside
-Mask view in the function `render` ([its setup](ScreenKeyer.cpp#L2278-L2284) and [its pixel
-loop](ScreenKeyer.cpp#L2324-L2351)), the screen colour without saturation in the method
+differs: the Colour crop's fill in [`cropProcessMatte`](ScreenKeyer.cpp#L1801-L1817), the Inside
+Mask view in the function `render` ([its setup](ScreenKeyer.cpp#L2276-L2282) and [its pixel
+loop](ScreenKeyer.cpp#L2332-L2359)), the screen colour without saturation in the method
 `ScreenKey::key` ([the test of the screen's saturation](ScreenKeyer.cpp#L1021-L1041) and [the sign
-rule](ScreenKeyer.cpp#L1046-L1050)), the sizes in [`sizeScale`](ScreenKeyer.cpp#L2037-L2043), after
-[its comment](ScreenKeyer.cpp#L2024-L2033), the tuning table in the class `TuningCurve` ([its
-table](ScreenKeyer.cpp#L888-L908) and [its reading](ScreenKeyer.cpp#L924-L931)), the 16-bit mattes
-in [`processMatte`](ScreenKeyer.cpp#L1696-L1717) ([after the
-processing](ScreenKeyer.cpp#L1772-L1776)) and the masks in the function `render`
-([inside](ScreenKeyer.cpp#L2305-L2311) and [outside](ScreenKeyer.cpp#L2359-L2363)), and the sliders'
-range in [`updateSizeDisplayRanges`](ScreenKeyer.cpp#L2615-L2620).
+rule](ScreenKeyer.cpp#L1046-L1050)), the sizes in [`sizeScale`](ScreenKeyer.cpp#L2035-L2041),
+after [its comment](ScreenKeyer.cpp#L2022-L2031), the tuning table in the class `TuningCurve` ([its
+table](ScreenKeyer.cpp#L888-L908) and [its reading](ScreenKeyer.cpp#L924-L931)), the 16-bit
+mattes in [`processMatte`](ScreenKeyer.cpp#L1694-L1715) ([after the
+processing](ScreenKeyer.cpp#L1770-L1774)) and the masks in the function `render`
+([inside](ScreenKeyer.cpp#L2303-L2309) and [outside](ScreenKeyer.cpp#L2367-L2371)), the sliders'
+range in [`updateSizeDisplayRanges`](ScreenKeyer.cpp#L2627-L2632), and the source alpha in the
+function `render` ([Add To Inside Mask](ScreenKeyer.cpp#L2311-L2328) and
+[Normal](ScreenKeyer.cpp#L2405-L2415)).
 
 In the default build, the cases of this section are documented expected failures (their twins bound
 the difference). The same suite has a mode for the compatibility build, set by the environment
@@ -97,12 +102,12 @@ Keylight at that aspect too in every case with a spatial size: both sides then w
 case's sizes. The cases without a spatial size keep square pixels on Keylight's side, where Keylight
 keeps the last column of its source (section 3).
 
-In that mode, the cases of sections 1.1 to 1.3, 1.5 and 1.6, and those of section 1.4 at the aspect
-of 16/15, match Keylight at the standard tolerance, except one pixel of `ScreenKeyer crop Colour,
-Colour, rollback 1`, 0.0185 off next to the fill at a rollback of 1.067; the same case at a size of
-0.9375, a rollback of 1 on both sides, matches (section 4). The mode cannot test the compatibility
-build at an aspect of 2, since hostDemo's clips keep the aspect of its project, so the cases
-`ScreenKeyer PAR 2, …` repeat the checks at 16/15 there.
+In that mode, the cases of sections 1.1 to 1.3, 1.5, 1.6, 1.8 and 1.9, and those of section 1.4 at
+the aspect of 16/15, match Keylight at the standard tolerance, except one pixel of
+`ScreenKeyer crop Colour, Colour, rollback 1`, 0.0185 off next to the fill at a rollback of 1.067;
+the same case at a size of 0.9375, a rollback of 1 on both sides, matches (section 4). The mode
+cannot test the compatibility build at an aspect of 2, since hostDemo's clips keep the aspect of its
+project, so the cases `ScreenKeyer PAR 2, …` repeat the checks at 16/15 there.
 
 The other differences stay expected failures, with twins measured in that mode, all at 16/15 of
 their cases' sizes. Those of sections 2 to 4 are measured at the scaled sizes, where
@@ -263,6 +268,37 @@ Test: `test_param_ranges.py`, a documented difference of the six size parameters
 it compares the described ranges, which are the same in both. hostDemo does not report the range
 that an instance sets, so the instance's range has no automated test.
 
+### 1.8 Add To Inside Mask with a source alpha out of range
+
+With Source Alpha set to Add To Inside Mask, Keylight's renders match an inside mask
+$m + a(1 - m)$ of the mask $m$ and the source alpha $a$ as it is, neither clamped before the sum
+nor capped after it: a source alpha of 1.5 extrapolates the colour past the inside replace and
+raises the final alpha above 1, the Status view's blue weight goes above 1 too, and a negative sum
+gives no inside mask at all.
+
+The default build clamps the source alpha to $[0, 1]$ before the union, so that the inside mask
+stays a blend weight within $[0, 1]$, as Source Alpha Normal caps the source alpha at 1 in
+Keylight's renders too ([section 5](ScreenKeyer.md#5-masks-and-source-alpha)); a negative source
+alpha then adds nothing to the mask. The compatibility build uses the source alpha as it is.
+
+Tests: the cases `ScreenKeyer source alpha Add To Inside Mask, out of range, …` (source alphas
+from -1 to 3); the renders `ScreenKeyer Add To Inside Mask above 1` and `ScreenKeyer final alpha
+with a source alpha above 1` check the default build.
+
+### 1.9 Source Alpha Normal with a negative source alpha
+
+With Source Alpha set to Normal, Keylight's renders match a result multiplied by the source alpha
+capped at 1 but not clamped below 0: a negative source alpha makes the colour and the final alpha
+negative. The final alpha caps only the colour term at 1, $\max(\alpha_3, \min(\max_i C_{3,i},
+1))$, so it keeps that negative value.
+
+The default build clamps the source alpha to $[0, 1]$, so that the result stays a coverage within
+$[0, 1]$, as for a source alpha above 1; the compatibility build clamps it at 1 only.
+
+Tests: the cases `ScreenKeyer source alpha Normal, out of range, …` (source alphas from -1 to 3);
+the renders `ScreenKeyer source alpha Normal above 1` and `ScreenKeyer source alpha Normal below
+0` check the default build.
+
 ## 2. Behaviours that both builds follow
 
 Section 1 listed the behaviours that only one build reproduces. Both builds follow Keylight's
@@ -310,19 +346,9 @@ host never leaves undefined. Tests: the cases `ScreenKeyer inside mask, Inverted
 than the source` (and its Combined Matte) and `ScreenKeyer outside mask, Inverted Alpha, smaller
 than the source`, and the render `ScreenKeyer inverted mask outside its region of definition`.
 
-**The source alpha outside $[0, 1]$.** With Add To Inside Mask, the renders match an inside mask
-$m + a(1 - m)$ that is neither clamped before the sum nor capped after it: a source alpha of 1.5
-extrapolates the colour and raises the final alpha above 1, and the Status view's blue weight goes
-above 1 too. With Normal, they match a source alpha capped at 1 but not clamped below 0: a negative
-source alpha makes the colour and the final alpha negative, and a negative sum gives no inside mask.
-The final alpha caps only the colour term at 1, $\max(\alpha_3, \min(\max_i C_{3,i}, 1))$, and the
-Intermediate Result view clamps it to $[0, 1]$ ([section
-5](ScreenKeyer.md#5-masks-and-source-alpha)). Tests: the cases `ScreenKeyer source alpha Normal, out
-of range, …` and `ScreenKeyer source alpha Add To Inside Mask, out of range, …` (source alphas from
--1 to 3), and the renders `ScreenKeyer source alpha Normal above 1`, `ScreenKeyer Add To Inside Mask
-above 1` and `ScreenKeyer final alpha above 1`. hostDemo feeds finite values only, so NaN and
-infinite source alphas have no test: ScreenKeyer's rule for them (no inside mask, and Normal without
-effect) is its own ([section 5](ScreenKeyer.md#5-masks-and-source-alpha)).
+**Non-finite source alphas.** hostDemo feeds finite values only, so NaN and infinite source alphas
+have no test: ScreenKeyer's rule for them (they add nothing to the inside mask, and Normal ignores
+them) is its own ([section 5](ScreenKeyer.md#5-masks-and-source-alpha)).
 
 **NaN under spatial processing.** On a flat matte of 0.5, a NaN pixel softens, grows, erodes and
 closes in Keylight's renders exactly as a pixel of matte 1 (within $4.6 \times 10^{-5}$), and the
