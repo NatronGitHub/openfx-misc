@@ -779,6 +779,28 @@ CASES += [
     # black
     sk("ScreenKeyer zero-saturation screen",
        {"screenColour": (.1, .7, .7), "screenBalance": 1.}),
+    # the same screen at other gains, where ScreenKeyer's saturation stays
+    # exactly 0
+    sk("ScreenKeyer zero-saturation screen, gain 1.5",
+       {"screenColour": (.1, .7, .7), "screenBalance": 1.,
+        "screenGain": 1.5}),
+    sk("ScreenKeyer zero-saturation screen, gain 0.5",
+       {"screenColour": (.1, .7, .7), "screenBalance": 1.,
+        "screenGain": .5}, channels="a"),
+    sk("ScreenKeyer zero-saturation screen, gain 0.5, rgb",
+       {"screenColour": (.1, .7, .7), "screenBalance": 1.,
+        "screenGain": .5}, channels="rgb"),
+    # screens whose saturation in ScreenKeyer's arithmetic is a rounding
+    # residue: 5e-8, 2e-7 and -2e-7
+    sk("ScreenKeyer saturation residue",
+       {"screenColour": (.1, .6, .2), "screenBalance": 1.,
+        "alphaBias": (.5, .3, .1)}),
+    sk("ScreenKeyer larger saturation residue",
+       {"screenColour": (.1, .3, .9), "screenBalance": 1.,
+        "alphaBias": (.5, .1, .3)}),
+    sk("ScreenKeyer negative saturation residue",
+       {"screenColour": (.2, .9, .3), "screenBalance": 1.,
+        "alphaBias": (.5, .3, .1)}),
     sk("ScreenKeyer negative screen colour",
        {"screenColour": (-.1, .2, .9)}),
     sk("ScreenKeyer all-zero alpha bias", dict(BLUE, alphaBias=(0., 0., 0.))),
@@ -931,6 +953,15 @@ KNOWN = {
         # changing up to a radius of about 100: every pixel of the block
         # differs, by up to 0.0342 (measured 2026-12-18).
         ("ScreenKeyer softness 300, block", value_twin(.035)),
+        # Screens whose saturation is a rounding residue (ScreenKeyer-compat.md,
+        # section 3), no rule known: at a Screen Gain of 0.5 the reference's
+        # renders despill the colour of the 829 keyed pixels by a huge ratio
+        # (up to 2.3e6; the alpha matches, "..., gain 0.5"); with a residue
+        # of +5e-8 in ScreenKeyer's arithmetic, ScreenKeyer keys 34 pixels
+        # that the renders keep opaque (measured 2026-12-18).
+        ("ScreenKeyer zero-saturation screen, gain 0.5, rgb",
+         twin(838, 2.3e6)),
+        ("ScreenKeyer saturation residue", twin(36, 1.1)),
         # A Screen Replace of Hard Colour 11 after a Screen Dilate or a Screen
         # Softness of 1: the reference's renders differ from ScreenKeyer's by up
         # to 3.43e-4 (219 pixels) and 5.61e-4 (552 pixels), about two 16-bit
@@ -1020,6 +1051,9 @@ _COMPAT_FIXED = [
 # Its spatial sizes are 16/15 of the cases' on both sides, so the rollbacks
 # with both clips run at sizes between those of the default cases, and the
 # grow at 2.133 instead of 2.
+# In _COMPAT_KNOWN, None takes a case out of the known differences of that
+# mode, and _NO_TWIN keeps it a strict expected failure without a twin.
+_NO_TWIN = "no twin"
 _COMPAT_KNOWN = {
     ISSUE_GROW_ORDER: {
         # a dilate of 2.133: the pixel of #717 matches there
@@ -1053,6 +1087,16 @@ _COMPAT_KNOWN = {
         # the softness at 16/15 of 93, a box radius of 33 past the image
         # size: every pixel of the block, by up to 0.0211
         "ScreenKeyer softness 93, block": value_twin(.022),
+        # the saturation of (0.1, 0.7, 0.7) at balance 1 is exactly 0 at every
+        # gain in ScreenKeyer's arithmetic, so the compatibility build keys
+        # the pixels of negative saturation at a gain of 1.5 too, where the
+        # reference's renders key nothing: 829 pixels, by up to 1
+        "ScreenKeyer zero-saturation screen, gain 1.5": twin(838, 1.1),
+        # at a gain of 0.5 it gives an infinite ratio, so inf in the colour
+        # of the 829 keyed pixels, where the renders give up to 2.3e6: no
+        # finite bound exists; the alpha, case "..., gain 0.5", passes in
+        # this mode
+        "ScreenKeyer zero-saturation screen, gain 0.5, rgb": _NO_TWIN,
         # the scaled 16-bit cases (#749 above): 136 pixels up to 3.36e-4 and
         # 552 pixels up to 5.06e-4 at the sizes 1.067
         "ScreenKeyer dilate 1, Hard Colour 11": twin(140, 3.5e-4),
@@ -1069,6 +1113,7 @@ if COMPAT:
         _names = {_n for _n, _t in _entries}
         _entries += [(_n, _t) for _n, _t in _changes.items()
                      if _n not in _names]
-        KNOWN[_issue] = [(_n, _t) for _n, _t in _entries if _t is not None]
+        KNOWN[_issue] = [(_n, None if _t is _NO_TWIN else _t)
+                         for _n, _t in _entries if _t is not None]
     KNOWN = {_issue: _entries for _issue, _entries in KNOWN.items()
              if _entries}

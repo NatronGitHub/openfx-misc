@@ -164,19 +164,22 @@ renders then keep the pixels of positive saturation unchanged with an alpha of 1
 to transparent black: the renders match a key ratio of plus infinity for a negative saturation and
 of 0 for a positive one.
 
-At other gains, the screen's saturation is a rounding residue instead of an exact 0. Where that
-residue is positive, the renders match the ratio to it, and both builds compute that ratio too: each
-pixel is then kept or keyed to transparent black by the sign of its own saturation. Where it is
-negative, the ratio to it would key the pixels of negative saturation, as at an exact 0, but both
-builds key nothing there; no test covers a negative residue, and Keylight's renders of one were not
-measured.
+At other gains, Keylight's renders of the same colour no longer follow that rule, while
+ScreenKeyer's saturation of that colour stays exactly 0 at every gain, and where ScreenKeyer's own
+saturation is a tiny rounding residue, the renders follow its sign in some cases only; section 3
+gives the measurements.
 
 The default build keys nothing at a saturation of 0 or below, as for a grey screen ([section
 9](ScreenKeyer.md#9-edge-cases)): with nothing to compare, no pixel is keyed. The compatibility
-build reproduces the sign rule for an exact 0 only, so the two builds differ there alone.
+build reproduces the sign rule for a saturation that is exactly 0 in ScreenKeyer's arithmetic, which
+for (0.1, 0.7, 0.7) at balance 1 holds at every Screen Gain, while the renders keep the rule at a
+gain of 1 only: at 1.5 the compatibility build keys the pixels that the renders keep (section 3).
 
-Tests: the case `ScreenKeyer zero-saturation screen`; the renders `ScreenKeyer zero-saturation
-screen, negative saturation` and `…, positive saturation` check the default build.
+Tests: the case `ScreenKeyer zero-saturation screen`; at other gains and for residues, the cases
+`ScreenKeyer zero-saturation screen, gain 1.5`, `…, gain 0.5`, `…, gain 0.5, rgb`, `ScreenKeyer
+saturation residue`, `ScreenKeyer larger saturation residue` and `ScreenKeyer negative saturation
+residue` (section 3); the renders `ScreenKeyer zero-saturation screen, negative saturation` and `…,
+positive saturation` check the default build.
 
 ### 1.4 The spatial sizes on non-square pixels
 
@@ -383,6 +386,24 @@ some of Keylight's final alphas are residues of $3 \times 10^{-8}$ or $6 \times 
 rule was found for which pixels keep a residue. ScreenKeyer's alpha there is 0, and its
 unpremultiplied colour 0. Test: the case `ScreenKeyer unpremultiply, source alpha Normal, every
 stage`, a documented expected failure (80 of 1024 pixels differ, by up to 1 in colour).
+
+**Screen colours whose saturation is a rounding residue.** The screen (0.1, 0.7, 0.7) at a balance
+of 1 has a saturation of exactly 0 in ScreenKeyer's arithmetic at every Screen Gain, since its
+gained screen colour keeps its two equal channels equal, but Keylight's renders follow the sign rule
+of section 1.3 at a gain of 1 only: at 1.5 they key nothing, and at 0.5 they keep the alpha but
+despill the colour of the keyed pixels by a huge ratio, up to $2.3 \times 10^6$, as a ratio to a
+tiny residue would. Where ScreenKeyer's own saturation is a residue, the renders follow its sign in
+some cases only: (0.1, 0.3, 0.9) with an Alpha Bias of (0.5, 0.1, 0.3), a residue of
+$+2 \times 10^{-7}$, and (0.2, 0.9, 0.3) with (0.5, 0.3, 0.1), $-2 \times 10^{-7}$, match both
+builds, but (0.1, 0.6, 0.2) with (0.5, 0.3, 0.1), $+5 \times 10^{-8}$, keys 34 of 1024 pixels in
+both builds that the renders keep opaque. No rule is known for the sign of Keylight's residue, so
+neither build reproduces it. Tests: the cases `ScreenKeyer zero-saturation screen, gain 1.5`
+(matches the default build; in the compatibility mode a documented expected failure, 829 of 1024
+pixels by up to 1), `…, gain 0.5` (the alpha, matches both builds), `…, gain 0.5, rgb` (a documented
+expected failure in both modes: the colour of 829 pixels, by up to $2.3 \times 10^6$; the
+compatibility build's colour is infinite there, so that mode has no bound), `ScreenKeyer saturation
+residue` (a documented expected failure in both modes, 34 pixels by up to 1), and `ScreenKeyer
+larger saturation residue` and `ScreenKeyer negative saturation residue` (both match both builds).
 
 **The pre-blur and non-finite or huge values.** In Keylight's renders with a pre-blur, a NaN or an
 infinite source channel spoils the matte over the whole quadrant above and to the right of it, and
