@@ -13,7 +13,7 @@ that varies, so that every case sees keyed, partly keyed and opaque pixels.
 import os
 
 from cases.common import (DOCUMENTED, HEIGHT, IMAGES, PAR, WIDTH, _HASH, case,
-                          twin)
+                          twin, value_twin)
 
 CASES = []
 
@@ -37,9 +37,9 @@ PARAM_NAMES = {
 _OFX_NAME = {v: k for k, v in PARAM_NAMES.items()}
 
 # The reference's formats have square pixels unless a case sets nuke_par:
-# with the PAR of hostDemo's project and no spatial processing or pre-blur,
-# the reference loses the last column of its source (see "PAR of the
-# project" below).
+# with the PAR of hostDemo's project on its source and no spatial processing
+# or pre-blur, the reference loses the last column of that source (see "PAR
+# of the project" below).
 #
 # ScreenKeyer's spatial sizes are pixels whatever the pixel aspect ratio,
 # so on hostDemo (whose clips have its project's PAR, 16/15) they act as
@@ -134,6 +134,19 @@ for _name, _screen in SCREENS.items():
     IMAGES["sk_" + _name] = _screen_image(_screen)
 
 
+# The blue screen image with one pixel of 1e6 in its blue channel, at
+# (16, 16): finite, far above the image's range (for the pre-blur's sums).
+def _sk_big(x, y):
+    p = IMAGES["sk_blue"]["py"](x, y)
+    return p[:2] + (1e6,) + p[3:] if (x, y) == (16, 16) else p
+
+
+IMAGES["sk_big"] = {
+    "nuke": tuple(("x == 16 && y == 16 ? 1e6 : %s" % e) if i == 2 else e
+                  for i, e in enumerate(IMAGES["sk_blue"]["nuke"])),
+    "py": _sk_big}
+
+
 # A mask: luminance rising with y, alpha with x.
 def _sk_mask(x, y):
     lum = min(max((y - 6.) / 20., 0.), 1.)
@@ -144,6 +157,14 @@ IMAGES["sk_mask"] = {
     "nuke": ("min(max((y - 6) / 20, 0), 1)",) * 3
     + ("min(max((x - 8) / 16, 0), 1)",),
     "py": _sk_mask}
+
+# The same mask on a box smaller than the source, black outside it (on the
+# reference's side, a Crop with a black outside): hostDemo gives no pixels
+# there, which ScreenKeyer reads as transparent black (kOfxStatFailed of
+# clipGetImage in ofxImageEffect.h: "assume the image was black and
+# transparent"), so an inverted component is 1 outside the box.
+IMAGES["sk_mask_box"] = dict(IMAGES["sk_mask"], box=(8, 8, 24, 24),
+                             black=True)
 
 
 # Unpremultiply Result at tiny alphas, on an opaque warm colour (no blue
@@ -285,6 +306,26 @@ IMAGES["sk_cells"] = {
                   for f, s in zip((.8, .6, .3), (.2, .3, .9))) + ("1",),
     "py": _sk_cells}
 
+# A grow pair: on the screen, two grey pixels at (14, 16) and (14, 17), of
+# mattes `first` and 1 (the matte is about 1.615 t up to 1), two pixels to
+# the right of (12, 16) and (12, 17).
+def _grow_pair(first):
+    pixels = {(14, 16): first / 1.615, (14, 17): 1. / 1.615}
+
+    def pixel(x, y):
+        t = pixels.get((x, y), 0.)
+        return tuple(s + (f - s) * t
+                     for f, s in zip((.8, .6, .3), (.2, .3, .9))) + (1.,)
+    expr = "".join("x == %d && y == %d ? %r : " % (_x, _y, _t)
+                   for (_x, _y), _t in sorted(pixels.items())) + "0"
+    return {"nuke": tuple("%r + (%r - %r) * (%s)" % (s, f, s, expr)
+                          for f, s in zip((.8, .6, .3), (.2, .3, .9)))
+            + ("1",), "py": pixel}
+
+
+IMAGES["sk_grow_pair_99"] = _grow_pair(.99)
+IMAGES["sk_grow_pair_1"] = _grow_pair(1.)
+
 # Spots: the foreground on the left half with screen holes of 1 and 2
 # pixels, the screen on the right half with foreground spots of 1 and 2
 # pixels.
@@ -330,6 +371,12 @@ def _only(holes, spots):
 IMAGES["sk_holes"] = _only(True, False)
 IMAGES["sk_white_spots"] = _only(False, True)
 
+# A ramp of the blue primary over every level of a 1024-entry table:
+# (0.1, 0.15, v) with v = (x + 32 y) / 1023, opaque (for the tuning curve).
+IMAGES["sk_tuning_ramp"] = {
+    "nuke": ("0.1", "0.15", "(x + %d * y) / 1023." % WIDTH, "1"),
+    "py": lambda x, y: (.1, .15, (x + WIDTH * y) / 1023., 1.)}
+
 BLUE = {"screenColour": SCREENS["blue"]}
 GREEN = {"screenColour": SCREENS["green"]}
 RED = {"screenColour": SCREENS["red"]}
@@ -369,6 +416,9 @@ CASES += [
     sk("ScreenKeyer tuning, green, gain 1.5",
        dict(GREEN, midGain=.6, highGain=1.5, screenGain=1.5),
        source="sk_green"),
+    sk("ScreenKeyer tuning, ramp of every level",
+       dict(BLUE, midPoint=.5, lowGain=0., midGain=2., highGain=0.),
+       source="sk_tuning_ramp"),
     # a grey screen keys nothing
     sk("ScreenKeyer grey screen", {"screenColour": (.5, .5, .5)}),
 ]
@@ -404,6 +454,17 @@ for _comp in ("Luminance", "Inverted Luminance", "Alpha", "Inverted Alpha"):
                     dict(BLUE, insideComponent=_comp), inm="sk_mask"))
     CASES.append(sk("ScreenKeyer outside mask, %s" % _comp,
                     dict(BLUE, outsideComponent=_comp), outm="sk_mask"))
+# inverted masks smaller than the source: 1 outside their box
+CASES += [
+    sk("ScreenKeyer inside mask, Inverted Luminance, smaller than the source",
+       dict(BLUE, insideComponent="Inverted Luminance"), inm="sk_mask_box"),
+    sk("ScreenKeyer inside mask, Inverted Luminance, smaller than the "
+       "source, Combined Matte",
+       dict(BLUE, insideComponent="Inverted Luminance",
+            show="Combined Matte"), inm="sk_mask_box"),
+    sk("ScreenKeyer outside mask, Inverted Alpha, smaller than the source",
+       dict(BLUE, outsideComponent="Inverted Alpha"), outm="sk_mask_box"),
+]
 for _method in ("None", "Source", "Hard Colour", "Soft Colour"):
     CASES.append(sk("ScreenKeyer inside mask, %s, clip white 0.6" % _method,
                     dict(BLUE, insideComponent="Alpha", screenClipMax=.6,
@@ -439,17 +500,19 @@ CASES += [
             insideComponent="Luminance"), inm="sk_mask"),
 ]
 
-# Source alphas outside [0, 1] with Normal: the source alpha is capped at 1,
-# a negative one passes through (the colour goes negative)
+# Source alphas outside [0, 1] with Normal: the reference caps the source
+# alpha at 1 and passes a negative one through (the colour goes negative);
+# ScreenKeyer clamps it to [0, 1] (behaviour 1.9 of ScreenKeyer-compat.md)
 for _view in ("Final Result", "Status"):
     CASES.append(sk("ScreenKeyer source alpha Normal, out of range, %s, rgb"
                     % _view,
                     dict(BLUE, sourceAlphaHandling="Normal", show=_view),
                     source="sk_alpha_range", channels="rgb"))
 
-# Source alphas outside [0, 1] with Add To Inside Mask: the sum with the
-# inside mask is not clamped (above 1 the colour extrapolates); a negative
-# one counts as 0
+# Source alphas outside [0, 1] with Add To Inside Mask: the reference does
+# not clamp the sum with the inside mask (above 1 the colour extrapolates),
+# and a negative sum counts as 0; ScreenKeyer clamps the source alpha to
+# [0, 1] first (behaviour 1.8 of ScreenKeyer-compat.md)
 for _view, _inm in (("Final Result", None), ("Final Result", "sk_mask"),
                     ("Status", "sk_mask")):
     CASES.append(sk("ScreenKeyer source alpha Add To Inside Mask, out of "
@@ -459,8 +522,9 @@ for _view, _inm in (("Final Result", None), ("Final Result", "sk_mask"),
                                         if _inm else {})),
                     source="sk_alpha_range", inm=_inm, channels="rgb"))
 
-# The final alpha caps only the colour term at 1, so it leaves [0, 1]
-# with the source alpha (the Intermediate Result view clamps it)
+# The final alpha caps only the colour term at 1, so in the reference's
+# renders it leaves [0, 1] with the source alpha (the Intermediate Result
+# view clamps it); ScreenKeyer's stays within [0, 1]
 for _view in ("Final Result", "Combined Matte", "Intermediate Result"):
     CASES.append(sk("ScreenKeyer source alpha Normal, out of range, %s"
                     % _view,
@@ -565,6 +629,11 @@ CASES += [
        source="sk_block"),
     sk("ScreenKeyer softness 5", dict(BLUE, screenSoftness=5.),
        source="sk_block"),
+    # a box radius of the image size less one (31), then far past it
+    sk("ScreenKeyer softness 93, block", dict(BLUE, screenSoftness=93.),
+       source="sk_block"),
+    sk("ScreenKeyer softness 300, block", dict(BLUE, screenSoftness=300.),
+       source="sk_block"),
     sk("ScreenKeyer softness 2, random", dict(BLUE, screenSoftness=2.)),
     sk("ScreenKeyer pre-blur 3", dict(BLUE, preBlur=3.)),
     sk("ScreenKeyer pre-blur 3, softness 2", dict(BLUE, preBlur=3.,
@@ -599,6 +668,16 @@ for _size in (2.5, 3.5, 4.):
     CASES.append(sk("ScreenKeyer dilate %g, cells" % _size,
                     dict(BLUE, screenGrowShrink=_size), source="sk_cells"))
 
+# The grow is not monotone on grey mattes: at a Screen Dilate of 1.7,
+# raising the first pixel of the grow pair from 0.99 to 1 lowers the pixel
+# two to its left (behaviour "The grow skips dominated offsets" of
+# ScreenKeyer-compat.md, section 2).
+for _first in ("99", "1"):
+    CASES.append(sk("ScreenKeyer dilate 1.7, grow pair %s"
+                    % ("0.99" if _first == "99" else "1"),
+                    dict(BLUE, screenGrowShrink=1.7),
+                    source="sk_grow_pair_" + _first))
+
 # The spatial stages on axis-aligned edges and isolated spots, at whole
 # sizes (the operator of the reference matches there).
 for _size in (1., 2., 3., -1., -2.):
@@ -626,6 +705,15 @@ CASES += [
     sk("ScreenKeyer despot black and white 1, spots",
        dict(BLUE, screenDespotBlack=1., screenDespotWhite=1.),
        source="sk_spots"),
+    # A Hard Colour of 11 scales the change that the processing makes to the
+    # matte, and with it the 16-bit conversion of the matte (documented
+    # differences in both modes, below)
+    sk("ScreenKeyer dilate 1, Hard Colour 11",
+       dict(BLUE, screenGrowShrink=1., screenReplaceMethod="Hard Colour",
+            screenReplaceColour=(11., 11., 11.))),
+    sk("ScreenKeyer softness 1, Hard Colour 11",
+       dict(BLUE, screenSoftness=1., screenReplaceMethod="Hard Colour",
+            screenReplaceColour=(11., 11., 11.))),
     sk("ScreenKeyer softness 3, step", dict(BLUE, screenSoftness=3.),
        source="sk_step"),
     sk("ScreenKeyer dilate 1, softness 2, step",
@@ -673,6 +761,10 @@ CASES += [
        dict(BLUE, preBlur=2., screenGrowShrink=1.), source="sk_step"),
     sk("ScreenKeyer pre-blur 1.5, step", dict(BLUE, preBlur=1.5),
        source="sk_step"),
+    # a finite value far above the range: the reference's pre-blur leaves
+    # residues of it along its passes
+    sk("ScreenKeyer pre-blur 2, a pixel of 1e6", dict(BLUE, preBlur=2.),
+       source="sk_big"),
 ]
 
 # Non-square pixels: the reference multiplies each size by its source's
@@ -717,6 +809,28 @@ CASES += [
     # black
     sk("ScreenKeyer zero-saturation screen",
        {"screenColour": (.1, .7, .7), "screenBalance": 1.}),
+    # the same screen at other gains, where ScreenKeyer's saturation stays
+    # exactly 0
+    sk("ScreenKeyer zero-saturation screen, gain 1.5",
+       {"screenColour": (.1, .7, .7), "screenBalance": 1.,
+        "screenGain": 1.5}),
+    sk("ScreenKeyer zero-saturation screen, gain 0.5",
+       {"screenColour": (.1, .7, .7), "screenBalance": 1.,
+        "screenGain": .5}, channels="a"),
+    sk("ScreenKeyer zero-saturation screen, gain 0.5, rgb",
+       {"screenColour": (.1, .7, .7), "screenBalance": 1.,
+        "screenGain": .5}, channels="rgb"),
+    # screens whose saturation in ScreenKeyer's arithmetic is a rounding
+    # residue: 5e-8, 2e-7 and -2e-7
+    sk("ScreenKeyer saturation residue",
+       {"screenColour": (.1, .6, .2), "screenBalance": 1.,
+        "alphaBias": (.5, .3, .1)}),
+    sk("ScreenKeyer larger saturation residue",
+       {"screenColour": (.1, .3, .9), "screenBalance": 1.,
+        "alphaBias": (.5, .1, .3)}),
+    sk("ScreenKeyer negative saturation residue",
+       {"screenColour": (.2, .9, .3), "screenBalance": 1.,
+        "alphaBias": (.5, .3, .1)}),
     sk("ScreenKeyer negative screen colour",
        {"screenColour": (-.1, .2, .9)}),
     sk("ScreenKeyer all-zero alpha bias", dict(BLUE, alphaBias=(0., 0., 0.))),
@@ -765,6 +879,10 @@ _ALL_BUT_LAST = {"region": (0, 0, WIDTH - 1, HEIGHT)}
 _LAST = (WIDTH - 1, 0, WIDTH, HEIGHT)
 
 
+# The prefixes of the names of the cases with source alphas out of range.
+_SA_N = "ScreenKeyer source alpha Normal, out of range, "
+_SA_A = "ScreenKeyer source alpha Add To Inside Mask, out of range, "
+
 KNOWN = {
     ISSUE_GROW_ORDER: [
         # The order of the grow operator's offsets: the core rectangle first
@@ -791,12 +909,16 @@ KNOWN = {
         # #719: with the PAR of hostDemo's project (768/720) on the
         # reference side and no spatial processing or pre-blur, the
         # reference's output loses the last column of its source (x = 31:
-        # colour 0, alpha as for a black pixel), a defect that depends on
-        # the project's PAR alone; ScreenKeyer keeps it, and so does the
-        # reference with any spatial stage (the cases "PAR of the project,
-        # ..."). The twin compares the other columns at the standard
-        # tolerance; the last column has no bound, as its 32 pixels all
-        # differ by up to 1, the whole range.
+        # colour 0, alpha as for a black pixel), a defect; ScreenKeyer keeps
+        # it, and so does the reference with any spatial stage (the cases
+        # "PAR of the project, ..."). The format here sets the PAR of both
+        # the source and the project, but it is the source's that counts:
+        # at the project's PAR alone the column is kept. It is lost at some
+        # widths only (30, 32, 33 and 40 pixels at this PAR, not 31) and at
+        # some PARs only (not 4/3, 1.5 or 2), with no rule found, so no
+        # build reproduces it (measured 2026-12-18). The twin compares the
+        # other columns at the standard tolerance; the last column has no
+        # bound, as its 32 pixels all differ by up to 1, the whole range.
         ("ScreenKeyer PAR of the project", _ALL_BUT_LAST),
         # Behaviour 1: where a Colour crop fills the source and a spatial
         # stage is on, ScreenKeyer keeps the Edge Colour's key; the
@@ -850,6 +972,66 @@ KNOWN = {
         # 1.5); ScreenKeyer keeps the rule of the sizes from 1 (section 3.2
         # of ScreenKeyer.md). Five columns differ, by up to 0.066.
         ("ScreenKeyer rollback 0.5, clip 0.2-0.8, steps", twin(170, .066)),
+        # A pre-blur over a pixel of 1e6: the reference's renders leave
+        # residues of it along the blur's passes, which come from the order
+        # of a running sum (no rule found); ScreenKeyer's blur leaves none.
+        # 128 pixels differ, by up to 0.0144 (measured 2026-12-18).
+        ("ScreenKeyer pre-blur 2, a pixel of 1e6", twin(132, .015)),
+        # A Screen Softness past the image size (ScreenKeyer-compat.md,
+        # section 3): from a box radius of 32 on a 32-pixel image,
+        # ScreenKeyer's blur stops growing, and the reference's renders keep
+        # changing up to a radius of about 100: every pixel of the block
+        # differs, by up to 0.0342 (measured 2026-12-18).
+        ("ScreenKeyer softness 300, block", value_twin(.035)),
+        # Screens whose saturation is a rounding residue (ScreenKeyer-compat.md,
+        # section 3), no rule known: at a Screen Gain of 0.5 the reference's
+        # renders despill the colour of the 829 keyed pixels by a huge ratio
+        # (up to 2.3e6; the alpha matches, "..., gain 0.5"); with a residue
+        # of +5e-8 in ScreenKeyer's arithmetic, ScreenKeyer keys 34 pixels
+        # that the renders keep opaque (measured 2026-12-18).
+        ("ScreenKeyer zero-saturation screen, gain 0.5, rgb",
+         twin(838, 2.3e6)),
+        ("ScreenKeyer saturation residue", twin(36, 1.1)),
+        # A Screen Replace of Hard Colour 11 after a Screen Dilate or a Screen
+        # Softness of 1: the reference's renders differ from ScreenKeyer's by up
+        # to 3.43e-4 (219 pixels) and 5.61e-4 (552 pixels), about two 16-bit
+        # steps scaled by 11, and the compatibility build's 16-bit matte does
+        # not remove the difference (below); no rule found
+        # (https://github.com/NatronGitHub/openfx-misc/issues/749). Measured
+        # 2026-12-18.
+        ("ScreenKeyer dilate 1, Hard Colour 11", twin(225, 3.6e-4)),
+        ("ScreenKeyer softness 1, Hard Colour 11", twin(565, 5.9e-4)),
+        # Source alphas outside [0, 1] (behaviours 1.8 and 1.9 of
+        # ScreenKeyer-compat.md): ScreenKeyer clamps the source alpha to
+        # [0, 1]; the reference's renders use it as it is with Add To Inside
+        # Mask (above 1 the colour extrapolates and the alpha goes above 1, a
+        # negative sum gives no inside mask) and cap it at 1 only with Normal
+        # (a negative one makes the colour and the alpha negative). The
+        # pixels of those alphas differ, 64 to 192 of 1024, by up to the
+        # whole signal (4 after the unpremultiply); measured 2026-12-18.
+        (_SA_N + "Final Result, rgb", twin(66, 0.84)),
+        (_SA_A + "Final Result, rgb", twin(164, 0.98)),
+        (_SA_A + "Final Result, with InM, rgb", twin(196, 0.98)),
+        (_SA_A + "Status, with InM, rgb", twin(196, 2.1)),
+        (_SA_N + "Final Result", twin(66, 0.84)),
+        (_SA_A + "Final Result, with InM", twin(196, 2.1)),
+        (_SA_N + "Combined Matte", twin(66, 0.46)),
+        (_SA_A + "Combined Matte, with InM", twin(196, 2.1)),
+        (_SA_A + "Intermediate Result, with InM", twin(74, 0.53)),
+        (_SA_N + "unpremultiply", twin(66, 4.2)),
+        # The tuning curve: ScreenKeyer evaluates the warp of its levels
+        # exactly; the reference's renders match the curve sampled on a
+        # table of 1024 entries whose knots are the entries floor(1024 q)
+        # of the levels q, read at 1023 v, shifted from the warp by up to
+        # one entry (the compatibility build's rule). Measured 2026-12-18.
+        ("ScreenKeyer shadow gain 1.5", twin(150, 2.3e-4)),
+        ("ScreenKeyer midtones gain 2", twin(565, 1.9e-3)),
+        ("ScreenKeyer highlights gain 0.3", twin(754, 1.6e-3)),
+        ("ScreenKeyer tuning, mid tones at 0.25", twin(617, 1.2e-3)),
+        ("ScreenKeyer tuning, mid tones at 0.95", twin(7, 3.3e-4)),
+        ("ScreenKeyer tuning, mid tones at 0", twin(720, 5.2e-4)),
+        ("ScreenKeyer tuning, green, gain 1.5", twin(337, 2.9e-3)),
+        ("ScreenKeyer tuning, ramp of every level", twin(597, 4.2e-3)),
         # Unpremultiply Result where the source alpha is 0 (Source Alpha
         # Normal): some of the reference's final alphas there are float
         # rounding residues of 3e-8 or 6e-8 instead of 0, which its division
@@ -864,9 +1046,9 @@ KNOWN = {
 }
 
 # The compatibility mode (see COMPAT above). The documented differences that
-# the compatibility build reproduces (behaviours 1, 2, 3 and 6 of #729) are
-# expected to match, but for one pixel of the Colour fill under a rollback
-# (below).
+# the compatibility build reproduces (behaviours 1, 2, 3 and 6 of #729, the
+# tuning table and the source alphas out of range) are expected to match, but
+# for one pixel of the Colour fill under a rollback (below).
 _COMPAT_FIXED = [
     "ScreenKeyer crop Colour, Colour, softness 2",
     "ScreenKeyer crop Colour, Colour, rollback 1",
@@ -874,6 +1056,24 @@ _COMPAT_FIXED = [
     "ScreenKeyer view Inside Mask, Add To Inside Mask",
     "ScreenKeyer view Inside Mask, Add To Inside Mask, Colour crop",
     "ScreenKeyer zero-saturation screen",
+    "ScreenKeyer shadow gain 1.5",
+    "ScreenKeyer midtones gain 2",
+    "ScreenKeyer highlights gain 0.3",
+    "ScreenKeyer tuning, mid tones at 0.25",
+    "ScreenKeyer tuning, mid tones at 0.95",
+    "ScreenKeyer tuning, mid tones at 0",
+    "ScreenKeyer tuning, green, gain 1.5",
+    "ScreenKeyer tuning, ramp of every level",
+    _SA_N + "Final Result, rgb",
+    _SA_A + "Final Result, rgb",
+    _SA_A + "Final Result, with InM, rgb",
+    _SA_A + "Status, with InM, rgb",
+    _SA_N + "Final Result",
+    _SA_A + "Final Result, with InM",
+    _SA_N + "Combined Matte",
+    _SA_A + "Combined Matte, with InM",
+    _SA_A + "Intermediate Result, with InM",
+    _SA_N + "unpremultiply",
 ] + [_name for _name, _twin in KNOWN[DOCUMENTED]
      if _name.startswith("ScreenKeyer PAR ")
      and _name != "ScreenKeyer PAR of the project"]
@@ -881,6 +1081,9 @@ _COMPAT_FIXED = [
 # Its spatial sizes are 16/15 of the cases' on both sides, so the rollbacks
 # with both clips run at sizes between those of the default cases, and the
 # grow at 2.133 instead of 2.
+# In _COMPAT_KNOWN, None takes a case out of the known differences of that
+# mode, and _NO_TWIN keeps it a strict expected failure without a twin.
+_NO_TWIN = "no twin"
 _COMPAT_KNOWN = {
     ISSUE_GROW_ORDER: {
         # a dilate of 2.133: the pixel of #717 matches there
@@ -911,6 +1114,23 @@ _COMPAT_KNOWN = {
             [_ALL_BUT_LAST, dict(twin(27, .35), region=_LAST)],
         "ScreenKeyer pre-blur 3.2, inside mask":
             [_ALL_BUT_LAST, dict(twin(27, .35), region=_LAST)],
+        # the softness at 16/15 of 93, a box radius of 33 past the image
+        # size: every pixel of the block, by up to 0.0211
+        "ScreenKeyer softness 93, block": value_twin(.022),
+        # the saturation of (0.1, 0.7, 0.7) at balance 1 is exactly 0 at every
+        # gain in ScreenKeyer's arithmetic, so the compatibility build keys
+        # the pixels of negative saturation at a gain of 1.5 too, where the
+        # reference's renders key nothing: 829 pixels, by up to 1
+        "ScreenKeyer zero-saturation screen, gain 1.5": twin(838, 1.1),
+        # at a gain of 0.5 it gives an infinite ratio, so inf in the colour
+        # of the 829 keyed pixels, where the renders give up to 2.3e6: no
+        # finite bound exists; the alpha, case "..., gain 0.5", passes in
+        # this mode
+        "ScreenKeyer zero-saturation screen, gain 0.5, rgb": _NO_TWIN,
+        # the scaled 16-bit cases (#749 above): 136 pixels up to 3.36e-4 and
+        # 552 pixels up to 5.06e-4 at the sizes 1.067
+        "ScreenKeyer dilate 1, Hard Colour 11": twin(140, 3.5e-4),
+        "ScreenKeyer softness 1, Hard Colour 11": twin(565, 5.3e-4),
         # the float residues of the final alpha: 112 pixels at these sizes
         "ScreenKeyer unpremultiply, source alpha Normal, every stage":
             twin(123, 1.1),
@@ -923,6 +1143,7 @@ if COMPAT:
         _names = {_n for _n, _t in _entries}
         _entries += [(_n, _t) for _n, _t in _changes.items()
                      if _n not in _names]
-        KNOWN[_issue] = [(_n, _t) for _n, _t in _entries if _t is not None]
+        KNOWN[_issue] = [(_n, None if _t is _NO_TWIN else _t)
+                         for _n, _t in _entries if _t is not None]
     KNOWN = {_issue: _entries for _issue, _entries in KNOWN.items()
              if _entries}

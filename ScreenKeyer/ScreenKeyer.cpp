@@ -253,8 +253,8 @@ enum ReplaceEnum
 #define kParamSourceAlphaLabel "Source Alpha"
 #define kParamSourceAlphaHint "What to do with the alpha of the source."
 #define kParamSourceAlphaOptionIgnore "Ignore", "The source alpha is not used.", "ignore"
-#define kParamSourceAlphaOptionAddToInsideMask "Add To Inside Mask", "The source alpha is added to the inside mask (their union, m + a - m a).", "addtoinsidemask"
-#define kParamSourceAlphaOptionNormal "Normal", "The result is multiplied by the source alpha, capped at 1.", "normal"
+#define kParamSourceAlphaOptionAddToInsideMask "Add To Inside Mask", "The source alpha, clamped to [0, 1], is added to the inside mask (their union, m + a - m a).", "addtoinsidemask"
+#define kParamSourceAlphaOptionNormal "Normal", "The result is multiplied by the source alpha, clamped to [0, 1].", "normal"
 enum SourceAlphaEnum
 {
     eSourceAlphaIgnore = 0,
@@ -335,8 +335,10 @@ enum MaskComponentEnum
 #define kParamOutsideComponentLabel "OutM Component"
 #define kParamOutsideComponentHint "The channel of the OutM input that is the outside mask."
 
-// The size of the sampled tuning curve (see tuningTable()).
+#ifdef SCREENKEYER_KL_COMPAT
+// The size of the sampled tuning curve (see TuningCurve).
 static const int kTuningTableSize = 1024;
+#endif
 // The smallest Screen Gain: smaller ones, 0 included, key as this one (no division by zero).
 static const double kMinScreenGain = 1e-4;
 // The Status view: final alphas below this are transparent (black), and at least 1 minus this, opaque.
@@ -386,6 +388,19 @@ clamp01(double v)
 {
     return v < 0. ? 0. : (v > 1. ? 1. : v);
 }
+
+#ifdef SCREENKEYER_KL_COMPAT
+// The reference implementation keeps its mattes and masks at 16 bits: v in [0, 1] truncated (or
+// rounded) to a multiple of 1 / steps.
+inline double
+quantize16(double v,
+           double steps,
+           bool round)
+{
+    return std::floor(clamp01(v) * steps + (round ? 0.5 : 0.)) / steps;
+}
+
+#endif
 
 // The matte a raised to the largest channel of the colour c, clamped to [0, 1]: a NaN channel drops
 // out, and a NaN matte stays NaN (chainMax).
@@ -848,7 +863,8 @@ tuningSpline(double u,
     const double s = std::min(std::max(u, -1.), 2.) * 4.;
     double g = 0.;
 
-    for (int k = -6; k <= 10; ++k) {
+    // the basis functions of support [-2, 2] around s (the others are 0)
+    for (int k = (int)std::floor(s) - 1, kEnd = (int)std::floor(s) + 2; k <= kEnd; ++k) {
         const double c = (k <= 0) ? low : (k == 1) ? (low + mid) / 2 : (k == 2) ? mid : (k == 3) ? (mid + high) / 2 : high;
         g += c * bspline3(s - k);
     }
@@ -856,41 +872,94 @@ tuningSpline(double u,
     return g;
 }
 
-// The tuning curve sampled on kTuningTableSize entries: the levels 0, m/2, m, (1 + m)/2 and 1 (m the
-// mid point) are at the entries floor(n q), between which the warped level goes linearly from j/4 to
-// (j + 1)/4.
-std::vector<double>
-tuningTable(double midPoint,
-            double low,
-            double mid,
-            double high)
+// The tuning curve G of the primary channel's level v: the warp takes the levels 0, m/2, m, (1 + m)/2
+// and 1 (m the mid point) to the warped levels 0, 1/4, 1/2, 3/4 and 1, linearly in between, and G is
+// the spline of tuningSpline() at the warped level.
+class TuningCurve
 {
-    const int n = kTuningTableSize;
-    const double m = std::min(std::max(midPoint, 0.), 1.);
-    const int knots[5] = { 0, (int)std::floor(n * m / 2), (int)std::floor(n * m), (int)std::floor(n * (1 + m) / 2), n };
-    std::vector<double> table(n);
+public:
+    TuningCurve(double midPoint,
+                double low,
+                double mid,
+                double high)
+    {
+        const double m = std::min(std::max(midPoint, 0.), 1.);
 
-    for (int j = 0; j < 4; ++j) {
-        for (int i = knots[j]; i < knots[j + 1]; ++i) {
-            const double u = ( j + (double)(i - knots[j]) / (knots[j + 1] - knots[j]) ) / 4.;
-            table[i] = tuningSpline(u, low, mid, high);
+#ifdef SCREENKEYER_KL_COMPAT
+        // The reference implementation: the curve sampled on a table of n = 1024 entries, whose knots
+        // are the entries floor(n q) of the five levels q, read with linear interpolation at
+        // (n - 1) v (black-box renders of a ramp of every entry match this rule to 2.5e-7).
+        // Doubted: a level q is read at the entry (n - 1) q while its knot is at floor(n q), and the
+        // last entry stops short of the warped level 1, so the curve is shifted from the warp by up
+        // to one entry in the level. The difference in G is about 1.5e-3 per unit of gain
+        // difference at a mid point of 0.5, and grows near a mid point of 1, where the top piece
+        // has few entries: 0.013 at 0.95, 0.05 at 0.99 and 0.18 at 0.998 (0.35 for the gains 0, 2
+        // and 0).
+        // Changed: the warp is evaluated exactly, with no table.
+        const int n = kTuningTableSize;
+        const int knots[5] = { 0, (int)std::floor(n * m / 2), (int)std::floor(n * m), (int)std::floor(n * (1 + m) / 2), n };
+        _table.resize(n);
+        for (int j = 0; j < 4; ++j) {
+            for (int i = knots[j]; i < knots[j + 1]; ++i) {
+                const double u = ( j + (double)(i - knots[j]) / (knots[j + 1] - knots[j]) ) / 4.;
+                _table[i] = tuningSpline(u, low, mid, high);
+            }
         }
+#else
+        _levels[0] = 0.;
+        _levels[1] = m / 2;
+        _levels[2] = m;
+        _levels[3] = (1 + m) / 2;
+        _levels[4] = 1.;
+        _gains[0] = low;
+        _gains[1] = mid;
+        _gains[2] = high;
+#endif
     }
 
-    return table;
-}
+    // The gain at the level v, clamped to [0, 1] (a NaN reads as 0).
+    double operator()(double v) const
+    {
+        v = clamp01( std::isnan(v) ? 0. : v );
+#ifdef SCREENKEYER_KL_COMPAT
+        const int n = (int)_table.size();
+        const double x = v * (n - 1);
+        const int i = std::min( (int)std::floor(x), n - 2 );
+        const double f = x - i;
+
+        return _table[i] + f * (_table[i + 1] - _table[i]);
+#else
+        // the first piece that holds v and is not empty (at m = 0 or 1, two pieces are)
+        int j = 0;
+        while ( j < 3 && !(v <= _levels[j + 1] && _levels[j] < _levels[j + 1]) ) {
+            ++j;
+        }
+        const double u = ( j + (v - _levels[j]) / (_levels[j + 1] - _levels[j]) ) / 4.;
+
+        return tuningSpline(u, _gains[0], _gains[1], _gains[2]);
+#endif
+    }
+
+private:
+#ifdef SCREENKEYER_KL_COMPAT
+    std::vector<double> _table;
+#else
+    double _levels[5]; // the levels 0, m/2, m, (1 + m)/2 and 1
+    double _gains[3]; // the low, mid and high gains
+#endif
+};
 
 // The precomputed constants of one key (the alpha key or the despill key).
 class ScreenKey
 {
 public:
     // screen: the screen colour; bias: the alpha or despill bias; gain >= kMinScreenGain;
-    // balance in [0, 1]; tuning: the sampled tuning curve, empty for none.
+    // balance in [0, 1]; tuning: the tuning curve, null for none.
     ScreenKey(const double screen[3],
               const double bias[3],
               double gain,
               double balance,
-              const std::vector<double>* tuning)
+              const TuningCurve* tuning)
         : _gain(gain)
         , _tuning(tuning)
     {
@@ -972,7 +1041,7 @@ public:
 #endif
         double saturation = _weight[0] * x[0] + _weight[1] * x[1] + _weight[2] * x[2];
         if (_tuning) {
-            saturation += ( tuningGain(x[_primary]) - 1. ) * _inverseBias[_primary] * x[_primary];
+            saturation += ( (*_tuning)(x[_primary]) - 1. ) * _inverseBias[_primary] * x[_primary];
         }
 #ifdef SCREENKEYER_KL_COMPAT
         if (zeroSaturation) {
@@ -1008,19 +1077,8 @@ public:
     const double* screenGained() const { return _screenGained; }
 
 private:
-    double tuningGain(double v) const
-    {
-        const std::vector<double>& t = *_tuning;
-        const int n = (int)t.size();
-        const double x = clamp01( std::isnan(v) ? 0. : v ) * (n - 1);
-        const int i = std::min( (int)std::floor(x), n - 2 );
-        const double f = x - i;
-
-        return t[i] + f * (t[i + 1] - t[i]);
-    }
-
     double _gain;
-    const std::vector<double>* _tuning;
+    const TuningCurve* _tuning;
     double _screenGained[3];
     double _inverseBias[3];
     double _weight[3]; // the balance weights times the inverse bias
@@ -1255,13 +1313,12 @@ growKernel(double radius,
 // has a larger weight and a value at least a_j: that neighbour already counted the same edge. An
 // erosion is 1 - grow(1 - a). This follows the reference implementation's renders
 // (ScreenKeyer-compat.md, section 4, for the sizes that differ).
-// Doubted: the skip makes the operator non-monotone on grey mattes: with a Screen Dilate of 1.7, a
-// pixel whose neighbours at (2, 0) and (2, 1) are 0.99 and 1 gets 0.835, and raising the first to
-// 1 lowers it to 0.700.
-// Kept: the chain alone counts a straight edge several times, through the neighbours (-1, -1),
-// (-1, 0) and (-1, 1), and overshoots the sub-pixel coverage; the skip removes part of that. Just
-// past a straight edge, a size of 0.75 gives 0.834 against the ideal 0.75, where the full chain
-// gives 0.890.
+// The skip is part of the sub-pixel design: the chain alone counts a straight edge several times,
+// through the neighbours (-1, -1), (-1, 0) and (-1, 1), and overshoots the sub-pixel coverage; the
+// skip removes part of that. Just past a straight edge, a size of 0.75 gives 0.834 against the ideal
+// 0.75, where the full chain gives 0.890. The price is that the operator is not monotone on grey
+// mattes: with a Screen Dilate of 1.7, a pixel whose neighbours at (2, 0) and (2, 1) are 0.99 and
+// 1 gets 0.835, and raising the first to 1 lowers it to 0.700.
 //
 // Shortcuts give the chain's value up to the rounding of its last lerp: where the matte is uniform
 // over the kernel's square, the centre (weight 1, never skipped) sets v to that value and no later
@@ -1473,16 +1530,15 @@ boxPass(const std::vector<float>& s,
 
 // Blurs each channel of in with three passes of a box of radius rho = size/3 per axis (the box of
 // real radius rho has the weight 1 on |i| <= floor(rho) and rho - floor(rho) on the next pixel,
-// normalised). NaN counts as 0. As in the reference's renders:
+// normalised). NaN counts as 0. As in the reference's renders (except past the image size, below):
 // - without edgeRepeat (the pre-blur), the pixels outside image are 0;
 // - with edgeRepeat (the softness), the input's edge pixels are repeated outside image while rho is
-//   at most the image size less one along that axis; past it, rho is that size less one and each
-//   pass repeats the edge pixels of its own input (measured on square images: up to rho = 19.4 and
-//   at rho = 210 with a size of 32; where the rule switches between them is not measured).
-//   Doubted: a blur that stops growing at a size looks like a limit rather than a design.
-//   Kept: past the image size, a box with repeated edges only adds weight to the edge pixels, and
-//   its limit would be the mean of the two edges rather than of the image; the bound keeps the
-//   widest useful blur, and real settings never reach it (above a softness of 5757 on a
+//   at most the image size less one along that axis (measured up to rho = 31 on 32 pixels); past
+//   it, rho is that size less one and each pass repeats the edge pixels of its own input, where the
+//   reference's renders keep changing up to rho = 100 or so (ScreenKeyer-compat.md, section 3).
+//   This is a bound: past the image size, a box with repeated edges only adds weight to the edge
+//   pixels, and its limit would be the mean of the two edges rather than of the image; the bound
+//   keeps the widest useful blur, and real settings never reach it (above a softness of 5757 on a
 //   1920-pixel axis, 93 on a 32-pixel one; proxies scale the size and the image together).
 // The passes along y run first, then those along x (the box passes along the two axes commute).
 // A blur that would need a margin of more than kMaxBlurMargin pixels fails with a message.
@@ -1620,10 +1676,10 @@ struct MatteParams
     }
 };
 
-// The screen matte processing of the matte a (one channel): the clip and its rollback, despot
-// black, despot white, dilate and softness, in that order.
+// The screen matte processing of the matte (one channel): the clip and its rollback, despot black,
+// despot white, dilate and softness, in that order.
 void
-processMatte(const Buffer& a,
+processMatte(const Buffer& matte,
              const MatteParams& p,
              const OfxRectI& image,
              const AbortFn& aborted,
@@ -1635,6 +1691,28 @@ processMatte(const Buffer& a,
     // implementation's renders), so that it does not spread; the replace of render() starts from
     // the same value. The clip alone keeps NaN.
     const bool spatial = p.spatial();
+#ifdef SCREENKEYER_KL_COMPAT
+    // The reference implementation: under spatial processing, the matte is truncated to a
+    // multiple of 1/65535 before the processing, and the processed matte is converted to 16 bits
+    // again after it (rounded when the softness is its last stage, truncated otherwise); the clip
+    // alone stays in floating point. The replace of render() starts from the matte before the
+    // truncation.
+    // Doubted: the truncation lowers every processed matte by up to 1.5e-5, a quantisation that the
+    // float images of the host don't have, and that a parameter can scale (an Inside Replace Colour
+    // of -10 or 11 makes it 1.6e-4).
+    // Changed: the matte stays in floating point.
+    Buffer a16;
+    if (spatial) {
+        a16 = Buffer(matte.rect, 1);
+        forEachPixel(matte.rect, [&](size_t i) {
+            const float v = matte.data[i];
+            a16.data[i] = std::isnan(v) ? 1.f : (float)quantize16(v, 65535., false);
+        });
+    }
+    const Buffer& a = spatial ? a16 : matte;
+#else
+    const Buffer& a = matte;
+#endif
     Buffer clipped(a.rect, 1);
     forEachPixel(a.rect, [&](size_t i) {
         const double v = (spatial && std::isnan(a.data[i])) ? 1. : a.data[i];
@@ -1655,11 +1733,11 @@ processMatte(const Buffer& a,
         // follows the reference implementation's renders at the integer sizes 1, 2 and 3 with one
         // clip level; with both, a few columns differ on grey steps at 1, 1.5 and 3.2 and on a ramp
         // at 1.067 (ScreenKeyer-compat.md, section 4).
-        // Doubted: below a size of 1 with both clip levels, the reference's renders fit no single
-        // formula (on steps they are asymmetric, the twice-clipped term applying at a step's left
-        // edge but not at its right edge, as its grow is below 1.5); this may be a reference bug.
-        // Kept: the rule of the sizes from 1 at every size, which is continuous in the size and
-        // symmetric.
+        // The same rule holds at every size, so the rollback is continuous in its size and treats
+        // both sides of an edge alike. Below a size of 1 with both clip levels, the reference's
+        // renders fit no single formula (on steps they are asymmetric, the twice-clipped term
+        // applying at a step's left edge but not at its right edge, as its grow is below 1.5), so no
+        // build reproduces them (ScreenKeyer-compat.md, section 3).
         Buffer blackClipped(a.rect, 1), capped(a.rect, 1);
         forEachPixel(a.rect, [&](size_t i) {
             const double v = std::isnan(a.data[i]) ? 1. : a.data[i];
@@ -1689,6 +1767,11 @@ processMatte(const Buffer& a,
         blurPlane(cur, p.softness, image, true, aborted, t1);
         std::swap(cur, t1);
     }
+#ifdef SCREENKEYER_KL_COMPAT
+    forEachPixel(cur.rect, [&](size_t i) {
+        cur.data[i] = (float)quantize16(cur.data[i], 65535., p.softness > 0.);
+    });
+#endif
     out = std::move(cur);
 }
 
@@ -2066,11 +2149,8 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
     const double low = std::max(0., _shadowGain->getValueAtTime(time));
     const double mid = std::max(0., _midtonesGain->getValueAtTime(time));
     const double high = std::max(0., _highlightsGain->getValueAtTime(time));
-    std::vector<double> tuning;
-    if ( !(low == 1. && mid == 1. && high == 1.) ) {
-        tuning = tuningTable(midPoint, low, mid, high);
-    }
-    const std::vector<double>* tuningPtr = tuning.empty() ? 0 : &tuning;
+    const TuningCurve tuning(midPoint, low, mid, high);
+    const TuningCurve* tuningPtr = (low == 1. && mid == 1. && high == 1.) ? nullptr : &tuning;
 
     // regions: the matte is needed over the rendered pixels plus the reach of its processing, and
     // the source over that plus the reach of the pre-blur (or all of it, for the crops)
@@ -2172,22 +2252,27 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
         }
     }
 
-    // the masks and the background, on the rendered pixels
-    auto_ptr<const Image> inM( ( _inMClip && _inMClip->isConnected() && (insideComponent != eMaskNone) ) ? _inMClip->fetchImage(time) : 0 );
-    auto_ptr<const Image> outM( ( _outMClip && _outMClip->isConnected() && (outsideComponent != eMaskNone) ) ? _outMClip->fetchImage(time) : 0 );
+    // the masks and the background, on the rendered pixels. A connected mask is transparent black
+    // outside its region of definition, also where the host gives no image for the rendered pixels
+    // (a render window outside the mask's region of definition), so that its inverted components
+    // are 1 there whatever the tiles.
+    const bool useInM = _inMClip && _inMClip->isConnected() && (insideComponent != eMaskNone);
+    const bool useOutM = _outMClip && _outMClip->isConnected() && (outsideComponent != eMaskNone);
+    auto_ptr<const Image> inM( useInM ? _inMClip->fetchImage(time) : 0 );
+    auto_ptr<const Image> outM( useOutM ? _outMClip->fetchImage(time) : 0 );
     auto_ptr<const Image> bg( ( (view == eViewComposite) && _bgClip && _bgClip->isConnected() ) ? _bgClip->fetchImage(time) : 0 );
     Buffer inMPix, outMPix, bgPix;
-    if ( inM.get() ) {
+    if (useInM) {
         readImage(inM.get(), work, inMPix);
     }
-    if ( outM.get() ) {
+    if (useOutM) {
         readImage(outM.get(), work, outMPix);
     }
     if ( bg.get() ) {
         readImage(bg.get(), work, bgPix);
     }
-    const bool hasInside = inM.get() || (sourceAlpha == eSourceAlphaAddToInsideMask);
-    const bool hasOutside = outM.get() != 0;
+    const bool hasInside = useInM || (sourceAlpha == eSourceAlphaAddToInsideMask);
+    const bool hasOutside = useOutM;
 #ifdef SCREENKEYER_KL_COMPAT
     // the pixels that a Colour crop fills (for the Inside Mask view with Add To Inside Mask)
     const bool colourFill = (view == eViewInsideMask) && (sourceAlpha == eSourceAlphaAddToInsideMask) && crop.active() &&
@@ -2210,20 +2295,37 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                 o[3] = 1.f;
                 continue;
             }
-            const double rawIn = inM.get() ? maskComponent(inMPix.at(x, y), insideComponent) : 0.;
-            const double rawOut = outM.get() ? maskComponent(outMPix.at(x, y), outsideComponent) : 0.;
+            const double rawIn = useInM ? maskComponent(inMPix.at(x, y), insideComponent) : 0.;
+            const double rawOut = useOutM ? maskComponent(outMPix.at(x, y), outsideComponent) : 0.;
             double mi = 0.;
             if (hasInside) {
                 mi = amount01(rawIn);
+#ifdef SCREENKEYER_KL_COMPAT
+                // The reference implementation: the inside mask is truncated to a multiple of
+                // 1/65535 (in the matte, not in the Inside Mask view), and the outside mask (below)
+                // floored to a multiple of 2^-16. Doubted and changed as the matte's truncation in
+                // processMatte().
+                mi = quantize16(mi, 65535., false);
+#endif
                 if (sourceAlpha == eSourceAlphaAddToInsideMask) {
-                    // the union with the source alpha, which is not clamped first; a negative, NaN or
-                    // infinite sum gives 0
-                    // Doubted: the sum is not capped at 1, as in the reference implementation's
-                    // renders: a source alpha above 1 makes the inside mask extrapolate the colour
-                    // and raise the alpha above 1 (this may be a reference bug).
-                    // Kept: as measured; the union of a mask and an alpha in [0, 1] stays in [0, 1].
-                    const double m = inM.get() ? mi + sa * (1. - mi) : sa;
+#ifdef SCREENKEYER_KL_COMPAT
+                    // The reference implementation: the union with the source alpha as it is, not
+                    // clamped; a negative, NaN or infinite sum gives 0.
+                    // Doubted: the sum is not capped at 1, so a source alpha above 1 makes the inside
+                    // mask extrapolate the colour past the inside replace and raise the alpha above
+                    // 1, and a negative one removes the inside mask, where the Normal mode caps the
+                    // source alpha at 1: a blend weight outside [0, 1] is not a mask.
+                    // Changed: the source alpha is clamped to [0, 1] first, so the union stays in
+                    // [0, 1].
+                    const double m = useInM ? mi + sa * (1. - mi) : sa;
                     mi = ( std::isfinite(m) && (m > 0.) ) ? m : 0.;
+#else
+                    // the union with the source alpha clamped to [0, 1] (mi is 0 without an InM); a
+                    // NaN or infinite source alpha adds nothing, as Normal ignores it
+                    if ( std::isfinite(sa) ) {
+                        mi += clamp01(sa) * (1. - mi);
+                    }
+#endif
                 }
             }
             if (view == eViewInsideMask) {
@@ -2262,7 +2364,11 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                 o[3] = 1.f;
                 continue;
             }
+#ifdef SCREENKEYER_KL_COMPAT
+            const double mo = hasOutside ? quantize16(amount01(rawOut), 65536., false) : 0.;
+#else
             const double mo = hasOutside ? amount01(rawOut) : 0.;
+#endif
 
             // key and despill
             const double X[3] = { p[0], p[1], p[2] };
@@ -2296,12 +2402,17 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
             double C3[3] = { (1. - mo) * C2[0], (1. - mo) * C2[1], (1. - mo) * C2[2] };
             double a3 = (1. - mo) * a2;
             const double a3BeforeSource = a3;
-            // Normal: the source alpha, capped at 1 (NaN and infinities have no effect)
-            // Doubted: a negative source alpha is not clamped, as in the reference implementation's
-            // renders: the colour and the final alpha go negative (this may be a reference bug).
-            // Kept: as measured; a source alpha below 0 is outside what a source normally holds, and
-            // the negative result shows it rather than hiding it.
+#ifdef SCREENKEYER_KL_COMPAT
+            // The reference implementation: Normal multiplies by the source alpha capped at 1, not
+            // clamped below 0 (NaN and infinities have no effect).
+            // Doubted: a negative source alpha makes the colour and the final alpha negative, which no
+            // coverage is, while the same source alpha is capped at 1.
+            // Changed: the source alpha is clamped to [0, 1].
             const double sn = std::isfinite(sa) ? std::min(sa, 1.) : 1.;
+#else
+            // Normal: the source alpha clamped to [0, 1] (NaN and infinities have no effect)
+            const double sn = std::isfinite(sa) ? clamp01(sa) : 1.;
+#endif
             if (sourceAlpha == eSourceAlphaNormal) {
                 for (int c = 0; c < 3; ++c) {
                     C3[c] *= sn;
@@ -2309,8 +2420,8 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                 a3 *= sn;
             }
             // the final matte: raised to the colour's largest channel capped at 1 (chainMax), the
-            // matte itself not clamped: it leaves [0, 1] only through the source alpha (above 1 with
-            // Add To Inside Mask, negative with Normal)
+            // matte itself not clamped (in the compatibility build, it leaves [0, 1] through the
+            // source alpha: above 1 with Add To Inside Mask, negative with Normal)
             const double C3capped[3] = { std::min(C3[0], 1.), std::min(C3[1], 1.), std::min(C3[2], 1.) };
             const double af = chainMax(a3, C3capped);
 
@@ -2334,8 +2445,8 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                 };
                 lerp(as - a, 0., 1., 0.);
                 if (hasInside) {
-                    // the inside mask's weight is not capped at 1 (the mask can be above 1 with Add
-                    // To Inside Mask)
+                    // the inside mask's weight is not capped at 1 (in the compatibility build, the
+                    // mask can be above 1 with Add To Inside Mask)
                     const double t = mi * (1. - a0);
                     if (t > 0.) {
                         st[0] += t * (0. - st[0]);
@@ -2376,8 +2487,9 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
             case eViewFinalResult:
             default:
                 for (int c = 0; c < 3; ++c) {
-                    // divided wherever the alpha is at least kUnpremultiplyMinAlpha in magnitude (a
-                    // negative one from Source Alpha Normal included), else 0
+                    // divided wherever the alpha is at least kUnpremultiplyMinAlpha in magnitude
+                    // (in the compatibility build, a negative one from Source Alpha Normal
+                    // included), else 0
                     o[c] = (float)( unpremultiply ? ( (std::abs(af) >= kUnpremultiplyMinAlpha) ? C3[c] / af : 0. ) : C3[c] );
                 }
                 o[3] = (float)af;
@@ -2472,12 +2584,10 @@ ScreenKeyerPlugin::changedParam(const InstanceChangedArgs &args,
         // Each user edit of the Screen Colour sets the Screen Balance, unless it was set by hand: 0.95
         // when the blue channel is larger than both red and green (in float, as entered: not the
         // biased colour that the key uses), 0.5 otherwise, as the reference implementation does.
-        // Doubted: the key compares biased colours, so a rule on the unbiased colour could pick the
-        // other default when a strongly non-grey bias flips the primary.
-        // Kept: this is the documented default for the kind of screen that was shot (about 0.95 for
-        // blue screens, 0.5 for green ones, set when the screen colour is picked, until the balance
-        // is set by hand), which the colour as picked tells; the bias corrects a cast for the key,
-        // not the kind of screen, and is normally set after the screen colour.
+        // This is the default for the kind of screen that was shot (about 0.95 for blue screens, 0.5
+        // for green ones, set when the screen colour is picked, until the balance is set by hand),
+        // which the colour as picked tells; the bias corrects a cast for the key, not the kind of
+        // screen, and is normally set after the screen colour.
         if ( _balanceSet->getValue() ) {
             return;
         }
@@ -2514,7 +2624,12 @@ void
 ScreenKeyerPlugin::updateSizeDisplayRanges()
 {
     double width = 0.;
-#ifdef OFX_EXTENSIONS_NATRON
+#ifdef SCREENKEYER_KL_COMPAT
+    // The reference implementation: the sliders span 0.028 of the project format's width.
+    // Doubted: a size is a number of the source's pixels, so the project's width gives a source of
+    // another format a slider that is too short or too long for it.
+    // Changed: the source format's width, where the host gives it.
+#elif defined(OFX_EXTENSIONS_NATRON)
     if ( _srcClip && _srcClip->isConnected() ) {
         OfxRectI format;
         _srcClip->getFormat(format);
