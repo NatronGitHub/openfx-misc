@@ -938,6 +938,13 @@ IMAGES["Aa01_alpha"] = dict(IMAGES["Aa01"], alpha=True)
 
 IMAGES["Ba01_alpha"] = dict(IMAGES["Ba01"], alpha=True)
 
+# "A" and "B" without alpha (RGB inputs in OFX; Merge, KeyMix, AddMix,
+# #745). The two hosts give the missing alpha different values: 1 in OFX,
+# where an RGB image is opaque (kOfxImageOpaque), 0 in the reference.
+IMAGES["A_rgb"] = dict(IMAGES["A"], rgb=True)
+
+IMAGES["B_rgb"] = dict(IMAGES["B"], rgb=True)
+
 
 def _alpha_beyond(x, y):
     del y  # alpha varies along x

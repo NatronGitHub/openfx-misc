@@ -66,6 +66,16 @@ CASES += [
          channels="rgba"),
 ]
 
+# An RGB A or B (#745): its alpha is 1 here (an opaque image), 0 in the
+# reference (DOCUMENTED, see KNOWN). The colours and the alpha are separate
+# cases: an RGB B gives the same colours (they depend on A's alpha only).
+for _side, _inputs in (("A", ["Ba", "A_rgb"]), ("B", ["B_rgb", "Aa"])):
+    for _suffix, _channels in (("", "rgb"), (", alpha", "a")):
+        CASES.append(case(
+            "AddMix RGB %s%s" % (_side, _suffix), ("AddMix", {}),
+            (ADDMIX, {}), nuke_inputs=_inputs,
+            clips={"B": _inputs[0], "A": _inputs[1]}, channels=_channels))
+
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
 KNOWN = {
     DOCUMENTED: [
@@ -77,7 +87,23 @@ KNOWN = {
         # where A is disconnected, the reference reads B as A, so its alpha
         # is 1 - (1 - b)^2 (b the alpha of B); ours is B's (see the case):
         # 704 of 1024 pixels, by up to 0.44
-        ("AddMix A disconnected, alpha", twin(712, 0.44))],
+        ("AddMix A disconnected, alpha", twin(712, 0.44)),
+        # An RGB input has an alpha of 1 here, as an OFX host makes an RGB
+        # image opaque (kOfxImageOpaque), where the reference gives it 0
+        # (maintainer's decision, 2026-12-18, #745: an RGB input keeps
+        # alpha 1).
+        # an RGB A: A's alpha of 1 weights A by the A curve at 1 (A) and B by
+        # the B curve at 1 (0), so the colours are A's here and B's in the
+        # reference: 1024 of 1024 pixels, by up to 3.88 (no twin: every
+        # pixel, no tight bound)
+        ("AddMix RGB A", None),
+        # its alpha: 1 here, B's in the reference: 992 of 1024 pixels
+        # (where B's alpha is not 1), by up to 1.5
+        ("AddMix RGB A, alpha", twin(1002, 1.6)),
+        # an RGB B: the same colours; the alpha is 1 here, A's alpha clamped
+        # to [0, 1] in the reference: 768 of 1024 pixels (where A's alpha is
+        # under 1), by up to 1
+        ("AddMix RGB B, alpha", twin(776, 1.1))],
 }
 
 # Parameter order (test_param_order.py).
