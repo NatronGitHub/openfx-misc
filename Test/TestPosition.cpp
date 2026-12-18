@@ -37,7 +37,8 @@
 
 #define kPluginPositionName "TestPosition"
 #define kPluginPositionGrouping "Other/Test"
-#define kPluginPositionDescription "DO NOT USE. Use the Position plugin instead. This is a plugin to test https://github.com/MrKepzie/Natron/issues/522 . A bug happens in Natron if you zoom, change the Translate parameter, and dezoom."
+#define kPluginPositionDescription "DO NOT USE. Use the Position plugin instead. This plugin tests a translation changed while the viewer " \
+    "is zoomed: a bug happened in Natron when zooming in, changing the Translate parameter, and zooming out."
 #define kPluginPositionIdentifier "net.sf.openfx.TestPosition"
 // History:
 // version 1.0: initial version
