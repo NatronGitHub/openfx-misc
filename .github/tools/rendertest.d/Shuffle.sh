@@ -71,4 +71,12 @@ tests+=(
     "Shuffle 2 range, A and B (host default)|net.sf.openfx.ShufflePlugin|general|float|timedomain=default||-m 2 -i A=ramp -i B=ramp --frames 0"
     "Shuffle 1 range, A and B (host default)|net.sf.openfx.ShufflePlugin|general|float|timedomain=default||-m 1 -i A=ramp -i B=ramp --frames 0"
     "Shuffle range, filter context (host default)|net.sf.openfx.ShufflePlugin|filter|float|timedomain=default||-i Source=ramp --frames 0"
+
+    # With the multiplane suites, Color.R of an Alpha-only input (SupportExt#465): its alpha in versions 2 and
+    # 3, as in Natron 2.5.0, whose projects load them; 0 in version 4, since the input has no red. G and B are 0
+    # and A is the alpha in every version. The channels are set by label (version 3's defaults are fixed indices,
+    # issue #405), from the Alpha-only input, the default one (A in version 2, B after), the other disconnected.
+    "Shuffle 2 multiplane alpha-only R is alpha|net.sf.openfx.ShufflePlugin|general|float|comps=RGBA+mean=0.3,0,0,0.3||-m 2 --multiplane -i A=solid:0.9,0.8,0.7,0.3#alpha -i B=none outputComponents=RGBA -s outputR=A.Color.R -s outputG=A.Color.G -s outputB=A.Color.B -s outputA=A.Color.A"
+    "Shuffle 3 multiplane alpha-only R is alpha|net.sf.openfx.ShufflePlugin|general|float|comps=RGBA+mean=0.3,0,0,0.3||-m 3 --multiplane -i A=none -i B=solid:0.9,0.8,0.7,0.3#alpha outputComponents=RGBA -s outputR=B.Color.R -s outputG=B.Color.G -s outputB=B.Color.B -s outputA=B.Color.A"
+    "Shuffle multiplane alpha-only R is 0|net.sf.openfx.ShufflePlugin|general|float|comps=RGBA+mean=0,0,0,0.3||--multiplane -i A=none -i B=solid:0.9,0.8,0.7,0.3#alpha outputComponents=RGBA -s outputR=B.Color.R -s outputG=B.Color.G -s outputB=B.Color.B -s outputA=B.Color.A"
 )

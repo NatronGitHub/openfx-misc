@@ -91,4 +91,11 @@ tests+=(
     "IDistort folded Black Outside, own Black Outside off|net.sf.openfx.IDistort|general|float|tol=0.001+mean=0.36979,0.36979,0.36979,0.36979||-i Source=checker:32 -i UV=solid:200,0,0,1 -i Mask=none black_outside=0 --transform-edges=1 --frames 0"
     "IDistort folded Extend Edges, own Black Outside on|net.sf.openfx.IDistort|general|float|tol=0.001+mean=0.5,0.5,0.5,0.5||-i Source=checker:32 -i UV=solid:200,0,0,1 -i Mask=none black_outside=1 --transform-edges=2 --frames 0"
     "IDistort folded none, own Black Outside on|net.sf.openfx.IDistort|general|float|tol=0.001+mean=0.36979,0.36979,0.36979,0.36979||-i Source=checker:32 -i UV=solid:200,0,0,1 -i Mask=none black_outside=1 --transform-edges=0 --frames 0"
+
+    # With the multiplane suites, Color.R of an Alpha-only UV input (SupportExt#465): its alpha in version 2, as
+    # in Natron 2.5.0, whose projects load it, and 0 in version 3, since the input has no red. Alpha from UV set
+    # to Color.R: version 2 multiplies the output by it (0.5); version 3, with Premultiplied, gives transparent
+    # black where it is 0. U (Color.R) moves the solid Source by half a pixel or not at all, inside the window.
+    "IDistort v2 multiplane alpha-only UV, R is alpha|net.sf.openfx.IDistort|general|float|mean=0.25,0.25,0.25,0.5||-m 2 --multiplane -i Source=solid:0.5,0.5,0.5,1 -i UV=solid:0.9,0.8,0.7,0.5#alpha -i Mask=none channelA=Color.R --frames 0 --window 100,100,110,110"
+    "IDistort multiplane alpha-only UV, R is 0|net.sf.openfx.IDistort|general|float|mean=0,0,0,0||--multiplane -i Source=solid:0.5,0.5,0.5,1 -i UV=solid:0.9,0.8,0.7,0.5#alpha -i Mask=none channelA=Color.R unpremultUV=1 --frames 0 --window 100,100,110,110"
 )
