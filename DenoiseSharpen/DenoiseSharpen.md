@@ -254,11 +254,13 @@ sums along the rows ([`sumSquaresAlongRow`](DenoiseSharpen.cpp#L1598-L1616)), on
 the local signal variance is high and the threshold low, so details are kept; in a flat area it is
 close to the noise variance, and the threshold is high.
 
-The summed-area table is in single precision, and its sums grow with the distance from the corner
-of the source window. Far from that corner, the difference of four large sums loses precision, so
-the local variance and the threshold are slightly off there, all the more in large images. Since
-the corner is that of the source window, a tile and the full render round differently, by up to
-about $10^{-3}$ on a noisy image of a few hundred pixels.
+The summed-area table is in double precision. Its sums grow with the distance from the corner of
+the source window, and a window sum is the difference of four of them, so far from that corner a
+float table would lose the low bits of the window sums. Since the corner is that of the source
+window, a tile and the full render would then round differently: with a float table, they differed
+by up to about $10^{-3}$ on a noisy image of a few hundred pixels. In double, the rounding is about
+$10^{-16}$ of the sums, far below the float precision of the threshold, and a tile matches the
+full render.
 
 ## 5. Sharpening
 
@@ -422,9 +424,11 @@ the neighbouring pixels of every level. The analysis makes a non-finite Analysis
 levels or gains of 0 disable their band. The amounts are limited to [0, 1], so the shrinkage never
 moves a coefficient past zero.
 
-**Tiles.** With an Adaptive Radius above 0 the plug-in renders tiles, and a tile can differ from
-the same region of the full render by a few $10^{-4}$, because of the rounding of the summed-area
-table (section 4).
+**Tiles.** With an Adaptive Radius above 0 the plug-in renders tiles, and a tile is the same as
+the region of the full render: the border covers the adaptive window, and the summed-area table is
+in double (section 4). In theory, the table's rounding, which depends on the corner of the source
+window, could still move a threshold to the neighbouring float in a rare pixel; the tile tests
+have found none.
 
 **The global threshold** (Adaptive Radius 0) uses the coefficients of the whole source window, which
 includes the border around the render window. Hosts render this mode without tiles, so the window
@@ -436,8 +440,9 @@ For a channel of $N = W \times H$ pixels and $L + 1$ levels, the decomposition c
 level: 5 (B3) or 3 (linear) multiply-adds per pixel per pass, two passes. The adaptive threshold
 adds two prefix-sum passes and four lookups per pixel per level, which is also $O(N)$ and
 independent of the radius. A full-resolution render of an RGB image thus costs about
-$3 \times 5 \times O(N)$ (with alpha, $4 \times 5$). Memory is the channels plus two or three work
-images of $N$ floats each, on the render window enlarged by the border (63 pixels on each side at
+$3 \times 5 \times O(N)$ (with alpha, $4 \times 5$). Memory is the channels plus two work images of
+$N$ floats each, and with an Adaptive Radius above 0 the summed-area table, $N$ doubles, on the
+render window enlarged by the border (63 pixels on each side at
 full resolution with the B3 filter and Adaptive Radius 0, 110 with a radius of 1, 191 with the
 default radius 4). The
 analysis needs no full sort: its medians and quantiles are partial sorts (`nth_element`), $O(N)$
@@ -463,8 +468,9 @@ which a GPU computes as a tree (per-block partial sums, then a sum of the partia
 adaptive threshold needs the summed-area table of the squares, two prefix sums (one along the
 rows, one along the columns), which a GPU computes with a parallel scan; the four lookups per pixel
 that follow are a plain gather. In all, a level reads and writes the image about ten times, plus
-two more passes for the summed-area table, and the render keeps two work images, or three with an
-Adaptive Radius, of the size of the source window on the device, as the CPU code does.
+two more passes for the summed-area table, and the render keeps two work images of the size of
+the source window on the device, plus the summed-area table with an Adaptive Radius, as the CPU code
+does.
 
 **The noise analysis** (section 8) stays on the CPU. Its medians and quantiles are selections,
 which have no simple and efficient GPU form, it runs on a small region (at least 80 by 80 pixels),
@@ -474,15 +480,14 @@ and it runs from a button, outside the render action, where the host gives CPU i
 variances, the thresholds of the global mode and the sharpen weights. They are computed once per
 level, so the host code can keep them in double and pass them to the kernels as floats, as the CPU
 code already does when it calls the per-pixel functions. Two sums are in double on the CPU: the sum
-of the squares of a column in the global mode, and the four-lookup difference of the summed-area
-table in the adaptive mode. On the GPU they would be in float, because Metal has no double and
-double is slow on consumer CUDA and OpenCL devices. A tree reduction in float loses far less than
-a sequential float sum, so the global threshold changes only in its last bits. The summed-area
-table is already in float on the CPU, and it loses precision far from the corner of the source
-window (section 4); a GPU scan adds in another order, so it rounds differently, by the same order
-of magnitude as a tile and the full render differ today. A box sum computed separably, which reads
-$`2(R + q)\,2^\ell + 1`$ coefficients per pixel and per direction, would avoid that loss, at a higher
-cost for large radii. The threshold formula needs no change: its $10^{-30}$ floor is a normal float.
+of the squares of a column in the global mode, and the summed-area table in the adaptive mode. On
+the GPU they would be in float, because Metal has no double and double is slow on consumer CUDA and
+OpenCL devices. A tree reduction in float loses far less than a sequential float sum, so the global
+threshold changes only in its last bits. A summed-area table in float, on the other hand, loses the
+low bits of its window sums far from the corner of the source window (section 4): its thresholds
+would differ from the CPU's by up to about $10^{-3}$ on a large image, and a tile from the full
+render. A box sum computed separably, which reads $`2(R + q)\,2^\ell + 1`$ coefficients per pixel
+and per direction, would avoid that loss, at a higher cost for large radii. The threshold formula needs no change: its $10^{-30}$ floor is a normal float.
 The render does not test for NaN or infinity (see the edge cases): they spread through the filter,
 and a NaN coefficient fails both comparisons of the soft threshold. Fast-math compilation may
 assume that there are no NaNs and change these comparisons, so the kernels must be built without

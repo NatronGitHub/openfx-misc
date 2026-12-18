@@ -157,6 +157,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              weight, was not sharpened)
 //              with the B3 spline and an Adaptive Radius of 1, the border read around a tile covers the
 //              adaptive window of the coarsest level (it was 15 pixels short, so tiles differed from the full render)
+//              with an Adaptive Radius above 0, the summed-area table of the squared coefficients is in double
+//              (it was in float, whose large sums far from its origin, the corner of the source window, rounded
+//              differently in a tile and in the full render, by up to about 1e-3) (#636)
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
@@ -1085,7 +1088,8 @@ private:
 
     void updateSecret();
 
-    void wavelet_denoise(float *fimg[4], //!< fimg[0] is the channel to process with intensities between 0. and 1., of size iwidth*iheight, fimg[1] and fimg[2] are working space images of the same size, fimg[3] is a working image of the same size used when adaptiveRadius > 0
+    void wavelet_denoise(float *fimg[3], //!< fimg[0] is the channel to process with intensities between 0. and 1., of size iwidth*iheight, fimg[1] and fimg[2] are working space images of the same size
+                         double* sat, //!< a working image of the same size, the summed-area table used when adaptiveRadius > 0 (else NULL)
                          unsigned int iwidth, //!< width of the image
                          unsigned int iheight, //!< height of the image
                          bool b3,
@@ -1112,8 +1116,8 @@ private:
     void smoothRows(float* fimg_hpass, float* fimg_lpass, unsigned int iwidth, unsigned int iheight, bool b3, int sc);
     double smoothColumns(float* fimg_hpass, float* fimg_lpass, unsigned int iwidth, unsigned int iheight, bool b3, int sc);
     void shrinkAndAddDetails(float* fimg_hpass, float* fimg_0, unsigned int size, float thold, double denoise_amount, double beta);
-    void sumSquaresTable(const float* fimg_hpass, float* fimg_sat, unsigned int iwidth, unsigned int iheight);
-    void shrinkAndAddDetailsAdaptive(float* fimg_hpass, float* fimg_0, const float* fimg_sat, unsigned int iwidth, unsigned int iheight,
+    void sumSquaresTable(const float* fimg_hpass, double* fimg_sat, unsigned int iwidth, unsigned int iheight);
+    void shrinkAndAddDetailsAdaptive(float* fimg_hpass, float* fimg_0, const double* fimg_sat, unsigned int iwidth, unsigned int iheight,
                                      int adaptiveRadiusPixel, double sigma_n_i_sq, double denoise_amount, double beta);
     void addLowPass(float* fimg_0, float* fimg_lpass, unsigned int size);
 
@@ -1597,20 +1601,20 @@ shrinkAndAddDetail(float* detail,
 
 // Stage 4, adaptive signal level (Adaptive Radius > 0): the detail coefficients have their own
 // variance in a window around each pixel, computed in constant time from a summed-area table of their
-// squares. First pass, on row `row`: the prefix sums of the squares along the row.
+// squares. The table is in double: its origin is the corner of the source window, which differs between
+// a tile and the full render, and in float the large sums far from it lose the low bits that a window
+// sum needs, so that a tile differed from the full render. First pass, on row `row`: the prefix sums of
+// the squares along the row.
 static inline void
 sumSquaresAlongRow(const float* detail,
-                   float* sat,
+                   double* sat,
                    unsigned int iwidth,
                    unsigned int row)
 {
-    //float prev = 0.;
-    float prevsq = 0.;
+    double prevsq = 0.;
     for (unsigned int col = 0; col < iwidth; ++col) {
         unsigned int i = row * iwidth + col;
-        //prev += detail[i];
-        //sumrow[i] = prev;
-        prevsq += detail[i] * detail[i];
+        prevsq += static_cast<double>(detail[i]) * detail[i];
         sat[i] = prevsq;
     }
 }
@@ -1618,12 +1622,12 @@ sumSquaresAlongRow(const float* detail,
 // Second pass, on column `col`: the prefix sums of the row sums along the column, which makes `sat` the
 // summed-area table (the sum of the squares of the coefficients below and left of each pixel, included).
 static inline void
-sumAlongColumn(float* sat,
+sumAlongColumn(double* sat,
                unsigned int iwidth,
                unsigned int iheight,
                unsigned int col)
 {
-    float prev = 0.;
+    double prev = 0.;
     for (unsigned int row = 0; row < iheight; ++row) {
         unsigned int i = row * iwidth + col;
         prev += sat[i];
@@ -1634,7 +1638,7 @@ sumAlongColumn(float* sat,
 // The mean of the squares of the detail coefficients in the square window of radius `radius` around
 // pixel (col, row), clipped to the image, from the summed-area table `sat`.
 static inline double
-localMeanSquare(const float* sat,
+localMeanSquare(const double* sat,
                 unsigned int iwidth,
                 unsigned int iheight,
                 int row,
@@ -1662,7 +1666,7 @@ localMeanSquare(const float* sat,
 static inline void
 shrinkAndAddDetailsAdaptiveRow(float* detail,
                                float* result,
-                               const float* sat,
+                               const double* sat,
                                unsigned int iwidth,
                                unsigned int iheight,
                                unsigned int row,
@@ -2031,7 +2035,7 @@ class SumSquaresAlongRows
 public:
     SumSquaresAlongRows(ImageEffect &instance,
                         float const* fimg, // img
-                        float* fimgsumsqrow, // sum along rows
+                        double* fimgsumsqrow, // sum along rows
                         unsigned int iwidth,
                         unsigned int iheight) // 1 << lev
         : _effect(instance)
@@ -2079,7 +2083,7 @@ private:
 private:
     ImageEffect &_effect;      /**< @brief effect to render with */
     float const * const _fimg;
-    float * const _fimgsumsqrow;
+    double * const _fimgsumsqrow;
     unsigned int const _iwidth;
     unsigned int const _iheight;
 };
@@ -2090,7 +2094,7 @@ class SumAlongColumns
 {
 public:
     SumAlongColumns(ImageEffect &instance,
-                    float* fimgsum, // sums along rows, then the summed-area table
+                    double* fimgsum, // sums along rows, then the summed-area table
                     unsigned int iwidth,
                     unsigned int iheight) // 1 << lev
         : _effect(instance)
@@ -2136,7 +2140,7 @@ private:
 
 private:
     ImageEffect &_effect;      /**< @brief effect to render with */
-    float * const _fimgsum;
+    double * const _fimgsum;
     unsigned int const _iwidth;
     unsigned int const _iheight;
 };
@@ -2149,7 +2153,7 @@ public:
     ShrinkAndAddDetailsAdaptive(ImageEffect &instance,
                                 float* fimg_hpass,
                                 float* fimg_0,
-                                const float* fimg_sat, // summed area table of squared values
+                                const double* fimg_sat, // summed area table of squared values
                                 unsigned int iwidth,
                                 unsigned int iheight,
                                 int adaptiveRadiusPixel,
@@ -2207,7 +2211,7 @@ private:
     ImageEffect &_effect;      /**< @brief effect to render with */
     float * const _fimg_hpass;
     float * const _fimg_0;
-    const float * const _fimg_sat;
+    const double * const _fimg_sat;
     unsigned int const _iwidth;
     unsigned int const _iheight;
     int _adaptiveRadiusPixel;
@@ -2300,7 +2304,7 @@ DenoiseSharpenPlugin::shrinkAndAddDetails(float* fimg_hpass,
 // coefficients of fimg_hpass
 void
 DenoiseSharpenPlugin::sumSquaresTable(const float* fimg_hpass,
-                                      float* fimg_sat,
+                                      double* fimg_sat,
                                       unsigned int iwidth,
                                       unsigned int iheight)
 {
@@ -2336,7 +2340,7 @@ DenoiseSharpenPlugin::sumSquaresTable(const float* fimg_hpass,
 void
 DenoiseSharpenPlugin::shrinkAndAddDetailsAdaptive(float* fimg_hpass,
                                                   float* fimg_0,
-                                                  const float* fimg_sat,
+                                                  const double* fimg_sat,
                                                   unsigned int iwidth,
                                                   unsigned int iheight,
                                                   int adaptiveRadiusPixel,
@@ -2386,7 +2390,7 @@ DenoiseSharpenPlugin::addLowPass(float* fimg_0,
 // http://www.csee.wvu.edu/~xinl/courses/ee565/TIP2000.pdf
 //
 // fimg[0] holds a channel of the image in the colour model; fimg[1] and fimg[2] are the smoothed
-// images of two consecutive levels (they alternate), and fimg[3] the summed-area table of the adaptive
+// images of two consecutive levels (they alternate), and sat the summed-area table of the adaptive
 // signal level (adaptiveRadius > 0). At each level lev (from 0, the finest, to lastWaveletLevel()):
 // 1. the current image fimg[hpass] (the channel itself at level 0) is smoothed into fimg[lpass], and
 //    fimg[hpass] becomes the detail coefficients of the level (smoothRows(), smoothColumns());
@@ -2398,7 +2402,8 @@ DenoiseSharpenPlugin::addLowPass(float* fimg_0,
 // 4. the smoothed image becomes the current image of the next level.
 // Finally, the smoothed image of the last level is added to fimg[0] (addLowPass()).
 void
-DenoiseSharpenPlugin::wavelet_denoise(float *fimg[4], //!< fimg[0] is the channel to process with intensities between 0. and 1., of size iwidth*iheight, fimg[1] and fimg[2] are working space images of the same size, fimg[3] is a working image of the same size used when adaptiveRadius > 0
+DenoiseSharpenPlugin::wavelet_denoise(float *fimg[3], //!< fimg[0] is the channel to process with intensities between 0. and 1., of size iwidth*iheight, fimg[1] and fimg[2] are working space images of the same size
+                                      double* sat, //!< a working image of the same size, the summed-area table used when adaptiveRadius > 0 (else NULL)
                                       unsigned int iwidth, //!< width of the image
                                       unsigned int iheight, //!< height of the image
                                       bool b3,
@@ -2465,11 +2470,11 @@ DenoiseSharpenPlugin::wavelet_denoise(float *fimg[4], //!< fimg[0] is the channe
             shrinkAndAddDetails(fimg[hpass], result, size, thold, denoise_amount, beta);
         } else {
             // use the local image level, in a window that grows with the level
-            assert(fimg[3] != NULL);
+            assert(sat != NULL);
             const int adaptiveRadiusPixel = ( adaptiveRadius + (b3 ? 2 : 1) ) * (1 << lev);
-            sumSquaresTable(fimg[hpass], fimg[3], iwidth, iheight);
+            sumSquaresTable(fimg[hpass], sat, iwidth, iheight);
             abort_test();
-            shrinkAndAddDetailsAdaptive(fimg[hpass], result, fimg[3], iwidth, iheight, adaptiveRadiusPixel, sigma_n_i_sq, denoise_amount, beta);
+            shrinkAndAddDetailsAdaptive(fimg[hpass], result, sat, iwidth, iheight, adaptiveRadiusPixel, sigma_n_i_sq, denoise_amount, beta);
         }
         hpass = lpass;
         abort_test();
@@ -2999,23 +3004,26 @@ DenoiseSharpenPlugin::renderForBitDepth(const RenderArguments &args)
     unsigned int iwidth = p.srcWindow.x2 - p.srcWindow.x1;
     unsigned int iheight = p.srcWindow.y2 - p.srcWindow.y1;
     unsigned int isize = iwidth * iheight;
-    auto_ptr<ImageMemory> tmpData( new ImageMemory(sizeof(float) * isize * ( nComponents + 2 + ( (p.adaptiveRadius > 0) ? 1 : 0 ) ), this) );
+    auto_ptr<ImageMemory> tmpData( new ImageMemory(sizeof(float) * isize * (nComponents + 2), this) );
     float* tmpPixelData = tmpData.get() ? (float*)tmpData->lock() : NULL;
     if (!tmpPixelData) {
         throwSuiteStatusException(kOfxStatErrMemory);
     }
+    // the summed-area table of the adaptive signal level, in double (see sumSquaresAlongRow())
+    auto_ptr<ImageMemory> satData( (p.adaptiveRadius > 0) ? new ImageMemory(sizeof(double) * isize, this) : NULL );
+    double* sat = satData.get() ? (double*)satData->lock() : NULL;
+    if ( (p.adaptiveRadius > 0) && !sat ) {
+        throwSuiteStatusException(kOfxStatErrMemory);
+    }
     float* fimgcolor[3] = { NULL, NULL, NULL };
     float* fimgalpha = NULL;
-    float *fimgtmp[3] = { NULL, NULL, NULL };
+    float *fimgtmp[2] = { NULL, NULL };
     fimgcolor[0] = (nComponents != 1 && tmpPixelData) ? tmpPixelData : NULL;
     fimgcolor[1] = (nComponents != 1 && tmpPixelData) ? tmpPixelData + isize : NULL;
     fimgcolor[2] = (nComponents != 1 && tmpPixelData) ? tmpPixelData + 2 * isize : NULL;
     fimgalpha = (nComponents == 1 && tmpPixelData) ? tmpPixelData : ( (nComponents == 4 && tmpPixelData) ? tmpPixelData + 3 * isize : NULL );
     fimgtmp[0] = tmpPixelData ? tmpPixelData + nComponents * isize : NULL;
     fimgtmp[1] = tmpPixelData ? tmpPixelData + (nComponents + 1) * isize : NULL;
-    if (p.adaptiveRadius > 0) {
-        fimgtmp[2] = tmpPixelData ? tmpPixelData + (nComponents + 2) * isize : NULL;
-    }
 
     extractChannels<PIX, nComponents, maxValue>(*src, p, fimgcolor, fimgalpha, iwidth);
     abort_test();
@@ -3027,8 +3035,8 @@ DenoiseSharpenPlugin::renderForBitDepth(const RenderArguments &args)
         for (int c = 0; c < 3; ++c) {
             if ( !isRGBColorModel(p.colorModel) || p.process[c] ) {
                 assert(fimgcolor[c]);
-                float* fimg[4] = { fimgcolor[c], fimgtmp[0], fimgtmp[1], (p.adaptiveRadius > 0) ? fimgtmp[2] : NULL};
-                wavelet_denoise(fimg, iwidth, iheight, p.b3, p.noiseLevel[c], p.adaptiveRadius, p.denoise_amount[c], p.sharpen_amount[c], p.sharpen_radius, p.startLevel, (float)c / nComponents, 1.f / nComponents);
+                float* fimg[3] = { fimgcolor[c], fimgtmp[0], fimgtmp[1] };
+                wavelet_denoise(fimg, sat, iwidth, iheight, p.b3, p.noiseLevel[c], p.adaptiveRadius, p.denoise_amount[c], p.sharpen_amount[c], p.sharpen_radius, p.startLevel, (float)c / nComponents, 1.f / nComponents);
                 abort_test();
             }
         }
@@ -3036,8 +3044,8 @@ DenoiseSharpenPlugin::renderForBitDepth(const RenderArguments &args)
     if ( (nComponents != 3) && p.process[3] ) {
         assert(fimgalpha);
         // process alpha
-        float* fimg[4] = { fimgalpha, fimgtmp[0], fimgtmp[1], (p.adaptiveRadius > 0) ? fimgtmp[2] : NULL };
-        wavelet_denoise(fimg, iwidth, iheight, p.b3, p.noiseLevel[3], p.adaptiveRadius, p.denoise_amount[3], p.sharpen_amount[3], p.sharpen_radius, p.startLevel, (float)(nComponents - 1) / nComponents, 1.f / nComponents);
+        float* fimg[3] = { fimgalpha, fimgtmp[0], fimgtmp[1] };
+        wavelet_denoise(fimg, sat, iwidth, iheight, p.b3, p.noiseLevel[3], p.adaptiveRadius, p.denoise_amount[3], p.sharpen_amount[3], p.sharpen_radius, p.startLevel, (float)(nComponents - 1) / nComponents, 1.f / nComponents);
         abort_test();
     }
 

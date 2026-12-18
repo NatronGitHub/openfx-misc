@@ -395,6 +395,13 @@ pfm("dsmask.alpha.pfm", 128, 96, lambda x, y, c: x / 127., 1)
 # Adaptive Radius of 1), at y 96. Black elsewhere, so that the summed-area table of the squares of
 # the coefficients is exact on the left of the tile, and the tile can match the full render bit for bit.
 pfm("dstile.pfm", 400, 200, lambda x, y, c: 1. if 96 <= y < 100 and (186 <= x < 190 or 300 <= x < 304) else 0.)
+# dstilenoise.pfm: a 720x576 PF noisy picture (dsnoise's ramp and noise, without its square), the size
+# of the project, so that the full render covers it, for the DenoiseSharpen tile case with the default
+# Adaptive Radius, far from the corner of the source window: a float summed-area table of the squares
+# of the coefficients lost the low bits of its window sums there, and the tile differed from the full
+# render (issue #636)
+pfm("dstilenoise.pfm", 720, 576,
+    lambda x, y, c: 0.2 + 0.4 * x / 719. + 0.08 * (((x * 7919 + y * 104729 + c * 4099) % 1009) / 1009. - 0.5))
 # pikfg.pfm (and pikfg.alpha.pfm), pikc.pfm, pikbg.pfm: 64x48 PF for PIK, a bluescreen foreground with
 # a reddish subject (a disc of radius 14 at (32,24), soft over 4 pixels) and per-pixel variations,
 # its clean plate (the blue screen alone, with a vertical gradient; pikchalf.pfm is its left half) and
@@ -653,7 +660,12 @@ if out0:
             elif len(out0["files"]) != len(full["files"]):
                 errors.append("the tile has %d output files, the full render %d" % (len(out0["files"]), len(full["files"])))
             diff = set()
-            for tfile, ffile in zip(out0["files"], full["files"]):
+            # a tile outside the full render (e.g. an input larger than the project) would be compared
+            # with the wrong pixels of the full render
+            inside = fb[0] <= tb[0] and fb[1] <= tb[1] and tb[2] <= fb[2] and tb[3] <= fb[3]
+            if not inside:
+                errors.append("the tile %s is not inside the full render %s" % (tb, fb))
+            for tfile, ffile in zip(out0["files"] if inside else [], full["files"]):
                 try:
                     tw, _, nc, tile = readpfm(tfile)
                     fw, _, fnc, fpix = readpfm(ffile)

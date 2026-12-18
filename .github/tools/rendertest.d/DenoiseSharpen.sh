@@ -50,6 +50,7 @@ amounts and gains|float|nonconst+notidentity|$_ds_lock denoiseAmount=0.6 ylrAmou
 mask mix premult|float|nonconst+notidentity|$_ds_lock -i Mask=file:dsnoise.pfm+dsmask.alpha.pfm mix=0.7 maskInvert=1 premult=1
 scale 0.5|float|nonconst+notidentity|$_ds_lock --scale 0.5
 tile|float|nonconst+notidentity+tile|$_ds_lock --window 20,10,90,70
+tile adaptive radius 4 noise|float|nonconst+notidentity+tile|colorModel=3 $_ds_lock -i Source=file:dstilenoise.pfm --window 600,400,700,500
 tile adaptive radius 1|float|nonconst+notidentity+tile|colorModel=3 adaptiveRadius=1 ylrNoiseLevelHigh=0.03 ylrNoiseLevelMedium=0.03 ylrNoiseLevelLow=0.03 ylrNoiseLevelVeryLow=0.03 analysisLock=1 -i Source=file:dstile.pfm --window 100,60,200,140
 RGB|float|comps=RGB+nonconst+notidentity|--components rgba,rgb,alpha $_ds_lock -i Source=file:dsnoise.pfm#rgb
 Alpha|float|comps=Alpha+nonconst+notidentity|$_ds_lock -i Source=file:dsnoise.pfm+dsnoise.alpha.pfm#alpha NatronOfxParamProcessA=1 alphaNoiseLevelHigh=0.03
