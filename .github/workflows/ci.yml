@@ -25,11 +25,12 @@ name: Continuous Integration tests
 # through their pull request (not twice). Draft pull requests run no CI: their jobs
 # show as "skipped", which means not run, not passed (but GitHub counts a skipped job as a
 # passed check; a draft can't be queued). Marking a PR ready runs CI
-# (ready_for_review); by convention, the author rebases it on master first and puts it
-# back to draft by hand if CI fails. A branch can still be tested on demand with
-# workflow_dispatch, but that also builds macOS and uploads the bundles, and is grouped
-# by branch, not by PR: cancel it before marking the PR ready. Superseded runs are
-# cancelled, except for tags. Jobs time out.
+# (ready_for_review). A PR is rebased only when it conflicts with master: the merge queue
+# builds it on the latest master. If CI fails, the author puts it back to draft
+# (gh pr ready N --undo) and cancels its run if it is still going (gh run cancel <run>).
+# A branch can still be tested on demand with workflow_dispatch, but that also builds
+# macOS and uploads the bundles, and is grouped by branch, not by PR: cancel it before
+# marking the PR ready. Superseded runs are cancelled, except for tags. Jobs time out.
 # A pull request labelled ci:skip (the local tier of the Maintainer Guide's "CI and packages", tested
 # locally and on Linux on the EC2 hosts) skips build_linux, build_linux_rocky9 and so build_macos. It
 # keeps the Windows jobs (build_windows, build_windows_msvc_arm64x), which have no local build, only if
