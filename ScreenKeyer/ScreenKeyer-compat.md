@@ -68,8 +68,8 @@ labels and their hints are the same in both builds, and describe the default bui
 behaviour sits in an `#ifdef SCREENKEYER_KL_COMPAT` block of [ScreenKeyer.cpp](ScreenKeyer.cpp),
 next to the default code, with a comment that says what the renders show and why the default
 differs: the Colour crop's fill in [`cropProcessMatte`](ScreenKeyer.cpp#L1718-L1734), the Inside
-Mask view in the function `render` ([its setup](ScreenKeyer.cpp#L2191-L2197) and [its pixel
-loop](ScreenKeyer.cpp#L2230-L2257)), the screen colour without saturation in the method
+Mask view in the function `render` ([its setup](ScreenKeyer.cpp#L2196-L2202) and [its pixel
+loop](ScreenKeyer.cpp#L2235-L2262)), the screen colour without saturation in the method
 `ScreenKey::key` ([the test of the screen's saturation](ScreenKeyer.cpp#L952-L972) and [the sign
 rule](ScreenKeyer.cpp#L977-L981)), and the sizes in [`sizeScale`](ScreenKeyer.cpp#L1952-L1958),
 after [its comment](ScreenKeyer.cpp#L1939-L1948).
@@ -221,6 +221,17 @@ repeating the edges of its own input ([section 3.3](ScreenKeyer.md#33-softness))
 the radius at the image size less one. Real settings never reach it (above a softness of 5757 on a
 1920-pixel axis). Test: `test_param_ranges.py`'s renders outside the slider ranges, Screen Softness
 630.784 on a 32-pixel image (section 3).
+
+**Masks outside their region of definition.** ScreenKeyer reads a mask as transparent black outside
+its region of definition, as the OpenFX specification asks of a plug-in that gets no image there
+("assume the image was black and transparent", `kOfxStatFailed` of `clipGetImage` in
+`ofxImageEffect.h`), so an inverted component is 1 there
+([section 5](ScreenKeyer.md#5-masks-and-source-alpha)). With a mask that is black outside a box
+smaller than the source (a Crop with a black outside on Keylight's side), Keylight's renders match
+ScreenKeyer's; they don't show how Keylight reads pixels that its host does not supply, which that
+host never leaves undefined. Tests: the cases `ScreenKeyer inside mask, Inverted Luminance, smaller
+than the source` (and its Combined Matte) and `ScreenKeyer outside mask, Inverted Alpha, smaller
+than the source`, and the render `ScreenKeyer inverted mask outside its region of definition`.
 
 **The source alpha outside $[0, 1]$.** With Add To Inside Mask, the renders match an inside mask
 $m + a(1 - m)$ that is neither clamped before the sum nor capped after it: a source alpha of 1.5

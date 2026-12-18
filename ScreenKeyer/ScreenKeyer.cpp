@@ -2172,22 +2172,27 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
         }
     }
 
-    // the masks and the background, on the rendered pixels
-    auto_ptr<const Image> inM( ( _inMClip && _inMClip->isConnected() && (insideComponent != eMaskNone) ) ? _inMClip->fetchImage(time) : 0 );
-    auto_ptr<const Image> outM( ( _outMClip && _outMClip->isConnected() && (outsideComponent != eMaskNone) ) ? _outMClip->fetchImage(time) : 0 );
+    // the masks and the background, on the rendered pixels. A connected mask is transparent black
+    // outside its region of definition, also where the host gives no image for the rendered pixels
+    // (a render window outside the mask's region of definition), so that its inverted components
+    // are 1 there whatever the tiles.
+    const bool useInM = _inMClip && _inMClip->isConnected() && (insideComponent != eMaskNone);
+    const bool useOutM = _outMClip && _outMClip->isConnected() && (outsideComponent != eMaskNone);
+    auto_ptr<const Image> inM( useInM ? _inMClip->fetchImage(time) : 0 );
+    auto_ptr<const Image> outM( useOutM ? _outMClip->fetchImage(time) : 0 );
     auto_ptr<const Image> bg( ( (view == eViewComposite) && _bgClip && _bgClip->isConnected() ) ? _bgClip->fetchImage(time) : 0 );
     Buffer inMPix, outMPix, bgPix;
-    if ( inM.get() ) {
+    if (useInM) {
         readImage(inM.get(), work, inMPix);
     }
-    if ( outM.get() ) {
+    if (useOutM) {
         readImage(outM.get(), work, outMPix);
     }
     if ( bg.get() ) {
         readImage(bg.get(), work, bgPix);
     }
-    const bool hasInside = inM.get() || (sourceAlpha == eSourceAlphaAddToInsideMask);
-    const bool hasOutside = outM.get() != 0;
+    const bool hasInside = useInM || (sourceAlpha == eSourceAlphaAddToInsideMask);
+    const bool hasOutside = useOutM;
 #ifdef SCREENKEYER_KL_COMPAT
     // the pixels that a Colour crop fills (for the Inside Mask view with Add To Inside Mask)
     const bool colourFill = (view == eViewInsideMask) && (sourceAlpha == eSourceAlphaAddToInsideMask) && crop.active() &&
@@ -2210,8 +2215,8 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                 o[3] = 1.f;
                 continue;
             }
-            const double rawIn = inM.get() ? maskComponent(inMPix.at(x, y), insideComponent) : 0.;
-            const double rawOut = outM.get() ? maskComponent(outMPix.at(x, y), outsideComponent) : 0.;
+            const double rawIn = useInM ? maskComponent(inMPix.at(x, y), insideComponent) : 0.;
+            const double rawOut = useOutM ? maskComponent(outMPix.at(x, y), outsideComponent) : 0.;
             double mi = 0.;
             if (hasInside) {
                 mi = amount01(rawIn);
@@ -2222,7 +2227,7 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                     // renders: a source alpha above 1 makes the inside mask extrapolate the colour
                     // and raise the alpha above 1 (this may be a reference bug).
                     // Kept: as measured; the union of a mask and an alpha in [0, 1] stays in [0, 1].
-                    const double m = inM.get() ? mi + sa * (1. - mi) : sa;
+                    const double m = useInM ? mi + sa * (1. - mi) : sa;
                     mi = ( std::isfinite(m) && (m > 0.) ) ? m : 0.;
                 }
             }

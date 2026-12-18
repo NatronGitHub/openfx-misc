@@ -145,6 +145,14 @@ IMAGES["sk_mask"] = {
     + ("min(max((x - 8) / 16, 0), 1)",),
     "py": _sk_mask}
 
+# The same mask on a box smaller than the source, black outside it (on the
+# reference's side, a Crop with a black outside): hostDemo gives no pixels
+# there, which ScreenKeyer reads as transparent black (kOfxStatFailed of
+# clipGetImage in ofxImageEffect.h: "assume the image was black and
+# transparent"), so an inverted component is 1 outside the box.
+IMAGES["sk_mask_box"] = dict(IMAGES["sk_mask"], box=(8, 8, 24, 24),
+                             black=True)
+
 
 # Unpremultiply Result at tiny alphas, on an opaque warm colour (no blue
 # saturation, so a matte of 1). First under an outside mask of alpha
@@ -404,6 +412,17 @@ for _comp in ("Luminance", "Inverted Luminance", "Alpha", "Inverted Alpha"):
                     dict(BLUE, insideComponent=_comp), inm="sk_mask"))
     CASES.append(sk("ScreenKeyer outside mask, %s" % _comp,
                     dict(BLUE, outsideComponent=_comp), outm="sk_mask"))
+# inverted masks smaller than the source: 1 outside their box
+CASES += [
+    sk("ScreenKeyer inside mask, Inverted Luminance, smaller than the source",
+       dict(BLUE, insideComponent="Inverted Luminance"), inm="sk_mask_box"),
+    sk("ScreenKeyer inside mask, Inverted Luminance, smaller than the "
+       "source, Combined Matte",
+       dict(BLUE, insideComponent="Inverted Luminance",
+            show="Combined Matte"), inm="sk_mask_box"),
+    sk("ScreenKeyer outside mask, Inverted Alpha, smaller than the source",
+       dict(BLUE, outsideComponent="Inverted Alpha"), outm="sk_mask_box"),
+]
 for _method in ("None", "Source", "Hard Colour", "Soft Colour"):
     CASES.append(sk("ScreenKeyer inside mask, %s, clip white 0.6" % _method,
                     dict(BLUE, insideComponent="Alpha", screenClipMax=.6,

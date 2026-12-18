@@ -115,7 +115,7 @@ Each user edit of the Screen Colour sets the Screen Balance $b$ to 0.95 when the
 channel is larger than both its red and its green (compared in single precision, as entered), and to
 0.5 otherwise, ties included. A change of the balance that this rule did not make turns on the
 hidden boolean `balanceSet`, saved with the project, and while it is on the Screen Colour leaves the
-balance alone (function [`changedParam`](ScreenKeyer.cpp#L2464-L2502)). The rule picks the default
+balance alone (function [`changedParam`](ScreenKeyer.cpp#L2469-L2507)). The rule picks the default
 from the kind of screen that was shot, blue or another colour, which the colour as entered tells; it
 does not look at the biased colour that the key uses, since a bias corrects a colour cast for the
 key rather than changing the kind of screen, and it is normally set after the screen colour.
@@ -164,6 +164,9 @@ D_i = \begin{cases} \max(0,\; X_i - k_d\,S_{g,i}) & k_d > 0, \\ X_i & \text{othe
 \qquad
 \alpha = \mathrm{clamp}\left(\max\left(1 - k,\; \max_i D_i\right), 0, 1\right).
 ```
+
+A channel where $S_g$ is 0 is not subtracted: $D_i = \max(0, X_i)$ there, even for an infinite
+key, and an infinite channel minus an infinite amount of screen gives 0.
 
 $D$ is the foreground colour premultiplied by its coverage, and raising the matte to its largest
 channel keeps it a legal premultiplied colour: a bright foreground that happens to contain the
@@ -360,14 +363,17 @@ whose despill clips some channels at 0, still gets colour back; above 1 it takes
 $\bar s = \overline{X - D}$. The same rule holds for the inside replace. After the replace, the
 screen matte is legalised once more, $\alpha_1 = \mathrm{clamp}(\max(\alpha_s, \max_i C_i), 0, 1)$
 (function [`replaceColour`](ScreenKeyer.cpp#L1742-L1798), called once per pixel from
-[`render`](ScreenKeyer.cpp#L2273-L2281)).
+[`render`](ScreenKeyer.cpp#L2278-L2286)).
 
 ## 5. Masks and source alpha
 
 The inside mask $m_i$ is the InM input's luminance (the mean of R, G and B), inverted luminance,
-alpha or inverted alpha, clamped to $[0, 1]$; it is 0 outside the input's region of definition and
-where it is NaN. It blends the result towards the opaque pixel that the Inside Replace method makes
-from the despill key alone, $a_0 = \mathrm{clamp}(1 - k_d, 0, 1)$:
+alpha or inverted alpha, clamped to $[0, 1]$, and 0 where the component is NaN. Outside the input's
+region of definition the input is transparent black, as an OFX image is there, so its luminance and
+its alpha are 0 and the inverted components 1: an inverted mask smaller than the source makes the
+pixels around it opaque. An image without an alpha channel has an alpha of 1, and an alpha-only
+image a luminance of 0. The mask blends the result towards the opaque pixel that the Inside Replace
+method makes from the despill key alone, $a_0 = \mathrm{clamp}(1 - k_d, 0, 1)$:
 
 ```math
 C_\text{in} = \mathrm{replace}(D, X;\; a_0 \to 1), \qquad
@@ -392,7 +398,7 @@ clamped: the colour and the alpha go negative. The final matte is raised a last 
 capped at 1: $\alpha_f = \max(\alpha_3, \min(\max_i C_{3,i}, 1))$. Within $[0, 1]$ this is a clamp
 of $\max(\alpha_3, \max_i C_{3,i})$; $\alpha_3$ leaves $[0, 1]$ only through the source alpha, above
 1 with Add To Inside Mask and below 0 with Normal, and $\alpha_f$ keeps it. The code of this section
-and the next is in the function [`render`](ScreenKeyer.cpp#L2013-L2390).
+and the next is in the function [`render`](ScreenKeyer.cpp#L2013-L2395).
 
 ## 6. Views
 
@@ -408,6 +414,12 @@ and the next is in the function [`render`](ScreenKeyer.cpp#L2013-L2390).
 | Intermediate Result | the source colour $X$ | $\alpha_f$ clamped to $[0, 1]$ |
 | Final Result | $C_3$; with Unpremultiply Result, $C_3/\alpha_f$ | $\alpha_f$ |
 | Composite | $`C_3 + (1 - \alpha_f)\,\text{Bg}`$ | $`\alpha_f + (1 - \alpha_f)\,\text{Bg}_a`$ |
+
+The output's region of definition is the Source's, and without a Source the output is transparent
+black. The Bg input, like the masks, is transparent black outside its own region of definition. The
+output is premultiplied in the Final Result view (unpremultiplied with Unpremultiply Result) and in
+the Composite view, unpremultiplied in the Intermediate Result view, opaque in the matte, mask and
+Status views, and as premultiplied as the Source in the Source view.
 
 Status starts from black where $\alpha_f \le \varepsilon = 2^{-15}$, white where
 $\alpha_f \ge 1 - \varepsilon$ and grey elsewhere, then blends towards green by the raise of the
@@ -498,9 +510,14 @@ replace colours start from: it does not spread to its neighbours, the processed 
 Matte view and the final alpha there are finite, and the colour keeps NaN only in the source's NaN
 channels. The pre-blur and the softness count a NaN channel as 0, and opposite infinities within one
 blur window give 0 there, so neither spreads a NaN. An infinite primary channel keys the pixel to
-transparent black; an infinite other channel gives a key of 0, or NaN, as for a NaN channel, where
-that channel's weight is 0 (a balance of 0 for $h$ or 1 for $\ell$, or a zero bias channel). NaN in
-a mask counts as 0.
+transparent black, with two exceptions: the channels where $S_g$ is 0 keep their value (section
+1.4), and with the tuning on and a gain of at most 1 at the top level of the curve, the tuned
+saturation of section 2 is $\infty - \infty$ and the key is NaN, as for a NaN channel. An infinite
+other channel gives a key of 0, or NaN, as for a NaN channel, where that channel's weight is 0 (a
+balance of 0 for $h$ or 1 for $\ell$, or a zero bias channel). NaN in a mask counts as 0.
+
+The NaN and out-of-range values above are those of a floating-point output. An 8-bit or 16-bit
+output is clamped to $[0, 1]$ and rounded to the nearest level, and a NaN gives 0 there.
 
 ## 10. Known limitations
 
@@ -529,7 +546,10 @@ parameter enables, disables or hides another: the Despill Bias, for example, sta
 is ganged with the Alpha Bias, and then has no effect. A size is a distance in pixels at full
 resolution (section 3). Its slider spans 0 to 50 (-50 to 50 for Screen Dilate), or 0.028 of the
 source format's width (the project's, on hosts that don't give the source format) on the hosts that
-let a plug-in change a slider's range, and any value above it is used.
+let a plug-in change a slider's range, and any value above it is used. On a host that does not
+enforce the ranges, a negative size other than Screen Dilate acts as 0, and so does a negative
+tuning gain, and the Screen Balance, the clip levels, Mid Tones At and the crop bounds are clamped
+to $[0, 1]$.
 
 | Parameter (script name) | Default | Range | Section |
 |---|---|---|---|

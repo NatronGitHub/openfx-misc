@@ -46,6 +46,10 @@ tests+=(
     # Colour's alpha 0.5 (not its colour) where a Colour crop fills the source.
     "ScreenKeyer view Inside Mask, Add To Inside Mask|net.sf.openfx.ScreenKeyer|general|float|mean=0.75,0.75,0.75,1+tol=1e-6||-i Source=solid:0.2,0.3,0.9,0.5 -i InM=solid:0,0,0,0.5 -i OutM=none -i Bg=none balanceSet=1 screenColor=0.2,0.3,0.9 insideComponent=3 sourceAlphaHandling=1 show=3 --frames 0"
     "ScreenKeyer view Inside Mask, Add To Inside Mask, Colour crop|net.sf.openfx.ScreenKeyer|general|float|mean=0.5,0.5,0.5,1+tol=1e-6||$_sk sourceAlphaHandling=1 cropLeft=0.5 cropEdgeColor=0.3,0.6,0.9,0.5 show=3 --frames 0 --window 2,10,3,11"
+    # Outside its region of definition a mask input is transparent black, so an inverted component
+    # is 1 there: an InM of one pixel with Inverted Luminance makes the Combined Matte 1 elsewhere
+    # (0.884615, the key's matte, if the mask were 0 there).
+    "ScreenKeyer inverted mask outside its region of definition|net.sf.openfx.ScreenKeyer|general|float|mean=1,1,1,1+tol=1e-6||${_sk/-i InM=none/-i InM=rod:0,0,1,1} insideComponent=2 show=5 --frames 0 --window 10,10,11,11"
     # The inside mask adds to the processed matte, not to the Screen Matte view's max(matte, colour):
     # Clip Black 0.9 takes the matte 0.884615 to 0, the despilled colour's largest channel is 0.326923
     # (Replace None keeps it), and an inside mask of 0.4 (Inside Replace None) gives the Combined
