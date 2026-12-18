@@ -38,10 +38,14 @@
 #include <vector>
 
 #include "ofxsImageEffect.h"
+#include "ofxsAnalysisScope.h"
+#include "ofxsCoords.h"
 #include "ofxsMacros.h"
 #include "ofxsThreadSuite.h"
 
 #include "MatchGradeAnalysis.h"
+#include "MatchGradeCore.h"
+#include "MatchGradeUtil.h"
 
 using namespace OFX;
 
@@ -149,11 +153,11 @@ enum OutputEnum
 
 #define kParamAlignScale "alignScale"
 #define kParamAlignScaleLabel "Scale"
-#define kParamAlignScaleHint "The scale of the alignment, per axis: a Source pixel at (x, y) is paired with the Target pixel at (x sx + tx, y sy + ty)."
+#define kParamAlignScaleHint "The scale of the alignment, per axis: the Target pixel at (x, y) shows the Source content at (sx x + tx, sy y + ty). Scale and Translation apply to the analysis and to Show Aligned Target whenever they are not the identity."
 
 #define kParamAlignTranslation "alignTranslation"
 #define kParamAlignTranslationLabel "Translation"
-#define kParamAlignTranslationHint "The translation of the alignment, in Source pixels."
+#define kParamAlignTranslationHint "The translation of the alignment, in the Source's coordinates."
 
 #define kParamAutoCrop "autoCrop"
 #define kParamAutoCropLabel "Crop Target"
@@ -371,6 +375,7 @@ enum PitieApplyEnum
 #define kStatusNeedAnalysis "Press Analyze Reference Frames."
 #define kStatusNeedNewAnalysis "A parameter of the analysis changed: press Analyze Reference Frames for a new analysis."
 #define kStatusPerFrame "Each rendered frame is analysed on its own."
+#define kStatusCancelled "The analysis was cancelled."
 
 // The reference frames: a list of frame numbers, separated by spaces (or commas), held in a string
 // parameter. A frame is kept once; the list is sorted.
@@ -409,6 +414,302 @@ formatFrames(const std::vector<int>& frames)
     return out.str();
 }
 
+// An image converted to float RGBA, with its bounds in pixels: the analyses read whole frames.
+struct FloatImage
+{
+    OfxRectI bounds = {0, 0, 0, 0};
+    std::vector<float> px; // 4 per pixel, alpha 1 for RGB images
+
+    bool empty() const { return px.empty(); }
+    float* at(int x,
+              int y)
+    {
+        return &px[4 * ( static_cast<std::size_t>(y - bounds.y1) * (bounds.x2 - bounds.x1) + (x - bounds.x1) )];
+    }
+    const float* at(int x,
+                    int y) const
+    {
+        return &px[4 * ( static_cast<std::size_t>(y - bounds.y1) * (bounds.x2 - bounds.x1) + (x - bounds.x1) )];
+    }
+};
+
+template <class PIX, int maxValue>
+float
+toFloatValue(PIX v)
+{
+    return (maxValue == 1) ? static_cast<float>(v) : static_cast<float>(v) / maxValue;
+}
+
+template <class PIX, int maxValue>
+PIX
+fromFloatValue(float v)
+{
+    if (maxValue == 1) {
+        return static_cast<PIX>(v);
+    }
+    // NaN and negative values give 0
+    if ( !(v > 0.f) ) {
+        return 0;
+    }
+    if (v >= 1.f) {
+        return static_cast<PIX>(maxValue);
+    }
+
+    return static_cast<PIX>(v * maxValue + 0.5f);
+}
+
+template <class PIX, int maxValue>
+void
+convertImage(const Image& img,
+             FloatImage* out)
+{
+    const int nc = img.getPixelComponentCount();
+    out->bounds = img.getBounds();
+    const OfxRectI& b = out->bounds;
+    out->px.assign(4 * static_cast<std::size_t>(b.x2 - b.x1) * (b.y2 - b.y1), 0.f);
+    for (int y = b.y1; y < b.y2; ++y) {
+        for (int x = b.x1; x < b.x2; ++x) {
+            const PIX* p = static_cast<const PIX*>( img.getPixelAddress(x, y) );
+            float* d = out->at(x, y);
+            if (!p) {
+                continue;
+            }
+            if (nc == 1) {
+                d[3] = toFloatValue<PIX, maxValue>(p[0]);
+                continue;
+            }
+            for (int c = 0; c < 3; ++c) {
+                d[c] = toFloatValue<PIX, maxValue>(p[c]);
+            }
+            d[3] = (nc == 4) ? toFloatValue<PIX, maxValue>(p[3]) : 1.f;
+        }
+    }
+}
+
+FloatImage
+toFloat(const Image* img)
+{
+    FloatImage out;
+    if (!img) {
+        return out;
+    }
+    const OfxRectI& b = img->getBounds();
+    if ( (b.x2 <= b.x1) || (b.y2 <= b.y1) ) {
+        return out;
+    }
+    switch ( img->getPixelDepth() ) {
+    case eBitDepthUByte:
+        convertImage<unsigned char, 255>(*img, &out);
+        break;
+    case eBitDepthUShort:
+        convertImage<unsigned short, 65535>(*img, &out);
+        break;
+    case eBitDepthFloat:
+        convertImage<float, 1>(*img, &out);
+        break;
+    default:
+        throwSuiteStatusException(kOfxStatErrImageFormat);
+    }
+
+    return out;
+}
+
+// The mask test of MatchGrade.md, section 4.3: binary; a NaN alpha is never selected.
+bool
+maskSelects(MaskEnum mask,
+            float alpha)
+{
+    switch (mask) {
+    case eMaskNone:
+        return true;
+    case eMaskAlpha:
+        return alpha > 0.f;
+    case eMaskInverted:
+        return (1.f - alpha) > 0.f;
+    }
+
+    return true;
+}
+
+// The value of img at (px, py), in its pixel coordinates (pixel centres at i + 1/2), with the Keys
+// filter. Returns false where its 4 x 4 support leaves the image's bounds.
+bool
+keysSample(const FloatImage& img,
+           double px,
+           double py,
+           float out[4])
+{
+    const double u = px - 0.5;
+    const double v = py - 0.5;
+    if ( !std::isfinite(u) || !std::isfinite(v) ) {
+        return false;
+    }
+    const double fu = std::floor(u);
+    const double fv = std::floor(v);
+    if ( (fu - 1 < img.bounds.x1) || (fu + 2 >= img.bounds.x2) || (fv - 1 < img.bounds.y1) || (fv + 2 >= img.bounds.y2) ) {
+        return false;
+    }
+    const int i0 = static_cast<int>(fu);
+    const int j0 = static_cast<int>(fv);
+    double wx[4], wy[4];
+    for (int k = 0; k < 4; ++k) {
+        wx[k] = MatchGrade::keys(u - (i0 - 1 + k));
+        wy[k] = MatchGrade::keys(v - (j0 - 1 + k));
+    }
+    double acc[4] = {0., 0., 0., 0.};
+    for (int l = 0; l < 4; ++l) {
+        for (int k = 0; k < 4; ++k) {
+            const float* p = img.at(i0 - 1 + k, j0 - 1 + l);
+            const double w = wx[k] * wy[l];
+            for (int c = 0; c < 4; ++c) {
+                acc[c] += w * p[c];
+            }
+        }
+    }
+    for (int c = 0; c < 4; ++c) {
+        out[c] = static_cast<float>(acc[c]);
+    }
+
+    return true;
+}
+
+// How the Target pairs with the Source (MatchGrade.md, sections 5.1 and 10), in pixels at the
+// images' render scale: the Target pixel at p shows the Source content at s p + t.
+struct Pairing
+{
+    MaskEnum mask = eMaskNone;
+    bool align = false;
+    double s[2] = {1., 1.};
+    double t[2] = {0., 0.};
+    bool crop = false;
+    OfxRectI cropRect = {0, 0, 0, 0}; // in Source pixels
+};
+
+// The crop of the alignment's step 12: the transformed Target box and the Source's format,
+// inset by the filter's support of 2 pixels and rounded inwards.
+OfxRectI
+alignedCrop(const Pairing& pairing,
+            const OfxRectI& targetBox,
+            const OfxRectI& sourceFormat)
+{
+    const double qx0 = pairing.s[0] * targetBox.x1 + pairing.t[0];
+    const double qx1 = pairing.s[0] * targetBox.x2 + pairing.t[0];
+    const double qy0 = pairing.s[1] * targetBox.y1 + pairing.t[1];
+    const double qy1 = pairing.s[1] * targetBox.y2 + pairing.t[1];
+    OfxRectI r;
+    r.x1 = static_cast<int>( std::ceil(std::max<double>(sourceFormat.x1, std::min(qx0, qx1) ) + 2.) );
+    r.x2 = static_cast<int>( std::floor(std::min<double>(sourceFormat.x2, std::max(qx0, qx1) ) - 2.) );
+    r.y1 = static_cast<int>( std::ceil(std::max<double>(sourceFormat.y1, std::min(qy0, qy1) ) + 2.) );
+    r.y2 = static_cast<int>( std::floor(std::min<double>(sourceFormat.y2, std::max(qy0, qy1) ) - 2.) );
+
+    return r;
+}
+
+// The Target as the analysis sees it at the Source pixel (x, y): the pixel at the same
+// coordinates, or the aligned Target. Returns false where the Target has no data.
+bool
+targetAt(const FloatImage& tgt,
+         const Pairing& pairing,
+         int x,
+         int y,
+         float out[4])
+{
+    if (!pairing.align) {
+        if ( (x < tgt.bounds.x1) || (x >= tgt.bounds.x2) || (y < tgt.bounds.y1) || (y >= tgt.bounds.y2) ) {
+            return false;
+        }
+        const float* p = tgt.at(x, y);
+        std::copy(p, p + 4, out);
+
+        return true;
+    }
+    if ( pairing.crop && ( (x < pairing.cropRect.x1) || (x >= pairing.cropRect.x2) || (y < pairing.cropRect.y1) || (y >= pairing.cropRect.y2) ) ) {
+        return false;
+    }
+    // at each Source pixel centre q, the Target at (q - t) / s
+    const double px = (x + 0.5 - pairing.t[0]) / pairing.s[0];
+    const double py = (y + 0.5 - pairing.t[1]) / pairing.s[1];
+
+    return keysSample(tgt, px, py, out);
+}
+
+bool
+finite3(const float* v)
+{
+    return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
+}
+
+// Adds one reference frame's samples (MatchGrade.md, sections 5.1 and 5.2).
+void
+addGradedSamples(const FloatImage& src,
+                 const FloatImage& tgt,
+                 const Pairing& pairing,
+                 MatchGrade::GradedSamples* samples)
+{
+    const OfxRectI& b = src.bounds;
+    if (samples->domain.empty() && samples->pairs.empty() && (samples->firstFramePixels == 0)) {
+        // the threshold's N: the first reference frame's region of definition
+        samples->firstFramePixels = static_cast<std::size_t>(b.x2 - b.x1) * (b.y2 - b.y1);
+    }
+    for (int y = b.y1; y < b.y2; ++y) {
+        for (int x = b.x1; x < b.x2; ++x) {
+            const float* s = src.at(x, y);
+            if ( !finite3(s) ) {
+                continue;
+            }
+            samples->domain.insert(samples->domain.end(), s, s + 3);
+            if ( !maskSelects(pairing.mask, s[3]) ) {
+                continue;
+            }
+            float t[4];
+            if ( !targetAt(tgt, pairing, x, y, t) || !finite3(t) ) {
+                continue;
+            }
+            samples->pairs.insert(samples->pairs.end(), s, s + 3);
+            samples->pairs.insert(samples->pairs.end(), t, t + 3);
+        }
+    }
+}
+
+// The parameters that the per-frame analysis depends on (MatchGrade.md, section 9).
+struct PerFrameKey
+{
+    double time = 0.;
+    double scale[2] = {0., 0.};
+    int n = 0;
+    int preLut = 0;
+    int mask = 0;
+    double s[2] = {0., 0.};
+    double t[2] = {0., 0.};
+    bool crop = false;
+    unsigned long long hash = 0;
+
+    bool operator==(const PerFrameKey& o) const
+    {
+        return time == o.time && scale[0] == o.scale[0] && scale[1] == o.scale[1] && n == o.n && preLut == o.preLut &&
+               mask == o.mask && s[0] == o.s[0] && s[1] == o.s[1] && t[0] == o.t[0] && t[1] == o.t[1] && crop == o.crop && hash == o.hash;
+    }
+};
+
+// FNV-1a of an image's bounds and pixels.
+unsigned long long
+imageHash(const FloatImage& img,
+          unsigned long long h)
+{
+    auto add = [&h](const void* data, std::size_t size) {
+        const unsigned char* b = static_cast<const unsigned char*>(data);
+        for (std::size_t i = 0; i < size; ++i) {
+            h = (h ^ b[i]) * 1099511628211ull;
+        }
+    };
+    add( &img.bounds, sizeof img.bounds );
+    if ( !img.px.empty() ) {
+        add( img.px.data(), img.px.size() * sizeof(float) );
+    }
+
+    return h;
+}
+
 class MatchGradePlugin
     : public ImageEffect
 {
@@ -424,6 +725,40 @@ private:
 #endif
     ) OVERRIDE FINAL;
     virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL;
+    virtual bool getRegionOfDefinition(const RegionOfDefinitionArguments &args, OfxRectD &rod) OVERRIDE FINAL;
+    virtual void getRegionsOfInterest(const RegionsOfInterestArguments &args, RegionOfInterestSetter &rois) OVERRIDE FINAL;
+
+    template <class PIX, int nComponents, int maxValue>
+    void renderForDepth(const RenderArguments &args, Image* dst);
+    // The Matched output: the table, or the CDL if cdl is not NULL, or the input unchanged if both are
+    // NULL (MatchGrade.md, section 4).
+    template <class PIX, int nComponents, int maxValue>
+    void renderMatched(const RenderArguments &args, Image* dst, const Image* src, const MatchGrade::Lut* lut,
+                       const MatchGrade::CDL* cdl, MaskEnum mask);
+    // Show Aligned Target (MatchGrade.md, section 10).
+    template <class PIX, int nComponents, int maxValue>
+    void renderAligned(const RenderArguments &args, Image* dst, const FloatImage& tgt, const Pairing& p);
+    bool showsAlignedTarget(double time) const;
+
+    // Analyze Reference Frames (MatchGrade.md, sections 5, 7 and 8).
+    void analyze(double time);
+    // The outcome of the sample collection: the samples are ready, the user cancelled, or the
+    // analysis is refused (with the reason in the status line).
+    enum class SamplesStatus { eOK, eCancelled, eRefused };
+    // Moves the host's progress bar to done (0 to 1); true if the user cancelled: the host's
+    // reply to progressUpdate, or the abort query.
+    bool cancelled(double done);
+    SamplesStatus gradedSamples(const std::vector<int>& frames, MatchGrade::GradedSamples* samples, std::string* reason);
+    void storeAnalysis(const MatchGrade::Analysis& a);
+    // The CDL fit with the current locks, written to the CDL parameters and cdlError (section 8).
+    void fitAndSetCDL(double time);
+    MatchGrade::CDL cdlAt(double time) const;
+    // Auto-analyze Per Frame (section 9): the table of the rendered frame, or NULL.
+    std::shared_ptr<const MatchGrade::Lut> perFrameLut(const RenderArguments& args, const Image* src);
+
+    OfxRectI clipFormat(Clip* clip, double time) const;
+    OfxRectI scaledFormat(const RenderArguments& args) const;
+    Pairing pairing(double time, const OfxPointD& renderScale) const;
 
     // The panel states (MatchGrade.md, section 1.1): what is shown and what can be used.
     void updatePanel();
@@ -439,6 +774,8 @@ private:
     bool analysisIsLog() const;
 
     bool perFrame() const;
+    // Tiles off while the render analyses or regrains the whole frame.
+    void updateTiles();
 
     Clip *_dstClip;
     Clip *_srcClip;
@@ -495,6 +832,12 @@ private:
 
     mutable std::mutex _analysisMutex;
     std::shared_ptr<const MatchGrade::Analysis> _analysis; // never null; empty before any analysis
+    std::shared_ptr<const MatchGrade::Lut> _lut;           // its table, NULL before any analysis
+
+    std::mutex _perFrameMutex;      // the last per-frame analysis
+    bool _perFrameValid = false;
+    PerFrameKey _perFrameKey;
+    std::shared_ptr<const MatchGrade::Lut> _perFrameLut;
 };
 
 MatchGradePlugin::MatchGradePlugin(OfxImageEffectHandle handle)
@@ -564,6 +907,18 @@ MatchGradePlugin::MatchGradePlugin(OfxImageEffectHandle handle)
     // The default build applies the panel states when the node is made, so that a node made by a
     // script has the panel of a node made from the menu (MatchGrade.md, section 1.1).
     updatePanel();
+    updateTiles();
+}
+
+void
+MatchGradePlugin::updateTiles()
+{
+    // The per-frame analysis works on the whole frame: with tiles, every render call would
+    // convert, hash and analyse the whole frame again. "V1.4: It is now possible (defined) to
+    // change OfxImageEffectPropSupportsTiles in Instance Changed" (ofxImageEffect.h); on older
+    // hosts the instance keeps the descriptor's value.
+    const bool whole = perFrame();
+    setSupportsTiles(kSupportsTiles && !whole);
 }
 
 std::vector<unsigned char>
@@ -596,8 +951,13 @@ MatchGradePlugin::loadAnalysis()
         *a = MatchGrade::Analysis();
         setPersistentMessage( Message::eMessageWarning, "", MatchGrade::parseStatusMessage(s) );
     }
+    std::shared_ptr<const MatchGrade::Lut> lut;
+    if ( !a->empty() ) {
+        lut = std::make_shared<const MatchGrade::Lut>(*a);
+    }
     std::lock_guard<std::mutex> lock(_analysisMutex);
     _analysis = std::move(a);
+    _lut = std::move(lut);
 }
 
 bool
@@ -743,6 +1103,15 @@ MatchGradePlugin::changedParam(const InstanceChangedArgs &args,
     }
     if (paramName == kParamAnalysis) {
         loadAnalysis();
+    } else if (paramName == kParamAnalyze) {
+        analyze(args.time);
+        updatePanel();
+
+        return;
+    } else if (paramName == kParamCalculateCDL) {
+        fitAndSetCDL(args.time);
+
+        return;
     } else if ( (paramName == kParamAddSourceRefFrame) || (paramName == kParamDeleteSourceRefFrame) ||
                 (paramName == kParamAddTargetRefFrame) || (paramName == kParamDeleteTargetRefFrame) ) {
         const bool source = (paramName == kParamAddSourceRefFrame) || (paramName == kParamDeleteSourceRefFrame);
@@ -786,6 +1155,7 @@ MatchGradePlugin::changedParam(const InstanceChangedArgs &args,
     }
 
     updatePanel();
+    updateTiles();
 } // MatchGradePlugin::changedParam
 
 bool
@@ -809,6 +1179,9 @@ MatchGradePlugin::isIdentity(const IsIdentityArguments &args,
 
         return true;
     }
+    if ( showsAlignedTarget(args.time) ) {
+        return false;
+    }
     if ( !perFrame() && !isAnalysed() ) {
         // before any analysis, the Matched output is the Source (MatchGrade.md, section 4.4)
         identityClip = _srcClip;
@@ -819,46 +1192,556 @@ MatchGradePlugin::isIdentity(const IsIdentityArguments &args,
     return false;
 }
 
-void
-MatchGradePlugin::render(const RenderArguments &args)
+// The Source's format, in pixels at render scale 1 (the Natron extension), else its region of
+// definition.
+OfxRectI
+MatchGradePlugin::clipFormat(Clip* clip,
+                             double time) const
 {
-    // The application of the analysis (MatchGrade.md, section 4) is not written yet: the render
-    // passes the Source through, as before any analysis.
-    std::unique_ptr<Image> dst( _dstClip->fetchImage(args.time) );
-    if ( !dst ) {
-        throwSuiteStatusException(kOfxStatFailed);
+    OfxRectI r = {0, 0, 0, 0};
+#ifdef OFX_EXTENSIONS_NATRON
+    clip->getFormat(r);
+#endif
+    if ( (r.x2 <= r.x1) || (r.y2 <= r.y1) ) {
+        const OfxRectD rod = clip->getRegionOfDefinition(time);
+        const double par = clip->getPixelAspectRatio();
+        const OfxPointD scale = {1., 1.};
+        Coords::toPixelEnclosing(rod, scale, par, &r);
     }
-    checkBadRenderScaleOrField(dst, args);
-    const BitDepthEnum dstBitDepth = dst->getPixelDepth();
-    const PixelComponentEnum dstComponents = dst->getPixelComponents();
-    if ( (dstBitDepth != eBitDepthFloat) || ( (dstComponents != ePixelComponentRGB) && (dstComponents != ePixelComponentRGBA) ) ) {
-        throwSuiteStatusException(kOfxStatErrFormat);
+
+    return r;
+}
+
+Pairing
+MatchGradePlugin::pairing(double time,
+                          const OfxPointD& renderScale) const
+{
+    Pairing p;
+    p.mask = static_cast<MaskEnum>( _mask->getValueAtTime(time) );
+    double sx, sy, tx, ty;
+    _alignScale->getValueAtTime(time, sx, sy);
+    _alignTranslation->getValueAtTime(time, tx, ty);
+    // the alignment applies when it is not the identity
+    p.align = (sx != 1.) || (sy != 1.) || (tx != 0.) || (ty != 0.);
+    // Translation is canonical: pixels at the render scale, along x divided by the Source's
+    // pixel aspect ratio
+    const double par = ( _srcClip && _srcClip->isConnected() ) ? _srcClip->getPixelAspectRatio() : 1.;
+    p.s[0] = sx;
+    p.s[1] = sy;
+    p.t[0] = tx * renderScale.x / ( (par > 0.) ? par : 1. );
+    p.t[1] = ty * renderScale.y;
+    p.crop = p.align && _autoCrop->getValueAtTime(time);
+
+    return p;
+}
+
+namespace {
+// The whole frame of a clip, for the analyses and the alignment. Outside a render, a fetch without
+// a region may give less: "If the region parameter is not set, then the region fetched will be at
+// least the Region of Interest the effect has previously specified, clipped the clip's Region of
+// Definition" (ofxImageEffect.h, clipGetImage).
+Image*
+fetchWholeImage(Clip* clip,
+                double time)
+{
+    return clip->fetchImage( time, clip->getRegionOfDefinition(time) );
+}
+} // namespace
+
+// Collects the samples of Match Graded Source on the given frames, at render scale 1 (an analysis)
+// or on the given images (the per-frame analysis). A refused analysis sets reason.
+MatchGradePlugin::SamplesStatus
+MatchGradePlugin::gradedSamples(const std::vector<int>& frames,
+                                MatchGrade::GradedSamples* samples,
+                                std::string* reason)
+{
+    if ( !_tgtClip || !_tgtClip->isConnected() ) {
+        *reason = "The analysis needs a Target.";
+
+        return SamplesStatus::eRefused;
     }
-    std::unique_ptr<const Image> src( ( _srcClip && _srcClip->isConnected() ) ? _srcClip->fetchImage(args.time) : NULL );
-    if (src) {
-        checkBadRenderScaleOrField(src, args);
+    const OfxPointD one = {1., 1.};
+    for (std::size_t i = 0; i < frames.size(); ++i) {
+        if ( cancelled( double(i) / frames.size() ) ) {
+            return SamplesStatus::eCancelled;
+        }
+        const int frame = frames[i];
+        const double time = frame;
+        Pairing p = pairing(time, one);
+        if (!p.align) {
+            const OfxRectI fs = clipFormat(_srcClip, time);
+            const OfxRectI ft = clipFormat(_tgtClip, time);
+            if ( (fs.x1 != ft.x1) || (fs.x2 != ft.x2) || (fs.y1 != ft.y1) || (fs.y2 != ft.y2) ) {
+                *reason = "The Source and the Target have different formats: use Align Target to Source, or reformat the Target.";
+
+                return SamplesStatus::eRefused;
+            }
+        }
+        std::unique_ptr<const Image> s( fetchWholeImage(_srcClip, time) );
+        std::unique_ptr<const Image> t( fetchWholeImage(_tgtClip, time) );
+        const FloatImage src = toFloat( s.get() );
+        const FloatImage tgt = toFloat( t.get() );
+        if ( src.empty() ) {
+            continue;
+        }
+        if (p.crop) {
+            p.cropRect = alignedCrop(p, tgt.bounds, clipFormat(_srcClip, time) );
+        }
+        addGradedSamples(src, tgt, p, samples);
     }
-    if ( src && ( (src->getPixelDepth() != dstBitDepth) || (src->getPixelComponents() != dstComponents) ) ) {
-        throwSuiteStatusException(kOfxStatErrImageFormat);
+    if ( samples->pairs.empty() ) {
+        *reason = "No Source sample is selected: check the Mask and the reference frames.";
+
+        return SamplesStatus::eRefused;
     }
-    const int nComponents = (dstComponents == ePixelComponentRGBA) ? 4 : 3;
+
+    return SamplesStatus::eOK;
+}
+
+bool
+MatchGradePlugin::cancelled(double done)
+{
+    // ofxProgress.h, progressUpdate: kOfxStatReplyNo "the progress object was successfully
+    // updated and the task should abort"
+    return !progressUpdate( std::min(std::max(done, 0.), 1.) ) || abort();
+}
+
+void
+MatchGradePlugin::storeAnalysis(const MatchGrade::Analysis& a)
+{
+    const std::vector<unsigned char> block = MatchGrade::serialize(a);
+    if (_analysisBytes) {
+        _analysisBytes->setValue(block);
+    } else if (_analysisString) {
+        _analysisString->setValue( MatchGrade::base64Encode( block.data(), block.size() ) );
+    }
+    loadAnalysis(); // also done by changedParam on hosts that report the plug-in's own edits
+}
+
+void
+setRGB(RGBParam* param,
+       double time,
+       const double v[3])
+{
+    if (param->getNumKeys() > 0) {
+        param->setValueAtTime(time, v[0], v[1], v[2]);
+    } else {
+        param->setValue(v[0], v[1], v[2]);
+    }
+}
+
+void
+getRGB(RGBParam* param,
+       double time,
+       double v[3])
+{
+    param->getValueAtTime(time, v[0], v[1], v[2]);
+}
+
+MatchGrade::CDL
+MatchGradePlugin::cdlAt(double time) const
+{
+    MatchGrade::CDL cdl;
+    getRGB(_slope, time, cdl.slope);
+    getRGB(_offset, time, cdl.offset);
+    getRGB(_power, time, cdl.power);
+    cdl.saturation = _saturation->getValueAtTime(time);
+
+    return cdl;
+}
+
+void
+MatchGradePlugin::fitAndSetCDL(double time)
+{
+    std::shared_ptr<const MatchGrade::Analysis> a;
+    {
+        std::lock_guard<std::mutex> lock(_analysisMutex);
+        a = _analysis;
+    }
+    MatchGrade::CDLLocks locks;
+    locks.slope = _lockSlope->getValue();
+    locks.offset = _lockOffset->getValue();
+    locks.power = _lockPower->getValue();
+    locks.saturation = _lockSaturation->getValue();
+    MatchGrade::CDL cdl = cdlAt(time);
+    double error[3];
+    MatchGrade::fitCDL(*a, locks, &cdl, error);
+    if (!locks.slope) {
+        setRGB(_slope, time, cdl.slope);
+    }
+    if (!locks.offset) {
+        setRGB(_offset, time, cdl.offset);
+    }
+    if (!locks.power) {
+        setRGB(_power, time, cdl.power);
+    }
+    if (!locks.saturation) {
+        if (_saturation->getNumKeys() > 0) {
+            _saturation->setValueAtTime(time, cdl.saturation);
+        } else {
+            _saturation->setValue(cdl.saturation);
+        }
+    }
+    _cdlError->setValue(error[0], error[1], error[2]);
+}
+
+void
+MatchGradePlugin::analyze(double time)
+{
+    const TaskEnum task = static_cast<TaskEnum>( _task->getValue() );
+    if (task != eTaskGraded) {
+        setStatus("This build of MatchGrade cannot analyse the Match Different Clip tasks yet.");
+
+        return;
+    }
+    std::string text;
+    _sourceRefFrames->getValue(text);
+    const std::vector<int> frames = parseFrames(text);
+    if ( frames.empty() ) {
+        setStatus(kStatusNeedSourceFrame);
+
+        return;
+    }
+    MatchGrade::GradedSamples samples;
+    std::string error;
+    SamplesStatus st;
+    {
+        ProgressScope progress(*this, "MatchGrade: analysing the reference frames");
+        st = gradedSamples(frames, &samples, &error);
+    }
+    if (st == SamplesStatus::eCancelled) {
+        // a cancelled analysis keeps the previous one (MatchGrade.md, section 4.4)
+        setStatus(kStatusCancelled);
+
+        return;
+    }
+    if (st == SamplesStatus::eRefused) {
+        // a failed analysis gives the identity, as before any analysis (MatchGrade.md, section 4.4)
+        storeAnalysis( MatchGrade::Analysis() );
+        setStatus(error);
+
+        return;
+    }
+    const PreLutEnum preLut = static_cast<PreLutEnum>( _preLut->getValue() );
+    const bool log = (preLut == ePreLutAuto) ? MatchGrade::autoDetectLog(samples.domain) : (preLut == ePreLutLog);
+    std::size_t trusted = 0;
+    const MatchGrade::Analysis a = MatchGrade::analyzeGraded(samples, _lutRes->getValue(), log, &trusted);
+    storeAnalysis(a);
+    _preLutUsed->setValue(log ? ePreLutUsedLog : ePreLutUsedLinear);
+    fitAndSetCDL(time);
+    setStatus( MatchGrade::analysisSummary("Match Graded Source", a, trusted) );
+} // MatchGradePlugin::analyze
+
+std::shared_ptr<const MatchGrade::Lut>
+MatchGradePlugin::perFrameLut(const RenderArguments& args,
+                              const Image* srcImg)
+{
+    // one analysis of the rendered frame (MatchGrade.md, section 9), on the images at the render
+    // scale; the threshold's N is the Source's pixel count at that scale
+    if ( !_tgtClip || !_tgtClip->isConnected() ) {
+        return std::shared_ptr<const MatchGrade::Lut>();
+    }
+    PerFrameKey key;
+    key.time = args.time;
+    key.scale[0] = args.renderScale.x;
+    key.scale[1] = args.renderScale.y;
+    key.n = _lutRes->getValueAtTime(args.time);
+    key.preLut = _preLut->getValueAtTime(args.time);
+    Pairing p = pairing(args.time, args.renderScale);
+    key.mask = p.mask;
+    key.s[0] = p.s[0];
+    key.s[1] = p.s[1];
+    key.t[0] = p.t[0];
+    key.t[1] = p.t[1];
+    key.crop = p.crop;
+    std::unique_ptr<const Image> t( _tgtClip->fetchImage(args.time) );
+    const FloatImage src = toFloat(srcImg);
+    const FloatImage tgt = toFloat( t.get() );
+    // the images are part of the key: the inputs may change at the same time
+    key.hash = imageHash(src, imageHash(tgt, 14695981039346656037ull) );
+    std::lock_guard<std::mutex> lock(_perFrameMutex);
+    if (_perFrameValid && (_perFrameKey == key) ) {
+        return _perFrameLut;
+    }
+    std::shared_ptr<const MatchGrade::Lut> lut;
+    bool sameFormat = true;
+    if (!p.align) {
+        const OfxRectI fs = clipFormat(_srcClip, args.time);
+        const OfxRectI ft = clipFormat(_tgtClip, args.time);
+        sameFormat = (fs.x1 == ft.x1) && (fs.x2 == ft.x2) && (fs.y1 == ft.y1) && (fs.y2 == ft.y2);
+    }
+    if ( sameFormat && !src.empty() ) {
+        if (p.crop) {
+            p.cropRect = alignedCrop( p, tgt.bounds, scaledFormat(args) );
+        }
+        MatchGrade::GradedSamples samples;
+        addGradedSamples(src, tgt, p, &samples);
+        if ( !samples.pairs.empty() ) {
+            const bool log = (key.preLut == ePreLutAuto) ? MatchGrade::autoDetectLog(samples.domain) : (key.preLut == ePreLutLog);
+            lut = std::make_shared<const MatchGrade::Lut>( MatchGrade::analyzeGraded(samples, key.n, log, NULL) );
+        }
+    }
+    _perFrameKey = key;
+    _perFrameLut = lut;
+    _perFrameValid = true;
+
+    return lut;
+} // MatchGradePlugin::perFrameLut
+
+OfxRectI
+MatchGradePlugin::scaledFormat(const RenderArguments& args) const
+{
+    OfxRectI fs = clipFormat(_srcClip, args.time);
+    fs.x1 = static_cast<int>( std::floor(fs.x1 * args.renderScale.x) );
+    fs.x2 = static_cast<int>( std::ceil(fs.x2 * args.renderScale.x) );
+    fs.y1 = static_cast<int>( std::floor(fs.y1 * args.renderScale.y) );
+    fs.y2 = static_cast<int>( std::ceil(fs.y2 * args.renderScale.y) );
+
+    return fs;
+}
+
+bool
+MatchGradePlugin::showsAlignedTarget(double time) const
+{
+    return (_task->getValue() == eTaskGraded) && _showAligned->getValueAtTime(time);
+}
+
+bool
+MatchGradePlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
+                                        OfxRectD &rod)
+{
+    if (_output->getValueAtTime(args.time) == eOutputTarget) {
+        // the identity on the Target: the host's default would be the Source's RoD, "the union of
+        // the RoDs of all the non optional input clips and the 'Source' input clip"
+        // (ofxImageEffect.h, kOfxImageEffectActionGetRegionOfDefinition)
+        if ( !_tgtClip || !_tgtClip->isConnected() ) {
+            return false;
+        }
+        rod = _tgtClip->getRegionOfDefinition(args.time);
+
+        return true;
+    }
+    if ( !_srcClip || !_srcClip->isConnected() ) {
+        return false;
+    }
+    rod = _srcClip->getRegionOfDefinition(args.time);
+
+    return true;
+}
+
+void
+MatchGradePlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
+                                       RegionOfInterestSetter &rois)
+{
+    if ( !_srcClip || !_srcClip->isConnected() ) {
+        return;
+    }
+    const bool frame = perFrame();
+    if (frame) {
+        // the per-frame analysis reads the whole frame
+        rois.setRegionOfInterest( *_srcClip, _srcClip->getRegionOfDefinition(args.time) );
+    }
+    if ( !_tgtClip || !_tgtClip->isConnected() ) {
+        return;
+    }
+    if ( frame || showsAlignedTarget(args.time) ) {
+        rois.setRegionOfInterest( *_tgtClip, _tgtClip->getRegionOfDefinition(args.time) );
+    } else if (_output->getValueAtTime(args.time) != eOutputTarget) {
+        // the Matched render reads no Target pixel: "The default RoI is simply the value passed in
+        // on the kOfxImageEffectPropRegionOfInterest inArgs property set" (ofxImageEffect.h)
+        const OfxRectD empty = {0., 0., 0., 0.};
+        rois.setRegionOfInterest(*_tgtClip, empty);
+    }
+}
+
+template <class PIX, int nComponents, int maxValue>
+void
+MatchGradePlugin::renderMatched(const RenderArguments &args,
+                                Image* dst,
+                                const Image* src,
+                                const MatchGrade::Lut* lut,
+                                const MatchGrade::CDL* cdl,
+                                MaskEnum mask)
+{
     const OfxRectI& w = args.renderWindow;
     for (int y = w.y1; y < w.y2; ++y) {
         if ( abort() ) {
             return;
         }
-        float* d = static_cast<float*>( dst->getPixelAddress(w.x1, y) );
+        PIX* d = static_cast<PIX*>( dst->getPixelAddress(w.x1, y) );
         if (!d) {
             continue;
         }
         for (int x = w.x1; x < w.x2; ++x, d += nComponents) {
-            const float* s = src ? static_cast<const float*>( src->getPixelAddress(x, y) ) : NULL;
-            for (int c = 0; c < nComponents; ++c) {
-                d[c] = s ? s[c] : 0.f;
+            const PIX* s = src ? static_cast<const PIX*>( src->getPixelAddress(x, y) ) : NULL;
+            if (!s) {
+                std::fill(d, d + nComponents, PIX(0));
+                continue;
+            }
+            const float alpha = (nComponents == 4) ? toFloatValue<PIX, maxValue>(s[3]) : 1.f;
+            if ( !maskSelects(mask, alpha) ) {
+                // not selected: unchanged (MatchGrade.md, section 4.3)
+                std::copy(s, s + nComponents, d);
+                continue;
+            }
+            if (!lut && !cdl) {
+                std::copy(s, s + nComponents, d); // the identity
+                continue;
+            }
+            const double xin[3] = {
+                toFloatValue<PIX, maxValue>(s[0]), toFloatValue<PIX, maxValue>(s[1]), toFloatValue<PIX, maxValue>(s[2]),
+            };
+            double yout[3];
+            if (cdl) {
+                cdl->apply(xin, yout);
+            } else {
+                lut->apply(xin, yout);
+            }
+            for (int c = 0; c < 3; ++c) {
+                d[c] = fromFloatValue<PIX, maxValue>( static_cast<float>(yout[c]) );
+            }
+            if (nComponents == 4) {
+                d[3] = s[3]; // the output alpha is the Source's
             }
         }
     }
+}
+
+template <class PIX, int nComponents, int maxValue>
+void
+MatchGradePlugin::renderAligned(const RenderArguments &args,
+                                Image* dst,
+                                const FloatImage& tgt,
+                                const Pairing& p)
+{
+    const OfxRectI& w = args.renderWindow;
+    for (int y = w.y1; y < w.y2; ++y) {
+        if ( abort() ) {
+            return;
+        }
+        PIX* d = static_cast<PIX*>( dst->getPixelAddress(w.x1, y) );
+        if (!d) {
+            continue;
+        }
+        for (int x = w.x1; x < w.x2; ++x, d += nComponents) {
+            float v[4];
+            Pairing q = p;
+            q.align = true; // the Target transformed onto the Source's grid, even at the identity
+            if ( tgt.empty() || !targetAt(tgt, q, x, y, v) ) {
+                std::fill(d, d + nComponents, PIX(0)); // black, alpha 0
+                continue;
+            }
+            for (int c = 0; c < nComponents; ++c) {
+                d[c] = fromFloatValue<PIX, maxValue>(v[c]);
+            }
+        }
+    }
+}
+
+template <class PIX, int nComponents, int maxValue>
+void
+MatchGradePlugin::renderForDepth(const RenderArguments &args,
+                                 Image* dst)
+{
+    const OutputEnum output = static_cast<OutputEnum>( _output->getValueAtTime(args.time) );
+    if (output != eOutputMatched) {
+        // Source or Target, unchanged (also done by isIdentity)
+        Clip* clip = (output == eOutputSource) ? _srcClip : _tgtClip;
+        std::unique_ptr<const Image> img( ( clip && clip->isConnected() ) ? clip->fetchImage(args.time) : NULL );
+        if ( img && ( (img->getPixelDepth() != dst->getPixelDepth()) || (img->getPixelComponents() != dst->getPixelComponents()) ) ) {
+            throwSuiteStatusException(kOfxStatErrImageFormat);
+        }
+        renderMatched<PIX, nComponents, maxValue>(args, dst, img.get(), NULL, NULL, eMaskNone);
+
+        return;
+    }
+    if ( showsAlignedTarget(args.time) ) {
+        std::unique_ptr<const Image> t( ( _tgtClip && _tgtClip->isConnected() ) ? _tgtClip->fetchImage(args.time) : NULL );
+        const FloatImage tgt = toFloat( t.get() );
+        Pairing p = pairing(args.time, args.renderScale);
+        if (p.crop) {
+            p.cropRect = alignedCrop( p, tgt.bounds, scaledFormat(args) );
+        }
+        renderAligned<PIX, nComponents, maxValue>(args, dst, tgt, p);
+
+        return;
+    }
+    std::unique_ptr<const Image> src( ( _srcClip && _srcClip->isConnected() ) ? _srcClip->fetchImage(args.time) : NULL );
+    if (src) {
+        checkBadRenderScaleOrField(src, args);
+        if ( (src->getPixelDepth() != dst->getPixelDepth()) || (src->getPixelComponents() != dst->getPixelComponents()) ) {
+            throwSuiteStatusException(kOfxStatErrImageFormat);
+        }
+    }
+    const MaskEnum mask = _applyToMask->getValueAtTime(args.time) ? static_cast<MaskEnum>( _mask->getValueAtTime(args.time) ) : eMaskNone;
+    std::shared_ptr<const MatchGrade::Analysis> analysis;
+    std::shared_ptr<const MatchGrade::Lut> lut;
+    MatchGrade::CDL cdl;
+    bool useCDL = false;
+    if ( perFrame() ) {
+        lut = perFrameLut( args, src.get() ); // per-frame mode renders the table
+    } else {
+        std::lock_guard<std::mutex> lock(_analysisMutex);
+        analysis = _analysis;
+        lut = _lut;
+    }
+    // before any analysis, the Source with either Transform, as isIdentity says (section 4.4)
+    if ( !perFrame() && analysis && !analysis->empty() && (_transform->getValueAtTime(args.time) == eTransformCDL) ) {
+        cdl = cdlAt(args.time);
+        useCDL = true;
+    }
+    if (!lut && !useCDL) {
+        // nothing to apply: the Source (before any analysis, or a per-frame analysis without a sample)
+        renderMatched<PIX, nComponents, maxValue>(args, dst, src.get(), NULL, NULL, eMaskNone);
+
+        return;
+    }
+    renderMatched<PIX, nComponents, maxValue>(args, dst, src.get(), lut.get(), useCDL ? &cdl : NULL, mask);
+} // MatchGradePlugin::renderForDepth
+
+void
+MatchGradePlugin::render(const RenderArguments &args)
+{
+    std::unique_ptr<Image> dst( _dstClip->fetchImage(args.time) );
+    if ( !dst ) {
+        throwSuiteStatusException(kOfxStatFailed);
+    }
+    checkBadRenderScaleOrField(dst, args);
+    const BitDepthEnum depth = dst->getPixelDepth();
+    const PixelComponentEnum components = dst->getPixelComponents();
+    if (components == ePixelComponentRGBA) {
+        switch (depth) {
+        case eBitDepthUByte:
+            renderForDepth<unsigned char, 4, 255>( args, dst.get() );
+            break;
+        case eBitDepthUShort:
+            renderForDepth<unsigned short, 4, 65535>( args, dst.get() );
+            break;
+        case eBitDepthFloat:
+            renderForDepth<float, 4, 1>( args, dst.get() );
+            break;
+        default:
+            throwSuiteStatusException(kOfxStatErrUnsupported);
+        }
+    } else if (components == ePixelComponentRGB) {
+        switch (depth) {
+        case eBitDepthUByte:
+            renderForDepth<unsigned char, 3, 255>( args, dst.get() );
+            break;
+        case eBitDepthUShort:
+            renderForDepth<unsigned short, 3, 65535>( args, dst.get() );
+            break;
+        case eBitDepthFloat:
+            renderForDepth<float, 3, 1>( args, dst.get() );
+            break;
+        default:
+            throwSuiteStatusException(kOfxStatErrUnsupported);
+        }
+    } else {
+        throwSuiteStatusException(kOfxStatErrUnsupported);
+    }
 } // MatchGradePlugin::render
+
 
 mDeclarePluginFactory(MatchGradePluginFactory, {ofxsThreadSuiteCheck();}, {});
 
@@ -870,6 +1753,8 @@ MatchGradePluginFactory::describe(ImageEffectDescriptor &desc)
     desc.setPluginDescription(kPluginDescription);
 
     desc.addSupportedContext(eContextGeneral);
+    desc.addSupportedBitDepth(eBitDepthUByte);
+    desc.addSupportedBitDepth(eBitDepthUShort);
     desc.addSupportedBitDepth(eBitDepthFloat);
 
     desc.setSingleInstance(false);
@@ -1095,7 +1980,8 @@ MatchGradePluginFactory::describeInContext(ImageEffectDescriptor &desc,
     }
     {
         Double2DParamDescriptor* param = place(desc.defineDouble2DParam(kParamAlignTranslation), page, kParamAlignTranslationLabel, kParamAlignTranslationHint);
-        param->setDoubleType(eDoubleTypePlain);
+        param->setDoubleType(eDoubleTypeXY); // canonical, an offset
+        param->setDefaultCoordinateSystem(eCoordinatesCanonical);
         param->setDefault(0., 0.);
         param->setRange(-DBL_MAX, -DBL_MAX, DBL_MAX, DBL_MAX);
         param->setDisplayRange(-1000., -1000., 1000., 1000.);
