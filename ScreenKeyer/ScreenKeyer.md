@@ -211,7 +211,9 @@ default. The spatial sizes (these stages' and the pre-blur's of section 8) are n
 full resolution: a size $s$ acts as $`s\,\lambda`$ pixels along both axes, where $\lambda$ is the
 render scale (function [`sizeScale`](ScreenKeyer.cpp#L1994-L2004)), whatever the pixel aspect ratio
 of the Source or of the project, as in openfx-misc's CImg filters. The operators stay isotropic,
-with one radius.
+with one radius. The compatibility build multiplies the sizes by the Source's pixel aspect ratio as
+well, along both axes ([ScreenKeyer-compat.md, section
+1.4](ScreenKeyer-compat.md#14-the-spatial-sizes-on-non-square-pixels)).
 
 The processing is *spatial* when a Clip Rollback, a despot or a softness is above 0 or a Screen
 Dilate is not 0. A Clip Rollback above 0 counts with or without a clip, although without one it
@@ -443,6 +445,11 @@ smaller $\alpha_f$ is a rounding residue of the key (on a pixel within a roundin
 colour, for example) rather than a coverage, and dividing by it would blow the residue up into a
 colour.
 
+With Add To Inside Mask, the compatibility build's Inside Mask view shows instead the raw mask plus
+the source alpha in all four channels, or plus the Edge Colour where a Colour crop fills the source
+([ScreenKeyer-compat.md, section
+1.2](ScreenKeyer-compat.md#12-the-inside-mask-view-with-add-to-inside-mask)).
+
 The Source, Source Alpha, Inside Mask and Outside Mask views don't compute the matte: a size that
 the screen matte processing refuses (sections 3.1 and 3.3) fails only in the other views.
 
@@ -464,7 +471,10 @@ green and blue (section 1, unblurred), clipped by Clip Black and Clip White, the
 have with every spatial size at 0 (function [`cropProcessMatte`](ScreenKeyer.cpp#L1746-L1780)). So
 the fill does not depend on the spatial sizes, and an Edge Colour equal to the Screen Colour keys
 away. The replace colours there see only the change that the clip makes, and the Edge Colour's alpha
-is their source alpha (section 5).
+is their source alpha (section 5). Under spatial processing, the compatibility build gives those
+pixels the mean of the Edge Colour's red, green and blue as their processed matte instead
+([ScreenKeyer-compat.md, section
+1.1](ScreenKeyer-compat.md#11-the-colour-crops-fill-under-spatial-processing)).
 
 ## 8. Pre-blur
 
@@ -498,11 +508,13 @@ an alpha of 1 ($(0.5, 0.5, 0.5 + 10^{-7})$ already keys). A screen colour that i
 by its saturation $\mathrm{sat}(\beta S_g)$ as the key computes it, from the screen colour rounded
 to single precision (section 1.2), for the alpha key and for the despill key alike. Where that
 saturation is 0 or below at the chosen balance (such as (0.1, 0.7, 0.7) at a balance of 1, exactly
-0), there is nothing to compare, and no pixel is keyed. Where it is a tiny positive residue, the key
-is the ratio to that residue: each pixel is then kept or keyed to transparent black by the sign of
-its own saturation. Negative screen components follow the equations. A Screen Gain of 0 or below
-keys as $10^{-4}$, and a zero bias channel drops that channel from the key. Clip Black equal to Clip
-White gives a matte of 0.
+0), there is nothing to compare, and no pixel is keyed; at an exact 0, the compatibility build keys
+the pixels of negative saturation to transparent black instead ([ScreenKeyer-compat.md, section
+1.3](ScreenKeyer-compat.md#13-a-screen-colour-without-saturation)). Where it is a tiny positive
+residue, the key is the ratio to that residue: each pixel is then kept or keyed to transparent
+black by the sign of its own saturation. Negative screen components follow the equations. A Screen
+Gain of 0 or below keys as $10^{-4}$, and a zero bias channel drops that channel from the key.
+Clip Black equal to Clip White gives a matte of 0.
 
 A NaN in the source gives a NaN key: that channel and the matte stay NaN, the other channels pass
 through, and Status is grey. With a pre-blur and no other spatial stage, the matte is that of the
