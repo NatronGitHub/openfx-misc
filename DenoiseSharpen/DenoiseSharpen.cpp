@@ -137,11 +137,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "You can also check what was actually removed from the original image by selecting the \"Noise\" Output mode (instead of \"Result\"). If too many image details are visible in the noise, noise parameters may need to be tuned.\n"
 
 
-#ifdef _OPENMP
-#define kPluginDescription kPluginDescriptionShort "\nThis plugin was compiled with OpenMP support."
-#else
 #define kPluginDescription kPluginDescriptionShort
-#endif
 #define kPluginIdentifier "net.sf.openfx.DenoiseSharpen"
 // History:
 // version 1.0: initial version

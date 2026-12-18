@@ -78,51 +78,6 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "(close to the GNU LGPL) or CeCILL (compatible with the GNU GPL) licenses. " \
     "It can be used in commercial applications (see http://cimg.eu)."
 
-#define STRINGIZE_CPP_NAME_(token) # token
-#define STRINGIZE_CPP_(token) STRINGIZE_CPP_NAME_(token)
-
-#ifdef DEBUG
-#define kPluginDescriptionDebug " with debug"
-#else
-#define kPluginDescriptionDebug " without debug"
-#endif
-
-#ifdef NDEBUG
-#define kPluginDescriptionNDebug ", without assertions"
-#else
-#define kPluginDescriptionNDebug ", with assertions"
-#endif
-
-#if defined(__OPTIMIZE__)
-#define kPluginDescriptionOptimize ", with optimizations"
-#else
-#define kPluginDescriptionOptimize "" // don't know (maybe not gcc or clang)
-#endif
-
-#if defined(__NO_INLINE__)
-#define kPluginDescriptionInline ", without inlines"
-#else
-#define kPluginDescriptionInline "" // don't know (maybe not gcc or clang)
-#endif
-
-#if cimg_use_openmp!=0
-#define kPluginDescriptionOpenMP ", with OpenMP " STRINGIZE_CPP_(_OPENMP)
-#else
-#define kPluginDescriptionOpenMP ", without OpenMP"
-#endif
-
-#ifdef __clang__
-#define kPluginDescriptionCompiler ", using Clang version " __clang_version__
-#else
-#ifdef __GNUC__
-#define kPluginDescriptionCompiler ", using GNU C++ version " __VERSION__
-#else
-#define kPluginDescriptionCompiler ""
-#endif
-#endif
-
-#define kPluginDescriptionFull kPluginDescription "\n\nThis plugin was compiled " kPluginDescriptionDebug kPluginDescriptionNDebug kPluginDescriptionOptimize kPluginDescriptionInline kPluginDescriptionOpenMP kPluginDescriptionCompiler "."
-
 #define kPluginNameLaplacian          "LaplacianCImg"
 #define kPluginDescriptionLaplacian \
     "Blur input stream, and subtract the result from the input image. This is not a mathematically correct Laplacian (which would be the sum of second derivatives over X and Y).\n" \
@@ -4299,7 +4254,7 @@ CImgBlurPlugin::describe(ImageEffectDescriptor& desc,
     switch (blurPlugin) {
     case eBlurPluginBlur:
         desc.setLabel(kPluginName);
-        desc.setPluginDescription(kPluginDescriptionFull);
+        desc.setPluginDescription(kPluginDescription);
         break;
     case eBlurPluginLaplacian:
         desc.setLabel(kPluginNameLaplacian);
