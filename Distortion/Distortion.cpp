@@ -219,11 +219,18 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // (#603, in IDistort and STMap 3.0 and 2.1, not released yet) with the multiplane suites, a UV channel of a layer
 //              other than the color layer is read (it was the constant 1, or 0 for Blur: the layer was fetched
 //              by its name, not its OFX plane string).
+// (SupportExt#465, in IDistort and STMap 3.0 and 2.1, not released yet) with the multiplane suites, a UV channel set
+//              to the R channel (Color.R) of an Alpha-only UV input reads its alpha in version 2, as in Natron 2.5.0,
+//              so that its projects render as before, and 0 in version 3, since the input has no red; G and B are 0
+//              and A is the alpha in both. LensDistortion has no UV input and is unchanged.
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 1 // the minor version of the obsolete version 2 (IDistort and STMap)
 // the first IDistort and STMap version with the version-3 behaviour (UVBehaviourEnum)
 constexpr int kPluginVersionUVSquarePixels = 3;
+// the first IDistort and STMap version where Color.R of an Alpha-only UV input is 0 (version 2: its alpha,
+// SupportExt#465)
+constexpr int kPluginVersionAlphaOnlyRedIs0 = 3;
 
 // version 1.0: initial version
 // version 2.0: use kNatronOfxParamProcess* parameters
@@ -2654,6 +2661,7 @@ public:
         _processA = fetchBooleanParam(kParamProcessA);
         assert(_processR && _processG && _processB && _processA);
         if ( (plugin == eDistortionPluginIDistort) || (plugin == eDistortionPluginSTMap) ) {
+            setAlphaOnlyRedIsAlpha(_majorVersion < kPluginVersionAlphaOnlyRedIs0);
             _uvChannels[eUVChannelU] = fetchChoiceParam(kParamChannelU);
             _uvChannels[eUVChannelV] = fetchChoiceParam(kParamChannelV);
             _uvChannels[eUVChannelAlpha] = fetchChoiceParam(kParamChannelA);

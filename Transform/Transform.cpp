@@ -130,8 +130,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      values to 0). Version 1 keeps the Clamp of Natron 2.5.0, to the range of the nearby source values, and has
 //      no Deringing.
 // 1.1 (Transform, TransformMasked, DirBlur): the Lanczos4, Lanczos6 and Sinc4 filters (appended options) and the
-//      Downscale Filtering choice (after Black Outside): Exact, Rows, Feline, Supersampling and None
-//      (issue #270, SupportExt#280, SupportExt#332, SupportExt#349).
+//      Downscale Filtering choice (after Black Outside): Exact, Rows, Rows (compat), Feline, Supersampling and None
+//      (issue #270, SupportExt#280, SupportExt#332, SupportExt#349, SupportExt#457).
 //      Exact is the default in Transform 2 and TransformMasked 2 (a fix for aliasing: scaling down filters the
 //      image; it is exact for scales and for rotations with a uniform scale, and slightly soft for shears and
 //      for anisotropic scales after a rotation, which Feline filters along the directions they stretch and

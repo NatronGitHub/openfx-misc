@@ -87,6 +87,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 3.2 (not in Natron 2.5.0, fixed in place): on hosts without the multiplane suites, the bounding box and
 //              the identity follow the inputs that the render reads, A and B swapped: with only A or only B connected,
 //              the output was empty, or had the box of the input that no channel reads (issue #716).
+// versions 2.2 and 3.2 (not in Natron 2.5.0, fixed in place) and 4.0: with the multiplane suites, the R channel
+//              (Color.R) of an Alpha-only input is its alpha in versions 2 and 3, as in Natron 2.5.0, so that its
+//              projects render as before, and 0 in version 4, since the input has no red; G and B are 0 and A is the
+//              alpha in every version (SupportExt#465).
 #define kPluginVersionMajor 4 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 2 // the minor version of the obsolete version 2
@@ -100,6 +104,8 @@ static constexpr unsigned kVersionUnswappedAB = 4;
 static constexpr unsigned kVersionChannelDefaultsByLabel = 4;
 // version 4: the bounding box includes B when it is connected (see the History above, #540)
 static constexpr unsigned kVersionBBoxHasB = 4;
+// version 4: with the multiplane suites, Color.R of an Alpha-only input is 0 (versions 2 and 3: its alpha, SupportExt#465)
+static constexpr unsigned kVersionAlphaOnlyRedIs0 = 4;
 
 // true if the version swaps A and B on hosts without the multiplane suites (version 3)
 static constexpr bool
@@ -631,7 +637,7 @@ public:
         , _outputComponents(NULL)
         , _setGBAFromR(NULL)
     {
-
+        setAlphaOnlyRedIsAlpha(_majorVersion < kVersionAlphaOnlyRedIs0);
         _channelStringParam[0] = _channelStringParam[1] = _channelStringParam[2] = _channelStringParam[3] = 0;
         _dstClip = fetchClip(kOfxImageEffectOutputClipName);
         assert( _dstClip && (1 <= _dstClip->getPixelComponentCount() && _dstClip->getPixelComponentCount() <= 4) );

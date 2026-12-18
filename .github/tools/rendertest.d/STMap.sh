@@ -42,4 +42,11 @@ tests+=(
     "STMap folded Black Outside, own Black Outside off|net.sf.openfx.STMap|general|float|tol=0.001+mean=0.26663,0.26663,0.26663,0.26663||-i Source=checker:32 -i UV=ramp -i Mask=none uvOffset=0.5,0 black_outside=0 --transform-edges=1 --frames 0"
     "STMap folded Extend Edges, own Black Outside on|net.sf.openfx.STMap|general|float|tol=0.001+mean=0.48889,0.48889,0.48889,0.48889||-i Source=checker:32 -i UV=ramp -i Mask=none uvOffset=0.5,0 black_outside=1 --transform-edges=2 --frames 0"
     "STMap folded none, own Black Outside on|net.sf.openfx.STMap|general|float|tol=0.001+mean=0.26663,0.26663,0.26663,0.26663||-i Source=checker:32 -i UV=ramp -i Mask=none uvOffset=0.5,0 black_outside=1 --transform-edges=0 --frames 0"
+
+    # With the multiplane suites, Color.R of an Alpha-only UV input (SupportExt#465): its alpha in version 2, as
+    # in Natron 2.5.0, whose projects load it, and 0 in version 3, since the input has no red. Alpha from UV set
+    # to Color.R: version 2 multiplies the output by it (0.5); version 3, with Premultiplied, gives transparent
+    # black where it is 0. V reads Color.A (0.5), so that the solid Source is sampled inside.
+    "STMap v2 multiplane alpha-only UV, R is alpha|net.sf.openfx.STMap|general|float|mean=0.25,0.25,0.25,0.5||-m 2 --multiplane -i Source=solid:0.5,0.5,0.5,1 -i UV=solid:0.9,0.8,0.7,0.5#alpha -i Mask=none channelV=Color.A channelA=Color.R --frames 0 --window 100,100,110,110"
+    "STMap multiplane alpha-only UV, R is 0|net.sf.openfx.STMap|general|float|mean=0,0,0,0||--multiplane -i Source=solid:0.5,0.5,0.5,1 -i UV=solid:0.9,0.8,0.7,0.5#alpha -i Mask=none channelV=Color.A channelA=Color.R unpremultUV=1 --frames 0 --window 100,100,110,110"
 )
