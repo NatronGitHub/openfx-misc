@@ -1,6 +1,6 @@
 """The compatibility cases of Merge (net.sf.openfx.MergePlugin)."""
 
-from cases.common import MASKED, case, ofx_id
+from cases.common import DOCUMENTED, MASKED, case, ofx_id, twin
 
 CASES = []
 
@@ -128,6 +128,47 @@ CASES.append(case(
     nuke_inputs=["Ba01_alpha", "Aa01"],
     clips={"B": "Ba01_alpha", "A": "Aa01"}, context="general",
     channels="rgba", tolerance=1e-4))
+
+# An RGB A or B (#745): its alpha is 1 here (an opaque image), 0 in the
+# reference (DOCUMENTED, see KNOWN). The colours and the alpha are separate
+# cases: plus, which doesn't use the alpha, gives the same colours.
+for _op in ("over", "plus"):
+    for _ctx, _bclip in (("filter", "Source"), ("general", "B")):
+        for _side, _inputs in (("A", ["Ba01", "A_rgb"]),
+                               ("B", ["B_rgb", "Aa01"])):
+            for _suffix, _channels in (("", "rgb"), (", alpha", "a")):
+                CASES.append(case(
+                    "Merge %s, RGB %s, %s%s" % (_op, _side, _ctx, _suffix),
+                    ("Merge2", {"operation": _op}),
+                    (ofx_id("MergePlugin"), {"operation": _op}),
+                    nuke_inputs=_inputs,
+                    clips={_bclip: _inputs[0], "A": _inputs[1]},
+                    context=_ctx, channels=_channels, tolerance=1e-4))
+
+# Known differences (see common.py and README.md): issue -> [(case name, twin)].
+# An RGB input has an alpha of 1 here, as an OFX host makes an RGB image
+# opaque ("the alpha component in all pixels ... set to the white point",
+# kOfxImageOpaque), where the reference gives it 0 (maintainer's decision,
+# 2026-12-18, #745: an RGB input keeps alpha 1).
+KNOWN = {DOCUMENTED: []}
+for _ctx in ("filter", "general"):
+    KNOWN[DOCUMENTED] += [
+        # over an RGB A: here A covers B (A's colours, alpha 1), in the
+        # reference A is added onto B (A + B, B's alpha): 1024 of 1024
+        # pixels, by up to 2.94 (no twin: every pixel, no tight bound)
+        ("Merge over, RGB A, %s" % _ctx, None),
+        # its alpha: 1 here, a + b (1 - a) = b in the reference: 768 of 1024
+        # pixels (where B's alpha is under 1), by up to 1
+        ("Merge over, RGB A, %s, alpha" % _ctx, twin(776, 1.1)),
+        # over an RGB B: the same colours; the alpha is a + 1 (1 - a) = 1 here,
+        # A's alpha in the reference: 768 of 1024 pixels, by up to 1
+        ("Merge over, RGB B, %s, alpha" % _ctx, twin(776, 1.1))]
+    KNOWN[DOCUMENTED] += [
+        # plus: the same colours; the alpha is the other one's plus 1 here,
+        # plus 0 in the reference: 1024 of 1024 pixels, by 1 (no twin:
+        # every pixel, no tight bound)
+        ("Merge plus, RGB %s, %s, alpha" % (_side, _ctx), None)
+        for _side in "AB"]
 
 # Parameter order (test_param_order.py).
 PARAM_NAMES = {

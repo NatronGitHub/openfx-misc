@@ -81,6 +81,17 @@ software may notice them (#318).
   Premult.cpp; hostDemo (openfx HostSupport/examples/hostDemoClipInstance.cpp, "RGB is opaque");
   Natron RB-2.6 (Engine/ImageConvert.cpp, the RGB to RGBA conversion, and Engine/NodeMain.cpp, the
   alpha 0 of Roto and RotoPaint).
+- Merge, KeyMix and AddMix with an input without alpha: an RGB input is opaque, with an alpha of 1,
+  as an opaque image has "the alpha component in all pixels ... set to the white point"
+  (kOfxImageOpaque, OFX, Image Clips,
+  https://openfx.readthedocs.io/en/main/Reference/ofxImageClip.html). An RGB A merged over B thus
+  covers it, the alpha of plus gets 1 added, and an RGB A in AddMix is weighted by the A curve at
+  1. The tests/nuke reference gives the missing alpha 0 instead: an RGB A over B is added onto B,
+  and the output alphas differ (tests/nuke DOCUMENTED cases "Merge over, RGB A, filter", "Keymix
+  RGB A, general, alpha", "AddMix RGB A", and the other cases with "RGB A" or "RGB B" in their
+  names); the maintainer's decision of 2026-12-18 keeps the alpha of 1 (#745). Source:
+  Merge/MergePixelInComponents.h (pixelInComponents: "RGB and XY pixels are opaque"), AddMix.cpp
+  (its description: "an RGB input is opaque"), KeyMix/KeyMix.cpp; #745.
 - LensDistortion, Undistort where the model has no inverse: with extreme parameters (beyond a fold
   of the model, e.g. a strong K2, or a Twist with an anamorphic Scale), no source position maps to
   some output pixels, and LensDistortion 5 gives transparent black there (u = v = 0 and a
