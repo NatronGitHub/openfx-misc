@@ -160,6 +160,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              with an Adaptive Radius above 0, the summed-area table of the squared coefficients is in double
 //              (it was in float, whose large sums far from its origin, the corner of the source window, rounded
 //              differently in a tile and in the full render, by up to about 1e-3) (#636)
+//              with an Adaptive Radius of 0, the sum of the squared coefficients of a level is added up column by
+//              column, not in the order the threads finish, so that renders are the same from run to run (#637)
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
@@ -1858,7 +1860,8 @@ private:
     }
 };
 
-// stage 2b on all columns (smoothColumnAndExtractDetail), with the sum of the squares of the details
+// stage 2b on all columns (smoothColumnAndExtractDetail), with the sum of the squares of the details of
+// each column in colSumsq[col]
 class SmoothColumns
     : public ProcessRowsColsBase<false>
 {
@@ -1870,9 +1873,9 @@ public:
                   unsigned int iheight,
                   bool b3,
                   int sc, // 1 << lev
-                  double* sumsq)
+                  double* colSumsq)
         : ProcessRowsColsBase<false>(instance, fimg_hpass, fimg_lpass, iwidth, iheight, b3, sc)
-        , _sumsq(sumsq)
+        , _colSumsq(colSumsq)
     {
     }
 
@@ -1893,16 +1896,11 @@ private:
             if ( _effect.abort() ) {
                 return;
             }
-            double sumsqrow = smoothColumnAndExtractDetail(_fimg_hpass, _fimg_lpass, &temp[0], _iwidth, _iheight, col, _b3, _sc);
-            {
-                std::lock_guard<std::mutex> l(_sumsq_mutex);
-                *_sumsq += sumsqrow;
-            }
+            _colSumsq[col] = smoothColumnAndExtractDetail(_fimg_hpass, _fimg_lpass, &temp[0], _iwidth, _iheight, col, _b3, _sc);
         }
     }
 
-    std::mutex _sumsq_mutex;
-    double *_sumsq;
+    double * const _colSumsq;
 };
 
 // stages 4 and 6 on all pixels, with a global threshold (shrinkAndAddDetail)
@@ -2251,7 +2249,8 @@ DenoiseSharpenPlugin::smoothRows(float* fimg_hpass,
 }
 
 // stage 2b, the column pass of level lev: fimg_lpass becomes the smoothed image, fimg_hpass the detail
-// coefficients. Returns the sum of their squares.
+// coefficients. Returns the sum of their squares, added up column after column, so that it does not
+// depend on the order in which the threads finish.
 double
 DenoiseSharpenPlugin::smoothColumns(float* fimg_hpass,
                                     float* fimg_lpass,
@@ -2260,20 +2259,24 @@ DenoiseSharpenPlugin::smoothColumns(float* fimg_hpass,
                                     bool b3,
                                     int sc)
 {
-    double sumsq = 0.;
+    std::vector<double> colSumsq(iwidth, 0.);
 #ifdef kUseMultithread
-    SmoothColumns processor(*this, fimg_hpass, fimg_lpass, iwidth, iheight, b3, sc, &sumsq);
+    SmoothColumns processor(*this, fimg_hpass, fimg_lpass, iwidth, iheight, b3, sc, &colSumsq[0]);
     processor.process();
 #else
 #   ifdef _OPENMP
-#   pragma omp parallel for reduction (+:sumsq)
+#   pragma omp parallel for
 #   endif
     for (unsigned int col = 0; col < iwidth; ++col) {
         abort_test_loop();
         std::vector<float> temp(iheight);
-        sumsq += smoothColumnAndExtractDetail(fimg_hpass, fimg_lpass, &temp[0], iwidth, iheight, col, b3, sc);
+        colSumsq[col] = smoothColumnAndExtractDetail(fimg_hpass, fimg_lpass, &temp[0], iwidth, iheight, col, b3, sc);
     }
 #endif
+    double sumsq = 0.;
+    for (unsigned int col = 0; col < iwidth; ++col) {
+        sumsq += colSumsq[col];
+    }
 
     return sumsq;
 }

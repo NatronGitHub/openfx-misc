@@ -19,6 +19,9 @@ tests+=(
 # show the weight of the Mask, its Invert, Fringe and Mix: Mask Invert and Mix 0.7 scale the difference
 # down (the unweighted Noise output reaches 0.36..0.59), and with Fringe the right edge of the ramp mask
 # (x >= 120, where 4 m (1 - m) <= 0.21) keeps it within 0.47..0.53 (without Fringe, 0.447..0.537).
+# "YCbCr global threshold large" is wide enough to split the column pass between threads: its CRC (for
+# crc-compare.sh) must not change from run to run, since the sum of squares of a level is added up in
+# column order (issue #637).
 # Color Model and B3 Spline come before the noise levels ($_ds_lock): changing them resets the noise
 # levels to 0 (the analysis no longer applies), which would make the render an identity.
 _ds_in="Source=file:dsnoise.pfm+dsnoise.alpha.pfm Mask=none AnalysisSource=none AnalysisMask=none"
@@ -29,6 +32,7 @@ while IFS='|' read -r _name _d _check _args; do
 done << EOF
 YCbCr adaptive|*|nonconst+notidentity|$_ds_lock
 YCbCr global threshold|float|nonconst+notidentity+mean=0.441,0.427,0.413,0.6+tol=0.002|$_ds_lock adaptiveRadius=0
+YCbCr global threshold large|float|nonconst+notidentity|$_ds_lock adaptiveRadius=0 -i Source=file:dstilenoise.pfm
 linear wavelet|float|nonconst+notidentity|useB3Spline=0 $_ds_lock
 linear wavelet global threshold|float|nonconst+notidentity|useB3Spline=0 adaptiveRadius=0 $_ds_lock
 Lab|*|nonconst+notidentity|colorModel=1 $_ds_lock
