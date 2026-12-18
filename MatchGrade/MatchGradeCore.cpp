@@ -22,10 +22,15 @@
 
 #include "MatchGradeCore.h"
 
+#include "MatchGradeBases.h"
+
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <limits>
+
+#include "ofxsMacros.h" // OFXS_PI
 
 namespace MatchGrade {
 
@@ -50,6 +55,66 @@ double
 luma(const double v[3])
 {
     return kLumaR * v[0] + kLumaG * v[1] + kLumaB * v[2];
+}
+
+// The domain of one clip (MatchGrade.md, section 5.2): the extremes of its finite samples, in the
+// pre-LUT's units; a constant channel gets a domain 0.002 wide.
+void
+computeDomain(const std::vector<float>& colours,
+              bool log,
+              double lo[3],
+              double hi[3])
+{
+    const std::size_t count = colours.size() / 3;
+    for (int c = 0; c < 3; ++c) {
+        double l = std::numeric_limits<double>::infinity();
+        double h = -l;
+        for (std::size_t s = 0; s < count; ++s) {
+            const double v = colours[3 * s + c];
+            l = std::min(l, v);
+            h = std::max(h, v);
+        }
+        if (count == 0) {
+            l = h = 0.;
+        }
+        if (log) {
+            l = cineonCode(l);
+            h = cineonCode(h);
+        }
+        if ( !(h > l) ) {
+            l -= 0.001;
+            h += 0.001;
+        }
+        lo[c] = l;
+        hi[c] = h;
+    }
+}
+
+// The node position of index i along channel c.
+inline double
+nodePosition(const double lo[3],
+             const double hi[3],
+             int n,
+             int c,
+             int i)
+{
+    return lo[c] + i * (hi[c] - lo[c]) / (n - 1);
+}
+
+// The trilinear cell and weights of x (in the pre-LUT's units) on the lattice.
+inline void
+lattice(const double lo[3],
+        const double hi[3],
+        int n,
+        const double x[3],
+        int i[3],
+        double f[3])
+{
+    for (int c = 0; c < 3; ++c) {
+        const double u = (x[c] - lo[c]) / (hi[c] - lo[c]) * (n - 1);
+        i[c] = clampv(static_cast<int>( std::floor(u) ), 0, n - 2);
+        f[c] = u - i[c];
+    }
 }
 
 } // namespace
@@ -466,30 +531,7 @@ analyzeGraded(const GradedSamples& samples,
     a.threshold = trustThreshold(samples.firstFramePixels, n);
 
     // the domain (5.2): the extremes of the finite Source samples, masked-out pixels included
-    const std::size_t domainCount = samples.domain.size() / 3;
-    for (int c = 0; c < 3; ++c) {
-        double lo = std::numeric_limits<double>::infinity();
-        double hi = -lo;
-        for (std::size_t s = 0; s < domainCount; ++s) {
-            const double v = samples.domain[3 * s + c];
-            lo = std::min(lo, v);
-            hi = std::max(hi, v);
-        }
-        if (domainCount == 0) { // the pairs are part of the domain's samples: not reached
-            lo = hi = 0.;
-        }
-        if (log) {
-            lo = cineonCode(lo);
-            hi = cineonCode(hi);
-        }
-        if ( !(hi > lo) ) {
-            // a constant channel: a domain 0.002 wide in the pre-LUT's units
-            lo -= 0.001;
-            hi += 0.001;
-        }
-        a.lo[c] = lo;
-        a.hi[c] = hi;
-    }
+    computeDomain(samples.domain, log, a.lo, a.hi);
 
     // the splat (5.3), in the pre-LUT's units, in a fixed order: the sums do not depend on the
     // number of threads
@@ -837,6 +879,434 @@ fitCDL(const Analysis& a,
         error[c] = std::sqrt(error[c] / count);
     }
 } // fitCDL
+
+////////////////////////////////////////////////////////////////////////////////
+// Match Different Clip (MatchGrade.md, section 6)
+
+namespace {
+
+// YUV (6.2): (Y, 0.493 (B - Y), 0.877 (R - Y)), Y = 0.2989 R + 0.5866 G + 0.1145 B
+const double kYUV[3][3] = {
+    {0.2989, 0.5866, 0.1145},
+    {-0.493 * 0.2989, -0.493 * 0.5866, 0.493 * (1. - 0.1145)},
+    {0.877 * (1. - 0.2989), -0.877 * 0.5866, -0.877 * 0.1145},
+};
+// RGB to XYZ, the four-digit matrix of IEC 61966-2-1, and the white of LAB
+const double kXYZ[3][3] = {
+    {0.4124, 0.3576, 0.1805},
+    {0.2126, 0.7152, 0.0722},
+    {0.0193, 0.1192, 0.9505},
+};
+const double kLabWhite[3] = {0.950456, 1., 1.088754};
+
+void
+invert3(const double m[3][3],
+        double out[3][3])
+{
+    const double det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) -
+                       m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+                       m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    out[0][0] = (m[1][1] * m[2][2] - m[1][2] * m[2][1]) / det;
+    out[0][1] = (m[0][2] * m[2][1] - m[0][1] * m[2][2]) / det;
+    out[0][2] = (m[0][1] * m[1][2] - m[0][2] * m[1][1]) / det;
+    out[1][0] = (m[1][2] * m[2][0] - m[1][0] * m[2][2]) / det;
+    out[1][1] = (m[0][0] * m[2][2] - m[0][2] * m[2][0]) / det;
+    out[1][2] = (m[0][2] * m[1][0] - m[0][0] * m[1][2]) / det;
+    out[2][0] = (m[1][0] * m[2][1] - m[1][1] * m[2][0]) / det;
+    out[2][1] = (m[0][1] * m[2][0] - m[0][0] * m[2][1]) / det;
+    out[2][2] = (m[0][0] * m[1][1] - m[0][1] * m[1][0]) / det;
+}
+
+void
+mul3(const double m[3][3],
+     const double v[3],
+     double out[3])
+{
+    for (int r = 0; r < 3; ++r) {
+        out[r] = m[r][0] * v[0] + m[r][1] * v[1] + m[r][2] * v[2];
+    }
+}
+
+struct Inverses
+{
+    double yuv[3][3];
+    double xyz[3][3];
+
+    Inverses()
+    {
+        invert3(kYUV, yuv);
+        invert3(kXYZ, xyz);
+    }
+};
+
+const Inverses&
+inverses()
+{
+    static const Inverses inv;
+
+    return inv;
+}
+
+// The CIE f and its inverse, with the linear branches (6.2)
+const double kEps = 216. / 24389.;
+const double kKappa = 24389. / 27.;
+
+double
+labF(double t)
+{
+    return (t > kEps) ? std::cbrt(t) : (kKappa * t + 16.) / 116.;
+}
+
+double
+labFInverse(double f)
+{
+    return (f > 6. / 29.) ? f * f * f : (116. * f - 16.) / kKappa;
+}
+
+// SplitMix64 (MatchGrade.md, section 6.4)
+std::uint64_t
+splitMix64(std::uint64_t* state)
+{
+    std::uint64_t z = (*state += 0x9e3779b97f4a7c15ull);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+
+    return z ^ (z >> 31);
+}
+
+// The 1D transfer of one axis (MatchGrade.md, section 6.3): moves the projections a of the Source
+// nodes, given the weights of both clouds and the projections b of the Target nodes.
+// NOT-REFERENCE-MATCH: MatchGrade.md section 13, "Match Different Clip on real footage", "Match
+// Different Clip with the log pre-LUT on clamped or sparse code tails" and "Match Different Clip's
+// first iteration" (where the reference's transfer is not identified).
+void
+transfer1D(std::vector<double>* a,
+           const std::vector<double>& wa,
+           const std::vector<double>& b,
+           const std::vector<double>& wb,
+           int M)
+{
+    // the joint range of the nodes of positive weight
+    double d0 = std::numeric_limits<double>::infinity();
+    double d1 = -d0;
+    for (std::size_t i = 0; i < a->size(); ++i) {
+        if (wa[i] > 0.) {
+            d0 = std::min(d0, (*a)[i]);
+            d1 = std::max(d1, (*a)[i]);
+        }
+    }
+    for (std::size_t i = 0; i < b.size(); ++i) {
+        if (wb[i] > 0.) {
+            d0 = std::min(d0, b[i]);
+            d1 = std::max(d1, b[i]);
+        }
+    }
+    if ( !(d1 > d0) ) {
+        // a single value: the identity along this axis (a choice of the plug-in)
+        // NOT-REFERENCE-MATCH: MatchGrade.md section 13, "Rules that were not measured".
+        return;
+    }
+    const double scale = (M - 1) / (d1 - d0);
+    // tent histograms, inclusive cumulative sums in double precision, normalised
+    auto cdf = [&](const std::vector<double>& v, const std::vector<double>& w) {
+        std::vector<double> h(M, 0.);
+        for (std::size_t i = 0; i < v.size(); ++i) {
+            if ( !(w[i] > 0.) ) {
+                continue;
+            }
+            const double u = (v[i] - d0) * scale;
+            const int k = clampv(static_cast<int>( std::floor(u) ), 0, M - 2);
+            const double t = u - k;
+            h[k] += w[i] * (1. - t);
+            h[k + 1] += w[i] * t;
+        }
+        for (int k = 1; k < M; ++k) {
+            h[k] += h[k - 1];
+        }
+        const double last = h[M - 1];
+        for (int k = 0; k < M; ++k) {
+            h[k] /= last;
+        }
+
+        return h;
+    };
+    const std::vector<double> FS = cdf(*a, wa);
+    const std::vector<double> FT = cdf(b, wb);
+    // f_j: the leftmost grid coordinate where F_T, linear between grid points, reaches F_S(j)
+    std::vector<double> f(M);
+    for (int j = 0; j < M; ++j) {
+        const int i = static_cast<int>( std::lower_bound(FT.begin(), FT.end(), FS[j]) - FT.begin() );
+        if (i == 0) {
+            f[j] = 0.;
+        } else if (i >= M) {
+            f[j] = M - 1.;
+        } else {
+            const double d = FT[i] - FT[i - 1];
+            f[j] = i - 1 + ( (d > 0.) ? (FS[j] - FT[i - 1]) / d : 1. );
+        }
+    }
+    // the polyline through (j, f_j), continued outside through the half-bin identity anchors
+    for (double& y : *a) {
+        const double u = (y - d0) * scale;
+        double g;
+        if (u < 0.) {
+            g = f[0] + u * (f[0] + 0.5) / 0.5;
+        } else if (u > M - 1) {
+            g = f[M - 1] + ( u - (M - 1) ) * ( (M - 0.5) - f[M - 1] ) / 0.5;
+        } else {
+            const int k = std::min(static_cast<int>( std::floor(u) ), M - 2);
+            const double t = u - k;
+            g = f[k] + t * (f[k + 1] - f[k]);
+        }
+        y = d0 + g / scale;
+    }
+} // transfer1D
+
+// The lattice weights of one clip's selected samples (6.1), in the pre-LUT's units.
+std::vector<double>
+splatWeights(const std::vector<float>& colours,
+             const double lo[3],
+             const double hi[3],
+             int n,
+             bool log)
+{
+    std::vector<double> W(static_cast<std::size_t>(n) * n * n, 0.);
+    const std::size_t count = colours.size() / 3;
+    for (std::size_t s = 0; s < count; ++s) {
+        double x[3], f[3];
+        int i[3];
+        for (int c = 0; c < 3; ++c) {
+            x[c] = log ? cineonCode(colours[3 * s + c]) : colours[3 * s + c];
+        }
+        lattice(lo, hi, n, x, i, f);
+        for (int db = 0; db < 2; ++db) {
+            for (int dg = 0; dg < 2; ++dg) {
+                for (int dr = 0; dr < 2; ++dr) {
+                    const double w = (dr ? f[0] : 1. - f[0]) * (dg ? f[1] : 1. - f[1]) * (db ? f[2] : 1. - f[2]);
+                    W[(i[0] + dr) + static_cast<std::size_t>(n) * ( (i[1] + dg) + static_cast<std::size_t>(n) * (i[2] + db) )] += w;
+                }
+            }
+        }
+    }
+
+    return W;
+}
+
+} // namespace
+
+// NOT-REFERENCE-MATCH: MatchGrade.md section 13, "Match Different Clip in YUV and LAB".
+void
+toWorkingSpace(Colourspace space,
+               const double rgb[3],
+               double out[3])
+{
+    switch (space) {
+    case Colourspace::eRGB:
+        std::copy(rgb, rgb + 3, out);
+        break;
+    case Colourspace::eYUV:
+        mul3(kYUV, rgb, out);
+        break;
+    case Colourspace::eLAB: {
+        double xyz[3];
+        mul3(kXYZ, rgb, xyz);
+        const double fx = labF(xyz[0] / kLabWhite[0]);
+        const double fy = labF(xyz[1] / kLabWhite[1]);
+        const double fz = labF(xyz[2] / kLabWhite[2]);
+        out[0] = 116. * fy - 16.;
+        out[1] = 500. * (fx - fy);
+        out[2] = 200. * (fy - fz);
+        break;
+    }
+    }
+}
+
+void
+fromWorkingSpace(Colourspace space,
+                 const double in[3],
+                 double rgb[3])
+{
+    switch (space) {
+    case Colourspace::eRGB:
+        std::copy(in, in + 3, rgb);
+        break;
+    case Colourspace::eYUV:
+        mul3(inverses().yuv, in, rgb);
+        break;
+    case Colourspace::eLAB: {
+        const double fy = (in[0] + 16.) / 116.;
+        const double fx = fy + in[1] / 500.;
+        const double fz = fy - in[2] / 200.;
+        const double xyz[3] = {labFInverse(fx) * kLabWhite[0], labFInverse(fy) * kLabWhite[1], labFInverse(fz) * kLabWhite[2]};
+        mul3(inverses().xyz, xyz, rgb);
+        break;
+    }
+    }
+}
+
+void
+basis(int k,
+      double E[3][3])
+{
+    double u[3]; // uz, ux, uy, in units of pi/4
+    int perm[3] = {0, 1, 2};
+    if (k <= kBasisCount) {
+        const Basis& b = kBases[k - 1];
+        u[0] = b.uz;
+        u[1] = b.ux;
+        u[2] = b.uy;
+        std::copy(b.perm, b.perm + 3, perm);
+    } else {
+        // E_{60+q}: the outputs 3q - 2, 3q - 1 and 3q of SplitMix64 from the state 0
+        // NOT-REFERENCE-MATCH: MatchGrade.md section 13, "Match Different Clip's bases beyond E_60".
+        std::uint64_t state = 0;
+        const int q = k - kBasisCount;
+        for (int m = 1; m <= 3 * q; ++m) {
+            const std::uint64_t x = splitMix64(&state);
+            if (m > 3 * q - 3) {
+                u[m - (3 * q - 2)] = static_cast<double>(x >> 11) * (1. / 9007199254740992.);
+            }
+        }
+    }
+    double c[3], s[3];
+    for (int i = 0; i < 3; ++i) {
+        const double theta = OFXS_PI / 4. * u[i];
+        c[i] = std::cos(theta);
+        s[i] = std::sin(theta);
+    }
+    const double Rz[3][3] = {{c[0], -s[0], 0.}, {s[0], c[0], 0.}, {0., 0., 1.}};
+    const double Rx[3][3] = {{1., 0., 0.}, {0., c[1], -s[1]}, {0., s[1], c[1]}};
+    const double Ry[3][3] = {{c[2], 0., s[2]}, {0., 1., 0.}, {-s[2], 0., c[2]}};
+    double ZX[3][3], R[3][3];
+    for (int r = 0; r < 3; ++r) {
+        for (int col = 0; col < 3; ++col) {
+            ZX[r][col] = Rz[r][0] * Rx[0][col] + Rz[r][1] * Rx[1][col] + Rz[r][2] * Rx[2][col];
+        }
+    }
+    for (int r = 0; r < 3; ++r) {
+        for (int col = 0; col < 3; ++col) {
+            R[r][col] = ZX[r][0] * Ry[0][col] + ZX[r][1] * Ry[1][col] + ZX[r][2] * Ry[2][col];
+        }
+    }
+    // row r of R is row perm[r] of E_k
+    for (int r = 0; r < 3; ++r) {
+        for (int col = 0; col < 3; ++col) {
+            E[perm[r]][col] = R[r][col];
+        }
+    }
+} // basis
+
+Analysis
+identityDifferent(const DifferentSamples& samples,
+                  int n,
+                  bool log)
+{
+    Analysis a;
+    a.n = n;
+    a.log = log;
+    a.threshold = trustThreshold(samples.firstFramePixels, n);
+    computeDomain(samples.source.domain, log, a.lo, a.hi);
+    const std::vector<double> W = splatWeights(samples.source.selected, a.lo, a.hi, n, log);
+    const std::size_t nodes = a.nodeCount();
+    a.values.resize(3 * nodes);
+    a.weights.resize(nodes);
+    for (int k = 0; k < n; ++k) {
+        for (int j = 0; j < n; ++j) {
+            for (int i = 0; i < n; ++i) {
+                const std::size_t node = i + static_cast<std::size_t>(n) * (j + static_cast<std::size_t>(n) * k);
+                const int idx[3] = {i, j, k};
+                for (int c = 0; c < 3; ++c) {
+                    a.values[3 * node + c] = static_cast<float>( nodePosition(a.lo, a.hi, n, c, idx[c]) );
+                }
+                a.weights[node] = static_cast<float>(W[node]);
+            }
+        }
+    }
+
+    return a;
+}
+
+Analysis
+analyzeDifferent(const DifferentSamples& samples,
+                 int n,
+                 bool log,
+                 Colourspace space,
+                 int iterations,
+                 std::size_t* trustedCount)
+{
+    // the two clouds (6.1), in the pre-LUT's units (6.5)
+    // NOT-REFERENCE-MATCH: MatchGrade.md section 13, "Rules that were not measured" (the Target's
+    // domain over its masked-out pixels, its constant channels, the threshold's N from the Source).
+    Analysis a = identityDifferent(samples, n, log);
+    double tlo[3], thi[3];
+    computeDomain(samples.target.domain, log, tlo, thi);
+    const std::vector<double> WT = splatWeights(samples.target.selected, tlo, thi, n, log);
+    const std::size_t nodes = a.nodeCount();
+    // the Source's weights in double precision for the transfer (the stored ones are float32)
+    const std::vector<double> WS = splatWeights(samples.source.selected, a.lo, a.hi, n, log);
+
+    // the node positions in the working space (6.2)
+    std::vector<double> ys(3 * nodes), yt(3 * nodes);
+    for (int k = 0; k < n; ++k) {
+        for (int j = 0; j < n; ++j) {
+            for (int i = 0; i < n; ++i) {
+                const std::size_t node = i + static_cast<std::size_t>(n) * (j + static_cast<std::size_t>(n) * k);
+                const int idx[3] = {i, j, k};
+                double ps[3], pt[3];
+                for (int c = 0; c < 3; ++c) {
+                    ps[c] = nodePosition(a.lo, a.hi, n, c, idx[c]);
+                    pt[c] = nodePosition(tlo, thi, n, c, idx[c]);
+                }
+                toWorkingSpace(space, ps, &ys[3 * node]);
+                toWorkingSpace(space, pt, &yt[3 * node]);
+            }
+        }
+    }
+
+    // the iterations (6.3, 6.4)
+    std::vector<double> pa(nodes), pb(nodes);
+    std::vector<double> delta(3 * nodes);
+    for (int it = 1; it <= iterations; ++it) {
+        double E[3][3];
+        basis(it, E);
+        for (int r = 0; r < 3; ++r) {
+            for (std::size_t i = 0; i < nodes; ++i) {
+                pa[i] = E[r][0] * ys[3 * i] + E[r][1] * ys[3 * i + 1] + E[r][2] * ys[3 * i + 2];
+                pb[i] = E[r][0] * yt[3 * i] + E[r][1] * yt[3 * i + 1] + E[r][2] * yt[3 * i + 2];
+            }
+            std::vector<double> moved = pa;
+            transfer1D(&moved, WS, pb, WT, n);
+            for (std::size_t i = 0; i < nodes; ++i) {
+                delta[3 * i + r] = moved[i] - pa[i];
+            }
+        }
+        // y + E^T delta
+        for (std::size_t i = 0; i < nodes; ++i) {
+            const double* d = &delta[3 * i];
+            for (int c = 0; c < 3; ++c) {
+                ys[3 * i + c] += E[0][c] * d[0] + E[1][c] * d[1] + E[2][c] * d[2];
+            }
+        }
+    }
+
+    // back to RGB, once: the table
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < nodes; ++i) {
+        double rgb[3];
+        fromWorkingSpace(space, &ys[3 * i], rgb);
+        for (int c = 0; c < 3; ++c) {
+            a.values[3 * i + c] = static_cast<float>(rgb[c]);
+        }
+        if (a.weights[i] > a.threshold) {
+            ++count;
+        }
+    }
+    if (trustedCount) {
+        *trustedCount = count;
+    }
+
+    return a;
+} // analyzeDifferent
 
 std::string
 analysisSummary(const char* task,

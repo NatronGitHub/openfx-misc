@@ -671,6 +671,28 @@ addGradedSamples(const FloatImage& src,
     }
 }
 
+// Adds one frame of one clip to the samples of Match Different Clip (MatchGrade.md, section 6.1):
+// the mask reads the clip's own alpha.
+void
+addClipSamples(const FloatImage& img,
+               MaskEnum mask,
+               MatchGrade::ClipSamples* samples)
+{
+    const OfxRectI& b = img.bounds;
+    for (int y = b.y1; y < b.y2; ++y) {
+        for (int x = b.x1; x < b.x2; ++x) {
+            const float* p = img.at(x, y);
+            if ( !finite3(p) ) {
+                continue;
+            }
+            samples->domain.insert(samples->domain.end(), p, p + 3);
+            if ( maskSelects(mask, p[3]) ) {
+                samples->selected.insert(samples->selected.end(), p, p + 3);
+            }
+        }
+    }
+}
+
 // The parameters that the per-frame analysis depends on (MatchGrade.md, section 9).
 struct PerFrameKey
 {
@@ -749,6 +771,7 @@ private:
     // reply to progressUpdate, or the abort query.
     bool cancelled(double done);
     SamplesStatus gradedSamples(const std::vector<int>& frames, MatchGrade::GradedSamples* samples, std::string* reason);
+    void analyzeDifferent(double time, const std::vector<int>& sourceFrames);
     void storeAnalysis(const MatchGrade::Analysis& a);
     // The CDL fit with the current locks, written to the CDL parameters and cdlError (section 8).
     void fitAndSetCDL(double time);
@@ -1389,14 +1412,19 @@ void
 MatchGradePlugin::analyze(double time)
 {
     const TaskEnum task = static_cast<TaskEnum>( _task->getValue() );
-    if (task != eTaskGraded) {
-        setStatus("This build of MatchGrade cannot analyse the Match Different Clip tasks yet.");
-
-        return;
-    }
     std::string text;
     _sourceRefFrames->getValue(text);
     const std::vector<int> frames = parseFrames(text);
+    if (task == eTaskDifferent) {
+        analyzeDifferent(time, frames);
+
+        return;
+    }
+    if (task != eTaskGraded) {
+        setStatus("This build of MatchGrade cannot analyse Match Different Clip (Pitié) yet.");
+
+        return;
+    }
     if ( frames.empty() ) {
         setStatus(kStatusNeedSourceFrame);
 
@@ -1431,6 +1459,85 @@ MatchGradePlugin::analyze(double time)
     fitAndSetCDL(time);
     setStatus( MatchGrade::analysisSummary("Match Graded Source", a, trusted) );
 } // MatchGradePlugin::analyze
+
+void
+MatchGradePlugin::analyzeDifferent(double time,
+                                   const std::vector<int>& sourceFrames)
+{
+    std::string text;
+    _targetRefFrames->getValue(text);
+    const std::vector<int> targetFrames = parseFrames(text);
+    if ( sourceFrames.empty() || targetFrames.empty() ) {
+        setStatus(kStatusNeedBothFrames);
+
+        return;
+    }
+    if ( !_tgtClip || !_tgtClip->isConnected() ) {
+        storeAnalysis( MatchGrade::Analysis() );
+        setStatus("The analysis needs a Target.");
+
+        return;
+    }
+    MatchGrade::DifferentSamples samples;
+    {
+        ProgressScope progress(*this, "MatchGrade: analysing the reference frames");
+        // the progress: the frames read so far, of both clips
+        const double total = double( sourceFrames.size() + targetFrames.size() );
+        std::size_t done = 0;
+        for (int pass = 0; pass < 2; ++pass) {
+            Clip* clip = pass ? _tgtClip : _srcClip;
+            const std::vector<int>& frames = pass ? targetFrames : sourceFrames;
+            MatchGrade::ClipSamples& clipSamples = pass ? samples.target : samples.source;
+            for (int frame : frames) {
+                if ( cancelled(done++ / total) ) {
+                    setStatus(kStatusCancelled);
+
+                    return;
+                }
+                std::unique_ptr<const Image> img( fetchWholeImage(clip, frame) );
+                const FloatImage f = toFloat( img.get() );
+                if ( f.empty() ) {
+                    continue;
+                }
+                if ( !pass && (samples.firstFramePixels == 0) ) {
+                    samples.firstFramePixels = static_cast<std::size_t>(f.bounds.x2 - f.bounds.x1) * (f.bounds.y2 - f.bounds.y1);
+                }
+                addClipSamples(f, static_cast<MaskEnum>( _mask->getValueAtTime(frame) ), &clipSamples);
+            }
+        }
+    }
+    const PreLutEnum preLut = static_cast<PreLutEnum>( _preLut->getValue() );
+    // Auto Detect looks at the Source alone (MatchGrade.md, sections 6.5 and 7)
+    const bool log = (preLut == ePreLutAuto) ? MatchGrade::autoDetectLog(samples.source.domain) : (preLut == ePreLutLog);
+    const int n = _lutRes->getValue();
+    if ( samples.source.selected.empty() || samples.target.selected.empty() ) {
+        // the identity table, and the reason (section 6.6)
+        storeAnalysis( MatchGrade::identityDifferent(samples, n, log) );
+        _preLutUsed->setValue(log ? ePreLutUsedLog : ePreLutUsedLinear);
+        fitAndSetCDL(time);
+        setStatus(samples.source.selected.empty() ? "The mask selects no pixel of the Source: the grade is the identity." :
+                  "The mask selects no pixel of the Target: the grade is the identity.");
+
+        return;
+    }
+    MatchGrade::Colourspace space = MatchGrade::Colourspace::eRGB;
+    switch ( _colorspace->getValue() ) {
+    case eColorspaceYUV:
+        space = MatchGrade::Colourspace::eYUV;
+        break;
+    case eColorspaceLAB:
+        space = MatchGrade::Colourspace::eLAB;
+        break;
+    default:
+        break;
+    }
+    std::size_t trusted = 0;
+    const MatchGrade::Analysis a = MatchGrade::analyzeDifferent(samples, n, log, space, _iterations->getValue(), &trusted);
+    storeAnalysis(a);
+    _preLutUsed->setValue(log ? ePreLutUsedLog : ePreLutUsedLinear);
+    fitAndSetCDL(time);
+    setStatus( MatchGrade::analysisSummary("Match Different Clip", a, trusted) );
+} // MatchGradePlugin::analyzeDifferent
 
 std::shared_ptr<const MatchGrade::Lut>
 MatchGradePlugin::perFrameLut(const RenderArguments& args,

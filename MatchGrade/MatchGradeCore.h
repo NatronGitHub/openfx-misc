@@ -98,6 +98,44 @@ bool autoDetectScore(const std::vector<float>& colours, double* d);
 // be empty. trusted, if not NULL, receives the number of trusted nodes.
 Analysis analyzeGraded(const GradedSamples& samples, int n, bool log, std::size_t* trusted);
 
+// The working spaces of Match Different Clip (MatchGrade.md, section 6.2).
+enum class Colourspace
+{
+    eRGB = 0,
+    eYUV,
+    eLAB,
+};
+
+// One clip's samples for Match Different Clip (MatchGrade.md, section 6.1), pooled over its
+// reference frames, in linear values: 3 per sample.
+struct ClipSamples
+{
+    std::vector<float> domain;   // the finite colours, masked-out pixels included
+    std::vector<float> selected; // the finite colours that the mask selects
+};
+
+struct DifferentSamples
+{
+    ClipSamples source;
+    ClipSamples target;
+    std::size_t firstFramePixels = 0; // the Source's, on its first reference frame
+};
+
+// The basis E_k of iteration k >= 1 (MatchGrade.md, section 6.4): E[r][c], row r.
+void basis(int k, double E[3][3]);
+
+// Match Different Clip (MatchGrade.md, section 6). Both selections must be non-empty.
+Analysis analyzeDifferent(const DifferentSamples& samples, int n, bool log, Colourspace space, int iterations,
+                          std::size_t* trusted);
+
+// The identity table on the Source's domain, with the Source's weights: the analysis of an empty
+// Match Different Clip selection (section 6.6).
+Analysis identityDifferent(const DifferentSamples& samples, int n, bool log);
+
+// The working-space conversions (section 6.2), for the tests.
+void toWorkingSpace(Colourspace space, const double rgb[3], double out[3]);
+void fromWorkingSpace(Colourspace space, const double in[3], double rgb[3]);
+
 // The trust threshold (section 5.4).
 std::uint32_t trustThreshold(std::size_t pixels, int n);
 
