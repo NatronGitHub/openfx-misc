@@ -312,10 +312,13 @@ alternative would be a guess.
 **The grow skips dominated offsets.** The grow operator behind Screen Dilate, the despots and the
 rollback ([section 3.1](ScreenKeyer.md#31-the-grow-operator)) skips a kernel offset whose left or
 lower neighbour has a larger weight and a matte value at least as large. That makes it non-monotone
-on grey mattes (raising a pixel from 0.99 to 1 can lower a neighbour from 0.835 to 0.700), but keeps
+on grey mattes (at a Screen Dilate of 1.7, a pixel whose neighbours at $(2, 0)$ and $(2, 1)$ have
+mattes of about 0.99 and 1 grows to 0.835, and raising the first to 1 lowers it to 0.700), but keeps
 a straight edge closer to its sub-pixel coverage: at a size of 0.75 the pixel just past the edge is
 0.834, against an ideal 0.75 and 0.890 without the skip. Tests: the cases `ScreenKeyer dilate 0.6,
-step`, `… 0.75, step` and `… 1.3, step`, and the render `ScreenKeyer grow skip`.
+step`, `… 0.75, step` and `… 1.3, step`, `ScreenKeyer dilate 1.7, grow pair 0.99` and `…, grow pair
+1` (the drop above, in Keylight's renders as in ScreenKeyer's), and the render `ScreenKeyer grow
+skip`.
 
 **The core rectangle comes first.** From a size of 1.5 up, the renders match a chain that visits a
 core rectangle of offsets first, then the others in raster order. The rule was read off pairs of
@@ -374,11 +377,13 @@ rounding residues, and the others are defects at an edge of the image or of the 
 rule was not found.
 
 **Renders that change with several threads.** With several render threads, Keylight's renders of the
-grow, the despots and the rollback change from one render to the next, by up to 0.46 on synthetic
-mattes, along rows whose place moves with the number of threads. They are not deterministic, so no
-build can reproduce them. The single-threaded renders are deterministic, and ScreenKeyer follows
-them; its own results do not depend on threads or tiles. Test: every comparison case renders
-Keylight with one thread, and two full runs gave the same results.
+grow can change from one render to the next, along rows whose place moves with the number of
+threads: at four threads, on the grey steps of the tests, by up to 0.028 for a Screen Dilate of 2;
+at eight, two renders of the case `ScreenKeyer dilate 2, random` differ on 4 pixels, by up to 0.058;
+the rollback and the despots gave the same renders every time on the images measured. They are not
+deterministic, so no build can reproduce them. The single-threaded renders are deterministic, and
+ScreenKeyer follows them; its own results do not depend on threads or tiles. Test: every comparison
+case renders Keylight with one thread, and two full runs gave the same results.
 
 **Rounding residues of the final alpha.** Where the source alpha is 0 under Source Alpha Normal,
 some of Keylight's final alphas are residues of $3 \times 10^{-8}$ or $6 \times 10^{-8}$ instead of

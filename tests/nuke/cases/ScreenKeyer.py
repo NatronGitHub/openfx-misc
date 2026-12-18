@@ -306,6 +306,26 @@ IMAGES["sk_cells"] = {
                   for f, s in zip((.8, .6, .3), (.2, .3, .9))) + ("1",),
     "py": _sk_cells}
 
+# A grow pair: on the screen, two grey pixels at (14, 16) and (14, 17), of
+# mattes `first` and 1 (the matte is about 1.615 t up to 1), two pixels to
+# the right of (12, 16) and (12, 17).
+def _grow_pair(first):
+    pixels = {(14, 16): first / 1.615, (14, 17): 1. / 1.615}
+
+    def pixel(x, y):
+        t = pixels.get((x, y), 0.)
+        return tuple(s + (f - s) * t
+                     for f, s in zip((.8, .6, .3), (.2, .3, .9))) + (1.,)
+    expr = "".join("x == %d && y == %d ? %r : " % (_x, _y, _t)
+                   for (_x, _y), _t in sorted(pixels.items())) + "0"
+    return {"nuke": tuple("%r + (%r - %r) * (%s)" % (s, f, s, expr)
+                          for f, s in zip((.8, .6, .3), (.2, .3, .9)))
+            + ("1",), "py": pixel}
+
+
+IMAGES["sk_grow_pair_99"] = _grow_pair(.99)
+IMAGES["sk_grow_pair_1"] = _grow_pair(1.)
+
 # Spots: the foreground on the left half with screen holes of 1 and 2
 # pixels, the screen on the right half with foreground spots of 1 and 2
 # pixels.
@@ -647,6 +667,16 @@ CASES += [
 for _size in (2.5, 3.5, 4.):
     CASES.append(sk("ScreenKeyer dilate %g, cells" % _size,
                     dict(BLUE, screenGrowShrink=_size), source="sk_cells"))
+
+# The grow is not monotone on grey mattes: at a Screen Dilate of 1.7,
+# raising the first pixel of the grow pair from 0.99 to 1 lowers the pixel
+# two to its left (behaviour "The grow skips dominated offsets" of
+# ScreenKeyer-compat.md, section 2).
+for _first in ("99", "1"):
+    CASES.append(sk("ScreenKeyer dilate 1.7, grow pair %s"
+                    % ("0.99" if _first == "99" else "1"),
+                    dict(BLUE, screenGrowShrink=1.7),
+                    source="sk_grow_pair_" + _first))
 
 # The spatial stages on axis-aligned edges and isolated spots, at whole
 # sizes (the operator of the reference matches there).
