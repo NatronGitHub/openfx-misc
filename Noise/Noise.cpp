@@ -34,7 +34,7 @@
 #include "ofxsTransformInteract.h"
 #include "ofxsTransform3x3.h" // kParamTransform3x3InvertLabel, kParamTransform3x3InvertHint
 #include "ofxsCoords.h"
-#include "ofxsNoise.h"
+#include "ofxsNoise.h" // fbm, turbulence, NoisePlane, noisePlane()
 #include "ofxsRamp.h" // RampInteractHelper
 #include "ofxsMultiPlane.h"
 #include "ofxsMaskFromInput.h"
@@ -286,12 +286,10 @@ enum RampEnum
 
 constexpr int kMaxOctaves = 100; // the most octaves computed (kParamOctavesHint)
 
-// The noise parameters of a render: the lattice point of pixel (x, y) is origin + x * dx + y * dy.
+// The noise parameters of a render: the lattice point of pixel (x, y) is plane.point(x, y).
 struct NoiseValues
 {
-    double origin[3];
-    double dx[3];
-    double dy[3];
+    OFX::Noise::NoisePlane plane;
     bool degenerate; // a zero size or scale: every octave is 0
     bool turbulence;
     int octaves; // the octaves computed, after the Nyquist limit (0: none)
@@ -309,11 +307,8 @@ noiseValue(const NoiseValues& nv,
 {
     double sum = 0.;
     if ( !nv.degenerate && (nv.octaves > 0) ) {
-        const double p[3] = {
-            nv.origin[0] + x * nv.dx[0] + y * nv.dy[0],
-            nv.origin[1] + x * nv.dx[1] + y * nv.dy[1],
-            nv.origin[2] + x * nv.dx[2] + y * nv.dy[2],
-        };
+        double p[3];
+        nv.plane.point(x, y, p);
         if (nv.turbulence) {
             OFX::Noise::turbulence<3, 1>(p, &sum, nv.octaves, nv.lacunarity, nv.gain, 0, nv.period);
         } else {
@@ -778,23 +773,8 @@ NoisePlugin::getNoiseValues(double time,
     if (!nv->degenerate) {
         m = ofxsMatScale(1. / size.x, 1. / size.y) * m * ofxsMatScale(parOk / renderScale.x, 1. / renderScale.y);
     }
-    // the 3D rotation: about Y by -yrotate, then about X by -xrotate
-    double sy, cy, sx, cx;
-    ofxsSinCosDegrees(-_yRotate->getValueAtTime(time), &sy, &cy);
-    ofxsSinCosDegrees(-_xRotate->getValueAtTime(time), &sx, &cx);
-    // columns: (m00, m10, 0), (m01, m11, 0), (m02, m12, z)
-    const double col[3][3] = {
-        { m.m[0], m.m[3], 0. }, { m.m[1], m.m[4], 0. }, { m.m[2], m.m[5], z },
-    };
-    double* out[3] = { nv->dx, nv->dy, nv->origin };
-    for (int k = 0; k < 3; ++k) {
-        const double X = col[k][0], Y = col[k][1], Z = col[k][2];
-        const double X1 = cy * X + sy * Z;
-        const double Z1 = -sy * X + cy * Z;
-        out[k][0] = X1;
-        out[k][1] = cx * Y - sx * Z1;
-        out[k][2] = sx * Y + cx * Z1;
-    }
+    // the 3D rotation (SupportExt's noisePlane()): about Y by -yrotate, then about X by -xrotate
+    nv->plane = OFX::Noise::noisePlane( m, z, _xRotate->getValueAtTime(time), _yRotate->getValueAtTime(time) );
 
     // the octaves: a negative number is none, 0 is 1, and at most kMaxOctaves; with the Nyquist
     // limit, octave i > 0 is computed only if octave i - 1 has fewer than 0.5 lattice cells per pixel
@@ -802,9 +782,7 @@ NoisePlugin::getNoiseValues(double time,
     const int octaves = (std::min)(_octaves->getValueAtTime(time), kMaxOctaves);
     nv->octaves = (octaves < 0) ? 0 : (std::max)(octaves, 1);
     if ( (nv->octaves > 1) && _nyquist->getValueAtTime(time) && !nv->degenerate ) {
-        const double cellsPerPixel = (std::min)( std::sqrt(nv->dx[0] * nv->dx[0] + nv->dx[1] * nv->dx[1] + nv->dx[2] * nv->dx[2]),
-                                                 std::sqrt(nv->dy[0] * nv->dy[0] + nv->dy[1] * nv->dy[1] + nv->dy[2] * nv->dy[2]) );
-        nv->octaves = OFX::Noise::nyquistOctaves(nv->octaves, nv->lacunarity, cellsPerPixel);
+        nv->octaves = OFX::Noise::nyquistOctaves( nv->octaves, nv->lacunarity, nv->plane.cellsPerPixel() );
     }
 } // NoisePlugin::getNoiseValues
 

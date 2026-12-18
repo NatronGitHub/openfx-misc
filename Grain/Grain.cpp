@@ -45,7 +45,6 @@
  */
 
 #include <algorithm>
-#include <cmath>
 #include <cfloat> // DBL_MAX
 #include <climits> // INT_MAX
 
@@ -55,9 +54,9 @@
 #include "ofxsProcessing.H"
 #include "ofxsCoords.h"
 #include "ofxsMacros.h"
-#include "ofxsMatrix2D.h" // ofxsSinCosDegrees
+#include "ofxsMatrix2D.h" // Matrix3x3, ofxsMatScale
 #include "ofxsMaskMix.h" // ofxsClampIfInt
-#include "ofxsNoise.h"
+#include "ofxsNoise.h" // fbm, NoisePlane, noisePlane()
 #ifdef OFX_EXTENSIONS_NATRON
 #include "ofxNatron.h"
 #endif
@@ -179,12 +178,10 @@ static const GrainPreset kPresets[] = {
 };
 static const int kPresetCount = sizeof(kPresets) / sizeof(kPresets[0]);
 
-// The noise of one channel: the lattice point of the pixel (x, y) is origin + x dx + y dy.
+// The noise of one channel: the lattice point of the pixel (x, y) is plane.point(x, y).
 struct GrainChannel
 {
-    double origin[3] = {};
-    double dx[3] = {};
-    double dy[3] = {};
+    OFX::Noise::NoisePlane plane;
     bool none = true; // a zero size: no grain (F is 0)
     int octaves = 0;
     double intensity = 0.;
@@ -241,11 +238,8 @@ grainValue(const GrainChannel& ch,
     }
     double f = 0.;
     if (!ch.none) {
-        const double p[3] = {
-            ch.origin[0] + x * ch.dx[0] + y * ch.dy[0],
-            ch.origin[1] + x * ch.dx[1] + y * ch.dy[1],
-            ch.origin[2] + x * ch.dx[2] + y * ch.dy[2],
-        };
+        double p[3];
+        ch.plane.point(x, y, p);
         OFX::Noise::NoisePeriod period;
         period.cells[2] = 16;
         OFX::Noise::fbm<3, 1>(p, &f, ch.octaves, 2., 0.5, 0, period);
@@ -399,32 +393,15 @@ GrainPlugin::getChannels(double time,
         ch.minimum = minimum[k];
         ch.none = (size.x == 0.) || (size.y == 0.);
         const double z = time + (k + 1) * seed + irregularity / 2.;
-        // the columns of the plane, before the 3D rotation
-        const double col[3][3] = {
-            { ch.none ? 0. : parOk / (renderScale.x * size.x), 0., 0. },
-            { 0., ch.none ? 0. : 1. / (renderScale.y * size.y), 0. },
-            { 0., 0., z },
-        };
-        // about Y by -a, then about X by -a
-        // (the same angle for both)
-        double s, c;
-        ofxsSinCosDegrees(-45. * irregularity, &s, &c);
-        double* out[3] = { ch.dx, ch.dy, ch.origin };
-        for (int j = 0; j < 3; ++j) {
-            const double X = col[j][0], Y = col[j][1], Z = col[j][2];
-            const double X1 = c * X + s * Z;
-            const double Z1 = -s * X + c * Z;
-            out[j][0] = X1;
-            out[j][1] = c * Y - s * Z1;
-            out[j][2] = s * Y + c * Z1;
-        }
+        // the plane (SupportExt's noisePlane(), as NoiseOFX's): about Y by -a, then about X by -a, a = 45 * irregularity
+        const Matrix3x3 m = ofxsMatScale(ch.none ? 0. : parOk / (renderScale.x * size.x),
+                                         ch.none ? 0. : 1. / (renderScale.y * size.y));
+        ch.plane = OFX::Noise::noisePlane(m, z, 45. * irregularity, 45. * irregularity);
         // two octaves, one if the second is past the Nyquist limit (along the pixel axis where the
         // cells per pixel are the fewest)
         ch.octaves = 2;
         if (!ch.none) {
-            const double cellsPerPixel = (std::min)( std::sqrt(ch.dx[0] * ch.dx[0] + ch.dx[1] * ch.dx[1] + ch.dx[2] * ch.dx[2]),
-                                                     std::sqrt(ch.dy[0] * ch.dy[0] + ch.dy[1] * ch.dy[1] + ch.dy[2] * ch.dy[2]) );
-            ch.octaves = OFX::Noise::nyquistOctaves(2, 2., cellsPerPixel);
+            ch.octaves = OFX::Noise::nyquistOctaves( 2, 2., ch.plane.cellsPerPixel() );
         }
     }
 } // GrainPlugin::getChannels
