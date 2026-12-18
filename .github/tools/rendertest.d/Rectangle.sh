@@ -40,8 +40,14 @@ tests+=(
     "Rectangle replace outside|net.sf.openfx.Rectangle|general|*|notidentity+mean=0,0,0,0||-i Source=solid:0.5,0.5,0.5,1 -i Mask=none bottomLeft=100,100 size=200,200 color1=0.2,0.2,0.2,0.5 replace=1 --frames 0 --window 400,400,410,410"
     "Rectangle premultiply replace opaque|net.sf.openfx.Rectangle|general|*|premult=PreMultiplied+notidentity||-i Source=file:autocrop.pfm#opaque -i Mask=none bottomLeft=10,8 size=32,16 premultiply=1 replace=1"
     "Rectangle premultiply opaque|net.sf.openfx.Rectangle|general|*|premult=UnPreMultiplied+notidentity||-i Source=file:autocrop.pfm#opaque -i Mask=none bottomLeft=10,8 size=32,16 premultiply=1"
+
+    # Premultiply in the softness: the Source RGB times the shape weight (0.399 here, the output with Color 1 white)
     "Rectangle 2 softness weight|net.sf.openfx.Rectangle|general|float|mean=0.399,0.399,0.399,0.399||-m 2 -i Source=none -i Mask=none bottomLeft=100,100 size=200,200 softness=40 --frames 0 --window 110,199,111,201"
     "Rectangle softness weight|net.sf.openfx.Rectangle|general|float|mean=0.4224,0.4224,0.4224,0.4224||-i Source=none -i Mask=none bottomLeft=100,100 size=200,200 softness=40 --frames 0 --window 110,199,111,201"
+
+    # Falloff (#288), Rectangle 2: t = 16.75/37.5 = 0.4467 across the Softness (40 canonical = 37.5 pixels; x 110.5 -
+    # 93.75 pixels): Linear t, Smooth0 t^2(2-t), Smooth1 t(1+t(1-t)), Smooth t^2(3-2t) (Quadratic, its default, 2t^2 =
+    # 0.399 above). Rectangle 3 spans one more pixel: t = (16.75 + 0.5)/(37.5 + 1) = 0.4481, and Smooth is its default.
     "Rectangle 2 falloff linear|net.sf.openfx.Rectangle|general|float|mean=0.4467,0.4467,0.4467,0.4467+tol=0.0005||-m 2 -i Source=none -i Mask=none bottomLeft=100,100 size=200,200 softness=40 falloff=1 --frames 0 --window 110,199,111,201"
     "Rectangle falloff linear|net.sf.openfx.Rectangle|general|float|mean=0.4481,0.4481,0.4481,0.4481+tol=0.0005||-i Source=none -i Mask=none bottomLeft=100,100 size=200,200 softness=40 falloff=1 --frames 0 --window 110,199,111,201"
     "Rectangle 2 falloff smooth0|net.sf.openfx.Rectangle|general|float|mean=0.3099,0.3099,0.3099,0.3099+tol=0.0005||-m 2 -i Source=none -i Mask=none bottomLeft=100,100 size=200,200 softness=40 falloff=2 --frames 0 --window 110,199,111,201"
@@ -50,11 +56,24 @@ tests+=(
     "Rectangle falloff smooth1|net.sf.openfx.Rectangle|general|float|mean=0.5589,0.5589,0.5589,0.5589+tol=0.0005||-i Source=none -i Mask=none bottomLeft=100,100 size=200,200 softness=40 falloff=3 --frames 0 --window 110,199,111,201"
     "Rectangle 2 falloff smooth|net.sf.openfx.Rectangle|general|float|mean=0.4203,0.4203,0.4203,0.4203+tol=0.0005||-m 2 -i Source=none -i Mask=none bottomLeft=100,100 size=200,200 softness=40 falloff=4 --frames 0 --window 110,199,111,201"
     "Rectangle falloff smooth|net.sf.openfx.Rectangle|general|float|mean=0.4224,0.4224,0.4224,0.4224+tol=0.0005||-i Source=none -i Mask=none bottomLeft=100,100 size=200,200 softness=40 falloff=4 --frames 0 --window 110,199,111,201"
+
+    # Invert swaps the colors: 1 - t with Linear (0.79 in Radial 2, 0.795 in Radial 3)
     "Rectangle 2 premultiply softness|net.sf.openfx.Rectangle|general|*|mean=0.1995,0.1995,0.1995,1||-m 2 -i Source=solid:0.5,0.5,0.5,1 -i Mask=none bottomLeft=100,100 size=200,200 softness=40 color1=0,0,0,0 premultiply=1 --frames 0 --window 110,199,111,201"
+
+    # Rectangle 3 with Corner Radius 40 (37.5 x 40 pixels): the straight edges keep the Softness of the rectangle
+    # (pixel 110 at mid-height: 0.4224, as without a radius); in the corner, pixel (115, 120) is at d = 0.6435 of the
+    # corner ellipse (u = (37.5 - 21.75)/37.5, v = (40 - 20.5)/40), 13.89 pixels inside it along its radius, over a
+    # Softness of 38.88 pixels there (37.5 and 40 weighted by |u| r.x and |v| r.y): Smooth((13.89 + 0.5)/(38.88 + 1))
+    # = 0.2965, less than the weight of the straight edges (0.3192)
     "Rectangle corner radius edge|net.sf.openfx.Rectangle|general|float|mean=0.4224,0.4224,0.4224,0.4224+tol=0.0005||-i Source=none -i Mask=none bottomLeft=100,100 size=200,200 softness=40 cornerRadius=40,40 --frames 0 --window 110,199,111,201"
     "Rectangle corner radius corner|net.sf.openfx.Rectangle|general|float|mean=0.2965,0.2965,0.2965,0.2965+tol=0.0005||-i Source=none -i Mask=none bottomLeft=100,100 size=200,200 softness=40 cornerRadius=40,40 --frames 0 --window 115,120,116,121"
     "Rectangle premultiply softness|net.sf.openfx.Rectangle|general|*|mean=0.2112,0.2112,0.2112,1||-i Source=solid:0.5,0.5,0.5,1 -i Mask=none bottomLeft=100,100 size=200,200 softness=40 color1=0,0,0,0 premultiply=1 --frames 0 --window 110,199,111,201"
+
+    # Rectangle: the shape is the format, with a softness so that Invert draws Color 1 near its edges (it was an
+    # empty RoD, a constant output)
     "Rectangle format invert|net.sf.openfx.Rectangle|general|*|nonconst||-i Source=none -i Mask=none extent=0 softness=50 invert=1"
+
+    # a coloured transparent Color 0 (red) is drawn outside: the output is not premultiplied
     "Rectangle premultiply replace red color0|net.sf.openfx.Rectangle|general|*|premult=UnPreMultiplied+notidentity||-i Source=file:autocrop.pfm#opaque -i Mask=none bottomLeft=10,8 size=32,16 color0=1,0,0,0 premultiply=1 replace=1"
 
     # Rectangle and Radial with Process A on an opaque Source make the Output UnPremultiplied, also

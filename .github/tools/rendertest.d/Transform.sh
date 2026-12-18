@@ -2,13 +2,7 @@
 # The renders of Transform, sourced by rendertest.sh (see the format of its test
 # list there).
 tests+=(
-    # Source and Output are RGBA only (issue #474): the host converts RGB and Alpha inputs to RGBA,
-    # and Premult and Unpremult set Output to RGBA only in the general context. hostDemo, as Natron,
-    # gives an RGB input an alpha of 1 (Opaque: passed through) and puts an Alpha input in all four
-    # channels, so R, G and B are multiplied (Premult: alpha squared) or divided (Unpremult: 1) by it.
     "Transform|net.sf.openfx.TransformPlugin|filter|*|nonconst+changed:Source||-i Source=checker:32 rotate=30 scale=0.8,0.8"
-
-    # R is not drawn: the red of Color 0 does not count
     "Transform scale 0.5|net.sf.openfx.TransformPlugin|filter|float|mean=0.31,0.31,0.31,0.31||-i Source=checker:32 rotate=30 scale=0.8,0.8 --scale 0.5"
 
     # Hosts without normalised defaults (OFX 1.1 hosts such as VEGAS, and DaVinci Resolve; hostDemo
@@ -70,8 +64,17 @@ tests+=(
     # and with Feline, its Gaussian of exact variance (NatronGitHub/openfx-supportext#467), nearly so (max 0.50035)
     "Transform prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|range=0.499,0.501||-i Source=checker:1 scale=0.4,0.4 downscaleFiltering=Exact --frames 0 --window 300,250,340,290"
     "Transform no prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|tol=0.005+max=0.5263,0.5263,0.5263,0.5263||-i Source=checker:1 scale=0.4,0.4 downscaleFiltering=Supersampling --frames 0 --window 300,250,340,290"
+
+    # Downscale Filtering is Exact by default in the current versions of Transform, TransformMasked,
+    # CornerPin, CornerPinMasked, Card3D and Reformat, and Supersampling in DirBlur 1 and in the obsolete
+    # Transform, TransformMasked, CornerPin, CornerPinMasked and Card3D 1 and Reformat 2 and 1, which render
+    # as Natron 2.5.0 did (#270, #493); Transform 1 at Scale 0.4 aliases as "Transform no prefilter scale 0.4
+    # checker"
     "Transform default prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|range=0.499,0.501+value:downscaleFiltering=Exact||-i Source=checker:1 scale=0.4,0.4 --frames 0 --window 300,250,340,290"
     "Transform 1 default no prefilter scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|tol=0.005+max=0.5263,0.5263,0.5263,0.5263+value:downscaleFiltering=Supersampling||-m 1 -i Source=checker:1 scale=0.4,0.4 --frames 0 --window 300,250,340,290"
+
+    # Feline is nearly uniform too (0.499 to 0.501, max 0.50035): with Exact's max 0.5004 within the
+    # tolerance, the value of the choice, not the maximum, tells it from Exact
     "Transform feline scale 0.4 checker|net.sf.openfx.TransformPlugin|filter|float|tol=0.0002+max=0.50035,0.50035,0.50035,0.50035+range=0.499,0.501+value:downscaleFiltering=Feline||-i Source=checker:1 scale=0.4,0.4 downscaleFiltering=Feline --frames 0 --window 300,250,340,290"
     "Transform prefilter tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:4 scale=0.3,0.4 rotate=20 filter=Lanczos4 downscaleFiltering=Exact --frames 0 --window 250,200,450,330"
 
@@ -81,18 +84,68 @@ tests+=(
     # (the RoI divides by it), Reformat and Card3D (projective: the RoI takes the 16x cap)
     "Transform prefilter scale 0.5 tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.4 rotate=30 filter=Lanczos4 downscaleFiltering=Exact --scale 0.5 --frames 0 --window 140,110,210,165"
     "Transform prefilter rotate scale tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.25,0.6 rotate=45 filter=Cubic downscaleFiltering=Exact --frames 0 --window 280,220,420,330"
+
+    # the two-pass (separable) prefilter of the axis-swapped transforms, in tiles: Reformat's Turn and a
+    # Transform rotation by 90 degrees (https://github.com/NatronGitHub/openfx-supportext/pull/291)
     "Transform prefilter rotate 90 tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 scale=0.3,0.3 rotate=90 filter=Lanczos6 downscaleFiltering=Exact --frames 0 --window 290,200,430,380"
+
+    # Feline (https://github.com/NatronGitHub/openfx-supportext/pull/332), in tiles: a rotated
+    # anisotropic scale (rendered lazily) and a perspective (per pixel); the source RoI grows by its reach
     "Transform feline tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:4 scale=0.3,0.4 rotate=20 filter=Lanczos4 downscaleFiltering=Feline --frames 0 --window 250,200,450,330"
     "Transform feline skew tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 skewX=1 scale=0.5,0.5 filter=Cubic downscaleFiltering=Feline --frames 0 --window 280,220,420,330"
+
+    # Rows (https://github.com/NatronGitHub/openfx-supportext/pull/349), in each plug-in of the family: its
+    # kernels sum to 1, so a rotated solid stays solid inside the image, and tiles (rendered from their RoI)
+    # match the full render
     "Transform rows rotate solid|net.sf.openfx.TransformPlugin|filter|float|value:downscaleFiltering=Rows+tol=1e-5+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 rotate=30 filter=Lanczos6 downscaleFiltering=Rows --frames 0 --window 300,250,420,330"
     "Transform rows tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:4 scale=0.3,0.4 rotate=20 filter=Lanczos4 downscaleFiltering=Rows --frames 0 --window 250,200,450,330"
+
+    # Regression (https://github.com/NatronGitHub/openfx-supportext/pull/291): the linear part of a
+    # rotation by 180 or 270 degrees is exactly axis-aligned (cos and sin rounded to 6e-17, not 0, gave
+    # a slightly rotated matrix). The translation carried the rounding of sin and cos until the exact
+    # quarter turns of https://github.com/NatronGitHub/openfx-supportext/issues/296; each case says how
+    # its ties depended on it:
+    # - Impulse, rotation by 180 about the origin at scale 1/4: no translation (with the default centre,
+    #   its rounding decided every tie before #296, see below), and every sample falls on a pixel corner of the 1-pixel checker
+    #   with the same parity, 0 (SupportExt f0260a1 gave a mix of 0 and 1, mean 0.955);
+    # - Box, rotation by 270 about 360.5,288, whole frame: the centre of the output column x=67 maps
+    #   exactly onto the bottom edge of the source (fy = -0.5), where the inside test of
+    #   ofxsFilterTransformPixel (bounds.y1 <= fy + 0.5) is a tie: inside, the column keeps its
+    #   derivatives and Box integrates the source under it; outside, it is black. The exact transform
+    #   is inside. SupportExt f0260a1's x-y term (-1.8e-16 (y+0.5)) put rows 343 and up outside (mean
+    #   0.497226); the snapped matrix has none, and the rounding of the y translation
+    #   (-72.49999999999994, +6e-14) kept the column inside. Since the exact quarter turns of
+    #   https://github.com/NatronGitHub/openfx-supportext/issues/296, fy + 0.5 is exactly 0, the tie
+    #   itself, and the column is inside, as for the exact transform (the same output, #473);
+    # - Impulse, rotation by 180 about the default centre (the frame centre) at scale 1/4: every
+    #   sample falls on a pixel corner (the source x is 1798 - 4 x), with the same parity, 0. Before the
+    #   exact quarter turns, the rounding of the translation gave a mix of 0 and 1 (mean 0.975) (#473);
+    # - Impulse, rotation by 90 about the frame centre: the bounds are the exact ones (the RoD x edges,
+    #   94.9333 and 673.0667, are not ties) and the output is the rotated checker (no sample of this
+    #   one falls on a source pixel edge: #492 doesn't change it);
+    # - Impulse, rotation by 90 about the centre of a 32x32 image at PAR 16/15 (16 * 16/15, 16), as in
+    #   tests/nuke: output columns 8 and 23 sample source rows 24 and 8 exactly on their bottom edge.
+    #   The double rounding of the PAR put these positions just below the edge (23.999999999999996),
+    #   and Impulse took rows 23 and 7 (0.734375 and 0.234375), unlike the tests/nuke reference; a
+    #   position within 1e-9 pixel of an edge is now on it (SupportExt #334, #492).
+    # Card3D builds its own rotations (Rotate, and the camera's Window Roll) with the same exact sine
+    # and cosine (#473); with its defaults, it renders these as Transform does.
     "Transform rotate 180 scale 0.25 impulse checker|net.sf.openfx.TransformPlugin|filter|float|range=0,0||-i Source=checker:1 rotate=180 scale=0.25,0.25 center=0,0 filter=Impulse --frames 0 --window -100,-100,-60,-60"
+
+    # Box, a quarter turn of checker:1: at the PAR of 16/15 it scales one axis down by 15/16, so with Black
+    # Outside the RoD grows by Box's reach there and the edges fade
+    # (https://github.com/NatronGitHub/openfx-supportext/pull/387): the mean over the RoD is 0.4945055 (it was
+    # 0.4972376)
     "Transform rotate 270 box checker|net.sf.openfx.TransformPlugin|filter|float|tol=2e-6+mean=0.4945055,0.4945055,0.4945055,0.4945055||-i Source=checker:1 rotate=270 center=360.5,288 filter=Box --frames 0"
     "Transform rotate 180 scale 0.25 centred impulse checker|net.sf.openfx.TransformPlugin|filter|float|range=0,0+bounds=269,215,451,361||-i Source=checker:1 rotate=180 scale=0.25,0.25 filter=Impulse --frames 0"
     "Transform rotate 90 centred impulse checker|net.sf.openfx.TransformPlugin|filter|float|bounds=89,0,631,576+tol=1e-6+mean=0.4981550,0.4981550,0.4981550,0.4981550||-i Source=checker:1 rotate=90 filter=Impulse --frames 0"
     "Transform rotate 90 PAR tie impulse column 8|net.sf.openfx.TransformPlugin|filter|float|tol=1e-6+mean=0.765625,0.765625,0.765625,1||-i Source=file:vramp32.pfm rotate=90 center=17.066666666666666,16 filter=Impulse --frames 0 --window 8,4,9,28"
     "Transform rotate 90 PAR tie impulse column 23|net.sf.openfx.TransformPlugin|filter|float|tol=1e-6+mean=0.265625,0.265625,0.265625,1||-i Source=file:vramp32.pfm rotate=90 center=17.066666666666666,16 filter=Impulse --frames 0 --window 23,4,24,28"
     "Transform prefilter motion blur tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 -s scale@0=0.3,0.3 -s scale@1=0.2,0.2 -s rotate@0=0 -s rotate@1=10 motionBlur=1 downscaleFiltering=Exact --frames 0 --window 280,220,420,330"
+
+    # Feline over many transforms (its RoI grows by its reach for each): DirBlur and motion blur, in
+    # tiles. Motion Blur 0.25: 13 samples per pixel instead of up to 40 (the RoI is the same; 2 to 3
+    # times faster, mostly in the full render that the tile is compared with)
     "Transform feline motion blur tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:3 -s scale@0=0.3,0.3 -s scale@1=0.2,0.2 -s rotate@0=0 -s rotate@1=10 motionBlur=0.25 downscaleFiltering=Feline --frames 0 --window 280,220,420,330"
     "Transform Lanczos6 edge tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile||-i Source=checker:5 translate=3,2.5 rotate=10 filter=Lanczos6 --frames 0 --window 0,0,120,90"
     # Downscale Filtering Exact, Lanczos6, tiles against the full render
@@ -122,6 +175,9 @@ tests+=(
     "Transform extend edges corner|net.sf.openfx.TransformPlugin|filter|float|bounds=0,0,100,80+tol=1e-6+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 scale=0.5,0.5 black_outside=0 extendEdges=1 --frames 0 --window 0,0,100,80"
     "Transform extend edges translate|net.sf.openfx.TransformPlugin|filter|float|bounds=0,0,908,576+tol=1e-6+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 translate=200,0 black_outside=0 extendEdges=1 --frames 0 --window -100,-100,1100,700"
     "Transform extend edges tile|net.sf.openfx.TransformPlugin|filter|float|nonconst+tile+bounds=0,0,200,150||-i Source=checker:3 scale=0.5,0.5 rotate=15 filter=Lanczos6 black_outside=0 extendEdges=1 --frames 0 --window 0,0,200,150"
+
+    # (with Black Outside, the RoD of the image scaled down grows by the filter's reach, where its edges fade:
+    # https://github.com/NatronGitHub/openfx-supportext/pull/387; it was 179,143,541,433)
     "Transform extend edges black outside|net.sf.openfx.TransformPlugin|filter|float|bounds=178,141,542,435||-i Source=solid:0.25,0.5,0.75,1 scale=0.5,0.5 black_outside=1 extendEdges=1 --frames 0"
 
     # SupportExt#205-#207 (part of #273): a huge shutter (hosts may not clamp to the 1000-frame range) gives an

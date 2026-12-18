@@ -41,6 +41,11 @@ tests+=(
     "Radial replace outside|net.sf.openfx.Radial|general|*|notidentity+mean=0,0,0,0||-i Source=solid:0.5,0.5,0.5,1 -i Mask=none bottomLeft=100,100 size=200,200 softness=0 color1=0.2,0.2,0.2,0.5 replace=1 --frames 0 --window 400,400,410,410"
     "Radial premultiply replace opaque|net.sf.openfx.Radial|general|*|premult=PreMultiplied+notidentity||-i Source=file:autocrop.pfm#opaque -i Mask=none bottomLeft=10,8 size=32,16 premultiply=1 replace=1"
     "Radial premultiply opaque|net.sf.openfx.Radial|general|*|premult=UnPreMultiplied+notidentity||-i Source=file:autocrop.pfm#opaque -i Mask=none bottomLeft=10,8 size=32,16 premultiply=1"
+
+    # Radial, center (187, 199.5) and radius (93.75, 100) in pixels: Radial 2 takes pixel (187, 279) at the normalized
+    # distance 0.79 (its corner nearest to the center, 278.5 - 199.5 = 79), t = (1 - 0.79) / Softness 1 = 0.21;
+    # Radial 3 at its center, 0.795, t = 0.205: Quadratic 2t^2, Linear t, Smooth0 t^2(2-t), Smooth1 t(1+t(1-t)),
+    # Smooth t^2(3-2t) (the default of Radial 3)
     "Radial 2 falloff quadratic|net.sf.openfx.Radial|general|float|mean=0.0882,0.0882,0.0882,0.0882+tol=0.0005||-m 2 -i Source=none -i Mask=none bottomLeft=100,100 size=200,200 --frames 0 --window 187,279,188,280"
     "Radial falloff default|net.sf.openfx.Radial|general|float|mean=0.1088,0.1088,0.1088,0.1088+tol=0.0005||-i Source=none -i Mask=none bottomLeft=100,100 size=200,200 --frames 0 --window 187,279,188,280"
     "Radial falloff quadratic|net.sf.openfx.Radial|general|float|mean=0.0841,0.0841,0.0841,0.0841+tol=0.0005||-i Source=none -i Mask=none bottomLeft=100,100 size=200,200 falloff=0 --frames 0 --window 187,279,188,280"
@@ -50,15 +55,26 @@ tests+=(
     "Radial falloff smooth0|net.sf.openfx.Radial|general|float|mean=0.0754,0.0754,0.0754,0.0754+tol=0.0005||-i Source=none -i Mask=none bottomLeft=100,100 size=200,200 falloff=2 --frames 0 --window 187,279,188,280"
     "Radial 2 falloff smooth1|net.sf.openfx.Radial|general|float|mean=0.2448,0.2448,0.2448,0.2448+tol=0.0005||-m 2 -i Source=none -i Mask=none bottomLeft=100,100 size=200,200 falloff=3 --frames 0 --window 187,279,188,280"
     "Radial falloff smooth1|net.sf.openfx.Radial|general|float|mean=0.2384,0.2384,0.2384,0.2384+tol=0.0005||-i Source=none -i Mask=none bottomLeft=100,100 size=200,200 falloff=3 --frames 0 --window 187,279,188,280"
+
+    # Invert swaps the colors: 1 - t with Linear (0.79 in Radial 2, 0.795 in Radial 3)
     "Radial 2 falloff linear invert|net.sf.openfx.Radial|general|float|mean=0.79,0.79,0.79,0.79+tol=0.0005||-m 2 -i Source=none -i Mask=none bottomLeft=100,100 size=200,200 falloff=1 invert=1 --frames 0 --window 187,279,188,280"
     "Radial falloff linear invert|net.sf.openfx.Radial|general|float|mean=0.795,0.795,0.795,0.795+tol=0.0005||-i Source=none -i Mask=none bottomLeft=100,100 size=200,200 falloff=1 invert=1 --frames 0 --window 187,279,188,280"
     "Radial 2 falloff smooth|net.sf.openfx.Radial|general|float|mean=0.1138,0.1138,0.1138,0.1138+tol=0.0005||-m 2 -i Source=none -i Mask=none bottomLeft=100,100 size=200,200 falloff=4 --frames 0 --window 187,279,188,280"
     "Radial falloff smooth|net.sf.openfx.Radial|general|float|mean=0.1088,0.1088,0.1088,0.1088+tol=0.0005||-i Source=none -i Mask=none bottomLeft=100,100 size=200,200 falloff=4 --frames 0 --window 187,279,188,280"
+
+    # Extent = Format with no Source: the RoD is the format, also when only Color 0 is not black (here with Invert)
     "Radial 2 format invert|net.sf.openfx.Radial|general|*|nonconst+mean=0.769,0.769,0.769,0.769||-m 2 -i Source=none -i Mask=none extent=0 invert=1"
     "Radial format invert|net.sf.openfx.Radial|general|*|nonconst||-i Source=none -i Mask=none extent=0 invert=1"
+
+    # a coloured transparent Color 0 (red) is drawn outside: the output is not premultiplied
     "Radial premultiply replace red color0|net.sf.openfx.Radial|general|*|premult=UnPreMultiplied+notidentity||-i Source=file:autocrop.pfm#opaque -i Mask=none bottomLeft=10,8 size=32,16 color0=1,0,0,0 premultiply=1 replace=1"
+
+    # with Invert, Color 0 (red) is drawn inside, where the alpha is 0: not premultiplied; a red Color 1 is drawn
+    # outside, where the alpha is 1: premultiplied
     "Radial premultiply replace invert red color0|net.sf.openfx.Radial|general|*|premult=UnPreMultiplied||-i Source=file:autocrop.pfm#opaque -i Mask=none bottomLeft=10,8 size=32,16 color0=1,0,0,0 premultiply=1 replace=1 invert=1"
     "Radial premultiply replace invert red color1|net.sf.openfx.Radial|general|*|premult=PreMultiplied||-i Source=file:autocrop.pfm#opaque -i Mask=none bottomLeft=10,8 size=32,16 color1=1,0,0,1 premultiply=1 replace=1 invert=1"
+
+    # R is not drawn: the red of Color 0 does not count
     "Radial premultiply replace red color0 R off|net.sf.openfx.Radial|general|*|premult=PreMultiplied||-i Source=file:autocrop.pfm#opaque -i Mask=none bottomLeft=10,8 size=32,16 color0=1,0,0,0 premultiply=1 replace=1 NatronOfxParamProcessR=0"
 
     # Rectangle and Radial with Process A on an opaque Source make the Output UnPremultiplied, also

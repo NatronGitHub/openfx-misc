@@ -2,8 +2,6 @@
 # The renders of MixViews, sourced by rendertest.sh (see the format of its test
 # list there).
 tests+=(
-    # Anaglyph's red is the luminance of the left view (0.2126*4 = 0.8504 for view 0, 3.1496 for
-    # view 1), green and blue that of the right view.
     "MixViews 0.25|net.sf.openfx.mixViewsPlugin|filter|float|mean=3,1,1,1||-i Source=default mix=0.25 --frames 4 --window 0,0,8,8"
     "MixViews 0.25 views 1 0|net.sf.openfx.mixViewsPlugin|filter|float|mean=1,3,3,1||-i Source=default views=1,0 mix=0.25 --frames 4 --window 0,0,8,8"
     "MixViews 0.25 views 1 0 one view|net.sf.openfx.mixViewsPlugin|filter|float|mean=4,0,0,1||--ofx14 -i Source=default views=1,0 mix=0.25 --frames 4 --window 0,0,8,8"

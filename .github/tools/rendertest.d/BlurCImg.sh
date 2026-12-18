@@ -2,23 +2,13 @@
 # The renders of BlurCImg, sourced by rendertest.sh (see the format of its test
 # list there).
 tests+=(
-    # Source and Output are RGBA only (issue #474): the host converts RGB and Alpha inputs to RGBA,
-    # and Premult and Unpremult set Output to RGBA only in the general context. hostDemo, as Natron,
-    # gives an RGB input an alpha of 1 (Opaque: passed through) and puts an Alpha input in all four
-    # channels, so R, G and B are multiplied (Premult: alpha squared) or divided (Unpremult: 1) by it.
     "CImgBlur|net.sf.cimg.CImgBlur|filter|float|nonconst+changed:Source||-i Source=checker:8 -i Mask=none size=5,5 expandRoD=0"
     "CImgBlur expandRoD|net.sf.cimg.CImgBlur|filter|float|nonconst+changed:Source||-i Source=checker:8 -i Mask=none size=5,5"
-
-    # (with Black Outside, the RoD of the image scaled down grows by the filter's reach, where its edges fade:
-    # https://github.com/NatronGitHub/openfx-supportext/pull/387; it was 179,143,541,433)
     "CImgBlur scale 0.5|net.sf.cimg.CImgBlur|filter|float|mean=0.497,0.497,0.497,0.497||-i Source=checker:8 -i Mask=none size=5,5 expandRoD=0 --scale 0.5"
 
     # filter=2: Box (FIR). The default IIR filters have an infinite support, so
     # their tiles differ slightly (up to 0.003) from the full render.
     "CImgBlur tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=5,5 expandRoD=0 filter=2 --frames 0 --window 100,100,300,250"
-
-    # The default channels (alpha only, #503): the tile check compares the filtered alpha. An Alpha
-    # input gives an Alpha output (one-channel files), an RGB input an RGB output (no alpha file).
     "CImgBlur alpha threshold|net.sf.cimg.CImgBlur|filter|float|notidentity+mean=0.25,0.5,0.75,0||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none alphaThreshold=0.6 filter=2"
     "CImgBlur size 0|net.sf.cimg.CImgBlur|filter|float|identity+mean=0.25,0.5,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none alphaThreshold=0.6"
 
@@ -34,6 +24,11 @@ tests+=(
     "CImgBlur 4 small|net.sf.cimg.CImgBlur|filter|float|notidentity+mean=0.25,0.5,0.75,0.5||-m 4 -i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none size=0.5,0.5"
     "CImgBlur FIR tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=5,5 expandRoD=0 --frames 0 --window 100,100,300,250"
     "CImgBlur FIR tile derivatives|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=4,4 orderX=1 orderY=2 expandRoD=0 --frames 0 --window 100,100,300,250"
+
+    # Quality: with a Quality, Box, Triangle and Quadratic (filter=2, 3, 4) are blurred on the image reduced by
+    # an integer factor (8 at size 40, Quality 5; 6 at size 24, Quality 4), which reads two reduced pixels
+    # more than the kernel: a tile must match the full render, also near the edges of an expanded RoD, with the
+    # Nearest boundary, and at render scale 1/2
     "CImgBlur Box Quality tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,40 filter=2 quality=5 expandRoD=0 --frames 0 --window 100,100,300,250"
     # a negative Quality (#578: no hard range) is 0
     "CImgBlur Box Quality 0|net.sf.cimg.CImgBlur|filter|float|max=0.515125,0.515125,0.515125,0.515125+tol=1e-5||-i Source=checker:8 -i Mask=none size=40,40 filter=2 quality=0 expandRoD=0 --frames 0 --window 100,100,300,250"

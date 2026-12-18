@@ -18,6 +18,9 @@ tests+=(
     # the A input at the same time (hostDemo's default pattern: red = t at t > 1, except the text),
     # at frame 5 weighted by 1 - 0.432 (x = 5/11)
     "TimeDissolve default input|net.sf.openfx.TimeDissolvePlugin|filter|float|mean=2.834,0,0,1+framesdiffer||-i A=default -i Source=solid:0,0,0,1 --frames 5,1,10"
+
+    # an unconnected input (#535): no image, transparent black, and none of its components or depth (debug
+    # builds asserted on them, in the constructor and in render)
     "TimeDissolve A disconnected at In|net.sf.openfx.TimeDissolvePlugin|filter|short float|mean=0.02329,0.02329,0.02329,0.02329+tol=0.0005||-i A=none -i Source=solid:1,1,1,1 --frames 1"
 
     # The time domain in the general context (Natron#3010): the union of the connected inputs' frame ranges (hostDemo

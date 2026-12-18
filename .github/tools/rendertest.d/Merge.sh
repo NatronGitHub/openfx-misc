@@ -2,10 +2,6 @@
 # The renders of Merge, sourced by rendertest.sh (see the format of its test
 # list there).
 tests+=(
-    # (that case also passes without Clamp on byte and short, where the solid is clamped.) With
-    # Premultiplied, a colour above alpha unpremultiplies above 1, also on byte and short: R 0.75
-    # at alpha 0.5 is 1.5, inverted -0.5, clamped 0, premultiplied 0, mixed 0.5 with the source:
-    # 0.375 (0.25 without Clamp). G (1, inverted 0) and B (0.5, inverted 0.5): 0.25
     "Merge over solid|net.sf.openfx.MergePlugin|filter|*|mean=0.5,0,0.5,1||-i A=solid:0.5,0,0,0.5 -i Source=solid:0,0,1,1 -i Mask=none"
     "Merge over checker|net.sf.openfx.MergePlugin|filter|*|nonconst+changed:A+changed:Source||-i A=checker:16 -i Source=ramp -i Mask=none"
 
@@ -21,6 +17,10 @@ tests+=(
     "Merge 2 Alpha-only A disconnected B R off|net.sf.openfx.MergePlugin|filter|float|notidentity+comps=Alpha+mean=0||-m 2 -i A=none -i Source=solid:0.3,0.3,0.3,0.6#alpha BChannelsR=0 -i Mask=none --frames 0"
     "Merge Alpha-only A disconnected B R off|net.sf.openfx.MergePlugin|filter|float|identity+comps=Alpha+mean=0.6||-i A=none -i Source=solid:0.3,0.3,0.3,0.6#alpha BChannelsR=0 -i Mask=none --frames 0"
     "Merge Alpha-only B R off|net.sf.openfx.MergePlugin|filter|float|notidentity+comps=Alpha+mean=0.8||-i A=solid:0.4,0.4,0.4,0.5#alpha -i Source=solid:0.3,0.3,0.3,0.6#alpha BChannelsR=0 -i Mask=none --frames 0"
+
+    # Regression (SupportExt #253, fixed in #267): an HSL mode on Alpha-only images gives the alpha
+    # union a + b - ab (before: the colour formula, a + b - 2ab, here 0.498 in byte, 0.5 in float)
+    # https://github.com/NatronGitHub/openfx-supportext/pull/267
     "Merge hue Alpha-only|net.sf.openfx.MergePlugin|filter|*|notidentity+comps=Alpha+mean=0.8||-i A=solid:0.4,0.4,0.4,0.5#alpha -i Source=solid:0.3,0.3,0.3,0.6#alpha operation=hue -i Mask=none --frames 0"
     "Merge alpha masking multiply|net.sf.openfx.MergePlugin|filter|float|mean=0.43,0.43,0.43,0.8||-i A=solid:0.4,0.4,0.4,0.5 -i Source=solid:0.3,0.3,0.3,0.6 operation=multiply screenAlpha=1 -i Mask=none --frames 0"
     "Merge 2 alpha masking multiply|net.sf.openfx.MergePlugin|filter|float|mean=0.12,0.12,0.12,0.8||-m 2 -i A=solid:0.4,0.4,0.4,0.5 -i Source=solid:0.3,0.3,0.3,0.6 operation=multiply screenAlpha=1 -i Mask=none --frames 0"
@@ -32,15 +32,29 @@ tests+=(
     "Merge alpha masking overlay|net.sf.openfx.MergePlugin|filter|float|mean=0.55,0.55,0.55,0.8||-i A=solid:0.4,0.4,0.4,0.5 -i Source=solid:0.3,0.3,0.3,0.6 operation=overlay screenAlpha=1 -i Mask=none --frames 0"
     "Merge 2 alpha masking overlay|net.sf.openfx.MergePlugin|filter|float|mean=0.24,0.24,0.24,0.8||-m 2 -i A=solid:0.4,0.4,0.4,0.5 -i Source=solid:0.3,0.3,0.3,0.6 operation=overlay screenAlpha=1 -i Mask=none --frames 0"
     "Merge 2 alpha masking multiply, B transparent|net.sf.openfx.MergePlugin|filter|float|mean=0,0,0,0.5||-m 2 -i A=solid:0.4,0.4,0.4,0.5 -i Source=solid:0,0,0,0 operation=multiply screenAlpha=1 -i Mask=none --frames 0"
+
+    # over, a = 1.44 clamped to 1 in "A+B(1-a)": A (0.5), and alpha 1.44 (Merge 2: 0.5 + 0.25(1 - 1.44) = 0.39, alpha 1)
     "Merge over alpha above 1|net.sf.openfx.MergePlugin|filter|float|mean=0.5,0.5,0.5,1.44||-i A=solid:0.5,0.5,0.5,1.44 -i Source=solid:0.25,0.25,0.25,1 -i Mask=none --frames 0"
     "Merge 2 over alpha above 1|net.sf.openfx.MergePlugin|filter|float|mean=0.39,0.39,0.39,1||-m 2 -i A=solid:0.5,0.5,0.5,1.44 -i Source=solid:0.25,0.25,0.25,1 -i Mask=none --frames 0"
     "Merge 1 over alpha above 1|net.sf.openfx.MergePlugin|filter|float|mean=0.39,0.39,0.39,1||-m 1 -i A=solid:0.5,0.5,0.5,1.44 -i Source=solid:0.25,0.25,0.25,1 -i Mask=none --frames 0"
+
+    # divide, "A/B if B>0, otherwise A": B = 0 gives A (Merge 2: 0); alpha 1/1
     "Merge divide by 0|net.sf.openfx.MergePlugin|filter|float|mean=0.5,0.5,0.5,1||-i A=solid:0.5,0.5,0.5,1 -i Source=solid:0,0,0,1 operation=divide -i Mask=none --frames 0"
     "Merge 2 divide by 0|net.sf.openfx.MergePlugin|filter|float|mean=0,0,0,1||-m 2 -i A=solid:0.5,0.5,0.5,1 -i Source=solid:0,0,0,1 operation=divide -i Mask=none --frames 0"
     "Merge 1 divide by 0|net.sf.openfx.MergePlugin|filter|float|mean=0,0,0,1||-m 1 -i A=solid:0.5,0.5,0.5,1 -i Source=solid:0,0,0,1 operation=divide -i Mask=none --frames 0"
+
+    # soft-light, 2AB+BB(1-AB) if AB<1, otherwise 2AB: A = B = 0.5 gives 0.5 + 0.25 x 0.75 = 0.6875, alpha (AB = 1) 2
+    # (Merge 2, W3C: 0.5, alpha 1)
     "Merge soft-light|net.sf.openfx.MergePlugin|filter|float|mean=0.6875,0.6875,0.6875,2||-i A=solid:0.5,0.5,0.5,1 -i Source=solid:0.5,0.5,0.5,1 operation=soft-light -i Mask=none --frames 0"
     "Merge 2 soft-light|net.sf.openfx.MergePlugin|filter|float|mean=0.5,0.5,0.5,1||-m 2 -i A=solid:0.5,0.5,0.5,1 -i Source=solid:0.5,0.5,0.5,1 operation=soft-light -i Mask=none --frames 0"
     "Merge 1 soft-light|net.sf.openfx.MergePlugin|filter|float|mean=0.5,0.5,0.5,1||-m 1 -i A=solid:0.5,0.5,0.5,1 -i Source=solid:0.5,0.5,0.5,1 operation=soft-light -i Mask=none --frames 0"
+
+    # outside [0, 1]: screen A+B-AB if 0<A<1 and 0<B<1, otherwise max(A,B), A 2, B 0.5: 2 (Merge 2: 1.5);
+    # hard-light 1-2(1-A)(1-B) (2A >= 1) with A,B <= 1, A 0.75, B 1.5: 1 (Merge 2: screen(2A-1, B) = 1.25), alpha 1;
+    # overlay, the same with A and B swapped, A = B = 1.5: 1 (Merge 2: max(2B-1, A) = 2);
+    # geometric 2AB/(A+B) if A,B>0, otherwise 0, A 1, B -0.5: 0 (Merge 2: -2); color-dodge 1 if A>=1, A 1.5,
+    # B 0.5: 1 (Merge 2: A); color-burn 0 if A<=0, A -0.5, B 0.5: 0 (Merge 2: A); exclusion A+B-2AB if A,B>=0,
+    # otherwise A+B, A -0.5, B 0.5: 0 (Merge 2: A+B-2AB = 0.5), alpha 1+1-2 = 0
     "Merge screen above 1|net.sf.openfx.MergePlugin|filter|float|mean=2,2,2,1||-i A=solid:2,2,2,1 -i Source=solid:0.5,0.5,0.5,1 operation=screen -i Mask=none --frames 0"
     "Merge 2 screen above 1|net.sf.openfx.MergePlugin|filter|float|mean=1.5,1.5,1.5,1||-m 2 -i A=solid:2,2,2,1 -i Source=solid:0.5,0.5,0.5,1 operation=screen -i Mask=none --frames 0"
     "Merge hard-light above 1|net.sf.openfx.MergePlugin|filter|float|mean=1,1,1,1||-i A=solid:0.75,0.75,0.75,1 -i Source=solid:1.5,1.5,1.5,1 operation=hard-light -i Mask=none --frames 0"
@@ -62,6 +76,11 @@ tests+=(
     "Merge 1 color-dodge above 1|net.sf.openfx.MergePlugin|filter|float|mean=1.5,1.5,1.5,1||-m 1 -i A=solid:1.5,1.5,1.5,1 -i Source=solid:0.5,0.5,0.5,1 operation=color-dodge -i Mask=none --frames 0"
     "Merge 1 color-burn negative|net.sf.openfx.MergePlugin|filter|float|mean=-0.5,-0.5,-0.5,1||-m 1 -i A=solid:-0.5,-0.5,-0.5,1 -i Source=solid:0.5,0.5,0.5,1 operation=color-burn -i Mask=none --frames 0"
     "Merge tile|net.sf.openfx.MergePlugin|filter|float|nonconst+tile||-i A=checker:16 -i Source=ramp -i Mask=none --frames 0 --window 50,60,250,200"
+
+    # Merge "Range From" (#277): in the general context, Merge 3 passes B's frame range by default, or
+    # A's (hostDemo's inputs all have the frames 0 to 25, so this only checks which input is used, by
+    # disconnecting the other); the host default if that input is disconnected, in the filter context,
+    # and in Merge 2 (no parameter: Natron 2.5 projects keep their frame range)
     "Merge range from B|net.sf.openfx.MergePlugin|general|float|timedomain=0,25||-i A=none -i B=ramp -i Mask=none --frames 0"
     # the time domain (Natron#3010): Range From's input, else the union of the connected inputs (hostDemo gives
     # every connected input the frames 0-25; the Mask never counts), and the host's default (not trapped) with no input
@@ -75,6 +94,9 @@ tests+=(
     "Merge 2 range, connected inputs|net.sf.openfx.MergePlugin|general|float|timedomain=0,25||-m 2 -i A=checker:16 -i B=none -i Mask=none --frames 0"
     "Merge 2 range, no input|net.sf.openfx.MergePlugin|general|float|timedomain=default||-m 2 -i A=none -i B=none -i Mask=none --frames 0"
     "Merge 1 range, connected inputs|net.sf.openfx.MergePlugin|general|float|timedomain=0,25||-m 1 -i A=none -i B=ramp -i Mask=none --frames 0"
+
+    # Merge in the general context (#487): Alpha inputs alone give an Alpha Output (A over B, alpha 0.5 +
+    # 0.6 x 0.5 = 0.8)
     "Merge general Alpha inputs|net.sf.openfx.MergePlugin|general|float|comps=Alpha+mean=0.8||-i A=solid:0.4,0.4,0.4,0.5#alpha -i B=solid:0.3,0.3,0.3,0.6#alpha -i Mask=none --frames 0"
     # Issue #627: the A inputs (and B in the general context) keep their own components, and an Alpha input is
     # (0, 0, 0, a) whatever the host's conversion of Alpha to RGBA (hostDemo's is (a, a, a, a)): over gives
@@ -89,7 +111,11 @@ tests+=(
     "Merge 2 filter Alpha A, RGBA Source (host's conversion)|net.sf.openfx.MergePlugin|filter|*|comps=RGBA+mean=0.65,0.65,0.65,0.8||-m 2 -i A=solid:0.4,0.4,0.4,0.5#alpha -i Source=solid:0.3,0.3,0.3,0.6 -i Mask=none --frames 0"
     # A host that ignores the components that Merge requests for the inputs (--keep-components=inputs): Merge
     # reads them in the Output's (#487). Merge 3 now requests their own components, so these give the same as the
-    # cases above, but they still cover such hosts (and Merge 1 and 2 on them)
+    # cases above, but they still cover such hosts (and Merge 1 and 2 on them). An unmapped Alpha input is
+    # (0, 0, 0, a): an Alpha A over an RGBA B is 0 + 0.3 x 0.5 = 0.15, alpha 0.8; an RGBA A over an Alpha B is
+    # 0.4 + 0 x 0.5 = 0.4, alpha 0.8. An unmapped RGB B is opaque: 0.4 + 0.3 x 0.5 = 0.55, alpha 1. In the filter
+    # context, the Output has the Source's components (Alpha), and an unmapped RGBA A gives its alpha:
+    # 0.5 + 0.6 x 0.5 = 0.8.
     "Merge general unmapped Alpha A, RGBA B|net.sf.openfx.MergePlugin|general|*|comps=RGBA+mean=0.15,0.15,0.15,0.8||--keep-components=inputs -i A=solid:0.4,0.4,0.4,0.5#alpha -i B=solid:0.3,0.3,0.3,0.6 -i Mask=none --frames 0"
     "Merge general RGBA A, unmapped Alpha B|net.sf.openfx.MergePlugin|general|*|comps=RGBA+mean=0.4,0.4,0.4,0.8||--keep-components=inputs -i A=solid:0.4,0.4,0.4,0.5 -i B=solid:0.3,0.3,0.3,0.6#alpha -i Mask=none --frames 0"
     "Merge general RGBA A, unmapped RGB B|net.sf.openfx.MergePlugin|general|*|comps=RGBA+mean=0.55,0.55,0.55,1||--keep-components=inputs -i A=solid:0.4,0.4,0.4,0.5 -i B=solid:0.3,0.3,0.3,0.6#rgb -i Mask=none --frames 0"

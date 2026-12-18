@@ -15,21 +15,51 @@ tests+=(
     "PIK luminance match|net.sf.openfx.PIK|general|float|mean=0.2683,0.2646,0.2665,0.7415||-i Fg=solid:0.31,0.348,0.6,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 lmEnable=1"
     "PIK screen range|net.sf.openfx.PIK|general|float|mean=0,0,0,0||-i Fg=solid:0,0,0.6,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 lmEnable=1 level=0.5"
     "PIK 1 luminance match|net.sf.openfx.PIK|general|float|mean=0.2683,0.2646,0.2665,0.5831||-m 1 -i Fg=solid:0.31,0.348,0.6,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 lmEnable=1"
+
+    # Autolevels: on a blue screen, red is lowered to green for the alpha (1 without it); Magenta
+    # keeps red up to blue; on a green screen, Yellow keeps red, halving the part above green
     "PIK autolevels|net.sf.openfx.PIK|general|float|mean=0.8592,0,0,0.6923||-i Fg=solid:0.89,0,0.2,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 autolevels=1"
     "PIK autolevels magenta|net.sf.openfx.PIK|general|float|mean=0.8438,0,0.2308,0.5385||-i Fg=solid:0.89,0,0.6,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 autolevels=1 magenta=1"
     "PIK autolevels green yellow|net.sf.openfx.PIK|general|float|mean=1.1777,0.5108,0.1438,0.8885||-i Fg=solid:1.2,0.6,0.155,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.2,0.8,0.1 autolevels=1 yellow=1"
     "PIK 1 autolevels|net.sf.openfx.PIK|general|float|mean=0.89,0,0.2,1||-m 1 -i Fg=solid:0.89,0,0.2,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 autolevels=1"
+
+    # Autolevels with weights below 0.5: red and green are also limited to blue (alpha 0.7708 without
+    # Autolevels, 0.7569 when red was only lowered to green)
     "PIK autolevels weights|net.sf.openfx.PIK|general|float|mean=0.4722,0.3944,0.1778,0.7222||-i Fg=solid:0.5,0.45,0.4,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 autolevels=1 redWeight=0.2 blueGreenWeight=0.3 rgbal=0"
+
+    # Luminance Level 0.5 (with its Enable): the blue excess is weighted by 0.5 in the luminances, so the
+    # alpha of a color brighter than the screen is 0.7636 (0.8768 without the Enable, 0.6154 without
+    # Luminance Match, and in version 1); only the alpha changes
     "PIK luminance level|net.sf.openfx.PIK|general|float|mean=0.5615,0.6231,0.5923,0.7636||-i Fg=solid:0.6,0.7,0.9,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 lmEnable=1 llEnable=1 luma=0.5 rgbal=0"
     "PIK luminance level off|net.sf.openfx.PIK|general|float|mean=0.5615,0.6231,0.5923,0.8768||-i Fg=solid:0.6,0.7,0.9,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 lmEnable=1 llEnable=0 luma=0.5 rgbal=0"
+
+    # Luminance Level 1 with Screen Range 2: the blue excess of the screen color times 2 (1.2) is capped
+    # at 1 (alpha 0.0769 without the cap, 0.2364 without the Enable)
     "PIK luminance level screen range 2|net.sf.openfx.PIK|general|float|mean=0.1154,0.1308,0.1231,0.1354||-i Fg=solid:0.3,0.5,1.6,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 lmEnable=1 llEnable=1 luma=1 level=2 rgbal=0"
+
+    # Luminance Level 0.3 on a green screen: the green excess is weighted by 0.3 (alpha 0.2777 without
+    # the Enable)
     "PIK luminance level green|net.sf.openfx.PIK|general|float|mean=0.2692,0.2769,0.2846,0.388||-i Fg=solid:0.5,1.2,0.4,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.2,0.8,0.1 lmEnable=1 llEnable=1 luma=0.3 rgbal=0"
     "PIK 1 luminance level|net.sf.openfx.PIK|general|float|mean=0.5615,0.6231,0.5923,0.6154||-m 1 -i Fg=solid:0.6,0.7,0.9,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 lmEnable=1 llEnable=1 luma=0.5"
+
+    # A screen color with negative components: they count as 0 in the key (alpha 0.1667, 0.6875 in
+    # version 1), not in the screen subtraction (red and green above 1); RGBA Legal raises alpha to 1
     "PIK negative screen color|net.sf.openfx.PIK|general|float|mean=1.0167,1.1167,0.65,1||-i Fg=solid:0.6,0.7,0.9,1 -i PFg=none -i C=solid:-0.5,-0.5,0.3,1 -i Bg=none -i InM=none -i OutM=none screenType=1"
     "PIK negative screen color RGBA legal off|net.sf.openfx.PIK|general|float|mean=1.0167,1.1167,0.65,0.1667||-i Fg=solid:0.6,0.7,0.9,1 -i PFg=none -i C=solid:-0.5,-0.5,0.3,1 -i Bg=none -i InM=none -i OutM=none screenType=1 rgbal=0"
     "PIK 1 negative screen color|net.sf.openfx.PIK|general|float|mean=0.7563,0.8562,0.8062,0.6875||-m 1 -i Fg=solid:0.6,0.7,0.9,1 -i PFg=none -i C=solid:-0.5,-0.5,0.3,1 -i Bg=none -i InM=none -i OutM=none screenType=1"
+
+    # Luminance Match with a Screen Range of 0: opaque, without screen subtraction (the output is Fg)
     "PIK screen range 0|net.sf.openfx.PIK|general|float|mean=0.31,0.348,0.6,1||-i Fg=solid:0.31,0.348,0.6,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 lmEnable=1 level=0"
+
+    # PIK: a soft screen replace color with zero Rec.709 luminance (was 0/0 = NaN where alpha
+    # is raised to 1 by Clip White, or a huge color with FMA contraction, e.g. on arm64): white
     "PIK replace color lum 0|net.sf.openfx.PIK|general|float|comps=RGBA+mean=0.0045,0.0045,0.0045,1||-i Fg=solid:0,0,0.25,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0,0,1 screenClipMax=0.5 screenReplaceColor=0.072175,0,-0.2126729 rgbal=0"
+
+    # PIK without Screen Subtraction (issue #633): the matte of Fg (0.3, 0.3, 0.56) against the Pick colour
+    # (0.1, 0.2, 0.8) is 0.6, and Fg is premultiplied by it before the clip and the masks. Clip Black 0.4
+    # lowers the matte to 1/3: F/3 (it was F/9/0.6). Clip White 0.5 raises it to 1, Hard Color adds 0.4 R:
+    # 0.6 F + 0.4 R (it was F + 0.4 R). An outside mask of 0.5 multiplies it by 0.5, to 0.3: 0.3 F (version
+    # 1 lowers it to 0.5: F/2; it was F/4/0.6).
     "PIK no screen subtraction clip lowers|net.sf.openfx.PIK|general|float|mean=0.1,0.1,0.1867,0.3333+tol=0.0005||-i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 ss=0 rgbal=0 screenClipMin=0.4"
     "PIK no screen subtraction clip raises hard color|net.sf.openfx.PIK|general|float|mean=0.54,0.38,0.376,1+tol=0.0005||-i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 ss=0 rgbal=0 screenClipMax=0.5 screenReplace=2 screenReplaceColor=0.9,0.5,0.1"
     "PIK no screen subtraction outside mask|net.sf.openfx.PIK|general|float|mean=0.09,0.09,0.168,0.3+tol=0.0005||-i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=solid:0.5,0.5,0.5,0.5 screenType=2 color=0.1,0.2,0.8 ss=0 rgbal=0"
@@ -69,23 +99,48 @@ tests+=(
     "PIK screen replace source|net.sf.openfx.PIK|general|float|mean=0.3,0.3,0.56,1+tol=0.0005||-i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 rgbal=0 screenClipMax=0.5 screenReplace=1"
     "PIK screen replace source partial|net.sf.openfx.PIK|general|float|mean=0.275,0.25,0.36,0.75+tol=0.0005||-i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 rgbal=0 screenClipMax=0.8 screenReplace=1"
     "PIK 1 screen replace source|net.sf.openfx.PIK|general|float|mean=0.38,0.34,0.464,1+tol=0.0005||-m 1 -i Fg=solid:0.3,0.3,0.56,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 rgbal=0 screenClipMax=0.5 screenReplace=1"
+
+    # PIK with Clamp off (issue #654): Fg (0.1, 0.2, 1.2) is bluer than the Pick colour (0.1, 0.2, 0.8), so its
+    # matte is -0.615. Clip Black raises it to 0, and the default Soft Color replace colour must not be added
+    # for the part of the raise below 0: transparent black, with Screen Subtraction (the screen subtraction
+    # leaves 0; the whole raise got the Soft Color, a colour at alpha 0) and without it (the premultiplication
+    # by max(alpha, 0) gives 0).
     "PIK no clamp negative matte|net.sf.openfx.PIK|general|float|mean=0,0,0,0+tol=0.0005||-i Fg=solid:0.1,0.2,1.2,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 clampAlpha=0 rgbal=0"
     "PIK no screen subtraction no clamp negative matte|net.sf.openfx.PIK|general|float|mean=0,0,0,0+tol=0.0005||-i Fg=solid:0.1,0.2,1.2,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 ss=0 clampAlpha=0 rgbal=0"
     "PIK 1 no clamp negative matte|net.sf.openfx.PIK|general|float|mean=0,0,0,0+tol=0.0005||-m 1 -i Fg=solid:0.1,0.2,1.2,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 clampAlpha=0 rgbal=0"
     "PIK 1 no screen subtraction no clamp negative matte|net.sf.openfx.PIK|general|float|mean=0,0,0,0+tol=0.0005||-m 1 -i Fg=solid:0.1,0.2,1.2,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.2,0.8 ss=0 clampAlpha=0 rgbal=0"
+
+    # PIK (version 2 unless -m): the Colorspace (1: Rec. 2020, 2: ACES AP0, 3: ACES AP1) also
+    # gives the luminance of the Soft Color screen and inside replace colors, and the conversion of
+    # Bg for Use Bg Luminance/Chroma; version 1 always used Rec. 709 there, and is kept so that old
+    # projects render the same. A partial key (Clip Black/White), a colored alpha bias and replace
+    # colors, and an inside mask.
     "PIK 1 AP0 soft colors|net.sf.openfx.PIK|general|float|mean=0.3371,0.2247,1.0113,0.5||-m 1 -i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=solid:0.15,0.65,0.2,1 -i Bg=none screenType=0 -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenClipMin=0.1 screenClipMax=0.6 colorspace=2 alphaBias=0.2,0.8,0.3 screenReplaceColor=0.8,0.3,0.2 insideReplaceColor=0.3,0.2,0.9"
     "PIK AP0 soft colors|net.sf.openfx.PIK|general|float|mean=0.4982,0.3321,1.4946,0.5||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=solid:0.15,0.65,0.2,1 -i Bg=none screenType=0 -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenClipMin=0.1 screenClipMax=0.6 colorspace=2 alphaBias=0.2,0.8,0.3 screenReplaceColor=0.8,0.3,0.2 insideReplaceColor=0.3,0.2,0.9 rgbal=0"
 
     # the same with screenType=2 (Pick) and Rec. 2020
     "PIK 1 Rec.2020 soft colors|net.sf.openfx.PIK|general|float|mean=0.2435,0.2943,0.1309,0.52||-m 1 -i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=1 alphaBias=0.2,0.8,0.3 screenReplaceColor=0.8,0.3,0.2 insideReplaceColor=0.3,0.2,0.9"
     "PIK Rec.2020 soft colors|net.sf.openfx.PIK|general|float|mean=0.3535,0.3967,0.7347,0.76||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=1 alphaBias=0.2,0.8,0.3 screenReplaceColor=0.8,0.3,0.2 insideReplaceColor=0.3,0.2,0.9 rgbal=0"
+
+    # Rec. 709, and neutral (gray) replace colors
     "PIK Rec.709 soft colors|net.sf.openfx.PIK|general|float|mean=0.3696,0.4045,0.7555,0.76||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=0 alphaBias=0.2,0.8,0.3 screenReplaceColor=0.8,0.3,0.2 insideReplaceColor=0.3,0.2,0.9 rgbal=0"
     "PIK AP0 gray soft colors|net.sf.openfx.PIK|general|float|mean=0.2879,0.2959,0.3038,0.5613||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=2 alphaBias=0.5,0.5,0.5 screenReplaceColor=0.7,0.7,0.7 insideReplaceColor=0.4,0.4,0.4 rgbal=0"
+
+    # ACES AP0: bluish replace colors have a tiny or negative AP0 luminance (0,0.1,1: 6.7e-4;
+    # 0,0.099,1 and 0,0,1: negative), which gave huge or negated colors (means of 14.5 and -219):
+    # they are normalized with their Rec. 709 luminance, as in version 1
     "PIK AP0 bluish soft colors|net.sf.openfx.PIK|general|float|mean=0.0318,0.2171,1.8393,0.5613||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=2 screenReplaceColor=0,0.1,1 insideReplaceColor=0,0.099,1 rgbal=0"
     "PIK AP0 blue soft colors|net.sf.openfx.PIK|general|float|mean=0.0318,0.0397,3.5967,0.5613||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=none -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=2 screenReplaceColor=0,0,1 insideReplaceColor=0,0,1 rgbal=0"
+
+    # Use Bg Luminance and Chroma: version 2 converts Bg with the Colorspace too (version 1:
+    # always Rec. 709)
     "PIK 1 Rec.2020 Bg lum/chroma|net.sf.openfx.PIK|general|float|mean=0.4303,0.392,0.2097,0.52||-m 1 -i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=solid:0.6,0.3,0.2,1 -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=1 ubl=1 ubc=1 alphaBias=0.2,0.8,0.3 screenReplaceColor=0.8,0.3,0.2 insideReplaceColor=0.3,0.2,0.9"
     "PIK Rec.2020 Bg lum/chroma|net.sf.openfx.PIK|general|float|mean=0.553,0.4659,0.7157,0.76||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=solid:0.6,0.3,0.2,1 -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=1 ubl=1 ubc=1 alphaBias=0.2,0.8,0.3 screenReplaceColor=0.8,0.3,0.2 insideReplaceColor=0.3,0.2,0.9 rgbal=0"
     "PIK Rec.709 Bg lum/chroma|net.sf.openfx.PIK|general|float|mean=0.5788,0.4756,0.7288,0.76||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=solid:0.6,0.3,0.2,1 -i InM=solid:0.5,0.5,0.5,0.5 -i OutM=none screenType=2 color=0.1,0.9,0.15 screenClipMin=0.1 screenClipMax=0.6 colorspace=0 ubl=1 ubc=1 alphaBias=0.2,0.8,0.3 screenReplaceColor=0.8,0.3,0.2 insideReplaceColor=0.3,0.2,0.9 rgbal=0"
+
+    # show=2 (Clean Plate) with a Pick screen: the screen color divided by the alpha bias, which
+    # is always normalized with Rec. 709, so that all versions and colorspaces give the same output
+    # Clean Plate with C disconnected and a screen type other than Pick: transparent black (#328)
     "PIK clean plate C disconnected|net.sf.openfx.PIK|general|float|notidentity+mean=0,0,0,0||-i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=1 show=2"
     "PIK 1 clean plate C disconnected|net.sf.openfx.PIK|general|float|notidentity+mean=0,0,0,0||-m 1 -i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=1 show=2"
     "PIK 1 AP1 clean plate|net.sf.openfx.PIK|general|float|mean=0.3182,0.7158,0.3182,1||-m 1 -i Fg=solid:0.12,0.8,0.18,1 -i PFg=none -i C=none -i Bg=none -i InM=none -i OutM=none screenType=2 color=0.1,0.9,0.15 colorspace=3 alphaBias=0.2,0.8,0.3 show=2"

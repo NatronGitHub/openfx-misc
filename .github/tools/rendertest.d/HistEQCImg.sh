@@ -30,6 +30,12 @@ tests+=(
     "CImgHistEQ Fraction, mask|net.sf.cimg.CImgHistEQ|filter|float|tol=1e-4+mean=0.875,0.875,0.875,1+max=1,1,1,1||-i Source=file:histeq.pfm -i Mask=file:histeq.pfm+histeqm.alpha.pfm mode=1"
     "CImgHistEQ Fraction, inverted mask|net.sf.cimg.CImgHistEQ|filter|float|tol=1e-4+mean=0.625,0.625,0.625,1+max=1,1,1,1||-i Source=file:histeq.pfm -i Mask=file:histeq.pfm+histeqm.alpha.pfm mode=1 maskInvert=1"
     "CImgHistEQ Fraction, mask 0.5|net.sf.cimg.CImgHistEQ|filter|float|tol=1e-4+mean=0.625,0.625,0.625,1+max=0.875,0.875,0.875,1||-i Source=file:histeq.pfm -i Mask=solid:0.5,0.5,0.5,0.5 mode=1"
+
+    # An infinite input (openfx-misc#601): pixel (0,0) of infsrc.pfm unpremultiplies to (inf, 0.5, 0.25) at alpha
+    # 1e-3. HistEQCImg (which renders the whole image, ignoring --window) leaves it out of the range and unchanged,
+    # and premultiplies it back to (inf, 5e-4, 2.5e-4), so that the mean of red is infinite; green and blue
+    # equalize as histeq.pfm (the infinity gave FLT_MAX, which squashed every other pixel into the first level, and
+    # Input Range gave a NaN pixel)
     "CImgHistEQ Input Range, infinity|net.sf.cimg.CImgHistEQ|filter|float|tol=1e-3+mean=inf,0.625,0.625,1+max=inf,0.75,0.75,1||-i Source=file:infsrc.pfm+infsrc.alpha.pfm -i Mask=none mode=0 premult=1 --frames 0"
     "CImgHistEQ Fraction, infinity|net.sf.cimg.CImgHistEQ|filter|float|tol=1e-3+mean=inf,0.75,0.75,1+max=inf,1,1,1||-i Source=file:infsrc.pfm+infsrc.alpha.pfm -i Mask=none premult=1 --frames 0"
     "CImgHistEQ v2 infinity|net.sf.cimg.CImgHistEQ|filter|float|tol=1e-3+mean=inf,0.625,0.625,1+max=inf,0.75,0.75,1||-m 2 -i Source=file:infsrc.pfm+infsrc.alpha.pfm -i Mask=none premult=1 --frames 0"

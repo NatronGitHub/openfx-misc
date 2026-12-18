@@ -37,6 +37,9 @@ tests+=(
     "Shuffle 3 B only, A channels|net.sf.openfx.ShufflePlugin|general|*|identity+mean=0.5,0.6,0.7,0.8||-m 3 -i A=none -i B=solid:0.5,0.6,0.7,0.8 outputR=0 outputG=1 outputB=2 outputA=3"
     "Shuffle 3 bbox, A only|net.sf.openfx.ShufflePlugin|general|*|identity+bounds=0,0,90,96||-m 3 -i A=rod:0,0,96,96 -i B=none --frames 0"
     "Shuffle multiplane bbox, all from A|net.sf.openfx.ShufflePlugin|general|float|notidentity+bounds=0,0,270,288||--multiplane -i A=rod:0,0,96,96 -i B=rod:192,192,288,288 -s outputR=A.Color.R -s outputG=A.Color.G -s outputB=A.Color.B -s outputA=A.Color.A --frames 0"
+
+    # Shuffle 3 swaps A and B on hosts without the multiplane suites: kept, so
+    # that version 3 projects render the same
     "Shuffle 3 A and B|net.sf.openfx.ShufflePlugin|general|*|mean=0.7,0.2,0.5,0.4||-m 3 -i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8 outputR=2 outputG=7 outputB=0 outputA=9"
     # version 3, B disconnected, every channel an A channel, which reads B on these hosts: the output is empty
     # (no input that a channel reads is connected; it had A's box, issue #716), and hostDemo reports an empty
@@ -44,17 +47,49 @@ tests+=(
     "Shuffle 3 B none|net.sf.openfx.ShufflePlugin|general|*|mean=0,0,0,0|error:empty output~render failed|-m 3 -i A=solid:0.1,0.2,0.3,0.4 -i B=none outputR=2 outputG=1 outputB=0 outputA=3"
     "Shuffle 2 A and B|net.sf.openfx.ShufflePlugin|general|*|mean=0.3,0.6,0.1,0.8||-m 2 -i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8 outputR=2 outputG=7 outputB=0 outputA=9"
     "Shuffle 3 default|net.sf.openfx.ShufflePlugin|general|float|mean=0.1,0.2,0.3,0.4||-m 3 -i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8"
+
+    # the filter context: the A and B channels both read Source (so these tests
+    # cannot detect an A/B swap). The Output components are those of Source
+    # (RGBA in hostDemo), whatever outputComponents (1: RGB).
     "Shuffle filter|net.sf.openfx.ShufflePlugin|filter|*|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1"
     "Shuffle filter swap|net.sf.openfx.ShufflePlugin|filter|*|mean=0.75,0.5,0.25,1||-i Source=solid:0.25,0.5,0.75,1 outputR=8 outputB=6"
     "Shuffle 3 filter|net.sf.openfx.ShufflePlugin|filter|float|mean=0.75,0.5,0.25,1||-m 3 -i Source=solid:0.25,0.5,0.75,1 outputR=8 outputB=6"
     "Shuffle 2 filter|net.sf.openfx.ShufflePlugin|filter|float|mean=0.75,0.5,0.25,1||-m 2 -i Source=solid:0.25,0.5,0.75,1 outputR=2 outputB=0"
     "Shuffle filter comps|net.sf.openfx.ShufflePlugin|filter|*|comps=RGBA+mean=0.75,0.5,0.25,1||-i Source=solid:0.25,0.5,0.75,1 outputComponents=1 outputR=8 outputB=6"
+
+    # a multiplane host (hostDemo --multiplane, openfx#331; the menus list the channels by label).
+    # hostDemo is a multiplane host without Natron's extension (kFnOfxImageEffectPropMultiPlanar
+    # only): the channel menus list all the planes of A, then of B, so index 6 is A.DisparityRight.X;
+    # Shuffle 4 finds its defaults by label (#405), the other tests set them by label.
+    # The defaults are B's color channels:
     "Shuffle multiplane default|net.sf.openfx.ShufflePlugin|general|float|mean=0.1,0.2,0.3,0.4||--multiplane -i A=solid:0.5,0.6,0.7,0.8 -i B=solid:0.1,0.2,0.3,0.4"
+
+    # an Alpha output with the defaults: B's alpha, not an identity of the RGBA input B (it was:
+    # R, G and B, which an Alpha output does not get, were checked too)
     "Shuffle multiplane Alpha output|net.sf.openfx.ShufflePlugin|general|float|notidentity+comps=Alpha+mean=0.4||--multiplane -i A=solid:0.5,0.6,0.7,0.8 -i B=solid:0.1,0.2,0.3,0.4 outputComponents=Alpha"
+
+    # Shuffle 3 keeps the fixed indices: R 6 A.DisparityRight.X, G 7 A.DisparityRight.Y (A has no disparity: 0),
+    # B 8 A.Backward.U, A 9 A.Backward.V (A's backward motion vectors)
     "Shuffle 3 multiplane default|net.sf.openfx.ShufflePlugin|general|float|mean=0,0,0.25,0.75||-m 3 --multiplane -i A=solid:0.5,0.6,0.7,0.8 -i A@BackMotionVector=solid:0.25,0.75,0,0 -i B=solid:0.1,0.2,0.3,0.4"
+
+    # R, G, B from B's color plane and A from another plane (B's backward motion vectors, whose U
+    # is the first value of the solid) is not an identity of B: the alpha is that channel (#268)
     "Shuffle multiplane A from another plane|net.sf.openfx.ShufflePlugin|general|float|notidentity+mean=0.1,0.2,0.3,0.25||--multiplane -i A=solid:0.5,0.6,0.7,0.8 -i B=solid:0.1,0.2,0.3,0.4 -i B@BackMotionVector=solid:0.25,0.75,0,0 -s outputR=B.Color.R -s outputG=B.Color.G -s outputB=B.Color.B -s outputA=B.Backward.U"
+
+    # R, G, B from an RGB input (B, #rgb: openfx#330) and A from an Alpha-only input (A, #alpha:
+    # hostDemo makes all four channels the solid's alpha, 0.4, so the distinct R, G, B values must
+    # not show): the output alpha is that of A. Regression guards for the #375 scenario only: the
+    # #375 bug (the alpha was 1) shows on Natron (NatronRenderer results in #375), not in hostDemo,
+    # which has no dynamic choices: its output plane is SupportExt's hard-coded RGBA plane, which
+    # the old test already handled. The second case (no multiplane suites, outputA=3 is A.a) never
+    # used that code path.
     "Shuffle multiplane alpha-only A|net.sf.openfx.ShufflePlugin|general|float|notidentity+comps=RGBA+mean=0.1,0.2,0.3,0.4||--multiplane -i A=solid:0.9,0.8,0.7,0.4#alpha -i B=solid:0.1,0.2,0.3,1#rgb -s outputR=B.Color.R -s outputG=B.Color.G -s outputB=B.Color.B -s outputA=A.Color.A"
     "Shuffle alpha-only A|net.sf.openfx.ShufflePlugin|general|*|notidentity+comps=RGBA+mean=0.1,0.2,0.3,0.4||-i A=solid:0.9,0.8,0.7,0.4#alpha -i B=solid:0.1,0.2,0.3,1#rgb outputA=3"
+
+    # a disconnected input reads 0 in every channel, alpha included, as the OFX spec says of a
+    # missing image (black and transparent) (#504, SupportExt #326): the alpha from the disconnected
+    # B, or the colour from the disconnected A, is 0 (it was 1 for the alpha on multiplane hosts), in
+    # version 4 and in the obsolete versions 3 and 2
     "Shuffle multiplane B none, alpha from B|net.sf.openfx.ShufflePlugin|general|float|mean=0.1,0.2,0.3,0||--multiplane -i A=solid:0.1,0.2,0.3,0.4 -i B=none -s outputR=A.Color.R -s outputG=A.Color.G -s outputB=A.Color.B -s outputA=B.Color.A"
     "Shuffle 3 multiplane B none, alpha from B|net.sf.openfx.ShufflePlugin|general|float|mean=0.1,0.2,0.3,0||-m 3 --multiplane -i A=solid:0.1,0.2,0.3,0.4 -i B=none -s outputR=A.Color.R -s outputG=A.Color.G -s outputB=A.Color.B -s outputA=B.Color.A"
     "Shuffle 2 multiplane B none, alpha from B|net.sf.openfx.ShufflePlugin|general|float|mean=0.1,0.2,0.3,0||-m 2 --multiplane -i A=solid:0.1,0.2,0.3,0.4 -i B=none -s outputR=A.Color.R -s outputG=A.Color.G -s outputB=A.Color.B -s outputA=B.Color.A"

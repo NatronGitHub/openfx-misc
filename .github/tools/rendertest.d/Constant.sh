@@ -9,7 +9,11 @@ tests+=(
 
     # Output Components Alpha: the colour's alpha only
     "Constant Alpha|net.sf.openfx.ConstantPlugin|general|*|comps=Alpha+mean=0.5||-i Source=none color=1,0,1,0.5 outputComponents=Alpha"
+
+    # a tile of an Alpha output (one-channel files: the tile check, #503)
     "Constant Alpha tile|net.sf.openfx.ConstantPlugin|general|*|comps=Alpha+mean=0.5+tile||-i Source=none color=1,0,1,0.5 outputComponents=Alpha --frames 0 --window 100,100,300,250"
+
+    # RGB output, on a host that supports it (hostDemo --components: the default is RGBA and Alpha)
     "Constant RGB|net.sf.openfx.ConstantPlugin|general|*|comps=RGB+mean=1,0,1||--components rgba,rgb,alpha -i Source=none color=1,0,1,0.5 outputComponents=RGB"
 
     # Constant 1.1, Infinite (#284): an infinite RoD, so a window out of the format (as in
