@@ -265,6 +265,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      has none; in EdgeDetect 5, Threshold has none; EdgeDetectWrapper 1 (not released, changed in place):
 //      the same Threshold, Blur Size over -1000..1000 (a negative size its magnitude), and no hard range
 //      for Blur Quality
+// #690, in place (Blur 5, ErodeBlur 5 and EdgeDetectWrapper 1 are not released): the reduced blur (a size above
+//      the Quality) no longer turns an infinite value into NaN at the block centres of an odd reduction factor
 #define kPluginVersionMajorEdgeDetect 5
 #define kPluginVersionMajorEdgeDetectWrapper 1 // a new plug-in
 #define kPluginVersionMajorEdgeDetectWrapperInner 5 // the EdgeDetect version that EdgeDetectWrapper 1 runs: an
@@ -1756,7 +1758,11 @@ blurReducedLine(const ReducedLine& r,
 }
 
 // The enlargement: sample i (written to p[i * stride]) is the linear interpolation of the blurred reduced
-// line at the position of its centre.
+// line at the position of its centre. With an odd f, the centre of a block falls on its reduced pixel (frac
+// is 0): that pixel is taken as it is, since 0 times an infinite neighbour would make a NaN (#690). The
+// position u = (2X + 1)/(2f) - 1/2 is a multiple of 1/(2f) up to rounding: frac is exactly 0 at the block
+// centres of an odd f, and at least about 1/(2f) away from 0 and 1 elsewhere, so the other end never has a
+// weight of 1.
 inline void
 enlargeLine(const ReducedLine& r,
             const std::vector<double>& blurred,
@@ -1768,8 +1774,9 @@ enlargeLine(const ReducedLine& r,
         const double k = std::floor(u);
         const double frac = u - k;
         const std::ptrdiff_t k0 = static_cast<std::ptrdiff_t>(k);
-        const std::ptrdiff_t k1 = k0 + 1;
-        p[i * stride] = static_cast<cimgpix_t>( (1. - frac) * blurred[k0 - r.kOut0] + frac * blurred[k1 - r.kOut0] );
+        const double b0 = blurred[k0 - r.kOut0];
+        const double v = (frac == 0.) ? b0 : (1. - frac) * b0 + frac * blurred[k0 + 1 - r.kOut0];
+        p[i * stride] = static_cast<cimgpix_t>(v);
     }
 }
 

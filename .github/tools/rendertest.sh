@@ -340,6 +340,10 @@ pfm("histeq3.pfm", 64, 48, lambda x, y, c: 0.25 if x < 16 else 0.5 if x < 32 els
 # only reads finite inputs, so an infinity comes from the plug-in's unpremult)
 pfm("infsrc.pfm", 64, 48, lambda x, y, c: (3e38, 5e-4, 2.5e-4)[c] if (x, y) == (0, 0) else 0.25 if x < 32 else 0.75)
 pfm("infsrc.alpha.pfm", 64, 48, lambda x, y, c: 1e-3 if (x, y) == (0, 0) else 1., 1)
+# infmid.pfm and infmid.alpha.pfm: a 64x48 PF of 0.5 at alpha 1, except pixel (32,24), whose premultiplied colour
+# 3e38 at alpha 1e-3 unpremultiplies to +inf, away from the image edges (the reduced blurs of #690)
+pfm("infmid.pfm", 64, 48, lambda x, y, c: 3e38 if (x, y) == (32, 24) else 0.5)
+pfm("infmid.alpha.pfm", 64, 48, lambda x, y, c: 1e-3 if (x, y) == (32, 24) else 1., 1)
 # infopp.pfm: infsrc.pfm, except that pixel (0,0) is (-3e38, 3e38, 2.5e-4), which unpremultiplies to (-inf, inf, 0.25)
 # with infsrc.alpha.pfm: opposite infinities in one pixel
 pfm("infopp.pfm", 64, 48, lambda x, y, c: (-3e38, 3e38, 2.5e-4)[c] if (x, y) == (0, 0) else 0.25 if x < 32 else 0.75)
