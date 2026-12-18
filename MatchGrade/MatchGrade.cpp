@@ -41,6 +41,7 @@
 #include "ofxsImageEffect.h"
 #include "ofxsAnalysisScope.h"
 #include "ofxsCoords.h"
+#include "ofxsFileOpen.h"
 #include "ofxsMacros.h"
 #include "ofxsThreadSuite.h"
 
@@ -48,6 +49,7 @@
 #include "MatchGradeAnalysis.h"
 #include "MatchGradeCore.h"
 #include "MatchGradeUtil.h"
+#include "MatchGradeExport.h"
 #include "MatchGradePitie.h"
 
 using namespace OFX;
@@ -886,6 +888,9 @@ private:
     void analyzeDifferent(double time, const std::vector<int>& sourceFrames);
     void analyzePitie(double time, const std::vector<int>& sourceFrames);
     void storeAnalysis(const MatchGrade::Analysis& a);
+    // Write and Import (MatchGrade.md, section 11).
+    void writeExport(double time);
+    void importCsp(double time);
     // The CDL fit with the current locks, written to the CDL parameters and cdlError (section 8).
     void fitAndSetCDL(double time);
     MatchGrade::CDL cdlAt(double time) const;
@@ -1269,6 +1274,15 @@ MatchGradePlugin::changedParam(const InstanceChangedArgs &args,
         fitAndSetCDL(args.time);
 
         return;
+    } else if (paramName == kParamWriteLut) {
+        writeExport(args.time);
+
+        return;
+    } else if (paramName == kParamImportLut) {
+        importCsp(args.time);
+        updatePanel();
+
+        return;
     } else if ( (paramName == kParamAddSourceRefFrame) || (paramName == kParamDeleteSourceRefFrame) ||
                 (paramName == kParamAddTargetRefFrame) || (paramName == kParamDeleteTargetRefFrame) ) {
         const bool source = (paramName == kParamAddSourceRefFrame) || (paramName == kParamDeleteSourceRefFrame);
@@ -1588,6 +1602,139 @@ MatchGradePlugin::alignTarget(double time)
     setStatus(buf);
     updatePanel();
 } // MatchGradePlugin::alignTarget
+
+namespace {
+// The file name of path without its directories, and its extension in lower case (without the dot).
+void
+splitPath(const std::string& path,
+          std::string* base,
+          std::string* ext)
+{
+    const std::size_t slash = path.find_last_of("/\\");
+    std::string name = (slash == std::string::npos) ? path : path.substr(slash + 1);
+    const std::size_t dot = name.find_last_of('.');
+    ext->clear();
+    if ( (dot != std::string::npos) && (dot > 0) ) {
+        *ext = name.substr(dot + 1);
+        for (char& c : *ext) {
+            if ( (c >= 'A') && (c <= 'Z') ) {
+                c = static_cast<char>(c - 'A' + 'a');
+            }
+        }
+        name.resize(dot);
+    }
+    *base = name;
+}
+
+bool
+writeFile(const std::string& path,
+          const std::string& text)
+{
+    std::FILE* f = OFX::fopen_utf8(path.c_str(), "wb"); // "\n" line ends on every platform
+    if (!f) {
+        return false;
+    }
+    const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
+
+    return (std::fclose(f) == 0) && ok;
+}
+} // namespace
+
+// Write (MatchGrade.md, section 11): Transform chooses the grade, the extension the format.
+void
+MatchGradePlugin::writeExport(double time)
+{
+    std::shared_ptr<const MatchGrade::Analysis> a;
+    {
+        std::lock_guard<std::mutex> lock(_analysisMutex);
+        a = _analysis;
+    }
+    if ( a->empty() ) {
+        setStatus("Write needs an analysis: press Analyze Reference Frames first.");
+
+        return;
+    }
+    std::string path;
+    _outFile->getValue(path);
+    if ( path.empty() ) {
+        setStatus("Write needs an Export File.");
+
+        return;
+    }
+    std::string base, ext;
+    splitPath(path, &base, &ext);
+    const bool cdl = (_transform->getValue() == eTransformCDL);
+    std::string text;
+    bool resampled = false;
+    if (!cdl && (ext == "csp") ) {
+        text = MatchGrade::writeCsp(*a, base);
+    } else if (!cdl && (ext == "cube") ) {
+        text = MatchGrade::writeCube(*a, base, &resampled);
+    } else if ( cdl && ( (ext == "cc") || (ext == "ccc") || (ext == "cdl") ) ) {
+        const MatchGrade::CdlFile kind = (ext == "cc") ? MatchGrade::CdlFile::eCC :
+                                         (ext == "ccc") ? MatchGrade::CdlFile::eCCC : MatchGrade::CdlFile::eCDL;
+        text = MatchGrade::writeCdl(cdlAt(time), base, kind);
+    } else {
+        setStatus(cdl ? "With Transform set to CDL, the Export File must end in .cc, .ccc or .cdl." :
+                  "With Transform set to 3D LUT, the Export File must end in .csp or .cube.");
+
+        return;
+    }
+    if ( !writeFile(path, text) ) {
+        setStatus("Could not write " + path + ".");
+
+        return;
+    }
+    if (resampled) {
+        setStatus("Wrote " + path + ": the Logarithmic table was resampled onto a grid evenly spaced in linear values, so the dark values lose precision (the .csp keeps them).");
+    } else {
+        setStatus("Wrote " + path + ".");
+    }
+} // MatchGradePlugin::writeExport
+
+// Import (MatchGrade.md, section 11): a .csp as the stored analysis. A file that cannot be read
+// leaves the stored analysis as it was.
+void
+MatchGradePlugin::importCsp(double time)
+{
+    std::string path;
+    _importFile->getValue(path);
+    if ( path.empty() ) {
+        setStatus("Import needs an Import File.");
+
+        return;
+    }
+    std::string text;
+    if ( !OFX::read_file_utf8(path.c_str(), "rb", &text) ) {
+        setStatus("Could not read " + path + ".");
+
+        return;
+    }
+    MatchGrade::CspImport imported;
+    if ( !MatchGrade::readCsp(text, &imported) ) {
+        setStatus("Could not import " + path + ": " + imported.error + ".");
+
+        return;
+    }
+    const MatchGrade::Analysis& a = imported.analysis;
+    storeAnalysis(a);
+    _preLutUsed->setValue(a.log ? ePreLutUsedLog : ePreLutUsedLinear);
+    fitAndSetCDL(time);
+    char buf[128];
+    std::snprintf(buf, sizeof buf, "a %s table, LUT Resolution %d", a.log ? "Logarithmic" : "Linear", a.n);
+    std::string status = "Imported " + path + ": " + buf;
+    if (imported.withWeights) {
+        status += ", with its weights.";
+    } else if (imported.fromPlugin) {
+        status += ". Its weights are missing or damaged: it loads as a fixed grade, every node trusted.";
+    } else {
+        status += ", a fixed grade from another tool: every node is trusted, and Analyze Reference Frames replaces it.";
+    }
+    if (imported.resampled) {
+        status += " Its pre-LUT of more than two points was resampled onto an evenly spaced grid, which changes the grade between its points.";
+    }
+    setStatus(status);
+} // MatchGradePlugin::importCsp
 
 void
 MatchGradePlugin::analyze(double time)
