@@ -91,6 +91,9 @@ source, so it puts back colour for every change of the matte, the pre-blur's inc
 the source alpha and the views follow in that order, and the Bg input is used only by the Composite
 view.
 
+A step-by-step tutorial, [ScreenKeyer: a tutorial on Tears of Steel plates](ScreenKeyer-tutorial.md),
+keys green-screen shots of Tears of Steel, from picking the screen colour to the composite.
+
 ## 1. The key and the despill
 
 ### 1.1 Balance weights and saturation
