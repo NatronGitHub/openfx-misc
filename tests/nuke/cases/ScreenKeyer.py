@@ -37,9 +37,9 @@ PARAM_NAMES = {
 _OFX_NAME = {v: k for k, v in PARAM_NAMES.items()}
 
 # The reference's formats have square pixels unless a case sets nuke_par:
-# with the PAR of hostDemo's project and no spatial processing or pre-blur,
-# the reference loses the last column of its source (see "PAR of the
-# project" below).
+# with the PAR of hostDemo's project on its source and no spatial processing
+# or pre-blur, the reference loses the last column of that source (see "PAR
+# of the project" below).
 #
 # ScreenKeyer's spatial sizes are pixels whatever the pixel aspect ratio,
 # so on hostDemo (whose clips have its project's PAR, 16/15) they act as
@@ -132,6 +132,19 @@ def _screen_image(screen):
 
 for _name, _screen in SCREENS.items():
     IMAGES["sk_" + _name] = _screen_image(_screen)
+
+
+# The blue screen image with one pixel of 1e6 in its blue channel, at
+# (16, 16): finite, far above the image's range (for the pre-blur's sums).
+def _sk_big(x, y):
+    p = IMAGES["sk_blue"]["py"](x, y)
+    return p[:2] + (1e6,) + p[3:] if (x, y) == (16, 16) else p
+
+
+IMAGES["sk_big"] = {
+    "nuke": tuple(("x == 16 && y == 16 ? 1e6 : %s" % e) if i == 2 else e
+                  for i, e in enumerate(IMAGES["sk_blue"]["nuke"])),
+    "py": _sk_big}
 
 
 # A mask: luminance rising with y, alpha with x.
@@ -654,6 +667,15 @@ CASES += [
     sk("ScreenKeyer despot black and white 1, spots",
        dict(BLUE, screenDespotBlack=1., screenDespotWhite=1.),
        source="sk_spots"),
+    # A Hard Colour of 11 scales the change that the processing makes to the
+    # matte, and with it the 16-bit conversion of the matte (documented
+    # differences in both modes, below)
+    sk("ScreenKeyer dilate 1, Hard Colour 11",
+       dict(BLUE, screenGrowShrink=1., screenReplaceMethod="Hard Colour",
+            screenReplaceColour=(11., 11., 11.))),
+    sk("ScreenKeyer softness 1, Hard Colour 11",
+       dict(BLUE, screenSoftness=1., screenReplaceMethod="Hard Colour",
+            screenReplaceColour=(11., 11., 11.))),
     sk("ScreenKeyer softness 3, step", dict(BLUE, screenSoftness=3.),
        source="sk_step"),
     sk("ScreenKeyer dilate 1, softness 2, step",
@@ -701,6 +723,10 @@ CASES += [
        dict(BLUE, preBlur=2., screenGrowShrink=1.), source="sk_step"),
     sk("ScreenKeyer pre-blur 1.5, step", dict(BLUE, preBlur=1.5),
        source="sk_step"),
+    # a finite value far above the range: the reference's pre-blur leaves
+    # residues of it along its passes
+    sk("ScreenKeyer pre-blur 2, a pixel of 1e6", dict(BLUE, preBlur=2.),
+       source="sk_big"),
 ]
 
 # Non-square pixels: the reference multiplies each size by its source's
@@ -819,12 +845,16 @@ KNOWN = {
         # #719: with the PAR of hostDemo's project (768/720) on the
         # reference side and no spatial processing or pre-blur, the
         # reference's output loses the last column of its source (x = 31:
-        # colour 0, alpha as for a black pixel), a defect that depends on
-        # the project's PAR alone; ScreenKeyer keeps it, and so does the
-        # reference with any spatial stage (the cases "PAR of the project,
-        # ..."). The twin compares the other columns at the standard
-        # tolerance; the last column has no bound, as its 32 pixels all
-        # differ by up to 1, the whole range.
+        # colour 0, alpha as for a black pixel), a defect; ScreenKeyer keeps
+        # it, and so does the reference with any spatial stage (the cases
+        # "PAR of the project, ..."). The format here sets the PAR of both
+        # the source and the project, but it is the source's that counts:
+        # at the project's PAR alone the column is kept. It is lost at some
+        # widths only (30, 32, 33 and 40 pixels at this PAR, not 31) and at
+        # some PARs only (not 4/3, 1.5 or 2), with no rule found, so no
+        # build reproduces it (measured 2026-12-18). The twin compares the
+        # other columns at the standard tolerance; the last column has no
+        # bound, as its 32 pixels all differ by up to 1, the whole range.
         ("ScreenKeyer PAR of the project", _ALL_BUT_LAST),
         # Behaviour 1: where a Colour crop fills the source and a spatial
         # stage is on, ScreenKeyer keeps the Edge Colour's key; the
@@ -878,6 +908,20 @@ KNOWN = {
         # 1.5); ScreenKeyer keeps the rule of the sizes from 1 (section 3.2
         # of ScreenKeyer.md). Five columns differ, by up to 0.066.
         ("ScreenKeyer rollback 0.5, clip 0.2-0.8, steps", twin(170, .066)),
+        # A pre-blur over a pixel of 1e6: the reference's renders leave
+        # residues of it along the blur's passes, which come from the order
+        # of a running sum (no rule found); ScreenKeyer's blur leaves none.
+        # 128 pixels differ, by up to 0.0144 (measured 2026-12-18).
+        ("ScreenKeyer pre-blur 2, a pixel of 1e6", twin(132, .015)),
+        # A Screen Replace of Hard Colour 11 after a Screen Dilate or a Screen
+        # Softness of 1: the reference's renders differ from ScreenKeyer's by up
+        # to 3.43e-4 (219 pixels) and 5.61e-4 (552 pixels), about two 16-bit
+        # steps scaled by 11, and the compatibility build's 16-bit matte does
+        # not remove the difference (below); no rule found
+        # (https://github.com/NatronGitHub/openfx-misc/issues/749). Measured
+        # 2026-12-18.
+        ("ScreenKeyer dilate 1, Hard Colour 11", twin(225, 3.6e-4)),
+        ("ScreenKeyer softness 1, Hard Colour 11", twin(565, 5.9e-4)),
         # The tuning curve: ScreenKeyer evaluates the warp of its levels
         # exactly; the reference's renders match the curve sampled on a
         # table of 1024 entries whose knots are the entries floor(1024 q)
@@ -960,6 +1004,10 @@ _COMPAT_KNOWN = {
             [_ALL_BUT_LAST, dict(twin(27, .35), region=_LAST)],
         "ScreenKeyer pre-blur 3.2, inside mask":
             [_ALL_BUT_LAST, dict(twin(27, .35), region=_LAST)],
+        # the scaled 16-bit cases (#749 above): 136 pixels up to 3.36e-4 and
+        # 552 pixels up to 5.06e-4 at the sizes 1.067
+        "ScreenKeyer dilate 1, Hard Colour 11": twin(140, 3.5e-4),
+        "ScreenKeyer softness 1, Hard Colour 11": twin(565, 5.3e-4),
         # the float residues of the final alpha: 112 pixels at these sizes
         "ScreenKeyer unpremultiply, source alpha Normal, every stage":
             twin(123, 1.1),

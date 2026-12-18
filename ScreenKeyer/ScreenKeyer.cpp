@@ -389,6 +389,19 @@ clamp01(double v)
     return v < 0. ? 0. : (v > 1. ? 1. : v);
 }
 
+#ifdef SCREENKEYER_KL_COMPAT
+// The reference implementation keeps its mattes and masks at 16 bits: v in [0, 1] truncated (or
+// rounded) to a multiple of 1 / steps.
+inline double
+quantize16(double v,
+           double steps,
+           bool round)
+{
+    return std::floor(clamp01(v) * steps + (round ? 0.5 : 0.)) / steps;
+}
+
+#endif
+
 // The matte a raised to the largest channel of the colour c, clamped to [0, 1]: a NaN channel drops
 // out, and a NaN matte stays NaN (chainMax).
 inline double
@@ -1665,10 +1678,10 @@ struct MatteParams
     }
 };
 
-// The screen matte processing of the matte a (one channel): the clip and its rollback, despot
-// black, despot white, dilate and softness, in that order.
+// The screen matte processing of the matte (one channel): the clip and its rollback, despot black,
+// despot white, dilate and softness, in that order.
 void
-processMatte(const Buffer& a,
+processMatte(const Buffer& matte,
              const MatteParams& p,
              const OfxRectI& image,
              const AbortFn& aborted,
@@ -1680,6 +1693,28 @@ processMatte(const Buffer& a,
     // implementation's renders), so that it does not spread; the replace of render() starts from
     // the same value. The clip alone keeps NaN.
     const bool spatial = p.spatial();
+#ifdef SCREENKEYER_KL_COMPAT
+    // The reference implementation: under spatial processing, the matte is truncated to a
+    // multiple of 1/65535 before the processing, and the processed matte is converted to 16 bits
+    // again after it (rounded when the softness is its last stage, truncated otherwise); the clip
+    // alone stays in floating point. The replace of render() starts from the matte before the
+    // truncation.
+    // Doubted: the truncation lowers every processed matte by up to 1.5e-5, a quantisation that the
+    // float images of the host don't have, and that a parameter can scale (an Inside Replace Colour
+    // of -10 or 11 makes it 1.6e-4).
+    // Changed: the matte stays in floating point.
+    Buffer a16;
+    if (spatial) {
+        a16 = Buffer(matte.rect, 1);
+        forEachPixel(matte.rect, [&](size_t i) {
+            const float v = matte.data[i];
+            a16.data[i] = std::isnan(v) ? 1.f : (float)quantize16(v, 65535., false);
+        });
+    }
+    const Buffer& a = spatial ? a16 : matte;
+#else
+    const Buffer& a = matte;
+#endif
     Buffer clipped(a.rect, 1);
     forEachPixel(a.rect, [&](size_t i) {
         const double v = (spatial && std::isnan(a.data[i])) ? 1. : a.data[i];
@@ -1734,6 +1769,11 @@ processMatte(const Buffer& a,
         blurPlane(cur, p.softness, image, true, aborted, t1);
         std::swap(cur, t1);
     }
+#ifdef SCREENKEYER_KL_COMPAT
+    forEachPixel(cur.rect, [&](size_t i) {
+        cur.data[i] = (float)quantize16(cur.data[i], 65535., p.softness > 0.);
+    });
+#endif
     out = std::move(cur);
 }
 
@@ -2262,6 +2302,13 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
             double mi = 0.;
             if (hasInside) {
                 mi = amount01(rawIn);
+#ifdef SCREENKEYER_KL_COMPAT
+                // The reference implementation: the inside mask is truncated to a multiple of
+                // 1/65535 (in the matte, not in the Inside Mask view), and the outside mask (below)
+                // floored to a multiple of 2^-16. Doubted and changed as the matte's truncation in
+                // processMatte().
+                mi = quantize16(mi, 65535., false);
+#endif
                 if (sourceAlpha == eSourceAlphaAddToInsideMask) {
                     // the union with the source alpha, which is not clamped first; a negative, NaN or
                     // infinite sum gives 0
@@ -2309,7 +2356,11 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                 o[3] = 1.f;
                 continue;
             }
+#ifdef SCREENKEYER_KL_COMPAT
+            const double mo = hasOutside ? quantize16(amount01(rawOut), 65536., false) : 0.;
+#else
             const double mo = hasOutside ? amount01(rawOut) : 0.;
+#endif
 
             // key and despill
             const double X[3] = { p[0], p[1], p[2] };
@@ -2561,7 +2612,12 @@ void
 ScreenKeyerPlugin::updateSizeDisplayRanges()
 {
     double width = 0.;
-#ifdef OFX_EXTENSIONS_NATRON
+#ifdef SCREENKEYER_KL_COMPAT
+    // The reference implementation: the sliders span 0.028 of the project format's width.
+    // Doubted: a size is a number of the source's pixels, so the project's width gives a source of
+    // another format a slider that is too short or too long for it.
+    // Changed: the source format's width, where the host gives it.
+#elif defined(OFX_EXTENSIONS_NATRON)
     if ( _srcClip && _srcClip->isConnected() ) {
         OfxRectI format;
         _srcClip->getFormat(format);
