@@ -1573,7 +1573,11 @@ MergePlugin::isIdentity(const IsIdentityArguments &args,
     if ( (nComponents == 1) && !alphaUsesAChannel( nComponents, getMajorVersion() ) ) {
         srcBChannels[3] = srcBChannels[0];
     }
-    if (!outputChannels[0] && !outputChannels[1] && !outputChannels[2] && !outputChannels[3] && plane == kFnOfxImagePlaneColour) {
+    // no Output channel: B passes through, on the colour plane (an empty plane where the host gives none: "If
+    // empty, this can be assumed that the plane kFnOfxImagePlaneColour should be rendered at least",
+    // fnOfxExtensions.h)
+    if ( !outputChannels[0] && !outputChannels[1] && !outputChannels[2] && !outputChannels[3] &&
+         ( plane.empty() || (plane == kFnOfxImagePlaneColour) ) ) {
         identityClip = _srcClipB;
 
         return true;
