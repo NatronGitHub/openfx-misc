@@ -25,7 +25,12 @@ Images: IMAGES maps a name to a dict with
   format of the OFX clip of a "box" image (hostDemo's %x1,y1,x2,y2; without
   it, the format is the box), e.g. the WIDTH x HEIGHT format of the Nuke
   side.
-The "noop" cases check that both sides get the same pixels.
+Every image that has a "py", those that the plug-in modules add included,
+has a self-test: a "noop" case (NoOp.py) checks that both sides get the
+same pixels; a new image with a "py" needs nothing more to get one. The
+hostDemo-pattern images ("ofx", no "py") are covered only by "noop frame"
+and "noop views"; frame_gb, views_n and the vb_box images have no case of
+their own (see NoOp.self_tests).
 
 Cases: the CASES of each plug-in module are dicts with
 - "name";
@@ -1120,10 +1125,6 @@ def channel_as_alpha(image, channel):
         IMAGES[name] = {"nuke": (source["nuke"][index],) * 4, "py": pixel}
     return name
 
-
-# The images of the self-tests (the noop cases): those above; the plug-in
-# modules add theirs to IMAGES, without a self-test.
-SELF_TEST_IMAGES = dict(IMAGES)
 
 # EdgeDetectCImg on alpha only (the reference's channels rgba.alpha).
 EDGE_ALPHA_ONLY = {"NatronOfxParamProcessR": 0, "NatronOfxParamProcessG": 0,
