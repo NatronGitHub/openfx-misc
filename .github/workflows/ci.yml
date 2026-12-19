@@ -82,6 +82,8 @@ on:
       - 'Natron-*-[aA][lL][pP][hH][aA]*'
       # the release of Natron's testing bundles (natron-testing.yml), not a version
       - '!natron_testing'
+      # the release of the tutorials' assets (plates, footage), not a version
+      - '!tutorial-assets'
     # Files that no job here reads. A run is skipped only when every changed file is ignored. Pull
     # requests and merge groups have no paths-ignore: a workflow that a path filter skips reports no
     # check at all, and a required check that is never reported blocks the merge (and the merge queue)
