@@ -267,6 +267,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      for Blur Quality
 // #690, in place (Blur 5, ErodeBlur 5 and EdgeDetectWrapper 1 are not released): the reduced blur (a size above
 //      the Quality) no longer turns an infinite value into NaN at the block centres of an odd reduction factor
+// #690, in the current minor versions (EdgeDetect 4.1 and 5.0, EdgeDetectWrapper 1): the Simple, Sobel, Rotation
+//      Invariant and Prewitt gradients are computed in double, so that two values near FLT_MAX no longer make a NaN
+//      (or, with a fused multiply-add, an infinite or huge gradient) where the gradient is 0
 #define kPluginVersionMajorEdgeDetect 5
 #define kPluginVersionMajorEdgeDetectWrapper 1 // a new plug-in
 #define kPluginVersionMajorEdgeDetectWrapperInner 5 // the EdgeDetect version that EdgeDetectWrapper 1 runs: an
@@ -3788,22 +3791,6 @@ public:
 
 
         if ( edgeDetectFilterIs3x3(params.edgeDetectFilter) ) {
-            /*
-            - -1 = Backward finite differences
-            - 0 = Centered finite differences
-            - 1 = Forward finite differences
-            - 2 = Using Sobel kernels
-            - 3 = Using rotation invariant kernels
-            - 4 = Using Deriche recusrsive filter.
-            - 5 = Using Van Vliet recusrsive filter.
-             */
-            int scheme = 0;
-            if (params.edgeDetectFilter == eEdgeDetectFilterSobel) {
-                scheme = 2;
-            }
-            if (params.edgeDetectFilter == eEdgeDetectFilterRotationInvariant) {
-                scheme = 3;
-            }
             // blur cimg, then compute gradients
             if (blur(params.filter, // should be box
                      sx, 0,
@@ -3812,16 +3799,7 @@ public:
                      cimg) == BlurResult::eAborted) {
                 return;
             }
-            if (params.edgeDetectFilter == eEdgeDetectFilterPrewitt) {
-                grad = prewittGradient(cimg, params.edgeDetectNormalize);
-            } else {
-                grad = cimg.get_gradient(0, scheme);
-            }
-            if (params.edgeDetectFilter == eEdgeDetectFilterSobel && params.edgeDetectNormalize) {
-                grad[0] /= 8;
-                grad[1] /= 8;
-            }
-            
+            grad = gradient3x3(cimg, params.edgeDetectFilter, params.edgeDetectNormalize);
         } else {
             // compute gradients
             grad.assign(cimg, cimg);
@@ -4055,24 +4033,66 @@ public:
         }
     }
 
-    // The Prewitt gradient (3x3 kernels): a ramp of slope 1 gives 6, or 1 if normalized, as the
-    // other filters. Neumann boundary conditions, as CImg's get_gradient().
-    static CImgList<T> prewittGradient(const CImg<T>& img,
-                                       bool normalize)
+    // The gradient of a 3x3 detector (edgeDetectFilterIs3x3()), Neumann boundary conditions as CImg's
+    // get_gradient(): the differences across the pixel, x (columns x+1 minus x-1) and y (rows y+1 minus y-1),
+    // weighted along the other axis by Simple's (0, 1/2, 0), Sobel's (1, 2, 1), Prewitt's (1, 1, 1) or the
+    // Rotation Invariant (a, b, a) of get_gradient(); Sobel and Prewitt divided by 8 and 6 if normalize, so that
+    // a ramp of slope 1 gives 1 as with the other filters. Computed in double and rounded once: in float, two
+    // weighted values near FLT_MAX overflowed to infinities of opposite signs, whose sum was NaN where the compiler
+    // made no fused multiply-add (#690); other results change only by their rounding.
+    static CImgList<T> gradient3x3(const CImg<T>& img,
+                                   EdgeDetectFilterEnum filter,
+                                   bool normalize)
     {
-        const T norm = normalize ? T(6) : T(1);
+        double w0 = 1.; // the weight of the side rows (or columns)
+        double w1 = 1.; // the weight of the centre row (or column)
+        double norm = 1.;
+        switch (filter) {
+            case eEdgeDetectFilterSimple:
+                w0 = 0.;
+                norm = 2.;
+                break;
+            case eEdgeDetectFilterSobel:
+                w1 = 2.;
+                norm = normalize ? 8. : 1.;
+                break;
+            case eEdgeDetectFilterPrewitt:
+                norm = normalize ? 6. : 1.;
+                break;
+            case eEdgeDetectFilterRotationInvariant:
+                // the float constants of get_gradient()
+                w0 = static_cast<float>( 0.25f * ( 2 - std::sqrt(2.f) ) );
+                w1 = static_cast<float>( 0.5f * (std::sqrt(2.f) - 1) );
+                break;
+            default:
+                assert(false);
+                break;
+        }
         CImgList<T> grad(2, img.width(), img.height(), img.depth(), img.spectrum(), (T)0);
         const int w = img.width();
         const int h = img.height();
-        cimg_forXYZC(img, x, y, z, c) {
-            const int xp = (std::max)(x - 1, 0);
-            const int xn = (std::min)(x + 1, w - 1);
+        const int nRows = h * img.depth() * img.spectrum();
+        // every row of every channel in parallel (OpenMP), from 65536 pixels in all
+        cimg_pragma_openmp(parallel for cimg_openmp_if_size(static_cast<double>(w) * nRows, 65536.))
+        for (int r = 0; r < nRows; ++r) {
+            const int y = r % h;
+            const int z = (r / h) % img.depth();
+            const int c = r / (h * img.depth());
             const int yp = (std::max)(y - 1, 0);
             const int yn = (std::min)(y + 1, h - 1);
-            grad[0](x, y, z, c) = ( ( img(xn, yp, z, c) + img(xn, y, z, c) + img(xn, yn, z, c) ) -
-                                    ( img(xp, yp, z, c) + img(xp, y, z, c) + img(xp, yn, z, c) ) ) / norm;
-            grad[1](x, y, z, c) = ( ( img(xp, yn, z, c) + img(x, yn, z, c) + img(xn, yn, z, c) ) -
-                                    ( img(xp, yp, z, c) + img(x, yp, z, c) + img(xn, yp, z, c) ) ) / norm;
+            const auto I = [&](int i, int j) { return static_cast<double>( img(i, j, z, c) ); };
+            for (int x = 0; x < w; ++x) {
+                const int xp = (std::max)(x - 1, 0);
+                const int xn = (std::min)(x + 1, w - 1);
+                double gx = w1 * ( I(xn, y) - I(xp, y) );
+                double gy = w1 * ( I(x, yn) - I(x, yp) );
+                if (w0 != 0.) { // Simple reads no side pixel, not even an infinite one
+                    gx += w0 * ( ( I(xn, yp) - I(xp, yp) ) + ( I(xn, yn) - I(xp, yn) ) );
+                    gy += w0 * ( ( I(xp, yn) - I(xp, yp) ) + ( I(xn, yn) - I(xn, yp) ) );
+                }
+                grad[0](x, y, z, c) = static_cast<T>(gx / norm);
+                grad[1](x, y, z, c) = static_cast<T>(gy / norm);
+            }
         }
 
         return grad;
