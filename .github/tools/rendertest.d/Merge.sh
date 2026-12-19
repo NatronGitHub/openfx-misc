@@ -101,6 +101,9 @@ tests+=(
     # 1), alpha 0.5 x 1.1 + 0.5 x 0.6 = 0.85
     "Merge over, no mask, Mix 0.5|net.sf.openfx.MergePlugin|filter|*|mean=0.425,0.425,0.425,0.7||-i A=solid:0.4,0.4,0.4,0.5 -i Source=solid:0.3,0.3,0.3,0.6 -i Mask=none mix=0.5 --frames 0"
     "Merge over, no mask, Output R off|net.sf.openfx.MergePlugin|filter|*|mean=0.3,0.55,0.55,0.8||-i A=solid:0.4,0.4,0.4,0.5 -i Source=solid:0.3,0.3,0.3,0.6 -i Mask=none OutputChannelsR=0 --frames 0"
+    # every Output channel unchecked: an identity, B (hostDemo sends the colour plane; a host without the
+    # image-plane extension sends none, issue #741)
+    "Merge over, no mask, no Output channel|net.sf.openfx.MergePlugin|filter|*|identity+mean=0.3,0.3,0.3,0.6||-i A=solid:0.4,0.4,0.4,0.5 -i Source=solid:0.3,0.3,0.3,0.6 -i Mask=none OutputChannelsR=0 OutputChannelsG=0 OutputChannelsB=0 OutputChannelsA=0 --frames 0"
     "Merge plus, no mask, Mix 0.5|net.sf.openfx.MergePlugin|filter|float|mean=1.05,1.05,1.05,0.85||-i A=solid:0.9,0.9,0.9,0.5 -i Source=solid:0.6,0.6,0.6,0.6 -i Mask=none operation=plus mix=0.5 --frames 0"
     "Merge plus, no mask, Mix 0.5, byte|net.sf.openfx.MergePlugin|filter|byte|mean=1,1,1,0.85||-i A=solid:0.9,0.9,0.9,0.5 -i Source=solid:0.6,0.6,0.6,0.6 -i Mask=none operation=plus mix=0.5 --frames 0"
 

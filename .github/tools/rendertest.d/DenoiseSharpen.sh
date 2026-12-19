@@ -19,6 +19,9 @@ tests+=(
 # show the weight of the Mask, its Invert, Fringe and Mix: Mask Invert and Mix 0.7 scale the difference
 # down (the unweighted Noise output reaches 0.36..0.59), and with Fringe the right edge of the ramp mask
 # (x >= 120, where 4 m (1 - m) <= 0.21) keeps it within 0.47..0.53 (without Fringe, 0.447..0.537).
+# "YCbCr global threshold large" is wide enough to split the column pass between threads: its CRC (for
+# crc-compare.sh) must not change from run to run, since the sum of squares of a level is added up in
+# column order (issue #637).
 # Color Model and B3 Spline come before the noise levels ($_ds_lock): changing them resets the noise
 # levels to 0 (the analysis no longer applies), which would make the render an identity.
 _ds_in="Source=file:dsnoise.pfm+dsnoise.alpha.pfm Mask=none AnalysisSource=none AnalysisMask=none"
@@ -29,6 +32,7 @@ while IFS='|' read -r _name _d _check _args; do
 done << EOF
 YCbCr adaptive|*|nonconst+notidentity|$_ds_lock
 YCbCr global threshold|float|nonconst+notidentity+mean=0.441,0.427,0.413,0.6+tol=0.002|$_ds_lock adaptiveRadius=0
+YCbCr global threshold large|float|nonconst+notidentity|$_ds_lock adaptiveRadius=0 -i Source=file:dstilenoise.pfm
 linear wavelet|float|nonconst+notidentity|useB3Spline=0 $_ds_lock
 linear wavelet global threshold|float|nonconst+notidentity|useB3Spline=0 adaptiveRadius=0 $_ds_lock
 Lab|*|nonconst+notidentity|colorModel=1 $_ds_lock
@@ -50,6 +54,7 @@ amounts and gains|float|nonconst+notidentity|$_ds_lock denoiseAmount=0.6 ylrAmou
 mask mix premult|float|nonconst+notidentity|$_ds_lock -i Mask=file:dsnoise.pfm+dsmask.alpha.pfm mix=0.7 maskInvert=1 premult=1
 scale 0.5|float|nonconst+notidentity|$_ds_lock --scale 0.5
 tile|float|nonconst+notidentity+tile|$_ds_lock --window 20,10,90,70
+tile adaptive radius 4 noise|float|nonconst+notidentity+tile|colorModel=3 $_ds_lock -i Source=file:dstilenoise.pfm --window 600,400,700,500
 tile adaptive radius 1|float|nonconst+notidentity+tile|colorModel=3 adaptiveRadius=1 ylrNoiseLevelHigh=0.03 ylrNoiseLevelMedium=0.03 ylrNoiseLevelLow=0.03 ylrNoiseLevelVeryLow=0.03 analysisLock=1 -i Source=file:dstile.pfm --window 100,60,200,140
 RGB|float|comps=RGB+nonconst+notidentity|--components rgba,rgb,alpha $_ds_lock -i Source=file:dsnoise.pfm#rgb
 Alpha|float|comps=Alpha+nonconst+notidentity|$_ds_lock -i Source=file:dsnoise.pfm+dsnoise.alpha.pfm#alpha NatronOfxParamProcessA=1 alphaNoiseLevelHigh=0.03

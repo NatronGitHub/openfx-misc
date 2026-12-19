@@ -71,24 +71,24 @@ flowchart LR
 ```
 
 The render starts by unpremultiplying the source and converting it to the colour model
-([`extractChannels`](DenoiseSharpen.cpp#L2806-L2848)). Each processed channel then goes through
-the wavelet loop of [`wavelet_denoise`](DenoiseSharpen.cpp#L2380-L2480), which runs stages 2 to 6
+([`extractChannels`](DenoiseSharpen.cpp#L2814-L2856)). Each processed channel then goes through
+the wavelet loop of [`wavelet_denoise`](DenoiseSharpen.cpp#L2387-L2488), which runs stages 2 to 6
 level by level, feeding the smoothed image of one level into the next. Finally
-[`writeOutput`](DenoiseSharpen.cpp#L2903-L3000) converts back and mixes the result with the source.
+[`writeOutput`](DenoiseSharpen.cpp#L2879-L2976) converts back and mixes the result with the source.
 The analysis is the dotted branch: it only sets the noise levels that stage 3 reads.
 
-Before the first stage, [`setup`](DenoiseSharpen.cpp#L2710-L2804) reads the parameters and
+Before the first stage, [`setup`](DenoiseSharpen.cpp#L2718-L2812) reads the parameters and
 computes the source window. Each level smooths with taps up to $`q\,2^\ell`$ pixels away, where $q$
 is 2 for the B3 spline filter and 1 for the linear one, so the coefficients of the last level $L$
 at this render scale depend on the source within $`q\,(2^{L+1} - 1)`$ pixels. The adaptive threshold
 (section 4) looks at a window of $`(R + q)\,2^L`$ pixels around each pixel at that level, where $R$ is
 the Adaptive Radius. So the render reads a border of
 $`\max\left((R + q)\,2^{L+1} - 1,\; (R + 3q)\,2^L - q\right)`$ pixels around the render window
-([`borderSize`](DenoiseSharpen.cpp#L2615-L2629), through
-[`renderBorder`](DenoiseSharpen.cpp#L2631-L2643)), the second term only with $`R \gt 0`$; the first is
+([`borderSize`](DenoiseSharpen.cpp#L2623-L2637), through
+[`renderBorder`](DenoiseSharpen.cpp#L2639-L2651)), the second term only with $`R \gt 0`$; the first is
 the larger one except with the B3 filter and $R = 1$ (110 pixels instead of 95 at full resolution).
 `renderBorder` also sets the region of interest in
-[`getRegionsOfInterest`](DenoiseSharpen.cpp#L3080-L3150), so the two always agree. With an Adaptive
+[`getRegionsOfInterest`](DenoiseSharpen.cpp#L3059-L3129), so the two always agree. With an Adaptive
 Radius of 0 the threshold depends on the whole image, so the plug-in then asks for the whole source
 and does not support tiles.
 
@@ -101,7 +101,7 @@ the conversion comes first.
 
 Each source pixel is first unpremultiplied if Premultiplied is checked (by the alpha, or by the
 channel chosen there). Its colour is then converted in place by
-[`toColorModel`](DenoiseSharpen.cpp#L1291-L1320):
+[`toColorModel`](DenoiseSharpen.cpp#L1297-L1326):
 
 - **Y'CbCr** (the default): the Rec. 709 transfer function, then the Rec. 709 Y'PbPr matrix.
 - **L\*a\*b\***: CIE L\*a\*b\* from linear Rec. 709 RGB.
@@ -115,8 +115,8 @@ In R'G'B' and linear RGB, each channel is processed on its own and an unchecked 
 processed at all. In Y'CbCr and L\*a\*b\*, a channel mixes R, G and B, so the three colour
 channels are processed together as soon as any of R, G or B is checked. The unchecked ones are then
 restored from the source at the output stage
-([`isRGBColorModel`](DenoiseSharpen.cpp#L1283-L1289),
-[`selectProcessedChannels`](DenoiseSharpen.cpp#L2688-L2708)). A channel is also skipped when its
+([`isRGBColorModel`](DenoiseSharpen.cpp#L1289-L1295),
+[`selectProcessedChannels`](DenoiseSharpen.cpp#L2696-L2716)). A channel is also skipped when its
 parameters cannot change it, that is, when no frequency band has both a positive noise level and a
 positive denoise amount and there is no sharpening.
 
@@ -144,8 +144,8 @@ c_0 = c_{L+1} + \sum_{\ell=0}^{L} w_\ell .
 By default (B3 Spline Interpolation checked) the filter is the B3 spline
 $h = (1, 4, 6, 4, 1)/16$; otherwise it is the linear filter $(1, 2, 1)/4$. Both are applied along
 the rows, then along the columns, and mirror the image at its edges
-([`hat_transform_linear`](DenoiseSharpen.cpp#L1371-L1397),
-[`hat_transform_b3`](DenoiseSharpen.cpp#L1399-L1425)). The figure below shows the B3 filter of the
+([`hat_transform_linear`](DenoiseSharpen.cpp#L1377-L1403),
+[`hat_transform_b3`](DenoiseSharpen.cpp#L1405-L1431)). The figure below shows the B3 filter of the
 first three levels. The five taps stay the same, but they move apart at each level, and the holes
 between them give the method its name.
 
@@ -155,8 +155,8 @@ Doubling the spacing at each level halves the band of frequencies of each detail
 ever resampling the image. Level 0 holds the finest details (about 2 pixels), and level 4 the
 details around 32 pixels.
 
-Each level is computed in two passes ([`smoothRow`](DenoiseSharpen.cpp#L1467-L1483) and
-[`smoothColumnAndExtractDetail`](DenoiseSharpen.cpp#L1485-L1510)). The row pass writes the smoothed
+Each level is computed in two passes ([`smoothRow`](DenoiseSharpen.cpp#L1473-L1489) and
+[`smoothColumnAndExtractDetail`](DenoiseSharpen.cpp#L1491-L1516)). The row pass writes the smoothed
 rows to a work image. The column pass smooths them along the columns and subtracts the result from
 the current image, so that the current image becomes $w_\ell$ and the work image becomes
 $c_{\ell+1}$. The column pass also returns the sum of the squares of $w_\ell$, which the global
@@ -164,9 +164,9 @@ threshold needs. Two work images alternate between levels, so a channel needs th
 a fourth for the adaptive threshold.
 
 The number of levels depends on the render scale and on the image size
-([`lastWaveletLevel`](DenoiseSharpen.cpp#L1443-L1465)). At full resolution, there are five levels
+([`lastWaveletLevel`](DenoiseSharpen.cpp#L1449-L1471)). At full resolution, there are five levels
 (0 to 4). At a render scale of $2^{-s}$ (rounded down to a power of two by
-[`startLevelFromRenderScale`](DenoiseSharpen.cpp#L1350-L1363)), level $\ell$ of the reduced image
+[`startLevelFromRenderScale`](DenoiseSharpen.cpp#L1356-L1369)), level $\ell$ of the reduced image
 holds the frequencies of level $j = \ell + s$ at full resolution, so only levels $j \le 4$ are
 computed. A proxy render thus removes the same frequencies as the full one. Levels are also dropped
 while the image is smaller than the filter of the coarsest level needs ($4 \cdot 2^\ell$ pixels
@@ -180,7 +180,7 @@ needs to know how much noise each level contains, which is what the noise model 
 For each channel $c$ and frequency band $f$ (0 to 3: High, Medium, Low and Very Low), the noise
 level $n_{c,f}$ is a standard deviation measured at full resolution (by the analysis, section 8, or
 typed in). It is first scaled by the gains
-([`fetchThresholdsAndAmounts`](DenoiseSharpen.cpp#L2645-L2686)):
+([`fetchThresholdsAndAmounts`](DenoiseSharpen.cpp#L2653-L2694)):
 
 ```math
 \sigma_{c,f} = g_c \, G \, g_f \, n_{c,f},
@@ -195,9 +195,9 @@ output, which then shows the sharpening alone.
 The bands are independent noises: the noise of band $f$ appears in level $f$ and in every coarser
 level. A white Gaussian noise of unit standard deviation gives detail coefficients of standard
 deviation $k_j$ at level $j$. These responses were measured by filtering a Gaussian noise, and are
-stored in the tables [`noise` and `noise_b3`](DenoiseSharpen.cpp#L435-L456) (0.8908, 0.2007,
+stored in the tables [`noise` and `noise_b3`](DenoiseSharpen.cpp#L440-L461) (0.8908, 0.2007,
 0.0855, 0.0412 and 0.0206 for the B3 levels 0 to 4). The noise variance of level $j$ is thus
-([`noiseVarianceAtLevel`](DenoiseSharpen.cpp#L1512-L1536))
+([`noiseVarianceAtLevel`](DenoiseSharpen.cpp#L1518-L1542))
 
 ```math
 \sigma_{n,j}^2 = \sum_{f=0}^{\min(j,3)} \left( \sigma_{c,f} \, k_j \right)^2 .
@@ -206,7 +206,7 @@ stored in the tables [`noise` and `noise_b3`](DenoiseSharpen.cpp#L435-L456) (0.8
 The coefficients $w$ of the level have the variance $\sigma_y^2$, the mean of their squares (their
 mean is 0). If the signal and the noise are independent, the signal variance is
 $\sigma_y^2 - \sigma_{n,j}^2$. The BayesShrink rule of Chang, Yu and Vetterli (2000) [[1]](#ref-1) sets the soft threshold to the noise variance over the signal standard deviation
-([`bayesShrinkThreshold`](DenoiseSharpen.cpp#L1538-L1547)):
+([`bayesShrinkThreshold`](DenoiseSharpen.cpp#L1544-L1553)):
 
 ```math
 T = \frac{\sigma_{n,j}^2}{\sqrt{\max\left(10^{-30},\; \sigma_y^2 - \sigma_{n,j}^2\right)}} .
@@ -223,7 +223,7 @@ signal plus a bit of noise.
 
 Each coefficient $w$ is soft-thresholded, which moves it towards 0 by $T$ and sets it to 0 if it is
 smaller. With the denoise amount $a$ of the channel, the shrinkage is only partial
-([`shrinkAndAddDetail`](DenoiseSharpen.cpp#L1564-L1596)):
+([`shrinkAndAddDetail`](DenoiseSharpen.cpp#L1570-L1602)):
 
 ```math
 \tilde w =
@@ -243,22 +243,24 @@ adds the sharpening of section 5.
 
 Where the signal variance $\sigma_y^2$ comes from decides between the two modes. With an Adaptive
 Radius of 0, it is the mean of $w^2$ over the whole source window, one threshold per level
-([`shrinkAndAddDetails`](DenoiseSharpen.cpp#L2277-L2297)). With an Adaptive Radius $`R \gt 0`$ (4 by
+([`shrinkAndAddDetails`](DenoiseSharpen.cpp#L2284-L2304)). With an Adaptive Radius $`R \gt 0`$ (4 by
 default), it is the mean of $w^2$ in a square window of radius $`(R + q)\,2^\ell`$ pixels around each
 pixel, clipped to the image, so that each pixel gets its own threshold. The window grows with the
 level, like the filter. The local means come from a summed-area table of $w^2$: one pass of prefix
-sums along the rows ([`sumSquaresAlongRow`](DenoiseSharpen.cpp#L1598-L1616)), one along the columns
-([`sumAlongColumn`](DenoiseSharpen.cpp#L1618-L1632)), then four lookups per pixel
-([`localMeanSquare`](DenoiseSharpen.cpp#L1634-L1658),
-[`shrinkAndAddDetailsAdaptiveRow`](DenoiseSharpen.cpp#L1660-L1679)). Near an edge or in a texture,
+sums along the rows ([`sumSquaresAlongRow`](DenoiseSharpen.cpp#L1604-L1622)), one along the columns
+([`sumAlongColumn`](DenoiseSharpen.cpp#L1624-L1638)), then four lookups per pixel
+([`localMeanSquare`](DenoiseSharpen.cpp#L1640-L1664),
+[`shrinkAndAddDetailsAdaptiveRow`](DenoiseSharpen.cpp#L1666-L1685)). Near an edge or in a texture,
 the local signal variance is high and the threshold low, so details are kept; in a flat area it is
 close to the noise variance, and the threshold is high.
 
-The summed-area table is in single precision, and its sums grow with the distance from the corner
-of the source window. Far from that corner, the difference of four large sums loses precision, so
-the local variance and the threshold are slightly off there, all the more in large images. Since
-the corner is that of the source window, a tile and the full render round differently, by up to
-about $10^{-3}$ on a noisy image of a few hundred pixels.
+The summed-area table is in double precision. Its sums grow with the distance from the corner of
+the source window, and a window sum is the difference of four of them, so far from that corner a
+float table would lose the low bits of the window sums. Since the corner is that of the source
+window, a tile and the full render would then round differently: with a float table, they differed
+by up to about $10^{-3}$ on a noisy image of a few hundred pixels. In double, the rounding is about
+$10^{-16}$ of the sums, far below the float precision of the threshold, and a tile matches the
+full render.
 
 ## 5. Sharpening
 
@@ -268,7 +270,7 @@ which is why it comes after the shrinkage and not before.
 
 The sharpening weight of level $j$ (at full resolution) is a Gaussian of the level number centred on
 a radius $r$ that Sharpen Size $z$ sets
-([`sharpenWeight`](DenoiseSharpen.cpp#L1549-L1562), [`fetchThresholdsAndAmounts`](DenoiseSharpen.cpp#L2672-L2678)):
+([`sharpenWeight`](DenoiseSharpen.cpp#L1555-L1568), [`fetchThresholdsAndAmounts`](DenoiseSharpen.cpp#L2680-L2686)):
 
 ```math
 \beta_j = A_s \exp\left( -\frac{(j - r)^2}{1.5} \right), \qquad r = \log_2 \max\left(10^{-30}, z\right) - 3,
@@ -303,7 +305,7 @@ level keeps.
 where $s$ is the exponent of the render scale $2^{-s}$ (section 2), so that $\beta$ is the weight of
 the level at full resolution. The sum is accumulated in place as the loop runs. At level 0, the
 channel image is the detail image $w_0$ itself, shrunk and sharpened in place. Each later level adds its contribution to that image, and at the end
-the last smoothed image $c_{L+1}$ is added ([`addLowPass`](DenoiseSharpen.cpp#L2361-L2378)). With
+the last smoothed image $c_{L+1}$ is added ([`addLowPass`](DenoiseSharpen.cpp#L2368-L2385)). With
 every threshold at 0 and no sharpening, the sum gives back the channel exactly (up to the float
 rounding). The figure shows the whole method on one row, with the same filter, five levels and
 global thresholds: a noisy step and ramp, and its denoised version. The step stays sharp because
@@ -314,19 +316,20 @@ them.
 
 Stages 2 to 6 run over whole images, so they are the parallel part of the render. With OpenMP each
 one is a parallel loop; otherwise it is a multithread-suite processor. Both call the same per-row or
-per-column function ([the stage loops](DenoiseSharpen.cpp#L2222-L2378), from `smoothRows` to
-`addLowPass`), so the two builds compute the same values, except for the sum of the squares of a
-level (the global threshold), whose terms are added in an order that depends on the threads and may
-change its last bits.
+per-column function ([the stage loops](DenoiseSharpen.cpp#L2224-L2385), from `smoothRows` to
+`addLowPass`), so the two builds compute the same values. The one sum over the whole image, that of
+the squares of a level (the global threshold), keeps one partial sum per column and adds them in
+column order afterwards, so it does not depend on the threads either, and a render gives the same
+bits from run to run.
 
 ## 7. Output
 
 The channels now hold the denoised picture in the colour model. The output stage brings it back to
 the image and combines it with the source
-([`writeOutput`](DenoiseSharpen.cpp#L2903-L3000)).
+([`writeOutput`](DenoiseSharpen.cpp#L2879-L2976)).
 
 Each pixel of the render window is converted back from the colour model
-([`fromColorModel`](DenoiseSharpen.cpp#L1322-L1348)), premultiplied again if Premultiplied is
+([`fromColorModel`](DenoiseSharpen.cpp#L1328-L1354)), premultiplied again if Premultiplied is
 checked (by $1 - \alpha$ with the Invert next to it), then masked and mixed with the source: the
 Mask input (inverted with the Mask's Invert, and only at the edge of the mask with Fringe) and Mix
 blend the result with the source pixel. The channels that were not processed are copied from the
@@ -341,9 +344,9 @@ The Output choice selects what is written:
 On an Alpha image, the only channel follows the A checkbox. A float image holds the plain
 difference: 0 means no difference, and the unprocessed channels are 0. An 8-bit or 16-bit image
 cannot hold a negative value, so the difference is taken first, between the masked and mixed result
-before it is rounded to a sample ([`maskMixWeight`](DenoiseSharpen.cpp#L2850-L2880)) and the source
+before it is rounded to a sample (SupportExt's `ofxsMaskMixWeight`) and the source
 sample, and only then offset by half the range, clamped and rounded to the sample range
-([`offsetDifferenceSample`](DenoiseSharpen.cpp#L2882-L2901)). There, 0.5 (128 or 32768) means no
+([`offsetDifferenceSample`](DenoiseSharpen.cpp#L2858-L2877)). There, 0.5 (128 or 32768) means no
 difference, also in the unprocessed channels, which have no difference, and a difference beyond
 about $\pm 0.5$ is clipped instead of wrapping around.
 
@@ -351,8 +354,8 @@ about $\pm 0.5$ is clipped instead of wrapping around.
 
 All the thresholds rest on the noise levels $n_{c,f}$. The analysis measures them on a region of
 the image that should contain only noise, using the same decomposition
-([`analyzeNoiseLevelsForBitDepth`](DenoiseSharpen.cpp#L3536-L3735),
-[`sigma_mad`](DenoiseSharpen.cpp#L2482-L2537)).
+([`analyzeNoiseLevelsForBitDepth`](DenoiseSharpen.cpp#L3515-L3714),
+[`sigma_mad`](DenoiseSharpen.cpp#L2490-L2545)).
 
 The region is the rectangle of Bottom Left and Size, at render scale 1, at least 80 by 80 pixels. It is read from
 the AnalysisSource input if it is connected, else from Source, and it is converted to the colour
@@ -361,7 +364,7 @@ analyzed, or only those where it is zero if Invert AnalysisMask is checked. This
 AnalysisMask's own: the Invert of the Mask input only applies to the render (section 7). Each
 channel is decomposed into levels 0 to 3 at full resolution. At each level the noise of the detail
 coefficients is estimated by the median absolute deviation of Donoho and Johnstone (1994) [[3]](#ref-3)
-([`absoluteDetailsMedian`](DenoiseSharpen.cpp#L1681-L1712), [`madSigma`](DenoiseSharpen.cpp#L1714-L1721)),
+([`absoluteDetailsMedian`](DenoiseSharpen.cpp#L1687-L1718), [`madSigma`](DenoiseSharpen.cpp#L1720-L1727)),
 
 ```math
 \hat\sigma_\ell = \frac{\mathrm{median}\,|w_\ell|}{0.6745},
@@ -377,7 +380,7 @@ n_\ell = \sqrt{t_\ell^2 - t_{\ell-1}^2}
 ```
 
 where $t_{\ell-1}$ is the largest of $t_0, \dots, t_{\ell-1}$. It is 0 if $t_\ell$ is not larger,
-and $n_0 = t_0$ ([`bandNoiseLevel`](DenoiseSharpen.cpp#L1744-L1767)). White noise gives
+and $n_0 = t_0$ ([`bandNoiseLevel`](DenoiseSharpen.cpp#L1750-L1773)). White noise gives
 $n_0 = \sigma$ and $n_1 = n_2 = n_3 \approx 0$, while correlated noise (film grain, demosaicing,
 compression) also has coarser bands.
 
@@ -386,11 +389,11 @@ Analysis Warning and never change the noise levels:
 
 - too few pixels in the AnalysisMask (fewer than 80 × 80);
 - a colour channel with more than 2 % of its values clipped at its minimum (0 or below) or its
-  maximum (1 or above) ([`clippedChannelsReport`](DenoiseSharpen.cpp#L3464-L3534)), since clipping
+  maximum (1 or above) ([`clippedChannelsReport`](DenoiseSharpen.cpp#L3443-L3513)), since clipping
   hides noise;
 - details or texture: at levels 1 to 3 of a processed channel, the 90 % quantile of $|w_\ell|$ is
   more than 3.5 times its median, where Gaussian noise gives 2.44
-  ([`detailsAreNotGaussian`](DenoiseSharpen.cpp#L1723-L1742)). Level 0 is not checked, because
+  ([`detailsAreNotGaussian`](DenoiseSharpen.cpp#L1729-L1748)). Level 0 is not checked, because
   quantized low noise gives high ratios there.
 
 Analyzing sets the noise levels, stores the analysis frame, and checks Lock Analysis and Apply.
@@ -422,9 +425,11 @@ the neighbouring pixels of every level. The analysis makes a non-finite Analysis
 levels or gains of 0 disable their band. The amounts are limited to [0, 1], so the shrinkage never
 moves a coefficient past zero.
 
-**Tiles.** With an Adaptive Radius above 0 the plug-in renders tiles, and a tile can differ from
-the same region of the full render by a few $10^{-4}$, because of the rounding of the summed-area
-table (section 4).
+**Tiles.** With an Adaptive Radius above 0 the plug-in renders tiles, and a tile is the same as
+the region of the full render: the border covers the adaptive window, and the summed-area table is
+in double (section 4). In theory, the table's rounding, which depends on the corner of the source
+window, could still move a threshold to the neighbouring float in a rare pixel; the tile tests
+have found none.
 
 **The global threshold** (Adaptive Radius 0) uses the coefficients of the whole source window, which
 includes the border around the render window. Hosts render this mode without tiles, so the window
@@ -436,8 +441,9 @@ For a channel of $N = W \times H$ pixels and $L + 1$ levels, the decomposition c
 level: 5 (B3) or 3 (linear) multiply-adds per pixel per pass, two passes. The adaptive threshold
 adds two prefix-sum passes and four lookups per pixel per level, which is also $O(N)$ and
 independent of the radius. A full-resolution render of an RGB image thus costs about
-$3 \times 5 \times O(N)$ (with alpha, $4 \times 5$). Memory is the channels plus two or three work
-images of $N$ floats each, on the render window enlarged by the border (63 pixels on each side at
+$3 \times 5 \times O(N)$ (with alpha, $4 \times 5$). Memory is the channels plus two work images of
+$N$ floats each, and with an Adaptive Radius above 0 the summed-area table, $N$ doubles, on the
+render window enlarged by the border (63 pixels on each side at
 full resolution with the B3 filter and Adaptive Radius 0, 110 with a radius of 1, 191 with the
 default radius 4). The
 analysis needs no full sort: its medians and quantiles are partial sorts (`nth_element`), $O(N)$
@@ -463,8 +469,9 @@ which a GPU computes as a tree (per-block partial sums, then a sum of the partia
 adaptive threshold needs the summed-area table of the squares, two prefix sums (one along the
 rows, one along the columns), which a GPU computes with a parallel scan; the four lookups per pixel
 that follow are a plain gather. In all, a level reads and writes the image about ten times, plus
-two more passes for the summed-area table, and the render keeps two work images, or three with an
-Adaptive Radius, of the size of the source window on the device, as the CPU code does.
+two more passes for the summed-area table, and the render keeps two work images of the size of
+the source window on the device, plus the summed-area table with an Adaptive Radius, as the CPU code
+does.
 
 **The noise analysis** (section 8) stays on the CPU. Its medians and quantiles are selections,
 which have no simple and efficient GPU form, it runs on a small region (at least 80 by 80 pixels),
@@ -474,15 +481,14 @@ and it runs from a button, outside the render action, where the host gives CPU i
 variances, the thresholds of the global mode and the sharpen weights. They are computed once per
 level, so the host code can keep them in double and pass them to the kernels as floats, as the CPU
 code already does when it calls the per-pixel functions. Two sums are in double on the CPU: the sum
-of the squares of a column in the global mode, and the four-lookup difference of the summed-area
-table in the adaptive mode. On the GPU they would be in float, because Metal has no double and
-double is slow on consumer CUDA and OpenCL devices. A tree reduction in float loses far less than
-a sequential float sum, so the global threshold changes only in its last bits. The summed-area
-table is already in float on the CPU, and it loses precision far from the corner of the source
-window (section 4); a GPU scan adds in another order, so it rounds differently, by the same order
-of magnitude as a tile and the full render differ today. A box sum computed separably, which reads
-$`2(R + q)\,2^\ell + 1`$ coefficients per pixel and per direction, would avoid that loss, at a higher
-cost for large radii. The threshold formula needs no change: its $10^{-30}$ floor is a normal float.
+of the squares of a column in the global mode, and the summed-area table in the adaptive mode. On
+the GPU they would be in float, because Metal has no double and double is slow on consumer CUDA and
+OpenCL devices. A tree reduction in float loses far less than a sequential float sum, so the global
+threshold changes only in its last bits. A summed-area table in float, on the other hand, loses the
+low bits of its window sums far from the corner of the source window (section 4): its thresholds
+would differ from the CPU's by up to about $10^{-3}$ on a large image, and a tile from the full
+render. A box sum computed separably, which reads $`2(R + q)\,2^\ell + 1`$ coefficients per pixel
+and per direction, would avoid that loss, at a higher cost for large radii. The threshold formula needs no change: its $10^{-30}$ floor is a normal float.
 The render does not test for NaN or infinity (see the edge cases): they spread through the filter,
 and a NaN coefficient fails both comparisons of the soft threshold. Fast-math compilation may
 assume that there are no NaNs and change these comparisons, so the kernels must be built without

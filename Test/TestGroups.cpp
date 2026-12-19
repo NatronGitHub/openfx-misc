@@ -47,7 +47,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "TestGroupsOFX"
 #define kPluginGrouping "Other/Test"
 #define kPluginDescription \
-    "Test parameter groups. See https://github.com/MrKepzie/Natron/issues/521"
+    "Test parameter groups: a group that holds a plain subgroup and two subgroups shown as tabs, and " \
+    "groups shown as tabs that are nested in other tabs, each with parameters inside, to check how the host " \
+    "lays out nested groups and tabs."
 
 #define kPluginIdentifier "net.sf.openfx.TestGroups"
 // History:
