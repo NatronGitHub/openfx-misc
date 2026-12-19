@@ -1,0 +1,12 @@
+# Lint and format settings for the tutorial's scripts (tutorial_figures.py and
+# tutorial/*.py): the Google Python Style Guide's 80-column limit and its
+# docstring convention. figures.py, the figure script of MatchGrade.md, keeps
+# its own layout.
+line-length = 80
+extend-exclude = ["figures.py"]
+
+[lint]
+extend-select = ["E501", "D"]
+
+[lint.pydocstyle]
+convention = "google"
