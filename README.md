@@ -431,7 +431,7 @@ If you use the Roto plugin in any other host than [Natron](http://natron.inria.f
 
 This is because Resolve does not support the `kOfxParamPropDefaultCoordinateSystem` property, and gives the plugin the normalised default as is (e.g. a size of 1x1 pixels instead of the project size). Two workarounds exist:
 
-- SupportExt's `ofxsNormalisedDefaults.h` (`ofxsSetDefaultCoordinateSystemNormalised()` in describe, `ofxsDenormaliseUntouchedDefault()` in the constructor), used by Card3D, CopyRectangle, Distortion, ImageStatistics, NoOp, Position, TrackerPM and ZDefocusCImg (Focus Point), and, through SupportExt's `ofxsTransformDenormaliseDefaults()`, by the Center of Transform, TransformMasked, DirBlur 1 and GodRays. New code should use it.
+- SupportExt's `ofxsParamHelpers.h` (`ofxsSetDefaultCoordinateSystemNormalised()` in describe, `ofxsDenormaliseUntouchedDefault()` in the constructor), used by Card3D, CopyRectangle, Distortion, ImageStatistics, NoOp, Position, TrackerPM and ZDefocusCImg (Focus Point), and, through SupportExt's `ofxsTransformDenormaliseDefaults()`, by the Center of Transform, TransformMasked, DirBlur 1 and GodRays. New code should use it.
 - the older secret boolean parameter (`kParamDefaultsNormalised`, look for the comment "Some hosts (e.g. Resolve) may not support normalized defaults"), used by CornerPin, DenoiseSharpen, HSVTool and SupportExt's ofxsGenerator (thus Crop, Rectangle, Radial and the other generators).
 
 ### ColorLookup does not work on Nuke 8 to 11, DaVinci Resolve...

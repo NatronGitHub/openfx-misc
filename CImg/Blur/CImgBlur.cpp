@@ -42,7 +42,7 @@
 #include "ofxsCoords.h"
 #include "ofxsCopier.h"
 #include "ofxsLut.h"
-#include "ofxsChoiceToEnum.h"
+#include "ofxsParamHelpers.h"
 
 #include "CImgFilter.h"
 

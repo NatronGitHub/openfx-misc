@@ -54,7 +54,6 @@
 #include "ofxsFilter.h"
 #include "../ContactSheet/ContactSheetLayout.h"
 #include "ofxsOGLTextRenderer.h"
-#include "ofxsOGLHiDPI.h"
 #include "ofxsOverlayDraw.h"
 
 #ifdef OFX_EXTENSIONS_NUKE

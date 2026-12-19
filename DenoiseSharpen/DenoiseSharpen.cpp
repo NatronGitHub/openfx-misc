@@ -81,7 +81,6 @@
 #include "ofxsLut.h"
 #include "ofxsRectangleInteract.h"
 #include "ofxsThreadSuite.h"
-#include "ofxsOpenMP.h" // ofxsPinOpenMPRuntime
 #include "ofxsMultiThread.h"
 #include "ofxsCopier.h"
 #include "ofxsNonFinite.h" // finiteSample

@@ -63,7 +63,6 @@
 #include "ofxsRGBAProcessing.h" // ofxsPremultDescribeParamChanged
 #include "ofxsTransform3x3.h"
 #include "ofxsThreadSuite.h"
-#include "ofxsOGLHiDPI.h"
 #include "ofxsPositionInteract.h"
 #include "ofxsOverlayDraw.h"
 

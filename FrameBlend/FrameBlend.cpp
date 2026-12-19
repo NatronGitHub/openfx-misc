@@ -43,7 +43,7 @@
 #include "ofxsMerging.h"
 #include "ofxsCopier.h"
 #include "ofxsNonFinite.h" // finiteSample
-#include "ofxsChoiceToEnum.h"
+#include "ofxsParamHelpers.h"
 
 using namespace OFX;
 

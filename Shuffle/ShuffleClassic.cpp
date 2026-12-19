@@ -28,7 +28,7 @@
 #include "ofxsMacros.h"
 #include "ofxsCoords.h"
 #include "ofxsThreadSuite.h"
-#include "ofxsChoiceToEnum.h"
+#include "ofxsParamHelpers.h"
 
 using namespace OFX;
 

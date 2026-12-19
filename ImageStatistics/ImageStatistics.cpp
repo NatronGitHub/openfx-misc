@@ -32,7 +32,7 @@
 #include "ofxsMacros.h"
 #include "ofxsCopier.h"
 #include "ofxsCoords.h"
-#include "ofxsNormalisedDefaults.h"
+#include "ofxsParamHelpers.h"
 #include "ofxsLut.h"
 #include "ofxsThreadSuite.h"
 #include "ofxsMultiThread.h"
@@ -1215,7 +1215,7 @@ public:
         // finally
         syncPrivateData();
         // Hosts that ignore normalised defaults (e.g. Resolve) give the normalised values as is: convert
-        // the ones that still equal their default (#236, see ofxsNormalisedDefaults.h). Last, since
+        // the ones that still equal their default (#236, see ofxsParamHelpers.h). Last, since
         // setValue() may call changedParam().
         // the size only if the position is untouched too: (1,1) may be a deliberate one-pixel rectangle
         if ( ofxsDenormaliseUntouchedDefault(*this, *_btmLeft, /*isPosition=*/true) ) {
@@ -2169,7 +2169,7 @@ ImageStatisticsPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         Double2DParamDescriptor* param = desc.defineDouble2DParam(kParamRectangleInteractBtmLeft);
         param->setLabel(kParamRectangleInteractBtmLeftLabel);
         param->setDoubleType(eDoubleTypeXYAbsolute);
-        ofxsSetDefaultCoordinateSystemNormalised(*param); // see ofxsNormalisedDefaults.h (#236)
+        ofxsSetDefaultCoordinateSystemNormalised(*param); // see ofxsParamHelpers.h (#236)
         param->setDefault(0., 0.);
         param->setDisplayRange(-10000, -10000, 10000, 10000); // Resolve requires display range or values are clamped to (-1,1)
         param->setIncrement(1.);
@@ -2187,7 +2187,7 @@ ImageStatisticsPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         Double2DParamDescriptor* param = desc.defineDouble2DParam(kParamRectangleInteractSize);
         param->setLabel(kParamRectangleInteractSizeLabel);
         param->setDoubleType(eDoubleTypeXY);
-        ofxsSetDefaultCoordinateSystemNormalised(*param); // see ofxsNormalisedDefaults.h (#236)
+        ofxsSetDefaultCoordinateSystemNormalised(*param); // see ofxsParamHelpers.h (#236)
         param->setDefault(1., 1.);
         param->setRange(0., 0., DBL_MAX, DBL_MAX); // Resolve requires range and display range or values are clamped to (-1,1)
         param->setDisplayRange(0, 0, 10000, 10000); // Resolve requires display range or values are clamped to (-1,1)

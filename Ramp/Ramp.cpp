@@ -34,7 +34,7 @@
 #include "ofxNatron.h"
 #endif
 #include "ofxsThreadSuite.h"
-#include "ofxsChoiceToEnum.h"
+#include "ofxsParamHelpers.h"
 #include "ofxsTime.h"
 
 #ifdef __APPLE__

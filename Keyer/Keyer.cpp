@@ -31,7 +31,7 @@
 #include "ofxsMacros.h"
 #include "ofxsNonFinite.h" // clampToFloatRange, clampToUnit, finiteSample
 #include "ofxsMaskMix.h" // ofxsClamp
-#include "ofxsChoiceToEnum.h"
+#include "ofxsParamHelpers.h"
 #include "KeyerUtils.h"
 
 using namespace OFX;

@@ -32,7 +32,7 @@
 #include "KeyerUtils.h"
 #include "ofxsThreadSuite.h"
 #include "ofxsMultiThread.h"
-#include "ofxsChoiceToEnum.h"
+#include "ofxsParamHelpers.h"
 #include <mutex>
 
 using namespace OFX;

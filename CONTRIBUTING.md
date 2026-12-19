@@ -191,7 +191,7 @@ these macros, and must also work on hosts that don't have the extension, or
 only part of OFX. `README-hosts.txt` records each host's support and quirks,
 each with its source. For example, DaVinci Resolve ignores
 `kOfxParamPropDefaultCoordinateSystem`: use SupportExt's
-`ofxsNormalisedDefaults.h` for normalised defaults.
+`ofxsParamHelpers.h` for normalised defaults.
 
 Debug builds use `-Wall -Wextra`; new code should compile without warnings.
 

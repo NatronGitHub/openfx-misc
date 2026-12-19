@@ -34,7 +34,7 @@
 #include "ofxsMacros.h"
 #include "ofxsCoords.h"
 #include "ofxsNonFinite.h" // clampToFloatRange, finiteSample, sampleToFloat
-#include "ofxsChoiceToEnum.h"
+#include "ofxsParamHelpers.h"
 #ifdef OFX_EXTENSIONS_NATRON
 #include "ofxNatron.h"
 #endif

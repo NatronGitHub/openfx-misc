@@ -32,7 +32,7 @@
 #include "ofxsMacros.h"
 #include "ofxsNonFinite.h" // roundFromDouble
 #include "ofxsThreadSuite.h"
-#include "ofxsChoiceToEnum.h"
+#include "ofxsParamHelpers.h"
 
 using namespace OFX;
 

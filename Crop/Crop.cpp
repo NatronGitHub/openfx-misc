@@ -33,7 +33,7 @@
 #include "ofxsFormatResolution.h"
 #include "ofxsThreadSuite.h"
 #include "ofxsCurves.h"
-#include "ofxsChoiceToEnum.h"
+#include "ofxsParamHelpers.h"
 
 using namespace OFX;
 
