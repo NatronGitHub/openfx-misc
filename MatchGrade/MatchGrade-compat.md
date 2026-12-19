@@ -3,7 +3,7 @@
 ## TL;DR
 
 MatchGrade's parameters and tasks follow those of a commercial MatchGrade node, the reference
-implementation, and its equations were fitted to that node's renders. Seventeen behaviours of those
+implementation, and its equations were fitted to that node's renders. Eighteen behaviours of those
 renders look like glitches or bugs, and their rule is known, wholly or in part, so the default build
 of MatchGrade fixes them, and a build with the preprocessor macro `MATCHGRADE_NX_COMPAT` reproduces
 them. This document describes them, one by one: what the default build does, what the compatibility
@@ -19,7 +19,7 @@ and those pixels render as values of up to $10^5$; above the range, the same rul
 grade's slope, so that even an identity analysis is not the identity there. Pixels that the 3D LUT
 grades lose their alpha; a node that has never been analysed renders transparent black; one NaN or
 infinite sample turns the table, or every render, into NaN, and so does an empty selection in Match
-Different Clip; the LAB inverse is not
+Different Clip; Auto Detect reads the first reference frame alone; the LAB inverse is not
 the inverse of the forward conversion near black; and a float32 rounding of a range moves the top
 node of Match Different Clip's 1D transfer by up to one grid step, an eighth of the range at
 $n = 8$. The CDL has the
@@ -35,7 +35,7 @@ enabled and visible.
 The others only change numbers on frames that an OpenFX host never supplies, or at the threshold
 itself: a one-pixel black border around a small region of definition, and the comparison that the
 CDL fit uses against the threshold. The default build
-fixes all seventeen, and the compatibility build keeps each reference rule in a block of its own,
+fixes all eighteen, and the compatibility build keeps each reference rule in a block of its own,
 for parity tests and for users who need the reference's numbers. Because one of the blocks changes
 parameter defaults, a node that was never analysed reads differently in the two builds.
 
@@ -59,9 +59,9 @@ and compare the pixels with a tolerance that allows for rounding. A known differ
 expected failure, paired with a passing twin that bounds it.
 
 Section 1 says how the compatibility build is made and what it is for. Section 2 describes the
-behaviours that only the compatibility build reproduces, in sixteen sections grouped by the stage
+behaviours that only the compatibility build reproduces, in seventeen sections grouped by the stage
 they belong to: the state of a node that has never been analysed (2.1, 2.2), the application (2.3,
-2.4, and the CDL render, 2.16), the samples and the domain (2.6 to 2.8), Match Different Clip
+2.4, and the CDL render, 2.16), the samples and the domain (2.5 to 2.8), Match Different Clip
 (2.9 to 2.11), the CDL fit (2.12 to 2.15) and the panel (2.17); section 2.3 holds two behaviours,
 because one reference rule gives both.
 Section 3 explains why the compatibility build changes what a saved project means for a node that
@@ -85,7 +85,7 @@ reference's tasks, Match Graded Source and Match Different Clip, and Auto-analyz
 node in a compatibility build still goes through the code that it shares with them: the blocks that
 act on the node and its parameters, or on the shared table render and CDL code, apply to every task
 (sections 2.1 to 2.4 and 2.12 to 2.17), while those that act on the analysis's samples apply only to
-the reference's tasks (sections 2.6 to 2.8), and a Pitié analysis keeps the default build's rules
+the reference's tasks (sections 2.5 to 2.8), and a Pitié analysis keeps the default build's rules
 there, its identity table for an empty selection included. Sections 2.9 to 2.11 belong to Match
 Different Clip's own transfer, which the Pitié task does not use.
 
@@ -105,7 +105,7 @@ explains what that means for saved projects.
 
 ### 2.2 The output before any analysis
 
-Code: [MatchGrade.cpp#L2374](MatchGrade.cpp#L2374).
+Code: [MatchGrade.cpp#L2390](MatchGrade.cpp#L2390).
 
 The default build passes the Source through before any analysis: the identity grade, with the
 Source's alpha ([MatchGrade.md, section 4.4](MatchGrade.md#44-before-any-analysis)). The
@@ -153,7 +153,7 @@ $n = 32$ in linear values, where the default build gives 1.0744.
 
 ### 2.4 The output alpha
 
-Code: [MatchGrade.cpp#L2300](MatchGrade.cpp#L2300).
+Code: [MatchGrade.cpp#L2316](MatchGrade.cpp#L2316).
 
 The default build outputs the Source's alpha on every pixel, with either transform
 ([MatchGrade.md, section 4.3](MatchGrade.md#43-the-mask-the-alpha-and-non-finite-colours)). In the
@@ -163,9 +163,28 @@ to every render of the table, with Transform set to 3D LUT and in Auto-analyze P
 to the CDL render, the exact transport or the regraining of the Pitié task. An alpha of 0
 on the graded pixels breaks any compositing that follows the grade.
 
+### 2.5 Auto Detect's frames
+
+Code: [MatchGradeCore.cpp#L419-L471](MatchGradeCore.cpp#L419-L471).
+
+With Pre LUT set to Auto Detect, the default build chooses the pre-LUT from the samples of every
+Source reference frame, pooled, the same samples that make the domain
+([MatchGrade.md, section 7](MatchGrade.md#7-auto-detect)). The reference decides from the first
+Source reference frame alone, the lowest frame number of the list, in Match Graded Source and in
+Match Different Clip alike: on a Source whose frame 1 is uniform in linear values over $[0, 1]$ and
+whose frames 2 and 3 are uniform in Cineon code over the whole code range, it chooses linear with
+the reference frames 1, 2 and 3 and log with 2 and 3 (and, with the frames swapped, log and then
+linear), while the default build chooses log both times. In Match Different Clip the
+Target takes no part, whether it is linear or log. The compatibility build reads the Source's first
+reference frame that gives samples, in both tasks; Auto-analyze Per Frame has one frame. This
+difference has no parity case, because the test harness gives each clip one image at every frame:
+the core's functional test `functional_matchgrade_core` checks the Source above in both tasks. The default build pools
+the frames because the choice then describes the whole sequence that the table grades, and does not
+change when a frame is added before the others.
+
 ### 2.6 Non-finite samples
 
-Code: [MatchGradeCore.cpp#L125](MatchGradeCore.cpp#L125), [MatchGradeCore.cpp#L689](MatchGradeCore.cpp#L689), [MatchGradeCore.cpp#L1219](MatchGradeCore.cpp#L1219), [MatchGradeAnalysis.cpp#L263](MatchGradeAnalysis.cpp#L263), [MatchGrade.cpp#L847](MatchGrade.cpp#L847).
+Code: [MatchGradeCore.cpp#L125](MatchGradeCore.cpp#L125), [MatchGradeCore.cpp#L742](MatchGradeCore.cpp#L742), [MatchGradeCore.cpp#L1272](MatchGradeCore.cpp#L1272), [MatchGradeAnalysis.cpp#L263](MatchGradeAnalysis.cpp#L263), [MatchGrade.cpp#L848](MatchGrade.cpp#L848).
 
 The default build leaves out every sample that is non-finite in any channel of either clip, from
 the domain, the splat and Match Different Clip's clouds, while $N$ still counts the region of
@@ -207,7 +226,7 @@ Auto-analyze Per Frame.
 
 ### 2.8 An empty Match Different Clip selection
 
-Code: [MatchGrade.cpp#L2041](MatchGrade.cpp#L2041).
+Code: [MatchGrade.cpp#L2057](MatchGrade.cpp#L2057).
 
 When the mask selects no Source or no Target sample, the default build stores the identity table
 and says so in the status line
@@ -224,7 +243,7 @@ whose NaN output the parity harness reads as unwritten pixels, has none.
 
 ### 2.9 The LAB inverse
 
-Code: [MatchGradeCore.cpp#L1435](MatchGradeCore.cpp#L1435).
+Code: [MatchGradeCore.cpp#L1488](MatchGradeCore.cpp#L1488).
 
 The default build converts L\*a\*b\* back to XYZ with the standard CIE inverse, $t = f^3$ when
 $f \gt 6/29$ and the linear branch otherwise ([MatchGrade.md, section
@@ -239,7 +258,7 @@ clip with negative pixels, with the log pre-LUT; up to 0.04 on the designed pair
 
 ### 2.10 The grid step of the 1D transfer
 
-Code: [MatchGradeCore.cpp#L1456](MatchGradeCore.cpp#L1456), [MatchGradeCore.cpp#L1892](MatchGradeCore.cpp#L1892).
+Code: [MatchGradeCore.cpp#L1509](MatchGradeCore.cpp#L1509), [MatchGradeCore.cpp#L1945](MatchGradeCore.cpp#L1945).
 
 The default build always uses the step $(d_1 - d_0)/(M - 1)$ for the grid of each 1D transfer
 ([MatchGrade.md, section 6.3](MatchGrade.md#63-the-1d-transfer-and-the-iterations)). In the
@@ -274,7 +293,7 @@ build reproduces.
 
 ### 2.11 The histograms of the 1D transfer
 
-Code: [MatchGradeCore.cpp#L1583](MatchGradeCore.cpp#L1583).
+Code: [MatchGradeCore.cpp#L1636](MatchGradeCore.cpp#L1636).
 
 The default build accumulates the histograms and their cumulative sums in double precision
 ([MatchGrade.md, section 6.3](MatchGrade.md#63-the-1d-transfer-and-the-iterations)). The
@@ -336,7 +355,7 @@ and its distances to the reference are given in
 
 ### 2.12 The CDL fit's comparison
 
-Code: [MatchGradeCore.cpp#L1192](MatchGradeCore.cpp#L1192).
+Code: [MatchGradeCore.cpp#L1245](MatchGradeCore.cpp#L1245).
 
 The default build fits the CDL and computes `cdlError` over the trusted nodes, those whose weight is
 strictly above the threshold, the same comparison as the trust test
@@ -348,7 +367,7 @@ always sees the nodes that hold their own data.
 
 ### 2.13 The CDL fit's white gate
 
-Code: [MatchGradeCore.cpp#L1239](MatchGradeCore.cpp#L1239).
+Code: [MatchGradeCore.cpp#L1292](MatchGradeCore.cpp#L1292).
 
 The default build fits every channel. The reference returns the start values, slope 1, offset 0 and
 power 1, on a channel whose trusted values at the nodes where the channel's position is 1 (in linear
@@ -364,7 +383,7 @@ and stops early (section 4).
 
 ### 2.14 The CDL fit's other identity returns
 
-Code: [MatchGradeCore.cpp#L1239](MatchGradeCore.cpp#L1239).
+Code: [MatchGradeCore.cpp#L1292](MatchGradeCore.cpp#L1292).
 
 The reference also returns the start values on two more identified triggers, which the
 compatibility build reproduces; "at the start" means the free terms at slope 1, offset 0 and power
@@ -384,7 +403,7 @@ fitted values still differ from the reference's wherever the fit runs (section 4
 
 ### 2.15 The CDL fit with one free term
 
-Code: [`dcstep, dcsrch, fitOneTerm`](MatchGradeCore.cpp#L906-L1153).
+Code: [`dcstep, dcsrch, fitOneTerm`](MatchGradeCore.cpp#L959-L1206).
 
 The default build fits the CDL to convergence
 ([MatchGrade.md, section 8](MatchGrade.md#8-the-cdl-fit)). The reference's fit stops earlier, by a
@@ -440,7 +459,7 @@ under the New BSD License (3-clause).
 
 ### 2.16 The CDL render's clamp
 
-Code: [MatchGradeCore.cpp#L339](MatchGradeCore.cpp#L339), [MatchGradeCore.cpp#L784](MatchGradeCore.cpp#L784).
+Code: [MatchGradeCore.cpp#L339](MatchGradeCore.cpp#L339), [MatchGradeCore.cpp#L837](MatchGradeCore.cpp#L837).
 
 The default build renders the CDL with OpenColorIO's rule
 ([MatchGrade.md, section 4.5](MatchGrade.md#45-the-cdl-render)): negative values of $z_c = s_c x_c + o_c$
@@ -465,7 +484,7 @@ plug-in; a compatibility build's CDL differs from its own export in that case.
 
 ### 2.17 The panel of a node made by a script
 
-Code: [MatchGrade.cpp#L1024](MatchGrade.cpp#L1024), [MatchGrade.cpp#L1214](MatchGrade.cpp#L1214).
+Code: [MatchGrade.cpp#L1036](MatchGrade.cpp#L1036), [MatchGrade.cpp#L1226](MatchGrade.cpp#L1226).
 
 The default build sets which parameters are shown and which can be used
 ([MatchGrade.md, section 1.1](MatchGrade.md#11-the-panel)) when the instance is created and on
@@ -607,7 +626,10 @@ in both builds by the cases of `tests/nuke/cases/MatchGrade.py` and by
 `tests/nuke/test_matchgrade_panel.py` ([MatchGrade.md, section 14](MatchGrade.md#14-the-tests)),
 and the compatibility build's states of section 2.17 also by the ctest
 `functional_matchgrade_hostdemo`, which checks them when it is run by hand with
-`MATCHGRADE_NX_COMPAT=1` against a compatibility build, since no CI job makes one; the others have no check in the repository, for the reasons that [MatchGrade.md, section
+`MATCHGRADE_NX_COMPAT=1` against a compatibility build, since no CI job makes one, and Auto
+Detect's frames of section 2.5 by the ctest `functional_matchgrade_core`, which checks the
+compatibility build's rule when the build is configured with `MATCHGRADE_NX_COMPAT` defined (no CI
+job makes one) and the default build's otherwise; the others have no check in the repository, for the reasons that [MatchGrade.md, section
 14.4](MatchGrade.md#144-what-the-parity-tests-do-not-cover) gives. The compatibility build's own
 figures of section 2.15 were computed with that build on tables rebuilt from the recorded data.
 Natron's begin-edit and change-reason behaviour (section 4) comes from Natron's sources, at the

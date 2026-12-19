@@ -33,6 +33,12 @@
  *   the CDL files within 1e-6 under a version-1 configuration (within 1e-5 where s x + o >= 0 under
  *   version 2, whose CDL_NO_CLAMP leaves negative values alone); the log .csp and .cube figures are
  *   printed, not checked (section 11 gives them).
+ * - Auto Detect's samples (MatchGrade.md, section 7): on a linear first reference frame followed
+ *   by two frames uniform in Cineon code, the default build pools the frames and chooses the log
+ *   pre-LUT; a MATCHGRADE_NX_COMPAT build reads the first frame alone and chooses linear
+ *   (MatchGrade-compat.md, section 2.5), in both reference tasks, also when an empty frame comes
+ *   before it; the frames are recorded through the core's endReferenceFrame, which the plug-in
+ *   calls.
  * Exits 1 if a check fails.
  */
 
@@ -485,6 +491,45 @@ checkOcio(const std::string& dir)
     }
 }
 #endif // MATCHGRADE_TEST_OCIO
+
+// Auto Detect's samples: the first frame linear-uniform over [0, 1], the next two uniform in code
+// over the whole Cineon range (the reference frames of the probe "f1 lin01, f2 f3 code-full"),
+// recorded frame by frame through endReferenceFrame, as the plug-in's analyses do: Samples is
+// GradedSamples (Match Graded Source) or ClipSamples (the Source of Match Different Clip). With
+// emptyFirst, a first frame that gives no samples comes before them: the next frame counts as the
+// first.
+template <class Samples>
+void
+checkAutoDetectFrames(const char* task,
+                      bool emptyFirst)
+{
+    const int count = 128 * 128;
+    Samples s;
+    if (emptyFirst) {
+        endReferenceFrame(&s);
+    }
+    std::size_t firstFrameSize = 0;
+    for (int frame = 0; frame < 3; ++frame) {
+        for (int i = 0; i < count; ++i) {
+            const double t = double(i) / (count - 1);
+            const float v = float( (frame == 0) ? t : cineonLin(t) );
+            s.domain.insert(s.domain.end(), {v, v, v});
+        }
+        if (frame == 0) {
+            firstFrameSize = s.domain.size();
+        }
+        endReferenceFrame(&s);
+    }
+    const std::size_t n = autoDetectSampleCount(s);
+    const bool log = autoDetectLog( std::vector<float>(s.domain.begin(), s.domain.begin() + n) );
+    const char* after = emptyFirst ? " after an empty one" : "";
+#ifdef MATCHGRADE_NX_COMPAT
+    CHECK(n == firstFrameSize && !log, std::printf("Auto Detect, %s, first frame%s: %zu samples, log %d", task, after, n, int(log)));
+#else
+    (void)firstFrameSize;
+    CHECK(n == s.domain.size() && log, std::printf("Auto Detect, %s, pooled frames%s: %zu samples, log %d", task, after, n, int(log)));
+#endif
+}
 } // namespace
 
 int
@@ -493,6 +538,10 @@ main(int argc,
 {
     checkBases();
     checkCsp();
+    for (const bool emptyFirst : {false, true}) {
+        checkAutoDetectFrames<GradedSamples>("Match Graded Source", emptyFirst);
+        checkAutoDetectFrames<ClipSamples>("Match Different Clip", emptyFirst);
+    }
 #ifdef MATCHGRADE_TEST_OCIO
     checkOcio(argc > 1 ? argv[1] : ".");
 #else

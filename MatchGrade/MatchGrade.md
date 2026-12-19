@@ -82,7 +82,7 @@ domain, and $\lambda = 1/n$ the length of the extension's secant.
 
 ## 1. Inputs and parameters
 
-Code: [`describeInContext`](MatchGrade.cpp#L2755-L2979).
+Code: [`describeInContext`](MatchGrade.cpp#L2771-L2995).
 
 The plug-in has two clips, Source and Target, and three tasks: Match Graded Source (section 5),
 Match Different Clip (section 6) and Match Different Clip (Pitié) (section 12); a build with
@@ -116,7 +116,7 @@ script may set more, up to the hard limits of 128 and 100 (the appendix).
 
 ### 1.1 The panel
 
-Code: [`applyPanelStates`](MatchGrade.cpp#L1322-L1403), [`changedParam`](MatchGrade.cpp#L1406-L1480).
+Code: [`applyPanelStates`](MatchGrade.cpp#L1334-L1415), [`changedParam`](MatchGrade.cpp#L1418-L1492).
 
 The plug-in sits in the host's Color menu (`kPluginGrouping` "Color", like openfx-misc's other
 colour plug-ins), and its parameters follow the reference's knob order, with the plug-in's own
@@ -177,7 +177,7 @@ only configures the next analysis has changed, that a new analysis is needed.
 
 ## 2. The pipeline
 
-Code: [`analyze`](MatchGrade.cpp#L1919-L1972), [`renderForDepth`](MatchGrade.cpp#L2345-L2430).
+Code: [`analyze`](MatchGrade.cpp#L1931-L1985), [`renderForDepth`](MatchGrade.cpp#L2361-L2446).
 
 The diagram shows the stages in the order the data flow through them, each labelled with its
 section.
@@ -217,7 +217,7 @@ its transport exactly and regrain the result (sections 12.6 and 12.7).
 
 ## 3. The stored analysis
 
-Code: [`serialize`](MatchGradeAnalysis.cpp#L179-L211), [`parse`](MatchGradeAnalysis.cpp#L214-L289), [`loadAnalysis`](MatchGrade.cpp#L1239-L1269).
+Code: [`serialize`](MatchGradeAnalysis.cpp#L179-L211), [`parse`](MatchGradeAnalysis.cpp#L214-L289), [`loadAnalysis`](MatchGrade.cpp#L1251-L1281).
 
 The analysis lives in one parameter of the plug-in, so that it is saved with the project and is
 part of the host's render cache key. On hosts that support OpenFX 1.5 Bytes parameters, it is a
@@ -354,7 +354,7 @@ in Source values, would divide by that width.
 
 ### 4.3 The mask, the alpha and non-finite colours
 
-Code: [`maskSelects`](MatchGrade.cpp#L560-L574), [`renderMatched`](MatchGrade.cpp#L2256-L2310).
+Code: [`maskSelects`](MatchGrade.cpp#L560-L574), [`renderMatched`](MatchGrade.cpp#L2272-L2326).
 
 With Mask set to Alpha, a pixel is selected when its alpha is above 0; with Inverted Alpha, when
 its alpha is 0 or below, so that a partly transparent pixel is selected by Alpha only. A NaN alpha
@@ -373,7 +373,7 @@ in floating point, so an infinite value gives an infinite value or NaN, dependin
 
 ### 4.4 Before any analysis
 
-Code: [`isIdentity`](MatchGrade.cpp#L1483-L1516).
+Code: [`isIdentity`](MatchGrade.cpp#L1495-L1528).
 
 A node that has never been analysed, or whose stored analysis was refused (section 3), applies the
 identity grade: the Matched output is the Source, alpha included. A failed or refused analysis
@@ -423,7 +423,7 @@ analysis collects the samples (5.1), sets the domain (5.2), splats the samples o
 
 ### 5.1 The samples
 
-Code: [`gradedSamples`](MatchGrade.cpp#L1577-L1623), [`addGradedSamples`](MatchGrade.cpp#L783-L819).
+Code: [`gradedSamples`](MatchGrade.cpp#L1589-L1635), [`addGradedSamples`](MatchGrade.cpp#L783-L820).
 
 Source and Target pixels pair by their absolute coordinates; only the pixels where both clips have
 data are paired. Clips of different formats are refused, with a status message, unless the
@@ -450,7 +450,7 @@ $[C(a) - 0.001, C(a) + 0.001]$ in code with the log pre-LUT.
 
 ### 5.3 The splat
 
-Code: [`splatCell, splatNode`](MatchGradeCore.cpp#L129-L154), [`analyzeGraded`](MatchGradeCore.cpp#L626-L721).
+Code: [`splatCell, splatNode`](MatchGradeCore.cpp#L129-L154), [`analyzeGraded`](MatchGradeCore.cpp#L679-L774).
 
 Each sample $s$, with Source colour $x_s$ and Target colour $t_s$, contributes to the 8 nodes of
 its cell with its trilinear weights $\omega_{ijk}(x_s)$. A node's weight is the sum of these
@@ -477,7 +477,7 @@ the number of render threads.
 
 ### 5.4 The threshold
 
-Code: [`trustThreshold`](MatchGradeCore.cpp#L433-L439).
+Code: [`trustThreshold`](MatchGradeCore.cpp#L486-L492).
 
 A node is *trusted* when its weight is strictly greater than
 
@@ -494,7 +494,7 @@ every node at its position and the grade is the identity.
 
 ### 5.5 The fill
 
-Code: [`restrictTaps to fillOffsets`](MatchGradeCore.cpp#L456-L623).
+Code: [`restrictTaps to fillOffsets`](MatchGradeCore.cpp#L509-L676).
 
 Nodes that are not trusted, including those that no sample reaches, are filled from the trusted
 *offsets* $\Delta_{ijk} = L_{ijk} - P_{ijk}$ by a pull-push pyramid, the hole-filling scheme of
@@ -566,7 +566,7 @@ behaviour of the iterations (6.6).
 
 ### 6.1 The two clouds
 
-Code: [`differentSamples`](MatchGrade.cpp#L1977-L2023), [`splatWeights`](MatchGradeCore.cpp#L1679-L1706).
+Code: [`differentSamples`](MatchGrade.cpp#L1990-L2037), [`splatWeights`](MatchGradeCore.cpp#L1732-L1759).
 
 The selected Source samples are splatted onto the $n^3$ lattice over the Source's domain, which
 gives the weights $W_S$ (section 5.3), and the selected Target samples are splatted the same way
@@ -583,7 +583,7 @@ it.
 
 ### 6.2 The working spaces
 
-Code: [`toWorkingSpace, fromWorkingSpace`](MatchGradeCore.cpp#L1712-L1758).
+Code: [`toWorkingSpace, fromWorkingSpace`](MatchGradeCore.cpp#L1765-L1811).
 
 Both clouds are converted to the working space, and the moved Source nodes are converted back to
 RGB once, after the last iteration: they are the table. RGB is the identity. YUV is
@@ -612,7 +612,7 @@ matrix applied to $(t_X X_n, t_Y Y_n, t_Z Z_n)$.
 
 ### 6.3 The 1D transfer and the iterations
 
-Code: [`transfer1D`](MatchGradeCore.cpp#L1545-L1675), [`analyzeDifferent`](MatchGradeCore.cpp#L1843-L1925).
+Code: [`transfer1D`](MatchGradeCore.cpp#L1598-L1728), [`analyzeDifferent`](MatchGradeCore.cpp#L1896-L1978).
 
 Iteration $k$ uses an orthonormal basis $E_k$, with $E_1 = I$, and matches the projections of the
 two clouds on each of its three rows in 1D. A grid of $M = n$ points spans the joint range
@@ -646,7 +646,7 @@ Target cloud stays as it is, without a new splat.
 
 ### 6.4 The bases
 
-Code: [`basis`](MatchGradeCore.cpp#L1761-L1810), `MatchGradeBases.h`.
+Code: [`basis`](MatchGradeCore.cpp#L1814-L1863), `MatchGradeBases.h`.
 
 The bases are one fixed sequence, the same for every clip and every $n$. Each is a rotation
 $`R = R_z(\theta_{k,z})\,R_x(\theta_{k,x})\,R_y(\theta_{k,y})`$, the product of the right-handed
@@ -704,7 +704,7 @@ task as in Match Graded Source; Match Different Clip (Pitié) follows its Workin
 
 ### 6.6 What the iterations converge to
 
-Code: [`identityDifferent`](MatchGradeCore.cpp#L1813-L1840).
+Code: [`identityDifferent`](MatchGradeCore.cpp#L1866-L1893).
 
 More iterations do not converge to the true grade. In RGB, after 6 iterations a gain is 0.095 away
 from the truth on the study's test grade, and a matrix that mixes the channels is still 0.26 away
@@ -716,7 +716,7 @@ the status line says that the mask selects no pixel.
 
 ## 7. Auto Detect
 
-Code: [`autoDetectScore, autoDetectLog`](MatchGradeCore.cpp#L358-L427).
+Code: [`autoDetectScore, autoDetectLog`](MatchGradeCore.cpp#L358-L480).
 
 With Pre LUT set to Auto Detect, the analysis chooses the linear or the log pre-LUT and stores the
 choice in the log flag. In Match Graded Source and Match Different Clip, the choice depends on the
@@ -759,7 +759,7 @@ follows its Working Space (section 12.5).
 
 ## 8. The CDL fit
 
-Code: [`fitChannel`](MatchGradeCore.cpp#L764-L903), [`fitCDL`](MatchGradeCore.cpp#L1159-L1352).
+Code: [`fitChannel`](MatchGradeCore.cpp#L817-L956), [`fitCDL`](MatchGradeCore.cpp#L1212-L1405).
 
 After each analysis, the CDL is fitted to the table, and Recalculate CDL fits it again with the
 current locks. The data are the trusted nodes (section 5.4; in Match Different Clip, section 6.1),
@@ -817,7 +817,7 @@ fitted CDL exists for export and for simple grades.
 
 ## 9. Reference frames and Auto-analyze Per Frame
 
-Code: [`parseFrames, formatFrames`](MatchGrade.cpp#L424-L456), [`perFrameLut`](MatchGrade.cpp#L2131-L2186).
+Code: [`parseFrames, formatFrames`](MatchGrade.cpp#L424-L456), [`perFrameLut`](MatchGrade.cpp#L2147-L2202).
 
 With several reference frames, the samples of every frame are pooled: the weights add, and the
 domain spans every frame. The threshold's $N$ is the pixel count of the Source's region of
@@ -833,7 +833,7 @@ reference-frame workflow.
 
 ## 10. Align Target to Source
 
-Code: [`alignImages`](MatchGradeAlign.cpp#L1185-L1511), [`alignTarget`](MatchGrade.cpp#L1740-L1783).
+Code: [`alignImages`](MatchGradeAlign.cpp#L1185-L1511), [`alignTarget`](MatchGrade.cpp#L1752-L1795).
 
 In Match Graded Source, the Target must correspond pixel to pixel with the Source, but a graded
 copy is often slightly moved or resized. Align Target to Source estimates a scale per axis
@@ -1300,11 +1300,11 @@ parity tests cover, each with a strict expected failure paired with a twin bound
 own distance, and why the others have no parity case.
 
 - **Fixed reference glitches** ([the companion document, section
-  2](MatchGrade-compat.md#2-what-the-compatibility-build-changes)). Seventeen behaviours in sixteen
+  2](MatchGrade-compat.md#2-what-the-compatibility-build-changes)). Eighteen behaviours in seventeen
   sections (2.3 has two), each fixed in the default build and reproduced by the compatibility build,
   whose parity cases, where they have one, are listed in section 14: the fresh CDL defaults (its 2.1); the output before
   any analysis (2.2); the log extension below and above the domain (2.3); the output alpha (2.4);
-  non-finite samples (2.6); the border of a small region of definition (2.7);
+  the frames that Auto Detect reads (2.5); non-finite samples (2.6); the border of a small region of definition (2.7);
   an empty Match Different Clip selection (2.8); the LAB inverse (2.9); the grid step of the 1D
   transfer (2.10); the float32 histograms of the 1D transfer (2.11); the CDL fit's comparison with
   the threshold (2.12), its white gate (2.13), its other identity returns (2.14) and its stop with
@@ -1384,11 +1384,10 @@ own distance, and why the others have no parity case.
 - **The alignment** (section 10). The reference fits the same model to feature matches and crops
   to the bounding box of its matched points; the plug-in's own estimator gives other values, mostly
   closer to the truth.
-- **Rules that were not measured on the reference** (sections 6.1, 6.3 and 7). In Match Different
+- **Rules that were not measured on the reference** (sections 6.1 and 6.3). In Match Different
   Clip, the Target's domain over its masked-out pixels, the constant channels, the identity map of
   a single-valued joint range, and the threshold's $N$ taken from the Source's frame (the runs that
-  measured the stored threshold had clips of equal sizes); and the sample set of Auto Detect's
-  per-pixel mean. These are the plug-in's choices. They carry the marker, and have no
+  measured the stored threshold had clips of equal sizes). These are the plug-in's choices. They carry the marker, and have no
   parity test until the reference's behaviour is measured.
 
 ## 14. The tests
@@ -1419,7 +1418,9 @@ Three ctests, built with the repository's tests, check what a mean cannot:
   that $E_1$ is the identity and that every basis up to $E_{70}$ is orthonormal; and checks the
   `.csp` round trips of section 11: exact for a linear grade, CRLF line ends included, within
   float32 rounding for a log grade, the constraints of the metadata block on a hostile title, a
-  damaged CRC, a file of another tool and three refusals. When the build finds OpenColorIO, it also
+  damaged CRC, a file of another tool and three refusals; and that Auto Detect pools the reference
+  frames (section 7: a linear frame followed by two frames uniform in code chooses the log
+  pre-LUT). When the build finds OpenColorIO, it also
   reads the exports with OpenColorIO's readers and checks that the linear `.csp` and `.cube` match
   the plug-in's application within $10^{-6}$ inside the domain, that the log `.csp` of an identity
   table over $[0, 4]$ reads within the figures of section 11 at $n = 8$, 17 and 32, and that the
@@ -1558,7 +1559,11 @@ checked on black-box renders instead (the case of two empty selections, which re
 its parity case). The border of a small region of definition (its section
 2.7) needs Read nodes with data windows smaller than the format, where the harness gives each image
 its own format, and the reference then refuses the analysis. The reference's race (section 13, the
-accumulation) is avoided, not measured, by its single render thread.
+accumulation) is avoided, not measured, by its single render thread. Auto Detect's frames (its
+section 2.5) need a Source that changes from one reference frame to the next, where the harness
+gives each clip one image at every frame; the functional test `functional_matchgrade_core` checks
+such a Source instead, in the build it is configured with (the compatibility build's rule when
+`MATCHGRADE_NX_COMPAT` is defined).
 
 The third is rules that were never measured on the reference, or that fire only in conditions that
 the cases do not meet: the plug-in's own rules of section 13's last item and the bases beyond
