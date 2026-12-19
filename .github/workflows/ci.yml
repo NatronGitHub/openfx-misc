@@ -464,12 +464,13 @@ jobs:
         timeout-minutes: 20
         env:
           RENDERTEST_GPU: require
-          # the OpenMP code that keeps OpenMP's thread count on 2 threads, so that the 2 cases at a
-          # time below use the runner's cores without oversubscribing them: DenoiseSharpen (one
-          # thread after its noise analysis, which sets the count to the host's CPU count), the CImg
-          # operators (CImgOperator.h, e.g. CImgBilateralGuided), and DefocusCImg and ZDefocusCImg
-          # (their own render). The CImg filters of CImgFilter.h (CImgConvolve, BlurCImg...) set it
-          # to the CPU count that the host reports, 1 in hostDemo: they run on one thread here.
+          # each render on 2 threads, so that the cases at a time below (half as many as cores) use
+          # the runner's cores without oversubscribing them: rendertest.sh gives hostDemo
+          # --threads 2, the CPU count that the plug-ins see (OFX::MultiThread::Processor, and the
+          # code that gives that count to OpenMP: the CImg filters of CImgFilter.h, such as
+          # CImgConvolve and BlurCImg, and DenoiseSharpen's render), and the other OpenMP code keeps
+          # 2 from the environment: the CImg operators (CImgOperator.h, e.g. CImgBilateralGuided),
+          # and DefocusCImg and ZDefocusCImg (their own render).
           OMP_NUM_THREADS: 2
         # (-j: half as many test cases at a time as cores, their output in order)
         run: |

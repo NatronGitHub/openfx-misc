@@ -15,6 +15,11 @@
 # RENDERTEST_ONLY=ERE: only the renders whose label (the first field of the test
 # list, rendertest.d/*.sh) matches the extended regular expression ERE, e.g. ^CImgConvolve.
 # RENDERTEST_TIMEOUT=N: kill a hostDemo run after N seconds (default 300).
+# OMP_NUM_THREADS=N (a positive integer): each render runs on N threads. hostDemo, which reports one
+# CPU by default, gets --threads N (the CPU count of its multi-thread suite), so that the plug-ins'
+# multi-threaded code runs: OFX::MultiThread::Processor, and the CImg filters (CImgFilter.h) and
+# DenoiseSharpen, which give OpenMP the host's CPU count; the other OpenMP code keeps N from the
+# environment. Any other value is left to OpenMP, and hostDemo reports one CPU.
 # RENDERTEST_MERGE_ALL=1: render every Merge operator in each of the Merge operator cases (about 400 renders
 # instead of 20, for .github/tools/crc-compare.sh, which sets it).
 # RENDERTEST_GPU=require: fail if hostDemo can't render with OpenGL (by default, the renders with
@@ -877,7 +882,7 @@ hostdemo() {
     local log=$1 status=0
     shift
     ( [ $windows = 0 ] || export MSYS2_ARG_CONV_EXCL='*'
-      run_with_timeout "$RENDERTEST_TIMEOUT" "$HOSTDEMO" --no-std-paths --no-cache --quiet "$@" ) \
+      run_with_timeout "$RENDERTEST_TIMEOUT" "$HOSTDEMO" --no-std-paths --no-cache --quiet ${threads_args[@]+"${threads_args[@]}"} "$@" ) \
         > "$log" 2>&1 || status=$?
     [ "$status" != 142 ] || echo "timeout: killed after ${RENDERTEST_TIMEOUT}s" >> "$log"
     return "$status"
@@ -894,6 +899,17 @@ if grep -q 'filter|general|generator' usage.log; then
     gen_ok=1
 else
     echo "note: hostDemo has no -c generator: the renders in the generator context are skipped"
+fi
+
+# OMP_NUM_THREADS=N: hostDemo --threads N (openfx#602; an older hostDemo given as $HOSTDEMO, without
+# it, reports one CPU)
+threads_args=()
+if [[ "${OMP_NUM_THREADS:-}" =~ ^[1-9][0-9]{0,8}$ ]]; then
+    if grep -q -- '--threads' usage.log; then
+        threads_args=(--threads "$OMP_NUM_THREADS")
+    else
+        echo "note: hostDemo has no --threads: it reports one CPU, whatever OMP_NUM_THREADS"
+    fi
 fi
 
 # Does hostDemo pass the edge handling of a folded transform to the plug-ins (--transform-edges=N,
