@@ -223,8 +223,8 @@ enum TransformEnum
 
 #define kParamPreLut "prelut"
 #define kParamPreLutLabel "Pre LUT"
-#define kParamPreLutHint "The 1D shaper of the table: its nodes are at equal steps in linear values, or in Cineon code values. Auto Detect chooses from the range of the Source."
-#define kParamPreLutOptionAuto "Auto Detect", "Logarithmic when the Source holds values above 1, Linear otherwise.", "autodetect"
+#define kParamPreLutHint "The 1D shaper of the table: its nodes are at equal steps in linear values, or in Cineon code values. Auto Detect chooses from the distribution of the Source's values; in Match Different Clip (Pitié), from the Working Space."
+#define kParamPreLutOptionAuto "Auto Detect", "Logarithmic when the mean of R, G and B over the Source pixels of the reference frames, masked-out pixels included, is spread clearly more evenly in Cineon code values than in linear values; Linear otherwise. In Match Different Clip (Pitié): Logarithmic with the ACEScct Working Space, Linear with Linear.", "autodetect"
 #define kParamPreLutOptionLinear "Linear", "Nodes at equal steps in linear values.", "linear"
 #define kParamPreLutOptionLog "Logarithmic", "Nodes at equal steps in Cineon code values, for scene-linear images with highlights.", "logarithmic"
 enum PreLutEnum
@@ -274,7 +274,7 @@ enum ColorspaceEnum
 #define kParamPitieRotationsLabel "Rotations"
 #define kParamPitieRotationsHint "The axes of each iteration."
 #define kParamPitieRotationsOptionOptimised "Optimised", "A fixed table of bases, chosen to cover the directions evenly.", "optimised"
-#define kParamPitieRotationsOptionRandom "Random", "Six random axes per iteration, from the Seed.", "random"
+#define kParamPitieRotationsOptionRandom "Random", "Six axes per iteration: the RGB axes and a fixed second basis, all six rotated together at random from the second iteration on, from the Seed.", "random"
 enum PitieRotationsEnum
 {
     ePitieRotationsOptimised = 0,

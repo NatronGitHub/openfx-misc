@@ -697,7 +697,8 @@ codes. That is the purpose of the log pre-LUT: it gives the dark values more of 
 the 1D grid. Outside the domain, the table is extended as in section 4.2.
 
 With Pre LUT set to Auto Detect, the choice of section 7 is made from the Source alone, in this
-task as in the other.
+task as in Match Graded Source; Match Different Clip (Pitié) follows its Working Space instead
+(section 12.5).
 
 ### 6.6 What the iterations converge to
 
@@ -716,11 +717,11 @@ the status line says that the mask selects no pixel.
 Code: [`autoDetectScore, autoDetectLog`](MatchGradeCore.cpp#L358-L427).
 
 With Pre LUT set to Auto Detect, the analysis chooses the linear or the log pre-LUT and stores the
-choice in the log flag. The choice depends on the Source alone, in both tasks (in Match Different
-Clip the Target does not take part), through the per-pixel mean
-$\mu = (R + G + B)/3$ of the samples that make the domain (section 5.2): the finite Source samples
-of the reference frames, pooled, masked-out pixels included; in Auto-analyze Per Frame mode, the
-frame's own samples.
+choice in the log flag. In Match Graded Source and Match Different Clip, the choice depends on the
+Source alone (the Target does not take part), through the per-pixel mean $\mu = (R + G + B)/3$
+of the samples that make the domain (section 5.2): the finite Source samples of the reference
+frames, pooled, masked-out pixels included; in Auto-analyze Per Frame mode, the frame's own
+samples.
 
 With $\mu_{\min}$ and $\mu_{\max}$ the extremes of $\mu$, $\tilde C(x) = \min(C(x), 1)$ the Cineon
 code clamped at 1, $c_0 = \tilde C(\mu_{\min})$ and $c_1 = \tilde C(\mu_{\max})$, the grid has
@@ -751,7 +752,8 @@ this score, so no threshold agrees on every Source (section 13).
 Three cases are Linear without a score: a Source whose per-pixel mean is constant
 ($\mu_{\max} = \mu_{\min}$); one whose extremes have the same clamped code ($c_1 = c_0$, when both
 lie at or below $-0.010915$ or both at or above 13.52), where the score is undefined; and one whose
-channels each take at most two values.
+channels each take at most two values. Match Different Clip (Pitié) computes no score: Auto Detect
+follows its Working Space (section 12.5).
 
 ## 8. The CDL fit
 
@@ -976,8 +978,11 @@ the ctest `functional_matchgrade_core`, whose powers (0.53, 0.49, 0.38) include 
 figures cover that CDL only.
 
 An OpenFX plug-in cannot create nodes, so the OCIO nodes that apply an exported grade are made by
-the host: in Natron, a Python helper reads the exported file, or the CDL parameters, and creates
-an OCIOFileTransform or an OCIOCDLTransform wired to the Source. The exported `.cc`, applied by an
+hand in the host: in Natron, an OCIOFileTransform node whose File is the exported file (with its
+Interpolation at Linear, the default), or an OCIOCDLTransform node with Read from file checked and
+its File set to the `.cc` or `.ccc` file, or with the CDL's numbers typed in. For a `.ccc`, its
+CCC Id can stay empty, which takes the file's first correction, the only one that the plug-in
+writes, or be the export file's base name, that correction's id. The exported `.cc`, applied by an
 OCIOCDLTransform with a version-1 configuration, renders the same as the plug-in's CDL, whatever
 the powers, since both follow the rule of section 4.5. Under a version-2 configuration,
 OpenColorIO 2.6.0 applies the transform's own style, by default `CDL_NO_CLAMP`, which leaves
@@ -1594,7 +1599,7 @@ plug-in's.
 | Colourspace | `colorspace` | choice | RGB | RGB, YUV, LAB | working space of Match Different Clip |
 | Iterations | `iterations` | integer | 6 | slider 0 to 20, hard limits 0 to 100 | Match Different Clip's passes |
 | Iterations (Pitié) | `pitieIterations` | integer | 10 | slider 0 to 30, hard limits 0 to 50 | Match Different Clip (Pitié)'s iterations (section 12.3); 0 is the identity |
-| Rotations | `pitieRotations` | choice | Optimised | Optimised, Random | the shipped table of 50 bases, or six random axes per iteration (section 12.3) |
+| Rotations | `pitieRotations` | choice | Optimised | Optimised, Random | the shipped table of 50 bases, or six axes per iteration: the RGB axes and a fixed second basis, all six rotated together at random from the second iteration on (section 12.3) |
 | Seed | `pitieSeed` | integer | 0 | hard limits 0 to 2147483647 | the random rotations' generator state (Random only) |
 | Relaxation | `pitieRelaxation` | real | 1 | slider and hard limits 0 to 1 | the step $\rho$ of each iteration (section 12.3) |
 | Bins | `pitieBins` | integer | 300 | slider 64 to 1024, hard limits 16 to 4096 | the bins of each 1D transfer (section 12.2) |
