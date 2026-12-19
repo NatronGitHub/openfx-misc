@@ -193,6 +193,15 @@ REFERENCE_SIDES = {
         "value": ("clamped", "used"),
         "mix": ("clamped", "clamped"),
     },
+    "net.sf.openfx.Glint": {
+        "length": ("clamped", "used"),
+        "rotation": ("clamped", "clamped"),
+        "fromColor": ("clamped", "used"),
+        "toColor": ("clamped", "used"),
+        "tolerance": ("insensitive", "used"),
+        "gamma": ("clamped", "used"),
+        "mix": ("clamped", "clamped"),
+    },
     "net.sf.openfx.GodRays": {
         "fromColor": ("clamped", "used"),
         "toColor": ("clamped", "used"),
@@ -389,6 +398,19 @@ USED_ELSEWHERE = {
                           "renders as 270 and 450 as 90, and differently "
                           "from 0 and 360, up to 0.68, measured)")},
     "net.sf.openfx.DirBlurBare": {"angle": ("both", "as DirBlur's")},
+    "net.sf.openfx.Glint": {
+        "rotation": ("both", "an angle: the probes outside the slider are "
+                             "whole turns (-3600, 3960) or within the "
+                             "tolerance of the bound (-1, 361); a quarter "
+                             "turn past it is another direction"),
+        "tolerance": ("low", "the probe case renders the same at 0 and at "
+                             "0.1, within its tolerance (the rays that the "
+                             "ramp's darkest rows add are that faint); a "
+                             "Tolerance below 0 makes the negative pixels of "
+                             "an image sources too"),
+        "length": ("low", "a negative length points the rays the other way, "
+                          "and the probe case's rays are symmetric through "
+                          "their source (No. of Rays 4)")},
     "net.sf.openfx.DissolvePlugin": {
         "which": ("high", "with more inputs, Which selects them up to the "
                           "number of inputs minus 1; the probe case has "
@@ -947,6 +969,8 @@ PROBE_CASE_NAMES = {
     # Process A on: the reference processes the alpha too (#271; Multiply 3
     # processes it by default)
     cases.ofx_id("AddPlugin"): "Add 0.1 alpha processed",
+    # four rays, so that every param matters (Odd Ray Length the odd ones)
+    cases.ofx_id("Glint"): "Glint repeat 4, length 7.5, odd ray length 0.5",
     cases.ofx_id("MultiplyPlugin"): "Multiply 2, all channels",
     # with its default channels (rgb), the reference ignores the colour's
     # alpha (see the Constant cases)
@@ -1096,6 +1120,9 @@ UNPROBED_PARAMS = {
 PROBE_FACTORS = {
     # Erode is the reference's Dilate with the opposite size
     "net.sf.cimg.CImgErode": {"size": -1.},
+    # the reference's Length is in pixels along x, ours in canonical
+    # coordinates (cases/Glint.py)
+    cases.ofx_id("Glint"): {"length": cases.PAR},
 }
 
 # The probe tolerance, where the probe case's is too tight for the values
@@ -1119,6 +1146,11 @@ PROBE_TOLERANCES = {
     "net.sf.openfx.GodRays": (
         4e-3, "the colours above 1 (From Color and To Color 2 and 11) "
               "differ by their float rounding, up to 0.0038"),
+    cases.ofx_id("Glint"): (
+        1.3e-2, "a rotation or an aspect ratio moves the rays off the pixel "
+                "grid, where the reference's filter, read from a table of "
+                "1/64 pixel, differs (up to 0.012 at a rotation of 30, the "
+                "case \"Glint repeat 1, length 7.5, rotation 30\")"),
     cases.ofx_id("CopyRectanglePlugin"): (
         1e-4, "a softness of 100 or more (six times the rectangle) "
               "differs by up to 8e-5, the float precision of the ramp: "
@@ -1511,6 +1543,19 @@ KNOWN_RENDERS = {
 
 # The documented differences of the renders (#318), as KNOWN_RENDERS.
 DOCUMENTED_RENDERS = {
+    "net.sf.openfx.Glint": (
+        "#782: the default Length, 50, canonical in ours and in pixels along "
+        "x in the reference (the documented difference of \"Glint "
+        "defaults\", cases/Glint.py), up to 0.8 on 50 pixels; an Aspect "
+        "Ratio of -14.5 moves the rays off the pixel grid, where the "
+        "reference's filter table of 1/64 pixel differs (0.022 on 7 "
+        "pixels, past the probe tolerance); a To Color of 3 or 22 brightens "
+        "the far passes, which then differ by up to 0.02 and 0.122 on 5 and "
+        "19 pixels (within the slider, the To Color cases match: the law of "
+        "the colors beyond 1 is open)",
+        "aspect=-14.5 length=default toColor=22 toColor=3",
+        {"aspect=-14.5": (7, 0.025), "length=default": (50, 0.8),
+         "toColor=22": (20, 0.13), "toColor=3": (5, 0.02)}),
     "net.sf.openfx.RolloffContrast": (
         "#318: beyond the sliders, slope magnitudes outside [0, 1] put a "
         "shoulder's control points out of order; both sides draw the Bezier "
