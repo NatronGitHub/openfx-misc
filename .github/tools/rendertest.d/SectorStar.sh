@@ -2,17 +2,18 @@
 # The renders of SectorStar, sourced by rendertest.sh (see the format of its test
 # list there).
 # hostDemo's project is 768x576 in canonical coordinates (720x576 pixels, PAR 768/720): every render below runs at
-# that PAR. By default the star is centered at (384, 288), with Radius 0.4 * 576 = 230.4 and a center disc of
-# 0.05 * 230.4. The expected values are printed by SectorStar-expected.py (next to this file), from
-# SupportExt's tools/sectorstar.py, the Python twin of ofxsSectorStar.h, with the plug-in's footprints: a pixel
-# is the parallelogram of its canonical box mapped through the inverse of the Transform, and its color
+# that PAR, except the --par=2 case. By default the star is centered at (384, 288), with Radius 0.4 (a fraction of
+# the project height: 0.4 * 576 = 230.4 canonical units) and a center disc of 0.05 * 230.4. The expected values
+# are printed by SectorStar-expected.py (next to this file), from SupportExt's tools/sectorstar.py, the Python
+# twin of ofxsSectorStar.h, with the plug-in's footprints: a pixel is the parallelogram of its canonical box
+# mapped through the inverse of the Transform, and its color
 # Color 1 * w1 + Color 0 * (win - w1) + Background * (1 - win), with w1 the mean of (1 + s) / 2 inside the star
 # (1/2 in the center disc) and win the fraction of the pixel inside Radius. Some cases need no twin: the whole
 # star over the mean color, the center disc, the background, the half-period and one-period rotations, and
 # the degenerate transforms.
 tests+=(
     # Extent Default: the project (or a connected Source's RoD), in both contexts
-    "SectorStar|net.sf.openfx.SectorStar|general|*|nonconst+bounds=0,0,720,576+value:radius=230.4+value:transformCenter=384,288||-i Source=none"
+    "SectorStar|net.sf.openfx.SectorStar|general|*|nonconst+bounds=0,0,720,576+value:radius=0.4+value:transformCenter=384,288+min=radius:0+display=radius:0,2||-i Source=none"
     "SectorStar generator|net.sf.openfx.SectorStar|generator|*|nonconst+bounds=0,0,720,576||"
     # From Source is checked by default (a new plug-in): 1-1 without a Source
     "SectorStar time domain, no Source|net.sf.openfx.SectorStar|general|float|timedomain=1,1||-i Source=none --frames 1"
@@ -30,12 +31,15 @@ tests+=(
     # the center disc (its corner on the center)
     "SectorStar far pixel|net.sf.openfx.SectorStar|general|float|mean=0.523704492,0.523704492,0.523704492,1+tol=1e-6||-i Source=none --frames 0 --window 500,400,501,401"
     "SectorStar pixel across Radius|net.sf.openfx.SectorStar|general|float|mean=0.492864961,0.492864961,0.492864961,1+tol=1e-6||-i Source=none --frames 0 --window 359,518,360,519"
+    # at PAR 2 (384x576 pixels, the same 768x576 canonical project), the default Radius is still 0.4 of the height,
+    # 230.4: the pixel across it (a Radius of 0.4 of the width, 307.2, would give 0.879692884)
+    "SectorStar PAR 2 default Radius|net.sf.openfx.SectorStar|general|float|value:radius=0.4+mean=0.458006542,0.458006542,0.458006542,1+tol=1e-6||-i Source=none --par=2 --frames 0 --window 191,518,192,519"
     "SectorStar center pixel|net.sf.openfx.SectorStar|general|float|mean=0.499993604,0.499993604,0.499993604,1+tol=1e-6||-i Source=none centerRadius=0 --frames 0 --window 359,287,360,288"
     "SectorStar 7 cycles|net.sf.openfx.SectorStar|general|float|mean=0.848002647,0.848002647,0.848002647,1+tol=1e-6||-i Source=none cycles=7 centerRadius=0 --frames 0 --window 380,290,381,291"
-    # a host without normalised defaults (OFX 1.1, Resolve: --no-normalised-defaults) and an OFX 1.4 host:
-    # the default Radius (0.4 * the project height) and Center (the project's center) are set in canonical
-    # coordinates at the instance creation, so the far pixel is the same
-    "SectorStar defaults, no normalised defaults|net.sf.openfx.SectorStar|general|float|value:radius=230.4+value:transformCenter=384,288+mean=0.523704492,0.523704492,0.523704492,1+tol=1e-6||-i Source=none --no-normalised-defaults --frames 0 --window 500,400,501,401"
+    # a host without normalised defaults (OFX 1.1, Resolve: --no-normalised-defaults) and an OFX 1.4 host: the
+    # default Center (the project's center) is set in canonical coordinates at the instance creation, and Radius,
+    # a plain fraction of the project height, keeps its default 0.4, so the far pixel is the same
+    "SectorStar defaults, no normalised defaults|net.sf.openfx.SectorStar|general|float|value:radius=0.4+value:transformCenter=384,288+mean=0.523704492,0.523704492,0.523704492,1+tol=1e-6||-i Source=none --no-normalised-defaults --frames 0 --window 500,400,501,401"
     "SectorStar far pixel, OFX 1.4 host|net.sf.openfx.SectorStar|general|float|mean=0.523704492,0.523704492,0.523704492,1+tol=1e-6||-i Source=none --ofx14 --frames 0 --window 500,400,501,401"
     # an OFX 1.1 host (no tiles, no multi-resolution, no overlays; byte and float only): the whole project
     "SectorStar OFX 1.1 host|net.sf.openfx.SectorStar|general|byte float|nonconst+bounds=0,0,720,576||-i Source=none --ofx11 --frames 0"
@@ -68,7 +72,7 @@ tests+=(
     "SectorStar translate|net.sf.openfx.SectorStar|general|float|mean=0.019682650,0.019682650,0.019682650,1+tol=1e-6||-i Source=none transformTranslate=10,0 --frames 0 --window 500,400,501,401"
 
     # the canonical box 384-480 x 300-340: the same mean at render scale 1 and 0.5 (the PAR is the project's,
-    # 768/720, in every case: hostDemo keeps it for a Format of another PAR)
+    # 768/720: hostDemo keeps it for a Format of another PAR)
     "SectorStar box|net.sf.openfx.SectorStar|general|float|mean=0.499664170,0.499664170,0.499664170,1+tol=1e-6||-i Source=none --frames 0 --window 360,300,450,340"
     # where the contrast is high: a pixel at render scale 0.5 is the mean of the four full-scale pixels it covers
     # (0.20 to 0.79)
