@@ -8,7 +8,8 @@ table (LUT), to which an ASC Color Decision List (CDL) can be fitted, both expor
 OpenColorIO. Its first two tasks follow the parameters of a reference implementation, and a third
 runs the published distribution transfer of Pitié, Kokaram and Dahyot. This document describes the
 default build; [MatchGrade: the compatibility build](MatchGrade-compat.md) lists what changes with
-`MATCHGRADE_NX_COMPAT`.
+`MATCHGRADE_NX_COMPAT`, and [MatchGrade: a tutorial](MatchGrade-tutorial.md) uses the three tasks
+step by step on frames of Tears of Steel, from reproducing a regrade to exporting the grade.
 
 ## Summary
 
