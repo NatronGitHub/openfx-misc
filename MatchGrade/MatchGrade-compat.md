@@ -3,7 +3,7 @@
 ## TL;DR
 
 MatchGrade's parameters and tasks follow those of a commercial MatchGrade node, the reference
-implementation, and its equations were fitted to that node's renders. Eighteen behaviours of those
+implementation, and its equations were fitted to that node's renders. Seventeen behaviours of those
 renders look like glitches or bugs, and their rule is known, wholly or in part, so the default build
 of MatchGrade fixes them, and a build with the preprocessor macro `MATCHGRADE_NX_COMPAT` reproduces
 them. This document describes them, one by one: what the default build does, what the compatibility
@@ -19,7 +19,7 @@ and those pixels render as values of up to $10^5$; above the range, the same rul
 grade's slope, so that even an identity analysis is not the identity there. Pixels that the 3D LUT
 grades lose their alpha; a node that has never been analysed renders transparent black; one NaN or
 infinite sample turns the table, or every render, into NaN, and so does an empty selection in Match
-Different Clip; Inverted Alpha leaves out every partly transparent pixel; the LAB inverse is not
+Different Clip; the LAB inverse is not
 the inverse of the forward conversion near black; and a float32 rounding of a range moves the top
 node of Match Different Clip's 1D transfer by up to one grid step, an eighth of the range at
 $n = 8$. The CDL has the
@@ -35,7 +35,7 @@ enabled and visible.
 The others only change numbers on frames that an OpenFX host never supplies, or at the threshold
 itself: a one-pixel black border around a small region of definition, and the comparison that the
 CDL fit uses against the threshold. The default build
-fixes all eighteen, and the compatibility build keeps each reference rule in a block of its own,
+fixes all seventeen, and the compatibility build keeps each reference rule in a block of its own,
 for parity tests and for users who need the reference's numbers. Because one of the blocks changes
 parameter defaults, a node that was never analysed reads differently in the two builds.
 
@@ -59,9 +59,9 @@ and compare the pixels with a tolerance that allows for rounding. A known differ
 expected failure, paired with a passing twin that bounds it.
 
 Section 1 says how the compatibility build is made and what it is for. Section 2 describes the
-behaviours that only the compatibility build reproduces, in seventeen sections grouped by the stage
-they belong to: the state of a node that has never been analysed (2.1, 2.2), the application (2.3
-to 2.5, and the CDL render, 2.16), the samples and the domain (2.6 to 2.8), Match Different Clip
+behaviours that only the compatibility build reproduces, in sixteen sections grouped by the stage
+they belong to: the state of a node that has never been analysed (2.1, 2.2), the application (2.3,
+2.4, and the CDL render, 2.16), the samples and the domain (2.6 to 2.8), Match Different Clip
 (2.9 to 2.11), the CDL fit (2.12 to 2.15) and the panel (2.17); section 2.3 holds two behaviours,
 because one reference rule gives both.
 Section 3 explains why the compatibility build changes what a saved project means for a node that
@@ -84,7 +84,7 @@ Match Different Clip (Pitié) has no counterpart in the reference, so the blocks
 reference's tasks, Match Graded Source and Match Different Clip, and Auto-analyze Per Frame. A Pitié
 node in a compatibility build still goes through the code that it shares with them: the blocks that
 act on the node and its parameters, or on the shared table render and CDL code, apply to every task
-(sections 2.1 to 2.5 and 2.12 to 2.17), while those that act on the analysis's samples apply only to
+(sections 2.1 to 2.4 and 2.12 to 2.17), while those that act on the analysis's samples apply only to
 the reference's tasks (sections 2.6 to 2.8), and a Pitié analysis keeps the default build's rules
 there, its identity table for an empty selection included. Sections 2.9 to 2.11 belong to Match
 Different Clip's own transfer, which the Pitié task does not use.
@@ -105,7 +105,7 @@ explains what that means for saved projects.
 
 ### 2.2 The output before any analysis
 
-Code: [MatchGrade.cpp#L2380](MatchGrade.cpp#L2380).
+Code: [MatchGrade.cpp#L2374](MatchGrade.cpp#L2374).
 
 The default build passes the Source through before any analysis: the identity grade, with the
 Source's alpha ([MatchGrade.md, section 4.4](MatchGrade.md#44-before-any-analysis)). The
@@ -153,7 +153,7 @@ $n = 32$ in linear values, where the default build gives 1.0744.
 
 ### 2.4 The output alpha
 
-Code: [MatchGrade.cpp#L2306](MatchGrade.cpp#L2306).
+Code: [MatchGrade.cpp#L2300](MatchGrade.cpp#L2300).
 
 The default build outputs the Source's alpha on every pixel, with either transform
 ([MatchGrade.md, section 4.3](MatchGrade.md#43-the-mask-the-alpha-and-non-finite-colours)). In the
@@ -163,19 +163,9 @@ to every render of the table, with Transform set to 3D LUT and in Auto-analyze P
 to the CDL render, the exact transport or the regraining of the Pitié task. An alpha of 0
 on the graded pixels breaks any compositing that follows the grade.
 
-### 2.5 Inverted Alpha
-
-Code: [MatchGrade.cpp#L570](MatchGrade.cpp#L570).
-
-The default build selects the pixels where $1 - \alpha \gt 0$, alpha below 1, which grades the
-non-white areas of the alpha, the complement of what the matte covers, and never selects a NaN
-alpha. The compatibility build selects alpha $\le 0$, the complement of the Alpha test, in the
-analysis and in the application, as the reference's renders show. The two agree on binary mattes;
-on a soft matte, the reference's rule leaves out every partly transparent pixel.
-
 ### 2.6 Non-finite samples
 
-Code: [MatchGradeCore.cpp#L125](MatchGradeCore.cpp#L125), [MatchGradeCore.cpp#L689](MatchGradeCore.cpp#L689), [MatchGradeCore.cpp#L1219](MatchGradeCore.cpp#L1219), [MatchGradeAnalysis.cpp#L263](MatchGradeAnalysis.cpp#L263), [MatchGrade.cpp#L853](MatchGrade.cpp#L853).
+Code: [MatchGradeCore.cpp#L125](MatchGradeCore.cpp#L125), [MatchGradeCore.cpp#L689](MatchGradeCore.cpp#L689), [MatchGradeCore.cpp#L1219](MatchGradeCore.cpp#L1219), [MatchGradeAnalysis.cpp#L263](MatchGradeAnalysis.cpp#L263), [MatchGrade.cpp#L847](MatchGrade.cpp#L847).
 
 The default build leaves out every sample that is non-finite in any channel of either clip, from
 the domain, the splat and Match Different Clip's clouds, while $N$ still counts the region of
@@ -204,7 +194,7 @@ not identified on non-finite samples, leaves them out in both builds.
 
 ### 2.7 The border of a small region of definition
 
-Code: [MatchGrade.cpp#L767](MatchGrade.cpp#L767).
+Code: [MatchGrade.cpp#L761](MatchGrade.cpp#L761).
 
 The default build samples only the Source's region of definition, and $N$ is its pixel count. When
 a reference frame's region of definition is smaller than its format, the reference gives it a
@@ -217,7 +207,7 @@ Auto-analyze Per Frame.
 
 ### 2.8 An empty Match Different Clip selection
 
-Code: [MatchGrade.cpp#L2047](MatchGrade.cpp#L2047).
+Code: [MatchGrade.cpp#L2041](MatchGrade.cpp#L2041).
 
 When the mask selects no Source or no Target sample, the default build stores the identity table
 and says so in the status line
@@ -475,7 +465,7 @@ plug-in; a compatibility build's CDL differs from its own export in that case.
 
 ### 2.17 The panel of a node made by a script
 
-Code: [MatchGrade.cpp#L1030](MatchGrade.cpp#L1030), [MatchGrade.cpp#L1220](MatchGrade.cpp#L1220).
+Code: [MatchGrade.cpp#L1024](MatchGrade.cpp#L1024), [MatchGrade.cpp#L1214](MatchGrade.cpp#L1214).
 
 The default build sets which parameters are shown and which can be used
 ([MatchGrade.md, section 1.1](MatchGrade.md#11-the-panel)) when the instance is created and on

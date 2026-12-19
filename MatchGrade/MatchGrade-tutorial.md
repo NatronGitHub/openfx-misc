@@ -546,7 +546,7 @@ filled from its neighbours
 ([the threshold](MatchGrade.md#54-the-threshold)).
 
 **Masks select what is matched.** Set **Mask** to **Alpha** to use only the pixels whose alpha is
-above 0, or to **Inverted Alpha** for those whose alpha is below 1. The mask is binary: any selected
+above 0, or to **Inverted Alpha** for those whose alpha is 0, the pixels that Alpha leaves out. The mask is binary: any selected
 pixel gets the full grade, whatever its alpha. In **Match Graded Source** only the Source's alpha
 is read; in the two **Match Different Clip** tasks, both clips' alphas are, which is how you match
 the sky of one shot to the sky of the other when the two shots show different amounts of it. With

@@ -141,7 +141,7 @@ enum AnalysisTypeEnum
 #define kParamMaskHint "Selects pixels with the alpha of the inputs: the analysis uses only the selected pixels, and with Apply Grade to Masked Region only they are graded. A selected pixel gets the full grade, whatever its alpha."
 #define kParamMaskOptionNone "None", "Every pixel is analysed and graded.", "none"
 #define kParamMaskOptionAlpha "Alpha", "Pixels whose alpha is above 0 are selected.", "alpha"
-#define kParamMaskOptionInverted "Inverted Alpha", "Pixels whose alpha is below 1 are selected.", "invertedalpha"
+#define kParamMaskOptionInverted "Inverted Alpha", "Pixels whose alpha is 0 or below are selected.", "invertedalpha"
 enum MaskEnum
 {
     eMaskNone = 0,
@@ -566,14 +566,8 @@ maskSelects(MaskEnum mask,
     case eMaskAlpha:
         return alpha > 0.f;
     case eMaskInverted:
-#ifdef MATCHGRADE_NX_COMPAT
-        // MatchGrade-compat.md, section 2.5: the reference selects alpha <= 0, the complement of
-        // the Alpha test, which leaves out every partly transparent pixel; the default build
-        // selects alpha below 1, the non-white areas
-        return !(alpha > 0.f);
-#else
-        return (1.f - alpha) > 0.f;
-#endif
+        // alpha 0 or below, as the reference does; a NaN alpha is selected by neither test
+        return alpha <= 0.f;
     }
 
     return true;
