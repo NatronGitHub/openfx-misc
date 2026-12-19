@@ -280,6 +280,23 @@ IMAGES["sk_steps"] = {
                   for f, s in zip((.8, .6, .3), (.2, .3, .9))) + ("1",),
     "py": _sk_steps}
 
+
+# Grey levels: runs of 1 or 2 pixels at 11 matte levels from 0 to 1 along
+# x (the same mix as the steps), for the rollback's rule with both clip
+# levels at sizes that are not integers.
+def _sk_greys(x, y):
+    del y  # along x
+    t = ((7 * (x // 2) + 3 * (x // 5)) % 11) / 10. * .619
+    return tuple(s + (f - s) * t for f, s in zip((.8, .6, .3), (.2, .3, .9))
+                 ) + (1.,)
+
+
+_GREYS_T = "(fmod(7 * floor(x / 2) + 3 * floor(x / 5), 11) / 10 * 0.619)"
+IMAGES["sk_greys"] = {
+    "nuke": tuple("%r + (%r - %r) * %s" % (s, f, s, _GREYS_T)
+                  for f, s in zip((.8, .6, .3), (.2, .3, .9))) + ("1",),
+    "py": _sk_greys}
+
 # Two-pixel cells: four 16 x 16 cells, each with a grey pixel at (6, 6) of
 # the cell and a second one at an offset (1, 2), (0, 2), (3, 1) or (1, 3)
 # from it, of mattes about 0.6 and 0.9 (swapped in two cells), on the
@@ -730,8 +747,8 @@ CASES += [
     sk("ScreenKeyer rollback 2, clip 0.2-0.8, ramp",
        dict(BLUE, screenClipMin=.2, screenClipMax=.8,
             screenClipRollback=2.), source="sk_ramp"),
-    # both clip levels: the restored term is the larger of the dilated
-    # black-clipped matte and the twice-clipped matte (not dilated)
+    # both clip levels (ScreenKeyer.md, section 3.2: the cap is a dilation
+    # of the black-clipped matte and the eroded clipped matte clipped again)
     sk("ScreenKeyer rollback 1, clip 0.2-0.8, steps",
        dict(BLUE, screenClipMin=.2, screenClipMax=.8,
             screenClipRollback=1.), source="sk_steps"),
@@ -741,7 +758,16 @@ CASES += [
     sk("ScreenKeyer rollback 3, clip 0.2-0.6, steps",
        dict(BLUE, screenClipMin=.2, screenClipMax=.6,
             screenClipRollback=3.), source="sk_steps"),
-    # below a size of 1 the reference's renders fit no single formula
+    sk("ScreenKeyer rollback 1.5, clip 0.3-0.6, grey levels",
+       dict(BLUE, screenClipMin=.3, screenClipMax=.6,
+            screenClipRollback=1.5), source="sk_greys"),
+    sk("ScreenKeyer rollback 2.5, clip 0.2-0.8, grey levels",
+       dict(BLUE, screenClipMin=.2, screenClipMax=.8,
+            screenClipRollback=2.5), source="sk_greys"),
+    # and in 2D, on the random grey matte
+    sk("ScreenKeyer rollback 2.5, clip 0.2-0.8, random",
+       dict(BLUE, screenClipMin=.2, screenClipMax=.8,
+            screenClipRollback=2.5)),
     sk("ScreenKeyer rollback 0.5, clip 0.2-0.8, steps",
        dict(BLUE, screenClipMin=.2, screenClipMax=.8,
             screenClipRollback=.5), source="sk_steps"),
@@ -866,8 +892,8 @@ ISSUE_ROLLBACK = 718
 ISSUES = {
     ISSUE_GROW_ORDER: "ScreenKeyer: the grow operator's offset order at "
                       "size 2 on grey mattes",
-    ISSUE_ROLLBACK: "ScreenKeyer: Clip Rollback at non-integer sizes and "
-                    "on grey steps",
+    ISSUE_ROLLBACK: "ScreenKeyer: Clip Rollback next to a Colour crop's "
+                    "fill (compatibility build)",
 }
 
 # The known differences. The reference side renders with one thread (see
@@ -890,18 +916,6 @@ KNOWN = {
         # 2.5, 3.5 and 4 included), but at 2 one pixel of the grey matte is
         # 1.6e-4 off, where three or more grey neighbours interact.
         ("ScreenKeyer dilate 2, random", twin(2, 2.6e-4)),
-    ],
-    ISSUE_ROLLBACK: [
-        # Clip Black 0.2 and Clip White 0.8 on the grey steps: the pixel
-        # just left of a higher step (x = 19, where the clipped matte 0.619
-        # is above the unclipped 0.571 and the twice-clipped 0.524) is the
-        # clipped matte in the reference, the unclipped one in ScreenKeyer
-        # (0.048 off); at 1.5 three more columns differ by up to as much.
-        # The ramps at the integer sizes 1 and 2, and the steps at 3 with
-        # Clip White 0.6, match; the non-integer sizes 1.067 (ramp) and 3.2
-        # (steps) differ (see the compatibility mode below).
-        ("ScreenKeyer rollback 1, clip 0.2-0.8, steps", twin(43, .048)),
-        ("ScreenKeyer rollback 1.5, clip 0.2-0.8, steps", twin(139, .048)),
     ],
     # The intended differences (DOCUMENTED): a defect of the reference
     # that ScreenKeyer does not copy (#719), and those of #729, by behaviour.
@@ -967,11 +981,6 @@ KNOWN = {
          twin(83, .11)),
         ("ScreenKeyer PAR of the project, rollback 1.875, clip white 0.6, "
          "ramp", twin(194, .015)),
-        # Below a rollback of 1 with both clip levels, the reference's renders
-        # fit no single formula (asymmetric on steps, as its grow below
-        # 1.5); ScreenKeyer keeps the rule of the sizes from 1 (section 3.2
-        # of ScreenKeyer.md). Five columns differ, by up to 0.066.
-        ("ScreenKeyer rollback 0.5, clip 0.2-0.8, steps", twin(170, .066)),
         # A pre-blur over a pixel of 1e6: the reference's renders leave
         # residues of it along the blur's passes, which come from the order
         # of a running sum (no rule found); ScreenKeyer's blur leaves none.
@@ -1079,8 +1088,9 @@ _COMPAT_FIXED = [
      and _name != "ScreenKeyer PAR of the project"]
 # The other differences of that mode, measured with that build (2026-12-17).
 # Its spatial sizes are 16/15 of the cases' on both sides, so the rollbacks
-# with both clips run at sizes between those of the default cases, and the
-# grow at 2.133 instead of 2.
+# with both clips run at sizes between those of the default cases (they
+# match: the rule of ScreenKeyer.md section 3.2 holds at every size), and
+# the grow at 2.133 instead of 2.
 # In _COMPAT_KNOWN, None takes a case out of the known differences of that
 # mode, and _NO_TWIN keeps it a strict expected failure without a twin.
 _NO_TWIN = "no twin"
@@ -1090,13 +1100,6 @@ _COMPAT_KNOWN = {
         "ScreenKeyer dilate 2, random": None,
     },
     ISSUE_ROLLBACK: {
-        # rollbacks at the non-integer sizes 1.067 and 3.2 (the default
-        # build differs there too, by as much, at square pixels): with both
-        # clips, 32 pixels of the ramp, up to 0.004, and 64 pixels of the
-        # steps, up to 0.051; on the steps at 1.067, 127 pixels, up to 0.048
-        "ScreenKeyer rollback 1, clip 0.2-0.8, steps": twin(138, .048),
-        "ScreenKeyer rollback 1, clip 0.2-0.8, ramp": twin(43, .0041),
-        "ScreenKeyer rollback 3, clip 0.2-0.6, steps": twin(75, .051),
         # with Clip White alone, next to the Colour crop's fill: one pixel,
         # by 0.0185 (a case size of 0.9375, a rollback of 1 on both sides,
         # matches)
@@ -1138,7 +1141,7 @@ _COMPAT_KNOWN = {
 }
 if COMPAT:
     for _issue, _changes in _COMPAT_KNOWN.items():
-        _entries = [(_n, _changes.get(_n, _t)) for _n, _t in KNOWN[_issue]
+        _entries = [(_n, _changes.get(_n, _t)) for _n, _t in KNOWN.get(_issue, [])
                     if _n not in _COMPAT_FIXED]
         _names = {_n for _n, _t in _entries}
         _entries += [(_n, _t) for _n, _t in _changes.items()

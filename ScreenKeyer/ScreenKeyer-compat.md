@@ -74,19 +74,19 @@ is set by hand on the compiler's command line (`-DSCREENKEYER_KL_COMPAT`). The p
 labels and their hints are the same in both builds, and describe the default build. The code of each
 behaviour sits in an `#ifdef SCREENKEYER_KL_COMPAT` block of [ScreenKeyer.cpp](ScreenKeyer.cpp),
 next to the default code, with a comment that says what the renders show and why the default
-differs: the Colour crop's fill in [`cropProcessMatte`](ScreenKeyer.cpp#L1801-L1817), the Inside
-Mask view in the function `render` ([its setup](ScreenKeyer.cpp#L2276-L2282) and [its pixel
-loop](ScreenKeyer.cpp#L2332-L2359)), the screen colour without saturation in the method
+differs: the Colour crop's fill in [`cropProcessMatte`](ScreenKeyer.cpp#L1807-L1823), the Inside
+Mask view in the function `render` ([its setup](ScreenKeyer.cpp#L2282-L2288) and [its pixel
+loop](ScreenKeyer.cpp#L2338-L2365)), the screen colour without saturation in the method
 `ScreenKey::key` ([the test of the screen's saturation](ScreenKeyer.cpp#L1021-L1041) and [the sign
-rule](ScreenKeyer.cpp#L1046-L1050)), the sizes in [`sizeScale`](ScreenKeyer.cpp#L2035-L2041),
-after [its comment](ScreenKeyer.cpp#L2022-L2031), the tuning table in the class `TuningCurve` ([its
+rule](ScreenKeyer.cpp#L1046-L1050)), the sizes in [`sizeScale`](ScreenKeyer.cpp#L2041-L2047),
+after [its comment](ScreenKeyer.cpp#L2028-L2037), the tuning table in the class `TuningCurve` ([its
 table](ScreenKeyer.cpp#L888-L908) and [its reading](ScreenKeyer.cpp#L924-L931)), the 16-bit
-mattes in [`processMatte`](ScreenKeyer.cpp#L1694-L1715) ([after the
-processing](ScreenKeyer.cpp#L1770-L1774)) and the masks in the function `render`
-([inside](ScreenKeyer.cpp#L2303-L2309) and [outside](ScreenKeyer.cpp#L2367-L2371)), the sliders'
-range in [`updateSizeDisplayRanges`](ScreenKeyer.cpp#L2627-L2632), and the source alpha in the
-function `render` ([Add To Inside Mask](ScreenKeyer.cpp#L2311-L2328) and
-[Normal](ScreenKeyer.cpp#L2405-L2415)).
+mattes in [`processMatte`](ScreenKeyer.cpp#L1701-L1722) ([after the
+processing](ScreenKeyer.cpp#L1776-L1780)) and the masks in the function `render`
+([inside](ScreenKeyer.cpp#L2309-L2315) and [outside](ScreenKeyer.cpp#L2373-L2377)), the sliders'
+range in [`updateSizeDisplayRanges`](ScreenKeyer.cpp#L2633-L2638), and the source alpha in the
+function `render` ([Add To Inside Mask](ScreenKeyer.cpp#L2317-L2334) and
+[Normal](ScreenKeyer.cpp#L2411-L2421)).
 
 In the default build, the cases of this section are documented expected failures (their twins bound
 the difference). The same suite has a mode for the compatibility build, set by the environment
@@ -111,8 +111,8 @@ project, so the cases `ScreenKeyer PAR 2, …` repeat the checks at 16/15 there.
 
 The other differences stay expected failures, with twins measured in that mode, all at 16/15 of
 their cases' sizes. Those of sections 2 to 4 are measured at the scaled sizes, where
-`ScreenKeyer dilate 2, random` (2.133) matches and the rollbacks with both clips differ at the
-non-integer sizes that the scaling gives (section 4). The cases
+`ScreenKeyer dilate 2, random` (2.133) and the rollbacks with both clips, at the non-integer sizes
+that the scaling gives, match. The cases
 `ScreenKeyer pre-blur 3, inside mask` (3.2) and `ScreenKeyer pre-blur 3.2, inside mask` (3.413)
 match an inside mask of 0 in Keylight's last column (section 3). The `test_param_ranges.py` probes
 that set a spatial size to 0 or below have no spatial processing, so they lose Keylight's last
@@ -437,13 +437,6 @@ failures whose twins compare the other columns at the standard tolerance; the pr
 second twin on the last column, where 25 of the 32 pixels differ, by up to 0.343, and the last
 column of `ScreenKeyer PAR of the project`, where all 32 pixels differ by up to 1, has no bound.
 
-**Clip Rollback with both clip levels below a size of 1.** From a size of 1, the renders follow the
-rollback of [section 3.2](ScreenKeyer.md#32-rollback), except for the differences of section 4.
-Below 1 they fit no single formula: on grey steps they are asymmetric, as the grow is below 1.5.
-Both builds keep the rule of the sizes from 1, which is continuous and symmetric, and neither
-reproduces the renders below 1. Test: the case `ScreenKeyer rollback 0.5, clip 0.2-0.8, steps`, a
-documented expected failure (five columns differ, by up to 0.066).
-
 **A Screen Softness past the image size.** Up to a box radius of the image size less one (31 on a
 32-pixel image, a softness of 93), the renders follow the radius, as ScreenKeyer's do. From a radius
 of 32 on, ScreenKeyer's blur stops growing ([section 3.3](ScreenKeyer.md#33-softness)), but the
@@ -466,15 +459,9 @@ twin that bounds it.
 $1.6 \times 10^{-4}$ at a Screen Dilate of 2, where three or more grey neighbours interact; pairs of
 grey pixels match at every size measured. Test: the case `ScreenKeyer dilate 2, random`.
 
-**Clip Rollback at non-integer sizes and on grey steps.** At a size of 1 with Clip Black 0.2 and
-Clip White 0.8, on steps of eight grey levels, the pixel just left of a higher step (where the
-clipped matte, 0.619, is above the unclipped one, 0.571, and the twice-clipped one, 0.524) is the
-clipped matte in Keylight's renders and the unclipped matte in ScreenKeyer's, 0.048 apart; at 1.5,
-three more columns differ by as much. With both clips, ramps at the integer sizes 1 and 2 and steps
-with Clip White 0.6 at a size of 3 match, but the non-integer sizes differ in both builds: a ramp at
-1.067 (32 pixels differ, by up to 0.004), steps at 3.2 (64 pixels, up to 0.051). With Clip White
-alone at 1.067, one pixel next to a Colour crop's fill differs, by 0.0185, in the compatibility
-build. Tests: the cases `ScreenKeyer rollback 1, clip 0.2-0.8, steps` and
-`ScreenKeyer rollback 1.5, clip 0.2-0.8, steps`, and in the compatibility mode the cases
-`ScreenKeyer rollback 1, clip 0.2-0.8, ramp`, `ScreenKeyer rollback 3, clip 0.2-0.6, steps` and
-`ScreenKeyer crop Colour, Colour, rollback 1`, at 16/15 of their sizes.
+**Clip Rollback next to a Colour crop's fill.** With Clip White 0.6 alone and a rollback of 1.067,
+one pixel next to the fill of a Colour crop differs, by 0.0185, in the compatibility build; the same
+case at a size of 0.9375, a rollback of 1 on both sides, matches. Everywhere else, the rollback
+follows the rule of [ScreenKeyer.md, section 3.2](ScreenKeyer.md#32-rollback) at every size
+measured, 0.5 to 5, integer or not. Test: the case `ScreenKeyer crop Colour, Colour, rollback 1`, in
+the compatibility mode, at 16/15 of its size.
