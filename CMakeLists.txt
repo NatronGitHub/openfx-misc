@@ -49,11 +49,13 @@
 #   -DOFXMISC_ARM64X=ARM64|ARM64EC -DOFXMISC_ARM64X_DIR=<dir> (MSVC): Arm64X plug-ins, from an ARM64
 #      build then an Arm64EC build (cmake/OFXMiscArm64X.cmake; .github/tools/msvc-build.sh arm64x)
 #   -DOFX_LICENSE=GPL (default) or COMMERCIAL (Natron's NATRON_LICENSE, as in
-#      openfx-gmic): COMMERCIAL builds refuse FFT=fftw3 (FFTW is GPL)
+#      openfx-gmic): COMMERCIAL builds refuse FFT=fftw3 (FFTW is GPL) and leave out MatchGrade's
+#      Match Different Clip (Pitié) (its code ports GPL code)
 #   -DFFT=pocketfft|pow2|fftw3: the FFT of the CImg plugins: pocketfft
 #      (default: header-only, downloaded), pow2 (CImg's own FFT, images padded to a power of two:
 #      slower), or fftw3 (opt-in, GPL only: FFTW >= 3.3.5, found with pkg-config)
-#   -DBUILD_TESTING=ON|OFF (the Test bundle and the functional ctests, tests/formulas),
+#   -DBUILD_TESTING=ON|OFF (the Test bundle and the functional ctests, tests/formulas and
+#      MatchGrade/tests; MatchGrade's Pitié checks need a Python 3 with NumPy),
 #   -DBUILD_DEBUGPROXY=ON|OFF (default: ON in Debug builds)
 #   -DBUILD_TEMPLATES=ON (default OFF): the Templates bundle, the model plug-ins of Templates/
 #      (developers and CI only: it checks that they still compile; not for installation)
@@ -286,9 +288,11 @@ if(BUILD_MISC)
     set(_testrender PLUGIN TestRender SOURCES Test/TestRender.cpp COMBINED_ONLY
       PROPERTIES OFXMISC_SUPPORTEXT_COMPONENTS THREADS)
   endif()
+  # NO_DEPLOY: the pocketfft licence is added below, before ofx_deploy_bundle
   ofx_plugin_bundle_group(Misc
     COMBINED_INFO_PLIST Misc/Info.plist
     ALSO_SEPARATE ${OFXMISC_STANDALONE_BUNDLES}
+    NO_DEPLOY
     COMMON_INCLUDE_DIRECTORIES ${PROJECT_SOURCE_DIR}/Misc ${OFXMISC_GLEXT_INCLUDE_DIR} # randomGenerator.H...
     OUT_TARGETS _misc_targets
     ${OFXMISC_MISC_PLUGINS} ${_testrender})
@@ -303,6 +307,17 @@ if(BUILD_MISC)
       list(APPEND _components OPENMP)
     endif()
     supportext_add_sources(${_t} COMPONENTS ${_components})
+    get_target_property(_pocketfft ${_t} OFXMISC_POCKETFFT)
+    if(_pocketfft) # MatchGrade's alignment: pocketfft_hdronly.h, single-threaded (its calls are)
+      supportext_pocketfft(${_t} NO_MULTITHREADING)
+      # its licence (BSD-3-Clause asks for its notice in binary distributions), in the bundle's
+      # Resources as Licence_pocketfft.txt
+      get_property(_licence GLOBAL PROPERTY SUPPORTEXT_POCKETFFT_LICENCE)
+      set(_misc_fft_licence "${CMAKE_CURRENT_BINARY_DIR}/generated/Licence_pocketfft.txt")
+      configure_file("${_licence}" "${_misc_fft_licence}" COPYONLY)
+      ofx_plugin_resources(${_t} "${_misc_fft_licence}")
+    endif()
+    ofx_deploy_bundle(${_t})
   endforeach()
 endif(BUILD_MISC)
 
@@ -521,6 +536,23 @@ int main() { return ${_driver}_create_screen(0) != 0; }" SHADERTOY_OSMESA_HAS_${
 endif()
 
 ########################################################################
+# Licence (OFX_LICENSE): GPL (default), or COMMERCIAL (Natron's NATRON_LICENSE), which leaves out
+# the GPL-only code: FFTW in the CImg plug-ins (below), and MatchGrade's Match Different Clip
+# (Pitié)
+########################################################################
+set(OFX_LICENSE "GPL" CACHE STRING "GPL, or COMMERCIAL (no FFTW, no MatchGrade Pitié task)")
+set_property(CACHE OFX_LICENSE PROPERTY STRINGS GPL COMMERCIAL)
+if(NOT OFX_LICENSE MATCHES "^(GPL|COMMERCIAL)$")
+  message(FATAL_ERROR "OFX_LICENSE must be GPL or COMMERCIAL, not \"${OFX_LICENSE}\"")
+endif()
+# MatchGrade's Match Different Clip (Pitié) ports GPL-2.0 code (MatchGrade/pitie.h, from
+# https://github.com/frcs/colour-transfer): OFX_LICENSE=COMMERCIAL builds leave it out
+if(OFX_LICENSE STREQUAL "COMMERCIAL")
+  set_property(SOURCE MatchGrade/MatchGrade.cpp MatchGrade/MatchGradePitie.cpp APPEND PROPERTY
+    COMPILE_DEFINITIONS MATCHGRADE_NO_PITIE)
+endif()
+
+########################################################################
 # CImg.ofx.bundle
 ########################################################################
 if(BUILD_CIMG_PLUGINS)
@@ -535,11 +567,6 @@ if(BUILD_CIMG_PLUGINS)
 # SupportExt's pin by supportext_pocketfft(), through CImg's cimg_use_pocketfft, CImg >= 4.0.8), or pow2 (CImg's own FFT,
 # which only handles power-of-two sizes: the images are padded to the next power of two). Empty
 # (default): pocketfft. COMMERCIAL builds can't use FFTW.
-set(OFX_LICENSE "GPL" CACHE STRING "GPL, or COMMERCIAL (no FFTW)")
-set_property(CACHE OFX_LICENSE PROPERTY STRINGS GPL COMMERCIAL)
-if(NOT OFX_LICENSE MATCHES "^(GPL|COMMERCIAL)$")
-  message(FATAL_ERROR "OFX_LICENSE must be GPL or COMMERCIAL, not \"${OFX_LICENSE}\"")
-endif()
 set(FFT "" CACHE STRING "FFT of the CImg plug-ins: pocketfft (empty: the default), pow2, or fftw3 (GPL only)")
 set_property(CACHE FFT PROPERTY STRINGS "" pocketfft pow2 fftw3)
 if(FFT)
@@ -704,6 +731,65 @@ if(BUILD_TESTING)
   # the plug-ins' code generation (OFX_OPTFLAG, OFX_X86_64_V2), for the formulas it checks
   ofx_target_optflag(functional_infinite_limits)
   add_test(NAME functional_infinite_limits COMMAND functional_infinite_limits)
+endif()
+
+########################################################################
+# functional_matchgrade_pitie_cxx17, _cxx20 (ctest, BUILD_TESTING): MatchGrade/tests/test_pitie.cpp runs
+# MatchGrade's pitie.h, built as C++17 and as C++20 with the plug-ins' code generation, on the
+# synthetic cases of MatchGrade/tests/cpp_check.py, which compares its results with those of
+# pitie.py (MatchGrade.md, section 14). Needs a Python 3 with NumPy; not added without one.
+########################################################################
+if(BUILD_TESTING)
+  find_package(Python3 COMPONENTS Interpreter)
+  set(_mg_numpy FALSE)
+  if(Python3_Interpreter_FOUND)
+    execute_process(COMMAND ${Python3_EXECUTABLE} -c "import numpy" RESULT_VARIABLE _mg_numpy_result
+      OUTPUT_QUIET ERROR_QUIET)
+    if(_mg_numpy_result EQUAL 0)
+      set(_mg_numpy TRUE)
+    endif()
+  endif()
+  foreach(_std 17 20)
+    set(_t functional_matchgrade_pitie_cxx${_std})
+    add_executable(${_t} MatchGrade/tests/test_pitie.cpp)
+    set_target_properties(${_t} PROPERTIES CXX_STANDARD ${_std} CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+    target_include_directories(${_t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/MatchGrade)
+    ofx_target_optflag(${_t})
+    if(_mg_numpy)
+      add_test(NAME ${_t} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/MatchGrade/tests/cpp_check.py
+        $<TARGET_FILE:${_t}> ${CMAKE_CURRENT_BINARY_DIR}/${_t}.cases)
+    else()
+      if(Python3_Interpreter_FOUND)
+        message(STATUS "${_t}: ${Python3_EXECUTABLE} has no NumPy, test not added (set Python3_EXECUTABLE to a Python 3 with NumPy)")
+      else()
+        message(STATUS "${_t}: no Python 3 found, test not added (set Python3_EXECUTABLE to a Python 3 with NumPy)")
+      endif()
+    endif()
+  endforeach()
+  # functional_matchgrade_core: MatchGrade/tests/test_core.cpp checks the bases E_k and the .csp
+  # round trips (MatchGrade.md, sections 6.4 and 11), and, when CMake finds OpenColorIO, that its
+  # readers read the exports as the plug-in applies them
+  add_executable(functional_matchgrade_core MatchGrade/tests/test_core.cpp MatchGrade/MatchGradeCore.cpp
+    MatchGrade/MatchGradeExport.cpp MatchGrade/MatchGradeAnalysis.cpp)
+  set_target_properties(functional_matchgrade_core PROPERTIES CXX_STANDARD ${OFX_CXX_STANDARD} CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+  target_include_directories(functional_matchgrade_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/MatchGrade ${OFXMISC_SUPPORTEXT_DIR})
+  ofx_target_optflag(functional_matchgrade_core)
+  find_package(OpenColorIO CONFIG QUIET)
+  if(OpenColorIO_FOUND)
+    target_compile_definitions(functional_matchgrade_core PRIVATE MATCHGRADE_TEST_OCIO)
+    target_link_libraries(functional_matchgrade_core PRIVATE OpenColorIO::OpenColorIO)
+  else()
+    message(STATUS "functional_matchgrade_core: no OpenColorIO, its comparisons not built")
+  endif()
+  add_test(NAME functional_matchgrade_core COMMAND functional_matchgrade_core ${CMAKE_CURRENT_BINARY_DIR})
+  # functional_matchgrade_hostdemo (OFX_BUILD_HOSTDEMO): MatchGrade/tests/hostdemo_check.py renders
+  # the build tree's MatchGrade on hostDemo: Smoothness 0, and the panel states at the begin-edit
+  # and end-edit actions (MatchGrade.md, sections 1.1 and 12.7)
+  if(OFX_BUILD_HOSTDEMO AND Python3_Interpreter_FOUND)
+    add_test(NAME functional_matchgrade_hostdemo COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/MatchGrade/tests/hostdemo_check.py $<TARGET_FILE:hostDemo> ${OFX_PLUGIN_BUILD_DIR}
+      ${CMAKE_CURRENT_BINARY_DIR}/functional_matchgrade_hostdemo.out)
+  endif()
 endif()
 
 ########################################################################

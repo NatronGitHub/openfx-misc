@@ -543,6 +543,14 @@ KNOWN = {
 # The documented differences (#318): intended or decided, with the same
 # (reason, params) entries and the same strict expected failure as KNOWN.
 DOCUMENTED = {
+    "net.sf.openfx.MatchGrade": (
+        "#318: LUT Resolution's hard limits are 2 to 128 and Iterations' 0 to 100, where the "
+        "reference's knobs declare 8 to 64 and 0 to 20 as forced ranges; the reference stores "
+        "and analyses a scripted value beyond them (LUT Resolution 2 to 128, Iterations up to "
+        "100), and the plug-in's limits bound that: 128 keeps the stored block at 33.6 MB and "
+        "100 bounds the analysis time; the sliders are the reference's (MatchGrade.md, the "
+        "appendix)",
+        "lutres iterations"),
     "net.sf.openfx.ScreenKeyer": (
         "#318: the reference's sliders of the sizes in pixels span 0.028 of "
         "the width of the project's format (57.344 for 2048 pixels, -57.344 "
@@ -912,6 +920,8 @@ PROBE_CASE_NAMES = {
     cases.ofx_id("Ramp"): "Ramp defaults",
     # a black screen colour (the default) keys nothing
     "net.sf.openfx.ScreenKeyer": "ScreenKeyer blue screen",
+    # the CDL's knobs matter only in a CDL render, locked so that the fit keeps them
+    "net.sf.openfx.MatchGrade": "MatchGrade CDL render, locked",
 }
 
 # The params probed with another case than the plug-in's probe case:
@@ -1832,6 +1842,14 @@ if cases.MODULES["ScreenKeyer"].COMPAT:
         + " " + _SK_COLUMN,
         dict({_k: _b for _k, _b in _sk[2].items() if _k not in _SK_MATCHED},
              **{"*": (43, 1.1)}))
+# MatchGrade's CDL defaults are the identity (offset 0, power 1); the reference's fresh node has
+# offset 1 and power 0 (MatchGrade-compat.md, section 2.1), so the probes at the default render
+# another CDL; the compatibility build has the reference's defaults.
+if not cases.MODULES["MatchGrade"].COMPAT:
+    DOCUMENTED_RENDERS["net.sf.openfx.MatchGrade"] = (
+        "#318: the CDL defaults of a fresh node are the identity, offset 0 and power 1, where the "
+        "reference's are offset 1 and power 0 (MatchGrade-compat.md, section 2.1)",
+        "offset=default power=default", {"offset=default": ALL_DIFFER, "power=default": ALL_DIFFER})
 EXPECTED_RENDERS = dict(KNOWN_RENDERS, **DOCUMENTED_RENDERS)
 
 

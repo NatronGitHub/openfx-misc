@@ -13,6 +13,8 @@ and they are separate from openfx-misc's own tests (`.github/tools`).
   cases), and `cases/__init__.py` gathers the modules (`import cases`:
   `cases.CASES`, `cases.ISSUES`, `cases.IMAGES`...).
 - `harness.py`: the Nuke and hostDemo runners, PFM files and comparison.
+  The node classes that only NukeX has (`NUKEX_NODE_CLASSES`: MatchGrade)
+  run in a NukeX session (`--nukex`), which Nuke Non-Commercial includes.
 - `test_compatibility.py`, `conftest.py`, `pytest.ini`: the pytest suite.
 - `test_param_order.py`: for each plug-in with cases, its parameters must
   be in the same relative order as the knobs of the Nuke node (maintainer
@@ -31,6 +33,10 @@ and they are separate from openfx-misc's own tests (`.github/tools`).
   reason in the test). It uses the name
   mapping of `test_param_order.py`, and one Nuke process per plug-in for
   the renders.
+- `test_matchgrade_panel.py`: MatchGrade's panel states (enabled and
+  visible) of a node made by a script, against the reference's, and after
+  its panel was opened, against the states recorded on the reference's
+  interface (`PANEL_OPENED` in `cases/MatchGrade.py`).
 
 A case that matches is a plain test. A known difference is a strict
 expected failure whose reason is the GitHub issue that records it (label
@@ -126,4 +132,6 @@ Test ids are `<plug-in>/<case>`, e.g. `Merge/over alpha outside 0-1`:
 `-k Merge` selects one plug-in. `--keep DIR` keeps the scripts, logs and
 images of each case for inspection. `SCREENKEYER_KL_COMPAT=1` runs the
 ScreenKeyer cases in their compatibility mode, for a ScreenKeyer built with
-`-DSCREENKEYER_KL_COMPAT` (see `cases/ScreenKeyer.py`).
+`-DSCREENKEYER_KL_COMPAT` (see `cases/ScreenKeyer.py`), and
+`MATCHGRADE_NX_COMPAT=1` runs the MatchGrade cases in theirs, for a
+MatchGrade built with `-DMATCHGRADE_NX_COMPAT` (see `cases/MatchGrade.py`).

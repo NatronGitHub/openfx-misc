@@ -231,7 +231,8 @@ Third-party code: the CImg plugins use [CImg](https://github.com/GreycLab/CImg)
 (ConvolveCImg, DefocusCImg, ZDefocusCImg), [pocketfft](https://github.com/mreineck/pocketfft)
 (BSD-3-Clause, header-only, downloaded at build time; the default), or optionally
 [FFTW](https://www.fftw.org) (GPL, opt-in). Builds with pocketfft include its licence,
-`Licence_pocketfft.txt`, in `CImg.ofx.bundle/Contents/Resources`.
+`Licence_pocketfft.txt`, in `CImg.ofx.bundle/Contents/Resources`. MatchGrade's alignment also
+uses pocketfft, and `Misc.ofx.bundle/Contents/Resources` has the same licence file.
 
 Contents
 --------
@@ -299,6 +300,7 @@ grouping).
 * HueShiftOFX: Shift the hue and change the saturation in CIE XYZ space, with a single 3x3 matrix.
 * InvertOFX: Inverse the selected channels.
 * Log2LinOFX: Convert from/to the logarithmic space used by Cineon files
+* MatchGrade: Match the colours of one clip to another with a 3D LUT or a CDL, from a graded version of the same shot or from a different clip.
 * Math/AddOFX: Add a constant to the selected channels.
 * Math/ClipTestOFX: Draw zebra stripes on all pixels outside of the specified range.
 * Math/ColorMatrixOFX: Multiply the RGBA channels by an arbitrary 4x4 matrix.
@@ -537,7 +539,8 @@ to the prefix (or absolute). The main options are:
   the other.
 - `-DFFT=pocketfft|pow2|fftw3`: the FFT of the CImg plugins, see [CImg.h and FFT](#cimgh-and-fft) below
   (default `pocketfft`; `fftw3` is opt-in), and `-DOFX_LICENSE=GPL` (default) or
-  `COMMERCIAL` (Natron's `NATRON_LICENSE`, as openfx-gmic's option), which refuses `fftw3`.
+  `COMMERCIAL` (Natron's `NATRON_LICENSE`, as openfx-gmic's option), which refuses `fftw3`
+  and leaves out MatchGrade's Match Different Clip (Pitié) task, whose code ports GPL code.
   With MSVC, the CImg.h patches need a POSIX `sh` in the `PATH` (e.g. Git for
   Windows'), or `-DCIMG_PATCH_SH=<path>`.
 - `-DBUILD_TESTING=ON` and `-DBUILD_DEBUGPROXY=ON`: the Test and

@@ -319,6 +319,28 @@ pfm("ends17.pfm", 17, 1, lambda x, y, c: 1. if x in (0, 16) else 0.)
 # impulse3.pfm: impulse.pfm times 3 (a difference above 1 for Sharpen and Soften, #313)
 pfm("impulse3.pfm", 64, 48, lambda x, y, c: 3. if (x, y) == (32, 24) else 0.)
 pfm("delta.pfm", 1, 1, lambda x, y, c: 1.)
+# MatchGrade: mgsrc.pfm, a 64x48 PF of pseudo-random colours in [0.05, 0.95); mggain.pfm, its grade by the
+# gain (1.5, 1, 0.7) (Match Graded Source: the table is the gain, exactly); mgpow.pfm, its grade
+# 1.1 x^1.2 (a CDL of slope 1.1, offset 0, power 1.2 in each channel); mgother.pfm, other colours
+# (0.9 u^1.5 + 0.02, Match Different Clip's Target); mghalf.pfm, alpha 1 on the columns x < 32, else 0;
+# mgtex.pfm, a 128x96 PF texture without a repeated pattern (Gaussian blobs on two slow waves), and
+# mgshift.pfm, mgtex moved by (3, 2) (Target pixel (x, y) shows the Source at (x - 3, y - 2)), for Align
+def mgs(x, y, c):
+    return 0.05 + 0.9 * (((x * 7919 + y * 104729 + c * 4099) * 2654435761) % 1000003) / 1000003.
+pfm("mgsrc.pfm", 64, 48, mgs)
+pfm("mggain.pfm", 64, 48, lambda x, y, c: mgs(x, y, c) * (1.5, 1., .7)[c])
+pfm("mgpow.pfm", 64, 48, lambda x, y, c: 1.1 * mgs(x, y, c) ** 1.2)
+pfm("mgother.pfm", 64, 48, lambda x, y, c: 0.9 * mgs(x + 101, y + 57, c) ** 1.5 + 0.02)
+pfm("mghalf.pfm", 64, 48, lambda x, y, c: 1. if x < 32 else 0., nc=1)
+import math
+_blobs = [((37 * i) % 128, (53 * i + 11) % 96, 3 + (i * 7) % 9, 0.1 + 0.05 * (i % 5)) for i in range(40)]
+def mgtex(x, y, c):
+    v = 0.4 + 0.1 * math.sin(0.11 * x + 0.07 * y + c) + 0.08 * math.sin(0.05 * x - 0.13 * y + 2 * c)
+    for bx, by, r, a in _blobs:
+        v += a * math.exp(-((x - bx) ** 2 + (y - by) ** 2) / (2. * r * r)) * (1. + 0.3 * c)
+    return v
+pfm("mgtex.pfm", 128, 96, mgtex)
+pfm("mgshift.pfm", 128, 96, lambda x, y, c: mgtex(x - 3, y - 2, c))
 # diffa.pfm, diffb.pfm: 64x48 PF solid colours (0.25,0.5,0.75) and (0.5,0.5,0.25), for Difference
 # with opaque inputs (#opaque)
 pfm("diffa.pfm", 64, 48, lambda x, y, c: (0.25, 0.5, 0.75)[c])

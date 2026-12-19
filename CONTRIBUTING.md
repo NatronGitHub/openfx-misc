@@ -73,7 +73,7 @@ OpenFX plug-in directories. The main options (all of them are described in the
 | `BUILD_MISC`, `BUILD_CIMG_PLUGINS`, `BUILD_SHADERTOY` | which bundles to build (default `ON`) |
 | `BUILD_TESTING`, `BUILD_DEBUGPROXY` | the Test and DebugProxy bundles (default: `ON` in Debug builds) |
 | `BUILD_TEMPLATES` | the Templates bundle (default `OFF`): builds the model plug-ins of `Templates/`, to check that they still compile; not meant to be installed |
-| `FFT`, `OFX_LICENSE` | the FFT of the CImg plug-ins (`pocketfft`, `pow2`, `fftw3`), and `GPL` or `COMMERCIAL` (no FFTW) |
+| `FFT`, `OFX_LICENSE` | the FFT of the CImg plug-ins (`pocketfft`, `pow2`, `fftw3`), and `GPL` or `COMMERCIAL` (no FFTW, no MatchGrade Pitié task) |
 | `USE_OSMESA`, `OSMESA_PATH`, `LLVM_PATH` | Shadertoy CPU rendering with OSMesa |
 | `OFX_BUILD_HOSTDEMO` | also build openfx's `hostDemo` into `<prefix>/bin`, for the tests below |
 | `OFXMISC_SUPPORTEXT_DIR` | build with another openfx-supportext checkout |
