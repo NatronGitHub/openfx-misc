@@ -253,8 +253,8 @@ jobs:
         env:
           RENDERTEST_ONLY: ${{ matrix.rendertest_only }}
         # (-j: the test cases on every core, their output in order; OpenMP pow2: half as many cases at a
-        # time as cores, with OMP_NUM_THREADS=2, as on Ubuntu: CImgDefocus and CImgZDefocus run on two
-        # threads, CImgConvolve, a CImg filter, on one in hostDemo; see ci.yml)
+        # time as cores, with OMP_NUM_THREADS=2, as on Ubuntu: each render on two threads, hostDemo
+        # --threads 2 included; see ci.yml)
         run: |
           jobs=$(sysctl -n hw.ncpu)
           if [ -n "$RENDERTEST_ONLY" ]; then
@@ -350,8 +350,8 @@ jobs:
         timeout-minutes: ${{ matrix.config == 'debug' && 50 || 15 }}
         run: |
           # -j: half as many test cases at a time as cores (their output in order), with
-          # OMP_NUM_THREADS=2, as ci.yml (which says which plug-ins it applies to; the CImg filters of
-          # CImgFilter.h run on one thread in hostDemo); debug (-O0) too
+          # OMP_NUM_THREADS=2, each render on two threads (hostDemo --threads 2 included), as ci.yml;
+          # debug (-O0) too
           jobs=$(( $(nproc) / 2 > 1 ? $(nproc) / 2 : 1 ))
           export OMP_NUM_THREADS=2
           [ "${{ matrix.config }}" != debug ] || export RENDERTEST_DEBUG=1
@@ -460,9 +460,10 @@ jobs:
         # and TestOpenGL, hostDemo --gpu=opengl) get a WGL context on Mesa llvmpipe
         # (RENDERTEST_GPU=require: they must run). It includes the CImgConvolve renders (above). A
         # hung render is killed after RENDERTEST_TIMEOUT (taskkill on Windows, #508).
-        # Linux runs it in 5 to 7 minutes; Windows starts processes about three times slower, so the
-        # test cases run as many at a time as cores (-j, their output in order; no OpenMP in this
-        # build, so no OMP_NUM_THREADS).
+        # Linux runs it in 5 to 7 minutes; Windows starts processes about three times slower. As on
+        # Linux, each render runs on 2 threads (OMP_NUM_THREADS=2: rendertest.sh gives hostDemo
+        # --threads 2, the CPU count of its multi-thread suite, which needs no OpenMP), half as many
+        # cases at a time as cores (-j, their output in order).
         if: matrix.rendertest == 'full'
         timeout-minutes: 30
         env:
@@ -472,7 +473,8 @@ jobs:
           set -eo pipefail
           mesa="$(cygpath -u "$RUNNER_TEMP")/mesa"
           cp install-${{ matrix.config }}/bin/hostDemo.exe "$mesa/"
-          HOSTDEMO="$mesa/hostDemo.exe" .github/tools/rendertest.sh -j "$(nproc)" install-${{ matrix.config }}
+          export OMP_NUM_THREADS=2
+          HOSTDEMO="$mesa/hostDemo.exe" .github/tools/rendertest.sh -j "$(( $(nproc) / 2 > 1 ? $(nproc) / 2 : 1 ))" install-${{ matrix.config }}
 
   # Windows MSVC: the downloadable weekly Windows builds (#203). They are built with MSVC, since users
   # also run them in third-party hosts. .github/tools/msvc-build.sh (also run by ci.yml for arm64x,

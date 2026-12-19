@@ -49,7 +49,7 @@
 #include "ofxsCopier.h"
 #include "ofxsMacros.h"
 #include "ofxsCoords.h"
-#include "ofxsChoiceToEnum.h"
+#include "ofxsParamHelpers.h"
 #include "ofxsTime.h"
 #include "../FrameRange/FrameRangeBeforeAfter.h"
 

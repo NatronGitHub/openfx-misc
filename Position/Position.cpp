@@ -27,7 +27,7 @@
 #include <iostream>
 
 #include "ofxsCoords.h"
-#include "ofxsNormalisedDefaults.h"
+#include "ofxsParamHelpers.h"
 #include "ofxsMacros.h"
 #include "ofxsCopier.h"
 #include "ofxsPositionInteract.h"
@@ -84,7 +84,7 @@ public:
         assert(_translate);
 
         // Hosts that ignore normalised defaults (e.g. Resolve) give the normalised values as is: convert
-        // the ones that still equal their default (#236, see ofxsNormalisedDefaults.h). Last, since
+        // the ones that still equal their default (#236, see ofxsParamHelpers.h). Last, since
         // setValue() may call changedParam().
         ofxsDenormaliseUntouchedDefault(*this, *_translate, /*isPosition=*/true);
     }
@@ -370,7 +370,7 @@ PositionPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamTranslateLabel);
         param->setHint(kParamTranslateHint);
         param->setDoubleType(eDoubleTypeXYAbsolute);
-        ofxsSetDefaultCoordinateSystemNormalised(*param); // see ofxsNormalisedDefaults.h (#236)
+        ofxsSetDefaultCoordinateSystemNormalised(*param); // see ofxsParamHelpers.h (#236)
         param->setDefault(0., 0.);
         param->setDisplayRange(-10000, -10000, 10000, 10000); // Resolve requires display range or values are clamped to (-1,1)
         hostHasNativeOverlayForPosition = param->getHostHasNativeOverlayHandle();

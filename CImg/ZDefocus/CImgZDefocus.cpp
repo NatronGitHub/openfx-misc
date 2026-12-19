@@ -40,8 +40,8 @@
 #include "ofxsCopier.h" // fillBlack
 #include "ofxsFilter.h" // the resize filters of the Image filter
 #include "ofxsMaskMix.h"
-#include "ofxsNormalisedDefaults.h"
-#include "ofxsOpenMP.h" // ofxsPinOpenMPRuntime
+#include "ofxsParamHelpers.h"
+#include "ofxsThreadSuite.h" // ofxsPinOpenMPRuntime
 #ifdef OFX_EXTENSIONS_NATRON
 #include "ofxNatron.h"
 #endif
@@ -1012,7 +1012,7 @@ public:
         updateGUI();
         // Hosts that ignore normalised defaults (OFX 1.1 hosts such as VEGAS, and Resolve) give the
         // normalised value as is: convert it if it is still the default (#66, see
-        // ofxsNormalisedDefaults.h). Last, since setValue() may call changedParam().
+        // ofxsParamHelpers.h). Last, since setValue() may call changedParam().
         ofxsDenormaliseUntouchedDefault(*this, *_focusPoint, /*isPosition=*/true);
     }
 
@@ -1878,7 +1878,7 @@ ZDefocusPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamFocusPointLabel);
         param->setHint(kParamFocusPointHint);
         param->setDoubleType(eDoubleTypeXYAbsolute);
-        ofxsSetDefaultCoordinateSystemNormalised(*param); // see ofxsNormalisedDefaults.h (#66)
+        ofxsSetDefaultCoordinateSystemNormalised(*param); // see ofxsParamHelpers.h (#66)
         param->setDefault(0.5, 0.5);
         param->setDisplayRange(-10000, -10000, 10000, 10000); // Resolve requires display range or values are clamped to (-1,1)
         if ( param->getHostHasNativeOverlayHandle() ) {

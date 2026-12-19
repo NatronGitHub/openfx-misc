@@ -44,11 +44,10 @@
 #include "ofxsMacros.h"
 #include "ofxsCopier.h"
 #include "ofxsCoords.h"
-#include "ofxsNormalisedDefaults.h"
+#include "ofxsParamHelpers.h"
 #include "ofxsGenerator.h" // for format-related parameters
 #include "ofxsFormatResolution.h" // for format-related enums
 #include "ofxsMultiThread.h" // getNumCPUs
-#include "ofxsChoiceToEnum.h"
 #include "ofxColour.h" // kOfxImageEffectColourManagement*
 #include "ofxDialog.h" // kOfxDialogSuite
 #include "ofxDrawSuite.h" // kOfxDrawSuite
@@ -1281,7 +1280,7 @@ NoOpPluginFactory::describeInContext(ImageEffectDescriptor &desc,
             Double2DParamDescriptor* param = desc.defineDouble2DParam(kParamRectangleInteractBtmLeft);
             param->setLabel(kParamRectangleInteractBtmLeftLabel);
             param->setDoubleType(eDoubleTypeXYAbsolute);
-            ofxsSetDefaultCoordinateSystemNormalised(*param); // see ofxsNormalisedDefaults.h (#236)
+            ofxsSetDefaultCoordinateSystemNormalised(*param); // see ofxsParamHelpers.h (#236)
             param->setDefault(0., 0.);
             param->setDisplayRange(-10000, -10000, 10000, 10000); // Resolve requires display range or values are clamped to (-1,1)
             param->setIncrement(1.);
@@ -1298,7 +1297,7 @@ NoOpPluginFactory::describeInContext(ImageEffectDescriptor &desc,
             Double2DParamDescriptor* param = desc.defineDouble2DParam(kParamRectangleInteractSize);
             param->setLabel(kParamRectangleInteractSizeLabel);
             param->setDoubleType(eDoubleTypeXY);
-            ofxsSetDefaultCoordinateSystemNormalised(*param); // see ofxsNormalisedDefaults.h (#236)
+            ofxsSetDefaultCoordinateSystemNormalised(*param); // see ofxsParamHelpers.h (#236)
             param->setDefault(1., 1.);
             param->setRange(0., 0., DBL_MAX, DBL_MAX); // Resolve requires range and display range or values are clamped to (-1,1)
             param->setDisplayRange(0, 0, 10000, 10000); // Resolve requires display range or values are clamped to (-1,1)

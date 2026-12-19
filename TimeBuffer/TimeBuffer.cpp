@@ -34,7 +34,7 @@
 #include "ofxsMacros.h"
 #include "ofxsThreadSuite.h"
 #include "ofxsMultiThread.h"
-#include "ofxsChoiceToEnum.h"
+#include "ofxsParamHelpers.h"
 #ifdef OFX_EXTENSIONS_NATRON
 #include "ofxNatron.h"
 #endif

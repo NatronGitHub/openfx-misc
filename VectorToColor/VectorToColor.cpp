@@ -26,7 +26,7 @@
 #include "ofxsProcessing.H"
 #include "ofxsMacros.h"
 #include "ofxsLut.h"
-#include "ofxsChoiceToEnum.h"
+#include "ofxsParamHelpers.h"
 
 using namespace OFX;
 

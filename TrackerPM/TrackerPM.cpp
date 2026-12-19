@@ -35,7 +35,7 @@
 #include "ofxsMultiThread.h"
 #include "ofxsNonFinite.h" // finiteSample
 #include "ofxsAnalysisScope.h" // InAnalysisScope, ProgressScope
-#include "ofxsNormalisedDefaults.h"
+#include "ofxsParamHelpers.h"
 #include <mutex>
 
 using namespace OFX;
@@ -142,7 +142,7 @@ public:
         assert(_center && _offset && _innerTopRight && _innerBtmLeft && _outerTopRight && _outerBtmLeft);
 
         // Hosts that ignore normalised defaults (e.g. Resolve) give the normalised value as is: convert
-        // it if it still equals its default (#263, see ofxsNormalisedDefaults.h). Last, since
+        // it if it still equals its default (#263, see ofxsParamHelpers.h). Last, since
         // setValue() may call changedParam().
         ofxsDenormaliseUntouchedDefault(*this, *_center, /*isPosition=*/true);
     }
@@ -1014,7 +1014,7 @@ TrackerPMPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setHint(kParamTrackingCenterPointHint);
         param->setInstanceSpecific(true);
         param->setDoubleType(eDoubleTypeXYAbsolute);
-        ofxsSetDefaultCoordinateSystemNormalised(*param); // see ofxsNormalisedDefaults.h (#263)
+        ofxsSetDefaultCoordinateSystemNormalised(*param); // see ofxsParamHelpers.h (#263)
         param->setDefault(0.5, 0.5);
         param->setDisplayRange(-10000, -10000, 10000, 10000); // Resolve requires display range or values are clamped to (-1,1)
         param->setIncrement(1.);

@@ -36,7 +36,7 @@
 #include "ofxsCoords.h"
 #include "ofxsMaskMix.h"
 #include "ofxsMacros.h"
-#include "ofxsChoiceToEnum.h"
+#include "ofxsParamHelpers.h"
 #include "ofxsMultiPlane.h"
 #include "ofxsMaskFromInput.h"
 #include "ofxsThreadSuite.h"

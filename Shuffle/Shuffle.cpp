@@ -31,7 +31,7 @@
 #include "ofxsMacros.h"
 #include "ofxsCoords.h"
 #include "ofxsMultiPlane.h"
-#include "ofxsChoiceToEnum.h"
+#include "ofxsParamHelpers.h"
 #include "ofxsTime.h"
 
 using namespace OFX;

@@ -35,7 +35,7 @@
 #endif
 #include "ofxsProcessing.H"
 #include "ofxsMerging.h"
-#include "ofxsChoiceToEnum.h"
+#include "ofxsParamHelpers.h"
 #include "ofxsMultiPlane.h"
 #include "ofxsCoords.h"
 #include "ofxsRGBAProcessing.h" // ofxsPremultDescribeParamChanged

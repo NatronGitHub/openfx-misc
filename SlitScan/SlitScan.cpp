@@ -37,7 +37,7 @@
 #include "ofxsCoords.h"
 #include "ofxsCopier.h"
 #include "ofxsMacros.h"
-#include "ofxsChoiceToEnum.h"
+#include "ofxsParamHelpers.h"
 
 using namespace OFX;
 

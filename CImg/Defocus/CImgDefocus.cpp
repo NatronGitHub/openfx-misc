@@ -36,7 +36,7 @@
 #include "ofxsCoords.h"
 #include "ofxsCopier.h" // fillBlack
 #include "ofxsMaskMix.h"
-#include "ofxsOpenMP.h" // ofxsPinOpenMPRuntime
+#include "ofxsThreadSuite.h" // ofxsPinOpenMPRuntime
 #ifdef OFX_EXTENSIONS_NATRON
 #include "ofxNatron.h"
 #endif

@@ -512,82 +512,19 @@ fi
 [ -s "$work/plugins.txt" ] || { echo "no plug-in found in $plugins${only:+ matching $only}"; exit 1; }
 echo "$(wc -l < "$work/plugins.txt" | tr -d ' ') plug-ins (identifier and major version) in $(ls "$work/path" | wc -l | tr -d ' ') bundles"
 
-# The majors, against the previous release (tests/released-versions.txt: line 1 is
-# "# release <tag> <date>", line 2 "# bundles <bundle>...", the bundles that the release
-# shipped, then "identifier major" lines; no later line starts with "# release " or
-# "# bundles "). Only the plug-ins of those bundles are checked. A tree
-# without the file (an older release tag) is not checked.
+# The majors, against the previous release (tests/released-versions.txt, which names the
+# release and the bundles that it shipped), by SupportExt's tools/released_versions.py check
+# (its docstring gives the rule and the format; it also warns when a newer release is merged
+# into HEAD). Only the plug-ins of those bundles are checked. A tree without the file (an older
+# release tag) is not checked. The tool is that of the SupportExt being built (--supportext, as in
+# SupportExt's CI, which tests its own tool so), else of the submodule.
 majors_rc=0
 released=$top/tests/released-versions.txt
+rv_tools=${supportext:-$top/SupportExt}/tools
 if [ -f "$released" ]; then
     # exit status: 3 for a plug-in above its allowed major, 2 for a malformed file (and 1 for
-    # a Python error)
-    python3 -I - "$work/plugins.txt" "$released" "$top" << 'EOF' || majors_rc=$?
-import re
-import subprocess
-import sys
-release, bundles, base = None, None, {}
-with open(sys.argv[2]) as f:
-    for num, line in enumerate(f, 1):
-        words = line.split()
-        if num == 1 and line.startswith("# release ") and len(words) >= 3:
-            release = words[2]
-        elif num == 2 and line.startswith("# bundles ") and len(words) >= 3:
-            bundles = set(words[2:])
-        elif num > 2 and line.startswith(("# release ", "# bundles ")):
-            # only lines 1 and 2 name the release and the bundles
-            print("FAIL  %s:%d: \"# release\" or \"# bundles\" after line 2: %r"
-                  % (sys.argv[2], num, line.rstrip("\n")))
-            sys.exit(2)
-        elif words and not line.startswith("#"):
-            if len(words) != 2 or not re.fullmatch(r"[0-9]+", words[1]):
-                print("FAIL  %s:%d: expected \"identifier major\": %r"
-                      % (sys.argv[2], num, line.rstrip("\n")))
-                sys.exit(2)
-            base[words[0]] = int(words[1])
-if release is None or bundles is None:
-    print("FAIL  %s: line %d is not \"# %s\"" % (sys.argv[2], 1 if release is None else 2,
-                                                  "release <tag> <date>" if release is None
-                                                  else "bundles <bundle>..."))
-    sys.exit(2)
-bad = 0
-with open(sys.argv[1]) as f:
-    for line in f:
-        bundle, pid, major = line.split()
-        if bundle not in bundles:
-            continue
-        if pid not in base:
-            if int(major) != 1:
-                print("FAIL  %s v%s (%s.ofx.bundle): major %s (a plug-in not in %s must be major 1)"
-                      % (pid, major, bundle, major, release))
-                bad += 1
-        elif int(major) > base[pid] + 1:
-            print("FAIL  %s v%s (%s.ofx.bundle): major %s, at most %d (its highest major in %s is %d)"
-                  % (pid, major, bundle, major, base[pid] + 1, release, base[pid]))
-            bad += 1
-print("majors: %s, against %s (tests/released-versions.txt)"
-      % ("%d major%s not allowed" % (bad, "" if bad == 1 else "s") if bad else "ok", release))
-
-
-def version(tag):
-    """Returns (major, minor, patch) of a Natron-X.Y.Z tag, or None for any other tag."""
-    m = re.fullmatch(r"Natron-([0-9]+)\.([0-9]+)\.([0-9]+)", tag)
-    return tuple(int(x) for x in m.groups()) if m else None
-
-
-# A release newer than the file's (a warning, not a failure). Nothing without git or tags
-# (a shallow clone).
-try:
-    tags = subprocess.run(["git", "-C", sys.argv[3], "tag", "--merged", "HEAD"], check=True,
-                          capture_output=True, text=True).stdout.split()
-except (OSError, subprocess.CalledProcessError):
-    tags = []
-newest = max((t for t in tags if version(t)), key=version, default=None)
-if newest and version(release) and version(newest) > version(release):
-    print("WARNING  majors baseline is %s but %s is released: regenerate "
-          "tests/released-versions.txt" % (release, newest))
-sys.exit(3 if bad else 0)
-EOF
+    # an unreadable file or a Python error)
+    python3 -I "$rv_tools/released_versions.py" check "$released" "$work/plugins.txt" "$top" || majors_rc=$?
 else
     echo "note: no tests/released-versions.txt: the majors are not checked"
 fi
@@ -716,7 +653,7 @@ tr '\n' '\0' < "$work/plugins.txt" | xargs -r -0 -n 1 -P "$jobs" "$0" --describe
 # The render jobs, one per line: "name|bundle|id|major|context|depth|Clip=spec;...|
 # PARAMS entry number|hostDemo argument;...|differs:N entry number" (the last three are
 # empty for a default render)
-python3 -I - "$work" "$quick" "${SMOKETEST_DEBUG:-0}" "$profile" "$gl_ok" "$gpu_ok" "$gen_ok" "$top/tests/released-choice-ids.txt" > "$work/jobs.txt" 2> "$work/describe-results.txt" << 'EOF' ||
+python3 -I - "$work" "$quick" "${SMOKETEST_DEBUG:-0}" "$profile" "$gl_ok" "$gpu_ok" "$gen_ok" "$top/tests/released-choice-ids.txt" "$released" "$rv_tools" > "$work/jobs.txt" 2> "$work/describe-results.txt" << 'EOF' ||
 import json, os, re, sys
 work, quick, debug, profile = sys.argv[1], sys.argv[2] == "1", sys.argv[3] == "1", sys.argv[4]
 gl_ok, gpu_ok, gen_ok = sys.argv[5] == "1", sys.argv[6] == "1", sys.argv[7] == "1"
@@ -750,14 +687,20 @@ if os.path.isfile(sys.argv[8]):
         print("FAIL  %s: no \"# release <tag> <date>\" line" % sys.argv[8], file=sys.stderr)
         sys.exit(2)
     # the majors and the ids are checked against the same release (regenerate both files)
-    versions = os.path.join(os.path.dirname(sys.argv[8]), "released-versions.txt")
+    # (tests/released-versions.txt, argv[9], read by the released_versions.py of argv[10]; a
+    # malformed or unreadable file is skipped here: the majors check above reports it and fails)
+    versions = sys.argv[9]
     if os.path.isfile(versions):
-        with open(versions, encoding="utf-8") as f:
-            words = f.readline().split()
-        if words[:2] == ["#", "release"] and words[2:3] != [release_of_ids]:
+        sys.path.insert(0, sys.argv[10])
+        sys.dont_write_bytecode = True  # no __pycache__ in the SupportExt tree
+        import released_versions
+        try:
+            release_of_versions = released_versions.read_versions(versions)[0]
+        except (OSError, ValueError):
+            release_of_versions = None
+        if release_of_versions is not None and release_of_versions != release_of_ids:
             print("FAIL  %s names %s, %s names %s: regenerate both after a release"
-                  % (sys.argv[8], release_of_ids, versions, " ".join(words[2:3]) or "no release"),
-                  file=sys.stderr)
+                  % (sys.argv[8], release_of_ids, versions, release_of_versions), file=sys.stderr)
             sys.exit(2)
 else:
     choice_report["notes"].append("no tests/released-choice-ids.txt: the choice option ids are not checked")

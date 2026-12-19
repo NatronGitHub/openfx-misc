@@ -31,7 +31,7 @@
 #include <vector>
 
 #include "ofxsTransform3x3.h"
-#include "ofxsChoiceToEnum.h"
+#include "ofxsParamHelpers.h"
 #include "ofxsFilter.h" // ofxsFoldedBlackOutside
 #include "ofxsTransformInteract.h"
 #include "ofxsCoords.h"

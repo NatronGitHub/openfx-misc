@@ -45,7 +45,6 @@
 #endif
 #include "ofxsMultiThread.h" // OFX::MultiThread::ThreadScope
 #include "ofxsThreadSuite.h"
-#include "ofxsOpenMP.h" // ofxsPinOpenMPRuntime
 
 
 

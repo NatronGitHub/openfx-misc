@@ -10,7 +10,7 @@ tests+=(
     # The Focus Point default (0.5, 0.5 normalised) is the middle of the 768x576 (canonical)
     # project, also on a host without normalised defaults (OFX 1.1 hosts such as VEGAS; hostDemo
     # --no-normalised-defaults, and --ofx11, which implies it): SupportExt's
-    # ofxsNormalisedDefaults.h (#66, #416)
+    # ofxsParamHelpers.h (#66, #416)
     "CImgZDefocus focus point, no normalised defaults|net.sf.cimg.CImgZDefocus|general|float|value:focusPoint=384,288||--frames 0 -i Source=checker:32 -i Depth=solid:0,0,0,1 -i Filter=none -i Mask=none --no-normalised-defaults"
     "CImgZDefocus focus point, normalised defaults|net.sf.cimg.CImgZDefocus|general|float|value:focusPoint=384,288||--frames 0 -i Source=checker:32 -i Depth=solid:0,0,0,1 -i Filter=none -i Mask=none"
     "CImgZDefocus focus point, OFX 1.1 host|net.sf.cimg.CImgZDefocus|general|float|value:focusPoint=384,288||--frames 0 -i Source=checker:32 -i Depth=solid:0,0,0,1 -i Filter=none -i Mask=none --ofx11"

@@ -51,7 +51,6 @@
 #include "ofxsTime.h"
 #include "ofxsFilter.h"
 #include "ContactSheetLayout.h"
-#include "ofxsOGLHiDPI.h"
 #include "ofxsOverlayDraw.h"
 
 #ifdef OFX_EXTENSIONS_NUKE

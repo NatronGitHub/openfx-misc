@@ -32,7 +32,7 @@
 #include "ofxsCoords.h"
 #include "ofxsLut.h"
 #include "ofxsMacros.h"
-#include "ofxsChoiceToEnum.h"
+#include "ofxsParamHelpers.h"
 #include "Rec709Luminance.h"
 #ifdef OFX_EXTENSIONS_NATRON
 #include "ofxNatron.h"

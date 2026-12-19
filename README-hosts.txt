@@ -240,7 +240,7 @@ Caveats/Bugs:
 - kOfxParamPropDefaultCoordinateSystem (set by setDefaultCoordinateSystem(eCoordinatesNormalised) in
   Support) is not present on double parameters (although API version 1.3 is claimed), the only
   solution is to denormalize at instance creation: new code uses SupportExt's
-  ofxsNormalisedDefaults.h (ofxsSetDefaultCoordinateSystemNormalised() in describe,
+  ofxsParamHelpers.h (ofxsSetDefaultCoordinateSystemNormalised() in describe,
   ofxsDenormaliseUntouchedDefault() in the constructor, e.g. Position, CopyRectangle), older code a
   secret boolean (see kParamDefaultsNormalised in openfx-misc, e.g. CornerPin, ofxsGenerator).
   Source: https://github.com/NatronGitHub/openfx-misc/issues/46 (the 1x1 DenoiseSharpen analysis
@@ -759,7 +759,7 @@ Caveats/Bugs (see https://github.com/NatronGitHub/openfx-misc/issues/66):
   (VEGAS Pro 15 lists that suite but reports supportsOpenGLRender=0). In particular:
   - kOfxParamPropDefaultCoordinateSystem (OFX 1.2) is not supported, so normalised defaults are
     given to the plugin as is (a centre at (0.5, 0.5) would be at the bottom left pixel). Plugins
-    must use SupportExt's ofxsNormalisedDefaults.h (ofxsSetDefaultCoordinateSystemNormalised() in
+    must use SupportExt's ofxsParamHelpers.h (ofxsSetDefaultCoordinateSystemNormalised() in
     describe, ofxsDenormaliseUntouchedDefault() in the constructor). Since NatronGitHub/openfx#351,
     the Support library no longer throws in OFX 1.1 hosts: setPixelAspectRatio() logs a refused clip
     PAR, and setSequentialRender() and getDefaultCoordinateSystem() (canonical) work without their
