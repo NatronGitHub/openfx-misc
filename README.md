@@ -265,6 +265,7 @@ grouping).
 * RotoOFX: Create masks and shapes. Requires a host with mask editing
   capabilities (such as Natron).
 * SectorStar: Generate a sector star test chart (sinusoidal or binary), also known as a Siemens star, star chart, star target or spoke target, each pixel the exact mean of the chart over its area, through any 2D transform.
+* SparklesOFX: Draw rays, sparkles or fireworks from a point.
   
 
 ### Time

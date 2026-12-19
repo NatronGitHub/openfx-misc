@@ -212,6 +212,7 @@ ofxmisc_plugin(Shuffle ID net.sf.openfx.ShufflePlugin COMPONENTS THREADS MULTIPL
 ofxmisc_plugin(SideBySide ID net.sf.openfx.sideBySidePlugin COMPONENTS THREADS)
 ofxmisc_plugin(SlitScan ID net.sf.openfx.SlitScan COMPONENTS THREADS)
 ofxmisc_plugin(SoftClip ID net.sf.openfx.SoftClip COMPONENTS THREADS)
+ofxmisc_plugin(Sparkles ID net.sf.openfx.Sparkles COMPONENTS THREADS TEXT)
 ofxmisc_plugin(SpriteSheet ID net.sf.openfx.SpriteSheet COMPONENTS THREADS RECTANGLE_INTERACT GENERATOR)
 ofxmisc_plugin(Switch ID net.sf.openfx.switchPlugin COMPONENTS THREADS)
 ofxmisc_plugin(Threshold ID net.sf.openfx.Threshold COMPONENTS THREADS)
