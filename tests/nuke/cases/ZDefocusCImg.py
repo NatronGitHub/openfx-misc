@@ -569,6 +569,43 @@ CASES += [
     zdefocus_param_case("aspect -0.5 (ZDefocusCImg Aspect Ratio)",
                         dict(_DEPTH1[0], aspect=-.5),
                         dict(_DEPTH1[1], aspectRatio=-.5), "depth2"),
+    # Filter Shape above 1 and Inner Size below 0: two reference defects,
+    # not copied (#756, see KNOWN).
+    zdefocus_param_case("filter shape 2 (ZDefocusCImg Filter Shape)",
+                        dict(_DEPTH1[0], shape=2.),
+                        dict(_DEPTH1[1], filterShape=2.), "depth2"),
+    # (the interior, as in the interior cases above, so that the edge's
+    # size difference stays out of it)
+    zdefocus_param_case("bladed, inner size -0.5, brightness 0, interior "
+                        "(ZDefocusCImg Inner Size)",
+                        dict(_DEPTH1[0], filter_type="bladed",
+                             inner_size=-.5, inner_brightness=0.),
+                        dict(_DEPTH1[1], filterType="Bladed",
+                             innerSize=-.5, innerBrightness=0.), "depth2",
+                        region=(10, 10, 23, 23)),
+    zdefocus_param_case("bladed, inner size 1.5, feather 0.2, brightness "
+                        "0.3 (ZDefocusCImg Inner Size)",
+                        dict(_DEPTH1[0], filter_type="bladed",
+                             inner_size=1.5, inner_feather=.2,
+                             inner_brightness=.3),
+                        dict(_DEPTH1[1], filterType="Bladed",
+                             innerSize=1.5, innerFeather=.2,
+                             innerBrightness=.3), "depth2"),
+    zdefocus_param_case("bladed, roundness -4 (ZDefocusCImg Roundness)",
+                        dict(_DEPTH1[0], filter_type="bladed",
+                             roundness=-4.),
+                        dict(_DEPTH1[1], filterType="Bladed",
+                             roundness=-4.), "depth2",
+                        tolerance=_BLADED_TOLERANCE),
+    zdefocus_param_case("bladed, inner size 1, feather 1, brightness 0 "
+                        "(ZDefocusCImg Inner Brightness)",
+                        dict(_DEPTH1[0], filter_type="bladed",
+                             inner_size=1., inner_feather=1.,
+                             inner_brightness=0.),
+                        dict(_DEPTH1[1], filterType="Bladed",
+                             innerSize=1., innerFeather=1.,
+                             innerBrightness=0.), "depth2",
+                        tolerance=_BLADED_TOLERANCE),
 ]
 
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
@@ -814,7 +851,79 @@ KNOWN = {
         ("ZDefocus2 size -10 (ZDefocusCImg Size)", twin(10, 0.57)),
         ("ZDefocus2 aspect 0 (ZDefocusCImg Aspect Ratio)", twin(20, 0.07)),
         ("ZDefocus2 aspect -0.5 (ZDefocusCImg Aspect Ratio)",
-         twin(20, 0.032))],
+         twin(20, 0.032)),
+        # The #756 decisions below (the maintainer's, on what is a defect):
+        # https://github.com/NatronGitHub/openfx-misc/issues/756#issuecomment-7865158364
+        # Filter Shape above 1, a reference defect, not copied (#756, the
+        # maintainer's decision): ZDefocusCImg renders every Filter Shape
+        # above 1 as the Disc of 1. The reference's weight is 1 out to
+        # Filter Shape times the radius and falls off steeply beyond it
+        # (from 0.98 to 0.01 between 23.6 and 26.4 pixels at Filter Shape
+        # 1.2 and the radius 20), within its square kernel window of the
+        # radius plus one pixel on each side (+-11 pixels at the radius 10,
+        # +-21 at 20): from about 1.5 (sqrt(2)*(r + 1)/r) on, it renders the
+        # whole window, a flat square box, whatever the value (1.5, 2 and 11
+        # alike). Measured on an impulse at the radii 10 and 20, at Filter
+        # Shape 1.1, 1.2, 1.3, 1.5, 2 and 11. Here (the radius 10) the
+        # reference's 23x23 box against the Disc: 453 of the 1024 compared
+        # pixels differ, by up to 0.0021.
+        ("ZDefocus2 filter shape 2 (ZDefocusCImg Filter Shape)",
+         twin(460, 0.0022)),
+        # Inner Size below 0, a reference defect, not copied (#756, the
+        # maintainer's decision): ZDefocusCImg uses an Inner Size below 0
+        # as 0. The reference keeps the Inner Brightness b out to the
+        # fraction |s| of the distance to the edge along each ray, then
+        # steps up to the feather's line from the signed Inner Size s,
+        # b + (1 - b)(p - s)/(f - s), with p that fraction and f the Inner
+        # Feather (at s = -0.5, f = 1, b = 0.3: from 0.3 to 0.77 at p = 0.5,
+        # in the corner and in the side directions alike). Measured on an
+        # impulse at the radius 20, at Inner Size -0.5 (Feather 1) and -0.3
+        # (Feather 0.6). Here (the interior, brightness 0): 68 of the 169
+        # compared pixels differ, by up to 0.0029.
+        ("ZDefocus2 bladed, inner size -0.5, brightness 0, interior "
+         "(ZDefocusCImg Inner Size)", twin(75, 0.0033)),
+        # Inner Size above 1, light outside the edge: a reference defect,
+        # not copied (#756, the maintainer's decision). Inside the edge,
+        # both follow the ramp from Inner Feather to Inner Size, beyond
+        # the edge (here, along the center row, the center is 0.46 of the
+        # brightest pixel in both; clamping Inner Size to 1, as before
+        # #756, gives 0.34). Ours puts no light outside the edge; the
+        # reference renders light there, as far as its kernel window shows
+        # (+-11 pixels at the radius 10): negative at Inner Size 1.5 and 2
+        # (here down to -0.0017), and at 3 negative inside the edge and
+        # positive outside. Its normalization counts that light, so its
+        # inside is brighter: 121 of the 1024 compared pixels differ, by up
+        # to 0.0017.
+        ("ZDefocus2 bladed, inner size 1.5, feather 0.2, brightness 0.3 "
+         "(ZDefocusCImg Inner Size)", twin(130, 0.0019)),
+        # Roundness beyond the star-shaped limit, a reference defect, not
+        # copied (#756, the maintainer's decision): ZDefocusCImg stops at
+        # the Roundness where the sides leave the corners along the radius
+        # (-3.11 at 5 blades, the default), so that its filter stays a
+        # star of thin spikes, filled to its center. The reference's sides
+        # fold over each other and grow again: at 5 blades its center is
+        # already empty at -3, and at -4 its spikes reach about 9 pixels
+        # out at the radius 10 (ours 5) and its center is negative (down to
+        # -0.0041) where ours is brightest. Here 109 of the 1024 compared
+        # pixels differ, by up to 0.032. The twin only bounds the deviation
+        # (a black render would pass it): the rendertest "CImgDefocus
+        # bladed, Roundness -4" holds our value.
+        ("ZDefocus2 bladed, roundness -4 (ZDefocusCImg Roundness)",
+         twin(120, 0.035)),
+        # Inner Size 1, Inner Feather 1 and Inner Brightness 0, all within the
+        # sliders: a reference defect, not copied. The inner polygon fills the
+        # edge, so the filter is Inner Brightness everywhere inside it;
+        # normalized, any other brightness gives the uniform polygon, in both
+        # (the reference's renders at 0.3 and -0.5 are the same within 4e-10),
+        # and ZDefocusCImg gives 0 that limit too. The reference renders NaN on
+        # every pixel of the image (also at Inner Feather 0.99); ours had a
+        # filter of no area, which left the image sharp. Measured on an impulse
+        # at the radii 20 and 10 (this case). Every compared pixel fails (NaN),
+        # so there is no twin: the rendertest "CImgDefocus bladed, Inner Size
+        # 1, Feather 1, Brightness 0" holds our value, and the case at
+        # brightness 0.3 there shows that it is the same.
+        ("ZDefocus2 bladed, inner size 1, feather 1, brightness 0 "
+         "(ZDefocusCImg Inner Brightness)", None)],
 }
 
 # Parameter order (test_param_order.py).

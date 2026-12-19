@@ -1207,45 +1207,61 @@ KNOWN_RENDERS = {
         "whole aperture in both and leaves only its corner tips, which lie "
         "about 0.6 pixel farther out in the reference (mean radius 10.9 "
         "pixels, ours 10.3, for a blur radius of 10): up to 0.18 at 23 "
-        "pixels (#757); and the values that ours clamps where the "
-        "reference uses them (#756): Roundness beyond -1..1 (up to 0.005), "
-        "Filter Shape above 1 (0.003), Inner Size, Inner Brightness and "
-        "Catadioptric Size below 0 (up to 0.08, 0.18 for Catadioptric "
-        "Size) and Inner Size and Inner "
-        "Brightness above 1 (up to 0.05), while Inner Feather is forced to "
-        "0..1 by the reference's knob, where a script value beyond renders "
-        "differently (up to 0.04), and Catadioptric Size above 1 renders "
-        "mostly inf or NaN in the reference (not compared); beyond "
+        "pixels (#757; the bound only limits the deviation, and the "
+        "rendertests \"CImgDefocus bladed, Catadioptric Size 1\" and "
+        "\"... 2\", which ours uses as 1, hold our value); Inner "
+        "Brightness -10, which ours uses since #756: "
+        "the Bladed filter's edge, as at the defaults, ten times as "
+        "contrasted (up to 0.005); the reference's defects, not copied "
+        "(#756, the maintainer's decision, https://github.com/NatronGitHub/"
+        "openfx-misc/issues/756#issuecomment-7865158364; "
+        "cases/ZDefocusCImg.py has the reference's rules): Filter Shape "
+        "above 1 (0.003), which ours renders "
+        "as the Disc of 1, Inner Size below 0 (up to 0.02), which ours "
+        "uses as 0, Inner Size above 1 (up to 0.05), which ours ends at the "
+        "edge, where the reference also renders light outside the edge, "
+        "as far as its kernel window shows (+-21 pixels at the radius 20, "
+        "measured at 1.5, 2 and 3 with Feather 0.2, 0.5 and 1): negative "
+        "at 1.5 and 2, and at 3 the inside is negative and the outside "
+        "positive, and Roundness -21, beyond "
+        "the Roundness at which ours stops so that the edge stays "
+        "star-shaped (-4.8 at 6 blades), where the reference's shape folds "
+        "over itself (up to 0.022; at Roundness -2, within that limit, "
+        "both curve the sides alike and only 2 pixels of the edge differ, "
+        "by up to 0.0032); Catadioptric Size below 0, which ours uses as "
+        "0 (no hole) and the reference as its magnitude (-1 as 1 within "
+        "3e-6, the hole covering the whole aperture but the corner tips, "
+        "up to 0.18; -10 as 10, mostly NaN; the bound only limits the "
+        "deviation, and the rendertest \"CImgDefocus bladed, Catadioptric "
+        "Size -1\" holds our value, that of no hole); Inner Feather "
+        "is forced to 0..1 by the reference's knob, where a script value "
+        "beyond renders differently (up to 0.04), "
+        "and Catadioptric Size above 1 renders mostly inf or NaN in the "
+        "reference (not compared); beyond "
         "1000: " + _RENDER_COST,
         "aspectRatio=-0.5 aspectRatio=-1 aspectRatio=-14.5 aspectRatio=0 "
         "aspectRatio=0.5 aspectRatio=17 aspectRatio=2 aspectRatio=3 "
         "catadioptricSize=-1 catadioptricSize=1 depthOfFocus=11 "
         "filterShape=11 filterShape=2 focus=-1 focus=-10 focus=11 focus=2 "
-        "innerBrightness=-1 innerBrightness=-10 innerBrightness=11 "
-        "innerBrightness=2 innerFeather=11 innerFeather=2 innerSize=-1 "
+        "innerBrightness=-10 innerFeather=11 innerFeather=2 innerSize=-1 "
         "innerSize=-10 innerSize=11 innerSize=2 layerCurve=-1 "
         "layerCurve=-50 maxSize=1090 roundness=-2 roundness=-21 "
-        "roundness=2 size=-1 size=-989 size=0 size=1",
+        "size=-1 size=-989 size=0 size=1",
         {"aspectRatio=-0.5": (21, 0.036), "aspectRatio=-1": (21, 0.036),
          "aspectRatio=-14.5": (21, 0.036), "aspectRatio=0": (21, 0.085),
          "aspectRatio=0.5": (31, 0.0027), "aspectRatio=17": (21, 0.055),
          "aspectRatio=2": (131, 0.0056), "aspectRatio=3": (92, 0.0073),
-         "catadioptricSize=-1": (334, 0.21), "catadioptricSize=1": (26, 0.21),
+         "catadioptricSize=-1": (310, 0.19), "catadioptricSize=1": (26, 0.21),
          "depthOfFocus=11": (3, 0.0057), "filterShape=11": (415, 0.0029),
          "filterShape=2": (415, 0.0029), "focus=-1": (25, 0.0025),
          "focus=-10": (25, 0.0025), "focus=11": (14, 0.0064),
-         "focus=2": (25, 0.0025), "innerBrightness=-1": (33, 0.0052),
-         "innerBrightness=-10": (343, 0.088),
-         "innerBrightness=11": (55, 0.015),
-         # differs only by its class (the reference uses 2, ours clamps it
-         # to 1): its pixels are within the probe case's tolerance
-         "innerBrightness=2": (0, 0.003),
+         "focus=2": (25, 0.0025), "innerBrightness=-10": (25, 0.0057),
          "innerFeather=11": (527, 0.036), "innerFeather=2": (503, 0.0097),
          "innerSize=-1": (66, 0.0093), "innerSize=-10": (523, 0.024),
          "innerSize=11": (527, 0.056), "innerSize=2": (162, 0.0047),
          "layerCurve=-1": (18, 0.0016), "layerCurve=-50": (18, 0.0016),
-         "maxSize=1090": (303, 0.0015), "roundness=-2": (36, 0.0053),
-         "roundness=-21": (14, 0.0032), "roundness=2": (18, 0.0032),
+         "maxSize=1090": (303, 0.0015), "roundness=-2": (4, 0.0037),
+         "roundness=-21": (139, 0.026),
          "size=-1": (252, 0.65), "size=-989": (3, 0.0057),
          "size=0": (11, 0.65), "size=1": (14, 0.0064)}),
     "eu.cimg.ErodeBlur": (

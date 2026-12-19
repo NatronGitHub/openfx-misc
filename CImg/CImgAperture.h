@@ -882,8 +882,10 @@ blendBlur(CImg<cimgpix_t>& img,
 // (1 - Roundness)*(the straight side) + Roundness*(the arc of the unit circle between its ends),
 // both parametrized evenly between the corners. Along each ray from the center, at the fraction p
 // of the distance to the edge, the filter is Inner Brightness up to the smaller of Inner Size and
-// Inner Feather, 1 beyond the larger one, and linear in between; with Catadioptric, it is 0
-// within Catadioptric Size of the center. These fit the reference's filter shape setup and its
+// Inner Feather, 1 beyond the larger one, and linear in between (Inner Brightness may be any value,
+// and Inner Size above 1 ends the ramp beyond the edge); with Catadioptric, it is 0 within
+// Catadioptric Size of the center. Roundness beyond -1 and 1 extends the same blend (above 1, the
+// sides bulge out of the unit circle). These fit the reference's filter shape setup and its
 // renders of an impulse within about 0.5 pixel for Roundness from -0.5 to 1 (up to 2.5 pixels
 // at Roundness -1, where the sides are the most concave).
 class BladedFilter
@@ -902,12 +904,20 @@ public:
         , _rampStart( (std::min)(innerSize, innerFeather) )
         , _rampEnd( (std::max)(innerSize, innerFeather) )
         , _innerBrightness(innerBrightness)
+        , _scale( (std::max)( 1., std::abs(innerBrightness) ) )
         , _hole(catadioptric ? catadioptricSize : 0.)
     {
         if ( !(std::isfinite(_rotation)) ) {
             _rotation = 0.;
         }
-        double rho = std::isfinite(roundness) ? (std::max)( -1., (std::min)(roundness, 1.) ) : 0.;
+        if ( (_rampStart >= 1.) && (_innerBrightness == 0.) ) {
+            // Inner Size and Inner Feather both at 1 or more: the whole inside of the edge is the
+            // inner polygon, at Inner Brightness. Normalized, any other Inner Brightness gives the
+            // uniform polygon, and 0 gives the limit as Inner Brightness goes to 0, the same
+            // polygon, not a filter of no area
+            _innerBrightness = 1.;
+        }
+        double rho = std::isfinite(roundness) ? roundness : 0.;
         if (_blades == 2) {
             // the two sides bound the same lens whichever way they curve
             rho = std::abs(rho);
@@ -985,13 +995,20 @@ private:
             _angles[i] = std::atan2(y, x);
             _radii[i] = std::hypot(x, y);
         }
+        // the corners are on the unit circle: pinned, so that a huge rho can't move them by cancellation
+        // (with them, the table stays sorted for any finite rho)
+        _angles.front() = 0.;
+        _radii.front() = 1.;
+        _angles.back() = side;
+        _radii.back() = 1.;
         // edgeRadius() searches the angles
         assert( std::is_sorted( _angles.begin(), _angles.end() ) );
         _maxEdge = *std::max_element( _radii.begin(), _radii.end() );
     }
 
     // the filter at (x, y), in units of the radius of the corners, before antialiasing, with a
-    // hole of that radius
+    // hole of that radius, divided by max(1, |Inner Brightness|) (the kernel is normalized, so the
+    // scale changes nothing but keeps every value within [-1, 1], in float range)
     double value(double x,
                  double y,
                  double hole) const
@@ -1006,13 +1023,13 @@ private:
         }
         const double p = r / edge;
         if (p <= _rampStart) {
-            return _innerBrightness;
+            return _innerBrightness / _scale;
         }
         if ( (p >= _rampEnd) || !(_rampEnd > _rampStart) ) {
-            return 1.;
+            return 1. / _scale;
         }
 
-        return _innerBrightness + (1. - _innerBrightness) * (p - _rampStart) / (_rampEnd - _rampStart);
+        return ( _innerBrightness + (1. - _innerBrightness) * (p - _rampStart) / (_rampEnd - _rampStart) ) / _scale;
     }
 
     // the radius of the edge in the direction theta
@@ -1044,6 +1061,7 @@ private:
     double _rampStart;
     double _rampEnd;
     double _innerBrightness;
+    double _scale; // max(1, |_innerBrightness|), see value()
     double _hole; // the radius of the catadioptric hole (0 if none)
     double _roundness = 0.; // after the limits of the constructor
     double _maxEdge = 1.; // the largest edge radius
@@ -1071,7 +1089,26 @@ bladedBlur(CImg<cimgpix_t>& img,
     // the box of the pixels that the filter covers, even partially
     const int hx = static_cast<int>( std::ceil(cx - 0.5) );
     const int hy = static_cast<int>( std::ceil(cy - 0.5) );
-    kernelBlur(img, filter.kernel(hx, hy, cx, cy), effect, allowFFT);
+    CImg<cimgpix_t> k = filter.kernel(hx, hy, cx, cy);
+    // a negative Inner Brightness can make the sum of the filter negative: it is still normalized
+    // by its sum, whose gain grows without bound near a sum of 0 (at the defaults, an Inner
+    // Brightness of about -0.23). A sum whose magnitude is at most 1e-6 times the sum of the
+    // magnitudes is taken as 0, and leaves the image as it is, as kernelBlur() does for a sum of 0
+    // or less: the other sums keep the normalized weights (at most 1 in magnitude, see
+    // BladedFilter::value()) finite in float.
+    double sum = 0.;
+    double sumAbs = 0.;
+    cimg_for(k, p, cimgpix_t) {
+        sum += *p;
+        sumAbs += std::abs(*p);
+    }
+    if ( !(std::abs(sum) > 1e-6 * sumAbs) ) {
+        return;
+    }
+    if (sum < 0.) {
+        k *= -1;
+    }
+    kernelBlur(img, k, effect, allowFFT);
 }
 
 // In-place blur of all channels of img by the aperture, with the blur radii (rx, ry) in pixels.
@@ -1357,7 +1394,7 @@ writeOutput(const CImg<cimgpix_t>& result,
 
 #define kParamRoundness "roundness"
 #define kParamRoundnessLabel "Roundness"
-#define kParamRoundnessHint "The rounding of the sides of the Bladed filter: 0 gives straight sides, 1 a circle, and negative values curve the sides inwards (each side is the blend of the straight side and of the arc of the circle through its ends, with the weight Roundness). The sides curve inwards at most until they meet the corners along the radius: at 3 blades, Roundness stops at -0.705; at 2 blades, a negative Roundness gives the same lens as a positive one."
+#define kParamRoundnessHint "The rounding of the sides of the Bladed filter: 0 gives straight sides, 1 a circle; negative values curve the sides inwards, and values above 1 bulge them out of the circle (each side is the blend of the straight side and of the arc of the circle through its ends, with the weight Roundness, at any value). The sides curve inwards at most until they meet the corners along the radius: Roundness stops at -0.705 at 3 blades, at -3.11 at 5; at 2 blades, a negative Roundness gives the same lens as a positive one."
 
 #define kParamRotation "rotation"
 #define kParamRotationLabel "Rotation"
@@ -1365,7 +1402,7 @@ writeOutput(const CImg<cimgpix_t>& result,
 
 #define kParamInnerSize "innerSize"
 #define kParamInnerSizeLabel "Inner Size"
-#define kParamInnerSizeHint "The size of the inner polygon of the Bladed filter, as a fraction of the outer polygon. The filter has the Inner Brightness up to the smaller of Inner Size and Inner Feather, the brightness 1 beyond the larger one, and goes linearly from one to the other in between."
+#define kParamInnerSizeHint "The size of the inner polygon of the Bladed filter, as a fraction of the outer polygon. The filter has the Inner Brightness up to the smaller of Inner Size and Inner Feather, the brightness 1 beyond the larger one, and goes linearly from one to the other in between. Above 1, the feather ends beyond the edge, which then stays between Inner Brightness and 1; below 0, Inner Size is 0."
 
 #define kParamInnerFeather "innerFeather"
 #define kParamInnerFeatherLabel "Inner Feather"
@@ -1373,7 +1410,7 @@ writeOutput(const CImg<cimgpix_t>& result,
 
 #define kParamInnerBrightness "innerBrightness"
 #define kParamInnerBrightnessLabel "Inner Brightness"
-#define kParamInnerBrightnessHint "The brightness of the inner polygon of the Bladed filter, relative to its edge (0 is black, 1 is as bright as the edge)."
+#define kParamInnerBrightnessHint "The brightness of the inner polygon of the Bladed filter, relative to its edge (0 is black, except where Inner Size and Inner Feather are both 1 or more, where the filter is the uniform polygon; 1 is as bright as the edge; above 1 brighter, and a negative value subtracts light). The filter is normalized by its sum, so a negative value whose filter sums to almost 0 (about -0.23 at the default Inner Size and Inner Feather) has normalized values that grow without bound, and change sign through it; at a sum of practically 0, the image is not blurred."
 
 #define kParamCatadioptricSize "catadioptricSize"
 #define kParamCatadioptricSizeLabel "Catadioptric Size"
@@ -1461,13 +1498,20 @@ struct BladedParams
     }
 
     // the Bladed filter at the given time: Roundness, Inner Size, Inner Brightness and Catadioptric Size have no
-    // hard range (as the reference's knobs), and a value outside the slider is used as its nearest end (Roundness
-    // by BladedFilter, where NaN gives 0)
+    // hard range; Roundness is used at any finite value, Inner Brightness within [-1e30, 1e30], Inner Size from 0
+    // on, and Catadioptric Size within [0, 1] (a non-finite value is used as in clampTo() to [0, 1], and
+    // Roundness's as 0 by BladedFilter)
     BladedFilter filter(double time) const
     {
+        // beyond 1e30, the edge's 1 is negligible after normalization, and 1/|Inner Brightness| (the
+        // edge, see BladedFilter::value()) stays a normal float
+        constexpr double kMaxInnerBrightness = 1e30;
+        const double size = innerSize->getValueAtTime(time);
+        const double brightness = innerBrightness->getValueAtTime(time);
+
         return BladedFilter( blades->getValueAtTime(time), roundness->getValueAtTime(time),
-                             rotation->getValueAtTime(time), clampTo( innerSize->getValueAtTime(time), 0., 1. ),
-                             innerFeather->getValueAtTime(time), clampTo( innerBrightness->getValueAtTime(time), 0., 1. ),
+                             rotation->getValueAtTime(time), std::isfinite(size) ? (std::max)(size, 0.) : clampTo(size, 0., 1.),
+                             innerFeather->getValueAtTime(time), std::isfinite(brightness) ? clampTo(brightness, -kMaxInnerBrightness, kMaxInnerBrightness) : clampTo(brightness, 0., 1.),
                              catadioptric->getValueAtTime(time), clampTo( catadioptricSize->getValueAtTime(time), 0., 1. ) );
     }
 
