@@ -188,6 +188,16 @@ REFERENCE_SIDES = {
     "net.sf.openfx.DissolvePlugin": {"which": ("clamped", "clamped")},
     "net.sf.openfx.ExposurePlugin": {"mix": ("insensitive", "insensitive")},
     "net.sf.openfx.Fill": {"mix": ("clamped", "clamped")},
+    "net.sf.openfx.Flare": {
+        "flattening": ("clamped", "used"),
+        "sizeMult": ("used", "insensitive"),
+        "visIn": ("used", "insensitive"),
+        "visOut": ("used", "insensitive"),
+        "visMaskSize": ("clamped", "used"),
+        **{_p: ("insensitive", "insensitive")
+           for _p in ("multOffset", "multSize", "multColor", "multBrightness",
+                      "multVisibility", "multFlattening", "multRotate")},
+    },
     "net.sf.openfx.FrameBlend": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.GammaPlugin": {
         "value": ("clamped", "used"),
@@ -417,6 +427,20 @@ USED_ELSEWHERE = {
         "length": ("low", "a negative length points the rays the other way, "
                           "and the probe case's rays are symmetric through "
                           "their source (No. of Rays 4)")},
+    "net.sf.openfx.Flare": dict(
+        sizeMult=("high", "the probe case's flare covers the whole project "
+                          "from a Size Multiplier of 90 (its Inner Color "
+                          "everywhere): a smaller flare grows past 100"),
+        visIn=("high", "the visibility fades the flare only when the light "
+                       "leaves the project (a distance from the center "
+                       "above 1); the probe case's light is inside it"),
+        visOut=("high", "as Vis In"),
+        **{_p: ("both", "a random variation of several flares: used only "
+                        "with Repeat above 1, whose random flares are a "
+                        "documented difference (\"Flare repeat 3, size "
+                        "0.5\", cases/Flare.py)")
+           for _p in ("multOffset", "multSize", "multColor", "multBrightness",
+                      "multVisibility", "multFlattening", "multRotate")}),
     "net.sf.openfx.Sparkles": dict(
         brokenAffected=("both", "the probe case's one ray is broken at any "
                                 "percentage above its random draw, so the "
@@ -999,6 +1023,8 @@ PROBE_CASE_NAMES = {
     # four rays, so that every param matters (Odd Ray Length the odd ones)
     cases.ofx_id("Glint"): "Glint repeat 4, length 7.5, odd ray length 0.5",
     cases.ofx_id("MultiplyPlugin"): "Multiply 2, all channels",
+    # a flare whose every param matters: off the center, inside the project
+    cases.ofx_id("Flare"): "Flare light 250 200, radius 40 50 60",
     # one ray up from the light: every other case has random rays
     cases.ofx_id("Sparkles"): "Sparkles one ray",
     # with its default channels (rgb), the reference ignores the colour's
@@ -1058,6 +1084,18 @@ PARAM_PROBE_CASE_NAMES = {
     "eu.cimg.EdgeDetect": {
         "threshold": "EdgeDetect defaults on the bokeh kernel"},
     cases.ofx_id("ExposurePlugin"): {"blackPoint": "Exposure stops 1"},
+    # the params that the probe case does not use: its polygon, its
+    # asymmetry, its chromatic shift, its visibility mask, and an Offset that
+    # keeps the flare in the project at the ends of the slider
+    cases.ofx_id("Flare"): dict(
+        sharpness="Flare flattening 1, sharpness 0.5",
+        cornersAngle="Flare flattening 1, sharpness 1, corners 8, angle 20",
+        chromaShiftAngle="Flare chroma shift 10, angle 30",
+        asymAngle="Flare asym repeat 3, multiplier 0.2, falloff 2, angle 30",
+        asymFalloff="Flare asym repeat 3, multiplier 0.2, falloff 2, "
+                    "angle 30",
+        offset="Flare offset 0.5, light 350 280",
+        visMaskSize="Flare vis mask red, blur 10, light 330 288"),
     # the six shoulder values are read only with Override Values
     cases.ofx_id("RolloffContrast"): {
         _p: "RolloffContrast contrast 3, soft clip 0.3, override values"
@@ -1353,6 +1391,80 @@ KNOWN_RENDERS = {
          "roundness=-21": (14, 0.0032), "roundness=2": (18, 0.0032),
          "size=-1": (252, 0.65), "size=-989": (3, 0.0057),
          "size=0": (11, 0.65), "size=1": (14, 0.0064)}),
+    "net.sf.openfx.Flare": (
+        "#782: the probe cases' documented differences (cases/Flare.py): "
+        "the Offset probes (the half-pixel center of the project), Corner "
+        "Sharpness 0.5 (the rounded-corner law) and 1, and Corners Angle at"
+        " multiples of 45 degrees (the row gap through the center), up to 1"
+        " on 18 pixels; float rounding of Falloff 0.1 and of the mask blur "
+        "at 30 (up to 1.2e-4); Vis In at or below 0, the same half-pixel "
+        "center (the visibility fades from In on, up to 0.0018). Defects of"
+        " the reference, not copied: a negative Anamorph or Size Mult is "
+        "its absolute value in both, but the reference draws no flare where"
+        " that flare is small (Anamorph -0.5 and -1, Size Mult -1: a cull "
+        "that depends on the size of the image, probe f6; at Anamorph -14.5"
+        " and Size Mult -1000 it draws the flare, as ours); a negative "
+        "falloff makes the fade oscillate towards the end of the ring, "
+        "where the reference's float powers overflow to NaN (at -98.9, and "
+        "at the exact inner radius) and the fast oscillation amplifies the "
+        "rounding (up to 0.9, probe f7); a Chroma Spread below -1 fills the"
+        " frame with red's Inner Color, a jump from no red at -1 (ours "
+        "keeps red empty; blue fills the frame in both); a Corner Sharpness"
+        " below 0 turns the reference's polygon into a star at -0.25, a "
+        "flat disc at -1 and a single row at -10 (probe f5), where ours "
+        "keeps the inscribed circle of 0; at a Vis Mask Size of 1 or less, "
+        "the reference ignores the mask (a uniform red of 0.5 gives a mask "
+        "of 1 up to 1 and of 0.5 from 1.01 on, probe f6), a jump, where "
+        "ours reads the pixel at the light. Open: Vis Mask Size 320 (0.15)",
+        "anamorph=-0.5 anamorph=-1 asymFalloff=-0.9 asymFalloff=-1 "
+        "asymFalloff=-98.9 asymFalloff=0.1 chromaSpread=-1.25 "
+        "chromaSpread=-5.25 cornersAngle=-180 cornersAngle=-3780 "
+        "cornersAngle=180 cornersAngle=3780 cornersAngle=default "
+        "innerFalloff=-0.9 innerFalloff=-1 innerFalloff=-98.9 "
+        "innerFalloff=0.1 offset=-5 offset=-6 offset=5 offset=6 "
+        "outerFalloff=-0.9 outerFalloff=-1 outerFalloff=-98.9 sharpness=-1 "
+        "sharpness=-10 sharpness=1 sharpness=default sizeMult=-1 visIn=-0.1"
+        " visIn=-1 visIn=0 visMaskSize=-1 visMaskSize=-289 visMaskSize=0 "
+        "visMaskSize=1 visMaskSize=30 visMaskSize=31 visMaskSize=320",
+        {"anamorph=-0.5": (173, 1.1),
+         "anamorph=-1": (171, 1.0),
+         "asymFalloff=-0.9": (171, 0.75),
+         "asymFalloff=-1": (154, 0.74),
+         "asymFalloff=-98.9": (170, 0.8),
+         "asymFalloff=0.1": (3, 1.1e-05),
+         "chromaSpread=-1.25": ALL_DIFFER,
+         "chromaSpread=-5.25": ALL_DIFFER,
+         "cornersAngle=-180": (14, 0.81),
+         "cornersAngle=-3780": (14, 0.81),
+         "cornersAngle=180": (18, 1.0),
+         "cornersAngle=3780": (14, 0.81),
+         "cornersAngle=default": (18, 1.0),
+         "innerFalloff=-0.9": (47, 0.37),
+         "innerFalloff=-1": (47, 0.4),
+         "innerFalloff=-98.9": (28, 0.41),
+         "innerFalloff=0.1": (4, 0.064),
+         "offset=-5": (105, 0.56),
+         "offset=-6": (108, 0.67),
+         "offset=5": (106, 0.57),
+         "offset=6": (109, 0.63),
+         "outerFalloff=-0.9": (52, 0.64),
+         "outerFalloff=-1": (52, 0.9),
+         "outerFalloff=-98.9": (29, 0.91),
+         "sharpness=-1": (129, 0.53),
+         "sharpness=-10": (108, 1.1),
+         "sharpness=1": (11, 1.0),
+         "sharpness=default": (28, 0.0056),
+         "sizeMult=-1": (171, 1.0),
+         "visIn=-0.1": (169, 0.0018),
+         "visIn=-1": (169, 0.0011),
+         "visIn=0": (169, 0.0017),
+         "visMaskSize=-1": (171, 0.52),
+         "visMaskSize=-289": (171, 0.52),
+         "visMaskSize=0": (171, 0.52),
+         "visMaskSize=1": (171, 0.52),
+         "visMaskSize=30": (161, 0.00012),
+         "visMaskSize=31": (161, 0.00012),
+         "visMaskSize=320": (171, 0.16)}),
     "eu.cimg.ErodeBlur": (
         "at its default Size (the probe case's is -3), the edge of the mask "
         "differs by up to 0.008 in alpha (192 of 4096 values), as in #565 "

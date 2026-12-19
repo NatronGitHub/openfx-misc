@@ -160,6 +160,7 @@ ofxmisc_plugin(Distortion ID net.sf.openfx.Distortion COMPONENTS THREADS TEXT MU
 ofxmisc_plugin(Dither ID net.sf.openfx.Dither COMPONENTS THREADS)
 ofxmisc_plugin(Exposure ID net.sf.openfx.ExposurePlugin COMPONENTS THREADS)
 ofxmisc_plugin(Fill ID net.sf.openfx.Fill COMPONENTS THREADS)
+ofxmisc_plugin(Flare ID net.sf.openfx.Flare COMPONENTS THREADS TEXT)
 ofxmisc_plugin(FrameBlend ID net.sf.openfx.FrameBlend COMPONENTS THREADS)
 ofxmisc_plugin(FrameHold ID net.sf.openfx.FrameHold COMPONENTS THREADS)
 ofxmisc_plugin(FrameRange ID net.sf.openfx.FrameRange COMPONENTS THREADS)
