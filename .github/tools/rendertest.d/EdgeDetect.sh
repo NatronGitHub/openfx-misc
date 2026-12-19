@@ -37,6 +37,15 @@ tests+=(
     "EdgeDetectCImg alpha Max|eu.cimg.EdgeDetect|general|float|tol=1e-4+mean=0,0,0,2||-i Source=file:impulse.pfm -i Mask=none multiChannel=2 --frames 0 --window 33,24,34,25"
     "EdgeDetectCImg alpha RMS|eu.cimg.EdgeDetect|general|float|tol=1e-4+mean=0,0,0,2||-i Source=file:impulse.pfm -i Mask=none multiChannel=1 --frames 0 --window 33,24,34,25"
     "EdgeDetectCImg alpha Tensor|eu.cimg.EdgeDetect|general|float|tol=1e-4+mean=0,0,0,3.464102||-i Source=file:impulse.pfm -i Mask=none multiChannel=3 --frames 0 --window 33,24,34,25"
+    # big64's two FLT_MAX pixels at (10,24) and (12,24): between them, at (11,24), the gradient is 0, but in
+    # float Sobel's 2 x FLT_MAX overflowed to infinities of opposite signs (NaN without a fused multiply-add,
+    # -inf with one), and the Rotation Invariant's weighted FLT_MAX cancelled only up to a rounding error (0.22
+    # without a fused multiply-add, of the size of FLT_MAX with one) (#690): the 3x3 gradients are computed in
+    # double. At (9,24), the normalized Sobel x gradient is 2 (FLT_MAX - 0.5) / 8, about FLT_MAX / 4, where the
+    # float sum overflowed to inf before the division
+    "EdgeDetectCImg Sobel between two FLT_MAX pixels|eu.cimg.EdgeDetect|filter|float|tol=1e-4+mean=0,0,0,1||-i Source=file:big64.pfm -i Mask=none filter=1 multiChannel=0 output=0 --frames 0 --window 11,24,12,25"
+    "EdgeDetectCImg Rotation Invariant between two FLT_MAX pixels|eu.cimg.EdgeDetect|filter|float|tol=1e-4+mean=0,0,0,1||-i Source=file:big64.pfm -i Mask=none filter=2 multiChannel=0 output=0 --frames 0 --window 11,24,12,25"
+    "EdgeDetectCImg normalized Sobel next to an FLT_MAX pixel|eu.cimg.EdgeDetect|filter|float|rtol=1e-6+mean=8.507059e37,8.507059e37,8.507059e37,1||-i Source=file:big64.pfm -i Mask=none filter=1 normalize=1 multiChannel=0 output=0 --frames 0 --window 9,24,10,25"
     "EdgeDetectCImg alpha mix|eu.cimg.EdgeDetect|general|float|tol=1e-4+mean=0,0,0,3.5||-i Source=file:impulse.pfm -i Mask=none mix=0.5 --frames 0 --window 33,24,34,25"
     "EdgeDetectCImg alpha premultiplied|eu.cimg.EdgeDetect|general|float|tol=1e-4+mean=0.2,0.4,0.6,0||-i Source=solid:0.2,0.4,0.6,0.5 -i Mask=none premult=1"
     "EdgeDetectCImg alpha sub-format RoD|eu.cimg.EdgeDetect|general|float|bounds=100,50,164,98||-i Source=file:impulse.pfm@100,50 -i Mask=none --frames 0"

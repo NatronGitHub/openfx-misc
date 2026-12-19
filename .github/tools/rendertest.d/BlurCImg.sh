@@ -51,4 +51,12 @@ tests+=(
     "CImgBlur Quadratic 1.0001 impulse|net.sf.cimg.CImgBlur|filter|float|notidentity+tol=1e-4+mean=0.749925,0.749925,0.749925,1||-i Source=file:impulse.pfm -i Mask=none uniform=0 filter=4 size=0,1.0001 --frames 0 --window 32,24,33,25"
     "CImgBlur Quadratic 0.6|net.sf.cimg.CImgBlur|filter|float|identity+mean=0.25,0.5,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none filter=4 size=0.6,0.6"
     "CImgBlur Triangle Quality scale 0.5 tile|net.sf.cimg.CImgBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,40 filter=3 quality=5 --scale 0.5 --frames 0 --window 0,0,150,120"
+    # An infinite value through the reduced blur (Size 15 above Quality 5: reduced by 3, an odd factor, whose block
+    # centres fall on their reduced pixels) gives no NaN (#690): infmid's (32,24) unpremultiplies to +inf, and the
+    # pixels next to where the blurred +inf ends keep their finite value (0 times +inf was NaN there)
+    "CImgBlur Box Quality infinity|net.sf.cimg.CImgBlur|filter|float|max=inf,inf,inf,1||-i Source=file:infmid.pfm+infmid.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 size=15,15 filter=2 quality=5 expandRoD=0 --frames 0"
+    # (the first finite pixel left of the blurred +inf, which was NaN, keeps its value)
+    "CImgBlur Box Quality infinity, finite edge|net.sf.cimg.CImgBlur|filter|float|tol=1e-5+mean=0.5,0.5,0.5,1||-i Source=file:infmid.pfm+infmid.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 size=15,15 filter=2 quality=5 expandRoD=0 --frames 0 --window 22,24,23,25"
+    "CImgBlur FIR Quality infinity|net.sf.cimg.CImgBlur|filter|float|max=inf,inf,inf,1||-i Source=file:infmid.pfm+infmid.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 size=15,15 quality=5 expandRoD=0 --frames 0"
+    "CImgBlur FIR Quality infinity, finite edge|net.sf.cimg.CImgBlur|filter|float|tol=1e-5+mean=0.403112,0.403112,0.403112,0.897900||-i Source=file:infmid.pfm+infmid.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 size=15,15 quality=5 expandRoD=0 --frames 0 --window 7,24,8,25"
 )

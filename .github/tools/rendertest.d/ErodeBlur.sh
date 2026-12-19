@@ -37,4 +37,8 @@ tests+=(
     # ErodeBlur 5 takes the pixels outside the image as the nearest pixel: a matte that fills the image
     # keeps its border (PIKColor's Erode1: alpha only, both sizes from Erode, Blur 0)
     "ErodeBlur alpha 1 keeps the image border|eu.cimg.ErodeBlur|filter|float|mean=0.5,0.5,0.5,1+tol=1e-6||-i Source=solid:0.5,0.5,0.5,1 -i Mask=none size=2,2 blur=0 --frames 0 --window 0,0,8,8"
+    # An infinite value through the reduced blur (Size -16: a blur of 32 above Quality 15, reduced by 3, an odd
+    # factor) gives no NaN (#690): infmid's (32,24) unpremultiplies to +inf (0 times +inf was NaN next to where it
+    # ends), and the remap clamps the dilated values to 1
+    "ErodeBlur quality infinity|eu.cimg.ErodeBlur|filter|float|max=1,1,1,1||-i Source=file:infmid.pfm+infmid.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 size=-16,-16 --frames 0"
 )

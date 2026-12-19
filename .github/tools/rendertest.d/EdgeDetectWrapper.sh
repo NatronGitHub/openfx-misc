@@ -56,4 +56,8 @@ tests+=(
     # pixels left of the source, past the reach of the dilated edges, the output is 0; repeating the
     # matte at the source RoD edge instead gives 1 there
     "EdgeDetectWrapperCImg reduced erosion outside the source RoD|eu.cimg.EdgeDetectWrapper|filter|float|tol=1e-5+mean=0,0,0,1||-i Source=file:autocrop.pfm@100,50 -i Mask=none output=0 blurSize=10,10 blurQuality=4 erodeSize=-9 --frames 0 --window 80,66,81,67"
+    # An infinite edge through the reduced erosion gives no NaN (#690): big64's two FLT_MAX pixels make gradients
+    # that overflow to +inf, and the dilation of Erode Size -16 (a blur of 32 above Quality 15: reduced by 3, an odd
+    # factor) keeps the pixels next to where the dilated +inf ends finite (0 times +inf was NaN there)
+    "EdgeDetectWrapperCImg reduced erosion infinity|eu.cimg.EdgeDetectWrapper|general|float|nonconst||-i Source=file:big64.pfm -i Mask=none erodeSize=-16 --frames 0"
 )

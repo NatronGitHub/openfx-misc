@@ -80,4 +80,11 @@ tests+=(
     "CImgZDefocus image, Lanczos6, ringing|net.sf.cimg.CImgZDefocus|general|float|tol=1e-6+mean=-0.000525,-0.000525,-0.000525,1||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=file:white16x8.pfm@8,12 -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=20 maxSize=40 filterType=2 imageFilter=10 --window 43,28,44,29"
     "CImgZDefocus image, Lanczos6, Clamp Image Filter|net.sf.cimg.CImgZDefocus|general|float|range=-1e-6,1||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=file:white16x8.pfm@8,12 -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=20 maxSize=40 filterType=2 imageFilter=10 clampImageFilter=1"
     "CImgZDefocus mask 0|net.sf.cimg.CImgZDefocus|general|float|max=1,1,1,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=solid:0,0,0,0"
+    # A sub-pixel anamorphic Disc (#594): the kernel of "disparity focus 0" (radius 1.2512) at Aspect Ratio 2, on
+    # the PAL pixels, has the radii 1.1730 along x and 0.6256 along y, and its edge is the ellipse of radii 0.6730
+    # and 0.3589 (0.5 inside along x). Each kernel pixel weighs the exact fraction of its area inside it (computed
+    # apart, by integrating the ellipse's rows): the centre 0.849721, (+-1, 0) 0.075139 each, and nothing above it
+    "CImgZDefocus sub-pixel anamorphic disc|net.sf.cimg.CImgZDefocus|general|float|max=0.849721,0.849721,0.849721,1+tol=1e-5||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:0.5,0.5,0.5,1 -i Filter=none -i Mask=none depthType=2 useFocusPoint=0 focus=0 size=1 maxSize=2 blurInside=0 aspectRatio=2"
+    "CImgZDefocus sub-pixel anamorphic disc, x neighbour|net.sf.cimg.CImgZDefocus|general|float|tol=1e-5+mean=0.075139,0.075139,0.075139,1||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:0.5,0.5,0.5,1 -i Filter=none -i Mask=none depthType=2 useFocusPoint=0 focus=0 size=1 maxSize=2 blurInside=0 aspectRatio=2 --window 33,24,34,25"
+    "CImgZDefocus sub-pixel anamorphic disc, y neighbour|net.sf.cimg.CImgZDefocus|general|float|tol=1e-6+mean=0,0,0,1||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:0.5,0.5,0.5,1 -i Filter=none -i Mask=none depthType=2 useFocusPoint=0 focus=0 size=1 maxSize=2 blurInside=0 aspectRatio=2 --window 32,25,33,26"
 )
