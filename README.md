@@ -309,6 +309,7 @@ grouping).
 * Math/MultiplyOFX: Multiply the selected channels by a constant.
 * PLogLinOFX: Convert between linear and log representations using the Josh Pines log conversion.
 * Quantize: Reduce the number of color levels with posterization or dithering.
+* RolloffContrastOFX: Change the contrast around a center value, with soft shoulders that roll off towards black and white.
 * SaturationOFX: Modify the color saturation of an image.
 * Threshold: Threshold the selected channels to bring them within the 0-1 range.
 * Transform/RGB709ToLab and LabToRGB709: Convert to/from Lab color representation.
