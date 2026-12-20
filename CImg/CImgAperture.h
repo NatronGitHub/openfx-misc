@@ -1390,7 +1390,7 @@ writeOutput(const CImg<cimgpix_t>& result,
 // The params of the Bladed filter (see BladedParams)
 #define kParamBlades "blades"
 #define kParamBladesLabel "Blades"
-#define kParamBladesHint "The number of iris blades of the Bladed filter: 2 gives a lens (a line at Roundness 0), 3 a triangle, 4 a square, 5 a pentagon, 6 a hexagon, and so on."
+#define kParamBladesHint "The number of iris blades of the Bladed filter, which is also its number of corners: 2 gives a lens (a line at Roundness 0), 3 to 6 a triangle to a hexagon, and more blades come closer to a circle."
 
 #define kParamRoundness "roundness"
 #define kParamRoundnessLabel "Roundness"
@@ -1402,7 +1402,7 @@ writeOutput(const CImg<cimgpix_t>& result,
 
 #define kParamInnerSize "innerSize"
 #define kParamInnerSizeLabel "Inner Size"
-#define kParamInnerSizeHint "The size of the inner polygon of the Bladed filter, as a fraction of the outer polygon. The filter has the Inner Brightness up to the smaller of Inner Size and Inner Feather, the brightness 1 beyond the larger one, and goes linearly from one to the other in between. Above 1, the feather ends beyond the edge, which then stays between Inner Brightness and 1; below 0, Inner Size is 0."
+#define kParamInnerSizeHint "Relative size of the inner polygon of the Bladed filter (1 is the outer polygon). The filter has the Inner Brightness up to the smaller of Inner Size and Inner Feather, the brightness 1 beyond the larger one, and goes linearly from one to the other in between. Above 1, the feather ends beyond the edge, which then stays between Inner Brightness and 1; below 0, Inner Size is 0."
 
 #define kParamInnerFeather "innerFeather"
 #define kParamInnerFeatherLabel "Inner Feather"
@@ -1410,11 +1410,11 @@ writeOutput(const CImg<cimgpix_t>& result,
 
 #define kParamInnerBrightness "innerBrightness"
 #define kParamInnerBrightnessLabel "Inner Brightness"
-#define kParamInnerBrightnessHint "The brightness of the inner polygon of the Bladed filter, relative to its edge (0 is black, except where Inner Size and Inner Feather are both 1 or more, where the filter is the uniform polygon; 1 is as bright as the edge; above 1 brighter, and a negative value subtracts light). The filter is normalized by its sum, so a negative value whose filter sums to almost 0 (about -0.23 at the default Inner Size and Inner Feather) has normalized values that grow without bound, and change sign through it; at a sum of practically 0, the image is not blurred."
+#define kParamInnerBrightnessHint "Brightness inside the inner polygon of the Bladed filter, relative to its edge (0 is black, except where Inner Size and Inner Feather are both 1 or more, where the filter is the uniform polygon; 1 is as bright as the edge; above 1 brighter, and a negative value subtracts light). The filter is normalized by its sum, so a negative value whose filter sums to almost 0 (about -0.23 at the default Inner Size and Inner Feather) has normalized values that grow without bound, and change sign through it; at a sum of practically 0, the image is not blurred."
 
 #define kParamCatadioptricSize "catadioptricSize"
 #define kParamCatadioptricSizeLabel "Catadioptric Size"
-#define kParamCatadioptricSizeHint "With Catadioptric, the radius of the hole in the center of the Bladed filter, as a fraction of the radius of its corners. A hole that covers the whole filter leaves the tips of its corners, half a pixel deep."
+#define kParamCatadioptricSizeHint "With Catadioptric, the radius of the central hole of the Bladed filter, as a fraction of the radius of its corners. A hole that covers the whole filter leaves the tips of its corners, half a pixel deep."
 
 #define kParamCatadioptric "catadioptric"
 #define kParamCatadioptricLabel "Catadioptric"

@@ -129,7 +129,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamMathOptionDepth "Depth", "Z is the distance in front of the camera: the blur radius is Size*|1 - C/Z|. Values less than or equal to zero, and NaN values, are at infinity.", "depth"
 #define kParamMathOptionFar0 "Far = 0", "Z is 1/distance (a disparity, 0 at infinity): the blur radius is Size*|Z/C - 1|. Values less than or equal to zero, and NaN values, are at infinity.", "far0"
 #define kParamMathOptionFar1 "Far = 1", "Z is 0 at the near plane and 1 at the far plane (as a normalized depth buffer), which is at infinity: 1 - Z is a disparity, and the blur radius is Size*|(1 - Z)/(1 - C) - 1|. Values greater than or equal to 1 are at infinity.", "far1"
-#define kParamMathOptionNegDirect "-Direct", "Same as Direct, with the occlusion reversed: larger values are nearer (in front of the focus plane).", "negdirect"
+#define kParamMathOptionNegDirect "-Direct", "Like Direct, but larger values are nearer (in front of the focus plane).", "negdirect"
 #define kParamMathOptionNegDepth "-Depth", "Z is minus the distance in front of the camera, and |C| is the distance in focus: the blur radius is Size*|1 - |C|/(-Z)|. Values greater than or equal to zero are at infinity.", "negdepth"
 #define kParamMathOptionFarNeg0 "Far = -0", "Z is -1/distance, and |C| is the value of |Z| in focus: the blur radius is Size*|(-Z)/|C| - 1|. Values greater than or equal to zero are at infinity.", "farneg0"
 #define kParamMathOptionFarNeg1 "Far = -1", "Z is 0 at the near plane and -1 at the far plane, which is at infinity, and |C| is the value of |Z| in focus: 1 + Z is a disparity, and the blur radius is Size*|(1 + Z)/(1 - |C|) - 1|. Values less than or equal to -1 are at infinity.", "farneg1"
@@ -185,7 +185,7 @@ constexpr int kFilterShapeSize = 255;
 
 #define kParamDepthOfFocus "depthOfFocus"
 #define kParamDepthOfFocusLabel "Depth of Field"
-#define kParamDepthOfFocusHint "Width of the region around the focus plane that is in focus (not blurred). For the depth and disparity maths, it is in units of the normalized defocus |1 - C/Z| (|Z/C - 1|): the blur radius is Size*max(0, |1 - C/Z| - dof/2). For 'Direct' and '-Direct', it is in the units of the Depth input. It is a dead zone: it never adds blur (a negative value is 0)."
+#define kParamDepthOfFocusHint "Width of the in-focus (unblurred) zone around the focus plane. For the depth and disparity maths, it is in units of the normalized defocus |1 - C/Z| (|Z/C - 1|): the blur radius is Size*max(0, |1 - C/Z| - dof/2). For 'Direct' and '-Direct', it is in the units of the Depth input. It is a dead zone: it never adds blur (a negative value is 0)."
 
 #define kParamSize "size"
 #define kParamSizeLabel "Size"
@@ -241,7 +241,7 @@ enum FilterTypeEnum
 
 #define kParamBloom "bloom"
 #define kParamBloomLabel "Bloom"
-#define kParamBloomHint "Boost the highlights, to make the lens shape effects more visible: the out-of-focus pixels whose luminance (Rec. 709: 0.2126 R + 0.7152 G + 0.0722 B, after the gamma correction, as the Luminance of Depth Channel and Filter Channel) is above 'Bloom Threshold' are boosted before the blur (see 'Bloom Gain'). The pixels that the defocus does not blur (in focus, or too close to the focus) are unchanged."
+#define kParamBloomHint "Brightens the highlights before the blur, so that the shape of the aperture shows more in the bokeh: the out-of-focus pixels whose luminance (Rec. 709: 0.2126 R + 0.7152 G + 0.0722 B, after the gamma correction, as the Luminance of Depth Channel and Filter Channel) is above 'Bloom Threshold' are boosted before the blur (see 'Bloom Gain'). The pixels that the defocus does not blur (in focus, or too close to the focus) are unchanged."
 
 #define kParamBloomThreshold "bloomThreshold"
 #define kParamBloomThresholdLabel "Bloom Threshold"
