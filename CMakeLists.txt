@@ -55,7 +55,13 @@
 #      (default: header-only, downloaded), pow2 (CImg's own FFT, images padded to a power of two:
 #      slower), or fftw3 (opt-in, GPL only: FFTW >= 3.3.5, found with pkg-config)
 #   -DBUILD_TESTING=ON|OFF (the Test bundle and the functional ctests, tests/formulas and
-#      MatchGrade/tests; MatchGrade's Pitié checks need a Python 3 with NumPy),
+#      MatchGrade/tests; MatchGrade's Pitié checks need a Python 3 with NumPy, and its
+#      OpenColorIO comparisons OpenColorIO, found by its CMake package or its pkg-config file),
+#   -DMATCHGRADE_REQUIRE_NUMPY=ON (default OFF): with BUILD_TESTING, fail at configure time when
+#      Python3_EXECUTABLE has no NumPy (or no Python 3 is found), instead of leaving out MatchGrade's
+#      Pitié checks
+#   -DMATCHGRADE_REQUIRE_OCIO=ON (default OFF): with BUILD_TESTING, fail at configure time when
+#      OpenColorIO is not found, instead of building MatchGrade's tests without its comparisons
 #   -DBUILD_DEBUGPROXY=ON|OFF (default: ON in Debug builds)
 #   -DBUILD_TEMPLATES=ON (default OFF): the Templates bundle, the model plug-ins of Templates/
 #      (developers and CI only: it checks that they still compile; not for installation)
@@ -164,6 +170,8 @@ else()
   set(_debug_build OFF)
 endif()
 option(BUILD_TESTING "Build the Test bundle (host tests, for developers) and the functional ctests" ${_debug_build})
+option(MATCHGRADE_REQUIRE_NUMPY "BUILD_TESTING: fail when there is no Python 3 with NumPy, for MatchGrade's Pitie checks" OFF)
+option(MATCHGRADE_REQUIRE_OCIO "BUILD_TESTING: fail when OpenColorIO, for MatchGrade's comparisons, is not found" OFF)
 option(BUILD_DEBUGPROXY "Build the DebugProxy bundle (wraps the plugin given by OFX_DEBUGPROXY_BINARY)" ${_debug_build})
 option(BUILD_TEMPLATES "Build the Templates bundle (the model plug-ins of Templates/, so that they keep compiling)" OFF)
 option(USE_OSMESA "Shadertoy: CPU rendering with OSMesa (OSMESA_PATH) and LLVM (LLVM_PATH)" OFF)
@@ -749,6 +757,13 @@ if(BUILD_TESTING)
       set(_mg_numpy TRUE)
     endif()
   endif()
+  if(NOT _mg_numpy AND MATCHGRADE_REQUIRE_NUMPY)
+    if(Python3_Interpreter_FOUND)
+      message(FATAL_ERROR "MATCHGRADE_REQUIRE_NUMPY: ${Python3_EXECUTABLE} has no NumPy (set Python3_EXECUTABLE to a Python 3 with NumPy)")
+    else()
+      message(FATAL_ERROR "MATCHGRADE_REQUIRE_NUMPY: no Python 3 found (set Python3_EXECUTABLE to a Python 3 with NumPy)")
+    endif()
+  endif()
   foreach(_std 17 20)
     set(_t functional_matchgrade_pitie_cxx${_std})
     add_executable(${_t} MatchGrade/tests/test_pitie.cpp)
@@ -775,9 +790,27 @@ if(BUILD_TESTING)
   target_include_directories(functional_matchgrade_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/MatchGrade ${OFXMISC_SUPPORTEXT_DIR})
   ofx_target_optflag(functional_matchgrade_core)
   find_package(OpenColorIO CONFIG QUIET)
+  set(_mg_ocio "")
   if(OpenColorIO_FOUND)
+    set(_mg_ocio OpenColorIO::OpenColorIO)
+  else()
+    # OpenColorIO's pkg-config file: Debian and Ubuntu (libopencolorio-dev) install its CMake
+    # package in /usr/share/cmake, where find_package doesn't look, and whose imported paths are
+    # wrong from there (/include, /lib)
+    find_package(PkgConfig QUIET)
+    if(PKG_CONFIG_FOUND)
+      pkg_check_modules(PC_OCIO QUIET IMPORTED_TARGET OpenColorIO)
+      if(TARGET PkgConfig::PC_OCIO)
+        set(_mg_ocio PkgConfig::PC_OCIO)
+      endif()
+    endif()
+  endif()
+  if(_mg_ocio)
     target_compile_definitions(functional_matchgrade_core PRIVATE MATCHGRADE_TEST_OCIO)
-    target_link_libraries(functional_matchgrade_core PRIVATE OpenColorIO::OpenColorIO)
+    target_link_libraries(functional_matchgrade_core PRIVATE ${_mg_ocio})
+    message(STATUS "functional_matchgrade_core: OpenColorIO comparisons built (${_mg_ocio})")
+  elseif(MATCHGRADE_REQUIRE_OCIO)
+    message(FATAL_ERROR "MATCHGRADE_REQUIRE_OCIO: OpenColorIO not found (neither its CMake package nor its pkg-config file)")
   else()
     message(STATUS "functional_matchgrade_core: no OpenColorIO, its comparisons not built")
   endif()

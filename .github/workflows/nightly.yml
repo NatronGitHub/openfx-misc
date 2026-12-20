@@ -190,11 +190,14 @@ jobs:
           # load on macOS 14). All these builds target the runner's macOS, not 14.0.
           - name: release # the macOS build of ci.yml
             config: release
-            options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DOFX_DEPLOY_BUNDLES=ON -DOFX_USE_OPENMP=OFF -DOFX_BUILD_HOSTDEMO=ON
+            # (Python3_EXECUTABLE: MacPorts' Python, which has NumPy, for MatchGrade's Pitie ctests:
+            # find_package(Python3) would take a framework Python first, without NumPy;
+            # MATCHGRADE_REQUIRE_NUMPY: or a configure error)
+            options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DOFX_DEPLOY_BUNDLES=ON -DOFX_USE_OPENMP=OFF -DOFX_BUILD_HOSTDEMO=ON -DPython3_EXECUTABLE=/opt/local/bin/python3.14 -DMATCHGRADE_REQUIRE_NUMPY=ON
             rendertest: true
           - name: debug
             config: debug
-            options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Debug
+            options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Debug -DPython3_EXECUTABLE=/opt/local/bin/python3.14 -DMATCHGRADE_REQUIRE_NUMPY=ON
           - name: C++20
             config: release
             options: -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=20
@@ -211,7 +214,7 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
-      - name: Install MacPorts (cached), CMake, Ninja, GNU sed and libomp
+      - name: Install MacPorts (cached), CMake, Ninja, GNU sed, libomp and NumPy
         uses: melusina-org/setup-macports@103eded5f10979e927bffcd6d0b86cbbdb2c3bb3 # v1.1.6
         with:
           parameters: .github/parameters/setup-macports.yaml
@@ -324,9 +327,10 @@ jobs:
           sudo apt-get install -y libglu1-mesa-dev libgl-dev libexpat1-dev cmake ninja-build python3-numpy ${{ matrix.packages }}
       - name: Build
         id: build
-        # The bundles are installed in install-<config>/OFX/Plugins.
+        # The bundles are installed in install-<config>/OFX/Plugins. MATCHGRADE_REQUIRE_NUMPY: the
+        # Pitie checks (python3-numpy), or a configure error (ignored without BUILD_TESTING).
         run: |
-          cmake -S . -B build -G Ninja ${{ matrix.options }}
+          cmake -S . -B build -G Ninja ${{ matrix.options }} -DMATCHGRADE_REQUIRE_NUMPY=ON
           cmake --build build -j4
           cmake --install build --prefix "$PWD/install-${{ matrix.config }}"
       - name: Functional tests (ctest)
@@ -429,9 +433,11 @@ jobs:
         run: |
           set -eo pipefail
           # MSYS2's Python, which has python-numpy: find_package(Python3) would take the runner's own
-          # Python first, without NumPy (MatchGrade's Pitie ctests need it)
+          # Python first, without NumPy (MatchGrade's Pitie ctests need it: MATCHGRADE_REQUIRE_NUMPY,
+          # ignored without BUILD_TESTING)
           test -x /ucrt64/bin/python.exe
-          cmake -S . -B build -G Ninja ${{ matrix.options }} -DPython3_EXECUTABLE="$(cygpath -m /ucrt64/bin/python.exe)"
+          cmake -S . -B build -G Ninja ${{ matrix.options }} -DPython3_EXECUTABLE="$(cygpath -m /ucrt64/bin/python.exe)" \
+              -DMATCHGRADE_REQUIRE_NUMPY=ON
           .github/tools/check-x86-64-v2.sh build -march=x86-64-v2
           cmake --build build -j4
           cmake --install build --prefix "$PWD/install-${{ matrix.config }}"
