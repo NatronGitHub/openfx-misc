@@ -578,12 +578,6 @@ _DECISION = "https://github.com/NatronGitHub/openfx-misc/issues/700"
 # The known differences: plug-in -> (the reason, the params whose checks
 # fail, space-separated). See the module docstring.
 KNOWN = {
-    "net.sf.openfx.TimeBlur": (
-        "Divisions is an Integer, a Double in Nuke, which renders a "
-        "fractional Divisions as its floor (2.5 and 2.9 render as 2, with "
-        "no blend): an Integer gives every render that Nuke gives, so it "
-        "stays one (the maintainer's decision: " + _DECISION + ")",
-        "division"),
 }
 
 # The documented differences (#318): intended or decided, with the same
@@ -607,6 +601,12 @@ DOCUMENTED = {
         "hosts that allow it (the maintainer's decision, 2026-12-15)",
         "screenPreBlur screenClipRollback screenDilate screenSoftness "
         "screenDespotBlack screenDespotWhite"),
+    "net.sf.openfx.TimeBlur": (
+        "#318: Divisions is an Integer, a Double in Nuke, which renders a "
+        "fractional Divisions as its floor (2.5 and 2.9 render as 2, with "
+        "no blend): an Integer gives every render that Nuke gives, so it "
+        "stays one (the maintainer's decision: " + _DECISION + ")",
+        "division"),
 }
 EXPECTED = dict(KNOWN, **DOCUMENTED)
 
@@ -1287,16 +1287,6 @@ KNOWN_RENDERS = {
         "(the edge of the reduced blur)",
         "size=default",
         {"size=default": (0, 0.0087)}),
-    "net.sf.cimg.CImgDefocus": (
-        "an Aspect Ratio of 0 or less, a defect of the reference: at 0, its "
-        "vertical line keeps half of the image (a white impulse gives three "
-        "pixels of 0.167, ours 0.333: the filter is not normalized); at -1 "
-        "it renders negative values (the sum of the image's RGB values is "
-        "-21, against 3 at the default) and at -50 black; ours is the "
-        "normalized vertical line of an Aspect Ratio of 0, at every value "
-        "of 0 or less",
-        "ratio=-1 ratio=-50 ratio=0",
-        {"ratio=-1": (3, 0.13), "ratio=-50": (3, 0.37), "ratio=0": (3, 0.19)}),
     "net.sf.cimg.CImgFilterErode": (
         _RENDER_COST + "; at the slider's ends (100), the reference's "
         "alpha goes down to -4.6e-4 where ours stays 0 (the twins bound "
@@ -1337,19 +1327,6 @@ KNOWN_RENDERS = {
          "lensInFocal=11": (14, 0.021), "lensInHAperture=-10": (100, 0.018),
          "lensInHAperture=11": (105, 0.021), "motionBlur=4": ALL_DIFFER,
          "motionBlur=44": ALL_DIFFER, "motionBlur=5": ALL_DIFFER}),
-    "net.sf.openfx.ColorCorrectPlugin": (
-        "Mix Luminance after a Contrast of 2 (the probe case), at the "
-        "slider's end (1) already: both agree within 2e-4 (relatively "
-        "above 1) wherever the input is in [0, 1] (the case \"ColorCorrect "
-        "contrast 2, mix luminance 1\"); only the ramp's pixels that have "
-        "a negative channel and another above 1 differ: at pixel (0, 0), "
-        "input (-0.938, -0.461, 1.469), Nuke's red moves by about 0.38 of "
-        "the luminance shift at a Mix Luminance of 1, more at 2 and 11, a "
-        "toe that is not decoded: ours is kept (the maintainer's decision: "
-        + _DECISION + ")",
-        "mixLuminance=1 mixLuminance=11 mixLuminance=2",
-        {"mixLuminance=1": (830, 0.38), "mixLuminance=11": (690, 38),
-         "mixLuminance=2": (800, 0.97)}),
     "net.sf.openfx.GodRays": (
         "a Rotate of 180 or more turns the intermediate images so far that "
         "some of them leave the frame's corners: every pixel that differs "
@@ -1387,126 +1364,17 @@ KNOWN_RENDERS = {
         "differ from ours by up to 0.011: the documented \"Very wide "
         "footprints\" and \"Filter precision\" differences of "
         "Distortion/Distortion.md (ours evaluates the kernel at the exact "
-        "width)",
+        "width) (#581, open)",
         "uvScale=-1000 uvScale=100 uvScale=101 uvScale=1100",
         {"uvScale=-1000": (92, 0.073), "uvScale=100": (190, 0.012),
          "uvScale=101": (190, 0.012), "uvScale=1100": (72, 0.068)}),
-    "net.sf.openfx.LensDistortion": (
-        "from the slider's ends (-0.5 and 0.5) on, k1 and k2 put the probe "
-        "case's corners beyond a fold of the model, where Undistort has no "
-        "inverse or its Newton solver converges slowly: ours (version 5) is "
-        "transparent black where the solver does not converge (104 pixels at "
-        "k1 0.5, 176 at k2 0.5, against the reference's 4 and 24), where the "
-        "reference keeps its last estimate (up to 2.87 there), and the "
-        "converged estimates differ near the fold (0.073 at k1 -0.5, 1.48 at "
-        "k2 -0.5, with no black pixel); from 10.5 on, the reference is black "
-        "on 64 pixels: the documented \"Beyond a fold\" difference of "
-        "Distortion/Distortion.md",
-        "k1=-0.5 k1=-1.5 k1=-10.5 k1=0.5 k1=1.5 k1=10.5 k2=-0.5 k2=-1.5 "
-        "k2=-10.5 k2=0.5 k2=1.5 k2=10.5",
-        {"k1=-0.5": (340, 0.08), "k1=-1.5": (482, 1.8),
-         "k1=-10.5": (105, 1.25), "k1=0.5": (400, 3.1), "k1=1.5": (285, 2.9),
-         "k1=10.5": (100, 2.4), "k2=-0.5": (475, 1.6), "k2=-1.5": ALL_DIFFER,
-         "k2=-10.5": (105, 1.3), "k2=0.5": (380, 2.9), "k2=1.5": (350, 2.6),
-         "k2=10.5": (105, 2.1)}),
-    "net.sf.openfx.Radial": (
-        "a softness of 0 or below is 0 on both sides, the documented "
-        "difference of the case \"Radial softness 0\" (#318): ours "
-        "anti-aliases the ellipse's edge; on the 31 compared pixels of the "
-        "edge the reference's values differ from ours by up to 0.58, and "
-        "inside and outside the ellipse both match",
-        "softness=-1 softness=-10 softness=0",
-        {"*": (33, 0.59)}),
     "net.sf.openfx.TransformPlugin": (
         _RENDER_ROTATED_MINIFY, "scale=0.1", {"scale=0.1": (9, 0.34)}),
-    cases.ofx_id("CornerPinMaskedPlugin"): (
-        _RENDER_STILL_BLUR % "0.51",
-        "motionBlur=4 motionBlur=44 motionBlur=5",
-        {"*": ALL_DIFFER}),
-    "net.sf.openfx.DirBlur": (
-        "a Pixel Aspect of 0: ours uses it as 1e-6; the reference's samples "
-        "all read column 0 (x divided by 0), so that each of its rows is "
-        "one value, a defect: the documented difference of the cases "
-        "\"DirBlurWrapper ... PixelAspect 0\" (#318)",
-        "pixelAspect=0",
-        {"pixelAspect=0": (1023, 0.65)}),
-    "net.sf.openfx.ExposurePlugin": (
-        "a Red, Green or Blue of 42.966: the multiplier exceeds the float "
-        "range, so ours renders +inf (the float result of the formula, the "
-        "overflow rule of #666), and the reference NaN, a defect",
-        "blue=42.966 green=42.966 red=42.966",
-        {"*": ALL_DIFFER}),
-    "net.sf.openfx.Log2Lin": (
-        "a Gamma of 0 (the slider's end): the reference gives NaN on 664 of "
-        "the 912 RGB values and 0 on the others, a defect not copied; ours "
-        "uses a gamma from 0 to 0.001 as 0.001, and renders +inf on 349 of "
-        "those 664 values (the formula's overflow, #666), finite values up "
-        "to 4.2e36 on the other 315, and the reference's 0 exactly on the "
-        "248 others (the bound: no pixel past the probe case's tolerance, "
-        "with our inf matching the reference's NaN and a NaN of ours "
-        "failing, BOUND_NAN_OURS_INF)",
-        "gamma=0",
-        {"gamma=0": (0, 1e-3)}),
-    "net.sf.openfx.DirBlurBare": (
-        "a Pixel Aspect of 0 is used as 1e-6, as in DirBlur (#318)",
-        "pixelAspect=0",
-        {"pixelAspect=0": (1023, 0.65)}),
-    "net.sf.openfx.VectorBlur": (
-        "a Motion Amount of 100 (the slider's end) or more makes every "
-        "segment of the probe case's vectors, (3, -2), cross every edge: "
-        "ours cuts a segment at the edges and its weights sum to 1 over "
-        "what is left, so 100, 101, 1100 and -1000 render alike, while the "
-        "reference weighs the segments that cross the left and bottom edges "
-        "asymmetrically (up to 0.36 here): the documented difference of the "
-        "case \"VectorBlur2 uniform, vb_edges\" (the maintainer's decision "
-        "of 2026-12-10, not copied)",
-        "motionAmount=-1000 motionAmount=100 motionAmount=101 "
-        "motionAmount=1100",
-        {"motionAmount=-1000": (760, 0.39), "motionAmount=100": (750, 0.36),
-         "motionAmount=101": (750, 0.36), "motionAmount=1100": (760, 0.39)}),
     "net.sf.openfx.TransformMaskedPlugin": (
         _RENDER_ROTATED_MINIFY + "; " + _RENDER_STILL_BLUR % "0.019",
         "motionBlur=4 motionBlur=44 motionBlur=5 scale=0.1",
         {"motionBlur=4": (370, 0.021), "motionBlur=44": (370, 0.021),
          "motionBlur=5": (370, 0.021), "scale=0.1": (8, 0.21)}),
-    "eu.cimg.EdgeDetectWrapper": (
-        "Erode Size 0 (the default): the documented difference of the "
-        "cases \"EdgeDetectWrapper defaults\" (cases/EdgeDetectWrapper.py, "
-        "#318), where the reference still dilates the edges; all 1024 "
-        "compared pixels differ, by up to 0.866, so no twin; a Blur Size "
-        "of 2100 or -2100 (the reference renders both the same, its "
-        "magnitude, as ours): " + _RENDER_COST + "; the reference's edges "
-        "are 0.03 to 0.07 in alpha there, and all 1024 pixels differ, by "
-        "up to 0.128 (more than the signal: no tight value bound, so no "
-        "twin)",
-        "blurSize=-2100 blurSize=2100 erodeSize=default",
-        {"blurSize=-2100": ALL_DIFFER, "blurSize=2100": ALL_DIFFER,
-         "erodeSize=default": ALL_DIFFER}),
-    "net.sf.openfx.HSVToolPlugin": (
-        "a Hue Rotation of 21 half turns (3780 or -3780), a reference "
-        "defect not copied (#318): the reference renders black (RGB 0) "
-        "every pixel whose channels are all in [0, 1], the 104 such pixels "
-        "of the probe case, and the others as a half turn (180 or -180), "
-        "as ours renders them all; on those 104 pixels the values differ "
-        "by up to 0.969",
-        "hueRotation=-3780 hueRotation=3780",
-        {"hueRotation=-3780": (110, 1.), "hueRotation=3780": (110, 1.)}),
-    "net.sf.openfx.CopyRectanglePlugin": (
-        "a negative Softness (-1 or -1000), a reference defect not copied "
-        "(#318): the reference copies the rectangle as with a Softness of "
-        "0, and also the row just below it (the 16 pixels of y = 7 under "
-        "the area 8,8-24,20); ours uses a negative Softness as 0, and those "
-        "16 pixels differ by up to 1.5",
-        "softness=-1 softness=-1000",
-        {"softness=-1": (17, 1.6), "softness=-1000": (17, 1.6)}),
-    "net.sf.openfx.Reformat": (
-        "a Scale of 11 or 109, a reference defect not copied (#318): the "
-        "reference renders every pixel 0, RGBA (at 10, the scaled image); "
-        "ours renders the scaled image, so all 1024 compared pixels "
-        "differ, by up to 1 (the whole signal: no tight value bound, so no "
-        "twin)",
-        "reformatScale=109 reformatScale=11",
-        {"*": ALL_DIFFER}),
 }
 
 # The documented differences of the renders (#318), as KNOWN_RENDERS.
@@ -1586,6 +1454,139 @@ DOCUMENTED_RENDERS = {
         {"insideReplaceColor=-10": (0, 0.0002),
          "insideReplaceColor=11": (0, 0.0002),
          "screenSoftness=630.784": (0, 0.00062)}),
+    "eu.cimg.EdgeDetectWrapper": (
+        "#318: Erode Size 0 (the default): the documented difference of the "
+        "cases \"EdgeDetectWrapper defaults\" (cases/EdgeDetectWrapper.py), "
+        "where the reference still dilates the edges; all 1024 "
+        "compared pixels differ, by up to 0.866, so no twin; a Blur Size "
+        "of 2100 or -2100 (the reference renders both the same, its "
+        "magnitude, as ours): " + _RENDER_COST + "; the reference's edges "
+        "are 0.03 to 0.07 in alpha there, and all 1024 pixels differ, by "
+        "up to 0.128 (more than the signal: no tight value bound, so no "
+        "twin)",
+        "blurSize=-2100 blurSize=2100 erodeSize=default",
+        {"blurSize=-2100": ALL_DIFFER, "blurSize=2100": ALL_DIFFER,
+         "erodeSize=default": ALL_DIFFER}),
+    "net.sf.cimg.CImgDefocus": (
+        "#318: an Aspect Ratio of 0 or less, a defect of the reference: at 0, "
+        "its vertical line keeps half of the image (a white impulse gives "
+        "three pixels of 0.167, ours 0.333: the filter is not normalized); at "
+        "-1 it renders negative values (the sum of the image's RGB values is "
+        "-21, against 3 at the default) and at -50 black; ours is the "
+        "normalized vertical line of an Aspect Ratio of 0, at every value "
+        "of 0 or less",
+        "ratio=-1 ratio=-50 ratio=0",
+        {"ratio=-1": (3, 0.13), "ratio=-50": (3, 0.37), "ratio=0": (3, 0.19)}),
+    "net.sf.openfx.ColorCorrectPlugin": (
+        "#318: Mix Luminance after a Contrast of 2 (the probe case), at the "
+        "slider's end (1) already: both agree within 2e-4 (relatively "
+        "above 1) wherever the input is in [0, 1] (the case \"ColorCorrect "
+        "contrast 2, mix luminance 1\"); only the ramp's pixels that have "
+        "a negative channel and another above 1 differ: at pixel (0, 0), "
+        "input (-0.938, -0.461, 1.469), Nuke's red moves by about 0.38 of "
+        "the luminance shift at a Mix Luminance of 1, more at 2 and 11, a "
+        "toe that is not decoded: ours is kept (the maintainer's decision: "
+        + _DECISION + ")",
+        "mixLuminance=1 mixLuminance=11 mixLuminance=2",
+        {"mixLuminance=1": (830, 0.38), "mixLuminance=11": (690, 38),
+         "mixLuminance=2": (800, 0.97)}),
+    cases.ofx_id("CornerPinMaskedPlugin"): (
+        "#318: " + _RENDER_STILL_BLUR % "0.51",
+        "motionBlur=4 motionBlur=44 motionBlur=5",
+        {"*": ALL_DIFFER}),
+    "net.sf.openfx.CopyRectanglePlugin": (
+        "#318: a negative Softness (-1 or -1000), a reference defect not "
+        "copied: the reference copies the rectangle as with a Softness "
+        "of 0, and also the row just below it (the 16 pixels of y = 7 under "
+        "the area 8,8-24,20); ours uses a negative Softness as 0, and those "
+        "16 pixels differ by up to 1.5",
+        "softness=-1 softness=-1000",
+        {"softness=-1": (17, 1.6), "softness=-1000": (17, 1.6)}),
+    "net.sf.openfx.DirBlur": (
+        "#318: a Pixel Aspect of 0: ours uses it as 1e-6; the reference's "
+        "samples all read column 0 (x divided by 0), so that each of its rows "
+        "is one value, a defect: the documented difference of the cases "
+        "\"DirBlurWrapper ... PixelAspect 0\"",
+        "pixelAspect=0",
+        {"pixelAspect=0": (1023, 0.65)}),
+    "net.sf.openfx.DirBlurBare": (
+        "#318: a Pixel Aspect of 0 is used as 1e-6, as in DirBlur",
+        "pixelAspect=0",
+        {"pixelAspect=0": (1023, 0.65)}),
+    "net.sf.openfx.HSVToolPlugin": (
+        "#318: a Hue Rotation of 21 half turns (3780 or -3780), a reference "
+        "defect not copied: the reference renders black (RGB 0) "
+        "every pixel whose channels are all in [0, 1], the 104 such pixels "
+        "of the probe case, and the others as a half turn (180 or -180), "
+        "as ours renders them all; on those 104 pixels the values differ "
+        "by up to 0.969",
+        "hueRotation=-3780 hueRotation=3780",
+        {"hueRotation=-3780": (110, 1.), "hueRotation=3780": (110, 1.)}),
+    "net.sf.openfx.Log2Lin": (
+        "#318: a Gamma of 0 (the slider's end): the reference gives NaN on "
+        "664 of the 912 RGB values and 0 on the others, a defect not copied; "
+        "ours uses a gamma from 0 to 0.001 as 0.001, and renders +inf on 349 "
+        "of those 664 values (the formula's overflow, #666), finite values up "
+        "to 4.2e36 on the other 315, and the reference's 0 exactly on the 248 "
+        "others (the bound: no pixel past the probe case's tolerance, with "
+        "our inf matching the reference's NaN and a NaN of ours "
+        "failing, BOUND_NAN_OURS_INF)",
+        "gamma=0",
+        {"gamma=0": (0, 1e-3)}),
+    "net.sf.openfx.Radial": (
+        "#318: a softness of 0 or below is 0 on both sides, the documented "
+        "difference of the case \"Radial softness 0\": ours "
+        "anti-aliases the ellipse's edge; on the 31 compared pixels of the "
+        "edge the reference's values differ from ours by up to 0.58, and "
+        "inside and outside the ellipse both match",
+        "softness=-1 softness=-10 softness=0",
+        {"*": (33, 0.59)}),
+    "net.sf.openfx.Reformat": (
+        "#318: a Scale of 11 or 109, a reference defect not copied: "
+        "the reference renders every pixel 0, RGBA (at 10, the scaled image); "
+        "ours renders the scaled image, so all 1024 compared pixels differ, "
+        "by up to 1 (the whole signal: no tight value bound, so no "
+        "twin)",
+        "reformatScale=109 reformatScale=11",
+        {"*": ALL_DIFFER}),
+    "net.sf.openfx.VectorBlur": (
+        "#318: a Motion Amount of 100 (the slider's end) or more makes every "
+        "segment of the probe case's vectors, (3, -2), cross every edge: "
+        "ours cuts a segment at the edges and its weights sum to 1 over "
+        "what is left, so 100, 101, 1100 and -1000 render alike, while the "
+        "reference weighs the segments that cross the left and bottom edges "
+        "asymmetrically (up to 0.36 here): the documented difference of the "
+        "case \"VectorBlur2 uniform, vb_edges\" (the maintainer's decision "
+        "of 2026-12-10, not copied)",
+        "motionAmount=-1000 motionAmount=100 motionAmount=101 "
+        "motionAmount=1100",
+        {"motionAmount=-1000": (760, 0.39), "motionAmount=100": (750, 0.36),
+         "motionAmount=101": (750, 0.36), "motionAmount=1100": (760, 0.39)}),
+    "net.sf.openfx.ExposurePlugin": (
+        "#318: a Red, Green or Blue of 42.966: the multiplier exceeds the "
+        "float range, so ours renders +inf (the float result of the formula, "
+        "the "
+        "overflow rule of #666), and the reference NaN, a defect",
+        "blue=42.966 green=42.966 red=42.966",
+        {"*": ALL_DIFFER}),
+    "net.sf.openfx.LensDistortion": (
+        "#318: from the slider's ends (-0.5 and 0.5) on, k1 and k2 put the "
+        "probe case's corners beyond a fold of the model, where Undistort has "
+        "no inverse or its Newton solver converges slowly: ours (version 5) "
+        "is transparent black where the solver does not converge (104 pixels "
+        "at k1 0.5, 176 at k2 0.5, against the reference's 4 and 24), where "
+        "the reference keeps its last estimate (up to 2.87 there), and the "
+        "converged estimates differ near the fold (0.073 at k1 -0.5, 1.48 at "
+        "k2 -0.5, with no black pixel); from 10.5 on, the reference is black "
+        "on 64 pixels: the documented \"Beyond a fold\" difference of "
+        "Distortion/Distortion.md",
+        "k1=-0.5 k1=-1.5 k1=-10.5 k1=0.5 k1=1.5 k1=10.5 k2=-0.5 k2=-1.5 "
+        "k2=-10.5 k2=0.5 k2=1.5 k2=10.5",
+        {"k1=-0.5": (340, 0.08), "k1=-1.5": (482, 1.8),
+         "k1=-10.5": (105, 1.25), "k1=0.5": (400, 3.1), "k1=1.5": (285, 2.9),
+         "k1=10.5": (100, 2.4), "k2=-0.5": (475, 1.6), "k2=-1.5": ALL_DIFFER,
+         "k2=-10.5": (105, 1.3), "k2=0.5": (380, 2.9), "k2=1.5": (350, 2.6),
+         "k2=10.5": (105, 2.1)}),
 }
 
 
