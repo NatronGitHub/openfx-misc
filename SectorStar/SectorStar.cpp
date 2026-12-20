@@ -46,7 +46,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "SectorStar"
 #define kPluginGrouping "Draw"
 #define kPluginDescription \
-    "Generate a sector star test chart: a disc of Radius times the project height, divided into Cycles periods of a pattern that depends only on the angle, a sinusoid or a square wave, between Color 0 (the troughs) and Color 1 (the crests), over Background.\n" \
+    "Generate a sector star test chart, also known as a Siemens star, star chart, star target or spoke target: a disc of Radius times the project height, divided into Cycles periods of a pattern that depends only on the angle, a sinusoid or a square wave, between Color 0 (the troughs) and Color 1 (the crests), over Background.\n" \
     "\n" \
     "Each pixel is the exact mean of the chart over the pixel's area (a box filter), computed in double precision, under any Transform, pixel aspect ratio and render scale: there is no aliasing from point sampling, and a pixel at render scale 1/2 is the mean of the four pixels it covers at full scale. The chart is the ground truth for a resolution measurement, or for comparing a filter's output with the exact answer.\n" \
     "\n" \
