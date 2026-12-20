@@ -41,7 +41,7 @@ openfx-io (Read, Write) in OFX_PLUGIN_PATH, with an OpenColorIO configuration
     python3 -I doc/tutorial_figures.py --footage DIR \
         --natron NATRONRENDERER --work DIR [--out DIR] [--only NAME,...]
 
---footage is the footage folder that doc/tutorial/download-footage.sh fills
+--footage is the footage folder that doc/tutorial/download-footage.py fills
 (Tears of Steel, (CC) Blender Foundation | mango.blender.org, CC BY 3.0);
 --natron is NatronRenderer, or a wrapper that runs it with the same arguments;
 --work a scratch folder (about 200 MB); --out the folder of the figures
@@ -591,7 +591,7 @@ def main() -> None:
     parser.add_argument(
         "--footage",
         required=True,
-        help="the footage folder of download-footage.sh",
+        help="the footage folder of download-footage.py",
     )
     parser.add_argument(
         "--natron",

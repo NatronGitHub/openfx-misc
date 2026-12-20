@@ -31,15 +31,15 @@ matchgrade-tutorial.ntp, in the current folder, or in the folder that the
 environment variable MATCHGRADE_OUTDIR names. Every file path in the project
 is relative to it, through the [Project] variable: the frames are read from
 footage/2012, footage/2013 and footage/01_2a next to the .ntp, where
-download-footage.sh puts them. The frames need not be there: each Read node
+download-footage.py puts them. The frames need not be there: each Read node
 gets its frame range from FRAME_RANGES, which are the frames that the download
 script fetches. The project holds no image and no analysis: the reader presses
 Analyze Reference Frames in each MatchGrade node. The script loads the saved
 project again to check it, then writes matchgrade-tutorial.zip, the file that
-is downloaded: the .ntp, download-footage.sh and the empty footage folders,
+is downloaded: the .ntp, download-footage.py and the empty footage folders,
 which it also makes next to the .ntp.
 
-download-footage.sh is the one next to this script, found through the script's
+download-footage.py is the one next to this script, found through the script's
 path on NatronRenderer's command line, or in the folder that MATCHGRADE_DOCDIR
 names. NatronRenderer -t does not pass the arguments after the script to
 sys.argv (https://github.com/NatronGitHub/Natron/issues/3096), hence the
@@ -59,7 +59,7 @@ import zipfile
 from typing import Any, Protocol
 
 NAME = "matchgrade-tutorial"
-DOWNLOADER = "download-footage.sh"
+DOWNLOADER = "download-footage.py"
 FOOTAGE_DIRS = ("footage/2012", "footage/2013", "footage/01_2a")
 # The file pattern of each Read node, by script name (Natron's # are the frame
 # digits).
@@ -74,7 +74,7 @@ READS = {
     "ReadPlate": READ_PLATE,
 }
 # The frame range of each Read node: the first and last frames that
-# download-footage.sh fetches. The frames in between are missing.
+# download-footage.py fetches. The frames in between are missing.
 FRAME_RANGES = {
     "Read2012": (3700, 4000),
     "Read2013": (3700, 4000),
@@ -770,7 +770,7 @@ def write_zip(ntp: str, downloader: str, archive: str) -> None:
 
     Args:
         ntp: The .ntp file.
-        downloader: download-footage.sh.
+        downloader: download-footage.py.
         archive: The zip file to write.
     """
     with zipfile.ZipFile(archive, "w") as out:
@@ -778,11 +778,15 @@ def write_zip(ntp: str, downloader: str, archive: str) -> None:
             with open(path, "rb") as f:
                 data = f.read()
             entry = zipfile.ZipInfo(os.path.basename(path), ZIP_DATE)
+            # Unix, so that unzip keeps the modes wherever the zip is made.
+            entry.create_system = 3
             entry.compress_type = zipfile.ZIP_DEFLATED
             entry.external_attr = mode << 16
             out.writestr(entry, data)
         for folder in ["footage/"] + [d + "/" for d in FOOTAGE_DIRS]:
             entry = zipfile.ZipInfo(folder, ZIP_DATE)
+            # Unix, so that unzip keeps the modes wherever the zip is made.
+            entry.create_system = 3
             # A directory, for Unix and for MS-DOS.
             entry.external_attr = (0o40755 << 16) | 0x10
             out.writestr(entry, b"")
@@ -791,14 +795,14 @@ def write_zip(ntp: str, downloader: str, archive: str) -> None:
 def script_folder() -> str:
     """Returns the folder of this script, from NatronRenderer's command line.
 
-    NatronRenderer -t runs the script without __file__; its path is the
-    argument after -t.
+    NatronRenderer -t (or --interpreter) runs the script without __file__;
+    its path is the argument after the option.
 
     Returns:
         The folder, or an empty string if the command line does not name it.
     """
     for option, value in zip(sys.argv, sys.argv[1:]):
-        if option == "-t" and os.path.isfile(value):
+        if option in ("-t", "--interpreter") and os.path.isfile(value):
             return os.path.dirname(os.path.abspath(value))
     return ""
 
@@ -807,7 +811,7 @@ def main() -> None:
     """Builds the project and saves it, then writes the zip file.
 
     Raises:
-        SystemExit: The output folder or download-footage.sh is missing, the
+        SystemExit: The output folder or download-footage.py is missing, the
             project cannot be saved, or one of the steps fails.
     """
     folder = os.path.abspath(os.environ.get("MATCHGRADE_OUTDIR", "."))
