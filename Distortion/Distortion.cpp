@@ -5072,7 +5072,8 @@ OfxStatus
 DistortionPlugin::getClipComponents(const ClipComponentsArguments& args,
                                     ClipComponentsSetter& clipComponents)
 {
-    assert(gIsMultiPlaneV2);
+    // describe() makes the effect multi-planar on a multi-plane V1 host (no dynamic choices) as well as on a V2 one
+    assert(gIsMultiPlaneV1 || gIsMultiPlaneV2);
 
     OfxStatus stat = kOfxStatReplyDefault;
     if (_uvClip) {
@@ -5566,21 +5567,33 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
         std::vector<std::string> clipsForChannels(1);
         clipsForChannels[0] = kClipUV;
 
-        if (gIsMultiPlaneV2) {
+        // multi-plane V1 or V2: the Factory describes the menus (on V1, with the options of 2.5.0's hand-made ones) and
+        // sets SupportExt's host flags, which MultiPlaneEffect::getClipComponents asserts. On V1 they stay animatable,
+        // as in 2.5.0 (saved projects may have keys), although the Factory makes them non-animating.
+        if (gIsMultiPlaneV1 || gIsMultiPlaneV2) {
             {
                 ChoiceParamDescriptor* param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamChannelU, kParamChannelULabel);
 #ifdef OFX_EXTENSIONS_NUKE
                 param->setLayoutHint(eLayoutHintNoNewLine, 1);
 #endif
                 param->setDefault(eInputChannelR);
+                if (!gIsMultiPlaneV2) {
+                    param->setAnimates(true);
+                }
             }
             {
                 ChoiceParamDescriptor* param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamChannelV, kParamChannelVLabel);
                 param->setDefault(eInputChannelG);
+                if (!gIsMultiPlaneV2) {
+                    param->setAnimates(true);
+                }
             }
             {
                 ChoiceParamDescriptor* param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamChannelA, kParamChannelALabel);
                 param->setDefault(eInputChannelA);
+                if (!gIsMultiPlaneV2) {
+                    param->setAnimates(true);
+                }
             }
         } else {
             {
@@ -5589,7 +5602,7 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
 #ifdef OFX_EXTENSIONS_NUKE
                 param->setLayoutHint(eLayoutHintNoNewLine, 1);
 #endif
-                MultiPlane::Factory::addInputChannelOptionsRGBA(param, clipsForChannels, true /*addConstants*/, !gIsMultiPlaneV1 /*addOnlyColorPlane*/);
+                MultiPlane::Factory::addInputChannelOptionsRGBA(param, clipsForChannels, true /*addConstants*/, true /*addOnlyColorPlane*/);
                 param->setDefault(eInputChannelR);
                 if (page) {
                     page->addChild(*param);
@@ -5598,7 +5611,7 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
             {
                 ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamChannelV);
                 param->setLabelAndHint(kParamChannelVLabel);
-                MultiPlane::Factory::addInputChannelOptionsRGBA(param, clipsForChannels, true /*addConstants*/, !gIsMultiPlaneV1 /*addOnlyColorPlane*/);
+                MultiPlane::Factory::addInputChannelOptionsRGBA(param, clipsForChannels, true /*addConstants*/, true /*addOnlyColorPlane*/);
                 param->setDefault(eInputChannelG);
                 if (page) {
                     page->addChild(*param);
@@ -5607,7 +5620,7 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
             {
                 ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamChannelA);
                 param->setLabelAndHint(kParamChannelALabel);
-                MultiPlane::Factory::addInputChannelOptionsRGBA(param, clipsForChannels, true /*addConstants*/, !gIsMultiPlaneV1 /*addOnlyColorPlane*/);
+                MultiPlane::Factory::addInputChannelOptionsRGBA(param, clipsForChannels, true /*addConstants*/, true /*addOnlyColorPlane*/);
                 param->setDefault(eInputChannelA);
                 if (page) {
                     page->addChild(*param);
@@ -5640,13 +5653,17 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
         }
 
         // added in version 2.1 (#303): no blur by default; after the UV offset and scale (#386)
-        if (gIsMultiPlaneV2) {
+        if (gIsMultiPlaneV1 || gIsMultiPlaneV2) {
             ChoiceParamDescriptor* param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamChannelBlur, kParamChannelBlurLabel);
             param->setDefault(eInputChannel0);
+            // animatable on V1, as the U, V and A Channel menus above
+            if (!gIsMultiPlaneV2) {
+                param->setAnimates(true);
+            }
         } else {
             ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamChannelBlur);
             param->setLabelAndHint(kParamChannelBlurLabel);
-            MultiPlane::Factory::addInputChannelOptionsRGBA(param, clipsForChannels, true /*addConstants*/, !gIsMultiPlaneV1 /*addOnlyColorPlane*/);
+            MultiPlane::Factory::addInputChannelOptionsRGBA(param, clipsForChannels, true /*addConstants*/, true /*addOnlyColorPlane*/);
             param->setDefault(eInputChannel0);
             if (page) {
                 page->addChild(*param);

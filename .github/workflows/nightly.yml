@@ -742,9 +742,18 @@ jobs:
             # (and Natron's testing bundles, when they are made: NatronTesting)
             for d in unpacked/*/ ${NATRON_TESTING_DIR:-}; do
               for t in arm64:Win-arm64 arm64:Win-arm64ec arm64ec:Win-arm64ec; do
-                echo "::group::$d: ofxload-${t%%:*}.exe, ${t##*:}"
-                OFXLOAD=./ofxload-${t%%:*}.exe LOADTEST_ARCHDIR=${t##*:} .github/tools/loadtest.sh "$d" || status=1
+                g="$d: ofxload-${t%%:*}.exe, ${t##*:}"
+                echo "::group::$g"
+                OFXLOAD=./ofxload-${t%%:*}.exe LOADTEST_ARCHDIR=${t##*:} .github/tools/loadtest.sh "$d" | tee "$RUNNER_TEMP/loadtest-group.log" ||
+                    status=1
                 echo "::endgroup::"
+                # a group without ofxload's summary line failed, whatever its exit status (the 2026-12-12 run
+                # printed nothing for one group and passed, #789)
+                # (grep reads the file itself: "tr | grep -q" could die of SIGPIPE under pipefail)
+                if ! grep -Eq $'^[0-9]+ binaries, [0-9]+ plugins, [0-9]+ errors\r?$' "$RUNNER_TEMP/loadtest-group.log"; then
+                    echo "::error::load test $g: no \"N binaries, N plugins, N errors\" summary line"
+                    status=1
+                fi
               done
             done
             exit $status

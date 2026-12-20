@@ -205,8 +205,9 @@ TestGroupsPlugin::render(const RenderArguments &args)
     // before it attempts to render", ofxImageEffect.h), so render must also give the identity's result, as the
     // other plug-ins do (NoOp copies its input). After a kOfxStatOK reply, the effect "should not have its render
     // action called"; hostDemo renders it anyway, on purpose, to check the output, and this guard shows such a
-    // host. smoketest.sh lists this one.
-    if (!forceCopy) {
+    // host. smoketest.sh lists this one. Without a connected Source (the generator context, or a disconnected
+    // input), isIdentity returns false: then this is a real render, which gives black.
+    if ( !forceCopy && _srcClip && _srcClip->isConnected() ) {
         setPersistentMessage(Message::eMessageError, "", "OFX Host should not render");
         throwSuiteStatusException(kOfxStatFailed);
     }
