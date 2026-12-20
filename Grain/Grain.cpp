@@ -73,7 +73,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "(two octaves of gradient noise; one octave for a size of 2 pixels or less, about 0.23), and the output is " \
     "max(Minimum, c + F (c Intensity + Black)), where c is the input value: Intensity adds grain in proportion to " \
     "the brightness, and Black adds the same grain everywhere.\n" \
-    "Presets sets the grain of several film stocks, sized for 2K scans.\n" \
+    "The Presets menu sets the grain of several film stocks, sized for 2K scans.\n" \
     "To match the grain of a plate by hand, take a flat, evenly lit patch of it, remove its grain with a blur, " \
     "and connect that as the input. Compare the result with the original patch (a wipe in the viewer works " \
     "well) and tune red, green and blue one at a time, since film grain differs from channel to channel.\n" \

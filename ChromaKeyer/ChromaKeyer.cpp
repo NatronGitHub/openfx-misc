@@ -160,9 +160,9 @@ enum YPbPrColorspaceEnum
 #define kClipBg "Bg"
 #define kClipBgHint "The new background: the Composite output mode composites the keyed Source over it."
 #define kClipInsideMask "InM"
-#define kClipInsideMaskHint "Inside mask (holdout or core matte), read from its alpha: where it is 1, the pixel is kept as opaque foreground, and where it is between 0 and 1, the pixel is at least that opaque."
+#define kClipInsideMaskHint "Inside mask (holdout or core matte), read from its alpha: where it is 1, the pixel is kept as opaque foreground. Values between 0 and 1 limit the key before Key Gain and Key Lift, so the pixel is only partly opaque."
 #define kClipOutsidemask "OutM"
-#define kClipOutsideMaskHint "Outside mask (garbage matte), read from its alpha: where it is 1, the pixel is made transparent background, which cuts out rigs, markers and anything else that is not part of the subject; where it is between 0 and 1, the pixel is at least that transparent. Where both masks are 1, the Outside Mask wins."
+#define kClipOutsideMaskHint "Outside mask (garbage matte), read from its alpha: where it is 1, the pixel is made transparent background, which cuts out rigs, markers and anything else that is not part of the subject. Values between 0 and 1 limit the key before Key Gain and Key Lift, so the pixel is only partly transparent. Where both masks are 1, the Outside Mask wins."
 
 enum OutputModeEnum
 {

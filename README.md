@@ -280,7 +280,7 @@ grouping).
 * RetimeOFX: Play the input clip at another speed.
 * SlitScan: Per-pixel retiming.
 * TimeBlurOFX: Average frames over a fractional shutter period.
-* TimeBufferRead/TimeBufferWrite: Read from an buffer written during a previous render.
+* TimeBufferRead/TimeBufferWrite: Read from a buffer written during a previous render.
 * TimeOffsetOFX: Shift the input clip by a number of frames, or play it backwards.
 
 ### Channel
@@ -305,7 +305,7 @@ grouping).
 * HSVToolOFX: Adjust hue, saturation and brightness, or perform color replacement.
 * HueCorrectOFX: Apply hue-dependent color adjustments using lookup curves.
 * HueShiftOFX: Shift the hue and change the saturation in CIE XYZ space, with a single 3x3 matrix.
-* InvertOFX: Inverse the selected channels.
+* InvertOFX: Invert the selected channels.
 * Log2LinOFX: Convert between the Cineon log encoding and linear
 * MatchGrade: Match the colours of one clip to another with a 3D LUT or a CDL, from a graded version of the same shot or from a different clip.
 * Math/AddOFX: Add a constant to the selected channels.
@@ -318,7 +318,7 @@ grouping).
 * Quantize: Reduce the number of color levels with posterization or dithering.
 * RolloffContrastOFX: Change the contrast around a center value, with soft shoulders that roll off towards black and white.
 * SaturationOFX: Modify the color saturation of an image.
-* SoftClipOFX: Bring colors above 1 smoothly under 1 instead of clipping them, optionally preserving their hue.
+* SoftClipOFX: Compress bright colors smoothly under 1 instead of clipping them, optionally preserving their hue.
 * Threshold: Threshold the selected channels to bring them within the 0-1 range.
 * ToeOFX: Lift the black level with a rolloff that leaves the whites unchanged.
 * Transform/RGB709ToLab and LabToRGB709: Convert to/from Lab color representation.
@@ -399,7 +399,7 @@ grouping).
 * AdjustRoD: Enlarges the input image by a given amount, with copies of the closest edge pixel (default) or black and transparent pixels.
 * Card3DOFX: Transform an image as if it were projected on a 3D card.
 * CornerPinOFX and CornerPinMaskedOFX: Move up to four points of an image to new positions (translation, rotation, scale, shear or perspective)
-* CropOFX: Remove everything outside from the image of a rectangle.
+* CropOFX: Remove everything outside a rectangle of the image.
 * IDistortOFX: Distort an image, based on a displacement map.
 * LensDistortionOFX: Apply nonlinear lens distortion.
 * MirrorOFX: Flip or flop the image.

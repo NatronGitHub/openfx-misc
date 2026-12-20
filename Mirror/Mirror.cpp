@@ -58,7 +58,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamMirrorFlop "flop"
 #define kParamMirrorFlopLabel "Horizontal (flop)"
-#define kParamMirrorFlopHint "Flip horizontally: the left and the right of the image change places."
+#define kParamMirrorFlopHint "Mirror horizontally: the left and the right of the image change places."
 
 #define kParamMirrorAround "mirrorAround"
 #define kParamMirrorAroundLabel "Mirror Around"

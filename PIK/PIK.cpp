@@ -141,7 +141,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "'Luminance Match' recovers the semi-transparent parts of the foreground that are brighter than the screen: where the PFg color used for the matte is brighter than the screen color, it is scaled down to the luminance of the screen color. Lowering the Screen Range divides the PFg color by it (up to the luminance of the screen color), which cleans up the noise in the screen areas, but a value that is too low also makes dark parts of the foreground transparent. A screen range of 0 or less makes the matte opaque, without screen subtraction. 'Luminance Level' (with its Enable) makes the overall effect stronger or weaker: in both luminances, the excess of the screen channel over the larger of the two other channels (up to 1) is weighted by the luminance level instead of its luminance coefficient. With a positive screen range, Luminance Match only changes the alpha: the screen subtraction uses the matte without it.\n" \
     "\n" \
     "'Autolevels' softens the hard edges of strongly saturated foreground colors: before the matte is computed, the larger of the two other channels (red and green for a blue screen, red and blue for a green screen) is lowered to the smaller one in the PFg color used for the matte, and neither is left above the screen channel unless an override keeps it. The weights could soften those edges too, but they change the whole image, whereas Autolevels changes only the saturated colors. With Autolevels on, the weights no longer behave as described above, so it is best used in a PIK of its own, whose result is combined with the other PIKs through a KeyMix.\n" \
-    "The Yellow, Cyan and Magenta overrides keep the foreground colors of those hues. For example, a saturated red subject in front of a blue screen gets a magenta fringe, which Autolevels removes; but Autolevels would also turn a magenta object red, unless Magenta is checked.\n" \
+    "The Yellow, Cyan and Magenta overrides limit Autolevels for those hues: on a blue screen, Magenta keeps red and Cyan keeps green, up to blue; on a green screen, Cyan keeps blue up to green, and Yellow sets red to the mean of red and green where red is above green. Autolevels only changes the color used to pull the matte, never the output color. For example, a saturated red subject in front of a blue screen gets a magenta fringe, which Autolevels removes; but Autolevels also lowers the red of a magenta object, which then looks like the screen to the key and becomes partly transparent, unless Magenta is checked.\n" \
     "\n" \
     "'RGBA Legal' raises the alpha to the luminance of the screen-subtracted color where it is lower, so that the output is not brighter than its alpha.\n" \
     "\n" \
@@ -153,7 +153,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "\n" \
     "The basic equation used to extract the key in PIK is (in the case of \"green\" keying):\n" \
     "alpha = 1 if Bg, (Ag-Ar*rw-Ab*gbw) or (Bg-Br*rw-Bb*gbw) is zero or negative, else 1-(Ag-Ar*rw-Ab*gbw)/(Bg-Br*rw-Bb*gbw)\n" \
-    "A is input PFg and B is input C, rw is the value of \"Red Weight\" and gbw is the value of \"Green/Blue Weight\". Since version 2, negative components of B count as 0 in its key (Br, Bb), but not in the screen subtraction.\n" \
+    "A is input PFg and B is input C, rw is the value of \"Red Weight\" and gbw is the value of \"Blue/Green Weight\". Since version 2, negative components of B count as 0 in its key (Br, Bb), but not in the screen subtraction.\n" \
     "\n" \
     "See also: https://compositingmentor.com/2014/07/19/advanced-keying-breakdown-alpha-1-4-ibk-stacked-technique/"
 
@@ -412,12 +412,12 @@ enum ReplaceEnum
 
 #define kParamUBL "ubl"
 #define kParamUBLLabel "Use Bg Luminance"
-#define kParamUBLHint "Have the output RGB be biased by the difference between the Bg luminance and the C luminance). Luminance is computed using the given Colorspace." // only applied where the key is transparent
+#define kParamUBLHint "Where the matte is semi-transparent, scale the luminance of the output by that of Bg (weighted by 1 - alpha), so that the new background shows through the edges. Luminance is computed using the given Colorspace." // only applied where the key is transparent
 #define kParamUBLDefault false
 
 #define kParamUBC "ubc"
 #define kParamUBCLabel "Use Bg Chroma"
-#define kParamUBCHint "Have the output RGB be biased by the Bg chroma. Chroma is computed using the given Colorspace"
+#define kParamUBCHint "Where the matte is semi-transparent and Bg is not black, mix the chromaticity of the output with that of Bg (by 1 - alpha). Chroma is computed using the given Colorspace."
 #define kParamUBCDefault false
 
 #define kParamColorspace "colorspace"

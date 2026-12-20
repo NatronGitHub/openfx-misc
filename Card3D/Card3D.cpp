@@ -140,10 +140,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamCamEnableLabel "Enable Camera", "Enable the camera projection parameters."
 
 #define kParamLensInFocal "lensInFocal"
-#define kParamLensInFocalLabel "Lens-In Focal", "Lens focal length used to shoot the image on the card. Its size is set so that, at distance 1 (the default card Z), it fills the field of view corresponding to lensInFocal and lensInHAperture."
+#define kParamLensInFocalLabel "Lens-In Focal", "Lens focal length used to shoot the image on the card. At distance 1 (the default card Z), the card is sized to fill the field of view corresponding to lensInFocal and lensInHAperture."
 
 #define kParamLensInHAperture "lensInHAperture"
-#define kParamLensInHApertureLabel "Lens-In H.Aperture", "Sensor or film back width (horizontal aperture) used to shoot the image on the card. Its size is set so that, at distance 1 (the default card Z), it fills the field of view corresponding to lensInFocal and lensInHAperture."
+#define kParamLensInHApertureLabel "Lens-In H.Aperture", "Sensor or film back width (horizontal aperture) with which the image on the card was shot. At distance 1 (the default card Z), the card is sized to fill the field of view corresponding to lensInFocal and lensInHAperture."
 
 #define kParamOutputFormat "format"
 #define kParamOutputFormatLabel "Output Format", "Desired format for the output sequence."
@@ -224,7 +224,7 @@ lens supported by videostitch studio:
 #define kParamCameraFar kNukeOfxCameraParamFar
 #define kParamCameraFarLabel "Far"
 #define kParamCameraWindowTranslate kNukeOfxCameraParamWindowTranslate
-#define kParamCameraWindowTranslateLabel "Window Translate", "The camera window (or film back) is translated by this fraction of the horizontal aperture, while the camera center stays in place. This can be used to model tilt-shift or perspective-control lens."
+#define kParamCameraWindowTranslateLabel "Window Translate", "The camera window (or film back) is translated by this fraction of the horizontal aperture, while the camera center stays in place. This can be used to model tilt-shift or perspective-control lenses."
 #define kParamCameraWindowScale kNukeOfxCameraParamWindowScale
 #define kParamCameraWindowScaleLabel "Window Scale", "Scale the camera window (or film back)."
 #define kParamCameraWindowRoll kNukeOfxCameraParamWindowRoll

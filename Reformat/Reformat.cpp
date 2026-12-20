@@ -167,8 +167,8 @@ enum ReformatTypeEnum
 #define kParamResizeOptionNone "None", "Do not resize the original.", "none"
 #define kParamResizeOptionWidth "Width", "Keep the aspect ratio, and make the width of the original that of the output.", "width"
 #define kParamResizeOptionHeight "Height", "Keep the aspect ratio, and make the height of the original that of the output.", "height"
-#define kParamResizeOptionFit "Fit", "Keep the aspect ratio, and make the smaller side of the original match the output width or height.", "fit"
-#define kParamResizeOptionFill "Fill", "Keep the aspect ratio, and make the longer side of the original match the output width or height.", "fill"
+#define kParamResizeOptionFit "Fit", "Keep the aspect ratio, and make the original as large as possible while it stays entirely inside the output: its width or its height (whichever the two aspect ratios require) matches the output's, and the other side is shorter.", "fit"
+#define kParamResizeOptionFill "Fill", "Keep the aspect ratio, and make the original as small as possible while it covers the whole output: its width or its height (whichever the two aspect ratios require) matches the output's, and the other side overflows.", "fill"
 #define kParamResizeOptionDistort "Distort", "Stretch the original to the output width and height, with different scales along x and y if needed: the aspect ratio is not kept.", "distort"
 
 enum ResizeEnum
