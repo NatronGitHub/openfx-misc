@@ -135,8 +135,10 @@ as `Natron-2.5.0`) and for builds that a maintainer starts by hand:
    release, which needs no login: `openfx-misc-master-<platform>-<date>-<commit>.zip` (the full
    set), with `-Shadertoy-OpenGL.zip`, `-Shadertoy-OSMesa.zip` (x64), `-DenoiseSharpen.zip`,
    `-NoOp.zip`, `-symbols.zip` (the debug symbols) and `-tests.txt` (the test results), for
-   `windows-x86_64-msvc` and `windows-arm64x-msvc`. They are deleted after 30 days, but the two
-   latest builds of each platform are always kept.
+   `windows-x86_64-msvc` and `windows-arm64x-msvc`; for `macos-arm64` (Apple silicon, macOS 14
+   or later), the same as `.tar.gz` files, with the OSMesa Shadertoy (also in the full set) and
+   the debug symbols as dSYM bundles. They are deleted after 30 days, but the two latest builds
+   of each platform are always kept.
 
    Artifacts are deleted by GitHub after 90 days. If there is none, you can
    [compile the plugins](#using-cmake) yourself (CMake's
@@ -170,6 +172,7 @@ release (a prerelease, as openfx-io's
 | `openfx-misc-build-rocky9-testing.zip` | yes: Linux | ci.yml, `build_linux_rocky9` (Rocky Linux 9, as the binary release), `openfx-misc-build-rocky9-testing` |
 | `openfx-misc-build-windows_msvc_x64-testing.zip` | not yet | nightly.yml (weekly), `windows_msvc` (MSVC x64), `openfx-misc-build-windows_msvc_x64-testing` |
 | `openfx-misc-build-windows_msvc_arm64x-testing.zip` | no (Windows on Arm) | nightly.yml (weekly), `windows_msvc` and `windows_msvc_arm` (MSVC Arm64X), `openfx-misc-build-windows_msvc_arm64x-testing` |
+| `openfx-misc-build-macos_arm64-testing.zip` | not yet: macOS, Apple silicon | nightly.yml (weekly), `macos` (its release build, macOS 14.0), `openfx-misc-build-macos_arm64-testing` |
 
 Natron unzips each asset into its plug-in directory (next to openfx-io's `IO.ofx.bundle`): the
 zip holds `Misc.ofx.bundle`, `CImg.ofx.bundle` and `Shadertoy.ofx.bundle` at its root
@@ -178,13 +181,15 @@ there for load tests), and `openfx-misc-testing/`, with a `README.txt` that give
 the licenses (as in the binary downloads). They are not releases. The Linux bundles are built as
 the binary release (Rocky Linux 9 with gcc-toolset-14): they need the system's glibc 2.34 or
 later, libstdc++, libGL and libgomp, and bundle none. The UCRT64 ones link the MinGW runtime
-statically, and the MSVC ones the MSVC runtime; neither Windows build uses OpenMP.
+statically, and the MSVC ones the MSVC runtime; neither Windows build uses OpenMP. The macOS
+bundles are for Apple silicon (arm64), load on macOS 14 or later, use no OpenMP and need only
+the system's libraries.
 
 The bundles are the ones that CI has just tested: on pushes to master (and manual runs of
 [ci.yml](.github/workflows/ci.yml) on master), the Rocky Linux 9 and UCRT64 jobs upload them as
-artifacts (kept 7 days), and so do the MSVC jobs of the weekly
+artifacts (kept 7 days), and so do the MSVC jobs and the macOS release build of the weekly
 [nightly.yml](.github/workflows/nightly.yml) (scheduled and manual runs on master), after their
-load tests; [natron-testing.yml](.github/workflows/natron-testing.yml) then replaces the assets
+tests; [natron-testing.yml](.github/workflows/natron-testing.yml) then replaces the assets
 with them when the run completes. Publishing waits for the whole run (ci.yml: about 25 minutes
 after the push, macOS and the Arm64X build included). A job that failed uploads nothing, and its
 asset stays as it was, so the assets may come from different commits. Each asset is

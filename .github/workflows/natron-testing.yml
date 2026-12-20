@@ -8,9 +8,11 @@ name: Natron testing bundles
 #   openfx-misc-build-windows_ucrt64-testing.zip       Windows, MSYS2 UCRT64: ci.yml
 #   openfx-misc-build-windows_msvc_x64-testing.zip     Windows, MSVC x64: nightly.yml (weekly)
 #   openfx-misc-build-windows_msvc_arm64x-testing.zip  Windows on Arm, MSVC Arm64X: nightly.yml
+#   openfx-misc-build-macos_arm64-testing.zip          macOS arm64 (Apple silicon), macOS 14.0:
+#                                                      nightly.yml
 # The release also has the dated weekly packages, openfx-misc-master-<platform>-<date>-<commit>*,
-# which nightly.yml's publish job uploads and prunes (Natron's weekly_release.yml): this workflow
-# never touches them.
+# which nightly.yml's publish (Windows) and publish_macos (macOS) jobs upload and prune (Natron's
+# weekly_release.yml): this workflow never touches them.
 #
 # No build here: the jobs that build them upload the bundles they have just tested, as the
 # artifacts openfx-misc-build-<platform>-testing, on master only: ci.yml on pushes and manual runs,
@@ -30,7 +32,7 @@ name: Natron testing bundles
 #
 # Publishing waits for the whole run (ci.yml: about 25 minutes after the push, macOS and the
 # Arm64X build included). The assets may come from different commits: a job that failed keeps its
-# asset from an earlier run, and the MSVC ones are weekly.
+# asset from an earlier run, and the MSVC and macOS ones are weekly.
 #
 # Pinned or rolling (the weekly rules of https://github.com/NatronGitHub/Natron/issues/2156: only a
 # fully pinned job may skip a build whose build key is unchanged): the publish job builds nothing

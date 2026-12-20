@@ -44,7 +44,7 @@
 #   --denoisesharpen: DenoiseSharpen; --noop: NoOp. The full set gets the Shadertoy of --shadertoy-osmesa;
 #   without it (no OSMesa build for this platform), the OpenGL-only one, and the OSMesa download
 #   is not made.
-# PLATFORM: linux-x86_64, windows-x86_64, macos-universal... (linux-*, windows-*, macos-*);
+# PLATFORM: linux-*, windows-*, macos-universal or macos-arm64 (e.g. linux-x86_64, windows-x86_64);
 #   windows-*-msvc (e.g. windows-x86_64-msvc, windows-arm64x-msvc): built with MSVC (release.yml,
 #   nightly.yml); --shadertoy-osmesa only for windows-x86_64-msvc (osmesa-install has no MSVC
 #   OSMesa for ARM64).
@@ -95,7 +95,7 @@ case "$platform" in
         os=Linux; ext=tar.gz
         sysdir=/usr/OFX/Plugins; pathsep=':'
         ;;
-    macos-*)
+    macos-universal|macos-arm64)
         os=macOS; ext=tar.gz
         sysdir=/Library/OFX/Plugins; pathsep=';'
         ;;
@@ -115,7 +115,7 @@ case "$platform" in
             *) [ -n "$(ls -A "$extra" 2> /dev/null)" ] || { echo "ERROR: $platform needs --licenses DIR (MinGW-w64 runtime, winpthreads)"; exit 1; } ;;
         esac
         ;;
-    *) echo "unknown platform $platform (linux-*, macos-*, windows-*)"; exit 2 ;;
+    *) echo "unknown platform $platform (linux-*, macos-universal, macos-arm64, windows-*)"; exit 2 ;;
 esac
 
 if [ -n "$stmesa" ]; then
@@ -242,9 +242,13 @@ or into a directory listed in the OFX_PLUGIN_PATH environment variable
 EOF
     case "$os" in
         macOS)
+            local arch
+            case "$platform" in
+                macos-universal) arch='universal (arm64 and x86_64)' ;;
+                *) arch='arm64 only (Apple silicon)' ;; # macos-arm64
+            esac
+            printf '\n%s\n' "The bundles are $arch, for macOS 14 or later. They are"
             cat << 'EOF'
-
-The bundles are universal (arm64 and x86_64), for macOS 14 or later. They are
 not notarized: if the host refuses to load them, remove the quarantine
 attribute after copying, e.g.:
   sudo xattr -dr com.apple.quarantine /Library/OFX/Plugins/*.ofx.bundle
@@ -466,6 +470,13 @@ libgcc_s (GCC 11 or later), the OpenGL library (libGL.so.1) and GCC's OpenMP
 runtime (libgomp.so.1).
 EOF
             processor_paragraph Linux
+            ;;
+        macOS) cat << 'EOF'
+
+Built with Xcode's clang for arm64 (Apple silicon), for macOS 14 or later,
+without OpenMP. No library is bundled: the bundles need only the system's
+libraries and frameworks.
+EOF
             ;;
         Windows)
             if [ -z "$msvc" ]; then

@@ -4,8 +4,8 @@
 # natron_testing release (a prerelease, created at the run's commit if it doesn't exist; its tag
 # is never moved):
 #   artifact openfx-misc-build-<PLATFORM>-testing  ->  asset openfx-misc-build-<PLATFORM>-testing.zip
-# for PLATFORM rocky9 and windows_ucrt64 (ci.yml, every push to master), windows_msvc_x64 and
-# windows_msvc_arm64x (nightly.yml, the weekly runs). Each zip holds Misc.ofx.bundle, CImg.ofx.bundle,
+# for PLATFORM rocky9 and windows_ucrt64 (ci.yml, every push to master), windows_msvc_x64,
+# windows_msvc_arm64x and macos_arm64 (nightly.yml, the weekly runs). Each zip holds Misc.ofx.bundle, CImg.ofx.bundle,
 # Shadertoy.ofx.bundle and openfx-misc-testing/ (README.txt with the commit, and the licenses) at
 # its root. A run that lacks one of its workflow's artifacts (its job failed or was cancelled
 # before the upload) leaves that asset unchanged, so the assets may come from different commits.
@@ -34,7 +34,7 @@ repo=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY (owner/repo) is not set}
 platforms() {
     case "$1" in
         ci.yml) echo 'rocky9 windows_ucrt64' ;;
-        nightly.yml) echo 'windows_msvc_x64 windows_msvc_arm64x' ;;
+        nightly.yml) echo 'windows_msvc_x64 windows_msvc_arm64x macos_arm64' ;;
     esac
 }
 # published WORKFLOW EVENT: whether the runs of WORKFLOW for EVENT are published
@@ -150,8 +150,8 @@ for run in $runs; do
         notes="Self-contained openfx-misc bundles (Misc, CImg and Shadertoy), for the tests of Natron's automated build (NatronGitHub/Natron's CI). Not a release. Each zip holds the bundles at its root, and openfx-misc-testing/README.txt gives the commit they were built from.
 
 - openfx-misc-build-rocky9-testing.zip (Linux, Rocky Linux 9) and openfx-misc-build-windows_ucrt64-testing.zip (Windows, MSYS2 UCRT64): replaced after each change of master, by [CI](https://github.com/$repo/actions/workflows/ci.yml).
-- openfx-misc-build-windows_msvc_x64-testing.zip and openfx-misc-build-windows_msvc_arm64x-testing.zip (Windows, MSVC): replaced every week, by the [weekly builds](https://github.com/$repo/actions/workflows/nightly.yml).
-- openfx-misc-master-windows-*-msvc-<date>-<commit>*: the weekly Windows MSVC downloads (not testing bundles) and their test results, published by the [weekly builds](https://github.com/$repo/actions/workflows/nightly.yml); dated builds older than 30 days are deleted, except the two latest of each platform.
+- openfx-misc-build-windows_msvc_x64-testing.zip and openfx-misc-build-windows_msvc_arm64x-testing.zip (Windows, MSVC), and openfx-misc-build-macos_arm64-testing.zip (macOS 14 or later, Apple silicon): replaced every week, by the [weekly builds](https://github.com/$repo/actions/workflows/nightly.yml).
+- openfx-misc-master-windows-*-msvc-<date>-<commit>* and openfx-misc-master-macos-arm64-<date>-<commit>*: the weekly Windows MSVC and macOS arm64 downloads (not testing bundles) and their test results, published by the [weekly builds](https://github.com/$repo/actions/workflows/nightly.yml); dated builds older than 30 days are deleted, except the two latest of each platform.
 
 They are published by [natron-testing.yml](https://github.com/$repo/actions/workflows/natron-testing.yml). See \"Natron's testing bundles\" in README.md."
         if gh release view "$tag" -R "$repo" > /dev/null 2>&1; then
