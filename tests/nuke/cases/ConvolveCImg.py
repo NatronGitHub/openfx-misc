@@ -26,5 +26,8 @@ CASES += [
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
 KNOWN = {
     DOCUMENTED: [
+        # Edges: the reference host repeats the edge pixels of the input
+        # outside its bounding box, ours filters them against black (#318):
+        # the note is in cases/Transform.py
         ("Convolve2 3x3 kernel, edges", twin(126, 1.9))],
 }

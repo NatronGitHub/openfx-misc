@@ -135,6 +135,10 @@ CASES += [
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
 KNOWN = {
     DOCUMENTED: [
+        # Premultiplied: the reference's renders show no effect from its
+        # knob, ours divides the UV by the UV alpha; the note, which also
+        # says why the two cases with no twin have none (all their pixels
+        # differ), is in cases/IDistort.py
         ("STMap uv = rgb, premultiplied, alpha 0.5", None),
         ("STMap uv = rgb, premultiplied, alpha 0 on the left",
          twin(259, 1.5)),
