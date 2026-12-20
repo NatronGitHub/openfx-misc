@@ -297,6 +297,29 @@ IMAGES["sk_greys"] = {
                   for f, s in zip((.8, .6, .3), (.2, .3, .9))) + ("1",),
     "py": _sk_greys}
 
+# Grey runs: runs of 1 to 5 pixels at random levels along x (the same mix
+# as the steps, mattes from 0.09 to 0.99), where the reference's erosion by 3
+# differs from ScreenKeyer's grow at one column (#717).
+_RUNS = (.0548, .0548, .5128, .5128, .3726, .2772, .3066, .3066, .4701,
+         .0728, .0728, .0728, .3307, .3307, .3307, .2756, .2756, .2756,
+         .2756, .4722, .4722, .4722, .4722, .612, .612, .612, .612, .612,
+         .4151, .4151, .4456, .4456)
+
+
+def _sk_runs(x, y):
+    del y  # along x
+    t = _RUNS[x]
+    return tuple(s + (f - s) * t for f, s in zip((.8, .6, .3), (.2, .3, .9))
+                 ) + (1.,)
+
+
+_RUNS_T = "".join("x < %d ? %r : " % (_x + 1, _t)
+                  for _x, _t in enumerate(_RUNS[:-1])) + repr(_RUNS[-1])
+IMAGES["sk_runs"] = {
+    "nuke": tuple("%r + (%r - %r) * (%s)" % (s, f, s, _RUNS_T)
+                  for f, s in zip((.8, .6, .3), (.2, .3, .9))) + ("1",),
+    "py": _sk_runs}
+
 # Two-pixel cells: four 16 x 16 cells, each with a grey pixel at (6, 6) of
 # the cell and a second one at an offset (1, 2), (0, 2), (3, 1) or (1, 3)
 # from it, of mattes about 0.6 and 0.9 (swapped in two cells), on the
@@ -768,6 +791,12 @@ CASES += [
     sk("ScreenKeyer rollback 2.5, clip 0.2-0.8, random",
        dict(BLUE, screenClipMin=.2, screenClipMax=.8,
             screenClipRollback=2.5)),
+    # the erosion of #717 at 3 on grey runs, alone and in the rollback
+    sk("ScreenKeyer dilate -3, grey runs",
+       dict(BLUE, screenGrowShrink=-3.), source="sk_runs"),
+    sk("ScreenKeyer rollback 3, clip 0.15-0.55, grey runs",
+       dict(BLUE, screenClipMin=.15, screenClipMax=.55,
+            screenClipRollback=3.), source="sk_runs"),
     sk("ScreenKeyer rollback 0.5, clip 0.2-0.8, steps",
        dict(BLUE, screenClipMin=.2, screenClipMax=.8,
             screenClipRollback=.5), source="sk_steps"),
@@ -890,8 +919,8 @@ CASES += [
 ISSUE_GROW_ORDER = 717
 ISSUE_ROLLBACK = 718
 ISSUES = {
-    ISSUE_GROW_ORDER: "ScreenKeyer: the grow operator's offset order at "
-                      "size 2 on grey mattes",
+    ISSUE_GROW_ORDER: "ScreenKeyer: the grow operator on grey mattes, "
+                      "at size 2 and the erosion at 3",
     ISSUE_ROLLBACK: "ScreenKeyer: Clip Rollback next to a Colour crop's "
                     "fill (compatibility build)",
 }
@@ -916,6 +945,19 @@ KNOWN = {
         # 2.5, 3.5 and 4 included), but at 2 one pixel of the grey matte is
         # 1.6e-4 off, where three or more grey neighbours interact.
         ("ScreenKeyer dilate 2, random", twin(2, 2.6e-4)),
+        # On the grey runs, the erosion by 3 differs at x = 5 in the two
+        # rows above a lower boundary of the runs (here the image's bottom
+        # edge, y = 0 and 1; also above a band of matte 1 placed below
+        # them, but not at the top edge, nor with the runs along y: an
+        # asymmetry of the grow along y), by 0.0475: the reference gives
+        # 0.4953, above that pixel's own matte, 0.4478, which an erosion
+        # cannot reach. The rollback at 3, which erodes by 3, differs next
+        # to it, on 15 pixels by up to 0.0945; the rest of each image
+        # matches. Both stay expected failures in the compatibility mode
+        # (sizes 3.2), where these twins hold (see _COMPAT_KNOWN).
+        ("ScreenKeyer dilate -3, grey runs", twin(4, .048)),
+        ("ScreenKeyer rollback 3, clip 0.15-0.55, grey runs",
+         twin(17, .095)),
     ],
     # The intended differences (DOCUMENTED): a defect of the reference
     # that ScreenKeyer does not copy (#719), and those of #729, by behaviour.
@@ -1089,8 +1131,10 @@ _COMPAT_FIXED = [
 # The other differences of that mode, measured with that build (2026-12-17).
 # Its spatial sizes are 16/15 of the cases' on both sides, so the rollbacks
 # with both clips run at sizes between those of the default cases (they
-# match: the rule of ScreenKeyer.md section 3.2 holds at every size), and
-# the grow at 2.133 instead of 2.
+# match: the rule of ScreenKeyer.md section 3.2 holds at every size, except
+# on the grey runs of #717, where the erosion by 3.2 differs on 2 pixels by
+# up to 0.0304 and the rollback on 2 pixels by up to 0.0760, within the
+# default twins), and the grow at 2.133 instead of 2.
 # In _COMPAT_KNOWN, None takes a case out of the known differences of that
 # mode, and _NO_TWIN keeps it a strict expected failure without a twin.
 _NO_TWIN = "no twin"

@@ -112,7 +112,9 @@ project, so the cases `ScreenKeyer PAR 2, …` repeat the checks at 16/15 there.
 The other differences stay expected failures, with twins measured in that mode, all at 16/15 of
 their cases' sizes. Those of sections 2 to 4 are measured at the scaled sizes, where
 `ScreenKeyer dilate 2, random` (2.133) and the rollbacks with both clips, at the non-integer sizes
-that the scaling gives, match. The cases
+that the scaling gives, match, except the two cases on the grey runs of section 4: the erosion by 3.2 differs on 2 pixels
+by up to 0.0304, and the rollback on 2 pixels by up to 0.0760, within the default build's twins. The
+cases
 `ScreenKeyer pre-blur 3, inside mask` (3.2) and `ScreenKeyer pre-blur 3.2, inside mask` (3.413)
 match an inside mask of 0 in Keylight's last column (section 3). The `test_param_ranges.py` probes
 that set a spatial size to 0 or below have no spatial processing, so they lose Keylight's last
@@ -455,13 +457,22 @@ of $6.2 \times 10^{-4}$.
 The last differences are those whose rule is not known yet; each is a strict expected failure with a
 twin that bounds it.
 
-**The grow on grey mattes at a size of 2.** On the 32 by 32 grey test matte, one pixel differs by
-$1.6 \times 10^{-4}$ at a Screen Dilate of 2, where three or more grey neighbours interact; pairs of
-grey pixels match at every size measured. Test: the case `ScreenKeyer dilate 2, random`.
+**The grow on grey mattes at sizes of 2 and 3.** On the 32 by 32 grey test matte, one pixel differs
+by $1.6 \times 10^{-4}$ at a Screen Dilate of 2, where three or more grey neighbours interact; pairs
+of grey pixels match at every size measured. On runs of grey levels along $x$, the erosion by 3
+differs at one column, in the two rows above a lower boundary of the runs, by 0.0475: Keylight's
+renders give 0.4953 there, above that pixel's own matte of 0.4478, which no erosion reaches. The
+boundary is the image's bottom edge in the test, and a band of matte 1 placed below the runs moves
+the difference above it; the top edge gives none, and neither do the same runs along $y$, so this is
+an asymmetry of the grow along $y$. A Clip Rollback
+of 3, which erodes by 3, then differs next to that column, by up to 0.0945. Tests: the cases
+`ScreenKeyer dilate 2, random`, `ScreenKeyer dilate -3, grey runs` and `ScreenKeyer rollback 3, clip
+0.15-0.55, grey runs`.
 
 **Clip Rollback next to a Colour crop's fill.** With Clip White 0.6 alone and a rollback of 1.067,
 one pixel next to the fill of a Colour crop differs, by 0.0185, in the compatibility build; the same
 case at a size of 0.9375, a rollback of 1 on both sides, matches. Everywhere else, the rollback
 follows the rule of [ScreenKeyer.md, section 3.2](ScreenKeyer.md#32-rollback) at every size
-measured, 0.5 to 5, integer or not. Test: the case `ScreenKeyer crop Colour, Colour, rollback 1`, in
+measured, 0.5 to 5, integer or not, wherever the grow matches Keylight's (the previous
+paragraph). Test: the case `ScreenKeyer crop Colour, Colour, rollback 1`, in
 the compatibility mode, at 16/15 of its size.
