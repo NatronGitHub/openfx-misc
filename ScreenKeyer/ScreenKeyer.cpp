@@ -411,13 +411,6 @@ legalMatte(double a,
     return clamp01( chainMax(a, c) );
 }
 
-// v clamped to [0, 1]; NaN gives 0 (a lerp amount, a mask).
-inline double
-amount01(double v)
-{
-    return v > 0. ? (v < 1. ? v : 1.) : 0.;
-}
-
 inline OfxRectI
 rectGrow(const OfxRectI& r,
          int d)
@@ -642,7 +635,7 @@ writePixels(Image& img,
                 if (maxValue == 1) {
                     p[c] = (PIX)f;
                 } else {
-                    p[c] = (PIX)( std::floor(amount01(f) * maxValue + 0.5) ); // NaN gives 0
+                    p[c] = (PIX)( std::floor(clampToUnit<double>(f) * maxValue + 0.5) ); // NaN gives 0
                 }
             }
         }
@@ -2305,7 +2298,7 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
             const double rawOut = useOutM ? maskComponent(outMPix.at(x, y), outsideComponent) : 0.;
             double mi = 0.;
             if (hasInside) {
-                mi = amount01(rawIn);
+                mi = clampToUnit(rawIn);
 #ifdef SCREENKEYER_KL_COMPAT
                 // The reference implementation: the inside mask is truncated to a multiple of
                 // 1/65535 (in the matte, not in the Inside Mask view), and the outside mask (below)
@@ -2371,9 +2364,9 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                 continue;
             }
 #ifdef SCREENKEYER_KL_COMPAT
-            const double mo = hasOutside ? quantize16(amount01(rawOut), 65536., false) : 0.;
+            const double mo = hasOutside ? quantize16(clampToUnit(rawOut), 65536., false) : 0.;
 #else
-            const double mo = hasOutside ? amount01(rawOut) : 0.;
+            const double mo = hasOutside ? clampToUnit(rawOut) : 0.;
 #endif
 
             // key and despill
@@ -2444,7 +2437,7 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                 double s = (af <= kStatusEpsilon) ? 0. : (af >= 1. - kStatusEpsilon) ? 1. : 0.5;
                 double st[3] = { s, s, s };
                 auto lerp = [&st](double t, double r, double g, double b) {
-                    t = amount01(t);
+                    t = clampToUnit(t);
                     st[0] += t * (r - st[0]);
                     st[1] += t * (g - st[1]);
                     st[2] += t * (b - st[2]);
