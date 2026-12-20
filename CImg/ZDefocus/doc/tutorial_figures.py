@@ -38,7 +38,7 @@ with the CImg bundle of openfx-misc in OFX_PLUGIN_PATH:
         --work DIR [--out DIR] [--only NAME,...]
 
 --footage is the footage folder of zdefocus-plates-v1.zip, which
-doc/tutorial/download-footage.sh unzips; --hostdemo is hostDemo, or a wrapper
+doc/tutorial/download-footage.py unzips; --hostdemo is hostDemo, or a wrapper
 that runs it with the same arguments; --work a scratch folder (about 600 MB);
 --out the folder of the figures (default: doc/tutorial, next to this script).
 

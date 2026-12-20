@@ -96,16 +96,31 @@ the church scene: the church interior, the old man's legs beside a rope on the s
 Shot 01_2a shows two actors on a bridge in Amsterdam.
 
 The node graphs of the three walk-throughs are in a Natron project, `matchgrade-tutorial.ntp`, in
-the binary project format of Natron 2.6, which Natron 2.6.0 and later versions open. A script,
-`download-footage.sh`, downloads the eleven files from Xiph.org, checks them, and puts them where
-the project reads them. Both come in `matchgrade-tutorial.zip`, which each Natron 2.6 release
-publishes with its packages, on [Natron's releases page](https://github.com/NatronGitHub/Natron/releases).
-Unzip the file, then run the script in the folder that it made:
+the binary project format of Natron 2.6, which Natron 2.6.0 and later versions open. A Python
+script, `download-footage.py`, downloads the eleven files from Xiph.org, checks them, and puts
+them where the project reads them. Both come in `matchgrade-tutorial.zip`, which each Natron 2.6
+release publishes with its packages, on
+[Natron's releases page](https://github.com/NatronGitHub/Natron/releases). Unzip the file, then
+run the script in the folder that it made, with Python 3.8 or later.
+The Python of the python.org installer for macOS first needs its
+`Install Certificates.command`, in its folder of the Applications folder, run once; without it, the
+downloads fail with `CERTIFICATE_VERIFY_FAILED`. Then:
 
 ```bash
 unzip matchgrade-tutorial.zip -d matchgrade-tutorial
 cd matchgrade-tutorial
-sh download-footage.sh
+python3 download-footage.py
+```
+
+In the Windows Command Prompt, the same with the `tar` command that Windows 10 and later include
+(or Explorer's Extract All, to unzip the file into a `matchgrade-tutorial` folder), and with `py`,
+the Python launcher of the python.org installer (or `python`, with the Microsoft Store's Python):
+
+```bat
+mkdir matchgrade-tutorial
+tar -xf matchgrade-tutorial.zip -C matchgrade-tutorial
+cd matchgrade-tutorial
+py download-footage.py
 ```
 
 Until a release has the zip file, or if you prefer, make the project yourself with the script
@@ -125,21 +140,20 @@ and `<NatronRenderer>` with the full path of NatronRenderer, kept in quotes, sin
 mkdir matchgrade-tutorial
 cd matchgrade-tutorial
 "<NatronRenderer>" -t <openfx-misc>/MatchGrade/doc/tutorial/make_project.py </dev/null
-sh <openfx-misc>/MatchGrade/doc/tutorial/download-footage.sh
+python3 <openfx-misc>/MatchGrade/doc/tutorial/download-footage.py
 ```
 
 `make_project.py` needs no network access: it writes `matchgrade-tutorial.ntp`, the empty
 `footage` folders and the zip file in the current folder. While it runs, NatronRenderer reports
 that the first frame of shot 01_2a cannot be loaded ("Cannot load frame"): this is expected, since
-the frames are downloaded only afterwards. On Windows, run these commands from Git Bash, which has
-`sh`. In the Command Prompt, which has no `sh` and no `/dev/null`, the NatronRenderer line is
+the frames are downloaded only afterwards. On Windows, in the Command Prompt, which has no
+`/dev/null`, the last two lines are (with `python` instead of `py` for the Microsoft Store's
+Python)
 
 ```bat
 "<NatronRenderer>" -t <openfx-misc>\MatchGrade\doc\tutorial\make_project.py <NUL
+py <openfx-misc>\MatchGrade\doc\tutorial\download-footage.py
 ```
-
-and instead of the download script, download the eleven files listed above into the three folders
-shown below.
 
 The project reads every file through Natron's `[Project]` variable, the folder of the `.ntp` file,
 and holds no absolute path, so it opens wherever it is put, as long as the frames sit in the
@@ -596,7 +610,7 @@ that makes them, [doc/tutorial_figures.py](doc/tutorial_figures.py), renders the
 project with NatronRenderer, through
 [doc/tutorial/render_panels.py](doc/tutorial/render_panels.py), and
 [doc/tutorial/make_project.py](doc/tutorial/make_project.py) makes the project and its zip file,
-with [doc/tutorial/download-footage.sh](doc/tutorial/download-footage.sh) in it; Natron's packaging
+with [doc/tutorial/download-footage.py](doc/tutorial/download-footage.py) in it; Natron's packaging
 workflow runs it, and each Natron 2.6 release publishes the zip file.
 
 ## References

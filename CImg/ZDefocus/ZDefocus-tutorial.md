@@ -84,19 +84,33 @@ The plates come in one file, `zdefocus-plates-v1.zip` (46 MB), with `zdefocus-cr
 which gives the source, the authors, the licence and the changes made for every file, on the
 [tutorial-assets release of openfx-misc](https://github.com/NatronGitHub/openfx-misc/releases/tag/tutorial-assets).
 The node graphs are in a Natron project, `zdefocus-tutorial.ntp`, saved by Natron 2.6, which opens
-it. A script, `download-footage.sh`, downloads the plates and the credits, checks their SHA-256
-checksums, and unzips the plates where the project reads them. The project and the script come in
-`zdefocus-tutorial.zip`, which Natron makes and publishes with each Natron 2.6 release, at
+it. A Python script, `download-footage.py`, downloads the plates and the credits, checks their
+SHA-256 checksums, and unzips the plates where the project reads them. The project and the script
+come in `zdefocus-tutorial.zip`, which Natron makes and publishes with each Natron 2.6 release, at
 <https://github.com/NatronGitHub/Natron/releases/download/tutorials-2.6/zdefocus-tutorial.zip>,
 with its SHA-256 checksum in `zdefocus-tutorial.zip.sha256` next to it. Natron's weekly builds
 publish it too, as `Natron-RB-2.6-tutorials-zdefocus-tutorial.zip` on the
 [testing release](https://github.com/NatronGitHub/Natron/releases/tag/natron_testing). Unzip the
-file, then run the script in the folder that it made:
+file, then run the script in the folder that it made, with Python 3.8 or later.
+The Python of the python.org installer for macOS first needs its
+`Install Certificates.command`, in its folder of the Applications folder, run once; without it, the
+downloads fail with `CERTIFICATE_VERIFY_FAILED`. Then:
 
 ```bash
 unzip zdefocus-tutorial.zip -d zdefocus-tutorial
 cd zdefocus-tutorial
-sh download-footage.sh
+python3 download-footage.py
+```
+
+In the Windows Command Prompt, the same with the `tar` command that Windows 10 and later include
+(or Explorer's Extract All, to unzip the file into a `zdefocus-tutorial` folder), and with `py`,
+the Python launcher of the python.org installer (or `python`, with the Microsoft Store's Python):
+
+```bat
+mkdir zdefocus-tutorial
+tar -xf zdefocus-tutorial.zip -C zdefocus-tutorial
+cd zdefocus-tutorial
+py download-footage.py
 ```
 
 Until Natron 2.6.0 is out, or if you prefer, make the project yourself with the script
@@ -116,19 +130,18 @@ and `<NatronRenderer>` with the full path of NatronRenderer, kept in quotes, sin
 mkdir zdefocus-tutorial
 cd zdefocus-tutorial
 "<NatronRenderer>" -t <openfx-misc>/CImg/ZDefocus/doc/tutorial/make_project.py </dev/null
-sh <openfx-misc>/CImg/ZDefocus/doc/tutorial/download-footage.sh
+python3 <openfx-misc>/CImg/ZDefocus/doc/tutorial/download-footage.py
 ```
 
 `make_project.py` needs no network access: it writes `zdefocus-tutorial.ntp`, the empty `footage`
-folder and the zip file in the current folder. On Windows, run these commands from Git Bash, which
-has `sh`. In the Command Prompt, which has no `sh` and no `/dev/null`, the NatronRenderer line is
+folder and the zip file in the current folder. On Windows, in the Command Prompt, which has no
+`/dev/null`, the last two lines are (with `python` instead of `py` for the Microsoft Store's
+Python)
 
 ```bat
 "<NatronRenderer>" -t <openfx-misc>\CImg\ZDefocus\doc\tutorial\make_project.py <NUL
+py <openfx-misc>\CImg\ZDefocus\doc\tutorial\download-footage.py
 ```
-
-and instead of the download script, download `zdefocus-plates-v1.zip` from the release above and
-extract it into the folder of the project, so that its `footage` folder is next to the `.ntp`.
 
 The project reads every file through Natron's `[Project]` variable, the folder of the `.ntp` file,
 and holds no absolute path, so it opens wherever it is put, as long as the plates sit in the
@@ -649,7 +662,7 @@ crops of the Spring frames, scaled, and renders of ZDefocusCImg and DefocusCImg 
 synthetic images. The script that makes them, [doc/tutorial_figures.py](doc/tutorial_figures.py),
 renders them with hostDemo, openfx's command-line OpenFX host, and prints the numbers that this
 tutorial quotes. [doc/tutorial/make_project.py](doc/tutorial/make_project.py) makes the project and
-its zip file, with [doc/tutorial/download-footage.sh](doc/tutorial/download-footage.sh) in it;
+its zip file, with [doc/tutorial/download-footage.py](doc/tutorial/download-footage.py) in it;
 Natron's packaging workflow runs it for each release and each weekly build, and publishes the zip
 file.
 

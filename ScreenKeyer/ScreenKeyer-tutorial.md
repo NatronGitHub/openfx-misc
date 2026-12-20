@@ -96,12 +96,35 @@ The node graphs of this tutorial make a Natron project, `screenkeyer-tutorial.nt
 project format of Natron 2.6, which Natron 2.6.0 and later versions open. It has one backdrop per
 section of the tutorial: the walk-through on 02_3c and the three particular problems. Each backdrop
 holds a Read node for its plate and a ScreenKeyer node with the settings that its section ends with,
-connected to a shared background. You make the project on your machine with the script
-[doc/tutorial/make_project.py](doc/tutorial/make_project.py), as shown below.
+connected to a shared background. A Python script, `download-footage.py`, downloads the four
+plates from Xiph.org, checks them, and puts them where the project reads them. Both come in
+`screenkeyer-tutorial.zip`, which each Natron 2.6 release publishes with its packages, on
+[Natron's releases page](https://github.com/NatronGitHub/Natron/releases). Unzip the file, then run
+the script in the folder that it made, with Python 3.8 or later.
+The Python of the python.org installer for macOS first needs its
+`Install Certificates.command`, in its folder of the Applications folder, run once; without it, the
+downloads fail with `CERTIFICATE_VERIFY_FAILED`. Then:
 
-The plates are not part of the project. Download them from the Tears of Steel footage site, under
-the licence and with the attribution given in [The plates](#the-plates). These are the four files,
-all of frame 00010:
+```bash
+unzip screenkeyer-tutorial.zip -d screenkeyer-tutorial
+cd screenkeyer-tutorial
+python3 download-footage.py
+```
+
+In the Windows Command Prompt, the same with the `tar` command that Windows 10 and later include
+(or Explorer's Extract All, to unzip the file into a `screenkeyer-tutorial` folder), and with `py`,
+the Python launcher of the python.org installer (or `python`, with the Microsoft Store's Python):
+
+```bat
+mkdir screenkeyer-tutorial
+tar -xf screenkeyer-tutorial.zip -C screenkeyer-tutorial
+cd screenkeyer-tutorial
+py download-footage.py
+```
+
+The plates are not part of the project. They come from the Tears of Steel footage site, under the
+licence and with the attribution given in [The plates](#the-plates). These are the four files, all
+of frame 00010:
 
 - [02_3a_00010.exr](https://media.xiph.org/tearsofsteel/tearsofsteel-footage-exr/02_3a/linear_hd/02_3a_00010.exr)
 - [02_3c_00010.exr](https://media.xiph.org/tearsofsteel/tearsofsteel-footage-exr/02_3c/linear_hd/02_3c_00010.exr)
@@ -120,25 +143,25 @@ footage/04_2a/04_2a_00010.exr
 footage/04_5a/04_5a_00010.exr
 ```
 
-To make the project, run the script with NatronRenderer, Natron's command-line renderer, in the
-folder that holds (or will hold) `footage`, with the openfx-misc and openfx-io plug-ins in its
-plug-in path (a Natron installation has both). Here `<openfx-misc>` is a checkout of openfx-misc:
+Until a release has the zip file, or if you prefer, make the project yourself with the script
+[doc/tutorial/make_project.py](doc/tutorial/make_project.py) and NatronRenderer, Natron's
+command-line renderer, with the openfx-misc and openfx-io plug-ins in its plug-in path (a Natron
+installation has both). Run it in an empty folder, then the download script from the same folder.
+Here `<openfx-misc>` is a checkout of openfx-misc:
 
 ```bash
+mkdir screenkeyer-tutorial
+cd screenkeyer-tutorial
 NatronRenderer -t <openfx-misc>/ScreenKeyer/doc/tutorial/make_project.py </dev/null
+python3 download-footage.py
 ```
 
-It writes `screenkeyer-tutorial.ntp` in that folder, and needs no network access. It also writes
-`screenkeyer-tutorial.zip`, which holds the project and the empty `footage` folders, for sharing the
-project. Then download the plates into `footage`, from the same folder:
-
-```bash
-for shot in 02_3a 02_3c 04_2a 04_5a; do
-  mkdir -p footage/$shot
-  curl -fL -o footage/$shot/${shot}_00010.exr \
-    https://media.xiph.org/tearsofsteel/tearsofsteel-footage-exr/$shot/linear_hd/${shot}_00010.exr
-done
-```
+`make_project.py` needs no network access. It writes `screenkeyer-tutorial.ntp`, a copy of
+[doc/tutorial/download-footage.py](doc/tutorial/download-footage.py), the empty `footage` folders
+and `screenkeyer-tutorial.zip`, which holds the other three, in the current folder. On Windows, in
+the Command Prompt, which has no `/dev/null`, end the NatronRenderer line with `<NUL` instead of
+`</dev/null`, and run the download script with `py download-footage.py` (or
+`python download-footage.py`).
 
 The background of the composites, a dusk gradient from a warm orange at the bottom to a deep blue at
 the top, is a Ramp node of the project, *Background (dusk gradient)*, so it needs no file. The

@@ -26,8 +26,12 @@ It builds the node graphs of the tutorial, one Backdrop per section, and saves t
 the binary one, as screenkeyer-tutorial.ntp. Every file path in the project is relative to it, through the [Project]
 variable: the plates are read from footage/<shot>/<shot>_00010.exr next to the .ntp, and the background is a Ramp
 node, so the project holds no image of its own, and the plates need not exist when it is made. The script loads the
-saved project again to check it, then writes screenkeyer-tutorial.zip, the file that is downloaded: the .ntp at its
-top and the empty footage/<shot>/ folders, where the plates go.
+saved project again to check it, then writes screenkeyer-tutorial.zip, the file that is downloaded: the .ntp and
+download-footage.py at its top, and the empty footage/<shot>/ folders, where download-footage.py puts the plates. It
+also copies download-footage.py and makes the empty footage/<shot>/ folders next to the .ntp.
+
+download-footage.py is the one next to this script, found through the script's path on NatronRenderer's command line,
+or in the folder that the environment variable SCREENKEYER_DOCDIR names.
 
 The output folder is the one that the environment variable SCREENKEYER_OUTDIR names, or else the current folder.
 NatronRenderer -t does not pass the arguments after the script to sys.argv
@@ -41,11 +45,13 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import sys
 import zipfile
 from typing import Any, Protocol, cast
 
 NAME = "screenkeyer-tutorial"
+DOWNLOADER = "download-footage.py"
 SHOTS = ("02_3a", "02_3c", "04_2a", "04_5a")
 FOOTAGE = "[Project]/footage/%s/%s_00010.exr"
 # The project holds no absolute path. Natron keeps the [OCIO] and [Project] folders in the projectPaths parameter and
@@ -403,24 +409,30 @@ def check_project(app: App, path: str) -> None:
         raise SystemExit("%s: [Project] is not set after loading" % path)
 
 
-def write_zip(ntp: str, archive: str) -> None:
-    """Writes the downloadable zip file: the .ntp at its top and the empty footage/<shot>/ folders.
+def write_zip(ntp: str, downloader: str, archive: str) -> None:
+    """Writes the downloadable zip file: the .ntp, the download script and the empty footage/<shot>/ folders.
 
     The entries have a fixed date and fixed permissions, so that the same project gives the same zip file.
 
     Args:
         ntp: The .ntp file.
+        downloader: download-footage.py.
         archive: The zip file to write.
     """
-    with open(ntp, "rb") as project:
-        data = project.read()
     with zipfile.ZipFile(archive, "w") as out:
-        entry = zipfile.ZipInfo(os.path.basename(ntp), ZIP_DATE)
-        entry.compress_type = zipfile.ZIP_DEFLATED
-        entry.external_attr = 0o100644 << 16
-        out.writestr(entry, data)
+        for path, mode in ((ntp, 0o100644), (downloader, 0o100755)):
+            with open(path, "rb") as f:
+                data = f.read()
+            entry = zipfile.ZipInfo(os.path.basename(path), ZIP_DATE)
+            # Unix, so that unzip keeps the modes wherever the zip is made.
+            entry.create_system = 3
+            entry.compress_type = zipfile.ZIP_DEFLATED
+            entry.external_attr = mode << 16
+            out.writestr(entry, data)
         for folder in ["footage/"] + ["footage/%s/" % shot for shot in SHOTS]:
             entry = zipfile.ZipInfo(folder, ZIP_DATE)
+            # Unix, so that unzip keeps the modes wherever the zip is made.
+            entry.create_system = 3
             entry.external_attr = (0o40755 << 16) | 0x10  # a directory, for Unix and for MS-DOS
             out.writestr(entry, b"")
 
@@ -452,9 +464,41 @@ def output_dir(argv: list[str]) -> str:
     return folder
 
 
+def script_folder(argv: list[str]) -> str:
+    """Returns the folder of this script, from NatronRenderer's command line.
+
+    NatronRenderer -t runs the script without __file__; its path is the argument
+    after -t (or --interpreter).
+
+    Args:
+        argv: The command line, which Natron gives as sys.argv.
+
+    Returns:
+        The folder, or an empty string if the command line does not name it.
+    """
+    for option, value in zip(argv, argv[1:]):
+        if option in ("-t", "--interpreter") and os.path.isfile(value):
+            return os.path.dirname(os.path.abspath(value))
+    return ""
+
+
 def main() -> None:
-    """Builds the project and saves it, then writes the zip file."""
+    """Builds the project and saves it, then writes the zip file.
+
+    Raises:
+        SystemExit: download-footage.py is missing, the project cannot be saved, or one of the steps fails.
+    """
     folder = output_dir(sys.argv)
+    here = os.environ.get("SCREENKEYER_DOCDIR", "") or script_folder(sys.argv)
+    downloader = os.path.join(here, DOWNLOADER)
+    if not os.path.isfile(downloader):
+        raise SystemExit("no %s: set SCREENKEYER_DOCDIR to the folder of make_project.py" % downloader)
+    for shot in SHOTS:
+        os.makedirs(os.path.join(folder, "footage", shot), exist_ok=True)
+    copy = os.path.join(folder, DOWNLOADER)
+    if os.path.abspath(copy) != os.path.abspath(downloader):
+        shutil.copyfile(downloader, copy)
+        os.chmod(copy, 0o755)
     target = os.path.join(folder, NAME + ".ntp")
     app, engine = natron_app()
     binary = engine.Natron.ProjectFileFormatEnum.eProjectFileFormatBinary
@@ -505,7 +549,7 @@ def main() -> None:
     clear_project_path(target)
     check_project(app, target)
     archive = os.path.join(folder, NAME + ".zip")
-    write_zip(target, archive)
+    write_zip(target, downloader, archive)
     print("saved %s and %s" % (target, archive))
 
 
