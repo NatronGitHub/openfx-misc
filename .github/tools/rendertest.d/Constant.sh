@@ -2,8 +2,8 @@
 # The renders of Constant, sourced by rendertest.sh (see the format of its test
 # list there).
 tests+=(
-    # generators. The byte and short outputs of Constant are sRGB and Rec.709:
-    # 1 and 0 are the same in all three.
+    # The byte and short outputs of Constant are sRGB and Rec.709: 1 and 0 are the same in all
+    # three.
     "Constant|net.sf.openfx.ConstantPlugin|general|*|mean=1,0,1,0.5||-i Source=none color=1,0,1,0.5"
     "Constant float|net.sf.openfx.ConstantPlugin|general|float|mean=0.25,0.5,0.75,1||-i Source=none color=0.25,0.5,0.75,1"
 

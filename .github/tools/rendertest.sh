@@ -1,7 +1,7 @@
 #!/bin/bash
-# Headless render smoke test used by the CI: build hostDemo (the OFX test host
-# of the openfx submodule) and render a representative set of plugins (all the
-# generators and some common filters) at the byte, short and float depths.
+# Headless render test used by the CI: build hostDemo (the OFX test host of the
+# openfx submodule) and render the cases of every plugin (rendertest.d) at the
+# byte, short and float depths, checking their output values.
 # Linux, macOS and Windows (MSYS2, e.g. UCRT64, with its python and a hostDemo from
 # -DOFX_BUILD_HOSTDEMO=ON, which needs its expat). The checks need python3.
 #
@@ -982,30 +982,11 @@ rm -f invprobe.log invprobe.json
 # checked in the same way, and its render passes ("ok", an expected error).
 
 # The functions that the files of rendertest.d use.
-# Tiles against the full render (https://github.com/NatronGitHub/openfx-supportext/issues/281), next
-# to the Lanczos6 prefilter tiles of Transform.sh: Transform (rotated, RoD 234,174,486,402 with Black Outside
-# off, one pixel larger with it on: 233,173,487,403) and a perspective CornerPin (the bottom half of
-# the source pinned to a trapezoid, RoD 0,0,675,353 with Black Outside off, 0,0,676,354 with it on),
-# with Black Outside off and on, a tile across each side of the RoD (left, right, bottom and top
-# edge) and across each of its corners (#477), plain, and for one edge and one corner masked at
-# Mix 0.5 too (the RoD is then the whole frame, so the other tiles add little to these two, and the
-# source under the tile is read too). The CornerPin RoD's left and bottom sides are at 0, the image
-# edge: its left edge, bottom edge and bottom corner tiles start on that side instead of crossing
-# it (a window below 0 would be clipped to the same tile). The plain tiles are outside the image,
-# except the CornerPin bottom edge and bottom corners (the bottom of the RoD is the bottom of the
-# image).
-# Black Outside on: the plain tiles outside the image are (nearly) black. Black Outside off: they
-# repeat the image edge; before https://github.com/NatronGitHub/openfx-supportext/pull/286 (#273),
-# the plain tiles whose source RoI missed the source were black and failed: the corner tiles outside
-# the image (the Transform corners and the CornerPin top corners), and the CornerPin left, right and
-# top edge tiles (the Transform edge tiles passed: the Lanczos6 kernel reaches the source there).
-# The plain Transform top left corner tile, Black Outside off, is "Transform prefilter Lanczos6 edge
-# RoD corner tile" in the table extended across the RoD corner (that one stays inside the RoD, and
-# keeps the regression's name); the CornerPin one replaces the table's former far tile.
-# _tile_renders NAME ID PARAMS TILES [masked]: the tile renders of the transform plug-in ID (NAME in
+# _tile_renders NAME ID PARAMS TILES [masked]: the tile renders, against the full render
+# (https://github.com/NatronGitHub/openfx-supportext/issues/281), of the transform plug-in ID (NAME in
 # their labels) with PARAMS, Black Outside off and on, on checker:3 with Lanczos6, one for each
 # TILE (WHERE=x1,y1,x2,y2); with "masked", those of its masked version (general context, Mask ramp,
-# Mix 0.5).
+# Mix 0.5). Transform.sh and CornerPin.sh describe their tiles.
 # shellcheck disable=SC2329  # called in rendertest.d
 _tile_renders() {
     local _name=$1 _id=$2 _params=$3 _tiles=$4 _masked=${5:-} _bo _tile _where _args _expect

@@ -90,6 +90,16 @@ tests+=(
     "CornerPin default clamp deringing|net.sf.openfx.CornerPinPlugin|filter|float|value:clamp=0+value:deringing=0||-i Source=checker:1 --frames 0 --window 300,250,340,290"
     "CornerPin extend edges|net.sf.openfx.CornerPinPlugin|filter|float|bounds=0,0,720,576+tol=1e-6+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 to1=200,150 to2=560,150 to3=560,430 to4=200,430 black_outside=0 extendEdges=1 --frames 0"
 )
-# The tile renders of CornerPin (see _tile_renders in rendertest.sh).
+# The tile renders of CornerPin (_tile_renders in rendertest.sh), as Transform's (Transform.sh): a
+# perspective CornerPin (the bottom half of the source pinned to a trapezoid, RoD 0,0,675,353 with
+# Black Outside off, 0,0,676,354 with it on), with Black Outside off and on, a tile across each side
+# of the RoD and across each of its corners; CornerPinMasked.sh renders one edge and one corner
+# masked at Mix 0.5. The RoD's left and bottom sides are at 0, the image edge: its left edge, bottom
+# edge and bottom corner tiles start on that side instead of crossing it (a window below 0 would be
+# clipped to the same tile). The plain tiles are outside the image, except the bottom edge and
+# bottom corners (the bottom of the RoD is the bottom of the image). Black Outside off: before
+# https://github.com/NatronGitHub/openfx-supportext/pull/286 (#273), the top corner tiles and the
+# left, right and top edge tiles, whose source RoI missed the source, were black and failed. The top
+# left corner tile, Black Outside off, replaces a former far tile of the table above.
 _tile_renders "CornerPin perspective" CornerPinPlugin "from3=720,288 from4=0,288 to1=0,0 to2=720,0 to3=460,300 to4=260,300" \
     "left_edge=0,150,60,210 right_edge=645,150,705,210 bottom_edge=300,0,360,40 top_edge=150,330,210,380 bottom_left_corner=0,0,60,40 bottom_right_corner=616,0,706,40 top_left_corner=0,330,60,380 top_right_corner=616,330,706,380"
