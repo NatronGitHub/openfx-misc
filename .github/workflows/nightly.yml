@@ -460,10 +460,11 @@ jobs:
         # and TestOpenGL, hostDemo --gpu=opengl) get a WGL context on Mesa llvmpipe
         # (RENDERTEST_GPU=require: they must run). It includes the CImgConvolve renders (above). A
         # hung render is killed after RENDERTEST_TIMEOUT (taskkill on Windows, #508).
-        # Linux runs it in 5 to 7 minutes; Windows starts processes about three times slower. As on
-        # Linux, each render runs on 2 threads (OMP_NUM_THREADS=2: rendertest.sh gives hostDemo
-        # --threads 2, the CPU count of its multi-thread suite, which needs no OpenMP), half as many
-        # cases at a time as cores (-j, their output in order).
+        # Linux runs it in 5 to 7 minutes; Windows starts processes about three times slower, so the
+        # test cases run as many at a time as cores (-j, their output in order: half as many doubled
+        # the step's time, from about 11 to 21 minutes, since the cases mostly wait for their
+        # processes to start). Each render runs on 2 threads (OMP_NUM_THREADS=2: rendertest.sh gives
+        # hostDemo --threads 2, the CPU count of its multi-thread suite, which needs no OpenMP).
         if: matrix.rendertest == 'full'
         timeout-minutes: 30
         env:
@@ -474,7 +475,7 @@ jobs:
           mesa="$(cygpath -u "$RUNNER_TEMP")/mesa"
           cp install-${{ matrix.config }}/bin/hostDemo.exe "$mesa/"
           export OMP_NUM_THREADS=2
-          HOSTDEMO="$mesa/hostDemo.exe" .github/tools/rendertest.sh -j "$(( $(nproc) / 2 > 1 ? $(nproc) / 2 : 1 ))" install-${{ matrix.config }}
+          HOSTDEMO="$mesa/hostDemo.exe" .github/tools/rendertest.sh -j "$(nproc)" install-${{ matrix.config }}
 
   # Windows MSVC: the downloadable weekly Windows builds (#203). They are built with MSVC, since users
   # also run them in third-party hosts. .github/tools/msvc-build.sh (also run by ci.yml for arm64x,
