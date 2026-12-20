@@ -75,21 +75,21 @@ is set by hand on the compiler's command line (`-DSCREENKEYER_KL_COMPAT`). The p
 labels and their hints are the same in both builds, and describe the default build. The code of each
 behaviour sits in an `#ifdef SCREENKEYER_KL_COMPAT` block of [ScreenKeyer.cpp](ScreenKeyer.cpp),
 next to the default code, with a comment that says what the renders show and why the default
-differs: the Colour crop's fill in [`cropProcessMatte`](ScreenKeyer.cpp#L1877-L1893), the Inside
-Mask view in the function `render` ([its setup](ScreenKeyer.cpp#L2353-L2359) and [its pixel
-loop](ScreenKeyer.cpp#L2409-L2436)), the screen colour without saturation in the method
+differs: the Colour crop's fill in [`cropProcessMatte`](ScreenKeyer.cpp#L1879-L1895), the Inside
+Mask view in the function `render` ([its setup](ScreenKeyer.cpp#L2355-L2361) and [its pixel
+loop](ScreenKeyer.cpp#L2411-L2438)), the screen colour without saturation in the method
 `ScreenKey::key` ([the test of the screen's saturation](ScreenKeyer.cpp#L1018-L1038) and [the sign
-rule](ScreenKeyer.cpp#L1043-L1047)), the sizes in [`sizeScale`](ScreenKeyer.cpp#L2112-L2118),
-after [its comment](ScreenKeyer.cpp#L2098-L2108), the tuning table in the class `TuningCurve` ([its
+rule](ScreenKeyer.cpp#L1043-L1047)), the sizes in [`sizeScale`](ScreenKeyer.cpp#L2114-L2120),
+after [its comment](ScreenKeyer.cpp#L2100-L2110), the tuning table in the class `TuningCurve` ([its
 table](ScreenKeyer.cpp#L885-L905) and [its reading](ScreenKeyer.cpp#L921-L928)), the 16-bit
-mattes in [`processMatte`](ScreenKeyer.cpp#L1746-L1767) ([after the
-processing](ScreenKeyer.cpp#L1832-L1836)) and the masks in the function `render`
-([inside](ScreenKeyer.cpp#L2380-L2386) and [outside](ScreenKeyer.cpp#L2444-L2448)), the sliders'
-range in [`updateSizeDisplayRanges`](ScreenKeyer.cpp#L2704-L2709), the source alpha in the
-function `render` ([Add To Inside Mask](ScreenKeyer.cpp#L2388-L2405) and
-[Normal](ScreenKeyer.cpp#L2482-L2492)), and the grows at a crop's edges in
-[`growRepeatEdges`](ScreenKeyer.cpp#L1686-L1729), which [`cropProcessMatte`](ScreenKeyer.cpp#L1862-L1876)
-turns on and [`processMatte`](ScreenKeyer.cpp#L1780-L1786) calls.
+mattes in [`processMatte`](ScreenKeyer.cpp#L1748-L1769) ([after the
+processing](ScreenKeyer.cpp#L1834-L1838)) and the masks in the function `render`
+([inside](ScreenKeyer.cpp#L2382-L2388) and [outside](ScreenKeyer.cpp#L2446-L2450)), the sliders'
+range in [`updateSizeDisplayRanges`](ScreenKeyer.cpp#L2706-L2711), the source alpha in the
+function `render` ([Add To Inside Mask](ScreenKeyer.cpp#L2390-L2407) and
+[Normal](ScreenKeyer.cpp#L2484-L2494)), and the grows at a crop's edges in
+[`growRepeatEdges`](ScreenKeyer.cpp#L1688-L1731), which [`cropProcessMatte`](ScreenKeyer.cpp#L1864-L1878)
+turns on and [`processMatte`](ScreenKeyer.cpp#L1782-L1788) calls.
 
 In the default build, the cases of this section are documented expected failures (their twins bound
 the difference). The same suite has a mode for the compatibility build, set by the environment
@@ -350,11 +350,13 @@ step`, `… 0.75, step` and `… 1.3, step`, `ScreenKeyer dilate 1.7, grow pair 
 1` (the drop above, in Keylight's renders as in ScreenKeyer's), and the render `ScreenKeyer grow
 skip`.
 
-**The core rectangle comes first.** From a size of 1.5 up, the renders match a chain that visits a
-core rectangle of offsets first, then the others in raster order. The rule was read off pairs of
-grey pixels: every output pixel that two grey pixels reach tells which of the two offsets the chain
-visited first. Tests: the cases `ScreenKeyer dilate 2.5`, `ScreenKeyer dilate 2.5, cells`, `… 3.5,
-cells` and `… 4, cells`.
+**The core rectangle comes first.** From a size of $\sqrt 2$ up, where the offset $(1, 1)$ is within
+the size, the renders match a chain that visits a core rectangle of offsets first, then the others
+in raster order. The rule was read off pairs of grey pixels: every output pixel that two grey pixels
+reach tells which of the two offsets the chain visited first; erosions of 1.413 and 1.416 on the
+grey matte place the start between them. Tests: the cases `ScreenKeyer dilate 2.5`, `ScreenKeyer
+dilate 2.5, cells`, `… 3.5, cells`, `… 4, cells`, `ScreenKeyer dilate 1.45, random`, `… -1.45,
+random` and `… 1.375, random`.
 
 **The Screen Balance follows the Screen Colour.** Each edit of the Screen Colour in Keylight's panel
 sets the Screen Balance to 0.95 when the colour's blue is the largest of its channels, and to 0.5
@@ -485,18 +487,16 @@ of $6.2 \times 10^{-4}$.
 The last differences are those whose rule is not known yet; each is a strict expected failure with a
 twin that bounds it.
 
-**The grow on grey mattes at sizes of 2 and 3.** On the 32 by 32 grey test matte, one pixel differs
-by $1.6 \times 10^{-4}$ at a Screen Dilate of 2, where three or more grey neighbours interact; pairs
-of grey pixels match at every size measured. On runs of grey levels along $x$, the erosion by 3
-differs at one column, in the two rows above a lower boundary of the runs, by 0.0475: Keylight's
-renders give 0.4953 there, above that pixel's own matte of 0.4478, which no erosion reaches. The
-boundary is the image's bottom edge in the test, and a band of matte 1 placed below the runs moves
-the difference above it; the top edge gives none, and neither do the same runs along $y$, so this is
-an asymmetry of the grow along $y$. On the 32 by 32 grey matte, at the sizes 1.71 to 2.13, the
-grow differs at one to three pixels, by up to 0.021, with or without a crop; and from $\sqrt 2$ to
-1.5, Keylight's renders match a grow whose core rectangle of 3 by 3 offsets comes first, which
-ScreenKeyer's grow has only from 1.5 up: about 20 pixels of an erosion and 130 of a dilation differ
-there, by up to 0.09 (measured 2026-12-20; no case covers these sizes yet). A Clip Rollback
-of 3, which erodes by 3, then differs next to that column, by up to 0.0945. Tests: the cases
-`ScreenKeyer dilate 2, random`, `ScreenKeyer dilate -3, grey runs` and `ScreenKeyer rollback 3, clip
-0.15-0.55, grey runs`.
+**The grow on grey mattes at sizes from √2 to 2.13, and the erosion by 3.** On the 32 by 32 grey
+test matte, one pixel differs by $1.6 \times 10^{-4}$ at a Screen Dilate of 2, where three or more
+grey neighbours interact; at the dilations of 1.45 to 2.13, the grow differs at one to three pixels,
+by up to 0.021, with or without a crop (measured 2026-12-20); pairs of grey pixels match at every
+size measured. On runs of grey levels along $x$, the erosion by 3 differs at one column, in the two
+rows above a lower boundary of the runs, by 0.0475: Keylight's renders give 0.4953 there, above that
+pixel's own matte of 0.4478, which no erosion reaches. The boundary is the image's bottom edge in
+the test, and a band of matte 1 placed below the runs moves the difference above it; the top edge
+gives none, and neither do the same runs along $y$, so this is an asymmetry of the grow along $y$. A
+Clip Rollback of 3, which erodes by 3, then differs next to that column, by up to 0.0945. Tests: the
+cases `ScreenKeyer dilate 2, random`, `ScreenKeyer dilate 1.45, random`, `ScreenKeyer dilate 1.375,
+random` (in the compatibility mode), `ScreenKeyer dilate -3, grey runs` and `ScreenKeyer rollback 3,
+clip 0.15-0.55, grey runs`.

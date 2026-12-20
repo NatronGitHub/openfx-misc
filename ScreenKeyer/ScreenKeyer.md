@@ -117,7 +117,7 @@ Each user edit of the Screen Colour sets the Screen Balance $b$ to 0.95 when the
 channel is larger than both its red and its green (compared in single precision, as entered), and to
 0.5 otherwise, ties included. A change of the balance that this rule did not make turns on the
 hidden boolean `balanceSet`, saved with the project, and while it is on the Screen Colour leaves the
-balance alone (function [`changedParam`](ScreenKeyer.cpp#L2653-L2689)). The rule picks the default
+balance alone (function [`changedParam`](ScreenKeyer.cpp#L2655-L2691)). The rule picks the default
 from the kind of screen that was shot, blue or another colour, which the colour as entered tells; it
 does not look at the biased colour that the key uses, since a bias corrects a colour cast for the
 key rather than changing the kind of screen, and it is normally set after the screen colour.
@@ -211,7 +211,7 @@ $\alpha_\text{in}$, is the $\alpha$ of section 1.4 without a pre-blur, and the m
 source of section 8 with one. It goes through five stages, in this order; each is skipped at its
 default. The spatial sizes (these stages' and the pre-blur's of section 8) are numbers of pixels at
 full resolution: a size $s$ acts as $`s\,\lambda`$ pixels along both axes, where $\lambda$ is the
-render scale (function [`sizeScale`](ScreenKeyer.cpp#L2109-L2119)), whatever the pixel aspect ratio
+render scale (function [`sizeScale`](ScreenKeyer.cpp#L2111-L2121)), whatever the pixel aspect ratio
 of the Source or of the project, as in openfx-misc's CImg filters. The operators stay isotropic,
 with one radius. The compatibility build multiplies the sizes by the Source's pixel aspect ratio as
 well, along both axes ([ScreenKeyer-compat.md, section
@@ -236,8 +236,8 @@ section 9 depend on whether the processing is spatial.
 ### 3.1 The grow operator
 
 Dilation, erosion, the despots and the rollback share one sub-pixel operator,
-$\mathrm{grow}(\alpha, r)$, function [`grow`](ScreenKeyer.cpp#L1326-L1475), with its kernel built by
-[`growKernel`](ScreenKeyer.cpp#L1220-L1299). A neighbour at offset $j$ has the weight
+$\mathrm{grow}(\alpha, r)$, function [`grow`](ScreenKeyer.cpp#L1328-L1477), with its kernel built by
+[`growKernel`](ScreenKeyer.cpp#L1220-L1301). A neighbour at offset $j$ has the weight
 $w_j = \mathrm{clamp}(|r| + 1 - \lVert j \rVert, 0, 1)$: full weight inside the radius, a linear
 fall-off over the next pixel; the centre has the weight 1. The value $v$ of a pixel is a chain of
 lerps that starts at 0 and visits the offsets one at a time, each reading the unprocessed matte:
@@ -247,7 +247,7 @@ v \leftarrow 0, \qquad v \leftarrow \max\bigl(v,\; v + w_j\,(\alpha_j - v)\bigr)
 ```
 
 The offsets come in raster order, $\Delta y$ then $\Delta x$ ascending (row 0 at the bottom), except
-that from $|r| = 1.5$ up the offsets of a core rectangle $|\Delta y| \le h_y$, $|\Delta x| \le h_x$
+that from $|r| = \sqrt 2$ up the offsets of a core rectangle $|\Delta y| \le h_y$, $|\Delta x| \le h_x$
 come first, with
 
 ```math
@@ -255,7 +255,7 @@ h_y = \lfloor |r| / \sqrt{2} \rfloor, \qquad h_x = \Bigl\lfloor \sqrt{r^2 - h_y^
 ```
 
 the widest rectangle of offsets whose corner lies within $|r|$, all of weight 1: 1 by 1 (in
-half-sizes) at 1.5 and 2, 1 by 2 at 2.5, 2 by 2 at 3 and 3.5, 2 by 3 at 4. The order within the core
+half-sizes) from $\sqrt 2$ to 2, 1 by 2 at 2.5, 2 by 2 at 3 and 3.5, 2 by 3 at 4. The order within the core
 does not matter, since every weight there is 1. Neighbours outside the image are skipped, and so is
 an offset whose left ($\Delta x - 1$) or lower ($\Delta y - 1$) kernel neighbour lies in the image,
 has a larger weight and a matte value at least $\alpha_j$: that neighbour already counted the same
@@ -323,7 +323,7 @@ matte opened by $r$ (eroded, then dilated); at other sizes the single dilation o
 matters, as its fractional weights mix the two. Without a clip there is nothing to roll back.
 
 The formula is the same at every size, so the rollback is continuous in its size and treats both
-sides of an edge alike. The code is the function [`processMatte`](ScreenKeyer.cpp#L1733-L1838),
+sides of an edge alike. The code is the function [`processMatte`](ScreenKeyer.cpp#L1735-L1840),
 which runs all the stages of this section in order.
 
 ### 3.3 Softness
@@ -331,7 +331,7 @@ which runs all the stages of this section in order.
 Screen Softness $s$ is three passes of a box of radius $\rho = s/3$ along each axis. The box of real
 radius $\rho$ has the weight 1 on $|i| \le \lfloor \rho \rfloor$ and $\rho - \lfloor \rho \rfloor$
 on the next pixel, normalised to a sum of 1; outside the image, the matte repeats its edge
-(functions [`boxPass`](ScreenKeyer.cpp#L1486-L1526) and [`blurPlane`](ScreenKeyer.cpp#L1542-L1633)).
+(functions [`boxPass`](ScreenKeyer.cpp#L1488-L1528) and [`blurPlane`](ScreenKeyer.cpp#L1544-L1635)).
 Three passes of a box give a smooth, nearly Gaussian bell, of variance $\rho(\rho + 1)$ for an
 integer $\rho$, with a compact support of $3\lceil \rho \rceil$ pixels on each side, as the figure
 shows.
@@ -377,8 +377,8 @@ takes its magnitude, $\bar s = |\overline{X - D}|$, so that a pixel darker than 
 whose despill clips some channels at 0, still gets colour back; above 1 it takes the signed mean,
 $\bar s = \overline{X - D}$. The same rule holds for the inside replace. After the replace, the
 screen matte is legalised once more, $\alpha_1 = \mathrm{clamp}(\max(\alpha_s, \max_i C_i), 0, 1)$
-(function [`replaceColour`](ScreenKeyer.cpp#L1901-L1957), called once per pixel from
-[`render`](ScreenKeyer.cpp#L2456-L2464)).
+(function [`replaceColour`](ScreenKeyer.cpp#L1903-L1959), called once per pixel from
+[`render`](ScreenKeyer.cpp#L2458-L2466)).
 
 ## 5. Masks and source alpha
 
@@ -410,7 +410,7 @@ and a NaN or infinite $a_s$ adds nothing to the inside mask, as Normal ignores i
 $C_3$ and $\alpha_3$ by $\hat a_s$, or by 1 where $a_s$ is NaN or infinite. The final matte is
 raised a last time to the colour, capped at 1: $\alpha_f = \max(\alpha_3, \min(\max_i C_{3,i}, 1))$,
 a clamp of $\max(\alpha_3, \max_i C_{3,i})$ since $\alpha_3$ is within $[0, 1]$. The code of this
-section and the next is in the function [`render`](ScreenKeyer.cpp#L2173-L2579).
+section and the next is in the function [`render`](ScreenKeyer.cpp#L2175-L2581).
 
 The compatibility build uses the source alpha as it is with Add To Inside Mask, so that a source
 alpha above 1 extrapolates the colour and raises the alpha above 1, and a negative sum gives no
@@ -482,7 +482,7 @@ so that they see the kept pixels only, with the edges of the rectangle as image 
 methods then map the processed matte outside the rectangle, as they map the source. The pixels that
 the Colour method fills are not processed: their screen matte is the key of the Edge Colour's red,
 green and blue (section 1, unblurred), clipped by Clip Black and Clip White, the value that they
-have with every spatial size at 0 (function [`cropProcessMatte`](ScreenKeyer.cpp#L1846-L1894)). So
+have with every spatial size at 0 (function [`cropProcessMatte`](ScreenKeyer.cpp#L1848-L1896)). So
 the fill does not depend on the spatial sizes, and an Edge Colour equal to the Screen Colour keys
 away. The replace colours there see only the change that the clip makes, and the Edge Colour's alpha
 is their source alpha (section 5). Under spatial processing, the compatibility build gives those
@@ -506,7 +506,7 @@ source, $\mathrm{clamp}(\max(1 - k(\tilde X), \max_i \tilde D_i), 0, 1)$, which 
 shape. The despill, the replace colours and the masks use the unblurred source in both cases, so
 grain is smoothed out of the matte without softening the colour. The pre-blur's change of the matte
 also goes through the Screen Replace: section 4 compares the processed matte with the matte of the
-unblurred source. The code is in the function [`render`](ScreenKeyer.cpp#L2275-L2312).
+unblurred source. The code is in the function [`render`](ScreenKeyer.cpp#L2277-L2314).
 
 With a crop, the pre-blur runs on the cropped source over the whole image, with or without spatial
 processing, so the kept pixels near the crop's edge see the pixels that the crop method puts outside

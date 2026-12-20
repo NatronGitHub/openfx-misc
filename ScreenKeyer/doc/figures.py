@@ -71,10 +71,10 @@ def save(name, svg):
 
 def grow_order(radius):
     """The offsets of the grow operator of size radius, in visiting order,
-    with their weights (as growKernel: the core rectangle first from 1.5 up,
+    with their weights (as growKernel: the core rectangle first from sqrt(2) up,
     then the others in raster order, dy then dx ascending)."""
     reach = int(math.ceil(radius + 1.))
-    core = radius >= 1.5
+    core = math.floor(radius / math.sqrt(2.)) >= 1
     hy = int(math.floor(radius / math.sqrt(2.))) if core else -1
     hx = int(math.floor(math.sqrt(radius * radius - hy * hy))) if core else -1
 

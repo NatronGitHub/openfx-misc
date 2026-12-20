@@ -1214,7 +1214,7 @@ windowMinMax(const Buffer& a,
 }
 
 // The kernel of grow() for the radius |r| over the offsets [dx1, dx2] x [dy1, dy2]: its offsets in
-// visiting order (the core rectangle first, from 1.5 up, then the others in raster order), with
+// visiting order (the core rectangle first, from sqrt(2) up, then the others in raster order), with
 // their weights and the neighbours that can skip them; ringBegin, the number of offsets in the core;
 // and run[dy - dy1], the half-length of the core along the kernel row dy (-1 where it has none).
 struct GrowKernel
@@ -1233,10 +1233,12 @@ growKernel(double radius,
            int dy1,
            int dy2)
 {
-    // the core rectangle, from 1.5 up: |dy| <= hy and |dx| <= hx, the widest rectangle of offsets
-    // whose corner is within the radius (all of weight 1)
-    const bool hasCore = radius >= 1.5;
-    const int hy = hasCore ? (int)std::floor(radius / std::sqrt(2.) ) : -1;
+    // the core rectangle, from sqrt(2) up (where the offset (1, 1) is within the radius): |dy| <= hy
+    // and |dx| <= hx, the widest rectangle of offsets whose corner is within the radius (all of
+    // weight 1)
+    const int hyCore = (int)std::floor(radius / std::sqrt(2.) );
+    const bool hasCore = hyCore >= 1;
+    const int hy = hasCore ? hyCore : -1;
     const int hx = hasCore ? (int)std::floor( std::sqrt(radius * radius - (double)hy * hy) ) : -1;
     auto inCore = [&](int dx, int dy) {
         return hasCore && (std::abs(dy) <= hy) && (std::abs(dx) <= hx);
@@ -1302,10 +1304,10 @@ growKernel(double radius,
 // image are ignored (ScreenKeyer.md, section 3.1). A kernel offset j has the weight
 // w_j = clamp(|r| + 1 - |j|, 0, 1) (|j| Euclidean), the centre 1. The value of a pixel is a chain of
 // lerps from 0 over the offsets, each reading the unprocessed matte: v = max(v, v + w_j (a_j - v)).
-// The offsets come in raster order (dy, then dx, ascending), except that from |r| = 1.5 up the
+// The offsets come in raster order (dy, then dx, ascending), except that from |r| = sqrt(2) up the
 // offsets of a core rectangle come first: |dy| <= hy = floor(|r| / sqrt(2)) and
 // |dx| <= hx = floor(sqrt(r^2 - hy^2)), the widest rectangle of offsets whose corner is within |r|
-// (all of weight 1; 1 by 1 half-sizes at 1.5 and 2, 1 by 2 at 2.5, 2 by 2 at 3 and 3.5). Neighbours outside
+// (all of weight 1; 1 by 1 half-sizes from sqrt(2) to 2, 1 by 2 at 2.5, 2 by 2 at 3 and 3.5). Neighbours outside
 // the image are skipped, and so is an offset whose left (dx - 1) or lower (dy - 1) kernel neighbour
 // has a larger weight and a value at least a_j: that neighbour already counted the same edge. An
 // erosion is 1 - grow(1 - a). This follows the reference host's renders

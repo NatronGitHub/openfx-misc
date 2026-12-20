@@ -718,12 +718,18 @@ CASES += [
     sk("ScreenKeyer dilate -1.5, random", dict(BLUE, screenGrowShrink=-1.5)),
 ]
 
-# The order of the grow's offsets: from 1.5 up, a core rectangle of offsets
-# comes first (1 by 2 half-sizes at 2.5, 2 by 2 at 3.5, 2 by 3 at 4), then
-# the others in raster order.
+# The order of the grow's offsets: from sqrt(2) up, a core rectangle of
+# offsets comes first (1 by 1 half-sizes from sqrt(2) to 2, 1 by 2 at 2.5,
+# 2 by 2 at 3.5, 2 by 3 at 4), then the others in raster order.
 for _size in (2.5, 3.5, 4.):
     CASES.append(sk("ScreenKeyer dilate %g, cells" % _size,
                     dict(BLUE, screenGrowShrink=_size), source="sk_cells"))
+# Just above sqrt(2) the core is already there, at 1.375 not yet (in the
+# compatibility mode, 1.547 and 1.467: both have the core). The dilates past
+# sqrt(2) keep the 3 pixels of #717 (KNOWN, _COMPAT_KNOWN).
+for _size in (1.45, -1.45, 1.375):
+    CASES.append(sk("ScreenKeyer dilate %g, random" % _size,
+                    dict(BLUE, screenGrowShrink=_size)))
 
 # The grow is not monotone on grey mattes: at a Screen Dilate of 1.7,
 # raising the first pixel of the grow pair from 0.99 to 1 lowers the pixel
@@ -935,8 +941,8 @@ CASES += [
 # The issues of the known differences.
 ISSUE_GROW_ORDER = 717
 ISSUES = {
-    ISSUE_GROW_ORDER: "ScreenKeyer: the grow operator on grey mattes, "
-                      "at size 2 and the erosion at 3",
+    ISSUE_GROW_ORDER: "ScreenKeyer: the grow operator on grey mattes, at "
+                      "sizes from sqrt(2) to 2.13 and the erosion at 3",
 }
 
 # The known differences. The reference side renders with one thread (see
@@ -959,6 +965,10 @@ KNOWN = {
         # 2.5, 3.5 and 4 included), but at 2 one pixel of the grey matte is
         # 1.6e-4 off, where three or more grey neighbours interact.
         ("ScreenKeyer dilate 2, random", twin(2, 2.6e-4)),
+        # The same family from sqrt(2) up, where the core rectangle comes
+        # first: at a dilate of 1.45, 3 pixels of the grey matte differ, by
+        # up to 0.0182 at (21, 6) (measured 2026-12-20).
+        ("ScreenKeyer dilate 1.45, random", twin(5, .019)),
         # On the grey runs, the erosion by 3 differs at x = 5 in the two
         # rows above a lower boundary of the runs (here the image's bottom
         # edge, y = 0 and 1; also above a band of matte 1 placed below
@@ -1175,6 +1185,9 @@ _COMPAT_KNOWN = {
     ISSUE_GROW_ORDER: {
         # a dilate of 2.133: the pixel of #717 matches there
         "ScreenKeyer dilate 2, random": None,
+        # the dilate of 1.375 at 1.467, past sqrt(2): its 3 pixels, by up to
+        # 0.0167 at (21, 6), as "dilate 1.45, random" in the default build
+        "ScreenKeyer dilate 1.375, random": twin(5, .017),
     },
     DOCUMENTED: {
         # a pre-blur with an inside mask, no other spatial stage, at the
