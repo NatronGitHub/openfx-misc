@@ -90,8 +90,8 @@ software may notice them (#318).
   and the output alphas differ (tests/nuke DOCUMENTED cases "Merge over, RGB A, filter", "Keymix
   RGB A, general, alpha", "AddMix RGB A", and the other cases with "RGB A" or "RGB B" in their
   names); the maintainer's decision of 2026-12-18 keeps the alpha of 1 (#745). Source:
-  Merge/MergePixelInComponents.h (pixelInComponents: "RGB and XY pixels are opaque"), AddMix.cpp
-  (its description: "an RGB input is opaque"), KeyMix/KeyMix.cpp; #745.
+  SupportExt's ofxsMerging.h (MergeComponents::pixelInComponents: "RGB and XY pixels are
+  opaque"), AddMix.cpp (its description: "an RGB input is opaque"), KeyMix/KeyMix.cpp; #745.
 - LensDistortion, Undistort where the model has no inverse: with extreme parameters (beyond a fold
   of the model, e.g. a strong K2, or a Twist with an anamorphic Scale), no source position maps to
   some output pixels, and LensDistortion 5 gives transparent black there (u = v = 0 and a
@@ -928,8 +928,8 @@ src/upstream-notes/ofx.md:
   components in the Output's (an Alpha input in an RGBA Output is (0, 0, 0, a)); it failed before
   with kOfxStatErrImageFormat. KeyMix and AddMix read their inputs the same way, and AddMix and
   KeyMix 2 also keep the inputs' own components. Source: Premult.cpp, KeyMix.cpp, AddMix.cpp,
-  Merge.cpp (getClipPreferences, inputsKeepOwnComponents), Merge/MergePixelInComponents.h
-  (setClipOwnComponents, pixelInComponents); #487, #627, #697.
+  Merge.cpp (getClipPreferences, inputsKeepOwnComponents), SupportExt's ofxsMerging.h
+  (MergeComponents::setClipOwnComponents, pixelInComponents); #487, #627, #697.
 
 * FilmLight Baselight
 

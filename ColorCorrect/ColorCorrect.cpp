@@ -34,7 +34,6 @@
 #include "ofxsMerging.h" // MergeImages2D::MergeLimit
 #include "ofxsNonFinite.h" // roundFromDouble
 #include "ofxsThreadSuite.h"
-#include "../Saturation/Rec709Luminance.h"
 
 using namespace OFX;
 
@@ -226,7 +225,7 @@ colorCorrectLuminance(T r,
                       bool rec709Reference)
 {
     if ( rec709Reference && (luminanceMath == eLuminanceMathRec709) ) {
-        return (T)rec709Luminance(r, g, b);
+        return (T)Color::rec709Luminance(r, g, b);
     }
 
     return luminance(r, g, b, luminanceMath);

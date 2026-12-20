@@ -45,7 +45,6 @@
 #include "ofxsTime.h"
 #include "ofxsNonFinite.h" // finiteSample
 #include "MergeV3.h"
-#include "MergePixelInComponents.h"
 
 using namespace OFX;
 
@@ -777,7 +776,7 @@ private:
             for (std::size_t k = 0; k < n; ++k) {
                 const int x = procWindow.x1 + static_cast<int>(k);
                 float* tmpPix = &rowDst[k * nComponents];
-                const PIX *srcPixB = pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(_srcImgB ? _srcImgB->getPixelAddress(x, y) : NULL), _srcNCompsB, bufB );
+                const PIX *srcPixB = MergeComponents::pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(_srcImgB ? _srcImgB->getPixelAddress(x, y) : NULL), _srcNCompsB, bufB );
                 if (bAlone) {
                     // B alone: the checked output channels are B's channels whose B checkbox is on, else 0,
                     // and the unchecked output channels are B's (issue #328; matches tests/nuke). Before,
@@ -789,7 +788,7 @@ private:
                 }
                 // the first connected A input, merged with B
                 std::size_t i = 0;
-                const PIX *srcPixA = pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(imgA0 ? imgA0->getPixelAddress(x, y) : NULL), nCompsA0, bufA );
+                const PIX *srcPixA = MergeComponents::pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(imgA0 ? imgA0->getPixelAddress(x, y) : NULL), nCompsA0, bufA );
                 float b = 0.;
                 if (_rotoMaskImgB) {
                     const PIX *rotoMaskPix = (const PIX *)_rotoMaskImgB->getPixelAddress(x, y);
@@ -839,7 +838,7 @@ private:
                 const Image* const imgA = _srcImgAs[i];
                 for (std::size_t k = 0; k < n; ++k) {
                     const int x = procWindow.x1 + static_cast<int>(k);
-                    const PIX *srcPixA = pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(imgA ? imgA->getPixelAddress(x, y) : NULL), _srcNCompsAs[i], bufA );
+                    const PIX *srcPixA = MergeComponents::pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(imgA ? imgA->getPixelAddress(x, y) : NULL), _srcNCompsAs[i], bufA );
 
                     // Since version 3, like the first A input, the other A inputs are
                     // merged as transparent black outside of their image.
@@ -888,7 +887,7 @@ private:
                     dstPix += nComponents;
                     continue;
                 }
-                const PIX *srcPixB = pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(_srcImgB ? _srcImgB->getPixelAddress(x, y) : NULL), _srcNCompsB, bufB );
+                const PIX *srcPixB = MergeComponents::pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(_srcImgB ? _srcImgB->getPixelAddress(x, y) : NULL), _srcNCompsB, bufB );
                 ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPixB, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
                 for (int c = 0; c < nComponents; ++c) {
                     if (!_outputChannels[nComponents > 1 ? c : 3]) {
@@ -1483,14 +1482,14 @@ MergePlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
     } else {
         clipPreferences.setClipComponents(*_dstClip, outputComps);
         if (ownComponents) {
-            setClipOwnComponents(clipPreferences, *_srcClipB);
+            MergeComponents::setClipOwnComponents(clipPreferences, *_srcClipB);
         } else {
             clipPreferences.setClipComponents(*_srcClipB, outputComps);
         }
     }
     for (Clip* clip : _srcClipAs) {
         if (ownComponents) {
-            setClipOwnComponents(clipPreferences, *clip);
+            MergeComponents::setClipOwnComponents(clipPreferences, *clip);
         } else {
             clipPreferences.setClipComponents(*clip, outputComps);
         }
@@ -1547,7 +1546,7 @@ MergePlugin::isIdentity(const IsIdentityArguments &args,
     // through (inputComponentsDifferFromOutput(), issue #627). Only for the colour plane (an empty plane where the
     // host gives none): MergeRoto's RotoMask plane doesn't read B.
     if ( inputsKeepOwnComponents( getMajorVersion() ) && ( plane.empty() || (plane == kFnOfxImagePlaneColour) ) &&
-         inputComponentsDifferFromOutput(*_srcClipB, *_dstClip) ) {
+         MergeComponents::inputComponentsDifferFromOutput(*_srcClipB, *_dstClip) ) {
         return false;
     }
 

@@ -39,7 +39,7 @@
 #include "ofxNatron.h"
 #endif
 
-#include "../Merge/MergePixelInComponents.h"
+#include "ofxsMerging.h" // MergeComponents
 
 using namespace OFX;
 
@@ -279,9 +279,9 @@ private:
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
 
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
-                const PIX *srcPixA = pixelInComponents<PIX, 4, maxValue>( (const PIX *) (_srcImgA ? _srcImgA->getPixelAddress(x, y) : 0), _srcNCompsA, bufA );
+                const PIX *srcPixA = MergeComponents::pixelInComponents<PIX, 4, maxValue>( (const PIX *) (_srcImgA ? _srcImgA->getPixelAddress(x, y) : 0), _srcNCompsA, bufA );
                 // as RGBA, so also in the Output's components (RGB or RGBA) for the channels of B and the mix
-                const PIX *srcPixB = pixelInComponents<PIX, 4, maxValue>( (const PIX *) (_srcImgB ? _srcImgB->getPixelAddress(x, y) : 0), _srcNCompsB, bufB );
+                const PIX *srcPixB = MergeComponents::pixelInComponents<PIX, 4, maxValue>( (const PIX *) (_srcImgB ? _srcImgB->getPixelAddress(x, y) : 0), _srcNCompsB, bufB );
                 double a[4] = {0., 0., 0., 0.};
                 double b[4] = {0., 0., 0., 0.};
                 for (int c = 0; c < 4; ++c) {
@@ -610,8 +610,8 @@ AddMixPlugin::isIdentity(const IsIdentityArguments &args,
     // convert it to the Output's RGBA itself, which may give an Alpha B (b, b, b, b) (hostDemo, and Natron 2.5 or a
     // Natron 2.6 project with its Natron 2.5 alpha-to-colour option; Natron 2.6 gives (0, 0, 0, a) by default,
     // Natron's Engine/ImageConvert.cpp), where render() reads it in its own components (pixelInComponents) and gives
-    // (0, 0, 0, b) (inputComponentsDifferFromOutput(), Merge/MergePixelInComponents.h).
-    if ( inputComponentsDifferFromOutput(*_srcClipB, *_dstClip) ) {
+    // (0, 0, 0, b) (MergeComponents::inputComponentsDifferFromOutput(), ofxsMerging.h).
+    if ( MergeComponents::inputComponentsDifferFromOutput(*_srcClipB, *_dstClip) ) {
         return false;
     }
     // outside the mask RoD, the mask is 0 and render() gives B
@@ -635,7 +635,7 @@ AddMixPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
     // ((a, a, a, a) on hostDemo).
     clipPreferences.setClipComponents(*_dstClip, ePixelComponentRGBA);
     for (Clip* clip : { _srcClipA, _srcClipB }) {
-        setClipOwnComponents(clipPreferences, *clip);
+        MergeComponents::setClipOwnComponents(clipPreferences, *clip);
     }
 #ifdef OFX_EXTENSIONS_NATRON
     // the output format is the format of the B clip if it is connected
