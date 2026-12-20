@@ -48,6 +48,15 @@ and they are separate from openfx-misc's own tests (`.github/tools`).
   visible) of a node made by a script, against the reference's, and after
   its panel was opened, against the states recorded on the reference's
   interface (`PANEL_OPENED` in `cases/MatchGrade.py`).
+- `test_sampler.py`: Sampler's curves against the reference's, which it
+  fills only on its interface: `sampler/measure_reference.py` measured them
+  there once (its docstring says how to run it again), into
+  `sampler/reference.json`; the test builds the same inputs in NumPy and
+  runs the plug-in through openfx's `ofxh` Python module (configure with
+  `-DOFX_PYTHON_BINDINGS=ON` and put `<build>/openfx/HostSupport/python` on
+  `PYTHONPATH`), without Nuke; it is skipped without `ofxh`. Its functional
+  cases, with no reference, cover the integer depths, Alpha inputs, an
+  infinite region of definition and a refused fetch.
 
 A case that matches is a plain test. A known difference is a strict
 expected failure whose reason is the GitHub issue that records it (label
@@ -156,4 +165,6 @@ ScreenKeyer cases in their compatibility mode, for a ScreenKeyer built with
 MatchGrade built with `-DMATCHGRADE_NX_COMPAT` (see `cases/MatchGrade.py`),
 and `ROLLOFFCONTRAST_NK_COMPAT=1` the RolloffContrast cases and range probes
 in theirs, for a RolloffContrast built with `-DROLLOFFCONTRAST_NK_COMPAT`
-(see `cases/RolloffContrast.py`).
+(see `cases/RolloffContrast.py`), and `SAMPLER_NK_COMPAT=1` runs
+`test_sampler.py` in its, for a Sampler built with `-DSAMPLER_NK_COMPAT`
+(see its docstring).

@@ -322,6 +322,7 @@ grouping).
 * PLogLinOFX: Convert between linear and log representations using the Josh Pines log conversion.
 * Quantize: Reduce the number of color levels with posterization or dithering.
 * RolloffContrastOFX: Change the contrast around a center value, with soft shoulders that roll off towards black and white.
+* SamplerOFX: Sample the values of a scan line as curves, drawn over the image in the viewer.
 * SaturationOFX: Modify the color saturation of an image.
 * SoftClipOFX: Compress high-dynamic-range colors into the 0-1 range, optionally preserving their hue.
 * Threshold: Threshold the selected channels to bring them within the 0-1 range.
