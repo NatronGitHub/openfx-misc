@@ -7,6 +7,8 @@ of field would. It gives each pixel a blur radius from its depth with the thin-l
 groups the pixels into depth layers of equal blur, blurs each layer with the aperture (a disc,
 a Gaussian, a polygonal iris or a user kernel), and stacks the blurred layers from far to near
 with the "over" operator, so that a blurred foreground covers the background behind it.
+[ZDefocusCImg and DefocusCImg: a tutorial](ZDefocus-tutorial.md) shows how to set it up, step by
+step, on real plates.
 
 ## Summary
 
