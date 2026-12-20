@@ -30,6 +30,7 @@ adding a plug-in adds a module and edits no shared file.
 
 import importlib
 import math
+import os
 import pkgutil
 import re
 
@@ -99,6 +100,46 @@ def table(name):
     return {PLUGINS[m]: getattr(module, name)
             for m, module in MODULES.items() if hasattr(module, name)}
 
+
+def menu_classes(path=os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                     os.pardir, "menu_classes.txt")):
+    """The node classes that the reference's menus create (menu_classes.txt,
+    written by menu_classes.py in the reference host)."""
+    with open(path, encoding="utf-8") as lines:
+        return {line.split("\t")[0] for line in lines
+                if line.strip() and not line.startswith("#")}
+
+
+# Every case renders a node class that the reference's menus create, or one
+# that common.NOT_MENU_CLASSES allows for its module; and each of those is
+# needed.
+MENU_CLASSES = menu_classes()
+_USED = set()
+_NOT_MENU = {}
+for _name, _module in MODULES.items():
+    for _c in _module.CASES:
+        _class = _c["nuke"][0]
+        if _class in MENU_CLASSES:
+            continue
+        if common.NOT_MENU_CLASSES.get(_class, (None,))[0] == _name:
+            _USED.add(_class)
+        else:
+            _NOT_MENU.setdefault((_name, _class), _c["name"])
+if _NOT_MENU:
+    raise ValueError("cases that render a class that the reference's menus "
+                     "do not create (menu_classes.txt): test the class that "
+                     "the menu creates, or add it to common.NOT_MENU_CLASSES "
+                     "for its module, with its reason: %s" % "; ".join(
+                         "cases/%s.py: %s (case %r...)" % (m, k, n)
+                         for (m, k), n in sorted(_NOT_MENU.items())))
+_IN_MENU = sorted(set(common.NOT_MENU_CLASSES) & MENU_CLASSES)
+if _IN_MENU:
+    raise ValueError("common.NOT_MENU_CLASSES: the menu creates %s"
+                     % ", ".join(_IN_MENU))
+_UNUSED = sorted(set(common.NOT_MENU_CLASSES) - MENU_CLASSES - _USED)
+if _UNUSED:
+    raise ValueError("common.NOT_MENU_CLASSES: no case of its module renders "
+                     "%s" % ", ".join(_UNUSED))
 
 # The cases of two modules can't have the same name (the test ids).
 _SEEN = set()

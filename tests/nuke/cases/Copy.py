@@ -204,13 +204,6 @@ CASES += [
          (ofx_id("CopyPlugin"), {}),
          **dict(_COPY, nuke_inputs=["ramp_rgb", None],
                 clips={"B": "ramp_rgb"})),
-    # ShuffleCopy's input 0 is "2" (B), input 1 is "1" (A). Its defaults (B's color, A's
-    # alpha) are CopyOFX's defaults; Shuffle follows Shuffle2 (every channel from B).
-    case("Copy defaults as ShuffleCopy's", ("ShuffleCopy", {}),
-         (ofx_id("CopyPlugin"), {}),
-         nuke_inputs=["shuffle_B", "shuffle_A"],
-         clips={"A": "shuffle_A", "B": "shuffle_B"}, channels="rgba",
-         context="general"),
     # Set BBox to (B is the 3x3 box of "kernel", A the whole format): the
     # union by default, also when nothing is copied (from0 none writes 0
     # into alpha: rgb compared).
