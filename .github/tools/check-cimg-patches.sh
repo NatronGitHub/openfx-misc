@@ -102,42 +102,39 @@ done
 # may be empty ("CIMG_PATCHES =", as openfx-gmic allows), but its line must be there.
 var() { sed -n "s/^$1[[:space:]]*=[[:space:]]*//p" "$2" | head -n 1 | tr -s '[:space:]' ' ' | sed 's/ $//'; }
 has() { grep -Eq "^$1[[:space:]]*=" "$2"; }
-for v in CIMG_PATCHES; do
-    theirs=$(var $v "$srcfile")
-    mine=$(var $v CImg/CImgVersion.mk)
-    if ! has $v "$srcfile"; then
-        echo "ERROR: could not read $v from openfx-gmic's $src at $sha"
-        status=1
-    elif ! has $v CImg/CImgVersion.mk; then
-        echo "ERROR: CImg/CImgVersion.mk has no $v line (an empty list is \"$v=\")"
-        status=1
-    elif [ "$mine" != "$theirs" ]; then
-        echo "DRIFT: $v differs from openfx-gmic's $src at $sha:"
-        printf '  %-33s %s\n' "openfx-misc CImg/CImgVersion.mk:" "$v=$mine" "openfx-gmic $src:" "$v=$theirs"
-        status=1
-    else
-        if [ -n "$theirs" ]; then echo "ok: $v"; else echo "ok: $v (empty)"; fi
-    fi
-done
+v=CIMG_PATCHES
+theirs=$(var $v "$srcfile")
+mine=$(var $v CImg/CImgVersion.mk)
+if ! has $v "$srcfile"; then
+    echo "ERROR: could not read $v from openfx-gmic's $src at $sha"
+    status=1
+elif ! has $v CImg/CImgVersion.mk; then
+    echo "ERROR: CImg/CImgVersion.mk has no $v line (an empty list is \"$v=\")"
+    status=1
+elif [ "$mine" != "$theirs" ]; then
+    echo "DRIFT: $v differs from openfx-gmic's $src at $sha:"
+    printf '  %-33s %s\n' "openfx-misc CImg/CImgVersion.mk:" "$v=$mine" "openfx-gmic $src:" "$v=$theirs"
+    status=1
+else
+    if [ -n "$theirs" ]; then echo "ok: $v"; else echo "ok: $v (empty)"; fi
+fi
 
 # openfx-gmic's CIMG_PATCHES must be its only CIMG_PATCHES* variable, assigned once, with a plain
 # "=": an append ("CIMG_PATCHES += ...", e.g. a conditional patch inside an ifeq), another
 # assignment, or another variable (e.g. the former CIMG_PATCHES_POCKETFFT) would be a patch that
 # CImg/CImgVersion.mk does not apply
-for v in CIMG_PATCHES; do
-    assigns=$(tr -d '\r' < "$srcfile" |
-                  grep -E "^[[:space:]]*(override[[:space:]]+|export[[:space:]]+)?$v[A-Za-z0-9_]*[[:space:]]*([:+?!]|::)?=" || true)
-    unhandled=$(echo "$assigns" | grep -Ev "^$v[[:space:]]*=" | grep . || true)
-    nplain=$(echo "$assigns" | grep -Ec "^$v[[:space:]]*=" || true)
-    if [ -n "$unhandled" ] || [ "$nplain" != 1 ]; then
-        echo "DRIFT: openfx-gmic's $src at $sha sets $v in a way that CImg/CImgVersion.mk does not handle"
-        echo "  (only one plain '$v = ...' line is supported):"
-        echo "$assigns" | sed 's/^/  /'
-        status=1
-    else
-        echo "ok: $v is openfx-gmic's only $v* list"
-    fi
-done
+assigns=$(tr -d '\r' < "$srcfile" |
+              grep -E "^[[:space:]]*(override[[:space:]]+|export[[:space:]]+)?${v}[A-Za-z0-9_]*[[:space:]]*([:+?!]|::)?=" || true)
+unhandled=$(echo "$assigns" | grep -Ev "^${v}[[:space:]]*=" | grep . || true)
+nplain=$(echo "$assigns" | grep -Ec "^${v}[[:space:]]*=" || true)
+if [ -n "$unhandled" ] || [ "$nplain" != 1 ]; then
+    echo "DRIFT: openfx-gmic's $src at $sha sets $v in a way that CImg/CImgVersion.mk does not handle"
+    echo "  (only one plain '$v = ...' line is supported):"
+    echo "$assigns" | sed 's/^/  /'
+    status=1
+else
+    echo "ok: $v is openfx-gmic's only $v* list"
+fi
 
 # CIMGVERSION: the CImg tag v.<GMICVER>
 gmicver=$(sed -n 's/^GMICVER *= *\([0-9.]*\).*/\1/p' "$srcfile" | head -n 1)
