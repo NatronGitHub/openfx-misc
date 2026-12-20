@@ -546,13 +546,14 @@ filled from its neighbours
 ([the threshold](MatchGrade.md#54-the-threshold)).
 
 **Masks select what is matched.** Set **Mask** to **Alpha** to use only the pixels whose alpha is
-above 0, or to **Inverted Alpha** for those whose alpha is 0, the pixels that Alpha leaves out. The mask is binary: any selected
-pixel gets the full grade, whatever its alpha. In **Match Graded Source** only the Source's alpha
-is read; in the two **Match Different Clip** tasks, both clips' alphas are, which is how you match
-the sky of one shot to the sky of the other when the two shots show different amounts of it. With
-**Apply Grade to Masked Region** on, the default, only the selected pixels are graded; turn it off
-to learn the grade from the selected region and apply it to the whole picture. The output alpha is
-always the Source's
+above 0, or to **Inverted Alpha** for those whose alpha is 0 or below, the pixels that Alpha leaves
+out; a partly transparent pixel is selected by Alpha, not by Inverted Alpha. The mask is binary: any
+selected pixel gets the full grade, whatever its alpha. In **Match Graded Source** only the Source's
+alpha is read; in the two **Match Different Clip** tasks, both clips' alphas are, which is how you
+match the sky of one shot to the sky of the other when the two shots show different amounts of it.
+With **Apply Grade to Masked Region** on, the default, only the selected pixels are graded; turn it
+off to learn the grade from the selected region and apply it to the whole picture. The output alpha
+is always the Source's
 ([the mask](MatchGrade.md#43-the-mask-the-alpha-and-non-finite-colours)).
 
 **More iterations are not a better grade.** In **Match Different Clip**, the iterations match more
