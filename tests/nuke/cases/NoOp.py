@@ -1,22 +1,28 @@
 """The compatibility cases of NoOp (net.sf.openfx.NoOpPlugin)."""
 
-from cases.common import case, ofx_id
+from cases.common import VIEWS3, case, ofx_id
+
+
+def _noop(name, **kwargs):
+    """The NoOp case "noop <name>": the image through NoOp on both sides."""
+    return case("noop " + name, ("NoOp", {}), (ofx_id("NoOpPlugin"), {}),
+                **dict(dict(channels="rgba", tolerance=1e-6), **kwargs)
+                | {"input": name})
 
 
 def self_tests(images):
-    """The self-tests of the images that have a Python function ("py").
+    """The self-tests of the images that one case each can check.
 
-    Each checks that the reference's Expression (or Constant) of the image
-    and its PFM file give the same pixels. cases/__init__.py adds them to
-    CASES once every module has added its images, so that every image with
-    a "py" gets one, whichever module defines it. The hostDemo-pattern
-    images have no "py" (hostDemo makes their OFX side), so there is no
-    function to check: they are covered only by "noop frame" and "noop
-    views", which check hostDemo's default pattern ("frame", "views");
-    "frame_gb" (the right view of "views"), "views_n" (the same pattern in
-    any number of views) and the black "rod:" inputs "vb_box",
-    "vb_box_left", "vb_box_beyond" and "vb_box_outside" have no case of
-    their own.
+    cases/__init__.py adds them to CASES once every module has added its
+    images, so that every image gets one, whichever module defines it:
+    - an image with a Python function ("py"), or a uniform one (a "color"
+      and a hostDemo "solid:" input): the reference's Expression or
+      Constant and the PFM file or hostDemo's input give the same pixels;
+    - a hostDemo "rod:" input, transparent in OFX, which the cases use
+      only for its region of definition: the same region on both sides
+      (compare "rod"; the reference's side is opaque black).
+    The images of hostDemo's default pattern, which changes with the frame
+    and the view, have the cases of CASES below.
 
     Args:
         images: dict, image name -> image (common.IMAGES).
@@ -24,17 +30,35 @@ def self_tests(images):
     Returns:
         The cases, in the order of the image names.
     """
-    return [case("noop " + name, ("NoOp", {}), (ofx_id("NoOpPlugin"), {}),
-                 input=name, channels="rgba", tolerance=1e-6)
-            for name, image in sorted(images.items()) if "py" in image]
+    result = []
+    for name, image in sorted(images.items()):
+        spec = str(image.get("ofx", ""))
+        if "py" in image or spec.startswith("solid:"):
+            result.append(_noop(name))
+        elif spec.startswith("rod:"):
+            result.append(_noop(name, compare="rod"))
+    return result
+
+
+def missing_self_tests(images, cases):
+    """The names of the images that no NoOp case takes as its input.
+
+    Args:
+        images: dict, image name -> image (common.IMAGES).
+        cases: the NoOp cases.
+
+    Returns:
+        The names, sorted.
+    """
+    return sorted(set(images) - {c.get("input") for c in cases})
 
 
 CASES = [
-    case("noop frame", ("NoOp", {}), (ofx_id("NoOpPlugin"), {}),
-         input="frame", frames=[0, 3, 7], channels="rgba", tolerance=1e-6),
-    case("noop views", ("NoOp", {}), (ofx_id("NoOpPlugin"), {}),
-         input="views", views=["left", "right"], frames=[0, 4],
-         channels="rgba", tolerance=1e-6),
+    # hostDemo's default pattern: the frame in R ("frame"), the frame times
+    # the colour of each view ("views", and "views_n" in three views).
+    _noop("frame", frames=[0, 3, 7]),
+    _noop("views", views=["left", "right"], frames=[0, 4]),
+    _noop("views_n", **dict(VIEWS3, frames=[0, 4], tolerance=1e-6)),
 ]
 
 # Parameter order (test_param_order.py).

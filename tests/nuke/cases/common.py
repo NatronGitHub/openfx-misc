@@ -25,12 +25,11 @@ Images: IMAGES maps a name to a dict with
   format of the OFX clip of a "box" image (hostDemo's %x1,y1,x2,y2; without
   it, the format is the box), e.g. the WIDTH x HEIGHT format of the Nuke
   side.
-Every image that has a "py", those that the plug-in modules add included,
-has a self-test: a "noop" case (NoOp.py) checks that both sides get the
-same pixels; a new image with a "py" needs nothing more to get one. The
-hostDemo-pattern images ("ofx", no "py") are covered only by "noop frame"
-and "noop views"; frame_gb, views_n and the vb_box images have no case of
-their own (see NoOp.self_tests).
+Every image, those that the plug-in modules add included, has a self-test:
+a "noop" case (NoOp.py) checks that both sides get the same pixels, or, for
+a hostDemo "rod:" input, the same region of definition. An image with a
+"py", a "solid:" input or a "rod:" input needs nothing more to get one;
+collection stops at an image that has none (see NoOp.self_tests).
 
 Cases: the CASES of each plug-in module are dicts with
 - "name";
@@ -557,11 +556,6 @@ IMAGES = {
     # view 0), green = blue = 0, opaque.
     "frame": {
         "color": ("frame", "0", "0", "1"),
-        "ofx": "default",
-    },
-    # The right view of "views", in both views (JoinViews' right input).
-    "frame_gb": {
-        "color": ("0", "frame", "frame", "1"),
         "ofx": "default",
     },
     # Two views: left (frame, 0, 0, 1), right (0, frame, frame, 1), as
