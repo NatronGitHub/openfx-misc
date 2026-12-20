@@ -1,22 +1,30 @@
-"""The compatibility cases of AddMix (net.sf.openfx.AddMix)."""
+"""The compatibility cases of AddMix (net.sf.openfx.AddMix).
 
-from cases.common import DOCUMENTED, case, ofx_id, twin
+The compatibility mode, for an AddMix built with -DADDMIX_NK_COMPAT (see the
+comment in AddMix.cpp): run the suite with ADDMIX_NK_COMPAT=1 in the
+environment. That build weights a premultiplied A so that its renders match
+the reference's (see the curves cases below), so those known differences are
+expected to pass: they are then plain cases, with no twin.
+"""
+
+import os
+
+from cases.common import DOCUMENTED, IMAGES, Script, case, ofx_id, twin
 
 CASES = []
 
 # AddMix: A x lutA(a) + B x lutB(a), a the alpha of A clamped to [0, 1]
 # (default curves a and 1 - a), alpha 1 - lutB(a) (1 - alpha of B). The "a"
-# images have alphas from -0.5 to 1.44, multiples of 1/16: none of them is in
-# (0, 1/1024), where Premultiplied reads the curve at 1/1024 (without
-# Nonlinear, or for a negative A; with Nonlinear, a positive A gives
-# lutA(a) A / (a + A), as the reference does at alpha 0 and 0.0001: rendertest
-# checks both). The reference has no mask (its AddMix has no mask knobs), so
-# the Mask input is checked by rendertest only. The curves are the defaults:
-# the harness doesn't set the points of a parametric param, so other curves,
-# and Nonlinear with curves that add up to more than 1 (the reference gives inf
-# for finite inputs, a defect; ours the largest float), are checked by
-# rendertest only (hostDemo --parametric -s lut:C=X0,Y0,...).
+# images have alphas from -0.5 to 1.44, multiples of 1/16. The reference has no
+# mask (its AddMix has no mask knobs), so the Mask input is checked by
+# rendertest only. The cases below set other curves (straight lines, which both
+# hosts render the same); Nonlinear with curves that add up to more than 1 (the
+# reference gives inf for finite inputs, a defect; ours the largest float) is
+# checked by rendertest only.
 ADDMIX = ofx_id("AddMix")
+
+# The compatibility mode (see the module's docstring).
+COMPAT = os.environ.get("ADDMIX_NK_COMPAT") == "1"
 
 _ADDMIX = {"nuke_inputs": ["Ba", "Aa"], "clips": {"B": "Ba", "A": "Aa"},
            "channels": "rgba"}
@@ -66,6 +74,80 @@ CASES += [
          channels="rgba"),
 ]
 
+
+def _lut(a=None, b=None):
+    """The reference's lut knob and our lut params, with the A and B curves
+    set to the lines through (0, y0) and (1, y1) given as (y0, y1)."""
+    knob = "A {%s}\nB {%s}" % tuple("curve L %r %r" % c if c else ""
+                                     for c in (a, b))
+    params = {"lut:%d" % i: [0., c[0], 1., c[1]]
+              for i, c in enumerate((a, b)) if c}
+    return {"lut": Script(knob)}, params
+
+
+def _curves_case(name, curves, nuke_extra=None, ofx_extra=None, **kwargs):
+    knob, params = curves
+    return case("AddMix " + name, ("AddMix", dict(knob, **(nuke_extra or {}))),
+                (ADDMIX, dict(params, **(ofx_extra or {}))),
+                **dict(_ADDMIX, **kwargs))
+
+
+# A and B only defined on a box each (the reference: a Crop without black
+# outside), for the region of definition.
+IMAGES["Aa_box"] = dict(IMAGES["Aa"], box=(4, 4, 20, 20))
+IMAGES["Ba_box"] = dict(IMAGES["Ba"], box=(12, 12, 28, 28))
+
+
+def _small(x, y):
+    """A whose alpha goes up by 1/1024 along x, from 1/2048 to 63/2048, plus
+    y / 32: its colours are 0.8, -0.4 and 0.3 times its alpha in row 0."""
+    a0 = (x + .5) / 1024.
+    return .8 * a0, -.4 * a0, .3 * a0, a0 + y / 32.
+
+
+_A0 = "((x + 0.5) / 1024)"
+IMAGES["Aa_small"] = {
+    "nuke": ("0.8 * " + _A0, "-0.4 * " + _A0, "0.3 * " + _A0,
+             _A0 + " + y / 32"),
+    "py": _small,
+}
+
+# Curves other than the defaults (#628), read at the alpha a of A clamped to
+# [0, 1]. With Premultiplied, A is weighted by lutA(a) / a: ours computes it at
+# max(a, 1/1024) (the curve's own resolution); the reference's renders match
+# that weight sampled every 1/128 of alpha, interpolated linearly, constant
+# below 1/128, and with Nonlinear, for a positive A, that weight x a A / (a +
+# A), where ours gives lutA(a) A / (a + A) (DOCUMENTED, see KNOWN; the build
+# with ADDMIX_NK_COMPAT matches those renders). Only a curve that is not a line
+# through 0 tells them apart: lutA(0) != 0 here. The region of definition is
+# the union of the inputs', in both, even where lutB(0) != 1 gives an alpha of
+# 1 - lutB(0) outside both. "Aa_small" has alphas every 1/1024 from 1/2048 to
+# 1/32 in row 0, across 1/1024 and 1/128.
+_LUT_A = _lut(a=(0., .5))  # lutA(a) = a / 2
+_LUT_A_LIFT = _lut(a=(.1, .6))  # lutA(a) = 0.1 + a / 2: lutA(0) = 0.1
+_LUT_B = _lut(b=(.5, 0.))  # lutB(a) = (1 - a) / 2: lutB(0) = 0.5
+_SMALL = {"nuke_inputs": ["Ba", "Aa_small"],
+          "clips": {"B": "Ba", "A": "Aa_small"}}
+_BOXES = {"nuke_inputs": ["Ba_box", "Aa_box"],
+          "clips": {"B": "Ba_box", "A": "Aa_box"}, "compare": "rod"}
+CASES += [
+    _curves_case("lut A half", _LUT_A),
+    _curves_case("lut A half, premultiplied", _LUT_A,
+                 nuke_extra={"premultiplied": True},
+                 ofx_extra={"premultiplied": 1}),
+    _curves_case("lut A half, nonlinear", _LUT_A,
+                 nuke_extra={"nonlinear": True}, ofx_extra={"nonlinear": 1}),
+    _curves_case("lut B half", _LUT_B),
+    _curves_case("lut A lifted, premultiplied, small alphas",
+                 _LUT_A_LIFT, nuke_extra={"premultiplied": True},
+                 ofx_extra={"premultiplied": 1}, **_SMALL),
+    _curves_case("lut A lifted, nonlinear, premultiplied, small alphas",
+                 _LUT_A_LIFT,
+                 nuke_extra={"premultiplied": True, "nonlinear": True},
+                 ofx_extra={"premultiplied": 1, "nonlinear": 1}, **_SMALL),
+    _curves_case("lut B half, region of definition", _LUT_B, **_BOXES),
+]
+
 # An RGB A or B (#745): its alpha is 1 here (an opaque image), 0 in the
 # reference (DOCUMENTED, see KNOWN). The colours and the alpha are separate
 # cases: an RGB B gives the same colours (they depend on A's alpha only).
@@ -105,6 +187,25 @@ KNOWN = {
         # under 1), by up to 1
         ("AddMix RGB B, alpha", twin(776, 1.1))],
 }
+
+# The weight of a premultiplied A with a curve that is not a line through 0
+# (see the curves cases): the reference's renders match lutA(a) / a sampled
+# every 1/128 of alpha, interpolated linearly, and constant below 1/128; ours
+# computes it at max(a, 1/1024). With lutA(a) = 0.1 + a / 2 on "Aa_small", the
+# weight in its renders is 13.3 below 1/128 where ours goes from 102.9 (at
+# 1/1024 and below) down to 13.3, and between the table's points the
+# interpolated weight is off lutA(a) / a by up to 12 %. That is a sampling
+# resolution, not a feature: ours keeps the exact weight, and ADDMIX_NK_COMPAT
+# samples it the same way. Measured: 102 of 1024 pixels past the tolerance, by
+# up to 0.065 (in rows 0 to 3, the alphas below 4/128), and with Nonlinear 133,
+# by up to 0.246 (rows 0 to 4); the twins bound them.
+_COMPAT_KNOWN = [
+    ("AddMix lut A lifted, premultiplied, small alphas", twin(110, .07)),
+    ("AddMix lut A lifted, nonlinear, premultiplied, small alphas",
+     twin(140, .26)),
+]
+if not COMPAT:
+    KNOWN[DOCUMENTED] += _COMPAT_KNOWN
 
 # Parameter order (test_param_order.py).
 PARAM_NAMES = {

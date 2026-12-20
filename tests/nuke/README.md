@@ -164,6 +164,8 @@ Each compatibility mode is set by an environment variable, for a build with
 the matching define; the whole suite still runs, and the variable adapts the
 tests it lists to that build:
 
+- `ADDMIX_NK_COMPAT=1`: the AddMix cases, for an AddMix built with
+  `-DADDMIX_NK_COMPAT` (see `cases/AddMix.py`).
 - `SCREENKEYER_KL_COMPAT=1`: the ScreenKeyer cases and range probes, for a
   ScreenKeyer built with `-DSCREENKEYER_KL_COMPAT`; its spatial-size cases
   also render the reference at a pixel aspect ratio of 16/15 (see

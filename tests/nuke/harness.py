@@ -1018,9 +1018,9 @@ def run_nuke(nuke, case, work):
 # The plug-ins whose describeInContext needs the parametric parameter suite,
 # which hostDemo offers only with --parametric (#569). The cases of most use
 # the default curves (https://github.com/NatronGitHub/openfx/issues/578);
-# Crosstalk's set the control points of a curve with the param name
+# AddMix's and Crosstalk's set the control points of a curve with the param name
 # "name:curve" and the list x0, y0, x1, y1... (hostDemo -s name:curve=...).
-PARAMETRIC_PLUGINS = {"net.sf.openfx.ColorLookupPlugin",
+PARAMETRIC_PLUGINS = {"net.sf.openfx.AddMix", "net.sf.openfx.ColorLookupPlugin",
                       "net.sf.openfx.Crosstalk", "net.sf.openfx.HueCorrect",
                       "net.sf.openfx.HueKeyer"}
 

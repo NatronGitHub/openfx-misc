@@ -22,6 +22,9 @@ tests+=(
     "AddMix nonlinear|net.sf.openfx.AddMix|general|*|mean=0.309091,0.310638,0.512727,0.625||-i A=solid:0.8,0.1,0.3,0.25 -i B=solid:0.2,0.4,0.6,0.5 -i Mask=none nonlinear=1"
     "AddMix nonlinear, premultiplied|net.sf.openfx.AddMix|general|float|mean=0.460870,0.4,0.717073,0.625+tol=0.0001||-i A=solid:0.8,0.1,0.3,0.25 -i B=solid:0.2,0.4,0.6,0.5 -i Mask=none nonlinear=1 premultiplied=1"
 
+    # Premultiplied: A x lutA(d) / d, d = max(a, 1/1024): with lutA(a) = 0.1 + a / 2 and a = 0.004, the weight
+    # is 0.102 / 0.004 = 25.5
+    "AddMix premultiplied, lifted curve, A alpha 0.004|net.sf.openfx.AddMix|general|float|mean=0.4032,0.5004,0.4956,0.502+tol=0.00001||--parametric -i A=solid:0.008,0.004,-0.004,0.004 -i B=solid:0.2,0.4,0.6,0.5 -i Mask=none premultiplied=1 lut:0=0,0.1,1,0.6"
     # Nonlinear and Premultiplied at an alpha of A of 0 and 0.0001 (below 1/1024): a positive A gives
     # lutA(a) A / (a + A) (0 at alpha 0), a negative one lutA(1/1024) A * 1024, as the reference does
     "AddMix nonlinear, premultiplied, A alpha 0|net.sf.openfx.AddMix|general|float|mean=0.2,0.4,0.081081,0.5+tol=0.00001||-i A=solid:0.5,0.0002,-0.3,0 -i B=solid:0.2,0.4,0.6,0.5 -i Mask=none nonlinear=1 premultiplied=1"
