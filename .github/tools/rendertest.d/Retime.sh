@@ -27,23 +27,33 @@ tests+=(
     "Retime Box speed 10|net.sf.openfx.Retime|general|float|tol=0.05+mean=13.47,0,0,0.6||filter=3 speed=10 after=2 --frames 2"
     # a huge source interval: after the last frame, Hold (the default) and Black read one frame, one
     # sample however long (here 1e8 frames: no 2.4 GB of samples; Black at frame 0: the 26 input
-    # frames weigh 26e-8, the rest is black); Loop is folded onto one loop of the 26 input frames, each
-    # weighted by the number of times it is read (Shutter 1e8 and -1e8 at speed 1, after and before the
-    # input, fail on master: the mean of the 26 frames, 12.475992; Speed 500000, which master renders
-    # unfolded: the same within 1e-4); with Bounce, every frame is a sample, up to 1000000; beyond, the
-    # render fails with a message, instead of allocating and requesting every frame of it.
+    # frames weigh 26e-8, the rest is black); Loop and Bounce are folded onto one loop (26 frames) or
+    # bounce (50 frames: 0 to 25 and back), each frame weighted by the number of times it is read
+    # (Speed 1e8, and Shutter 1e8 and -1e8 at speed 1, after and before the input, fail on master: the
+    # mean of the 26 frames, 12.475992, or with 0 and 25 counted once, 12.476016; Speed 500000, which
+    # master renders unfolded: the same within 1e-4); with Original, every frame is a sample, up to
+    # 1000000; beyond, the render fails with a message, instead of allocating and requesting every frame.
     # The input frame n has a mean of about n x 0.998 (its digits are drawn in black), and the folded
     # cases with a fractional far end check each weight. Their expected means are the weighted sums of
     # the measured means of the input frames, and master, which doesn't fold, renders the same values:
     # Speed 40.5 at t=1 covers [40.5, 81): half of frame 40 (Loop: input frame 14), then 41 to 80 (15 to
-    # 25, 0 to 25, 0 to 2): 13.677349
+    # 25, 0 to 25, 0 to 2): 13.677349;
+    # Speed 60.5 with Bounce covers [60.5, 121): half of frame 60 (input frame 10), then 61 to 120 (11 to
+    # 25, 24 to 1, 0 to 20): 12.950428 (read as a Loop: 12.438947); Shutter -200.5 at t=100 covers
+    # [-100.5, 100): Before Loop (101 frames, half of -101) and After Bounce (74 frames) around the 26
+    # input frames: 12.671380
     "Retime Box speed 1e8 Hold|net.sf.openfx.Retime|general|float|maxsec=20+tol=0.05+mean=24.949,0,0,1||filter=3 speed=1e8 --frames 1"
     "Retime Box speed 1e8 Black|net.sf.openfx.Retime|general|float|maxsec=20+tol=1e-5+mean=0,0,0,0||filter=3 speed=1e8 after=2 --frames 0"
     "Retime Box speed 500000 Loop|net.sf.openfx.Retime|general|float|maxsec=20+tol=1e-4+mean=12.475944,0,0,1||filter=3 speed=500000 after=3 --frames 1"
     "Retime Box shutter 1e8 Loop|net.sf.openfx.Retime|general|float|maxsec=20+tol=1e-4+mean=12.475992,0,0,1||filter=3 shutter=1e8 after=3 --frames 1"
     "Retime Box shutter -1e8 Loop|net.sf.openfx.Retime|general|float|maxsec=20+tol=1e-4+mean=12.475992,0,0,1||filter=3 shutter=-1e8 before=3 --frames 1"
     "Retime Box speed 40.5 Loop|net.sf.openfx.Retime|general|float|tol=1e-4+mean=13.677349,0,0,1||filter=3 speed=40.5 after=3 --frames 1"
-    "Retime Box speed 1e7 Bounce|net.sf.openfx.Retime|general|float||error:a Bounce of 1e7 frames~more than 1000000 input frames|filter=3 speed=1e7 after=4 --frames 1"
+    "Retime Box speed 1e8 Loop|net.sf.openfx.Retime|general|float|maxsec=20+tol=1e-4+mean=12.475992,0,0,1||filter=3 speed=1e8 after=3 --frames 1"
+    "Retime Box speed 1e8 Bounce|net.sf.openfx.Retime|general|float|maxsec=20+tol=1e-4+mean=12.476016,0,0,1||filter=3 speed=1e8 after=4 --frames 1"
+    "Retime Box shutter -1e8 Bounce|net.sf.openfx.Retime|general|float|maxsec=20+tol=1e-4+mean=12.476016,0,0,1||filter=3 shutter=-1e8 before=4 --frames 1"
+    "Retime Box speed 60.5 Bounce|net.sf.openfx.Retime|general|float|tol=1e-4+mean=12.950428,0,0,1||filter=3 speed=60.5 after=4 --frames 1"
+    "Retime Box shutter -200.5 Loop and Bounce|net.sf.openfx.Retime|general|float|tol=1e-4+mean=12.671380,0,0,1||filter=3 shutter=-200.5 before=3 after=4 --frames 100"
+    "Retime Box speed 1e7 Original|net.sf.openfx.Retime|general|float||error:an Original of 1e7 frames~more than 1000000 input frames|filter=3 speed=1e7 after=0 --frames 1"
     "Retime Box speed 0.5|net.sf.openfx.Retime|general|float|identity+tol=0.05+mean=10,0,0,1||filter=3 speed=0.5 --frames 21"
 
     # Reverse input (version 2): the input reversed as whole frames, so Box at speed 1 and t = 0 covers source

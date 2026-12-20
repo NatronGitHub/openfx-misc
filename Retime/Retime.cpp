@@ -90,8 +90,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              the reference's menu node does (#598).
 // version 2.1: Box averages the whole source interval, instead of the middle 100000 frames (or fields) of a
 //              longer one: a part that Before/After Hold or Black reads as one frame is one sample, however
-//              long, and a Loop part is folded onto one loop; beyond 1000000 samples (the frames or fields in
-//              the input range or read with Bounce or Original, plus one loop per Loop part), the render fails.
+//              long, and a Loop or Bounce part is folded onto one loop or bounce; beyond 1000000 samples (the
+//              frames or fields in the input range or read with Original, plus one period per Loop or Bounce
+//              part), the render fails.
 //              Versions 2.1 and 1.1: an input frame range with an infinite end (a generator's) keeps the input
 //              time domain, instead of a scaled range with a meaningless end (Natron#3010)
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
@@ -125,7 +126,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamFilterOptionNearest "Nearest", "Pick the input frame at the middle of the source interval of the output frame (see Box and Shutter): at speed 1, the input frame at the same time; at speed 2, output frame 2 shows input frame 5 (the interval is 4 to 6, and input frame n covers the times n to n+1).", "nearest"
 #define kParamFilterOptionNearestV1 "Nearest", "Pick input image with nearest integer time. Half frames are rounded up (e.g. 1.5 gives frame 2).", "nearest"
 #define kParamFilterOptionLinear "Linear", "Blend the two nearest images with linear interpolation.", "linear"
-#define kParamFilterOptionBox "Box", "Average the input frames covered by the output frame (from the output time to Shutter frames after it, or before it when Shutter is negative, mapped to the input time), each weighted by the part of it that is covered (input frame n covers the times from n to n+1). At speed 1, this is the input frame; faster speeds blend several frames (motion blur, e.g. at speed 2 output frame 2 averages input frames 4 and 5); slower speeds show each input frame on several output frames. At the ends of the input frame range, the frames outside it are read according to Before/After, so the first and last frames fade (to black, or to what the input gives there) unless Before/After is Hold. An output frame averages at most " STRINGISE(kMaxBoxSamples) " separate input frames (or fields), not counting those outside the input range with Before/After Hold or Black, and counting a Before/After Loop part as at most one loop (the frames of the input range): beyond, its render fails. In the Retimer context, where the host only gives the source time of the current frame, Box (and Nearest) read the frame at that time (rounded down).", "box"
+#define kParamFilterOptionBox "Box", "Average the input frames covered by the output frame (from the output time to Shutter frames after it, or before it when Shutter is negative, mapped to the input time), each weighted by the part of it that is covered (input frame n covers the times from n to n+1). At speed 1, this is the input frame; faster speeds blend several frames (motion blur, e.g. at speed 2 output frame 2 averages input frames 4 and 5); slower speeds show each input frame on several output frames. At the ends of the input frame range, the frames outside it are read according to Before/After, so the first and last frames fade (to black, or to what the input gives there) unless Before/After is Hold. An output frame averages at most " STRINGISE(kMaxBoxSamples) " separate input frames (or fields), not counting those outside the input range with Before/After Hold or Black, and counting a Before/After Loop or Bounce part as at most one loop (the frames of the input range) or one bounce (about twice those frames): beyond, its render fails. In the Retimer context, where the host only gives the source time of the current frame, Box (and Nearest) read the frame at that time (rounded down).", "box"
 
 // version 2: source frame n covers the times n to n+1 (Box, Nearest, Shutter, Reverse input), the time
 // domain follows the speed, and the defaults are Box and Hold (see the History)
@@ -208,10 +209,11 @@ struct SourceFrames
 
 // Box: the most samples of one output frame (about 24 MB), its frames (or fields) averaged one by one: the
 // parts of the source interval that Before/After Hold or Black reads as one frame are one sample, and a
-// Loop part is at most one period (see getBoxSamples()); a longer source interval (a huge Speed or
-// Shutter) fails the render instead of allocating and requesting up to kMaxBeforeAfterFrame frames
+// Loop or Bounce part is at most one period (see getBoxSamples()); a longer source interval (a huge Speed
+// or Shutter, in the input range or with Original) fails the render instead of allocating and requesting
+// up to kMaxBeforeAfterFrame frames
 #define kMaxBoxSamples 1000000
-#define kMaxBoxSamplesMessage "Box filter: this output frame would average more than " STRINGISE(kMaxBoxSamples) " input frames (or fields) one by one (a Before/After Loop counts the input frames once); lower Speed or Shutter, or choose another Filter"
+#define kMaxBoxSamplesMessage "Box filter: this output frame would average more than " STRINGISE(kMaxBoxSamples) " input frames (or fields) one by one (a Before/After Loop counts the input frames once, a Bounce about twice); lower Speed or Shutter, or choose another Filter"
 
 // Box: how Before/After reads the part of a source interval before the first frame, or from the end of the
 // last one on (see getBoxSamples())
@@ -239,6 +241,10 @@ getBoxPart(int first,
         part.period = (std::max)(1., (double)last + 1. - first); // in double: no int overflow
         break;
     case eBeforeAfterBounce:
+        // frameBounce(): forwards then backwards, 2 (last - first) frames per period, also before first;
+        // mapSourceTime() mirrors the fractional part from the direction, which repeats with it
+        part.period = (std::max)(1., 2. * ( (double)last - first ) ); // in double: no int overflow
+        break;
     case eBeforeAfterOriginal:
     default:
         break;
