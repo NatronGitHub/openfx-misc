@@ -206,6 +206,7 @@ ofxmisc_plugin(Reformat ID net.sf.openfx.Reformat COMPONENTS THREADS TRANSFORM3X
 ofxmisc_plugin(Retime ID net.sf.openfx.Retime COMPONENTS THREADS)
 ofxmisc_plugin(RolloffContrast ID net.sf.openfx.RolloffContrast COMPONENTS THREADS)
 ofxmisc_plugin(Roto ID net.sf.openfx.RotoPlugin COMPONENTS THREADS)
+ofxmisc_plugin(Sampler ID net.sf.openfx.Sampler COMPONENTS THREADS LINK_GL)
 ofxmisc_plugin(Saturation ID net.sf.openfx.SaturationPlugin COMPONENTS THREADS)
 ofxmisc_plugin(ScreenKeyer ID net.sf.openfx.ScreenKeyer COMPONENTS THREADS)
 ofxmisc_plugin(SectorStar ID net.sf.openfx.SectorStar COMPONENTS THREADS GENERATOR RECTANGLE_INTERACT TRANSFORM_INTERACT)
