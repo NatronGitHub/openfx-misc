@@ -16,4 +16,8 @@ CASES += [
          ("Soften", {"minimum": .2, "maximum": .7}),
          (CIMG + "CImgSoften", {"minimum": .2, "maximum": .7}),
          input="checker", channels="rgb", tolerance=1e-5),
+    # Quality: reduced by 3 (see SharpenCImg.py)
+    case("Soften size 40, default Quality", ("Soften", {"size": 40}),
+         (CIMG + "CImgSoften", {"size": [40, 40]}), input="checker",
+         channels="rgb", tolerance=1e-5),
 ]

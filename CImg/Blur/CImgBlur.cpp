@@ -236,11 +236,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              ErodeBlur remaps or clamps the values (#324); EdgeExtend: not an identity with a small size (#337)
 // version 5.0 (Blur, Laplacian, Sharpen, Soften; version 4 kept): FIR Gaussian filter, the default (#312);
 //              Sharpen, Soften: Minimum and Maximum parameters, defaults 0 and 1 (#313);
-//              Blur: Quality parameter, default 15 (the FIR Gaussian, Box, Triangle and Quadratic blurs on a
-//              reduced image, as ErodeBlur 5); Box, Triangle and Quadratic sampled at the pixels (#543);
-//              Laplacian: a Size of 0 leaves the image unchanged (version 4: black)
+//              Quality parameter, default 15 (the FIR Gaussian, Box, Triangle and Quadratic blurs on a
+//              reduced image, as ErodeBlur 5; Laplacian, Sharpen, Soften since #793); Box, Triangle and
+//              Quadratic sampled at the pixels (#543); Laplacian: a Size of 0 leaves the image unchanged
+//              (version 4: black)
 // version 5.1 (Blur): the sampled Quadratic blurs from a size of 2/3, where it starts to reach the next pixel,
-//              instead of jumping from the identity to a visible blur at a size of 1
+//              instead of jumping from the identity to a visible blur at a size of 1 (Laplacian, Sharpen and
+//              Soften 5.0 share that code)
 // version 4.1 (EdgeDetect, kept for backward compatibility): also Prewitt filter and Threshold
 //              parameter, default 0 (#314, #406)
 // version 5.0 (EdgeDetect): fix the gradient direction in RMS multichannel mode; NaN/inf-safe premultiply
@@ -282,6 +284,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginVersionMinorEdgeExtend 1
 #define kPluginVersionMajor 4 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+// In the comments below, "Blur version 5" means version 5 of the FIR family, Blur, Laplacian, Sharpen and Soften
+// (hasFIRGaussian()); what only Blur has (the derivatives) is said so.
 
 #define kSupportsComponentRemapping 1 // except for ChromaBlur
 #define kSupportsTiles 1
@@ -333,7 +337,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamQualityHintReduction "the blur is computed on the image reduced by the smallest integer factor that makes the blur no larger than Quality pixels, then enlarged by linear interpolation: lower values are faster and give a softer result, and 0 reduces as much as 1. At a reduced render scale, the factor comes from the scaled size."
 #define kParamErodeQualityHint "Above a blur size of Quality pixels (about twice the Size), " kParamQualityHintReduction
 #define kParamErodeQualityDefault 15
-// Blur version 5: the same parameter, for the FIR Gaussian, Box, Triangle and Quadratic filters
+// Blur version 5: the same parameter, for the FIR Gaussian, Box, Triangle and Quadratic filters (Blur: without
+// derivatives)
+#define kParamFIRQualityHint "With the FIR Gaussian, Box, Triangle and Quadratic filters, above a size of Quality pixels, " kParamQualityHintReduction " The other filters ignore it."
 #define kParamBlurQualityHint "With the FIR Gaussian, Box, Triangle and Quadratic filters, above a size of Quality pixels, " kParamQualityHintReduction " The other filters and the derivatives ignore it."
 #define kParamBlurQualityDefault 15
 
@@ -420,8 +426,10 @@ enum ColorspaceEnum
 #define kParamFilter "filter"
 #define kParamFilterLabel "Filter"
 #define kParamFilterHint "Bluring filter. The quasi-Gaussian filter should be appropriate in most cases. The Gaussian filter is more isotropic (its impulse response has rotational symmetry), but slower."
-// Blur version 5
-#define kParamFilterHintBlurSampled kParamFilterHint " Without derivatives, Box, Triangle and Quadratic are the continuous filters sampled at the pixels: Box of width the size (with partly covered end pixels), Triangle of half-width the size, Quadratic the quadratic B-spline of knot spacing the size."
+// Blur version 5 (Blur: without derivatives)
+#define kParamFilterHintSampledFilters "Box, Triangle and Quadratic are the continuous filters sampled at the pixels: Box of width the size (with partly covered end pixels), Triangle of half-width the size, Quadratic the quadratic B-spline of knot spacing the size."
+#define kParamFilterHintBlurSampled kParamFilterHint " Without derivatives, " kParamFilterHintSampledFilters
+#define kParamFilterHintFIRSampled kParamFilterHint " " kParamFilterHintSampledFilters
 #define kParamFilterOptionQuasiGaussian "Quasi-Gaussian", "Quasi-Gaussian filter (0-order recursive Deriche filter, faster) - IIR (infinite support / impulsional response).", "quasigaussian"
 #define kParamFilterOptionGaussian "Gaussian", "Gaussian filter (Van Vliet recursive Gaussian filter, more isotropic, slower) - IIR (infinite support / impulsional response).", "gaussian"
 #define kParamFilterOptionBox "Box", "Box filter - FIR (finite support / impulsional response).", "box"
@@ -1365,7 +1373,8 @@ struct CImgBlurParams
     double erodeSize;
     double erodeSizeX, erodeSizeY; // ErodeBlur version 5: the signed sizes (x not divided by the PAR)
     int erodeQuality; // ErodeBlur version 5
-    int quality; // Blur version 5: the Quality of the FIR Gaussian, Box, Triangle and Quadratic filters (0: no reduction; -1: no Quality, the other plug-ins and versions)
+    int quality; // Blur version 5: the Quality of the FIR Gaussian, Box, Triangle and Quadratic filters
+                 // (0: no reduction; -1: no Quality, the other plug-ins and versions)
     double erodeBlur;
     double sharpenSoftenAmount;
     double sharpenSoftenMinimum; // version 5
@@ -2165,7 +2174,7 @@ private:
         } else {
             assert( !paramExists(kParamSharpenSoftenMinimum) && !paramExists(kParamSharpenSoftenMaximum) );
         }
-        if ( _blurPlugin == eBlurPluginBlur && hasFIRGaussian(blurPlugin, majorVersion) ) {
+        if ( hasFIRGaussian(blurPlugin, majorVersion) ) { // Blur version 5
             _blurQuality = fetchIntParam(kParamErodeQuality);
         }
         if (_erodeBlurGaussian) {
@@ -4723,7 +4732,13 @@ CImgBlurPlugin::describeInContext(ImageEffectDescriptor& desc,
         blurPlugin == eBlurPluginEdgeExtend) { // all except EdgeDetect and ErodeBlur
         ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamFilter);
         param->setLabel(kParamFilterLabel);
-        param->setHint( (blurPlugin == eBlurPluginBlur && hasFIRGaussian(blurPlugin, majorVersion)) ? kParamFilterHintBlurSampled : kParamFilterHint );
+        if ( !hasFIRGaussian(blurPlugin, majorVersion) ) {
+            param->setHint(kParamFilterHint);
+        } else if (blurPlugin == eBlurPluginBlur) {
+            param->setHint(kParamFilterHintBlurSampled);
+        } else {
+            param->setHint(kParamFilterHintFIRSampled);
+        }
         assert(param->getNOptions() == eFilterQuasiGaussian && param->getNOptions() == 0);
         param->appendOption(kParamFilterOptionQuasiGaussian);
         assert(param->getNOptions() == eFilterGaussian && param->getNOptions() == 1);
@@ -4749,11 +4764,11 @@ CImgBlurPlugin::describeInContext(ImageEffectDescriptor& desc,
             page->addChild(*param);
         }
     }
-    if ( blurPlugin == eBlurPluginBlur && hasFIRGaussian(blurPlugin, majorVersion) ) {
-        // version 5
+    if ( hasFIRGaussian(blurPlugin, majorVersion) ) {
+        // Blur version 5
         IntParamDescriptor *param = desc.defineIntParam(kParamErodeQuality);
         param->setLabel(kParamErodeQualityLabel);
-        param->setHint(kParamBlurQualityHint);
+        param->setHint( (blurPlugin == eBlurPluginBlur) ? kParamBlurQualityHint : kParamFIRQualityHint );
         param->setRange(INT_MIN, INT_MAX); // below 0: as 0; the Size bounds the cost
         param->setDisplayRange(0, 100);
         param->setDefault(kParamBlurQualityDefault);

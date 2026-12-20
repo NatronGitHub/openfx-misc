@@ -1,6 +1,6 @@
 """The compatibility cases of SharpenCImg (net.sf.cimg.CImgSharpen)."""
 
-from cases.common import CIMG, case
+from cases.common import CIMG, DOCUMENTED, case, twin
 
 CASES = []
 
@@ -39,4 +39,32 @@ CASES += [
          ("Sharpen", {"amount": 2, "size": 6}),
          (CIMG + "CImgSharpen", {"amount": 2, "size": [6, 6]}),
          input="checker", channels="rgb", tolerance=1e-5),
+    # Quality (Blur 5's): above a size of Quality pixels the blur runs on a
+    # reduced image, here by an odd factor (3 at size 40, Quality 15; 5 at
+    # size 20, Quality 4); an even factor is the documented #543 case below.
+    case("Sharpen size 40, default Quality", ("Sharpen", {"size": 40}),
+         (CIMG + "CImgSharpen", {"size": [40, 40]}), input="checker",
+         channels="rgb", tolerance=1e-5),
+    case("Sharpen size 20, Quality 4",
+         ("Sharpen", {"size": 20, "quality": 4}),
+         (CIMG + "CImgSharpen", {"size": [20, 20], "quality": 4}),
+         input="checker", channels="rgb", tolerance=1e-5),
+    case("Sharpen size 24, default Quality, box",
+         ("Sharpen", {"size": 24, "filter": "box"}),
+         (CIMG + "CImgSharpen", {"size": [24, 24], "filter": "Box"}),
+         input="checker", channels="rgb", tolerance=1e-5),
+    # the Triangle filter sampled at the pixels (Blur 5's), not reduced
+    case("Sharpen size 6, triangle",
+         ("Sharpen", {"size": 6, "filter": "triangle"}),
+         (CIMG + "CImgSharpen", {"size": [6, 6], "filter": "Triangle"}),
+         input="checker", channels="rgb", tolerance=1e-5),
 ]
+
+# Known differences (see common.py and README.md): issue -> [(case name, twin)].
+KNOWN = {
+    DOCUMENTED: [
+        # The reduced blur with an even factor (#543, see BlurCImg.py): size
+        # 24, Quality 15, reduced by 2. Measured: 632 of 1024 pixels differ,
+        # by up to 0.0332.
+        ("Sharpen size 24, default Quality, box", twin(640, 0.034))],
+}

@@ -384,18 +384,27 @@ a transform attached to the source, and the output last.
 Version 2 matches the reference renders of ramps and dots to about $10^{-3}$, and the tests compare it at that
 tolerance, except in the cases below, where the difference is a choice.
 
-- **Filter precision.** The reference reads its filters from a table with a step of $1/64$ pixel, rounds each tap's
-  distance to the table, and widens a filter by a rounded number of entries per pixel; its Mitchell has
-  $B = C = 0.33$. GodRays evaluates each kernel at the exact distance and width (and its Mitchell has $B = C = 1/3$, the value that Mitchell and Netravali (1988) [[1]](#ref-1) recommend),
-  which gives differences from $8\times10^{-4}$ to $2\times10^{-3}$ on a ramp, and up to $6\times10^{-3}$ where a
-  Scale of 0.5 widens the filters.
-- **Where the rays leave the image.** The reference treats the edges differently along x and y in its passes, in a
-  strip a few pixels wide along the first columns and the top rows. GodRays applies one rule at every edge: each
-  term of a pass is black beyond its own box with Black Outside. Inside the image, the renders agree.
-- **A Gamma of 0.** The reference draws every intermediate image in the color 1, ignoring From Color and To Color,
-  while a Gamma of 0.01 renders the geometric ramp. GodRays takes the limit as Gamma tends to 0, a ramp with a floor
-  of 0, so the color parameters keep working.
-- **A Steps of 0 or less.** The reference passes the source through, ignoring From Color, although its
+- **Filter precision.** The reference's renders match filters read from a table with a step of $1/64$ pixel, each
+  tap's distance rounded to the table and a filter widened by a rounded number of entries per pixel, with a
+  Mitchell of $B = C = 0.33$. GodRays evaluates each kernel at the exact distance and width (and its Mitchell has
+  $B = C = 1/3$, the value that Mitchell and Netravali (1988) [[1]](#ref-1) recommend), which gives differences
+  from $8\times10^{-4}$ to $2\times10^{-3}$ on a ramp, and up to $6\times10^{-3}$ where a Scale of 0.5 widens the
+  filters.
+- **Where the rays leave the image.** GodRays applies one rule at every edge: with Black Outside, each term of a
+  pass is black beyond its own box. GodRays and the reference differ along the edges of the copies: in the strip
+  along the frame's edges where a Scale below 1 shrinks the copies, or a Rotate of 180 degrees or more turns them
+  away, and in a strip along the first columns and the top rows of a translation. A single pass agrees within the
+  filter precision above. The reference renders of scales and rotations match a model in which each pass's
+  transformed copy covers the transform of the previous image's box grown by 3 pixels, the next image's box is the
+  union of the two, and the previous image's edge pixels repeat over it, so that the source's edge pixels leak
+  outside it, and back into the frame through the next passes. The `GODRAYS_NK_COMPAT` build (off by default)
+  follows that model, which matches the reference renders of scales and rotations within $1.6\times10^{-2}$
+  ($3.2\times10^{-2}$ at a Scale of exactly 0, where each copy shrinks to a few pixels), but doesn't explain those
+  of a translation without a rotation or a scale. Inside the image, the renders agree.
+- **A Gamma of 0.** The reference renders as if every intermediate image were drawn in the color 1, ignoring From
+  Color and To Color, while a Gamma of 0.01 renders the geometric ramp. GodRays takes the limit as Gamma tends to
+  0, a ramp with a floor of 0, so the color parameters keep working.
+- **A Steps of 0 or less.** The reference renders the source unchanged, ignoring From Color, although its
   documentation multiplies the single image by From Color. GodRays renders the source times From Color.
 - **A Scale of 0.** GodRays renders it as a Scale of $10^{-5}$, so the copies of the first passes shrink to almost
   a point, and each pass widens its filter to the footprint of its copy, up to 64 pixels. The reference renders are

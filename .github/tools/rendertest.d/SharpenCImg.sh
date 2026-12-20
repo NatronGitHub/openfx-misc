@@ -14,5 +14,8 @@ tests+=(
     # the default FIR Gaussian does not blur below size 2/3 (an identity); the IIR Gaussian of version 4 does
     "CImgSharpen FIR small|net.sf.cimg.CImgSharpen|filter|float|identity+mean=0.25,0.5,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none size=0.5,0.5"
     "CImgSharpen 4 small|net.sf.cimg.CImgSharpen|filter|float|notidentity||-m 4 -i Source=file:impulse.pfm -i Mask=none size=0.5,0.5"
+    # Quality (Blur 5's, see LaplacianCImg.sh): a tile must match the full render
+    "CImgSharpen Box Quality tile|net.sf.cimg.CImgSharpen|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,40 filter=2 quality=5 --frames 0 --window 100,100,300,250"
+    "CImgSharpen Triangle Quality tile|net.sf.cimg.CImgSharpen|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,40 filter=3 quality=5 --frames 0 --window 100,100,300,250"
     "CImgSharpen maximum 0|net.sf.cimg.CImgSharpen|filter|float|identity+mean=0.25,0.5,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none maximum=0"
 )
