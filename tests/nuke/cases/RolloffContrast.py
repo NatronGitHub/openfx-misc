@@ -23,34 +23,37 @@ at Contrast -1, and -0.8 at 1 with Contrast -2 and Center 0.4, exactly,
 measured); negative black and white points start the shoulders beyond the
 crossing, as the same construction gives (within 5.3e-4, measured). Slope
 magnitudes outside [0, 1] put the control points of a shoulder out of order:
-the reference draws the Bezier curve of these points as they are, with the
-same bisection on x(t) and its y not clamped (only the line is clamped), and
-so does RolloffContrast; they differ only on the few pixels where x(t) turns
-back or is nearly vertical. The reference's curves break (jumps, non-monotone
-bumps) at Soft Clip outside [0, 1], points above 1 and the shoulders of a
-negative Contrast: RolloffContrast keeps Soft Clip within [0, 1], renders a
-negative Contrast as the line and a point above 1 as the Bezier curve, which
-stays continuous. These are documented render differences of the range test
-(DOCUMENTED_RENDERS).
+the reference's renders follow the Bezier curve of these points as they are,
+its y not clamped (only the line is clamped), and so does RolloffContrast;
+they differ only on the few pixels where x(t) turns back (the two sides then
+pick different points of the fold) or is nearly vertical. The reference's
+curves break (jumps, non-monotone bumps) at Soft Clip outside [0, 1], points
+above 1 and the shoulders of a negative Contrast: RolloffContrast keeps Soft
+Clip within [0, 1], renders a negative Contrast as the line and a point
+above 1 as the Bezier curve, which stays continuous. These are documented
+render differences of the range test (DOCUMENTED_RENDERS); the rule that the
+reference's renders follow there is the compatibility mode's (below).
 
-The reference evaluates the curve through a lookup table, with linear
-interpolation between 128 points per octave of the input (measured: the
-renders are linear between those points, to 1e-7), and solves the Bezier
-curve inexactly (a smooth error, and isolated points up to 2.5e-4 off the
-exact curve): its renders are within ROLLOFF_TOLERANCE of the exact curve,
-which RolloffContrast evaluates (a table of 16384 cells on [0, 1], whose
-cells that bend more than 2.5e-7 off the chord, and the first and last ones,
-are evaluated exactly). The reference's table also cuts the corner of a kink
-between its points: the clamped line of Contrast 1.5 is 1.1e-3 off at its
-kink near 5/6 (up to c h / 4, with h = 1/256 the cell); the cases' kinks
-fall on its points (Contrast 2) or are shouldered. Where the curve has a
-vertical tangent (Contrast below 1, at 0 and 1), the reference's linear
-interpolation is far from the curve near the ends; the cases with Contrast
-below 1 leave out the values within 0.02 of 0 and 1. Range is the extent of
-the reference's table: a larger Range coarsens it (Range 16 differs from
-Range 1 by up to 7e-2 near the vertical tangents of Contrast 0.5, Soft Clip
-0.25, and by 3.7e-2 just above 1, measured), and values below 1 change
-nothing; RolloffContrast ignores it.
+The reference's renders are linear between 128 points per octave of the
+input (to 1e-7, measured), and at those points they equal the exact curve at
+an x up to 1e-4 lower (a smooth error, and isolated points up to 2.5e-4 off
+the exact curve, no rule found): they are within ROLLOFF_TOLERANCE of the
+exact curve, which RolloffContrast evaluates (a table of 16384 cells on [0,
+1], whose cells that bend more than 2.5e-7 off the chord, and the first and
+last ones, are evaluated exactly). The reference's renders also cut the
+corner of a kink between those points: the clamped line of Contrast 1.5 is
+1.1e-3 off at its kink near 5/6 (up to c h / 4, with h = 1/256 the spacing
+of the points); the cases' kinks fall on those points (Contrast 2) or are
+shouldered. Where the curve has a vertical tangent (Contrast below 1, at 0
+and 1), the reference's renders, linear between those points, are far from
+the curve near the ends; the cases with Contrast below 1 leave out the
+values within 0.02 of 0 and 1. Range sets the extent of those points: a
+larger Range spreads them (Range 16 differs from Range 1 by up to 7e-2 near
+the vertical tangents of Contrast 0.5, Soft Clip 0.25, and by 3.7e-2 just
+above 1, measured); with a Range between 0 and 1, the renders follow the
+curve itself (up to 6.5e-3 off Range 1 near the vertical tangent of Contrast
+0.5, Soft Clip 1, measured), and a Range of 0 or less renders as 1. The
+default build ignores it (see the compatibility mode below).
 
 Known differences (KNOWN): the reference drops the computed black and white
 points to 0 when 2^(-10 s) is below 0.05 (Soft Clip above 0.432), a jump in
@@ -59,7 +62,23 @@ to the computed points: an overridden Black Point of 0.03 is used as it is
 (measured, to 1.6e-4). With Contrast below 1, the reference sends the values
 below 0 to 0 and above 1 to 1, a jump at 0 and 1 where the curve is not 0 or
 1 there; ours gives them the curve's value at 0 and 1.
+
+The compatibility mode, for a RolloffContrast built with
+-DROLLOFFCONTRAST_NK_COMPAT (see the comment in RolloffContrast.cpp): run
+the suite with ROLLOFFCONTRAST_NK_COMPAT=1 in the environment. That build
+reproduces the known differences above, so they are expected to pass
+(_COMPAT_FIXED). It also renders as the reference's renders are measured:
+linear between 128 points per octave on [Range / 1024, Range] and on a
+straight segment from 0 to Range / 1024, 1 above 1 and above Range (a Range
+of 0 or less acts as 1, and one between 0 and 1 is the curve itself), and
+with their rules beyond the sliders (test_param_ranges.py). Not
+reproduced: the reference's renders equal the exact curve at an x up to
+1e-4 lower, by an amount that varies along the curve (no rule found), which
+shows near the vertical tangents of a Contrast below 1 or negative and on
+steep shoulders.
 """
+
+import os
 
 from cases.common import (DOCUMENTED, HEIGHT, IMAGES, MASKED, WIDTH, case,
                           ofx_id, twin, value_twin)
@@ -68,10 +87,13 @@ CASES = []
 
 ROLLOFF = ofx_id("RolloffContrast")
 
-# the reference's lookup table and inexact Bezier solve (see above): its
-# linear interpolation between points 1/256 apart (in [0.5, 1]) is off the
-# curve by up to h^2 |f''| / 8, 5e-4 for the strongest shoulders of these
-# cases (measured), and its Bezier solve by up to 2.5e-4 more
+# The compatibility mode (see the module's docstring).
+COMPAT = os.environ.get("ROLLOFFCONTRAST_NK_COMPAT") == "1"
+
+# the reference's renders (see above): linear between points 1/256 apart
+# (in [0.5, 1]), they are off the curve by up to h^2 |f''| / 8, 5e-4 for the
+# strongest shoulders of these cases (measured), and their offset in x adds
+# up to 2.5e-4
 ROLLOFF_TOLERANCE = 1e-3
 
 _N = WIDTH * HEIGHT
@@ -217,3 +239,13 @@ KNOWN = {
         ("RolloffContrast contrast 5, soft clip 0.05", twin(17, 2.5e-3)),
     ],
 }
+
+# The compatibility mode (see the module's docstring): the known differences
+# are the ones that build reproduces, so they pass there.
+_COMPAT_FIXED = [_name for _name, _twin in KNOWN[DOCUMENTED]]
+if COMPAT:
+    KNOWN = {_issue: [(_n, _t) for _n, _t in _entries
+                      if _n not in _COMPAT_FIXED]
+             for _issue, _entries in KNOWN.items()}
+    KNOWN = {_issue: _entries for _issue, _entries in KNOWN.items()
+             if _entries}

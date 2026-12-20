@@ -1603,9 +1603,9 @@ DOCUMENTED_RENDERS = {
         "shoulder's control points out of order; both sides draw the Bezier "
         "curve of these points, its y not clamped, and differ only where "
         "x(t) turns back or is nearly vertical (a few pixels per value, "
-        "up to 80 at Slope Mag 2 Low 11, the deepest fold), where the "
-        "reference's lookup table and our bisection pick different points "
-        "of the fold. The reference's curves break (jumps, values outside "
+        "up to 80 at Slope Mag 2 Low 11, the deepest fold); where x(t) "
+        "turns back, the two sides pick different points of the fold. The "
+        "reference's curves break (jumps, values outside "
         "[0, 1]) at Soft Clip outside [0, 1], points above 1 and the "
         "shoulders of a negative Contrast; RolloffContrast keeps Soft Clip "
         "within [0, 1], renders a negative Contrast as the line, and a "
@@ -1614,15 +1614,15 @@ DOCUMENTED_RENDERS = {
         "of differing pixels but not tightly their values: the reference's "
         "shoulders break there, and it clips the inputs outside [0, 1] "
         "(KNOWN in cases/RolloffContrast.py), where the line reaches 15 "
-        "at Contrast -30. Inside "
-        "the sliders, the "
-        "reference's lookup table (cases/RolloffContrast.py) is off the "
-        "curve where it bends within a cell: near 0 and 1 at Contrast 0 "
-        "(vertical tangents, up to 0.078 on 46 pixels), at Contrast 33 "
-        "(shoulders narrower than a cell, up to 0.02 on 25 pixels, as "
+        "at Contrast -30. Inside the sliders, the reference's renders, "
+        "linear between 128 points per octave (cases/RolloffContrast.py), "
+        "are off the curve where it bends between two points: near 0 and 1 "
+        "at Contrast 0 (vertical tangents, up to 0.078 on 46 pixels), at "
+        "Contrast 33 (shoulders narrower than the spacing of those points, "
+        "up to 0.02 on 25 pixels, as "
         "\"contrast 5, soft clip 0.05\"), and at the corner where a White "
         "Point of 1 starts the shoulder (up to 0.0024 on 5 pixels); a Range "
-        "of 166 spreads its table further (up to 0.0058), where ours "
+        "of 166 spreads those points further (up to 0.0058), where ours "
         "ignores Range",
         "range=166 contrast=0 contrast=33 whiteHigh=1 contrast=-1 "
         "contrast=-30 softClip=-1 softClip=2 softClip=-10 softClip=11 "
@@ -2441,6 +2441,34 @@ if cases.MODULES["ScreenKeyer"].COMPAT:
         + " " + _SK_COLUMN,
         dict({_k: _b for _k, _b in _sk[2].items() if _k not in _SK_MATCHED},
              **{"*": (43, 1.1)}))
+# RolloffContrast's compatibility mode (cases/RolloffContrast.py) renders
+# the curve linear between 128 points per octave on [Range / 1024, Range], as
+# the reference's renders are, and follows their rules beyond the sliders:
+# the probes of Range, Soft Clip and of points above 1 match there. What is
+# left: the reference's renders equal the exact curve at an x up to 1e-4
+# lower (no rule found), which shows near the vertical tangents of a
+# Contrast below 1 or negative (Contrast 0, -1 and -30, whose bounds also
+# cover the shoulders of a negative Contrast, which that mode draws) and on
+# the steep shoulders of Contrast 33, where that offset in x meets a slope
+# of 33 (3 pixels, up to 1.1e-3); and, where x(t) turns back on the
+# shoulders whose slope magnitudes are out of order, the two sides pick
+# different points of the fold.
+if cases.MODULES["RolloffContrast"].COMPAT:
+    DOCUMENTED_RENDERS["net.sf.openfx.RolloffContrast"] = (
+        "#318: in the compatibility mode, the reference's renders equal "
+        "the exact curve at an x up to 1e-4 lower (no rule found), which "
+        "shows near the vertical tangents of a Contrast below 1 or negative "
+        "and on the steep shoulders of Contrast 33; where x(t) turns back "
+        "on the shoulders whose control points are out of order, the two "
+        "sides pick different points of the fold",
+        "contrast=-1 contrast=-30 contrast=0 contrast=33 slopeMagHigh1=11 "
+        "slopeMagHigh2=2 slopeMagLow1=2 slopeMagLow2=11",
+        # measured with that build: pixels past 0.001, and the largest
+        # deviation
+        {"contrast=-1": (50, 0.01), "contrast=-30": (320, 0.15),
+         "contrast=0": (22, 0.005), "contrast=33": (4, 0.0012),
+         "slopeMagHigh1=11": (26, 0.42), "slopeMagHigh2=2": (38, 0.12),
+         "slopeMagLow1=2": (20, 0.14), "slopeMagLow2=11": (75, 0.64)})
 # MatchGrade's CDL defaults are the identity (offset 0, power 1); the reference's fresh node has
 # offset 1 and power 0 (MatchGrade-compat.md, section 2.1), so the probes at the default render
 # another CDL; the compatibility build has the reference's defaults.

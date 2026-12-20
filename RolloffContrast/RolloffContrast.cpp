@@ -40,7 +40,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "RolloffContrastOFX"
 #define kPluginGrouping "Color"
 #define kPluginDescription \
-    "Apply a contrast curve, with a smooth rolloff at the low and high ends, equally to the selected channels.\n\n" \
+    "Applies the same contrast curve to each selected channel, with smooth shoulders near black and white.\n\n" \
     "The curve is the line y = c (x - m) + m, where c is Contrast and m is Center (the input value that stays " \
     "the same), clamped to [0, 1]. Soft Clip replaces the two ends of that line by shoulders, cubic Bezier " \
     "curves that leave the line smoothly (with the same slope) and reach black and white with a flat tangent. " \
@@ -49,17 +49,35 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Soft Clip of 0 is the clamped line, and 1 rolls off the whole curve. When Contrast is below 1, the line " \
     "crosses the sides of the [0, 1] square instead, at L(0) and L(1), and the shoulders join it to (0, b L(0)) " \
     "and (1, 1 - w (1 - L(1))), with b and w the black and white points, with a vertical tangent there; the " \
-    "roles of x and y are then swapped in the hints of the shoulder values. A negative Contrast inverts the " \
-    "image around the center: the line, without shoulders and not clamped.\n\n" \
-    "Each shoulder is set by three values: the black (or white) point, as a fraction of the distance between the " \
-    "origin (or (1, 1)) and the line's crossing, and two slope magnitudes, which place the inner control points " \
+    "roles of x and y are then swapped in the hints of the shoulder values. " kPluginDescriptionNegative "\n\n" \
+    "Each shoulder is set by three values: the black (or white) point, as a fraction of the way from the origin " \
+    "(or from (1, 1)) to the line's crossing, and two slope magnitudes, which place the inner control points " \
     "of the Bezier curve. They are computed from Soft Clip (the slope magnitude at the black or white end is " \
-    "0.8 - 0.6 Soft Clip, the one at the line is 1, the black and white points are 2^(-10 Soft Clip)) unless " \
-    "Override Values is checked. Black and white points below 0 start the shoulders beyond the crossing; slope " \
-    "magnitudes outside [0, 1] or points above 1 put the control points of a shoulder out of order: the curve " \
-    "is then the Bezier curve of these control points, not clamped, where it may turn back. Soft Clip is used " \
-    "within [0, 1].\n\n" \
+    "0.8 - 0.6 Soft Clip, the one at the line is 1, the black and white points are " kPluginDescriptionPoints ") " \
+    "unless Override Values is checked. Black and white points below 0 start the shoulders beyond the crossing; " \
+    "slope magnitudes outside [0, 1] or points above 1 put the control points of a shoulder out of order: the " \
+    "curve is then the Bezier curve of these control points, not clamped, where it may turn back. " \
+    kPluginDescriptionOutside
+#ifdef ROLLOFFCONTRAST_NK_COMPAT
+// The compatibility build (see the comment above kRefLutOctaves).
+#define kPluginDescriptionNegative "A negative Contrast inverts the image around the center: the line, not " \
+    "clamped, with the shoulders of a Contrast below 1."
+#define kPluginDescriptionPoints "2^(-10 Soft Clip), or 0 where that is below 0.05"
+#define kPluginDescriptionOutside "Soft Clip is not clamped. The pieces of the curve are tested in this order: " \
+    "before the start of the low shoulder (black), after the end of the high shoulder (white), the low shoulder, " \
+    "the high shoulder, and the line, so that shoulders that overlap or pass the center are cut in that " \
+    "order.\n\n" \
+    "The curve is read from a table with linear interpolation: 128 points per octave on [Range/1024, Range], " \
+    "and a straight segment from 0 to Range/1024; its points above 1 are 1, so that the curve reaches 1 within " \
+    "one point above 1. A Range between 0 and 1 evaluates the curve without a table, and a Range of 0 or less " \
+    "acts as 1. Values below 0 become 0, and values above Range (above 1 when Range is between 0 and 1) become 1."
+#else
+#define kPluginDescriptionNegative "A negative Contrast inverts the image around the center: the line, without " \
+    "shoulders and not clamped."
+#define kPluginDescriptionPoints "2^(-10 Soft Clip)"
+#define kPluginDescriptionOutside "Soft Clip is used within [0, 1].\n\n" \
     "Values below 0 get the value of the curve at 0, and values above 1 the value at 1."
+#endif
 #define kPluginIdentifier "net.sf.openfx.RolloffContrast"
 // History:
 // version 1.0: initial version
@@ -75,20 +93,28 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamRange "range"
 #define kParamRangeLabel "Range"
+#ifdef ROLLOFFCONTRAST_NK_COMPAT
+#define kParamRangeHint "The extent of the curve's lookup table: 128 points per octave over the 10 octaves " \
+    "below it, so that a larger Range makes the table coarser near 0. Values above 1 become 1 (within one point " \
+    "when Range is above 1). A Range between 0 and 1 evaluates the curve without a table, and a Range of 0 or " \
+    "less acts as 1."
+#else
 #define kParamRangeHint "Has no effect: kept so that the parameters match. The curve is constant above 1."
+#endif
 
 #define kParamContrast "contrast"
 #define kParamContrastLabel "Contrast"
-#define kParamContrastHint "Higher values increase the contrast, values closer to 0 reduce the contrast, and " \
-    "negative values invert the image around Center."
+#define kParamContrastHint "Slope of the line through Center: above 1 it adds contrast, between 0 and 1 it " \
+    "removes some, and below 0 it inverts the image around Center."
 
 #define kParamCenter "center"
 #define kParamCenterLabel "Center"
-#define kParamCenterHint "The input value that maps to itself on output. Controls the center of the contrast curve."
+#define kParamCenterHint "The input value that the curve leaves unchanged: contrast is added or removed around it."
 
 #define kParamSoftClip "softClip"
 #define kParamSoftClipLabel "Soft Clip"
-#define kParamSoftClipHint "The amount of rolloff from the linear curve near the ends. Softens the effect of the contrast."
+#define kParamSoftClipHint "How far the shoulders reach from the ends towards Center: 0 gives the clamped line, " \
+    "1 rounds off the whole curve, and values in between give softer ends with less clipping."
 
 #define kParamValueOverride "valueOverride"
 #define kParamValueOverrideLabel "Override Values"
@@ -106,8 +132,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamBlackLow "blackLow"
 #define kParamBlackLowLabel "Black Point Percentage"
-#define kParamBlackLowHint "Usually from 0 to 1. Sets the black point, the fraction of the distance between the " \
-    "origin and the line's black crossing at which the low shoulder starts."
+#define kParamBlackLowHint "Usually from 0 to 1. Sets the black point, where the low shoulder starts, as a " \
+    "fraction of the way from the origin to the line's black crossing."
 
 #define kParamSlopeMagHigh1 "slopeMagHigh1"
 #define kParamSlopeMagHigh1Label "Slope Mag 1 Upper Shoulder"
@@ -121,8 +147,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamWhiteHigh "whiteHigh"
 #define kParamWhiteHighLabel "White Point Percentage"
-#define kParamWhiteHighHint "Usually from 0 to 1. Sets the white point, the fraction of the distance between " \
-    "(1, 1) and the line's white crossing at which the upper shoulder ends."
+#define kParamWhiteHighHint "Usually from 0 to 1. Sets the white point, where the upper shoulder ends, as a " \
+    "fraction of the way from (1, 1) to the line's white crossing."
 
 #ifdef OFX_EXTENSIONS_NATRON
 #define OFX_COMPONENTS_OK(c) ((c)== ePixelComponentAlpha || (c) == ePixelComponentXY || (c) == ePixelComponentRGB || (c) == ePixelComponentRGBA)
@@ -130,11 +156,36 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define OFX_COMPONENTS_OK(c) ((c)== ePixelComponentAlpha || (c) == ePixelComponentRGB || (c) == ePixelComponentRGBA)
 #endif
 
+#ifdef ROLLOFFCONTRAST_NK_COMPAT
+// The compatibility build: ROLLOFFCONTRAST_NK_COMPAT is not defined by default, and no build option or parameter
+// defines it (set it by hand, -DROLLOFFCONTRAST_NK_COMPAT). It reproduces the reference host's renders, found by
+// black-box renders of fine ramps (tests/nuke/cases/RolloffContrast.py), defects included, where the default
+// build differs (the KNOWN differences there and the documented renders of the range test):
+// - the computed black and white points are 0 where 2^(-10 Soft Clip) is below 0.05 (Soft Clip above 0.432),
+//   where the curve jumps as Soft Clip changes;
+// - the values below 0 become 0 and those above 1 (above Range) become 1, even where the curve is not 0 at 0 or
+//   1 at 1;
+// - the curve is read from a coarse table (kRefLutOctaves octaves of kRefLutPerOctave points below Range, and a
+//   straight segment from 0), with linear interpolation, which cuts the corners of narrow shoulders and of the
+//   vertical tangents of a Contrast below 1; Range sets the table's extent (0 or less is 1; between 0 and 1, no table);
+// - beyond the sliders: Soft Clip is not clamped, a negative Contrast has the shoulders of a Contrast below 1,
+//   and the pieces of the curve are tested in a fixed order (see RolloffCurve::evalExact), which breaks the
+//   curve where the shoulders overlap or pass the center.
+// Not reproduced: the reference's renders equal the exact curve at an x up to 1e-4 lower, by an amount that
+// varies along the curve (measured, no rule found), which shows near the vertical tangents of a Contrast below 1
+// (or negative) and on the steep shoulders of a high Contrast.
+#define kRefLutOctaves 10
+#define kRefLutPerOctave 128
+#define kRefLutSize (1 + kRefLutOctaves * kRefLutPerOctave + 1) // 0, the octaves, and Range
+// Computed black and white points below this are 0.
+#define kRefMinPoint 0.05
+#else
 // the cells of the lookup table on [0, 1]; a cell whose linear interpolation is more than kLutTolerance off the
 // curve at its middle (where the curve bends within the cell: a vertical tangent at Contrast below 1, a narrow
 // shoulder) is evaluated exactly, and so are the first and last cells
 #define kLutSize 16384
 #define kLutTolerance 2.5e-7
+#endif
 
 // The shoulder parameters of one end of the curve (see the plug-in description).
 struct ShoulderParams
@@ -148,6 +199,101 @@ struct ShoulderParams
 class RolloffCurve
 {
 public:
+#ifdef ROLLOFFCONTRAST_NK_COMPAT
+    RolloffCurve(double contrast,
+                 double center,
+                 double softClip,
+                 const ShoulderParams& low,
+                 const ShoulderParams& high,
+                 double range)
+        : _c(contrast)
+        , _m(center)
+        , _s(softClip)
+        , _range( (range > 0.) ? range : 1. )
+        , _lut( (_range >= 1.) ? kRefLutSize : 0 )
+    {
+        _low.build(_c, _m, _s, low);
+        _high.build(_c, 1. - _m, _s, high);
+        if (_range >= 1.) {
+            // the table's points: 0, then kRefLutPerOctave per octave from Range 2^-kRefLutOctaves up, and Range;
+            // the curve is 1 above 1
+            _lut[0] = (float)evalExact(0.);
+            for (int o = 0; o < kRefLutOctaves; ++o) {
+                const double base = std::ldexp(_range, o - kRefLutOctaves);
+                for (int j = 0; j < kRefLutPerOctave; ++j) {
+                    const double x = base * (1. + (double)j / kRefLutPerOctave);
+                    _lut[1 + o * kRefLutPerOctave + j] = (x <= 1.) ? (float)evalExact(x) : 1.f;
+                }
+            }
+            _lut[kRefLutSize - 1] = (_range <= 1.) ? (float)evalExact(_range) : 1.f;
+        }
+    }
+
+    // the curve at x: 0 below 0, 1 above Range (above 1 for a Range below 1), the table in between (the curve
+    // for a Range below 1); NaN stays NaN
+    float eval(float x) const
+    {
+        if (x != x) {
+            return x;
+        }
+        if (x < 0.f) {
+            return 0.f;
+        }
+        if (_range < 1.) {
+            return (x > 1.f) ? 1.f : (float)evalExact(x);
+        }
+        if (x > _range) {
+            return 1.f;
+        }
+        const double r = x / _range; // in [0, 1]
+        int e;
+        const double mant = std::frexp(r, &e); // r = mant 2^e, mant in [0.5, 1)
+        const int o = e - 1 + kRefLutOctaves; // the octave [2^(e - 1), 2^e), from 0
+        double y0, y1, t;
+        if (r <= 0.) {
+            return _lut[0];
+        } else if (o < 0) {
+            // the straight segment from 0
+            y0 = _lut[0];
+            y1 = _lut[1];
+            t = std::ldexp(r, kRefLutOctaves);
+        } else if (o >= kRefLutOctaves) {
+            return _lut[kRefLutSize - 1]; // r == 1
+        } else {
+            const double u = (2. * mant - 1.) * kRefLutPerOctave; // in [0, kRefLutPerOctave)
+            const int j = (std::min)( (int)u, kRefLutPerOctave - 1 );
+            const int i = 1 + o * kRefLutPerOctave + j;
+            y0 = _lut[i];
+            y1 = _lut[i + 1];
+            t = u - j;
+        }
+
+        return (float)( y0 + t * (y1 - y0) );
+    }
+
+    // the pieces of the curve, tested in this order: before the start of the low shoulder, after the end of the
+    // high shoulder, the low shoulder, the high shoulder, and the line (clamped to [0, 1] but for a negative
+    // contrast). Within the sliders, the shoulders end before the center and this is the curve of the default
+    // build; beyond them, a shoulder that passes the center cuts the other one.
+    double evalExact(double x) const
+    {
+        if ( _low.active() && (x < _low.xStart()) ) {
+            return _low.yStart();
+        }
+        if ( _high.active() && (1. - x < _high.xStart()) ) {
+            return 1. - _high.yStart();
+        }
+        if ( _low.active() && (x < _low.xEnd()) ) {
+            return _low.evalShoulder(x);
+        }
+        if ( _high.active() && (1. - x < _high.xEnd()) ) {
+            return 1. - _high.evalShoulder(1. - x);
+        }
+        const double y = _c * (x - _m) + _m;
+
+        return (_c < 0.) ? y : (std::min)( (std::max)(y, 0.), 1. );
+    }
+#else
     RolloffCurve(double contrast,
                  double center,
                  double softClip,
@@ -202,6 +348,7 @@ public:
         // out of order can take it outside [0, 1])
         return (_c < 0. || !onLine) ? y : (std::min)( (std::max)(y, 0.), 1. );
     }
+#endif
 
 private:
     // the low end of a curve: the line y = c (x - m) + m, and its shoulder below the junction
@@ -212,6 +359,9 @@ private:
             : _c(1.)
             , _m(0.5)
             , _active(false)
+#ifdef ROLLOFFCONTRAST_NK_COMPAT
+            , _bezierOk(false)
+#endif
             , _xStart(0.)
             , _xEnd(0.)
             , _yStart(0.)
@@ -231,10 +381,18 @@ private:
             const double slopeLine = p.slopeLine;
             const double point = p.point;
             _active = false;
+#ifdef ROLLOFFCONTRAST_NK_COMPAT
+            // a Soft Clip of 0 has no shoulder; a negative one has, and a negative contrast takes the
+            // construction of a contrast below 1
+            if (s == 0.) {
+                return;
+            }
+#else
             if ( !(s > 0.) || !(c >= 0.) ) {
                 // no shoulder: the clamped line (for a negative contrast, the inverted line, not clamped)
                 return;
             }
+#endif
             if (c >= 1.) {
                 // the line crosses black at xz, in [0, m] when m is in [0, 1]: the shoulder joins (x0, 0), on the
                 // black level, to the line at xj
@@ -268,12 +426,48 @@ private:
             // point above 1 put them out of order, and x(t) then turns back (the bisection below picks one of the
             // points), but the curve stays continuous in every parameter. A shoulder of no width (a point far above
             // 1 makes it end before it starts) is the black level up to its end, then the line.
+#ifdef ROLLOFFCONTRAST_NK_COMPAT
+            // the pieces before the start and after the end apply whatever the values; the Bezier curve only
+            // where it is finite (huge values would make an infinite, or NaN, curve: the line instead)
+            _active = true;
+            _bezierOk = true;
+            for (int i = 0; i < 4; ++i) {
+                _bezierOk = _bezierOk && (std::fabs(_px[i]) <= 1e6) && (std::fabs(_py[i]) <= 1e6);
+            }
+#else
             _active = true;
             for (int i = 0; i < 4; ++i) {
                 // huge values would make an infinite (or NaN) curve
                 _active = _active && (std::fabs(_px[i]) <= 1e6) && (std::fabs(_py[i]) <= 1e6);
             }
+#endif
         }
+
+#ifdef ROLLOFFCONTRAST_NK_COMPAT
+        bool active() const { return _active; }
+
+        double xStart() const { return _xStart; }
+
+        double xEnd() const { return _xEnd; }
+
+        double yStart() const { return _yStart; }
+
+        // the shoulder at x, as in eval() (the line, clamped to [0, 1] but for a negative contrast, where the
+        // Bezier curve is not finite)
+        double evalShoulder(double x) const
+        {
+            if (!_bezierOk) {
+                const double y = line(x);
+
+                return (_c < 0.) ? y : (std::min)( (std::max)(y, 0.), 1. );
+            }
+            if (x <= _xStart) {
+                return _yStart;
+            }
+
+            return bezier(_py, solve(x));
+        }
+#endif
 
         // the low end at x <= m: the line, or the shoulder below its junction; *onLine tells which
         double eval(double x,
@@ -286,8 +480,15 @@ private:
             if (x <= _xStart) {
                 return _yStart;
             }
-            // solve x(t) = x by bisection (x(t) is increasing on [0, 1] when the control points are in order),
-            // then y(t): 52 halvings reach the double precision of t
+
+            return bezier(_py, solve(x));
+        }
+
+    private:
+        // solve x(t) = x by bisection (x(t) is increasing on [0, 1] when the control points are in order): 52
+        // halvings reach the double precision of t
+        double solve(double x) const
+        {
             double lo = 0., hi = 1.;
             for (int i = 0; i < 52; ++i) {
                 const double t = 0.5 * (lo + hi);
@@ -298,10 +499,9 @@ private:
                 }
             }
 
-            return bezier(_py, 0.5 * (lo + hi));
+            return 0.5 * (lo + hi);
         }
 
-    private:
         double line(double x) const { return _c * (x - _m) + _m; }
 
         static double bezier(const double p[4],
@@ -314,14 +514,22 @@ private:
 
         double _c, _m;
         bool _active;
+#ifdef ROLLOFFCONTRAST_NK_COMPAT
+        bool _bezierOk; // the Bezier curve is finite
+#endif
         double _xStart, _xEnd, _yStart;
         double _px[4], _py[4];
     };
 
     double _c, _m, _s;
+#ifdef ROLLOFFCONTRAST_NK_COMPAT
+    double _range; // the table's extent
+#endif
     Shoulder _low, _high;
     std::vector<float> _lut;
+#ifndef ROLLOFFCONTRAST_NK_COMPAT
     std::vector<bool> _exactCell; // the cells evaluated exactly
+#endif
 };
 
 class RolloffContrastProcessorBase
@@ -450,6 +658,10 @@ public:
         _contrast = fetchDoubleParam(kParamContrast);
         _center = fetchDoubleParam(kParamCenter);
         _softClip = fetchDoubleParam(kParamSoftClip);
+#ifdef ROLLOFFCONTRAST_NK_COMPAT
+        _range = fetchDoubleParam(kParamRange);
+        assert(_range);
+#endif
         _valueOverride = fetchBooleanParam(kParamValueOverride);
         _slopeMagLow1 = fetchDoubleParam(kParamSlopeMagLow1);
         _slopeMagLow2 = fetchDoubleParam(kParamSlopeMagLow2);
@@ -515,6 +727,9 @@ private:
     DoubleParam *_contrast;
     DoubleParam *_center;
     DoubleParam *_softClip;
+#ifdef ROLLOFFCONTRAST_NK_COMPAT
+    DoubleParam *_range;
+#endif
     BooleanParam *_valueOverride;
     DoubleParam *_slopeMagLow1;
     DoubleParam *_slopeMagLow2;
@@ -586,13 +801,28 @@ RolloffContrastPlugin::setupAndProcess(RolloffContrastProcessorBase &processor,
         high.point = _whiteHigh->getValueAtTime(time);
     } else {
         // the values computed from Soft Clip, the same at both ends
+#ifdef ROLLOFFCONTRAST_NK_COMPAT
+        // (Soft Clip not clamped, and the points 0 below kRefMinPoint)
+        const double s = softClip;
+#else
         const double s = (std::min)( (std::max)(softClip, 0.), 1. );
+#endif
         low.slopeEnd = 0.8 - 0.6 * s;
         low.slopeLine = 1.;
         low.point = std::pow(2., -10. * s);
+#ifdef ROLLOFFCONTRAST_NK_COMPAT
+        if (low.point < kRefMinPoint) {
+            low.point = 0.;
+        }
+#endif
         high = low;
     }
+#ifdef ROLLOFFCONTRAST_NK_COMPAT
+    const RolloffCurve curve(_contrast->getValueAtTime(time), _center->getValueAtTime(time), softClip, low, high,
+                             _range->getValueAtTime(time));
+#else
     const RolloffCurve curve(_contrast->getValueAtTime(time), _center->getValueAtTime(time), softClip, low, high);
+#endif
     const bool premult = _premult->getValueAtTime(time);
     processor.setValues(_process.atTime(time), &curve, premult, premult ? _premultChannel->getValueAtTime(time) : 3,
                         _premultInvert->getValueAtTime(time), _mix->getValueAtTime(time));
@@ -656,7 +886,14 @@ RolloffContrastPlugin::isIdentity(const IsIdentityArguments &args,
 {
     const double time = args.time;
     // Contrast 1 without Soft Clip is the identity on [0, 1], and integer images have no values outside it
+#ifdef ROLLOFFCONTRAST_NK_COMPAT
+    // (a negative Soft Clip has shoulders there; a Range above 1 puts 1 inside a cell of the table, whose point
+    // above 1 is 1, so that the identity is not exact there)
+    const bool clampOnly = (_contrast->getValueAtTime(time) == 1.) && (_softClip->getValueAtTime(time) == 0.) &&
+                           !(_range->getValueAtTime(time) > 1.);
+#else
     const bool clampOnly = (_contrast->getValueAtTime(time) == 1.) && !(_softClip->getValueAtTime(time) > 0.);
+#endif
     const bool canBeOutside = _srcClip && _srcClip->isConnected() && (_srcClip->getPixelDepth() == eBitDepthFloat);
 
     if ( (_mix->getValueAtTime(time) == 0.) ||
