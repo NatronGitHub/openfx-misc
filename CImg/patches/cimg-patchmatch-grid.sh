@@ -4,6 +4,7 @@
 # Inpaint [Multi-Scale], Stylize) can give the same result at each run, whatever the number of
 # OpenMP threads. Usage: cimg-patchmatch-grid.sh <CImg.h>
 # https://github.com/NatronGitHub/openfx-gmic/issues/396
+# Upstream: https://github.com/GreycLab/CImg/issues/520. Remove this patch once CImg has the fix.
 #
 # _matchpatch() runs its random initialization and its propagation iterations in OpenMP parallel
 # regions, each thread seeded from the global generator in the order in which the threads arrive.
@@ -23,7 +24,7 @@
 # depends on the grid, the image size and the seed, not on the number of threads. With a 4x4 grid,
 # matchpatch and Stylize are up to about 8 % slower than CImg's code (8 threads), and the mean
 # patch distance stays within 0.2 % without a penalty, and is lower with one. The 3D version is
-# unchanged.
+# unchanged (its score update has a bug of its own: https://github.com/GreycLab/CImg/issues/521).
 #
 # It can run before or after the other CImg patches. Running it again on a patched file does
 # nothing. The script fails in any other case: the code not found as expected (e.g. after a

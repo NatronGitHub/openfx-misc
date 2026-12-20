@@ -1,7 +1,8 @@
 #!/bin/sh
 # Patch CImg.h, extracted from the G'MIC sources, so that equalize() looks each value up in the
 # histogram bin it was counted in. Usage: cimg-equalize-bins.sh <CImg.h>
-# https://github.com/GreycLab/CImg/issues/516
+# https://github.com/GreycLab/CImg/issues/516, fixed after G'MIC 4.1.1. Remove this patch once
+# G'MIC's CImg has the fix.
 #
 # get_histogram() counts a value in bin floor((val - vmin)*N/(vmax - vmin)), but equalize() looked
 # it up in bin floor((val - vmin)*(N - 1)/(vmax - vmin)), one bin lower for most values: G'MIC's
