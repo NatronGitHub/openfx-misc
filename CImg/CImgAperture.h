@@ -233,10 +233,92 @@ gaussianBlur(CImg<cimgpix_t>& img,
 }
 
 // The edge of the Disc aperture is kDiscEdgeInset pixel inside the blur radius along the larger
-// axis of the ellipse (and kDiscEdgeInset*ry/rx along the smaller one), so that along the larger
-// axis the kernel pixels (those that the disc covers, even partly) are those whose centers are
-// within the blur radius. A radius of at most kDiscEdgeInset has no area.
+// axis of the ellipse (and kDiscEdgeInset*ry/rx along the smaller one). A radius of at most
+// kDiscEdgeInset has no area. In the default build, along the larger axis, the kernel pixels
+// (those that the disc covers, even partly) are those whose centers are within the blur radius;
+// with ZDEFOCUS_NK_COMPAT, see discEdgeWeight() and discReach().
+// ZDEFOCUS_NK_COMPAT must be defined for the whole CImg bundle (CImgDefocus.cpp includes this
+// header too): ZDefocus-compat.md, section 1.
+#ifdef ZDEFOCUS_NK_COMPAT
+// ZDefocus-compat.md, section 2.1: the reference's softer edge, about 0.57 pixel inside the blur
+// radius (see discEdgeWeight()). The default build keeps the exact area coverage of the ellipse,
+// the more principled antialiasing. kDiscEdgeInset and kDiscEdgeSigma were fitted to the
+// reference's renders of an impulse and a ramp at Sizes 8 to 20, Maximum Size 10 and 40
+// (ZDefocus-compat.md, section 2.1).
+constexpr double kDiscEdgeInset = 0.57;
+
+// The reference's disc edge (ZDefocus-compat.md, section 2.1): a step at the edge, smoothed by a
+// Gaussian of standard deviation kDiscEdgeSigma pixel across it (fitted, see above). Farther than
+// kDiscEdgeSupport from the edge, the weight is 0 outside and 1 inside: that truncation is ours,
+// not a fit, and the Gaussian's tail there is 8.7e-7.
+constexpr double kDiscEdgeSigma = 0.23;
+constexpr double kDiscEdgeSupport = 1.1;
+
+// The weight of the point (x, y) (in pixels from the kernel center) of the reference's Disc whose
+// edge is the ellipse of radii (ex, ey): 0.5*erfc((d - ey)/(kDiscEdgeSigma*sqrt(2))), with d the
+// distance of the point to the center in the metric where the ellipse is the circle of radius ey.
+inline double
+discEdgeWeight(double x,
+               double y,
+               double ex,
+               double ey)
+{
+    if ( !(ex > 0.) || !(ey > 0.) ) {
+        return 0.;
+    }
+    const double t = std::hypot(x * ey / ex, y) - ey;
+    if ( !(t <= kDiscEdgeSupport) ) { // NaN too
+        return 0.;
+    }
+    if (t < -kDiscEdgeSupport) {
+        return 1.;
+    }
+
+    return 0.5 * std::erfc( t / ( kDiscEdgeSigma * std::sqrt(2.) ) );
+}
+
+// The reach of the reference's Disc kernel whose edge is the ellipse of radii (ex, ey) (both
+// positive), in pixels from its center along x and y: the farthest offsets at which
+// discEdgeWeight() is not 0. In the metric of discEdgeWeight(), the kernel ends kDiscEdgeSupport
+// beyond the edge, so along x it ends ex/ey times that far: with ex > ey (a large Aspect Ratio),
+// the reach along x is more than kDiscEdgeSupport beyond the edge.
+inline OfxPointD
+discReach(double ex,
+          double ey)
+{
+    return { ex * (ey + kDiscEdgeSupport) / ey, ey + kDiscEdgeSupport };
+}
+
+// The reach (see discReach()) of the Disc kernel of blur radii (rx, ry) in pixels, whose edge is
+// kDiscEdgeInset inside them (see apertureBlur()); 0 if the disc has no area.
+inline OfxPointD
+discBlurReach(double rx,
+              double ry)
+{
+    const double e = (std::max)(rx, ry);
+    if ( !(e > kDiscEdgeInset) || !(rx > 0.) || !(ry > 0.) ) {
+        return {0., 0.};
+    }
+    const double f = (e - kDiscEdgeInset) / e;
+
+    return discReach(rx * f, ry * f);
+}
+
+// The number of pixels read on each side of a pixel to blur it with the Disc kernel of blur radii
+// r (see blurPadding()): along the larger axis of a thin disc, the soft edge reaches past the blur
+// padding.
+inline OfxPointI
+discPadding(const OfxPointD& r)
+{
+    const OfxPointD reach = discBlurReach(r.x, r.y);
+
+    return { (std::max)( blurPadding(r.x), static_cast<int>( std::floor(reach.x) ) ),
+             (std::max)( blurPadding(r.y), static_cast<int>( std::floor(reach.y) ) ) };
+}
+
+#else
 constexpr double kDiscEdgeInset = 0.5;
+#endif
 
 // The area of the part of the disc of radius R centered at the origin that is within [0, x] x
 // [0, y], for x, y >= 0.
@@ -297,14 +379,19 @@ ellipseCoverage(double x1,
 }
 
 // The weight of the kernel pixel (dx, dy) of the Disc aperture whose edge is the ellipse of radii
-// ex, ey (in pixels): the fraction of the pixel's area that is inside the ellipse.
+// ex, ey (in pixels): the fraction of the pixel's area that is inside the ellipse (with
+// ZDEFOCUS_NK_COMPAT, the reference's soft edge at the pixel center, see discEdgeWeight()).
 inline double
 discWeight(int dx,
            int dy,
            double ex,
            double ey)
 {
+#ifdef ZDEFOCUS_NK_COMPAT
+    return discEdgeWeight(dx, dy, ex, ey);
+#else
     return ellipseCoverage(dx - 0.5, dx + 0.5, dy - 0.5, dy + 0.5, ex, ey);
+#endif
 }
 
 // The weight of the kernel pixel (dx, dy) of the span disc of radii (rx, ry) in pixels (see
@@ -563,7 +650,8 @@ boxRowBlur(CImg<cimgpix_t>& img,
 
 // In-place disc blur of all channels of a planar image, by the disc whose antialiased edge is the
 // ellipse of radii ex, ey (in pixels): each kernel pixel has the weight discWeight(), the
-// fraction of its area inside the ellipse, normalized (see boxRowBlur()).
+// fraction of its area inside the ellipse (with ZDEFOCUS_NK_COMPAT, the reference's soft edge, see
+// discEdgeWeight()), normalized (see boxRowBlur()).
 inline void
 discBlur(CImg<cimgpix_t>& img,
          double ex,
@@ -574,9 +662,17 @@ discBlur(CImg<cimgpix_t>& img,
     if ( !(ex > 0.) || !(ey > 0.) ) {
         return;
     }
+#ifdef ZDEFOCUS_NK_COMPAT
+    // the kernel rows |dy| <= Ry and columns |dx| <= Rx: the pixels within kDiscEdgeSupport of
+    // the ellipse, in the metric of discEdgeWeight() (see discReach())
+    const OfxPointD reach = discReach(ex, ey);
+    const int Ry = static_cast<int>( std::floor(reach.y) );
+    const int Rx = static_cast<int>( std::floor(reach.x) );
+#else
     // the kernel rows |dy| <= Ry and columns |dx| <= Rx: the pixels that the ellipse covers
     const int Ry = static_cast<int>( std::floor(ey + 0.5) );
     const int Rx = static_cast<int>( std::floor(ex + 0.5) );
+#endif
     boxRowBlur(img, Rx, Ry, ex, ey, effect, eDiscEdgeArea, allowFFT);
 }
 

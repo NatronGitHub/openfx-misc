@@ -419,7 +419,7 @@ Bloom Gain 4 (right). Spring dataset (Mehl et al. 2023), CC BY 4.0; Spring, (CC)
 Foundation | Blender Studio.*
 
 On the brightest stalk tips, the mean value is 0.55 with the Disc. Gamma Correction alone raises
-it to 0.59, Bloom alone to 1.05, and the two together to 0.75, less than Bloom alone, since Bloom
+it to 0.59, Bloom alone to 1.04, and the two together to 0.75, less than Bloom alone, since Bloom
 then boosts the gamma-raised values, which are smaller below 1, and the boost is partly undone
 with the gamma after the blur. The figure uses both, for blurred tips that stand out against the
 sky without burning out. This is the project's

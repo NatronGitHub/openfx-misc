@@ -158,13 +158,25 @@ The tests of a plug-in run in the order of its
 `$HOSTDEMO` (with `$HOSTDEMO_REAL`) runs hostDemo through a wrapper.
 Test ids are `<plug-in>/<case>`, e.g. `Merge/over alpha outside 0-1`:
 `-k Merge` selects one plug-in. `--keep DIR` keeps the scripts, logs and
-images of each case for inspection. `SCREENKEYER_KL_COMPAT=1` runs the
-ScreenKeyer cases in their compatibility mode, for a ScreenKeyer built with
-`-DSCREENKEYER_KL_COMPAT` (see `cases/ScreenKeyer.py`), and
-`MATCHGRADE_NX_COMPAT=1` runs the MatchGrade cases in theirs, for a
-MatchGrade built with `-DMATCHGRADE_NX_COMPAT` (see `cases/MatchGrade.py`),
-and `ROLLOFFCONTRAST_NK_COMPAT=1` the RolloffContrast cases and range probes
-in theirs, for a RolloffContrast built with `-DROLLOFFCONTRAST_NK_COMPAT`
-(see `cases/RolloffContrast.py`), and `SAMPLER_NK_COMPAT=1` runs
-`test_sampler.py` in its, for a Sampler built with `-DSAMPLER_NK_COMPAT`
-(see its docstring).
+images of each case for inspection.
+
+Each compatibility mode is set by an environment variable, for a build with
+the matching define; the whole suite still runs, and the variable adapts the
+tests it lists to that build:
+
+- `SCREENKEYER_KL_COMPAT=1`: the ScreenKeyer cases and range probes, for a
+  ScreenKeyer built with `-DSCREENKEYER_KL_COMPAT`; its spatial-size cases
+  also render the reference at a pixel aspect ratio of 16/15 (see
+  `cases/ScreenKeyer.py`).
+- `GODRAYS_NK_COMPAT=1`: the GodRays cases and range probes, for a GodRays
+  built with `-DGODRAYS_NK_COMPAT` (see `cases/GodRays.py`).
+- `MATCHGRADE_NX_COMPAT=1`: the MatchGrade cases, range probes and panel
+  test, for a MatchGrade built with `-DMATCHGRADE_NX_COMPAT` (see
+  `cases/MatchGrade.py` and `test_matchgrade_panel.py`).
+- `ROLLOFFCONTRAST_NK_COMPAT=1`: the RolloffContrast cases and range probes,
+  for a RolloffContrast built with `-DROLLOFFCONTRAST_NK_COMPAT` (see
+  `cases/RolloffContrast.py`).
+- `SAMPLER_NK_COMPAT=1`: `test_sampler.py`, for a Sampler built with
+  `-DSAMPLER_NK_COMPAT` (see its docstring).
+- `ZDEFOCUS_NK_COMPAT=1`: the ZDefocusCImg cases and range probes, for a
+  ZDefocusCImg built with `-DZDEFOCUS_NK_COMPAT` (see `cases/ZDefocusCImg.py`).

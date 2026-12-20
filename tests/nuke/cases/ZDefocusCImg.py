@@ -1,9 +1,20 @@
-"""The compatibility cases of ZDefocusCImg (net.sf.cimg.CImgZDefocus)."""
+"""The compatibility cases of ZDefocusCImg (net.sf.cimg.CImgZDefocus).
+
+The compatibility mode, for a ZDefocusCImg built with -DZDEFOCUS_NK_COMPAT
+(CImg/ZDefocus/ZDefocus-compat.md): run the suite with ZDEFOCUS_NK_COMPAT=1
+in the environment. The differences that this build reproduces (the Disc's
+edge and the Blur Inside kernel) are then expected to pass (_COMPAT_FIXED),
+and the known differences that change in that build are in _COMPAT_TWINS.
+"""
+
+import os
 
 from cases.common import (CIMG, DOCUMENTED, IMAGES, MASKED, Script, WIDTH,
     case, const, ramp, twin, value_twin)
 
 CASES = []
+
+COMPAT = os.environ.get("ZDEFOCUS_NK_COMPAT") == "1"
 
 CASES += [
     # The reference's default math (far = 0) behaves as Disparity: at a focus
@@ -467,15 +478,15 @@ CASES += [
                         dict(_DEPTH1[1], bloomGamma=1), "depth2",
                         image="ramp"),
     # Bloom: the highlights (luminance above the threshold) are multiplied
-    # by 1 + (gain - 1)*R/Rmax before the blur, R the radius of their kernel
-    # level and Rmax that of the last level (the reference divides by
-    # Maximum Size, see KNOWN). The defaults (threshold 0.8, gain 2), on the
-    # ramp, where the reference's Rec. 601 luma and our Rec. 709 luminance
-    # select other pixels (see KNOWN); then threshold 0.5 and gain 4 on the
-    # grey ramp (R = G = B, the same luminance with any weights) at a blur
-    # of 10 at Maximum Size 20, 40 and 80 (R = 10.20, 10.09 and 9.70, Rmax =
-    # 19.14, 39.14 and 79.13: the boost 2.60, 1.77 and 1.37, the
-    # reference's 2.53, 1.76 and 1.36). The tolerance of these three is
+    # by 1 + (gain - 1)*R/Maximum Size before the blur, in both, R the
+    # radius of their kernel level. The defaults (threshold 0.8, gain 2), on
+    # the ramp, where the reference's Rec. 601 luma and our Rec. 709
+    # luminance select other pixels (see KNOWN); then threshold 0.5 and
+    # gain 4 on the grey ramp (R = G = B, the same luminance with any
+    # weights) at a blur of 10 at Maximum Size 20, 40 and 80 (R = 10.20,
+    # 10.09 and 9.70: the boost 2.53, 1.76 and 1.36 in both). The cases at
+    # Maximum Size 40 and 80 pass; the one at 20 differs by the Disc's edge
+    # only (see KNOWN). The tolerance of these three is
     # relative above 1 (up to 5.7 here): the differences grow with the
     # boosted values. From x = 5: the leftmost 5 columns differ a little
     # more than the rest. The default bloom case covers the whole image.
@@ -719,42 +730,30 @@ KNOWN = {
         # pixel; its center weight is 0.5625). The reference's in-focus
         # impulse gives the separable [a, 1 - 2a, a] with a = 0.126653 (a
         # variance of 0.253306; the center 0.557553 and the neighbours
-        # 0.094571 and 0.016041), which commit e36a0728 implemented (removed
-        # on review); it matched within 1e-5. The binomial differs by
+        # 0.094571 and 0.016041), which the compatibility build uses
+        # (ZDefocus-compat.md 2.2); it matches within 1e-5. The binomial differs by
         # 4.95e-3 at the center (9 of the 1024 pixels differ).
         ("ZDefocus2 blur inside, in focus (ZDefocusCImg Blur Inside)",
          twin(11, 0.005)),
-        # Bloom Gain: ZDefocusCImg multiplies a highlight by
-        # 1 + (gain - 1)*R/Rmax, with R the blur radius of its slice (0 for
-        # an unblurred level 0) and Rmax that of the last level, so that the
-        # most blurred highlights get the full gain and the unblurred ones
-        # none. The reference multiplies by 1 + (gain - 1)*R/Maximum Size,
-        # with R the radius of the kernel level, also on level 0, which it
-        # does not blur (R = 0.436, the boost 1.0327 at gain 4 and Maximum
-        # Size 40), so the last level (R = Maximum Size - 0.87) never gets
-        # the full gain; with non-square pixels, its level 0 counts as R
-        # times the pixel aspect ratio (0.464 at PAR 1.0667: the boost
-        # 1.0348), and its other levels as R (renders at PAR 1.0667, gain 4,
-        # Maximum Size 40: a highlight at a blur of 0.2, level 0, is boosted
-        # by 1.0348 = 1 + 3*0.464/40, one at a blur of 10 by 1 + 3*R/40, as
-        # at PAR 1). Commit 06cc7362
-        # implemented the Maximum Size rule (removed on review), with which
-        # these cases matched at their tolerance (all but the PAR one: it
-        # used R = 0.436 whatever the PAR). With the R/Rmax rule, the boost
-        # at a blur of 10 is 2.60, 1.77 and 1.37 at Maximum Size 20, 40 and
-        # 80 instead of 2.53, 1.76 and 1.36: the relative differences are
-        # 2.7e-2, 9.3e-3 and 2.7e-3 (at Maximum Size 20, also the
-        # difference of the disc edges, see above), on 702, 644 and 540 of
-        # the 864 compared pixels. The
+        # Bloom Gain: both multiply a highlight by
+        # 1 + (gain - 1)*R/Maximum Size, with R the blur radius of its
+        # kernel level, so the cases at Maximum Size 40 and 80 pass. The
+        # reference also boosts level 0, which it does not blur
+        # (R = 0.436, the boost 1.0327 at gain 4 and Maximum Size 40), and
+        # with non-square pixels counts its level 0 as R times the pixel
+        # aspect ratio (0.464 at PAR 1.0667: the boost 1.0348), its other
+        # levels as R (renders at PAR 1.0667, gain 4, Maximum Size 40: a
+        # highlight at a blur of 0.2, level 0, is boosted by
+        # 1.0348 = 1 + 3*0.464/40, one at a blur of 10 by 1 + 3*R/40, as at
+        # PAR 1). ZDefocusCImg leaves the unblurred pixels alone: the
         # level-0 cases differ by design (no boost against 1.0327 and
         # 1.0348: up to 0.049 and 0.052, on the 512 pixels above the
-        # threshold).
+        # threshold). At Maximum Size 20, only the disc edges differ (see
+        # the disc cases below): 194 of the 864 compared pixels, by up to
+        # 1.79e-3 in the case's units (relative above 1; the largest is at
+        # a value of 0.44, where it is absolute).
         ("ZDefocus2 bloom threshold 0.5, gain 4, maximum 20 "
-         "(ZDefocusCImg Bloom Threshold, Bloom Gain)", twin(710, 0.028)),
-        ("ZDefocus2 bloom threshold 0.5, gain 4, maximum 40 "
-         "(ZDefocusCImg Bloom Threshold, Bloom Gain)", twin(651, 0.011)),
-        ("ZDefocus2 bloom threshold 0.5, gain 4, maximum 80 "
-         "(ZDefocusCImg Bloom Threshold, Bloom Gain)", twin(546, 0.0037)),
+         "(ZDefocusCImg Bloom Threshold, Bloom Gain)", twin(196, 0.0019)),
         ("ZDefocus2 bloom, level 0, gain 4 (ZDefocusCImg Bloom)",
          twin(518, 0.051)),
         ("ZDefocus2 bloom, level 0, gain 4, PAR 1.0667 (ZDefocusCImg Bloom)",
@@ -766,23 +765,23 @@ KNOWN = {
         # implemented in commit 06cc7362, removed on review), with which
         # this case matched within 1e-3 (with the disc of that time). The
         # weights select other pixels of the ramp, which get another boost:
-        # up to 0.16 here (with the Bloom Gain rule above; 934 of the 1024
-        # pixels differ). A difference by design; the
-        # cases on the grey ramp (R = G = B) check the rest of the bloom.
-        ("ZDefocus2 bloom (ZDefocusCImg Bloom)", twin(944, 0.17)),
+        # up to 0.165 here (844 of the 1024 pixels differ). A difference by
+        # design; the cases on the grey ramp (R = G = B) check the rest of
+        # the bloom.
+        ("ZDefocus2 bloom (ZDefocusCImg Bloom)", twin(853, 0.17)),
         # ZDefocusCImg's Disc of kernel radius r is the ellipse of radius
         # r - 0.5 (on non-square pixels, of radii rx, ry times
         # 1 - 0.5/max(rx, ry)), each pixel weighing the fraction of its area
         # inside it, so that along its larger axis the kernel pixels are
         # those whose centers are within r. The reference's disc edge is softer
-        # and spreads a little farther out. Commit 4ada054b had a fit to
-        # the reference's renders (removed on review), on the exact 2D
-        # kernel of commit b930b57d: the edge at r - 0.57 (radii rx, ry
+        # and spreads a little farther out. The compatibility build has a fit
+        # to the reference's renders (ZDefocus-compat.md 2.1): the edge at r - 0.57 (radii rx, ry
         # times 1 - 0.57/max(rx, ry)), smoothed by a Gaussian of standard
         # deviation 0.23 pixel across it: the pixel (dx, dy) weighed
         # 0.5*erfc((d - ey)/(0.23*sqrt(2))) with d = hypot(dx*ey/ex, dy)
-        # and ex, ey the radii of the edge, 0 where |d - ey| > 1.1,
-        # normalized. That fit matched these cases at their tolerance
+        # and ex, ey the radii of the edge, 0 (1) where d is more than 1.1
+        # outside (inside) the edge, normalized. That fit matches these
+        # cases at their tolerance
         # (1e-3, 2e-3 for aspect 2; the disc cases within 9e-4), with
         # residuals on an impulse of 1.4e-4 at a radius of 9.9, 8.9e-4 at
         # 3.9 and 2.3e-3 at 2.9. The coverage
@@ -925,6 +924,49 @@ KNOWN = {
         ("ZDefocus2 bladed, inner size 1, feather 1, brightness 0 "
          "(ZDefocusCImg Inner Brightness)", None)],
 }
+
+# The compatibility mode (see the module's docstring). The differences that
+# come only from the Disc's edge or from the Blur Inside kernel pass in that
+# build (ZDefocus-compat.md, sections 2.1 and 2.2), at their tolerances;
+# the others stay, within their twins (measured 2026-12-20 with that build).
+_COMPAT_FIXED = [
+    "ZDefocus2 blur inside, in focus (ZDefocusCImg Blur Inside)",
+    "ZDefocus2 bloom threshold 0.5, gain 4, maximum 20 "
+    "(ZDefocusCImg Bloom Threshold, Bloom Gain)",
+    "ZDefocus2 depth 2, focus 1, size 20, ramp (ZDefocusCImg disc)",
+    "ZDefocus2 depth 2, focus 1, size 10, ramp (ZDefocusCImg disc)",
+    "ZDefocus2 depth 2, focus 1, size 10, impulse (ZDefocusCImg disc)",
+    "ZDefocus2 depth 2, focus 1, size 8, ramp (ZDefocusCImg disc)",
+    "ZDefocus2 depth 2, focus 1, size 8, impulse (ZDefocusCImg disc)",
+    "ZDefocus2 depth 2, focus 1, size 9, maximum 7.3, ramp "
+    "(ZDefocusCImg disc)",
+    "ZDefocus2 depth 2, focus 1, size 9, maximum 7.3, impulse "
+    "(ZDefocusCImg disc)",
+    "ZDefocus2 depth 2, focus 1, size 14, maximum 60, ramp "
+    "(ZDefocusCImg disc)",
+    "ZDefocus2 depth 2, focus 1, size 14, maximum 60, impulse "
+    "(ZDefocusCImg disc)",
+    "ZDefocus2 10 layers, curve -1 (ZDefocusCImg Layer Curve)",
+    "ZDefocus2 aspect 2 (ZDefocusCImg Aspect Ratio)",
+    "ZDefocus2 aspect 0.5 (ZDefocusCImg Aspect Ratio)",
+    "ZDefocus2 gamma correction (ZDefocusCImg Gamma Correction)",
+    "ZDefocus2 depth of field 0.4 (ZDefocusCImg Depth of Field)",
+    "ZDefocus2 mix 0.5 (ZDefocusCImg Mix)",
+    "ZDefocus2 mask (ZDefocusCImg Mask)",
+    "ZDefocus2 channels rgb (ZDefocusCImg Process A off)",
+    "ZDefocus2 aspect -0.5 (ZDefocusCImg Aspect Ratio)",
+]
+# The twins of that build: with the reference's Blur Inside kernel, the 9
+# pixels that the reference leaves sharp around the impulse differ by up to
+# 0.442 (its center weight is 0.557552 instead of 0.5625).
+_COMPAT_TWINS = {
+    "ZDefocus2 blur inside, level 0 (ZDefocusCImg Blur Inside)":
+        twin(11, 0.45),
+}
+if COMPAT:
+    KNOWN = {_issue: [(_n, _COMPAT_TWINS.get(_n, _t)) for _n, _t in _entries
+                      if _n not in _COMPAT_FIXED]
+             for _issue, _entries in KNOWN.items()}
 
 # Parameter order (test_param_order.py).
 PARAM_NAMES = {

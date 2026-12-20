@@ -249,7 +249,7 @@ enum FilterTypeEnum
 
 #define kParamBloomGain "bloomGain"
 #define kParamBloomGainLabel "Bloom Gain"
-#define kParamBloomGainHint "With Bloom, the boost of the highlights above 'Bloom Threshold', which grows with the blur: a highlight is multiplied by 1 + (Bloom Gain - 1)*R/Rmax, with R the blur radius of its depth layer and Rmax that of the most blurred layer (the layer of Maximum Size), so that the most blurred highlights get the full Bloom Gain, and those that are not blurred none. A Bloom Gain below 1 darkens the highlights the same way (below 0, they become negative)."
+#define kParamBloomGainHint "With Bloom, the boost of the highlights above 'Bloom Threshold', which grows with the blur: a highlight is multiplied by 1 + (Bloom Gain - 1)*R/'Maximum Size', with R the blur radius of its depth layer, so that the boost grows with the blur, nearly to the full Bloom Gain for the most blurred highlights at a large 'Maximum Size', and is none for those that are not blurred. A Bloom Gain below 1 darkens the highlights the same way (below 0, they become negative)."
 
 #ifdef OFX_EXTENSIONS_NATRON
 #define kParamProcessR kNatronOfxParamProcessR
@@ -596,9 +596,18 @@ setWeightedImage(CImg<cimgpix_t>& layer,
     }
 }
 
-// The Blur Inside kernel: the separable binomial [a, b, a] with a = 1/8 and b = 1 - 2a = 3/4,
-// whatever the aperture: a variance of 2a = 1/4 (a standard deviation of 0.5 pixel).
+// The Blur Inside kernel: the separable binomial [a, b, a] with b = 1 - 2a, whatever the aperture:
+// a variance of 2a. In the default build, a = 1/8 and b = 3/4: a variance of 1/4 (a standard
+// deviation of 0.5 pixel).
+#ifdef ZDEFOCUS_NK_COMPAT
+// ZDefocus-compat.md, section 2.2: the reference's weight a = 0.126653 (a variance of 0.253306),
+// measured on its render of an in-focus impulse, within 1e-5.
+// The default build keeps the binomial, the exact discrete kernel of a standard deviation of half
+// a pixel.
+constexpr float kInsideSide = 0.126653f;
+#else
 constexpr float kInsideSide = 0.125f;
+#endif
 constexpr float kInsideCenter = 1.f - 2 * kInsideSide;
 
 // In-place "blur inside" of all channels of img (see kInsideCenter), at the render scale: a
@@ -753,19 +762,20 @@ sliceBoxes(const CImg<float>& sliceCoord,
     return sliceBox;
 }
 
-// The Bloom factor of each kernel level k in [0, levels.count()]: 1 + (gain - 1)*R(k)/Rmax, with
-// R(k) the blur radius of level k (levelBlurRadius()) and Rmax that of the last level, so that the
-// boost grows with the blur, is the full gain on the last level, and is 1 on an unblurred level 0.
-// All the factors are 1 if no level is blurred.
+// The Bloom factor of each kernel level k in [0, levels.count()]: 1 + (gain - 1)*R(k)/m, with
+// R(k) the blur radius of level k (levelBlurRadius()) and m = Maximum Size, as in the reference's
+// renders, so that the boost grows with the blur and is 1 on an unblurred level 0. The last level
+// (R about m - 0.87 at a large Maximum Size with the automatic spacing, 9.150 at m = 10, see
+// KernelLevels) gets less than the full gain. The factors are 1 if Maximum Size is not positive.
 std::vector<double>
 bloomFactors(const KernelLevels& levels,
+             double maxSize,
              double gain)
 {
     std::vector<double> factor(levels.count() + 1, 1.);
-    const double maxRadius = levelBlurRadius( levels, levels.count() );
-    if (maxRadius > 0.) {
+    if (maxSize > 0.) {
         for (std::size_t k = 0; k < factor.size(); ++k) {
-            factor[k] = 1. + (gain - 1.) * levelBlurRadius( levels, static_cast<int>(k) ) / maxRadius;
+            factor[k] = 1. + (gain - 1.) * levelBlurRadius( levels, static_cast<int>(k) ) / maxSize;
         }
     }
 
@@ -918,7 +928,13 @@ blurAndMergeSlice(const SliceContext& ctx,
     // radius again.
     const bool fill = ctx.fillBackground && (k > 0);
     const int grow = fill ? 2 : 1;
-    const OfxRectI crop = growWithinProcessed(box, grow * blurPadding(radius.x), grow * blurPadding(radius.y), ctx);
+#ifdef ZDEFOCUS_NK_COMPAT
+    // the soft edge of a thin Disc reaches past the blur padding (see discPadding())
+    const OfxPointI pad = (ctx.aperture == eApertureDisc) ? discPadding(radius) : OfxPointI{ blurPadding(radius.x), blurPadding(radius.y) };
+#else
+    const OfxPointI pad = { blurPadding(radius.x), blurPadding(radius.y) };
+#endif
+    const OfxRectI crop = growWithinProcessed(box, grow * pad.x, grow * pad.y, ctx);
     setSliceLayer(ctx, k, crop, fill, layer);
     if ( !apertureBlur(layer, ctx.aperture, ctx.image, ctx.shape, ctx.bladed, radius.x, radius.y, effect) ) {
         return false;
@@ -1214,6 +1230,29 @@ aspectRadius(const OfxPointD& r,
     return { r.x * (std::min)(1., aspect), r.y * (std::min)(1., 1. / aspect) };
 }
 
+// The render window padding, in pixels at the render scale, for the maximum blur radius maxRadius
+// (Maximum Size), on pixels of aspect ratio par, for a filter of aspect ratio aspect (see
+// renderPadding()). The render and getRegionsOfInterest() use it both. With ZDEFOCUS_NK_COMPAT, it
+// also covers the Disc kernel of that radius, whose soft edge reaches past the blur padding along
+// the larger axis of a filter of large Aspect Ratio (see discPadding()).
+OfxPointI
+zdefocusPadding(double maxRadius,
+                const OfxPointD& renderScale,
+                double par,
+                double aspect)
+{
+    const OfxPointI pad = renderPadding(maxRadius, renderScale, par);
+#ifdef ZDEFOCUS_NK_COMPAT
+    const OfxPointI disc = discPadding( aspectRadius(pixelRadius( (std::max)(0., maxRadius), renderScale, par ), aspect) );
+
+    return { (std::max)(pad.x, disc.x), (std::max)(pad.y, disc.y) };
+#else
+    (void)aspect;
+
+    return pad;
+#endif
+}
+
 void
 ZDefocusPlugin::renderSetup(const RenderArguments &args,
                             OutputEnum output,
@@ -1301,10 +1340,19 @@ ZDefocusPlugin::renderFilterShape(const RenderArguments &args,
     const OfxPointD radius = (filterType == eFilterTypeImage) ? OfxPointD{R, R} : aspectRadius({R, R}, aspect);
     // the Bladed filter, antialiased, at full resolution: it fills the image (its corners are at
     // the radius R, along the larger dimension)
-    // the Disc's coverage reaches up to half an output pixel beyond the radius along the smaller
-    // axis (see kDiscEdgeInset); the Gaussian and the blend are truncated at the radius
+    // the Gaussian and the blend are truncated at the radius
     const bool disc = (aperture != eApertureGaussian) && (aperture != eApertureBlend);
-    const OfxPointD margin = disc ? OfxPointD{0.5 / args.renderScale.x, 0.5 / args.renderScale.y} : OfxPointD{0., 0.};
+#ifdef ZDEFOCUS_NK_COMPAT
+    // the reference's soft edge, at the pixel centers (in pixels at full resolution), reaches past
+    // the radius, farther along the larger axis of a thin disc (see discReach())
+    const OfxPointD reach = discBlurReach(radius.x, radius.y);
+    const OfxPointD margin = disc ? OfxPointD{ (std::max)(0., reach.x - radius.x), (std::max)(0., reach.y - radius.y) } : OfxPointD{0., 0.};
+#else
+    // the Disc's coverage reaches up to half an output pixel beyond the radius along the smaller
+    // axis (see kDiscEdgeInset)
+    const double reach = 0.5;
+    const OfxPointD margin = disc ? OfxPointD{reach / args.renderScale.x, reach / args.renderScale.y} : OfxPointD{0., 0.};
+#endif
     CImg<cimgpix_t> bladed;
     if (filterType == eFilterTypeBladed) {
         const int h = kFilterShapeSize / 2;
@@ -1348,9 +1396,14 @@ ZDefocusPlugin::renderFilterShape(const RenderArguments &args,
                 default: { // the disc, with its edge kDiscEdgeInset inside the radius (see apertureBlur())
                     // the coverage of the output pixel, of half sizes (hx, hy) at full resolution
                     const double f = ( (std::max)(radius.x, radius.y) - kDiscEdgeInset ) / (std::max)(radius.x, radius.y);
+#ifdef ZDEFOCUS_NK_COMPAT
+                    // the reference's soft edge, at the pixel center (ZDefocus-compat.md, section 2.1)
+                    w = discEdgeWeight(px, py, radius.x * f, radius.y * f);
+#else
                     const double hx = 0.5 / args.renderScale.x;
                     const double hy = 0.5 / args.renderScale.y;
                     w = ellipseCoverage(px - hx, px + hx, py - hy, py + hy, radius.x * f, radius.y * f) / (4. * hx * hy);
+#endif
                     break;
                 }
                 }
@@ -1540,7 +1593,7 @@ ZDefocusPlugin::renderResult(const RenderArguments &args,
     // darkened nor brightened, and the masks of the near slices do not fall below 1 there (the
     // far slices would show through).
     const double par = clipPAR(_srcClip);
-    const OfxPointI pad = renderPadding(_maxSize->getValueAtTime(time), args.renderScale, par);
+    const OfxPointI pad = zdefocusPadding(_maxSize->getValueAtTime(time), args.renderScale, par, _aspectRatio->getValueAtTime(time));
     const OfxRectI procRect = { outRect.x1 - pad.x, outRect.y1 - pad.y, outRect.x2 + pad.x, outRect.y2 + pad.y };
     const int W = procRect.x2 - procRect.x1;
     const int H = procRect.y2 - procRect.y1;
@@ -1555,7 +1608,8 @@ ZDefocusPlugin::renderResult(const RenderArguments &args,
         applyGammaCorrection(img);
     }
     if ( _bloom->getValueAtTime(time) ) {
-        applyBloom( img, sliceCoord, bloomFactors( levels, _bloomGain->getValueAtTime(time) ), _bloomThreshold->getValueAtTime(time) );
+        applyBloom( img, sliceCoord, bloomFactors( levels, _maxSize->getValueAtTime(time), _bloomGain->getValueAtTime(time) ),
+                    _bloomThreshold->getValueAtTime(time) );
     }
     // 3. blur and merge the slices. Pixels outside of the processed region are zero for all
     // apertures: only the processed pixels that are not rendered read them.
@@ -1641,7 +1695,7 @@ ZDefocusPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
     // the setup outputs read the pixel itself; the result reads the blur padding around it, the
     // same padding as in renderResult(), converted from pixels to canonical coordinates
     const double par = clipPAR(_srcClip);
-    const OfxPointI pad = (output == eOutputResult) ? renderPadding(_maxSize->getValueAtTime(time), args.renderScale, par) : OfxPointI{0, 0};
+    const OfxPointI pad = (output == eOutputResult) ? zdefocusPadding(_maxSize->getValueAtTime(time), args.renderScale, par, _aspectRatio->getValueAtTime(time)) : OfxPointI{0, 0};
     const double padX = pad.x * par / args.renderScale.x;
     const double padY = pad.y / args.renderScale.y;
     OfxRectD roi = args.regionOfInterest;

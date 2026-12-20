@@ -232,11 +232,10 @@ def spacing_figure():
 def bloom_figure():
     m, gain = 10., 4.
     levels = KernelLevels(m)
-    rmax = level_blur_radius(levels, levels.count())
     c = Chart("Bloom boost of a highlight (Maximum Size 10, Bloom Gain 4)",
               "blur radius of the pixel (canonical pixels)", "boost", 0., m, 1., gain,
               range(0, 11), [1, 2, 3, 4])
-    c.line(staircase(levels, lambda k: 1. + (gain - 1.) * level_blur_radius(levels, k) / rmax, m), SERIES[0])
+    c.line(staircase(levels, lambda k: 1. + (gain - 1.) * level_blur_radius(levels, k) / m, m), SERIES[0])
     c.text(1.6, 1.12, "level 0: not blurred, no boost")
     c.save("bloom_gain")
 
