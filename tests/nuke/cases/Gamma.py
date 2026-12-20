@@ -26,5 +26,7 @@ CASES += [
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
 KNOWN = {
     DOCUMENTED: [
+        # Add and Gamma process alpha by default in the reference host, ours
+        # don't (a different default by design): the note is in cases/Add.py
         ("Gamma 0.5, alpha (all channels)", twin(712, 0.63))],
 }

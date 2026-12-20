@@ -106,9 +106,9 @@ Should be maskable, so that it can be used to compute statistics over an image a
 #endif
 ```
 
-### Missing Nuke-like nodes
+### Missing nodes
 
-Create OpenFX equivalents to the following Nuke nodes:
+Create OpenFX plug-ins for the following nodes of the reference host:
 
 - Color group
   - *Sampler* (+sampler along a segment)

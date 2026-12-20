@@ -139,7 +139,7 @@ as `Natron-2.5.0`) and for builds that a maintainer starts by hand:
    latest builds of each platform are always kept.
 
    Artifacts are deleted by GitHub after 90 days. If there is none, you can
-   [compile the plugins](#installation) yourself (CMake's
+   [compile the plugins](#using-cmake) yourself (CMake's
    `-DOFX_PLUGIN_BUNDLES=SEPARATE` builds one bundle per plugin, if you only need a few
    of them).
 3. Unzip the archive. It contains directories named `*.ofx.bundle` (for example

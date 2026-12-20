@@ -3,9 +3,7 @@
 # list there).
 tests+=(
     # the conventions in the ColorTransform descriptions (#296): HSV of the values as given (no
-    # transfer function), hue in [0,1): (0.25,0.5,0.125) -> H = (2 - 1/3)/6, S = 0.375/0.5, V = 0.5;
-    # Y'CbCr in the video range: white -> Y' = 235/255 (with the rounded coefficients: 0.921745),
-    # Cb = Cr = 128/255 (Cb 0.001 lower); 601 encodes with sRGB: grey 0.5 -> R'G'B' 0.7353570
+    # transfer function), hue in [0,1): (0.25,0.5,0.125) -> H = (2 - 1/3)/6, S = 0.375/0.5, V = 0.5
     "RGBToHSV as given|net.sf.openfx.RGBToHSV|filter|float|tol=1e-5+mean=0.2777778,0.75,0.5,1||-i Source=solid:0.25,0.5,0.125,1"
 
     # Transfer Function sRGB (= 1): the conventions of the tests/nuke reference's Colorspace (#296). Linear

@@ -19,7 +19,8 @@
 /*
  * OFX MatchGrade plugin: small helpers shared by its files: the little-endian byte writers and
  * readers of the stored analysis, of its Pitié tail and of the .csp weights (MatchGrade.md,
- * sections 3, 11 and 12.5), and the Keys cubic kernel of the resampling (section 10).
+ * sections 3, 11 and 12.5), the Keys cubic kernel of the resampling (section 10), and the
+ * Rec. 709 luma weights.
  */
 
 #ifndef openfx_misc_MatchGradeUtil_h
@@ -31,6 +32,11 @@
 #include <vector>
 
 namespace MatchGrade {
+
+// The Rec. 709 luma of the CDL saturation and of the alignment.
+constexpr double kLumaR = 0.2126;
+constexpr double kLumaG = 0.7152;
+constexpr double kLumaB = 0.0722;
 
 // Little-endian writers and readers, independent of the host's byte order.
 inline void

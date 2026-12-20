@@ -2,7 +2,7 @@
 # The renders of Invert, sourced by rendertest.sh (see the format of its test
 # list there).
 tests+=(
-    # filters. Invert also inverts alpha by default.
+    # Invert also inverts alpha by default.
     "Invert solid|net.sf.openfx.Invert|filter|*|mean=0.75,0.5,0,0||-i Source=solid:0.25,0.5,1,1 -i Mask=none"
     "Invert checker|net.sf.openfx.Invert|filter|*|nonconst+changed:Source||-i Source=checker:16 -i Mask=none"
 

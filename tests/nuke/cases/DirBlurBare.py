@@ -39,6 +39,11 @@ CASES += [
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
 KNOWN = {
     DOCUMENTED: [
+        # The notes are in cases/DirBlur.py, next to the same cases of
+        # DirBlurWrapper: Linear with Use Target and the Target on the Center
+        # (no direction), the shift of the blur and of its centre at a
+        # Quality other than 1, the Radial region at Quality 3.5, and the Zoom
+        # region with a negative Length
         ("DirBlur linear, UseTarget, Target on Center, samples 4, Quality 2, "
          "PixelAspect 2",
          twin(1002, 0.97)),

@@ -88,9 +88,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              Setting Timing to Input frame when Input frame has never been set (no keys, the default 0) keys it
 //              to the identity over the input frame range (the project's for a single frame or no input), as
 //              the reference's menu node does (#598).
-// version 2.1: Box averages the whole source interval, however long, instead of the middle 100000 frames (or fields)
-//              of a longer one. Versions 2.1 and 1.1: an input frame range with an infinite end (a generator's) keeps
-//              the input time domain, instead of a scaled range with a meaningless end (Natron#3010)
+// version 2.1: Box averages the whole source interval, instead of the middle 100000 frames (or fields) of a
+//              longer one: the parts that Before/After Hold or Black reads as one frame are one sample each,
+//              however long, and beyond 1000000 other frames (or fields) the render fails. Versions 2.1 and
+//              1.1: an input frame range with an infinite end (a generator's) keeps the input time domain,
+//              instead of a scaled range with a meaningless end (Natron#3010)
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
@@ -122,7 +124,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamFilterOptionNearest "Nearest", "Pick the input frame at the middle of the source interval of the output frame (see Box and Shutter): at speed 1, the input frame at the same time; at speed 2, output frame 2 shows input frame 5 (the interval is 4 to 6, and input frame n covers the times n to n+1).", "nearest"
 #define kParamFilterOptionNearestV1 "Nearest", "Pick input image with nearest integer time. Half frames are rounded up (e.g. 1.5 gives frame 2).", "nearest"
 #define kParamFilterOptionLinear "Linear", "Blend the two nearest images with linear interpolation.", "linear"
-#define kParamFilterOptionBox "Box", "Average the input frames covered by the output frame (from the output time to Shutter frames after it, or before it when Shutter is negative, mapped to the input time), each weighted by the part of it that is covered (input frame n covers the times from n to n+1). At speed 1, this is the input frame; faster speeds blend several frames (motion blur, e.g. at speed 2 output frame 2 averages input frames 4 and 5); slower speeds show each input frame on several output frames. At the ends of the input frame range, the frames outside it are read according to Before/After, so the first and last frames fade (to black, or to what the input gives there) unless Before/After is Hold. In the Retimer context, where the host only gives the source time of the current frame, Box (and Nearest) read the frame at that time (rounded down).", "box"
+#define kParamFilterOptionBox "Box", "Average the input frames covered by the output frame (from the output time to Shutter frames after it, or before it when Shutter is negative, mapped to the input time), each weighted by the part of it that is covered (input frame n covers the times from n to n+1). At speed 1, this is the input frame; faster speeds blend several frames (motion blur, e.g. at speed 2 output frame 2 averages input frames 4 and 5); slower speeds show each input frame on several output frames. At the ends of the input frame range, the frames outside it are read according to Before/After, so the first and last frames fade (to black, or to what the input gives there) unless Before/After is Hold. An output frame averages at most " STRINGISE(kMaxBoxSamples) " separate input frames (or fields), not counting those outside the input range with Before/After Hold or Black: beyond, its render fails. In the Retimer context, where the host only gives the source time of the current frame, Box (and Nearest) read the frame at that time (rounded down).", "box"
 
 // version 2: source frame n covers the times n to n+1 (Box, Nearest, Shutter, Reverse input), the time
 // domain follows the speed, and the defaults are Box and Hold (see the History)
@@ -197,10 +199,18 @@ struct SourceFrames
     double blend; // weight of "to"
     bool boxed; // average the frames of box (Box filter, at least two frames), instead of from and to
     std::vector<BoxSample> box; // their weights sum to 1
+    bool boxTooLong; // Box: the source interval covers more than kMaxBoxSamples frames (or fields), the render fails
 };
 
 // beyond this, frame numbers could overflow an int in frameLoop/frameBounce
 #define kMaxBeforeAfterFrame (INT_MAX / 4)
+
+// Box: the most frames (or fields) that one output frame averages one by one (about 24 MB of samples),
+// not counting those that Before/After Hold or Black reads as one frame; a longer source interval (a
+// huge Speed or Shutter) fails the render instead of allocating and requesting up to
+// kMaxBeforeAfterFrame frames
+#define kMaxBoxSamples 1000000
+#define kMaxBoxSamplesMessage "Box filter: this output frame would average more than " STRINGISE(kMaxBoxSamples) " separate input frames (or fields); lower Speed or Shutter, or choose another Filter"
 
 // Apply Before/After to source time *t. The whole frame (rounded down) is mapped.
 // Hold reads the whole first/last frame, so that a held field does not alternate and flicker.
@@ -349,7 +359,7 @@ public:
 private:
     auto_ptr<Image> fetchDstImage(const RenderArguments &args);
     void getSourceFrames(double time, FieldEnum fieldToRender, SourceFrames *frames);
-    std::vector<BoxSample> getBoxSamples(double time, double sourceTime, FieldEnum fieldToRender);
+    std::vector<BoxSample> getBoxSamples(double time, double sourceTime, FieldEnum fieldToRender, double heldBefore, double heldAfter, bool *tooLong);
     std::optional<OfxRangeD> getSourceInterval(double time, FieldEnum fieldToRender, double shutter);
     double getShutter(double time) const { return _shutter ? _shutter->getValueAtTime(time) : kParamRetimeShutterDefault; }
     void updateShutterEnabled();
@@ -826,12 +836,25 @@ RetimePlugin::getSourceFrames(double time,
         }
     }
 
+    const OfxRangeD srcRange = ( _srcClip && _srcClip->isConnected() ) ? _srcClip->getFrameRange() : OfxRangeD();
+    // only apply Before/After to a finite, reasonable source range; Timing: Input frame reads that frame as it is,
+    // as the reference's TimeWarp
+    const bool beforeAfter = !isFrameTiming() && _srcClip && _srcClip->isConnected() &&
+                             (std::fabs(srcRange.min) < kMaxBeforeAfterFrame) && (std::fabs(srcRange.max) < kMaxBeforeAfterFrame);
+    const int first = beforeAfter ? (int)std::floor(srcRange.min) : 0;
+    const int last = beforeAfter ? (int)std::ceil(srcRange.max) : 0;
+
     frames->blended = false;
     frames->blend = 0.;
     frames->boxed = false;
     frames->box.clear();
+    frames->boxTooLong = false;
     if (filter == eFilterBox) {
-        frames->box = getBoxSamples(time, sourceTime, fieldToRender);
+        // the source times before first and from last + 1 on that Before/After reads as one frame
+        const bool beforeHeld = beforeAfter && (before == eBeforeAfterHold || before == eBeforeAfterBlack);
+        const bool afterHeld = beforeAfter && (after == eBeforeAfterHold || after == eBeforeAfterBlack);
+        frames->box = getBoxSamples(time, sourceTime, fieldToRender, beforeHeld ? first : -HUGE_VAL,
+                                    afterHeld ? last + 1. : HUGE_VAL, &frames->boxTooLong);
         assert( !frames->box.empty() );
         frames->from = frames->box[0].time;
         frames->boxed = frames->box.size() > 1;
@@ -859,13 +882,7 @@ RetimePlugin::getSourceFrames(double time,
 
     BeforeAfterEnum fromMode = eBeforeAfterOriginal;
     BeforeAfterEnum toMode = eBeforeAfterOriginal;
-    const OfxRangeD srcRange = ( _srcClip && _srcClip->isConnected() ) ? _srcClip->getFrameRange() : OfxRangeD();
-    // only apply Before/After to a finite, reasonable source range; Timing: Input frame reads that frame as it is,
-    // as the reference's TimeWarp
-    if ( !isFrameTiming() && _srcClip && _srcClip->isConnected() &&
-         (std::fabs(srcRange.min) < kMaxBeforeAfterFrame) && (std::fabs(srcRange.max) < kMaxBeforeAfterFrame) ) {
-        const int first = (int)std::floor(srcRange.min);
-        const int last = (int)std::ceil(srcRange.max);
+    if (beforeAfter) {
         fromMode = mapSourceTime(first, last, before, after, &frames->from);
         toMode = mapSourceTime(first, last, before, after, &frames->to);
         for (std::vector<BoxSample>::iterator it = frames->box.begin(); it != frames->box.end(); ++it) {
@@ -971,27 +988,49 @@ RetimePlugin::getSourceInterval(double time,
 // Box filter: the source frames (or fields, at half-frame times) covered by the source interval of the
 // output frame (or field), see getSourceInterval(). Source frame (or field) n covers the times n to n+1
 // (in frames, or fields), and its weight is the part of the interval that it covers. Before/After is not
-// applied here. At least one sample: if the interval is empty or there is none, the frame (or field) at
-// sourceTime.
+// applied here, but the parts of the interval before heldBefore and from heldAfter on, which Before/After
+// reads as one frame (Hold or Black; -HUGE_VAL and HUGE_VAL if none), are one sample each, at the
+// time heldBefore - step and heldAfter, which Before/After maps like the frames they stand for. At least
+// one sample: if the interval is empty or there is none, the frame (or field) at sourceTime. *tooLong is
+// set if the rest of the interval covers more than kMaxBoxSamples frames (or fields): the sample is then
+// the frame (or field) at sourceTime, so that the other actions stay cheap, and the render fails.
 std::vector<BoxSample>
 RetimePlugin::getBoxSamples(double time,
                             double sourceTime,
-                            FieldEnum fieldToRender)
+                            FieldEnum fieldToRender,
+                            double heldBefore,
+                            double heldAfter,
+                            bool *tooLong)
 {
     const double step = (fieldToRender == eFieldNone) ? 1. : 0.5;
     std::vector<BoxSample> samples;
+    *tooLong = false;
     const std::optional<OfxRangeD> interval = getSourceInterval(time, fieldToRender, getShutter(time));
     if ( interval && (interval->max > interval->min) ) {
-        // the whole interval, however long, as the reference host: one sample per frame (or field) that it
-        // covers, which renderBox() fetches one at a time, checking abort() between them
+        // the whole interval, as the reference host, up to kMaxBoxSamples outside the held parts: one sample
+        // per frame (or field) that it covers, which renderBox() fetches one at a time, checking abort()
+        // between them
         const double a = interval->min;
         const double b = interval->max;
-        const double first = std::floor(a / step);
-        const double last = std::ceil(b / step) - 1;
-        for (double n = first; n <= last; ++n) {
-            const double overlap = (std::min)(b, (n + 1) * step) - (std::max)(a, n * step);
-            if (overlap > 0.) {
-                const BoxSample sample = { n * step, overlap / (b - a), eBeforeAfterOriginal };
+        const double a1 = (std::max)( a, (std::min)(b, heldBefore) ); // [a1, b1): the part that is not held
+        const double b1 = (std::min)( b, (std::max)(a1, heldAfter) );
+        const double nFirst = std::floor(a1 / step);
+        const double nLast = std::ceil(b1 / step) - 1;
+        *tooLong = (nLast - nFirst + 1 > kMaxBoxSamples);
+        if (!*tooLong) {
+            if (a1 > a) {
+                const BoxSample sample = { heldBefore - step, (a1 - a) / (b - a), eBeforeAfterOriginal };
+                samples.push_back(sample);
+            }
+            for (double n = nFirst; n <= nLast; ++n) {
+                const double overlap = (std::min)(b1, (n + 1) * step) - (std::max)(a1, n * step);
+                if (overlap > 0.) {
+                    const BoxSample sample = { n * step, overlap / (b - a), eBeforeAfterOriginal };
+                    samples.push_back(sample);
+                }
+            }
+            if (b > b1) {
+                const BoxSample sample = { heldAfter, (b - b1) / (b - a), eBeforeAfterOriginal };
                 samples.push_back(sample);
             }
         }
@@ -1110,7 +1149,7 @@ RetimePlugin::isIdentity(const IsIdentityArguments &args,
     }
     SourceFrames src;
     getSourceFrames(args.time, args.fieldToRender, &src);
-    if (src.blended || src.boxed || src.fromBlack) {
+    if (src.blended || src.boxed || src.fromBlack || src.boxTooLong) { // boxTooLong: the render fails
         return false;
     }
     identityClip = _srcClip;
@@ -1342,6 +1381,7 @@ RetimePlugin::render(const RenderArguments &args)
     // figure the frames we should be retiming from
     SourceFrames frames;
     getSourceFrames(time, args.fieldToRender, &frames);
+    ofxsRenderFailsUnless(*this, !frames.boxTooLong, kMaxBoxSamplesMessage);
 
     // a single source frame (an identity, see isIdentity()) is copied: a host may render an identity effect
     // do the rendering

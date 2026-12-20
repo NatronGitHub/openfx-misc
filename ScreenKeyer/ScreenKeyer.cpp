@@ -363,7 +363,7 @@ static const double kSizeDisplayWidthFraction = 0.028;
 // Small helpers.
 
 // The matte m raised to each channel of the colour c in turn, "c > m ? c : m": a NaN channel drops
-// out (the comparison is false) and a NaN m stays NaN, as in the reference implementation's renders.
+// out (the comparison is false) and a NaN m stays NaN, as in the reference host's renders.
 inline double
 chainMax(double m,
          const double c[3])
@@ -390,7 +390,7 @@ clamp01(double v)
 }
 
 #ifdef SCREENKEYER_KL_COMPAT
-// The reference implementation keeps its mattes and masks at 16 bits: v in [0, 1] truncated (or
+// The reference host's renders match mattes and masks kept at 16 bits: v in [0, 1] truncated (or
 // rounded) to a multiple of 1 / steps.
 inline double
 quantize16(double v,
@@ -409,13 +409,6 @@ legalMatte(double a,
            const double c[3])
 {
     return clamp01( chainMax(a, c) );
-}
-
-// v clamped to [0, 1]; NaN gives 0 (a lerp amount, a mask).
-inline double
-amount01(double v)
-{
-    return v > 0. ? (v < 1. ? v : 1.) : 0.;
 }
 
 inline OfxRectI
@@ -642,7 +635,7 @@ writePixels(Image& img,
                 if (maxValue == 1) {
                     p[c] = (PIX)f;
                 } else {
-                    p[c] = (PIX)( std::floor(amount01(f) * maxValue + 0.5) ); // NaN gives 0
+                    p[c] = (PIX)( std::floor(clampToUnit<double>(f) * maxValue + 0.5) ); // NaN gives 0
                 }
             }
         }
@@ -886,7 +879,7 @@ public:
         const double m = std::min(std::max(midPoint, 0.), 1.);
 
 #ifdef SCREENKEYER_KL_COMPAT
-        // The reference implementation: the curve sampled on a table of n = 1024 entries, whose knots
+        // The reference host's renders: the curve sampled on a table of n = 1024 entries, whose knots
         // are the entries floor(n q) of the five levels q, read with linear interpolation at
         // (n - 1) v (black-box renders of a ramp of every entry match this rule to 2.5e-7).
         // Doubted: a level q is read at the entry (n - 1) q while its knot is at floor(n q), and the
@@ -1019,7 +1012,7 @@ public:
             return 0.;
         }
 #ifdef SCREENKEYER_KL_COMPAT
-        // The reference implementation: a screen colour that is not grey but has no saturation at
+        // The reference host's renders: a screen colour that is not grey but has no saturation at
         // its balance, such as (0.1, 0.7, 0.7) at balance 1, keys the pixels of negative saturation
         // completely (transparent black) and passes the others, as if the ratio were divided by -0
         // (at other gains, the sign of a rounding residue decides).
@@ -1311,7 +1304,7 @@ growKernel(double radius,
 // (all of weight 1; 1 by 1 half-sizes at 1.5 and 2, 1 by 2 at 2.5, 2 by 2 at 3 and 3.5). Neighbours outside
 // the image are skipped, and so is an offset whose left (dx - 1) or lower (dy - 1) kernel neighbour
 // has a larger weight and a value at least a_j: that neighbour already counted the same edge. An
-// erosion is 1 - grow(1 - a). This follows the reference implementation's renders
+// erosion is 1 - grow(1 - a). This follows the reference host's renders
 // (ScreenKeyer-compat.md, section 4, for the sizes that differ).
 // The skip is part of the sub-pixel design: the chain alone counts a straight edge several times,
 // through the neighbours (-1, -1), (-1, 0) and (-1, 1), and overshoots the sub-pixel coverage; the
@@ -1694,12 +1687,12 @@ processMatte(const Buffer& matte,
 {
     const double lo = p.clipMin, hi = p.clipMax;
 
-    // Under spatial processing a NaN matte counts as 1 (an opaque pixel, as in the reference
-    // implementation's renders), so that it does not spread; the replace of render() starts from
-    // the same value. The clip alone keeps NaN.
+    // Under spatial processing a NaN matte counts as 1 (an opaque pixel, as in the reference host's
+    // renders), so that it does not spread; the replace of render() starts from the same value.
+    // The clip alone keeps NaN.
     const bool spatial = p.spatial();
 #ifdef SCREENKEYER_KL_COMPAT
-    // The reference implementation: under spatial processing, the matte is truncated to a
+    // The reference host's renders: under spatial processing, the matte is truncated to a
     // multiple of 1/65535 before the processing, and the processed matte is converted to 16 bits
     // again after it (rounded when the softness is its last stage, truncated otherwise); the clip
     // alone stays in floating point. The replace of render() starts from the matte before the
@@ -1736,8 +1729,8 @@ processMatte(const Buffer& matte,
         // The larger of the clipped matte eroded by the rollback and the unclipped matte, capped by
         // a dilation by the rollback of the larger of the black-clipped matte and the eroded clipped
         // matte clipped at Clip Black again: the eroded clipped matte keeps the clip's core, and
-        // around it the unclipped matte comes back up to that cap. This follows the reference
-        // implementation's renders at the sizes 0.5 to 5, integer or not, on grey steps, random grey
+        // around it the unclipped matte comes back up to that cap. This follows the reference host's
+        // renders at the sizes 0.5 to 5, integer or not, on grey steps, random grey
         // levels and 2D grey mattes, with one clip level, both, equal and inverted ones, wherever
         // the grow matches the reference's (ScreenKeyer.md, section 3.2).
         // The black clip (beta of section 3.2) of the eroded clipped matte; at lo >= 1 it leaves
@@ -1805,7 +1798,7 @@ cropProcessMatte(const Buffer& a,
     Buffer processed;
     processMatte(keptIn, p, kept, aborted, processed);
 #ifdef SCREENKEYER_KL_COMPAT
-    // The reference implementation: where the Colour method fills the source and a spatial stage
+    // The reference host's renders: where the Colour method fills the source and a spatial stage
     // is on, the processed matte is the mean of the Edge Colour's red, green and blue, whatever its
     // key and its alpha (with no spatial stage, the filled pixels keep the Edge Colour's key).
     // Doubted: its user guide makes the Edge Colour a fill colour of the source, keyed like any
@@ -2026,8 +2019,9 @@ private:
 // applied equally along both axes, whatever the Source's or the project's pixel aspect ratio, as
 // in the CImg plug-ins: the operators stay isotropic (one radius).
 #ifdef SCREENKEYER_KL_COMPAT
-// The reference implementation also multiplies every size by the Source's pixel aspect ratio, on
-// both axes: at an aspect of 2, a Screen Dilate of 2 grows the matte by 4 pixels along x and y.
+// In the reference host's renders, every size is also multiplied by the Source's pixel aspect
+// ratio, on both axes: at an aspect of 2, a Screen Dilate of 2 grows the matte by 4 pixels along x
+// and y.
 // Doubted: its user guide says nothing about the aspect, and no coordinate convention gives this
 // factor (a canonical length is size / PAR pixels along x and size along y; a pixel count is size
 // on both): it is the inverse of the canonical x conversion, applied to both axes, so the same
@@ -2231,8 +2225,8 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                 if ( crop.active() && !spatial ) {
                     // Outside the kept rectangle, as if the crop came after the blur: the pixels that a
                     // Colour method fills key from the unblurred Edge Colour, the others take the blurred
-                    // matte of the kept pixel that the crop method maps them to (as the reference
-                    // implementation's renders do with Colour, Repeat, Reflect and Wrap crops). With
+                    // matte of the kept pixel that the crop method maps them to (as the reference host's
+                    // renders do with Colour, Repeat, Reflect and Wrap crops). With
                     // spatial processing, cropProcessMatte maps the processed matte the same way.
                     Buffer mapped;
                     mapThroughCrop(CropMap(crop, image), matteIn, matteRect, [&](int x, int y) { return *alpha.at(x, y); }, mapped);
@@ -2305,9 +2299,9 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
             const double rawOut = useOutM ? maskComponent(outMPix.at(x, y), outsideComponent) : 0.;
             double mi = 0.;
             if (hasInside) {
-                mi = amount01(rawIn);
+                mi = clampToUnit(rawIn);
 #ifdef SCREENKEYER_KL_COMPAT
-                // The reference implementation: the inside mask is truncated to a multiple of
+                // The reference host's renders: the inside mask is truncated to a multiple of
                 // 1/65535 (in the matte, not in the Inside Mask view), and the outside mask (below)
                 // floored to a multiple of 2^-16. Doubted and changed as the matte's truncation in
                 // processMatte().
@@ -2315,7 +2309,7 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
 #endif
                 if (sourceAlpha == eSourceAlphaAddToInsideMask) {
 #ifdef SCREENKEYER_KL_COMPAT
-                    // The reference implementation: the union with the source alpha as it is, not
+                    // The reference host's renders: the union with the source alpha as it is, not
                     // clamped; a negative, NaN or infinite sum gives 0.
                     // Doubted: the sum is not capped at 1, so a source alpha above 1 makes the inside
                     // mask extrapolate the colour past the inside replace and raise the alpha above
@@ -2336,7 +2330,7 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
             }
             if (view == eViewInsideMask) {
 #ifdef SCREENKEYER_KL_COMPAT
-                // The reference implementation: with Add To Inside Mask, the view adds the source
+                // The reference host's renders: with Add To Inside Mask, the view adds the source
                 // alpha to all four channels of the raw mask (values up to 2, the alpha 1 + a), and
                 // where a Colour crop fills the source it adds the Edge Colour channel by channel
                 // ((0.3, 0.6, 0.9, 0.5) shows (0.3, 0.6, 0.9, 1.5)).
@@ -2358,7 +2352,7 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                 // matte uses, the union with the source alpha (the cropped source's: the Edge
                 // Colour's alpha where a Colour crop fills it). The two differ in clamping: the raw
                 // mask is shown as the input gives it (a value above 1 stays above 1, as without
-                // Add To Inside Mask in the reference implementation), while the union is the
+                // Add To Inside Mask in the reference host's renders), while the union is the
                 // value that the matte uses, of the mask clamped to [0, 1]; both are intended (#729).
                 o[0] = o[1] = o[2] = (float)( (sourceAlpha == eSourceAlphaAddToInsideMask) ? mi : rawIn );
                 o[3] = 1.f;
@@ -2371,9 +2365,9 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                 continue;
             }
 #ifdef SCREENKEYER_KL_COMPAT
-            const double mo = hasOutside ? quantize16(amount01(rawOut), 65536., false) : 0.;
+            const double mo = hasOutside ? quantize16(clampToUnit(rawOut), 65536., false) : 0.;
 #else
-            const double mo = hasOutside ? amount01(rawOut) : 0.;
+            const double mo = hasOutside ? clampToUnit(rawOut) : 0.;
 #endif
 
             // key and despill
@@ -2409,7 +2403,7 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
             double a3 = (1. - mo) * a2;
             const double a3BeforeSource = a3;
 #ifdef SCREENKEYER_KL_COMPAT
-            // The reference implementation: Normal multiplies by the source alpha capped at 1, not
+            // The reference host's renders: Normal multiplies by the source alpha capped at 1, not
             // clamped below 0 (NaN and infinities have no effect).
             // Doubted: a negative source alpha makes the colour and the final alpha negative, which no
             // coverage is, while the same source alpha is capped at 1.
@@ -2444,7 +2438,7 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                 double s = (af <= kStatusEpsilon) ? 0. : (af >= 1. - kStatusEpsilon) ? 1. : 0.5;
                 double st[3] = { s, s, s };
                 auto lerp = [&st](double t, double r, double g, double b) {
-                    t = amount01(t);
+                    t = clampToUnit(t);
                     st[0] += t * (r - st[0]);
                     st[1] += t * (g - st[1]);
                     st[2] += t * (b - st[2]);
@@ -2589,7 +2583,7 @@ ScreenKeyerPlugin::changedParam(const InstanceChangedArgs &args,
     if ( (paramName == kParamScreenColor) && (args.reason == eChangeUserEdit) ) {
         // Each user edit of the Screen Colour sets the Screen Balance, unless it was set by hand: 0.95
         // when the blue channel is larger than both red and green (in float, as entered: not the
-        // biased colour that the key uses), 0.5 otherwise, as the reference implementation does.
+        // biased colour that the key uses), 0.5 otherwise, as the reference host does.
         // This is the default for the kind of screen that was shot (about 0.95 for blue screens, 0.5
         // for green ones, set when the screen colour is picked, until the balance is set by hand),
         // which the colour as picked tells; the bias corrects a cast for the key, not the kind of
@@ -2631,7 +2625,7 @@ ScreenKeyerPlugin::updateSizeDisplayRanges()
 {
     double width = 0.;
 #ifdef SCREENKEYER_KL_COMPAT
-    // The reference implementation: the sliders span 0.028 of the project format's width.
+    // The reference host: the sliders span 0.028 of the project format's width.
     // Doubted: a size is a number of the source's pixels, so the project's width gives a source of
     // another format a slider that is too short or too long for it.
     // Changed: the source format's width, where the host gives it.

@@ -184,6 +184,17 @@ tests+=(
     # infinite RoD; the RoD loop, which samples the shutter every quarter frame, did not end before #207
     "Transform shutter 1e30|net.sf.openfx.TransformPlugin|filter|float|nonconst||-i Source=ramp motionBlur=1 shutter=1e30"
 )
-# The tile renders of Transform (see _tile_renders in rendertest.sh).
+# The tile renders of Transform (_tile_renders in rendertest.sh), next to the Lanczos6 prefilter tiles
+# above: rotated, RoD 234,174,486,402 with Black Outside off, one pixel larger with it on
+# (233,173,487,403), with Black Outside off and on, a tile across each side of the RoD (left, right,
+# bottom and top edge) and across each of its corners (#477); TransformMasked.sh renders one edge and
+# one corner masked at Mix 0.5 (the RoD is then the whole frame, so the other tiles add little to
+# these two, and the source under the tile is read too). The plain tiles are outside the image.
+# Black Outside on: they are (nearly) black. Black Outside off: they repeat the image edge; before
+# https://github.com/NatronGitHub/openfx-supportext/pull/286 (#273), the corner tiles, whose source
+# RoI missed the source, were black and failed (the edge tiles passed: the Lanczos6 kernel reaches
+# the source there). The top left corner tile, Black Outside off, is "Transform prefilter Lanczos6
+# edge RoD corner tile" above, extended across the RoD corner (that one stays inside the RoD, and
+# keeps the regression's name).
 _tile_renders "Transform" TransformPlugin "scale=0.3,0.3 rotate=15" \
     "left_edge=214,280,239,330 right_edge=481,246,506,296 bottom_edge=320,163,370,188 top_edge=350,388,400,413 bottom_left_corner=224,164,254,201 bottom_right_corner=466,164,496,201 top_left_corner=224,375,254,412 top_right_corner=466,375,496,412"

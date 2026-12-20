@@ -229,6 +229,9 @@ CASES += [
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
 KNOWN = {
     DOCUMENTED: [
+        # Edges: the reference host repeats the edge pixels of the input
+        # outside its bounding box, ours filters them against black (#318):
+        # the note is in cases/Transform.py
         ("Blur size 4 on the ramp (edges)", twin(546, 1.8)),
         # The reduced blur with an even factor f (#543). The reference
         # enlarges the reduced image at other positions than the pixel

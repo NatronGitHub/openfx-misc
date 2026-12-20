@@ -23,6 +23,7 @@
 #include "MatchGradeCore.h"
 
 #include "MatchGradeBases.h"
+#include "MatchGradeUtil.h"
 
 #include <algorithm>
 #include <cmath>

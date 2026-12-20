@@ -261,6 +261,16 @@ INCLUDE_DIRECTORIES(${CMAKE_CURRENT_SOURCE_DIR}/openfx/Support/Plugins/include)
 # supportext_add_sources(): the SupportExt sources of each bundle, compiled with its flags
 include(${OFXMISC_SUPPORTEXT_DIR}/cmake/SupportExt.cmake)
 
+# pocketfft's licence (BSD-3-Clause asks for its notice in binary distributions), copied for the
+# Resources of the bundles that use pocketfft as Licence_pocketfft.txt (package-release.sh); call
+# it after supportext_pocketfft(), which sets SUPPORTEXT_POCKETFFT_LICENCE
+function(ofxmisc_pocketfft_licence out_var)
+  get_property(_licence GLOBAL PROPERTY SUPPORTEXT_POCKETFFT_LICENCE)
+  set(_dst "${CMAKE_CURRENT_BINARY_DIR}/generated/Licence_pocketfft.txt")
+  configure_file("${_licence}" "${_dst}" COPYONLY)
+  set(${out_var} "${_dst}" PARENT_SCOPE)
+endfunction()
+
 ########################################################################
 # The plug-in bundles: openfx's ofx_plugin_bundle_group(), with the table cmake/OFXMiscPlugins.cmake
 ########################################################################
@@ -318,11 +328,7 @@ if(BUILD_MISC)
     get_target_property(_pocketfft ${_t} OFXMISC_POCKETFFT)
     if(_pocketfft) # MatchGrade's alignment: pocketfft_hdronly.h, single-threaded (its calls are)
       supportext_pocketfft(${_t} NO_MULTITHREADING)
-      # its licence (BSD-3-Clause asks for its notice in binary distributions), in the bundle's
-      # Resources as Licence_pocketfft.txt
-      get_property(_licence GLOBAL PROPERTY SUPPORTEXT_POCKETFFT_LICENCE)
-      set(_misc_fft_licence "${CMAKE_CURRENT_BINARY_DIR}/generated/Licence_pocketfft.txt")
-      configure_file("${_licence}" "${_misc_fft_licence}" COPYONLY)
+      ofxmisc_pocketfft_licence(_misc_fft_licence)
       ofx_plugin_resources(${_t} "${_misc_fft_licence}")
     endif()
     ofx_deploy_bundle(${_t})
@@ -688,11 +694,7 @@ if(CIMG_FFT STREQUAL "pocketfft")
   foreach(_t IN LISTS _cimg_targets)
     supportext_pocketfft(${_t} ${_pocketfft_threads})
   endforeach()
-  # its licence (BSD-3-Clause asks for its notice in binary distributions), in the bundle's
-  # Resources as Licence_pocketfft.txt (package-release.sh)
-  get_property(_licence GLOBAL PROPERTY SUPPORTEXT_POCKETFFT_LICENCE)
-  set(_cimg_fft_licence "${CMAKE_CURRENT_BINARY_DIR}/generated/Licence_pocketfft.txt")
-  configure_file("${_licence}" "${_cimg_fft_licence}" COPYONLY)
+  ofxmisc_pocketfft_licence(_cimg_fft_licence)
 endif()
 foreach(_t IN LISTS _cimg_targets)
   get_target_property(_components ${_t} OFXMISC_SUPPORTEXT_COMPONENTS)

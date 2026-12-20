@@ -49,3 +49,4 @@ tests+=(
     # coordinates at hostDemo's PAR of 16/15; the estimate is within 1e-3 of it
     "MatchGrade align|net.sf.openfx.MatchGrade|general|float|value:alignTranslation=-3.19967,-2.00077+value:alignScale=0.999988,1.00002||-i Source=file:mgtex.pfm -i Target=file:mgshift.pfm -s alignTargetToSource --frames 0"
 )
+unset _mg _mgdiff

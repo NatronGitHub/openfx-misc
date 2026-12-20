@@ -69,6 +69,9 @@ CASES += [
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
 KNOWN = {
     DOCUMENTED: [
+        # Edges: the reference host repeats the edge pixels of the input
+        # outside its bounding box, ours is black there (#318):
+        # the note is in cases/Transform.py
         ("Roto no clip, Source in a box", twin(478, 2.0))],
 }
 
