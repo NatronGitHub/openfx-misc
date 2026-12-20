@@ -142,7 +142,7 @@ lumaGrid(const AlignImage& img, int d)
     for (int y = 0; y < h2 * d; ++y) {
         for (int x = 0; x < w2 * d; ++x) {
             const float* p = &img.rgb[3 * ( static_cast<std::size_t>(y) * img.width + x )];
-            double l = 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+            double l = kLumaR * p[0] + kLumaG * p[1] + kLumaB * p[2];
             if ( !std::isfinite(l) ) {
                 l = 0.;
             }

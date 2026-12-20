@@ -39,11 +39,6 @@ double cineonLin(double v);
 // Its inverse, the argument of the logarithm clamped at 1e-6.
 double cineonCode(double x);
 
-// The Rec. 709 luma of the CDL saturation and of the alignment.
-constexpr double kLumaR = 0.2126;
-constexpr double kLumaG = 0.7152;
-constexpr double kLumaB = 0.0722;
-
 // A stored analysis, ready to apply (MatchGrade.md, sections 4.1 and 4.2).
 class Lut
 {
