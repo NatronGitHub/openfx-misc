@@ -3,7 +3,7 @@
 ## TL;DR
 
 ScreenKeyer's parameters, views and equations follow those of Keylight, a commercial
-colour-difference keyer, and its tests compare the two renders pixel by pixel. Nine behaviours of
+colour-difference keyer, and its tests compare the two renders pixel by pixel. Ten behaviours of
 Keylight's renders look like defects and have a rule that is known, so the default build of
 ScreenKeyer does what a user can expect instead, and a build with the preprocessor macro
 `SCREENKEYER_KL_COMPAT` reproduces them. This document lists them, then the measured behaviours
@@ -20,17 +20,17 @@ renders with several threads change from one render to the next (section 3). Eve
 about Keylight is a statement about those renders: "the renders match …" means that a model with
 that rule reproduces them, not that Keylight is known to compute it that way.
 
-Nine behaviours of those renders break a property that a user can expect, so only the compatibility
+Ten behaviours of those renders break a property that a user can expect, so only the compatibility
 build reproduces them: a Colour crop's fill whose matte jumps as soon as a spatial size leaves 0, an
 Inside Mask view that shows a sum out of $[0, 1]$ instead of the mask that the matte uses, a screen
 colour without saturation that keys some pixels anyway, spatial sizes multiplied by the pixel
 aspect ratio, a tuning curve shifted from its levels by the table that samples it, an inside mask
 that a source alpha outside $[0, 1]$ takes out of $[0, 1]$, a negative source alpha that makes the
-result negative, mattes and masks kept at 16 bits, and size sliders fitted to the project's width
-rather than the source's. Both builds follow the other measured behaviours, which are features of
-the method, and neither reproduces a few differences whose rule is not known: rounding residues,
-renders that change with the number of threads, and defects at the edges of the image or of the
-inputs' range.
+result negative, mattes and masks kept at 16 bits, size sliders fitted to the project's width
+rather than the source's, and grows that repeat a crop's edges where they skip the image's. Both
+builds follow the other measured behaviours, which are features of the method, and neither
+reproduces a few differences whose rule is not known: rounding residues, renders that change with
+the number of threads, and defects at the edges of the image or of the inputs' range.
 
 ## Introduction
 
@@ -43,7 +43,7 @@ compatibility build, for users who need renders closer to Keylight's. A user can
 in a parameter, a view or an input that means what its name says (a mask view shows the mask, a
 screen colour with nothing to compare keys nothing, a mask and a coverage stay within $[0, 1]$), a
 size that does not depend on how the pixels are shaped, a gain curve placed at the levels that
-Mid Tones At sets, floating-point mattes, and a slider that fits the image. The nine exceptions are
+Mid Tones At sets, floating-point mattes, and a slider that fits the image. The ten exceptions are
 the behaviours of section 1.
 
 The tests live in two places of the openfx-misc repository. The pixel comparisons with Keylight are
@@ -57,15 +57,16 @@ renders that check ScreenKeyer alone, against values computed by hand, are those
 named "section N" go to [ScreenKeyer: the algorithm](ScreenKeyer.md); a plain "(section N)" is a
 section of this document.
 
-Section 1 lists the nine behaviours that only the compatibility build reproduces: the matte of the
+Section 1 lists the ten behaviours that only the compatibility build reproduces: the matte of the
 pixels that a Colour crop fills under spatial processing, the Inside Mask view with Add To Inside
 Mask, the key of a screen colour with no saturation, the spatial sizes on non-square pixels, the
 table of the tuning curve, Add To Inside Mask and Normal with a source alpha outside $[0, 1]$, the
-16-bit mattes and masks, and the range of the size sliders. Section 2 lists the measured behaviours
-that both builds follow as features of the method. Section 3 lists the differences that no build
-reproduces, because their rule is not known or they are rounding: values that Keylight's renders
-round, renders that change with the number of threads, and defects at the edges of the image or of
-the inputs' range. Section 4 lists the known differences that are still open.
+16-bit mattes and masks, the range of the size sliders, and the grows at a crop's edges. Section 2
+lists the measured behaviours that both builds follow as features of the method. Section 3 lists the
+differences that no build reproduces, because their rule is not known or they are rounding: values
+that Keylight's renders round, renders that change with the number of threads, and defects at the
+edges of the image or of the inputs' range. Section 4 lists the known differences that are still
+open.
 
 ## 1. The compatibility build
 
@@ -74,19 +75,21 @@ is set by hand on the compiler's command line (`-DSCREENKEYER_KL_COMPAT`). The p
 labels and their hints are the same in both builds, and describe the default build. The code of each
 behaviour sits in an `#ifdef SCREENKEYER_KL_COMPAT` block of [ScreenKeyer.cpp](ScreenKeyer.cpp),
 next to the default code, with a comment that says what the renders show and why the default
-differs: the Colour crop's fill in [`cropProcessMatte`](ScreenKeyer.cpp#L1807-L1823), the Inside
-Mask view in the function `render` ([its setup](ScreenKeyer.cpp#L2282-L2288) and [its pixel
-loop](ScreenKeyer.cpp#L2338-L2365)), the screen colour without saturation in the method
-`ScreenKey::key` ([the test of the screen's saturation](ScreenKeyer.cpp#L1021-L1041) and [the sign
-rule](ScreenKeyer.cpp#L1046-L1050)), the sizes in [`sizeScale`](ScreenKeyer.cpp#L2041-L2047),
-after [its comment](ScreenKeyer.cpp#L2028-L2037), the tuning table in the class `TuningCurve` ([its
-table](ScreenKeyer.cpp#L888-L908) and [its reading](ScreenKeyer.cpp#L924-L931)), the 16-bit
-mattes in [`processMatte`](ScreenKeyer.cpp#L1701-L1722) ([after the
-processing](ScreenKeyer.cpp#L1776-L1780)) and the masks in the function `render`
-([inside](ScreenKeyer.cpp#L2309-L2315) and [outside](ScreenKeyer.cpp#L2373-L2377)), the sliders'
-range in [`updateSizeDisplayRanges`](ScreenKeyer.cpp#L2633-L2638), and the source alpha in the
-function `render` ([Add To Inside Mask](ScreenKeyer.cpp#L2317-L2334) and
-[Normal](ScreenKeyer.cpp#L2411-L2421)).
+differs: the Colour crop's fill in [`cropProcessMatte`](ScreenKeyer.cpp#L1877-L1893), the Inside
+Mask view in the function `render` ([its setup](ScreenKeyer.cpp#L2353-L2359) and [its pixel
+loop](ScreenKeyer.cpp#L2409-L2436)), the screen colour without saturation in the method
+`ScreenKey::key` ([the test of the screen's saturation](ScreenKeyer.cpp#L1018-L1038) and [the sign
+rule](ScreenKeyer.cpp#L1043-L1047)), the sizes in [`sizeScale`](ScreenKeyer.cpp#L2112-L2118),
+after [its comment](ScreenKeyer.cpp#L2098-L2108), the tuning table in the class `TuningCurve` ([its
+table](ScreenKeyer.cpp#L885-L905) and [its reading](ScreenKeyer.cpp#L921-L928)), the 16-bit
+mattes in [`processMatte`](ScreenKeyer.cpp#L1746-L1767) ([after the
+processing](ScreenKeyer.cpp#L1832-L1836)) and the masks in the function `render`
+([inside](ScreenKeyer.cpp#L2380-L2386) and [outside](ScreenKeyer.cpp#L2444-L2448)), the sliders'
+range in [`updateSizeDisplayRanges`](ScreenKeyer.cpp#L2704-L2709), the source alpha in the
+function `render` ([Add To Inside Mask](ScreenKeyer.cpp#L2388-L2405) and
+[Normal](ScreenKeyer.cpp#L2482-L2492)), and the grows at a crop's edges in
+[`growRepeatEdges`](ScreenKeyer.cpp#L1686-L1729), which [`cropProcessMatte`](ScreenKeyer.cpp#L1862-L1876)
+turns on and [`processMatte`](ScreenKeyer.cpp#L1780-L1786) calls.
 
 In the default build, the cases of this section are documented expected failures (their twins bound
 the difference). The same suite has a mode for the compatibility build, set by the environment
@@ -102,10 +105,8 @@ Keylight at that aspect too in every case with a spatial size: both sides then w
 case's sizes. The cases without a spatial size keep square pixels on Keylight's side, where Keylight
 keeps the last column of its source (section 3).
 
-In that mode, the cases of sections 1.1 to 1.3, 1.5, 1.6, 1.8 and 1.9, and those of section 1.4 at
-the aspect of 16/15, match Keylight at the standard tolerance, except one pixel of
-`ScreenKeyer crop Colour, Colour, rollback 1`, 0.0185 off next to the fill at a rollback of 1.067;
-the same case at a size of 0.9375, a rollback of 1 on both sides, matches (section 4). The mode
+In that mode, the cases of sections 1.1 to 1.3, 1.5, 1.6 and 1.8 to 1.10, and those of section 1.4
+at the aspect of 16/15, match Keylight at the standard tolerance. The mode
 cannot test the compatibility build at an aspect of 2, since hostDemo's clips keep the aspect of its
 project, so the cases `ScreenKeyer PAR 2, …` repeat the checks at 16/15 there.
 
@@ -304,6 +305,33 @@ Tests: the cases `ScreenKeyer source alpha Normal, out of range, …` (source al
 the renders `ScreenKeyer source alpha Normal above 1` and `ScreenKeyer source alpha Normal below
 0` check the default build.
 
+### 1.10 The grows at a crop's edges
+
+With a crop, whatever its methods, Keylight's renders match grows (those of Clip Rollback, the
+despots and Screen Dilate, [section 3.1](ScreenKeyer.md#31-the-grow-operator)) that read each pixel
+outside the kept rectangle as the nearest kept pixel: the rectangle's edges are repeated, at every
+grow of the processing, on its four sides, also on a side that lies on the image's edge and on an
+axis that the crop leaves whole, where the edges of an image without a crop skip the pixels outside
+it. The Repeat method shows that same matte outside the rectangle, but the renders read the nearest
+kept pixel with the other methods too: not the Edge Colour of the Colour method, nor the pixel that
+Reflect or Wrap maps a pixel two or more steps out to. Two other models differ from the renders by
+more than 0.6 on the despots: one that grows the cropped source as one image, its pixels outside the
+rectangle mapped by the Repeat, Reflect or Wrap method, and one that repeats the edges once, before
+the whole processing, rather than at each grow; and a model that repeats only the sides inside the
+image differs from the renders at 9 to 14 pixels when a crop side lies on the image's edge. The
+model above matches every grow measured with a crop, of sizes 0.53 to 3.2 and with each method,
+except where the grow differs on the whole image too (section 4); measured 2026-12-20.
+
+The default build processes the kept rectangle as an image of its own, its edges skipped as those of
+the image ([section 7](ScreenKeyer.md#7-source-crops)), so that a pixel at a crop's edge is processed
+as the same pixel at the image's edge. The compatibility build repeats the kept rectangle's edges at
+each grow.
+
+Tests: the cases `ScreenKeyer crop Repeat, Repeat, dilate 0.75`, `ScreenKeyer crop Repeat,
+Repeat, left 0, dilate 0.75`, `ScreenKeyer crop Colour, Colour, despot black 0.75` and `ScreenKeyer
+crop Wrap, Reflect, dilate -1.2`, and in the compatibility mode `ScreenKeyer crop Colour, Colour,
+rollback 1`, whose rollback of 1.067 reaches two pixels.
+
 ## 2. Behaviours that both builds follow
 
 Section 1 listed the behaviours that only one build reproduces. Both builds follow Keylight's
@@ -464,15 +492,11 @@ differs at one column, in the two rows above a lower boundary of the runs, by 0.
 renders give 0.4953 there, above that pixel's own matte of 0.4478, which no erosion reaches. The
 boundary is the image's bottom edge in the test, and a band of matte 1 placed below the runs moves
 the difference above it; the top edge gives none, and neither do the same runs along $y$, so this is
-an asymmetry of the grow along $y$. A Clip Rollback
+an asymmetry of the grow along $y$. On the 32 by 32 grey matte, at the sizes 1.71 to 2.13, the
+grow differs at one to three pixels, by up to 0.021, with or without a crop; and from $\sqrt 2$ to
+1.5, Keylight's renders match a grow whose core rectangle of 3 by 3 offsets comes first, which
+ScreenKeyer's grow has only from 1.5 up: about 20 pixels of an erosion and 130 of a dilation differ
+there, by up to 0.09 (measured 2026-12-20; no case covers these sizes yet). A Clip Rollback
 of 3, which erodes by 3, then differs next to that column, by up to 0.0945. Tests: the cases
 `ScreenKeyer dilate 2, random`, `ScreenKeyer dilate -3, grey runs` and `ScreenKeyer rollback 3, clip
 0.15-0.55, grey runs`.
-
-**Clip Rollback next to a Colour crop's fill.** With Clip White 0.6 alone and a rollback of 1.067,
-one pixel next to the fill of a Colour crop differs, by 0.0185, in the compatibility build; the same
-case at a size of 0.9375, a rollback of 1 on both sides, matches. Everywhere else, the rollback
-follows the rule of [ScreenKeyer.md, section 3.2](ScreenKeyer.md#32-rollback) at every size
-measured, 0.5 to 5, integer or not, wherever the grow matches Keylight's (the previous
-paragraph). Test: the case `ScreenKeyer crop Colour, Colour, rollback 1`, in
-the compatibility mode, at 16/15 of its size.
