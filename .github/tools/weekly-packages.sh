@@ -7,10 +7,12 @@
 #   openfx-misc-<NAME>-<VERSION>-<PLATFORM>.<EXT>          -> <PREFIX><VERSION>-<NAME>.<EXT>
 #                                                             (Shadertoy-OpenGL, DenoiseSharpen, NoOp,
 #                                                             and Shadertoy-OSMesa: required on
-#                                                             windows-x86_64-msvc, which always builds
-#                                                             it, copied elsewhere if it is there)
-#   openfx-misc-symbols-<PLATFORM>.zip                     -> <PREFIX><VERSION>-symbols.zip
-#                                                             (required on windows-*-msvc, copied
+#                                                             windows-x86_64-msvc and macos-*, which
+#                                                             always build it, copied elsewhere if
+#                                                             it is there)
+#   openfx-misc-symbols-<PLATFORM>.<EXT>                   -> <PREFIX><VERSION>-symbols.<EXT>
+#                                                             (the .pdb or dSYM files: required on
+#                                                             windows-*-msvc and macos-*, copied
 #                                                             elsewhere if it is there)
 #   the TESTLOGs, concatenated                             -> <PREFIX><VERSION>-tests.txt
 # where EXT is package-release.sh's (zip on windows-*, tar.gz on linux-* and macos-*), PREFIX is
@@ -55,12 +57,12 @@ for name in Shadertoy-OpenGL DenoiseSharpen NoOp; do
 done
 # (package-release.sh --shadertoy-osmesa: x64 MSVC only, osmesa-install has no MSVC OSMesa for ARM64)
 f=$dist/openfx-misc-Shadertoy-OSMesa-$version-$platform.$ext
-[ -f "$f" ] || [ "$platform" != windows-x86_64-msvc ] || err "$f not found"
+case "$platform" in windows-x86_64-msvc|macos-*) [ -f "$f" ] || err "$f not found" ;; esac
 [ ! -f "$f" ] || cp "$f" "$out/$prefix$version-Shadertoy-OSMesa.$ext"
-# (the .pdb files of the MSVC builds; the other builds have none)
-f=$dist/openfx-misc-symbols-$platform.zip
-case "$platform" in windows-*-msvc) [ -f "$f" ] || err "$f not found" ;; esac
-[ ! -f "$f" ] || cp "$f" "$out/$prefix$version-symbols.zip"
+# (the .pdb files of the MSVC builds, the dSYM files of the macOS builds)
+f=$dist/openfx-misc-symbols-$platform.$ext
+case "$platform" in windows-*-msvc|macos-*) [ -f "$f" ] || err "$f not found" ;; esac
+[ ! -f "$f" ] || cp "$f" "$out/$prefix$version-symbols.$ext"
 for log in "$@"; do
     [ -f "$log" ] || err "$log not found"
     printf '==== %s\n' "$(basename "$log")"

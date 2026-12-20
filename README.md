@@ -136,8 +136,9 @@ as `Natron-2.5.0`) and for builds that a maintainer starts by hand:
    set), with `-Shadertoy-OpenGL.zip`, `-Shadertoy-OSMesa.zip` (x64), `-DenoiseSharpen.zip`,
    `-NoOp.zip`, `-symbols.zip` (the debug symbols) and `-tests.txt` (the test results), for
    `windows-x86_64-msvc` and `windows-arm64x-msvc`; for `macos-arm64` (Apple silicon, macOS 14
-   or later), the same as `.tar.gz` files, without OSMesa and debug symbols. They are deleted
-   after 30 days, but the two latest builds of each platform are always kept.
+   or later), the same as `.tar.gz` files, with the OSMesa Shadertoy (also in the full set) and
+   the debug symbols as dSYM bundles. They are deleted after 30 days, but the two latest builds
+   of each platform are always kept.
 
    Artifacts are deleted by GitHub after 90 days. If there is none, you can
    [compile the plugins](#using-cmake) yourself (CMake's

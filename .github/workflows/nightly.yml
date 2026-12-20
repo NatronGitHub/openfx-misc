@@ -34,10 +34,10 @@ name: Weekly extra builds
 # workflows weekly_key.yml and weekly_release.yml, pinned to one Natron commit (the six lines marked
 # NATRON_CI, updated together):
 # - Build key: the key job computes it on every run from key_inputs' lines (this commit, the
-#   openfx and SupportExt submodules, and the prebuilt OSMesa of the x64 MSVC Shadertoy: its
-#   osmesa-install release and the pinned SHA256 of its asset; no SDK), shows it in the run
-#   summary and records it as the weekly-key artifact. With the published packages, each build
-#   also gets its <PREFIX><id>-build-key.txt and -build-inputs.txt on natron_testing.
+#   openfx and SupportExt submodules, and the prebuilt OSMesa of the x64 MSVC and macOS arm64
+#   Shadertoy: its osmesa-install release and the pinned SHA256 of its assets; no SDK), shows it
+#   in the run summary and records it as the weekly-key artifact. With the published packages,
+#   each build also gets its <PREFIX><id>-build-key.txt and -build-inputs.txt on natron_testing.
 # - Pinned or rolling: only a fully pinned job (a pinned container or SDK, and pinned sources) may
 #   skip a scheduled run whose build key is unchanged. No job here is fully pinned: each installs a
 #   toolchain or packages at run time (or builds nothing), so every job runs every week, and the
@@ -155,10 +155,12 @@ jobs:
           # pinned SHA256, from fetch-osmesa.sh, which fails if it is not listed, e.g. a release
           # before r4, which has no MSVC archive)
           sha=$(.github/tools/fetch-osmesa.sh --sha "$OSMESA_RELEASE" windows-msvc-mt-x86_64)
+          sha_mac=$(.github/tools/fetch-osmesa.sh --sha "$OSMESA_RELEASE" macos14-arm64)
           { echo "self=$GITHUB_SHA"
             git ls-tree HEAD | awk '$2 == "commit" {print "submodule." $4 "=" $3}'
             echo "osmesa=$OSMESA_RELEASE"
-            echo "osmesa.windows-msvc-mt-x86_64=$sha"; } > key-inputs.txt
+            echo "osmesa.windows-msvc-mt-x86_64=$sha"
+            echo "osmesa.macos14-arm64=$sha_mac"; } > key-inputs.txt
           cat key-inputs.txt
           grep -qx 'submodule\.openfx=[0-9a-f]*' key-inputs.txt && grep -qx 'submodule\.SupportExt=[0-9a-f]*' key-inputs.txt
           { echo "lines<<EOF_INPUTS"; cat key-inputs.txt; echo "EOF_INPUTS"
@@ -183,17 +185,19 @@ jobs:
   # and smoke tests have passed, Natron's testing bundles (Misc, CImg and Shadertoy, OpenGL only,
   # at the root, and openfx-misc-testing/, as the Rocky Linux 9 ones of ci.yml) are uploaded as
   # openfx-misc-build-macos_arm64-testing (kept 7 days), which natron-testing.yml publishes as
-  # openfx-misc-build-macos_arm64-testing.zip, and the downloads (package-release.sh: the full
-  # set, Shadertoy (OpenGL only: no OSMesa build here), DenoiseSharpen and NoOp, each a .tar.gz)
-  # with their test results, under dated names, as pkg-macos-arm64, which publish_macos puts on
-  # the natron_testing release. Its pkg output says that pkg-macos-arm64 was uploaded (only the
+  # openfx-misc-build-macos_arm64-testing.zip, and the downloads (package-release.sh, as
+  # release.yml's: the full set, whose Shadertoy is the OSMesa one, Shadertoy OpenGL and OSMesa,
+  # DenoiseSharpen and NoOp, each a .tar.gz) with the debug symbols (a dSYM per binary) and
+  # their test results, under dated names, as pkg-macos-arm64, which publish_macos puts on the
+  # natron_testing release. Its pkg output says that pkg-macos-arm64 was uploaded (only the
   # release leg sets it: the other legs' empty value doesn't replace it).
   # Rolling: MacPorts (setup-macports) and the runner's Xcode
   macos:
     name: macOS 15 ${{ matrix.name }}
     if: inputs.only != 'windows-msvc' && inputs.only != 'windows'
-    # release: also the standalone bundles' tests and the packages (the render and smoke tests
-    # alone take about 20 minutes)
+    # release: also the standalone and OSMesa bundles, their tests, the debug symbols and the
+    # packages (about 25 minutes: the render and smoke tests take about 20, the OSMesa build and
+    # render test 1 to 4 in release.yml's runs)
     timeout-minutes: ${{ matrix.published && 45 || 30 }}
     runs-on: macos-15
     outputs:
@@ -202,18 +206,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # release: as the macOS build of release.yml (arm64 only, without the OSMesa Shadertoy;
-          # with the Test bundle and hostDemo): deployed, no OpenMP (MacPorts' libomp has minos
-          # 15, so release bundles with it would not load on macOS 14), for macOS 14.0 (Natron
-          # 2.6's baseline; OFX_DEPLOY_STRICT_MINOS: a bundled library for a newer macOS fails),
-          # with the standalone DenoiseSharpen and NoOp bundles (OFXMISC_STANDALONE_BUNDLES,
-          # installed in their own prefixes). The other builds target the runner's macOS, not 14.0.
+          # release: as the macOS build of release.yml (arm64 only; with the Test bundle and
+          # hostDemo): deployed, no OpenMP (MacPorts' libomp has minos 15, so release bundles
+          # with it would not load on macOS 14), for macOS 14.0 (Natron 2.6's baseline;
+          # OFX_DEPLOY_STRICT_MINOS: a bundled library for a newer macOS fails), with the
+          # standalone DenoiseSharpen and NoOp bundles (OFXMISC_STANDALONE_BUNDLES, installed in
+          # their own prefixes) and the OSMesa Shadertoy (a build of its own, below), and -g for
+          # the debug symbols (dsymutil; -g doesn't change the code). The other builds target the
+          # runner's macOS, not 14.0.
           - name: release # as the macOS build of release.yml
             config: release
             # (Python3_EXECUTABLE: MacPorts' Python, which has NumPy, for MatchGrade's Pitie ctests:
             # find_package(Python3) would take a framework Python first, without NumPy;
             # MATCHGRADE_REQUIRE_NUMPY: or a configure error)
-            options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DOFX_DEPLOY_BUNDLES=ON -DOFX_USE_OPENMP=OFF -DOFX_BUILD_HOSTDEMO=ON -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 -DOFX_DEPLOY_STRICT_MINOS=ON '-DOFXMISC_STANDALONE_BUNDLES=DenoiseSharpen;NoOp' -DPython3_EXECUTABLE=/opt/local/bin/python3.14 -DMATCHGRADE_REQUIRE_NUMPY=ON
+            options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DOFX_DEPLOY_BUNDLES=ON -DOFX_USE_OPENMP=OFF -DOFX_BUILD_HOSTDEMO=ON -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 -DOFX_DEPLOY_STRICT_MINOS=ON '-DOFXMISC_STANDALONE_BUNDLES=DenoiseSharpen;NoOp' -DCMAKE_CXX_FLAGS=-g -DPython3_EXECUTABLE=/opt/local/bin/python3.14 -DMATCHGRADE_REQUIRE_NUMPY=ON
             rendertest: true
             published: true
           - name: debug
@@ -271,6 +277,22 @@ jobs:
           else
             cmake --install build --prefix "$PWD/install-${{ matrix.config }}"
           fi
+      - name: Build Shadertoy with OSMesa (prebuilt OSMesa)
+        # published: as release.yml's (its Shadertoy-only options, with osmesa-install's
+        # macos14-arm64 OSMesa and LLVM of OSMESA_RELEASE, static, pinned in
+        # .github/parameters/osmesa-install.sha256 and in the build key), arm64 only, with -g
+        if: matrix.published
+        run: |
+          .github/tools/fetch-osmesa.sh "$OSMESA_RELEASE" macos14-arm64 "$PWD/osmesa"
+          cmake -S . -B build-osmesa -G Ninja -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DBUILD_TESTING=OFF \
+              -DOFX_DEPLOY_BUNDLES=ON -DBUILD_MISC=OFF -DBUILD_CIMG_PLUGINS=OFF -DOSMESA_PKGCONFIG_STATIC=ON \
+              -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 -DOFX_USE_OPENMP=OFF -DOFX_DEPLOY_STRICT_MINOS=ON \
+              -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_CXX_FLAGS=-g \
+              -DUSE_OSMESA=ON "-DOSMESA_PATH=$PWD/osmesa/osmesa" "-DLLVM_PATH=$PWD/osmesa/llvm" \
+              "-DOSMESA_LICENSES_DIR=$PWD/osmesa/licenses"
+          cmake --build build-osmesa -j4
+          cmake --install build-osmesa --prefix "$PWD/install-shadertoy-osmesa"
+          otool -L install-shadertoy-osmesa/OFX/Plugins/Shadertoy.ofx.bundle/Contents/MacOS/Shadertoy.ofx
       - name: Check the binaries (macOS 14.0, no bundled library)
         # published: every plug-in binary targets macOS 14.0 (the minos of its LC_BUILD_VERSION:
         # OFX_DEPLOY_STRICT_MINOS checks only bundled libraries), and no bundle has bundled
@@ -299,20 +321,26 @@ jobs:
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
       - name: Load test
         # (test-results/: the test results published with the weekly packages; published: the
-        # standalone bundles too)
+        # standalone and OSMesa bundles too)
         run: |
           mkdir -p test-results
           { .github/tools/loadtest.sh install-${{ matrix.config }}
             if [ "${{ matrix.published }}" = true ]; then
               .github/tools/loadtest.sh install-denoisesharpen
               .github/tools/loadtest.sh install-noop
+              .github/tools/loadtest.sh install-shadertoy-osmesa
             fi; } 2>&1 | tee test-results/loadtest.txt
       - name: Unload test
-        # dlclose() really unloads each binary (CImg.ofx too, on macOS: #449)
+        # dlclose() really unloads each binary (CImg.ofx too, on macOS: #449), except the OSMesa
+        # Shadertoy, a known limitation (README.md), reported as a warning (as release.yml)
         run: |
           prefixes=(install-${{ matrix.config }})
           [ "${{ matrix.published }}" != true ] || prefixes+=(install-denoisesharpen install-noop)
-          .github/tools/unloadtest.sh "${prefixes[@]}" 2>&1 | tee test-results/unloadtest.txt
+          { .github/tools/unloadtest.sh "${prefixes[@]}"
+            if [ "${{ matrix.published }}" = true ]; then
+              .github/tools/unloadtest.sh --known-tls https://github.com/NatronGitHub/openfx-misc/blob/master/README.md#binary-downloads \
+                  install-shadertoy-osmesa
+            fi; } 2>&1 | tee test-results/unloadtest.txt
       # (the release build: matrix.rendertest; OpenMP pow2: only the renders of matrix.rendertest_only)
       - name: Render test (hostDemo)
         if: matrix.rendertest || matrix.rendertest_only
@@ -343,6 +371,38 @@ jobs:
               SMOKETEST_BUNDLES="net.sf.openfx.NoOpPlugin:1" HOSTDEMO="$PWD/install-${{ matrix.config }}/bin/hostDemo" \
                   .github/tools/smoketest.sh install-noop
             fi; } 2>&1 | tee test-results/smoketest.txt
+      - name: Render test of the OSMesa Shadertoy
+        # published: as release.yml (describe, render on the CPU, each context, depth and preset),
+        # with the arm64 hostDemo of the release build
+        if: matrix.published
+        timeout-minutes: 15
+        run: |
+          .github/tools/render-shadertoy-osmesa.sh install-shadertoy-osmesa/OFX/Plugins install-${{ matrix.config }}/bin/hostDemo 2>&1 |
+              tee test-results/render-shadertoy-osmesa.txt
+      - name: Debug symbols (dSYM)
+        # published (also on branches, so that a manual run tests it): a dSYM of each shipped
+        # binary, made from the installed binary (its UUID) and the build's objects (-g), laid out
+        # as the MSVC symbols (MacOS/, and Shadertoy-OSMesa/MacOS/ for the OSMesa Shadertoy; the
+        # binaries are not stripped), each checked for DWARF, in
+        # symbols/openfx-misc-symbols-macos-arm64.tar.gz, which the weekly packages copy
+        if: matrix.published
+        run: |
+          sym=openfx-misc-symbols-macos-arm64
+          mkdir -p "symbols/$sym/MacOS" "symbols/$sym/Shadertoy-OSMesa/MacOS"
+          for f in install-${{ matrix.config }}/OFX/Plugins/{Misc,CImg,Shadertoy}.ofx.bundle/Contents/MacOS/*.ofx \
+              install-denoisesharpen/OFX/Plugins/*.ofx.bundle/Contents/MacOS/*.ofx \
+              install-noop/OFX/Plugins/*.ofx.bundle/Contents/MacOS/*.ofx; do
+            dsymutil "$f" -o "symbols/$sym/MacOS/$(basename "$f").dSYM"
+          done
+          f=install-shadertoy-osmesa/OFX/Plugins/Shadertoy.ofx.bundle/Contents/MacOS/Shadertoy.ofx
+          dsymutil "$f" -o "symbols/$sym/Shadertoy-OSMesa/MacOS/Shadertoy.ofx.dSYM"
+          for d in "symbols/$sym"/MacOS/*.dSYM "symbols/$sym"/Shadertoy-OSMesa/MacOS/*.dSYM; do
+            dwarfdump --uuid "$d"
+            # (a dSYM without DWARF, a few kB: the objects had no -g)
+            [ -n "$(find "$d/Contents/Resources/DWARF" -type f -size +32k)" ] || { echo "::error::$d has no debug info"; exit 1; }
+          done
+          (cd symbols && COPYFILE_DISABLE=1 tar -czf "$sym.tar.gz" "$sym")
+          ls -l "symbols/$sym.tar.gz"
       # published, on master (NATRON_TESTING): the steps below run only when every test above has
       # passed, so that only tested bundles and packages are uploaded
       - name: Natron's testing bundles
@@ -361,15 +421,18 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Weekly packages
-        # the downloads, as release.yml's (without the OSMesa Shadertoy), under the dated names that
-        # publish_macos puts on the natron_testing release (.github/tools/weekly-packages.sh)
+        # the downloads, as release.yml's (the full set with the OSMesa Shadertoy), and the debug
+        # symbols of the step above, under the dated names that publish_macos puts on the
+        # natron_testing release (.github/tools/weekly-packages.sh)
         if: matrix.published && env.NATRON_TESTING == 'true'
         run: |
           .github/tools/package-release.sh --platform macos-arm64 --out dist \
               --full install-${{ matrix.config }}/OFX/Plugins --shadertoy-gl install-${{ matrix.config }}/OFX/Plugins \
+              --shadertoy-osmesa install-shadertoy-osmesa/OFX/Plugins \
               --denoisesharpen install-denoisesharpen/OFX/Plugins --noop install-noop/OFX/Plugins
+          cp symbols/openfx-misc-symbols-macos-arm64.tar.gz dist/
           .github/tools/weekly-packages.sh macos-arm64 dist weekly test-results/loadtest.txt test-results/unloadtest.txt \
-              test-results/rendertest.txt test-results/smoketest.txt
+              test-results/rendertest.txt test-results/smoketest.txt test-results/render-shadertoy-osmesa.txt
       - name: Upload the weekly packages
         if: matrix.published && env.NATRON_TESTING == 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
