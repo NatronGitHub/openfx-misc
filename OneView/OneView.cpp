@@ -19,7 +19,7 @@
 
 /*
  * OFX OneView plugin.
- * Takes one view from the input.
+ * Outputs a single view of a multi-view input.
  */
 
 #include "ofxsProcessing.H"
@@ -33,7 +33,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kPluginName "OneViewOFX"
 #define kPluginGrouping "Views"
-#define kPluginDescription "Takes one view from the input."
+#define kPluginDescription "Outputs a single view of a multi-view input."
 #define kPluginIdentifier "net.sf.openfx.oneViewPlugin"
 // version 2.1: works on hosts without the multiview suites (OFX 1.4): it then has one view, and View
 // is hidden; View is the host's view chooser param where it has one, else a view index (by default

@@ -80,12 +80,12 @@ private:
 #define kPluginName "MergeOFX"
 #define kPluginGrouping "Merge"
 #define kPluginDescriptionStart \
-    "Pixel-by-pixel merge operation between two or more inputs.\n" \
+    "Combines two or more inputs, pixel by pixel, with the selected operator.\n" \
     "Input A is first merged with B (or with a black and transparent background if B is not connected), then A2, if connected, is merged with the intermediary result, then A3, etc.\n\n" \
     "A description of most operators is available in the W3C Compositing and Blending Level 1 Recommendation https://www.w3.org/TR/compositing-1/ and a complete explanation of the Porter-Duff compositing operators can be found in \"Compositing Digital Images\", by T. Porter and T. Duff (Proc. SIGGRAPH 1984) http://keithp.com/~keithp/porterduff/p253-porter.pdf\n" \
     "\n"
 #define kPluginDescriptionStartRoto \
-    "Pixel-by-pixel merge operation between two inputs using and external alpha channel for input A.\n" \
+    "Combines two inputs, pixel by pixel, with an external alpha channel for input A.\n" \
     "All channels from input A are merged with those from B, using RotoMask as the alpha channel for input A: the alpha channel from A is thus merged onto the alpha channel from B using the RotoMask as the alpha value (\"a\" in the formulas).\n" \
     "This may be useful, for example, to \"paint\" alpha values from A onto the alpha channel of B using a given operation with an external alpha mask (which may be opaque even where the alpha channel of A is zero).\n\n" \
     "A description of most operators is available in the W3C Compositing and Blending Level 1 Recommendation https://www.w3.org/TR/compositing-1/ and a complete explanation of the Porter-Duff compositing operators can be found in \"Compositing Digital Images\", by T. Porter and T. Duff (Proc. SIGGRAPH 1984) http://keithp.com/~keithp/porterduff/p253-porter.pdf\n" \
@@ -215,11 +215,11 @@ enum MergePluginEnum
 
 #define kParamAlphaMasking "screenAlpha"
 #define kParamAlphaMaskingLabel "Alpha masking"
-#define kParamAlphaMaskingHint "When enabled, the input images are unchanged where the other image has 0 alpha, and" \
-    " the output alpha is set to a+b - a*b. When disabled the alpha channel is processed as " \
+#define kParamAlphaMaskingHint "When enabled, where one input has alpha 0, the other one passes through unchanged, and" \
+    " the output alpha is the union a+b - a*b. When disabled the alpha channel is processed as " \
     "any other channel. Option is disabled for operations where it does not apply or makes no difference."
-#define kParamAlphaMaskingHintV3 "When enabled, the input images are unchanged where the other image has 0 alpha, and" \
-    " the output alpha is set to a+b - a*b (or max(a, b) if a or b is outside [0, 1]). Where both alphas are not 0, " \
+#define kParamAlphaMaskingHintV3 "When enabled, where one input has alpha 0, the other one passes through unchanged, and" \
+    " the output alpha is the union a+b - a*b (or max(a, b) if a or b is outside [0, 1]). Where both alphas are not 0, " \
     "the color is A(1-b) + B(1-a) plus a blend term on the premultiplied colors, which is the operator where both inputs " \
     "are opaque. When disabled the alpha channel is processed as " \
     "any other channel. Option is disabled for operations where it does not apply or makes no difference."
@@ -307,7 +307,7 @@ enum RangeFromEnum
 #define kRotoMaskPlaneID "RotoMask"
 
 #define kClipA "A"
-#define kClipAHint "The image sequence to merge with input B."
+#define kClipAHint "The image combined with B by the operator (A in the formulas)."
 #define kClipB "B"
 #define kClipBHint "The main input. This input is passed through when the merge node is disabled."
 // in the filter context, B is the mandated Source clip (ofxImageEffectContexts.rst, The Filter Context)

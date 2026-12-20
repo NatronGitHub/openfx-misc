@@ -54,11 +54,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamMirrorFlip "flip"
 #define kParamMirrorFlipLabel "Vertical (flip)"
-#define kParamMirrorFlipHint "Upside-down (swap top and bottom). Only possible if input is not interlaced."
+#define kParamMirrorFlipHint "Flip vertically: the top and the bottom of the image change places. Only possible if input is not interlaced."
 
 #define kParamMirrorFlop "flop"
 #define kParamMirrorFlopLabel "Horizontal (flop)"
-#define kParamMirrorFlopHint "Mirror image (swap left and right)"
+#define kParamMirrorFlopHint "Flip horizontally: the left and the right of the image change places."
 
 #define kParamMirrorAround "mirrorAround"
 #define kParamMirrorAroundLabel "Mirror Around"

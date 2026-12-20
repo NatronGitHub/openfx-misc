@@ -44,10 +44,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kPluginName "TimeDissolveOFX"
 #define kPluginGrouping "Merge"
-#define kPluginDescription "Dissolves between two inputs, starting the dissolve at the in frame and ending at the out frame.\n" \
+#define kPluginDescription "Cross-fades from input A to input B over the frames from In to Out.\n" \
     "The In and Out frames are part of the dissolve: the frame before In shows only A, and the frame after Out shows only B. " \
     "For example, with In 1 and Out 10, frame 0 is A, frames 1 to 10 mix A and B, and frame 11 is B.\n" \
-    "You can specify the dissolve curve over time, if the OFX host supports it (else it is a traditional smoothstep)."
+    "The Curve parameter shapes the dissolve on hosts that support parametric parameters (elsewhere, the dissolve is a smoothstep)."
 
 #define kPluginIdentifier "net.sf.openfx.TimeDissolvePlugin"
 // History:
@@ -77,12 +77,12 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamCurve "dissolveCurve"
 #define kParamCurveLabel "Curve"
-#define kParamCurveHint "Shape of the dissolve. Horizontal value is from 0 to 1: 0 is the frame before the In frame and should have a value of 0; 1 is the frame after the Out frame and should have a value of 1."
+#define kParamCurveHint "Shape of the dissolve: the amount of B (vertical, clamped to [0, 1]) as a function of time (horizontal, from 0 at the frame before In to 1 at the frame after Out). For a dissolve that starts on A and ends on B, the curve goes from 0 at 0 to 1 at 1."
 
 #define kClipA "A"
-#define kClipAHint "The input you intend to dissolve from."
+#define kClipAHint "The clip shown before the dissolve, up to the frame before In."
 #define kClipB "B"
-#define kClipBHint "The input you intend to dissolve to."
+#define kClipBHint "The clip shown after the dissolve, from the frame after Out."
 // in the filter context, B is the mandated Source clip (ofxImageEffectContexts.rst, The Filter Context)
 inline const char*
 clipBName(ContextEnum context)

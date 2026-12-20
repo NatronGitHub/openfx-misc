@@ -84,13 +84,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamFadeIn "fadeIn"
 #define kParamFadeInLabel "Fade In"
-#define kParamFadeInHint "Number of frames to fade in from black at the beginning of the first clip. With N frames, the first N frames are weighted by (1/(N+1))^2, (2/(N+1))^2... (N/(N+1))^2, and the next one is not faded."
-#define kParamFadeInHintV1 "Number of frames to fade in from black at the beginning of the first clip. With N frames, the first N frames are weighted by 1/(N+1), 2/(N+1)... N/(N+1), and the next one is not faded."
+#define kParamFadeInHint "How many of the opening frames of the first clip fade up from black. With N frames, the first N frames are weighted by (1/(N+1))^2, (2/(N+1))^2... (N/(N+1))^2, and the next one is not faded."
+#define kParamFadeInHintV1 "How many of the opening frames of the first clip fade up from black. With N frames, the first N frames are weighted by 1/(N+1), 2/(N+1)... N/(N+1), and the next one is not faded."
 
 #define kParamFadeOut "fadeOut"
 #define kParamFadeOutLabel "Fade Out"
-#define kParamFadeOutHint "Number of frames to fade out to black at the end of the last clip. With N frames, the last N frames are weighted by (N/(N+1))^2... (2/(N+1))^2, (1/(N+1))^2."
-#define kParamFadeOutHintV1 "Number of frames to fade out to black at the end of the last clip. With N frames, the last N frames are weighted by N/(N+1)... 2/(N+1), 1/(N+1)."
+#define kParamFadeOutHint "How many of the closing frames of the last clip fade down to black. With N frames, the last N frames are weighted by (N/(N+1))^2... (2/(N+1))^2, (1/(N+1))^2."
+#define kParamFadeOutHintV1 "How many of the closing frames of the last clip fade down to black. With N frames, the last N frames are weighted by N/(N+1)... 2/(N+1), 1/(N+1)."
 
 #define kParamCrossDissolve "crossDissolve"
 #define kParamCrossDissolveLabel "Cross Dissolve"

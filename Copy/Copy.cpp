@@ -87,7 +87,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamFrom "from"
 #define kParamFromLabel "Copy"
-#define kParamFromHint "Copy this channel of A to the output channel at its right (To). None (0 on hosts with " \
+#define kParamFromHint "The channel of A that is written to the output channel named on the same line (To). None (0 on hosts with " \
     "multiple layers) writes 0; on hosts with multiple layers, 1 writes 1."
 #define kParamTo "to"
 #define kParamToLabel "To"
@@ -112,8 +112,8 @@ static constexpr int kChannelPairs = 4;
 
 #define kParamLayerCopy "layerCopy"
 #define kParamLayerCopyLabel "Layer Copy"
-#define kParamLayerCopyHint "Copy these channels of the color layer from A to B, if they exist in A. If they are not " \
-    "in A, B is left as it is: RGBA copies all the color channels that A has."
+#define kParamLayerCopyHint "The channels of the color layer copied from A to B, for those that A has; the others keep the " \
+    "values of B: RGBA copies all the color channels that A has."
 #define kParamLayerCopyOptionNone "None", "Copy no channel.", "none"
 #define kParamLayerCopyOptionRGB "RGB", "Copy the red, green and blue channels.", "rgb"
 #define kParamLayerCopyOptionRGBA "RGBA", "Copy the red, green, blue and alpha channels.", "rgba"

@@ -37,7 +37,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kPluginName "SideBySideOFX"
 #define kPluginGrouping "Views/Stereo"
-#define kPluginDescription "Put two views of the input next to each other: by default the first two views."
+#define kPluginDescription "Places two views of the input side by side, by default the first two."
 #define kPluginIdentifier "net.sf.openfx.sideBySidePlugin"
 // version 1.1: works on hosts without the multiview suites (OFX 1.4): it then has one view; View 1
 // and View 2 are the host's view chooser params where it has them, else view indices (by default

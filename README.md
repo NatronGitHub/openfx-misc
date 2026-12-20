@@ -277,11 +277,11 @@ grouping).
 * FrameHoldOFX: Hold a frame, or subsample the input frames.
 * FrameRangeOFX: Change the frame range of a clip. Useful with AppendClip
 * NoTimeBlurOFX: Round fractional frames to integer values.
-* RetimeOFX: Change the timing of the input clip.
+* RetimeOFX: Play the input clip at another speed.
 * SlitScan: Per-pixel retiming.
 * TimeBlurOFX: Average frames over a fractional shutter period.
 * TimeBufferRead/TimeBufferWrite: Read from an buffer written during a previous render.
-* TimeOffsetOFX: Move the input clip forward or backward in time.
+* TimeOffsetOFX: Shift the input clip by a number of frames, or play it backwards.
 
 ### Channel
 
@@ -306,7 +306,7 @@ grouping).
 * HueCorrectOFX: Apply hue-dependent color adjustments using lookup curves.
 * HueShiftOFX: Shift the hue and change the saturation in CIE XYZ space, with a single 3x3 matrix.
 * InvertOFX: Inverse the selected channels.
-* Log2LinOFX: Convert from/to the logarithmic space used by Cineon files
+* Log2LinOFX: Convert between the Cineon log encoding and linear
 * MatchGrade: Match the colours of one clip to another with a 3D LUT or a CDL, from a graded version of the same shot or from a different clip.
 * Math/AddOFX: Add a constant to the selected channels.
 * Math/ClipTestOFX: Draw zebra stripes on all pixels outside of the specified range.
@@ -318,7 +318,7 @@ grouping).
 * Quantize: Reduce the number of color levels with posterization or dithering.
 * RolloffContrastOFX: Change the contrast around a center value, with soft shoulders that roll off towards black and white.
 * SaturationOFX: Modify the color saturation of an image.
-* SoftClipOFX: Compress high-dynamic-range colors into the 0-1 range, optionally preserving their hue.
+* SoftClipOFX: Bring colors above 1 smoothly under 1 instead of clipping them, optionally preserving their hue.
 * Threshold: Threshold the selected channels to bring them within the 0-1 range.
 * ToeOFX: Lift the black level with a rolloff that leaves the whites unchanged.
 * Transform/RGB709ToLab and LabToRGB709: Convert to/from Lab color representation.
@@ -385,25 +385,25 @@ grouping).
 
 * AddMixOFX: Add A and B, each weighted by a curve of the alpha of A.
 * ContactSheetOFX: Make a contact sheet from several inputs or frames.
-* CopyRectangleOFX: Copies a rectangle from the input A to the input B in output.
+* CopyRectangleOFX: Output B with a rectangle of A pasted into it.
 * DissolveOFX: Weighted average of two inputs.
-* KeyMixOFX: Copies A to B only where Mask is non-zero.
+* KeyMixOFX: Mix A into B through a mask.
 * LayerContactSheetOFX: Make a contact sheet from layers.
-* MergeOFX: Pixel-by-pixel merge operation between the two inputs.
+* MergeOFX: Combine two or more inputs pixel by pixel, with one of many operators.
 * PreMultOFX/UnpremultOFX: Multiply/divide the selected channels by alpha (or another channel).
-* SwitchOFX: Lets you switch between any number of inputs.
+* SwitchOFX: Output one of the inputs, chosen by number.
 * TimeDissolve: Dissolve from input A to input B over time.
 
 ### Transform
 
 * AdjustRoD: Enlarges the input image by a given amount, with copies of the closest edge pixel (default) or black and transparent pixels.
 * Card3DOFX: Transform an image as if it were projected on a 3D card.
-* CornerPinOFX and CornerPinMaskedOFX: Fit an image to another in translation, rotation, scale, and shear
+* CornerPinOFX and CornerPinMaskedOFX: Move up to four points of an image to new positions (translation, rotation, scale, shear or perspective)
 * CropOFX: Remove everything outside from the image of a rectangle.
 * IDistortOFX: Distort an image, based on a displacement map.
 * LensDistortionOFX: Apply nonlinear lens distortion.
 * MirrorOFX: Flip or flop the image.
-* PositionOFX: Translate image by an integer number of pixels.
+* PositionOFX: Move an image by a whole number of pixels.
 * Reformat: Convert image to a different image format and size.
 * SpriteSheet: Use an image as a sprite sheet.
 * STMapOFX: Move pixels around an image, based on a UVmap.
@@ -415,11 +415,11 @@ grouping).
 These plugins are compatible with the Sony Vegas and Nuke [multiview extensions](http://openeffects.org/standard_changes/multi-view-effects).
 
 * JoinViewsOFX: Join two inputs into a multiview output: the Left input gives the first view, the Right input every other view.
-* OneViewOFX: Takes one view from the input.
-* Stereo/AnaglyphOFX: Make an anaglyph image out of two views of the input: by default the first two views.
+* OneViewOFX: Output a single view of a multi-view input.
+* Stereo/AnaglyphOFX: Combine two views of the input into one anaglyph image, by default the first two.
 * Stereo/MixViewsOFX: Mix two views together: by default the first two views.
-* Stereo/ReConvergeOFX: Shift convergence so that a tracked point appears at screen-depth, using a disparity input.
-* Stereo/SideBySideOFX: Put two views of the input next to each other: by default the first two views.
+* Stereo/ReConvergeOFX: Shift the views horizontally so that a chosen point sits on the screen plane, using a disparity input.
+* Stereo/SideBySideOFX: Place two views of the input side by side, by default the first two.
 
 ### Other
 

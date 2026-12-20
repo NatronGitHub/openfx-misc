@@ -138,7 +138,7 @@ enum RowOrderEnum {
 "How image columns are populated."
 #define kParamColumnOrderOptionLeftRight "LeftRight", "From left to right column.", "leftright"
 #define kParamColumnOrderOptionRightLeft "RightLeft", "From right to left column.", "rightleft"
-#define kParamColumnOrderOptionSnake "Snake", "In alternate directions, starting from left to right: the first row filled (the top or the bottom one, see Row Order) from left to right, the next one from right to left, and so on.", "snake"
+#define kParamColumnOrderOptionSnake "Snake", "Rows alternate their direction: the first row filled (the top or the bottom one, see Row Order) from left to right, the next one from right to left, and so on.", "snake"
 enum ColumnOrderEnum {
     eColumnOrderLeftRight = 0,
     eColumnOrderRightLeft,

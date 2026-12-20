@@ -37,11 +37,11 @@
 #define kParamBeforeAfterOptionOriginal "Original", "Return the original frame from the source, even if it is out of the frame range.", "original"
 #define kParamBeforeAfterOptionHold "Hold", "Return the nearest frame within the frame range.", "hold"
 #define kParamBeforeAfterOptionBlack "Black", "Return an empty frame.", "black"
-#define kParamBeforeAfterOptionLoop "Loop", "Substitutes an equal number of frames, effectively creating a clip loop.", "loop"
-#define kParamBeforeAfterOptionBounce "Bounce", "Substitutes a reversed equal number of frames, creating a clip bounce.", "bounce"
+#define kParamBeforeAfterOptionLoop "Loop", "Repeat the frame range over and over, so that the clip loops.", "loop"
+#define kParamBeforeAfterOptionBounce "Bounce", "Play the frame range alternately backwards and forwards, so that the clip bounces.", "bounce"
 // FrameRange shipped Bounce with the duplicate id "loop". Natron restores a choice by index if the id
 // at that index still matches, else by id, so changing it would reload old Bounce projects as Loop.
-#define kParamBeforeAfterOptionBounceLegacy "Bounce", "Substitutes a reversed equal number of frames, creating a clip bounce.", "loop"
+#define kParamBeforeAfterOptionBounceLegacy "Bounce", "Play the frame range alternately backwards and forwards, so that the clip bounces.", "loop"
 
 namespace OFX {
 namespace FrameRangeBeforeAfter {

@@ -19,8 +19,7 @@
 
 /*
  * OFX TimeOffset plugin.
- * Move the input clip forward or backward in time.
- * This can also reverse the order of the input frames so that last one is first.
+ * Shifts the input clip in time, or plays it backwards.
  */
 
 #include <cmath> // std::trunc
@@ -38,8 +37,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kPluginName "TimeOffsetOFX"
 #define kPluginGrouping "Time"
-#define kPluginDescription "Move the input clip forward or backward in time. " \
-    "This can also reverse the order of the input frames so that last one is first."
+#define kPluginDescription "Shifts the input clip in time by a number of frames, and can also play it backwards."
 
 #define kPluginIdentifier "net.sf.openfx.timeOffset"
 // History:
@@ -87,7 +85,7 @@ enum RoundingModeEnum
 
 #define kParamReverseInput "reverseInput"
 #define kParamReverseInputLabel "Reverse Input"
-#define kParamReverseInputHint "Reverse the order of the input frames so that last one is first"
+#define kParamReverseInputHint "Play the input backwards: its last frame comes first."
 
 #define kParamClipToInputRange "clipToInputRange"
 #define kParamClipToInputRangeLabel "Clip to Input Range"

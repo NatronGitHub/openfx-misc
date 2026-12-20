@@ -74,7 +74,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginMaskedName "CornerPinMaskedOFX"
 #define kPluginGrouping "Transform"
 #define kPluginDescription \
-    "Allows an image to fit another in translation, rotation and scale.\n" \
+    "Moves up to four points of an image (From) to new positions (To), to fit it onto another image.\n" \
     "The resulting transform is a translation if 1 point is enabled, a " \
     "similarity if 2 are enabled, an affine transform if 3 are enabled, " \
     "and a homography if they are all enabled.\n" \
@@ -266,7 +266,7 @@ static const char* const kParamFrom[4] = {
 
 #define kGroupExtraMatrix "transformMatrix"
 #define kGroupExtraMatrixLabel "Extra Matrix"
-#define kGroupExtraMatrixHint "This matrix gets concatenated to the transform defined by the other parameters."
+#define kGroupExtraMatrixHint "An extra 3x3 matrix, combined with the transform that the other parameters define."
 #define kParamExtraMatrixRow1 "transform_row1"
 #define kParamExtraMatrixRow2 "transform_row2"
 #define kParamExtraMatrixRow3 "transform_row3"

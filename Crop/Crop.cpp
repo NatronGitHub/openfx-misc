@@ -82,7 +82,7 @@ static constexpr unsigned kVersionSmoothstepSoftness = 2;
 
 #define kParamBlackOutside "blackOutside"
 #define kParamBlackOutsideLabel "Black Outside"
-#define kParamBlackOutsideHint "Add 1 black and transparent pixel to the region of definition so that all the area outside the crop rectangle is black."
+#define kParamBlackOutsideHint "Add a one-pixel black and transparent border to the region of definition, so that the image is black everywhere outside the crop rectangle."
 
 #define kParamSoftness "softness"
 #define kParamSoftnessLabel "Softness"
