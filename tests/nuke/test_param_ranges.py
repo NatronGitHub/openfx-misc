@@ -2520,6 +2520,32 @@ if cases.MODULES["GodRays"].COMPAT:
         " ".join(_GR_KEPT),
         dict({_k: _gr[2][_k] for _k in ("gamma=0", "gamma=53")},
              **{"scale=-0.9": (205, 0.014), "scale=0": (16, 0.0059)}))
+# ZDefocusCImg's compatibility mode (cases/ZDefocusCImg.py): that build has
+# the reference's Disc edge as fitted to its renders (ZDefocus-compat.md,
+# section 2.1), so the probes that differed only by the Disc's edge match,
+# except at an Aspect Ratio of 2, 3 or 17 (measured with that build: 115
+# pixels by up to 0.0050, 85 by up to 0.0068 and 27 by up to 0.028). Above
+# an Aspect Ratio of 1 the disc of that build still differs a little (the
+# case "ZDefocus2 aspect 2" passes there only at its tolerance of 2e-3, and
+# is a known difference in the default build; the probe at 0.5 matches),
+# and at 17 the disc is about one pixel tall.
+if cases.MODULES["ZDefocusCImg"].COMPAT:
+    _zd = KNOWN_RENDERS["net.sf.cimg.CImgZDefocus"]
+    _ZD_MATCHED = ("aspectRatio=0.5", "depthOfFocus=11", "focus=-1",
+                   "focus=-10", "focus=2", "layerCurve=-1", "layerCurve=-50",
+                   "size=-989")
+    KNOWN_RENDERS["net.sf.cimg.CImgZDefocus"] = (
+        _zd[0] + "; in the compatibility mode, the probes that differed only "
+        "by the Disc's edge match, except at an Aspect Ratio of 2, 3 and 17 "
+        "(115 pixels by up to 0.0050, 85 by up to 0.0068 and 27 by up to "
+        "0.028), where the disc is wider than tall: above an Aspect Ratio of "
+        "1 it still differs a little in that build (the case at 2 passes "
+        "there only at its tolerance of 2e-3), and at 17 it is about one "
+        "pixel tall",
+        " ".join(_k for _k in _zd[1].split() if _k not in _ZD_MATCHED),
+        dict({_k: _b for _k, _b in _zd[2].items() if _k not in _ZD_MATCHED},
+             **{"aspectRatio=2": (117, 0.0052), "aspectRatio=3": (87, 0.0070),
+                "aspectRatio=17": (29, 0.029)}))
 EXPECTED_RENDERS = dict(KNOWN_RENDERS, **DOCUMENTED_RENDERS)
 
 
