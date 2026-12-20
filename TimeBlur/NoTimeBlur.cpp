@@ -23,7 +23,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // History:
 // version 1.0: initial version
 // version 1.1: a NULL Source image (disconnected input; render is called although isIdentity returned true,
-//              e.g. by hostDemo) renders black instead of crashing (SupportExt copyPixels)
+//              e.g. by hostDemo) renders black instead of crashing (SupportExt copyPixels);
+//              rint rounds a half to the even frame (10.5 gives 10, as C's rint), not up (#598)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -37,8 +38,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamRounding "rounding"
 #define kParamRoundingLabel "Rounding"
 #define kParamRoundingHint "Rounding type/operation to use when blocking fractional frames."
-#define kParamRoundingOptionRint "rint", "Round to the nearest integer value.", "rint"
-#define kParamRoundingOptionFloor "floor", "Round dound to the nearest integer value.", "floor"
+#define kParamRoundingOptionRint "rint", "Round to the nearest integer, halves to the even integer (9.5 and 10.5 give 10).", "rint"
+#define kParamRoundingOptionFloor "floor", "Round down to the nearest integer value.", "floor"
 #define kParamRoundingOptionCeil "ceil", "Round up to the nearest integer value.", "ceil"
 #define kParamRoundingOptionNone "none", "Do not round.", "none"
 #define kParamRoundingDefault eRoundingRint
@@ -96,7 +97,8 @@ NoTimeBlurPlugin::getSourceTime(double time)
 
     switch (rounding) {
     case eRoundingRint:
-        srcTime = std::floor(time + 0.5);
+        // a half to the even frame (in the default floating-point rounding mode)
+        srcTime = std::nearbyint(time);
         break;
     case eRoundingFloor:
         srcTime = std::floor(time);
