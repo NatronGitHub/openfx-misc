@@ -67,7 +67,8 @@
 #   (premult=Opaque, PreMultiplied or UnPreMultiplied: the clip preferences), is
 #   constant though it should not be (nonconst), or
 #   is not the same region of the full render (tile: for a --window render),
-#   renders the same image at different times (framesdiffer: --frames), has a time
+#   renders the same image at different times (framesdiffer: --frames), or different
+#   images (framessame: --frames), has a time
 #   domain (the getTimeDomain action, general context) other than the expected one
 #   (timedomain=min,max, or timedomain=default if the plugin lets the host use its default),
 #   has values outside [lo, hi] at the first time (range=lo,hi, normalized like mean=),
@@ -679,6 +680,10 @@ if out0:
             crcs = [(k.get("output") or {}).get("crc32") for k in renders]
             if len(set(crcs)) != len(crcs):
                 errors.append("the same image at different times: %s" % crcs)
+        elif expect == "framessame":
+            crcs = [(k.get("output") or {}).get("crc32") for k in renders]
+            if len(set(crcs)) != 1:
+                errors.append("different images at different times: %s" % crcs)
         elif expect == "tile":
             # the tile (render window) must be the same region of the full render, on every channel:
             # hostDemo writes the RGB of RGB and RGBA outputs to a PF file and the alpha of RGBA

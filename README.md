@@ -252,6 +252,7 @@ grouping).
 ### Draw
 
 * DiscBladesOFX: Generate a lens aperture shape (disc, or polygon with curved blades), to be used e.g. as the Filter input of ConvolveCImg.
+* DitherOFX: Add uniform random noise to hide the banding of quantized images.
 * GrainOFX: Add synthetic film grain, with presets of film stocks.
 * NoiseCImg: Generate different kinds of noise.
 * NoiseOFX: Generate a fractal gradient noise (fBm or turbulence), with a 2D transform and a 3D rotation of the noise.
@@ -297,6 +298,7 @@ grouping).
 * FillOFX: Replace the selected channels with a constant color, with a mask and a mix.
 * GradeOFX: Modify the tonal spread of an image from the white and black points.
 * HistEqCImg: Equalize the luminance histogram. 
+* HistogramOFX: Adjust the tonal range with input and output ranges and a gamma.
 * HSVToolOFX: Adjust hue, saturation and brightness, or perform color replacement.
 * HueCorrectOFX: Apply hue-dependent color adjustments using lookup curves.
 * HueShiftOFX: Shift the hue and change the saturation in CIE XYZ space, with a single 3x3 matrix.
@@ -311,6 +313,7 @@ grouping).
 * MinColorOFX: Offset the selected channels so that the darkest value of the image becomes a target value.
 * PLogLinOFX: Convert between linear and log representations using the Josh Pines log conversion.
 * Quantize: Reduce the number of color levels with posterization or dithering.
+* RolloffContrastOFX: Change the contrast around a center value, with soft shoulders that roll off towards black and white.
 * SaturationOFX: Modify the color saturation of an image.
 * SoftClipOFX: Compress high-dynamic-range colors into the 0-1 range, optionally preserving their hue.
 * Threshold: Threshold the selected channels to bring them within the 0-1 range.

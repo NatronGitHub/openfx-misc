@@ -521,20 +521,29 @@ def stats_spec(case):
     STATS_TOLERANCE and STATS_HISTOGRAM_TOLERANCE), "histogram" (True to
     compare the distributions too, default False) and "translate" (the
     Nuke knob and the OFX param that translate the pattern, default
-    translate and transformTranslate).
+    translate and transformTranslate), or "seed" instead (the Nuke knob, the
+    OFX param and the default value of a seed, a number that render k sets
+    to the case's value, or the default, plus k, for a pattern that has no
+    translation).
 
     Returns:
         (nuke knob, OFX param, base, offsets, step, lag, histogram): base is
         the case's translate in pixels (its Nuke knob value), offsets the
-        offset of each render in pixels, histogram STATS_HISTOGRAM or None.
+        offset of each render in pixels, histogram STATS_HISTOGRAM or None;
+        with "seed", base is the seed and offsets are (k, None).
     """
     spec = case["stats"]
-    nuke_knob, ofx_param = spec.get("translate",
-                                    ("translate", "transformTranslate"))
-    base = tuple(case["nuke"][1].get(nuke_knob, (0., 0.)))
-    offsets = [(STATS_OFFSET[0] * (k % STATS_COLUMNS),
-                STATS_OFFSET[1] * (k // STATS_COLUMNS))
-               for k in range(spec.get("samples", 16))]
+    if "seed" in spec:
+        nuke_knob, ofx_param, default = spec["seed"]
+        base = case["nuke"][1].get(nuke_knob, default)
+        offsets = [(k, None) for k in range(spec.get("samples", 16))]
+    else:
+        nuke_knob, ofx_param = spec.get("translate",
+                                        ("translate", "transformTranslate"))
+        base = tuple(case["nuke"][1].get(nuke_knob, (0., 0.)))
+        offsets = [(STATS_OFFSET[0] * (k % STATS_COLUMNS),
+                    STATS_OFFSET[1] * (k // STATS_COLUMNS))
+                   for k in range(spec.get("samples", 16))]
     step, lag = spec.get("step", 2), spec.get("lag", 8)
     if lag % step:
         raise CaseError("the lag %d is not a multiple of the step %d"
@@ -588,7 +597,9 @@ def _nuke_stats_lines(case, result_path):
         "nuke.frame(%d)" % frame,
         "results = {}",
         "for k, (dx, dy) in enumerate(%r):" % (offsets,),
-        "    n[%r].setValue([%r + dx, %r + dy])" % (knob, base[0], base[1]),
+        ("    n[%r].setValue(%r + dx)" % (knob, base)
+         if "seed" in case["stats"] else
+         "    n[%r].setValue([%r + dx, %r + dy])" % (knob, base[0], base[1])),
         "    rows = [[n.sample('rgba.red', x + 0.5, y + 0.5)",
         "             for x in range(0, %d, %d)]" % (cases.PROJECT[0], step),
         "            for y in range(0, %d, %d)]" % (cases.PROJECT[1], step),
@@ -616,9 +627,10 @@ def run_ofx_stats(prefix, case, work):
     os.makedirs(case_dir, exist_ok=True)
     results = []
     for dx, dy in offsets:
+        value = (base + dx if dy is None
+                 else [cases.cx(base[0] + dx), base[1] + dy])
         render = dict(case, region="project",
-                      ofx=(plugin, dict(params, **{
-                          param: [cases.cx(base[0] + dx), base[1] + dy]})))
+                      ofx=(plugin, dict(params, **{param: value})))
         del render["compare"]
         for old in glob.glob(os.path.join(case_dir, "out.*")):
             os.remove(old)

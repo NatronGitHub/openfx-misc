@@ -172,6 +172,8 @@ REFERENCE_SIDES = {
         "angle": ("insensitive", "insensitive"),
         "samples": ("clamped", "used"),
     },
+    # measured by the statistics cases of cases/Dither.py ("mono, mix 1.5")
+    "net.sf.openfx.Dither": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.DissolvePlugin": {"which": ("clamped", "clamped")},
     "net.sf.openfx.ExposurePlugin": {"mix": ("insensitive", "insensitive")},
     "net.sf.openfx.Fill": {"mix": ("clamped", "clamped")},
@@ -205,6 +207,7 @@ REFERENCE_SIDES = {
         "anamorphicSqueeze": ("insensitive", "insensitive"),
         "anamorphicTwist": ("insensitive", "insensitive"),
     },
+    "net.sf.openfx.Histogram": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.Log2Lin": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.MergePlugin": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.MinColor": {"target": ("insensitive", "insensitive")},
@@ -245,6 +248,10 @@ REFERENCE_SIDES = {
     "net.sf.openfx.Rectangle": {"softness": ("clamped", "used")},
     "net.sf.openfx.Reformat": {"reformatScale": ("error", "used")},
     "net.sf.openfx.Retime": {"shutter": ("insensitive", "insensitive")},
+    "net.sf.openfx.RolloffContrast": {
+        "range": ("insensitive", "used"),
+        "mix": ("clamped", "clamped"),
+    },
     "net.sf.openfx.STMap": {"blurScale": ("insensitive", "insensitive")},
     "net.sf.openfx.SaturationPlugin": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.TimeBlur": {
@@ -938,6 +945,11 @@ PROBE_CASE_NAMES = {
     "net.sf.openfx.ScreenKeyer": "ScreenKeyer blue screen",
     # the CDL's knobs matter only in a CDL render, locked so that the fit keeps them
     "net.sf.openfx.MatchGrade": "MatchGrade CDL render, locked",
+    # the defaults only clamp: every value of both ranges changes this one
+    cases.ofx_id("Histogram"): "Histogram input 0.2-0.5, gamma 2, output 0.1-0.9",
+    # the defaults are the identity: a shoulder at both ends, so that every
+    # param changes the render
+    cases.ofx_id("RolloffContrast"): "RolloffContrast contrast 2, soft clip 0.4",
 }
 
 # The params probed with another case than the plug-in's probe case:
@@ -962,6 +974,11 @@ PARAM_PROBE_CASE_NAMES = {
     "eu.cimg.EdgeDetect": {
         "threshold": "EdgeDetect defaults on the bokeh kernel"},
     cases.ofx_id("ExposurePlugin"): {"blackPoint": "Exposure stops 1"},
+    # the six shoulder values are read only with Override Values
+    cases.ofx_id("RolloffContrast"): {
+        _p: "RolloffContrast contrast 3, soft clip 0.3, override values"
+        for _p in ("slopeMagLow1", "slopeMagLow2", "blackLow",
+                   "slopeMagHigh1", "slopeMagHigh2", "whiteHigh")},
     cases.ofx_id("GodRays"): {
         "gamma": "GodRays scale 2, steps 3, from 2, to 0.25, gamma 2"},
     cases.ofx_id("HueShift"): {
@@ -1385,6 +1402,66 @@ KNOWN_RENDERS = {
 
 # The documented differences of the renders (#318), as KNOWN_RENDERS.
 DOCUMENTED_RENDERS = {
+    "net.sf.openfx.RolloffContrast": (
+        "#318: beyond the sliders, slope magnitudes outside [0, 1] put a "
+        "shoulder's control points out of order; both sides draw the Bezier "
+        "curve of these points, its y not clamped, and differ only where "
+        "x(t) turns back or is nearly vertical (a few pixels per value, "
+        "up to 80 at Slope Mag 2 Low 11, the deepest fold), where the "
+        "reference's lookup table and our bisection pick different points "
+        "of the fold. The reference's curves break (jumps, values outside "
+        "[0, 1]) at Soft Clip outside [0, 1], points above 1 and the "
+        "shoulders of a negative Contrast; RolloffContrast keeps Soft Clip "
+        "within [0, 1], renders a negative Contrast as the line, and a "
+        "point above 1 as the Bezier curve, which stays continuous. The "
+        "bounds of a negative Contrast, and of points of 2, bound the count "
+        "of differing pixels but not tightly their values: the reference's "
+        "shoulders break there, and it clips the inputs outside [0, 1] "
+        "(KNOWN in cases/RolloffContrast.py), where the line reaches 15 "
+        "at Contrast -30. Inside "
+        "the sliders, the "
+        "reference's lookup table (cases/RolloffContrast.py) is off the "
+        "curve where it bends within a cell: near 0 and 1 at Contrast 0 "
+        "(vertical tangents, up to 0.078 on 46 pixels), at Contrast 33 "
+        "(shoulders narrower than a cell, up to 0.02 on 25 pixels, as "
+        "\"contrast 5, soft clip 0.05\"), and at the corner where a White "
+        "Point of 1 starts the shoulder (up to 0.0024 on 5 pixels); a Range "
+        "of 166 spreads its table further (up to 0.0058), where ours "
+        "ignores Range",
+        "range=166 contrast=0 contrast=33 whiteHigh=1 contrast=-1 "
+        "contrast=-30 softClip=-1 softClip=2 softClip=-10 softClip=11 "
+        "blackLow=11 blackLow=2 slopeMagHigh1=-1 slopeMagHigh1=-10 "
+        "slopeMagHigh1=11 slopeMagHigh2=-1 "
+        "slopeMagHigh2=-10 slopeMagHigh2=11 slopeMagHigh2=2 "
+        "slopeMagLow1=11 slopeMagLow1=2 "
+        "slopeMagLow2=-1 slopeMagLow2=-10 slopeMagLow2=11 "
+        "whiteHigh=11 whiteHigh=2",
+        {"range=166": (0, 0.0064),
+         "contrast=0": (0, 0.087),
+         "contrast=33": (0, 0.022),
+         "whiteHigh=1": (0, 0.0027),
+         "contrast=-1": (690, 0.98),
+         "contrast=-30": (690, 15.2),
+         "softClip=-1": ALL_DIFFER,
+         "softClip=2": ALL_DIFFER,
+         "softClip=-10": ALL_DIFFER,
+         "softClip=11": ALL_DIFFER,
+         "blackLow=11": ALL_DIFFER,
+         "blackLow=2": (600, 1.0),
+         "slopeMagHigh1=-1": (14, 0.03),
+         "slopeMagHigh1=-10": (14, 0.2),
+         "slopeMagHigh1=11": (17, 0.52),
+         "slopeMagHigh2=-1": (14, 0.02),
+         "slopeMagHigh2=-10": (14, 0.067),
+         "slopeMagHigh2=11": (14, 0.11),
+         "slopeMagHigh2=2": (30, 0.13),
+         "slopeMagLow1=11": (7, 0.043),
+         "slopeMagLow1=2": (17, 0.15),
+         "slopeMagLow2=-1": (7, 0.012),
+         "slopeMagLow2=-10": (7, 0.1),
+         "slopeMagLow2=11": (80, 0.69),
+         "whiteHigh=11": (0, 1.1),
+         "whiteHigh=2": (600, 1.0)}),
     "net.sf.openfx.ScreenKeyer": (
         "#318: a Screen Softness of 630 on the 32-pixel step: the "
         "reference's renders keep changing up to a box radius of about 100 "
@@ -1886,6 +1963,13 @@ NO_PROBE_CASE = {
     # clamped and reset; for the other sides, a clamp or a reset would
     # change the compared statistics (no grain, or another amplitude or
     # plane). Seed has no slider.
+    # Amount beyond both ends of its slider (-0.2, 2) and Seed beyond it (-3
+    # to 12) pass as statistics cases of cases/Dither.py, and so does Mix 1.5
+    # with ours clamped to 1.
+    cases.ofx_id("Dither"):
+        "Dither's cases compare noise statistics, not pixels (the hash "
+        "differs), and its statistics cases beyond the sliders pass "
+        "(cases/Dither.py)",
     cases.ofx_id("GrainPlugin"):
         "Grain's cases compare grain statistics, not pixels (the noise's "
         "hash differs), and its statistics cases beyond both ends of each "
