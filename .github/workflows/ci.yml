@@ -399,8 +399,9 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
-      - name: Check string literals (no percent sign)
-        # a host may pass the plug-ins' strings to a printf-style function (issue #66)
+      - name: Check string literals (no percent sign, no XML-unsafe plug-in descriptor)
+        # a host may pass the plug-ins' strings to a printf-style function (issue #66), and older
+        # hosts write the plug-in label, grouping and description unescaped into an XML cache (issue #454)
         run: python3 .github/tools/check-percent-strings.py
       - name: Check the plug-in list of README.md
         # an entry for each directory of the plug-in table, in alphabetical order in each section

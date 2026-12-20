@@ -41,11 +41,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginDescription \
     "Lift the black level, like the lift of other color correctors, but with a rolloff so that the whites " \
     "are not affected.\n\n" \
-    "Each selected channel x becomes f(x) = x + L (1 - x / (2 L))^2 for 0 <= x < 2 L, where L is the Lift of " \
-    "that channel, and is left unchanged from 2 L up: black (0) becomes L, and the curve joins the identity " \
-    "smoothly (with the same slope) at 2 L. Values below 0 become L, the value at 0, so that the curve " \
-    "stays continuous (a Lift of 0 leaves the non-negative values unchanged and sends the negative ones to " \
-    "0); a negative Lift counts as 0."
+    "Each selected channel x becomes f(x) = x + L (1 - x / (2 L))^2 for x from 0 up to 2 L, where L is " \
+    "the Lift of that channel, and is left unchanged from 2 L up: black (0) becomes L, and the curve joins " \
+    "the identity smoothly (with the same slope) at 2 L. Values below 0 become L, the value at 0, so that " \
+    "the curve stays continuous (a Lift of 0 leaves the non-negative values unchanged and sends the " \
+    "negative ones to 0); a negative Lift counts as 0."
 #define kPluginIdentifier "net.sf.openfx.Toe"
 // History:
 // version 1.0: initial version

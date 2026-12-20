@@ -846,9 +846,13 @@ for line in open(os.path.join(work, "plugins.txt")):
         print("FAIL|%s|%s|ids|choice option ids: %s"
               % (tag, pid, "; ".join(sorted(set(bad)))), file=sys.stderr)
     # no plug-in-cache XML warning: in a debug build, openfx's Support library (validateXMLString())
-    # warns about a descriptor string (label, grouping, description...) with a '<', a '&' or a
-    # control character, which breaks the plug-in cache of older hosts (issue #454). It also checks
-    # every plug-in identifier of the binary, so a bad identifier fails every plug-in of its bundle.
+    # warns about a plug-in descriptor string (label, grouping, description, identifier; also clip
+    # names, but not param labels or hints) with a '<', a '&' or a control character, which breaks
+    # the plug-in cache of older hosts (issue #454). hostDemo runs the describe action of every
+    # plug-in of a binary that it loads, so a bad label, grouping, description or identifier fails
+    # every plug-in of its bundle, and the quoted warning may be another plug-in's; a clip name is
+    # checked only for the plug-in described. Write "x below 0" or "x from 0 to 1", never "x < 0",
+    # in a description (check-percent-strings.py checks the plug-in #defines without a debug build).
     log = text(os.path.join(d, "describe.log"))
     w = log.find("may break the OFX plugin cache")
     if w >= 0:

@@ -45,8 +45,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Add random noise to an image to hide color quantization effects, such as the banding of smooth " \
     "gradients in 8-bit images.\n\n" \
     "Each selected channel x becomes x + Amount (u - 1/2) (1 + 2 sqrt(x)), where u is a pseudo-random " \
-    "number, uniform in [0, 1), drawn for each pixel and each channel (sqrt(x) is 0 for x <= 0): the noise " \
-    "grows with the value, from half of Amount above and below black to 1.5 Amount above and below white. " \
+    "number, uniform in [0, 1), drawn for each pixel and each channel (sqrt(x) is 0 where x is not " \
+    "positive): the noise grows with the value, from half of Amount above and below black to 1.5 Amount " \
+    "above and below white. " \
     "In floating point, the mean of the image is unchanged; the noise has no spatial correlation. With Mono " \
     "Dither, the channels of a pixel share the same number. A negative Amount flips the noise.\n\n" \
     "The pattern depends on the pixel position and on Seed. Unless Static Seed is checked, the frame number " \

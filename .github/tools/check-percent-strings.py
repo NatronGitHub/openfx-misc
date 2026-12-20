@@ -18,11 +18,25 @@ reports (labels, grouping, hints, choice options) after the plug-in built
 them; this scan covers the rest (descriptions, option hints, messages).
 Strings built at run time from user or host data are not covered.
 
+A second pass checks the plug-in descriptor macros (the #defines whose name
+contains Plugin and then Name, Grouping or Description, such as kPluginName,
+kPluginRGBToHSVDescription or kDilatePluginName, except the Markdown
+descriptions, which the plug-ins pass with validate=false), and the SupportExt
+macros that the plug-ins append to their descriptions (DESCRIPTOR_HEADERS,
+although SupportExt is otherwise excluded): their
+literals may not contain '<', '&' or a control character other than tab,
+newline and carriage return. Older hosts write these strings unescaped into
+their XML plug-in cache, which such a character breaks (issue #454); the
+debug builds of openfx's Support library warn about them at describe time
+(validateXMLString()), and the debug smoke test fails on that warning. Write
+"x below 0" or "x from 0 to 1", never "x < 0".
+
 Usage: check-percent-strings.py [--root DIR] [FILE...]
   With no FILE, checks the C and C++ files tracked by git in DIR (default:
   the repository of this script), except the submodules and the third-party
-  code in EXCLUDED_PREFIXES. Exits with status 1 and lists the literals if
-  any is found.
+  code in EXCLUDED_PREFIXES, plus the DESCRIPTOR_HEADERS for the second
+  pass. Exits with status 1 and lists the literals if
+  any is found (by either pass).
 """
 
 import argparse
@@ -54,6 +68,28 @@ _CALL_NAME = re.compile(r"([A-Za-z_][\w:]*)\s*$")
 _RAW_STRING = re.compile(r'R"([^ ()\\\t\n]{0,16})\(')
 _CHAR_LITERAL = re.compile(r"'(?:\\.|[^'\\\n])*'")
 _STRING_LITERAL = re.compile(r'"(?:\\.|[^"\\\n])*"')
+# The plug-in descriptor macros (see the module docstring), with their line
+# continuations.
+_DESCRIPTOR_DEFINE = re.compile(
+    r"^[ \t]*#[ \t]*define[ \t]+(k\w*Plugin\w*(?:Name|Grouping|Description)\w*)"
+    r"((?:[^\n]*\\\n)*[^\n]*)", re.MULTILINE)
+# The SupportExt headers whose macros (the name pattern) go into plug-in
+# descriptions: kParamPremultAutoDescription is appended to the description of
+# about 20 plug-ins.
+DESCRIPTOR_HEADERS = {
+    "SupportExt/ofxsMaskMix.h": re.compile(
+        r"^[ \t]*#[ \t]*define[ \t]+(kParamPremultAutoDescription)"
+        r"((?:[^\n]*\\\n)*[^\n]*)", re.MULTILINE),
+}
+# The tokens of a macro body that matter: its string literals and comments.
+_BODY_TOKEN = re.compile(r'"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*.*?\*/', re.DOTALL)
+# What breaks an XML plug-in cache, in the text of a literal: '<', '&', a raw
+# C0 control (but tab, newline and carriage return), DEL or a C1 control, or an
+# escape sequence (_ESCAPE) other than those of _SAFE_ESCAPES.
+_XML_BAD_CHAR = re.compile(r"[<&\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
+_ESCAPE = re.compile(r"\\(?:x[0-9A-Fa-f]+|[0-7]{1,3}|.)", re.DOTALL)
+_SAFE_ESCAPES = frozenset(("\\n", "\\t", "\\r", '\\"', "\\'", "\\\\", "\\?",
+                           "\\x09", "\\x0a", "\\x0A", "\\x0d", "\\x0D"))
 
 
 class _Paren:
@@ -177,6 +213,39 @@ def find_percent_literals(text: str) -> Iterator[Tuple[int, str]]:
         i += 1
 
 
+def find_xml_unsafe_descriptors(
+        text: str, define: "re.Pattern[str]" = _DESCRIPTOR_DEFINE
+) -> Iterator[Tuple[int, str, str]]:
+    """Yields the literals of the plug-in descriptor macros that break XML.
+
+    Args:
+        text: C or C++ source code.
+        define: the macros to check, a pattern whose group 1 is the macro
+            name and group 2 its body (default: the plug-in descriptor
+            macros, whose name contains Plugin and then Name, Grouping or
+            Description).
+
+    Yields:
+        (line number, macro name, literal source text) tuples, for each
+        literal of a macro of define (but the *Markdown* ones) with a character of _XML_BAD_CHAR
+        or an escape sequence that is not in _SAFE_ESCAPES.
+    """
+    for m in define.finditer(text):
+        name = m.group(1)
+        if "Markdown" in name:
+            continue
+        for tok in _BODY_TOKEN.finditer(m.group(2)):
+            literal = tok.group(0)
+            if not literal.startswith('"'):
+                continue  # a comment
+            inner = literal[1:-1]
+            if (_XML_BAD_CHAR.search(inner)
+                    or any(e.group(0) not in _SAFE_ESCAPES
+                           for e in _ESCAPE.finditer(inner))):
+                line = text.count("\n", 0, m.start(2) + tok.start()) + 1
+                yield line, name, literal
+
+
 def tracked_sources(root: str) -> List[str]:
     """Returns the C and C++ files tracked by git in root.
 
@@ -211,7 +280,9 @@ def main(argv: Sequence[str]) -> int:
     parser.add_argument("files", nargs="*")
     args = parser.parse_args(argv)
     files = args.files or tracked_sources(args.root)
+    headers = {} if args.files else DESCRIPTOR_HEADERS
     found = 0
+    unsafe = 0
     for f in files:
         path = f if args.files else os.path.join(args.root, f)
         with open(path, encoding="utf-8", errors="replace") as source:
@@ -223,6 +294,29 @@ def main(argv: Sequence[str]) -> int:
             found += 1
             shown = literal if len(literal) <= 60 else literal[:57] + "..."
             print("%s:%d: percent sign in a literal: %s" % (f, line, shown))
+        for line, name, literal in find_xml_unsafe_descriptors(text):
+            unsafe += 1
+            shown = literal if len(literal) <= 60 else literal[:57] + "..."
+            print("%s:%d: '<', '&' or a control character in %s: %s"
+                  % (f, line, name, shown))
+    for f, define in headers.items():
+        path = os.path.join(args.root, f)
+        if not os.path.exists(path):
+            print("%s: missing (is the SupportExt submodule checked out?)" % f)
+            unsafe += 1
+            continue
+        with open(path, encoding="utf-8", errors="replace") as source:
+            text = source.read()
+        for line, name, literal in find_xml_unsafe_descriptors(text, define):
+            unsafe += 1
+            shown = literal if len(literal) <= 60 else literal[:57] + "..."
+            print("%s:%d: '<', '&' or a control character in %s: %s"
+                  % (f, line, name, shown))
+    if unsafe:
+        print("%d plug-in descriptor literal(s) with '<', '&' or a control "
+              "character, which break the XML plug-in cache of older hosts "
+              "(issue #454): reword (\"x below 0\", not \"x < 0\")."
+              % unsafe)
     if found:
         print("%d literal(s) with a percent sign: write \"percent\" or "
               "reword, since a host may read the string as a printf format "
@@ -230,8 +324,11 @@ def main(argv: Sequence[str]) -> int:
               "strftime, OFX::Log or DPRINT call may have one (not \"%%%%\"); "
               "mark any other exception with a \"percent-ok\" comment."
               % found)
+    if found or unsafe:
         return 1
-    print("no percent sign in the literals of %d files" % len(files))
+    print("no percent sign in the literals, and no '<', '&' or control "
+          "character in the plug-in descriptor macros, of %d files"
+          % (len(files) + len(headers)))
     return 0
 
 
