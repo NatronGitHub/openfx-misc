@@ -11,8 +11,16 @@ tests+=(
 
     # Premultiply with Replace and A: the output alpha is the shape alpha, the output is premultiplied
     "Roto premultiply replace|net.sf.openfx.RotoPlugin|general|*|premult=PreMultiplied+mean=0.25,0.25,0.25,0.5||-i Source=solid:0.5,0.5,0.5,1 -i Roto=solid:1,1,1,0.5 premultiply=1 replace=1"
+
+    # outside the Roto RoD (no Roto image: transparent black), Replace clears the alpha and
+    # Premultiply the RGB: not a pass-through
     "Roto replace outside RoD|net.sf.openfx.RotoPlugin|general|*|notidentity+mean=0.5,0.5,0.5,0||-i Source=solid:0.5,0.5,0.5,1 -i Roto=rod:100,100,200,200 replace=1 --frames 0 --window 0,0,4,4"
     "Roto premultiply outside RoD|net.sf.openfx.RotoPlugin|general|*|notidentity+mean=0,0,0,1||-i Source=solid:0.5,0.5,0.5,1 -i Roto=rod:100,100,200,200 premultiply=1 --frames 0 --window 0,0,4,4"
+
+    # Clip To (default No Clip, as Roto 1.0) on a Source in the left half of the project (pixels 0 to 360,
+    # transparent black) and a shape on the whole project (alpha 0.5), rendered across the Source edge:
+    # the output bounds are the whole window with No Clip, Format and Union BBox+Format (3), and stop at the
+    # Source edge with BBox and Intersect BBox+Format (4; the option names with a space are given by index)
     "Roto default no clip|net.sf.openfx.RotoPlugin|general|*|bounds=350,0,370,4+mean=0,0,0,0.5||-i Source=rod:0,0,384,576 -i Roto=solid:1,1,1,0.5 --frames 0 --window 350,0,370,4"
     "Roto clip to format|net.sf.openfx.RotoPlugin|general|*|bounds=350,0,370,4+mean=0,0,0,0.5||-i Source=rod:0,0,384,576 -i Roto=solid:1,1,1,0.5 clipType=Format --frames 0 --window 350,0,370,4"
     "Roto clip to union|net.sf.openfx.RotoPlugin|general|*|bounds=350,0,370,4+mean=0,0,0,0.5||-i Source=rod:0,0,384,576 -i Roto=solid:1,1,1,0.5 clipType=3 --frames 0 --window 350,0,370,4"

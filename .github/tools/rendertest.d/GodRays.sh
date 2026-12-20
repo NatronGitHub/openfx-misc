@@ -24,33 +24,87 @@ tests+=(
     # ("GodRays scale -1 colors": 0.2548, 0.2962, 0.3321)
     "GodRays gamma 0|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.2548,0.2962,0.3321,0.1154||-i Source=checker:16 scale=0.7,0.7 fromColor=1,1,1,1 toColor=0.2,0.3,0.4,0.01 gamma=0,0,0,0 black_outside=0"
     "GodRays gamma 2 floor|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.2548,0.2962,0.3321,0.1479||-i Source=checker:16 scale=0.7,0.7 fromColor=1,1,1,1 toColor=0.2,0.3,0.4,0.01 gamma=2,2,2,2 black_outside=0"
+
+    # version 1 keeps the colors of Natron 2.5 with a Gamma other than 1 (the power mean of fromColor and
+    # toColor): the same render as before
     "GodRays v1 gamma 2|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.3005,0.3282,0.3538,0.3786||-m 1 -i Source=checker:16 scale=0.7,0.7 fromColor=1,1,1,1 toColor=0.2,0.3,0.4,0.5 gamma=2,2,2,2"
+
+    # version 2 with Black Outside off: the edge pixels of the source repeat beyond it, under the window
+    # across the left edge of the source
     "GodRays black outside off|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.2705,0.2705,0.2705,0.2705||-i Source=checker:32 center=360,288 scale=0.5,0.5 black_outside=0 --window -32,200,32,264"
     "GodRays black outside on|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.0213,0.0213,0.0213,0.0213||-i Source=checker:32 center=360,288 scale=0.5,0.5 black_outside=1 --window -32,200,32,264"
+
+    # GodRays 1 colors with a power that overflows (From Color 11, Gamma 300: 11^300 is beyond DBL_MAX) rendered
+    # inf; they are the same power mean, computed relative to the larger color
     "GodRays v1 gamma 300|net.sf.openfx.GodRays|filter|float|range=1,11+mean=10.94,10.94,10.94,10.94||-m 1 -i Source=solid:1,1,1,1 scale=0.7,0.7 fromColor=11,11,11,11 toColor=1,1,1,1 gamma=300,300,300,300 --frames 0"
+
+    # ... and with powers that underflow (From 0.5, To 0.1, Gamma 2000: both powers are 0): 2.5.0 rendered them
+    # black; the power mean is 0.5 alpha^(1/2000), at least 0.4989 (alpha at least about 0.013)
     "GodRays v1 gamma 2000 underflow|net.sf.openfx.GodRays|filter|float|range=0.498,0.5||-m 1 -i Source=solid:1,1,1,1 scale=0.7,0.7 fromColor=0.5,0.5,0.5,0.5 toColor=0.1,0.1,0.1,0.1 gamma=2000,2000,2000,2000 --frames 0"
+
+    # GodRays 2 with a Steps of 0 or less (one image, the source) or an identity transform (every image is the
+    # source) renders the source times the mean color of its images (with Max, the largest): From Color alone at
+    # Steps 0 (0.5 x 2), and 0.5 times the mean of c^(k/32), k < 32, for the identity (as "GodRays channels RGB").
+    # Version 1 passes the source through at Steps 0.
     "GodRays steps 0 From Color|net.sf.openfx.GodRays|filter|float|notidentity+tol=0.001+mean=1,1,1,1||-i Source=solid:0.5,0.5,0.5,0.5 steps=0 fromColor=2,2,2,2 black_outside=0 --frames 0"
     "GodRays steps -1 From Color|net.sf.openfx.GodRays|filter|float|notidentity+tol=0.001+mean=1,1,1,1||-i Source=solid:0.5,0.5,0.5,0.5 steps=-1 fromColor=2,2,2,2 black_outside=0 --frames 0"
     "GodRays v1 steps 0 identity|net.sf.openfx.GodRays|filter|float|identity+mean=0.5,0.5,0.5,0.5||-m 1 -i Source=solid:0.5,0.5,0.5,0.5 steps=0 fromColor=2,2,2,2 --frames 0"
     "GodRays identity transform colors|net.sf.openfx.GodRays|filter|float|notidentity+tol=0.001+mean=0.2548,0.2962,0.3321,0.3646||-i Source=solid:0.5,0.5,0.5,0.5 scale=1,1 toColor=0.2,0.3,0.4,0.5 gamma=2,2,2,2 black_outside=0 --frames 0"
     "GodRays identity transform colors 1|net.sf.openfx.GodRays|filter|float|identity+mean=0.5,0.5,0.5,0.5||-i Source=solid:0.5,0.5,0.5,0.5 scale=1,1 --frames 0"
+
+    # GodRays 2 Box where a pass scales down (Scale 0.25 on a one-pixel checker, Steps 1: the mean of the
+    # source and of a copy): the footprint average, 0.5 in the copy, so 0.25 to 0.75; Impulse, the nearest pixel,
+    # gives 0 to 0.5 there
     "GodRays box scale 0.25 checker|net.sf.openfx.GodRays|filter|float|range=0.24,0.76+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 center=360,288 scale=0.25,0.25 steps=1 filter=1 --frames 0 --window 300,250,340,290"
     "GodRays impulse scale 0.25 checker|net.sf.openfx.GodRays|filter|float|range=0,0.5+mean=0.25,0.25,0.25,0.25||-i Source=checker:1 center=360,288 scale=0.25,0.25 steps=1 filter=0 --frames 0 --window 300,250,340,290"
+
+    # Box weights each pixel by how much of the footprint covers it, at the exact width (not widened to one pixel), so
+    # that it differs from Bilinear and Impulse. Steps 1 averages the source with one copy scaled by sqrt(Scale) about
+    # the center (pixel 337.5, 288 at the PAR 768/720); at the output pixel (361, 289), the source is 0. Magnified
+    # (Scale 2): the copy samples (354.4706, 289.0607) with a footprint of 1/sqrt(2): Box covers pixel 354 on x, and
+    # rows 288 and 289 by 0.2929 and 0.4142, so 0.5 x 0.5858 = 0.292893 (Bilinear: 0.278544; Impulse: pixel (354, 289),
+    # 0.5). Scaled down (Scale 0.5): a footprint of sqrt(2), at (371.4411, 290.1213): Box 0.267767, Bilinear (its tent
+    # widened to sqrt(2)) 0.256702, Impulse 0.5.
     "GodRays box scale 2 checker|net.sf.openfx.GodRays|filter|float|tol=1e-5+mean=0.292893,0.292893,0.292893,0.292893||-i Source=checker:1 center=360,288 scale=2,2 steps=1 filter=1 --frames 0 --window 361,289,362,290"
     "GodRays bilinear scale 2 checker|net.sf.openfx.GodRays|filter|float|tol=1e-5+mean=0.278544,0.278544,0.278544,0.278544||-i Source=checker:1 center=360,288 scale=2,2 steps=1 filter=2 --frames 0 --window 361,289,362,290"
     "GodRays impulse scale 2 checker|net.sf.openfx.GodRays|filter|float|tol=1e-5+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 center=360,288 scale=2,2 steps=1 filter=0 --frames 0 --window 361,289,362,290"
     "GodRays box scale 0.5 checker|net.sf.openfx.GodRays|filter|float|tol=1e-5+mean=0.267767,0.267767,0.267767,0.267767||-i Source=checker:1 center=360,288 scale=0.5,0.5 steps=1 filter=1 --frames 0 --window 361,289,362,290"
     "GodRays bilinear scale 0.5 checker|net.sf.openfx.GodRays|filter|float|tol=1e-5+mean=0.256702,0.256702,0.256702,0.256702||-i Source=checker:1 center=360,288 scale=0.5,0.5 steps=1 filter=2 --frames 0 --window 361,289,362,290"
     "GodRays impulse scale 0.5 checker|net.sf.openfx.GodRays|filter|float|tol=1e-5+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 center=360,288 scale=0.5,0.5 steps=1 filter=0 --frames 0 --window 361,289,362,290"
+
+    # GodRays 2 with Invert: each pass's copy is transformed by the inverse transform, so Scale 2 inverted renders as
+    # Scale 0.5 (the bilinear case above: 0.256702; not inverted, Scale 2 gives 0.278544)
     "GodRays bilinear scale 2 invert checker|net.sf.openfx.GodRays|filter|float|tol=1e-5+mean=0.256702,0.256702,0.256702,0.256702||-i Source=checker:1 center=360,288 scale=2,2 invert=1 steps=1 filter=2 --frames 0 --window 361,289,362,290"
+
+    # GodRays 1 with a negative Scale flips the rays through the light (the scale goes linearly from 1 through 0
+    # to -1): not an identity (its absolute value, 1, would be)
     "GodRays v1 scale -1 flips|net.sf.openfx.GodRays|filter|float|notidentity+nonconst+mean=0.1142,0.1142,0.1142,0.1142||-m 1 -i Source=ramp center=200,150 scale=-1,-1 black_outside=1 --frames 0"
+
+    # GodRays 2 takes the absolute value of a negative Scale: Scale -1 is the identity transform, so the output
+    # is the source times the mean color, on a solid 0.5: 0.5 times the mean of c^(k/32), k < 32 (0.2548,
+    # 0.2962, 0.3321, 0.3646 for c = 0.2 ... 0.5, as "GodRays channels RGB"); Gamma 2 leaves them unchanged,
+    # where version 1's power mean differs; and Scale -0.5 renders as 0.5 on the ramp
     "GodRays scale -1 colors|net.sf.openfx.GodRays|filter|float|tol=0.001+mean=0.2548,0.2962,0.3321,0.3646||-i Source=solid:0.5,0.5,0.5,0.5 scale=-1,-1 toColor=0.2,0.3,0.4,0.5 gamma=2,2,2,2 black_outside=0 --frames 0"
     "GodRays scale -0.5|net.sf.openfx.GodRays|filter|float|nonconst+tol=1e-6+mean=0.2763953,0.2763953,0.2763953,0.2763953||-i Source=ramp center=200,150 scale=-0.5,-0.5 --frames 0"
     "GodRays scale 0.5|net.sf.openfx.GodRays|filter|float|nonconst+tol=1e-6+mean=0.2763953,0.2763953,0.2763953,0.2763953||-i Source=ramp center=200,150 scale=0.5,0.5 --frames 0"
+
+    # GodRays with scale 0 clamped it to 1e-4 and interpolated it geometrically (scales down to 1.3e-4,
+    # each supersampled over up to 81x81 pixels per output pixel: minutes per frame, Natron#1005, and a
+    # mean of 0.926 here, mostly the edge of the ramp). It is now interpolated linearly from 1 to 0, like
+    # a negative scale: the mean of ramp(center + (p - center) * 32 / k) over k = 1..32 is 0.641. Version 1
+    # only (version 2 renders a Scale below 1e-5 as 1e-5, geometrically), whose tiles give the window
     "GodRays v1 scale 0|net.sf.openfx.GodRays|filter|float|mean=0.641,0.641,0.641,0.641||-m 1 -i Source=ramp center=200,150 scale=0,0 --window 280,200,312,232 black_outside=0"
+
+    # Version 2 renders Scale 0 as 1e-5, interpolated geometrically like any other Scale (image k of the 32 is at
+    # the scale 1e-5^(k/32)): the same render as Scale 1e-5, and as -1e-6 (its absolute value, below the floor).
+    # With Black Outside, the copies that shrink towards the center are black around it: a mean of 0.0304553
     "GodRays scale 0|net.sf.openfx.GodRays|filter|float|nonconst+tol=1e-6+mean=0.0304553,0.0304553,0.0304553,0.0304553||-i Source=ramp center=200,150 scale=0,0 --frames 0"
     "GodRays scale 1e-5|net.sf.openfx.GodRays|filter|float|nonconst+tol=1e-6+mean=0.0304553,0.0304553,0.0304553,0.0304553||-i Source=ramp center=200,150 scale=1e-5,1e-5 --frames 0"
     "GodRays scale -1e-6|net.sf.openfx.GodRays|filter|float|nonconst+tol=1e-6+mean=0.0304553,0.0304553,0.0304553,0.0304553||-i Source=ramp center=200,150 scale=-1e-6,-1e-6 --frames 0"
+
+    # The same on the Y axis, with a vertical ramp (any X scale gives the same result): scale 0 on Y
+    # only, and with uniform scaling (Y takes the X scale). The mean of
+    # vramp(center + (p - center) * 32 / k) over k = 1..32 is 0.578 (the old code gave 0.907)
     "GodRays v1 scale 0 Y|net.sf.openfx.GodRays|filter|float|mean=0.578,0.578,0.578,1||-m 1 -i Source=file:vramp.pfm center=200,150 scale=5,0 --window 280,200,312,232 black_outside=0"
     "GodRays v1 scale 0 uniform|net.sf.openfx.GodRays|filter|float|mean=0.578,0.578,0.578,1||-m 1 -i Source=file:vramp.pfm center=200,150 uniform=1 scale=0,5 --window 280,200,312,232 black_outside=0"
 

@@ -9,6 +9,11 @@ tests+=(
     # Invert swaps the constant channels (premultChannel 4: 0, 5: 1): Unpremult by 1 - 0 is an identity
     # (Premult is not: the hostDemo input is not PreMultiplied, and Premult changes that state)
     "Unpremult invert 0|net.sf.openfx.Unpremult|filter|*|identity+mean=0.25,0.5,0.75,0.25||-i Source=solid:0.25,0.5,0.75,0.25 premultChannel=4 invert=1"
+
+    # Source and Output are RGBA only (issue #474): the host converts RGB and Alpha inputs to RGBA,
+    # and Premult and Unpremult set Output to RGBA only in the general context. hostDemo, as Natron,
+    # gives an RGB input an alpha of 1 (Opaque: passed through) and puts an Alpha input in all four
+    # channels, so R, G and B are multiplied (Premult: alpha squared) or divided (Unpremult: 1) by it.
     "Unpremult RGB|net.sf.openfx.Unpremult|filter|*|comps=RGBA+premult=UnPreMultiplied+mean=0.25,0.5,0.75,1||--components rgba,rgb,alpha -i Source=solid:0.25,0.5,0.75,0.25#rgb"
     "Unpremult Alpha|net.sf.openfx.Unpremult|filter|*|comps=RGBA+premult=UnPreMultiplied+mean=1,1,1,0.5||--components rgba,rgb,alpha -i Source=solid:0.25,0.5,0.75,0.5#alpha"
 )

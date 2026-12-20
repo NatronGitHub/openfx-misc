@@ -15,5 +15,8 @@ tests+=(
     # max + min < 0: R'G'B' (-0.5,-0.25,0.25) is converted negated, (0.5,0.25,-0.25): H 1/9, S 0.75/0.5,
     # V -0.5; HSVToRGB inverts it
     "RGBToHSV sRGB negative|net.sf.openfx.RGBToHSV|filter|float|tol=1e-5+mean=0.1111111,1.5,-0.5,1||-i Source=solid:-0.03869969,-0.01934985,0.05087609,1 transferFunction=1"
+
+    # an infinite R' (12.92 * -3e38 overflows): S is 1 and H 0, not inf / inf (NaN); V and L are infinite,
+    # so there is no mean, but a NaN pixel fails the render
     "RGBToHSV sRGB infinite|net.sf.openfx.RGBToHSV|filter|float|comps=RGBA||-i Source=solid:-3e38,0.5,0,1 transferFunction=1"
 )

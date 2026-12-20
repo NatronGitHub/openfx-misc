@@ -13,6 +13,11 @@ tests+=(
 
     # a constant image stays constant (the weights sum to 1), also through CornerPin, Card3D and Reformat
     "CornerPin Sinc4 solid|net.sf.openfx.CornerPinPlugin|filter|float|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 filter=Sinc4 to2=700,30 --frames 0 --window 200,200,400,300"
+
+    # Downscale Filtering is Exact by default in the current versions of Transform, TransformMasked,
+    # CornerPin, CornerPinMasked, Card3D and Reformat, and Supersampling in DirBlur 1 and in the obsolete
+    # Transform, TransformMasked, CornerPin, CornerPinMasked and Card3D 1 and Reformat 2 and 1, which render
+    # as Natron 2.5.0 did (#270, #493)
     "CornerPin default prefilter|net.sf.openfx.CornerPinPlugin|filter|float|value:downscaleFiltering=Exact||-i Source=checker:1 --frames 0 --window 300,250,340,290"
     "CornerPin 1 default no prefilter|net.sf.openfx.CornerPinPlugin|filter|float|value:downscaleFiltering=Supersampling||-m 1 -i Source=checker:1 --frames 0 --window 300,250,340,290"
 
@@ -25,8 +30,20 @@ tests+=(
     # where the edges fade (https://github.com/NatronGitHub/openfx-supportext/pull/387; it was -541,0,1,769)
     "CornerPin two pins pixel similarity|net.sf.openfx.CornerPinPlugin|filter|float|bounds=-616,0,1,769||-i Source=rod:0,0,768,576 enable3=0 enable4=0 from1=0,0 from2=768,0 to1=0,0 to2=0,768 --frames 0 --window -700,0,10,800"
     "CornerPin 1 two pins canonical similarity|net.sf.openfx.CornerPinPlugin|filter|float|bounds=-542,0,2,770||-m 1 -i Source=rod:0,0,768,576 enable3=0 enable4=0 from1=0,0 from2=768,0 to1=0,0 to2=0,768 --frames 0 --window -700,0,10,800"
+
+    # tiled renders are the same as the full render with the prefilter (the RoI covers the widened
+    # kernel): anisotropic scale and rotation with the PAR of the PAL input, a perspective CornerPin,
+    # DirBlur (always the blurred path), motion blur, Lanczos6 near the image edge, render scale 0.5
+    # (the RoI divides by it), Reformat and Card3D (projective: the RoI takes the 16x cap)
     "CornerPin prefilter perspective tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=300,200 to2=420,180 to3=460,330 to4=330,300 filter=Lanczos4 downscaleFiltering=Exact --frames 0 --window 320,210,440,300"
+
+    # Feline (https://github.com/NatronGitHub/openfx-supportext/pull/332), in tiles: a rotated
+    # anisotropic scale (rendered lazily) and a perspective (per pixel); the source RoI grows by its reach
     "CornerPin feline perspective tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=300,200 to2=420,180 to3=460,330 to4=330,300 filter=Lanczos4 downscaleFiltering=Feline --frames 0 --window 320,210,440,300"
+
+    # Rows (https://github.com/NatronGitHub/openfx-supportext/pull/349), in each plug-in of the family: its
+    # kernels sum to 1, so a rotated solid stays solid inside the image, and tiles (rendered from their RoI)
+    # match the full render
     "CornerPin rows perspective tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=300,200 to2=420,180 to3=460,330 to4=330,300 filter=Mitchell downscaleFiltering=Rows --frames 0 --window 320,210,440,300"
     # Box under a perspective integrates the box of each pixel's projected corners
     # (https://github.com/NatronGitHub/openfx-supportext/pull/397). A regression guard of the RoI code (the
@@ -37,7 +54,23 @@ tests+=(
     # compressed: with the projected-corner box, the mean is 0.511368; with the box of the footprint linearized at
     # the pixel centre (before #397) it was 0.510115, 125 times the tolerance away
     "CornerPin box strong perspective|net.sf.openfx.CornerPinPlugin|filter|float|tol=1e-5+mean=0.511368,0.511368,0.511368,0.511368||-i Source=checker:1 to1=100,100 to2=668,100 to3=420,300 to4=348,300 filter=Box --frames 0 --window 272,173,280,181"
+
+    # Regression (SupportExt #257, fixed in #261): a transform that can't be computed renders black:
+    # CornerPin with collinear "to" points (before: every pixel sampled the source at the origin, at
+    # its black edge, which gave mean=0.0625,0.125,0.188,0.25 here)
+    # https://github.com/NatronGitHub/openfx-supportext/pull/261
     "CornerPin collinear to points|net.sf.openfx.CornerPinPlugin|filter|float|mean=0,0,0,0+range=0,0||-i Source=solid:0.25,0.5,0.75,1 to1=100,100 to2=200,100 to3=300,100 to4=400,100 --frames 0"
+
+    # Downscale Filtering Exact, Lanczos6, tiles against the full render
+    # (https://github.com/NatronGitHub/openfx-supportext/issues/281): the source RoI of each tile comes
+    # from the effect's own transform (https://github.com/NatronGitHub/openfx-supportext/pull/283).
+    # Black Outside on: a tile from the corner of the RoD (black, outside the transformed image) across
+    # the image corner (it is clipped to the RoD). Black Outside off: a tile over the image corner.
+    # Regression (https://github.com/NatronGitHub/openfx-supportext/issues/273, fixed in
+    # https://github.com/NatronGitHub/openfx-supportext/pull/286): with Black Outside off, a tile of
+    # the RoD whose source RoI misses the source rendered black instead of repeating the source edge
+    # (the RoI now reaches the nearest edge of the source). The CornerPin case is one of the tiles of
+    # _tile_renders below ("CornerPin perspective black outside 0 top left corner tile").
     "CornerPin prefilter Lanczos6 black outside tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=250,200 to2=470,190 to3=460,380 to4=260,370 filter=Lanczos6 downscaleFiltering=Exact black_outside=1 --frames 0 --window 0,0,300,250"
     "CornerPin prefilter Lanczos6 edge tile|net.sf.openfx.CornerPinPlugin|filter|float|nonconst+tile||-i Source=checker:3 to1=250,200 to2=470,190 to3=460,380 to4=260,370 filter=Lanczos6 downscaleFiltering=Exact black_outside=0 --frames 0 --window 230,180,330,260"
     # Extend Edges: as in Transform.sh (the RoD, the source's edge pixels repeated over the source RoD); the "to"

@@ -2,7 +2,6 @@
 # The renders of ColorWheel, sourced by rendertest.sh (see the format of its test
 # list there).
 tests+=(
-    # ColorBars 2 defaults: the -I patch and the white patch at the bottom (linear, alpha 0)
     "ColorWheel|net.sf.openfx.ColorWheel|general|*|nonconst||-i Source=none"
 
     # ColorWheel 1 (obsolete): the released wheel, radius half the height minus 1 pixel: the whole image, and the

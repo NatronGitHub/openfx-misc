@@ -22,14 +22,37 @@ tests+=(
 
     # Premultiplied (unpremultUV) with a UV alpha of 0: no UV, transparent black (version 3; version 2 multiplies by 0)
     "STMap unpremult alpha 0|net.sf.openfx.STMap|general|float|mean=0,0,0,0||-i Source=solid:0.5,0.5,0.5,1 -i UV=solid:0,0,0,0 -i Mask=none unpremultUV=1 --frames 0"
+
+    # Premultiplied with a fractional UV alpha (#271): the UV values, premultiplied by 0.25, are divided by it
+    # (exactly: a power of two), so these sample as "STMap sub-pixel" below and "IDistort sub-pixel U through
+    # the PAR" in IDistort.sh (unchecked: 0.25 x the offset or position)
     "STMap premultiplied alpha 0.25|net.sf.openfx.STMap|general|float|tol=1e-6+mean=0.300003,0.300003,0.300003,0.300003||-i Source=checker:64 -i UV=solid:0.00364583325,0.0276909725,0,0.25 -i Mask=none unpremultUV=1 filter=2 --frames 0 --window 10,63,11,64"
+
+    # STMap and IDistort 3 without a blur (#302): where the UV map minifies (U scaled by 3.3, a ramp UV: 3.3
+    # source pixels per output pixel along x), the filter's kernel is stretched over the footprint, so a
+    # one-pixel checker averages to about 0.5 (supersampling gave up to 0.12 away from it); tiled renders are
+    # the same as the full render. Version 2 (obsolete) is unchanged.
     "STMap minify|net.sf.openfx.STMap|general|float|range=0.45,0.55||-i Source=checker:1 -i UV=ramp -i Mask=none uvScale=3.3,1 --frames 0 --window 50,250,150,260"
     "STMap minify tile|net.sf.openfx.STMap|general|float|nonconst+tile||-i Source=checker:3 -i UV=ramp -i Mask=none uvScale=3.3,1 filter=Keys --frames 0 --window 60,200,160,300"
+
+    # STMap 3.0 likewise: V = 0.11076389 samples y = 576 V = 63.800003, so 0.300003, as version 2
     "STMap sub-pixel|net.sf.openfx.STMap|general|float|tol=1e-6+mean=0.300003,0.300003,0.300003,0.300003||-i Source=checker:64 -i UV=solid:0.014583333,0.11076389,0,1 -i Mask=none filter=2 --frames 0 --window 10,63,11,64"
     "STMap v2 sub-pixel|net.sf.openfx.STMap|general|float|tol=1e-6+mean=0.300003,0.300003,0.300003,0.300003||-m 2 -i Source=checker:64 -i UV=solid:0.014583333,0.11076389,0,1 -i Mask=none filter=2 --frames 0 --window 10,63,11,64"
+
+    # Box (no blur) at a NaN position with a footprint of one pixel (stnan.pfm): the pixels render as with the other
+    # filters, where ofxsFilterInterpolate2DSuper's Box integrated a NaN area (a debug build asserts, a release build
+    # left the 9 pixels unwritten); in every version. Version 3 (Black Outside off by default) gives the edge pixel,
+    # version 2 (on) black
     "STMap box NaN position|net.sf.openfx.STMap|general|float|tol=1e-6+mean=0.3333333,0.3333333,0.3333333,0.3333333||-i Source=checker:16 -i UV=file:stnan.pfm -i Mask=none uvScale=1e300,1 wrapU=1 filter=1 --frames 0 --window 19,19,22,22"
     "STMap v2 box NaN position|net.sf.openfx.STMap|general|float|tol=1e-6+mean=0,0,0,0||-m 2 -i Source=checker:16 -i UV=file:stnan.pfm -i Mask=none uvScale=1e300,1 wrapU=1 filter=1 --frames 0 --window 19,19,22,22"
+
+    # where the map minifies, Box is the mean over the footprint: a tile matches the full render
     "STMap minify tile box|net.sf.openfx.STMap|general|float|nonconst+tile||-i Source=checker:3 -i UV=ramp -i Mask=none uvScale=3.3,1 filter=1 --frames 0 --window 60,200,160,300"
+
+    # where the map minifies (#302), the kernel is stretched over the footprint: U = 3 (ramp - 0.0001), so
+    # pixel 100 samples x = 301.284 with a footprint of 3 pixels, on checker:2 (V = 0: the bottom row, repeated
+    # below), with the kernel read at the exact width and arguments (0.400798 with the width rounded to 64/21 and the
+    # arguments to 1/64; 0.402444 with only the width rounded)
     "STMap minify 3 value|net.sf.openfx.STMap|general|float|tol=1e-5+mean=0.394667,0.394667,0.394667,0.394667||-i Source=checker:2 -i UV=ramp -i Mask=none uvScale=3,0 uvOffset=0.0001,0 black_outside=0 --frames 0 --window 100,10,101,11"
 
     # #539: hostDemo --transform-edges=N folds the edge handling of an upstream transform into the Source

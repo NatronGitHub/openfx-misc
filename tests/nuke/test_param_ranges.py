@@ -131,6 +131,17 @@ REFERENCE_SIDES = {
         "maximum": ("used", "insensitive"),
         "mix": ("clamped", "clamped"),
     },
+    "net.sf.cimg.CImgZDefocus": {
+        "bloomGain": ("insensitive", "insensitive"),
+        "bloomThreshold": ("insensitive", "insensitive"),
+        "depthOfFocus": ("insensitive", "used"),
+        "filterShape": ("clamped", "used"),
+        "innerFeather": ("insensitive", "used"),
+        "layerCurve": ("used", "insensitive"),
+        "maxSize": ("clamped", "used"),
+        "mix": ("clamped", "clamped"),
+        "size": ("used", "insensitive"),
+    },
     "net.sf.openfx.AddPlugin": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.Card3D": {
         "motionBlur": ("clamped", "insensitive"),
@@ -324,6 +335,27 @@ USED_ELSEWHERE = {
                      + _PROBES + ")") for _p in ("minimum", "maximum")},
     "net.sf.cimg.CImgSoften": {
         _p: ("high", "as Sharpen's") for _p in ("minimum", "maximum")},
+    "net.sf.cimg.CImgZDefocus": {
+        **{_p: ("both", "Bloom is off in the probe case, and every Bloom "
+                        "case is a known difference at the defaults "
+                        "(cases/ZDefocusCImg.py), so that no probe case "
+                        "tells the reference's sides")
+           for _p in ("bloomGain", "bloomThreshold")},
+        "depthOfFocus": ("low", "the probe case's pixels are blurred at "
+                                "Maximum Size, which a Depth of Field near "
+                                "0 does not change, and the Depth of Field "
+                                "case is a known difference"),
+        "innerFeather": ("low", "the knob's range is forced to 0..1 "
+                                "(FORCE_RANGE), which the rule follows: "
+                                "the probe case renders -1 as 0"),
+        "layerCurve": ("high", "above 1, the spacing is that of 1 in both "
+                               "(the Layer Curve hint), so that the probe "
+                               "case renders 5 and 6 alike, while every "
+                               "value up to 1 changes the spacing"),
+        "size": ("high", "the blur radius is Size*|1 - C/Z|, at most Maximum "
+                         "Size: above the slider, the probe case's pixels "
+                         "are at Maximum Size, while a pixel near enough "
+                         "to the focus plane takes any Size")},
     "net.sf.openfx.ScreenKeyer": {
         **{_p: ("high", "the probe case renders the same at 0.9 and 1: "
                         "the bias weights the two channels other than the "
@@ -517,8 +549,7 @@ HARD_RANGE_EXCEPTIONS = {
     "net.sf.cimg.CImgErode": {"size": _PIXELS},
     "net.sf.cimg.CImgFilterErode": {"size": _PIXELS},
     "net.sf.cimg.CImgMedian": {"size": _PIXELS},
-    # no probe case (NO_PROBE_CASE)
-    "net.sf.cimg.CImgZDefocus": {"maxSize": _PIXELS, "mix": _MIX_CLAMPED},
+    "net.sf.cimg.CImgZDefocus": {"maxSize": _PIXELS},
     # -1000..1000: a negative size is its magnitude, as in the reference
     "net.sf.cimg.CImgBlur": {"size": _PIXELS},
     "net.sf.cimg.CImgLaplacian": {"size": _PIXELS},
@@ -983,6 +1014,19 @@ PARAM_PROBE_CASE_NAMES = {
         "gamma": "GodRays scale 2, steps 3, from 2, to 0.25, gamma 2"},
     cases.ofx_id("HueShift"): {
         "color": "HueShift saturation along the default axis 2"},
+    # the Bladed params need the Bladed filter, Layer Curve the automatic
+    # layer spacing off
+    "net.sf.cimg.CImgZDefocus": dict(
+        roundness="ZDefocus2 bladed, 6 blades, roundness 0, rotation 90 "
+                  "(ZDefocusCImg Blades, Roundness, Rotation)",
+        **{_p: "ZDefocus2 bladed, inner size 0.5, feather 0.2, brightness "
+               "0.3 (ZDefocusCImg Inner Size, Inner Feather, Inner "
+               "Brightness)"
+           for _p in ("innerSize", "innerFeather", "innerBrightness")},
+        catadioptricSize="ZDefocus2 bladed, catadioptric 0.5 (ZDefocusCImg "
+                         "Catadioptric, Catadioptric Size)",
+        layerCurve="ZDefocus2 10 layers, curve 0.5 (ZDefocusCImg Layer "
+                   "Curve)"),
     "net.sf.openfx.ScreenKeyer": dict(
         **{_p: "ScreenKeyer clip 0.2-0.7, Hard Colour"
          for _p in ("screenClipMin", "screenClipMax", "screenReplaceColor")},
@@ -1035,6 +1079,13 @@ UNPROBED_PARAMS = {
                    "transformSkewY", "xrotate")},
     cases.ofx_id("TransformPlugin"): {
         _k: _SKEW for _k in ("skewX", "skewY")},
+    "net.sf.cimg.CImgZDefocus": {
+        "rotation": "an angle: the probe values beyond the slider (-3600 "
+                    "and 3960) are whole turns from its ends, and -1 and "
+                    "361 are a degree past them, which the probe case "
+                    "renders within its tolerance in both (ours, "
+                    "unbounded, renders them as the ends too), so that no "
+                    "probe tells a clamp from a periodic angle"},
     cases.ofx_id("TransformMaskedPlugin"): {
         _k: _SKEW for _k in ("skewX", "skewY")},
 }
@@ -1172,6 +1223,64 @@ _RENDER_STILL_BLUR = (
     "reference that ours does not copy (the maintainer's decision: "
     + _DECISION + ")")
 KNOWN_RENDERS = {
+    "net.sf.cimg.CImgZDefocus": (
+        "the Disc's edge is softer in the reference, a documented "
+        "difference (#318, cases/ZDefocusCImg.py): its coverage differs by "
+        "up to 0.007 on the probe case (Size 1, Focus, Depth of Field 11, "
+        "Aspect Ratio 0.5 to 3, Layer Curve below 0), more where the disc "
+        "is thin, at an Aspect Ratio of 17 (0.047) or of 0.01 (0.031: ours "
+        "uses an Aspect Ratio below 0.01 as 0.01, as the reference renders "
+        "-0.5, -1 and -14.5); the reference's defects, not copied: a Size "
+        "of 0 renders black, -1 as the default Size, and an Aspect Ratio "
+        "of 0 black (up to 0.56 at the 3x3 kernel of Blur Inside, 0.074 "
+        "at an Aspect Ratio of 0), where ours uses a Size of 0 or less as "
+        "0 (no defocus: Size -989 renders as ours but for one pixel, 0.005, "
+        "the Disc's edge as at Depth of Field 11); at Catadioptric Size 1, "
+        "the slider's end, which ours uses unchanged, the hole covers the "
+        "whole aperture in both and leaves only its corner tips, which lie "
+        "about 0.6 pixel farther out in the reference (mean radius 10.9 "
+        "pixels, ours 10.3, for a blur radius of 10): up to 0.18 at 23 "
+        "pixels (#757); and the values that ours clamps where the "
+        "reference uses them (#756): Roundness beyond -1..1 (up to 0.005), "
+        "Filter Shape above 1 (0.003), Inner Size, Inner Brightness and "
+        "Catadioptric Size below 0 (up to 0.08, 0.18 for Catadioptric "
+        "Size) and Inner Size and Inner "
+        "Brightness above 1 (up to 0.05), while Inner Feather is forced to "
+        "0..1 by the reference's knob, where a script value beyond renders "
+        "differently (up to 0.04), and Catadioptric Size above 1 renders "
+        "mostly inf or NaN in the reference (not compared); beyond "
+        "1000: " + _RENDER_COST,
+        "aspectRatio=-0.5 aspectRatio=-1 aspectRatio=-14.5 aspectRatio=0 "
+        "aspectRatio=0.5 aspectRatio=17 aspectRatio=2 aspectRatio=3 "
+        "catadioptricSize=-1 catadioptricSize=1 depthOfFocus=11 "
+        "filterShape=11 filterShape=2 focus=-1 focus=-10 focus=11 focus=2 "
+        "innerBrightness=-1 innerBrightness=-10 innerBrightness=11 "
+        "innerBrightness=2 innerFeather=11 innerFeather=2 innerSize=-1 "
+        "innerSize=-10 innerSize=11 innerSize=2 layerCurve=-1 "
+        "layerCurve=-50 maxSize=1090 roundness=-2 roundness=-21 "
+        "roundness=2 size=-1 size=-989 size=0 size=1",
+        {"aspectRatio=-0.5": (21, 0.036), "aspectRatio=-1": (21, 0.036),
+         "aspectRatio=-14.5": (21, 0.036), "aspectRatio=0": (21, 0.085),
+         "aspectRatio=0.5": (31, 0.0027), "aspectRatio=17": (21, 0.055),
+         "aspectRatio=2": (131, 0.0056), "aspectRatio=3": (92, 0.0073),
+         "catadioptricSize=-1": (334, 0.21), "catadioptricSize=1": (26, 0.21),
+         "depthOfFocus=11": (3, 0.0057), "filterShape=11": (415, 0.0029),
+         "filterShape=2": (415, 0.0029), "focus=-1": (25, 0.0025),
+         "focus=-10": (25, 0.0025), "focus=11": (14, 0.0064),
+         "focus=2": (25, 0.0025), "innerBrightness=-1": (33, 0.0052),
+         "innerBrightness=-10": (343, 0.088),
+         "innerBrightness=11": (55, 0.015),
+         # differs only by its class (the reference uses 2, ours clamps it
+         # to 1): its pixels are within the probe case's tolerance
+         "innerBrightness=2": (0, 0.003),
+         "innerFeather=11": (527, 0.036), "innerFeather=2": (503, 0.0097),
+         "innerSize=-1": (66, 0.0093), "innerSize=-10": (523, 0.024),
+         "innerSize=11": (527, 0.056), "innerSize=2": (162, 0.0047),
+         "layerCurve=-1": (18, 0.0016), "layerCurve=-50": (18, 0.0016),
+         "maxSize=1090": (303, 0.0015), "roundness=-2": (36, 0.0053),
+         "roundness=-21": (14, 0.0032), "roundness=2": (18, 0.0032),
+         "size=-1": (252, 0.65), "size=-989": (3, 0.0057),
+         "size=0": (11, 0.65), "size=1": (14, 0.0064)}),
     "eu.cimg.ErodeBlur": (
         "at its default Size (the probe case's is -3), the edge of the mask "
         "differs by up to 0.008 in alpha (192 of 4096 values), as in #565 "
@@ -1974,21 +2083,12 @@ NO_PROBE_CASE = {
         "Grain's cases compare grain statistics, not pixels (the noise's "
         "hash differs), and its statistics cases beyond both ends of each "
         "slider pass, so its hard ranges stay unbounded (cases/Grain.py)",
-    "net.sf.cimg.CImgZDefocus": "the reference's classes outside the "
-                                "slider are not recorded yet "
-                                "(#712, PROBE_CASE_SKIPPED); "
-                                "Size and Aspect Ratio outside the slider: "
-                                "cases/ZDefocusCImg.py",
 }
 
 
 # The plug-ins that have a probe case but are skipped through NO_PROBE_CASE
 # all the same, until their probes are recorded: plug-in -> the issue.
-PROBE_CASE_SKIPPED = {
-    # its probe case runs, but the reference's classes outside the slider
-    # (insensitive, clamped) are not recorded in REFERENCE_SIDES yet
-    "net.sf.cimg.CImgZDefocus": "#712",
-}
+PROBE_CASE_SKIPPED = {}
 
 
 @pytest.mark.parametrize("plugin", [

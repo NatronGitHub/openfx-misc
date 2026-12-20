@@ -14,13 +14,9 @@ tests+=(
     # Downscale Filtering is Exact by default in the current versions of Transform, TransformMasked,
     # CornerPin, CornerPinMasked, Card3D and Reformat, and Supersampling in DirBlur 1 and in the obsolete
     # Transform, TransformMasked, CornerPin, CornerPinMasked and Card3D 1 and Reformat 2 and 1, which render
-    # as Natron 2.5.0 did (#270, #493); Transform 1 at Scale 0.4 aliases as "Transform no prefilter scale 0.4
-    # checker"
+    # as Natron 2.5.0 did (#270, #493)
     "TransformMasked default prefilter|net.sf.openfx.TransformMaskedPlugin|general|float|value:downscaleFiltering=Exact||-i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
     "TransformMasked 1 default no prefilter|net.sf.openfx.TransformMaskedPlugin|general|float|value:downscaleFiltering=Supersampling||-m 1 -i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
-
-    # (with Black Outside, the RoD of the image scaled down grows by the filter's reach, where its edges fade:
-    # https://github.com/NatronGitHub/openfx-supportext/pull/387; it was 179,143,541,433)
     "TransformMasked extend edges scale 0.5|net.sf.openfx.TransformMaskedPlugin|general|float|value:extendEdges=1+bounds=0,0,720,576+tol=1e-6+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none scale=0.5,0.5 black_outside=0 extendEdges=1 --frames 0"
 
     # SupportExt#185: with Mix < 1 and no mask, the RoD of TransformMasked and CornerPinMasked was the
@@ -40,11 +36,20 @@ tests+=(
     "TransformMasked 1 mask -1|net.sf.openfx.TransformMaskedPlugin|general|float|mean=1.260,1.260,1.260,1.260+tol=0.005||-m 1 -i Source=solid:1,1,1,1 -i Mask=solid:-1,-1,-1,-1 translate=200,0 --frames 0"
     "TransformMasked mask 0.5 mix 1.5|net.sf.openfx.TransformMaskedPlugin|general|float|mean=0.805,0.805,0.805,0.805+tol=0.005||-i Source=solid:1,1,1,1 -i Mask=solid:0.5,0.5,0.5,0.5 translate=200,0 mix=1.5 --frames 0"
     "TransformMasked 1 mask 0.5 mix 1.5|net.sf.openfx.TransformMaskedPlugin|general|float|mean=0.870,0.870,0.870,0.870+tol=0.005||-m 1 -i Source=solid:1,1,1,1 -i Mask=solid:0.5,0.5,0.5,0.5 translate=200,0 mix=1.5 --frames 0"
+
+    # SupportExt#205-#207 (part of #273): a huge shutter (hosts may not clamp to the 1000-frame range) gives an
+    # infinite RoD; the RoD loop, which samples the shutter every quarter frame, did not end before #207
     "TransformMasked shutter 1e30|net.sf.openfx.TransformMaskedPlugin|general|float|nonconst||-i Source=ramp -i Mask=none motionBlur=1 shutter=1e30"
 
     # Fringe through the shared blenders and transforms: Dissolve (the whole dissolve at mask 0.5, 0.25 without
     # Fringe) and TransformMasked (the whole transform: 0.74 of the project is covered, see "mix 0.5" above)
     "TransformMasked fringe mask 0.5|net.sf.openfx.TransformMaskedPlugin|general|*|mean=0.740,0.740,0.740,0.740+tol=0.005||-i Source=solid:1,1,1,1 -i Mask=solid:0.5,0.5,0.5,0.5 translate=200,0 maskFringe=1 --frames 0"
+
+    # #271: the channel selectors of TransformMasked, GodRays and Dissolve leave the other channels as in the
+    # source (input 0 for Dissolve): alpha stays 1 (TransformMasked: 0.74 of the project is covered), 0.5 (GodRays,
+    # 0.365 with A), and 1 (Dissolve 0.5 and 1 of an opaque input 0 and a transparent input 1). The channel
+    # selectors of ColorLookup and HueCorrect, which need parametric parameters (hostDemo --parametric), are
+    # checked in tests/nuke only
     "TransformMasked channels RGB|net.sf.openfx.TransformMaskedPlugin|general|*|mean=0.740,0.740,0.740,1+tol=0.005||-i Source=solid:1,1,1,1 -i Mask=none translate=200,0 NatronOfxParamProcessA=0 --frames 0"
 )
 # The tile renders of TransformMasked (see _tile_renders in rendertest.sh).

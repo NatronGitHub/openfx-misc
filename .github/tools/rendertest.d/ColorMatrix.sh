@@ -7,12 +7,19 @@ tests+=(
     # (-m) clamp them by default
     "ColorMatrix default negatives|net.sf.openfx.ColorMatrixPlugin|filter|float|identity+mean=-0.25,0.5,0.75,1||-i Source=solid:-0.25,0.5,0.75,1 -i Mask=none"
     "ColorMatrix 2 default clamp black|net.sf.openfx.ColorMatrixPlugin|filter|float|notidentity+mean=0,0.5,0.75,1||-m 2 -i Source=solid:-0.25,0.5,0.75,1 -i Mask=none"
+
+    # ColorMatrix Invert (issue #291, off by default) applies the inverse matrix: with R' = R + G and
+    # B' = 2 B, the inverse gives R = R' - G' = 0.75 - 0.5 and B = B' / 2 = 0.25 / 2 (without
+    # Invert: 1.25 and 0.5). The inverse of the identity is an identity.
     "ColorMatrix invert|net.sf.openfx.ColorMatrixPlugin|filter|*|notidentity+mean=0.25,0.5,0.125,1||-i Source=solid:0.75,0.5,0.25,1 -i Mask=none outputRed=1,1,0,0 outputBlue=0,0,2,0 invert=1"
     "ColorMatrix invert identity|net.sf.openfx.ColorMatrixPlugin|filter|*|identity+mean=0.75,0.5,0.25,1||-i Source=solid:0.75,0.5,0.25,1 -i Mask=none clampBlack=0 invert=1"
 
     # B unchecked: the render keeps B, so the conversion is R' = R + B, B' = B, and its inverse
     # R = R' - B' = 0.75 - 0.25 (the inverse of the matrix with its B row 2 B would give R' - B' / 2)
     "ColorMatrix invert unprocessed|net.sf.openfx.ColorMatrixPlugin|filter|*|notidentity+mean=0.5,0.5,0.25,1||-i Source=solid:0.75,0.5,0.25,1 -i Mask=none outputRed=1,0,1,0 outputBlue=0,0,2,0 NatronOfxParamProcessB=0 invert=1"
+
+    # a matrix so close to singular (determinant about 1e-17 in double) that its inverse is
+    # meaningless: the render fails with an error (an expected error, not a bug)
     "ColorMatrix invert near-singular|net.sf.openfx.ColorMatrixPlugin|filter|float|mean=0,0,0,1|error:near-singular matrix~not invertible|-i Source=solid:0.75,0.5,0.25,1 -i Mask=none outputRed=0.1,0.2,0.3,0 outputGreen=0.4,0.5,0.6,0 outputBlue=0.7,0.8,0.9,0 invert=1"
 
     # The colour plug-ins keep the infinity, and give no NaN where their formula meets it: a zero matrix

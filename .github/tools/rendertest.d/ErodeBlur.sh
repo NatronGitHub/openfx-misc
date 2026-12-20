@@ -13,11 +13,26 @@ tests+=(
     # 1 (the triangle filter of width 0.5 does not reach the next pixel center, even at the image edge)
     "ErodeBlur 4 equal thresholds dilate|eu.cimg.ErodeBlur|filter|float|mean=0.5,0.5,0.5,0||-m 4 -i Source=solid:0.5,0.5,0.5,0 -i Mask=none size=-0.25 blur=3"
     "ErodeBlur 4 equal thresholds erode|eu.cimg.ErodeBlur|filter|float|mean=0.5,0.5,0.5,1||-m 4 -i Source=solid:0.5,0.5,0.5,1 -i Mask=none size=0.25 blur=3"
+
+    # ErodeBlur 5 (#433): on a uniform image the blur does nothing (the edge pixels are repeated), so
+    # the alpha is remapped by the thresholds of the radius r = sqrt(|size|/PAR * |size|) (PAR 16/15):
+    # defaults (dilate, size 1, r = 0.968): thresholds 0.119263 - 0.109473/r and (1+r-r^2)/(1+3r) - d r^2
+    # (d = 1/4 - 0.119263 - 0.124277), 0.1 -> 0.3726; erode, size 3 (r = 2.905), Blur 0.5: 1 - (0.119263 +
+    # 0.124277/r), moved halfway to 0.5, and 1 - (0.119263 - 0.109473/r), 0.8 -> 0.5253; size 0.25 (r = 0.242,
+    # the low threshold clamped to 0): 0.6 -> 0.4166. Size 0 is an identity.
     "ErodeBlur defaults|eu.cimg.ErodeBlur|filter|float|notidentity+mean=0.5,0.5,0.5,0.3726+tol=0.001||-i Source=solid:0.5,0.5,0.5,0.1 -i Mask=none"
     "ErodeBlur size 3 blur 0.5|eu.cimg.ErodeBlur|filter|float|mean=0.5,0.5,0.5,0.5253+tol=0.001||-i Source=solid:0.5,0.5,0.5,0.8 -i Mask=none size=3,3 blur=0.5"
     "ErodeBlur size 0.25|eu.cimg.ErodeBlur|filter|float|mean=0.5,0.5,0.5,0.4166+tol=0.001||-i Source=solid:0.5,0.5,0.5,0.6 -i Mask=none size=0.25,0.25"
     "ErodeBlur size 0|eu.cimg.ErodeBlur|filter|float|identity+mean=0.5,0.5,0.5,0.6||-i Source=solid:0.5,0.5,0.5,0.6 -i Mask=none size=0,0"
     "ErodeBlur tile|eu.cimg.ErodeBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=-2.5,-2.5 blur=0.3 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 100,100,300,250"
+
+    # Some tiles process R, G and B as well (the RGB of the full render is then filtered too), the
+    # others only alpha, the default (the tile check compares every channel). Quality (#490): the
+    # reduced blur is the same in a tile (its blocks are aligned on the pixel coordinates), inside
+    # the image, along its right edge and at its bottom right corner (the windows stay in the
+    # project, as the full render), at render scale 1 (factors 3 and 2) and 0.5 (factor 2); the
+    # means, strictly between 0 and 1, show that the result is not uniform; per-axis sizes of
+    # different signs (#491)
     "ErodeBlur tile quality|eu.cimg.ErodeBlur|filter|float|nonconst+tile+mean=0.2478,0.2478,0.2478,0.2478+tol=0.001||-i Source=checker:64 -i Mask=none size=12,8 quality=10 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 101,99,301,251"
     # a Quality of 0 or less (#578: no hard range) is 1
     "ErodeBlur quality 1|eu.cimg.ErodeBlur|filter|float|mean=0.192073,0.192073,0.192073,0.192073+tol=0.001||-i Source=checker:64 -i Mask=none size=12,8 quality=1 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 101,99,301,251"
@@ -26,9 +41,16 @@ tests+=(
     "ErodeBlur tile quality bottom right corner|eu.cimg.ErodeBlur|filter|float|nonconst+tile+mean=0.0820,0.0820,0.0820,0.0820+tol=0.001||-i Source=checker:64 -i Mask=none size=12,8 quality=10 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 640,0,720,80"
     "ErodeBlur tile quality scale 0.5|eu.cimg.ErodeBlur|filter|float|nonconst+tile+mean=0.6671,0.6671,0.6671,0.6671+tol=0.001||-i Source=checker:64 -i Mask=none size=-6,-6 quality=4 --scale 0.5 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 51,49,151,125"
     "ErodeBlur tile signs differ|eu.cimg.ErodeBlur|filter|float|nonconst+tile||-i Source=checker:16 -i Mask=none size=3,-2 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 100,100,300,250"
+
+    # ErodeBlur 5: an axis of size 0 is not blurred. With size 4,0, the edges between rows are kept as they are
+    # (a window across one, far from the edges between columns, keeps a mean of 0.5), and the edges between
+    # columns are eroded
     "ErodeBlur size 4,0 keeps the y edges|eu.cimg.ErodeBlur|filter|float|mean=0.5,0.5,0.5,0.5+tol=1e-6||-i Source=checker:64 -i Mask=none size=4,0 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 20,56,44,72"
     "ErodeBlur size 4,0 erodes the x edges|eu.cimg.ErodeBlur|filter|float|mean=0.2676,0.2676,0.2676,0.2676+tol=0.001||-i Source=checker:64 -i Mask=none size=4,0 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 56,20,72,44"
     "ErodeBlur tile scale 0.5|eu.cimg.ErodeBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=1.5,1.5 --scale 0.5 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0 --window 50,50,150,125"
+
+    # The default channels (alpha only, #503): the tile check compares the filtered alpha. An Alpha
+    # input gives an Alpha output (one-channel files), an RGB input an RGB output (no alpha file).
     "ErodeBlur tile alpha|eu.cimg.ErodeBlur|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=-2.5,-2.5 blur=0.3 --frames 0 --window 100,100,300,250"
     "ErodeBlur tile quality alpha|eu.cimg.ErodeBlur|filter|float|nonconst+tile||-i Source=checker:64 -i Mask=none size=12,8 quality=10 --frames 0 --window 101,99,301,251"
     "ErodeBlur tile quality scale 0.5 alpha|eu.cimg.ErodeBlur|filter|float|nonconst+tile||-i Source=checker:64 -i Mask=none size=-6,-6 quality=4 --scale 0.5 --frames 0 --window 51,49,151,125"

@@ -5,13 +5,9 @@ tests+=(
     # Downscale Filtering is Exact by default in the current versions of Transform, TransformMasked,
     # CornerPin, CornerPinMasked, Card3D and Reformat, and Supersampling in DirBlur 1 and in the obsolete
     # Transform, TransformMasked, CornerPin, CornerPinMasked and Card3D 1 and Reformat 2 and 1, which render
-    # as Natron 2.5.0 did (#270, #493); Transform 1 at Scale 0.4 aliases as "Transform no prefilter scale 0.4
-    # checker"
+    # as Natron 2.5.0 did (#270, #493)
     "CornerPinMasked default prefilter|net.sf.openfx.CornerPinMaskedPlugin|general|float|value:downscaleFiltering=Exact||-i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
     "CornerPinMasked 1 default no prefilter|net.sf.openfx.CornerPinMaskedPlugin|general|float|value:downscaleFiltering=Supersampling||-m 1 -i Source=checker:1 -i Mask=none --frames 0 --window 300,250,340,290"
-
-    # (with Black Outside, the RoD of the image scaled down grows by the filter's reach, where its edges fade:
-    # https://github.com/NatronGitHub/openfx-supportext/pull/387; it was 179,143,541,433)
     "CornerPinMasked extend edges|net.sf.openfx.CornerPinMaskedPlugin|general|float|bounds=0,0,720,576+tol=1e-6+mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none to1=200,150 to2=560,150 to3=560,430 to4=200,430 black_outside=0 extendEdges=1 --frames 0"
 
     # #671: CornerPinMasked 2 weights the transformed image by mask x Mix clamped to [0, 1], at every Mix, as

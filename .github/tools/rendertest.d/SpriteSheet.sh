@@ -11,6 +11,10 @@ tests+=(
     # above it (x inside, y outside), the source has the sprite of the row above
     "SpriteSheet above the sprite, OFX 1.1 host|net.sf.openfx.SpriteSheet|filter|byte float|mean=0,0,0,0||-i Source=solid:1,1,1,1 spriteRange=12,12 --frames 0 --window 10,100,20,110 --ofx11"
     "SpriteSheet right of the sprite, OFX 1.1 host|net.sf.openfx.SpriteSheet|filter|byte float|mean=0,0,0,0||-i Source=solid:1,1,1,1 --frames 0 --window 100,10,110,20 --ofx11"
+
+    # the window 60-70 straddles the right edge (x = 64): 4 columns of 10 inside
     "SpriteSheet sprite edge, OFX 1.1 host|net.sf.openfx.SpriteSheet|filter|byte float|mean=0.4,0.4,0.4,0.4||-i Source=solid:1,1,1,1 --frames 0 --window 60,10,70,20 --ofx11"
+
+    # at render scale 0.5, a sprite of 63 pixels covers 32 pixels (the RoD, enclosing): the last one is inside
     "SpriteSheet odd sprite at scale 0.5|net.sf.openfx.SpriteSheet|filter|*|bounds=0,0,32,32+mean=1,1,1,1||-i Source=solid:1,1,1,1 spriteSize=63,63 --scale 0.5 --frames 0"
 )
