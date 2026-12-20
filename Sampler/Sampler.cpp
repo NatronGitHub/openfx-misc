@@ -91,6 +91,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamSamplesLabel "Samples"
 #define kParamSamplesHint "The red, green and blue samples of the sampled row; the next sampling replaces them."
 
+// Secret: the Normalize X that the keys of Samples were written with, so that the overlay places the keys of a
+// loaded project right even when they no longer follow Normalize X (SAMPLER_NK_COMPAT, after a Normalize X change)
+#define kParamSamplesNormalized "samplesNormalized"
+
 #define kCurveNb 3
 
 #ifdef OFX_EXTENSIONS_NATRON
@@ -98,6 +102,18 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #else
 #define OFX_COMPONENTS_OK(c) ((c)== ePixelComponentAlpha || (c) == ePixelComponentRGB || (c) == ePixelComponentRGBA)
 #endif
+
+// SAMPLER_NK_COMPAT (off by default; no build option or parameter defines it: set it by hand on the compiler's
+// command line, e.g. with CMake by appending -DSAMPLER_NK_COMPAT to CMAKE_CXX_FLAGS) reproduces two behaviours of
+// the reference host's curves (tests/nuke/test_sampler.py), each in an #ifdef SAMPLER_NK_COMPAT block below:
+// - Normalize X on a row whose left edge is not at 0: the reference host's curves match x = column / (n - 1), with
+//   the absolute column, so they don't go from 0 to 1 (curveX, rowFromParam);
+// - Normalize X turned off or on after a sampling: the reference host's curves keep their keys unchanged until the
+//   next sampling (changedParam); the secret samplesNormalized records how they were written, for the overlay.
+// Neither build reproduces the other known differences, since an OFX parametric curve can't hold them safely:
+// the reference host's x of a one-pixel row with Normalize X is NaN (ours is 0), and its curves keep infinite
+// and NaN values as keys (ours leaves them out).
+// The params, their labels and their hints are the same in both builds, and describe the default build.
 
 // The samples of a row, per channel: the column of each pixel (at the render scale of the sampling) and its value.
 struct SampledRow
@@ -242,7 +258,14 @@ curveX(const SampledRow& row,
     if (normalized) {
         const double n = static_cast<double>(row.x2) - row.x1;
 
+#ifdef SAMPLER_NK_COMPAT
+        // the reference host's curves match the absolute column over (n - 1), from x1 / (n - 1) to
+        // (x2 - 1) / (n - 1); the default build goes from 0 to 1 wherever the row starts, so that a crop or a
+        // translation of the input doesn't move the curves (the one-pixel row stays 0, not the reference's NaN)
+        return (n > 1.) ? x / (n - 1.) : 0.;
+#else
         return (n > 1.) ? (x - static_cast<double>(row.x1)) / (n - 1.) : 0.;
+#endif
     }
 
     return x;
@@ -262,6 +285,7 @@ public:
         , _sampler(NULL)
         , _normalizeX(NULL)
         , _samples(NULL)
+        , _samplesNormalized(NULL)
     {
         _dstClip = fetchClip(kOfxImageEffectOutputClipName);
         assert( _dstClip && (!_dstClip->isConnected() || OFX_COMPONENTS_OK(_dstClip->getPixelComponents())) );
@@ -276,6 +300,8 @@ public:
         assert(_process[0] && _process[1] && _process[2] && _sampler && _normalizeX);
         if ( paramExists(kParamSamples) ) { // not on hosts without the parametric parameter suite
             _samples = fetchParametricParam(kParamSamples);
+            _samplesNormalized = fetchBooleanParam(kParamSamplesNormalized);
+            assert(_samplesNormalized);
         }
     }
 
@@ -294,10 +320,11 @@ private:
     // no image comes back
     void sample(double time, const OfxPointD& renderScale);
 
-    // the samples of the Samples param, whose x are normalized or not, placed on the input at time
-    bool rowFromParam(double time, bool normalized, SampledRow* row);
+    // the samples of the Samples param, placed on the input at time (their x normalized or not, as
+    // samplesNormalized records)
+    bool rowFromParam(double time, SampledRow* row);
 
-    // replace the curves of the Samples param by the samples of row
+    // replace the curves of the Samples param by the samples of row, and record normalized in samplesNormalized
     void writeCurves(const SampledRow& row, double time, bool normalized);
 
 private:
@@ -308,6 +335,7 @@ private:
     Double2DParam* _sampler;
     BooleanParam* _normalizeX;
     ParametricParam* _samples;
+    BooleanParam* _samplesNormalized; // with _samples
     std::mutex _rowMutex; // the overlay and the instance changed actions may run on different threads
     SampledRow _row; // the last sampling (for the overlay)
 };
@@ -358,6 +386,7 @@ SamplerPlugin::writeCurves(const SampledRow& row,
             _samples->addControlPoint(c, time, curveX(row, v.first, normalized), v.second, false);
         }
     }
+    _samplesNormalized->setValue(normalized);
 }
 
 void
@@ -413,6 +442,10 @@ SamplerPlugin::changedParam(const InstanceChangedArgs &args,
          (paramName == kOfxsParamProcessR) || (paramName == kOfxsParamProcessG) || (paramName == kOfxsParamProcessB) ) {
         sample(args.time, args.renderScale);
     } else if (paramName == kParamNormalizeX) {
+#ifdef SAMPLER_NK_COMPAT
+        // the reference host's curves keep their keys unchanged until the next sampling, so that their x no longer
+        // follow Normalize X; the default build rewrites them, so that the curves always follow the checkbox
+#else
         // rewrite the x of the samples, without sampling again: the samples stay those of the last sampling
         const bool normalized = _normalizeX->getValueAtTime(args.time);
         SampledRow row;
@@ -420,15 +453,15 @@ SamplerPlugin::changedParam(const InstanceChangedArgs &args,
             std::lock_guard<std::mutex> lock(_rowMutex);
             row = _row;
         }
-        if ( row.valid || rowFromParam(args.time, !normalized, &row) ) {
+        if ( row.valid || rowFromParam(args.time, &row) ) {
             writeCurves(row, args.time, normalized);
         }
+#endif
     }
 }
 
 bool
 SamplerPlugin::rowFromParam(double time,
-                            bool normalized,
                             SampledRow* row)
 {
     if ( !_samples || !_srcClip || !_srcClip->isConnected() ) {
@@ -449,12 +482,18 @@ SamplerPlugin::rowFromParam(double time,
     row->x2 = bounds.x2;
     row->y = clampedRow(_sampler->getValueAtTime(time).y, 1., bounds);
     const double n = static_cast<double>(bounds.x2) - bounds.x1;
+    const bool normalized = _samplesNormalized->getValue();
     for (int c = 0; c < kCurveNb; ++c) {
         const int nPoints = _samples->getNControlPoints(c, time);
         row->values[c].reserve(nPoints);
         for (int i = 0; i < nPoints; ++i) {
             const std::pair<double, double> k = _samples->getNthControlPoint(c, time, i);
+#ifdef SAMPLER_NK_COMPAT
+            // the inverse of curveX's (column / (n - 1)); the key of a one-pixel row is its only column, x1
+            const double x = normalized ? (n > 1. ? k.first * (n - 1.) : static_cast<double>(bounds.x1)) : k.first;
+#else
             const double x = normalized ? (bounds.x1 + k.first * (n > 1. ? n - 1. : 0.)) : k.first;
+#endif
             const double xr = (std::max)( static_cast<double>(INT_MIN),
                                           (std::min)(std::floor(x + 0.5), static_cast<double>(INT_MAX)) );
             row->values[c].push_back( std::make_pair(static_cast<int>(xr), k.second) );
@@ -479,7 +518,7 @@ SamplerPlugin::getSampledRow(double time,
 
     // no sampling since the instance was created: the samples of the param, rebuilt at each draw (so that an undo
     // or an edit of the curves shows)
-    return rowFromParam(time, _normalizeX->getValueAtTime(time), row);
+    return rowFromParam(time, row);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -845,6 +884,11 @@ SamplerPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         if (page) {
             page->addChild(*param);
         }
+        BooleanParamDescriptor* normalized = desc.defineBooleanParam(kParamSamplesNormalized);
+        normalized->setDefault(true); // Normalize X's
+        normalized->setIsSecret(true);
+        normalized->setEvaluateOnChange(false);
+        normalized->setAnimates(false);
     }
 }
 

@@ -165,4 +165,6 @@ ScreenKeyer cases in their compatibility mode, for a ScreenKeyer built with
 MatchGrade built with `-DMATCHGRADE_NX_COMPAT` (see `cases/MatchGrade.py`),
 and `ROLLOFFCONTRAST_NK_COMPAT=1` the RolloffContrast cases and range probes
 in theirs, for a RolloffContrast built with `-DROLLOFFCONTRAST_NK_COMPAT`
-(see `cases/RolloffContrast.py`).
+(see `cases/RolloffContrast.py`), and `SAMPLER_NK_COMPAT=1` runs
+`test_sampler.py` in its, for a Sampler built with `-DSAMPLER_NK_COMPAT`
+(see its docstring).

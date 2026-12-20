@@ -24,10 +24,19 @@ Known differences (KNOWN, each a strict expected failure with its twin, ``<name>
   normalized x, while ours rewrites the x as columns.  Twin: the values, and our x divided by the
   row's width minus one.
 
+The compatibility mode, for a Sampler built with -DSAMPLER_NK_COMPAT: run the test with
+SAMPLER_NK_COMPAT=1 in the environment.  That build reproduces the first and the last of these
+differences (the x of Normalize X on an input whose left edge is not at 0, and the keys kept when
+Normalize X changes), so their cases are expected to pass (_COMPAT_FIXED, after KNOWN), and the
+functional Normalize X case expects the keys to stay.  Neither build reproduces the other two: an
+OFX parametric curve can't hold a NaN x or a non-finite value safely, so they stay known
+differences in both modes.
+
 The functional cases (test_sampler_functional, no reference) cover what the measured cases can't:
 byte, short and Alpha inputs, an input with an infinite region of definition (the project's extent
 replaces its infinite sides, and only the sampled row is fetched), a Normalize X change (no new
-fetch), and a sampling whose fetch gets no image (the previous samples stay).
+fetch), the same change after a project load (the keys read as samplesNormalized records), and a
+sampling whose fetch gets no image (the previous samples stay).
 """
 
 import contextlib
@@ -68,6 +77,8 @@ KNOWN = {
     "translate 10 5": _OFFSET,
     "translate 10 5, y 33": _OFFSET,
     "translate -10 0": _OFFSET,
+    # not reproduced in any build, SAMPLER_NK_COMPAT included: an OFX parametric curve can't hold a NaN x or a
+    # non-finite value safely
     "width 1": "Normalize X on a row of one pixel: the reference's x is 0 / 0 = NaN; ours is 0",
     "non-finite values": ("infinite and NaN pixel values: the reference keeps them as keys (inf at x < 5, "
                           "NaN at x > 30); ours leaves them out"),
@@ -75,6 +86,13 @@ KNOWN = {
                         "(x = column / 39, the samples of frame 9) until the next sampling; ours keeps the "
                         "samples of frame 9 and rewrites their x as the column"),
 }
+
+# The compatibility mode (see the docstring): the known differences that a build with -DSAMPLER_NK_COMPAT
+# reproduces; "width 1" and "non-finite values" stay known in both modes, as no OFX parametric curve holds them.
+COMPAT = os.environ.get("SAMPLER_NK_COMPAT") == "1"
+_COMPAT_FIXED = [name for name, reason in KNOWN.items() if reason is _OFFSET] + ["frame 7, step 4"]
+if COMPAT:
+    KNOWN = {name: reason for name, reason in KNOWN.items() if name not in _COMPAT_FIXED}
 
 
 def pattern(name, x, y, t):
@@ -442,8 +460,12 @@ def test_sampler_functional_infinite(host):
 
 
 def test_sampler_functional_normalize(host):
-    """A Normalize X change rewrites the x of the samples, without fetching the input again."""
+    """A Normalize X change rewrites the x of the samples, without fetching the input again (in the compatibility
+    mode, the keys stay as they are until the next sampling). The secret samplesNormalized records the Normalize X
+    of the keys (test_sampler_functional_reload reads it)."""
     image_at, values, top = _functional_image("float", "rgba")
+    expected = _expect(values, top, 3)
+    normalized = {k: [(x / (_W - 1), v) for x, v in e] for k, e in expected.items()}
     with sampler(host, (_W, _H), (0, 0, _W, _H), image_at) as d:
         d.set("sampler", (0., 3.))
         d.press("sampleCurrent", 1.)
@@ -451,11 +473,39 @@ def test_sampler_functional_normalize(host):
         d.set("normalizeX", False)
         d.press("normalizeX", 2.)
         assert len(d.fetched) == n
-        _compare_keys(d.curves(), _expect(values, top, 3))
+        _compare_keys(d.curves(), normalized if COMPAT else expected)
+        assert d.inst.get_param("samplesNormalized") is COMPAT
         d.set("normalizeX", True)
         d.press("normalizeX", 2.)
-        expected = _expect(values, top, 3)
-        _compare_keys(d.curves(), {k: [(x / (_W - 1), v) for x, v in e] for k, e in expected.items()})
+        _compare_keys(d.curves(), normalized)
+        assert d.inst.get_param("samplesNormalized") is True
+        if COMPAT:  # the next sampling follows the checkbox
+            d.set("normalizeX", False)
+            d.press("normalizeX", 2.)
+            assert d.inst.get_param("samplesNormalized") is True
+            d.press("sampleCurrent", 2.)
+            _compare_keys(d.curves(), expected)
+            assert d.inst.get_param("samplesNormalized") is False
+
+
+@pytest.mark.parametrize("recorded", [False, True])
+def test_sampler_functional_reload(host, recorded):
+    """After a project load (a new instance, no sampling yet), a Normalize X change reads the keys as their
+    samplesNormalized says, on an input whose left edge is not at 0: columns, which become normalized, or normalized
+    x, which stay (in the compatibility mode, the keys stay in both cases). The overlay's reading of the keys, the
+    only one in the compatibility build, isn't tested: no test host draws overlays."""
+    image_at, _, _ = _functional_image("float", "rgba")
+    x1, n = 2, _W - 2
+    columns = [[(float(x), x * 0.1 + c) for x in range(x1, _W)] for c in range(3)]
+    normalized = [[((x - x1) / (n - 1.), v) for x, v in curve] for curve in columns]
+    keys = normalized if recorded else columns
+    with sampler(host, (_W, _H), (x1, 0, _W, _H), image_at) as d:
+        d.set("samples", keys)
+        d.set("samplesNormalized", recorded)
+        d.press("normalizeX", 1.)  # Normalize X is on (its default): the host sends its change
+        expected = keys if COMPAT else normalized
+        _compare_keys(d.curves(), dict(zip(CURVES, expected)))
+        assert d.inst.get_param("samplesNormalized") is (recorded if COMPAT else True)
 
 
 def test_sampler_functional_no_image(host):
