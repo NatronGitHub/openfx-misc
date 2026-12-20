@@ -40,7 +40,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "RolloffContrastOFX"
 #define kPluginGrouping "Color"
 #define kPluginDescription \
-    "Apply a contrast curve, with a smooth rolloff at the low and high ends, equally to the selected channels.\n\n" \
+    "Applies the same contrast curve to each selected channel, with smooth shoulders near black and white.\n\n" \
     "The curve is the line y = c (x - m) + m, where c is Contrast and m is Center (the input value that stays " \
     "the same), clamped to [0, 1]. Soft Clip replaces the two ends of that line by shoulders, cubic Bezier " \
     "curves that leave the line smoothly (with the same slope) and reach black and white with a flat tangent. " \
@@ -51,8 +51,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "and (1, 1 - w (1 - L(1))), with b and w the black and white points, with a vertical tangent there; the " \
     "roles of x and y are then swapped in the hints of the shoulder values. A negative Contrast inverts the " \
     "image around the center: the line, without shoulders and not clamped.\n\n" \
-    "Each shoulder is set by three values: the black (or white) point, as a fraction of the distance between the " \
-    "origin (or (1, 1)) and the line's crossing, and two slope magnitudes, which place the inner control points " \
+    "Each shoulder is set by three values: the black (or white) point, as a fraction of the way from the origin " \
+    "(or from (1, 1)) to the line's crossing, and two slope magnitudes, which place the inner control points " \
     "of the Bezier curve. They are computed from Soft Clip (the slope magnitude at the black or white end is " \
     "0.8 - 0.6 Soft Clip, the one at the line is 1, the black and white points are 2^(-10 Soft Clip)) unless " \
     "Override Values is checked. Black and white points below 0 start the shoulders beyond the crossing; slope " \
@@ -79,16 +79,17 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamContrast "contrast"
 #define kParamContrastLabel "Contrast"
-#define kParamContrastHint "Higher values increase the contrast, values closer to 0 reduce the contrast, and " \
-    "negative values invert the image around Center."
+#define kParamContrastHint "Slope of the line through Center: above 1 it adds contrast, between 0 and 1 it " \
+    "removes some, and below 0 it inverts the image around Center."
 
 #define kParamCenter "center"
 #define kParamCenterLabel "Center"
-#define kParamCenterHint "The input value that maps to itself on output. Controls the center of the contrast curve."
+#define kParamCenterHint "The input value that the curve leaves unchanged: contrast is added or removed around it."
 
 #define kParamSoftClip "softClip"
 #define kParamSoftClipLabel "Soft Clip"
-#define kParamSoftClipHint "The amount of rolloff from the linear curve near the ends. Softens the effect of the contrast."
+#define kParamSoftClipHint "How far the shoulders reach from the ends towards Center: 0 gives the clamped line, " \
+    "1 rounds off the whole curve, and values in between give softer ends with less clipping."
 
 #define kParamValueOverride "valueOverride"
 #define kParamValueOverrideLabel "Override Values"
@@ -106,8 +107,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamBlackLow "blackLow"
 #define kParamBlackLowLabel "Black Point Percentage"
-#define kParamBlackLowHint "Usually from 0 to 1. Sets the black point, the fraction of the distance between the " \
-    "origin and the line's black crossing at which the low shoulder starts."
+#define kParamBlackLowHint "Usually from 0 to 1. Sets the black point, where the low shoulder starts, as a " \
+    "fraction of the way from the origin to the line's black crossing."
 
 #define kParamSlopeMagHigh1 "slopeMagHigh1"
 #define kParamSlopeMagHigh1Label "Slope Mag 1 Upper Shoulder"
@@ -121,8 +122,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamWhiteHigh "whiteHigh"
 #define kParamWhiteHighLabel "White Point Percentage"
-#define kParamWhiteHighHint "Usually from 0 to 1. Sets the white point, the fraction of the distance between " \
-    "(1, 1) and the line's white crossing at which the upper shoulder ends."
+#define kParamWhiteHighHint "Usually from 0 to 1. Sets the white point, where the upper shoulder ends, as a " \
+    "fraction of the way from (1, 1) to the line's white crossing."
 
 #ifdef OFX_EXTENSIONS_NATRON
 #define OFX_COMPONENTS_OK(c) ((c)== ePixelComponentAlpha || (c) == ePixelComponentXY || (c) == ePixelComponentRGB || (c) == ePixelComponentRGBA)
