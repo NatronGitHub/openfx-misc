@@ -88,7 +88,11 @@
 #      (.github/tools/rendertest.sh and smoketest.sh). Needs the system expat (openfx's
 #      HostSupport): libexpat1-dev, MSYS2 mingw-w64-ucrt-x86_64-expat, vcpkg expat; on macOS,
 #      the SDK's or MacPorts' expat. If expat is missing, openfx's configure error suggests
-#      -DOFX_BUILD_HOSTSUPPORT=OFF: here, use -DOFX_BUILD_HOSTDEMO=OFF instead (it sets that)
+#      -DOFX_BUILD_HOSTSUPPORT=OFF: here, turn off OFX_BUILD_HOSTDEMO, OFX_PYTHON_BINDINGS and
+#      openfx's OFX_HOSTSUPPORT_* options instead (they set that)
+#   -DOFX_PYTHON_BINDINGS=ON (default OFF; an openfx option): also build openfx's ofxh Python
+#      module (<build>/openfx/HostSupport/python), for tests/nuke/test_sampler.py; it needs
+#      HostSupport and its expat, as hostDemo does, and nanobind
 #   -DOFXMISC_SUPPORTEXT_DIR=<dir>: the openfx-supportext sources to build with (default: the
 #      SupportExt submodule), e.g. a SupportExt pull request in SupportExt's CI
 ########################################################################
@@ -210,10 +214,14 @@ endif()
 # VEGAS, TUTTLE) and OFX_SUPPORTS_OPENGLRENDER options of openfx are ON by default, and are usage
 # requirements of these targets.
 # EXCLUDE_FROM_ALL: only what the bundles link is built, and openfx is not installed.
-# HostSupport is only needed by hostDemo (OFX_BUILD_HOSTDEMO, openfx's BUILD_EXAMPLE_HOSTS),
+# HostSupport is only needed by hostDemo (OFX_BUILD_HOSTDEMO, openfx's BUILD_EXAMPLE_HOSTS), by
+# openfx's ofxh Python module (OFX_PYTHON_BINDINGS, for tests/nuke/test_sampler.py) and by
+# openfx's HostSupport GPU libraries (OFX_HOSTSUPPORT_OPENGL, _OPENCL, _METAL and _CUDA, the list
+# for which openfx's CMakeLists.txt turns it on, which this normal variable would hide otherwise),
 # and it needs the system expat (find_package(EXPAT)); DebugProxy compiles the two HostSupport
 # sources it uses. These are openfx options (CMP0077: option() uses these variables).
-if(OFX_BUILD_HOSTDEMO)
+if(OFX_BUILD_HOSTDEMO OR OFX_PYTHON_BINDINGS OR OFX_HOSTSUPPORT_OPENGL OR OFX_HOSTSUPPORT_OPENCL
+   OR OFX_HOSTSUPPORT_METAL OR OFX_HOSTSUPPORT_CUDA)
   set(OFX_BUILD_HOSTSUPPORT ON)
 else()
   set(OFX_BUILD_HOSTSUPPORT OFF)
