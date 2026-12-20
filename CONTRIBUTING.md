@@ -292,6 +292,13 @@ only the jobs that its changes need.
 - `.github/tools/tests/regression/watchdog-test.sh`: tests the Windows time
   limit of `lib.sh` (`run_with_watchdog`, `kill_tree`) on Linux or macOS, with
   stub `ps` and `taskkill` (bash 5.1 or later).
+- `python3 -m pytest doc/test_tutorial_project.py` (or
+  `python3 doc/test_tutorial_project.py`): tests `doc/tutorial_project.py`, the
+  helpers of the scripts that make the tutorials' Natron projects
+  (`<Plugin>/doc/tutorial/make_project.py`), on stand-ins for Natron's objects,
+  and checks that each of those scripts finds them; local only. Run it after a
+  change to those scripts, and run the changed script itself with
+  NatronRenderer, as its tutorial says.
 
 The test suites are moving to the `functional/` and `regression/` layout of
 the [Tests](https://natron.readthedocs.io/en/rb-2.6/maintainers/guidelines.html#tests)

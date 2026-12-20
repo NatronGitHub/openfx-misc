@@ -1,0 +1,11 @@
+# Lint and format settings for the scripts of the tutorial's project
+# (make_project.py, download-footage.py), as those of the MatchGrade and
+# ZDefocusCImg tutorials and doc/tutorial_project.py: the Google Python Style
+# Guide's 80-column limit and its docstring convention.
+line-length = 80
+
+[lint]
+extend-select = ["E501", "D"]
+
+[lint.pydocstyle]
+convention = "google"

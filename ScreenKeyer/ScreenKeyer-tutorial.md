@@ -145,23 +145,36 @@ footage/04_5a/04_5a_00010.exr
 
 Until a release has the zip file, or if you prefer, make the project yourself with the script
 [doc/tutorial/make_project.py](doc/tutorial/make_project.py) and NatronRenderer, Natron's
-command-line renderer, with the openfx-misc and openfx-io plug-ins in its plug-in path (a Natron
-installation has both). Run it in an empty folder, then the download script from the same folder.
-Here `<openfx-misc>` is a checkout of openfx-misc:
+command-line renderer. This needs Natron 2.6, whose installation has the openfx-misc and openfx-io
+plug-ins that the script uses; until Natron 2.6.0 is out, use a build from
+[Natron's weekly builds](https://github.com/NatronGitHub/Natron/releases/tag/natron-weekly).
+NatronRenderer is not on the command path, so give its full path:
+`Natron.app/Contents/MacOS/NatronRenderer` on macOS, `NatronRenderer` at the top of the
+installation folder on Linux, and `bin\NatronRenderer.exe` in the installation folder on Windows.
+Run it in an empty folder, then the download script from the same folder. In the commands below,
+replace each `<...>`, brackets included: `<openfx-misc>` with the path of a checkout of openfx-misc,
+and `<NatronRenderer>` with the full path of NatronRenderer, both kept in quotes, since a path such
+as `C:\Program Files\Natron` contains spaces:
 
 ```bash
 mkdir screenkeyer-tutorial
 cd screenkeyer-tutorial
-NatronRenderer -t <openfx-misc>/ScreenKeyer/doc/tutorial/make_project.py </dev/null
+"<NatronRenderer>" -t "<openfx-misc>/ScreenKeyer/doc/tutorial/make_project.py" </dev/null
 python3 download-footage.py
 ```
 
 `make_project.py` needs no network access. It writes `screenkeyer-tutorial.ntp`, a copy of
 [doc/tutorial/download-footage.py](doc/tutorial/download-footage.py), the empty `footage` folders
-and `screenkeyer-tutorial.zip`, which holds the other three, in the current folder. On Windows, in
-the Command Prompt, which has no `/dev/null`, end the NatronRenderer line with `<NUL` instead of
-`</dev/null`, and run the download script with `py download-footage.py` (or
-`python download-footage.py`).
+and `screenkeyer-tutorial.zip`, which holds the other three, in the current folder. On Windows, the
+commands above also run in Git Bash, with the paths written with `/` (such as `"C:/Program
+Files/Natron/bin/NatronRenderer.exe"`) and with `py` instead of `python3` for the Python of
+python.org. In the Command Prompt, which has no `/dev/null`, the last two lines are (with `python`
+instead of `py` for the Microsoft Store's Python)
+
+```bat
+"<NatronRenderer>" -t "<openfx-misc>\ScreenKeyer\doc\tutorial\make_project.py" <NUL
+py download-footage.py
+```
 
 The background of the composites, a dusk gradient from a warm orange at the bottom to a deep blue at
 the top, is a Ramp node of the project, *Background (dusk gradient)*, so it needs no file. The

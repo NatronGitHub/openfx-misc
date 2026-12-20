@@ -33,6 +33,9 @@ After each job, the script writes the file `<out>.json` with what the node
 reports (nothing, `{}`, for a node other than MatchGrade): MatchGrade's Status,
 Pre LUT Used, alignment scale and translation, and CDL error, so that the
 captions can be checked against what the plug-in reported.
+
+It uses the helpers of doc/tutorial_project.py at the top of openfx-misc,
+found from the script's path on NatronRenderer's command line.
 """
 
 from __future__ import annotations
@@ -40,134 +43,42 @@ from __future__ import annotations
 import json
 import os
 import sys
-from typing import Any, Protocol
+from typing import Any
 
 
-class Param(Protocol):
-    """The part of Natron's Param classes that this script uses."""
+def script_folder() -> str:
+    """Returns the folder of this script, from NatronRenderer's command line.
 
-    def set(self, *values: Any) -> None:
-        """Sets the value."""
-        ...
-
-    def getValue(self, *dimension: int) -> Any:
-        """Returns the value, or that of one dimension."""
-        ...
-
-    def getValueID(self) -> str:
-        """Returns the option ID of the value of a ChoiceParam."""
-        ...
-
-    def setValue(self, value: Any, dimension: int) -> None:
-        """Sets the value of one dimension."""
-        ...
-
-    def trigger(self) -> None:
-        """Presses a ButtonParam."""
-        ...
-
-
-class Effect(Protocol):
-    """The part of Natron's Effect that this script uses."""
-
-    def getParam(self, name: str) -> Param | None:
-        """Returns a parameter by script name."""
-        ...
-
-    def getScriptName(self) -> str:
-        """Returns the script name."""
-        ...
-
-    def getPluginID(self) -> str:
-        """Returns the plug-in identifier."""
-        ...
-
-    def connectInput(self, index: int, node: Effect) -> bool:
-        """Connects a node to an input."""
-        ...
-
-    def destroy(self) -> None:
-        """Removes the node from the project."""
-        ...
-
-
-class App(Protocol):
-    """The part of Natron's App that this script uses."""
-
-    def loadProject(self, filename: str) -> App | None:
-        """Loads a project, and returns the app that holds it."""
-        ...
-
-    def getNode(self, name: str) -> Effect | None:
-        """Returns a node by script name."""
-        ...
-
-    def createNode(self, plugin_id: str) -> Effect | None:
-        """Creates a node."""
-        ...
-
-    def timelineSetTime(self, frame: int) -> None:
-        """Sets the current frame."""
-        ...
-
-    def render(self, write: Effect, first: int, last: int) -> None:
-        """Renders a Write node over a frame range."""
-        ...
-
-
-def natron_app() -> App:
-    """Returns Natron's app object, which NatronRenderer provides.
+    NatronRenderer -t (or --interpreter) runs the script without __file__;
+    its path is the argument after the option.
 
     Returns:
-        The app.
+        The folder, or an empty string if the command line does not name it.
     """
-    import __main__
-
-    return getattr(__main__, "app")
-
-
-def param(node: Effect, name: str) -> Param:
-    """Returns a parameter of a node, or stops if it has none of that name.
-
-    Args:
-        node: The node.
-        name: The script name of the parameter.
-
-    Returns:
-        The parameter.
-
-    Raises:
-        SystemExit: The node has no parameter of that name.
-    """
-    p = node.getParam(name)
-    if p is None:
-        raise SystemExit(
-            "%s has no parameter %s" % (node.getScriptName(), name)
-        )
-    return p
+    for option, value in zip(sys.argv, sys.argv[1:]):
+        if option in ("-t", "--interpreter") and os.path.isfile(value):
+            return os.path.dirname(os.path.abspath(value))
+    return ""
 
 
-def set_params(node: Effect, values: dict[str, Any]) -> None:
-    """Sets parameters of a node.
-
-    Args:
-        node: The node.
-        values: The values by script name: a number, a boolean, a string, or a
-            list of numbers (one per dimension).
-
-    Raises:
-        SystemExit: The node lacks one of the parameters.
-    """
-    for name, value in values.items():
-        p = param(node, name)
-        if isinstance(value, list):
-            for dimension, v in enumerate(value):
-                p.setValue(v, dimension)
-        else:
-            p.set(value)
+# The folder of this script, from its path on NatronRenderer's command line.
+HERE = script_folder()
+if not HERE:
+    raise SystemExit("run NatronRenderer -t <path to>/render_panels.py")
+# The helpers that the tutorials' scripts share, doc/tutorial_project.py at
+# the top of openfx-misc, are found from it (no __pycache__ is written there).
+HELPERS = os.path.normpath(os.path.join(HERE, *[os.pardir] * 3, "doc"))
+if not os.path.isfile(os.path.join(HELPERS, "tutorial_project.py")):
+    raise SystemExit(
+        "no %s: run NatronRenderer -t with the path of render_panels.py in a "
+        "checkout of openfx-misc" % os.path.join(HELPERS, "tutorial_project.py")
+    )
+sys.path.insert(0, HELPERS)
+sys.dont_write_bytecode = True
+import tutorial_project  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 
-def report(node: Effect) -> dict[str, Any]:
+def report(node: tutorial_project.Effect) -> dict[str, Any]:
     """Returns what a MatchGrade node reports.
 
     That is its Status, Pre LUT Used, alignment scale and translation, and CDL
@@ -184,15 +95,22 @@ def report(node: Effect) -> dict[str, Any]:
     """
     if node.getPluginID() != "net.sf.openfx.MatchGrade":
         return {}
-    used = param(node, "prelutUsed")
+    used = tutorial_project.param(node, "prelutUsed")
     return {
-        "status": str(param(node, "status").getValue()),
+        "status": str(tutorial_project.param(node, "status").getValue()),
         "prelutUsed": str(used.getValueID()),
-        "alignScale": [param(node, "alignScale").getValue(d) for d in range(2)],
-        "alignTranslation": [
-            param(node, "alignTranslation").getValue(d) for d in range(2)
+        "alignScale": [
+            tutorial_project.param(node, "alignScale").getValue(d)
+            for d in range(2)
         ],
-        "cdlError": [param(node, "cdlError").getValue(d) for d in range(3)],
+        "alignTranslation": [
+            tutorial_project.param(node, "alignTranslation").getValue(d)
+            for d in range(2)
+        ],
+        "cdlError": [
+            tutorial_project.param(node, "cdlError").getValue(d)
+            for d in range(3)
+        ],
     }
 
 
@@ -203,7 +121,7 @@ def main() -> None:
         SystemExit: The project does not load, a job names a node or a
             parameter that it lacks, or a Write node cannot be created.
     """
-    app = natron_app()
+    app = tutorial_project.natron_app()
     loaded = app.loadProject(os.environ["MATCHGRADE_PROJECT"])
     if loaded is None:
         raise SystemExit("cannot load %s" % os.environ["MATCHGRADE_PROJECT"])
@@ -213,14 +131,14 @@ def main() -> None:
         node = loaded.getNode(job["node"])
         if node is None:
             raise SystemExit("the project has no node %s" % job["node"])
-        set_params(node, job.get("set", {}))
+        tutorial_project.set_params(node, job.get("set", {}))
         for button in job.get("press", []):
             loaded.timelineSetTime(int(job.get("at", job["frame"])))
-            param(node, button).trigger()
+            tutorial_project.param(node, button).trigger()
         write = loaded.createNode("fr.inria.built-in.Write")
         if write is None:
             raise SystemExit("cannot create a Write node")
-        param(write, "filename").set(job["out"])
+        tutorial_project.param(write, "filename").set(job["out"])
         write.connectInput(0, node)
         loaded.render(write, int(job["frame"]), int(job["frame"]))
         write.destroy()

@@ -16,11 +16,10 @@ Each plug-in module defines:
   the issues of several plug-ins are in common.py);
 - PARAM_EXCLUDED, PARAM_NAMES, PARAM_KNOWN (optional): its entries in the
   tables of test_param_order.py.
-A module adds its own images to common.IMAGES. Every image that has a
-Python function ("py") gets a self-test, a "noop" case of NoOp.py, added
-once every module has added its images; the hostDemo-pattern images, which
-have none, are covered only by "noop frame" and "noop views" (see
-self_tests in NoOp.py for the list).
+A module adds its own images to common.IMAGES. Every image gets a
+self-test, a "noop" case of NoOp.py, added once every module has added its
+images (see self_tests in NoOp.py); collection stops at an image that has
+none.
 
 This package gathers them: CASES (every case, then the passing twins of the
 known differences), ISSUES, and the names of common.py (WIDTH, IMAGES...).
@@ -66,9 +65,14 @@ for _info in sorted(pkgutil.iter_modules(__path__), key=lambda m: m.name):
                          "plug-in (<Plugin>.py)" % _info.name)
     MODULES[_info.name] = importlib.import_module("cases." + _info.name)
 
-# The self-tests of every image with a "py", the plug-in modules' included,
-# first in the cases of NoOp.
+# The self-tests of every image, the plug-in modules' included, first in the
+# cases of NoOp; an image that no NoOp case takes as its input stops here.
 MODULES["NoOp"].CASES[:0] = MODULES["NoOp"].self_tests(common.IMAGES)
+_MISSING = MODULES["NoOp"].missing_self_tests(common.IMAGES,
+                                             MODULES["NoOp"].CASES)
+if _MISSING:
+    raise ValueError("no NoOp case takes these images as its input (see "
+                     "self_tests in NoOp.py): %s" % ", ".join(_MISSING))
 
 # The OFX identifier of the plug-in of each module.
 PLUGINS = {}
