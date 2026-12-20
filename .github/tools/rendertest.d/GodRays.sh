@@ -126,4 +126,15 @@ tests+=(
     "GodRays folded Black Outside, own Black Outside off|net.sf.openfx.GodRays|general|float|tol=0.001+mean=0.2764,0.2764,0.2764,0.2764||-i Source=checker:32 -i Mask=none scale=0.5,0.5 black_outside=0 --transform-edges=1 --frames 0"
     "GodRays folded Extend Edges, own Black Outside on|net.sf.openfx.GodRays|general|float|tol=0.001+mean=0.5,0.5,0.5,0.5||-i Source=checker:32 -i Mask=none scale=0.5,0.5 black_outside=1 --transform-edges=2 --frames 0"
     "GodRays folded none, own Black Outside on|net.sf.openfx.GodRays|general|float|tol=0.001+mean=0.2764,0.2764,0.2764,0.2764||-i Source=checker:32 -i Mask=none scale=0.5,0.5 black_outside=1 --transform-edges=0 --frames 0"
+
+    # Clamp (#571): in the current version it sets the negative values to 0 and keeps the overshoot of Rifman
+    # above 1 (max 1.3829); Deringing limits it to the range of the nearby source values; the obsolete version
+    # 1 keeps the Clamp of Natron 2.5.0, which also limits it (max 1)
+    "GodRays clamp keeps the overshoot|net.sf.openfx.GodRays|filter|float|range=0,1.5+tol=1e-3+max=1.3829,1.3829,1.3829,1.3829||-i Source=checker:3 scale=0.7,0.7 filter=Rifman clamp=1 --frames 0"
+    "GodRays deringing|net.sf.openfx.GodRays|filter|float|range=0,1.0001||-i Source=checker:3 scale=0.7,0.7 filter=Rifman clamp=0 deringing=1 --frames 0"
+    "GodRays 1 clamp|net.sf.openfx.GodRays|filter|float|range=0,1.0001||-m 1 -i Source=checker:3 scale=0.7,0.7 filter=Rifman clamp=1 --frames 0"
+    # Clamp at the identity (no transform): the source passes through with its negative values set to 0, without
+    # the filter's blur (Mitchell would give 17/18 or 1/18 next to a checker edge)
+    "GodRays identity, clamp|net.sf.openfx.GodRays|filter|float|tol=1e-6+mean=0,0.5,0.75,1||-i Source=solid:-0.25,0.5,0.75,1 filter=Mitchell clamp=1 --frames 0"
+    "GodRays identity, clamp, no blur|net.sf.openfx.GodRays|filter|float|notidentity+tol=1e-6+mean=1,1,1,1||-i Source=checker:16 filter=Mitchell clamp=1 --frames 0 --window 15,20,16,21"
 )

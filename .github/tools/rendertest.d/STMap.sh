@@ -72,4 +72,11 @@ tests+=(
     # black where it is 0. V reads Color.A (0.5), so that the solid Source is sampled inside.
     "STMap v2 multiplane alpha-only UV, R is alpha|net.sf.openfx.STMap|general|float|mean=0.25,0.25,0.25,0.5||-m 2 --multiplane -i Source=solid:0.5,0.5,0.5,1 -i UV=solid:0.9,0.8,0.7,0.5#alpha -i Mask=none channelV=Color.A channelA=Color.R --frames 0 --window 100,100,110,110"
     "STMap multiplane alpha-only UV, R is 0|net.sf.openfx.STMap|general|float|mean=0,0,0,0||--multiplane -i Source=solid:0.5,0.5,0.5,1 -i UV=solid:0.9,0.8,0.7,0.5#alpha -i Mask=none channelV=Color.A channelA=Color.R unpremultUV=1 --frames 0 --window 100,100,110,110"
+
+    # Clamp (#571): in the current version it sets the negative values to 0 and keeps the overshoot of Rifman
+    # above 1 (max 1.147); Deringing limits it to the range of the nearby source values; the obsolete version
+    # 2 keeps the Clamp of Natron 2.5.0, which also limits it (max 1)
+    "STMap clamp keeps the overshoot|net.sf.openfx.STMap|general|float|range=0,1.5+tol=1e-3+max=1.147,1.147,1.147,1.147||-i Source=checker:3 -i UV=ramp -i Mask=none filter=Rifman clamp=1 --frames 0"
+    "STMap deringing|net.sf.openfx.STMap|general|float|range=0,1.0001||-i Source=checker:3 -i UV=ramp -i Mask=none filter=Rifman clamp=0 deringing=1 --frames 0"
+    "STMap 2 clamp|net.sf.openfx.STMap|general|float|range=0,1.0001||-m 2 -i Source=checker:3 -i UV=ramp -i Mask=none filter=Rifman clamp=1 --frames 0"
 )

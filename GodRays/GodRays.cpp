@@ -87,8 +87,15 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // #271, in the current minor versions: R, G, B and A checkboxes (all checked by default) choose
 //      the channels to process; the others are the source's
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
+// 2.1 (version 2 is not released yet, so this is fixed in place; version 1 is unchanged): Clamp sets the negative
+//      output values to 0 (before the mask and Mix) and keeps the values above 0, the overshoot of the sharp filters
+//      above 1 included, as in Transform 2, and the Deringing checkbox (after Clamp, off by default) limits that
+//      ringing to the range of the source values that each filtering pass of each of the Steps passes read (NaN
+//      kept; ofxsFilterClampFromMajor, #571). At an identity (an identity transform and colors of 1), the source
+//      passes through, whatever the filter, with its negative values set to 0. Version 1 keeps the Clamp of Natron
+//      2.5.0, to the range of the nearby source values, and has no Deringing.
 // 1.1: a Gamma of magnitude below 1e-8 (e.g. 0) interpolates the colors geometrically, the limit of the "gamma"
 //      interpolation (it computed pow(x, 1/gamma) of x = 1 up to rounding: the colors were 1, or infinite
 //      if x rounded above 1, NaN audit); a transform matrix whose inverse overflows (huge entries, e.g. a concatenated source transform) is reported as not invertible (SupportExt #229);
@@ -129,6 +136,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 // GodRays 2: Black Outside on by default
 constexpr unsigned int kPluginVersionBlackOutside = 2;
+// GodRays 2: Clamp sets the negative values to 0, and Deringing (FilterClampEnum::eFilterClampNegative)
+constexpr unsigned int kPluginVersionMajorClamp = 2;
 
 #define kSupportsMultipleClipPARs false
 #define kSupportsMultipleClipDepths false
@@ -531,6 +540,12 @@ public:
 
 private:
     virtual bool isIdentity(double time) OVERRIDE FINAL;
+
+    // the mode of Clamp: the Deringing param's presence (version 2, FilterClampEnum)
+    FilterClampEnum clampMode() const
+    {
+        return _deringing ? FilterClampEnum::eFilterClampNegative : FilterClampEnum::eFilterClampSourceRange;
+    }
     virtual bool getInverseTransformCanonical(double time, int view, double amount, bool invert, Matrix3x3* invtransform) const OVERRIDE FINAL;
     GodRaysTransform getTransformParams(double time) const;
     OfxPointD getFractionalTranslate(const GodRaysTransform& t, double amount) const;
@@ -560,7 +575,7 @@ private:
     // GodRays 2: the passes over the steps
     template <class PIX, int nComponents, int maxValue, FilterEnum filter, bool clamp>
     void renderRecursive(const RenderArguments &args);
-    GodRaysRenderParams getRenderParams(double time, const Image* src) const;
+    GodRaysRenderParams getRenderParams(double time, const Image* src); // (not const: isIdentity)
     void getPasses(double time, int view, const OfxPointD& renderScale, bool fielded, double par, bool invert, int steps,
                    GodRaysPlan* plan) const;
     int getRecursiveSteps(double time) const;
@@ -1402,6 +1417,104 @@ godRaysPassTaps(double f,
     }
 }
 
+// The range of the values of one pass of godRaysSampleDeringing, per component
+template <int nComponents>
+struct GodRaysPassRange
+{
+    double lo[nComponents];
+    double hi[nComponents];
+
+    GodRaysPassRange()
+    {
+        std::fill(lo, lo + nComponents, HUGE_VAL);
+        std::fill(hi, hi + nComponents, -HUGE_VAL);
+    }
+
+    void add(const double* v)
+    {
+        for (int c = 0; c < nComponents; ++c) {
+            if (v[c] == v[c]) { // a NaN doesn't widen the range
+                lo[c] = (std::min)(lo[c], v[c]);
+                hi[c] = (std::max)(hi[c], v[c]);
+            }
+        }
+    }
+
+    void addZero()
+    {
+        const double zero[nComponents] = {};
+        add(zero);
+    }
+
+    // v clamped to the range (ofxsFilterClampToPass: a NaN stays NaN, and an empty range clamps nothing)
+    void clamp(double* v) const
+    {
+        for (int c = 0; c < nComponents; ++c) {
+            v[c] = ofxsFilterClampToPass(v[c], lo[c], hi[c]);
+        }
+    }
+};
+
+// godRaysSample with Deringing: the taps ta along the line, then for each the taps across it, each pass clamped to
+// the range of the values it read (see godRaysSample)
+template <int nComponents, FilterEnum filter>
+void
+godRaysSampleDeringing(const GodRaysBuffer<nComponents>& I,
+                       const OfxRectI& box,
+                       bool edge,
+                       const OfxsFilterPrefilterTaps& ta,
+                       double fa,
+                       double fc,
+                       double slope,
+                       double jc,
+                       bool rows,
+                       int c1,
+                       int c2,
+                       int ci1,
+                       int ci2,
+                       double* out)
+{
+    GodRaysPassRange<nComponents> along; // the results across the line
+    OfxsFilterPrefilterTaps tc;
+    for (int i = 0; i < ta.n; ++i) {
+        if (ta.k[i] == 0.) {
+            continue;
+        }
+        double across[nComponents] = {};
+        if ( !godRaysPassTaps<filter>(godRaysNearBox(fc + slope * (ta.first + i + 0.5 - fa), c1, c2), jc, edge, ci1, ci2, c1, c2, &tc) ) {
+            along.addZero(); // no tap in the box: a 0 result
+
+            continue;
+        }
+        GodRaysPassRange<nComponents> range; // the pixels read across the line
+        for (int j = 0; j < tc.n; ++j) {
+            if (tc.k[j] == 0.) {
+                continue;
+            }
+            if ( (ta.index[i] < 0) || (tc.index[j] < 0) ) {
+                range.addZero(); // black
+
+                continue;
+            }
+            const int x = (rows ? ta.index[i] : tc.index[j]) + I.r.x1;
+            const int y = (rows ? tc.index[j] : ta.index[i]) + I.r.y1;
+            const float* p = I.at(x, y);
+            double v[nComponents];
+            for (int c = 0; c < nComponents; ++c) {
+                v[c] = p[c];
+                across[c] += tc.k[j] * v[c];
+            }
+            range.add(v);
+        }
+        range.clamp(across);
+        along.add(across);
+        for (int c = 0; c < nComponents; ++c) {
+            out[c] += ta.k[i] * across[c];
+        }
+    }
+    along.clamp(out);
+}
+
 // The value of the intermediate image I at (fx, fy) (pixel coordinates, the centre of pixel (0,0) is at (0.5,0.5)),
 // sampled along the row of the output, as ofxsFilterInterpolate2DRows samples an image (J is the derivative of the
 // sample position over the output position): the filter of the Filter parameter widened where the pass scales
@@ -1411,8 +1524,10 @@ godRaysPassTaps(double f,
 // part of it that was computed, which holds every tap): beyond it, the taps are its edge pixels (edge) or black.
 // Impulse takes the nearest pixel along the row, then on the line. Box weights each pixel by how much of the
 // footprint (of the exact width along each axis, not widened to one pixel) covers it, in every pass
-// (godRaysBoxTaps; ofxsFilterInterpolate2DRows supersamples Box, which it can't do on these images). With clamp, the
-// result is clamped to the range of the pixels read.
+// (godRaysBoxTaps; ofxsFilterInterpolate2DRows supersamples Box, which it can't do on these images). With clamp
+// (Deringing, FilterClampEnum::eFilterClampNegative), one pass at a time, as SupportExt's Rows: each sum across the
+// line is clamped to the range of the pixels it read, then the sum along the line to the range of those results; a
+// black tap counts as 0, a line with no tap in the box as a 0 result, and a NaN result stays NaN.
 template <int nComponents, FilterEnum filter, bool clamp>
 void
 godRaysSample(const GodRaysBuffer<nComponents>& I,
@@ -1466,14 +1581,11 @@ godRaysSample(const GodRaysBuffer<nComponents>& I,
     if ( !godRaysPassTaps<filter>(fa, ja, edge, ai1, ai2, a1, a2, &ta) ) {
         return;
     }
-    double vmin[nComponents];
-    double vmax[nComponents];
-    for (int c = 0; c < nComponents; ++c) {
-        vmin[c] = HUGE_VAL;
-        vmax[c] = -HUGE_VAL;
+    if constexpr (clamp) {
+        godRaysSampleDeringing<nComponents, filter>(I, box, edge, ta, fa, fc, slope, jc, rows, c1, c2, ci1, ci2, out);
+
+        return;
     }
-    bool any = false;
-    bool black = false;
     for (int i = 0; i < ta.n; ++i) {
         if (ta.k[i] == 0.) {
             continue;
@@ -1487,28 +1599,14 @@ godRaysSample(const GodRaysBuffer<nComponents>& I,
                 continue;
             }
             if ( (ta.index[i] < 0) || (tc.index[j] < 0) ) {
-                black = true;
-
-                continue;
+                continue; // black
             }
             const int x = (rows ? ta.index[i] : tc.index[j]) + I.r.x1;
             const int y = (rows ? tc.index[j] : ta.index[i]) + I.r.y1;
             const float* p = I.at(x, y);
-            any = true;
             for (int c = 0; c < nComponents; ++c) {
                 out[c] += w * p[c];
-                if (clamp) {
-                    vmin[c] = (std::min)(vmin[c], (double)p[c]);
-                    vmax[c] = (std::max)(vmax[c], (double)p[c]);
-                }
             }
-        }
-    }
-    if (clamp && any) {
-        for (int c = 0; c < nComponents; ++c) {
-            const double lo = black ? (std::min)(vmin[c], 0.) : vmin[c];
-            const double hi = black ? (std::max)(vmax[c], 0.) : vmax[c];
-            out[c] = (std::max)( lo, (std::min)(out[c], hi) );
         }
     }
 } // godRaysSample
@@ -1610,6 +1708,7 @@ struct GodRaysRenderParams
     bool doMasking = false;
     bool maskInvert = false;
     bool maskFringe = false;
+    bool clipNegative = false; // Clamp of version 2 (eFilterClampNegative): the output is set to 0 where negative
 };
 
 // The colors of the passes (the fall-off from From Color towards To Color): color0, From Color's, multiplies the
@@ -1781,6 +1880,9 @@ godRaysWriteOutput(ImageEffect& effect,
                     godRaysClampToRect(box, &ix, &iy);
                     const float* q = img.at(ix, iy);
                     std::copy(q, q + nComponents, tmpPix);
+                    if (p.clipNegative) {
+                        ofxsFilterClipNegative(tmpPix, nComponents);
+                    }
                 } else {
                     std::fill(tmpPix, tmpPix + nComponents, 0.f);
                 }
@@ -1797,7 +1899,7 @@ godRaysWriteOutput(ImageEffect& effect,
 // folds it, replaces Black Outside, as in setupAndProcess)
 GodRaysRenderParams
 GodRaysPlugin::getRenderParams(double time,
-                               const Image* src) const
+                               const Image* src)
 {
     GodRaysRenderParams p;
     if (_invert) {
@@ -1825,6 +1927,13 @@ GodRaysPlugin::getRenderParams(double time,
         _maskInvert->getValueAtTime(time, p.maskInvert);
     }
     p.maskFringe = p.doMasking && _maskFringe && _maskFringe->getValueAtTime(time);
+    p.clipNegative = ofxsFilterClipsNegative( _clamp && _clamp->getValueAtTime(time), clampMode() );
+    if ( p.clipNegative && isIdentity(time) ) {
+        // the identity that Clamp keeps from being one (Transform3x3Plugin::isIdentity): the source passes through,
+        // whatever the filter, and is clipped, as SupportExt's Transform3x3 does at its identity (FilterClampEnum):
+        // no pass (the image 0 is the source times From Color, 1 there)
+        p.steps = 0;
+    }
 
     return p;
 }
@@ -2046,10 +2155,14 @@ GodRaysPlugin::renderInternalForBitDepth(const RenderArguments &args)
     if (_clamp) {
         _clamp->getValueAtTime(time, clamp);
     }
+    // the range clamp of the filters: Clamp in version 1 (eFilterClampSourceRange), Deringing in version 2, whose
+    // Clamp sets the negative output values to 0 (getRenderParams); the Deringing param's presence gives the mode
+    const bool deringing = _deringing && _deringing->getValueAtTime(time);
+    const bool rangeClamp = ofxsFilterClampsRange( clamp, deringing, clampMode() );
 
-    // Clamp only for the filters that may overshoot (ofxsFilterUsesClamp); Lanczos4, Lanczos6 and Sinc4,
+    // the range clamp only for the filters that may overshoot (ofxsFilterUsesClamp); Lanczos4, Lanczos6 and Sinc4,
     // which this plug-in's Filter list doesn't have (eFilterSetCubic), render as Cubic
-    const bool rendered = knownFilter && ofxsFilterDispatch<eFilterSetCubic>(filter, clamp, [&](auto f, auto c) {
+    const bool rendered = knownFilter && ofxsFilterDispatch<eFilterSetCubic>(filter, rangeClamp, [&](auto f, auto c) {
         if ( rendersPasses() ) {
             renderRecursive<PIX, nComponents, maxValue, decltype(f)::value, decltype(c)::value>(args);
         } else {
@@ -2165,7 +2278,17 @@ GodRaysPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
     //
 
     // Black Outside: on in version 2, as in the tests/nuke reference (off in version 1)
-    ofxsFilterDescribeParamsInterpolate2D(desc, page, /*blackOutsideDefault=*/ majorVersion >= kPluginVersionBlackOutside);
+    // Clamp and Deringing (FilterClampEnum): eFilterClampNegative in version 2
+    ofxsFilterDescribeParamsInterpolate2D(desc, page, /*blackOutsideDefault=*/ majorVersion >= kPluginVersionBlackOutside,
+                                          eFilterSetCubic, ofxsFilterClampFromMajor(majorVersion, kPluginVersionMajorClamp));
+    if ( ParamDescriptor* deringing = desc.getParamDescriptor(kParamFilterDeringing) ) {
+        // the Steps passes filter over each copy's footprint (godRaysSample), not between the 2 nearest values
+        deringing->setHint("Limit the ringing of the filters marked (*) (the halos that sharp filters add at edges) to "
+                           "the range of the source values that each filtering pass read: in each of the Steps passes, "
+                           "the filter across the output row is limited to the range of the values it read, then the "
+                           "filter along the row to the range of those results. Source values outside 0-1 are kept "
+                           "(see Clamp).");
+    }
     if (majorVersion >= kPluginVersionBlackOutside) {
         if ( ParamDescriptor* blackOutside = desc.getParamDescriptor(kParamFilterBlackOutside) ) {
             blackOutside->setHint(kParamFilterBlackOutsideHint " In version 2, it is on by default: the area outside "

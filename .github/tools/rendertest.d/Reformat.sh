@@ -46,4 +46,9 @@ tests+=(
     # would be at 220-284, 116-148)
     "Reformat scale 2, keep origin, white|net.sf.openfx.Reformat|filter|float|tol=1e-4+mean=1,1,1,1||-i Source=file:autocrop.pfm@100,50 reformatType=Scale reformatScale=2,2 filter=Impulse keepOrigin=1 --frames 0 --window 125,70,180,95"
     "Reformat scale 2, keep origin, black|net.sf.openfx.Reformat|filter|float|tol=1e-4+mean=0,0,0,1||-i Source=file:autocrop.pfm@100,50 reformatType=Scale reformatScale=2,2 filter=Impulse keepOrigin=1 --frames 0 --window 100,50,115,62"
+    # Clamp (Reformat 3, #571) sets the negative values to 0 and keeps Rifman's overshoot above 1; Deringing limits it
+    # to the range of the source values read; Reformat 2's Clamp is the range clamp of Natron 2.5.0
+    "Reformat clamp keeps the overshoot|net.sf.openfx.Reformat|filter|float|range=0,1.5+tol=1e-3+max=1.3398,1.3398,1.3398,1.3398||-i Source=checker:3 reformatType=Scale reformatScale=1.3,1.3 filter=Rifman clamp=1 --frames 0"
+    "Reformat deringing|net.sf.openfx.Reformat|filter|float|range=0,1.0001||-i Source=checker:3 reformatType=Scale reformatScale=1.3,1.3 filter=Rifman clamp=0 deringing=1 --frames 0"
+    "Reformat 2 clamp|net.sf.openfx.Reformat|filter|float|range=0,1.0001||-m 2 -i Source=checker:3 reformatType=Scale reformatScale=1.3,1.3 filter=Rifman clamp=1 --frames 0"
 )

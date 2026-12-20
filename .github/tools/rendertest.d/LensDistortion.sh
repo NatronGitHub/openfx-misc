@@ -95,4 +95,17 @@ tests+=(
     "LensDistortion range, Mask only|net.sf.openfx.LensDistortion|general|float|timedomain=default||-i Source=none -i Mask=ramp --frames 0"
     "LensDistortion range, no input|net.sf.openfx.LensDistortion|general|float|timedomain=default||-i Source=none -i Mask=none --frames 0"
     "LensDistortion 4 range, Source|net.sf.openfx.LensDistortion|general|float|timedomain=0,25||-m 4 -i Source=ramp -i Mask=none --frames 0"
+
+    # Clamp (#571): in the current version it sets the negative values to 0 and keeps the overshoot of Rifman
+    # above 1 (max 1.478); Deringing limits it to the range of the nearby source values; the obsolete version
+    # 4 keeps the Clamp of Natron 2.5.0, which also limits it (max 1)
+    "LensDistortion clamp keeps the overshoot|net.sf.openfx.LensDistortion|general|float|range=0,1.5+tol=1e-3+max=1.478,1.478,1.478,1.478||-i Source=checker:3 -i Mask=none k1=0.3 filter=Rifman clamp=1 --frames 0"
+    "LensDistortion deringing|net.sf.openfx.LensDistortion|general|float|range=0,1.0001||-i Source=checker:3 -i Mask=none k1=0.3 filter=Rifman clamp=0 deringing=1 --frames 0"
+    "LensDistortion 4 clamp|net.sf.openfx.LensDistortion|general|float|range=0,1.0001||-m 4 -i Source=checker:3 -i Mask=none k1=0.3 filter=Rifman clamp=1 --frames 0"
+    # Clamp with no distortion: the source passes through with its negative values set to 0, without the filter's
+    # blur (Mitchell would give 17/18 or 1/18 next to a checker edge)
+    "LensDistortion zero, clamp|net.sf.openfx.LensDistortion|general|float|tol=1e-6+mean=0,0.5,0.75,1||-i Source=solid:-0.25,0.5,0.75,1 -i Mask=none filter=Mitchell clamp=1 --frames 0"
+    "LensDistortion zero, clamp, no blur|net.sf.openfx.LensDistortion|general|float|notidentity+tol=1e-6+mean=1,1,1,1||-i Source=checker:16 -i Mask=none filter=Mitchell clamp=1 --frames 0 --window 15,20,16,21"
+    # Clamp sets only the image's negative values to 0: the STMap output keeps its negative U
+    "LensDistortion STMap output, clamp|net.sf.openfx.LensDistortion|general|float|mean=-0.0598,1.1396,1,1||-i Source=checker:16 k1=0.05 center=0.5,0 anamorphicTwist=45 anamorphicScale=2,0.5 outputMode=STMap clamp=1 --frames 0 --window 100,250,200,330 lens=1"
 )
