@@ -144,8 +144,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamOperation "operation"
 #define kParamOperationLabel "Operation"
 #define kParamOperationHint "The operation to perform."
-#define kParamOperationOptionLog2Lin "Log to Lin", "Convert the input from logarithmic to linear colorspace (usually after a Read node).", "log2lin"
-#define kParamOperationOptionLin2Log "Lin to Log", "Convert the input from linear to logarithmic colorspace (usually before a Write node).", "lin2log"
+#define kParamOperationOptionLog2Lin "Log to Lin", "Log-encoded input, linear output (usually right after reading log footage).", "log2lin"
+#define kParamOperationOptionLin2Log "Lin to Log", "Linear input, log-encoded output (usually just before writing log footage).", "lin2log"
 
 enum OperationEnum
 {
@@ -155,12 +155,12 @@ enum OperationEnum
 
 #define kParamBlack "black"
 #define kParamBlackLabel "Black"
-#define kParamBlackHint "Value in the Cineon file that corresponds to black. A channel where Black equals White is passed through unchanged."
+#define kParamBlackHint "Cineon code value that maps to black. A channel where Black equals White is passed through unchanged."
 #define kParamBlackDefault 95.0
 
 #define kParamWhite "white"
 #define kParamWhiteLabel "White"
-#define kParamWhiteHint "Value in the Cineon file that corresponds to white. A channel where Black equals White is passed through unchanged."
+#define kParamWhiteHint "Cineon code value that maps to white. A channel where Black equals White is passed through unchanged."
 #define kParamWhiteDefault 685.0
 
 #define kParamGamma "gamma"

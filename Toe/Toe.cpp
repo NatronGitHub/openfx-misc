@@ -39,8 +39,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "ToeOFX"
 #define kPluginGrouping "Color"
 #define kPluginDescription \
-    "Lift the black level, like the lift of other color correctors, but with a rolloff so that the whites " \
-    "are not affected.\n\n" \
+    "Raises the black level, like the lift of other color correctors, but its effect fades out and stops at " \
+    "twice the Lift, so that brighter values, white included, stay as they are.\n\n" \
     "Each selected channel x becomes f(x) = x + L (1 - x / (2 L))^2 for x from 0 up to 2 L, where L is " \
     "the Lift of that channel, and is left unchanged from 2 L up: black (0) becomes L, and the curve joins " \
     "the identity smoothly (with the same slope) at 2 L. Values below 0 become L, the value at 0, so that " \
@@ -61,7 +61,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamLift "lift"
 #define kParamLiftLabel "Lift"
-#define kParamLiftHint "Black is turned into this value, per channel. The curve rolls off to the identity at twice this value."
+#define kParamLiftHint "The output value for an input of 0, per channel. The curve rolls off to the identity at twice this value."
 
 #ifdef OFX_EXTENSIONS_NATRON
 #define OFX_COMPONENTS_OK(c) ((c)== ePixelComponentAlpha || (c) == ePixelComponentXY || (c) == ePixelComponentRGB || (c) == ePixelComponentRGBA)

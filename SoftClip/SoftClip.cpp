@@ -41,7 +41,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "SoftClipOFX"
 #define kPluginGrouping "Color"
 #define kPluginDescription \
-    "Compress high-dynamic-range colors into the 0-1 range. Compressing each channel alone shifts the " \
+    "Brings bright colors, above 1, smoothly down under 1 instead of clipping them. Compressing each channel alone shifts the " \
     "apparent hue, saturation and contrast of bright colors, so Conversion can first bring them under " \
     "Softclip Max while preserving their hue.\n\n" \
     "The R, G and B channels are processed; alpha is left unchanged. With m = Softclip Min, M = " \

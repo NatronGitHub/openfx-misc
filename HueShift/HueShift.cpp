@@ -59,8 +59,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "X = Z = 0 (only its hue matters, not its brightness). X and Z are then multiplied by the Overall " \
     "Saturation, the component along the direction of the Color Axis in the XZ plane is multiplied by " \
     "Saturation Along Axis, the XZ plane is rotated around the Y axis by the Hue Rotation, and the whole " \
-    "color is multiplied by the Brightness. Finally the space is skewed to the Output Graypoint, so that " \
-    "a fully desaturated image is tinted with that color, and converted back to RGB.\n" \
+    "color is multiplied by the Brightness. Last, the Output Graypoint skews the space back, which tints " \
+    "a fully desaturated image with that color, and the result is converted back to RGB.\n" \
     "With the default parameters, the image is unchanged. Hue Rotation 180 is the same as Overall " \
     "Saturation -1: the complementary colors."
 
@@ -80,21 +80,21 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamInGray "inGray"
 #define kParamInGrayLabel "Input Graypoint"
 #define kParamInGrayHint \
-    "After the conversion to CIE XYZ, the colors are skewed so that this color has X = Z = 0: it is the " \
-    "neutral color around which the saturation and the hue are changed. Only its hue matters. A color " \
+    "The neutral color, around which the saturation and the hue are changed: in CIE XYZ, the space is " \
+    "skewed to bring it to X = Z = 0. Only its hue matters. A color " \
     "of luminance 0 does not skew the space."
 
 #define kParamOutGray "outGray"
 #define kParamOutGrayLabel "Output Graypoint"
 #define kParamOutGrayHint \
-    "After all the other operations, the CIE XYZ space is skewed to this color, so that a fully " \
-    "desaturated image is tinted with it. Only its hue matters. A color of luminance 0 does not skew the " \
+    "The last operation skews CIE XYZ towards this color, which tints a fully " \
+    "desaturated image with it. Only its hue matters. A color of luminance 0 does not skew the " \
     "space."
 
 #define kParamSaturation "saturation"
 #define kParamSaturationLabel "Overall Saturation"
 #define kParamSaturationHint \
-    "X and Z are multiplied by this value: 0 gives a grayscale image (tinted with the Output Graypoint), " \
+    "Factor applied to X and Z: 0 gives a grayscale image (tinted with the Output Graypoint), " \
     "and a negative value gives the complementary colors."
 
 #define kParamColor "color"

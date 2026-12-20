@@ -83,32 +83,32 @@ static constexpr unsigned kVersionFrameRangeFromSource = 2;
 
 #define kParamCenterSaturation "centerSaturation"
 #define kParamCenterSaturationLabel "Center Saturation"
-#define kParamCenterSaturationHint "Sets the HSV saturation level in the center of the color wheel."
+#define kParamCenterSaturationHint "HSV saturation at the center of the wheel. The saturation varies linearly with the distance from the center, up to Edge Saturation on the rim."
 #define kParamCenterSaturationDefault 0
 
 #define kParamEdgeSaturation "edgeSaturation"
 #define kParamEdgeSaturationLabel "Edge Saturation"
-#define kParamEdgeSaturationHint "Sets the HSV saturation level at the edges of the color wheel."
+#define kParamEdgeSaturationHint "HSV saturation on the rim of the wheel."
 #define kParamEdgeSaturationDefault 1
 
 #define kParamCenterValue "centerValue"
 #define kParamCenterValueLabel "Center Value"
-#define kParamCenterValueHint "Sets the HSV value level in the center of the color wheel."
+#define kParamCenterValueHint "HSV value (brightness) at the center of the wheel. The value varies linearly with the distance from the center, up to Edge Value on the rim."
 #define kParamCenterValueDefault 1
 
 #define kParamEdgeValue "edgeValue"
-#define kParamEdgeValueHint "Sets the HSV value level at the edges of the color wheel."
+#define kParamEdgeValueHint "HSV value (brightness) on the rim of the wheel."
 #define kParamEdgeValueLabel "Edge Value"
 #define kParamEdgeValueDefault 1
 
 #define kParamGamma "gamma"
 #define kParamGammaLabel "Gamma"
-#define kParamGammaHint "Sets the overall gamma level of the color wheel: each R, G and B value is raised to the power 1/Gamma. The default (0.45) makes the wheel darker; 1 gives a linear wheel (the HSV to RGB conversion only). A value of 0 sets each channel to 1 where it is at least 1, and to 0 elsewhere."
+#define kParamGammaHint "Gamma applied to the whole wheel after the HSV to RGB conversion: each R, G and B value is raised to the power 1/Gamma. The default (0.45) makes the wheel darker; 1 gives a linear wheel (the HSV to RGB conversion only). A value of 0 sets each channel to 1 where it is at least 1, and to 0 elsewhere."
 #define kParamGammaDefault 0.45
 
 #define kParamRotate "rotate"
 #define kParamRotateLabel "Rotate"
-#define kParamRotateHint "Sets the amount of rotation to apply to color position in the color wheel. Negative values produce clockwise rotation and vice-versa."
+#define kParamRotateHint "Angle, in degrees, by which the hues turn around the center of the wheel: positive values turn them counter-clockwise, negative values clockwise."
 #define kParamRotateDefault 0
 
 #ifdef OFX_EXTENSIONS_NATRON
