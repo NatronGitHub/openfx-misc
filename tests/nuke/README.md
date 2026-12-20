@@ -12,6 +12,17 @@ and they are separate from openfx-misc's own tests (`.github/tools`).
   `cases/common.py` (its docstring gives the format of the images and the
   cases), and `cases/__init__.py` gathers the modules (`import cases`:
   `cases.CASES`, `cases.ISSUES`, `cases.IMAGES`...).
+- `menu_classes.txt`: the node classes that Nuke's menus create, written
+  by `menu_classes.py` in Nuke (`nuke --nc --safe --nukex -t
+  tests/nuke/menu_classes.py`, from the toolbar script that Nuke ships;
+  re-run it when Nuke is upgraded). A case tests the node that the menu
+  creates (a wrapper, a gizmo, the latest version of a node):
+  `cases/__init__.py` fails, without Nuke, on a case whose class is not in
+  the list, unless `NOT_MENU_CLASSES` of `cases/common.py` allows the
+  class for the case's module, with its reason (the bare DirBlur and
+  EdgeDetect ops, which our bare plug-ins are tested against, and Fill,
+  which Nuke creates by name only); an entry there that the menu creates,
+  or that no case of its module uses, also fails.
 - `harness.py`: the Nuke and hostDemo runners, PFM files and comparison.
   The node classes that only NukeX has (`NUKEX_NODE_CLASSES`: MatchGrade)
   run in a NukeX session (`--nukex`), which Nuke Non-Commercial includes.

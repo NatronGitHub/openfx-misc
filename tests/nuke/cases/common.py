@@ -1420,6 +1420,25 @@ def sized(name, nuke, ofx, region, **kwargs):
 # under about a tenth of the range of the values, else no twin.
 DOCUMENTED = 318
 
+# The node classes that cases may render on the reference side although no
+# item of the reference's menus creates them (menu_classes.txt, written by
+# menu_classes.py), each with the module of the cases that may render it and
+# the reason: class -> (module, reason). A case tests the node that the menu
+# creates (a wrapper, a gizmo or the latest version): cases/__init__.py fails
+# on any other class, on an entry rendered by another module, on an entry
+# that the menu creates, and on an entry that its module doesn't use. The
+# menu's DirBlur and EdgeDetect are wrappers (DirBlurWrapper,
+# EdgeDetectWrapper) of these bare ops, and openfx-misc has a plug-in for
+# each: the bare op plug-in is tested against the bare class, the wrapper
+# plug-in against the wrapper (#598). Fill has no menu item (the reference
+# creates it by name only) and no menu node does what it does, so FillOFX is
+# tested against it (#773).
+NOT_MENU_CLASSES = {
+    "DirBlur": ("DirBlurBare", "the bare op of DirBlurWrapper"),
+    "EdgeDetect": ("EdgeDetect", "the bare op of EdgeDetectWrapper"),
+    "Fill": ("Fill", "created by name only, the node that FillOFX models"),
+}
+
 # The short titles of the issues of known differences (xfail reasons).
 ISSUES = {
     318: 'Documented differences (intentional, from OFX, or accepted)',
