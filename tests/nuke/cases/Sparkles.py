@@ -160,6 +160,7 @@ _sparkles("one ray, sparks, direction 170, angle 30",
           {"sparks": 1, "sparksDirection": 170, "sparksAngle": 30,
            "seed": _SEED_AS_REFERENCE,
            "rotation": 90 - math.degrees(_T_SEED_AS_REFERENCE)})
+# (Sparkle Crawl has no effect in the Rays mode, in both: the one ray)
 _sparkles("one ray, crawl, motion 40, direction 90",
           {"sparkle_crawl": 1, "motion": 40, "direction": 90},
           {"sparkleCrawl": 1, "motion": 40, "direction": 90})
@@ -169,6 +170,13 @@ _FULL = (200, 100, 401, 301, 2)
 for _mode, _n in (("Rays", 0), ("Sparkles", 1), ("Fireworks", 2)):
     _sparkles("50 rays, %s" % _mode, {"ray_nb": 50, "mode": _mode},
               {"rayNb": 50, "mode": _n}, region=_FULL)
+# Sparkle Crawl at a Motion of 0: the Fireworks' streaks uncrawled, in both
+# (#799, measured 2026-12-20: the reference's render is that of Crawl off,
+# at any Ray Fade)
+_sparkles("50 rays, Fireworks, crawl, motion 0",
+          {"ray_nb": 50, "mode": "Fireworks", "sparkle_crawl": 1, "motion": 0},
+          {"rayNb": 50, "mode": 2, "sparkleCrawl": 1, "motion": 0},
+          region=_FULL)
 
 # the region of the ray's body, above the light's pixel (and its hole)
 _BODY = (290, 203, 311, 290)
@@ -229,6 +237,10 @@ KNOWN = {
         # faded end and the selected ray agree).
         ("Sparkles one ray",
          _twins(506, 0.46, 469, 0.075)),
+        # (Sparkle Crawl has no effect in the Rays mode, in both: the one
+        # ray, #799)
+        ("Sparkles one ray, crawl, motion 40, direction 90",
+         _twins(506, 0.46, 469, 0.075)),
         ("Sparkles one ray, falloff 0",
          _twins(601, 0.46, 564, 0.093)),
         ("Sparkles one ray, falloff 1",
@@ -278,15 +290,12 @@ KNOWN = {
         # 0.5 (the wobble of the band's edge).
         ("Sparkles one ray, falloff -1000, anamorphic 1.5, thickness 1",
          dict(twin(66, 0.53), region=(303, 190, 321, 255))),
-        # The random lengths of the Sparkles mode and the random speeds of
-        # Sparkle Crawl, even for the first ray: no generator of the
-        # reference's is documented, ours hashes Seed (the reference's ray is
-        # about 12 pixels long in the Sparkles mode, ours 80, the longest).
-        # Measured: 478 and 460 of the 1974 pixels past the tolerance, up to
-        # 0.279 and 0.435 (the hole), 0.181 in the crawling ray's body.
+        # The random lengths of the Sparkles mode, even for the first ray: no
+        # generator of the reference's is documented, ours hashes Seed (the
+        # reference's ray is about 12 pixels long in the Sparkles mode, ours
+        # 80, the longest). Measured: 478 of the 1974 pixels past the
+        # tolerance, up to 0.279.
         ("Sparkles one ray, Sparkles, sparkle falloff 0.3", twin(493, 0.3)),
-        ("Sparkles one ray, crawl, motion 40, direction 90",
-         _twins(474, 0.46, 437, 0.2)),
         # The random directions, lengths and positions of the rays: no
         # generator of the reference's is documented, ours hashes Seed.
         # Both add the rays up and clip their sum to 1 (probe s6).
@@ -296,6 +305,9 @@ KNOWN = {
         ("Sparkles 50 rays, Rays", twin(3440, 1.01)),
         ("Sparkles 50 rays, Sparkles", twin(1985, 1.01)),
         ("Sparkles 50 rays, Fireworks", twin(1891, 0.83)),
+        # the same streaks: Sparkle Crawl at a Motion of 0 draws them
+        # uncrawled, in both
+        ("Sparkles 50 rays, Fireworks, crawl, motion 0", twin(1891, 0.83)),
     ],
 }
 

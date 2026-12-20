@@ -50,7 +50,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Seed always draws the same rays. With Rays, every ray starts at the center; with Sparkles, the rays have " \
     "random lengths, the longest of Size, and fade in from the center (Sparkle Falloff); with Fireworks, each ray " \
     "is a short streak at a random distance from the center.\n" \
-    "The Effects animate the rays (Sparkle Crawl: animate Motion to make them grow outward again and again), " \
+    "The Effects animate the rays (Sparkle Crawl, in the Sparkles and Fireworks modes: animate Motion to make them " \
+    "grow outward again and again), " \
     "break them into dashes (Broken Rays), or keep only the rays within an angle (Sparks).\n" \
     "Where rays overlap, they add up, and their sum is clipped to 1 (before the antialiasing of the pixels) " \
     "before Brightness and Color multiply it; the result is added to the image.\n" \
@@ -186,12 +187,13 @@ enum class VisMaskEnum
 
 #define kParamCrawl "sparkleCrawl"
 #define kParamCrawlLabel "Sparkle Crawl"
-#define kParamCrawlHint "The rays grow outward from the center as Motion increases, and start again from the center."
+#define kParamCrawlHint "Sparkles and Fireworks modes: the rays grow outward from the center as Motion increases, and " \
+    "start again from the center (at a Motion of 0, Fireworks draws its streaks uncrawled). No effect in the Rays mode."
 
 #define kParamMotion "motion"
 #define kParamMotionLabel "Motion"
-#define kParamMotionHint "Animate this to make the rays crawl: the distance they have grown, in canonical " \
-    "coordinates (each ray at its own random speed)."
+#define kParamMotionHint "Animate this to make the rays crawl (Sparkle Crawl, in the Sparkles and Fireworks modes): " \
+    "the distance they have grown, in canonical coordinates (each ray at its own random speed)."
 
 #define kParamDirection "direction"
 #define kParamDirectionLabel "Direction"
@@ -740,7 +742,9 @@ SparklesPlugin::getRays(double time,
             length = size * 0.1 * ( 0.5 + sparklesRandom(seed, i, 2) );
         }
         double gain = 1. / stretch;
-        if (crawl) {
+        // Sparkle Crawl acts in the Sparkles and Fireworks modes only, and Fireworks at a Motion of 0 draws its streaks
+        // uncrawled, as the reference host's renders do (#799)
+        if ( crawl && (mode != ModeEnum::eModeRays) && !(mode == ModeEnum::eModeFireworks && motion == 0.) ) {
             // the ray grows from the center at its own speed, and starts again
             const double speed = ( 0.5 + sparklesRandom(seed, i, 3) ) * 0.5 * ( 1. + std::cos(angle * OFXS_PI / 180. - direction) );
             const double grown = std::fmod( (std::max)(0., motion * speed), length + 1. );

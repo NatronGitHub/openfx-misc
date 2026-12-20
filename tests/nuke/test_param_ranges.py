@@ -456,11 +456,10 @@ USED_ELSEWHERE = {
                             "Mask Blur of 1 and of 3.9 (both within the "
                             "alpha step's opaque side); a step nearer the "
                             "light uses the small values"),
-        **{_p: ("both", "Sparkle Crawl: the probe case's one ray crawls at "
-                        "its random speed (a documented difference, "
-                        "\"Sparkles one ray, crawl\"), which leaves it the "
-                        "same near the bounds; other rays and Motions use "
-                        "the values")
+        **{_p: ("both", "Sparkle Crawl: the probe case is in the Rays "
+                        "mode, where crawl has no effect in both (#799); "
+                        "in the Sparkles and Fireworks modes, the values "
+                        "are used")
            for _p in ("motion", "direction", "fadeTolerance")}),
     "net.sf.openfx.DissolvePlugin": {
         "which": ("high", "with more inputs, Which selects them up to the "
@@ -1702,8 +1701,9 @@ DOCUMENTED_RENDERS = {
         "the ray, and the reference's hole at the light's pixel, which "
         "more rays make larger; both clip the rays' sum to 1) for most "
         "params, and the Effects', the Sparkles mode's and the mask's own "
-        "cases (the random length of the Sparkles mode, the random crawl "
-        "speed) for theirs. A negative Ray Falloff brightens the ray "
+        "cases (the random length of the Sparkles mode) for theirs; the "
+        "crawl probes are on a Rays-mode case, where crawl has no effect in "
+        "both (#799), so they keep the one ray's difference. A negative Ray Falloff brightens the ray "
         "towards its end in both, clipped to 1 (up to 1 at its end, where "
         "the reference's renders break at -100, as an overflowing float "
         "power would make them, probe s5); a "
@@ -1801,27 +1801,27 @@ DOCUMENTED_RENDERS = {
          "color=11": (577, 5.1),
          "color=2": (534, 0.92),
          "color=default": (506, 0.46),
-         "direction=-1": (440, 0.39),
-         "direction=-3600": (441, 0.39),
-         "direction=0": (441, 0.39),
-         "direction=360": (441, 0.39),
-         "direction=361": (442, 0.38),
-         "direction=3960": (441, 0.39),
-         "direction=default": (441, 0.39),
-         "fadeTolerance=-1": (474, 0.46),
-         "fadeTolerance=-5000": (474, 0.46),
-         "fadeTolerance=0": (474, 0.46),
-         "fadeTolerance=500": (416, 0.53),
-         "fadeTolerance=501": (416, 0.53),
-         "fadeTolerance=5500": (414, 0.57),
-         "fadeTolerance=default": (474, 0.46),
-         "motion=-1": (410, 0.57),
-         "motion=-10000": (410, 0.57),
-         "motion=0": (410, 0.57),
-         "motion=1000": (427, 0.53),
-         "motion=1001": (428, 0.52),
-         "motion=11000": (479, 0.46),
-         "motion=default": (435, 0.42),
+         "direction=-1": (506, 0.46),
+         "direction=-3600": (506, 0.46),
+         "direction=0": (506, 0.46),
+         "direction=360": (506, 0.46),
+         "direction=361": (506, 0.46),
+         "direction=3960": (506, 0.46),
+         "direction=default": (506, 0.46),
+         "fadeTolerance=-1": (506, 0.46),
+         "fadeTolerance=-5000": (506, 0.46),
+         "fadeTolerance=0": (506, 0.46),
+         "fadeTolerance=500": (506, 0.46),
+         "fadeTolerance=501": (506, 0.46),
+         "fadeTolerance=5500": (506, 0.46),
+         "fadeTolerance=default": (506, 0.46),
+         "motion=-1": (506, 0.46),
+         "motion=-10000": (506, 0.46),
+         "motion=0": (506, 0.46),
+         "motion=1000": (506, 0.46),
+         "motion=1001": (506, 0.46),
+         "motion=11000": (506, 0.46),
+         "motion=default": (506, 0.46),
          "rayFalloff=-1": (581, 0.66),
          "rayFalloff=-100": (342, 1.1),
          "rayFalloff=0": (601, 0.46),

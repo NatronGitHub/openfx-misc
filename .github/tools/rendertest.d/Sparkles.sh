@@ -9,7 +9,10 @@ tests+=(
     # the tolerance catches the loss of a few rays
     "Sparkles sparkles mode|net.sf.openfx.Sparkles|filter|float|notidentity+tol=1e-5+mean=0.10332,0.10332,0.10332,0.5||-i Source=solid:0.1,0.1,0.1,0.5 position=360,288 mode=1 --frames 0"
     "Sparkles broken rays|net.sf.openfx.Sparkles|filter|float|notidentity+tol=1e-5+mean=0.10502,0.10502,0.10502,0.5||-i Source=solid:0.1,0.1,0.1,0.5 position=360,288 brokenRays=1 brokenAffected=100 brokenHoles=1 brokenStart=0.2 --frames 0"
-    "Sparkles crawl|net.sf.openfx.Sparkles|filter|float|notidentity+tol=1e-5+mean=0.10140,0.10140,0.10140,0.5||-i Source=solid:0.1,0.1,0.1,0.5 position=360,288 sparkleCrawl=1 motion=100 --frames 0"
+    # (Sparkle Crawl acts in the Sparkles and Fireworks modes only; at a Motion of 0, Fireworks draws its streaks
+    # uncrawled: the mean of "Sparkles fireworks")
+    "Sparkles crawl|net.sf.openfx.Sparkles|filter|float|notidentity+tol=1e-5+mean=0.10077,0.10077,0.10077,0.5||-i Source=solid:0.1,0.1,0.1,0.5 position=360,288 mode=1 sparkleCrawl=1 motion=100 --frames 0"
+    "Sparkles fireworks crawl motion 0|net.sf.openfx.Sparkles|filter|float|notidentity+tol=1e-5+mean=0.10123,0.10123,0.10123,0.5||-i Source=solid:0.1,0.1,0.1,0.5 position=360,288 mode=2 sparkleCrawl=1 motion=0 --frames 0"
     "Sparkles sparks|net.sf.openfx.Sparkles|filter|float|notidentity+tol=1e-5+mean=0.10174,0.10174,0.10174,0.5||-i Source=solid:0.1,0.1,0.1,0.5 position=360,288 sparks=1 sparksDirection=90 sparksAngle=60 --frames 0"
     "Sparkles mask|net.sf.openfx.Sparkles|filter|float|notidentity+tol=1e-5+mean=0.10339,0.10339,0.10339,0.5||-i Source=solid:0.1,0.1,0.1,0.5 position=360,288 vismask=4 --frames 0"
     # a very negative Ray Falloff with Anamorphic: the power overflows, the clip to 1 keeps every pixel finite, and
