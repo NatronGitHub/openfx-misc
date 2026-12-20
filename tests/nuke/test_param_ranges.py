@@ -464,6 +464,12 @@ USED_ELSEWHERE = {
                           "outside [0, 1] that is not a grey is used: (-0.5, "
                           "0, 1) and (0, 0, 2) render differently from (0, "
                           "0, 1), by 0.33 (measured)")},
+    "net.sf.openfx.RolloffContrast": {
+        "range": ("low", "the extent of the reference's lookup table, "
+                         "where values below 1 change nothing (the probe "
+                         "case renders them as 1, cases/RolloffContrast.py, "
+                         "measured); RolloffContrast ignores Range, so that "
+                         "no bound would change its renders")},
     "net.sf.openfx.STMap": {
         "blurScale": ("both", "the probe case has no Blur channel; with Blur "
                               "= blue, the reference renders -1000 "
