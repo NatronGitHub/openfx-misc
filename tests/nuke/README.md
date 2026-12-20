@@ -142,4 +142,7 @@ images of each case for inspection. `SCREENKEYER_KL_COMPAT=1` runs the
 ScreenKeyer cases in their compatibility mode, for a ScreenKeyer built with
 `-DSCREENKEYER_KL_COMPAT` (see `cases/ScreenKeyer.py`), and
 `MATCHGRADE_NX_COMPAT=1` runs the MatchGrade cases in theirs, for a
-MatchGrade built with `-DMATCHGRADE_NX_COMPAT` (see `cases/MatchGrade.py`).
+MatchGrade built with `-DMATCHGRADE_NX_COMPAT` (see `cases/MatchGrade.py`),
+and `ROLLOFFCONTRAST_NK_COMPAT=1` the RolloffContrast cases and range probes
+in theirs, for a RolloffContrast built with `-DROLLOFFCONTRAST_NK_COMPAT`
+(see `cases/RolloffContrast.py`).
