@@ -171,6 +171,8 @@ REFERENCE_SIDES = {
         "angle": ("insensitive", "insensitive"),
         "samples": ("clamped", "used"),
     },
+    # measured by the statistics cases of cases/Dither.py ("mono, mix 1.5")
+    "net.sf.openfx.Dither": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.DissolvePlugin": {"which": ("clamped", "clamped")},
     "net.sf.openfx.ExposurePlugin": {"mix": ("insensitive", "insensitive")},
     "net.sf.openfx.FrameBlend": {"mix": ("clamped", "clamped")},
@@ -1870,6 +1872,13 @@ NO_PROBE_CASE = {
     # clamped and reset; for the other sides, a clamp or a reset would
     # change the compared statistics (no grain, or another amplitude or
     # plane). Seed has no slider.
+    # Amount beyond both ends of its slider (-0.2, 2) and Seed beyond it (-3
+    # to 12) pass as statistics cases of cases/Dither.py, and so does Mix 1.5
+    # with ours clamped to 1.
+    cases.ofx_id("Dither"):
+        "Dither's cases compare noise statistics, not pixels (the hash "
+        "differs), and its statistics cases beyond the sliders pass "
+        "(cases/Dither.py)",
     cases.ofx_id("GrainPlugin"):
         "Grain's cases compare grain statistics, not pixels (the noise's "
         "hash differs), and its statistics cases beyond both ends of each "
