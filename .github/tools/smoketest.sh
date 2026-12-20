@@ -509,6 +509,23 @@ for l in open(sys.argv[1]):
         print(l, end="")' "$work/plugins.txt" "$only" > "$work/sel.txt"
     mv "$work/sel.txt" "$work/plugins.txt"
 fi
+# The same identifier and major in two bundles (a Debug build also has TestRender in Misc.ofx.bundle,
+# and an install of OFXMISC_STANDALONE_BUNDLES next to Misc.ofx.bundle has their plug-ins twice, see
+# CMakeLists.txt): the work directories and the results are keyed by identifier and major, so only
+# the copy of the first bundle in name order is tested
+python3 -I -c 'import sys
+sys.stdout.reconfigure(newline="\n")  # LF line ends on Windows too (bash reads them)
+seen = {}
+with open(sys.argv[1]) as f, open(sys.argv[2], "w", newline="\n") as out:
+    for l in f:
+        b, pid, major = l.split()
+        if (pid, major) in seen:
+            print("note: %s v%s is also in %s.ofx.bundle: only the copy of %s.ofx.bundle is tested"
+                  % (pid, major, b, seen[pid, major]))
+        else:
+            seen[pid, major] = b
+            out.write(l)' "$work/plugins.txt" "$work/sel.txt"
+mv "$work/sel.txt" "$work/plugins.txt"
 [ -s "$work/plugins.txt" ] || { echo "no plug-in found in $plugins${only:+ matching $only}"; exit 1; }
 echo "$(wc -l < "$work/plugins.txt" | tr -d ' ') plug-ins (identifier and major version) in $(ls "$work/path" | wc -l | tr -d ' ') bundles"
 
@@ -846,9 +863,13 @@ for line in open(os.path.join(work, "plugins.txt")):
         print("FAIL|%s|%s|ids|choice option ids: %s"
               % (tag, pid, "; ".join(sorted(set(bad)))), file=sys.stderr)
     # no plug-in-cache XML warning: in a debug build, openfx's Support library (validateXMLString())
-    # warns about a descriptor string (label, grouping, description...) with a '<', a '&' or a
-    # control character, which breaks the plug-in cache of older hosts (issue #454). It also checks
-    # every plug-in identifier of the binary, so a bad identifier fails every plug-in of its bundle.
+    # warns about a plug-in descriptor string (label, grouping, description, identifier; also clip
+    # names, but not param labels or hints) with a '<', a '&' or a control character, which breaks
+    # the plug-in cache of older hosts (issue #454). hostDemo runs the describe action of every
+    # plug-in of a binary that it loads, so a bad label, grouping, description or identifier fails
+    # every plug-in of its bundle, and the quoted warning may be another plug-in's; a clip name is
+    # checked only for the plug-in described. Write "x below 0" or "x from 0 to 1", never "x < 0",
+    # in a description (check-percent-strings.py checks the plug-in #defines without a debug build).
     log = text(os.path.join(d, "describe.log"))
     w = log.find("may break the OFX plugin cache")
     if w >= 0:
