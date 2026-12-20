@@ -618,7 +618,15 @@ _MIX_CLAMPED = ("the render clamps Mix to [0, 1] (openfx-supportext's "
                 "ofxsMaskMix.h eMixClamp, whose hard range is 0..1): a Mix "
                 "outside it computes nothing more, and no probe case tells "
                 "the reference's sides")
+# A count of rays, drawn one by one: the reference has no bound, and a huge
+# count only fails to allocate, so ours stops at 10000, far beyond any
+# reasonable count (the maintainer's decision on #779)
+_RAY_COUNT = ("a count of rays, each drawn in full: time and memory grow "
+              "with it, and a huge count fails to allocate; the hard "
+              "maximum, 10000, is far beyond any reasonable count (#779)")
 HARD_RANGE_EXCEPTIONS = {
+    "net.sf.openfx.Glint": {"repeat": _RAY_COUNT},
+    "net.sf.openfx.Sparkles": {"rayNb": _RAY_COUNT},
     "net.sf.openfx.ExposurePlugin": {"mix": _MIX_CLAMPED},
     "net.sf.openfx.HueShift": {"mix": _MIX_CLAMPED},
     "net.sf.openfx.VectorBlur": {"mix": _MIX_CLAMPED},

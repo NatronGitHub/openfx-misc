@@ -119,7 +119,8 @@ enum class ModeEnum
 
 #define kParamRayNb "rayNb"
 #define kParamRayNbLabel "Rays"
-#define kParamRayNbHint "The number of rays."
+#define kParamRayNbHint "The number of rays, at most 10000."
+#define kRayNbMax 10000 // (beyond any reasonable count: a huge one would only fail to allocate)
 
 #define kParamRayThick "rayThick"
 #define kParamRayThickLabel "Thickness"
@@ -675,7 +676,7 @@ SparklesPlugin::getRays(double time,
             rotation += std::atan2(dy, dx) * 180. / OFXS_PI;
         }
     }
-    const int n = (std::max)( 0, sparklesToInt( _rayNb->getValueAtTime(time) ) );
+    const int n = (std::max)( 0, (std::min)( sparklesToInt( _rayNb->getValueAtTime(time) ), kRayNbMax ) );
     const double thick = _rayThick->getValueAtTime(time);
     const bool randomThick = _randomThick->getValueAtTime(time);
     const double sparkFalloff = _sparkFalloff->getValueAtTime(time);
@@ -1149,7 +1150,12 @@ SparklesPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     sparklesDouble(desc, page, kParamRotation, kParamRotationLabel, kParamRotationHint, 0., -90., 90., true)
         ->setLayoutHint(eLayoutHintNoNewLine, 1);
     sparklesBool(desc, page, kParamRelativeRotation, kParamRelativeRotationLabel, kParamRelativeRotationHint);
-    sparklesDouble(desc, page, kParamRayNb, kParamRayNbLabel, kParamRayNbHint, 50., 1., 500.);
+    {
+        DoubleParamDescriptor* param = sparklesDouble(desc, page, kParamRayNb, kParamRayNbLabel, kParamRayNbHint, 50.,
+                                                      1., 500.);
+        param->setRange(-DBL_MAX, kRayNbMax);
+        param->setDisplayRange(1., 500.); // (after setRange: setting the range resets the display range, ofxParam.h)
+    }
     sparklesDouble(desc, page, kParamRayThick, kParamRayThickLabel, kParamRayThickHint, 0.2, 1., 15.)
         ->setLayoutHint(eLayoutHintNoNewLine, 1);
     sparklesBool(desc, page, kParamRandomThick, kParamRandomThickLabel, kParamRandomThickHint);

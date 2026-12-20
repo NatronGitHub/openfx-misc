@@ -84,8 +84,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamRepeat "repeat"
 #define kParamRepeatLabel "No. of Rays"
-#define kParamRepeatHint "The number of rays, evenly spaced around each source pixel. With 0 rays, there is no glint " \
-    "(the output is the input)."
+#define kParamRepeatHint "The number of rays, evenly spaced around each source pixel, at most 10000. With 0 rays, " \
+    "there is no glint (the output is the input)."
+#define kRepeatMax 10000 // (beyond any reasonable count: a huge one would only fail to allocate)
 
 #define kParamLength "length"
 #define kParamLengthLabel "Length"
@@ -513,7 +514,7 @@ GlintParams
 GlintPlugin::getParams(double time) const
 {
     GlintParams p;
-    p.repeat = _repeat->getValueAtTime(time);
+    p.repeat = (std::min)(_repeat->getValueAtTime(time), kRepeatMax);
     p.length = _length->getValueAtTime(time);
 #ifdef GLINT_NK_COMPAT
     // the length in pixels along x: in canonical coordinates, times the pixel aspect ratio
@@ -1076,7 +1077,7 @@ GlintPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamRepeatLabel);
         param->setHint(kParamRepeatHint);
         param->setDefault(2);
-        param->setRange(INT_MIN, INT_MAX); // (0 or less: no ray)
+        param->setRange(INT_MIN, kRepeatMax); // (0 or less: no ray)
         param->setDisplayRange(0, 16);
         if (page) {
             page->addChild(*param);
