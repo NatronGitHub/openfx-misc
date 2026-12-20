@@ -173,6 +173,7 @@ REFERENCE_SIDES = {
     },
     "net.sf.openfx.DissolvePlugin": {"which": ("clamped", "clamped")},
     "net.sf.openfx.ExposurePlugin": {"mix": ("insensitive", "insensitive")},
+    "net.sf.openfx.Fill": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.FrameBlend": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.GammaPlugin": {
         "value": ("clamped", "used"),

@@ -157,6 +157,7 @@ ofxmisc_plugin(DiscBlades ID net.sf.openfx.DiscBlades COMPONENTS THREADS RECTANG
 ofxmisc_plugin(Dissolve ID net.sf.openfx.DissolvePlugin COMPONENTS THREADS)
 ofxmisc_plugin(Distortion ID net.sf.openfx.Distortion COMPONENTS THREADS TEXT MULTIPLANE RECTANGLE_INTERACT GENERATOR NO_ID_CHECK)
 ofxmisc_plugin(Exposure ID net.sf.openfx.ExposurePlugin COMPONENTS THREADS)
+ofxmisc_plugin(Fill ID net.sf.openfx.Fill COMPONENTS THREADS)
 ofxmisc_plugin(FrameBlend ID net.sf.openfx.FrameBlend COMPONENTS THREADS)
 ofxmisc_plugin(FrameHold ID net.sf.openfx.FrameHold COMPONENTS THREADS)
 ofxmisc_plugin(FrameRange ID net.sf.openfx.FrameRange COMPONENTS THREADS)

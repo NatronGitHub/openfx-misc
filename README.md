@@ -293,6 +293,7 @@ grouping).
 * ColorSuppress: Remove a color/tint, or create a mask from that color.
 * EqualizeCImg: Equalize the histogram.
 * ExposureOFX: Adjust the exposure in stops, printer lights, film densities or Cineon code values.
+* FillOFX: Replace the selected channels with a constant color, with a mask and a mix.
 * GradeOFX: Modify the tonal spread of an image from the white and black points.
 * HistEqCImg: Equalize the luminance histogram. 
 * HSVToolOFX: Adjust hue, saturation and brightness, or perform color replacement.
