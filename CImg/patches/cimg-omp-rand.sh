@@ -3,6 +3,7 @@
 # numbers drawn by rand and noise in OpenMP parallel regions, and by the per-thread copies of the
 # math parser, do not depend on thread scheduling. Usage: cimg-omp-rand.sh <CImg.h>
 # https://github.com/NatronGitHub/openfx-gmic/issues/44
+# Upstream: https://github.com/GreycLab/CImg/issues/522. Remove this patch once CImg has the fix.
 #
 # CImg's parallel random loops start each thread with
 #   cimg_uint64 rng = (cimg::_rand(),cimg::rng());   // advance the global generator, copy it

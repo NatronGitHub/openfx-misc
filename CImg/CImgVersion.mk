@@ -75,7 +75,7 @@ CIMG_SHA256=e260a53cb85ff2dfd811e26665b48c939b0e52f21f03ef03dd9e5c16f076a7c3
 # cmake/OFXMiscCImg.cmake reads these variables: keep each on one line, as a plain "NAME=value"
 # assignment. CIMG_PATCHES may be empty ("CIMG_PATCHES=", e.g. after a bump that makes all its
 # patches unnecessary), as in openfx-gmic, but its line must be there.
-CIMG_PATCHES_FROM=e016292463af2ef21ca9944c279c1f7cf79a56bf
+CIMG_PATCHES_FROM=0034fdf6d455ac4409e3a39bf6f53562d3641746
 CIMG_PATCHES=patches/cimg-omp-rand.sh patches/cimg-equalize-bins.sh patches/cimg-patchmatch-grid.sh patches/cimg-merge-ordered.sh
 
 # pocketfft (FFT=pocketfft) is not pinned here: the CImg plug-ins take it from SupportExt's
