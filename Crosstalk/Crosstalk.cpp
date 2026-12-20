@@ -40,14 +40,20 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "CrosstalkOFX"
 #define kPluginGrouping "Color"
 #define kPluginDescription \
-    "Add or remove crosstalk (bleeding) from one color channel to another.\n\n" \
-    "Each output color channel is the sum of three curves, each read at one of the input channels: " \
+    "Mixes the color channels into each other through curves, to add or remove the leak of one channel into " \
+    "another (crosstalk).\n\n" \
+    "Each output channel adds up three curves, one per input channel, each read at that channel's value: " \
     "R' = red(R) + G->R(G) + B->R(B), G' = R->G(R) + green(G) + B->G(B), B' = R->B(R) + G->B(G) + blue(B). " \
     "The red, green and blue curves are the identity by default, and the six crossover curves are 0, so " \
     "the default leaves the image unchanged; with straight-line curves, Crosstalk is a color matrix (see " \
-    "ColorMatrix) for the values between the curves' first and last control points. A curve is read at the input value: below its first control point it keeps the value of " \
-    "that point, above its last one the value of the last one, except that a red, green or blue curve left " \
-    "at its default is the identity for every value. Alpha is left unchanged.\n\n" \
+    "ColorMatrix; affine when the minimum of Range is not 0) for the values between the curves' first and last " \
+    "control points. A curve is read at the input value (mapped by Range, below): below its first control " \
+    "point it keeps the value of that point, above its last one the value of the last one, except that a red, " \
+    "green or blue curve left at its default is the identity for every value. Alpha is left unchanged.\n\n" \
+    "The curves are drawn on [0, 1]. Range sets the values that this [0, 1] stands for, on both axes: with " \
+    "a Range of [0, 4], for example, the curves' control points span the input values from 0 to 4, so that " \
+    "scene-linear values above 1 can be shaped too. The default Range, [0, 1], reads the curves at the input " \
+    "values.\n\n" \
     "This plug-in needs a host that supports parametric parameters (curves)."
 #define kPluginIdentifier "net.sf.openfx.Crosstalk"
 // History:
@@ -90,6 +96,16 @@ static const char* const kCurveNames[eCurveCount] = { "red", "green", "blue", "R
 // the input channel that each curve reads, and the output channel that it adds to
 static const int kCurveInput[eCurveCount] = { 0, 1, 2, 0, 0, 1, 1, 2, 2 };
 static const int kCurveOutput[eCurveCount] = { 0, 1, 2, 1, 2, 0, 2, 0, 1 };
+
+#define kParamRange "range"
+#define kParamRangeLabel "Range"
+#define kParamRangeHint \
+    "The values that the curves' [0, 1] stands for, on both axes. Each input channel is mapped from Range to " \
+    "[0, 1], the curves are read and summed there, and the sum is mapped back from [0, 1] to Range, so that " \
+    "the default curves leave the image unchanged for any Range. Widen it, for example to [0, 4], so that " \
+    "the control points of the curves span scene-linear values above 1. The default, [0, 1], reads the " \
+    "curves at the input values. Unlike the Range of ColorLookup, which only bounds its lookup table, this " \
+    "Range remaps both the domain and the output of the curves."
 
 #define kCurveLutSize 1024 // the intervals of the table of a curve between its first and last control points
 
@@ -141,6 +157,8 @@ protected:
     double _mix;
     bool _maskInvert;
     bool _maskFringe;
+    double _rangeMin; // the input value read on the curves at 0
+    double _rangeWidth; // the width of Range, > 0
 
 public:
     CrosstalkProcessorBase(ImageEffect &instance)
@@ -155,6 +173,8 @@ public:
         , _mix(1.)
         , _maskInvert(false)
         , _maskFringe(false)
+        , _rangeMin(0.)
+        , _rangeWidth(1.)
     {
     }
 
@@ -164,9 +184,12 @@ public:
 
     void doMasking(bool v) { _doMasking = v; }
 
-    void setValues(const CurveLut* curves, bool premult, int premultChannel, bool premultInvert, double mix)
+    void setValues(const CurveLut* curves, double rangeMin, double rangeWidth, bool premult, int premultChannel,
+                   bool premultInvert, double mix)
     {
         _curves = curves;
+        _rangeMin = rangeMin;
+        _rangeWidth = rangeWidth;
         _premult = premult;
         _premultChannel = premultChannel;
         _premultInvert = premultInvert;
@@ -200,12 +223,17 @@ private:
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
                 ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
+                // the curves work on the values mapped from Range to [0, 1] (an exact no-op for [0, 1])
+                float normPix[3];
+                for (int c = 0; c < 3; ++c) {
+                    normPix[c] = (float)( (unpPix[c] - _rangeMin) / _rangeWidth );
+                }
                 double sum[3] = {0., 0., 0.};
                 for (int k = 0; k < eCurveCount; ++k) {
-                    sum[kCurveOutput[k]] += _curves[k].eval(unpPix[kCurveInput[k]]);
+                    sum[kCurveOutput[k]] += _curves[k].eval(normPix[kCurveInput[k]]);
                 }
                 for (int c = 0; c < 3; ++c) {
-                    tmpPix[c] = (float)sum[c];
+                    tmpPix[c] = (float)(_rangeMin + _rangeWidth * sum[c]);
                 }
                 tmpPix[3] = unpPix[3];
                 ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
@@ -244,11 +272,12 @@ public:
         _premultChannel = fetchChoiceParam(kParamPremultChannel);
         _premultInvert = fetchBooleanParam(kParamPremultInvert);
         _mix = fetchDoubleParam(kParamMix);
+        _range = fetchDouble2DParam(kParamRange);
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
         _maskFringe = fetchBooleanParam(kParamMaskFringe);
         _premultChanged = fetchBooleanParam(kParamPremultChanged);
-        assert(_crossover && _premultChanged && _premult && _premultChannel && _premultInvert && _mix && _maskInvert && _maskFringe);
+        assert(_crossover && _range && _premultChanged && _premult && _premultChannel && _premultInvert && _mix && _maskInvert && _maskFringe);
     }
 
 private:
@@ -279,6 +308,13 @@ private:
     {
         if ( (paramName == kParamPremult) && (args.reason == eChangeUserEdit) ) {
             _premultChanged->setValue(true);
+        } else if ( (paramName == kParamRange) && (args.reason == eChangeUserEdit) ) {
+            // as ColorLookup's Range: min and max are swapped if the user sets them in the wrong order
+            double rmin, rmax;
+            _range->getValueAtTime(args.time, rmin, rmax);
+            if (rmax < rmin) {
+                _range->setValue(rmax, rmin);
+            }
         }
     }
 
@@ -291,6 +327,7 @@ private:
     ChoiceParam* _premultChannel;
     BooleanParam* _premultInvert;
     DoubleParam* _mix;
+    Double2DParam* _range;
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
     BooleanParam* _maskFringe;
@@ -342,8 +379,19 @@ CrosstalkPlugin::setupAndProcess(CrosstalkProcessorBase &processor,
 
     CurveLut curves[eCurveCount];
     getCurves(time, curves);
+    double rmin, rmax;
+    _range->getValueAtTime(time, rmin, rmax);
+    double rangeMin = (std::min)(rmin, rmax);
+    double rangeWidth = (std::max)(rmin, rmax) - rangeMin;
+    if ( !std::isfinite(rangeMin) ) {
+        rangeMin = 0.;
+    }
+    if ( !(rangeWidth > 0.) || !std::isfinite(rangeWidth) ) {
+        // an empty or overflowing Range: a width of 1 (as ColorLookup's Range, which avoids the division by zero)
+        rangeWidth = 1.;
+    }
     const bool premult = _premult->getValueAtTime(time);
-    processor.setValues(curves, premult, premult ? _premultChannel->getValueAtTime(time) : 3,
+    processor.setValues(curves, rangeMin, rangeWidth, premult, premult ? _premultChannel->getValueAtTime(time) : 3,
                         _premultInvert->getValueAtTime(time), _mix->getValueAtTime(time));
     processor.process();
 }
@@ -535,6 +583,23 @@ CrosstalkPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     PageParamDescriptor *page = desc.definePageParam("Controls");
 
+    {
+        // just before the curves, as ColorLookup's Range (the reference node has no Range: its curves are on
+        // [0, 1])
+        Double2DParamDescriptor *param = desc.defineDouble2DParam(kParamRange);
+        param->setLabel(kParamRangeLabel);
+        param->setDimensionLabels("min", "max");
+        param->setHint(kParamRangeHint);
+        param->setDefault(0., 1.);
+        param->setDoubleType(eDoubleTypePlain);
+        param->setRange(-DBL_MAX, -DBL_MAX, DBL_MAX, DBL_MAX); // Resolve requires range and display range or values are clamped to (-1,1)
+        param->setDisplayRange(0., 0., 1., 1.);
+        param->setUseHostNativeOverlayHandle(false);
+        param->setAnimates(true);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
     {
         ParametricParamDescriptor* param = desc.defineParametricParam(kParamCrossover);
         param->setLabel(kParamCrossoverLabel);
