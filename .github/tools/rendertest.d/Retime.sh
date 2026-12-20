@@ -25,6 +25,15 @@ tests+=(
     # covers the frames 10 to 13 (mean 11.5 x 0.998).
     "Retime Box speed 1|net.sf.openfx.Retime|general|float|identity+tol=0.05+mean=10,0,0,1||filter=3 --frames 10"
     "Retime Box speed 10|net.sf.openfx.Retime|general|float|tol=0.05+mean=13.47,0,0,0.6||filter=3 speed=10 after=2 --frames 2"
+    # a huge source interval: after the last frame, Hold (the default) and Black read one frame, one
+    # sample however long (here 1e8 frames: no 2.4 GB of samples; Black at frame 0: the 26 input
+    # frames weigh 26e-8, the rest is black); with Loop, every frame is a sample, up to 1000000 (here
+    # 500000, merged into the 26 frames of the input); beyond, the render fails with a message,
+    # instead of allocating and requesting every frame of it
+    "Retime Box speed 1e8 Hold|net.sf.openfx.Retime|general|float|maxsec=20+tol=0.05+mean=24.949,0,0,1||filter=3 speed=1e8 --frames 1"
+    "Retime Box speed 1e8 Black|net.sf.openfx.Retime|general|float|maxsec=20+tol=1e-5+mean=0,0,0,0||filter=3 speed=1e8 after=2 --frames 0"
+    "Retime Box speed 500000 Loop|net.sf.openfx.Retime|general|float|maxsec=20+nonconst||filter=3 speed=500000 after=3 --frames 1"
+    "Retime Box speed 1e7 Loop|net.sf.openfx.Retime|general|float||error:a Loop of 1e7 frames~more than 1000000 separate input frames|filter=3 speed=1e7 after=3 --frames 1"
     "Retime Box speed 0.5|net.sf.openfx.Retime|general|float|identity+tol=0.05+mean=10,0,0,1||filter=3 speed=0.5 --frames 21"
 
     # Reverse input (version 2): the input reversed as whole frames, so Box at speed 1 and t = 0 covers source
