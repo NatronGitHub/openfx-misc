@@ -189,7 +189,8 @@ enum class VisMaskEnum
 #define kParamSharpnessLabel "Corner Sharpness"
 #define kParamSharpnessHint "The sharpness of the corners of the polygon: 1 draws sharp corners, lower values round " \
     "them (each edge stays straight over this fraction of the angle from its middle to the corner, seen from the " \
-    "center), and 0 draws the circle that the edges touch."
+    "center), and 0 and below " \
+    "draw the circle that the edges touch."
 
 #define kParamCornersAngle "cornersAngle"
 #define kParamCornersAngleLabel "Angle"

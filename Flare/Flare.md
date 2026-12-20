@@ -57,7 +57,9 @@ element turns with the light as it moves.
 Each channel has its own radii, the three Radius values times the absolute value of Size Mult, times $1 + \kappa$
 for red and $1/(1 + \kappa)$ for blue, where $\kappa$ is Chroma Spread. As $\kappa$ goes down to $-1$, red shrinks
 to nothing and blue grows without bound; below $-1$, red stays empty and blue stays infinite, its center value
-everywhere. With radii $r_1 < r_2 < r_3$, Inner Color $i$, Ring
+everywhere, so that the element changes continuously across $-1$. Values below $-1$ are beyond the slider, and the
+reference host's renders differ there: its red jumps from nothing at $-1$ to its Inner Color over the whole frame
+just below. With radii $r_1 < r_2 < r_3$, Inner Color $i$, Ring
 Color $g$, and the falloffs $f_\text{in}$ and $f_\text{out}$ of the channel, the profile is
 
 $$
@@ -83,8 +85,9 @@ Edge Flattening $e$ multiplies the distance by $1 + e\,(P(\theta) - 1)$, where $
 from the first corner (Corners Angle) and $P$ is the inverse of the radius, along $\theta$, of a polygon of $n$
 corners (Corners; fewer than 3 keeps the circle). The polygon has its corners on the unit circle and its edges at
 $h = \cos(\pi/n)$ from the center. Let $b$ be the angle of the pixel from the normal of its nearest edge, from
-0 at the middle of the edge to $\pi/n$ at the corner, and $s$ the Corner Sharpness, clamped to $[0, 1]$. Each edge
-is straight over the angles $b \le A$, where $A = s\,\pi/n$, so that $P = \cos b / h$ there; the rest of it, from $A$ to the corner, is rounded:
+0 at the middle of the edge to $\pi/n$ at the corner, and $s$ the Corner Sharpness, clamped to $[0, 1]$ (see below
+for the values outside). Each edge is straight over the angles $b \le A$, where $A = s\,\pi/n$, so that
+$P = \cos b / h$ there; the rest of it, from $A$ to the corner, is rounded:
 
 $$
 P = \frac{\cos A - \beta(s)\,\big(\cos(k\,(\pi/n - b)) - \cos A\big)}{h},
@@ -97,10 +100,13 @@ the corner, where its radius is largest while $\beta(s) > 0$; above $s \approx 0
 the corner is a little nearer than the end of its rounded part, a dent that the reference host's renders have too
 (0.08 %, 0.5 % and 1.3 % of the radius at 0.97, 0.98 and 0.99). At a sharpness of 0, $A = 0$ and $k = 0$, so
 $P = 1/h$: the inscribed circle of radius $h$, so that a sharpness of 0 only shrinks the element. At 1 and above,
-the edges are straight up to the corners, the sharp polygon. The form of $P$ and the value of $k$ were found on renders of 3 to 8 corners at
-sharpnesses from 0.05 to 0.95, where they hold to within $2 \times 10^{-6}$; the coefficient $\beta(s)$ does not
-depend on the number of corners, and its formula matches the measured values within $4 \times 10^{-6}$
-(`FlarePolygon` in `Flare.cpp`).
+the edges are straight up to the corners, the sharp polygon. Below 0, beyond the slider, the element stays the
+inscribed circle of a sharpness of 0, continuous with it; the reference host's renders differ there: its polygon
+turns into a star at
+$-0.25$, a flat disc at $-1$ and a single row of pixels at $-10$. The form of $P$ and the value of $k$ were found
+on renders of 3 to 8 corners at sharpnesses from 0.05 to 0.95, where they hold to within $2 \times 10^{-6}$; the
+coefficient $\beta(s)$ does not depend on the number of corners, and its formula matches the measured values within
+$4 \times 10^{-6}$ (`FlarePolygon` in `Flare.cpp`).
 
 ## The asymmetry
 
