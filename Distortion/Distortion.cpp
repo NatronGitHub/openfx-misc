@@ -222,9 +222,20 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              to the R channel (Color.R) of an Alpha-only UV input reads its alpha in version 2, as in Natron 2.5.0,
 //              so that its projects render as before, and 0 in version 3, since the input has no red; G and B are 0
 //              and A is the alpha in both. LensDistortion has no UV input and is unchanged.
+// IDistort and STMap 3.1, LensDistortion 5.1 (the current majors are not released yet, so this is fixed in place; the
+//              obsolete versions are unchanged): Clamp sets the negative output values to 0 (before the mask and
+//              Mix; not the U and V of LensDistortion's STMap output mode) and keeps the values above 0, the
+//              overshoot of the sharp filters above 1 included, as in Transform 2, and the Deringing checkbox (after
+//              Clamp, off by default) limits that ringing to the range of the nearby source values
+//              (ofxsFilterClampFromMajor, #571). With Clamp, a zero distortion of LensDistortion is no identity: its
+//              source passes through, whatever the filter, with its negative values set to 0 (Mix 0, no channel and
+//              a mask outside the window still are identities). The obsolete versions keep the Clamp of Natron
+//              2.5.0, to the range of the nearby source values, and have no Deringing.
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 1 // the minor version of the obsolete version 2 (IDistort and STMap)
+// the first IDistort and STMap version with the new Clamp and Deringing (FilterClampEnum::eFilterClampNegative)
+constexpr int kPluginVersionMajorClamp = 3;
 // the first IDistort and STMap version with the version-3 behaviour (UVBehaviourEnum)
 constexpr int kPluginVersionUVSquarePixels = 3;
 // the first IDistort and STMap version where Color.R of an Alpha-only UV input is 0 (version 2: its alpha,
@@ -279,11 +290,13 @@ constexpr int kPluginVersionAlphaOnlyRedIs0 = 3;
 //              host that follows the OFX spec made it infinite; with no Source connected, the host decides
 //              (Natron#3010)
 #define kPluginVersionLensDistortionMajor 5 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionLensDistortionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionLensDistortionMinor 1 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionLensDistortionMinorV4 1 // the minor version of the obsolete versions 2, 3 and 4
 // LensDistortion 5: Direction defaults to Undistort, Undistort is transparent black where the model has no
 // inverse, and the filter is stretched where the model minifies (LensBehaviour::eV5)
 constexpr int kPluginVersionLensDistortion5 = 5;
+// the first LensDistortion version with the new Clamp and Deringing (FilterClampEnum::eFilterClampNegative)
+constexpr int kPluginVersionLensDistortionMajorClamp = 5;
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -971,6 +984,9 @@ protected:
     bool _doMasking;
     double _mix;
     bool _maskInvert;
+    bool _clipNegative; // eFilterClampNegative's Clamp: the output image is set to 0 where negative
+    // a zero distortion with eFilterClampNegative's Clamp: the source passes through (setPassThrough)
+    bool _passThrough;
 
 public:
 
@@ -1005,6 +1021,8 @@ public:
         , _doMasking(false)
         , _mix(1.)
         , _maskInvert(false)
+        , _clipNegative(false)
+        , _passThrough(false)
     {
         _renderScale.x = _renderScale.y = 1.;
         _format.x1 = _format.y1 = 0.;
@@ -1019,6 +1037,10 @@ public:
     void doMasking(bool v) {_doMasking = v; }
 
     void setLensBehaviour(LensBehaviour lensBehaviour) { _lensBehaviour = lensBehaviour; }
+
+    void setClipNegative(bool clipNegative) { _clipNegative = clipNegative; }
+
+    void setPassThrough(bool passThrough) { _passThrough = passThrough; }
 
     void setValues(bool processR,
                    bool processG,
@@ -2458,6 +2480,11 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::writePix
                                                                                   int y,
                                                                                   PIX* dstPix) const
 {
+    // the new versions' Clamp (eFilterClampNegative), on the image only: the U and V of the STMap output mode keep
+    // their sign
+    if ( _clipNegative && (_outputMode == eOutputModeImage) ) {
+        ofxsFilterClipNegative(tmpPix, nComponents);
+    }
     ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix);
     // copy back original values from unprocessed channels
     if (nComponents == 1) {
@@ -2507,6 +2534,23 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
         PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
 
         for (int x = procWindow.x1; x < procWindow.x2; x++, dstPix += nComponents) {
+            if (_passThrough) {
+                // the source pixel, whatever the filter (the edge pixel outside the source without Black Outside)
+                const OfxRectI b = _srcImg ? _srcImg->getBounds() : OfxRectI{0, 0, 0, 0};
+                const PIX* srcPix = nullptr;
+                if ( (b.x1 < b.x2) && (b.y1 < b.y2) ) {
+                    const int sx = _blackOutside ? x : (std::max)( b.x1, (std::min)(x, b.x2 - 1) );
+                    const int sy = _blackOutside ? y : (std::max)( b.y1, (std::min)(y, b.y2 - 1) );
+                    if ( (b.x1 <= sx) && (sx < b.x2) && (b.y1 <= sy) && (sy < b.y2) ) {
+                        srcPix = static_cast<const PIX*>( _srcImg->getPixelAddress(sx, sy) );
+                    }
+                }
+                for (int c = 0; c < nComponents; ++c) {
+                    tmpPix[c] = srcPix ? static_cast<float>(srcPix[c]) : 0.f;
+                }
+                writePixel(tmpPix, x, y, dstPix);
+                continue;
+            }
             DistortionSourcePosition p;
             if (plugin == eDistortionPluginLensDistortion) {
                 lensSourcePosition(x, y, &p);
@@ -2630,6 +2674,7 @@ public:
         , _ptt(NULL)
         , _filter(NULL)
         , _clamp(NULL)
+        , _deringing(NULL)
         , _blackOutside(NULL)
         , _cropToFormat(NULL)
         , _useRoD(NULL)
@@ -2821,6 +2866,10 @@ public:
         }
         _filter = fetchChoiceParam(kParamFilterType);
         _clamp = fetchBooleanParam(kParamFilterClamp);
+        if ( paramExists(kParamFilterDeringing) ) {
+            // the new versions (eFilterClampNegative, FilterClampEnum)
+            _deringing = fetchBooleanParam(kParamFilterDeringing);
+        }
         _blackOutside = fetchBooleanParam(kParamFilterBlackOutside);
         assert(_filter && _clamp && _blackOutside);
         if ( paramExists(kParamCropToFormat) ) {
@@ -2890,6 +2939,9 @@ private:
     OfxRectD getRenderFormat(double time, const OfxPointD& renderScale);
 
     virtual bool isIdentity(const IsIdentityArguments &args, Clip * &identityClip, double &identityTime, int& view, std::string& plane) OVERRIDE FINAL;
+    bool lensModelIsIdentity(double time) const;
+    FilterClampEnum clampMode() const;
+    bool clipsNegative(double time) const;
     virtual void getClipPreferences(ClipPreferencesSetter &clipPreferences) OVERRIDE FINAL;
 
     /** @brief called when a param has just had its value changed */
@@ -3049,6 +3101,8 @@ private:
 
     ChoiceParam* _filter;
     BooleanParam* _clamp;
+    // NULL in the obsolete versions (eFilterClampSourceRange); its presence selects eFilterClampNegative
+    BooleanParam* _deringing;
     BooleanParam* _blackOutside;
     BooleanParam* _cropToFormat;
     BooleanParam* _useRoD;
@@ -4092,6 +4146,13 @@ DistortionPlugin::setupAndProcess(DistortionProcessorBase &processor,
     const OfxRectD format = getRenderFormat(time, args.renderScale);
 
     auto_ptr<DistortionModel> distortionModel( getDistortionModel(format, args.renderScale, time) );
+    // the new versions' Clamp sets the negative output values to 0 (the Deringing param's presence gives the mode)
+    const bool clipNegative = clipsNegative(time);
+    processor.setClipNegative(clipNegative);
+    // a zero distortion with the new versions' Clamp (no identity then: isIdentity): the source passes through,
+    // whatever the filter, and is clipped, as SupportExt's Transform3x3 does at its identity (FilterClampEnum)
+    processor.setPassThrough( clipNegative && (_plugin == eDistortionPluginLensDistortion) && transformIsIdentity &&
+                              (outputMode == eOutputModeImage) && lensModelIsIdentity(time) );
     processor.setLensBehaviour( ( (_plugin == eDistortionPluginLensDistortion) && (_majorVersion >= kPluginVersionLensDistortion5) ) ?
                                 LensBehaviour::eV5 : LensBehaviour::eV4 );
     processor.setValues(processR, processG, processB, processA,
@@ -4135,10 +4196,14 @@ DistortionPlugin::renderInternalForBitDepth(const RenderArguments &args)
     if (_clamp) {
         clamp = _clamp->getValueAtTime(time);
     }
+    // the range clamp of the filters: Clamp in the obsolete versions (eFilterClampSourceRange), Deringing in the new
+    // ones, whose Clamp sets the negative output values to 0 (setupAndProcess)
+    const bool deringing = _deringing && _deringing->getValueAtTime(time);
+    const bool rangeClamp = ofxsFilterClampsRange( clamp, deringing, clampMode() );
 
-    // Clamp only for the filters that may overshoot (ofxsFilterUsesClamp); Lanczos4, Lanczos6 and Sinc4,
+    // the range clamp only for the filters that may overshoot (ofxsFilterUsesClamp); Lanczos4, Lanczos6 and Sinc4,
     // which this plug-in's Filter list doesn't have (eFilterSetCubic), render as Cubic
-    const bool rendered = knownFilter && ofxsFilterDispatch<eFilterSetCubic>(filter, clamp, [&](auto f, auto c) {
+    const bool rendered = knownFilter && ofxsFilterDispatch<eFilterSetCubic>(filter, rangeClamp, [&](auto f, auto c) {
         DistortionProcessor<PIX, nComponents, maxValue, plugin, decltype(f)::value, decltype(c)::value> fred(*this);
         setupAndProcess(fred, args);
     });
@@ -4233,6 +4298,134 @@ DistortionPlugin::render(const RenderArguments &args)
     }
 } // DistortionPlugin::render
 
+// Whether LensDistortion's model, at time, is a zero distortion (the image output is the source)
+bool
+DistortionPlugin::lensModelIsIdentity(double time) const
+{
+    bool identity = false;
+    const int distortionModel = _distortionModel->getValueAtTime(time); // not cast: see getDistortionModel()
+    switch (distortionModel) {
+    case eDistortionModelNuke: {
+        double k1 = _k1->getValueAtTime(time);
+        double k2 = _k2->getValueAtTime(time);
+        double ax = 0., ay = 0.;
+        double scaleX = 1., scaleY = 1.;
+        // version 5: a spherical lens ignores the asymmetric distortion and the anamorphic scale
+        // (getDistortionModel)
+        if ( !_lens || (_lens->getValueAtTime(time) != (int)eLensTypeSpherical) ) {
+            _asymmetric->getValueAtTime(time, ax, ay);
+            if (_anamorphicScale) {
+                _anamorphicScale->getValueAtTime(time, scaleX, scaleY);
+            }
+        }
+        identity = (k1 == 0.) && (k2 == 0.) && (ax == 0.) && (ay == 0.) && (scaleX == 1.) && (scaleY == 1.);
+        break;
+    }
+    case eDistortionModelPFBarrel: {
+        double pfC3 = _pfC3->getValueAtTime(time);
+        double pfC5 = _pfC5->getValueAtTime(time);
+        identity = (pfC3 == 0.) && (pfC5 == 0.);
+        break;
+    }
+    case eDistortionModel3DEClassic: {
+        double ld = _ld->getValueAtTime(time);
+        double cx = _cx->getValueAtTime(time);
+        double cy = _cy->getValueAtTime(time);
+        double qu = _qu->getValueAtTime(time);
+        identity = (ld == 0.) && (cx == 0.) && (cy == 0.) && (qu == 0.);
+        break;
+    }
+    case eDistortionModel3DEAnamorphic6: {
+        double cx02 = _cx02->getValueAtTime(time);
+        double cy02 = _cy02->getValueAtTime(time);
+        double cx22 = _cx22->getValueAtTime(time);
+        double cy22 = _cy22->getValueAtTime(time);
+        double cx04 = _cx04->getValueAtTime(time);
+        double cy04 = _cy04->getValueAtTime(time);
+        double cx24 = _cx24->getValueAtTime(time);
+        double cy24 = _cy24->getValueAtTime(time);
+        double cx44 = _cx44->getValueAtTime(time);
+        double cy44 = _cy44->getValueAtTime(time);
+        double cx06 = _cx06->getValueAtTime(time);
+        double cy06 = _cy06->getValueAtTime(time);
+        double cx26 = _cx26->getValueAtTime(time);
+        double cy26 = _cy26->getValueAtTime(time);
+        double cx46 = _cx46->getValueAtTime(time);
+        double cy46 = _cy46->getValueAtTime(time);
+        double cx66 = _cx66->getValueAtTime(time);
+        double cy66 = _cy66->getValueAtTime(time);
+        identity = ( (cx02 == 0.) && (cy02 == 0.) && (cx22 == 0.) && (cy22 == 0.) &&
+                     (cx04 == 0.) && (cy04 == 0.) && (cx24 == 0.) && (cy24 == 0.) && (cx44 == 0.) && (cy44 == 0.) &&
+                     (cx06 == 0.) && (cy06 == 0.) && (cx26 == 0.) && (cy26 == 0.) && (cx46 == 0.) && (cy46 == 0.) && (cx66 == 0.) && (cy66 == 0.) );
+        break;
+    }
+    case eDistortionModel3DEFishEye8: {
+        // fisheye is never identity
+        break;
+    }
+    case eDistortionModel3DEStandard: {
+        double c2 = _c2->getValueAtTime(time);
+        double u1 = _u1->getValueAtTime(time);
+        double v1 = _v1->getValueAtTime(time);
+        double c4 = _c4->getValueAtTime(time);
+        double u3 = _u3->getValueAtTime(time);
+        double v3 = _v3->getValueAtTime(time);
+        double b = _b->getValueAtTime(time);
+        identity = ( (c2 == 0.) && (u1 == 0.) && (v1 == 0.) && (c4 == 0.) &&
+                     (u3 == 0.) && (v3 == 0.) && (b == 0.) );
+        break;
+    }
+    case eDistortionModel3DEAnamorphic4: {
+        double cx02 = _cx02->getValueAtTime(time);
+        double cy02 = _cy02->getValueAtTime(time);
+        double cx22 = _cx22->getValueAtTime(time);
+        double cy22 = _cy22->getValueAtTime(time);
+        double cx04 = _cx04->getValueAtTime(time);
+        double cy04 = _cy04->getValueAtTime(time);
+        double cx24 = _cx24->getValueAtTime(time);
+        double cy24 = _cy24->getValueAtTime(time);
+        double cx44 = _cx44->getValueAtTime(time);
+        double cy44 = _cy44->getValueAtTime(time);
+        double phi = _a4phi->getValueAtTime(time);
+        double sqx = _a4sqx->getValueAtTime(time);
+        double sqy = _a4sqy->getValueAtTime(time);
+        identity = ( (cx02 == 0.) && (cy02 == 0.) && (cx22 == 0.) && (cy22 == 0.) &&
+                     (cx04 == 0.) && (cy04 == 0.) && (cx24 == 0.) && (cy24 == 0.) && (cx44 == 0.) && (cy44 == 0.) &&
+                     // the model multiplies by the squeeze (DistortionModel3DEAnamorphic4::undistort),
+                     // so 1 (the default) is no squeeze; 0 collapses the image (issue #326)
+                     (phi == 0.) && (sqx == 1.) && (sqy == 1.) );
+        break;
+    }
+    case eDistortionModelPanoTools: {
+        double a = _pta->getValueAtTime(time);
+        double b = _ptb->getValueAtTime(time);
+        double c = _ptc->getValueAtTime(time);
+        double d = _ptd->getValueAtTime(time);
+        double e = _pte->getValueAtTime(time);
+        double g = _ptg->getValueAtTime(time);
+        double t = _ptt->getValueAtTime(time);
+        identity = (a == 0.) && (b == 0.) && (c == 0.) && (d == 0.) && (e == 0.) && (g == 0.) && (t == 0.);
+        break;
+    }
+    } // switch (distortionModel) {
+
+    return identity;
+}
+
+// The mode of Clamp: the Deringing param's presence (the new versions, FilterClampEnum)
+FilterClampEnum
+DistortionPlugin::clampMode() const
+{
+    return _deringing ? FilterClampEnum::eFilterClampNegative : FilterClampEnum::eFilterClampSourceRange;
+}
+
+// Whether the render sets the negative output values to 0 at time (Clamp in the new versions)
+bool
+DistortionPlugin::clipsNegative(double time) const
+{
+    return ofxsFilterClipsNegative(_clamp && _clamp->getValueAtTime(time), clampMode());
+}
+
 bool
 DistortionPlugin::isIdentity(const IsIdentityArguments &args,
                              Clip * &identityClip,
@@ -4253,118 +4446,14 @@ DistortionPlugin::isIdentity(const IsIdentityArguments &args,
         if (outputMode == eOutputModeSTMap) {
             return false;
         }
-        bool identity = false;
-        const int distortionModel = _distortionModel->getValueAtTime(time); // not cast: see getDistortionModel()
-        switch (distortionModel) {
-        case eDistortionModelNuke: {
-            double k1 = _k1->getValueAtTime(time);
-            double k2 = _k2->getValueAtTime(time);
-            double ax = 0., ay = 0.;
-            double scaleX = 1., scaleY = 1.;
-            // version 5: a spherical lens ignores the asymmetric distortion and the anamorphic scale
-            // (getDistortionModel)
-            if ( !_lens || (_lens->getValueAtTime(time) != (int)eLensTypeSpherical) ) {
-                _asymmetric->getValueAtTime(time, ax, ay);
-                if (_anamorphicScale) {
-                    _anamorphicScale->getValueAtTime(time, scaleX, scaleY);
-                }
-            }
-            identity = (k1 == 0.) && (k2 == 0.) && (ax == 0.) && (ay == 0.) && (scaleX == 1.) && (scaleY == 1.);
-            break;
-        }
-        case eDistortionModelPFBarrel: {
-            double pfC3 = _pfC3->getValueAtTime(time);
-            double pfC5 = _pfC5->getValueAtTime(time);
-            identity = (pfC3 == 0.) && (pfC5 == 0.);
-            break;
-        }
-        case eDistortionModel3DEClassic: {
-            double ld = _ld->getValueAtTime(time);
-            double cx = _cx->getValueAtTime(time);
-            double cy = _cy->getValueAtTime(time);
-            double qu = _qu->getValueAtTime(time);
-            identity = (ld == 0.) && (cx == 0.) && (cy == 0.) && (qu == 0.);
-            break;
-        }
-        case eDistortionModel3DEAnamorphic6: {
-            double cx02 = _cx02->getValueAtTime(time);
-            double cy02 = _cy02->getValueAtTime(time);
-            double cx22 = _cx22->getValueAtTime(time);
-            double cy22 = _cy22->getValueAtTime(time);
-            double cx04 = _cx04->getValueAtTime(time);
-            double cy04 = _cy04->getValueAtTime(time);
-            double cx24 = _cx24->getValueAtTime(time);
-            double cy24 = _cy24->getValueAtTime(time);
-            double cx44 = _cx44->getValueAtTime(time);
-            double cy44 = _cy44->getValueAtTime(time);
-            double cx06 = _cx06->getValueAtTime(time);
-            double cy06 = _cy06->getValueAtTime(time);
-            double cx26 = _cx26->getValueAtTime(time);
-            double cy26 = _cy26->getValueAtTime(time);
-            double cx46 = _cx46->getValueAtTime(time);
-            double cy46 = _cy46->getValueAtTime(time);
-            double cx66 = _cx66->getValueAtTime(time);
-            double cy66 = _cy66->getValueAtTime(time);
-            identity = ( (cx02 == 0.) && (cy02 == 0.) && (cx22 == 0.) && (cy22 == 0.) &&
-                         (cx04 == 0.) && (cy04 == 0.) && (cx24 == 0.) && (cy24 == 0.) && (cx44 == 0.) && (cy44 == 0.) &&
-                         (cx06 == 0.) && (cy06 == 0.) && (cx26 == 0.) && (cy26 == 0.) && (cx46 == 0.) && (cy46 == 0.) && (cx66 == 0.) && (cy66 == 0.) );
-            break;
-        }
-        case eDistortionModel3DEFishEye8: {
-            // fisheye is never identity
-            break;
-        }
-        case eDistortionModel3DEStandard: {
-            double c2 = _c2->getValueAtTime(time);
-            double u1 = _u1->getValueAtTime(time);
-            double v1 = _v1->getValueAtTime(time);
-            double c4 = _c4->getValueAtTime(time);
-            double u3 = _u3->getValueAtTime(time);
-            double v3 = _v3->getValueAtTime(time);
-            double b = _b->getValueAtTime(time);
-            identity = ( (c2 == 0.) && (u1 == 0.) && (v1 == 0.) && (c4 == 0.) &&
-                         (u3 == 0.) && (v3 == 0.) && (b == 0.) );
-            break;
-        }
-        case eDistortionModel3DEAnamorphic4: {
-            double cx02 = _cx02->getValueAtTime(time);
-            double cy02 = _cy02->getValueAtTime(time);
-            double cx22 = _cx22->getValueAtTime(time);
-            double cy22 = _cy22->getValueAtTime(time);
-            double cx04 = _cx04->getValueAtTime(time);
-            double cy04 = _cy04->getValueAtTime(time);
-            double cx24 = _cx24->getValueAtTime(time);
-            double cy24 = _cy24->getValueAtTime(time);
-            double cx44 = _cx44->getValueAtTime(time);
-            double cy44 = _cy44->getValueAtTime(time);
-            double phi = _a4phi->getValueAtTime(time);
-            double sqx = _a4sqx->getValueAtTime(time);
-            double sqy = _a4sqy->getValueAtTime(time);
-            identity = ( (cx02 == 0.) && (cy02 == 0.) && (cx22 == 0.) && (cy22 == 0.) &&
-                         (cx04 == 0.) && (cy04 == 0.) && (cx24 == 0.) && (cy24 == 0.) && (cx44 == 0.) && (cy44 == 0.) &&
-                         // the model multiplies by the squeeze (DistortionModel3DEAnamorphic4::undistort),
-                         // so 1 (the default) is no squeeze; 0 collapses the image (issue #326)
-                         (phi == 0.) && (sqx == 1.) && (sqy == 1.) );
-            break;
-        }
-        case eDistortionModelPanoTools: {
-            double a = _pta->getValueAtTime(time);
-            double b = _ptb->getValueAtTime(time);
-            double c = _ptc->getValueAtTime(time);
-            double d = _ptd->getValueAtTime(time);
-            double e = _pte->getValueAtTime(time);
-            double g = _ptg->getValueAtTime(time);
-            double t = _ptt->getValueAtTime(time);
-            identity = (a == 0.) && (b == 0.) && (c == 0.) && (d == 0.) && (e == 0.) && (g == 0.) && (t == 0.);
-            break;
-        }
-        } // switch (distortionModel) {
-
-        if (identity) {
+        // the new versions' Clamp sets the negative values of a zero distortion to 0: the render passes the source
+        // through and clips it (setupAndProcess); Mix 0, no channel and a mask outside the window still are identities
+        if ( lensModelIsIdentity(time) && !clipsNegative(time) ) {
             identityClip = _srcClip;
 
             return true;
         }
+
     }
     double mix;
     _mix->getValueAtTime(time, mix);
@@ -6419,7 +6508,12 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
     // the source, as the tests/nuke reference renders show (also at a UV of exactly 0 or 1, where black
     // outside took a half or a quarter of the edge pixel). The default changed with the other version-3
     // behaviours, so it is keyed on the first version-3 major (kPluginVersionUVSquarePixels).
-    ofxsFilterDescribeParamsInterpolate2D( desc, page, (plugin == eDistortionPluginSTMap) && (majorVersion < kPluginVersionUVSquarePixels) );
+    // Clamp and Deringing (FilterClampEnum): eFilterClampNegative in IDistort and STMap 3 and LensDistortion 5
+    ofxsFilterDescribeParamsInterpolate2D( desc, page, (plugin == eDistortionPluginSTMap) && (majorVersion < kPluginVersionUVSquarePixels),
+                                           eFilterSetCubic,
+                                           ofxsFilterClampFromMajor(majorVersion,
+                                                                    (plugin == eDistortionPluginLensDistortion) ? kPluginVersionLensDistortionMajorClamp :
+                                                                    kPluginVersionMajorClamp) );
 #ifdef OFX_EXTENSIONS_NATRON
     if (plugin == eDistortionPluginLensDistortion && majorVersion >= 4 && getImageEffectHostDescription()->isNatron) {
         BooleanParamDescriptor *param = desc.defineBooleanParam(kParamCropToFormat);

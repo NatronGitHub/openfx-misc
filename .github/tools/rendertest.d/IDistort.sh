@@ -96,14 +96,14 @@ tests+=(
     # 0.5 everywhere (point samples every 2 pixels would read only white or only black)
     "IDistort blur 64 checker 1|net.sf.openfx.IDistort|general|float|range=0.499,0.501+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 -i UV=solid:0,0,64,1 -i Mask=none channelBlur=2 --frames 0 --window 200,200,232,232"
 
-    # Clamp with Black Outside: at x=0, a Rifman kernel 1 + 8/PAR = 8.5 pixels wide reads 0.5588 of white (0.5625
-    # with its scale rounded to 8/64: 8 pixels)
-    # (the rest is the black outside), and the clamp to the values read (black included) keeps it
-    "IDistort blur clamp black outside|net.sf.openfx.IDistort|general|float|tol=2e-3+mean=0.5588,0.5588,0.5588,0.5588||-i Source=solid:1,1,1,1 -i UV=solid:0,0,8,1 -i Mask=none channelBlur=2 filter=6 clamp=1 black_outside=1 --frames 0 --window 0,100,1,101"
+    # Deringing (in version 3; Clamp in version 2) with Black Outside: at x=0, a Rifman kernel 1 + 8/PAR = 8.5
+    # pixels wide reads 0.5588 of white (0.5625 with its scale rounded to 8/64: 8 pixels) (the rest is the black
+    # outside), and the clamp to the values read (black included) keeps it
+    "IDistort blur deringing black outside|net.sf.openfx.IDistort|general|float|tol=2e-3+mean=0.5588,0.5588,0.5588,0.5588||-i Source=solid:1,1,1,1 -i UV=solid:0,0,8,1 -i Mask=none channelBlur=2 filter=6 deringing=1 black_outside=1 --frames 0 --window 0,100,1,101"
 
-    # Clamp with the separable blur: Rifman's negative lobes would ring around the edges; clamped, the
-    # values are within the source's [0, 1]
-    "IDistort blur clamp|net.sf.openfx.IDistort|general|float|range=0,1||-i Source=checker:16 -i UV=solid:0,0,6,1 -i Mask=none channelBlur=2 filter=6 clamp=1 --frames 0 --window 40,40,120,120"
+    # Deringing (in version 3; Clamp in version 2) with the separable blur: Rifman's negative lobes would ring
+    # around the edges; clamped, the values are within the source's [0, 1]
+    "IDistort blur deringing|net.sf.openfx.IDistort|general|float|range=0,1||-i Source=checker:16 -i UV=solid:0,0,6,1 -i Mask=none channelBlur=2 filter=6 deringing=1 --frames 0 --window 40,40,120,120"
 
     # a blur that varies (blur = 8 x the ramp), rendered in a window: the tile matches the full render
     "IDistort blur ramp tile|net.sf.openfx.IDistort|general|float|nonconst+tile||-i Source=checker:8 -i UV=ramp -i Mask=none channelBlur=2 blurScale=8 --frames 0 --window 100,100,300,250"
@@ -185,4 +185,13 @@ tests+=(
     # black where it is 0. U (Color.R) moves the solid Source by half a pixel or not at all, inside the window.
     "IDistort v2 multiplane alpha-only UV, R is alpha|net.sf.openfx.IDistort|general|float|mean=0.25,0.25,0.25,0.5||-m 2 --multiplane -i Source=solid:0.5,0.5,0.5,1 -i UV=solid:0.9,0.8,0.7,0.5#alpha -i Mask=none channelA=Color.R --frames 0 --window 100,100,110,110"
     "IDistort multiplane alpha-only UV, R is 0|net.sf.openfx.IDistort|general|float|mean=0,0,0,0||--multiplane -i Source=solid:0.5,0.5,0.5,1 -i UV=solid:0.9,0.8,0.7,0.5#alpha -i Mask=none channelA=Color.R unpremultUV=1 --frames 0 --window 100,100,110,110"
+
+    # Clamp (#571): in the current version it sets the negative values to 0 and keeps the overshoot of Rifman
+    # above 1 (max 1.3311); Deringing limits it to the range of the nearby source values; the obsolete version
+    # 2 keeps the Clamp of Natron 2.5.0, which also limits it (max 1)
+    "IDistort clamp keeps the overshoot|net.sf.openfx.IDistort|general|float|range=0,1.5+tol=1e-3+max=1.3311,1.3311,1.3311,1.3311||-i Source=checker:3 -i UV=solid:0,0,0,1 -i Mask=none uvOffset=0.3,0.6 filter=Rifman clamp=1 --frames 0"
+    "IDistort deringing|net.sf.openfx.IDistort|general|float|range=0,1.0001||-i Source=checker:3 -i UV=solid:0,0,0,1 -i Mask=none uvOffset=0.3,0.6 filter=Rifman clamp=0 deringing=1 --frames 0"
+    "IDistort 2 clamp|net.sf.openfx.IDistort|general|float|range=0,1.0001||-m 2 -i Source=checker:3 -i UV=solid:0,0,0,1 -i Mask=none uvOffset=0.3,0.6 filter=Rifman clamp=1 --frames 0"
+    # IDistort 2's Clamp (to the range of the values read) on the blur: within the source's [0, 1]
+    "IDistort 2 blur clamp|net.sf.openfx.IDistort|general|float|range=0,1||-m 2 -i Source=checker:16 -i UV=solid:0,0,6,1 -i Mask=none channelBlur=2 filter=6 clamp=1 --frames 0 --window 40,40,120,120"
 )

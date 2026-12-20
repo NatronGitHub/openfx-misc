@@ -70,13 +70,27 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // versions 2.1 and 1.2: with the Scale type, a Scale <= 0 fails the render with an error, as in the reference host
 //              (version 2.0 rendered an empty image: a bug fix)
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 1 // the minor version of the obsolete version 2
 #define kPluginVersionMinorV1 2 // the minor version of the obsolete version 1
+constexpr unsigned int kPluginVersionMajorClamp = 3; // the first major of Reformat with the new Clamp and Deringing
 // 3.0: Downscale Filtering defaults to Exact (described below); everything else listed for 2.1 is in 3.0 too.
 //      Version 2 (2.1, obsolete) keeps the defaults of Natron 2.5.0, so that its projects render as before (the
 //      parameter did not exist then, and a host restores only the non-default values of a saved project):
 //      Downscale Filtering defaults to Supersampling.
+// 3.0: the Keep Origin checkbox (after Turn, off by default, so renders are unchanged; #617): the output format
+//      starts at the input format's lower-left corner, rounded to the output's pixels, instead of (0, 0), so that
+//      an input format that does not start at (0, 0) (an EXR display window with an offset) keeps its position,
+//      e.g. when the host inserts a Reformat to change the pixel aspect ratio. With Resize None and no Center, the
+//      image stays where it is (turned, it starts at that corner). Versions 2 and 1 have none.
+// 3.1 (version 3 is not released yet, so this is fixed in place; versions 2 and 1 are unchanged): Clamp sets the
+//      negative output values to 0 and keeps the values above 0, the overshoot of the sharp filters above 1
+//      included, as Transform 2, CornerPin 2 and Card3D 2 do (the reference host's Reformat gives higher values near
+//      the edges, as if the negative results of its first filtering pass were also set to 0: SupportExt#402, a
+//      tests/nuke known difference), and the Deringing checkbox (after Clamp, off by default) limits that ringing
+//      to the range of the nearby source values, one filtering pass at a time (ofxsFilterClampFromMajor, #571).
+//      Versions 2 and 1 keep the Clamp of Natron 2.5.0, to the range of the nearby source values, and have no
+//      Deringing.
 // 2.1 and 1.2: the Lanczos4, Lanczos6 and Sinc4 filters (appended options) and
 //      the Downscale Filtering choice (after the filter parameters): Exact and Supersampling
 //      (issue #270, issue #493, SupportExt#280, SupportExt#312, SupportExt#332). Its transform is always
@@ -185,6 +199,13 @@ enum ResizeEnum
 #define kParamTurnLabel "Turn"
 #define kParamTurnHint "Rotate the image by 90 degrees counter-clockwise."
 
+#define kParamKeepOrigin "keepOrigin"
+#define kParamKeepOriginLabel "Keep Origin"
+#define kParamKeepOriginHint "Place the output format at the lower-left corner of the input format (rounded to the nearest output pixel), " \
+    "instead of at (0,0), so that an input whose format does not start at (0,0), such as an image with a display window offset, keeps its position. " \
+    "The image is resized, centered, flipped and turned as without it, in the output format at that position."
+constexpr unsigned int kPluginVersionMajorKeepOrigin = 3; // the first major with Keep Origin
+
 #define kParamPreserveBoundingBox "preserveBB"
 #define kParamPreserveBoundingBoxLabel "Preserve BBox" // and Concat"
 #define kParamPreserveBoundingBoxHint \
@@ -222,6 +243,7 @@ public:
         , _flip(NULL)
         , _flop(NULL)
         , _turn(NULL)
+        , _keepOrigin(NULL)
         , _majorVersion(majorVersion)
     {
         _filter = fetchChoiceParam(kParamFilterType);
@@ -245,6 +267,10 @@ public:
         _flip = fetchBooleanParam(kParamFlip);
         _flop = fetchBooleanParam(kParamFlop);
         _turn = fetchBooleanParam(kParamTurn);
+        if (majorVersion >= kPluginVersionMajorKeepOrigin) {
+            _keepOrigin = fetchBooleanParam(kParamKeepOrigin);
+            assert(_keepOrigin);
+        }
         assert(_useRoD && _type && _format && _boxSize && _boxFixed && _boxPAR && _scale && _scaleUniform && _preserveBB && _resize && _center && _flip && _flop && _turn);
 
         // finally
@@ -313,6 +339,7 @@ private:
     BooleanParam* _flip;
     BooleanParam* _flop;
     BooleanParam* _turn;
+    BooleanParam* _keepOrigin; // NULL before version 3
     const unsigned int _majorVersion;
 };
 
@@ -459,14 +486,8 @@ ReformatPlugin::getOutputFormat(const double time,
     //bool flip = _flip->getValueAtTime(time);
     //bool flop = _flop->getValueAtTime(time);
     bool turn = _turn->getValueAtTime(time);
+    const bool keepOrigin = _keepOrigin && _keepOrigin->getValueAtTime(time);
     // same as getRegionOfDefinition, but without rounding, and without conversion to pixels
-
-
-    if (format && boxFixed) { // the non-boxFixed case is treated at the end of the function
-        format->x1 = format->y1 = 0;
-        format->x2 = boxSize.x;
-        format->y2 = boxSize.y;
-    }
 
     if ( (boxSize.x == 0) && (boxSize.y == 0) ) {
         //probably scale is 0
@@ -497,6 +518,21 @@ ReformatPlugin::getOutputFormat(const double time,
         }
 
         return;
+    }
+    // Keep Origin: the output format starts at the input format's lower-left corner, in output pixels (rounded:
+    // a format has whole pixels), instead of (0, 0); the box below is computed at (0, 0), then translated (#617)
+    // (an infinite, NaN or huge corner, which an int can't hold, keeps (0, 0))
+    OfxPointI originPixel = {0, 0};
+    if ( keepOrigin && (std::fabs(srcRod.x1 / boxPAR) < 1e9) && (std::fabs(srcRod.y1) < 1e9) ) {
+        originPixel.x = static_cast<int>( std::floor(srcRod.x1 / boxPAR + 0.5) );
+        originPixel.y = static_cast<int>( std::floor(srcRod.y1 + 0.5) );
+    }
+    const OfxPointD origin = {originPixel.x * boxPAR, static_cast<double>(originPixel.y)};
+    if (format && boxFixed) { // the non-boxFixed case is treated at the end of the function
+        format->x1 = originPixel.x;
+        format->y1 = originPixel.y;
+        format->x2 = originPixel.x + boxSize.x;
+        format->y2 = originPixel.y + boxSize.y;
     }
     // if turn, inverse both dimensions
     if (turn) {
@@ -532,8 +568,15 @@ ReformatPlugin::getOutputFormat(const double time,
             dstRod.x2 = srcRod.x2 + xoff;
             dstRod.y1 = srcRod.y1 + yoff;
             dstRod.y2 = srcRod.y2 + yoff;
+        } else if (keepOrigin && turn) {
+            // Keep Origin: the turned image (srcRod has its x and y swapped) starts at the origin, as the unturned
+            // one does (it would be at the transposed corner, out of the format)
+            dstRod.x1 = origin.x;
+            dstRod.y1 = origin.y;
+            dstRod.x2 = origin.x + srcw;
+            dstRod.y2 = origin.y + srch;
         } else {
-            // identity, with RoD = dstRod for flip/flop/turn
+            // identity, with RoD = dstRod for flip/flop/turn (and with Keep Origin: only the format moves)
             dstRod = srcRod;
         }
     } else if (resize == eResizeDistort) {
@@ -556,6 +599,13 @@ ReformatPlugin::getOutputFormat(const double time,
         dstRod.y2 = boxRod.y2;
     }
     assert( !Coords::rectIsEmpty(dstRod) );
+    if ( (resize != eResizeNone) || center ) {
+        // dstRod is in the box at (0, 0): move it with the box (Keep Origin)
+        dstRod.x1 += origin.x;
+        dstRod.x2 += origin.x;
+        dstRod.y1 += origin.y;
+        dstRod.y2 += origin.y;
+    }
     *par = boxPAR;
     const OfxPointD rsOne = {1., 1.}; // format is with respect to unit renderscale
     Coords::toPixelSub(dstRod, rsOne, *par, rect);
@@ -1174,8 +1224,34 @@ ReformatPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &de
         }
     }
 
-    // filter, clamp, black outside, then Preserve BBox (the order of the reference host's Reformat panel)
-    ofxsFilterDescribeParamsInterpolate2D(desc, page, /*blackOutsideDefault*/ false, eFilterSetSinc);
+    // keep origin (version 3, #617)
+    if (majorVersion >= kPluginVersionMajorKeepOrigin) {
+        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamKeepOrigin);
+        param->setLabel(kParamKeepOriginLabel);
+        param->setHint(kParamKeepOriginHint);
+        param->setDefault(false);
+        param->setAnimates(false);
+        desc.addClipPreferencesSlaveParam(*param);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+
+    // filter, clamp (and Deringing in version 3), black outside, then Preserve BBox (the order of the reference
+    // host's Reformat panel)
+    ofxsFilterDescribeParamsInterpolate2D(desc, page, /*blackOutsideDefault*/ false, eFilterSetSinc,
+                                          ofxsFilterClampFromMajor(majorVersion, kPluginVersionMajorClamp));
+    if (majorVersion >= kPluginVersionMajorClamp) {
+        // the hints of Reformat's Downscale Filtering options, Exact and Supersampling: SupportExt's Downscale parts
+        // also describe Rows and Feline, which Reformat doesn't have (#493)
+        if ( ParamDescriptor* clamp = desc.getParamDescriptor(kParamFilterClamp) ) {
+            clamp->setHint(kParamFilterClampHintBase);
+        }
+        if ( ParamDescriptor* deringing = desc.getParamDescriptor(kParamFilterDeringing) ) {
+            deringing->setHint(kParamFilterDeringingHintBase " Where the image is scaled down, with Downscale "
+                               "Filtering Exact, each pass is limited to all the values it read instead.");
+        }
+    }
 
     // after the filter parameters (issue #270): Exact in version 3, Supersampling in versions 2 and 1 (as 2.5.0
     // rendered); Exact and Supersampling only (issue #493): the transform is axis-aligned, where Exact is exact
