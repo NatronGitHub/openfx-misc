@@ -64,7 +64,18 @@ CASES += [
                                       c7=(.05, .4), c8=(0., -.15))),
     _ct("R->G, unpremult by alpha", _crossover(c3=(0., .5)),
         input="premult", nuke_extra={"unpremult": "rgba.alpha"},
-        ofx_extra={"premult": 1}),
+        ofx_extra={"premult": 1}, channels="rgba"),
+    # alpha from -0.5 to 1.44 ("Aa"): black where it is 0 or less, the
+    # colour processed as it is where it is 1 or more
+    # (https://github.com/NatronGitHub/openfx-supportext/issues/414)
+    _ct("R->G, unpremult by alpha, alpha outside [0, 1]",
+        _crossover(c3=(0., .5)), input="Aa",
+        nuke_extra={"unpremult": "rgba.alpha"}, ofx_extra={"premult": 1},
+        channels="rgba"),
+    _ct("R->G, invert unpremult by alpha, alpha outside [0, 1]",
+        _crossover(c3=(0., .5)), input="Aa",
+        nuke_extra={"unpremult": "rgba.alpha", "invert_unpremult": True},
+        ofx_extra={"premult": 1, "premultInvert": 1}, channels="rgba"),
     _ct("R->G, masked, mix 0.5", _crossover(c3=(0., .5)), input=None,
         nuke_extra=dict(MASKED, mix=.5), ofx_extra={"mix": .5},
         nuke_inputs=["ramp", "mask"], clips={"Source": "ramp",

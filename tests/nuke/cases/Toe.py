@@ -51,6 +51,20 @@ IMAGES["toe_premult"] = {
     "premult": True,
 }
 
+# the "toe" colours with the alphas of "Aa", from -0.5 (bottom row) to 1.44
+# (top row), multiples of 1/16: the colours stay non-negative, whatever the
+# alpha, so that the cases of the (un)premult rule miss the known difference
+# below 0
+def _toe_aa(x, y):
+    r, g, b, _ = _toe_image(x, y)
+    return r, g, b, (y - 8.) / 16.
+
+
+IMAGES["toe_aa"] = {
+    "nuke": IMAGES["toe"]["nuke"][:3] + ("(y - 8) / 16",),
+    "py": _toe_aa,
+}
+
 CASES += [
     case("Toe defaults", ("Toe2", {}), (TOE, {}), input="toe",
          channels="rgba"),
@@ -69,7 +83,28 @@ CASES += [
          input="toe_premult"),
     case("Toe lift 0.3, unpremult by alpha",
          ("Toe2", {"lift": .3, "unpremult": "rgba.alpha"}),
-         (TOE, {"lift": rgba(.3), "premult": 1}), input="toe_premult"),
+         (TOE, {"lift": rgba(.3), "premult": 1}), input="toe_premult",
+         channels="rgba"),
+    # With (Un)premult, alpha is left out even if A is checked, and the
+    # colour is multiplied back by the input alpha
+    # (https://github.com/NatronGitHub/openfx-supportext/issues/414)
+    case("Toe lift 0.3, unpremult by alpha, A checked",
+         ("Toe2", {"lift": .3, "channels": "rgba",
+                   "unpremult": "rgba.alpha"}),
+         (TOE, {"lift": rgba(.3), "premult": 1,
+                "NatronOfxParamProcessA": 1}),
+         input="toe_premult", channels="rgba"),
+    # alpha from -0.5 to 1.44 ("toe_aa"): black where it is 0 or less, the
+    # colour processed as it is where it is 1 or more
+    case("Toe lift 0.3, unpremult by alpha, alpha outside [0, 1]",
+         ("Toe2", {"lift": .3, "unpremult": "rgba.alpha"}),
+         (TOE, {"lift": rgba(.3), "premult": 1}), input="toe_aa",
+         channels="rgba"),
+    case("Toe lift 0.3, invert unpremult by alpha, alpha outside [0, 1]",
+         ("Toe2", {"lift": .3, "unpremult": "rgba.alpha",
+                   "invert_unpremult": True}),
+         (TOE, {"lift": rgba(.3), "premult": 1, "premultInvert": 1}),
+         input="toe_aa", channels="rgba"),
     case("Toe lift 0.3, masked, mix 0.5",
          ("Toe2", dict(MASKED, lift=.3, mix=.5)),
          (TOE, {"lift": rgba(.3), "mix": .5}),

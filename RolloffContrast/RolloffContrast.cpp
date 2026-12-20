@@ -80,7 +80,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #endif
 #define kPluginIdentifier "net.sf.openfx.RolloffContrast"
 // History:
-// version 1.0: initial version
+// version 1.0: initial version, with the (Un)premult rule of the reference host (PremultRuleEnum::ePremultRuleReference,
+//              SupportExt #414): with (Un)premult on, alpha is left unprocessed even if A is checked (A is then
+//              disabled), and the colour is multiplied back by the input alpha: black where it is 0 or less,
+//              processed as it is where it is 1 or more
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -621,12 +624,14 @@ public:
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert,
+                                                          PremultRuleEnum::ePremultRuleReference);
                 for (int c = 0; c < 4; ++c) {
                     tmpPix[c] = process[c] ? _curve->eval(unpPix[c]) : unpPix[c];
                 }
                 ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
-                                                                        MaskClampEnum::eMaskClampWeight); // the weight mask x Mix is clamped to [0, 1]
+                                                                        MaskClampEnum::eMaskClampWeight, // the weight mask x Mix is clamped to [0, 1]
+                                                                        MixClampEnum::eMixClamp, PremultRuleEnum::ePremultRuleReference);
                 ofxsCopyBackUnprocessedChannels<PIX, nComponents, processR, processG, processB, processA>(srcPix, dstPix);
                 dstPix += nComponents;
             }
@@ -645,7 +650,6 @@ public:
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _maskClip(NULL)
-        , _premultChanged(NULL)
     {
         _dstClip = fetchClip(kOfxImageEffectOutputClipName);
         assert( _dstClip && (!_dstClip->isConnected() || OFX_COMPONENTS_OK(_dstClip->getPixelComponents())) );
@@ -676,11 +680,11 @@ public:
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
         _maskFringe = fetchBooleanParam(kParamMaskFringe);
-        _premultChanged = fetchBooleanParam(kParamPremultChanged);
         assert(_contrast && _center && _softClip && _valueOverride && _slopeMagLow1 && _slopeMagLow2 && _blackLow &&
-               _slopeMagHigh1 && _slopeMagHigh2 && _whiteHigh && _premultChanged && _premult && _premultChannel &&
+               _slopeMagHigh1 && _slopeMagHigh2 && _whiteHigh && _premult && _premultChannel &&
                _premultInvert && _mix && _maskInvert && _maskFringe);
         updateOverride();
+        updateProcessAEnabled();
     }
 
 private:
@@ -693,15 +697,29 @@ private:
 
     virtual bool isIdentity(const IsIdentityArguments &args, Clip * &identityClip, double &identityTime, int& view, std::string& plane) OVERRIDE FINAL;
 
-    virtual void changedClip(const InstanceChangedArgs &args, const std::string &clipName) OVERRIDE FINAL
+    // the channels to process at time: with (Un)premult on, alpha is not processed (PremultRuleEnum::ePremultRuleReference)
+    OfxsProcessChannels processedChannels(double time) const
     {
-        ofxsPremultUpdateFromSourceClip(args, clipName, _srcClip, _premult, _premultChanged);
+        OfxsProcessChannels process = _process.atTime(time);
+        if ( _premult->getValueAtTime(time) ) {
+            process.a = false;
+        }
+
+        return process;
+    }
+
+    // A is disabled while (Un)premult is on
+    void updateProcessAEnabled()
+    {
+        if (_process.a) {
+            _process.a->setEnabled( !_premult->getValue() );
+        }
     }
 
     virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL
     {
-        if ( (paramName == kParamPremult) && (args.reason == eChangeUserEdit) ) {
-            _premultChanged->setValue(true);
+        if (paramName == kParamPremult) {
+            updateProcessAEnabled();
         } else if (paramName == kParamValueOverride) {
             updateOverride();
         }
@@ -744,7 +762,6 @@ private:
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
     BooleanParam* _maskFringe;
-    BooleanParam* _premultChanged; // set when the user edits premult
 };
 
 void
@@ -824,7 +841,7 @@ RolloffContrastPlugin::setupAndProcess(RolloffContrastProcessorBase &processor,
     const RolloffCurve curve(_contrast->getValueAtTime(time), _center->getValueAtTime(time), softClip, low, high);
 #endif
     const bool premult = _premult->getValueAtTime(time);
-    processor.setValues(_process.atTime(time), &curve, premult, premult ? _premultChannel->getValueAtTime(time) : 3,
+    processor.setValues(processedChannels(time), &curve, premult, premult ? _premultChannel->getValueAtTime(time) : 3,
                         _premultInvert->getValueAtTime(time), _mix->getValueAtTime(time));
     processor.process();
 }
@@ -899,7 +916,7 @@ RolloffContrastPlugin::isIdentity(const IsIdentityArguments &args,
     if ( (_mix->getValueAtTime(time) == 0.) ||
          (clampOnly && !canBeOutside) ||
          ( _srcClip && _srcClip->isConnected() &&
-           ofxsProcessChannelsNone( _process.atTime(time), (int)_srcClip->getPixelComponentCount() ) ) ||
+           ofxsProcessChannelsNone( processedChannels(time), (int)_srcClip->getPixelComponentCount() ) ) ||
          ofxsMaskRoDExcludesRenderWindow(args, _maskClip, _maskApply, _maskInvert) ) {
         identityClip = _srcClip;
 
@@ -915,7 +932,7 @@ RolloffContrastPluginFactory::describe(ImageEffectDescriptor &desc)
 {
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
-    desc.setPluginDescription(kPluginDescription kParamPremultAutoDescription);
+    desc.setPluginDescription(kPluginDescription);
 
     desc.addSupportedContext(eContextFilter);
     desc.addSupportedContext(eContextGeneral);
@@ -1023,10 +1040,8 @@ RolloffContrastPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     defineDouble(desc, page, kParamSlopeMagHigh2, kParamSlopeMagHigh2Label, kParamSlopeMagHigh2Hint, 1., -DBL_MAX, DBL_MAX, 0., 1.);
     defineDouble(desc, page, kParamWhiteHigh, kParamWhiteHighLabel, kParamWhiteHighHint, 0., -DBL_MAX, DBL_MAX, 0., 1.);
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
+    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true, PremultRuleEnum::ePremultRuleReference);
     ofxsMixDescribeParams(desc, page);
-
-    ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
 }
 
 ImageEffect*

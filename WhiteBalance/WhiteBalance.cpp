@@ -108,6 +108,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
 //      divides and re-multiplies by 1 - alpha
+// SupportExt #414, in this unreleased version: the (un)premult rule of the reference host
+//      (PremultRuleEnum::ePremultRuleReference): the colour is multiplied back by the input alpha, black where it is
+//      0 or less, processed as it is where it is 1 or more; the alpha is the input's
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -630,12 +633,12 @@ public:
 
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert, PremultRuleEnum::ePremultRuleReference);
                 tmpPix[0] = processR ? matrixRow(_m[0], unpPix) : unpPix[0];
                 tmpPix[1] = processG ? matrixRow(_m[1], unpPix) : unpPix[1];
                 tmpPix[2] = processB ? matrixRow(_m[2], unpPix) : unpPix[2];
                 tmpPix[3] = unpPix[3];
-                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe, MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, PremultRuleEnum::ePremultRuleReference);
                 // copy back original values from unprocessed channels (and alpha)
                 ofxsCopyBackUnprocessedChannels<PIX, nComponents, processR, processG, processB, false>(srcPix, dstPix);
                 // increment the dst pixel
@@ -1304,7 +1307,7 @@ WhiteBalancePluginFactory::describeInContext(ImageEffectDescriptor &desc,
     defineTint(desc, page, kParamTargetTint, kParamTargetTintLabel, kParamTargetTintHint);
 
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
+    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true, PremultRuleEnum::ePremultRuleReference);
     ofxsMixDescribeParams(desc, page);
 
     ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);

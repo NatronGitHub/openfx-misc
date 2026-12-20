@@ -16,5 +16,10 @@ tests+=(
     # the pattern depends only on the pixel, the seed and the frame: a tile rendered with 4 threads is the same
     # region of the full render, bit for bit, with and without Mono Dither
     "Dither tile|net.sf.openfx.Dither|filter|float|nonconst+tile||-i Source=solid:0.5,0.5,0.5,0.5 --threads 4 --frames 0 --window 100,100,300,250"
+    # (Un)premult with A checked (the default): A is not dithered (its checkbox is disabled), and the dithered
+    # unpremultiplied colour (1 +- 0.15) is multiplied back by the input alpha; at alpha 2, the colour is dithered
+    # as it is (SupportExt #414)
+    "Dither unpremult keeps alpha|net.sf.openfx.Dither|filter|float|mean=0.5,0.5,0.5,0.5+tol=2e-3+nonconst||-i Source=solid:0.5,0.5,0.5,0.5 premult=1"
+    "Dither unpremult, alpha 2|net.sf.openfx.Dither|filter|float|mean=0.5,0.5,0.5,2+tol=2e-3+nonconst||-i Source=solid:0.5,0.5,0.5,2 premult=1"
     "Dither mono tile|net.sf.openfx.Dither|filter|float|nonconst+tile||-i Source=solid:0.5,0.5,0.5,0.5 monoDither=1 --threads 4 --frames 0 --window 100,100,300,250"
 )
