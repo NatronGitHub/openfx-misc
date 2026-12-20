@@ -23,6 +23,24 @@ CASES += [
          (ofx_id("Log2Lin"), {"gamma": [.01] * 3}),
          input="grey_ramp", region=(0, 22, WIDTH, HEIGHT), channels="rgb",
          tolerance=1e-4, relative="rgb"),
+    # With (Un)premult, the alpha is left unchanged, and the colour is
+    # multiplied back by the input alpha (Log2Lin 2,
+    # https://github.com/NatronGitHub/openfx-supportext/issues/414); alpha
+    # from -0.5 to 1.44 ("Aa"): black where it is 0 or less, the colour
+    # processed as it is where it is 1 or more. Lin to Log only on the
+    # positive colours (x from 9 to 20).
+    case("Log2Lin lin2log unpremult by alpha, alpha outside [0, 1]",
+         ("Log2Lin", {"operation": "lin2log", "unpremult": "rgba.alpha"}),
+         (ofx_id("Log2Lin"), {"operation": "Lin to Log", "premult": 1}),
+         input="Aa", region=(9, 0, 21, HEIGHT), channels="rgba",
+         tolerance=1e-4),
+    case("Log2Lin lin2log invert unpremult by alpha, alpha outside [0, 1]",
+         ("Log2Lin", {"operation": "lin2log", "unpremult": "rgba.alpha",
+                      "invert_unpremult": True}),
+         (ofx_id("Log2Lin"), {"operation": "Lin to Log", "premult": 1,
+                              "premultInvert": 1}),
+         input="Aa", region=(9, 0, 21, HEIGHT), channels="rgba",
+         tolerance=1e-4),
 ]
 
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].

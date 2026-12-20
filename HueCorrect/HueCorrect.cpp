@@ -91,8 +91,15 @@ static bool gParametricPeriodic = false;
 //      the channels to process; the others are the source's
 // #598, in the current minor versions: HueKeyer has an Invert checkbox (checked by default, the
 //      previous output); unchecked, the output alpha is the key itself instead of 1 - key
-#define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+// version 3.0 (HueCorrect; HueKeyer stays at 2.1): the (Un)premult rule of the reference host (SupportExt #414):
+//      with (Un)premult on, the alpha is left unchanged, and the colour is multiplied back by the input alpha: black
+//      where it is 0 or less, processed as it is where it is 1 or more
+#define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV2 1 // the minor version of version 2
+#define kVersionPremultReference 3 // the first major version with PremultRuleEnum::ePremultRuleReference
+#define kPluginKeyerVersionMajor 2 // HueKeyer's version (it has no (Un)premult)
+#define kPluginKeyerVersionMinor 1
 
 // curve values above this (or infinite) are invalid, and replaced by 0
 #define kCurveValueMax 1e6
@@ -167,6 +174,7 @@ protected:
     bool _premult;
     int _premultChannel;
     bool _premultInvert; // (un)premult by 1 - alpha (ofxsPremult)
+    PremultRuleEnum _premultRule; // the (un)premult rule (ofxsMaskMix.h)
     OfxsProcessChannels _process = {true, true, true, true}; // the channels to process
     double _mix;
     bool _maskInvert;
@@ -187,6 +195,7 @@ public:
         , _premult(false)
         , _premultChannel(3)
         , _premultInvert(false)
+        , _premultRule(PremultRuleEnum::ePremultRuleLegacy)
         , _mix(1.)
         , _maskInvert(false)
         , _maskFringe(false)
@@ -201,6 +210,8 @@ public:
 
 
     void setPremultInvert(bool v) { _premultInvert = v; }
+
+    void setPremultRule(PremultRuleEnum v) { _premultRule = v; }
 
     void doMasking(bool v) {_doMasking = v; }
 
@@ -327,7 +338,7 @@ private:
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
                 float unpPix[4] = {0.f, 0.f, 0.f, 0.f};
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert, _premultRule);
                 // ofxsUnPremult outputs normalized data
 
                 float r = unpPix[0];
@@ -413,7 +424,8 @@ private:
                 tmpPix[3] = unpPix[3]; // alpha is left unchanged
 
                 // ofxsPremultMaskMixPix expects normalized input
-                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
+                                                                        MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, _premultRule);
                 if ( !ofxsProcessChannelsAll(_process, nComponents) ) {
                     ofxsCopyBackUnprocessedChannels<PIX, nComponents>(srcPix, dstPix, _process);
                 }
@@ -458,8 +470,10 @@ class HueCorrectPlugin
     : public ImageEffect
 {
 public:
-    HueCorrectPlugin(OfxImageEffectHandle handle)
+    HueCorrectPlugin(OfxImageEffectHandle handle,
+                     unsigned int majorVersion)
         : ImageEffect(handle)
+        , _premultRule( ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) )
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _maskClip(NULL)
@@ -528,6 +542,7 @@ private:
     } // changedParam
 
 private:
+    const PremultRuleEnum _premultRule; // the (un)premult rule of this major version
     Clip *_dstClip;
     Clip *_srcClip;
     Clip *_maskClip;
@@ -609,6 +624,7 @@ HueCorrectPlugin::setupAndProcess(HueCorrectProcessorBase &processor,
     processor.setDstImg( dst.get() );
     processor.setSrcImg( src.get() );
     processor.setPremultInvert( (_premultInvert && _premultInvert->getValueAtTime(args.time)) );
+    processor.setPremultRule(_premultRule);
     processor.setRenderWindow(args.renderWindow, args.renderScale);
     LuminanceMathEnum luminanceMath = (LuminanceMathEnum)_luminanceMath->getValueAtTime(time);
     bool luminanceMixEnable = _luminanceMixEnable->getValueAtTime(time);
@@ -849,14 +865,16 @@ public:
     }
 };
 
-mDeclarePluginFactory(HueCorrectPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(HueCorrectPluginFactory, {ofxsThreadSuiteCheck();}, {});
 
+template<unsigned int majorVersion>
 void
-HueCorrectPluginFactory::describe(ImageEffectDescriptor &desc)
+HueCorrectPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
 {
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
     desc.setPluginDescription(kPluginDescription kParamPremultAutoDescription);
+    desc.setIsObsolete(majorVersion < kPluginVersionMajor);
 
     desc.addSupportedContext(eContextFilter);
     desc.addSupportedContext(eContextPaint);
@@ -883,9 +901,10 @@ HueCorrectPluginFactory::describe(ImageEffectDescriptor &desc)
 #endif
 }
 
+template<unsigned int majorVersion>
 void
-HueCorrectPluginFactory::describeInContext(ImageEffectDescriptor &desc,
-                                           ContextEnum context)
+HueCorrectPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc,
+                                                        ContextEnum context)
 {
     // false in Nuke 8 to 11.1, whose parametric suite is broken (Support, NatronGitHub/openfx#351)
     const bool supportsParametricParameter = getImageEffectHostDescription()->supportsParametricParameter;
@@ -1090,21 +1109,25 @@ HueCorrectPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     }
 
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
+    ofxsPremultDescribeParams( desc, page, /*premultInvert=*/ true, ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) );
     ofxsMixDescribeParams(desc, page);
 
     ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
 } // HueCorrectPluginFactory::describeInContext
 
+template<unsigned int majorVersion>
 ImageEffect*
-HueCorrectPluginFactory::createInstance(OfxImageEffectHandle handle,
-                                        ContextEnum /*context*/)
+HueCorrectPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
+                                                     ContextEnum /*context*/)
 {
-    return new HueCorrectPlugin(handle);
+    return new HueCorrectPlugin(handle, majorVersion);
 }
 
-static HueCorrectPluginFactory p(kPluginIdentifier, kPluginVersionMajor, kPluginVersionMinor);
+static HueCorrectPluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
+// version 2: the former (un)premult rule (PremultRuleEnum::ePremultRuleLegacy)
+static HueCorrectPluginFactory<2> p_v2(kPluginIdentifier, kPluginVersionMinorV2);
 mRegisterPluginFactoryInstance(p)
+mRegisterPluginFactoryInstance(p_v2)
 
 
 //////////////////////////////////////////////////////////////////////////////////
@@ -1623,7 +1646,7 @@ HueKeyerPluginFactory::createInstance(OfxImageEffectHandle handle,
     return new HueKeyerPlugin(handle);
 }
 
-static HueKeyerPluginFactory p1(kPluginKeyerIdentifier, kPluginVersionMajor, kPluginVersionMinor);
+static HueKeyerPluginFactory p1(kPluginKeyerIdentifier, kPluginKeyerVersionMajor, kPluginKeyerVersionMinor);
 mRegisterPluginFactoryInstance(p1)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

@@ -52,8 +52,14 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
 //      divides and re-multiplies by 1 - alpha
-#define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+// version 3.0: the (Un)premult rule of the reference host (SupportExt #414): with (Un)premult on, alpha is left
+//      unprocessed even if A is checked (A is then disabled), and the colour is multiplied back by the input alpha:
+//      black where it is 0 or less, processed as it is where it is 1 or more; connecting a premultiplied Source no
+//      longer checks (Un)premult (A is on by default, so that the default processes the four channels)
+#define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV2 1 // the minor version of version 2
+#define kVersionPremultReference 3 // the first major version with PremultRuleEnum::ePremultRuleReference
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -115,6 +121,7 @@ protected:
     bool _premult;
     int _premultChannel;
     bool _premultInvert; // (un)premult by 1 - alpha (ofxsPremult)
+    PremultRuleEnum _premultRule; // the (un)premult rule (ofxsMaskMix.h)
     double _mix;
     bool _maskInvert;
     bool _maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
@@ -134,6 +141,7 @@ public:
         , _premult(false)
         , _premultChannel(3)
         , _premultInvert(false)
+        , _premultRule(PremultRuleEnum::ePremultRuleLegacy)
         , _mix(1.)
         , _maskInvert(false)
         , _maskFringe(false)
@@ -150,6 +158,8 @@ public:
 
 
     void setPremultInvert(bool v) { _premultInvert = v; }
+
+    void setPremultRule(PremultRuleEnum v) { _premultRule = v; }
 
     void doMasking(bool v) {_doMasking = v; }
 
@@ -222,12 +232,13 @@ public:
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
 
                 // do we have a source image to scale up
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert, _premultRule);
                 tmpPix[0] = processR ? invert(unpPix[0]) : unpPix[0];
                 tmpPix[1] = processG ? invert(unpPix[1]) : unpPix[1];
                 tmpPix[2] = processB ? invert(unpPix[2]) : unpPix[2];
                 tmpPix[3] = processA ? invert(unpPix[3]) : unpPix[3];
-                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
+                                                                        MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, _premultRule);
 
                 // increment the dst pixel
                 dstPix += nComponents;
@@ -243,8 +254,10 @@ class InvertPlugin
 {
 public:
     /** @brief ctor */
-    InvertPlugin(OfxImageEffectHandle handle)
+    InvertPlugin(OfxImageEffectHandle handle,
+                 unsigned int majorVersion)
         : ImageEffect(handle)
+        , _premultRule( ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) )
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _maskClip(NULL)
@@ -292,6 +305,7 @@ public:
         assert(_mix && _maskInvert);
         _premultChanged = fetchBooleanParam(kParamPremultChanged);
         assert(_premultChanged);
+        updateProcessAEnabled();
     }
 
 private:
@@ -310,7 +324,21 @@ private:
     virtual void changedClip(const InstanceChangedArgs &args, const std::string &clipName) OVERRIDE FINAL;
     virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL;
 
+    // with ePremultRuleReference and (Un)premult on, alpha is not processed: A is disabled
+    bool alphaLeftOut(double time) const
+    {
+        return (_premultRule == PremultRuleEnum::ePremultRuleReference) && _premult->getValueAtTime(time);
+    }
+
+    void updateProcessAEnabled()
+    {
+        if (_premultRule == PremultRuleEnum::ePremultRuleReference) {
+            _processA->setEnabled( !_premult->getValue() );
+        }
+    }
+
 private:
+    const PremultRuleEnum _premultRule; // the (un)premult rule of this major version
     // do not need to delete these, the ImageEffect is managing them for us
     Clip *_dstClip;
     Clip *_srcClip;
@@ -403,6 +431,9 @@ InvertPlugin::setupAndProcess(InvertBase &processor,
     _processG->getValueAtTime(args.time, processG);
     _processB->getValueAtTime(args.time, processB);
     _processA->getValueAtTime(args.time, processA);
+    if ( alphaLeftOut(args.time) ) {
+        processA = false;
+    }
     bool premult;
     int premultChannel;
     _premult->getValueAtTime(args.time, premult);
@@ -422,6 +453,7 @@ InvertPlugin::setupAndProcess(InvertBase &processor,
 
     // Call the base class process member, this will call the derived templated process code
     //std::cout << "setupAndProcess! process\n";
+    processor.setPremultRule(_premultRule);
     processor.process();
     //std::cout << "setupAndProcess! OK\n";
 } // InvertPlugin::setupAndProcess
@@ -493,6 +525,9 @@ InvertPlugin::isIdentity(const IsIdentityArguments &args,
     _processG->getValueAtTime(args.time, processG);
     _processB->getValueAtTime(args.time, processB);
     _processA->getValueAtTime(args.time, processA);
+    if ( alphaLeftOut(args.time) ) {
+        processA = false;
+    }
     double mix;
     _mix->getValueAtTime(args.time, mix);
 
@@ -517,7 +552,10 @@ void
 InvertPlugin::changedClip(const InstanceChangedArgs &args,
                           const std::string &clipName)
 {
-    ofxsPremultUpdateFromSourceClip(args, clipName, _srcClip, _premult, _premultChanged);
+    if (_premultRule == PremultRuleEnum::ePremultRuleLegacy) {
+        // version 3: connecting a premultiplied Source no longer checks (Un)premult
+        ofxsPremultUpdateFromSourceClip(args, clipName, _srcClip, _premult, _premultChanged);
+    }
 }
 
 void
@@ -527,17 +565,26 @@ InvertPlugin::changedParam(const InstanceChangedArgs &args,
     if ( (paramName == kParamPremult) && (args.reason == eChangeUserEdit) ) {
         _premultChanged->setValue(true);
     }
+    if (paramName == kParamPremult) {
+        updateProcessAEnabled();
+    }
 }
 
-mDeclarePluginFactory(InvertPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(InvertPluginFactory, {ofxsThreadSuiteCheck();}, {});
+template<unsigned int majorVersion>
 void
-InvertPluginFactory::describe(ImageEffectDescriptor &desc)
+InvertPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
 {
     //std::cout << "describe!\n";
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
-    desc.setPluginDescription(kPluginDescription kParamPremultAutoDescription);
+    if (majorVersion >= kVersionPremultReference) {
+        desc.setPluginDescription(kPluginDescription);
+    } else {
+        desc.setPluginDescription(kPluginDescription kParamPremultAutoDescription);
+    }
+    desc.setIsObsolete(majorVersion < kPluginVersionMajor);
 
     // add the supported contexts
     desc.addSupportedContext(eContextFilter);
@@ -565,9 +612,10 @@ InvertPluginFactory::describe(ImageEffectDescriptor &desc)
 #endif
 }
 
+template<unsigned int majorVersion>
 void
-InvertPluginFactory::describeInContext(ImageEffectDescriptor &desc,
-                                       ContextEnum context)
+InvertPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc,
+                                                    ContextEnum context)
 {
     //std::cout << "describeincontext!" << (int)context << "\n";
     // Source clip only in the filter context
@@ -656,21 +704,25 @@ InvertPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     }
 
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
+    ofxsPremultDescribeParams( desc, page, /*premultInvert=*/ true, ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) );
     ofxsMixDescribeParams(desc, page);
     //std::cout << "describeincontext!" << (int)context << " OK\n";
 
     ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
 } // InvertPluginFactory::describeInContext
 
+template<unsigned int majorVersion>
 ImageEffect*
-InvertPluginFactory::createInstance(OfxImageEffectHandle handle,
-                                    ContextEnum /*context*/)
+InvertPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
+                                                 ContextEnum /*context*/)
 {
-    return new InvertPlugin(handle);
+    return new InvertPlugin(handle, majorVersion);
 }
 
-static InvertPluginFactory p(kPluginIdentifier, kPluginVersionMajor, kPluginVersionMinor);
+static InvertPluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
+// version 2: the former (un)premult rule (PremultRuleEnum::ePremultRuleLegacy), and the automatic (Un)premult
+static InvertPluginFactory<2> p_v2(kPluginIdentifier, kPluginVersionMinorV2);
 mRegisterPluginFactoryInstance(p)
+mRegisterPluginFactoryInstance(p_v2)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

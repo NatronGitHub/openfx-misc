@@ -16,4 +16,23 @@ CASES += [
                             "maxClampTo": rgba(.9),
                             "maxClampToEnable": 1}),
          input="ramp"),
+    # With (Un)premult, alpha is left out even if A is checked, and the
+    # colour is multiplied back by the input alpha (Clamp 3,
+    # https://github.com/NatronGitHub/openfx-supportext/issues/414)
+    case("Clamp unpremult by alpha",
+         ("Clamp", {"maximum": .5, "unpremult": "rgba.alpha"}),
+         (ofx_id("Clamp"), {"maximum": rgba(.5), "premult": 1}),
+         input="premult", channels="rgba"),
+    # alpha from -0.5 to 1.44 ("Aa"): black where it is 0 or less, the
+    # colour processed as it is where it is 1 or more
+    case("Clamp unpremult by alpha, alpha outside [0, 1]",
+         ("Clamp", {"maximum": .5, "unpremult": "rgba.alpha"}),
+         (ofx_id("Clamp"), {"maximum": rgba(.5), "premult": 1}),
+         input="Aa", channels="rgba"),
+    case("Clamp invert unpremult by alpha, alpha outside [0, 1]",
+         ("Clamp", {"maximum": .5, "unpremult": "rgba.alpha",
+                    "invert_unpremult": True}),
+         (ofx_id("Clamp"), {"maximum": rgba(.5), "premult": 1,
+                            "premultInvert": 1}),
+         input="Aa", channels="rgba"),
 ]
