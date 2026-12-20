@@ -1232,9 +1232,10 @@ PROBE_TOLERANCES = {
               "differ by their float rounding, up to 0.0038"),
     cases.ofx_id("Glint"): (
         1.3e-2, "a rotation or an aspect ratio moves the rays off the pixel "
-                "grid, where the reference's filter, read from a table of "
-                "1/64 pixel, differs (up to 0.012 at a rotation of 30, the "
-                "case \"Glint repeat 1, length 7.5, rotation 30\")"),
+                "grid, where the reference's renders match a filter read "
+                "from a table of 1/64 pixel, and differ from ours (up to "
+                "0.012 at a rotation of 30, the case \"Glint repeat 1, "
+                "length 7.5, rotation 30\")"),
     cases.ofx_id("CopyRectanglePlugin"): (
         1e-4, "a softness of 100 or more (six times the rectangle) "
               "differs by up to 8e-5, the float precision of the ramp: "
@@ -1323,11 +1324,6 @@ _RENDER_ROTATED_MINIFY = (
     "scale: the filter matches, and the difference is at a few edge "
     "pixels that Nuke leaves black and Rows renders with Black Outside "
     "(NatronGitHub/openfx-supportext#378)")
-_RENDER_SHARPEN = (
-    "at a Size of 100 (the slider's end) or more, the edges of the checker "
-    "differ by up to 4.5e-4, the tails of the blur that both subtract "
-    "(the twins bound every pixel just above it); "
-    "beyond 1000: " + _RENDER_COST)
 _RENDER_STILL_BLUR = (
     "with Motion Blur on (4 is the slider's end), Nuke's render of an "
     "image, even a still one, fits 13 nearest-pixel samples per pixel at "
@@ -1422,13 +1418,14 @@ KNOWN_RENDERS = {
         "at 30 (up to 1.2e-4); Vis In at or below 0, the same half-pixel "
         "center (the visibility fades from In on, up to 0.0018). Defects of"
         " the reference, not copied: a negative Anamorph or Size Mult is "
-        "its absolute value in both, but the reference draws no flare where"
-        " that flare is small (Anamorph -0.5 and -1, Size Mult -1: a cull "
-        "that depends on the size of the image, probe f6; at Anamorph -14.5"
-        " and Size Mult -1000 it draws the flare, as ours); a negative "
-        "falloff makes the fade oscillate towards the end of the ring, "
-        "where the reference's float powers overflow to NaN (at -98.9, and "
-        "at the exact inner radius) and the fast oscillation amplifies the "
+        "its absolute value in both, but the reference's renders have no "
+        "flare where that flare is small (Anamorph -0.5 and -1, Size Mult "
+        "-1: as if culled below a size that depends on the image's size, "
+        "probe f6; at Anamorph -14.5 and Size Mult -1000 they have the "
+        "flare, as ours); a negative falloff makes the fade oscillate "
+        "towards the end of the ring, where the reference's renders are NaN "
+        "(at -98.9, and at the exact inner radius, as if its float powers "
+        "overflowed) and the fast oscillation amplifies the "
         "rounding (up to 0.9, probe f7); a Chroma Spread below -1 fills the"
         " frame with red's Inner Color, a jump from no red at -1 (ours "
         "keeps red empty; blue fills the frame in both); a Corner Sharpness"
@@ -1493,22 +1490,6 @@ KNOWN_RENDERS = {
         "(the edge of the reduced blur)",
         "size=default",
         {"size=default": (0, 0.0087)}),
-    "net.sf.cimg.CImgFilterErode": (
-        _RENDER_COST + "; at the slider's ends (100), the reference's "
-        "alpha goes down to -4.6e-4 where ours stays 0 (the twins bound "
-        "every pixel just above it)",
-        "size=-100 size=-101 size=-2100 size=100 size=101 size=2100",
-        {"size=-100": (0, 5e-05), "size=-101": (0, 0.00038),
-         "size=-2100": (0, 0.029), "size=100": (0, 0.0005),
-         "size=101": (0, 0.00038), "size=2100": ALL_DIFFER}),
-    "net.sf.cimg.CImgSharpen": (
-        _RENDER_SHARPEN, "size=100 size=101 size=1100",
-        {"size=100": (0, 0.0005), "size=101": (0, 0.00048),
-         "size=1100": (0, 0.00011)}),
-    "net.sf.cimg.CImgSoften": (
-        _RENDER_SHARPEN, "size=100 size=101 size=1100",
-        {"size=100": (0, 0.00036), "size=101": (0, 0.00034),
-         "size=1100": (0, 8e-05)}),
     "net.sf.openfx.Card3D": (
         "the Uniform Scale, a Lens-In H.Aperture of -10 or 11 (the same "
         "renders as a Uniform Scale of 10 or 11: Nuke's Lens-In scales the "
@@ -1533,34 +1514,6 @@ KNOWN_RENDERS = {
          "lensInFocal=11": (14, 0.021), "lensInHAperture=-10": (100, 0.018),
          "lensInHAperture=11": (105, 0.021), "motionBlur=4": ALL_DIFFER,
          "motionBlur=44": ALL_DIFFER, "motionBlur=5": ALL_DIFFER}),
-    "net.sf.openfx.GodRays": (
-        "a Rotate of 180 or more turns the intermediate images so far that "
-        "some of them leave the frame's corners: every pixel that differs "
-        "(138 at 180, 207 at 3780) has a pass whose sample lies within 2 "
-        "pixels of the source's edge or beyond it, and the others match to "
-        "6e-4; there both hosts turn the rays alike (neither wraps the "
-        "angle, 180 and 181 agree, 180 and -180 mirror), but the reference "
-        "treats the edges of its passes differently along x and y (up to "
-        "0.94 at 180, 0.38 at 3780): the documented edge difference of the "
-        "full-frame cases of cases/GodRays.py (the maintainer's decision of "
-        "2026-12-10, not copied); a Scale of 0.1 or less, or -0.9, shrinks "
-        "the passes to a few pixels: both hosts lose the same part of the "
-        "image (the sums of the red channel agree within 2 %: 240 and 236 "
-        "at 0.1, 62.3 both at 0, 954 and 937 at -0.9), and they filter the "
-        "shrunk passes differently (up to 0.083 at 0.1, 0.007 at 0, and 0.6 "
-        "at -0.9 at the flipped edges); a Gamma of 0: the reference draws "
-        "every intermediate image in the colour 1, a defect not copied (the "
-        "case \"GodRays scale 2, steps 3, from 2, to 0.5, gamma 0\"), up "
-        "to 0.135 here; a Gamma of 53: float rounding, up to 0.00115 on 64 "
-        "pixels",
-        "gamma=0 gamma=53 rotate=-180 rotate=-181 rotate=-3780 rotate=180 "
-        "rotate=181 rotate=3780 scale=-0.9 scale=0 scale=0.1",
-        {"rotate=-180": (145, 0.95), "rotate=-181": (145, 0.95),
-         "rotate=-3780": (215, 0.4), "rotate=180": (145, 0.95),
-         "rotate=181": (145, 0.95), "rotate=3780": (215, 0.4),
-         "scale=-0.9": (295, 0.65), "scale=0": (32, 0.0077),
-         "scale=0.1": (860, 0.09), "gamma=0": (0, 0.14),
-         "gamma=53": (70, 0.0013)}),
     "net.sf.openfx.IDistort": (
         "a UV Scale of 100 or more widens the filter footprint past the "
         "reference's kernel cap: at 1100 and -1000 the reference's values "
@@ -1585,19 +1538,92 @@ KNOWN_RENDERS = {
 
 # The documented differences of the renders (#318), as KNOWN_RENDERS.
 DOCUMENTED_RENDERS = {
+    "net.sf.cimg.CImgFilterErode": (
+        "#318: the reference's erosion (a positive Size) and dilation (a "
+        "negative one) are offset from a Size of about 30 on: on the probe "
+        "case (a 0-1 mask, Box), which both erode to 0 (dilate to 1) from a "
+        "Size of 20, the reference's erosion is e and its dilation 1 - e (on "
+        "all 1024 pixels where e is negative; where e is positive, on 736 "
+        "pixels of the erosion and 768 of the dilation, the others staying 0 "
+        "and 1), with the same e for Size and -Size (measured at each Size "
+        "below, both signs): e = -2e-5 at 30, -1.8e-4 at 60, +2.3e-4 at 80, "
+        "-4.55e-4 at 100, +3.38e-4 at 101, +6.4e-4 at 200, -0.0088 at 500, "
+        "+0.0138 at 1000 and -0.352 at 2100. A negative e takes both out of "
+        "the input's range (below 0 and above 1), a positive one inside it, "
+        "as if the weights of the structuring element were not exactly 1; up "
+        "to a Size of 20, both agree within 6e-6. Ours keeps the minimum and "
+        "the maximum of the input: an erosion or a dilation that leaves the "
+        "input's range (by 35 % at 2100) is a defect, not copied. The bounds "
+        "of -100 and -2100 are smaller than those of 100 and 2100 only "
+        "because the comparison of values above 1 is relative "
+        "(RELATIVE_TOLERANCE). Beyond 1000: "
+        + _RENDER_COST + "; on this probe the cap doesn't change ours "
+        "(all 0, or all 1, at "
+        "1000 and at 2100), so the difference at 2100 is the reference's "
+        "offset alone",
+        "size=-100 size=-101 size=-2100 size=100 size=101 size=2100",
+        {"size=-100": (0, 5e-05), "size=-101": (0, 0.00038),
+         "size=-2100": (0, 0.029), "size=100": (0, 0.0005),
+         "size=101": (0, 0.00038), "size=2100": ALL_DIFFER}),
+    "net.sf.cimg.CImgSharpen": (
+        "#700: " + _RENDER_COST + "; below 1000, ours reduces the image "
+        "above a size of Quality pixels as BlurCImg 5 does, and the renders "
+        "agree within 1e-6 at the probes (BlurCImg's documented #543 "
+        "differences, the reduction factor at some sizes and the "
+        "enlargement at an even factor, are not at the probes)",
+        "size=1100", {"size=1100": (0, 0.00015)}),
+    "net.sf.cimg.CImgSoften": (
+        "#700: as Sharpen's", "size=1100", {"size=1100": (0, 8e-05)}),
     "net.sf.openfx.Glint": (
         "#782: the default Length, 50, canonical in ours and in pixels along "
         "x in the reference (the documented difference of \"Glint "
         "defaults\", cases/Glint.py), up to 0.8 on 50 pixels; an Aspect "
         "Ratio of -14.5 moves the rays off the pixel grid, where the "
-        "reference's filter table of 1/64 pixel differs (0.022 on 7 "
-        "pixels, past the probe tolerance); a To Color of 3 or 22 brightens "
-        "the far passes, which then differ by up to 0.02 and 0.122 on 5 and "
-        "19 pixels (within the slider, the To Color cases match: the law of "
-        "the colors beyond 1 is open)",
+        "reference's renders match a filter read from a table of 1/64 "
+        "pixel, and differ from ours (0.022 on 7 pixels, past the probe "
+        "tolerance); a To Color of 3 or 22 brightens the far passes, which "
+        "then differ by up to 0.02 and 0.122 on 5 and 19 pixels (within "
+        "the slider, the To Color cases match: the law of the colors beyond "
+        "1 is open)",
         "aspect=-14.5 length=default toColor=22 toColor=3",
         {"aspect=-14.5": (7, 0.025), "length=default": (50, 0.8),
          "toColor=22": (20, 0.13), "toColor=3": (5, 0.02)}),
+    "net.sf.openfx.GodRays": (
+        "#318: a Scale of 0.1 or less, or -0.9 (a negative Scale renders as "
+        "its magnitude on both hosts), and a Rotate of 180 or more: the "
+        "documented edge difference of the full-frame cases of "
+        "cases/GodRays.py (the maintainer's decision of 2026-12-10, not "
+        "copied). Every pixel that differs has, in our passes, a sample "
+        "within 2 pixels of the edge of a transformed copy (one pass alone "
+        "agrees within the documented filter precision, 0.012). With Black "
+        "Outside, the reference's renders of scales and rotations match a "
+        "model in which each pass's copy covers the transform of the previous "
+        "image's box grown by 3 pixels, the next image's box is the union of "
+        "the two, and the previous image's edge pixels repeat over it, so "
+        "the source's edge pixels leak outside it and back into the frame "
+        "through the next passes (ours: black beyond the box of each image "
+        "and of each copy). That model (GODRAYS_NK_COMPAT) matches the "
+        "reference's scale and rotation sweeps within 0.016 (0.032 at a Scale "
+        "of exactly 0 with 2 steps), and here the Rotate probes and Scale "
+        "0.1 within the probe tolerance, Scale -0.9 and 0 within 0.0134 and "
+        "0.0054 (and the case \"translate 3 -2, rotate 10, steps 3, full "
+        "frame\" within 0.0065), but doesn't explain a translation without a "
+        "rotation or a scale. Here: up to 0.6 at -0.9, 0.083 at 0.1, 0.007 at "
+        "0 (a Scale of 1e-5, its copies a few pixels wide), 0.94 at 180 and "
+        "0.38 at 3780 (both hosts turn the rays alike: neither wraps the "
+        "angle, 180 and 181 agree, 180 and -180 mirror); a Gamma of 0: the "
+        "reference renders as if every intermediate image were drawn in the "
+        "colour 1, a defect not copied (the case \"GodRays scale 2, steps 3, "
+        "from 2, to 0.5, gamma 0\"), up to 0.135 here; a Gamma of 53: float "
+        "rounding, up to 0.00115 on 64 pixels",
+        "gamma=0 gamma=53 rotate=-180 rotate=-181 rotate=-3780 rotate=180 "
+        "rotate=181 rotate=3780 scale=-0.9 scale=0 scale=0.1",
+        {"rotate=-180": (145, 0.95), "rotate=-181": (145, 0.95),
+         "rotate=-3780": (215, 0.4), "rotate=180": (145, 0.95),
+         "rotate=181": (145, 0.95), "rotate=3780": (215, 0.4),
+         "scale=-0.9": (295, 0.65), "scale=0": (32, 0.0077),
+         "scale=0.1": (860, 0.09), "gamma=0": (0, 0.14),
+         "gamma=53": (70, 0.0013)}),
     "net.sf.openfx.RolloffContrast": (
         "#318: beyond the sliders, slope magnitudes outside [0, 1] put a "
         "shoulder's control points out of order; both sides draw the Bezier "
@@ -1612,9 +1638,10 @@ DOCUMENTED_RENDERS = {
         "point above 1 as the Bezier curve, which stays continuous. The "
         "bounds of a negative Contrast, and of points of 2, bound the count "
         "of differing pixels but not tightly their values: the reference's "
-        "shoulders break there, and it clips the inputs outside [0, 1] "
-        "(KNOWN in cases/RolloffContrast.py), where the line reaches 15 "
-        "at Contrast -30. Inside the sliders, the reference's renders, "
+        "renders of the shoulders break there, and are those of inputs "
+        "clipped to [0, 1] (KNOWN in cases/RolloffContrast.py), where the "
+        "line reaches 15 at Contrast -30. Inside the sliders, the "
+        "reference's renders, "
         "linear between 128 points per octave (cases/RolloffContrast.py), "
         "are off the curve where it bends between two points: near 0 and 1 "
         "at Contrast 0 (vertical tangents, up to 0.078 on 46 pixels), at "
@@ -1667,7 +1694,8 @@ DOCUMENTED_RENDERS = {
         "cases (the random length of the Sparkles mode, the random crawl "
         "speed) for theirs. A negative Ray Falloff brightens the ray "
         "towards its end in both, clipped to 1 (up to 1 at its end, where "
-        "the reference's float power overflows at -100, probe s5); a "
+        "the reference's renders break at -100, as an overflowing float "
+        "power would make them, probe s5); a "
         "Rotation of -1890 renders as -90 in ours, and within 2.1e-5 of it "
         "in the reference (the float rounding of its angle, probe s5); an "
         "Anamorphic other than 1 stretches the probe case's ray by its "
@@ -2477,6 +2505,21 @@ if not cases.MODULES["MatchGrade"].COMPAT:
         "#318: the CDL defaults of a fresh node are the identity, offset 0 and power 1, where the "
         "reference's are offset 1 and power 0 (MatchGrade-compat.md, section 2.1)",
         "offset=default power=default", {"offset=default": ALL_DIFFER, "power=default": ALL_DIFFER})
+# GodRays' compatibility mode (cases/GodRays.py): the model of the
+# reference's edges matches the Rotate probes and Scale 0.1; a Scale of
+# -0.9 or 0 still differs (measured: 197 of 1024 pixels past the
+# tolerance, up to 0.0134, and 12 pixels, up to 0.0054), and so do the
+# Gamma probes, which the model doesn't change.
+if cases.MODULES["GodRays"].COMPAT:
+    _gr = DOCUMENTED_RENDERS["net.sf.openfx.GodRays"]
+    _GR_KEPT = ("gamma=0", "gamma=53", "scale=-0.9", "scale=0")
+    DOCUMENTED_RENDERS["net.sf.openfx.GodRays"] = (
+        _gr[0] + "; in the compatibility mode, the Rotate probes and "
+        "Scale 0.1 match, and Scale -0.9 and 0 differ by up to 0.0134 "
+        "and 0.0054",
+        " ".join(_GR_KEPT),
+        dict({_k: _gr[2][_k] for _k in ("gamma=0", "gamma=53")},
+             **{"scale=-0.9": (205, 0.014), "scale=0": (16, 0.0059)}))
 EXPECTED_RENDERS = dict(KNOWN_RENDERS, **DOCUMENTED_RENDERS)
 
 
