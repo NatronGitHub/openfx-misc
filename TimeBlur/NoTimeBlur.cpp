@@ -37,10 +37,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamRounding "rounding"
 #define kParamRoundingLabel "Rounding"
-#define kParamRoundingHint "Rounding type/operation to use when blocking fractional frames."
-#define kParamRoundingOptionRint "rint", "Round to the nearest integer, halves to the even integer (9.5 and 10.5 give 10).", "rint"
-#define kParamRoundingOptionFloor "floor", "Round down to the nearest integer value.", "floor"
-#define kParamRoundingOptionCeil "ceil", "Round up to the nearest integer value.", "ceil"
+#define kParamRoundingHint "How a fractional frame number is turned into a whole one."
+#define kParamRoundingOptionRint "rint", "The nearest whole frame; a half goes to the even one (9.5 and 10.5 give 10).", "rint"
+#define kParamRoundingOptionFloor "floor", "The whole frame at or below it.", "floor"
+#define kParamRoundingOptionCeil "ceil", "The whole frame at or above it.", "ceil"
 #define kParamRoundingOptionNone "none", "Do not round.", "none"
 #define kParamRoundingDefault eRoundingRint
 

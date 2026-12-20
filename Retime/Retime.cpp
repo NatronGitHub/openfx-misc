@@ -89,10 +89,12 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              to the identity over the input frame range (the project's for a single frame or no input), as
 //              the reference's menu node does (#598).
 // version 2.1: Box averages the whole source interval, instead of the middle 100000 frames (or fields) of a
-//              longer one: the parts that Before/After Hold or Black reads as one frame are one sample each,
-//              however long, and beyond 1000000 other frames (or fields) the render fails. Versions 2.1 and
-//              1.1: an input frame range with an infinite end (a generator's) keeps the input time domain,
-//              instead of a scaled range with a meaningless end (Natron#3010)
+//              longer one: a part that Before/After Hold or Black reads as one frame is one sample, however
+//              long, and a Loop or Bounce part is folded onto one loop or bounce; beyond 1000000 samples (the
+//              frames or fields in the input range or read with Original, plus one period per Loop or Bounce
+//              part), the render fails.
+//              Versions 2.1 and 1.1: an input frame range with an infinite end (a generator's) keeps the input
+//              time domain, instead of a scaled range with a meaningless end (Natron#3010)
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
@@ -124,7 +126,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamFilterOptionNearest "Nearest", "Pick the input frame at the middle of the source interval of the output frame (see Box and Shutter): at speed 1, the input frame at the same time; at speed 2, output frame 2 shows input frame 5 (the interval is 4 to 6, and input frame n covers the times n to n+1).", "nearest"
 #define kParamFilterOptionNearestV1 "Nearest", "Pick input image with nearest integer time. Half frames are rounded up (e.g. 1.5 gives frame 2).", "nearest"
 #define kParamFilterOptionLinear "Linear", "Blend the two nearest images with linear interpolation.", "linear"
-#define kParamFilterOptionBox "Box", "Average the input frames covered by the output frame (from the output time to Shutter frames after it, or before it when Shutter is negative, mapped to the input time), each weighted by the part of it that is covered (input frame n covers the times from n to n+1). At speed 1, this is the input frame; faster speeds blend several frames (motion blur, e.g. at speed 2 output frame 2 averages input frames 4 and 5); slower speeds show each input frame on several output frames. At the ends of the input frame range, the frames outside it are read according to Before/After, so the first and last frames fade (to black, or to what the input gives there) unless Before/After is Hold. An output frame averages at most " STRINGISE(kMaxBoxSamples) " separate input frames (or fields), not counting those outside the input range with Before/After Hold or Black: beyond, its render fails. In the Retimer context, where the host only gives the source time of the current frame, Box (and Nearest) read the frame at that time (rounded down).", "box"
+#define kParamFilterOptionBox "Box", "Average the input frames covered by the output frame (from the output time to Shutter frames after it, or before it when Shutter is negative, mapped to the input time), each weighted by the part of it that is covered (input frame n covers the times from n to n+1). At speed 1, this is the input frame; faster speeds blend several frames (motion blur, e.g. at speed 2 output frame 2 averages input frames 4 and 5); slower speeds show each input frame on several output frames. At the ends of the input frame range, the frames outside it are read according to Before/After, so the first and last frames fade (to black, or to what the input gives there) unless Before/After is Hold. An output frame averages at most " STRINGISE(kMaxBoxSamples) " separate input frames (or fields), not counting those outside the input range with Before/After Hold or Black, and counting a Before/After Loop or Bounce part as at most one loop (the frames of the input range) or one bounce (about twice those frames): beyond, its render fails. In the Retimer context, where the host only gives the source time of the current frame, Box (and Nearest) read the frame at that time (rounded down).", "box"
 
 // version 2: source frame n covers the times n to n+1 (Box, Nearest, Shutter, Reverse input), the time
 // domain follows the speed, and the defaults are Box and Hold (see the History)
@@ -205,12 +207,121 @@ struct SourceFrames
 // beyond this, frame numbers could overflow an int in frameLoop/frameBounce
 #define kMaxBeforeAfterFrame (INT_MAX / 4)
 
-// Box: the most frames (or fields) that one output frame averages one by one (about 24 MB of samples),
-// not counting those that Before/After Hold or Black reads as one frame; a longer source interval (a
-// huge Speed or Shutter) fails the render instead of allocating and requesting up to
-// kMaxBeforeAfterFrame frames
+// Box: the most samples of one output frame (about 24 MB), its frames (or fields) averaged one by one: the
+// parts of the source interval that Before/After Hold or Black reads as one frame are one sample, and a
+// Loop or Bounce part is at most one period (see getBoxSamples()); a longer source interval (a huge Speed
+// or Shutter, in the input range or with Original) fails the render instead of allocating and requesting
+// up to kMaxBeforeAfterFrame frames
 #define kMaxBoxSamples 1000000
-#define kMaxBoxSamplesMessage "Box filter: this output frame would average more than " STRINGISE(kMaxBoxSamples) " separate input frames (or fields); lower Speed or Shutter, or choose another Filter"
+#define kMaxBoxSamplesMessage "Box filter: this output frame would average more than " STRINGISE(kMaxBoxSamples) " input frames (or fields) one by one (a Before/After Loop counts the input frames once, a Bounce about twice); lower Speed or Shutter, or choose another Filter"
+
+// Box: how Before/After reads the part of a source interval before the first frame, or from the end of the
+// last one on (see getBoxSamples())
+struct BoxPart
+{
+    double limit; // the first frame (before), or the end of the last frame (after); -HUGE_VAL or HUGE_VAL if none
+    bool held; // Hold or Black: the whole part reads one frame
+    double period; // Loop or Bounce: the frames it reads repeat every period frames (0: no repeat, e.g. Original)
+};
+
+static BoxPart
+getBoxPart(int first,
+           int last,
+           BeforeAfterEnum mode,
+           double limit)
+{
+    BoxPart part = { limit, false, 0. };
+    switch (mode) {
+    case eBeforeAfterHold:
+    case eBeforeAfterBlack:
+        part.held = true;
+        break;
+    case eBeforeAfterLoop:
+        // frameLoop(): first + (f - first) mod (last + 1 - first), also before first
+        part.period = (std::max)(1., (double)last + 1. - first); // in double: no int overflow
+        break;
+    case eBeforeAfterBounce:
+        // frameBounce(): forwards then backwards, 2 (last - first) frames per period, also before first;
+        // mapSourceTime() mirrors the fractional part from the direction, which repeats with it
+        part.period = (std::max)(1., 2. * ( (double)last - first ) ); // in double: no int overflow
+        break;
+    case eBeforeAfterOriginal:
+    default:
+        break;
+    }
+
+    return part;
+}
+
+// The number of Box samples of the part [s, e) of a source interval (see appendBoxSamples())
+static double
+countBoxSamples(double s,
+                double e,
+                double step,
+                double period)
+{
+    if ( !(e > s) ) {
+        return 0.;
+    }
+    const double count = std::ceil(e / step) - std::floor(s / step);
+
+    return (period > 0.) ? (std::min)(count, period / step) : count;
+}
+
+// Append the Box samples of the part [s, e) of the source interval [a, b): one per frame (or field, of length
+// step) that it covers, weighted by the part of [a, b) that it covers. If period > 0, the frames that the part
+// reads repeat every period frames (Before/After Loop or Bounce), and a part longer than that is folded onto
+// its first period: each frame (or field) of it stands for all those of the part that read the same frame,
+// with the sum of their weights, counted in closed form, so that the work and the memory are bounded by the
+// period, however long the part.
+static void
+appendBoxSamples(double a,
+                 double b,
+                 double s,
+                 double e,
+                 double step,
+                 double period,
+                 std::vector<BoxSample> *samples)
+{
+    if ( !(e > s) ) {
+        return;
+    }
+    const double nFirst = std::floor(s / step);
+    const double nLast = std::ceil(e / step) - 1;
+    const double count = nLast - nFirst + 1;
+    const double ps = period / step; // the samples per period, a whole number
+    if ( (period <= 0.) || (count <= ps) ) {
+        for (double n = nFirst; n <= nLast; ++n) {
+            const double overlap = (std::min)(e, (n + 1) * step) - (std::max)(s, n * step);
+            if (overlap > 0.) {
+                const BoxSample sample = { n * step, overlap / (b - a), eBeforeAfterOriginal };
+                samples->push_back(sample);
+            }
+        }
+
+        return;
+    }
+    // sample nFirst + j (0 <= j < count) reads the same frame as nFirst + (j mod ps); all of them but the first
+    // and the last cover a whole step
+    const double q = std::floor(count / ps); // each residue r has q samples, plus one if r < rem
+    const double rem = count - q * ps;
+    const double rLast = std::fmod(count - 1, ps); // the residue of the last sample
+    const double overlapFirst = (std::min)(e, (nFirst + 1) * step) - s;
+    const double overlapLast = e - (std::max)(s, nLast * step);
+    for (double r = 0; r < ps; ++r) {
+        double overlap = ( q + ( (r < rem) ? 1. : 0. ) ) * step;
+        if (r == 0) {
+            overlap += overlapFirst - step;
+        }
+        if (r == rLast) {
+            overlap += overlapLast - step;
+        }
+        if (overlap > 0.) {
+            const BoxSample sample = { (nFirst + r) * step, overlap / (b - a), eBeforeAfterOriginal };
+            samples->push_back(sample);
+        }
+    }
+}
 
 // Apply Before/After to source time *t. The whole frame (rounded down) is mapped.
 // Hold reads the whole first/last frame, so that a held field does not alternate and flicker.
@@ -359,7 +470,7 @@ public:
 private:
     auto_ptr<Image> fetchDstImage(const RenderArguments &args);
     void getSourceFrames(double time, FieldEnum fieldToRender, SourceFrames *frames);
-    std::vector<BoxSample> getBoxSamples(double time, double sourceTime, FieldEnum fieldToRender, double heldBefore, double heldAfter, bool *tooLong);
+    std::vector<BoxSample> getBoxSamples(double time, double sourceTime, FieldEnum fieldToRender, const BoxPart &beforePart, const BoxPart &afterPart, bool *tooLong);
     std::optional<OfxRangeD> getSourceInterval(double time, FieldEnum fieldToRender, double shutter);
     double getShutter(double time) const { return _shutter ? _shutter->getValueAtTime(time) : kParamRetimeShutterDefault; }
     void updateShutterEnabled();
@@ -850,11 +961,14 @@ RetimePlugin::getSourceFrames(double time,
     frames->box.clear();
     frames->boxTooLong = false;
     if (filter == eFilterBox) {
-        // the source times before first and from last + 1 on that Before/After reads as one frame
-        const bool beforeHeld = beforeAfter && (before == eBeforeAfterHold || before == eBeforeAfterBlack);
-        const bool afterHeld = beforeAfter && (after == eBeforeAfterHold || after == eBeforeAfterBlack);
-        frames->box = getBoxSamples(time, sourceTime, fieldToRender, beforeHeld ? first : -HUGE_VAL,
-                                    afterHeld ? last + 1. : HUGE_VAL, &frames->boxTooLong);
+        // the source times before first and from last + 1 on, which Before/After reads (none without it)
+        BoxPart beforePart = { -HUGE_VAL, false, 0. };
+        BoxPart afterPart = { HUGE_VAL, false, 0. };
+        if (beforeAfter) {
+            beforePart = getBoxPart(first, last, before, first);
+            afterPart = getBoxPart(first, last, after, last + 1.);
+        }
+        frames->box = getBoxSamples(time, sourceTime, fieldToRender, beforePart, afterPart, &frames->boxTooLong);
         assert( !frames->box.empty() );
         frames->from = frames->box[0].time;
         frames->boxed = frames->box.size() > 1;
@@ -988,18 +1102,19 @@ RetimePlugin::getSourceInterval(double time,
 // Box filter: the source frames (or fields, at half-frame times) covered by the source interval of the
 // output frame (or field), see getSourceInterval(). Source frame (or field) n covers the times n to n+1
 // (in frames, or fields), and its weight is the part of the interval that it covers. Before/After is not
-// applied here, but the parts of the interval before heldBefore and from heldAfter on, which Before/After
-// reads as one frame (Hold or Black; -HUGE_VAL and HUGE_VAL if none), are one sample each, at the
-// time heldBefore - step and heldAfter, which Before/After maps like the frames they stand for. At least
-// one sample: if the interval is empty or there is none, the frame (or field) at sourceTime. *tooLong is
-// set if the rest of the interval covers more than kMaxBoxSamples frames (or fields): the sample is then
-// the frame (or field) at sourceTime, so that the other actions stay cheap, and the render fails.
+// applied here, but the parts of the interval before beforePart.limit and from afterPart.limit on are
+// read as Before/After reads them (see BoxPart): a held part (Hold or Black) is one sample, at the time
+// beforePart.limit - step or afterPart.limit, which Before/After maps like the frames it stands for; a
+// Loop or Bounce part is folded onto one period (see appendBoxSamples()). At least one sample: if the
+// interval is empty or there is none, the frame (or field) at sourceTime. *tooLong is set if there would be
+// more than kMaxBoxSamples samples: the sample is then the frame (or field) at sourceTime, so that the other
+// actions stay cheap, and the render fails.
 std::vector<BoxSample>
 RetimePlugin::getBoxSamples(double time,
                             double sourceTime,
                             FieldEnum fieldToRender,
-                            double heldBefore,
-                            double heldAfter,
+                            const BoxPart &beforePart,
+                            const BoxPart &afterPart,
                             bool *tooLong)
 {
     const double step = (fieldToRender == eFieldNone) ? 1. : 0.5;
@@ -1007,31 +1122,34 @@ RetimePlugin::getBoxSamples(double time,
     *tooLong = false;
     const std::optional<OfxRangeD> interval = getSourceInterval(time, fieldToRender, getShutter(time));
     if ( interval && (interval->max > interval->min) ) {
-        // the whole interval, as the reference host, up to kMaxBoxSamples outside the held parts: one sample
-        // per frame (or field) that it covers, which renderBox() fetches one at a time, checking abort()
-        // between them
+        // the whole interval, as the reference host: one sample per frame (or field) that it covers, except
+        // in the held and folded parts, which renderBox() fetches one at a time, checking abort() between them
         const double a = interval->min;
         const double b = interval->max;
-        const double a1 = (std::max)( a, (std::min)(b, heldBefore) ); // [a1, b1): the part that is not held
-        const double b1 = (std::min)( b, (std::max)(a1, heldAfter) );
-        const double nFirst = std::floor(a1 / step);
-        const double nLast = std::ceil(b1 / step) - 1;
-        *tooLong = (nLast - nFirst + 1 > kMaxBoxSamples);
+        const double a1 = (std::max)( a, (std::min)(b, beforePart.limit) ); // [a1, b1): in the input range (all of it without Before/After)
+        const double b1 = (std::min)( b, (std::max)(a1, afterPart.limit) );
+        // [a, a1) and [b1, b) are the parts before and after it
+        const double count = ( beforePart.held ? ( (a1 > a) ? 1. : 0. ) : countBoxSamples(a, a1, step, beforePart.period) ) +
+                             countBoxSamples(a1, b1, step, 0.) +
+                             ( afterPart.held ? ( (b > b1) ? 1. : 0. ) : countBoxSamples(b1, b, step, afterPart.period) );
+        *tooLong = (count > kMaxBoxSamples);
         if (!*tooLong) {
-            if (a1 > a) {
-                const BoxSample sample = { heldBefore - step, (a1 - a) / (b - a), eBeforeAfterOriginal };
-                samples.push_back(sample);
-            }
-            for (double n = nFirst; n <= nLast; ++n) {
-                const double overlap = (std::min)(b1, (n + 1) * step) - (std::max)(a1, n * step);
-                if (overlap > 0.) {
-                    const BoxSample sample = { n * step, overlap / (b - a), eBeforeAfterOriginal };
+            if (beforePart.held) {
+                if (a1 > a) {
+                    const BoxSample sample = { beforePart.limit - step, (a1 - a) / (b - a), eBeforeAfterOriginal };
                     samples.push_back(sample);
                 }
+            } else {
+                appendBoxSamples(a, b, a, a1, step, beforePart.period, &samples);
             }
-            if (b > b1) {
-                const BoxSample sample = { heldAfter, (b - b1) / (b - a), eBeforeAfterOriginal };
-                samples.push_back(sample);
+            appendBoxSamples(a, b, a1, b1, step, 0., &samples);
+            if (afterPart.held) {
+                if (b > b1) {
+                    const BoxSample sample = { afterPart.limit, (b - b1) / (b - a), eBeforeAfterOriginal };
+                    samples.push_back(sample);
+                }
+            } else {
+                appendBoxSamples(a, b, b1, b, step, afterPart.period, &samples);
             }
         }
     }
