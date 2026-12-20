@@ -9,7 +9,8 @@ name: Weekly extra builds
 # CMake is the only build system (Natron#1181). A Linux job builds the separate bundles
 # (OFX_PLUGIN_BUNDLES=SEPARATE, one bundle per plug-in directory).
 # Every CMake job passes its C++ standard explicitly (OFX_CXX_STANDARD=17 or 20).
-# Natron's testing bundles of Windows MSVC (x64 and Arm64X) come from here (windows_msvc).
+# Natron's testing bundles of Windows MSVC (x64 and Arm64X) come from here (windows_msvc), and
+# so does the macOS arm64 one (the macos job's release build, for macOS 14.0).
 # Each build is followed by the same plugin load test as in ci.yml.
 # The Windows MSVC jobs build the downloadable weekly Windows builds, for x64 and for Windows on Arm
 # (Arm64X), uploaded as the openfx-misc-nightly-windows-msvc-x64 and -arm64x artifacts (30 days).
@@ -30,7 +31,7 @@ name: Weekly extra builds
 # The file and artifact names keep "nightly" so that existing links (README, issues) keep working.
 #
 # The weekly rules (https://github.com/NatronGitHub/Natron/issues/2156), with Natron's reusable
-# workflows weekly_key.yml and weekly_release.yml, pinned to one Natron commit (the four lines marked
+# workflows weekly_key.yml and weekly_release.yml, pinned to one Natron commit (the six lines marked
 # NATRON_CI, updated together):
 # - Build key: the key job computes it on every run from key_inputs' lines (this commit, the
 #   openfx and SupportExt submodules, and the prebuilt OSMesa of the x64 MSVC Shadertoy: its
@@ -41,13 +42,14 @@ name: Weekly extra builds
 #   skip a scheduled run whose build key is unchanged. No job here is fully pinned: each installs a
 #   toolchain or packages at run time (or builds nothing), so every job runs every week, and the
 #   key's "unchanged" output is not used. Each job says why in its "Rolling:" comment.
-# - Weekly packages: the Windows MSVC downloads (x64 and Arm64X), with their test results, are
-#   published as dated assets of the natron_testing release, openfx-misc-master-<platform>-<YYYYMMDD>-
-#   <commit>[-<name>].zip and -tests.txt (.github/tools/weekly-packages.sh), by the publish job, only
-#   on master (scheduled and manual runs of this repository) and only when the jobs that build and
-#   test them pass. Retention: the dated assets older than 30 days are deleted, except the two latest
-#   builds of each platform. The stable-name assets of natron_testing (natron-testing.yml) are never
-#   deleted by it.
+# - Weekly packages: the Windows MSVC downloads (x64 and Arm64X) and the macOS arm64 ones, with
+#   their test results, are published as dated assets of the natron_testing release,
+#   openfx-misc-master-<platform>-<YYYYMMDD>-<commit>[-<name>].zip (Windows) or .tar.gz (macOS)
+#   and -tests.txt (.github/tools/weekly-packages.sh), by the publish job (Windows) and the
+#   publish_macos job (macOS), only on master (scheduled and manual runs of this repository) and
+#   only when the jobs that build and test them pass. Retention: the dated assets older than 30
+#   days are deleted, except the two latest builds of each platform. The stable-name assets of
+#   natron_testing (natron-testing.yml) are never deleted by them.
 on:
   schedule:
     - cron: '17 3 * * 6' # every Saturday at 03:17 UTC (plug-ins; Natron runs on Sunday)
@@ -77,9 +79,10 @@ env:
   # as release.yml's OSMESA_RELEASE (the OSMESA_INSTALL_RELEASE repository variable, else the same
   # default: update both together), its asset listed in .github/parameters/osmesa-install.sha256
   OSMESA_RELEASE: ${{ vars.OSMESA_INSTALL_RELEASE || 'osmesa-mesa-25.0.7-llvm-19.1.7-r4' }}
-  # Natron's testing bundles of Windows MSVC (README.md's "Natron's testing bundles"; see
-  # windows_msvc below) are uploaded for the scheduled and manual runs on master of this
-  # repository only: never for other branches, tags or forks.
+  # Natron's testing bundles of Windows MSVC and macOS arm64 (README.md's "Natron's testing
+  # bundles"; see windows_msvc and macos below), and the weekly packages, are uploaded for the
+  # scheduled and manual runs on master of this repository only: never for other branches, tags
+  # or forks.
   NATRON_TESTING: >-
     ${{ github.repository == 'NatronGitHub/openfx-misc' && github.ref == 'refs/heads/master' &&
     (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
@@ -162,8 +165,8 @@ jobs:
             echo "publish=$NATRON_TESTING"; } >> "$GITHUB_OUTPUT"
 
   # The build key, recorded on every run (the weekly-key artifact): Natron's weekly_key.yml, pinned
-  # (the same commit in "uses:" and script_ref, and in the publish job: NATRON_CI). PREFIXes: the
-  # dated weekly packages of the publish job.
+  # (the same commit in "uses:" and script_ref, and in the publish and publish_macos jobs:
+  # NATRON_CI). PREFIXes: the dated weekly packages of the publish and publish_macos jobs.
   # Rolling: no build
   key:
     name: Build key
@@ -172,29 +175,47 @@ jobs:
     with:
       script_ref: e9e396d0ae98ff004a79a24b670f8969895f37fd # NATRON_CI
       tag: natron_testing
-      pattern: openfx-misc-master-windows-x86_64-msvc- openfx-misc-master-windows-arm64x-msvc-
+      pattern: openfx-misc-master-windows-x86_64-msvc- openfx-misc-master-windows-arm64x-msvc- openfx-misc-master-macos-arm64-
       key_inputs: ${{ needs.key_inputs.outputs.lines }}
 
+  # The release build (matrix.published) also makes macOS arm64's testing bundle and weekly
+  # packages: on master (scheduled and manual runs: NATRON_TESTING), once its load, unload, render
+  # and smoke tests have passed, Natron's testing bundles (Misc, CImg and Shadertoy, OpenGL only,
+  # at the root, and openfx-misc-testing/, as the Rocky Linux 9 ones of ci.yml) are uploaded as
+  # openfx-misc-build-macos_arm64-testing (kept 7 days), which natron-testing.yml publishes as
+  # openfx-misc-build-macos_arm64-testing.zip, and the downloads (package-release.sh: the full
+  # set, Shadertoy (OpenGL only: no OSMesa build here), DenoiseSharpen and NoOp, each a .tar.gz)
+  # with their test results, under dated names, as pkg-macos-arm64, which publish_macos puts on
+  # the natron_testing release. Its pkg output says that pkg-macos-arm64 was uploaded (only the
+  # release leg sets it: the other legs' empty value doesn't replace it).
   # Rolling: MacPorts (setup-macports) and the runner's Xcode
   macos:
     name: macOS 15 ${{ matrix.name }}
     if: inputs.only != 'windows-msvc' && inputs.only != 'windows'
-    timeout-minutes: 30
+    # release: also the standalone bundles' tests and the packages (the render and smoke tests
+    # alone take about 20 minutes)
+    timeout-minutes: ${{ matrix.published && 45 || 30 }}
     runs-on: macos-15
+    outputs:
+      pkg: ${{ steps.weekly.outputs.pkg }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # release: the macOS build of ci.yml (deployed, no OpenMP, as the macOS release build
-          # of release.yml: MacPorts' libomp has minos 15, so release bundles with it would not
-          # load on macOS 14). All these builds target the runner's macOS, not 14.0.
-          - name: release # the macOS build of ci.yml
+          # release: as the macOS build of release.yml (arm64 only, without the OSMesa Shadertoy;
+          # with the Test bundle and hostDemo): deployed, no OpenMP (MacPorts' libomp has minos
+          # 15, so release bundles with it would not load on macOS 14), for macOS 14.0 (Natron
+          # 2.6's baseline; OFX_DEPLOY_STRICT_MINOS: a bundled library for a newer macOS fails),
+          # with the standalone DenoiseSharpen and NoOp bundles (OFXMISC_STANDALONE_BUNDLES,
+          # installed in their own prefixes). The other builds target the runner's macOS, not 14.0.
+          - name: release # as the macOS build of release.yml
             config: release
             # (Python3_EXECUTABLE: MacPorts' Python, which has NumPy, for MatchGrade's Pitie ctests:
             # find_package(Python3) would take a framework Python first, without NumPy;
             # MATCHGRADE_REQUIRE_NUMPY: or a configure error)
-            options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DOFX_DEPLOY_BUNDLES=ON -DOFX_USE_OPENMP=OFF -DOFX_BUILD_HOSTDEMO=ON -DPython3_EXECUTABLE=/opt/local/bin/python3.14 -DMATCHGRADE_REQUIRE_NUMPY=ON
+            options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DOFX_DEPLOY_BUNDLES=ON -DOFX_USE_OPENMP=OFF -DOFX_BUILD_HOSTDEMO=ON -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 -DOFX_DEPLOY_STRICT_MINOS=ON '-DOFXMISC_STANDALONE_BUNDLES=DenoiseSharpen;NoOp' -DPython3_EXECUTABLE=/opt/local/bin/python3.14 -DMATCHGRADE_REQUIRE_NUMPY=ON
             rendertest: true
+            published: true
           - name: debug
             config: debug
             options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Debug -DPython3_EXECUTABLE=/opt/local/bin/python3.14 -DMATCHGRADE_REQUIRE_NUMPY=ON
@@ -225,8 +246,9 @@ jobs:
       - name: Target the runner's macOS
         # These builds are not uploaded, so they target the runner's macOS major version (e.g.
         # 15.0 on macos-15), not CMakeLists.txt's default 14.0. CMake reads
-        # MACOSX_DEPLOYMENT_TARGET at the first configure. The uploaded builds of ci.yml and the
-        # binary releases (release.yml) keep 14.0.
+        # MACOSX_DEPLOYMENT_TARGET at the first configure. The release build here (published), the
+        # uploaded builds of ci.yml and the binary releases (release.yml) keep 14.0.
+        if: ${{ !matrix.published }}
         run: |
           v=$(sw_vers -productVersion)
           m=${v%%.*}
@@ -234,21 +256,63 @@ jobs:
           echo "MACOSX_DEPLOYMENT_TARGET=$m.0" >> "$GITHUB_ENV"
       - name: Build
         id: build
-        # The bundles are installed in install-<config>/OFX/Plugins.
+        # The bundles are installed in install-<config>/OFX/Plugins. published: each bundle is an
+        # install component (as release.yml), the standalone DenoiseSharpen and NoOp in their own
+        # prefixes (their plug-ins are also in Misc.ofx.bundle: a host must not load both)
         run: |
           cmake -S . -B build -G Ninja ${{ matrix.options }}
           cmake --build build -j4
-          cmake --install build --prefix "$PWD/install-${{ matrix.config }}"
+          if [ "${{ matrix.published }}" = true ]; then
+            for c in Misc CImg Shadertoy Test hostDemo; do
+              cmake --install build --prefix "$PWD/install-${{ matrix.config }}" --component $c
+            done
+            cmake --install build --prefix "$PWD/install-denoisesharpen" --component DenoiseSharpen
+            cmake --install build --prefix "$PWD/install-noop" --component NoOp
+          else
+            cmake --install build --prefix "$PWD/install-${{ matrix.config }}"
+          fi
+      - name: Check the binaries (macOS 14.0, no bundled library)
+        # published: every plug-in binary targets macOS 14.0 (the minos of its LC_BUILD_VERSION:
+        # OFX_DEPLOY_STRICT_MINOS checks only bundled libraries), and no bundle has bundled
+        # libraries (a file in Contents/Libraries or Contents/Frameworks; osxDeploy.sh leaves an
+        # empty Contents/Libraries in every deployed bundle, as package-release.sh's bundled_libs
+        # allows); otool -L lists what each binary links
+        if: matrix.published
+        run: |
+          n=0
+          for f in install-*/OFX/Plugins/*.ofx.bundle/Contents/MacOS/*.ofx; do
+            [ -f "$f" ] || continue
+            n=$((n + 1))
+            otool -L "$f"
+            minos=$(vtool -show-build "$f" | awk '$1 == "minos" {print $2}' | sort -u)
+            [ "$minos" = 14.0 ] || { echo "::error::$f: minos '$minos', not 14.0"; exit 1; }
+          done
+          [ "$n" -gt 0 ] || { echo "::error::no plug-in binary in install-*/OFX/Plugins"; exit 1; }
+          for d in install-*/OFX/Plugins/*.ofx.bundle/Contents/{Libraries,Frameworks}; do
+            [ -z "$(ls -A "$d" 2> /dev/null)" ] || { echo "::error::$d: bundled libraries: $(ls -A "$d")"; exit 1; }
+          done
+          echo "$n binaries: minos 14.0, no bundled library"
       - name: Functional tests (ctest)
         # the per-pixel formulas that a render can't reach (tests/formulas), built with BUILD_TESTING (ON by default
         # in Debug builds), a few milliseconds; MatchGrade's Pitie check against pitie.py, where NumPy is installed
         if: contains(matrix.options, '-DBUILD_TESTING=ON') || contains(matrix.options, '-DCMAKE_BUILD_TYPE=Debug')
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
       - name: Load test
-        run: .github/tools/loadtest.sh install-${{ matrix.config }}
+        # (test-results/: the test results published with the weekly packages; published: the
+        # standalone bundles too)
+        run: |
+          mkdir -p test-results
+          { .github/tools/loadtest.sh install-${{ matrix.config }}
+            if [ "${{ matrix.published }}" = true ]; then
+              .github/tools/loadtest.sh install-denoisesharpen
+              .github/tools/loadtest.sh install-noop
+            fi; } 2>&1 | tee test-results/loadtest.txt
       - name: Unload test
         # dlclose() really unloads each binary (CImg.ofx too, on macOS: #449)
-        run: .github/tools/unloadtest.sh install-${{ matrix.config }}
+        run: |
+          prefixes=(install-${{ matrix.config }})
+          [ "${{ matrix.published }}" != true ] || prefixes+=(install-denoisesharpen install-noop)
+          .github/tools/unloadtest.sh "${prefixes[@]}" 2>&1 | tee test-results/unloadtest.txt
       # (the release build: matrix.rendertest; OpenMP pow2: only the renders of matrix.rendertest_only)
       - name: Render test (hostDemo)
         if: matrix.rendertest || matrix.rendertest_only
@@ -264,12 +328,63 @@ jobs:
             jobs=$(( jobs / 2 > 1 ? jobs / 2 : 1 ))
             export OMP_NUM_THREADS=2
           fi
-          .github/tools/rendertest.sh -j "$jobs" install-${{ matrix.config }}
+          .github/tools/rendertest.sh -j "$jobs" install-${{ matrix.config }} 2>&1 | tee test-results/rendertest.txt
       - name: Smoke test (hostDemo, all plug-ins)
-        # also after a failed render test (or load test): its results are independent
+        # also after a failed render test (or load test): its results are independent. published:
+        # also the standalone bundles, with the full set's hostDemo (as release.yml)
         if: matrix.rendertest && !cancelled() && steps.build.outcome == 'success'
-        timeout-minutes: 15
-        run: .github/tools/smoketest.sh install-${{ matrix.config }}
+        timeout-minutes: 20
+        run: |
+          mkdir -p test-results
+          { .github/tools/smoketest.sh install-${{ matrix.config }}
+            if [ "${{ matrix.published }}" = true ]; then
+              SMOKETEST_BUNDLES="net.sf.openfx.DenoiseSharpen:1" HOSTDEMO="$PWD/install-${{ matrix.config }}/bin/hostDemo" \
+                  .github/tools/smoketest.sh install-denoisesharpen
+              SMOKETEST_BUNDLES="net.sf.openfx.NoOpPlugin:1" HOSTDEMO="$PWD/install-${{ matrix.config }}/bin/hostDemo" \
+                  .github/tools/smoketest.sh install-noop
+            fi; } 2>&1 | tee test-results/smoketest.txt
+      # published, on master (NATRON_TESTING): the steps below run only when every test above has
+      # passed, so that only tested bundles and packages are uploaded
+      - name: Natron's testing bundles
+        # Misc, CImg and Shadertoy (OpenGL only) at the root, and openfx-misc-testing/, as ci.yml's
+        if: matrix.published && env.NATRON_TESTING == 'true'
+        run: |
+          .github/tools/package-release.sh --natron-testing --platform macos-arm64 --out NatronTesting \
+              --full install-${{ matrix.config }}/OFX/Plugins --shadertoy-gl install-${{ matrix.config }}/OFX/Plugins
+      - name: Upload Natron's testing bundles
+        if: matrix.published && env.NATRON_TESTING == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          # natron-testing.yml publishes it as openfx-misc-build-macos_arm64-testing.zip
+          name: openfx-misc-build-macos_arm64-testing
+          path: NatronTesting
+          if-no-files-found: error
+          retention-days: 7
+      - name: Weekly packages
+        # the downloads, as release.yml's (without the OSMesa Shadertoy), under the dated names that
+        # publish_macos puts on the natron_testing release (.github/tools/weekly-packages.sh)
+        if: matrix.published && env.NATRON_TESTING == 'true'
+        run: |
+          .github/tools/package-release.sh --platform macos-arm64 --out dist \
+              --full install-${{ matrix.config }}/OFX/Plugins --shadertoy-gl install-${{ matrix.config }}/OFX/Plugins \
+              --denoisesharpen install-denoisesharpen/OFX/Plugins --noop install-noop/OFX/Plugins
+          .github/tools/weekly-packages.sh macos-arm64 dist weekly test-results/loadtest.txt test-results/unloadtest.txt \
+              test-results/rendertest.txt test-results/smoketest.txt
+      - name: Upload the weekly packages
+        if: matrix.published && env.NATRON_TESTING == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: pkg-macos-arm64
+          path: weekly
+          if-no-files-found: error
+          # 4 days: a job that got no runner is rerun for up to 3 days, and a rerun of
+          # publish_macos must still find it
+          retention-days: 4
+          compression-level: 0
+      - name: Weekly packages uploaded
+        id: weekly
+        if: matrix.published && env.NATRON_TESTING == 'true'
+        run: echo "pkg=true" >> "$GITHUB_OUTPUT"
 
   # Rolling: apt-get on the ubuntu-24.04 image
   linux:
@@ -820,13 +935,13 @@ jobs:
           retention-days: 4
           compression-level: 0
 
-  # The weekly packages (the weekly rules, above): the pkg-* artifacts of windows_msvc (x64) and
-  # windows_msvc_arm (Arm64X), uploaded only after their tests, become dated assets of the
-  # natron_testing release, with the build key of each build; then the dated builds of each PREFIX
-  # older than 30 days are deleted, except the two latest. Natron's weekly_release.yml, pinned
-  # (NATRON_CI, as the key job). Only on master (scheduled and manual runs of this repository), and
-  # only when every job in "needs" passed: a failed build or test publishes nothing, and the last
-  # published builds stay.
+  # The Windows weekly packages (the weekly rules, above): the pkg-windows-* artifacts of
+  # windows_msvc (x64) and windows_msvc_arm (Arm64X), uploaded only after their tests, become
+  # dated assets of the natron_testing release, with the build key of each build; then the dated
+  # builds of each PREFIX older than 30 days are deleted, except the two latest. Natron's
+  # weekly_release.yml, pinned (NATRON_CI, as the key job). Only on master (scheduled and manual
+  # runs of this repository), and only when every job in "needs" passed: a failed build or test
+  # publishes nothing, and the last published builds stay.
   # Rolling: no build (publishes the artifacts of this run)
   publish:
     name: Publish the weekly packages
@@ -840,4 +955,26 @@ jobs:
       tag: natron_testing
       pattern: openfx-misc-master-windows-x86_64-msvc- openfx-misc-master-windows-arm64x-msvc-
       key_inputs: ${{ needs.key.outputs.inputs }}
-      artifacts: pkg-*
+      # (not pkg-*: pkg-macos-arm64 is publish_macos's)
+      artifacts: pkg-windows-*
+
+  # The macOS arm64 weekly packages (the weekly rules, above): pkg-macos-arm64, which the macos job's
+  # release build uploads only after its tests, as the publish job. A job of its own, so that the
+  # Windows and the macOS packages don't hold each other back (macOS runners are scarce): it needs
+  # only the release leg of the macos matrix, through its pkg output (needs.macos.result is that of
+  # every leg), and runs even if another leg failed (!cancelled()). The macOS prefix only: each
+  # publication prunes its own PREFIXes.
+  # Rolling: no build (publishes the artifacts of this run)
+  publish_macos:
+    name: Publish the macOS weekly packages
+    needs: [key_inputs, key, macos]
+    if: ${{ !cancelled() && needs.key_inputs.outputs.publish == 'true' && needs.key.result == 'success' && needs.macos.outputs.pkg == 'true' }}
+    permissions:
+      contents: write # the natron_testing release and its assets
+    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@e9e396d0ae98ff004a79a24b670f8969895f37fd # NATRON_CI
+    with:
+      script_ref: e9e396d0ae98ff004a79a24b670f8969895f37fd # NATRON_CI
+      tag: natron_testing
+      pattern: openfx-misc-master-macos-arm64-
+      key_inputs: ${{ needs.key.outputs.inputs }}
+      artifacts: pkg-macos-arm64
