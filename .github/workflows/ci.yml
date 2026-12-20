@@ -97,7 +97,8 @@ on:
       - README-hosts.txt
       - gpl-header-c.txt
       - .gitignore
-      # the tests against the reference host and in Resolve, run locally only
+      # the tests against the reference host and in Resolve, run locally only (the Ubuntu job, and the
+      # changes job when that job is skipped, collect tests/nuke without running it)
       - 'tests/nuke/**'
       - 'tests/resolve/**'
       # the other workflows and their parameters
@@ -188,6 +189,8 @@ jobs:
     #     Objective-C++ source or header (the guide: MSVC's and MinGW's headers define macros such as near).
     # - README.md: when the Ubuntu job would be skipped, its README plug-in list check runs here, and a
     #   failure runs the Ubuntu job (a required check), which reports it.
+    # - tests/nuke: the same for its collection (pytest --collect-only, which runs the tables' checks at
+    #   import), when the Ubuntu job would be skipped and a file under tests/nuke changed.
     # Each is false only when the diff was made and allows it; on any doubt (no merge commit, a failed
     # step or grep) the jobs run. continue-on-error: a failure here leaves them empty, so the jobs run,
     # and doesn't make the run red.
@@ -260,6 +263,17 @@ jobs:
                ! python3 .github/tools/plugin-table.py check-readme .; then
               echo "::error::the plug-in list of README.md is wrong: the Ubuntu job runs to report it"
               full=true
+            fi
+            # tests/nuke is ignored, but its collection is checked in the Ubuntu job: the same, with the
+            # pytest of Ubuntu (under a minute, mostly apt; an apt failure also runs the job)
+            if [ "$full" = false ] && match -qzE '^tests/nuke/' "$files"; then
+              if ! { sudo apt-get update -qq && sudo apt-get install -y -qq python3-pytest > /dev/null; }; then
+                echo "::warning::python3-pytest could not be installed: the Ubuntu job runs to collect tests/nuke"
+                full=true
+              elif ! python3 -m pytest --collect-only -qq tests/nuke; then
+                echo "::error::tests/nuke does not collect: the Ubuntu job runs to report it"
+                full=true
+              fi
             fi
             # last, so that a grep error in any test above, the README one included, runs every job
             if [ "$failed" = true ]; then
@@ -406,11 +420,17 @@ jobs:
         # libgl1-mesa-dri: EGL and Mesa llvmpipe, for hostDemo --gpu=opengl (Shadertoy, TestOpenGL);
         # python3-numpy: MatchGrade's Pitie check (ctest functional_matchgrade_pitie_*);
         # libopencolorio-dev: MatchGrade's OpenColorIO comparisons (ctest functional_matchgrade_core),
-        # built only here
+        # built only here; python3-pytest: the collection of tests/nuke
         run: |
           sudo apt-get update
           sudo apt-get install -y libglu1-mesa-dev libgl-dev libexpat1-dev cmake ninja-build \
-              libegl1 libegl-mesa0 libgl1-mesa-dri ccache python3-numpy libopencolorio-dev
+              libegl1 libegl-mesa0 libgl1-mesa-dri ccache python3-numpy libopencolorio-dev python3-pytest
+      - name: Collect tests/nuke (no reference host)
+        # the tests against the reference host run locally only, but their collection runs the
+        # checks of their tables at import (case names, known differences and their twins, the
+        # issues, the parameter tables): an error there fails here, in under a second. Every test is
+        # only collected, none runs. Also run by the changes job when only tests/nuke changed.
+        run: python3 -m pytest --collect-only -qq tests/nuke
       - name: ccache directory and key
         id: ccache
         # CCACHE_DIR in the workspace (also in a container, where the workspace is mounted); the key's
