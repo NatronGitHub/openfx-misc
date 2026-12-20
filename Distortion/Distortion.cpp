@@ -132,7 +132,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "- Set Output Mode to \"STMap\" in LensDistortion.\n" \
     "- feed the LensDistortion output into the UV input of STMap, and feed the footage into the Source input of STMap.\n" \
     "\n" \
-    "With extreme parameters (beyond a fold of the model), the model has no inverse at some output pixels: no source position maps to them, and Undistort gives transparent black there (versions 2 to 4 give the last estimate of the inverse).\n" \
+    "With extreme parameters (beyond a fold of the model), the model has no inverse at some output pixels: no source position maps to them, and LensDistortion gives transparent black there (versions 2 to 4 give the last estimate of the inverse).\n" \
     "This plugin concatenates transforms upstream."
 
 #define kPluginLensDistortionIdentifier "net.sf.openfx.LensDistortion"
@@ -273,10 +273,12 @@ constexpr int kPluginVersionAlphaOnlyRedIs0 = 3;
 //              keeps Distort). The Nuke model matches the tests/nuke reference (its K1 and K2 are the
 //              reference's first and second radial denominator coefficients); new Twist and Scale
 //              parameters of the Nuke model (anamorphic lens), with defaults that keep the output.
-//              Undistort is transparent black where the model has no inverse. Where the model (or an
-//              upstream transform) minifies, the source footprint of the output pixel comes from the
-//              model, and the filter's kernel is stretched over it (a separable kernel, as in IDistort and
-//              STMap 3 without a blur; Box: the mean over the footprint; Impulse: still a point sample).
+//              Undistort is transparent black where the model has no inverse (its solver does not converge,
+//              or finds a root on a mirrored or rotated branch of the model, #600), and so is Distort with
+//              PanoTools, whose undistort is solved (#600). Where the model (or an upstream transform)
+//              minifies, the source footprint of the output pixel comes from the model, and the filter's
+//              kernel is stretched over it (a separable kernel, as in IDistort and STMap 3 without a blur;
+//              Box: the mean over the footprint; Impulse: still a point sample).
 //              (#271, in versions 5.0 and the obsolete 2.1, 3.1 and 4.1, not released yet) the (Un)premult
 //              checkbox, which did nothing, is secret (no minor bump: rendered pixels are unchanged).
 //              Squeeze, Twist and Scale range over 0.1..10, -180..180 and 0.1..100, as in the tests/nuke
@@ -292,7 +294,7 @@ constexpr int kPluginVersionAlphaOnlyRedIs0 = 3;
 #define kPluginVersionLensDistortionMajor 5 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionLensDistortionMinor 1 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionLensDistortionMinorV4 1 // the minor version of the obsolete versions 2, 3 and 4
-// LensDistortion 5: Direction defaults to Undistort, Undistort is transparent black where the model has no
+// LensDistortion 5: Direction defaults to Undistort, the output is transparent black where the model has no
 // inverse, and the filter is stretched where the model minifies (LensBehaviour::eV5)
 constexpr int kPluginVersionLensDistortion5 = 5;
 // the first LensDistortion version with the new Clamp and Deringing (FilterClampEnum::eFilterClampNegative)
@@ -495,7 +497,7 @@ enum class LensBehaviour {
     // versions 2 to 4: Undistort gives the solver's last iterate where the model has no inverse, and the
     // filter always samples one source pixel (its ordinary interpolation)
     eV4,
-    // version 5: Undistort is transparent black where the model has no inverse, and where the model (or an
+    // version 5: transparent black where the model has no inverse, and where the model (or an
     // upstream transform) minifies, the filter covers the source footprint of the output pixel
     eV5,
 };
@@ -1557,6 +1559,38 @@ isFinite(const Jacobian &J)
     return isFinite(J.xx) && isFinite(J.xy) && isFinite(J.yx) && isFinite(J.yy);
 }
 
+// The map undistort (if undistortMap) or distort of the model is on the image's branch at (x, y): both eigenvalues
+// of its Jacobian J have a positive real part (det(J) > 0 and trace(J) > 0), by forward differences of the step of
+// the Newton solvers (DistortionModel.cpp), where (gx, gy) is its value at (x, y). A root of the numerical inverse
+// of that map where they do not is on another branch of the model, not on the one that the image continues:
+// mirrored beyond a fold or a pole (det(J) <= 0), or rotated by 180 degrees, where both the radial and the
+// tangential scale are negative (det(J) > 0, trace(J) < 0; e.g. PanoTools beyond r = 11^(1/3) with a = -0.1).
+// On the image's branch, J is close to a positive multiple of the identity near the centre, and its real eigenvalues
+// reach 0 (det(J) = 0, a fold) before they can turn negative. The twist and the lens rotation conjugate J, which
+// keeps its eigenvalues; for a radial model, whose J is symmetric, a positive diagonal squeeze keeps both signs.
+static bool
+lensMapOnImageBranch(const DistortionModel &model,
+                            bool undistortMap,
+                            double x,
+                            double y,
+                            double gx,
+                            double gy)
+{
+    const double h = 1e-3;
+    double gx10, gy10, gx01, gy01;
+    if (undistortMap) {
+        model.undistort(x + h, y, &gx10, &gy10);
+        model.undistort(x, y + h, &gx01, &gy01);
+    } else {
+        model.distort(x + h, y, &gx10, &gy10);
+        model.distort(x, y + h, &gx01, &gy01);
+    }
+    const double det = (gx10 - gx) * (gy01 - gy) - (gx01 - gx) * (gy10 - gy);
+    const double trace = (gx10 - gx) + (gy01 - gy);
+
+    return det > 0. && trace > 0.; // false for NaN
+}
+
 // The footprint in the source of the output pixel (x, y) of LensDistortion: the Jacobian of the
 // output-to-source map, by forward differences over one pixel.
 // Precondition: (sx, sy) is the source position of the pixel's center, i.e. the image of (x + 0.5, y + 0.5)
@@ -2084,7 +2118,7 @@ struct DistortionSourcePosition
     Jacobian S = kIdentityJacobian; // its derivatives over the output position (unused by Impulse)
     double a = 1.; // the UV alpha (IDistort and STMap)
     double blur = 0.; // the Blur Channel, in full-scale (square, in version 3) pixels (IDistort and STMap)
-    bool noInverse = false; // LensDistortion 5, Undistort: no source position
+    bool noInverse = false; // LensDistortion 5: no source position (the model has no inverse there)
     bool modelFootprint = false; // LensDistortion 5: the footprint from the model, M (stretches the filter)
     Jacobian M = kIdentityJacobian;
 };
@@ -2297,20 +2331,34 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::lensSour
                                                                                           DistortionSourcePosition* p) const
 {
     assert(_distortionModel);
-    if (_direction == eDirectionDistort) {
-        _distortionModel->undistort( x + 0.5,
-                                     y + 0.5,
-                                     &p->sx, &p->sy);
-    } else if (_lensBehaviour == LensBehaviour::eV5) {
-        // version 5: transparent black where the model has no inverse (the solver did not converge):
-        // no source position maps to this output pixel, so there is nothing to sample. This only
-        // happens with extreme parameters (beyond a fold of the model, e.g. a strong K2, or a Scale
-        // of 0.5 with a Twist, near the corners).
-        p->noInverse = !_distortionModel->distortConverged(x + 0.5, y + 0.5, &p->sx, &p->sy);
+    const DistortionModel& model = *_distortionModel;
+    const bool distort = (_direction == eDirectionDistort); // the output-to-source map is undistort
+    if (_lensBehaviour == LensBehaviour::eV5) {
+        // version 5: transparent black where the model has no inverse at this output pixel: where the
+        // output-to-source map is solved (distort for Undistort with most models, undistort for Distort with
+        // PanoTools) and its solver does not converge, or converges to a root on a mirrored or rotated branch of
+        // the model, where the closed-form map is not on the image's branch (lensMapOnImageBranch(): det > 0 and
+        // trace > 0; e.g. Nuke K1 0.5, K2 -0.02, beyond the pole of its radial factor). No source position maps
+        // to this output pixel there, so there is nothing to sample. This only happens with extreme parameters
+        // (beyond a fold or a pole of the model, e.g. a strong K2, or a Scale of 0.5 with a Twist, near the
+        // corners). The branch test is the one that the RoD of the other direction makes where it solves the same
+        // map (lensDistortionRoDEdges()).
+        p->noInverse = distort ? !model.undistortConverged(x + 0.5, y + 0.5, &p->sx, &p->sy) :
+                                 !model.distortConverged(x + 0.5, y + 0.5, &p->sx, &p->sy);
+        if ( !p->noInverse && (distort ? model.undistortIsNumerical() : model.distortIsNumerical()) ) {
+            // the closed-form map, the inverse of the solved one, at the root
+            double cx, cy;
+            if (distort) {
+                model.distort(p->sx, p->sy, &cx, &cy);
+            } else {
+                model.undistort(p->sx, p->sy, &cx, &cy);
+            }
+            p->noInverse = !lensMapOnImageBranch(model, /*undistortMap=*/ !distort, p->sx, p->sy, cx, cy);
+        }
+    } else if (distort) {
+        model.undistort(x + 0.5, y + 0.5, &p->sx, &p->sy);
     } else {
-        _distortionModel->distort( x + 0.5,
-                                   y + 0.5,
-                                   &p->sx, &p->sy);
+        model.distort(x + 0.5, y + 0.5, &p->sx, &p->sy);
     }
     // version 5: the footprint from the model (Impulse is a point sample by definition)
     p->modelFootprint = (_lensBehaviour == LensBehaviour::eV5) && !p->noInverse &&
@@ -4689,19 +4737,21 @@ DistortionPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
 //   k1=-1, G sends the unit circle to infinity, but the source corners are outside it.
 // The non-converged results can be 1e12 pixels away even for ordinary parameters. A sample is
 // converged if the render's solver converged, or else a more robust one (distortConverged), and G
-// is orientation-preserving there (not a root on a mirrored branch). If all samples converged,
+// is on the image's branch there (lensMapOnImageBranch(): not a root on a mirrored or rotated
+// branch). If all samples converged,
 // the RoD is their bounding box, as before. Otherwise, the non-converged samples are not used:
-// - the RoD contains the format and the source RoD: beyond a fold, the render shows a mirrored
-//   copy of the source, which may be visible inside the format (e.g. Nuke k1=1), and must not be
-//   cropped (Natron clips an infinite RoD to the union of the inputs and the format, so its
-//   output there is unchanged);
+// - the RoD contains the format and the source RoD: beyond a fold, the render, which maps the output
+//   by G in closed form (only a solved map is checked for such roots, lensSourcePosition()),
+//   shows a mirrored copy of the source, which may be visible inside the format (e.g. Nuke k1=1,
+//   Distort), and must not be cropped (Natron clips an infinite RoD to the union of the inputs and
+//   the format, so its output there is unchanged);
 // - and the boundary of the distorted image is found by casting rays in the output from the
 //   image of the source RoD center, with G only (in closed form). Along each ray, the image ends
-//   where G maps the point outside of the source RoD, or where G stops being orientation-
-//   preserving (det(J_G) <= 0, a fold). The mirrored copy outside of the format is not in the
+//   where G maps the point outside of the source RoD, or where G leaves the image's branch
+//   (det(J_G) <= 0, a fold, or trace(J_G) <= 0). The mirrored copy outside of the format is not in the
 //   RoD (as on master for e.g. Nuke k1=0.1, whose sample points all converge).
 //
-// G is orientation-preserving at (x,y), and maps it into the source RoD: (x,y) is in the image.
+// G is on the image's branch at (x,y), and maps it into the source RoD: (x,y) is in the image.
 struct LensDistortionImageTest
 {
     const DistortionModel& model;
@@ -4716,28 +4766,22 @@ struct LensDistortionImageTest
             return false;
         }
 
-        return orientationPreserving(x, y, gx, gy);
+        return onImageBranch(x, y, gx, gy);
     }
 
-    // det(J_G) > 0 at (x,y)
-    bool orientationPreserving(double x, double y) const
+    // G is on the image's branch at (x,y): det(J_G) > 0 and trace(J_G) > 0 (lensMapOnImageBranch())
+    bool onImageBranch(double x, double y) const
     {
         double gx, gy;
         G(x, y, &gx, &gy);
 
-        return orientationPreserving(x, y, gx, gy);
+        return onImageBranch(x, y, gx, gy);
     }
 
-    // det(J_G) > 0 at (x,y), (gx,gy) = G(x,y)
-    bool orientationPreserving(double x, double y, double gx, double gy) const
+    // the same, where (gx,gy) = G(x,y)
+    bool onImageBranch(double x, double y, double gx, double gy) const
     {
-        const double h = 1e-3; // for finite differences, as in the Newton solvers
-        double gx10, gy10, gx01, gy01;
-        G(x + h, y, &gx10, &gy10);
-        G(x, y + h, &gx01, &gy01);
-        const double det = (gx10 - gx) * (gy01 - gy) - (gx01 - gx) * (gy10 - gy);
-
-        return det > 0.;
+        return lensMapOnImageBranch(model, /*undistortMap=*/ distort, x, y, gx, gy);
     }
 
     void G(double x, double y, double* gx, double* gy) const
@@ -4878,7 +4922,7 @@ lensDistortionRoDRays(const LensDistortionImageTest& inImage,
 
 // LensDistortion's RoD, first stage: the images of points along the edges of the source RoD (srcRodPixel, in pixels) by
 // the inverse of the render map (distort for Distort, undistort for Undistort), into *rodPixel where they converged
-// (and, for a numerical inverse, are not on a mirrored branch), else into *rodPixelNonConverged. Returns true if they
+// (and, for a numerical inverse, are on the image's branch), else into *rodPixelNonConverged. Returns true if they
 // all converged.
 static bool
 lensDistortionRoDEdges(const DistortionModel& model,
@@ -4913,11 +4957,11 @@ lensDistortionRoDEdges(const DistortionModel& model,
     const LensDistortionImageTest inImage = { *distortionModel, distort, srcRodPixel };
     auto addSample = [&](double x, double y) {
         double xo, yo;
-        // if F is computed numerically: converged, and not on a mirrored branch (G(xo,yo) is
+        // if F is computed numerically: converged, and on the image's branch (G(xo,yo) is
         // (x,y), on the boundary of the source RoD, up to the residual: only test the
-        // orientation). A closed-form F gives the same points as before.
+        // branch). A closed-form F gives the same points as before.
         const bool converged = ( distort ? distortionModel->distortConverged(x, y, &xo, &yo) : distortionModel->undistortConverged(x, y, &xo, &yo) ) &&
-                               ( !fNumerical || inImage.orientationPreserving(xo, yo) );
+                               ( !fNumerical || inImage.onImageBranch(xo, yo) );
         OfxRectD& r = converged ? *rodPixel : *rodPixelNonConverged;
         allConverged = allConverged && converged;
         r.x1 = (std::min)(r.x1, xo);
@@ -4944,8 +4988,8 @@ lensDistortionRoDEdges(const DistortionModel& model,
 }
 
 // LensDistortion's RoD where an edge point did not converge: the RoD contains the format and the source RoD (a
-// mirrored copy of the source may be visible there), and the rays cast from the image of the source RoD center
-// (lensDistortionRoDRays), if it is in the image; else the non-converged points
+// mirrored copy of the source, through the closed-form G, may be visible there), and the rays cast from the image
+// of the source RoD center (lensDistortionRoDRays), if it is in the image; else the non-converged points
 static void
 lensDistortionRoDFallback(const DistortionModel& model,
                           bool distort,

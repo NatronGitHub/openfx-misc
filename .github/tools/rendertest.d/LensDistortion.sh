@@ -43,6 +43,27 @@ tests+=(
     "LensDistortion undistort twist 45 scale 2,0.5|net.sf.openfx.LensDistortion|general|float|mean=-0.0598,1.1396,1,1||-i Source=checker:16 k1=0.05 center=0.5,0 anamorphicTwist=45 anamorphicScale=2,0.5 outputMode=STMap --frames 0 --window 100,250,200,330 lens=1"
     "LensDistortion undistort twist 20 scale 1.2,0.9|net.sf.openfx.LensDistortion|general|float|mean=0.2538,0.57,1,1||-i Source=checker:16 k1=0.05 center=0.5,0 anamorphicTwist=20 anamorphicScale=1.2,0.9 outputMode=STMap --frames 0 --window 100,250,200,330 lens=1"
 
+    # LensDistortion 5 Undistort is transparent black where the solver's root is on a mirrored branch of the model
+    # (#600): with K1 0.5 and K2 -0.02, the radial factor 1 + K1 r^2 + K2 r^4 vanishes at r = 5.2, and beyond that
+    # pole the distorted radius grows again, mirrored through the center. Output pixel (192,80), inside the RoD,
+    # has its only root there, at the source position (1701.9, 1950.4), above and right of the image although the
+    # pixel is near its bottom left corner (its STMap was u, v = 2.364, 3.386, opaque). The pixel (192,82), two
+    # rows above, has its root on the image's branch, at (-250.7, -461.2): u, v = -0.348, -0.801, kept.
+    "LensDistortion undistort mirrored root|net.sf.openfx.LensDistortion|general|float|tol=1e-6+mean=0,0,0,0||-i Source=checker:16 k1=0.5 k2=-0.02 outputMode=STMap --frames 0 --window 192,80,193,81"
+    "LensDistortion undistort root on the image's branch|net.sf.openfx.LensDistortion|general|float|tol=1e-4+mean=-0.34815,-0.80071,1,1||-i Source=checker:16 k1=0.5 k2=-0.02 outputMode=STMap --frames 0 --window 192,82,193,83"
+    # The same for Distort with PanoTools, whose undistort is solved (#600): with a -0.1, the distorted radius
+    # r (1.1 - 0.1 r^3) has a maximum of 1.157 (in half heights) at r = 1.40, so that the output pixel (100,20),
+    # inside the RoD (the bounding box of the distorted source edges), has no undistorted position. It is
+    # transparent black (its STMap was the solver's last estimate, u, v = -4.106, -5.839, opaque); the pixel
+    # (200,100), where the solver converges, keeps u, v = 0.287, 0.187.
+    "LensDistortion PanoTools distort beyond the fold|net.sf.openfx.LensDistortion|general|float|tol=1e-6+mean=0,0,0,0||-i Source=checker:16 model=7 pt_a=-0.1 direction=0 outputMode=STMap --frames 0 --window 100,20,101,21"
+    "LensDistortion PanoTools distort inside the fold|net.sf.openfx.LensDistortion|general|float|tol=1e-4+mean=0.28689,0.18685,1,1||-i Source=checker:16 model=7 pt_a=-0.1 direction=0 outputMode=STMap --frames 0 --window 200,100,201,101"
+    # Beyond r = 11^(1/3) = 2.22, both the radial and the tangential scale of that map are negative: the solver
+    # converges at (120,10), near the bottom left corner, to a root rotated by 180 degrees through the centre,
+    # beyond the top right corner (its STMap was u, v = 1.14, 1.43), where the determinant of the Jacobian is
+    # positive but its trace is negative. Transparent black too.
+    "LensDistortion PanoTools distort rotated root|net.sf.openfx.LensDistortion|general|float|tol=1e-6+mean=0,0,0,0||-i Source=checker:16 model=7 pt_a=-0.1 direction=0 outputMode=STMap --frames 0 --window 120,10,121,11"
+
     # LensDistortion 5 (#302): where the model minifies (Scale 3, or 1/3 with Undistort: three source pixels
     # per output pixel), the filter's kernel is stretched over the footprint of the output pixel, so a
     # one-pixel checker averages to 0.5. The filter's ordinary interpolation (version 4, here with a K1 of
