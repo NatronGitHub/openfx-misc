@@ -23,4 +23,27 @@ tests+=(
     # the two-pass (separable) prefilter of the axis-swapped transforms, in tiles: Reformat's Turn and a
     # Transform rotation by 90 degrees (https://github.com/NatronGitHub/openfx-supportext/pull/291)
     "Reformat prefilter turn tile|net.sf.openfx.Reformat|filter|float|nonconst+tile||-i Source=checker:3 reformatType=Scale reformatScale=0.3,0.45 turn=1 filter=Lanczos6 downscaleFiltering=Exact --frames 0 --window 40,40,160,140"
+
+    # Keep Origin (#617): the output format starts at the input format's lower-left corner instead of (0, 0).
+    # The input's RoD (its format in hostDemo, Use Source RoD) is 160,50-320,250 in canonical coordinates; To Box
+    # 100x100 of PAR 1, Distort: the output is 160,50-260,150 in canonical coordinates, and 0,0-100,100 without
+    # Keep Origin. hostDemo keeps the output at the PAR of the PAL project (16/15), so the bounds, in its pixels, are
+    # 150,50-244,150 and 0,0-94,100.
+    "Reformat to box, keep origin|net.sf.openfx.Reformat|filter|float|bounds=150,50,244,150||-i Source=rod:160,50,320,250 reformatType=1 boxSize=100,100 resize=Distort keepOrigin=1 --frames 0"
+    "Reformat to box, origin 0|net.sf.openfx.Reformat|filter|float|bounds=0,0,94,100||-i Source=rod:160,50,320,250 reformatType=1 boxSize=100,100 resize=Distort --frames 0"
+    # Keep Origin with a box PAR of 2: the origin is the input's corner in output pixels, rounded (171 / 2 = 85.5
+    # gives pixel 86, x 172 in canonical coordinates), and the 100x100 box is 200 wide: 172,50-372,150, which are
+    # 161.25,50-348.75,150 in hostDemo's pixels
+    "Reformat to box PAR 2, keep origin|net.sf.openfx.Reformat|filter|float|bounds=161,50,349,150||-i Source=rod:171,50,331,250 reformatType=1 boxSize=100,100 boxPar=2 resize=Distort keepOrigin=1 --frames 0"
+    # Keep Origin with Resize None and Center: the input (160 by 200) is centred in the box, which starts at the
+    # input's corner: -30,-50-130,150 moved by 160,50 is 130,0-290,200 (121.875,0-271.875,200 in hostDemo's pixels)
+    "Reformat none, center, keep origin|net.sf.openfx.Reformat|filter|float|bounds=121,0,272,200||-i Source=rod:160,50,320,250 reformatType=1 boxSize=100,100 resize=None reformatCentered=1 keepOrigin=1 --frames 0"
+    # Keep Origin with Resize None, Turn and no Center: the turned input (200 by 160) starts at the input's corner,
+    # 160,50-360,210 (150,50-337.5,210 in hostDemo's pixels)
+    "Reformat none, turn, keep origin|net.sf.openfx.Reformat|filter|float|bounds=150,50,338,210||-i Source=rod:160,50,320,250 reformatType=1 boxSize=100,100 resize=None reformatCentered=0 turn=1 keepOrigin=1 --frames 0"
+    # Keep Origin moves the content with the format: autocrop.pfm at pixel 100,50 is white at 110-142, 58-74; scaled
+    # by 2 from its corner, the white is at 120-184, 66-98, and black below and left of it (without Keep Origin, it
+    # would be at 220-284, 116-148)
+    "Reformat scale 2, keep origin, white|net.sf.openfx.Reformat|filter|float|tol=1e-4+mean=1,1,1,1||-i Source=file:autocrop.pfm@100,50 reformatType=Scale reformatScale=2,2 filter=Impulse keepOrigin=1 --frames 0 --window 125,70,180,95"
+    "Reformat scale 2, keep origin, black|net.sf.openfx.Reformat|filter|float|tol=1e-4+mean=0,0,0,1||-i Source=file:autocrop.pfm@100,50 reformatType=Scale reformatScale=2,2 filter=Impulse keepOrigin=1 --frames 0 --window 100,50,115,62"
 )
