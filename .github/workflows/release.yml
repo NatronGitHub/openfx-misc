@@ -389,9 +389,10 @@ jobs:
           git log -1 --format='source: %H %s'
           git -C .release-tools log -1 --format='release tools: %H %s'
           "$TOOLS"/check-release-source.sh
-      - name: Install MacPorts (cached), CMake, Ninja, GNU sed and libomp
+      - name: Install MacPorts (cached), CMake, Ninja, GNU sed, libomp and NumPy
         # gsed is needed by openfx/Support/include/osxDeploy.sh. See
-        # .github/parameters/setup-macports.yaml (shared with ci.yml and nightly.yml).
+        # .github/parameters/setup-macports.yaml (shared with ci.yml and nightly.yml, and so is the
+        # cache): NumPy is for their MatchGrade ctests, unused here (BUILD_TESTING=OFF).
         uses: melusina-org/setup-macports@103eded5f10979e927bffcd6d0b86cbbdb2c3bb3 # v1.1.6
         with:
           parameters: .release-tools/.github/parameters/setup-macports.yaml
