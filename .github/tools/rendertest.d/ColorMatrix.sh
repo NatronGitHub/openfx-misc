@@ -30,4 +30,9 @@ tests+=(
     # suppressed, so that every channel is +inf), Saturation 1 (0 inf: the input) and Saturation 0 with the Maximum
     # luminance (the luminance, +inf). The sign of an expected infinity is checked on the output image.
     "ColorMatrix infinity|net.sf.openfx.ColorMatrixPlugin|filter|float|tol=1e-6+max=inf,0.0005,0.0005,0.001||-i Source=file:infsrc.pfm+infsrc.alpha.pfm -i Mask=none premult=1 outputBlue=0,0,2,0 --frames 0 --window 0,0,1,1"
+    # The (un)premult rule of ColorMatrix 3 (SupportExt #414): A is on by default, but with (Un)premult alpha is left
+    # out (an alpha row that doubles it changes nothing), and the colour is multiplied back by the input alpha 0.5.
+    # ColorMatrix 2 doubles alpha and premultiplies by the new alpha 1.
+    "ColorMatrix unpremult keeps alpha|net.sf.openfx.ColorMatrixPlugin|filter|float|mean=0.2,0.4,0.6,0.5+tol=1e-6||-i Source=solid:0.2,0.4,0.6,0.5 -i Mask=none premult=1 outputAlpha=0,0,0,2"
+    "ColorMatrix 2 unpremult, alpha processed|net.sf.openfx.ColorMatrixPlugin|filter|float|mean=0.4,0.8,1.2,1+tol=1e-6||-m 2 -i Source=solid:0.2,0.4,0.6,0.5 -i Mask=none premult=1 outputAlpha=0,0,0,2"
 )

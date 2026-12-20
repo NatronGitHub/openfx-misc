@@ -95,9 +95,15 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
 //      divides and re-multiplies by 1 - alpha
+// SupportExt #414, in version 2 (unreleased): the (un)premult rule of the reference host
+//      (PremultRuleEnum::ePremultRuleReference): the colour is divided by the alpha only where it is in (0, 1);
+//      with Output Alpha = Source, it is multiplied back by the input alpha, black where it is 0 or less, left
+//      as it is where it is 1 or more, and the alpha is the input's; the other Output Alpha choices still write
+//      their matte and leave the colour unpremultiplied
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
+#define kVersionPremultReference 2 // the first major version with PremultRuleEnum::ePremultRuleReference
 
 // the first major version whose Clamp Black is off by default (issue #272)
 static constexpr unsigned kVersionClampBlackOff = 2;
@@ -626,6 +632,7 @@ protected:
     bool _premult;
     int _premultChannel;
     bool _premultInvert; // (un)premult by 1 - alpha (ofxsPremult)
+    PremultRuleEnum _premultRule; // the (un)premult rule (ofxsMaskMix.h)
     bool _doMasking;
     double _mix;
     bool _maskInvert;
@@ -643,6 +650,7 @@ public:
         , _premult(false)
         , _premultChannel(3)
         , _premultInvert(false)
+        , _premultRule(PremultRuleEnum::ePremultRuleLegacy)
         , _doMasking(false)
         , _mix(1.)
         , _maskInvert(false)
@@ -674,6 +682,8 @@ public:
 
 
     void setPremultInvert(bool v) { _premultInvert = v; }
+
+    void setPremultRule(PremultRuleEnum v) { _premultRule = v; }
 
     void doMasking(bool v) {_doMasking = v; }
 
@@ -938,12 +948,14 @@ public:
 
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert, _premultRule);
                 const RangeCoeffs k = hsvtool(unpPix[0], unpPix[1], unpPix[2], componentMaskScale(x, y), &tmpPix[0], &tmpPix[1], &tmpPix[2]);
                 // keep the source alpha (replaced below if Output Alpha is not Source): ofxsPremultMaskMixPix
-                // premultiplies by tmpPix[3] and mixes it into the output alpha
+                // premultiplies by tmpPix[3] (with ePremultRuleReference, by the alpha of srcPix, the pixel that
+                // was unpremultiplied, and writes it) and mixes it into the output alpha
                 tmpPix[3] = unpPix[3];
-                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, premultOut, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, premultOut, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
+                                                                        MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, _premultRule);
                 // if output alpha is not source alpha, set it to the right value
                 if ( (nComponents == 4) && (_outputAlpha != eOutputAlphaSource) ) {
                     float a = outputAlphaCoeff(_outputAlpha, k);
@@ -1269,6 +1281,7 @@ public:
                   unsigned majorVersion)
         : ImageEffect(handle)
         , _majorVersion(majorVersion)
+        , _premultRule( ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) )
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _maskClip(NULL)
@@ -1522,6 +1535,7 @@ private:
 private:
     // do not need to delete these, the ImageEffect is managing them for us
     const unsigned _majorVersion;
+    const PremultRuleEnum _premultRule; // the (un)premult rule of this major version
     Clip *_dstClip;
     Clip *_srcClip;
     Clip *_maskClip;
@@ -1683,6 +1697,7 @@ HSVToolPlugin::setupAndProcess(HSVToolProcessorBase &processor,
     processor.setDstImg( dst.get() );
     processor.setSrcImg( src.get() );
     processor.setPremultInvert( (_premultInvert && _premultInvert->getValueAtTime(args.time)) );
+    processor.setPremultRule(_premultRule);
     processor.setRenderWindow(args.renderWindow, args.renderScale);
 
     const HSVToolValues values = getValuesAtTime(time);
@@ -1828,8 +1843,8 @@ HSVToolPlugin::isIdentity(const IsIdentityArguments &args,
     // Without adjustments, hsvtool() copies every pixel (the range coefficients do not matter). With
     // Premultiply, the unpremultiply/premultiply round trip is taken as a copy, as in the other masked
     // plug-ins: it differs only by rounding, where alpha is 0 but the colour is not (which is not a
-    // premultiplied colour), and where 0 < alpha <= FLT_EPSILON (ofxsUnPremult does not unpremultiply
-    // there, but the colour is premultiplied again).
+    // premultiplied colour), and, in version 1, where 0 < alpha <= FLT_EPSILON (ofxsUnPremult does not
+    // unpremultiply there, but the colour is premultiplied again).
     if ( !getValuesAtTime(time).adjustsColor() ) {
         identityClip = _srcClip;
 
@@ -2752,7 +2767,7 @@ HSVToolPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
     }
 
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
+    ofxsPremultDescribeParams( desc, page, /*premultInvert=*/ true, ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) );
     ofxsMixDescribeParams(desc, page);
 
     ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);

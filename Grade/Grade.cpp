@@ -74,12 +74,16 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              the tests/nuke reference; equal Black and White Points grade with a range of 1e-4 (version 2: a
 //              slope of 0); a Gamma of 0 or below leaves the values up to 1 unchanged (version 2: 0 below 1).
 //              Version 2 (obsolete, same code) keeps the power curve above 1, so that existing projects render the same.
+//              The (Un)premult rule of the reference host (SupportExt #414): with (Un)premult on, alpha is left
+//              unprocessed even if A is checked (A is then disabled), and the colour is multiplied back by the input
+//              alpha: black where it is 0 or less, processed as it is where it is 1 or more.
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
 //      divides and re-multiplies by 1 - alpha
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kVersionPremultReference 3 // the first major version with PremultRuleEnum::ePremultRuleReference
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -343,6 +347,7 @@ protected:
     bool _premult;
     int _premultChannel;
     bool _premultInvert; // (un)premult by 1 - alpha (ofxsPremult)
+    PremultRuleEnum _premultRule; // the (un)premult rule (ofxsMaskMix.h)
     bool _doMasking;
     double _mix;
     bool _maskInvert;
@@ -358,6 +363,7 @@ public:
         , _premult(false)
         , _premultChannel(3)
         , _premultInvert(false)
+        , _premultRule(PremultRuleEnum::ePremultRuleLegacy)
         , _doMasking(false)
         , _mix(1.)
         , _maskInvert(false)
@@ -381,6 +387,8 @@ public:
 
 
     void setPremultInvert(bool v) { _premultInvert = v; }
+
+    void setPremultRule(PremultRuleEnum v) { _premultRule = v; }
 
     void doMasking(bool v) {_doMasking = v; }
 
@@ -654,7 +662,7 @@ public:
 
                 for (int x = procWindow.x1; x < procWindow.x2; x++) {
                     const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                    ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
+                    ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert, _premultRule);
                     double t_r = unpPix[0];
                     double t_g = unpPix[1];
                     double t_b = unpPix[2];
@@ -665,7 +673,8 @@ public:
                     tmpPix[1] = roundFromDouble<float>(t_g);
                     tmpPix[2] = roundFromDouble<float>(t_b);
                     tmpPix[3] = roundFromDouble<float>(t_a);
-                    ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                    ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
+                                                                            MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, _premultRule);
                     // increment the dst pixel
                     dstPix += nComponents;
                 }
@@ -682,7 +691,7 @@ public:
 
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert, _premultRule);
                 double t_r = unpPix[0];
                 double t_g = unpPix[1];
                 double t_b = unpPix[2];
@@ -693,7 +702,8 @@ public:
                 tmpPix[1] = roundFromDouble<float>(t_g);
                 tmpPix[2] = roundFromDouble<float>(t_b);
                 tmpPix[3] = roundFromDouble<float>(t_a);
-                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
+                                                                            MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, _premultRule);
                 // increment the dst pixel
                 dstPix += nComponents;
             }
@@ -713,6 +723,7 @@ public:
                 unsigned int majorVersion)
         : ImageEffect(handle)
         , _gammaLinearAbove1(majorVersion >= 3)
+        , _premultRule( ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) )
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _maskClip(NULL)
@@ -777,6 +788,7 @@ public:
         _processB = fetchBooleanParam(kParamProcessB);
         _processA = fetchBooleanParam(kParamProcessA);
         assert(_processR && _processG && _processB && _processA);
+        updateProcessAEnabled();
     }
 
 private:
@@ -791,6 +803,19 @@ private:
     /** @brief called when a clip has just been changed in some way (a rewire maybe) */
     virtual void changedClip(const InstanceChangedArgs &args, const std::string &clipName) OVERRIDE FINAL;
     virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL;
+
+    // with ePremultRuleReference and (Un)premult on, alpha is not processed: A is disabled
+    bool alphaLeftOut(double time) const
+    {
+        return (_premultRule == PremultRuleEnum::ePremultRuleReference) && _premult->getValueAtTime(time);
+    }
+
+    void updateProcessAEnabled()
+    {
+        if (_premultRule == PremultRuleEnum::ePremultRuleReference) {
+            _processA->setEnabled( !_premult->getValue() );
+        }
+    }
 
     /// Set the black and white point from the image minimum/maximum from the given image
     void normalize(const Image* srcImg,
@@ -900,6 +925,7 @@ private:
     // do not need to delete these, the ImageEffect is managing them for us
     // version 3: above 1, the gamma curve is continued by its tangent at 1. Version 2: the power curve everywhere.
     const bool _gammaLinearAbove1;
+    const PremultRuleEnum _premultRule; // the (un)premult rule of this major version
     Clip *_dstClip;
     Clip *_srcClip;
     Clip *_maskClip;
@@ -1008,6 +1034,10 @@ GradePlugin::setupAndProcess(GradeProcessorBase &processor,
     _processG->getValueAtTime(time, processG);
     _processB->getValueAtTime(time, processB);
     _processA->getValueAtTime(time, processA);
+    if ( alphaLeftOut(time) ) {
+        processA = false;
+    }
+    processor.setPremultRule(_premultRule);
 
     processor.setValues(blackPoint, whitePoint, black, white, multiply, offset, gamma, _gammaLinearAbove1,
                         reverse, clampBlack, clampWhite, premult, premultChannel, mix,
@@ -1095,6 +1125,9 @@ GradePlugin::isIdentity(const IsIdentityArguments &args,
         _processG->getValueAtTime(args.time, processG);
         _processB->getValueAtTime(args.time, processB);
         _processA->getValueAtTime(args.time, processA);
+        if ( alphaLeftOut(args.time) ) {
+            processA = false;
+        }
         if (!processR && !processG && !processB && !processA) {
             identityClip = _srcClip;
 
@@ -1150,6 +1183,9 @@ GradePlugin::changedParam(const InstanceChangedArgs &args,
 {
     if ( (paramName == kParamPremult) && (args.reason == eChangeUserEdit) ) {
         _premultChanged->setValue(true);
+    }
+    if (paramName == kParamPremult) {
+        updateProcessAEnabled();
     }
     if (paramName == kParamNormalize) {
         auto_ptr<Image> src( ( _srcClip && _srcClip->isConnected() ) ?
@@ -1345,7 +1381,7 @@ GradePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc,
     }
 
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
+    ofxsPremultDescribeParams( desc, page, /*premultInvert=*/ true, ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) );
     ofxsMixDescribeParams(desc, page);
 
     ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);

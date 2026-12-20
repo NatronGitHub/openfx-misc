@@ -17,4 +17,10 @@ tests+=(
     # an infinite R' (12.92 * -3e38 overflows): S is 1 and H 0, not inf / inf (NaN); V and L are infinite,
     # so there is no mean, but a NaN pixel fails the render
     "RGBToHSV sRGB infinite|net.sf.openfx.RGBToHSV|filter|float|comps=RGBA||-i Source=solid:-3e38,0.5,0,1 transferFunction=1"
+
+    # Unpremult (version 2, SupportExt #414): the colour is divided by an alpha in (0, 1) only; at alpha 2 it is
+    # converted as it is, (0.5,1,0.25) -> V 1, and the alpha is kept. Version 1 divided by 2: V 0.5
+    "RGBToHSV unpremult alpha 0.5|net.sf.openfx.RGBToHSV|filter|float|tol=1e-5+mean=0.2777778,0.75,0.5,0.5||-i Source=solid:0.125,0.25,0.0625,0.5 premult=1"
+    "RGBToHSV unpremult alpha 2|net.sf.openfx.RGBToHSV|filter|float|tol=1e-5+mean=0.2777778,0.75,1,2||-i Source=solid:0.5,1,0.25,2 premult=1"
+    "RGBToHSV 1 unpremult alpha 2|net.sf.openfx.RGBToHSV|filter|float|tol=1e-5+mean=0.2777778,0.75,0.5,2||-m 1 -i Source=solid:0.5,1,0.25,2 premult=1"
 )

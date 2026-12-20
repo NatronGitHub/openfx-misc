@@ -38,4 +38,14 @@ CASES += [
          (ofx_id("MultiplyPlugin"), {"value": rgba(.5), "premult": 1,
                                      "NatronOfxParamProcessA": 1}),
          input="Aa", channels="rgba"),
+    # the same with Invert: the rule applies to 1 - alpha (the colour
+    # processed as it is where alpha is 0 or less, black where it is 1 or
+    # more; https://github.com/NatronGitHub/openfx-supportext/issues/414)
+    case("Multiply 0.5 invert unpremult by alpha, alpha outside [0, 1]",
+         ("Multiply", {"value": .5, "unpremult": "rgba.alpha",
+                       "invert_unpremult": True}),
+         (ofx_id("MultiplyPlugin"), {"value": rgba(.5), "premult": 1,
+                                     "premultInvert": 1,
+                                     "NatronOfxParamProcessA": 1}),
+         input="Aa", channels="rgba"),
 ]

@@ -40,4 +40,10 @@ tests+=(
     # #271: the (un)premult Invert divides by 1 - alpha (0.4 here) and re-multiplies by it: the square root
     # (gamma 2) of 0.4, 0.1, 0.9, times 0.4
     "Grade invert (un)premult gamma 2|net.sf.openfx.GradePlugin|filter|float|mean=0.252982,0.126491,0.379473,0.6+tol=0.0001||-i Source=solid:0.16,0.04,0.36,0.6 -i Mask=none gamma=2,2,2,2 premult=1 premultInvert=1"
+    # The (un)premult rule of Grade 3 (SupportExt #414): with A checked, alpha is left unchanged and the colour is
+    # graded unpremultiplied (0.4, 0.8, 1.2 + 0.25) and multiplied back by the input alpha 0.5; at alpha 2, the
+    # colour is graded as it is (0.2, 0.4, 0.6 + 0.25), and alpha stays 2. Grade 2 keeps the former rule.
+    "Grade unpremult, A checked|net.sf.openfx.GradePlugin|filter|float|mean=0.325,0.525,0.725,0.5+tol=1e-6||-i Source=solid:0.2,0.4,0.6,0.5 -i Mask=none offset=0.25,0.25,0.25,0.25 premult=1 NatronOfxParamProcessA=1"
+    "Grade unpremult, alpha 2|net.sf.openfx.GradePlugin|filter|float|mean=0.45,0.65,0.85,2+tol=1e-6||-i Source=solid:0.2,0.4,0.6,2 -i Mask=none offset=0.25,0.25,0.25,0 premult=1"
+    "Grade 2 unpremult, alpha 2|net.sf.openfx.GradePlugin|filter|float|mean=0.7,0.9,1.1,2+tol=1e-6||-m 2 -i Source=solid:0.2,0.4,0.6,2 -i Mask=none offset=0.25,0.25,0.25,0 premult=1"
 )
