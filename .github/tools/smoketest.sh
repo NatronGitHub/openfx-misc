@@ -111,7 +111,7 @@
 #   - no two options of a parameter have the same id, except where the release had them.
 #     An option that is new since the release may have any id, or none (its label).
 #   Not checked: the image plane and channel choices (an id with "OfxImagePlane": their options
-#   depend on the host), and the plug-ins that smoketest skips (SKIP below: ColorLookup,
+#   depend on the host), and the plug-ins that smoketest skips (SKIP below: ColorLookup, Crosstalk,
 #   HueCorrect and HueKeyer) or that the build doesn't have. Shadertoy's cpuDriver choice exists
 #   only in OSMesa builds, and the file has it only if the release build had OSMesa. Without the
 #   file, or with a hostDemo whose describe JSON has no choiceEnums, the ids are not checked (with
@@ -202,7 +202,7 @@ fi
 # (the plug-ins that need the parametric parameter suite, OfxParametricParameterSuite: hostDemo
 # offers it with --parametric, which hostDemo --ofx11 refuses, since OFX 1.1 has none; with a
 # hostDemo without --parametric, these entries also apply without the "ofx11:" prefix, see below)
-parametric_ids=(net.sf.openfx.ColorLookupPlugin net.sf.openfx.HueCorrect net.sf.openfx.HueKeyer)
+parametric_ids=(net.sf.openfx.ColorLookupPlugin net.sf.openfx.Crosstalk net.sf.openfx.HueCorrect net.sf.openfx.HueKeyer)
 SKIP=(
     "net.sf.openfx.TimeBufferRead|debug:reads the buffer of a TimeBufferWrite instance of the same name, in the same host process (getClipPreferences fails: No TimeBuffer exists with name \"\")"
     "net.sf.openfx.TimeBufferWrite|debug:writes the buffer of a TimeBufferRead instance of the same name, in the same host process (render fails: No TimeBuffer exists with name \"\")"

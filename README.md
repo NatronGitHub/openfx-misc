@@ -291,6 +291,7 @@ grouping).
 * ColorCorrectOFX: Adjusts the saturation, contrast, gamma, gain and offset of an image.
 * ColorLookupOFX: Apply a parametric lookup curve to each channel separately. 
 * ColorSuppress: Remove a color/tint, or create a mask from that color.
+* CrosstalkOFX: Add or remove the bleeding of each color channel into the others, with a curve per channel pair.
 * EqualizeCImg: Equalize the histogram.
 * ExposureOFX: Adjust the exposure in stops, printer lights, film densities or Cineon code values.
 * FillOFX: Replace the selected channels with a constant color, with a mask and a mix.
@@ -307,10 +308,13 @@ grouping).
 * Math/ColorMatrixOFX: Multiply the RGBA channels by an arbitrary 4x4 matrix.
 * Math/GammaOFX: Apply gamma function to the selected channels.
 * Math/MultiplyOFX: Multiply the selected channels by a constant.
+* MinColorOFX: Offset the selected channels so that the darkest value of the image becomes a target value.
 * PLogLinOFX: Convert between linear and log representations using the Josh Pines log conversion.
 * Quantize: Reduce the number of color levels with posterization or dithering.
 * SaturationOFX: Modify the color saturation of an image.
+* SoftClipOFX: Compress high-dynamic-range colors into the 0-1 range, optionally preserving their hue.
 * Threshold: Threshold the selected channels to bring them within the 0-1 range.
+* ToeOFX: Lift the black level with a rolloff that leaves the whites unchanged.
 * Transform/RGB709ToLab and LabToRGB709: Convert to/from Lab color representation.
 * Transform/RGB709ToXYZ and XYZToRGB709: Convert to/from XYZ color representation.
 * Transform/RGBToHSI and HSIToRGB: Convert to/from HSI color representation. 

@@ -282,7 +282,8 @@ Caveats/Bugs:
   (Resolve)") skips them instead of failing. Source: NatronGitHub/openfx commit 3e2c0c87
   (2016-02-03, "Support: do not fail in getFramesNeeded if output properties do not exist").
 - images fetched with clipGetImage from kOfxActionInstanceChanged (e.g. on a button press) have the
-  right bounds but garbage content, so DenoiseSharpen's Analysis does not work. Source:
+  right bounds but garbage content, so DenoiseSharpen's Analysis does not work, and neither do
+  MinColor's Find Pixel Delta buttons, which fetch the image the same way. Source:
   https://github.com/NatronGitHub/openfx-misc/issues/46 (Resolve 14).
 - OpenGL overlays are drawn too small (as in Fusion): the plug-ins with overlays have a "HiDPI"
   checkbox. Source: https://github.com/NatronGitHub/openfx-misc/issues/46.
@@ -424,7 +425,8 @@ suites=OfxImageEffectSuite,OfxPropertySuite,OfxParameterSuite,OfxMemorySuite,Ofx
   uk.co.thefoundry.nuke with a major version from 8 to 11 (fetchHostDescription() in
   ofxsImageEffect.cpp), and ColorCorrect, ColorLookup, HueCorrect (both versions), HueKeyer, Retime
   and TimeDissolve rely on it; before, each of them had that test (comment "Nuke 8-11.1 are known to
-  *not* support Parametric").
+  *not* support Parametric"). Crosstalk relies on it too: its describeInContext fails with
+  kOfxStatErrMissingHostFeature (Crosstalk.cpp).
 - Nuke 7: if Shadertoy has more than 7 extra parameters (uniforms), the parameter page goes blank
   when the Extra Parameters group is unfolded: Shadertoy defines only SHADERTOY_NBUNIFORMS_NUKE7 (7)
   of them on Nuke 7 (Shadertoy.h, and the comment in Shadertoy.cpp).

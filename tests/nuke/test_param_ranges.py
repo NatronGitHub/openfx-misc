@@ -162,6 +162,7 @@ REFERENCE_SIDES = {
         "shutterCustomOffset": ("used", "insensitive"),
     },
     "net.sf.openfx.CropPlugin": {"softness": ("clamped", "used")},
+    "net.sf.openfx.Crosstalk": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.DirBlur": {
         "angle": ("insensitive", "insensitive"),
         "samples": ("clamped", "used"),
@@ -206,6 +207,7 @@ REFERENCE_SIDES = {
     },
     "net.sf.openfx.Log2Lin": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.MergePlugin": {"mix": ("clamped", "clamped")},
+    "net.sf.openfx.MinColor": {"target": ("insensitive", "insensitive")},
     "net.sf.openfx.MultiplyPlugin": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.NoisePlugin": {
         "opacity": ("clamped", "clamped"),
@@ -250,6 +252,7 @@ REFERENCE_SIDES = {
         "shutter": ("clamped", "used"),
         "shutterCustomOffset": ("insensitive", "insensitive"),
     },
+    "net.sf.openfx.Toe": {"lift": ("clamped", "used"), "mix": ("clamped", "clamped")},
     "net.sf.openfx.TransformMaskedPlugin": {
         "motionBlur": ("clamped", "insensitive"),
         "shutter": ("insensitive", "insensitive"),
@@ -405,6 +408,10 @@ USED_ELSEWHERE = {
                                       "from 0.1 and 10 (measured), and ours "
                                       "differs from it at 0.1 and below ("
                                       + _PROBES + ")")},
+    "net.sf.openfx.MinColor": {
+        "target": ("both", "only Find Pixel Delta reads it, and sets Delta "
+                           "to Target minus the image's minimum: the render "
+                           "never reads it")},
     "net.sf.openfx.NoisePlugin": {
         "color0": ("both", "drawn only with a Ramp, which the probe case "
                            "has not; with a linear ramp, the reference "
@@ -917,6 +924,14 @@ PROBE_CASE_NAMES = {
     cases.ofx_id("ColorCorrectPlugin"): "ColorCorrect contrast 2",
     "net.sf.cimg.CImgExpression": "Expression x/32 (CImgExpression x/32)",
     cases.ofx_id("Clamp"): "Clamp -0.5..2 with clamp to 0.1..0.9",
+    # the defaults convert and compress nothing; Logarithmic Compress uses Softclip Min and Max on both sides
+    cases.ofx_id("SoftClip"): "SoftClip log, min 0.5 max 2",
+    # a lift of 0 (the default) changes only the negative values
+    cases.ofx_id("Toe"): "Toe lift 0.3",
+    # the default curves are an identity
+    cases.ofx_id("Crosstalk"): "Crosstalk R->G",
+    # a Delta of 0 (the default) is an identity, and Up ignores a negative one
+    cases.ofx_id("MinColor"): "MinColor delta -0.1, both",
     # every Ramp case is a documented difference (PROBE_TOLERANCES)
     cases.ofx_id("Ramp"): "Ramp defaults",
     # a black screen colour (the default) keys nothing
