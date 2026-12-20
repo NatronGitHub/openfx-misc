@@ -328,7 +328,7 @@ def compare(grain, nuke_renders, ofx_renders):
     standard errors of the difference (from the spread of the seeds of each
     side, of the frames for the seed pairs): grainstats.compare() and
     compare_correlation(). A seed repeat must correlate at least
-    grainstats.REPEAT on each side.
+    grainstats.REPEAT on each side: grainstats.compare_repeat().
     A side with no grain (a flat output) matches only the other side with
     none and the same mean.
 
@@ -379,12 +379,11 @@ def compare(grain, nuke_renders, ofx_renders):
             level, seed, pair, c = key
             if seed in repeats:  # a seed repeat, checked on each side
                 for side, values in (("reference", ref_p), ("ours", ours_p)):
-                    ratio = (max(0., 1. - values[key])
-                             / (1. - grainstats.REPEAT))
-                    if ratio > worst["repeat"][0] or (
+                    check = grainstats.compare_repeat(values[key])
+                    if check.ratio > worst["repeat"][0] or (
                             worst["repeat"][3] == "nowhere"):
                         worst["repeat"] = (
-                            ratio, values[key], grainstats.REPEAT,
+                            check.ratio, check.actual, check.expected,
                             "%s at level %g, seeds %r, frame %g: %s"
                             % (c, level, seed, pair, side))
                 continue
