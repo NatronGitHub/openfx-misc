@@ -1427,9 +1427,12 @@ KNOWN_RENDERS = {
     "net.sf.openfx.Flare": (
         "#782: the probe cases' documented differences (cases/Flare.py): "
         "the Offset probes (the half-pixel center of the project), Corner "
-        "Sharpness 0.5 (the rounded-corner law) and 1, and Corners Angle at"
+        "Sharpness 1, and Corners Angle at"
         " multiples of 45 degrees (the row gap through the center), up to 1"
-        " on 18 pixels; float rounding of Falloff 0.1 and of the mask blur "
+        " on 18 pixels (at Corner Sharpness 2 and 11 the reference's renders "
+        "have the sharp polygon without that gap, as ours does from 1 on, so "
+        "the renders are the same but the reference's class is \"used\" and "
+        "ours \"clamped\"); float rounding of Falloff 0.1 and of the mask blur "
         "at 30 (up to 1.2e-4); Vis In at or below 0, the same half-pixel "
         "center (the visibility fades from In on, up to 0.0018). Defects of"
         " the reference, not copied: a negative Anamorph or Size Mult is "
@@ -1449,7 +1452,13 @@ KNOWN_RENDERS = {
         "keeps the inscribed circle of 0; at a Vis Mask Size of 1 or less, "
         "the reference ignores the mask (a uniform red of 0.5 gives a mask "
         "of 1 up to 1 and of 0.5 from 1.01 on, probe f6), a jump, where "
-        "ours reads the pixel at the light. Open: Vis Mask Size 320 (0.15)",
+        "ours reads the pixel at the light; the reference's renders match "
+        "a mask kernel of radius 64 / k, k = 64 / Vis Mask Size rounded to "
+        "an integer of at least 1 (probes m1 to m3 of #794), whose radius "
+        "stops at 64 pixels: at "
+        "320 (0.15) and from about 64 on, its mask stops growing, a "
+        "defect not copied (ours blurs over the whole Vis Mask Size), and "
+        "it quantizes the radius below (32 at 30, 1.2e-4)",
         "anamorph=-0.5 anamorph=-1 asymFalloff=-0.9 asymFalloff=-1 "
         "asymFalloff=-98.9 asymFalloff=0.1 chromaSpread=-1.25 "
         "chromaSpread=-5.25 cornersAngle=-180 cornersAngle=-3780 "
@@ -1457,7 +1466,8 @@ KNOWN_RENDERS = {
         "innerFalloff=-0.9 innerFalloff=-1 innerFalloff=-98.9 "
         "innerFalloff=0.1 offset=-5 offset=-6 offset=5 offset=6 "
         "outerFalloff=-0.9 outerFalloff=-1 outerFalloff=-98.9 sharpness=-1 "
-        "sharpness=-10 sharpness=1 sharpness=default sizeMult=-1 visIn=-0.1"
+        "sharpness=-10 sharpness=1 sharpness=11 sharpness=2 sizeMult=-1 "
+        "visIn=-0.1"
         " visIn=-1 visIn=0 visMaskSize=-1 visMaskSize=-289 visMaskSize=0 "
         "visMaskSize=1 visMaskSize=30 visMaskSize=31 visMaskSize=320",
         {"anamorph=-0.5": (173, 1.1),
@@ -1487,7 +1497,8 @@ KNOWN_RENDERS = {
          "sharpness=-1": (129, 0.53),
          "sharpness=-10": (108, 1.1),
          "sharpness=1": (11, 1.0),
-         "sharpness=default": (28, 0.0056),
+         "sharpness=11": (0, 1e-5),
+         "sharpness=2": (0, 1e-5),
          "sizeMult=-1": (171, 1.0),
          "visIn=-0.1": (169, 0.0018),
          "visIn=-1": (169, 0.0011),

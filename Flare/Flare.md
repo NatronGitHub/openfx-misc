@@ -79,16 +79,28 @@ inner radius of 0 and a middle radius of 0, the element is a glow that fades fro
 
 ## The polygon
 
-Edge Flattening $e$ multiplies the distance by $1 + e\,(P(\theta) - 1)$, where $\theta$ is the angle of the
-pixel from the first corner (Corners Angle) and $P$ is the inverse of the radius, along $\theta$, of a polygon
-of $n$ corners (Corners; fewer than 3 keeps the circle). The polygon has its corners on
-the unit circle and its edges at $h = \cos(\pi/n)$ from the center. Each corner is rounded by an arc of radius
-$\rho$ tangent to both of its edges, so that $P = \cos\beta / h$ along the straight part of an edge ($\beta$ the
-angle from the edge's normal), and $P = 1/b$ on the arc, where $b$ is the distance from the center to the arc
-along $\theta$. Corner Sharpness sets $\rho = h\,r(s)$: $r(0) = 1$ is the inscribed circle (a circle of radius
-$h$, so that a sharpness of 0 only shrinks the element), $r$ decreases to 0.0183 at a sharpness of 1 and to 0 at
-2, the sharp polygon. Between those values, $r$ is interpolated linearly in a table measured on renders of five
-corners (`flareRoundness()`).
+Edge Flattening $e$ multiplies the distance by $1 + e\,(P(\theta) - 1)$, where $\theta$ is the angle of the pixel
+from the first corner (Corners Angle) and $P$ is the inverse of the radius, along $\theta$, of a polygon of $n$
+corners (Corners; fewer than 3 keeps the circle). The polygon has its corners on the unit circle and its edges at
+$h = \cos(\pi/n)$ from the center. Let $b$ be the angle of the pixel from the normal of its nearest edge, from
+0 at the middle of the edge to $\pi/n$ at the corner, and $s$ the Corner Sharpness, clamped to $[0, 1]$. Each edge
+is straight over the angles $b \le A$, where $A = s\,\pi/n$, so that $P = \cos b / h$ there; the rest of it, from $A$ to the corner, is rounded:
+
+$$
+P = \frac{\cos A - \beta(s)\,\big(\cos(k\,(\pi/n - b)) - \cos A\big)}{h},
+\qquad k = \frac{s}{1 - s},
+\qquad \beta(s) = 7.134\,e^{-3.42\,s} - 0.261.
+$$
+
+The rounded part meets the straight part at $b = A$, where $k\,(\pi/n - b) = A$, and it is symmetric about
+the corner, where its radius is largest while $\beta(s) > 0$; above $s \approx 0.967$, $\beta(s)$ is negative and
+the corner is a little nearer than the end of its rounded part, a dent that the reference host's renders have too
+(0.08 %, 0.5 % and 1.3 % of the radius at 0.97, 0.98 and 0.99). At a sharpness of 0, $A = 0$ and $k = 0$, so
+$P = 1/h$: the inscribed circle of radius $h$, so that a sharpness of 0 only shrinks the element. At 1 and above,
+the edges are straight up to the corners, the sharp polygon. The form of $P$ and the value of $k$ were found on renders of 3 to 8 corners at
+sharpnesses from 0.05 to 0.95, where they hold to within $2 \times 10^{-6}$; the coefficient $\beta(s)$ does not
+depend on the number of corners, and its formula matches the measured values within $4 \times 10^{-6}$
+(`FlarePolygon` in `Flare.cpp`).
 
 ## The asymmetry
 
@@ -105,8 +117,9 @@ the half diagonal of the frame (both in pixels, so that the corners of the frame
 Out on, else 1 up to In (Out comes first: with Out at In or below, the flare is invisible from Out on), and the
 raised cosine $\frac{1}{2}(1 + \cos(\pi\,\frac{u - \text{In}}{\text{Out} -
 \text{In}}))$ in between. The second one is optional: the mean of a channel of the input (Mask) around the
-light, weighted by $(1 - t^2)^2$ along x and along y, where $t$ is the distance relative to Mask Blur. A matte
-of an object that passes in front of the light thus dims the flare smoothly.
+light, weighted along x and along y by $w(t) = 1 - (3t^2 - 2t^3)$, one minus the smoothstep of
+$t = |d|/r$, where $d$ is the distance from the light to the center of the pixel and $r$ is Mask Blur, and divided
+by the sum of the weights. A matte of an object that passes in front of the light thus dims the flare smoothly.
 
 ## Several flares
 

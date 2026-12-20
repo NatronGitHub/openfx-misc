@@ -188,7 +188,8 @@ enum class VisMaskEnum
 #define kParamSharpness "sharpness"
 #define kParamSharpnessLabel "Corner Sharpness"
 #define kParamSharpnessHint "The sharpness of the corners of the polygon: 1 draws sharp corners, lower values round " \
-    "them, and 0 draws the circle that the edges touch."
+    "them (each edge stays straight over this fraction of the angle from its middle to the corner, seen from the " \
+    "center), and 0 draws the circle that the edges touch."
 
 #define kParamCornersAngle "cornersAngle"
 #define kParamCornersAngleLabel "Angle"
@@ -327,42 +328,27 @@ flareProfile(double d,
     return 0.;
 }
 
-// The radius of the rounded corners of the polygon, relative to the radius of its inscribed circle, as a function
-// of Corner Sharpness: 1 at 0 (the inscribed circle), 0 from 2 on (the sharp polygon), linear between the values
-// measured on renders of five corners (tests/nuke/cases/Flare.py; below 0, the circle)
-inline double
-flareRoundness(double sharpness)
-{
-    static const double s[] = { 0., 0.1, 0.25, 0.5, 0.75, 0.9, 1., 2. };
-    static const double r[] = { 1., 0.9507, 0.7937, 0.5329, 0.3083, 0.1557, 0.0183, 0. };
-    const int n = (int)( sizeof(s) / sizeof(s[0]) );
-    if ( !(sharpness > s[0]) ) {
-        return r[0];
-    }
-    for (int i = 1; i < n; ++i) {
-        if (sharpness < s[i]) {
-            const double t = (sharpness - s[i - 1]) / (s[i] - s[i - 1]);
-
-            return r[i - 1] + t * (r[i] - r[i - 1]);
-        }
-    }
-
-    return r[n - 1];
-}
-
 // The polygon of Edge Flattening, of n corners (n >= 3), of circumradius 1, with its edges at h = cos(pi / n)
-// from the center, and each corner rounded by an arc of radius rho tangent to both of its edges: rho = h (1 -
-// sharpness) (flareRoundness), so that a sharpness of 0 gives the circle of radius h that the edges touch, and 2
-// the sharp polygon. factor(a) is the inverse of the radius of that curve along the angle a from a corner: the distance d
-// of a point becomes d * factor, so that the curve is the unit circle of the profile (see Flare.md).
+// from the center. factor(a) is the inverse of the radius of the curve along the angle a from a corner: the distance
+// d of a point becomes d * factor, so that the curve is the unit circle of the profile (see Flare.md). With b the
+// angle from the normal of the nearest edge (0 to pi / n at the corner) and s the sharpness, clamped to [0, 1], the
+// edge is straight up to b = s pi / n (factor cos(b) / h), and the rest of it, up to the corner, is
+//   factor = (cos(A) - beta(s) (cos(k (pi / n - b)) - cos(A))) / h, with A = s pi / n and k = s / (1 - s),
+// which joins the straight part at b = A and is symmetric about the corner. beta(s) = 7.134 exp(-3.42 s) - 0.261
+// was measured on renders (within 4e-6, at sharpnesses from 0.05 to 0.95 and 3 to 8 corners; the cases are in
+// tests/nuke/cases/Flare.py), and does not depend on n. Above s = 0.967, beta is negative and the corner is a little
+// nearer than the end of its rounded part, a dent that the reference's renders have too (probe q13: 0.08 %, 0.5 % and
+// 1.3 % of the radius at 0.97, 0.98 and 0.99). A sharpness of 0 gives the circle of radius h that the edges touch
+// (factor 1 / h), 1 and above the sharp polygon.
 struct FlarePolygon
 {
     int n = 0; // 0: a circle
     double half = 0.; // pi / n
     double h = 1.; // cos(pi / n)
-    double rho = 0.; // the radius of the rounded corners
-    double dist = 1.; // the distance of the center of the arc of a corner from the center
-    double tangent = 0.; // the angle from an edge normal where the arc starts
+    double straight = 0.; // the angle A from an edge normal where the straight part of the edge ends
+    double cosStraight = 1.; // cos(A)
+    double k = 0.; // s / (1 - s)
+    double beta = 0.;
 
     void set(int corners,
              double sharpness)
@@ -375,9 +361,11 @@ struct FlarePolygon
         n = corners;
         half = OFXS_PI / n;
         h = std::cos(half);
-        rho = h * flareRoundness(sharpness);
-        dist = (h - rho) / h;
-        tangent = std::atan2(dist * std::sin(half), h);
+        const double s = (sharpness > 0.) ? (std::min)(sharpness, 1.) : 0.; // (NaN: 0)
+        straight = s * half;
+        cosStraight = std::cos(straight);
+        k = (s < 1.) ? s / (1. - s) : 0.;
+        beta = 7.134 * std::exp(-3.42 * s) - 0.261;
     }
 
     // the factor at the angle a (radians) from a corner: 1 / (the radius of the curve along a)
@@ -393,15 +381,11 @@ struct FlarePolygon
         }
         // the angle from the normal of the nearest edge, in [0, half]
         const double fromNormal = std::abs(e - half);
-        if ( (fromNormal <= tangent) || (rho <= 0.) ) {
+        if (fromNormal <= straight) {
             return std::cos(fromNormal) / h;
         }
-        // on the arc: the angle from the corner direction
-        const double delta = half - fromNormal;
-        const double sd = dist * std::sin(delta);
-        const double b = dist * std::cos(delta) + std::sqrt( (std::max)(0., rho * rho - sd * sd) );
 
-        return (b > 0.) ? 1. / b : 1.;
+        return ( cosStraight - beta * (std::cos( k * (half - fromNormal) ) - cosStraight) ) / h;
     }
 };
 
@@ -514,11 +498,11 @@ private:
     const F& _f;
 };
 
-// The weights of the visibility mask along one axis, around l with radius r (in pixels): w(d) = (1 - (d/r)^2)^2 for
-// |d| < r, d from l to the pixel centers (the nearest pixel alone if no center is within r). w holds the weights
-// of the pixels from lo, within the image's [b1, b2);
-// total is their sum over the whole axis (outside the image too, where the mask is black), in closed form when the
-// box is too large to sum.
+// The weights of the visibility mask along one axis, around l with radius r (in pixels): w(d) = 1 - (3 t^2 - 2 t^3),
+// one minus the smoothstep of t = |d| / r, for |d| < r, d from l to the pixel centers (the nearest pixel alone if no
+// center is within r). w holds the weights of the pixels from lo, within the image's [b1, b2); total is their sum
+// over the whole axis (outside the image too, where the mask is black), in closed form when the box is too large to
+// sum.
 struct FlareMaskAxis
 {
     int lo = 0;
@@ -534,9 +518,8 @@ flareMaskWeight(double d,
     if ( !(t < 1.) ) {
         return 0.;
     }
-    const double q = 1. - t * t;
 
-    return q * q;
+    return 1. - t * t * (3. - 2. * t);
 }
 
 inline void
@@ -548,14 +531,14 @@ flareMaskAxis1D(double l,
 {
     // the pixels whose centers can be within r of l (doubles: l and r may be of any size)
     const double x1 = std::floor(l - r), x2 = std::ceil(l + r);
-    const double kSumMax = 1 << 22; // (the sum of more weights is the integral, 16 r / 15, within rounding)
+    const double kSumMax = 1 << 22; // (the sum of more weights is the integral, r, within rounding)
     a->total = 0.;
     if ( (std::abs(x1) < 1e15) && (std::abs(x2) < 1e15) && (x2 - x1 <= kSumMax) ) {
         for (double x = x1; x <= x2; x += 1.) {
             a->total += flareMaskWeight(std::abs(x + 0.5 - l), r);
         }
     } else {
-        a->total = r * 16. / 15.;
+        a->total = r;
     }
     a->lo = 0;
     a->w.clear();
@@ -977,7 +960,7 @@ FlarePlugin::renderForBitDepth(const RenderArguments &args)
     const bool fielded = args.fieldToRender == eFieldLower || args.fieldToRender == eFieldUpper;
     const double sy = fielded ? 0.5 * rs.y : rs.y;
 
-    // the visibility mask: the mean of the channel around the light, weighted by (1 - d^2)^2, where d is the
+    // the visibility mask: the mean of the channel around the light, weighted by 1 - (3 d^2 - 2 d^3), where d is the
     // distance from the light along x or along y (separable) relative to Mask Blur, at the centers of the pixels
     double mask = 1.;
     OfxRectD box;
