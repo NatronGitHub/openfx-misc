@@ -19,7 +19,7 @@
 
 /*
  * The Rec. 709 luminance weights 0.2125, 0.7154 and 0.0721, shared by Saturation (version 3), ColorCorrect
- * (version 3) and Anaglyph (version 1.1). They round the ITU-R BT.709 weights (0.2126, 0.7152, 0.0722) differently
+ * (version 3), Anaglyph (version 1.1) and SoftClip (Preserve Hue and Brightness). They round the ITU-R BT.709 weights (0.2126, 0.7152, 0.0722) differently
  * from luminance() in SupportExt's ofxsLut.h (0.2126729, 0.7151522, 0.0721750), which the older versions use. They
  * may move to ofxsLut.h, next to kParamLuminanceMathOptionRec709, with the next SupportExt change.
  */
