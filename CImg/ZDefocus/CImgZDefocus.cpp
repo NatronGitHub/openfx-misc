@@ -151,7 +151,7 @@ enum MathEnum
 #define kParamOutputOptionResult "Result", "The defocused image.", "result"
 #define kParamOutputOptionFocalPlane "Focal Plane Setup", "The blur of each pixel, before the depth layers, divided by Size (and at most Maximum Size/Size): red for the pixels in front of the focus plane (nearer), green for the pixels in focus (1), and blue for the pixels behind it. The alpha is 0. With 'Show Image', the input image, at half its intensity, is shown under these colors (red, green or blue, at half intensity), with its alpha.", "focalplane"
 #define kParamOutputOptionLayer "Layer Setup", "As Focal Plane Setup (without the image), after the blur radii are divided into depth layers: the pixels of a layer get the same blur.", "layer"
-#define kParamOutputOptionFilterShape "Filter Shape Setup", "The filter shape (the kernel of the largest blur), in a 255x255 image, normalized to a peak of 1 in all channels.", "filtershape"
+#define kParamOutputOptionFilterShape "Filter Shape Setup", "The filter shape (the kernel of the largest blur), in a 255x255 image, normalized to a peak of 1 in all channels (for the Bladed filter, its values with the edge at 1, divided by the larger of 1 and the magnitude of Inner Brightness, so at most 1 in magnitude: a negative Inner Brightness shows as negative values).", "filtershape"
 enum OutputEnum
 {
     eOutputResult = 0,

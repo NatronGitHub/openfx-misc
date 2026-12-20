@@ -28,6 +28,34 @@ tests+=(
     "CImgDefocus filter shape 0.5|net.sf.cimg.CImgDefocus|general|float|max=0.025511,0.025511,0.025511,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Filter=none -i Mask=none defocus=5 filterShape=0.5"
     # Bladed, 5 blades (the default): a regression value (108 pixels, summing to 1)
     "CImgDefocus bladed|net.sf.cimg.CImgDefocus|general|float|max=0.012526,0.012526,0.012526,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Filter=none -i Mask=none defocus=5 filterType=1"
+    # Bladed beyond the sliders (regression values): Inner Brightness -10, whose filter sums to a
+    # negative value and is normalized by it (a positive center, a negative edge); Inner Brightness
+    # 1e300 (finite, see the Filter Shape Setup cases of ZDefocusCImg); Roundness 2, sides that bulge
+    # out of the circle; and Roundness 1e300, whose sides bulge out to the whole 13x13 kernel window
+    # (1/169 per pixel), its edge table still sorted
+    "CImgDefocus bladed, Inner Brightness -10|net.sf.cimg.CImgDefocus|general|float|max=0.014477,0.014477,0.014477,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Filter=none -i Mask=none defocus=5 filterType=1 innerBrightness=-10"
+    "CImgDefocus bladed, Inner Brightness 1e300|net.sf.cimg.CImgDefocus|general|float|max=0.014159,0.014159,0.014159,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Filter=none -i Mask=none defocus=5 filterType=1 innerBrightness=1e300"
+    "CImgDefocus bladed, Roundness 2|net.sf.cimg.CImgDefocus|general|float|max=0.008268,0.008268,0.008268,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Filter=none -i Mask=none defocus=5 filterType=1 roundness=2"
+    "CImgDefocus bladed, Roundness 1e300|net.sf.cimg.CImgDefocus|general|float|max=0.005917,0.005917,0.005917,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Filter=none -i Mask=none defocus=5 filterType=1 roundness=1e300"
+    # The star-shaped limit: Roundness -4 at 5 blades is used as -3.11, a star of thin spikes (the
+    # tests/nuke twin of the reference's fold-over bounds only the deviation; this holds the value)
+    "CImgDefocus bladed, Roundness -4|net.sf.cimg.CImgDefocus|general|float|max=0.087411,0.087411,0.087411,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Filter=none -i Mask=none defocus=5 filterType=1 roundness=-4"
+    # A Catadioptric Size below 0 is 0, no hole: the value of "CImgDefocus bladed" above (the
+    # tests/nuke bound bounds only the deviation from the reference's magnitude rule)
+    "CImgDefocus bladed, Catadioptric Size -1|net.sf.cimg.CImgDefocus|general|float|max=0.012526,0.012526,0.012526,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Filter=none -i Mask=none defocus=5 filterType=1 catadioptric=1 catadioptricSize=-1"
+    # Catadioptric Size 1, the slider's end: the hole covers the whole aperture and leaves the tips
+    # of its corners, half a pixel deep (the tests/nuke bound of the reference's deeper tips, #757,
+    # only limits the deviation; this holds our value); above 1 it is 1, the same render
+    "CImgDefocus bladed, Catadioptric Size 1|net.sf.cimg.CImgDefocus|general|float|max=0.139248,0.139248,0.139248,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Filter=none -i Mask=none defocus=5 filterType=1 catadioptric=1 catadioptricSize=1"
+    "CImgDefocus bladed, Catadioptric Size 2|net.sf.cimg.CImgDefocus|general|float|max=0.139248,0.139248,0.139248,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Filter=none -i Mask=none defocus=5 filterType=1 catadioptric=1 catadioptricSize=2"
+    # Inner Size above 1: the ramp from Inner Feather 0.2 to 1.5 ends beyond the edge, at
+    # 0.3 + 0.7*0.8/1.3 = 0.73 (clamping Inner Size to 1, as before, gives 0.015002)
+    "CImgDefocus bladed, Inner Size 1.5|net.sf.cimg.CImgDefocus|general|float|max=0.014291,0.014291,0.014291,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Filter=none -i Mask=none defocus=5 filterType=1 innerSize=1.5 innerFeather=0.2 innerBrightness=0.3"
+    # Inner Size and Inner Feather at 1, Inner Brightness 0, all within the sliders: the inner
+    # polygon fills the edge, and the filter is the uniform polygon, as at any other Inner
+    # Brightness there (it was a filter of no area, which left the image sharp)
+    "CImgDefocus bladed, Inner Size 1, Feather 1, Brightness 0|net.sf.cimg.CImgDefocus|general|float|max=0.011607,0.011607,0.011607,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Filter=none -i Mask=none defocus=5 filterType=1 innerSize=1 innerFeather=1 innerBrightness=0"
+    "CImgDefocus bladed, Inner Size 1, Feather 1, Brightness 0.3|net.sf.cimg.CImgDefocus|general|float|max=0.011607,0.011607,0.011607,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Filter=none -i Mask=none defocus=5 filterType=1 innerSize=1 innerFeather=1 innerBrightness=0.3"
     # Image, on a constant Filter of 16x8 pixels: its larger dimension spans twice the radius (20
     # pixels at Defocus 10, without the PAR, and 10 pixels the other one), so that the impulse
     # gives a box of 20x10 pixels of 1/200 (x 22 to 41, y 19 to 28: the Filter's edges fall on

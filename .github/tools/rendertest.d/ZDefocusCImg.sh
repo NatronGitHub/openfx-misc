@@ -186,6 +186,11 @@ tests+=(
     # The Bladed filter's setup: Inner Brightness (0.8) at the center, and its catadioptric hole.
     "CImgZDefocus bladed filter shape setup|net.sf.cimg.CImgZDefocus|general|float|tol=1e-6+mean=0.8,0.8,0.8,0.8||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none output=3 filterType=1 --window 127,127,128,128"
     "CImgZDefocus bladed catadioptric hole|net.sf.cimg.CImgZDefocus|general|float|tol=1e-6+mean=0,0,0,0||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none output=3 filterType=1 catadioptric=1 --window 127,127,128,128"
+    # Beyond the sliders, its values are divided by the larger of 1 and |Inner Brightness|, so that
+    # the largest magnitude is 1: Inner Brightness -10 shows -1 at the center (its edge 0.1), and
+    # 1e300 shows 1 (without the scale, the float kernel would overflow)
+    "CImgZDefocus bladed filter shape setup, Inner Brightness -10|net.sf.cimg.CImgZDefocus|general|float|tol=1e-6+mean=-1,-1,-1,-1||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none output=3 filterType=1 innerBrightness=-10 --window 127,127,128,128"
+    "CImgZDefocus bladed filter shape setup, Inner Brightness 1e300|net.sf.cimg.CImgZDefocus|general|float|tol=1e-6+mean=1,1,1,1||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2,2,2,1 -i Filter=none -i Mask=none output=3 filterType=1 innerBrightness=1e300 --window 127,127,128,128"
 
     # Image filter, Impulse, on a constant 16 x 8 Filter, at a blur radius of 10 (the level radius
     # 10.09): the Filter's larger dimension spans 2*10.09 = 20.18 pixels (1.261 pixels per Filter
