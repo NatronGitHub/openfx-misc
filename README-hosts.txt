@@ -515,9 +515,9 @@ suites=OfxImageEffectSuite,OfxPropertySuite,OfxParameterSuite,OfxMemorySuite,Ofx
   spec's Y types mean (only the deprecated kOfxParamDoubleTypeNormalisedY/YAbsolute are converted
   by the height). Source: KnobDouble::denormalize in Engine/KnobTypes.cpp (Natron v2.5.0 l.395,
   RB-2.6 l.388: "(e == eValueIsNormalizedNone) && (dimension == 0)" returns value * rod.width()),
-  reported as https://github.com/NatronGitHub/Natron/issues/3037. Workaround: give the default in
-  canonical coordinates and convert it in the plug-in (SectorStar's Radius:
-  kParamRadiusDefaultNormalised).
+  reported as https://github.com/NatronGitHub/Natron/issues/3037. Workaround: a plain double that
+  the plug-in multiplies by the project size (SectorStar's Radius, a fraction of the project
+  height: https://github.com/NatronGitHub/openfx-misc/issues/738).
 
 * Sony Catalyst Edit
 

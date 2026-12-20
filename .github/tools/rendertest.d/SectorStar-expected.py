@@ -25,7 +25,8 @@ through the inverse of the Transform (ofxsMatInverseTransformCanonical) is a
 parallelogram, and the pixel's color is
 Color 1 * w1 + Color 0 * (win - w1) + Background * (1 - win), with w1 the mean
 of (1 + s) / 2 inside the star (1/2 in the center disc) and win the fraction
-of the pixel inside Radius.
+of the pixel inside Radius. Radius is a fraction of the project height: its
+default, 0.4, gives 0.4 * 576 = 230.4 canonical units at any PAR.
 
 Usage, from the top of the source tree:
     python3 -I .github/tools/rendertest.d/SectorStar-expected.py
@@ -43,7 +44,7 @@ import sectorstar  # noqa: E402  (SupportExt/tools, after the path is set)
 PROJECT_SIZE = (768.0, 576.0)
 PROJECT_PAR = 768.0 / 720.0
 CENTER = (0.5 * PROJECT_SIZE[0], 0.5 * PROJECT_SIZE[1])
-RADIUS = 0.4 * PROJECT_SIZE[1]
+RADIUS = 0.4 * PROJECT_SIZE[1]  # the default Radius, 0.4 of the project height
 
 
 def _matmul(a, b):
@@ -121,7 +122,8 @@ def chart(cycles=144, radius=RADIUS, center_radius=0.05, center=CENTER,
     return w1, win
 
 
-def pixel_weights(x, y, params, transform=None, render_scale=1.0):
+def pixel_weights(x, y, params, transform=None, render_scale=1.0,
+                  par=PROJECT_PAR):
     """Returns (w1, win) of the output pixel (x, y).
 
     Args:
@@ -130,12 +132,14 @@ def pixel_weights(x, y, params, transform=None, render_scale=1.0):
         params: The pair that chart() returns.
         transform: The keyword arguments of inverse_transform(), or None.
         render_scale: The render scale (the same along x and y).
+        par: The pixel aspect ratio (hostDemo --par; the canonical project
+            size stays 768x576).
 
     Returns:
         The weights of Color 1 and of the star in the pixel.
     """
     m = inverse_transform(**(transform or {}))
-    m = _matmul(m, _scale(PROJECT_PAR / render_scale, 1.0 / render_scale))
+    m = _matmul(m, _scale(par / render_scale, 1.0 / render_scale))
     xc, yc = x + 0.5, y + 0.5
     cx = m[0][0] * xc + m[0][1] * yc + m[0][2]
     cy = m[1][0] * xc + m[1][1] * yc + m[1][2]
@@ -171,6 +175,8 @@ def main():
     cases = [
         ("far pixel 500,400", pixel_weights(500, 400, star)),
         ("pixel across Radius 359,518", pixel_weights(359, 518, star)),
+        ("PAR 2, pixel across Radius 191,518",
+         pixel_weights(191, 518, star, par=2.0)),
         ("center pixel 359,287, Center Radius 0",
          pixel_weights(359, 287, chart(center_radius=0.0))),
         ("7 cycles 380,290", pixel_weights(380, 290, chart(cycles=7, center_radius=0.0))),

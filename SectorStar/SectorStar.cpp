@@ -46,7 +46,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "SectorStar"
 #define kPluginGrouping "Draw"
 #define kPluginDescription \
-    "Generate a sector star test chart: a disc divided into Cycles periods of a pattern that depends only on the angle, a sinusoid or a square wave, between Color 0 (the troughs) and Color 1 (the crests), over Background.\n" \
+    "Generate a sector star test chart, also known as a Siemens star, star chart, star target or spoke target: a disc of Radius times the project height, divided into Cycles periods of a pattern that depends only on the angle, a sinusoid or a square wave, between Color 0 (the troughs) and Color 1 (the crests), over Background.\n" \
     "\n" \
     "Each pixel is the exact mean of the chart over the pixel's area (a box filter), computed in double precision, under any Transform, pixel aspect ratio and render scale: there is no aliasing from point sampling, and a pixel at render scale 1/2 is the mean of the four pixels it covers at full scale. The chart is the ground truth for a resolution measurement, or for comparing a filter's output with the exact answer.\n" \
     "\n" \
@@ -97,14 +97,8 @@ enum WaveformEnum
 
 #define kParamRadius "radius"
 #define kParamRadiusLabel "Radius"
-#define kParamRadiusHint "The radius of the star, in canonical coordinates (pixels at full scale, times the pixel aspect ratio horizontally), before the Transform. Background is drawn outside it. A new instance gets 0.4 times the project height; resetting the parameter gives 0.4."
-#define kParamRadiusDefault 0.4 // a new instance gets 0.4 times the project height (the constructor converts it); a reset gives 0.4
-
-// Set at the instance creation, then cleared: Radius still has its default, 0.4, which the constructor multiplies by
-// the project height. Radius has no normalised default (kOfxParamPropDefaultCoordinateSystem), since Natron converts
-// a 1D normalised default by the project width whatever its double type (README-hosts.txt): this works the same on
-// every host.
-#define kParamRadiusDefaultNormalised "radiusDefaultNormalised"
+#define kParamRadiusHint "The radius of the star, as a fraction of the project height, before the Transform: 0.4 gives a star 0.8 times the project height across. The project height is in canonical coordinates (pixels at full scale: the pixel aspect ratio scales only the width), so the star is round on the display at any pixel aspect ratio, and its size depends neither on the project offset nor on the size of a connected Source. Background is drawn outside it."
+#define kParamRadiusDefault 0.4
 
 #define kParamCenterRadius "centerRadius"
 #define kParamCenterRadiusLabel "Center Radius"
@@ -254,15 +248,6 @@ public:
         // on a host that ignores normalised defaults: the untouched default center (the project's center) in canonical
         // coordinates
         ofxsTransformDenormaliseDefaults(*this);
-        // on every host, a new instance's Radius: 0.4 times the project height (kParamRadiusDefaultNormalised)
-        BooleanParam* radiusDefaultNormalised = fetchBooleanParam(kParamRadiusDefaultNormalised);
-        assert(radiusDefaultNormalised);
-        if ( radiusDefaultNormalised->getValue() ) {
-            if (_radius->getNumKeys() == 0) {
-                _radius->setValue(_radius->getValue() * getProjectSize().y);
-            }
-            radiusDefaultNormalised->setValue(false);
-        }
     }
 
 private:
@@ -323,7 +308,8 @@ SectorStarPlugin::getStarValues(double time,
     const double skewX = _skewX->getValueAtTime(time);
     const double skewY = _skewY->getValueAtTime(time);
     const bool skewOrderYX = (_skewOrder->getValueAtTime(time) == 1);
-    const double radius = _radius->getValueAtTime(time);
+    // Radius is a fraction of the project height, which is in canonical coordinates (not scaled by the PAR)
+    const double radius = _radius->getValueAtTime(time) * getProjectSize().y;
 
     SectorStar::Params p;
     p.binary = (_waveform->getValueAtTime(time) == (int)eWaveformSquare);
@@ -640,12 +626,10 @@ SectorStarPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         DoubleParamDescriptor* param = desc.defineDoubleParam(kParamRadius);
         param->setLabel(kParamRadiusLabel);
         param->setHint(kParamRadiusHint);
-        param->setDoubleType(eDoubleTypeY);
-        // canonical (setDoubleType writes it where the host has the property); converted by the constructor, see
-        // kParamRadiusDefaultNormalised
+        param->setDoubleType(eDoubleTypePlain); // a fraction of the project height (getStarValues)
         param->setDefault(kParamRadiusDefault);
         param->setRange(0., DBL_MAX);
-        param->setDisplayRange(0., 1000.); // Resolve requires a display range
+        param->setDisplayRange(0., 2.); // Resolve requires a display range
         if (page) {
             page->addChild(*param);
         }
@@ -687,17 +671,6 @@ SectorStarPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     generatorDescribeArea(page, desc);
     generatorDescribeFrameRange(page, desc, context, kFrameRangeDefault);
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamRadiusDefaultNormalised);
-        param->setDefault(true);
-        param->setEvaluateOnChange(false);
-        param->setIsSecretAndDisabled(true);
-        param->setIsPersistent(true);
-        param->setAnimates(false);
-        if (page) {
-            page->addChild(*param);
-        }
-    }
     generatorDescribeEnd(page, desc);
 } // SectorStarPluginFactory::describeInContext
 
