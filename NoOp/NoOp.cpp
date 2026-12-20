@@ -77,7 +77,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              Clip Info shows the display time offset and the displayed time (display only);
 //              new "Host Info..." button shows the host description (display only, see issue #66);
 //              a Format value that is not an option (a corrupt project) leaves the format size and PAR as they are, and
-//              an Output Premult or Field Order value that is not one is the default (#506)
+//              an Output Premult or Field Order value that is not one is the default (#506);
+//              Output Field Order offers only None, Lower and Upper, the values that kOfxImageClipPropFieldOrder can
+//              have (OFX 1.5.1, ofxImageEffect.h): Both, Single and Doubled are removed (issue #693; the parameter
+//              exists only on hosts with kOfxImageEffectPropSetableFielding, which no released Natron has)
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -121,6 +124,17 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamOutputFieldOrder "outputFieldOrder"
 #define kParamOutputFieldOrderLabel "Output Field Order"
 #define kParamOutputFieldOrderHint "Field order state of the output clip."
+// the values of kOfxImageClipPropFieldOrder, the only ones an output clip can have (OFX 1.5.1, ofxImageEffect.h)
+#define kParamOutputFieldOrderOptionNone "None", "The material is unfielded.", "None"
+#define kParamOutputFieldOrderOptionLower "Lower", "The material is fielded, with image rows 0, 2, 4... occurring first in a frame.", "Lower"
+#define kParamOutputFieldOrderOptionUpper "Upper", "The material is fielded, with image rows 1, 3, 5... occurring first in a frame.", "Upper"
+
+enum class OutputFieldOrderEnum
+{
+    eNone = 0,
+    eLower,
+    eUpper,
+};
 
 #ifdef OFX_EXTENSIONS_NATRON
 #define kParamSetFormat "setFormat"
@@ -783,8 +797,6 @@ NoOpPlugin::changedParam(const InstanceChangedArgs &args,
         updateVisibility();
     } else if (paramName == kParamSetFieldOrder) {
         updateVisibility();
-    } else if (paramName == kParamSetFieldOrder) {
-        updateVisibility();
 #ifdef OFX_EXTENSIONS_NATRON
     } else if (paramName == kParamSetFormat) {
         updateVisibility();
@@ -887,7 +899,9 @@ NoOpPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
         // set the field order of _dstClip
         bool setFieldOrder = _setFieldOrder->getValue();
         if (setFieldOrder) {
-            FieldEnum fieldOrder = ofxsChoiceToEnum(_fieldOrder->getValue(), eFieldDoubled).value_or(eFieldNone);
+            const OutputFieldOrderEnum choice = ofxsChoiceToEnum( _fieldOrder->getValue(), OutputFieldOrderEnum::eUpper ).value_or(OutputFieldOrderEnum::eNone);
+            const FieldEnum fieldOrder = (choice == OutputFieldOrderEnum::eLower) ? eFieldLower :
+                                         (choice == OutputFieldOrderEnum::eUpper) ? eFieldUpper : eFieldNone;
 
             clipPreferences.setOutputFielding(fieldOrder);
         }
@@ -1124,19 +1138,13 @@ NoOpPluginFactory::describeInContext(ImageEffectDescriptor &desc,
             ChoiceParamDescriptor* param = desc.defineChoiceParam(kParamOutputFieldOrder);
             param->setLabel(kParamOutputFieldOrderLabel);
             param->setHint(kParamOutputFieldOrderHint);
-            assert(param->getNOptions() == eFieldNone);
-            param->appendOption( fieldOrderString(eFieldNone) );
-            assert(param->getNOptions() == eFieldBoth);
-            param->appendOption( fieldOrderString(eFieldBoth) );
-            assert(param->getNOptions() == eFieldLower);
-            param->appendOption( fieldOrderString(eFieldLower) );
-            assert(param->getNOptions() == eFieldUpper);
-            param->appendOption( fieldOrderString(eFieldUpper) );
-            assert(param->getNOptions() == eFieldSingle);
-            param->appendOption( fieldOrderString(eFieldSingle) );
-            assert(param->getNOptions() == eFieldDoubled);
-            param->appendOption( fieldOrderString(eFieldDoubled) );
-            param->setDefault(eFieldNone);
+            assert(param->getNOptions() == (int)OutputFieldOrderEnum::eNone);
+            param->appendOption(kParamOutputFieldOrderOptionNone);
+            assert(param->getNOptions() == (int)OutputFieldOrderEnum::eLower);
+            param->appendOption(kParamOutputFieldOrderOptionLower);
+            assert(param->getNOptions() == (int)OutputFieldOrderEnum::eUpper);
+            param->appendOption(kParamOutputFieldOrderOptionUpper);
+            param->setDefault( (int)OutputFieldOrderEnum::eNone );
             param->setAnimates(false);
             desc.addClipPreferencesSlaveParam(*param);
             if (page) {
