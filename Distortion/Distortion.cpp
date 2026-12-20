@@ -3795,7 +3795,7 @@ DistortionPlugin::fetchUVPlanes(const RenderArguments &args,
         //if (_uvClip) {
         Clip* clip = 0;
         MultiPlane::ImagePlaneDesc plane;
-        MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(_uvChannels[i]->getName(), &clip, &plane, &p.channelIndex);
+        MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(time, _uvChannels[i]->getName(), &clip, &plane, &p.channelIndex);
         if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
             setPersistentMessage(Message::eMessageError, "", "Cannot find requested channels in input");
             throwSuiteStatusException(kOfxStatFailed);

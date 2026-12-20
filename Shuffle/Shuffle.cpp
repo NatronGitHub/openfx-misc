@@ -747,7 +747,7 @@ private:
     /** @brief The sync private data action, called when the effect needs to sync any private data to persistent parameters */
     virtual void syncPrivateData(void) OVERRIDE FINAL
     {
-        onMetadataChanged(NULL);
+        onMetadataChanged(timeLineGetTime(), NULL);
     }
 
 private:
@@ -784,7 +784,7 @@ private:
     void setupAndProcess(ShufflerBase &, const RenderArguments &args, Image* dstImage);
     void setupAndProcessMultiPlane(MultiPlaneShufflerBase &, const RenderArguments &args, Image* dstImage);
 
-    MultiPlane::ImagePlaneDesc getPlaneFromOutputComponents() const;
+    MultiPlane::ImagePlaneDesc getPlaneFromOutputComponents(double time) const;
 
     // The components of the color plane of the output: the outputComponents parameter, except in the filter
     // context, where "a plugin cannot change the component type of the Output clip, it will always be the same
@@ -798,14 +798,14 @@ private:
         return outputComponentsOf(_outputComponents->getValueAtTime(time));
     }
 
-    MultiPlane::ImagePlaneDesc getDstPixelComps();
+    MultiPlane::ImagePlaneDesc getDstPixelComps(double time);
 
     void updateOutputParamsVisibility(const MultiPlane::ImagePlaneDesc& plane);
 
     // This is called by Natron 3 in clipChanged on the outputClip: it replaces getClipPreferences since the results
     // of getClipPreferences are cached and thus it is not always called.
     // @param dstPlaneOut [out] If non null, will be set to the plane written to in output
-    void onMetadataChanged(MultiPlane::ImagePlaneDesc* dstPlaneOut);
+    void onMetadataChanged(double time, MultiPlane::ImagePlaneDesc* dstPlaneOut);
 
     const unsigned int _majorVersion;
     bool _isFilterContext;
@@ -905,7 +905,7 @@ ShufflePlugin::isIdentityChannels(double time,
         {
             OFX::Clip* clip = 0;
             int channelIndex = -1;
-            MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(_outputLayer->getName(), &clip, &dstPlane, &channelIndex);
+            MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(time, _outputLayer->getName(), &clip, &dstPlane, &channelIndex);
             if (stat != MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedPlane) {
                 return false;
             }
@@ -922,7 +922,7 @@ ShufflePlugin::isIdentityChannels(double time,
             // an Alpha output only gets the A choice (R, G and B are not written): an identity if A is the alpha
             // of an Alpha input, which then has the components of the output (an RGBA input is not an Alpha output)
             IdentityChoiceData& alpha = data[3];
-            if ( (getPlaneNeeded(_channelParam[3]->getName(), &alpha.clip, &alpha.plane, &alpha.index) !=
+            if ( (getPlaneNeeded(time, _channelParam[3]->getName(), &alpha.clip, &alpha.plane, &alpha.index) !=
                   MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedChannelInPlane) ||
                  !alpha.clip || !alpha.plane.isColorPlane() || (alpha.index != alpha.plane.getNumComponents() - 1) ||
                  (alpha.clip->getPixelComponents() != ePixelComponentAlpha) ) {
@@ -936,7 +936,7 @@ ShufflePlugin::isIdentityChannels(double time,
         const int nChannelsChecked = dstHasAlpha ? 4 : 3;
         int expectedIndex = -1;
         for (int i = 0; i < nChannelsChecked; ++i) {
-            MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(_channelParam[i]->getName(), &data[i].clip, &data[i].plane, &data[i].index);
+            MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(time, _channelParam[i]->getName(), &data[i].clip, &data[i].plane, &data[i].index);
 
             if (stat != MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedChannelInPlane) {
                 return false;
@@ -1036,7 +1036,7 @@ ShufflePlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
     } else {
         for (int i = 0; i < 4; ++i) {
             Clip* clip;
-            MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(_channelParam[i]->getName(), &clip, NULL, NULL);
+            MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(time, _channelParam[i]->getName(), &clip, NULL, NULL);
             if (stat != MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedChannelInPlane) {
                 continue;
             }
@@ -1237,7 +1237,7 @@ ShufflePlugin::setupAndProcessMultiPlane(MultiPlaneShufflerBase & processor,
         InputPlaneChannel p;
         Clip* clip = 0;
         MultiPlane::ImagePlaneDesc plane;
-        MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(dstNComps == 1 ? _channelParam[3]->getName() : _channelParam[i]->getName(), &clip, &plane, &p.channelIndex);
+        MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(time, dstNComps == 1 ? _channelParam[3]->getName() : _channelParam[i]->getName(), &clip, &plane, &p.channelIndex);
         if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
             setPersistentMessage(Message::eMessageError, "", "Cannot find requested channels in input");
             throwSuiteStatusException(kOfxStatFailed);
@@ -1412,7 +1412,7 @@ ShufflePlugin::render(const RenderArguments &args)
 
         OFX::Clip* clip = 0;
         int channelIndex = -1;
-        MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(_outputLayer->getName(), &clip, &dstPlane, &channelIndex);
+        MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(time, _outputLayer->getName(), &clip, &dstPlane, &channelIndex);
         if (stat != MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedPlane) {
             throwSuiteStatusException(kOfxStatFailed);
             return;
@@ -1505,9 +1505,9 @@ ShufflePlugin::render(const RenderArguments &args)
 } // ShufflePlugin::render
 
 MultiPlane::ImagePlaneDesc
-ShufflePlugin::getPlaneFromOutputComponents() const
+ShufflePlugin::getPlaneFromOutputComponents(double time) const
 {
-    PixelComponentEnum comps = _isFilterContext ? getOutputComponents(0.) : outputComponentsOf(_outputComponents->getValue());
+    const PixelComponentEnum comps = getOutputComponents(time);
     switch (comps) {
         case OFX::ePixelComponentRGB:
             return MultiPlane::ImagePlaneDesc::getRGBComponents();
@@ -1522,25 +1522,25 @@ ShufflePlugin::getPlaneFromOutputComponents() const
 }
 
 MultiPlane::ImagePlaneDesc
-ShufflePlugin::getDstPixelComps()
+ShufflePlugin::getDstPixelComps(double time)
 {
 
 
     if (!gIsMultiPlanarV2 && !gIsMultiPlanarV1) {
-        return getPlaneFromOutputComponents();
+        return getPlaneFromOutputComponents(time);
     } else {
         MultiPlane::ImagePlaneDesc dstPlane;
         {
             OFX::Clip* clip = 0;
             int channelIndex = -1;
-            MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(_outputLayer->getName(), &clip, &dstPlane, &channelIndex);
+            MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(time, _outputLayer->getName(), &clip, &dstPlane, &channelIndex);
             if (stat != MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedPlane) {
                 return MultiPlane::ImagePlaneDesc::getNoneComponents();
             }
         }
         if (dstPlane.isColorPlane()) {
             // If color plane, select the value chosen by the user from the output components choice
-            return getPlaneFromOutputComponents();
+            return getPlaneFromOutputComponents(time);
         } else {
             return dstPlane;
         }
@@ -1548,9 +1548,10 @@ ShufflePlugin::getDstPixelComps()
 } // getDstPixelComps
 
 void
-ShufflePlugin::onMetadataChanged(MultiPlane::ImagePlaneDesc* dstPlaneOut)
+ShufflePlugin::onMetadataChanged(double time,
+                                 MultiPlane::ImagePlaneDesc* dstPlaneOut)
 {
-    MultiPlane::ImagePlaneDesc dstPlane = getDstPixelComps();
+    MultiPlane::ImagePlaneDesc dstPlane = getDstPixelComps(time);
     // Enable components
     updateInputChannelsVisibility(dstPlane);
     updateOutputParamsVisibility(dstPlane);
@@ -1588,7 +1589,8 @@ ShufflePlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
 
     // Update visibility of parameters depending on the output plane and components type
     MultiPlane::ImagePlaneDesc dstPlane;
-    onMetadataChanged(&dstPlane);
+    // getClipPreferences has no time
+    onMetadataChanged(timeLineGetTime(), &dstPlane);
 
     PixelComponentEnum dstPixelComps;
     PixelComponentEnum srcDefaultComps = _srcClipDefault ? _srcClipDefault->getUnmappedPixelComponents() : ePixelComponentNone;
@@ -1879,7 +1881,7 @@ ShufflePlugin::changedClip(const InstanceChangedArgs & args,
     }
 
     MultiPlaneEffect::changedClip(args, clipName);
-    onMetadataChanged(NULL /*dstPlaneOut*/);
+    onMetadataChanged(args.time, NULL /*dstPlaneOut*/);
 
 }
 
