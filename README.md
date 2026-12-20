@@ -296,6 +296,7 @@ grouping).
 * ExposureOFX: Adjust the exposure in stops, printer lights, film densities or Cineon code values.
 * GradeOFX: Modify the tonal spread of an image from the white and black points.
 * HistEqCImg: Equalize the luminance histogram. 
+* HistogramOFX: Adjust the tonal range with input and output ranges and a gamma.
 * HSVToolOFX: Adjust hue, saturation and brightness, or perform color replacement.
 * HueCorrectOFX: Apply hue-dependent color adjustments using lookup curves.
 * HueShiftOFX: Shift the hue and change the saturation in CIE XYZ space, with a single 3x3 matrix.

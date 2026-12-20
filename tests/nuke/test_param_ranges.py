@@ -205,6 +205,7 @@ REFERENCE_SIDES = {
         "anamorphicSqueeze": ("insensitive", "insensitive"),
         "anamorphicTwist": ("insensitive", "insensitive"),
     },
+    "net.sf.openfx.Histogram": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.Log2Lin": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.MergePlugin": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.MultiplyPlugin": {"mix": ("clamped", "clamped")},
@@ -928,6 +929,8 @@ PROBE_CASE_NAMES = {
     "net.sf.openfx.ScreenKeyer": "ScreenKeyer blue screen",
     # the CDL's knobs matter only in a CDL render, locked so that the fit keeps them
     "net.sf.openfx.MatchGrade": "MatchGrade CDL render, locked",
+    # the defaults only clamp: every value of both ranges changes this one
+    cases.ofx_id("Histogram"): "Histogram input 0.2-0.5, gamma 2, output 0.1-0.9",
     # the defaults are the identity: a shoulder at both ends, so that every
     # param changes the render
     cases.ofx_id("RolloffContrast"): "RolloffContrast contrast 2, soft clip 0.4",
