@@ -133,26 +133,27 @@ NatronRenderer is not on the command path, so give its full path:
 installation folder on Linux, and `bin\NatronRenderer.exe` in the installation folder on Windows.
 Run it in an empty folder, then the download script from the same folder. In the commands below,
 replace each `<...>`, brackets included: `<openfx-misc>` with the path of a checkout of openfx-misc,
-and `<NatronRenderer>` with the full path of NatronRenderer, kept in quotes, since a path such as
-`C:\Program Files\Natron` contains spaces:
+and `<NatronRenderer>` with the full path of NatronRenderer, both kept in quotes, since a path such
+as `C:\Program Files\Natron` contains spaces:
 
 ```bash
 mkdir matchgrade-tutorial
 cd matchgrade-tutorial
-"<NatronRenderer>" -t <openfx-misc>/MatchGrade/doc/tutorial/make_project.py </dev/null
-python3 <openfx-misc>/MatchGrade/doc/tutorial/download-footage.py
+"<NatronRenderer>" -t "<openfx-misc>/MatchGrade/doc/tutorial/make_project.py" </dev/null
+python3 "<openfx-misc>/MatchGrade/doc/tutorial/download-footage.py"
 ```
 
-`make_project.py` needs no network access: it writes `matchgrade-tutorial.ntp`, the empty
-`footage` folders and the zip file in the current folder. While it runs, NatronRenderer reports
-that the first frame of shot 01_2a cannot be loaded ("Cannot load frame"): this is expected, since
-the frames are downloaded only afterwards. On Windows, in the Command Prompt, which has no
-`/dev/null`, the last two lines are (with `python` instead of `py` for the Microsoft Store's
-Python)
+`make_project.py` needs no network access: it writes `matchgrade-tutorial.ntp`, the empty `footage`
+folders and the zip file in the current folder. While it runs, NatronRenderer reports that the first
+frame of shot 01_2a cannot be loaded ("Cannot load frame"): this is expected, since the frames are
+downloaded only afterwards. On Windows, the commands above also run in Git Bash, with the paths
+written with `/` (such as `"C:/Program Files/Natron/bin/NatronRenderer.exe"`) and with `py` instead
+of `python3` for the Python of python.org. In the Command Prompt, which has no `/dev/null`, the last
+two lines are (with `python` instead of `py` for the Microsoft Store's Python)
 
 ```bat
-"<NatronRenderer>" -t <openfx-misc>\MatchGrade\doc\tutorial\make_project.py <NUL
-py <openfx-misc>\MatchGrade\doc\tutorial\download-footage.py
+"<NatronRenderer>" -t "<openfx-misc>\MatchGrade\doc\tutorial\make_project.py" <NUL
+py "<openfx-misc>\MatchGrade\doc\tutorial\download-footage.py"
 ```
 
 The project reads every file through Natron's `[Project]` variable, the folder of the `.ntp` file,
