@@ -43,9 +43,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Each processed channel of the output is the matching component of Color; the other channels are copied " \
     "from the input. Mask and Mix blend the result with the input, so Fill can paint a flat color over part " \
     "of an image without a separate Constant and Merge.\n\n" \
-    "(Un)premult is off by default, and it is not checked when a premultiplied input is connected. When it is " \
-    "on, the color is treated as an unpremultiplied color and multiplied by the alpha of the result, as in the " \
-    "other color plug-ins."
+    "When (Un)premult is on, Color is an unpremultiplied color and the alpha keeps its input value: A is not " \
+    "filled, and its checkbox is disabled. The filled color channels are then Color times the input alpha " \
+    "where it is between 0 and 1, black where it is 0 or less, and Color where it is 1 or more, infinite or " \
+    "not a number; with Invert, the same rule applies to 1 - alpha (Color where alpha is 0 or less, black " \
+    "where it is 1 or more, Color for a NaN alpha). (Un)premult is off by default, and connecting an input never changes it."
 #define kPluginIdentifier "net.sf.openfx.Fill"
 // History:
 // version 1.0: initial version
@@ -138,6 +140,19 @@ public:
     }
 
 private:
+    // With (Un)premult, the filled color is Color (unpremultiplied) times this weight of x, the input alpha a, or
+    // 1 - a with the (un)premult Invert: 0 for x <= 0 (black), x for 0 < x < 1, and 1 for x >= 1, an infinite or a
+    // NaN x (a NaN alpha gives the full color, with or without Invert)
+    float premultWeight(float a) const
+    {
+        const float x = _premultInvert ? 1.f - a : a;
+        if ( std::isnan(x) ) {
+            return 1.f;
+        }
+
+        return (x > 0.f) ? (std::min)(x, 1.f) : 0.f;
+    }
+
     void multiThreadProcessImages(const OfxRectI& procWindow, const OfxPointD& rs) OVERRIDE FINAL
     {
         ofxsProcessRGBA<nComponents>(*this, _process.r, _process.g, _process.b, _process.a, procWindow, rs);
@@ -160,11 +175,23 @@ public:
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
-                for (int c = 0; c < 4; ++c) {
-                    tmpPix[c] = process[c] ? _color[c] : unpPix[c];
+                if (_premult && (nComponents == 4)) {
+                    // the premultiplied result directly: Color times the weight of the input alpha, the other
+                    // channels (alpha included, never filled with (Un)premult) unchanged; a missing input
+                    // pixel is transparent black
+                    const float w = premultWeight(srcPix ? srcPix[3] / (float)maxValue : 0.f);
+                    for (int c = 0; c < 4; ++c) {
+                        const float v = srcPix ? srcPix[c] / (float)maxValue : 0.f;
+                        tmpPix[c] = (c < 3 && process[c]) ? ( (w == 0.f) ? 0.f : _color[c] * w ) : v;
+                    }
+                } else {
+                    // (Un)premult is a no-op on RGB and Alpha images
+                    ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, false, _premultChannel, false);
+                    for (int c = 0; c < 4; ++c) {
+                        tmpPix[c] = process[c] ? _color[c] : unpPix[c];
+                    }
                 }
-                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
+                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, false, _premultChannel, false, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
                                                                         MaskClampEnum::eMaskClampWeight); // the weight mask x Mix is clamped to [0, 1]
                 ofxsCopyBackUnprocessedChannels<PIX, nComponents, processR, processG, processB, processA>(srcPix, dstPix);
                 dstPix += nComponents;
@@ -202,6 +229,7 @@ public:
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
         _maskFringe = fetchBooleanParam(kParamMaskFringe);
         assert(_color && _premult && _premultChannel && _premultInvert && _mix && _maskInvert && _maskFringe);
+        updateProcessAEnabled();
     }
 
 private:
@@ -213,6 +241,32 @@ private:
     void setupAndProcess(FillProcessorBase &, const RenderArguments &args);
 
     virtual bool isIdentity(const IsIdentityArguments &args, Clip * &identityClip, double &identityTime, int& view, std::string& plane) OVERRIDE FINAL;
+
+    // the channels filled at time: with (Un)premult, alpha keeps its input value (A is disabled)
+    OfxsProcessChannels processedChannels(double time) const
+    {
+        OfxsProcessChannels process = _process.atTime(time);
+        if ( _premult->getValueAtTime(time) ) {
+            process.a = false;
+        }
+
+        return process;
+    }
+
+    // A is disabled while (Un)premult is on, since alpha is then not filled
+    void updateProcessAEnabled()
+    {
+        if (_process.a) {
+            _process.a->setEnabled( !_premult->getValue() );
+        }
+    }
+
+    virtual void changedParam(const InstanceChangedArgs & /*args*/, const std::string &paramName) OVERRIDE FINAL
+    {
+        if (paramName == kParamPremult) {
+            updateProcessAEnabled();
+        }
+    }
 
 private:
     Clip *_dstClip;
@@ -275,7 +329,7 @@ FillPlugin::setupAndProcess(FillProcessorBase &processor,
     double color[4];
     _color->getValueAtTime(time, color[0], color[1], color[2], color[3]);
     const bool premult = _premult->getValueAtTime(time);
-    processor.setValues(_process.atTime(time), color, premult, premult ? _premultChannel->getValueAtTime(time) : 3,
+    processor.setValues(processedChannels(time), color, premult, premult ? _premultChannel->getValueAtTime(time) : 3,
                         _premultInvert->getValueAtTime(time), _mix->getValueAtTime(time));
     processor.process();
 }
@@ -339,7 +393,7 @@ FillPlugin::isIdentity(const IsIdentityArguments &args,
 
     if ( (_mix->getValueAtTime(time) == 0.) ||
          ( _srcClip && _srcClip->isConnected() &&
-           ofxsProcessChannelsNone( _process.atTime(time), (int)_srcClip->getPixelComponentCount() ) ) ||
+           ofxsProcessChannelsNone( processedChannels(time), (int)_srcClip->getPixelComponentCount() ) ) ||
          ofxsMaskRoDExcludesRenderWindow(args, _maskClip, _maskApply, _maskInvert) ) {
         identityClip = _srcClip;
 
