@@ -173,6 +173,16 @@ constexpr unsigned int kPluginVersionMajorClamp = 2;
 
 // GodRays 2: the rays are rendered in Steps passes (renderRecursive)
 constexpr unsigned int kPluginVersionRecursive = 2;
+#ifdef GODRAYS_NK_COMPAT
+// GODRAYS_NK_COMPAT (off by default, no build option sets it): with Black Outside, the tests/nuke reference renders
+// of scales and rotations match a model in which each pass's transformed copy covers the transform of the previous
+// image's box grown by this many pixels (the copy is black beyond it), the next image's box is the union of the
+// two, and the previous image's edge pixels repeat over it: the source's edge pixels leak outside it, and back into
+// the frame through the next passes. This build follows that model, which doesn't explain the renders of a
+// translation without a rotation or a scale. GodRays.md ("Where the rays leave the image") describes it.
+constexpr int kGodRaysCompatCopyMargin = 3;
+#endif
+
 // GodRays 2: the smallest magnitude of Scale (a Scale of 0 renders as this one). The geometric interpolation of the
 // Scale has no limit at 0 (every intermediate scale s^(k/N) tends to 0), so any floor is a choice: 1e-5 is chosen so
 // that Scale 0 looks as in the tests/nuke reference renders (measured there: the first of the 8 intermediate images
@@ -665,8 +675,8 @@ GodRaysPlugin::isIdentity(double time)
     // Version 2: every intermediate image is the source (an identity transform), or the only one is (a Steps of 0 or
     // less), so the output is the source times the mean of their colors (with Max, the largest; From Color alone
     // without a pass): an
-    // identity only if the colors are all 1. (The tests/nuke reference passes the source through at a Steps of 0 or
-    // less, From Color ignored: not copied.)
+    // identity only if the colors are all 1. (The tests/nuke reference renders the source unchanged at a Steps of 0
+    // or less, From Color ignored: not copied.)
     double fromColor[4] = {1., 1., 1., 1.};
     double toColor[4] = {1., 1., 1., 1.};
     if (_fromColor) {
@@ -1338,8 +1348,14 @@ godRaysPlanRegions(FilterEnum filter,
         plan->edges[i] = !blackOutside;
         Matrix3x3 fwd;
         OfxRectI tb = {0, 0, 0, 0};
+#ifdef GODRAYS_NK_COMPAT
+        const int m = blackOutside ? kGodRaysCompatCopyMargin : 0;
+        const OfxRectI bt = { b.x1 - m, b.y1 - m, b.x2 + m, b.y2 + m };
+#else
+        const OfxRectI& bt = b;
+#endif
         if ( plan->invOk[i] && !Coords::rectIsEmpty(b) && plan->inv[i].inverse(&fwd) &&
-             godRaysTransformRect(fwd, b, 0, 0, &tb) ) {
+             godRaysTransformRect(fwd, bt, 0, 0, &tb) ) {
             plan->tboxes[i] = tb;
             Coords::rectBoundingBox(b, tb, &plan->boxes[i + 1]);
         } else {
@@ -1519,7 +1535,8 @@ godRaysSampleDeringing(const GodRaysBuffer<nComponents>& I,
 // sampled along the row of the output, as ofxsFilterInterpolate2DRows samples an image (J is the derivative of the
 // sample position over the output position): the filter of the Filter parameter widened where the pass scales
 // down, its kernel evaluated at the exact width and tap distance (ofxsFilterPrefilterTaps; the tests/nuke
-// reference reads a table of 1/64 pixel, which ofxsFilterRowsTaps copies, with its rounded widths: not used here).
+// reference renders match filters read from a table of 1/64 pixel, which ofxsFilterRowsTaps copies, with its
+// rounded widths: not used here).
 // The rectangle box is where I is defined (I.r is the
 // part of it that was computed, which holds every tap): beyond it, the taps are its edge pixels (edge) or black.
 // Impulse takes the nearest pixel along the row, then on the line. Box weights each pixel by how much of the
@@ -1790,7 +1807,8 @@ godRaysFillImage0(ImageEffect& effect,
 // Pass i of renderRecursive: next (over its region) is the average, or with Max the maximum, of the previous image
 // img and of img transformed by the pass's inverse transform (godRaysSample) times its color ratio k. With Black
 // Outside, each term is black beyond its box (img's box, and the box of the transformed copy); without, the edge
-// pixels of img's box repeat.
+// pixels of img's box repeat. GODRAYS_NK_COMPAT: img's edge pixels repeat over the next box with Black Outside too,
+// and the copy's box is grown (kGodRaysCompatCopyMargin).
 template <int nComponents, FilterEnum filter, bool clamp>
 void
 godRaysPass(ImageEffect& effect,
@@ -1818,7 +1836,12 @@ godRaysPass(ImageEffect& effect,
                 float* p = next->at(x, y);
                 // the previous image (black outside its box with Black Outside, else its edge)
                 double a[nComponents] = {};
-                if ( !Coords::rectIsEmpty(b) && !Coords::rectIsEmpty(img.r) && ( !blackOutside || godRaysRectContains(b, x, y) ) ) {
+#ifdef GODRAYS_NK_COMPAT
+                const bool readA = true; // its edge pixels repeat over the next box
+#else
+                const bool readA = !blackOutside || godRaysRectContains(b, x, y);
+#endif
+                if ( !Coords::rectIsEmpty(b) && !Coords::rectIsEmpty(img.r) && readA ) {
                     int ax = x, ay = y;
                     godRaysClampToRect(b, &ax, &ay);
                     const float* q = img.at(ax, ay);
@@ -1975,8 +1998,8 @@ godRaysSourceBox(const Image& src,
 // previous one and of the transformed one, and, with Black Outside, each image is black outside
 // its box (without, its edge pixels repeat everywhere). Each image is computed only over the region that the next
 // pass reads for the render window (godRaysPlanRegions), whose source region getRegionsOfInterest() asks for. This
-// matches the tests/nuke reference renders of ramps to about 1e-3 (the reference reads its filters from a table of
-// 1/64 pixel, godRaysSample evaluates them exactly), away from the edges that the rays leave.
+// matches the tests/nuke reference renders of ramps to about 1e-3 (the reference's renders match filters read from a
+// table of 1/64 pixel, godRaysSample evaluates them exactly), away from the edges that the rays leave.
 // The stages, in order: the parameters (getRenderParams), the colors of the passes (godRaysPassColors), the plan of
 // the passes and of the regions to compute (getPasses, godRaysSourceBox, godRaysPlanRegions), the image 0
 // (godRaysFillImage0), the passes (godRaysPass), and the output (godRaysWriteOutput).
@@ -2101,7 +2124,8 @@ GodRaysPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
         Coords::toPixelEnclosing(args.regionOfInterest, rs, par, &window);
         GodRaysPlan plan;
         getPasses(time, view, args.renderScale, fielded, par, invert, getRecursiveSteps(time), &plan);
-        // (the regions don't depend on Black Outside)
+        // (the regions don't depend on Black Outside, except in the GODRAYS_NK_COMPAT build, where those of Black
+        // Outside, planned here, contain those without it)
         godRaysPlanRegions(filter, true, box0, window, &plan);
         OfxRectI r0 = plan.regions[0];
         if ( !Coords::rectIsEmpty(r0) ) {
