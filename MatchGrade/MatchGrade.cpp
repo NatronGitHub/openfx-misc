@@ -141,7 +141,7 @@ enum AnalysisTypeEnum
 #define kParamMaskHint "Selects pixels with the alpha of the inputs: the analysis uses only the selected pixels, and with Apply Grade to Masked Region only they are graded. A selected pixel gets the full grade, whatever its alpha."
 #define kParamMaskOptionNone "None", "Every pixel is analysed and graded.", "none"
 #define kParamMaskOptionAlpha "Alpha", "Pixels whose alpha is above 0 are selected.", "alpha"
-#define kParamMaskOptionInverted "Inverted Alpha", "Pixels whose alpha is below 1 are selected.", "invertedalpha"
+#define kParamMaskOptionInverted "Inverted Alpha", "Pixels whose alpha is 0 or below are selected.", "invertedalpha"
 enum MaskEnum
 {
     eMaskNone = 0,
@@ -566,14 +566,8 @@ maskSelects(MaskEnum mask,
     case eMaskAlpha:
         return alpha > 0.f;
     case eMaskInverted:
-#ifdef MATCHGRADE_NX_COMPAT
-        // MatchGrade-compat.md, section 2.5: the reference selects alpha <= 0, the complement of
-        // the Alpha test, which leaves out every partly transparent pixel; the default build
-        // selects alpha below 1, the non-white areas
-        return !(alpha > 0.f);
-#else
-        return (1.f - alpha) > 0.f;
-#endif
+        // alpha 0 or below, as the reference does; a NaN alpha is selected by neither test
+        return alpha <= 0.f;
     }
 
     return true;
@@ -822,6 +816,7 @@ addGradedSamples(const FloatImage& src,
             samples->pairs.insert(samples->pairs.end(), t, t + 3);
         }
     }
+    MatchGrade::endReferenceFrame(samples);
 }
 
 // Adds one frame of one clip to the samples of Match Different Clip (MatchGrade.md, section 6.1):
@@ -871,6 +866,17 @@ detectLog(const std::vector<float>& colours,
           const SampleRules& rules)
 {
     return rules.keepNonFinite ? MatchGrade::autoDetectLog( finiteColours(colours) ) : MatchGrade::autoDetectLog(colours);
+}
+
+// Auto Detect on the first count floats of domain (MatchGrade::autoDetectSampleCount).
+bool
+detectLogFirst(const std::vector<float>& domain,
+               std::size_t count)
+{
+    const SampleRules rules = sampleRules( true, OfxRectI() );
+
+    return (count == domain.size()) ? detectLog(domain, rules) :
+           detectLog(std::vector<float>(domain.begin(), domain.begin() + count), rules);
 }
 
 // The parameters that the per-frame analysis depends on (MatchGrade.md, section 9).
@@ -1968,7 +1974,8 @@ MatchGradePlugin::analyze(double time)
         return;
     }
     const PreLutEnum preLut = static_cast<PreLutEnum>( _preLut->getValue() );
-    const bool log = (preLut == ePreLutAuto) ? detectLog( samples.domain, sampleRules(true, OfxRectI()) ) : (preLut == ePreLutLog);
+    const bool log = (preLut == ePreLutAuto) ? detectLogFirst( samples.domain, MatchGrade::autoDetectSampleCount(samples) ) :
+                     (preLut == ePreLutLog);
     std::size_t trusted = 0;
     const MatchGrade::Analysis a = MatchGrade::analyzeGraded(samples, _lutRes->getValue(), log, &trusted);
     storeAnalysis(a);
@@ -2019,6 +2026,7 @@ MatchGradePlugin::differentSamples(const std::vector<int>& sourceFrames,
             }
             const SampleRules rules = sampleRules( _task->getValue() == eTaskDifferent, clipFormat(clip, frame) );
             const std::size_t pixels = addClipSamples(f, static_cast<MaskEnum>( _mask->getValueAtTime(frame) ), rules, &clipSamples);
+            MatchGrade::endReferenceFrame(&clipSamples);
             if ( !pass && (samples->firstFramePixels == 0) ) {
                 samples->firstFramePixels = pixels;
             }
@@ -2038,7 +2046,9 @@ MatchGradePlugin::analyzeDifferent(double time,
     }
     const PreLutEnum preLut = static_cast<PreLutEnum>( _preLut->getValue() );
     // Auto Detect looks at the Source alone (MatchGrade.md, sections 6.5 and 7)
-    const bool log = (preLut == ePreLutAuto) ? detectLog( samples.source.domain, sampleRules(true, OfxRectI()) ) : (preLut == ePreLutLog);
+    const bool log = (preLut == ePreLutAuto) ?
+                     detectLogFirst( samples.source.domain, MatchGrade::autoDetectSampleCount(samples.source) ) :
+                     (preLut == ePreLutLog);
     const int n = _lutRes->getValue();
     if ( samples.source.selected.empty() || samples.target.selected.empty() ) {
         // the identity table, and the reason (section 6.6)

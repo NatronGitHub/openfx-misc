@@ -154,7 +154,7 @@ IMAGES["mg_quarter"] = _image(["(0.05 + 0.9 * %s)" % h for h in _HASHX],
                               lambda x, y, c: 0.05 + 0.9 * _h(x, y, c), "(%s ? 1 : 0)" % _QUARTER,
                               lambda x, y: 1. if x % 2 == 0 and y % 2 == 0 else 0.)
 
-# a soft matte: alpha 0, 0.5 and 1 (x + y modulo 3), for Inverted Alpha (MatchGrade-compat.md, 2.5)
+# a soft matte: alpha 0, 0.5 and 1 (x + y modulo 3): Inverted Alpha selects alpha 0 only (MatchGrade.md 4.3)
 IMAGES["mg_soft"] = _image(["(0.05 + 0.9 * %s)" % h for h in _HASHX],
                            lambda x, y, c: 0.05 + 0.9 * _h(x, y, c), "(fmod(x + y, 3) / 2)",
                            lambda x, y: ((x + y) % 3) / 2.)
@@ -246,9 +246,6 @@ KNOWN = {
         ("MatchGrade before analysis", None),
         # 2.4: alpha 0 on the pixels that the 3D LUT grades; all 6480 pixels, by 1
         ("MatchGrade graded gain, output alpha", None),
-        # 2.5: the reference's Inverted Alpha selects alpha <= 0, ours alpha < 1: the pixels of
-        # alpha 0.5 are graded by ours only (3975 pixels, up to 0.447)
-        ("MatchGrade graded gain, Inverted Alpha soft mask", twin(4015, .45)),
         # 2.16: a channel of power exactly 1 next to one that isn't keeps its negative values in
         # the reference, ours clamps them (1245 pixels, up to 0.140, where s x + o < 0 in red)
         ("MatchGrade CDL render, mixed powers", twin(1258, .15)),

@@ -1668,10 +1668,17 @@ struct MatteParams
         return clipMin != 0. || clipMax != 1.;
     }
 
+    // The rollback runs only on a clipped matte.
+    bool rollbackActive() const
+    {
+        return rollback > 0. && clipped();
+    }
+
     // How far the processing reaches, in pixels.
     int reach() const
     {
-        return ( (rollback > 0.) ? growReach(rollback) : 0 ) + 2 * growReach(despotBlack) + 2 * growReach(despotWhite) +
+        // the rollback's cap is a dilation of an erosion: two grows
+        return ( rollbackActive() ? 2 * growReach(rollback) : 0 ) + 2 * growReach(despotBlack) + 2 * growReach(despotWhite) +
                growReach(dilate) + blurReach(softness);
     }
 };
@@ -1725,31 +1732,30 @@ processMatte(const Buffer& matte,
     }
     Buffer cur = clipped;
     Buffer t1, t2;
-    if ( (p.rollback > 0.) && p.clipped() ) {
-        // The clipped matte eroded by the rollback, capped by the clip with the black clip applied
-        // twice; under it the unclipped matte comes back, up to the larger of the black-clipped
-        // matte dilated by the rollback and the twice-clipped matte (not dilated). With one clip
-        // level the twice-clipped term never exceeds the other, so it matters only with both. This
-        // follows the reference implementation's renders at the integer sizes 1, 2 and 3 with one
-        // clip level; with both, a few columns differ on grey steps at 1, 1.5 and 3.2 and on a ramp
-        // at 1.067 (ScreenKeyer-compat.md, section 4).
-        // The same rule holds at every size, so the rollback is continuous in its size and treats
-        // both sides of an edge alike. Below a size of 1 with both clip levels, the reference's
-        // renders fit no single formula (on steps they are asymmetric, the twice-clipped term
-        // applying at a step's left edge but not at its right edge, as its grow is below 1.5), so no
-        // build reproduces them (ScreenKeyer-compat.md, section 3).
-        Buffer blackClipped(a.rect, 1), capped(a.rect, 1);
-        forEachPixel(a.rect, [&](size_t i) {
-            const double v = std::isnan(a.data[i]) ? 1. : a.data[i];
-            blackClipped.data[i] = (float)( (lo < 1.) ? clamp01( (v - lo) / (1. - lo) ) : (v >= 1. ? 1. : 0.) );
-            capped.data[i] = (float)( (lo < 1.) ? clamp01( (clipped.data[i] - lo) / (1. - lo) ) : clipped.data[i] );
-        });
+    if ( p.rollbackActive() ) {
+        // The larger of the clipped matte eroded by the rollback and the unclipped matte, capped by
+        // a dilation by the rollback of the larger of the black-clipped matte and the eroded clipped
+        // matte clipped at Clip Black again: the eroded clipped matte keeps the clip's core, and
+        // around it the unclipped matte comes back up to that cap. This follows the reference
+        // implementation's renders at the sizes 0.5 to 5, integer or not, on grey steps, random grey
+        // levels and 2D grey mattes, with one clip level, both, equal and inverted ones, wherever
+        // the grow matches the reference's (ScreenKeyer.md, section 3.2).
+        // The black clip (beta of section 3.2) of the eroded clipped matte; at lo >= 1 it leaves
+        // that matte alone, while the unclipped matte's black clip below is the step v >= 1.
+        auto blackClip = [&](double v) {
+            return (lo < 1.) ? clamp01( (v - lo) / (1. - lo) ) : v;
+        };
         grow(clipped, -p.rollback, image, aborted, t1);
-        grow(blackClipped, p.rollback, image, aborted, t2);
+        Buffer capIn(a.rect, 1);
         forEachPixel(a.rect, [&](size_t i) {
             const double v = std::isnan(a.data[i]) ? 1. : a.data[i];
-            cur.data[i] = (float)std::max( std::min(t1.data[i], capped.data[i]),
-                                            (float)std::min( (double)std::max(t2.data[i], capped.data[i]), v ) );
+            const double b = (lo < 1.) ? clamp01( (v - lo) / (1. - lo) ) : (v >= 1. ? 1. : 0.);
+            capIn.data[i] = (float)std::max( b, blackClip(t1.data[i]) );
+        });
+        grow(capIn, p.rollback, image, aborted, t2);
+        forEachPixel(a.rect, [&](size_t i) {
+            const double v = std::isnan(a.data[i]) ? 1. : a.data[i];
+            cur.data[i] = (float)std::min( (double)t2.data[i], std::max( (double)t1.data[i], v ) );
         });
     }
     // a despot grows by r then by -r: Despot Black dilates first, Despot White erodes first

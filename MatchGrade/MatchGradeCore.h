@@ -91,7 +91,18 @@ struct GradedSamples
     std::vector<float> pairs;
     // The pixel count of the Source's region of definition on the first reference frame (5.4).
     std::size_t firstFramePixels = 0;
+    // The size of domain after the first reference frame that gave samples (3 per sample).
+    std::size_t firstFrameDomain = 0;
 };
+
+// Ends one reference frame of samples (after its pixels are added): records firstFrameDomain once
+// the first frame that gives domain samples is in. The ClipSamples overload serves the Source of
+// Match Different Clip.
+void endReferenceFrame(GradedSamples* samples);
+
+// The number of floats at the start of samples.domain that Auto Detect reads (MatchGrade.md,
+// section 7): all of them, the reference frames pooled.
+std::size_t autoDetectSampleCount(const GradedSamples& samples);
 
 // Auto Detect (MatchGrade.md, section 7): true for the log pre-LUT. colours: 3 per sample.
 bool autoDetectLog(const std::vector<float>& colours);
@@ -116,7 +127,13 @@ struct ClipSamples
 {
     std::vector<float> domain;   // the finite colours, masked-out pixels included
     std::vector<float> selected; // the finite colours that the mask selects
+    // The size of domain after the first reference frame that gave samples (3 per sample).
+    std::size_t firstFrameDomain = 0;
 };
+
+// The same for one clip of Match Different Clip (the Source's samples feed Auto Detect).
+void endReferenceFrame(ClipSamples* samples);
+std::size_t autoDetectSampleCount(const ClipSamples& samples);
 
 struct DifferentSamples
 {

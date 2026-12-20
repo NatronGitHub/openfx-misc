@@ -117,7 +117,7 @@ Each user edit of the Screen Colour sets the Screen Balance $b$ to 0.95 when the
 channel is larger than both its red and its green (compared in single precision, as entered), and to
 0.5 otherwise, ties included. A change of the balance that this rule did not make turns on the
 hidden boolean `balanceSet`, saved with the project, and while it is on the Screen Colour leaves the
-balance alone (function [`changedParam`](ScreenKeyer.cpp#L2576-L2612)). The rule picks the default
+balance alone (function [`changedParam`](ScreenKeyer.cpp#L2582-L2618)). The rule picks the default
 from the kind of screen that was shot, blue or another colour, which the colour as entered tells; it
 does not look at the biased colour that the key uses, since a bias corrects a colour cast for the
 key rather than changing the kind of screen, and it is normally set after the screen colour.
@@ -211,7 +211,7 @@ $\alpha_\text{in}$, is the $\alpha$ of section 1.4 without a pre-blur, and the m
 source of section 8 with one. It goes through five stages, in this order; each is skipped at its
 default. The spatial sizes (these stages' and the pre-blur's of section 8) are numbers of pixels at
 full resolution: a size $s$ acts as $`s\,\lambda`$ pixels along both axes, where $\lambda$ is the
-render scale (function [`sizeScale`](ScreenKeyer.cpp#L2032-L2042)), whatever the pixel aspect ratio
+render scale (function [`sizeScale`](ScreenKeyer.cpp#L2038-L2048)), whatever the pixel aspect ratio
 of the Source or of the project, as in openfx-misc's CImg filters. The operators stay isotropic,
 with one radius. The compatibility build multiplies the sizes by the Source's pixel aspect ratio as
 well, along both axes ([ScreenKeyer-compat.md, section
@@ -303,24 +303,27 @@ cover the image) is refused with an error message instead of a render.
 
 ### 3.2 Rollback
 
-With $\alpha_b = \mathrm{clamp}((\alpha_\text{in} - c_\text{lo})/(1 - c_\text{lo}), 0, 1)$ the matte
-clipped at Clip Black only, and $\alpha_{cc}$ the clipped matte with the black clip applied a second
-time (at $c_\text{lo} = 1$, $\alpha_b$ is the step $\alpha_\text{in} \ge 1$, and
-$\alpha_{cc} = \alpha_c$),
+With $\beta(v) = \mathrm{clamp}((v - c_\text{lo})/(1 - c_\text{lo}), 0, 1)$ the black clip alone
+(at $c_\text{lo} = 1$, $\beta(\alpha_\text{in})$ is the step $\alpha_\text{in} \ge 1$, and $\beta$
+leaves the clipped matte unchanged), and $\alpha_e = \mathrm{grow}(\alpha_c, -r)$ the clipped matte
+eroded by $r$,
 
 ```math
-\alpha_r = \max\left(\min\bigl(\mathrm{grow}(\alpha_c, -r),\, \alpha_{cc}\bigr),\;
-\min\bigl(\max(\mathrm{grow}(\alpha_b, r),\, \alpha_{cc}),\, \alpha_\text{in}\bigr)\right).
+\alpha_r = \min\Bigl(\mathrm{grow}\bigl(\max(\beta(\alpha_\text{in}),\, \beta(\alpha_e)),\, r\bigr),\;
+\max(\alpha_e,\, \alpha_\text{in})\Bigr).
 ```
 
-The clipped matte is eroded by $r$, and around it the unclipped matte comes back, up to the larger
-of the black-clipped matte dilated by $r$ and the twice-clipped matte $\alpha_{cc}$, which is not
-dilated. $\alpha_{cc}$ matters only when both clip levels are set: with Clip Black at 0 it equals
-$\alpha_c$, and with Clip White at 1 it never exceeds $\alpha_b$, so with one level the restored
-term is the dilated black-clipped matte alone. Without a clip there is nothing to roll back.
+The eroded clipped matte keeps the core of the clip, and around it the unclipped matte comes back.
+Both are capped by a dilation by $r$ of the larger of the black-clipped matte and the eroded clipped
+matte clipped at Clip Black again: the unclipped matte returns within $r$ of what Clip Black keeps,
+and the clipped values hold where the clip's core reaches. With the grow of section 3.1 at an
+integer size on a matte that is constant along one axis, the dilation of a maximum is the maximum of
+the dilations, and the cap is the larger of the dilated black-clipped matte and the twice-clipped
+matte opened by $r$ (eroded, then dilated); at other sizes the single dilation of the maximum
+matters, as its fractional weights mix the two. Without a clip there is nothing to roll back.
 
 The formula is the same at every size, so the rollback is continuous in its size and treats both
-sides of an edge alike. The code is the function [`processMatte`](ScreenKeyer.cpp#L1681-L1776),
+sides of an edge alike. The code is the function [`processMatte`](ScreenKeyer.cpp#L1688-L1782),
 which runs all the stages of this section in order.
 
 ### 3.3 Softness
@@ -374,8 +377,8 @@ takes its magnitude, $\bar s = |\overline{X - D}|$, so that a pixel darker than 
 whose despill clips some channels at 0, still gets colour back; above 1 it takes the signed mean,
 $\bar s = \overline{X - D}$. The same rule holds for the inside replace. After the replace, the
 screen matte is legalised once more, $\alpha_1 = \mathrm{clamp}(\max(\alpha_s, \max_i C_i), 0, 1)$
-(function [`replaceColour`](ScreenKeyer.cpp#L1825-L1881), called once per pixel from
-[`render`](ScreenKeyer.cpp#L2379-L2387)).
+(function [`replaceColour`](ScreenKeyer.cpp#L1831-L1887), called once per pixel from
+[`render`](ScreenKeyer.cpp#L2385-L2393)).
 
 ## 5. Masks and source alpha
 
@@ -407,7 +410,7 @@ and a NaN or infinite $a_s$ adds nothing to the inside mask, as Normal ignores i
 $C_3$ and $\alpha_3$ by $\hat a_s$, or by 1 where $a_s$ is NaN or infinite. The final matte is
 raised a last time to the colour, capped at 1: $\alpha_f = \max(\alpha_3, \min(\max_i C_{3,i}, 1))$,
 a clamp of $\max(\alpha_3, \max_i C_{3,i})$ since $\alpha_3$ is within $[0, 1]$. The code of this
-section and the next is in the function [`render`](ScreenKeyer.cpp#L2096-L2502).
+section and the next is in the function [`render`](ScreenKeyer.cpp#L2102-L2508).
 
 The compatibility build uses the source alpha as it is with Add To Inside Mask, so that a source
 alpha above 1 extrapolates the colour and raises the alpha above 1, and a negative sum gives no
@@ -479,7 +482,7 @@ so that they see the kept pixels only, with the edges of the rectangle as image 
 methods then map the processed matte outside the rectangle, as they map the source. The pixels that
 the Colour method fills are not processed: their screen matte is the key of the Edge Colour's red,
 green and blue (section 1, unblurred), clipped by Clip Black and Clip White, the value that they
-have with every spatial size at 0 (function [`cropProcessMatte`](ScreenKeyer.cpp#L1784-L1818)). So
+have with every spatial size at 0 (function [`cropProcessMatte`](ScreenKeyer.cpp#L1790-L1824)). So
 the fill does not depend on the spatial sizes, and an Edge Colour equal to the Screen Colour keys
 away. The replace colours there see only the change that the clip makes, and the Edge Colour's alpha
 is their source alpha (section 5). Under spatial processing, the compatibility build gives those
@@ -500,7 +503,7 @@ source, $\mathrm{clamp}(\max(1 - k(\tilde X), \max_i \tilde D_i), 0, 1)$, which 
 shape. The despill, the replace colours and the masks use the unblurred source in both cases, so
 grain is smoothed out of the matte without softening the colour. The pre-blur's change of the matte
 also goes through the Screen Replace: section 4 compares the processed matte with the matte of the
-unblurred source. The code is in the function [`render`](ScreenKeyer.cpp#L2198-L2235).
+unblurred source. The code is in the function [`render`](ScreenKeyer.cpp#L2204-L2241).
 
 With a crop, the pre-blur runs on the cropped source over the whole image, with or without spatial
 processing, so the kept pixels near the crop's edge see the pixels that the crop method puts outside
@@ -553,10 +556,7 @@ output is clamped to $[0, 1]$ and rounded to the nearest level, and a NaN gives 
 The grow operator of section 3.1 is not monotone on grey mattes, because of its skip: raising a
 neighbour can lower the result (section 3.1 gives an example), and the despots and the rollback
 inherit that. The matte processing is not reversible either: a despot of the opposite polarity
-(Despot Black on an isolated white pixel) changes the spot instead of keeping it. The rollback with
-both clip levels restores at most the twice-clipped matte $\alpha_{cc}$ outside the reach of the
-dilated black-clipped matte, so on grey steps the pixel just left of a higher step can keep the
-unclipped matte where the clipped one is larger.
+(Despot Black on an isolated white pixel) changes the spot instead of keeping it.
 
 Near the matte's edges, the grow costs about $`\sqrt{2}\,|r|`$ steps per pixel for the core
 rectangle (one sliding maximum per row of the core, each of a constant cost per pixel), plus the

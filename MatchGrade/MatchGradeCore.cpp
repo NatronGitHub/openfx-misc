@@ -416,6 +416,59 @@ autoDetectScore(const std::vector<float>& colours,
     return true;
 }
 
+namespace {
+void
+endFrame(const std::vector<float>& domain,
+         std::size_t* firstFrameDomain)
+{
+    if (*firstFrameDomain == 0) {
+        *firstFrameDomain = domain.size();
+    }
+}
+
+std::size_t
+sampleCount(const std::vector<float>& domain,
+            std::size_t firstFrameDomain)
+{
+#ifdef MATCHGRADE_NX_COMPAT
+    // MatchGrade-compat.md, section 2.5: the reference decides from the first reference frame
+    // alone, in both tasks, so that the choice for a sequence depends on which frame comes first;
+    // the default build pools the frames, as the domain does
+    (void)domain;
+
+    return firstFrameDomain;
+#else
+    (void)firstFrameDomain;
+
+    return domain.size();
+#endif
+}
+} // namespace
+
+void
+endReferenceFrame(GradedSamples* samples)
+{
+    endFrame(samples->domain, &samples->firstFrameDomain);
+}
+
+void
+endReferenceFrame(ClipSamples* samples)
+{
+    endFrame(samples->domain, &samples->firstFrameDomain);
+}
+
+std::size_t
+autoDetectSampleCount(const GradedSamples& samples)
+{
+    return sampleCount(samples.domain, samples.firstFrameDomain);
+}
+
+std::size_t
+autoDetectSampleCount(const ClipSamples& samples)
+{
+    return sampleCount(samples.domain, samples.firstFrameDomain);
+}
+
 bool
 autoDetectLog(const std::vector<float>& colours)
 {
