@@ -661,6 +661,23 @@ CASES += [
         preBlur=2.)),
     sk("ScreenKeyer crop Colour, Colour, rollback 1", dict(
         _CROP, screenClipMax=.6, screenClipRollback=1.)),
+    # the grows at the crop's edges (ScreenKeyer-compat.md, section 1.10),
+    # with each crop method: a Repeat crop, where the default build differs
+    # at the kept pixels only, the same crop with its left side on the
+    # image's edge (the four kept edges repeat, that one too), a Colour crop
+    # with a despot (two grows in a row), and a Wrap and Reflect crop, whose
+    # method maps pixels farther than the nearest kept one
+    sk("ScreenKeyer crop Repeat, Repeat, dilate 0.75", dict(
+        _CROP, SourceXMethod="Repeat", SourceYMethod="Repeat",
+        screenGrowShrink=.75)),
+    sk("ScreenKeyer crop Repeat, Repeat, left 0, dilate 0.75", dict(
+        _CROP, SourceCropL=0., SourceXMethod="Repeat",
+        SourceYMethod="Repeat", screenGrowShrink=.75)),
+    sk("ScreenKeyer crop Colour, Colour, despot black 0.75", dict(
+        _CROP, screenDespotBlack=.75)),
+    sk("ScreenKeyer crop Wrap, Reflect, dilate -1.2", dict(
+        _CROP, SourceXMethod="Wrap", SourceYMethod="Reflect",
+        screenGrowShrink=-1.2)),
 ]
 
 # The spatial stages on the binary block.
@@ -701,12 +718,18 @@ CASES += [
     sk("ScreenKeyer dilate -1.5, random", dict(BLUE, screenGrowShrink=-1.5)),
 ]
 
-# The order of the grow's offsets: from 1.5 up, a core rectangle of offsets
-# comes first (1 by 2 half-sizes at 2.5, 2 by 2 at 3.5, 2 by 3 at 4), then
-# the others in raster order.
+# The order of the grow's offsets: from sqrt(2) up, a core rectangle of
+# offsets comes first (1 by 1 half-sizes from sqrt(2) to 2, 1 by 2 at 2.5,
+# 2 by 2 at 3.5, 2 by 3 at 4), then the others in raster order.
 for _size in (2.5, 3.5, 4.):
     CASES.append(sk("ScreenKeyer dilate %g, cells" % _size,
                     dict(BLUE, screenGrowShrink=_size), source="sk_cells"))
+# Just above sqrt(2) the core is already there, at 1.375 not yet (in the
+# compatibility mode, 1.547 and 1.467: both have the core). The dilates past
+# sqrt(2) keep the 3 pixels of #717 (KNOWN, _COMPAT_KNOWN).
+for _size in (1.45, -1.45, 1.375):
+    CASES.append(sk("ScreenKeyer dilate %g, random" % _size,
+                    dict(BLUE, screenGrowShrink=_size)))
 
 # The grow is not monotone on grey mattes: at a Screen Dilate of 1.7,
 # raising the first pixel of the grow pair from 0.99 to 1 lowers the pixel
@@ -917,12 +940,9 @@ CASES += [
 
 # The issues of the known differences.
 ISSUE_GROW_ORDER = 717
-ISSUE_ROLLBACK = 718
 ISSUES = {
-    ISSUE_GROW_ORDER: "ScreenKeyer: the grow operator on grey mattes, "
-                      "at size 2 and the erosion at 3",
-    ISSUE_ROLLBACK: "ScreenKeyer: Clip Rollback next to a Colour crop's "
-                    "fill (compatibility build)",
+    ISSUE_GROW_ORDER: "ScreenKeyer: the grow operator on grey mattes, at "
+                      "sizes from sqrt(2) to 2.13 and the erosion at 3",
 }
 
 # The known differences. The reference side renders with one thread (see
@@ -945,6 +965,10 @@ KNOWN = {
         # 2.5, 3.5 and 4 included), but at 2 one pixel of the grey matte is
         # 1.6e-4 off, where three or more grey neighbours interact.
         ("ScreenKeyer dilate 2, random", twin(2, 2.6e-4)),
+        # The same family from sqrt(2) up, where the core rectangle comes
+        # first: at a dilate of 1.45, 3 pixels of the grey matte differ, by
+        # up to 0.0182 at (21, 6) (measured 2026-12-20).
+        ("ScreenKeyer dilate 1.45, random", twin(5, .019)),
         # On the grey runs, the erosion by 3 differs at x = 5 in the two
         # rows above a lower boundary of the runs (here the image's bottom
         # edge, y = 0 and 1; also above a band of matte 1 placed below
@@ -985,6 +1009,21 @@ KNOWN = {
         ("ScreenKeyer crop Colour, Repeat, softness 3, opaque Edge Colour",
          twin(514, .54)),
         ("ScreenKeyer crop Colour, Colour, rollback 1", twin(674, .61)),
+        # The grows at a crop's edges (behaviour 1.10 of
+        # ScreenKeyer-compat.md): with a crop, the reference's renders match
+        # grows that read the pixels outside the kept rectangle as the
+        # nearest kept pixel, whatever the crop method, on its four sides,
+        # also a side on the image's edge; ScreenKeyer's skip them, as at
+        # the image's edges.
+        # The pixels near the crop's edges differ, and those that the
+        # Repeat, Reflect and Wrap methods map to them (measured 2026-12-20;
+        # the Colour case also has the fill of behaviour 1).
+        ("ScreenKeyer crop Repeat, Repeat, dilate 0.75", twin(258, .086)),
+        ("ScreenKeyer crop Repeat, Repeat, left 0, dilate 0.75",
+         twin(117, .086)),
+        ("ScreenKeyer crop Colour, Colour, despot black 0.75",
+         twin(739, .61)),
+        ("ScreenKeyer crop Wrap, Reflect, dilate -1.2", twin(18, .034)),
         # Behaviour 2: with Add To Inside Mask, ScreenKeyer's Inside Mask view
         # shows m + a (1 - m), alpha 1; the reference's adds the source alpha
         # (or the Edge Colour) to all four channels, up to 2. The pixels of
@@ -1098,11 +1137,15 @@ KNOWN = {
 
 # The compatibility mode (see COMPAT above). The documented differences that
 # the compatibility build reproduces (behaviours 1, 2, 3 and 6 of #729, the
-# tuning table and the source alphas out of range) are expected to match, but
-# for one pixel of the Colour fill under a rollback (below).
+# tuning table, the source alphas out of range and the grows at a crop's
+# edges) are expected to match.
 _COMPAT_FIXED = [
     "ScreenKeyer crop Colour, Colour, softness 2",
     "ScreenKeyer crop Colour, Colour, rollback 1",
+    "ScreenKeyer crop Repeat, Repeat, dilate 0.75",
+    "ScreenKeyer crop Repeat, Repeat, left 0, dilate 0.75",
+    "ScreenKeyer crop Colour, Colour, despot black 0.75",
+    "ScreenKeyer crop Wrap, Reflect, dilate -1.2",
     "ScreenKeyer crop Colour, Repeat, softness 3, opaque Edge Colour",
     "ScreenKeyer view Inside Mask, Add To Inside Mask",
     "ScreenKeyer view Inside Mask, Add To Inside Mask, Colour crop",
@@ -1142,12 +1185,9 @@ _COMPAT_KNOWN = {
     ISSUE_GROW_ORDER: {
         # a dilate of 2.133: the pixel of #717 matches there
         "ScreenKeyer dilate 2, random": None,
-    },
-    ISSUE_ROLLBACK: {
-        # with Clip White alone, next to the Colour crop's fill: one pixel,
-        # by 0.0185 (a case size of 0.9375, a rollback of 1 on both sides,
-        # matches)
-        "ScreenKeyer crop Colour, Colour, rollback 1": twin(2, .019),
+        # the dilate of 1.375 at 1.467, past sqrt(2): its 3 pixels, by up to
+        # 0.0167 at (21, 6), as "dilate 1.45, random" in the default build
+        "ScreenKeyer dilate 1.375, random": twin(5, .017),
     },
     DOCUMENTED: {
         # a pre-blur with an inside mask, no other spatial stage, at the

@@ -34,6 +34,7 @@
  */
 
 #include <algorithm>
+#include <cassert>
 #include <cfloat> // DBL_MAX
 #include <cmath>
 #include <functional>
@@ -351,6 +352,9 @@ static const double kUnpremultiplyMinAlpha = 1. / 16777216.;
 // message instead of allocating without bound (a size of about 1000 pixels); sizes that cover the
 // whole image take a shortcut and need no window.
 static const double kMaxGrowWindow = 4. * 1024. * 1024.;
+// the message of a grow past kMaxGrowWindow
+static const char* const kGrowTooLarge =
+    "ScreenKeyer: a Screen Dilate, Despot or Clip Rollback this large on this image needs too much memory; use a smaller size.";
 // A blur (pre-blur, softness) whose margin along an axis would pass this many pixels fails with a
 // message (a softness past the image size is capped, see blurPlane).
 static const int kMaxBlurMargin = 4 * 1024 * 1024;
@@ -1210,7 +1214,7 @@ windowMinMax(const Buffer& a,
 }
 
 // The kernel of grow() for the radius |r| over the offsets [dx1, dx2] x [dy1, dy2]: its offsets in
-// visiting order (the core rectangle first, from 1.5 up, then the others in raster order), with
+// visiting order (the core rectangle first, from sqrt(2) up, then the others in raster order), with
 // their weights and the neighbours that can skip them; ringBegin, the number of offsets in the core;
 // and run[dy - dy1], the half-length of the core along the kernel row dy (-1 where it has none).
 struct GrowKernel
@@ -1229,10 +1233,12 @@ growKernel(double radius,
            int dy1,
            int dy2)
 {
-    // the core rectangle, from 1.5 up: |dy| <= hy and |dx| <= hx, the widest rectangle of offsets
-    // whose corner is within the radius (all of weight 1)
-    const bool hasCore = radius >= 1.5;
-    const int hy = hasCore ? (int)std::floor(radius / std::sqrt(2.) ) : -1;
+    // the core rectangle, from sqrt(2) up (where the offset (1, 1) is within the radius): |dy| <= hy
+    // and |dx| <= hx, the widest rectangle of offsets whose corner is within the radius (all of
+    // weight 1)
+    const int hyCore = (int)std::floor(radius / std::sqrt(2.) );
+    const bool hasCore = hyCore >= 1;
+    const int hy = hasCore ? hyCore : -1;
     const int hx = hasCore ? (int)std::floor( std::sqrt(radius * radius - (double)hy * hy) ) : -1;
     auto inCore = [&](int dx, int dy) {
         return hasCore && (std::abs(dy) <= hy) && (std::abs(dx) <= hx);
@@ -1298,10 +1304,10 @@ growKernel(double radius,
 // image are ignored (ScreenKeyer.md, section 3.1). A kernel offset j has the weight
 // w_j = clamp(|r| + 1 - |j|, 0, 1) (|j| Euclidean), the centre 1. The value of a pixel is a chain of
 // lerps from 0 over the offsets, each reading the unprocessed matte: v = max(v, v + w_j (a_j - v)).
-// The offsets come in raster order (dy, then dx, ascending), except that from |r| = 1.5 up the
+// The offsets come in raster order (dy, then dx, ascending), except that from |r| = sqrt(2) up the
 // offsets of a core rectangle come first: |dy| <= hy = floor(|r| / sqrt(2)) and
 // |dx| <= hx = floor(sqrt(r^2 - hy^2)), the widest rectangle of offsets whose corner is within |r|
-// (all of weight 1; 1 by 1 half-sizes at 1.5 and 2, 1 by 2 at 2.5, 2 by 2 at 3 and 3.5). Neighbours outside
+// (all of weight 1; 1 by 1 half-sizes from sqrt(2) to 2, 1 by 2 at 2.5, 2 by 2 at 3 and 3.5). Neighbours outside
 // the image are skipped, and so is an offset whose left (dx - 1) or lower (dy - 1) kernel neighbour
 // has a larger weight and a value at least a_j: that neighbour already counted the same edge. An
 // erosion is 1 - grow(1 - a). This follows the reference host's renders
@@ -1370,7 +1376,7 @@ grow(const Buffer& a,
         return;
     }
     if ( (double)(dx2 - dx1 + 1) * (dy2 - dy1 + 1) > kMaxGrowWindow ) {
-        throw RenderError("ScreenKeyer: a Screen Dilate, Despot or Clip Rollback this large on this image needs too much memory; use a smaller size.");
+        throw RenderError(kGrowTooLarge);
     }
     const GrowKernel kernel = growKernel(radius, dx1, dx2, dy1, dy2);
     const std::vector<GrowKernel::Offset>& offsets = kernel.offsets;
@@ -1647,6 +1653,9 @@ struct MatteParams
     double clipMin, clipMax;
     double rollback, despotBlack, despotWhite, dilate, softness; // in pixels
     bool rollbackSet; // a Clip Rollback above 0, with or without a clip
+#ifdef SCREENKEYER_KL_COMPAT
+    bool repeatEdges = false; // the grows read the pixels outside the image as its nearest pixel
+#endif
 
     // Whether any spatial processing is set; a Clip Rollback without a clip counts, although it
     // changes nothing (it switches the crop fill and the pre-blur to their processed forms, as in the
@@ -1675,6 +1684,51 @@ struct MatteParams
                growReach(dilate) + blurReach(softness);
     }
 };
+
+#ifdef SCREENKEYER_KL_COMPAT
+// grow() of the matte a over image, with the pixels outside image read as the nearest pixel of
+// image (its edges repeated) instead of skipped: a grow on a buffer padded by the kernel's reach.
+// Precondition: a covers exactly image (a.rect == image), as the buffers of processMatte do when
+// cropProcessMatte calls it on the kept rectangle.
+void
+growRepeatEdges(const Buffer& a,
+                double r,
+                const OfxRectI& image,
+                const AbortFn& aborted,
+                Buffer& out)
+{
+    assert(a.rect.x1 == image.x1 && a.rect.y1 == image.y1 && a.rect.x2 == image.x2 && a.rect.y2 == image.y2);
+    const double w = image.x2 - image.x1 - 1, h = image.y2 - image.y1 - 1;
+    const int e = growReach(r);
+    // from the diagonal up (and on an empty image) grow() gives the image's extremum, which the
+    // repeated edges leave alone; this also bounds the padding below
+    if ( (r == 0.) || Coords::rectIsEmpty(image) || ( std::abs(r) >= std::sqrt(w * w + h * h) ) ) {
+        grow(a, r, image, aborted, out);
+
+        return;
+    }
+    // the window that grow() would refuse on the padded buffer, refused before that buffer is
+    // allocated (an unpadded grow would skip the edges on a narrow image instead of refusing it)
+    if ( (2. * e + 1.) * (2. * e + 1.) > kMaxGrowWindow ) {
+        throw RenderError(kGrowTooLarge);
+    }
+    const OfxRectI padded = { image.x1 - e, image.y1 - e, image.x2 + e, image.y2 + e };
+    Buffer in(padded, 1);
+    forEachRow(padded.y1, padded.y2, [&](int y) {
+        const int cy = std::min(std::max(y, image.y1), image.y2 - 1);
+        for (int x = padded.x1; x < padded.x2; ++x) {
+            *in.at(x, y) = *a.at(std::min(std::max(x, image.x1), image.x2 - 1), cy);
+        }
+    });
+    Buffer grown;
+    grow(in, r, padded, aborted, grown);
+    out = Buffer(image, 1);
+    forEachRow(image.y1, image.y2, [&](int y) {
+        std::copy( grown.at(image.x1, y), grown.at(image.x1, y) + (image.x2 - image.x1), out.at(image.x1, y) );
+    });
+}
+
+#endif
 
 // The screen matte processing of the matte (one channel): the clip and its rollback, despot black,
 // despot white, dilate and softness, in that order.
@@ -1723,6 +1777,17 @@ processMatte(const Buffer& matte,
 
         return;
     }
+    // the grows of the stages below
+    auto growStage = [&](const Buffer& in, double r, Buffer& grown) {
+#ifdef SCREENKEYER_KL_COMPAT
+        if (p.repeatEdges) {
+            growRepeatEdges(in, r, image, aborted, grown);
+
+            return;
+        }
+#endif
+        grow(in, r, image, aborted, grown);
+    };
     Buffer cur = clipped;
     Buffer t1, t2;
     if ( p.rollbackActive() ) {
@@ -1738,14 +1803,14 @@ processMatte(const Buffer& matte,
         auto blackClip = [&](double v) {
             return (lo < 1.) ? clamp01( (v - lo) / (1. - lo) ) : v;
         };
-        grow(clipped, -p.rollback, image, aborted, t1);
+        growStage(clipped, -p.rollback, t1);
         Buffer capIn(a.rect, 1);
         forEachPixel(a.rect, [&](size_t i) {
             const double v = std::isnan(a.data[i]) ? 1. : a.data[i];
             const double b = (lo < 1.) ? clamp01( (v - lo) / (1. - lo) ) : (v >= 1. ? 1. : 0.);
             capIn.data[i] = (float)std::max( b, blackClip(t1.data[i]) );
         });
-        grow(capIn, p.rollback, image, aborted, t2);
+        growStage(capIn, p.rollback, t2);
         forEachPixel(a.rect, [&](size_t i) {
             const double v = std::isnan(a.data[i]) ? 1. : a.data[i];
             cur.data[i] = (float)std::min( (double)t2.data[i], std::max( (double)t1.data[i], v ) );
@@ -1754,12 +1819,12 @@ processMatte(const Buffer& matte,
     // a despot grows by r then by -r: Despot Black dilates first, Despot White erodes first
     for (const double r : { p.despotBlack, -p.despotWhite }) {
         if (r != 0.) {
-            grow(cur, r, image, aborted, t1);
-            grow(t1, -r, image, aborted, cur);
+            growStage(cur, r, t1);
+            growStage(t1, -r, cur);
         }
     }
     if (p.dilate != 0.) {
-        grow(cur, p.dilate, image, aborted, t1);
+        growStage(cur, p.dilate, t1);
         std::swap(cur, t1);
     }
     if (p.softness > 0.) {
@@ -1796,7 +1861,21 @@ cropProcessMatte(const Buffer& a,
         std::copy( a.at(kept.x1, y), a.at(kept.x1, y) + (kept.x2 - kept.x1), keptIn.at(kept.x1, y) );
     });
     Buffer processed;
+#ifdef SCREENKEYER_KL_COMPAT
+    // The reference host's renders: with a crop, whatever its methods, they match grows (of the
+    // rollback, the despots and the dilate) that read the pixels outside the kept rectangle as the
+    // nearest kept pixel, on its four sides, also those that lie on the image's edges or on an axis
+    // that the crop leaves whole; without a crop, the edges of the image skip the pixels outside it.
+    // Doubted: a pixel at the edge of a crop is then processed differently from the same pixel at
+    // the edge of the image, and with a Colour method the repeated pixels are not those of the
+    // cropped source.
+    // Changed: the kept rectangle is processed as an image of its own, its edges as the image's.
+    MatteParams pc = p;
+    pc.repeatEdges = true;
+    processMatte(keptIn, pc, kept, aborted, processed);
+#else
     processMatte(keptIn, p, kept, aborted, processed);
+#endif
 #ifdef SCREENKEYER_KL_COMPAT
     // The reference host's renders: where the Colour method fills the source and a spatial stage
     // is on, the processed matte is the mean of the Edge Colour's red, green and blue, whatever its
