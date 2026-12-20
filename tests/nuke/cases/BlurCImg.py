@@ -239,7 +239,8 @@ KNOWN = {
         # centre of the block of f pixels). Reference rules (they were in
         # the first version of this PR, for ErodeBlur and Blur): along x,
         # pixel X takes the reduced value at (X - f/2)/f, half a pixel
-        # before the block centre, along y at (Y + 0.5)/f - 0.5; and (Blur)
+        # before the block centre (ErodeBlur: an odd f too, ErodeBlur.py),
+        # along y at (Y + 0.5)/f - 0.5; and (Blur)
         # from pixel kT f + f/2 to the last pixel L, with
         # kT = floor((L - f/2)/f), both axes use (X + 0.5)/f - 0.5, and if
         # L = kT f + f/2 that pixel takes the reduced pixel kT as it is. L

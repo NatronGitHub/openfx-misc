@@ -1484,12 +1484,6 @@ KNOWN_RENDERS = {
          "visMaskSize=30": (161, 0.00012),
          "visMaskSize=31": (161, 0.00012),
          "visMaskSize=320": (171, 0.16)}),
-    "eu.cimg.ErodeBlur": (
-        "at its default Size (the probe case's is -3), the edge of the mask "
-        "differs by up to 0.008 in alpha (192 of 4096 values), as in #565 "
-        "(the edge of the reduced blur)",
-        "size=default",
-        {"size=default": (0, 0.0087)}),
     "net.sf.openfx.Card3D": (
         "the Uniform Scale, a Lens-In H.Aperture of -10 or 11 (the same "
         "renders as a Uniform Scale of 10 or 11: Nuke's Lens-In scales the "
@@ -1538,6 +1532,13 @@ KNOWN_RENDERS = {
 
 # The documented differences of the renders (#318), as KNOWN_RENDERS.
 DOCUMENTED_RENDERS = {
+    "eu.cimg.ErodeBlur": (
+        "#318: at its default Size (the probe case's is -3), the edge of the "
+        "mask differs by up to 0.008 in alpha (192 of 4096 values): the "
+        "documented thresholds at radii up to 1 pixel (cases/ErodeBlur.py, "
+        "\"Erode (blur) defaults (ErodeBlur)\"; no reduction at that size)",
+        "size=default",
+        {"size=default": (0, 0.0087)}),
     "net.sf.cimg.CImgFilterErode": (
         "#318: the reference's erosion (a positive Size) and dilation (a "
         "negative one) are offset from a Size of about 30 on: on the probe "
