@@ -37,7 +37,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "DifferenceOFX"
 #define kPluginGrouping "Keyer"
 #define kPluginDescription "Produce a rough matte from the difference of two input images.\n" \
-    "A is the background without the subject (clean plate). B is the subject with the background. The output is RGBA: RGB is copied from B, and the difference of the RGB channels of A and B is output to alpha, after applying offset and gain."
+    "A is the clean plate (the shot without the subject), and B the shot to key, with the subject in it. The output is RGBA: RGB is copied from B, and the difference of the RGB channels of A and B is output to alpha, after applying offset and gain."
 
 #define kPluginIdentifier "net.sf.openfx.DifferencePlugin"
 // history:
@@ -67,15 +67,15 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamOffset "offset"
 #define kParamOffsetLabel "Offset"
-#define kParamOffsetHint "Value subtracted to each pixel of the output"
+#define kParamOffsetHint "Subtracted from the difference after the Gain; the matte is then clamped to [0, 1]."
 #define kParamGain "gain"
 #define kParamGainLabel "Gain"
-#define kParamGainHint "Multiply each pixel of the output by this value"
+#define kParamGainHint "Factor applied to the difference, before the Offset is subtracted."
 
 #define kClipA "A"
-#define kClipAHint "The background without the subject (a clean plate)."
+#define kClipAHint "Clean plate: the same shot without the subject."
 #define kClipB "B"
-#define kClipBHint "The subject with the background."
+#define kClipBHint "The shot to key, with the subject in it."
 
 
 template <class T>
