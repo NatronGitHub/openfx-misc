@@ -182,3 +182,5 @@ tests it lists to that build:
   `-DSAMPLER_NK_COMPAT` (see its docstring).
 - `ZDEFOCUS_NK_COMPAT=1`: the ZDefocusCImg cases and range probes, for a
   ZDefocusCImg built with `-DZDEFOCUS_NK_COMPAT` (see `cases/ZDefocusCImg.py`).
+- `GLINT_NK_COMPAT=1`: the Glint cases and range probes, for a Glint built
+  with `-DGLINT_NK_COMPAT` (see `cases/Glint.py`).

@@ -1205,8 +1205,10 @@ PROBE_FACTORS = {
     # Erode is the reference's Dilate with the opposite size
     "net.sf.cimg.CImgErode": {"size": -1.},
     # the reference's Length is in pixels along x, ours in canonical
-    # coordinates (cases/Glint.py)
-    cases.ofx_id("Glint"): {"length": cases.PAR},
+    # coordinates (cases/Glint.py; in pixels along x too in its
+    # compatibility mode)
+    cases.ofx_id("Glint"): {"length": 1. if cases.MODULES["Glint"].COMPAT
+                            else cases.PAR},
 }
 
 # The probe tolerance, where the probe case's is too tight for the values
@@ -2499,6 +2501,19 @@ if cases.MODULES["RolloffContrast"].COMPAT:
          "contrast=0": (22, 0.005), "contrast=33": (4, 0.0012),
          "slopeMagHigh1=11": (26, 0.42), "slopeMagHigh2=2": (38, 0.12),
          "slopeMagLow1=2": (20, 0.14), "slopeMagLow2=11": (75, 0.64)})
+# Glint's compatibility mode (cases/Glint.py): its Length is in pixels along
+# x, as the reference's, so the probe at the default Length differs only
+# where the reference's renders match a filter read from a table (the rays of
+# 50 pixels along x move off the pixel grid at this pixel aspect ratio, as in
+# "Glint length 50"): measured 2026-12-20, 8 pixels past the probe tolerance,
+# up to 0.0167.
+if cases.MODULES["Glint"].COMPAT:
+    _gl = DOCUMENTED_RENDERS["net.sf.openfx.Glint"]
+    DOCUMENTED_RENDERS["net.sf.openfx.Glint"] = (
+        _gl[0] + "; in the compatibility mode, the default Length differs "
+        "only where the reference's renders match a filter read from a "
+        "table (as \"Glint length 50\"), up to 0.0167 on 8 pixels",
+        _gl[1], dict(_gl[2], **{"length=default": (9, 0.018)}))
 # MatchGrade's CDL defaults are the identity (offset 0, power 1); the reference's fresh node has
 # offset 1 and power 0 (MatchGrade-compat.md, section 2.1), so the probes at the default render
 # another CDL; the compatibility build has the reference's defaults.

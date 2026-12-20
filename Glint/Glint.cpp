@@ -43,6 +43,20 @@ using namespace OFX;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
+// GLINT_NK_COMPAT (off by default; no build option or parameter defines it: set it by hand on the compiler's command
+// line, -DGLINT_NK_COMPAT): the lengths are in pixels along x, as the reference host's, instead of canonical
+// coordinates. The rays then keep their direction and grow by the pixel aspect ratio: the same rays at a pixel aspect
+// ratio of 1, and longer ones by that ratio otherwise. tests/nuke runs the Glint cases in that mode with
+// GLINT_NK_COMPAT=1 in the environment (cases/Glint.py).
+#ifdef GLINT_NK_COMPAT
+#define kPluginDescriptionLengths "The lengths are in pixels along x (at full resolution)."
+#define kParamLengthUnits "in pixels along x"
+#else
+#define kPluginDescriptionLengths \
+    "The lengths are in canonical coordinates (pixels at full resolution, times the pixel aspect ratio along x)."
+#define kParamLengthUnits "in canonical coordinates"
+#endif
+
 #define kPluginName "GlintOFX"
 #define kPluginGrouping "Draw"
 #define kPluginDescription \
@@ -54,7 +68,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "geometrically from From Color at the source towards To Color at the tip. The rays are combined by their " \
     "maximum (Max) or their sum, then with the input (the brightest of the two, or their sum), unless Effect Only " \
     "is checked.\n" \
-    "The lengths are in canonical coordinates (pixels at full resolution, times the pixel aspect ratio along x)."
+    kPluginDescriptionLengths
 #define kPluginIdentifier "net.sf.openfx.Glint"
 // History:
 // version 1.0: initial version
@@ -75,7 +89,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamLength "length"
 #define kParamLengthLabel "Length"
-#define kParamLengthHint "The length of the rays, in canonical coordinates. A negative length points the rays the other way."
+#define kParamLengthHint "The length of the rays, " kParamLengthUnits ". A negative length points the rays the other way."
 
 #define kParamAspect "aspect"
 #define kParamAspectLabel "Aspect Ratio"
@@ -501,6 +515,12 @@ GlintPlugin::getParams(double time) const
     GlintParams p;
     p.repeat = _repeat->getValueAtTime(time);
     p.length = _length->getValueAtTime(time);
+#ifdef GLINT_NK_COMPAT
+    // the length in pixels along x: in canonical coordinates, times the pixel aspect ratio
+    if (_srcClip) {
+        p.length *= _srcClip->getPixelAspectRatio();
+    }
+#endif
     p.aspect = _aspect->getValueAtTime(time);
     p.oddLength = _oddLength->getValueAtTime(time);
     p.rotation = _rotation->getValueAtTime(time);
