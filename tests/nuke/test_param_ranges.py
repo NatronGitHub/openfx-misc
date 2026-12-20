@@ -251,9 +251,11 @@ REFERENCE_SIDES = {
     "net.sf.openfx.Sparkles": {
         "brokenStart": ("used", "clamped"),
         "vismaskSize": ("insensitive", "used"),
+        # (Direction: see USED_ELSEWHERE)
+        "direction": ("used", "insensitive"),
+        "fadeTolerance": ("clamped", "used"),
         **{_p: ("insensitive", "insensitive")
-           for _p in ("brokenAffected", "direction", "fadeTolerance", "motion",
-                      "sparksDirection")}},
+           for _p in ("brokenAffected", "sparksDirection")}},
     "net.sf.openfx.ScreenKeyer": {
         "alphaBias": ("used", "insensitive"),
         "despillBias": ("used", "insensitive"),
@@ -442,6 +444,11 @@ USED_ELSEWHERE = {
            for _p in ("multOffset", "multSize", "multColor", "multBrightness",
                       "multVisibility", "multFlattening", "multRotate")}),
     "net.sf.openfx.Sparkles": dict(
+        direction=("high", "an angle, periodic: the probe ray's end moves "
+                           "by 7.8 pixels at the bound 0 and 5.3 at 36, and "
+                           "by 7.8 at 360 and 7.35 at 324, the same whole "
+                           "pixel in the reference's renders; a quarter "
+                           "turn past the slider is another direction"),
         brokenAffected=("both", "the probe case's one ray is broken at any "
                                 "percentage above its random draw, so the "
                                 "same at a bound and a tenth inside it; "
@@ -455,12 +462,7 @@ USED_ELSEWHERE = {
         vismaskSize=("low", "the mask's mean around the light is 1 at a "
                             "Mask Blur of 1 and of 3.9 (both within the "
                             "alpha step's opaque side); a step nearer the "
-                            "light uses the small values"),
-        **{_p: ("both", "Sparkle Crawl: the probe case is in the Rays "
-                        "mode, where crawl has no effect in both (#799); "
-                        "in the Sparkles and Fireworks modes, the values "
-                        "are used")
-           for _p in ("motion", "direction", "fadeTolerance")}),
+                            "light uses the small values")),
     "net.sf.openfx.DissolvePlugin": {
         "which": ("high", "with more inputs, Which selects them up to the "
                           "number of inputs minus 1; the probe case has "
@@ -1120,13 +1122,17 @@ PARAM_PROBE_CASE_NAMES = {
     # which the probe case leaves off: each on the ray up
     cases.ofx_id("Sparkles"): dict(
         vismaskSize="Sparkles one ray, mask alpha, blur 10",
-        sparkFalloff="Sparkles one ray, Sparkles, sparkle falloff 0.3",
+        sparkFalloff=("Sparkles one ray, Sparkles, falloff 1, sparkle falloff "
+                      "0.3"),
         **{_p: "Sparkles one ray, broken, 100%, breaks 0.3"
            for _p in ("brokenAffected", "brokenStart", "brokenHoles")},
         **{_p: "Sparkles one ray, sparks, direction 170, angle 30"
            for _p in ("sparksDirection", "sparksAngle")},
-        **{_p: "Sparkles one ray, crawl, motion 40, direction 90"
-           for _p in ("motion", "direction", "fadeTolerance")}),
+        # (Sparkle Crawl on the ray of the Fireworks and Sparkles modes: the
+        # crawl, and Ray Fade in the Sparkles mode)
+        **{_p: "Sparkles one ray, Fireworks, crawl grows, motion 8"
+           for _p in ("motion", "direction")},
+        fadeTolerance="Sparkles one ray, Sparkles, crawl grows, motion 8"),
     cases.ofx_id("HueShift"): {
         "color": "HueShift saturation along the default axis 2"},
     # the Bladed params need the Bladed filter, Layer Curve the automatic
@@ -1701,9 +1707,11 @@ DOCUMENTED_RENDERS = {
         "the ray, and the reference's hole at the light's pixel, which "
         "more rays make larger; both clip the rays' sum to 1) for most "
         "params, and the Effects', the Sparkles mode's and the mask's own "
-        "cases (the random length of the Sparkles mode) for theirs; the "
-        "crawl probes are on a Rays-mode case, where crawl has no effect in "
-        "both (#799), so they keep the one ray's difference. A negative Ray Falloff brightens the ray "
+        "cases for theirs (the crawl's on the one ray of the Fireworks and "
+        "Sparkles modes, whose period is the ray's length in both, "
+        "continuous in ours, in whole pixels in the reference's: large "
+        "Motions move the two ends apart; a Ray Fade below 0 does nothing "
+        "in both, as 0). A negative Ray Falloff brightens the ray "
         "towards its end in both, clipped to 1 (up to 1 at its end, where "
         "the reference's renders break at -100, as an overflowing float "
         "power would make them, probe s5); a "
@@ -1740,7 +1748,7 @@ DOCUMENTED_RENDERS = {
         "rayThick=default rotation=-1890 rotation=-90 rotation=-91 "
         "rotation=1890 rotation=90 rotation=91 rotation=default size=100 "
         "size=1000 size=10000 size=1001 size=99 size=default "
-        "sparkFalloff=-1 sparkFalloff=-5 sparkFalloff=0 sparkFalloff=0.5 "
+        "sparkFalloff=0 sparkFalloff=0.5 "
         "sparkFalloff=1.5 sparkFalloff=5.5 sparkFalloff=default "
         "sparksAngle=-1 sparksAngle=-3600 sparksAngle=0 sparksAngle=360 "
         "sparksAngle=361 sparksAngle=3960 sparksAngle=default "
@@ -1801,27 +1809,27 @@ DOCUMENTED_RENDERS = {
          "color=11": (577, 5.1),
          "color=2": (534, 0.92),
          "color=default": (506, 0.46),
-         "direction=-1": (506, 0.46),
-         "direction=-3600": (506, 0.46),
-         "direction=0": (506, 0.46),
-         "direction=360": (506, 0.46),
-         "direction=361": (506, 0.46),
-         "direction=3960": (506, 0.46),
-         "direction=default": (506, 0.46),
-         "fadeTolerance=-1": (506, 0.46),
-         "fadeTolerance=-5000": (506, 0.46),
-         "fadeTolerance=0": (506, 0.46),
-         "fadeTolerance=500": (506, 0.46),
-         "fadeTolerance=501": (506, 0.46),
-         "fadeTolerance=5500": (506, 0.46),
-         "fadeTolerance=default": (506, 0.46),
-         "motion=-1": (506, 0.46),
-         "motion=-10000": (506, 0.46),
-         "motion=0": (506, 0.46),
-         "motion=1000": (506, 0.46),
-         "motion=1001": (506, 0.46),
-         "motion=11000": (506, 0.46),
-         "motion=default": (506, 0.46),
+         "direction=-1": (63, 0.076),
+         "direction=-3600": (63, 0.29),
+         "direction=0": (63, 0.29),
+         "direction=360": (63, 0.29),
+         "direction=361": (63, 0.29),
+         "direction=3960": (63, 0.29),
+         "direction=default": (63, 0.29),
+         "fadeTolerance=-1": (59, 0.086),
+         "fadeTolerance=-5000": (59, 0.086),
+         "fadeTolerance=0": (59, 0.086),
+         "fadeTolerance=500": (34, 0.0023),
+         "fadeTolerance=501": (34, 0.0023),
+         "fadeTolerance=5500": (16, 0.0002),
+         "fadeTolerance=default": (52, 0.037),
+         "motion=-1": (122, 0.25),
+         "motion=-10000": (95, 0.5),
+         "motion=0": (127, 0.08),
+         "motion=1000": (86, 0.46),
+         "motion=1001": (93, 0.45),
+         "motion=11000": (128, 0.53),
+         "motion=default": (104, 0.51),
          "rayFalloff=-1": (581, 0.66),
          "rayFalloff=-100": (342, 1.1),
          "rayFalloff=0": (601, 0.46),
@@ -1852,13 +1860,11 @@ DOCUMENTED_RENDERS = {
          "size=1001": (665, 0.46),
          "size=99": (598, 0.46),
          "size=default": (665, 0.46),
-         "sparkFalloff=-1": (521, 0.58),
-         "sparkFalloff=-5": (521, 0.58),
-         "sparkFalloff=0": (521, 0.58),
-         "sparkFalloff=0.5": (485, 0.18),
-         "sparkFalloff=1.5": (405, 0.7),
-         "sparkFalloff=5.5": (400, 0.94),
-         "sparkFalloff=default": (498, 0.54),
+         "sparkFalloff=0": (79, 0.078),
+         "sparkFalloff=0.5": (134, 0.1),
+         "sparkFalloff=1.5": (147, 0.145),
+         "sparkFalloff=5.5": (151, 0.24),
+         "sparkFalloff=default": (118, 0.08),
          "sparksAngle=-1": (410, 0.57),
          "sparksAngle=-3600": (410, 0.57),
          "sparksAngle=0": (410, 0.57),
