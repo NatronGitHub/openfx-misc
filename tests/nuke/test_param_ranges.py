@@ -188,9 +188,28 @@ REFERENCE_SIDES = {
     "net.sf.openfx.DissolvePlugin": {"which": ("clamped", "clamped")},
     "net.sf.openfx.ExposurePlugin": {"mix": ("insensitive", "insensitive")},
     "net.sf.openfx.Fill": {"mix": ("clamped", "clamped")},
+    "net.sf.openfx.Flare": {
+        "flattening": ("clamped", "used"),
+        "sizeMult": ("used", "insensitive"),
+        "visIn": ("used", "insensitive"),
+        "visOut": ("used", "insensitive"),
+        "visMaskSize": ("clamped", "used"),
+        **{_p: ("insensitive", "insensitive")
+           for _p in ("multOffset", "multSize", "multColor", "multBrightness",
+                      "multVisibility", "multFlattening", "multRotate")},
+    },
     "net.sf.openfx.FrameBlend": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.GammaPlugin": {
         "value": ("clamped", "used"),
+        "mix": ("clamped", "clamped"),
+    },
+    "net.sf.openfx.Glint": {
+        "length": ("clamped", "used"),
+        "rotation": ("clamped", "clamped"),
+        "fromColor": ("clamped", "used"),
+        "toColor": ("clamped", "used"),
+        "tolerance": ("insensitive", "used"),
+        "gamma": ("clamped", "used"),
         "mix": ("clamped", "clamped"),
     },
     "net.sf.openfx.GodRays": {
@@ -229,6 +248,12 @@ REFERENCE_SIDES = {
         "color0": ("insensitive", "insensitive"),
     },
     "net.sf.openfx.PIK": {"color": ("insensitive", "insensitive")},
+    "net.sf.openfx.Sparkles": {
+        "brokenStart": ("used", "clamped"),
+        "vismaskSize": ("insensitive", "used"),
+        **{_p: ("insensitive", "insensitive")
+           for _p in ("brokenAffected", "direction", "fadeTolerance", "motion",
+                      "sparksDirection")}},
     "net.sf.openfx.ScreenKeyer": {
         "alphaBias": ("used", "insensitive"),
         "despillBias": ("used", "insensitive"),
@@ -389,6 +414,54 @@ USED_ELSEWHERE = {
                           "renders as 270 and 450 as 90, and differently "
                           "from 0 and 360, up to 0.68, measured)")},
     "net.sf.openfx.DirBlurBare": {"angle": ("both", "as DirBlur's")},
+    "net.sf.openfx.Glint": {
+        "rotation": ("both", "an angle: the probes outside the slider are "
+                             "whole turns (-3600, 3960) or within the "
+                             "tolerance of the bound (-1, 361); a quarter "
+                             "turn past it is another direction"),
+        "tolerance": ("low", "the probe case renders the same at 0 and at "
+                             "0.1, within its tolerance (the rays that the "
+                             "ramp's darkest rows add are that faint); a "
+                             "Tolerance below 0 makes the negative pixels of "
+                             "an image sources too"),
+        "length": ("low", "a negative length points the rays the other way, "
+                          "and the probe case's rays are symmetric through "
+                          "their source (No. of Rays 4)")},
+    "net.sf.openfx.Flare": dict(
+        sizeMult=("high", "the probe case's flare covers the whole project "
+                          "from a Size Multiplier of 90 (its Inner Color "
+                          "everywhere): a smaller flare grows past 100"),
+        visIn=("high", "the visibility fades the flare only when the light "
+                       "leaves the project (a distance from the center "
+                       "above 1); the probe case's light is inside it"),
+        visOut=("high", "as Vis In"),
+        **{_p: ("both", "a random variation of several flares: used only "
+                        "with Repeat above 1, whose random flares are a "
+                        "documented difference (\"Flare repeat 3, size "
+                        "0.5\", cases/Flare.py)")
+           for _p in ("multOffset", "multSize", "multColor", "multBrightness",
+                      "multVisibility", "multFlattening", "multRotate")}),
+    "net.sf.openfx.Sparkles": dict(
+        brokenAffected=("both", "the probe case's one ray is broken at any "
+                                "percentage above its random draw, so the "
+                                "same at a bound and a tenth inside it; "
+                                "with more rays, whose draws are a "
+                                "documented difference, the percentage "
+                                "selects more or fewer"),
+        sparksDirection=("both", "the probe case's one ray is kept near "
+                                 "both bounds (0 and 360 degrees are the "
+                                 "same direction, as any multiple of 360 "
+                                 "in both)"),
+        vismaskSize=("low", "the mask's mean around the light is 1 at a "
+                            "Mask Blur of 1 and of 3.9 (both within the "
+                            "alpha step's opaque side); a step nearer the "
+                            "light uses the small values"),
+        **{_p: ("both", "Sparkle Crawl: the probe case's one ray crawls at "
+                        "its random speed (a documented difference, "
+                        "\"Sparkles one ray, crawl\"), which leaves it the "
+                        "same near the bounds; other rays and Motions use "
+                        "the values")
+           for _p in ("motion", "direction", "fadeTolerance")}),
     "net.sf.openfx.DissolvePlugin": {
         "which": ("high", "with more inputs, Which selects them up to the "
                           "number of inputs minus 1; the probe case has "
@@ -947,7 +1020,13 @@ PROBE_CASE_NAMES = {
     # Process A on: the reference processes the alpha too (#271; Multiply 3
     # processes it by default)
     cases.ofx_id("AddPlugin"): "Add 0.1 alpha processed",
+    # four rays, so that every param matters (Odd Ray Length the odd ones)
+    cases.ofx_id("Glint"): "Glint repeat 4, length 7.5, odd ray length 0.5",
     cases.ofx_id("MultiplyPlugin"): "Multiply 2, all channels",
+    # a flare whose every param matters: off the center, inside the project
+    cases.ofx_id("Flare"): "Flare light 250 200, radius 40 50 60",
+    # one ray up from the light: every other case has random rays
+    cases.ofx_id("Sparkles"): "Sparkles one ray",
     # with its default channels (rgb), the reference ignores the colour's
     # alpha (see the Constant cases)
     cases.ofx_id("ConstantPlugin"): "Constant rgba (0.25, -0.5, 1.5, 0.75)",
@@ -1005,6 +1084,18 @@ PARAM_PROBE_CASE_NAMES = {
     "eu.cimg.EdgeDetect": {
         "threshold": "EdgeDetect defaults on the bokeh kernel"},
     cases.ofx_id("ExposurePlugin"): {"blackPoint": "Exposure stops 1"},
+    # the params that the probe case does not use: its polygon, its
+    # asymmetry, its chromatic shift, its visibility mask, and an Offset that
+    # keeps the flare in the project at the ends of the slider
+    cases.ofx_id("Flare"): dict(
+        sharpness="Flare flattening 1, sharpness 0.5",
+        cornersAngle="Flare flattening 1, sharpness 1, corners 8, angle 20",
+        chromaShiftAngle="Flare chroma shift 10, angle 30",
+        asymAngle="Flare asym repeat 3, multiplier 0.2, falloff 2, angle 30",
+        asymFalloff="Flare asym repeat 3, multiplier 0.2, falloff 2, "
+                    "angle 30",
+        offset="Flare offset 0.5, light 350 280",
+        visMaskSize="Flare vis mask red, blur 10, light 330 288"),
     # the six shoulder values are read only with Override Values
     cases.ofx_id("RolloffContrast"): {
         _p: "RolloffContrast contrast 3, soft clip 0.3, override values"
@@ -1012,6 +1103,17 @@ PARAM_PROBE_CASE_NAMES = {
                    "slopeMagHigh1", "slopeMagHigh2", "whiteHigh")},
     cases.ofx_id("GodRays"): {
         "gamma": "GodRays scale 2, steps 3, from 2, to 0.25, gamma 2"},
+    # the params of the Effects, the Sparkles mode and the visibility mask,
+    # which the probe case leaves off: each on the ray up
+    cases.ofx_id("Sparkles"): dict(
+        vismaskSize="Sparkles one ray, mask alpha, blur 10",
+        sparkFalloff="Sparkles one ray, Sparkles, sparkle falloff 0.3",
+        **{_p: "Sparkles one ray, broken, 100%, breaks 0.3"
+           for _p in ("brokenAffected", "brokenStart", "brokenHoles")},
+        **{_p: "Sparkles one ray, sparks, direction 170, angle 30"
+           for _p in ("sparksDirection", "sparksAngle")},
+        **{_p: "Sparkles one ray, crawl, motion 40, direction 90"
+           for _p in ("motion", "direction", "fadeTolerance")}),
     cases.ofx_id("HueShift"): {
         "color": "HueShift saturation along the default axis 2"},
     # the Bladed params need the Bladed filter, Layer Curve the automatic
@@ -1096,6 +1198,9 @@ UNPROBED_PARAMS = {
 PROBE_FACTORS = {
     # Erode is the reference's Dilate with the opposite size
     "net.sf.cimg.CImgErode": {"size": -1.},
+    # the reference's Length is in pixels along x, ours in canonical
+    # coordinates (cases/Glint.py)
+    cases.ofx_id("Glint"): {"length": cases.PAR},
 }
 
 # The probe tolerance, where the probe case's is too tight for the values
@@ -1119,6 +1224,11 @@ PROBE_TOLERANCES = {
     "net.sf.openfx.GodRays": (
         4e-3, "the colours above 1 (From Color and To Color 2 and 11) "
               "differ by their float rounding, up to 0.0038"),
+    cases.ofx_id("Glint"): (
+        1.3e-2, "a rotation or an aspect ratio moves the rays off the pixel "
+                "grid, where the reference's filter, read from a table of "
+                "1/64 pixel, differs (up to 0.012 at a rotation of 30, the "
+                "case \"Glint repeat 1, length 7.5, rotation 30\")"),
     cases.ofx_id("CopyRectanglePlugin"): (
         1e-4, "a softness of 100 or more (six times the rectangle) "
               "differs by up to 8e-5, the float precision of the ramp: "
@@ -1297,6 +1407,80 @@ KNOWN_RENDERS = {
          "roundness=-21": (139, 0.026),
          "size=-1": (252, 0.65), "size=-989": (3, 0.0057),
          "size=0": (11, 0.65), "size=1": (14, 0.0064)}),
+    "net.sf.openfx.Flare": (
+        "#782: the probe cases' documented differences (cases/Flare.py): "
+        "the Offset probes (the half-pixel center of the project), Corner "
+        "Sharpness 0.5 (the rounded-corner law) and 1, and Corners Angle at"
+        " multiples of 45 degrees (the row gap through the center), up to 1"
+        " on 18 pixels; float rounding of Falloff 0.1 and of the mask blur "
+        "at 30 (up to 1.2e-4); Vis In at or below 0, the same half-pixel "
+        "center (the visibility fades from In on, up to 0.0018). Defects of"
+        " the reference, not copied: a negative Anamorph or Size Mult is "
+        "its absolute value in both, but the reference draws no flare where"
+        " that flare is small (Anamorph -0.5 and -1, Size Mult -1: a cull "
+        "that depends on the size of the image, probe f6; at Anamorph -14.5"
+        " and Size Mult -1000 it draws the flare, as ours); a negative "
+        "falloff makes the fade oscillate towards the end of the ring, "
+        "where the reference's float powers overflow to NaN (at -98.9, and "
+        "at the exact inner radius) and the fast oscillation amplifies the "
+        "rounding (up to 0.9, probe f7); a Chroma Spread below -1 fills the"
+        " frame with red's Inner Color, a jump from no red at -1 (ours "
+        "keeps red empty; blue fills the frame in both); a Corner Sharpness"
+        " below 0 turns the reference's polygon into a star at -0.25, a "
+        "flat disc at -1 and a single row at -10 (probe f5), where ours "
+        "keeps the inscribed circle of 0; at a Vis Mask Size of 1 or less, "
+        "the reference ignores the mask (a uniform red of 0.5 gives a mask "
+        "of 1 up to 1 and of 0.5 from 1.01 on, probe f6), a jump, where "
+        "ours reads the pixel at the light. Open: Vis Mask Size 320 (0.15)",
+        "anamorph=-0.5 anamorph=-1 asymFalloff=-0.9 asymFalloff=-1 "
+        "asymFalloff=-98.9 asymFalloff=0.1 chromaSpread=-1.25 "
+        "chromaSpread=-5.25 cornersAngle=-180 cornersAngle=-3780 "
+        "cornersAngle=180 cornersAngle=3780 cornersAngle=default "
+        "innerFalloff=-0.9 innerFalloff=-1 innerFalloff=-98.9 "
+        "innerFalloff=0.1 offset=-5 offset=-6 offset=5 offset=6 "
+        "outerFalloff=-0.9 outerFalloff=-1 outerFalloff=-98.9 sharpness=-1 "
+        "sharpness=-10 sharpness=1 sharpness=default sizeMult=-1 visIn=-0.1"
+        " visIn=-1 visIn=0 visMaskSize=-1 visMaskSize=-289 visMaskSize=0 "
+        "visMaskSize=1 visMaskSize=30 visMaskSize=31 visMaskSize=320",
+        {"anamorph=-0.5": (173, 1.1),
+         "anamorph=-1": (171, 1.0),
+         "asymFalloff=-0.9": (171, 0.75),
+         "asymFalloff=-1": (154, 0.74),
+         "asymFalloff=-98.9": (170, 0.8),
+         "asymFalloff=0.1": (3, 1.1e-05),
+         "chromaSpread=-1.25": ALL_DIFFER,
+         "chromaSpread=-5.25": ALL_DIFFER,
+         "cornersAngle=-180": (14, 0.81),
+         "cornersAngle=-3780": (14, 0.81),
+         "cornersAngle=180": (18, 1.0),
+         "cornersAngle=3780": (14, 0.81),
+         "cornersAngle=default": (18, 1.0),
+         "innerFalloff=-0.9": (47, 0.37),
+         "innerFalloff=-1": (47, 0.4),
+         "innerFalloff=-98.9": (28, 0.41),
+         "innerFalloff=0.1": (4, 0.064),
+         "offset=-5": (105, 0.56),
+         "offset=-6": (108, 0.67),
+         "offset=5": (106, 0.57),
+         "offset=6": (109, 0.63),
+         "outerFalloff=-0.9": (52, 0.64),
+         "outerFalloff=-1": (52, 0.9),
+         "outerFalloff=-98.9": (29, 0.91),
+         "sharpness=-1": (129, 0.53),
+         "sharpness=-10": (108, 1.1),
+         "sharpness=1": (11, 1.0),
+         "sharpness=default": (28, 0.0056),
+         "sizeMult=-1": (171, 1.0),
+         "visIn=-0.1": (169, 0.0018),
+         "visIn=-1": (169, 0.0011),
+         "visIn=0": (169, 0.0017),
+         "visMaskSize=-1": (171, 0.52),
+         "visMaskSize=-289": (171, 0.52),
+         "visMaskSize=0": (171, 0.52),
+         "visMaskSize=1": (171, 0.52),
+         "visMaskSize=30": (161, 0.00012),
+         "visMaskSize=31": (161, 0.00012),
+         "visMaskSize=320": (171, 0.16)}),
     "eu.cimg.ErodeBlur": (
         "at its default Size (the probe case's is -3), the edge of the mask "
         "differs by up to 0.008 in alpha (192 of 4096 values), as in #565 "
@@ -1527,6 +1711,19 @@ KNOWN_RENDERS = {
 
 # The documented differences of the renders (#318), as KNOWN_RENDERS.
 DOCUMENTED_RENDERS = {
+    "net.sf.openfx.Glint": (
+        "#782: the default Length, 50, canonical in ours and in pixels along "
+        "x in the reference (the documented difference of \"Glint "
+        "defaults\", cases/Glint.py), up to 0.8 on 50 pixels; an Aspect "
+        "Ratio of -14.5 moves the rays off the pixel grid, where the "
+        "reference's filter table of 1/64 pixel differs (0.022 on 7 "
+        "pixels, past the probe tolerance); a To Color of 3 or 22 brightens "
+        "the far passes, which then differ by up to 0.02 and 0.122 on 5 and "
+        "19 pixels (within the slider, the To Color cases match: the law of "
+        "the colors beyond 1 is open)",
+        "aspect=-14.5 length=default toColor=22 toColor=3",
+        {"aspect=-14.5": (7, 0.025), "length=default": (50, 0.8),
+         "toColor=22": (20, 0.13), "toColor=3": (5, 0.02)}),
     "net.sf.openfx.RolloffContrast": (
         "#318: beyond the sliders, slope magnitudes outside [0, 1] put a "
         "shoulder's control points out of order; both sides draw the Bezier "
@@ -1587,6 +1784,183 @@ DOCUMENTED_RENDERS = {
          "slopeMagLow2=11": (80, 0.69),
          "whiteHigh=11": (0, 1.1),
          "whiteHigh=2": (600, 1.0)}),
+    "net.sf.openfx.Sparkles": (
+        "Every probe keeps its probe case's documented difference "
+        "(cases/Sparkles.py): \"Sparkles one ray\" (the antialiasing across "
+        "the ray, and the reference's hole at the light's pixel, which "
+        "more rays make larger; both clip the rays' sum to 1) for most "
+        "params, and the Effects', the Sparkles mode's and the mask's own "
+        "cases (the random length of the Sparkles mode, the random crawl "
+        "speed) for theirs. A negative Ray Falloff brightens the ray "
+        "towards its end in both, clipped to 1 (up to 1 at its end, where "
+        "the reference's float power overflows at -100, probe s5); a "
+        "Rotation of -1890 renders as -90 in ours, and within 2.1e-5 of it "
+        "in the reference (the float rounding of its angle, probe s5); an "
+        "Anamorphic other than 1 stretches the probe case's ray by its "
+        "direction in the star, which is random (ours at 114.06 degrees, "
+        "the reference's at 167.179, at 166.355 at this pixel aspect ratio "
+        "where its star is not round: the anamorphic cases compare the law "
+        "on the same direction), and at 0 or below neither draws a ray",
+        "anamorphic=0.5 anamorphic=17 anamorphic=2 anamorphic=3 "
+        "anamorphic=default brightness=-1 brightness=-20 brightness=2 "
+        "brightness=22 brightness=3 brightness=default brokenAffected=-1 "
+        "brokenAffected=-1000 brokenAffected=0 brokenAffected=100 "
+        "brokenAffected=101 brokenAffected=1100 brokenAffected=default "
+        "brokenHoles=-0.9 brokenHoles=-1 brokenHoles=-8.9 brokenHoles=0 "
+        "brokenHoles=0.1 brokenHoles=1 brokenHoles=10 brokenHoles=2 "
+        "brokenHoles=default brokenStart=-1 brokenStart=-10 brokenStart=0 "
+        "brokenStart=1 brokenStart=11 brokenStart=2 brokenStart=default "
+        "chromaShift=-2 chromaShift=-3 chromaShift=-42 chromaShift=2 "
+        "chromaShift=3 chromaShift=42 chromaShift=default chromaSpread=-0.5"
+        " chromaSpread=-1.5 chromaSpread=-10.5 chromaSpread=0.5 "
+        "chromaSpread=1.5 chromaSpread=10.5 chromaSpread=default color=-1 "
+        "color=-10 color=1 color=11 color=2 color=default direction=-1 "
+        "direction=-3600 direction=0 direction=360 direction=361 "
+        "direction=3960 direction=default fadeTolerance=-1 "
+        "fadeTolerance=-5000 fadeTolerance=0 fadeTolerance=500 "
+        "fadeTolerance=501 fadeTolerance=5500 fadeTolerance=default "
+        "motion=-1 motion=-10000 motion=0 motion=1000 motion=1001 "
+        "motion=11000 motion=default rayFalloff=-1 rayFalloff=-100 "
+        "rayFalloff=0 rayFalloff=10 rayFalloff=11 rayFalloff=110 "
+        "rayFalloff=default rayNb=1 rayNb=500 rayNb=501 rayNb=5490 "
+        "rayNb=default rayThick=1 rayThick=15 rayThick=155 rayThick=16 "
+        "rayThick=default rotation=-1890 rotation=-90 rotation=-91 "
+        "rotation=1890 rotation=90 rotation=91 rotation=default size=100 "
+        "size=1000 size=10000 size=1001 size=99 size=default "
+        "sparkFalloff=-1 sparkFalloff=-5 sparkFalloff=0 sparkFalloff=0.5 "
+        "sparkFalloff=1.5 sparkFalloff=5.5 sparkFalloff=default "
+        "sparksAngle=-1 sparksAngle=-3600 sparksAngle=0 sparksAngle=360 "
+        "sparksAngle=361 sparksAngle=3960 sparksAngle=default "
+        "vismaskSize=-1 vismaskSize=-289 "
+        "vismaskSize=0 vismaskSize=1 vismaskSize=30 vismaskSize=31 "
+        "vismaskSize=320 vismaskSize=default",
+        {"anamorphic=0.5": (299, 0.72),
+         "anamorphic=17": (86, 0.26),
+         "anamorphic=2": (322, 0.57),
+         "anamorphic=3": (230, 0.42),
+         "anamorphic=default": (506, 0.46),
+         "brightness=-1": (506, 0.46),
+         "brightness=-20": (581, 9.2),
+         "brightness=2": (534, 0.92),
+         "brightness=22": (582, 11),
+         "brightness=3": (544, 1.4),
+         "brightness=default": (506, 0.46),
+         "brokenAffected=-1": (506, 0.46),
+         "brokenAffected=-1000": (506, 0.46),
+         "brokenAffected=0": (506, 0.46),
+         "brokenAffected=100": (483, 0.46),
+         "brokenAffected=101": (483, 0.46),
+         "brokenAffected=1100": (483, 0.46),
+         "brokenAffected=default": (509, 0.46),
+         "brokenHoles=-0.9": (513, 0.46),
+         "brokenHoles=-1": (514, 0.46),
+         "brokenHoles=-8.9": (514, 0.46),
+         "brokenHoles=0": (506, 0.46),
+         "brokenHoles=0.1": (476, 0.46),
+         "brokenHoles=1": (499, 0.46),
+         "brokenHoles=10": (506, 0.46),
+         "brokenHoles=2": (506, 0.46),
+         "brokenHoles=default": (472, 0.46),
+         "brokenStart=-1": (353, 0.58),
+         "brokenStart=-10": (350, 0.58),
+         "brokenStart=0": (425, 0.51),
+         "brokenStart=1": (506, 0.46),
+         "brokenStart=11": (506, 0.46),
+         "brokenStart=2": (506, 0.46),
+         "brokenStart=default": (483, 0.46),
+         "chromaShift=-2": (689, 0.46),
+         "chromaShift=-3": (792, 0.46),
+         "chromaShift=-42": (649, 0.46),
+         "chromaShift=2": (689, 0.46),
+         "chromaShift=3": (792, 0.46),
+         "chromaShift=42": (649, 0.46),
+         "chromaShift=default": (506, 0.46),
+         "chromaSpread=-0.5": (987, 0.46),
+         "chromaSpread=-1.5": (701, 0.57),
+         "chromaSpread=-10.5": (666, 0.6),
+         "chromaSpread=0.5": (987, 0.46),
+         "chromaSpread=1.5": (701, 0.57),
+         "chromaSpread=10.5": (666, 0.6),
+         "chromaSpread=default": (506, 0.46),
+         "color=-1": (506, 0.46),
+         "color=-10": (572, 4.6),
+         "color=1": (506, 0.46),
+         "color=11": (577, 5.1),
+         "color=2": (534, 0.92),
+         "color=default": (506, 0.46),
+         "direction=-1": (440, 0.39),
+         "direction=-3600": (441, 0.39),
+         "direction=0": (441, 0.39),
+         "direction=360": (441, 0.39),
+         "direction=361": (442, 0.38),
+         "direction=3960": (441, 0.39),
+         "direction=default": (441, 0.39),
+         "fadeTolerance=-1": (474, 0.46),
+         "fadeTolerance=-5000": (474, 0.46),
+         "fadeTolerance=0": (474, 0.46),
+         "fadeTolerance=500": (416, 0.53),
+         "fadeTolerance=501": (416, 0.53),
+         "fadeTolerance=5500": (414, 0.57),
+         "fadeTolerance=default": (474, 0.46),
+         "motion=-1": (410, 0.57),
+         "motion=-10000": (410, 0.57),
+         "motion=0": (410, 0.57),
+         "motion=1000": (427, 0.53),
+         "motion=1001": (428, 0.52),
+         "motion=11000": (479, 0.46),
+         "motion=default": (435, 0.42),
+         "rayFalloff=-1": (581, 0.66),
+         "rayFalloff=-100": (342, 1.1),
+         "rayFalloff=0": (601, 0.46),
+         "rayFalloff=10": (250, 0.46),
+         "rayFalloff=11": (233, 0.46),
+         "rayFalloff=110": (54, 0.46),
+         "rayFalloff=default": (506, 0.46),
+         "rayNb=1": (506, 0.46),
+         "rayNb=500": (1277, 1.1),
+         "rayNb=501": (1277, 1.1),
+         "rayNb=5490": (781, 1.1),
+         "rayNb=default": (1505, 1.1),
+         "rayThick=1": (561, 1.1),
+         "rayThick=15": (1157, 1.1),
+         "rayThick=155": (876, 1.1),
+         "rayThick=16": (1133, 1.1),
+         "rayThick=default": (506, 0.46),
+         "rotation=-1890": (287, 0.62),
+         "rotation=-90": (287, 0.62),
+         "rotation=-91": (314, 0.6),
+         "rotation=1890": (82, 0.62),
+         "rotation=90": (82, 0.62),
+         "rotation=91": (84, 0.6),
+         "rotation=default": (239, 0.6),
+         "size=100": (598, 0.46),
+         "size=1000": (665, 0.46),
+         "size=10000": (665, 0.46),
+         "size=1001": (665, 0.46),
+         "size=99": (598, 0.46),
+         "size=default": (665, 0.46),
+         "sparkFalloff=-1": (521, 0.58),
+         "sparkFalloff=-5": (521, 0.58),
+         "sparkFalloff=0": (521, 0.58),
+         "sparkFalloff=0.5": (485, 0.18),
+         "sparkFalloff=1.5": (405, 0.7),
+         "sparkFalloff=5.5": (400, 0.94),
+         "sparkFalloff=default": (498, 0.54),
+         "sparksAngle=-1": (410, 0.57),
+         "sparksAngle=-3600": (410, 0.57),
+         "sparksAngle=0": (410, 0.57),
+         "sparksAngle=360": (506, 0.46),
+         "sparksAngle=361": (521, 0.58),
+         "sparksAngle=3960": (506, 0.46),
+         "sparksAngle=default": (506, 0.46),
+         "vismaskSize=-1": (506, 0.46),
+         "vismaskSize=-289": (506, 0.46),
+         "vismaskSize=0": (506, 0.46),
+         "vismaskSize=1": (506, 0.46),
+         "vismaskSize=30": (485, 0.3),
+         "vismaskSize=31": (486, 0.3),
+         "vismaskSize=320": (470, 0.23),
+         "vismaskSize=default": (506, 0.46)}),
     "net.sf.openfx.ScreenKeyer": (
         "#318: a Screen Softness of 630 on the 32-pixel step: the "
         "reference's renders keep changing up to a box radius of about 100 "

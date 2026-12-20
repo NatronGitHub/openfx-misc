@@ -253,6 +253,8 @@ grouping).
 
 * DiscBladesOFX: Generate a lens aperture shape (disc, or polygon with curved blades), to be used e.g. as the Filter input of ConvolveCImg.
 * DitherOFX: Add uniform random noise to hide the banding of quantized images.
+* FlareOFX: Add a lens flare element (a ring, a disc or a polygon) to the image.
+* GlintOFX: Star-shaped rays from the bright parts of an image.
 * GrainOFX: Add synthetic film grain, with presets of film stocks.
 * NoiseCImg: Generate different kinds of noise.
 * NoiseOFX: Generate a fractal gradient noise (fBm or turbulence), with a 2D transform and a 3D rotation of the noise.
@@ -264,6 +266,7 @@ grouping).
 * RotoOFX: Create masks and shapes. Requires a host with mask editing
   capabilities (such as Natron).
 * SectorStar: Generate a sector star test chart (sinusoidal or binary), also known as a Siemens star, star chart, star target or spoke target, each pixel the exact mean of the chart over its area, through any 2D transform.
+* SparklesOFX: Draw rays, sparkles or fireworks from a point.
   
 
 ### Time
