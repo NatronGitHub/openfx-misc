@@ -140,7 +140,7 @@ enum DitherEnum
 
 #define kParamStaticSeed "staticSeed"
 #define kParamStaticSeedLabel "Static Seed"
-#define kParamStaticSeedHint "When enabled, the dither pattern remains the same for every frame producing a constant dither effect."
+#define kParamStaticSeedHint "Checked: the random dither pattern is the same on every frame. Unchecked: it changes from frame to frame (only for random dithering)."
 
 #ifdef OFX_EXTENSIONS_NATRON
 #define OFX_COMPONENTS_OK(c) ((c)== ePixelComponentAlpha || (c) == ePixelComponentXY || (c) == ePixelComponentRGB || (c) == ePixelComponentRGBA)
