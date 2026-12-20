@@ -30,14 +30,14 @@ current folder, or in the folder that the environment variable
 ZDEFOCUS_OUTDIR names. Every file path in the project is relative to it,
 through the [Project] variable: the plates are read from
 footage/<shot>/<shot>_image.exr and footage/<shot>/<shot>_depth.exr next to
-the .ntp, where download-footage.sh puts them. The plates need not be there:
+the .ntp, where download-footage.py puts them. The plates need not be there:
 each Read node gets its frame range, its format and its colour settings from
 this script. The project holds no image. The script loads the saved project
 again to check it, then writes zdefocus-tutorial.zip, the file that is
-downloaded: the .ntp, download-footage.sh and the empty footage folder, which
+downloaded: the .ntp, download-footage.py and the empty footage folder, which
 it also makes next to the .ntp.
 
-download-footage.sh is the one next to this script, found through the
+download-footage.py is the one next to this script, found through the
 script's path on NatronRenderer's command line, or in the folder that
 ZDEFOCUS_DOCDIR names. NatronRenderer -t does not pass the arguments after the
 script to sys.argv (https://github.com/NatronGitHub/Natron/issues/3096), hence
@@ -56,7 +56,7 @@ import zipfile
 from typing import Any, Protocol
 
 NAME = "zdefocus-tutorial"
-DOWNLOADER = "download-footage.sh"
+DOWNLOADER = "download-footage.py"
 FOOTAGE_DIR = "footage"
 # The shots of the plates: their image and depth files, their size, and the
 # inverse depth in focus (the R channel of the depth file: the disparity in
@@ -941,7 +941,7 @@ def write_zip(ntp: str, downloader: str, archive: str) -> None:
 
     Args:
         ntp: The .ntp file.
-        downloader: download-footage.sh.
+        downloader: download-footage.py.
         archive: The zip file to write.
     """
     with zipfile.ZipFile(archive, "w") as out:
@@ -949,10 +949,14 @@ def write_zip(ntp: str, downloader: str, archive: str) -> None:
             with open(path, "rb") as f:
                 data = f.read()
             entry = zipfile.ZipInfo(os.path.basename(path), ZIP_DATE)
+            # Unix, so that unzip keeps the modes wherever the zip is made.
+            entry.create_system = 3
             entry.compress_type = zipfile.ZIP_DEFLATED
             entry.external_attr = mode << 16
             out.writestr(entry, data)
         entry = zipfile.ZipInfo(FOOTAGE_DIR + "/", ZIP_DATE)
+        # Unix, so that unzip keeps the modes wherever the zip is made.
+        entry.create_system = 3
         # A directory, for Unix and for MS-DOS.
         entry.external_attr = (0o40755 << 16) | 0x10
         out.writestr(entry, b"")
@@ -961,14 +965,14 @@ def write_zip(ntp: str, downloader: str, archive: str) -> None:
 def script_folder() -> str:
     """Returns the folder of this script, from NatronRenderer's command line.
 
-    NatronRenderer -t runs the script without __file__; its path is the
-    argument after -t.
+    NatronRenderer -t (or --interpreter) runs the script without __file__;
+    its path is the argument after the option.
 
     Returns:
         The folder, or an empty string if the command line does not name it.
     """
     for option, value in zip(sys.argv, sys.argv[1:]):
-        if option == "-t" and os.path.isfile(value):
+        if option in ("-t", "--interpreter") and os.path.isfile(value):
             return os.path.dirname(os.path.abspath(value))
     return ""
 
@@ -977,7 +981,7 @@ def main() -> None:
     """Builds the project and saves it, then writes the zip file.
 
     Raises:
-        SystemExit: The output folder or download-footage.sh is missing, the
+        SystemExit: The output folder or download-footage.py is missing, the
             project cannot be saved, or one of the steps fails.
     """
     folder = os.path.abspath(os.environ.get("ZDEFOCUS_OUTDIR", "."))
