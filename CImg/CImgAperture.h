@@ -1048,7 +1048,7 @@ public:
 
             return thick.kernel(hx, hy, rx, ry);
         }
-        const double hole = (std::min)(_hole, _maxEdge - 0.5 * onePixel);
+        const double hole = holeRadius(onePixel);
         // the step at the inner polygon, if its feather is shorter than a pixel
         const bool innerStep = (_innerBrightness != 1.) && (_rampEnd - _rampStart < onePixel);
         cimg_forXY(k, x, y) {
@@ -1076,6 +1076,18 @@ public:
     }
 
 private:
+    // The radius of the hole, with one pixel in filter units: Catadioptric Size up to one pixel
+    // within the farthest edge, then half as fast, so that a hole that covers the whole filter
+    // leaves the tips of the edge half a pixel deep, and the tips still thin continuously up to
+    // there (a larger Catadioptric Size is the edge's radius).
+    double holeRadius(double onePixel) const
+    {
+        const double size = (std::min)(_hole, _maxEdge);
+        const double lastPixel = _maxEdge - onePixel;
+
+        return (size <= lastPixel) ? size : lastPixel + 0.5 * (size - lastPixel);
+    }
+
     // Tabulate the edge radius as a function of the angle within a side, of roundness rho: each
     // side is (1 - rho)*(the straight side) + rho*(the arc between its ends).
     void setSides(double rho)
