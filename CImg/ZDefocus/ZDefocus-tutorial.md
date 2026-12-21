@@ -6,8 +6,8 @@ ZDefocusCImg gives an image a shallow depth of field from a depth map. Connect t
 **Source** input and the depth to the **Depth** input, tell the node what the depth holds (**Depth
 Channel** and **Math**), pick the value in focus with **Focal Plane Setup** or **Use Focus Point**,
 and set the blur at infinity with **Size**, capped by **Maximum Size**. Keep **Fill Foreground** on
-so that a blurred foreground becomes transparent at its edges, turn **Blur Inside** off when a
-sharp edge stands against a very bright background, and choose the bokeh with **Filter Type**.
+so that a blurred foreground becomes transparent at its edges, and choose the bokeh with **Filter
+Type**.
 DefocusCImg blurs the whole image by one radius; it suits a flat background, not a scene with depth.
 
 ## Summary
@@ -20,14 +20,14 @@ blurs the image in depth layers of equal blur, and merges them from far to near,
 blurred foreground covers what lies behind it, as it does through a lens.
 
 This tutorial works on single frames of the Spring dataset, an open benchmark rendered from the
-Blender Studio film *Spring*, whose depth is exact, and on synthetic images that show each effect
-on its own. On them, the two ways of reading the depth, as a disparity or as a distance, give the
-same blur, within 0.00002 on average. A blurred foreground spreads over the in-focus pixels behind
-it as far as its own radius and no farther, and with **Blur Inside** off, the in-focus pixels next
-to a blurred background change by less than 0.01. The same depth edge gives a halo of 0.016 when
-the depth and the image edges match, and five times as much when the depth edge is eroded by two
-pixels. Three hand-made layers blurred with DefocusCImg darken the background around an in-focus
-object to half its value, where ZDefocusCImg does not.
+Blender Studio film *Spring*, whose depth is exact, and on synthetic images that show each effect on
+its own. On them, the two ways of reading the depth, as a disparity or as a distance, give the same
+blur, within 0.00002 on average. A blurred foreground spreads over the in-focus pixels behind it as
+far as its own radius and no farther, and the in-focus pixels next to a blurred background change by
+less than 0.01 with **Blur Inside** off; with it on, they are only softened among themselves. The
+same depth edge gives a halo of 0.016 when the depth and the image edges match, and five times as
+much when the depth edge is eroded by two pixels. Three hand-made layers blurred with DefocusCImg
+darken the background around an in-focus object to half its value, where ZDefocusCImg does not.
 
 ## Introduction
 
@@ -336,11 +336,10 @@ sharp.](doc/tutorial/far-behind.png)
 Studio.*
 
 In the figure, the rock behind the girl is blurred, and her hair keeps its detail against it. The
-project's `ZDefocusRibs` node is this render. With **Blur Inside** off, the in-focus pixels within
-3 pixels of the blurred rock change by at most 0.0085: nothing of the background reaches them. The
-project's `ZDefocusLibrary` node shows the same case indoors, a bookshelf in front of bright
-windows, with **Blur Inside** off for the reason given in the
-[advanced topics](#depth-edges-and-their-limits).
+project's `ZDefocusRibs` node is this render. With **Blur Inside** off, the in-focus pixels within 3
+pixels of the blurred rock change by at most 0.0085: nothing of the background reaches them, and
+with it on, they are only softened among themselves. The project's `ZDefocusLibrary` node shows the
+same case indoors, a bookshelf in front of bright windows.
 
 ### Both at once, on a synthetic scene
 
@@ -364,7 +363,7 @@ radius, as a lens would do. Elsewhere, the square is untouched: with **Blur Insi
 identical to the input; with **Blur Inside** on, the default, its pixels are softened by a blur of
 half a pixel, which changes them by 0.016 on average on this fine checker, so that nothing is
 sharper than the focus ([Blur Inside](ZDefocus.md#86-blur-inside-and-the-unblurred-pixels)). The
-bottom row shows **Fill Foreground** on the bar alone: it changes the render by up to 0.27, at the
+bottom row shows **Fill Foreground** on the bar alone: it changes the render by up to 0.29, at the
 bar's edges.
 
 ## Filter shapes
@@ -576,16 +575,16 @@ the leaves can leave smooth, leaf-shaped patches on it.
 
 **Blur Inside on an HDR silhouette.** With Blur Inside on, the default, the pixels that the defocus
 does not blur are softened by a 3 × 3 blur of half a pixel, so that they are never sharper than
-the focus. Next to a very bright background, this blur brings some of the background's light into
-the object's edge pixels. On a synthetic dark square (0.07) over a background whose mean is 2.8,
-the square's edge column goes from 0.07 to 0.23 with Blur Inside on, a one-pixel glow, and stays at
-0.07 with it off; the next column is unchanged in both cases. Turn **Blur Inside** off for an
-in-focus object against a bright sky or a window, as the project's `ZDefocusLibrary` node does
+the focus. That blur takes in only the unblurred pixels: next to a very bright background, the
+object's edge pixels get none of the background's light, and the background gets none of theirs.
+On a synthetic dark square (0.07) over a background whose mean is 2.8, the square's edge column
+stays at 0.07 and the column just outside it at 2.67, with Blur Inside on or off, so an in-focus
+object keeps a clean edge against a bright sky or a window
 ([Blur Inside](ZDefocus.md#86-blur-inside-and-the-unblurred-pixels)).
 
 ![Three magnified crops of the edge of a dark checkered square against a very bright cyan and white
-background: the source; Blur Inside on, with a thin bright line on the square's edge; Blur Inside
-off, with no line.](doc/tutorial/hdr-edge.png)
+background: the source, Blur Inside on and Blur Inside off, with the same clean edge in the last
+two.](doc/tutorial/hdr-edge.png)
 
 *The edge of a dark square over a bright background, magnified seven times: the Source (left), Blur
 Inside on (middle) and off (right). Synthetic images drawn by doc/tutorial_figures.py.*

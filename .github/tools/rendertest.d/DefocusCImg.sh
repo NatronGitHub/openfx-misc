@@ -44,9 +44,14 @@ tests+=(
     # tests/nuke bound bounds only the deviation from the reference's magnitude rule)
     "CImgDefocus bladed, Catadioptric Size -1|net.sf.cimg.CImgDefocus|general|float|max=0.012526,0.012526,0.012526,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Filter=none -i Mask=none defocus=5 filterType=1 catadioptric=1 catadioptricSize=-1"
     # Catadioptric Size 1, the slider's end: the hole covers the whole aperture and leaves the tips
-    # of its corners, half a pixel deep (the tests/nuke bound of the reference's deeper tips, #757,
+    # of its corners, half a pixel deep (the tests/nuke bound of the reference's deeper tips, #318,
     # only limits the deviation; this holds our value); above 1 it is 1, the same render
     "CImgDefocus bladed, Catadioptric Size 1|net.sf.cimg.CImgDefocus|general|float|max=0.139248,0.139248,0.139248,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Filter=none -i Mask=none defocus=5 filterType=1 catadioptric=1 catadioptricSize=1"
+    # Catadioptric Size 0.95, within the last pixel of the corners: at this blur the corners are at
+    # 5.6 pixels along x, so one pixel is 0.179 of their radius, and the hole grows at half the
+    # rate from 0.821 on, to 0.886, so that the tips still thin up to 1 (it used to stop at the
+    # tips' half-pixel depth, 0.911, and render every size from there to 1 as 1)
+    "CImgDefocus bladed, Catadioptric Size 0.95|net.sf.cimg.CImgDefocus|general|float|max=0.105468,0.105468,0.105468,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Filter=none -i Mask=none defocus=5 filterType=1 catadioptric=1 catadioptricSize=0.95"
     "CImgDefocus bladed, Catadioptric Size 2|net.sf.cimg.CImgDefocus|general|float|max=0.139248,0.139248,0.139248,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Filter=none -i Mask=none defocus=5 filterType=1 catadioptric=1 catadioptricSize=2"
     # Inner Size above 1: the ramp from Inner Feather 0.2 to 1.5 ends beyond the edge, at
     # 0.3 + 0.7*0.8/1.3 = 0.73 (clamping Inner Size to 1, as before, gives 0.015002)

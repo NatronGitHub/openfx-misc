@@ -209,7 +209,7 @@ constexpr int kFilterShapeSize = 255;
 
 #define kParamBlurInside "blurInside"
 #define kParamBlurInsideLabel "Blur Inside"
-#define kParamBlurInsideHint "Slightly blur the pixels that the defocus does not blur (those in focus, within the Depth of Field or exactly at the focus plane, and those too close to the focus to be blurred), with the 3x3 separable binomial kernel [1/8, 3/4, 1/8] of variance 1/4 (a standard deviation of 0.5 pixel), the smallest blur that softens one-pixel edges."
+#define kParamBlurInsideHint "Slightly blur the pixels that the defocus does not blur (those in focus, within the Depth of Field or exactly at the focus plane, and those too close to the focus to be blurred), with the 3x3 separable binomial kernel [1/8, 3/4, 1/8] of variance 1/4 (a standard deviation of 0.5 pixel), the smallest blur that softens one-pixel edges. They are blurred among themselves: a pixel takes in only the unblurred pixels around it, so that the outline of an in-focus object stays as it is against a blurred background, and a bright background does not glow into its edge."
 
 #define kParamBokehFilter "filterType"
 #define kParamBokehFilterLabel "Filter Type"
@@ -663,6 +663,36 @@ struct LayerChannels
     int fillCount() const { return behindMask() + 1; } // with the background fill
 };
 
+// Blur Inside on a layer of unblurred pixels (the premultiplied image and its mask, see
+// LayerChannels): a normalized convolution by the Blur Inside kernel (see insideBlur()). The
+// colours are blurred with the mask and divided by the blurred mask, and each pixel keeps its own
+// mask: a pixel takes in only the colours of the unblurred pixels around it, and the edge of the
+// unblurred region keeps its coverage, so that a bright background behind it does not glow into
+// its edge pixels, and its edge pixels do not spill onto the background. Within the region, where
+// the blurred mask is 1, this is the plain Blur Inside kernel. A pixel outside the region gets
+// nothing, not even the 0 times infinity of an infinite neighbour (a NaN).
+void
+insideBlurWithinMask(CImg<cimgpix_t>& layer,
+                     const LayerChannels& ch,
+                     const OfxPointD& renderScale,
+                     const ImageEffect& effect)
+{
+    const CImg<cimgpix_t> mask = layer.get_channel( ch.mask() );
+    insideBlur(layer, renderScale, effect);
+    if ( effect.abort() ) {
+        return;
+    }
+    cimg_forXY(layer, x, y) {
+        const float m = mask(x, y);
+        const float blurred = layer(x, y, 0, ch.mask());
+        const float gain = ( (m > 0.f) && (blurred > 0.f) ) ? m / blurred : 0.f;
+        for (int c = 0; c < ch.nComps; ++c) {
+            layer(x, y, 0, c) = (gain > 0.f) ? layer(x, y, 0, c) * gain : 0.f;
+        }
+        layer(x, y, 0, ch.mask()) = m;
+    }
+}
+
 // Before merging the blurred slice layer over result (see mergeOver()), fill the background that
 // the slice hides: where the slice covers result (its blurred mask a is above minMask), the part
 // of result that is not covered yet (1 - coverage: the holes of the farther slices, behind the
@@ -863,7 +893,8 @@ growWithinProcessed(const OfxRectI& b,
 
 // Merge the pixels of img within crop that the defocus does not blur, those of weight
 // weight(q) > 0 (q is the slice coordinate of the pixel), over result: they get the Blur Inside
-// kernel with Blur Inside, and are left as they are without it. layer is a work buffer.
+// kernel within their mask with Blur Inside (see insideBlurWithinMask()), and are left as they
+// are without it. layer is a work buffer.
 template <class WeightFunction>
 void
 mergeUnblurredPixels(const SliceContext& ctx,
@@ -876,7 +907,7 @@ mergeUnblurredPixels(const SliceContext& ctx,
     layer.assign(crop.x2 - crop.x1, crop.y2 - crop.y1, 1, ctx.channels.sliceCount(), 0.f);
     setWeightedImage(layer, 0, ctx.img, ctx.sliceCoord, crop, weight);
     if (ctx.blurInside) {
-        insideBlur(layer, ctx.renderScale, effect);
+        insideBlurWithinMask(layer, ctx.channels, ctx.renderScale, effect);
     }
     mergeOver(result, layer, crop, ctx.channels);
 }

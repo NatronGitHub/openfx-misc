@@ -6,7 +6,7 @@ ZDefocusCImg follows the parameters and the renders of the same-named node of th
 ([ZDefocus.md](ZDefocus.md), section 15). In two places its default build computes a kernel by a
 method of its own, which we consider the more principled one: the edge of the Disc filter and the
 kernel of Blur Inside. A build with the preprocessor macro `ZDEFOCUS_NK_COMPAT` defined uses the
-reference's kernels there instead, as measured on its renders. This document describes the two
+reference's kernels there instead, as its renders show. This document describes the two
 differences, what each build does, and why the default build keeps its own.
 
 ## Summary
@@ -58,9 +58,9 @@ code, with a comment that names its section here: the Disc's edge in
 [CImgAperture.h](../CImgAperture.h) ([`kDiscEdgeInset`, `discEdgeWeight()` and the kernel's
 reach](../CImgAperture.h#L235-L321), [`discWeight()`](../CImgAperture.h#L381-L395),
 [`discBlur()`](../CImgAperture.h#L651-L677)), in the paddings of
-[CImgZDefocus.cpp](CImgZDefocus.cpp) ([`blurAndMergeSlice()`](CImgZDefocus.cpp#L905-L956) and
-[`zdefocusPadding()`](CImgZDefocus.cpp#L1233-L1254)) and in its Filter Shape output
-([`renderFilterShape()`](CImgZDefocus.cpp#L1321-L1416)), the Blur Inside kernel in
+[CImgZDefocus.cpp](CImgZDefocus.cpp) ([`blurAndMergeSlice()`](CImgZDefocus.cpp#L936-L987) and
+[`zdefocusPadding()`](CImgZDefocus.cpp#L1264-L1285)) and in its Filter Shape output
+([`renderFilterShape()`](CImgZDefocus.cpp#L1352-L1447)), the Blur Inside kernel in
 [`kInsideSide`](CImgZDefocus.cpp#L599-L610). The Disc aperture of
 CImgAperture.h is ZDefocusCImg's only: DefocusCImg's Disc is the span disc, which the macro does
 not change. A project renders the same in both builds wherever neither the Disc nor Blur Inside
@@ -149,13 +149,22 @@ $4.95\cdot10^{-3}$.
 Both builds compute the proxy renders (a reduced render scale) with the Gaussian of the same
 variance, $\sqrt{2a}$ times the render scale. The pixels that get the kernel are the same in both
 builds: every pixel that the defocus does not blur, where the reference softens only those whose
-blur is exactly 0 and leaves the rest of the unblurred level sharp (section 3).
+blur is exactly 0 and leaves the rest of the unblurred level sharp (section 3). Both builds blur
+them among themselves, so that the edge of the unblurred region keeps its values ([Blur
+Inside](ZDefocus.md#86-blur-inside-and-the-unblurred-pixels) in ZDefocus.md), and neither reproduces
+the reference's renders at that edge, a known difference. On a dark in-focus edge at 0.07 in front
+of a background at 4.0 blurred by 10 pixels, the reference renders the edge pixel 0.5677, with Blur
+Inside on or off: $0.07 + a\,(4.0 - 0.07)$, with the side weight $a$ of its kernel, as if that pixel
+took in its unblurred neighbour on the background side. With Blur Inside on, it also renders the
+background pixel next to the edge 3.2485, for which its renders give no rule. Both builds keep 0.07
+and 4.0.
 
 ## 3. Differences that both builds keep
 
 The other differences from the reference, listed in [ZDefocus.md](ZDefocus.md), section 15, are
 defects of the reference or features of ours, and no build reproduces them: the maths that put the
 far pixels in front of the focus, the sharp band of the unblurred pixels that Blur Inside leaves
-out, the Bloom of the unblurred pixels and its Rec. 601 threshold, Fill Foreground off, the Layer
-Setup's steps, the Bladed and Image filters' sizes and offsets, the Focal Point, and the values
+out, the values that the reference renders at the edge of the unblurred pixels (section 2.2), the
+Bloom of the unblurred pixels and its Rec. 601 threshold, Fill Foreground off, the Layer Setup's
+steps, the Bladed and Image filters' sizes and offsets, the Focal Point, and the values
 beyond the sliders. The parity tests keep their documented expected failures in both modes.
