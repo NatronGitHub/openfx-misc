@@ -48,5 +48,13 @@ tests+=(
     # Align Target to Source: mgshift is mgtex moved by (3, 2) pixels, (3.2, 2) in canonical
     # coordinates at hostDemo's PAR of 16/15; the estimate is within 1e-3 of it
     "MatchGrade align|net.sf.openfx.MatchGrade|general|float|value:alignTranslation=-3.19967,-2.00077+value:alignScale=0.999988,1.00002||-i Source=file:mgtex.pfm -i Target=file:mgshift.pfm -s alignTargetToSource --frames 0"
+    # the Output has the components and premultiplication of the clip it shows, so that the Target never
+    # changes the output's format: an RGB Source with an RGBA Target renders RGB and opaque (the host's
+    # default would be RGBA, "RGBA if any of the inputs is RGBA", and the RGB Source failed the render),
+    # with the same grade as the RGBA Source's; Output Target shows the Target as it is, RGBA or RGB
+    # (opaque, not the Source's premultiplication)
+    "MatchGrade RGB Source, RGBA Target|net.sf.openfx.MatchGrade|general|float|comps=RGB+premult=Opaque+mean=0.74971,0.49969,0.35011+tol=2e-4+clipprefs=output||--components rgba,rgb,alpha -i Source=file:mgsrc.pfm#rgb -i Target=file:mggain.pfm -s addSourceRefFrame -s analyzeRefFrames --frames 0"
+    "MatchGrade output Target, RGB Source, RGBA Target|net.sf.openfx.MatchGrade|general|float|identity+comps=RGBA+premult=UnPreMultiplied+mean=0.74971,0.49969,0.35011,1+tol=1e-5||--components rgba,rgb,alpha -i Source=file:mgsrc.pfm#rgb -i Target=file:mggain.pfm output=2 --frames 0"
+    "MatchGrade output Target, RGBA Source, RGB Target|net.sf.openfx.MatchGrade|general|float|identity+comps=RGB+premult=Opaque+mean=0.74971,0.49969,0.35011+tol=1e-5||--components rgba,rgb,alpha -i Source=file:mgsrc.pfm -i Target=file:mggain.pfm#rgb output=2 --frames 0"
 )
 unset _mg _mgdiff

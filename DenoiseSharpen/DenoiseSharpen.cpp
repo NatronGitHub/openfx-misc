@@ -157,6 +157,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              differently in a tile and in the full render, by up to about 1e-3) (#636)
 //              with an Adaptive Radius of 0, the sum of the squared coefficients of a level is added up column by
 //              column, not in the order the threads finish, so that renders are the same from run to run (#637)
+//              the AnalysisSource and the AnalysisMask keep their own depth, components and pixel aspect ratio, and
+//              the Output follows the Source: connecting them no longer changes the output's format, the analysis
+//              rectangle is converted to pixels with the analysed image's pixel aspect ratio (it was read as
+//              pixels), and the AnalysisMask is read at the canonical position of each analysed pixel
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
@@ -167,8 +171,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
 #define kSupportsRenderScale 1
-#define kSupportsMultipleClipPARs false
-#define kSupportsMultipleClipDepths false
+// the Output follows the Source, whatever AnalysisSource and AnalysisMask are (getClipPreferences())
+#define kSupportsMultipleClipPARs true
+#define kSupportsMultipleClipDepths true
 #define kRenderThreadSafety eRenderFullySafe
 
 #define kClipSourceHint "The footage to be denoised. If nothing is connected to the AnalysisSource input, this is also used for noise analysis."
@@ -1056,6 +1061,7 @@ private:
     // override the roi call
     virtual void getRegionsOfInterest(const RegionsOfInterestArguments &args, RegionOfInterestSetter &rois) OVERRIDE FINAL;
     virtual bool isIdentity(const IsIdentityArguments &args, Clip * &identityClip, double &identityTime, int& view, std::string& plane) OVERRIDE FINAL;
+    virtual void getClipPreferences(ClipPreferencesSetter &clipPreferences) OVERRIDE FINAL;
 
     /** @brief called when a clip has just been changed in some way (a rewire maybe) */
     virtual void changedClip(const InstanceChangedArgs &args, const std::string &clipName) OVERRIDE FINAL;
@@ -1136,6 +1142,7 @@ private:
 
     template <class PIX, int nComponents, int maxValue>
     std::string clippedChannelsReport(const Image& src,
+                                      int srcComponents,
                                       const OfxRectI& srcWindow,
                                       const bool* bimgmask,
                                       bool premult,
@@ -2562,8 +2569,6 @@ DenoiseSharpenPlugin::render(const RenderArguments &args)
     // instantiate the render code based on the pixel depth of the dst clip
     PixelComponentEnum dstComponents  = _dstClip->getPixelComponents();
 
-    assert( kSupportsMultipleClipPARs   || !_srcClip || !_srcClip->isConnected() || _srcClip->getPixelAspectRatio() == _dstClip->getPixelAspectRatio() );
-    assert( kSupportsMultipleClipDepths || !_srcClip || !_srcClip->isConnected() || _srcClip->getPixelDepth()       == _dstClip->getPixelDepth() );
     assert(dstComponents == ePixelComponentRGBA || dstComponents == ePixelComponentRGB /*|| dstComponents == ePixelComponentXY*/ || dstComponents == ePixelComponentAlpha);
     // do the rendering
     switch (dstComponents) {
@@ -2753,6 +2758,10 @@ DenoiseSharpenPlugin::setup(const RenderArguments &args,
     mask.reset(p.doMasking ? _maskClip->fetchImage(time) : 0);
     if ( mask.get() ) {
         checkBadRenderScaleOrField(mask, args);
+        // the render reads the Mask with the Output's pixel type (getClipPreferences() maps it to the Output's depth)
+        if (mask->getPixelDepth() != dstBitDepth) {
+            throwSuiteStatusException(kOfxStatErrImageFormat);
+        }
     }
     clearPersistentMessage();
 
@@ -3050,6 +3059,80 @@ DenoiseSharpenPlugin::renderForBitDepth(const RenderArguments &args)
     // store back into the result
     writeOutput<PIX, nComponents, maxValue>(procWindow, *src, *dst, mask.get(), p, fimgcolor, fimgalpha, iwidth);
 } // DenoiseSharpenPlugin::renderForBitDepth
+
+// The depth of a clip as the plug-in reads it: its own, or float for one that it doesn't read (half).
+static BitDepthEnum
+readDepth(const Clip& clip)
+{
+    const BitDepthEnum depth = clip.getUnmappedPixelDepth();
+
+    return ( (depth == eBitDepthUByte) || (depth == eBitDepthUShort) ) ? depth : eBitDepthFloat;
+}
+
+// On a host that supports multiple clip depths and pixel aspect ratios, the Output has Source's components, depth,
+// pixel aspect ratio and premultiplication, so that connecting AnalysisSource or AnalysisMask, which only the analysis
+// reads, never changes the output's format (only the noise levels that the analysis measures on them), and these two
+// keep their own depth, components and pixel aspect ratio, so that the host doesn't resample or requantize what the
+// analysis measures (analyzeNoiseLevelsForBitDepth() reads them as they are). The Mask, which the render reads with
+// the Output's pixel type on the Output's pixel grid, is mapped to the Output's depth and pixel aspect ratio. On
+// another host, the spec's single depth and pixel aspect ratio mapping applies, but the components and the
+// premultiplication are still set.
+// https://openfx.readthedocs.io/en/main/Reference/ofxClipPreferences.html: with
+// kOfxImageEffectPropSupportsMultipleClipDepths 0, "the host will transparently map all of an effect's input and
+// output clips to a single depth", "the deepest depth of any input clip", and likewise for the pixel aspect ratios
+// ("the smallest on all the inputs"); "If *both* the plugin and host set this to 1, then the plugin can [...] specify
+// how the host is to map each clip, including the output clip". In the general context, "The output clip has its
+// default components set to be: RGBA if any of the inputs is RGBA", but "all input clips may be remapped, as can the
+// output clip"; in the other contexts, "mandated input clips cannot have their component types remapped, nor can the
+// output". The plug-in sets the premultiplication of the output, since the host's default comes from all the inputs.
+// In the paint context (https://openfx.readthedocs.io/en/main/Reference/ofxImageEffectContexts.html), "a plugin cannot
+// change any of the pixel preferences of any of the clips": nothing is set there.
+void
+DenoiseSharpenPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
+{
+    if (getContext() == eContextPaint) {
+        return;
+    }
+    const ImageEffectHostDescription& host = *getImageEffectHostDescription();
+    if (host.supportsMultipleClipDepths) {
+        if ( _analysisSrcClip && _analysisSrcClip->isConnected() ) {
+            clipPreferences.setClipBitDepth( *_analysisSrcClip, readDepth(*_analysisSrcClip) );
+        }
+        if ( _analysisMaskClip && _analysisMaskClip->isConnected() ) {
+            clipPreferences.setClipBitDepth( *_analysisMaskClip, readDepth(*_analysisMaskClip) );
+        }
+    }
+    if ( !_srcClip || !_srcClip->isConnected() ) {
+        return;
+    }
+    // Source's own components (it takes RGB, RGBA and Alpha), or RGBA, to which the host maps the others: the
+    // Output's, set in the general context (in the other contexts, the Output has Source's components already)
+    PixelComponentEnum comps = _srcClip->getUnmappedPixelComponents();
+    if ( (comps != ePixelComponentRGB) && (comps != ePixelComponentAlpha) ) {
+        comps = ePixelComponentRGBA;
+    }
+    if (getContext() == eContextGeneral) {
+        clipPreferences.setClipComponents(*_srcClip, comps);
+        clipPreferences.setClipComponents(*_dstClip, comps);
+    }
+    // Source's premultiplication: an RGB output is opaque
+    clipPreferences.setOutputPremultiplication( (comps == ePixelComponentRGB) ? eImageOpaque : _srcClip->getPreMultiplication() );
+    if (host.supportsMultipleClipDepths) {
+        const BitDepthEnum depth = readDepth(*_srcClip);
+        clipPreferences.setClipBitDepth(*_srcClip, depth);
+        clipPreferences.setClipBitDepth(*_dstClip, depth);
+        if ( _maskClip && _maskClip->isConnected() ) {
+            clipPreferences.setClipBitDepth(*_maskClip, depth);
+        }
+    }
+    if (host.supportsMultipleClipPARs) {
+        const double par = _srcClip->getPixelAspectRatio();
+        clipPreferences.setPixelAspectRatio(*_dstClip, par);
+        if ( _maskClip && _maskClip->isConnected() ) {
+            clipPreferences.setPixelAspectRatio(*_maskClip, par);
+        }
+    }
+}
 
 // override the roi call
 // Required if the plugin requires a region from the inputs which is different from the rendered region of the output.
@@ -3375,8 +3458,6 @@ DenoiseSharpenPlugin::analyzeNoiseLevels(const InstanceChangedArgs &args)
     omp_set_num_threads( (std::max)(1u, MultiThread::getNumCPUs() ) );
 #endif
 
-    assert( kSupportsMultipleClipPARs   || !_srcClip || !_srcClip->isConnected() || _srcClip->getPixelAspectRatio() == _dstClip->getPixelAspectRatio() );
-    assert( kSupportsMultipleClipDepths || !_srcClip || !_srcClip->isConnected() || _srcClip->getPixelDepth()       == _dstClip->getPixelDepth() );
     assert(dstComponents == ePixelComponentRGBA || dstComponents == ePixelComponentRGB /*|| dstComponents == ePixelComponentXY*/ || dstComponents == ePixelComponentAlpha);
     // do the rendering
     switch (dstComponents) {
@@ -3413,9 +3494,11 @@ template<int nComponents>
 void
 DenoiseSharpenPlugin::analyzeNoiseLevelsForComponents(const InstanceChangedArgs &args)
 {
-    BitDepthEnum dstBitDepth    = _dstClip->getPixelDepth();
+    // the analysed image's depth: the AnalysisSource keeps its own (getClipPreferences())
+    Clip* analysed = ( _analysisSrcClip && _analysisSrcClip->isConnected() ) ? _analysisSrcClip : _srcClip;
+    BitDepthEnum bitDepth = ( analysed && analysed->isConnected() ) ? analysed->getPixelDepth() : _dstClip->getPixelDepth();
 
-    switch (dstBitDepth) {
+    switch (bitDepth) {
     case eBitDepthUByte:
         analyzeNoiseLevelsForBitDepth<unsigned char, nComponents, 255>(args);
         break;
@@ -3435,12 +3518,78 @@ DenoiseSharpenPlugin::analyzeNoiseLevelsForComponents(const InstanceChangedArgs 
     }
 }
 
+// The unpremultiplied pixel (x, y) of an analysed image (the AnalysisSource, or the Source), as ofxsUnPremult
+// reads an image of the Output's nComponents. The AnalysisSource keeps its own components (getClipPreferences()):
+// they are read as a host's mapping to the Output's would give them, an RGB image with alpha 1, the color of an
+// RGBA image for an RGB Output without unpremultiplying it (an RGB Source is never unpremultiplied), an Alpha image
+// with color 0.
+template <class PIX, int nComponents, int maxValue>
+static void
+analysedPixel(const Image* img,
+              int imgComponents,
+              int x,
+              int y,
+              float unpPix[4],
+              bool premult,
+              int premultChannel,
+              bool premultInvert)
+{
+    const PIX *pix = static_cast<const PIX *>( img ? img->getPixelAddress(x, y) : NULL );
+    if ( !pix || (imgComponents == nComponents) ) {
+        ofxsUnPremult<PIX, nComponents, maxValue>(pix, unpPix, premult, premultChannel, premultInvert);
+
+        return;
+    }
+    switch (imgComponents) {
+    case 1:
+        ofxsUnPremult<PIX, 1, maxValue>(pix, unpPix, premult, premultChannel, premultInvert);
+        break;
+    case 3:
+        ofxsUnPremult<PIX, 3, maxValue>(pix, unpPix, premult, premultChannel, premultInvert);
+        break;
+    default:
+        // an RGBA image read for an RGB or Alpha Output is not unpremultiplied, as a host's mapping of RGBA to RGB
+        // or Alpha
+        ofxsUnPremult<PIX, 4, maxValue>(pix, unpPix, false, premultChannel, premultInvert);
+        break;
+    }
+}
+
+// Whether the AnalysisMask is non-zero at the analysed pixel (x, y). The mask keeps its own depth and pixel aspect
+// ratio (getClipPreferences()): it is read at its own depth, at the pixel that contains the canonical position of the
+// centre of (x, y), parRatio being the analysed image's pixel aspect ratio divided by the mask's (1: the same pixel).
+// A non-finite float sample is made finite (NaN gives 0, outside the mask, +-inf gives +-FLT_MAX, as in
+// ofxsMaskMixPix) (issue #220). The caller checked the depth (this runs in parallel regions: no exception).
+static bool
+analysisMaskAt(const Image& mask,
+               int x,
+               int y,
+               double parRatio)
+{
+    const int mx = (parRatio == 1.) ? x : static_cast<int>( std::floor( (x + 0.5) * parRatio ) );
+    const void* p = mask.getPixelAddress(mx, y);
+    if (!p) {
+        return false;
+    }
+    switch ( mask.getPixelDepth() ) {
+    case eBitDepthUByte:
+        return finiteSampleToFloat<unsigned char, 255>( *static_cast<const unsigned char*>(p) ) != 0.f;
+    case eBitDepthUShort:
+        return finiteSampleToFloat<unsigned short, 65535>( *static_cast<const unsigned short*>(p) ) != 0.f;
+    case eBitDepthFloat:
+        return finiteSampleToFloat<float, 1>( *static_cast<const float*>(p) ) != 0.f;
+    default:
+        return false;
+    }
+}
+
 // One line per color channel of src that has too many clipped values in the analysis window (see
 // kAnalysisClipFractionMax), before the color model conversion, or an empty string. bimgmask (NULL if no
 // AnalysisMask) selects the nSamples > 0 analyzed pixels. Alpha is not checked: a constant 0 or 1 alpha is normal.
 template <class PIX, int nComponents, int maxValue>
 std::string
 DenoiseSharpenPlugin::clippedChannelsReport(const Image& src,
+                                            int srcComponents,
                                             const OfxRectI& srcWindow,
                                             const bool* bimgmask,
                                             bool premult,
@@ -3462,9 +3611,8 @@ DenoiseSharpenPlugin::clippedChannelsReport(const Image& src,
                 if ( bimgmask && !bimgmask[pix] ) {
                     continue;
                 }
-                const PIX *srcPix = (const PIX *)src.getPixelAddress(x, y);
                 float unpPix[4] = {0.f, 0.f, 0.f, 0.f};
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, premult, premultChannel, premultInvert);
+                analysedPixel<PIX, nComponents, maxValue>(&src, srcComponents, x, y, unpPix, premult, premultChannel, premultInvert);
                 for (int c = 0; c < 3; ++c) {
                     const float v = unpPix[c];
                     if (pass == 0) {
@@ -3523,6 +3671,7 @@ DenoiseSharpenPlugin::analyzeNoiseLevelsForBitDepth(const InstanceChangedArgs &a
 
     auto_ptr<const Image> src;
     auto_ptr<const Image> mask;
+    const BitDepthEnum analysisDepth = (maxValue == 255) ? eBitDepthUByte : ( (maxValue == 65535) ? eBitDepthUShort : eBitDepthFloat );
 
     if ( _analysisSrcClip && _analysisSrcClip->isConnected() ) {
         src.reset( _analysisSrcClip->fetchImage(time, cropRect) );
@@ -3532,6 +3681,10 @@ DenoiseSharpenPlugin::analyzeNoiseLevelsForBitDepth(const InstanceChangedArgs &a
     }
     if ( src.get() ) {
         checkBadRenderScale(src, args);
+        if (src->getPixelDepth() != analysisDepth) {
+            setPersistentMessage(Message::eMessageError, "", "OFX Host gave image with wrong depth");
+            throwSuiteStatusException(kOfxStatFailed);
+        }
     }
     bool doMasking = _analysisMaskClip && _analysisMaskClip->isConnected();
     mask.reset(doMasking ? _analysisMaskClip->fetchImage(time, cropRect) : 0);
@@ -3551,11 +3704,23 @@ DenoiseSharpenPlugin::analyzeNoiseLevelsForBitDepth(const InstanceChangedArgs &a
     ColorModelEnum colorModel = (ColorModelEnum)_colorModel->getValueAtTime(time);
     bool b3 = _b3->getValueAtTime(time);
 
+    // the rectangle is in canonical coordinates: the pixels entirely inside it, at the analysed image's
+    // pixel aspect ratio (render scale 1)
+    const double srcPar = (src->getPixelAspectRatio() > 0.) ? src->getPixelAspectRatio() : 1.;
     OfxRectI cropRectI;
-    cropRectI.x1 = int(std::ceil(cropRect.x1));
-    cropRectI.x2 = int(std::floor(cropRect.x2));
+    cropRectI.x1 = int(std::ceil(cropRect.x1 / srcPar));
+    cropRectI.x2 = int(std::floor(cropRect.x2 / srcPar));
     cropRectI.y1 = int(std::ceil(cropRect.y1));
     cropRectI.y2 = int(std::floor(cropRect.y2));
+    // the AnalysisMask's pixels per analysed pixel, along x
+    const double maskPar = ( mask.get() && (mask->getPixelAspectRatio() > 0.) ) ? mask->getPixelAspectRatio() : srcPar;
+    const double maskParRatio = (maskPar == srcPar) ? 1. : srcPar / maskPar;
+    const int srcComponents = src->getPixelComponentCount();
+    const Image* maskImg = mask.get();
+    if ( maskImg && (maskImg->getPixelDepth() != eBitDepthUByte) && (maskImg->getPixelDepth() != eBitDepthUShort) &&
+         (maskImg->getPixelDepth() != eBitDepthFloat) ) {
+        throwSuiteStatusException(kOfxStatErrImageFormat);
+    }
 
     OfxRectI srcWindow;
     bool intersect = Coords::rectIntersection(src->getBounds(), cropRectI, &srcWindow);
@@ -3601,9 +3766,8 @@ DenoiseSharpenPlugin::analyzeNoiseLevelsForBitDepth(const InstanceChangedArgs &a
         abort_test_loop();
 
         for (int x = srcWindow.x1; x < srcWindow.x2; x++) {
-            const PIX *srcPix = (const PIX *)  (src.get() ? src->getPixelAddress(x, y) : 0);
             float unpPix[4] = {0.f, 0.f, 0.f, 0.f};
-            ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, premult, premultChannel, premultInvert);
+            analysedPixel<PIX, nComponents, maxValue>(src.get(), srcComponents, x, y, unpPix, premult, premultChannel, premultInvert);
             unsigned int pix = (x - srcWindow.x1) + (y - srcWindow.y1) * iwidth;
             // convert to the appropriate color model and store in tmpPixelData
             if (nComponents != 1) {
@@ -3619,10 +3783,7 @@ DenoiseSharpenPlugin::analyzeNoiseLevelsForBitDepth(const InstanceChangedArgs &a
             }
             if (doMasking) {
                 assert(bimgmask);
-                const PIX *maskPix = (const PIX *)  (mask.get() ? mask->getPixelAddress(x, y) : 0);
-                // a non-finite float mask sample is made finite (NaN gives 0, outside the mask, +-inf gives
-                // +-FLT_MAX, as in ofxsMaskMixPix) (issue #220)
-                bool mask = maskPix ? (finiteSample<PIX, maxValue>(*maskPix) != 0) : false;
+                const bool mask = maskImg ? analysisMaskAt(*maskImg, x, y, maskParRatio) : false;
                 bimgmask[pix] = maskInvert ? !mask : mask;
             }
         }
@@ -3649,7 +3810,7 @@ DenoiseSharpenPlugin::analyzeNoiseLevelsForBitDepth(const InstanceChangedArgs &a
     }
 
     if ( (nComponents != 1) && (nSamples > 0) ) {
-        problems << clippedChannelsReport<PIX, nComponents, maxValue>(*src, srcWindow, doMasking ? bimgmask : NULL, premult, premultChannel, premultInvert, nSamples);
+        problems << clippedChannelsReport<PIX, nComponents, maxValue>(*src, srcComponents, srcWindow, doMasking ? bimgmask : NULL, premult, premultChannel, premultInvert, nSamples);
     }
 
     // set noise levels
