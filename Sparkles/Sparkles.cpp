@@ -30,12 +30,13 @@
 #include <vector>
 
 #include "ofxsImageEffect.h"
-#include "ofxsMultiThread.h"
 #include "ofxsCoords.h"
 #include "ofxsMacros.h"
 #include "ofxsNoise.h" // OFX::Noise::hash32
 #include "ofxsPositionInteract.h"
 #include "ofxsThreadSuite.h"
+
+#include "LightUtils.h" // LightUtils::forRows, LightUtils::maskMean
 
 using namespace OFX;
 
@@ -45,12 +46,16 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginGrouping "Draw"
 #define kPluginDescription \
     "Draw rays, sparkles or fireworks from a point, and add them to the image.\n" \
-    "Each ray starts at Position (or, for fireworks, somewhere along its direction) and fades along its length " \
-    "(Ray Falloff). The directions, lengths, thicknesses and breaks of the rays are random, from Seed: the same " \
-    "Seed always draws the same rays. With Rays, every ray starts at the center; with Sparkles, the rays have " \
-    "random lengths, the longest of Size, and fade in from the center (Sparkle Falloff); with Fireworks, each ray " \
-    "is a short streak at a random distance from the center.\n" \
-    "The Effects animate the rays (Sparkle Crawl: animate Motion to make them grow outward again and again), " \
+    "Each ray starts at Position, and its brightness along its length follows a profile (Ray Falloff). The " \
+    "directions, lengths, thicknesses and breaks of the rays are random, from Seed: the same Seed always draws the " \
+    "same rays. With Rays, the profile along a ray is " \
+    "(1 - t)^Ray Falloff, t from 0 at the center to 1 at its end. With Sparkles and Fireworks, the rays have random " \
+    "lengths, the longest of Size, and their profile is P^Ray Falloff, where P is Sparkle Falloff times min(t, 0.5) " \
+    "plus 0.5 sin(2 pi (t - 0.5)) beyond t = 0.5 for Sparkles (brightest at three quarters of the ray), and twice " \
+    "Sparkle Falloff times min(t, 0.5) plus sin(pi (t - 0.5)) beyond t = 0.5 for Fireworks (brightest at its " \
+    "end).\n" \
+    "The Effects animate the rays (Sparkle Crawl, in the Sparkles and Fireworks modes: animate Motion to make the " \
+    "rays opposite Direction grow from the center and those towards it shrink back to it, again and again), " \
     "break them into dashes (Broken Rays), or keep only the rays within an angle (Sparks).\n" \
     "Where rays overlap, they add up, and their sum is clipped to 1 (before the antialiasing of the pixels) " \
     "before Brightness and Color multiply it; the result is added to the image.\n" \
@@ -77,9 +82,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamModeLabel "Sparkle Type"
 #define kParamModeHint "What is drawn."
 #define kParamModeOptionRays "Rays", "Rays from the center.", "rays"
-#define kParamModeOptionSparkles "Sparkles", "Rays of random lengths, the longest of Size, that fade in from the " \
-    "center.", "sparkles"
-#define kParamModeOptionFireworks "Fireworks", "Short streaks at random distances from the center.", "fireworks"
+#define kParamModeOptionSparkles "Sparkles", "Rays of random lengths, the longest of Size, brightest at three " \
+    "quarters of their length.", "sparkles"
+#define kParamModeOptionFireworks "Fireworks", "Rays of random lengths, the longest of Size, that brighten towards " \
+    "their end.", "fireworks"
 enum class ModeEnum
 {
     eModeRays = 0,
@@ -119,7 +125,8 @@ enum class ModeEnum
 
 #define kParamRayNb "rayNb"
 #define kParamRayNbLabel "Rays"
-#define kParamRayNbHint "The number of rays."
+#define kParamRayNbHint "The number of rays, at most 10000."
+#define kRayNbMax 10000 // (beyond any reasonable count: a huge one would only fail to allocate)
 
 #define kParamRayThick "rayThick"
 #define kParamRayThickLabel "Thickness"
@@ -132,13 +139,16 @@ enum class ModeEnum
 
 #define kParamSparkFalloff "sparkFalloff"
 #define kParamSparkFalloffLabel "Sparkle Falloff"
-#define kParamSparkFalloffHint "Sparkles only: the part of each ray over which it fades in from the center (0: the " \
-    "rays start at full brightness at the center)."
+#define kParamSparkFalloffHint "Sparkles and Fireworks modes: the brightness of the inner half of each ray, which " \
+    "grows from the center to half this value (to this value with Fireworks) at half the ray, and lights its outer " \
+    "half as much (0: the inner half is dark; no effect at a Ray Falloff of 0)."
 
 #define kParamRayFalloff "rayFalloff"
 #define kParamRayFalloffLabel "Ray Falloff"
-#define kParamRayFalloffHint "The exponent of the fade along each ray: (1 - t)^Ray Falloff, t from 0 at its start " \
-    "to 1 at its end (0: no fade; below 0, the ray brightens towards its end)."
+#define kParamRayFalloffHint "The exponent of the profile along each ray, with t from 0 at its start to 1 at its end: " \
+    "(1 - t)^Ray Falloff in the Rays mode, and in the Sparkles and Fireworks modes the power of their profile (see " \
+    "the description). 0: the ray has a constant brightness; below 0, the profile is inverted (bright where it is " \
+    "dark, up to 1)."
 
 #define kParamSeed "seed"
 #define kParamSeedLabel "Seed"
@@ -185,21 +195,31 @@ enum class VisMaskEnum
 
 #define kParamCrawl "sparkleCrawl"
 #define kParamCrawlLabel "Sparkle Crawl"
-#define kParamCrawlHint "The rays grow outward from the center as Motion increases, and start again from the center."
+#define kParamCrawlHint "Sparkles and Fireworks modes: as Motion increases, the end of each ray moves along it, " \
+    "outward for the rays opposite Direction (they grow from the center) and inward for those towards it (they " \
+    "shrink back to it), and starts again once it has moved by the ray's length. At a Motion of 0, the rays are " \
+    "drawn uncrawled (and in the Sparkles mode, at a Ray Falloff above 0, Ray Fade darkens them). No effect in the " \
+    "Rays mode."
 
 #define kParamMotion "motion"
 #define kParamMotionLabel "Motion"
-#define kParamMotionHint "Animate this to make the rays crawl: the distance they have grown, in canonical " \
-    "coordinates (each ray at its own random speed)."
+#define kParamMotionHint "Animate this to make the rays crawl (Sparkle Crawl, in the Sparkles and Fireworks modes): " \
+    "the distance, in canonical coordinates, that the end of a ray along Direction or opposite to it has moved; a " \
+    "ray at an angle a from Direction moves at |cos a| times that, and one at right angles does not move. The angles " \
+    "are those of the rays in the star, before Rotation: the crawl turns with the star. A negative Motion runs the " \
+    "crawl backwards."
 
 #define kParamDirection "direction"
 #define kParamDirectionLabel "Direction"
-#define kParamDirectionHint "The direction of the crawl, in degrees, counterclockwise: the rays towards it crawl " \
-    "fastest, the opposite ones not at all."
+#define kParamDirectionHint "The direction of the crawl, in degrees, counterclockwise: the rays towards it shrink, " \
+    "the opposite ones grow, both the faster the closer they are to Direction or to its opposite."
 
 #define kParamFadeTolerance "fadeTolerance"
 #define kParamFadeToleranceLabel "Ray Fade"
-#define kParamFadeToleranceHint "A crawling ray fades in while it grows over this length from the center."
+#define kParamFadeToleranceHint "Sparkles mode, with Sparkle Crawl: each ray fades out as its end nears its length, " \
+    "over this distance (its profile, before the power of Ray Falloff, is multiplied by (length - end) / Ray Fade, " \
+    "up to 1), so that the uncrawled rays are dark at a Ray Falloff above 0 (below 0, they are bright). No effect " \
+    "in the Fireworks mode, at a Ray Falloff of 0, or at a Ray Fade of 0 or below."
 
 #define kParamBroken "brokenRays"
 #define kParamBrokenLabel "Broken Rays"
@@ -308,6 +328,14 @@ sparklesRandom(int seed,
     return h / 4294967296.;
 }
 
+// The ray's end has the edge of its sides this far before its length, in canonical units (fitted on a ray of 80
+// pixels of the reference host's renders, at full resolution and a pixel aspect ratio of 1, where a canonical unit is
+// a pixel)
+#define kSparklesEndEdge 1.3
+
+// A crawl speed at most this is a ray at right angles to Direction, within the rounding of the cosine: drawn whole
+#define kSparklesRightAngleSpeed 1e-12
+
 // One ray of one channel: a segment of the canonical plane, and its profile, in pixels at the render scale (the
 // thickness and the antialiasing are in pixels across the ray)
 struct SparklesRay
@@ -316,12 +344,14 @@ struct SparklesRay
     OfxPointD dir = {1., 0.}; // the unit direction
     double length = 0.; // the drawn length
     double fadeLength = 0.; // the length of the fade (longer than the drawn one where the ellipse cuts the ray)
-    double fadeIn = 0.; // the part of the length over which the ray fades in (Sparkles)
+    ModeEnum mode = ModeEnum::eModeRays; // the profile along the ray
+    double sparkFalloff = 0.; // the brightness of the inner half (Sparkles and Fireworks)
+    double fade = 1.; // the crawl's Ray Fade factor of the profile, before Ray Falloff's power (Sparkles)
     double falloff = 2.;
     double thickness = 0.2; // in pixels at the render scale
     double scale = 1.; // the render scale (along y)
     bool triangle = false;
-    double gain = 1.; // the ray's own factor (its anamorphic intensity, its crawl fade), inside the clip to 1
+    double gain = 1.; // the ray's own factor (its anamorphic intensity), inside the clip to 1
     int holes = 0; // the breaks: from holeStart (a part of the length) to the end
     double holeStart = 1.;
     OfxRectD box = {0., 0., 0., 0.}; // the pixels it covers, with its antialiasing
@@ -355,6 +385,26 @@ sparklesAcross(double q,
     return scale * n * 0.5 * d / thickness;
 }
 
+// The profile along the ray r at t (0 at its start, 1 at its end), before the power of Ray Falloff, as the reference
+// host's renders give it (one ray at Ray Falloffs 0 to 5 and Sparkle Falloffs 0 to 1, #783): 1 - t in the Rays mode;
+// in the Sparkles and Fireworks modes, a ramp of the inner half and an arch of the outer half (the renders are this
+// profile to the power Ray Falloff, so that both modes draw the same constant ray at a Ray Falloff of 0)
+inline double
+sparklesProfile(const SparklesRay& r,
+                double t)
+{
+    const double inner = (std::min)(t, 0.5);
+    const double outer = (std::max)(0., t - 0.5);
+    const double p = (r.mode == ModeEnum::eModeRays) ? 1. - t
+                     // Sparkles: brightest at three quarters of the ray, Sparkle Falloff / 2 at its end
+                     : (r.mode == ModeEnum::eModeSparkles)
+                     ? r.sparkFalloff * inner + 0.5 * std::sin(2. * OFXS_PI * outer)
+                     // Fireworks: brightest at its end
+                     : 2. * r.sparkFalloff * inner + std::sin(OFXS_PI * outer);
+
+    return (std::max)(0., p * r.fade);
+}
+
 // The value of the ray r at the point (x, y), with the antialiasing sigma and the reach (sparklesReach)
 inline double
 sparklesValue(const SparklesRay& r,
@@ -371,14 +421,29 @@ sparklesValue(const SparklesRay& r,
     const double across = -px * r.dir.y + py * r.dir.x;
     // the start of the ray is antialiased like its sides: a cap that reaches half a pixel behind the start, with
     // the edge of the Gaussian of sigma (the first pixel behind the start gets about a quarter of the ray);
-    // the end of the ray has the same edge, 1.3 pixels before its length (fitted on a ray of 80 pixels)
+    // the end of the ray has the same edge, 1.3 pixels before its length (fitted on a ray of 80 pixels).
+    // The reference host's renders step a ray's length by whole pixels (#794: rays of 0.3 to 5 pixels): nothing
+    // below 1 pixel, one dot around the light up to 2 pixels, one more dot per pixel beyond, a step that ours does
+    // not copy. The dot is as bright as the brightest point of the ray's inner half (its start in the Rays mode, the
+    // middle of the ray in the Sparkles and Fireworks modes: Sparkle Falloff 0.05 to 0.3, Ray Falloffs 0 to 2).
+    // Ours draws a ray shorter than 1.8 pixels (the end's edge plus half a pixel) as that dot at its start: the ray
+    // of 1.8 pixels, where the end's edge is half a pixel past the start and the ray's mass is that of the dot, so
+    // that the geometry and the mass are continuous there; the dot's mass is its length up to 1 pixel. From 1.8 to
+    // 2.8 pixels, the ray's profile goes from the dot's to its own, so that its brightness is continuous too.
     const double cap = 0.5 * r.scale; // half a pixel, at the render scale
-    const double endEdge = r.length - 1.3 * r.scale;
+    const double lengthPixels = r.length / r.scale;
+    const bool dot = lengthPixels < kSparklesEndEdge + 0.5;
+    const double endEdge = dot ? cap : r.length - kSparklesEndEdge * r.scale;
     if ( (along < -cap - reach) || (along > endEdge + reach) ) {
         return 0.;
     }
     const double capWeight = 0.25 * std::erfc( -(along + cap) / (sigma * std::sqrt(2.) ) ) *
-                             std::erfc( (along - endEdge) / (sigma * std::sqrt(2.) ) );
+                             std::erfc( (along - endEdge) / (sigma * std::sqrt(2.) ) ) *
+                             ( dot ? (std::min)(1., lengthPixels) : 1. );
+    // the weight of the ray's own profile against the dot's: 0 for a dot, 1 from 2.8 pixels on
+    const double own = dot ? 0. : (std::min)(1., lengthPixels - (kSparklesEndEdge + 0.5) );
+    const double dotT = (r.mode == ModeEnum::eModeRays) ? 0. : 0.5;
+    // (the position on the ray: its breaks, its Triangle thickness and its own profile follow it, the dot's included)
     const double t = (std::max)( 0., (std::min)(along / r.fadeLength, 1.) );
     if (r.holes > 0 && t > r.holeStart) {
         // the breaks: holes of half a period each, from holeStart to the end
@@ -387,168 +452,25 @@ sparklesValue(const SparklesRay& r,
             return 0.;
         }
     }
-    // (below 0, the power grows without bound towards the end, where the value is clipped to 1 below; it stops
-    // growing at the edge of the end, which fades it)
-    const double tf = (r.falloff < 0.) ? (std::min)(t, (std::max)(0., endEdge) / r.fadeLength) : t;
-    double f = std::pow(1. - tf, r.falloff);
+    // (below 0, the power grows without bound where the profile nears 0, towards the end in the Rays mode and at
+    // the start in the others, where the value is clipped to 1 below; it stops growing at the edge of the end, which
+    // fades it)
+    double f = 0.;
+    if (own > 0.) {
+        const double tf = (r.falloff < 0.) ? (std::min)(t, (std::max)(0., endEdge) / r.fadeLength) : t;
+        f += own * std::pow(sparklesProfile(r, tf), r.falloff);
+    }
+    if (own < 1.) {
+        f += (1. - own) * std::pow(sparklesProfile(r, dotT), r.falloff);
+    }
     if ( !(f <= DBL_MAX) ) {
         f = DBL_MAX;
-    }
-    if ( (r.fadeIn > 0.) && (t < r.fadeIn) ) {
-        f *= t / r.fadeIn;
     }
     // (Triangle: from the thickness to 1 pixel at the end, linearly)
     const double thickness = r.triangle ? r.thickness + (r.scale - r.thickness) * t : r.thickness;
 
     // (f * capWeight is finite: a profile of 0 gives 0, never inf * 0)
     return r.gain * ( f * capWeight * sparklesAcross(across, thickness, sigma, reach, r.scale) );
-}
-
-template <class F>
-class SparklesRows
-    : public MultiThread::Processor
-{
-public:
-    SparklesRows(int rowBegin,
-                 int rowEnd,
-                 const F& f)
-        : _rowBegin(rowBegin)
-        , _rowEnd(rowEnd)
-        , _f(f)
-    {
-    }
-
-    void multiThreadFunction(unsigned int threadID,
-                             unsigned int nThreads) OVERRIDE FINAL
-    {
-        int y1 = 0, y2 = 0;
-        MultiThread::getThreadRange(threadID, nThreads, _rowBegin, _rowEnd, &y1, &y2);
-        if (y1 < y2) {
-            _f(y1, y2);
-        }
-    }
-
-private:
-    int _rowBegin;
-    int _rowEnd;
-    const F& _f;
-};
-
-// The weights of the visibility mask along one axis, around l with radius r (in pixels): w(d) = (1 - (d/r)^2)^2 for
-// |d| < r, d from l to the pixel centers (the nearest pixel alone if no center is within r). w holds the weights
-// of the pixels from lo, within the image's [b1, b2);
-// total is their sum over the whole axis (outside the image too, where the mask is black), in closed form when the
-// box is too large to sum.
-struct SparklesMaskAxis
-{
-    int lo = 0;
-    std::vector<double> w;
-    double total = 0.;
-};
-
-inline double
-sparklesMaskWeight(double d,
-                   double r)
-{
-    const double t = d / r;
-    if ( !(t < 1.) ) {
-        return 0.;
-    }
-    const double q = 1. - t * t;
-
-    return q * q;
-}
-
-inline void
-sparklesMaskAxis1D(double l,
-                   double r,
-                   int b1,
-                   int b2,
-                   SparklesMaskAxis* a)
-{
-    // the pixels whose centers can be within r of l (doubles: l and r may be of any size)
-    const double x1 = std::floor(l - r), x2 = std::ceil(l + r);
-    const double kSumMax = 1 << 22; // (the sum of more weights is the integral, 16 r / 15, within rounding)
-    a->total = 0.;
-    if ( (std::abs(x1) < 1e15) && (std::abs(x2) < 1e15) && (x2 - x1 <= kSumMax) ) {
-        for (double x = x1; x <= x2; x += 1.) {
-            a->total += sparklesMaskWeight(std::abs(x + 0.5 - l), r);
-        }
-    } else {
-        a->total = r * 16. / 15.;
-    }
-    a->lo = 0;
-    a->w.clear();
-    if ( (a->total == 0.) && (std::abs(l) < 1e15) ) {
-        // no pixel center within r (a radius below half a pixel, at a low render scale): the nearest pixel, as
-        // with a radius of 0
-        const double x = std::floor(l);
-        a->total = 1.;
-        if ( (x >= b1) && (x < b2) ) {
-            a->lo = (int)x;
-            a->w.push_back(1.);
-        }
-
-        return;
-    }
-    const double lo = (std::max)(x1, (double)b1), hi = (std::min)(x2, b2 - 1.);
-    if (lo <= hi) { // (false if l or r is NaN)
-        a->lo = (int)lo;
-        for (int x = a->lo; x <= (int)hi; ++x) {
-            a->w.push_back( sparklesMaskWeight(std::abs(x + 0.5 - l), r) );
-        }
-    }
-}
-
-// The mean of the channel c of src around (lx, ly), weighted by w along x (radius rx) and along y (radius ry), black
-// outside the image; with a radius of 0, the pixel at (lx, ly). Separable: the weights are computed once per axis and
-// only the pixels where the box meets the image are read, checking abort() once per row (0 if aborted).
-template <class PIX, int nComponents, int maxValue>
-double
-sparklesMaskMean(const ImageEffect& effect,
-                 const Image& src,
-                 int c,
-                 double lx,
-                 double ly,
-                 double rx,
-                 double ry)
-{
-    const OfxRectI& b = src.getBounds();
-    if ( !(rx > 0.) || !(ry > 0.) ) {
-        const double px = std::floor(lx), py = std::floor(ly);
-        if ( !(px >= b.x1) || !(px < b.x2) || !(py >= b.y1) || !(py < b.y2) ) {
-            return 0.;
-        }
-        const PIX* p = (const PIX*)src.getPixelAddress( (int)px, (int)py );
-
-        return p ? p[c] / (double)maxValue : 0.;
-    }
-    SparklesMaskAxis ax, ay;
-    sparklesMaskAxis1D(lx, rx, b.x1, b.x2, &ax);
-    sparklesMaskAxis1D(ly, ry, b.y1, b.y2, &ay);
-    if ( !(ax.total > 0.) || !(ay.total > 0.) ) {
-        return 0.;
-    }
-    double sum = 0.;
-    for (std::size_t j = 0; j < ay.w.size(); ++j) {
-        if ( effect.abort() ) {
-            return 0.;
-        }
-        if (ay.w[j] == 0.) {
-            continue;
-        }
-        const PIX* p = (const PIX*)src.getPixelAddress(ax.lo, ay.lo + (int)j);
-        if (!p) {
-            continue;
-        }
-        double row = 0.;
-        for (std::size_t i = 0; i < ax.w.size(); ++i, p += nComponents) {
-            row += ax.w[i] * p[c];
-        }
-        sum += ay.w[j] * row / maxValue;
-    }
-
-    return sum / (ax.total * ay.total);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -675,7 +597,7 @@ SparklesPlugin::getRays(double time,
             rotation += std::atan2(dy, dx) * 180. / OFXS_PI;
         }
     }
-    const int n = (std::max)( 0, sparklesToInt( _rayNb->getValueAtTime(time) ) );
+    const int n = (std::max)( 0, (std::min)( sparklesToInt( _rayNb->getValueAtTime(time) ), kRayNbMax ) );
     const double thick = _rayThick->getValueAtTime(time);
     const bool randomThick = _randomThick->getValueAtTime(time);
     const double sparkFalloff = _sparkFalloff->getValueAtTime(time);
@@ -716,7 +638,8 @@ SparklesPlugin::getRays(double time,
         if ( !(stretch > 0.) || !(stretch <= DBL_MAX) ) {
             continue;
         }
-        const double angle = std::atan2(ay, ax) * 180. / OFXS_PI + rotation;
+        const double starAngle = std::atan2(ay, ax) * 180. / OFXS_PI; // (in the star, before Rotation)
+        const double angle = starAngle + rotation;
         if (sparks) {
             // (the ray's direction in the star, before Anamorphic and Rotation: the sparks turn with the star)
             const double delta = std::remainder(angle0 * 180. / OFXS_PI - sparksDirection, 360.);
@@ -724,29 +647,54 @@ SparklesPlugin::getRays(double time,
                 continue;
             }
         }
+        // (every ray starts at the center; the Sparkles and Fireworks modes have the same random lengths, as the
+        // reference host's renders, which are the same in both at a Ray Falloff of 0)
         double length = size;
-        double start = 0.;
-        double fadeIn = 0.;
         if (mode == ModeEnum::eModeRays) {
             // the first ray has the full length
             length = (i == 0) ? size : size * ( 0.3 + 0.7 * sparklesRandom(seed, i, 1) );
-        } else if (mode == ModeEnum::eModeSparkles) {
+        } else {
             const double u = sparklesRandom(seed, i, 1);
             length = (i == 0) ? size : size * u * u;
-            fadeIn = (std::max)(0., sparkFalloff);
-        } else {
-            start = size * sparklesRandom(seed, i, 1);
-            length = size * 0.1 * ( 0.5 + sparklesRandom(seed, i, 2) );
         }
-        double gain = 1. / stretch;
-        if (crawl) {
-            // the ray grows from the center at its own speed, and starts again
-            const double speed = ( 0.5 + sparklesRandom(seed, i, 3) ) * 0.5 * ( 1. + std::cos(angle * OFXS_PI / 180. - direction) );
-            const double grown = std::fmod( (std::max)(0., motion * speed), length + 1. );
-            if ( fadeTolerance > 0. && grown < fadeTolerance ) {
-                gain *= grown / fadeTolerance;
+        const double gain = 1. / stretch;
+        double fade = 1.;
+        // Sparkle Crawl acts in the Sparkles and Fireworks modes only (#799), as the reference host's renders give it
+        // (#783): the end of the ray moves along it at a speed of -cos(the ray's angle in the star - Direction) per
+        // unit of Motion: outward (the ray grows from the center) for a ray opposite Direction, inward (it shrinks
+        // back to the center) for one towards it, with a period of its length; a ray at right angles is drawn
+        // whole. At a Motion of 0, the end is the ray's. The end and the length are those of the visible ray, whose
+        // half-value end is kSparklesEndEdge before its drawn length, where the reference's ray ends. In the Sparkles
+        // mode, Ray Fade multiplies the profile, before the power of Ray Falloff, by (length - end) / Ray Fade, up to
+        // 1: a ray fades out as its end nears its length, and the uncrawled rays are dark at a Ray Falloff above 0
+        // (bright below 0, no effect at 0). The reference's lengths move by whole pixels, a raster step that ours does
+        // not copy.
+        if ( crawl && (mode != ModeEnum::eModeRays) ) {
+            const double visible = (std::max)(0., length - kSparklesEndEdge);
+            double end = visible;
+            if ( (motion != 0.) && (visible > 0.) ) {
+                const double period = visible;
+                // (the ray's angle in the star, stretched by Anamorphic, before Rotation: the crawl turns with the
+                // star)
+                const double speed = -std::cos(starAngle * OFXS_PI / 180. - direction);
+                // (a negative Motion runs the crawl backwards, as in the reference's renders)
+                double phase = std::fmod(motion * std::abs(speed), period);
+                if (phase < 0.) {
+                    phase += period;
+                }
+                if ( !(phase >= 0.) || !(phase <= period) ) {
+                    phase = 0.; // (an infinite or NaN Motion or Direction)
+                }
+                end = (speed > kSparklesRightAngleSpeed) ? phase : period - phase;
             }
-            length = (std::min)(length, grown);
+            if ( (mode == ModeEnum::eModeSparkles) && (fadeTolerance > 0.) ) {
+                fade = (std::min)( 1., (std::max)(0., (visible - end) / fadeTolerance) );
+            }
+            // (an uncrawled ray keeps its length, even one shorter than kSparklesEndEdge; a ray of kSparklesEndEdge or
+            // shorter has no visible length, so it never crawls: it is drawn at its full length at any Motion)
+            if (end < visible) {
+                length = (end > 0.) ? end + kSparklesEndEdge : 0.;
+            }
         }
         const double thickness = randomThick ? 1. + sparklesRandom(seed, i, 4) * (thick - 1.) : thick;
         int holes = 0;
@@ -767,21 +715,20 @@ SparklesPlugin::getRays(double time,
             const double a = (angle + sign * chromaShift) * OFXS_PI / 180.;
             const double dx = std::cos(a), dy = std::sin(a);
             const double spread = (std::max)(0., 1. + sign * chromaSpread);
-            // the stretched start and end along the ray, cut by the ellipse of the stretched length (of half-axes
-            // start + l times Anamorphic along x, over it along y), where Rotation turned the ray off its stretch;
-            // the ray fades along its whole stretched length
-            const double reach = start + length * spread;
+            // the stretched end along the ray, cut by the ellipse of the stretched length (of half-axes l times
+            // Anamorphic along x, over it along y), where Rotation turned the ray off its stretch; the ray fades along
+            // its whole stretched length
+            const double reach = length * spread;
             const double ellipse = reach / std::sqrt(dx * dx / (anamorphic * anamorphic) +
                                                      dy * dy * anamorphic * anamorphic);
-            const double t0 = (std::min)(start * stretch, ellipse);
             const double t1 = (std::min)(reach * stretch, ellipse);
-            if ( !(t1 > t0) ) {
+            if ( !(t1 > 0.) ) {
                 continue;
             }
             // in pixels
             SparklesRay r;
-            r.start.x = (pos.x + dx * t0) * sx;
-            r.start.y = (pos.y + dy * t0) * sy;
+            r.start.x = pos.x * sx;
+            r.start.y = pos.y * sy;
             const OfxPointD s1 = { (pos.x + dx * t1) * sx, (pos.y + dy * t1) * sy };
             const double ex = s1.x - r.start.x, ey = s1.y - r.start.y;
             r.length = std::sqrt(ex * ex + ey * ey);
@@ -790,8 +737,10 @@ SparklesPlugin::getRays(double time,
             }
             r.dir.x = ex / r.length;
             r.dir.y = ey / r.length;
-            r.fadeLength = r.length * (reach * stretch - t0) / (t1 - t0);
-            r.fadeIn = fadeIn;
+            r.fadeLength = r.length * (reach * stretch) / t1;
+            r.mode = mode;
+            r.sparkFalloff = sparkFalloff;
+            r.fade = fade;
             r.falloff = rayFalloff;
             r.thickness = (std::max)(0., thickness) * rs.y;
             r.scale = rs.y;
@@ -867,8 +816,8 @@ SparklesPlugin::renderForBitDepth(const RenderArguments &args)
     const bool fielded = args.fieldToRender == eFieldLower || args.fieldToRender == eFieldUpper;
     const double sy = fielded ? 0.5 * rs.y : rs.y;
 
-    // the visibility mask: the mean of the channel around Position, weighted by (1 - d^2)^2 along x and y, d the
-    // distance relative to Mask Blur (as Flare's)
+    // the visibility mask: the mean of the channel around Position, weighted by 1 - (3 t^2 - 2 t^3) along x and y,
+    // t the distance relative to Mask Blur (LightUtils::maskWeight, as Flare's)
     double mask = 1.;
     const int v = _visMask->getValueAtTime(time);
     if ( src.get() && (v != (int)VisMaskEnum::eVisMaskNone) ) {
@@ -888,7 +837,7 @@ SparklesPlugin::renderForBitDepth(const RenderArguments &args)
             const double radius = (std::max)(0., _visMaskSize->getValueAtTime(time) );
             const double lx = pos.x * rs.x / par, ly = pos.y * sy;
             const double rx = radius * rs.x / par, ry = radius * sy;
-            mask = sparklesMaskMean<PIX, nComponents, maxValue>(*this, *src, c, lx, ly, rx, ry);
+            mask = LightUtils::maskMean<PIX, nComponents, maxValue>(*this, *src, c, lx, ly, rx, ry);
         }
     }
     std::vector<SparklesRay> rays[3];
@@ -972,10 +921,7 @@ SparklesPlugin::renderForBitDepth(const RenderArguments &args)
             }
         }
     };
-    SparklesRows<decltype(rows)> processor(window.y1, window.y2, rows);
-    if (window.y1 < window.y2) {
-        processor.multiThread( (unsigned int)(std::min)(window.y2 - window.y1, (int)MultiThread::getNumCPUs()) );
-    }
+    LightUtils::forRows(window.y1, window.y2, rows);
 } // SparklesPlugin::renderForBitDepth
 
 void
@@ -1149,7 +1095,12 @@ SparklesPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     sparklesDouble(desc, page, kParamRotation, kParamRotationLabel, kParamRotationHint, 0., -90., 90., true)
         ->setLayoutHint(eLayoutHintNoNewLine, 1);
     sparklesBool(desc, page, kParamRelativeRotation, kParamRelativeRotationLabel, kParamRelativeRotationHint);
-    sparklesDouble(desc, page, kParamRayNb, kParamRayNbLabel, kParamRayNbHint, 50., 1., 500.);
+    {
+        DoubleParamDescriptor* param = sparklesDouble(desc, page, kParamRayNb, kParamRayNbLabel, kParamRayNbHint, 50.,
+                                                      1., 500.);
+        param->setRange(-DBL_MAX, kRayNbMax);
+        param->setDisplayRange(1., 500.); // (after setRange: setting the range resets the display range, ofxParam.h)
+    }
     sparklesDouble(desc, page, kParamRayThick, kParamRayThickLabel, kParamRayThickHint, 0.2, 1., 15.)
         ->setLayoutHint(eLayoutHintNoNewLine, 1);
     sparklesBool(desc, page, kParamRandomThick, kParamRandomThickLabel, kParamRandomThickHint);
@@ -1189,7 +1140,13 @@ SparklesPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     sparklesBool(desc, effects, kParamCrawl, kParamCrawlLabel, kParamCrawlHint);
     sparklesDouble(desc, effects, kParamMotion, kParamMotionLabel, kParamMotionHint, 300., 0., 1000.);
     sparklesDouble(desc, effects, kParamDirection, kParamDirectionLabel, kParamDirectionHint, 0., 0., 360., true);
-    sparklesDouble(desc, effects, kParamFadeTolerance, kParamFadeToleranceLabel, kParamFadeToleranceHint, 30., 0., 500.);
+    {
+        // (below 0, Ray Fade does nothing, as at 0)
+        DoubleParamDescriptor* param = sparklesDouble(desc, effects, kParamFadeTolerance, kParamFadeToleranceLabel,
+                                                      kParamFadeToleranceHint, 30., 0., 500.);
+        param->setRange(0., DBL_MAX);
+        param->setDisplayRange(0., 500.);
+    }
     sparklesBool(desc, effects, kParamBroken, kParamBrokenLabel, kParamBrokenHint);
     sparklesDouble(desc, effects, kParamBrokenAffected, kParamBrokenAffectedLabel, kParamBrokenAffectedHint, 50., 0., 100.);
     {

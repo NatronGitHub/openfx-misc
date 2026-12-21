@@ -107,6 +107,16 @@ for _flat, _sharp in ((1, 1), (1, 0), (.5, .5), (1, .5)):
     _flare("flattening %g, sharpness %g" % (_flat, _sharp),
            {"flattening": _flat, "sharpness": _sharp},
            {"flattening": _flat, "sharpness": _sharp})
+# the rounded-corner law at other numbers of corners and sharpnesses (0.98:
+# beyond the fit's 0.95, where both dent the corners, probe q13)
+for _flat, _sharp, _corners, _angle in ((1, .25, 3, 0), (.75, .8, 7, 10),
+                                        (1, .98, 3, 0)):
+    _flare("flattening %g, sharpness %g, corners %g, angle %g"
+           % (_flat, _sharp, _corners, _angle),
+           {"flattening": _flat, "sharpness": _sharp, "corners": _corners,
+            "corners_angle": _angle},
+           {"flattening": _flat, "sharpness": _sharp, "corners": _corners,
+            "cornersAngle": _angle})
 # (corners 8, angle 20: float rounding at the edges of the octagon, 1.8e-5)
 for _corners, _angle, _tol in ((3, 0, 1e-5), (8, 20, 1e-4), (2, 0, 1e-5)):
     _flare("flattening 1, sharpness 1, corners %g, angle %g"
@@ -160,6 +170,13 @@ _flare("visibility in 1.5 out 2, light 1060 688",
 for _x in (330, 390, 358):
     _flare("vis mask alpha, light %d 288" % _x,
            {"vis_mask": "rgba.alpha"}, {"visMask": 4}, light=(_x, 288),
+           image="flare_matte")
+# the mask's kernel across the step at other blurs, 8 and 6 (7.5 and 5.6
+# pixels along x)
+for _size in (8, 6):
+    _flare("vis mask alpha, blur %g, light 362 288" % _size,
+           {"vis_mask": "rgba.alpha", "vis_mask_size": _size},
+           {"visMask": 4, "visMaskSize": _size}, light=(362, 288),
            image="flare_matte")
 _flare("vis mask red, blur 10, light 330 288",
        {"vis_mask": "rgba.red", "vis_mask_size": 10},
@@ -254,26 +271,32 @@ KNOWN = {
         ("Flare flattening 1, sharpness 1", twin(10, 1.)),
         ("Flare flattening 1, sharpness 1, corners 3, angle 0",
          twin(10, 1.)),
-        # The rounded corners (Corner Sharpness below 1): no law of the
-        # reference's is documented; ours rounds each corner with an arc
-        # tangent to both edges, its radius fitted to the reference's
-        # renders (flareRoundness() in Flare.cpp), which matches them within
-        # 5e-4 of the radius. Measured: 0.0021 on 29 pixels (flattening 0.5)
-        # and 0.0054 on 28 (flattening 1), at the edges of the polygon.
-        ("Flare flattening 0.5, sharpness 0.5", twin(32, .0025)),
-        ("Flare flattening 1, sharpness 0.5", twin(31, .006)),
-        # MultiPenta: the same rounded corners (Edge Flattening 0.82, Corner
-        # Sharpness 0.73) and the center of the project of the offset cases
-        # (Offset 0.1). Measured: 1.05e-3 at most, on 39 pixels of its ring.
+        # MultiPenta: the center of the project of the offset cases (Offset
+        # 0.1); its rounded corners (Edge Flattening 0.82, Corner Sharpness
+        # 0.73) follow the law fitted to the reference's renders (see
+        # Flare.md). Measured: 1.05e-3
+        # at most, on 39 pixels of its ring.
         ("Flare preset MultiPenta, repeat 1", twin(42, 1.2e-3)),
         # The visibility mask, where the light is near the alpha step at x =
-        # 360: the reference reads the mask around P, half a pixel from the
-        # center of its flare (see the offset cases), and blurs it with a
-        # kernel of Vis Mask Size that is not documented; ours reads it
-        # around the center of the flare with a (1 - t^2)^2 kernel, fitted
-        # to the reference's renders within 0.01. Measured: 0.083 at most
-        # on 166 pixels.
-        ("Flare vis mask alpha, light 358 288", twin(175, .09)),
+        # 360: the reference's renders match a mask read around P, half a
+        # pixel from the center of its flare (see the offset cases). Ours
+        # weighs the pixels by 1 - smoothstep(|d| / r), r the Mask Blur in
+        # pixels along x (Mask Blur / pixel aspect ratio) and along y; the
+        # reference's renders match this kernel only with r replaced by 64 /
+        # k, where k is 64 / r rounded to an integer of at least 1, and with d
+        # k rounded to an integer (probes m1 to m3 of #794: an impulse mask at
+        # Mask Blur 1.5 to 16, the light moved by 1/8 pixel, within 2e-8): a
+        # radius of 64 / k (32 at 30, 10.67 at 10, 3.76 at 4 here) and the
+        # light moved by up to 1 / (2 k) pixel, exact at powers of 2 up to 64
+        # with the light on a 1 / k grid, a quantization defect, not copied.
+        # At the default Mask Blur here, the half pixel changes the mask by
+        # 0.071 and the quantization by 1e-3 (the mask of 0.923 in the
+        # reference, 0.853 in ours; read at the reference's P, ours would be
+        # 0.927). Measured: 0.0701, 0.034 and 0.0603 at most on 166 pixels
+        # (Mask Blur 4, 8 and 6).
+        ("Flare vis mask alpha, light 358 288", twin(175, .075)),
+        ("Flare vis mask alpha, blur 8, light 362 288", twin(175, .037)),
+        ("Flare vis mask alpha, blur 6, light 362 288", twin(175, .065)),
         # The random variations of several flares (Repeat above 1) come
         # from a random number generator of the reference that is not
         # documented: ours draws them from a hash of the seeds and of the

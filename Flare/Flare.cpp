@@ -32,12 +32,14 @@
 #include <vector>
 
 #include "ofxsImageEffect.h"
-#include "ofxsMultiThread.h"
 #include "ofxsCoords.h"
 #include "ofxsMacros.h"
 #include "ofxsNoise.h" // OFX::Noise::hash32
 #include "ofxsPositionInteract.h"
 #include "ofxsThreadSuite.h"
+#include "ofxsTime.h" // OFX::ofxsTimeDomainUnionOfConnectedClips
+
+#include "LightUtils.h" // LightUtils::forRows, LightUtils::maskMean
 
 using namespace OFX;
 
@@ -188,7 +190,9 @@ enum class VisMaskEnum
 #define kParamSharpness "sharpness"
 #define kParamSharpnessLabel "Corner Sharpness"
 #define kParamSharpnessHint "The sharpness of the corners of the polygon: 1 draws sharp corners, lower values round " \
-    "them, and 0 draws the circle that the edges touch."
+    "them (each edge stays straight over this fraction of the angle from its middle to the corner, seen from the " \
+    "center), and 0 and below " \
+    "draw the circle that the edges touch."
 
 #define kParamCornersAngle "cornersAngle"
 #define kParamCornersAngleLabel "Angle"
@@ -327,42 +331,27 @@ flareProfile(double d,
     return 0.;
 }
 
-// The radius of the rounded corners of the polygon, relative to the radius of its inscribed circle, as a function
-// of Corner Sharpness: 1 at 0 (the inscribed circle), 0 from 2 on (the sharp polygon), linear between the values
-// measured on renders of five corners (tests/nuke/cases/Flare.py; below 0, the circle)
-inline double
-flareRoundness(double sharpness)
-{
-    static const double s[] = { 0., 0.1, 0.25, 0.5, 0.75, 0.9, 1., 2. };
-    static const double r[] = { 1., 0.9507, 0.7937, 0.5329, 0.3083, 0.1557, 0.0183, 0. };
-    const int n = (int)( sizeof(s) / sizeof(s[0]) );
-    if ( !(sharpness > s[0]) ) {
-        return r[0];
-    }
-    for (int i = 1; i < n; ++i) {
-        if (sharpness < s[i]) {
-            const double t = (sharpness - s[i - 1]) / (s[i] - s[i - 1]);
-
-            return r[i - 1] + t * (r[i] - r[i - 1]);
-        }
-    }
-
-    return r[n - 1];
-}
-
 // The polygon of Edge Flattening, of n corners (n >= 3), of circumradius 1, with its edges at h = cos(pi / n)
-// from the center, and each corner rounded by an arc of radius rho tangent to both of its edges: rho = h (1 -
-// sharpness) (flareRoundness), so that a sharpness of 0 gives the circle of radius h that the edges touch, and 2
-// the sharp polygon. factor(a) is the inverse of the radius of that curve along the angle a from a corner: the distance d
-// of a point becomes d * factor, so that the curve is the unit circle of the profile (see Flare.md).
+// from the center. factor(a) is the inverse of the radius of the curve along the angle a from a corner: the distance
+// d of a point becomes d * factor, so that the curve is the unit circle of the profile (see Flare.md). With b the
+// angle from the normal of the nearest edge (0 to pi / n at the corner) and s the sharpness, clamped to [0, 1], the
+// edge is straight up to b = s pi / n (factor cos(b) / h), and the rest of it, up to the corner, is
+//   factor = (cos(A) - beta(s) (cos(k (pi / n - b)) - cos(A))) / h, with A = s pi / n and k = s / (1 - s),
+// which joins the straight part at b = A and is symmetric about the corner. beta(s) = 7.134 exp(-3.42 s) - 0.261
+// was measured on renders (within 4e-6, at sharpnesses from 0.05 to 0.95 and 3 to 8 corners; the cases are in
+// tests/nuke/cases/Flare.py), and does not depend on n. Above s = 0.967, beta is negative and the corner is a little
+// nearer than the end of its rounded part, a dent that the reference's renders have too (probe q13: 0.08 %, 0.5 % and
+// 1.3 % of the radius at 0.97, 0.98 and 0.99). A sharpness of 0 gives the circle of radius h that the edges touch
+// (factor 1 / h), 1 and above the sharp polygon.
 struct FlarePolygon
 {
     int n = 0; // 0: a circle
     double half = 0.; // pi / n
     double h = 1.; // cos(pi / n)
-    double rho = 0.; // the radius of the rounded corners
-    double dist = 1.; // the distance of the center of the arc of a corner from the center
-    double tangent = 0.; // the angle from an edge normal where the arc starts
+    double straight = 0.; // the angle A from an edge normal where the straight part of the edge ends
+    double cosStraight = 1.; // cos(A)
+    double k = 0.; // s / (1 - s)
+    double beta = 0.;
 
     void set(int corners,
              double sharpness)
@@ -375,9 +364,11 @@ struct FlarePolygon
         n = corners;
         half = OFXS_PI / n;
         h = std::cos(half);
-        rho = h * flareRoundness(sharpness);
-        dist = (h - rho) / h;
-        tangent = std::atan2(dist * std::sin(half), h);
+        const double s = (sharpness > 0.) ? (std::min)(sharpness, 1.) : 0.; // (NaN: 0)
+        straight = s * half;
+        cosStraight = std::cos(straight);
+        k = (s < 1.) ? s / (1. - s) : 0.;
+        beta = 7.134 * std::exp(-3.42 * s) - 0.261;
     }
 
     // the factor at the angle a (radians) from a corner: 1 / (the radius of the curve along a)
@@ -393,15 +384,11 @@ struct FlarePolygon
         }
         // the angle from the normal of the nearest edge, in [0, half]
         const double fromNormal = std::abs(e - half);
-        if ( (fromNormal <= tangent) || (rho <= 0.) ) {
+        if (fromNormal <= straight) {
             return std::cos(fromNormal) / h;
         }
-        // on the arc: the angle from the corner direction
-        const double delta = half - fromNormal;
-        const double sd = dist * std::sin(delta);
-        const double b = dist * std::cos(delta) + std::sqrt( (std::max)(0., rho * rho - sd * sd) );
 
-        return (b > 0.) ? 1. / b : 1.;
+        return ( cosStraight - beta * (std::cos( k * (half - fromNormal) ) - cosStraight) ) / h;
     }
 };
 
@@ -483,154 +470,6 @@ flareRotateHue(double a,
     rgb[2] = m20 * r + m21 * g + m22 * b;
 }
 
-// Runs f(y1, y2) on the rows [y1, y2) of [rowBegin, rowEnd), split over the host's threads
-template <class F>
-class FlareRows
-    : public MultiThread::Processor
-{
-public:
-    FlareRows(int rowBegin,
-              int rowEnd,
-              const F& f)
-        : _rowBegin(rowBegin)
-        , _rowEnd(rowEnd)
-        , _f(f)
-    {
-    }
-
-    void multiThreadFunction(unsigned int threadID,
-                             unsigned int nThreads) OVERRIDE FINAL
-    {
-        int y1 = 0, y2 = 0;
-        MultiThread::getThreadRange(threadID, nThreads, _rowBegin, _rowEnd, &y1, &y2);
-        if (y1 < y2) {
-            _f(y1, y2);
-        }
-    }
-
-private:
-    int _rowBegin;
-    int _rowEnd;
-    const F& _f;
-};
-
-// The weights of the visibility mask along one axis, around l with radius r (in pixels): w(d) = (1 - (d/r)^2)^2 for
-// |d| < r, d from l to the pixel centers (the nearest pixel alone if no center is within r). w holds the weights
-// of the pixels from lo, within the image's [b1, b2);
-// total is their sum over the whole axis (outside the image too, where the mask is black), in closed form when the
-// box is too large to sum.
-struct FlareMaskAxis
-{
-    int lo = 0;
-    std::vector<double> w;
-    double total = 0.;
-};
-
-inline double
-flareMaskWeight(double d,
-                double r)
-{
-    const double t = d / r;
-    if ( !(t < 1.) ) {
-        return 0.;
-    }
-    const double q = 1. - t * t;
-
-    return q * q;
-}
-
-inline void
-flareMaskAxis1D(double l,
-                double r,
-                int b1,
-                int b2,
-                FlareMaskAxis* a)
-{
-    // the pixels whose centers can be within r of l (doubles: l and r may be of any size)
-    const double x1 = std::floor(l - r), x2 = std::ceil(l + r);
-    const double kSumMax = 1 << 22; // (the sum of more weights is the integral, 16 r / 15, within rounding)
-    a->total = 0.;
-    if ( (std::abs(x1) < 1e15) && (std::abs(x2) < 1e15) && (x2 - x1 <= kSumMax) ) {
-        for (double x = x1; x <= x2; x += 1.) {
-            a->total += flareMaskWeight(std::abs(x + 0.5 - l), r);
-        }
-    } else {
-        a->total = r * 16. / 15.;
-    }
-    a->lo = 0;
-    a->w.clear();
-    if ( (a->total == 0.) && (std::abs(l) < 1e15) ) {
-        // no pixel center within r (a radius below half a pixel, at a low render scale): the nearest pixel, as
-        // with a radius of 0
-        const double x = std::floor(l);
-        a->total = 1.;
-        if ( (x >= b1) && (x < b2) ) {
-            a->lo = (int)x;
-            a->w.push_back(1.);
-        }
-
-        return;
-    }
-    const double lo = (std::max)(x1, (double)b1), hi = (std::min)(x2, b2 - 1.);
-    if (lo <= hi) { // (false if l or r is NaN)
-        a->lo = (int)lo;
-        for (int x = a->lo; x <= (int)hi; ++x) {
-            a->w.push_back( flareMaskWeight(std::abs(x + 0.5 - l), r) );
-        }
-    }
-}
-
-// The mean of the channel c of src around (lx, ly), weighted by w along x (radius rx) and along y (radius ry), black
-// outside the image; with a radius of 0, the pixel at (lx, ly). Separable: the weights are computed once per axis and
-// only the pixels where the box meets the image are read, checking abort() once per row (0 if aborted).
-template <class PIX, int nComponents, int maxValue>
-double
-flareMaskMean(const ImageEffect& effect,
-              const Image& src,
-              int c,
-              double lx,
-              double ly,
-              double rx,
-              double ry)
-{
-    const OfxRectI& b = src.getBounds();
-    if ( !(rx > 0.) || !(ry > 0.) ) {
-        const double px = std::floor(lx), py = std::floor(ly);
-        if ( !(px >= b.x1) || !(px < b.x2) || !(py >= b.y1) || !(py < b.y2) ) {
-            return 0.;
-        }
-        const PIX* p = (const PIX*)src.getPixelAddress( (int)px, (int)py );
-
-        return p ? p[c] / (double)maxValue : 0.;
-    }
-    FlareMaskAxis ax, ay;
-    flareMaskAxis1D(lx, rx, b.x1, b.x2, &ax);
-    flareMaskAxis1D(ly, ry, b.y1, b.y2, &ay);
-    if ( !(ax.total > 0.) || !(ay.total > 0.) ) {
-        return 0.;
-    }
-    double sum = 0.;
-    for (std::size_t j = 0; j < ay.w.size(); ++j) {
-        if ( effect.abort() ) {
-            return 0.;
-        }
-        if (ay.w[j] == 0.) {
-            continue;
-        }
-        const PIX* p = (const PIX*)src.getPixelAddress(ax.lo, ay.lo + (int)j);
-        if (!p) {
-            continue;
-        }
-        double row = 0.;
-        for (std::size_t i = 0; i < ax.w.size(); ++i, p += nComponents) {
-            row += ax.w[i] * p[c];
-        }
-        sum += ay.w[j] * row / maxValue;
-    }
-
-    return sum / (ax.total * ay.total);
-}
-
 ////////////////////////////////////////////////////////////////////////////////
 /** @brief The plugin that does our work */
 class FlarePlugin
@@ -685,6 +524,8 @@ private:
     virtual bool getRegionOfDefinition(const RegionOfDefinitionArguments &args, OfxRectD &rod) OVERRIDE FINAL;
     virtual void getRegionsOfInterest(const RegionsOfInterestArguments &args, RegionOfInterestSetter &rois) OVERRIDE FINAL;
     virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL;
+    /* the connected Source's frame range, in the general context */
+    virtual bool getTimeDomain(OfxRangeD &range) OVERRIDE FINAL;
 
     template <class PIX, int nComponents, int maxValue>
     void renderForBitDepth(const RenderArguments &args);
@@ -914,6 +755,21 @@ FlarePlugin::getMaskBox(double time,
     return true;
 }
 
+// The OFX spec calls kOfxImageEffectActionGetTimeDomain in the general context only, where Source is optional, so
+// its default, "the union of all the frame ranges of the non optional input clips, infinite if there are no non
+// optional input clips", would be infinite: the spec's rule applied to the connected Source, its frame range; with
+// no Source connected, the host decides
+// (https://github.com/NatronGitHub/Natron/issues/3010)
+bool
+FlarePlugin::getTimeDomain(OfxRangeD &range)
+{
+    if (getContext() != eContextGeneral) {
+        return false;
+    }
+
+    return ofxsTimeDomainUnionOfConnectedClips({ _srcClip }, range);
+}
+
 // The input's RoD and the project's frame: the flare is drawn over the frame
 bool
 FlarePlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
@@ -977,7 +833,7 @@ FlarePlugin::renderForBitDepth(const RenderArguments &args)
     const bool fielded = args.fieldToRender == eFieldLower || args.fieldToRender == eFieldUpper;
     const double sy = fielded ? 0.5 * rs.y : rs.y;
 
-    // the visibility mask: the mean of the channel around the light, weighted by (1 - d^2)^2, where d is the
+    // the visibility mask: the mean of the channel around the light, weighted by 1 - (3 d^2 - 2 d^3), where d is the
     // distance from the light along x or along y (separable) relative to Mask Blur, at the centers of the pixels
     double mask = 1.;
     OfxRectD box;
@@ -997,7 +853,7 @@ FlarePlugin::renderForBitDepth(const RenderArguments &args)
             // the light and the blur radius in pixels at the render scale (a radius of 0: the pixel at the light)
             const double lx = 0.5 * (box.x1 + box.x2) * rs.x / par, ly = 0.5 * (box.y1 + box.y2) * sy;
             const double rx = 0.5 * (box.x2 - box.x1) * rs.x / par, ry = 0.5 * (box.y2 - box.y1) * sy;
-            mask = flareMaskMean<PIX, nComponents, maxValue>(*this, *src, c, lx, ly, rx, ry);
+            mask = LightUtils::maskMean<PIX, nComponents, maxValue>(*this, *src, c, lx, ly, rx, ry);
         }
     }
     std::vector<FlareElement> elements;
@@ -1038,10 +894,7 @@ FlarePlugin::renderForBitDepth(const RenderArguments &args)
             }
         }
     };
-    FlareRows<decltype(rows)> processor(window.y1, window.y2, rows);
-    if (window.y1 < window.y2) {
-        processor.multiThread( (unsigned int)(std::min)(window.y2 - window.y1, (int)MultiThread::getNumCPUs()) );
-    }
+    LightUtils::forRows(window.y1, window.y2, rows);
 } // FlarePlugin::renderForBitDepth
 
 template <int nComponents>

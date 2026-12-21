@@ -1,4 +1,12 @@
-"""The compatibility cases of Glint (net.sf.openfx.Glint, #613)."""
+"""The compatibility cases of Glint (net.sf.openfx.Glint, #613).
+
+The compatibility mode, for a Glint built with -DGLINT_NK_COMPAT (Glint.cpp):
+run the suite with GLINT_NK_COMPAT=1 in the environment. That build's lengths
+are in pixels along x, as the reference's, so the cases give it the
+reference's lengths, and "Glint defaults" passes (_COMPAT_FIXED, at the end).
+"""
+
+import os
 
 from cases.common import (DOCUMENTED, IMAGES, MASKED, U, V, case, cx, ofx_id,
                           twin)
@@ -6,6 +14,7 @@ from cases.common import (DOCUMENTED, IMAGES, MASKED, U, V, case, cx, ofx_id,
 CASES = []
 
 GLINT = ofx_id("Glint")
+COMPAT = os.environ.get("GLINT_NK_COMPAT") == "1"
 
 # The glint sources: three bright dots on a dim background (below the
 # Tolerance of 0.5 in every measure), each of whose R alone is above
@@ -68,8 +77,9 @@ def _glint(name, knobs, params, image="glint_dots", **kwargs):
 
 
 def _len(length):
-    """The OFX length of a reference length."""
-    return cx(length)
+    """The OFX length of a reference length (the same in the compatibility
+    mode, whose lengths are in pixels along x)."""
+    return length if COMPAT else cx(length)
 
 
 # Most cases use a length of 7.5 pixels along x, 8 in canonical coordinates:
@@ -82,7 +92,8 @@ def _len(length):
 
 # the reference node at its defaults (2 rays, up and down, of 50 pixels
 # along x: 50 canonical in ours, see KNOWN), and the same length in both
-_glint("defaults", {}, {})
+# (in the compatibility mode, the same lengths: the tolerance of "length 50")
+_glint("defaults", {}, {}, **({"tolerance": 2.5e-2} if COMPAT else {}))
 _glint("length 50", {"length": 50}, {"length": _len(50)},
        tolerance=2.5e-2)  # measured 0.022 (the filter table, see above)
 
@@ -118,6 +129,23 @@ _glint("from 2 1 0.5 1, to 0.2 0.5 1 0",
        {"length": 7.5, "from_color": [2, 1, .5, 1], "to_color": [.2, .5, 1, 0]},
        {"length": _len(7.5), "fromColor": [2, 1, .5, 1],
         "toColor": [.2, .5, 1, 0]})
+# colors above 1 follow the same geometric law: the moved copies of a To Color
+# above From Color are brighter than the sources, and win the Max (on the
+# 1/64-pixel grid, see above: with the odd rays at 0.5, their fifth pass moves
+# them by 7.5/64 pixel, off the grid of positions where the reference's
+# renders match ours, and the brighter copies show it, up to 0.0127 at a To
+# Color of 2 and 0.122 at 22: test_param_ranges.py, DOCUMENTED_RENDERS)
+for _to in (3, 22):
+    _glint("length 7.5, to color %g" % _to,
+           {"length": 7.5, "to_color": [_to] * 4},
+           {"length": _len(7.5), "toColor": [_to] * 4})
+_glint("length 7.5, from color 3", {"length": 7.5, "from_color": [3] * 4},
+       {"length": _len(7.5), "fromColor": [3] * 4})
+_glint("repeat 4, length 7.5, odd ray length 0.5, steps 4, to color 22",
+       {"repeat": 4, "length": 7.5, "oddlen": .5, "steps": 4,
+        "to_color": [22] * 4},
+       {"repeat": 4, "length": _len(7.5), "oddLength": .5, "steps": 4,
+        "toColor": [22] * 4}, image="glint_green")
 for _steps in (0, 1, 3, 8):
     _glint("length 7.5, steps %d" % _steps, {"length": 7.5, "steps": _steps},
            {"length": _len(7.5), "steps": _steps})
@@ -192,8 +220,12 @@ KNOWN = {
         # ours 1.423); 87 of the 1024 pixels past the tolerance.
         ("Glint defaults", twin(88, 1.)),
         # Fringe with Invert Mask: the complement of Fringe in openfx-misc
-        # (ofxsMaskFringe), Fringe of the inverted mask in the reference
-        # (see the Copy cases).
+        # (ofxsMaskFringe), continuous at every mask value m. The reference's
+        # (the same in its Grade, Copy and Multiply, probe q4 of #794): Mix
+        # times 1 - 4 m (1 - m) for m below 1, with m not clamped, then
+        # clamped to [0, 1] (so 1 outside the mask, even at a Mix of 0.5),
+        # and 0 from m = 1 on: the inside of the mask gets no effect, its
+        # edge just below 1 the full effect, a jump that ours does not copy.
         # Measured: 10 pixels past the tolerance, up to 1.81 (x = 24, y = 5,
         # green: the reference 0.034, ours 1.846).
         ("Glint length 7.5, masked, invert, fringe", twin(11, 1.9)),
@@ -219,6 +251,16 @@ KNOWN = {
         ("Glint white highlights, length 7.5", twin(16, .3)),
     ],
 }
+
+# The compatibility mode (see the module's docstring): its lengths are the
+# reference's, so the default Length renders the reference's rays (measured
+# 2026-12-20 with that build: "Glint defaults" passes at the tolerance of
+# "Glint length 50", up to 0.0223 (its rays off the 1/64-pixel grid); the
+# other differences stay, with the same figures).
+_COMPAT_FIXED = ["Glint defaults"]
+if COMPAT:
+    KNOWN = {_issue: [(_n, _t) for _n, _t in _entries if _n not in _COMPAT_FIXED]
+             for _issue, _entries in KNOWN.items()}
 
 # Parameter order (test_param_order.py).
 PARAM_NAMES = {"oddLength": "oddlen"}
