@@ -179,6 +179,48 @@ static const GrainPreset kPresets[] = {
 };
 static const int kPresetCount = sizeof(kPresets) / sizeof(kPresets[0]);
 
+// The signed fractal noise F at the lattice point p: octaves of ofxsNoise.h's fbm, lacunarity 2, gain 0.5,
+// on the lattice that repeats every 16 cells along z.
+inline double
+grainNoise(const double p[3],
+           int octaves)
+{
+    OFX::Noise::NoisePeriod period;
+    period.cells[2] = 16;
+    double f;
+    OFX::Noise::fbm<3, 1>(p, &f, octaves, 2., 0.5, 0, period);
+
+    return f;
+}
+
+// The z of the noise plane of channel k (k + 1 = 1, 2, 3 for red, green, blue).
+inline double
+channelZ(double time,
+         int k,
+         double seed,
+         double irregularity)
+{
+    return time + (k + 1) * seed + irregularity / 2.;
+}
+
+// The noise plane of a channel: the output pixel (x, y) at renderScale is the lattice point
+// Rx(-a) Ry(-a) (x par / (renderScale.x size_x), y / (renderScale.y size_y), z), with a = 45 irregularity
+// degrees (pixel indices, without the half-pixel offset); a zero size gives the plane of the lattice's
+// origin (no grain). SupportExt's noisePlane(), as NoiseOFX's: about Y by -a, then about X by -a.
+inline OFX::Noise::NoisePlane
+channelPlane(const OfxPointD& size,
+             double irregularity,
+             double z,
+             const OfxPointD& renderScale,
+             double par)
+{
+    const bool none = (size.x == 0.) || (size.y == 0.);
+    const Matrix3x3 m = ofxsMatScale(none ? 0. : par / (renderScale.x * size.x),
+                                     none ? 0. : 1. / (renderScale.y * size.y));
+
+    return OFX::Noise::noisePlane(m, z, 45. * irregularity, 45. * irregularity);
+}
+
 // The noise of one channel: the lattice point of the pixel (x, y) is plane.point(x, y).
 struct GrainChannel
 {
@@ -233,9 +275,7 @@ grainValue(const GrainChannel& ch,
     if (!ch.none) {
         double p[3];
         ch.plane.point(x, y, p);
-        OFX::Noise::NoisePeriod period;
-        period.cells[2] = 16;
-        OFX::Noise::fbm<3, 1>(p, &f, ch.octaves, 2., 0.5, 0, period);
+        f = grainNoise(p, ch.octaves);
     }
     // c + f (c intensity + black), written so that an infinite c with a zero factor gives no NaN
     const double v = mul0(c, 1. + f * ch.intensity) + f * ch.black;
@@ -362,10 +402,8 @@ private:
     StringParam* _sublabel = NULL;
 };
 
-// The noise plane of each channel k (k + 1 = 1, 2, 3 for red, green, blue): the output pixel (x, y)
-// at renderScale is the lattice point Rx(-a) Ry(-a) (x par / (renderScale.x size_x),
-// y / (renderScale.y size_y), z), with a = 45 irregularity degrees and
-// z = time + (k + 1) seed + irregularity / 2 (pixel indices, without the half-pixel offset).
+// The noise of each channel k at time: channelPlane() at z = channelZ(), two octaves, one if the second
+// is past the Nyquist limit.
 void
 GrainPlugin::getChannels(double time,
                          const OfxPointD& renderScale,
@@ -385,11 +423,7 @@ GrainPlugin::getChannels(double time,
         ch.black = black[k];
         ch.minimum = minimum[k];
         ch.none = (size.x == 0.) || (size.y == 0.);
-        const double z = time + (k + 1) * seed + irregularity / 2.;
-        // the plane (SupportExt's noisePlane(), as NoiseOFX's): about Y by -a, then about X by -a, a = 45 * irregularity
-        const Matrix3x3 m = ofxsMatScale(ch.none ? 0. : parOk / (renderScale.x * size.x),
-                                         ch.none ? 0. : 1. / (renderScale.y * size.y));
-        ch.plane = OFX::Noise::noisePlane(m, z, 45. * irregularity, 45. * irregularity);
+        ch.plane = channelPlane( size, irregularity, channelZ(time, k, seed, irregularity), renderScale, parOk );
         // two octaves, one if the second is past the Nyquist limit (along the pixel axis where the
         // cells per pixel are the fewest)
         ch.octaves = 2;
