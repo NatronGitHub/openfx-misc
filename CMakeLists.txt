@@ -752,6 +752,28 @@ if(BUILD_TESTING)
 endif()
 
 ########################################################################
+# functional_godrays_box_tiles (ctest, BUILD_TESTING): tests/godrays/functional/box_tiles.cpp checks GodRays' Box
+# under a perspective that the host concatenates from upstream, which hostDemo can't attach: tiles rendered from the
+# source fetched for their RoI equal the whole render, and affine transforms are unchanged. It runs GodRaysSample.h
+# on the fake host of SupportExt's tests (SupportExt/tests/cmake/common/MockHost.h, SxCheck.h).
+########################################################################
+if(BUILD_TESTING)
+  add_executable(functional_godrays_box_tiles tests/godrays/functional/box_tiles.cpp)
+  set_target_properties(functional_godrays_box_tiles PROPERTIES CXX_STANDARD ${OFX_CXX_STANDARD} CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+  target_include_directories(functional_godrays_box_tiles PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${OFXMISC_SUPPORTEXT_DIR}
+    ${OFXMISC_SUPPORTEXT_DIR}/tests/cmake/common ${PROJECT_SOURCE_DIR}/openfx/Support/Library)
+  target_link_libraries(functional_godrays_box_tiles PRIVATE openfx::Support)
+  ofx_target_optflag(functional_godrays_box_tiles)
+  # the warnings of SupportExt's test programs (sx_test_warnings in SupportExt/tests/cmake/common/SxTest.cmake), as
+  # errors: ctest shows the build output of a passing test only on failure
+  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(functional_godrays_box_tiles PRIVATE -Wall -Wextra -Wno-unused-parameter)
+    set_target_properties(functional_godrays_box_tiles PROPERTIES COMPILE_WARNING_AS_ERROR ON)
+  endif()
+  add_test(NAME functional_godrays_box_tiles COMMAND functional_godrays_box_tiles)
+endif()
+
+########################################################################
 # functional_matchgrade_pitie_cxx17, _cxx20 (ctest, BUILD_TESTING): MatchGrade/tests/test_pitie.cpp runs
 # MatchGrade's pitie.h, built as C++17 and as C++20 with the plug-ins' code generation, on the
 # synthetic cases of MatchGrade/tests/cpp_check.py, which compares its results with those of

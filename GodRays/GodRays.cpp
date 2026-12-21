@@ -38,6 +38,7 @@
 #include "ofxsRGBAProcessing.h" // ofxsPremultDescribeParamChanged
 #include "ofxsThreadSuite.h"
 
+#include "GodRaysSample.h"
 #include "LightUtils.h" // LightUtils::forRows
 
 using namespace OFX;
@@ -135,6 +136,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // 1.1 and 2.0: with Black Outside, where a transform scales the image down, the supersampling keeps the samples
 //      just outside the source edge, so the edges are antialiased instead of losing their outer half
 //      (SupportExt#387).
+// 1.1 and 2.1 (neither is released: fixed in place): Box under a perspective that the host concatenates from upstream
+//      (a CornerPin or Card3D before GodRays) integrates the bounding box of each output pixel's projected corners,
+//      which the host fetches for the tile that holds the pixel, instead of the footprint linearized at its centre,
+//      which reached beyond it where the source is compressed: a tile then differed from the whole render near its
+//      borders (godRaysSampleFootprint, #643). Affine transforms render as before.
 
 // GodRays 2: Black Outside on by default
 constexpr unsigned int kPluginVersionBlackOutside = 2;
@@ -361,7 +367,8 @@ private:
 
 private:
     // The source at the center of the pixel (x, y) through the inverse transform H (pixels), filtered over its
-    // footprint (the Jacobian of H at that point); black where H sends it to infinity or behind the camera
+    // footprint (godRaysSampleFootprint; Impulse: the nearest pixel); black where H sends it to infinity or behind the
+    // camera
     void sampleSource(const Matrix3x3& H,
                       int x,
                       int y,
@@ -380,16 +387,12 @@ private:
                 tmpPix[c] = 0;
             }
         } else {
-            double fx = transformed.z != 0 ? transformed.x / transformed.z : transformed.x;
-            double fy = transformed.z != 0 ? transformed.y / transformed.z : transformed.y;
             if (filter == eFilterImpulse) {
-                ofxsFilterInterpolate2D<PIX, nComponents, filter, clamp>(fx, fy, _srcImg, _blackOutside, tmpPix);
+                ofxsFilterInterpolate2D<PIX, nComponents, filter, clamp>(transformed.x / transformed.z, transformed.y / transformed.z,
+                                                                         _srcImg, _blackOutside, tmpPix);
             } else {
-                double Jxx = (H(0,0) * transformed.z - transformed.x * H(2,0)) / (transformed.z * transformed.z);
-                double Jxy = (H(0,1) * transformed.z - transformed.x * H(2,1)) / (transformed.z * transformed.z);
-                double Jyx = (H(1,0) * transformed.z - transformed.y * H(2,0)) / (transformed.z * transformed.z);
-                double Jyy = (H(1,1) * transformed.z - transformed.y * H(2,1)) / (transformed.z * transformed.z);
-                ofxsFilterInterpolate2DSuper<PIX, nComponents, filter, clamp>(fx, fy, Jxx, Jxy, Jyx, Jyy, _srcImg, _blackOutside, tmpPix);
+                godRaysSampleFootprint<PIX, nComponents, filter, clamp>(H, x, y, transformed.x, transformed.y, transformed.z, _srcImg,
+                                                                        _blackOutside, tmpPix);
             }
         }
     }
@@ -1709,9 +1712,9 @@ godRaysPassColors(const GodRaysRenderParams& p,
 }
 
 // The image 0 of the passes over the region img->r: the source times color0. Through a transform that the host
-// attached to the source (srcTransformed, srcInv its inverse in pixels), the source is filtered over its footprint,
-// as version 1 samples it (setupAndProcess); else its pixels are copied (black where the host gave smaller bounds
-// than the RoI).
+// attached to the source (srcTransformed, srcInv its inverse in pixels), the source is filtered over its footprint
+// (godRaysSampleFootprint), as version 1 samples it (setupAndProcess); else its pixels are copied (black where the
+// host gave smaller bounds than the RoI).
 template <class PIX, int nComponents, FilterEnum filter, bool clamp>
 void
 godRaysFillImage0(ImageEffect& effect,
@@ -1741,11 +1744,7 @@ godRaysFillImage0(ImageEffect& effect,
                     const double ty = srcInv(1,0) * X + srcInv(1,1) * Y + srcInv(1,2);
                     const double z = srcInv(2,0) * X + srcInv(2,1) * Y + srcInv(2,2);
                     if (z > 0.) {
-                        const double Jxx = (srcInv(0,0) * z - tx * srcInv(2,0)) / (z * z);
-                        const double Jxy = (srcInv(0,1) * z - tx * srcInv(2,1)) / (z * z);
-                        const double Jyx = (srcInv(1,0) * z - ty * srcInv(2,0)) / (z * z);
-                        const double Jyy = (srcInv(1,1) * z - ty * srcInv(2,1)) / (z * z);
-                        ofxsFilterInterpolate2DSuper<PIX, nComponents, filter, clamp>(tx / z, ty / z, Jxx, Jxy, Jyx, Jyy, s, blackOutside, tmpPix);
+                        godRaysSampleFootprint<PIX, nComponents, filter, clamp>(srcInv, x, y, tx, ty, z, s, blackOutside, tmpPix);
                     } else {
                         std::fill(tmpPix, tmpPix + nComponents, 0.f);
                     }
