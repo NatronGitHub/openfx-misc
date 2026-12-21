@@ -15,9 +15,6 @@ CASES = []
 
 _ID = "eu.cimg.EdgeDetectWrapper"
 
-# The issue of the difference whose cause is not established yet.
-ISSUE_PREBLUR = 689
-
 
 
 def _edw(name, nuke, ofx, **kwargs):
@@ -102,15 +99,18 @@ CASES += [
 # (square pixels); on stripes and on the checker, the renders at a pixel
 # aspect ratio of 768/720 are those at 1 (Erode Size -1, -2 and 2); and a
 # test build of ours with that geometry (not committed) matches every
-# DOCUMENTED case below at 1e-4, Erode Size 0 (the defaults), 1.5 and 2
-# included. It is a defect: Erode Size does not set the y size (at 0 the
-# edges still dilate by 1 pixel along y, and at 1.5 and 2 they erode along
-# y by only 0.2 pixel), and the x size ignores the pixel aspect ratio that
-# the pre-blur, like Blur and Erode (blur), applies.
+# case of this file at 1e-4, Erode Size 0 (the defaults), 1.5 and 2, and
+# the pre-blur above Blur Quality included (with our pre-blur: the reduced
+# pre-blur matches, as BlurCImg's does). It is a defect: Erode Size does
+# not set the y size (at 0 the edges still dilate by 1 pixel along y, and
+# at 1.5 and 2 they erode along y by only 0.2 pixel), and the x size
+# ignores the pixel aspect ratio that the pre-blur, like Blur and Erode
+# (blur), applies.
 # Ours erodes by Erode Size along both axes (x divided by the pixel aspect
 # ratio), as ErodeBlurCImg does. The cases that dilate by 1 pixel (Erode Size
 # -1) differ only where the edges are not saturated: the corners of the
-# format. Their twins allow those pixels, each within a bound.
+# format, and everywhere after the pre-blur. Their twins allow those pixels,
+# each within a bound.
 KNOWN = {
     DOCUMENTED: [
         # Erode Size 0 (the default): ours leaves the edges unchanged, as
@@ -140,26 +140,13 @@ KNOWN = {
          twin(6, 0.11)),
         ("EdgeDetectWrapper blursize 2, threshold 0.5, erodesize 1.5",
          twin(6, 0.93)),
-    ],
-    # The pre-blur above Blur Quality (on a reduced image, by 3 along both
-    # axes): 600 of 1024 pixels differ, by up to 0.0307 (blursize 40), and
-    # 716, by up to 0.0427 (blursize 10, Blur Quality 4), after the edge
-    # detection and the dilation. BlurCImg alone matches the reference's
-    # Blur at 1e-5 on the same checker, with the same sizes and factors
-    # ("Blur size 40, default Quality, gaussian, checker" and "Blur size 10,
-    # Quality 4, gaussian, checker", BlurCImg.py), so the reduced blur on
-    # its own is not the cause. The twins allow those pixels, each within a
-    # bound.
-    ISSUE_PREBLUR: [
+        # The erosion's geometry after the pre-blur above Blur Quality (on a
+        # reduced image, by 3 along both axes), whose edges are weaker: 600
+        # of 1024 pixels differ, by up to 0.0307 (blursize 40), and 716, by
+        # up to 0.0427 (blursize 10, Blur Quality 4).
         ("EdgeDetectWrapper blursize 40 (quality 15), erodesize -1",
          twin(606, 0.031)),
         ("EdgeDetectWrapper blursize 10, blurquality 4, erodesize -1",
          twin(724, 0.043)),
     ],
-}
-
-# The titles of its issues (xfail reasons).
-ISSUES = {
-    ISSUE_PREBLUR: "EdgeDetectWrapper: the reduced pre-blur differs though "
-                   "Blur matches",
 }
