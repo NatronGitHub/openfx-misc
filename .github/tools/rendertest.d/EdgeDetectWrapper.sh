@@ -60,4 +60,13 @@ tests+=(
     # that overflow to +inf, and the dilation of Erode Size -16 (a blur of 32 above Quality 15: reduced by 3, an odd
     # factor) keeps the pixels next to where the dilated +inf ends finite (0 times +inf was NaN there)
     "EdgeDetectWrapperCImg reduced erosion infinity|eu.cimg.EdgeDetectWrapper|general|float|nonconst||-i Source=file:big64.pfm -i Mask=none erodeSize=-16 --frames 0"
+    # An infinite pixel through the pre-blur gives no NaN (#753): infmid's (32,24) unpremultiplies to +inf, the blur
+    # makes a square plateau of +inf around it, and Sobel's differences inside it (inf - inf) were NaN; they are now
+    # 0 there (flat), and +inf across the plateau's edges (the processed channels; alpha is kept, 0.001 at the
+    # centre). Without a reduction (Blur Quality 100) and with one (size 20 above the default Quality 15: by 2).
+    "EdgeDetectWrapperCImg infinity through the pre-blur|eu.cimg.EdgeDetectWrapper|general|float|max=inf,inf,inf,1||-i Source=file:infmid.pfm+infmid.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 output=0 blurSize=10,10 blurQuality=100 --frames 0"
+    "EdgeDetectWrapperCImg infinity through the pre-blur, centre|eu.cimg.EdgeDetectWrapper|general|float|tol=1e-6+mean=0,0,0,0.001||-i Source=file:infmid.pfm+infmid.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 output=0 blurSize=10,10 blurQuality=100 --frames 0 --window 32,24,33,25"
+    # the same with the Rotation Invariant detector, whose weights are not integers: they cancel exactly too
+    "EdgeDetectWrapperCImg infinity through the pre-blur, Rotation Invariant centre|eu.cimg.EdgeDetectWrapper|general|float|tol=1e-6+mean=0,0,0,0.001||-i Source=file:infmid.pfm+infmid.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 output=0 filter=2 blurSize=10,10 blurQuality=100 --frames 0 --window 32,24,33,25"
+    "EdgeDetectWrapperCImg infinity through the reduced pre-blur|eu.cimg.EdgeDetectWrapper|general|float|max=inf,inf,inf,1||-i Source=file:infmid.pfm+infmid.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 output=0 blurSize=20,20 --frames 0"
 )

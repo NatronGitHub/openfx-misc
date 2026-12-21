@@ -144,7 +144,7 @@ CASES += [
                                                       "quality": 5}),
          ("eu.cimg.ErodeBlur", {"size": [4, 4], "quality": 5}),
          input="mask", channels="rgba", tolerance=1e-4),
-    # an odd factor (5) at Quality 4 (#565)
+    # an odd factor (5) at Quality 4
     case("Erode (blur) size 9, Quality 4", ("Erode", {"size": 9,
                                                       "quality": 4}),
          ("eu.cimg.ErodeBlur", {"size": [9, 9], "quality": 4}),
@@ -190,16 +190,24 @@ CASES += [
 
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
 KNOWN = {
-    # ErodeBlur size 9, Quality 4 (factor 5 along both axes): two columns
-    # (x = 26, 27: 64 of 1024 pixels) differ, by up to 0.374, the edge of
-    # ours about 0.6 pixel to the left. It differed already with the
-    # fitted factor, block clamp and half-pixel shift of the PR (factor 5
-    # too), and it does not come from the boundary: the reduced pixels
-    # outside the source now repeat its edge pixels, as the reference's.
-    # The twin allows those pixels, each within 0.38.
-    565: [
-        ("Erode (blur) size 9, Quality 4", twin(66, 0.38))],
     DOCUMENTED: [
+        # The reduced blur with an odd factor (#565): the reference's
+        # enlargement along x samples half a pixel before the block centre,
+        # for an odd factor as for an even one (BlurCImg.py, #543); ours
+        # samples at the block centre. Reference rule: along x, pixel X
+        # takes the reduced value at (X - f/2)/f, for an odd f too, where
+        # ours takes (X + 0.5)/f - 0.5, the centre of the block on its
+        # reduced pixel. It is a defect: a half-pixel shift of the image
+        # along x only, with no counterpart along y and none without a
+        # reduction, so that the eroded edge moves half a pixel right of
+        # where the source and the unreduced blur put it. Measured (size 9,
+        # Quality 4: f = 5 along both axes, on the mask, which varies along
+        # x only): ours with the reference's x position leaves 32 of 1024
+        # pixels (x = 27) past the tolerance, within 0.017 (the remap is
+        # steep there: shifted by 0.48 pixel instead of 0.5, they are within
+        # 0.004); with the centred one, 64 pixels (x = 26, 27), up to 0.374.
+        # The twin allows those pixels, each within 0.38.
+        ("Erode (blur) size 9, Quality 4", twin(66, 0.38)),
         ("Erode (blur) size 12, Quality 15", twin(34, 0.43)),
         ("Erode (blur) size 12, source at 3,5", twin(34, 0.43)),
         ("Erode (blur) size -12, blur 0.5, Quality 15", twin(291, 0.076)),
@@ -241,9 +249,4 @@ KNOWN = {
         ("Erode (blur) size 0.5, square (ErodeBlur 0.5)", twin(62, 0.0021)),
         ("Erode (blur) size 0.05, square", twin(70, 0.0019)),
         ("Erode (blur) size -0.05, square", twin(70, 0.0019))],
-}
-
-# The titles of its issues (xfail reasons).
-ISSUES = {
-    565: 'ErodeBlur: an edge is 0.6 px off at size 9, Quality 4',
 }

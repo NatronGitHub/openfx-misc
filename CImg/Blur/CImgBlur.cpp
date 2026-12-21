@@ -25,6 +25,7 @@
 #include <cmath>
 #include <cstring>
 #include <climits>
+#include <limits>
 #include <cfloat> // DBL_MAX, FLT_EPSILON
 #include <algorithm>
 #include <utility>
@@ -272,6 +273,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // #690, in the current minor versions (EdgeDetect 4.1 and 5.0, EdgeDetectWrapper 1): the Simple, Sobel, Rotation
 //      Invariant and Prewitt gradients are computed in double, so that two values near FLT_MAX no longer make a NaN
 //      (or, with a fused multiply-add, an infinite or huge gradient) where the gradient is 0
+// #753, in the current minor versions (EdgeDetect 4.1 and 5.0, EdgeDetectWrapper 1): where infinities cancel in the
+//      Simple, Sobel, Rotation Invariant and Prewitt gradients (inf - inf, e.g. inside the infinite plateau that a
+//      blur makes of an infinite pixel), the gradient is their limit, 0 or +-inf, instead of NaN; the Tensor
+//      operation gives an infinite edge for an infinite gradient (it was NaN)
 #define kPluginVersionMajorEdgeDetect 5
 #define kPluginVersionMajorEdgeDetectWrapper 1 // a new plug-in
 #define kPluginVersionMajorEdgeDetectWrapperInner 5 // the EdgeDetect version that EdgeDetectWrapper 1 runs: an
@@ -3972,11 +3977,26 @@ public:
                 double sqD = Jx * Jx - 2 * Jx * Jy + Jy * Jy + 4 * Jxy * Jxy;
                 double D = std::sqrt( (std::max)(sqD, 0.) );
                 double e1 = (Jx + Jy + D) / 2;
+                double dirx = Jxy;
+                double diry = e1 - Jx;
+                if ( ( std::isinf(Jx) || std::isinf(Jy) ) && !std::isnan(Jx + Jy) ) {
+                    // an infinite gradient (and none NaN): e1, at least max(Jx, Jy), is infinite, where sqD is
+                    // inf - inf and Jxy may be inf times 0, both NaN (#753); the eigenvector is along the
+                    // infinite axis if only one is (else unknown: NaN, which the non-maxima suppression drops)
+                    e1 = std::numeric_limits<double>::infinity();
+                    if ( !std::isinf(Jy) ) {
+                        dirx = 1.;
+                        diry = 0.;
+                    } else if ( !std::isinf(Jx) ) {
+                        dirx = 0.;
+                        diry = 1.;
+                    }
+                }
                 double e = std::sqrt( (std::max)(e1, 0.) );
                 cimg_forC(cimg, c) {
                     cimg(x, y, 0, c) = static_cast<T>(e);
-                    grad[0](x, y, 0, c) = static_cast<T>(Jxy);
-                    grad[1](x, y, 0, c) = static_cast<T>(e1 - Jx);
+                    grad[0](x, y, 0, c) = static_cast<T>(dirx);
+                    grad[1](x, y, 0, c) = static_cast<T>(diry);
                 }
             }
         } else if (params.edgeDetectMultiChannel == eEdgeDetectMultiChannelSum) {
@@ -4042,13 +4062,59 @@ public:
         }
     }
 
+    // The limit of w1 (a1 - b1) + w0 ((a0 - b0) + (a2 - b2)) (without the w0 terms if w0 is 0) when every infinite
+    // value is a value of its sign whose magnitude V goes to infinity, the same V for all: the infinite values give
+    // +-inf if their weights do not cancel, else the finite values give the result. So an infinite plateau is flat
+    // (inf - inf is 0, as V - V is), and the infinities on either side of a pixel cancel as equal values would,
+    // where the plain sum is NaN (#753). A NaN value gives NaN.
+    static double gradient3x3Limit(double w1,
+                                   double a1,
+                                   double b1,
+                                   double w0,
+                                   double a0,
+                                   double b0,
+                                   double a2,
+                                   double b2)
+    {
+        double finite = 0.;
+        double infinite = 0.; // the signed sum of the weights of the infinite values
+        bool nan = false;
+        const auto add = [&](double weight, double v) {
+            if ( std::isnan(v) ) {
+                nan = true;
+            } else if ( std::isinf(v) ) {
+                infinite += (v > 0.) ? weight : -weight;
+            } else {
+                finite += weight * v;
+            }
+        };
+        add(w1, a1);
+        add(-w1, b1);
+        if (w0 != 0.) { // Simple reads no side pixel
+            add(w0, a0);
+            add(-w0, b0);
+            add(w0, a2);
+            add(-w0, b2);
+        }
+        if (nan) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        if (infinite != 0.) {
+            return (infinite > 0.) ? std::numeric_limits<double>::infinity() : -std::numeric_limits<double>::infinity();
+        }
+
+        return finite;
+    }
+
     // The gradient of a 3x3 detector (edgeDetectFilterIs3x3()), Neumann boundary conditions as CImg's
     // get_gradient(): the differences across the pixel, x (columns x+1 minus x-1) and y (rows y+1 minus y-1),
     // weighted along the other axis by Simple's (0, 1/2, 0), Sobel's (1, 2, 1), Prewitt's (1, 1, 1) or the
     // Rotation Invariant (a, b, a) of get_gradient(); Sobel and Prewitt divided by 8 and 6 if normalize, so that
     // a ramp of slope 1 gives 1 as with the other filters. Computed in double and rounded once: in float, two
     // weighted values near FLT_MAX overflowed to infinities of opposite signs, whose sum was NaN where the compiler
-    // made no fused multiply-add (#690); other results change only by their rounding.
+    // made no fused multiply-add (#690); other results change only by their rounding. Where infinities cancel
+    // (inf - inf), the gradient is their limit (gradient3x3Limit()) instead of NaN (#753): e.g. 0 inside the
+    // infinite plateau that a blur makes of an infinite pixel, and +-inf at its edges.
     static CImgList<T> gradient3x3(const CImg<T>& img,
                                    EdgeDetectFilterEnum filter,
                                    bool normalize)
@@ -4098,6 +4164,13 @@ public:
                 if (w0 != 0.) { // Simple reads no side pixel, not even an infinite one
                     gx += w0 * ( ( I(xn, yp) - I(xp, yp) ) + ( I(xn, yn) - I(xp, yn) ) );
                     gy += w0 * ( ( I(xp, yn) - I(xp, yp) ) + ( I(xn, yn) - I(xn, yp) ) );
+                }
+                // NaN only from a NaN pixel, or from infinities that cancel (the plain sum is kept elsewhere)
+                if ( std::isnan(gx) ) {
+                    gx = gradient3x3Limit( w1, I(xn, y), I(xp, y), w0, I(xn, yp), I(xp, yp), I(xn, yn), I(xp, yn) );
+                }
+                if ( std::isnan(gy) ) {
+                    gy = gradient3x3Limit( w1, I(x, yn), I(x, yp), w0, I(xp, yn), I(xp, yp), I(xn, yn), I(xn, yp) );
                 }
                 grad[0](x, y, z, c) = static_cast<T>(gx / norm);
                 grad[1](x, y, z, c) = static_cast<T>(gy / norm);

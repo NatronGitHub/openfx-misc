@@ -45,7 +45,8 @@ public:
     // function used to undistort a point or distort an image
     virtual void undistort(double xd, double yd, double* xu, double *yu) const = 0;
 
-    // For the RoD estimate (a non-converged point may be arbitrarily far away): distort() and
+    // For the RoD estimate (a non-converged point may be arbitrarily far away) and the LensDistortion 5
+    // render (transparent black where there is no inverse): distort() and
     // undistort(), plus whether the result is a solution. A function given in closed form always
     // returns true. A function computed numerically (Newton) returns true with the same result
     // as distort() or undistort() if their solver converged (its last step and the residual are
@@ -94,8 +95,8 @@ private:
     // function used to undistort a point or distort an image
     virtual void undistort(double xd, double yd, double* xu, double *yu) const OVERRIDE = 0;
 
-    // Newton solver for distort(), returns true if it converged; with checkResidual (the RoD only):
-    // and the residual is small, else the full-Jacobian solver converged
+    // Newton solver for distort(), returns true if it converged; with checkResidual (distortConverged,
+    // undistortConverged): and the residual is small, else the full-Jacobian solver converged
     bool distortNewton(double xu, double yu, double* xd, double *yd, bool checkResidual) const;
 };
 
@@ -122,8 +123,8 @@ private:
 
     virtual bool undistortIsNumerical() const OVERRIDE FINAL { return true; }
 
-    // Newton solver for undistort(), returns true if it converged; with checkResidual (the RoD only):
-    // and the residual is small, else the full-Jacobian solver converged
+    // Newton solver for undistort(), returns true if it converged; with checkResidual (distortConverged,
+    // undistortConverged): and the residual is small, else the full-Jacobian solver converged
     bool undistortNewton(double xd, double yd, double* xu, double *yu, bool checkResidual) const;
 };
 

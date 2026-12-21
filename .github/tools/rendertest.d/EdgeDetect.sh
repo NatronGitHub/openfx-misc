@@ -69,6 +69,9 @@ tests+=(
     "EdgeDetectCImg Sobel between two FLT_MAX pixels|eu.cimg.EdgeDetect|filter|float|tol=1e-4+mean=0,0,0,1||-i Source=file:big64.pfm -i Mask=none filter=1 multiChannel=0 output=0 --frames 0 --window 11,24,12,25"
     "EdgeDetectCImg Rotation Invariant between two FLT_MAX pixels|eu.cimg.EdgeDetect|filter|float|tol=1e-4+mean=0,0,0,1||-i Source=file:big64.pfm -i Mask=none filter=2 multiChannel=0 output=0 --frames 0 --window 11,24,12,25"
     "EdgeDetectCImg normalized Sobel next to an FLT_MAX pixel|eu.cimg.EdgeDetect|filter|float|rtol=1e-6+mean=8.507059e37,8.507059e37,8.507059e37,1||-i Source=file:big64.pfm -i Mask=none filter=1 normalize=1 multiChannel=0 output=0 --frames 0 --window 9,24,10,25"
+    # Tensor next to an infinite pixel (#753): infmid's (32,24) unpremultiplies to +inf; at (33,24), Sobel's gx is
+    # -inf and gy 0, so Jx = inf and Jxy = gx gy = inf times 0, which made the edge NaN: it is +inf
+    "EdgeDetectCImg Tensor next to an infinite pixel|eu.cimg.EdgeDetect|filter|float|mean=inf,inf,inf,1||-i Source=file:infmid.pfm+infmid.alpha.pfm -i Mask=none premult=1 filter=1 multiChannel=3 output=0 --frames 0 --window 33,24,34,25"
 
     # Mix 0.5 with the Alpha output: half the matte (6) and half the source alpha (1)
     "EdgeDetectCImg alpha mix|eu.cimg.EdgeDetect|general|float|tol=1e-4+mean=0,0,0,3.5||-i Source=file:impulse.pfm -i Mask=none mix=0.5 --frames 0 --window 33,24,34,25"

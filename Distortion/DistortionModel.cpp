@@ -49,14 +49,16 @@ nonZero(double x)
 #define EPSJAC 1.e-3 // epsilon for Jacobian calculation
 #define EPSCONV 1.e-4 // epsilon for convergence test
 
-// A second Newton solver, only used to check convergence for the RoD estimate (distortConverged,
-// undistortConverged), when the one used by the render (below) did not converge: the full 2x2
+// A second Newton solver, only used by distortConverged and undistortConverged (the RoD estimate, and
+// the LensDistortion 5 render), when the first one (below) did not converge: the full 2x2
 // Jacobian (by finite differences) instead of the column norms, and 50 iterations instead of 10.
 // The column-norm step is wrong when the Jacobian is far from diagonal (e.g. a decentered model)
 // and converges slowly near a fold, so that ordinary parameters often hit the 10 iterations.
 // Finite only: a singular Jacobian stops, and an iterate beyond 1e9 pixels is not converged
 // (its function values stay finite for every model). The result may be a root on another branch
-// of the model: the caller checks the orientation there.
+// of the model (so may the first solver's): the callers that need the image's branch, the RoD estimate
+// and the LensDistortion 5 render, check the branch there (Distortion.cpp,
+// lensMapOnImageBranch()).
 template<class Func>
 static bool
 newtonFullJacobian(const Func& f,
@@ -186,7 +188,7 @@ DistortionModelUndistort::distortNewton(const double xu,
         converged = (xr * xr + yr * yr < EPSCONV);
     }
     if (!converged && checkResidual) {
-        // RoD only: try the full-Jacobian solver (the render never gets here)
+        // distortConverged and undistortConverged only: try the full-Jacobian solver
         struct F {
             const DistortionModelUndistort* m;
             void operator()(double x, double y, double* fx, double* fy) const { m->undistort(x, y, fx, fy); }
@@ -295,7 +297,7 @@ DistortionModelDistort::undistortNewton(const double xd,
         converged = (xr * xr + yr * yr < EPSCONV);
     }
     if (!converged && checkResidual) {
-        // RoD only: try the full-Jacobian solver (the render never gets here)
+        // distortConverged and undistortConverged only: try the full-Jacobian solver
         struct F {
             const DistortionModelDistort* m;
             void operator()(double x, double y, double* fx, double* fy) const { m->distort(x, y, fx, fy); }

@@ -1484,12 +1484,6 @@ KNOWN_RENDERS = {
          "visMaskSize=30": (161, 0.00012),
          "visMaskSize=31": (161, 0.00012),
          "visMaskSize=320": (171, 0.16)}),
-    "eu.cimg.ErodeBlur": (
-        "at its default Size (the probe case's is -3), the edge of the mask "
-        "differs by up to 0.008 in alpha (192 of 4096 values), as in #565 "
-        "(the edge of the reduced blur)",
-        "size=default",
-        {"size=default": (0, 0.0087)}),
     "net.sf.openfx.Card3D": (
         "the Uniform Scale, a Lens-In H.Aperture of -10 or 11 (the same "
         "renders as a Uniform Scale of 10 or 11: Nuke's Lens-In scales the "
@@ -1538,6 +1532,13 @@ KNOWN_RENDERS = {
 
 # The documented differences of the renders (#318), as KNOWN_RENDERS.
 DOCUMENTED_RENDERS = {
+    "eu.cimg.ErodeBlur": (
+        "#318: at its default Size (the probe case's is -3), the edge of the "
+        "mask differs by up to 0.008 in alpha (192 of 4096 values): the "
+        "documented thresholds at radii up to 1 pixel (cases/ErodeBlur.py, "
+        "\"Erode (blur) defaults (ErodeBlur)\"; no reduction at that size)",
+        "size=default",
+        {"size=default": (0, 0.0087)}),
     "net.sf.cimg.CImgFilterErode": (
         "#318: the reference's erosion (a positive Size) and dilation (a "
         "negative one) are offset from a Size of about 30 on: on the probe "
@@ -1997,8 +1998,9 @@ DOCUMENTED_RENDERS = {
         "#318: from the slider's ends (-0.5 and 0.5) on, k1 and k2 put the "
         "probe case's corners beyond a fold of the model, where Undistort has "
         "no inverse or its Newton solver converges slowly: ours (version 5) "
-        "is transparent black where the solver does not converge (104 pixels "
-        "at k1 0.5, 176 at k2 0.5, against the reference's 4 and 24), where "
+        "is transparent black where the solver does not converge or lands on "
+        "a mirrored or rotated branch (104 pixels at k1 0.5, 176 at k2 0.5, "
+        "all of them non-converged, against the reference's 4 and 24), where "
         "the reference keeps its last estimate (up to 2.87 there), and the "
         "converged estimates differ near the fold (0.073 at k1 -0.5, 1.48 at "
         "k2 -0.5, with no black pixel); from 10.5 on, the reference is black "
