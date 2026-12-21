@@ -19,9 +19,9 @@ software may notice them (#318).
   transparent outside its RoD. Filters and resamplers thus blend the edge of the image with black,
   where software that repeats the edge pixels outside the image does not:
   - the transform nodes with Black outside checked, which is the default in Transform,
-    TransformMasked, CornerPin, Card3D and the obsolete STMap 2 (unchecked by default in DirBlur 1,
-    Reformat, GodRays, IDistort, LensDistortion and STMap 3); unchecked, they repeat the edge
-    pixels;
+    TransformMasked, CornerPin, Card3D, GodRays 2 and the obsolete STMap 2 (unchecked by default in
+    the obsolete DirBlur 1 and GodRays 1, Reformat, IDistort, LensDistortion and STMap 3); unchecked,
+    they repeat the edge pixels;
   - BlurCImg with Border Conditions: Black (its default); Nearest repeats the edge pixels, and is
     the default in AdjustRoD;
   - ConvolveCImg (no option).
