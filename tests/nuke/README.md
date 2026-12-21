@@ -81,6 +81,14 @@ twin is the same case with its `twin` keys (`known=..., twin=...` in
 - `value_twin(tolerance)`, where every compared pixel differs: that bound
   as the tolerance, when it is under about a tenth of the range of the
   values.
+- `stats_twin(mean=..., std=...)`, for a statistics case (`"compare":
+  "stats"`, Noise, Dither): a bound for each statistic that differs, 1.05
+  times the ratio of its difference to its allowed difference (the
+  "ratio" of that statistic in the expected failure's message), rounded
+  up to two significant digits; the other statistics, and a histogram's
+  comparison, stay at the case's tolerance, so that a statistic that
+  agrees still fails if it starts to differ. A statistics case's twin is
+  always a `stats_twin`.
 - `{"nuke_inf_finite": True}`, where the reference gives an infinite value
   and ours a finite one by design (Log2Lin): those count as equal, a NaN
   still fails.
@@ -103,6 +111,14 @@ twin is the same case with its `twin` keys (`known=..., twin=...` in
   `<name>, bound`, `<name>, bound 2`, ...
 - `None` (no twin) where every pixel differs by more than that; the note
   says why it differs and that all N pixels do.
+
+Each twin runs right after its case. A twin that changes only how the
+renders are compared (a tolerance, outliers, `nuke_inf_finite`, a
+`stats_twin` or a `quality_twin`) reuses the renders of its case instead
+of making them again; one that changes the frames, the times or the region
+renders its own. A twin that doesn't run right after its case (a `-k`
+that leaves out its case, or another pytest-xdist worker) renders its own
+too.
 
 Every known difference has a twin, whatever its cause (a reference
 defect, a difference by design, an open issue), except those where every

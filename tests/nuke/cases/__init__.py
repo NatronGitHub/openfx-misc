@@ -21,8 +21,11 @@ self-test, a "noop" case of NoOp.py, added once every module has added its
 images (see self_tests in NoOp.py); collection stops at an image that has
 none.
 
-This package gathers them: CASES (every case, then the passing twins of the
-known differences), ISSUES, and the names of common.py (WIDTH, IMAGES...).
+This package gathers them: CASES (every case, each known difference followed
+by its passing twins), TWIN_OF (twin name -> its case's name), ISSUES, and
+the names of common.py (WIDTH, IMAGES...). A twin whose keys only change
+how the renders are compared (_COMPARE_KEYS) has its case's name in
+"renders": it reuses the renders of its case (see harness.SharedRenders).
 The modules are found by name, and gathered in the C order of their names:
 adding a plug-in adds a module and edits no shared file.
 """
@@ -159,9 +162,49 @@ for _known, _entries in KNOWN.items():
                              "issue" % _name)
         _BY_NAME[_name].update(known=_known, twin=_twin)
 _MISSING = object()
-_TWIN_KEYS = {"tolerance", "outliers", "outlier_tolerance", "nuke_inf_finite",
-              "frames", "ofx_times", "quality", "region"}
-for _c in list(CASES):
+# The keys that only change how the renders are compared: a twin that has no
+# other key renders what its case renders.
+_COMPARE_KEYS = {"tolerance", "outliers", "outlier_tolerance",
+                 "nuke_inf_finite", "stats_tolerance", "quality"}
+_TWIN_KEYS = _COMPARE_KEYS | {"frames", "ofx_times", "region"}
+
+
+def _check_twin(c, twin):
+    """Raises ValueError unless twin (a dict) bounds the known case c.
+
+    A twin is never stricter than its case and loosens one thing at
+    least. The twin of a "stats" case bounds each statistic on its own
+    ("stats_tolerance"), not all of them at once ("tolerance").
+    """
+    tolerance = twin.get("tolerance", c["tolerance"])
+    outliers = twin.get("outliers", 0)
+    bound = twin.get("outlier_tolerance", math.nan)
+    stats = twin.get("stats_tolerance", {})
+    if c.get("compare") == "stats":
+        wrong_kind = "tolerance" in twin or not stats
+    else:
+        wrong_kind = "stats_tolerance" in twin
+    if (wrong_kind or set(twin) - _TWIN_KEYS or tolerance < c["tolerance"]
+            or (outliers and not (math.isfinite(bound) and bound > tolerance))
+            or ("quality" in twin and "quality" not in c)
+            or any(not v >= c["tolerance"] for v in stats.values())
+            or not (tolerance > c["tolerance"] or outliers
+                    or twin.get("nuke_inf_finite")
+                    or "ofx_times" in twin
+                    or twin.get("quality") or "region" in twin
+                    or any(v > c["tolerance"] for v in stats.values()))):
+        raise ValueError("case %r: a twin needs a larger tolerance, or "
+                         "outliers with a finite outlier_tolerance above "
+                         "the tolerance, or nuke_inf_finite, or other "
+                         "ofx_times, or larger quality tolerances, or a "
+                         "region; a stats case's twin, larger "
+                         "stats_tolerance instead: %r" % (c["name"], twin))
+
+
+_WITH_TWINS = []
+TWIN_OF = {}
+for _c in CASES:
+    _WITH_TWINS.append(_c)
     _twin = _c.pop("twin", _MISSING)
     if _c["known"] is None:
         if _twin is not _MISSING:
@@ -174,24 +217,8 @@ for _c in list(CASES):
         continue
     # a list of twins: "<name>, bound", "<name>, bound 2", ...
     for _i, _twin in enumerate(_twin if isinstance(_twin, list) else [_twin]):
+        _check_twin(_c, _twin)
         _suffix = " %d" % (_i + 1) if _i else ""
-        _tolerance = _twin.get("tolerance", _c["tolerance"])
-        _outliers = _twin.get("outliers", 0)
-        _bound = _twin.get("outlier_tolerance", math.nan)
-        if (set(_twin) - _TWIN_KEYS or _tolerance < _c["tolerance"]
-                or (_outliers and not (math.isfinite(_bound)
-                                       and _bound > _tolerance))
-                or ("quality" in _twin and "quality" not in _c)
-                or not (_tolerance > _c["tolerance"] or _outliers
-                        or _twin.get("nuke_inf_finite")
-                        or "ofx_times" in _twin
-                        or _twin.get("quality") or "region" in _twin)):
-            raise ValueError("case %r: a twin needs a larger tolerance, or "
-                             "outliers with a finite outlier_tolerance above "
-                             "the tolerance, or nuke_inf_finite, or other "
-                             "ofx_times, or larger quality tolerances, or a "
-                             "region: %r"
-                             % (_c["name"], _twin))
         _bound_case = dict(_c, name=_c["name"] + ", bound" + _suffix,
                            known=None)
         _bound_case.update((k, v) for k, v in _twin.items()
@@ -201,4 +228,8 @@ for _c in list(CASES):
                                           tolerance=_twin["quality"])
         elif "quality" in _twin:  # compared equal to the reference instead
             del _bound_case["quality"]
-        CASES.append(_bound_case)
+        if set(_twin) <= _COMPARE_KEYS:
+            _bound_case["renders"] = _c["name"]
+        _WITH_TWINS.append(_bound_case)
+        TWIN_OF[_bound_case["name"]] = _c["name"]
+CASES[:] = _WITH_TWINS

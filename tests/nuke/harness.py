@@ -490,7 +490,10 @@ def nuke_script(case, result_path):
 # autocorrelations at a lag of "lag" pixels along x and y, must agree.
 # Each statistic may differ by the case's tolerance (STATS_TOLERANCE by
 # default; relative for std) plus STATS_SIGMAS standard errors of the
-# difference (jackknife over the renders, on each side).
+# difference (jackknife over the renders, on each side): its allowed
+# difference. The ratio of each difference to its allowed difference must be
+# within the case's "tolerance" (1), or, for the twin of a known difference,
+# within its "stats_tolerance" for that statistic.
 #
 # A case with "histogram" also compares the distribution of the values: a
 # histogram of STATS_HISTOGRAM bins gives the STATS_QUANTILES and the
@@ -777,12 +780,22 @@ def compare_stats(case, nuke_renders, ofx_renders):
     Returns:
         (worst, where): the largest ratio of a statistic's difference to its
         allowed difference (1 at the limit: use a case tolerance of 1), and
-        all the statistics.
+        all the statistics. With "stats_tolerance" (statistic -> its largest
+        ratio), a statistic's allowed difference is scaled by its own
+        bound over the case's tolerance, so that worst stays within the
+        case's tolerance when each statistic is within its bound; the
+        histogram's quantiles and distance stay at the case's tolerance.
+        `where` gives each statistic's ratio, against its bound.
 
     Raises:
         CaseError: a channel differs from red on one side (all the channels
-            must hold the same value), or a side has fewer than 2 renders.
+            must hold the same value), a side has fewer than 2 renders, or
+            "stats_tolerance" names an unknown statistic.
     """
+    bounds = case.get("stats_tolerance", {})
+    if set(bounds) - set(STATS_TOLERANCE):
+        raise CaseError("stats_tolerance: unknown statistics %s"
+                        % ", ".join(sorted(set(bounds) - set(STATS_TOLERANCE))))
     for side, renders in (("Nuke", nuke_renders),
                           ("openfx-misc", ofx_renders)):
         if len(renders) < 2:
@@ -800,9 +813,12 @@ def compare_stats(case, nuke_renders, ofx_renders):
         diff = ofx_s[stat] - nuke_s[stat]
         allowed = tolerance[stat] * (nuke_s["std"] if stat == "std" else 1.)
         allowed += STATS_SIGMAS * math.hypot(nuke_se[stat], ofx_se[stat])
-        worst = max(worst, abs(diff) / allowed)
-        where.append("%s: Nuke %.5g, openfx-misc %.5g (+-%.2g)"
-                     % (stat, nuke_s[stat], ofx_s[stat], allowed))
+        ratio = abs(diff) / allowed  # against the statistic's bound
+        scale = bounds.get(stat, case["tolerance"]) / case["tolerance"]
+        worst = max(worst, ratio / scale)
+        where.append("%s: Nuke %.5g, openfx-misc %.5g (+-%.2g, ratio %.3g)"
+                     % (stat, nuke_s[stat], ofx_s[stat], allowed * scale,
+                        ratio))
     if case["stats"].get("histogram"):
         ratio, more = compare_histograms(case, nuke_renders, ofx_renders)
         worst = max(worst, ratio)
@@ -1525,7 +1541,7 @@ def flat_renders(results, black=False):
     return flat
 
 
-def run_quality_case(nuke, prefix, case, work):
+def run_quality_case(nuke, prefix, case, work, shared=None):
     """Renders a case with few samples and measures both sides' error.
 
     With few samples, a point-sampling blur only approximates its converged
@@ -1539,6 +1555,7 @@ def run_quality_case(nuke, prefix, case, work):
     it: so the flat images of flat_renders() (each channel at the converged
     render's mean, and black) are measured too, and the caller asserts that
     they fail the check; a case where one passes belongs to the equal check.
+    With shared (a SharedRenders), a twin reuses its case's renders.
 
     Returns:
         {"ours": (max, mean), "reference": (max, mean),
@@ -1552,9 +1569,12 @@ def run_quality_case(nuke, prefix, case, work):
     """
     if "ofx_times" in case:
         raise CaseError("a quality case cannot have ofx_times")
-    ofx_results = run_ofx(prefix, case, work)
-    nuke_results = run_nuke(nuke, case, work)
-    converged = run_nuke(nuke, quality_reference(case), work)
+    ofx_results = _render(shared, case, "ofx",
+                          lambda: run_ofx(prefix, case, work))
+    nuke_results = _render(shared, case, "nuke",
+                           lambda: run_nuke(nuke, case, work))
+    converged = _render(shared, case, "nuke converged",
+                        lambda: run_nuke(nuke, quality_reference(case), work))
     return {"ours": distances(case, converged, ofx_results),
             "reference": distances(case, converged, nuke_results),
             "flat": distances(case, converged, flat_renders(converged)),
@@ -1712,11 +1732,47 @@ def ofx_by_frame(case, ofx_results):
             for (t, view), values in ofx_results.items()}
 
 
-def run_case(nuke, prefix, case, work):
+class SharedRenders:
+    """The renders of the last case, for the twins that follow it.
+
+    A twin whose keys only change the comparison has its case's name in
+    "renders" (cases/__init__.py): it gets the renders that its case made
+    just before, instead of making them again. A twin that doesn't run
+    right after its case (-k, pytest-xdist) renders them itself.
+    """
+
+    def __init__(self):
+        self._name = None
+        self._renders = {}
+
+    def get(self, case, kind, render):
+        """The render `kind` of case: render() unless its case made it.
+
+        Args:
+            case: the case (or the twin).
+            kind: the name of the render, e.g. "ofx" or "nuke".
+            render: the function that makes it, without arguments.
+        """
+        name = case.get("renders", case["name"])
+        if name != self._name:
+            self._name, self._renders = name, {}
+        if kind not in self._renders:
+            self._renders[kind] = render()
+        return self._renders[kind]
+
+
+def _render(shared, case, kind, render):
+    """render(), or the shared render of the case's renders (see
+    SharedRenders), when shared is not None."""
+    return render() if shared is None else shared.get(case, kind, render)
+
+
+def run_case(nuke, prefix, case, work, shared=None):
     """Renders a case on both sides and compares them.
 
     hostDemo runs first, so that a case whose plug-in is not installed
-    raises PluginMissing without starting Nuke.
+    raises PluginMissing without starting Nuke. With shared (a
+    SharedRenders), a twin reuses its case's renders.
 
     Returns:
         (max difference, where), as compare(): absolute, or relative in
@@ -1728,9 +1784,11 @@ def run_case(nuke, prefix, case, work):
         import grain  # pylint: disable=import-outside-toplevel
         return grain.run_case(nuke, prefix, case, work)
     if case.get("compare") == "stats":
-        ofx_renders = run_ofx_stats(prefix, case, work)
-        worst, where = compare_stats(case, run_nuke(nuke, case, work),
-                                     ofx_renders)
+        ofx_renders = _render(shared, case, "ofx stats",
+                              lambda: run_ofx_stats(prefix, case, work))
+        worst, where = compare_stats(
+            case, _render(shared, case, "nuke",
+                          lambda: run_nuke(nuke, case, work)), ofx_renders)
         # the statistics, for inspection (--keep)
         with open(os.path.join(work, case_slug(case) + ".stats.txt"),
                   "w") as f:
@@ -1739,7 +1797,8 @@ def run_case(nuke, prefix, case, work):
     if case.get("compare") == "slide":
         return run_slide_case(nuke, prefix, case, work)
     try:
-        ofx_results = ofx_by_frame(case, run_ofx(prefix, case, work))
+        ofx_results = ofx_by_frame(case, _render(
+            shared, case, "ofx", lambda: run_ofx(prefix, case, work)))
     except RenderFailed:
         if not case.get("render_fails"):
             raise
@@ -1747,7 +1806,8 @@ def run_case(nuke, prefix, case, work):
     else:
         if case.get("render_fails"):
             raise CaseError("hostDemo rendered, but the render must fail")
-    nuke_results = run_nuke(nuke, case, work)
+    nuke_results = _render(shared, case, "nuke",
+                           lambda: run_nuke(nuke, case, work))
     if ofx_results is None:  # "render_fails": no image, 0 as in the reference
         ofx_results = {key: [[0.] * 4 for _ in case_points(case)]
                        for key in nuke_results}

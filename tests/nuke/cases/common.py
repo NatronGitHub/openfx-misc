@@ -109,9 +109,13 @@ Cases: the CASES of each plug-in module are dicts with
   less); a NaN still fails;
 - "twin": required for a known difference, None for none: the keys that
   make its passing twin, "<name>, bound", out of it, or a list of them
-  ("<name>, bound 2", ...) (see README.md, twin(), value_twin() and
-  quality_twin(); "quality": None compares a quality case equal to the
-  reference at the same sample count).
+  ("<name>, bound 2", ...) (see README.md, twin(), value_twin(),
+  quality_twin() and stats_twin(); "quality": None compares a quality case
+  equal to the reference at the same sample count);
+- "stats_tolerance": for the twin of a "stats" case (harness.compare_stats),
+  statistic name -> the largest ratio of its difference to its allowed
+  difference, in place of "tolerance" for that statistic (the histogram's
+  comparison stays at "tolerance").
 """
 
 import math
@@ -1077,6 +1081,13 @@ def quality_twin(max_tolerance, mean_tolerance):
     """The twin of a known difference of a "quality" case: larger quality
     tolerances, in max and in mean (see conftest.Renderer.check())."""
     return {"quality": (max_tolerance, mean_tolerance)}
+
+
+def stats_twin(**tolerances):
+    """The twin of a known difference of a "stats" case: a tolerance for
+    each statistic that differs (e.g. mean=6.5), the others at the case's
+    tolerance (see "stats_tolerance")."""
+    return {"stats_tolerance": tolerances}
 
 
 def ofx_id(name):

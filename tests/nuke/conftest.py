@@ -34,6 +34,8 @@ class Renderer:
         self.prefix = prefix
         self.work = work
         self._knobs = {}  # Nuke node class -> knob dicts
+        # the renders of the last case, for its twins
+        self._shared = harness.SharedRenders()
         # the distances of the quality cases, one line each (see
         # _check_quality()), for this session only
         self._quality_path = os.path.join(work, "quality.tsv")
@@ -52,7 +54,7 @@ class Renderer:
             return
         try:
             worst, where = harness.run_case(self.nuke, self.prefix, case,
-                                            self.work)
+                                            self.work, self._shared)
         except harness.PluginMissing as ex:
             pytest.skip(str(ex))
         assert worst <= case["tolerance"], (
@@ -73,7 +75,7 @@ class Renderer:
         """
         try:
             result = harness.run_quality_case(self.nuke, self.prefix, case,
-                                              self.work)
+                                              self.work, self._shared)
         except harness.PluginMissing as ex:
             pytest.skip(str(ex))
         with open(self._quality_path, "a", encoding="utf-8") as f:

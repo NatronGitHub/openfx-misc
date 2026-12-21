@@ -3,7 +3,7 @@
 import math
 
 from cases.common import (DOCUMENTED, GEN, PAR, PARAM_OUTPUT, Script, case,
-                          cx, ofx_id, value_twin)
+                          cx, ofx_id, stats_twin)
 
 CASES = []
 
@@ -509,25 +509,34 @@ CASES += [
 # earlier NoiseOFX that rounded them to float matched these two cases), so
 # that is the likely cause. NoiseOFX's lattice points are in double, and
 # every octave adds: its mean is 0.524 and 0.595, its std 0.932 and 1.156
-# (1.47 and 1.83 times the reference's). 4 of their 6 statistics are past
-# the standard tolerance (mean, std, skew, kurtosis; the autocorrelations
-# are within), by up to 6.46 (30 octaves) and 11.3 (40) times it: their
-# twins allow 6.5 and 12. A twin scales every statistic's tolerance, the
-# autocorrelations' too (the twins have no per-statistic bounds); the
-# autocorrelation of the deep octaves is checked at the standard tolerance
-# by "octaves 20/40, size 50". "size 50, Period 0": NoiseOFX's default
-# Period, 0, gives SupportExt's hashed lattice, which has more contrast than
-# the reference's node at the same size (measured: std 0.1490 against
-# 0.1359, 9.6 % more; mean, skew, kurtosis and the autocorrelations within
-# the tolerance; worst 1.72 times the tolerance, on the std: the twin allows
-# 1.8). Period (0, 0, 16) matches it ("size 50" passes). At the full
-# defaults ("defaults, Period 0", size 350) the renders have too few cells
-# for the difference to show, and that case passes.
+# (1.47 and 1.83 times the reference's). The reference's rule is a defect:
+# Octaves asks for every octave, and under that rule which octaves add would
+# depend on the distance from the origin, so a translated pattern would
+# change.
+# 4 of their 6 statistics are past the standard tolerance, the
+# autocorrelations are within; the ratios of their differences to their
+# allowed differences are, at 30 and 40 octaves: mean 5.3 and 9.3, std 6.46
+# and 11.3, skew 1.9 and 3.1, kurtosis 1.7 and 2.8. The twins bound each of
+# those at 1.05 times it, rounded up to two significant digits (stats_twin),
+# and keep the autocorrelations at the standard tolerance.
+# "size 50, Period 0": NoiseOFX's default Period, 0, gives SupportExt's hashed
+# lattice, which has more contrast than the reference's node at the same size
+# (std 0.1490 against 0.1359, 9.6 % more; mean, skew, kurtosis and
+# the autocorrelations within the tolerance; worst 1.72 times the tolerance,
+# on the std: the twin allows 1.9 on the std, the others at the standard
+# tolerance). Period (0, 0, 16) matches it ("size 50" passes): the hashed
+# lattice is a choice of ours, an aperiodic pattern with no z repeat, and its
+# contrast is a property of that lattice, not a defect of either side (an
+# accepted difference). At the full defaults ("defaults, Period 0", size 350)
+# the renders have too few cells for the difference to show, and that case
+# passes.
 KNOWN = {
     DOCUMENTED: [
-        ("Noise size 50, Period 0", value_twin(1.8)),
-        ("Noise octaves 30, gain 1, size 20, Nyquist off", value_twin(6.5)),
-        ("Noise octaves 40, gain 1, size 20, Nyquist off", value_twin(12)),
+        ("Noise size 50, Period 0", stats_twin(std=1.9)),
+        ("Noise octaves 30, gain 1, size 20, Nyquist off",
+         stats_twin(mean=5.6, std=6.8, skew=2., kurtosis=1.9)),
+        ("Noise octaves 40, gain 1, size 20, Nyquist off",
+         stats_twin(mean=9.8, std=12., skew=3.3, kurtosis=3.)),
     ],
 }
 
