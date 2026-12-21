@@ -2,9 +2,11 @@
 
 The node that the reference's menu creates for EdgeDetect: a blur (Blur,
 size blursize, quality blurquality), the edge detection (EdgeDetect,
-with its threshold), then an erosion (Erode (blur), size erodesize, blur
-0, quality 15). Ours runs the code of BlurCImg 5, EdgeDetectCImg 5 and
-ErodeBlurCImg 5 for these stages (#598).
+with its threshold), then an erosion, which renders as Erode (blur) with
+blur 0 and quality 15, but with sizes (erodesize in pixels, -1) (see
+KNOWN). Ours runs the code of BlurCImg 5, EdgeDetectCImg 5 and
+ErodeBlurCImg 5 for these stages (#598), with sizes (erodesize,
+erodesize).
 """
 
 from cases.common import DOCUMENTED, EDGE_ALPHA_ONLY, case, twin
@@ -13,9 +15,9 @@ CASES = []
 
 _ID = "eu.cimg.EdgeDetectWrapper"
 
-# The issues of the two differences whose cause is not established yet.
-ISSUE_CORNERS = 688
+# The issue of the difference whose cause is not established yet.
 ISSUE_PREBLUR = 689
+
 
 
 def _edw(name, nuke, ofx, **kwargs):
@@ -87,32 +89,46 @@ CASES += [
 ]
 
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
+#
+# The reference's erosion. Rendered black-box, the menu node's edges render
+# as those of Erode (blur) (Blur 0, Quality 15) with sizes (Erode Size in
+# pixels, -1): the x size is not divided by the pixel aspect ratio, and the
+# y size dilates by 1 pixel whatever Erode Size, with Erode (blur)'s
+# per-axis rules (ErodeBlur.py): sizes of different signs keep the larger
+# one in pixels and raise the other axis to 0.2 pixel, and the thresholds
+# of a radius up to 1 have no continuity term at 1. The evidence: the edges
+# of a single-pixel impulse, dilated by Erode Size -0.5, -1, -1.5 and -2,
+# fit radii of (0.5, 1), (1, 1), (1.5, 1) and (2, 1) pixels within 3e-7
+# (square pixels); on stripes and on the checker, the renders at a pixel
+# aspect ratio of 768/720 are those at 1 (Erode Size -1, -2 and 2); and a
+# test build of ours with that geometry (not committed) matches every
+# DOCUMENTED case below at 1e-4, Erode Size 0 (the defaults), 1.5 and 2
+# included. It is a defect: Erode Size does not set the y size (at 0 the
+# edges still dilate by 1 pixel along y, and at 1.5 and 2 they erode along
+# y by only 0.2 pixel), and the x size ignores the pixel aspect ratio that
+# the pre-blur, like Blur and Erode (blur), applies.
+# Ours erodes by Erode Size along both axes (x divided by the pixel aspect
+# ratio), as ErodeBlurCImg does. The cases that dilate by 1 pixel (Erode Size
+# -1) differ only where the edges are not saturated: the corners of the
+# format. Their twins allow those pixels, each within a bound.
 KNOWN = {
     DOCUMENTED: [
         # Erode Size 0 (the default): ours leaves the edges unchanged, as
-        # the param says (values above 1 included). The reference's wrapper
-        # still dilates the edge matte at 0 and clamps it to [0, 1], though
-        # its Erode (blur) at Size 0 is an identity and the wrapper at Erode
-        # Size -1 gives our output at -1 (the "erodesize -1" cases): a
-        # uniform 0.5 edge becomes 0.939 (0.886 and 0.522 at the borders),
-        # wider along y than along x (on the grey checker, 3 rows above an
-        # edge row get 0.992, 0.114, 0.003; 1 column beside an edge column
-        # gets 0.427). All 1024 pixels differ (by up to 13 on the checker,
-        # 0.866 on the hues), so no twin: the other cases set Erode Size -1
-        # on both sides.
+        # the param says (values above 1 included). The reference renders
+        # as an x size of 0.2 pixel and a dilation by 1 pixel along y (see
+        # above), so that a uniform 0.5 edge becomes 0.939 (0.886 and
+        # 0.522 at the borders), wider along y than along x (on the grey
+        # checker, 3 rows above an edge row get 0.992, 0.114, 0.003; 1
+        # column beside an edge column gets 0.427), clamped to [0, 1]. All
+        # 1024 pixels differ (by up to 13 on the checker, 0.866 on the
+        # hues), so no twin: the other cases set an Erode Size on both
+        # sides.
         ("EdgeDetectWrapper defaults", None),
         ("EdgeDetectWrapper defaults on hues", None),
-    ],
-    # The corners of the format: with an erosion or a dilation, the
-    # reference's chain gives other values at the four corner pixels (and
-    # their neighbours, for the larger sizes) than an erosion of the edges
-    # with the nearest pixel repeated outside the image, which ours does
-    # there as ErodeBlur does; the bare EdgeDetect and Erode (blur) match
-    # ours at the corners. Measured: 4 pixels (8 with Erode Size 2, 12 on
-    # the grey checker), by up to 0.0397, 0.0258, 0.0243, 0.0449, 0.243,
-    # 0.108 and 0.923 (case order). The twins allow those pixels, each
-    # within a bound.
-    ISSUE_CORNERS: [
+        # The erosion's geometry (see above), at the corners of the format
+        # where the edges of these images are not saturated: 4 pixels (8
+        # with Erode Size 2, 12 on the grey checker), by up to 0.0397,
+        # 0.0258, 0.0243, 0.0449, 0.243, 0.108 and 0.923 (case order).
         ("EdgeDetectWrapper sobel, erodesize -1", twin(6, 0.040)),
         ("EdgeDetectWrapper prewitt, erodesize -1", twin(6, 0.026)),
         ("EdgeDetectWrapper sobel, threshold 1.5 on hues, erodesize -1",
@@ -144,8 +160,6 @@ KNOWN = {
 
 # The titles of its issues (xfail reasons).
 ISSUES = {
-    ISSUE_CORNERS: "EdgeDetectWrapper: the format corners differ with an "
-                   "erosion",
     ISSUE_PREBLUR: "EdgeDetectWrapper: the reduced pre-blur differs though "
                    "Blur matches",
 }
