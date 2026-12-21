@@ -26,7 +26,9 @@ tests+=(
 # levels to 0 (the analysis no longer applies), which would make the render an identity.
 _ds_in="Source=file:dsnoise.pfm+dsnoise.alpha.pfm Mask=none AnalysisSource=none AnalysisMask=none"
 _ds_lock="analysisLock=1 ylrNoiseLevelHigh=0.03 ylrNoiseLevelMedium=0.01 cbagNoiseLevelHigh=0.02 crbbNoiseLevelHigh=0.02 cbagNoiseLevelLow=0.005 crbbNoiseLevelVeryLow=0.002"
-_ds_rect="bottomLeft=0,0 size=128,96"
+# the analysis rectangle is canonical: 137 covers the 128 pixels of dsnoise.pfm at hostDemo's PAR of 16/15 (at 128,
+# the Source and the AnalysisMask fetched in the rectangle were 120 pixels wide)
+_ds_rect="bottomLeft=0,0 size=137,96"
 while IFS='|' read -r _name _d _check _args; do
     tests+=("DenoiseSharpen stages $_name|net.sf.openfx.DenoiseSharpen|filter|$_d|$_check||$(_stage_inputs "$_ds_in" "--frames 0 $_args")")
 done << EOF
@@ -63,9 +65,24 @@ small image|float|nonconst+notidentity|colorModel=3 $_ds_lock -i Source=file:mer
 analysis|float|nonconst|$_ds_rect -s analyzeNoiseLevels
 analysis linear wavelet Lab|float|nonconst|$_ds_rect useB3Spline=0 colorModel=1 -s analyzeNoiseLevels
 analysis mask alpha|float|nonconst|$_ds_rect NatronOfxParamProcessA=1 -i AnalysisMask=file:dsnoise.pfm+dsmask.alpha.pfm -s analyzeNoiseLevels
-analysis mask|float|nonconst+value:ylrNoiseLevelHigh=0.0183787+value:ylrNoiseLevelMedium=0.0204826|$_ds_rect -i AnalysisMask=file:dsnoise.pfm+dsmask.alpha.pfm -s analyzeNoiseLevels
-analysis mask, Mask Invert|float|nonconst+value:ylrNoiseLevelHigh=0.0183787+value:ylrNoiseLevelMedium=0.0204826|$_ds_rect -i AnalysisMask=file:dsnoise.pfm+dsmask.alpha.pfm maskInvert=1 -s analyzeNoiseLevels
+analysis mask|float|nonconst+value:ylrNoiseLevelHigh=0.0180037+value:ylrNoiseLevelMedium=0.0200157|$_ds_rect -i AnalysisMask=file:dsnoise.pfm+dsmask.alpha.pfm -s analyzeNoiseLevels
+analysis mask, Mask Invert|float|nonconst+value:ylrNoiseLevelHigh=0.0180037+value:ylrNoiseLevelMedium=0.0200157|$_ds_rect -i AnalysisMask=file:dsnoise.pfm+dsmask.alpha.pfm maskInvert=1 -s analyzeNoiseLevels
 analysis mask inverted|float|nonconst+value:ylrNoiseLevelHigh=0.0309121+value:ylrNoiseLevelMedium=0.0305711|$_ds_rect -i AnalysisMask=file:dsnoise.pfm+dsmask.alpha.pfm analysisMaskInvert=1 -s analyzeNoiseLevels
 analysis source|float|nonconst|$_ds_rect -i AnalysisSource=file:dsnoise.pfm+dsmask.alpha.pfm -s analyzeNoiseLevels
 EOF
+# The analysis inputs keep their own components and pixel aspect ratio, and the Output follows the Source: in the
+# general context, an RGB Source with an RGBA AnalysisSource renders RGB and opaque (the host's default would be
+# RGBA, "RGBA if any of the inputs is RGBA", and the RGB Source failed the render), and the analysis reads the
+# AnalysisSource's colours, the same noise levels as the RGBA Source's; an RGB AnalysisSource for an RGBA Source gives
+# the same colour noise levels and alpha 1 (no alpha noise). In the filter context, where the Output has the Source's
+# components, the premultiplication is the Source's, not the RGBA AnalysisSource's. The analysis rectangle is in canonical coordinates: at
+# PAR 2, x from 90 to 256 is pixels 45 to 128, wide enough for the analysis (read as pixels, 90 to 128 was too narrow),
+# and it gives the noise levels of the same pixels at the default PAR, x from 48 to 136.6.
+tests+=(
+    "DenoiseSharpen general RGB Source, RGBA AnalysisSource|net.sf.openfx.DenoiseSharpen|general|float|comps=RGB+premult=Opaque+nonconst+value:ylrNoiseLevelHigh=0.0180037+value:ylrNoiseLevelMedium=0.0200157||--components rgba,rgb,alpha -i Source=file:dsnoise.pfm#rgb -i AnalysisSource=file:dsnoise.pfm+dsnoise.alpha.pfm -i Mask=none -i AnalysisMask=file:dsnoise.pfm+dsmask.alpha.pfm --frames 0 $_ds_rect -s analyzeNoiseLevels"
+    "DenoiseSharpen RGBA Source, RGB AnalysisSource|net.sf.openfx.DenoiseSharpen|general|float|comps=RGBA+nonconst+value:ylrNoiseLevelHigh=0.0180037+value:ylrNoiseLevelMedium=0.0200157+value:alphaNoiseLevelHigh=0||--components rgba,rgb,alpha -i Source=file:dsnoise.pfm+dsnoise.alpha.pfm -i AnalysisSource=file:dsnoise.pfm#rgb -i Mask=none -i AnalysisMask=file:dsnoise.pfm+dsmask.alpha.pfm --frames 0 $_ds_rect NatronOfxParamProcessA=1 -s analyzeNoiseLevels"
+    "DenoiseSharpen filter RGB Source, RGBA AnalysisSource premult|net.sf.openfx.DenoiseSharpen|filter|float|comps=RGB+premult=Opaque+nonconst||$(_stage_inputs "Source=file:dsnoise.pfm#rgb Mask=none AnalysisSource=file:dsnoise.pfm+dsnoise.alpha.pfm AnalysisMask=none" "--frames 0 $_ds_lock")"
+    "DenoiseSharpen analysis rectangle at PAR 2|net.sf.openfx.DenoiseSharpen|filter|float|nonconst+value:ylrNoiseLevelHigh=0.0158848+value:ylrNoiseLevelMedium=0.0180935||$(_stage_inputs "$_ds_in" "--frames 0 --par=2 bottomLeft=90,0 size=166,96 -s analyzeNoiseLevels")"
+    "DenoiseSharpen analysis rectangle, same pixels at the default PAR|net.sf.openfx.DenoiseSharpen|filter|float|nonconst+value:ylrNoiseLevelHigh=0.0158848+value:ylrNoiseLevelMedium=0.0180935||$(_stage_inputs "$_ds_in" "--frames 0 bottomLeft=48,0 size=88.6,96 -s analyzeNoiseLevels")"
+)
 unset _ds_in _ds_lock _ds_rect _name _d _check _args
