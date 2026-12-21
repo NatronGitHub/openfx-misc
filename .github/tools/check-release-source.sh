@@ -59,6 +59,13 @@ if ! grep -qs OFX_X86_64_V2 openfx/cmake/OpenFX.cmake; then
     echo "ERROR: $PWD/openfx/cmake/OpenFX.cmake has no OFX_X86_64_V2 (msvc-build.sh x64)"
     status=1
 fi
+# the MSVC developer environment of release.yml's MSVC jobs: SupportExt's composite action, which
+# they use from the source's SupportExt (./SupportExt/.github/actions/msvc-dev), not from the
+# release tools
+if [ ! -f SupportExt/.github/actions/msvc-dev/action.yml ]; then
+    echo "ERROR: $PWD/SupportExt/.github/actions/msvc-dev/action.yml not found (the MSVC jobs' environment)"
+    status=1
+fi
 for v in OFXLOAD LOADTEST_ARCHDIR; do
     if [ -f .github/tools/loadtest.sh ] && ! grep -q "$v" .github/tools/loadtest.sh; then
         echo "ERROR: $PWD/.github/tools/loadtest.sh has no $v"

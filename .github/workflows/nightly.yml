@@ -708,7 +708,7 @@ jobs:
             msvc: x64
             platform: windows-x86_64-msvc
           - arch: arm64x
-            msvc: amd64_arm64 # the ARM64 cross tools (cl -arm64EC: Arm64EC)
+            msvc: arm64 # the x64-hosted ARM64 cross tools (cl -arm64EC: Arm64EC)
             platform: windows-arm64x-msvc
     steps:
       - name: Checkout branch
@@ -728,7 +728,7 @@ jobs:
         if: matrix.arch == 'x64'
         run: .github/tools/fetch-osmesa.sh "$OSMESA_RELEASE" windows-msvc-mt-x86_64 "$PWD/osmesa"
       - name: Set up MSVC (${{ matrix.msvc }})
-        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        uses: ./SupportExt/.github/actions/msvc-dev
         with:
           arch: ${{ matrix.msvc }}
       - name: Build
@@ -892,8 +892,8 @@ jobs:
         with:
           submodules: true
           persist-credentials: false
-      - name: Set up MSVC (ARM64)
-        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+      - name: Set up MSVC (ARM64, x64-hosted tools under emulation)
+        uses: ./SupportExt/.github/actions/msvc-dev
         with:
           arch: arm64
       - name: Download the arm64x downloads

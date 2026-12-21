@@ -56,10 +56,11 @@ name: Binary release
 # check-release-source.sh, rocky9-setup.sh, fetch-osmesa.sh, build-osmesa.sh, bundle-linux-libs.sh,
 # render-shadertoy-osmesa.sh, unloadtest.sh, msvc-build.sh, check-x86-64-v2.sh, package-release.sh
 # and .github/parameters are used ($TOOLS), so a fixed workflow can rebuild an older tag (one that
-# check-release-source.sh accepts: from the x86-64-v2 Windows build, openfx's OFX_X86_64_V2, on). The source
-# keeps its own CMakeLists.txt and test scripts (loadtest.sh, smoketest.sh: their lists belong to
-# its plug-ins; ofxload.cpp); check-release-source.sh fails at once when the source lacks the CMake options or
-# test scripts that this workflow uses (a tag older than the release tooling). On a tag push, or a
+# check-release-source.sh accepts: from SupportExt's msvc-dev action on). The source keeps its own
+# CMakeLists.txt and test scripts (loadtest.sh, smoketest.sh: their lists belong to its plug-ins;
+# ofxload.cpp) and its SupportExt, whose .github/actions/msvc-dev the MSVC jobs use;
+# check-release-source.sh fails at once when the source lacks the CMake options, test scripts or
+# that action (a tag older than the release tooling). On a tag push, or a
 # run on a tag ref, both are the tag.
 # The release job is the only one with write access (contents: write). A release that is not a
 # draft anymore (published) is never changed: the run fails. This workflow never creates tags
@@ -527,7 +528,7 @@ jobs:
             msvc: x64
             platform: windows-x86_64-msvc
           - arch: arm64x
-            msvc: amd64_arm64 # the ARM64 cross tools (cl -arm64EC: Arm64EC)
+            msvc: arm64 # the x64-hosted ARM64 cross tools (cl -arm64EC: Arm64EC)
             platform: windows-arm64x-msvc
     steps:
       - name: Checkout
@@ -564,7 +565,7 @@ jobs:
         if: matrix.arch == 'x64'
         run: '"$(cygpath -u "$VCPKG_INSTALLATION_ROOT")/vcpkg.exe" install expat:x64-windows'
       - name: Set up MSVC (${{ matrix.msvc }})
-        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        uses: ./SupportExt/.github/actions/msvc-dev
         with:
           arch: ${{ matrix.msvc }}
       - name: Build
@@ -654,8 +655,8 @@ jobs:
           ref: ${{ env.RELEASE_TAG && format('refs/tags/{0}', env.RELEASE_TAG) || github.ref }}
           submodules: true
           persist-credentials: false
-      - name: Set up MSVC (ARM64)
-        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+      - name: Set up MSVC (ARM64, x64-hosted tools under emulation)
+        uses: ./SupportExt/.github/actions/msvc-dev
         with:
           arch: arm64
       - name: Download the arm64x downloads

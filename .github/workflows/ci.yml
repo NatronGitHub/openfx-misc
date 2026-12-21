@@ -898,9 +898,9 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - name: Set up MSVC (ARM64 cross tools)
-        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        uses: ./SupportExt/.github/actions/msvc-dev
         with:
-          arch: amd64_arm64
+          arch: arm64
       - name: Build (ARM64, then Arm64X)
         # (in Git for Windows' bash, whose sh patches CImg.h)
         # (msvc-build.sh configures BUILD_TESTING=OFF: no Test bundle and no functional ctests here)
