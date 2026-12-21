@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <vector>
 #include <bitset>
+#include <optional>
 #ifdef DEBUG
 #include <iostream>
 #endif
@@ -1500,6 +1501,8 @@ void
 MergePlugin::changedParam(const InstanceChangedArgs &args,
                           const std::string &paramName)
 {
+    // clear a failed render's error (the convention of ofxsRenderFailsUnless, SupportExt's ofxsParamHelpers.h)
+    clearPersistentMessage();
     if (paramName == kParamOperation) {
         MergingFunctionEnum operation = ofxsChoiceToEnum(_operation->getValueAtTime(args.time), eMergeXOR).value_or(getDefaultOperation(_pluginType)); // also for a value that is not an option
         // depending on the operation, enable/disable alpha masking

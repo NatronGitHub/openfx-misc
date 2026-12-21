@@ -19,9 +19,9 @@ software may notice them (#318).
   transparent outside its RoD. Filters and resamplers thus blend the edge of the image with black,
   where software that repeats the edge pixels outside the image does not:
   - the transform nodes with Black outside checked, which is the default in Transform,
-    TransformMasked, CornerPin, Card3D and the obsolete STMap 2 (unchecked by default in DirBlur 1,
-    Reformat, GodRays, IDistort, LensDistortion and STMap 3); unchecked, they repeat the edge
-    pixels;
+    TransformMasked, CornerPin, Card3D, GodRays 2 and the obsolete STMap 2 (unchecked by default in
+    the obsolete DirBlur 1 and GodRays 1, Reformat, IDistort, LensDistortion and STMap 3); unchecked,
+    they repeat the edge pixels;
   - BlurCImg with Border Conditions: Black (its default); Nearest repeats the edge pixels, and is
     the default in AdjustRoD;
   - ConvolveCImg (no option).
@@ -437,7 +437,8 @@ suites=OfxImageEffectSuite,OfxPropertySuite,OfxParameterSuite,OfxMemorySuite,Ofx
   error from the load action gives a blank menu entry (see TestOpenGL.cpp).
 - after setPersistentMessage(), render is not called again until the message is cleared: plugins
   that may set one call clearPersistentMessage() in changedParam (e.g. SupportExt's
-  ofxsTransform3x3.cpp, Reformat, CImgExpression, CImgMatrix).
+  ofxsTransform3x3.cpp, Reformat, and the CImg filters' CImgFilterPluginHelperBase::changedParam
+  in CImg/CImgFilter.cpp).
 - kOfxActionInstanceChanged is not called when a linked animation changes, so the plugin can not
   cache values that depend on the parameter animation (see ofxsTransform3x3.cpp).
 - the image unique identifier (kOfxImagePropUniqueIdentifier) is "ffffffffffffffff", so it can not

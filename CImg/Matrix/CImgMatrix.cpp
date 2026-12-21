@@ -273,9 +273,6 @@ public:
     virtual void changedParam(const InstanceChangedArgs &args,
                               const std::string &paramName) OVERRIDE FINAL
     {
-        // must clear persistent message, or render() is not called by Nuke
-        ImageEffect::clearPersistentMessage();
-
         CImgFilterPluginHelper<CImgMatrixParams<dim>, false>::changedParam(args, paramName);
     }
 private:

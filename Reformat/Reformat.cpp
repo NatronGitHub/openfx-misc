@@ -26,6 +26,7 @@
 #include <iostream>
 #include <limits>
 #include <algorithm>
+#include <optional>
 
 #include "ofxsTransform3x3.h"
 #include "ofxsTransformInteract.h"

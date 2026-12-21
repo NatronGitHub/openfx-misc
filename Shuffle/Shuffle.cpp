@@ -1819,6 +1819,8 @@ void
 ShufflePlugin::changedParam(const InstanceChangedArgs &args,
                             const std::string &paramName)
 {
+    // clear a failed render's error (the convention of ofxsRenderFailsUnless, SupportExt's ofxsParamHelpers.h)
+    clearPersistentMessage();
     //Commented out as it cannot be done here: enableComponents() relies on the clip components but the clip
     //components might not yet be set if the user changed a clip pref slaved param. Instead we have to move it into the getClipPreferences
     /*if (paramName == kParamOutputComponents || paramName == kParamOutputChannels) {

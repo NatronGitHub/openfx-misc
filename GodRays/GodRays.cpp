@@ -947,6 +947,8 @@ void
 GodRaysPlugin::changedParam(const InstanceChangedArgs &args,
                             const std::string &paramName)
 {
+    // clear a failed render's error (the convention of ofxsRenderFailsUnless, SupportExt's ofxsParamHelpers.h)
+    clearPersistentMessage();
     if (paramName == kParamTransformResetCenterOld) {
         resetCenter(args.time);
         // Only set if necessary

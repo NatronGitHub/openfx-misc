@@ -529,6 +529,11 @@ jobs:
         # one view; issue #66).
         timeout-minutes: 10
         run: .github/tools/smoketest.sh --quick --ofx11 install
+      - name: Parameter changes clear a failed render's error (hostDemo)
+        # Each plug-in whose render can fail on an unknown option or invalid settings clears
+        # the persistent message in changedParam (.github/tools/clearmessage-test.py).
+        timeout-minutes: 5
+        run: python3 -I .github/tools/clearmessage-test.py install
       - name: Collect bundles
         if: env.UPLOAD_ARTIFACTS == 'true'
         # Not Test (nor Templates): it is installed (BUILD_TESTING=ON) for the load test, but it is for

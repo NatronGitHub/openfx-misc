@@ -1955,6 +1955,13 @@ private:
     virtual bool isIdentity(const IsIdentityArguments &args, Clip * &identityClip, double &identityTime, int& view, std::string& plane) OVERRIDE FINAL;
     virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL;
 
+    /** @brief clear a failed render's error: connecting the C or Bg input fixes "... input is required" */
+    virtual void changedClip(const InstanceChangedArgs & /*args*/,
+                             const std::string & /*clipName*/) OVERRIDE FINAL
+    {
+        clearPersistentMessage();
+    }
+
     /** @brief The sync private data action, called when the effect needs to sync any private data to persistent parameters */
     virtual void syncPrivateData(void) OVERRIDE FINAL
     {
@@ -2474,6 +2481,8 @@ void
 PIKPlugin::changedParam(const InstanceChangedArgs & /*args*/,
                         const std::string &paramName)
 {
+    // clear a failed render's error (the convention of ofxsRenderFailsUnless, SupportExt's ofxsParamHelpers.h)
+    clearPersistentMessage();
     //const double time = args.time;
 
     if ( (paramName == kParamScreenType) ||

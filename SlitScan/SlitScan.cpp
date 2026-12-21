@@ -286,6 +286,8 @@ private:
     virtual void changedParam(const InstanceChangedArgs &args,
                               const std::string &paramName) OVERRIDE FINAL
     {
+        // clear a failed render's error (the convention of ofxsRenderFailsUnless, SupportExt's ofxsParamHelpers.h)
+        clearPersistentMessage();
         if ( (paramName == kParamRetimeFunction) && (args.reason == eChangeUserEdit) ) {
             updateVisibility();
         }

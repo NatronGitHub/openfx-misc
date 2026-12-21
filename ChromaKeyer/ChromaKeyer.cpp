@@ -701,6 +701,13 @@ private:
     /* Override the render */
     virtual void render(const RenderArguments &args) OVERRIDE FINAL;
 
+    /** @brief clear a failed render's error (the convention of ofxsRenderFailsUnless, SupportExt's ofxsParamHelpers.h) */
+    virtual void changedParam(const InstanceChangedArgs & /*args*/,
+                              const std::string & /*paramName*/) OVERRIDE FINAL
+    {
+        clearPersistentMessage();
+    }
+
     /** @brief get the clip preferences */
     virtual void getClipPreferences(ClipPreferencesSetter &clipPreferences) OVERRIDE FINAL;
 
