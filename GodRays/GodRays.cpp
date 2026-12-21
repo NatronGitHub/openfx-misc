@@ -38,6 +38,8 @@
 #include "ofxsRGBAProcessing.h" // ofxsPremultDescribeParamChanged
 #include "ofxsThreadSuite.h"
 
+#include "LightUtils.h" // LightUtils::forRows
+
 using namespace OFX;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
@@ -1478,7 +1480,6 @@ struct GodRaysPassRange
 template <int nComponents, FilterEnum filter>
 void
 godRaysSampleDeringing(const GodRaysBuffer<nComponents>& I,
-                       const OfxRectI& box,
                        bool edge,
                        const OfxsFilterPrefilterTaps& ta,
                        double fa,
@@ -1601,7 +1602,7 @@ godRaysSample(const GodRaysBuffer<nComponents>& I,
         return;
     }
     if constexpr (clamp) {
-        godRaysSampleDeringing<nComponents, filter>(I, box, edge, ta, fa, fc, slope, jc, rows, c1, c2, ci1, ci2, out);
+        godRaysSampleDeringing<nComponents, filter>(I, edge, ta, fa, fc, slope, jc, rows, c1, c2, ci1, ci2, out);
 
         return;
     }
@@ -1629,50 +1630,6 @@ godRaysSample(const GodRaysBuffer<nComponents>& I,
         }
     }
 } // godRaysSample
-
-// Runs f(y1, y2) on the rows [y1, y2) of [rowBegin, rowEnd), split over the host's threads
-template <class F>
-class GodRaysRows
-    : public MultiThread::Processor
-{
-public:
-    GodRaysRows(int rowBegin,
-                int rowEnd,
-                const F& f)
-        : _rowBegin(rowBegin)
-        , _rowEnd(rowEnd)
-        , _f(f)
-    {
-    }
-
-    void multiThreadFunction(unsigned int threadID,
-                             unsigned int nThreads) OVERRIDE FINAL
-    {
-        int y1 = 0, y2 = 0;
-        MultiThread::getThreadRange(threadID, nThreads, _rowBegin, _rowEnd, &y1, &y2);
-        if (y1 < y2) {
-            _f(y1, y2);
-        }
-    }
-
-private:
-    int _rowBegin;
-    int _rowEnd;
-    const F& _f;
-};
-
-template <class F>
-void
-godRaysForRows(int rowBegin,
-               int rowEnd,
-               const F& f)
-{
-    if (rowBegin >= rowEnd) {
-        return;
-    }
-    GodRaysRows<F> rows(rowBegin, rowEnd, f);
-    rows.multiThread( (unsigned int)(std::min)(rowEnd - rowBegin, (int)MultiThread::getNumCPUs()) );
-}
 
 // The Steps passes of GodRays 2 (renderRecursive) at the render scale renderScale (fielded: a field of it) and the
 // pixel aspect ratio par: their inverse transforms, from the largest amount, 1/2, to the smallest, 1/2^Steps
@@ -1770,7 +1727,7 @@ godRaysFillImage0(ImageEffect& effect,
         return;
     }
     const Image* s = &src;
-    godRaysForRows(r.y1, r.y2, [&](int y1, int y2) {
+    LightUtils::forRows(r.y1, r.y2, [&](int y1, int y2) {
         float tmpPix[nComponents];
         for (int y = y1; y < y2; ++y) {
             if ( effect.abort() ) {
@@ -1828,7 +1785,7 @@ godRaysPass(ImageEffect& effect,
     const bool sampleOk = plan.invOk[i] && plan.readOk[i] && !Coords::rectIsEmpty(b) && !Coords::rectIsEmpty(img.r);
     const Matrix3x3 H = plan.inv[i];
     const bool edge = plan.edges[i];
-    godRaysForRows(r.y1, r.y2, [&](int y1, int y2) {
+    LightUtils::forRows(r.y1, r.y2, [&](int y1, int y2) {
         double s[nComponents];
         for (int y = y1; y < y2; ++y) {
             if ( effect.abort() ) {
@@ -1889,7 +1846,7 @@ godRaysWriteOutput(ImageEffect& effect,
                    const OfxsProcessChannels& process,
                    Image* dst)
 {
-    godRaysForRows(window.y1, window.y2, [&](int y1, int y2) {
+    LightUtils::forRows(window.y1, window.y2, [&](int y1, int y2) {
         float tmpPix[nComponents];
         for (int y = y1; y < y2; ++y) {
             if ( effect.abort() ) {

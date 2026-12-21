@@ -30,12 +30,13 @@
 #include <vector>
 
 #include "ofxsImageEffect.h"
-#include "ofxsMultiThread.h"
 #include "ofxsCoords.h"
 #include "ofxsMacros.h"
 #include "ofxsNoise.h" // OFX::Noise::hash32
 #include "ofxsPositionInteract.h"
 #include "ofxsThreadSuite.h"
+
+#include "LightUtils.h" // LightUtils::forRows, LightUtils::maskMean
 
 using namespace OFX;
 
@@ -451,48 +452,8 @@ sparklesValue(const SparklesRay& r,
     return r.gain * ( f * capWeight * sparklesAcross(across, thickness, sigma, reach, r.scale) );
 }
 
-template <class F>
-class SparklesRows
-    : public MultiThread::Processor
-{
-public:
-    SparklesRows(int rowBegin,
-                 int rowEnd,
-                 const F& f)
-        : _rowBegin(rowBegin)
-        , _rowEnd(rowEnd)
-        , _f(f)
-    {
-    }
-
-    void multiThreadFunction(unsigned int threadID,
-                             unsigned int nThreads) OVERRIDE FINAL
-    {
-        int y1 = 0, y2 = 0;
-        MultiThread::getThreadRange(threadID, nThreads, _rowBegin, _rowEnd, &y1, &y2);
-        if (y1 < y2) {
-            _f(y1, y2);
-        }
-    }
-
-private:
-    int _rowBegin;
-    int _rowEnd;
-    const F& _f;
-};
-
-// The weights of the visibility mask along one axis, around l with radius r (in pixels): w(d) = (1 - (d/r)^2)^2 for
-// |d| < r, d from l to the pixel centers (the nearest pixel alone if no center is within r). w holds the weights
-// of the pixels from lo, within the image's [b1, b2);
-// total is their sum over the whole axis (outside the image too, where the mask is black), in closed form when the
-// box is too large to sum.
-struct SparklesMaskAxis
-{
-    int lo = 0;
-    std::vector<double> w;
-    double total = 0.;
-};
-
+// The weight of the visibility mask at the distance d from the light, along x or along y, with the radius r (in
+// pixels): (1 - (d/r)^2)^2 for |d| < r, whose integral over (-r, r) is 16 r / 15
 inline double
 sparklesMaskWeight(double d,
                    double r)
@@ -504,98 +465,6 @@ sparklesMaskWeight(double d,
     const double q = 1. - t * t;
 
     return q * q;
-}
-
-inline void
-sparklesMaskAxis1D(double l,
-                   double r,
-                   int b1,
-                   int b2,
-                   SparklesMaskAxis* a)
-{
-    // the pixels whose centers can be within r of l (doubles: l and r may be of any size)
-    const double x1 = std::floor(l - r), x2 = std::ceil(l + r);
-    const double kSumMax = 1 << 22; // (the sum of more weights is the integral, 16 r / 15, within rounding)
-    a->total = 0.;
-    if ( (std::abs(x1) < 1e15) && (std::abs(x2) < 1e15) && (x2 - x1 <= kSumMax) ) {
-        for (double x = x1; x <= x2; x += 1.) {
-            a->total += sparklesMaskWeight(std::abs(x + 0.5 - l), r);
-        }
-    } else {
-        a->total = r * 16. / 15.;
-    }
-    a->lo = 0;
-    a->w.clear();
-    if ( (a->total == 0.) && (std::abs(l) < 1e15) ) {
-        // no pixel center within r (a radius below half a pixel, at a low render scale): the nearest pixel, as
-        // with a radius of 0
-        const double x = std::floor(l);
-        a->total = 1.;
-        if ( (x >= b1) && (x < b2) ) {
-            a->lo = (int)x;
-            a->w.push_back(1.);
-        }
-
-        return;
-    }
-    const double lo = (std::max)(x1, (double)b1), hi = (std::min)(x2, b2 - 1.);
-    if (lo <= hi) { // (false if l or r is NaN)
-        a->lo = (int)lo;
-        for (int x = a->lo; x <= (int)hi; ++x) {
-            a->w.push_back( sparklesMaskWeight(std::abs(x + 0.5 - l), r) );
-        }
-    }
-}
-
-// The mean of the channel c of src around (lx, ly), weighted by w along x (radius rx) and along y (radius ry), black
-// outside the image; with a radius of 0, the pixel at (lx, ly). Separable: the weights are computed once per axis and
-// only the pixels where the box meets the image are read, checking abort() once per row (0 if aborted).
-template <class PIX, int nComponents, int maxValue>
-double
-sparklesMaskMean(const ImageEffect& effect,
-                 const Image& src,
-                 int c,
-                 double lx,
-                 double ly,
-                 double rx,
-                 double ry)
-{
-    const OfxRectI& b = src.getBounds();
-    if ( !(rx > 0.) || !(ry > 0.) ) {
-        const double px = std::floor(lx), py = std::floor(ly);
-        if ( !(px >= b.x1) || !(px < b.x2) || !(py >= b.y1) || !(py < b.y2) ) {
-            return 0.;
-        }
-        const PIX* p = (const PIX*)src.getPixelAddress( (int)px, (int)py );
-
-        return p ? p[c] / (double)maxValue : 0.;
-    }
-    SparklesMaskAxis ax, ay;
-    sparklesMaskAxis1D(lx, rx, b.x1, b.x2, &ax);
-    sparklesMaskAxis1D(ly, ry, b.y1, b.y2, &ay);
-    if ( !(ax.total > 0.) || !(ay.total > 0.) ) {
-        return 0.;
-    }
-    double sum = 0.;
-    for (std::size_t j = 0; j < ay.w.size(); ++j) {
-        if ( effect.abort() ) {
-            return 0.;
-        }
-        if (ay.w[j] == 0.) {
-            continue;
-        }
-        const PIX* p = (const PIX*)src.getPixelAddress(ax.lo, ay.lo + (int)j);
-        if (!p) {
-            continue;
-        }
-        double row = 0.;
-        for (std::size_t i = 0; i < ax.w.size(); ++i, p += nComponents) {
-            row += ax.w[i] * p[c];
-        }
-        sum += ay.w[j] * row / maxValue;
-    }
-
-    return sum / (ax.total * ay.total);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -942,7 +811,7 @@ SparklesPlugin::renderForBitDepth(const RenderArguments &args)
     const double sy = fielded ? 0.5 * rs.y : rs.y;
 
     // the visibility mask: the mean of the channel around Position, weighted by (1 - d^2)^2 along x and y, d the
-    // distance relative to Mask Blur (as Flare's)
+    // distance relative to Mask Blur
     double mask = 1.;
     const int v = _visMask->getValueAtTime(time);
     if ( src.get() && (v != (int)VisMaskEnum::eVisMaskNone) ) {
@@ -962,7 +831,8 @@ SparklesPlugin::renderForBitDepth(const RenderArguments &args)
             const double radius = (std::max)(0., _visMaskSize->getValueAtTime(time) );
             const double lx = pos.x * rs.x / par, ly = pos.y * sy;
             const double rx = radius * rs.x / par, ry = radius * sy;
-            mask = sparklesMaskMean<PIX, nComponents, maxValue>(*this, *src, c, lx, ly, rx, ry);
+            mask = LightUtils::maskMean<PIX, nComponents, maxValue>(*this, *src, c, lx, ly, rx, ry,
+                                                                 sparklesMaskWeight, 16. / 15.);
         }
     }
     std::vector<SparklesRay> rays[3];
@@ -1046,10 +916,7 @@ SparklesPlugin::renderForBitDepth(const RenderArguments &args)
             }
         }
     };
-    SparklesRows<decltype(rows)> processor(window.y1, window.y2, rows);
-    if (window.y1 < window.y2) {
-        processor.multiThread( (unsigned int)(std::min)(window.y2 - window.y1, (int)MultiThread::getNumCPUs()) );
-    }
+    LightUtils::forRows(window.y1, window.y2, rows);
 } // SparklesPlugin::renderForBitDepth
 
 void

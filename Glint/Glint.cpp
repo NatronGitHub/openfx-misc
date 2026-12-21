@@ -31,13 +31,14 @@
 #include <vector>
 
 #include "ofxsImageEffect.h"
-#include "ofxsMultiThread.h"
 #include "ofxsCoords.h"
 #include "ofxsFilter.h"
 #include "ofxsMacros.h"
 #include "ofxsMaskMix.h"
 #include "ofxsRGBAProcessing.h"
 #include "ofxsThreadSuite.h"
+
+#include "LightUtils.h" // LightUtils::forRows
 
 using namespace OFX;
 
@@ -226,50 +227,6 @@ glintIntersect(const OfxRectI& a,
     }
 
     return r;
-}
-
-// Runs f(y1, y2) on the rows [y1, y2) of [rowBegin, rowEnd), split over the host's threads
-template <class F>
-class GlintRows
-    : public MultiThread::Processor
-{
-public:
-    GlintRows(int rowBegin,
-              int rowEnd,
-              const F& f)
-        : _rowBegin(rowBegin)
-        , _rowEnd(rowEnd)
-        , _f(f)
-    {
-    }
-
-    void multiThreadFunction(unsigned int threadID,
-                             unsigned int nThreads) OVERRIDE FINAL
-    {
-        int y1 = 0, y2 = 0;
-        MultiThread::getThreadRange(threadID, nThreads, _rowBegin, _rowEnd, &y1, &y2);
-        if (y1 < y2) {
-            _f(y1, y2);
-        }
-    }
-
-private:
-    int _rowBegin;
-    int _rowEnd;
-    const F& _f;
-};
-
-template <class F>
-void
-glintForRows(int rowBegin,
-             int rowEnd,
-             const F& f)
-{
-    if (rowBegin >= rowEnd) {
-        return;
-    }
-    GlintRows<F> rows(rowBegin, rowEnd, f);
-    rows.multiThread( (unsigned int)(std::min)(rowEnd - rowBegin, (int)MultiThread::getNumCPUs()) );
 }
 
 // The plan of one ray for a render window: the translations of its passes (in pixels, from half the ray to
@@ -710,7 +667,7 @@ glintSources(ImageEffect& effect,
         break;
     }
     const double invGamma = (p.gamma > 0.) ? 1. / p.gamma : 0.;
-    glintForRows(r.y1, r.y2, [&](int y1, int y2) {
+    LightUtils::forRows(r.y1, r.y2, [&](int y1, int y2) {
         for (int y = y1; y < y2; ++y) {
             if ( effect.abort() ) {
                 return;
@@ -779,7 +736,7 @@ glintPass(ImageEffect& effect,
             tyOk[y - r.y1] = ofxsFilterPrefilterTaps<eFilterCubic>(y + 0.5 - plan.t[i].y, 1., true, img.r.y1, img.r.y2, b.y1, b.y2, &ty[y - r.y1]);
         }
     }
-    glintForRows(r.y1, r.y2, [&](int y1, int y2) {
+    LightUtils::forRows(r.y1, r.y2, [&](int y1, int y2) {
         double s[nComponents];
         for (int y = y1; y < y2; ++y) {
             if ( effect.abort() ) {
@@ -939,7 +896,7 @@ GlintPlugin::renderForBitDepth(const RenderArguments &args)
     // the output
     const Image* s = src.get();
     const Image* m = mask.get();
-    glintForRows(window.y1, window.y2, [&](int y1, int y2) {
+    LightUtils::forRows(window.y1, window.y2, [&](int y1, int y2) {
         float tmpPix[nComponents];
         for (int y = y1; y < y2; ++y) {
             if ( abort() ) {

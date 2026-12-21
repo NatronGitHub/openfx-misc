@@ -32,12 +32,13 @@
 #include <vector>
 
 #include "ofxsImageEffect.h"
-#include "ofxsMultiThread.h"
 #include "ofxsCoords.h"
 #include "ofxsMacros.h"
 #include "ofxsNoise.h" // OFX::Noise::hash32
 #include "ofxsPositionInteract.h"
 #include "ofxsThreadSuite.h"
+
+#include "LightUtils.h" // LightUtils::forRows, LightUtils::maskMean
 
 using namespace OFX;
 
@@ -468,49 +469,9 @@ flareRotateHue(double a,
     rgb[2] = m20 * r + m21 * g + m22 * b;
 }
 
-// Runs f(y1, y2) on the rows [y1, y2) of [rowBegin, rowEnd), split over the host's threads
-template <class F>
-class FlareRows
-    : public MultiThread::Processor
-{
-public:
-    FlareRows(int rowBegin,
-              int rowEnd,
-              const F& f)
-        : _rowBegin(rowBegin)
-        , _rowEnd(rowEnd)
-        , _f(f)
-    {
-    }
-
-    void multiThreadFunction(unsigned int threadID,
-                             unsigned int nThreads) OVERRIDE FINAL
-    {
-        int y1 = 0, y2 = 0;
-        MultiThread::getThreadRange(threadID, nThreads, _rowBegin, _rowEnd, &y1, &y2);
-        if (y1 < y2) {
-            _f(y1, y2);
-        }
-    }
-
-private:
-    int _rowBegin;
-    int _rowEnd;
-    const F& _f;
-};
-
-// The weights of the visibility mask along one axis, around l with radius r (in pixels): w(d) = 1 - (3 t^2 - 2 t^3),
-// one minus the smoothstep of t = |d| / r, for |d| < r, d from l to the pixel centers (the nearest pixel alone if no
-// center is within r). w holds the weights of the pixels from lo, within the image's [b1, b2); total is their sum
-// over the whole axis (outside the image too, where the mask is black), in closed form when the box is too large to
-// sum.
-struct FlareMaskAxis
-{
-    int lo = 0;
-    std::vector<double> w;
-    double total = 0.;
-};
-
+// The weight of the visibility mask at the distance d from the light, along x or along y, with the radius r (in
+// pixels): 1 - (3 t^2 - 2 t^3), one minus the smoothstep of t = |d| / r, for |d| < r, whose integral over
+// (-r, r) is r
 inline double
 flareMaskWeight(double d,
                 double r)
@@ -521,98 +482,6 @@ flareMaskWeight(double d,
     }
 
     return 1. - t * t * (3. - 2. * t);
-}
-
-inline void
-flareMaskAxis1D(double l,
-                double r,
-                int b1,
-                int b2,
-                FlareMaskAxis* a)
-{
-    // the pixels whose centers can be within r of l (doubles: l and r may be of any size)
-    const double x1 = std::floor(l - r), x2 = std::ceil(l + r);
-    const double kSumMax = 1 << 22; // (the sum of more weights is the integral, r, within rounding)
-    a->total = 0.;
-    if ( (std::abs(x1) < 1e15) && (std::abs(x2) < 1e15) && (x2 - x1 <= kSumMax) ) {
-        for (double x = x1; x <= x2; x += 1.) {
-            a->total += flareMaskWeight(std::abs(x + 0.5 - l), r);
-        }
-    } else {
-        a->total = r;
-    }
-    a->lo = 0;
-    a->w.clear();
-    if ( (a->total == 0.) && (std::abs(l) < 1e15) ) {
-        // no pixel center within r (a radius below half a pixel, at a low render scale): the nearest pixel, as
-        // with a radius of 0
-        const double x = std::floor(l);
-        a->total = 1.;
-        if ( (x >= b1) && (x < b2) ) {
-            a->lo = (int)x;
-            a->w.push_back(1.);
-        }
-
-        return;
-    }
-    const double lo = (std::max)(x1, (double)b1), hi = (std::min)(x2, b2 - 1.);
-    if (lo <= hi) { // (false if l or r is NaN)
-        a->lo = (int)lo;
-        for (int x = a->lo; x <= (int)hi; ++x) {
-            a->w.push_back( flareMaskWeight(std::abs(x + 0.5 - l), r) );
-        }
-    }
-}
-
-// The mean of the channel c of src around (lx, ly), weighted by w along x (radius rx) and along y (radius ry), black
-// outside the image; with a radius of 0, the pixel at (lx, ly). Separable: the weights are computed once per axis and
-// only the pixels where the box meets the image are read, checking abort() once per row (0 if aborted).
-template <class PIX, int nComponents, int maxValue>
-double
-flareMaskMean(const ImageEffect& effect,
-              const Image& src,
-              int c,
-              double lx,
-              double ly,
-              double rx,
-              double ry)
-{
-    const OfxRectI& b = src.getBounds();
-    if ( !(rx > 0.) || !(ry > 0.) ) {
-        const double px = std::floor(lx), py = std::floor(ly);
-        if ( !(px >= b.x1) || !(px < b.x2) || !(py >= b.y1) || !(py < b.y2) ) {
-            return 0.;
-        }
-        const PIX* p = (const PIX*)src.getPixelAddress( (int)px, (int)py );
-
-        return p ? p[c] / (double)maxValue : 0.;
-    }
-    FlareMaskAxis ax, ay;
-    flareMaskAxis1D(lx, rx, b.x1, b.x2, &ax);
-    flareMaskAxis1D(ly, ry, b.y1, b.y2, &ay);
-    if ( !(ax.total > 0.) || !(ay.total > 0.) ) {
-        return 0.;
-    }
-    double sum = 0.;
-    for (std::size_t j = 0; j < ay.w.size(); ++j) {
-        if ( effect.abort() ) {
-            return 0.;
-        }
-        if (ay.w[j] == 0.) {
-            continue;
-        }
-        const PIX* p = (const PIX*)src.getPixelAddress(ax.lo, ay.lo + (int)j);
-        if (!p) {
-            continue;
-        }
-        double row = 0.;
-        for (std::size_t i = 0; i < ax.w.size(); ++i, p += nComponents) {
-            row += ax.w[i] * p[c];
-        }
-        sum += ay.w[j] * row / maxValue;
-    }
-
-    return sum / (ax.total * ay.total);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -981,7 +850,8 @@ FlarePlugin::renderForBitDepth(const RenderArguments &args)
             // the light and the blur radius in pixels at the render scale (a radius of 0: the pixel at the light)
             const double lx = 0.5 * (box.x1 + box.x2) * rs.x / par, ly = 0.5 * (box.y1 + box.y2) * sy;
             const double rx = 0.5 * (box.x2 - box.x1) * rs.x / par, ry = 0.5 * (box.y2 - box.y1) * sy;
-            mask = flareMaskMean<PIX, nComponents, maxValue>(*this, *src, c, lx, ly, rx, ry);
+            mask = LightUtils::maskMean<PIX, nComponents, maxValue>(*this, *src, c, lx, ly, rx, ry,
+                                                                 flareMaskWeight, 1.);
         }
     }
     std::vector<FlareElement> elements;
@@ -1022,10 +892,7 @@ FlarePlugin::renderForBitDepth(const RenderArguments &args)
             }
         }
     };
-    FlareRows<decltype(rows)> processor(window.y1, window.y2, rows);
-    if (window.y1 < window.y2) {
-        processor.multiThread( (unsigned int)(std::min)(window.y2 - window.y1, (int)MultiThread::getNumCPUs()) );
-    }
+    LightUtils::forRows(window.y1, window.y2, rows);
 } // FlarePlugin::renderForBitDepth
 
 template <int nComponents>
