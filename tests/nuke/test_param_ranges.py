@@ -219,7 +219,7 @@ REFERENCE_SIDES = {
     "net.sf.openfx.Invert": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.KeyMix": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.LensDistortion": {
-        "anamorphicSqueeze": ("insensitive", "insensitive"),
+        "anamorphicSqueeze": ("used", "insensitive"),
         "anamorphicTwist": ("insensitive", "insensitive"),
     },
     "net.sf.openfx.Histogram": {"mix": ("clamped", "clamped")},
@@ -293,9 +293,7 @@ REFERENCE_SIDES = {
         "shutterCustomOffset": ("used", "insensitive"),
     },
     "net.sf.openfx.VectorBlur": {
-        "uvOffset": ("insensitive", "insensitive"),
         "motionFalloff": ("clamped", "used"),
-        "shutterOffset": ("insensitive", "insensitive"),
         "growBbox": ("used", "insensitive"),
         "mix": ("insensitive", "insensitive"),
     },
@@ -458,20 +456,10 @@ USED_ELSEWHERE = {
                                     "outside the slider are whole half "
                                     "turns or within the tolerance of the "
                                     "bound"),
-        "anamorphicSqueeze": ("both", "the probe case has no anamorphic "
-                                      "lens; with one (\"LensDistortion "
-                                      "twist 20, scale 1.2,0.9, "
-                                      "undistort\"), the reference renders "
-                                      "0.05, 0 and -1 differently from "
-                                      "0.1, and 11 and 109 as 10 within "
-                                      "0.016; ours is black on 205 of its "
-                                      "323 pixels at 0.1, where the "
-                                      "reference is not (up to 2.77), and "
-                                      "differs from it on 4 pixels at the "
-                                      "default (up to 0.06), so that it "
-                                      "cannot probe the knob, whose range "
-                                      "is forced to 0.1..10 (" + _PROBES +
-                                      ")")},
+        "anamorphicSqueeze": ("high", "the reference's knob forces "
+                                      "0.1..10 (FORCE_RANGE): on the probe "
+                                      "case, 11 and 109 render as 10 "
+                                      "within 0.016")},
     "net.sf.openfx.MinColor": {
         "target": ("both", "only Find Pixel Delta reads it, and sets Delta "
                            "to Target minus the image's minimum: the render "
@@ -504,18 +492,7 @@ USED_ELSEWHERE = {
     "net.sf.openfx.VectorBlur": {
         "growBbox": ("high", "it grows the region of definition only, "
                              "which the probes do not compare (0 to 200 "
-                             "render the same pixels, measured)"),
-        **{_p: ("both", "the probe case cannot tell; with Scale 2 and a "
-                        "Motion Falloff of 0.5 (\"VectorBlur2 uv = "
-                        "forward, gaussian, falloff 0.5, scale 2\", the "
-                        "probe case of Motion Falloff), the reference uses "
-                        "both sides, and ours differs from it there, at "
-                        "the slider's ends already: UV Offset -1 and 1 on "
-                        "240 of 1024 pixels (up to 0.053), 2 on 422 (up to "
-                        "0.26), 21 on 1022 (up to 0.74); every Shutter "
-                        "Offset probed (-11, -2, 1, 10) on 226 to 256 "
-                        "pixels, up to 3 (" + _PROBES + ")")
-           for _p in ("uvOffset", "shutterOffset")}},
+                             "render the same pixels, measured)")},
 }
 
 # The "error" sides whose bound is open (the value at the bound is valid,
@@ -1090,10 +1067,15 @@ PARAM_PROBE_CASE_NAMES = {
     cases.ofx_id("STMap"): {
         "blurScale": "STMap uv = rgb, blur = blue (1), inside the border"},
     # Motion Falloff needs a Scale that moves the pixels and a falloff
-    # below 1
+    # below 1, and so do UV Offset and Shutter Offset
     cases.ofx_id("VectorBlur"): {
-        "motionFalloff": "VectorBlur2 uv = forward, gaussian, falloff 0.5, "
-                         "scale 2"},
+        _p: "VectorBlur2 uv = forward, gaussian, falloff 0.5, scale 2"
+        for _p in ("motionFalloff", "uvOffset", "shutterOffset")},
+    # Anamorphic Squeeze needs an anamorphic lens, which the probe case has
+    # not
+    cases.ofx_id("LensDistortion"): {
+        "anamorphicSqueeze": "LensDistortion twist 20, scale 1.2,0.9, "
+                             "undistort"},
     # Minimum and Maximum above 1 need Laplacian magnitudes above 1: the
     # kernel's box (outside it, ours is black, cases/SharpenCImg.py)
     "net.sf.cimg.CImgSharpen": {
@@ -1998,13 +1980,31 @@ DOCUMENTED_RENDERS = {
         "a script sets a larger value, which the reference renders "
         "differently from 1 (448 of 1024 pixels, up to 0.053 at 2 and "
         "0.072 at 10.2), and ours, which the hard range follows, renders "
-        "as 1",
+        "as 1; on the same case (\"VectorBlur2 uv = forward, gaussian, "
+        "falloff 0.5, scale 2\"), a UV Offset, which both hosts scale by "
+        "the Motion Amount, moves the segments across the edges, at the "
+        "slider's ends already (-1 and 1): the pixels that differ are those "
+        "whose segments the edges cut, the same documented edge difference "
+        "(up to 0.053 at -1 and 1, 0.26 at 2, 0.74 at 21); and a Shutter "
+        "Offset outside [-1, 0] moves the segments off their own pixels: "
+        "the pixels that differ are the holes, which no segment reaches "
+        "and which ours, with Normalize, keeps from the Source where the "
+        "reference gives 0, the documented \"Holes\" difference of "
+        "VectorBlur/VectorBlur.md (up to 3, the Source's range)",
         "motionAmount=-1000 motionAmount=100 motionAmount=101 "
-        "motionAmount=1100 motionFalloff=10.2 motionFalloff=2",
+        "motionAmount=1100 motionFalloff=10.2 motionFalloff=2 "
+        "shutterOffset=-11 shutterOffset=-2 shutterOffset=1 "
+        "shutterOffset=10 uvOffset=-1 uvOffset=-2 uvOffset=-21 uvOffset=1 "
+        "uvOffset=2 uvOffset=21",
         {"motionAmount=-1000": (760, 0.39), "motionAmount=100": (750, 0.36),
          "motionAmount=101": (750, 0.36), "motionAmount=1100": (760, 0.39),
          "motionFalloff=10.2": (453, 0.072),
-         "motionFalloff=2": (453, 0.054)}),
+         "motionFalloff=2": (453, 0.054),
+         "shutterOffset=-11": (259, 3.1), "shutterOffset=-2": (229, 3.1),
+         "shutterOffset=1": (229, 3.1), "shutterOffset=10": (259, 3.1),
+         "uvOffset=-1": (243, 0.054), "uvOffset=1": (243, 0.054),
+         "uvOffset=-2": (427, 0.27), "uvOffset=2": (427, 0.27),
+         "uvOffset=-21": (1023, 0.70), "uvOffset=21": (1023, 0.75)}),
     "net.sf.openfx.ExposurePlugin": (
         "#318: a Red, Green or Blue of 42.966: the multiplier exceeds the "
         "float range, so ours renders +inf (the float result of the formula, "
@@ -2023,10 +2023,29 @@ DOCUMENTED_RENDERS = {
         "converged estimates differ near the fold (0.073 at k1 -0.5, 1.48 at "
         "k2 -0.5, with no black pixel); from 10.5 on, the reference is black "
         "on 64 pixels: the documented \"Beyond a fold\" difference of "
-        "Distortion/Distortion.md",
+        "Distortion/Distortion.md; the same difference with an anamorphic "
+        "lens (\"LensDistortion twist 20, scale 1.2,0.9, undistort\", "
+        "the probe case of Anamorphic Squeeze, whose knob forces 0.1..10, "
+        "FORCE_RANGE, and renders 11 and 109 as 10): ours is black where "
+        "its solver finds no inverse, and there the reference's "
+        "render is either black too or not an inverse of the model (its "
+        "positions land 1.2 to 1.6 pixels off, the median), never a valid "
+        "inverse; at the default Squeeze (2) on 4 pixels, up to 0.06, at "
+        "0.1 on 205 of the 323 pixels, up to 2.77, and below 0.1, which "
+        "ours renders as 0.1 and the reference as given, on 223, up to "
+        "2.56",
+        "anamorphicSqueeze=-0.9 anamorphicSqueeze=-1 anamorphicSqueeze=-98.9 "
+        "anamorphicSqueeze=0 anamorphicSqueeze=0.1 "
+        "anamorphicSqueeze=default "
         "k1=-0.5 k1=-1.5 k1=-10.5 k1=0.5 k1=1.5 k1=10.5 k2=-0.5 k2=-1.5 "
         "k2=-10.5 k2=0.5 k2=1.5 k2=10.5",
-        {"k1=-0.5": (340, 0.08), "k1=-1.5": (482, 1.8),
+        {"anamorphicSqueeze=-0.9": (226, 2.6),
+         "anamorphicSqueeze=-1": (226, 2.6),
+         "anamorphicSqueeze=-98.9": (226, 2.6),
+         "anamorphicSqueeze=0": (226, 2.6),
+         "anamorphicSqueeze=0.1": (208, 2.8),
+         "anamorphicSqueeze=default": (6, 0.088),
+         "k1=-0.5": (340, 0.08), "k1=-1.5": (482, 1.8),
          "k1=-10.5": (105, 1.25), "k1=0.5": (400, 3.1), "k1=1.5": (285, 2.9),
          "k1=10.5": (100, 2.4), "k2=-0.5": (475, 1.6), "k2=-1.5": ALL_DIFFER,
          "k2=-10.5": (105, 1.3), "k2=0.5": (380, 2.9), "k2=1.5": (350, 2.6),
