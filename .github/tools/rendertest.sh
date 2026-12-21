@@ -314,6 +314,12 @@ pfm("hot64.alpha.pfm", 64, 48, lambda x, y, c: 2. if (x, y) in ((10, 24), (18, 2
 pfm("hot256.pfm", 256, 256, lambda x, y, c: {(90, 90): fmax, (200, 90): -fmax}.get((x, y), 0.5))
 pfm("hot256.alpha.pfm", 256, 256, lambda x, y, c: 2. if (x, y) in ((90, 90), (200, 90)) else 1., nc=1)
 pfm("depthsplit64.pfm", 64, 48, lambda x, y, c: 2. if x < 20 else 1.)
+# hdredge64.pfm: a 64x48 PF of 4.0 at x < 20 and 0.07 elsewhere (with depthsplit64.pfm: a dark in-focus
+# region next to a bright blurred background); hdredgehot64.pfm, hdredgehot64.alpha.pfm: the same, opaque,
+# with the colour FLT_MAX at (20,24) at alpha 2, which premultiplies to +inf, on the edge of the region
+pfm("hdredge64.pfm", 64, 48, lambda x, y, c: 4. if x < 20 else .07)
+pfm("hdredgehot64.pfm", 64, 48, lambda x, y, c: fmax if (x, y) == (20, 24) else (4. if x < 20 else .07))
+pfm("hdredgehot64.alpha.pfm", 64, 48, lambda x, y, c: 2. if (x, y) == (20, 24) else 1., nc=1)
 # hotimp64.pfm, hotimp64.alpha.pfm: a 64x48 PF of transparent black, with an impulse of 1e6 at
 # (32,24) at alpha 1 and the colours FLT_MAX at (10,24) at alpha 2, which premultiply to +inf
 # (DefocusCImg's Full Precision: beyond both kernels the image is exactly 0, where an FFT's

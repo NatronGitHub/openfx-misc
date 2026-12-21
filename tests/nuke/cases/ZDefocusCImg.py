@@ -146,6 +146,20 @@ IMAGES["zdepth_split"] = _split_depth(.5, 1.)
 
 IMAGES["zdepth_split_far1"] = _split_depth(.5, .75)
 
+# an in-focus left half (focus 1) and a right half blurred by Size/2
+IMAGES["zdepth_split_focus"] = _split_depth(1., 2.)
+
+
+def _hdr_edge(x, y):
+    """A dark left half (0.07) and a bright right half (4.0), opaque."""
+    del y  # columns
+    v = .07 if x < WIDTH // 2 else 4.
+    return v, v, v, 1.
+
+
+IMAGES["hdr_edge"] = {"nuke": ("x < %d ? 0.07 : 4.0" % (WIDTH // 2),) * 3
+                      + ("1",), "py": _hdr_edge}
+
 
 def zdefocus_param_case(name, nuke_params, ofx_params, depth,
                         image="impulse", filter=None, mask=None, **kwargs):
@@ -535,6 +549,18 @@ CASES += [
     zdefocus_param_case("blur inside, level 0 (ZDefocusCImg Blur Inside)",
                         dict(_DEPTH1[0]), dict(_DEPTH1[1]), "depth_r02",
                         tolerance=1e-5),
+    # An in-focus dark half (0.07, depth 1) next to a bright half (4.0)
+    # blurred by 10 pixels (depth 2), with Blur Inside off and on: the
+    # in-focus pixels keep their values (#765).
+    zdefocus_param_case("in-focus edge, bright background (ZDefocusCImg "
+                        "Blur Inside)",
+                        dict(_DEPTH1[0], blur_dof=False),
+                        dict(_DEPTH1[1], blurInside=0),
+                        "zdepth_split_focus", image="hdr_edge"),
+    zdefocus_param_case("in-focus edge, bright background, blur inside "
+                        "(ZDefocusCImg Blur Inside)",
+                        dict(_DEPTH1[0]), dict(_DEPTH1[1]),
+                        "zdepth_split_focus", image="hdr_edge"),
     # Depth of Field 0.4: the blur radius is Size*(|1 - C/Z| - 0.2) = 6.
     zdefocus_param_case("depth of field 0.4 (ZDefocusCImg Depth of Field)",
                         dict(_DEPTH1[0], dof=.4),
@@ -735,6 +761,23 @@ KNOWN = {
         # 4.95e-3 at the center (9 of the 1024 pixels differ).
         ("ZDefocus2 blur inside, in focus (ZDefocusCImg Blur Inside)",
          twin(11, 0.005)),
+        # An in-focus dark half (0.07) next to a bright half (4.0) blurred
+        # by 10 pixels. The reference renders the edge column of the in-focus
+        # half 0.5677, 0.07 + a*(4.0 - 0.07) with a = 0.126653 (the side
+        # weight of its Blur Inside kernel, see "blur inside, in focus"),
+        # with Blur Inside off as on: the background's light reaches the
+        # in-focus pixels in front of it (a defect). With Blur Inside on, it
+        # also renders the background column next to the edge 3.2485, a mix
+        # with the in-focus side. ZDefocusCImg leaves the in-focus pixels as
+        # they are, and its Blur Inside blurs them among themselves, in both
+        # builds, so that the edge keeps its values both ways: 0.07 and 4.0
+        # (#765; ZDefocus-compat.md 2.2). Off: 32 of the 1024 pixels differ
+        # (the edge column), by up to 0.498; on: 64 (the two columns), by up
+        # to 0.752.
+        ("ZDefocus2 in-focus edge, bright background (ZDefocusCImg Blur "
+         "Inside)", twin(34, 0.5)),
+        ("ZDefocus2 in-focus edge, bright background, blur inside "
+         "(ZDefocusCImg Blur Inside)", twin(66, 0.76)),
         # Bloom Gain: both multiply a highlight by
         # 1 + (gain - 1)*R/Maximum Size, with R the blur radius of its
         # kernel level, so the cases at Maximum Size 40 and 80 pass. The

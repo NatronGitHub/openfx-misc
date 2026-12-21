@@ -37,6 +37,15 @@ tests+=(
     # (radius 0.05, kernel level 0, which is not blurred) gets it too, as one in focus
     "CImgZDefocus blur inside, slightly out of focus|net.sf.cimg.CImgZDefocus|general|float|max=0.5625,0.5625,0.5625,1+tol=1e-6||--frames 0 -i Source=file:impulse.pfm -i Depth=solid:2.01,2.01,2.01,1 -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=2 size=10 maxSize=20"
 
+    # Blur Inside blurs the unblurred pixels among themselves: at the edge of a dark in-focus region
+    # (0.07, x >= 20) next to a bright background (4.0, x < 20, blurred by 4 pixels), neither takes
+    # in the other (blurring the layer as it is gave 0.283 on the edge column and 3.24 next to it)
+    "CImgZDefocus blur inside, in-focus edge|net.sf.cimg.CImgZDefocus|general|float|tol=1e-5+mean=0.07,0.07,0.07,1||--frames 0 -i Source=file:hdredge64.pfm -i Depth=file:depthsplit64.pfm -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=8 maxSize=40 --window 20,0,21,48"
+    "CImgZDefocus blur inside, background next to the edge|net.sf.cimg.CImgZDefocus|general|float|tol=1e-5+mean=4,4,4,1||--frames 0 -i Source=file:hdredge64.pfm -i Depth=file:depthsplit64.pfm -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=8 maxSize=40 --window 19,0,20,48"
+    # An infinite pixel on that edge (+inf at (20,24)) stays within the region: the background
+    # pixels next to it keep their 4.0 (0 times its infinite blur would be NaN)
+    "CImgZDefocus blur inside, infinite edge pixel|net.sf.cimg.CImgZDefocus|general|float|tol=1e-5+mean=4,4,4,1||--frames 0 -i Source=file:hdredgehot64.pfm+hdredgehot64.alpha.pfm -i Depth=file:depthsplit64.pfm -i Filter=none -i Mask=none depthType=1 useFocusPoint=0 focus=1 size=8 maxSize=40 --window 19,23,20,26"
+
     # Bloom Gain: a highlight is multiplied by 1 + (gain - 1)*R/(Maximum Size), R the radius of its
     # level. One of the last level (a blur of 20*(1 - 1/4) = 15, beyond Maximum Size 10), of radius
     # r0 + (M - r0)^2/M = 9.1502 (r0 = 10/23, M = 10 - r0), gets 1 + 3*9.1502/10 = 3.74506; one of

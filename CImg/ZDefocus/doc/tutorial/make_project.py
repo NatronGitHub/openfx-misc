@@ -208,10 +208,7 @@ ZDEFOCUS: dict[str, tuple[str, dict[str, Any]]] = {
     ),
     "ZDefocusSlats": ("hs_055_003_slats", dict(HYPERSIM)),
     "ZDefocusRibs": ("sp_0021_0103_ribs", dict(SPRING)),
-    "ZDefocusLibrary": (
-        "hs_027_009_library",
-        dict(HYPERSIM, blurInside=False),
-    ),
+    "ZDefocusLibrary": ("hs_027_009_library", dict(HYPERSIM)),
     # 6. Filter shapes
     "ZDefocusHighlights": (
         "sp_0038_0101_creature",
