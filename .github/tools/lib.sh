@@ -92,6 +92,8 @@ run_with_watchdog() {
     done
     if kill -0 "$pid" 2> /dev/null; then
         echo "run_with_watchdog: $1 (pid $pid) did not end ${_lib_kill_wait:-10}s after the kill: not waited for" >&2
+        # (what each taskkill said, to tell a refused kill from a process that could not end)
+        [ -z "$_lib_kill_log" ] || printf '%s' "$_lib_kill_log" >&2
     else
         wait "$pid" 2> /dev/null || true
     fi
@@ -106,7 +108,8 @@ run_with_watchdog() {
 # way; a failed lookup is reported on stderr. Elsewhere, only PID, with SIGKILL (not its
 # children: run_with_timeout uses perl's alarm there, and this is only its Windows fallback).
 kill_tree() {
-    local winpids w
+    local winpids w out st
+    _lib_kill_log=
     case "$_lib_uname" in
         *_NT-*)
             # (|| true: a failing ps must not leave a caller with errexit before taskkill. awk, not
@@ -120,7 +123,11 @@ kill_tree() {
                 echo "kill_tree: no Windows process ID for pid $1 (/proc/$1/winpid, ps)" >&2
             fi
             for w in $winpids; do
-                MSYS2_ARG_CONV_EXCL='*' taskkill /F /T /PID "$w" > /dev/null 2>&1 || true
+                # (its output and status in _lib_kill_log, which run_with_watchdog prints if the
+                # process outlives the kill)
+                st=0
+                out=$(MSYS2_ARG_CONV_EXCL='*' taskkill /F /T /PID "$w" 2>&1) || st=$?
+                _lib_kill_log+="kill_tree: taskkill /F /T /PID $w: exit status $st${out:+: $(printf '%s' "$out" | tr -d '\r' | tr '\n' ' ')}"$'\n'
             done
             kill -KILL "$1" 2> /dev/null || true
             ;;

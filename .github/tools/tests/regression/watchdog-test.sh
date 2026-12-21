@@ -12,7 +12,9 @@
 #   command, and of its MSYS2 children, from ps, and kills them all: nothing is left running;
 # - when ps finds no Windows process ID, kill_tree says so;
 # - a command that survives the kill (kill_tree stubbed out) does not block: 142 after the bound
-#   (_lib_kill_wait), with a message.
+#   (_lib_kill_wait), with a message;
+# - a command that survives a kill that taskkill refused: the message also gives what taskkill said
+#   and its exit status.
 # Usage: .github/tools/tests/regression/watchdog-test.sh (from anywhere). Needs bash 5.1 or later
 # first in PATH (on macOS, e.g. MacPorts' bash), and ps with -A -o, awk and pgrep.
 set -eo pipefail
@@ -97,6 +99,9 @@ check no-winpid 142 8 'no Windows process ID' "ps() { :; }; run_with_watchdog 1 
 # (its output goes elsewhere: a process that survives keeps the pipe of $(...) open, see lib.sh)
 check unkillable 142 9 'did not end 2s after the kill' \
       "kill_tree() { :; }; _lib_kill_wait=2; run_with_watchdog 1 sh -c 'exec $nap 64 > /dev/null 2>&1'"
+# a process that outlives a kill that taskkill refused: what taskkill said, and its status
+check refused 142 9 'taskkill /F /T /PID .*: exit status 5: ERROR: Access is denied' \
+      "taskkill() { echo 'ERROR: Access is denied.'; return 5; }; kill() { [ \"\$1\" = -KILL ] || builtin kill \"\$@\"; }; _lib_kill_wait=2; run_with_watchdog 1 sh -c 'exec $nap 65 > /dev/null 2>&1'"
 pkill -f "$nap" || true
 
 [ $fail = 0 ] && echo "all cases passed"
