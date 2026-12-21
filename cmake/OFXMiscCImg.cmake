@@ -48,6 +48,7 @@ if(NOT CIMGVERSION MATCHES "^[0-9a-fA-F]+$")
   message(FATAL_ERROR "Could not read CIMGVERSION from ${CIMG_DIR}/CImgVersion.mk")
 endif()
 cimg_mk_var(CIMG_SHA256 _cimg_sha256)
+cimg_mk_var(INPAINT_SHA256 _inpaint_sha256)
 cimg_mk_var(CIMG_PATCHES_FROM CIMG_PATCHES_FROM)
 set(CIMG_URL "https://raw.githubusercontent.com/dtschump/CImg/${CIMGVERSION}")
 
@@ -137,12 +138,26 @@ foreach(_script IN LISTS _cimg_applied_patches)
     file(REMOVE "${CIMG_DIR}/CImg.h")
   endif()
 endforeach()
+# Inpaint/inpaint.h is downloaded again when CIMGVERSION changes (above; INPAINT_SHA256 changes
+# with it), or when Inpaint/inpaint.h.patch is newer than it
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CIMG_DIR}/Inpaint/inpaint.h.patch")
+if(EXISTS "${CIMG_DIR}/Inpaint/inpaint.h" AND
+    "${CIMG_DIR}/Inpaint/inpaint.h.patch" IS_NEWER_THAN "${CIMG_DIR}/Inpaint/inpaint.h")
+  file(REMOVE "${CIMG_DIR}/Inpaint/inpaint.h")
+endif()
 if(NOT EXISTS "${CIMG_DIR}/Inpaint/inpaint.h")
   find_program(PATCH_EXECUTABLE patch)
   if(NOT PATCH_EXECUTABLE)
     message(FATAL_ERROR "patch is required to prepare CImg/Inpaint/inpaint.h")
   endif()
   cimg_download("${CIMG_URL}/plugins/inpaint.h" "${CIMG_DIR}/Inpaint/inpaint.h")
+  # the download, before the patch, is checked against INPAINT_SHA256 (CImgVersion.mk)
+  file(SHA256 "${CIMG_DIR}/Inpaint/inpaint.h" _sum)
+  if(NOT _sum STREQUAL _inpaint_sha256)
+    file(REMOVE "${CIMG_DIR}/Inpaint/inpaint.h")
+    message(FATAL_ERROR "checksum mismatch for ${CIMG_URL}/plugins/inpaint.h: got ${_sum}, expected "
+      "INPAINT_SHA256=${_inpaint_sha256} (CImg/CImgVersion.mk)")
+  endif()
   execute_process(COMMAND "${PATCH_EXECUTABLE}" -p0 -d "${CIMG_DIR}"
     INPUT_FILE "${CIMG_DIR}/Inpaint/inpaint.h.patch"
     RESULT_VARIABLE _patch_result)

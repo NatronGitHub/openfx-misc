@@ -159,6 +159,6 @@ if [ $status != 0 ]; then
     echo
     echo "CImg.h is no longer patched as openfx-gmic's ($repo $ref = $sha):"
     echo "update CImg/patches and CImg/CImgVersion.mk (CIMG_PATCHES_FROM, CIMG_PATCHES,"
-    echo "CIMGVERSION), see CImg/CImgVersion.mk."
+    echo "CIMGVERSION, and with it CIMG_SHA256 and INPAINT_SHA256), see CImg/CImgVersion.mk."
 fi
 exit $status

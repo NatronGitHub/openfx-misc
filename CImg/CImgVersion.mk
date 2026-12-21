@@ -32,6 +32,10 @@ CIMGVERSION=86d066da5377ce964e02b9edd589a1529266becb
 # sha256 of the CImg.h of CIMGVERSION, as downloaded (before the patches): the CMake configure
 # checks it, and fails before patching on a mismatch. Update it with CIMGVERSION.
 CIMG_SHA256=e260a53cb85ff2dfd811e26665b48c939b0e52f21f03ef03dd9e5c16f076a7c3
+# sha256 of CImg's plugins/inpaint.h at CIMGVERSION, as downloaded (before
+# CImg/Inpaint/inpaint.h.patch): the CMake configure checks it, and fails before patching on a
+# mismatch. Update it with CIMGVERSION.
+INPAINT_SHA256=9885094d2e8972dfe930af0afb90e8f14e6b7224455fe618a1881544b7663b13
 
 # CImg.h is patched with the same scripts as NatronGitHub/openfx-gmic, which uses the same CImg
 # version (the CImg.h of its GMICVER tarball), so that both get the same CImg code: the scripts in
