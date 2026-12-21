@@ -645,7 +645,7 @@ ExposurePlugin::isIdentity(const IsIdentityArguments &args,
     for (int c = 0; c < 3; ++c) {
         changes = changes || ( processed[c] && ( (e.scale[c] != 1.) || (e.offset[c] != 0.) ) );
     }
-    if ( !changes || (_mix->getValueAtTime(args.time) == 0.) ||
+    if ( !changes || (ofxsMixClamped(_mix->getValueAtTime(args.time), MixClampEnum::eMixClamp) == 0.) ||
          ofxsMaskRoDExcludesRenderWindow(args, _maskClip, _maskApply, _maskInvert) ) {
         identityClip = _srcClip;
 

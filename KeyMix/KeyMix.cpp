@@ -335,7 +335,7 @@ private:
        and getRegionOfDefinition the B RoD */
     bool outputIsB(double time) const
     {
-        if (_mix->getValueAtTime(time) == 0.) {
+        if (ofxsMixClamped(_mix->getValueAtTime(time), MixClampEnum::eMixClamp) == 0.) {
             return true;
         }
         bool anyAChannel = false;

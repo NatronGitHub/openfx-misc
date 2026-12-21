@@ -1579,7 +1579,7 @@ VectorBlurPlugin::isIdentity(const IsIdentityArguments &args,
 
     const OfxsProcessChannels process = _process.atTime(time);
     const bool processed = process.r || process.g || process.b || process.a;
-    if ( !processed || (_mix->getValueAtTime(time) == 0.) ) {
+    if ( !processed || (ofxsMixClamped(_mix->getValueAtTime(time), MixClampEnum::eMixClamp) == 0.) ) {
         identityClip = _srcClip;
 
         return true;
@@ -1736,7 +1736,7 @@ VectorBlurPlugin::getRoD(double time,
     dst.y2 = growSide(src.y2, format.y2, +1, shiftY, growY);
     // the output stays within the format, except where the Source shows through a mix or a mask
     const bool masked = ( !_maskApply || _maskApply->getValueAtTime(time) ) && _maskClip && _maskClip->isConnected();
-    const bool blended = masked || (_mix->getValueAtTime(time) < 1.);
+    const bool blended = masked || (ofxsMixClamped(_mix->getValueAtTime(time), MixClampEnum::eMixClamp) < 1.);
     if ( !( (format.x1 < src.x2) && (src.x1 < format.x2) && (format.y1 < src.y2) && (src.y1 < format.y2) ) ) {
         // a Source entirely outside the format draws nothing (only the pixels within the format move)
         if (!blended) {

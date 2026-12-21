@@ -807,7 +807,7 @@ RadialPlugin::isIdentity(const IsIdentityArguments &args,
         return false;
     }
     const double time = args.time;
-    if (_draw.mix(time) == 0.) {
+    if (ofxsMixClamped(_draw.mix(time), MixClampEnum::eMixClamp) == 0.) {
         identityClip = _srcClip;
 
         return true;
@@ -884,7 +884,7 @@ RadialPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
 {
     const double time = args.time;
 
-    if (_draw.mix(time) == 0.) {
+    if (ofxsMixClamped(_draw.mix(time), MixClampEnum::eMixClamp) == 0.) {
         if ( _srcClip && _srcClip->isConnected() ) {
             // nothing to draw: return default region of definition
             return false;

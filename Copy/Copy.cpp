@@ -869,7 +869,7 @@ CopyPlugin::outputIsB(const CopySettings& s) const
     if ( injects(s) ) {
         return false; // the mask layer is written whatever the mix
     }
-    if (s.mix <= 0.) {
+    if (ofxsMixClamped(s.mix, MixClampEnum::eMixClamp) == 0.) {
         return true;
     }
     for (int c = 0; c < 4; ++c) {

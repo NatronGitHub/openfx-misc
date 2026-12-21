@@ -23,6 +23,8 @@ tests+=(
     # mask and mix: the copy mixed with B by mask times mix
     "Copy mask|net.sf.openfx.CopyPlugin|general|*|notidentity+mean=0.3,0.4,0.5,0.6||-i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8 -i Mask=solid:0.5,0.5,0.5,0.5 to0=None layerCopy=RGBA"
     "Copy mix|net.sf.openfx.CopyPlugin|general|*|notidentity+mean=0.3,0.4,0.5,0.6||-i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8 -i Mask=none to0=None layerCopy=RGBA mix=0.5"
+    # a Mix above 1 (from a host that does not enforce the hard range) is clamped to 1 before the mask weighs it
+    "Copy mask 0.25, mix 2|net.sf.openfx.CopyPlugin|general|*|notidentity+mean=0.4,0.5,0.6,0.7||-i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8 -i Mask=solid:0.25,0.25,0.25,0.25 to0=None layerCopy=RGBA mix=2"
     "Copy mask and mix|net.sf.openfx.CopyPlugin|general|*|mean=0.4,0.5,0.6,0.7||-i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8 -i Mask=solid:0.5,0.5,0.5,0.5 to0=None layerCopy=RGBA mix=0.5"
     "Copy inverted mask|net.sf.openfx.CopyPlugin|general|*|mean=0.42,0.52,0.62,0.72||-i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8 -i Mask=solid:0.8,0.8,0.8,0.8 to0=None layerCopy=RGBA maskInvert=1"
     "Copy mix 0|net.sf.openfx.CopyPlugin|general|*|identity+mean=0.5,0.6,0.7,0.8||-i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8 -i Mask=none mix=0"

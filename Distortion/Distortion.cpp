@@ -4507,7 +4507,7 @@ DistortionPlugin::isIdentity(const IsIdentityArguments &args,
     double mix;
     _mix->getValueAtTime(time, mix);
 
-    if (mix == 0. /*|| (!processR && !processG && !processB && !processA)*/) {
+    if (ofxsMixClamped(mix, MixClampEnum::eMixClamp) == 0. /*|| (!processR && !processG && !processB && !processA)*/) {
         identityClip = _srcClip;
 
         return true;

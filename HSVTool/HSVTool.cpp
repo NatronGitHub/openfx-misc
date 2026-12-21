@@ -1816,7 +1816,7 @@ HSVToolPlugin::isIdentity(const IsIdentityArguments &args,
     // From here on, render() keeps the source alpha, and the output is the source where mix or the
     // mask is 0.
     const double mix = _mix->getValueAtTime(time);
-    if (mix == 0.) {
+    if (ofxsMixClamped(mix, MixClampEnum::eMixClamp) == 0.) {
         identityClip = _srcClip;
 
         return true;

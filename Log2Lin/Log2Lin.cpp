@@ -725,7 +725,7 @@ Log2LinPlugin::isIdentity(const IsIdentityArguments &args,
 
     _mix->getValueAtTime(time, mix);
 
-    if (mix == 0. /*|| (!processR && !processG && !processB)*/) {
+    if (ofxsMixClamped(mix, MixClampEnum::eMixClamp) == 0. /*|| (!processR && !processG && !processB)*/) {
         identityClip = _srcClip;
 
         return true;

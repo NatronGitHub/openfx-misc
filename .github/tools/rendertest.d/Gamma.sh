@@ -2,6 +2,8 @@
 # The renders of Gamma, sourced by rendertest.sh (see the format of its test
 # list there).
 tests+=(
+    # A Mix below 0 renders as Mix 0 (eMixClamp): an identity
+    "Gamma Mix -0.5|net.sf.openfx.GammaPlugin|filter|*|identity||-i Source=ramp -i Mask=none value=0.5,0.5,0.5,0.5 mix=-0.5 --frames 0"
     # Gamma: a Value of 0 (used as 1e-8) gives 0 below 1 and +inf above 1, the limit (issue #661: a result
     # beyond the float range is +inf)
     "Gamma value 0|net.sf.openfx.GammaPlugin|filter|float|mean=0,inf,1,1||-i Source=solid:0.5,2,1,1 -i Mask=none value=0,0,0,1"

@@ -478,7 +478,7 @@ TestRenderPlugin<supportsTiles, supportsMultiResolution, supportsRenderScale>::i
     double mix;
     _mix->getValueAtTime(args.time, mix);
 
-    if (mix == 0.) {
+    if (ofxsMixClamped(mix, MixClampEnum::eMixClamp) == 0.) {
         identityClip = _srcClip;
 
         return true;

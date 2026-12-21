@@ -405,7 +405,7 @@ ToePlugin::isIdentity(const IsIdentityArguments &args,
         process.r && (canBeNegative || lift[0] > 0.), process.g && (canBeNegative || lift[1] > 0.),
         process.b && (canBeNegative || lift[2] > 0.), process.a && (canBeNegative || lift[3] > 0.)
     };
-    if ( (_mix->getValueAtTime(time) == 0.) ||
+    if ( (ofxsMixClamped(_mix->getValueAtTime(time), MixClampEnum::eMixClamp) == 0.) ||
          ( _srcClip && _srcClip->isConnected() &&
            ofxsProcessChannelsNone( lifted, (int)_srcClip->getPixelComponentCount() ) ) ||
          ofxsMaskRoDExcludesRenderWindow(args, _maskClip, _maskApply, _maskInvert) ) {

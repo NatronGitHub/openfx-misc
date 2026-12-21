@@ -1179,7 +1179,7 @@ private:
     // channels that are not blurred, which keep it
     bool readsSourceUnder(double time) const
     {
-        return ( _mix->getValueAtTime(time) < 1. ) ||
+        return ( ofxsMixClamped(_mix->getValueAtTime(time), MixClampEnum::eMixClamp) < 1. ) ||
                ( ( !_maskApply || _maskApply->getValueAtTime(time) ) && _maskClip && _maskClip->isConnected() ) ||
                !( _processR->getValueAtTime(time) && _processG->getValueAtTime(time) &&
                   _processB->getValueAtTime(time) && _processA->getValueAtTime(time) );
@@ -1565,7 +1565,7 @@ DirBlurPlugin::isIdentity(const IsIdentityArguments &args,
     // (Quality above 1 shrinks and enlarges the Source, even without a blur; not the bare one)
     const bool noBlur = ( (q == 1) || _bare ) && ( (length == 0.) || noDirection || single );
 
-    if ( !processed || noBlur || (_mix->getValueAtTime(time) == 0.) ) {
+    if ( !processed || noBlur || (ofxsMixClamped(_mix->getValueAtTime(time), MixClampEnum::eMixClamp) == 0.) ) {
         identityClip = _srcClip;
 
         return true;

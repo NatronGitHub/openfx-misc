@@ -76,6 +76,9 @@ tests+=(
     "Merge 1 color-dodge above 1|net.sf.openfx.MergePlugin|filter|float|mean=1.5,1.5,1.5,1||-m 1 -i A=solid:1.5,1.5,1.5,1 -i Source=solid:0.5,0.5,0.5,1 operation=color-dodge -i Mask=none --frames 0"
     "Merge 1 color-burn negative|net.sf.openfx.MergePlugin|filter|float|mean=-0.5,-0.5,-0.5,1||-m 1 -i A=solid:-0.5,-0.5,-0.5,1 -i Source=solid:0.5,0.5,0.5,1 operation=color-burn -i Mask=none --frames 0"
     "Merge tile|net.sf.openfx.MergePlugin|filter|float|nonconst+tile||-i A=checker:16 -i Source=ramp -i Mask=none --frames 0 --window 50,60,250,200"
+    # A Mix below 0 renders as Mix 0 (eMixClamp): the output is all of B (autocrop.pfm: 1/6 white), an identity, whatever
+    # the bounding box (A alone would crop it)
+    "Merge bbox A, Mix -0.5|net.sf.openfx.MergePlugin|filter|*|identity+mean=0.1667,0.1667,0.1667,1||-i A=file:autocrop.pfm@100,50 -i Source=file:autocrop.pfm bbox=2 mix=-0.5 -i Mask=none --frames 0"
 
     # Merge "Range From" (#277): in the general context, Merge 3 passes B's frame range by default, or
     # A's (hostDemo's inputs all have the frames 0 to 25, so this only checks which input is used, by

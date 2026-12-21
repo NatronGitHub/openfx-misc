@@ -475,7 +475,7 @@ public:
     {
         const bool masked = maskClip && maskClip->isConnected() && ( !_maskApply || _maskApply->getValue() );
 
-        return !masked && (_mix->getValue() == 1.);
+        return !masked && (ofxsMixClamped(_mix->getValue(), MixClampEnum::eMixClamp) == 1.);
     }
 
     /// outputIsPremultipliedByShape() for the current values of the checkboxes, Mix and the mask.

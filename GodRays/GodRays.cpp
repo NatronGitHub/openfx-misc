@@ -2151,7 +2151,7 @@ GodRaysPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
         _mix->getValueAtTime(time, mix);
     }
     const bool doMasking = ( ( !_maskApply || _maskApply->getValueAtTime(time) ) && _maskClip && _maskClip->isConnected() );
-    if ( doMasking || (mix != 1.) || processesSomeChannelsOnly(time) ) {
+    if ( doMasking || (ofxsMixClamped(mix, MixClampEnum::eMixClamp) != 1.) || processesSomeChannelsOnly(time) ) {
         // the render mixes with the source under the output
         if ( Coords::rectIsEmpty(srcRoI) ) {
             srcRoI = args.regionOfInterest;
