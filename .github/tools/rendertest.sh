@@ -63,9 +63,11 @@
 #   the effect is not an identity at all times though it should be (identity:
 #   the isIdentity action), is an identity at some time though its render changes
 #   the input (notidentity: a host would pass the input through), does not have
-#   the expected components (comps=RGBA, RGB or Alpha) or output premultiplication
-#   (premult=Opaque, PreMultiplied or UnPreMultiplied: the clip preferences), is
-#   constant though it should not be (nonconst), or
+#   the expected components (comps=RGBA, RGB or Alpha), output premultiplication
+#   (premult=Opaque, PreMultiplied or UnPreMultiplied: the clip preferences) or
+#   output fielding (fielding=None, Lower or Upper: the clip preferences; hostDemo
+#   lets a plug-in set it only with --setable-fielding), is constant though it
+#   should not be (nonconst), or
 #   is not the same region of the full render (tile: for a --window render),
 #   renders the same image at different times (framesdiffer: --frames), or different
 #   images (framessame: --frames), has a time
@@ -649,10 +651,20 @@ if out0:
         elif expect.startswith("premult="):
             # the kOfxImageEffectPropPreMultiplication values (ofxImageEffect.h)
             want = {"Opaque": "OfxImageOpaque", "PreMultiplied": "OfxImageAlphaPremultiplied",
-                    "UnPreMultiplied": "OfxImageAlphaUnPremultiplied"}[expect[8:]]
+                    "UnPreMultiplied": "OfxImageAlphaUnPremultiplied"}.get(expect[8:])
             got = (r.get("clipPreferences") or {}).get("outputPremultiplication")
-            if got != want:
+            if want is None:
+                errors.append("%s: unknown value (Opaque, PreMultiplied or UnPreMultiplied)" % expect)
+            elif got != want:
                 errors.append("output premultiplication %s, expected %s" % (got, want))
+        elif expect.startswith("fielding="):
+            # the kOfxImageClipPropFieldOrder values (ofxImageEffect.h)
+            want = {"None": "OfxFieldNone", "Lower": "OfxFieldLower", "Upper": "OfxFieldUpper"}.get(expect[9:])
+            got = (r.get("clipPreferences") or {}).get("outputFielding")
+            if want is None:
+                errors.append("%s: unknown value (None, Lower or Upper)" % expect)
+            elif got != want:
+                errors.append("output fielding %s, expected %s" % (got, want))
         elif expect.startswith("timedomain="):
             td = r.get("timeDomain") or {}
             rng = td.get("range")
