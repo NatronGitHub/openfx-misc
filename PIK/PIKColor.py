@@ -447,7 +447,7 @@ def createInstance(app,group):
     # End of node "Premult3"
 
     # Start of node "Unpremult4"
-    lastNode = app.createNode("net.sf.openfx.Unpremult", 2, group)
+    lastNode = app.createNode("net.sf.openfx.Unpremult", 3, group)
     lastNode.setScriptName("Unpremult4")
     lastNode.setLabel("Unpremult4")
     lastNode.setPosition(272, 227)
@@ -585,7 +585,7 @@ def createInstance(app,group):
     # End of node "ShuffleCopy2"
 
     # Start of node "Unpremult1"
-    lastNode = app.createNode("net.sf.openfx.Unpremult", 2, group)
+    lastNode = app.createNode("net.sf.openfx.Unpremult", 3, group)
     lastNode.setScriptName("Unpremult1")
     lastNode.setLabel("Unpremult1")
     lastNode.setPosition(413, 423)

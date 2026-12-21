@@ -26,7 +26,7 @@
 #include <cstring>
 #include <climits>
 #include <limits>
-#include <cfloat> // DBL_MAX, FLT_EPSILON
+#include <cfloat> // DBL_MAX
 #include <algorithm>
 #include <utility>
 #include <new> // std::bad_alloc
@@ -279,6 +279,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      blur makes of an infinite pixel), the gradient is their limit, 0 or +-inf, instead of NaN; the Tensor
 //      operation gives an infinite edge for an infinite gradient (it was NaN)
 // #707, in place (EdgeDetectWrapper 1 is not released): Threshold is at least 0, as EdgeDetect's
+// #678, in the current minor version (EdgeExtend 4.1, not released): Unpremult Result divides by every alpha above
+//      0, also those at most FLT_EPSILON, which it left undivided (black where the blurred alpha drops to about 1e-8
+//      before it reaches 0)
 #define kPluginVersionMajorEdgeDetect 5
 #define kPluginVersionMajorEdgeDetectWrapper 1 // a new plug-in
 #define kPluginVersionMajorEdgeDetectWrapperInner 5 // the EdgeDetect version that EdgeDetectWrapper 1 runs: an
@@ -2075,7 +2078,9 @@ unpremult(CImg<cimgpix_t> &cimg)
     cimg_pragma_openmp(parallel for collapse(2) if (cimg.width()>=256 && cimg.height()>=16))
     cimg_forXY(cimg, x, y) {
         cimgpix_t alpha = cimg(x, y, 0, 3);
-        if (alpha > FLT_EPSILON) {
+        // every alpha above 0, however small (a quotient beyond the float range gives +-inf); 0, a negative alpha
+        // and NaN keep the colour
+        if (alpha > 0.f) {
             for (int c = 0; c < 3; ++c) {
                 cimg(x, y, 0, c) /= alpha;
             }

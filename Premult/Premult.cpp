@@ -32,6 +32,7 @@
 #include "ofxsProcessing.H"
 #include "ofxsRGBAProcessing.h" // ofxsPremultDescribeParamChanged
 #include "ofxsCopier.h"
+#include "ofxsMaskMix.h" // PremultRuleEnum, ofxsPremultRuleFromMajor
 #include "ofxsMacros.h"
 #ifdef OFX_EXTENSIONS_NATRON
 #include "ofxNatron.h"
@@ -58,6 +59,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "\n" \
     "If no channel is selected, or the premultChannel is set to None, the " \
     "image data is left untouched, but its premultiplication state is set to UnPreMultiplied."
+#define kPluginUnpremultDescriptionRule \
+    "\n\n" \
+    "A value is divided only where the premult channel (after Invert) is above 0 and below 1, even by a tiny " \
+    "value. Where the premult channel (after Invert) is 0 or less, 1 or more, or not a number, the value is left " \
+    "as it is."
 
 #define kPluginUnpremultIdentifier "net.sf.openfx.Unpremult"
 // History:
@@ -69,14 +75,25 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              new Clamp Alpha parameter, off by default (issue #295)
 // Premult version 3.0: Clamp Alpha is on by default (issue #295). Version 2.1 is kept, obsolete.
 //              Unpremult stays at version 2.1.
+// Premult version 3.0, in place (no release shipped it): with Clamp Alpha, a NaN premult channel keeps the colour,
+//              as an alpha of 1 does (version 2.1 with Clamp Alpha on, also unreleased, does the same) (issue #678).
+// Unpremult version 3.0: the (un)premult rule of the reference host (PremultRuleEnum::ePremultRuleReference): the
+//              colour is divided only where the premult channel b (after Invert) is in (0, 1), with no FLT_EPSILON
+//              threshold, and kept where b <= 0, b >= 1, +-inf or NaN; a quotient beyond the float range gives +-inf.
+//              Version 2.1 kept the colour only where b <= FLT_EPSILON and divided by any larger b, above 1 and NaN
+//              included. Version 2.1 is kept, obsolete (issue #678).
 // versions 2.1 and 3.0: Output's components are set (to RGBA) only in the general context, where the base class
 //              may change them; elsewhere the line was redundant. Source and Output stay RGBA only, and the host
 //              converts RGB and Alpha inputs (issue #474)
 #define kPluginPremultVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginPremultVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginPremultVersionMinorV2 1 // the minor version of the obsolete Premult version 2
-#define kPluginUnpremultVersionMajor 2
-#define kPluginUnpremultVersionMinor 1
+#define kPluginUnpremultVersionMajor 3
+#define kPluginUnpremultVersionMinor 0
+#define kPluginUnpremultVersionMinorV2 1 // the minor version of the obsolete Unpremult version 2
+
+// Unpremult version 3: the reference host's (un)premult rule (no FLT_EPSILON threshold, b >= 1 keeps the colour)
+static constexpr unsigned kVersionUnpremultReference = 3;
 
 // Premult version 3: Clamp Alpha is on by default
 static constexpr unsigned kVersionClampAlphaOn = 3;
@@ -142,6 +159,7 @@ static constexpr unsigned kVersionClampAlphaOn = 3;
 #define kParamClampAlphaLabel "Clamp Alpha"
 #define kParamClampAlphaHint "Clamp the premult channel (after Invert) to [0, 1] before multiplying, so that an alpha outside [0, 1] " \
     "neither scales the colour beyond the input nor flips its sign. When unchecked, the colour is multiplied by the raw value. " \
+    "A NaN value keeps the colour, as 1 does. " \
     "Only floating-point images can have values outside [0, 1]. On by default since version 3.0 (off in projects made with version 2)."
 
 static bool gIsMultiplanar = false;
@@ -165,6 +183,7 @@ protected:
     bool _processA;
     bool _invert;
     bool _clampAlpha;
+    PremultRuleEnum _premultRule;
 
 public:
     /** @brief no arg ctor */
@@ -181,6 +200,7 @@ public:
         , _processA(false)
         , _invert(false)
         , _clampAlpha(false)
+        , _premultRule(PremultRuleEnum::ePremultRuleLegacy)
     {
     }
 
@@ -206,6 +226,9 @@ public:
 
     // Clamp the premult channel to [0, maxValue] (after Invert) before multiplying (Premult only).
     void setClampAlpha(bool clampAlpha) { _clampAlpha = clampAlpha; }
+
+    // The division rule of Unpremult (Unpremult only; Premult follows Clamp Alpha).
+    void setPremultRule(PremultRuleEnum premultRule) { _premultRule = premultRule; }
 };
 
 template <class PIX, int maxValue>
@@ -337,25 +360,28 @@ private:
                             alpha = (PIX)(maxValue - alpha);
                         }
                         if (isPremult && _clampAlpha) {
-                            // only float images can be outside [0, maxValue]; NaN is left as is
+                            // only float images can be outside [0, maxValue]; NaN keeps the colour, as maxValue does
                             if (alpha < (PIX)0) {
                                 alpha = (PIX)0;
-                            } else if (alpha > (PIX)maxValue) {
+                            } else if ( !(alpha <= (PIX)maxValue) ) {
                                 alpha = (PIX)maxValue;
                             }
                         }
+                        // Unpremult: whether the colour is divided by the premult channel b
+                        const bool divide = isPremult ? false :
+                                            (_premultRule == PremultRuleEnum::ePremultRuleReference) ?
+                                            // only where 0 < b < 1: b <= 0, b >= 1, +-inf and NaN keep the colour
+                                            ( ( (PIX)0 < alpha ) && ( alpha < (PIX)maxValue ) ) :
+                                            // version 2: any b above FLT_EPSILON, NaN included
+                                            !( alpha <= (PIX)(FLT_EPSILON * maxValue) );
                         for (int c = 0; c < nComponents; c++) {
                             PIX srcPixVal = c < _srcNComps ? srcPix[c] : 0;
                             if (isPremult) {
                                 dstPix[c] = doc[c] ? ( ( (float)srcPixVal * alpha ) / maxValue ) : srcPixVal;
                             } else {
-                                PIX val;
-                                if ( !doc[c] || ( alpha <= (PIX)(FLT_EPSILON * maxValue) ) ) {
-                                    val = srcPixVal;
-                                } else {
-                                    val = ClampNonFloat<PIX, maxValue>( ( (float)srcPixVal * maxValue ) / alpha );
-                                }
-                                dstPix[c] = val;
+                                dstPix[c] = (doc[c] && divide) ?
+                                            ClampNonFloat<PIX, maxValue>( ( (float)srcPixVal * maxValue ) / alpha ) :
+                                            srcPixVal;
                             }
                         }
                     } else {
@@ -385,8 +411,11 @@ class PremultPlugin
 {
 public:
     /** @brief ctor */
-    PremultPlugin(OfxImageEffectHandle handle)
+    PremultPlugin(OfxImageEffectHandle handle,
+                  unsigned int majorVersion)
         : MultiPlaneEffect(handle)
+        , _premultRule( isPremult ? PremultRuleEnum::ePremultRuleLegacy :
+                        ofxsPremultRuleFromMajor(majorVersion, kVersionUnpremultReference) )
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _processR(NULL)
@@ -467,6 +496,7 @@ private:
     virtual void changedClip(const InstanceChangedArgs &args, const std::string &clipName) OVERRIDE FINAL;
 
 private:
+    const PremultRuleEnum _premultRule; // the division rule of Unpremult (its major version)
     // do not need to delete these, the ImageEffect is managing them for us
     Clip *_dstClip;
     Clip *_srcClip;
@@ -738,6 +768,7 @@ PremultPlugin<isPremult>::setupAndProcess(PremultBase &processor,
     processor.setInvert(invert);
     // the constants (0 and 1) are in [0, 1]: clamping only changes the premult channel image
     processor.setClampAlpha( _clampAlpha && _clampAlpha->getValueAtTime(args.time) );
+    processor.setPremultRule(_premultRule);
     processor.setPremultChannelImg(premultImg, premultChannelIndex, premultWith1IfNoImage);
     // set the render window
     processor.setRenderWindow(args.renderWindow, args.renderScale);
@@ -1061,7 +1092,9 @@ PremultPluginFactory<isPremult, majorVersion>::describe(ImageEffectDescriptor &d
         desc.setIsObsolete(majorVersion < kPluginUnpremultVersionMajor);
         desc.setLabel(kPluginUnpremultName);
         desc.setPluginGrouping(kPluginUnpremultGrouping);
-        desc.setPluginDescription(kPluginUnpremultDescription);
+        desc.setPluginDescription( (majorVersion >= kVersionUnpremultReference) ?
+                                   kPluginUnpremultDescription kPluginUnpremultDescriptionRule :
+                                   kPluginUnpremultDescription );
     }
 
     // add the supported contexts
@@ -1243,14 +1276,16 @@ ImageEffect*
 PremultPluginFactory<isPremult, majorVersion>::createInstance(OfxImageEffectHandle handle,
                                                 ContextEnum /*context*/)
 {
-    return new PremultPlugin<isPremult>(handle);
+    return new PremultPlugin<isPremult>(handle, majorVersion);
 }
 
 static PremultPluginFactory<true, kPluginPremultVersionMajor> pPremult(kPluginPremultIdentifier, kPluginPremultVersionMinor);
 static PremultPluginFactory<true, 2> pPremult_v2(kPluginPremultIdentifier, kPluginPremultVersionMinorV2);
 static PremultPluginFactory<false, kPluginUnpremultVersionMajor> pUnpremult(kPluginUnpremultIdentifier, kPluginUnpremultVersionMinor);
+static PremultPluginFactory<false, 2> pUnpremult_v2(kPluginUnpremultIdentifier, kPluginUnpremultVersionMinorV2);
 mRegisterPluginFactoryInstance(pPremult)
 mRegisterPluginFactoryInstance(pPremult_v2)
 mRegisterPluginFactoryInstance(pUnpremult)
+mRegisterPluginFactoryInstance(pUnpremult_v2)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

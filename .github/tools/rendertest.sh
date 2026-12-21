@@ -52,7 +52,10 @@
 # -i Clip@Plane=spec gives an input an extra plane (openfx#331). A render fails if:
 # - hostDemo fails (exit status not 0): an action failed, an image fetch
 #   failed, a float output pixel was not written (hostDemo fills the float
-#   output images with NaN), or the plugin crashed;
+#   output images with NaN; with --nonfinite-inputs in the arguments, with the NaN
+#   0x7fc0cdcd, so that a NaN copied from an input file is a value; then a NaN in the
+#   output is checked only by the mean=, max= and range= expectations, which leave NaN
+#   out: choose inputs where such a NaN shifts them), or the plugin crashed;
 # - the --report JSON file shows a failed render, an output depth other than
 #   the requested one, or an error or fatal message from the plugin;
 # - the output at the first time does not have the expected mean value (mean=r,g,b,a,
@@ -355,6 +358,17 @@ def mgtex(x, y, c):
     return v
 pfm("mgtex.pfm", 128, 96, mgtex)
 pfm("mgshift.pfm", 128, 96, lambda x, y, c: mgtex(x - 3, y - 2, c))
+# prnan.pfm, prnan1.pfm: 64x48 PF, R = NaN on the columns x < 32 and 0 (prnan) or 1 (prnan1) elsewhere, G = 0.5,
+# B = 0.75 (Premult by R with Clamp Alpha: a NaN premult channel keeps the colour; read with --nonfinite-inputs)
+pfm("prnan.pfm", 64, 48, lambda x, y, c: (float("nan") if x < 32 else 0., 0.5, 0.75)[c])
+pfm("prnan1.pfm", 64, 48, lambda x, y, c: (float("nan") if x < 32 else 1., 0.5, 0.75)[c])
+# unnan.pfm, unnaninv.pfm: 64x48 PF, R = NaN on the columns x < 16, +inf (unnan) or -inf (unnaninv) on 16 <= x < 32,
+# and 0.5 elsewhere; G = 0.5 on x < 32, 0.25 elsewhere; B = 0.75 (Unpremult by R: a NaN or infinite premult channel
+# keeps the colour; read with --nonfinite-inputs)
+pfm("unnan.pfm", 64, 48, lambda x, y, c: (float("nan") if x < 16 else float("inf") if x < 32 else 0.5,
+                                          0.5 if x < 32 else 0.25, 0.75)[c])
+pfm("unnaninv.pfm", 64, 48, lambda x, y, c: (float("nan") if x < 16 else -float("inf") if x < 32 else 0.5,
+                                             0.5 if x < 32 else 0.25, 0.75)[c])
 # diffa.pfm, diffb.pfm: 64x48 PF solid colours (0.25,0.5,0.75) and (0.5,0.5,0.25), for Difference
 # with opaque inputs (#opaque)
 pfm("diffa.pfm", 64, 48, lambda x, y, c: (0.25, 0.5, 0.75)[c])
@@ -569,7 +583,9 @@ for k in renders:
         continue
     if o["depth"] != depth:
         errors.append("t=%s: output depth %s, expected %s" % (k.get("time"), o["depth"], depth))
-    if o["nan"]:
+    # with --nonfinite-inputs, the report counts every NaN, those copied from an input too: hostDemo's exit
+    # status alone tells the unwritten pixels (the NaN 0x7fc0cdcd)
+    if o["nan"] and refs.get("nonfinite") != "1":
         errors.append("t=%s: %d unwritten (NaN) pixels" % (k.get("time"), o["nan"]))
     if refs.get("gpu") == "1" and (not k["render"].get("openGL") or k["render"].get("cpuRetry")):
         # --gpu=opengl: rendered with OpenGL, without a CPU retry
@@ -620,7 +636,8 @@ if out0:
         elif expect.startswith("max="):
             want = [float(v) for v in expect[4:].split(",")]
             got = [None if v is None else v / scale for v in out0["max"]]
-            # inf, -inf: an infinite maximum, which the report writes as null (a NaN pixel fails the render), and
+            # inf, -inf: an infinite maximum, which the report writes as null (a NaN pixel fails the render, except
+            # with --nonfinite-inputs, where the maximum leaves it out), and
             # whose sign is checked on the output image
             inf = float("inf")
             if len(want) != len(got) or any((a is None) != (abs(b) == inf) or (a is not None and far(a, b))
@@ -632,7 +649,8 @@ if out0:
             desc += " max=%s" % ",".join("null" if v is None else "%.3g" % v for v in got)
         elif expect.startswith("mean="):
             want = [float(v) for v in expect[5:].split(",")]
-            # inf, -inf: an infinite mean, which the report writes as null (a NaN pixel fails the render), and
+            # inf, -inf: an infinite mean, which the report writes as null (a NaN pixel fails the render, except
+            # with --nonfinite-inputs, where the mean leaves it out), and
             # whose sign is checked on the output image
             inf = float("inf")
             if any((v is None) != (abs(w) == inf) for v, w in zip(mean, want)):
@@ -1152,7 +1170,7 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
         # (for the full render that a tile is compared to)
         # shellcheck disable=SC2086
         set -- $args
-        frames=2 views=2 scale=() nowindow=() gpu=0
+        frames=2 views=2 scale=() nowindow=() gpu=0 nonfinite=0
         while [ $# -gt 0 ]; do
             case "$1" in
                 --frames) f=${2//[^,]/}; frames=$(( ${#f} + 1 )) ;;
@@ -1163,6 +1181,8 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
                 # hostDemo --views=name[:WxH],... renders those views
                 --views=*) v=${1#--views=}; v=${v//[^,]/}; views=$(( ${#v} + 1 )) ;;
                 --scale) scale=(--scale "$2") ;;
+                # hostDemo --nonfinite-inputs: an output NaN copied from an input is a value
+                --nonfinite-inputs) nonfinite=1 ;;
             esac
             if [ "$1" = --window ]; then shift; else nowindow+=("$1"); fi
             shift
@@ -1193,7 +1213,7 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
         fi
         # the reference reports of this render only (RENDERTEST_KEEP keeps them)
         rm -f full.json ref-*.json
-        refs=("frames=$frames" "views=$views" "gpu=$gpu") refok=1
+        refs=("frames=$frames" "views=$views" "gpu=$gpu" "nonfinite=$nonfinite") refok=1
         [ -z "$multipar" ] || refs+=("multipar=$multipar")
         [ -z "$clipprefs" ] || refs+=("clipprefs=$clipprefs")
         [ -z "$mins" ] || refs+=("mins=$mins")

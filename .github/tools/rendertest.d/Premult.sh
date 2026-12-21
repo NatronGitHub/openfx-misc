@@ -21,6 +21,11 @@ tests+=(
     "Premult clamp alpha above 1|net.sf.openfx.Premult|filter|float|mean=0.25,0.5,0.75,2||-i Source=solid:0.25,0.5,0.75,2 clampAlpha=1"
     "Premult clamp alpha below 0|net.sf.openfx.Premult|filter|float|mean=0,0,0,-0.5||-i Source=solid:0.25,0.5,0.75,-0.5 clampAlpha=1"
     "Premult clamp alpha invert|net.sf.openfx.Premult|filter|float|mean=0,0,0,2||-i Source=solid:0.25,0.5,0.75,2 invert=1 clampAlpha=1"
+    # With Clamp Alpha, a NaN premult channel keeps the colour, as 1 does (premult by R, which is NaN on the left half
+    # and 0 on the right half: G and B are kept on the left, black on the right; R, not processed, is NaN on the left,
+    # which the mean leaves out); with Invert too (1 - NaN is NaN; R is 1 on the right half, so 1 - R is 0 there)
+    "Premult clamp alpha NaN|net.sf.openfx.Premult|filter|float|tol=1e-6+mean=0,0.25,0.375,1||--nonfinite-inputs -i Source=file:prnan.pfm premultChannel=0 NatronOfxParamProcessR=0"
+    "Premult clamp alpha NaN invert|net.sf.openfx.Premult|filter|float|tol=1e-6+mean=1,0.25,0.375,1||--nonfinite-inputs -i Source=file:prnan1.pfm premultChannel=0 NatronOfxParamProcessR=0 invert=1"
 
     # Source and Output are RGBA only (issue #474): the host converts RGB and Alpha inputs to RGBA,
     # and Premult and Unpremult set Output to RGBA only in the general context. hostDemo, as Natron,
