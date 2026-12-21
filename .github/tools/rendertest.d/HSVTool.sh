@@ -98,4 +98,13 @@ tests+=(
     # Outside the HMask image (autocrop.pfm is 64x48), the hue coefficient is 0: no rotation, and the output
     # alpha (Hue) is 0
     "HSVTool hue mask outside|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.25,0.5,0.75,0||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none -i HMask=file:autocrop.pfm -i SMask=none -i BMask=none hueRotation=120 --frames 0 --window 100,100,200,200"
+
+    # A negative Saturation or Brightness Range Rolloff shrinks the range by its magnitude at both ends, with
+    # hard edges: (0.25, 0.5, 0.75) has the saturation 2/3 and the brightness 0.75, so that the saturation
+    # range 0.6-0.9 with the rolloff -0.1 (0.7-0.8) and the brightness range 0.7-1 (0.8-0.9) leave it out
+    # (alpha 0; a rolloff used as 0 gave 1), and 0.5-0.9 (0.6-0.8) and 0.6-1 (0.7-0.9) keep it
+    "HSVTool saturation rolloff -0.1, outside|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.25,0.5,0.75,0||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=2 clampBlack=0 saturationRange=0.6,0.9 saturationRangeRolloff=-0.1"
+    "HSVTool saturation rolloff -0.1, inside|net.sf.openfx.HSVToolPlugin|filter|*|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=2 clampBlack=0 saturationRange=0.5,0.9 saturationRangeRolloff=-0.1"
+    "HSVTool brightness rolloff -0.1, outside|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.25,0.5,0.75,0||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=3 clampBlack=0 brightnessRange=0.7,1 brightnessRangeRolloff=-0.1"
+    "HSVTool brightness rolloff -0.1, inside|net.sf.openfx.HSVToolPlugin|filter|*|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=3 clampBlack=0 brightnessRange=0.6,1 brightnessRangeRolloff=-0.1"
 )

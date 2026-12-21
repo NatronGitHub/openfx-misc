@@ -324,6 +324,71 @@ CASES += [
                                           ("min(all)", "all", 7))
 ]
 
+# Saturation from 0 to 1 left to right, value from 0 to 1.5 bottom to top
+# (a red hue): every saturation and brightness range, and its rolloff, has
+# pixels on both sides of its ends.
+def _sv_sweep(x, y):
+    s, v = (x + .5) / 32., 1.5 * (y + .5) / 32.
+    return v, v * (1. - s), v * (1. - s), 1.
+
+
+IMAGES["sv_sweep"] = {
+    "nuke": ("1.5 * ((y + 0.5) / 32)",) + (
+        "1.5 * ((y + 0.5) / 32) * (1 - (x + 0.5) / 32)",) * 2 + ("1",),
+    "py": _sv_sweep,
+}
+
+CASES += [
+    # Output Alpha Saturation (or Brightness) weights the adjustments by
+    # that coefficient, which goes below 1 in the rolloffs: an adjustment
+    # below -1 changes those pixels (-2 renders differently from -1 in
+    # both), and the rolloffs above 1 widen the fades (test_param_ranges
+    # probes the four params with these cases).
+    case("HSVTool saturation range 0.2-0.6, rolloff 0.2, saturation -1, "
+         "output saturation",
+         ("HSVTool", {"satsrcs": [.2, .6], "satrolloffrange": .2,
+                      "saturation": -1., "Conversion": "saturation"}),
+         (ofx_id("HSVToolPlugin"), {"saturationRange": [.2, .6],
+                                    "saturationRangeRolloff": .2,
+                                    "saturationAdjustment": -1.,
+                                    "outputAlpha": 2}),
+         input="sv_sweep", channels="rgba", tolerance=1e-4),
+    case("HSVTool brightness range 0.5-1, rolloff 0.2, brightness -0.5, "
+         "output brightness",
+         ("HSVTool", {"brtsrcs": [.5, 1.], "brtrolloffrange": .2,
+                      "brightness": -.5, "Conversion": "brightness"}),
+         (ofx_id("HSVToolPlugin"), {"brightnessRange": [.5, 1.],
+                                    "brightnessRangeRolloff": .2,
+                                    "brightnessAdjustment": -.5,
+                                    "outputAlpha": 3}),
+         input="sv_sweep", channels="rgba", tolerance=1e-4),
+] + [
+    # A negative rolloff shrinks its range by its magnitude at both ends,
+    # without a fade (0.2-0.6 with -0.1: 0.3-0.5), and empties it from
+    # half of the range on.
+    case("HSVTool saturation range 0.2-0.6, rolloff %g, output saturation"
+         % _r,
+         ("HSVTool", {"satsrcs": [.2, .6], "satrolloffrange": _r,
+                      "saturation": -.5, "Conversion": "saturation"}),
+         (ofx_id("HSVToolPlugin"), {"saturationRange": [.2, .6],
+                                    "saturationRangeRolloff": _r,
+                                    "saturationAdjustment": -.5,
+                                    "outputAlpha": 2}),
+         input="sv_sweep", channels="rgba", tolerance=1e-4)
+    for _r in (-.1, -.3)
+] + [
+    case("HSVTool brightness range 0.5-1, rolloff %g, output brightness"
+         % _r,
+         ("HSVTool", {"brtsrcs": [.5, 1.], "brtrolloffrange": _r,
+                      "brightness": .3, "Conversion": "brightness"}),
+         (ofx_id("HSVToolPlugin"), {"brightnessRange": [.5, 1.],
+                                    "brightnessRangeRolloff": _r,
+                                    "brightnessAdjustment": .3,
+                                    "outputAlpha": 3}),
+         input="sv_sweep", channels="rgba", tolerance=1e-4)
+    for _r in (-.1, -.3)
+]
+
 # Parameter order (test_param_order.py).
 PARAM_NAMES = {
     "hueRange": "huesrcs", "hueRangeRolloff": "huerolloffrange",

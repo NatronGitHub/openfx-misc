@@ -1,8 +1,19 @@
 """The compatibility cases of IDistort (net.sf.openfx.IDistort)."""
 
-from cases.common import DOCUMENTED, case, ofx_id, twin
+from cases.common import DOCUMENTED, IMAGES, case, ofx_id, twin
 
 CASES = []
+
+
+def _uvwarp_b1(x, y):
+    return (y - 16.) / 8., (x - 16.) / 16., 1., 1.
+
+
+# uvwarp with a Blur Channel (B) of 1 everywhere
+IMAGES["uvwarp_b1"] = {
+    "nuke": ("(y - 16) / 8", "(x - 16) / 16", "1", "1"),
+    "py": _uvwarp_b1,
+}
 
 
 def _idistort_inputs(uv, ofx_uv=None):
@@ -124,6 +135,18 @@ CASES += [
          (ofx_id("IDistort"), {"channelBlur": 2, "blurScale": 4,
                                "filter": "Keys"}),
          **_idistort_inputs("uvwarp"), tolerance=8e-3),
+    # A negative Blur Scale on a Blur Channel of 1: the blur is the product
+    # where it is positive, so a negative product does not blur. The
+    # reference does not blur from -2 to 0 either, but below -2 it renders
+    # as a blur of -2 minus the product (DOCUMENTED, below)
+    case("IDistort uv = rgb, blur 1, blur scale -2",
+         ("IDistort", {"uv": "rgb", "blur": "rgba.blue", "blur_scale": -2}),
+         (ofx_id("IDistort"), {"channelBlur": 2, "blurScale": -2}),
+         **_idistort_inputs("uvwarp_b1"), tolerance=3e-3),
+    case("IDistort uv = rgb, blur 1, blur scale -3",
+         ("IDistort", {"uv": "rgb", "blur": "rgba.blue", "blur_scale": -3}),
+         (ofx_id("IDistort"), {"channelBlur": 2, "blurScale": -3}),
+         **_idistort_inputs("uvwarp_b1"), tolerance=3e-3),
 ]
 
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
@@ -136,6 +159,14 @@ KNOWN = {
         ("IDistort uv scale -1000", twin(89, 0.069)),
         ("IDistort uv scale 1100", twin(69, 0.064))],
     DOCUMENTED: [
+        # A Blur Channel times Blur Scale below -2: the reference renders as
+        # a blur of -2 minus that product (on a Blur Channel of 1, its Blur
+        # Scale -5 renders exactly as 3, and -4, -3 and -2.5 as 2, 1 and 0.5
+        # within 0.0032; from -2 to 0, it renders unblurred). A negative
+        # blur that grows with its magnitude is a defect of the reference,
+        # not copied: ours does not blur a negative product. Here, 885 of
+        # 1024 pixels differ, by up to 0.034.
+        ("IDistort uv = rgb, blur 1, blur scale -3", twin(894, 0.037)),
         # The reference documents its premultiplied knob, for IDistort and
         # STMap, as "Check this if the UV and blur channels have been
         # premultiplied by the alpha channel, such as when output by a
@@ -184,3 +215,4 @@ PARAM_NAMES = {"channelU": "uv", "channelV": "uv",
 ISSUES = {
     581: 'IDistort 3: UV Scale far outside the slider',
 }
+

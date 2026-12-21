@@ -121,16 +121,8 @@ REFERENCE_SIDES = {
     "net.sf.cimg.CImgFilterErode": {"mix": ("clamped", "clamped")},
     "net.sf.cimg.CImgLaplacian": {"mix": ("clamped", "clamped")},
     "net.sf.cimg.CImgMedian": {"mix": ("clamped", "clamped")},
-    "net.sf.cimg.CImgSharpen": {
-        "minimum": ("used", "insensitive"),
-        "maximum": ("used", "insensitive"),
-        "mix": ("clamped", "clamped"),
-    },
-    "net.sf.cimg.CImgSoften": {
-        "minimum": ("used", "insensitive"),
-        "maximum": ("used", "insensitive"),
-        "mix": ("clamped", "clamped"),
-    },
+    "net.sf.cimg.CImgSharpen": {"mix": ("clamped", "clamped")},
+    "net.sf.cimg.CImgSoften": {"mix": ("clamped", "clamped")},
     "net.sf.cimg.CImgZDefocus": {
         "bloomGain": ("insensitive", "insensitive"),
         "bloomThreshold": ("insensitive", "insensitive"),
@@ -218,19 +210,12 @@ REFERENCE_SIDES = {
         "mix": ("clamped", "clamped"),
     },
     "net.sf.openfx.GradePlugin": {"mix": ("clamped", "clamped")},
-    "net.sf.openfx.HSVToolPlugin": {
-        "saturationAdjustment": ("clamped", "used"),
-        "saturationRangeRolloff": ("insensitive", "insensitive"),
-        "brightnessAdjustment": ("clamped", "used"),
-        "brightnessRangeRolloff": ("insensitive", "insensitive"),
-    },
     "net.sf.openfx.HueShift": {
         "inGray": ("insensitive", "insensitive"),
         "outGray": ("insensitive", "insensitive"),
         "color": ("used", "insensitive"),
         "mix": ("insensitive", "insensitive"),
     },
-    "net.sf.openfx.IDistort": {"blurScale": ("insensitive", "insensitive")},
     "net.sf.openfx.Invert": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.KeyMix": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.LensDistortion": {
@@ -288,7 +273,7 @@ REFERENCE_SIDES = {
         "range": ("insensitive", "used"),
         "mix": ("clamped", "clamped"),
     },
-    "net.sf.openfx.STMap": {"blurScale": ("insensitive", "insensitive")},
+    "net.sf.openfx.STMap": {"blurScale": ("used", "insensitive")},
     "net.sf.openfx.SaturationPlugin": {"mix": ("clamped", "clamped")},
     "net.sf.openfx.TimeBlur": {
         "division": ("clamped", "used"),
@@ -309,7 +294,7 @@ REFERENCE_SIDES = {
     },
     "net.sf.openfx.VectorBlur": {
         "uvOffset": ("insensitive", "insensitive"),
-        "motionFalloff": ("insensitive", "insensitive"),
+        "motionFalloff": ("clamped", "used"),
         "shutterOffset": ("insensitive", "insensitive"),
         "growBbox": ("used", "insensitive"),
         "mix": ("insensitive", "insensitive"),
@@ -352,14 +337,6 @@ USED_ELSEWHERE = {
                             "Defocus of 150 differently from 100 (and 150 as "
                             "200): its limit is not on Defocus, and the "
                             "probe case's Scaling is 1")},
-    "net.sf.cimg.CImgSharpen": {
-        _p: ("high", "the probe case's differences are below 0.9; on the "
-                     "kernel image (differences above 1), the reference "
-                     "renders 2 and 11 differently from 1 (measured), but "
-                     "ours differs from it there at the defaults ("
-                     + _PROBES + ")") for _p in ("minimum", "maximum")},
-    "net.sf.cimg.CImgSoften": {
-        _p: ("high", "as Sharpen's") for _p in ("minimum", "maximum")},
     "net.sf.cimg.CImgZDefocus": {
         **{_p: ("both", "Bloom is off in the probe case, and every Bloom "
                         "case is a known difference at the defaults "
@@ -468,26 +445,6 @@ USED_ELSEWHERE = {
                           "two: a static hard range cannot follow the "
                           "inputs, and the render clamps Which to the last "
                           "connected input")},
-    "net.sf.openfx.HSVToolPlugin": {
-        **{_p: ("low", ("the probe case has the full ranges, where -1 "
-                        "already takes the whole %s away; ours uses a value "
-                        "below -1 in the rolloff of a narrower range, and "
-                        "Set Saturation and Set Brightness compute "
-                        "adjustments below -1; the reference showed no "
-                        "change below -1 in the cases tried (-2 renders as "
-                        "-1 on the ramp, and with ranges 0.2-0.6 and "
-                        "rolloffs 0.2 on the hues, -0.8 renders as -1 "
-                        "already: %s)") % (_w, _PROBES))
-           for _p, _w in (("saturationAdjustment", "saturation"),
-                          ("brightnessAdjustment", "brightness"))},
-        **{_p: ("both", "the probe case has the full ranges, where a "
-                        "rolloff changes nothing; with ranges 0.2-0.6 on "
-                        "the hues, the reference uses a negative rolloff "
-                        "(-1 renders differently from 0, where ours uses "
-                        "it as 0: " + _PROBES + "); the high side was "
-                        "insensitive in every case tried (0.9 renders as "
-                        "1)")
-           for _p in ("saturationRangeRolloff", "brightnessRangeRolloff")}},
     "net.sf.openfx.HueShift": {
         **{_p: ("both", "a grey's chromaticity does not depend on its "
                         "value, so every grey renders as the default (" +
@@ -500,12 +457,6 @@ USED_ELSEWHERE = {
                           "renders the same (" + _FIXED_PROBES + "), and a "
                           "colour above 1 that is not a grey has the "
                           "chromaticity of no colour in [0, 1]")},
-    "net.sf.openfx.IDistort": {
-        "blurScale": ("both", "the probe case has no Blur channel; with Blur "
-                              "= blue, the reference renders -1 and 101 "
-                              "differently from 0 and 100 (measured), and "
-                              "ours differs from it there (" + _PROBES +
-                              ")")},
     "net.sf.openfx.LensDistortion": {
         "anamorphicTwist": ("both", "an angle, of period 90 in the probe "
                                     "case's model: -180, -90, 0, 90 and 180 "
@@ -515,11 +466,19 @@ USED_ELSEWHERE = {
                                     "turns or within the tolerance of the "
                                     "bound"),
         "anamorphicSqueeze": ("both", "the probe case has no anamorphic "
-                                      "lens; with one, the reference "
-                                      "renders 0, -1 and 109 differently "
-                                      "from 0.1 and 10 (measured), and ours "
-                                      "differs from it at 0.1 and below ("
-                                      + _PROBES + ")")},
+                                      "lens; with one (\"LensDistortion "
+                                      "twist 20, scale 1.2,0.9, "
+                                      "undistort\"), the reference renders "
+                                      "0.05, 0 and -1 differently from "
+                                      "0.1, and 11 and 109 as 10 within "
+                                      "0.016; ours is black on 205 of its "
+                                      "323 pixels at 0.1, where the "
+                                      "reference is not (up to 2.77), and "
+                                      "differs from it on 4 pixels at the "
+                                      "default (up to 0.06), so that it "
+                                      "cannot probe the knob, whose range "
+                                      "is forced to 0.1..10 (" + _PROBES +
+                                      ")")},
     "net.sf.openfx.MinColor": {
         "target": ("both", "only Find Pixel Delta reads it, and sets Delta "
                            "to Target minus the image's minimum: the render "
@@ -544,30 +503,26 @@ USED_ELSEWHERE = {
                          "measured); RolloffContrast ignores Range, so that "
                          "no bound would change its renders")},
     "net.sf.openfx.STMap": {
-        "blurScale": ("both", "the probe case has no Blur channel; with Blur "
-                              "= blue, the reference renders -1000 "
-                              "differently from 0, and above the slider "
-                              "blurs wider than the 32-pixel image (90, 100 "
-                              "and 200 render the same, 50 differently, "
-                              "measured), and ours differs from it there at "
-                              "the defaults already (" + _PROBES + ")")},
+        "blurScale": ("high", "above the slider, the probe case's blur is "
+                              "wider than its image in both: 90, 100 and "
+                              "200 render the same in the reference; ours "
+                              "differs from it there by the \"Very wide "
+                              "footprints\" difference (KNOWN_RENDERS)")},
     "net.sf.openfx.VectorBlur": {
         "growBbox": ("high", "it grows the region of definition only, "
                              "which the probes do not compare (0 to 200 "
                              "render the same pixels, measured)"),
         **{_p: ("both", "the probe case cannot tell; with Scale 2 and a "
-                        "Motion Falloff of 0.5, the reference uses both "
-                        "sides, and ours differs from it there, at the "
-                        "slider's ends already (" + _PROBES + ")")
-           for _p in ("uvOffset", "shutterOffset")},
-        "motionFalloff": ("both", "the probe case cannot tell; the "
-                                  "reference's knob forces its range to "
-                                  "0.08-1: with Scale 2, its low side was "
-                                  "measured clamped at 0.08, and a value "
-                                  "above 1, reachable only through a "
-                                  "script, renders differently from 1, "
-                                  "where ours stops at 1 (" + _PROBES +
-                                  ")")},
+                        "Motion Falloff of 0.5 (\"VectorBlur2 uv = "
+                        "forward, gaussian, falloff 0.5, scale 2\", the "
+                        "probe case of Motion Falloff), the reference uses "
+                        "both sides, and ours differs from it there, at "
+                        "the slider's ends already: UV Offset -1 and 1 on "
+                        "240 of 1024 pixels (up to 0.053), 2 on 422 (up to "
+                        "0.26), 21 on 1022 (up to 0.74); every Shutter "
+                        "Offset probed (-11, -2, 1, 10) on 226 to 256 "
+                        "pixels, up to 3 (" + _PROBES + ")")
+           for _p in ("uvOffset", "shutterOffset")}},
 }
 
 # The "error" sides whose bound is open (the value at the bound is valid,
@@ -1122,6 +1077,33 @@ PARAM_PROBE_CASE_NAMES = {
            for _p in ("motion", "direction", "fadeTolerance")}),
     cases.ofx_id("HueShift"): {
         "color": "HueShift saturation along the default axis 2"},
+    # the saturation and brightness adjustments and rolloffs need ranges
+    # with rolloffs, and an Output Alpha that weights the adjustments by
+    # them (the probe case has the full ranges)
+    cases.ofx_id("HSVToolPlugin"): dict(
+        **{_p: "HSVTool saturation range 0.2-0.6, rolloff 0.2, saturation "
+               "-1, output saturation"
+           for _p in ("saturationAdjustment", "saturationRangeRolloff")},
+        **{_p: "HSVTool brightness range 0.5-1, rolloff 0.2, brightness "
+               "-0.5, output brightness"
+           for _p in ("brightnessAdjustment", "brightnessRangeRolloff")}),
+    # Blur Scale needs a Blur Channel, which the probe cases have not
+    cases.ofx_id("IDistort"): {"blurScale": "IDistort uv = rgb, blur = blue"},
+    cases.ofx_id("STMap"): {
+        "blurScale": "STMap uv = rgb, blur = blue (1), inside the border"},
+    # Motion Falloff needs a Scale that moves the pixels and a falloff
+    # below 1
+    cases.ofx_id("VectorBlur"): {
+        "motionFalloff": "VectorBlur2 uv = forward, gaussian, falloff 0.5, "
+                         "scale 2"},
+    # Minimum and Maximum above 1 need Laplacian magnitudes above 1: the
+    # kernel's box (outside it, ours is black, cases/SharpenCImg.py)
+    "net.sf.cimg.CImgSharpen": {
+        _p: "Sharpen defaults on the kernel box" for _p in ("minimum",
+                                                           "maximum")},
+    "net.sf.cimg.CImgSoften": {
+        _p: "Soften defaults on the kernel box" for _p in ("minimum",
+                                                          "maximum")},
     # the Bladed params need the Bladed filter, Layer Curve the automatic
     # layer spacing off
     "net.sf.cimg.CImgZDefocus": dict(
@@ -1290,9 +1272,16 @@ _BY_NAME = {_case["name"]: _case for _case in cases.CASES}
 
 def _param_probe_case(plugin, param):
     """The case that probes a param (PARAM_PROBE_CASE_NAMES, else the
-    plug-in's probe case)."""
+    plug-in's probe case), with the plug-in's PROBE_TOLERANCES where they
+    are looser than the case's own."""
     name = PARAM_PROBE_CASE_NAMES.get(plugin, {}).get(param)
-    return _BY_NAME[name] if name else PROBE_CASES[plugin]
+    if not name:
+        return PROBE_CASES[plugin]
+    case = _BY_NAME[name]
+    if plugin in PROBE_TOLERANCES:
+        case = dict(case, tolerance=max(case["tolerance"],
+                                        PROBE_TOLERANCES[plugin][0]))
+    return case
 
 
 # The known render differences outside the slider: plug-in -> (the reason,
@@ -1517,10 +1506,36 @@ KNOWN_RENDERS = {
         "differ from ours by up to 0.011: the documented \"Very wide "
         "footprints\" and \"Filter precision\" differences of "
         "Distortion/Distortion.md (ours evaluates the kernel at the exact "
-        "width) (#581, open)",
+        "width) (#581, open); a Blur Scale of 100 or more, or of -1000 "
+        "(which blurs the pixels whose blur value is negative, in both), "
+        "blurs the probe case's pixels over more than the 32-pixel image: "
+        "both renders keep changing with it (90, 100, 101 and 200 differ), "
+        "and differ by up to 1.14, the same \"Very wide footprints\" "
+        "difference of the blurred kernel (#581, open); at -1000, the "
+        "pixels whose blur value is positive also differ: where the Blur "
+        "Channel times Blur Scale is below -2, the reference renders as a "
+        "blur of -2 minus that product (the documented case \"IDistort uv = rgb, blur "
+        "1, blur scale -3\", a reference defect not copied: ours does not "
+        "blur a negative product, which -1 and -0.5 show to match the "
+        "reference above -2)",
+        "blurScale=-1000 blurScale=100 blurScale=101 blurScale=1100 "
         "uvScale=-1000 uvScale=100 uvScale=101 uvScale=1100",
         {"uvScale=-1000": (92, 0.073), "uvScale=100": (190, 0.012),
-         "uvScale=101": (190, 0.012), "uvScale=1100": (72, 0.068)}),
+         "uvScale=101": (190, 0.012), "uvScale=1100": (72, 0.068),
+         "blurScale=-1000": (1023, 1.2), "blurScale=100": (982, 1.1),
+         "blurScale=101": (1012, 1.1), "blurScale=1100": (1023, 1.2)}),
+    "net.sf.openfx.STMap": (
+        "a Blur Scale of 100 or more (the probe case's Blur Channel is 1) "
+        "blurs its pixels over more than the image: the \"Very wide "
+        "footprints\" difference "
+        "of the blurred kernel, as IDistort's (#581, open); and -1000, where "
+        "the Blur Channel times Blur Scale is below -2: the reference "
+        "renders as a blur of -2 minus that product, a defect not copied (the documented "
+        "IDistort case \"IDistort uv = rgb, blur 1, blur scale -3\" shows "
+        "the same rule), and ours does not blur",
+        "blurScale=-1000 blurScale=100 blurScale=101 blurScale=1100",
+        {"blurScale=-1000": ALL_DIFFER, "blurScale=100": (899, 0.43),
+         "blurScale=101": (899, 0.43), "blurScale=1100": (899, 0.43)}),
     "net.sf.openfx.TransformPlugin": (
         _RENDER_ROTATED_MINIFY, "scale=0.1", {"scale=0.1": (9, 0.34)}),
     "net.sf.openfx.TransformMaskedPlugin": (
@@ -1615,16 +1630,14 @@ DOCUMENTED_RENDERS = {
         "angle, 180 and 181 agree, 180 and -180 mirror); a Gamma of 0: the "
         "reference renders as if every intermediate image were drawn in the "
         "colour 1, a defect not copied (the case \"GodRays scale 2, steps 3, "
-        "from 2, to 0.5, gamma 0\"), up to 0.135 here; a Gamma of 53: float "
-        "rounding, up to 0.00115 on 64 pixels",
-        "gamma=0 gamma=53 rotate=-180 rotate=-181 rotate=-3780 rotate=180 "
+        "from 2, to 0.5, gamma 0\"), up to 0.135 here",
+        "gamma=0 rotate=-180 rotate=-181 rotate=-3780 rotate=180 "
         "rotate=181 rotate=3780 scale=-0.9 scale=0 scale=0.1",
         {"rotate=-180": (145, 0.95), "rotate=-181": (145, 0.95),
          "rotate=-3780": (215, 0.4), "rotate=180": (145, 0.95),
          "rotate=181": (145, 0.95), "rotate=3780": (215, 0.4),
          "scale=-0.9": (295, 0.65), "scale=0": (32, 0.0077),
-         "scale=0.1": (860, 0.09), "gamma=0": (0, 0.14),
-         "gamma=53": (70, 0.0013)}),
+         "scale=0.1": (860, 0.09), "gamma=0": (0, 0.14)}),
     "net.sf.openfx.RolloffContrast": (
         "#318: beyond the sliders, slope magnitudes outside [0, 1] put a "
         "shoulder's control points out of order; both sides draw the Bezier "
@@ -1982,11 +1995,18 @@ DOCUMENTED_RENDERS = {
         "reference weighs the segments that cross the left and bottom edges "
         "asymmetrically (up to 0.36 here): the documented difference of the "
         "case \"VectorBlur2 uniform, vb_edges\" (the maintainer's decision "
-        "of 2026-12-10, not copied)",
+        "of 2026-12-10, not copied); and a Motion Falloff above 1: the "
+        "reference's knob forces it to 0.08..1 (FORCE_RANGE), so that only "
+        "a script sets a larger value, which the reference renders "
+        "differently from 1 (448 of 1024 pixels, up to 0.053 at 2 and "
+        "0.072 at 10.2), and ours, which the hard range follows, renders "
+        "as 1",
         "motionAmount=-1000 motionAmount=100 motionAmount=101 "
-        "motionAmount=1100",
+        "motionAmount=1100 motionFalloff=10.2 motionFalloff=2",
         {"motionAmount=-1000": (760, 0.39), "motionAmount=100": (750, 0.36),
-         "motionAmount=101": (750, 0.36), "motionAmount=1100": (760, 0.39)}),
+         "motionAmount=101": (750, 0.36), "motionAmount=1100": (760, 0.39),
+         "motionFalloff=10.2": (453, 0.072),
+         "motionFalloff=2": (453, 0.054)}),
     "net.sf.openfx.ExposurePlugin": (
         "#318: a Red, Green or Blue of 42.966: the multiplier exceeds the "
         "float range, so ours renders +inf (the float result of the formula, "
@@ -2510,17 +2530,17 @@ if not cases.MODULES["MatchGrade"].COMPAT:
 # GodRays' compatibility mode (cases/GodRays.py): the model of the
 # reference's edges matches the Rotate probes and Scale 0.1; a Scale of
 # -0.9 or 0 still differs (measured: 197 of 1024 pixels past the
-# tolerance, up to 0.0134, and 12 pixels, up to 0.0054), and so do the
-# Gamma probes, which the model doesn't change.
+# tolerance, up to 0.0134, and 12 pixels, up to 0.0054), and so does the
+# Gamma probe at 0, which the model doesn't change.
 if cases.MODULES["GodRays"].COMPAT:
     _gr = DOCUMENTED_RENDERS["net.sf.openfx.GodRays"]
-    _GR_KEPT = ("gamma=0", "gamma=53", "scale=-0.9", "scale=0")
+    _GR_KEPT = ("gamma=0", "scale=-0.9", "scale=0")
     DOCUMENTED_RENDERS["net.sf.openfx.GodRays"] = (
         _gr[0] + "; in the compatibility mode, the Rotate probes and "
         "Scale 0.1 match, and Scale -0.9 and 0 differ by up to 0.0134 "
         "and 0.0054",
         " ".join(_GR_KEPT),
-        dict({_k: _gr[2][_k] for _k in ("gamma=0", "gamma=53")},
+        dict({"gamma=0": _gr[2]["gamma=0"]},
              **{"scale=-0.9": (205, 0.014), "scale=0": (16, 0.0059)}))
 # ZDefocusCImg's compatibility mode (cases/ZDefocusCImg.py): that build has
 # the reference's Disc edge as fitted to its renders (ZDefocus-compat.md,

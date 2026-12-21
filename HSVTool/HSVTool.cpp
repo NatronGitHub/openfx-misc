@@ -89,7 +89,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              (off by default) writes 1 minus the coefficient (issue #495). Both versions: the output alpha of
 //              byte and short images is rounded, not truncated. With the full Hue Range, the Hue Range Rolloff
 //              fades the hue coefficient from hue 0 to the rolloff (1 - hue / rolloff), and a negative one
-//              shrinks the range, as the reference does.
+//              shrinks the range, as the reference does. Both versions: a negative Saturation or Brightness
+//              Range Rolloff shrinks its range at both ends (it was used as 0), as the reference does.
 //              Version 1.1 is kept, obsolete.
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
@@ -190,7 +191,7 @@ static constexpr unsigned kVersionComponentMasks = 2;
 #define kParamSaturationAdjustmentGainHint "Factor to be applied to the saturation adjustment within the range. A value of 0 will set all values within range to a constant (computed at the center of the range), and a value of 1 will add saturationAdjustment to all values within range."
 #define kParamSaturationRangeRolloff "saturationRangeRolloff"
 #define kParamSaturationRangeRolloffLabel "Saturation Range Rolloff"
-#define kParamSaturationRangeRolloffHint "Interval around Saturation Range, in the same units as saturation, where the saturation coefficient decreases progressively to zero (see Output Alpha)."
+#define kParamSaturationRangeRolloffHint "Interval around Saturation Range, in the same units as saturation, where the saturation coefficient decreases progressively to zero (see Output Alpha). A negative rolloff shrinks the range by its magnitude at both ends, without a progressive decrease."
 #define kParamSetSaturation "setSaturation"
 #define kParamSetSaturationLabel "Set Saturation"
 #define kParamSetSaturationHintPrefix "When checked, the saturation of the colors within the range is set to Saturation Adjustment (the result is clamped to zero), instead of being offset by it, and Saturation Adjustment Gain is not used."
@@ -222,7 +223,7 @@ static constexpr unsigned kVersionComponentMasks = 2;
 #define kParamBrightnessAdjustmentGainHint "Factor to be applied to the brightness adjustment within the range. A value of 0 will set all values within range to a constant (computed at the center of the range), and a value of 1 will add brightnessAdjustment to all values within range."
 #define kParamBrightnessRangeRolloff "brightnessRangeRolloff"
 #define kParamBrightnessRangeRolloffLabel "Brightness Range Rolloff"
-#define kParamBrightnessRangeRolloffHint "Interval around Brightness Range, in the same units as brightness, where the brightness coefficient decreases progressively to zero (see Output Alpha)."
+#define kParamBrightnessRangeRolloffHint "Interval around Brightness Range, in the same units as brightness, where the brightness coefficient decreases progressively to zero (see Output Alpha). A negative rolloff shrinks the range by its magnitude at both ends, without a progressive decrease."
 #define kParamSetBrightness "setBrightness"
 #define kParamSetBrightnessLabel "Set Brightness"
 #define kParamSetBrightnessHintPrefix "When checked, the brightness of the colors within the range is set to Brightness Adjustment (the result is clamped to zero), instead of being offset by it, and Brightness Adjustment Gain is not used."
@@ -742,14 +743,8 @@ public:
         if (_values.satRange[1] < _values.satRange[0]) {
             std::swap(_values.satRange[0], _values.satRange[1]);
         }
-        if (_values.satRolloff < 0.) {
-            _values.satRolloff = 0.;
-        }
         if (_values.valRange[1] < _values.valRange[0]) {
             std::swap(_values.valRange[0], _values.valRange[1]);
-        }
-        if (_values.valRolloff < 0.) {
-            _values.valRolloff = 0.;
         }
         _adjustsColor = _values.adjustsColor();
         _clampBlack = clampBlack;
@@ -806,7 +801,11 @@ public:
         const double s1 = _values.satRange[1];
         const double s0mrolloff = s0 - _values.satRolloff;
         const double s1prolloff = s1 + _values.satRolloff;
-        if ( (s0 <= s) && (s <= s1) ) {
+        if (_values.satRolloff < 0.) {
+            // a negative rolloff shrinks the range by its magnitude at both ends, without a fade (empty if it is
+            // more than half of the range), as the reference does
+            k.s = ( (s0mrolloff <= s) && (s <= s1prolloff) ) ? 1.f : 0.f;
+        } else if ( (s0 <= s) && (s <= s1) ) {
             k.s = 1.f;
         } else if ( (s0mrolloff <= s) && (s <= s0) ) {
             k.s = (float)(s - s0mrolloff) / (float)_values.satRolloff;
@@ -819,7 +818,10 @@ public:
         const double v1 = _values.valRange[1];
         const double v0mrolloff = v0 - _values.valRolloff;
         const double v1prolloff = v1 + _values.valRolloff;
-        if ( (v0 <= v) && (v <= v1) ) {
+        if (_values.valRolloff < 0.) {
+            // a negative rolloff shrinks the range, as the saturation's
+            k.v = ( (v0mrolloff <= v) && (v <= v1prolloff) ) ? 1.f : 0.f;
+        } else if ( (v0 <= v) && (v <= v1) ) {
             k.v = 1.f;
         } else if ( (v0mrolloff <= v) && (v <= v0) ) {
             k.v = (float)(v - v0mrolloff) / (float)_values.valRolloff;
