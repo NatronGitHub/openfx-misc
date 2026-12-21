@@ -82,7 +82,7 @@ domain, and $\lambda = 1/n$ the length of the extension's secant.
 
 ## 1. Inputs and parameters
 
-Code: [`describeInContext`](MatchGrade.cpp#L2832-L3058).
+Code: [`describeInContext`](MatchGrade.cpp#L2908-L3134).
 
 The plug-in has two clips, Source and Target, and three tasks: Match Graded Source (section 5),
 Match Different Clip (section 6) and Match Different Clip (Pitié) (section 12); a build with
@@ -94,11 +94,13 @@ unchanged. The plug-in has only the general context, since an OpenFX filter has 
 besides its output, and it renders 8-bit, 16-bit and float images; whatever the depth, the analysis
 computes in float and double precision, and the application in double precision.
 The two clips may differ in depth, components (RGB or RGBA) and pixel aspect ratio
-([`getClipPreferences`](MatchGrade.cpp#L2273-L2300)): the output has the depth, components, pixel aspect
+([`getClipPreferences`](MatchGrade.cpp#L2347-L2374)): the output has the depth, components, pixel aspect
 ratio and premultiplication of the clip it shows (the Target with Output set to Target, else the
 Source), so that connecting a Target changes the grade measured on it but never the output's format,
 and the Target is read at its own depth and pixel aspect ratio (an RGB Target has alpha 1). A host
-that maps every clip to one depth or pixel aspect ratio does so before the plug-in reads them.
+that maps every clip to one depth or pixel aspect ratio does so before the plug-in reads them; a
+host that keeps the output in other components or another depth than the Source's gets the Source
+converted (an RGB Source has alpha 1).
 
 The parameters split into those that configure the next analysis and those that the render reads.
 Task, the reference frames, Pre LUT, LUT Resolution, Colourspace, Iterations, the alignment's
@@ -122,7 +124,7 @@ script may set more, up to the hard limits of 128 and 100 (the appendix).
 
 ### 1.1 The panel
 
-Code: [`applyPanelStates`](MatchGrade.cpp#L1336-L1417), [`changedParam`](MatchGrade.cpp#L1420-L1494).
+Code: [`applyPanelStates`](MatchGrade.cpp#L1410-L1491), [`changedParam`](MatchGrade.cpp#L1494-L1568).
 
 The plug-in sits in the host's Color menu (`kPluginGrouping` "Color", like openfx-misc's other
 colour plug-ins), and its parameters follow the reference's knob order, with the plug-in's own
@@ -183,7 +185,7 @@ only configures the next analysis has changed, that a new analysis is needed.
 
 ## 2. The pipeline
 
-Code: [`analyze`](MatchGrade.cpp#L1933-L1987), [`renderForDepth`](MatchGrade.cpp#L2418-L2507).
+Code: [`analyze`](MatchGrade.cpp#L2007-L2061), [`renderForDepth`](MatchGrade.cpp#L2480-L2583).
 
 The diagram shows the stages in the order the data flow through them, each labelled with its
 section.
@@ -223,7 +225,7 @@ its transport exactly and regrain the result (sections 12.6 and 12.7).
 
 ## 3. The stored analysis
 
-Code: [`serialize`](MatchGradeAnalysis.cpp#L179-L211), [`parse`](MatchGradeAnalysis.cpp#L214-L289), [`loadAnalysis`](MatchGrade.cpp#L1253-L1283).
+Code: [`serialize`](MatchGradeAnalysis.cpp#L179-L211), [`parse`](MatchGradeAnalysis.cpp#L214-L289), [`loadAnalysis`](MatchGrade.cpp#L1327-L1357).
 
 The analysis lives in one parameter of the plug-in, so that it is saved with the project and is
 part of the host's render cache key. On hosts that support OpenFX 1.5 Bytes parameters, it is a
@@ -360,14 +362,15 @@ in Source values, would divide by that width.
 
 ### 4.3 The mask, the alpha and non-finite colours
 
-Code: [`maskSelects`](MatchGrade.cpp#L561-L575), [`renderMatched`](MatchGrade.cpp#L2329-L2383).
+Code: [`maskSelects`](MatchGrade.cpp#L561-L575), [`renderMatched`](MatchGrade.cpp#L2403-L2445), [`gradePixel`](MatchGrade.cpp#L943-L962), [`gradeFrame`](MatchGrade.cpp#L985-L1012).
 
 With Mask set to Alpha, a pixel is selected when its alpha is above 0; with Inverted Alpha, when
 its alpha is 0 or below, so that a partly transparent pixel is selected by Alpha only. A NaN alpha
 is selected by neither Alpha nor Inverted Alpha.
 The same tests serve the analysis and the application, and both are binary: a selected pixel gets
 the full grade, whatever its alpha. With Apply Grade to Masked Region on, only the selected pixels
-are graded and the others pass unchanged; with it off, every pixel is graded. Colours are used as
+are graded and the others pass unchanged; with it off, every pixel is graded. A Source converted
+from other components (section 1) is masked with its own alpha, 1 for RGB. Colours are used as
 stored, not divided by alpha, and the output is not premultiplied.
 
 The output alpha is the Source's alpha on every pixel, graded or not, with either transform.
@@ -379,7 +382,7 @@ in floating point, so an infinite value gives an infinite value or NaN, dependin
 
 ### 4.4 Before any analysis
 
-Code: [`isIdentity`](MatchGrade.cpp#L1497-L1530).
+Code: [`isIdentity`](MatchGrade.cpp#L1571-L1604).
 
 A node that has never been analysed, or whose stored analysis was refused (section 3), applies the
 identity grade: the Matched output is the Source, alpha included. A failed or refused analysis
@@ -429,7 +432,7 @@ analysis collects the samples (5.1), sets the domain (5.2), splats the samples o
 
 ### 5.1 The samples
 
-Code: [`gradedSamples`](MatchGrade.cpp#L1591-L1637), [`addGradedSamples`](MatchGrade.cpp#L784-L821).
+Code: [`gradedSamples`](MatchGrade.cpp#L1665-L1711), [`addGradedSamples`](MatchGrade.cpp#L784-L821).
 
 Source and Target pixels pair by their absolute coordinates; only the pixels where both clips have
 data are paired. Clips of different formats are refused, with a status message, unless the
@@ -572,7 +575,7 @@ behaviour of the iterations (6.6).
 
 ### 6.1 The two clouds
 
-Code: [`differentSamples`](MatchGrade.cpp#L1992-L2039), [`splatWeights`](MatchGradeCore.cpp#L1732-L1759).
+Code: [`differentSamples`](MatchGrade.cpp#L2066-L2113), [`splatWeights`](MatchGradeCore.cpp#L1732-L1759).
 
 The selected Source samples are splatted onto the $n^3$ lattice over the Source's domain, which
 gives the weights $W_S$ (section 5.3), and the selected Target samples are splatted the same way
@@ -823,7 +826,7 @@ fitted CDL exists for export and for simple grades.
 
 ## 9. Reference frames and Auto-analyze Per Frame
 
-Code: [`parseFrames, formatFrames`](MatchGrade.cpp#L425-L457), [`perFrameLut`](MatchGrade.cpp#L2149-L2204).
+Code: [`parseFrames, formatFrames`](MatchGrade.cpp#L425-L457), [`perFrameLut`](MatchGrade.cpp#L2223-L2278).
 
 With several reference frames, the samples of every frame are pooled: the weights add, and the
 domain spans every frame. The threshold's $N$ is the pixel count of the Source's region of
@@ -839,7 +842,7 @@ reference-frame workflow.
 
 ## 10. Align Target to Source
 
-Code: [`alignImages`](MatchGradeAlign.cpp#L1185-L1511), [`alignTarget`](MatchGrade.cpp#L1754-L1797).
+Code: [`alignImages`](MatchGradeAlign.cpp#L1185-L1511), [`alignTarget`](MatchGrade.cpp#L1828-L1871).
 
 In Match Graded Source, the Target must correspond pixel to pixel with the Source, but a graded
 copy is often slightly moved or resized. Align Target to Source estimates a scale per axis

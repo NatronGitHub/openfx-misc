@@ -56,5 +56,10 @@ tests+=(
     "MatchGrade RGB Source, RGBA Target|net.sf.openfx.MatchGrade|general|float|comps=RGB+premult=Opaque+mean=0.74971,0.49969,0.35011+tol=2e-4+clipprefs=output||--components rgba,rgb,alpha -i Source=file:mgsrc.pfm#rgb -i Target=file:mggain.pfm -s addSourceRefFrame -s analyzeRefFrames --frames 0"
     "MatchGrade output Target, RGB Source, RGBA Target|net.sf.openfx.MatchGrade|general|float|identity+comps=RGBA+premult=UnPreMultiplied+mean=0.74971,0.49969,0.35011,1+tol=1e-5||--components rgba,rgb,alpha -i Source=file:mgsrc.pfm#rgb -i Target=file:mggain.pfm output=2 --frames 0"
     "MatchGrade output Target, RGBA Source, RGB Target|net.sf.openfx.MatchGrade|general|float|identity+comps=RGB+premult=Opaque+mean=0.74971,0.49969,0.35011+tol=1e-5||--components rgba,rgb,alpha -i Source=file:mgsrc.pfm -i Target=file:mggain.pfm#rgb output=2 --frames 0"
+    # A host that keeps the output's components (hostDemo --keep-components=output) leaves the Output RGBA
+    # ("RGBA if any of the inputs is RGBA") with the RGB Source: the Matched render converts the Source
+    # (alpha 1) and grades it as an RGBA Source, with the table or the CDL (it failed the render)
+    "MatchGrade unremapped output, RGB Source, RGBA Target|net.sf.openfx.MatchGrade|general|float|comps=RGBA+mean=0.74971,0.49969,0.35011,1+tol=2e-4||--keep-components=output --components rgba,rgb,alpha -i Source=file:mgsrc.pfm#rgb -i Target=file:mggain.pfm -s addSourceRefFrame -s analyzeRefFrames --frames 0"
+    "MatchGrade unremapped output CDL, RGB Source, RGBA Target|net.sf.openfx.MatchGrade|general|float|comps=RGBA+mean=0.74753,0.49969,0.34882,1+tol=2e-4||--keep-components=output --components rgba,rgb,alpha -i Source=file:mgsrc.pfm#rgb -i Target=file:mggain.pfm -s addSourceRefFrame -s analyzeRefFrames transform=1 --frames 0"
 )
 unset _mg _mgdiff

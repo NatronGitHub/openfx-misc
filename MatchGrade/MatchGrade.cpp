@@ -937,6 +937,80 @@ gradeColour(const double x[3],
     }
 }
 
+// The Matched colour of a Source pixel of colour rgb and alpha alpha into y, if the mask selects it
+// and there is a transform; false if the pixel stays unchanged (MatchGrade.md, section 4.3).
+bool
+gradePixel(const float rgb[3],
+           float alpha,
+           float y[3],
+           const MatchGrade::Lut* lut,
+           const MatchGrade::CDL* cdl,
+           const MatchGrade::PitieTransport* exact,
+           MaskEnum mask)
+{
+    if ( (!lut && !cdl && !exact) || !maskSelects(mask, alpha) ) {
+        return false;
+    }
+    const double xin[3] = { rgb[0], rgb[1], rgb[2] };
+    double yout[3];
+    gradeColour(xin, yout, lut, cdl, exact);
+    for (int c = 0; c < 3; ++c) {
+        y[c] = static_cast<float>(yout[c]);
+    }
+
+    return true;
+}
+
+// Whether a graded pixel gets alpha 0 instead of the Source's: only with MATCHGRADE_NX_COMPAT, when
+// the table grades it (MatchGrade-compat.md, section 2.4: the reference's 3D LUT does, which breaks
+// the compositing that follows; the default build keeps the Source's alpha with either transform).
+bool
+gradedAlphaIsZero(const MatchGrade::CDL* cdl,
+                  const MatchGrade::PitieTransport* exact)
+{
+#ifdef MATCHGRADE_NX_COMPAT
+    return !cdl && !exact;
+#else
+    (void)cdl;
+    (void)exact;
+
+    return false;
+#endif
+}
+
+// Grades in place the pixels of frame inside window, as renderMatched() renders them, for a Source
+// that a host left in other components or another depth than the Output's (MatchGrade.md, section
+// 4.3): a converted Source is masked with its own alpha, 1 for RGB. False if aborted.
+bool
+gradeFrame(FloatImage* frame,
+           const OfxRectI& window,
+           const MatchGrade::Lut* lut,
+           const MatchGrade::CDL* cdl,
+           const MatchGrade::PitieTransport* exact,
+           MaskEnum mask,
+           const std::function<bool()>& aborted)
+{
+    if ( frame->empty() || (!lut && !cdl && !exact) ) {
+        return true;
+    }
+    const OfxRectI& b = frame->bounds;
+    const int x1 = (std::max)(window.x1, b.x1), x2 = (std::min)(window.x2, b.x2);
+    const int y1 = (std::max)(window.y1, b.y1), y2 = (std::min)(window.y2, b.y2);
+    for (int y = y1; y < y2; ++y) {
+        if ( aborted() ) {
+            return false;
+        }
+        for (int x = x1; x < x2; ++x) {
+            float* v = frame->at(x, y);
+            if ( gradePixel(v, v[3], v, lut, cdl, exact, mask) && gradedAlphaIsZero(cdl, exact) ) {
+                v[3] = 0.f;
+            }
+        }
+    }
+
+    return true;
+}
+
 // What a regrained frame depends on (MatchGrade.md, section 12.7): the frame, the analysis and
 // the render parameters of the graded frame.
 struct RegrainKey
@@ -2350,33 +2424,21 @@ MatchGradePlugin::renderMatched(const RenderArguments &args,
                 continue;
             }
             const float alpha = (nComponents == 4) ? toFloatValue<PIX, maxValue>(s[3]) : 1.f;
-            if ( !maskSelects(mask, alpha) ) {
-                // not selected: unchanged (MatchGrade.md, section 4.3)
+            const float rgb[3] = {
+                toFloatValue<PIX, maxValue>(s[0]), toFloatValue<PIX, maxValue>(s[1]), toFloatValue<PIX, maxValue>(s[2]),
+            };
+            float graded[3];
+            if ( !gradePixel(rgb, alpha, graded, lut, cdl, exact, mask) ) {
+                // not selected, or the identity: unchanged
                 std::copy(s, s + nComponents, d);
                 continue;
             }
-            if (!lut && !cdl && !exact) {
-                std::copy(s, s + nComponents, d); // the identity
-                continue;
-            }
-            const double xin[3] = {
-                toFloatValue<PIX, maxValue>(s[0]), toFloatValue<PIX, maxValue>(s[1]), toFloatValue<PIX, maxValue>(s[2]),
-            };
-            double yout[3];
-            gradeColour(xin, yout, lut, cdl, exact);
             for (int c = 0; c < 3; ++c) {
-                d[c] = fromFloatValue<PIX, maxValue>( static_cast<float>(yout[c]) );
+                d[c] = fromFloatValue<PIX, maxValue>(graded[c]);
             }
             if (nComponents == 4) {
-                d[3] = s[3]; // the output alpha is the Source's
-#ifdef MATCHGRADE_NX_COMPAT
-                // MatchGrade-compat.md, section 2.4: a pixel that the reference's 3D LUT grades gets
-                // alpha 0, which breaks the compositing that follows; the default build keeps the
-                // Source's alpha with either transform
-                if (!cdl && !exact) {
-                    d[3] = PIX(0);
-                }
-#endif
+                // the output alpha is the Source's (MatchGrade-compat.md, section 2.4, for the compat build)
+                d[3] = gradedAlphaIsZero(cdl, exact) ? PIX(0) : s[3];
             }
         }
     }
@@ -2457,11 +2519,12 @@ MatchGradePlugin::renderForDepth(const RenderArguments &args,
     }
 #endif
     std::unique_ptr<const Image> src( ( _srcClip && _srcClip->isConnected() ) ? _srcClip->fetchImage(args.time) : NULL );
+    // the Output has the Source's depth and components (getClipPreferences()), but a host may keep
+    // others: the Source is then converted, and the output rendered from float (renderFrame())
+    bool convert = false;
     if (src) {
         checkBadRenderScaleOrField(src, args);
-        if ( (src->getPixelDepth() != dst->getPixelDepth()) || (src->getPixelComponents() != dst->getPixelComponents()) ) {
-            throwSuiteStatusException(kOfxStatErrImageFormat);
-        }
+        convert = (src->getPixelDepth() != dst->getPixelDepth()) || (src->getPixelComponents() != dst->getPixelComponents());
     }
     const MaskEnum mask = _applyToMask->getValueAtTime(args.time) ? static_cast<MaskEnum>( _mask->getValueAtTime(args.time) ) : eMaskNone;
     std::shared_ptr<const MatchGrade::Analysis> analysis;
@@ -2484,7 +2547,11 @@ MatchGradePlugin::renderForDepth(const RenderArguments &args,
     }
     if (!lut && !useCDL) {
         // nothing to apply: the Source (before any analysis, or a per-frame analysis without a sample)
-        renderMatched<PIX, nComponents, maxValue>(args, dst, src.get(), NULL, NULL, NULL, eMaskNone);
+        if (convert) {
+            renderFrame<PIX, nComponents, maxValue>( args, dst, toFloat( src.get() ) );
+        } else {
+            renderMatched<PIX, nComponents, maxValue>(args, dst, src.get(), NULL, NULL, NULL, eMaskNone);
+        }
 
         return;
     }
@@ -2500,6 +2567,15 @@ MatchGradePlugin::renderForDepth(const RenderArguments &args,
         if (frame) {
             renderFrame<PIX, nComponents, maxValue>(args, dst, *frame);
         }
+
+        return;
+    }
+    if (convert) {
+        FloatImage frame = toFloat( src.get() );
+        if ( !gradeFrame(&frame, args.renderWindow, lut.get(), useCDL ? &cdl : NULL, exact, mask, [this] { return abort(); }) ) {
+            return;
+        }
+        renderFrame<PIX, nComponents, maxValue>(args, dst, frame);
 
         return;
     }

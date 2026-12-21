@@ -105,7 +105,7 @@ explains what that means for saved projects.
 
 ### 2.2 The output before any analysis
 
-Code: [MatchGrade.cpp#L2451](MatchGrade.cpp#L2451).
+Code: [MatchGrade.cpp#L2513](MatchGrade.cpp#L2513).
 
 The default build passes the Source through before any analysis: the identity grade, with the
 Source's alpha ([MatchGrade.md, section 4.4](MatchGrade.md#44-before-any-analysis)). The
@@ -153,7 +153,7 @@ $n = 32$ in linear values, where the default build gives 1.0744.
 
 ### 2.4 The output alpha
 
-Code: [MatchGrade.cpp#L2373](MatchGrade.cpp#L2373).
+Code: [`gradedAlphaIsZero`](MatchGrade.cpp#L968-L979), used by [`renderMatched`](MatchGrade.cpp#L2403-L2445) and [`gradeFrame`](MatchGrade.cpp#L985-L1012).
 
 The default build outputs the Source's alpha on every pixel, with either transform
 ([MatchGrade.md, section 4.3](MatchGrade.md#43-the-mask-the-alpha-and-non-finite-colours)). In the
@@ -226,7 +226,7 @@ Auto-analyze Per Frame.
 
 ### 2.8 An empty Match Different Clip selection
 
-Code: [MatchGrade.cpp#L2059](MatchGrade.cpp#L2059).
+Code: [MatchGrade.cpp#L2133](MatchGrade.cpp#L2133).
 
 When the mask selects no Source or no Target sample, the default build stores the identity table
 and says so in the status line
@@ -484,7 +484,7 @@ plug-in; a compatibility build's CDL differs from its own export in that case.
 
 ### 2.17 The panel of a node made by a script
 
-Code: [MatchGrade.cpp#L1038](MatchGrade.cpp#L1038), [MatchGrade.cpp#L1228](MatchGrade.cpp#L1228).
+Code: [MatchGrade.cpp#L1112](MatchGrade.cpp#L1112), [MatchGrade.cpp#L1302](MatchGrade.cpp#L1302).
 
 The default build sets which parameters are shown and which can be used
 ([MatchGrade.md, section 1.1](MatchGrade.md#11-the-panel)) when the instance is created and on
