@@ -421,14 +421,29 @@ sparklesValue(const SparklesRay& r,
     const double across = -px * r.dir.y + py * r.dir.x;
     // the start of the ray is antialiased like its sides: a cap that reaches half a pixel behind the start, with
     // the edge of the Gaussian of sigma (the first pixel behind the start gets about a quarter of the ray);
-    // the end of the ray has the same edge, 1.3 pixels before its length (fitted on a ray of 80 pixels)
+    // the end of the ray has the same edge, 1.3 pixels before its length (fitted on a ray of 80 pixels).
+    // The reference host's renders step a ray's length by whole pixels (#794: rays of 0.3 to 5 pixels): nothing
+    // below 1 pixel, one dot around the light up to 2 pixels, one more dot per pixel beyond, a step that ours does
+    // not copy. The dot is as bright as the brightest point of the ray's inner half (its start in the Rays mode, the
+    // middle of the ray in the Sparkles and Fireworks modes: Sparkle Falloff 0.05 to 0.3, Ray Falloffs 0 to 2).
+    // Ours draws a ray shorter than 1.8 pixels (the end's edge plus half a pixel) as that dot at its start: the ray
+    // of 1.8 pixels, where the end's edge is half a pixel past the start and the ray's mass is that of the dot, so
+    // that the geometry and the mass are continuous there; the dot's mass is its length up to 1 pixel. From 1.8 to
+    // 2.8 pixels, the ray's profile goes from the dot's to its own, so that its brightness is continuous too.
     const double cap = 0.5 * r.scale; // half a pixel, at the render scale
-    const double endEdge = r.length - kSparklesEndEdge * r.scale;
+    const double lengthPixels = r.length / r.scale;
+    const bool dot = lengthPixels < kSparklesEndEdge + 0.5;
+    const double endEdge = dot ? cap : r.length - kSparklesEndEdge * r.scale;
     if ( (along < -cap - reach) || (along > endEdge + reach) ) {
         return 0.;
     }
     const double capWeight = 0.25 * std::erfc( -(along + cap) / (sigma * std::sqrt(2.) ) ) *
-                             std::erfc( (along - endEdge) / (sigma * std::sqrt(2.) ) );
+                             std::erfc( (along - endEdge) / (sigma * std::sqrt(2.) ) ) *
+                             ( dot ? (std::min)(1., lengthPixels) : 1. );
+    // the weight of the ray's own profile against the dot's: 0 for a dot, 1 from 2.8 pixels on
+    const double own = dot ? 0. : (std::min)(1., lengthPixels - (kSparklesEndEdge + 0.5) );
+    const double dotT = (r.mode == ModeEnum::eModeRays) ? 0. : 0.5;
+    // (the position on the ray: its breaks, its Triangle thickness and its own profile follow it, the dot's included)
     const double t = (std::max)( 0., (std::min)(along / r.fadeLength, 1.) );
     if (r.holes > 0 && t > r.holeStart) {
         // the breaks: holes of half a period each, from holeStart to the end
@@ -440,8 +455,14 @@ sparklesValue(const SparklesRay& r,
     // (below 0, the power grows without bound where the profile nears 0, towards the end in the Rays mode and at
     // the start in the others, where the value is clipped to 1 below; it stops growing at the edge of the end, which
     // fades it)
-    const double tf = (r.falloff < 0.) ? (std::min)(t, (std::max)(0., endEdge) / r.fadeLength) : t;
-    double f = std::pow(sparklesProfile(r, tf), r.falloff);
+    double f = 0.;
+    if (own > 0.) {
+        const double tf = (r.falloff < 0.) ? (std::min)(t, (std::max)(0., endEdge) / r.fadeLength) : t;
+        f += own * std::pow(sparklesProfile(r, tf), r.falloff);
+    }
+    if (own < 1.) {
+        f += (1. - own) * std::pow(sparklesProfile(r, dotT), r.falloff);
+    }
     if ( !(f <= DBL_MAX) ) {
         f = DBL_MAX;
     }

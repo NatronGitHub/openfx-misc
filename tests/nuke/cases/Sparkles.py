@@ -514,19 +514,25 @@ KNOWN = {
          dict(twin(62, 0.77), region=(290, 201, 311, 226))),
         # A ray shorter than the edge of its end (1.2 pixels): Sparkle Crawl
         # at a Motion of 0 draws it uncrawled in both, the same as without
-        # it. What differs is the short ray itself: the reference's renders
-        # show a faint dot around the light (its pixel a hole, a mass of
-        # 0.033 over the region, at most 0.0064), ours the bright end of the
-        # Fireworks profile on the row above the light (a mass of 0.054, at
-        # most 0.030). Measured: 20 of the 81 pixels past the tolerance, up
-        # to 0.0242, in both cases. A render without the ray is closer to
-        # the reference's (16 pixels, up to 0.0064), so this twin bounds
-        # ours but does not catch dropped rays: rendertest's "Sparkles
-        # fireworks short rays" and "... crawl motion 0" check that ours
-        # draws them, the same with and without Sparkle Crawl.
-        ("Sparkles one ray, Fireworks, length 1.2", twin(22, 0.025)),
+        # it. The reference's renders step a ray's length by whole pixels
+        # (#794: rays of 0.3 to 5 pixels): nothing below 1 pixel, one dot of
+        # unit mass around the light up to 2 pixels, one more dot per pixel
+        # beyond, a step that ours does not copy. The dot is as bright as the
+        # brightest point of the ray's inner half: the Sparkle Falloff in the
+        # Fireworks mode (0.05 here; also checked at 0.15 and 0.3), half of
+        # it in the Sparkles mode (at Ray Falloffs 1 and 2), the start's 1 in
+        # the Rays mode. Ours draws that dot below 1.8 pixels, where it and
+        # the ray have the same geometry and mass (Sparkles.cpp), and blends
+        # to the ray's own profile up to 2.8 pixels (its brightness moves by
+        # 2 % at most at 1.8 and 2.8). What differs here is the light's
+        # pixel, the reference's hole at an integer Position (see "Sparkles
+        # one ray"): 0.0166 there, and at most 0.0022 elsewhere. The twin
+        # allows that pixel alone past 0.0025, which a render without the ray
+        # fails (6 pixels past 0.0025, up to 0.0064).
+        ("Sparkles one ray, Fireworks, length 1.2",
+         dict(twin(1, 0.017), tolerance=0.0025)),
         ("Sparkles one ray, Fireworks, crawl motion 0, length 1.2",
-         twin(22, 0.025)),
+         dict(twin(1, 0.017), tolerance=0.0025)),
         # The random directions and lengths of the rays: no generator of the
         # reference's is documented, ours hashes Seed. In both, the rays
         # start at the center, with the profiles of the one-ray cases

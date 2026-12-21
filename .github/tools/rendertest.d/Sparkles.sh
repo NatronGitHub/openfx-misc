@@ -16,9 +16,14 @@ tests+=(
     "Sparkles fireworks crawl motion 20 direction 90 ray fade 0|net.sf.openfx.Sparkles|filter|float|notidentity+tol=1e-5+mean=0.10183,0.10183,0.10183,0.5||-i Source=solid:0.1,0.1,0.1,0.5 position=360,288 mode=2 sparkleCrawl=1 motion=20 direction=90 fadeTolerance=0 --frames 0"
     "Sparkles fireworks crawl motion 0|net.sf.openfx.Sparkles|filter|float|notidentity+tol=1e-5+mean=0.10300,0.10300,0.10300,0.5||-i Source=solid:0.1,0.1,0.1,0.5 position=360,288 mode=2 sparkleCrawl=1 motion=0 --frames 0"
     # rays shorter than the edge of their end (Size 1.2): Sparkle Crawl at a Motion of 0 draws them uncrawled, the
-    # same as without it (the same mean and maximum; a build that drops them renders the input)
-    "Sparkles fireworks short rays|net.sf.openfx.Sparkles|filter|float|notidentity+tol=1e-6+mean=0.1000015,0.1000015,0.1000015,0.5+max=0.237069,0.237069,0.237069,0.5||-i Source=solid:0.1,0.1,0.1,0.5 position=360,288 mode=2 size=1.2 --frames 0"
-    "Sparkles fireworks short rays crawl motion 0|net.sf.openfx.Sparkles|filter|float|notidentity+tol=1e-6+mean=0.1000015,0.1000015,0.1000015,0.5+max=0.237069,0.237069,0.237069,0.5||-i Source=solid:0.1,0.1,0.1,0.5 position=360,288 mode=2 size=1.2 sparkleCrawl=1 motion=0 --frames 0"
+    # same as without it (the same mean and maximum); each is a dot at the light (the maximum was 0.237069 when they
+    # were drawn as segments). The maximum catches a build that drops them (it renders the input, a maximum of 0.1);
+    # the mean, 1e-7 above the input's, does not
+    "Sparkles fireworks short rays|net.sf.openfx.Sparkles|filter|float|notidentity+tol=1e-6+mean=0.1000001,0.1000001,0.1000001,0.5+max=0.1116492,0.1116492,0.1116492,0.5||-i Source=solid:0.1,0.1,0.1,0.5 position=360,288 mode=2 size=1.2 --frames 0"
+    "Sparkles fireworks short rays crawl motion 0|net.sf.openfx.Sparkles|filter|float|notidentity+tol=1e-6+mean=0.1000001,0.1000001,0.1000001,0.5+max=0.1116492,0.1116492,0.1116492,0.5||-i Source=solid:0.1,0.1,0.1,0.5 position=360,288 mode=2 size=1.2 sparkleCrawl=1 motion=0 --frames 0"
+    # rays of 1.79 pixels, dots, with Broken Rays: their breaks follow the position on the ray, as at 1.81 pixels (a
+    # build that breaks the dot as a whole renders the input, a maximum of 0.1)
+    "Sparkles fireworks short ray broken|net.sf.openfx.Sparkles|filter|float|notidentity+tol=1e-5+max=1.031213,1.031213,1.031213,0.5||-i Source=solid:0.1,0.1,0.1,0.5 position=360,288 mode=2 rayFalloff=1 sparkFalloff=0.3 size=1.79 brokenRays=1 brokenAffected=100 brokenHoles=1 brokenStart=0.3 --frames 0"
     "Sparkles sparks|net.sf.openfx.Sparkles|filter|float|notidentity+tol=1e-5+mean=0.10174,0.10174,0.10174,0.5||-i Source=solid:0.1,0.1,0.1,0.5 position=360,288 sparks=1 sparksDirection=90 sparksAngle=60 --frames 0"
     "Sparkles mask|net.sf.openfx.Sparkles|filter|float|notidentity+tol=1e-5+mean=0.10339,0.10339,0.10339,0.5||-i Source=solid:0.1,0.1,0.1,0.5 position=360,288 vismask=4 --frames 0"
     # the weights of the visibility mask, 1 - (3 t^2 - 2 t^3) along x and y (t: the distance relative to Mask Blur), on a
