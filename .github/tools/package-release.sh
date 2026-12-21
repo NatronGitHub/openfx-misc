@@ -27,12 +27,13 @@
 #       --full DIR --shadertoy-gl DIR [--shadertoy-osmesa DIR] --denoisesharpen DIR --noop DIR \
 #       [--licenses DIR]
 #   .github/tools/package-release.sh --natron-testing --platform PLATFORM --out DIR --full DIR \
-#       --shadertoy-gl DIR [--licenses DIR]
+#       --shadertoy-gl DIR|--shadertoy-osmesa DIR [--licenses DIR]
 # --natron-testing: instead of the downloads, the testing bundles of Natron's CI (ci.yml and
-#   nightly.yml; README.md's "Natron's testing bundles"): DIR (created; it must not exist) gets Misc, CImg and the
-#   OpenGL-only Shadertoy at its root, since Natron unzips the archive into its plug-in directory,
-#   and openfx-misc-testing/ (README.txt, LICENSE.txt, and LICENSES/, as in a download). Not an
-#   archive: the artifact upload zips it.
+#   nightly.yml; README.md's "Natron's testing bundles"): DIR (created; it must not exist) gets Misc, CImg and
+#   Shadertoy (the OSMesa one of --shadertoy-osmesa: ci.yml's Linux and UCRT64 bundles; else the
+#   OpenGL-only one of --shadertoy-gl) at its root, since Natron unzips the archive into its plug-in
+#   directory, and openfx-misc-testing/ (README.txt, LICENSE.txt, and LICENSES/, as in a download).
+#   Not an archive: the artifact upload zips it.
 # --licenses DIR: license files of code linked into every bundle of this platform, copied into
 #   every archive's LICENSES/ (Windows: the MinGW-w64 runtime and winpthreads that -static links;
 #   required for windows-*, except windows-*-msvc: MSVC builds, whose static runtime (/MT) needs
@@ -80,8 +81,11 @@ else
 fi
 [ -n "$platform" ] && [ -n "$out" ] || usage
 if [ -n "$testing" ]; then
-    [ -n "$full" ] && [ -n "$stgl" ] || usage
-    [ -z "$stmesa" ] && [ -z "$ds" ] && [ -z "$noop" ] || usage
+    # one Shadertoy: OpenGL only, or OSMesa
+    if [ -z "$full" ] || { [ -z "$stgl" ] && [ -z "$stmesa" ]; } || { [ -n "$stgl" ] && [ -n "$stmesa" ]; } ||
+       [ -n "$ds" ] || [ -n "$noop" ]; then
+        usage
+    fi
     if [ -e "$out" ]; then
         echo "ERROR: $out exists"
         exit 1
@@ -442,6 +446,10 @@ shadertoy_src=${stmesa:-$stgl}
 # testing_readme: the README.txt of the testing bundles (--natron-testing)
 testing_readme() {
     local commit=${GITHUB_SHA:-$(git -C "$src" rev-parse HEAD 2> /dev/null || echo unknown)} run=''
+    local testing_shadertoy="- Shadertoy.ofx.bundle: Shadertoy, OpenGL only (no OSMesa: it renders only in
+  hosts with OpenGL rendering; here for load tests)"
+    [ -z "$stmesa" ] || testing_shadertoy="- Shadertoy.ofx.bundle: Shadertoy, OpenGL + OSMesa (CPU rendering when the
+  host has no OpenGL render, as in the binary downloads)"
     [ -z "$GITHUB_RUN_ID" ] || run="${GITHUB_SERVER_URL:-https://github.com}/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
     cat << EOF
 openfx-misc testing bundles ($os, $version)
@@ -457,8 +465,7 @@ CI run: $run}
 Unzip the archive into a directory listed in OFX_PLUGIN_PATH. It contains:
 - Misc.ofx.bundle: the Misc plug-ins
 - CImg.ofx.bundle: the CImg plug-ins
-- Shadertoy.ofx.bundle: Shadertoy, OpenGL only (no OSMesa: it renders only in
-  hosts with OpenGL rendering; here for load tests)
+$testing_shadertoy
 - openfx-misc-testing/: this README.txt, LICENSE.txt and LICENSES/
 EOF
     case "$os" in
@@ -493,7 +500,7 @@ EOF
 }
 
 if [ -n "$testing" ]; then
-    set -- "$full/Misc.ofx.bundle" "$full/CImg.ofx.bundle" "$stgl/Shadertoy.ofx.bundle"
+    set -- "$full/Misc.ofx.bundle" "$full/CImg.ofx.bundle" "$shadertoy_src/Shadertoy.ofx.bundle"
     mkdir "$out/openfx-misc-testing"
     for b in "$@"; do
         if [ ! -d "$b" ]; then

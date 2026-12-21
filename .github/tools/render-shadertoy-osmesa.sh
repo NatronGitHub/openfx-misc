@@ -1,6 +1,7 @@
 #!/bin/bash
 # Render test of an OSMesa Shadertoy bundle with hostDemo (release.yml: Linux, macOS, and the
-# Windows MSVC x64 Shadertoy, in Git for Windows' bash; nightly.yml: Windows MSVC x64).
+# Windows MSVC x64 Shadertoy, in Git for Windows' bash; nightly.yml: Windows MSVC x64; ci.yml: the
+# Linux and UCRT64 Shadertoy of Natron's testing bundles, the latter in MSYS2's bash).
 # smoketest.sh also renders the OSMesa Shadertoy on the CPU (see its OPENGL list); this test
 # checks the output: describe it, render frame 0 in the general context, and check that the
 # output is not empty. Then render each context (general, filter, generator) at each depth (byte,
