@@ -167,7 +167,7 @@ enum RowOrderEnum {
 "The order in which the cells of each row are populated."
 #define kParamColumnOrderOptionLeftRight "LeftRight", "From left to right column."
 #define kParamColumnOrderOptionRightLeft "RightLeft", "From right to left column."
-#define kParamColumnOrderOptionSnake "Snake", "In alternate directions, starting from left to right: the first row from left to right, the second one from right to left, and so on.", "snake"
+#define kParamColumnOrderOptionSnake "Snake", "Rows alternate their direction: the first row is filled from left to right, the second one from right to left, and so on.", "snake"
 enum ColumnOrderEnum {
     eColumnOrderLeftRight = 0,
     eColumnOrderRightLeft,

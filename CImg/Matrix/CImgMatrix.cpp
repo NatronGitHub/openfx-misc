@@ -46,9 +46,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName          "Matrix0x0CImg"
 #define kPluginGrouping      "Filter/Matrix"
 #define kPluginDescription \
-"Compute the convolution of the input image with the specified matrix.\n" \
-"This works by multiplying each surrounding pixel of the input image with the corresponding matrix coefficient (the current pixel is at the center of the matrix), and summing up the results.\n" \
-"For example [-1 -1 -1] [-1 8 -1] [-1 -1 -1] produces an edge detection filter (which is an approximation of the Laplacian filter) by multiplying the center pixel by 8 and the surrounding pixels by -1, and then adding the nine values together to calculate the new value of the center pixel.\n" \
+"Convolves the image with a matrix of coefficients.\n" \
+"Each output pixel is the sum of the input pixels around it, each weighted by the matrix coefficient at its place (the matrix is centered on the output pixel).\n" \
+"For example, the matrix [-1 -1 -1] [-1 8 -1] [-1 -1 -1] gives 8 times the center pixel minus the sum of its eight neighbours: an approximation of the Laplacian (up to its sign), which detects edges.\n" \
 "Uses the CImg library.\n" \
 "CImg is a free, open-source library distributed under the CeCILL-C " \
 "(close to the GNU LGPL) or CeCILL (compatible with the GNU GPL) licenses. " \

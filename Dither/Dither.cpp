@@ -42,8 +42,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "DitherOFX"
 #define kPluginGrouping "Draw"
 #define kPluginDescription \
-    "Add random noise to an image to hide color quantization effects, such as the banding of smooth " \
-    "gradients in 8-bit images.\n\n" \
+    "Adds a little random noise, so that quantizing the image, for example to 8 bits, does not show bands " \
+    "in smooth gradients.\n\n" \
     "Each selected channel x becomes x + Amount (u - 1/2) (1 + 2 sqrt(x)), where u is a pseudo-random " \
     "number, uniform in [0, 1), drawn for each pixel and each channel (sqrt(x) is 0 where x is not " \
     "positive): the noise grows with the value, from half of Amount above and below black to 1.5 Amount " \
@@ -76,17 +76,16 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamMonoDither "monoDither"
 #define kParamMonoDitherLabel "Mono Dither"
-#define kParamMonoDitherHint "Use the same dithering pattern for all channels."
+#define kParamMonoDitherHint "One random number per pixel, shared by all the channels, instead of one per channel."
 
 #define kParamSeed "seed"
 #define kParamSeedLabel "Seed"
-#define kParamSeedHint "Change this number to get a different pattern, for instance if you have several Dither " \
-    "nodes."
+#define kParamSeedHint "Seed of the random pattern: give each Dither its own value, so that their noises differ."
 
 #define kParamStaticSeed "staticSeed"
 #define kParamStaticSeedLabel "Static Seed"
 #define kParamStaticSeedHint "Normally, the pattern changes with every frame (the frame number is added to Seed). " \
-    "Check this box to make the pattern the same for all frames."
+    "Checked: every frame gets the same pattern."
 
 #ifdef OFX_EXTENSIONS_NATRON
 #define OFX_COMPONENTS_OK(c) ((c)== ePixelComponentAlpha || (c) == ePixelComponentXY || (c) == ePixelComponentRGB || (c) == ePixelComponentRGBA)

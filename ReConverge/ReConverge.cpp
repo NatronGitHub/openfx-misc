@@ -19,7 +19,7 @@
 
 /*
  * OFX ReConverge plugin.
- * Shift convergence so that a tracked point appears at screen-depth.
+ * Shifts the views horizontally so that a chosen point sits on the screen plane.
  * The ReConverge node only shifts views horizontally, not vertically.
  */
 
@@ -44,7 +44,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "ReConvergeOFX"
 #define kPluginGrouping "Views/Stereo"
 #define kPluginDescription \
-    "Shift convergence so that a tracked point appears at screen-depth.\n" \
+    "Shifts the views horizontally, so that a chosen point, usually a tracked one, sits on the screen plane.\n" \
     "The views are shifted horizontally so that the point at \"Converge Upon\" gets a zero disparity " \
     "(it appears at screen depth), and then by the Convergence Offset. Mode selects the view that is shifted.\n" \
     "The horizontal disparity is read in the first channel of the Disparity input (red, or alpha if it " \

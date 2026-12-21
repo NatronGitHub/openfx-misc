@@ -127,33 +127,33 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginDescription \
     "A keyer that works by generating a clean plate from the green/blue screen sequences. Inspired by Paul Lambert's IBK and Pieter Van Houte's KAK (for Fusion) keyers.\n" \
     "\n" \
-    "There are 2 options to pull a key with PIK. One is to use PIKColor to automatically extract a clean plate from the foreground image and use it as the the C input, and the other is to pick a color which best represents the area you are trying to key.\n" \
+    "PIK needs the color of the screen at each pixel, and it gets it in one of two ways: from the C input, usually a clean plate that PIKColor builds from the foreground, or from a single color picked on the screen (Screen Type: Pick).\n" \
     "\n" \
-    "The blue- or greenscreen image should be used as the Fg input, which is used to compute the output color. If that image contains significant noise, a denoised version should be used as the PFg input, which is used to pull the key. The C input should either be a clean plate or the output of PIKColor, and is used as the screen color if the 'Screen Type' is not 'Pick'. The Bg image is used in calculating fine edge detail when either 'Use Bg Luminance' or 'Use Bg Chroma' is checked. Optionally, an inside mask (a.k.a. holdout matte or core matte) and an outside mask (a.k.a. garbage matte) can be connected to inputs InM and OutM. Note that the outside mask takes precedence over the inside mask.\n" \
+    "The blue- or greenscreen image should be used as the Fg input, which is used to compute the output color. If that image contains significant noise, a denoised version should be used as the PFg input, which is used to pull the key. The C input should either be a clean plate or the output of PIKColor, and is used as the screen color if the 'Screen Type' is not 'Pick'. The Bg image shows through the semi-transparent edges when 'Use Bg Luminance' or 'Use Bg Chroma' is checked, and the Composite output is composited over it. Optionally, an inside mask (a.k.a. holdout matte or core matte) and an outside mask (a.k.a. garbage matte) can be connected to inputs InM and OutM. Note that the outside mask takes precedence over the inside mask.\n" \
     "\n" \
-    "If PIKcolor is used to build the clean plate, the PIKColor Source input should be the same as the PFg input to PIK, e.g. the denoised footage, and the inside mask of PIK can also be fed into the InM input of PIKColor.\n" \
+    "If PIKColor is used to build the clean plate, the PIKColor Source input should be the same as the PFg input to PIK, e.g. the denoised footage, and the inside mask of PIK can also be fed into the InM input of PIKColor.\n" \
     "\n" \
-    "The color weights deal with the hardness of the matte. When viewing the output (with screen subtraction checked), one may notice areas where edges have a slight discoloration due to the background not being fully removed from the original plate. This is not spill but a result of the matte being too strong. Lowering one of the weights will correct that particular edge. For example, if it is a red foreground image with an edge problem, lower the red weight. This may affect other edges so the use of multiple PIKs with different weights, split with KeyMixes, is recommended.\n" \
+    "Red Weight and Blue/Green Weight set how much the two other channels count against the screen channel, and so how hard the matte is. If, after Screen Subtraction, an edge keeps a slight tint of the screen color, the screen was not fully removed there because the matte is too dense at that edge: it is not spill. Lower the weight of the channel that dominates the edge (Red Weight for a reddish edge). The weights act on the whole image, so an edge that needs other weights is best keyed by a second PIK, the two results being combined with a KeyMix.\n" \
     "\n" \
     "The Alpha Bias setting may be used either if there is a strong global color cast on the scene (e.g. the green or blue screen color is not pure), or if parts of the foreground are transparent in the output. This color is considered by the algorithm as being a grey reference: all colors from the PFg input are first normalized by this color before computation.\n" \
-    "If the Alpha Bias is set, but the screen subtraction has a strong color bias (e.g. the despilled areas show the screen color), uncheck 'Use Alpha for Despill' and set the Despill Bias to the color of the foreground elements that are most affected by the color bias.\n" \
+    "If the Alpha Bias is set, but the screen subtraction has a strong color bias (e.g. the despilled areas show the screen color), uncheck 'Use Alpha Bias for Despill' and set the Despill Bias to the color of the foreground elements that are most affected by the color bias.\n" \
     "\n" \
-    "The 'Luminance Match' feature adds a luminance factor to the keying algorithm which helps to capture transparent areas of the foreground which are brighter than the backing screen: the PFg color used for the matte is scaled down to the luminance of the screen color where it is brighter. It will also allow you to lessen some of the garbage area noise by bringing down the screen range (the PFg color is divided by the screen range, up to the luminance of the screen color) - pushing this control too far will also eat into some of your foreground blacks. A screen range of 0 or less makes the matte opaque, without screen subtraction. 'Luminance Level' (with its Enable) makes the overall effect stronger or weaker: in both luminances, the excess of the screen channel over the larger of the two other channels (up to 1) is weighted by the luminance level instead of its luminance coefficient. With a positive screen range, Luminance Match only changes the alpha: the screen subtraction uses the matte without it.\n" \
+    "'Luminance Match' recovers the semi-transparent parts of the foreground that are brighter than the screen: where the PFg color used for the matte is brighter than the screen color, it is scaled down to the luminance of the screen color. Lowering the Screen Range divides the PFg color by it (up to the luminance of the screen color), which cleans up the noise in the screen areas, but a value that is too low also makes dark parts of the foreground transparent. A screen range of 0 or less makes the matte opaque, without screen subtraction. 'Luminance Level' (with its Enable) makes the overall effect stronger or weaker: in both luminances, the excess of the screen channel over the larger of the two other channels (up to 1) is weighted by the luminance level instead of its luminance coefficient. With a positive screen range, Luminance Match only changes the alpha: the screen subtraction uses the matte without it.\n" \
     "\n" \
-    "'Autolevels' will perform a color correction before the image is pulled so that hard edges from a foreground subject with saturated colors are reduced: the larger of the two other channels (red and green for a blue screen, red and blue for a green screen) is lowered to the smaller one in the PFg color used for the matte, and neither is left above the screen channel unless an override keeps it. The same can be achieved with the weights but here only those saturated colors are affected whereas the use of weights will affect the entire image. When using this feature it's best to have this as a separate node which you can then split with other PIKs as the weights will no longer work as expected. You can override some of the logic for when you actually have particular foreground colors you want to keep.\n" \
-    "For example when you have a saturated red subject against bluescreen you'll get a magenta transition area. Autolevels will eliminate this but if you have a magenta foreground object then this control will make the magenta more red unless you check the magenta box to keep it.\n" \
+    "'Autolevels' softens the hard edges of strongly saturated foreground colors: before the matte is computed, the larger of the two other channels (red and green for a blue screen, red and blue for a green screen) is lowered to the smaller one in the PFg color used for the matte, and neither is left above the screen channel unless an override keeps it. The weights could soften those edges too, but they change the whole image, whereas Autolevels changes only the saturated colors. With Autolevels on, the weights no longer behave as described above, so it is best used in a PIK of its own, whose result is combined with the other PIKs through a KeyMix.\n" \
+    "The Yellow, Cyan and Magenta overrides limit Autolevels for those hues: on a blue screen, Magenta keeps red and Cyan keeps green, up to blue; on a green screen, Cyan keeps blue up to green, and Yellow sets red to the mean of red and green where red is above green. Autolevels changes only the copy of the PFg color used to pull the matte: the output color changes only through that matte (its alpha and the screen subtraction). For example, a saturated red subject in front of a blue screen gets a magenta fringe, which Autolevels removes; but Autolevels also lowers the red of a magenta object, which then looks like the screen to the key and becomes partly transparent, unless Magenta is checked.\n" \
     "\n" \
     "'RGBA Legal' raises the alpha to the luminance of the screen-subtracted color where it is lower, so that the output is not brighter than its alpha.\n" \
     "\n" \
     "'Screen Subtraction' (a.k.a. despill) removes the background color from the output via a subtraction process (1-alpha times the screen color is subtracted at each pixel). When unchecked, the output is simply the original Fg premultiplied with the generated matte.\n" \
     "\n" \
-    "'Use Bkg Luminance' and 'Use Bkg Chroma' affect the output color by the new background. " /*These controls are best used with the 'Luminance Match' sliders above. */ "This feature can also sometimes really help with screens that exhibit some form of fringing artifact - usually a darkening or lightening of an edge on one of the color channels on the screen. The effect can be offset by grading the Bg input up or down with a grade node just before input. If it is just an area which needs help then just rotoscope that area and locally grade the Bg input up or down to remove the artifact.\n" \
+    "'Use Bg Luminance' and 'Use Bg Chroma' let the new background show through the semi-transparent edges: the luminance of the output is scaled by that of Bg, and its chromaticity is mixed with that of Bg, both by 1 - alpha. They can also hide a fringe that some screens leave along the edges, where one channel of the screen is darker or lighter: make the Bg input brighter or darker (with a Grade just before PIK, or only inside a roto shape around the fringe) until the fringe disappears.\n" \
     "\n" \
     "The output of PIK is controlled by the \"Output Mode\" option. For example, if the output is \"Premultiplied\", it should be composited with the background using a Merge-over operation.\n" \
     "\n" \
     "The basic equation used to extract the key in PIK is (in the case of \"green\" keying):\n" \
     "alpha = 1 if Bg, (Ag-Ar*rw-Ab*gbw) or (Bg-Br*rw-Bb*gbw) is zero or negative, else 1-(Ag-Ar*rw-Ab*gbw)/(Bg-Br*rw-Bb*gbw)\n" \
-    "A is input PFg and B is input C, rw is the value of \"Red Weight\" and gbw is the value of \"Green/Blue Weight\". Since version 2, negative components of B count as 0 in its key (Br, Bb), but not in the screen subtraction.\n" \
+    "A is input PFg and B is input C, rw is the value of \"Red Weight\" and gbw is the value of \"Blue/Green Weight\". Since version 2, negative components of B count as 0 in its key (Br, Bb), but not in the screen subtraction.\n" \
     "\n" \
     "See also: https://compositingmentor.com/2014/07/19/advanced-keying-breakdown-alpha-1-4-ibk-stacked-technique/"
 
@@ -242,13 +242,15 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kClipC "C"
 #define kClipCHint "(optional) A clean plate if available, or the output of PIKColor to generate the clean plate at each frame."
 #define kClipBg "Bg"
-#define kClipBgHint "(optional) The background image. This is used in calculating fine edge detail when the 'Use Bg Luminance' or 'Use Bg Chroma' options are checked, and it is the background that the Composite output composites over."
+#define kClipBgHint "(optional) The new background. With 'Use Bg Luminance' or 'Use Bg Chroma', its luminance or its chromaticity shows through the semi-transparent edges, and the Composite output is composited over it."
 #define kClipInsideMask "InM"
-#define kClipInsideMaskHint "The Inside Mask, or holdout matte, or core matte, used to confirm areas that are definitely foreground."
-#define kClipInsideMaskHintV2 kClipInsideMaskHint " Where the mask is m, the matte becomes alpha + m - alpha*m (the union of the two coverages), and the color is blended by m towards the opaque foreground given by the Inside Replace method."
+#define kClipInsideMaskHintStart "Inside mask (holdout or core matte), read from its alpha: where it is 1, the pixel is kept as opaque foreground."
+#define kClipInsideMaskHint kClipInsideMaskHintStart " Where the mask is m, the matte is raised to m where it is lower."
+#define kClipInsideMaskHintV2 kClipInsideMaskHintStart " Where the mask is m, the matte becomes alpha + m - alpha*m (the union of the two coverages), and the color is blended by m towards the opaque foreground given by the Inside Replace method."
 #define kClipOutsidemask "OutM"
-#define kClipOutsideMaskHint "The Outside Mask, or garbage matte, used to remove unwanted objects (lighting rigs, and so on) from the foreground. The Outside Mask has priority over the Inside Mask, so that areas where both are one are considered to be outside."
-#define kClipOutsideMaskHintV2 kClipOutsideMaskHint " Where the mask is m, the matte and the color are multiplied by 1 - m."
+#define kClipOutsideMaskHintStart "Outside mask (garbage matte), read from its alpha: where it is 1, the pixel is made transparent background, which cuts out rigs, markers and anything else that is not part of the subject. Where both masks are 1, the Outside Mask wins."
+#define kClipOutsideMaskHint kClipOutsideMaskHintStart " Where the mask is m, the matte is lowered to 1 - m where it is higher."
+#define kClipOutsideMaskHintV2 kClipOutsideMaskHintStart " Where the mask is m, the matte and the color are multiplied by 1 - m."
 
 #define kParamScreenType "screenType"
 #define kParamScreenTypeLabel "Screen Type"
@@ -293,7 +295,7 @@ enum ScreenTypeEnum
 
 #define kParamLMEnable "lmEnable"
 #define kParamLMEnableLabel "Luminance Match Enable"
-#define kParamLMEnableHint "Adds a luminance factor to the color difference algorithm: where the PFg color is brighter than the screen color, it is scaled down to the luminance of the screen color before the matte is computed. Only the alpha is changed."
+#define kParamLMEnableHint "Takes the luminance into account in the key: where the PFg color is brighter than the screen color, it is scaled down to the luminance of the screen color before the matte is computed. Only the alpha is changed."
 #define kParamLMEnableDefault false
 
 #define kParamLevel "level"
@@ -352,7 +354,7 @@ enum ScreenTypeEnum
 
 #define kParamSS "ss"
 #define kParamSSLabel "Screen Subtraction"
-#define kParamSSHint "Have the keyer subtract the foreground or just premult."
+#define kParamSSHint "Checked: the screen color is subtracted from the foreground (despill). Unchecked: the foreground is only premultiplied by the matte."
 #define kParamSSDefault true
 
 #define kParamClampAlpha "clampAlpha"
@@ -373,8 +375,8 @@ enum ScreenTypeEnum
 #define kParamSourceAlphaHint \
     "How the alpha embedded in the Source input should be used"
 #define kParamSourceAlphaOptionIgnore "Ignore", "Ignore the source alpha.", "ignore"
-#define kParamSourceAlphaOptionAddToInsideMask "Add to Inside Mask", "Source alpha is added to the inside mask. Use for multi-pass keying.", "inside"
-#define kParamSourceAlphaOptionAddToInsideMaskV2 "Add to Inside Mask", "Source alpha is added to the inside mask, as the union of the two coverages (mask + alpha - mask*alpha). Use for multi-pass keying.", "inside"
+#define kParamSourceAlphaOptionAddToInsideMask "Add to Inside Mask", "The Source alpha counts as part of the inside mask. Use for multi-pass keying.", "inside"
+#define kParamSourceAlphaOptionAddToInsideMaskV2 "Add to Inside Mask", "The Source alpha counts as part of the inside mask, as the union of the two coverages (mask + alpha - mask*alpha). Use for multi-pass keying.", "inside"
 //#define kParamSourceAlphaOptionNormal "Normal", "Foreground key is multiplied by source alpha when compositing.", "normal"
 enum SourceAlphaEnum
 {
@@ -387,10 +389,10 @@ enum SourceAlphaEnum
 #define kParamInsideReplaceLabel "Inside Replace"
 #define kParamInsideReplaceHint "What to do with the color of the pixels for which alpha was modified by the inside mask."
 #define kParamReplaceOptionNone "None", "Subtracted image is not affected by alpha modifications.", "none"
-#define kParamReplaceOptionSource "Source", "When alpha is modified, a corresponding amount of the Fg color is added.", "source"
+#define kParamReplaceOptionSource "Source", "Where the alpha is changed, the Fg color is added in proportion to the change.", "source"
 #define kParamReplaceOptionSourceV2 "Source", "When alpha is raised, a corresponding part of the color removed by the screen subtraction (or by the premultiplication, without Screen Subtraction) is put back: raising alpha to 1 gives the Fg color.", "source"
-#define kParamReplaceOptionHardColor "Hard Color", "When alpha is modified, a corresponding amount of the replace color is added.", "hardcolor"
-#define kParamReplaceOptionSoftColor "Soft Color", "When alpha is modified, a corresponding amount of the replace color is added, but the resulting luminance is matched with Fg.", "softcolor"
+#define kParamReplaceOptionHardColor "Hard Color", "Where the alpha is changed, the replace color is added in proportion to the change.", "hardcolor"
+#define kParamReplaceOptionSoftColor "Soft Color", "Where the alpha is changed, the replace color is added in proportion to the change, with its luminance matched to that of Fg.", "softcolor"
 enum ReplaceEnum
 {
     eReplaceNone,
@@ -410,12 +412,12 @@ enum ReplaceEnum
 
 #define kParamUBL "ubl"
 #define kParamUBLLabel "Use Bg Luminance"
-#define kParamUBLHint "Have the output RGB be biased by the difference between the Bg luminance and the C luminance). Luminance is computed using the given Colorspace." // only applied where the key is transparent
+#define kParamUBLHint "Where the matte is semi-transparent, scale the luminance of the output by that of Bg (weighted by 1 - alpha), so that the new background shows through the edges. Luminance is computed using the given Colorspace." // only applied where the key is transparent
 #define kParamUBLDefault false
 
 #define kParamUBC "ubc"
 #define kParamUBCLabel "Use Bg Chroma"
-#define kParamUBCHint "Have the output RGB be biased by the Bg chroma. Chroma is computed using the given Colorspace"
+#define kParamUBCHint "Where the matte is semi-transparent and Bg is not black, mix the chromaticity of the output with that of Bg (by 1 - alpha). Chroma is computed using the given Colorspace."
 #define kParamUBCDefault false
 
 #define kParamColorspace "colorspace"

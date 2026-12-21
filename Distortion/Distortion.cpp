@@ -112,7 +112,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginSTMapDescription \
     "Move pixels around an image, based on a UVmap.\n" \
     "The U and V channels give, for each pixel in the destination image, the normalized position of the pixel where the color is taken. " \
-    "(0,0) is the bottom left corner of the input image, while (1,1) is the top right corner. " \
+    "U = V = 0 maps to the input's bottom-left corner, and U = V = 1 to its top-right one. " \
     "An optional Blur Channel adds blur. The Alpha Channel from UV is only used when the UV values are premultiplied (Premultiplied). " \
     "This plugin concatenates transforms upstream, so that if the nodes upstream output a 3x3 transform " \
     "(e.g. Transform, CornerPin, Dot, NoOp, Switch), the original image is sampled only once.\n" \
@@ -362,10 +362,10 @@ pluginSupportsMultipleClipPARs(DistortionPluginEnum plugin)
 #define kParamChannelUnpremultUV "unpremultUV"
 // the param name is kept for saved projects; its label and place are those of the premultiplied
 // control of the same-named reference nodes (after the mask params, before the filter)
-#define kParamChannelUnpremultUVLabel "Premultiplied", "Check this if the UV and Blur Channel values are premultiplied by the Alpha Channel from UV (e.g. a renderer's UV pass): this plug-in then divides them by that alpha before use (where it is not zero), and the output is transparent black where it is zero. UV values that look small where the alpha is small are a sign of premultiplied UV."
+#define kParamChannelUnpremultUVLabel "Premultiplied", "Check it when the UV and Blur Channel values come multiplied by the Alpha Channel from UV (e.g. a renderer's UV pass): this plug-in then divides them by that alpha before use (where it is not zero), and the output is transparent black where it is zero. UV values that look small where the alpha is small are a sign of premultiplied UV."
 
 #define kParamChannelBlur "channelBlur"
-#define kParamChannelBlurLabel "Blur Channel", "Input blur channel from UV. Its values, multiplied by Blur Scale, are added to the size of the area of the source image that is sampled for each output pixel, to add extra blur or diffusion to the distortion. They are in square pixels (as tall as a pixel). The filter's kernel is stretched to that size (the Box filter averages that area, and the Impulse filter does not blur). If \"Premultiplied\" is checked, they are divided by alpha, like UV. Negative values are taken as 0, and values larger than the source image as its size. A channel that the UV input does not have (e.g. A of an RGB input) is 0. 0 (the default): no blur. Version 2 (obsolete) takes them in pixels along x and adds them to the sampled area, which the filters other than Box supersample by steps (3x3, 9x9... samples)."
+#define kParamChannelBlurLabel "Blur Channel", "Input blur channel from UV. Its values, multiplied by Blur Scale, enlarge the area of the source image sampled for each output pixel, which blurs or diffuses the distorted image. They are in square pixels (as tall as a pixel). The filter's kernel is stretched to that size (the Box filter averages that area, and the Impulse filter does not blur). If \"Premultiplied\" is checked, they are divided by alpha, like UV. Negative values are taken as 0, and values larger than the source image as its size. A channel that the UV input does not have (e.g. A of an RGB input) is 0. 0 (the default): no blur. Version 2 (obsolete) takes them in pixels along x and adds them to the sampled area, which the filters other than Box supersample by steps (3x3, 9x9... samples)."
 
 #define kParamBlurScale "blurScale"
 #define kParamBlurScaleLabel "Blur Scale", "The values of the Blur Channel are multiplied by this."

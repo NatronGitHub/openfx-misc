@@ -153,16 +153,16 @@ enum YPbPrColorspaceEnum
 #define kParamSourceAlphaHint \
     "How the alpha embedded in the Source input should be used"
 #define kParamSourceAlphaOptionIgnore "Ignore", "Ignore the source alpha.", "ignore"
-#define kParamSourceAlphaOptionAddToInsideMask "Add to Inside Mask", "Source alpha is added to the inside mask. Use for multi-pass keying.", "insidemask"
+#define kParamSourceAlphaOptionAddToInsideMask "Add to Inside Mask", "The Source alpha counts as part of the inside mask. Use for multi-pass keying.", "insidemask"
 #define kParamSourceAlphaOptionNormal "Normal", "Foreground key is multiplied by source alpha when compositing.", "normal"
 
 #define kClipSourceHint "The foreground image to key."
 #define kClipBg "Bg"
-#define kClipBgHint "The background image to replace the blue/green screen in the foreground."
+#define kClipBgHint "The new background: the Composite output mode composites the keyed Source over it."
 #define kClipInsideMask "InM"
-#define kClipInsideMaskHint "The Inside Mask, or holdout matte, or core matte, used to confirm areas that are definitely foreground."
+#define kClipInsideMaskHint "Inside mask (holdout or core matte), read from its alpha: where it is 1, the pixel is kept as opaque foreground. Values between 0 and 1 cap the key at 1 minus the mask, before Key Gain and Key Lift: the pixel becomes more opaque, by an amount that depends on them."
 #define kClipOutsidemask "OutM"
-#define kClipOutsideMaskHint "The Outside Mask, or garbage matte, used to remove unwanted objects (lighting rigs, and so on) from the foreground. The Outside Mask has priority over the Inside Mask, so that areas where both are one are considered to be outside."
+#define kClipOutsideMaskHint "Outside mask (garbage matte), read from its alpha: where it is 1, the pixel is made transparent background, which cuts out rigs, markers and anything else that is not part of the subject. Values between 0 and 1 raise the key to the mask value, before Key Gain and Key Lift: the pixel becomes more transparent, by an amount that depends on them. Where both masks are 1, the Outside Mask wins."
 
 enum OutputModeEnum
 {

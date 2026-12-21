@@ -40,7 +40,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kPluginName "PLogLinOFX"
 #define kPluginGrouping "Color"
-#define kPluginDescription "Convert between logarithmic and linear encoding.\n" \
+#define kPluginDescription "Converts log-encoded images to linear, or linear images to log.\n" \
     "This method uses the so-called \"Josh Pines log conversion\" or \"printing density transform\" (as described in http://lists.gnu.org/archive/html/openexr-devel/2005-03/msg00006.html), which is based on a single gray point, rather than the white and black points in the Cineon formula (as implemented in the Log2Lin plugin).\n" \
     "Log to Lin conversion: xLin = linRef * pow( 10.0, (xLog * 1023. - logRef)*density/nGamma )\n" \
     "Lin to Log conversion: xLog = (logRef + log10(max( xLin, 1e-10 ) / linRef)*nGamma/density) / 1023."
@@ -150,8 +150,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamOperation "operation"
 #define kParamOperationLabel "Operation"
 #define kParamOperationHint "The operation to perform."
-#define kParamOperationOptionLog2Lin "Log to Lin", "Convert the input from logarithmic to linear colorspace (usually after a Read node).", "log2lin"
-#define kParamOperationOptionLin2Log "Lin to Log", "Convert the input from linear to logarithmic colorspace (usually before a Write node).", "lin2log"
+#define kParamOperationOptionLog2Lin "Log to Lin", "Log-encoded input, linear output (usually right after reading log footage).", "log2lin"
+#define kParamOperationOptionLin2Log "Lin to Log", "Linear input, log-encoded output (usually just before writing log footage).", "lin2log"
 
 enum OperationEnum
 {
@@ -161,12 +161,12 @@ enum OperationEnum
 
 #define kParamLinRef "linRef"
 #define kParamLinRefLabel "Linear Reference"
-#define kParamLinRefHint "Linear value of the reference gray point. Set this to the linear value that corresponds with the log reference value."
+#define kParamLinRefHint "Linear value of the reference gray point: the linear value that Log Reference maps to."
 #define kParamLinRefDefault 0.18
 
 #define kParamLogRef "logRef"
 #define kParamLogRefLabel "Log Reference"
-#define kParamLogRefHint "Log value of the reference gray point. Set this to the log value that corresponds with the lin reference value."
+#define kParamLogRefHint "Log code value (out of 1023) of the reference gray point: the code value that Linear Reference maps to."
 #define kParamLogRefDefault 445.
 
 #define kParamNGamma "nGamma"
@@ -176,7 +176,7 @@ enum OperationEnum
 
 #define kParamDensity "density"
 #define kParamDensityLabel "Density"
-#define kParamDensityHint "Density per code value. The change in the negative gamma for each log space code value. This is usually left to the default value of 0.002."
+#define kParamDensityHint "Density per code value: the density step of the negative between two consecutive log code values. It is usually left at its default, 0.002."
 #define kParamDensityDefault 0.002
 
 using namespace OFX;

@@ -56,7 +56,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Setting the key color sets A, B, C, D around it, so that it is transparent. Invert inverts the matte.\n"
 #define kPluginDescriptionPolarity \
     "At or below A, the key is 0 (except in the Screen mode). Special case: if B is at most 0, the key is 1 for every foreground key above A and at most 0.\n" \
-    "In every mode except Screen, the output alpha is the key: it is 1 (opaque) between B and C, and 0 (transparent) at or below A and above D: any pixel with a foreground key between B and C becomes opaque. " \
+    "In every mode except Screen, the output alpha is the key: it is 1 (opaque) between B and C, and 0 (transparent) at or below A and above D. " \
     "In the Screen mode, the output alpha is 1 minus the key: the pixels of the key color are transparent. Invert inverts the matte.\n" \
     "With the default A, B, C, D (0, 1, 1, 1), the alpha is the foreground key, clamped to [0, 1]: in the Red Screen, Green Screen and Blue Screen modes, the screen color is transparent.\n" \
     "Combine sets how this matte is combined with the alpha of the Source (Replace, Intersect, Union).\n" \
@@ -75,7 +75,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "softnessUpper = (D-C)"
 #define kPluginDescriptionNoteV1 \
     "\n" \
-    "Note that the matte is inverted with respect to the usual A, B, C, D convention, where any pixel with a foreground key between B and C becomes opaque (version 2 follows it)."
+    "Note that the matte is inverted with respect to the usual A, B, C, D convention, in which the pixels whose foreground key is between B and C are opaque (version 2 follows it)."
 #define kPluginDescriptionV1 kPluginDescriptionHead kPluginDescriptionPolarityV1 kPluginDescriptionTail kPluginDescriptionNoteV1
 #define kPluginDescription kPluginDescriptionHead kPluginDescriptionPolarity kPluginDescriptionTail
 
@@ -244,7 +244,7 @@ static constexpr double kSoftnessLowerMin = -1.;
 #define kParamSourceAlphaHint \
     "How the alpha embedded in the Source input should be used"
 #define kParamSourceAlphaOptionIgnore "Ignore", "Ignore the source alpha.", "ignore"
-#define kParamSourceAlphaOptionAddToInsideMask "Add to Inside Mask", "Source alpha is added to the inside mask. Use for multi-pass keying.", "inside"
+#define kParamSourceAlphaOptionAddToInsideMask "Add to Inside Mask", "The Source alpha counts as part of the inside mask. Use for multi-pass keying.", "inside"
 #define kParamSourceAlphaOptionNormal "Normal", "Foreground key is multiplied by source alpha when compositing.", "normal"
 
 #define kParamInvert "invert"
@@ -270,11 +270,11 @@ enum CombineEnum
 
 #define kClipSourceHint "The foreground image to key."
 #define kClipBg "Bg"
-#define kClipBgHint "The background image to replace the blue/green screen in the foreground."
+#define kClipBgHint "The new background: the Composite output mode composites the keyed Source over it."
 #define kClipInsideMask "InM"
-#define kClipInsideMaskHint "The Inside Mask, or holdout matte, or core matte, used to confirm areas that are definitely foreground."
+#define kClipInsideMaskHint "Inside mask (holdout or core matte), read from its alpha: where it is 1, the pixel is kept as opaque foreground, and where it is between 0 and 1, the pixel is at least that opaque."
 #define kClipOutsidemask "OutM"
-#define kClipOutsideMaskHint "The Outside Mask, or garbage matte, used to remove unwanted objects (lighting rigs, and so on) from the foreground. The Outside Mask has priority over the Inside Mask, so that areas where both are one are considered to be outside."
+#define kClipOutsideMaskHint "Outside mask (garbage matte), read from its alpha: where it is 1, the pixel is made transparent background, which cuts out rigs, markers and anything else that is not part of the subject; where it is between 0 and 1, the pixel is at least that transparent. Where both masks are 1, the Outside Mask wins."
 
 enum OutputModeEnum
 {

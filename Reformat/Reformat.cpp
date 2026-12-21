@@ -154,7 +154,7 @@ enum ReformatTypeEnum
 
 #define kParamScale "reformatScale"
 #define kParamScaleLabel "Scale"
-#define kParamScaleHint "The scale factor to apply to the image. The scale factor is rounded slightly, so that the output image is an integer number of pixels in the direction chosen under resize type."
+#define kParamScaleHint "Scale factor applied to the image. The output size is the input size times this factor, rounded to whole pixels, and the image is resized to it as Resize Type says, so the actual scale may differ a little from this value."
 
 #define kParamScaleUniform "reformatScaleUniform"
 #define kParamScaleUniformLabel "Uniform"
@@ -162,15 +162,14 @@ enum ReformatTypeEnum
 
 #define kParamResize "resize"
 #define kParamResizeLabel "Resize Type"
-#define kParamResizeHint "Format: Converts between formats, the image is resized to fit in the target format. " \
-    "Size: Scales to fit into a box of a given width and height. " \
-    "Scale: Scales the image."
+#define kParamResizeHint "How the image is scaled to the output size that Type gives (the format, the box, or the scaled size): " \
+    "see each option."
 #define kParamResizeOptionNone "None", "Do not resize the original.", "none"
-#define kParamResizeOptionWidth "Width", "Scale the original so that its width fits the output width, while preserving the aspect ratio.", "width"
-#define kParamResizeOptionHeight "Height", "Scale the original so that its height fits the output height, while preserving the aspect ratio.", "height"
-#define kParamResizeOptionFit "Fit", "Scale the original so that its smallest size fits the output width or height, while preserving the aspect ratio.", "fit"
-#define kParamResizeOptionFill "Fill", "Scale the original so that its longest size fits the output width or height, while preserving the aspect ratio.", "fill"
-#define kParamResizeOptionDistort "Distort", "Scale the original so that both sides fit the output dimensions. This does not preserve the aspect ratio.", "distort"
+#define kParamResizeOptionWidth "Width", "Keep the aspect ratio, and make the width of the original that of the output.", "width"
+#define kParamResizeOptionHeight "Height", "Keep the aspect ratio, and make the height of the original that of the output.", "height"
+#define kParamResizeOptionFit "Fit", "Keep the aspect ratio, and make the original as large as possible while it stays entirely inside the output: its width or its height (whichever the two aspect ratios require) matches the output's, and the other side is shorter.", "fit"
+#define kParamResizeOptionFill "Fill", "Keep the aspect ratio, and make the original as small as possible while it covers the whole output: its width or its height (whichever the two aspect ratios require) matches the output's, and the other side overflows.", "fill"
+#define kParamResizeOptionDistort "Distort", "Stretch the original to the output width and height, with different scales along x and y if needed: the aspect ratio is not kept.", "distort"
 
 enum ResizeEnum
 {
@@ -185,7 +184,7 @@ enum ResizeEnum
 
 #define kParamReformatCenter "reformatCentered"
 #define kParamReformatCenterLabel "Center"
-#define kParamReformatCenterHint "Translate the center of the image to the center of the output. Otherwise, the lower left corner is left untouched."
+#define kParamReformatCenterHint "Align the center of the image with that of the output. Otherwise, the lower left corner is left untouched."
 
 #define kParamFlip "flip"
 #define kParamFlipLabel "Flip"

@@ -19,7 +19,7 @@
 
 /*
  * OFX Retime plugin.
- * Change the timing of the input clip.
+ * Plays the input clip at another speed.
  */
 
 /*
@@ -60,7 +60,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kPluginName "RetimeOFX"
 #define kPluginGrouping "Time"
-#define kPluginDescription "Change the timing of the input clip.\n" \
+#define kPluginDescription "Plays the input clip at another speed.\n" \
     "In the general context (e.g. in Natron), the output frame range (from version 2; version 1 keeps the input frame range) starts with the input frame range, and lasts as long as it takes to play the input frame range at the given Speed (e.g. twice as long at speed 0.5), forwards, or backwards with Reverse input. It is the input frame range if the speed is 0 or negative, or so small that the output would last more than 1000 times the input or 100000 frames. An animated speed, or one driven by an expression, is integrated numerically over at most that many frames, which may take a moment with slow expressions. On hosts without parametric parameters, the Duration parameter sets it instead.\n" \
     "The Before and After parameters set what is read when the source frame falls outside the frame range of the input clip: the input frame itself (Original), the first or last frame (Hold), transparent black (Black), or frames repeated from the input range (Loop, Bounce).\n" \
     "Before and After refer to the source frame range, not to the output: when the input is played backwards (Reverse input, or a negative speed or warp slope), Before sets what is shown at the end of the output.\n" \
@@ -108,7 +108,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamReverseInput "reverseInput"
 #define kParamReverseInputLabel "Reverse input"
-#define kParamReverseInputHint "Reverse the order of the input frames so that last one is first"
+#define kParamReverseInputHint "Play the input backwards: its last frame comes first."
 
 #define kParamSpeed "speed"
 #define kParamSpeedLabel "Speed"

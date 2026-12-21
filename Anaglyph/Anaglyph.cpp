@@ -19,7 +19,7 @@
 
 /*
  * OFX Anaglyph plugin.
- * Make an anaglyph image out of the inputs.
+ * Combines two views into one anaglyph image.
  */
 
 #include <algorithm>
@@ -42,7 +42,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kPluginName "AnaglyphOFX"
 #define kPluginGrouping "Views/Stereo"
-#define kPluginDescription "Make an anaglyph image out of two views of the input: by default the first two views."
+#define kPluginDescription "Combines two views of the input into one anaglyph image, by default the first two."
 #define kPluginIdentifier "net.sf.openfx.anaglyphPlugin"
 // version 1.1: works on hosts without the multiview suites (OFX 1.4): it then has one view;
 // Views chooses the two views (by default views 0 and 1, as in version 1.0): the host's view pair

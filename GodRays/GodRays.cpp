@@ -144,7 +144,7 @@ constexpr unsigned int kPluginVersionMajorClamp = 2;
 
 #define kParamFromColor "fromColor"
 #define kParamFromColorLabel "From Color"
-#define kParamFromColorHint "Color by which the initial image is multiplied."
+#define kParamFromColorHint "The color that multiplies the first image of the rays (the untransformed input); the next images go from this color towards To Color."
 
 #define kParamToColor "toColor"
 #define kParamToColorLabel "To Color"

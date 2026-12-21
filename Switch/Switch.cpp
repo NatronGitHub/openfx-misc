@@ -43,7 +43,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginName "SwitchOFX"
 #define kPluginGrouping "Merge"
 #define kPluginDescription \
-    "Lets you switch between any number of inputs.\n" \
+    "Outputs one of its inputs, chosen by number.\n" \
     "The selected input number may be manually selected using the \"which\" parameter, or " \
     "selected automatically if \"automatic\" is checked.\n" \
     "Automatic selection works by selecting, at any given time, the first input which is " \
@@ -80,7 +80,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamWhich "which"
 #define kParamWhichLabel "Which"
 #define kParamWhichHint \
-    "The input to display. Each input is displayed at the value corresponding to the number of the input. For example, setting which to 4 displays the image from input 4."
+    "Number of the input that goes to the output: 0 for input 0, 1 for input 1, and so on. It can be animated to cut from one input to another."
 
 #define kParamAutomatic "automatic"
 #define kParamAutomaticLabel "Automatic"

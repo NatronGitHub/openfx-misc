@@ -46,7 +46,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "to the threshold, set the \"Maximum\" to any value strictly below the threshold " \
     "(e.g. 0 if the threshold is positive), and " \
     "check \"Enable MinClampTo\" and \"Enable MaxClampTo\" while keeping the default " \
-    "values for \"MinClampTo\" (0.0) and \"MaxClampTop\" (1.0). The result is a binary " \
+    "values for \"MinClampTo\" (0.0) and \"MaxClampTo\" (1.0). The result is a binary " \
     "mask image. To create a non-binary mask, with softer edges, either blur the output " \
     "of Clamp, or use the Grade plugin instead, setting the \"Black Point\" and \"White Point\" " \
     "to values close to the threshold, and checking the \"Clamp Black\" and \"Clamp " \
@@ -106,35 +106,35 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamMinimum "minimum"
 #define kParamMinimumLabel "Minimum"
-#define kParamMinimumHint "If enabled, all values that are lower than this number are set to this value, or to the minClampTo value if minClampTo is enabled."
+#define kParamMinimumHint "Lower bound. With Enable Minimum checked, a value below it is replaced by Minimum itself, or by MinClampTo when Enable MinClampTo is checked."
 
 #define kParamMinimumEnable "minimumEnable"
 #define kParamMinimumEnableLabel "Enable Minimum"
-#define kParamMinimumEnableHint "Whether to clamp selected channels to a minimum value."
+#define kParamMinimumEnableHint "Turns on the lower bound, Minimum."
 
 #define kParamMaximum "maximum"
 #define kParamMaximumLabel "Maximum"
-#define kParamMaximumHint "If enabled, all values that are higher than this number are set to this value, or to the maxClampTo value if maxClampTo is enabled."
+#define kParamMaximumHint "Upper bound. With Enable Maximum checked, a value above it is replaced by Maximum itself, or by MaxClampTo when Enable MaxClampTo is checked."
 
 #define kParamMaximumEnable "maximumEnable"
 #define kParamMaximumEnableLabel "Enable Maximum"
-#define kParamMaximumEnableHint "Whether to clamp selected channels to a maximum value."
+#define kParamMaximumEnableHint "Turns on the upper bound, Maximum."
 
 #define kParamMinClampTo "minClampTo"
 #define kParamMinClampToLabel "MinClampTo"
-#define kParamMinClampToHint "The value to which values below minimum are clamped when minClampTo is enabled. Setting this to a custom color helps visualizing the clamped areas or create graphic effects."
+#define kParamMinClampToHint "Replacement for the values below Minimum, used when Enable MinClampTo is checked. A color that stands out shows where the image was clamped; it can also make graphic effects."
 
 #define kParamMinClampToEnable "minClampToEnable"
 #define kParamMinClampToEnableLabel "Enable MinClampTo"
-#define kParamMinClampToEnableHint "When enabled, all values below minimum are set to the minClampTo value.\nWhen disabled, all values below minimum are clamped to the minimum value."
+#define kParamMinClampToEnableHint "Checked: the values below Minimum become MinClampTo.\nUnchecked: they become Minimum itself."
 
 #define kParamMaxClampTo "maxClampTo"
 #define kParamMaxClampToLabel "MaxClampTo"
-#define kParamMaxClampToHint "The value to which values above maximum are clamped when maxClampTo is enabled. Setting this to a custom color helps visualizing the clamped areas or create graphic effects."
+#define kParamMaxClampToHint "Replacement for the values above Maximum, used when Enable MaxClampTo is checked. A color that stands out shows where the image was clamped; it can also make graphic effects."
 
 #define kParamMaxClampToEnable "maxClampToEnable"
 #define kParamMaxClampToEnableLabel "Enable MaxClampTo"
-#define kParamMaxClampToEnableHint "When enabled, all values above maximum are set to the maxClampTo value.\nWhen disabled, all values above maximum are clamped to the maximum value."
+#define kParamMaxClampToEnableHint "Checked: the values above Maximum become MaxClampTo.\nUnchecked: they become Maximum itself."
 
 #define kParamProcessChanged "processChanged"
 

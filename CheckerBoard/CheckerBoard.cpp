@@ -86,7 +86,7 @@ static constexpr unsigned kVersionFrameRangeFromSource = 2;
 
 #define kParamBoxSize "boxSize"
 #define kParamBoxSizeLabel "Box Size"
-#define kParamBoxSizeHint "Size of the checkerboard boxes, in square pixels: with a non-square pixel aspect ratio, the box width in image pixels is the box size divided by the pixel aspect ratio."
+#define kParamBoxSizeHint "Width and height of each box, in square pixels: with a non-square pixel aspect ratio, the box width in image pixels is the box size divided by the pixel aspect ratio."
 
 #define kParamColor0 "color0"
 #define kParamColor0Label "Color 0"
@@ -140,7 +140,7 @@ enum class BoxSizeEnum
 
 #define kParamCenterLineWidth "centerlineWidth"
 #define kParamCenterLineWidthLabel "Centerline Width"
-#define kParamCenterLineWidthHint "Width, in pixels, of the center lines."
+#define kParamCenterLineWidthHint "Thickness of the center lines, in pixels."
 
 /** @brief  Base class used to blend two images together */
 class CheckerBoardProcessorBase

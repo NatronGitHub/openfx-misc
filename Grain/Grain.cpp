@@ -74,10 +74,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "(two octaves of gradient noise; one octave for a size of 2 pixels or less, about 0.23), and the output is " \
     "max(Minimum, c + F (c Intensity + Black)), where c is the input value: Intensity adds grain in proportion to " \
     "the brightness, and Black adds the same grain everywhere.\n" \
-    "Push Presets to get predefined types of grain: they are the correct size for 2K scans.\n" \
-    "You can also adjust the parameters to match a sample of grain. Find a sample with a rather constant " \
-    "background, blur it to remove the grain, and use it as the input. View with a wipe in the viewer to make a " \
-    "match: it helps to view and match each of red, green and blue separately.\n" \
+    "The Presets menu sets the grain of several film stocks, sized for 2K scans.\n" \
+    "To match the grain of a plate by hand, take a flat, evenly lit patch of it, remove its grain with a blur, " \
+    "and connect that as the input. Compare the result with the original patch (a wipe in the viewer works " \
+    "well) and tune red, green and blue one at a time, since film grain differs from channel to channel.\n" \
     "The grain of a channel is a plane through a 3D noise lattice that repeats every 16 cells along its z axis. " \
     "The frame and the seed move the plane along z (the green plane by twice the seed, the blue one by three " \
     "times), and Irregularity tilts it. So at Irregularity 0 the grain repeats every 16 frames, seeds 16 apart " \
@@ -96,14 +96,14 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamSeed "seed"
 #define kParamSeedLabel "Seed"
-#define kParamSeedHint "Change this value to make different instances produce different grain. It moves the noise " \
+#define kParamSeedHint "Seed of the noise: Grain nodes with different seeds give different grain. It moves the noise " \
     "plane of red along z by the seed, green by twice the seed, and blue by three times: at Irregularity 0, seeds " \
     "16 apart give the same grain."
 #define kParamSeedDefault 134
 
 #define kParamPresets "presets"
 #define kParamPresetsLabel "Presets"
-#define kParamPresetsHint "Predefined types of grain, the correct size for 2K scans. Choosing one sets the sizes, " \
+#define kParamPresetsHint "Grain settings of film stocks, sized for 2K scans. Choosing one sets the sizes, " \
     "irregularities and intensities of red, green and blue, and Black to 0. Other changes nothing. To apply " \
     "the selected preset again (after changing its values), choose Other, then the preset."
 #define kParamPresetsOptionOther "Other", "Change nothing.", "other"
@@ -115,7 +115,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamIrregularityHint "How irregular the grain is: the noise plane is tilted about the X and Y axes of the " \
     "noise by 45 degrees per unit, and moved along z by half the value. 0 and 2 align the plane with the lattice, " \
     "which shows its structure and its repeats (see the description)."
-#define kParamIntensityHint "Amount of grain to add to a white pixel: the grain is F (c Intensity + Black) for an " \
+#define kParamIntensityHint "Grain strength at an input value of 1: the grain is F (c Intensity + Black) for an " \
     "input value c, so its standard deviation at white is about a quarter of Intensity + Black."
 
 #define kParamRedSize "redSize"
@@ -139,7 +139,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamBlack "black"
 #define kParamBlackLabel "Black"
-#define kParamBlackHint "Amount of grain to add everywhere, also on black: the same noise as Intensity's, times Black."
+#define kParamBlackHint "Grain added at every input value, black included: the same noise as Intensity's, times Black."
 
 #define kParamMinimum "minimum"
 #define kParamMinimumLabel "Minimum"

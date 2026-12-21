@@ -108,7 +108,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamStaticSeed "staticSeed"
 #define kParamStaticSeedLabel "Static Seed"
-#define kParamStaticSeedHint "When enabled, the dither pattern remains the same for every frame producing a constant noise effect."
+#define kParamStaticSeedHint "Checked: the noise is the same on every frame. Unchecked: it changes from frame to frame."
 
 enum TypeEnum
 {

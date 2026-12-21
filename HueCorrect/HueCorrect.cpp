@@ -1135,7 +1135,7 @@ mRegisterPluginFactoryInstance(p)
 
 #define kParamKeyerInvert "invert"
 #define kParamKeyerInvertLabel "Invert"
-#define kParamKeyerInvertHint "Output 1 - key in alpha (the default), which is useful for matting a foreground from a bluescreen. Unchecked, the output alpha is the key itself."
+#define kParamKeyerInvertHint "Output 1 - key in alpha (the default), so that the selected hues, such as those of a blue screen, become transparent. Unchecked, the output alpha is the key itself."
 #define kParamKeyerInvertDefault true
 
 #define kCurveKeyerAmount 0

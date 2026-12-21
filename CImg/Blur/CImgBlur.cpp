@@ -350,8 +350,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamErodeBlur "blur"
 #define kParamErodeBlurLabel "Blur"
-#define kParamErodeBlurHintV4 "Soften the borders of the generated mask."
-#define kParamErodeBlurHint "Soften the edge of the generated mask: 0 gives a sharp edge, 1 a soft edge that reaches the original edge (from a size of 1 pixel on), and larger values a softer one. Negative values sharpen the edge, down to a hard step; with a large Size, a negative Blur may then remove an eroded mask entirely."
+#define kParamErodeBlurHintV4 "Blurs the result, for a soft edge instead of a hard one."
+#define kParamErodeBlurHint "Softness of the edge of the result: 0 gives a sharp edge, 1 a soft edge that reaches the original edge (from a size of 1 pixel on), and larger values a softer one. Negative values sharpen the edge, down to a hard step; with a large Size, a negative Blur may then remove an eroded mask entirely."
 
 #define kParamUniform "uniform"
 #define kParamUniformLabel "Uniform"

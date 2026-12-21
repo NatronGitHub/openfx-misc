@@ -41,8 +41,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kPluginName "CopyRectangleOFX"
 #define kPluginGrouping "Merge"
-#define kPluginDescription "Copies a rectangle from the input A to the input B in output.\n" \
-    "It can be used to limit an effect to a rectangle of the original image by plugging the original image into the input B."
+#define kPluginDescription "Outputs B with a rectangle of A pasted into it.\n" \
+    "To keep an effect only inside a rectangle, connect the effect to A and the original image to B."
 
 #define kPluginIdentifier "net.sf.openfx.CopyRectanglePlugin"
 // History:
@@ -68,9 +68,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kRenderThreadSafety eRenderFullySafe
 
 #define kClipA "A"
-#define kClipAHint "The image from which the rectangle is copied."
+#define kClipAHint "The image shown inside the rectangle."
 #define kClipB "B"
-#define kClipBHint "The image onto which the rectangle is copied."
+#define kClipBHint "The image shown outside the rectangle."
 
 #ifdef OFX_EXTENSIONS_NATRON
 #define kParamProcessR kNatronOfxParamProcessR

@@ -177,7 +177,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kRenderThreadSafety eRenderFullySafe
 
 #define kClipSourceHint "The footage to be denoised. If nothing is connected to the AnalysisSource input, this is also used for noise analysis."
-#define kClipMaskHint "An optional image to use as a mask. By default, the effect is limited to the non-black areas of the mask."
+#define kClipMaskHint "Optional mask, read from its alpha: the result is applied in proportion to the mask, so the Source is output unchanged where the mask is 0 (where it is 1 with Invert Mask)."
 #define kClipAnalysisSource "AnalysisSource"
 #define kClipAnalysisSourceHint "An optional noise source. If connected, this is used instead of the Source input for the noise analysis. This is used to analyse noise from some footage by apply it on another footage, in case the footage to be denoised does not have enough flat areas."
 #define kClipAnalysisMask "AnalysisMask"
@@ -219,8 +219,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamOutputModeLabel "Output"
 #define kParamOutputModeHint "Select which image is output when analysis is locked. When analysis is not locked, the effect does nothing (the output is the source image). The Noise and Sharpen outputs are the difference between the result and the source. Float images hold the plain difference: 0 means no difference, and the unprocessed channels are 0. 8-bit and 16-bit images cannot hold negative values: the difference is computed before rounding, then offset by half the range and clamped, so 0.5 means no difference (also in the unprocessed channels, which have no difference), and differences beyond -0.5 or +0.5 are clipped."
 #define kParamOutputModeOptionResult "Result", "The result of denoising and sharpening the Source image.", "result"
-#define kParamOutputModeOptionNoise "Noise", "An image containing what would be added to the image to denoise it. If 'Denoise Amount' is zero, this image should be black (0.5 grey in 8-bit and 16-bit images). Only noise should be visible in this image. If you can see a lot of picture detail in the noise output, it means the current settings are denoising too hard and remove too much of the image, which leads to a smoothed result. Try to lower the noise levels or the noise level gain.", "noise"
-#define kParamOutputModeOptionSharpen "Sharpen", "An image containing what would be added to the image to sharpen it. If 'Sharpen Amount' is zero, this image should be black (0.5 grey in 8-bit and 16-bit images). Only image details should be visible in this image. If you can see a lot of noise in the sharpen output, it means the current settings are denoising not enough, which leads to a noisy result. Try to raise the noise levels or the noise level gain.", "sharpen"
+#define kParamOutputModeOptionNoise "Noise", "An image containing what would be added to the image to denoise it. If 'Denoise Amount' is zero, this image should be black (0.5 grey in 8-bit and 16-bit images). It should look like noise alone: image detail showing in it means that the denoising is too strong and smooths the picture; then lower the noise levels or the noise level gain.", "noise"
+#define kParamOutputModeOptionSharpen "Sharpen", "An image containing what would be added to the image to sharpen it. If 'Sharpen Amount' is zero, this image should be black (0.5 grey in 8-bit and 16-bit images). It should show image detail alone: noise showing in it means that the denoising is too weak, and that the sharpening amplifies the remaining noise; then raise the noise levels or the noise level gain.", "sharpen"
 enum OutputModeEnum
 {
     eOutputModeResult = 0,
