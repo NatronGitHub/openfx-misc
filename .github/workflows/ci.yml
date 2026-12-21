@@ -432,6 +432,9 @@ jobs:
       - name: Test publish-natron-testing.sh (offline)
         # natron-testing.yml's publication of a source run without testing artifacts, with a stub gh
         run: .github/tools/tests/regression/publish-natron-testing-test.sh
+      - name: Test loadtest-arm64x.sh (offline)
+        # the Windows on Arm load test's groups (nightly.yml, release.yml), with a stub loadtest.sh (#789)
+        run: .github/tools/tests/regression/loadtest-arm64x-test.sh
       - name: Install Ubuntu system packages
         # libexpat1-dev: openfx's HostSupport (hostDemo) uses the system expat; libegl1, libegl-mesa0,
         # libgl1-mesa-dri: EGL and Mesa llvmpipe, for hostDemo --gpu=opengl (Shadertoy, TestOpenGL);

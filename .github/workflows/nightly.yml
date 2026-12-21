@@ -922,27 +922,11 @@ jobs:
           done
           # (test-results/: the test results published with the weekly packages)
           mkdir -p test-results
-          {
-            status=0
-            # (and Natron's testing bundles, when they are made: NatronTesting)
-            for d in unpacked/*/ ${NATRON_TESTING_DIR:-}; do
-              for t in arm64:Win-arm64 arm64:Win-arm64ec arm64ec:Win-arm64ec; do
-                g="$d: ofxload-${t%%:*}.exe, ${t##*:}"
-                echo "::group::$g"
-                OFXLOAD=./ofxload-${t%%:*}.exe LOADTEST_ARCHDIR=${t##*:} .github/tools/loadtest.sh "$d" | tee "$RUNNER_TEMP/loadtest-group.log" ||
-                    status=1
-                echo "::endgroup::"
-                # a group without ofxload's summary line failed, whatever its exit status (the 2026-12-12 run
-                # printed nothing for one group and passed, #789)
-                # (grep reads the file itself: "tr | grep -q" could die of SIGPIPE under pipefail)
-                if ! grep -Eq $'^[0-9]+ binaries, [0-9]+ plugins, [0-9]+ errors\r?$' "$RUNNER_TEMP/loadtest-group.log"; then
-                    echo "::error::load test $g: no \"N binaries, N plugins, N errors\" summary line"
-                    status=1
-                fi
-              done
-            done
-            exit $status
-          } 2>&1 | tee test-results/loadtest.txt
+          # (and Natron's testing bundles, when they are made: NatronTesting; loadtest-arm64x.sh: a
+          # group without ofxload's summary line fails, and a group whose shell died before ofxload
+          # started is run once more, #789)
+          # shellcheck disable=SC2086 # (NATRON_TESTING_DIR: empty, or one directory)
+          .github/tools/loadtest-arm64x.sh unpacked/*/ ${NATRON_TESTING_DIR:-} 2>&1 | tee test-results/loadtest.txt
       - name: Download hostDemo (x64)
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:

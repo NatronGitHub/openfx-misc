@@ -649,7 +649,7 @@ jobs:
     runs-on: windows-11-arm
     steps:
       - name: Checkout
-        # (the source's openfx headers, ofxload.cpp and loadtest.sh)
+        # (the source's openfx headers, ofxload.cpp, loadtest.sh and loadtest-arm64x.sh)
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ env.RELEASE_TAG && format('refs/tags/{0}', env.RELEASE_TAG) || github.ref }}
@@ -680,15 +680,7 @@ jobs:
               *) echo "ERROR: ofxload-$e.exe: unexpected machine: $m"; exit 1 ;;
             esac
           done
-          status=0
-          for d in unpacked/*/; do
-            for t in arm64:Win-arm64 arm64:Win-arm64ec arm64ec:Win-arm64ec; do
-              echo "::group::$d: ofxload-${t%%:*}.exe, ${t##*:}"
-              OFXLOAD=./ofxload-${t%%:*}.exe LOADTEST_ARCHDIR=${t##*:} .github/tools/loadtest.sh "$d" || status=1
-              echo "::endgroup::"
-            done
-          done
-          exit $status
+          .github/tools/loadtest-arm64x.sh unpacked/*/
 
   # Rolling: no build (attaches the archives of the other jobs)
   release:
