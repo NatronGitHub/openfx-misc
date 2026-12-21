@@ -429,6 +429,9 @@ jobs:
       - name: Test lib.sh's Windows time limit (offline)
         # run_with_watchdog and kill_tree, the Windows path forced, with stub ps and taskkill
         run: .github/tools/tests/regression/watchdog-test.sh
+      - name: Test publish-natron-testing.sh (offline)
+        # natron-testing.yml's publication of a source run without testing artifacts, with a stub gh
+        run: .github/tools/tests/regression/publish-natron-testing-test.sh
       - name: Install Ubuntu system packages
         # libexpat1-dev: openfx's HostSupport (hostDemo) uses the system expat; libegl1, libegl-mesa0,
         # libgl1-mesa-dri: EGL and Mesa llvmpipe, for hostDemo --gpu=opengl (Shadertoy, TestOpenGL);

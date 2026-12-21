@@ -17,10 +17,17 @@
 # progress (a manual run and an automatic one may publish the same asset at the same time). The
 # release notes are rewritten at each publication, so that they list the current assets.
 #
+# A run cancelled before its jobs uploaded anything, when a newer run of the same workflow on
+# master exists (a push to master superseded by a newer one, whose run then publishes), has
+# nothing to publish: that is not an error. Any other run without testing artifacts (a cancelled
+# run with no newer one included) is: it fails unless another run of the same publication
+# published something.
+#
 # Usage: .github/tools/publish-natron-testing.sh [RUN_ID]
-#   RUN_ID: a completed (not skipped) run of master in this repository: of ci.yml (a push or a
-#   manual run) or of nightly.yml (a scheduled or manual run). By default, the latest run of each
-#   of the two workflows that has testing artifacts. A failing gh call fails.
+#   RUN_ID: a completed run of master in this repository: of ci.yml (a push or a manual run) or
+#   of nightly.yml (a scheduled or manual run); a skipped run, or a cancelled one with a newer
+#   run, publishes nothing. By default, the latest run of each of the two workflows that has
+#   testing artifacts. A failing gh call fails.
 # Needs gh, with GH_TOKEN (contents: write, actions: read) and GITHUB_REPOSITORY (owner/repo).
 set -euo pipefail
 # (a failing gh in a command substitution, e.g. in latest_run, fails too)
@@ -29,6 +36,20 @@ shopt -s inherit_errexit
 tag=natron_testing
 repo=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY (owner/repo) is not set}
 [ $# -le 1 ] || { echo "usage: $0 [RUN_ID]"; exit 2; }
+
+# newer_run WORKFLOW RUN: the id of a run of WORKFLOW on master (of its published events) newer
+# than RUN, if any
+newer_run() {
+    local runs r e
+    runs=$(gh run list -R "$repo" --workflow "$1" --branch master --limit 30 --json databaseId,event \
+               --jq ".[] | select(.databaseId > $2) | \"\\(.databaseId) \\(.event)\"")
+    while read -r r e; do
+        if [ -n "$r" ] && published "$1" "$e"; then
+            echo "$r"
+            return
+        fi
+    done <<< "$runs"
+}
 
 # platforms WORKFLOW: the testing platforms that a run of WORKFLOW (its file name) uploads
 platforms() {
@@ -121,6 +142,8 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/natron-testing.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 date=$(date -u +%Y-%m-%d)
 count=0
+# the runs that should have had testing artifacts (neither skipped nor superseded)
+expected=0
 for run in $runs; do
     # Only the runs of ci.yml or nightly.yml on master of this repository, for their published
     # events (never a pull request, another branch, a tag or a fork)
@@ -141,9 +164,17 @@ for run in $runs; do
     fi
     artifacts=$(testing_artifacts "$run")
     if [ -z "$artifacts" ]; then
-        echo "run $run has no testing artifacts: nothing to publish"
+        newer=
+        [ "$conclusion" != cancelled ] || newer=$(newer_run "$workflow" "$run")
+        if [ -n "$newer" ]; then
+            echo "::notice::run $run was cancelled before it uploaded testing artifacts, and a newer $workflow run of master exists ($newer): nothing to publish from run $run"
+        else
+            expected=$((expected + 1))
+            echo "run $run ($conclusion) has no testing artifacts: nothing to publish"
+        fi
         continue
     fi
+    expected=$((expected + 1))
 
     if [ -z "$release_id" ]; then
         # the notes are also rewritten when the release exists, so that they describe these assets
@@ -193,4 +224,10 @@ They are published by [natron-testing.yml](https://github.com/$repo/actions/work
         count=$((count + 1))
     done
 done
-[ "$count" -gt 0 ] || { echo "ERROR: nothing published"; exit 1; }
+if [ "$count" = 0 ]; then
+    if [ "$expected" -gt 0 ]; then
+        echo "ERROR: nothing published"
+        exit 1
+    fi
+    echo "nothing published: every run was skipped, or cancelled and superseded by a newer run, before it uploaded testing artifacts"
+fi

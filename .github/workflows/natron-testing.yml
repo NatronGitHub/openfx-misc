@@ -28,7 +28,10 @@ name: Natron testing bundles
 # condition below, then publish-natron-testing.sh, which reads the run from the API, check that it
 # is a ci.yml or nightly.yml run of this repository's master (ci.yml: a push or a manual run;
 # nightly.yml: a scheduled or a manual run), never a pull request or a fork's. Skipped runs
-# (conclusion "skipped") are not published.
+# (conclusion "skipped") are not published. A run cancelled before its jobs uploaded anything,
+# when a newer run of its workflow on master exists (a push superseded by a newer one, whose run
+# publishes in its turn), ends this job green, with a notice; any other run without testing
+# artifacts, a cancelled one with no newer run included, fails it.
 #
 # Publishing waits for the whole run (ci.yml: about 25 minutes after the push, macOS and the
 # Arm64X build included). The assets may come from different commits: a job that failed keeps its

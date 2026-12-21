@@ -198,7 +198,8 @@ artifacts (kept 7 days), and so do the MSVC jobs and the macOS release build of 
 tests; [natron-testing.yml](.github/workflows/natron-testing.yml) then replaces the assets
 with them when the run completes. Publishing waits for the whole run (ci.yml: about 25 minutes
 after the push, macOS and the Arm64X build included). A job that failed uploads nothing, and its
-asset stays as it was, so the assets may come from different commits. Each asset is
+asset stays as it was, so the assets may come from different commits. A run cancelled by a newer
+push to master publishes nothing, and the newer run publishes when it completes. Each asset is
 uploaded under a temporary name, then the old one is deleted and the new one renamed: an asset
 is missing for one API call (delete, then rename), not for the whole upload. Pull requests, other branches and tags never publish anything. To publish again by hand (e.g.
 after a failed run), run ci.yml or nightly.yml on master: natron-testing.yml publishes its bundles
