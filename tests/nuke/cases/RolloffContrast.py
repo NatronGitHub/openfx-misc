@@ -179,7 +179,28 @@ CASES += [
         {"contrast": 2., "soft_clip": .3, "channels": "rgb",
          "unpremult": "rgba.alpha"},
         {"contrast": 2., "softClip": .3, "NatronOfxParamProcessA": 0,
-         "premult": 1}, input="premult"),
+         "premult": 1}, input="premult", channels="rgba"),
+    # With (Un)premult, alpha is left out though A is checked (the
+    # default), and the colour is multiplied back by the input alpha
+    # (https://github.com/NatronGitHub/openfx-supportext/issues/414)
+    _rc("contrast 2, soft clip 0.3, unpremult by alpha, A checked",
+        {"contrast": 2., "soft_clip": .3, "unpremult": "rgba.alpha"},
+        {"contrast": 2., "softClip": .3, "premult": 1}, input="premult",
+        channels="rgba"),
+    # alpha from -0.5 to 1.44 ("Aa"): black where it is 0 or less, the
+    # colour processed as it is where it is 1 or more (the flat feet of
+    # Contrast 2 make both sides agree outside [0, 1])
+    _rc("contrast 2, soft clip 0.3, unpremult by alpha, alpha outside "
+        "[0, 1]",
+        {"contrast": 2., "soft_clip": .3, "unpremult": "rgba.alpha"},
+        {"contrast": 2., "softClip": .3, "premult": 1}, input="Aa",
+        channels="rgba"),
+    _rc("contrast 2, soft clip 0.3, invert unpremult by alpha, alpha "
+        "outside [0, 1]",
+        {"contrast": 2., "soft_clip": .3, "unpremult": "rgba.alpha",
+         "invert_unpremult": True},
+        {"contrast": 2., "softClip": .3, "premult": 1, "premultInvert": 1},
+        input="Aa", channels="rgba"),
     _rc("contrast 2, soft clip 0.3, masked, mix 0.5",
         dict(MASKED, contrast=2., soft_clip=.3, mix=.5),
         {"contrast": 2., "softClip": .3, "mix": .5},

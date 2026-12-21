@@ -90,11 +90,20 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamPremultiplied "premultiplied"
 #define kParamPremultipliedLabel "Premultiplied"
+#ifdef ADDMIX_NK_COMPAT
+#define kParamPremultipliedHint \
+    "Compensate for input A being premultiplied: the colors of A are divided by its alpha before they are " \
+    "multiplied by the A curve (with the default curve, A is then added as it is): A is multiplied by " \
+    "A curve / alpha, read at 129 alphas from 0 to 1 in steps of 1/128 and interpolated linearly between " \
+    "them; below 1/128, it is its value at 1/128. With Nonlinear, the positive colors of A give " \
+    "that weight x alpha x A / (alpha + A), so 0 where the alpha of A is 0."
+#else
 #define kParamPremultipliedHint \
     "Compensate for input A being premultiplied: the colors of A are divided by its alpha before they are " \
     "multiplied by the A curve (with the default curve, A is then added as it is). Where the alpha of A is " \
     "below 1/1024, A is divided by 1/1024 and the curve read there, except for the positive colors of A with " \
     "Nonlinear: they give A curve x A / (alpha + A), so 0 where the alpha of A is 0."
+#endif
 
 #define kParamNonlinear "nonlinear"
 #define kParamNonlinearLabel "Nonlinear"
@@ -115,6 +124,17 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 // the resolution of the curves (they are read in a table of kLutSize + 1 values from 0 to 1)
 static constexpr int kLutSize = 1024;
+
+#ifdef ADDMIX_NK_COMPAT
+// The compatibility build: ADDMIX_NK_COMPAT is not defined by default, and no build option or parameter defines it
+// (set it by hand, -DADDMIX_NK_COMPAT). With Premultiplied, it reads the weight of A, lutA(a) / a, in a table of
+// kPremultLutSize + 1 values, at a = i / kPremultLutSize, interpolated linearly, the first one being the value at
+// 1 / kPremultLutSize; with Nonlinear, a positive A gives that weight x a x A / (a + A). That is what the reference
+// host's renders show (with lutA(0) != 0, #628). The default build computes lutA(d) / d, d = max(a, 1 / kLutSize),
+// and lutA(a) A / (a + A). kLutSize is a multiple of kPremultLutSize, so the table's values are those of the curve.
+static constexpr int kPremultLutSize = 128;
+static_assert(kLutSize % kPremultLutSize == 0, "the premultiplied weights are read at points of the curve table");
+#endif
 
 static const char* const kChannelSuffix[4] = { "R", "G", "B", "A" };
 
@@ -163,13 +183,34 @@ inline double
 lutValue(const std::vector<double>& lut,
          double c)
 {
-    assert(lut.size() == kLutSize + 1);
-    const double p = c * kLutSize;
-    const int i = (std::min)( (int)p, kLutSize - 1 );
+    const int size = (int)lut.size() - 1;
+#ifdef ADDMIX_NK_COMPAT
+    assert(size == kLutSize || size == kPremultLutSize);
+#else
+    assert(size == kLutSize);
+#endif
+    const double p = c * size;
+    const int i = (std::min)( (int)p, size - 1 );
     const double f = p - i;
 
     return lut[i] + f * (lut[i + 1] - lut[i]);
 }
+
+#ifdef ADDMIX_NK_COMPAT
+// the weight of a premultiplied A, lutA(a) / a, at a = i / kPremultLutSize (i from 1; at i = 0 that of i = 1)
+inline std::vector<double>
+premultWeights(const std::vector<double>& lutA)
+{
+    assert(lutA.size() == kLutSize + 1);
+    std::vector<double> w(kPremultLutSize + 1);
+    for (int i = 1; i <= kPremultLutSize; ++i) {
+        w[i] = lutA[i * (kLutSize / kPremultLutSize)] * kPremultLutSize / i;
+    }
+    w[0] = w[1];
+
+    return w;
+}
+#endif
 
 class AddMixProcessorBase
     : public ImageProcessor
@@ -192,6 +233,9 @@ protected:
     bool _outputChannels[4];
     std::vector<double> _lutA;
     std::vector<double> _lutB;
+#ifdef ADDMIX_NK_COMPAT
+    std::vector<double> _premultWeightA; // premultWeights(_lutA)
+#endif
 
 public:
     AddMixProcessorBase(ImageEffect &instance)
@@ -249,6 +293,9 @@ public:
         std::copy(outputChannels, outputChannels + 4, _outputChannels);
         _lutA = lutA;
         _lutB = lutB;
+#ifdef ADDMIX_NK_COMPAT
+        _premultWeightA = premultWeights(lutA);
+#endif
     }
 };
 
@@ -292,16 +339,25 @@ private:
                 const double alpha = (a[3] > 0.) ? (std::min)(a[3], 1.) : 0.;
                 const double wA = lutValue(_lutA, alpha);
                 const double wB = lutValue(_lutB, alpha);
-                // with Premultiplied: the weight of A is lutA(d) / d, d = max(alpha, 1 / kLutSize)
+#ifdef ADDMIX_NK_COMPAT
+                // with Premultiplied: the weight of A, lutA(alpha) / alpha read in _premultWeightA, and with
+                // Nonlinear, for a positive A, that weight times alpha in place of lutA(alpha)
+                const double wAPremult = lutValue(_premultWeightA, alpha);
+                const double wANonlinear = wAPremult * alpha;
+#else
+                // with Premultiplied: the weight of A is lutA(d) / d, d = max(alpha, 1 / kLutSize), and with
+                // Nonlinear, for a positive A, lutA(alpha)
                 const double d = (std::max)(alpha, 1. / kLutSize);
                 const double wAPremult = lutValue(_lutA, d) / d;
+                const double wANonlinear = wA;
+#endif
                 for (int c = 0; c < 3; ++c) {
                     double termA;
                     if (!_premultiplied) {
                         termA = weighted(wA, _nonlinear ? compress(a[c]) : a[c]);
                     } else if ( _nonlinear && (a[c] > 0.) ) {
-                        // lutA(alpha) * compress(A / alpha) = lutA(alpha) * A / (alpha + A)
-                        termA = std::isinf(a[c]) ? wA : weighted( wA, a[c] / (alpha + a[c]) );
+                        // wANonlinear * compress(A / alpha) = wANonlinear * A / (alpha + A)
+                        termA = std::isinf(a[c]) ? wANonlinear : weighted( wANonlinear, a[c] / (alpha + a[c]) );
                     } else {
                         termA = weighted(wAPremult, a[c]);
                     }

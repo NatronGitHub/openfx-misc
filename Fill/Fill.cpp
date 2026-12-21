@@ -140,19 +140,6 @@ public:
     }
 
 private:
-    // With (Un)premult, the filled color is Color (unpremultiplied) times this weight of x, the input alpha a, or
-    // 1 - a with the (un)premult Invert: 0 for x <= 0 (black), x for 0 < x < 1, and 1 for x >= 1, an infinite or a
-    // NaN x (a NaN alpha gives the full color, with or without Invert)
-    float premultWeight(float a) const
-    {
-        const float x = _premultInvert ? 1.f - a : a;
-        if ( std::isnan(x) ) {
-            return 1.f;
-        }
-
-        return (x > 0.f) ? (std::min)(x, 1.f) : 0.f;
-    }
-
     void multiThreadProcessImages(const OfxRectI& procWindow, const OfxPointD& rs) OVERRIDE FINAL
     {
         ofxsProcessRGBA<nComponents>(*this, _process.r, _process.g, _process.b, _process.a, procWindow, rs);
@@ -175,24 +162,18 @@ public:
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                if (_premult && (nComponents == 4)) {
-                    // the premultiplied result directly: Color times the weight of the input alpha, the other
-                    // channels (alpha included, never filled with (Un)premult) unchanged; a missing input
-                    // pixel is transparent black
-                    const float w = premultWeight(srcPix ? srcPix[3] / (float)maxValue : 0.f);
-                    for (int c = 0; c < 4; ++c) {
-                        const float v = srcPix ? srcPix[c] / (float)maxValue : 0.f;
-                        tmpPix[c] = (c < 3 && process[c]) ? ( (w == 0.f) ? 0.f : _color[c] * w ) : v;
-                    }
-                } else {
-                    // (Un)premult is a no-op on RGB and Alpha images
-                    ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, false, _premultChannel, false);
-                    for (int c = 0; c < 4; ++c) {
-                        tmpPix[c] = process[c] ? _color[c] : unpPix[c];
-                    }
+                // with (Un)premult (PremultRuleEnum::ePremultRuleReference), Color is multiplied by the input alpha
+                // (by 1 - alpha with Invert): black where it is 0 or less, Color where it is 1 or more, infinite
+                // or NaN; alpha keeps its input value (it is never filled then, see processedChannels()). It is a
+                // no-op on RGB and Alpha images
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert,
+                                                          PremultRuleEnum::ePremultRuleReference);
+                for (int c = 0; c < 4; ++c) {
+                    tmpPix[c] = process[c] ? _color[c] : unpPix[c];
                 }
-                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, false, _premultChannel, false, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
-                                                                        MaskClampEnum::eMaskClampWeight); // the weight mask x Mix is clamped to [0, 1]
+                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
+                                                                        MaskClampEnum::eMaskClampWeight, // the weight mask x Mix is clamped to [0, 1]
+                                                                        MixClampEnum::eMixClamp, PremultRuleEnum::ePremultRuleReference);
                 ofxsCopyBackUnprocessedChannels<PIX, nComponents, processR, processG, processB, processA>(srcPix, dstPix);
                 dstPix += nComponents;
             }
@@ -483,7 +464,7 @@ FillPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         }
     }
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
+    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true, PremultRuleEnum::ePremultRuleReference);
     ofxsMixDescribeParams(desc, page);
 }
 

@@ -99,6 +99,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //     checked (#290); the Luminance mode applies the master gain before the channel curves, channel(gain * x), as
 //     the Composed mode applies master then channel (#411). Version 1.2 is kept, obsolete, with the old defaults
 //     (Standard, off) and gain * channel(x).
+//     The (Un)premult rule of the reference host (SupportExt #414): with (Un)premult on, alpha is left unprocessed
+//     even if A is checked (A is then disabled), and the colour is multiplied back by the input alpha: black where it
+//     is 0 or less, processed as it is where it is 1 or more. Connecting a premultiplied input no longer checks
+//     (Un)premult (it stays off by default), since A is on by default.
 #define kPluginIdentifier "net.sf.openfx.ColorLookupPlugin"
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
@@ -110,6 +114,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMajor1Minor 2 // the obsolete version 1 (1.2)
+#define kVersionPremultReference 2 // the first major version with PremultRuleEnum::ePremultRuleReference, and
+                                   // without the automatic (Un)premult
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -256,6 +262,7 @@ protected:
     bool _premult;
     int _premultChannel;
     bool _premultInvert; // (un)premult by 1 - alpha (ofxsPremult)
+    PremultRuleEnum _premultRule; // the (un)premult rule (ofxsMaskMix.h)
     OfxsProcessChannels _process = {true, true, true, true}; // the channels to process
     double _mix;
     bool _maskInvert;
@@ -274,6 +281,7 @@ public:
         , _premult(false)
         , _premultChannel(3)
         , _premultInvert(false)
+        , _premultRule(PremultRuleEnum::ePremultRuleLegacy)
         , _mix(1.)
         , _maskInvert(false)
         , _maskFringe(false)
@@ -288,6 +296,8 @@ public:
 
 
     void setPremultInvert(bool v) { _premultInvert = v; }
+
+    void setPremultRule(PremultRuleEnum v) { _premultRule = v; }
 
     void doMasking(bool v) {_doMasking = v; }
 
@@ -536,7 +546,7 @@ private:
                 } else {
                     //assert(nComponents == 4);
                     float unpPix[4] = {0.f, 0.f, 0.f, 0.f};
-                    ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
+                    ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert, _premultRule);
                     float r = unpPix[0];
                     float g = unpPix[1];
                     float b = unpPix[2];
@@ -623,7 +633,8 @@ private:
                         tmpPix[3] = unpPix[3];
                     }
                     // ofxsPremultMaskMixPix expects normalized input
-                    ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                    ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
+                                                                            MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, _premultRule);
                     if ( !ofxsProcessChannelsAll(_process, nComponents) ) {
                         ofxsCopyBackUnprocessedChannels<PIX, nComponents>(srcPix, dstPix, _process);
                     }
@@ -852,9 +863,11 @@ private:
     bool _premult;
     int _premultChannel;
     bool _premultInvert; // (un)premult by 1 - alpha (ofxsPremult)
+    PremultRuleEnum _premultRule; // the (un)premult rule of the render (ofxsMaskMix.h)
 
 public:
-    HistogramProcessor(ImageEffect &instance, double rangemin, double rangemax, bool premult, int premultChannel, bool premultInvert)
+    HistogramProcessor(ImageEffect &instance, double rangemin, double rangemax, bool premult, int premultChannel, bool premultInvert,
+                       PremultRuleEnum premultRule)
     : HistogramProcessorBase(instance)
     , _histogram(HISTOGRAM_BINS * nComponents)
     , _rangemin(rangemin)
@@ -862,6 +875,7 @@ public:
     , _premult(premult)
     , _premultChannel(premultChannel)
     , _premultInvert(premultInvert)
+    , _premultRule(premultRule)
     {
     }
 
@@ -918,7 +932,7 @@ private:
 
             for (int x = procWindow.x1; x < procWindow.x2; ++x) {
                 float unpPix[4] = {0.f, 0.f, 0.f, 0.f};
-                ofxsUnPremult<PIX, nComponents, maxValue>(dstPix, unpPix, _premult, _premultChannel, _premultInvert);
+                ofxsUnPremult<PIX, nComponents, maxValue>(dstPix, unpPix, _premult, _premultChannel, _premultInvert, _premultRule);
 
                 for (int c = 0; c < (std::min)(nComponents, 3); ++c) {
                     // ofxsUnPremult stores the value of Alpha-only images in unpPix[3]
@@ -950,6 +964,7 @@ public:
                       unsigned majorVersion)
         : ImageEffect(handle)
         , _majorVersion(majorVersion)
+        , _premultRule( ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) )
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _maskClip(NULL)
@@ -997,6 +1012,7 @@ public:
         assert(_mix && _maskInvert);
         _premultChanged = fetchBooleanParam(kParamPremultChanged);
         assert(_premultChanged);
+        updateProcessAEnabled();
 
         bool hasBackgroundInteract = _hasBackgroundInteract->getValue();
         _display->setIsSecretAndDisabled(!hasBackgroundInteract);
@@ -1022,6 +1038,25 @@ private:
 
     /** @brief called when a clip has just been changed in some way (a rewire maybe) */
     virtual void changedClip(const InstanceChangedArgs &args, const std::string &clipName) OVERRIDE FINAL;
+
+    // the channels to process at time: with ePremultRuleReference and (Un)premult on, alpha is not processed
+    OfxsProcessChannels processedChannels(double time) const
+    {
+        OfxsProcessChannels process = _process.atTime(time);
+        if ( (_premultRule == PremultRuleEnum::ePremultRuleReference) && _premult->getValueAtTime(time) ) {
+            process.a = false;
+        }
+
+        return process;
+    }
+
+    // with ePremultRuleReference, A is disabled while (Un)premult is on
+    void updateProcessAEnabled()
+    {
+        if ( (_premultRule == PremultRuleEnum::ePremultRuleReference) && _process.a ) {
+            _process.a->setEnabled( !_premult->getValue() );
+        }
+    }
 
     template <int nComponents>
     void renderForComponents(const RenderArguments &args, BitDepthEnum dstBitDepth);
@@ -1092,7 +1127,8 @@ private:
         int premultChannel;
         _premult->getValueAtTime(time, premult);
         _premultChannel->getValueAtTime(time, premultChannel);
-        Processor<PIX, nComponents, maxValue> fred( *this, rangemin, rangemax, premult, premultChannel, (_premultInvert && _premultInvert->getValueAtTime(time)) );
+        Processor<PIX, nComponents, maxValue> fred( *this, rangemin, rangemax, premult, premultChannel, (_premultInvert && _premultInvert->getValueAtTime(time)),
+                                                    _premultRule );
         setupAndProcess(fred, srcImg, analysisWindow, renderScale, results);
     }
 
@@ -1148,6 +1184,7 @@ private:
 
 private:
     const unsigned _majorVersion;
+    const PremultRuleEnum _premultRule; // the (un)premult rule of this major version
     Clip *_dstClip;
     Clip *_srcClip;
     Clip *_maskClip;
@@ -1244,7 +1281,8 @@ ColorLookupPlugin::setupAndProcess(ColorLookupProcessorBase &processor,
     double mix;
     _mix->getValueAtTime(time, mix);
     processor.setValues(premult, premultChannel, mix);
-    processor.setProcessChannels( _process.atTime(args.time) );
+    processor.setProcessChannels( processedChannels(args.time) );
+    processor.setPremultRule(_premultRule);
     processor.process();
 } // ColorLookupPlugin::setupAndProcess
 
@@ -1351,7 +1389,10 @@ void
 ColorLookupPlugin::changedClip(const InstanceChangedArgs &args,
                                const std::string &clipName)
 {
-    ofxsPremultUpdateFromSourceClip(args, clipName, _srcClip, _premult, _premultChanged);
+    // version 2: A is on by default, and connecting a premultiplied source no longer checks (Un)premult
+    if (_premultRule == PremultRuleEnum::ePremultRuleLegacy) {
+        ofxsPremultUpdateFromSourceClip(args, clipName, _srcClip, _premult, _premultChanged);
+    }
 }
 
 void
@@ -1503,8 +1544,11 @@ ColorLookupPlugin::changedParam(const InstanceChangedArgs &args,
         if (rmax < rmin) {
             _range->setValue(rmax, rmin);
         }
-    } else if ( (paramName == kParamPremult) && (args.reason == eChangeUserEdit) ) {
-        _premultChanged->setValue(true);
+    } else if (paramName == kParamPremult) {
+        if (args.reason == eChangeUserEdit) {
+            _premultChanged->setValue(true);
+        }
+        updateProcessAEnabled();
     }
 } // changedParam
 
@@ -1712,7 +1756,11 @@ ColorLookupPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
     desc.setIsObsolete(majorVersion < kPluginVersionMajor);
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
-    desc.setPluginDescription(kPluginDescription kParamPremultAutoDescription);
+    if (majorVersion >= kVersionPremultReference) {
+        desc.setPluginDescription(kPluginDescription);
+    } else {
+        desc.setPluginDescription(kPluginDescription kParamPremultAutoDescription);
+    }
 
     desc.addSupportedContext(eContextFilter);
     desc.addSupportedContext(eContextPaint);
@@ -2052,7 +2100,7 @@ ColorLookupPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor 
     }
 
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
+    ofxsPremultDescribeParams( desc, page, /*premultInvert=*/ true, ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) );
     ofxsMixDescribeParams(desc, page);
 
     ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);

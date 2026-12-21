@@ -57,7 +57,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "This plug-in needs a host that supports parametric parameters (curves)."
 #define kPluginIdentifier "net.sf.openfx.Crosstalk"
 // History:
-// version 1.0: initial version
+// version 1.0: initial version, with the (Un)premult rule of the reference host (PremultRuleEnum::ePremultRuleReference,
+//              SupportExt #414): the colour is multiplied back by the input alpha, black where it is 0 or less,
+//              processed as it is where it is 1 or more
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -222,7 +224,8 @@ private:
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert,
+                                                          PremultRuleEnum::ePremultRuleReference);
                 // the curves work on the values mapped from Range to [0, 1] (an exact no-op for [0, 1])
                 float normPix[3];
                 for (int c = 0; c < 3; ++c) {
@@ -237,7 +240,8 @@ private:
                 }
                 tmpPix[3] = unpPix[3];
                 ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
-                                                                        MaskClampEnum::eMaskClampWeight); // the weight mask x Mix is clamped to [0, 1]
+                                                                        MaskClampEnum::eMaskClampWeight, // the weight mask x Mix is clamped to [0, 1]
+                                                                        MixClampEnum::eMixClamp, PremultRuleEnum::ePremultRuleReference);
                 if ( (nComponents == 4) && srcPix ) {
                     dstPix[3] = srcPix[3]; // alpha is left unchanged
                 }
@@ -625,7 +629,7 @@ CrosstalkPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         }
     }
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
+    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true, PremultRuleEnum::ePremultRuleReference);
     ofxsMixDescribeParams(desc, page);
 
     ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);

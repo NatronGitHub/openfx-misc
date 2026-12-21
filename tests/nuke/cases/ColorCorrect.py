@@ -139,6 +139,35 @@ CASES += [
     case("ColorCorrect test, greys", ("ColorCorrect", {"test": True}),
          (ofx_id("ColorCorrectPlugin"), {"test": 1}), input="grey_ramp",
          tolerance=1e-4),
+    # With (Un)premult, alpha is left out even if A is checked, and the
+    # colour is multiplied back by the input alpha (ColorCorrect 3,
+    # https://github.com/NatronGitHub/openfx-supportext/issues/414)
+    case("ColorCorrect gain 2, offset 0.1 unpremult by alpha, alpha "
+         "processed",
+         ("ColorCorrect", {"gain": 2., "offset": .1,
+                           "unpremult": "rgba.alpha"}),
+         (ofx_id("ColorCorrectPlugin"), {
+             "MasterGain": rgba(2.), "MasterOffset": rgba(.1), "premult": 1,
+             "NatronOfxParamProcessA": 1}),
+         input="premult", channels="rgba", tolerance=1e-4),
+    # alpha from -0.5 to 1.44 ("Aa"): black where it is 0 or less, the
+    # colour corrected as it is where it is 1 or more
+    case("ColorCorrect gain 2, offset 0.1 unpremult by alpha, alpha outside "
+         "[0, 1]",
+         ("ColorCorrect", {"gain": 2., "offset": .1,
+                           "unpremult": "rgba.alpha"}),
+         (ofx_id("ColorCorrectPlugin"), {
+             "MasterGain": rgba(2.), "MasterOffset": rgba(.1), "premult": 1}),
+         input="Aa", channels="rgba", tolerance=1e-4),
+    case("ColorCorrect gain 2, offset 0.1 invert unpremult by alpha, alpha "
+         "outside [0, 1]",
+         ("ColorCorrect", {"gain": 2., "offset": .1,
+                           "unpremult": "rgba.alpha",
+                           "invert_unpremult": True}),
+         (ofx_id("ColorCorrectPlugin"), {
+             "MasterGain": rgba(2.), "MasterOffset": rgba(.1), "premult": 1,
+             "premultInvert": 1}),
+         input="Aa", channels="rgba", tolerance=1e-4),
 ]
 
 # Parameter order (test_param_order.py).

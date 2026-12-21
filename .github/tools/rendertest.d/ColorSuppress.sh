@@ -13,4 +13,10 @@ tests+=(
     "ColorSuppress red 0.5 infinity|net.sf.openfx.ColorSuppress|filter|float|tol=1e-6+max=inf,0.0005,0.00025,0.001||-i Source=file:infsrc.pfm+infsrc.alpha.pfm -i Mask=none premult=1 redSuppress=0.5 --frames 0 --window 0,0,1,1"
     "ColorSuppress red 1 preserve luminance infinity|net.sf.openfx.ColorSuppress|filter|float|max=inf,inf,inf,0.001||-i Source=file:infsrc.pfm+infsrc.alpha.pfm -i Mask=none premult=1 redSuppress=1 preserveLuma=1 --frames 0 --window 0,0,1,1"
     "ColorSuppress red 0.5 preserve luminance infinity|net.sf.openfx.ColorSuppress|filter|float|max=inf,inf,inf,0.001||-i Source=file:infsrc.pfm+infsrc.alpha.pfm -i Mask=none premult=1 redSuppress=0.5 preserveLuma=1 --frames 0 --window 0,0,1,1"
+    # An RGB image has no alpha to premultiply by: with Output "Image and Alpha", (Un)premult and its Invert on, version
+    # 2 keeps the suppressed colour (0.3, 0.1, 0.3; it multiplied it by 1 - 1 = 0, black, before). Version 1
+    # premultiplies it by the suppress mask (0.5 here), as before. The output is RGB only on a host that ignores the
+    # clip preferences (RGBA is requested for that mode, and the filter context's Source is RGBA).
+    "ColorSuppress RGB, image and alpha, premult inverted|net.sf.openfx.ColorSuppress|general|float|comps=RGB+mean=0.3,0.1,0.3+tol=1e-6||--components rgba,rgb,alpha --keep-components=all -i Source=solid:0.8,0.1,0.3,1#rgb -i Mask=none redSuppress=1 outputMode=2 premult=1 premultInvert=1"
+    "ColorSuppress 1 RGB, image and alpha, premult inverted|net.sf.openfx.ColorSuppress|general|float|comps=RGB+mean=0.15,0.05,0.15+tol=1e-6||-m 1 --components rgba,rgb,alpha --keep-components=all -i Source=solid:0.8,0.1,0.3,1#rgb -i Mask=none redSuppress=1 outputMode=2 premult=1 premultInvert=1"
 )

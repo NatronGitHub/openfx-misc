@@ -1,7 +1,6 @@
 """The compatibility cases of Add (net.sf.openfx.AddPlugin)."""
 
-from cases.common import (DOCUMENTED, HEIGHT, MASKED, WIDTH, case, ofx_id,
-    rgba, value_twin)
+from cases.common import DOCUMENTED, MASKED, case, ofx_id, rgba, value_twin
 
 CASES = []
 
@@ -24,7 +23,33 @@ CASES += [
     case("Add 0.2 unpremult by alpha", ("Add", {"value": .2,
                                                 "unpremult": "rgba.alpha"}),
          (ofx_id("AddPlugin"), {"value": rgba(.2), "premult": 1}),
-         input="premult", region=(0, 1, WIDTH, HEIGHT)),
+         input="premult", channels="rgba"),
+    # With (Un)premult, alpha is left out even if A is checked, and the
+    # colour is multiplied back by the input alpha (Add 3,
+    # https://github.com/NatronGitHub/openfx-supportext/issues/414)
+    case("Add 0.2 unpremult by alpha, A checked",
+         ("Add", {"value": .2, "unpremult": "rgba.alpha"}),
+         (ofx_id("AddPlugin"), {"value": rgba(.2), "premult": 1,
+                                "NatronOfxParamProcessA": 1}),
+         input="premult", channels="rgba"),
+    # alpha from -0.5 to 1.44 ("Aa"): black where it is 0 or less, the
+    # colour processed as it is where it is 1 or more
+    case("Add 0.2 unpremult by alpha, alpha outside [0, 1]",
+         ("Add", {"value": .2, "unpremult": "rgba.alpha"}),
+         (ofx_id("AddPlugin"), {"value": rgba(.2), "premult": 1}),
+         input="Aa", channels="rgba"),
+    case("Add 0.2 invert unpremult by alpha, alpha outside [0, 1]",
+         ("Add", {"value": .2, "unpremult": "rgba.alpha",
+                  "invert_unpremult": True}),
+         (ofx_id("AddPlugin"), {"value": rgba(.2), "premult": 1,
+                                "premultInvert": 1}),
+         input="Aa", channels="rgba"),
+    # an Alpha input: its alpha is left out as well, A checked or not
+    case("Add 0.2 unpremult by alpha, A checked, Alpha input",
+         ("Add", {"value": .2, "unpremult": "rgba.alpha"}),
+         (ofx_id("AddPlugin"), {"value": rgba(.2), "premult": 1,
+                                "NatronOfxParamProcessA": 1}),
+         input="Aa_alpha", channels="rgba"),
     case("Add 0.3 masked, mix 0.5",
          ("Add", dict(MASKED, value=.3, mix=.5)),
          (ofx_id("AddPlugin"), {"value": rgba(.3), "mix": .5}),

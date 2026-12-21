@@ -12,11 +12,10 @@ CASES = []
 # unchecked the key itself. The colour is the source's.
 HUEKEYER = ofx_id("HueKeyer")
 
-# hostDemo's curves are linear between their control points, the
-# reference's are smooth: the image only has the six hues of the control
-# points of the default curves (red, yellow, green, cyan, blue, magenta, in
-# bands along y), where both agree, the saturation growing along x from
-# 1/64 (below the default sat_thrsh, 0.1) to 63/64; value 1, opaque.
+# The image only has the six hues of the control points of the default
+# curves (red, yellow, green, cyan, blue, magenta, in bands along y), where
+# the two hosts' curves agree, the saturation growing along x from 1/64
+# (below the default sat_thrsh, 0.1) to 63/64; value 1, opaque.
 _BAND = "floor(y * 6 / %d)" % HEIGHT
 
 # The bands where each of R, G, B is 1 (the other channels are 1 - s).
@@ -34,10 +33,11 @@ def _huekeyer_bands(x, y):
     return tuple(1 - s * (1 - (band in bands)) for bands in _FULL) + (1.,)
 
 
-# HueKeyer samples the curves in a lookup table of 1024 entries, linear
-# between entries, which cuts the corner that hostDemo's curves have at each
-# control point: up to 1.5e-3 at the peak of the amount curve (green, cyan).
-HUEKEYER_TOLERANCE = 2e-3
+# Between their control points, the two hosts interpolate the curves
+# differently (hostDemo's are cubic Hermite curves with Catmull-Rom slopes):
+# the alpha differs by up to 2.14e-3 (measured: the blue band, at a
+# saturation of 0.3, between the control points of the saturation curve).
+HUEKEYER_TOLERANCE = 2.5e-3
 
 IMAGES["huekeyer_bands"] = {
     "nuke": tuple(_band_channel(bands) for bands in _FULL) + ("1",),

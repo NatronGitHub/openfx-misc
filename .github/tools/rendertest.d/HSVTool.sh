@@ -31,6 +31,12 @@ tests+=(
     "HSVTool clamp white premult|net.sf.openfx.HSVToolPlugin|filter|byte|notidentity+mean=0.25,0.25,0.25,0.25||-i Source=solid:0.5,0.25,0.25,0.25 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=0 clampBlack=0 clampWhite=1 premult=1"
     "HSVTool source alpha|net.sf.openfx.HSVToolPlugin|filter|*|mean=0.75,0.25,0.5,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=0 clampBlack=0 hueRotation=120"
     "HSVTool premult|net.sf.openfx.HSVToolPlugin|filter|*|mean=0.375,0.125,0.25,0.5||-i Source=solid:0.125,0.25,0.375,0.5 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=0 clampBlack=0 premult=1 hueRotation=120"
+    # Premultiply at the alpha edges (version 2, SupportExt #414): at alpha 2 the colour is neither divided nor
+    # multiplied, so Clamp White clamps the stored (1, 1.5, 0.5) and the alpha stays 2; version 1 divided by 2,
+    # clamped nothing and multiplied by 2 again. At alpha -0.5 the colour is black and the alpha is kept
+    "HSVTool premult alpha 2|net.sf.openfx.HSVToolPlugin|filter|float|notidentity+mean=1,1,0.5,2||-i Source=solid:1,1.5,0.5,2 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=0 clampBlack=0 clampWhite=1 premult=1"
+    "HSVTool 1 premult alpha 2|net.sf.openfx.HSVToolPlugin|filter|float|notidentity+mean=1,1.5,0.5,2||-m 1 -i Source=solid:1,1.5,0.5,2 -i Mask=none outputAlpha=0 clampBlack=0 clampWhite=1 premult=1"
+    "HSVTool premult alpha -0.5|net.sf.openfx.HSVToolPlugin|filter|float|mean=0,0,0,-0.5||-i Source=solid:0.25,0.5,0.75,-0.5 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=0 clampBlack=0 premult=1 hueRotation=120"
 
     # Set Saturation and Set Brightness (issue #293, off by default): (0.25, 0.5, 0.75) is HSV (210, 2/3,
     # 0.75); saturation set to 0.2 gives min = 0.75 * (1 - 0.2) = 0.6, and G halfway at hue 210 (an

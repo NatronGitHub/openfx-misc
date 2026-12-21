@@ -49,8 +49,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
 //      divides and re-multiplies by 1 - alpha
-#define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+// version 3.0: the (Un)premult rule of the reference host (SupportExt #414): with (Un)premult on, alpha is left
+//      unprocessed even if A is checked (A is then disabled), and the colour is multiplied back by the input alpha:
+//      black where it is 0 or less, processed as it is where it is 1 or more
+#define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV2 1 // the minor version of version 2
+#define kVersionPremultReference 3 // the first major version with PremultRuleEnum::ePremultRuleReference
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -123,6 +128,7 @@ protected:
     bool _premult;
     int _premultChannel;
     bool _premultInvert; // (un)premult by 1 - alpha (ofxsPremult)
+    PremultRuleEnum _premultRule; // the (un)premult rule (ofxsMaskMix.h)
     bool _doMasking;
     double _mix;
     bool _maskInvert;
@@ -142,6 +148,7 @@ public:
         , _premult(false)
         , _premultChannel(3)
         , _premultInvert(false)
+        , _premultRule(PremultRuleEnum::ePremultRuleLegacy)
         , _doMasking(false)
         , _mix(1.)
         , _maskInvert(false)
@@ -157,6 +164,8 @@ public:
 
 
     void setPremultInvert(bool v) { _premultInvert = v; }
+
+    void setPremultRule(PremultRuleEnum v) { _premultRule = v; }
 
     void doMasking(bool v) {_doMasking = v; }
 
@@ -224,7 +233,7 @@ public:
 
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert, _premultRule);
                 for (int c = 0; c < 4; ++c) {
                     if (unpPix[c] <= 0.) {
                         // gamma function is not defined for negative values
@@ -241,7 +250,8 @@ public:
                         tmpPix[c] = unpPix[c];
                     }
                 }
-                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
+                                                                        MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, _premultRule);
                 // copy back original values from unprocessed channels
                 ofxsCopyBackUnprocessedChannels<PIX, nComponents, processR, processG, processB, processA>(srcPix, dstPix);
                 // increment the dst pixel
@@ -259,8 +269,10 @@ class GammaPlugin
 {
 public:
     /** @brief ctor */
-    GammaPlugin(OfxImageEffectHandle handle)
+    GammaPlugin(OfxImageEffectHandle handle,
+                unsigned int majorVersion)
         : ImageEffect(handle)
+        , _premultRule( ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) )
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _maskClip(NULL)
@@ -293,6 +305,7 @@ public:
         assert(_mix && _maskInvert);
         _premultChanged = fetchBooleanParam(kParamPremultChanged);
         assert(_premultChanged);
+        updateProcessAEnabled();
     }
 
 private:
@@ -311,7 +324,21 @@ private:
     virtual void changedClip(const InstanceChangedArgs &args, const std::string &clipName) OVERRIDE FINAL;
     virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL;
 
+    // with ePremultRuleReference and (Un)premult on, alpha is not processed: A is disabled
+    bool alphaLeftOut(double time) const
+    {
+        return (_premultRule == PremultRuleEnum::ePremultRuleReference) && _premult->getValueAtTime(time);
+    }
+
+    void updateProcessAEnabled()
+    {
+        if (_premultRule == PremultRuleEnum::ePremultRuleReference) {
+            _processA->setEnabled( !_premult->getValue() );
+        }
+    }
+
 private:
+    const PremultRuleEnum _premultRule; // the (un)premult rule of this major version
     // do not need to delete these, the ImageEffect is managing them for us
     Clip *_dstClip;
     Clip *_srcClip;
@@ -396,6 +423,9 @@ GammaPlugin::setupAndProcess(GammaProcessorBase &processor,
     bool processG = _processG->getValueAtTime(time);
     bool processB = _processB->getValueAtTime(time);
     bool processA = _processA->getValueAtTime(time);
+    if ( alphaLeftOut(time) ) {
+        processA = false;
+    }
     RGBAValues value;
     _value->getValueAtTime(time, value.r, value.g, value.b, value.a);
     bool premult = _premult ? _premult->getValueAtTime(time) : false;
@@ -405,6 +435,7 @@ GammaPlugin::setupAndProcess(GammaProcessorBase &processor,
     processor.setValues(processR, processG, processB, processA,
                         value, invert, premult, premultChannel, mix);
 
+    processor.setPremultRule(_premultRule);
     // Call the base class process member, this will call the derived templated process code
     processor.process();
 } // GammaPlugin::setupAndProcess
@@ -481,6 +512,9 @@ GammaPlugin::isIdentity(const IsIdentityArguments &args,
         bool processG = _processG->getValueAtTime(time);
         bool processB = _processB->getValueAtTime(time);
         bool processA = _processA->getValueAtTime(time);
+        if ( alphaLeftOut(time) ) {
+            processA = false;
+        }
         RGBAValues value;
         _value->getValueAtTime(time, value.r, value.g, value.b, value.a);
         if ( ( !processR || (value.r == 1.) ) &&
@@ -516,16 +550,21 @@ GammaPlugin::changedParam(const InstanceChangedArgs &args,
     if ( (paramName == kParamPremult) && (args.reason == eChangeUserEdit) ) {
         _premultChanged->setValue(true);
     }
+    if (paramName == kParamPremult) {
+        updateProcessAEnabled();
+    }
 }
 
-mDeclarePluginFactory(GammaPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(GammaPluginFactory, {ofxsThreadSuiteCheck();}, {});
+template<unsigned int majorVersion>
 void
-GammaPluginFactory::describe(ImageEffectDescriptor &desc)
+GammaPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
 {
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
     desc.setPluginDescription(kPluginDescription kParamPremultAutoDescription);
+    desc.setIsObsolete(majorVersion < kPluginVersionMajor);
 
     desc.addSupportedContext(eContextFilter);
     desc.addSupportedContext(eContextGeneral);
@@ -549,9 +588,10 @@ GammaPluginFactory::describe(ImageEffectDescriptor &desc)
 #endif
 }
 
+template<unsigned int majorVersion>
 void
-GammaPluginFactory::describeInContext(ImageEffectDescriptor &desc,
-                                      ContextEnum context)
+GammaPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc,
+                                                   ContextEnum context)
 {
     // Source clip only in the filter context
     // create the mandated source clip
@@ -655,20 +695,24 @@ GammaPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     }
 
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
+    ofxsPremultDescribeParams( desc, page, /*premultInvert=*/ true, ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) );
     ofxsMixDescribeParams(desc, page);
 
     ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
 } // GammaPluginFactory::describeInContext
 
+template<unsigned int majorVersion>
 ImageEffect*
-GammaPluginFactory::createInstance(OfxImageEffectHandle handle,
-                                   ContextEnum /*context*/)
+GammaPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
+                                                ContextEnum /*context*/)
 {
-    return new GammaPlugin(handle);
+    return new GammaPlugin(handle, majorVersion);
 }
 
-static GammaPluginFactory p(kPluginIdentifier, kPluginVersionMajor, kPluginVersionMinor);
+static GammaPluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
+// version 2: the former (un)premult rule (PremultRuleEnum::ePremultRuleLegacy)
+static GammaPluginFactory<2> p_v2(kPluginIdentifier, kPluginVersionMinorV2);
 mRegisterPluginFactoryInstance(p)
+mRegisterPluginFactoryInstance(p_v2)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

@@ -67,6 +67,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginIdentifier "net.sf.openfx.HueShift"
 // History:
 // version 1.0: initial version
+// SupportExt #414, in this unreleased version: the (un)premult rule of the reference host
+//      (PremultRuleEnum::ePremultRuleReference): the colour is multiplied back by the input alpha, black where it is
+//      0 or less, processed as it is where it is 1 or more; the alpha is the input's
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -334,7 +337,7 @@ public:
 
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert, PremultRuleEnum::ePremultRuleReference);
                 const double r = unpPix[0];
                 const double g = unpPix[1];
                 const double b = unpPix[2];
@@ -347,9 +350,9 @@ public:
                     const float v = maskValueAt<PIX>(_maskFromImg, _maskFromIndex, x, y) / float(maxValue);
                     float maskValue = (std::max)( 0.f, (std::min)(v, 1.f) );
                     maskValue = _maskFringe ? ofxsMaskFringe(maskValue, _maskInvert) : (_maskInvert ? 1.f - maskValue : maskValue);
-                    ofxsPremultMaskMixPix<PIX, nComponents, maxValue, false>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, false, NULL, (float)_mix * maskValue, false, dstPix, false);
+                    ofxsPremultMaskMixPix<PIX, nComponents, maxValue, false>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, false, NULL, (float)_mix * maskValue, false, dstPix, false, MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, PremultRuleEnum::ePremultRuleReference);
                 } else {
-                    ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                    ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe, MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, PremultRuleEnum::ePremultRuleReference);
                 }
                 // copy back original values from unprocessed channels (alpha is never processed)
                 ofxsCopyBackUnprocessedChannels<PIX, nComponents, processR, processG, processB, false>(srcPix, dstPix);
@@ -993,7 +996,7 @@ HueShiftPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     }
 #endif
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
+    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true, PremultRuleEnum::ePremultRuleReference);
     ofxsMixDescribeParams(desc, page);
 
     ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);

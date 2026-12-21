@@ -51,7 +51,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "To see the histogram of an image, use the host's histogram viewer."
 #define kPluginIdentifier "net.sf.openfx.Histogram"
 // History:
-// version 1.0: initial version
+// version 1.0: initial version, with the (Un)premult rule of the reference host (PremultRuleEnum::ePremultRuleReference,
+//              SupportExt #414): with (Un)premult on, alpha is left unprocessed even if A is checked (A is then
+//              disabled), and the colour is multiplied back by the input alpha: black where it is 0 or less,
+//              processed as it is where it is 1 or more
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -212,12 +215,14 @@ public:
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert,
+                                                          PremultRuleEnum::ePremultRuleReference);
                 for (int c = 0; c < 4; ++c) {
                     tmpPix[c] = process[c] ? _levels->eval(unpPix[c]) : unpPix[c];
                 }
                 ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
-                                                                        MaskClampEnum::eMaskClampWeight); // the weight mask x Mix is clamped to [0, 1]
+                                                                        MaskClampEnum::eMaskClampWeight, // the weight mask x Mix is clamped to [0, 1]
+                                                                        MixClampEnum::eMixClamp, PremultRuleEnum::ePremultRuleReference);
                 ofxsCopyBackUnprocessedChannels<PIX, nComponents, processR, processG, processB, processA>(srcPix, dstPix);
                 dstPix += nComponents;
             }
@@ -258,6 +263,7 @@ public:
         _premultChanged = fetchBooleanParam(kParamPremultChanged);
         assert(_inputRange && _outputRange && _premultChanged && _premult && _premultChannel && _premultInvert && _mix &&
                _maskInvert && _maskFringe);
+        updateProcessAEnabled();
     }
 
 private:
@@ -270,6 +276,25 @@ private:
 
     virtual bool isIdentity(const IsIdentityArguments &args, Clip * &identityClip, double &identityTime, int& view, std::string& plane) OVERRIDE FINAL;
 
+    // the channels to process at time: with (Un)premult on, alpha is not processed (PremultRuleEnum::ePremultRuleReference)
+    OfxsProcessChannels processedChannels(double time) const
+    {
+        OfxsProcessChannels process = _process.atTime(time);
+        if ( _premult->getValueAtTime(time) ) {
+            process.a = false;
+        }
+
+        return process;
+    }
+
+    // A is disabled while (Un)premult is on
+    void updateProcessAEnabled()
+    {
+        if (_process.a) {
+            _process.a->setEnabled( !_premult->getValue() );
+        }
+    }
+
     virtual void changedClip(const InstanceChangedArgs &args, const std::string &clipName) OVERRIDE FINAL
     {
         ofxsPremultUpdateFromSourceClip(args, clipName, _srcClip, _premult, _premultChanged);
@@ -279,6 +304,9 @@ private:
     {
         if ( (paramName == kParamPremult) && (args.reason == eChangeUserEdit) ) {
             _premultChanged->setValue(true);
+        }
+        if (paramName == kParamPremult) {
+            updateProcessAEnabled();
         }
     }
 
@@ -347,7 +375,7 @@ HistogramPlugin::setupAndProcess(HistogramProcessorBase &processor,
     _outputRange->getValueAtTime(time, outBlack, outWhite);
     const Levels levels(inBlack, inGamma, inWhite, outBlack, outWhite);
     const bool premult = _premult->getValueAtTime(time);
-    processor.setValues(_process.atTime(time), &levels, premult, premult ? _premultChannel->getValueAtTime(time) : 3,
+    processor.setValues(processedChannels(time), &levels, premult, premult ? _premultChannel->getValueAtTime(time) : 3,
                         _premultInvert->getValueAtTime(time), _mix->getValueAtTime(time));
     processor.process();
 }
@@ -418,7 +446,7 @@ HistogramPlugin::isIdentity(const IsIdentityArguments &args,
     if ( (_mix->getValueAtTime(time) == 0.) ||
          (clampOnly && !canBeOutside) ||
          ( _srcClip && _srcClip->isConnected() &&
-           ofxsProcessChannelsNone( _process.atTime(time), (int)_srcClip->getPixelComponentCount() ) ) ||
+           ofxsProcessChannelsNone( processedChannels(time), (int)_srcClip->getPixelComponentCount() ) ) ||
          ofxsMaskRoDExcludesRenderWindow(args, _maskClip, _maskApply, _maskInvert) ) {
         identityClip = _srcClip;
 
@@ -525,7 +553,7 @@ HistogramPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         }
     }
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
+    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true, PremultRuleEnum::ePremultRuleReference);
     ofxsMixDescribeParams(desc, page);
 
     ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);

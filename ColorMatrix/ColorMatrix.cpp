@@ -53,6 +53,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 3.0: Clamp Black is off by default, so that the default node keeps negative values (issue #272);
 //              as 2.1 otherwise.
 //              Version 2.1 is kept, obsolete.
+//              The (Un)premult rule of the reference host (SupportExt #414): with (Un)premult on, alpha is left
+//              unprocessed even if A is checked (A is then disabled), and the colour is multiplied back by the input
+//              alpha: black where it is 0 or less, processed as it is where it is 1 or more.
+//              Connecting a premultiplied input no longer checks (Un)premult (it stays off by default), since A is on
+//              by default.
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
@@ -63,6 +68,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 // the first major version whose Clamp Black is off by default (issue #272)
 static constexpr unsigned kVersionClampBlackOff = 3;
+// the first major version with PremultRuleEnum::ePremultRuleReference, and without the automatic (Un)premult
+static constexpr unsigned kVersionPremultReference = 3;
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -262,6 +269,7 @@ protected:
     bool _premult;
     int _premultChannel;
     bool _premultInvert; // (un)premult by 1 - alpha (ofxsPremult)
+    PremultRuleEnum _premultRule; // the (un)premult rule (ofxsMaskMix.h)
     bool _doMasking;
     double _mix;
     bool _maskInvert;
@@ -282,6 +290,7 @@ public:
         , _premult(false)
         , _premultChannel(3)
         , _premultInvert(false)
+        , _premultRule(PremultRuleEnum::ePremultRuleLegacy)
         , _doMasking(false)
         , _mix(1.)
         , _maskInvert(false)
@@ -297,6 +306,8 @@ public:
 
 
     void setPremultInvert(bool v) { _premultInvert = v; }
+
+    void setPremultRule(PremultRuleEnum v) { _premultRule = v; }
 
     void doMasking(bool v) {_doMasking = v; }
 
@@ -391,7 +402,7 @@ public:
 
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert, _premultRule);
                 for (int c = 0; c < 4; ++c) { // tmpPix has 4 components
                     if ( ( processR && (c == 0) ) ||
                          ( processG && ( c == 1) ) ||
@@ -402,7 +413,8 @@ public:
                         tmpPix[c] = unpPix[c];
                     }
                 }
-                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
+                                                                        MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, _premultRule);
                 // copy back original values from unprocessed channels
                 ofxsCopyBackUnprocessedChannels<PIX, nComponents, processR, processG, processB, processA>(srcPix, dstPix);
                 // increment the dst pixel
@@ -420,8 +432,10 @@ class ColorMatrixPlugin
 {
 public:
     /** @brief ctor */
-    ColorMatrixPlugin(OfxImageEffectHandle handle)
+    ColorMatrixPlugin(OfxImageEffectHandle handle,
+                      unsigned int majorVersion)
         : ImageEffect(handle)
+        , _premultRule( ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) )
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _maskClip(NULL)
@@ -464,6 +478,7 @@ public:
         assert(_mix && _maskInvert);
         _premultChanged = fetchBooleanParam(kParamPremultChanged);
         assert(_premultChanged);
+        updateProcessAEnabled();
     }
 
 private:
@@ -481,6 +496,22 @@ private:
     /** @brief called when a clip has just been changed in some way (a rewire maybe) */
     virtual void changedClip(const InstanceChangedArgs &args, const std::string &clipName) OVERRIDE FINAL;
     virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL;
+
+    // with ePremultRuleReference and (Un)premult on, alpha is not processed: A is disabled
+    bool alphaLeftOut(double time) const
+    {
+        return (_premultRule == PremultRuleEnum::ePremultRuleReference) && _premult->getValueAtTime(time);
+    }
+
+    void updateProcessAEnabled()
+    {
+        if (_premultRule == PremultRuleEnum::ePremultRuleReference) {
+            _processA->setEnabled( !_premult->getValue() );
+        }
+    }
+
+private:
+    const PremultRuleEnum _premultRule; // the (un)premult rule of this major version
 
     /// The channels that the render changes at time t (processed, and in images of the
     /// components comps).
@@ -581,6 +612,10 @@ ColorMatrixPlugin::setupAndProcess(ColorMatrixProcessorBase &processor,
     _processG->getValueAtTime(args.time, processG);
     _processB->getValueAtTime(args.time, processB);
     _processA->getValueAtTime(args.time, processA);
+    if ( alphaLeftOut(args.time) ) {
+        processA = false;
+    }
+    processor.setPremultRule(_premultRule);
     const std::optional<ColorMatrixRows> matrix = getMatrix( args.time, getChangedChannels(args.time, dstComponents) );
     if (!matrix) {
         setPersistentMessage(Message::eMessageError, "", "Invert is checked, but the matrix is not invertible");
@@ -683,6 +718,9 @@ ColorMatrixPlugin::isIdentity(const IsIdentityArguments &args,
     _processG->getValueAtTime(args.time, processG);
     _processB->getValueAtTime(args.time, processB);
     _processA->getValueAtTime(args.time, processA);
+    if ( alphaLeftOut(args.time) ) {
+        processA = false;
+    }
     const std::optional<ColorMatrixRows> matrix = getMatrix( args.time, getChangedChannels( args.time, _dstClip->getPixelComponents() ) );
     // not invertible: the render reports the error, except where the mask excludes the render window (below)
     if ( matrix && isIdentityOn( *matrix, ColorMatrixChannels{ {processR, processG, processB, processA} } ) ) {
@@ -715,7 +753,7 @@ ColorMatrixPlugin::getChangedChannels(double time,
     return ColorMatrixChannels{ { hasRGB && _processR->getValueAtTime(time),
                                   hasRGB && _processG->getValueAtTime(time),
                                   hasB && _processB->getValueAtTime(time),
-                                  hasA && _processA->getValueAtTime(time) } };
+                                  hasA && _processA->getValueAtTime(time) && !alphaLeftOut(time) } };
 }
 
 std::optional<ColorMatrixRows>
@@ -738,7 +776,10 @@ void
 ColorMatrixPlugin::changedClip(const InstanceChangedArgs &args,
                                const std::string &clipName)
 {
-    ofxsPremultUpdateFromSourceClip(args, clipName, _srcClip, _premult, _premultChanged);
+    // version 3: A is on by default, and connecting a premultiplied source no longer checks (Un)premult
+    if (_premultRule == PremultRuleEnum::ePremultRuleLegacy) {
+        ofxsPremultUpdateFromSourceClip(args, clipName, _srcClip, _premult, _premultChanged);
+    }
 }
 
 void
@@ -750,6 +791,9 @@ ColorMatrixPlugin::changedParam(const InstanceChangedArgs &args,
     if ( (paramName == kParamPremult) && (args.reason == eChangeUserEdit) ) {
         _premultChanged->setValue(true);
     }
+    if (paramName == kParamPremult) {
+        updateProcessAEnabled();
+    }
 }
 
 mDeclarePluginFactoryVersioned(ColorMatrixPluginFactory, {ofxsThreadSuiteCheck();}, {});
@@ -760,7 +804,11 @@ ColorMatrixPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
-    desc.setPluginDescription(kPluginDescription kParamPremultAutoDescription);
+    if (majorVersion >= kVersionPremultReference) {
+        desc.setPluginDescription(kPluginDescription);
+    } else {
+        desc.setPluginDescription(kPluginDescription kParamPremultAutoDescription);
+    }
     desc.setIsObsolete(majorVersion < kPluginVersionMajor);
 
     desc.addSupportedContext(eContextFilter);
@@ -940,7 +988,7 @@ ColorMatrixPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor 
     }
 
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
+    ofxsPremultDescribeParams( desc, page, /*premultInvert=*/ true, ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) );
     ofxsMixDescribeParams(desc, page);
 
     ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
@@ -951,7 +999,7 @@ ImageEffect*
 ColorMatrixPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
                                                        ContextEnum /*context*/)
 {
-    return new ColorMatrixPlugin(handle);
+    return new ColorMatrixPlugin(handle, majorVersion);
 }
 
 static ColorMatrixPluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);

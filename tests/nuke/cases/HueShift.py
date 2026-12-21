@@ -1,6 +1,6 @@
 """The compatibility cases of HueShift (net.sf.openfx.HueShift)."""
 
-from cases.common import HEIGHT, MASKED, WIDTH, case, ofx_id
+from cases.common import MASKED, case, ofx_id
 
 CASES = []
 
@@ -90,14 +90,25 @@ CASES += [
     case("HueShift hue rotation 90, unpremult by alpha",
          ("HueShift", {"hue_rotation": 90, "unpremult": "rgba.alpha"}),
          (HUESHIFT, {"hueRotation": 90, "premult": 1}),
-         input="premult", region=(0, 1, WIDTH, HEIGHT), channels="rgba",
-         tolerance=HUESHIFT_TOLERANCE),
+         input="premult", channels="rgba", tolerance=HUESHIFT_TOLERANCE),
+    # alpha from -0.5 to 1.44 ("Aa"): black where it is 0 or less, the colour
+    # processed as it is where it is 1 or more, the alpha kept
+    # (https://github.com/NatronGitHub/openfx-supportext/issues/414)
+    case("HueShift hue rotation 90, unpremult by alpha, alpha outside [0, 1]",
+         ("HueShift", {"hue_rotation": 90, "unpremult": "rgba.alpha"}),
+         (HUESHIFT, {"hueRotation": 90, "premult": 1}),
+         input="Aa", channels="rgba", tolerance=HUESHIFT_TOLERANCE),
     case("HueShift hue rotation 90, unpremult by inverted alpha",
          ("HueShift", {"hue_rotation": 90, "unpremult": "rgba.alpha",
                        "invert_unpremult": True}),
          (HUESHIFT, {"hueRotation": 90, "premult": 1, "premultInvert": 1}),
-         input="premult", region=(0, 1, WIDTH, HEIGHT), channels="rgba",
-         tolerance=HUESHIFT_TOLERANCE),
+         input="premult", channels="rgba", tolerance=HUESHIFT_TOLERANCE),
+    case("HueShift hue rotation 90, unpremult by inverted alpha, alpha "
+         "outside [0, 1]",
+         ("HueShift", {"hue_rotation": 90, "unpremult": "rgba.alpha",
+                       "invert_unpremult": True}),
+         (HUESHIFT, {"hueRotation": 90, "premult": 1, "premultInvert": 1}),
+         input="Aa", channels="rgba", tolerance=HUESHIFT_TOLERANCE),
     case("HueShift hue rotation 90, mask with fringe",
          ("HueShift", dict(MASKED, hue_rotation=90, fringe=True)),
          (HUESHIFT, {"hueRotation": 90, "maskFringe": 1}),

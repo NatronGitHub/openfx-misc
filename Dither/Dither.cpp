@@ -54,11 +54,14 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "is added to Seed, so that each frame gets its own pattern (frame f with Seed s has the pattern of " \
     "Static Seed with Seed s + f); two seeds give unrelated patterns.\n\n" \
     "(Un)premult is off by default, and it is not checked when a premultiplied input is connected. When it " \
-    "is on, the noise is added to the unpremultiplied values, which are then multiplied again by the alpha, " \
-    "and the alpha is left as it is."
+    "is on, the noise is added to the unpremultiplied values, which are then multiplied again by the input " \
+    "alpha, and the alpha is left as it is: A is not processed, and its checkbox is disabled."
 #define kPluginIdentifier "net.sf.openfx.Dither"
 // History:
-// version 1.0: initial version
+// version 1.0: initial version, with the (Un)premult rule of the reference host (PremultRuleEnum::ePremultRuleReference,
+//              SupportExt #414): with (Un)premult on, alpha is left unprocessed even if A is checked (A is then
+//              disabled), and the colour is multiplied back by the input alpha: black where it is 0 or less,
+//              processed as it is where it is 1 or more
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -226,13 +229,13 @@ public:
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert,
+                                                          PremultRuleEnum::ePremultRuleReference);
                 const float monoOffset = _mono ? offset(x, y, 0) : 0.f;
                 for (int c = 0; c < 4; ++c) {
-                    // the alpha that (un)premultiplies the colour is left as it is, and so are NaN and the
-                    // infinities (an infinite noise would make NaN)
-                    if ( process[c] && !(_premult && (c == _premultChannel) && (nComponents == 4)) &&
-                         (std::fabs(unpPix[c]) <= FLT_MAX) ) {
+                    // NaN and the infinities are left as they are (an infinite noise would make NaN); with
+                    // (Un)premult, alpha is not processed (processedChannels())
+                    if ( process[c] && (std::fabs(unpPix[c]) <= FLT_MAX) ) {
                         // in double, clamped to the float range: a huge Amount stays finite (inf 0 would be NaN)
                         const double v = unpPix[c] + _amount * (_mono ? monoOffset : offset(x, y, c)) * noiseScale(unpPix[c]);
                         tmpPix[c] = (float)(std::min)( (std::max)(v, -(double)FLT_MAX), (double)FLT_MAX );
@@ -241,7 +244,8 @@ public:
                     }
                 }
                 ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
-                                                                        MaskClampEnum::eMaskClampWeight); // the weight mask x Mix is clamped to [0, 1]
+                                                                        MaskClampEnum::eMaskClampWeight, // the weight mask x Mix is clamped to [0, 1]
+                                                                        MixClampEnum::eMixClamp, PremultRuleEnum::ePremultRuleReference);
                 ofxsCopyBackUnprocessedChannels<PIX, nComponents, processR, processG, processB, processA>(srcPix, dstPix);
                 dstPix += nComponents;
             }
@@ -281,6 +285,7 @@ public:
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
         _maskFringe = fetchBooleanParam(kParamMaskFringe);
         assert(_amount && _mono && _seed && _staticSeed && _premult && _premultChannel && _premultInvert && _mix && _maskInvert && _maskFringe);
+        updateProcessAEnabled();
     }
 
 private:
@@ -292,6 +297,32 @@ private:
     void setupAndProcess(DitherProcessorBase &, const RenderArguments &args);
 
     virtual bool isIdentity(const IsIdentityArguments &args, Clip * &identityClip, double &identityTime, int& view, std::string& plane) OVERRIDE FINAL;
+
+    // the channels to process at time: with (Un)premult on, alpha is not processed (PremultRuleEnum::ePremultRuleReference)
+    OfxsProcessChannels processedChannels(double time) const
+    {
+        OfxsProcessChannels process = _process.atTime(time);
+        if ( _premult->getValueAtTime(time) ) {
+            process.a = false;
+        }
+
+        return process;
+    }
+
+    // A is disabled while (Un)premult is on
+    void updateProcessAEnabled()
+    {
+        if (_process.a) {
+            _process.a->setEnabled( !_premult->getValue() );
+        }
+    }
+
+    virtual void changedParam(const InstanceChangedArgs & /*args*/, const std::string &paramName) OVERRIDE FINAL
+    {
+        if (paramName == kParamPremult) {
+            updateProcessAEnabled();
+        }
+    }
 
 private:
     Clip *_dstClip;
@@ -355,7 +386,7 @@ DitherPlugin::setupAndProcess(DitherProcessorBase &processor,
     processor.setRenderWindow(args.renderWindow, args.renderScale);
 
     const bool premult = _premult->getValueAtTime(time);
-    processor.setValues(_process.atTime(time), _amount->getValueAtTime(time), _mono->getValueAtTime(time),
+    processor.setValues(processedChannels(time), _amount->getValueAtTime(time), _mono->getValueAtTime(time),
                         ditherSeed( _seed->getValueAtTime(time), _staticSeed->getValueAtTime(time), time ),
                         premult, premult ? _premultChannel->getValueAtTime(time) : 3,
                         _premultInvert->getValueAtTime(time), _mix->getValueAtTime(time));
@@ -423,7 +454,7 @@ DitherPlugin::isIdentity(const IsIdentityArguments &args,
     if ( (_mix->getValueAtTime(time) == 0.) ||
          (amount == 0.) || (amount != amount) || // a NaN Amount adds no noise either
          ( _srcClip && _srcClip->isConnected() &&
-           ofxsProcessChannelsNone( _process.atTime(time), (int)_srcClip->getPixelComponentCount() ) ) ||
+           ofxsProcessChannelsNone( processedChannels(time), (int)_srcClip->getPixelComponentCount() ) ) ||
          ofxsMaskRoDExcludesRenderWindow(args, _maskClip, _maskApply, _maskInvert) ) {
         identityClip = _srcClip;
 
@@ -545,7 +576,7 @@ DitherPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         }
     }
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
+    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true, PremultRuleEnum::ePremultRuleReference);
     ofxsMixDescribeParams(desc, page);
 }
 

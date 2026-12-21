@@ -64,7 +64,29 @@ CASES += [
                *_ranges((.2, 2., .5), (.1, .9))),
     _histogram("input 0.2-0.8, gamma 0.5, unpremult by alpha",
                dict(_ranges((.2, .5, .8))[0], unpremult="rgba.alpha"),
-               dict(_ranges((.2, .5, .8))[1], premult=1), input="premult"),
+               dict(_ranges((.2, .5, .8))[1], premult=1), input="premult",
+               channels="rgba"),
+    # With (Un)premult, alpha is left out even if A is checked, and the
+    # colour is multiplied back by the input alpha
+    # (https://github.com/NatronGitHub/openfx-supportext/issues/414); the
+    # reference has no channels knob and leaves the alpha alone
+    _histogram("input 0.2-0.8, unpremult by alpha, A checked",
+               dict(_ranges((.2, 1., .8))[0], unpremult="rgba.alpha"),
+               dict(_ranges((.2, 1., .8))[1], premult=1,
+                    NatronOfxParamProcessA=1),
+               input="premult", channels="rgba"),
+    # alpha from -0.5 to 1.44 ("Aa"): black where it is 0 or less, the
+    # colour processed as it is where it is 1 or more
+    _histogram("input 0.2-0.8, unpremult by alpha, alpha outside [0, 1]",
+               dict(_ranges((.2, 1., .8))[0], unpremult="rgba.alpha"),
+               dict(_ranges((.2, 1., .8))[1], premult=1), input="Aa",
+               channels="rgba"),
+    _histogram("input 0.2-0.8, invert unpremult by alpha, alpha outside "
+               "[0, 1]",
+               dict(_ranges((.2, 1., .8))[0], unpremult="rgba.alpha",
+                    invert_unpremult=True),
+               dict(_ranges((.2, 1., .8))[1], premult=1, premultInvert=1),
+               input="Aa", channels="rgba"),
     _histogram("input 0.2-0.8, gamma 0.5, masked, mix 0.5",
                dict(MASKED, mix=.5, **_ranges((.2, .5, .8))[0]),
                dict(_ranges((.2, .5, .8))[1], mix=.5),

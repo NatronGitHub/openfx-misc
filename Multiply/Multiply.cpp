@@ -61,13 +61,15 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      divides and re-multiplies by 1 - alpha
 // version 3.0: A (Process A) is on by default, so that all four channels are processed by default; (Un)premult is
 //      off by default (it is no longer checked from the source clip), and when it is on, alpha is left
-//      unprocessed (#620)
+//      unprocessed (#620), with the (Un)premult rule of the reference host (SupportExt #414): the colour is
+//      multiplied back by the input alpha, black where it is 0 or less, processed as it is where it is 1 or more;
+//      A is disabled while (Un)premult is on
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 1 // the minor version of the obsolete version 2
 
 #define kVersionProcessAlpha 3 // the first major version that processes alpha by default, with (Un)premult off by
-                               // default and alpha left unprocessed when it is on
+                               // default and alpha left unprocessed when it is on (PremultRuleEnum::ePremultRuleReference)
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -137,6 +139,7 @@ protected:
     bool _premult;
     int _premultChannel;
     bool _premultInvert; // (un)premult by 1 - alpha (ofxsPremult)
+    PremultRuleEnum _premultRule; // the (un)premult rule (ofxsMaskMix.h)
     bool _doMasking;
     double _mix;
     bool _maskInvert;
@@ -156,6 +159,7 @@ public:
         , _premult(false)
         , _premultChannel(3)
         , _premultInvert(false)
+        , _premultRule(PremultRuleEnum::ePremultRuleLegacy)
         , _doMasking(false)
         , _mix(1.)
         , _maskInvert(false)
@@ -171,6 +175,8 @@ public:
 
 
     void setPremultInvert(bool v) { _premultInvert = v; }
+
+    void setPremultRule(PremultRuleEnum v) { _premultRule = v; }
 
     void doMasking(bool v) {_doMasking = v; }
 
@@ -242,7 +248,7 @@ public:
 
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert, _premultRule);
                 for (int c = 0; c < 4; ++c) {
                     if ( processR && (c == 0) ) {
                         tmpPix[0] = multiplied(unpPix[0], (float)_value.r);
@@ -256,7 +262,8 @@ public:
                         tmpPix[c] = unpPix[c];
                     }
                 }
-                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
+                                                                        MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, _premultRule);
                 // copy back original values from unprocessed channels
                 ofxsCopyBackUnprocessedChannels<PIX, nComponents, processR, processG, processB, processA>(srcPix, dstPix);
                 // increment the dst pixel
@@ -278,6 +285,7 @@ public:
                    unsigned int majorVersion)
         : ImageEffect(handle)
         , _majorVersion(majorVersion)
+        , _premultRule( ofxsPremultRuleFromMajor(majorVersion, kVersionProcessAlpha) )
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _maskClip(NULL)
@@ -321,6 +329,7 @@ public:
         assert(_mix && _maskInvert);
         _premultChanged = fetchBooleanParam(kParamPremultChanged);
         assert(_premultChanged);
+        updateProcessAEnabled();
     }
 
 private:
@@ -341,8 +350,22 @@ private:
     virtual void changedClip(const InstanceChangedArgs &args, const std::string &clipName) OVERRIDE FINAL;
     virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL;
 
+    // with ePremultRuleReference and (Un)premult on, alpha is not processed: A is disabled
+    bool alphaLeftOut(double time) const
+    {
+        return (_premultRule == PremultRuleEnum::ePremultRuleReference) && _premult->getValueAtTime(time);
+    }
+
+    void updateProcessAEnabled()
+    {
+        if (_premultRule == PremultRuleEnum::ePremultRuleReference) {
+            _processA->setEnabled( !_premult->getValue() );
+        }
+    }
+
 private:
     const unsigned int _majorVersion;
+    const PremultRuleEnum _premultRule; // the (un)premult rule of this major version
     // do not need to delete these, the ImageEffect is managing them for us
     Clip *_dstClip;
     Clip *_srcClip;
@@ -431,11 +454,12 @@ MultiplyPlugin::setupAndProcess(MultiplyProcessorBase &processor,
     bool premult;
     int premultChannel;
     _premult->getValueAtTime(args.time, premult);
-    if ( premult && (_majorVersion >= kVersionProcessAlpha) ) {
+    if ( alphaLeftOut(args.time) ) {
         // version 3: with (Un)premult, alpha (the premult channel) is left unprocessed, and the colours are
         // re-multiplied by the input's alpha
         processA = false;
     }
+    processor.setPremultRule(_premultRule);
     _premultChannel->getValueAtTime(args.time, premultChannel);
     double mix;
     _mix->getValueAtTime(args.time, mix);
@@ -519,7 +543,7 @@ MultiplyPlugin::isIdentity(const IsIdentityArguments &args,
     _processG->getValueAtTime(args.time, processG);
     _processB->getValueAtTime(args.time, processB);
     _processA->getValueAtTime(args.time, processA);
-    if ( processA && (_majorVersion >= kVersionProcessAlpha) && _premult->getValueAtTime(args.time) ) {
+    if ( alphaLeftOut(args.time) ) {
         processA = false; // with (Un)premult, alpha is left unprocessed
     }
     RGBAValues value;
@@ -572,6 +596,9 @@ MultiplyPlugin::changedParam(const InstanceChangedArgs &args,
 {
     if ( (paramName == kParamPremult) && (args.reason == eChangeUserEdit) ) {
         _premultChanged->setValue(true);
+    }
+    if (paramName == kParamPremult) {
+        updateProcessAEnabled();
     }
 }
 
@@ -710,7 +737,7 @@ MultiplyPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &de
     }
 
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
+    ofxsPremultDescribeParams( desc, page, /*premultInvert=*/ true, ofxsPremultRuleFromMajor(majorVersion, kVersionProcessAlpha) );
     ofxsMixDescribeParams(desc, page);
 
     ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);

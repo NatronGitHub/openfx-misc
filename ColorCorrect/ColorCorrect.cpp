@@ -64,6 +64,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              a negative Contrast, Gamma 0, the negative gammas and the small gammas follow the reference (#289, see
 //              contrastGammaV3()); the Rec. 709 Luminance Math has the weights 0.2125, 0.7154 and 0.0721 (see
 //              colorCorrectLuminance()). Version 2.2 is kept, obsolete.
+//              The (Un)premult rule of the reference host (SupportExt #414): with (Un)premult on, alpha is left
+//              unprocessed even if A is checked (A is then disabled), and the colour is multiplied back by the input
+//              alpha: black where it is 0 or less, processed as it is where it is 1 or more.
 // #661, in the current minor versions: an infinite value gives no NaN in the luminance of the tone ranges, where
 //      they are weighted, in Saturation, Gain and the Mix Luminance shift: the result is the limit of the formula
 //      (a weight or a gain of 0 ignores it)
@@ -81,6 +84,8 @@ static constexpr unsigned kVersionClampBlackOff = 3;
 static constexpr unsigned kVersionContrastGamma = 3;
 // the first major version whose Rec. 709 luminance has the weights of the tests/nuke reference
 static constexpr unsigned kVersionReferenceRec709 = 3;
+// the first major version with PremultRuleEnum::ePremultRuleReference
+static constexpr unsigned kVersionPremultReference = 3;
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -532,6 +537,7 @@ protected:
     bool _premult;
     int _premultChannel;
     bool _premultInvert; // (un)premult by 1 - alpha (ofxsPremult)
+    PremultRuleEnum _premultRule; // the (un)premult rule (ofxsMaskMix.h)
     bool _doMasking;
     const bool _clampBlack;
     const bool _clampWhite;
@@ -551,6 +557,7 @@ public:
         , _premult(false)
         , _premultChannel(3)
         , _premultInvert(false)
+        , _premultRule(PremultRuleEnum::ePremultRuleLegacy)
         , _doMasking(false)
         , _clampBlack(clampBlack)
         , _clampWhite(clampWhite)
@@ -577,6 +584,8 @@ public:
 
 
     void setPremultInvert(bool v) { _premultInvert = v; }
+
+    void setPremultRule(PremultRuleEnum v) { _premultRule = v; }
 
     void doMasking(bool v) {_doMasking = v; }
 
@@ -721,7 +730,7 @@ public:
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert, _premultRule);
                 double t_r = unpPix[0];
                 double t_g = unpPix[1];
                 double t_b = unpPix[2];
@@ -732,7 +741,8 @@ public:
                 tmpPix[1] = roundFromDouble<float>(t_g);
                 tmpPix[2] = roundFromDouble<float>(t_b);
                 tmpPix[3] = roundFromDouble<float>(t_a);
-                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
+                                                                        MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, _premultRule);
                 // copy back original values from unprocessed channels
                 ofxsCopyBackUnprocessedChannels<PIX, nComponents, processR, processG, processB, processA>(srcPix, dstPix);
                 // increment the dst pixel
@@ -949,6 +959,7 @@ public:
         , _supportsParametricParameter(supportsParametricParameter)
         , _contrastGamma(majorVersion >= kVersionContrastGamma ? ContrastGammaEnum::eVersion3 : ContrastGammaEnum::eVersion2)
         , _rec709Reference(majorVersion >= kVersionReferenceRec709)
+        , _premultRule( ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) )
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _maskClip(NULL)
@@ -1017,6 +1028,7 @@ public:
         _processB = fetchBooleanParam(kNatronOfxParamProcessB);
         _processA = fetchBooleanParam(kNatronOfxParamProcessA);
         assert(_processR && _processG && _processB && _processA);
+        updateProcessAEnabled();
     }
 
 private:
@@ -1031,6 +1043,19 @@ private:
     /** @brief called when a clip has just been changed in some way (a rewire maybe) */
     virtual void changedClip(const InstanceChangedArgs &args, const std::string &clipName) OVERRIDE FINAL;
     virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL;
+
+    // with ePremultRuleReference and (Un)premult on, alpha is not processed: A is disabled
+    bool alphaLeftOut(double time) const
+    {
+        return (_premultRule == PremultRuleEnum::ePremultRuleReference) && _premult->getValueAtTime(time);
+    }
+
+    void updateProcessAEnabled()
+    {
+        if (_premultRule == PremultRuleEnum::ePremultRuleReference) {
+            _processA->setEnabled( !_premult->getValue() );
+        }
+    }
     void fetchColorControlGroup(const std::string& groupName,
                                 ColorControlParamGroup* group)
     {
@@ -1072,6 +1097,7 @@ private:
     bool _supportsParametricParameter;
     const ContrastGammaEnum _contrastGamma;
     const bool _rec709Reference; // see colorCorrectLuminance()
+    const PremultRuleEnum _premultRule; // the (un)premult rule of this major version
     // do not need to delete these, the ImageEffect is managing them for us
     Clip *_dstClip;
     Clip *_srcClip;
@@ -1196,7 +1222,8 @@ ColorCorrectPlugin::setupAndProcess(ColorCorrecterBase &processor,
     bool processR = _processR->getValueAtTime(time);
     bool processG = _processG->getValueAtTime(time);
     bool processB = _processB->getValueAtTime(time);
-    bool processA = _processA->getValueAtTime(time);
+    const bool processA = _processA->getValueAtTime(time) && !alphaLeftOut(time);
+    processor.setPremultRule(_premultRule);
     // the hard minimum, for hosts that don't enforce it (NaN gives 0 too)
     double mixLuminance = (std::max)( 0., _mixLuminance->getValueAtTime(time) );
     bool test = _test->getValueAtTime(time);
@@ -1324,6 +1351,9 @@ ColorCorrectPlugin::isIdentity(const IsIdentityArguments &args,
         _processG->getValueAtTime(args.time, processG);
         _processB->getValueAtTime(args.time, processB);
         _processA->getValueAtTime(args.time, processA);
+        if ( alphaLeftOut(args.time) ) {
+            processA = false;
+        }
         if (!processR && !processG && !processB && !processA) {
             identityClip = _srcClip;
 
@@ -1382,8 +1412,11 @@ ColorCorrectPlugin::changedParam(const InstanceChangedArgs &args,
         if (rmax < rmin) {
             _range->setValue(rmax, rmin);
         }
-    } else if ( (paramName == kParamPremult) && (args.reason == eChangeUserEdit) ) {
-        _premultChanged->setValue(true);
+    } else if (paramName == kParamPremult) {
+        if (args.reason == eChangeUserEdit) {
+            _premultChanged->setValue(true);
+        }
+        updateProcessAEnabled();
     }
 }
 
@@ -1680,7 +1713,7 @@ ColorCorrectPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor
     }
 
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
+    ofxsPremultDescribeParams( desc, page, /*premultInvert=*/ true, ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) );
     {
         DoubleParamDescriptor* param = desc.defineDoubleParam(kParamMixLuminance);
         param->setLabel(kParamMixLuminanceLabel);

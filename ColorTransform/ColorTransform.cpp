@@ -253,13 +253,21 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // 2.0 RGBToYPbPr601, RGBToYPbPr709, RGBToYUV601, RGBToYUV709, RGB709ToLab, XYZToLab only:
 //     only support float images, because their output may be negative (version 1 clamps negative
 //     values to 0 on 8-bit and 16-bit images); NaN/inf-safe premultiply (SupportExt #73, #79); a Mask input and
-//     the Mask and Mix parameters (#296). The other conversions are still version 1.
+//     the Mask and Mix parameters (#296). The other conversions stayed at version 1 until the (un)premult 2.0 below.
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
+// 2.0 the conversions with Unpremult or Premult (fromRGB() and toRGB(); the signedOutput() conversions in their
+//     version 2, unreleased, and RGBToYIQ, YIQToRGB, RGBToYDbDr, YDbDrToRGB in their version 1, unreleased, in
+//     place): the (un)premult rule of the reference host (SupportExt #414). Unpremult divides the colour by alpha
+//     only where it is in (0, 1) (no FLT_EPSILON threshold) and keeps it elsewhere; Premult multiplies it by the
+//     input alpha where it is in (0, 1), gives black where it is 0 or less, and keeps it where it is 1 or more.
+//     Version 1 divided by any alpha above FLT_EPSILON (above 1 too) and multiplied by any alpha >= 0.
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 #define kPluginNewVersionMinor 0 // minor version of the conversions added after version 1.0 was released (YIQ, YDbDr)
 #define kPluginSignedOutputVersionMajor 2 // version of the conversions with a signed output (see signedOutput())
+#define kPluginPremultReferenceVersionMajor 2 // version of the conversions with (un)premult and ePremultRuleReference
+#define kPluginPremultReferenceVersionMinor 0
 #define kPluginSignedOutputVersionMinor 0
 
 #define kSupportsTiles 1
@@ -277,6 +285,14 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamPremultXXXToRGBLabel "Premult"
 #define kParamPremultXXXToRGBHint \
     "Multiply the image by the alpha channel after processing. " \
+    "Use to get premultiplied output images."
+// the hints of the versions with PremultRuleEnum::ePremultRuleReference
+#define kParamPremultRGBToXXXHintReference \
+    "Divide the color by the alpha channel before processing, where alpha is between 0 and 1; elsewhere the " \
+    "color is converted as it is. The alpha itself is left unchanged. Use if the input images are premultiplied."
+#define kParamPremultXXXToRGBHintReference \
+    "Multiply the color by the alpha channel after processing: the color is black where alpha is 0 or less, " \
+    "and left as it is where alpha is 1 or more. The alpha itself is left unchanged. " \
     "Use to get premultiplied output images."
 
 // The Transfer Function: the default keeps the conventions of the conversion; sRGB gives the conventions of
@@ -383,6 +399,14 @@ hasTransferFunction(ColorTransformEnum e,
                              (e) == eColorTransformYIQToRGB || \
                              (e) == eColorTransformRGBToYDbDr || \
                              (e) == eColorTransformYDbDrToRGB )
+
+// The first major version of a conversion with Unpremult or Premult that uses PremultRuleEnum::ePremultRuleReference:
+// 1 for the conversions that no release shipped (YIQ, YDbDr), 2 for the others
+constexpr unsigned int
+premultReferenceMajor(ColorTransformEnum e)
+{
+    return floatOnlyAllVersions(e) ? 1 : kPluginPremultReferenceVersionMajor;
+}
 
 // YIQ (NTSC 1953, FCC), applied to gamma-compressed R'G'B'.
 // The precise form is used: U = 0.492111(B'-Y') and V = 0.877283(R'-Y') rotated by 33 degrees
@@ -569,6 +593,7 @@ protected:
     bool _maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
     bool _premult;
     int _premultChannel;
+    PremultRuleEnum _premultRule; // the (un)premult rule (ofxsMaskMix.h)
     double _mix;
     TransferFunctionEnum _transferFunction; // eTransferFunctionDefault for the conversions without the parameter
 
@@ -583,6 +608,7 @@ public:
         , _maskFringe(false)
         , _premult(false)
         , _premultChannel(3)
+        , _premultRule(PremultRuleEnum::ePremultRuleLegacy)
         , _mix(1.)
         , _transferFunction(eTransferFunctionDefault)
     {
@@ -609,6 +635,8 @@ public:
     }
 
     void setTransferFunction(TransferFunctionEnum transferFunction) { _transferFunction = transferFunction; }
+
+    void setPremultRule(PremultRuleEnum premultRule) { _premultRule = premultRule; }
 
 private:
 };
@@ -645,7 +673,7 @@ public:
 
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, dounpremult, _premultChannel);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, dounpremult, _premultChannel, false, _premultRule);
                 switch (transform) {
                 case eColorTransformRGBToHSV:
                     // HSV, HSL and HSI are computed on the values as given, with no transfer
@@ -896,7 +924,10 @@ public:
                 }
                 } // switch
                 tmpPix[3] = unpPix[3];
-                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, dopremult, _premultChannel, false, x, y, srcPix, _doMasking, _maskImg, static_cast<float>(_mix), _maskInvert, dstPix, _maskFringe);
+                // with ePremultRuleReference, Premult multiplies by the alpha of srcPix, the input pixel, whose
+                // alpha the conversion copies (only toRGB() conversions premultiply, and they don't unpremultiply)
+                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, dopremult, _premultChannel, false, x, y, srcPix, _doMasking, _maskImg, static_cast<float>(_mix), _maskInvert, dstPix, _maskFringe,
+                                                                        MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, _premultRule);
                 // increment the dst pixel
                 dstPix += nComponents;
             }
@@ -916,6 +947,7 @@ public:
     ColorTransformPlugin(OfxImageEffectHandle handle,
                          unsigned int majorVersion)
         : ImageEffect(handle)
+        , _premultRule( ofxsPremultRuleFromMajor( majorVersion, premultReferenceMajor(transform) ) )
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _maskClip(NULL)
@@ -973,6 +1005,7 @@ private:
     virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL;
 
 private:
+    const PremultRuleEnum _premultRule; // the (un)premult rule of this major version
     // do not need to delete these, the ImageEffect is managing them for us
     Clip *_dstClip;
     Clip *_srcClip;
@@ -1049,6 +1082,7 @@ ColorTransformPlugin<transform>::setupAndProcess(ColorTransformProcessorBase &pr
     }
 
     processor.setValues( premult, premultChannel, _mix->getValueAtTime(args.time) );
+    processor.setPremultRule(_premultRule);
     if (_transferFunction) {
         processor.setTransferFunction( static_cast<TransferFunctionEnum>( _transferFunction->getValueAtTime(args.time) ) );
     }
@@ -1162,26 +1196,9 @@ void
 ColorTransformPlugin<transform>::changedClip(const InstanceChangedArgs &args,
                                              const std::string &clipName)
 {
-    if ( ( fromRGB(transform) || toRGB(transform) ) &&
-         (clipName == kOfxImageEffectSimpleSourceClipName) &&
-         _srcClip && _srcClip->isConnected() &&
-         !_premultChanged->getValue() &&
-         ( args.reason == eChangeUserEdit) ) {
-        if (_srcClip->getPixelComponents() != ePixelComponentRGBA) {
-            _premult->setValue(false);
-        } else {
-            switch ( _srcClip->getPreMultiplication() ) {
-            case eImageOpaque:
-                _premult->setValue(false);
-                break;
-            case eImagePreMultiplied:
-                _premult->setValue(true);
-                break;
-            case eImageUnPreMultiplied:
-                _premult->setValue(false);
-                break;
-            }
-        }
+    // only the conversions from or to RGB have the (Un)premult params
+    if ( fromRGB(transform) || toRGB(transform) ) {
+        ofxsPremultUpdateFromSourceClip(args, clipName, _srcClip, _premult, _premultChanged);
     }
 }
 
@@ -1386,6 +1403,10 @@ ColorTransformPluginFactory<transform, majorVersion>::describe(ImageEffectDescri
             desc.setIsObsolete(true);
         }
     }
+    if ( ( fromRGB(transform) || toRGB(transform) ) && ( majorVersion < premultReferenceMajor(transform) ) ) {
+        // version 1, with the former (un)premult rule
+        desc.setIsObsolete(true);
+    }
 
     // set a few flags
     desc.setSingleInstance(false);
@@ -1456,12 +1477,13 @@ ColorTransformPluginFactory<transform, majorVersion>::describeInContext(ImageEff
     if ( fromRGB(transform) || toRGB(transform) ) {
         {
             BooleanParamDescriptor* param = desc.defineBooleanParam(kParamPremult);
+            const bool reference = ( majorVersion >= premultReferenceMajor(transform) );
             if ( fromRGB(transform) ) {
                 param->setLabel(kParamPremultRGBToXXXLabel);
-                param->setHint(kParamPremultRGBToXXXHint);
+                param->setHint(reference ? kParamPremultRGBToXXXHintReference : kParamPremultRGBToXXXHint);
             } else {
                 param->setLabel(kParamPremultXXXToRGBLabel);
-                param->setHint(kParamPremultXXXToRGBHint);
+                param->setHint(reference ? kParamPremultXXXToRGBHintReference : kParamPremultXXXToRGBHint);
             }
             param->setLayoutHint(eLayoutHintNoNewLine, 1);
             param->setAnimates(false);
@@ -1501,48 +1523,63 @@ ColorTransformPluginFactory<transform, majorVersion>::createInstance(OfxImageEff
 }
 
 // The signedOutput() conversions also register their version 1 (p*v1, obsolete, supports
-// 8-bit and 16-bit images), so that old projects render the same.
+// 8-bit and 16-bit images), so that old projects render the same; so do the other conversions with Unpremult or
+// Premult (p*v1, obsolete, the former (un)premult rule), except YIQ and YDbDr, which no release shipped.
 
 // RGBtoHSV
-static ColorTransformPluginFactory<eColorTransformRGBToHSV, kPluginVersionMajor> p1(kPluginRGBToHSVIdentifier, kPluginVersionMinor);
+static ColorTransformPluginFactory<eColorTransformRGBToHSV, kPluginPremultReferenceVersionMajor> p1(kPluginRGBToHSVIdentifier, kPluginPremultReferenceVersionMinor);
+static ColorTransformPluginFactory<eColorTransformRGBToHSV, 1> p1v1(kPluginRGBToHSVIdentifier, kPluginVersionMinor);
 // HSVtoRGB
-static ColorTransformPluginFactory<eColorTransformHSVToRGB, kPluginVersionMajor> p2(kPluginHSVToRGBIdentifier, kPluginVersionMinor);
+static ColorTransformPluginFactory<eColorTransformHSVToRGB, kPluginPremultReferenceVersionMajor> p2(kPluginHSVToRGBIdentifier, kPluginPremultReferenceVersionMinor);
+static ColorTransformPluginFactory<eColorTransformHSVToRGB, 1> p2v1(kPluginHSVToRGBIdentifier, kPluginVersionMinor);
 // RGBtoHSL
-static ColorTransformPluginFactory<eColorTransformRGBToHSL, kPluginVersionMajor> p3(kPluginRGBToHSLIdentifier, kPluginVersionMinor);
+static ColorTransformPluginFactory<eColorTransformRGBToHSL, kPluginPremultReferenceVersionMajor> p3(kPluginRGBToHSLIdentifier, kPluginPremultReferenceVersionMinor);
+static ColorTransformPluginFactory<eColorTransformRGBToHSL, 1> p3v1(kPluginRGBToHSLIdentifier, kPluginVersionMinor);
 // HSLtoRGB
-static ColorTransformPluginFactory<eColorTransformHSLToRGB, kPluginVersionMajor> p4(kPluginHSLToRGBIdentifier, kPluginVersionMinor);
+static ColorTransformPluginFactory<eColorTransformHSLToRGB, kPluginPremultReferenceVersionMajor> p4(kPluginHSLToRGBIdentifier, kPluginPremultReferenceVersionMinor);
+static ColorTransformPluginFactory<eColorTransformHSLToRGB, 1> p4v1(kPluginHSLToRGBIdentifier, kPluginVersionMinor);
 // RGBtoHSI
-static ColorTransformPluginFactory<eColorTransformRGBToHSI, kPluginVersionMajor> p5(kPluginRGBToHSIIdentifier, kPluginVersionMinor);
+static ColorTransformPluginFactory<eColorTransformRGBToHSI, kPluginPremultReferenceVersionMajor> p5(kPluginRGBToHSIIdentifier, kPluginPremultReferenceVersionMinor);
+static ColorTransformPluginFactory<eColorTransformRGBToHSI, 1> p5v1(kPluginRGBToHSIIdentifier, kPluginVersionMinor);
 // HSItoRGB
-static ColorTransformPluginFactory<eColorTransformHSIToRGB, kPluginVersionMajor> p6(kPluginHSIToRGBIdentifier, kPluginVersionMinor);
+static ColorTransformPluginFactory<eColorTransformHSIToRGB, kPluginPremultReferenceVersionMajor> p6(kPluginHSIToRGBIdentifier, kPluginPremultReferenceVersionMinor);
+static ColorTransformPluginFactory<eColorTransformHSIToRGB, 1> p6v1(kPluginHSIToRGBIdentifier, kPluginVersionMinor);
 // RGBToYCbCr601
-static ColorTransformPluginFactory<eColorTransformRGBToYCbCr601, kPluginVersionMajor> p7(kPluginRGBToYCbCr601Identifier, kPluginVersionMinor);
+static ColorTransformPluginFactory<eColorTransformRGBToYCbCr601, kPluginPremultReferenceVersionMajor> p7(kPluginRGBToYCbCr601Identifier, kPluginPremultReferenceVersionMinor);
+static ColorTransformPluginFactory<eColorTransformRGBToYCbCr601, 1> p7v1(kPluginRGBToYCbCr601Identifier, kPluginVersionMinor);
 // YCbCrToRGB601
-static ColorTransformPluginFactory<eColorTransformYCbCrToRGB601, kPluginVersionMajor> p8(kPluginYCbCrToRGB601Identifier, kPluginVersionMinor);
+static ColorTransformPluginFactory<eColorTransformYCbCrToRGB601, kPluginPremultReferenceVersionMajor> p8(kPluginYCbCrToRGB601Identifier, kPluginPremultReferenceVersionMinor);
+static ColorTransformPluginFactory<eColorTransformYCbCrToRGB601, 1> p8v1(kPluginYCbCrToRGB601Identifier, kPluginVersionMinor);
 // RGBToYCbCr709
-static ColorTransformPluginFactory<eColorTransformRGBToYCbCr709, kPluginVersionMajor> p17(kPluginRGBToYCbCr709Identifier, kPluginVersionMinor);
+static ColorTransformPluginFactory<eColorTransformRGBToYCbCr709, kPluginPremultReferenceVersionMajor> p17(kPluginRGBToYCbCr709Identifier, kPluginPremultReferenceVersionMinor);
+static ColorTransformPluginFactory<eColorTransformRGBToYCbCr709, 1> p17v1(kPluginRGBToYCbCr709Identifier, kPluginVersionMinor);
 // YCbCrToRGB709
-static ColorTransformPluginFactory<eColorTransformYCbCrToRGB709, kPluginVersionMajor> p18(kPluginYCbCrToRGB709Identifier, kPluginVersionMinor);
+static ColorTransformPluginFactory<eColorTransformYCbCrToRGB709, kPluginPremultReferenceVersionMajor> p18(kPluginYCbCrToRGB709Identifier, kPluginPremultReferenceVersionMinor);
+static ColorTransformPluginFactory<eColorTransformYCbCrToRGB709, 1> p18v1(kPluginYCbCrToRGB709Identifier, kPluginVersionMinor);
 // RGBToYPbPr601
 static ColorTransformPluginFactory<eColorTransformRGBToYPbPr601, kPluginSignedOutputVersionMajor> p9(kPluginRGBToYPbPr601Identifier, kPluginSignedOutputVersionMinor);
 static ColorTransformPluginFactory<eColorTransformRGBToYPbPr601, 1> p9v1(kPluginRGBToYPbPr601Identifier, kPluginVersionMinor);
 // YPbPrToRGB601
-static ColorTransformPluginFactory<eColorTransformYPbPrToRGB601, kPluginVersionMajor> p10(kPluginYPbPrToRGB601Identifier, kPluginVersionMinor);
+static ColorTransformPluginFactory<eColorTransformYPbPrToRGB601, kPluginPremultReferenceVersionMajor> p10(kPluginYPbPrToRGB601Identifier, kPluginPremultReferenceVersionMinor);
+static ColorTransformPluginFactory<eColorTransformYPbPrToRGB601, 1> p10v1(kPluginYPbPrToRGB601Identifier, kPluginVersionMinor);
 // RGBToYPbPr709
 static ColorTransformPluginFactory<eColorTransformRGBToYPbPr709, kPluginSignedOutputVersionMajor> p15(kPluginRGBToYPbPr709Identifier, kPluginSignedOutputVersionMinor);
 static ColorTransformPluginFactory<eColorTransformRGBToYPbPr709, 1> p15v1(kPluginRGBToYPbPr709Identifier, kPluginVersionMinor);
 // YPbPrToRGB709
-static ColorTransformPluginFactory<eColorTransformYPbPrToRGB709, kPluginVersionMajor> p16(kPluginYPbPrToRGB709Identifier, kPluginVersionMinor);
+static ColorTransformPluginFactory<eColorTransformYPbPrToRGB709, kPluginPremultReferenceVersionMajor> p16(kPluginYPbPrToRGB709Identifier, kPluginPremultReferenceVersionMinor);
+static ColorTransformPluginFactory<eColorTransformYPbPrToRGB709, 1> p16v1(kPluginYPbPrToRGB709Identifier, kPluginVersionMinor);
 // RGBToYUV601
 static ColorTransformPluginFactory<eColorTransformRGBToYUV601, kPluginSignedOutputVersionMajor> p19(kPluginRGBToYUV601Identifier, kPluginSignedOutputVersionMinor);
 static ColorTransformPluginFactory<eColorTransformRGBToYUV601, 1> p19v1(kPluginRGBToYUV601Identifier, kPluginVersionMinor);
 // YUVToRGB601
-static ColorTransformPluginFactory<eColorTransformYUVToRGB601, kPluginVersionMajor> p20(kPluginYUVToRGB601Identifier, kPluginVersionMinor);
+static ColorTransformPluginFactory<eColorTransformYUVToRGB601, kPluginPremultReferenceVersionMajor> p20(kPluginYUVToRGB601Identifier, kPluginPremultReferenceVersionMinor);
+static ColorTransformPluginFactory<eColorTransformYUVToRGB601, 1> p20v1(kPluginYUVToRGB601Identifier, kPluginVersionMinor);
 // RGBToYUV709
 static ColorTransformPluginFactory<eColorTransformRGBToYUV709, kPluginSignedOutputVersionMajor> p21(kPluginRGBToYUV709Identifier, kPluginSignedOutputVersionMinor);
 static ColorTransformPluginFactory<eColorTransformRGBToYUV709, 1> p21v1(kPluginRGBToYUV709Identifier, kPluginVersionMinor);
 // YUVToRGB709
-static ColorTransformPluginFactory<eColorTransformYUVToRGB709, kPluginVersionMajor> p22(kPluginYUVToRGB709Identifier, kPluginVersionMinor);
+static ColorTransformPluginFactory<eColorTransformYUVToRGB709, kPluginPremultReferenceVersionMajor> p22(kPluginYUVToRGB709Identifier, kPluginPremultReferenceVersionMinor);
+static ColorTransformPluginFactory<eColorTransformYUVToRGB709, 1> p22v1(kPluginYUVToRGB709Identifier, kPluginVersionMinor);
 // RGBToYIQ
 static ColorTransformPluginFactory<eColorTransformRGBToYIQ, kPluginVersionMajor> p27(kPluginRGBToYIQIdentifier, kPluginNewVersionMinor);
 // YIQToRGB
@@ -1552,14 +1589,17 @@ static ColorTransformPluginFactory<eColorTransformRGBToYDbDr, kPluginVersionMajo
 // YDbDrToRGB
 static ColorTransformPluginFactory<eColorTransformYDbDrToRGB, kPluginVersionMajor> p30(kPluginYDbDrToRGBIdentifier, kPluginNewVersionMinor);
 // RGB709ToXYZ
-static ColorTransformPluginFactory<eColorTransformRGB709ToXYZ, kPluginVersionMajor> p11(kPluginRGB709ToXYZIdentifier, kPluginVersionMinor);
+static ColorTransformPluginFactory<eColorTransformRGB709ToXYZ, kPluginPremultReferenceVersionMajor> p11(kPluginRGB709ToXYZIdentifier, kPluginPremultReferenceVersionMinor);
+static ColorTransformPluginFactory<eColorTransformRGB709ToXYZ, 1> p11v1(kPluginRGB709ToXYZIdentifier, kPluginVersionMinor);
 // XYZToRGB709
-static ColorTransformPluginFactory<eColorTransformXYZToRGB709, kPluginVersionMajor> p12(kPluginXYZToRGB709Identifier, kPluginVersionMinor);
+static ColorTransformPluginFactory<eColorTransformXYZToRGB709, kPluginPremultReferenceVersionMajor> p12(kPluginXYZToRGB709Identifier, kPluginPremultReferenceVersionMinor);
+static ColorTransformPluginFactory<eColorTransformXYZToRGB709, 1> p12v1(kPluginXYZToRGB709Identifier, kPluginVersionMinor);
 // RGB709ToLab
 static ColorTransformPluginFactory<eColorTransformRGB709ToLab, kPluginSignedOutputVersionMajor> p13(kPluginRGB709ToLabIdentifier, kPluginSignedOutputVersionMinor);
 static ColorTransformPluginFactory<eColorTransformRGB709ToLab, 1> p13v1(kPluginRGB709ToLabIdentifier, kPluginVersionMinor);
 // LabToRGB709
-static ColorTransformPluginFactory<eColorTransformLabToRGB709, kPluginVersionMajor> p14(kPluginLabToRGB709Identifier, kPluginVersionMinor);
+static ColorTransformPluginFactory<eColorTransformLabToRGB709, kPluginPremultReferenceVersionMajor> p14(kPluginLabToRGB709Identifier, kPluginPremultReferenceVersionMinor);
+static ColorTransformPluginFactory<eColorTransformLabToRGB709, 1> p14v1(kPluginLabToRGB709Identifier, kPluginVersionMinor);
 // XYZToLab
 static ColorTransformPluginFactory<eColorTransformXYZToLab, kPluginSignedOutputVersionMajor> p23(kPluginXYZToLabIdentifier, kPluginSignedOutputVersionMinor);
 static ColorTransformPluginFactory<eColorTransformXYZToLab, 1> p23v1(kPluginXYZToLabIdentifier, kPluginVersionMinor);
@@ -1571,32 +1611,49 @@ static ColorTransformPluginFactory<eColorTransformXYZToxyY, kPluginVersionMajor>
 static ColorTransformPluginFactory<eColorTransformxyYToXYZ, kPluginVersionMajor> p26(kPluginxyYToXYZIdentifier, kPluginVersionMinor);
 
 mRegisterPluginFactoryInstance(p1)
+mRegisterPluginFactoryInstance(p1v1)
 mRegisterPluginFactoryInstance(p2)
+mRegisterPluginFactoryInstance(p2v1)
 mRegisterPluginFactoryInstance(p3)
+mRegisterPluginFactoryInstance(p3v1)
 mRegisterPluginFactoryInstance(p4)
+mRegisterPluginFactoryInstance(p4v1)
 mRegisterPluginFactoryInstance(p5)
+mRegisterPluginFactoryInstance(p5v1)
 mRegisterPluginFactoryInstance(p6)
+mRegisterPluginFactoryInstance(p6v1)
 mRegisterPluginFactoryInstance(p7)
+mRegisterPluginFactoryInstance(p7v1)
 mRegisterPluginFactoryInstance(p8)
+mRegisterPluginFactoryInstance(p8v1)
 mRegisterPluginFactoryInstance(p9)
 mRegisterPluginFactoryInstance(p9v1)
 mRegisterPluginFactoryInstance(p10)
+mRegisterPluginFactoryInstance(p10v1)
 mRegisterPluginFactoryInstance(p11)
+mRegisterPluginFactoryInstance(p11v1)
 mRegisterPluginFactoryInstance(p12)
+mRegisterPluginFactoryInstance(p12v1)
 mRegisterPluginFactoryInstance(p13)
 mRegisterPluginFactoryInstance(p13v1)
 mRegisterPluginFactoryInstance(p14)
+mRegisterPluginFactoryInstance(p14v1)
 mRegisterPluginFactoryInstance(p15)
 mRegisterPluginFactoryInstance(p15v1)
 mRegisterPluginFactoryInstance(p16)
+mRegisterPluginFactoryInstance(p16v1)
 mRegisterPluginFactoryInstance(p17)
+mRegisterPluginFactoryInstance(p17v1)
 mRegisterPluginFactoryInstance(p18)
+mRegisterPluginFactoryInstance(p18v1)
 mRegisterPluginFactoryInstance(p19)
 mRegisterPluginFactoryInstance(p19v1)
 mRegisterPluginFactoryInstance(p20)
+mRegisterPluginFactoryInstance(p20v1)
 mRegisterPluginFactoryInstance(p21)
 mRegisterPluginFactoryInstance(p21v1)
 mRegisterPluginFactoryInstance(p22)
+mRegisterPluginFactoryInstance(p22v1)
 mRegisterPluginFactoryInstance(p23)
 mRegisterPluginFactoryInstance(p23v1)
 mRegisterPluginFactoryInstance(p24)

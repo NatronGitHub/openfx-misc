@@ -12,4 +12,10 @@ tests+=(
     "Quantize colors 2|net.sf.openfx.Quantize|filter|float|tol=1e-6+mean=0,0,1,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none colors=2"
     "Quantize colors 1 as 2|net.sf.openfx.Quantize|filter|float|tol=1e-6+mean=0,0,1,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none colors=1"
     "Quantize colors 0|net.sf.openfx.Quantize|filter|float|tol=1e-6+mean=0,0,0,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none colors=0"
+
+    # Quantize 2 (SupportExt #414): with (Un)premult, alpha is left out even with A checked, and the colour is
+    # multiplied back by the input alpha: (0.5, 0.357, 0.214) on 3 levels is (0.5, 0.5, 0), times 0.7. Quantize 1
+    # quantized the alpha too (1), and multiplied by it.
+    "Quantize unpremult, A checked|net.sf.openfx.Quantize|filter|float|mean=0.35,0.35,0,0.7+tol=1e-6||-i Source=solid:0.35,0.25,0.15,0.7 -i Mask=none premult=1 NatronOfxParamProcessA=1 colors=3"
+    "Quantize 1 unpremult, A checked|net.sf.openfx.Quantize|filter|float|mean=0.5,0.5,0,1+tol=1e-6||-m 1 -i Source=solid:0.35,0.25,0.15,0.7 -i Mask=none premult=1 NatronOfxParamProcessA=1 colors=3"
 )

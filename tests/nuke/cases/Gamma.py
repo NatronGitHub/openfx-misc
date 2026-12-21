@@ -21,6 +21,32 @@ CASES += [
          (ofx_id("GammaPlugin"), {"value": rgba(.5),
                                   "NatronOfxParamProcessA": 1}),
          input="Aa", channels="rgba", tolerance=1e-4),
+    # With (Un)premult, alpha is left out even if A is checked, and the
+    # colour is multiplied back by the input alpha (Gamma 3,
+    # https://github.com/NatronGitHub/openfx-supportext/issues/414)
+    case("Gamma 0.5 unpremult by alpha, A checked",
+         ("Gamma", {"value": .5, "unpremult": "rgba.alpha"}),
+         (ofx_id("GammaPlugin"), {"value": rgba(.5), "premult": 1,
+                                  "NatronOfxParamProcessA": 1}),
+         input="premult", channels="rgba", tolerance=1e-4),
+    # alpha from -0.5 to 1.44 ("Aa"): black where it is 0 or less, the
+    # colour processed as it is where it is 1 or more
+    case("Gamma 0.5 unpremult by alpha, alpha outside [0, 1]",
+         ("Gamma", {"value": .5, "unpremult": "rgba.alpha"}),
+         (ofx_id("GammaPlugin"), {"value": rgba(.5), "premult": 1}),
+         input="Aa", channels="rgba", tolerance=1e-4),
+    case("Gamma 0.5 invert unpremult by alpha, alpha outside [0, 1]",
+         ("Gamma", {"value": .5, "unpremult": "rgba.alpha",
+                    "invert_unpremult": True}),
+         (ofx_id("GammaPlugin"), {"value": rgba(.5), "premult": 1,
+                                  "premultInvert": 1}),
+         input="Aa", channels="rgba", tolerance=1e-4),
+    # an Alpha input: its alpha is left out as well, A checked or not
+    case("Gamma 0.5 unpremult by alpha, A checked, Alpha input",
+         ("Gamma", {"value": .5, "unpremult": "rgba.alpha"}),
+         (ofx_id("GammaPlugin"), {"value": rgba(.5), "premult": 1,
+                                  "NatronOfxParamProcessA": 1}),
+         input="Aa_alpha", channels="rgba"),
 ]
 
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].

@@ -1,7 +1,6 @@
 """The compatibility cases of Exposure (net.sf.openfx.ExposurePlugin)."""
 
-from cases.common import (DOCUMENTED, HEIGHT, MASKED, Script, WIDTH, case,
-    ofx_id, twin)
+from cases.common import DOCUMENTED, MASKED, Script, case, ofx_id, twin
 
 CASES = []
 
@@ -140,19 +139,27 @@ CASES += [
          ("EXPTool", dict(unpremult="rgba.alpha", mode="Stops",
                           **_rgb_knobs(1.))),
          (EXPOSURE, dict(premult=1, mode="Stops", **_rgb_knobs(1.))),
-         input="premult", region=(0, 1, WIDTH, HEIGHT), **EXPOSURE_TOL),
+         input="premult", channels="rgba", **EXPOSURE_TOL),
+    # alpha from -0.5 to 1.44 ("Aa"): black where it is 0 or less, the colour
+    # processed as it is where it is 1 or more, the alpha kept
+    # (https://github.com/NatronGitHub/openfx-supportext/issues/414)
+    case("Exposure stops 1 unpremult by alpha, alpha outside [0, 1]",
+         ("EXPTool", dict(unpremult="rgba.alpha", mode="Stops",
+                          **_rgb_knobs(1.))),
+         (EXPOSURE, dict(premult=1, mode="Stops", **_rgb_knobs(1.))),
+         input="Aa", channels="rgba", **EXPOSURE_TOL),
     case("Exposure Cineon colorspace, stops 1 unpremult by alpha",
          ("EXPTool", dict(unpremult="rgba.alpha", colorspace="Cineon",
                           mode="Stops", **_rgb_knobs(1.))),
          (EXPOSURE, dict(premult=1, colorspace="Cineon", mode="Stops",
                          **_rgb_knobs(1.))),
-         input="premult", region=(0, 1, WIDTH, HEIGHT), **EXPOSURE_TOL),
+         input="premult", **EXPOSURE_TOL),
     case("Exposure stops 1 invert (un)premult (1 - alpha)",
          ("EXPTool", dict(unpremult="rgba.alpha", invert_unpremult=True,
                           mode="Stops", **_rgb_knobs(1.))),
          (EXPOSURE, dict(premult=1, premultInvert=1, mode="Stops",
                          **_rgb_knobs(1.))),
-         input="Aa", region=(0, 9, WIDTH, HEIGHT), **EXPOSURE_TOL),
+         input="Aa", channels="rgba", **EXPOSURE_TOL),
 ]
 
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].

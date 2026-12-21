@@ -48,7 +48,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "negative ones to 0); a negative Lift counts as 0."
 #define kPluginIdentifier "net.sf.openfx.Toe"
 // History:
-// version 1.0: initial version
+// version 1.0: initial version, with the (Un)premult rule of the reference host (PremultRuleEnum::ePremultRuleReference,
+//              SupportExt #414): with (Un)premult on, alpha is left unprocessed even if A is checked (A is then
+//              disabled), and the colour is multiplied back by the input alpha: black where it is 0 or less,
+//              processed as it is where it is 1 or more
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -176,12 +179,14 @@ public:
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert,
+                                                          PremultRuleEnum::ePremultRuleReference);
                 for (int c = 0; c < 4; ++c) {
                     tmpPix[c] = process[c] ? toe(unpPix[c], _lift[c]) : unpPix[c];
                 }
                 ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
-                                                                        MaskClampEnum::eMaskClampWeight); // the weight mask x Mix is clamped to [0, 1]
+                                                                        MaskClampEnum::eMaskClampWeight, // the weight mask x Mix is clamped to [0, 1]
+                                                                        MixClampEnum::eMixClamp, PremultRuleEnum::ePremultRuleReference);
                 ofxsCopyBackUnprocessedChannels<PIX, nComponents, processR, processG, processB, processA>(srcPix, dstPix);
                 dstPix += nComponents;
             }
@@ -220,6 +225,7 @@ public:
         _maskFringe = fetchBooleanParam(kParamMaskFringe);
         _premultChanged = fetchBooleanParam(kParamPremultChanged);
         assert(_lift && _premultChanged && _premult && _premultChannel && _premultInvert && _mix && _maskInvert && _maskFringe);
+        updateProcessAEnabled();
     }
 
 private:
@@ -232,6 +238,25 @@ private:
 
     virtual bool isIdentity(const IsIdentityArguments &args, Clip * &identityClip, double &identityTime, int& view, std::string& plane) OVERRIDE FINAL;
 
+    // the channels to process at time: with (Un)premult on, alpha is not processed (PremultRuleEnum::ePremultRuleReference)
+    OfxsProcessChannels processedChannels(double time) const
+    {
+        OfxsProcessChannels process = _process.atTime(time);
+        if ( _premult->getValueAtTime(time) ) {
+            process.a = false;
+        }
+
+        return process;
+    }
+
+    // A is disabled while (Un)premult is on
+    void updateProcessAEnabled()
+    {
+        if (_process.a) {
+            _process.a->setEnabled( !_premult->getValue() );
+        }
+    }
+
     virtual void changedClip(const InstanceChangedArgs &args, const std::string &clipName) OVERRIDE FINAL
     {
         ofxsPremultUpdateFromSourceClip(args, clipName, _srcClip, _premult, _premultChanged);
@@ -241,6 +266,9 @@ private:
     {
         if ( (paramName == kParamPremult) && (args.reason == eChangeUserEdit) ) {
             _premultChanged->setValue(true);
+        }
+        if (paramName == kParamPremult) {
+            updateProcessAEnabled();
         }
     }
 
@@ -306,7 +334,7 @@ ToePlugin::setupAndProcess(ToeProcessorBase &processor,
     double lift[4];
     _lift->getValueAtTime(time, lift[0], lift[1], lift[2], lift[3]);
     const bool premult = _premult->getValueAtTime(time);
-    processor.setValues(_process.atTime(time), lift, premult, premult ? _premultChannel->getValueAtTime(time) : 3,
+    processor.setValues(processedChannels(time), lift, premult, premult ? _premultChannel->getValueAtTime(time) : 3,
                         _premultInvert->getValueAtTime(time), _mix->getValueAtTime(time));
     processor.process();
 }
@@ -370,7 +398,7 @@ ToePlugin::isIdentity(const IsIdentityArguments &args,
 
     double lift[4];
     _lift->getValueAtTime(time, lift[0], lift[1], lift[2], lift[3]);
-    const OfxsProcessChannels process = _process.atTime(time);
+    const OfxsProcessChannels process = processedChannels(time);
     // a channel with a Lift of 0 or less changes only where it is negative, which only a float image can be
     const bool canBeNegative = _srcClip && _srcClip->isConnected() && (_srcClip->getPixelDepth() == eBitDepthFloat);
     const OfxsProcessChannels lifted = {
@@ -469,7 +497,7 @@ ToePluginFactory::describeInContext(ImageEffectDescriptor &desc,
         }
     }
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
+    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true, PremultRuleEnum::ePremultRuleReference);
     ofxsMixDescribeParams(desc, page);
 
     ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);

@@ -67,8 +67,14 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
 //      divides and re-multiplies by 1 - alpha
-#define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+// version 2.0: the (Un)premult rule of the reference host (SupportExt #414): with (Un)premult on, alpha is left
+//      unprocessed even if A is checked (A is then disabled), and the colour is multiplied back by the input alpha:
+//      black where it is 0 or less, processed as it is where it is 1 or more; the colour is no longer multiplied
+//      by the quantized alpha when A is off (it was, while the output alpha was the input's)
+#define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV1 1 // the minor version of version 1
+#define kVersionPremultReference 2 // the first major version with PremultRuleEnum::ePremultRuleReference
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -236,6 +242,7 @@ protected:
     bool _premult;
     int _premultChannel;
     bool _premultInvert; // (un)premult by 1 - alpha (ofxsPremult)
+    PremultRuleEnum _premultRule; // the (un)premult rule (ofxsMaskMix.h)
     bool _doMasking;
     double _mix;
     bool _maskInvert;
@@ -254,6 +261,7 @@ public:
         , _premult(false)
         , _premultChannel(3)
         , _premultInvert(false)
+        , _premultRule(PremultRuleEnum::ePremultRuleLegacy)
         , _doMasking(false)
         , _mix(1.)
         , _maskInvert(false)
@@ -276,6 +284,8 @@ public:
 
 
     void setPremultInvert(bool v) { _premultInvert = v; }
+
+    void setPremultRule(PremultRuleEnum v) { _premultRule = v; }
 
     void doMasking(bool v) {_doMasking = v; }
 
@@ -357,7 +367,7 @@ public:
                 }
 
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert, _premultRule);
 
                 // process the pixel (the actual computation goes here)
                 switch (_dither) {
@@ -515,7 +525,8 @@ public:
                     break;
                 }
                 } // switch
-                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
+                                                                        MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, _premultRule);
                 // copy back original values from unprocessed channels
                 if (nComponents == 1) {
                     if (!processA) {
@@ -558,8 +569,10 @@ class QuantizePlugin
 public:
 
     /** @brief ctor */
-    QuantizePlugin(OfxImageEffectHandle handle)
+    QuantizePlugin(OfxImageEffectHandle handle,
+                   unsigned int majorVersion)
         : ImageEffect(handle)
+        , _premultRule( ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) )
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _maskClip(NULL)
@@ -605,6 +618,7 @@ public:
         _processB = fetchBooleanParam(kParamProcessB);
         _processA = fetchBooleanParam(kParamProcessA);
         assert(_processR && _processG && _processB && _processA);
+        updateProcessAEnabled();
 
         _colors = fetchDoubleParam(kParamColors);
         _dither = fetchChoiceParam(kParamDither);
@@ -637,7 +651,21 @@ private:
     /* Override the clip preferences, we need to say we are setting the frame varying flag */
     virtual void getClipPreferences(ClipPreferencesSetter &clipPreferences) OVERRIDE FINAL;
 
+    // with ePremultRuleReference and (Un)premult on, alpha is not processed: A is disabled
+    bool alphaLeftOut(double time) const
+    {
+        return (_premultRule == PremultRuleEnum::ePremultRuleReference) && _premult->getValueAtTime(time);
+    }
+
+    void updateProcessAEnabled()
+    {
+        if (_premultRule == PremultRuleEnum::ePremultRuleReference) {
+            _processA->setEnabled( !_premult->getValue() );
+        }
+    }
+
 private:
+    const PremultRuleEnum _premultRule; // the (un)premult rule of this major version
     // do not need to delete these, the ImageEffect is managing them for us
     Clip *_dstClip;
     Clip *_srcClip;
@@ -730,6 +758,9 @@ QuantizePlugin::setupAndProcess(QuantizeProcessorBase &processor,
     _processG->getValueAtTime(time, processG);
     _processB->getValueAtTime(time, processB);
     _processA->getValueAtTime(time, processA);
+    if ( alphaLeftOut(time) ) {
+        processA = false;
+    }
 
     double colors = _colors->getValueAtTime(time);
     if (colors == 1.) {
@@ -748,6 +779,7 @@ QuantizePlugin::setupAndProcess(QuantizeProcessorBase &processor,
 
     processor.setValues(premult, premultChannel, mix,
                         processR, processG, processB, processA, colors, dither, seed);
+    processor.setPremultRule(_premultRule);
     processor.process();
 } // QuantizePlugin::setupAndProcess
 
@@ -845,6 +877,9 @@ QuantizePlugin::isIdentity(const IsIdentityArguments &args,
         _processG->getValueAtTime(time, processG);
         _processB->getValueAtTime(time, processB);
         _processA->getValueAtTime(time, processA);
+        if ( alphaLeftOut(time) ) {
+            processA = false;
+        }
         if (!processR && !processG && !processB && !processA) {
             identityClip = _srcClip;
 
@@ -884,6 +919,9 @@ QuantizePlugin::changedParam(const InstanceChangedArgs &args,
     if ( (paramName == kParamPremult) && (args.reason == eChangeUserEdit) ) {
         _premultChanged->setValue(true);
     }
+    if (paramName == kParamPremult) {
+        updateProcessAEnabled();
+    }
 }
 
 /* Override the clip preferences, we need to say we are setting the frame varying flag */
@@ -901,15 +939,17 @@ QuantizePlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
     }
 }
 
-mDeclarePluginFactory(QuantizePluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(QuantizePluginFactory, {ofxsThreadSuiteCheck();}, {});
+template<unsigned int majorVersion>
 void
-QuantizePluginFactory::describe(ImageEffectDescriptor &desc)
+QuantizePluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
 {
     //std::cout << "describe!\n";
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
     desc.setPluginDescription(kPluginDescription kParamPremultAutoDescription);
+    desc.setIsObsolete(majorVersion < kPluginVersionMajor);
 
     desc.addSupportedContext(eContextFilter);
     desc.addSupportedContext(eContextGeneral);
@@ -935,9 +975,10 @@ QuantizePluginFactory::describe(ImageEffectDescriptor &desc)
     //std::cout << "describe! OK\n";
 }
 
+template<unsigned int majorVersion>
 void
-QuantizePluginFactory::describeInContext(ImageEffectDescriptor &desc,
-                                         ContextEnum context)
+QuantizePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc,
+                                                      ContextEnum context)
 {
     //std::cout << "describeInContext!\n";
     // Source clip only in the filter context
@@ -1078,21 +1119,25 @@ QuantizePluginFactory::describeInContext(ImageEffectDescriptor &desc,
     }
 
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
+    ofxsPremultDescribeParams( desc, page, /*premultInvert=*/ true, ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) );
     ofxsMixDescribeParams(desc, page);
 
     ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
     //std::cout << "describeInContext! OK\n";
 } // QuantizePluginFactory::describeInContext
 
+template<unsigned int majorVersion>
 ImageEffect*
-QuantizePluginFactory::createInstance(OfxImageEffectHandle handle,
-                                      ContextEnum /*context*/)
+QuantizePluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
+                                                   ContextEnum /*context*/)
 {
-    return new QuantizePlugin(handle);
+    return new QuantizePlugin(handle, majorVersion);
 }
 
-static QuantizePluginFactory p(kPluginIdentifier, kPluginVersionMajor, kPluginVersionMinor);
+static QuantizePluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
+// version 1: the former (un)premult rule (PremultRuleEnum::ePremultRuleLegacy)
+static QuantizePluginFactory<1> p_v1(kPluginIdentifier, kPluginVersionMinorV1);
 mRegisterPluginFactoryInstance(p)
+mRegisterPluginFactoryInstance(p_v1)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

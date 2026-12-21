@@ -23,6 +23,21 @@ CASES += [
          (ofx_id("SaturationPlugin"), {"saturation": .3,
                                        "luminanceMath": "Max"}),
          input="hues", tolerance=1e-4),
+    # With (Un)premult, the colour is multiplied back by the input alpha
+    # (Saturation 3,
+    # https://github.com/NatronGitHub/openfx-supportext/issues/414): alpha
+    # from -0.5 to 1.44 ("Aa"), black where it is 0 or less, the colour
+    # processed as it is where it is 1 or more; alpha is kept
+    case("Saturation 0.5 unpremult by alpha, alpha outside [0, 1]",
+         ("Saturation", {"saturation": .5, "unpremult": "rgba.alpha"}),
+         (ofx_id("SaturationPlugin"), {"saturation": .5, "premult": 1}),
+         input="Aa", channels="rgba", tolerance=SATURATION_TOLERANCE),
+    case("Saturation 0.5 invert unpremult by alpha, alpha outside [0, 1]",
+         ("Saturation", {"saturation": .5, "unpremult": "rgba.alpha",
+                         "invert_unpremult": True}),
+         (ofx_id("SaturationPlugin"), {"saturation": .5, "premult": 1,
+                                       "premultInvert": 1}),
+         input="Aa", channels="rgba", tolerance=SATURATION_TOLERANCE),
 ]
 
 # Parameter order (test_param_order.py).

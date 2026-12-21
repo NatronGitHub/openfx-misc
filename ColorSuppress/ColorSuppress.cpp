@@ -67,8 +67,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
 //      divides and re-multiplies by 1 - alpha
+// SupportExt #414, in version 2 (unreleased): the (un)premult rule of the reference host
+//      (PremultRuleEnum::ePremultRuleReference): RGB is multiplied back by the input alpha, black where it is 0 or
+//      less, left as it is where it is 1 or more; in "Image" mode the alpha is the input's, and in the Alpha modes
+//      it is still the suppress mask
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kVersionPremultReference 2 // the first major version with PremultRuleEnum::ePremultRuleReference
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -152,6 +157,7 @@ protected:
     bool _maskInvert;
     bool _maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
     bool _premultByMask; // version 1: in Alpha modes, premultiply RGB by the suppress mask instead of the source alpha
+    PremultRuleEnum _premultRule; // the (un)premult rule (ofxsMaskMix.h)
 
 public:
 
@@ -176,6 +182,7 @@ public:
         , _maskInvert(false)
         , _maskFringe(false)
         , _premultByMask(false)
+        , _premultRule(PremultRuleEnum::ePremultRuleLegacy)
     {
     }
 
@@ -193,6 +200,8 @@ public:
 
 
     void setPremultInvert(bool v) { _premultInvert = v; }
+
+    void setPremultRule(PremultRuleEnum v) { _premultRule = v; }
 
     void doMasking(bool v)
     {
@@ -373,7 +382,7 @@ private:
 
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert, _premultRule);
 
                 // Processing:
                 // process unpPix, put output in tmpPix
@@ -408,7 +417,8 @@ private:
                     // the suppress mask in the Alpha modes of version 1 (kept so that old projects
                     // render the same)
                     tmpPix[3] = (_outputMode == eOutputModeImage) ? unpPix[3] : pixelModified;
-                    ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                    ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
+                                                                            MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, _premultRule);
                 } else {
                     // "Alpha" or "Image and Alpha": RGB is premultiplied by the source alpha
                     // ("Alpha" leaves it unchanged), alpha is the suppress mask
@@ -423,7 +433,14 @@ private:
                                 // premult by alpha <= 0 gives a signed zero, as in ofxsPremult():
                                 // an infinite colour (HDR overflow upstream) gave inf * 0 = NaN
                                 // (by 1 - alpha with the (un)premult Invert)
-                                const float a = !_premult ? 1.f : (std::max)(0.f, _premultInvert ? 1.f - unpPix[3] : unpPix[3]);
+                                // with ePremultRuleReference, the factor that ofxsUnPremult divided by (unpPix[3] is
+                                // then the input alpha as stored): 0 at or below 0, 1 at or above 1; and 1 for an RGB
+                                // image, which has no alpha to premultiply by (1 - 1 = 0 with Invert gave black)
+                                const float a = !_premult ? 1.f :
+                                                ( (_premultRule == PremultRuleEnum::ePremultRuleReference) ?
+                                                  ( (nComponents == 4) ?
+                                                    ofxsPremultReferenceFactor(unpPix[3], _premultInvert) : 1.f ) :
+                                                  (std::max)(0.f, _premultInvert ? 1.f - unpPix[3] : unpPix[3]) );
                                 outPix[c] = (a == 0.f) ? std::copysign(0.f, tmpPix[c]) : (tmpPix[c] * a * maxValue);
                             }
                         }
@@ -465,6 +482,7 @@ public:
         , _luminanceMath(NULL)
         , _premultChanged(NULL)
         , _premultByMask(majorVersion < 2)
+        , _premultRule( ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) )
     {
 
         _dstClip = fetchClip(kOfxImageEffectOutputClipName);
@@ -570,6 +588,7 @@ private:
     BooleanParam* _maskFringe; // NULL if there is none (kParamMaskFringe is opt-in)
     BooleanParam* _premultChanged; // set to true the first time the user connects src
     bool _premultByMask; // version 1 premultiplied RGB by the suppress mask in Alpha modes, keep it so that old projects render the same
+    const PremultRuleEnum _premultRule; // the (un)premult rule of this major version
 };
 
 
@@ -630,6 +649,7 @@ ColorSuppressPlugin::setupAndProcess(ColorSuppressProcessorBase &processor,
     processor.setSrcImg( src.get() );
     // set the render window
     processor.setPremultInvert( (_premultInvert && _premultInvert->getValueAtTime(args.time)) );
+    processor.setPremultRule(_premultRule);
     processor.setRenderWindow(args.renderWindow, args.renderScale);
 
     double redSuppress = _redSuppress->getValueAtTime(time);
@@ -754,22 +774,7 @@ void
 ColorSuppressPlugin::changedClip(const InstanceChangedArgs &args,
                                  const std::string &clipName)
 {
-    if ( (clipName == kOfxImageEffectSimpleSourceClipName) &&
-         _srcClip && _srcClip->isConnected() &&
-         !_premultChanged->getValue() &&
-         (args.reason == eChangeUserEdit) ) {
-        switch ( _srcClip->getPreMultiplication() ) {
-        case eImageOpaque:
-            _premult->setValue(false);
-            break;
-        case eImagePreMultiplied:
-            _premult->setValue(true);
-            break;
-        case eImageUnPreMultiplied:
-            _premult->setValue(false);
-            break;
-        }
-    }
+    ofxsPremultUpdateFromSourceClip(args, clipName, _srcClip, _premult, _premultChanged);
 }
 
 void
@@ -1026,7 +1031,7 @@ ColorSuppressPluginFactory<majorVersion>::describeInContext(ImageEffectDescripto
     }
 
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
+    ofxsPremultDescribeParams( desc, page, /*premultInvert=*/ true, ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) );
     ofxsMixDescribeParams(desc, page);
 
     ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);

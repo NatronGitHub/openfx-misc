@@ -69,7 +69,24 @@ CASES += [
                     "invert_unpremult": True}),
          (ofx_id("GradePlugin"), {"multiply": rgba(2.), "premult": 1,
                                   "premultInvert": 1}),
-         input="Aa", region=(0, 9, WIDTH, HEIGHT)),
+         input="Aa", channels="rgba"),
+    # With (Un)premult, alpha is left out even if A is checked, and the
+    # colour is multiplied back by the input alpha (Grade 3,
+    # https://github.com/NatronGitHub/openfx-supportext/issues/414)
+    case("Grade multiply 2 unpremult by alpha, A checked",
+         ("Grade", {"multiply": 2., "unpremult": "rgba.alpha"}),
+         (ofx_id("GradePlugin"), {"multiply": rgba(2.), "premult": 1,
+                                  "NatronOfxParamProcessA": 1}),
+         input="premult", channels="rgba"),
+    # alpha from -0.5 to 1.44 ("Aa"): black where it is 0 or less, the
+    # colour graded as it is where it is 1 or more
+    case("Grade multiply 2, offset 0.1 unpremult by alpha, alpha outside "
+         "[0, 1]",
+         ("Grade", {"multiply": 2., "add": .1, "black_clamp": False,
+                    "unpremult": "rgba.alpha"}),
+         (ofx_id("GradePlugin"), {"multiply": rgba(2.), "offset": rgba(.1),
+                                  "clampBlack": 0, "premult": 1}),
+         input="Aa", channels="rgba"),
     # Invert (un)premult with alpha outside [0, 1]: no division where
     # 1 - alpha >= 1, and 0 where 1 - alpha <= 0 (#271)
     case("Grade gamma 0.5 invert (un)premult, alpha -0.25 to 1.25",

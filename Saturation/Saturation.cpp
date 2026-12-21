@@ -58,6 +58,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 3.0: fix ACES AP1 luminance math (version 2 used CCIR 601); Clamp Black is off by default, so that
 //              the default node keeps negative values (#272); the Rec. 709 luminance math has the weights 0.2125,
 //              0.7154 and 0.0721 (see kVersionReferenceRec709); as 2.1 otherwise. Version 2.1 is kept, obsolete.
+//              The (Un)premult rule of the reference host (SupportExt #414): with (Un)premult on, alpha is left
+//              unprocessed even if A is checked (A is then disabled), and the colour is multiplied back by the input
+//              alpha: black where it is 0 or less, processed as it is where it is 1 or more.
 // versions 2.1 and 3.0: an infinite input gives no NaN (0 inf with Saturation 1, or inf - inf, also in the
 //              luminance): the result is the limit of the formula, an infinity of the larger weight, or the finite
 //              rest where the infinities cancel (Saturation 1 keeps the input)
@@ -81,6 +84,8 @@ static constexpr unsigned kVersionAcesAp1Fixed = 3;
 // the first major version whose Rec. 709 luminance has the weights of the tests/nuke reference (0.2125, 0.7154 and
 // 0.0721, which round the ITU-R BT.709 weights differently; version 2: 0.2126729, 0.7151522 and 0.0721750)
 static constexpr unsigned kVersionReferenceRec709 = 3;
+// the first major version with PremultRuleEnum::ePremultRuleReference
+static constexpr unsigned kVersionPremultReference = 3;
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -141,6 +146,7 @@ protected:
     bool _premult;
     int _premultChannel;
     bool _premultInvert; // (un)premult by 1 - alpha (ofxsPremult)
+    PremultRuleEnum _premultRule; // the (un)premult rule (ofxsMaskMix.h)
     bool _doMasking;
     double _mix;
     bool _maskInvert;
@@ -156,6 +162,7 @@ public:
         , _premult(false)
         , _premultChannel(3)
         , _premultInvert(false)
+        , _premultRule(PremultRuleEnum::ePremultRuleLegacy)
         , _doMasking(false)
         , _mix(1.)
         , _maskInvert(false)
@@ -186,6 +193,8 @@ public:
 
 
     void setPremultInvert(bool v) { _premultInvert = v; }
+
+    void setPremultRule(PremultRuleEnum v) { _premultRule = v; }
 
     void doMasking(bool v)
     {
@@ -346,7 +355,7 @@ public:
 
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert, _premultRule);
                 double t_r = unpPix[0];
                 double t_g = unpPix[1];
                 double t_b = unpPix[2];
@@ -356,7 +365,8 @@ public:
                 tmpPix[1] = (float)t_g;
                 tmpPix[2] = (float)t_b;
                 tmpPix[3] = (float)t_a;
-                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
+                                                                        MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, _premultRule);
                 // copy back original values from unprocessed channels
                 ofxsCopyBackUnprocessedChannels<PIX, nComponents, processR, processG, processB, processA>(srcPix, dstPix);
                 // increment the dst pixel
@@ -398,6 +408,7 @@ public:
         , _premultChanged(NULL)
         , _legacyAcesAp1(majorVersion < kVersionAcesAp1Fixed)
         , _rec709Reference(majorVersion >= kVersionReferenceRec709)
+        , _premultRule( ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) )
     {
 
         _dstClip = fetchClip(kOfxImageEffectOutputClipName);
@@ -431,6 +442,7 @@ public:
         _processB = fetchBooleanParam(kParamProcessB);
         _processA = fetchBooleanParam(kParamProcessA);
         assert(_processR && _processG && _processB && _processA);
+        updateProcessAEnabled();
     }
 
 private:
@@ -445,6 +457,19 @@ private:
     /** @brief called when a clip has just been changed in some way (a rewire maybe) */
     virtual void changedClip(const InstanceChangedArgs &args, const std::string &clipName) OVERRIDE FINAL;
     virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL;
+
+    // with ePremultRuleReference and (Un)premult on, alpha is not processed: A is disabled
+    bool alphaLeftOut(double time) const
+    {
+        return (_premultRule == PremultRuleEnum::ePremultRuleReference) && _premult->getValueAtTime(time);
+    }
+
+    void updateProcessAEnabled()
+    {
+        if (_premultRule == PremultRuleEnum::ePremultRuleReference) {
+            _processA->setEnabled( !_premult->getValue() );
+        }
+    }
 
 private:
     // do not need to delete these, the ImageEffect is managing them for us
@@ -469,6 +494,7 @@ private:
     BooleanParam* _premultChanged; // set to true the first time the user connects src
     bool _legacyAcesAp1; // versions 1 and 2 computed "ACES AP1" luminance as CCIR 601, keep it so that old projects render the same
     bool _rec709Reference; // see kVersionReferenceRec709
+    const PremultRuleEnum _premultRule; // the (un)premult rule of this major version
 };
 
 
@@ -541,7 +567,8 @@ SaturationPlugin::setupAndProcess(SaturationProcessorBase &processor,
     bool processR = _processR->getValueAtTime(time);
     bool processG = _processG->getValueAtTime(time);
     bool processB = _processB->getValueAtTime(time);
-    bool processA = _processA->getValueAtTime(time);
+    const bool processA = _processA->getValueAtTime(time) && !alphaLeftOut(time);
+    processor.setPremultRule(_premultRule);
 
     processor.setValues(saturation, luminanceMath, _rec709Reference,
                         clampBlack, clampWhite, premult, premultChannel, mix,
@@ -623,7 +650,7 @@ SaturationPlugin::isIdentity(const IsIdentityArguments &args,
         bool processR = _processR->getValueAtTime(time);
         bool processG = _processG->getValueAtTime(time);
         bool processB = _processB->getValueAtTime(time);
-        bool processA = _processA->getValueAtTime(time);
+        const bool processA = _processA->getValueAtTime(time) && !alphaLeftOut(time);
         if (!processR && !processG && !processB && !processA) {
             identityClip = _srcClip;
 
@@ -670,6 +697,9 @@ SaturationPlugin::changedParam(const InstanceChangedArgs &args,
     clearPersistentMessage();
     if ( (paramName == kParamPremult) && (args.reason == eChangeUserEdit) ) {
         _premultChanged->setValue(true);
+    }
+    if (paramName == kParamPremult) {
+        updateProcessAEnabled();
     }
 }
 
@@ -840,7 +870,7 @@ SaturationPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &
     }
 
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
+    ofxsPremultDescribeParams( desc, page, /*premultInvert=*/ true, ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) );
     ofxsMixDescribeParams(desc, page);
 
     ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
