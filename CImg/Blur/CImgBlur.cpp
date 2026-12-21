@@ -266,8 +266,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      (off by default), divides and re-multiplies by 1 - alpha
 // #578, in the current minor versions (3.1, 4.1, 5.x): Size ranges over -1000..1000, a negative Size
 //      being its magnitude; in Blur 5 and ErodeBlur 5, Quality has no hard range; in ErodeBlur 5, Blur
-//      has none; in EdgeDetect 5, Threshold has none; EdgeDetectWrapper 1 (not released, changed in place):
-//      the same Threshold, Blur Size over -1000..1000 (a negative size its magnitude), and no hard range
+//      has none; in EdgeDetect 5, Threshold has no maximum; EdgeDetectWrapper 1 (not released, in place):
+//      no hard range for Threshold, Blur Size over -1000..1000 (a negative size its magnitude), and none
 //      for Blur Quality
 // #690, in place (Blur 5, ErodeBlur 5 and EdgeDetectWrapper 1 are not released): the reduced blur (a size above
 //      the Quality) no longer turns an infinite value into NaN at the block centres of an odd reduction factor
@@ -278,6 +278,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      Simple, Sobel, Rotation Invariant and Prewitt gradients (inf - inf, e.g. inside the infinite plateau that a
 //      blur makes of an infinite pixel), the gradient is their limit, 0 or +-inf, instead of NaN; the Tensor
 //      operation gives an infinite edge for an infinite gradient (it was NaN)
+// #707, in place (EdgeDetectWrapper 1 is not released): Threshold is at least 0, as EdgeDetect's
 #define kPluginVersionMajorEdgeDetect 5
 #define kPluginVersionMajorEdgeDetectWrapper 1 // a new plug-in
 #define kPluginVersionMajorEdgeDetectWrapperInner 5 // the EdgeDetect version that EdgeDetectWrapper 1 runs: an
@@ -4510,9 +4511,9 @@ CImgBlurPlugin::describeInContext(ImageEffectDescriptor& desc,
         param->setLabel(kParamEdgeDetectThresholdLabel);
         param->setHint( edgeDetectWrapper ? kParamEdgeDetectWrapperThresholdHint :
                         (majorVersion >= kPluginVersionMajorEdgeDetect) ? kParamEdgeDetectThresholdHint : kParamEdgeDetectThresholdHintV4 );
-        // at least 0, as in the reference host (the edge values are not negative, so a negative threshold
-        // removes no edge, as 0); EdgeDetectWrapper: any value (its probes could not tell a clamp)
-        param->setRange(edgeDetectWrapper ? -DBL_MAX : 0., DBL_MAX);
+        // at least 0, as in the reference host, EdgeDetectWrapper included (the edge values are not negative, so
+        // a negative threshold removes no edge, as 0)
+        param->setRange(0., DBL_MAX);
         // version 5: the Sobel and Prewitt edges are not normalized (e.g. Sobel with Sum gives 12 next
         // to a unit step in R, G and B); the slider is the reference's, 0 to 5
         param->setDisplayRange(0., (majorVersion >= kPluginVersionMajorEdgeDetect) ? 5. : 1.);

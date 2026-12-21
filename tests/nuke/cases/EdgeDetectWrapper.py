@@ -9,12 +9,27 @@ ErodeBlurCImg 5 for these stages (#598), with sizes (erodesize,
 erodesize).
 """
 
-from cases.common import DOCUMENTED, EDGE_ALPHA_ONLY, case, twin
+from cases.common import DOCUMENTED, EDGE_ALPHA_ONLY, IMAGES, case, twin
 
 CASES = []
 
 _ID = "eu.cimg.EdgeDetectWrapper"
 
+
+def _steps(x, y):
+    """The "edw_steps" image."""
+    v = (.45 if y < 16 else .0375) if x >= 16 else 0.
+    return v, v, v, 1.
+
+
+# A grey step at x = 16, of 0.45 below y = 16 and 0.0375 above, opaque:
+# Sobel edges (Sum of R, G and B) of 5.4 and 0.45 on columns 15 and 16, one
+# past the slider of Threshold (0 to 5), one under a tenth of it (the probe
+# case of Threshold, test_param_ranges).
+IMAGES["edw_steps"] = {
+    "nuke": ("x >= 16 ? (y < 16 ? 0.45 : 0.0375) : 0",) * 3 + ("1",),
+    "py": _steps,
+}
 
 
 def _edw(name, nuke, ofx, **kwargs):
@@ -83,6 +98,12 @@ CASES += [
     _edw("blursize 2, threshold 0.5, erodesize 1.5",
          {"blursize": 2, "threshold": .5, "erodesize": 1.5},
          {"blurSize": [2, 2], "threshold": .5, "erodeSize": 1.5}),
+    # the probe case of Threshold (test_param_ranges): one pixel of each
+    # edge of "edw_steps" (column 15, rows 3 and 28), far from where the two
+    # meet, which the dilation fills on both sides whatever its geometry
+    # (see KNOWN)
+    _dilated("sobel, two edges, one pixel of each", {}, {},
+             input="edw_steps", region=(15, 3, 16, 32, 25)),
 ]
 
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].

@@ -96,7 +96,7 @@ REFERENCE_SIDES = {
     "eu.cimg.CImgMatrix3x3": {"mix": ("clamped", "clamped")},
     "eu.cimg.EdgeDetect": {"threshold": ("clamped", "used")},
     "eu.cimg.EdgeDetectWrapper": {
-        "threshold": ("insensitive", "insensitive"),
+        "threshold": ("clamped", "used"),
         "erodeSize": ("insensitive", "insensitive"),
     },
     "eu.cimg.ErodeBlur": {
@@ -316,13 +316,6 @@ _FIXED_PROBES = "the probes set every channel to the same value, a grey"
 _PROBES = "https://github.com/NatronGitHub/openfx-misc/issues/707"
 USED_ELSEWHERE = {
     "eu.cimg.EdgeDetectWrapper": {
-        "threshold": ("both", "the probe case's edges are all above 5 or 0, "
-                              "so that no threshold near the slider's ends "
-                              "removes one; EdgeDetect's Threshold, the same "
-                              "stage, is clamped at 0 and used above 5 (the "
-                              "bokeh kernel), but the wrapper's render of "
-                              "that image differs from the reference's at "
-                              "the defaults (" + _PROBES + ")"),
         "erodeSize": ("both", "a size in pixels: at -9 or 9, the erosion "
                               "or the dilation of the probe case's edges "
                               "has removed or filled all of the 32-pixel "
@@ -1044,6 +1037,11 @@ PARAM_PROBE_CASE_NAMES = {
     cases.ofx_id("DifferencePlugin"): {"gain": "Difference offset -0.5"},
     "eu.cimg.EdgeDetect": {
         "threshold": "EdgeDetect defaults on the bokeh kernel"},
+    # an edge past the slider and one under a tenth of it, each where the
+    # dilation fills it on both sides (cases/EdgeDetectWrapper.py)
+    "eu.cimg.EdgeDetectWrapper": {
+        "threshold": "EdgeDetectWrapper sobel, two edges, one pixel of each, "
+                     "erodesize -1"},
     cases.ofx_id("ExposurePlugin"): {"blackPoint": "Exposure stops 1"},
     # the params that the probe case does not use: its polygon, its
     # asymmetry, its chromatic shift, its visibility mask, and an Offset that
