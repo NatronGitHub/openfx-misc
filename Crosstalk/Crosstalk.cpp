@@ -512,7 +512,7 @@ CrosstalkPlugin::isIdentity(const IsIdentityArguments &args,
 {
     const double time = args.time;
 
-    if ( (_mix->getValueAtTime(time) == 0.) || curvesAreDefault(time) ||
+    if ( (ofxsMixClamped(_mix->getValueAtTime(time), MixClampEnum::eMixClamp) == 0.) || curvesAreDefault(time) ||
          ofxsMaskRoDExcludesRenderWindow(args, _maskClip, _maskApply, _maskInvert) ) {
         identityClip = _srcClip;
 

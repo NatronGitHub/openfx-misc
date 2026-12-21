@@ -640,7 +640,7 @@ SaturationPlugin::isIdentity(const IsIdentityArguments &args,
     const double time = args.time;
     double mix = _mix->getValueAtTime(time);
 
-    if (mix == 0.) {
+    if (ofxsMixClamped(mix, MixClampEnum::eMixClamp) == 0.) {
         identityClip = _srcClip;
 
         return true;

@@ -1099,7 +1099,7 @@ ColorTransformPlugin<transform>::isIdentity(const IsIdentityArguments &args,
     if ( !_srcClip || !_srcClip->isConnected() ) {
         return false;
     }
-    if (_mix->getValueAtTime(args.time) == 0.) {
+    if (ofxsMixClamped(_mix->getValueAtTime(args.time), MixClampEnum::eMixClamp) == 0.) {
         identityClip = _srcClip;
 
         return true;

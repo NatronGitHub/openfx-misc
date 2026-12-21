@@ -366,10 +366,10 @@ pluginSupportsMultipleClipPARs(DistortionPluginEnum plugin)
 #define kParamChannelUnpremultUVLabel "Premultiplied", "Check it when the UV and Blur Channel values come multiplied by the Alpha Channel from UV (e.g. a renderer's UV pass): this plug-in then divides them by that alpha before use (where it is not zero), and the output is transparent black where it is zero. UV values that look small where the alpha is small are a sign of premultiplied UV."
 
 #define kParamChannelBlur "channelBlur"
-#define kParamChannelBlurLabel "Blur Channel", "Input blur channel from UV. Its values, multiplied by Blur Scale, enlarge the area of the source image sampled for each output pixel, which blurs or diffuses the distorted image. They are in square pixels (as tall as a pixel). The filter's kernel is stretched to that size (the Box filter averages that area, and the Impulse filter does not blur). If \"Premultiplied\" is checked, they are divided by alpha, like UV. Negative values are taken as 0, and values larger than the source image as its size. A channel that the UV input does not have (e.g. A of an RGB input) is 0. 0 (the default): no blur. Version 2 (obsolete) takes them in pixels along x and adds them to the sampled area, which the filters other than Box supersample by steps (3x3, 9x9... samples)."
+#define kParamChannelBlurLabel "Blur Channel", "Input blur channel from UV. Its values, multiplied by Blur Scale, enlarge the area of the source image sampled for each output pixel, which blurs or diffuses the distorted image. They are in square pixels (as tall as a pixel). The filter's kernel is stretched to that size (the Box filter averages that area, and the Impulse filter does not blur). If \"Premultiplied\" is checked, they are divided by alpha, like UV. Where their product with Blur Scale is negative or zero, there is no blur, and values larger than the source image are taken as its size. A channel that the UV input does not have (e.g. A of an RGB input) is 0. 0 (the default): no blur. Version 2 (obsolete) takes them in pixels along x and adds them to the sampled area, which the filters other than Box supersample by steps (3x3, 9x9... samples)."
 
 #define kParamBlurScale "blurScale"
-#define kParamBlurScaleLabel "Blur Scale", "The values of the Blur Channel are multiplied by this."
+#define kParamBlurScaleLabel "Blur Scale", "The values of the Blur Channel are multiplied by this. Where the product is positive, it is the blur size in pixels; where it is negative or zero, the pixel is not blurred (so a negative Blur Scale blurs the pixels whose Blur Channel is negative)."
 
 #define kClipUV "UV"
 
@@ -2429,10 +2429,13 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::sampleSo
     const double maxBlur = _maxBlur;
     Jacobian J = kIdentityJacobian;
     Jacobian JH = kIdentityJacobian; // the Jacobian of the inverse upstream transform
-    // the blur along x and y, in pixels at the render scale, in [0, maxBlur] (a negative Blur Scale
-    // or blur value is no blur; NaN too)
-    const double bx = ( (p.blur > 0.) && (_blurScaleX > 0.) ) ? (std::min)(p.blur * _blurScaleX, maxBlur) : 0.;
-    const double by = ( (p.blur > 0.) && (_blurScaleY > 0.) ) ? (std::min)(p.blur * _blurScaleY, maxBlur) : 0.;
+    // the blur along x and y, in pixels at the render scale, in [0, maxBlur]: the blur value times Blur Scale,
+    // where that product is positive (a negative Blur Scale blurs the pixels whose blur value is negative, as
+    // the reference does); a negative product is no blur, NaN too (the reference also renders products from
+    // -2 to 0 unblurred, but below -2 renders as a blur of -2 minus the product: a documented difference, not
+    // copied)
+    const double bx = (p.blur * _blurScaleX > 0.) ? (std::min)(p.blur * _blurScaleX, maxBlur) : 0.;
+    const double by = (p.blur * _blurScaleY > 0.) ? (std::min)(p.blur * _blurScaleY, maxBlur) : 0.;
     const bool blurred = (bx > 0.) || (by > 0.);
     const bool v3 = (_uvBehaviour == eUVBehaviourV3);
     const bool separableBlur = v3 && blurred && (filter != eFilterImpulse) && (filter != eFilterBox);
@@ -4507,7 +4510,7 @@ DistortionPlugin::isIdentity(const IsIdentityArguments &args,
     double mix;
     _mix->getValueAtTime(time, mix);
 
-    if (mix == 0. /*|| (!processR && !processG && !processB && !processA)*/) {
+    if (ofxsMixClamped(mix, MixClampEnum::eMixClamp) == 0. /*|| (!processR && !processG && !processB && !processA)*/) {
         identityClip = _srcClip;
 
         return true;

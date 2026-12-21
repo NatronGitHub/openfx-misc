@@ -430,7 +430,7 @@ SoftClipPlugin::isIdentity(const IsIdentityArguments &args,
     const ConversionEnum conversion = (ConversionEnum)_conversion->getValueAtTime(time);
     const double max = _max->getValueAtTime(time);
     const double min = _min->getValueAtTime(time);
-    if ( (_mix->getValueAtTime(time) == 0.) ||
+    if ( (ofxsMixClamped(_mix->getValueAtTime(time), MixClampEnum::eMixClamp) == 0.) ||
          ( (conversion == eConversionNone) && ( !(max > 1.) || !(min < 1.) ) ) ||
          ofxsMaskRoDExcludesRenderWindow(args, _maskClip, _maskApply, _maskInvert) ) {
         identityClip = _srcClip;

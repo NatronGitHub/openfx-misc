@@ -24,6 +24,8 @@ tests+=(
     # renders the color layer only)
     "HueShift mask from input alpha, saturation 0|net.sf.openfx.HueShift|filter|*|notidentity+mean=0.397073,0.272073,0.209573,0.5||-i Source=solid:0.5,0.25,0.125,0.5 -i Mask=solid:0,0,0,0 saturation=0 maskChannelInput=A"
     "HueShift mask from input blue, saturation 0|net.sf.openfx.HueShift|filter|*|mean=0.474268,0.255518,0.146143,1||-i Source=solid:0.5,0.25,0.125,1 -i Mask=none saturation=0 maskChannelInput=B"
+    # a Mix above 1 is clamped to 1 before the mask weighs it, as with the Mask input: the same as Mix 1
+    "HueShift mask from input blue, mix 2, saturation 0|net.sf.openfx.HueShift|filter|*|mean=0.474268,0.255518,0.146143,1||-i Source=solid:0.5,0.25,0.125,1 -i Mask=none saturation=0 maskChannelInput=B mix=2"
     "HueShift mask from input blue inverted, saturation 0|net.sf.openfx.HueShift|filter|*|mean=0.319878,0.288628,0.273003,1||-i Source=solid:0.5,0.25,0.125,1 -i Mask=none saturation=0 maskChannelInput=B maskInvert=1"
     "HueShift mask from input alpha, RGB|net.sf.openfx.HueShift|filter|*|mean=0,0,0|error:the input has no alpha~Non-existent channel used for mask|--components rgba,rgb,alpha -i Source=solid:0.5,0.25,0.125,1#rgb -i Mask=none saturation=0 maskChannelInput=A"
     "HueShift multiplane, mask from input blue|net.sf.openfx.HueShift|filter|float|mean=0.474268,0.255518,0.146143,1||--multiplane -i Source=solid:0.5,0.25,0.125,1 -i Mask=none saturation=0 -s maskChannelInput=Color.B"

@@ -443,7 +443,7 @@ HistogramPlugin::isIdentity(const IsIdentityArguments &args,
     const bool clampOnly = (inBlack == 0.) && (inGamma == 1.) && (inWhite == 1.) && (outBlack == 0.) && (outWhite == 1.);
     const bool canBeOutside = _srcClip && _srcClip->isConnected() && (_srcClip->getPixelDepth() == eBitDepthFloat);
 
-    if ( (_mix->getValueAtTime(time) == 0.) ||
+    if ( (ofxsMixClamped(_mix->getValueAtTime(time), MixClampEnum::eMixClamp) == 0.) ||
          (clampOnly && !canBeOutside) ||
          ( _srcClip && _srcClip->isConnected() &&
            ofxsProcessChannelsNone( processedChannels(time), (int)_srcClip->getPixelComponentCount() ) ) ||

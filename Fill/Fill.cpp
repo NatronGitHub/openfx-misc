@@ -372,7 +372,7 @@ FillPlugin::isIdentity(const IsIdentityArguments &args,
 {
     const double time = args.time;
 
-    if ( (_mix->getValueAtTime(time) == 0.) ||
+    if ( (ofxsMixClamped(_mix->getValueAtTime(time), MixClampEnum::eMixClamp) == 0.) ||
          ( _srcClip && _srcClip->isConnected() &&
            ofxsProcessChannelsNone( processedChannels(time), (int)_srcClip->getPixelComponentCount() ) ) ||
          ofxsMaskRoDExcludesRenderWindow(args, _maskClip, _maskApply, _maskInvert) ) {

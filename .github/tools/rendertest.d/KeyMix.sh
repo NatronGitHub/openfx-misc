@@ -29,6 +29,8 @@ tests+=(
     "KeyMix bbox B|net.sf.openfx.KeyMix|filter|*|mean=0.5833,0.5833,0.5833,1||-i A=solid:1,1,1,1 -i Source=file:autocrop.pfm -i Mask=solid:0.5,0.5,0.5,0.5 bbox=1"
     "KeyMix bbox A|net.sf.openfx.KeyMix|filter|*|mean=0.1667,0.1667,0.1667,1||-i A=file:autocrop.pfm -i Source=solid:0,0,0,1 -i Mask=solid:1,1,1,1 bbox=2 NatronOfxParamProcessA=0"
     "KeyMix bbox A no channel|net.sf.openfx.KeyMix|filter|*|identity+mean=0.1667,0.1667,0.1667,1||-i A=solid:1,1,1,1 -i Source=file:autocrop.pfm -i Mask=solid:1,1,1,1 bbox=2 NatronOfxParamProcessR=0 NatronOfxParamProcessG=0 NatronOfxParamProcessB=0 NatronOfxParamProcessA=0"
+    # A Mix below 0 renders as Mix 0 (eMixClamp): the output is all of B, an identity, whatever the bounding box
+    "KeyMix bbox A, Mix -0.5|net.sf.openfx.KeyMix|filter|*|identity+mean=0.1667,0.1667,0.1667,1||-i A=file:autocrop.pfm@100,50 -i Source=file:autocrop.pfm -i Mask=solid:1,1,1,1 bbox=2 mix=-0.5"
 
     # Issue #554: in the general context, an RGB Source with a connected mask gives an RGB Output, with the
     # expected values. These plug-ins set the Output to the components of their inputs, so that a host

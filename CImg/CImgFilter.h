@@ -646,7 +646,7 @@ CImgFilterPluginHelper<Params, sourceIsOptional>::render(const OFX::RenderArgume
     OFX::auto_ptr<const OFX::Image> mask(doMasking ? _maskClip->fetchImage(time) : 0);
     OfxRectI processWindow = renderWindow; //!< the window where pixels have to be computed (may be smaller than renderWindow if mask is zero on the borders)
 
-    if (mix == 0.) {
+    if (OFX::ofxsMixClamped(mix, OFX::MixClampEnum::eMixClamp) == 0.) {
         // no processing at all
         processWindow.x2 = processWindow.x1;
         processWindow.y2 = processWindow.y1;
@@ -1008,7 +1008,7 @@ CImgFilterPluginHelper<Params, sourceIsOptional>::getRegionsOfInterest(const OFX
     bool doMasking = ( ( !_maskApply || _maskApply->getValueAtTime(args.time) ) && _maskClip && _maskClip->isConnected() );
     if (doMasking) {
         _mix->getValueAtTime(time, mix);
-        if (mix == 0.) {
+        if (OFX::ofxsMixClamped(mix, OFX::MixClampEnum::eMixClamp) == 0.) {
             // identity transform
             //srcRoI = regionOfInterest;
 
@@ -1027,7 +1027,7 @@ CImgFilterPluginHelper<Params, sourceIsOptional>::getRegionsOfInterest(const OFX
     getRoI(rectPixel, args.renderScale, params, &srcRoIPixel);
     OFX::Coords::toCanonical(srcRoIPixel, args.renderScale, pixelaspectratio, &srcRoI);
 
-    if ( doMasking && (mix != 1.) ) {
+    if ( doMasking && (OFX::ofxsMixClamped(mix, OFX::MixClampEnum::eMixClamp) != 1.) ) {
         // for masking or mixing, we also need the source image.
         // compute the bounding box with the default ROI
         OFX::Coords::rectBoundingBox(srcRoI, regionOfInterest, &srcRoI);
@@ -1084,7 +1084,7 @@ CImgFilterPluginHelper<Params, sourceIsOptional>::isIdentity(const OFX::IsIdenti
     const double time = args.time;
     double mix;
     _mix->getValueAtTime(time, mix);
-    if (mix == 0.) {
+    if (OFX::ofxsMixClamped(mix, OFX::MixClampEnum::eMixClamp) == 0.) {
         identityClip = _srcClip;
 
         return true;

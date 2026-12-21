@@ -513,7 +513,7 @@ CImgOperatorPluginHelper<Params>::isIdentity(const OFX::IsIdentityArguments &arg
     }
 # endif
     const double time = args.time;
-    if ( !_ignoreMix && (_mix->getValueAtTime(time) == 0.) ) {
+    if ( !_ignoreMix && (OFX::ofxsMixClamped(_mix->getValueAtTime(time), OFX::MixClampEnum::eMixClamp) == 0.) ) {
         identityClip = _srcAClip;
 
         return true;

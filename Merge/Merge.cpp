@@ -1040,7 +1040,7 @@ MergePlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
     double mix = _mix->getValueAtTime(time);
 
     //Do the same as isIdentity otherwise the result of getRegionOfDefinition() might not be coherent with the RoD of the identity clip.
-    if (mix == 0.) {
+    if (ofxsMixClamped(mix, MixClampEnum::eMixClamp) == 0.) {
         if ( _srcClipB->isConnected() ) {
             OfxRectD rodB = _srcClipB->getRegionOfDefinition(time);
             rod = rodB;
@@ -1557,7 +1557,7 @@ MergePlugin::isIdentity(const IsIdentityArguments &args,
 
     _mix->getValueAtTime(time, mix);
 
-    if (mix == 0.) {
+    if (ofxsMixClamped(mix, MixClampEnum::eMixClamp) == 0.) {
         identityClip = _srcClipB;
 
         return true;

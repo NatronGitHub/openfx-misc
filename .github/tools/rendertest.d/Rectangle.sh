@@ -40,6 +40,9 @@ tests+=(
     "Rectangle replace outside|net.sf.openfx.Rectangle|general|*|notidentity+mean=0,0,0,0||-i Source=solid:0.5,0.5,0.5,1 -i Mask=none bottomLeft=100,100 size=200,200 color1=0.2,0.2,0.2,0.5 replace=1 --frames 0 --window 400,400,410,410"
     "Rectangle premultiply replace opaque|net.sf.openfx.Rectangle|general|*|premult=PreMultiplied+notidentity||-i Source=file:autocrop.pfm#opaque -i Mask=none bottomLeft=10,8 size=32,16 premultiply=1 replace=1"
     "Rectangle premultiply opaque|net.sf.openfx.Rectangle|general|*|premult=UnPreMultiplied+notidentity||-i Source=file:autocrop.pfm#opaque -i Mask=none bottomLeft=10,8 size=32,16 premultiply=1"
+    # A Mix above 1 renders as Mix 1 (eMixClamp): with an unpremultiplied Source, the output is premultiplied, as at Mix 1
+    "Rectangle premultiply replace, Mix 2|net.sf.openfx.Rectangle|general|*|premult=PreMultiplied+notidentity||-i Source=file:autocrop.pfm -i Mask=none bottomLeft=10,8 size=32,16 premultiply=1 replace=1 mix=2"
+    "Rectangle premultiply replace, Mix 1|net.sf.openfx.Rectangle|general|*|premult=PreMultiplied+notidentity||-i Source=file:autocrop.pfm -i Mask=none bottomLeft=10,8 size=32,16 premultiply=1 replace=1"
 
     # Premultiply in the softness: the Source RGB times the shape weight (0.399 here, the output with Color 1 white)
     "Rectangle 2 softness weight|net.sf.openfx.Rectangle|general|float|mean=0.399,0.399,0.399,0.399||-m 2 -i Source=none -i Mask=none bottomLeft=100,100 size=200,200 softness=40 --frames 0 --window 110,199,111,201"

@@ -64,6 +64,10 @@ tests+=(
     # along y, its length hypot(1 + 0.97, 2), and x the footprint's area divided by it: 0.0797)
     "IDistort blur shear|net.sf.openfx.IDistort|general|float|tile+tol=1e-3+mean=0.1385,0.1385,0.1385,0.1385||-i Source=checker:16 -i UV=ramp -i Mask=none uvOffset=0.5,0.5 uvScale=0,1440 channelBlur=2 blurScale=2 --frames 0 --window 350,100,352,102"
     "IDistort blur scale 0|net.sf.openfx.IDistort|general|float|mean=1,1,1,1||-i Source=checker:64 -i UV=solid:0,0,4,1 -i Mask=none channelBlur=2 blurScale=0 filter=1 --frames 0 --window 64,10,66,20"
+    # the blur is the Blur Channel times Blur Scale where that product is positive: -4 times -1 blurs as "blur box"
+    # (4), and 4 times -1 does not blur
+    "IDistort blur scale -1, negative blur|net.sf.openfx.IDistort|general|float|tile+mean=0.7105,0.7105,0.7105,0.7105||-i Source=checker:64 -i UV=solid:0,0,-4,1 -i Mask=none channelBlur=2 blurScale=-1 filter=1 --frames 0 --window 64,10,66,20"
+    "IDistort blur scale -1, positive blur|net.sf.openfx.IDistort|general|float|mean=1,1,1,1||-i Source=checker:64 -i UV=solid:0,0,4,1 -i Mask=none channelBlur=2 blurScale=-1 filter=1 --frames 0 --window 64,10,66,20"
 
     # the same at render scale 0.5: the blur is in full-scale pixels, so the Box area is 1 + 1.875 pixels
     # wide at x=32 and 33 (the edge is at x=32): 1.9375/2.875 and 1 white (mean 0.837; 0.7 if the blur

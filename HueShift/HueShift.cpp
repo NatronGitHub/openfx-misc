@@ -350,7 +350,9 @@ public:
                     const float v = maskValueAt<PIX>(_maskFromImg, _maskFromIndex, x, y) / float(maxValue);
                     float maskValue = (std::max)( 0.f, (std::min)(v, 1.f) );
                     maskValue = _maskFringe ? ofxsMaskFringe(maskValue, _maskInvert) : (_maskInvert ? 1.f - maskValue : maskValue);
-                    ofxsPremultMaskMixPix<PIX, nComponents, maxValue, false>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, false, NULL, (float)_mix * maskValue, false, dstPix, false, MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, PremultRuleEnum::ePremultRuleReference);
+                    // Mix clamped before it is weighed by the mask, as with the Mask input (eMixClamp)
+                    const float mix = ofxsMixClamped( (float)_mix, MixClampEnum::eMixClamp );
+                    ofxsPremultMaskMixPix<PIX, nComponents, maxValue, false>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, false, NULL, mix * maskValue, false, dstPix, false, MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, PremultRuleEnum::ePremultRuleReference);
                 } else {
                     ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe, MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, PremultRuleEnum::ePremultRuleReference);
                 }
@@ -824,7 +826,7 @@ HueShiftPlugin::isIdentity(const IsIdentityArguments &args,
         return false; // the mask layer is written whatever the other params
     }
     const bool maskFromInput = (maskChannel(time).kind != MaskChannel::eKindNone);
-    if ( (_mix->getValueAtTime(time) == 0.) ||
+    if ( (ofxsMixClamped(_mix->getValueAtTime(time), MixClampEnum::eMixClamp) == 0.) ||
          ofxsProcessChannelsNone(_process.atTime(time), 3) ||
          isIdentityMatrix(time) ||
          ( !maskFromInput && ofxsMaskRoDExcludesRenderWindow(args, _maskClip, _maskApply, _maskInvert) ) ) {

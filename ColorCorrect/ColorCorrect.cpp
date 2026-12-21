@@ -1336,7 +1336,7 @@ ColorCorrectPlugin::isIdentity(const IsIdentityArguments &args,
 
     _mix->getValueAtTime(args.time, mix);
 
-    if (mix == 0. /*|| (!processR && !processG && !processB && !processA)*/) {
+    if (ofxsMixClamped(mix, MixClampEnum::eMixClamp) == 0. /*|| (!processR && !processG && !processB && !processA)*/) {
         identityClip = _srcClip;
 
         return true;

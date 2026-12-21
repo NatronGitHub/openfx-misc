@@ -10,6 +10,16 @@ CASES += [
     case("Sharpen defaults on the checker", ("Sharpen", {}),
          (CIMG + "CImgSharpen", {}), input="checker", channels="rgb",
          tolerance=1e-5),
+    # The 3x3 kernel in its box, whose differences from its blur exceed 1,
+    # so that a Minimum or a Maximum above 1 changes the render: the whole
+    # image (a documented edge difference, below) and the box alone, where
+    # both agree (test_param_ranges probes Minimum and Maximum with it)
+    case("Sharpen defaults on the kernel", ("Sharpen", {}),
+         (CIMG + "CImgSharpen", {}), input="kernel", channels="rgb",
+         tolerance=1e-5),
+    case("Sharpen defaults on the kernel box", ("Sharpen", {}),
+         (CIMG + "CImgSharpen", {}), input="kernel", region=(14, 14, 17, 17),
+         channels="rgb", tolerance=1e-5),
     case("Sharpen defaults, values in [0, 1]", ("Sharpen", {}),
          (CIMG + "CImgSharpen", {}), input="mask", channels="rgb",
          tolerance=1e-5),
@@ -66,5 +76,12 @@ KNOWN = {
         # The reduced blur with an even factor (#543, see BlurCImg.py): size
         # 24, Quality 15, reduced by 2. Measured: 632 of 1024 pixels differ,
         # by up to 0.0332.
-        ("Sharpen size 24, default Quality, box", twin(640, 0.034))],
+        ("Sharpen size 24, default Quality, box", twin(640, 0.034)),
+        # Edges (#318, the note is in cases/Transform.py): the reference's
+        # output covers the kernel's box grown by 4 pixels, and matches a
+        # filter of the box with its edge pixels repeated around it; ours
+        # keeps the box and filters it against black. The 108 pixels
+        # around the box differ, by up to 10 (inside it, both
+        # agree within 1e-6: "Sharpen defaults on the kernel box").
+        ("Sharpen defaults on the kernel", twin(110, 11))],
 }

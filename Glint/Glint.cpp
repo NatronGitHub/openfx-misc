@@ -555,7 +555,7 @@ GlintPlugin::isIdentity(const IsIdentityArguments &args,
         return false;
     }
     const double time = args.time;
-    if (_mix->getValueAtTime(time) == 0.) {
+    if (ofxsMixClamped(_mix->getValueAtTime(time), MixClampEnum::eMixClamp) == 0.) {
         identityClip = _srcClip;
 
         return true;

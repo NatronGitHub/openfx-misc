@@ -648,7 +648,7 @@ private:
     /** @brief true if render() mixes the result with Source at the current time (mask or Mix) */
     static bool mixesWithSource(bool doMasking, double mix)
     {
-        return doMasking || (mix != 1.);
+        return doMasking || (ofxsMixClamped(mix, MixClampEnum::eMixClamp) != 1.);
     }
 
     /** @brief true if render() fetches Source at the current time: to mix the result with it, or to
@@ -1089,7 +1089,7 @@ FrameBlendPlugin::isIdentity(const IsIdentityArguments &args,
 
     _mix->getValueAtTime(time, mix);
 
-    if (mix == 0. /*|| (!processR && !processG && !processB && !processA)*/) {
+    if (ofxsMixClamped(mix, MixClampEnum::eMixClamp) == 0. /*|| (!processR && !processG && !processB && !processA)*/) {
         identityClip = _srcClip;
 
         return true;

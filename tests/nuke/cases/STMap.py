@@ -130,6 +130,16 @@ CASES += [
          ("STMap", {"uv": "rgb", "blur": "rgba.blue", "blur_scale": 3}),
          (ofx_id("STMap"), {"channelBlur": 2, "blurScale": 3}),
          **_stmap_inputs("ramp", "stmap"), tolerance=4e-3),
+    # The same at the default Blur Scale (1), the probe case of Blur Scale
+    # in test_param_ranges.py. The image's border pixels are left out: on
+    # its last column and row, the reference's UV derivatives are forward
+    # differences, 0 there (the V-flipped case's difference, above), which
+    # shows at this smaller blur (57 pixels past the tolerance, up to 0.017).
+    case("STMap uv = rgb, blur = blue (1), inside the border",
+         ("STMap", {"uv": "rgb", "blur": "rgba.blue"}),
+         (ofx_id("STMap"), {"channelBlur": 2}),
+         **_stmap_inputs("ramp", "stmap"), region=(1, 1, WIDTH - 1, HEIGHT - 1),
+         tolerance=4e-3),
 ]
 
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].

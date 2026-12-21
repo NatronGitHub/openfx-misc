@@ -368,7 +368,7 @@ MinColorPlugin::isIdentity(const IsIdentityArguments &args,
 {
     const double time = args.time;
 
-    if ( (_mix->getValueAtTime(time) == 0.) || (getDelta(time) == 0.) ||
+    if ( (ofxsMixClamped(_mix->getValueAtTime(time), MixClampEnum::eMixClamp) == 0.) || (getDelta(time) == 0.) ||
          ( _srcClip && _srcClip->isConnected() &&
            ofxsProcessChannelsNone( _process.atTime(time), (int)_srcClip->getPixelComponentCount() ) ) ||
          ofxsMaskRoDExcludesRenderWindow(args, _maskClip, _maskApply, _maskInvert) ) {
