@@ -39,7 +39,7 @@
 #include "ofxsMultiPlane.h"
 #include "ofxsMaskFromInput.h"
 #include "ofxsInjectProcessor.h"
-#include "ofxsNonFinite.h" // clampToFloatRange, roundFromDouble
+#include "ofxsNonFinite.h" // clampToFloatRange, roundFromDouble, mul0
 #ifdef OFX_EXTENSIONS_NATRON
 #include "ofxNatron.h"
 #endif
@@ -478,16 +478,6 @@ public:
         _maskIndex = index;
     }
 };
-
-// a * b, but 0 when either factor is 0: the noise value is infinite where the octave sum
-// overflows (a huge Gain), and inf * 0 would make a NaN where a zero opacity, mask, colour or
-// Source weight means "nothing"
-static inline double
-mul0(double a,
-     double b)
-{
-    return ( (a == 0.) || (b == 0.) ) ? 0. : a * b;
-}
 
 template <class PIX, int nComponents, int maxValue>
 class NoiseProcessor

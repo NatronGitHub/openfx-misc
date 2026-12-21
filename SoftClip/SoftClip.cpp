@@ -32,7 +32,7 @@
 #include "ofxsMacros.h"
 #include "ofxsThreadSuite.h"
 
-#include "../Saturation/Rec709Luminance.h"
+#include "ofxsLut.h" // Color::rec709Luminance
 
 using namespace OFX;
 
@@ -161,7 +161,7 @@ protected:
             return;
         }
         if (_conversion == eConversionBrightness) {
-            const double y = rec709Luminance(rgb[0], rgb[1], rgb[2]);
+            const double y = Color::rec709Luminance(rgb[0], rgb[1], rgb[2]);
             if ( !(y < _max) ) {
                 rgb[0] = rgb[1] = rgb[2] = _max;
 

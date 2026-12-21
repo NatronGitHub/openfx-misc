@@ -34,7 +34,7 @@
 #include "ofxsCoords.h"
 #include "ofxsThreadSuite.h"
 #include "ofxsMultiView.h"
-#include "../Saturation/Rec709Luminance.h"
+#include "ofxsLut.h" // Color::rec709Luminance
 
 using namespace OFX;
 
@@ -191,7 +191,7 @@ private:
                          PIX green,
                          PIX blue)
     {
-        return PIX( rec709Luminance(red, green, blue) );
+        return PIX( Color::rec709Luminance(red, green, blue) );
     }
 };
 

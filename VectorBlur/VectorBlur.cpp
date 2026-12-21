@@ -1393,7 +1393,7 @@ VectorBlurPlugin::fetchChannelsInPlanes(const RenderArguments &args,
         Clip* clip = 0;
         MultiPlane::ImagePlaneDesc plane;
         int index = -1;
-        const MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(params[i]->getName(), &clip, &plane, &index);
+        const MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(time, params[i]->getName(), &clip, &plane, &index);
         if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
             setPersistentMessage(Message::eMessageError, "", "Cannot find the channels of the vectors in the UV input");
             throwSuiteStatusException(kOfxStatFailed);

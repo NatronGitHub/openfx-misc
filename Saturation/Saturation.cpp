@@ -33,7 +33,6 @@
 #include "ofxsLut.h"
 #include "ofxsMacros.h"
 #include "ofxsParamHelpers.h"
-#include "Rec709Luminance.h"
 #ifdef OFX_EXTENSIONS_NATRON
 #include "ofxNatron.h"
 #endif
@@ -66,7 +65,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              error (#506)
 // versions 2.1 and 3.0: the luminance is SupportExt's OFX::luminance(), whose CCIR 601 coefficients are floats:
 //              the CCIR 601 luminance (and version 2's ACES AP1) differs from 2.0's by float rounding only; version
-//              3's Rec. 709 is rec709Luminance() instead (Rec709Luminance.h, see kVersionReferenceRec709)
+//              3's Rec. 709 is Color::rec709Luminance() instead (ofxsLut.h, see kVersionReferenceRec709)
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
@@ -228,7 +227,7 @@ public:
                   const T& b) const
     {
         if (_rec709Reference && (_luminanceMath == eLuminanceMathRec709)) {
-            return rec709Luminance(r, g, b);
+            return Color::rec709Luminance(r, g, b);
         }
 
         return OFX::luminance(r, g, b, _luminanceMath);

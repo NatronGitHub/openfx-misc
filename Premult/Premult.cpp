@@ -503,7 +503,7 @@ PremultPlugin<isPremult>::fetchSourceAndOutputImage(const RenderArguments &args,
         {
             OFX::Clip* clip = 0;
             int channelIndex = -1;
-            MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(_inputPlane->getName(), &clip, &plane, &channelIndex);
+            MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(args.time, _inputPlane->getName(), &clip, &plane, &channelIndex);
             if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
                 setPersistentMessage(Message::eMessageError, "", "Cannot find requested channels in input");
                 throwSuiteStatusException(kOfxStatFailed);
@@ -545,7 +545,7 @@ PremultPlugin<isPremult>::fetchPremultChannelImage(const RenderArguments &args, 
             MultiPlane::ImagePlaneDesc srcPlane;
 
             OFX::Clip* clip = 0;
-            MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(_premult->getName(), &clip, &srcPlane, channelIndex);
+            MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(args.time, _premult->getName(), &clip, &srcPlane, channelIndex);
             if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
                 setPersistentMessage(Message::eMessageError, "", "Cannot find requested channels in input");
                 throwSuiteStatusException(kOfxStatFailed);
@@ -618,7 +618,7 @@ PremultPlugin<isPremult>::getClipComponents(const ClipComponentsArguments& args,
         MultiPlane::ImagePlaneDesc premultPlane;
         int channelIndex = -1;
         OFX::Clip* clip = 0;
-        MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(_premult->getName(), &clip, &premultPlane, &channelIndex);
+        MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(args.time, _premult->getName(), &clip, &premultPlane, &channelIndex);
         if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
             return kOfxStatFailed;
         } else if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedChannelInPlane) {
@@ -632,7 +632,7 @@ PremultPlugin<isPremult>::getClipComponents(const ClipComponentsArguments& args,
         MultiPlane::ImagePlaneDesc rgbPlane;
         int channelIndex = -1;
         OFX::Clip* clip = 0;
-        MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(_inputPlane->getName(), &clip, &rgbPlane, &channelIndex);
+        MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(args.time, _inputPlane->getName(), &clip, &rgbPlane, &channelIndex);
         if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
             return kOfxStatFailed;
         } else if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedPlane) {
@@ -908,7 +908,7 @@ PremultPlugin<isPremult>::isIdentity(const IsIdentityArguments &args,
         MultiPlane::ImagePlaneDesc premultPlane;
         OFX::Clip* clip = 0;
         int premultChanIndex;
-        MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(_premult->getName(), &clip, &premultPlane, &premultChanIndex);
+        MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(args.time, _premult->getName(), &clip, &premultPlane, &premultChanIndex);
         const bool invert = _invert->getValueAtTime(args.time);
         // with invert, the constant 0 is used as 1
         premultByOne = (stat == (invert ? MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedConstant0 :

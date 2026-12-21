@@ -57,6 +57,7 @@
 #include "ofxsMatrix2D.h" // Matrix3x3, ofxsMatScale
 #include "ofxsMaskMix.h" // ofxsClampIfInt
 #include "ofxsNoise.h" // fbm, NoisePlane, noisePlane()
+#include "ofxsNonFinite.h" // mul0
 #ifdef OFX_EXTENSIONS_NATRON
 #include "ofxNatron.h"
 #endif
@@ -188,14 +189,6 @@ struct GrainChannel
     double black = 0.;
     double minimum = 0.;
 };
-
-// a * b, but 0 if either is 0 (so that 0 times an infinite value is 0, not NaN)
-inline double
-mul0(double a,
-     double b)
-{
-    return (a == 0. || b == 0.) ? 0. : a * b;
-}
 
 class GrainProcessorBase
     : public ImageProcessor

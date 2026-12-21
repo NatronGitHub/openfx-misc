@@ -647,9 +647,9 @@ CopyPlugin::getChannel(ChoiceParam* param,
         return r;
     }
     // The channel options of the multiplane suites are the plane ID (or label) and the channel. This does not use
-    // MultiPlaneEffect::getPlaneNeeded(), which reads the value at no particular time, gives the constant 0 for a
-    // channel of a disconnected clip (Copy reads B when A is not connected), and the constant 0 or 1 for a color
-    // channel that the clip lacks (Copy then keeps B's, or fails with "Missing input channel").
+    // MultiPlaneEffect::getPlaneNeeded(), which gives the constant 0 for a channel of a disconnected clip (Copy
+    // reads B when A is not connected), and the constant 0 or 1 for a color channel that the clip lacks (Copy then
+    // keeps B's, or fails with "Missing input channel").
     const MultiPlane::InputChannel found =
         MultiPlane::findChannelOption(candidatePlanes(*this, {_srcClipA, _srcClipB}), option, byLabel);
     if (found.kind == MultiPlane::InputChannel::eKindChannel) {

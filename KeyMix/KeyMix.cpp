@@ -39,7 +39,7 @@
 #include "ofxsRGBAProcessing.h" // ofxsMaskRoDExcludesRenderWindow
 #include "ofxsMacros.h"
 #include "ofxsThreadSuite.h"
-#include "../Merge/MergePixelInComponents.h"
+#include "ofxsMerging.h" // MergeComponents
 #include "ofxsTime.h"
 
 using namespace OFX;
@@ -234,8 +234,8 @@ private:
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
 
             for (int x = procWindow.x1; x < procWindow.x2; ++x) {
-                const PIX *srcPixA = pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(_srcImgA ? _srcImgA->getPixelAddress(x, y) : NULL), _srcNCompsA, bufA );
-                const PIX *srcPixB = pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(_srcImgB ? _srcImgB->getPixelAddress(x, y) : NULL), _srcNCompsB, bufB );
+                const PIX *srcPixA = MergeComponents::pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(_srcImgA ? _srcImgA->getPixelAddress(x, y) : NULL), _srcNCompsA, bufA );
+                const PIX *srcPixB = MergeComponents::pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(_srcImgB ? _srcImgB->getPixelAddress(x, y) : NULL), _srcNCompsB, bufB );
 
 
                 if (srcPixA) {
@@ -586,7 +586,7 @@ KeyMixPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
         // inputs); render() reads A in the Output's components anyway (pixelInComponents), so that a host that
         // gives the Output other components still renders.
         if (ownComponents) {
-            setClipOwnComponents(clipPreferences, *_srcClipA);
+            MergeComponents::setClipOwnComponents(clipPreferences, *_srcClipA);
         } else {
             clipPreferences.setClipComponents(*_srcClipA, outputComps);
         }
@@ -596,7 +596,7 @@ KeyMixPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
         clipPreferences.setClipComponents(*_dstClip, outputComps);
         for (Clip* clip : { _srcClipA, _srcClipB }) {
             if (ownComponents) {
-                setClipOwnComponents(clipPreferences, *clip);
+                MergeComponents::setClipOwnComponents(clipPreferences, *clip);
             } else {
                 clipPreferences.setClipComponents(*clip, outputComps);
             }
@@ -622,7 +622,7 @@ KeyMixPlugin::isIdentity(const IsIdentityArguments &args,
 
     // From version 2, a B with other components than the Output is rendered, not passed through
     // (inputComponentsDifferFromOutput(), issue #627)
-    if ( _inputsKeepOwnComponents && inputComponentsDifferFromOutput(*_srcClipB, *_dstClip) ) {
+    if ( _inputsKeepOwnComponents && MergeComponents::inputComponentsDifferFromOutput(*_srcClipB, *_dstClip) ) {
         return false;
     }
 
