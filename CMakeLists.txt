@@ -335,6 +335,10 @@ if(BUILD_MISC)
     get_target_property(_pocketfft ${_t} OFXMISC_POCKETFFT)
     if(_pocketfft) # MatchGrade's alignment: pocketfft_hdronly.h, single-threaded (its calls are)
       supportext_pocketfft(${_t} NO_MULTITHREADING)
+    endif()
+    # the licence, for those and for the SupportExt components that use pocketfft (GRAINFIT: Grain)
+    get_property(_uses_pocketfft TARGET ${_t} PROPERTY SUPPORTEXT_POCKETFFT_THREADS SET)
+    if(_uses_pocketfft)
       ofxmisc_pocketfft_licence(_misc_fft_licence)
       ofx_plugin_resources(${_t} "${_misc_fft_licence}")
     endif()
@@ -848,6 +852,14 @@ if(BUILD_TESTING)
     add_test(NAME functional_matchgrade_hostdemo COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/MatchGrade/tests/hostdemo_check.py $<TARGET_FILE:hostDemo> ${OFX_PLUGIN_BUILD_DIR}
       ${CMAKE_CURRENT_BINARY_DIR}/functional_matchgrade_hostdemo.out)
+  endif()
+  # functional_grain_analyze_hostdemo (OFX_BUILD_HOSTDEMO): Grain/tests/hostdemo_analyze.py presses
+  # Grain's Analyze Sample on hostDemo, on renders of its own grain with known parameters, and checks
+  # the params that it sets and its messages
+  if(OFX_BUILD_HOSTDEMO AND Python3_Interpreter_FOUND AND BUILD_MISC)
+    add_test(NAME functional_grain_analyze_hostdemo COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/Grain/tests/hostdemo_analyze.py $<TARGET_FILE:hostDemo> ${OFX_PLUGIN_BUILD_DIR}
+      ${CMAKE_CURRENT_BINARY_DIR}/functional_grain_analyze_hostdemo.out)
   endif()
 endif()
 
