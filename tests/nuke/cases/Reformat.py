@@ -38,6 +38,16 @@ CASES += [
                                "boxSize": [20, 12], "boxFixed": 1,
                                "boxPar": PAR, "resize": "Fit"}),
          input="ramp", channels="rgba", tolerance=1e-3),
+    # the same with our Black Outside on too
+    case("Reformat to box 20x12 fit, black outside",
+         ("Reformat", {"type": "to box", "box_width": 20, "box_height": 12,
+                       "box_fixed": True, "resize": "fit",
+                       "box_pixel_aspect": PAR, "black_outside": True}),
+         (ofx_id("Reformat"), {"reformatType": "To Box",
+                               "boxSize": [20, 12], "boxFixed": 1,
+                               "boxPar": PAR, "resize": "Fit",
+                               "black_outside": 1}),
+         input="ramp", channels="rgba", tolerance=1e-3),
 ]
 
 # Clamp in version 3, as in Transform 2 (#571): it sets the negative values to
@@ -57,15 +67,26 @@ KNOWN = {
     DOCUMENTED: [
         # Reformat to a 20x12 box, Fit: the 32x32 input becomes 12x12 pixels
         # in the box, columns 4 to 15. Outside it, inside the box, the
-        # reference repeats the image's edge columns (the edge rule above),
-        # ours is black: the columns 3 and 16 of the compared region (24
-        # pixels; by 2.94 at 16,0). With the reference's Black Outside (ours
-        # has no such param): the reference's 44 edge pixels of the fitted
-        # image are blended with black (an alpha of 0.83), ours keep alpha 1
-        # (by up to 0.48).
+        # reference repeats the image's edge columns (the edge rule of
+        # cases/Transform.py: the reference repeats a node's edge pixels
+        # outside its bounding box), ours is black, as OFX images are
+        # outside their region of definition (ofxRendering.rst), a
+        # difference that follows the OFX image model: the columns 3 and 16
+        # of the compared region (24 pixels; by 2.94 at 16,0). With the
+        # reference's Black Outside on and ours at its default, off: the
+        # reference's 44 edge pixels of the fitted image are blended with
+        # black (an alpha of 0.83), ours keep alpha 1 (by up to 0.48), a
+        # difference of the settings only. With Black Outside on both sides
+        # (the next case), those edge pixels match (alpha 0.913 at 4,9 on
+        # both), and only the columns just outside the fitted image, 3 and
+        # 16, differ: ours keeps the tail of the filter there (alpha 0.087
+        # at 3,9 and 16,9), where the reference's renders are 0, cut at the
+        # fitted image: 24 pixels, by up to 0.255. Ours is the filtered image
+        # with black beyond its edge, an accepted difference.
         ("Reformat to box 20x12 fit, box PAR = PAR", twin(26, 3.0)),
         ("Reformat to box 20x12 fit, reference black outside",
          twin(46, 0.48)),
+        ("Reformat to box 20x12 fit, black outside", twin(26, 0.26)),
         # Reformat 3, Clamp with a sharp filter on an image whose first
         # filtering pass goes below 0 (Rifman on the checker, scaled down by
         # 0.5, Downscale Filtering Exact): the reference's values are higher

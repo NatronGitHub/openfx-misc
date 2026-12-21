@@ -52,15 +52,23 @@ CASES += [
                                          "MasterGamma": rgba(.01)}),
          input="ramp", region=(0, 0, 8, HEIGHT), channels="r",
          tolerance=1e-4),
-    # The tone ranges are weighted by the luminance of the input; with
-    # colours, the weights differ by up to 0.012 (the Rec. 709 luminance
-    # coefficients differ in the fourth decimal).
+    # The tone ranges are weighted by the luminance of the input. Since
+    # ColorCorrect 3 both sides weigh them alike on colours too: with Test
+    # on, the tone weights of all 1024 pixels of the ramp (luminances from
+    # -0.42 to 1.99) match ("ColorCorrect test, ramp"). What is left of the
+    # difference with gains on the shadows and the highlights: 1 of the 1024
+    # pixels is past the tolerance, by 1.07e-4 (at 4,6, a luminance of
+    # 0.0005: the reference -0.87496, ours -0.87492 in red), and the other
+    # pixels differ by at most 9e-5, about 5e-5 of their values. No rule was
+    # found for it; ours evaluates the tone curves at each luminance. It is
+    # kept as a documented difference with a tight twin, since a tolerance
+    # that hides it would also hide a real weighting error of that size.
     case("ColorCorrect shadows gain 2, highlights gain 4",
          ("ColorCorrect", {"shadows.gain": 2., "highlights.gain": 4.}),
          (ofx_id("ColorCorrectPlugin"), {"ShadowsGain": rgba(2.),
                                          "HighlightsGain": rgba(4.)}),
          input="ramp", tolerance=1e-4,
-         known=318, twin=twin(300, 0.012)),
+         known=318, twin=twin(3, 2.1e-4)),
     case("ColorCorrect shadows, midtones and highlights offsets, greys",
          ("ColorCorrect", {"shadows.offset": Script("0.1 0 0 0"),
                            "midtones.offset": Script("0 0.1 0 0"),
@@ -86,12 +94,17 @@ CASES += [
              "MasterGamma": rgba(1.2), "MasterGain": rgba(1.1),
              "MasterOffset": rgba(.05)}),
          input="hues", tolerance=SATURATION_TOLERANCE),
+    # The same small difference with the midtones' Saturation and Gamma, on
+    # the hues: 11 of the 1024 pixels are past the tolerance, by up to
+    # 1.57e-4 (at 11,0, a luminance of 0.011: the reference 1.58237, ours
+    # 1.58253 in blue), about 1e-4 of the value; the tone weights match (see
+    # above), and no rule was found.
     case("ColorCorrect midtones saturation 2, gamma 0.8",
          ("ColorCorrect", {"midtones.saturation": 2., "midtones.gamma": .8}),
          (ofx_id("ColorCorrectPlugin"), {"MidtonesSaturation": rgba(2.),
                                          "MidtonesGamma": rgba(.8)}),
          input="hues", tolerance=1e-4,
-         known=318, twin=twin(665, 0.014)),
+         known=318, twin=twin(13, 2.6e-4)),
     case("ColorCorrect gain 2, mix luminance 1",
          ("ColorCorrect", {"gain": 2., "mix_luminance": 1.}),
          (ofx_id("ColorCorrectPlugin"), {"MasterGain": rgba(2.),
@@ -138,6 +151,10 @@ CASES += [
          input="hues01", nuke_warmup=True, relative="rgba", tolerance=2e-4),
     case("ColorCorrect test, greys", ("ColorCorrect", {"test": True}),
          (ofx_id("ColorCorrectPlugin"), {"test": 1}), input="grey_ramp",
+         tolerance=1e-4),
+    # the tone weights of colours (luminances from -0.42 to 1.99)
+    case("ColorCorrect test, ramp", ("ColorCorrect", {"test": True}),
+         (ofx_id("ColorCorrectPlugin"), {"test": 1}), input="ramp",
          tolerance=1e-4),
     # With (Un)premult, alpha is left out even if A is checked, and the
     # colour is multiplied back by the input alpha (ColorCorrect 3,

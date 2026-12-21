@@ -75,7 +75,10 @@ twin is the same case with its `twin` keys (`known=..., twin=...` in
   the tolerance, each within `outlier_tolerance`; a NaN or an infinite
   difference never passes. `outliers` is the count of pixels past the
   tolerance in the expected failure's message plus max(2, 1 % of it,
-  rounded up), for rounding noise, but at most every pixel but one;
+  rounded up), for rounding noise, but at most every pixel but one, and
+  with no margin where every compared pixel of the differing frames already
+  differs (FrameRange 10-20: frames 5 and 25 differ on all their pixels, so
+  any extra pixel would be a regression of frame 15);
   `outlier_tolerance` is the largest difference plus the tolerance,
   rounded up to two significant digits.
 - `value_twin(tolerance)`, where every compared pixel differs: that bound

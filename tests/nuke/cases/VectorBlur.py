@@ -276,7 +276,8 @@ CASES += [
                 channels="rgba", tolerance=6e-3)),
     # (linear, on whole vectors: the end pixels of the segments weigh up to 3%
     # differently in the reference, which is not decoded: up to 5.5e-3 on
-    # vectors up to 4)
+    # vectors up to 4, within the tolerance; the known difference of this
+    # case is that of the UVs output's pixel aspect, see KNOWN)
     case("VectorBlur2 blur_uv linear, output uvs, vb_rand_opaque",
          ("VectorBlur2", {"scale": 1, "output": "uvs", "blur_uv": "linear"}),
          (VECTORBLUR, {"motionAmount": [1, 1], "output": "UVs",
@@ -752,8 +753,10 @@ KNOWN = {
         # receives only far tails of gaussians (under 1e-3 of weight in all),
         # are also weighed differently, by no rule found: up to 4, at the hole
         # pixels, for offset 0.5, and up to 1 for -1.5 (0.138 and 0.105 off the
-        # holes). Their twins allow 22 and 6 pixels past 1e-3, up to 4.1 and
-        # 1.1.
+        # holes). A hole is a pixel that no vector reaches, so it keeps the
+        # Source, where the reference's 0 leaves a black hole in the image (a
+        # defect, not copied). Their twins allow 22 and 6 pixels past 1e-3,
+        # up to 4.1 and 1.1.
         ("VectorBlur2 offset 0.5, vb_rand",
          dict(twin(22, 4.1), tolerance=0.001)),
         ("VectorBlur2 offset -1.5, uv_offset 2 -1.5, vb_rand",
@@ -770,7 +773,9 @@ KNOWN = {
         # the format"); it now cuts at the edges themselves and renormalises.
         # Here up to 3.68 at x = 1, which receives the segment of the left edge
         # column now that it moves (see the edges below; 0.21 in the last three
-        # columns before).
+        # columns before). A defect of the reference: the result depends on
+        # where the format's edge is, and differs from one edge to the other
+        # for the same motion; ours treats the four edges alike.
         ("VectorBlur2 gaussian, scale 2, offset 0, constant 5 0, vb_rand",
          dict(twin(69, 3.7), tolerance=1.01)),
         # Blur UV Linear: the reference adds 1 to the weight of a pixel's own
@@ -795,8 +800,11 @@ KNOWN = {
         # exact sides outwards, the low ones down and the high ones up: at
         # offset 0, the move of 0.5 rounds to 0 and the reference's y1 is 8 -
         # ceil(0.5 + 1) = 6, the plug-in's floor(8 + 0.5 - 1.5) = 7 (the blur
-        # still within). A RoD case compares one value, the region of
-        # definition, and it differs; off by 1 here, its value twin allows 1.1.
+        # still within). Ours holds every pixel that the blur fills and no
+        # more, where the reference's rounding can cut a row the blur reaches
+        # or add one: an accepted difference. A RoD case compares one value,
+        # the region of definition, and it differs; off by 1 here, its value
+        # twin allows 1.1.
         ("VectorBlur2 uv_offset 3 1, offset 0, grow_bbox 2.4 1, RoD",
          value_twin(1.1)),
         # A Source entirely outside the format: only the pixels within the

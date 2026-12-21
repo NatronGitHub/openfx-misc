@@ -135,12 +135,15 @@ CASES += [
 # the largest where our cell draws the top edge of the layer in the
 # reference's black margin (4x4, gap 4, center, right to left, 134x134: at
 # (131, 130), the reference 0, ours 2.91). The twins bound the pixels of those
-# slivers.
+# slivers. A defect, as in ContactSheetOFX.py: a cell's gap and edge drawn
+# twice shift the next cells by a sliver.
 # Magnifications other than by 2 (the defaults included): the reference's
 # values match the cubic filter with the phase of each sample rounded to 1/64
 # of an input pixel, as in ContactSheetOFX.py; ours filters at the exact
 # positions. Measured: at most 0.016 (the defaults), on test images of about
 # -1 to 3. "5 layers, 2x3 cells, right to left, 98x67" has both differences.
+# The rounded phase is an approximation of the filter, which ours computes
+# exactly (an accepted difference, as in ContactSheetOFX.py).
 KNOWN = {
     DOCUMENTED: [
         ("LayerContactSheet 3x4 cells, gap 4, right to left",
@@ -156,9 +159,9 @@ KNOWN = {
          twin(146, 0.5)),
         ("LayerContactSheet 5 layers, 2x3 cells, from the bottom, center, "
          "gap 2, 100x61", twin(60, 0.5)),
+        # magnifications
         ("LayerContactSheet 4 layers, automatic, 64x64, gap 2",
          twin(60, 0.0032)),
-        # magnifications
         ("LayerContactSheet defaults", twin(2958, 0.016)),
         ("LayerContactSheet 1x1 cell, lines, scale 1.59", twin(760, 0.012)),
         ("LayerContactSheet 1x1 cell, lines, scale 2.4, center",

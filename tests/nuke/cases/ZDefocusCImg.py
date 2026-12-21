@@ -833,7 +833,15 @@ KNOWN = {
         # about 7, 2.2e-3 at 4.9, 2.7e-3 at 3.9 and 3.0e-3 at about 3.5.
         # In gamma correction, all 1024 compared pixels differ, by at most
         # 5.2e-3 on values up to 2.7 (0.2 % of the signal), a tight bound:
-        # its twin bounds the value only.
+        # its twin bounds the value only. The same Disc edge gives the
+        # differences of the cases below that name another knob (10 layers
+        # with curve -1, aspect 2 and 0.5, depth of field 0.4, mix 0.5): each
+        # renders Disc kernels, and differs only at their edges. Why not
+        # copied: ours is the area of the pixel inside the disc, a rule that
+        # follows the kernel's radius, and the reference's softer edge
+        # follows a rule fitted to its renders (ZDefocus-compat.md), which
+        # no documentation of the reference states (an accepted difference;
+        # the compatibility build has the fit).
         ("ZDefocus2 depth 2, focus 1, size 20, ramp (ZDefocusCImg disc)",
          twin(453, 0.0041)),
         ("ZDefocus2 depth 2, focus 1, size 10, ramp (ZDefocusCImg disc)",
@@ -956,12 +964,14 @@ KNOWN = {
         # sliders: a reference defect, not copied. The inner polygon fills the
         # edge, so the filter is Inner Brightness everywhere inside it;
         # normalized, any other brightness gives the uniform polygon, in both
-        # (the reference's renders at 0.3 and -0.5 are the same within 4e-10),
-        # and ZDefocusCImg gives 0 that limit too. The reference renders NaN on
-        # every pixel of the image (also at Inner Feather 0.99); ours had a
-        # filter of no area, which left the image sharp. Measured on an impulse
-        # at the radii 20 and 10 (this case). Every compared pixel fails (NaN),
-        # so there is no twin: the rendertest "CImgDefocus bladed, Inner Size
+        # (the reference's renders at 0.3 and -0.5 are the same within 4e-10).
+        # The reference renders NaN on every pixel of the image at Inner
+        # Brightness 0 (also at Inner Feather 0.99), on an impulse at the
+        # radii 20 and 10 (this case). ZDefocusCImg renders the limit of the
+        # other brightnesses at 0 too, the uniform polygon (an earlier version
+        # had a filter of no area there, which left the image sharp). Every
+        # compared pixel fails (NaN), so there is no twin: the rendertest
+        # "CImgDefocus bladed, Inner Size
         # 1, Feather 1, Brightness 0" holds our value, and the case at
         # brightness 0.3 there shows that it is the same.
         ("ZDefocus2 bladed, inner size 1, feather 1, brightness 0 "

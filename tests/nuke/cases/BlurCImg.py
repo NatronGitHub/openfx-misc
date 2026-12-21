@@ -260,7 +260,11 @@ KNOWN = {
         # gaussian on the ramp in a box (Quality 15, crop off): all 1024
         # pixels, up to 0.030. Twins: the six Blur cases where every pixel
         # differs bound the value (value_twin); the others allow their
-        # pixels past the tolerance, each within a bound (twin).
+        # pixels past the tolerance, each within a bound (twin). Why not
+        # copied: the reference's positions shift the enlarged blur by up to
+        # half a reduced pixel, and by another rule along x than along y,
+        # so a lower Quality moves the image (a defect); ours keeps it
+        # centred.
         ("Blur size 5, Quality 4, triangle", value_twin(0.063)),
         ("Blur size 5, Quality 4, quadratic", value_twin(0.063)),
         ("Blur size 7, Quality 4, gaussian", value_twin(0.063)),
@@ -302,16 +306,24 @@ KNOWN = {
         # pixels, up to 0.048; the three others: all 1024 pixels differ, by
         # up to 0.0625, 0.063 and 0.0625. Twins: box sizes 5 and 7 allow
         # their pixels past the tolerance, each within a bound (twin); the
-        # three others bound the value (value_twin).
+        # three others bound the value (value_twin). Why not copied: ours
+        # follows what the Quality hint says, and the reference's factors
+        # follow thresholds that we fitted to its renders, with no meaning
+        # that its documentation states: an accepted difference, not a
+        # feature.
         ("Blur size 5, Quality 4, box", twin(352, 0.021)),
         ("Blur size 7, Quality 2, box", twin(631, 0.049)),
         ("Blur size 12, Quality 4, triangle", value_twin(0.063)),
         ("Blur size 12, Quality 4, quadratic", value_twin(0.064)),
         ("Blur size 30, default Quality, box", value_twin(0.063)),
         # Quality 0 (#543): ours is the strongest reduction, the same as
-        # Quality 1 (by 12 at size 12). Measured: FIR Gaussian size 12 on
-        # the ramp (values from -1 to 3): all 1024 pixels differ, by up to
-        # 0.78, a fifth of the range of the values, so no twin.
+        # Quality 1 (by 12 at size 12): the factor of the Quality hint,
+        # ceil(size / Quality), has no value at 0, and 1 is its smallest
+        # meaningful Quality; the reference renders something else, which
+        # no rule found explains (an accepted difference). With a FIR
+        # Gaussian size 12, on the ramp (values from -1 to 3): all 1024
+        # pixels differ, by up to 0.78, a fifth of the range of the values,
+        # so no twin.
         ("Blur size 12, Quality 0, gaussian", None),
         # Expand RoD with a reduction (#543). Ours grows the output by the
         # reach of the reduced blur: the reduced pixels whose block meets
@@ -320,7 +332,10 @@ KNOWN = {
         # is one pixel larger on each side. Measured: size 17 on the ramp in
         # the box 4,4-14,14 (Quality 15, by 2), in pixels: ours -19,-21 to
         # 37,39, the reference's -20,-22 to 38,40. Without a reduction (size
-        # 7), both pad the source by floor(1.5 size). The twin bounds the
+        # 7), both pad the source by floor(1.5 size). Ours is the reach of
+        # the blur, so the reference's extra pixel on each side holds
+        # nothing that the blur puts there: an accepted difference, which
+        # only costs the reference a larger region. The twin bounds the
         # difference at one pixel, so that a larger RoD still fails.
         ("Blur size 17, ramp in a box, Expand RoD (crop off), RoD",
          value_twin(1.1))],

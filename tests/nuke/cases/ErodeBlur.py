@@ -224,7 +224,10 @@ KNOWN = {
         # Measured at the fix: size 0,4 (on the mask): 160 of 1024 pixels,
         # up to 0.37; on the square, size -2,1: 212 pixels, 2,-3 with Blur
         # 0.5: 320, 4,-0.5: 192, -3,3: 220, up to 0.52, 0.25, 0.59 and 0.54.
-        # Their twins allow those pixels, each within a bound.
+        # Why not copied: a size of 0 on an axis asks for no erosion along
+        # it, and the reference's raise to 0.2 pixel erodes along it anyway
+        # and changes the thresholds of the other axis (a defect). Their
+        # twins allow those pixels, each within a bound.
         ("Erode (blur) size 0,4", twin(162, 0.37)),
         ("Erode (blur) size -2,1, square", twin(215, 0.53)),
         ("Erode (blur) size 2,-3, blur 0.5, square", twin(324, 0.26)),

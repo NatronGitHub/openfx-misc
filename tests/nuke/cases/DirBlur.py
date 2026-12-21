@@ -646,7 +646,10 @@ KNOWN = {
         #   also have their strict cases ("..., RGB", "BlurLayer rgba.red, R",
         #   "BlurLayer alpha, A", "BlurLayer rgba.blue, B"). With 650 or 992
         #   of the 1024 pixels past the tolerance, these twins catch only
-        #   gross failures (NaN, inf, or a value past the bound).
+        #   gross failures (NaN, inf, or a value past the bound). This is a
+        #   defect: a channel that is not blurred is meant to pass through
+        #   unchanged, as it does in the reference with Zoom and Radial, and
+        #   the left edge of the format has nothing to do with the pixel.
         ("DirBlurWrapper linear, defaults", twin(657, 1.1)),
         ("DirBlurWrapper linear, length 0.4", twin(1002, 0.031)),
         ("DirBlurWrapper linear, alpha not blurred", twin(1002, 0.031)),
@@ -689,7 +692,10 @@ KNOWN = {
         #   pixels, by up to 0.486 (the shrink and enlargement change every
         #   pixel, more than a tenth of the range of the values): that case
         #   has no twin; the others have theirs, which, with 992 of the 1024
-        #   pixels past the tolerance, catch only gross failures.
+        #   pixels past the tolerance, catch only gross failures. This is a
+        #   defect: with no direction there is nothing to blur along, and a
+        #   blur of length 0 leaves the image as it is, where the reference
+        #   replaces it with the format's left column.
         ("DirBlurWrapper linear, UseTarget, Target on Center",
          twin(1002, 0.97)),
         ("DirBlurWrapper linear, length -5, UseTarget, Target on Center",
@@ -716,7 +722,9 @@ KNOWN = {
         #   Length -5 and Radial with the centre on a pixel compare equal, a
         #   flat image being as far from the converged render). Most pixels are
         #   past the tolerance, so these twins catch only gross failures;
-        #   Linear has a quality twin.
+        #   Linear has a quality twin. This is a defect: a Pixel Aspect of 0
+        #   has no meaning of its own, its limit is that of a small Pixel
+        #   Aspect, and column 0 of the Source is not that limit.
         ("DirBlurWrapper zoom, PixelAspect 0", twin(968, 0.88)),
         ("DirBlurWrapper zoom, length -5, PixelAspect 0",
          dict(twin(1023, 0.61), quality=None)),
@@ -984,7 +992,7 @@ KNOWN = {
         #   Quality 3 (the reference at the same Samples: 0.265, 0.01924); with
         #   Length -6 at Quality 3.5, 0.211, 0.0274 (0.183, 0.0259);
         #   DirBlurBare with Length 13 at Quality 2.7, 0.532, 0.0397 (0.297,
-        #   0.0369), with Radial, Length 20 and centre (16, 16) at Quality 2,
+        #   0.0369), with Radial, Length 20 and centre (21, 41) at Quality 2,
         #   0.141, 0.0140 (0.0688, 0.00891). The cases of the options at
         #   Quality 3 move their reference centre by the 1 pixel instead
         #   (_DB_Q3_OPTIONS). The Radial region at Quality 3.5 follows the

@@ -167,7 +167,9 @@ KNOWN = {
         # pixels, by up to 1.94
         ("AddMix output rgb, alpha", twin(721, 2.)),
         # where A is disconnected, the reference reads B as A, so its alpha
-        # is 1 - (1 - b)^2 (b the alpha of B); ours is B's (see the case):
+        # is 1 - (1 - b)^2 (b the alpha of B); ours is B's, as a disconnected
+        # A adds nothing (a defect of the reference, not copied; see the
+        # case):
         # 704 of 1024 pixels, by up to 0.44
         ("AddMix A disconnected, alpha", twin(712, 0.44)),
         # An RGB input has an alpha of 1 here, as an OFX host makes an RGB

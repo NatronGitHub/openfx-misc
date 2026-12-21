@@ -91,10 +91,18 @@ CASES.append(case(
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
 KNOWN = {
     DOCUMENTED: [
+        # A rotation out of the image plane (a perspective): both sides
+        # resample the same card, each with its own filter width across the
+        # rows, by 0.0025 with Rows, which these cases use (0.2 with Exact);
+        # the note, an accepted difference, is CornerPin's "Perspectives"
+        # (cases/CornerPin.py).
         ("Card3D rotate y 20, z 30", twin(11, 0.0036)),
         # A Card3D skew with a rotation about z (affine), by 0.0027 with
         # Rows (0.0087 with Exact), probably comes from the matrix Card3D
-        # builds, as for CornerPin.
+        # builds, as for CornerPin's two and three pins: an accepted
+        # difference for the same reasons (cases/CornerPin.py), a few
+        # thousandths of the ramp's range, with no rule found that the
+        # plug-in could follow.
         ("Card3D skew x 20, rotate z 30", twin(8, 0.0038))],
 }
 

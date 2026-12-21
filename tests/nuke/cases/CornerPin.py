@@ -114,7 +114,9 @@ KNOWN = {
         # ramp (Rows: 0.0022 and 0.0023). Rows, which matches the
         # reference's Transform on the rotation, skew, scale and filter cases
         # above, does not help, so the difference is probably in the matrix
-        # CornerPin builds from the pins, not in the filter.
+        # CornerPin builds from the pins, not in the filter. Neither render
+        # is wrong: both map the pins where they go, and they differ by about
+        # 0.1 % of the ramp's range, with no rule found to follow.
         ("CornerPin2D 2 pin(s) enabled", twin(78, 0.0023)),
         ("CornerPin2D 3 pin(s) enabled", twin(58, 0.0023)),
         # Perspectives: by 0.0016 with Exact (the default, kept; 0.0025 with
@@ -124,7 +126,9 @@ KNOWN = {
         # out of the image plane. There, the measured width of the
         # reference's filter across the rows differs from Rows' by a few
         # percent, by no rule found (SupportExt/doc/filtering.md, "What
-        # still differs").
+        # still differs"). Both are valid filters of the same perspective
+        # (ours follows the footprint of the transform), so this is an
+        # accepted difference, not a defect to copy.
         ("CornerPin2D four pins", twin(88, 0.0026)),
         ("CornerPin2D shrink, checker", twin(96, 0.039)),
         # CornerPin and CornerPinMasked 2, Clamp with a sharp filter on an
