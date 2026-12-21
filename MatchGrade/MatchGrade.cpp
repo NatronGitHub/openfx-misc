@@ -104,8 +104,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
 #define kSupportsRenderScale 1
-#define kSupportsMultipleClipPARs false
-#define kSupportsMultipleClipDepths false
+// the Output follows the clip that it shows, whatever the Target is (getClipPreferences())
+#define kSupportsMultipleClipPARs true
+#define kSupportsMultipleClipDepths true
 #define kRenderThreadSafety eRenderFullySafe
 
 #define kClipSourceHint "The clip that is graded: in Match Graded Source, the ungraded shot; in the Match Different Clip tasks, the shot that takes the look of the Target."
@@ -978,6 +979,7 @@ private:
 #endif
     virtual bool getRegionOfDefinition(const RegionOfDefinitionArguments &args, OfxRectD &rod) OVERRIDE FINAL;
     virtual void getRegionsOfInterest(const RegionsOfInterestArguments &args, RegionOfInterestSetter &rois) OVERRIDE FINAL;
+    virtual void getClipPreferences(ClipPreferencesSetter &clipPreferences) OVERRIDE FINAL;
 
     template <class PIX, int nComponents, int maxValue>
     void renderForDepth(const RenderArguments &args, Image* dst);
@@ -2242,6 +2244,61 @@ MatchGradePlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
     return true;
 }
 
+// The depth of a clip as MatchGrade reads it: its own, or float for one that it doesn't read (half).
+BitDepthEnum
+readDepth(const Clip& clip)
+{
+    const BitDepthEnum depth = clip.getUnmappedPixelDepth();
+
+    return ( (depth == eBitDepthUByte) || (depth == eBitDepthUShort) ) ? depth : eBitDepthFloat;
+}
+
+// On a host that supports multiple clip depths and pixel aspect ratios, the Output has the components,
+// depth, pixel aspect ratio and premultiplication of the clip that it shows (the Target with Output set
+// to Target, else the Source), so that connecting a Target never changes the format of the Matched
+// output (only the grade that the analysis measures on it), and the Target keeps its own depth: the
+// analyses, the alignment and the per-frame table read it in float (toFloat()), at its own pixel aspect
+// ratio (the pairing is in pixels: Align Target to Source finds the scale between the two grids). On
+// another host, the spec's single depth and pixel aspect ratio mapping applies, but the components and
+// the premultiplication are still set.
+// https://openfx.readthedocs.io/en/main/Reference/ofxClipPreferences.html: with
+// kOfxImageEffectPropSupportsMultipleClipDepths 0, "the host will transparently map all of an effect's
+// input and output clips to a single depth", "the deepest depth of any input clip", and likewise for the
+// pixel aspect ratios ("the smallest on all the inputs"); "If *both* the plugin and host set this to 1,
+// then the plugin can [...] specify how the host is to map each clip, including the output clip". In the
+// general context, "The output clip has its default components set to be: RGBA if any of the inputs is
+// RGBA", but "all input clips may be remapped, as can the output clip". The plug-in sets the
+// premultiplication of the output, since the host's default comes from all the inputs.
+void
+MatchGradePlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
+{
+    const ImageEffectHostDescription& host = *getImageEffectHostDescription();
+    if ( host.supportsMultipleClipDepths && _tgtClip && _tgtClip->isConnected() ) {
+        clipPreferences.setClipBitDepth( *_tgtClip, readDepth(*_tgtClip) );
+    }
+    const bool showsTarget = (_output->getValue() == eOutputTarget) && _tgtClip && _tgtClip->isConnected();
+    Clip* shown = showsTarget ? _tgtClip : _srcClip;
+    if ( !shown || !shown->isConnected() ) {
+        return;
+    }
+    // the shown clip's own components, or RGBA, to which the host maps the others (the inputs take RGB
+    // and RGBA); MatchGrade has only the general context
+    const PixelComponentEnum comps = (shown->getUnmappedPixelComponents() == ePixelComponentRGB) ?
+                                     ePixelComponentRGB : ePixelComponentRGBA;
+    clipPreferences.setClipComponents(*shown, comps);
+    clipPreferences.setClipComponents(*_dstClip, comps);
+    // the shown clip's premultiplication (the Matched output's alpha is the Source's): an RGB output is opaque
+    clipPreferences.setOutputPremultiplication( (comps == ePixelComponentRGB) ? eImageOpaque : shown->getPreMultiplication() );
+    if (host.supportsMultipleClipDepths) {
+        const BitDepthEnum depth = readDepth(*shown);
+        clipPreferences.setClipBitDepth(*shown, depth);
+        clipPreferences.setClipBitDepth(*_dstClip, depth);
+    }
+    if (host.supportsMultipleClipPARs) {
+        clipPreferences.setPixelAspectRatio( *_dstClip, shown->getPixelAspectRatio() );
+    }
+}
+
 void
 MatchGradePlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
                                        RegionOfInterestSetter &rois)
@@ -2367,7 +2424,11 @@ MatchGradePlugin::renderForDepth(const RenderArguments &args,
         Clip* clip = (output == eOutputSource) ? _srcClip : _tgtClip;
         std::unique_ptr<const Image> img( ( clip && clip->isConnected() ) ? clip->fetchImage(args.time) : NULL );
         if ( img && ( (img->getPixelDepth() != dst->getPixelDepth()) || (img->getPixelComponents() != dst->getPixelComponents()) ) ) {
-            throwSuiteStatusException(kOfxStatErrImageFormat);
+            // the Output has the shown clip's depth and components (getClipPreferences()), but a host
+            // may keep others: the image is converted
+            renderFrame<PIX, nComponents, maxValue>( args, dst, toFloat( img.get() ) );
+
+            return;
         }
         renderMatched<PIX, nComponents, maxValue>(args, dst, img.get(), NULL, NULL, NULL, eMaskNone);
 
@@ -2838,6 +2899,8 @@ MatchGradePluginFactory::describeInContext(ImageEffectDescriptor &desc,
         assert(param->getNOptions() == eOutputTarget);
         param->appendOption(kParamOutputOptionTarget);
         param->setDefault(eOutputMatched);
+        // the Output takes the components, depth and pixel aspect ratio of the clip it shows
+        desc.addClipPreferencesSlaveParam(*param);
     }
     defineButton(desc, page, kParamAlign, kParamAlignLabel, kParamAlignHint);
     {
