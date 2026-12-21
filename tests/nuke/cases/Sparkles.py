@@ -147,6 +147,33 @@ IMAGES["sparkles_matte"] = {
 _sparkles("one ray, mask alpha, blur 10",
           {"vismask": "rgba.alpha", "vismask_size": 10},
           {"vismask": 4, "vismaskSize": 10}, image="sparkles_matte")
+# The mask's weights (the impulse probe of #794: an alpha impulse, the light
+# moved by 1/4 pixel, Mask Blurs 2 to 8): the mean of the mask around the light,
+# weighted by one minus the smoothstep of the distance over Mask Blur
+# (LightUtils.h). The mask is the row y = 200 alone (the same pixels along x,
+# whose weights then sum to 1 at any pixel aspect ratio), and the light is on
+# that row's bottom edge, or 1/4 or 1/2 pixel above it, where the reference's
+# renders center its mask (in pixel coordinates; ours centers its mask at the
+# same point, and the reference's ray is then half a pixel right of ours). The
+# ray is thick (Thickness 5) and does not fade (Ray Falloff 0), and the
+# compared pixels are inside its core, clipped to 1 in both: each is the input
+# plus the mask's mean. The reference's renders match ours exactly at these
+# blurs and lights; (1 - t^2)^2 is 0.008 to 0.015 off. At other blurs they match
+# a radius of 64 / k pixels (as Flare's, see Flare.md; not copied): 2.2e-3 off
+# at a Mask Blur of 6.5.
+IMAGES["sparkles_row"] = {
+    "nuke": ("0.1", "0.2", "0.3", "y == 200 ? 1 : 0"),
+    "py": lambda x, y: (.1, .2, .3, 1. if y == 200 else 0.),
+    "box": (0, 0) + PROJECT,
+}
+for _blur, _y in ((2, 200), (4, 200.25), (8, 200.5)):
+    _sparkles("one ray, mask alpha row, blur %g, light %g" % (_blur, _y),
+              {"position": [_LIGHT[0], _y], "vismask": "rgba.alpha",
+               "vismask_size": _blur, "ray_thick": 5, "ray_falloff": 0},
+              {"position": [cx(_LIGHT[0]), _y], "vismask": 4,
+               "vismaskSize": _blur, "rayThick": 5, "rayFalloff": 0},
+              image="sparkles_row", region=(299, 212, 302, 260),
+              tolerance=1e-3)
 # The Sparkles and Fireworks modes draw rays from the center, of random
 # lengths, in both: the reference's Seed-23 ray is 20.3 pixels long at a Size
 # of 150 (probe q12, 2026-12-20: its end's half-value 1.3 pixels before that,

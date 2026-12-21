@@ -21,6 +21,10 @@ tests+=(
     "Sparkles fireworks short rays crawl motion 0|net.sf.openfx.Sparkles|filter|float|notidentity+tol=1e-6+mean=0.1000015,0.1000015,0.1000015,0.5+max=0.237069,0.237069,0.237069,0.5||-i Source=solid:0.1,0.1,0.1,0.5 position=360,288 mode=2 size=1.2 sparkleCrawl=1 motion=0 --frames 0"
     "Sparkles sparks|net.sf.openfx.Sparkles|filter|float|notidentity+tol=1e-5+mean=0.10174,0.10174,0.10174,0.5||-i Source=solid:0.1,0.1,0.1,0.5 position=360,288 sparks=1 sparksDirection=90 sparksAngle=60 --frames 0"
     "Sparkles mask|net.sf.openfx.Sparkles|filter|float|notidentity+tol=1e-5+mean=0.10339,0.10339,0.10339,0.5||-i Source=solid:0.1,0.1,0.1,0.5 position=360,288 vismask=4 --frames 0"
+    # the weights of the visibility mask, 1 - (3 t^2 - 2 t^3) along x and y (t: the distance relative to Mask Blur), on a
+    # checker alpha: the rays are scaled by the mask's mean, 0.70991 (the rays' mass at a mask of 1 is 0.0067778 of the
+    # mean); the (1 - t^2)^2 weights would give 0.69468, a mean of 0.504708
+    "Sparkles mask checker|net.sf.openfx.Sparkles|filter|float|notidentity+tol=1e-5+mean=0.504812,0.504812,0.504812,0.5||-i Source=checker:16 position=371,301 vismask=4 vismaskSize=10 --frames 0"
     # a very negative Ray Falloff with Anamorphic: the power overflows, the clip to 1 keeps every pixel finite, and
     # the rays keep their width (their cross-section ends at its reach)
     "Sparkles falloff -1000, anamorphic|net.sf.openfx.Sparkles|filter|float|notidentity+tol=1e-5+mean=0.17813,0.17813,0.17813,0.5||-i Source=solid:0.1,0.1,0.1,0.5 position=360,288 rayFalloff=-1000 anamorphic=1.5 --frames 0"

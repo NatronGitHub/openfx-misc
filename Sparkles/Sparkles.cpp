@@ -452,21 +452,6 @@ sparklesValue(const SparklesRay& r,
     return r.gain * ( f * capWeight * sparklesAcross(across, thickness, sigma, reach, r.scale) );
 }
 
-// The weight of the visibility mask at the distance d from the light, along x or along y, with the radius r (in
-// pixels): (1 - (d/r)^2)^2 for |d| < r, whose integral over (-r, r) is 16 r / 15
-inline double
-sparklesMaskWeight(double d,
-                   double r)
-{
-    const double t = d / r;
-    if ( !(t < 1.) ) {
-        return 0.;
-    }
-    const double q = 1. - t * t;
-
-    return q * q;
-}
-
 ////////////////////////////////////////////////////////////////////////////////
 class SparklesPlugin
     : public ImageEffect
@@ -810,8 +795,8 @@ SparklesPlugin::renderForBitDepth(const RenderArguments &args)
     const bool fielded = args.fieldToRender == eFieldLower || args.fieldToRender == eFieldUpper;
     const double sy = fielded ? 0.5 * rs.y : rs.y;
 
-    // the visibility mask: the mean of the channel around Position, weighted by (1 - d^2)^2 along x and y, d the
-    // distance relative to Mask Blur
+    // the visibility mask: the mean of the channel around Position, weighted by 1 - (3 t^2 - 2 t^3) along x and y,
+    // t the distance relative to Mask Blur (LightUtils::maskWeight, as Flare's)
     double mask = 1.;
     const int v = _visMask->getValueAtTime(time);
     if ( src.get() && (v != (int)VisMaskEnum::eVisMaskNone) ) {
@@ -831,8 +816,7 @@ SparklesPlugin::renderForBitDepth(const RenderArguments &args)
             const double radius = (std::max)(0., _visMaskSize->getValueAtTime(time) );
             const double lx = pos.x * rs.x / par, ly = pos.y * sy;
             const double rx = radius * rs.x / par, ry = radius * sy;
-            mask = LightUtils::maskMean<PIX, nComponents, maxValue>(*this, *src, c, lx, ly, rx, ry,
-                                                                 sparklesMaskWeight, 16. / 15.);
+            mask = LightUtils::maskMean<PIX, nComponents, maxValue>(*this, *src, c, lx, ly, rx, ry);
         }
     }
     std::vector<SparklesRay> rays[3];

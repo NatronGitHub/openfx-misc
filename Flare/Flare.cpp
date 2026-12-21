@@ -469,21 +469,6 @@ flareRotateHue(double a,
     rgb[2] = m20 * r + m21 * g + m22 * b;
 }
 
-// The weight of the visibility mask at the distance d from the light, along x or along y, with the radius r (in
-// pixels): 1 - (3 t^2 - 2 t^3), one minus the smoothstep of t = |d| / r, for |d| < r, whose integral over
-// (-r, r) is r
-inline double
-flareMaskWeight(double d,
-                double r)
-{
-    const double t = d / r;
-    if ( !(t < 1.) ) {
-        return 0.;
-    }
-
-    return 1. - t * t * (3. - 2. * t);
-}
-
 ////////////////////////////////////////////////////////////////////////////////
 /** @brief The plugin that does our work */
 class FlarePlugin
@@ -850,8 +835,7 @@ FlarePlugin::renderForBitDepth(const RenderArguments &args)
             // the light and the blur radius in pixels at the render scale (a radius of 0: the pixel at the light)
             const double lx = 0.5 * (box.x1 + box.x2) * rs.x / par, ly = 0.5 * (box.y1 + box.y2) * sy;
             const double rx = 0.5 * (box.x2 - box.x1) * rs.x / par, ry = 0.5 * (box.y2 - box.y1) * sy;
-            mask = LightUtils::maskMean<PIX, nComponents, maxValue>(*this, *src, c, lx, ly, rx, ry,
-                                                                 flareMaskWeight, 1.);
+            mask = LightUtils::maskMean<PIX, nComponents, maxValue>(*this, *src, c, lx, ly, rx, ry);
         }
     }
     std::vector<FlareElement> elements;

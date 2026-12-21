@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "ofxsImageEffect.h"
+#include "ofxsCurves.h" // ofxsCurveInUnit
 #include "ofxsMacros.h" // OVERRIDE, FINAL
 #include "ofxsMultiThread.h"
 
@@ -81,10 +82,26 @@ forRows(int rowBegin,
     rows.multiThread( (unsigned int)(std::min)(rowEnd - rowBegin, (int)MultiThread::getNumCPUs()) );
 }
 
-// The weights of a mask along one axis, around l with radius r (in pixels): weight(d, r) for |d| < r, d from l to
-// the pixel centers (the nearest pixel alone if no center is within r). w holds the weights of the pixels from lo,
-// within the image's [b1, b2); total is their sum over the whole axis (outside the image too, where the mask is
-// black), in closed form (integral times r) when the box is too large to sum.
+// The weight of the visibility mask at the distance d from the light, along x or along y, with the radius r (in
+// pixels): 1 - (3 t^2 - 2 t^3), one minus the smoothstep of t = |d| / r, for |d| < r, whose integral over (-r, r) is
+// r. The reference host's renders of impulse masks match it at Mask Blurs of 2, 4, 8 and 16 pixels for Flare (other
+// blurs: Flare.md) and of 2 to 8 pixels for Sparkles.
+inline double
+maskWeight(double d,
+           double r)
+{
+    const double t = std::abs(d) / r;
+    if ( !(t < 1.) ) {
+        return 0.;
+    }
+
+    return 1. - ofxsCurveInUnit(OfxsCurveEnum::eSmooth, t);
+}
+
+// The weights of the visibility mask along one axis, around l with radius r (in pixels): maskWeight for |d| < r, d
+// from l to the pixel centers (the nearest pixel alone if no center is within r). w holds the weights of the pixels
+// from lo, within the image's [b1, b2); total is their sum over the whole axis (outside the image too, where the
+// mask is black), in closed form when the box is too large to sum.
 struct MaskAxis
 {
     int lo = 0;
@@ -92,27 +109,23 @@ struct MaskAxis
     double total = 0.;
 };
 
-// weight(d, r) is 0 from d = r on; integral is the integral of weight(d, 1) over d in (-1, 1)
-template <class W>
-void
+inline void
 maskAxis1D(double l,
            double r,
            int b1,
            int b2,
-           const W& weight,
-           double integral,
            MaskAxis* a)
 {
     // the pixels whose centers can be within r of l (doubles: l and r may be of any size)
     const double x1 = std::floor(l - r), x2 = std::ceil(l + r);
-    const double kSumMax = 1 << 22; // (the sum of more weights is the integral, within rounding)
+    const double kSumMax = 1 << 22; // (the sum of more weights is the integral, r, within rounding)
     a->total = 0.;
     if ( (std::abs(x1) < 1e15) && (std::abs(x2) < 1e15) && (x2 - x1 <= kSumMax) ) {
         for (double x = x1; x <= x2; x += 1.) {
-            a->total += weight(std::abs(x + 0.5 - l), r);
+            a->total += maskWeight(std::abs(x + 0.5 - l), r);
         }
     } else {
-        a->total = r * integral;
+        a->total = r;
     }
     a->lo = 0;
     a->w.clear();
@@ -132,15 +145,15 @@ maskAxis1D(double l,
     if (lo <= hi) { // (false if l or r is NaN)
         a->lo = (int)lo;
         for (int x = a->lo; x <= (int)hi; ++x) {
-            a->w.push_back( weight(std::abs(x + 0.5 - l), r) );
+            a->w.push_back( maskWeight(std::abs(x + 0.5 - l), r) );
         }
     }
 }
 
-// The mean of the channel c of src around (lx, ly), weighted by weight along x (radius rx) and along y (radius ry),
+// The mean of the channel c of src around (lx, ly), weighted by maskWeight along x (radius rx) and along y (radius ry),
 // black outside the image; with a radius of 0, the pixel at (lx, ly). Separable: the weights are computed once per
 // axis and only the pixels where the box meets the image are read, checking abort() once per row (0 if aborted).
-template <class PIX, int nComponents, int maxValue, class W>
+template <class PIX, int nComponents, int maxValue>
 double
 maskMean(const ImageEffect& effect,
          const Image& src,
@@ -148,9 +161,7 @@ maskMean(const ImageEffect& effect,
          double lx,
          double ly,
          double rx,
-         double ry,
-         const W& weight,
-         double integral)
+         double ry)
 {
     const OfxRectI& b = src.getBounds();
     if ( !(rx > 0.) || !(ry > 0.) ) {
@@ -163,8 +174,8 @@ maskMean(const ImageEffect& effect,
         return p ? p[c] / (double)maxValue : 0.;
     }
     MaskAxis ax, ay;
-    maskAxis1D(lx, rx, b.x1, b.x2, weight, integral, &ax);
-    maskAxis1D(ly, ry, b.y1, b.y2, weight, integral, &ay);
+    maskAxis1D(lx, rx, b.x1, b.x2, &ax);
+    maskAxis1D(ly, ry, b.y1, b.y2, &ay);
     if ( !(ax.total > 0.) || !(ay.total > 0.) ) {
         return 0.;
     }
