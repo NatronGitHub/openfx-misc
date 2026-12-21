@@ -506,9 +506,9 @@ to checkout a given tag.
 
 CMake builds the bundles `Misc`, `CImg` and `Shadertoy`, plus `Test` and `DebugProxy` in
 Debug builds. It needs CMake 3.21 or later (openfx's `cmake/OpenFX.cmake`). Only out-of-tree
-builds are allowed. `CImg/CImg.h` and `CImg/Inpaint/inpaint.h` are downloaded (and
-`CImg.h` patched, see [CImg.h and FFT](#cimgh-and-fft) below) at configure time if missing (at the
-version given in `CImg/CImgVersion.mk`, again when it, the patches or `FFT` change).
+builds are allowed. `CImg/CImg.h` and `CImg/Inpaint/inpaint.h` are downloaded and patched
+(see [CImg.h and FFT](#cimgh-and-fft) below) at configure time if missing, at the version given in
+`CImg/CImgVersion.mk`, and again when it or the patches change.
 The bundles are assembled in `<build>/Plugins`, and `cmake --install` copies them into `<prefix>/OFX/Plugins` (openfx's `PLUGIN_INSTALLDIR`, relative to
 `CMAKE_INSTALL_PREFIX`). For the OpenFX plugins directory, use the
 prefix `/usr` on Linux and `/Library` on macOS. The builds use the Ninja generator
@@ -623,8 +623,9 @@ transforms of ConvolveCImg, DefocusCImg, ZDefocusCImg and the `fft()` of Express
   also use, so the plugins make its planner thread-safe at load.
 
 `CImg/CImg.h` (and `CImg/Inpaint/inpaint.h`) are downloaded by the CMake configure
-at the version given in `CImg/CImgVersion.mk`. `CImg.h` is checked against `CIMG_SHA256`
-there (the configure fails on a mismatch), then patched as openfx-gmic's: see
+at the version given in `CImg/CImgVersion.mk`, and checked against the `CIMG_SHA256` and
+`INPAINT_SHA256` there (the configure fails on a mismatch). `inpaint.h` is then patched with
+`CImg/Inpaint/inpaint.h.patch` (this needs `patch`), and `CImg.h` as openfx-gmic's: see
 [CImg.h and openfx-gmic](CONTRIBUTING.md#cimgh-and-openfx-gmic) in CONTRIBUTING.md for the
 patch policy and its weekly check. The patch scripts need a POSIX `sh`, `awk`, `head`, `tr`
 and `wc`.
