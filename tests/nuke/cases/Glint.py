@@ -129,6 +129,23 @@ _glint("from 2 1 0.5 1, to 0.2 0.5 1 0",
        {"length": 7.5, "from_color": [2, 1, .5, 1], "to_color": [.2, .5, 1, 0]},
        {"length": _len(7.5), "fromColor": [2, 1, .5, 1],
         "toColor": [.2, .5, 1, 0]})
+# colors above 1 follow the same geometric law: the moved copies of a To Color
+# above From Color are brighter than the sources, and win the Max (on the
+# 1/64-pixel grid, see above: with the odd rays at 0.5, their fifth pass moves
+# them by 7.5/64 pixel, off the grid of positions where the reference's
+# renders match ours, and the brighter copies show it, up to 0.0127 at a To
+# Color of 2 and 0.122 at 22: test_param_ranges.py, DOCUMENTED_RENDERS)
+for _to in (3, 22):
+    _glint("length 7.5, to color %g" % _to,
+           {"length": 7.5, "to_color": [_to] * 4},
+           {"length": _len(7.5), "toColor": [_to] * 4})
+_glint("length 7.5, from color 3", {"length": 7.5, "from_color": [3] * 4},
+       {"length": _len(7.5), "fromColor": [3] * 4})
+_glint("repeat 4, length 7.5, odd ray length 0.5, steps 4, to color 22",
+       {"repeat": 4, "length": 7.5, "oddlen": .5, "steps": 4,
+        "to_color": [22] * 4},
+       {"repeat": 4, "length": _len(7.5), "oddLength": .5, "steps": 4,
+        "toColor": [22] * 4}, image="glint_green")
 for _steps in (0, 1, 3, 8):
     _glint("length 7.5, steps %d" % _steps, {"length": 7.5, "steps": _steps},
            {"length": _len(7.5), "steps": _steps})

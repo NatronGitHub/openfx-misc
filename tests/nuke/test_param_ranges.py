@@ -1611,10 +1611,13 @@ DOCUMENTED_RENDERS = {
         "Ratio of -14.5 moves the rays off the pixel grid, where the "
         "reference's renders match a filter read from a table of 1/64 "
         "pixel, and differ from ours (0.022 on 7 pixels, past the probe "
-        "tolerance); a To Color of 3 or 22 brightens the far passes, which "
-        "then differ by up to 0.02 and 0.122 on 5 and 19 pixels (within "
-        "the slider, the To Color cases match: the law of the colors beyond "
-        "1 is open)",
+        "tolerance); a To Color of 3 or 22 makes the moved copies brighter "
+        "than the sources, so that they win the Max, and the odd rays' "
+        "fifth pass moves them by 7.5/64 pixel, off that grid: the "
+        "same difference, scaled by the brighter copies, up to 0.02 "
+        "and 0.122 on 5 and 19 pixels (the colors above 1 follow the same "
+        "law as within the slider: the cases \"Glint length 7.5, to color "
+        "22\" and \"... steps 4, to color 22\", on the grid, match)",
         "aspect=-14.5 length=default toColor=22 toColor=3",
         {"aspect=-14.5": (7, 0.025), "length=default": (50, 0.8),
          "toColor=22": (20, 0.13), "toColor=3": (5, 0.02)}),

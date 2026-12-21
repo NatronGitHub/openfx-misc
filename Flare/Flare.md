@@ -126,6 +126,10 @@ raised cosine $\frac{1}{2}(1 + \cos(\pi\,\frac{u - \text{In}}{\text{Out} -
 light, weighted along x and along y by $w(t) = 1 - (3t^2 - 2t^3)$, one minus the smoothstep of
 $t = |d|/r$, where $d$ is the distance from the light to the center of the pixel and $r$ is Mask Blur, and divided
 by the sum of the weights. A matte of an object that passes in front of the light thus dims the flare smoothly.
+The reference host's renders match the same kernel at a Mask Blur of 2, 4, 8 and 16 pixels; at other values, they
+match a radius of $64/k$ pixels, with $k$ the integer nearest to $64/r$ and at least 1, and a light on a grid of
+$1/k$ pixel. The radius that matches them thus stops at 64 pixels, and a Mask Blur of 320 renders the same as 64. Ours keeps
+the radius $r$ and the light where it is.
 
 ## Several flares
 

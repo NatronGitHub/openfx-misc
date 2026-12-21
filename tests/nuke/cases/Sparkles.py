@@ -375,11 +375,17 @@ KNOWN = {
         # 2 and 1.8 pixels beyond the half thickness at Thicknesses 0.2, 1
         # and 3, ours 2.3, 2.2 and 2.2, without its row-to-row wobble). The
         # reference has NaN and -inf on 18 pixels of the ray's core, a defect
-        # that ours does not copy, and the end of its ray, cut by the
-        # ellipse, reaches 3 pixels farther (to y = 257, ours 254), which no
-        # probe explains yet (open, #782). The twin is the strip right of the core, before
-        # that end, where a ray widened by its tails would light two more
-        # columns. Measured: 64 of its 1170 pixels past the tolerance, up to
+        # that ours does not copy, and the end of its ray reaches 3 pixels
+        # farther (to y = 257, ours 254). In the reference's renders, a
+        # stretched ray ends with a cut: at Ray Falloff 1, its last row keeps
+        # 0.66 of the ray at Anamorphic 1.5 and 0.94 at 2, where at
+        # Anamorphic 1 the ray fades out over its last pixels (probe s782b,
+        # this case at Ray Falloffs 1 to -1000), so the clipped ray of a very
+        # negative Ray Falloff is lit up to that cut; ours keeps the
+        # antialiased end of every ray, whose growth stops at the edge of the
+        # end (not copied: a cut aliases). The twin is the strip right of
+        # the core, before that end, where a ray widened by its tails would
+        # light two more columns. Measured: 64 of its 1170 pixels past the tolerance, up to
         # 0.5 (the wobble of the band's edge).
         ("Sparkles one ray, falloff -1000, anamorphic 1.5, thickness 1",
          dict(twin(66, 0.53), region=(303, 190, 321, 255))),
