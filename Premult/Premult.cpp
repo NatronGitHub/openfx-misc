@@ -751,6 +751,8 @@ template<bool isPremult>
 void
 PremultPlugin<isPremult>::render(const RenderArguments &args)
 {
+    // the error of a previous render: this render sets it again if it still holds
+    clearPersistentMessage();
     // instantiate the render code based on the pixel depth of the dst clip
     BitDepthEnum dstBitDepth    = _dstClip->getPixelDepth();
 
@@ -985,6 +987,8 @@ void
 PremultPlugin<isPremult>::changedParam(const InstanceChangedArgs &args,
                                        const std::string &paramName)
 {
+    // clear a failed render's error (the convention of ofxsRenderFailsUnless, SupportExt's ofxsParamHelpers.h)
+    clearPersistentMessage();
     if ( (paramName == kParamClipInfo) && _srcClip && (args.reason == eChangeUserEdit) ) {
         std::string msg;
         msg += "Input; ";
@@ -1014,6 +1018,9 @@ void
 PremultPlugin<isPremult>::changedClip(const InstanceChangedArgs & args,
                                       const std::string & clipName)
 {
+    // clear a failed render's error (the convention of ofxsRenderFailsUnless, SupportExt's ofxsParamHelpers.h):
+    // connecting another input may fix it
+    clearPersistentMessage();
     // It is very dangerous to set this from the input premult, which is sometimes wrong.
     // If the user wants to premult/unpremul, the default should always be to premult/unpremult,
     // so the process and premult params are not set from the input premultiplication state.

@@ -336,9 +336,6 @@ public:
         if (paramName == kParamHelp) {
             sendMessage(Message::eMessageMessage, "", kPluginDescriptionMarkdown);
         } else {
-            // must clear persistent message, or render() is not called by Nuke
-            clearPersistentMessage();
-            
             CImgFilterPluginHelper<CImgExpressionParams, true>::changedParam(args, paramName);
         }
     }

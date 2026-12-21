@@ -676,6 +676,8 @@ HueShiftPlugin::renderInject(const RenderArguments &args,
 void
 HueShiftPlugin::render(const RenderArguments &args)
 {
+    // the error of a previous render: this render sets it again if it still holds
+    clearPersistentMessage();
     const double time = args.time;
     std::vector<std::string> planes;
 #ifdef OFX_EXTENSIONS_NUKE
@@ -835,6 +837,9 @@ void
 HueShiftPlugin::changedClip(const InstanceChangedArgs &args,
                             const std::string &clipName)
 {
+    // clear a failed render's error (the convention of ofxsRenderFailsUnless, SupportExt's ofxsParamHelpers.h):
+    // connecting another input may fix it
+    clearPersistentMessage();
     ofxsPremultUpdateFromSourceClip(args, clipName, _srcClip, _premult, _premultChanged);
 }
 
@@ -842,6 +847,8 @@ void
 HueShiftPlugin::changedParam(const InstanceChangedArgs &args,
                              const std::string &paramName)
 {
+    // clear a failed render's error (the convention of ofxsRenderFailsUnless, SupportExt's ofxsParamHelpers.h)
+    clearPersistentMessage();
     if ( (paramName == kParamPremult) && (args.reason == eChangeUserEdit) ) {
         _premultChanged->setValue(true);
     }

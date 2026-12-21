@@ -251,7 +251,8 @@ public:
     virtual void changedParam(const InstanceChangedArgs &args,
                               const std::string &paramName) OVERRIDE FINAL
     {
-        if ( (paramName == kParamThinBrush) ) {
+        CImgFilterPluginHelper<CImgSmoothParams, false>::changedParam(args, paramName);
+        if (paramName == kParamThinBrush) {
             _amplitude->resetToDefault();
             _sharpness->setValue(0.9);
             _anisotropy->setValue(0.64);
@@ -263,8 +264,6 @@ public:
             _interp->resetToDefault();
             _fast_approx->resetToDefault();
             _iterations->resetToDefault();
-        } else {
-            CImgFilterPluginHelper<CImgSmoothParams, false>::changedParam(args, paramName);
         }
     }
 

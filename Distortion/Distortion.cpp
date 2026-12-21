@@ -52,6 +52,7 @@
 #include <vector>
 #include <algorithm>
 #include <limits>
+#include <optional>
 
 #ifdef __APPLE__
 #ifndef GL_SILENCE_DEPRECATION
@@ -5348,9 +5349,8 @@ void
 DistortionPlugin::changedParam(const InstanceChangedArgs &args,
                                const std::string &paramName)
 {
-    if (paramName == kParamFilterType) {
-        clearPersistentMessage(); // the "Unknown filter" error of the render
-    }
+    // clear a failed render's error (the convention of ofxsRenderFailsUnless, SupportExt's ofxsParamHelpers.h)
+    clearPersistentMessage();
     if (_plugin == eDistortionPluginLensDistortion) {
         if ( ( (paramName == kParamDistortionModel) || (paramName == kParamLens) ) && (args.reason == eChangeUserEdit) ) {
             updateVisibility();

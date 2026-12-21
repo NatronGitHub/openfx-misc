@@ -27,6 +27,7 @@
 #include <cstddef> // std::size_t
 #include <cfloat> // DBL_MAX
 #include <algorithm>
+#include <optional>
 #if defined(_WIN32) || defined(__WIN32__) || defined(WIN32)
 #include <windows.h>
 #endif
@@ -575,14 +576,13 @@ public:
     virtual void changedParam(const InstanceChangedArgs &args,
                               const std::string &paramName) OVERRIDE FINAL
     {
+        CImgFilterPluginHelper<CImgErodeSmoothParams, false>::changedParam(args, paramName);
         if ( (paramName == kParamRange) && (args.reason == eChangeUserEdit) ) {
             double rmin, rmax;
             _range->getValueAtTime(args.time, rmin, rmax);
             if (rmax < rmin) {
                 _range->setValue(rmax, rmin);
             }
-        } else {
-            CImgFilterPluginHelper<CImgErodeSmoothParams, false>::changedParam(args, paramName);
         }
     }
 

@@ -25,6 +25,7 @@
 #include <string>
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 #ifdef __APPLE__
 #ifndef GL_SILENCE_DEPRECATION

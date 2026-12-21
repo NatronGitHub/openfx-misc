@@ -32,6 +32,7 @@
 #include <new> // std::bad_alloc
 #include <vector>
 #include <cstddef> // std::ptrdiff_t, std::size_t
+#include <optional>
 #if defined(_WIN32) || defined(__WIN32__) || defined(WIN32)
 #include <windows.h>
 #endif

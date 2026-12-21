@@ -437,7 +437,8 @@ suites=OfxImageEffectSuite,OfxPropertySuite,OfxParameterSuite,OfxMemorySuite,Ofx
   error from the load action gives a blank menu entry (see TestOpenGL.cpp).
 - after setPersistentMessage(), render is not called again until the message is cleared: plugins
   that may set one call clearPersistentMessage() in changedParam (e.g. SupportExt's
-  ofxsTransform3x3.cpp, Reformat, CImgExpression, CImgMatrix).
+  ofxsTransform3x3.cpp, Reformat, and the CImg filters' CImgFilterPluginHelperBase::changedParam
+  in CImg/CImgFilter.cpp).
 - kOfxActionInstanceChanged is not called when a linked animation changes, so the plugin can not
   cache values that depend on the parameter animation (see ofxsTransform3x3.cpp).
 - the image unique identifier (kOfxImagePropUniqueIdentifier) is "ffffffffffffffff", so it can not

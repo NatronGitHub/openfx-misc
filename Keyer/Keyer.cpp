@@ -1080,6 +1080,8 @@ void
 KeyerPlugin::changedParam(const InstanceChangedArgs &args,
                           const std::string &paramName)
 {
+    // clear a failed render's error (the convention of ofxsRenderFailsUnless, SupportExt's ofxsParamHelpers.h)
+    clearPersistentMessage();
     const double time = args.time;
 
     if ( (paramName == kParamKeyColor) && (args.reason == eChangeUserEdit) ) {

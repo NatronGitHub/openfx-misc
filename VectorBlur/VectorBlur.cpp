@@ -1201,6 +1201,14 @@ private:
     virtual bool getRegionOfDefinition(const RegionOfDefinitionArguments &args, OfxRectD &rod) OVERRIDE FINAL;
     virtual void getClipPreferences(ClipPreferencesSetter &clipPreferences) OVERRIDE FINAL;
     virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL;
+
+    /** @brief clear a failed render's error: connecting another UV input may fix "Cannot find the channels..." */
+    virtual void changedClip(const InstanceChangedArgs &args,
+                             const std::string &clipName) OVERRIDE FINAL
+    {
+        clearPersistentMessage();
+        MultiPlane::MultiPlaneEffect::changedClip(args, clipName);
+    }
 #ifdef OFX_EXTENSIONS_NUKE
     virtual OfxStatus getClipComponents(const ClipComponentsArguments& args, ClipComponentsSetter& clipComponents) OVERRIDE FINAL;
 #endif
@@ -1535,6 +1543,8 @@ VectorBlurPlugin::renderInternal(const RenderArguments &args,
 void
 VectorBlurPlugin::render(const RenderArguments &args)
 {
+    // the error of a previous render: this render sets it again if it still holds
+    clearPersistentMessage();
     // instantiate the render code based on the pixel depth of the dst clip
     BitDepthEnum dstBitDepth    = _dstClip->getPixelDepth();
     const int dstComponentCount  = _dstClip->getPixelComponentCount();
@@ -1788,6 +1798,8 @@ void
 VectorBlurPlugin::changedParam(const InstanceChangedArgs &args,
                                const std::string &paramName)
 {
+    // clear a failed render's error (the convention of ofxsRenderFailsUnless, SupportExt's ofxsParamHelpers.h)
+    clearPersistentMessage();
     if ( (paramName == kParamBlurType) || (paramName == kParamBlurUV) || (paramName == kParamSoftLines) ) {
         updateEnabled();
     }

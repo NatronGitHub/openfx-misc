@@ -2659,6 +2659,8 @@ ScreenKeyerPlugin::changedParam(const InstanceChangedArgs &args,
     if (args.reason == eChangeTime) {
         return;
     }
+    // clear a failed render's error (the convention of ofxsRenderFailsUnless, SupportExt's ofxsParamHelpers.h)
+    clearPersistentMessage();
     if ( (paramName == kParamScreenColor) && (args.reason == eChangeUserEdit) ) {
         // Each user edit of the Screen Colour sets the Screen Balance, unless it was set by hand: 0.95
         // when the blue channel is larger than both red and green (in float, as entered: not the

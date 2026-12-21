@@ -179,6 +179,9 @@ void
 CImgFilterPluginHelperBase::changedParam(const InstanceChangedArgs &args,
                                          const std::string &paramName)
 {
+    // clear a failed render's error (the convention of ofxsRenderFailsUnless, SupportExt's ofxsParamHelpers.h),
+    // the unsupported bit depth error included
+    clearPersistentMessage();
     if ( (paramName == kParamPremult) && (args.reason == eChangeUserEdit) && _premultChanged ) {
         _premultChanged->setValue(true);
     }

@@ -270,6 +270,13 @@ private:
     /* Override the render */
     virtual void render(const RenderArguments &args) OVERRIDE FINAL;
 
+    /** @brief clear a failed render's error (the convention of ofxsRenderFailsUnless, SupportExt's ofxsParamHelpers.h) */
+    virtual void changedParam(const InstanceChangedArgs & /*args*/,
+                              const std::string & /*paramName*/) OVERRIDE FINAL
+    {
+        clearPersistentMessage();
+    }
+
     /* set up and run a processor */
     void setupAndProcess(VectorToColorProcessorBase &, const RenderArguments &args);
 
