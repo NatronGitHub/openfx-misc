@@ -37,6 +37,7 @@
 #include "ofxsNoise.h" // OFX::Noise::hash32
 #include "ofxsPositionInteract.h"
 #include "ofxsThreadSuite.h"
+#include "ofxsTime.h" // OFX::ofxsTimeDomainUnionOfConnectedClips
 
 #include "LightUtils.h" // LightUtils::forRows, LightUtils::maskMean
 
@@ -523,6 +524,8 @@ private:
     virtual bool getRegionOfDefinition(const RegionOfDefinitionArguments &args, OfxRectD &rod) OVERRIDE FINAL;
     virtual void getRegionsOfInterest(const RegionsOfInterestArguments &args, RegionOfInterestSetter &rois) OVERRIDE FINAL;
     virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL;
+    /* the connected Source's frame range, in the general context */
+    virtual bool getTimeDomain(OfxRangeD &range) OVERRIDE FINAL;
 
     template <class PIX, int nComponents, int maxValue>
     void renderForBitDepth(const RenderArguments &args);
@@ -750,6 +753,21 @@ FlarePlugin::getMaskBox(double time,
     box->y2 = light.y + s;
 
     return true;
+}
+
+// The OFX spec calls kOfxImageEffectActionGetTimeDomain in the general context only, where Source is optional, so
+// its default, "the union of all the frame ranges of the non optional input clips, infinite if there are no non
+// optional input clips", would be infinite: the spec's rule applied to the connected Source, its frame range; with
+// no Source connected, the host decides
+// (https://github.com/NatronGitHub/Natron/issues/3010)
+bool
+FlarePlugin::getTimeDomain(OfxRangeD &range)
+{
+    if (getContext() != eContextGeneral) {
+        return false;
+    }
+
+    return ofxsTimeDomainUnionOfConnectedClips({ _srcClip }, range);
 }
 
 // The input's RoD and the project's frame: the flare is drawn over the frame

@@ -33,6 +33,7 @@
 #include "ofxsCoords.h"
 #include "ofxsMacros.h"
 #include "ofxsThreadSuite.h"
+#include "ofxsTime.h" // OFX::ofxsTimeDomainUnionOfConnectedClips
 #include "ofxsMultiThread.h"
 #include "ofxsParamHelpers.h"
 #ifdef OFX_EXTENSIONS_NATRON
@@ -66,7 +67,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 1.1: the kOfxActionUnload of one of TimeBufferRead and TimeBufferWrite no longer frees the buffer map
 //              that the other one, still loaded, uses (it is freed when both are unloaded); the mutex of the
 //              buffer map is created at load (the first instance created it, without a lock);
-//              an Unordered Render value that is not an option (a corrupt project) is Error (#506)
+//              an Unordered Render value that is not an option (a corrupt project) is Error (#506);
+//              TimeBufferRead: in the general context, the time domain is the frame range of the connected Source
+//              (optional), the spec's rule applied to the connected inputs; a host that follows the OFX spec made
+//              it infinite; with no Source connected, the host decides
+//              (https://github.com/NatronGitHub/Natron/issues/3010)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -498,6 +503,8 @@ private:
     virtual void getClipPreferences(ClipPreferencesSetter &clipPreferences) OVERRIDE FINAL;
     virtual bool getRegionOfDefinition(const RegionOfDefinitionArguments &args, OfxRectD &rod) OVERRIDE FINAL;
     virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL;
+    /* the connected Source's frame range, in the general context */
+    virtual bool getTimeDomain(OfxRangeD &range) OVERRIDE FINAL;
 
     enum WaitResultEnum
     {
@@ -695,6 +702,20 @@ TimeBufferReadPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
     }
     clearPersistentMessage();
     clipPreferences.setOutputFrameVarying(true);
+}
+
+// The OFX spec calls kOfxImageEffectActionGetTimeDomain in the general context only, where Source is optional, so
+// its default (the union of the frame ranges of the non-optional inputs) would be infinite: the spec's rule applied
+// to the connected Source, its frame range; with no Source connected, the host decides
+// (https://github.com/NatronGitHub/Natron/issues/3010)
+bool
+TimeBufferReadPlugin::getTimeDomain(OfxRangeD &range)
+{
+    if (getContext() != eContextGeneral) {
+        return false;
+    }
+
+    return ofxsTimeDomainUnionOfConnectedClips({ _srcClip }, range);
 }
 
 bool
