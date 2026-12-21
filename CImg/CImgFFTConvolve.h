@@ -76,6 +76,34 @@ cimgFFTLoad()
 #endif
 }
 
+// The in-place 2D FFT of the complex image (re, im): CImg<cimgpix_t>::FFT(re, im, inverse), with
+// one OpenMP thread. FFTW, and pocketfft except on Windows, have their own threads, and CImg's
+// FFT() only adds OpenMP loops that convert the image to and from the library's buffer: these
+// cost more than they save, and the OpenMP threads that they start keep spinning for a while
+// after each loop, by default (GCC's libgomp), against the FFT's threads. On a slice-based defocus
+// (many FFTs of strips), that made renders with 8 OpenMP threads slower than with 1, on an 8-thread
+// x86-64 host with 2 threads per core. Where the FFT has no threads of its own (pocketfft on
+// Windows, and CImg's pow2 FFT), it runs on one thread.
+static inline void
+cimgFFT(cimg_library::CImg<cimgpix_t>& re,
+        cimg_library::CImg<cimgpix_t>& im,
+        bool inverse)
+{
+#if defined(cimg_use_openmp) && (cimg_use_openmp != 0)
+    // the OpenMP thread count of the calling thread (the nthreads-var ICV of the current task:
+    // the host's other render threads keep theirs), restored on exit (FFT() may throw)
+    struct OneThread
+    {
+        const int threads = omp_get_max_threads();
+        OneThread() { omp_set_num_threads(1); }
+        ~OneThread() { omp_set_num_threads(threads); }
+        OneThread(const OneThread&) = delete;
+        OneThread& operator=(const OneThread&) = delete;
+    } oneThread;
+#endif
+    cimg_library::CImg<cimgpix_t>::FFT(re, im, inverse);
+}
+
 // kernel channels that can be extracted from a Filter pixel
 enum CImgKernelChannelEnum
 {
@@ -250,9 +278,13 @@ cimgConvolveFFT(cimg_library::CImg<cimgpix_t>& img,
     cimg_library::CImg<cimgpix_t> kre(fw, fh, 1, 1, 0), kim(fw, fh, 1, 1, 0);
     kre.draw_image(0, 0, kernel);
     if (scale != 1.) {
-        kre *= (cimgpix_t)scale;
+        // a plain loop: CImg's operator*= is an OpenMP loop (see cimgFFT())
+        const cimgpix_t s = (cimgpix_t)scale;
+        cimg_for(kre, p, cimgpix_t) {
+            *p *= s;
+        }
     }
-    cimg_library::CImg<cimgpix_t>::FFT(kre, kim, false);
+    cimgFFT(kre, kim, false);
     if ( effect.abort() ) {
         return false;
     }
@@ -298,7 +330,7 @@ cimgConvolveFFT(cimg_library::CImg<cimgpix_t>& img,
                 }
             }
         }
-        cimg_library::CImg<cimgpix_t>::FFT(sre, sim, false);
+        cimgFFT(sre, sim, false);
         if ( effect.abort() ) {
             return false;
         }
@@ -314,7 +346,7 @@ cimgConvolveFFT(cimg_library::CImg<cimgpix_t>& img,
                 *pi = a * *qi + b * *qr;
             }
         }
-        cimg_library::CImg<cimgpix_t>::FFT(sre, sim, true);
+        cimgFFT(sre, sim, true);
         if ( effect.abort() ) {
             return false;
         }

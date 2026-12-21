@@ -892,7 +892,7 @@ here, since each one involves several stages.
   is summed pixel by pixel ([`boxRowConvolve()`](../CImgAperture.h#L509-L610)). The FFT convolutions
   zero them, and also the finite pixels so large that a frequency would overflow the float range,
   and add their products by the kernel over their footprints afterwards
-  ([`cimgConvolveFFT()`](../CImgFFTConvolve.h#L217-L372)); the footprint is the kernel pixels that are not
+  ([`cimgConvolveFFT()`](../CImgFFTConvolve.h#L245-L404)); the footprint is the kernel pixels that are not
   zero. An image with a non-finite pixel always takes this FFT path for the Bladed, blend and
   Image filters ([`kernelBlur()`](../CImgAperture.h#L761-L785)), whose direct convolution would also give
   $0\cdot\infty$ = NaN at the zero pixels of the kernel, so both paths give the same footprint.
@@ -947,6 +947,14 @@ area per slice, as a direct convolution would. The memory is the Source ($n_c$ f
 the slice coordinates, the result ($n_c + 1$) and one layer ($n_c + 1$, or $2n_c + 2$), plus
 the FFT buffers.
 
+The threads work within each blur: the direct Disc sums its rows in parallel (OpenMP), and the FFT
+runs with a single OpenMP thread ([`cimgFFT()`](../CImgFFTConvolve.h#L79-L105)), on the threads of
+the FFT library where it has them (FFTW, and pocketfft except on Windows), or else on one thread
+(pocketfft on Windows, and CImg's pow2 FFT). After a parallel region, idle OpenMP threads spin for a
+while by default before they sleep (GCC's runtime), and compete with the work that follows: the
+OpenMP loops of CImg's FFT, around each transform, made a render on a depth gradient, whose large
+blurs take the FFT path, slower with 8 threads than with 1 on GCC.
+
 ## 14. Porting to the GPU
 
 The cost model of section 13 also says where a GPU would help. The render is a short chain of
@@ -975,7 +983,7 @@ constant or shared memory, $(2r + 1)^2$ taps per pixel, and, as on the CPU, the 
 above some radius, set by a cost model measured on the GPU. The Disc ([`boxRowConvolve()`](../CImgAperture.h#L509-L610))
 needs the prefix sums of each row: a parallel scan per row (one workgroup per row, or a
 decoupled look-back scan), then a gather of two prefix values per box. The FFT path
-([`cimgConvolveFFT()`](../CImgFFTConvolve.h#L217-L372)) is a library FFT of the padded layer, a per-frequency
+([`cimgConvolveFFT()`](../CImgFFTConvolve.h#L245-L404)) is a library FFT of the padded layer, a per-frequency
 product with the kernel's FFT, and an inverse FFT: three passes over the padded area $F$, plus the
 kernel's FFT once per slice. Its add-back of the left-out pixels is a scatter; on a GPU it is better
 as a gather, each output pixel looping over the left-out pixels within the kernel radius, found
