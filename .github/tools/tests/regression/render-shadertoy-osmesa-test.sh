@@ -9,7 +9,8 @@
 # time (a failure, after a second run); a hang after an ok report, then a hang before the second
 # run's report (a failure, after a second run); a hang before the report (a failure, no second
 # run); an exit with 1 after an ok report (a failure, no second run); a hang after a report whose
-# top-level "ok" is false, though its actions' "ok" are true (a failure, no second run).
+# top-level "ok" is false, though its actions' "ok" are true (a failure, no second run); on macOS,
+# a bundle without its binary (a failure, nothing rendered).
 # Usage: .github/tools/tests/regression/render-shadertoy-osmesa-test.sh (from anywhere).
 set -eo pipefail
 
@@ -99,4 +100,10 @@ check hang-after-report-then-before 1 2 'timeout: killed after 120s, before writ
 check hang-before-report 1 1 'timeout: killed after 120s, before writing its report'
 check fail-after-report 1 1 'Error: a stub failure'
 check hang-after-bad-report 1 1 'ERROR: context generator, depth short:'
+# (macOS: a missing binary fails, with nothing tested)
+if [ "$(uname)" = Darwin ]; then
+    mv "$work/plugins/Shadertoy.ofx.bundle/Contents/MacOS/Shadertoy.ofx" "$work/Shadertoy.ofx"
+    check pass 1 0 'Shadertoy.ofx: no architecture (lipo -archs failed)'
+    mv "$work/Shadertoy.ofx" "$work/plugins/Shadertoy.ofx.bundle/Contents/MacOS/Shadertoy.ofx"
+fi
 exit $fail

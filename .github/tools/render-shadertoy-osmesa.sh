@@ -137,13 +137,18 @@ run() { # run [ARCH]: describe and render with hostDemo (macOS: as ARCH)
 
 if [ "$(uname)" = Darwin ]; then
     bin=$plugins/Shadertoy.ofx.bundle/Contents/MacOS/Shadertoy.ofx
-    for a in $(lipo -archs "$bin"); do
+    # (a missing binary, or none of its architectures runnable here, fails: nothing tested)
+    archs=$(lipo -archs "$bin") || { echo "ERROR: $bin: no architecture (lipo -archs failed)"; exit 1; }
+    tested=0
+    for a in $archs; do
         if arch "-$a" /usr/bin/true 2> /dev/null; then
             run "$a"
+            tested=1
         else
             echo "== Shadertoy $a: not tested (this machine can't run $a)"
         fi
     done
+    [ "$tested" = 1 ] || { echo "ERROR: no architecture of $bin ($archs) runs here"; exit 1; }
 else
     run
 fi
