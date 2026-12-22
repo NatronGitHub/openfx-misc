@@ -70,8 +70,12 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //     A Screen Type value that is not an option (a corrupt project) fails the render with an error (#506).
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
-#define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+// 2.0 (#557): the weight of the mask (after Invert Mask and Fringe) times Mix is clamped to [0, 1], as in the
+//     reference host: a mask outside [0, 1] no longer extrapolates the effect (version 1 is kept, with the raw mask)
+#define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kVersionMaskClamp 2 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
+#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -146,6 +150,7 @@ protected:
     const Image *_maskImg;
     bool _maskInvert;
     bool _maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
+    MaskClampEnum _maskClamp; // clamp the weight of the mask to [0, 1] (ofxsMaskClampedWeight)
     bool _outputToAlpha;
     double _spillMix;
     double _spillExpand;
@@ -163,6 +168,7 @@ public:
         , _maskImg(NULL)
         , _maskInvert(false)
         , _maskFringe(false)
+        , _maskClamp(MaskClampEnum::eMaskClampNone)
         , _outputToAlpha(false)
         , _spillMix(0.)
         , _spillExpand(0.)
@@ -184,6 +190,8 @@ public:
         _maskInvert = maskInvert;
         _maskFringe = maskFringe;
     }
+
+    void setMaskClamp(MaskClampEnum v) { _maskClamp = v; }
 
     void setSrcImg(const Image *v)
     {
@@ -317,7 +325,8 @@ private:
                 for (int c = 0; c < 4; ++c) {
                     tmpPix[c] *= maxValue;
                 }
-                ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPix, _maskImg != 0, _maskImg, _mix, _maskInvert, dstPix, _maskFringe);
+                ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPix, _maskImg != 0, _maskImg, _mix, _maskInvert, dstPix, _maskFringe,
+                                                                 _maskClamp);
 
                 if (_outputToAlpha) {
                     assert(nComponents == 4);
@@ -339,7 +348,8 @@ class DespillPlugin
 {
 public:
     /** @brief ctor */
-    DespillPlugin(OfxImageEffectHandle handle)
+    DespillPlugin(OfxImageEffectHandle handle,
+                  int majorVersion)
         : ImageEffect(handle)
         , _dstClip(NULL)
         , _srcClip(NULL)
@@ -352,6 +362,7 @@ public:
         , _greenScale(NULL)
         , _blueScale(NULL)
         , _brightness(NULL)
+        , _maskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) )
     {
 
         _dstClip = fetchClip(kOfxImageEffectOutputClipName);
@@ -426,6 +437,7 @@ private:
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
     BooleanParam* _maskFringe; // NULL if there is none (kParamMaskFringe is opt-in)
+    const MaskClampEnum _maskClamp; // the mask clamp of this major version
 };
 
 
@@ -489,6 +501,7 @@ DespillPlugin::setupAndProcess(DespillProcessorBase &processor,
         processor.setMaskImg( mask.get(), maskInvert, (_maskFringe && _maskFringe->getValueAtTime(time)) );
     }
 
+    processor.setMaskClamp(_maskClamp);
     processor.setDstImg( dst.get() );
     processor.setSrcImg( src.get() );
 
@@ -616,10 +629,15 @@ DespillPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
     }
 }
 
-mDeclarePluginFactory(DespillPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(DespillPluginFactory, {ofxsThreadSuiteCheck();}, {});
+
+template<unsigned int majorVersion>
 void
-DespillPluginFactory::describe(ImageEffectDescriptor &desc)
+DespillPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
 {
+    if (majorVersion < kPluginVersionMajor) {
+        desc.setIsObsolete(true);
+    }
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
@@ -649,8 +667,9 @@ DespillPluginFactory::describe(ImageEffectDescriptor &desc)
 #endif
 }
 
+template<unsigned int majorVersion>
 void
-DespillPluginFactory::describeInContext(ImageEffectDescriptor &desc,
+DespillPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc,
                                         ContextEnum context)
 {
     // Source clip only in the filter context
@@ -812,14 +831,18 @@ DespillPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     ofxsMaskMixDescribeParams(desc, page, /*maskFringe=*/ true);
 } // DespillPluginFactory::describeInContext
 
+template<unsigned int majorVersion>
 ImageEffect*
-DespillPluginFactory::createInstance(OfxImageEffectHandle handle,
-                                     ContextEnum /*context*/)
+DespillPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
+                                                   ContextEnum /*context*/)
 {
-    return new DespillPlugin(handle);
+    return new DespillPlugin(handle, majorVersion);
 }
 
-static DespillPluginFactory p(kPluginIdentifier, kPluginVersionMajor, kPluginVersionMinor);
+// version 1 is kept for backward compatibility (the raw mask weight)
+static DespillPluginFactory<1> p1(kPluginIdentifier, kPluginVersionMinorV1);
+static DespillPluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
+mRegisterPluginFactoryInstance(p1)
 mRegisterPluginFactoryInstance(p)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

@@ -71,8 +71,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      (off by default), divides and re-multiplies by 1 - alpha
 // in the current minor versions: the host may not render parts of a frame in parallel (the result depends
 //      on the whole image)
-#define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+// version 2.0 (#557; version 1 kept): the weight of the mask (after Invert Mask and Fringe) times Mix is
+//              clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the
+//              effect (version 1 keeps the raw mask)
+#define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kVersionMaskClamp 2 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
+#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
 
 #define kSupportsComponentRemapping 1
 #define kSupportsTiles 0 // requires the whole image to compute distance
@@ -126,9 +131,11 @@ class CImgDistancePlugin
 {
 public:
 
-    CImgDistancePlugin(OfxImageEffectHandle handle)
+    CImgDistancePlugin(OfxImageEffectHandle handle,
+                       int majorVersion)
     : CImgFilterPluginHelper<CImgDistanceParams, false>(handle, /*usesMask=*/false, kSupportsComponentRemapping, kSupportsTiles, kSupportsMultiResolution, kSupportsRenderScale, /*defaultUnpremult=*/ false)
     {
+        setMaskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) );
         _metric  = fetchChoiceParam(kParamMetric);
         _signed  = fetchBooleanParam(kParamSigned);
         assert(_metric && _signed);
@@ -296,11 +303,16 @@ private:
 };
 
 
-mDeclarePluginFactory(CImgDistancePluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(CImgDistancePluginFactory, {ofxsThreadSuiteCheck();}, {});
 
+template<unsigned int majorVersion>
 void
-CImgDistancePluginFactory::describe(ImageEffectDescriptor& desc)
+CImgDistancePluginFactory<majorVersion>::describe(ImageEffectDescriptor& desc)
 {
+    if (majorVersion < kPluginVersionMajor) {
+        desc.setIsObsolete(true);
+    }
+
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
@@ -327,9 +339,10 @@ CImgDistancePluginFactory::describe(ImageEffectDescriptor& desc)
     desc.setRenderThreadSafety(kRenderThreadSafety);
 }
 
+template<unsigned int majorVersion>
 void
-CImgDistancePluginFactory::describeInContext(ImageEffectDescriptor& desc,
-                                           ContextEnum context)
+CImgDistancePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor& desc,
+                                                         ContextEnum context)
 {
     // create the clips and params
     PageParamDescriptor *page = CImgDistancePlugin::describeInContextBegin(desc, context,
@@ -372,14 +385,18 @@ CImgDistancePluginFactory::describeInContext(ImageEffectDescriptor& desc,
     CImgDistancePlugin::describeInContextEnd(desc, context, page);
 }
 
+template<unsigned int majorVersion>
 ImageEffect*
-CImgDistancePluginFactory::createInstance(OfxImageEffectHandle handle,
-                                        ContextEnum /*context*/)
+CImgDistancePluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
+                                                      ContextEnum /*context*/)
 {
-    return new CImgDistancePlugin(handle);
+    return new CImgDistancePlugin(handle, majorVersion);
 }
 
-static CImgDistancePluginFactory p(kPluginIdentifier, kPluginVersionMajor, kPluginVersionMinor);
+// version 1 is kept for backward compatibility (the raw mask weight)
+static CImgDistancePluginFactory<1> pold(kPluginIdentifier, kPluginVersionMinorV1);
+static CImgDistancePluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
+mRegisterPluginFactoryInstance(pold)
 mRegisterPluginFactoryInstance(p)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

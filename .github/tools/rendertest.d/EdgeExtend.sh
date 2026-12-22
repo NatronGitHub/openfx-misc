@@ -8,4 +8,10 @@ tests+=(
     # Unpremult Result divides by every alpha above 0: a uniform premultiplied colour (0.25, 0.5, 0.75) at alpha
     # 1e-10, whose merged alpha stays below FLT_EPSILON, comes out as that colour (version 4.1 left it undivided, black)
     "EdgeExtend unpremult tiny alpha|eu.cimg.EdgeExtend|filter|float|tol=1e-6+mean=0.25,0.5,0.75,3.2e-9||-i Source=solid:2.5e-11,5e-11,7.5e-11,1e-10 -i Mask=none edgeExtendUnpremult=1"
+    # #557: the weight mask x Mix is clamped to [0, 1] in the current version: a mask of 1.5 renders as a
+    # mask of 1, a mask of -0.5 as the source; the obsolete version 4 extrapolates the effect
+    "EdgeExtend mask 1|eu.cimg.EdgeExtend|filter|float|tol=1e-5+mean=0.5,1,1.5,1+max=0.5,1,1.5,1||-i Mask=solid:1,1,1,1 -i Source=solid:0.25,0.5,0.75,0.5 edgeExtendSize=0.1"
+    "EdgeExtend mask 1.5|eu.cimg.EdgeExtend|filter|float|tol=1e-5+mean=0.5,1,1.5,1+max=0.5,1,1.5,1||-i Mask=solid:1.5,1.5,1.5,1.5 -i Source=solid:0.25,0.5,0.75,0.5 edgeExtendSize=0.1"
+    "EdgeExtend mask -0.5|eu.cimg.EdgeExtend|filter|float|tol=1e-5+mean=0.25,0.5,0.75,0.5+max=0.25,0.5,0.75,0.5||-i Mask=solid:-0.5,-0.5,-0.5,-0.5 -i Source=solid:0.25,0.5,0.75,0.5 edgeExtendSize=0.1"
+    "EdgeExtend 4 mask 1.5|eu.cimg.EdgeExtend|filter|float|tol=1e-5+mean=0.625,1.25,1.875,1.25+max=0.625,1.25,1.875,1.25||-m 4 -i Mask=solid:1.5,1.5,1.5,1.5 -i Source=solid:0.25,0.5,0.75,0.5 edgeExtendSize=0.1"
 )

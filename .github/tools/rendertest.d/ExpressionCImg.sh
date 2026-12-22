@@ -84,4 +84,10 @@ tests+=(
     # F the offset of its first value, x+w*(y+h*c); the last chunk starts at 63/64 of the
     # 720*576*4 values, at 1632960, and the red mean is 0.25 + 1632959.75/(720*576).
     "CImgExpression merge() chunk order|net.sf.cimg.CImgExpression|filter|float|mean=4.187499,0.5,0.75,1+tol=0.000001||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none expression=*begin(F=-1);if(F<0,F=x+w*(y+h*c));end(merge(F,=);i(0,0,0,0)=F);i"
+    # #557: the weight mask x Mix is clamped to [0, 1] in the current version: a mask of 1.5 renders as a
+    # mask of 1, a mask of -0.5 as the source; the obsolete version 2 extrapolates the effect
+    "CImgExpression mask 1|net.sf.cimg.CImgExpression|filter|float|tol=1e-5+mean=0.75,0.5,0.25,0+max=0.75,0.5,0.25,0||-i Mask=solid:1,1,1,1 -i Source=solid:0.25,0.5,0.75,1 expression=1-i"
+    "CImgExpression mask 1.5|net.sf.cimg.CImgExpression|filter|float|tol=1e-5+mean=0.75,0.5,0.25,0+max=0.75,0.5,0.25,0||-i Mask=solid:1.5,1.5,1.5,1.5 -i Source=solid:0.25,0.5,0.75,1 expression=1-i"
+    "CImgExpression mask -0.5|net.sf.cimg.CImgExpression|filter|float|tol=1e-5+mean=0.25,0.5,0.75,1+max=0.25,0.5,0.75,1||-i Mask=solid:-0.5,-0.5,-0.5,-0.5 -i Source=solid:0.25,0.5,0.75,1 expression=1-i"
+    "CImgExpression 2 mask 1.5|net.sf.cimg.CImgExpression|filter|float|tol=1e-5+mean=1,0.5,0,-0.5+max=1,0.5,0,-0.5||-m 2 -i Mask=solid:1.5,1.5,1.5,1.5 -i Source=solid:0.25,0.5,0.75,1 expression=1-i"
 )

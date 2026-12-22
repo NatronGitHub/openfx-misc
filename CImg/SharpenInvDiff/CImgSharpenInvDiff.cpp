@@ -60,8 +60,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      (off by default), divides and re-multiplies by 1 - alpha
 // in the current minor versions: the host may not render parts of a frame in parallel (the result depends
 //      on the whole image)
-#define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+// version 3.0 (#557; version 2 kept): the weight of the mask (after Invert Mask and Fringe) times Mix is
+//              clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the
+//              effect (version 2 keeps the raw mask)
+#define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kVersionMaskClamp 3 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
+#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV2 1 // the minor version of the obsolete version 2
 
 #define kSupportsComponentRemapping 1
 #define kSupportsTiles 0 // a maximum computation is done in sharpen, tiling is theoretically not possible (although gmicol uses a 24 pixel overlap)
@@ -103,9 +108,11 @@ class CImgSharpenInvDiffPlugin
 {
 public:
 
-    CImgSharpenInvDiffPlugin(OfxImageEffectHandle handle)
+    CImgSharpenInvDiffPlugin(OfxImageEffectHandle handle,
+                             int majorVersion)
         : CImgFilterPluginHelper<CImgSharpenInvDiffParams, false>(handle, /*usesMask=*/false, kSupportsComponentRemapping, kSupportsTiles, kSupportsMultiResolution, kSupportsRenderScale, /*defaultUnpremult=*/ true)
     {
+        setMaskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) );
         _amplitude  = fetchDoubleParam(kParamAmplitude);
         _iterations = fetchIntParam(kParamIterations);
         assert(_amplitude && _iterations);
@@ -221,11 +228,16 @@ private:
 };
 
 
-mDeclarePluginFactory(CImgSharpenInvDiffPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(CImgSharpenInvDiffPluginFactory, {ofxsThreadSuiteCheck();}, {});
 
+template<unsigned int majorVersion>
 void
-CImgSharpenInvDiffPluginFactory::describe(ImageEffectDescriptor& desc)
+CImgSharpenInvDiffPluginFactory<majorVersion>::describe(ImageEffectDescriptor& desc)
 {
+    if (majorVersion < kPluginVersionMajor) {
+        desc.setIsObsolete(true);
+    }
+
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
@@ -252,9 +264,10 @@ CImgSharpenInvDiffPluginFactory::describe(ImageEffectDescriptor& desc)
     desc.setRenderThreadSafety(kRenderThreadSafety);
 }
 
+template<unsigned int majorVersion>
 void
-CImgSharpenInvDiffPluginFactory::describeInContext(ImageEffectDescriptor& desc,
-                                                   ContextEnum context)
+CImgSharpenInvDiffPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor& desc,
+                                                                 ContextEnum context)
 {
     // create the clips and params
     PageParamDescriptor *page = CImgSharpenInvDiffPlugin::describeInContextBegin(desc, context,
@@ -294,14 +307,18 @@ CImgSharpenInvDiffPluginFactory::describeInContext(ImageEffectDescriptor& desc,
     CImgSharpenInvDiffPlugin::describeInContextEnd(desc, context, page);
 }
 
+template<unsigned int majorVersion>
 ImageEffect*
-CImgSharpenInvDiffPluginFactory::createInstance(OfxImageEffectHandle handle,
-                                                ContextEnum /*context*/)
+CImgSharpenInvDiffPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
+                                                              ContextEnum /*context*/)
 {
-    return new CImgSharpenInvDiffPlugin(handle);
+    return new CImgSharpenInvDiffPlugin(handle, majorVersion);
 }
 
-static CImgSharpenInvDiffPluginFactory p(kPluginIdentifier, kPluginVersionMajor, kPluginVersionMinor);
+// version 2 is kept for backward compatibility (the raw mask weight)
+static CImgSharpenInvDiffPluginFactory<2> pold(kPluginIdentifier, kPluginVersionMinorV2);
+static CImgSharpenInvDiffPluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
+mRegisterPluginFactoryInstance(pold)
 mRegisterPluginFactoryInstance(p)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

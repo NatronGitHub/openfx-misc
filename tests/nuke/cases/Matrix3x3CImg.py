@@ -1,6 +1,6 @@
 """The compatibility cases of Matrix3x3CImg (eu.cimg.CImgMatrix3x3)."""
 
-from cases.common import Script, case
+from cases.common import MASKED, Script, case
 
 CASES = []
 
@@ -18,6 +18,16 @@ CASES += [
                                     "matrix22": 4, "matrix23": -1,
                                     "matrix32": -1}),
          input="ramp", channels="rgba", tolerance=1e-4),
+    # the weight mask x Mix is clamped to [0, 1] (#557)
+    case("Matrix Laplacian, normalize off, mask -0.5 to 1.5",
+         ("Matrix", dict(MASKED,
+                         matrix=Script("{0 -1 0} {-1 4 -1} {0 -1 0}"))),
+         ("eu.cimg.CImgMatrix3x3", {"matrix12": -1, "matrix21": -1,
+                                    "matrix22": 4, "matrix23": -1,
+                                    "matrix32": -1}),
+         nuke_inputs=["checker", "mask_beyond"],
+         clips={"Source": "checker", "Mask": "mask_beyond"},
+         channels="rgba", tolerance=1e-4),
 ]
 
 # Parameter order (test_param_order.py).

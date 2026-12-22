@@ -224,8 +224,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // in the current minor versions: in the general context, the time domain is the frame range of the connected Source
 //      (optional; the Mask never counts), the spec's rule applied to the connected non-mask inputs; a host that
 //      follows the OFX spec made it infinite; with no Source connected, the host decides (Natron#3010)
-#define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 2 // Increment this when you have fixed a bug or made it faster.
+// version 3.0 (#557; version 2 kept): the weight of the mask (after Invert Mask and Fringe) times Mix is
+//              clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the
+//              effect (version 2 keeps the raw mask)
+#define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kVersionMaskClamp 3 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
+#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV2 2 // the minor version of the obsolete version 2
 
 #define kSupportsComponentRemapping 0 // components may be used in the expression, even if not processed
 #define kSupportsTiles 0 // Expression effect can only be computed on the whole image
@@ -263,9 +268,11 @@ class CImgExpressionPlugin
 {
 public:
 
-    CImgExpressionPlugin(OfxImageEffectHandle handle)
+    CImgExpressionPlugin(OfxImageEffectHandle handle,
+                         int majorVersion)
         : CImgFilterPluginHelper<CImgExpressionParams, true>(handle, /*usesMask=*/false, kSupportsComponentRemapping, kSupportsTiles, kSupportsMultiResolution, kSupportsRenderScale, /*defaultUnpremult=*/ true)
     {
+        setMaskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) );
         _expr  = fetchStringParam(kParamExpression);
         assert(_expr);
     }
@@ -429,11 +436,16 @@ private:
 };
 
 
-mDeclarePluginFactory(CImgExpressionPluginFactory, {ofxsThreadSuiteCheck(); cimgFFTLoad();}, {});
+mDeclarePluginFactoryVersioned(CImgExpressionPluginFactory, {ofxsThreadSuiteCheck(); cimgFFTLoad();}, {});
 
+template<unsigned int majorVersion>
 void
-CImgExpressionPluginFactory::describe(ImageEffectDescriptor& desc)
+CImgExpressionPluginFactory<majorVersion>::describe(ImageEffectDescriptor& desc)
 {
+    if (majorVersion < kPluginVersionMajor) {
+        desc.setIsObsolete(true);
+    }
+
     // basic labels
     desc.setLabels(kPluginName, "G'MIC Expr", kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
@@ -465,9 +477,10 @@ CImgExpressionPluginFactory::describe(ImageEffectDescriptor& desc)
     desc.setRenderThreadSafety(kRenderThreadSafety);
 }
 
+template<unsigned int majorVersion>
 void
-CImgExpressionPluginFactory::describeInContext(ImageEffectDescriptor& desc,
-                                               ContextEnum context)
+CImgExpressionPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor& desc,
+                                                             ContextEnum context)
 {
     // create the clips and params
     PageParamDescriptor *page = CImgExpressionPlugin::describeInContextBegin(desc, context,
@@ -501,14 +514,18 @@ CImgExpressionPluginFactory::describeInContext(ImageEffectDescriptor& desc,
     CImgExpressionPlugin::describeInContextEnd(desc, context, page);
 }
 
+template<unsigned int majorVersion>
 ImageEffect*
-CImgExpressionPluginFactory::createInstance(OfxImageEffectHandle handle,
-                                            ContextEnum /*context*/)
+CImgExpressionPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
+                                                          ContextEnum /*context*/)
 {
-    return new CImgExpressionPlugin(handle);
+    return new CImgExpressionPlugin(handle, majorVersion);
 }
 
-static CImgExpressionPluginFactory p(kPluginIdentifier, kPluginVersionMajor, kPluginVersionMinor);
+// version 2 is kept for backward compatibility (the raw mask weight)
+static CImgExpressionPluginFactory<2> pold(kPluginIdentifier, kPluginVersionMinorV2);
+static CImgExpressionPluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
+mRegisterPluginFactoryInstance(pold)
 mRegisterPluginFactoryInstance(p)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

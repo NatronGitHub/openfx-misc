@@ -66,8 +66,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      (off by default), divides and re-multiplies by 1 - alpha
 // in the current minor versions: the host may not render parts of a frame in parallel (the result depends
 //      on the whole image)
-#define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+// version 3.0 (#557; version 2 kept): the weight of the mask (after Invert Mask and Fringe) times Mix is
+//              clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the
+//              effect (version 2 keeps the raw mask)
+#define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kVersionMaskClamp 3 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
+#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV2 1 // the minor version of the obsolete version 2
 
 #define kPluginGuidedName          "SmoothBilateralGuidedCImg"
 #define kPluginGuidedIdentifier    "net.sf.cimg.CImgBilateralGuided"
@@ -135,9 +140,11 @@ class CImgBilateralPlugin
 {
 public:
 
-    CImgBilateralPlugin(OfxImageEffectHandle handle)
+    CImgBilateralPlugin(OfxImageEffectHandle handle,
+                        int majorVersion)
         : CImgFilterPluginHelper<CImgBilateralParams, false>(handle, /*usesMask=*/false, kSupportsComponentRemapping, kSupportsTiles, kSupportsMultiResolution, kSupportsRenderScale, /*defaultUnpremult=*/ true)
     {
+        setMaskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) );
         _sigma_s  = fetchDoubleParam(kParamSigmaS);
         _sigma_r  = fetchDoubleParam(kParamSigmaR);
         _iterations = fetchIntParam(kParamIterations);
@@ -277,11 +284,16 @@ private:
     IntParam *_iterations;
 };
 
-mDeclarePluginFactory(CImgBilateralPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(CImgBilateralPluginFactory, {ofxsThreadSuiteCheck();}, {});
 
+template<unsigned int majorVersion>
 void
-CImgBilateralPluginFactory::describe(ImageEffectDescriptor& desc)
+CImgBilateralPluginFactory<majorVersion>::describe(ImageEffectDescriptor& desc)
 {
+    if (majorVersion < kPluginVersionMajor) {
+        desc.setIsObsolete(true);
+    }
+
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
@@ -308,9 +320,10 @@ CImgBilateralPluginFactory::describe(ImageEffectDescriptor& desc)
     desc.setRenderThreadSafety(kRenderThreadSafety);
 }
 
+template<unsigned int majorVersion>
 void
-CImgBilateralPluginFactory::describeInContext(ImageEffectDescriptor& desc,
-                                              ContextEnum context)
+CImgBilateralPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor& desc,
+                                                            ContextEnum context)
 {
     // create the clips and params
     PageParamDescriptor *page = CImgBilateralPlugin::describeInContextBegin(desc, context,
@@ -362,11 +375,12 @@ CImgBilateralPluginFactory::describeInContext(ImageEffectDescriptor& desc,
     CImgBilateralPlugin::describeInContextEnd(desc, context, page);
 } // CImgBilateralPluginFactory::describeInContext
 
+template<unsigned int majorVersion>
 ImageEffect*
-CImgBilateralPluginFactory::createInstance(OfxImageEffectHandle handle,
-                                           ContextEnum /*context*/)
+CImgBilateralPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
+                                                         ContextEnum /*context*/)
 {
-    return new CImgBilateralPlugin(handle);
+    return new CImgBilateralPlugin(handle, majorVersion);
 }
 
 mDeclarePluginFactoryVersioned(CImgBilateralGuidedPluginFactory, {ofxsThreadSuiteCheck();}, {});
@@ -467,10 +481,13 @@ CImgBilateralGuidedPluginFactory<majorVersion>::createInstance(OfxImageEffectHan
     return new CImgBilateralGuidedPlugin(handle, majorVersion);
 }
 
-static CImgBilateralPluginFactory p1(kPluginIdentifier, kPluginVersionMajor, kPluginVersionMinor);
+// version 2 is kept for backward compatibility (the raw mask weight)
+static CImgBilateralPluginFactory<2> p1old(kPluginIdentifier, kPluginVersionMinorV2);
+static CImgBilateralPluginFactory<kPluginVersionMajor> p1(kPluginIdentifier, kPluginVersionMinor);
 // BilateralGuided version 2 is kept for backward compatibility (Mix is ignored)
 static CImgBilateralGuidedPluginFactory<2> p2old(kPluginGuidedIdentifier, 1);
 static CImgBilateralGuidedPluginFactory<kPluginGuidedVersionMajor> p2(kPluginGuidedIdentifier, kPluginGuidedVersionMinor);
+mRegisterPluginFactoryInstance(p1old)
 mRegisterPluginFactoryInstance(p1)
 mRegisterPluginFactoryInstance(p2old)
 mRegisterPluginFactoryInstance(p2)

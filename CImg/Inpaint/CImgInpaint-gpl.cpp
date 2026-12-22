@@ -77,8 +77,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      (off by default), divides and re-multiplies by 1 - alpha
 // in the current minor versions: the host may not render parts of a frame in parallel (the result depends
 //      on the whole image)
-#define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+// version 2.0 (#557; version 1 kept): the weight of the mask (after Invert Mask and Fringe) times Mix is
+//              clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the
+//              effect (version 1 keeps the raw mask)
+#define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kVersionMaskClamp 2 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
+#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
 
 #define kSupportsComponentRemapping 1
 #define kSupportsTiles 0 // requires the whole image to search for patches, which may be far away (how far exactly?)
@@ -147,9 +152,11 @@ class CImgInpaintPlugin
 {
 public:
 
-    CImgInpaintPlugin(OfxImageEffectHandle handle)
+    CImgInpaintPlugin(OfxImageEffectHandle handle,
+                      int majorVersion)
         : CImgFilterPluginHelper<CImgInpaintParams, false>(handle, /*usesMask=*/true, kSupportsComponentRemapping, kSupportsTiles, kSupportsMultiResolution, kSupportsRenderScale, /*defaultUnpremult=*/ true)
     {
+        setMaskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) );
         _patch_size      = fetchIntParam(kParamPatchSize);
         _lookup_size     = fetchDoubleParam(kParamLookupSize);
         _lookup_factor   = fetchDoubleParam(kParamLookupFactor);
@@ -243,11 +250,16 @@ private:
 };
 
 
-mDeclarePluginFactory(CImgInpaintPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(CImgInpaintPluginFactory, {ofxsThreadSuiteCheck();}, {});
 
+template<unsigned int majorVersion>
 void
-CImgInpaintPluginFactory::describe(ImageEffectDescriptor& desc)
+CImgInpaintPluginFactory<majorVersion>::describe(ImageEffectDescriptor& desc)
 {
+    if (majorVersion < kPluginVersionMajor) {
+        desc.setIsObsolete(true);
+    }
+
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
@@ -274,9 +286,10 @@ CImgInpaintPluginFactory::describe(ImageEffectDescriptor& desc)
     desc.setRenderThreadSafety(kRenderThreadSafety);
 }
 
+template<unsigned int majorVersion>
 void
-CImgInpaintPluginFactory::describeInContext(ImageEffectDescriptor& desc,
-                                           ContextEnum context)
+CImgInpaintPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor& desc,
+                                                         ContextEnum context)
 {
     // create the clips and params
     PageParamDescriptor *page = CImgInpaintPlugin::describeInContextBegin(desc, context,
@@ -375,14 +388,18 @@ CImgInpaintPluginFactory::describeInContext(ImageEffectDescriptor& desc,
     CImgInpaintPlugin::describeInContextEnd(desc, context, page);
 } // CImgInpaintPluginFactory::describeInContext
 
+template<unsigned int majorVersion>
 ImageEffect*
-CImgInpaintPluginFactory::createInstance(OfxImageEffectHandle handle,
-                                        ContextEnum /*context*/)
+CImgInpaintPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
+                                                      ContextEnum /*context*/)
 {
-    return new CImgInpaintPlugin(handle);
+    return new CImgInpaintPlugin(handle, majorVersion);
 }
 
-static CImgInpaintPluginFactory p(kPluginIdentifier, kPluginVersionMajor, kPluginVersionMinor);
+// version 1 is kept for backward compatibility (the raw mask weight)
+static CImgInpaintPluginFactory<1> pold(kPluginIdentifier, kPluginVersionMinorV1);
+static CImgInpaintPluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
+mRegisterPluginFactoryInstance(pold)
 mRegisterPluginFactoryInstance(p)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

@@ -65,8 +65,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      (off by default) applies the effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult, where there is one
 //      (off by default), divides and re-multiplies by 1 - alpha
-#define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+// version 3.0 (#557; version 2 kept): the weight of the mask (after Invert Mask and Fringe) times Mix is
+//              clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the
+//              effect (version 2 keeps the raw mask)
+#define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kVersionMaskClamp 3 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
+#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV2 1 // the minor version of the obsolete version 2
 
 #define kSupportsComponentRemapping 1
 #define kSupportsTiles 1
@@ -114,9 +119,11 @@ class CImgGuidedPlugin
 {
 public:
 
-    CImgGuidedPlugin(OfxImageEffectHandle handle)
+    CImgGuidedPlugin(OfxImageEffectHandle handle,
+                     int majorVersion)
         : CImgFilterPluginHelper<CImgGuidedParams, false>(handle, /*usesMask=*/false, kSupportsComponentRemapping, kSupportsTiles, kSupportsMultiResolution, kSupportsRenderScale, /*defaultUnpremult=*/ true)
     {
+        setMaskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) );
         _radius  = fetchIntParam(kParamRadius);
         _epsilon  = fetchDoubleParam(kParamEpsilon);
         _iterations = fetchIntParam(kParamIterations);
@@ -182,11 +189,16 @@ private:
 };
 
 
-mDeclarePluginFactory(CImgGuidedPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(CImgGuidedPluginFactory, {ofxsThreadSuiteCheck();}, {});
 
+template<unsigned int majorVersion>
 void
-CImgGuidedPluginFactory::describe(ImageEffectDescriptor& desc)
+CImgGuidedPluginFactory<majorVersion>::describe(ImageEffectDescriptor& desc)
 {
+    if (majorVersion < kPluginVersionMajor) {
+        desc.setIsObsolete(true);
+    }
+
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
@@ -213,9 +225,10 @@ CImgGuidedPluginFactory::describe(ImageEffectDescriptor& desc)
     desc.setRenderThreadSafety(kRenderThreadSafety);
 }
 
+template<unsigned int majorVersion>
 void
-CImgGuidedPluginFactory::describeInContext(ImageEffectDescriptor& desc,
-                                           ContextEnum context)
+CImgGuidedPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor& desc,
+                                                         ContextEnum context)
 {
     // create the clips and params
     PageParamDescriptor *page = CImgGuidedPlugin::describeInContextBegin(desc, context,
@@ -266,14 +279,18 @@ CImgGuidedPluginFactory::describeInContext(ImageEffectDescriptor& desc,
     CImgGuidedPlugin::describeInContextEnd(desc, context, page);
 } // CImgGuidedPluginFactory::describeInContext
 
+template<unsigned int majorVersion>
 ImageEffect*
-CImgGuidedPluginFactory::createInstance(OfxImageEffectHandle handle,
-                                        ContextEnum /*context*/)
+CImgGuidedPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
+                                                      ContextEnum /*context*/)
 {
-    return new CImgGuidedPlugin(handle);
+    return new CImgGuidedPlugin(handle, majorVersion);
 }
 
-static CImgGuidedPluginFactory p(kPluginIdentifier, kPluginVersionMajor, kPluginVersionMinor);
+// version 2 is kept for backward compatibility (the raw mask weight)
+static CImgGuidedPluginFactory<2> pold(kPluginIdentifier, kPluginVersionMinorV2);
+static CImgGuidedPluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
+mRegisterPluginFactoryInstance(pold)
 mRegisterPluginFactoryInstance(p)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

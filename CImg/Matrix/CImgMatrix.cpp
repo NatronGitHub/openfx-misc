@@ -62,8 +62,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      (off by default) applies the effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult, where there is one
 //      (off by default), divides and re-multiplies by 1 - alpha
-#define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+// version 2.0 (#557; version 1 kept): the weight of the mask (after Invert Mask and Fringe) times Mix is
+//              clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the
+//              effect (version 1 keeps the raw mask)
+#define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kVersionMaskClamp 2 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
+#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
 
 #define kSupportsComponentRemapping 1
 #define kSupportsTiles 1
@@ -117,9 +122,11 @@ class CImgMatrixPlugin
 {
 public:
 
-    CImgMatrixPlugin(OfxImageEffectHandle handle)
+    CImgMatrixPlugin(OfxImageEffectHandle handle,
+                     int majorVersion)
     : CImgFilterPluginHelper<CImgMatrixParams<dim>, false>(handle, /*usesMask=*/false, kSupportsComponentRemapping, kSupportsTiles, kSupportsMultiResolution, kSupportsRenderScale, /*defaultUnpremult=*/ false)
     {
+        this->setMaskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) );
         for (int i = 0; i < dim; ++i) {
             for (int j = 0; j < dim; ++j) {
                 _coeff[i*dim + j] = ImageEffect::fetchDoubleParam(std::string(kParamMatrix) + (char)('1' + i) + (char)('1' + j));
@@ -284,13 +291,14 @@ private:
 
 
 //mDeclarePluginFactory(CImgMatrixPluginFactory, {ofxsThreadSuiteCheck();}, {});
-template<int dim>
+// one class per size and major version: the OFX support library keeps the plug-in's identity per factory class
+template<int dim, unsigned int majorVersion>
 class CImgMatrixPluginFactory
-: public PluginFactoryHelper<CImgMatrixPluginFactory<dim> >
+: public PluginFactoryHelper<CImgMatrixPluginFactory<dim, majorVersion> >
 {
 public:
-    CImgMatrixPluginFactory(const std::string & id, unsigned int verMaj, unsigned int verMin)
-    : PluginFactoryHelper<CImgMatrixPluginFactory<dim> >(id, verMaj, verMin)
+    CImgMatrixPluginFactory(const std::string & id, unsigned int verMin)
+    : PluginFactoryHelper<CImgMatrixPluginFactory<dim, majorVersion> >(id, majorVersion, verMin)
     {
     }
 
@@ -300,10 +308,14 @@ public:
     virtual ImageEffect* createInstance(OfxImageEffectHandle handle, ContextEnum context) OVERRIDE FINAL;
 };
 
-template<int dim>
+template<int dim, unsigned int majorVersion>
 void
-CImgMatrixPluginFactory<dim>::describe(ImageEffectDescriptor& desc)
+CImgMatrixPluginFactory<dim, majorVersion>::describe(ImageEffectDescriptor& desc)
 {
+    if (majorVersion < kPluginVersionMajor) {
+        desc.setIsObsolete(true);
+    }
+
     // basic labels
     std::string pluginName(kPluginName);
     std::replace( pluginName.begin(), pluginName.end(), '0', (char)('0' + dim));
@@ -332,10 +344,10 @@ CImgMatrixPluginFactory<dim>::describe(ImageEffectDescriptor& desc)
     desc.setRenderThreadSafety(kRenderThreadSafety);
 }
 
-template<int dim>
+template<int dim, unsigned int majorVersion>
 void
-CImgMatrixPluginFactory<dim>::describeInContext(ImageEffectDescriptor& desc,
-                                           ContextEnum context)
+CImgMatrixPluginFactory<dim, majorVersion>::describeInContext(ImageEffectDescriptor& desc,
+                                                         ContextEnum context)
 {
     // create the clips and params
     PageParamDescriptor *page = CImgMatrixPlugin<dim>::describeInContextBegin(desc, context,
@@ -389,16 +401,21 @@ CImgMatrixPluginFactory<dim>::describeInContext(ImageEffectDescriptor& desc,
     CImgMatrixPlugin<dim>::describeInContextEnd(desc, context, page);
 }
 
-template<int dim>
+template<int dim, unsigned int majorVersion>
 ImageEffect*
-CImgMatrixPluginFactory<dim>::createInstance(OfxImageEffectHandle handle,
-                                        ContextEnum /*context*/)
+CImgMatrixPluginFactory<dim, majorVersion>::createInstance(OfxImageEffectHandle handle,
+                                                      ContextEnum /*context*/)
 {
-    return new CImgMatrixPlugin<dim>(handle);
+    return new CImgMatrixPlugin<dim>(handle, majorVersion);
 }
 
-static CImgMatrixPluginFactory<3> p3(kPluginIdentifier "3x3", kPluginVersionMajor, kPluginVersionMinor);
-static CImgMatrixPluginFactory<5> p5(kPluginIdentifier "5x5", kPluginVersionMajor, kPluginVersionMinor);
+// version 1 is kept for backward compatibility (the raw mask weight)
+static CImgMatrixPluginFactory<3, 1> p3old(kPluginIdentifier "3x3", kPluginVersionMinorV1);
+static CImgMatrixPluginFactory<5, 1> p5old(kPluginIdentifier "5x5", kPluginVersionMinorV1);
+static CImgMatrixPluginFactory<3, kPluginVersionMajor> p3(kPluginIdentifier "3x3", kPluginVersionMinor);
+static CImgMatrixPluginFactory<5, kPluginVersionMajor> p5(kPluginIdentifier "5x5", kPluginVersionMinor);
+mRegisterPluginFactoryInstance(p3old)
+mRegisterPluginFactoryInstance(p5old)
 mRegisterPluginFactoryInstance(p3)
 mRegisterPluginFactoryInstance(p5)
 
