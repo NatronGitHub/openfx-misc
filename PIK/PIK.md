@@ -593,23 +593,16 @@ Version 1 keeps the mask and Source rules that PIK had before (see the versions 
 PIKColor was compared with the reference host's clean-plate group on a 128 by 96 blue screen with
 three hard-edged subjects (radii 4, 9 and 24 pixels), by default and with Erode 0.5, 2 and 4.5,
 Patch Black 1 (with and without Filter), Patch Black 2.5 with Erode 1.5, and Size 4 with Patch
-Black 3. The colour outside the subjects agrees within $2\times10^{-4}$, and the alpha within
-$10^{-4}$, except with Erode 0.5, where the edge of the matte differs by up to 0.002: ErodeBlur's
-own documented difference at sizes up to 1 pixel.
+Black 3. In every configuration, the colour agrees within $6\times10^{-7}$, inside the subjects as
+well as outside, and the alpha within $6\times10^{-6}$, except with Erode 0.5, where the edge of the
+matte differs by up to 0.002: ErodeBlur's own documented difference at sizes up to 1 pixel.
 
-The colour differs inside the largest subject, at the edge of its black hole. There the blurred
-screen matte that the plate is divided by is not 0 but tiny, $10^{-9}$ to $10^{-7}$ (below the
-float epsilon, $1.2\times10^{-7}$). PIKColor's Unpremult leaves the colour of such a pixel
-undivided, so it stays black, while the reference divides it and gets the screen colour of that
-place: by default, a one-pixel ring of 16 pixels around the hole, black in PIKColor and the screen
-colour in the reference (a difference of up to 0.7), 44 pixels with Erode 2 and 68 with Erode 4.5.
-Divided, these pixels agree with the reference within $1.1\times10^{-7}$; where the blurred matte is
-exactly 0, both are black. With Patch Black the ring is not a hole (its red is tiny but not 0), but
-it still shows. The soft edge of the grown hole mask lets $1 - w$ of the black ring through ($w$,
-the weight of the grown mask there, one pixel from the hole: about 0.97 with Filter, 0.90 without,
-at Size 10 and Patch Black 1), and the wide blur of the patch averages it in, so the patched inside
-of the subject differs by up to 0.03 with Filter and 0.08 with Filter off, the most on the ring
-(0.01 elsewhere). Size 4 with Patch Black 3 agrees everywhere.
+Inside the largest subject, at the edge of its black hole, the blurred screen matte that the plate
+is divided by is not 0 but tiny, $10^{-9}$ to $10^{-7}$ (below the float epsilon,
+$1.2\times10^{-7}$). PIKColor's Unpremult (version 3) divides by every matte between 0 and 1,
+however small, so these pixels get the screen colour of that place, as in the reference; where the
+blurred matte is exactly 0, both are black. An Unpremult that left these pixels black would make a
+black ring there, which Patch Black would then blur into the patched inside of the subject.
 
 ## Origins
 
