@@ -2776,24 +2776,30 @@ public:
             _uvChannels[eUVChannelAlpha] = fetchChoiceParam(kParamChannelA);
             _uvChannels[eUVChannelBlur] = fetchChoiceParam(kParamChannelBlur);
             if (gIsMultiPlaneV1 || gIsMultiPlaneV2) {
-
+                // each menu keeps its selected option when the input loses that layer (keepMissingOption): the
+                // render then fails, rather than reading the option that the host selects in its place (Natron
+                // 2.6 selects the menu's default)
                 {
                     FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
+                    args.keepMissingOption = true;
                     args.dependsClips.push_back(_uvClip);
                     fetchDynamicMultiplaneChoiceParameter(kParamChannelU, args);
                 }
                 {
                     FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
+                    args.keepMissingOption = true;
                     args.dependsClips.push_back(_uvClip);
                     fetchDynamicMultiplaneChoiceParameter(kParamChannelV, args);
                 }
                 {
                     FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
+                    args.keepMissingOption = true;
                     args.dependsClips.push_back(_uvClip);
                     fetchDynamicMultiplaneChoiceParameter(kParamChannelA, args);
                 }
                 {
                     FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
+                    args.keepMissingOption = true;
                     args.dependsClips.push_back(_uvClip);
                     fetchDynamicMultiplaneChoiceParameter(kParamChannelBlur, args);
                 }

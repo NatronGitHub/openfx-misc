@@ -456,14 +456,17 @@ public:
         assert(_clampAlpha || !isPremult);
 
         if (gIsMultiplanar) {
-
+            // each menu keeps its selected option when the input loses that layer (keepMissingOption): the render then
+            // fails, rather than reading the option that the host selects in its place (Natron 2.6 selects the default)
             {
                 FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
+                args.keepMissingOption = true;
                 args.dependsClips.push_back(_srcClip);
                 fetchDynamicMultiplaneChoiceParameter(kParamPremultChannel, args);
             }
             {
                 FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForOutputPlane();
+                args.keepMissingOption = true;
                 args.dependsClips.push_back(_srcClip);
                 fetchDynamicMultiplaneChoiceParameter(kParamInputPlane, args);
             }
