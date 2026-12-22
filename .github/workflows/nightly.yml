@@ -78,7 +78,7 @@ env:
   # The osmesa-install release of the prebuilt MSVC OSMesa of windows_msvc's x64 OSMesa Shadertoy:
   # as release.yml's OSMESA_RELEASE (the OSMESA_INSTALL_RELEASE repository variable, else the same
   # default: update both together), its asset listed in .github/parameters/osmesa-install.sha256
-  OSMESA_RELEASE: ${{ vars.OSMESA_INSTALL_RELEASE || 'osmesa-mesa-25.0.7-llvm-19.1.7-r4' }}
+  OSMESA_RELEASE: ${{ vars.OSMESA_INSTALL_RELEASE || 'osmesa-mesa-25.0.7-llvm-19.1.7-r7' }}
   # Natron's testing bundles of Windows MSVC and macOS arm64 (README.md's "Natron's testing
   # bundles"; see windows_msvc and macos below), and the weekly packages, are uploaded for the
   # scheduled and manual runs on master of this repository only: never for other branches, tags

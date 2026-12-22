@@ -173,7 +173,7 @@ env:
   # release.yml (the OSMESA_INSTALL_RELEASE repository variable, else their default: update the
   # three together), whose assets are pinned in .github/parameters/osmesa-install.sha256; built
   # alone (no Misc, no CImg), as release.yml's Shadertoy-only builds.
-  OSMESA_RELEASE: ${{ vars.OSMESA_INSTALL_RELEASE || 'osmesa-mesa-25.0.7-llvm-19.1.7-r4' }}
+  OSMESA_RELEASE: ${{ vars.OSMESA_INSTALL_RELEASE || 'osmesa-mesa-25.0.7-llvm-19.1.7-r7' }}
   SHADERTOY_OSMESA_OPTIONS: -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DBUILD_TESTING=OFF -DBUILD_MISC=OFF -DBUILD_CIMG_PLUGINS=OFF -DUSE_OSMESA=ON -DOSMESA_PKGCONFIG_STATIC=ON
 
 defaults:

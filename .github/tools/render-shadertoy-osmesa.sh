@@ -42,7 +42,8 @@ trap 'rm -rf "$work" 2> /dev/null || echo "warning: $work not removed (a hostDem
 # its report after the render and the instance's destruction, before it unloads the plug-in: a run
 # killed after writing a report whose top-level "ok" is true rendered fine, then hung while
 # unloading the plug-in or exiting (merge-group run 50913556129, UCRT64: the killed hostDemo did
-# not even end). Such a run is run once more, with its own log and report (NAME.2.log, NAME.2.json:
+# not even end; the likely cause, osmesa-install r4's exit handler, is fixed in r5 and later, so
+# this is now a guard). Such a run is run once more, with its own log and report (NAME.2.log, NAME.2.json:
 # the first process may still hold its log open), with a warning that says so; it fails if it
 # hangs again. Any other failure, a timeout before the report included, fails at once.
 render() {
