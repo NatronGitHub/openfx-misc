@@ -85,8 +85,7 @@ domain, and $\lambda = 1/n$ the length of the extension's secant.
 Code: [`describeInContext`](MatchGrade.cpp#L2908-L3134).
 
 The plug-in has two clips, Source and Target, and three tasks: Match Graded Source (section 5),
-Match Different Clip (section 6) and Match Different Clip (Pitié) (section 12); a build with
-`OFX_LICENSE=COMMERCIAL` has only the first two (section 12). There is no
+Match Different Clip (section 6) and Match Different Clip (Pitié) (section 12). There is no
 separate mask clip: the mask is the Source's alpha in Match Graded Source, and the alpha of both
 clips in the other two tasks. Output
 chooses between the Matched result, the Source and the Target, the last two passed through
@@ -1020,10 +1019,7 @@ numerical choices: the bin count, the damping of the histograms, the margin of t
 regraining's constants and pyramid schedule, and the fixed second axis set of the Random rotations.
 The task's code is a clean-room implementation, written from a specification of its behaviour; no
 code is derived from the MATLAB code. Section 12.8 lists where the task departs from the papers and
-from that code. `OFX_LICENSE=COMMERCIAL` builds leave the task out for now: its menu entry and
-parameters are absent, an Analyze with its index only reports that it is not part of the build,
-and a stored analysis with a transport applies its table, without decoding the transport and
-without regraining.
+from that code. Every build has the task, `OFX_LICENSE=COMMERCIAL` builds included.
 
 All the arithmetic is in double precision; $\epsilon = 2^{-52}$ is used as an absolute quantity.
 
@@ -1221,7 +1217,7 @@ With Apply on 3D LUT, the table renders as for the other tasks (section 4). With
 encoded, moved through every iteration, decoded. A pixel with a non-finite channel becomes NaN in
 all three. The transport is read-only once loaded and applied from the host's render threads
 concurrently, so its result does not depend on threads or tiles. An analysis without a transport
-(another task's, an imported one, or one loaded by a commercial build) applies its table. With
+(another task's, or an imported one) applies its table. With
 Transform on CDL, Exact has no effect.
 
 ### 12.7 The regraining

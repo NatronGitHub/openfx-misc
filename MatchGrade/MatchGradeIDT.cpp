@@ -47,9 +47,8 @@ namespace {
 constexpr double kEps = std::numeric_limits<double>::epsilon(); // 2^-52
 constexpr double kDamping = 1e-6;            // added to every histogram count
 constexpr std::size_t kSubsetSize = 262144;  // 2^18 samples per clip
-// the subset's generator states ([[maybe_unused]]: a build without the task has no analysis)
-[[maybe_unused]] constexpr std::uint64_t kSourceState = 0;
-[[maybe_unused]] constexpr std::uint64_t kTargetState = 1;
+constexpr std::uint64_t kSourceState = 0;    // the subset's generator states
+constexpr std::uint64_t kTargetState = 1;
 constexpr int kMaxBins = 1 << 20;            // the decoder's limit on N_b
 constexpr std::size_t kCancelEvery = 65536;  // samples between two checks while histogramming
 
@@ -269,7 +268,7 @@ decode(bool acescct,
 }
 
 // The kept samples of a clip (section 12.1), encoded to the working space: 3 doubles each.
-[[maybe_unused]] std::vector<double>
+std::vector<double>
 encodedSubset(const std::vector<float>& selected,
               std::uint64_t state,
               bool acescct)
@@ -394,12 +393,6 @@ bool
 IdtMap::decode(const std::vector<unsigned char>& tail)
 {
     _passes.clear();
-#ifdef MATCHGRADE_NO_PITIE
-    // the task is not part of this build: its tail is never read (MatchGrade.md, section 12)
-    (void)tail;
-
-    return false;
-#else
     const unsigned char* q = tail.data();
     const unsigned char* const end = tail.data() + tail.size();
     auto avail = [&](std::size_t k) { return static_cast<std::size_t>(end - q) >= k; };
@@ -470,7 +463,6 @@ IdtMap::decode(const std::vector<unsigned char>& tail)
     _passes = std::move(passes);
 
     return true;
-#endif // ifdef MATCHGRADE_NO_PITIE
 } // IdtMap::decode
 
 void
@@ -696,17 +688,6 @@ analyzeIdt(const DifferentSamples& samples,
            const std::function<bool(double)>& cancelled,
            Analysis* out)
 {
-#ifdef MATCHGRADE_NO_PITIE
-    // the task is not part of this build (MatchGrade.md, section 12)
-    (void)samples;
-    (void)n;
-    (void)log;
-    (void)settings;
-    (void)cancelled;
-    (void)out;
-
-    return IdtStatus::eInvalid;
-#else
     std::vector<double> source = encodedSubset(samples.source.selected, kSourceState, settings.acescct);
     const std::vector<double> target = encodedSubset(samples.target.selected, kTargetState, settings.acescct);
     IdtMap map;
@@ -727,7 +708,6 @@ analyzeIdt(const DifferentSamples& samples,
     *out = std::move(a);
 
     return IdtStatus::eOK;
-#endif
 } // analyzeIdt
 
 } // namespace MatchGrade

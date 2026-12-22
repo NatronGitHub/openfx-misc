@@ -49,8 +49,7 @@
 #   -DOFXMISC_ARM64X=ARM64|ARM64EC -DOFXMISC_ARM64X_DIR=<dir> (MSVC): Arm64X plug-ins, from an ARM64
 #      build then an Arm64EC build (cmake/OFXMiscArm64X.cmake; .github/tools/msvc-build.sh arm64x)
 #   -DOFX_LICENSE=GPL (default) or COMMERCIAL (Natron's NATRON_LICENSE, as in
-#      openfx-gmic): COMMERCIAL builds refuse FFT=fftw3 (FFTW is GPL) and leave out MatchGrade's
-#      Match Different Clip (Pitié) (pending a decision on its clean-room implementation)
+#      openfx-gmic): COMMERCIAL builds refuse FFT=fftw3 (FFTW is GPL)
 #   -DFFT=pocketfft|pow2|fftw3: the FFT of the CImg plugins: pocketfft
 #      (default: header-only, downloaded), pow2 (CImg's own FFT, images padded to a power of two:
 #      slower), or fftw3 (opt-in, GPL only: FFTW >= 3.3.5, found with pkg-config)
@@ -559,20 +558,12 @@ endif()
 
 ########################################################################
 # Licence (OFX_LICENSE): GPL (default), or COMMERCIAL (Natron's NATRON_LICENSE), which leaves out
-# the GPL-only code: FFTW in the CImg plug-ins (below), and MatchGrade's Match Different Clip
-# (Pitié)
+# the GPL-only code: FFTW in the CImg plug-ins (below)
 ########################################################################
-set(OFX_LICENSE "GPL" CACHE STRING "GPL, or COMMERCIAL (no FFTW, no MatchGrade Pitié task)")
+set(OFX_LICENSE "GPL" CACHE STRING "GPL, or COMMERCIAL (no FFTW)")
 set_property(CACHE OFX_LICENSE PROPERTY STRINGS GPL COMMERCIAL)
 if(NOT OFX_LICENSE MATCHES "^(GPL|COMMERCIAL)$")
   message(FATAL_ERROR "OFX_LICENSE must be GPL or COMMERCIAL, not \"${OFX_LICENSE}\"")
-endif()
-# MatchGrade's Match Different Clip (Pitié) (MatchGrade/MatchGradeIDT.cpp, MatchGradeRegrain.cpp, a
-# clean-room implementation of the method of Pitié, Kokaram and Dahyot): OFX_LICENSE=COMMERCIAL builds
-# leave it out until the maintainer decides whether they still need to
-if(OFX_LICENSE STREQUAL "COMMERCIAL")
-  set_property(SOURCE MatchGrade/MatchGrade.cpp MatchGrade/MatchGradeIDT.cpp MatchGrade/MatchGradeRegrain.cpp APPEND PROPERTY
-    COMPILE_DEFINITIONS MATCHGRADE_NO_PITIE)
 endif()
 
 ########################################################################

@@ -563,8 +563,7 @@ to the prefix (or absolute). The main options are:
   the other.
 - `-DFFT=pocketfft|pow2|fftw3`: the FFT of the CImg plugins, see [CImg.h and FFT](#cimgh-and-fft) below
   (default `pocketfft`; `fftw3` is opt-in), and `-DOFX_LICENSE=GPL` (default) or
-  `COMMERCIAL` (Natron's `NATRON_LICENSE`, as openfx-gmic's option), which refuses `fftw3`
-  and leaves out MatchGrade's Match Different Clip (Pitié) task, whose code ports GPL code.
+  `COMMERCIAL` (Natron's `NATRON_LICENSE`, as openfx-gmic's option), which refuses `fftw3`.
   With MSVC, the CImg.h patches need a POSIX `sh` in the `PATH` (e.g. Git for
   Windows'), or `-DCIMG_PATCH_SH=<path>`.
 - `-DBUILD_TESTING=ON` and `-DBUILD_DEBUGPROXY=ON`: the Test and

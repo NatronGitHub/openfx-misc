@@ -60,19 +60,11 @@ using namespace OFX;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
-#ifndef MATCHGRADE_NO_PITIE
-#define kHasPitie true
 #define kPluginDescriptionPitie \
     "Match Different Clip (Pitié): the same goal, with the iterative distribution transfer of " \
     "Pitié, Kokaram and Dahyot (2007) along rotated axes, optionally followed by their " \
     "regraining, which keeps the Source's gradients.\n" \
     "\n"
-#else
-// OFX_LICENSE=COMMERCIAL builds leave out Match Different Clip (Pitié) (MatchGrade.md, section 12;
-// whether its clean-room implementation still needs to be left out is open)
-#define kHasPitie false
-#define kPluginDescriptionPitie ""
-#endif
 
 #define kPluginName "MatchGrade"
 #define kPluginGrouping "Color"
@@ -1278,7 +1270,7 @@ MatchGradePlugin::updateTiles()
     // call would convert, hash and analyse or regrain the whole frame again. "V1.4: It is now possible (defined) to
     // change OfxImageEffectPropSupportsTiles in Instance Changed" (ofxImageEffect.h); on older
     // hosts the instance keeps the descriptor's value.
-    const bool whole = perFrame() || ( kHasPitie && (_task->getValue() == eTaskPitie) && _pitieRegrain->getValue() );
+    const bool whole = perFrame() || ( (_task->getValue() == eTaskPitie) && _pitieRegrain->getValue() );
     setSupportsTiles(kSupportsTiles && !whole);
 }
 
@@ -1331,9 +1323,8 @@ MatchGradePlugin::loadAnalysis()
     auto a = std::make_shared<MatchGrade::Analysis>();
     MatchGrade::ParseStatus s = MatchGrade::parse(block.data(), block.size(), a.get());
     std::shared_ptr<MatchGrade::IdtMap> transport;
-    if ( kHasPitie && (s == MatchGrade::ParseStatus::eOK) && !a->transport.empty() ) {
-        // the Pitié transport (MatchGrade.md, section 12.5); a build without the task applies the
-        // table alone
+    if ( (s == MatchGrade::ParseStatus::eOK) && !a->transport.empty() ) {
+        // the Pitié transport (MatchGrade.md, section 12.5)
         transport = std::make_shared<MatchGrade::IdtMap>();
         if ( !transport->decode(a->transport) ) {
             s = MatchGrade::ParseStatus::eBadValue;
@@ -1447,7 +1438,7 @@ MatchGradePlugin::applyPanelStates()
         _pitieApply, _pitieRegrain, _pitieSmoothness,
     };
     for (Param* p : pitie) {
-        p->setIsSecret(!kHasPitie || task != eTaskPitie);
+        p->setIsSecret(task != eTaskPitie);
     }
     Param* const alignment[] = { _align, _alignScale, _alignTranslation, _autoCrop, _showAligned };
     for (Param* p : alignment) {
@@ -2017,11 +2008,7 @@ MatchGradePlugin::analyze(double time)
         return;
     }
     if (task == eTaskPitie) {
-        if (kHasPitie) {
-            analyzePitie(time, frames);
-        } else {
-            setStatus("Match Different Clip (Pitié) is not part of this build.");
-        }
+        analyzePitie(time, frames);
 
         return;
     }
@@ -2558,7 +2545,7 @@ MatchGradePlugin::renderForDepth(const RenderArguments &args,
     }
     // Match Different Clip (Pitié)'s Apply (section 12.6): Exact applies the stored transport, with
     // Transform set to 3D LUT; an analysis without a transport applies its table
-    const bool pitie = kHasPitie && !perFrame() && (_task->getValue() == eTaskPitie);
+    const bool pitie = !perFrame() && (_task->getValue() == eTaskPitie);
     const MatchGrade::IdtMap* exact =
         (pitie && !useCDL && (_pitieApply->getValueAtTime(args.time) == ePitieApplyExact) ) ? transport.get() : NULL;
     if ( src && regrains(args.time) ) {
@@ -2587,7 +2574,7 @@ bool
 MatchGradePlugin::regrains(double time) const
 {
     // Smoothness 0 bypasses the whole regraining stage (section 12.7)
-    return kHasPitie && !perFrame() && (_task->getValue() == eTaskPitie) && _pitieRegrain->getValueAtTime(time) &&
+    return !perFrame() && (_task->getValue() == eTaskPitie) && _pitieRegrain->getValueAtTime(time) &&
            (_pitieSmoothness->getValueAtTime(time) > 0.);
 }
 
@@ -2942,10 +2929,8 @@ MatchGradePluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->appendOption(kParamTaskOptionGraded);
         assert(param->getNOptions() == eTaskDifferent);
         param->appendOption(kParamTaskOptionDifferent);
-        if (kHasPitie) {
-            assert(param->getNOptions() == eTaskPitie);
-            param->appendOption(kParamTaskOptionPitie);
-        }
+        assert(param->getNOptions() == eTaskPitie);
+        param->appendOption(kParamTaskOptionPitie);
         param->setDefault(eTaskGraded);
     }
     {

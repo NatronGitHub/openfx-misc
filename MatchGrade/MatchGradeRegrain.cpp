@@ -44,7 +44,7 @@ constexpr int kMinHalf = 20;                                      // a coarser l
 
 // The regraining's input domain: 0 for a non-finite value, else the sRGB encoding of the value
 // clamped to [0, 1], rounded to float.
-[[maybe_unused]] float
+float
 toDomain(float v)
 {
     if ( !std::isfinite(v) ) {
@@ -57,7 +57,7 @@ toDomain(float v)
 }
 
 // The sRGB decoding of a float value, in double, rounded to float.
-[[maybe_unused]] float
+float
 fromDomain(float v)
 {
     const double d = v;
@@ -198,7 +198,7 @@ levelIterations(const std::vector<double>& I0,
 }
 
 // The solution J at a level and every coarser one (section 12.7), J holding the starting value.
-[[maybe_unused]] bool
+bool
 solveLevel(const std::vector<double>& I0,
            const std::vector<double>& IR,
            int w,
@@ -276,7 +276,6 @@ regrainGraded(const std::vector<float>& source,
               const std::function<bool()>& aborted,
               std::vector<float>* out)
 {
-#ifndef MATCHGRADE_NO_PITIE
     assert( (w >= 0) && (h >= 0) && (source.size() == static_cast<std::size_t>(3) * w * h) &&
             (graded.size() == source.size()) );
     if ( (smoothness > 0.) && (w > 0) && (h > 0) ) {
@@ -299,14 +298,7 @@ regrainGraded(const std::vector<float>& source,
 
         return IdtStatus::eOK;
     }
-#else
-    (void)source;
-    (void)w;
-    (void)h;
-    (void)smoothness;
-    (void)aborted;
-#endif
-    // Smoothness 0 (or a build without the task): the graded frame, unchanged
+    // Smoothness 0: the graded frame, unchanged
     *out = graded;
 
     return IdtStatus::eOK;
