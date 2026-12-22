@@ -1393,7 +1393,7 @@ struct OutputMix
 
             // the mask (after Invert Mask and Fringe) times Mix, clamped to [0, 1] as in the reference host
             // (MaskClampEnum::eMaskClampWeight): a mask outside [0, 1] does not extrapolate the effect
-            return ofxsMaskClampedWeight(v, maskInvert, maskFringe, mixClamped);
+            return ofxsMaskClampedWeight(v, maskInvert, maskFringe, mixClamped, MaskClampEnum::eMaskClampWeight);
         }
 
         return mixClamped;
