@@ -1384,16 +1384,19 @@ struct OutputMix
     float weight(int x,
                  int y) const
     {
-        float m = 1.f;
+        // Mix has no hard range, as the reference's knob; the render clamps it to [0, 1] (NaN gives 0), as the
+        // reference's render and SupportExt's mixing functions do (MixClampEnum::eMixClamp)
+        const float mixClamped = static_cast<float>( ofxsMixClamped(mix, MixClampEnum::eMixClamp) );
         if (mask) {
             const float* p = static_cast<const float*>( mask->getPixelAddress(x, y) );
             const float v = p ? clampToFloatRange(*p) : 0.f;
-            m = maskFringe ? ofxsMaskFringe(v, maskInvert) : (maskInvert ? 1.f - v : v);
+
+            // the mask (after Invert Mask and Fringe) times Mix, clamped to [0, 1] as in the reference host
+            // (MaskClampEnum::eMaskClampWeight): a mask outside [0, 1] does not extrapolate the effect
+            return ofxsMaskClampedWeight(v, maskInvert, maskFringe, mixClamped);
         }
 
-        // Mix has no hard range, as the reference's knob; the render clamps it to [0, 1] (NaN gives 0), as the
-        // reference's render and SupportExt's mixing functions do (MixClampEnum::eMixClamp)
-        return static_cast<float>( ofxsMixClamped(mix, MixClampEnum::eMixClamp) ) * m;
+        return mixClamped;
     }
 
     // whether component c of an image of nComps components is processed

@@ -54,4 +54,9 @@ tests+=(
     "CImgBlur Box Quality infinity, finite edge|net.sf.cimg.CImgBlur|filter|float|tol=1e-5+mean=0.5,0.5,0.5,1||-i Source=file:infmid.pfm+infmid.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 size=15,15 filter=2 quality=5 expandRoD=0 --frames 0 --window 22,24,23,25"
     "CImgBlur FIR Quality infinity|net.sf.cimg.CImgBlur|filter|float|max=inf,inf,inf,1||-i Source=file:infmid.pfm+infmid.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 size=15,15 quality=5 expandRoD=0 --frames 0"
     "CImgBlur FIR Quality infinity, finite edge|net.sf.cimg.CImgBlur|filter|float|tol=1e-5+mean=0.403112,0.403112,0.403112,0.897900||-i Source=file:infmid.pfm+infmid.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 size=15,15 quality=5 expandRoD=0 --frames 0 --window 7,24,8,25"
+    # #557: the weight mask x Mix is clamped to [0, 1] in the current version: a mask of 1.5 gives the blur (its
+    # peak, 0.893), a mask of -0.5 the checker (in [0, 1]); unclamped, the peak is 0.84 and -0.5 leaves [0, 1]
+    "CImgBlur mask 1.5|net.sf.cimg.CImgBlur|filter|float|range=0,1+max=0.893,0.893,0.893,0.893+tol=1e-3||-i Source=checker:8 -i Mask=solid:1.5,1.5,1.5,1.5 size=5,5 expandRoD=0"
+    "CImgBlur mask -0.5|net.sf.cimg.CImgBlur|filter|float|range=0,1||-i Source=checker:8 -i Mask=solid:-0.5,-0.5,-0.5,-0.5 size=5,5 expandRoD=0"
+    "CImgBlur 4 mask 1.5|net.sf.cimg.CImgBlur|filter|float|range=0,1+max=0.779,0.779,0.779,0.779+tol=1e-3||-m 4 -i Source=checker:8 -i Mask=solid:1.5,1.5,1.5,1.5 size=5,5 expandRoD=0"
 )

@@ -66,7 +66,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // in the current minor versions: in the general context, the time domain is the frame range of the connected Source
 //      (optional; the Mask never counts), the spec's rule applied to the connected non-mask inputs; a host that
 //      follows the OFX spec made it infinite; with no Source connected, the host decides (Natron#3010)
+// in version 3.0 (not released yet, #557): the weight of the mask (after Invert Mask and Fringe) times Mix is
+//      clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the effect
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kVersionMaskClamp 3 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
 #define kSupportsComponentRemapping 1
@@ -290,6 +293,7 @@ public:
         : CImgFilterPluginHelper<CImgNoiseParams, true>(handle, /*usesMask=*/false, kSupportsComponentRemapping, kSupportsTiles, kSupportsMultiResolution, kSupportsRenderScale, /*defaultUnpremult=*/ false)
         , _legacy(majorVersion < 3)
     {
+        setMaskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) );
         _sigma  = fetchDoubleParam(kParamSigma);
         _type = fetchChoiceParam(kParamType);
         assert(_sigma && _type);

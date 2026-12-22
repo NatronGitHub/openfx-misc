@@ -293,6 +293,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginVersionMinorOld 1 // version 3, kept for backward compatibility
 #define kPluginVersionMinorEdgeExtend 1
 #define kPluginVersionMajor 4 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+// the first major version of each family whose mask weight (mask x Mix) is clamped to [0, 1] (#557, in place: these
+// majors are not released); ChromaBlur, Bloom and EdgeExtend are at their released major 4 and keep the raw mask
+#define kVersionMaskClampFIR 5 // Blur, Laplacian, Sharpen, Soften
+#define kVersionMaskClampErodeBlur 5
+#define kVersionMaskClampEdgeDetect 5 // EdgeDetect, and EdgeDetectWrapper, which runs EdgeDetect 5
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 // In the comments below, "Blur version 5" means version 5 of the FIR family, Blur, Laplacian, Sharpen and Soften
 // (hasFIRGaussian()); what only Blur has (the derivatives) is said so.
@@ -1469,6 +1474,24 @@ latestMajorVersion(BlurPluginEnum blurPlugin)
     return (blurPlugin == eBlurPluginEdgeDetect) ? kPluginVersionMajorEdgeDetect : kPluginVersionMajor;
 }
 
+// the mask clamp of version majorVersion of blurPlugin (after innerBlurPlugin and innerMajorVersion)
+inline MaskClampEnum
+maskClampOf(BlurPluginEnum blurPlugin,
+            int majorVersion)
+{
+    if ( isFIRFamily(blurPlugin) ) {
+        return ofxsMaskClampFromMajor(majorVersion, kVersionMaskClampFIR);
+    }
+    if (blurPlugin == eBlurPluginErodeBlur) {
+        return ofxsMaskClampFromMajor(majorVersion, kVersionMaskClampErodeBlur);
+    }
+    if (blurPlugin == eBlurPluginEdgeDetect) {
+        return ofxsMaskClampFromMajor(majorVersion, kVersionMaskClampEdgeDetect);
+    }
+
+    return MaskClampEnum::eMaskClampNone;
+}
+
 // EdgeDetectWrapper is EdgeDetect version 5 with a pre-blur and a post-erosion: the plug-in and the major version
 // whose code it runs
 inline BlurPluginEnum
@@ -2173,6 +2196,7 @@ private:
         , _cropToFormat(NULL)
         , _alphaThreshold(NULL)
     {
+        setMaskClamp( maskClampOf(blurPlugin, majorVersion) );
         if (_blurPlugin == eBlurPluginSharpen ||
             _blurPlugin == eBlurPluginSoften) {
             _sharpenSoftenAmount = fetchDoubleParam(kParamSharpenSoftenAmount);

@@ -92,7 +92,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // in the current minor versions: NbLevels has no hard range, as the reference's knob (below 1, Input Range
 //      keeps the image, as a 0 saved by 2.5.0 did, and Fraction uses one level); a uniform image is left
 //      unchanged without calling CImg's equalize() (which computed 0 / 0 there: same output)
+// in version 3.0 (not released yet, #557): the weight of the mask (after Invert Mask and Fringe) times Mix is
+//      clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the effect
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kVersionMaskClamp 3 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
 #define kSupportsComponentRemapping 1
@@ -162,6 +165,7 @@ public:
         , _mode(nullptr)
         , _legacyChannels(majorVersion < 3)
     {
+        setMaskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) );
         _nb_levels  = fetchIntParam(kParamNbLevels);
         assert(_nb_levels);
         if (majorVersion >= 3) {

@@ -82,7 +82,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              units: each radius is the size (x: divided by the pixel aspect ratio) rounded half away from 0;
 //              pixels outside the source get the value of the nearest pixel; no unpremultiplication by default;
 //              version 2 (default size 1, integer sizes) is kept for backward compatibility
+//              (#557, in version 3.0, not released yet) the weight of the mask (after Invert Mask and Fringe) times
+//              Mix is clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the
+//              effect
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kVersionMaskClamp 3 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMajorOld 2 // version 2, kept for backward compatibility
 #define kPluginVersionMinorOld 2
@@ -150,6 +154,7 @@ public:
         , _sizeOld(NULL)
         , _expandRod(NULL)
     {
+        setMaskClamp( OFX::ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) );
         if (_fractionalSize) {
             _size = fetchDouble2DParam(kParamSize);
         } else {
