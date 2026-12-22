@@ -1,6 +1,6 @@
 """The compatibility cases of HueShift (net.sf.openfx.HueShift)."""
 
-from cases.common import MASKED, case, ofx_id
+from cases.common import DOCUMENTED, MASKED, case, ofx_id
 
 CASES = []
 
@@ -121,4 +121,15 @@ CASES += [
          nuke_inputs=["hues", "mask"], clips={"Source": "hues",
                                               "Mask": "mask"},
          tolerance=HUESHIFT_TOLERANCE),
+    # Opposite infinities, (-inf, inf, 0.25) from the (Un)premult of a tiny
+    # alpha: the reference renders NaN in red, green and blue of all 16
+    # pixels; ours gives the limit of the matrix product, +inf in every
+    # channel (the luminance weighs green more than red). A NaN output is a
+    # defect, not copied; no twin, since every compared pixel is NaN on the
+    # reference side.
+    case("HueShift overall saturation 0, opposite infinities",
+         ("HueShift", {"saturation": 0, "unpremult": "rgba.alpha"}),
+         (HUESHIFT, {"saturation": 0, "premult": 1}),
+         input="inf_opposite", region=(0, 0, 4, 4), channels="rgb",
+         known=DOCUMENTED, twin=None),
 ]

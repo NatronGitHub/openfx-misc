@@ -28,6 +28,8 @@
 
 #include "ofxsProcessing.H"
 #include "ofxsMaskMix.h"
+#include "ofxsMerging.h" // MergeImages2D::mergeMadeNaN, MergeImages2D::mergeLimitDot
+#include "ofxsNonFinite.h" // roundFromDouble
 #include "ofxsRGBAProcessing.h"
 #include "ofxsCoords.h"
 #include "ofxsMatrix2D.h"
@@ -72,6 +74,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      0 or less, processed as it is where it is 1 or more; the alpha is the input's
 // #557, in this unreleased version: the weight of the mask (after Invert Mask and Fringe) times Mix is clamped to
 //      [0, 1], as in the reference host: a mask outside [0, 1] does not extrapolate the effect
+// in this unreleased version: opposite infinities in a pixel (or an infinity times a zero coefficient) give the
+//      limit of the matrix product instead of NaN (see matrixRow())
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -319,6 +323,28 @@ public:
         ofxsProcessRGB<nComponents>(*this, _processR, _processG, _processB, procWindow, rs);
     }
 
+private:
+    // Row i of the matrix applied to (r, g, b). An infinite input is kept. Only where the sum makes a NaN from values
+    // that are not NaN (opposite infinities, or an infinity times a zero coefficient) is it the limit of the sum,
+    // every infinite input being the same huge value (MergeLimit): opposite infinities of the same weight cancel,
+    // otherwise the larger weight wins, and a zero coefficient ignores its channel. A result beyond the float range
+    // is +-inf.
+    static float matrixRow(const Matrix3x3& m,
+                           int i,
+                           double r,
+                           double g,
+                           double b)
+    {
+        double v = m(i, 0) * r + m(i, 1) * g + m(i, 2) * b;
+        if ( MergeImages2D::mergeMadeNaN(v, r, g, b) ) {
+            const double row[3] = { m(i, 0), m(i, 1), m(i, 2) };
+            const double in[3] = { r, g, b };
+            v = MergeImages2D::mergeLimitDot(row, in);
+        }
+
+        return roundFromDouble<float>(v);
+    }
+
 public:
     // called by ofxsProcessRGB()
     template<bool processR, bool processG, bool processB>
@@ -343,9 +369,9 @@ public:
                 const double r = unpPix[0];
                 const double g = unpPix[1];
                 const double b = unpPix[2];
-                tmpPix[0] = processR ? (float)(m(0, 0) * r + m(0, 1) * g + m(0, 2) * b) : unpPix[0];
-                tmpPix[1] = processG ? (float)(m(1, 0) * r + m(1, 1) * g + m(1, 2) * b) : unpPix[1];
-                tmpPix[2] = processB ? (float)(m(2, 0) * r + m(2, 1) * g + m(2, 2) * b) : unpPix[2];
+                tmpPix[0] = processR ? matrixRow(m, 0, r, g, b) : unpPix[0];
+                tmpPix[1] = processG ? matrixRow(m, 1, r, g, b) : unpPix[1];
+                tmpPix[2] = processB ? matrixRow(m, 2, r, g, b) : unpPix[2];
                 tmpPix[3] = unpPix[3];
                 if (_maskFromInput) {
                     // Mask From Input: the channel clamped to [0, 1] (NaN gives 0), inverted or its fringe

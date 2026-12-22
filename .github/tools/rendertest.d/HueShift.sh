@@ -35,4 +35,11 @@ tests+=(
     "HueShift inject without a mask, mix 0|net.sf.openfx.HueShift|filter|float|identity+mean=0.5,0.25,0.125,1||--multiplane -i Source=solid:0.5,0.25,0.125,1 -i Mask=none mix=0 inject=1"
     "HueShift unpremult, saturation 0|net.sf.openfx.HueShift|filter|*|mean=0.147073,0.147073,0.147073,0.5||-i Source=solid:0.25,0.125,0.0625,0.5 -i Mask=none saturation=0 premult=1"
     "HueShift RGB, saturation 0|net.sf.openfx.HueShift|filter|*|comps=RGB+mean=0.294147,0.294147,0.294147||--components rgba,rgb,alpha -i Source=solid:0.5,0.25,0.125,1#rgb -i Mask=none saturation=0"
+
+    # Opposite infinities in one pixel (infopp.pfm: pixel (0,0) unpremultiplies to (-inf, inf, 0.25)) give the limit
+    # of the matrix product, not NaN (inf - inf): the luminance weighs green more than red, so Overall Saturation 0
+    # (every channel the luminance) and Hue Rotation 180 (2 luma - colour) give +inf in every channel. The sign of an
+    # expected infinity is checked on the output image.
+    "HueShift opposite infinities, saturation 0|net.sf.openfx.HueShift|filter|float|max=inf,inf,inf,0.001||-i Source=file:infopp.pfm+infsrc.alpha.pfm -i Mask=none premult=1 saturation=0 --frames 0 --window 0,0,1,1"
+    "HueShift opposite infinities, hue rotation 180|net.sf.openfx.HueShift|filter|float|max=inf,inf,inf,0.001||-i Source=file:infopp.pfm+infsrc.alpha.pfm -i Mask=none premult=1 hueRotation=180 --frames 0 --window 0,0,1,1"
 )
