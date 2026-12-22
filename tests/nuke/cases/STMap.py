@@ -122,6 +122,7 @@ CASES += [
     # the kernel near the first UV row reads a source that is not linear
     # in y. The reference sets du/dY to 0 on that row, and its derivatives
     # are forward differences, 0 on the last row and column: DOCUMENTED
+    # (the note is in cases/IDistort.py)
     case("STMap uv = rgb, V flipped, blur = blue (1), blur scale 3, checker",
          ("STMap", {"uv": "rgb", "blur": "rgba.blue", "blur_scale": 3}),
          (ofx_id("STMap"), {"channelBlur": 2, "blurScale": 3}),
@@ -161,11 +162,12 @@ KNOWN = {
         # Transform's Box does. This is a defect of the reference: two menu
         # options give the same render, and Box means something else once a
         # blur is set. Measured, the largest difference (red): "STMap shift
-        # 0.3,0.7" 0.154 (x = 16, y = 11: the reference 1.129, ours 0.975);
-        # "STMap shift 0.4902,0.4898" 0.024 (3, 9: 0.584, 0.608); "STMap uv =
-        # rgb" 0.334 (5, 15: 0.084, -0.25; 0.632 at the last column with
-        # forward differences); "IDistort uv = rgb, uv scale 2"
-        # 0.0155 (15, 3: -1.630, -1.646); "IDistort uv = rgb" 0.0142 (19, 8:
+        # 0.3,0.7, box, checker" 0.154 (x = 16, y = 11: the reference 1.129,
+        # ours 0.975); "STMap shift 0.4902,0.4898, box, checker" 0.024 (3,
+        # 9: 0.584, 0.608); "STMap uv = rgb, box, checker" 0.334 (5, 15:
+        # 0.084, -0.25; 0.632 at the last column with forward differences);
+        # "IDistort uv = rgb, uv scale 2, box (minifies)" 0.0155 (15, 3:
+        # -1.630, -1.646); "IDistort uv = rgb, box" 0.0142 (19, 8:
         # -0.989, -0.974). Pixels beyond 2e-3: 371, 322, 360, 949 and 989
         # (of 900, 900, 1024, 1024 and 1024), which their twins allow.
         # Evidence: with the copy, these cases matched the
@@ -173,6 +175,10 @@ KNOWN = {
         ("STMap shift 0.3,0.7, box, checker", twin(375, 0.16)),
         ("STMap shift 0.4902,0.4898, box, checker", twin(326, 0.026)),
         ("STMap uv = rgb, box, checker", twin(364, 0.34)),
+        # The reference's footprints match forward-difference UV
+        # derivatives, 0 on the last column and row, with du/dY 0 on the
+        # first row; ours are central differences: the note, with these two
+        # cases' values, is in cases/IDistort.py
         ("STMap uv = rgb, blur = blue, alpha ramp from 0", twin(152, 0.022)),
         ("STMap uv = rgb, V flipped, blur = blue (1), blur scale 3, checker",
          twin(49, 0.16)),

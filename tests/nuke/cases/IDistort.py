@@ -184,6 +184,8 @@ KNOWN = {
         ("IDistort, alpha 0.5, premultiplied", twin(1023, 0.13)),
         ("IDistort uv = rgb, premultiplied, alpha ramp from 0",
          twin(751, 0.33)),
+        # Filter = Box without a Blur Channel: the reference renders it as
+        # Cubic, ours as the footprint mean; the note is in cases/STMap.py
         ("IDistort uv = rgb, uv scale 2, box (minifies)", twin(959, 0.018)),
         ("IDistort uv = rgb, box", twin(999, 0.017)),
         # The reference's UV derivatives (the footprint of IDistort and

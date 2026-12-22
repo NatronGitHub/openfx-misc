@@ -1245,7 +1245,8 @@ def _probe_cases():
     """The probe case of each compared plug-in: PROBE_CASE_NAMES, else its
     first case that compares pixels (not its region of definition, nor the
     statistics of a noise or a grain, nor the slide of a noise) and has no
-    known difference (a plug-in whose cases all have one has none)."""
+    known difference, nor is the twin of one (a plug-in whose cases all have
+    one has none)."""
     by_name = {case["name"]: case for case in cases.CASES}
     result = {plugin: by_name[name]
               for plugin, name in PROBE_CASE_NAMES.items()}
@@ -1254,7 +1255,8 @@ def _probe_cases():
         if (plugin in order.COMPARED and plugin not in result
                 and case.get("compare") not in ("rod", "stats", "slide",
                                                 "grain")
-                and not case.get("known")):
+                and not case.get("known")
+                and case["name"] not in cases.TWIN_OF):
             result[plugin] = case
     for plugin, (tolerance, _) in PROBE_TOLERANCES.items():
         result[plugin] = dict(result[plugin], tolerance=tolerance)

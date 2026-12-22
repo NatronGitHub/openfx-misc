@@ -41,9 +41,11 @@ KNOWN = {
     DOCUMENTED: [
         # The notes are in cases/DirBlur.py, next to the same cases of
         # DirBlurWrapper: Linear with Use Target and the Target on the Center
-        # (no direction), the shift of the blur and of its centre at a
-        # Quality other than 1, the Radial region at Quality 3.5, and the Zoom
-        # region with a negative Length
+        # (no direction), the shift of the blur's centre at a Quality other
+        # than 1 (the note that gives DirBlurBare's values; the half-pixel
+        # shift of an even Quality is the wrapper's, not DirBlurBare's),
+        # the Radial region at Quality 3.5, and the Zoom region with a
+        # negative Length
         ("DirBlur linear, UseTarget, Target on Center, samples 4, Quality 2, "
          "PixelAspect 2",
          twin(1002, 0.97)),

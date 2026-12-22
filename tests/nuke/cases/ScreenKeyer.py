@@ -1004,7 +1004,9 @@ KNOWN = {
         # stage is on, ScreenKeyer keeps the Edge Colour's key; the
         # reference's matte there is the mean of its red, green and blue
         # (0.4 for (0.1, 0.9, 0.2), keyed to 1 here). The filled pixels
-        # differ, the kept ones match.
+        # differ, the kept ones match. A defect: the Edge Colour is the
+        # colour the crop fills with, so the fill is keyed as that colour;
+        # the mean of its channels is not a key of it.
         ("ScreenKeyer crop Colour, Colour, softness 2", twin(674, .61)),
         ("ScreenKeyer crop Colour, Repeat, softness 3, opaque Edge Colour",
          twin(514, .54)),
@@ -1017,7 +1019,9 @@ KNOWN = {
         # the image's edges.
         # The pixels near the crop's edges differ, and those that the
         # Repeat, Reflect and Wrap methods map to them (measured 2026-12-20;
-        # the Colour case also has the fill of behaviour 1).
+        # the Colour case also has the fill of behaviour 1). A defect: the
+        # crop method says what lies outside the kept rectangle, and the
+        # reference's grows ignore it there.
         ("ScreenKeyer crop Repeat, Repeat, dilate 0.75", twin(258, .086)),
         ("ScreenKeyer crop Repeat, Repeat, left 0, dilate 0.75",
          twin(117, .086)),
@@ -1027,18 +1031,24 @@ KNOWN = {
         # Behaviour 2: with Add To Inside Mask, ScreenKeyer's Inside Mask view
         # shows m + a (1 - m), alpha 1; the reference's adds the source alpha
         # (or the Edge Colour) to all four channels, up to 2. The pixels of
-        # alpha 0 match.
+        # alpha 0 match. A defect: a mask view shows a matte, in [0, 1] with
+        # alpha 1, and the sum of two mattes past 1 is not one.
         ("ScreenKeyer view Inside Mask, Add To Inside Mask", twin(770, 1.1)),
         ("ScreenKeyer view Inside Mask, Add To Inside Mask, Colour crop",
          twin(938, 1.1)),
         # Behaviour 3: a screen colour without saturation at its balance keys
         # nothing; the reference keys the pixels of negative saturation to
-        # transparent black. The others match.
+        # transparent black. The others match. A defect: a grey screen has
+        # no colour to key, and the reference's matte then depends on the
+        # sign of a difference that no screen defines.
         ("ScreenKeyer zero-saturation screen", twin(831, 1.1)),
         # Behaviour 6: ScreenKeyer's sizes are pixels; the reference's are
         # multiplied by its source's pixel aspect ratio (2, or hostDemo's
         # 16/15), on both axes. The pixels near the edges differ, by up to 1
-        # on binary mattes.
+        # on binary mattes. ScreenKeyer's sizes stay in pixels, so the same
+        # pixels give the same matte at any PAR; the reference's grow on
+        # both axes with the PAR, which is a ratio of the width to the
+        # height, so it changes even the vertical size: a defect.
         ("ScreenKeyer PAR 2, dilate 1, step", twin(34, 1.1)),
         ("ScreenKeyer PAR 2, dilate 1.5, step", twin(66, 1.1)),
         ("ScreenKeyer PAR 2, dilate 1, block", twin(66, 1.1)),
@@ -1071,7 +1081,10 @@ KNOWN = {
         # section 3): from a box radius of 32 on a 32-pixel image,
         # ScreenKeyer's blur stops growing, and the reference's renders keep
         # changing up to a radius of about 100: every pixel of the block
-        # differs, by up to 0.0342 (measured 2026-12-18).
+        # differs, by up to 0.0342 (renders of 2026-12-18). Past the image
+        # size, a box blur has covered the whole image, so ScreenKeyer's
+        # stops changing; the reference's later changes follow no rule
+        # found, an accepted difference.
         ("ScreenKeyer softness 300, block", value_twin(.035)),
         # Screens whose saturation is a rounding residue (ScreenKeyer-compat.md,
         # section 3), no rule known: at a Screen Gain of 0.5 the reference's
@@ -1086,7 +1099,8 @@ KNOWN = {
         # Softness of 1: the reference's renders differ from ScreenKeyer's by up
         # to 3.43e-4 (219 pixels) and 5.61e-4 (552 pixels), about two 16-bit
         # steps scaled by 11, and the compatibility build's 16-bit matte does
-        # not remove the difference (below); no rule found
+        # not remove the difference (below); ScreenKeyer's float result is
+        # the exact replace of its matte; no rule found
         # (https://github.com/NatronGitHub/openfx-misc/issues/749). Measured
         # 2026-12-18.
         ("ScreenKeyer dilate 1, Hard Colour 11", twin(225, 3.6e-4)),
@@ -1098,7 +1112,10 @@ KNOWN = {
         # negative sum gives no inside mask) and cap it at 1 only with Normal
         # (a negative one makes the colour and the alpha negative). The
         # pixels of those alphas differ, 64 to 192 of 1024, by up to the
-        # whole signal (4 after the unpremultiply); measured 2026-12-18.
+        # whole signal (4 after the unpremultiply), in renders of 2026-12-18. A
+        # defect: an alpha outside [0, 1] is no coverage, and the two
+        # reference rules turn it into colours and alphas that no keyed
+        # pixel has.
         (_SA_N + "Final Result, rgb", twin(66, 0.84)),
         (_SA_A + "Final Result, rgb", twin(164, 0.98)),
         (_SA_A + "Final Result, with InM, rgb", twin(196, 0.98)),
@@ -1114,6 +1131,8 @@ KNOWN = {
         # table of 1024 entries whose knots are the entries floor(1024 q)
         # of the levels q, read at 1023 v, shifted from the warp by up to
         # one entry (the compatibility build's rule). Measured 2026-12-18.
+        # The renders follow a sampled approximation of the curve, a defect
+        # of the reference that ScreenKeyer's exact warp doesn't copy.
         ("ScreenKeyer shadow gain 1.5", twin(150, 2.3e-4)),
         ("ScreenKeyer midtones gain 2", twin(565, 1.9e-3)),
         ("ScreenKeyer highlights gain 0.3", twin(754, 1.6e-3)),

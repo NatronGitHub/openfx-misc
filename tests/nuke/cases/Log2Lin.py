@@ -47,10 +47,15 @@ CASES += [
 KNOWN = {
     DOCUMENTED: [
         # Lin to Log of 0 or less: the reference gives -inf, ours a finite
-        # value (608 of the 1024 compared pixels). The twin counts those as
-        # equal ("nuke_inf_finite"), so a NaN or an infinite value of ours
-        # still fails, and the other pixels match at the tolerance (to 6e-8;
-        # "Log2Lin lin2log, positive values"). On those 608 pixels the twin
-        # checks only that ours is finite, not its value.
+        # value (608 of the 1024 compared pixels): ours clamps the argument
+        # of the logarithm to 1e-10, as its description says (with the
+        # default Black, White and Gamma, about -2.263 for the inputs below
+        # about -0.0109), so that a log-encoded image holds no infinite
+        # value that would turn into NaN downstream: a difference by
+        # design. The twin counts those as equal ("nuke_inf_finite"), so a
+        # NaN or an infinite value of ours still fails, and the other pixels
+        # match at the tolerance (to 6e-8; "Log2Lin lin2log, positive
+        # values"). On those 608 pixels the twin checks only that ours is
+        # finite, not its value.
         ("Log2Lin lin2log", {"nuke_inf_finite": True})],
 }

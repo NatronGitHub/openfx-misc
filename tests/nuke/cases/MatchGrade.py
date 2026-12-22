@@ -242,14 +242,20 @@ KNOWN = {
     DOCUMENTED: [
         # The reference's glitches that the default build fixes and the compatibility build
         # reproduces (MatchGrade-compat.md, section 2).
-        # 2.2: transparent black before any analysis; all 6480 pixels differ, by the Source
+        # 2.2: transparent black before any analysis, where ours passes the Source through (the
+        # identity grade, the Source's alpha), as a failed analysis does; all 6480 pixels differ,
+        # by the Source
         ("MatchGrade before analysis", None),
-        # 2.4: alpha 0 on the pixels that the 3D LUT grades; all 6480 pixels, by 1
+        # 2.4: alpha 0 on the pixels that the 3D LUT grades, where ours outputs the Source's alpha
+        # (1 here): an alpha of 0 on the graded pixels breaks any compositing that follows the
+        # grade; all 6480 pixels, by 1
         ("MatchGrade graded gain, output alpha", None),
         # 2.16: a channel of power exactly 1 next to one that isn't keeps its negative values in
         # the reference, ours clamps them (1245 pixels, up to 0.140, where s x + o < 0 in red)
         ("MatchGrade CDL render, mixed powers", twin(1258, .15)),
-        # 2.9: the reference's LAB inverse on its linear branch (177 dark pixels, up to 0.00385)
+        # 2.9: the reference's renders match a LAB inverse that switches branch at f = 216/24389
+        # instead of 6/29, whose round trip is wrong for f between the two; ours is the standard
+        # CIE inverse (177 dark pixels, up to 0.00385)
         ("MatchGrade different clip, LAB", twin(179, .004)),
         # 2.8: with both selections empty, the reference stores no table and renders transparent
         # black, ours stores the identity and renders the Source (#758 lists MatchGrade's

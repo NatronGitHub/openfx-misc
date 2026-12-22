@@ -228,7 +228,13 @@ for _name, _knobs, _kwargs in (
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
 KNOWN = {
     DOCUMENTED: [
-        # shears with Exact (the default) widen the filter on purpose; Supersampling and Rows match
+        # Shears: with Downscale Filtering Exact (the default), ours widens
+        # the filter along the footprint of the shear, so that a strong
+        # shear doesn't alias; the reference's renders match Supersampling
+        # and Rows, which use a narrower filter. A difference by design
+        # (Rows is the option that matches): the twins allow 400 pixels
+        # past the tolerance, up to 0.0041 and 0.004, for the skews of 0.3
+        # on the ramp, and 88, up to 0.32, for the skew of 1 on the checker.
         ("Transform skewX 0.3", twin(400, 0.0041)),
         ("Transform skewY 0.3", twin(400, 0.004)),
         ("Transform skewX 1, checker", twin(88, 0.32)),
@@ -257,9 +263,13 @@ KNOWN = {
         # 16x16 bottom-left box: the reference shows the box's edge pixels
         # repeated over the rest of the frame, ours is black there (473
         # pixels).
-        # Transform with Black Outside: black beyond the RoD along both axes.
-        # The reference renders of this case match, exactly inside the frame,
-        # a filter whose taps beyond the source repeat its edge pixels along x
+        # Transform with Black Outside (the case keeps each side's default
+        # knobs): ours is black beyond the RoD along both axes. The 32
+        # pixels of the left column are the taps beyond the source along x,
+        # where the reference's renders repeat the edge pixels; along y both
+        # sides are black. The reference renders of this case match, exactly
+        # inside the frame, a filter whose taps beyond the source repeat its
+        # edge pixels along x
         # and are black along y (and a whole-pixel translation along x is
         # black beyond the source, as along y): an edge rule that depends on
         # the axis, a defect of the reference, not matched (maintainer,

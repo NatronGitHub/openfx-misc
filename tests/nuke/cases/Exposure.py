@@ -173,5 +173,9 @@ KNOWN = {
         # (m - 1) * b / (1 - b) is infinite at b = 1. All 1024 compared
         # pixels differ, by a NaN, so no twin.
         ("Exposure black point 1, no change", None),
+        # Fringe with Invert Mask: inside the mask, the reference leaves the
+        # effect out, with a hard edge where the soft edge reaches 1; ours
+        # applies it fully there. The note, with this case's values, is in
+        # cases/Grade.py.
         ("Exposure stops 1, fringe on an inverted mask", twin(259, 1.1))],
 }

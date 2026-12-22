@@ -291,8 +291,11 @@ KNOWN = {
         # row step above the lowest multiple of n within the kernel, which
         # it leaves out (its renders follow this rule within 4.5e-8, on the
         # hash image at Defocus 5, Quality 1 and at Defocus 10, Quality 4).
-        # DefocusCImg uses every sampled row within the kernel. Only the
-        # rows y < R differ (at Defocus 45, every row of the image). Each
+        # DefocusCImg uses every sampled row within the kernel: leaving out a
+        # row that the kernel covers, only below the image and only for some
+        # rows, darkens and shifts the blur there by a rule that no knob
+        # asks for (a defect, not copied). Only the rows y < R differ (at
+        # Defocus 45, every row of the image). Each
         # twin allows the pixels of those rows that differ, up to the
         # count and the largest difference measured (in its comment), plus
         # a margin.
@@ -327,7 +330,10 @@ KNOWN = {
         # it differs from the reference's as in ZDefocusCImg's image cases
         # (see their note): the reference's kernel size goes in steps of one
         # pixel, and DefocusCImg's follows the blur radius continuously (the
-        # Filter's larger dimension spans 2r pixels: 21 x 11 pixels here).
+        # Filter's larger dimension spans 2r pixels: 21 x 11 pixels here),
+        # so that a defocus that grows by a fraction of a pixel grows the
+        # blur too, where the reference's jumps by whole pixels (an accepted
+        # difference).
         # The differences are at the kernel's edges; the twins allow those
         # pixels, up to the count and the largest difference measured (in
         # each comment), plus a margin.

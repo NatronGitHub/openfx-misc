@@ -134,7 +134,10 @@ KNOWN = {
         # reference outputs a grey that loses the colour; and a mask between
         # 0 and 1 blends the result with the input by the mask (and Mix),
         # where the reference outputs the equalized pixel wherever the mask
-        # is not 0 (the counted pixels are the same). Negative: all 1024
+        # is not 0 (the counted pixels are the same). Both are defects of
+        # the reference: a grey output throws away the colour that Fraction
+        # is meant to keep, and a mask that is not used as a blend weight
+        # makes its soft edges hard. Negative: all 1024
         # compared pixels differ, by 0.2 on outputs in (0, 1], so no twin;
         # the mask: 512 of them.
         ("HistEQ Fraction, negative", None),
