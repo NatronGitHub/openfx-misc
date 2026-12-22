@@ -790,6 +790,21 @@ IMAGES["mask_box35_fmt"] = dict(IMAGES["mask_box35"],
 # Aa01 on the bottom left quarter only (Roto Clip To).
 IMAGES["Aa01_box"] = dict(IMAGES["Aa01"], box=(0, 0, 16, 16))
 
+# Infinite colours, uniform, made by the (Un)premult of the node (both hosts
+# read finite inputs only): (3e38, 5e-4, 2.5e-4) at alpha 1e-3, which
+# unpremultiplies to (+inf, 0.5, 0.25) (3e41 is beyond the float range), and
+# (-3e38, 3e38, 2.5e-4) at alpha 1e-3, opposite infinities, (-inf, +inf, 0.25).
+IMAGES["inf_red"] = {
+    "nuke": ("3e38", "5e-4", "2.5e-4", "1e-3"),
+    "py": lambda x, y: (3e38, 5e-4, 2.5e-4, 1e-3),
+    "premult": True,
+}
+IMAGES["inf_opposite"] = {
+    "nuke": ("-3e38", "3e38", "2.5e-4", "1e-3"),
+    "py": lambda x, y: (-3e38, 3e38, 2.5e-4, 1e-3),
+    "premult": True,
+}
+
 # VectorBlur, Scatter with an alpha, in 2-D: pseudo-random alphas (0,
 # below 0.01, below 1 and above 1), vectors U, V from -4 to 4 and -3 to 3 premultiplied by the
 # alpha up to 1, and a colour B ("vb_rand"); the same with a few opaque

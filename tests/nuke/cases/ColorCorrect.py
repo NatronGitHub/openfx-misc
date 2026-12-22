@@ -185,6 +185,13 @@ CASES += [
              "MasterGain": rgba(2.), "MasterOffset": rgba(.1), "premult": 1,
              "premultInvert": 1}),
          input="Aa", channels="rgba", tolerance=1e-4),
+    # Saturation 0.5 of an infinite colour, (inf, 0.5, 0.25) from the
+    # (Un)premult of a tiny alpha: +inf in every channel on both sides.
+    case("ColorCorrect saturation 0.5, infinite red",
+         ("ColorCorrect", {"saturation": .5, "unpremult": "rgba.alpha"}),
+         (ofx_id("ColorCorrectPlugin"), {"MasterSaturation": rgba(.5),
+                                         "premult": 1}),
+         input="inf_red", region=(0, 0, 4, 4), channels="rgb"),
 ]
 
 # Parameter order (test_param_order.py).
