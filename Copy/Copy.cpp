@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <bitset>
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <utility>
@@ -460,14 +461,21 @@ public:
                _unpremult && _premultInvert && _mix);
         if (gIsMultiPlanar) {
             // the channel menus of the multiplane suites: Copy and Layer Copy Layer list A's channels and layers, To
-            // B's and the layers created on the effect, Mask From B and (Un)premult None and B's channels
-            // (MultiPlaneEffect also requests these layers in getClipComponents())
+            // B's and the layers created on the effect, Mask From B and (Un)premult None and B's channels. Each menu
+            // keeps its selected option when its input loses that layer (keepMissingOption), so that a Copy, Mask
+            // From B or (Un)premult channel of a missing layer fails the render ("Missing input channel") and a To
+            // channel of one copies nothing, rather than the host's default option (alpha) being used. With A
+            // disconnected, a Copy channel is read from B, and fails only if B lacks it too (not SupportExt's
+            // constant 0 for a disconnected clip: Copy doesn't use getPlaneNeeded()). Copy requests its layers itself
+            // in getClipComponents().
             for (int i = 0; i < kChannelPairs; ++i) {
                 FetchChoiceParamOptions from = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
+                from.keepMissingOption = true;
                 from.dependsClips.push_back(_srcClipA);
                 fetchDynamicMultiplaneChoiceParameter(_from[i]->getName(), from);
                 FetchChoiceParamOptions to = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
                 to.addCreatedPlanes = true;
+                to.keepMissingOption = true;
                 to.dependsClips.push_back(_srcClipB);
                 fetchDynamicMultiplaneChoiceParameter(_to[i]->getName(), to);
             }
@@ -475,12 +483,14 @@ public:
                 FetchChoiceParamOptions b = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
                 b.addNoneOption = true;
                 b.addConstantOptions = false;
+                b.keepMissingOption = true;
                 b.dependsClips.push_back(_srcClipB);
                 fetchDynamicMultiplaneChoiceParameter(param->getName(), b);
             }
             FetchChoiceParamOptions layer = FetchChoiceParamOptions::createFetchChoiceParamOptionsForOutputPlane();
             layer.isOutputPlaneChoice = false;
             layer.addNoneOption = true;
+            layer.keepMissingOption = true;
             layer.dependsClips.push_back(_srcClipA);
             fetchDynamicMultiplaneChoiceParameter(kParamLayerCopyLayer, layer);
             _layerCopyLayer = fetchChoiceParam(kParamLayerCopyLayer);
@@ -575,17 +585,18 @@ private:
     DoubleParam* _mix = nullptr;
 };
 
-// The layers that a channel option of the multiplane suites can name: those of getInputChannelPlanes() (the color
-// layer, the hard-coded ones, those of the clips), then those created on the effect (the To menus list them).
-std::vector<ImagePlaneDesc>
-candidatePlanes(const ImageEffect& effect,
-                const std::vector<const Clip*>& clips)
+// Appends to planes the layers created on the effect (the To menus list them) that it lacks.
+void
+addCreatedPlanes(const ImageEffect& effect,
+                 std::vector<ImagePlaneDesc>& planes)
 {
-    std::vector<ImagePlaneDesc> planes = MultiPlane::getInputChannelPlanes(clips);
 #ifdef OFX_EXTENSIONS_NATRON
     std::vector<std::string> created;
     effect.getExtraneousPlanesCreated(&created);
     for (const std::string& p : created) {
+        if ( ImagePlaneDesc::isColorPlane(p) ) {
+            continue; // the color layer, which Natron lists with the project's layers, is already there
+        }
         const ImagePlaneDesc plane = ImagePlaneDesc::mapOFXPlaneStringToPlane(p);
         if ( plane && ( std::find(planes.begin(), planes.end(), plane) == planes.end() ) ) {
             planes.push_back(plane);
@@ -593,7 +604,41 @@ candidatePlanes(const ImageEffect& effect,
     }
 #else
     unused(effect);
+    unused(planes);
 #endif
+}
+
+// The layers that a channel option of the multiplane suites can name: those of getInputChannelPlanes() (the color
+// layer, the hard-coded ones, those of the clips), then those created on the effect.
+std::vector<ImagePlaneDesc>
+candidatePlanes(const ImageEffect& effect,
+                const std::vector<const Clip*>& clips)
+{
+    std::vector<ImagePlaneDesc> planes = MultiPlane::getInputChannelPlanes(clips);
+    addCreatedPlanes(effect, planes);
+
+    return planes;
+}
+
+// The layers that a menu depending on clip lists, where a kept option of a layer that the clip lost is missing: those
+// of candidatePlanes({clip}) (the created ones only if withCreated), but on a host with dynamic choices, whose rebuilt
+// menus list only the color layer of the hard-coded ones, without the hard-coded non-color layers (motion vectors,
+// disparity) that the clip doesn't report.
+std::vector<ImagePlaneDesc>
+menuPlanes(const ImageEffect& effect,
+           const Clip* clip,
+           bool withCreated)
+{
+    std::vector<ImagePlaneDesc> planes = MultiPlane::getInputChannelPlanes({clip});
+    if ( MultiPlane::hostHasDynamicChoices() ) {
+        // getInputChannelPlanes() gives the color layer, then the hard-coded ones, then the clip's
+        const std::size_t nHardCoded = ImagePlaneDesc::getHardCodedNonColorPlanes().size();
+        assert(planes.size() >= 1 + nHardCoded);
+        planes.erase( planes.begin() + 1, planes.begin() + 1 + static_cast<std::ptrdiff_t>(nHardCoded) );
+    }
+    if (withCreated) {
+        addCreatedPlanes(effect, planes);
+    }
 
     return planes;
 }
@@ -620,10 +665,10 @@ CopyPlugin::getChannel(ChoiceParam* param,
     }
     const int index = param->getValueAtTime(time);
     if ( index >= param->getNOptions() ) {
-        // the selected option is gone: a host with dynamic choices (Natron) keeps the index when the menu loses the
-        // layer of the selected channel. A To then copies nothing (B passes through); a Copy, Mask From B or
-        // (Un)premult channel is a channel of a layer that no input has (an empty plane string), and the render
-        // fails with "Missing input channel" (or the unpremult or mask error).
+        // the selected option is gone: a host that keeps the index when the menu loses the layer of the selected
+        // channel (Natron before https://github.com/NatronGitHub/Natron/pull/3161). A To then copies nothing (B passes
+        // through); a Copy, Mask From B or (Un)premult channel is a channel of a layer that no input has (an empty
+        // plane string), and the render fails with "Missing input channel" (or the unpremult or mask error).
         if (role == ChannelRole::eTo) {
             r.kind = ChannelRef::eKindNone;
         } else {
@@ -650,8 +695,13 @@ CopyPlugin::getChannel(ChoiceParam* param,
     // MultiPlaneEffect::getPlaneNeeded(), which gives the constant 0 for a channel of a disconnected clip (Copy
     // reads B when A is not connected), and the constant 0 or 1 for a color channel that the clip lacks (Copy then
     // keeps B's, or fails with "Missing input channel").
-    const MultiPlane::InputChannel found =
-        MultiPlane::findChannelOption(candidatePlanes(*this, {_srcClipA, _srcClipB}), option, byLabel);
+    // A To is looked up among the layers that its menu lists (menuPlanes() of B, with those created on the effect):
+    // a kept To of a layer that B lost is missing, even if A has it or it is a hard-coded layer. The other roles look
+    // at A's and B's (Copy reads B when A is not connected; a channel that the clip lacks fails in renderError()).
+    const std::vector<ImagePlaneDesc> planes = (role == ChannelRole::eTo) ?
+                                               menuPlanes(*this, _srcClipB, /*withCreated=*/ true) :
+                                               candidatePlanes(*this, {_srcClipA, _srcClipB});
+    const MultiPlane::InputChannel found = MultiPlane::findChannelOption(planes, option, byLabel);
     if (found.kind == MultiPlane::InputChannel::eKindChannel) {
         r.kind = ChannelRef::eKindChannel;
         r.plane = found.plane;
@@ -659,8 +709,9 @@ CopyPlugin::getChannel(ChoiceParam* param,
 
         return r;
     }
-    // a channel of a layer that neither input has now ("layer.channel"): a To copies nothing (B passes through);
-    // a Copy, Mask From B or (Un)premult channel makes the render fail with "Missing input channel"
+    // a channel of a layer that the menu's inputs don't have now ("layer.channel", the option that the menu kept when
+    // its input lost the layer, keepMissingOption): a To copies nothing (B passes through); a Copy, Mask From B or
+    // (Un)premult channel makes the render fail with "Missing input channel" (or the unpremult or mask error)
     if (role == ChannelRole::eTo) {
         r.kind = ChannelRef::eKindNone;
 
@@ -714,7 +765,8 @@ CopyPlugin::getSettings(double time) const
     if (_layerCopyLayer) {
         const auto [option, byLabel] = MultiPlane::getSelectedOption(*_layerCopyLayer, time);
         if ( !option.empty() && !MultiPlane::isNoneOption(option, byLabel) ) {
-            for ( const ImagePlaneDesc& plane : candidatePlanes(*this, {_srcClipA, _srcClipB}) ) {
+            // among the layers that its menu lists (A's): a kept layer that A lost copies no layer
+            for ( const ImagePlaneDesc& plane : menuPlanes(*this, _srcClipA, /*withCreated=*/ false) ) {
                 std::string id, label;
                 plane.getPlaneOption(&id, &label);
                 if ( (byLabel ? label : id) == option ) {
@@ -1145,38 +1197,57 @@ CopyPlugin::getClipComponents(const ClipComponentsArguments& args,
     if (!gIsMultiPlanar) {
         return kOfxStatReplyDefault;
     }
-    // the layers of the Copy, To and Layer Copy Layer choices on A and B. The base fails when a Copy channel names a
-    // layer that A lacks: the render then fails with "Missing input channel" (renderError()), so go on.
-    MultiPlaneEffect::getClipComponents(args, clipComponents);
+    // Copy requests every layer of A and B that it reads, and every layer that it writes, itself, not through
+    // MultiPlaneEffect::getClipComponents(): that fails at the first menu whose selected option names a layer that its
+    // input lacks (a kept missing option, keepMissingOption), without requesting the layers of the other menus, while
+    // the render then fails with "Missing input channel" (renderError()) or, for a To channel, copies nothing.
     // B passes its other layers through
     clipComponents.setPassThroughClip(_srcClipB, args.time, args.view);
-    const std::optional<CopySettings> s = getSettings(args.time);
-    clipComponents.addClipPlane(*_dstClip, getColorPlaneString());
+    std::vector<std::pair<const Clip*, std::string> > added;
+    const auto add = [&](Clip* clip, const std::string& plane) {
+        const std::pair<const Clip*, std::string> key(clip, plane);
+        if ( std::find(added.begin(), added.end(), key) == added.end() ) {
+            added.push_back(key);
+            clipComponents.addClipPlane(*clip, plane);
+        }
+    };
+    const bool aConnected = _srcClipA->isConnected();
+    add( _dstClip, getColorPlaneString() );
     if ( _srcClipB->isConnected() ) {
-        clipComponents.addClipPlane(*_srcClipB, getColorPlaneString());
+        add( _srcClipB, getColorPlaneString() );
     }
-    if ( _srcClipA->isConnected() ) {
-        clipComponents.addClipPlane(*_srcClipA, getColorPlaneString());
+    if (aConnected) {
+        add( _srcClipA, getColorPlaneString() );
     }
+    const std::optional<CopySettings> s = getSettings(args.time);
     if (s) {
         for ( const std::string& plane : otherOutputPlanes(*s) ) {
-            clipComponents.addClipPlane(*_dstClip, plane);
+            add(_dstClip, plane);
             if ( hasPlane(_srcClipB, plane) ) {
-                clipComponents.addClipPlane(*_srcClipB, plane);
+                add(_srcClipB, plane);
             }
         }
+        // the Copy channels, of A, or of B when A is not connected
+        Clip* const fromClip = aConnected ? _srcClipA : _srcClipB;
         for (int i = 0; i < kChannelPairs; ++i) {
-            // a Copy channel of B, when A is not connected
-            if ( !_srcClipA->isConnected() && s->from[i].isChannel() && hasPlane(_srcClipB, s->from[i].plane) ) {
-                clipComponents.addClipPlane(*_srcClipB, s->from[i].plane);
+            const ChannelRef& from = s->from[i];
+            if ( from.isChannel() && hasPlane(fromClip, from.plane) ) {
+                add(fromClip, from.plane);
             }
+        }
+        // the layer of Layer Copy Layer, of A
+        if ( aConnected && !s->layerPlane.empty() && hasPlane(_srcClipA, s->layerPlane) ) {
+            add(_srcClipA, s->layerPlane);
         }
         // the (Un)premult and Mask From B channels of B
         for (const ChannelRef* c : {&s->unpremult, &s->maskFromB}) {
-            if ( c->isChannel() && (c->plane != getColorPlaneString()) && hasPlane(_srcClipB, c->plane) ) {
-                clipComponents.addClipPlane(*_srcClipB, c->plane);
+            if ( c->isChannel() && hasPlane(_srcClipB, c->plane) ) {
+                add(_srcClipB, c->plane);
             }
         }
+        // The Mask input is not requested: render() fetches it with fetchImage(), and the host gives it through its
+        // mask channel selector (Natron's maskChannel_Mask). Requesting its color layer here would make the host
+        // give that layer instead, and the selected channel (the red, say) would no longer be the mask.
     }
 
     return kOfxStatOK;
