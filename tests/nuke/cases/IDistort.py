@@ -40,9 +40,10 @@ CASES += [
     # 1/64 steps, which ours keep exact; one 1/64 step where the Cubic filter is steepest (midway between two
     # pixels: 1.5 times the ramp's 1/16 per pixel) is 3/2048 = 1.46e-3 (no bit-exact parity: maintainer, 2026-12-10).
     # Where a blur or a minification stretches the kernel, the rounding of each tap's argument adds up, and the
-    # reference also rounds the kernel's scale 1/w to m/64 for widths up to 64/3 (a relative width error of up
-    # to w/128, which ours keeps exact): 3e-3 to 8e-3 on the UV ramp (measured: 2.15e-3 to 7.1e-3), and 2e-2 on
-    # a checker (measured: 1.81e-2, about 1.5% of its contrast)
+    # reference's renders also match kernels 64/m pixels wide for a whole m (a relative width error of up to
+    # w/128 for widths up to 64/3, more beyond, with none between 32 and 64; ours keeps the width exact): 3e-3
+    # to 8e-3 on the UV ramp (measured: 2.15e-3 to 7.1e-3), and 2e-2 on a checker (measured: 1.81e-2, about
+    # 1.5% of its contrast)
     case("IDistort uv = rgb",
          ("IDistort", {"uv": "rgb"}),
          (ofx_id("IDistort"), {}),
@@ -60,8 +61,9 @@ CASES += [
          ("IDistort", {"uv": "rgb", "uv_offset": 11}),
          (ofx_id("IDistort"), {"uvOffset": [11, 11]}),
          **_idistort_inputs("uvwarp"), tolerance=2e-3),
-    # extreme minification (a footprint of 69 to 128 pixels, wider than the kernel's cap of 16): the reference
-    # renders steps every second row there, ours is smooth (known, below)
+    # extreme minification (a footprint of 62.5 to 137.5 pixels, wider than the source): on column x = 16 and
+    # row y = 16, the reference's renders match a kernel 64 pixels wide at both scales, with every second row and
+    # column repeated; ours is smooth (documented, below)
     case("IDistort uv scale -1000",
          ("IDistort", {"uv": "rgb", "uv_scale": -1000}),
          (ofx_id("IDistort"), {"uvScale": [-1000, -1000]}),
@@ -143,6 +145,12 @@ CASES += [
          ("IDistort", {"uv": "rgb", "blur": "rgba.blue", "blur_scale": -2}),
          (ofx_id("IDistort"), {"channelBlur": 2, "blurScale": -2}),
          **_idistort_inputs("uvwarp_b1"), tolerance=3e-3),
+    # A blur wider than the 32-pixel image, inside the Blur Scale slider: 40 square pixels (37.5 along x), past
+    # the source's size, which was the largest blur (a larger Blur Scale rendered the same); documented, below
+    case("IDistort uv = rgb, blur 1, blur scale 40",
+         ("IDistort", {"uv": "rgb", "blur": "rgba.blue", "blur_scale": 40}),
+         (ofx_id("IDistort"), {"channelBlur": 2, "blurScale": 40}),
+         **_idistort_inputs("uvwarp_b1"), tolerance=3e-3),
     case("IDistort uv = rgb, blur 1, blur scale -3",
          ("IDistort", {"uv": "rgb", "blur": "rgba.blue", "blur_scale": -3}),
          (ofx_id("IDistort"), {"channelBlur": 2, "blurScale": -3}),
@@ -161,14 +169,46 @@ CASES += [
 
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
 KNOWN = {
-    581: [
-        # IDistort with a UV Scale of -1000 or 1100: where the footprint is
-        # far wider than the kernel's cap (16 pixels), the reference's values
-        # step every second row (0.06 at most); no model found (neither a
-        # sample centre clamped to the source nor a narrower cap)
-        ("IDistort uv scale -1000", twin(89, 0.069)),
-        ("IDistort uv scale 1100", twin(69, 0.064))],
     DOCUMENTED: [
+        # IDistort with a UV Scale of -1000 or 1100 (a footprint of 62.5 to
+        # 137.5 pixels on the 32-pixel uvwarp): on the column x = 16 (red,
+        # which varies along y) and the row y = 16 (green, along x), whose
+        # samples stay inside the image, the reference renders the same
+        # values at both scales. Its renders there match, on the odd rows
+        # and columns, the Cubic kernel 64 pixels wide along both axes at
+        # the exact position (with the source's edge repeated), and each
+        # even row (column) 2k repeats row (column) 2k - 1, as if its sample
+        # position stepped by two pixels: a smooth ramp gets stairs of up to
+        # 0.06 (red: rows 1 and 2 are both -0.8620, rows 3 and 4 both
+        # -0.7590). At UV Scale -150 and -300, its renders match kernels 16
+        # and 32 pixels wide along x, 8 and 16 along y, and repeat nothing.
+        # Ours stretches the kernel over the footprint (at most twice the
+        # source's size plus one pixel, 65 here) at the exact sample
+        # position, so the ramp stays smooth: the stairs are a position error
+        # of up to one pixel, a defect of the reference, not copied. Here, 87
+        # (-1000) and 67 (1100) of the 1024 pixels differ: column 16 and row
+        # 16 by up to 0.067 and 0.062 (the stairs), and, in the kernel's
+        # tail, where the widths differ (ours 62.5 or 65, the reference's
+        # 64), columns 15 and 17 by up to 0.017 and 0.005 and the rest of
+        # row 16 by up to 0.031.
+        ("IDistort uv scale -1000", twin(89, 0.069)),
+        ("IDistort uv scale 1100", twin(69, 0.064)),
+        # A blur of 40 square pixels (37.5 pixels along x) on the 32-pixel
+        # uvwarp, inside the Blur Scale slider: the reference's renders match
+        # the Cubic kernel 32 pixels wide along both axes (exactly on the
+        # column x = 16 and the row y = 16), where ours is the blur plus one
+        # pixel, 41 along y and 38.5 along x. All the widths that the
+        # reference's renders match here and in the UV Scale cases above (8,
+        # 16, 32 and 64 pixels) are 64/m for a whole m, as if the scale of a
+        # stretched kernel were a multiple of 1/64 (the documented "Filter
+        # precision" difference of Distortion.md): between 32 and 64 pixels,
+        # no other width shows. Ours evaluates the kernel
+        # at the width that the blur asks for, so that a larger Blur Scale
+        # blurs more. Here, 1023 of the 1024 pixels differ, by up to 0.181.
+        # (Before the blur could reach twice the source's size, ours was 33
+        # pixels wide, the source's size plus one, and differed by up to
+        # 0.037.)
+        ("IDistort uv = rgb, blur 1, blur scale 40", twin(1023, 0.19)),
         # A Blur Channel times Blur Scale below -2: the reference renders as
         # a blur of -2 minus that product (on a Blur Channel of 1, its Blur
         # Scale -5 renders exactly as 3, and -4, -3 and -2.5 as 2, 1 and 0.5
@@ -222,9 +262,3 @@ KNOWN = {
 # Parameter order (test_param_order.py).
 PARAM_NAMES = {"channelU": "uv", "channelV": "uv",
                            "unpremultUV": "premultiplied"}
-
-# The titles of its issues (xfail reasons).
-ISSUES = {
-    581: 'IDistort 3: UV Scale far outside the slider',
-}
-

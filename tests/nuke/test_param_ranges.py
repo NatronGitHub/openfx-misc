@@ -487,9 +487,10 @@ USED_ELSEWHERE = {
     "net.sf.openfx.STMap": {
         "blurScale": ("high", "above the slider, the probe case's blur is "
                               "wider than its image in both: 90, 100 and "
-                              "200 render the same in the reference; ours "
-                              "differs from it there by the \"Very wide "
-                              "footprints\" difference (KNOWN_RENDERS)")},
+                              "200 render the same in the reference (and "
+                              "in ours); ours differs from it there by the "
+                              "documented \"Filter precision\" difference "
+                              "of the blurred kernel (DOCUMENTED_RENDERS)")},
     "net.sf.openfx.VectorBlur": {
         "growBbox": ("high", "it grows the region of definition only, "
                              "which the probes do not compare (0 to 200 "
@@ -1514,45 +1515,6 @@ KNOWN_RENDERS = {
          "lensInFocal=11": (14, 0.021), "lensInHAperture=-10": (100, 0.018),
          "lensInHAperture=11": (105, 0.021), "motionBlur=4": ALL_DIFFER,
          "motionBlur=44": ALL_DIFFER, "motionBlur=5": ALL_DIFFER}),
-    "net.sf.openfx.IDistort": (
-        "a UV Scale of 100 or more widens the filter footprint past the "
-        "reference's kernel cap: at 1100 and -1000 the reference's values "
-        "step every second row (rows 1-2, 3-4, ... differ by at most 0.011 "
-        "in red, the next pairs by 0.115), up to 0.066 from ours, and at 100 "
-        "and 101 its kernel scale and argument, rounded to steps of 1/64, "
-        "differ from ours by up to 0.011: the documented \"Very wide "
-        "footprints\" and \"Filter precision\" differences of "
-        "Distortion/Distortion.md (ours evaluates the kernel at the exact "
-        "width) (#581, open); a Blur Scale of 100 or more, or of -1000 "
-        "(which blurs the pixels whose blur value is negative, in both), "
-        "blurs the probe case's pixels over more than the 32-pixel image: "
-        "both renders keep changing with it (90, 100, 101 and 200 differ), "
-        "and differ by up to 1.14, the same \"Very wide footprints\" "
-        "difference of the blurred kernel (#581, open); at -1000, the "
-        "pixels whose blur value is positive also differ: where the Blur "
-        "Channel times Blur Scale is below -2, the reference renders as a "
-        "blur of -2 minus that product (the documented case \"IDistort uv = rgb, blur "
-        "1, blur scale -3\", a reference defect not copied: ours does not "
-        "blur a negative product, which -1 and -0.5 show to match the "
-        "reference above -2)",
-        "blurScale=-1000 blurScale=100 blurScale=101 blurScale=1100 "
-        "uvScale=-1000 uvScale=100 uvScale=101 uvScale=1100",
-        {"uvScale=-1000": (92, 0.073), "uvScale=100": (190, 0.012),
-         "uvScale=101": (190, 0.012), "uvScale=1100": (72, 0.068),
-         "blurScale=-1000": (1023, 1.2), "blurScale=100": (982, 1.1),
-         "blurScale=101": (1012, 1.1), "blurScale=1100": (1023, 1.2)}),
-    "net.sf.openfx.STMap": (
-        "a Blur Scale of 100 or more (the probe case's Blur Channel is 1) "
-        "blurs its pixels over more than the image: the \"Very wide "
-        "footprints\" difference "
-        "of the blurred kernel, as IDistort's (#581, open); and -1000, where "
-        "the Blur Channel times Blur Scale is below -2: the reference "
-        "renders as a blur of -2 minus that product, a defect not copied (the documented "
-        "IDistort case \"IDistort uv = rgb, blur 1, blur scale -3\" shows "
-        "the same rule), and ours does not blur",
-        "blurScale=-1000 blurScale=100 blurScale=101 blurScale=1100",
-        {"blurScale=-1000": ALL_DIFFER, "blurScale=100": (899, 0.43),
-         "blurScale=101": (899, 0.43), "blurScale=1100": (899, 0.43)}),
     "net.sf.openfx.TransformPlugin": (
         _RENDER_ROTATED_MINIFY, "scale=0.1", {"scale=0.1": (9, 0.34)}),
     "net.sf.openfx.TransformMaskedPlugin": (
@@ -2091,6 +2053,51 @@ DOCUMENTED_RENDERS = {
          "k1=10.5": (100, 2.4), "k2=-0.5": (475, 1.6), "k2=-1.5": ALL_DIFFER,
          "k2=-10.5": (105, 1.3), "k2=0.5": (380, 2.9), "k2=1.5": (350, 2.6),
          "k2=10.5": (105, 2.1)}),
+    "net.sf.openfx.IDistort": (
+        "#318: a UV Scale of 100 or more widens the filter footprint past "
+        "the probe case's 32-pixel image: at 1100 and -1000 the reference's "
+        "rows nearly repeat in pairs (rows 1-2, 3-4, ... differ by at most "
+        "0.011 in red, the next pairs by 0.115), up to 0.066 from ours, the "
+        "stairs of the documented \"Very wide footprints\" difference "
+        "(Distortion/Distortion.md, cases/IDistort.py, where the column whose "
+        "samples stay inside the image repeats exactly, as if the sample "
+        "position stepped by two pixels); at 100 and 101 its kernel scale and "
+        "argument, rounded to steps of 1/64, differ from ours by up to 0.011, "
+        "the documented \"Filter precision\" difference (ours evaluates the "
+        "kernel at the exact width and position); a Blur Scale of 100 or "
+        "more, or of -1000 (which blurs the pixels whose blur value is "
+        "negative, in both), blurs the probe case's pixels over more than the "
+        "32-pixel image: where the product is positive, the reference's "
+        "renders match kernels 64/m wide, the documented \"Filter precision\" "
+        "difference (cases/IDistort.py, \"IDistort uv = rgb, blur 1, blur "
+        "scale 40\") and ours the blur plus one pixel, up to its cap of 65 "
+        "pixels, so they differ by up to 0.21 at 100; where the product is "
+        "below -2 (the pixels whose blur value is negative at 100 and 1100, "
+        "positive at -1000), the reference renders as a blur of -2 minus that "
+        "product (the documented case \"IDistort uv = rgb, blur 1, blur scale "
+        "-3\", a reference defect not copied: ours does not blur a negative "
+        "product, which -1 and -0.5 show to match the reference above -2), "
+        "up to 1.14",
+        "blurScale=-1000 blurScale=100 blurScale=101 blurScale=1100 "
+        "uvScale=-1000 uvScale=100 uvScale=101 uvScale=1100",
+        {"uvScale=-1000": (92, 0.073), "uvScale=100": (190, 0.012),
+         "uvScale=101": (190, 0.012), "uvScale=1100": (72, 0.068),
+         "blurScale=-1000": (1023, 1.2), "blurScale=100": (982, 1.1),
+         "blurScale=101": (1012, 1.1), "blurScale=1100": (1023, 1.2)}),
+    "net.sf.openfx.STMap": (
+        "#318: a Blur Scale of 100 or more (the probe case's Blur Channel "
+        "is 1) blurs its pixels over more than the image: the reference's "
+        "renders match kernels 64/m wide, the documented \"Filter precision\" "
+        "difference, and ours the blur plus one pixel, up to its cap of 65 "
+        "pixels (twice the image's size plus one), so they differ by up to "
+        "0.059; and -1000, where "
+        "the Blur Channel times Blur Scale is below -2: the reference "
+        "renders as a blur of -2 minus that product, a defect not copied (the documented "
+        "IDistort case \"IDistort uv = rgb, blur 1, blur scale -3\" shows "
+        "the same rule), and ours does not blur",
+        "blurScale=-1000 blurScale=100 blurScale=101 blurScale=1100",
+        {"blurScale=-1000": ALL_DIFFER, "blurScale=100": (894, 0.063),
+         "blurScale=101": (894, 0.063), "blurScale=1100": (894, 0.063)}),
 }
 
 

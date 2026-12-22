@@ -181,7 +181,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              length and the other axis the footprint's area divided by it, widths that swap where the rows
 //              have the same length: not copied), and the kernel is evaluated at that exact
 //              width (the reference rounds its scale, 1/width, to a multiple of 1/64 for widths up to 64/3
-//              pixels, so its blur width jumps by up to a third: not copied).
+//              pixels, so its blur width jumps by up to a third; wider, its renders match kernels 32 and 64 pixels
+//              wide, none between, #581: not copied).
 //              (#302, in version 3.0, not released yet) without a blur, where the UV map minifies (its
 //              footprint is wider than one pixel), the filter's kernel is stretched over the footprint (the
 //              separable kernel above with no blur; Box: the area mean), instead of supersampling, which
@@ -235,6 +236,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // IDistort and STMap 3.1, LensDistortion 5.1 (fixed in place, #557): the weight of the mask (after Invert Mask) times
 //              Mix is clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the
 //              distortion. The obsolete versions render as before.
+// IDistort and STMap 3.1, 2.1 (not released yet, so this is fixed in place): a blur is at most twice the source's size,
+//              so that the blurred kernel reaches the same cap as a minified footprint (twice the size plus one pixel);
+//              it was at most the source's size, so a larger blur rendered as that size (#581).
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 1 // the minor version of the obsolete version 2 (IDistort and STMap)
@@ -373,7 +377,7 @@ pluginSupportsMultipleClipPARs(DistortionPluginEnum plugin)
 #define kParamChannelUnpremultUVLabel "Premultiplied", "Check it when the UV and Blur Channel values come multiplied by the Alpha Channel from UV (e.g. a renderer's UV pass): this plug-in then divides them by that alpha before use (where it is not zero), and the output is transparent black where it is zero. UV values that look small where the alpha is small are a sign of premultiplied UV."
 
 #define kParamChannelBlur "channelBlur"
-#define kParamChannelBlurLabel "Blur Channel", "Input blur channel from UV. Its values, multiplied by Blur Scale, enlarge the area of the source image sampled for each output pixel, which blurs or diffuses the distorted image. They are in square pixels (as tall as a pixel). The filter's kernel is stretched to that size (the Box filter averages that area, and the Impulse filter does not blur). If \"Premultiplied\" is checked, they are divided by alpha, like UV. Where their product with Blur Scale is negative or zero, there is no blur, and values larger than the source image are taken as its size. A channel that the UV input does not have (e.g. A of an RGB input) is 0. 0 (the default): no blur. Version 2 (obsolete) takes them in pixels along x and adds them to the sampled area, which the filters other than Box supersample by steps (3x3, 9x9... samples)."
+#define kParamChannelBlurLabel "Blur Channel", "Input blur channel from UV. Its values, multiplied by Blur Scale, enlarge the area of the source image sampled for each output pixel, which blurs or diffuses the distorted image. They are in square pixels (as tall as a pixel). The filter's kernel is stretched to that size (the Box filter averages that area, and the Impulse filter does not blur). If \"Premultiplied\" is checked, they are divided by alpha, like UV. Where their product with Blur Scale is negative or zero, there is no blur, and a product larger than twice the source image's size is taken as twice its size. A channel that the UV input does not have (e.g. A of an RGB input) is 0. 0 (the default): no blur. Version 2 (obsolete) takes them in pixels along x and adds them to the sampled area, which the filters other than Box supersample by steps (3x3, 9x9... samples)."
 
 #define kParamBlurScale "blurScale"
 #define kParamBlurScaleLabel "Blur Scale", "The values of the Blur Channel are multiplied by this. Where the product is positive, it is the blur size in pixels; where it is negative or zero, the pixel is not blurred (so a negative Blur Scale blurs the pixels whose Blur Channel is negative)."
@@ -977,7 +981,7 @@ protected:
     // pixels, so the x scale is divided by the pixel aspect ratio; version 2: both are the x scale)
     double _blurScaleX;
     double _blurScaleY;
-    double _maxBlur; // the largest blur, in source pixels: the size of the source RoD
+    double _sourceSize; // the size of the source RoD, in source pixels (sourceSizePixels)
     double _uOffset;
     double _vOffset;
     double _uScale;
@@ -1016,7 +1020,7 @@ public:
         , _uvBehaviour(eUVBehaviourV3)
         , _blurScaleX(1.)
         , _blurScaleY(1.)
-        , _maxBlur(1.)
+        , _sourceSize(1.)
         , _uOffset(0.)
         , _vOffset(0.)
         , _uScale(1.)
@@ -1067,7 +1071,7 @@ public:
                    UVBehaviourEnum uvBehaviour,
                    double blurScaleX,
                    double blurScaleY,
-                   double maxBlur,
+                   double sourceSize,
                    double uOffset,
                    double vOffset,
                    double uScale,
@@ -1094,7 +1098,7 @@ public:
         _uvBehaviour = uvBehaviour;
         _blurScaleX = blurScaleX;
         _blurScaleY = blurScaleY;
-        _maxBlur = maxBlur;
+        _sourceSize = sourceSize;
         _uOffset = uOffset;
         _vOffset = vOffset;
         _uScale = uScale;
@@ -1662,9 +1666,9 @@ lensFootprint(const DistortionModel &model,
 // Add blur (in source pixels) to the size of the source area sampled for an output pixel: blurX is added to
 // the length of the footprint's side along x, blurY to the one along y (version 2: the same blur, in
 // pixels along x; version 3 with the Box filter: the blur in square pixels). A side of zero length becomes
-// that long, along the source x or y axis. The blurs are clamped to [0, maxBlur] (a NaN blur is 0): a huge
-// or infinite blur (e.g. unpremultiplied by a tiny alpha) would give an infinite or NaN footprint, and a
-// footprint far larger than the source only costs time.
+// that long, along the source x or y axis. The blurs are clamped to [0, maxBlur] (a NaN blur is 0, and maxBlur is
+// separableMaxBlur's): a huge or infinite blur (e.g. unpremultiplied by a tiny alpha) would give an infinite or NaN
+// footprint.
 static Jacobian
 addBlurToFootprint(const Jacobian &j,
                    double blurX,
@@ -1705,11 +1709,12 @@ addBlurToFootprint(const Jacobian &j,
 // With a width of 1 pixel it is the filter's ordinary interpolation, so the output is continuous as the
 // blur goes to 0.
 
-// the largest blur, in pixels (for an infinite source RoD)
-constexpr double kMaxBlurPixels = 1e5;
+// the largest source size, in pixels (for an infinite source RoD)
+constexpr double kMaxSourcePixels = 1e5;
 
-// The largest blur of IDistort and STMap, in pixels at the render scale: the size of the source RoD (at least
-// 1, and finite for an infinite RoD). PAR: the source's (the blur is applied in source pixels).
+// The size of the source RoD, in pixels at the render scale (at least 1, and finite for an infinite RoD), which
+// bounds the kernels (separableMaxWidth) and the blurs (separableMaxBlur). PAR: the source's (the blur is applied
+// in source pixels).
 static double
 sourceSizePixels(const OfxRectD &srcRod,
                  const OfxPointD &renderScale,
@@ -1718,15 +1723,26 @@ sourceSizePixels(const OfxRectD &srcRod,
     const double w = (srcRod.x2 - srcRod.x1) * renderScale.x / par;
     const double h = (srcRod.y2 - srcRod.y1) * renderScale.y;
 
-    return (std::min)( (std::max)( 1., (std::max)(w, h) ), kMaxBlurPixels );
+    return (std::min)( (std::max)( 1., (std::max)(w, h) ), kMaxSourcePixels );
 }
 
-// the widest separable kernel, in pixels, for a largest blur maxBlur: a wild UV gradient or model must not
-// cost hours either
+// the widest separable kernel, in pixels, for a source of size sourceSize (sourceSizePixels). Its cost does not
+// depend on the width (at most kSeparableBlurMaxTaps taps or cells per axis); this keeps the width finite (an
+// infinite or NaN footprint) and bounds LensDistortion 5's RoI margin. A wider kernel would still change the output
+// (more of the repeated edge, or of the black outside).
 static double
-separableMaxWidth(double maxBlur)
+separableMaxWidth(double sourceSize)
 {
-    return 2 * maxBlur + 1;
+    return 2 * sourceSize + 1;
+}
+
+// the largest blur of IDistort and STMap, in pixels, for a source of size sourceSize (sourceSizePixels): an unminified
+// footprint (one pixel) plus this blur is the widest separable kernel, so that the blurred kernel reaches the same cap
+// as a minified footprint
+static double
+separableMaxBlur(double sourceSize)
+{
+    return separableMaxWidth(sourceSize) - 1.;
 }
 
 // the BC-spline family (Mitchell and Netravali, 1988), for |t| < 2
@@ -1855,9 +1871,9 @@ separableWeights(FilterEnum filter,
                  double w,
                  SeparableWeights *sw)
 {
-    // the kernel is evaluated at the exact width and argument (the tests/nuke reference rounds its scale, 1/w, to
-    // m/64 for widths up to 64/3, and the argument to 1/64 steps of the kernel's unit width: precision limits
-    // that are not copied)
+    // the kernel is evaluated at the exact width and argument (the tests/nuke reference's renders match kernels
+    // 64/m pixels wide for a whole m, none between 32 and 64, and arguments in 1/64 steps of the kernel's unit
+    // width: precision limits that are not copied)
     // the kernel's support, in pixels: the pixel centers strictly inside it have a non-zero weight
     const double radius = filterKernelRadius(filter) * w;
     const int i0 = static_cast<int>( std::floor(c - 0.5 - radius) ) + 1;
@@ -2436,7 +2452,7 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::sampleSo
 {
     double sx = p.sx, sy = p.sy;
     Jacobian M = p.M;
-    const double maxBlur = _maxBlur;
+    const double maxBlur = separableMaxBlur(_sourceSize);
     Jacobian J = kIdentityJacobian;
     Jacobian JH = kIdentityJacobian; // the Jacobian of the inverse upstream transform
     // the blur along x and y, in pixels at the render scale, in [0, maxBlur]: the blur value times Blur Scale,
@@ -2586,7 +2602,7 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
     assert(_dstImg);
     assert(!(plugin == eDistortionPluginSTMap || plugin == eDistortionPluginIDistort) || _planeChannels.size() == eUVChannelCount);
 
-    const double maxWidth = separableMaxWidth(_maxBlur); // the widest separable kernel
+    const double maxWidth = separableMaxWidth(_sourceSize); // the widest separable kernel
     float tmpPix[4] = {0.f, 0.f, 0.f, 0.f};
     SeparableWeights blurWeightsX, blurWeightsY; // reused by the separable blur
     for (int y = procWindow.y1; y < procWindow.y2; y++) {
@@ -4168,7 +4184,7 @@ DistortionPlugin::setupAndProcess(DistortionProcessorBase &processor,
     bool unpremultUV = false;
     const UVBehaviourEnum uvBehaviour = (_majorVersion >= kPluginVersionUVSquarePixels) ? eUVBehaviourV3 : eUVBehaviourV2;
     double blurScaleX = 0., blurScaleY = 0.;
-    double maxBlur = 1.;
+    double sourceSize = 1.;
     // the blur and the IDistort displacement are in Source pixels (STMap: Source may have another PAR
     // than UV and the output)
     const double srcPar = Coords::parOrOne( (_srcClip && _srcClip->isConnected()) ? _srcClip->getPixelAspectRatio() : _dstClip->getPixelAspectRatio() );
@@ -4190,10 +4206,10 @@ DistortionPlugin::setupAndProcess(DistortionProcessorBase &processor,
         _uvOffset->getValueAtTime(time, uOffset, vOffset);
         _uvScale->getValueAtTime(time, uScale, vScale);
     }
-    // the largest blur (IDistort, STMap; LensDistortion 5: the widest kernel is 2 * maxBlur + 1 pixels): the
-    // size of the source RoD, in pixels at the render scale (at least 1, and finite for an infinite RoD)
+    // the size of the source RoD, in pixels at the render scale (at least 1, and finite for an infinite RoD), which
+    // bounds the kernels (separableMaxWidth) and the blurs of IDistort and STMap (separableMaxBlur)
     if ( _srcClip && _srcClip->isConnected() ) {
-        maxBlur = sourceSizePixels(_srcClip->getRegionOfDefinition(time), args.renderScale, srcPar);
+        sourceSize = sourceSizePixels(_srcClip->getRegionOfDefinition(time), args.renderScale, srcPar);
     }
     const bool blackOutside = getBlackOutside( time, src.get() );
     double mix = _mix->getValueAtTime(time);
@@ -4229,7 +4245,7 @@ DistortionPlugin::setupAndProcess(DistortionProcessorBase &processor,
                         uvBehaviour,
                         blurScaleX,
                         blurScaleY,
-                        maxBlur,
+                        sourceSize,
                         uOffset, vOffset,
                         uScale, uPar, vScale,
                         uWrap, vWrap,
@@ -4620,7 +4636,7 @@ DistortionPlugin::getLensDistortionRoI(const RegionsOfInterestArguments &args)
 
     // version 5 with the Image output: the filter's kernel is stretched over the source footprint where
     // the model minifies, so the margin grows with the widest footprint at the points below (in source
-    // pixels, at most 2 * maxBlur + 1 as in the render)
+    // pixels, at most separableMaxWidth as in the render)
     OutputModeEnum outputMode = eOutputModeImage; // also for a value that is not an option: the render fails
     if (_outputMode) {
         outputMode = ofxsChoiceToEnum(_outputMode->getValue(), eOutputModeSTMap).value_or(outputMode);
