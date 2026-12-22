@@ -86,9 +86,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      of an Alpha input (e.g. (a, a, a, a)); a B with other components than the Output is rendered, not passed
 //      through (the host would convert it too). KeyMix 1 renders as before: Natron 2.5 projects rely on the host's
 //      conversion.
+// 2.0 (unreleased, fixed in place, #557): the weight of the mask (after Invert Mask) times Mix is clamped to [0, 1],
+//      as in the reference host: a mask outside [0, 1] no longer extrapolates A and B. KeyMix 1 renders as before.
 
 // From version 2, the inputs keep their own components (setClipOwnComponents(), see the History above)
 static constexpr unsigned kVersionInputsOwnComponents = 2;
+// From version 2, the weight of the mask is clamped to [0, 1] (MaskClampEnum::eMaskClampWeight, see the History above)
+static constexpr unsigned kVersionMaskClamp = 2;
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -162,6 +166,7 @@ protected:
     const Image *_maskImg;
     double _mix;
     bool _maskInvert;
+    MaskClampEnum _maskClamp; // clamp the weight of the mask to [0, 1] (ofxsMaskClampedWeight)
     std::bitset<4> _aChannels;
     bool _alphaOnlyUsesR; // version 1: with Alpha-only images, the R checkbox controls alpha
 
@@ -177,6 +182,7 @@ public:
         , _maskImg(NULL)
         , _mix(1.)
         , _maskInvert(false)
+        , _maskClamp(MaskClampEnum::eMaskClampNone)
         , _aChannels()
         , _alphaOnlyUsesR(alphaOnlyUsesR)
     {
@@ -192,7 +198,8 @@ public:
     }
 
     void setMaskImg(const Image *v,
-                    bool maskInvert) { _maskImg = v; _maskInvert = maskInvert; }
+                    bool maskInvert,
+                    MaskClampEnum maskClamp) { _maskImg = v; _maskInvert = maskInvert; _maskClamp = maskClamp; }
 
     void setValues(double mix,
                    std::bitset<4> aChannels)
@@ -253,7 +260,8 @@ private:
                 // tmpPix has 4 components, but we only need the first nComponents
 
                 // ofxsMaskMixPix takes denormalized input
-                ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPixB, true, _maskImg, (float)_mix, _maskInvert, dstPix);
+                ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPixB, true, _maskImg, (float)_mix, _maskInvert, dstPix,
+                                                                 /*maskFringe=*/ false, _maskClamp);
                 // copy unprocessed channels from B
                 for (int c = 0; c < nComponents; ++c) {
                     if (!_aChannels[alphaFromA ? 3 : c]) {
@@ -280,6 +288,7 @@ public:
         : ImageEffect(handle)
         , _alphaOnlyUsesR(majorVersion < 2)
         , _inputsKeepOwnComponents(majorVersion >= kVersionInputsOwnComponents)
+        , _maskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) )
         , _dstClip(NULL)
         , _srcClipA(NULL)
         , _srcClipB(NULL)
@@ -358,6 +367,7 @@ private:
 
     bool _alphaOnlyUsesR; // version 1: with Alpha-only images, the R checkbox controls alpha
     bool _inputsKeepOwnComponents; // version 2: the inputs keep their own components (issue #627)
+    const MaskClampEnum _maskClamp; // the mask clamp of this major version
     // do not need to delete these, the ImageEffect is managing them for us
     Clip *_dstClip;
     Clip *_srcClipA;
@@ -495,7 +505,7 @@ KeyMixPlugin::setupAndProcess(KeyMixProcessorBase &processor,
         _maskInvert->getValueAtTime(time, maskInvert);
 
         // Set it in the processor
-        processor.setMaskImg(mask.get(), maskInvert);
+        processor.setMaskImg(mask.get(), maskInvert, _maskClamp);
     }
 
     double mix = _mix->getValueAtTime(time);

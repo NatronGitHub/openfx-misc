@@ -61,7 +61,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kPluginIdentifier "net.sf.openfx.AddMix"
 // History:
-// version 1.0: initial version
+// version 1.0: initial version (not released yet, #557: with a mask, the weight of the mask (after Invert Mask and
+//              Fringe) times Mix is clamped to [0, 1], so a mask outside [0, 1] does not extrapolate the result,
+//              and with a mask, a Mix above 1 no longer extrapolates either; without a mask it still does)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -369,9 +371,10 @@ private:
                     const double v = 1. - weighted(wB, 1. - b[3]);
                     tmpPix[3] = _outputChannels[3] ? toFloat(v * maxValue) : (srcPixB ? (float)srcPixB[3] : 0.f);
                 }
-                // as the reference host, Mix extrapolates on both sides of [0, 1]
+                // without a mask, as the reference host, Mix extrapolates on both sides of [0, 1]; with a mask, the
+                // weight of the mask times Mix is clamped to [0, 1], a Mix above 1 included (#557)
                 ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPixB, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
-                                                                 MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClampNone);
+                                                                 MaskClampEnum::eMaskClampWeight, MixClampEnum::eMixClampNone);
                 // increment the dst pixel
                 dstPix += nComponents;
             }

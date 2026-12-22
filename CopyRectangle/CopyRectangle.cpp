@@ -56,6 +56,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              the edge pixels are partly A; in x, the rectangle is from the left edge rounded up to the right
 //              edge rounded up); the default rectangle is the middle half of the project (#282). Version 2 is
 //              kept, obsolete, for old projects.
+//              (#557, in version 3.0, not released yet) the weight of the mask (after Invert Mask) times Mix is
+//              clamped to [0, 1], as in the other masked plug-ins (the reference host's node has no mask input):
+//              a mask outside [0, 1] no longer extrapolates A and B, and with a mask, a Mix above 1 no longer
+//              extrapolates either. Version 2 renders as before.
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 1 // the minor version of the obsolete version 2
@@ -108,6 +112,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 3: a fractional rectangle and a smoothstep fade, in canonical units (version 2: an integer
 // rectangle and a linear fade, in pixels)
 static constexpr unsigned kVersionSmoothstepSoftness = 3;
+// version 3: the weight of the mask times Mix is clamped to [0, 1] (MaskClampEnum::eMaskClampWeight)
+static constexpr unsigned kVersionMaskClamp = 3;
 
 // Version 3: the factor along one axis of the rectangle [r1, r2), in pixels at render scale 1, at the pixel whose
 // left (or bottom) edge is at p1 and centre at c, for a softness s >= 0 in pixels: a smoothstep from half a pixel
@@ -335,7 +341,7 @@ private:
                     }
                     // as the reference host, Mix extrapolates on both sides of [0, 1]
                     ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPixB, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix,
-                                                                     false, MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClampNone);
+                                                                     false, ofxsMaskClampFromMajor(_majorVersion, kVersionMaskClamp), MixClampEnum::eMixClampNone);
                 } else {
                     for (int k = 0; k < nComponents; ++k) {
                         dstPix[k] = srcPixB ? srcPixB[k] : PIX();

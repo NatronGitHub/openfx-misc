@@ -86,7 +86,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // versions 2.1 and 3.1: an Operation value that is not an option (a corrupt project) fails the render with an error (#506)
 // #271, in the current minor versions: a Fringe checkbox on the mask (off by default) applies the
 //      effect only at the edge of the mask
+// version 3.1 (unreleased, fixed in place, #557): the weight of the mask (after Invert Mask and Fringe) times Mix is
+//              clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the blend.
+//              Version 2 renders as before.
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kVersionMaskClamp 3 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
 #define kSupportsTiles 1
@@ -205,6 +209,7 @@ protected:
     double _mix;
     bool _maskInvert;
     bool _maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
+    MaskClampEnum _maskClamp; // clamp the weight of the mask to [0, 1] (ofxsMaskClampedWeight)
 
 public:
 
@@ -229,6 +234,7 @@ public:
         , _mix(1.)
         , _maskInvert(false)
         , _maskFringe(false)
+        , _maskClamp(MaskClampEnum::eMaskClampNone)
     {
     }
 
@@ -245,7 +251,11 @@ public:
 
     void setMaskImg(const Image *v,
                     bool maskInvert,
-                    bool maskFringe) { _maskImg = v; _maskInvert = maskInvert; _maskFringe = maskFringe; }
+                    bool maskFringe,
+                    MaskClampEnum maskClamp)
+    {
+        _maskImg = v; _maskInvert = maskInvert; _maskFringe = maskFringe; _maskClamp = maskClamp;
+    }
 
     void doMasking(bool v) {_doMasking = v; }
 
@@ -509,7 +519,7 @@ private:
                     // tmpPix is not normalized, it is within [0,maxValue]
                     ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPix, _doMasking,
                                                                      _maskImg, _mix, _maskInvert,
-                                                                     dstPix, _maskFringe);
+                                                                     dstPix, _maskFringe, _maskClamp);
                     // copy back original values from unprocessed channels
                     if (nComponents == 1) {
                         if (!processA) {
@@ -568,6 +578,7 @@ public:
         , _maskInvert(NULL)
         , _maskFringe(NULL)
         , _alignFramesOnLast(majorVersion < 3)
+        , _maskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) )
     {
 
         _dstClip = fetchClip(kOfxImageEffectOutputClipName);
@@ -679,6 +690,7 @@ private:
     BooleanParam* _maskInvert;
     BooleanParam* _maskFringe; // NULL if there is none (kParamMaskFringe is opt-in)
     bool _alignFramesOnLast; // version 2 and older: the blended frames are aligned on the last frame of the range
+    const MaskClampEnum _maskClamp; // the mask clamp of this major version (kVersionMaskClamp)
 };
 
 
@@ -778,7 +790,7 @@ FrameBlendPlugin::setupAndProcess(FrameBlendProcessorBase &processor,
         _maskInvert->getValueAtTime(time, maskInvert);
         doMasking = true;
         processor.doMasking(true);
-        processor.setMaskImg( mask.get(), maskInvert, (_maskFringe && _maskFringe->getValueAtTime(time)) );
+        processor.setMaskImg( mask.get(), maskInvert, (_maskFringe && _maskFringe->getValueAtTime(time)), _maskClamp );
     }
 
     double mix = 1.;
