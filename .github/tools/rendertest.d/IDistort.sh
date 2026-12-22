@@ -161,9 +161,12 @@ tests+=(
     "IDistort box infinite footprint|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=1,1,1,1||-i Source=checker:16 -i UV=file:uvjinf.pfm -i Mask=none uvScale=1e300,1e300 filter=1 --frames 0 --window 4,20,5,21"
     "IDistort v2 box infinite footprint|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=1,1,1,1||-m 2 -i Source=checker:16 -i UV=file:uvjinf.pfm -i Mask=none uvScale=1e300,1e300 filter=1 --frames 0 --window 4,20,5,21"
 
-    # a huge blur (3e38 at Blur Scale 100) with Box: capped at the largest blur, the mean of the frame around
-    # the pixel (finite)
-    "IDistort box blur huge|net.sf.openfx.IDistort|general|float|tol=1e-4+mean=0.3870393,0.3870393,0.3870393,0.3870393||-i Source=checker:16 -i UV=solid:0,0.3,3e38,1 -i Mask=none filter=1 channelBlur=2 blurScale=100 --frames 0 --window 19,19,22,22"
+    # a huge blur (3e38 at Blur Scale 100) with Box: capped at the largest blur (twice the source's size), the
+    # mean of the frame around the pixel, its repeated edges included (finite)
+    "IDistort box blur huge|net.sf.openfx.IDistort|general|float|tol=1e-4+mean=0.4051634,0.4051634,0.4051634,0.4051634||-i Source=checker:16 -i UV=solid:0,0.3,3e38,1 -i Mask=none filter=1 channelBlur=2 blurScale=100 --frames 0 --window 19,19,22,22"
+    # the same blur with Cubic (the separable blur): its kernel is the blur plus one pixel, capped at twice the
+    # source's size plus one pixel (a blur capped at the source's size gave a narrower kernel)
+    "IDistort cubic blur huge|net.sf.openfx.IDistort|general|float|tol=1e-4+mean=0.4028087,0.4028087,0.4028087,0.4028087||-i Source=checker:16 -i UV=solid:0,0.3,3e38,1 -i Mask=none channelBlur=2 blurScale=100 --frames 0 --window 19,19,22,22"
 
     # Impulse (filter=0) takes the pixel that contains the position plus 1e-4 pixel (#467), a tie-break for
     # float UV maps aimed at pixel edges: V = 0.49995 samples y = 63.99995, which takes pixel 64 (white), and
