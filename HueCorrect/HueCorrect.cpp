@@ -95,6 +95,8 @@ static bool gParametricPeriodic = false;
 //      default): the key needs the three channels, and is 0 when one is unchecked; and an Output
 //      choice (Alpha by default, the previous output), the channel that receives the key; the other
 //      channels are the source's
+// HueKeyer, in the current minor version: with Output Alpha, the output is declared unpremultiplied
+//      (its colour is the source's, its alpha the new key), as Keyer's
 // version 3.0 (HueCorrect; HueKeyer stays at 2.1): the (Un)premult rule of the reference host (SupportExt #414):
 //      with (Un)premult on, the alpha is left unchanged, and the colour is multiplied back by the input alpha: black
 //      where it is 0 or less, processed as it is where it is 1 or more
@@ -1160,7 +1162,7 @@ mRegisterPluginFactoryInstance(p_v2)
     "Hue and saturation are computed from the red, green and blue channels of the source: the key is 0 unless R, G and B are all checked. Depending on the hue value, the various adjustment values are computed, and then applied:\n" \
     "amount: the key for the given hue.\n" \
     "sat_thrsh: if source saturation is below this value, the key is gradually decreased.\n" \
-    "The Output channel (alpha by default) receives 1 - key when Invert is checked (the default: amount=1 means alpha=0, which mattes a foreground from a bluescreen), and the key itself otherwise; the other channels are the source's, and None outputs the source."
+    "The Output channel (alpha by default) receives 1 - key when Invert is checked (the default: amount=1 means alpha=0, which mattes a foreground from a bluescreen), and the key itself otherwise; the other channels are the source's, and None outputs the source. With Output Alpha, the output is unpremultiplied: its colour is the source's, and its alpha the key."
 
 #define kPluginKeyerIdentifier "net.sf.openfx.HueKeyer"
 
@@ -1177,7 +1179,7 @@ mRegisterPluginFactoryInstance(p_v2)
 #define kParamKeyerOutputOptionRed "Red", "The key goes to the red channel.", "red"
 #define kParamKeyerOutputOptionGreen "Green", "The key goes to the green channel.", "green"
 #define kParamKeyerOutputOptionBlue "Blue", "The key goes to the blue channel.", "blue"
-#define kParamKeyerOutputOptionAlpha "Alpha", "The key goes to the alpha channel.", "alpha"
+#define kParamKeyerOutputOptionAlpha "Alpha", "The key goes to the alpha channel, and the output is unpremultiplied.", "alpha"
 // the Output options, in that order: the channel index of each is the option minus 1 (none: -1)
 enum class KeyerOutputEnum
 {
@@ -1438,6 +1440,7 @@ public:
 private:
     virtual void render(const RenderArguments &args) OVERRIDE FINAL;
     virtual bool isIdentity(const IsIdentityArguments &args, Clip * &identityClip, double &identityTime, int& view, std::string& plane) OVERRIDE FINAL;
+    virtual void getClipPreferences(ClipPreferencesSetter &clipPreferences) OVERRIDE FINAL;
 
     template <int nComponents>
     void renderForComponents(const RenderArguments &args, BitDepthEnum dstBitDepth);
@@ -1566,6 +1569,16 @@ HueKeyerPlugin::isIdentity(const IsIdentityArguments &args,
     }
 
     return false;
+}
+
+// With Output Alpha, the alpha is the key and the colour the source's: the output is
+// unpremultiplied, as Keyer's. The other outputs keep the source's premultiplication.
+void
+HueKeyerPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
+{
+    if ( static_cast<KeyerOutputEnum>( _output->getValue() ) == KeyerOutputEnum::eKeyerOutputAlpha ) {
+        clipPreferences.setOutputPremultiplication(eImageUnPreMultiplied);
+    }
 }
 
 mDeclarePluginFactory(HueKeyerPluginFactory, {ofxsThreadSuiteCheck();}, {});
@@ -1734,6 +1747,8 @@ HueKeyerPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         assert(param->getNOptions() == (int)KeyerOutputEnum::eKeyerOutputAlpha);
         param->appendOption(kParamKeyerOutputOptionAlpha);
         param->setDefault( (int)kParamKeyerOutputDefault );
+        param->setAnimates(false); // it sets the output premultiplication
+        desc.addClipPreferencesSlaveParam(*param);
         if (page) {
             page->addChild(*param);
         }
