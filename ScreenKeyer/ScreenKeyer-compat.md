@@ -231,32 +231,41 @@ default build.
 
 ### 1.6 Sixteen-bit mattes and masks
 
-Under spatial processing (a rollback, a despot, a dilate or a softness), Keylight's renders match,
-within the tests' tolerance at unscaled settings, a screen matte truncated to a multiple of
-$1/65535$ before the processing, and the processed matte converted to 16 bits again after it:
-rounded to the nearest step when the softness is its last stage, truncated otherwise; the clip alone
-stays in floating point, and the replace colours of [section 4](ScreenKeyer.md#4-replace-colours)
-start from the matte before the truncation. They also match an inside mask truncated to a multiple
-of $1/65535$ and an outside mask floored to a multiple of $2^{-16}$. The difference is up to about
-$1.5 \times 10^{-5}$ in the matte, below the tests' tolerance, except where a parameter scales it:
-an Inside Replace Colour of -10 or 11 scales the mask's truncation to $1.6 \times 10^{-4}$ in the
-colour.
+Under spatial processing (a rollback, a despot, a dilate or a softness), Keylight's renders match a
+screen matte truncated to a multiple of $1/65535$ before the processing, and the processed matte
+converted to 16 bits again after it: rounded to the nearest step when the softness is its last
+stage, truncated otherwise; the clip alone stays in floating point, and the replace colours of
+[section 4](ScreenKeyer.md#4-replace-colours) start from the matte before the truncation. They also
+match an inside mask and an outside mask truncated to a multiple of $1/65535$. The difference is up
+to about $1.5 \times 10^{-5}$ in the matte, below the tests' tolerance, except where a parameter
+scales it: a narrow clip window scales the truncation before the processing (by 1000 for a window
+of 0.001), a Hard Colour scales the conversion after it, an Inside Replace Colour of -10 or 11
+scales the inside mask's truncation to $1.6 \times 10^{-4}$ in the colour, and a large colour
+scales the outside mask's. One exception has no rule: after a softness, the renders' bottom row
+($y = 0$) is one or two steps lower than the rounded matte, and 3 pixels of the row above it a
+tenth of a step lower.
 
 The default build keeps the mattes and the masks in floating point, the precision of the host's
 images, so that no setting depends on a quantisation that the images don't have; the compatibility
 build truncates them as above.
 
-Tests: `test_param_ranges.py`'s renders outside the slider ranges, Inside Replace Colour -10 and 11,
-documented differences with a bound of $2 \times 10^{-4}$ in the default build, which pass in the
-compatibility mode. They test the inside mask's truncation only. The outside mask's floor to
-$2^{-16}$ stays below the tolerance, since no parameter scales it, and has no test. The matte's
-conversions have no test that tells the builds apart either: in the cases `ScreenKeyer dilate 1,
-Hard Colour 11` and `ScreenKeyer softness 1, Hard Colour 11`, a Screen Replace of Hard Colour with a
-colour of 11 scales the change that the processing makes to the matte, and Keylight's renders stay
-up to $3.4 \times 10^{-4}$ from both builds after the dilate and up to $5.6 \times 10^{-4}$ after
-the softness (136 to 552 of 1024 pixels past the tolerance). So these renders do not confirm the
-rule of the matte's conversion above; both cases are documented expected failures in both modes,
-each with its twin.
+Tests: four cases on a fine ramp, whose screen matte rises by an eighth of a 16-bit step per pixel
+from about 0.3, each a documented expected failure in the default build that passes in the
+compatibility mode, except the bottom two rows after the softness: `ScreenKeyer dilate 1, clip
+0.3005-0.3015, fine ramp` (the truncation before the processing, through a clip window of 0.001:
+527 of 1024 pixels by up to 0.0143 in the default build), `ScreenKeyer dilate 1, Hard Colour 100,
+fine ramp` (the truncation after a dilate: 1023 pixels by up to 0.00156), `ScreenKeyer softness 1,
+Hard Colour 100, fine ramp` (the rounding after a softness: 68 pixels by up to 0.0025; in the
+compatibility mode, the bottom two rows stay a documented expected failure, 35 pixels by up to
+0.0028, and the other rows match) and `ScreenKeyer outside mask Luminance, fine ramp, grey 100` (the
+outside mask's truncation, on a colour of about 100: 480 pixels by up to 0.00116). The inside
+mask's truncation has `test_param_ranges.py`'s renders outside the slider ranges, Inside Replace
+Colour -10 and 11, documented differences with a bound of $2 \times 10^{-4}$ in the default build,
+which pass in the compatibility mode. On the random test matte, the cases `ScreenKeyer dilate 1,
+Hard Colour 11` and `ScreenKeyer softness 1, Hard Colour 11` stay up to $3.4 \times 10^{-4}$ from
+both builds after the dilate and up to $5.6 \times 10^{-4}$ after the softness (136 to 552 of
+1024 pixels past the tolerance), with no rule found: both are documented expected failures in both
+modes, each with its twin.
 
 ### 1.7 The range of the size sliders
 

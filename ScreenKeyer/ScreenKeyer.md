@@ -419,7 +419,7 @@ inside mask ([ScreenKeyer-compat.md, section
 1 only with Normal, so that a negative source alpha makes the colour and the alpha negative
 ([section 1.9](ScreenKeyer-compat.md#19-source-alpha-normal-with-a-negative-source-alpha)); there,
 $\alpha_3$ leaves $[0, 1]$ through the source alpha, and $\alpha_f$ keeps it. It also truncates the
-inside mask to a multiple of $1/65535$ and floors the outside mask to a multiple of $2^{-16}$
+inside mask and the outside mask to a multiple of $1/65535$
 ([section 1.6](ScreenKeyer-compat.md#16-sixteen-bit-mattes-and-masks)).
 
 ## 6. Views

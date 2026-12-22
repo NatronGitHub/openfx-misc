@@ -395,12 +395,13 @@ clamp01(double v)
 
 #ifdef SCREENKEYER_KL_COMPAT
 // The reference host's renders match mattes and masks kept at 16 bits: v in [0, 1] truncated (or
-// rounded) to a multiple of 1 / steps.
+// rounded) to a multiple of 1/65535.
 inline double
 quantize16(double v,
-           double steps,
            bool round)
 {
+    const double steps = 65535.;
+
     return std::floor(clamp01(v) * steps + (round ? 0.5 : 0.)) / steps;
 }
 
@@ -1760,7 +1761,7 @@ processMatte(const Buffer& matte,
         a16 = Buffer(matte.rect, 1);
         forEachPixel(matte.rect, [&](size_t i) {
             const float v = matte.data[i];
-            a16.data[i] = std::isnan(v) ? 1.f : (float)quantize16(v, 65535., false);
+            a16.data[i] = std::isnan(v) ? 1.f : (float)quantize16(v, false);
         });
     }
     const Buffer& a = spatial ? a16 : matte;
@@ -1833,7 +1834,7 @@ processMatte(const Buffer& matte,
     }
 #ifdef SCREENKEYER_KL_COMPAT
     forEachPixel(cur.rect, [&](size_t i) {
-        cur.data[i] = (float)quantize16(cur.data[i], 65535., p.softness > 0.);
+        cur.data[i] = (float)quantize16(cur.data[i], p.softness > 0.);
     });
 #endif
     out = std::move(cur);
@@ -2381,10 +2382,9 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                 mi = clampToUnit(rawIn);
 #ifdef SCREENKEYER_KL_COMPAT
                 // The reference host's renders: the inside mask is truncated to a multiple of
-                // 1/65535 (in the matte, not in the Inside Mask view), and the outside mask (below)
-                // floored to a multiple of 2^-16. Doubted and changed as the matte's truncation in
-                // processMatte().
-                mi = quantize16(mi, 65535., false);
+                // 1/65535 (in the matte, not in the Inside Mask view), and so is the outside mask
+                // (below): the same truncation as the screen matte's in processMatte().
+                mi = quantize16(mi, false);
 #endif
                 if (sourceAlpha == eSourceAlphaAddToInsideMask) {
 #ifdef SCREENKEYER_KL_COMPAT
@@ -2444,7 +2444,7 @@ ScreenKeyerPlugin::render(const RenderArguments &args)
                 continue;
             }
 #ifdef SCREENKEYER_KL_COMPAT
-            const double mo = hasOutside ? quantize16(clampToUnit(rawOut), 65536., false) : 0.;
+            const double mo = hasOutside ? quantize16(clampToUnit(rawOut), false) : 0.;
 #else
             const double mo = hasOutside ? clampToUnit(rawOut) : 0.;
 #endif

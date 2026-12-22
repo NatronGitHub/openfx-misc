@@ -24,7 +24,9 @@ Images: IMAGES maps a name to a dict with
   Nuke, whose format stays WIDTH x HEIGHT); "format": (x1, y1, x2, y2), the
   format of the OFX clip of a "box" image (hostDemo's %x1,y1,x2,y2; without
   it, the format is the box), e.g. the WIDTH x HEIGHT format of the Nuke
-  side.
+  side;
+- "noop": keys added to the image's self-test case (below), e.g. a
+  relative tolerance for an image of large values.
 Every image, those that the plug-in modules add included, has a self-test:
 a "noop" case (NoOp.py) checks that both sides get the same pixels, or, for
 a hostDemo "rod:" input, the same region of definition. An image with a
