@@ -28,7 +28,7 @@ name: Binary release
 # OSMesa (Shadertoy's CPU rendering) needs a mangled OSMesa and LLVM: every platform downloads
 # the prebuilt static OSMesa + LLVM of an osmesa-install binary release
 # (.github/tools/fetch-osmesa.sh), OSMESA_RELEASE below: the "osmesa_release" input of a manual
-# run, else the OSMESA_INSTALL_RELEASE repository variable, else osmesa-mesa-25.0.7-llvm-19.1.7-r7:
+# run, else the OSMESA_INSTALL_RELEASE repository variable, else osmesa-mesa-25.0.7-llvm-19.1.7-r8:
 #     https://github.com/devernay/osmesa-install/releases/download/<TAG>/osmesa-install-<TAG>-<PLATFORM>.tar.xz
 # with PLATFORM linux-x86_64, macos14-arm64 and macos14-x86_64 (macOS 14, merged with lipo; before
 # r2: macos-arm64 and macos-x86_64; else macos-universal) and windows-msvc-mt-x86_64 (the MSVC x64
@@ -85,7 +85,7 @@ on:
         required: false
         default: false
       osmesa_release:
-        description: 'osmesa-install release tag with prebuilt OSMesa, listed in .github/parameters/osmesa-install.sha256 (empty: the OSMESA_INSTALL_RELEASE variable, else osmesa-mesa-25.0.7-llvm-19.1.7-r7). The Windows x64 job needs r4 or later (its MSVC archive)'
+        description: 'osmesa-install release tag with prebuilt OSMesa, listed in .github/parameters/osmesa-install.sha256 (empty: the OSMESA_INSTALL_RELEASE variable, else osmesa-mesa-25.0.7-llvm-19.1.7-r8). The Windows x64 job needs r4 or later (its MSVC archive)'
         required: false
         default: ''
 
@@ -112,9 +112,9 @@ env:
   # The osmesa-install release of the prebuilt OSMesa (macOS, Windows, and Linux when listed):
   # the input of a manual run, else the OSMESA_INSTALL_RELEASE repository variable, else the
   # default below (its assets are pinned in .github/parameters/osmesa-install.sha256; nightly.yml
-  # has the same default, for its MSVC OSMesa Shadertoy: update both together). The Windows x64
-  # job needs r4 or later, the first release with an MSVC archive (windows-msvc-mt-x86_64)
-  OSMESA_RELEASE: ${{ inputs.osmesa_release || vars.OSMESA_INSTALL_RELEASE || 'osmesa-mesa-25.0.7-llvm-19.1.7-r7' }}
+  # and ci.yml have the same default, for their OSMesa Shadertoys: update the three together). The
+  # Windows x64 job needs r4 or later, the first release with an MSVC archive (windows-msvc-mt-x86_64)
+  OSMESA_RELEASE: ${{ inputs.osmesa_release || vars.OSMESA_INSTALL_RELEASE || 'osmesa-mesa-25.0.7-llvm-19.1.7-r8' }}
   # Release builds (C++17, passed explicitly), without the Test bundle; the bundles are
   # deployed (OFX_DEPLOY_BUNDLES: on macOS, osxDeploy.sh copies the non-system libraries
   # into the bundles); hostDemo is built for the smoke test (installed in <prefix>/bin,
@@ -506,13 +506,14 @@ jobs:
     # OSMesa Shadertoy, below), DenoiseSharpen and NoOp, built by
     # .github/tools/msvc-build.sh as nightly.yml's windows_msvc (the static CRT, no OpenMP, a
     # dumpbin check of each binary's machine and imports), on windows-2025, whose Visual Studio
-    # 2022 has the ARM64 and ARM64EC cross tools:
+    # has the ARM64 and ARM64EC cross tools:
     # - x64: Contents/Win64, load-tested here, with an ofxload built by cl; also the OSMesa
     #   Shadertoy (msvc-build.sh --osmesa, with the prebuilt windows-msvc-mt-x86_64 OSMesa of
     #   OSMESA_RELEASE), the Shadertoy of the full set and of the Shadertoy-OSMesa download,
     #   render-tested with an MSVC hostDemo (--hostdemo, with vcpkg's expat);
     # - arm64x: Contents/Win-arm64ec (Arm64X binaries) and Contents/Win-arm64 (ARM64), load-tested
-    #   on Windows on Arm by windows_msvc_arm. No OSMesa: osmesa-install has no MSVC ARM64 build.
+    #   on Windows on Arm by windows_msvc_arm. No OSMesa: osmesa-install has no Arm64EC OSMesa,
+    #   which the Arm64X binaries need (its MSVC ARM64 archives are unused).
     # The debug symbols (a .pdb per binary, for crash dumps from hosts) are zipped as
     # openfx-misc-symbols-<version>-<platform>.zip: a release asset with ATTACH_SYMBOLS, else only
     # a workflow artifact.
@@ -730,7 +731,7 @@ jobs:
             prerelease=
             case "$tag" in *-[rR][cC]*|*-[bB][eE][tT][aA]*|*-[aA][lL][pP][hH][aA]*) prerelease=--prerelease ;; esac
             # the platforms whose full set has the OSMesa Shadertoy (Linux, macOS and Windows x64,
-            # when built); Windows on Arm: OpenGL only (no MSVC ARM64 OSMesa)
+            # when built); Windows on Arm: OpenGL only (no Arm64EC OSMesa for the Arm64X binaries)
             osmesa=$(cd dist && for p in linux macos windows-x86_64; do ! ls openfx-misc-Shadertoy-OSMesa-*-$p-* > /dev/null 2>&1 || echo $p; done | paste -sd, - | sed 's/,/, /g; s/windows-x86_64/Windows x64/')
             if [ -n "$osmesa" ]; then
               full_osmesa=" (with OSMesa CPU rendering on $osmesa; OpenGL only on Windows on Arm)"

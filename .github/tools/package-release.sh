@@ -29,11 +29,12 @@
 #   .github/tools/package-release.sh --natron-testing --platform PLATFORM --out DIR --full DIR \
 #       --shadertoy-gl DIR|--shadertoy-osmesa DIR [--licenses DIR]
 # --natron-testing: instead of the downloads, the testing bundles of Natron's CI (ci.yml and
-#   nightly.yml; README.md's "Natron's testing bundles"): DIR (created; it must not exist) gets Misc, CImg and
-#   Shadertoy (the OSMesa one of --shadertoy-osmesa: ci.yml's Linux and UCRT64 bundles; else the
-#   OpenGL-only one of --shadertoy-gl) at its root, since Natron unzips the archive into its plug-in
-#   directory, and openfx-misc-testing/ (README.txt, LICENSE.txt, and LICENSES/, as in a download).
-#   Not an archive: the artifact upload zips it.
+#   nightly.yml; README.md's "Natron's testing bundles"): DIR (created; it must not exist) gets
+#   Misc, CImg and Shadertoy (the OSMesa one of --shadertoy-osmesa: ci.yml's Linux and UCRT64
+#   bundles and nightly.yml's MSVC x64 one; else the OpenGL-only one of --shadertoy-gl) at its
+#   root, since Natron unzips the archive into its plug-in directory, and openfx-misc-testing/
+#   (README.txt, LICENSE.txt, and LICENSES/, as in a download). Not an archive: the artifact
+#   upload zips it.
 # --licenses DIR: license files of code linked into every bundle of this platform, copied into
 #   every archive's LICENSES/ (Windows: the MinGW-w64 runtime and winpthreads that -static links;
 #   required for windows-*, except windows-*-msvc: MSVC builds, whose static runtime (/MT) needs
@@ -47,8 +48,8 @@
 #   is not made.
 # PLATFORM: linux-*, windows-*, macos-universal or macos-arm64 (e.g. linux-x86_64, windows-x86_64);
 #   windows-*-msvc (e.g. windows-x86_64-msvc, windows-arm64x-msvc): built with MSVC (release.yml,
-#   nightly.yml); --shadertoy-osmesa only for windows-x86_64-msvc (osmesa-install has no MSVC
-#   OSMesa for ARM64).
+#   nightly.yml); --shadertoy-osmesa only for windows-x86_64-msvc (osmesa-install has no Arm64EC
+#   OSMesa, which the Arm64X binaries need).
 set -eo pipefail
 . "$(dirname "$0")/lib.sh"
 
@@ -113,7 +114,7 @@ case "$platform" in
             *-msvc)
                 msvc=1
                 [ -z "$stmesa" ] || [ "$platform" = windows-x86_64-msvc ] ||
-                    { echo "ERROR: $platform has no OSMesa Shadertoy (osmesa-install has no MSVC OSMesa for ARM64)"; exit 1; }
+                    { echo "ERROR: $platform has no OSMesa Shadertoy (osmesa-install has no Arm64EC OSMesa for the Arm64X binaries)"; exit 1; }
                 ;;
             # -static: every bundle contains the MinGW-w64 runtime and winpthreads
             *) [ -n "$(ls -A "$extra" 2> /dev/null)" ] || { echo "ERROR: $platform needs --licenses DIR (MinGW-w64 runtime, winpthreads)"; exit 1; } ;;

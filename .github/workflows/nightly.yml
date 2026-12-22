@@ -75,10 +75,11 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' && !startsWith(github.ref, 'refs/tags/') }}
 
 env:
-  # The osmesa-install release of the prebuilt MSVC OSMesa of windows_msvc's x64 OSMesa Shadertoy:
-  # as release.yml's OSMESA_RELEASE (the OSMESA_INSTALL_RELEASE repository variable, else the same
-  # default: update both together), its asset listed in .github/parameters/osmesa-install.sha256
-  OSMESA_RELEASE: ${{ vars.OSMESA_INSTALL_RELEASE || 'osmesa-mesa-25.0.7-llvm-19.1.7-r7' }}
+  # The osmesa-install release of the prebuilt OSMesa of windows_msvc's x64 OSMesa Shadertoy (MSVC)
+  # and of the macOS arm64 one (macos): as the OSMESA_RELEASE of release.yml and ci.yml (the
+  # OSMESA_INSTALL_RELEASE repository variable, else the same default: update the three together),
+  # its assets listed in .github/parameters/osmesa-install.sha256
+  OSMESA_RELEASE: ${{ vars.OSMESA_INSTALL_RELEASE || 'osmesa-mesa-25.0.7-llvm-19.1.7-r8' }}
   # Natron's testing bundles of Windows MSVC and macOS arm64 (README.md's "Natron's testing
   # bundles"; see windows_msvc and macos below), and the weekly packages, are uploaded for the
   # scheduled and manual runs on master of this repository only: never for other branches, tags
@@ -173,9 +174,9 @@ jobs:
   key:
     name: Build key
     needs: key_inputs
-    uses: NatronGitHub/Natron/.github/workflows/weekly_key.yml@e9e396d0ae98ff004a79a24b670f8969895f37fd # NATRON_CI
+    uses: NatronGitHub/Natron/.github/workflows/weekly_key.yml@6b5d127f2c4a2ba71fd087a40520823c80f462ba # NATRON_CI
     with:
-      script_ref: e9e396d0ae98ff004a79a24b670f8969895f37fd # NATRON_CI
+      script_ref: 6b5d127f2c4a2ba71fd087a40520823c80f462ba # NATRON_CI
       tag: natron_testing
       pattern: openfx-misc-master-windows-x86_64-msvc- openfx-misc-master-windows-arm64x-msvc- openfx-misc-master-macos-arm64-
       key_inputs: ${{ needs.key_inputs.outputs.lines }}
@@ -668,20 +669,21 @@ jobs:
   # (CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded: no vcruntime DLL to ship) and
   # without OpenMP (if it is ever enabled, vcomp140.dll must be pinned and shipped app-local, as
   # openfx-gmic#108: see the script), and checks each binary with dumpbin (machine type, no
-  # MSVC runtime DLL). Both run on windows-2025, whose Visual Studio 2022 has the ARM64 and
-  # ARM64EC cross tools:
+  # MSVC runtime DLL). Both run on windows-2025, whose Visual Studio has the ARM64 and ARM64EC
+  # cross tools (the weekly of 2026-12-22 ran on Visual Studio 18, MSVC 14.52):
   # - x64: Contents/Win64, load-tested here, with an ofxload built by cl, then smoke-tested
   #   (smoketest.sh, every plug-in in each context) with a hostDemo built by MSVC with the same
   #   options (msvc-build.sh --hostdemo, with vcpkg's expat; #479); also the OSMesa Shadertoy
   #   (msvc-build.sh --osmesa, with osmesa-install's prebuilt windows-msvc-mt-x86_64 OSMesa of
-  #   OSMESA_RELEASE; #529), the Shadertoy of the x64 full set, load-tested and render-tested on
-  #   the CPU (render-shadertoy-osmesa.sh, as release.yml);
+  #   OSMESA_RELEASE; #529), the Shadertoy of the x64 full set and testing bundle, load-tested and
+  #   render-tested on the CPU (render-shadertoy-osmesa.sh, as release.yml);
   # - arm64x: Microsoft's Arm64X recipe (cmake/OFXMiscArm64X.cmake): an ARM64 build, then an
   #   Arm64EC build linked with its objects into Arm64X binaries, in Contents/Win-arm64ec (Arm64EC
   #   hosts, and the x64 hosts emulated on Windows on Arm that look there), plus the ARM64 binaries
   #   in Contents/Win-arm64 (native ARM64 hosts; a reserved folder). Load-tested on windows-11-arm,
   #   then smoke-tested there with the x64 hostDemo, emulated (windows_msvc_arm below). No OSMesa
-  #   Shadertoy: osmesa-install has no MSVC OSMesa for ARM64.
+  #   Shadertoy: osmesa-install has no Arm64EC OSMesa, which the Arm64X binaries need (its MSVC
+  #   ARM64 archives are unused).
   # The downloads are packaged as release.yml's (package-release.sh: the full set, Shadertoy
   # (OpenGL; x64: also OSMesa), DenoiseSharpen and NoOp, each a zip with README.txt, LICENSE.txt
   # and LICENSES/), and
@@ -817,14 +819,18 @@ jobs:
               --full msvc/install/OFX/Plugins --shadertoy-gl msvc/install/OFX/Plugins "${osmesa[@]}" \
               --denoisesharpen msvc/install-denoisesharpen/OFX/Plugins --noop msvc/install-noop/OFX/Plugins
       - name: Natron's testing bundles
-        # Misc, CImg and Shadertoy (OpenGL) at the root, and openfx-misc-testing/, as ci.yml's
-        # (packaged here, where the build's CImg.h gives CImg's license). x64: uploaded after its
-        # load and smoke tests above; Arm64X: as a staged artifact, which windows_msvc_arm load-tests and
-        # uploads under its final name
+        # Misc, CImg and Shadertoy at the root, and openfx-misc-testing/, as ci.yml's (packaged
+        # here, where the build's CImg.h gives CImg's license). x64: the OSMesa Shadertoy, as ci.yml's
+        # Rocky Linux 9 and UCRT64 bundles (it renders on the CPU in Natron's headless tests),
+        # uploaded after its load and render tests above; arm64x: the OpenGL-only one (no Arm64X
+        # OSMesa build), as a staged artifact, which windows_msvc_arm load-tests and uploads under
+        # its final name
         if: env.NATRON_TESTING == 'true'
         run: |
+          shadertoy=(--shadertoy-gl msvc/install/OFX/Plugins)
+          [ "${{ matrix.arch }}" != x64 ] || shadertoy=(--shadertoy-osmesa msvc/install-shadertoy-osmesa/OFX/Plugins)
           .github/tools/package-release.sh --natron-testing --platform ${{ matrix.platform }} --out NatronTesting \
-              --full msvc/install/OFX/Plugins --shadertoy-gl msvc/install/OFX/Plugins
+              --full msvc/install/OFX/Plugins "${shadertoy[@]}"
       - name: Upload Natron's testing bundles
         if: env.NATRON_TESTING == 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -996,9 +1002,9 @@ jobs:
     if: needs.key_inputs.outputs.publish == 'true'
     permissions:
       contents: write # the natron_testing release and its assets
-    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@e9e396d0ae98ff004a79a24b670f8969895f37fd # NATRON_CI
+    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@6b5d127f2c4a2ba71fd087a40520823c80f462ba # NATRON_CI
     with:
-      script_ref: e9e396d0ae98ff004a79a24b670f8969895f37fd # NATRON_CI
+      script_ref: 6b5d127f2c4a2ba71fd087a40520823c80f462ba # NATRON_CI
       tag: natron_testing
       pattern: openfx-misc-master-windows-x86_64-msvc- openfx-misc-master-windows-arm64x-msvc-
       key_inputs: ${{ needs.key.outputs.inputs }}
@@ -1018,9 +1024,9 @@ jobs:
     if: ${{ !cancelled() && needs.key_inputs.outputs.publish == 'true' && needs.key.result == 'success' && needs.macos.outputs.pkg == 'true' }}
     permissions:
       contents: write # the natron_testing release and its assets
-    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@e9e396d0ae98ff004a79a24b670f8969895f37fd # NATRON_CI
+    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@6b5d127f2c4a2ba71fd087a40520823c80f462ba # NATRON_CI
     with:
-      script_ref: e9e396d0ae98ff004a79a24b670f8969895f37fd # NATRON_CI
+      script_ref: 6b5d127f2c4a2ba71fd087a40520823c80f462ba # NATRON_CI
       tag: natron_testing
       pattern: openfx-misc-master-macos-arm64-
       key_inputs: ${{ needs.key.outputs.inputs }}

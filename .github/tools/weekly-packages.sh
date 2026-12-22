@@ -55,7 +55,8 @@ for name in Shadertoy-OpenGL DenoiseSharpen NoOp; do
     [ -f "$f" ] || err "$f not found"
     cp "$f" "$out/$prefix$version-$name.$ext"
 done
-# (package-release.sh --shadertoy-osmesa: x64 MSVC only, osmesa-install has no MSVC OSMesa for ARM64)
+# (package-release.sh --shadertoy-osmesa: x64 MSVC only; osmesa-install has no Arm64EC OSMesa for
+# the Arm64X binaries)
 f=$dist/openfx-misc-Shadertoy-OSMesa-$version-$platform.$ext
 case "$platform" in windows-x86_64-msvc|macos-*) [ -f "$f" ] || err "$f not found" ;; esac
 [ ! -f "$f" ] || cp "$f" "$out/$prefix$version-Shadertoy-OSMesa.$ext"

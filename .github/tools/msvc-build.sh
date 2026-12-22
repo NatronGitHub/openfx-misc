@@ -26,8 +26,9 @@
 # host has no OpenGL render), into OUTDIR/install-shadertoy-osmesa/OFX/Plugins, its .pdb into
 # OUTDIR/symbols/Shadertoy-OSMesa/Win64, with the osmesa-install windows-msvc-mt-x86_64 archive
 # (/MT, as the bundles) unpacked in OSMESA_DIR by fetch-osmesa.sh (osmesa/: OSMesa and its CMake
-# config, find_package(OSMesa CONFIG); licenses/: installed into the bundle). There is no MSVC
-# OSMesa for ARM64, so the arm64x bundles have no OSMesa Shadertoy.
+# config, find_package(OSMesa CONFIG); licenses/: installed into the bundle). osmesa-install has
+# no Arm64EC OSMesa, which Arm64X binaries need (its MSVC ARM64 archives are unused), so the
+# arm64x bundles have no OSMesa Shadertoy.
 # OUTDIR defaults to msvc-<arch>. Its build directories are removed first: every run is a clean
 # build (an Arm64EC build must not reuse a CMake cache, or the linker inputs, of an older one).
 # x64: built for x86-64-v2 (/arch:SSE4.2, openfx's OFX_X86_64_V2): the binaries need an x86-64
@@ -62,7 +63,7 @@ if [ -n "$expat" ] && [ "$arch" != x64 ]; then
     exit 2
 fi
 if [ -n "$osmesa" ]; then
-    [ "$arch" = x64 ] || { echo "--osmesa: x64 only (osmesa-install has no MSVC ARM64 OSMesa)"; exit 2; }
+    [ "$arch" = x64 ] || { echo "--osmesa: x64 only (osmesa-install has no Arm64EC OSMesa for the Arm64X binaries)"; exit 2; }
     [ -f "$osmesa/osmesa/lib/cmake/OSMesa/OSMesaConfig.cmake" ] || { echo "--osmesa: $osmesa/osmesa/lib/cmake/OSMesa/OSMesaConfig.cmake not found (an osmesa-install windows-msvc-* archive, fetch-osmesa.sh)"; exit 2; }
     osmesa=$(cd "$osmesa" && pwd)
 fi
