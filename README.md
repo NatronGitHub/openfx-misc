@@ -44,7 +44,7 @@ The downloads of each platform:
   rendering), linked with a prebuilt static OSMesa and LLVM from
   [osmesa-install](https://github.com/devernay/osmesa-install) (on Windows, its MSVC build, with
   the static runtime of the other bundles); on Windows on Arm, it is OpenGL only, since
-  osmesa-install has no MSVC build for ARM64.
+  osmesa-install has no Arm64EC build, which the Arm64X binaries need.
 - `openfx-misc-Shadertoy-OpenGL-<version>-<platform>`: `Shadertoy.ofx.bundle` alone,
   OpenGL only.
 - `openfx-misc-Shadertoy-OSMesa-<version>-<platform>` (Linux, macOS and Windows x64):
@@ -177,12 +177,12 @@ release (a prerelease, as openfx-io's
 Natron unzips each asset into its plug-in directory (next to openfx-io's `IO.ofx.bundle`): the
 zip holds `Misc.ofx.bundle`, `CImg.ofx.bundle` and `Shadertoy.ofx.bundle` at its root, and
 `openfx-misc-testing/`, with a `README.txt` that gives the commit and the CI run, and the
-licenses (as in the binary downloads). They are not releases. In the Linux and UCRT64 bundles,
-Shadertoy is the OSMesa one of the binary downloads: it renders on the CPU when the host does not
-render it with OpenGL, as in Natron's headless tests, and the same CI job load-tests and
+licenses (as in the binary downloads). They are not releases. In the Linux, UCRT64 and MSVC x64
+bundles, Shadertoy is the OSMesa one of the binary downloads: it renders on the CPU when the host
+does not render it with OpenGL, as in Natron's headless tests, and the same CI job load-tests and
 render-tests it (and, on Linux, unload-tests it); it is built against the prebuilt OSMesa and LLVM of
 [osmesa-install](https://github.com/devernay/osmesa-install), whose checksums are pinned in
-[osmesa-install.sha256](.github/parameters/osmesa-install.sha256). In the MSVC and macOS
+[osmesa-install.sha256](.github/parameters/osmesa-install.sha256). In the MSVC Arm64X and macOS
 bundles, Shadertoy is OpenGL only: it can't render in headless tests, and is there for load
 tests. The Linux bundles are built as
 the binary release (Rocky Linux 9 with gcc-toolset-14): they need the system's glibc 2.34 or

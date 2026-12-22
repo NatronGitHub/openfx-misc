@@ -506,13 +506,14 @@ jobs:
     # OSMesa Shadertoy, below), DenoiseSharpen and NoOp, built by
     # .github/tools/msvc-build.sh as nightly.yml's windows_msvc (the static CRT, no OpenMP, a
     # dumpbin check of each binary's machine and imports), on windows-2025, whose Visual Studio
-    # 2022 has the ARM64 and ARM64EC cross tools:
+    # has the ARM64 and ARM64EC cross tools:
     # - x64: Contents/Win64, load-tested here, with an ofxload built by cl; also the OSMesa
     #   Shadertoy (msvc-build.sh --osmesa, with the prebuilt windows-msvc-mt-x86_64 OSMesa of
     #   OSMESA_RELEASE), the Shadertoy of the full set and of the Shadertoy-OSMesa download,
     #   render-tested with an MSVC hostDemo (--hostdemo, with vcpkg's expat);
     # - arm64x: Contents/Win-arm64ec (Arm64X binaries) and Contents/Win-arm64 (ARM64), load-tested
-    #   on Windows on Arm by windows_msvc_arm. No OSMesa: osmesa-install has no MSVC ARM64 build.
+    #   on Windows on Arm by windows_msvc_arm. No OSMesa: osmesa-install has no Arm64EC OSMesa,
+    #   which the Arm64X binaries need (its MSVC ARM64 archives are unused).
     # The debug symbols (a .pdb per binary, for crash dumps from hosts) are zipped as
     # openfx-misc-symbols-<version>-<platform>.zip: a release asset with ATTACH_SYMBOLS, else only
     # a workflow artifact.
@@ -730,7 +731,7 @@ jobs:
             prerelease=
             case "$tag" in *-[rR][cC]*|*-[bB][eE][tT][aA]*|*-[aA][lL][pP][hH][aA]*) prerelease=--prerelease ;; esac
             # the platforms whose full set has the OSMesa Shadertoy (Linux, macOS and Windows x64,
-            # when built); Windows on Arm: OpenGL only (no MSVC ARM64 OSMesa)
+            # when built); Windows on Arm: OpenGL only (no Arm64EC OSMesa for the Arm64X binaries)
             osmesa=$(cd dist && for p in linux macos windows-x86_64; do ! ls openfx-misc-Shadertoy-OSMesa-*-$p-* > /dev/null 2>&1 || echo $p; done | paste -sd, - | sed 's/,/, /g; s/windows-x86_64/Windows x64/')
             if [ -n "$osmesa" ]; then
               full_osmesa=" (with OSMesa CPU rendering on $osmesa; OpenGL only on Windows on Arm)"
