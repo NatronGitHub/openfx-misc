@@ -57,6 +57,22 @@ CASES += [
                                               "Mask": "mask"}),
 ]
 
+# A mask from -0.5 to 1.5 (#557): the weight mask x Mix is clamped to
+# [0, 1], so the effect is not extrapolated where the mask is outside
+# [0, 1] (none where it is 0 or less, all of it where it is 1 or more).
+CASES += [
+    case("Add 0.3, mask -0.5 to 1.5", ("Add", dict(MASKED, value=.3)),
+         (ofx_id("AddPlugin"), {"value": rgba(.3)}),
+         nuke_inputs=["ramp", "mask_beyond"],
+         clips={"Source": "ramp", "Mask": "mask_beyond"}),
+    case("Add 0.3, inverted mask -1 to 3, mix 0.5",
+         ("Add", dict(MASKED, value=.3, invert_mask=True, mix=.5)),
+         (ofx_id("AddPlugin"), {"value": rgba(.3), "maskInvert": 1,
+                                "mix": .5}),
+         nuke_inputs=["ramp", "mask_wide"],
+         clips={"Source": "ramp", "Mask": "mask_wide"}),
+]
+
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
 KNOWN = {
     DOCUMENTED: [

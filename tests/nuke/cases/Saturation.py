@@ -1,6 +1,6 @@
 """The compatibility cases of Saturation (net.sf.openfx.SaturationPlugin)."""
 
-from cases.common import SATURATION_TOLERANCE, case, ofx_id
+from cases.common import MASKED, SATURATION_TOLERANCE, case, ofx_id
 
 CASES = []
 
@@ -38,6 +38,18 @@ CASES += [
          (ofx_id("SaturationPlugin"), {"saturation": .5, "premult": 1,
                                        "premultInvert": 1}),
          input="Aa", channels="rgba", tolerance=SATURATION_TOLERANCE),
+]
+
+# A mask from -0.5 to 1.5 (#557): the weight mask x Mix is clamped to
+# [0, 1], so the effect is not extrapolated where the mask is outside
+# [0, 1] (none where it is 0 or less, all of it where it is 1 or more).
+CASES += [
+    case("Saturation 2, mask -0.5 to 1.5",
+         ("Saturation", dict(MASKED, saturation=2.)),
+         (ofx_id("SaturationPlugin"), {"saturation": 2.}),
+         nuke_inputs=["hues", "mask_beyond"],
+         clips={"Source": "hues", "Mask": "mask_beyond"},
+         tolerance=SATURATION_TOLERANCE),
 ]
 
 # Parameter order (test_param_order.py).

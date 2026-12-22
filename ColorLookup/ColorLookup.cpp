@@ -111,7 +111,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // #271, in the current minor versions: R, G, B and A checkboxes (all checked by default) choose
 //      the channels to process; the others are the source's (with A unchecked, the colour is
 //      premultiplied by the source's alpha)
+// in version 2.0 (not released yet, #557): the weight of the mask (after Invert Mask and Fringe) times Mix is
+//      clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the effect
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kVersionMaskClamp 2 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMajor1Minor 2 // the obsolete version 1 (1.2)
 #define kVersionPremultReference 2 // the first major version with PremultRuleEnum::ePremultRuleReference, and
@@ -267,6 +270,7 @@ protected:
     double _mix;
     bool _maskInvert;
     bool _maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
+    MaskClampEnum _maskClamp; // clamp the weight of the mask to [0, 1] (ofxsMaskClampedWeight)
 
 public:
     ColorLookupProcessorBase(ImageEffect &instance,
@@ -285,6 +289,7 @@ public:
         , _mix(1.)
         , _maskInvert(false)
         , _maskFringe(false)
+        , _maskClamp(MaskClampEnum::eMaskClampNone)
     {
     }
 
@@ -298,6 +303,8 @@ public:
     void setPremultInvert(bool v) { _premultInvert = v; }
 
     void setPremultRule(PremultRuleEnum v) { _premultRule = v; }
+
+    void setMaskClamp(MaskClampEnum v) { _maskClamp = v; }
 
     void doMasking(bool v) {_doMasking = v; }
 
@@ -456,7 +463,7 @@ private:
                     float a = srcPix ? (srcPix[0] / (float)maxValue) : 0.f;
                     tmpPix[0] = interpolate(0, a) * maxValue;
                     // ofxsMaskMix expects denormalized input
-                    ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                    ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe, _maskClamp);
                     if ( !ofxsProcessChannelsAll(_process, nComponents) ) {
                         ofxsCopyBackUnprocessedChannels<PIX, nComponents>(srcPix, dstPix, _process);
                     }
@@ -539,7 +546,7 @@ private:
                         }
                     }
                     // ofxsMaskMix expects denormalized input
-                    ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                    ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe, _maskClamp);
                     if ( !ofxsProcessChannelsAll(_process, nComponents) ) {
                         ofxsCopyBackUnprocessedChannels<PIX, nComponents>(srcPix, dstPix, _process);
                     }
@@ -634,7 +641,7 @@ private:
                     }
                     // ofxsPremultMaskMixPix expects normalized input
                     ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
-                                                                            MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, _premultRule);
+                                                                            _maskClamp, MixClampEnum::eMixClamp, _premultRule);
                     if ( !ofxsProcessChannelsAll(_process, nComponents) ) {
                         ofxsCopyBackUnprocessedChannels<PIX, nComponents>(srcPix, dstPix, _process);
                     }
@@ -965,6 +972,7 @@ public:
         : ImageEffect(handle)
         , _majorVersion(majorVersion)
         , _premultRule( ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) )
+        , _maskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) )
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _maskClip(NULL)
@@ -1185,6 +1193,7 @@ private:
 private:
     const unsigned _majorVersion;
     const PremultRuleEnum _premultRule; // the (un)premult rule of this major version
+    const MaskClampEnum _maskClamp; // the mask clamp of this major version
     Clip *_dstClip;
     Clip *_srcClip;
     Clip *_maskClip;
@@ -1283,6 +1292,7 @@ ColorLookupPlugin::setupAndProcess(ColorLookupProcessorBase &processor,
     processor.setValues(premult, premultChannel, mix);
     processor.setProcessChannels( processedChannels(args.time) );
     processor.setPremultRule(_premultRule);
+    processor.setMaskClamp(_maskClamp);
     processor.process();
 } // ColorLookupPlugin::setupAndProcess
 

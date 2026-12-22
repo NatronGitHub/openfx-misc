@@ -81,7 +81,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
 //      divides and re-multiplies by 1 - alpha
+// in version 3.0 (not released yet, #557): the weight of the mask (after Invert Mask and Fringe) times Mix is
+//      clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the effect
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kVersionMaskClamp 3 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kVersionPremultReference 3 // the first major version with PremultRuleEnum::ePremultRuleReference
 
@@ -352,6 +355,7 @@ protected:
     double _mix;
     bool _maskInvert;
     bool _maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
+    MaskClampEnum _maskClamp; // clamp the weight of the mask to [0, 1] (ofxsMaskClampedWeight)
     bool _processR, _processG, _processB, _processA;
 
 public:
@@ -368,6 +372,7 @@ public:
         , _mix(1.)
         , _maskInvert(false)
         , _maskFringe(false)
+        , _maskClamp(MaskClampEnum::eMaskClampNone)
         , _processR(false)
         , _processG(false)
         , _processB(false)
@@ -389,6 +394,8 @@ public:
     void setPremultInvert(bool v) { _premultInvert = v; }
 
     void setPremultRule(PremultRuleEnum v) { _premultRule = v; }
+
+    void setMaskClamp(MaskClampEnum v) { _maskClamp = v; }
 
     void doMasking(bool v) {_doMasking = v; }
 
@@ -674,7 +681,7 @@ public:
                     tmpPix[2] = roundFromDouble<float>(t_b);
                     tmpPix[3] = roundFromDouble<float>(t_a);
                     ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
-                                                                            MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, _premultRule);
+                                                                            _maskClamp, MixClampEnum::eMixClamp, _premultRule);
                     // increment the dst pixel
                     dstPix += nComponents;
                 }
@@ -703,7 +710,7 @@ public:
                 tmpPix[2] = roundFromDouble<float>(t_b);
                 tmpPix[3] = roundFromDouble<float>(t_a);
                 ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
-                                                                            MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, _premultRule);
+                                                                            _maskClamp, MixClampEnum::eMixClamp, _premultRule);
                 // increment the dst pixel
                 dstPix += nComponents;
             }
@@ -724,6 +731,7 @@ public:
         : ImageEffect(handle)
         , _gammaLinearAbove1(majorVersion >= 3)
         , _premultRule( ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) )
+        , _maskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) )
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _maskClip(NULL)
@@ -926,6 +934,7 @@ private:
     // version 3: above 1, the gamma curve is continued by its tangent at 1. Version 2: the power curve everywhere.
     const bool _gammaLinearAbove1;
     const PremultRuleEnum _premultRule; // the (un)premult rule of this major version
+    const MaskClampEnum _maskClamp; // the mask clamp of this major version
     Clip *_dstClip;
     Clip *_srcClip;
     Clip *_maskClip;
@@ -1038,6 +1047,7 @@ GradePlugin::setupAndProcess(GradeProcessorBase &processor,
         processA = false;
     }
     processor.setPremultRule(_premultRule);
+    processor.setMaskClamp(_maskClamp);
 
     processor.setValues(blackPoint, whitePoint, black, white, multiply, offset, gamma, _gammaLinearAbove1,
                         reverse, clampBlack, clampWhite, premult, premultChannel, mix,

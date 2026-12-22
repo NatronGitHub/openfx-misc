@@ -36,7 +36,7 @@
 #include "ofxsRectangleInteract.h"
 #include "ofxsThreadSuite.h"
 #include "ofxsMultiThread.h"
-#include "ofxsNonFinite.h" // finiteSample
+#include "ofxsNonFinite.h" // finiteSampleToFloat
 #include "ofxsAnalysisScope.h" // InAnalysisScope
 #include <mutex>
 
@@ -101,7 +101,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      with Output Alpha = Source, it is multiplied back by the input alpha, black where it is 0 or less, left
 //      as it is where it is 1 or more, and the alpha is the input's; the other Output Alpha choices still write
 //      their matte and leave the colour unpremultiplied
+// in version 2.0 (not released yet, #557): the weight of the mask (after Invert Mask and Fringe) times Mix is
+//      clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the effect, and
+//      the output alpha of an Output Alpha other than Source is limited by the mask clamped to [0, 1]
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kVersionMaskClamp 2 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
 #define kVersionPremultReference 2 // the first major version with PremultRuleEnum::ePremultRuleReference
@@ -638,6 +642,7 @@ protected:
     double _mix;
     bool _maskInvert;
     bool _maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
+    MaskClampEnum _maskClamp; // clamp the weight of the mask to [0, 1] (ofxsMaskClampedWeight)
     ComponentMasks _componentMasks;
 
 public:
@@ -656,6 +661,7 @@ public:
         , _mix(1.)
         , _maskInvert(false)
         , _maskFringe(false)
+        , _maskClamp(MaskClampEnum::eMaskClampNone)
         , _componentMasks()
         , _adjustsColor(false)
         , _clampBlack(true)
@@ -685,6 +691,8 @@ public:
     void setPremultInvert(bool v) { _premultInvert = v; }
 
     void setPremultRule(PremultRuleEnum v) { _premultRule = v; }
+
+    void setMaskClamp(MaskClampEnum v) { _maskClamp = v; }
 
     void doMasking(bool v) {_doMasking = v; }
 
@@ -957,7 +965,7 @@ public:
                 // was unpremultiplied, and writes it) and mixes it into the output alpha
                 tmpPix[3] = unpPix[3];
                 ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, premultOut, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
-                                                                        MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, _premultRule);
+                                                                        _maskClamp, MixClampEnum::eMixClamp, _premultRule);
                 // if output alpha is not source alpha, set it to the right value
                 if ( (nComponents == 4) && (_outputAlpha != eOutputAlphaSource) ) {
                     float a = outputAlphaCoeff(_outputAlpha, k);
@@ -965,22 +973,10 @@ public:
                         a = 1.f - a;
                     }
                     if (_doMasking) {
-                        // we do, get the pixel from the mask
-                        const PIX* maskPix = _maskImg ? (const PIX *)_maskImg->getPixelAddress(x, y) : 0;
-                        float maskScale;
-                        // figure the scale factor from that pixel
-                        if (maskPix == 0) {
-                            maskScale = _maskFringe ? ofxsMaskFringe(0.f, _maskInvert) : (_maskInvert ? 1.f : 0.f);
-                        } else {
-                            // a non-finite float mask sample is made finite (NaN gives 0, +-inf gives
-                            // +-FLT_MAX, as in ofxsMaskMixPix), so that the output alpha is finite (issue #220)
-                            maskScale = finiteSample<PIX, maxValue>(*maskPix) / float(maxValue);
-                            if (_maskFringe) {
-                                maskScale = ofxsMaskFringe(maskScale, _maskInvert);
-                            } else if (_maskInvert) {
-                                maskScale = 1.f - maskScale;
-                            }
-                        }
+                        // the weight of the mask (after Invert Mask and Fringe, Mix not applied), clamped to [0, 1]
+                        // with eMaskClampWeight; a non-finite float mask sample is made finite (NaN gives 0, +-inf
+                        // gives +-FLT_MAX), so that the output alpha is finite (issue #220)
+                        const float maskScale = ofxsMaskMixWeight<PIX, maxValue>(x, y, true, _maskImg, 1.f, _maskInvert, _maskFringe, _maskClamp);
                         a = (std::min)(a, maskScale);
                     }
                     // rounded for byte and short images (a is in [0,1] there: the masks are integer samples,
@@ -1284,6 +1280,7 @@ public:
         : ImageEffect(handle)
         , _majorVersion(majorVersion)
         , _premultRule( ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) )
+        , _maskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) )
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _maskClip(NULL)
@@ -1538,6 +1535,7 @@ private:
     // do not need to delete these, the ImageEffect is managing them for us
     const unsigned _majorVersion;
     const PremultRuleEnum _premultRule; // the (un)premult rule of this major version
+    const MaskClampEnum _maskClamp; // the mask clamp of this major version
     Clip *_dstClip;
     Clip *_srcClip;
     Clip *_maskClip;
@@ -1700,6 +1698,7 @@ HSVToolPlugin::setupAndProcess(HSVToolProcessorBase &processor,
     processor.setSrcImg( src.get() );
     processor.setPremultInvert( (_premultInvert && _premultInvert->getValueAtTime(args.time)) );
     processor.setPremultRule(_premultRule);
+    processor.setMaskClamp(_maskClamp);
     processor.setRenderWindow(args.renderWindow, args.renderScale);
 
     const HSVToolValues values = getValuesAtTime(time);

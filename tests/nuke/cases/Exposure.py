@@ -123,6 +123,12 @@ CASES += [
          nuke_inputs=["ramp", "mask"], clips={"Source": "ramp",
                                               "Mask": "mask"},
          **EXPOSURE_TOL),
+    # the weight mask x Mix is clamped to [0, 1] (#557)
+    case("Exposure stops 1, mask -0.5 to 1.5",
+         ("EXPTool", dict(MASKED, mode="Stops", **_rgb_knobs(1.))),
+         (EXPOSURE, dict(mode="Stops", **_rgb_knobs(1.))),
+         nuke_inputs=["ramp", "mask_beyond"],
+         clips={"Source": "ramp", "Mask": "mask_beyond"}, **EXPOSURE_TOL),
     case("Exposure stops 1, fringe on an inverted mask",
          ("EXPTool", dict(MASKED, invert_mask=True, fringe=True, mode="Stops",
                           **_rgb_knobs(1.))),

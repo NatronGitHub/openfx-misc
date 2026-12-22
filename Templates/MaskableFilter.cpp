@@ -281,7 +281,9 @@ private:
                 tmpPix[1] = (float)t_g;
                 tmpPix[2] = (float)t_b;
                 tmpPix[3] = (float)t_a;
-                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
+                                                                        // the weight mask x Mix is clamped to [0, 1], as in the reference host
+                                                                        MaskClampEnum::eMaskClampWeight);
                 // copy back original values from unprocessed channels
                 if (nComponents == 1) {
                     if (!processA) {

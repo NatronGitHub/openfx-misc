@@ -70,6 +70,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // SupportExt #414, in this unreleased version: the (un)premult rule of the reference host
 //      (PremultRuleEnum::ePremultRuleReference): the colour is multiplied back by the input alpha, black where it is
 //      0 or less, processed as it is where it is 1 or more; the alpha is the input's
+// #557, in this unreleased version: the weight of the mask (after Invert Mask and Fringe) times Mix is clamped to
+//      [0, 1], as in the reference host: a mask outside [0, 1] does not extrapolate the effect
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -354,7 +356,7 @@ public:
                     const float mix = ofxsMixClamped( (float)_mix, MixClampEnum::eMixClamp );
                     ofxsPremultMaskMixPix<PIX, nComponents, maxValue, false>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, false, NULL, mix * maskValue, false, dstPix, false, MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, PremultRuleEnum::ePremultRuleReference);
                 } else {
-                    ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe, MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, PremultRuleEnum::ePremultRuleReference);
+                    ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe, MaskClampEnum::eMaskClampWeight, MixClampEnum::eMixClamp, PremultRuleEnum::ePremultRuleReference);
                 }
                 // copy back original values from unprocessed channels (alpha is never processed)
                 ofxsCopyBackUnprocessedChannels<PIX, nComponents, processR, processG, processB, false>(srcPix, dstPix);

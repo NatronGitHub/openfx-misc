@@ -74,7 +74,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
 //      divides and re-multiplies by 1 - alpha
+// in version 3.0 (not released yet, #557): the weight of the mask (after Invert Mask and Fringe) times Mix is
+//      clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the effect
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kVersionMaskClamp 3 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 2 // the minor version of the obsolete version 2
 
@@ -544,6 +547,7 @@ protected:
     double _mix;
     bool _maskInvert;
     bool _maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
+    MaskClampEnum _maskClamp; // clamp the weight of the mask to [0, 1] (ofxsMaskClampedWeight)
     bool _processR, _processG, _processB, _processA;
 
 public:
@@ -564,6 +568,7 @@ public:
         , _mix(1.)
         , _maskInvert(false)
         , _maskFringe(false)
+        , _maskClamp(MaskClampEnum::eMaskClampNone)
         , _processR(false)
         , _processG(false)
         , _processB(false)
@@ -586,6 +591,8 @@ public:
     void setPremultInvert(bool v) { _premultInvert = v; }
 
     void setPremultRule(PremultRuleEnum v) { _premultRule = v; }
+
+    void setMaskClamp(MaskClampEnum v) { _maskClamp = v; }
 
     void doMasking(bool v) {_doMasking = v; }
 
@@ -742,7 +749,7 @@ public:
                 tmpPix[2] = roundFromDouble<float>(t_b);
                 tmpPix[3] = roundFromDouble<float>(t_a);
                 ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
-                                                                        MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, _premultRule);
+                                                                        _maskClamp, MixClampEnum::eMixClamp, _premultRule);
                 // copy back original values from unprocessed channels
                 ofxsCopyBackUnprocessedChannels<PIX, nComponents, processR, processG, processB, processA>(srcPix, dstPix);
                 // increment the dst pixel
@@ -960,6 +967,7 @@ public:
         , _contrastGamma(majorVersion >= kVersionContrastGamma ? ContrastGammaEnum::eVersion3 : ContrastGammaEnum::eVersion2)
         , _rec709Reference(majorVersion >= kVersionReferenceRec709)
         , _premultRule( ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) )
+        , _maskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) )
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _maskClip(NULL)
@@ -1098,6 +1106,7 @@ private:
     const ContrastGammaEnum _contrastGamma;
     const bool _rec709Reference; // see colorCorrectLuminance()
     const PremultRuleEnum _premultRule; // the (un)premult rule of this major version
+    const MaskClampEnum _maskClamp; // the mask clamp of this major version
     // do not need to delete these, the ImageEffect is managing them for us
     Clip *_dstClip;
     Clip *_srcClip;
@@ -1224,6 +1233,7 @@ ColorCorrectPlugin::setupAndProcess(ColorCorrecterBase &processor,
     bool processB = _processB->getValueAtTime(time);
     const bool processA = _processA->getValueAtTime(time) && !alphaLeftOut(time);
     processor.setPremultRule(_premultRule);
+    processor.setMaskClamp(_maskClamp);
     // the hard minimum, for hosts that don't enforce it (NaN gives 0 too)
     double mixLuminance = (std::max)( 0., _mixLuminance->getValueAtTime(time) );
     bool test = _test->getValueAtTime(time);

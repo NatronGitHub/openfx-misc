@@ -262,6 +262,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //     only where it is in (0, 1) (no FLT_EPSILON threshold) and keeps it elsewhere; Premult multiplies it by the
 //     input alpha where it is in (0, 1), gives black where it is 0 or less, and keeps it where it is 1 or more.
 //     Version 1 divided by any alpha above FLT_EPSILON (above 1 too) and multiplied by any alpha >= 0.
+// #557, in all the versions (no release had the Mask input): the weight of the mask (after Invert Mask and Fringe)
+//     times Mix is clamped to [0, 1], as in the reference host: a mask outside [0, 1] does not extrapolate the effect
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 #define kPluginNewVersionMinor 0 // minor version of the conversions added after version 1.0 was released (YIQ, YDbDr)
@@ -927,7 +929,7 @@ public:
                 // with ePremultRuleReference, Premult multiplies by the alpha of srcPix, the input pixel, whose
                 // alpha the conversion copies (only toRGB() conversions premultiply, and they don't unpremultiply)
                 ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, dopremult, _premultChannel, false, x, y, srcPix, _doMasking, _maskImg, static_cast<float>(_mix), _maskInvert, dstPix, _maskFringe,
-                                                                        MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, _premultRule);
+                                                                        MaskClampEnum::eMaskClampWeight, MixClampEnum::eMixClamp, _premultRule);
                 // increment the dst pixel
                 dstPix += nComponents;
             }
