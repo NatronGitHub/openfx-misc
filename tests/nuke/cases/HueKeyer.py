@@ -2,7 +2,7 @@
 
 import math
 
-from cases.common import HEIGHT, IMAGES, U, WIDTH, case, ofx_id
+from cases.common import HEIGHT, IMAGES, U, WIDTH, Script, case, ofx_id
 
 CASES = []
 
@@ -50,6 +50,40 @@ CASES += [
          (HUEKEYER, {"invert": 0}), input="huekeyer_bands", channels="rgba",
          tolerance=HUEKEYER_TOLERANCE),
 ]
+
+# Output and Channels (#687), on the same bands with an alpha that is not
+# 1 (0.25 + x / 64), so that a channel the key does not go to shows that it
+# is the source's. Output is the channel that receives the key (1 - key with
+# Invert), None the source. Channels are the channels that the hue and
+# saturation are computed from: the reference keys nothing (a key of 0
+# everywhere) unless red, green and blue are all in them, its alpha
+# included or not; the R, G and B checkboxes do the same.
+IMAGES["huekeyer_bands_alpha"] = {
+    "nuke": IMAGES["huekeyer_bands"]["nuke"][:3] + ("0.25 + x / 64",),
+    "py": lambda x, y: _huekeyer_bands(x, y)[:3] + (.25 + x / 64.,)}
+_NO_BLUE = {"NatronOfxParamProcessB": 0}
+for _name, _nuke, _ofx in (
+        ("output alpha", {}, {}),
+        ("output red", {"output": "rgba.red"}, {"output": 1}),
+        ("output green, invert off", {"output": "rgba.green",
+                                      "invert": False},
+         {"output": 2, "invert": 0}),
+        ("output blue", {"output": "rgba.blue"}, {"output": 3}),
+        ("output none", {"output": "none"}, {"output": 0}),
+        ("channels red green",
+         {"channels": Script("{rgba.red rgba.green -rgba.blue none}")},
+         _NO_BLUE),
+        ("channels green blue, output red",
+         {"channels": Script("{-rgba.red rgba.green rgba.blue none}"),
+          "output": "rgba.red"},
+         {"NatronOfxParamProcessR": 0, "output": 1}),
+        ("channels none, invert off", {"channels": "none", "invert": False},
+         {"NatronOfxParamProcessR": 0, "NatronOfxParamProcessG": 0,
+          "NatronOfxParamProcessB": 0, "invert": 0}),
+):
+    CASES.append(case("HueKeyer " + _name, ("HueKeyer", _nuke),
+                      (HUEKEYER, _ofx), input="huekeyer_bands_alpha",
+                      channels="rgba", tolerance=HUEKEYER_TOLERANCE))
 
 # Parameter order (test_param_order.py).
 PARAM_NAMES = {"hue": "lut"}

@@ -91,6 +91,12 @@ static bool gParametricPeriodic = false;
 //      the channels to process; the others are the source's
 // #598, in the current minor versions: HueKeyer has an Invert checkbox (checked by default, the
 //      previous output); unchecked, the output alpha is the key itself instead of 1 - key
+// #687, in the current minor versions: HueKeyer has R, G and B checkboxes (Channels, all checked by
+//      default): the key needs the three channels, and is 0 when one is unchecked; and an Output
+//      choice (Alpha by default, the previous output), the channel that receives the key; the other
+//      channels are the source's
+// HueKeyer, in the current minor version: with Output Alpha, the output is declared unpremultiplied
+//      (its colour is the source's, its alpha the new key), as Keyer's
 // version 3.0 (HueCorrect; HueKeyer stays at 2.1): the (Un)premult rule of the reference host (SupportExt #414):
 //      with (Un)premult on, the alpha is left unchanged, and the colour is multiplied back by the input alpha: black
 //      where it is 0 or less, processed as it is where it is 1 or more
@@ -1153,22 +1159,46 @@ mRegisterPluginFactoryInstance(p_v2)
 #define kPluginKeyerGrouping "Keyer"
 #define kPluginKeyerDescription \
     "Compute a key depending on hue value.\n" \
-    "Hue and saturation are computed from the the source RGB values. Depending on the hue value, the various adjustment values are computed, and then applied:\n" \
+    "Hue and saturation are computed from the red, green and blue channels of the source: the key is 0 unless R, G and B are all checked. Depending on the hue value, the various adjustment values are computed, and then applied:\n" \
     "amount: the key for the given hue.\n" \
     "sat_thrsh: if source saturation is below this value, the key is gradually decreased.\n" \
-    "The output alpha is 1 - key when Invert is checked (the default: amount=1 means alpha=0, which mattes a foreground from a bluescreen), and the key itself otherwise."
+    "The Output channel (alpha by default) receives 1 - key when Invert is checked (the default: amount=1 means alpha=0, which mattes a foreground from a bluescreen), and the key itself otherwise; the other channels are the source's, and None outputs the source. With Output Alpha, the output is unpremultiplied: its colour is the source's, and its alpha the key."
 
 #define kPluginKeyerIdentifier "net.sf.openfx.HueKeyer"
 
 #define kParamKeyerHue "hue"
 #define kParamKeyerHueLabel "Hue Curves"
-#define kParamKeyerHueHint "Hue-dependent alpha lookup curves:\n" \
-    "amount: the key for the given hue (1-alpha when Invert is checked)\n" \
+#define kParamKeyerHueHint "Hue-dependent key lookup curves:\n" \
+    "amount: the key for the given hue (1 - key in the Output channel when Invert is checked)\n" \
     "sat_thrsh: if source saturation is below this value, the key is decreased progressively."
+
+#define kParamKeyerOutput "output"
+#define kParamKeyerOutputLabel "Output"
+#define kParamKeyerOutputHint "The channel that receives the key (1 - key when Invert is checked). The other channels are the source's; with None, the output is the source."
+#define kParamKeyerOutputOptionNone "None", "The output is the source.", "none"
+#define kParamKeyerOutputOptionRed "Red", "The key goes to the red channel.", "red"
+#define kParamKeyerOutputOptionGreen "Green", "The key goes to the green channel.", "green"
+#define kParamKeyerOutputOptionBlue "Blue", "The key goes to the blue channel.", "blue"
+#define kParamKeyerOutputOptionAlpha "Alpha", "The key goes to the alpha channel, and the output is unpremultiplied.", "alpha"
+// the Output options, in that order: the channel index of each is the option minus 1 (none: -1)
+enum class KeyerOutputEnum
+{
+    eKeyerOutputNone = 0,
+    eKeyerOutputRed,
+    eKeyerOutputGreen,
+    eKeyerOutputBlue,
+    eKeyerOutputAlpha,
+};
+#define kParamKeyerOutputDefault KeyerOutputEnum::eKeyerOutputAlpha
+
+// the hints of the R, G and B checkboxes: here they choose the channels that the key reads
+#define kParamKeyerProcessRHint "Red is one of the channels that the hue and saturation are computed from: the key is 0 unless R, G and B are all checked."
+#define kParamKeyerProcessGHint "Green is one of the channels that the hue and saturation are computed from: the key is 0 unless R, G and B are all checked."
+#define kParamKeyerProcessBHint "Blue is one of the channels that the hue and saturation are computed from: the key is 0 unless R, G and B are all checked."
 
 #define kParamKeyerInvert "invert"
 #define kParamKeyerInvertLabel "Invert"
-#define kParamKeyerInvertHint "Output 1 - key in alpha (the default), so that the selected hues, such as those of a blue screen, become transparent. Unchecked, the output alpha is the key itself."
+#define kParamKeyerInvertHint "Output 1 - key (the default), so that the selected hues, such as those of a blue screen, become transparent. Unchecked, the output is the key itself."
 #define kParamKeyerInvertDefault true
 
 #define kCurveKeyerAmount 0
@@ -1180,20 +1210,28 @@ class HueKeyerProcessorBase
     : public ImageProcessor
 {
 protected:
-    const Image *_srcImg;
-    bool _invert; // the output alpha is 1 - key (else the key)
+    const Image *_srcImg = nullptr;
+    bool _keyed = true; // R, G and B are all checked (else the key is 0)
+    int _output = 3; // the channel that receives the key (0 to 3), -1 for none
+    bool _invert = kParamKeyerInvertDefault; // the output is 1 - key (else the key)
 
 public:
     HueKeyerProcessorBase(ImageEffect &instance)
         : ImageProcessor(instance)
-        , _srcImg(NULL)
-        , _invert(kParamKeyerInvertDefault)
     {
     }
 
     void setSrcImg(const Image *v) {_srcImg = v; }
 
-    void setInvert(bool v) {_invert = v; }
+    void setValues(bool keyed,
+                   int output,
+                   bool invert)
+    {
+        assert(-1 <= output && output < 4); // the processor is RGBA only
+        _keyed = keyed;
+        _output = output;
+        _invert = invert;
+    }
 };
 
 template<class PIX, int maxValue>
@@ -1299,11 +1337,13 @@ private:
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
                 if (!srcPix) {
-                    // no source: the key is 0
-                    std::fill( dstPix, dstPix + 3, PIX() );
-                    dstPix[3] = _invert ? maxValue : 0;
+                    // no source (transparent black): the key is 0
+                    std::fill( dstPix, dstPix + nComponents, PIX() );
+                    if (_output >= 0) {
+                        dstPix[_output] = _invert ? maxValue : 0;
+                    }
                 } else {
-                    std::copy(srcPix, srcPix + 3, dstPix);
+                    std::copy(srcPix, srcPix + nComponents, dstPix);
                     float r = sampleToFloat<PIX, maxValue>(srcPix[0]);
                     float g = sampleToFloat<PIX, maxValue>(srcPix[1]);
                     float b = sampleToFloat<PIX, maxValue>(srcPix[2]);
@@ -1316,7 +1356,10 @@ private:
                     double amount = interpolate(kCurveKeyerAmount, h);
                     double sat_thrsh = interpolate(kCurveKeyerSatThrsh, h);
                     float a = 0.;
-                    if (s == 0) {
+                    if (!_keyed) {
+                        // the hue needs the red, green and blue channels
+                        a = 0.;
+                    } else if (s == 0) {
                         // saturation is 0, hue is undetermined
                         a = 0.;
                     } else if (s >= sat_thrsh) {
@@ -1329,8 +1372,9 @@ private:
                     } else {
                         a = amount * s / sat_thrsh;
                     }
-                    std::copy(srcPix, srcPix + 3, dstPix);
-                    dstPix[3] = floatToSample<PIX, maxValue>(_invert ? 1. - a : a);
+                    if (_output >= 0) {
+                        dstPix[_output] = floatToSample<PIX, maxValue>(_invert ? 1. - a : a);
+                    }
                 }
                 // increment the dst pixel
                 dstPix += nComponents;
@@ -1372,6 +1416,7 @@ public:
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _hue(NULL)
+        , _output(NULL)
         , _invert(NULL)
     {
 
@@ -1385,13 +1430,17 @@ public:
                                _srcClip->getPixelComponents() == ePixelComponentRGB ||
                                _srcClip->getPixelComponents() == ePixelComponentRGBA) ) );
 
+        _process = ofxsProcessFetchParams(*this);
         _hue = fetchParametricParam(kParamKeyerHue);
+        _output = fetchChoiceParam(kParamKeyerOutput);
         _invert = fetchBooleanParam(kParamKeyerInvert);
-        assert(_hue && _invert);
+        assert(_process.r && _process.g && _process.b && _hue && _output && _invert);
     }
 
 private:
     virtual void render(const RenderArguments &args) OVERRIDE FINAL;
+    virtual bool isIdentity(const IsIdentityArguments &args, Clip * &identityClip, double &identityTime, int& view, std::string& plane) OVERRIDE FINAL;
+    virtual void getClipPreferences(ClipPreferencesSetter &clipPreferences) OVERRIDE FINAL;
 
     template <int nComponents>
     void renderForComponents(const RenderArguments &args, BitDepthEnum dstBitDepth);
@@ -1401,7 +1450,9 @@ private:
 private:
     Clip *_dstClip;
     Clip *_srcClip;
+    OfxsProcessParams _process = {nullptr, nullptr, nullptr, nullptr}; // the channels that the key reads
     ParametricParam  *_hue;
+    ChoiceParam *_output;
     BooleanParam *_invert;
 };
 
@@ -1454,7 +1505,9 @@ HueKeyerPlugin::setupAndProcess(HueKeyerProcessorBase &processor,
 
     processor.setDstImg( dst.get() );
     processor.setSrcImg( src.get() );
-    processor.setInvert( _invert->getValueAtTime(time) );
+    const KeyerOutputEnum output = static_cast<KeyerOutputEnum>( _output->getValueAtTime(time) );
+    const OfxsProcessChannels process = _process.atTime(time);
+    processor.setValues( process.r && process.g && process.b, static_cast<int>(output) - 1, _invert->getValueAtTime(time) );
     processor.setRenderWindow(args.renderWindow, args.renderScale);
     processor.process();
 } // HueKeyerPlugin::setupAndProcess
@@ -1498,6 +1551,33 @@ HueKeyerPlugin::render(const RenderArguments &args)
         renderForComponents<4>(args, dstBitDepth);
     } else {
         throwSuiteStatusException(kOfxStatErrFormat);
+    }
+}
+
+bool
+HueKeyerPlugin::isIdentity(const IsIdentityArguments &args,
+                           Clip * &identityClip,
+                           double & /*identityTime*/
+                           , int& /*view*/, std::string& /*plane*/)
+{
+    // Output None: the source
+    if ( _srcClip && _srcClip->isConnected() &&
+         ( static_cast<KeyerOutputEnum>( _output->getValueAtTime(args.time) ) == KeyerOutputEnum::eKeyerOutputNone ) ) {
+        identityClip = _srcClip;
+
+        return true;
+    }
+
+    return false;
+}
+
+// With Output Alpha, the alpha is the key and the colour the source's: the output is
+// unpremultiplied, as Keyer's. The other outputs keep the source's premultiplication.
+void
+HueKeyerPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
+{
+    if ( static_cast<KeyerOutputEnum>( _output->getValue() ) == KeyerOutputEnum::eKeyerOutputAlpha ) {
+        clipPreferences.setOutputPremultiplication(eImageUnPreMultiplied);
     }
 }
 
@@ -1571,6 +1651,20 @@ HueKeyerPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     // make some pages and to things in
     PageParamDescriptor *page = desc.definePageParam("Controls");
 
+    // the channels that the key reads (the reference's Channels, before the curves); the alpha
+    // channel is never read
+    ofxsProcessDescribeParams(desc, page, ProcessAlphaEnum::eProcessAlphaNone);
+    // their hints: here an unchecked channel gives no key, it is not left unprocessed
+    {
+        const char* const names[] = {kOfxsParamProcessR, kOfxsParamProcessG, kOfxsParamProcessB};
+        const char* const hints[] = {kParamKeyerProcessRHint, kParamKeyerProcessGHint, kParamKeyerProcessBHint};
+        for (int i = 0; i < 3; ++i) {
+            if ( ParamDescriptor* param = desc.getParamDescriptor(names[i]) ) {
+                param->setHint(hints[i]);
+            }
+        }
+    }
+
     // define it
     {
         ParametricParamDescriptor* param = desc.defineParametricParam(kParamKeyerHue);
@@ -1637,7 +1731,28 @@ HueKeyerPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         }
     }
 
-    // invert, after the curves (the reference knob order)
+    // output, then invert, after the curves (the reference knob order)
+    {
+        ChoiceParamDescriptor* param = desc.defineChoiceParam(kParamKeyerOutput);
+        param->setLabel(kParamKeyerOutputLabel);
+        param->setHint(kParamKeyerOutputHint);
+        assert(param->getNOptions() == (int)KeyerOutputEnum::eKeyerOutputNone);
+        param->appendOption(kParamKeyerOutputOptionNone);
+        assert(param->getNOptions() == (int)KeyerOutputEnum::eKeyerOutputRed);
+        param->appendOption(kParamKeyerOutputOptionRed);
+        assert(param->getNOptions() == (int)KeyerOutputEnum::eKeyerOutputGreen);
+        param->appendOption(kParamKeyerOutputOptionGreen);
+        assert(param->getNOptions() == (int)KeyerOutputEnum::eKeyerOutputBlue);
+        param->appendOption(kParamKeyerOutputOptionBlue);
+        assert(param->getNOptions() == (int)KeyerOutputEnum::eKeyerOutputAlpha);
+        param->appendOption(kParamKeyerOutputOptionAlpha);
+        param->setDefault( (int)kParamKeyerOutputDefault );
+        param->setAnimates(false); // it sets the output premultiplication
+        desc.addClipPreferencesSlaveParam(*param);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
     {
         BooleanParamDescriptor* param = desc.defineBooleanParam(kParamKeyerInvert);
         param->setLabel(kParamKeyerInvertLabel);

@@ -170,10 +170,10 @@ IMAGES["sk_mask_box"] = dict(IMAGES["sk_mask"], box=(8, 8, 24, 24),
 # Unpremultiply Result at tiny alphas, on an opaque warm colour (no blue
 # saturation, so a matte of 1). First under an outside mask of alpha
 # 1 - 2^(-10 - x / 2): the final alpha goes from 2^-10 at x = 0 (2^-15 at
-# x = 10) down to 0 where the mask rounds to 1. The reference floors the mask
-# to a multiple of 2^-16, so its final alpha stays at least 2^-16 until then;
-# ours differs from it by less than 2^-16 (within the tolerance), and both
-# divide the colour back to the warm colour.
+# x = 10) down to 0 where the mask rounds to 1. The reference truncates the
+# mask to a multiple of 1/65535, so its final alpha stays at least 1/65535
+# until then; ours differs from it by less than 1/65535 (within the
+# tolerance), and both divide the colour back to the warm colour.
 IMAGES["sk_warm"] = {"nuke": ("0.8", "0.6", "0.3", "1"),
                      "py": lambda x, y: (.8, .6, .3, 1.)}
 IMAGES["sk_tiny_outside"] = {
@@ -319,6 +319,53 @@ IMAGES["sk_runs"] = {
     "nuke": tuple("%r + (%r - %r) * (%s)" % (s, f, s, _RUNS_T)
                   for f, s in zip((.8, .6, .3), (.2, .3, .9))) + ("1",),
     "py": _sk_runs}
+
+
+# A fine ramp for the 16-bit mattes (#749): the screen matte (21/13 of the
+# mix t on this screen and foreground) goes up by 1/8 of a 16-bit step,
+# 1/524280, per pixel in raster order, from 19661/65535 (about 0.3), so that
+# each step of 1/65535 is 8 pixels long; every matte is 1/16 of a step away
+# from a multiple of 1/65535, far more than the rounding of either host's
+# key. "_grey" adds 100 to every channel, which leaves the key unchanged
+# and makes the colour large, so that a change of the matte by one step
+# moves the colour well past the tolerance; but a float near 100 has an
+# ulp of 7.6e-6, about 2/3 of a 16-bit step in the matte, so "_grey" does
+# not keep the 1/16 step: it serves the outside mask only, which no
+# spatial stage truncates, not the screen matte's truncation.
+def _sk_fine_t(x, y):
+    return (19661. + (x + 32. * y) / 8. + 1. / 16.) / 65535. * 13. / 21.
+
+
+def _sk_fine(offset):
+    def pixel(x, y):
+        t = _sk_fine_t(x, y)
+        return tuple(offset + s + (f - s) * t
+                     for f, s in zip((.8, .6, .3), (.2, .3, .9))) + (1.,)
+    t = "((19661 + (x + 32 * y) / 8 + 0.0625) / 65535 * 13 / 21)"
+    return {"nuke": tuple("%r + %r + (%r - %r) * %s" % (offset, s, f, s, t)
+                          for f, s in zip((.8, .6, .3), (.2, .3, .9)))
+            + ("1",), "py": pixel}
+
+
+IMAGES["sk_fine"] = _sk_fine(0.)
+# (its self-test is relative: one float step at 100 is 7.6e-6)
+IMAGES["sk_fine_grey"] = dict(_sk_fine(100.), noop={"relative": "rgb"})
+
+
+# A grey random matte: 29 levels of the mix t from 0 to 0.62 (mattes from 0
+# to 1), pseudo-random in x and y, where more pixels of the grow differ
+# than on sk_blue, whose matte has larger steps (#717).
+def _sk_grey_random_t(x, y):
+    return (5 * x * x + 11 * y + 2 * x * y + 3 * x) % 29 / 29. * .62
+
+
+_GREY_RANDOM_T = "(fmod(5 * x * x + 11 * y + 2 * x * y + 3 * x, 29) / 29 * 0.62)"
+IMAGES["sk_grey_random"] = {
+    "nuke": tuple("%r + (%r - %r) * %s" % (s, f, s, _GREY_RANDOM_T)
+                  for f, s in zip((.8, .6, .3), (.2, .3, .9))) + ("1",),
+    "py": lambda x, y: tuple(s + (f - s) * _sk_grey_random_t(x, y)
+                             for f, s in zip((.8, .6, .3), (.2, .3, .9)))
+    + (1.,)}
 
 # Two-pixel cells: four 16 x 16 cells, each with a grey pixel at (6, 6) of
 # the cell and a second one at an offset (1, 2), (0, 2), (3, 1) or (1, 3)
@@ -726,10 +773,16 @@ for _size in (2.5, 3.5, 4.):
                     dict(BLUE, screenGrowShrink=_size), source="sk_cells"))
 # Just above sqrt(2) the core is already there, at 1.375 not yet (in the
 # compatibility mode, 1.547 and 1.467: both have the core). The dilates past
-# sqrt(2) keep the 3 pixels of #717 (KNOWN, _COMPAT_KNOWN).
+# sqrt(2) keep the 3 pixels of the grow on grey mattes (documented
+# differences, below).
 for _size in (1.45, -1.45, 1.375):
     CASES.append(sk("ScreenKeyer dilate %g, random" % _size,
                     dict(BLUE, screenGrowShrink=_size)))
+# The grow on a finer grey random matte, at whole and fractional sizes.
+for _size in (3., -1.45):
+    CASES.append(sk("ScreenKeyer dilate %g, grey random" % _size,
+                    dict(BLUE, screenGrowShrink=_size),
+                    source="sk_grey_random"))
 
 # The grow is not monotone on grey mattes: at a Screen Dilate of 1.7,
 # raising the first pixel of the grow pair from 0.99 to 1 lowers the pixel
@@ -777,6 +830,23 @@ CASES += [
     sk("ScreenKeyer softness 1, Hard Colour 11",
        dict(BLUE, screenSoftness=1., screenReplaceMethod="Hard Colour",
             screenReplaceColour=(11., 11., 11.))),
+    # The 16-bit mattes and masks of the reference's renders (#749), on the
+    # fine ramp: a narrow clip window scales the matte's truncation before
+    # the processing by 1000; a Hard Colour of 100 scales the conversion
+    # after it (the replace adds the matte's change times that colour); a
+    # colour of about 100 scales the outside mask's truncation.
+    sk("ScreenKeyer dilate 1, clip 0.3005-0.3015, fine ramp",
+       dict(BLUE, screenClipMin=.3005, screenClipMax=.3015,
+            screenGrowShrink=1.), source="sk_fine"),
+    sk("ScreenKeyer dilate 1, Hard Colour 100, fine ramp",
+       dict(BLUE, screenGrowShrink=1., screenReplaceMethod="Hard Colour",
+            screenReplaceColour=(100., 100., 100.)), source="sk_fine"),
+    sk("ScreenKeyer softness 1, Hard Colour 100, fine ramp",
+       dict(BLUE, screenSoftness=1., screenReplaceMethod="Hard Colour",
+            screenReplaceColour=(100., 100., 100.)), source="sk_fine"),
+    sk("ScreenKeyer outside mask Luminance, fine ramp, grey 100",
+       dict(BLUE, outsideComponent="Luminance"), source="sk_fine_grey",
+       outm="sk_mask"),
     sk("ScreenKeyer softness 3, step", dict(BLUE, screenSoftness=3.),
        source="sk_step"),
     sk("ScreenKeyer dilate 1, softness 2, step",
@@ -938,13 +1008,6 @@ CASES += [
     sk("ScreenKeyer PAR of the project", BLUE, nuke_par=PAR),
 ]
 
-# The issues of the known differences.
-ISSUE_GROW_ORDER = 717
-ISSUES = {
-    ISSUE_GROW_ORDER: "ScreenKeyer: the grow operator on grey mattes, at "
-                      "sizes from sqrt(2) to 2.13 and the erosion at 3",
-}
-
 # The known differences. The reference side renders with one thread (see
 # sk()), so its renders are deterministic; each twin's bound is the
 # largest deviation measured plus the tolerance (2026-12-16).
@@ -959,33 +1022,60 @@ _SA_N = "ScreenKeyer source alpha Normal, out of range, "
 _SA_A = "ScreenKeyer source alpha Add To Inside Mask, out of range, "
 
 KNOWN = {
-    ISSUE_GROW_ORDER: [
-        # The order of the grow operator's offsets: the core rectangle first
-        # makes every size of these images exact (the two-pixel cells at
-        # 2.5, 3.5 and 4 included), but at 2 one pixel of the grey matte is
-        # 1.6e-4 off, where three or more grey neighbours interact.
+    # The intended differences (DOCUMENTED): defects of the reference that
+    # ScreenKeyer does not copy (#719), those of #729, by behaviour, and
+    # differences whose rule is not known (ScreenKeyer-compat.md, section 3).
+    DOCUMENTED: [
+        # The grow on grey mattes (#717): the order of the chain of lerps
+        # (the core rectangle first, then the other offsets in raster
+        # order) matches every pixel of the binary images and of the
+        # two-pixel cells, and all but a few pixels of the grey ones: there
+        # the reference's renders match the same chain with one grey pixel
+        # of the core's middle column counted later than the others (as if
+        # lower than its row neighbour), for some pixels only, with no rule
+        # found; ScreenKeyer keeps its chain, an accepted difference. At 2,
+        # one pixel of the grey matte is 1.6e-4 off.
         ("ScreenKeyer dilate 2, random", twin(2, 2.6e-4)),
-        # The same family from sqrt(2) up, where the core rectangle comes
-        # first: at a dilate of 1.45, 3 pixels of the grey matte differ, by
-        # up to 0.0182 at (21, 6) (measured 2026-12-20).
+        # at a dilate of 1.45, 3 pixels differ, by up to 0.0182 at (21, 6)
+        # (measured 2026-12-20)
         ("ScreenKeyer dilate 1.45, random", twin(5, .019)),
-        # On the grey runs, the erosion by 3 differs at x = 5 in the two
-        # rows above a lower boundary of the runs (here the image's bottom
-        # edge, y = 0 and 1; also above a band of matte 1 placed below
-        # them, but not at the top edge, nor with the runs along y: an
-        # asymmetry of the grow along y), by 0.0475: the reference gives
-        # 0.4953, above that pixel's own matte, 0.4478, which an erosion
-        # cannot reach. The rollback at 3, which erodes by 3, differs next
+        # on a finer grey matte, more pixels: at 3, 11 pixels by up to
+        # 0.0418, and at -1.45, 7 pixels by up to 0.0151 (measured
+        # 2026-12-22)
+        ("ScreenKeyer dilate 3, grey random", twin(13, .042)),
+        ("ScreenKeyer dilate -1.45, grey random", twin(9, .016)),
+        # A defect: on the grey runs, the erosion by 3 differs at x = 5 in
+        # the two rows above a lower boundary of the runs (here the image's
+        # bottom edge, y = 0 and 1; also above a band of matte 1 placed
+        # below them, but not at the top edge, nor with the runs along y: an
+        # asymmetry along y), by 0.0475: the reference gives 0.4953, above
+        # that pixel's own matte, 0.4478, which no erosion reaches (the chain
+        # starts from the pixel's own value, the centre of weight 1, and only
+        # rises, so 1 - grow(1 - a) never exceeds a); ScreenKeyer gives
+        # 0.4478. The rollback at 3, which erodes by 3, differs next
         # to it, on 15 pixels by up to 0.0945; the rest of each image
         # matches. Both stay expected failures in the compatibility mode
-        # (sizes 3.2), where these twins hold (see _COMPAT_KNOWN).
+        # (sizes 3.2), where these twins hold.
         ("ScreenKeyer dilate -3, grey runs", twin(4, .048)),
         ("ScreenKeyer rollback 3, clip 0.15-0.55, grey runs",
          twin(17, .095)),
-    ],
-    # The intended differences (DOCUMENTED): a defect of the reference
-    # that ScreenKeyer does not copy (#719), and those of #729, by behaviour.
-    DOCUMENTED: [
+        # The 16-bit mattes and masks of the reference's renders (behaviour
+        # 1.6 of ScreenKeyer-compat.md, #749), which the default build keeps
+        # in floating point, scaled past the tolerance on the fine ramp
+        # (measured 2026-12-22): the matte's truncation before the
+        # processing, through a clip window of 0.001 (527 pixels, by up to
+        # 0.0143); its truncation after a dilate and its rounding after a
+        # softness, through a Hard Colour of 100 (1023 pixels by up to
+        # 0.00156, and 68 by up to 0.0025); the outside mask's truncation,
+        # on a colour of about 100 (480 pixels by up to 0.00116).
+        ("ScreenKeyer dilate 1, clip 0.3005-0.3015, fine ramp",
+         twin(530, .015)),
+        ("ScreenKeyer dilate 1, Hard Colour 100, fine ramp",
+         value_twin(.0017)),
+        ("ScreenKeyer softness 1, Hard Colour 100, fine ramp",
+         twin(70, .0026)),
+        ("ScreenKeyer outside mask Luminance, fine ramp, grey 100",
+         twin(485, .0013)),
         # #719: with the PAR of hostDemo's project (768/720) on the
         # reference side and no spatial processing or pre-blur, the
         # reference's output loses the last column of its source (x = 31:
@@ -1096,13 +1186,13 @@ KNOWN = {
          twin(838, 2.3e6)),
         ("ScreenKeyer saturation residue", twin(36, 1.1)),
         # A Screen Replace of Hard Colour 11 after a Screen Dilate or a Screen
-        # Softness of 1: the reference's renders differ from ScreenKeyer's by up
-        # to 3.43e-4 (219 pixels) and 5.61e-4 (552 pixels), about two 16-bit
-        # steps scaled by 11, and the compatibility build's 16-bit matte does
-        # not remove the difference (below); ScreenKeyer's float result is
-        # the exact replace of its matte; no rule found
-        # (https://github.com/NatronGitHub/openfx-misc/issues/749). Measured
-        # 2026-12-18.
+        # Softness of 1, on the random matte: the reference's renders differ
+        # from ScreenKeyer's by up to 3.43e-4 (219 pixels) and 5.61e-4 (552
+        # pixels), about two 16-bit steps scaled by 11, and the compatibility
+        # build's 16-bit matte, which the fine-ramp cases above confirm, does
+        # not remove the difference on this matte (below); ScreenKeyer's
+        # float result is the exact replace of its matte; no rule found.
+        # Renders of 2026-12-18.
         ("ScreenKeyer dilate 1, Hard Colour 11", twin(225, 3.6e-4)),
         ("ScreenKeyer softness 1, Hard Colour 11", twin(565, 5.9e-4)),
         # Source alphas outside [0, 1] (behaviours 1.8 and 1.9 of
@@ -1187,6 +1277,9 @@ _COMPAT_FIXED = [
     _SA_A + "Combined Matte, with InM",
     _SA_A + "Intermediate Result, with InM",
     _SA_N + "unpremultiply",
+    "ScreenKeyer dilate 1, clip 0.3005-0.3015, fine ramp",
+    "ScreenKeyer dilate 1, Hard Colour 100, fine ramp",
+    "ScreenKeyer outside mask Luminance, fine ramp, grey 100",
 ] + [_name for _name, _twin in KNOWN[DOCUMENTED]
      if _name.startswith("ScreenKeyer PAR ")
      and _name != "ScreenKeyer PAR of the project"]
@@ -1201,14 +1294,24 @@ _COMPAT_FIXED = [
 # mode, and _NO_TWIN keeps it a strict expected failure without a twin.
 _NO_TWIN = "no twin"
 _COMPAT_KNOWN = {
-    ISSUE_GROW_ORDER: {
-        # a dilate of 2.133: the pixel of #717 matches there
+    DOCUMENTED: {
+        # the grow on grey mattes: a dilate of 2.133, where the pixel of
+        # "dilate 2, random" matches
         "ScreenKeyer dilate 2, random": None,
         # the dilate of 1.375 at 1.467, past sqrt(2): its 3 pixels, by up to
         # 0.0167 at (21, 6), as "dilate 1.45, random" in the default build
         "ScreenKeyer dilate 1.375, random": twin(5, .017),
-    },
-    DOCUMENTED: {
+        # at 3.2 and -1.547 on the finer grey matte: 3 pixels by up to
+        # 0.028, and 7 by up to 0.0103 (measured 2026-12-22)
+        "ScreenKeyer dilate 3, grey random": twin(5, .029),
+        "ScreenKeyer dilate -1.45, grey random": twin(9, .011),
+        # the bottom rows after a softness: the reference's renders, one or
+        # two 16-bit steps lower in the matte on the row y = 0 (and a tenth
+        # of that on 3 pixels of y = 1), no rule found; the other rows match
+        # the rounding of behaviour 1.6 (measured 2026-12-22)
+        "ScreenKeyer softness 1, Hard Colour 100, fine ramp":
+            [{"region": (0, 2, WIDTH, HEIGHT)},
+             dict(twin(37, .0029), region=(0, 0, WIDTH, 2))],
         # a pre-blur with an inside mask, no other spatial stage, at the
         # project's aspect: the reference's renders match an inside mask of
         # 0 in the last column (x = 31), the lost column of "PAR of the

@@ -22,7 +22,9 @@ def self_tests(images):
       only for its region of definition: the same region on both sides
       (compare "rod"; the reference's side is opaque black).
     The images of hostDemo's default pattern, which changes with the frame
-    and the view, have the cases of CASES below.
+    and the view, have the cases of CASES below. An image's "noop" dict,
+    if any, adds its keys to its case (e.g. a relative tolerance for an
+    image of large values).
 
     Args:
         images: dict, image name -> image (common.IMAGES).
@@ -34,7 +36,7 @@ def self_tests(images):
     for name, image in sorted(images.items()):
         spec = str(image.get("ofx", ""))
         if "py" in image or spec.startswith("solid:"):
-            result.append(_noop(name))
+            result.append(_noop(name, **image.get("noop", {})))
         elif spec.startswith("rod:"):
             result.append(_noop(name, compare="rod"))
     return result

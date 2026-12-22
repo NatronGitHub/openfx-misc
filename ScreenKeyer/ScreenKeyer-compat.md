@@ -30,7 +30,8 @@ result negative, mattes and masks kept at 16 bits, size sliders fitted to the pr
 rather than the source's, and grows that repeat a crop's edges where they skip the image's. Both
 builds follow the other measured behaviours, which are features of the method, and neither
 reproduces a few differences whose rule is not known: rounding residues, renders that change with
-the number of threads, and defects at the edges of the image or of the inputs' range.
+the number of threads, the grow on a few pixels of grey mattes, and defects at the edges of the
+image or of the inputs' range.
 
 ## Introduction
 
@@ -64,9 +65,8 @@ table of the tuning curve, Add To Inside Mask and Normal with a source alpha out
 16-bit mattes and masks, the range of the size sliders, and the grows at a crop's edges. Section 2
 lists the measured behaviours that both builds follow as features of the method. Section 3 lists the
 differences that no build reproduces, because their rule is not known or they are rounding: values
-that Keylight's renders round, renders that change with the number of threads, and defects at the
-edges of the image or of the inputs' range. Section 4 lists the known differences that are still
-open.
+that Keylight's renders round, renders that change with the number of threads, the grow on a few
+pixels of grey mattes, and defects at the edges of the image or of the inputs' range.
 
 ## 1. The compatibility build
 
@@ -111,15 +111,14 @@ cannot test the compatibility build at an aspect of 2, since hostDemo's clips ke
 project, so the cases `ScreenKeyer PAR 2, …` repeat the checks at 16/15 there.
 
 The other differences stay expected failures, with twins measured in that mode, all at 16/15 of
-their cases' sizes. Those of sections 2 to 4 are measured at the scaled sizes, where
-`ScreenKeyer dilate 2, random` (2.133) and the rollbacks with both clips, at the non-integer sizes
-that the scaling gives, match, except the two cases on the grey runs of section 4: the erosion by 3.2 differs on 2 pixels
-by up to 0.0304, and the rollback on 2 pixels by up to 0.0760, within the default build's twins. The
-cases
-`ScreenKeyer pre-blur 3, inside mask` (3.2) and `ScreenKeyer pre-blur 3.2, inside mask` (3.413)
-match an inside mask of 0 in Keylight's last column (section 3). The `test_param_ranges.py` probes
-that set a spatial size to 0 or below have no spatial processing, so they lose Keylight's last
-column too (one column, by up to 1).
+their cases' sizes. Those of sections 2 and 3 are measured at the scaled sizes, where `ScreenKeyer
+dilate 2, random` (2.133) and the rollbacks with both clips, at the non-integer sizes that the
+scaling gives, match, except the two cases on the grey runs of section 3: the erosion by 3.2 differs
+on 2 pixels by up to 0.0304, and the rollback on 2 pixels by up to 0.0760, within the default
+build's twins. The cases `ScreenKeyer pre-blur 3, inside mask` (3.2) and `ScreenKeyer pre-blur 3.2,
+inside mask` (3.413) match an inside mask of 0 in Keylight's last column (section 3). The
+`test_param_ranges.py` probes that set a spatial size to 0 or below have no spatial processing, so
+they lose Keylight's last column too (one column, by up to 1).
 
 ### 1.1 The Colour crop's fill under spatial processing
 
@@ -232,32 +231,41 @@ default build.
 
 ### 1.6 Sixteen-bit mattes and masks
 
-Under spatial processing (a rollback, a despot, a dilate or a softness), Keylight's renders match,
-within the tests' tolerance at unscaled settings, a screen matte truncated to a multiple of
-$1/65535$ before the processing, and the processed matte converted to 16 bits again after it:
-rounded to the nearest step when the softness is its last stage, truncated otherwise; the clip alone
-stays in floating point, and the replace colours of [section 4](ScreenKeyer.md#4-replace-colours)
-start from the matte before the truncation. They also match an inside mask truncated to a multiple
-of $1/65535$ and an outside mask floored to a multiple of $2^{-16}$. The difference is up to about
-$1.5 \times 10^{-5}$ in the matte, below the tests' tolerance, except where a parameter scales it:
-an Inside Replace Colour of -10 or 11 scales the mask's truncation to $1.6 \times 10^{-4}$ in the
-colour.
+Under spatial processing (a rollback, a despot, a dilate or a softness), Keylight's renders match a
+screen matte truncated to a multiple of $1/65535$ before the processing, and the processed matte
+converted to 16 bits again after it: rounded to the nearest step when the softness is its last
+stage, truncated otherwise; the clip alone stays in floating point, and the replace colours of
+[section 4](ScreenKeyer.md#4-replace-colours) start from the matte before the truncation. They also
+match an inside mask and an outside mask truncated to a multiple of $1/65535$. The difference is up
+to about $1.5 \times 10^{-5}$ in the matte, below the tests' tolerance, except where a parameter
+scales it: a narrow clip window scales the truncation before the processing (by 1000 for a window
+of 0.001), a Hard Colour scales the conversion after it, an Inside Replace Colour of -10 or 11
+scales the inside mask's truncation to $1.6 \times 10^{-4}$ in the colour, and a large colour
+scales the outside mask's. One exception has no rule: after a softness, the renders' bottom row
+($y = 0$) is one or two steps lower than the rounded matte, and 3 pixels of the row above it a
+tenth of a step lower.
 
 The default build keeps the mattes and the masks in floating point, the precision of the host's
 images, so that no setting depends on a quantisation that the images don't have; the compatibility
 build truncates them as above.
 
-Tests: `test_param_ranges.py`'s renders outside the slider ranges, Inside Replace Colour -10 and 11,
-documented differences with a bound of $2 \times 10^{-4}$ in the default build, which pass in the
-compatibility mode. They test the inside mask's truncation only. The outside mask's floor to
-$2^{-16}$ stays below the tolerance, since no parameter scales it, and has no test. The matte's
-conversions have no test that tells the builds apart either: in the cases `ScreenKeyer dilate 1,
-Hard Colour 11` and `ScreenKeyer softness 1, Hard Colour 11`, a Screen Replace of Hard Colour with a
-colour of 11 scales the change that the processing makes to the matte, and Keylight's renders stay
-up to $3.4 \times 10^{-4}$ from both builds after the dilate and up to $5.6 \times 10^{-4}$ after
-the softness (136 to 552 of 1024 pixels past the tolerance). So these renders do not confirm the
-rule of the matte's conversion above; both cases are documented expected failures in both modes,
-each with its twin.
+Tests: four cases on a fine ramp, whose screen matte rises by an eighth of a 16-bit step per pixel
+from about 0.3, each a documented expected failure in the default build that passes in the
+compatibility mode, except the bottom two rows after the softness: `ScreenKeyer dilate 1, clip
+0.3005-0.3015, fine ramp` (the truncation before the processing, through a clip window of 0.001:
+527 of 1024 pixels by up to 0.0143 in the default build), `ScreenKeyer dilate 1, Hard Colour 100,
+fine ramp` (the truncation after a dilate: 1023 pixels by up to 0.00156), `ScreenKeyer softness 1,
+Hard Colour 100, fine ramp` (the rounding after a softness: 68 pixels by up to 0.0025; in the
+compatibility mode, the bottom two rows stay a documented expected failure, 35 pixels by up to
+0.0028, and the other rows match) and `ScreenKeyer outside mask Luminance, fine ramp, grey 100` (the
+outside mask's truncation, on a colour of about 100: 480 pixels by up to 0.00116). The inside
+mask's truncation has `test_param_ranges.py`'s renders outside the slider ranges, Inside Replace
+Colour -10 and 11, documented differences with a bound of $2 \times 10^{-4}$ in the default build,
+which pass in the compatibility mode. On the random test matte, the cases `ScreenKeyer dilate 1,
+Hard Colour 11` and `ScreenKeyer softness 1, Hard Colour 11` stay up to $3.4 \times 10^{-4}$ from
+both builds after the dilate and up to $5.6 \times 10^{-4}$ after the softness (136 to 552 of
+1024 pixels past the tolerance), with no rule found: both are documented expected failures in both
+modes, each with its twin.
 
 ### 1.7 The range of the size sliders
 
@@ -320,7 +328,7 @@ rectangle mapped by the Repeat, Reflect or Wrap method, and one that repeats the
 the whole processing, rather than at each grow; and a model that repeats only the sides inside the
 image differs from the renders at 9 to 14 pixels when a crop side lies on the image's edge. The
 model above matches every grow measured with a crop, of sizes 0.53 to 3.2 and with each method,
-except where the grow differs on the whole image too (section 4); measured 2026-12-20.
+except where the grow differs on the whole image too (section 3); measured 2026-12-20.
 
 The default build processes the kept rectangle as an image of its own, its edges skipped as those of
 the image ([section 7](ScreenKeyer.md#7-source-crops)), so that a pixel at a crop's edge is processed
@@ -405,8 +413,8 @@ processed matte, not the Screen Matte view's $\max(\alpha_s, \max_i C_i)$ ([sect
 Section 2 ended the list of behaviours that ScreenKeyer follows. Neither build reproduces the
 differences below, because no rule is known that would reproduce them, or because they are
 rounding, which ScreenKeyer does not copy: some change with the number of render threads, some are
-rounding residues, and the others are defects at an edge of the image or of the inputs' range whose
-rule was not found.
+rounding residues, the grow differs on a few pixels of grey mattes, and the others are defects at an
+edge of the image or of the inputs' range whose rule was not found.
 
 **Renders that change with several threads.** With several render threads, Keylight's renders of the
 grow can change from one render to the next, along rows whose place moves with the number of
@@ -482,21 +490,28 @@ softness 300, block` (a documented expected failure, every pixel by up to 0.034)
 `test_param_ranges.py`'s Screen Softness 630.784 on the step, a documented difference with a bound
 of $6.2 \times 10^{-4}$.
 
-## 4. Open differences
-
-The last differences are those whose rule is not known yet; each is a strict expected failure with a
-twin that bounds it.
-
-**The grow on grey mattes at sizes from √2 to 2.13, and the erosion by 3.** On the 32 by 32 grey
-test matte, one pixel differs by $1.6 \times 10^{-4}$ at a Screen Dilate of 2, where three or more
-grey neighbours interact; at the dilations of 1.45 to 2.13, the grow differs at one to three pixels,
-by up to 0.021, with or without a crop (measured 2026-12-20); pairs of grey pixels match at every
-size measured. On runs of grey levels along $x$, the erosion by 3 differs at one column, in the two
-rows above a lower boundary of the runs, by 0.0475: Keylight's renders give 0.4953 there, above that
-pixel's own matte of 0.4478, which no erosion reaches. The boundary is the image's bottom edge in
-the test, and a band of matte 1 placed below the runs moves the difference above it; the top edge
-gives none, and neither do the same runs along $y$, so this is an asymmetry of the grow along $y$. A
-Clip Rollback of 3, which erodes by 3, then differs next to that column, by up to 0.0945. Tests: the
-cases `ScreenKeyer dilate 2, random`, `ScreenKeyer dilate 1.45, random`, `ScreenKeyer dilate 1.375,
-random` (in the compatibility mode), `ScreenKeyer dilate -3, grey runs` and `ScreenKeyer rollback 3,
-clip 0.15-0.55, grey runs`.
+**The grow on a few pixels of grey mattes.** The chain of section 2 (the core rectangle first, then
+the other offsets in raster order) matches every pixel of the binary test images and of the pairs of
+grey pixels, and all but a few pixels of the grey mattes. On the 32 by 32 grey test matte, one pixel
+differs by $1.6 \times 10^{-4}$ at a Screen Dilate of 2, and one to three pixels at the dilations of
+1.45 to 2.13, by up to 0.021, with or without a crop. On a grey matte of finer random levels, 11
+pixels differ at a dilation of 3, by up to 0.042, and 7 at an erosion of 1.45, by up to 0.015;
+renders of the dilations and erosions of 1.45 to 3 on two other such mattes, which are not test
+cases, differ in the same way, on 1 to 11 pixels per render (measured 2026-12-22). Most of these
+pixels match the same chain in which one grey pixel of the core's middle column is counted later
+than the others, as if it were lower than its row neighbour, for some output pixels only: no rule
+was found for which. In the compatibility mode, at the scaled sizes of 3.2 and -1.547, 3 pixels
+differ by up to 0.028 and 7 by up to 0.0103. One of these differences is a defect: on runs of grey
+levels along $x$, the erosion by 3 differs at one column, in the two rows above a lower boundary of
+the runs, by 0.0475, where Keylight's renders give 0.4953, above that pixel's own matte of 0.4478,
+which no erosion reaches: the chain starts from the pixel's own value (the centre, of weight 1) and
+only rises, so an erosion, $1 - \mathrm{grow}(1 - a)$, never exceeds the pixel's matte. The boundary
+is the image's bottom edge in the test, and a band of matte 1 placed below the runs moves the
+difference above it; the top edge gives none, and neither do the same runs along $y$, so it is an
+asymmetry along $y$. A Clip Rollback of 3, which erodes by 3, then differs next to that column, by
+up to 0.0945. ScreenKeyer keeps its chain in both builds. Tests: the cases `ScreenKeyer dilate 2,
+random` (it matches in the compatibility mode, at 2.133), `ScreenKeyer dilate 1.45, random`,
+`ScreenKeyer dilate 1.375, random` (in the compatibility mode, at 1.467), `ScreenKeyer dilate 3,
+grey random`, `ScreenKeyer dilate -1.45, grey random`, `ScreenKeyer dilate -3, grey runs` and
+`ScreenKeyer rollback 3, clip 0.15-0.55, grey runs`, documented expected failures whose twins bound
+the pixels that differ.
