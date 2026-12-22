@@ -68,12 +68,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              inputs (the spec's rule applied to the connected non-mask inputs); a host that follows the OFX spec
 //              made it infinite (every input is optional there); with no input connected, the host decides
 //              (Natron#3010)
-// version 2.0 (unreleased, fixed in place, #557): the weight of the mask (after Invert Mask and Fringe) times the
-//              fraction of Which is clamped to [0, 1]: a mask outside [0, 1] no longer extrapolates the dissolve
-//              (the reference host clamps the mask before the fraction, which differs where the mask is past 1).
-//              Version 1 renders as before.
+// version 2.0 (unreleased, fixed in place, #557): the mask (after Invert Mask and Fringe) is clamped to [0, 1]
+//              before it multiplies the fraction of Which, as in the reference host (MaskClampEnum::eMaskClampMask):
+//              a mask outside [0, 1] no longer extrapolates the dissolve. Version 1 renders as before.
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kVersionMaskClamp 2 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
+#define kVersionMaskClamp 2 // the first major version whose mask is clamped to [0, 1] before the fraction (#557)
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
 
@@ -124,7 +123,7 @@ public:
         : ImageEffect(handle)
         , _legacyIsIdentity(majorVersion < 2)
         , _legacyWhichRange(majorVersion < 2)
-        , _maskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) )
+        , _maskClamp( (majorVersion >= kVersionMaskClamp) ? MaskClampEnum::eMaskClampMask : MaskClampEnum::eMaskClampNone )
         , _dstClip(NULL)
         , _srcClip(numerousInputs ? kClipSourceCount : 2)
         , _which(NULL)

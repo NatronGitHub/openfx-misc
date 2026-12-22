@@ -1448,8 +1448,6 @@ NOT_MENU_CLASSES = {
 # The short titles of the issues of known differences (xfail reasons).
 ISSUES = {
     318: 'Documented differences (intentional, from OFX, or accepted)',
-    557: "Masks: clamp the mask weight to [0, 1] in each masked plug-in's "
-         "new version",
 }
 
 # A rectangle given by bottomLeft and size is Nuke's area (or box).

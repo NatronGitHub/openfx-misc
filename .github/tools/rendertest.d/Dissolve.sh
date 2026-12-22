@@ -32,9 +32,9 @@ tests+=(
     "Dissolve range, Mask only|net.sf.openfx.DissolvePlugin|general|float|timedomain=default||-i 0=none -i 1=none -i Mask=ramp --frames 0"
     "Dissolve range, no input|net.sf.openfx.DissolvePlugin|general|float|timedomain=default||-i 0=none -i 1=none -i Mask=none --frames 0"
     "Dissolve 1 range, 0 only|net.sf.openfx.DissolvePlugin|general|float|timedomain=0,25||-m 1 -i 0=ramp -i 1=none -i Mask=none --frames 0"
-    # #557: the weight mask x 0.9 (the dissolve) is clamped to [0, 1] in the current version: a mask of 1.5 gives
-    # input 1, a mask of -0.5 input 0; the obsolete version extrapolates (1.5 x 0.9)
-    "Dissolve mask 1.5|net.sf.openfx.DissolvePlugin|general|float|mean=1,1,1,1||-i 0=solid:0,0,0,1 -i 1=solid:1,1,1,1 -i Mask=solid:1.5,1.5,1.5,1.5 which=0.9 --frames 0"
+    # #557: the current version clamps the mask to [0, 1] before it multiplies the dissolve (0.9): a mask of 1.5
+    # gives 0.9, a mask of -0.5 input 0; the obsolete version extrapolates (1.5 x 0.9)
+    "Dissolve mask 1.5|net.sf.openfx.DissolvePlugin|general|float|mean=0.9,0.9,0.9,1||-i 0=solid:0,0,0,1 -i 1=solid:1,1,1,1 -i Mask=solid:1.5,1.5,1.5,1.5 which=0.9 --frames 0"
     "Dissolve mask -0.5|net.sf.openfx.DissolvePlugin|general|float|mean=0,0,0,1||-i 0=solid:0,0,0,1 -i 1=solid:1,1,1,1 -i Mask=solid:-0.5,-0.5,-0.5,-0.5 which=0.9 --frames 0"
     "Dissolve 1 mask 1.5|net.sf.openfx.DissolvePlugin|general|float|mean=1.35,1.35,1.35,1||-m 1 -i 0=solid:0,0,0,1 -i 1=solid:1,1,1,1 -i Mask=solid:1.5,1.5,1.5,1.5 which=0.9 --frames 0"
 )
