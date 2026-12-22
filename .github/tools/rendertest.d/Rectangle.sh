@@ -82,4 +82,10 @@ tests+=(
     # Rectangle and Radial with Process A on an opaque Source make the Output UnPremultiplied, also
     # with Mix 0 (issue #328)
     "Rectangle opaque mix 0|net.sf.openfx.Rectangle|general|*|notidentity||-i Source=file:convsrc.pfm#opaque -i Mask=none mix=0"
+    # #557: the weight mask x Mix is clamped to [0, 1] in the current version: a mask of 1.5 gives the rectangle (1),
+    # a mask of -0.5 the input (0.5); the obsolete version extrapolates (0.5 + 1.5 x 0.5); a pixel inside the
+    # default rectangle
+    "Rectangle mask 1.5|net.sf.openfx.Rectangle|general|float|mean=1,1,1,1+tol=1e-6||--window 360,288,361,289 -i Source=solid:0.5,0.5,0.5,0.5 -i Mask=solid:1.5,1.5,1.5,1.5"
+    "Rectangle mask -0.5|net.sf.openfx.Rectangle|general|float|mean=0.5,0.5,0.5,0.5+tol=1e-6||--window 360,288,361,289 -i Source=solid:0.5,0.5,0.5,0.5 -i Mask=solid:-0.5,-0.5,-0.5,-0.5"
+    "Rectangle 2 mask 1.5|net.sf.openfx.Rectangle|general|float|mean=1.25,1.25,1.25,1.25+tol=1e-6||-m 2 --window 360,288,361,289 -i Source=solid:0.5,0.5,0.5,0.5 -i Mask=solid:1.5,1.5,1.5,1.5"
 )

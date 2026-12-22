@@ -258,6 +258,7 @@ private:
     bool _doMasking = false;
     double _mix = 1.;
     bool _maskInvert = false;
+    MaskClampEnum _maskClamp = MaskClampEnum::eMaskClampNone; // clamp the weight of the mask (ofxsMaskClampedWeight)
     ProcessChannels _process;
     Options _drawOptions; // Premultiply, Replace, Invert, Falloff
     bool _pixelCenterSoftness = false; // version 3: the Softness is computed at the pixel center (see softWeight())
@@ -288,10 +289,12 @@ public:
     }
 
     void setMaskImg(const Image *v,
-                    bool maskInvert)
+                    bool maskInvert,
+                    MaskClampEnum maskClamp)
     {
         _maskImg = v;
         _maskInvert = maskInvert;
+        _maskClamp = maskClamp;
     }
 
     void doMasking(bool v)
@@ -370,7 +373,8 @@ protected:
             // ofxsMaskMixPix reads the only channel from tmpPix[0]
             tmpPix[0] = tmpPix[3];
         }
-        ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix);
+        ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix,
+                                                         /*maskFringe=*/ false, _maskClamp);
     }
 };
 

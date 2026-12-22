@@ -78,8 +78,12 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // versions 2.1 and 3.0: in the general context, the time domain is the frame range of the connected Source (optional;
 //     the Mask never counts), the spec's rule applied to the connected non-mask inputs; a host that follows the OFX
 //     spec made it infinite; with no Source connected, the host decides (Natron#3010)
+// version 3.0 (not released yet, fixed in place, #557): the weight of the mask (after Invert Mask) times Mix is
+//              clamped to [0, 1], as in every masked plug-in: a mask outside [0, 1] no longer extrapolates the
+//              ramp over the input. Version 2 renders as before.
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kVersionMaskClamp 3 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -141,6 +145,7 @@ protected:
     bool _doMasking;
     double _mix;
     bool _maskInvert;
+    MaskClampEnum _maskClamp; // clamp the weight of the mask (ofxsMaskClampedWeight)
     bool _processR;
     bool _processG;
     bool _processB;
@@ -157,6 +162,7 @@ public:
         , _doMasking(false)
         , _mix(1.)
         , _maskInvert(false)
+        , _maskClamp(MaskClampEnum::eMaskClampNone)
         , _processR(false)
         , _processG(false)
         , _processB(false)
@@ -175,10 +181,12 @@ public:
     }
 
     void setMaskImg(const Image *v,
-                    bool maskInvert)
+                    bool maskInvert,
+                    MaskClampEnum maskClamp)
     {
         _maskImg = v;
         _maskInvert = maskInvert;
+        _maskClamp = maskClamp;
     }
 
     void doMasking(bool v)
@@ -387,7 +395,8 @@ private:
                 } else {
                     tmpPix[3] = srcPixRGBA[3];
                 }
-                ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix);
+                ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix,
+                                                                 /*maskFringe=*/ false, _maskClamp);
             }
         }
     } // processForType
@@ -405,6 +414,7 @@ public:
                unsigned int majorVersion)
         : ImageEffect(handle)
         , _legacyIsIdentity(majorVersion < 3)
+        , _maskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) )
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _processR(NULL)
@@ -499,6 +509,7 @@ private:
 
     // version 2 only tested the alpha of both colors in isIdentity
     bool _legacyIsIdentity;
+    const MaskClampEnum _maskClamp; // the mask clamp of this major version (kVersionMaskClamp)
     // do not need to delete these, the ImageEffect is managing them for us
     Clip *_dstClip;
     Clip *_srcClip;
@@ -567,7 +578,7 @@ RampPlugin::setupAndProcess(RampProcessorBase &processor,
         bool maskInvert;
         _maskInvert->getValueAtTime(args.time, maskInvert);
         processor.doMasking(true);
-        processor.setMaskImg(mask.get(), maskInvert);
+        processor.setMaskImg(mask.get(), maskInvert, _maskClamp);
     }
 
     if ( src.get() && dst.get() ) {
