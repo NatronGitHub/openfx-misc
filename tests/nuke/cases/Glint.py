@@ -208,6 +208,14 @@ _glint("repeat 0, negative input", {"repeat": 0}, {"repeat": 0},
 _glint("white highlights, length 7.5", {"length": 7.5}, {"length": _len(7.5)},
        image="glint_white")
 
+# a mask outside [0, 1] (#557)
+CASES.append(case("Glint length 7.5, mask -0.5 to 1.5",
+                  ("Glint", dict(MASKED, length=7.5)),
+                  (GLINT, {"length": _len(7.5)}),
+                  nuke_inputs=["glint_dots", "mask_beyond"],
+                  clips={"Source": "glint_dots", "Mask": "mask_beyond"},
+                  channels="rgba", tolerance=1e-5))
+
 KNOWN = {
     DOCUMENTED: [
         # The default Length, 50, is in canonical coordinates in ours (as

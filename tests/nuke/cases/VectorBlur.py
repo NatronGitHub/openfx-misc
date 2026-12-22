@@ -730,6 +730,18 @@ CASES +=          [
     if _option in ("V-Ray Velocity", "Arnold")
 ]
 
+CASES += [
+    # a mask outside [0, 1] (#557)
+    case("VectorBlur2 constant 3 1, mask -0.5 to 1.5",
+         ("VectorBlur2", dict(MASKED, scale=1)),
+         (VECTORBLUR, {"motionAmount": [1, 1]}),
+         nuke_inputs=["hash", "mask_beyond"],
+         nuke_post=_vb_forward_expr("hash", "3", "1"),
+         clips={"Source": "hash", "UV": "vb_const_3_1",
+                "Mask": "mask_beyond"},
+         region=(4, 4, WIDTH - 4, HEIGHT - 4)),
+]
+
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
 KNOWN = {
     DOCUMENTED: [

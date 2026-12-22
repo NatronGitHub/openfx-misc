@@ -186,7 +186,8 @@ private:
                         tmpPix[c] = (maxValue - 0.f);
                     }
                 }
-                ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
+                                                                 MaskClampEnum::eMaskClampWeight); // the weight mask x Mix is clamped to [0, 1]
 
                 // increment the dst pixel
                 dstPix += nComponents;

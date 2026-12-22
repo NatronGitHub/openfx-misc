@@ -919,7 +919,8 @@ GlintPlugin::renderForBitDepth(const RenderArguments &args)
                     }
                     tmpPix[c] = (float)(v * maxValue);
                 }
-                ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, s, p.doMasking, m, (float)p.mix, p.maskInvert, dstPix, p.maskFringe);
+                ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, s, p.doMasking, m, (float)p.mix, p.maskInvert, dstPix, p.maskFringe,
+                                                              MaskClampEnum::eMaskClampWeight); // mask x Mix clamped to [0, 1]
                 if ( !ofxsProcessChannelsAll(process, nComponents) ) {
                     ofxsCopyBackUnprocessedChannels<PIX, nComponents>(sp, dstPix, process);
                 }

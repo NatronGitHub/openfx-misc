@@ -80,6 +80,7 @@ CImgFilterPluginHelperBase::CImgFilterPluginHelperBase(OfxImageEffectHandle hand
     , _supportsRenderScale(supportsRenderScale)
     , _defaultUnpremult(defaultUnpremult)
     , _premultChanged(NULL)
+    , _maskClamp(MaskClampEnum::eMaskClampNone)
 {
     _dstClip = fetchClip(kOfxImageEffectOutputClipName);
     assert( _dstClip && (!_dstClip->isConnected() || isSupportedComponents( _dstClip->getPixelComponents() ) ) );
@@ -465,7 +466,7 @@ CImgFilterPluginHelperBase::setupAndCopy(PixelProcessorFilterBase & processor,
     bool doMasking = ( ( !_maskApply || _maskApply->getValueAtTime(time) ) && _maskClip && _maskClip->isConnected() );
     if (doMasking) {
         processor.doMasking(true);
-        processor.setMaskImg( mask, maskInvert, (_maskFringe && _maskFringe->getValueAtTime(time)) );
+        processor.setMaskImg( mask, maskInvert, (_maskFringe && _maskFringe->getValueAtTime(time)), _maskClamp );
     }
 
     // set the images

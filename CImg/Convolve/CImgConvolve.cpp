@@ -73,6 +73,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      (off by default) applies the effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult, where there is one
 //      (off by default), divides and re-multiplies by 1 - alpha
+// #557, in this unreleased version: the weight of the mask (after Invert Mask and Fringe) times Mix is clamped to
+//      [0, 1], as in the reference host: a mask outside [0, 1] does not extrapolate the effect
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 
@@ -154,6 +156,7 @@ public:
     CImgConvolvePlugin(OfxImageEffectHandle handle)
         : CImgFilterPluginHelper<CImgConvolveParams, false>(handle, /*usesMask=*/false, kSupportsComponentRemapping, kSupportsTiles, kSupportsMultiResolution, kSupportsRenderScale, kDefaultUnpremult)
     {
+        setMaskClamp(MaskClampEnum::eMaskClampWeight); // the weight mask x Mix is clamped to [0, 1]
         _filterClip = fetchClip(kClipFilter);
         _filterChannel = fetchChoiceParam(kParamFilterChannel);
         _normalize = fetchBooleanParam(kParamNormalize);

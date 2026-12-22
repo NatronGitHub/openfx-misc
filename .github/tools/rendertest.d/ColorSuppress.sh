@@ -19,4 +19,9 @@ tests+=(
     # clip preferences (RGBA is requested for that mode, and the filter context's Source is RGBA).
     "ColorSuppress RGB, image and alpha, premult inverted|net.sf.openfx.ColorSuppress|general|float|comps=RGB+mean=0.3,0.1,0.3+tol=1e-6||--components rgba,rgb,alpha --keep-components=all -i Source=solid:0.8,0.1,0.3,1#rgb -i Mask=none redSuppress=1 outputMode=2 premult=1 premultInvert=1"
     "ColorSuppress 1 RGB, image and alpha, premult inverted|net.sf.openfx.ColorSuppress|general|float|comps=RGB+mean=0.15,0.05,0.15+tol=1e-6||-m 1 --components rgba,rgb,alpha --keep-components=all -i Source=solid:0.8,0.1,0.3,1#rgb -i Mask=none redSuppress=1 outputMode=2 premult=1 premultInvert=1"
+    # #557: the weight mask x Mix is clamped to [0, 1] in the current version, in the Alpha and Image and Alpha
+    # output modes too
+    "ColorSuppress alpha, mask -0.5|net.sf.openfx.ColorSuppress|filter|float|mean=0.8,0.1,0.3,1+tol=1e-6||-i Source=solid:0.8,0.1,0.3,1 -i Mask=solid:-0.5,-0.5,-0.5,-0.5 redSuppress=1 outputMode=1"
+    "ColorSuppress image and alpha, mask 1.5|net.sf.openfx.ColorSuppress|filter|float|mean=0.3,0.1,0.3,0.5+tol=1e-6||-i Source=solid:0.8,0.1,0.3,1 -i Mask=solid:1.5,1.5,1.5,1.5 redSuppress=1 outputMode=2"
+    "ColorSuppress 1 image and alpha, mask 1.5|net.sf.openfx.ColorSuppress|filter|float|mean=0.05,0.1,0.3,0.25+tol=1e-6||-m 1 -i Source=solid:0.8,0.1,0.3,1 -i Mask=solid:1.5,1.5,1.5,1.5 redSuppress=1 outputMode=2"
 )

@@ -76,4 +76,8 @@ tests+=(
     "AddMix range, A only|net.sf.openfx.AddMix|general|float|timedomain=0,25||-i A=ramp -i B=none -i Mask=none --frames 0"
     "AddMix range, Mask only|net.sf.openfx.AddMix|general|float|timedomain=default||-i A=none -i B=none -i Mask=ramp --frames 0"
     "AddMix range, no input|net.sf.openfx.AddMix|general|float|timedomain=default||-i A=none -i B=none -i Mask=none --frames 0"
+    # #557: the weight mask x Mix is clamped to [0, 1]: a mask of 1.5 gives the result, a mask of -0.5 gives B
+    "AddMix mask 1.5|net.sf.openfx.AddMix|general|float|mean=0.35,0.325,0.3625,1+tol=1e-3||-i A=solid:0.5,0.25,0.125,0.5 -i B=solid:0.2,0.4,0.6,1 -i Mask=solid:1.5,1.5,1.5,1.5"
+    "AddMix mask 1|net.sf.openfx.AddMix|general|float|mean=0.35,0.325,0.3625,1+tol=1e-3||-i A=solid:0.5,0.25,0.125,0.5 -i B=solid:0.2,0.4,0.6,1 -i Mask=solid:1,1,1,1"
+    "AddMix mask -0.5|net.sf.openfx.AddMix|general|float|mean=0.2,0.4,0.6,1+tol=1e-6||-i A=solid:0.5,0.25,0.125,0.5 -i B=solid:0.2,0.4,0.6,1 -i Mask=solid:-0.5,-0.5,-0.5,-0.5"
 )

@@ -1,6 +1,7 @@
 """The compatibility cases of STMap (net.sf.openfx.STMap)."""
 
-from cases.common import DOCUMENTED, HEIGHT, WIDTH, case, ofx_id, twin
+from cases.common import (DOCUMENTED, HEIGHT, MASKED, WIDTH, case, ofx_id,
+    twin)
 
 CASES = []
 
@@ -141,6 +142,16 @@ CASES += [
          (ofx_id("STMap"), {"channelBlur": 2}),
          **_stmap_inputs("ramp", "stmap"), region=(1, 1, WIDTH - 1, HEIGHT - 1),
          tolerance=4e-3),
+]
+
+CASES += [
+    # a mask outside [0, 1] (#557)
+    case("STMap uv = rgb, mask -0.5 to 1.5",
+         ("STMap", dict(MASKED, uv="rgb")),
+         (ofx_id("STMap"), {}),
+         nuke_inputs=["ramp", "stmap", "mask_beyond"],
+         clips={"Source": "ramp", "UV": "stmap", "Mask": "mask_beyond"},
+         channels="rgba", tolerance=2e-3),
 ]
 
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].

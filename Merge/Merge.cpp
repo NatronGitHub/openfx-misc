@@ -143,6 +143,7 @@ enum MergePluginEnum
 //      effect only at the edge of the mask
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kVersionMaskClamp 3 // the first major version whose mask weight is clamped (MaskClampEnum::eMaskClampWeight)
 // History:
 // 1.0: Original version
 // 2.0: After fixing https://github.com/NatronGitHub/Natron/issues/647
@@ -197,6 +198,9 @@ enum MergePluginEnum
 //      colours of an Alpha input (e.g. (a, a, a, a)); a B with other components than the Output is rendered, not
 //      passed through (the host would convert it too). Merge 1 and 2 render as before: Natron 2.5 projects rely on
 //      the host's conversion.
+// 3.0 (unreleased, fixed in place, #557): the weight of the Mask input (after Invert Mask and Fringe) times Mix is
+//      clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the merge. The
+//      roto masks of MergeRoto are unchanged. Versions 1 and 2 render as before.
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -889,7 +893,8 @@ private:
                     continue;
                 }
                 const PIX *srcPixB = MergeComponents::pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(_srcImgB ? _srcImgB->getPixelAddress(x, y) : NULL), _srcNCompsB, bufB );
-                ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPixB, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPixB, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
+                                                                 ofxsMaskClampFromMajor(_majorVersion, kVersionMaskClamp) );
                 for (int c = 0; c < nComponents; ++c) {
                     if (!_outputChannels[nComponents > 1 ? c : 3]) {
                         dstPix[c] = srcPixB ? srcPixB[c] : 0;

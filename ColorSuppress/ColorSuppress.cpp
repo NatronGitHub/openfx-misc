@@ -71,7 +71,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      (PremultRuleEnum::ePremultRuleReference): RGB is multiplied back by the input alpha, black where it is 0 or
 //      less, left as it is where it is 1 or more; in "Image" mode the alpha is the input's, and in the Alpha modes
 //      it is still the suppress mask
+// in version 2.0 (not released yet, #557): the weight of the mask (after Invert Mask and Fringe) times Mix is
+//      clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the effect
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kVersionMaskClamp 2 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kVersionPremultReference 2 // the first major version with PremultRuleEnum::ePremultRuleReference
 
@@ -156,6 +159,7 @@ protected:
     double _mix;
     bool _maskInvert;
     bool _maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
+    MaskClampEnum _maskClamp; // clamp the weight of the mask to [0, 1] (ofxsMaskClampedWeight)
     bool _premultByMask; // version 1: in Alpha modes, premultiply RGB by the suppress mask instead of the source alpha
     PremultRuleEnum _premultRule; // the (un)premult rule (ofxsMaskMix.h)
 
@@ -181,6 +185,7 @@ public:
         , _mix(1.)
         , _maskInvert(false)
         , _maskFringe(false)
+        , _maskClamp(MaskClampEnum::eMaskClampNone)
         , _premultByMask(false)
         , _premultRule(PremultRuleEnum::ePremultRuleLegacy)
     {
@@ -202,6 +207,8 @@ public:
     void setPremultInvert(bool v) { _premultInvert = v; }
 
     void setPremultRule(PremultRuleEnum v) { _premultRule = v; }
+
+    void setMaskClamp(MaskClampEnum v) { _maskClamp = v; }
 
     void doMasking(bool v)
     {
@@ -418,7 +425,7 @@ private:
                     // render the same)
                     tmpPix[3] = (_outputMode == eOutputModeImage) ? unpPix[3] : pixelModified;
                     ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
-                                                                            MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, _premultRule);
+                                                                            _maskClamp, MixClampEnum::eMixClamp, _premultRule);
                 } else {
                     // "Alpha" or "Image and Alpha": RGB is premultiplied by the source alpha
                     // ("Alpha" leaves it unchanged), alpha is the suppress mask
@@ -448,7 +455,7 @@ private:
                             outPix[3] = (float)(pixelModified * maxValue);
                         }
                     }
-                    ofxsMaskMixPix<PIX, nComponents, maxValue, true>(outPix, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+                    ofxsMaskMixPix<PIX, nComponents, maxValue, true>(outPix, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe, _maskClamp);
                 }
                 // increment the dst pixel
                 dstPix += nComponents;
@@ -483,6 +490,7 @@ public:
         , _premultChanged(NULL)
         , _premultByMask(majorVersion < 2)
         , _premultRule( ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) )
+        , _maskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) )
     {
 
         _dstClip = fetchClip(kOfxImageEffectOutputClipName);
@@ -589,6 +597,7 @@ private:
     BooleanParam* _premultChanged; // set to true the first time the user connects src
     bool _premultByMask; // version 1 premultiplied RGB by the suppress mask in Alpha modes, keep it so that old projects render the same
     const PremultRuleEnum _premultRule; // the (un)premult rule of this major version
+    const MaskClampEnum _maskClamp; // the mask clamp of this major version
 };
 
 
@@ -650,6 +659,7 @@ ColorSuppressPlugin::setupAndProcess(ColorSuppressProcessorBase &processor,
     // set the render window
     processor.setPremultInvert( (_premultInvert && _premultInvert->getValueAtTime(args.time)) );
     processor.setPremultRule(_premultRule);
+    processor.setMaskClamp(_maskClamp);
     processor.setRenderWindow(args.renderWindow, args.renderScale);
 
     double redSuppress = _redSuppress->getValueAtTime(time);

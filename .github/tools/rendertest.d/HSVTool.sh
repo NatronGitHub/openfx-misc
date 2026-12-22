@@ -107,4 +107,11 @@ tests+=(
     "HSVTool saturation rolloff -0.1, inside|net.sf.openfx.HSVToolPlugin|filter|*|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=2 clampBlack=0 saturationRange=0.5,0.9 saturationRangeRolloff=-0.1"
     "HSVTool brightness rolloff -0.1, outside|net.sf.openfx.HSVToolPlugin|filter|*|notidentity+mean=0.25,0.5,0.75,0||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=3 clampBlack=0 brightnessRange=0.7,1 brightnessRangeRolloff=-0.1"
     "HSVTool brightness rolloff -0.1, inside|net.sf.openfx.HSVToolPlugin|filter|*|mean=0.25,0.5,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=none -i HMask=none -i SMask=none -i BMask=none outputAlpha=3 clampBlack=0 brightnessRange=0.6,1 brightnessRangeRolloff=-0.1"
+    # #557: the weight mask x Mix is clamped to [0, 1] in the current version: a mask of 1.5 applies the effect
+    # fully (saturation -1: grey 0.75), a mask of -0.5 leaves the source, and Output Alpha is limited by the clamped
+    # mask; the obsolete version extrapolates (source + 1.5 (effect - source))
+    "HSVTool output alpha hue, mask -0.5|net.sf.openfx.HSVToolPlugin|filter|float|tol=1e-6+mean=0.25,0.5,0.75,0||-i Source=solid:0.25,0.5,0.75,1 -i Mask=solid:-0.5,-0.5,-0.5,-0.5 -i HMask=none -i SMask=none -i BMask=none outputAlpha=Hue"
+    "HSVTool saturation -1, output alpha hue, mask 1.5|net.sf.openfx.HSVToolPlugin|filter|float|tol=1e-6+mean=0.75,0.75,0.75,1||-i Source=solid:0.25,0.5,0.75,1 -i Mask=solid:1.5,1.5,1.5,1.5 -i HMask=none -i SMask=none -i BMask=none outputAlpha=Hue saturationAdjustment=-1"
+    "HSVTool 1 saturation -1, mask 1.5|net.sf.openfx.HSVToolPlugin|filter|float|tol=1e-6+mean=1,0.875,0.75,1||-m 1 -i Source=solid:0.25,0.5,0.75,1 -i Mask=solid:1.5,1.5,1.5,1.5 saturationAdjustment=-1"
+    "HSVTool 1 output alpha hue, mask -0.5|net.sf.openfx.HSVToolPlugin|filter|float|tol=1e-6+mean=0.25,0.5,0.75,-0.5||-m 1 -i Source=solid:0.25,0.5,0.75,1 -i Mask=solid:-0.5,-0.5,-0.5,-0.5 outputAlpha=Hue"
 )

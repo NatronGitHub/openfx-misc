@@ -64,6 +64,13 @@ CASES += [
          (ofx_id("GradePlugin"), {"multiply": rgba(2.)}),
          nuke_inputs=["ramp", "mask"], clips={"Source": "ramp",
                                               "Mask": "mask"}),
+    # the weight mask x Mix is clamped to [0, 1] (#557): no extrapolation
+    # where the mask is outside [0, 1]
+    case("Grade multiply 2, mask -0.5 to 1.5",
+         ("Grade", dict(MASKED, multiply=2.)),
+         (ofx_id("GradePlugin"), {"multiply": rgba(2.)}),
+         nuke_inputs=["ramp", "mask_beyond"],
+         clips={"Source": "ramp", "Mask": "mask_beyond"}),
     case("Grade invert (un)premult (1 - alpha)",
          ("Grade", {"multiply": 2., "unpremult": "rgba.alpha",
                     "invert_unpremult": True}),

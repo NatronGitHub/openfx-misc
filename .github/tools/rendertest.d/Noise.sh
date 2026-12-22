@@ -66,6 +66,11 @@ tests+=(
     "Noise draw Output RGB|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.4,0.55,0.7,0.8||-i Source=solid:0.2,0.4,0.6,0.8 noiseSize=0,0 NatronOfxParamProcessA=0 --frames 0 --window 100,100,101,101"
     "Noise draw Color|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.65,0.55,0.575,0.85||-i Source=solid:0.2,0.4,0.6,0.8 noiseSize=0,0 color=2,1,0.5,1 --frames 0 --window 100,100,101,101"
     "Noise draw Mask|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.28,0.46,0.64,0.82||-i Source=solid:0.2,0.4,0.6,0.8 noiseSize=0,0 -i Mask=solid:0,0,0,0.4 --frames 0 --window 100,100,101,101"
+    # #557: the mask (after Invert Mask) is clamped to [0, 1]: a mask of 1.5 draws as a mask of 1, a mask of -0.5
+    # leaves the Source
+    "Noise draw Mask 1.5|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.4,0.55,0.7,0.85||-i Source=solid:0.2,0.4,0.6,0.8 noiseSize=0,0 -i Mask=solid:0,0,0,1.5 --frames 0 --window 100,100,101,101"
+    "Noise draw Mask 1|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.4,0.55,0.7,0.85||-i Source=solid:0.2,0.4,0.6,0.8 noiseSize=0,0 -i Mask=solid:0,0,0,1 --frames 0 --window 100,100,101,101"
+    "Noise draw Mask -0.5|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.2,0.4,0.6,0.8||-i Source=solid:0.2,0.4,0.6,0.8 noiseSize=0,0 -i Mask=solid:0,0,0,-0.5 --frames 0 --window 100,100,101,101"
     "Noise draw Invert Mask|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.32,0.49,0.66,0.83||-i Source=solid:0.2,0.4,0.6,0.8 noiseSize=0,0 -i Mask=solid:0,0,0,0.4 maskInvert=1 --frames 0 --window 100,100,101,101"
     "Noise draw Mask Channel from Source A, Mask connected|net.sf.openfx.NoisePlugin|general|float|tol=1e-5+mean=0.36,0.52,0.68,0.84||-i Source=solid:0.2,0.4,0.6,0.8 noiseSize=0,0 -i Mask=solid:0,0,0,0.4 maskChannelInput=4 --frames 0 --window 100,100,101,101"
     # the ramp Smooth at y 175, a quarter from Point 0 (100, 100) to Point 1 (100, 400): t^2 (3 - 2t) = 0.15625

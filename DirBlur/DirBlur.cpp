@@ -962,7 +962,8 @@ private:
                 int y,
                 PIX* dstPix) const
     {
-        ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix);
+        ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix,
+                                                      /*maskFringe=*/ false, MaskClampEnum::eMaskClampWeight); // mask x Mix clamped to [0, 1]
         for (int c = 0; c < nComponents; ++c) {
             if ( !_process[nComponents == 1 ? 3 : c] ) {
                 const bool in = _srcData && (_srcBounds.x1 <= x) && (x < _srcBounds.x2) &&

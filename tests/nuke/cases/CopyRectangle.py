@@ -42,5 +42,8 @@ CASES += [
          channels="rgba", tolerance=1e-4),
 ]
 
+# No masked case: the reference node has two inputs (B and A) and no mask
+# knob, only Mix.
+
 # Parameter order (test_param_order.py).
 PARAM_NAMES = PARAM_AREA

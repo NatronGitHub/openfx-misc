@@ -232,6 +232,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              source passes through, whatever the filter, with its negative values set to 0 (Mix 0, no channel and
 //              a mask outside the window still are identities). The obsolete versions keep the Clamp of Natron
 //              2.5.0, to the range of the nearby source values, and have no Deringing.
+// IDistort and STMap 3.1, LensDistortion 5.1 (fixed in place, #557): the weight of the mask (after Invert Mask) times
+//              Mix is clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the
+//              distortion. The obsolete versions render as before.
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 1 // the minor version of the obsolete version 2 (IDistort and STMap)
@@ -300,6 +303,10 @@ constexpr int kPluginVersionAlphaOnlyRedIs0 = 3;
 constexpr int kPluginVersionLensDistortion5 = 5;
 // the first LensDistortion version with the new Clamp and Deringing (FilterClampEnum::eFilterClampNegative)
 constexpr int kPluginVersionLensDistortionMajorClamp = 5;
+// the first IDistort and STMap version, and the first LensDistortion version, whose mask weight (mask x Mix) is
+// clamped to [0, 1] (#557)
+constexpr unsigned kVersionMaskClamp = 3;
+constexpr unsigned kVersionLensDistortionMaskClamp = 5;
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -987,6 +994,7 @@ protected:
     bool _doMasking;
     double _mix;
     bool _maskInvert;
+    MaskClampEnum _maskClamp; // clamp the weight of the mask to [0, 1] (ofxsMaskClampedWeight)
     bool _clipNegative; // eFilterClampNegative's Clamp: the output image is set to 0 where negative
     // a zero distortion with eFilterClampNegative's Clamp: the source passes through (setPassThrough)
     bool _passThrough;
@@ -1024,6 +1032,7 @@ public:
         , _doMasking(false)
         , _mix(1.)
         , _maskInvert(false)
+        , _maskClamp(MaskClampEnum::eMaskClampNone)
         , _clipNegative(false)
         , _passThrough(false)
     {
@@ -1035,7 +1044,8 @@ public:
     void setSrcImgs(const Image *src) {_srcImg = src; }
 
     void setMaskImg(const Image *v,
-                    bool maskInvert) { _maskImg = v; _maskInvert = maskInvert; }
+                    bool maskInvert,
+                    MaskClampEnum maskClamp) { _maskImg = v; _maskInvert = maskInvert; _maskClamp = maskClamp; }
 
     void doMasking(bool v) {_doMasking = v; }
 
@@ -2537,7 +2547,8 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::writePix
     if ( _clipNegative && (_outputMode == eOutputModeImage) ) {
         ofxsFilterClipNegative(tmpPix, nComponents);
     }
-    ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix);
+    ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix,
+                                                  /*maskFringe=*/ false, _maskClamp);
     // copy back original values from unprocessed channels
     if (nComponents == 1) {
         if (!_processA) {
@@ -2631,6 +2642,8 @@ public:
                      DistortionPluginEnum plugin)
         : MultiPlane::MultiPlaneEffect(handle)
         , _majorVersion(majorVersion)
+        , _maskClamp( ofxsMaskClampFromMajor(majorVersion, (plugin == eDistortionPluginLensDistortion) ?
+                                             kVersionLensDistortionMaskClamp : kVersionMaskClamp) )
         , _dstClip(NULL)
         , _srcClip(NULL)
         , _uvClip(NULL)
@@ -3032,6 +3045,7 @@ private:
 
 private:
     int _majorVersion;
+    const MaskClampEnum _maskClamp; // the mask clamp of this major version (IDistort and STMap 3, LensDistortion 5)
 
     // do not need to delete these, the ImageEffect is managing them for us
     Clip *_dstClip;
@@ -4138,7 +4152,7 @@ DistortionPlugin::setupAndProcess(DistortionProcessorBase &processor,
         }
         bool maskInvert = _maskInvert->getValueAtTime(time);
         processor.doMasking(true);
-        processor.setMaskImg(mask.get(), maskInvert);
+        processor.setMaskImg(mask.get(), maskInvert, _maskClamp);
     }
 
     // set the images

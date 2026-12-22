@@ -63,6 +63,13 @@ CASES += [
          nuke_inputs=["ramp", "mask"], clips={"Source": "ramp",
                                               "Mask": "mask"},
          channels="rgba", tolerance=2e-3),
+    # a mask outside [0, 1] (#557): the weight of the mask is clamped
+    case("Blur size 4, mask -0.5 to 1.5, BlurCImg boundary Nearest",
+         ("Blur", dict(MASKED, size=4)),
+         (CIMG + "CImgBlur", {"size": [4, 4], "boundary": "Nearest"}),
+         nuke_inputs=["checker", "mask_beyond"],
+         clips={"Source": "checker", "Mask": "mask_beyond"},
+         channels="rgba", tolerance=2e-3),
     case("Blur size 4, fringe on a mask, BlurCImg boundary Nearest",
          ("Blur", dict(MASKED, size=4, fringe=True)),
          (CIMG + "CImgBlur", {"size": [4, 4], "boundary": "Nearest",

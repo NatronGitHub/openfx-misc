@@ -141,6 +141,11 @@ tests+=(
     # Roto's over, FrameBlend's Sum
     "Merge plus overflow|net.sf.openfx.MergePlugin|filter|float|max=inf,0,0,1||-i A=solid:3e38,0,0,0.5 -i Source=solid:3e38,0,0,0.5 -i Mask=none operation=plus --frames 0 --window 0,0,1,1"
     "Merge 2 plus overflow|net.sf.openfx.MergePlugin|filter|float|max=inf,0,0,1||-m 2 -i A=solid:3e38,0,0,0.5 -i Source=solid:3e38,0,0,0.5 -i Mask=none operation=plus --frames 0 --window 0,0,1,1"
+    # #557: the weight mask x Mix is clamped to [0, 1] in the current version: a mask of 1.5 applies the effect
+    # fully, a mask of -0.5 leaves the source; the obsolete version extrapolates (source + 1.5 (effect - source))
+    "Merge over mask 1.5|net.sf.openfx.MergePlugin|filter|float|mean=0.5,0,0.5,1||-i A=solid:0.5,0,0,0.5 -i Source=solid:0,0,1,1 -i Mask=solid:1.5,1.5,1.5,1.5"
+    "Merge over mask -0.5|net.sf.openfx.MergePlugin|filter|float|mean=0,0,1,1||-i A=solid:0.5,0,0,0.5 -i Source=solid:0,0,1,1 -i Mask=solid:-0.5,-0.5,-0.5,-0.5"
+    "Merge 2 over mask 1.5|net.sf.openfx.MergePlugin|filter|float|mean=0.75,0,0.25,1||-m 2 -i A=solid:0.5,0,0,0.5 -i Source=solid:0,0,1,1 -i Mask=solid:1.5,1.5,1.5,1.5"
 )
 # Merge operators (0 to 38, in the order of the Operation choice), for .github/tools/crc-compare.sh, which checks
 # that two builds render the same (#522: the operator is chosen at run time). A and B have colours from -1 to 3

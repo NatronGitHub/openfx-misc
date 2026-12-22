@@ -141,11 +141,16 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      which the host fetches for the tile that holds the pixel, instead of the footprint linearized at its centre,
 //      which reached beyond it where the source is compressed: a tile then differed from the whole render near its
 //      borders (godRaysSampleFootprint, #643). Affine transforms render as before.
+// 2.1 (version 2 is not released yet, so this is fixed in place, #557): the weight of the mask (after Invert Mask and
+//      Fringe) times Mix is clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates
+//      the rays. Version 1 renders as before.
 
 // GodRays 2: Black Outside on by default
 constexpr unsigned int kPluginVersionBlackOutside = 2;
 // GodRays 2: Clamp sets the negative values to 0, and Deringing (FilterClampEnum::eFilterClampNegative)
 constexpr unsigned int kPluginVersionMajorClamp = 2;
+// GodRays 2: the weight of the mask times Mix is clamped to [0, 1] (MaskClampEnum::eMaskClampWeight)
+constexpr unsigned int kPluginVersionMaskClamp = 2;
 
 #define kSupportsMultipleClipPARs false
 #define kSupportsMultipleClipDepths false
@@ -403,7 +408,8 @@ private:
                     int y,
                     PIX* dstPix) const
     {
-        ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _domask, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe);
+        ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _domask, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
+                                                      _maskClamp);
         if ( !ofxsProcessChannelsAll(_process, nComponents) ) {
             ofxsCopyBackUnprocessedChannels<PIX, nComponents>(_srcImg ? static_cast<const PIX*>( _srcImg->getPixelAddress(x, y) ) : nullptr, dstPix, _process);
         }
@@ -513,7 +519,10 @@ public:
         , _max(NULL)
         , _premultChanged(NULL)
         , _majorVersion(majorVersion)
+        , _maskWeightClamp( ofxsMaskClampFromMajor(majorVersion, kPluginVersionMaskClamp) )
     {
+        // the mask clamp of the Transform3x3 render (GodRays 2 renders through renderRecursive, with the same clamp)
+        setMaskClamp(_maskWeightClamp);
         // NON-GENERIC
         if ( paramExists(kParamTransformTranslateOld) ) {
             _translate = fetchDouble2DParam(kParamTransformTranslateOld);
@@ -616,6 +625,7 @@ private:
     BooleanParam* _max;
     BooleanParam* _premultChanged; // set to true the first time the user connects src
     const unsigned int _majorVersion;
+    const MaskClampEnum _maskWeightClamp; // the mask clamp of this major version (kPluginVersionMaskClamp)
     // J(1) of getInverseTransformCanonical, for the parameters key (the same for each of the intermediate
     // transforms of a render): computed once instead of once per transform
     struct J1Cache
@@ -1130,7 +1140,8 @@ GodRaysPlugin::setupAndProcess(GodRaysProcessorBase &processor,
         processor.doMasking(true);
 
         // Set it in the processor
-        processor.setMaskImg( mask.get(), maskInvert, (_maskFringe && _maskFringe->getValueAtTime(time)) );
+        processor.setMaskImg( mask.get(), maskInvert, (_maskFringe && _maskFringe->getValueAtTime(time)),
+                              _maskWeightClamp );
     }
     processor.setProcessChannels( _process.atTime(time) );
 
@@ -1687,6 +1698,7 @@ struct GodRaysRenderParams
     bool doMasking = false;
     bool maskInvert = false;
     bool maskFringe = false;
+    MaskClampEnum maskClamp = MaskClampEnum::eMaskClampNone; // the mask clamp of the major version
     bool clipNegative = false; // Clamp of version 2 (eFilterClampNegative): the output is set to 0 where negative
 };
 
@@ -1867,7 +1879,8 @@ godRaysWriteOutput(ImageEffect& effect,
                 } else {
                     std::fill(tmpPix, tmpPix + nComponents, 0.f);
                 }
-                ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, s, p.doMasking, m, (float)p.mix, p.maskInvert, dstPix, p.maskFringe);
+                ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, s, p.doMasking, m, (float)p.mix, p.maskInvert, dstPix, p.maskFringe,
+                                                              p.maskClamp);
                 if ( !ofxsProcessChannelsAll(process, nComponents) ) {
                     ofxsCopyBackUnprocessedChannels<PIX, nComponents>(s ? static_cast<const PIX*>( s->getPixelAddress(x, y) ) : nullptr, dstPix, process);
                 }
@@ -1908,6 +1921,7 @@ GodRaysPlugin::getRenderParams(double time,
         _maskInvert->getValueAtTime(time, p.maskInvert);
     }
     p.maskFringe = p.doMasking && _maskFringe && _maskFringe->getValueAtTime(time);
+    p.maskClamp = _maskWeightClamp;
     p.clipNegative = ofxsFilterClipsNegative( _clamp && _clamp->getValueAtTime(time), clampMode() );
     if ( p.clipNegative && isIdentity(time) ) {
         // the identity that Clamp keeps from being one (Transform3x3Plugin::isIdentity): the source passes through,

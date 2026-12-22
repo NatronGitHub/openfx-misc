@@ -94,6 +94,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              frame range, 1-1 without it (openfx-supportext#425); version 2 has it unchecked by default.
 //              Version 2 is kept, obsolete, with its output.
 // versions 2.2 and 3.0: an infinite Source under an opaque shape gives the shape color, not NaN (inf * 0)
+// version 3.0 (not released yet, fixed in place, #557): the weight of the mask (after Invert Mask) times Mix is
+//              clamped to [0, 1], as in every masked plug-in: a mask outside [0, 1] no longer extrapolates the
+//              shape over the input. Version 2 renders as before.
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 2 // the last minor version of version 2, kept (obsolete)
@@ -102,6 +105,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 static constexpr unsigned kVersionPixelCenterSoftness = 3;
 // version 3: with a connected Source, Expand RoD adds no transparent 1-pixel border to the ellipse (#533)
 static constexpr unsigned kVersionNoBorderOverSource = 3;
+// version 3: the weight of the mask times Mix is clamped to [0, 1] (MaskClampEnum::eMaskClampWeight, #557)
+static constexpr unsigned kVersionMaskClamp = 3;
 // version 3: From Source checked by default, the frame range of a connected Source, else 1-1 (ofxsGenerator.h)
 static constexpr unsigned kVersionFrameRangeFromSource = 3;
 
@@ -684,7 +689,7 @@ RadialPlugin::setupAndProcess(RadialProcessorBase &processor,
         checkBadRenderScaleOrField(mask, args);
         bool maskInvert = _maskInvert->getValueAtTime(time);
         processor.doMasking(true);
-        processor.setMaskImg(mask.get(), maskInvert);
+        processor.setMaskImg( mask.get(), maskInvert, ofxsMaskClampFromMajor(_majorVersion, kVersionMaskClamp) );
     }
 
     if ( src.get() && dst.get() ) {

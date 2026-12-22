@@ -37,6 +37,7 @@
 #include "ofxsMacros.h"
 #include "ofxsPixelProcessor.h"
 #include "ofxsCopier.h"
+#include "ofxsMaskMix.h" // OFX::MaskClampEnum
 #include "ofxsCoords.h"
 #include "ofxsRGBAProcessing.h" // ofxsMaskRoDExcludesRenderWindow
 #include "ofxsTime.h"
@@ -262,6 +263,10 @@ public:
                                      bool hasMask = true);
 
 protected:
+    // The clamp of the mask weight (MaskClampEnum, ofxsMaskMix.h), eMaskClampNone by default (the released plug-in
+    // versions). Call it only from the subclass's constructor, according to its plug-in version.
+    void setMaskClamp(OFX::MaskClampEnum maskClamp) { _maskClamp = maskClamp; }
+
     // see cimgThrowBitDepthUnsupported()
     [[noreturn]] void throwBitDepthUnsupported() { cimgThrowBitDepthUnsupported(*this); }
 
@@ -372,6 +377,7 @@ protected:
     bool _supportsRenderScale;
     bool _defaultUnpremult; //!< unpremult by default
     OFX::BooleanParam* _premultChanged; // set to true the when user changes premult
+    OFX::MaskClampEnum _maskClamp; // the clamp of the mask weight (setMaskClamp)
 };
 
 template <class Params, bool sourceIsOptional>

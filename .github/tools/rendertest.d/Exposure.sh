@@ -44,4 +44,8 @@ tests+=(
     # exposure change, still an identity (b / (1 - b) is infinite)
     "Exposure black point|net.sf.openfx.ExposurePlugin|filter|float|tol=1e-6+mean=0.75,1.25,0.5,1||-i Source=solid:0.25,0.5,0.125,1 -i Mask=none gang=1 mode=0 red=1 blackPoint=0.2,0.2,0.2"
     "Exposure black point 1, no change|net.sf.openfx.ExposurePlugin|filter|float|identity+mean=0.25,0.5,0.125,1||-i Source=solid:0.25,0.5,0.125,1 -i Mask=none blackPoint=1,1,1"
+    # #557: the weight mask x Mix is clamped to [0, 1] in the current version: a mask of 1.5 applies the effect
+    # fully, a mask of -0.5 leaves the source; the obsolete version extrapolates (source + 1.5 (effect - source))
+    "Exposure +1 stop, mask 1.5|net.sf.openfx.ExposurePlugin|filter|float|mean=0.5,1,0.25,1||-i Source=solid:0.25,0.5,0.125,1 -i Mask=solid:1.5,1.5,1.5,1.5 gang=1 mode=0 red=1"
+    "Exposure +1 stop, mask -0.5|net.sf.openfx.ExposurePlugin|filter|float|mean=0.25,0.5,0.125,1||-i Source=solid:0.25,0.5,0.125,1 -i Mask=solid:-0.5,-0.5,-0.5,-0.5 gang=1 mode=0 red=1"
 )

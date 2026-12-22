@@ -14,6 +14,12 @@ CASES += [
          nuke_inputs=["Ba", "Aa", "mask"],
          clips={"Source": "Ba", "A": "Aa", "Mask": "mask"},
          channels="rgba", tolerance=1e-5),
+    # the weight mask x Mix is clamped to [0, 1] (#557): B where the mask is
+    # 0 or less, A where it is 1 or more
+    case("Keymix mask -0.5 to 1.5", ("Keymix", {}), (ofx_id("KeyMix"), {}),
+         nuke_inputs=["Ba", "Aa", "mask_beyond"],
+         clips={"Source": "Ba", "A": "Aa", "Mask": "mask_beyond"},
+         channels="rgba", tolerance=1e-5),
     case("Keymix invert mask, mix 0.7",
          ("Keymix", {"invertMask": True, "mix": .7}),
          (ofx_id("KeyMix"), {"maskInvert": 1, "mix": .7}),

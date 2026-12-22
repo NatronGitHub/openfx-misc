@@ -20,4 +20,10 @@ tests+=(
     # hostDemo's default and Support's agree (both leave the masks out), so these cases check the result,
     # not the plug-ins' own Output request: they pass with or without it.
     "CopyRectangle RGB with mask|net.sf.openfx.CopyRectanglePlugin|general|*|comps=RGB+mean=1,1,1||--components rgba,rgb,alpha -i A=solid:1,1,1,1#rgb -i B=solid:0,0,0,1#rgb -i Mask=solid:1,1,1,1 --frames 0 --window 360,288,361,289"
+    # #557: the weight mask x Mix is clamped to [0, 1] in the current version: a mask of 1.5 applies the effect
+    # fully, a mask of -0.5 leaves the source; the obsolete version extrapolates (source + 1.5 (effect - source))
+    "CopyRectangle mask 1.5|net.sf.openfx.CopyRectanglePlugin|general|float|mean=1,1,1,1||-i A=solid:1,1,1,1 -i B=solid:0,0,0,0 -i Mask=solid:1.5,1.5,1.5,1.5 bottomLeft=0,0 size=720,576 --frames 0 --window 360,288,361,289"
+    "CopyRectangle mask 1, mix 2|net.sf.openfx.CopyRectanglePlugin|general|float|mean=1,1,1,1||-i A=solid:1,1,1,1 -i B=solid:0,0,0,0 -i Mask=solid:1,1,1,1 bottomLeft=0,0 size=720,576 mix=2 --frames 0 --window 360,288,361,289"
+    "CopyRectangle mask -0.5|net.sf.openfx.CopyRectanglePlugin|general|float|mean=0,0,0,0||-i A=solid:1,1,1,1 -i B=solid:0,0,0,0 -i Mask=solid:-0.5,-0.5,-0.5,-0.5 bottomLeft=0,0 size=720,576 --frames 0 --window 360,288,361,289"
+    "CopyRectangle 2 mask 1.5|net.sf.openfx.CopyRectanglePlugin|general|float|mean=1.5,1.5,1.5,1.5||-m 2 -i A=solid:1,1,1,1 -i B=solid:0,0,0,0 -i Mask=solid:1.5,1.5,1.5,1.5 bottomLeft=0,0 size=720,576 --frames 0 --window 360,288,361,289"
 )

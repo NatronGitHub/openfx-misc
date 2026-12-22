@@ -622,6 +622,14 @@ CASES += [
     db_rod("linear, PixelAspect 0", dict(DB_LIN, PixelAspect=0)),
 ]
 
+CASES += [
+    # a mask outside [0, 1] (#557)
+    db("zoom, mask -0.5 to 1.5, Quality 3",
+        dict(DB_C, BlurLength=6, Quality=3),
+        input=None, nuke_inputs=["hash", "mask_beyond"],
+        clips={"Source": "hash", "Mask": "mask_beyond"}),
+]
+
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
 KNOWN = {
     DOCUMENTED: [

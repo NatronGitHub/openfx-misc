@@ -46,4 +46,9 @@ tests+=(
     "Grade unpremult, A checked|net.sf.openfx.GradePlugin|filter|float|mean=0.325,0.525,0.725,0.5+tol=1e-6||-i Source=solid:0.2,0.4,0.6,0.5 -i Mask=none offset=0.25,0.25,0.25,0.25 premult=1 NatronOfxParamProcessA=1"
     "Grade unpremult, alpha 2|net.sf.openfx.GradePlugin|filter|float|mean=0.45,0.65,0.85,2+tol=1e-6||-i Source=solid:0.2,0.4,0.6,2 -i Mask=none offset=0.25,0.25,0.25,0 premult=1"
     "Grade 2 unpremult, alpha 2|net.sf.openfx.GradePlugin|filter|float|mean=0.7,0.9,1.1,2+tol=1e-6||-m 2 -i Source=solid:0.2,0.4,0.6,2 -i Mask=none offset=0.25,0.25,0.25,0 premult=1"
+    # #557: the weight mask x Mix is clamped to [0, 1] in the current version: a mask of 1.5 applies the effect
+    # fully, a mask of -0.5 leaves the source; the obsolete version extrapolates (source + 1.5 (effect - source))
+    "Grade mask 1.5|net.sf.openfx.GradePlugin|filter|float|mean=0.5,1,0.25,1||-i Source=solid:0.25,0.5,0.125,1 -i Mask=solid:1.5,1.5,1.5,1.5 multiply=2,2,2,2"
+    "Grade mask -0.5|net.sf.openfx.GradePlugin|filter|float|mean=0.25,0.5,0.125,1||-i Source=solid:0.25,0.5,0.125,1 -i Mask=solid:-0.5,-0.5,-0.5,-0.5 multiply=2,2,2,2"
+    "Grade 2 mask 1.5|net.sf.openfx.GradePlugin|filter|float|mean=0.625,1.25,0.3125,1||-m 2 -i Source=solid:0.25,0.5,0.125,1 -i Mask=solid:1.5,1.5,1.5,1.5 multiply=2,2,2,2"
 )

@@ -3,7 +3,7 @@
 import math
 
 from cases.common import (DOCUMENTED, GEN, PAR, PARAM_OUTPUT, Script, case,
-                          cx, ofx_id, stats_twin)
+                          cx, ofx_id, stats_twin, twin)
 
 CASES = []
 
@@ -423,6 +423,9 @@ CASES += [
                 **_DRAW_MASK),
     _noise_draw("mask, opacity 0.5", {"opacity": .5}, {"opacity": .5},
                 **_DRAW_MASK),
+    # a mask outside [0, 1] (#557, see KNOWN)
+    _noise_draw("mask -0.5 to 1.5", {}, {}, nuke_inputs=["Aa01", "mask_beyond"],
+                clips={"Source": "Aa01", "Mask": "mask_beyond"}),
     _noise_draw("premult rgb, mask", {"premult": "rgb"}, _premult("rgb"),
                 **_DRAW_MASK),
     # the Mask input is 0 outside its region (black beyond the box)
@@ -532,6 +535,25 @@ CASES += [
 # passes.
 KNOWN = {
     DOCUMENTED: [
+        # A mask m outside [0, 1]: the reference draws the noise over the
+        # Source with the raw mask, v x m x color + Source x max(0, 1 - v
+        # x m) (v: the noise value times Opacity); ours clamps m, after
+        # Invert Mask, to [0, 1] (#557, the rule of every masked plug-in:
+        # the maintainer's decision). The pixels where m is outside [0, 1]
+        # differ:
+        # - mask -0.5 to 1.5: 512 of the 1024 pixels, by up to 0.488 (x=31,
+        #   y=9, green: the reference 0.512, ours 0.0234);
+        # - RGB mask, mask channel red (a ramp beyond [0, 1]): 768 pixels,
+        #   by up to 1.45 (x=31, y=9, green: 1.469 against 0.0234);
+        # - mask channel green: 352 pixels, by up to 0.465 (x=31, y=0,
+        #   green: -1.419 against -0.953);
+        # - mask channel from the input (red, beyond [0, 1]), inverted: 768
+        #   pixels, by up to 1.89 (x=31, y=9, green: -2.845 against -0.953).
+        ("Noise draw mask -0.5 to 1.5", twin(518, 0.49)),
+        ("Noise draw RGB mask, mask channel red", twin(776, 1.5)),
+        ("Noise draw mask channel green", twin(356, 0.47)),
+        ("Noise draw mask channel from the input, inverted, mask connected",
+         twin(776, 1.9)),
         ("Noise size 50, Period 0", stats_twin(std=1.9)),
         ("Noise octaves 30, gain 1, size 20, Nyquist off",
          stats_twin(mean=5.6, std=6.8, skew=2., kurtosis=1.9)),

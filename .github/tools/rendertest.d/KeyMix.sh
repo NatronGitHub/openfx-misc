@@ -60,4 +60,9 @@ tests+=(
     "KeyMix range, A only|net.sf.openfx.KeyMix|general|float|timedomain=0,25||-i A=ramp -i B=none -i Mask=none --frames 0"
     "KeyMix range, no input|net.sf.openfx.KeyMix|general|float|timedomain=default||-i A=none -i B=none -i Mask=none --frames 0"
     "KeyMix 1 range, B only|net.sf.openfx.KeyMix|general|float|timedomain=0,25||-m 1 -i A=none -i B=ramp -i Mask=none --frames 0"
+    # #557: the weight mask x Mix is clamped to [0, 1] in the current version: a mask of 1.5 applies the effect
+    # fully, a mask of -0.5 leaves the source; the obsolete version extrapolates (source + 1.5 (effect - source))
+    "KeyMix mask 1.5|net.sf.openfx.KeyMix|filter|float|mean=1,1,1,1||-i A=solid:1,1,1,1 -i Source=solid:0.25,0.5,0.75,1 -i Mask=solid:1.5,1.5,1.5,1.5"
+    "KeyMix mask -0.5|net.sf.openfx.KeyMix|filter|float|mean=0.25,0.5,0.75,1||-i A=solid:1,1,1,1 -i Source=solid:0.25,0.5,0.75,1 -i Mask=solid:-0.5,-0.5,-0.5,-0.5"
+    "KeyMix 1 mask 1.5|net.sf.openfx.KeyMix|filter|float|mean=1.375,1.25,1.125,1||-m 1 -i A=solid:1,1,1,1 -i Source=solid:0.25,0.5,0.75,1 -i Mask=solid:1.5,1.5,1.5,1.5"
 )

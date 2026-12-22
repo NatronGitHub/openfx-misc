@@ -97,10 +97,21 @@ CASES.append(case(
     input="ramp", channels="rgba", tolerance=6.5e-3,  # measured 5.74e-3
     clips={"Source": "ramp", "Mask": "white"}))
 
+# the weight mask x Mix is clamped to [0, 1] (#557): the source where the
+# mask is 0 or less, the rays where it is 1 or more
+CASES.append(case(
+    "GodRays scale 2, steps 3, mask -0.5 to 1.5",
+    ("GodRays", dict(MASKED, scale=2, steps=3, center=[16, 16])),
+    (ofx_id("GodRays"), {"scale": [2, 2], "steps": 3,
+                         "center": [cx(16), 16]}),
+    nuke_inputs=["ramp", "mask_beyond"], channels="rgba", tolerance=1e-3,
+    clips={"Source": "ramp", "Mask": "mask_beyond"}))
+
 CASES.append(case(
     "GodRays scale 2, steps 3, masked",
     ("GodRays", dict(MASKED, scale=2, steps=3, center=[16, 16])),
-    (ofx_id("GodRays"), {"scale": [2, 2], "steps": 3, "center": [cx(16), 16]}),
+    (ofx_id("GodRays"), {"scale": [2, 2], "steps": 3,
+                         "center": [cx(16), 16]}),
     nuke_inputs=["ramp", "mask"], channels="rgba", tolerance=1e-3,
     clips={"Source": "ramp", "Mask": "mask"}))
 

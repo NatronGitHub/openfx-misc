@@ -1,7 +1,7 @@
 """The compatibility cases of Radial (net.sf.openfx.Radial)."""
 
-from cases.common import (DOCUMENTED, GEN, PARAM_AREA, PARAM_NOT_COLOR0,
-    PARAM_OUTPUT, case, cx, ofx_id, twin)
+from cases.common import (DOCUMENTED, GEN, MASKED, PARAM_AREA,
+    PARAM_NOT_COLOR0, PARAM_OUTPUT, case, cx, ofx_id, twin)
 
 CASES = []
 
@@ -44,9 +44,31 @@ CASES += [
          **dict(GEN, tolerance=1e-4)),
 ]
 
+CASES += [
+    # a mask outside [0, 1] (#557)
+    # (the ellipse's core where the mask is past 1)
+    case("Radial area 16,4-32,28 over the input, mask -0.5 to 1.5",
+         ("Radial", dict(MASKED, area=[16, 4, 32, 28])),
+         (ofx_id("Radial"), {"bottomLeft": [cx(16), 4],
+                             "size": [cx(16), 24]}),
+         nuke_inputs=["checker", "mask_beyond"],
+         clips={"Source": "checker", "Mask": "mask_beyond"},
+         channels="rgba", tolerance=1e-4),
+]
+
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
 KNOWN = {
     DOCUMENTED: [
+        # A mask m outside [0, 1]: inside the ellipse, the reference gives
+        # shape x m + input x max(0, 1 - m), unclamped (below 0 it
+        # extrapolates away from the shape, past 1 it scales the shape by m);
+        # outside it, the input. Ours clamps m to [0, 1] (#557: the
+        # maintainer's decision, the rule of every masked plug-in).
+        # Here only past 1 (the ellipse is 0 where m is below 0): at x=27,
+        # y=16, red, the reference 0.666, ours 0.488. 152 of the 1024
+        # pixels differ, by up to 0.179.
+        ("Radial area 16,4-32,28 over the input, mask -0.5 to 1.5",
+         twin(154, 0.18)),
         # Radial, softness 0 or 0.001: the ellipse's edge. Ours anti-aliases
         # it, as its Softness hint says ("Draws an anti-aliased disc or
         # ellipse if zero"; #318), and the reference's edge pixels take

@@ -33,6 +33,13 @@ CASES += [
          (ofx_id("RGBToHSV"), {"mix": .5}),
          nuke_inputs=["hues01", "mask"],
          clips={"Source": "hues01", "Mask": "mask"}, tolerance=1e-4),
+    # the weight mask x Mix is clamped to [0, 1] (#557)
+    case("Colorspace sRGB to HSV, mask -0.5 to 1.5 (RGBToHSV)",
+         ("Colorspace", dict(MASKED, colorspace_in="sRGB",
+                             colorspace_out="HSV")),
+         (ofx_id("RGBToHSV"), {}),
+         nuke_inputs=["hues01", "mask_beyond"],
+         clips={"Source": "hues01", "Mask": "mask_beyond"}, tolerance=1e-4),
 ]
 
 # Parameter order (test_param_order.py).
