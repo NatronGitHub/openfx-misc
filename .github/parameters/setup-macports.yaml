@@ -15,7 +15,7 @@ ports:
   # pkg-config: Shadertoy's USE_OSMESA reads osmesa.pc (release.yml: OSMESA_PKGCONFIG_STATIC)
   - name: pkgconfig
   # NumPy for /opt/local/bin/python3.14, the Python that ninja already installs: MatchGrade's Pitie
-  # check (ctest functional_matchgrade_pitie_*) in ci.yml and nightly.yml, on the platform whose
+  # check (ctest functional_matchgrade_idt_*) in ci.yml and nightly.yml, on the platform whose
   # compiler fuses multiply-adds; release.yml runs no ctest (installed there only because the file,
   # and so the cache, is shared)
   - name: py314-numpy

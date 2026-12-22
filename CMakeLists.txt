@@ -50,7 +50,7 @@
 #      build then an Arm64EC build (cmake/OFXMiscArm64X.cmake; .github/tools/msvc-build.sh arm64x)
 #   -DOFX_LICENSE=GPL (default) or COMMERCIAL (Natron's NATRON_LICENSE, as in
 #      openfx-gmic): COMMERCIAL builds refuse FFT=fftw3 (FFTW is GPL) and leave out MatchGrade's
-#      Match Different Clip (Pitié) (its code ports GPL code)
+#      Match Different Clip (Pitié) (pending a decision on its clean-room implementation)
 #   -DFFT=pocketfft|pow2|fftw3: the FFT of the CImg plugins: pocketfft
 #      (default: header-only, downloaded), pow2 (CImg's own FFT, images padded to a power of two:
 #      slower), or fftw3 (opt-in, GPL only: FFTW >= 3.3.5, found with pkg-config)
@@ -567,10 +567,11 @@ set_property(CACHE OFX_LICENSE PROPERTY STRINGS GPL COMMERCIAL)
 if(NOT OFX_LICENSE MATCHES "^(GPL|COMMERCIAL)$")
   message(FATAL_ERROR "OFX_LICENSE must be GPL or COMMERCIAL, not \"${OFX_LICENSE}\"")
 endif()
-# MatchGrade's Match Different Clip (Pitié) ports GPL-2.0 code (MatchGrade/pitie.h, from
-# https://github.com/frcs/colour-transfer): OFX_LICENSE=COMMERCIAL builds leave it out
+# MatchGrade's Match Different Clip (Pitié) (MatchGrade/MatchGradeIDT.cpp, MatchGradeRegrain.cpp, a
+# clean-room implementation of the method of Pitié, Kokaram and Dahyot): OFX_LICENSE=COMMERCIAL builds
+# leave it out until the maintainer decides whether they still need to
 if(OFX_LICENSE STREQUAL "COMMERCIAL")
-  set_property(SOURCE MatchGrade/MatchGrade.cpp MatchGrade/MatchGradePitie.cpp APPEND PROPERTY
+  set_property(SOURCE MatchGrade/MatchGrade.cpp MatchGrade/MatchGradeIDT.cpp MatchGrade/MatchGradeRegrain.cpp APPEND PROPERTY
     COMPILE_DEFINITIONS MATCHGRADE_NO_PITIE)
 endif()
 
@@ -774,10 +775,11 @@ if(BUILD_TESTING)
 endif()
 
 ########################################################################
-# functional_matchgrade_pitie_cxx17, _cxx20 (ctest, BUILD_TESTING): MatchGrade/tests/test_pitie.cpp runs
-# MatchGrade's pitie.h, built as C++17 and as C++20 with the plug-ins' code generation, on the
-# synthetic cases of MatchGrade/tests/cpp_check.py, which compares its results with those of
-# pitie.py (MatchGrade.md, section 14). Needs a Python 3 with NumPy; not added without one.
+# functional_matchgrade_idt_cxx17, _cxx20 (ctest, BUILD_TESTING): MatchGrade/tests/test_idt.cpp runs
+# MatchGrade's Match Different Clip (Pitié) code (MatchGradeIDT.cpp, MatchGradeRegrain.cpp), built as
+# C++17 and as C++20 with the plug-ins' code generation, on the synthetic cases of
+# MatchGrade/tests/idt_check.py, which compares its results with those of the NumPy reference
+# idt_reference.py (MatchGrade.md, section 14.3). Needs a Python 3 with NumPy; not added without one.
 ########################################################################
 if(BUILD_TESTING)
   find_package(Python3 COMPONENTS Interpreter)
@@ -797,13 +799,14 @@ if(BUILD_TESTING)
     endif()
   endif()
   foreach(_std 17 20)
-    set(_t functional_matchgrade_pitie_cxx${_std})
-    add_executable(${_t} MatchGrade/tests/test_pitie.cpp)
+    set(_t functional_matchgrade_idt_cxx${_std})
+    add_executable(${_t} MatchGrade/tests/test_idt.cpp MatchGrade/MatchGradeIDT.cpp MatchGrade/MatchGradeIDTAxes.cpp
+      MatchGrade/MatchGradeRegrain.cpp MatchGrade/MatchGradeCore.cpp MatchGrade/MatchGradeAnalysis.cpp)
     set_target_properties(${_t} PROPERTIES CXX_STANDARD ${_std} CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-    target_include_directories(${_t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/MatchGrade)
+    target_include_directories(${_t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/MatchGrade ${OFXMISC_SUPPORTEXT_DIR})
     ofx_target_optflag(${_t})
     if(_mg_numpy)
-      add_test(NAME ${_t} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/MatchGrade/tests/cpp_check.py
+      add_test(NAME ${_t} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/MatchGrade/tests/idt_check.py
         $<TARGET_FILE:${_t}> ${CMAKE_CURRENT_BINARY_DIR}/${_t}.cases)
     else()
       if(Python3_Interpreter_FOUND)

@@ -26,6 +26,7 @@
 #define openfx_misc_MatchGradeCore_h
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -136,6 +137,9 @@ struct DifferentSamples
     ClipSamples target;
     std::size_t firstFramePixels = 0; // the Source's, on its first reference frame
 };
+
+// One output of SplitMix64 (MatchGrade.md, section 6.4), which advances state.
+std::uint64_t splitMix64(std::uint64_t* state);
 
 // The basis E_k of iteration k >= 1 (MatchGrade.md, section 6.4): E[r][c], row r.
 void basis(int k, double E[3][3]);

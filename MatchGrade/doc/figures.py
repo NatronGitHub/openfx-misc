@@ -30,7 +30,7 @@ fill, and their difference at twice the scale.
     python3 MatchGrade/doc/figures.py --csp <a .csp written by MatchGrade>   # no hostDemo run
 
 It writes fig1-fill.png next to this file. Needs NumPy, OpenImageIO's Python module, and
-../tests/pitie.py (the Cineon curve of section 4.2).
+../tests/idt_reference.py (the Cineon curve of section 4.2).
 """
 
 import argparse
@@ -47,7 +47,7 @@ import OpenImageIO as oiio
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "tests"))
-import pitie  # noqa: E402  (after the path to MatchGrade/tests)
+import idt_reference  # noqa: E402  (after the path to MatchGrade/tests)
 
 FloatArray = npt.NDArray[np.float64]
 BoolArray = npt.NDArray[np.bool_]
@@ -144,7 +144,7 @@ def read_csp(path: str) -> tuple[FloatArray, FloatArray, FloatArray, float]:
     rest = [line for line in lines[i + 1:] if line.strip()]
     start = rest.index("%d %d %d" % (n, n, n)) + 1
     cube = np.array([[float(v) for v in line.split()] for line in rest[start:start + n ** 3]])
-    rgbw = np.concatenate([pitie.cineon_lin2log(cube), w[:, None]], 1)
+    rgbw = np.concatenate([idt_reference.cineon_code(cube), w[:, None]], 1)
     table = rgbw.reshape(n, n, n, 4).transpose(2, 1, 0, 3)  # the file is red fastest
     lo = np.array([float(v) for v in meta["MatchGrade.domain.min"].split()])
     hi = np.array([float(v) for v in meta["MatchGrade.domain.max"].split()])

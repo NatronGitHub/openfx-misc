@@ -1001,300 +1001,355 @@ negative values unchanged by the power, so those pixels differ.
 
 ## 12. Match Different Clip (Pitié)
 
-The third task, Match Different Clip (Pitié), solves the problem of section 6, giving the Source the
-colour distribution of a different Target clip, with the method as its authors published it rather
-than as the reference implementation's Match Different Clip runs it. Where section 6 moves two
-weighted lattice clouds along a fixed table of bases on a grid of $n$ points, this Task moves the
-pixels themselves, on 300 bins per axis, along the authors' optimised rotations, with a relaxation,
-an optional regraining, and a choice between a 3D LUT and an exact per-pixel transfer. It is the
-iterative distribution transfer (IDT) of [Pitié, Kokaram and Dahyot 2005](#ref-pitie2005), with the
-rotations, the relaxation and the regraining of [Pitié, Kokaram and Dahyot 2007](#ref-pitie2007), as
-the authors' MATLAB code computes them ([colour-transfer](#ref-colourtransfer): `pdf_transfer.m`,
-`colour_transfer_IDT.m`, `generate_rotations.m`, `regrain.m`), with one correction (section 12.2)
-and with what a plug-in needs around it: sample weights, an extension outside the data range, a
-seeded generator, a working space for scene-linear plates, and the bake into the table of section 3.
-No part of it follows the reference implementation. The plug-in's source for the task is the
-header `MatchGrade/pitie.h`, which holds the transfer, the rotation table, the bake and the
-regraining. It is a port of the authors' code, which F. Pitié has allowed openfx-misc to use under
-GPL-2.0 or any later version; `pitie.h` is licensed GPL-2.0-or-later, like the rest of openfx-misc,
-and credits him, and MatchGrade is built into the `Misc.ofx` bundle with openfx-misc's other
-plug-ins. A build with `OFX_LICENSE=COMMERCIAL` leaves the task out, as it leaves out FFTW: its
-Task menu has no Pitié entry, and the task's parameters are hidden.
+The third task gives the Source the colour distribution of the Target by the iterative
+distribution transfer (IDT) of Pitié, Kokaram and Dahyot
+([Pitié 2005](#ref-pitie2005), [Pitié 2007](#ref-pitie2007)). Where Match Different Clip
+(section 6) moves the nodes of the table, this task moves the sampled colours themselves: it
+projects the Source's and the Target's colours on a few axes, remaps each Source projection so
+that its 1D histogram becomes the Target's, moves every colour by the combined displacements,
+and repeats with other axes. The sequence of per-axis maps, the *transport*, is baked into the
+table, stored after it, and can be applied to each pixel instead (section 12.6). An optional
+regraining (section 12.7) then keeps the Source's gradients, against the grain that a stretched
+transfer amplifies.
 
-A readable Python implementation of the method is part of the plug-in's sources, in
-`MatchGrade/tests/pitie.py`: the NumPy code that `pitie.h` is tested against (section 14), under
-the same licence. Its functions compute every step of this section that defines a number, and the
-subsections below name them; the stored tail of section 12.5 and the sRGB conversions around the
-regraining in section 12.7 are only in `pitie.h`. This section is complete without the code: every
-rule that the plug-in follows is stated here, and the code only shows one way to compute it.
+The code is in [`MatchGradeIDT.cpp`](MatchGradeIDT.cpp) (sections 12.1 to 12.6), with the
+Optimised rotations as data in [`MatchGradeIDTAxes.cpp`](MatchGradeIDTAxes.cpp), and in
+[`MatchGradeRegrain.cpp`](MatchGradeRegrain.cpp) (section 12.7). The authors' MATLAB code
+([colour-transfer](#ref-colourtransfer)) is the origin of the method and of several of its
+numerical choices: the bin count, the damping of the histograms, the margin of the ranges, the
+regraining's constants and pyramid schedule, and the fixed second axis set of the Random rotations.
+The task's code is a clean-room implementation, written from a specification of its behaviour; no
+code is derived from the MATLAB code. Section 12.8 lists where the task departs from the papers and
+from that code. `OFX_LICENSE=COMMERCIAL` builds leave the task out for now: its menu entry and
+parameters are absent, an Analyze with its index only reports that it is not part of the build,
+and a stored analysis with a transport applies its table, without decoding the transport and
+without regraining.
 
-This section describes the samples (12.1), the 1D transfer (12.2), the iterations and the rotations
-(12.3), the working space (12.4), the stored analysis and the bake (12.5), the application (12.6)
-and the regraining (12.7). The task's own parameters, shown only when it is selected, are listed in
-the appendix; the reference frames, Mask, Apply Grade to Masked Region, Output, Transform, Pre LUT,
-LUT Resolution and the exports are shared with the other tasks.
+All the arithmetic is in double precision; $\epsilon = 2^{-52}$ is used as an absolute quantity.
 
 ### 12.1 The samples
 
-Code: [`pitieSamples`](MatchGradePitie.cpp#L83-L97), [`subsetIndices`](pitie.h#L554-L573).
+The task receives the selected colours of both clips (section 6.1: finite, masked, pooled over the
+reference frames, each frame from its bottom row up) and the Source's domain. Each clip
+contributes at most $M = 2^{18}$ of them. A clip of $K \le M$ selected colours keeps them all,
+in order. A larger clip keeps the first $M$ entries of a partial Fisher–Yates shuffle of the
+indices $0, \dots, K - 1$: for $m = 0, \dots, M - 1$, the entries at positions $m$ and
+$m + \lfloor u_m (K - m) \rfloor$ swap, where $u_m$ is the next output $X$ of SplitMix64
+([Steele 2014](#ref-steele2014), section 6.4) mapped to $\lfloor X / 2^{11} \rfloor \, 2^{-53}$,
+in $[0, 1)$. The Source's generator starts from state 0, the Target's from state 1, so that the
+subset depends only on the samples. On a 2K frame per clip, the transfer fitted on the subset is
+within 0.4 of an 8-bit sRGB code value of the transfer fitted on every pixel.
 
-The Source samples are the pixels of the Source reference frames that the mask selects (the Source
-alpha, as in section 6.1), and the Target samples those of the Target reference frames that the
-Target alpha selects; samples that are non-finite in any channel are left out, and each sample has
-the weight 1. Each input contributes at most $2^{18}$ samples, a single frame included: when its
-selected pixels, pooled over its reference frames, are more, the analysis keeps a fixed
-pseudo-random subset of $2^{18}$ of them, which bounds the memory and the time whatever the frame
-size and the number of frames. The subset is the first $2^{18}$ entries of a partial Fisher–Yates
-shuffle of the sample indices, in a fixed order that depends neither on the tiling nor on the
-threads: the reference frames in increasing frame number, each from its bottom row to its top row
-and each row from left to right. The shuffle is driven by the SplitMix64 generator of section 6.4
-started from the state 0 for the Source and from the state 1 for the Target: step $m$ swaps entry
-$m$ with entry $`m + \lfloor u\,(K - m) \rfloor`$, with $K$ the sample count and $u$ the generator's
-next output mapped to $[0, 1)$ as in section 6.4. The subset is thus the same on every run and every
-platform; the shuffle and its two seeds are the plug-in's choices. On a 2K frame per input, a random
-subset of this size is within 0.4 of an 8-bit sRGB code value of the transfer fitted on every pixel.
-In `pitie.py`, `subset_indices` computes the subset (`subsetIndices` in `pitie.h`). When the mask
-selects no Source or no Target sample, the analysis stores the identity table and the status line
-says so, as in section 6.
-
-The domain stored for the table is that of section 6.1: the Source's per-channel range over its
-finite samples, masked-out pixels included and before any subsetting, in the pre-LUT's units, with
-a constant channel 0.002 wide around its value. In `pitie.py`, `source_domain` computes it.
+Each kept colour is converted to double and encoded to the working space (section 12.4). Every
+sample has the weight 1.
 
 ### 12.2 The 1D transfer
 
-Code: [`pdfTransfer1D`](pitie.h#L372-L409).
+On one axis, with the Source's projections $s_i$, the Target's $t_i$ and $N_b$ bins (Bins, 300 by
+default), the task builds a monotone map $g$ of the real line.
 
-One iteration projects every sample on $K_{\mathrm{ax}}$ axes $r_1, \dots, r_{K_{\mathrm{ax}}}$ (the
-rows of a matrix $R$, $K_{\mathrm{ax}} = 3$ or 6) and builds, for each axis, a 1D map $g_p$ that
-takes the distribution of the projected Source samples to that of the projected Target samples. On
-axis $p$, the range is $[d_0, d_1] = [\min - \epsilon_{\mathrm r}, \max + \epsilon_{\mathrm r}]$,
-with the minimum and the maximum taken over every Source sample and every Target sample of positive
-weight, and $\epsilon_{\mathrm r} = 2^{-52}$. The $N_{\mathrm b}$ bin centres (Bins, 300 by default)
-are $u_k = d_0 + \tfrac{k}{N_{\mathrm b} - 1}(d_1 - d_0)$ for $k = 0, \dots, N_{\mathrm b} - 1$, and
-the bin edges the midpoints $e_k = u_k + (u_{k+1} - u_k)/2$ for $k = 0, \dots, N_{\mathrm b} - 2$. A
-projected value $v$ falls in the bin whose index is the number of edges strictly below it, so a
-value on an edge goes to the lower bin. The histograms $h^S_k$ and $h^T_k$ add the weights of the
-samples in each bin, and with the damping $\eta = 10^{-6}$, in units of a sample's weight,
+**Range and bins.** The range is $[d_0, d_1]$, $d_0 = \min(\min_i s_i, \min_i t_i) - \epsilon$
+and $d_1 = \max(\max_i s_i, \max_i t_i) + \epsilon$. The bin centres are
+$u_k = \bigl(k/(N_b - 1)\bigr)(d_1 - d_0) + d_0$, and the $N_b - 1$ edges are the midpoints
+$e_k = u_k + (u_{k+1} - u_k)/2$. A projection falls in the bin whose index is the number of edges
+strictly below it: a value on an edge goes to the lower bin, and the end bins are open, as MATLAB's
+`hist` does with bin centres.
 
-```math
-F^S_k = \frac{\sum_{l \le k} (h^S_l + \eta)}{\sum_{l < N_{\mathrm b}} (h^S_l + \eta)},
-\qquad
-F^T_k = \frac{\sum_{l \le k} (h^T_l + \eta)}{\sum_{l < N_{\mathrm b}} (h^T_l + \eta)} .
-```
-
-The map in bin coordinates is $f_k = 0$ where $F^S_k \le F^T_0$, $f_k = N_{\mathrm b} - 1$ where
-$F^S_k \ge F^T_{N_{\mathrm b}-1}$, and otherwise $f_k = j + (F^S_k - F^T_j)/(F^T_{j+1} - F^T_j)$,
-with $j$ the last index for which $F^T_j \le F^S_k$. A projected value moves to
+**Cumulative distributions.** With the counts $h^S_k$ and $h^T_k$ and the damping
+$\eta = 10^{-6}$, the running sums $C_k = \sum_{l \le k} (h_l + \eta)$ give
 
 ```math
-g_p(v) = d_0 + \frac{\tilde f(\bar v)}{N_{\mathrm b} - 1}\,(d_1 - d_0) + (v - \bar v),
-\qquad \bar v = \mathrm{clamp}(v, d_0, d_1),
+F^S_k = C^S_k / C^S_{N_b - 1}, \qquad F^T_k = C^T_k / C^T_{N_b - 1},
 ```
 
-with $\tilde f$ the piecewise-linear interpolation of the points $(u_k, f_k)$. Inside the range this
-is the published map; outside it, where the published code returns NaN, the value moves by the map's
-offset at the nearer end, a translation, which keeps every colour finite. The published
-`pdf_transfer.m` subtracts 1 from bin coordinates that are already 0-based, so that every projection
-moves one bin, $(d_1 - d_0)/(N_{\mathrm b} - 1)$, too low: with identical Source and Target, ten
-published iterations shift the colours by up to $6\times 10^{-3}$ instead of leaving them alone. The
-plug-in does not subtract it. That offset is a defect of the published code, not a behaviour of the
-reference implementation, so no build reproduces it; the tests of section 14 reproduce it only to
-compare the transfer with the published code. In `pitie.py`, `pdf_transfer1d` computes the map $f$,
-`Step` applies it, and `idt` runs the iterations, with `matlab_offset=True` for the published
-offset.
+strictly increasing, both 1 at the last bin. The damping keeps every step positive, so that the
+inverse below is defined even where a histogram is empty.
+
+**The map in bin coordinates.** For each bin $k$, $f_k$ is the inverse Target distribution read at
+$F^S_k$, by linear interpolation: 0 unless $F^S_k > F^T_0$, $N_b - 1$ if
+$F^S_k \ge F^T_{N_b - 1}$, and otherwise
+
+```math
+f_k = j + \frac{F^S_k - F^T_j}{F^T_{j+1} - F^T_j},
+```
+
+with $j$ the largest index such that $F^T_j \le F^S_k$. This is the 1D optimal transport between
+the two damped histograms.
+
+**The map on the axis.** $g$ interpolates the points $(u_k, f_k)$ linearly, converts the bin
+coordinate back to the axis, and extends the result outside the range by a translation:
+
+```math
+g(v) = \frac{\tilde f(\bar v)}{N_b - 1}\,(d_1 - d_0) + d_0 + (v - \bar v),
+\qquad \bar v = \min\bigl(\max(v, d_0), d_1\bigr),
+```
+
+where $\tilde f$ is the piecewise-linear interpolation of the $f_k$ at the centres $u_k$, constant
+beyond the end centres. Bin coordinate $k$ maps to the centre $u_k$, so that identical Source and
+Target give $g(v) = v$. Outside the range, which only colours that were not samples reach (table
+nodes, rendered pixels), a colour moves by the offset of the nearer end, $g(d_0) - d_0$ or
+$g(d_1) - d_1$, and stays finite.
+
+If every projection of both clouds is the same value of magnitude 2 or more, the margin
+$\epsilon$ rounds away and the range has zero width; $g$ is then the identity on that axis. The
+fit keeps such a range, and the stored transport is accepted when it is read back (section 12.5),
+so that the reloaded node renders as the analysed one.
 
 ### 12.3 The iterations and the rotations
 
-Code: [`makeRotations`](pitie.h#L324-L367), [`idt`](pitie.h#L421-L532).
-
-Each iteration moves every Source sample $x$ by the displacements of all its axes at once,
-
-```math
-x \leftarrow x + \rho\, R^{+} \bigl( g_p(r_p \cdot x) - r_p \cdot x \bigr)_{p = 1, \dots, K_{\mathrm{ax}}},
-\qquad R^{+} = (R^{\mathsf T} R)^{-1} R^{\mathsf T},
-```
-
-with $\rho$ the Relaxation (1 by default, in $[0, 1]$): every $g_p$ of an iteration is built from
-the samples as they were at its start. With three orthonormal axes, $R^{+} = R^{\mathsf T}$; with
-six, $R^{+}$ is the least-squares inverse, as MATLAB's `R \ X` computes it. The Target samples do
-not move. The transport, the function that the task applies, is the sequence of the iterations'
-axes, ranges, bin centres and maps $f$, and Iterations of them (10 by default); 0 iterations or a
-relaxation of 0 give the identity.
-
-Rotations chooses the axes. **Optimised**, the default, takes iteration $k$'s three axes from row
-$k$ of a table of 50 orthonormal bases shipped in `pitie.h`, so at most 50 iterations: the table is
-the sequence of `generate_rotations.m` ([Pitié et al. 2007](#ref-pitie2007), section 4), whose first
-basis is the identity and each next one minimises, over all the axes $a$ of the previous bases, the
-potential
+An iteration has $K_{ax}$ unit axes (3 or 6), the rows of a $K_{ax} \times 3$ matrix $R$. At the
+start of the iteration, the map $g_p$ of each axis $p$ is built from the projections
+$r_p \cdot x$ of the Source samples as they are then, and of the Target samples, which never
+move. Then every Source colour $x$ moves by the least-squares back-projection of the per-axis
+displacements, scaled by the Relaxation $\rho$:
 
 ```math
-\Phi(E) = \sum_{e \in E} \sum_{a} \Bigl( \frac{1}{1 + \lVert a - e \rVert^2} + \frac{1}{1 + \lVert a + e \rVert^2} \Bigr),
+x \leftarrow x + \rho\, R^{+} m, \qquad m_p = g_p(r_p \cdot x) - r_p \cdot x, \qquad
+R^{+} = (R^{\mathsf T} R)^{-1} R^{\mathsf T}.
 ```
 
-the best of ten Nelder–Mead searches ([Lagarias et al. 1998](#ref-lagarias1998), as MATLAB's
-`fminsearch` documents it, with a tolerance of $10^{-10}$ on the parameters) over the six angles of
-the basis, started from angles drawn uniformly between $-\pi/2$ and $\pi/2$ by SplitMix64 from the
-state 0.
-Its second basis is, up to the signs and the order of its rows, the matrix $B_6$ below. The table is
-data: it was computed once (about 9 s) and is shipped as 50 rows of nine float64, axes as rows.
-The sequence is deterministic and needs fewer iterations than random axes: on scene-linear plates
-with a known grade, 3 optimised iterations come within 0.7 of an 8-bit code value of 10.
+For three orthonormal axes, $R^{+} = R^{\mathsf T}$; for six it averages the two bases' moves. An
+$R$ whose $R^{\mathsf T} R$ is singular makes the analysis invalid. The same formula with the
+recorded maps applies the iteration to any colour, so that the moved samples are exactly the
+transport applied to the original samples.
 
-**Random** takes six axes per iteration, as `colour_transfer_IDT.m` does, at about twice the cost:
-iteration 1 uses the three RGB axes and the rows of
+The task runs exactly Iterations (Pitié) iterations (10 by default, 0 to 50). The CVIU paper's
+Algorithm 1 iterates until the marginals converge; the task has no convergence test, as in the
+authors' code. With $\rho = 1$ and three orthonormal axes, an iteration is the paper's mapping
+(its equation 6). 0 iterations give the identity transport, and a
+Relaxation of 0 iterations that move nothing. When both clips have samples, the analysis is
+refused, and the stored analysis cleared, for a negative iteration count, more than 50
+iterations with Optimised rotations, fewer than 2 or more than $2^{20}$ bins (the stored
+transport's limit, section 12.5), a negative or non-finite relaxation, or singular axes; the
+panel's limits prevent these.
+
+**Optimised** (the default): iteration $k$ uses the three axes of basis $k$ of a fixed table of
+50 orthonormal bases, the first being the RGB axes. The bases come from the procedure of the
+"optimised rotations" of the CVIU paper (its section 3.4, equations 9 and 10): each basis
+$k \ge 1$ minimises the repulsion potential
+
+```math
+\Phi(E) = \sum_{e \in E} \sum_{a} \Bigl( \frac{1}{1 + \lVert a - e \rVert^2}
+        + \frac{1}{1 + \lVert a + e \rVert^2} \Bigr)
+```
+
+of its axes $E$ against the axes $a$ of all the previous bases, so that the sequence covers the
+directions evenly early on. The sum of both terms treats an axis and its opposite alike, which the
+paper's equation 9 does with the minimum of the two distances. As in the paper, each basis is
+given by hyperspherical coordinates, two angles per axis (the unit vector
+$(\cos\alpha, \sin\alpha\cos\beta, \sin\alpha\sin\beta)$), orthonormalised by Gram–Schmidt (here
+modified, in one pass), and found by the downhill simplex: the best of ten Nelder–Mead searches
+([Lagarias 1998](#ref-lagarias1998), as MATLAB's `fminsearch` documents it). The optimum is
+degenerate (permuting or flipping axes leaves $\Phi$ unchanged) and the search is chaotic: a
+different rounding of the potential gives, from the third basis on, a different sequence with
+the same potentials to about $10^{-6}$ (relative). The table is therefore shipped as data, and
+never regenerated at run time. Its 50 bases are the previous implementation's table, the output
+of a single run of this procedure, kept as data so that analyses keep their results;
+[`tests/idt_reference.py`](tests/idt_reference.py) writes them into
+[`MatchGradeIDTAxes.cpp`](MatchGradeIDTAxes.cpp) (`table --from FILE`), and its `generate`
+command runs the procedure offline, from starts drawn from SplitMix64 (state 0). The tests check
+that every basis is orthonormal, that the first is the identity, and that each later basis is a
+local minimum of $\Phi$ against the bases before it: no rotation of $10^{-3}$ or $10^{-2}$ rad
+lowers it. The second basis is the matrix $B_6$ below with the sign of its third coordinate
+flipped, up to the signs and the order of its axes. The paper's Table A.2, cited here for
+comparison only, prints the first 12 bases of a sequence of the same kind: the shipped bases 1 to
+7 are that table's under one signed permutation of the coordinates, to $6 \times 10^{-5}$ (the
+table prints six decimals), and bases 8 to 12 are other local minima, whose potentials are
+within $5 \times 10^{-5}$ (relative) of the table's.
+
+**Random**: iteration 0 uses six axes, the RGB axes and the rows of
 
 ```math
 B_6 = \frac{1}{3}\begin{pmatrix} 2 & 2 & -1 \\ 2 & -1 & 2 \\ -1 & 2 & 2 \end{pmatrix},
 ```
 
-so $`R_1 = [I;\ B_6]`$, and iteration $k \ge 2$ uses $`R_k = R_1\,Q_k`$, with $Q_k$ the Gram–Schmidt
-orthonormalisation, row by row, of a $3 \times 3$ matrix of standard normal draws filled row by row.
-The draws come from SplitMix64 started from the state Seed (0 by default): each normal is
-$`\sqrt{-2 \ln u_1}\,\cos(2\pi u_2)`$ from two outputs mapped to $(0, 1]$ as
-$(\lfloor X / 2^{11} \rfloor + 1)\cdot 2^{-53}$. MATLAB's own random stream cannot be reproduced
-outside MATLAB, so neither sequence is MATLAB's draw for draw; both are the same on every platform.
-In `pitie.py`, `generate_rotations` makes the optimised table and `random_rotations` the random
-sequence.
+so $R_1 = [I; B_6]$; each later iteration uses $R_1 Q$, where $Q$ is a random orthogonal matrix: nine
+standard normals by the Box–Muller transform (cosine branch, from two SplitMix64 outputs mapped to
+$(0, 1]$ by $(\lfloor X / 2^{11} \rfloor + 1)\, 2^{-53}$), filled row by row and orthonormalised
+by modified Gram–Schmidt in one pass. The generator starts from Seed (a negative value is taken as
+0), so the sequence is reproducible on every platform up to the last bits of `log` and `cos`. Random iterations cost
+about twice as much as Optimised ones, for six axes instead of three.
 
 ### 12.4 The working space
 
-Code: [`encode`](pitie.h#L606-L617).
-
-The published code assumes display values in $[0, 1]$. On scene-linear plates it breaks in two ways:
-a range that reaches about 2 or more makes $\max + \epsilon_{\mathrm r}$ round back to $\max$, so a
-sample can fall outside the last bin centre, and 300 bins over a range of about 15 put the shadows
-into two or three bins. Working Space therefore chooses the encoding that the transfer runs on:
-**ACEScct**, the default, or **Linear**, which runs on the values as they are and reproduces the
-published method on display-referred clips. ACEScct ([Academy S-2016-001](#ref-acescct)) is defined
-for every real value:
+Working Space chooses the encoding that the transfer runs in. **Linear** uses the values as they
+are. **ACEScct**, the default ([ACEScct](#ref-acescct)), encodes each channel by
 
 ```math
-\mathrm{cct}(x) = \begin{cases} 10.5402377416545\,x + 0.0729055341958355 & x \le 2^{-7} \\ (\log_2 x + 9.72)/17.52 & x > 2^{-7} \end{cases},
-\qquad
-\mathrm{cct}^{-1}(y) = \begin{cases} (y - 0.0729055341958355)/10.5402377416545 & y \le 0.155251141552511 \\ \min\bigl(2^{17.52\,y - 9.72},\ 65504\bigr) & \text{otherwise,} \end{cases}
+\mathrm{cct}(x) = \begin{cases} 10.5402377416545\,x + 0.0729055341958355 & x \le 2^{-7} \\
+(\log_2 x + 9.72)/17.52 & x > 2^{-7} \end{cases}
 ```
 
-The cap at 65504, the largest half-float value, is that of S-2016-001. The analysis encodes every
-sample with $\mathrm{cct}$ before the iterations, and the transport is applied to encoded colours
-and decoded with $\mathrm{cct}^{-1}$. On Tears of Steel plates with a known grade, ACEScct lowers
-the exact transfer's error from 3 to 9 code values to 0.4 to 4.1. In `pitie.py`, `encode` and
-`decode` compute $\mathrm{cct}$ and $\mathrm{cct}^{-1}$, and `idt_space` runs the transfer in a
-working space.
+and decodes with its inverse, capped at 65504 as the standard does; the encoding is defined for
+every real value, so negative values and highlights survive. The samples are encoded before the
+transfer; the bake and the exact application encode a colour, move it, and decode it. The CVIU
+paper notes that the colour space has no consequence when the whole distribution is transferred
+(its section 3), but the histograms have a fixed number of bins over the data's range: on
+scene-linear plates, 300 bins over a range of 10 or more would put all the shadows in two or three
+bins.
 
 ### 12.5 The stored analysis and the bake
 
-Code: [`bakeLut`](pitie.h#L643-L684), [`encodeTransport, PitieTransport::decode`](MatchGradePitie.cpp#L102-L193).
+With Pre LUT on Auto Detect, the task uses the log pre-LUT with ACEScct and the linear one with
+Linear, without the score of section 7; Linear and Logarithmic are honoured as chosen, and Pre
+LUT Used shows the result.
 
-The task writes the block of section 3 with the trust threshold 0 and every node weight 1, so that
-the CDL fit of section 8 uses every node of the baked table; the bake replaces the splat and the
-fill. Its node values come from the transport: node $(i, j, k)$ sits at the position of section 4.1
-or 4.2 in each channel, $\ell_c + t_i(h_c - \ell_c)$ with the linear pre-LUT and
-$\mathrm{lin}\bigl(\ell_c + t_i(h_c - \ell_c)\bigr)$ with the domain in code with the log pre-LUT,
-where $t_i = i/(n - 1)$ and $t_{n-1} = 1$ exactly; the position is encoded to the working space,
-moved through every iteration, decoded, and stored, through $C$ with the log pre-LUT. Nodes outside
-an axis's range, as the corners of the domain usually are, move by the translation of section
-12.2. With Pre LUT on Auto Detect, the task bakes with the log pre-LUT when the working space is
-ACEScct and, a plug-in choice, with the linear pre-LUT when it is Linear, without the score of
-section 7: on
-scene-linear plates the log pre-LUT costs 0.1 to 2.3 code values against the exact transfer, while
-the linear pre-LUT leaves errors of up to 47.
+The task writes the block of section 3 with every node weight 1 and the trust threshold 0, so that
+the CDL fit and the status line count every node as trusted, and with the Source's domain (section
+6.1). Node $i$ along channel $c$ sits at $\ell_c + \bigl(i/(n-1)\bigr)(h_c - \ell_c)$, linearised
+by the Cineon curve with the log pre-LUT (section 3). Each node's colour is encoded, moved through
+every iteration (corners outside an axis's range by the translation of section 12.2), decoded, and
+stored as float32, as a Cineon code with the log pre-LUT. When either clip selects no sample, no
+iteration runs and the task's parameters are not checked: the table is the working space's round trip, close to the identity, and the status
+names the empty clip.
 
-After the CRC-32 that ends the block of section 3, the task appends the transport, so that Apply
-Exact and a later bake at another resolution need no new analysis; the length check of section 3
-then accepts this tail, which a block written by the other Tasks does not have, and its own CRC-32
-covers it. Bit 1 of the flags says that the tail follows. The tail, little-endian like the rest, is
-the working space (uint32: 0 Linear, 1 ACEScct) and the iteration count (uint32), then per iteration
-$K_{\mathrm{ax}}$ and $N_{\mathrm b}$ (uint32 each), $\rho$ (float64), the $3K_{\mathrm{ax}}$ axis
-coefficients, axes as rows (float64), the $K_{\mathrm{ax}}$ values $d_0$ and the $K_{\mathrm{ax}}$
-values $d_1$ (float64), and the $K_{\mathrm{ax}} N_{\mathrm b}$ map values $f$, axis by axis
-(float64), and finally a CRC-32 of the tail. The bin centres and $R^{+}$ are recomputed from these
-when the block is read. With the defaults, the tail is about 73 KB. A tail that the length check
-accepts but that does not decode, with $K_{\mathrm{ax}} \gt 6$, a non-finite value, $d_1 \le d_0$ or
-a singular $R$, refuses the block with the message of section 3. In `pitie.py`, `bake_lut` bakes
-the transport into the table.
-
-After an analysis, the status line gives the task, the pre-LUT and the LUT Resolution, as in the
-other tasks, and counts every node as trusted, since every node of the bake has the weight 1. An
-analysis that the transfer refuses (a parameter it cannot use) clears the stored analysis, and a
-cancelled one keeps the previous analysis, as in the other tasks (section 4.4).
+After the block's CRC comes the *tail*, with flag bit 1 set: the transport, then its own CRC-32.
+Little-endian, in order: the working space (uint32: 0 Linear, 1 ACEScct); the iteration count
+(uint32); then per iteration $K_{ax}$ and $N_b$ (uint32), $\rho$ (float64), the $3K_{ax}$ axis
+coefficients row by row, the $K_{ax}$ values $d_0$ then the $K_{ax}$ values $d_1$, and the
+$K_{ax} N_b$ map values $f$ axis by axis (float64). With the defaults the tail's body is 73 368
+bytes. The bin centres and $R^{+}$ are recomputed from the stored values, so that a reloaded
+transport applies the same arithmetic as the fit. A tail is refused, and with it the whole block
+(the node renders as if never analysed), unless its working space is 0 or 1, every $K_{ax}$ is 1
+to 6 and every $N_b$ 2 to $2^{20}$, every float64 is finite, $d_1 \ge d_0$ on every axis, no $R$ is
+singular, and the body ends exactly after the last iteration.
 
 ### 12.6 The application
 
-Code: [`PitieTransport::apply`](MatchGradePitie.cpp#L196-L211).
-
-Apply, Regrain and Smoothness act only while Task is Match Different Clip (Pitié), the only task
-whose panel shows them. Apply chooses how a Source colour is graded with Transform set to 3D LUT.
-**3D LUT**, the default,
-applies the baked table exactly as the other Tasks do (section 4), with its extension outside the
-domain, and is what the `.csp` and `.cube` exports write. **Exact** applies the transport itself to
-each pixel: the colour is encoded with $\mathrm{cct}$, moved through every iteration as in section
-12.3, with the maps of the stored tail, and decoded, which avoids the table's interpolation error
-and its extension; with a stored analysis that has no transport, made by another task or imported
-(section 11), Exact applies the table. Both honour the mask, Apply Grade to Masked Region and the
-output alpha of
-section 4.3, and Transform set to CDL renders the CDL fitted to the baked table, as in the other
-Tasks. Exact costs about a third of the analysis' work per sample on each rendered pixel, an
-estimated 0.5 to 0.9 s per 2K frame on one core; it runs over the render window, in parallel over
-rows.
+With Apply on 3D LUT, the table renders as for the other tasks (section 4). With Apply on Exact
+(and Transform on 3D LUT), each selected Source pixel is moved by the stored transport instead:
+encoded, moved through every iteration, decoded. A pixel with a non-finite channel becomes NaN in
+all three. The transport is read-only once loaded and applied from the host's render threads
+concurrently, so its result does not depend on threads or tiles. An analysis without a transport
+(another task's, an imported one, or one loaded by a commercial build) applies its table. With
+Transform on CDL, Exact has no effect.
 
 ### 12.7 The regraining
 
-Code: [`regrainSolve, regrain`](pitie.h#L812-L951), [`regrainFrame`](MatchGradePitie.cpp#L283-L323).
-
-The transfer stretches the colour distribution, which can amplify grain and compression noise.
-Regrain, off by default, runs `regrain.m`'s post-process ([Pitié et al. 2007](#ref-pitie2007),
-section 6), which keeps the colours of the graded frame $I_R$ and the gradients of the original
-Source frame $I_0$. Smoothness weighs the smoothness constraint, so a Smoothness of 0 means no
-regraining constraint: the plug-in then bypasses the whole regraining stage, the sRGB encode, the
-clip to $[0, 1]$ and the decode included, and outputs the graded frame unchanged, out-of-range
-values included. That is a choice of the plug-in, which departs from `regrain.m` only where that
-code's weighting degenerates (at $\varsigma = 0$, its $\phi$ below vanishes only where
-$\lVert\nabla I_0\rVert \gt 0$). Otherwise the regraining works on the frames encoded to sRGB and
-clipped to $[0, 1]$, the range its constants assume, and computes, coarse to fine, an image $J$
-that lowers
+Where the transfer stretches the colour range, it raises the grain and the noise of the picture
+with it (the CVIU paper, section 4). The regraining of that section looks for an image $J$ that
+stays close to the graded image $I_R$ where the Source $I_0$ has detail and keeps the Source's
+gradients elsewhere, by lowering the energy (equation 11)
 
 ```math
-\sum_{\text{pixels}} \psi\,\lVert J - I_R \rVert^2 + \phi\,\lVert \nabla J - \nabla I_0 \rVert^2,
-\qquad
-\psi = \min\Bigl(\tfrac{256}{5}\lVert\nabla I_0\rVert,\ 1\Bigr),
-\qquad
-\phi = \frac{30\cdot 2^{-l}}{1 + 10\,\lVert\nabla I_0\rVert / \max(\varsigma, 2^{-52})},
+\sum \psi\,\lVert J - I_R \rVert^2 + \phi\,\lVert \nabla J - \nabla I_0 \rVert^2 .
 ```
 
-with $\varsigma$ the Smoothness (1 by default), $l$ the pyramid level (0 at full size), and
-$\lVert\nabla I_0\rVert$ the norm over the three channels of the central differences
-$I_0(x+1) - I_0(x-1)$ along each axis, the edge pixels repeated. Where the Source is exactly flat,
-$\lVert\nabla I_0\rVert = 0$, so $\psi = 0$ and nothing pulls $J$ towards $I_R$: at every Smoothness
-above 0, an exactly flat area, such as a letterbox bar, a clipped highlight, a computer graphics
-fill or a constant matte, takes its colour from its border, by diffusion through the pyramid, rather
-than its own graded colour. The pyramid halves the frame,
-$\lceil w/2 \rceil \times \lceil h/2 \rceil$, while both halves stay above 20 pixels, for at most
-six levels; frames are resized with MATLAB's documented bilinear `imresize` (a triangle kernel,
-widened to $2/\zeta$ and scaled by $\zeta$ when shrinking by a factor $\zeta$, weights normalised,
-indices mirrored at the borders, vertically first). $J$ starts as $I_0$ and is resized down with it;
-at each level, coarsest first, it takes relaxed Jacobi iterations, 4 at full size, 16 at the next
-level and 32, 64, 64 and 64 at the coarser ones, and is then resized up to the next finer level. One
-iteration sets, at each pixel $c$, with $q$ its four neighbours (right, down, left, up, the edge
-repeated) and $\bar\phi_q = (\phi_q + \phi_c)/2$,
+The names follow equation 11: $\phi$ weights the gradients and $\psi$ the colours. The paper's
+equations 17 to 19 exchange the two names, as equation 11 of the earlier CVMP paper
+([Pitié 2005b](#ref-pitie2005b)) does.
+
+It runs when the task is selected, the analysis is not per-frame, Regrain is on and Smoothness is
+above 0. The plug-in then grades the whole Source frame, regrains it, caches the result for the
+frame and copies the requested window from it. With Smoothness 0 the stage is
+bypassed entirely and the output is the graded frame, bit for bit.
+
+**The frames.** The frames are taken with their top row first. Both $I_0$ (the Source) and $I_R$
+(the graded colour of the pixels that the mask selects, the Source elsewhere) are brought to the
+display domain that the method's constants assume: a non-finite value becomes 0, a finite one is
+clamped to $[0, 1]$ and sRGB-encoded, and the result is rounded to float.
+
+**The weights.** At pyramid level $l$, with $g$ the norm of the central-difference gradient of
+$I_0$ over its three channels (edge pixels repeated at the borders) and $\varsigma$ the
+Smoothness,
 
 ```math
-J'_c = \frac{4}{5}\cdot\frac{\psi_c\,I_{R,c} + \sum_q \bar\phi_q\,\bigl(J_q - I_{0,q} + I_{0,c}\bigr)}{\psi_c + \sum_q \bar\phi_q + 2^{-52}} + \frac{1}{5}\,J_c,
+\psi = \min\Bigl(\frac{256\,g}{5}, 1\Bigr), \qquad
+\phi = \frac{30}{1 + 10\,g/\max(\varsigma, \epsilon)}\; 2^{-l}
 ```
 
-for every pixel from the previous iterate. A non-finite value is taken as 0 by these iterations,
-since it would otherwise spread through them. The output is $J$ decoded from sRGB in each channel
-whose graded value lies in $[0, 1]$, and the graded value elsewhere, a NaN included, which keeps the
-grade without regraining. The regraining applies to the Matched frame whatever it is, the CDL render
-included when Transform is CDL; with Apply Grade to Masked Region on, the pixels that the mask
-leaves out are restored to the Source after it, so that they pass unchanged (section 4.3). Since $J$ couples every pixel to its neighbours, a render with Regrain on grades the
-whole Source frame, its region of definition rather than the render window, regrains it, caches the
-result per frame and per analysis, and returns the requested window; it never runs in the analysis
-and is not part of the exports. It takes 0.12 to 0.14 s per 2K frame on one core, and about 160 MB.
-The regraining pulls the local contrast back to the Source's, so it suits grades that keep the
-contrast: on a grade that changes it, it adds about 11 code values of error. In `pitie.py`,
-`regrain` runs the pyramid, `regrain_solve` the Jacobi iterations of one level and
-`imresize_bilinear` the resize.
+The paper's equations 14 and 12 are $\psi = \min(\lVert\nabla I\rVert/5, 1)$ and
+$\phi = 30/(1 + 10\,\lVert\nabla I\rVert)$, without the gradient's units or its difference scheme.
+The task scales them as the authors' code does: its $\psi$ is $\min(256\,g/5, 1)$ on values in
+$[0, 1]$, which reads the threshold of 5 on a scale of about 8-bit code values; the gradient in
+$\phi$ is divided by the Smoothness; and $\phi$ halves at each coarser level. Equation 13 (and
+the CVMP paper's equation 8), a $\psi$ driven by the slope of the map, is not used: the CVIU paper
+gives equation 14 for colour pictures, where that slope is hard to obtain.
+
+**The iterations.** Each iteration is a relaxed Jacobi step over every pixel $c$ and channel, from
+the previous iterate only, with the four neighbours $q$ (right, down, left, up; edge pixels
+repeated, which keeps the paper's boundary condition $\nabla J = \nabla I_0$) and
+$\bar\phi_q = (\phi_q + \phi_c)/2$, the averaged weights of the paper's equation 18:
+
+```math
+J'_c = 0.8\,\frac{\psi_c\, I_{R,c} + \sum_q \bar\phi_q \bigl( (J_q - I_{0,q}) + I_{0,c} \bigr)}
+                {\psi_c + \sum_q \bar\phi_q + \epsilon} + 0.2\, J_c .
+```
+
+The fraction is the solution, at pixel $c$, of the discrete Euler–Lagrange equation of the energy,
+$\psi J - \operatorname{div}(\phi \nabla J) = \psi I_R - \operatorname{div}(\phi \nabla I_0)$. The
+paper's equation 20 is the plain Jacobi step, and both papers suggest SOR or Gauss–Seidel with
+multigrid;
+the relaxation by 0.2 and the pyramid below follow the authors' code.
+
+**The pyramid.** $J$ starts as $I_0$. A level of $w \times h$ pixels has a coarser level of
+$\lceil w/2 \rceil \times \lceil h/2 \rceil$ when both halves exceed 20 pixels, up to six levels;
+the coarser level's images are bilinear resizes of this level's. Coarse to fine, each level's
+solution is resized up and replaces the next finer level's $J$, which then runs its own
+iterations: 4 at full size, 16, 32, then 64 at the three coarsest levels, the schedule of the
+authors' code. The resize is separable, vertical first, with the weights that MATLAB's
+documentation gives for `imresize` with the bilinear kernel and its default antialiasing (the
+triangle widened by $1/s$ when shrinking by $s$) and symmetric padding at the borders.
+
+**The output.** A channel whose graded value is in $[0, 1]$ takes the sRGB decoding of $J$
+(not clamped); a channel whose graded value is outside $[0, 1]$, or not finite, keeps the graded
+value, since the regraining's domain cannot hold it. Pixels that the mask leaves out are the
+Source's, and the alpha is the Source's. Where the Source is exactly flat ($g = 0$, so $\psi = 0$),
+nothing pulls $J$ towards the graded colour: letterbox bars, clipped highlights and constant
+mattes take their colour from their borders by diffusion through the pyramid. A 2048 × 1080 frame
+takes about 0.5 s on one core, with a peak of about 400 MB (measured with `test_idt regrain`, its
+input and output frames included).
+
+**The cache.** The plug-in keeps one regrained frame and reuses it while the frame time, the
+render scale, the stored analysis, the Smoothness, the use of Exact, the use of the CDL and its
+terms, the mask mode and a 64-bit hash of the Source frame's pixels are unchanged; concurrent
+render calls for the frame wait for one computation. The regraining is a pure function of its
+inputs, so the cache is exact.
+
+### 12.8 Departures from the papers and the authors' code
+
+1. No one-bin offset: bin coordinate $k$ maps to the centre $u_k$ (section 12.2). The authors'
+   code maps it one bin lower, which shifts every projection by $(d_1 - d_0)/(N_b - 1)$ (with
+   identical clouds, up to $6 \times 10^{-3}$ after ten iterations); no build reproduces that.
+2. The extension outside the range by a translation, where the authors' code gives NaN.
+3. A seeded generator for the Random rotations and for the table's generation, and Gram–Schmidt,
+   instead of MATLAB's random streams and `orth`; the axes have the same distribution.
+4. The ACEScct working space by default (section 12.4).
+5. The subset of $2^{18}$ samples per clip (section 12.1).
+6. The bypass at Smoothness 0, where the regraining's weighting degenerates.
+7. The sRGB domain of the regraining and the per-channel fall-back to the graded value outside
+   $[0, 1]$ (section 12.7).
+8. The fixed table of Optimised rotations, instead of a generation with random starts at each
+   run, and its potential with both distance terms (section 12.3), where the paper's equation 10
+   builds on the minimum distance of its equation 9. The paper's own Table A.2 is made of local
+   minima of the both-terms potential.
+9. The best of the ten Nelder–Mead starts gives each basis of the table. The authors' generator
+   computes the best one but returns the last search's result; the task keeps the best, the
+   nearer to the minimum that the paper's equation 10 defines.
+10. Optimised rotations by default, since the CVIU paper finds that they need fewer iterations
+    (33 % fewer in 3D, its Figure A.8). The ICCV paper had compared random rotations only with
+    simpler fixed sequences, which they outperform in the end. The authors' transfer uses the
+    Random six-axis sets.
+11. A fixed number of iterations, as in the authors' code, where the Algorithm 1 of all three
+    papers iterates until every marginal has converged (section 12.3).
+12. The Relaxation, and the six axes of Random with their least-squares back-projection, from the
+    authors' code; the papers' iteration moves along one orthonormal basis, with the step 1 that
+    the Relaxation's default gives (section 12.3).
+13. The linearly interpolated inverse of damped cumulative histograms on 300 bins (section 12.2),
+    from the authors' code; the papers state the inverse of the cumulative distribution (ICCV
+    equation 1, CVMP and CVIU equation 3), computed with look-up tables.
+14. The regraining's numerics follow the authors' code (section 12.7): the gradient's scheme and
+    units, the Smoothness inside $\phi$, the factor $2^{-l}$, and relaxed Jacobi iterations on a
+    pyramid. The papers leave the first open and suggest SOR or Gauss–Seidel with multigrid.
+15. The Euler–Lagrange equation of the energy (CVIU equation 11) itself, where CVIU equations 17
+    to 19 and CVMP equation 11 exchange $\phi$ and $\psi$ (section 12.7).
+16. The colour form of $\psi$ (CVIU equation 14), not the form driven by the slope of the map
+    (CVIU equation 13, CVMP equation 8), as the CVIU paper advises for colour pictures.
+17. No softened transfer: the ICCV paper matches the $m$-th roots of the marginals,
+    $m \in [1, 6]$, to limit the stretching of the maps when the contents differ. The CVMP and CVIU
+    papers drop it, and the CVIU paper leaves content variations to the regraining.
+18. No PCA kick start: the CVMP paper proposes to align the eigenvectors of the two clouds'
+    covariances first (its equations 4 and 5), as a speed-up; the CVIU paper drops it.
 
 ## 13. Known limitations
 
@@ -1407,7 +1462,7 @@ core directly, and check the rules of this document on designed inputs. The pari
 repository's reference-host test directory `tests/nuke`, render the reference node on the reference
 host, locally, and the plug-in on hostDemo, with the same inputs, and compare the pixels with a
 tolerance that allows for rounding. The third kind checks the implementation of Match Different
-Clip (Pitié) against `pitie.py`, its Python implementation. This section describes each in turn,
+Clip (Pitié) against `idt_reference.py`, its Python implementation. This section describes each in turn,
 then lists what the parity tests do not cover and why.
 
 ### 14.1 The functional tests
@@ -1420,7 +1475,7 @@ CDL fit with free and with locked powers (section 8), the Alpha mask (section 4.
 Frame (section 9), Match Different Clip and its Pitié task, an empty selection (section 6.6), a
 `.csp` written and imported into a fresh node (section 11), and Align Target to Source (section 10).
 
-Three ctests, built with the repository's tests, check what a mean cannot:
+Four ctests, built with the repository's tests, check what a mean cannot:
 
 - `functional_matchgrade_core` rebuilds each basis $E_1$ to $E_{60}$ from the angles and row orders
   of `MatchGradeBases.h`, as section 6.4 states them, and compares it with the plug-in's; checks
@@ -1443,7 +1498,7 @@ Three ctests, built with the repository's tests, check what a mean cannot:
   the compatibility build, the same test checks that the states are left as they are before the
   first begin-edit action, are set by it, and keep following every change after the end-edit
   action ([the companion document, section 2.17](MatchGrade-compat.md#217-the-panel-of-a-node-made-by-a-script)).
-- `functional_matchgrade_pitie_cxx17` and `_cxx20` are the Pitié checks of section 14.3.
+- `functional_matchgrade_idt_cxx17` and `_cxx20` are the Pitié checks of section 14.3.
 
 ### 14.2 The parity tests
 
@@ -1516,33 +1571,43 @@ non-commercial mode, which runs the tests, does not load third-party plug-ins.
 
 ### 14.3 Match Different Clip (Pitié)
 
-`MatchGrade/tests/test_pitie.cpp`, built against `pitie.h` as C++17 and as C++20 with every
-optimisation on, runs the transfer on the synthetic cases that `MatchGrade/tests/cpp_check.py`
-writes, and the script compares the moved samples, the baked tables and the regrained frames with
-those of `pitie.py`: synthetic clouds with each rotation choice, weights, a relaxation below 1,
-fewer bins and the log pre-LUT, a constant channel baked with the log pre-LUT, display images,
-scene-linear plates in both working spaces, and the subset of section 12.1 with both seeds, which
-must agree index for index. The random rotations are compared one for one. The optimised table of
-`pitie.h` is compared by its potentials $\Phi$ (section 12.3), within $10^{-6}$ relative, and by the
-orthonormality of its bases: its optimum is degenerate, since bases that differ by the signs or the
-order of their axes, and other symmetric choices, have the same potential, so `pitie.py`'s
-regeneration of the table can land on another of them on another platform. The checks then run the
-model with the shipped table. A Smoothness of 0 is checked for the same bypass as in section 14.1,
-at both implementations' level.
+The task's code has a reference of its own,
+[`tests/idt_reference.py`](tests/idt_reference.py): NumPy in double precision, written from the
+same specification as the C++ but separately from it, vectorised where the C++ loops. The ctests
+`functional_matchgrade_idt_cxx17` and `functional_matchgrade_idt_cxx20` build
+[`tests/test_idt.cpp`](tests/test_idt.cpp) with `MatchGradeIDT.cpp`, `MatchGradeIDTAxes.cpp` and
+`MatchGradeRegrain.cpp`, as C++17 and as C++20 with the plug-ins' code generation, and
+[`tests/idt_check.py`](tests/idt_check.py) runs it on synthetic cases and compares the results
+with the reference's. They need a Python 3 with NumPy (`MATCHGRADE_REQUIRE_NUMPY` makes its absence
+a configuration error) and take under a minute.
 
-The tolerance is $10^{-6}$ of the range on scene-linear data and $10^{-10}$ on display data, which
-allows for fused multiply-adds moving a sample across a bin edge. It holds on plate-like data: the
-test's synthetic plate has areas of highlights, two highlight colours and texture, as real plates
-do. Two conditions break it, and the test avoids both. A lone sample in a far bin of a heavy-tailed
-cloud, such as a log-normal one in the linear working space, moves by up to about $10^{-5}$ of the
-range when a fused multiply-add moves it across a bin edge, 3 samples of 30,000 in the case that
-was measured. And a table node that coincides with the brightest pixel in all three channels sits
-on the edge of every projection's range, where the map is ill-conditioned: a relative change of
-$10^{-13}$ in the input moved such a node by 10 %. The same test runs both implementations with the
-published bin offset of section 12.2, the only place where that offset exists, and compares them
-with each other; `pitie.py`'s published-offset mode was itself checked once against the published
-MATLAB code under GNU Octave (within $3\times 10^{-13}$), a check that is not part of the plug-in's
-tests.
+- The subset of section 12.1, with both states on 300 000 samples: the same indices.
+- The Random rotations of seeds 2 and 5: within $10^{-12}$ per coefficient.
+- The Optimised table: each basis orthonormal within $10^{-12}$, the identity first, and each
+  later basis a local minimum of the potential (section 12.3): none of 52 rotations (26
+  directions, by $10^{-3}$ or $10^{-2}$ rad) lowers it.
+- Analyses of display-referred clouds (Optimised, and Random with seeds 2 and 5; 20 iterations,
+  Relaxation 0.7, 128 bins, the log pre-LUT), of a cloud with a constant channel, of
+  scene-linear clouds in both working spaces, and with 0 iterations: the moved samples, the exact
+  application to colours inside and outside the domain, and the baked table agree within
+  $10^{-10}$ of each channel's range on display data and $10^{-6}$ on scene-linear data, the
+  float32 table also within 2 float ulp.
+- The bilinear resize, and the regraining of a textured frame with a NaN and of a frame with a
+  flat bar and values above 1, at Smoothness 1 and 0.4, and of a 400 × 352 frame, whose pyramid
+  reaches its fifth level, at Smoothness 1: within 4 float ulp, with NaN at the same pixels.
+  Smoothness 0 gives the graded frame, bit for bit.
+- `test_idt self`: the decoder's refusals (axis and bin counts, singular axes, a reversed range,
+  non-finite values, truncated or longer tails), a zero-width range, which is accepted and maps as
+  the identity, the round trip of a tail, the size of a default tail, the invalid settings and
+  the cancellation.
+
+The bounds allow for rounding: summation orders alone move the samples by about $10^{-14}$ of the
+range, and a sample that crosses a bin edge under fused multiply-adds moves one count between two adjacent
+bins of a histogram. Two situations break them and the cases avoid them: a lone sample in a far bin of a
+heavy-tailed cloud, and a table node that coincides with the brightest sample in all three
+channels (on the edge of every range). The rendertest case "MatchGrade different clip Pitie" and
+`functional_matchgrade_hostdemo` (Smoothness 0 renders as Regrain off, and the panel states with
+the task selected) cover the plug-in around the code.
 
 ### 14.4 What the parity tests do not cover
 
@@ -1760,7 +1825,7 @@ reproduce them:
   reading of the exports through OpenColorIO (section 11);
 - the rendertest "different clip", for the 1D transfer's tie allowance (section 6.3);
 - `doc/figures.py`, for Figure 1 (section 5.5);
-- `test_pitie.cpp` with `cpp_check.py`, for the tolerances of Match Different Clip (Pitié)
+- `test_idt.cpp` with `idt_check.py`, for the tolerances of Match Different Clip (Pitié)
   (section 14.3).
 
 The figures of section 13 on real footage, on the recorded clips and on the alignment's warped
@@ -1774,8 +1839,9 @@ plates have no check in the repository (section 14.4).
 - <a id="ref-colourtransfer"></a>F. Pitié, [frcs/colour-transfer](https://github.com/frcs/colour-transfer),
   the authors' MATLAB code, GPL-2.0, commit
   [50397f0](https://github.com/frcs/colour-transfer/tree/50397f0): `colour_transfer_IDT.m`,
-  `pdf_transfer.m`, `generate_rotations.m` and `regrain.m`; `pitie.h` and `pitie.py` port it,
-  under GPL-2.0 or any later version with the author's permission. [↩ §12](#12-match-different-clip-pitié)
+  `pdf_transfer.m`, `generate_rotations.m` and `regrain.m`, the origin of the method. The task's
+  code is a clean-room implementation, written from a specification of its behaviour; none of it
+  is derived from the MATLAB code. [↩ §12](#12-match-different-clip-pitié)
 - <a id="ref-gortler1996"></a>S. J. Gortler, R. Grzeszczuk, R. Szeliski and M. F. Cohen, "The
   Lumigraph", Proceedings of SIGGRAPH 96, pp. 43–54, 1996, section 3.3 (pull-push hole filling).
   [doi:10.1145/237170.237200](https://doi.org/10.1145/237170.237200).
@@ -1800,10 +1866,13 @@ plates have no check in the repository (section 14.4).
   reader), and `FileFormatCC.cpp`, `FileFormatCCC.cpp`, `FileFormatCDL.cpp` and `cdl/CDLParser.cpp`
   in the same directory (the CDL files). [↩ §4.5](#45-the-cdl-render) [↩ §11](#11-export-and-import)
 - <a id="ref-pitie2005"></a>F. Pitié, A. C. Kokaram and R. Dahyot, "N-Dimensional Probability
-  Density Function Transfer and its Application to Colour Transfer", Tenth IEEE International
+  Density Function Transfer and its Application to Color Transfer", Tenth IEEE International
   Conference on Computer Vision (ICCV 2005), vol. 2, pp. 1434–1439, 2005.
   [doi:10.1109/ICCV.2005.166](https://doi.org/10.1109/ICCV.2005.166).
   [↩ §6](#6-match-different-clip) [↩ §12](#12-match-different-clip-pitié)
+- <a id="ref-pitie2005b"></a>F. Pitié, A. C. Kokaram and R. Dahyot, "Towards Automated Colour
+  Grading", 2nd IEE European Conference on Visual Media Production (CVMP 2005), pp. 117–125,
+  2005. [↩ §12.7](#127-the-regraining)
 - <a id="ref-pitie2007"></a>F. Pitié, A. C. Kokaram and R. Dahyot, "Automated Colour Grading Using
   Colour Distribution Transfer", Computer Vision and Image Understanding 107(1–2), pp. 123–137,
   2007. [doi:10.1016/j.cviu.2006.11.011](https://doi.org/10.1016/j.cviu.2006.11.011).
