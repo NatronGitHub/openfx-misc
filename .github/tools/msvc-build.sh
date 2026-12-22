@@ -6,8 +6,8 @@
 #   .github/tools/msvc-build.sh [--no-standalone] [--hostdemo EXPAT_PREFIX] [--osmesa OSMESA_DIR]
 #       x64|arm64x [OUTDIR]
 # Run from the top of the source tree, in Git for Windows' bash (its sh patches CImg.h), in an
-# MSVC environment (cl, link and dumpbin in the PATH, e.g. ilammy/msvc-dev-cmd): x64 for x64,
-# the ARM64 tools (amd64_arm64 cross, or arm64 native) for arm64x.
+# MSVC environment (cl, link and dumpbin in the PATH, e.g. SupportExt's .github/actions/msvc-dev):
+# x64 for x64, the ARM64 tools (the x64-hosted cross tools, or the native ones) for arm64x.
 # - x64: OUTDIR/install/OFX/Plugins, bundles with Contents/Win64;
 # - arm64x: an ARM64 build, then an Arm64EC build linked with its objects into Arm64X binaries
 #   (cmake/OFXMiscArm64X.cmake): bundles with Contents/Win-arm64ec (the Arm64X binary, for Arm64EC

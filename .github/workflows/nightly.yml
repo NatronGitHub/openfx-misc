@@ -78,7 +78,7 @@ env:
   # The osmesa-install release of the prebuilt MSVC OSMesa of windows_msvc's x64 OSMesa Shadertoy:
   # as release.yml's OSMESA_RELEASE (the OSMESA_INSTALL_RELEASE repository variable, else the same
   # default: update both together), its asset listed in .github/parameters/osmesa-install.sha256
-  OSMESA_RELEASE: ${{ vars.OSMESA_INSTALL_RELEASE || 'osmesa-mesa-25.0.7-llvm-19.1.7-r4' }}
+  OSMESA_RELEASE: ${{ vars.OSMESA_INSTALL_RELEASE || 'osmesa-mesa-25.0.7-llvm-19.1.7-r7' }}
   # Natron's testing bundles of Windows MSVC and macOS arm64 (README.md's "Natron's testing
   # bundles"; see windows_msvc and macos below), and the weekly packages, are uploaded for the
   # scheduled and manual runs on master of this repository only: never for other branches, tags
@@ -708,7 +708,7 @@ jobs:
             msvc: x64
             platform: windows-x86_64-msvc
           - arch: arm64x
-            msvc: amd64_arm64 # the ARM64 cross tools (cl -arm64EC: Arm64EC)
+            msvc: arm64 # the x64-hosted ARM64 cross tools (cl -arm64EC: Arm64EC)
             platform: windows-arm64x-msvc
     steps:
       - name: Checkout branch
@@ -728,7 +728,7 @@ jobs:
         if: matrix.arch == 'x64'
         run: .github/tools/fetch-osmesa.sh "$OSMESA_RELEASE" windows-msvc-mt-x86_64 "$PWD/osmesa"
       - name: Set up MSVC (${{ matrix.msvc }})
-        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        uses: ./SupportExt/.github/actions/msvc-dev
         with:
           arch: ${{ matrix.msvc }}
       - name: Build
@@ -892,8 +892,8 @@ jobs:
         with:
           submodules: true
           persist-credentials: false
-      - name: Set up MSVC (ARM64)
-        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+      - name: Set up MSVC (ARM64, x64-hosted tools under emulation)
+        uses: ./SupportExt/.github/actions/msvc-dev
         with:
           arch: arm64
       - name: Download the arm64x downloads
@@ -922,27 +922,11 @@ jobs:
           done
           # (test-results/: the test results published with the weekly packages)
           mkdir -p test-results
-          {
-            status=0
-            # (and Natron's testing bundles, when they are made: NatronTesting)
-            for d in unpacked/*/ ${NATRON_TESTING_DIR:-}; do
-              for t in arm64:Win-arm64 arm64:Win-arm64ec arm64ec:Win-arm64ec; do
-                g="$d: ofxload-${t%%:*}.exe, ${t##*:}"
-                echo "::group::$g"
-                OFXLOAD=./ofxload-${t%%:*}.exe LOADTEST_ARCHDIR=${t##*:} .github/tools/loadtest.sh "$d" | tee "$RUNNER_TEMP/loadtest-group.log" ||
-                    status=1
-                echo "::endgroup::"
-                # a group without ofxload's summary line failed, whatever its exit status (the 2026-12-12 run
-                # printed nothing for one group and passed, #789)
-                # (grep reads the file itself: "tr | grep -q" could die of SIGPIPE under pipefail)
-                if ! grep -Eq $'^[0-9]+ binaries, [0-9]+ plugins, [0-9]+ errors\r?$' "$RUNNER_TEMP/loadtest-group.log"; then
-                    echo "::error::load test $g: no \"N binaries, N plugins, N errors\" summary line"
-                    status=1
-                fi
-              done
-            done
-            exit $status
-          } 2>&1 | tee test-results/loadtest.txt
+          # (and Natron's testing bundles, when they are made: NatronTesting; loadtest-arm64x.sh: a
+          # group without ofxload's summary line fails, and a group whose shell died before ofxload
+          # started is run once more, #789)
+          # shellcheck disable=SC2086 # (NATRON_TESTING_DIR: empty, or one directory)
+          .github/tools/loadtest-arm64x.sh unpacked/*/ ${NATRON_TESTING_DIR:-} 2>&1 | tee test-results/loadtest.txt
       - name: Download hostDemo (x64)
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:

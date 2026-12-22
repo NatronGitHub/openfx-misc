@@ -18,8 +18,8 @@ for o in BUILD_MISC OFXMISC_STANDALONE_BUNDLES OSMESA_PKGCONFIG_STATIC OSMESA_LI
         status=1
     fi
 done
-for f in .github/tools/lib.sh .github/tools/loadtest.sh .github/tools/smoketest.sh \
-         .github/tools/smoketest_lists.py .github/tools/ofxload.cpp; do
+for f in .github/tools/lib.sh .github/tools/loadtest.sh .github/tools/loadtest-arm64x.sh \
+         .github/tools/smoketest.sh .github/tools/smoketest_lists.py .github/tools/ofxload.cpp; do
     if [ ! -f "$f" ]; then
         echo "ERROR: $PWD/$f not found"
         status=1
@@ -57,6 +57,13 @@ fi
 # the x86-64-v2 build of the MSVC x64 bundles (msvc-build.sh: openfx's OFX_X86_64_V2)
 if ! grep -qs OFX_X86_64_V2 openfx/cmake/OpenFX.cmake; then
     echo "ERROR: $PWD/openfx/cmake/OpenFX.cmake has no OFX_X86_64_V2 (msvc-build.sh x64)"
+    status=1
+fi
+# the MSVC developer environment of release.yml's MSVC jobs: SupportExt's composite action, which
+# they use from the source's SupportExt (./SupportExt/.github/actions/msvc-dev), not from the
+# release tools
+if [ ! -f SupportExt/.github/actions/msvc-dev/action.yml ]; then
+    echo "ERROR: $PWD/SupportExt/.github/actions/msvc-dev/action.yml not found (the MSVC jobs' environment)"
     status=1
 fi
 for v in OFXLOAD LOADTEST_ARCHDIR; do

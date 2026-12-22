@@ -1,7 +1,8 @@
 #!/bin/bash
 # Download and unpack a prebuilt OSMesa + LLVM of an osmesa-install binary release, for the
 # OSMesa variant of Shadertoy (release.yml: macOS, Windows MSVC x64, and Linux when its asset is
-# listed, else Linux builds it, build-osmesa.sh; nightly.yml: Windows MSVC x64).
+# listed, else Linux builds it, build-osmesa.sh; nightly.yml: Windows MSVC x64; ci.yml: the Linux
+# and UCRT64 testing bundles of Natron).
 #
 # Usage (from the top of the source tree):
 #   .github/tools/fetch-osmesa.sh --check TAG PLATFORM   exit 0 if the asset is listed in
@@ -65,7 +66,7 @@ dest=$(cd "$dest" && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/fetch-osmesa.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 echo "Downloading $url"
-curl -fsSL --retry 3 -o "$work/$asset" "$url"
+curl -fsSL --retry 3 --retry-all-errors -o "$work/$asset" "$url"
 actual=$(sha256_of "$work/$asset")
 if [ "$actual" != "$expected" ]; then
     echo "ERROR: SHA256 of $asset is $actual, expected $expected ($sums)"

@@ -10,10 +10,12 @@ name: Continuous Integration tests
 # --ofx14) and in an OFX 1.1 host (--ofx11); nightly.yml runs the first two on macOS too. The
 # tests in Natron (NatronRenderer) are in Natron-Tests (plugins/openfx-misc), which tests the
 # plug-ins bundled in Natron's packages: https://github.com/NatronGitHub/Natron-Tests. Windows
-# runs only the smoke test (smoketest.sh --quick, the OpenGL plug-ins also on Mesa llvmpipe);
+# runs only the smoke test (smoketest.sh --quick, the OpenGL plug-ins also on Mesa llvmpipe), and
+# the render test of the OSMesa Shadertoy of Natron's testing bundles;
 # nightly.yml's UCRT64 C++20 job runs the whole render test on Windows (#479).
 # Linux also gets a Rocky Linux 9 build (build_linux_rocky9), as the binary release's: the
-# testing bundles of Natron's CI (below), with load, unload, bundle (EL9 baseline) and smoke tests.
+# testing bundles of Natron's CI (below), with load, unload, bundle (EL9 baseline) and smoke tests,
+# and the render test of their OSMesa Shadertoy.
 # macOS runs only after Linux and Windows pass, and is informative: a red or missing
 # macOS check does not block merging (macOS arm64 runners are scarce).
 # Windows on Arm: an MSVC Arm64X build (build_windows_msvc_arm64x), as the weekly Windows builds.
@@ -50,8 +52,11 @@ name: Continuous Integration tests
 # runs on master), the Rocky Linux 9 and MSYS2 UCRT64 jobs also upload the bundles that Natron's CI
 # tests with, as the artifacts openfx-misc-build-rocky9-testing and
 # openfx-misc-build-windows_ucrt64-testing (kept 7 days). natron-testing.yml then publishes them as
-# the assets of the natron_testing release (the MSVC ones come from nightly.yml). No extra build:
-# they are the bundles that the job has just tested. The Ubuntu job makes none.
+# the assets of the natron_testing release (the MSVC ones come from nightly.yml). No extra build
+# of Misc and CImg: they are the bundles that the job has just tested. Their Shadertoy is the
+# OSMesa one (CPU rendering, as in the binary releases): a Shadertoy-only build with
+# osmesa-install's prebuilt OSMesa and LLVM (OSMESA_RELEASE below), load- and render-tested in
+# the same job. The Ubuntu job makes none.
 #
 # Merge queue (merge_group): a pull request added to master's merge queue is tested on top of master
 # and of the pull requests ahead of it in the queue, on a temporary branch gh-readonly-queue/master/...,
@@ -101,10 +106,10 @@ on:
       # changes job when that job is skipped, collect tests/nuke without running it)
       - 'tests/nuke/**'
       - 'tests/resolve/**'
-      # the other workflows and their parameters
+      # the other workflows and their parameters (not osmesa-install.sha256: the testing bundles'
+      # OSMesa Shadertoy reads it)
       - .github/workflows/nightly.yml
       - .github/workflows/natron-testing.yml
-      - .github/parameters/osmesa-install.sha256
       - .github/parameters/release-python-requirements.txt
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -163,6 +168,14 @@ env:
   CCACHE_COMPILERCHECK: content
   CCACHE_LAUNCHERS: -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
+  # The OSMesa Shadertoy of Natron's testing bundles (see the header): osmesa-install's prebuilt
+  # static OSMesa and LLVM (.github/tools/fetch-osmesa.sh), the release of nightly.yml and
+  # release.yml (the OSMESA_INSTALL_RELEASE repository variable, else their default: update the
+  # three together), whose assets are pinned in .github/parameters/osmesa-install.sha256; built
+  # alone (no Misc, no CImg), as release.yml's Shadertoy-only builds.
+  OSMESA_RELEASE: ${{ vars.OSMESA_INSTALL_RELEASE || 'osmesa-mesa-25.0.7-llvm-19.1.7-r7' }}
+  SHADERTOY_OSMESA_OPTIONS: -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DBUILD_TESTING=OFF -DBUILD_MISC=OFF -DBUILD_CIMG_PLUGINS=OFF -DUSE_OSMESA=ON -DOSMESA_PKGCONFIG_STATIC=ON
+
 defaults:
   run:
     shell: bash -eo pipefail {0}
@@ -217,7 +230,7 @@ jobs:
           HEAD_SHA: ${{ github.event.merge_group.head_sha }}
           CI_SKIP: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci:skip') }}
           # the push trigger's paths-ignore, as one extended regular expression on the whole path
-          IGNORED: '^(Documentation/.*|.*\.md|README-hosts\.txt|gpl-header-c\.txt|\.gitignore|tests/(nuke|resolve)/.*|\.github/workflows/(nightly|natron-testing)\.yml|\.github/parameters/(osmesa-install\.sha256|release-python-requirements\.txt))$'
+          IGNORED: '^(Documentation/.*|.*\.md|README-hosts\.txt|gpl-header-c\.txt|\.gitignore|tests/(nuke|resolve)/.*|\.github/workflows/(nightly|natron-testing)\.yml|\.github/parameters/release-python-requirements\.txt)$'
         run: |
           files="$RUNNER_TEMP/changed-files"
           raw="$RUNNER_TEMP/changed-raw"
@@ -416,6 +429,15 @@ jobs:
       - name: Test lib.sh's Windows time limit (offline)
         # run_with_watchdog and kill_tree, the Windows path forced, with stub ps and taskkill
         run: .github/tools/tests/regression/watchdog-test.sh
+      - name: Test publish-natron-testing.sh (offline)
+        # natron-testing.yml's publication of a source run without testing artifacts, with a stub gh
+        run: .github/tools/tests/regression/publish-natron-testing-test.sh
+      - name: Test loadtest-arm64x.sh (offline)
+        # the Windows on Arm load test's groups (nightly.yml, release.yml), with a stub loadtest.sh (#789)
+        run: .github/tools/tests/regression/loadtest-arm64x-test.sh
+      - name: Test render-shadertoy-osmesa.sh's failed and hung renders (offline)
+        # with a stub hostDemo: a render that hung after its report is run once more, with a warning
+        run: .github/tools/tests/regression/render-shadertoy-osmesa-test.sh
       - name: Install Ubuntu system packages
         # libexpat1-dev: openfx's HostSupport (hostDemo) uses the system expat; libegl1, libegl-mesa0,
         # libgl1-mesa-dri: EGL and Mesa llvmpipe, for hostDemo --gpu=opengl (Shadertoy, TestOpenGL);
@@ -565,10 +587,13 @@ jobs:
   # they load on the systems Natron 2.6 supports (EL9, glibc 2.34) and bundle none of the system
   # libraries (glibc, libstdc++, libgcc_s, libgomp, libGL): openfx's linuxCheckBundle.sh checks
   # them against its EL9 baseline, with the symbol-version limits that the Ubuntu job turns off.
-  # Shadertoy is OpenGL only (no OSMesa, as in every testing bundle). Every change builds and tests
-  # them (a PR that breaks this build fails before it is merged); on master they are uploaded as
-  # the artifact openfx-misc-build-rocky9-testing, which natron-testing.yml publishes.
-  # Rolling: dnf (rocky9-setup.sh) in the digest-pinned container
+  # Their Shadertoy is the OSMesa one, as the binary release's (with osmesa-install's prebuilt
+  # linux-x86_64 OSMesa, which bundles no library): a Shadertoy-only build, checked, load-, unload-
+  # and render-tested here. Every change builds and tests them (a PR that breaks this build fails
+  # before it is merged); on master they are uploaded as the artifact
+  # openfx-misc-build-rocky9-testing, which natron-testing.yml publishes.
+  # Rolling: dnf (rocky9-setup.sh) in the digest-pinned container; the prebuilt OSMesa is pinned
+  # (osmesa-install.sha256)
   build_linux_rocky9:
     name: Build Rocky Linux 9 (Natron testing bundles)
     # no CI on draft pull requests, nor on pull requests and merge groups whose changes don't need it
@@ -577,7 +602,7 @@ jobs:
     # the skipped changes job would skip this job on every other event too.
     needs: changes
     if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.changes.outputs.full != 'false' }}
-    timeout-minutes: 40
+    timeout-minutes: 50
     runs-on: ubuntu-24.04
     # the container of release.yml's build_linux, by digest (the step "Same container as
     # release.yml" checks that they match)
@@ -607,7 +632,7 @@ jobs:
             exit 1
           fi
       - name: Install Rocky Linux packages
-        # release.yml's (.github/tools/rocky9-setup.sh), and the OpenGL headers (no OSMesa here)
+        # release.yml's (.github/tools/rocky9-setup.sh), and the OpenGL headers
         run: |
           .github/tools/rocky9-setup.sh base
           .github/tools/rocky9-setup.sh gl
@@ -643,32 +668,60 @@ jobs:
           cmake -S . -B build -G Ninja $CMAKE_OPTIONS $CCACHE_LAUNCHERS -DOFX_DEPLOY_BUNDLES=ON -DOFX_BUILD_HOSTDEMO=ON
           cmake --build build -j4
           cmake --install build --prefix "$PWD/install"
+      - name: Download the prebuilt OSMesa
+        # osmesa-install's linux-x86_64 OSMesa and LLVM (OSMESA_RELEASE), checked against
+        # .github/parameters/osmesa-install.sha256, as release.yml's build_linux
+        run: .github/tools/fetch-osmesa.sh "$OSMESA_RELEASE" linux-x86_64 /opt/osmesa-prebuilt
+      - name: Build Shadertoy with OSMesa (the testing bundles' Shadertoy)
+        # as release.yml's build_linux (--as-needed: only the libraries of llvm-config --system-libs
+        # that LLVM's code in Shadertoy uses)
+        run: |
+          cmake -S . -B build-shadertoy-osmesa -G Ninja $SHADERTOY_OSMESA_OPTIONS $CCACHE_LAUNCHERS -DOFX_DEPLOY_BUNDLES=ON \
+              -DOSMESA_PATH=/opt/osmesa-prebuilt/osmesa -DLLVM_PATH=/opt/osmesa-prebuilt/llvm \
+              -DOSMESA_LICENSES_DIR=/opt/osmesa-prebuilt/licenses -DCMAKE_MODULE_LINKER_FLAGS=-Wl,--as-needed
+          cmake --build build-shadertoy-osmesa -j4
+          cmake --install build-shadertoy-osmesa --prefix "$PWD/install-shadertoy-osmesa"
+          # Shadertoy.ofx.bundle only, with OSMesa
+          [ "$(ls install-shadertoy-osmesa/OFX/Plugins)" = Shadertoy.ofx.bundle ]
+          grep -x 'USE_OSMESA:BOOL=ON' build-shadertoy-osmesa/CMakeCache.txt
       - name: Check bundles (linuxCheckBundle.sh, EL9 baseline)
         # as release.yml: no bundled system library, symbol versions no newer than Rocky 9's
         # runtime (glibc 2.34, GCC 11), no GLIBC_PRIVATE, GLIBC_ABI_* or DT_RELR
         run: |
           check=$(sed -n 's/^OFX_LINUX_CHECK_BUNDLE:[A-Z]*=//p' build/CMakeCache.txt)
-          "$check" install/OFX/Plugins
+          "$check" install/OFX/Plugins install-shadertoy-osmesa/OFX/Plugins
       - name: Functional tests (ctest)
         # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), a few milliseconds;
         # MatchGrade's Pitie check against pitie.py, where NumPy is installed (Ubuntu, UCRT64, macOS), under a minute
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
       - name: Load test
-        run: .github/tools/loadtest.sh install
+        run: |
+          .github/tools/loadtest.sh install
+          .github/tools/loadtest.sh install-shadertoy-osmesa
       - name: Unload test
-        run: .github/tools/unloadtest.sh install
+        # the OSMesa Shadertoy has thread-local variables (the static Mesa and LLVM): a known
+        # limitation, reported as a warning, as in release.yml
+        run: |
+          .github/tools/unloadtest.sh install
+          .github/tools/unloadtest.sh --known-tls https://github.com/NatronGitHub/openfx-misc/blob/master/README.md#binary-downloads \
+              install-shadertoy-osmesa/OFX/Plugins/Shadertoy.ofx.bundle
       - name: Smoke test (hostDemo, all plug-ins)
         # on the CPU (the container has no OpenGL driver: the OpenGL-only plug-ins are described
         # only); the Ubuntu job also renders with OpenGL, and runs the render tests
         timeout-minutes: 15
         run: .github/tools/smoketest.sh --quick install
+      - name: Render test of the OSMesa Shadertoy
+        # as release.yml: describe it without an OpenGL context, render each context and depth on
+        # the CPU, and every preset (no compile error, no NaN)
+        timeout-minutes: 15
+        run: .github/tools/render-shadertoy-osmesa.sh install-shadertoy-osmesa/OFX/Plugins install/bin/hostDemo
       - name: Natron's testing bundles
         if: env.NATRON_TESTING == 'true'
-        # Misc, CImg and Shadertoy at the root, as Natron unzips them, and openfx-misc-testing/
-        # (README.txt and the licenses): README.md's "Natron's testing bundles"
+        # Misc, CImg and the OSMesa Shadertoy at the root, as Natron unzips them, and
+        # openfx-misc-testing/ (README.txt and the licenses): README.md's "Natron's testing bundles"
         run: |
           .github/tools/package-release.sh --natron-testing --platform linux-x86_64 --out NatronTesting \
-              --full install/OFX/Plugins --shadertoy-gl install/OFX/Plugins
+              --full install/OFX/Plugins --shadertoy-osmesa install-shadertoy-osmesa/OFX/Plugins
       - name: Upload Natron's testing bundles
         if: env.NATRON_TESTING == 'true'
         uses: actions/upload-artifact@v6
@@ -689,7 +742,9 @@ jobs:
           path: .ccache
           key: ccache-${{ github.job }}-${{ steps.ccache.outputs.compiler }}-${{ github.sha }}
 
-  # Rolling: MSYS2 packages (pacman, through setup-msys2)
+  # Rolling: MSYS2 packages (pacman, through setup-msys2); the prebuilt OSMesa is pinned
+  # (osmesa-install.sha256). If a new MSYS2 toolchain no longer links it, the repair is a new
+  # osmesa-install release built with that toolchain, its sha256 lines and OSMESA_RELEASE.
   build_windows:
     name: Build Windows (MSYS2 UCRT64)
     # no CI on draft pull requests, nor on pull requests and merge groups whose changes don't need it
@@ -698,8 +753,9 @@ jobs:
     # skipped changes job would skip this job on every other event too.
     needs: changes
     if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.changes.outputs.cxx != 'false' }}
-    # a run took 13 to 24 minutes before the smoke test (build 11 to 21), which adds 2 to 3 minutes
-    timeout-minutes: 40
+    # a run took 13 to 24 minutes before the smoke test (build 11 to 21), which adds 2 to 3 minutes;
+    # then the OSMesa Shadertoy of Natron's testing bundles (its build and render test)
+    timeout-minutes: 50
     runs-on: windows-2022
     defaults:
       run:
@@ -750,11 +806,12 @@ jobs:
           pacman -Qlq mingw-w64-ucrt-x86_64-mesa | grep -E '^/ucrt64/bin/[^/]+\.dll$' | while read -r f; do mv "$f" "$mesa/"; done
           ls "$mesa"
           test -f "$mesa/opengl32.dll"
-      - name: Install ccache
-        # with pacman, not in setup-msys2's install: its cache key, shared with nightly.yml, stays the same
+      - name: Install ccache and pkgconf
+        # with pacman, not in setup-msys2's install: its cache key, shared with nightly.yml, stays the
+        # same (pkgconf: the OSMesa Shadertoy reads osmesa-install's osmesa.pc, OSMESA_PKGCONFIG_STATIC)
         run: |
           set -eo pipefail
-          pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-ccache
+          pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-ccache mingw-w64-ucrt-x86_64-pkgconf
       - name: ccache directory and key
         id: ccache
         # CCACHE_DIR in the workspace (also in a container, where the workspace is mounted); the key's
@@ -832,6 +889,33 @@ jobs:
           mesa="$(cygpath -u "$RUNNER_TEMP")/mesa"
           cp install/bin/hostDemo.exe "$mesa/"
           HOSTDEMO="$mesa/hostDemo.exe" .github/tools/smoketest.sh --quick install
+      - name: Download the prebuilt OSMesa
+        # osmesa-install's UCRT64 OSMesa and LLVM (OSMESA_RELEASE; a MINGW64 one would not link:
+        # another C runtime), checked against .github/parameters/osmesa-install.sha256. Native
+        # paths (cygpath -m) for CMake and the compiler.
+        run: |
+          set -eo pipefail
+          .github/tools/fetch-osmesa.sh "$OSMESA_RELEASE" windows-ucrt64-x86_64 "$PWD/osmesa"
+          echo "OSMESA_OPTIONS=-DOSMESA_PATH=$(cygpath -m "$PWD/osmesa/osmesa") -DLLVM_PATH=$(cygpath -m "$PWD/osmesa/llvm") -DOSMESA_LICENSES_DIR=$(cygpath -m "$PWD/osmesa/licenses")" >> "$GITHUB_ENV"
+      - name: Build Shadertoy with OSMesa (the testing bundles' Shadertoy)
+        # as the other bundles: the MinGW runtime linked statically, no OpenMP, x86-64-v2
+        run: |
+          set -eo pipefail
+          cmake -S . -B build-shadertoy-osmesa -G Ninja $SHADERTOY_OSMESA_OPTIONS $CCACHE_LAUNCHERS $OSMESA_OPTIONS \
+              -DCMAKE_MODULE_LINKER_FLAGS=-static -DOFX_USE_OPENMP=OFF -DOFX_X86_64_V2=ON
+          .github/tools/check-x86-64-v2.sh build-shadertoy-osmesa -march=x86-64-v2
+          cmake --build build-shadertoy-osmesa -j4
+          cmake --install build-shadertoy-osmesa --prefix "$PWD/install-shadertoy-osmesa"
+          # Shadertoy.ofx.bundle only, with OSMesa (CMakeCache.txt has CRLF line ends on Windows)
+          [ "$(ls install-shadertoy-osmesa/OFX/Plugins)" = Shadertoy.ofx.bundle ]
+          tr -d '\r' < build-shadertoy-osmesa/CMakeCache.txt | grep -x 'USE_OSMESA:BOOL=ON'
+          .github/tools/loadtest.sh install-shadertoy-osmesa
+      - name: Render test of the OSMesa Shadertoy
+        # as on Linux, with this job's hostDemo: on the CPU, no OpenGL needed
+        timeout-minutes: 15
+        run: |
+          set -eo pipefail
+          .github/tools/render-shadertoy-osmesa.sh install-shadertoy-osmesa/OFX/Plugins install/bin/hostDemo.exe
       - name: Natron's testing bundles
         if: env.NATRON_TESTING == 'true'
         # As on Linux, with the licenses of the MinGW-w64 runtime that -static links (as release.yml)
@@ -839,7 +923,7 @@ jobs:
           set -eo pipefail
           .github/tools/mingw-runtime-licenses.sh windows-licenses
           .github/tools/package-release.sh --natron-testing --platform windows-x86_64 --out NatronTesting \
-              --full install/OFX/Plugins --shadertoy-gl install/OFX/Plugins --licenses windows-licenses
+              --full install/OFX/Plugins --shadertoy-osmesa install-shadertoy-osmesa/OFX/Plugins --licenses windows-licenses
       - name: Upload Natron's testing bundles
         if: env.NATRON_TESTING == 'true'
         uses: actions/upload-artifact@v6
@@ -903,9 +987,9 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - name: Set up MSVC (ARM64 cross tools)
-        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        uses: ./SupportExt/.github/actions/msvc-dev
         with:
-          arch: amd64_arm64
+          arch: arm64
       - name: Build (ARM64, then Arm64X)
         # (in Git for Windows' bash, whose sh patches CImg.h)
         # (msvc-build.sh configures BUILD_TESTING=OFF: no Test bundle and no functional ctests here)

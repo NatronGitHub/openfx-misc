@@ -1,11 +1,14 @@
 #!/bin/bash
 # Render test of an OSMesa Shadertoy bundle with hostDemo (release.yml: Linux, macOS, and the
-# Windows MSVC x64 Shadertoy, in Git for Windows' bash; nightly.yml: Windows MSVC x64).
+# Windows MSVC x64 Shadertoy, in Git for Windows' bash; nightly.yml: Windows MSVC x64; ci.yml: the
+# Linux and UCRT64 Shadertoy of Natron's testing bundles, the latter in MSYS2's bash).
 # smoketest.sh also renders the OSMesa Shadertoy on the CPU (see its OPENGL list); this test
 # checks the output: describe it, render frame 0 in the general context, and check that the
 # output is not empty. Then render each context (general, filter, generator) at each depth (byte,
 # short, float), with hostDemo's two default frames (the second render of a process too), one at
-# a time, each killed after 120 s, as smoketest.sh's renders but without running several at once.
+# a time, each killed after 120 s, as smoketest.sh's renders but without running several at once
+# (a render that hung only after it passed, while unloading the plug-in or exiting, is run once
+# more, with a warning: see render below).
 # Then render every preset (the "Load from Preset" choice, lib.sh's
 # shadertoy_presets) at float, frame 0, quarter scale: each must compile and render without NaN
 # (hostDemo fails a float output with NaN). On macOS, each architecture of the bundle that the
@@ -29,7 +32,48 @@ if command -v cygpath > /dev/null; then
 fi
 hostdemo=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 work=$(mktemp -d "${TMPDIR:-/tmp}/render-shadertoy.XXXXXX")
-trap 'rm -rf "$work"' EXIT
+# (a hostDemo that did not end after its kill, on Windows, keeps its directory busy: a warning, not
+# a failure, which errexit would make of a failing rm here)
+trap 'rm -rf "$work" 2> /dev/null || echo "warning: $work not removed (a hostDemo that did not end after its kill may still use it)"' EXIT
+
+# render NAME WHAT HOSTDEMO_ARG...: a Shadertoy render by hostDemo in $d (run's ARCH: $pre), killed
+# after 120 s, with its output in NAME.log and its report in NAME.json (--report); on a failure,
+# prints "ERROR: WHAT" and the log, and returns hostDemo's exit status (142: killed). hostDemo writes
+# its report after the render and the instance's destruction, before it unloads the plug-in: a run
+# killed after writing a report whose top-level "ok" is true rendered fine, then hung while
+# unloading the plug-in or exiting (merge-group run 50913556129, UCRT64: the killed hostDemo did
+# not even end; the likely cause, osmesa-install r4's exit handler, is fixed in r5 and later, so
+# this is now a guard). Such a run is run once more, with its own log and report (NAME.2.log, NAME.2.json:
+# the first process may still hold its log open), with a warning that says so; it fails if it
+# hangs again. Any other failure, a timeout before the report included, fails at once.
+render() {
+    local name=$1 what=$2 o attempt status
+    shift 2
+    for attempt in 1 2; do
+        o=$name
+        [ "$attempt" = 1 ] || o=$name.$attempt
+        status=0
+        (cd "$d" && export OFX_PLUGIN_PATH=$plugin_path &&
+             run_with_timeout 120 "${pre[@]}" "$hostdemo" --no-std-paths --no-cache --quiet --report "$o.json" \
+                 -p net.sf.openfx.Shadertoy "$@" < /dev/null > "$o.log" 2>&1) || status=$?
+        [ "$status" != 0 ] || return 0
+        # (the top-level "ok" only: hostDemo's JSON puts each top-level member on a line of its own,
+        # indented by two spaces; the actions and renders have their own, nested "ok")
+        if [ "$status" = 142 ] && grep -Eq '^  "ok": true,?$' "$d/$o.json" 2> /dev/null; then
+            echo "timeout: killed after 120s, after writing its report (the render passed): it hung while unloading the plug-in or exiting" >> "$d/$o.log"
+            if [ "$attempt" = 1 ]; then
+                echo "::warning::$what: $(tail -n 1 "$d/$o.log"): run once more"
+                sed 's/^/  | /' "$d/$o.log"
+                continue
+            fi
+        elif [ "$status" = 142 ]; then
+            echo "timeout: killed after 120s, before writing its report" >> "$d/$o.log"
+        fi
+        echo "ERROR: $what:"
+        sed 's/^/  | /' "$d/$o.log"
+        return "$status"
+    done
+}
 
 run() { # run [ARCH]: describe and render with hostDemo (macOS: as ARCH)
     local pre=() d=$work/${1:-native}
@@ -64,21 +108,12 @@ run() { # run [ARCH]: describe and render with hostDemo (macOS: as ARCH)
         fi
         echo "ok: $(basename "$f") ($(wc -c < "$f" | tr -d " ") bytes)"
     done
-    local i name status n=0 bad=() c dp
+    local i name n=0 bad=() c dp
     for c in general filter generator; do
         for dp in byte short float; do
             echo "render: $c $dp, frames 0 and 1"
-            status=0
-            (cd "$d" && export OFX_PLUGIN_PATH=$plugin_path &&
-                 run_with_timeout 120 "${pre[@]}" "$hostdemo" --no-std-paths --no-cache --quiet \
-                     -p net.sf.openfx.Shadertoy -c "$c" -d "$dp" --format pfm -o "ctx-$c-$dp" \
-                     < /dev/null > "ctx-$c-$dp.log" 2>&1) || status=$?
-            [ "$status" != 142 ] || echo "timeout: killed after 120s" >> "$d/ctx-$c-$dp.log"
-            if [ "$status" != 0 ]; then
+            render "ctx-$c-$dp" "context $c, depth $dp" -c "$c" -d "$dp" --format pfm -o "ctx-$c-$dp" ||
                 bad+=("$c $dp")
-                echo "ERROR: context $c, depth $dp:"
-                sed 's/^/  | /' "$d/ctx-$c-$dp.log"
-            fi
             rm -f "$d/ctx-$c-$dp".*.pfm
         done
     done
@@ -91,17 +126,8 @@ run() { # run [ARCH]: describe and render with hostDemo (macOS: as ARCH)
         n=$((n + 1))
         echo "render: preset $i \"$name\""
         # (120 s each, as rendertest.sh's maxsec=120: a preset that hangs fails alone)
-        status=0
-        (cd "$d" && export OFX_PLUGIN_PATH=$plugin_path &&
-             run_with_timeout 120 "${pre[@]}" "$hostdemo" --no-std-paths --no-cache --quiet \
-                 -p net.sf.openfx.Shadertoy -c general -d float -i iChannel0=ramp -i iChannel1=checker:8 \
-                 imageShaderPreset="$i" --frames 0 --scale 0.25 < /dev/null > "preset-$i.log" 2>&1) || status=$?
-        [ "$status" != 142 ] || echo "timeout: killed after 120s" >> "$d/preset-$i.log"
-        if [ "$status" != 0 ]; then
-            bad+=("$name")
-            echo "ERROR: preset $i \"$name\":"
-            sed 's/^/  | /' "$d/preset-$i.log"
-        fi
+        render "preset-$i" "preset $i \"$name\"" -c general -d float -i iChannel0=ramp -i iChannel1=checker:8 \
+            imageShaderPreset="$i" --frames 0 --scale 0.25 || bad+=("$name")
     done < <(shadertoy_presets "$plugins/Shadertoy.ofx.bundle")
     if [ $n = 0 ] || [ ${#bad[@]} != 0 ]; then
         echo "ERROR: ${#bad[@]} of $n presets failed"
@@ -112,13 +138,18 @@ run() { # run [ARCH]: describe and render with hostDemo (macOS: as ARCH)
 
 if [ "$(uname)" = Darwin ]; then
     bin=$plugins/Shadertoy.ofx.bundle/Contents/MacOS/Shadertoy.ofx
-    for a in $(lipo -archs "$bin"); do
+    # (a missing binary, or none of its architectures runnable here, fails: nothing tested)
+    archs=$(lipo -archs "$bin") || { echo "ERROR: $bin: no architecture (lipo -archs failed)"; exit 1; }
+    tested=0
+    for a in $archs; do
         if arch "-$a" /usr/bin/true 2> /dev/null; then
             run "$a"
+            tested=1
         else
             echo "== Shadertoy $a: not tested (this machine can't run $a)"
         fi
     done
+    [ "$tested" = 1 ] || { echo "ERROR: no architecture of $bin ($archs) runs here"; exit 1; }
 else
     run
 fi

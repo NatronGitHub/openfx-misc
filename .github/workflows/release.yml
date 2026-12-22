@@ -23,12 +23,12 @@ name: Binary release
 # Windows (maintainer decision on #480): the downloads above are built with MSVC
 # (.github/tools/msvc-build.sh, as nightly.yml's weekly builds). The x64 OSMesa Shadertoy links
 # osmesa-install's MSVC OSMesa and LLVM (windows-msvc-mt-x86_64: the /MT CRT of the bundles; #529).
-# osmesa-install has no MSVC OSMesa for ARM64: the Arm64X Shadertoy is OpenGL only.
+# osmesa-install's MSVC ARM64 archives (since r5) are unused: the Arm64X Shadertoy is OpenGL only.
 #
 # OSMesa (Shadertoy's CPU rendering) needs a mangled OSMesa and LLVM: every platform downloads
 # the prebuilt static OSMesa + LLVM of an osmesa-install binary release
 # (.github/tools/fetch-osmesa.sh), OSMESA_RELEASE below: the "osmesa_release" input of a manual
-# run, else the OSMESA_INSTALL_RELEASE repository variable, else osmesa-mesa-25.0.7-llvm-19.1.7-r4:
+# run, else the OSMESA_INSTALL_RELEASE repository variable, else osmesa-mesa-25.0.7-llvm-19.1.7-r7:
 #     https://github.com/devernay/osmesa-install/releases/download/<TAG>/osmesa-install-<TAG>-<PLATFORM>.tar.xz
 # with PLATFORM linux-x86_64, macos14-arm64 and macos14-x86_64 (macOS 14, merged with lipo; before
 # r2: macos-arm64 and macos-x86_64; else macos-universal) and windows-msvc-mt-x86_64 (the MSVC x64
@@ -56,10 +56,11 @@ name: Binary release
 # check-release-source.sh, rocky9-setup.sh, fetch-osmesa.sh, build-osmesa.sh, bundle-linux-libs.sh,
 # render-shadertoy-osmesa.sh, unloadtest.sh, msvc-build.sh, check-x86-64-v2.sh, package-release.sh
 # and .github/parameters are used ($TOOLS), so a fixed workflow can rebuild an older tag (one that
-# check-release-source.sh accepts: from the x86-64-v2 Windows build, openfx's OFX_X86_64_V2, on). The source
-# keeps its own CMakeLists.txt and test scripts (loadtest.sh, smoketest.sh: their lists belong to
-# its plug-ins; ofxload.cpp); check-release-source.sh fails at once when the source lacks the CMake options or
-# test scripts that this workflow uses (a tag older than the release tooling). On a tag push, or a
+# check-release-source.sh accepts: from SupportExt's msvc-dev action on). The source keeps its own
+# CMakeLists.txt and test scripts (loadtest.sh, smoketest.sh: their lists belong to its plug-ins;
+# ofxload.cpp) and its SupportExt, whose .github/actions/msvc-dev the MSVC jobs use;
+# check-release-source.sh fails at once when the source lacks the CMake options, test scripts or
+# that action (a tag older than the release tooling). On a tag push, or a
 # run on a tag ref, both are the tag.
 # The release job is the only one with write access (contents: write). A release that is not a
 # draft anymore (published) is never changed: the run fails. This workflow never creates tags
@@ -84,7 +85,7 @@ on:
         required: false
         default: false
       osmesa_release:
-        description: 'osmesa-install release tag with prebuilt OSMesa, listed in .github/parameters/osmesa-install.sha256 (empty: the OSMESA_INSTALL_RELEASE variable, else osmesa-mesa-25.0.7-llvm-19.1.7-r4). The Windows x64 job needs r4 or later (its MSVC archive)'
+        description: 'osmesa-install release tag with prebuilt OSMesa, listed in .github/parameters/osmesa-install.sha256 (empty: the OSMESA_INSTALL_RELEASE variable, else osmesa-mesa-25.0.7-llvm-19.1.7-r7). The Windows x64 job needs r4 or later (its MSVC archive)'
         required: false
         default: ''
 
@@ -113,7 +114,7 @@ env:
   # default below (its assets are pinned in .github/parameters/osmesa-install.sha256; nightly.yml
   # has the same default, for its MSVC OSMesa Shadertoy: update both together). The Windows x64
   # job needs r4 or later, the first release with an MSVC archive (windows-msvc-mt-x86_64)
-  OSMESA_RELEASE: ${{ inputs.osmesa_release || vars.OSMESA_INSTALL_RELEASE || 'osmesa-mesa-25.0.7-llvm-19.1.7-r4' }}
+  OSMESA_RELEASE: ${{ inputs.osmesa_release || vars.OSMESA_INSTALL_RELEASE || 'osmesa-mesa-25.0.7-llvm-19.1.7-r7' }}
   # Release builds (C++17, passed explicitly), without the Test bundle; the bundles are
   # deployed (OFX_DEPLOY_BUNDLES: on macOS, osxDeploy.sh copies the non-system libraries
   # into the bundles); hostDemo is built for the smoke test (installed in <prefix>/bin,
@@ -527,7 +528,7 @@ jobs:
             msvc: x64
             platform: windows-x86_64-msvc
           - arch: arm64x
-            msvc: amd64_arm64 # the ARM64 cross tools (cl -arm64EC: Arm64EC)
+            msvc: arm64 # the x64-hosted ARM64 cross tools (cl -arm64EC: Arm64EC)
             platform: windows-arm64x-msvc
     steps:
       - name: Checkout
@@ -564,7 +565,7 @@ jobs:
         if: matrix.arch == 'x64'
         run: '"$(cygpath -u "$VCPKG_INSTALLATION_ROOT")/vcpkg.exe" install expat:x64-windows'
       - name: Set up MSVC (${{ matrix.msvc }})
-        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        uses: ./SupportExt/.github/actions/msvc-dev
         with:
           arch: ${{ matrix.msvc }}
       - name: Build
@@ -648,14 +649,14 @@ jobs:
     runs-on: windows-11-arm
     steps:
       - name: Checkout
-        # (the source's openfx headers, ofxload.cpp and loadtest.sh)
+        # (the source's openfx headers, ofxload.cpp, loadtest.sh and loadtest-arm64x.sh)
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ env.RELEASE_TAG && format('refs/tags/{0}', env.RELEASE_TAG) || github.ref }}
           submodules: true
           persist-credentials: false
-      - name: Set up MSVC (ARM64)
-        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+      - name: Set up MSVC (ARM64, x64-hosted tools under emulation)
+        uses: ./SupportExt/.github/actions/msvc-dev
         with:
           arch: arm64
       - name: Download the arm64x downloads
@@ -679,15 +680,7 @@ jobs:
               *) echo "ERROR: ofxload-$e.exe: unexpected machine: $m"; exit 1 ;;
             esac
           done
-          status=0
-          for d in unpacked/*/; do
-            for t in arm64:Win-arm64 arm64:Win-arm64ec arm64ec:Win-arm64ec; do
-              echo "::group::$d: ofxload-${t%%:*}.exe, ${t##*:}"
-              OFXLOAD=./ofxload-${t%%:*}.exe LOADTEST_ARCHDIR=${t##*:} .github/tools/loadtest.sh "$d" || status=1
-              echo "::endgroup::"
-            done
-          done
-          exit $status
+          .github/tools/loadtest-arm64x.sh unpacked/*/
 
   # Rolling: no build (attaches the archives of the other jobs)
   release:
