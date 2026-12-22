@@ -1311,7 +1311,7 @@ growKernel(double radius,
 // the image are skipped, and so is an offset whose left (dx - 1) or lower (dy - 1) kernel neighbour
 // has a larger weight and a value at least a_j: that neighbour already counted the same edge. An
 // erosion is 1 - grow(1 - a). This follows the reference host's renders
-// (ScreenKeyer-compat.md, section 4, for the sizes that differ).
+// (ScreenKeyer-compat.md, section 3, for the sizes that differ).
 // The skip is part of the sub-pixel design: the chain alone counts a straight edge several times,
 // through the neighbours (-1, -1), (-1, 0) and (-1, 1), and overshoots the sub-pixel coverage; the
 // skip removes part of that. Just past a straight edge, a size of 0.75 gives 0.834 against the ideal

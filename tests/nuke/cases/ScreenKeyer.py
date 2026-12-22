@@ -320,6 +320,22 @@ IMAGES["sk_runs"] = {
                   for f, s in zip((.8, .6, .3), (.2, .3, .9))) + ("1",),
     "py": _sk_runs}
 
+
+# A grey random matte: 29 levels of the mix t from 0 to 0.62 (mattes from 0
+# to 1), pseudo-random in x and y, where more pixels of the grow differ
+# than on sk_blue, whose matte has larger steps (#717).
+def _sk_grey_random_t(x, y):
+    return (5 * x * x + 11 * y + 2 * x * y + 3 * x) % 29 / 29. * .62
+
+
+_GREY_RANDOM_T = "(fmod(5 * x * x + 11 * y + 2 * x * y + 3 * x, 29) / 29 * 0.62)"
+IMAGES["sk_grey_random"] = {
+    "nuke": tuple("%r + (%r - %r) * %s" % (s, f, s, _GREY_RANDOM_T)
+                  for f, s in zip((.8, .6, .3), (.2, .3, .9))) + ("1",),
+    "py": lambda x, y: tuple(s + (f - s) * _sk_grey_random_t(x, y)
+                             for f, s in zip((.8, .6, .3), (.2, .3, .9)))
+    + (1.,)}
+
 # Two-pixel cells: four 16 x 16 cells, each with a grey pixel at (6, 6) of
 # the cell and a second one at an offset (1, 2), (0, 2), (3, 1) or (1, 3)
 # from it, of mattes about 0.6 and 0.9 (swapped in two cells), on the
@@ -726,10 +742,16 @@ for _size in (2.5, 3.5, 4.):
                     dict(BLUE, screenGrowShrink=_size), source="sk_cells"))
 # Just above sqrt(2) the core is already there, at 1.375 not yet (in the
 # compatibility mode, 1.547 and 1.467: both have the core). The dilates past
-# sqrt(2) keep the 3 pixels of #717 (KNOWN, _COMPAT_KNOWN).
+# sqrt(2) keep the 3 pixels of the grow on grey mattes (documented
+# differences, below).
 for _size in (1.45, -1.45, 1.375):
     CASES.append(sk("ScreenKeyer dilate %g, random" % _size,
                     dict(BLUE, screenGrowShrink=_size)))
+# The grow on a finer grey random matte, at whole and fractional sizes.
+for _size in (3., -1.45):
+    CASES.append(sk("ScreenKeyer dilate %g, grey random" % _size,
+                    dict(BLUE, screenGrowShrink=_size),
+                    source="sk_grey_random"))
 
 # The grow is not monotone on grey mattes: at a Screen Dilate of 1.7,
 # raising the first pixel of the grow pair from 0.99 to 1 lowers the pixel
@@ -938,13 +960,6 @@ CASES += [
     sk("ScreenKeyer PAR of the project", BLUE, nuke_par=PAR),
 ]
 
-# The issues of the known differences.
-ISSUE_GROW_ORDER = 717
-ISSUES = {
-    ISSUE_GROW_ORDER: "ScreenKeyer: the grow operator on grey mattes, at "
-                      "sizes from sqrt(2) to 2.13 and the erosion at 3",
-}
-
 # The known differences. The reference side renders with one thread (see
 # sk()), so its renders are deterministic; each twin's bound is the
 # largest deviation measured plus the tolerance (2026-12-16).
@@ -959,33 +974,43 @@ _SA_N = "ScreenKeyer source alpha Normal, out of range, "
 _SA_A = "ScreenKeyer source alpha Add To Inside Mask, out of range, "
 
 KNOWN = {
-    ISSUE_GROW_ORDER: [
-        # The order of the grow operator's offsets: the core rectangle first
-        # makes every size of these images exact (the two-pixel cells at
-        # 2.5, 3.5 and 4 included), but at 2 one pixel of the grey matte is
-        # 1.6e-4 off, where three or more grey neighbours interact.
+    # The intended differences (DOCUMENTED): defects of the reference that
+    # ScreenKeyer does not copy (#719), those of #729, by behaviour, and
+    # differences whose rule is not known (ScreenKeyer-compat.md, section 3).
+    DOCUMENTED: [
+        # The grow on grey mattes (#717): the order of the chain of lerps
+        # (the core rectangle first, then the other offsets in raster
+        # order) matches every pixel of the binary images and of the
+        # two-pixel cells, and all but a few pixels of the grey ones: there
+        # the reference's renders match the same chain with one grey pixel
+        # of the core's middle column counted later than the others (as if
+        # lower than its row neighbour), for some pixels only, with no rule
+        # found; ScreenKeyer keeps its chain, an accepted difference. At 2,
+        # one pixel of the grey matte is 1.6e-4 off.
         ("ScreenKeyer dilate 2, random", twin(2, 2.6e-4)),
-        # The same family from sqrt(2) up, where the core rectangle comes
-        # first: at a dilate of 1.45, 3 pixels of the grey matte differ, by
-        # up to 0.0182 at (21, 6) (measured 2026-12-20).
+        # at a dilate of 1.45, 3 pixels differ, by up to 0.0182 at (21, 6)
+        # (measured 2026-12-20)
         ("ScreenKeyer dilate 1.45, random", twin(5, .019)),
-        # On the grey runs, the erosion by 3 differs at x = 5 in the two
-        # rows above a lower boundary of the runs (here the image's bottom
-        # edge, y = 0 and 1; also above a band of matte 1 placed below
-        # them, but not at the top edge, nor with the runs along y: an
-        # asymmetry of the grow along y), by 0.0475: the reference gives
-        # 0.4953, above that pixel's own matte, 0.4478, which an erosion
-        # cannot reach. The rollback at 3, which erodes by 3, differs next
+        # on a finer grey matte, more pixels: at 3, 11 pixels by up to
+        # 0.0418, and at -1.45, 7 pixels by up to 0.0151 (measured
+        # 2026-12-22)
+        ("ScreenKeyer dilate 3, grey random", twin(13, .042)),
+        ("ScreenKeyer dilate -1.45, grey random", twin(9, .016)),
+        # A defect: on the grey runs, the erosion by 3 differs at x = 5 in
+        # the two rows above a lower boundary of the runs (here the image's
+        # bottom edge, y = 0 and 1; also above a band of matte 1 placed
+        # below them, but not at the top edge, nor with the runs along y: an
+        # asymmetry along y), by 0.0475: the reference gives 0.4953, above
+        # that pixel's own matte, 0.4478, which no erosion reaches (the chain
+        # starts from the pixel's own value, the centre of weight 1, and only
+        # rises, so 1 - grow(1 - a) never exceeds a); ScreenKeyer gives
+        # 0.4478. The rollback at 3, which erodes by 3, differs next
         # to it, on 15 pixels by up to 0.0945; the rest of each image
         # matches. Both stay expected failures in the compatibility mode
-        # (sizes 3.2), where these twins hold (see _COMPAT_KNOWN).
+        # (sizes 3.2), where these twins hold.
         ("ScreenKeyer dilate -3, grey runs", twin(4, .048)),
         ("ScreenKeyer rollback 3, clip 0.15-0.55, grey runs",
          twin(17, .095)),
-    ],
-    # The intended differences (DOCUMENTED): a defect of the reference
-    # that ScreenKeyer does not copy (#719), and those of #729, by behaviour.
-    DOCUMENTED: [
         # #719: with the PAR of hostDemo's project (768/720) on the
         # reference side and no spatial processing or pre-blur, the
         # reference's output loses the last column of its source (x = 31:
@@ -1201,14 +1226,17 @@ _COMPAT_FIXED = [
 # mode, and _NO_TWIN keeps it a strict expected failure without a twin.
 _NO_TWIN = "no twin"
 _COMPAT_KNOWN = {
-    ISSUE_GROW_ORDER: {
-        # a dilate of 2.133: the pixel of #717 matches there
+    DOCUMENTED: {
+        # the grow on grey mattes: a dilate of 2.133, where the pixel of
+        # "dilate 2, random" matches
         "ScreenKeyer dilate 2, random": None,
         # the dilate of 1.375 at 1.467, past sqrt(2): its 3 pixels, by up to
         # 0.0167 at (21, 6), as "dilate 1.45, random" in the default build
         "ScreenKeyer dilate 1.375, random": twin(5, .017),
-    },
-    DOCUMENTED: {
+        # at 3.2 and -1.547 on the finer grey matte: 3 pixels by up to
+        # 0.028, and 7 by up to 0.0103 (measured 2026-12-22)
+        "ScreenKeyer dilate 3, grey random": twin(5, .029),
+        "ScreenKeyer dilate -1.45, grey random": twin(9, .011),
         # a pre-blur with an inside mask, no other spatial stage, at the
         # project's aspect: the reference's renders match an inside mask of
         # 0 in the last column (x = 31), the lost column of "PAR of the
