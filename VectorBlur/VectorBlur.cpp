@@ -974,7 +974,8 @@ private:
         for (int y = procWindow.y1; y < procWindow.y2; y++) {
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
             for (int x = procWindow.x1; x < procWindow.x2; x++, dstPix += nComponents) {
-                ofxsMaskMix<PIX, nComponents, maxValue, true>(black, x, y, _srcImg, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix);
+                ofxsMaskMix<PIX, nComponents, maxValue, true>(black, x, y, _srcImg, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix,
+                                                              /*maskFringe=*/ false, MaskClampEnum::eMaskClampWeight);
             }
         }
     }
@@ -997,7 +998,8 @@ private:
                     tmpPix[0] = toFloat(u);
                     tmpPix[1] = toFloat(v);
                 }
-                ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix);
+                ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix,
+                                                              /*maskFringe=*/ false, MaskClampEnum::eMaskClampWeight);
                 keepUnprocessed(x, y, dstPix);
             }
         }
@@ -1125,7 +1127,8 @@ private:
                 for (int c = 0; c < nComponents; ++c) {
                     tmpPix[c] = srcPix ? (float)srcPix[c] : (float)(a[c] * div);
                 }
-                ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix);
+                ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix,
+                                                              /*maskFringe=*/ false, MaskClampEnum::eMaskClampWeight);
                 keepUnprocessed(x, y, dstPix);
             }
         }

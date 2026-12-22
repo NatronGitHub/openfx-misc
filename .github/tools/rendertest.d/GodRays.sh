@@ -137,4 +137,9 @@ tests+=(
     # the filter's blur (Mitchell would give 17/18 or 1/18 next to a checker edge)
     "GodRays identity, clamp|net.sf.openfx.GodRays|filter|float|tol=1e-6+mean=0,0.5,0.75,1||-i Source=solid:-0.25,0.5,0.75,1 filter=Mitchell clamp=1 --frames 0"
     "GodRays identity, clamp, no blur|net.sf.openfx.GodRays|filter|float|notidentity+tol=1e-6+mean=1,1,1,1||-i Source=checker:16 filter=Mitchell clamp=1 --frames 0 --window 15,20,16,21"
+    # #557: a mask of 1.5 renders as a mask of 1 (the weight mask x Mix is clamped to [0, 1]), -0.5 as the source
+    "GodRays mask 1 (reference)|net.sf.openfx.GodRays|filter|float|mean=0.361,0.361,0.361,0.361||-i Source=checker:16 -i Mask=solid:1,1,1,1 scale=0.7,0.7 --frames 0"
+    "GodRays mask 1.5|net.sf.openfx.GodRays|filter|float|mean=0.361,0.361,0.361,0.361||-i Source=checker:16 -i Mask=solid:1.5,1.5,1.5,1.5 scale=0.7,0.7 --frames 0"
+    "GodRays mask -0.5|net.sf.openfx.GodRays|filter|float|mean=0.5,0.5,0.5,0.5||-i Source=checker:16 -i Mask=solid:-0.5,-0.5,-0.5,-0.5 scale=0.7,0.7 --frames 0"
+    "GodRays 1 gamma 0, mask 1.5|net.sf.openfx.GodRays|filter|float|mean=0.0635,0.146,0.215,0.2765||-m 1 -i Source=checker:16 -i Mask=solid:1.5,1.5,1.5,1.5 scale=0.7,0.7 fromColor=1,1,1,1 toColor=0.2,0.3,0.4,0.5 gamma=0,0,0,0"
 )

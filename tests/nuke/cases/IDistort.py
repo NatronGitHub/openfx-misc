@@ -1,6 +1,6 @@
 """The compatibility cases of IDistort (net.sf.openfx.IDistort)."""
 
-from cases.common import DOCUMENTED, IMAGES, case, ofx_id, twin
+from cases.common import DOCUMENTED, IMAGES, MASKED, case, ofx_id, twin
 
 CASES = []
 
@@ -147,6 +147,16 @@ CASES += [
          ("IDistort", {"uv": "rgb", "blur": "rgba.blue", "blur_scale": -3}),
          (ofx_id("IDistort"), {"channelBlur": 2, "blurScale": -3}),
          **_idistort_inputs("uvwarp_b1"), tolerance=3e-3),
+]
+
+CASES += [
+    # a mask outside [0, 1] (#557)
+    case("IDistort uv = rgb, mask -0.5 to 1.5",
+         ("IDistort", dict(MASKED, uv="rgb")),
+         (ofx_id("IDistort"), {}),
+         nuke_inputs=["uvwarp", "mask_beyond"],
+         clips={"Source": "uvwarp", "UV": "uvwarp", "Mask": "mask_beyond"},
+         channels="rgba", tolerance=2e-3),
 ]
 
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].

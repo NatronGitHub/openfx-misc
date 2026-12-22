@@ -1280,6 +1280,7 @@ _DB_EQUAL_NAMES = ("zoom, PixelAspect 0",)
 _DB_Q3_OPTIONS = ("zoom, holdout alpha, Quality 3",
                   "zoom, pixeloffset 2, Quality 3", "zoom, mix 0.5, Quality 3",
                   "zoom, mask, Quality 3",
+                  "zoom, mask -0.5 to 1.5, Quality 3",
                   "zoom, alpha not blurred, Quality 3",
                   "zoom, alpha not blurred, Quality 3, RGB",
                   "zoom, Source smaller than the format, Quality 3")
