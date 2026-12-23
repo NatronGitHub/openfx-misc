@@ -1,6 +1,6 @@
 """The compatibility cases of Quantize (net.sf.openfx.Quantize)."""
 
-from cases.common import case, ofx_id
+from cases.common import DOCUMENTED, case, ofx_id
 
 CASES = []
 
@@ -30,4 +30,19 @@ CASES += [
                         "invert_unpremult": True}),
          (ofx_id("Quantize"), {"premult": 1, "premultInvert": 1}),
          input="Aa", channels="rgba"),
+    # Colors 0 of an infinite colour, (inf, 0.5, 0.25) from the (Un)premult
+    # of a tiny alpha: the reference renders NaN in red in all 16 pixels,
+    # ours 0, as for every finite value; green and blue are 0 on both
+    # sides (the next case, which compares them). A NaN output is a defect,
+    # not copied; no twin of red, since every compared pixel is NaN on the
+    # reference side.
+    case("Posterize (Quantize) colors 0, infinite red",
+         ("Posterize", {"unpremult": "rgba.alpha", "Colors": 0}),
+         (ofx_id("Quantize"), {"premult": 1, "colors": 0}),
+         input="inf_red", region=(0, 0, 4, 4), channels="rgb",
+         known=DOCUMENTED, twin=None),
+    case("Posterize (Quantize) colors 0, infinite red, green and blue",
+         ("Posterize", {"unpremult": "rgba.alpha", "Colors": 0}),
+         (ofx_id("Quantize"), {"premult": 1, "colors": 0}),
+         input="inf_red", region=(0, 0, 4, 4), channels="gb"),
 ]
