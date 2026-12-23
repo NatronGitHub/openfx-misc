@@ -22,4 +22,10 @@ tests+=(
     # a tile is the same region of the full render, with Box (the Quasi-Gaussian has an infinite support,
     # see BlurCImg's tile)
     "CImgBloom box tile|net.sf.cimg.CImgBloom|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=5,5 filter=2 bloomCount=3 --frames 0 --window 100,100,300,250"
+    # #557: the weight mask x Mix is clamped to [0, 1] in the current version: a mask of 1.5 renders as a
+    # mask of 1, a mask of -0.5 as the source; the obsolete version 4 extrapolates the effect
+    "CImgBloom mask 1|net.sf.cimg.CImgBloom|filter|float|tol=1e-5+mean=0.5,0.5,0.5,0.5+max=0.7950082,0.7950082,0.7950082,0.7950082||-i Mask=solid:1,1,1,1 -i Source=checker:8 size=5,5"
+    "CImgBloom mask 1.5|net.sf.cimg.CImgBloom|filter|float|tol=1e-5+mean=0.5,0.5,0.5,0.5+max=0.7950082,0.7950082,0.7950082,0.7950082||-i Mask=solid:1.5,1.5,1.5,1.5 -i Source=checker:8 size=5,5"
+    "CImgBloom mask -0.5|net.sf.cimg.CImgBloom|filter|float|tol=1e-5+mean=0.5,0.5,0.5,0.5+max=1,1,1,1||-i Mask=solid:-0.5,-0.5,-0.5,-0.5 -i Source=checker:8 size=5,5"
+    "CImgBloom 4 mask 1.5|net.sf.cimg.CImgBloom|filter|float|tol=1e-5+mean=0.5,0.5,0.5,0.5+max=0.8194887,0.8194887,0.8194887,0.8194887||-m 4 -i Mask=solid:1.5,1.5,1.5,1.5 -i Source=checker:8 size=5,5"
 )

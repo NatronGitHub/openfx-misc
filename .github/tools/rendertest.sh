@@ -277,6 +277,11 @@ def pfm(name, w, h, val, nc=3):
     with open(name, "wb") as f:
         f.write(b"%s\n%d %d\n-1.0\n" % (b"PF" if nc == 3 else b"Pf", w, h) + struct.pack("<%df" % len(pix), *pix))
 pfm("autocrop.pfm", 64, 48, lambda x, y, c: 1. if 10 <= x < 42 and 8 <= y < 24 else 0.)
+# inpregion.pfm, inpregion15.pfm and their alphas: 64x48 masks, 1 (inpregion) or 1.5 (inpregion15) on the square
+# 24 <= x < 40, 16 <= y < 32, else 0 (an Inpaint region whose value is beyond 1, #557)
+for _v, _n in ((1., "inpregion"), (1.5, "inpregion15")):
+    for _nc, _ext in ((3, ".pfm"), (1, ".alpha.pfm")):
+        pfm(_n + _ext, 64, 48, lambda x, y, c, v=_v: v if 24 <= x < 40 and 16 <= y < 32 else 0., nc=_nc)
 # convsrc.pfm: a 720x576 PF (not a power of two) with pseudo-random values in [0,1), different in
 # each channel; convk.pfm: a 7x5 PF kernel, positive, not symmetric, different in each channel
 # (for the "conv" check: an exact linear convolution)

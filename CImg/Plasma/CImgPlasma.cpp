@@ -66,8 +66,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // in the current minor versions: in the general context, the time domain is the frame range of the connected Source
 //      (optional; the Mask never counts), the spec's rule applied to the connected non-mask inputs; a host that
 //      follows the OFX spec made it infinite; with no Source connected, the host decides (Natron#3010)
-#define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+// version 3.0 (#557; version 2 kept): the weight of the mask (after Invert Mask and Fringe) times Mix is
+//              clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the
+//              effect (version 2 keeps the raw mask)
+#define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kVersionMaskClamp 3 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
+#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV2 1 // the minor version of the obsolete version 2
 
 #define kSupportsComponentRemapping 1
 #define kSupportsTiles 0 // Plasma effect can only be computed on the whole image
@@ -228,9 +233,11 @@ class CImgPlasmaPlugin
 {
 public:
 
-    CImgPlasmaPlugin(OfxImageEffectHandle handle)
+    CImgPlasmaPlugin(OfxImageEffectHandle handle,
+                     int majorVersion)
         : CImgFilterPluginHelper<CImgPlasmaParams, true>(handle, /*usesMask=*/false, kSupportsComponentRemapping, kSupportsTiles, kSupportsMultiResolution, kSupportsRenderScale, /*defaultUnpremult=*/ true)
     {
+        setMaskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) );
         _alpha  = fetchDoubleParam(kParamAlpha);
         _beta  = fetchDoubleParam(kParamBeta);
         _scale = fetchIntParam(kParamScale);
@@ -321,11 +328,16 @@ private:
 };
 
 
-mDeclarePluginFactory(CImgPlasmaPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(CImgPlasmaPluginFactory, {ofxsThreadSuiteCheck();}, {});
 
+template<unsigned int majorVersion>
 void
-CImgPlasmaPluginFactory::describe(ImageEffectDescriptor& desc)
+CImgPlasmaPluginFactory<majorVersion>::describe(ImageEffectDescriptor& desc)
 {
+    if (majorVersion < kPluginVersionMajor) {
+        desc.setIsObsolete(true);
+    }
+
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
@@ -353,9 +365,10 @@ CImgPlasmaPluginFactory::describe(ImageEffectDescriptor& desc)
     desc.setRenderThreadSafety(kRenderThreadSafety);
 }
 
+template<unsigned int majorVersion>
 void
-CImgPlasmaPluginFactory::describeInContext(ImageEffectDescriptor& desc,
-                                           ContextEnum context)
+CImgPlasmaPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor& desc,
+                                                         ContextEnum context)
 {
     // create the clips and params
     PageParamDescriptor *page = CImgPlasmaPlugin::describeInContextBegin(desc, context,
@@ -443,14 +456,18 @@ CImgPlasmaPluginFactory::describeInContext(ImageEffectDescriptor& desc,
     CImgPlasmaPlugin::describeInContextEnd(desc, context, page);
 } // CImgPlasmaPluginFactory::describeInContext
 
+template<unsigned int majorVersion>
 ImageEffect*
-CImgPlasmaPluginFactory::createInstance(OfxImageEffectHandle handle,
-                                        ContextEnum /*context*/)
+CImgPlasmaPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
+                                                      ContextEnum /*context*/)
 {
-    return new CImgPlasmaPlugin(handle);
+    return new CImgPlasmaPlugin(handle, majorVersion);
 }
 
-static CImgPlasmaPluginFactory p(kPluginIdentifier, kPluginVersionMajor, kPluginVersionMinor);
+// version 2 is kept for backward compatibility (the raw mask weight)
+static CImgPlasmaPluginFactory<2> pold(kPluginIdentifier, kPluginVersionMinorV2);
+static CImgPlasmaPluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
+mRegisterPluginFactoryInstance(pold)
 mRegisterPluginFactoryInstance(p)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

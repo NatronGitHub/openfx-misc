@@ -68,8 +68,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // in the current minor versions: each value is equalized with the histogram level it was counted in (CImg's
 //      equalize() read the level below, #586), and values outside [Min, Max] (Clamp to Range unchecked) and NaN
 //      are left unchanged
-#define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+// version 3.0 (#557; version 2 kept): the weight of the mask (after Invert Mask and Fringe) times Mix is
+//              clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the
+//              effect (version 2 keeps the raw mask)
+#define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kVersionMaskClamp 3 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
+#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV2 1 // the minor version of the obsolete version 2
 
 #define kSupportsComponentRemapping 1
 #define kSupportsTiles 0 // Histogram must be computed on the whole image
@@ -123,9 +128,11 @@ class CImgEqualizePlugin
 {
 public:
 
-    CImgEqualizePlugin(OfxImageEffectHandle handle)
+    CImgEqualizePlugin(OfxImageEffectHandle handle,
+                       int majorVersion)
         : CImgFilterPluginHelper<CImgEqualizeParams, false>(handle, /*usesMask=*/false, kSupportsComponentRemapping, kSupportsTiles, kSupportsMultiResolution, kSupportsRenderScale, /*defaultUnpremult=*/ true)
     {
+        setMaskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) );
         _nb_levels  = fetchIntParam(kParamNbLevels);
         _min_value  = fetchDoubleParam(kParamMin);
         _max_value  = fetchDoubleParam(kParamMax);
@@ -189,11 +196,16 @@ private:
 };
 
 
-mDeclarePluginFactory(CImgEqualizePluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(CImgEqualizePluginFactory, {ofxsThreadSuiteCheck();}, {});
 
+template<unsigned int majorVersion>
 void
-CImgEqualizePluginFactory::describe(ImageEffectDescriptor& desc)
+CImgEqualizePluginFactory<majorVersion>::describe(ImageEffectDescriptor& desc)
 {
+    if (majorVersion < kPluginVersionMajor) {
+        desc.setIsObsolete(true);
+    }
+
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
@@ -220,9 +232,10 @@ CImgEqualizePluginFactory::describe(ImageEffectDescriptor& desc)
     desc.setRenderThreadSafety(kRenderThreadSafety);
 }
 
+template<unsigned int majorVersion>
 void
-CImgEqualizePluginFactory::describeInContext(ImageEffectDescriptor& desc,
-                                             ContextEnum context)
+CImgEqualizePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor& desc,
+                                                           ContextEnum context)
 {
     // create the clips and params
     PageParamDescriptor *page = CImgEqualizePlugin::describeInContextBegin(desc, context,
@@ -280,14 +293,18 @@ CImgEqualizePluginFactory::describeInContext(ImageEffectDescriptor& desc,
     CImgEqualizePlugin::describeInContextEnd(desc, context, page);
 }
 
+template<unsigned int majorVersion>
 ImageEffect*
-CImgEqualizePluginFactory::createInstance(OfxImageEffectHandle handle,
-                                          ContextEnum /*context*/)
+CImgEqualizePluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
+                                                        ContextEnum /*context*/)
 {
-    return new CImgEqualizePlugin(handle);
+    return new CImgEqualizePlugin(handle, majorVersion);
 }
 
-static CImgEqualizePluginFactory p(kPluginIdentifier, kPluginVersionMajor, kPluginVersionMinor);
+// version 2 is kept for backward compatibility (the raw mask weight)
+static CImgEqualizePluginFactory<2> pold(kPluginIdentifier, kPluginVersionMinorV2);
+static CImgEqualizePluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
+mRegisterPluginFactoryInstance(pold)
 mRegisterPluginFactoryInstance(p)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

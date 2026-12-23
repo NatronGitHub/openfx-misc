@@ -1,6 +1,6 @@
 """The compatibility cases of ExpressionCImg (net.sf.cimg.CImgExpression)."""
 
-from cases.common import case
+from cases.common import MASKED, case
 
 CASES = []
 
@@ -22,4 +22,11 @@ CASES += [
          ("net.sf.cimg.CImgExpression",
           {"expression": "c==0?X/32:c==1?Y/32:0"}),
          input="element", region=(2, 4, 12, 20)),
+    # the weight mask x Mix is clamped to [0, 1] (#557)
+    case("Expression 1-r, mask -0.5 to 1.5 (CImgExpression 1-i)",
+         ("Expression", dict(MASKED, expr0="1-r", expr1="1-g", expr2="1-b")),
+         ("net.sf.cimg.CImgExpression", {"expression": "1-i"}),
+         nuke_inputs=["checker", "mask_beyond"],
+         clips={"Source": "checker", "Mask": "mask_beyond"},
+         channels="rgb"),
 ]

@@ -60,6 +60,7 @@
 #include <algorithm> // max
 #include <sstream>
 #include <string>
+#include <memory> // unique_ptr
 #ifdef DEBUG_STDOUT
 #include <iostream>
 #define DBG(x) (x)
@@ -165,8 +166,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult (off by default)
 //      divides and re-multiplies by 1 - alpha
-#define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+// version 2.0 (#557): the weight of the mask (after Invert Mask and Fringe) times Mix is clamped to [0, 1], as in
+//              the reference host: a mask outside [0, 1] no longer extrapolates the effect (version 1 is kept, with
+//              the raw mask)
+#define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kVersionMaskClamp 2 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
+#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -478,7 +484,26 @@ static const float noise_b3[] = { 0.8908f,   0.2007f,   0.0855f,    0.0412f,    
 #define abort_test_loop() abort_test()
 #endif
 
-static Color::LutManager<std::mutex>* gLutManager;
+static std::unique_ptr<Color::LutManager<std::mutex> > gLutManager;
+static int gLutManagerUsers = 0; // the loaded versions of the plug-in: the first load creates gLutManager, the last
+                                 // unload deletes it
+
+static void
+lutManagerLoad()
+{
+    if (gLutManagerUsers == 0) {
+        gLutManager = std::make_unique<Color::LutManager<std::mutex> >(); // counted only once it exists (a throw counts nothing)
+    }
+    ++gLutManagerUsers;
+}
+
+static void
+lutManagerUnload()
+{
+    if (--gLutManagerUsers == 0) {
+        gLutManager.reset();
+    }
+}
 
 template<typename T>
 static inline void
@@ -881,7 +906,8 @@ class DenoiseSharpenPlugin
 public:
 
     /** @brief ctor */
-    DenoiseSharpenPlugin(OfxImageEffectHandle handle)
+    DenoiseSharpenPlugin(OfxImageEffectHandle handle,
+                         int majorVersion)
         : ImageEffect(handle)
         , _lut( gLutManager->Rec709Lut() ) // TODO: work in different colorspaces
         , _dstClip(NULL)
@@ -923,6 +949,7 @@ public:
         , _maskFringe(NULL)
         , _premultChanged(NULL)
         , _b3(NULL)
+        , _maskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) )
     {
 
         _dstClip = fetchClip(kOfxImageEffectOutputClipName);
@@ -1181,6 +1208,7 @@ private:
         bool doMasking;
         bool maskInvert;
         bool maskFringe; // apply the effect only at the edge of the mask (ofxsMaskFringe)
+        MaskClampEnum maskClamp; // clamp the weight of the mask to [0, 1] (ofxsMaskClampedWeight)
         bool analysisLock;
         bool premult;
         int premultChannel;
@@ -1202,6 +1230,7 @@ private:
             : doMasking(false)
             , maskInvert(false)
             , maskFringe(false)
+            , maskClamp(MaskClampEnum::eMaskClampNone)
             , analysisLock(false)
             , premult(false)
             , premultChannel(3)
@@ -1278,6 +1307,7 @@ private:
     BooleanParam* _maskFringe; // NULL if there is none (kParamMaskFringe is opt-in)
     BooleanParam* _premultChanged; // set to true the first time the user connects src
     BooleanParam* _b3;
+    const MaskClampEnum _maskClamp; // the mask clamp of this major version
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2770,6 +2800,7 @@ DenoiseSharpenPlugin::setup(const RenderArguments &args,
         _maskInvert->getValueAtTime(time, p.maskInvert);
         p.maskFringe = (_maskFringe && _maskFringe->getValueAtTime(time));
     }
+    p.maskClamp = _maskClamp;
 
     // fetch parameter values
     p.analysisLock = _analysisLock->getValueAtTime(time);
@@ -2939,7 +2970,8 @@ DenoiseSharpenPlugin::writeOutput(const OfxRectI& procWindow,
                 // of an Alpha image is A), so it gets the value of no difference, half the range.
                 float resultPix[nComponents];
                 ofxsPremult<PIX, nComponents, maxValue>(tmpPix, resultPix, p.premult, p.premultChannel, p.premultInvert);
-                const float weight = OFX::ofxsMaskMixWeight<PIX, maxValue>(x, y, p.doMasking, mask, p.mix, p.maskInvert, p.maskFringe);
+                const float weight = OFX::ofxsMaskMixWeight<PIX, maxValue>(x, y, p.doMasking, mask, p.mix, p.maskInvert, p.maskFringe,
+                                                                                  p.maskClamp);
                 for (int c = 0; c < nComponents; ++c) {
                     dstPix[c] = offsetDifferenceSample<PIX, maxValue>(resultPix[c], srcPix[c],
                                                                       p.process[nComponents == 1 ? 3 : c] ? weight : 0.f);
@@ -2947,7 +2979,8 @@ DenoiseSharpenPlugin::writeOutput(const OfxRectI& procWindow,
                 dstPix += nComponents;
                 continue;
             }
-            ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, p.premult, p.premultChannel, p.premultInvert, x, y, srcPix, p.doMasking, mask, p.mix, p.maskInvert, dstPix, p.maskFringe);
+            ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, p.premult, p.premultChannel, p.premultInvert, x, y, srcPix, p.doMasking, mask, p.mix, p.maskInvert, dstPix, p.maskFringe,
+                                                                    p.maskClamp);
             if (difference) {
                 // float Noise and Sharpen outputs: the plain difference, 0 in the unchecked channels (the
                 // only channel of an Alpha image is A)
@@ -3912,12 +3945,17 @@ class DenoiseSharpenOverlayDescriptor
 {
 };
 
-mDeclarePluginFactory(DenoiseSharpenPluginFactory, { gLutManager = new Color::LutManager<std::mutex>; ofxsThreadSuiteCheck(); }, { delete gLutManager; });
+mDeclarePluginFactoryVersioned(DenoiseSharpenPluginFactory, { lutManagerLoad(); ofxsThreadSuiteCheck(); }, { lutManagerUnload(); });
 
+template<unsigned int majorVersion>
 void
-DenoiseSharpenPluginFactory::describe(ImageEffectDescriptor &desc)
+DenoiseSharpenPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
 {
     DBG(cout << "describe!\n");
+
+    if (majorVersion < kPluginVersionMajor) {
+        desc.setIsObsolete(true);
+    }
 
     // basic labels
     desc.setLabel(kPluginName);
@@ -3953,8 +3991,9 @@ DenoiseSharpenPluginFactory::describe(ImageEffectDescriptor &desc)
     DBG(cout << "describe! OK\n");
 }
 
+template<unsigned int majorVersion>
 void
-DenoiseSharpenPluginFactory::describeInContext(ImageEffectDescriptor &desc,
+DenoiseSharpenPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &desc,
                                                ContextEnum context)
 {
     DBG(cout << "describeInContext!\n");
@@ -4562,14 +4601,18 @@ DenoiseSharpenPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     DBG(cout << "describeInContext! OK\n");
 } // DenoiseSharpenPluginFactory::describeInContext
 
+template<unsigned int majorVersion>
 ImageEffect*
-DenoiseSharpenPluginFactory::createInstance(OfxImageEffectHandle handle,
-                                            ContextEnum /*context*/)
+DenoiseSharpenPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
+                                                          ContextEnum /*context*/)
 {
-    return new DenoiseSharpenPlugin(handle);
+    return new DenoiseSharpenPlugin(handle, majorVersion);
 }
 
-static DenoiseSharpenPluginFactory p(kPluginIdentifier, kPluginVersionMajor, kPluginVersionMinor);
+// version 1 is kept for backward compatibility (the raw mask weight)
+static DenoiseSharpenPluginFactory<1> p1(kPluginIdentifier, kPluginVersionMinorV1);
+static DenoiseSharpenPluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
+mRegisterPluginFactoryInstance(p1)
 mRegisterPluginFactoryInstance(p)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

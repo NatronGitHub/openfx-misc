@@ -23,4 +23,10 @@ tests+=(
     "CImgEqualize 2 no clamp|net.sf.cimg.CImgEqualize|filter|float|tol=1e-6+mean=1.2578125,1.2578125,1.2578125,1||-i Source=file:eq2.pfm clampToRange=0"
     "CImgEqualize 2 levels, uniform|net.sf.cimg.CImgEqualize|filter|float|mean=1,1,1,1||-i Source=solid:0.6,0.6,0.6,1 nb_levels=2"
     "CImgEqualize 2 levels, above max no clamp|net.sf.cimg.CImgEqualize|filter|float|mean=0.6,0.6,0.6,1||-i Source=solid:0.6,0.6,0.6,1 nb_levels=2 max_value=0.5 clampToRange=0"
+    # #557: the weight mask x Mix is clamped to [0, 1] in the current version: a mask of 1.5 renders as a
+    # mask of 1, a mask of -0.5 as the source; the obsolete version 2 extrapolates the effect
+    "CImgEqualize mask 1|net.sf.cimg.CImgEqualize|filter|float|tol=1e-5+mean=0.6289062,0.6289062,0.6289062,1+max=1,1,1,1||-i Mask=solid:1,1,1,1 -i Source=file:eq2.pfm"
+    "CImgEqualize mask 1.5|net.sf.cimg.CImgEqualize|filter|float|tol=1e-5+mean=0.6289062,0.6289062,0.6289062,1+max=1,1,1,1||-i Mask=solid:1.5,1.5,1.5,1.5 -i Source=file:eq2.pfm"
+    "CImgEqualize mask -0.5|net.sf.cimg.CImgEqualize|filter|float|tol=1e-5+mean=1.125061,1.125061,1.125061,1+max=2,2,2,1||-i Mask=solid:-0.5,-0.5,-0.5,-0.5 -i Source=file:eq2.pfm"
+    "CImgEqualize 2 mask 1.5|net.sf.cimg.CImgEqualize|filter|float|tol=1e-5+mean=0.3808289,0.3808289,0.3808289,1+max=0.5038157,0.5038157,0.5038157,1||-m 2 -i Mask=solid:1.5,1.5,1.5,1.5 -i Source=file:eq2.pfm"
 )

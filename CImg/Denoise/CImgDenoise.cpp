@@ -64,8 +64,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      (off by default) applies the effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult, where there is one
 //      (off by default), divides and re-multiplies by 1 - alpha
-#define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-#define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+// version 3.0 (#557; version 2 kept): the weight of the mask (after Invert Mask and Fringe) times Mix is
+//              clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the
+//              effect (version 2 keeps the raw mask)
+#define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
+#define kVersionMaskClamp 3 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
+#define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
+#define kPluginVersionMinorV2 1 // the minor version of the obsolete version 2
 
 #define kSupportsComponentRemapping 1
 #define kSupportsTiles 1
@@ -132,9 +137,11 @@ class CImgDenoisePlugin
 {
 public:
 
-    CImgDenoisePlugin(OfxImageEffectHandle handle)
+    CImgDenoisePlugin(OfxImageEffectHandle handle,
+                      int majorVersion)
         : CImgFilterPluginHelper<CImgDenoiseParams, false>(handle, /*usesMask=*/false, kSupportsComponentRemapping, kSupportsTiles, kSupportsMultiResolution, kSupportsRenderScale, /*defaultUnpremult=*/ true)
     {
+        setMaskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) );
         _sigma_s  = fetchDoubleParam(kParamSigmaS);
         _sigma_r  = fetchDoubleParam(kParamSigmaR);
         _psize = fetchIntParam(kParamPatchSize);
@@ -352,11 +359,16 @@ private:
 };
 
 
-mDeclarePluginFactory(CImgDenoisePluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(CImgDenoisePluginFactory, {ofxsThreadSuiteCheck();}, {});
 
+template<unsigned int majorVersion>
 void
-CImgDenoisePluginFactory::describe(ImageEffectDescriptor& desc)
+CImgDenoisePluginFactory<majorVersion>::describe(ImageEffectDescriptor& desc)
 {
+    if (majorVersion < kPluginVersionMajor) {
+        desc.setIsObsolete(true);
+    }
+
     // basic labels
     desc.setLabel(kPluginName);
     desc.setPluginGrouping(kPluginGrouping);
@@ -383,9 +395,10 @@ CImgDenoisePluginFactory::describe(ImageEffectDescriptor& desc)
     desc.setRenderThreadSafety(kRenderThreadSafety);
 }
 
+template<unsigned int majorVersion>
 void
-CImgDenoisePluginFactory::describeInContext(ImageEffectDescriptor& desc,
-                                            ContextEnum context)
+CImgDenoisePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor& desc,
+                                                          ContextEnum context)
 {
     // create the clips and params
     PageParamDescriptor *page = CImgDenoisePlugin::describeInContextBegin(desc, context,
@@ -467,14 +480,18 @@ CImgDenoisePluginFactory::describeInContext(ImageEffectDescriptor& desc,
     CImgDenoisePlugin::describeInContextEnd(desc, context, page);
 } // CImgDenoisePluginFactory::describeInContext
 
+template<unsigned int majorVersion>
 ImageEffect*
-CImgDenoisePluginFactory::createInstance(OfxImageEffectHandle handle,
-                                         ContextEnum /*context*/)
+CImgDenoisePluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
+                                                       ContextEnum /*context*/)
 {
-    return new CImgDenoisePlugin(handle);
+    return new CImgDenoisePlugin(handle, majorVersion);
 }
 
-static CImgDenoisePluginFactory p(kPluginIdentifier, kPluginVersionMajor, kPluginVersionMinor);
+// version 2 is kept for backward compatibility (the raw mask weight)
+static CImgDenoisePluginFactory<2> pold(kPluginIdentifier, kPluginVersionMinorV2);
+static CImgDenoisePluginFactory<kPluginVersionMajor> p(kPluginIdentifier, kPluginVersionMinor);
+mRegisterPluginFactoryInstance(pold)
 mRegisterPluginFactoryInstance(p)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT

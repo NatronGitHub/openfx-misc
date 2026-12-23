@@ -282,6 +282,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // #678, in the current minor version (EdgeExtend 4.1, not released): Unpremult Result divides by every alpha above
 //      0, also those at most FLT_EPSILON, which it left undivided (black where the blurred alpha drops to about 1e-8
 //      before it reaches 0)
+// version 5.0 (ChromaBlur, Bloom, EdgeExtend; version 4 kept, #557): the weight of the mask (after Invert Mask and
+//              Fringe) times Mix is clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer
+//              extrapolates the effect (version 4 keeps the raw mask)
 #define kPluginVersionMajorEdgeDetect 5
 #define kPluginVersionMajorEdgeDetectWrapper 1 // a new plug-in
 #define kPluginVersionMajorEdgeDetectWrapperInner 5 // the EdgeDetect version that EdgeDetectWrapper 1 runs: an
@@ -291,13 +294,20 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginVersionMinorFIR 0 // Laplacian, Sharpen, Soften
 #define kPluginVersionMinorBlurFIR 1 // Blur
 #define kPluginVersionMinorOld 1 // version 3, kept for backward compatibility
-#define kPluginVersionMinorEdgeExtend 1
+#define kPluginVersionMinorEdgeExtend 1 // version 4, kept for backward compatibility
+#define kPluginVersionMajorChromaBlur 5
+#define kPluginVersionMajorBloom 5
+#define kPluginVersionMajorEdgeExtend 5
 #define kPluginVersionMajor 4 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
-// the first major version of each family whose mask weight (mask x Mix) is clamped to [0, 1] (#557, in place: these
-// majors are not released); ChromaBlur, Bloom and EdgeExtend are at their released major 4 and keep the raw mask
+// the first major version of each family whose mask weight (mask x Mix) is clamped to [0, 1] (#557; Blur, Laplacian,
+// Sharpen, Soften, ErodeBlur and EdgeDetect 5 are not released and changed in place, ChromaBlur, Bloom and EdgeExtend
+// got a new major version 5)
 #define kVersionMaskClampFIR 5 // Blur, Laplacian, Sharpen, Soften
 #define kVersionMaskClampErodeBlur 5
 #define kVersionMaskClampEdgeDetect 5 // EdgeDetect, and EdgeDetectWrapper, which runs EdgeDetect 5
+#define kVersionMaskClampChromaBlur 5
+#define kVersionMaskClampBloom 5
+#define kVersionMaskClampEdgeExtend 5
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 // In the comments below, "Blur version 5" means version 5 of the FIR family, Blur, Laplacian, Sharpen and Soften
 // (hasFIRGaussian()); what only Blur has (the derivatives) is said so.
@@ -1471,6 +1481,18 @@ latestMajorVersion(BlurPluginEnum blurPlugin)
         return kPluginVersionMajorEdgeDetectWrapper;
     }
 
+    if (blurPlugin == eBlurPluginChromaBlur) {
+        return kPluginVersionMajorChromaBlur;
+    }
+
+    if (blurPlugin == eBlurPluginBloom) {
+        return kPluginVersionMajorBloom;
+    }
+
+    if (blurPlugin == eBlurPluginEdgeExtend) {
+        return kPluginVersionMajorEdgeExtend;
+    }
+
     return (blurPlugin == eBlurPluginEdgeDetect) ? kPluginVersionMajorEdgeDetect : kPluginVersionMajor;
 }
 
@@ -1487,6 +1509,15 @@ maskClampOf(BlurPluginEnum blurPlugin,
     }
     if (blurPlugin == eBlurPluginEdgeDetect) {
         return ofxsMaskClampFromMajor(majorVersion, kVersionMaskClampEdgeDetect);
+    }
+    if (blurPlugin == eBlurPluginChromaBlur) {
+        return ofxsMaskClampFromMajor(majorVersion, kVersionMaskClampChromaBlur);
+    }
+    if (blurPlugin == eBlurPluginBloom) {
+        return ofxsMaskClampFromMajor(majorVersion, kVersionMaskClampBloom);
+    }
+    if (blurPlugin == eBlurPluginEdgeExtend) {
+        return ofxsMaskClampFromMajor(majorVersion, kVersionMaskClampEdgeExtend);
     }
 
     return MaskClampEnum::eMaskClampNone;
@@ -5166,7 +5197,7 @@ ImageEffect*
 CImgChromaBlurPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
                                                           ContextEnum /*context*/)
 {
-    return new CImgBlurPlugin(handle, eBlurPluginChromaBlur);
+    return new CImgBlurPlugin(handle, eBlurPluginChromaBlur, majorVersion);
 }
 
 //
@@ -5194,7 +5225,7 @@ ImageEffect*
 CImgBloomPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
                                                      ContextEnum /*context*/)
 {
-    return new CImgBlurPlugin(handle, eBlurPluginBloom);
+    return new CImgBlurPlugin(handle, eBlurPluginBloom, majorVersion);
 }
 
 //
@@ -5306,7 +5337,7 @@ ImageEffect*
 CImgEdgeExtendPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
                                                       ContextEnum /*context*/)
 {
-    return new CImgBlurPlugin(handle, eBlurPluginEdgeExtend);
+    return new CImgBlurPlugin(handle, eBlurPluginEdgeExtend, majorVersion);
 }
 
 //
@@ -5392,15 +5423,22 @@ mRegisterPluginFactoryInstance(old4p7)
 // ErodeBlur version 4 is kept for backward compatibility (triangle filter, its own thresholds, black outside)
 static CImgErodeBlurPluginFactory<kPluginVersionMajor> old4p5(kPluginIdentifierErodeBlur, kPluginVersionMinor);
 mRegisterPluginFactoryInstance(old4p5)
+// ChromaBlur, Bloom and EdgeExtend version 4 are kept for backward compatibility (the raw mask weight)
+static CImgChromaBlurPluginFactory<kPluginVersionMajor> old4p3(kPluginIdentifierChromaBlur, kPluginVersionMinor);
+static CImgBloomPluginFactory<kPluginVersionMajor> old4p4(kPluginIdentifierBloom, kPluginVersionMinor);
+static CImgEdgeExtendPluginFactory<kPluginVersionMajor> old4p8(kPluginIdentifierEdgeExtend, kPluginVersionMinorEdgeExtend);
+mRegisterPluginFactoryInstance(old4p3)
+mRegisterPluginFactoryInstance(old4p4)
+mRegisterPluginFactoryInstance(old4p8)
 
 static CImgBlurPluginFactory<kPluginVersionMajorFIR> p1(kPluginIdentifier, kPluginVersionMinorBlurFIR);
 static CImgLaplacianPluginFactory<kPluginVersionMajorFIR> p2(kPluginIdentifierLaplacian, kPluginVersionMinorFIR);
-static CImgChromaBlurPluginFactory<kPluginVersionMajor> p3(kPluginIdentifierChromaBlur, kPluginVersionMinor);
-static CImgBloomPluginFactory<kPluginVersionMajor> p4(kPluginIdentifierBloom, kPluginVersionMinor);
+static CImgChromaBlurPluginFactory<kPluginVersionMajorChromaBlur> p3(kPluginIdentifierChromaBlur, 0);
+static CImgBloomPluginFactory<kPluginVersionMajorBloom> p4(kPluginIdentifierBloom, 0);
 static CImgErodeBlurPluginFactory<kPluginVersionMajorErodeBlur> p5(kPluginIdentifierErodeBlur, 0);
 static CImgSharpenPluginFactory<kPluginVersionMajorFIR> p6(kPluginIdentifierSharpen, kPluginVersionMinorFIR);
 static CImgSoftenPluginFactory<kPluginVersionMajorFIR> p7(kPluginIdentifierSoften, kPluginVersionMinorFIR);
-static CImgEdgeExtendPluginFactory<kPluginVersionMajor> p8(kPluginIdentifierEdgeExtend, kPluginVersionMinorEdgeExtend);
+static CImgEdgeExtendPluginFactory<kPluginVersionMajorEdgeExtend> p8(kPluginIdentifierEdgeExtend, 0);
 static CImgEdgeDetectPluginFactory<kPluginVersionMajorEdgeDetect> p9(kPluginIdentifierEdgeDetect, 0);
 mRegisterPluginFactoryInstance(p1)
 mRegisterPluginFactoryInstance(p2)
