@@ -898,7 +898,7 @@ jobs:
         with:
           submodules: true
           persist-credentials: false
-      - name: Set up MSVC (ARM64, x64-hosted tools under emulation)
+      - name: Set up MSVC (ARM64, native Arm64-hosted tools)
         uses: ./SupportExt/.github/actions/msvc-dev
         with:
           arch: arm64

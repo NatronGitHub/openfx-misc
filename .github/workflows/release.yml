@@ -656,7 +656,10 @@ jobs:
           ref: ${{ env.RELEASE_TAG && format('refs/tags/{0}', env.RELEASE_TAG) || github.ref }}
           submodules: true
           persist-credentials: false
-      - name: Set up MSVC (ARM64, x64-hosted tools under emulation)
+      # The action comes from the source's SupportExt: the name holds for a tag whose SupportExt has
+      # https://github.com/NatronGitHub/openfx-supportext/pull/494; an older one gets the x64-hosted tools,
+      # under emulation
+      - name: Set up MSVC (ARM64, native Arm64-hosted tools)
         uses: ./SupportExt/.github/actions/msvc-dev
         with:
           arch: arm64
