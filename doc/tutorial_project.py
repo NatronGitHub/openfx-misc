@@ -59,12 +59,16 @@ from typing import Any, Protocol, Sequence, cast
 # parameter is one string preceded by its length, as Natron's portable binary
 # archive writes it (Engine/PortableBinaryArchive.h in Natron). Workaround for
 # https://github.com/NatronGitHub/Natron/issues/3097 ([Project] is saved as an
-# absolute path): remove the splice (clear_project_path, encode_length,
-# SAVED_PATHS, EMPTY_PATHS), and keep the reload check, once it is fixed.
+# absolute path), which Natron 2.5 and RB-2.6 builds before its commit
+# 26f76e6f03 do: since that commit, a saved project has no [Project] entry,
+# and there is nothing to empty. Remove the splice (clear_project_path,
+# encode_length, SAVED_PATHS, PROJECT_ENTRY, EMPTY_PATHS), and keep the reload
+# check, once the natron-weekly packages include 26f76e6f03.
 OCIO_PATH = re.compile(r"<Name>OCIO</Name><Value>[^<]*</Value>")
 SAVED_PATHS = re.compile(
     rb"<Name>OCIO</Name><Value></Value><Name>Project</Name><Value>[^<]*</Value>"
 )
+PROJECT_ENTRY = b"<Name>Project</Name>"
 EMPTY_PATHS = (
     b"<Name>OCIO</Name><Value></Value><Name>Project</Name><Value></Value>"
 )
@@ -477,17 +481,23 @@ def clear_ocio_path(app: App) -> None:
 def clear_project_path(path: str) -> None:
     """Empties the saved [Project] folder in a binary .ntp file.
 
+    A file without a [Project] entry, which Natron saves since its commit
+    26f76e6f03, is left as it is.
+
     Args:
         path: The .ntp file, saved in the binary format with an empty [OCIO]
             folder.
 
     Raises:
-        SystemExit: The file has not exactly one projectPaths string, or its
-            length is not where it should be.
+        SystemExit: The file has a [Project] entry but not exactly one
+            projectPaths string with it, or the string's length is not where
+            it should be.
     """
     with open(path, "rb") as ntp:
         project = ntp.read()
     found = list(SAVED_PATHS.finditer(project))
+    if not found and PROJECT_ENTRY not in project:
+        return
     if len(found) != 1:
         raise SystemExit(
             "%s: expected one projectPaths string, found %d"
@@ -546,7 +556,8 @@ def finish_project(app: App, target: str, had_backup: bool) -> None:
     """Saves the project with no absolute path in it.
 
     It empties [OCIO], saves the project again, removes the backup of the first
-    save unless it was there before, and empties [Project] in the saved file.
+    save unless it was there before, and empties [Project] in the saved file
+    if Natron saved it there.
 
     Args:
         app: Natron's app.

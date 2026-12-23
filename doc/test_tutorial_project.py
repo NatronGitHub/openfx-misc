@@ -420,6 +420,35 @@ class TutorialProjectTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             tutorial_project.clear_project_path(target)
 
+    def test_clear_project_path_without_project(self) -> None:
+        """A file with no [Project] entry, as Natron now saves, is kept."""
+        target = os.path.join(self.tmp.name, "p.ntp")
+        data = b"head\x01\x20<Name>OCIO</Name><Value></Value>tail"
+        with open(target, "wb") as f:
+            f.write(data)
+        tutorial_project.clear_project_path(target)
+        with open(target, "rb") as f:
+            self.assertEqual(f.read(), data)
+
+    def test_clear_project_path_stops_on_other_entries(self) -> None:
+        """Two projectPaths strings, or a [Project] entry of another form."""
+        paths = (
+            b"<Name>OCIO</Name><Value></Value>"
+            b"<Name>Project</Name><Value>/p</Value>"
+        )
+        one = tutorial_project.encode_length(len(paths)) + paths
+        target = os.path.join(self.tmp.name, "p.ntp")
+        for data in (
+            one + one,
+            b"<Name>OCIO</Name><Value>/a</Value>"
+            b"<Name>Project</Name><Value>/p</Value>",
+        ):
+            with self.subTest(data=data):
+                with open(target, "wb") as f:
+                    f.write(data)
+                with self.assertRaises(SystemExit):
+                    tutorial_project.clear_project_path(target)
+
     def test_load_project(self) -> None:
         """The format, the frame range and [Project] are checked."""
         app = FakeApp()
