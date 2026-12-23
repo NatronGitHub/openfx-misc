@@ -331,6 +331,7 @@ public:
         _weightIndex = index;
     }
 
+    // index -1: no mask; else the mask is component index of img, 0 where img is null (outside its RoD)
     void setMask(const Image* img, int index)
     {
         _maskImg = img;
@@ -1293,14 +1294,19 @@ CopyPlugin::renderPlane(const RenderArguments &args,
 
         return img;
     };
-    // the index of channel c in an image of its layer on clip (the channels come from the clips: an image is
-    // missing where the render window is outside its clip's RoD)
-    const auto indexOf = [&](const Clip* clip, const ChannelRef& c) -> int {
+    // the index of channel c in img, the image of its layer on clip, or -1 (read as 0) if img has no such channel.
+    // The channels come from the clips: an image is missing (null, read as 0) where the render window is outside
+    // its clip's RoD. An image may also have fewer components than the output image of its layer: Natron gives an
+    // input layer with its own channels (U and V for a motion-vector layer) but the output layer with components
+    // that the output clip supports (RGB), so the third output component has no channel in the input.
+    const auto indexOf = [&](const Clip* clip, const Image* img, const ChannelRef& c) -> int {
         if ( !hasChannel(clip, c) ) {
             return -1;
         }
+        const int index = (c.plane == getColorPlaneString()) ?
+                          MultiPlane::getColorChannelComponentIndex(clip->getPixelComponents(), c.index) : c.index;
 
-        return (c.plane == getColorPlaneString()) ? MultiPlane::getColorChannelComponentIndex(clip->getPixelComponents(), c.index) : c.index;
+        return ( !img || ( index < img->getPixelComponentCount() ) ) ? index : -1;
     };
 
     const Image* bImg = fetch(_srcClipB, plane);
@@ -1311,7 +1317,7 @@ CopyPlugin::renderPlane(const RenderArguments &args,
         c.kind = ChannelRef::eKindChannel;
         c.plane = plane;
         c.index = isColor ? ( (nComponents == 1) ? 3 : k ) : k;
-        bIndex[k] = indexOf(_srcClipB, c);
+        bIndex[k] = indexOf(_srcClipB, bImg, c);
         const ChannelPlan p = planChannel(s, c);
         ComponentSource& src = sources[k];
         src.kind = p.kind;
@@ -1319,7 +1325,7 @@ CopyPlugin::renderPlane(const RenderArguments &args,
         if ( (p.kind == ChannelPlan::eKindA) || (p.kind == ChannelPlan::eKindBOther) ) {
             Clip* clip = (p.kind == ChannelPlan::eKindA) ? _srcClipA : _srcClipB;
             src.img = fetch(clip, p.source.plane);
-            src.index = indexOf(clip, p.source);
+            src.index = indexOf(clip, src.img, p.source);
         }
     }
 
@@ -1328,10 +1334,14 @@ CopyPlugin::renderPlane(const RenderArguments &args,
     processor.setB(bImg, bIndex);
     processor.setSources(sources, nComponents);
     if (s.premult) {
-        processor.setWeight( fetch(_srcClipB, s.unpremult.plane), indexOf(_srcClipB, s.unpremult) );
+        const Image* weightImg = fetch(_srcClipB, s.unpremult.plane);
+        processor.setWeight( weightImg, indexOf(_srcClipB, weightImg, s.unpremult) );
     }
     if ( s.maskFromB.isChannel() ) {
-        processor.setMask( fetch(_srcClipB, s.maskFromB.plane), indexOf(_srcClipB, s.maskFromB) );
+        // masked, as with the Mask input: a mask channel that the image lacks, or no image, reads 0
+        const Image* maskImg = fetch(_srcClipB, s.maskFromB.plane);
+        const int maskIndex = indexOf(_srcClipB, maskImg, s.maskFromB);
+        processor.setMask( (maskIndex >= 0) ? maskImg : nullptr, (std::max)(maskIndex, 0) );
     } else if ( ( !_maskApply || _maskApply->getValueAtTime(time) ) && _maskClip->isConnected() ) {
         auto_ptr<const Image> mask( _maskClip->fetchImage(time) );
         if ( mask.get() ) {

@@ -40,6 +40,10 @@ tests+=(
 
     # the mask from B's alpha (0.8), over the Mask input
     "Copy mask from B|net.sf.openfx.CopyPlugin|general|*|mean=0.18,0.28,0.38,0.48||-i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8 -i Mask=solid:0,0,0,0 to0=None layerCopy=RGBA maskChannelInput=A"
+    # outside B's RoD (inside A's: Bounding Box Union), B has no image and its alpha, the mask, is 0: the output is B
+    # (black), or A with Invert Mask
+    "Copy mask from B, outside B|net.sf.openfx.CopyPlugin|general|*|mean=0,0,0,0||-i A=solid:0.1,0.2,0.3,0.4 -i B=rod:0,0,100,100 -i Mask=none to0=None layerCopy=RGBA maskChannelInput=A --window 200,200,210,210"
+    "Copy inverted mask from B, outside B|net.sf.openfx.CopyPlugin|general|*|mean=0.1,0.2,0.3,0.4||-i A=solid:0.1,0.2,0.3,0.4 -i B=rod:0,0,100,100 -i Mask=none to0=None layerCopy=RGBA maskChannelInput=A maskInvert=1 --window 200,200,210,210"
 
     # unpremult by B's alpha (0.8): the copied channels times 0.8 (inverted: 0.2); alpha is not copied
     "Copy unpremult|net.sf.openfx.CopyPlugin|general|*|mean=0.08,0.16,0.24,0.8||-i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8 -i Mask=none to0=None layerCopy=RGB unpremult=A"
