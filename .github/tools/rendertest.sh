@@ -397,6 +397,12 @@ pfm("infmid.alpha.pfm", 64, 48, lambda x, y, c: 1e-3 if (x, y) == (32, 24) else 
 # infopp.pfm: infsrc.pfm, except that pixel (0,0) is (-3e38, 3e38, 2.5e-4), which unpremultiplies to (-inf, inf, 0.25)
 # with infsrc.alpha.pfm: opposite infinities in one pixel
 pfm("infopp.pfm", 64, 48, lambda x, y, c: (-3e38, 3e38, 2.5e-4)[c] if (x, y) == (0, 0) else 0.25 if x < 32 else 0.75)
+# infgrey.pfm: infsrc.pfm, except that pixel (0,0) is (3e38, 3e38, 3e38), which unpremultiplies to an infinite grey
+# with infsrc.alpha.pfm
+pfm("infgrey.pfm", 64, 48, lambda x, y, c: 3e38 if (x, y) == (0, 0) else 0.25 if x < 32 else 0.75)
+# scinf.pfm: a 64x48 PF, (inf, -inf, 0.25) on the columns x < 32 and (0.25, 0.5, 0.75) elsewhere (read with
+# --nonfinite-inputs)
+pfm("scinf.pfm", 64, 48, lambda x, y, c: (float("inf"), -float("inf"), 0.25)[c] if x < 32 else (0.25, 0.5, 0.75)[c])
 # kimpulse.pfm: a 64x64 PF, black except a white pixel at (32,32) (the filter kernels, #270)
 pfm("kimpulse.pfm", 64, 64, lambda x, y, c: 1. if (x, y) == (32, 32) else 0.)
 # mirror65.pfm: a 65x8 PF (an odd width), white at x 0 to 9, black elsewhere (Mirror at render scale 0.5)

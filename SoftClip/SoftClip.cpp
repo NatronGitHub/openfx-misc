@@ -167,6 +167,30 @@ protected:
 
                 return;
             }
+            if ( std::isinf(y) ) {
+                // y is -inf (a channel is -inf, and the infinite channels don't cancel in Y): the limit of the
+                // formula below, every infinite channel being +-K for a huge K. With a() the coefficient of K in a
+                // value (the sign of an infinite channel, 0 for a finite one) and r = (a(c) - a(y)) / (a(m) - a(y))
+                // the limit of (c - y) / (m - y), a channel with the coefficient of the largest one becomes M plus
+                // its finite difference with it (M where both are infinite), any other one the infinity of
+                // a(y) (1 - r)
+                const double am = std::isinf(m) ? 1. : 0.;
+                double a[3];
+                for (int c = 0; c < 3; ++c) {
+                    a[c] = std::isinf(rgb[c]) ? std::copysign(1., rgb[c]) : 0.;
+                }
+                const double ay = Color::rec709Luminance(a[0], a[1], a[2]);
+                for (int c = 0; c < 3; ++c) {
+                    if (a[c] == am) {
+                        rgb[c] = std::isinf(rgb[c]) ? _max : _max + (rgb[c] - m);
+                    } else {
+                        const double r = (a[c] - ay) / (am - ay);
+                        rgb[c] = std::copysign(HUGE_VAL, ay * (1. - r));
+                    }
+                }
+
+                return;
+            }
             const double s = (_max - y) / (m - y);
             for (int c = 0; c < 3; ++c) {
                 rgb[c] = y + s * (rgb[c] - y);
