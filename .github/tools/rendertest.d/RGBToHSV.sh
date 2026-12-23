@@ -23,4 +23,9 @@ tests+=(
     "RGBToHSV unpremult alpha 0.5|net.sf.openfx.RGBToHSV|filter|float|tol=1e-5+mean=0.2777778,0.75,0.5,0.5||-i Source=solid:0.125,0.25,0.0625,0.5 premult=1"
     "RGBToHSV unpremult alpha 2|net.sf.openfx.RGBToHSV|filter|float|tol=1e-5+mean=0.2777778,0.75,1,2||-i Source=solid:0.5,1,0.25,2 premult=1"
     "RGBToHSV 1 unpremult alpha 2|net.sf.openfx.RGBToHSV|filter|float|tol=1e-5+mean=0.2777778,0.75,0.5,2||-m 1 -i Source=solid:0.5,1,0.25,2 premult=1"
+
+    # an infinite colour gives the limits of the formulas (openfx-supportext#496), not NaN: pixel (0,0) of infopp.pfm
+    # unpremultiplies to (-inf, inf, 0.25), whose H is 5/12, S 2 and V inf, premultiplied again by its alpha 1e-3; the
+    # other pixels are grey (H = S = 0). A NaN fails the render.
+    "RGBToHSV infinite colour|net.sf.openfx.RGBToHSV|filter|float|tol=1e-3+mean=0,0,inf,1||-i Source=file:infopp.pfm+infsrc.alpha.pfm premult=1 --frames 0"
 )

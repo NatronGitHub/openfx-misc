@@ -1480,11 +1480,11 @@ ShufflePlugin::render(const RenderArguments &args)
 
     }
     if ( (dstPlane.getNumComponents() < 1) || (dstPlane.getNumComponents() > 4) ) {
-        // an output layer without 1 to 4 channels, such as the "none" option that the output layer menu lists while
-        // the default input (B, or A before version 3) is disconnected: fail, don't abort
+        // an output layer without 1 to 4 channels: fail, don't abort. A disconnected default input (B, or A before
+        // version 3) keeps the color plane, with the output clip's components or RGBA (SupportExt's
+        // ofxsMultiPlane.cpp), so this is reached only from a plane that the host or a saved project gives
         setPersistentMessage( Message::eMessageError, "",
-                              "The output layer has no channels: select another one, or connect input " +
-                              _srcClipDefault->name() );
+                              "The output layer has no channels: select an output layer with 1 to 4 channels" );
         throwSuiteStatusException(kOfxStatFailed);
         return;
     }

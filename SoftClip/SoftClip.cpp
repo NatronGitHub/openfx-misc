@@ -21,6 +21,7 @@
  * OFX SoftClip plugin: compress high-dynamic-range colors into the 0-1 range.
  */
 
+#include <array>
 #include <cmath>
 #include <cfloat> // DBL_MAX
 #include <algorithm>
@@ -164,6 +165,30 @@ protected:
             const double y = Color::rec709Luminance(rgb[0], rgb[1], rgb[2]);
             if ( !(y < _max) ) {
                 rgb[0] = rgb[1] = rgb[2] = _max;
+
+                return;
+            }
+            if ( std::isinf(y) ) {
+                // y is -inf (a channel is -inf, and the infinite channels don't cancel in Y): the limit of the
+                // formula below, every infinite channel being +-K for a huge K. With a() the coefficient of K in a
+                // value (the sign of an infinite channel, 0 for a finite one) and r = (a(c) - a(y)) / (a(m) - a(y))
+                // the limit of (c - y) / (m - y), a channel with the coefficient of the largest one becomes M plus
+                // its finite difference with it (M where both are infinite), any other one the infinity of
+                // a(y) (1 - r)
+                const double am = std::isinf(m) ? 1. : 0.;
+                std::array<double, 3> a;
+                for (int c = 0; c < 3; ++c) {
+                    a[c] = std::isinf(rgb[c]) ? std::copysign(1., rgb[c]) : 0.;
+                }
+                const double ay = Color::rec709Luminance(a[0], a[1], a[2]);
+                for (int c = 0; c < 3; ++c) {
+                    if (a[c] == am) {
+                        rgb[c] = std::isinf(rgb[c]) ? _max : _max + (rgb[c] - m);
+                    } else {
+                        const double r = (a[c] - ay) / (am - ay);
+                        rgb[c] = std::copysign(HUGE_VAL, ay * (1. - r));
+                    }
+                }
 
                 return;
             }

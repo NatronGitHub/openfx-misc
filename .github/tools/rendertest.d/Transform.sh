@@ -16,6 +16,14 @@ tests+=(
     "Transform center, normalised defaults|net.sf.openfx.TransformPlugin|filter|float|value:center=384,288+value:transformCenterChanged=0||-i Source=checker:32 --frames 0"
     "Transform center set, no normalised defaults|net.sf.openfx.TransformPlugin|filter|float|value:center=100,50+value:transformCenterChanged=1||-i Source=checker:32 center=100,50 --frames 0 --no-normalised-defaults"
 
+    # an infinite source pixel gives the filter's limit, not NaN (SupportExt's ofxsFilter.h): scinf.pfm, (inf, -inf, 0.25)
+    # on the columns x < 32 and (0.25, 0.5, 0.75) elsewhere, translated by 0.5 with Cubic (0.46875 pixels, hostDemo's
+    # PAR being 16/15). Each output pixel weighs two columns, and its own row by 1 and the next one by 0, which made
+    # inf * 0 = NaN: columns 30 and 31 are (inf, -inf, 0.25), column 32 (inf, -inf, 0.5234) (the Cubic weight
+    # 3 d^2 - 2 d^3 = 0.5469 of column 32 at d = 0.53125), column 33 (0.25, 0.5, 0.75). A NaN would leave the means
+    # of R and G finite.
+    "Transform infinite source, Cubic|net.sf.openfx.TransformPlugin|filter|float|tol=1e-5+mean=inf,-inf,0.443352,1||--nonfinite-inputs -i Source=file:scinf.pfm translate=0.5,0 filter=Cubic --frames 0 --window 30,0,34,48"
+
     # Lanczos4, Lanczos6, Sinc4 (#270): the impulse translated by 0.25 in y (the x weights are 1 and 0),
     # so each output pixel is one weight of the kernel at d = 0.75, divided by the sum of the
     # truncated kernel: Lanczos4 -0.08388 0.86861 0.233 -0.01773 (rows 31-34),
