@@ -32,6 +32,11 @@ Each generator keeps its graph, its constants and its own checks.
 MatchGrade's doc/tutorial/render_panels.py, which renders the panels of its
 figures under NatronRenderer, uses the same node and parameter helpers.
 
+Keep it in step with Natron's Documentation/source/guide/tutorial_project.py,
+which does the same for the User Guide's tutorials and is being brought in
+line with this module: the functions of the same name take the same first
+arguments.
+
 NatronRenderer -t runs a generator without __file__, so a generator finds this
 module from its own path on the command line, the argument after -t, and puts
 this folder on sys.path before it imports it.
@@ -54,12 +59,16 @@ from typing import Any, Protocol, Sequence, cast
 # parameter is one string preceded by its length, as Natron's portable binary
 # archive writes it (Engine/PortableBinaryArchive.h in Natron). Workaround for
 # https://github.com/NatronGitHub/Natron/issues/3097 ([Project] is saved as an
-# absolute path): remove the splice (clear_project_path, encode_length,
-# SAVED_PATHS, EMPTY_PATHS), and keep the reload check, once it is fixed.
+# absolute path), which Natron 2.5 and RB-2.6 builds before its commit
+# 26f76e6f03 do: since that commit, a saved project has no [Project] entry,
+# and there is nothing to empty. Remove the splice (clear_project_path,
+# encode_length, SAVED_PATHS, PROJECT_ENTRY, EMPTY_PATHS), and keep the reload
+# check, once the natron-weekly packages include 26f76e6f03.
 OCIO_PATH = re.compile(r"<Name>OCIO</Name><Value>[^<]*</Value>")
 SAVED_PATHS = re.compile(
     rb"<Name>OCIO</Name><Value></Value><Name>Project</Name><Value>[^<]*</Value>"
 )
+PROJECT_ENTRY = b"<Name>Project</Name>"
 EMPTY_PATHS = (
     b"<Name>OCIO</Name><Value></Value><Name>Project</Name><Value></Value>"
 )
@@ -97,6 +106,10 @@ class Param(Protocol):
 
     def getNumDimensions(self) -> int:
         """Returns the number of dimensions."""
+        ...
+
+    def getNumOptions(self) -> int:
+        """Returns the number of options of a ChoiceParam."""
         ...
 
     def trigger(self) -> None:
@@ -211,6 +224,10 @@ class App(Protocol):
         """Loads a project, and returns the app that holds it."""
         ...
 
+    def projectLoadedWithErrors(self) -> bool:
+        """Returns whether the project loaded with errors."""
+        ...
+
     def getChildren(self) -> list[Effect]:
         """Returns the nodes at the top level of the project."""
         ...
@@ -233,6 +250,15 @@ def natron_app() -> App:
     import __main__
 
     return cast(App, getattr(__main__, "app"))
+
+
+def natron_engine() -> Any:
+    """Returns the NatronEngine module, which NatronRenderer provides.
+
+    Returns:
+        The module.
+    """
+    return sys.modules["NatronEngine"]
 
 
 def param(node: Effect, name: str) -> Param:
@@ -261,16 +287,45 @@ def set_params(node: Effect, values: dict[str, Any]) -> None:
 
     Args:
         node: The node.
-        values: The values by script name: a number, a boolean, a string or a
-            tuple or list of numbers (one per dimension). A number given to a
+        values: The values by script name: a number (the option index of a
+            choice parameter), a boolean, a string (the option ID of a choice
+            parameter, or the text of a string or file parameter) or a tuple
+            or list of numbers, one per dimension. A number given to a
             parameter of several dimensions, such as a colour, goes to all of
             them.
 
     Raises:
-        SystemExit: The node lacks one of the parameters.
+        SystemExit: The node lacks one of the parameters, a choice parameter
+            gets neither an option ID nor an option index, or has no option of
+            that ID or index (Natron would keep the old value), or a tuple or
+            list has not one number per dimension.
     """
+    choice_param = natron_engine().ChoiceParam
     for name, value in values.items():
         p = param(node, name)
+        if isinstance(p, choice_param) and (
+            isinstance(value, bool) or not isinstance(value, (str, int))
+        ):
+            raise SystemExit(
+                "%s.%s takes an option ID or index, not %r"
+                % (node.getScriptName(), name, value)
+            )
+        if isinstance(value, str) and isinstance(p, choice_param):
+            p.set(value)
+            if p.getValueID() != value:
+                raise SystemExit(
+                    "%s.%s has no option %s"
+                    % (node.getScriptName(), name, value)
+                )
+            continue
+        if (
+            isinstance(value, int)
+            and isinstance(p, choice_param)
+            and not 0 <= value < p.getNumOptions()
+        ):
+            raise SystemExit(
+                "%s.%s has no option %d" % (node.getScriptName(), name, value)
+            )
         if (
             isinstance(value, (int, float))
             and not isinstance(value, bool)
@@ -278,7 +333,18 @@ def set_params(node: Effect, values: dict[str, Any]) -> None:
         ):
             value = (value,) * p.getNumDimensions()
         if isinstance(value, (tuple, list)):
-            for dimension, v in enumerate(cast(Sequence[Any], value)):
+            value = cast(Sequence[Any], value)
+            if len(value) != p.getNumDimensions():
+                raise SystemExit(
+                    "%s.%s has %d dimensions, not %d"
+                    % (
+                        node.getScriptName(),
+                        name,
+                        p.getNumDimensions(),
+                        len(value),
+                    )
+                )
+            for dimension, v in enumerate(value):
                 p.setValue(v, dimension)
         else:
             p.set(value)
@@ -415,17 +481,23 @@ def clear_ocio_path(app: App) -> None:
 def clear_project_path(path: str) -> None:
     """Empties the saved [Project] folder in a binary .ntp file.
 
+    A file without a [Project] entry, which Natron saves since its commit
+    26f76e6f03, is left as it is.
+
     Args:
         path: The .ntp file, saved in the binary format with an empty [OCIO]
             folder.
 
     Raises:
-        SystemExit: The file has not exactly one projectPaths string, or its
-            length is not where it should be.
+        SystemExit: The file has a [Project] entry but not exactly one
+            projectPaths string with it, or the string's length is not where
+            it should be.
     """
     with open(path, "rb") as ntp:
         project = ntp.read()
     found = list(SAVED_PATHS.finditer(project))
+    if not found and PROJECT_ENTRY not in project:
+        return
     if len(found) != 1:
         raise SystemExit(
             "%s: expected one projectPaths string, found %d"
@@ -453,7 +525,7 @@ def binary_format() -> Any:
     Returns:
         The format, from the NatronEngine module that NatronRenderer provides.
     """
-    engine = sys.modules["NatronEngine"]
+    engine = natron_engine()
     return engine.Natron.ProjectFileFormatEnum.eProjectFileFormatBinary
 
 
@@ -484,7 +556,8 @@ def finish_project(app: App, target: str, had_backup: bool) -> None:
     """Saves the project with no absolute path in it.
 
     It empties [OCIO], saves the project again, removes the backup of the first
-    save unless it was there before, and empties [Project] in the saved file.
+    save unless it was there before, and empties [Project] in the saved file
+    if Natron saved it there.
 
     Args:
         app: Natron's app.
@@ -542,13 +615,15 @@ def load_project(
         The app that holds the loaded project, for the generator's own checks.
 
     Raises:
-        SystemExit: The project does not load, its output format or its frame
-            range is not the expected one, or Natron did not set [Project]
-            again.
+        SystemExit: The project does not load, or loads with errors, its
+            output format or its frame range is not the expected one, or
+            Natron did not set [Project] again.
     """
     loaded = app.loadProject(path)
     if loaded is None:
         raise SystemExit("%s does not load" % path)
+    if loaded.projectLoadedWithErrors():
+        raise SystemExit("%s loads with errors" % path)
     output_format = loaded.getProjectParam("outputFormat")
     got_format = None if output_format is None else output_format.getValueID()
     if got_format != format_id:

@@ -109,6 +109,31 @@ class FakeParam:
         """Does nothing: not a button."""
 
 
+class FakeChoiceParam(FakeParam):
+    """A choice parameter, which keeps its value when set to no option."""
+
+    def __init__(self, options: list[str]) -> None:
+        """Makes the parameter, set to its first option.
+
+        Args:
+            options: The option IDs.
+        """
+        super().__init__(1, options[0])
+        self.options = options
+
+    def set(self, *values: Any) -> None:
+        """Sets the option of that ID or index, if there is one."""
+        if isinstance(values[0], int):
+            if 0 <= values[0] < len(self.options):
+                self.value = self.options[values[0]]
+        elif values[0] in self.options:
+            self.value = values[0]
+
+    def getNumOptions(self) -> int:
+        """Returns the number of options."""
+        return len(self.options)
+
+
 class FakeEffect:
     """A node with parameters and labelled inputs."""
 
@@ -198,6 +223,7 @@ class FakeApp:
         self.project["frameRange"].values = [1, 48]
         self.saved: list[str] = []
         self.loads = True
+        self.errors = False
 
     def createNode(self, plugin_id: str) -> FakeEffect | None:
         """Creates a node, or returns None for an unknown plug-in."""
@@ -230,6 +256,10 @@ class FakeApp:
         """Returns this app, as if it had loaded the project."""
         return self if self.loads else None
 
+    def projectLoadedWithErrors(self) -> bool:
+        """Returns whether the project loaded with errors."""
+        return self.errors
+
     def getChildren(self) -> list[FakeEffect]:
         """Returns the nodes."""
         return self.nodes
@@ -250,6 +280,8 @@ class FakeApp:
 
 class FakeEngine:
     """The part of the NatronEngine module that the helpers use."""
+
+    ChoiceParam = FakeChoiceParam
 
     class Natron:
         """Natron's enums."""
@@ -303,8 +335,41 @@ class TutorialProjectTest(unittest.TestCase):
         self.assertIs(node.params["s"].value, True)
         tutorial_project.set_params(node, {"c": 0.5})
         self.assertEqual(node.params["c"].values, [0.5, 0.5, 0.5])
+        tutorial_project.set_params(node, {"c": [4.0, 5.0, 6.0]})
+        self.assertEqual(node.params["c"].values, [4.0, 5.0, 6.0])
         with self.assertRaises(SystemExit):
             tutorial_project.set_params(node, {"missing": 1})
+        for wrong in ((1.0, 2.0), [1.0, 2.0, 3.0, 4.0]):
+            with self.subTest(value=wrong), self.assertRaises(SystemExit):
+                tutorial_project.set_params(node, {"c": wrong})
+
+    def test_set_params_choice_index(self) -> None:
+        """A choice is set by option index; an index it lacks stops."""
+        node = FakeEffect("p", {"m": FakeChoiceParam(["a", "b"])})
+        tutorial_project.set_params(node, {"m": 1})
+        self.assertEqual(node.params["m"].value, "b")
+        for wrong in (2, -1):
+            with self.subTest(value=wrong), self.assertRaises(SystemExit):
+                tutorial_project.set_params(node, {"m": wrong})
+        self.assertEqual(node.params["m"].value, "b")
+
+    def test_set_params_choice(self) -> None:
+        """A choice is set by option ID; an ID it lacks stops."""
+        node = FakeEffect("p", {"m": FakeChoiceParam(["a", "b"])})
+        tutorial_project.set_params(node, {"m": "b"})
+        self.assertEqual(node.params["m"].value, "b")
+        with self.assertRaises(SystemExit):
+            tutorial_project.set_params(node, {"m": "z"})
+        self.assertEqual(node.params["m"].value, "b")
+
+    def test_set_params_choice_type(self) -> None:
+        """A choice given neither an option ID nor an index stops."""
+        node = FakeEffect("p", {"m": FakeChoiceParam(["a", "b"])})
+        tutorial_project.set_params(node, {"m": "b"})
+        for wrong in (True, 1.0, (1,), [0]):
+            with self.subTest(value=wrong), self.assertRaises(SystemExit):
+                tutorial_project.set_params(node, {"m": wrong})
+            self.assertEqual(node.params["m"].value, "b")
 
     def test_connect_by_label(self) -> None:
         """Inputs are found by label; an unknown label stops."""
@@ -355,6 +420,35 @@ class TutorialProjectTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             tutorial_project.clear_project_path(target)
 
+    def test_clear_project_path_without_project(self) -> None:
+        """A file with no [Project] entry, as Natron now saves, is kept."""
+        target = os.path.join(self.tmp.name, "p.ntp")
+        data = b"head\x01\x20<Name>OCIO</Name><Value></Value>tail"
+        with open(target, "wb") as f:
+            f.write(data)
+        tutorial_project.clear_project_path(target)
+        with open(target, "rb") as f:
+            self.assertEqual(f.read(), data)
+
+    def test_clear_project_path_stops_on_other_entries(self) -> None:
+        """Two projectPaths strings, or a [Project] entry of another form."""
+        paths = (
+            b"<Name>OCIO</Name><Value></Value>"
+            b"<Name>Project</Name><Value>/p</Value>"
+        )
+        one = tutorial_project.encode_length(len(paths)) + paths
+        target = os.path.join(self.tmp.name, "p.ntp")
+        for data in (
+            one + one,
+            b"<Name>OCIO</Name><Value>/a</Value>"
+            b"<Name>Project</Name><Value>/p</Value>",
+        ):
+            with self.subTest(data=data):
+                with open(target, "wb") as f:
+                    f.write(data)
+                with self.assertRaises(SystemExit):
+                    tutorial_project.clear_project_path(target)
+
     def test_load_project(self) -> None:
         """The format, the frame range and [Project] are checked."""
         app = FakeApp()
@@ -375,6 +469,13 @@ class TutorialProjectTest(unittest.TestCase):
         app.loads = False
         with self.assertRaises(SystemExit):
             tutorial_project.load_project(app, path, "HD")
+
+    def test_load_project_with_errors(self) -> None:
+        """A project that loads with errors stops."""
+        app = FakeApp()
+        app.errors = True
+        with self.assertRaises(SystemExit):
+            tutorial_project.load_project(app, "p.ntp", "HD")
 
     def test_read_files(self) -> None:
         """Only the Read nodes are listed, by script name."""
