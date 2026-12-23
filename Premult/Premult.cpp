@@ -1213,6 +1213,8 @@ PremultPluginFactory<isPremult, majorVersion>::describeInContext(ImageEffectDesc
 
         ChoiceParamDescriptor* planeParam = MultiPlane::Factory::describeInContextAddPlaneChoice(desc, page, kParamInputPlane, kParamInputPlaneLabel, kParamInputPlaneHint);
         planeParam->setLayoutHint(eLayoutHintNoNewLine);
+        // keeps a missing option (keepMissingOption), a loaded one too
+        MultiPlane::Factory::setChoiceKeepsMissingOption(planeParam);
     }
 
     std::vector<std::string> clips(1);
@@ -1222,6 +1224,10 @@ PremultPluginFactory<isPremult, majorVersion>::describeInContext(ImageEffectDesc
     if ( gIsMultiplanar ||
          ( getImageEffectHostDescription()->isMultiPlanar && fetchSuite(kFnOfxImageEffectPlaneSuite, 1, true) ) ) {
         param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clips, kParamPremultChannel, kParamPremultChannelLabel, kParamPremultChannelHint);
+        if (gIsMultiplanar) {
+            // fetched with keepMissingOption: keeps a missing option, a loaded one too
+            MultiPlane::Factory::setChoiceKeepsMissingOption(param);
+        }
     } else
 #endif
     {

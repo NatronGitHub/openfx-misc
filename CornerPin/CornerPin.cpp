@@ -746,12 +746,13 @@ CornerPinPlugin::selectionRectangleChanged(double time)
         // instanceChanged action gives none. A plug-in that keeps its selection on a clear when
         // a modifier is held [...] uses the modifiers of the last action of its overlay
         // interact [...]. The Support library's OFX::ImageEffect::getKeyModifiers() returns that
-        // state, also during kOfxActionInstanceChanged", and "A host that supports 13) sends the
-        // action that causes a clear to the displayed overlay interacts before it calls
-        // kOfxActionInstanceChanged: the kOfxInteractActionPenDown of the pen down that starts
-        // the rectangle (which no overlay caught)". So isShiftDown() is the state of the
+        // state, also during kOfxActionInstanceChanged", and "A host that passes
+        // kOfxInteractPropKeyModifiers sends the action that causes a clear to the displayed
+        // overlay interacts before it calls kOfxActionInstanceChanged: the
+        // kOfxInteractActionPenDown of the pen down that starts the rectangle (which no overlay
+        // caught)". So isShiftDown() is the state of the
         // overlay's last action, i.e. the pen down that started the rectangle (the host's
-        // kNatronOfxInteractPropKeyModifiers, or the state Support tracked from the overlay key
+        // kOfxInteractPropKeyModifiers, or the state Support tracked from the overlay key
         // actions on other hosts).
         if ( !isShiftDown() ) {
             for (int i = 0; i < 4; ++i) {
@@ -836,11 +837,10 @@ CornerPinPlugin::changedClip(const InstanceChangedArgs &args,
 // The selection is stored in the plugin instance, so that it is shared by all the
 // interacts (views) and the host selection rectangle.
 //
-// The OFX pen actions do not carry the keyboard modifiers (ofxInteract.h: the
-// inArgs of kOfxInteractActionPenDown are the effect instance, pixel scale,
-// background colour, time, render scale, pen position, pen viewport position and
-// pen pressure). The shift state comes from ImageEffect::isShiftDown() (ofxNatron.h,
-// extension 13): the host's kNatronOfxInteractPropKeyModifiers if it passes it, else
+// The OFX pen actions carry the keyboard modifiers only on hosts that pass
+// kOfxInteractPropKeyModifiers (OFX 1.6, ofxInteract.h, where it is optional in their
+// inArgs). The shift state comes from ImageEffect::isShiftDown(): the host's
+// kOfxInteractPropKeyModifiers if it passes it, else
 // the Support library tracks the modifier key events of the overlay interacts of the
 // instance, and resets them on kOfxInteractActionLoseFocus. It is per instance, so
 // shared by all the overlay interacts and the host selection rectangle.

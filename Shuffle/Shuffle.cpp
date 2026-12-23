@@ -1480,11 +1480,11 @@ ShufflePlugin::render(const RenderArguments &args)
 
     }
     if ( (dstPlane.getNumComponents() < 1) || (dstPlane.getNumComponents() > 4) ) {
-        // an output layer without 1 to 4 channels, such as the "none" option that the output layer menu lists while
-        // the default input (B, or A before version 3) is disconnected: fail, don't abort
+        // an output layer without 1 to 4 channels: fail, don't abort. A disconnected default input (B, or A before
+        // version 3) keeps the color plane, with the output clip's components or RGBA (SupportExt's
+        // ofxsMultiPlane.cpp), so this is reached only from a plane that the host or a saved project gives
         setPersistentMessage( Message::eMessageError, "",
-                              "The output layer has no channels: select another one, or connect input " +
-                              _srcClipDefault->name() );
+                              "The output layer has no channels: select an output layer with 1 to 4 channels" );
         throwSuiteStatusException(kOfxStatFailed);
         return;
     }
@@ -2235,8 +2235,8 @@ ShufflePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
 
     // outputComponents
     if (gIsMultiPlanarV1 || gIsMultiPlanarV2) {
-        // defines kParamOutputChannels
-        MultiPlane::Factory::describeInContextAddPlaneChoice(desc, page, kParamOutputChannels, kParamOutputChannelsLabel, kParamOutputChannelsHint);
+        // defines kParamOutputChannels; it keeps a missing option (keepMissingOption), a loaded one too
+        MultiPlane::Factory::setChoiceKeepsMissingOption( MultiPlane::Factory::describeInContextAddPlaneChoice(desc, page, kParamOutputChannels, kParamOutputChannelsLabel, kParamOutputChannelsHint) );
     }
     {
         ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamOutputComponents);
@@ -2350,10 +2350,14 @@ ShufflePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
         if (gIsMultiPlanarV1 || gIsMultiPlanarV2) {
             ChoiceParamDescriptor* r = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamOutputR, kParamOutputRLabel, kParamOutputRHint);
             setChannelDefault(r, 0);
+            // R, G, B and A keep a missing option (keepMissingOption), a loaded one too
+            MultiPlane::Factory::setChoiceKeepsMissingOption(r);
             ChoiceParamDescriptor* g = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamOutputG, kParamOutputGLabel, kParamOutputGHint);
             setChannelDefault(g, 1);
+            MultiPlane::Factory::setChoiceKeepsMissingOption(g);
             ChoiceParamDescriptor* b = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamOutputB, kParamOutputBLabel, kParamOutputBHint);
             setChannelDefault(b, 2);
+            MultiPlane::Factory::setChoiceKeepsMissingOption(b);
         } else {
             {
                 ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamOutputR);
@@ -2392,6 +2396,7 @@ ShufflePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
         if (gIsMultiPlanarV1 || gIsMultiPlanarV2) {
             ChoiceParamDescriptor* a = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamOutputA, kParamOutputALabel, kParamOutputAHint);
             setChannelDefault(a, 3);
+            MultiPlane::Factory::setChoiceKeepsMissingOption(a);
         } else {
             {
                 ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamOutputA);

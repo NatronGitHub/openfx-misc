@@ -161,7 +161,7 @@ private:
                 dstPix[3] = 0; // start with transparent
                 if (srcRedPix) {
                     PIX srcLuminance = luminance(srcRedPix[0], srcRedPix[1], srcRedPix[2]);
-                    dstPix[0] = (PIX)(srcLuminance * (1.f - (float)_amtcolour) + srcRedPix[0] * (float)_amtcolour);
+                    dstPix[0] = (PIX)mixColour(srcLuminance, srcRedPix, 0, (float)_amtcolour);
                     dstPix[3] += (PIX)(0.5f * srcRedPix[3]);
                 } else {
                     // no src pixel here, be black and transparent
@@ -169,8 +169,8 @@ private:
                 }
                 if (srcCyanPix) {
                     PIX srcLuminance = luminance(srcCyanPix[0], srcCyanPix[1], srcCyanPix[2]);
-                    dstPix[1] = (PIX)(srcLuminance * (1.f - (float)_amtcolour) + srcCyanPix[1] * (float)_amtcolour);
-                    dstPix[2] = (PIX)(srcLuminance * (1.f - (float)_amtcolour) + srcCyanPix[2] * (float)_amtcolour);
+                    dstPix[1] = (PIX)mixColour(srcLuminance, srcCyanPix, 1, (float)_amtcolour);
+                    dstPix[2] = (PIX)mixColour(srcLuminance, srcCyanPix, 2, (float)_amtcolour);
                     dstPix[3] += (PIX)(0.5f * srcCyanPix[3]);
                 } else {
                     // no src pixel here, be black and transparent
@@ -192,6 +192,27 @@ private:
                          PIX blue)
     {
         return PIX( Color::rec709Luminance(red, green, blue) );
+    }
+
+    /** @brief the luminance l of the pixel p mixed with its channel c by the amount of colour a, l (1 - a) + p[c] a,
+       or, where an infinite channel would make it NaN (inf * 0, inf - inf), the limit of that formula on p
+       (ofxsNonFinite.h): a zero weight leaves out its value. The limit recomputes the luminance from p, so l must be
+       p's luminance, as it is for every caller. */
+    static float mixColour(PIX l,
+                           const PIX* p,
+                           int c,
+                           float a)
+    {
+        const float v = l * (1.f - a) + p[c] * a;
+        if ( UNLIKELY( std::isnan(v) ) ) {
+            return Color::detail::formulaLimit<float>(v, [a, c](auto r, auto g, auto b) {
+                const auto x = (c == 0) ? r : (c == 1) ? g : b;
+
+                return Color::Rec709Luminance()(r, g, b) * (1.f - a) + x * a;
+            }, static_cast<double>(p[0]), static_cast<double>(p[1]), static_cast<double>(p[2]));
+        }
+
+        return v;
     }
 };
 

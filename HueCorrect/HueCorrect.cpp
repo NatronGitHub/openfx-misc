@@ -50,6 +50,8 @@
 #include "ofxsMacros.h"
 #include "ofxsNonFinite.h" // sampleToFloat
 
+#include "HueCorrectGains.h"
+
 using namespace OFX;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
@@ -367,69 +369,23 @@ private:
                 if (h > 6) {
                     h -= 6;
                 }
+                const float in[3] = { r, g, b };
                 float hue = interpolate(kCurveHue, h);
-                double sat = interpolate(kCurveSat, h);
-                double lum = interpolate(kCurveLum, h);
-                double red = interpolate(kCurveRed, h);
-                double green = interpolate(kCurveGreen, h);
-                double blue = interpolate(kCurveBlue, h);
-                double r_sup = interpolate(kCurveRSup, h);
-                double g_sup = interpolate(kCurveGSup, h);
-                double b_sup = interpolate(kCurveBSup, h);
-                float sat_thrsh = interpolate(kCurveSatThrsh, h);
+                const HueCorrectGains::Curves curves = {
+                    interpolate(kCurveRSup, h), interpolate(kCurveGSup, h), interpolate(kCurveBSup, h),
+                    (float)interpolate(kCurveSatThrsh, h),
+                    interpolate(kCurveRed, h), interpolate(kCurveGreen, h), interpolate(kCurveBlue, h),
+                    interpolate(kCurveLum, h), interpolate(kCurveSat, h)
+                };
 
+                float h1 = 0.f;
                 if (hue != 1.f) {
-                    float h1 = h0 + (hue - 1.f) / 2;
+                    h1 = h0 + (hue - 1.f) / 2;
                     h1 = h1 - std::floor(h1);
                     Color::hsv_to_rgb( h1, s, v, &r, &g, &b );
                 }
-                if (r_sup != 1.) {
-                    // If r > min(g,b),  r = min(g,b) + r_sup * (r-min(g,b))
-                    float m = (std::min)(g, b);
-                    if (r > m) {
-                        r = m + r_sup * (r - m);
-                    }
-                }
-                if (g_sup != 1.) {
-                    float m = (std::min)(r, b);
-                    if (g > m) {
-                        g = m + g_sup * (g - m);
-                    }
-                }
-                if (b_sup != 1.) {
-                    float m = (std::min)(r, g);
-                    if (b > m) {
-                        b = m + b_sup * (b - m);
-                    }
-                }
-                if (s > sat_thrsh) {
-                    // Get a smooth effect: identity at s=sat_thrsh, full if sat_thrsh = 0
-                    r *= (float)((sat_thrsh * 1. + (s - sat_thrsh) * red * lum) / s); // red * lum
-                    g *= (float)((sat_thrsh * 1. + (s - sat_thrsh) * green * lum) / s); // green * lum;
-                    b *= (float)((sat_thrsh * 1. + (s - sat_thrsh) * blue * lum) / s); // blue * lum;
-                } else if (sat_thrsh == 0.) {
-                    // s <= 0 if all the components are negative (s is NaN for a NaN pixel)
-                    r *= (float)(red * lum); // red * lum
-                    g *= (float)(green * lum); // green * lum;
-                    b *= (float)(blue * lum); // blue * lum;
-                }
-                if (sat != 1.) {
-                    float l_sat = luminance(r, g, b, _luminanceMath);
-                    r = (float)((1. - sat) * l_sat + sat * r);
-                    g = (float)((1. - sat) * l_sat + sat * g);
-                    b = (float)((1. - sat) * l_sat + sat * b);
-                }
-                if (_luminanceMix > 0.) {
-                    float l_out = luminance(r, g, b, _luminanceMath);
-                    if (l_out <= 0.) {
-                        r = g = b = l_in;
-                    } else {
-                        float f = (float)(1 + _luminanceMix * (l_in / l_out - 1.));
-                        r *= f;
-                        g *= f;
-                        b *= f;
-                    }
-                }
+                HueCorrectGains::apply(&r, &g, &b, in, (hue != 1.f) ? &h1 : nullptr, s, l_in, curves,
+                                       { _luminanceMix, _luminanceMath });
 
                 tmpPix[0] = clamp<float>(r, 1.);
                 tmpPix[1] = clamp<float>(g, 1.);
