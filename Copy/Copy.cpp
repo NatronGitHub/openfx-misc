@@ -1517,6 +1517,8 @@ defineBChannelChoice(ImageEffectDescriptor &desc,
     ChoiceParamDescriptor* param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, std::vector<std::string>{kClipB}, name, label, hint,
                                                                                                /*addConstants=*/ false, /*addNoneOption=*/ true);
     param->setDefault(0);
+    // keeps a missing option (keepMissingOption), a loaded one too
+    MultiPlane::Factory::setChoiceKeepsMissingOption(param);
 
     return param;
 }
@@ -1555,6 +1557,8 @@ definePairChoice(ImageEffectDescriptor &desc,
         const ImagePlaneDesc& rgba = ImagePlaneDesc::getRGBAComponents();
         param->setDefault( isAlpha ? findOptionByLabel(*param, rgba.getPlaneLabel() + '.' + rgba.getChannels()[3], 0) :
                            findOptionByLabel(*param, kMultiPlaneChannelParamOption0, 0) );
+        // keeps a missing option (keepMissingOption), a loaded one too
+        MultiPlane::Factory::setChoiceKeepsMissingOption(param);
     } else {
         param = defineChannelChoice(desc, page, name, label, hint, isAlpha ? eChannelA : eChannelNone);
     }
@@ -1673,6 +1677,8 @@ CopyPluginFactory::describeInContext(ImageEffectDescriptor &desc,
             }
         }
         param->setDefault(0);
+        // keeps a missing option (keepMissingOption), a loaded one too
+        MultiPlane::Factory::setChoiceKeepsMissingOption(param);
     }
     {
         ChoiceParamDescriptor* param = desc.defineChoiceParam(kParamBBox);

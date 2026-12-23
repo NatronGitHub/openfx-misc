@@ -5757,6 +5757,8 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
         if (gIsMultiPlaneV1 || gIsMultiPlaneV2) {
             {
                 ChoiceParamDescriptor* param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamChannelU, kParamChannelULabel);
+                // keeps a missing option (keepMissingOption), a loaded one too
+                MultiPlane::Factory::setChoiceKeepsMissingOption(param);
 #ifdef OFX_EXTENSIONS_NUKE
                 param->setLayoutHint(eLayoutHintNoNewLine, 1);
 #endif
@@ -5767,6 +5769,7 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
             }
             {
                 ChoiceParamDescriptor* param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamChannelV, kParamChannelVLabel);
+                MultiPlane::Factory::setChoiceKeepsMissingOption(param);
                 param->setDefault(eInputChannelG);
                 if (!gIsMultiPlaneV2) {
                     param->setAnimates(true);
@@ -5774,6 +5777,7 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
             }
             {
                 ChoiceParamDescriptor* param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamChannelA, kParamChannelALabel);
+                MultiPlane::Factory::setChoiceKeepsMissingOption(param);
                 param->setDefault(eInputChannelA);
                 if (!gIsMultiPlaneV2) {
                     param->setAnimates(true);
@@ -5839,6 +5843,8 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
         // added in version 2.1 (#303): no blur by default; after the UV offset and scale (#386)
         if (gIsMultiPlaneV1 || gIsMultiPlaneV2) {
             ChoiceParamDescriptor* param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamChannelBlur, kParamChannelBlurLabel);
+            // keeps a missing option (keepMissingOption), a loaded one too
+            MultiPlane::Factory::setChoiceKeepsMissingOption(param);
             param->setDefault(eInputChannel0);
             // animatable on V1, as the U, V and A Channel menus above
             if (!gIsMultiPlaneV2) {
