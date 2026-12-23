@@ -24,6 +24,8 @@
 #include <cmath>
 #include <iterator> // std::size
 #include <set>
+#include <string>
+#include <utility> // std::pair, std::make_pair
 #include <algorithm>
 
 #include "ofxsProcessing.H"
@@ -37,6 +39,12 @@
 using namespace OFX;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
+
+// the error of a channel menu that names a layer or channel that its input lacks, posted by the render and by
+// getClipComponents() as soon as the layer goes missing
+const char kMessageMissingChannels[] = "Cannot find requested channels in input";
+// the same for the output layer menu
+const char kMessageMissingOutputLayer[] = "Cannot find the requested output layer";
 
 #define kPluginName "ShuffleOFX"
 #define kPluginGrouping "Channel"
@@ -844,9 +852,50 @@ ShufflePlugin::getClipComponents(const ClipComponentsArguments& args,
                                  ClipComponentsSetter& clipComponents)
 {
     assert(gIsMultiPlanarV2 || gIsMultiPlanarV1);
-    OfxStatus stat = MultiPlaneEffect::getClipComponents(args, clipComponents);
+    // The layers of the menus that the render reads (setupAndProcessMultiPlane()): the output layer, then the
+    // channel of each output component, A alone for a one-channel output. Not MultiPlaneEffect::getClipComponents(),
+    // which fails for any menu that names a layer or channel that its input lacks, even one that the output doesn't
+    // read (A on an RGB output). A failure posts the render's error as soon as the layer goes missing: a host may
+    // render nothing once this action fails (Natron takes its default planes and calls the render all the same).
+    std::set<std::pair<Clip*, std::string> > requested;
+    // false, with the error message, if the menu's channel or layer is missing; else requests its layer (*plane) on
+    // its clip, unless it is a constant, None, or no layer
+    const auto request = [&](const ChoiceParam* param, MultiPlane::ImagePlaneDesc* plane, const char* message) {
+        Clip* clip = nullptr;
+        int channelIndex = -1;
+        const MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(args.time, param->getName(), &clip, plane, &channelIndex);
+        if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
+            setPersistentMessage(Message::eMessageError, "", message);
+
+            return false;
+        }
+        if ( ( (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedPlane) ||
+               (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedChannelInPlane) ) &&
+             clip && (plane->getNumComponents() > 0) ) {
+            const std::string ofxPlane = MultiPlane::ImagePlaneDesc::mapPlaneToOFXPlaneString(*plane);
+            if ( requested.insert( std::make_pair(clip, ofxPlane) ).second ) {
+                clipComponents.addClipPlane(*clip, ofxPlane);
+            }
+        }
+
+        return true;
+    };
+    MultiPlane::ImagePlaneDesc dstPlane;
+    if ( !request(_outputLayer, &dstPlane, kMessageMissingOutputLayer) ) {
+        return kOfxStatFailed;
+    }
+    // the components of the output image, which the render reads: those of the Output clip for the color layer (its
+    // clip preferences, XY included), else the layer's
+    const int dstNComps = dstPlane.isColorPlane() ? _dstClip->getPixelComponentCount() : dstPlane.getNumComponents();
+    for (int i = 0; i < dstNComps; ++i) {
+        MultiPlane::ImagePlaneDesc plane;
+        if ( !request( (dstNComps == 1) ? _channelParam[3] : _channelParam[i], &plane, kMessageMissingChannels ) ) {
+            return kOfxStatFailed;
+        }
+    }
     clipComponents.setPassThroughClip(_srcClipDefault, args.time, args.view);
-    return stat;
+
+    return kOfxStatOK;
 }
 
 struct IdentityChoiceData
@@ -1246,7 +1295,7 @@ ShufflePlugin::setupAndProcessMultiPlane(MultiPlaneShufflerBase & processor,
         MultiPlane::ImagePlaneDesc plane;
         MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(time, dstNComps == 1 ? _channelParam[3]->getName() : _channelParam[i]->getName(), &clip, &plane, &p.channelIndex);
         if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
-            setPersistentMessage(Message::eMessageError, "", "Cannot find requested channels in input");
+            setPersistentMessage(Message::eMessageError, "", kMessageMissingChannels);
             throwSuiteStatusException(kOfxStatFailed);
             return;
         }
@@ -1379,6 +1428,9 @@ ShufflePlugin::renderInternal(const RenderArguments &args,
 void
 ShufflePlugin::render(const RenderArguments &args)
 {
+    // the error of a previous render or of getClipComponents(): this render sets it again if it still holds (the
+    // layer may come back upstream, which changes no parameter or clip of this node)
+    clearPersistentMessage();
     assert (_srcClipDefault && _srcClipA && _srcClipB && _dstClip);
     if (!_srcClipDefault || !_srcClipA || !_srcClipB || !_dstClip) {
         throwSuiteStatusException(kOfxStatFailed);
@@ -1421,7 +1473,7 @@ ShufflePlugin::render(const RenderArguments &args)
         int channelIndex = -1;
         MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(time, _outputLayer->getName(), &clip, &dstPlane, &channelIndex);
         if (stat != MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedPlane) {
-            setPersistentMessage(Message::eMessageError, "", "Cannot find the requested output layer");
+            setPersistentMessage(Message::eMessageError, "", kMessageMissingOutputLayer);
             throwSuiteStatusException(kOfxStatFailed);
             return;
         }
