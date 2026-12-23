@@ -369,7 +369,7 @@ jobs:
           cmake --install build --prefix "$PWD/install"
       - name: Functional tests (ctest)
         # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), a few milliseconds;
-        # MatchGrade's Pitie check against pitie.py, where NumPy is installed (Ubuntu, UCRT64, macOS), under a minute
+        # MatchGrade's Pitie check against idt_reference.py, where NumPy is installed (Ubuntu, UCRT64, macOS), under a minute
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
       - name: Load test
         run: .github/tools/loadtest.sh install
@@ -441,7 +441,7 @@ jobs:
       - name: Install Ubuntu system packages
         # libexpat1-dev: openfx's HostSupport (hostDemo) uses the system expat; libegl1, libegl-mesa0,
         # libgl1-mesa-dri: EGL and Mesa llvmpipe, for hostDemo --gpu=opengl (Shadertoy, TestOpenGL);
-        # python3-numpy: MatchGrade's Pitie check (ctest functional_matchgrade_pitie_*);
+        # python3-numpy: MatchGrade's Pitie check (ctest functional_matchgrade_idt_*);
         # libopencolorio-dev: MatchGrade's OpenColorIO comparisons (ctest functional_matchgrade_core),
         # built only here; python3-pytest: the collection of tests/nuke
         run: |
@@ -486,7 +486,7 @@ jobs:
           cmake --install build --prefix "$PWD/install"
       - name: Functional tests (ctest)
         # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), a few milliseconds;
-        # MatchGrade's Pitie check against pitie.py, where NumPy is installed (Ubuntu, UCRT64, macOS), under a minute;
+        # MatchGrade's Pitie check against idt_reference.py, where NumPy is installed (Ubuntu, UCRT64, macOS), under a minute;
         # MatchGrade's OpenColorIO comparisons (functional_matchgrade_core), in this job only, under a second
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
       - name: Load test
@@ -692,7 +692,7 @@ jobs:
           "$check" install/OFX/Plugins install-shadertoy-osmesa/OFX/Plugins
       - name: Functional tests (ctest)
         # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), a few milliseconds;
-        # MatchGrade's Pitie check against pitie.py, where NumPy is installed (Ubuntu, UCRT64, macOS), under a minute
+        # MatchGrade's Pitie check against idt_reference.py, where NumPy is installed (Ubuntu, UCRT64, macOS), under a minute
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
       - name: Load test
         run: |
@@ -788,7 +788,7 @@ jobs:
           cache: true
           # pacboy: the packages of the msystem (UCRT64), without hard-coded prefixes
           # (expat: hostDemo's HostSupport; python: smoketest.sh's scripts; python-numpy: MatchGrade's
-          # Pitie check, ctest functional_matchgrade_pitie_*; mesa: Mesa's opengl32.dll and llvmpipe,
+          # Pitie check, ctest functional_matchgrade_idt_*; mesa: Mesa's opengl32.dll and llvmpipe,
           # for hostDemo's OpenGL renders)
           install: git base-devel
           pacboy: cc:p cmake:p ninja:p expat:p python:p python-numpy:p mesa:p
@@ -846,7 +846,7 @@ jobs:
           cmake --install build --prefix "$PWD/install"
       - name: Functional tests (ctest)
         # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), a few milliseconds;
-        # MatchGrade's Pitie check against pitie.py, where NumPy is installed (Ubuntu, UCRT64, macOS), under a minute
+        # MatchGrade's Pitie check against idt_reference.py, where NumPy is installed (Ubuntu, UCRT64, macOS), under a minute
         run: |
           set -eo pipefail
           ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error

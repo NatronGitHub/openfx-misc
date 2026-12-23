@@ -443,8 +443,8 @@ sampled pixels themselves, on 300 bins per direction, as the authors' own code d
 of through the table. It costs more analysis time and can match the distribution more closely; it
 does not make the different-shot problem go away, and two shots with different content still give
 a plausible grade, not the grade. The sources of openfx-misc include
-[`MatchGrade/tests/pitie.py`](tests/pitie.py),
-a short, readable NumPy implementation of the method that the plug-in is tested against, for
+[`MatchGrade/tests/idt_reference.py`](tests/idt_reference.py),
+a readable NumPy implementation of the method that the plug-in is tested against, for
 readers who want to see each step in code.
 
 The task brings its own controls, shown only when it is selected.
@@ -633,9 +633,9 @@ it.
   [doi:10.1016/j.cviu.2006.11.011](https://doi.org/10.1016/j.cviu.2006.11.011).
   [↩ Match Different Clip (Pitié)](#match-different-clip-pitié)
 - F. Pitié, [frcs/colour-transfer](https://github.com/frcs/colour-transfer), the authors' MATLAB
-  code, GPL-2.0, commit [50397f0](https://github.com/frcs/colour-transfer/tree/50397f0). The
-  plug-in's Pitié task is a port of it, used under GPL-2.0 or any later version with F. Pitié's
-  permission. [↩ Match Different Clip (Pitié)](#match-different-clip-pitié)
+  code, GPL-2.0, commit [50397f0](https://github.com/frcs/colour-transfer/tree/50397f0), the
+  origin of the method. The plug-in's Pitié task is a clean-room implementation of the method,
+  written from a specification of its behaviour; no code is derived from the MATLAB code. [↩ Match Different Clip (Pitié)](#match-different-clip-pitié)
 - Xiph.org, the Tears of Steel footage, with its README and licence:
   [media.xiph.org/tearsofsteel](https://media.xiph.org/tearsofsteel/),
   [README.txt](https://media.xiph.org/tearsofsteel/tearsofsteel-footage-exr/README.txt).

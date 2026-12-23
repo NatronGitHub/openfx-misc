@@ -1495,17 +1495,6 @@ labFInverse(double f)
 #endif
 }
 
-// SplitMix64 (MatchGrade.md, section 6.4)
-std::uint64_t
-splitMix64(std::uint64_t* state)
-{
-    std::uint64_t z = (*state += 0x9e3779b97f4a7c15ull);
-    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
-    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
-
-    return z ^ (z >> 31);
-}
-
 #ifdef MATCHGRADE_NX_COMPAT
 // MatchGrade-compat.md, section 2.10: the reference's (M + 1)-point map with the step R / M, which
 // it uses when the float32 quotient fl32(R / s) exceeds M - 1, with R = fl32(fl32(d1) - fl32(d0))
@@ -1760,6 +1749,17 @@ splatWeights(const std::vector<float>& colours,
 }
 
 } // namespace
+
+// SplitMix64 (MatchGrade.md, section 6.4)
+std::uint64_t
+splitMix64(std::uint64_t* state)
+{
+    std::uint64_t z = (*state += 0x9e3779b97f4a7c15ull);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+
+    return z ^ (z >> 31);
+}
 
 // NOT-REFERENCE-MATCH: MatchGrade.md section 13, "Match Different Clip in YUV and LAB".
 void

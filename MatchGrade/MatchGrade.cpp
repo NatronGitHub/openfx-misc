@@ -53,25 +53,18 @@
 #include "MatchGradeCore.h"
 #include "MatchGradeUtil.h"
 #include "MatchGradeExport.h"
-#include "MatchGradePitie.h"
+#include "MatchGradeIDT.h"
+#include "MatchGradeRegrain.h"
 
 using namespace OFX;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
-#ifndef MATCHGRADE_NO_PITIE
-#define kHasPitie true
 #define kPluginDescriptionPitie \
     "Match Different Clip (Pitié): the same goal, with the iterative distribution transfer of " \
     "Pitié, Kokaram and Dahyot (2007) along rotated axes, optionally followed by their " \
     "regraining, which keeps the Source's gradients.\n" \
     "\n"
-#else
-// OFX_LICENSE=COMMERCIAL builds leave out Match Different Clip (Pitié): its code (pitie.h) ports
-// GPL-2.0 code (MatchGrade.md, section 12)
-#define kHasPitie false
-#define kPluginDescriptionPitie ""
-#endif
 
 #define kPluginName "MatchGrade"
 #define kPluginGrouping "Color"
@@ -926,7 +919,7 @@ gradeColour(const double x[3],
             double y[3],
             const MatchGrade::Lut* lut,
             const MatchGrade::CDL* cdl,
-            const MatchGrade::PitieTransport* exact)
+            const MatchGrade::IdtMap* exact)
 {
     if (cdl) {
         cdl->apply(x, y);
@@ -945,7 +938,7 @@ gradePixel(const float rgb[3],
            float y[3],
            const MatchGrade::Lut* lut,
            const MatchGrade::CDL* cdl,
-           const MatchGrade::PitieTransport* exact,
+           const MatchGrade::IdtMap* exact,
            MaskEnum mask)
 {
     if ( (!lut && !cdl && !exact) || !maskSelects(mask, alpha) ) {
@@ -966,7 +959,7 @@ gradePixel(const float rgb[3],
 // the compositing that follows; the default build keeps the Source's alpha with either transform).
 bool
 gradedAlphaIsZero(const MatchGrade::CDL* cdl,
-                  const MatchGrade::PitieTransport* exact)
+                  const MatchGrade::IdtMap* exact)
 {
 #ifdef MATCHGRADE_NX_COMPAT
     return !cdl && !exact;
@@ -986,7 +979,7 @@ gradeFrame(FloatImage* frame,
            const OfxRectI& window,
            const MatchGrade::Lut* lut,
            const MatchGrade::CDL* cdl,
-           const MatchGrade::PitieTransport* exact,
+           const MatchGrade::IdtMap* exact,
            MaskEnum mask,
            const std::function<bool()>& aborted)
 {
@@ -1062,7 +1055,7 @@ private:
     // 12.6).
     template <class PIX, int nComponents, int maxValue>
     void renderMatched(const RenderArguments &args, Image* dst, const Image* src, const MatchGrade::Lut* lut,
-                       const MatchGrade::CDL* cdl, const MatchGrade::PitieTransport* exact, MaskEnum mask);
+                       const MatchGrade::CDL* cdl, const MatchGrade::IdtMap* exact, MaskEnum mask);
     // The render window of a whole frame computed in float.
     template <class PIX, int nComponents, int maxValue>
     void renderFrame(const RenderArguments &args, Image* dst, const FloatImage& frame);
@@ -1071,7 +1064,7 @@ private:
     std::shared_ptr<const FloatImage> regrainedFrame(const RenderArguments &args, const Image* src,
                                                      const std::shared_ptr<const MatchGrade::Analysis>& analysis,
                                                      const MatchGrade::Lut* lut, const MatchGrade::CDL* cdl,
-                                                     const MatchGrade::PitieTransport* exact, MaskEnum mask,
+                                                     const MatchGrade::IdtMap* exact, MaskEnum mask,
                                                      double smoothness);
     // Whether the render regrains the Source frame (section 12.7).
     bool regrains(double time) const;
@@ -1183,7 +1176,7 @@ private:
     mutable std::mutex _analysisMutex;
     std::shared_ptr<const MatchGrade::Analysis> _analysis; // never null; empty before any analysis
     std::shared_ptr<const MatchGrade::Lut> _lut;           // its table, NULL before any analysis
-    std::shared_ptr<const MatchGrade::PitieTransport> _transport; // its Pitié transport, or NULL
+    std::shared_ptr<const MatchGrade::IdtMap> _transport; // its Pitié transport, or NULL
 
     std::mutex _regrainMutex;       // the last regrained frame (section 12.7)
     bool _regrainValid = false;
@@ -1277,7 +1270,7 @@ MatchGradePlugin::updateTiles()
     // call would convert, hash and analyse or regrain the whole frame again. "V1.4: It is now possible (defined) to
     // change OfxImageEffectPropSupportsTiles in Instance Changed" (ofxImageEffect.h); on older
     // hosts the instance keeps the descriptor's value.
-    const bool whole = perFrame() || ( kHasPitie && (_task->getValue() == eTaskPitie) && _pitieRegrain->getValue() );
+    const bool whole = perFrame() || ( (_task->getValue() == eTaskPitie) && _pitieRegrain->getValue() );
     setSupportsTiles(kSupportsTiles && !whole);
 }
 
@@ -1329,11 +1322,10 @@ MatchGradePlugin::loadAnalysis()
     const std::vector<unsigned char> block = storedBlock();
     auto a = std::make_shared<MatchGrade::Analysis>();
     MatchGrade::ParseStatus s = MatchGrade::parse(block.data(), block.size(), a.get());
-    std::shared_ptr<MatchGrade::PitieTransport> transport;
-    if ( kHasPitie && (s == MatchGrade::ParseStatus::eOK) && !a->transport.empty() ) {
-        // the Pitié transport (MatchGrade.md, section 12.5); a build without the task applies the
-        // table alone
-        transport = std::make_shared<MatchGrade::PitieTransport>();
+    std::shared_ptr<MatchGrade::IdtMap> transport;
+    if ( (s == MatchGrade::ParseStatus::eOK) && !a->transport.empty() ) {
+        // the Pitié transport (MatchGrade.md, section 12.5)
+        transport = std::make_shared<MatchGrade::IdtMap>();
         if ( !transport->decode(a->transport) ) {
             s = MatchGrade::ParseStatus::eBadValue;
             transport.reset();
@@ -1446,7 +1438,7 @@ MatchGradePlugin::applyPanelStates()
         _pitieApply, _pitieRegrain, _pitieSmoothness,
     };
     for (Param* p : pitie) {
-        p->setIsSecret(!kHasPitie || task != eTaskPitie);
+        p->setIsSecret(task != eTaskPitie);
     }
     Param* const alignment[] = { _align, _alignScale, _alignTranslation, _autoCrop, _showAligned };
     for (Param* p : alignment) {
@@ -2016,11 +2008,7 @@ MatchGradePlugin::analyze(double time)
         return;
     }
     if (task == eTaskPitie) {
-        if (kHasPitie) {
-            analyzePitie(time, frames);
-        } else {
-            setStatus("Match Different Clip (Pitié) is not part of this build.");
-        }
+        analyzePitie(time, frames);
 
         return;
     }
@@ -2182,7 +2170,7 @@ MatchGradePlugin::analyzePitie(double time,
     if ( !differentSamples(sourceFrames, &samples) ) {
         return;
     }
-    MatchGrade::PitieSettings settings;
+    MatchGrade::IdtSettings settings;
     settings.iterations = _pitieIterations->getValue();
     settings.random = (_pitieRotations->getValue() == ePitieRotationsRandom);
     settings.seed = static_cast<std::uint64_t>( std::max(_pitieSeed->getValue(), 0) );
@@ -2193,17 +2181,17 @@ MatchGradePlugin::analyzePitie(double time,
     const PreLutEnum preLut = static_cast<PreLutEnum>( _preLut->getValue() );
     const bool log = (preLut == ePreLutAuto) ? settings.acescct : (preLut == ePreLutLog);
     MatchGrade::Analysis a;
-    MatchGrade::PitieStatus st;
+    MatchGrade::IdtStatus st;
     {
         ProgressScope progress(*this, "MatchGrade: matching the colour distributions");
-        st = MatchGrade::analyzePitie(samples, _lutRes->getValue(), log, settings, [this](double done) { return cancelled(done); }, &a);
+        st = MatchGrade::analyzeIdt(samples, _lutRes->getValue(), log, settings, [this](double done) { return cancelled(done); }, &a);
     }
-    if (st == MatchGrade::PitieStatus::eAborted) {
+    if (st == MatchGrade::IdtStatus::eAborted) {
         setStatus(kStatusCancelled);
 
         return;
     }
-    if (st != MatchGrade::PitieStatus::eOK) {
+    if (st != MatchGrade::IdtStatus::eOK) {
         storeAnalysis( MatchGrade::Analysis() );
         setStatus("The distribution transfer refused its parameters.");
 
@@ -2405,7 +2393,7 @@ MatchGradePlugin::renderMatched(const RenderArguments &args,
                                 const Image* src,
                                 const MatchGrade::Lut* lut,
                                 const MatchGrade::CDL* cdl,
-                                const MatchGrade::PitieTransport* exact,
+                                const MatchGrade::IdtMap* exact,
                                 MaskEnum mask)
 {
     const OfxRectI& w = args.renderWindow;
@@ -2529,7 +2517,7 @@ MatchGradePlugin::renderForDepth(const RenderArguments &args,
     const MaskEnum mask = _applyToMask->getValueAtTime(args.time) ? static_cast<MaskEnum>( _mask->getValueAtTime(args.time) ) : eMaskNone;
     std::shared_ptr<const MatchGrade::Analysis> analysis;
     std::shared_ptr<const MatchGrade::Lut> lut;
-    std::shared_ptr<const MatchGrade::PitieTransport> transport;
+    std::shared_ptr<const MatchGrade::IdtMap> transport;
     MatchGrade::CDL cdl;
     bool useCDL = false;
     if ( perFrame() ) {
@@ -2557,8 +2545,8 @@ MatchGradePlugin::renderForDepth(const RenderArguments &args,
     }
     // Match Different Clip (Pitié)'s Apply (section 12.6): Exact applies the stored transport, with
     // Transform set to 3D LUT; an analysis without a transport applies its table
-    const bool pitie = kHasPitie && !perFrame() && (_task->getValue() == eTaskPitie);
-    const MatchGrade::PitieTransport* exact =
+    const bool pitie = !perFrame() && (_task->getValue() == eTaskPitie);
+    const MatchGrade::IdtMap* exact =
         (pitie && !useCDL && (_pitieApply->getValueAtTime(args.time) == ePitieApplyExact) ) ? transport.get() : NULL;
     if ( src && regrains(args.time) ) {
         const std::shared_ptr<const FloatImage> frame =
@@ -2586,7 +2574,7 @@ bool
 MatchGradePlugin::regrains(double time) const
 {
     // Smoothness 0 bypasses the whole regraining stage (section 12.7)
-    return kHasPitie && !perFrame() && (_task->getValue() == eTaskPitie) && _pitieRegrain->getValueAtTime(time) &&
+    return !perFrame() && (_task->getValue() == eTaskPitie) && _pitieRegrain->getValueAtTime(time) &&
            (_pitieSmoothness->getValueAtTime(time) > 0.);
 }
 
@@ -2596,7 +2584,7 @@ MatchGradePlugin::regrainedFrame(const RenderArguments &args,
                                  const std::shared_ptr<const MatchGrade::Analysis>& analysis,
                                  const MatchGrade::Lut* lut,
                                  const MatchGrade::CDL* cdl,
-                                 const MatchGrade::PitieTransport* exact,
+                                 const MatchGrade::IdtMap* exact,
                                  MaskEnum mask,
                                  double smoothness)
 {
@@ -2655,7 +2643,7 @@ MatchGradePlugin::regrainedFrame(const RenderArguments &args,
         }
     }
     std::vector<float> j;
-    if (MatchGrade::regrainFrame(i0, ir, w, h, smoothness, [this] { return abort(); }, &j) != MatchGrade::PitieStatus::eOK) {
+    if (MatchGrade::regrainGraded(i0, ir, w, h, smoothness, [this] { return abort(); }, &j) != MatchGrade::IdtStatus::eOK) {
         return std::shared_ptr<const FloatImage>();
     }
     // the pixels that the mask leaves out pass unchanged (section 4.3); the alpha is the Source's
@@ -2941,10 +2929,8 @@ MatchGradePluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->appendOption(kParamTaskOptionGraded);
         assert(param->getNOptions() == eTaskDifferent);
         param->appendOption(kParamTaskOptionDifferent);
-        if (kHasPitie) {
-            assert(param->getNOptions() == eTaskPitie);
-            param->appendOption(kParamTaskOptionPitie);
-        }
+        assert(param->getNOptions() == eTaskPitie);
+        param->appendOption(kParamTaskOptionPitie);
         param->setDefault(eTaskGraded);
     }
     {

@@ -317,7 +317,7 @@ jobs:
           echo "$n binaries: minos 14.0, no bundled library"
       - name: Functional tests (ctest)
         # the per-pixel formulas that a render can't reach (tests/formulas), built with BUILD_TESTING (ON by default
-        # in Debug builds), a few milliseconds; MatchGrade's Pitie check against pitie.py, where NumPy is installed
+        # in Debug builds), a few milliseconds; MatchGrade's Pitie check against idt_reference.py, where NumPy is installed
         if: contains(matrix.options, '-DBUILD_TESTING=ON') || contains(matrix.options, '-DCMAKE_BUILD_TYPE=Debug')
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
       - name: Load test
@@ -500,7 +500,7 @@ jobs:
           persist-credentials: false
       - name: Install Ubuntu system packages
         # libexpat1-dev: openfx's HostSupport (hostDemo, debug) uses the system expat; python3-numpy:
-        # MatchGrade's Pitie check (ctest functional_matchgrade_pitie_*)
+        # MatchGrade's Pitie check (ctest functional_matchgrade_idt_*)
         run: |
           sudo apt-get update
           sudo apt-get install -y libglu1-mesa-dev libgl-dev libexpat1-dev cmake ninja-build python3-numpy ${{ matrix.packages }}
@@ -514,7 +514,7 @@ jobs:
           cmake --install build --prefix "$PWD/install-${{ matrix.config }}"
       - name: Functional tests (ctest)
         # the per-pixel formulas that a render can't reach (tests/formulas), built with BUILD_TESTING (ON by default
-        # in Debug builds), a few milliseconds; MatchGrade's Pitie check against pitie.py, where NumPy is installed
+        # in Debug builds), a few milliseconds; MatchGrade's Pitie check against idt_reference.py, where NumPy is installed
         if: contains(matrix.options, '-DBUILD_TESTING=ON') || contains(matrix.options, '-DCMAKE_BUILD_TYPE=Debug')
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
       - name: Load test
@@ -622,7 +622,7 @@ jobs:
           cmake --install build --prefix "$PWD/install-${{ matrix.config }}"
       - name: Functional tests (ctest)
         # the per-pixel formulas that a render can't reach (tests/formulas), built with BUILD_TESTING (ON by default
-        # in Debug builds), a few milliseconds; MatchGrade's Pitie check against pitie.py, where NumPy is installed
+        # in Debug builds), a few milliseconds; MatchGrade's Pitie check against idt_reference.py, where NumPy is installed
         if: contains(matrix.options, '-DBUILD_TESTING=ON') || contains(matrix.options, '-DCMAKE_BUILD_TYPE=Debug')
         run: |
           set -eo pipefail
