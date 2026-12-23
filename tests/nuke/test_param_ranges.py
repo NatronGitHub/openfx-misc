@@ -798,8 +798,9 @@ def test_tables():
         "both KNOWN_RENDERS and DOCUMENTED_RENDERS")
     missing = sorted(set(EXPECTED_RENDERS) - set(PROBE_CASES))
     assert not missing, "no probe case: %s" % missing
-    # neither: the plug-in would drop out of test_renders_outside_slider;
-    # both: its probe case would never run (NO_PROBE_CASE skips first)
+    # neither: the plug-in would drop out of test_renders_outside_slider
+    # with no reason; both: its probe case would never run (NO_PROBE_CASE
+    # skips first)
     neither = sorted(set(order.COMPARED) - set(PROBE_CASES)
                      - set(NO_PROBE_CASE))
     assert not neither, ("no probe case and no NO_PROBE_CASE reason: %s"
@@ -2651,7 +2652,10 @@ EXPECTED_RENDERS = dict(KNOWN_RENDERS, **DOCUMENTED_RENDERS)
 
 # The compared plug-ins without a probe case, because all their cases have
 # a known difference or compare statistics, or whose probe case is not
-# run yet (PROBE_CASE_SKIPPED): plug-in -> the reason, reported as a skip.
+# run yet (PROBE_CASE_SKIPPED): plug-in -> the reason. Only those of
+# PROBE_CASE_SKIPPED are parametrized in test_renders_outside_slider (a
+# skip with this reason); the others have nothing to render there, so a
+# test of theirs would be a skip on every run.
 NO_PROBE_CASE = {
     # Beyond both ends of each slider, a statistics case of cases/Grain.py
     # passes with the value on both sides: Size -3 ("sizes (10, 4), 1.5,
@@ -2687,7 +2691,7 @@ PROBE_CASE_SKIPPED = {}
 
 @pytest.mark.parametrize("plugin", [
     _render_param(p) for p in order.COMPARED
-    if p in PROBE_CASES or p in NO_PROBE_CASE])
+    if p in PROBE_CASES])
 def test_renders_outside_slider(plugin, renderer):
     """Inside the slider and outside, each probe renders as in Nuke (see
     above).
@@ -2696,8 +2700,8 @@ def test_renders_outside_slider(plugin, renderer):
     KNOWN_RENDERS or DOCUMENTED_RENDERS difference); the other checks fail
     with pytest.fail.
     """
-    if plugin in NO_PROBE_CASE:
-        pytest.skip("no probe case: %s" % NO_PROBE_CASE[plugin])
+    if plugin in NO_PROBE_CASE:  # PROBE_CASE_SKIPPED: not recorded yet
+        pytest.skip("probe case not run: %s" % NO_PROBE_CASE[plugin])
     params, knobs = ranges(renderer, plugin)
     rows, skipped, independent, deviations, sides, variant = (
         render_findings(plugin, params, knobs, renderer.probes,
