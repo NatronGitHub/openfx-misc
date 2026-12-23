@@ -1578,7 +1578,7 @@ with the reference's. They need a Python 3 with NumPy (`MATCHGRADE_REQUIRE_NUMPY
 a configuration error) and take under a minute.
 
 - The subset of section 12.1, with both states on 300 000 samples: the same indices.
-- The Random rotations of seeds 2 and 5: within $10^{-12}$ per coefficient.
+- The Random rotations of seeds 2 and 5: within $10^{-13}$ per coefficient.
 - The Optimised table: each basis orthonormal within $10^{-12}$, the identity first, and each
   later basis a local minimum of the potential (section 12.3): none of 52 rotations (26
   directions, by $10^{-3}$ or $10^{-2}$ rad) lowers it.
@@ -1586,24 +1586,26 @@ a configuration error) and take under a minute.
   Relaxation 0.7, 128 bins, the log pre-LUT), of a cloud with a constant channel, of
   scene-linear clouds in both working spaces, and with 0 iterations: the moved samples, the exact
   application to colours inside and outside the domain, and the baked table agree within
-  $10^{-10}$ of each channel's range on display data and $10^{-6}$ on scene-linear data, the
-  float32 table also within 2 float ulp.
-- The bilinear resize, and the regraining of a textured frame with a NaN and of a frame with a
-  flat bar and values above 1, at Smoothness 1 and 0.4, and of a 400 × 352 frame, whose pyramid
-  reaches its fifth level, at Smoothness 1: within 4 float ulp, with NaN at the same pixels.
+  $3 \times 10^{-11}$ of each channel's range, the float32 table also within 1 float ulp.
+- The bilinear resize, within $10^{-15}$, and the regraining of a textured frame with a NaN and of a
+  frame with a flat bar and values above 1, at Smoothness 1 and 0.4, and of a 400 × 352 frame, whose
+  pyramid reaches its fifth level, at Smoothness 1: within 1 float ulp, with NaN at the same pixels.
   Smoothness 0 gives the graded frame, bit for bit.
 - `test_idt self`: the decoder's refusals (axis and bin counts, singular axes, a reversed range,
   non-finite values, truncated or longer tails), a zero-width range, which is accepted and maps as
   the identity, the round trip of a tail, the size of a default tail, the invalid settings and
   the cancellation.
 
-The bounds allow for rounding: summation orders alone move the samples by about $10^{-14}$ of the
-range, and a sample that crosses a bin edge under fused multiply-adds moves one count between two adjacent
-bins of a histogram. Two situations break them and the cases avoid them: a lone sample in a far bin of a
-heavy-tailed cloud, and a table node that coincides with the brightest sample in all three
-channels (on the edge of every range). The rendertest case "MatchGrade different clip Pitie" and
-`functional_matchgrade_hostdemo` (Smoothness 0 renders as Regrain off, and the panel states with
-the task selected) cover the plug-in around the code.
+The bounds allow for rounding, and are set just above the largest deviations measured on Linux (GCC,
+x86-64) and macOS (Apple clang, arm64), as C++17 and C++20: $3.6 \times 10^{-14}$ for the rotations,
+$1.1 \times 10^{-11}$ of the range for the analyses, 0 float ulp for the baked table and the
+regraining, and $2.2 \times 10^{-16}$ for the resize. Summation orders alone move the samples by
+about $10^{-14}$ of the range, and a sample that crosses a bin edge under fused multiply-adds moves
+one count between two adjacent bins of a histogram. Two situations break them and the cases avoid
+them: a lone sample in a far bin of a heavy-tailed cloud, and a table node that coincides with the
+brightest sample in all three channels (on the edge of every range). The rendertest case "MatchGrade
+different clip Pitie" and `functional_matchgrade_hostdemo` (Smoothness 0 renders as Regrain off, and
+the panel states with the task selected) cover the plug-in around the code.
 
 ### 14.4 What the parity tests do not cover
 
