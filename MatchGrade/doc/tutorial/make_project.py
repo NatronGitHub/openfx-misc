@@ -142,11 +142,11 @@ TASK_DIFFERENT, TASK_PITIE = 1, 2
 # reference frames of the church scene.
 WT1_MATCHGRADE: dict[str, Any] = {"sourceRefFrames": "3700 3850 4000"}
 # Walk-through 2: the grade that we make on shot 01_2a (the truth), then the
-# reframing.
+# reframing. The Grade parameters are RGBA: the alpha keeps its default.
 WT2_GRADE: dict[str, Any] = {
-    "white": (1.3, 1.05, 0.8),
-    "black": (0.002, 0.002, 0.002),
-    "gamma": (1.0, 1.0, 1.1),
+    "white": (1.3, 1.05, 0.8, 1.0),
+    "black": (0.002, 0.002, 0.002, 0.0),
+    "gamma": (1.0, 1.0, 1.1, 1.0),
 }
 WT2_COLORCORRECT: dict[str, Any] = {"HighlightsSaturation": 0.6}
 # The centre is the middle of the plate, 1920 by 1012 pixels, which the
