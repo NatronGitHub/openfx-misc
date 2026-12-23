@@ -1960,6 +1960,8 @@ VectorBlurPluginFactory::describeInContext(ImageEffectDescriptor &desc,
             ChoiceParamDescriptor* param;
             if (gIsMultiPlaneV2) {
                 param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, names[i], labels[i], hints[i]);
+                // keeps a missing option (keepMissingOption), a loaded one too
+                MultiPlane::Factory::setChoiceKeepsMissingOption(param);
             } else {
                 param = desc.defineChoiceParam(names[i]);
                 param->setLabel(labels[i]);
@@ -2061,6 +2063,7 @@ VectorBlurPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         ChoiceParamDescriptor* param;
         if (gIsMultiPlaneV2) {
             param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamAlpha, kParamAlphaLabel, kParamAlphaHint);
+            MultiPlane::Factory::setChoiceKeepsMissingOption(param);
         } else {
             param = desc.defineChoiceParam(kParamAlpha);
             param->setLabel(kParamAlphaLabel);

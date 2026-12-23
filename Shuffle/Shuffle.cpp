@@ -2235,8 +2235,8 @@ ShufflePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
 
     // outputComponents
     if (gIsMultiPlanarV1 || gIsMultiPlanarV2) {
-        // defines kParamOutputChannels
-        MultiPlane::Factory::describeInContextAddPlaneChoice(desc, page, kParamOutputChannels, kParamOutputChannelsLabel, kParamOutputChannelsHint);
+        // defines kParamOutputChannels; it keeps a missing option (keepMissingOption), a loaded one too
+        MultiPlane::Factory::setChoiceKeepsMissingOption( MultiPlane::Factory::describeInContextAddPlaneChoice(desc, page, kParamOutputChannels, kParamOutputChannelsLabel, kParamOutputChannelsHint) );
     }
     {
         ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamOutputComponents);
@@ -2350,10 +2350,14 @@ ShufflePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
         if (gIsMultiPlanarV1 || gIsMultiPlanarV2) {
             ChoiceParamDescriptor* r = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamOutputR, kParamOutputRLabel, kParamOutputRHint);
             setChannelDefault(r, 0);
+            // R, G, B and A keep a missing option (keepMissingOption), a loaded one too
+            MultiPlane::Factory::setChoiceKeepsMissingOption(r);
             ChoiceParamDescriptor* g = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamOutputG, kParamOutputGLabel, kParamOutputGHint);
             setChannelDefault(g, 1);
+            MultiPlane::Factory::setChoiceKeepsMissingOption(g);
             ChoiceParamDescriptor* b = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamOutputB, kParamOutputBLabel, kParamOutputBHint);
             setChannelDefault(b, 2);
+            MultiPlane::Factory::setChoiceKeepsMissingOption(b);
         } else {
             {
                 ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamOutputR);
@@ -2392,6 +2396,7 @@ ShufflePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
         if (gIsMultiPlanarV1 || gIsMultiPlanarV2) {
             ChoiceParamDescriptor* a = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamOutputA, kParamOutputALabel, kParamOutputAHint);
             setChannelDefault(a, 3);
+            MultiPlane::Factory::setChoiceKeepsMissingOption(a);
         } else {
             {
                 ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamOutputA);
