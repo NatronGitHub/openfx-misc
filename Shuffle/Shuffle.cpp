@@ -678,6 +678,8 @@ public:
         _outputComponents = fetchChoiceParam(kParamOutputComponents);
 
         if (gIsMultiPlanarV1 || gIsMultiPlanarV2) {
+            // each menu keeps its selected option when the input loses that layer (keepMissingOption): the render then
+            // fails, rather than reading the option that the host selects in its place (Natron 2.6 selects the default)
             std::vector<Clip*> abClips;
             abClips.push_back(_srcClipA);
             if (_srcClipB != _srcClipA) {
@@ -686,26 +688,31 @@ public:
             }
             {
                 FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
+                args.keepMissingOption = true;
                 args.dependsClips = abClips;
                 fetchDynamicMultiplaneChoiceParameter(kParamOutputR, args);
             }
             {
                 FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
+                args.keepMissingOption = true;
                 args.dependsClips = abClips;
                 fetchDynamicMultiplaneChoiceParameter(kParamOutputG, args);
             }
             {
                 FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
+                args.keepMissingOption = true;
                 args.dependsClips = abClips;
                 fetchDynamicMultiplaneChoiceParameter(kParamOutputB, args);
             }
             {
                 FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
+                args.keepMissingOption = true;
                 args.dependsClips = abClips;
                 fetchDynamicMultiplaneChoiceParameter(kParamOutputA, args);
             }
             {
                 FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForOutputPlane();
+                args.keepMissingOption = true;
                 args.dependsClips.push_back(_srcClipDefault);
                 fetchDynamicMultiplaneChoiceParameter(kParamOutputChannels, args);
             }
@@ -1414,12 +1421,21 @@ ShufflePlugin::render(const RenderArguments &args)
         int channelIndex = -1;
         MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(time, _outputLayer->getName(), &clip, &dstPlane, &channelIndex);
         if (stat != MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedPlane) {
+            setPersistentMessage(Message::eMessageError, "", "Cannot find the requested output layer");
             throwSuiteStatusException(kOfxStatFailed);
             return;
         }
 
     }
-    assert(1 <= dstPlane.getNumComponents() && dstPlane.getNumComponents() <= 4);
+    if ( (dstPlane.getNumComponents() < 1) || (dstPlane.getNumComponents() > 4) ) {
+        // an output layer without 1 to 4 channels, such as the "none" option that the output layer menu lists while
+        // the default input (B, or A before version 3) is disconnected: fail, don't abort
+        setPersistentMessage( Message::eMessageError, "",
+                              "The output layer has no channels: select another one, or connect input " +
+                              _srcClipDefault->name() );
+        throwSuiteStatusException(kOfxStatFailed);
+        return;
+    }
 
 
 
@@ -1868,6 +1884,8 @@ void
 ShufflePlugin::changedClip(const InstanceChangedArgs & args,
                            const std::string &clipName)
 {
+    // clear a failed render's error: a reconnected input may bring back a missing layer (the check below sets its own)
+    clearPersistentMessage();
     if ( (getContext() == eContextGeneral) &&
          ( ( clipName == kClipA) || ( clipName == kClipB) ) ) {
         // check that A and B are compatible if they're both connected
