@@ -1427,7 +1427,15 @@ ShufflePlugin::render(const RenderArguments &args)
         }
 
     }
-    assert(1 <= dstPlane.getNumComponents() && dstPlane.getNumComponents() <= 4);
+    if ( (dstPlane.getNumComponents() < 1) || (dstPlane.getNumComponents() > 4) ) {
+        // an output layer without 1 to 4 channels, such as the "none" option that the output layer menu lists while
+        // the default input (B, or A before version 3) is disconnected: fail, don't abort
+        setPersistentMessage( Message::eMessageError, "",
+                              "The output layer has no channels: select another one, or connect input " +
+                              _srcClipDefault->name() );
+        throwSuiteStatusException(kOfxStatFailed);
+        return;
+    }
 
 
 
