@@ -44,6 +44,10 @@ using namespace OFX;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
+// the error of a channel menu that names a layer or channel that the UV input lacks, posted by the render and by
+// getClipComponents() as soon as the layer goes missing
+const char kMessageMissingChannels[] = "Cannot find the channels of the vectors in the UV input";
+
 #define kPluginName "VectorBlurOFX"
 #define kPluginGrouping "Filter"
 #define kPluginDescription \
@@ -1409,7 +1413,7 @@ VectorBlurPlugin::fetchChannelsInPlanes(const RenderArguments &args,
         int index = -1;
         const MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(time, params[i]->getName(), &clip, &plane, &index);
         if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
-            setPersistentMessage(Message::eMessageError, "", "Cannot find the channels of the vectors in the UV input");
+            setPersistentMessage(Message::eMessageError, "", kMessageMissingChannels);
             throwSuiteStatusException(kOfxStatFailed);
         }
         if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedConstant0) {
@@ -1836,6 +1840,11 @@ VectorBlurPlugin::getClipComponents(const ClipComponentsArguments& args,
     OfxStatus stat = kOfxStatReplyDefault;
     if (_uvClip) {
         stat = MultiPlaneEffect::getClipComponents(args, clipComponents);
+        if (stat == kOfxStatFailed) {
+            // a channel menu names a layer that the UV input lacks: the render's error, as soon as the layer
+            // goes missing (a host may render nothing once this action fails; Natron calls the render all the same)
+            setPersistentMessage(Message::eMessageError, "", kMessageMissingChannels);
+        }
         clipComponents.setPassThroughClip(_srcClip, args.time, args.view);
     }
 

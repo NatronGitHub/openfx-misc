@@ -82,7 +82,9 @@ PLUGINS = {
 
 # the plug-ins whose render clears the message before it checks its channels
 RENDER_CLEARS = ("net.sf.openfx.Premult", "net.sf.openfx.Unpremult",
-                 "net.sf.openfx.VectorBlur", "net.sf.openfx.HueShift")
+                 "net.sf.openfx.VectorBlur", "net.sf.openfx.HueShift",
+                 "net.sf.openfx.ShufflePlugin", "net.sf.openfx.IDistort",
+                 "net.sf.openfx.STMap")
 
 HELPERS = re.compile(
     r"\b(ofxsChoiceToEnumForRender|ofxsRenderFailsUnless)\b")
@@ -222,7 +224,8 @@ def check(hd, env, ident, major, work):
                           " message" % label)
     if not errors:
         print("ok    %s: -s %s%s" % (label, s, ", render"
-                                     if ident in RENDER_CLEARS else ""))
+                                     if ident in RENDER_CLEARS and major is None
+                                     else ""))
     return errors
 
 

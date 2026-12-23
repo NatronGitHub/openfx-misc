@@ -92,6 +92,10 @@ using namespace OFX;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
+// the error of a channel menu that names a layer or channel that its input lacks, posted by the render and by
+// getClipComponents() as soon as the layer goes missing
+const char kMessageMissingChannels[] = "Cannot find requested channels in input";
+
 #define kPluginIDistortName "IDistortOFX"
 #define kPluginIDistortGrouping "Transform"
 #define kPluginIDistortDescription \
@@ -3885,7 +3889,7 @@ DistortionPlugin::fetchUVPlanes(const RenderArguments &args,
         MultiPlane::ImagePlaneDesc plane;
         MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(time, _uvChannels[i]->getName(), &clip, &plane, &p.channelIndex);
         if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
-            setPersistentMessage(Message::eMessageError, "", "Cannot find requested channels in input");
+            setPersistentMessage(Message::eMessageError, "", kMessageMissingChannels);
             throwSuiteStatusException(kOfxStatFailed);
         }
 
@@ -4325,6 +4329,9 @@ DistortionPlugin::renderInternal(const RenderArguments &args,
 void
 DistortionPlugin::render(const RenderArguments &args)
 {
+    // the error of a previous render or of getClipComponents(): this render sets it again if it still holds (the
+    // layer may come back upstream, which changes no parameter or clip of this node)
+    clearPersistentMessage();
     // instantiate the render code based on the pixel depth of the dst clip
     BitDepthEnum dstBitDepth    = _dstClip->getPixelDepth();
     PixelComponentEnum dstComponents  = _dstClip->getPixelComponents();
@@ -5251,6 +5258,11 @@ DistortionPlugin::getClipComponents(const ClipComponentsArguments& args,
     OfxStatus stat = kOfxStatReplyDefault;
     if (_uvClip) {
         stat = MultiPlaneEffect::getClipComponents(args, clipComponents);
+        if (stat == kOfxStatFailed) {
+            // a UV channel menu names a layer that the UV input lacks: the render's error, as soon as the layer
+            // goes missing (a host may render nothing once this action fails; Natron calls the render all the same)
+            setPersistentMessage(Message::eMessageError, "", kMessageMissingChannels);
+        }
         clipComponents.setPassThroughClip(_srcClip, args.time, args.view);
     }
     return stat;

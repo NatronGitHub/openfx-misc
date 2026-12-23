@@ -38,6 +38,10 @@ using namespace OFX;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
+// the error of a channel menu that names a layer or channel that its input lacks, posted by the render and by
+// getClipComponents() as soon as the layer goes missing
+const char kMessageMissingChannels[] = "Cannot find requested channels in input";
+
 #define kPluginName "ShuffleOFX"
 #define kPluginGrouping "Channel"
 #define kPluginDescription "Rearrange channels from one or two inputs and/or convert to different bit depth or components. No colorspace conversion is done (mapping is linear, even for 8-bit and 16-bit types).\n" \
@@ -845,6 +849,11 @@ ShufflePlugin::getClipComponents(const ClipComponentsArguments& args,
 {
     assert(gIsMultiPlanarV2 || gIsMultiPlanarV1);
     OfxStatus stat = MultiPlaneEffect::getClipComponents(args, clipComponents);
+    if (stat == kOfxStatFailed) {
+        // a channel menu names a layer that its input lacks: the render's error, as soon as the layer goes missing
+        // (a host may render nothing once this action fails; Natron calls the render all the same)
+        setPersistentMessage(Message::eMessageError, "", kMessageMissingChannels);
+    }
     clipComponents.setPassThroughClip(_srcClipDefault, args.time, args.view);
     return stat;
 }
@@ -1246,7 +1255,7 @@ ShufflePlugin::setupAndProcessMultiPlane(MultiPlaneShufflerBase & processor,
         MultiPlane::ImagePlaneDesc plane;
         MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(time, dstNComps == 1 ? _channelParam[3]->getName() : _channelParam[i]->getName(), &clip, &plane, &p.channelIndex);
         if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
-            setPersistentMessage(Message::eMessageError, "", "Cannot find requested channels in input");
+            setPersistentMessage(Message::eMessageError, "", kMessageMissingChannels);
             throwSuiteStatusException(kOfxStatFailed);
             return;
         }
@@ -1379,6 +1388,9 @@ ShufflePlugin::renderInternal(const RenderArguments &args,
 void
 ShufflePlugin::render(const RenderArguments &args)
 {
+    // the error of a previous render or of getClipComponents(): this render sets it again if it still holds (the
+    // layer may come back upstream, which changes no parameter or clip of this node)
+    clearPersistentMessage();
     assert (_srcClipDefault && _srcClipA && _srcClipB && _dstClip);
     if (!_srcClipDefault || !_srcClipA || !_srcClipB || !_dstClip) {
         throwSuiteStatusException(kOfxStatFailed);
