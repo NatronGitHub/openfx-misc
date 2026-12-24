@@ -48,6 +48,15 @@ tests+=(
     # unpremult by B's alpha (0.8): the copied channels times 0.8 (inverted: 0.2); alpha is not copied
     "Copy unpremult|net.sf.openfx.CopyPlugin|general|*|mean=0.08,0.16,0.24,0.8||-i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8 -i Mask=none to0=None layerCopy=RGB unpremult=A"
     "Copy unpremult inverted|net.sf.openfx.CopyPlugin|general|*|mean=0.02,0.04,0.06,0.8||-i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8 -i Mask=none to0=None layerCopy=RGB unpremult=A premultInvert=1"
+    # the edges of the (un)premult weight, the reference rule (SupportExt #414): 0 where B's alpha is 0 or less (-inf
+    # included), the alpha in (0, 1), 1 where it is 1 or more (+inf and NaN included); on pe.pfm, A's colour times
+    # the mean weight, 3.75 / 8 for pefin's columns, 1 for NaN and +inf (and 1 on the right half), 1/2 for -inf;
+    # inverted, 1 - NaN is NaN, so 1 on the left half, and 0 on the right (in B's 64x48 box: A covers the project)
+    "Copy unpremult, alpha edges|net.sf.openfx.CopyPlugin|general|float|mean=0.046875,0.09375,0.140625,0.59375+tol=1e-6||-i A=solid:0.1,0.2,0.3,0.4 -i B=file:pe.pfm+pefin.alpha.pfm -i Mask=none to0=None layerCopy=RGB unpremult=A --window 0,0,64,48"
+    "Copy unpremult, NaN alpha|net.sf.openfx.CopyPlugin|general|float|mean=0.1,0.2,0.3,1+tol=1e-6||--nonfinite-inputs -i A=solid:0.1,0.2,0.3,0.4 -i B=file:pe.pfm+penan.alpha.pfm -i Mask=none to0=None layerCopy=RGB unpremult=A --window 0,0,64,48"
+    "Copy unpremult, +inf alpha|net.sf.openfx.CopyPlugin|general|float|mean=0.1,0.2,0.3,inf+tol=1e-6||--nonfinite-inputs -i A=solid:0.1,0.2,0.3,0.4 -i B=file:pe.pfm+peinf.alpha.pfm -i Mask=none to0=None layerCopy=RGB unpremult=A --window 0,0,64,48"
+    "Copy unpremult, -inf alpha|net.sf.openfx.CopyPlugin|general|float|mean=0.05,0.1,0.15,-inf+tol=1e-6||--nonfinite-inputs -i A=solid:0.1,0.2,0.3,0.4 -i B=file:pe.pfm+peninf.alpha.pfm -i Mask=none to0=None layerCopy=RGB unpremult=A --window 0,0,64,48"
+    "Copy unpremult inverted, NaN alpha|net.sf.openfx.CopyPlugin|general|float|mean=0.05,0.1,0.15,1+tol=1e-6||--nonfinite-inputs -i A=solid:0.1,0.2,0.3,0.4 -i B=file:pe.pfm+penan.alpha.pfm -i Mask=none to0=None layerCopy=RGB unpremult=A premultInvert=1 --window 0,0,64,48"
     "Copy unpremult by green|net.sf.openfx.CopyPlugin|general|*|mean=0.06,0.6,0.18,0.24||-i A=solid:0.1,0.2,0.3,0.4 -i B=solid:0.5,0.6,0.7,0.8 -i Mask=none to0=None layerCopy=RGBA unpremult=G"
 
     # the errors of the reference host: a channel that is not in A, or not in B for unpremult or the mask
