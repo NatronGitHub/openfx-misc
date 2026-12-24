@@ -1255,6 +1255,34 @@ public:
         return r;
     }
 
+    // true if the image has non-finite pixels: integrate then counts them, cornerGrid does not
+    bool hasNonFinite() const { return !_counts.empty(); }
+
+    // The integral over [x1, xs[p]] x [y1, ys[q]] (from the image's lower-left corner), into grid[q * xs.size() + p],
+    // extended beyond the image as integrate does: the parts outside count as 0 (blackOutside), or as the nearest
+    // edge pixel. A rectangle whose corners are grid points then costs four reads of the grid: the integral over
+    // [xs[p0], xs[p1]] x [ys[q0], ys[q1]] is grid(p1, q1) - grid(p0, q1) - grid(p1, q0) + grid(p0, q0), integrate's
+    // sum within rounding. For an image without non-finite pixels.
+    template <int nComponents>
+    void cornerGrid(const std::vector<double> &xs,
+                    const std::vector<double> &ys,
+                    bool blackOutside,
+                    std::vector<Sums> *grid) const
+    {
+        assert( !empty() && !hasNonFinite() && (nComponents == _n) );
+        grid->resize( xs.size() * ys.size() );
+        std::size_t k = 0;
+        for (double y : ys) {
+            const double fy = y - _bounds.y1;
+            for (double x : xs) {
+                const double fx = x - _bounds.x1;
+                // at(x, y), or its extension
+                (*grid)[k++] = blackOutside ? interpolate<nComponents>( clampTo(fx, _w), clampTo(fy, _h) )
+                                            : interpolate<nComponents>(fx, fy);
+            }
+        }
+    }
+
 private:
     using Counts = std::array<std::int64_t, 3>; // NaN, +inf, -inf
 
@@ -1334,19 +1362,74 @@ private:
     Sums at(double X,
             double Y) const
     {
-        const double fx = (std::max)( 0., (std::min)(X - _bounds.x1, static_cast<double>(_w) ) );
-        const double fy = (std::max)( 0., (std::min)(Y - _bounds.y1, static_cast<double>(_h) ) );
-        const int i = (std::min)(static_cast<int>(fx), _w - 1);
-        const int j = (std::min)(static_cast<int>(fy), _h - 1);
+        const double fx = clampTo(X - _bounds.x1, _w);
+        const double fy = clampTo(Y - _bounds.y1, _h);
+        // the components of the image (build): XY sources have 2
+        switch (_n) {
+        case 1:
+            return interpolate<1>(fx, fy);
+        case 2:
+            return interpolate<2>(fx, fy);
+        case 3:
+            return interpolate<3>(fx, fy);
+        case 4:
+            return interpolate<4>(fx, fy);
+        default:
+            assert(false);
+
+            return Sums{0., 0., 0., 0.};
+        }
+    }
+
+    // f clamped to [0, n]
+    static double clampTo(double f,
+                          int n)
+    {
+        return (std::max)( 0., (std::min)( f, static_cast<double>(n) ) );
+    }
+
+    // S at (fx, fy) from the lower-left corner of the image, in pixels, for an image of nComponents: interpolated
+    // bilinearly between the corners around it, and extrapolated from the first or last interval outside [0, _w] x
+    // [0, _h] (a signed integral below the lower-left corner), which is the integral of the edge pixels repeated
+    // outside the image, as integrate takes them without blackOutside. A point on a pixel corner, such as the
+    // cells' corners with an odd stride, reads one corner, on a pixel edge two.
+    template <int nComponents>
+    Sums interpolate(double fx,
+                     double fy) const
+    {
+        // the corner below (fx, fy), up to (_w, _h); the last interval beyond them
+        const auto below = [](double f, int n) {
+            const int i = (f > 0.) ? (std::min)(static_cast<int>(f), n) : 0;
+
+            return (f > n) ? (n - 1) : i;
+        };
+        const int i = below(fx, _w);
+        const int j = below(fy, _h);
         const double ax = fx - i;
         const double ay = fy - j;
         const double *s00 = corner(i, j);
-        const double *s10 = corner(i + 1, j);
-        const double *s01 = corner(i, j + 1);
-        const double *s11 = corner(i + 1, j + 1);
         Sums r = {0., 0., 0., 0.};
-        for (int c = 0; c < _n; ++c) {
-            r[c] = s00[c] + ax * (s10[c] - s00[c]) + ay * (s01[c] - s00[c]) + ax * ay * (s11[c] - s10[c] - s01[c] + s00[c]);
+        if ( (ax == 0.) && (ay == 0.) ) {
+            for (int c = 0; c < nComponents; ++c) {
+                r[c] = s00[c];
+            }
+        } else if (ay == 0.) {
+            const double *s10 = corner(i + 1, j);
+            for (int c = 0; c < nComponents; ++c) {
+                r[c] = s00[c] + ax * (s10[c] - s00[c]);
+            }
+        } else if (ax == 0.) {
+            const double *s01 = corner(i, j + 1);
+            for (int c = 0; c < nComponents; ++c) {
+                r[c] = s00[c] + ay * (s01[c] - s00[c]);
+            }
+        } else {
+            const double *s10 = corner(i + 1, j);
+            const double *s01 = corner(i, j + 1);
+            const double *s11 = corner(i + 1, j + 1);
+            for (int c = 0; c < nComponents; ++c) {
+                r[c] = s00[c] + ax * (s10[c] - s00[c]) + ay * (s01[c] - s00[c]) + ax * ay * (s11[c] - s10[c] - s01[c] + s00[c]);
+            }
         }
 
         return r;
@@ -1533,7 +1616,7 @@ private:
     void lensSourcePosition(int x, int y, DistortionSourcePosition* p) const;
     bool toOriginalSource(double* sx, double* sy, Jacobian* J, Jacobian* M, Jacobian* JH) const;
     void sampleSource(DistortionSourcePosition p, double maxWidth, SeparableWeights& blurWeightsX,
-                      SeparableWeights& blurWeightsY, float tmpPix[4]);
+                      SeparableWeights& blurWeightsY, std::vector<SummedAreaTable::Sums>& satGrid, float tmpPix[4]);
     void writePixel(float tmpPix[4], int x, int y, PIX* dstPix) const;
 
     // version 3: the summed-area table of the source, built by the first pixel that needs it
@@ -1815,6 +1898,9 @@ struct CellSpan
     double lo;
     double hi;
     double weight;
+    // the indices of lo and hi in SeparableWeights::edges (separableAxisEdges)
+    int loEdge = 0;
+    int hiEdge = 0;
 };
 
 // The weights of the separable blur along one axis: pixel first + n * stride has weight weights[n]
@@ -1825,6 +1911,7 @@ struct SeparableWeights
     int stride = 1;
     std::vector<double> weights;
     std::vector<CellSpan> cells;
+    std::vector<double> edges; // the distinct ends of the cells, increasing (separableAxisEdges)
 };
 
 // The kernel width of the separable filter along one axis without a blur (the footprint where the map
@@ -1981,6 +2068,29 @@ separableAxisCells(SeparableWeights &sw,
         above.push(static_cast<double>(hi), hi + 1., spans);
 }
 
+// The distinct ends of the cells of sw, increasing, into sw.edges, and the indices of each cell's ends in it: the
+// n cells of a kernel along an axis are contiguous, so they have n + 1 ends (the merged edge cells add at most
+// 4), and the n x m cells of a sample need about (n + 1) x (m + 1) table reads at their corners, not 4 n m
+static void
+separableAxisEdges(SeparableWeights &sw)
+{
+    std::vector<double> &edges = sw.edges;
+    edges.clear();
+    for (const CellSpan &cell : sw.cells) {
+        edges.push_back(cell.lo);
+        edges.push_back(cell.hi);
+    }
+    std::sort( edges.begin(), edges.end() );
+    edges.erase( std::unique( edges.begin(), edges.end() ), edges.end() );
+    auto index = [&edges](double e) {
+        return static_cast<int>( std::lower_bound(edges.begin(), edges.end(), e) - edges.begin() );
+    };
+    for (CellSpan &cell : sw.cells) {
+        cell.loEdge = index(cell.lo);
+        cell.hiEdge = index(cell.hi);
+    }
+}
+
 // The range of the finite values read by separableBlurSample, per component, for clamp
 struct SeparableRange
 {
@@ -2006,8 +2116,9 @@ struct SeparableRange
 // outside the source (blackOutside), or the nearest edge pixel. With a stride (a wide kernel), each tap is
 // the mean of its stride x stride cell, centred on the tap's pixel center (where its weight is taken), from
 // the summed-area table (built, the first time, if a stride is needed), so that a wide blur does not
-// alias. With clamp, a finite result is clamped to the range of the finite values read (taps or cell
-// means, and 0 for the black outside): this differs from the other filters, which clamp to their central
+// alias; the table is read once per corner of the cells (into satGrid), not four times per cell. With
+// clamp, a finite result is clamped to the range of the finite values read (taps or cell means, and 0 for
+// the black outside): this differs from the other filters, which clamp to their central
 // neighbours. A non-finite value read gives a non-finite result (NaN, or an infinity), as without clamp,
 // whatever the order of the reads.
 template <class PIX, int nComponents, bool clamp>
@@ -2022,6 +2133,7 @@ separableBlurSample(const Image *srcImg,
                     double wy,
                     SeparableWeights &wxs,
                     SeparableWeights &wys,
+                    std::vector<SummedAreaTable::Sums> &satGrid,
                     float *tmpPix)
 {
     std::fill(tmpPix, tmpPix + nComponents, 0.f);
@@ -2056,9 +2168,35 @@ separableBlurSample(const Image *srcImg,
         if (clamp && blackRead) {
             extend(zero);
         }
+        // the table at the corners of the cells: the cell sums from four grid reads each (the non-finite pixels,
+        // which the table counts, go through integrate)
+        const bool grid = !sat->hasNonFinite();
+        if (grid) {
+            separableAxisEdges(wxs);
+            separableAxisEdges(wys);
+            sat->cornerGrid<nComponents>(wxs.edges, wys.edges, blackOutside, &satGrid);
+        }
+        const std::size_t gridWidth = wxs.edges.size();
+        auto cellMean = [&](const CellSpan &cx, const CellSpan &cy) {
+            if (!grid) {
+                return areaMean(*sat, nComponents, cx.lo, cy.lo, cx.hi, cy.hi, blackOutside);
+            }
+            // as SummedAreaTable::boxSums, then areaMean
+            const SummedAreaTable::Sums &a = satGrid[cy.hiEdge * gridWidth + cx.hiEdge];
+            const SummedAreaTable::Sums &b = satGrid[cy.hiEdge * gridWidth + cx.loEdge];
+            const SummedAreaTable::Sums &c = satGrid[cy.loEdge * gridWidth + cx.hiEdge];
+            const SummedAreaTable::Sums &d = satGrid[cy.loEdge * gridWidth + cx.loEdge];
+            const double area = (cx.hi - cx.lo) * (cy.hi - cy.lo);
+            SummedAreaTable::Sums m = {0., 0., 0., 0.};
+            for (int k = 0; k < nComponents; ++k) {
+                m[k] = (a[k] - b[k] - c[k] + d[k]) / area;
+            }
+
+            return m;
+        };
         for (const CellSpan &cy : ys) {
             for (const CellSpan &cx : xs) {
-                const SummedAreaTable::Sums m = areaMean(*sat, nComponents, cx.lo, cy.lo, cx.hi, cy.hi, blackOutside);
+                const SummedAreaTable::Sums m = cellMean(cx, cy);
                 if (clamp) {
                     extend( m.data() );
                 }
@@ -2452,6 +2590,7 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::sampleSo
                                                                                     double maxWidth,
                                                                                     SeparableWeights& blurWeightsX,
                                                                                     SeparableWeights& blurWeightsY,
+                                                                                    std::vector<SummedAreaTable::Sums>& satGrid,
                                                                                     float tmpPix[4])
 {
     double sx = p.sx, sy = p.sy;
@@ -2541,7 +2680,7 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::sampleSo
             // ordinary interpolation: of its neighbours), so the output may change slightly where
             // the footprint becomes wider than one pixel
             separableBlurSample<PIX, nComponents, clamp>(_srcImg, _sat, _blackOutside, filter, sx, sy,
-                                                         wx, wy, blurWeightsX, blurWeightsY, tmpPix);
+                                                         wx, wy, blurWeightsX, blurWeightsY, satGrid, tmpPix);
         } else {
             ofxsFilterInterpolate2DSuper<PIX, nComponents, filter, clamp>(sx, sy, J.xx, J.xy, J.yx, J.yy, _srcImg, _blackOutside, tmpPix);
         }
@@ -2609,6 +2748,7 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
     const double maxWidth = separableMaxWidth(_sourceSize); // the widest separable kernel
     float tmpPix[4] = {0.f, 0.f, 0.f, 0.f};
     SeparableWeights blurWeightsX, blurWeightsY; // reused by the separable blur
+    std::vector<SummedAreaTable::Sums> satGrid; // reused by the separable blur's cells
     for (int y = procWindow.y1; y < procWindow.y2; y++) {
         if ( _effect.abort() ) {
             break;
@@ -2640,7 +2780,7 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
             } else {
                 uvSourcePosition(x, y, &p);
             }
-            sampleSource(p, maxWidth, blurWeightsX, blurWeightsY, tmpPix);
+            sampleSource(p, maxWidth, blurWeightsX, blurWeightsY, satGrid, tmpPix);
             writePixel(tmpPix, x, y, dstPix);
         }
     }

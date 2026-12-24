@@ -425,6 +425,9 @@ pfm("pe.pfm", 64, 48, lambda x, y, c: (0.2, 0.4, 0.6)[c])
 pfm("pefin.alpha.pfm", 64, 48, lambda x, y, c: (-0.5, 0., 1e-8, 0.25, 0.5, 1., 1.5, 2.)[x // 8], nc=1)
 for _v, _n in ((float("nan"), "penan"), (float("inf"), "peinf"), (-float("inf"), "peninf")):
     pfm(_n + ".alpha.pfm", 64, 48, lambda x, y, c, v=_v: v if x < 32 else 1., nc=1)
+# infblur.pfm: a 720x576 PF of 0.5, except R = +inf at pixel (600,400) (read with --nonfinite-inputs): IDistort's
+# strided blur takes the table's counts, not the corner grid, on an image with a non-finite pixel
+pfm("infblur.pfm", 720, 576, lambda x, y, c: float("inf") if (x, y, c) == (600, 400, 0) else 0.5)
 # kimpulse.pfm: a 64x64 PF, black except a white pixel at (32,32) (the filter kernels, #270)
 pfm("kimpulse.pfm", 64, 64, lambda x, y, c: 1. if (x, y) == (32, 32) else 0.)
 # mirror65.pfm: a 65x8 PF (an odd width), white at x 0 to 9, black elsewhere (Mirror at render scale 0.5)
