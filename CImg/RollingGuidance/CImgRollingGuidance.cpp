@@ -68,8 +68,14 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 3.0 (#557; version 2 kept): the weight of the mask (after Invert Mask and Fringe) times Mix is
 //              clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the
 //              effect (version 2 keeps the raw mask)
+// in place (version 3 is not released, openfx-supportext#414): with (Un)premult checked, the colour is divided by
+//      the input alpha only where it is in (0, 1) and multiplied back by that alpha (black where it is 0 or less,
+//      processed as it is where it is 1 or more), and the alpha is left unchanged (A is then disabled);
+//      connecting a premultiplied Source no longer checks (Un)premult
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kVersionMaskClamp 3 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
+#define kVersionPremultReference 3 // the first major version with the reference (un)premult rule
+                                   // (PremultRuleEnum::ePremultRuleReference, openfx-supportext#414)
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV2 1 // the minor version of the obsolete version 2
 
@@ -123,6 +129,7 @@ public:
         : CImgFilterPluginHelper<CImgRollingGuidanceParams, false>(handle, /*usesMask=*/false, kSupportsComponentRemapping, kSupportsTiles, kSupportsMultiResolution, kSupportsRenderScale, /*defaultUnpremult=*/ true)
     {
         setMaskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) );
+        setPremultRule( ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) );
         _sigma_s  = fetchDoubleParam(kParamSigmaS);
         _sigma_r  = fetchDoubleParam(kParamSigmaR);
         _iterations = fetchIntParam(kParamIterations);
@@ -287,7 +294,8 @@ CImgRollingGuidancePluginFactory<majorVersion>::describeInContext(ImageEffectDes
         }
     }
 
-    CImgRollingGuidancePlugin::describeInContextEnd(desc, context, page);
+    CImgRollingGuidancePlugin::describeInContextEnd(desc, context, page, /*hasUnpremult=*/ true, /*hasMask=*/ true,
+                                                    ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) );
 } // CImgRollingGuidancePluginFactory::describeInContext
 
 template<unsigned int majorVersion>
