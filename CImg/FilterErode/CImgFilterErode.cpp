@@ -47,6 +47,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      (off by default), divides and re-multiplies by 1 - alpha
 // #557, in this unreleased version: the weight of the mask (after Invert Mask and Fringe) times Mix is clamped to
 //      [0, 1], as in the reference host: a mask outside [0, 1] does not extrapolate the effect
+// openfx-supportext#414, in this unreleased version: with (Un)premult checked, the colour is divided by the input
+//      alpha only where it is in (0, 1) and multiplied back by that alpha (black where it is 0 or less, processed
+//      as it is where it is 1 or more), and the alpha is left unchanged (A is then disabled)
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginGrouping      "Filter"
@@ -232,6 +235,7 @@ public:
     {
         assert(_size && _filter);
         setMaskClamp(OFX::MaskClampEnum::eMaskClampWeight); // the weight mask x Mix is clamped to [0, 1]
+        setPremultRule(OFX::PremultRuleEnum::ePremultRuleReference); // the reference (un)premult rule
     }
 
     virtual void getValuesAtTime(double time,
@@ -380,7 +384,8 @@ CImgFilterErodePluginFactory::describeInContext(OFX::ImageEffectDescriptor& desc
         }
     }
 
-    CImgFilterErodePlugin::describeInContextEnd(desc, context, page);
+    CImgFilterErodePlugin::describeInContextEnd(desc, context, page, /*hasUnpremult=*/ true, /*hasMask=*/ true,
+                                                OFX::PremultRuleEnum::ePremultRuleReference);
 }
 
 OFX::ImageEffect*

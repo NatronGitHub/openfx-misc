@@ -81,6 +81,7 @@ CImgFilterPluginHelperBase::CImgFilterPluginHelperBase(OfxImageEffectHandle hand
     , _defaultUnpremult(defaultUnpremult)
     , _premultChanged(NULL)
     , _maskClamp(MaskClampEnum::eMaskClampNone)
+    , _premultRule(PremultRuleEnum::ePremultRuleLegacy)
 {
     _dstClip = fetchClip(kOfxImageEffectOutputClipName);
     assert( _dstClip && (!_dstClip->isConnected() || isSupportedComponents( _dstClip->getPixelComponents() ) ) );
@@ -142,7 +143,9 @@ CImgFilterPluginHelperBase::changedClip(const InstanceChangedArgs &args,
     if ( (clipName == kOfxImageEffectSimpleSourceClipName) &&
          _srcClip && _srcClip->isConnected() &&
          ( args.reason == eChangeUserEdit) ) {
-        if ( _defaultUnpremult && _premult && _premultChanged && !_premultChanged->getValue() ) {
+        // ePremultRuleReference: connecting a premultiplied Source no longer checks (Un)premult (setPremultRule())
+        if ( _defaultUnpremult && (_premultRule == PremultRuleEnum::ePremultRuleLegacy) &&
+             _premult && _premultChanged && !_premultChanged->getValue() ) {
             if (_srcClip->getPixelComponents() != ePixelComponentRGBA) {
                 _premult->setValue(false);
             } else {
@@ -183,8 +186,11 @@ CImgFilterPluginHelperBase::changedParam(const InstanceChangedArgs &args,
     // clear a failed render's error (the convention of ofxsRenderFailsUnless, SupportExt's ofxsParamHelpers.h),
     // the unsupported bit depth error included
     clearPersistentMessage();
-    if ( (paramName == kParamPremult) && (args.reason == eChangeUserEdit) && _premultChanged ) {
-        _premultChanged->setValue(true);
+    if (paramName == kParamPremult) {
+        if ( (args.reason == eChangeUserEdit) && _premultChanged ) {
+            _premultChanged->setValue(true);
+        }
+        ofxsPremultUpdateProcessAEnabled(_processA, _premult, _premultRule);
     }
 }
 
@@ -333,13 +339,14 @@ CImgFilterPluginHelperBase::describeInContextEnd(ImageEffectDescriptor &desc,
                                                  ContextEnum /*context*/,
                                                  PageParamDescriptor* page,
                                                  bool hasUnpremult,
-                                                 bool hasMask)
+                                                 bool hasMask,
+                                                 PremultRuleEnum premultRule)
 {
     if (hasMask) {
         ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
     }
     if (hasUnpremult) {
-        ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
+        ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true, premultRule);
     }
     ofxsMixDescribeParams(desc, page);
     if (!hasMask) {
@@ -479,7 +486,8 @@ CImgFilterPluginHelperBase::setupAndCopy(PixelProcessorFilterBase & processor,
     // set the render window
     processor.setRenderWindow(renderWindow, renderScale);
 
-    processor.setPremultMaskMix( premult, premultChannel, mix, premult && (_premultInvert && _premultInvert->getValueAtTime(time)) );
+    processor.setPremultMaskMix( premult, premultChannel, mix, premult && (_premultInvert && _premultInvert->getValueAtTime(time)),
+                                 _premultRule );
 
     // Call the base class process member, this will call the derived templated process code
     processor.process();

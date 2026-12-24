@@ -65,8 +65,14 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 2.0 (#557; version 1 kept): the weight of the mask (after Invert Mask and Fringe) times Mix is
 //              clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the
 //              effect (version 1 keeps the raw mask)
+// in place (version 2 is not released, openfx-supportext#414): with (Un)premult checked, the colour is divided by
+//      the input alpha only where it is in (0, 1) and multiplied back by that alpha (black where it is 0 or less,
+//      processed as it is where it is 1 or more), and the alpha is left unchanged (A is then disabled);
+//      connecting a premultiplied Source no longer checks (Un)premult
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kVersionMaskClamp 2 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
+#define kVersionPremultReference 2 // the first major version with the reference (un)premult rule
+                                   // (PremultRuleEnum::ePremultRuleReference, openfx-supportext#414)
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
 
@@ -127,6 +133,7 @@ public:
     : CImgFilterPluginHelper<CImgMatrixParams<dim>, false>(handle, /*usesMask=*/false, kSupportsComponentRemapping, kSupportsTiles, kSupportsMultiResolution, kSupportsRenderScale, /*defaultUnpremult=*/ false)
     {
         this->setMaskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) );
+        this->setPremultRule( ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) );
         for (int i = 0; i < dim; ++i) {
             for (int j = 0; j < dim; ++j) {
                 _coeff[i*dim + j] = ImageEffect::fetchDoubleParam(std::string(kParamMatrix) + (char)('1' + i) + (char)('1' + j));
@@ -398,7 +405,8 @@ CImgMatrixPluginFactory<dim, majorVersion>::describeInContext(ImageEffectDescrip
         }
     }
 
-    CImgMatrixPlugin<dim>::describeInContextEnd(desc, context, page);
+    CImgMatrixPlugin<dim>::describeInContextEnd(desc, context, page, /*hasUnpremult=*/ true, /*hasMask=*/ true,
+                                                ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) );
 }
 
 template<int dim, unsigned int majorVersion>

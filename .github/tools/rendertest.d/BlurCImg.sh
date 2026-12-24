@@ -53,10 +53,20 @@ tests+=(
     # (the first finite pixel left of the blurred +inf, which was NaN, keeps its value)
     "CImgBlur Box Quality infinity, finite edge|net.sf.cimg.CImgBlur|filter|float|tol=1e-5+mean=0.5,0.5,0.5,1||-i Source=file:infmid.pfm+infmid.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 size=15,15 filter=2 quality=5 expandRoD=0 --frames 0 --window 22,24,23,25"
     "CImgBlur FIR Quality infinity|net.sf.cimg.CImgBlur|filter|float|max=inf,inf,inf,1||-i Source=file:infmid.pfm+infmid.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 size=15,15 quality=5 expandRoD=0 --frames 0"
-    "CImgBlur FIR Quality infinity, finite edge|net.sf.cimg.CImgBlur|filter|float|tol=1e-5+mean=0.403112,0.403112,0.403112,0.897900||-i Source=file:infmid.pfm+infmid.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 size=15,15 quality=5 expandRoD=0 --frames 0 --window 7,24,8,25"
+    # (with (Un)premult, the alpha is left unchanged, openfx-supportext#414: the blurred colour times the input alpha, 1)
+    "CImgBlur FIR Quality infinity, finite edge|net.sf.cimg.CImgBlur|filter|float|tol=1e-5+mean=0.448950,0.448950,0.448950,1||-i Source=file:infmid.pfm+infmid.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 size=15,15 quality=5 expandRoD=0 --frames 0 --window 7,24,8,25"
     # #557: the weight mask x Mix is clamped to [0, 1] in the current version: a mask of 1.5 gives the blur (its
     # peak, 0.893), a mask of -0.5 the checker (in [0, 1]); unclamped, the peak is 0.84 and -0.5 leaves [0, 1]
     "CImgBlur mask 1.5|net.sf.cimg.CImgBlur|filter|float|range=0,1+max=0.893,0.893,0.893,0.893+tol=1e-3||-i Source=checker:8 -i Mask=solid:1.5,1.5,1.5,1.5 size=5,5 expandRoD=0"
     "CImgBlur mask -0.5|net.sf.cimg.CImgBlur|filter|float|range=0,1||-i Source=checker:8 -i Mask=solid:-0.5,-0.5,-0.5,-0.5 size=5,5 expandRoD=0"
     "CImgBlur 4 mask 1.5|net.sf.cimg.CImgBlur|filter|float|range=0,1+max=0.779,0.779,0.779,0.779+tol=1e-3||-m 4 -i Source=checker:8 -i Mask=solid:1.5,1.5,1.5,1.5 size=5,5 expandRoD=0"
+
+    # The reference (un)premult rule (openfx-supportext#414): with (Un)premult, Blur 5 blurs the unpremultiplied colour
+    # and multiplies it back by the input alpha, and leaves the alpha unchanged, even with A checked. An opaque white
+    # pixel on transparent black, blurred in y by the FIR Gaussian of size 10 (0.093968 at the centre): the blurred
+    # colour stays only where the alpha is not 0, on the pixel itself, whose alpha stays 1; the pixel above it stays
+    # transparent black. Blur 4 blurred the alpha too, and multiplied the blurred colour by it.
+    "CImgBlur unpremult, impulse centre|net.sf.cimg.CImgBlur|filter|float|tol=1e-6+mean=0.093968,0.093968,0.093968,1||-i Source=file:impulse256.pfm+impulse256.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessA=1 uniform=0 size=0,10 expandRoD=0 --frames 0 --window 128,128,129,129"
+    "CImgBlur unpremult, next to the impulse|net.sf.cimg.CImgBlur|filter|float|tol=1e-9+mean=0,0,0,0||-i Source=file:impulse256.pfm+impulse256.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessA=1 uniform=0 size=0,10 expandRoD=0 --frames 0 --window 128,129,129,130"
+    "CImgBlur 4 unpremult, next to the impulse|net.sf.cimg.CImgBlur|filter|float|tol=1e-6+mean=0.0086895,0.0086895,0.0086895,0.0932177||-m 4 -i Source=file:impulse256.pfm+impulse256.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessA=1 uniform=0 size=0,10 expandRoD=0 --frames 0 --window 128,129,129,130"
 )
