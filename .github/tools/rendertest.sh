@@ -417,6 +417,14 @@ pfm("infcan.pfm", 64, 48, lambda x, y, c: (5e-4, -3e38, 3e38)[c] if (x, y) == (0
 # scinf.pfm: a 64x48 PF, (inf, -inf, 0.25) on the columns x < 32 and (0.25, 0.5, 0.75) elsewhere (read with
 # --nonfinite-inputs)
 pfm("scinf.pfm", 64, 48, lambda x, y, c: (float("inf"), -float("inf"), 0.25)[c] if x < 32 else (0.25, 0.5, 0.75)[c])
+# pe.pfm and the pe*.alpha.pfm: the edges of the reference (un)premult rule (SupportExt #414), a 64x48 PF of the
+# colour (0.2, 0.4, 0.6) and its alphas: pefin.alpha.pfm, the finite edges by columns of 8 (-0.5, 0, 1e-8, 0.25, 0.5,
+# 1, 1.5, 2); penan.alpha.pfm, peinf.alpha.pfm and peninf.alpha.pfm, NaN, +inf or -inf on the columns x < 32 and 1
+# elsewhere (read with --nonfinite-inputs)
+pfm("pe.pfm", 64, 48, lambda x, y, c: (0.2, 0.4, 0.6)[c])
+pfm("pefin.alpha.pfm", 64, 48, lambda x, y, c: (-0.5, 0., 1e-8, 0.25, 0.5, 1., 1.5, 2.)[x // 8], nc=1)
+for _v, _n in ((float("nan"), "penan"), (float("inf"), "peinf"), (-float("inf"), "peninf")):
+    pfm(_n + ".alpha.pfm", 64, 48, lambda x, y, c, v=_v: v if x < 32 else 1., nc=1)
 # kimpulse.pfm: a 64x64 PF, black except a white pixel at (32,32) (the filter kernels, #270)
 pfm("kimpulse.pfm", 64, 64, lambda x, y, c: 1. if (x, y) == (32, 32) else 0.)
 # mirror65.pfm: a 65x8 PF (an odd width), white at x 0 to 9, black elsewhere (Mirror at render scale 0.5)
