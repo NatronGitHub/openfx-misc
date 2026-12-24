@@ -111,18 +111,34 @@ build() {
     echo "$b: built in $(( (SECONDS - start) / 60 )) min $(( (SECONDS - start) % 60 )) s"
 }
 
+# pocketfft_hdronly.h, which supportext_pocketfft() downloads at configure time (CImg's FFT and
+# MatchGrade): the later configures (Arm64EC, hostDemo) reuse the first build's copy with
+# -DSUPPORTEXT_POCKETFFT, so that a job downloads it only once (one network fetch that can fail,
+# not two or three). SupportExt's cmake/pocketfft.cmake keeps the checked, unpatched header as
+# BUILDDIR/pocketfft/original/pocketfft_hdronly.h, a valid SUPPORTEXT_POCKETFFT (its SHA-256 is
+# checked again against the pin when it is copied).
+# reuse_pocketfft BUILDDIR: sets pocketfft to that option if BUILDDIR has the header, else to none
+pocketfft=()
+reuse_pocketfft() {
+    local h=$1/pocketfft/original/pocketfft_hdronly.h
+    pocketfft=()
+    [ ! -f "$h" ] || pocketfft=(-DSUPPORTEXT_POCKETFFT="$(w "$h")")
+}
+
 rm -rf "$out/build" "$out/build-arm64" "$out/build-arm64x" "$out/install" "$out/install-denoisesharpen" "$out/install-noop" "$out/symbols" \
     "$out/build-hostdemo" "$out/hostdemo" "$out/build-shadertoy-osmesa" "$out/install-shadertoy-osmesa"
 mkdir -p "$out/install-denoisesharpen" "$out/install-noop" # (empty with --no-standalone)
 if [ "$arch" = x64 ]; then
     build "$out/build" "$out/install" Win64
+    reuse_pocketfft "$out/build"
 else
     rm -rf "$out/install-arm64" "$out/install-arm64-denoisesharpen" "$out/install-arm64-noop" "$out/arm64x"
     build "$out/build-arm64" "$out/install-arm64" Win-arm64 \
         -DOFXMISC_ARM64X=ARM64 -DOFXMISC_ARM64X_DIR="$(w "$out/arm64x")"
+    reuse_pocketfft "$out/build-arm64"
     # CFLAGS/CXXFLAGS: added to CMake's default flags (a -DCMAKE_CXX_FLAGS would replace them)
     CFLAGS=-arm64EC CXXFLAGS=-arm64EC build "$out/build-arm64x" "$out/install" Win-arm64ec \
-        -DOFXMISC_ARM64X=ARM64EC -DOFXMISC_ARM64X_DIR="$(w "$out/arm64x")"
+        -DOFXMISC_ARM64X=ARM64EC -DOFXMISC_ARM64X_DIR="$(w "$out/arm64x")" "${pocketfft[@]}"
     # one bundle with both: Win-arm64ec (Arm64X) and Win-arm64 (ARM64)
     for i in install install-denoisesharpen install-noop; do
         [ -d "$out/install-arm64${i#install}" ] || continue # (--no-standalone)
@@ -151,7 +167,7 @@ fi
 
 if [ -n "$expat" ]; then
     echo "::group::$out/build-hostdemo"
-    cmake -S . -B "$out/build-hostdemo" "${options[@]}" -DOFX_BUILD_HOSTDEMO=ON -DCMAKE_PREFIX_PATH="$(w "$expat")"
+    cmake -S . -B "$out/build-hostdemo" "${options[@]}" -DOFX_BUILD_HOSTDEMO=ON -DCMAKE_PREFIX_PATH="$(w "$expat")" "${pocketfft[@]}"
     cmake --build "$out/build-hostdemo" --target hostDemo -j4
     cmake --install "$out/build-hostdemo" --prefix "$(w "$out/hostdemo")" --component hostDemo
     cp "$expat"/bin/*expat*.dll "$out/hostdemo/bin/"
