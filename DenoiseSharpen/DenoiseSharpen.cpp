@@ -169,8 +169,14 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 2.0 (#557): the weight of the mask (after Invert Mask and Fringe) times Mix is clamped to [0, 1], as in
 //              the reference host: a mask outside [0, 1] no longer extrapolates the effect (version 1 is kept, with
 //              the raw mask)
+//              the (Un)premult rule of the reference host (SupportExt #414): with (Un)premult on, the colour is divided
+//              by the input alpha only where it is in (0, 1), and multiplied back by the input alpha, which is left
+//              unprocessed even if A is checked (A is then disabled): black where it is 0 or less, processed as it is
+//              where it is 1 or more; connecting a premultiplied Source no longer checks (Un)premult (version 1 is
+//              kept, with the former rule and the automatic check)
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kVersionMaskClamp 2 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
+#define kVersionPremultReference 2 // the first major version with PremultRuleEnum::ePremultRuleReference
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
 
@@ -950,6 +956,7 @@ public:
         , _premultChanged(NULL)
         , _b3(NULL)
         , _maskClamp( ofxsMaskClampFromMajor(majorVersion, kVersionMaskClamp) )
+        , _premultRule( ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) )
     {
 
         _dstClip = fetchClip(kOfxImageEffectOutputClipName);
@@ -1101,6 +1108,8 @@ private:
         updateLabels();
         updateSecret();
         analysisLock();
+        // A has no effect while (Un)premult is on, with the reference rule
+        ofxsPremultUpdateProcessAEnabled(_processA, _premult, _premultRule);
         // if adaptiveRadius <= 0, we need to render the whole image anyway, so disable tiles support
         int adaptiveRadius = _adaptiveRadius->getValue();
         setSupportsTiles(adaptiveRadius > 0); // normally allowed only in instancechanged()
@@ -1213,6 +1222,7 @@ private:
         bool premult;
         int premultChannel;
         bool premultInvert; // (un)premult by 1 - alpha (ofxsPremult)
+        PremultRuleEnum premultRule; // the (un)premult rule (ofxsMaskMix.h)
         double mix;
         OutputModeEnum outputMode;
         ColorModelEnum colorModel;
@@ -1235,6 +1245,7 @@ private:
             , premult(false)
             , premultChannel(3)
             , premultInvert(false)
+            , premultRule(PremultRuleEnum::ePremultRuleLegacy)
             , mix(1.)
             , outputMode(eOutputModeResult)
             , colorModel(eColorModelYCbCr)
@@ -1308,6 +1319,7 @@ private:
     BooleanParam* _premultChanged; // set to true the first time the user connects src
     BooleanParam* _b3;
     const MaskClampEnum _maskClamp; // the mask clamp of this major version
+    const PremultRuleEnum _premultRule; // the (un)premult rule of this major version
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2818,12 +2830,14 @@ DenoiseSharpenPlugin::setup(const RenderArguments &args,
     p.premult = _premult ? _premult->getValueAtTime(time) : false;
     p.premultChannel = (p.premult && _premultChannel) ? _premultChannel->getValueAtTime(time) : 3;
     p.premultInvert = p.premult && (_premultInvert && _premultInvert->getValueAtTime(time));
+    p.premultRule = _premultRule;
     p.mix = _mix->getValueAtTime(time);
 
     p.process[0] = _processR->getValueAtTime(time);
     p.process[1] = _processG->getValueAtTime(time);
     p.process[2] = _processB->getValueAtTime(time);
-    p.process[3] = _processA->getValueAtTime(time);
+    // with the reference rule and (Un)premult on, the alpha is left unchanged, whatever A says
+    p.process[3] = _processA->getValueAtTime(time) && !ofxsPremultAlphaLeftOut(_premult, _premultRule, time);
 
     p.outputMode = (OutputModeEnum)_outputMode->getValueAtTime(time);
     p.colorModel = (ColorModelEnum)_colorModel->getValueAtTime(time);
@@ -2868,7 +2882,7 @@ DenoiseSharpenPlugin::extractChannels(const Image& src,
         for (int x = p.srcWindow.x1; x < p.srcWindow.x2; x++) {
             const PIX *srcPix = (const PIX *)src.getPixelAddress(x, y);
             float unpPix[4] = {0.f, 0.f, 0.f, 0.f};
-            ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, p.premult, p.premultChannel, p.premultInvert);
+            ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, p.premult, p.premultChannel, p.premultInvert, p.premultRule);
             unsigned int pix = (x - p.srcWindow.x1) + (y - p.srcWindow.y1) * iwidth;
             // convert to the appropriate color model and store in tmpPixelData
             if ( (nComponents != 1) && (p.process[0] || p.process[1] || p.process[2]) ) {
@@ -2969,7 +2983,7 @@ DenoiseSharpenPlugin::writeOutput(const OfxRectI& procWindow,
                 // result, then offset and clamp. An unchecked channel has no difference (the only channel
                 // of an Alpha image is A), so it gets the value of no difference, half the range.
                 float resultPix[nComponents];
-                ofxsPremult<PIX, nComponents, maxValue>(tmpPix, resultPix, p.premult, p.premultChannel, p.premultInvert);
+                ofxsPremultByInput<PIX, nComponents, maxValue>(tmpPix, resultPix, p.premult, p.premultChannel, p.premultInvert, p.premultRule, srcPix);
                 const float weight = OFX::ofxsMaskMixWeight<PIX, maxValue>(x, y, p.doMasking, mask, p.mix, p.maskInvert, p.maskFringe,
                                                                                   p.maskClamp);
                 for (int c = 0; c < nComponents; ++c) {
@@ -2980,7 +2994,7 @@ DenoiseSharpenPlugin::writeOutput(const OfxRectI& procWindow,
                 continue;
             }
             ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, p.premult, p.premultChannel, p.premultInvert, x, y, srcPix, p.doMasking, mask, p.mix, p.maskInvert, dstPix, p.maskFringe,
-                                                                    p.maskClamp);
+                                                                    p.maskClamp, MixClampEnum::eMixClamp, p.premultRule);
             if (difference) {
                 // float Noise and Sharpen outputs: the plain difference, 0 in the unchecked channels (the
                 // only channel of an Alpha image is A)
@@ -3274,7 +3288,8 @@ DenoiseSharpenPlugin::isIdentity(const IsIdentityArguments &args,
     bool processR = _processR->getValueAtTime(time);
     bool processG = _processG->getValueAtTime(time);
     bool processB = _processB->getValueAtTime(time);
-    bool processA = _processA->getValueAtTime(time);
+    // with the reference rule and (Un)premult on, the alpha is left unchanged, whatever A says
+    bool processA = _processA->getValueAtTime(time) && !ofxsPremultAlphaLeftOut(_premult, _premultRule, time);
     if (!processR && !processG && !processB && !processA) {
         identityClip = _srcClip;
 
@@ -3359,7 +3374,10 @@ DenoiseSharpenPlugin::changedClip(const InstanceChangedArgs &args,
 {
     DBG(cout << "changedClip!\n");
 
-    if ( (clipName == kOfxImageEffectSimpleSourceClipName) &&
+    // version 2 (the reference rule): connecting a premultiplied Source no longer checks (Un)premult, as in the
+    // other spatial filters (SupportExt #414)
+    if ( (_premultRule == PremultRuleEnum::ePremultRuleLegacy) &&
+         (clipName == kOfxImageEffectSimpleSourceClipName) &&
          _srcClip && _srcClip->isConnected() &&
          !_premultChanged->getValue() &&
          ( args.reason == eChangeUserEdit) ) {
@@ -3393,8 +3411,13 @@ DenoiseSharpenPlugin::changedParam(const InstanceChangedArgs &args,
            ( paramName == kParamProcessB) ||
            ( paramName == kParamProcessA) ) && (args.reason == eChangeUserEdit) ) {
         updateSecret();
-    } else if ( (paramName == kParamPremult) && (args.reason == eChangeUserEdit) ) {
-        _premultChanged->setValue(true);
+    } else if (paramName == kParamPremult) {
+        if (args.reason == eChangeUserEdit) {
+            _premultChanged->setValue(true);
+        }
+        // with the reference rule, (Un)premult leaves the alpha out: A and the alpha params follow it
+        ofxsPremultUpdateProcessAEnabled(_processA, _premult, _premultRule);
+        updateSecret();
     } else if ( (paramName == kParamAnalysisWarning) && _analysisWarning ) {
         // after an undo, a paste, a reset to the default, or a script (setIsSecret is a property change, so this
         // does not call changedParam again)
@@ -3565,20 +3588,21 @@ analysedPixel(const Image* img,
               float unpPix[4],
               bool premult,
               int premultChannel,
-              bool premultInvert)
+              bool premultInvert,
+              PremultRuleEnum premultRule)
 {
     const PIX *pix = static_cast<const PIX *>( img ? img->getPixelAddress(x, y) : NULL );
     if ( !pix || (imgComponents == nComponents) ) {
-        ofxsUnPremult<PIX, nComponents, maxValue>(pix, unpPix, premult, premultChannel, premultInvert);
+        ofxsUnPremult<PIX, nComponents, maxValue>(pix, unpPix, premult, premultChannel, premultInvert, premultRule);
 
         return;
     }
     switch (imgComponents) {
     case 1:
-        ofxsUnPremult<PIX, 1, maxValue>(pix, unpPix, premult, premultChannel, premultInvert);
+        ofxsUnPremult<PIX, 1, maxValue>(pix, unpPix, premult, premultChannel, premultInvert, premultRule);
         break;
     case 3:
-        ofxsUnPremult<PIX, 3, maxValue>(pix, unpPix, premult, premultChannel, premultInvert);
+        ofxsUnPremult<PIX, 3, maxValue>(pix, unpPix, premult, premultChannel, premultInvert, premultRule);
         break;
     default:
         // an RGBA image read for an RGB or Alpha Output is not unpremultiplied, as a host's mapping of RGBA to RGB
@@ -3645,7 +3669,7 @@ DenoiseSharpenPlugin::clippedChannelsReport(const Image& src,
                     continue;
                 }
                 float unpPix[4] = {0.f, 0.f, 0.f, 0.f};
-                analysedPixel<PIX, nComponents, maxValue>(&src, srcComponents, x, y, unpPix, premult, premultChannel, premultInvert);
+                analysedPixel<PIX, nComponents, maxValue>(&src, srcComponents, x, y, unpPix, premult, premultChannel, premultInvert, _premultRule);
                 for (int c = 0; c < 3; ++c) {
                     const float v = unpPix[c];
                     if (pass == 0) {
@@ -3800,7 +3824,7 @@ DenoiseSharpenPlugin::analyzeNoiseLevelsForBitDepth(const InstanceChangedArgs &a
 
         for (int x = srcWindow.x1; x < srcWindow.x2; x++) {
             float unpPix[4] = {0.f, 0.f, 0.f, 0.f};
-            analysedPixel<PIX, nComponents, maxValue>(src.get(), srcComponents, x, y, unpPix, premult, premultChannel, premultInvert);
+            analysedPixel<PIX, nComponents, maxValue>(src.get(), srcComponents, x, y, unpPix, premult, premultChannel, premultInvert, _premultRule);
             unsigned int pix = (x - srcWindow.x1) + (y - srcWindow.y1) * iwidth;
             // convert to the appropriate color model and store in tmpPixelData
             if (nComponents != 1) {
@@ -3852,7 +3876,8 @@ DenoiseSharpenPlugin::analyzeNoiseLevelsForBitDepth(const InstanceChangedArgs &a
     // Only the processed channels are checked (as in updateSecret: in YCbCr and Lab, the three color channels are
     // processed if any of R, G, B is): e.g. a soft alpha edge does not matter if alpha is not processed.
     bool processDetail[4] = { _processR->getValueAtTime(time), _processG->getValueAtTime(time),
-                              _processB->getValueAtTime(time), _processA->getValueAtTime(time) };
+                              _processB->getValueAtTime(time),
+                              _processA->getValueAtTime(time) && !ofxsPremultAlphaLeftOut(_premult, _premultRule, time) };
     if ( (colorModel == eColorModelYCbCr) || (colorModel == eColorModelLab) ) {
         const bool processColor = processDetail[0] || processDetail[1] || processDetail[2];
         processDetail[0] = processDetail[1] = processDetail[2] = processColor;
@@ -3924,7 +3949,9 @@ DenoiseSharpenPlugin::updateSecret()
     process[0] = _processR->getValue();
     process[1] = _processG->getValue();
     process[2] = _processB->getValue();
-    process[3] = _processA->getValue();
+    // with the reference rule and (Un)premult on, the alpha is left unchanged: its params are hidden
+    process[3] = _processA->getValue() &&
+                 !( (_premultRule == PremultRuleEnum::ePremultRuleReference) && _premult->getValue() );
 
     ColorModelEnum colorModel = (ColorModelEnum)_colorModel->getValue();
     if ( (colorModel == eColorModelYCbCr) || (colorModel == eColorModelLab) ) {
@@ -4574,7 +4601,7 @@ DenoiseSharpenPluginFactory<majorVersion>::describeInContext(ImageEffectDescript
     }
 
     ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
-    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
+    ofxsPremultDescribeParams( desc, page, /*premultInvert=*/ true, ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) );
     ofxsMixDescribeParams(desc, page);
 
     {

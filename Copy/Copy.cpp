@@ -175,9 +175,10 @@ enum InputEnum
 
 #define kParamUnpremult "unpremult"
 #define kParamUnpremultLabel "(Un)premult"
-#define kParamUnpremultHint "When not None, divide B by this channel of B before copying, and multiply the copied " \
-    "channels by it afterwards (the value clamped to [0, 1], or 1 minus it with Invert): the channels copied from A " \
-    "are multiplied by it. This channel itself is not copied. Any layer of B on hosts with multiple layers, else " \
+#define kParamUnpremultHint "When not None, divide B by this channel of B (1 minus it with Invert) before copying, " \
+    "and multiply the copied channels by the same value afterwards: the channels copied from A are multiplied by it. " \
+    "Where that value is 0 or less, the copied channels are 0; where it is 1 or more, or not a number, they are " \
+    "copied as they are. This channel itself is not copied. Any layer of B on hosts with multiple layers, else " \
     "the color layer."
 #define kParamUnpremultInvertHint "Use 1 minus the (Un)premult channel."
 
@@ -375,14 +376,11 @@ private:
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
 
             for (int x = procWindow.x1; x < procWindow.x2; ++x) {
-                // the (Un)premult weight: the premult channel of B, clamped to [0, 1]
-                float w = 1.f;
-                if (s.premult) {
-                    w = (std::max)( 0.f, (std::min)(read(_weightImg, _weightIndex, x, y) / maxValue, 1.f) );
-                    if (s.premultInvert) {
-                        w = 1.f - w;
-                    }
-                }
+                // the (Un)premult weight, by the reference rule (ofxsPremultReferenceFactor): the premult channel b
+                // of B (1 - b with Invert), 0 where it is 0 or less, 1 where it is 1 or more or NaN
+                const float w = s.premult ?
+                                ofxsPremultReferenceFactor(read(_weightImg, _weightIndex, x, y) / maxValue, s.premultInvert) :
+                                1.f;
                 // the mask: as it is (Inject), then clamped to [0, 1] (also NaN gives 0), inverted or its fringe
                 const bool masked = (_maskIndex >= 0);
                 const float maskValue = masked ? read(_maskImg, _maskIndex, x, y) : 0.f;

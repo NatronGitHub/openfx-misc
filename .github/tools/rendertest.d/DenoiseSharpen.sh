@@ -24,11 +24,36 @@ tests+=(
 # column order (issue #637).
 # Color Model and B3 Spline come before the noise levels ($_ds_lock): changing them resets the noise
 # levels to 0 (the analysis no longer applies), which would make the render an identity.
+# DenoiseSharpen 2, (Un)premult by the reference rule (SupportExt #414), on a constant colour (0.2, 0.4, 0.6), which
+# the denoising leaves as it is: black where the alpha is 0 or less (-inf included), the colour where it is in (0, 1)
+# (divided, denoised, multiplied back), and as stored where it is 1 or more (+inf and NaN included); the alpha is the
+# input's. Version 1 doesn't divide by an alpha up to FLT_EPSILON (1e-8: the
+# colour times 1e-8).
+_ds_pe="-i Mask=none -i AnalysisSource=none -i AnalysisMask=none --frames 0 analysisLock=1 ylrNoiseLevelHigh=0.03 cbagNoiseLevelHigh=0.02 premult=1"
+tests+=(
+    "DenoiseSharpen unpremult, alpha -0.5|net.sf.openfx.DenoiseSharpen|filter|float|notidentity+mean=0,0,0,-0.5+tol=1e-5||-i Source=solid:0.2,0.4,0.6,-0.5 $_ds_pe"
+    "DenoiseSharpen unpremult, alpha 1e-8|net.sf.openfx.DenoiseSharpen|filter|float|notidentity+mean=0.2,0.4,0.6,1e-8+tol=1e-5||-i Source=solid:0.2,0.4,0.6,1e-8 $_ds_pe"
+    "DenoiseSharpen unpremult, alpha 1.5|net.sf.openfx.DenoiseSharpen|filter|float|notidentity+mean=0.2,0.4,0.6,1.5+tol=1e-5||-i Source=solid:0.2,0.4,0.6,1.5 $_ds_pe"
+    "DenoiseSharpen unpremult, NaN alpha|net.sf.openfx.DenoiseSharpen|filter|float|notidentity+mean=0.2,0.4,0.6,1+tol=1e-5||--nonfinite-inputs -i Source=file:pe.pfm+penan.alpha.pfm $_ds_pe"
+    "DenoiseSharpen unpremult, +inf alpha|net.sf.openfx.DenoiseSharpen|filter|float|notidentity+mean=0.2,0.4,0.6,inf+tol=1e-5||--nonfinite-inputs -i Source=file:pe.pfm+peinf.alpha.pfm $_ds_pe"
+    "DenoiseSharpen unpremult, -inf alpha|net.sf.openfx.DenoiseSharpen|filter|float|notidentity+mean=0.1,0.2,0.3,-inf+tol=1e-5||--nonfinite-inputs -i Source=file:pe.pfm+peninf.alpha.pfm $_ds_pe"
+    # the 8-bit and 16-bit Noise output with (Un)premult (ofxsPremultByInput before the offset difference): no
+    # difference on the constant colour, and none in the alpha, left out: half the range everywhere
+    "DenoiseSharpen unpremult, output noise|net.sf.openfx.DenoiseSharpen|filter|byte short|notidentity+mean=0.5,0.5,0.5,0.5+tol=0.003+range=0.49,0.51||-i Source=solid:0.2,0.4,0.6,0.5 $_ds_pe outputMode=1 NatronOfxParamProcessA=1 alphaNoiseLevelHigh=0.03"
+    "DenoiseSharpen 1 unpremult, alpha 1e-8|net.sf.openfx.DenoiseSharpen|filter|float|notidentity+mean=0,0,0,1e-8+tol=1e-5||-m 1 -i Source=solid:0.2,0.4,0.6,1e-8 $_ds_pe"
+)
 _ds_in="Source=file:dsnoise.pfm+dsnoise.alpha.pfm Mask=none AnalysisSource=none AnalysisMask=none"
 _ds_lock="analysisLock=1 ylrNoiseLevelHigh=0.03 ylrNoiseLevelMedium=0.01 cbagNoiseLevelHigh=0.02 crbbNoiseLevelHigh=0.02 cbagNoiseLevelLow=0.005 crbbNoiseLevelVeryLow=0.002"
 # the analysis rectangle is canonical: 137 covers the 128 pixels of dsnoise.pfm at hostDemo's PAR of 16/15 (at 128,
 # the Source and the AnalysisMask fetched in the rectangle were 120 pixels wide)
 _ds_rect="bottomLeft=0,0 size=137,96"
+# DenoiseSharpen 2 with (Un)premult and only A checked: the alpha is left out, so nothing is processed, an identity
+# (the input's means); version 1 denoises the alpha
+_ds_aonly="-i Source=file:dsnoise.pfm+dsnoise.alpha.pfm -i Mask=none -i AnalysisSource=none -i AnalysisMask=none --frames 0 $_ds_lock premult=1 NatronOfxParamProcessR=0 NatronOfxParamProcessG=0 NatronOfxParamProcessB=0 NatronOfxParamProcessA=1 alphaNoiseLevelHigh=0.03 alphaNoiseLevelMedium=0.01"
+tests+=(
+    "DenoiseSharpen unpremult, only A checked|net.sf.openfx.DenoiseSharpen|filter|float|identity+mean=0.442153,0.428086,0.414031,0.5999705+tol=1e-6||$_ds_aonly"
+    "DenoiseSharpen 1 unpremult, only A checked|net.sf.openfx.DenoiseSharpen|filter|float|notidentity+mean=0.44,0.43,0.41,0.6+tol=0.01||-m 1 $_ds_aonly"
+)
 while IFS='|' read -r _name _d _check _args; do
     tests+=("DenoiseSharpen stages $_name|net.sf.openfx.DenoiseSharpen|filter|$_d|$_check||$(_stage_inputs "$_ds_in" "--frames 0 $_args")")
 done << EOF
