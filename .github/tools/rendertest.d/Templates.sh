@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # The renders of the model plug-ins of Templates/ (the Templates bundle, -DBUILD_TEMPLATES=ON), sourced by
-# rendertest.sh (see the format of its test list there).
+# rendertest.sh (see the format of its test list there). Without the bundle, rendertest.sh skips them.
 # Their example processing inverts the colour, with (Un)premult by the reference rule (SupportExt #414): on pe.pfm
 # (the colour (0.2, 0.4, 0.6)), black where the alpha is 0 or less (-inf included), (1 - c / a) a where it is in
 # (0, 1), and 1 - c where it is 1 or more (+inf and NaN included); the alpha is the input's, even with A checked. On
