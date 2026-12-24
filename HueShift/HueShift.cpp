@@ -645,6 +645,15 @@ HueShiftPlugin::renderColor(const RenderArguments &args,
     }
 } // HueShiftPlugin::renderColor
 
+// the component index of channel c in img, its image: a color channel is mapped to the image's components (the alpha
+// of an Alpha image is its component 0), the channel of another layer is its index; -1 if the image lacks it
+static int
+maskComponentIndex(const Image& img,
+                   const MaskChannel& c)
+{
+    return (c.plane == getColorPlaneString()) ? MultiPlane::getColorChannelComponentIndex(img.getPixelComponents(), c.index) : c.index;
+}
+
 // render the mask layer (Inject) into dst
 template <class PIX>
 void
@@ -667,12 +676,8 @@ HueShiftPlugin::renderInject(const RenderArguments &args,
             throwSuiteStatusException(kOfxStatErrImageFormat);
         }
     }
-    // the component index of the channel in its image (the Mask input is Alpha)
-    int maskIndex = 0;
-    if (fromInput) {
-        maskIndex = (maskCh.plane == getColorPlaneString()) ?
-                    MultiPlane::getColorChannelComponentIndex(_srcClip->getPixelComponents(), maskCh.index) : maskCh.index;
-    }
+    // the component index of the channel in its image (the Mask input is Alpha), which fetchMaskChannelImage() checked
+    const int maskIndex = ( fromInput && mask.get() ) ? maskComponentIndex(*mask, maskCh) : 0;
     MultiPlane::InjectProcessor<PIX> processor( *this, mask.get(), maskIndex );
     processor.setDstImg(dst);
     processor.setRenderWindow(args.renderWindow, args.renderScale);
@@ -784,7 +789,8 @@ HueShiftPlugin::fetchMaskChannelImage(const RenderArguments &args,
     img.reset( _srcClip->fetchImage(args.time) );
     if ( img.get() ) {
         checkBadRenderScaleOrField(img, args);
-        if ( ( c.index >= img->getPixelComponentCount() ) || ( img->getPixelDepth() != _dstClip->getPixelDepth() ) ) {
+        const int index = maskComponentIndex(*img, c);
+        if ( (index < 0) || ( index >= img->getPixelComponentCount() ) || ( img->getPixelDepth() != _dstClip->getPixelDepth() ) ) {
             throwSuiteStatusException(kOfxStatErrImageFormat);
         }
     }
