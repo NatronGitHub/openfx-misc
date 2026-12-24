@@ -46,8 +46,16 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // History:
 // version 1.0: initial version
 // version 1.1: keep a premult value set by the user when the Source clip is connected after load (#460)
+//              the (Un)premult rule of the reference host (SupportExt #414): with (Un)premult on, the colour is
+//              divided by the input alpha only where it is in (0, 1), and multiplied back by the input alpha, which
+//              is left unprocessed even if A is checked (A is then disabled): black where it is 0 or less, processed
+//              as it is where it is 1 or more
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
+
+// the (un)premult rule of the plug-in (ofxsMaskMix.h): a new plug-in uses the reference rule; a plug-in whose
+// released major used ePremultRuleLegacy keeps it there, and passes ofxsPremultRuleFromMajor(majorVersion, ...)
+constexpr PremultRuleEnum kPremultRule = PremultRuleEnum::ePremultRuleReference;
 
 #define kSupportsTiles 1
 #define kSupportsMultiResolution 1
@@ -251,7 +259,7 @@ private:
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
             for (int x = procWindow.x1; x < procWindow.x2; x++) {
                 const PIX *srcPix = (const PIX *)  (_srcImg ? _srcImg->getPixelAddress(x, y) : 0);
-                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert);
+                ofxsUnPremult<PIX, nComponents, maxValue>(srcPix, unpPix, _premult, _premultChannel, _premultInvert, kPremultRule);
                 double t_r = unpPix[0];
                 double t_g = unpPix[1];
                 double t_b = unpPix[2];
@@ -266,7 +274,8 @@ private:
                 tmpPix[1] = (float)t_g;
                 tmpPix[2] = (float)t_b;
                 tmpPix[3] = (float)t_a;
-                ofxsPremultMixPix<PIX, nComponents, maxValue>(tmpPix, _premult, _premultChannel, srcPix, (float)_mix, dstPix, _premultInvert);
+                ofxsPremultMixPix<PIX, nComponents, maxValue>(tmpPix, _premult, _premultChannel, srcPix, (float)_mix, dstPix, _premultInvert,
+                                                              MixClampEnum::eMixClamp, kPremultRule);
                 // copy back original values from unprocessed channels
                 if (nComponents == 1) {
                     if (!processA) {
@@ -342,6 +351,8 @@ public:
         _processB = fetchBooleanParam(kParamProcessB);
         _processA = fetchBooleanParam(kParamProcessA);
         assert(_processR && _processG && _processB && _processA);
+        // A has no effect while (Un)premult is on (the reference rule leaves the alpha unchanged)
+        ofxsPremultUpdateProcessAEnabled(_processA, _premult, kPremultRule);
     }
 
 private:
@@ -441,6 +452,8 @@ MixableFilterPlugin::setupAndProcess(MixableFilterProcessorBase &processor,
     _processG->getValueAtTime(time, processG);
     _processB->getValueAtTime(time, processB);
     _processA->getValueAtTime(time, processA);
+    // with (Un)premult on, the alpha is left unchanged, whatever A says
+    processA = processA && !ofxsPremultAlphaLeftOut(_premult, kPremultRule, time);
 
     processor.setValues(premult, premultChannel, mix,
                         processR, processG, processB, processA);
@@ -541,6 +554,7 @@ MixableFilterPlugin::isIdentity(const IsIdentityArguments &args,
         _processG->getValueAtTime(time, processG);
         _processB->getValueAtTime(time, processB);
         _processA->getValueAtTime(time, processA);
+        processA = processA && !ofxsPremultAlphaLeftOut(_premult, kPremultRule, time);
         if (!processR && !processG && !processB && !processA) {
             identityClip = _srcClip;
 
@@ -570,8 +584,11 @@ void
 MixableFilterPlugin::changedParam(const InstanceChangedArgs &args,
                                   const std::string &paramName)
 {
-    if ( (paramName == kParamPremult) && (args.reason == eChangeUserEdit) ) {
-        _premultChanged->setValue(true);
+    if (paramName == kParamPremult) {
+        if (args.reason == eChangeUserEdit) {
+            _premultChanged->setValue(true);
+        }
+        ofxsPremultUpdateProcessAEnabled(_processA, _premult, kPremultRule);
     }
 }
 
@@ -685,7 +702,7 @@ MixableFilterPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 
     // TODO: describe plugin params
 
-    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true);
+    ofxsPremultDescribeParams(desc, page, /*premultInvert=*/ true, kPremultRule);
     ofxsMixDescribeParams(desc, page);
 
     ofxsPremultDescribeParamChanged(desc, kParamPremultChanged, page);
