@@ -260,12 +260,34 @@ public:
                                      OFX::ContextEnum context,
                                      OFX::PageParamDescriptor* page,
                                      bool hasUnpremult = true,
-                                     bool hasMask = true);
+                                     bool hasMask = true,
+                                     // the rule of the (Un)premult hint (setPremultRule())
+                                     OFX::PremultRuleEnum premultRule = OFX::PremultRuleEnum::ePremultRuleLegacy);
 
 protected:
     // The clamp of the mask weight (MaskClampEnum, ofxsMaskMix.h), eMaskClampNone by default (the released plug-in
     // versions). Call it only from the subclass's constructor, according to its plug-in version.
     void setMaskClamp(OFX::MaskClampEnum maskClamp) { _maskClamp = maskClamp; }
+
+    // The (un)premult rule (PremultRuleEnum, ofxsMaskMix.h), ePremultRuleLegacy by default (the released plug-in
+    // versions). With ePremultRuleReference (openfx-supportext#414), (Un)premult divides the colour by the input alpha
+    // and multiplies it back by that alpha, and leaves the alpha unchanged: A is not processed (and is greyed out)
+    // while (Un)premult is checked, and connecting a premultiplied Source no longer checks (Un)premult. Call it only
+    // from the subclass's constructor, according to its plug-in version, and give the same rule to
+    // describeInContextEnd() for the hint.
+    void setPremultRule(OFX::PremultRuleEnum premultRule)
+    {
+        _premultRule = premultRule;
+        OFX::ofxsPremultUpdateProcessAEnabled(_processA, _premult, _premultRule);
+    }
+
+    // true if A is not processed at time because (Un)premult is checked, with ePremultRuleReference (see
+    // setPremultRule()); writesAlpha: render() writes the alpha (renderWritesAlpha()), which then ignores (Un)premult
+    bool premultAlphaLeftOut(double time,
+                             bool writesAlpha) const
+    {
+        return !writesAlpha && OFX::ofxsPremultAlphaLeftOut(_premult, _premultRule, time);
+    }
 
     // see cimgThrowBitDepthUnsupported()
     [[noreturn]] void throwBitDepthUnsupported() { cimgThrowBitDepthUnsupported(*this); }
@@ -378,6 +400,7 @@ protected:
     bool _defaultUnpremult; //!< unpremult by default
     OFX::BooleanParam* _premultChanged; // set to true the when user changes premult
     OFX::MaskClampEnum _maskClamp; // the clamp of the mask weight (setMaskClamp)
+    OFX::PremultRuleEnum _premultRule; // the (un)premult rule (setPremultRule)
 };
 
 template <class Params, bool sourceIsOptional>
@@ -695,6 +718,10 @@ CImgFilterPluginHelper<Params, sourceIsOptional>::render(const OFX::RenderArgume
     // render() gets the alpha channel if it is processed, or if render() writes it
     assert( _supportsComponentRemapping || !renderWritesAlpha(params) );
     const bool writesAlpha = _supportsComponentRemapping && renderWritesAlpha(params);
+    if ( premultAlphaLeftOut(time, writesAlpha) ) {
+        // ePremultRuleReference: the alpha is left unchanged while (Un)premult is checked (setPremultRule())
+        processA = false;
+    }
     const bool renderAlpha = processA || writesAlpha;
     if (writesAlpha) {
         // render() does not change the colours: no need to (un)premult
@@ -1096,6 +1123,9 @@ CImgFilterPluginHelper<Params, sourceIsOptional>::isIdentity(const OFX::IsIdenti
         return true;
     }
 
+    Params params{}; // see getValuesAtTime()
+    getValuesAtTime(time, params);
+
     if (_processR) {
         bool processR;
         bool processG;
@@ -1105,6 +1135,10 @@ CImgFilterPluginHelper<Params, sourceIsOptional>::isIdentity(const OFX::IsIdenti
         _processG->getValueAtTime(args.time, processG);
         _processB->getValueAtTime(args.time, processB);
         _processA->getValueAtTime(args.time, processA);
+        if ( premultAlphaLeftOut(time, _supportsComponentRemapping && renderWritesAlpha(params)) ) {
+            // as render(): the alpha is left unchanged while (Un)premult is checked (setPremultRule())
+            processA = false;
+        }
         if (!processR && !processG && !processB && !processA) {
             identityClip = _srcClip;
 
@@ -1112,8 +1146,6 @@ CImgFilterPluginHelper<Params, sourceIsOptional>::isIdentity(const OFX::IsIdenti
         }
     }
 
-    Params params{}; // see getValuesAtTime()
-    getValuesAtTime(time, params);
     if ( isIdentity(args, params) ) {
         identityClip = _srcClip;
 

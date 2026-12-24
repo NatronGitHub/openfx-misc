@@ -92,6 +92,10 @@ void
 CImgOperatorPluginHelperBase::changedClip(const InstanceChangedArgs &args,
                                           const std::string &clipName)
 {
+    if (_premultRule != PremultRuleEnum::ePremultRuleLegacy) {
+        // ePremultRuleReference: connecting a premultiplied input no longer checks (Un)premult (setPremultRule())
+        return;
+    }
     if ( (clipName == _srcAClipName) &&
          _srcAClip && _srcAClip->isConnected() &&
          ( args.reason == eChangeUserEdit) ) {

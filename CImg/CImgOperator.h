@@ -59,9 +59,10 @@ public:
     static void describeInContextEnd(OFX::ImageEffectDescriptor &desc,
                                      OFX::ContextEnum context,
                                      OFX::PageParamDescriptor* page,
-                                     bool hasUnpremult = true)
+                                     bool hasUnpremult = true,
+                                     OFX::PremultRuleEnum premultRule = OFX::PremultRuleEnum::ePremultRuleLegacy)
     {
-        CImgFilterPluginHelperBase::describeInContextEnd(desc, context, page, hasUnpremult, /*hasMask=*/false);
+        CImgFilterPluginHelperBase::describeInContextEnd(desc, context, page, hasUnpremult, /*hasMask=*/false, premultRule);
     }
 
 protected:
