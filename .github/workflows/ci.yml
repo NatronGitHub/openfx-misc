@@ -402,9 +402,10 @@ jobs:
     if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.changes.outputs.full != 'false' }}
     # a run takes 16 minutes with a warm ccache (build about 2, render test about 10, smoke tests 4,
     # plus the setup); a change to shared headers (a SupportExt bump) misses the ccache (build about
-    # 11), and on a slow runner (render test up to 13, whose step limit is 20) the job then takes
-    # about 32; 45, so that such a run isn't cancelled mid-test
-    timeout-minutes: 45
+    # 11), and on a slow runner everything takes about 1.5 times as long (build 17, render test 17,
+    # whose step limit is 25, smoke tests 10), so the job then takes about 47; 60, so that such a run
+    # isn't cancelled mid-test
+    timeout-minutes: 60
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout branch
@@ -515,7 +516,7 @@ jobs:
         # Renders the generators and some filters at the three depths, and checks
         # the outputs; Shadertoy and TestOpenGL also with OpenGL (RENDERTEST_GPU=require:
         # hostDemo --gpu=opengl must work here), and every Shadertoy preset with OpenGL.
-        timeout-minutes: 20
+        timeout-minutes: 25
         env:
           RENDERTEST_GPU: require
           # each render on 2 threads, so that the cases at a time below (half as many as cores) use
@@ -978,7 +979,8 @@ jobs:
     # skipped changes job would skip this job on every other event too.
     needs: changes
     if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.changes.outputs.cxx != 'false' }}
-    timeout-minutes: 45
+    # a run takes 29 to 39 minutes (a full build every time); 60, so that a slow runner doesn't cancel it
+    timeout-minutes: 60
     runs-on: windows-2025
     steps:
       - name: Checkout branch
