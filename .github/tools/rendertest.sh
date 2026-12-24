@@ -411,6 +411,9 @@ pfm("infneg.pfm", 64, 48, lambda x, y, c: (5e-4, -3e38, 2.5e-4)[c] if (x, y) == 
 # infmir.pfm: infsrc.pfm, except that pixel (0,0) is (3e38, -3e38, 2.5e-4), which unpremultiplies to (inf, -inf, 0.25)
 # with infsrc.alpha.pfm: infopp.pfm's opposite infinities, mirrored
 pfm("infmir.pfm", 64, 48, lambda x, y, c: (3e38, -3e38, 2.5e-4)[c] if (x, y) == (0, 0) else 0.25 if x < 32 else 0.75)
+# infcan.pfm: infsrc.pfm, except that pixel (0,0) is (5e-4, -3e38, 3e38), which unpremultiplies to (0.5, -inf, inf)
+# with infsrc.alpha.pfm: opposite infinities whose weights in a sum of the channels nearly cancel (ChromaBlurCImg)
+pfm("infcan.pfm", 64, 48, lambda x, y, c: (5e-4, -3e38, 3e38)[c] if (x, y) == (0, 0) else 0.25 if x < 32 else 0.75)
 # scinf.pfm: a 64x48 PF, (inf, -inf, 0.25) on the columns x < 32 and (0.25, 0.5, 0.75) elsewhere (read with
 # --nonfinite-inputs)
 pfm("scinf.pfm", 64, 48, lambda x, y, c: (float("inf"), -float("inf"), 0.25)[c] if x < 32 else (0.25, 0.5, 0.75)[c])
