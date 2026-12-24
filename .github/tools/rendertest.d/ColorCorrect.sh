@@ -51,6 +51,9 @@ tests+=(
     "ColorCorrect gain 0 infinity|net.sf.openfx.ColorCorrectPlugin|filter|float|tol=1e-6+max=0,0,0,0.001||-i Source=file:infsrc.pfm+infsrc.alpha.pfm -i Mask=none premult=1 MasterGain=0,0,0,1 --frames 0 --window 0,0,1,1"
     "ColorCorrect saturation 0 infinity|net.sf.openfx.ColorCorrectPlugin|filter|float|max=inf,inf,inf,0.001||-i Source=file:infsrc.pfm+infsrc.alpha.pfm -i Mask=none premult=1 MasterSaturation=0,0,0,0 --frames 0 --window 0,0,1,1"
     "ColorCorrect saturation 2 infinity|net.sf.openfx.ColorCorrectPlugin|filter|float|max=inf,-inf,-inf,0.001||-i Source=file:infsrc.pfm+infsrc.alpha.pfm -i Mask=none premult=1 MasterSaturation=2,2,2,2 --frames 0 --window 0,0,1,1"
+    # Saturation 0.5, as Saturation 0.5: +inf in every channel, and -inf, +inf, +inf for (-inf, inf, 0.25)
+    "ColorCorrect saturation 0.5 infinity|net.sf.openfx.ColorCorrectPlugin|filter|float|max=inf,inf,inf,0.001||-i Source=file:infsrc.pfm+infsrc.alpha.pfm -i Mask=none premult=1 MasterSaturation=0.5,0.5,0.5,0.5 --frames 0 --window 0,0,1,1"
+    "ColorCorrect saturation 0.5 opposite infinities|net.sf.openfx.ColorCorrectPlugin|filter|float|max=-inf,inf,inf,0.001||-i Source=file:infopp.pfm+infsrc.alpha.pfm -i Mask=none premult=1 MasterSaturation=0.5,0.5,0.5,0.5 --frames 0 --window 0,0,1,1"
 
     # Two tone ranges of nonzero weights with opposite infinities: at luminance 0.638 the midtones weigh 0.81
     # and the highlights 0.19, so +inf (midtones gamma 0.001: 3^1000) and -inf (highlights gamma 0.001, gain -1)

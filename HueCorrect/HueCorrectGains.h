@@ -63,41 +63,9 @@ struct Settings
 // its weight of M, and the result is the limit of the pixel's formula as M grows, continuous with the finite colours
 // near it. Float can't compute it on an infinite input even where it makes no NaN: every infinite value there is the
 // same inf whatever gain it got, so that a luminance or a saturation about it can take the wrong sign.
-// leadingTerm and isZero would belong to MergeLimit (ofxsNonFinite.h); they are here until SupportExt has them.
+// MergeLimit::leadingTerm and MergeLimit::isZero (ofxsNonFinite.h) give the divisors of the limit path.
 
 using MergeImages2D::MergeLimit;
-
-// The leading term of x, d M^k, the divisor of the limit path (MergeLimit divides only by a single term); the zero
-// MergeLimit if x is 0
-inline MergeLimit
-leadingTerm(const MergeLimit& x)
-{
-    const MergeLimit m(HUGE_VAL);
-    // x has terms of degree -1 to 2; dividing by M^k makes the coefficient of M^k the constant term
-    const double c2 = (x / m / m).value();
-    if (c2 != 0.) {
-        return c2 * m * m;
-    }
-    const double c1 = (x / m).value();
-    if (c1 != 0.) {
-        return c1 * m;
-    }
-    const double c0 = x.value();
-    if (c0 != 0.) {
-        return MergeLimit(c0);
-    }
-
-    return MergeLimit( (x * m).value() ) / m; // the term of degree -1, or 0
-}
-
-// whether x is 0 (every coefficient), tested from the highest degree down, so that no product leaves degree 2
-inline bool
-isZero(const MergeLimit& x)
-{
-    const MergeLimit m(HUGE_VAL);
-
-    return ( (x / m / m).value() == 0. ) && ( (x / m).value() == 0. ) && (x.value() == 0.) && ( (x * m).value() == 0. );
-}
 
 // whether a divisor is 0 where the division has no meaning: never on float, whose x / 0 is +-inf or NaN, as it always
 // was (a NaN goes to the limit path); a zero MergeLimit, which can't be divided by
@@ -110,7 +78,7 @@ divisorIsZero(float)
 inline bool
 divisorIsZero(const MergeLimit& x)
 {
-    return isZero(x);
+    return MergeLimit::isZero(x);
 }
 
 // a / b: on MergeLimit, divided by the leading term of b, which gives the limit of a / b, though not every term of
@@ -127,7 +95,7 @@ inline MergeLimit
 div(const MergeLimit& a,
     const MergeLimit& b)
 {
-    return a / leadingTerm(b);
+    return a / MergeLimit::leadingTerm(b);
 }
 
 // x <= y (false if either is NaN)
@@ -233,9 +201,9 @@ gainsLimit(float* r,
     // the saturation and value of rgb_to_hsv, (max - min) / max, on the channels
     const MergeLimit v = (std::max)( (std::max)(rl, gl), bl );
     const MergeLimit minv = (std::min)( (std::min)(rl, gl), bl );
-    const MergeLimit s = isZero(v) ? MergeLimit(0.) : div(v - minv, v);
+    const MergeLimit s = MergeLimit::isZero(v) ? MergeLimit(0.) : div(v - minv, v);
     const MergeLimit l_in = (settings.luminanceMix > 0.) ? luminance(rl, gl, bl, settings.luminanceMath) : MergeLimit(0.);
-    if ( h1 && !isZero(s) ) {
+    if ( h1 && !MergeLimit::isZero(s) ) {
         // the hue rotation, hsv_to_rgb's formulas at the hue *h1 (in [0, 1))
         const float h = *h1 * 6 / OFXS_HUE_CIRCLE;
         const float hfloor = std::floor(h);

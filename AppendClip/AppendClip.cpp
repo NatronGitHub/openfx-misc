@@ -639,6 +639,7 @@ AppendClipPlugin::getSources(int firstFrame,
     assert( clip0 == -1 || clip1 == -1 || (clip0OutMin <= clip1OutMin && clip0OutMax <= clip1OutMax) );
     assert( clip0 == -1 || (clip0Min <= clip0Max && clip0OutMin <= clip0OutMax) );
     assert( clip1 == -1 || (clip1Min <= clip1Max && clip1OutMin <= clip1OutMax) );
+    unused(clip0Max); // only the asserts read it (set but unused with NDEBUG)
 
     // now, check for fade in/fade out
     if (fadeIn != 0) {

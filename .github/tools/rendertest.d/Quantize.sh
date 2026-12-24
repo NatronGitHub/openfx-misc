@@ -18,4 +18,10 @@ tests+=(
     # quantized the alpha too (1), and multiplied by it.
     "Quantize unpremult, A checked|net.sf.openfx.Quantize|filter|float|mean=0.35,0.35,0,0.7+tol=1e-6||-i Source=solid:0.35,0.25,0.15,0.7 -i Mask=none premult=1 NatronOfxParamProcessA=1 colors=3"
     "Quantize 1 unpremult, A checked|net.sf.openfx.Quantize|filter|float|mean=0.5,0.5,0,1+tol=1e-6||-m 1 -i Source=solid:0.35,0.25,0.15,0.7 -i Mask=none premult=1 NatronOfxParamProcessA=1 colors=3"
+
+    # Colors 0 renders every finite value as 0 (0 x the value), and an infinite one too (0 inf was NaN): pixel (0,0)
+    # of infsrc.pfm unpremultiplies to (inf, 0.5, 0.25). With Random dithering, the large values give 2 and the
+    # others 1 or 2 (times the alpha 0.001), and the infinite one is no longer NaN
+    "Quantize colors 0 infinity|net.sf.openfx.Quantize|filter|float|tol=1e-6+max=0,0,0,0.001||-i Source=file:infsrc.pfm+infsrc.alpha.pfm -i Mask=none premult=1 colors=0 --frames 0 --window 0,0,1,1"
+    "Quantize colors 0 random infinity|net.sf.openfx.Quantize|filter|float|tol=1e-6+range=0,0.002||-i Source=file:infsrc.pfm+infsrc.alpha.pfm -i Mask=none premult=1 colors=0 dither=6 --frames 0 --window 0,0,1,1"
 )

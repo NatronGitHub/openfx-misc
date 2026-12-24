@@ -91,9 +91,10 @@ hugeM()
     return MergeLimit(HUGE_VAL);
 }
 
-// A divisor: for a MergeLimit, its leading term (c M if it is infinite, with its coefficient c), since MergeLimit
-// divides only by a constant or by one power of M. The divisors of these formulas are at most of degree 1 (an
-// input, or a sum or a maximum of inputs, each divided by an alpha at most), so the quotient has the same limit.
+// A divisor: for a MergeLimit, its leading term (MergeLimit::leadingTerm: c M if it is infinite, with its
+// coefficient c), since MergeLimit divides only by a single term. The divisors of these formulas are at most of degree
+// 1 (an input, or a sum or a maximum of inputs, each divided by an alpha at most), and their limit is positive where
+// they divide, so the quotient has the same limit.
 inline double
 divisor(double v)
 {
@@ -103,12 +104,7 @@ divisor(double v)
 inline MergeLimit
 divisor(const MergeLimit& v)
 {
-    if ( !std::isinf( v.value() ) ) {
-        return MergeLimit( v.value() );
-    }
-    const MergeLimit M = hugeM();
-
-    return (v / M).value() * M;
+    return MergeLimit::leadingTerm(v);
 }
 
 // sqrt of a MergeLimit: the square root of its leading term. The only square root is that of A A + B B (Hypot),

@@ -44,6 +44,7 @@
 #include "ofxsCoords.h"
 #include "ofxsCopier.h"
 #include "ofxsLut.h"
+#include "ofxsNonFinite.h" // MergeImages2D::MergeLimit, roundFromDouble
 #include "ofxsParamHelpers.h"
 
 #include "CImgFilter.h"
@@ -279,6 +280,15 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      blur makes of an infinite pixel), the gradient is their limit, 0 or +-inf, instead of NaN; the Tensor
 //      operation gives an infinite edge for an infinite gradient (it was NaN)
 // #707, in place (EdgeDetectWrapper 1 is not released): Threshold is at least 0, as EdgeDetect's
+// in the current minor versions (ChromaBlur 3.1, 4.1 and 5.0, not released): an infinite colour (from Unpremult by a
+//      tiny alpha) has the chromaticity of the finite colours along its ray, the limit of the ratio, where it was NaN,
+//      which the blur spread to its finite neighbours; a pixel of infinite luminance gets the colour of the limit along
+//      the ray of its blurred chromaticity, where the ratio X:Y:Z was lost (NaN or the same infinity in every
+//      channel). Where the infinite parts of X + Y + Z nearly cancel (0.5, -inf, inf: green and blue weigh 1.1919
+//      and 1.2029 in the sum), the chromaticity is their large but finite limit, (-16.1, -58.5) there, the
+//      chromaticity of the finite colours along that ray. Finite colours render as before, except where X + Y + Z or
+//      Y / y overflows the float range, which now get their true values (they were a zero chromaticity, or +-inf and
+//      NaN).
 // #678, in the current minor version (EdgeExtend 4.1, not released): Unpremult Result divides by every alpha above
 //      0, also those at most FLT_EPSILON, which it left undivided (black where the blurred alpha drops to about 1e-8
 //      before it reaches 0)
@@ -2143,17 +2153,14 @@ unpremult(CImg<cimgpix_t> &cimg)
 }
 
 
-// convert chromaticity (x,y) and luminance Y to the X and Z tristimulus values
+// convert chromaticity (x,y) and Yy, the luminance Y divided by y (0 where y is 0), to the X and Z tristimulus values
 static inline void
 xyYToXYZ(float x,
          float y,
-         float Y,
+         float Yy,
          float *X,
          float *Z)
 {
-    // y is zero where the chrominance is zero (e.g. black areas): avoid NaN
-    const float Yy = (y != 0.f) ? (Y / y) : 0.f;
-
     *X = x * Yy;
     *Z = (1.f - x - y) * Yy;
 }
@@ -3309,8 +3316,10 @@ public:
         return scale;
     }
 
-    // a conversion of a colorspace's RGB to or from CIE XYZ (ChromaBlur), as in ofxsLut.h
+    // a conversion of a colorspace's RGB to or from CIE XYZ (ChromaBlur), as in ofxsLut.h; the limit paths compute
+    // its formula (Color::Rgb709ToXyz and the others) on MergeLimit
     using XYZConversion = void (*)(float, float, float, float*, float*, float*);
+    using MergeLimit = MergeImages2D::MergeLimit;
 
     // ChromaBlur: separates the luminance from the chrominance, so that only the chrominance is blurred: the
     // luminance Y replaces the red channel of cimg, and the chromaticity (x, y) = (X, Y)/(X + Y + Z) (0 if X + Y +
@@ -3325,18 +3334,44 @@ public:
         chroma.resize(cimg.width(), cimg.height(), cimg.depth(), 2);
         switch (colorspace) {
         case eColorspaceRec2020:
-            return rgbToLuminanceChromaticity<&Color::rgb2020_to_xyz<float> >(cimg, chroma);
+            return rgbToLuminanceChromaticity<&Color::rgb2020_to_xyz<float>, Color::Rgb2020ToXyz >(cimg, chroma);
         case eColorspaceACESAP0:
-            return rgbToLuminanceChromaticity<&Color::rgbACESAP0_to_xyz<float> >(cimg, chroma);
+            return rgbToLuminanceChromaticity<&Color::rgbACESAP0_to_xyz<float>, Color::RgbACESAP0ToXyz >(cimg, chroma);
         case eColorspaceACESAP1:
-            return rgbToLuminanceChromaticity<&Color::rgbACESAP1_to_xyz<float> >(cimg, chroma);
+            return rgbToLuminanceChromaticity<&Color::rgbACESAP1_to_xyz<float>, Color::RgbACESAP1ToXyz >(cimg, chroma);
         case eColorspaceRec709:
         default:
-            return rgbToLuminanceChromaticity<&Color::rgb709_to_xyz<float> >(cimg, chroma);
+            return rgbToLuminanceChromaticity<&Color::rgb709_to_xyz<float>, Color::Rgb709ToXyz >(cimg, chroma);
         }
     }
 
-    template <XYZConversion toXYZ>
+    // The chromaticity of an RGB colour, none of whose channels is NaN, whose X + Y + Z is not finite (an infinite
+    // channel, or a sum beyond the float range), where X / (X + Y + Z) would be inf / inf or inf - inf (NaN), or 0
+    // for a sum that overflowed: the limit of the ratio, every infinite channel being the same huge value M
+    // (MergeLimit), that is the ratio of the leading terms, the chromaticity of the finite colours along the same
+    // ray. 0 where the limit of X + Y + Z is at most 0, as for a finite colour. Out of line, off the fast path.
+    template <class ToXYZ>
+    static NEVER_INLINE void chromaticityLimit(float r,
+                                               float g,
+                                               float b,
+                                               cimgpix_t* x,
+                                               cimgpix_t* y)
+    {
+        MergeLimit X(0.), Y(0.), Z(0.);
+        ToXYZ()( &X, &Y, &Z, MergeLimit(r), MergeLimit(g), MergeLimit(b) );
+        const MergeLimit sum = X + Y + Z;
+        if ( !(sum.value() > 0.) ) {
+            *x = 0.f;
+            *y = 0.f;
+
+            return;
+        }
+        const MergeLimit d = MergeLimit::leadingTerm(sum);
+        *x = roundFromDouble<float>( (X / d).value() );
+        *y = roundFromDouble<float>( (Y / d).value() );
+    }
+
+    template <XYZConversion toXYZ, class ToXYZLimit>
     static void rgbToLuminanceChromaticity(CImg<cimgpix_t>& cimg,
                                            CImg<cimgpix_t>& chroma)
     {
@@ -3348,10 +3383,14 @@ public:
             float X, Y, Z;
             toXYZ(*pr, *pg, *pb, &X, &Y, &Z);
             float XYZ = X + Y + Z;
-            float invXYZ = XYZ <= 0 ? 0.f : (1.f / XYZ);
-            *px = X * invXYZ;
+            if ( UNLIKELY( !std::isfinite(XYZ) ) && !( std::isnan(*pr) || std::isnan(*pg) || std::isnan(*pb) ) ) {
+                chromaticityLimit<ToXYZLimit>(*pr, *pg, *pb, px, py);
+            } else {
+                float invXYZ = XYZ <= 0 ? 0.f : (1.f / XYZ);
+                *px = X * invXYZ;
+                *py = Y * invXYZ;
+            }
             *pr = Y;
-            *py = Y * invXYZ;
             ++pr;
             ++pg;
             ++pb;
@@ -3368,18 +3407,41 @@ public:
     {
         switch (colorspace) {
         case eColorspaceRec2020:
-            return luminanceChromaticityToRgb<&Color::xyz_to_rgb2020<float> >(chroma, cimg);
+            return luminanceChromaticityToRgb<&Color::xyz_to_rgb2020<float>, Color::XyzToRgb2020 >(chroma, cimg);
         case eColorspaceACESAP0:
-            return luminanceChromaticityToRgb<&Color::xyz_to_rgbACESAP0<float> >(chroma, cimg);
+            return luminanceChromaticityToRgb<&Color::xyz_to_rgbACESAP0<float>, Color::XyzToRgbACESAP0 >(chroma, cimg);
         case eColorspaceACESAP1:
-            return luminanceChromaticityToRgb<&Color::xyz_to_rgbACESAP1<float> >(chroma, cimg);
+            return luminanceChromaticityToRgb<&Color::xyz_to_rgbACESAP1<float>, Color::XyzToRgbACESAP1 >(chroma, cimg);
         case eColorspaceRec709:
         default:
-            return luminanceChromaticityToRgb<&Color::xyz_to_rgb709<float> >(chroma, cimg);
+            return luminanceChromaticityToRgb<&Color::xyz_to_rgb709<float>, Color::XyzToRgb709 >(chroma, cimg);
         }
     }
 
-    template <XYZConversion fromXYZ>
+    // The RGB of chromaticity (x, y) and luminance Y where Y / y is not finite (an infinite luminance, or a quotient
+    // beyond the float range), where x Y / y and (1 - x - y) Y / y would be the same infinity (or NaN for a zero
+    // factor), which loses the ratio X:Y:Z: X = (x / y) Y and Z = ((1 - x - y) / y) Y, an infinite Y being a huge
+    // value M (MergeLimit), so that the colour is the limit along the ray of the chromaticity. Out of line, off the
+    // fast path.
+    template <class FromXYZ>
+    static NEVER_INLINE void rgbLimit(float x,
+                                      float y,
+                                      float Y,
+                                      cimgpix_t* r,
+                                      cimgpix_t* g,
+                                      cimgpix_t* b)
+    {
+        const MergeLimit lY(Y);
+        const MergeLimit X = MergeLimit( (double)x / y ) * lY;
+        const MergeLimit Z = MergeLimit( (1. - x - y) / y ) * lY;
+        MergeLimit lr(0.), lg(0.), lb(0.);
+        FromXYZ()(&lr, &lg, &lb, X, lY, Z);
+        *r = roundFromDouble<float>( lr.value() );
+        *g = roundFromDouble<float>( lg.value() );
+        *b = roundFromDouble<float>( lb.value() );
+    }
+
+    template <XYZConversion fromXYZ, class FromXYZLimit>
     static void luminanceChromaticityToRgb(const CImg<cimgpix_t>& chroma,
                                            CImg<cimgpix_t>& cimg)
     {
@@ -3390,13 +3452,19 @@ public:
         const cimgpix_t *py = &chroma(0, 0, 0, 1);
         for (std::size_t N = static_cast<std::size_t>( cimg.width() ) * cimg.height() * cimg.depth(); N; --N) {
             float Y = *pr;
-            float X, Z;
-            xyYToXYZ(*px, *py, Y, &X, &Z);
-            float r, g, b;
-            fromXYZ(X, Y, Z, &r, &g, &b);
-            *pr = r;
-            *pg = g;
-            *pb = b;
+            // y is zero where the chrominance is zero (e.g. black areas): avoid NaN
+            const float Yy = (*py != 0.f) ? (Y / *py) : 0.f;
+            if ( UNLIKELY( std::isinf(Yy) ) && !std::isnan(*px) ) {
+                rgbLimit<FromXYZLimit>(*px, *py, Y, pr, pg, pb);
+            } else {
+                float X, Z;
+                xyYToXYZ(*px, *py, Yy, &X, &Z);
+                float r, g, b;
+                fromXYZ(X, Y, Z, &r, &g, &b);
+                *pr = r;
+                *pg = g;
+                *pb = b;
+            }
             ++pr;
             ++pg;
             ++pb;

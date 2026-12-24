@@ -23,4 +23,9 @@ tests+=(
     "Saturation 2 infinity|net.sf.openfx.SaturationPlugin|filter|float|max=inf,-inf,-inf,0.001||-i Source=file:infsrc.pfm+infsrc.alpha.pfm -i Mask=none premult=1 saturation=2 --frames 0 --window 0,0,1,1"
     "Saturation 1 infinity|net.sf.openfx.SaturationPlugin|filter|float|tol=1e-6+max=inf,0.0005,0.00025,0.001||-i Source=file:infsrc.pfm+infsrc.alpha.pfm -i Mask=none premult=1 saturation=1 --frames 0 --window 0,0,1,1"
     "Saturation 0 Maximum infinity|net.sf.openfx.SaturationPlugin|filter|float|max=inf,inf,inf,0.001||-i Source=file:infsrc.pfm+infsrc.alpha.pfm -i Mask=none premult=1 saturation=0 luminanceMath=6 --frames 0 --window 0,0,1,1"
+    # Saturation 0.5 adds positive weights only: (inf, 0.5, 0.25) gives +inf in every channel, and the opposite
+    # infinities of infopp.pfm, (-inf, inf, 0.25), whose luminance is the limit +inf (green weighs more than red), give
+    # -inf in red (0.5 luma - 0.5 red: 0.2515 - 0.5 of the infinite value) and +inf in green and blue
+    "Saturation 0.5 infinity|net.sf.openfx.SaturationPlugin|filter|float|max=inf,inf,inf,0.001||-i Source=file:infsrc.pfm+infsrc.alpha.pfm -i Mask=none premult=1 saturation=0.5 --frames 0 --window 0,0,1,1"
+    "Saturation 0.5 opposite infinities|net.sf.openfx.SaturationPlugin|filter|float|max=-inf,inf,inf,0.001||-i Source=file:infopp.pfm+infsrc.alpha.pfm -i Mask=none premult=1 saturation=0.5 --frames 0 --window 0,0,1,1"
 )

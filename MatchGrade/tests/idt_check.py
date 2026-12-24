@@ -27,7 +27,7 @@ independent readings of the task's specification:
 
 - the subset of 2^18 of 300000 samples, with the Source's and the Target's
   states: the same indices;
-- the Random axes of seeds 2 and 5: within 1e-12 per coefficient;
+- the Random axes of seeds 2 and 5: within 1e-13 per coefficient;
 - the Optimised table: each basis orthonormal within 1e-12, the identity first,
   and each later basis a local minimum of the potential against the bases
   before it (none of 52 rotations, 26 directions by 1e-3 and 1e-2 rad, lowers
@@ -36,14 +36,13 @@ independent readings of the task's specification:
   Relaxation 0.7, 128 bins, the log pre-LUT), of a cloud with a constant
   channel, of scene-linear clouds in both working spaces, and with 0
   iterations: the moved samples, the exact application to colours inside and
-  outside the domain, and the baked table, within 1e-10 of each channel's range
-  on display data and 1e-6 on scene-linear data (the baked float32 values also
-  within 2 float ulp);
-- the bilinear resize, and the regraining of a textured frame with a NaN and
-  of a frame with a flat bar and values above 1, at Smoothness 1 and 0.4, and
-  of a 400 x 352 frame that reaches the pyramid's fifth level, at Smoothness 1:
-  within 4 float ulp, with NaN at the same pixels; Smoothness 0: the graded
-  frame, bit for bit;
+  outside the domain, and the baked table, within 3e-11 of each channel's range
+  (the baked float32 values also within 1 float ulp);
+- the bilinear resize, within 1e-15, and the regraining of a textured frame
+  with a NaN and of a frame with a flat bar and values above 1, at Smoothness 1
+  and 0.4, and of a 400 x 352 frame that reaches the pyramid's fifth level, at
+  Smoothness 1: within 1 float ulp, with NaN at the same pixels; Smoothness 0:
+  the graded frame, bit for bit;
 - test_idt's own checks (test_idt self): the decoder's refusals, a zero-width
   range (accepted, the identity), the round trips, the invalid settings and
   the cancellation.
@@ -70,6 +69,14 @@ import idt_reference as ref  # noqa: E402  pylint: disable=wrong-import-position
 FloatArray = npt.NDArray[np.float64]
 
 FAILURES: list[str] = []
+
+# The bounds, just above the largest deviations measured on Linux (GCC 13, x86-64) and macOS (Apple
+# clang, arm64), as C++17 and C++20 (the same on both standards), with the largest in parentheses:
+AXES_BOUND = 1e-13           # the Random axes, per coefficient (3.6e-14)
+ANALYSIS_TOLERANCE = 3e-11   # the analyses, relative to each channel's range (1.1e-11)
+BAKE_ULP = 1                 # the baked float32 table (0)
+RESIZE_BOUND = 1e-15         # the bilinear resize (2.2e-16)
+REGRAIN_ULP = 1              # the regraining, in float ulp (0)
 
 
 def check(name: str, what: str, value: float, bound: float) -> None:
@@ -161,7 +168,8 @@ def check_random(exe: str, work: str) -> None:
         run(exe, "random", 20, seed, out)
         ours = np.fromfile(out, "<f8").reshape(20, 6, 3)
         theirs = np.array(ref.random_axes(20, seed))
-        check("random seed %d" % seed, "axes", float(np.max(np.abs(ours - theirs))), 1e-12)
+        check("random seed %d" % seed, "axes", float(np.max(np.abs(ours - theirs))),
+              AXES_BOUND)
 
 
 def check_table(exe: str, work: str) -> list[FloatArray]:
@@ -209,17 +217,16 @@ class Case(typing.NamedTuple):
     acescct: bool
     n: int
     log: bool
-    tolerance: float     # relative to each channel's range
 
 
 CASES = [
-    Case("display optimised", "display", 20, False, 0, 0.7, 128, True, 17, True, 1e-10),
-    Case("display random seed 2", "display", 20, True, 2, 0.7, 128, True, 17, True, 1e-10),
-    Case("display random seed 5", "display", 20, True, 5, 1.0, 300, False, 9, False, 1e-10),
-    Case("constant channel log", "constant", 10, False, 0, 1.0, 300, True, 9, True, 1e-10),
-    Case("scene-linear ACEScct", "scene", 10, False, 0, 1.0, 300, True, 17, True, 1e-6),
-    Case("scene-linear Linear", "scene", 10, False, 0, 1.0, 300, False, 17, False, 1e-6),
-    Case("zero iterations", "display", 0, False, 0, 1.0, 300, True, 9, True, 1e-10),
+    Case("display optimised", "display", 20, False, 0, 0.7, 128, True, 17, True),
+    Case("display random seed 2", "display", 20, True, 2, 0.7, 128, True, 17, True),
+    Case("display random seed 5", "display", 20, True, 5, 1.0, 300, False, 9, False),
+    Case("constant channel log", "constant", 10, False, 0, 1.0, 300, True, 9, True),
+    Case("scene-linear ACEScct", "scene", 10, False, 0, 1.0, 300, True, 17, True),
+    Case("scene-linear Linear", "scene", 10, False, 0, 1.0, 300, False, 17, False),
+    Case("zero iterations", "display", 0, False, 0, 1.0, 300, True, 9, True),
 ]
 
 
@@ -254,27 +261,35 @@ def check_case(exe: str, work: str, case: Case, table: list[FloatArray]) -> None
     ours = np.fromfile(os.path.join(d, "probe_out.f64"), "<f8").reshape(-1, 3)
     reference = ref.transport(passes, case.acescct, probe)
     lin_moved = ref.acescct_decode(moved) if case.acescct else moved
-    check(case.name, "moved samples", float(np.max(np.abs(ours[:2000] - lin_moved[:2000]) / scale)), case.tolerance)
+    check(case.name, "moved samples",
+          float(np.max(np.abs(ours[:2000] - lin_moved[:2000]) / scale)),
+          ANALYSIS_TOLERANCE)
     # inside the domain relative to each channel's range; outside it (the translations, and
     # ACEScct's exponential decoding) relative to the larger of the range and the value
     inside = np.r_[np.ones(2000, bool), np.zeros(500, bool), np.ones(500, bool)]
     outscale = np.maximum(scale, np.abs(reference))
     check(case.name, "exact application inside the domain",
-          float(np.max(np.abs(ours - reference)[inside] / scale)), case.tolerance)
+          float(np.max(np.abs(ours - reference)[inside] / scale)),
+          ANALYSIS_TOLERANCE)
     check(case.name, "exact application outside the domain",
-          float(np.max(np.abs(ours - reference)[~inside] / outscale[~inside])), case.tolerance)
+          float(np.max(np.abs(ours - reference)[~inside] / outscale[~inside])),
+          ANALYSIS_TOLERANCE)
     # the same stored transport applied by both
     theirs = ref.transport(cpp_passes, acescct, probe)
     check(case.name, "exact application of the stored transport",
-          float(np.max(np.abs(ours - theirs) / np.maximum(scale, np.abs(theirs)))), case.tolerance)
+          float(np.max(np.abs(ours - theirs) / np.maximum(scale, np.abs(theirs)))),
+          ANALYSIS_TOLERANCE)
     # the bake, on the domain that the plug-in computed
     dom = np.fromfile(os.path.join(d, "domain.f64"), "<f8")
     values = np.fromfile(os.path.join(d, "values.f32"), "<f4").reshape(-1, 3).astype(np.float64)
     baked = ref.bake(passes, case.acescct, case.n, case.log, dom[:3], dom[3:]).astype(np.float64)
     vscale = np.maximum(np.ptp(baked, 0), 1e-3)
     ulp = np.spacing(np.abs(baked).astype(np.float32)).astype(np.float64)
-    excess = np.abs(values - baked) - np.maximum(case.tolerance * vscale, 2 * ulp)
-    check(case.name, "baked table beyond max(tolerance x range, 2 float ulp)", float(np.max(excess)), 0)
+    excess = (np.abs(values - baked)
+              - np.maximum(ANALYSIS_TOLERANCE * vscale, BAKE_ULP * ulp))
+    check(case.name,
+          "baked table beyond max(tolerance x range, %d float ulp)" % BAKE_ULP,
+          float(np.max(excess)), 0)
 
 
 def check_regrain(exe: str, work: str) -> None:
@@ -286,7 +301,8 @@ def check_regrain(exe: str, work: str) -> None:
         img.astype("<f8").tofile(p)
         run(exe, "resize", p, 53, 37, w2, h2, os.path.join(work, "resize_out.f64"))
         ours = np.fromfile(os.path.join(work, "resize_out.f64"), "<f8").reshape(h2, w2, 3)
-        check("resize %dx%d" % (w2, h2), "values", float(np.max(np.abs(ours - ref.resize(img, w2, h2)))), 1e-12)
+        check("resize %dx%d" % (w2, h2), "values", float(np.max(np.abs(ours - ref.resize(img, w2, h2)))),
+              RESIZE_BOUND)
     w, h = 160, 120
     yy, xx = np.mgrid[0:h, 0:w]
     base = np.stack([0.5 + 0.4 * np.sin(xx / 9.0 + c) * np.cos(yy / 13.0 - c) for c in range(3)], 2)
@@ -324,7 +340,7 @@ def check_regrain(exe: str, work: str) -> None:
             finite = ~(np.isnan(ours) | np.isnan(theirs))
             diff = np.abs(ours[finite].astype(np.float64) - theirs[finite])
             ulp = np.spacing(np.abs(theirs[finite])).astype(np.float64)
-            check(label, "float ulp", float(np.max(diff / ulp)), 4)
+            check(label, "float ulp", float(np.max(diff / ulp)), REGRAIN_ULP)
 
 
 def main(argv: list[str]) -> int:

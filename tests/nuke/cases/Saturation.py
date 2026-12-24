@@ -1,6 +1,6 @@
 """The compatibility cases of Saturation (net.sf.openfx.SaturationPlugin)."""
 
-from cases.common import MASKED, SATURATION_TOLERANCE, case, ofx_id
+from cases.common import DOCUMENTED, MASKED, SATURATION_TOLERANCE, case, ofx_id
 
 CASES = []
 
@@ -38,6 +38,22 @@ CASES += [
          (ofx_id("SaturationPlugin"), {"saturation": .5, "premult": 1,
                                        "premultInvert": 1}),
          input="Aa", channels="rgba", tolerance=SATURATION_TOLERANCE),
+    # An infinite colour from the (Un)premult of a tiny alpha: (inf, 0.5,
+    # 0.25) gives +inf in every channel on both sides. The opposite
+    # infinities (-inf, inf, 0.25): the reference renders NaN in red, green
+    # and blue of all 16 pixels; ours gives the limit of the formula (its
+    # luminance is +inf, green weighing more than red): -inf, +inf, +inf. A
+    # NaN output is a defect, not copied; no twin, since every compared pixel
+    # is NaN on the reference side.
+    case("Saturation 0.5, infinite red",
+         ("Saturation", {"saturation": .5, "unpremult": "rgba.alpha"}),
+         (ofx_id("SaturationPlugin"), {"saturation": .5, "premult": 1}),
+         input="inf_red", region=(0, 0, 4, 4), channels="rgb"),
+    case("Saturation 0.5, opposite infinities",
+         ("Saturation", {"saturation": .5, "unpremult": "rgba.alpha"}),
+         (ofx_id("SaturationPlugin"), {"saturation": .5, "premult": 1}),
+         input="inf_opposite", region=(0, 0, 4, 4), channels="rgb",
+         known=DOCUMENTED, twin=None),
 ]
 
 # A mask from -0.5 to 1.5 (#557): the weight mask x Mix is clamped to

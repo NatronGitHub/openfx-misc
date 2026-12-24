@@ -73,6 +73,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      by the quantized alpha when A is off (it was, while the output alpha was the input's)
 // in version 2.0 (not released yet, #557): the weight of the mask (after Invert Mask and Fringe) times Mix is
 //      clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates the effect
+// in the current minor versions: with Colors 0, an infinite value renders as a large finite one does (0 without
+//      dithering, 2 with Random dithering) instead of NaN (0 inf, see scaledByColors())
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kVersionMaskClamp 2 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
@@ -340,6 +342,16 @@ public:
         ofxsProcessRGBA<nComponents>(*this, _processR, _processG, _processB, _processA, procWindow, rs);
     } // multiThreadProcessImages
 
+private:
+    // v * Colors. With Colors 0 it is 0 for every finite v, and an infinite v gives that limit too (0 inf would be
+    // NaN), so that it renders as a large finite value does; every other product is unchanged.
+    double scaledByColors(float v) const
+    {
+        const double p = v * _colors;
+
+        return ( std::isnan(p) && !std::isnan(v) ) ? 0. : p;
+    }
+
 public:
     // called by ofxsProcessRGBA()
     template<bool processR, bool processG, bool processB, bool processA>
@@ -382,7 +394,8 @@ public:
                     // no dithering (identical to the reference's Posterize). The test is on the product, as in the
                     // reference: it also gives its output for colors <= 0 (for colors > 0, it is unpPix[c] <= 0)
                     for (int c = 0; c < 4; ++c) {
-                        float rounded = (unpPix[c] * _colors <= 0) ? std::floor(unpPix[c] * _colors) : std::ceil(unpPix[c] * _colors - 1.);
+                        const double scaled = scaledByColors(unpPix[c]);
+                        float rounded = (scaled <= 0) ? std::floor(scaled) : std::ceil(scaled - 1.);
                         //tmpPix[c] = std::floor(unpPix[c] * _colors) / (_colors - 1.); // ok except when unpPix[c] * _colors is a positive integer
                         tmpPix[c] = rounded / (_colors - 1.);
                     }
@@ -516,7 +529,8 @@ public:
                         randValue = hash(hash(hash(_seed ^ x) ^ y) ^ c) / ( (double)0x100000000ULL );
 #                         endif
 
-                        float rounded = (unpPix[c] <= 0) ? std::floor(unpPix[c] * _colors) : std::ceil(unpPix[c] * _colors - 1.);
+                        const double scaled = scaledByColors(unpPix[c]);
+                        float rounded = (unpPix[c] <= 0) ? std::floor(scaled) : std::ceil(scaled - 1.);
                         float v = unpPix[c] * (_colors - 1.);     // ok for integer _colors
                         float fv = (rounded <= v) ? rounded : (rounded - 1.);
                         // v - fv is in [0,1) for moderate finite values, but not for a NaN pixel (NaN) or a
