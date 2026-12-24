@@ -295,6 +295,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 5.0 (ChromaBlur, Bloom, EdgeExtend; version 4 kept, #557): the weight of the mask (after Invert Mask and
 //              Fringe) times Mix is clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer
 //              extrapolates the effect (version 4 keeps the raw mask)
+// in place (version 5 of Blur, Laplacian, Sharpen, Soften, ChromaBlur, Bloom, ErodeBlur and EdgeDetect, and
+//      EdgeDetectWrapper 1, are not released; openfx-supportext#414): with (Un)premult checked, the colour is divided
+//      by the input alpha only where it is in (0, 1) and multiplied back by that alpha (black where it is 0 or less,
+//      processed as it is where it is 1 or more), and the alpha is left unchanged (A is then disabled, except with
+//      EdgeDetect's Alpha output, which ignores (Un)premult)
 #define kPluginVersionMajorEdgeDetect 5
 #define kPluginVersionMajorEdgeDetectWrapper 1 // a new plug-in
 #define kPluginVersionMajorEdgeDetectWrapperInner 5 // the EdgeDetect version that EdgeDetectWrapper 1 runs: an
@@ -318,6 +323,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kVersionMaskClampChromaBlur 5
 #define kVersionMaskClampBloom 5
 #define kVersionMaskClampEdgeExtend 5
+// the first major version of each family with the reference (un)premult rule (PremultRuleEnum::ePremultRuleReference,
+// openfx-supportext#414): version 5 of every family, none of them released (changed in place); EdgeExtend has no
+// (Un)premult
+#define kVersionPremultReference 5
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 // In the comments below, "Blur version 5" means version 5 of the FIR family, Blur, Laplacian, Sharpen and Soften
 // (hasFIRGaussian()); what only Blur has (the derivatives) is said so.
@@ -2235,6 +2244,7 @@ private:
         , _alphaThreshold(NULL)
     {
         setMaskClamp( maskClampOf(blurPlugin, majorVersion) );
+        setPremultRule( ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) );
         if (_blurPlugin == eBlurPluginSharpen ||
             _blurPlugin == eBlurPluginSoften) {
             _sharpenSoftenAmount = fetchDoubleParam(kParamSharpenSoftenAmount);
@@ -2392,7 +2402,7 @@ public:
                               const std::string &paramName) OVERRIDE FINAL
     {
         CImgFilterPluginHelper<CImgBlurParams, false>::changedParam(args, paramName);
-        if ( (paramName == kParamEdgeDetectOutput) || (paramName == kParamEdgeDetectFilter) ) {
+        if ( (paramName == kParamEdgeDetectOutput) || (paramName == kParamEdgeDetectFilter) || (paramName == kParamPremult) ) {
             updateEdgeDetectEnabled();
         }
         if ( (paramName == kParamFilter) || (paramName == kParamOrderX) || (paramName == kParamOrderY) ) {
@@ -2436,6 +2446,11 @@ public:
         }
         if (_premultChannel) {
             _premultChannel->setEnabled(!outputAlpha);
+        }
+        if ( _processA && _premult && (_premultRule == PremultRuleEnum::ePremultRuleReference) ) {
+            // A is greyed out while (Un)premult is checked (setPremultRule()), except with the Alpha output, which
+            // ignores (Un)premult and reads A (edgeDetectAlphaIsInput)
+            _processA->setEnabled( outputAlpha || !_premult->getValue() );
         }
         if (_expandRoD) {
             _expandRoD->setEnabled(!outputAlpha);
@@ -3185,7 +3200,9 @@ public:
         // Blur, Bloom: the Alpha Threshold changes the alpha even when the blur does not, unless
         // render() returns before applying it, when blur() is skipped (issue #324)
         // (render() processes all the channels when there is no Process A parameter)
-        const bool processA = !_processA || _processA->getValueAtTime(args.time);
+        // (with (Un)premult checked and ePremultRuleReference, the alpha is left unchanged: setPremultRule())
+        const bool processA = ( !_processA || _processA->getValueAtTime(args.time) ) &&
+                              !premultAlphaLeftOut(args.time, renderWritesAlpha(params));
         if ( thresholdsAlpha( params, renderHasAlphaChannel(_srcClip ? _srcClip->getPixelComponentCount() : 0, processA) ) &&
              !blurIsSkipped(params.filter, sx, params.orderX, sy, params.orderY, 1.) ) {
             return false;
@@ -5088,7 +5105,8 @@ CImgBlurPlugin::describeInContext(ImageEffectDescriptor& desc,
             }
         }
     }
-    CImgBlurPlugin::describeInContextEnd(desc, context, page, blurPlugin != eBlurPluginEdgeExtend);
+    CImgBlurPlugin::describeInContextEnd( desc, context, page, /*hasUnpremult=*/ blurPlugin != eBlurPluginEdgeExtend,
+                                          /*hasMask=*/ true, ofxsPremultRuleFromMajor(majorVersion, kVersionPremultReference) );
 } // CImgBlurPlugin::describeInContext
 
 // EdgeDetectWrapper: Non-Maxima Suppression (an extra of EdgeDetect), then, in a group as in the node of the same
