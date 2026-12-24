@@ -195,7 +195,9 @@ while IFS= read -r f; do
     n=$((n + 1))
     dir=$(basename "$(dirname "$f")")
     headers=$(dumpbin -nologo -headers "$(cygpath -w "$f")" | tr -d '\r')
-    machine=$(printf '%s\n' "$headers" | grep -m1 ' machine (' | sed 's/^ *//; s/ *$//')
+    # (a here-string, not printf |: grep -m1 stops reading at its first match, and under pipefail
+    # a printf killed by SIGPIPE would fail the substitution and stop the script under set -e)
+    machine=$(grep -m1 ' machine (' <<< "$headers" | sed 's/^ *//; s/ *$//')
     deps=$(dumpbin -nologo -dependents "$(cygpath -w "$f")" | tr -d '\r' |
            awk '/following (delay load )?dependencies/ {d = 1; next} /Summary/ {d = 0} d && tolower($1) ~ /\.dll$/ {print $1}' |
            sort -u)
