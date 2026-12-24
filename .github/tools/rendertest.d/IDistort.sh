@@ -95,6 +95,23 @@ tests+=(
     # 512-pixel checker at x=512: the white part of the kernel is 0.8034 (another width gives another value)
     "IDistort blur 128|net.sf.openfx.IDistort|general|float|tol=1e-3+mean=0.8034,0.8034,0.8034,0.8034||-i Source=checker:512 -i UV=solid:0,0,128,1 -i Mask=none channelBlur=2 --frames 0 --window 552,300,553,301"
 
+    # the same blur at the edges of a solid white source: with Black Outside, 40 pixels right of the left edge, the
+    # kernel reads the same white part as above (the black outside instead of the black square); without it
+    # (edge repeat), near the lower-left corner, the cells across the edges read the repeated edge: white
+    "IDistort blur 128 black outside|net.sf.openfx.IDistort|general|float|tol=1e-3+mean=0.8034,0.8034,0.8034,0.8034||-i Source=solid:1,1,1,1 -i UV=solid:0,0,128,1 -i Mask=none channelBlur=2 black_outside=1 --frames 0 --window 40,300,41,301"
+    "IDistort blur 128 edge repeat|net.sf.openfx.IDistort|general|float|tol=1e-6+mean=1,1,1,1||-i Source=solid:1,1,1,1 -i UV=solid:0,0,128,1 -i Mask=none channelBlur=2 black_outside=0 --frames 0 --window 40,40,41,41"
+    # the same blur on a source with one infinite red pixel (infblur.pfm, at (600,400)): a kernel that covers it gives
+    # an infinite red and keeps the other channels; one that misses it (about 560 pixels away, beyond its 260-pixel
+    # reach) gives the finite mean
+    "IDistort blur 128 infinite pixel covered|net.sf.openfx.IDistort|general|float|tol=1e-4+mean=inf,0.5,0.5,1||--nonfinite-inputs -i Source=file:infblur.pfm -i UV=solid:0,0,128,1 -i Mask=none channelBlur=2 --frames 0 --window 600,400,601,401"
+    "IDistort blur 128 infinite pixel missed|net.sf.openfx.IDistort|general|float|tol=1e-4+mean=0.5,0.5,0.5,1||--nonfinite-inputs -i Source=file:infblur.pfm -i UV=solid:0,0,128,1 -i Mask=none channelBlur=2 --frames 0 --window 40,40,41,41"
+    # a full-width band of 64 rows with that blur on a 1-pixel checker (64 x 64 cells per pixel, with strides of 8
+    # along x and 9 along y): the cells' sums come from the summed-area table read once at each of their shared
+    # corners. The run takes about 3 s in a release build on one thread on the shared Mac, where master's separate
+    # reads of each cell's four corners took 13 s. maxsec=12 keeps a 4x margin for slower runners: it catches that
+    # regression on the shared Mac only; CI's runners, about 3 times faster, catch only a larger one
+    "IDistort blur 128 band|net.sf.openfx.IDistort|general|float|maxsec=12+mean=0.5,0.5,0.5,0.5||-i Source=checker:1 -i UV=solid:0,0,128,1 -i Mask=none channelBlur=2 --frames 0 --window 0,256,720,320"
+
     # a blur of 64 square pixels on a 1-pixel checker: the kernel (61 pixels wide along x, 65 along y) is
     # sampled every 2 x 3 pixels, each tap the mean of its 2x3 cell (a summed-area table), so the output is
     # 0.5 everywhere (point samples every 2 pixels would read only white or only black)
