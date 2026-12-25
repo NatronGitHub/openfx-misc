@@ -473,14 +473,13 @@ isIdentityForBOnlyVersioned(MergingFunctionEnum f,
     return isIdentityForBOnly(f) && !( (majorVersion >= 3) && (f == eMergeScreen) );
 }
 
-// The merge of a row of n pixels: Merge 3's, or that of Merge 1 and 2, unchanged. SupportExt's row merge
-// (MergeImages2D::mergePixels()) runs the operators' plain formulas on blocks of pixels, which vectorize, and
-// gives the same results as its mergePixel(); Merge 3's operators and Alpha masking that differ from SupportExt's
-// (MergeV3::takesSupportExtChannels()) are merged pixel by pixel (MergeV3::mergePixel()). A, B, dst: n pixels of
-// nComponents values, dst may be B; a, b: their n alphas, which this may change (Merge 3 clamps them). The
-// operator f is chosen at run time, once per render, through a pointer to this function (mergeRowFunction()),
-// so that the processor is compiled once per pixel type and component count, and each operator once per
-// component count, in float.
+// The merge of a row of n pixels: Merge 3's (MergeV3::mergeRow() for the separable operators), or that of Merge 1
+// and 2, unchanged. SupportExt's row merge (MergeImages2D::mergePixels()) and MergeV3::mergeRow() run the
+// operators' plain formulas on blocks of pixels, which vectorize, within a few ulp of their mergePixel().
+// A, B, dst: n pixels of nComponents values, dst may be B; a, b: their n alphas, which this may change (Merge 3
+// clamps them). The operator f is chosen at run time, once per render, through a pointer to this function
+// (mergeRowFunction()), so that the processor is compiled once per pixel type and component count, and each
+// operator once per component count, in float.
 template <MergingFunctionEnum f, int nComponents>
 void
 mergeRowVersioned(unsigned int majorVersion,
@@ -493,19 +492,9 @@ mergeRowVersioned(unsigned int majorVersion,
                   std::size_t n)
 {
     if ( (majorVersion >= 3) && isSeparable(f) ) {
-        if ( !MergeV3::takesSupportExtChannels<f, nComponents>(doAlphaMasking) ) {
-            for (std::size_t i = 0; i < n; ++i) {
-                MergeV3::mergePixel<f, nComponents>(doAlphaMasking, A + i * nComponents, a[i], B + i * nComponents, b[i],
-                                                    dst + i * nComponents);
-            }
+        MergeV3::mergeRow<f, nComponents>(doAlphaMasking, A, a, B, b, dst, n);
 
-            return;
-        }
-        for (std::size_t i = 0; i < n; ++i) {
-            a[i] = MergeV3::clampAlpha(a[i]);
-            b[i] = MergeV3::clampAlpha(b[i]);
-        }
-        doAlphaMasking = false;
+        return;
     }
     MergeImages2D::mergePixels<f, float, nComponents, 1>(doAlphaMasking, A, a, B, b, dst, n);
 }
@@ -769,6 +758,10 @@ private:
         for (int c = 0; c < nComponents; ++c) {
             copyMerged = copyMerged && _outputChannels[nComponents > 1 ? c : 3];
         }
+        // otherwise, B's pixels in the Output's components (pixelInComponents), kept from the first pass for the
+        // mask-and-mix step, so that B is read once; hasB: whether B has the pixel
+        std::vector<PIX> rowBSrc(copyMerged ? 0 : n * nComponents);
+        std::vector<unsigned char> hasB(copyMerged ? 0 : n);
         // the first A input
         const Image* const imgA0 = _srcImgAs.empty() ? NULL : _srcImgAs[0];
         const int nCompsA0 = _srcImgAs.empty() ? 0 : _srcNCompsAs[0];
@@ -782,6 +775,12 @@ private:
                 const int x = procWindow.x1 + static_cast<int>(k);
                 float* tmpPix = &rowDst[k * nComponents];
                 const PIX *srcPixB = MergeComponents::pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(_srcImgB ? _srcImgB->getPixelAddress(x, y) : NULL), _srcNCompsB, bufB );
+                if (!copyMerged) {
+                    hasB[k] = (srcPixB != NULL);
+                    if (srcPixB) {
+                        std::copy(srcPixB, srcPixB + nComponents, &rowBSrc[k * nComponents]);
+                    }
+                }
                 if (bAlone) {
                     // B alone: the checked output channels are B's channels whose B checkbox is on, else 0,
                     // and the unchecked output channels are B's (issue #328; matches tests/nuke). Before,
@@ -892,7 +891,7 @@ private:
                     dstPix += nComponents;
                     continue;
                 }
-                const PIX *srcPixB = MergeComponents::pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(_srcImgB ? _srcImgB->getPixelAddress(x, y) : NULL), _srcNCompsB, bufB );
+                const PIX *srcPixB = hasB[k] ? &rowBSrc[k * nComponents] : NULL;
                 ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPixB, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
                                                                  ofxsMaskClampFromMajor(_majorVersion, kVersionMaskClamp) );
                 for (int c = 0; c < nComponents; ++c) {
