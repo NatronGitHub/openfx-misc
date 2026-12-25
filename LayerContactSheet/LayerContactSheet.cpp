@@ -624,7 +624,9 @@ LayerContactSheetPlugin::getClipComponents(const ClipComponentsArguments& args,
         clipComponents.addClipPlane(*_srcClip, planes[layer]);
     }
 
-    return kOfxStatReplyDefault;
+    // kOfxStatOK: the host reads the planes and the pass-through clip set above only then (kOfxStatReplyDefault
+    // tells it to use its defaults)
+    return kOfxStatOK;
 }
 #endif
 

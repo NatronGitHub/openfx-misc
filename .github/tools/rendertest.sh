@@ -86,6 +86,11 @@
 #   (range=lo,hi), or
 #   declares another kOfxImageEffectPropSupportsMultipleClipPARs than expected in its
 #   context (multipar=true or false: hostDemo --describe, with the -m of the render),
+#   does not return kOfxStatOK from the GetClipComponents action at every time, with exactly the listed
+#   planes on each listed clip (planes=CLIP:PLANE,PLANE;CLIP:PLANE, with --multiplane; in any order; a
+#   PLANE without a dot is short for uk.co.thefoundry.OfxImagePlanePLANE, e.g. Colour: the host reads
+#   the planes only on kOfxStatOK), or another pass-through clip than CLIP (passthrough=CLIP, or
+#   passthrough=none for none; also checks kOfxStatOK), or
 #   does not list parameter NAME in its kOfxImageEffectPropClipPreferencesSlaveParam in its context
 #   (clipprefs=NAME, --describe as multipar=), does not have the minimum v for parameter NAME in its
 #   context (min=NAME:v, --describe as multipar=), does not have the display range lo..hi for
@@ -907,6 +912,47 @@ if out0:
                 if not keys or keys[0][0] != first or keys[-1][0] != last:
                     errors.append("%s: keys at %s, expected %s..%s" % (pname, [k[0] for k in keys], first, last))
                 desc += " %s:keys%s" % (pname, "%g..%g" % (keys[0][0], keys[-1][0]) if keys else "=none")
+        elif expect.startswith(("planes=", "passthrough=")):
+            # the GetClipComponents action (--multiplane) at every time: kOfxStatOK (HostSupport reads its out
+            # arguments only then), and the listed planes on each listed clip (planes=), or the pass-through
+            # clip (passthrough=, none for none)
+            kind, rest = expect.split("=", 1)
+            want = {}
+            bad = None
+            if kind == "planes":
+                for item in rest.split(";"):
+                    if not item:
+                        continue
+                    clip, sep, planes = item.partition(":")
+                    if not sep or not clip:
+                        bad = "%s: %r is not CLIP:PLANE,PLANE" % (expect, item)
+                        break
+                    want[clip] = sorted(p if "." in p else "uk.co.thefoundry.OfxImagePlane" + p
+                                        for p in planes.split(",") if p)
+                if not bad and not want:
+                    bad = "%s: no CLIP:PLANE,PLANE" % expect
+            elif not rest:
+                bad = "%s: no clip (CLIP, or none)" % expect
+            if bad:
+                errors.append(bad)
+                continue
+            passthrough = None if rest == "none" else rest
+            for k in renders:
+                cc = k.get("clipComponents") or {}
+                if cc.get("status") != "kOfxStatOK":
+                    e = "t=%s: GetClipComponents returned %s, expected kOfxStatOK" % (k.get("time"), cc.get("status"))
+                    if e not in errors:  # (once for planes= and passthrough=)
+                        errors.append(e)
+                    continue
+                if kind == "passthrough":
+                    if cc.get("passThroughClip") != passthrough:
+                        errors.append("t=%s: pass-through clip %s, expected %s" % (k.get("time"), cc.get("passThroughClip"), rest))
+                    continue
+                for clip, planes in want.items():
+                    got = sorted((cc.get("clips") or {}).get(clip) or [])
+                    if got != planes:
+                        errors.append("t=%s: planes of %s %s, expected %s" % (k.get("time"), clip, got, planes))
+            desc += " %s=%s" % (kind, rest)
         elif expect.startswith("multipar="):
             # kOfxImageEffectPropSupportsMultipleClipPARs of the plug-in in its context (--describe)
             if refs.get("multipar") != expect[9:]:

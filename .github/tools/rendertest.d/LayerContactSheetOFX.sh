@@ -10,6 +10,10 @@ tests+=(
     # the input fills the width of the first one (version 1: one cell, the input 2560 pixels wide).
     "LayerContactSheet order|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=0.4,0.4,0,0||--multiplane -i Source=solid:1,1,1,1 -i Source@BackMotionVector=solid:0.3,0.3,0,0 -i Source@ForwardMotionVector=solid:0.4,0.4,0,0 resolution=64,64 rowsColumns=2,2 autoDims=0 --frames 0 --window 36,36,44,44"
     "LayerContactSheet Snake|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=0.3,0.3,0,0||--multiplane -i Source=solid:1,1,1,1 -i Source@BackMotionVector=solid:0.3,0.3,0,0 -i Source@ForwardMotionVector=solid:0.4,0.4,0,0 resolution=64,64 rowsColumns=2,2 autoDims=0 colOrder=2 --frames 0 --window 36,4,44,12"
+    # The GetClipComponents action returns kOfxStatOK, so that the host reads the planes that it sets
+    # (every layer of the input, the colour layer of the output) and its pass-through clip (none),
+    # which are checked: it returned kOfxStatReplyDefault, and the host used its defaults.
+    "LayerContactSheet planes|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=1,1,1,1+planes=Source:Colour,BackMotionVector,ForwardMotionVector;Output:Colour+passthrough=none||--multiplane -i Source=solid:1,1,1,1 -i Source@BackMotionVector=solid:0.3,0.3,0,0 -i Source@ForwardMotionVector=solid:0.4,0.4,0,0 resolution=64,64 rowsColumns=2,2 autoDims=0 --frames 0 --window 4,36,12,44"
     "LayerContactSheet defaults|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=1,1,1,1||-i Source=solid:1,1,1,1 --frames 0 --window 100,100,108,108"
     "LayerContactSheet defaults second column|net.sf.openfx.LayerContactSheetOFX|filter|float|mean=0,0,0,0||-i Source=solid:1,1,1,1 --frames 0 --window 1600,100,1608,108"
 
