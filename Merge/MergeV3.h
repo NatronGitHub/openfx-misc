@@ -189,8 +189,8 @@ screen(const T& A,
     return ( (0. < mergeLimitValue(A) ) && (mergeLimitValue(A) < 1.) && (0. < mergeLimitValue(B) ) && (mergeLimitValue(B) < 1.) ) ? (A + B - A * B) : maxOf(A, B);
 }
 
-// The type of the constants of the formulas on T: float for T = float, so that the formula is computed in float,
-// else double (the double and MergeLimit formulas)
+// The type of the constants and alphas of the formulas on T: float for T = float, so that the formula is computed in
+// float, else double (the double and MergeLimit formulas)
 template <typename T>
 using Unit = std::conditional_t<std::is_same<T, float>::value, float, double>;
 
@@ -262,6 +262,16 @@ channel(const T& Ain,
     }
 } // channel
 
+// The operators whose blend term in Alpha masking is the general one (maskedTerm()'s default case), SupportExt's
+// operator on A/a and B/b: these quotients can be infinite where A, B, a and b are ordinary (kMergeOrdinaryLimit),
+// and the operator can then make a NaN, which mergePixel() guards.
+constexpr bool
+masksWithGeneralTerm(MergingFunctionEnum f)
+{
+    return (f == eMergeFreeze) || (f == eMergeGrainExtract) || (f == eMergeGrainMerge) || (f == eMergePinLight) ||
+           (f == eMergeReflect);
+}
+
 // The operators whose A and B are made positive in Alpha masking too, as without it.
 constexpr bool
 masksPositiveInputs(MergingFunctionEnum f)
@@ -281,15 +291,16 @@ template <MergingFunctionEnum f, typename T>
 T
 maskedTerm(const T& A,
            const T& B,
-           double a,
-           double b)
+           Unit<T> a,
+           Unit<T> b)
 {
+    const Unit<T> k = 1;
     const T Ab = A * b;
     const T Ba = B * a;
     switch (f) {
     case eMergeAverage:
 
-        return (Ab + Ba) / 2.;
+        return (Ab + Ba) / (2 * k);
     case eMergeColorBurn:
 
         return ( (mergeLimitValue(A) <= 0.) || (mergeLimitValue(Ab + Ba) <= a * b) ) ? T(0.) : ( a * (Ab + Ba - a * b) / divisor(A) );
@@ -304,7 +315,7 @@ maskedTerm(const T& A,
         return ( mergeLimitValue(B) > 0. ) ? (A / divisor(B) ) : Ab;
     case eMergeExclusion:
 
-        return ( (mergeLimitValue(A) >= 0.) && (mergeLimitValue(B) >= 0.) ) ? (Ab + Ba - 2. * A * B) : (Ab + Ba);
+        return ( (mergeLimitValue(A) >= 0.) && (mergeLimitValue(B) >= 0.) ) ? (Ab + Ba - 2 * k * A * B) : (Ab + Ba);
     case eMergeFrom:
 
         return a * b * (B - A);
@@ -313,7 +324,7 @@ maskedTerm(const T& A,
         return channel<f>(A, B, a, b);
     case eMergeHardLight:
 
-        return (mergeLimitValue(2. * A) < a) ? (2. * A * B) : ( a * b - 2. * ( b - minOf( B, T(b) ) ) * ( a - minOf( A, T(a) ) ) );
+        return (mergeLimitValue(2 * k * A) < a) ? (2 * k * A * B) : ( a * b - 2 * k * ( b - minOf( B, T(b) ) ) * ( a - minOf( A, T(a) ) ) );
     case eMergeHypot:
 
         return a * b * sqrtOf(A * A + B * B);
@@ -331,17 +342,18 @@ maskedTerm(const T& A,
         return ( (mergeLimitValue(A) < 0.) && (mergeLimitValue(B) < 0.) ) ? Ab : (A * B);
     case eMergeOverlay:
 
-        return (mergeLimitValue(2. * B) < b) ? (2. * A * B) : ( a * b - 2. * ( a - minOf( A, T(a) ) ) * ( b - minOf( B, T(b) ) ) );
+        return (mergeLimitValue(2 * k * B) < b) ? (2 * k * A * B) : ( a * b - 2 * k * ( a - minOf( A, T(a) ) ) * ( b - minOf( B, T(b) ) ) );
     case eMergePlus:
 
         return Ab + Ba;
     case eMergeSoftLight:
 
-        return ( (a > 0.) && (b > 0.) && (mergeLimitValue(A * B) < a) ) ? ( 2. * A * B + (a / b) * B * B * (1. - A * B / a) ) : (2. * A * B);
+        return ( (a > 0.) && (b > 0.) && (mergeLimitValue(A * B) < a) ) ? ( 2 * k * A * B + (a / b) * B * B * (k - A * B / a) ) : (2 * k * A * B);
     default:
 
-        // the operators that are not in the reference host's list (freeze, grain-extract, grain-merge, pinlight,
-        // reflect): the general formula of W3C Compositing and Blending Level 1, 0 where an alpha is 0
+        // the operators that are not in the reference host's list (masksWithGeneralTerm(): freeze, grain-extract,
+        // grain-merge, pinlight, reflect): the general formula of W3C Compositing and Blending Level 1, 0 where an
+        // alpha is 0
         return ( (a > 0.) && (b > 0.) ) ? ( a * b * channel<f>(A / a, B / b, 1., 1.) ) : T(0.);
     }
 } // maskedTerm
@@ -352,8 +364,8 @@ T
 color(bool masked,
       const T& Ain,
       const T& Bin,
-      double a,
-      double b)
+      Unit<T> a,
+      Unit<T> b)
 {
     if (!masked) {
         return channel<f>(Ain, Bin, a, b);
@@ -365,7 +377,9 @@ color(bool masked,
         B = positive(B);
     }
 
-    return A * (1. - b) + B * (1. - a) + maskedTerm<f>(A, B, a, b);
+    const Unit<T> k = 1;
+
+    return A * (k - b) + B * (k - a) + maskedTerm<f>(A, B, a, b);
 }
 
 // atop, "Ab+B(1-a). Where a,b>=0", on the alpha: the alpha of A is clamped to [0, 1] like a, and b is not,
@@ -471,16 +485,46 @@ mergePixel(bool doAlphaMasking,
     }
 } // mergePixel
 
+// Whether the formulas of Alpha masking of the maskable operator f, computed in float on ordinary inputs
+// (kMergeOrdinaryLimit), are within a few ulp of the double ones, as their plain formulas (mergeRow()): all but
+// those that divide by an alpha (color-dodge, soft-light and masksWithGeneralTerm(), whose quotients can overflow
+// the float range where the double formula doesn't) or divide a difference that can cancel by an input
+// (color-burn's (Ab + Ba - ab)/A, which then loses all its digits in float).
+constexpr bool
+masksInFloat(MergingFunctionEnum f)
+{
+    return (f != eMergeColorBurn) && (f != eMergeColorDodge) && (f != eMergeSoftLight) && !masksWithGeneralTerm(f);
+}
+
+// Alpha masking on one RGBA pixel (mergePixel()) of an operator of masksInFloat(), whose inputs are ordinary: its
+// formulas in float, without the guard, which can't apply (on ordinary inputs, they make no NaN)
+template <MergingFunctionEnum f>
+inline void
+maskedPixelInFloat(const float *A,
+                   float aRaw,
+                   const float *B,
+                   float bRaw,
+                   float* dst)
+{
+    const float a = clampAlpha(aRaw);
+    const float b = clampAlpha(bRaw);
+    dst[3] = screen<float>(aRaw, bRaw);
+    for (int i = 0; i < 3; ++i) {
+        dst[i] = color<f, float>(true, A[i], B[i], a, b);
+    }
+}
+
 // Merge 3's merge of a row of n pixels, for a separable operator f: mergePixel() on each pixel. A, B, dst: n pixels
 // of nComponents values, dst may be B; a, b: their n alphas, which it may clamp to [0, 1].
 // As SupportExt's row merge (MergeImages2D::mergePixels()), it works on blocks of kBlock pixels, so that the
 // compiler can vectorize the formulas, and a block whose inputs are all ordinary (kMergeOrdinaryLimit) takes the
 // plain formulas, in float (as SupportExt's, issue #441), within a few ulp of mergePixel()'s double formulas: on
 // ordinary inputs, their products (such as 2AB and B B) stay below 2e36, far inside the float range, and they divide
-// only by an input or a sum of inputs, so that the float formula overflows only where the double one is beyond the
-// float range too, and makes no NaN:
+// only by an input or a sum of inputs (without Alpha masking; with it, masksInFloat()), so that the float formula
+// overflows only where the double one is beyond the float range too, and makes no NaN:
 // - Merge 3's own formulas (formula()) without Alpha masking: channel() on every value of such a block;
-// - on the other blocks, and with Alpha masking, mergePixel();
+// - Alpha masking: maskedPixelInFloat() on every pixel of such a block, for the operators of masksInFloat();
+// - on the other blocks, and for the other operators with Alpha masking, mergePixel();
 // - the other operators: SupportExt's row merge on the clamped alphas, without Alpha masking; then atop and matte
 //   replace the output alpha by theirs (atopAlphaGuarded(), unionAlpha()), computed before, since dst may be B
 //   (atop's without its guard, and where that is a NaN, guarded).
@@ -497,7 +541,8 @@ mergeRow(bool doAlphaMasking,
     assert( isSeparable(f) );
     constexpr std::size_t kBlock = 64; // as MergeImages2D::mergePixels()
     if ( !takesSupportExtChannels<f, nComponents>(doAlphaMasking) ) {
-        const bool plain = !alphaMasked<f, nComponents>(doAlphaMasking);
+        const bool masked = alphaMasked<f, nComponents>(doAlphaMasking);
+        const bool plain = !masked || masksInFloat(f);
         for (std::size_t first = 0; first < n; first += kBlock) {
             const std::size_t end = (std::min)(n, first + kBlock);
             const std::size_t m = end - first;
@@ -512,6 +557,12 @@ mergeRow(bool doAlphaMasking,
                 for (std::size_t i = first; i < end; ++i) {
                     mergePixel<f, nComponents>(doAlphaMasking, A + i * nComponents, a[i], B + i * nComponents, b[i],
                                                dst + i * nComponents);
+                }
+            } else if (masked) {
+                if constexpr ( (nComponents == 4) && masksInFloat(f) ) {
+                    for (std::size_t i = first; i < end; ++i) {
+                        maskedPixelInFloat<f>(A + i * 4, a[i], B + i * 4, b[i], dst + i * 4);
+                    }
                 }
             } else {
                 // without Alpha masking, Merge 3's own formulas are the same formula of A and B on every channel
