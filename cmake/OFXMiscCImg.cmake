@@ -52,23 +52,8 @@ cimg_mk_var(INPAINT_SHA256 _inpaint_sha256)
 cimg_mk_var(CIMG_PATCHES_FROM CIMG_PATCHES_FROM)
 set(CIMG_URL "https://raw.githubusercontent.com/dtschump/CImg/${CIMGVERSION}")
 
-# cimg_download(url dest [hint]): download url to dest, or fail with hint (default: the network or
-# -DBUILD_CIMG_PLUGINS=OFF)
-function(cimg_download url dest)
-  set(_hint "Check the network connection and configure again, or configure with -DBUILD_CIMG_PLUGINS=OFF.")
-  if(ARGC GREATER 2)
-    set(_hint "${ARGV2}")
-  endif()
-  message(STATUS "Downloading ${url}")
-  file(DOWNLOAD "${url}" "${dest}.tmp" STATUS _status TLS_VERIFY ON)
-  list(GET _status 0 _code)
-  if(NOT _code EQUAL 0)
-    file(REMOVE "${dest}.tmp")
-    list(GET _status 1 _msg)
-    message(FATAL_ERROR "Failed to download ${url}: ${_msg}\n${_hint}")
-  endif()
-  file(RENAME "${dest}.tmp" "${dest}")
-endfunction()
+# cimg_download(): download and check a file, with retries
+include("${CMAKE_CURRENT_LIST_DIR}/OFXMiscCImgDownload.cmake")
 
 # CImg.h is patched with the scripts of openfx-gmic (CImg/patches, see CImgVersion.mk): CIMG_PATCHES,
 # in this order, whatever the FFT (CImg.h is the same for every FFT). Each runs as
@@ -150,14 +135,9 @@ if(NOT EXISTS "${CIMG_DIR}/Inpaint/inpaint.h")
   if(NOT PATCH_EXECUTABLE)
     message(FATAL_ERROR "patch is required to prepare CImg/Inpaint/inpaint.h")
   endif()
-  cimg_download("${CIMG_URL}/plugins/inpaint.h" "${CIMG_DIR}/Inpaint/inpaint.h")
   # the download, before the patch, is checked against INPAINT_SHA256 (CImgVersion.mk)
-  file(SHA256 "${CIMG_DIR}/Inpaint/inpaint.h" _sum)
-  if(NOT _sum STREQUAL _inpaint_sha256)
-    file(REMOVE "${CIMG_DIR}/Inpaint/inpaint.h")
-    message(FATAL_ERROR "checksum mismatch for ${CIMG_URL}/plugins/inpaint.h: got ${_sum}, expected "
-      "INPAINT_SHA256=${_inpaint_sha256} (CImg/CImgVersion.mk)")
-  endif()
+  cimg_download("${CIMG_URL}/plugins/inpaint.h" "${CIMG_DIR}/Inpaint/inpaint.h" "${_inpaint_sha256}"
+    "INPAINT_SHA256 (CImg/CImgVersion.mk)")
   execute_process(COMMAND "${PATCH_EXECUTABLE}" -p0 -d "${CIMG_DIR}"
     INPUT_FILE "${CIMG_DIR}/Inpaint/inpaint.h.patch"
     RESULT_VARIABLE _patch_result)
@@ -177,14 +157,8 @@ if(NOT EXISTS "${CIMG_DIR}/CImg.h")
   set(_cimg_tmp "${CMAKE_CURRENT_BINARY_DIR}/cimg-patch")
   file(REMOVE_RECURSE "${_cimg_tmp}")
   file(MAKE_DIRECTORY "${_cimg_tmp}")
-  cimg_download("${CIMG_URL}/CImg.h" "${_cimg_tmp}/CImg.h")
   # the download, before the patches, is checked against CIMG_SHA256 (CImgVersion.mk)
-  file(SHA256 "${_cimg_tmp}/CImg.h" _sum)
-  if(NOT _sum STREQUAL _cimg_sha256)
-    file(REMOVE_RECURSE "${_cimg_tmp}")
-    message(FATAL_ERROR "checksum mismatch for ${CIMG_URL}/CImg.h: got ${_sum}, expected "
-      "CIMG_SHA256=${_cimg_sha256} (CImg/CImgVersion.mk)")
-  endif()
+  cimg_download("${CIMG_URL}/CImg.h" "${_cimg_tmp}/CImg.h" "${_cimg_sha256}" "CIMG_SHA256 (CImg/CImgVersion.mk)")
   cimg_apply_patches("${_cimg_applied_patches}" CImg.h "${_cimg_tmp}" "${CIMGVERSION}")
   file(COPY "${_cimg_tmp}/CImg.h" DESTINATION "${CIMG_DIR}")
   file(REMOVE_RECURSE "${_cimg_tmp}")

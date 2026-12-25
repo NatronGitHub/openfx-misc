@@ -32,7 +32,9 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord )
 		if (perpixel_size) {
 			fSize *= texture2D(iChannel1, (fragCoord.xy-iChannelOffset[1].xy)/iChannelResolution[1].xy).x;
 		}
-		int kSize = int(min(int((fSize-1)/2), KSIZE_MAX));
+		// (no min() of two ints: GLSL has none before 1.30, and some drivers reject the call as ambiguous)
+		int kSize = int((fSize-1)/2);
+		kSize = (kSize < KSIZE_MAX) ? kSize : KSIZE_MAX;
 		int mSize = kSize*2+1;
 		float kernel[KSIZE_MAX*2+1];
 		vec4 final_colour = vec4(0.0);
