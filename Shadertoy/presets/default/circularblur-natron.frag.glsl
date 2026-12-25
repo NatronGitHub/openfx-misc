@@ -28,7 +28,8 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord )
 		maxofs *= texture2D(iChannel1, (fragCoord.xy-iChannelOffset[1].xy)/iChannelResolution[1].xy).x;
 	}
 	const int NUM_SAMPLES_MAX = 64;
-	int NUM_SAMPLES = int(min(samples,NUM_SAMPLES_MAX));
+	// (no min() of two ints: GLSL has none before 1.30, and some drivers reject the call as ambiguous)
+	int NUM_SAMPLES = (samples < NUM_SAMPLES_MAX) ? samples : NUM_SAMPLES_MAX;
 	int NUM_SAMPLES2 = NUM_SAMPLES/2;
 	float NUM_SAMPLES_F = float(NUM_SAMPLES);
 	float anglestep = 6.28 / NUM_SAMPLES_F;
