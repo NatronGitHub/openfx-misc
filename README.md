@@ -100,6 +100,14 @@ also carries them in `Shadertoy.ofx.bundle/Contents/Resources/licenses`). Misc a
 Distortion's PFBarrel (`.pfb`) file
 reader contains code "Copyright (C) 2011 The Pixel Farm Ltd", distributed under the GPL as part
 of Misc.
+Each archive also has a `SOURCES.txt` (attached next to it as `<archive>.SOURCES.txt`), which says
+where the complete corresponding source code of its bundles is, and `sources/`, the list of every
+source: this repository's
+[`natron-sources`](https://github.com/NatronGitHub/openfx-misc/releases/tag/natron-sources)
+release (the files `openfx-misc-<commit>-*`: the commit with its submodules, and the list), with the
+upstream files that the build downloads (CImg, pocketfft, and the Mesa, GLU and LLVM of the OSMesa
+Shadertoy) on its `natron-sources-upstream-<N>` releases, and Natron's SourceForge mirror. The source
+of a download stays there at least as long as the download does.
 
 ### Development builds
 
@@ -134,7 +142,8 @@ as `Natron-2.5.0`) and for builds that a maintainer starts by hand:
    [`natron_testing`](https://github.com/NatronGitHub/openfx-misc/releases/tag/natron_testing)
    release, which needs no login: `openfx-misc-master-<platform>-<date>-<commit>.zip` (the full
    set), with `-Shadertoy-OpenGL.zip`, `-Shadertoy-OSMesa.zip` (x64), `-DenoiseSharpen.zip`,
-   `-NoOp.zip`, `-symbols.zip` (the debug symbols) and `-tests.txt` (the test results), for
+   `-NoOp.zip`, `-symbols.zip` (the debug symbols), `-tests.txt` (the test results) and
+   `.SOURCES.txt` (where the source code of the build is, as in the releases), for
    `windows-x86_64-msvc` and `windows-arm64x-msvc`; for `macos-arm64` (Apple silicon, macOS 14
    or later), the same as `.tar.gz` files, with the OSMesa Shadertoy (also in the full set) and
    the debug symbols as dSYM bundles. They are deleted after 30 days, but the two latest builds
@@ -176,8 +185,9 @@ release (a prerelease, as openfx-io's
 
 Natron unzips each asset into its plug-in directory (next to openfx-io's `IO.ofx.bundle`): the
 zip holds `Misc.ofx.bundle`, `CImg.ofx.bundle` and `Shadertoy.ofx.bundle` at its root, and
-`openfx-misc-testing/`, with a `README.txt` that gives the commit and the CI run, and the
-licenses (as in the binary downloads). They are not releases. In the Linux, UCRT64 and MSVC x64
+`openfx-misc-testing/`, with a `README.txt` that gives the commit and the CI run, the
+licenses, and `SOURCES.txt` and `sources/` (as in the binary downloads; the release also has each
+zip's `SOURCES.txt` as `<asset>.SOURCES.txt`). They are not releases. In the Linux, UCRT64 and MSVC x64
 bundles, Shadertoy is the OSMesa one of the binary downloads: it renders on the CPU when the host
 does not render it with OpenGL, as in Natron's headless tests, and the same CI job load-tests and
 render-tests it (and, on Linux, unload-tests it); it is built against the prebuilt OSMesa and LLVM of

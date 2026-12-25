@@ -57,6 +57,12 @@ name: Continuous Integration tests
 # OSMesa one (CPU rendering, as in the binary releases): a Shadertoy-only build with
 # osmesa-install's prebuilt OSMesa and LLVM (OSMESA_RELEASE below), load- and render-tested in
 # the same job. The Ubuntu job makes none.
+# Their corresponding source (https://github.com/NatronGitHub/Natron/issues/3092): both jobs list it
+# on every run (.github/tools/bundle-sources.sh collect, with Natron's tools/license/source-archive.sh
+# at NATRON_SOURCES, a sparse checkout, never a copy), so that a change that breaks the list fails
+# before it is merged; on master, SOURCES.txt and sources/ go into openfx-misc-testing/ of the
+# testing bundles, whose source natron-testing.yml publishes on this repository's natron-sources
+# release before the zip.
 #
 # Merge queue (merge_group): a pull request added to master's merge queue is tested on top of master
 # and of the pull requests ahead of it in the queue, on a temporary branch gh-readonly-queue/master/...,
@@ -174,6 +180,10 @@ env:
   # three together), whose assets are pinned in .github/parameters/osmesa-install.sha256; built
   # alone (no Misc, no CImg), as release.yml's Shadertoy-only builds.
   OSMESA_RELEASE: ${{ vars.OSMESA_INSTALL_RELEASE || 'osmesa-mesa-25.0.7-llvm-19.1.7-r8' }}
+  # The commit of NatronGitHub/Natron (RB-2.6) whose tools/license/source-archive.sh and OSMesa pins
+  # list the corresponding source of the testing bundles (see the header): nightly.yml's,
+  # release.yml's and natron-testing.yml's NATRON_SOURCES (update the four together)
+  NATRON_SOURCES: f1f4f421342690297ae74569c6c2caffbf61c04f
   SHADERTOY_OSMESA_OPTIONS: -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DBUILD_TESTING=OFF -DBUILD_MISC=OFF -DBUILD_CIMG_PLUGINS=OFF -DUSE_OSMESA=ON -DOSMESA_PKGCONFIG_STATIC=ON
 
 defaults:
@@ -431,8 +441,27 @@ jobs:
         # run_with_watchdog and kill_tree, the Windows path forced, with stub ps and taskkill
         run: .github/tools/tests/regression/watchdog-test.sh
       - name: Test publish-natron-testing.sh (offline)
-        # natron-testing.yml's publication of a source run without testing artifacts, with a stub gh
+        # natron-testing.yml's publication of a source run without testing artifacts, and the
+        # corresponding source before the zip, with a stub gh
         run: .github/tools/tests/regression/publish-natron-testing-test.sh
+      - name: Checkout Natron's source-archive.sh (for the bundle-sources.sh test)
+        # at NATRON_SOURCES, as the jobs that collect the sources (see the header)
+        uses: actions/checkout@v5
+        with:
+          repository: NatronGitHub/Natron
+          ref: ${{ env.NATRON_SOURCES }}
+          path: .natron-sources
+          persist-credentials: false
+          sparse-checkout: tools/license/source-archive.sh
+          sparse-checkout-cone-mode: false
+      - name: Test bundle-sources.sh (offline)
+        # the corresponding source of the bundles: the lists of collect, publish and prune, with a
+        # stub of Natron's source-archive.sh, then prune with the real one at NATRON_SOURCES against
+        # a stub gh (the asset names that it reads); the workflows' ARCHs and NATRON_SOURCES pins
+        # (#3092 of NatronGitHub/Natron)
+        env:
+          SOURCE_ARCHIVE_REAL: ${{ github.workspace }}/.natron-sources/tools/license/source-archive.sh
+        run: .github/tools/tests/regression/bundle-sources-test.sh
       - name: Test loadtest-arm64x.sh (offline)
         # the Windows on Arm load test's groups (nightly.yml, release.yml), with a stub loadtest.sh (#789)
         run: .github/tools/tests/regression/loadtest-arm64x-test.sh
@@ -722,13 +751,35 @@ jobs:
         # the CPU, and every preset (no compile error, no NaN)
         timeout-minutes: 15
         run: .github/tools/render-shadertoy-osmesa.sh install-shadertoy-osmesa/OFX/Plugins install/bin/hostDemo
+      - name: Checkout Natron's source-archive.sh (corresponding source)
+        # Natron's tools/license at NATRON_SOURCES, never a copy, and its OSMesa pins (see the header)
+        uses: actions/checkout@v5
+        with:
+          repository: NatronGitHub/Natron
+          ref: ${{ env.NATRON_SOURCES }}
+          path: .natron-sources
+          persist-credentials: false
+          sparse-checkout: |
+            tools/license/source-archive.sh
+            tools/jenkins/include/scripts/pkg/osmesa.sh
+          sparse-checkout-cone-mode: false
+      - name: Corresponding source (SOURCES.txt, sources/)
+        # of the testing bundles (bundle-sources.sh collect): no bundled library (linuxCheckBundle.sh
+        # above, and collect); the OSMesa Shadertoy links osmesa-install's OSMESA_RELEASE. (git's
+        # safe.directory: rocky9-setup.sh ran before this checkout.)
+        run: |
+          git config --global --add safe.directory "$PWD/.natron-sources"
+          .github/tools/bundle-sources.sh collect -n .natron-sources -p linux -a x86_64 -m "$OSMESA_RELEASE" -o sources \
+              install/OFX/Plugins install-shadertoy-osmesa/OFX/Plugins
+          cat sources/SOURCES.txt
       - name: Natron's testing bundles
         if: env.NATRON_TESTING == 'true'
         # Misc, CImg and the OSMesa Shadertoy at the root, as Natron unzips them, and
-        # openfx-misc-testing/ (README.txt and the licenses): README.md's "Natron's testing bundles"
+        # openfx-misc-testing/ (README.txt, the licenses, SOURCES.txt and sources/): README.md's
+        # "Natron's testing bundles"
         run: |
           .github/tools/package-release.sh --natron-testing --platform linux-x86_64 --out NatronTesting \
-              --full install/OFX/Plugins --shadertoy-osmesa install-shadertoy-osmesa/OFX/Plugins
+              --full install/OFX/Plugins --shadertoy-osmesa install-shadertoy-osmesa/OFX/Plugins --sources sources
       - name: Upload Natron's testing bundles
         if: env.NATRON_TESTING == 'true'
         uses: actions/upload-artifact@v6
@@ -923,6 +974,27 @@ jobs:
         run: |
           set -eo pipefail
           .github/tools/render-shadertoy-osmesa.sh install-shadertoy-osmesa/OFX/Plugins install/bin/hostDemo.exe
+      - name: Checkout Natron's source-archive.sh (corresponding source)
+        # as on Linux
+        uses: actions/checkout@v5
+        with:
+          repository: NatronGitHub/Natron
+          ref: ${{ env.NATRON_SOURCES }}
+          path: .natron-sources
+          persist-credentials: false
+          sparse-checkout: |
+            tools/license/source-archive.sh
+            tools/jenkins/include/scripts/pkg/osmesa.sh
+          sparse-checkout-cone-mode: false
+      - name: Corresponding source (SOURCES.txt, sources/)
+        # as on Linux, in the MSYS2 shell: -static links the MinGW-w64 runtime (GCC's runtime
+        # library exception) and winpthreads (MIT): no bundled DLL (loadtest.sh, and collect). The
+        # ARCH x86_64-ucrt64 names this build apart from nightly.yml's MSVC x64 one.
+        run: |
+          set -eo pipefail
+          .github/tools/bundle-sources.sh collect -n .natron-sources -p windows -a x86_64-ucrt64 -m "$OSMESA_RELEASE" -o sources \
+              install/OFX/Plugins install-shadertoy-osmesa/OFX/Plugins
+          cat sources/SOURCES.txt
       - name: Natron's testing bundles
         if: env.NATRON_TESTING == 'true'
         # As on Linux, with the licenses of the MinGW-w64 runtime that -static links (as release.yml)
@@ -930,7 +1002,8 @@ jobs:
           set -eo pipefail
           .github/tools/mingw-runtime-licenses.sh windows-licenses
           .github/tools/package-release.sh --natron-testing --platform windows-x86_64 --out NatronTesting \
-              --full install/OFX/Plugins --shadertoy-osmesa install-shadertoy-osmesa/OFX/Plugins --licenses windows-licenses
+              --full install/OFX/Plugins --shadertoy-osmesa install-shadertoy-osmesa/OFX/Plugins --licenses windows-licenses \
+              --sources sources
       - name: Upload Natron's testing bundles
         if: env.NATRON_TESTING == 'true'
         uses: actions/upload-artifact@v6

@@ -33,6 +33,32 @@ name: Natron testing bundles
 # publishes in its turn), ends this job green, with a notice; any other run without testing
 # artifacts, a cancelled one with no newer run included, fails it.
 #
+# Corresponding source (https://github.com/NatronGitHub/Natron/issues/3092): each testing artifact
+# has its openfx-misc-testing/SOURCES.txt and sources/ (bundle-sources.sh collect, in the job that
+# built it), which publish-natron-testing.sh publishes on this repository's natron-sources and
+# natron-sources-upstream-<N> releases before its zip (bundle-sources.sh publish; the weekly runs
+# have already published theirs, in nightly.yml's sources jobs), and uploads as
+# openfx-misc-build-<PLATFORM>-testing.SOURCES.txt before it. Then the folders of natron-sources
+# that no bundle needs any more are deleted, as the bundles are (bundle-sources.sh prune, 30 days,
+# with Natron's tools/license/source-archive.sh at NATRON_SOURCES): a folder stays as long as a
+# bundle of its commit is on this repository's releases (a dated weekly package: 30 days, the two
+# latest of each platform kept; a stable-name testing bundle: until the next one replaces it; a
+# release, a draft included: always), and while a run of ci.yml, nightly.yml or release.yml
+# created in the last 2 days has its commit (its bundles may be on their way); a weekly's or a
+# release's folder also stays 30 days after its upload, and any folder 2 days after its upload (its
+# bundle may be on its way). A folder of only ci.yml's per-push testing bundles gets no 30-day
+# grace: each push to master adds one of 5 files (about 270 pushes in 30 days
+# in 2026-12, so about 1350 files in 30 days), and source-archive.sh refuses to take natron-sources
+# past 900 assets (GitHub's limit is 1000 per release). natron-sources then holds about 150
+# files: the per-push folders of the last 2 days (about 18, 90 files) and of the two live
+# stable-name zips (10), the weekly folders (up to 6 of 7 to 11 files), and 9 to 13 per release.
+# A failed publication of the source fails the job: its zip is not uploaded. Only the publications
+# of ci.yml runs prune: their concurrency group serializes the prune with every replacement of a
+# ci.yml zip, during which the replaced zip's commit is briefly not published (its .SOURCES.txt
+# goes up before the new zip). A manual publication of a ci.yml run can still race such a prune,
+# and lose the replaced zip's folder if that folder and its run are more than 2 days old: rare, and
+# repaired by publishing again. nightly.yml's zips have weekly folders, kept 30 days.
+#
 # Publishing waits for the whole run (ci.yml: about 25 minutes after the push, macOS and the
 # Arm64X build included). The assets may come from different commits: a job that failed keeps its
 # asset from an earlier run, and the MSVC and macOS ones are weekly.
@@ -54,6 +80,11 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # The commit of NatronGitHub/Natron whose tools/license/source-archive.sh publishes and prunes the
+  # corresponding source: ci.yml's and nightly.yml's NATRON_SOURCES (update them together)
+  NATRON_SOURCES: f1f4f421342690297ae74569c6c2caffbf61c04f
 
 # One publication at a time per source workflow, in order, never cancelled (GitHub keeps one waiting
 # run per group, and a newer one replaces it, so a waiting publication is only replaced by a newer
@@ -85,9 +116,11 @@ jobs:
       (github.event.workflow_run.path == '.github/workflows/nightly.yml' &&
       (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch')))))
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # (the first publication of a commit's source uploads its archives and the new upstream files,
+    # paced by source-archive.sh, which also waits out GitHub's rate limits)
+    timeout-minutes: 120
     permissions:
-      contents: write # the natron_testing release and its assets
+      contents: write # the natron_testing, natron-sources and natron-sources-upstream-<N> releases
       actions: read # the artifacts of the ci.yml or nightly.yml run
     steps:
       - name: Checkout (the script)
@@ -96,8 +129,25 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: .github/tools
+      - name: Checkout Natron's source-archive.sh
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: NatronGitHub/Natron
+          ref: ${{ env.NATRON_SOURCES }}
+          path: .natron-sources
+          persist-credentials: false
+          sparse-checkout: tools/license/source-archive.sh
+          sparse-checkout-cone-mode: false
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.run_id }}
+          NATRON_CHECKOUT: .natron-sources
         run: .github/tools/publish-natron-testing.sh ${RUN_ID:+"$RUN_ID"}
+      - name: Delete the source of the bundles that are gone
+        # (after the publication; 30 days, bundle-sources.sh's default: see the header. actions:
+        # read: the recent runs, whose commits are kept. Only for a ci.yml run: see the header)
+        if: github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/ci.yml'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/tools/bundle-sources.sh prune -n .natron-sources

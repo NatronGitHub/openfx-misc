@@ -62,6 +62,16 @@ name: Binary release
 # check-release-source.sh fails at once when the source lacks the CMake options, test scripts or
 # that action (a tag older than the release tooling). On a tag push, or a
 # run on a tag ref, both are the tag.
+# Corresponding source (https://github.com/NatronGitHub/Natron/issues/3092): each build lists the
+# sources of its bundles ($TOOLS/bundle-sources.sh collect, with Natron's
+# tools/license/source-archive.sh at NATRON_SOURCES, a sparse checkout, never a copy): every archive
+# gets SOURCES.txt and sources/, and <archive>.SOURCES.txt goes next to it on the release. The
+# release job puts the source on this repository's own releases first (bundle-sources.sh publish:
+# the folder openfx-misc-<commit> on natron-sources, the upstream files on
+# natron-sources-upstream-<N>), then attaches the archives: no archive without its source. The
+# folder of a release's commit is never pruned (source-archive.sh published lists the commit of
+# every release's tag). The source tree must have SupportExt's cmake/pocketfft.cmake (the
+# pocketfft pin that collect lists).
 # The release job is the only one with write access (contents: write). A release that is not a
 # draft anymore (published) is never changed: the run fails. This workflow never creates tags
 # (gh release create --verify-tag) and never publishes a release: a maintainer does, by hand.
@@ -122,6 +132,10 @@ env:
   # OSMESA_PKGCONFIG_STATIC: the builds with USE_OSMESA link osmesa-install's static OSMesa
   # with the flags of pkg-config --static.
   CMAKE_OPTIONS: -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DBUILD_TESTING=OFF -DOFX_DEPLOY_BUNDLES=ON -DOFX_BUILD_HOSTDEMO=ON -DOFXMISC_STANDALONE_BUNDLES=DenoiseSharpen;NoOp -DOSMESA_PKGCONFIG_STATIC=ON
+  # The commit of NatronGitHub/Natron (RB-2.6) whose tools/license/source-archive.sh and OSMesa pins
+  # list and publish the corresponding source of the archives (see "Corresponding source" above):
+  # ci.yml's, nightly.yml's and natron-testing.yml's NATRON_SOURCES (update the four together)
+  NATRON_SOURCES: f1f4f421342690297ae74569c6c2caffbf61c04f
   # The debug symbols of the MSVC binaries (openfx-misc-symbols-<version>-windows-*-msvc.zip):
   # attached to the release (and listed in SHA256SUMS.txt) when true, else only a workflow
   # artifact (they can also be attached by hand). The one switch for that: on (maintainer decision,
@@ -235,6 +249,13 @@ jobs:
             echo "OSMESA_LINUX_OPTIONS=-DOSMESA_PATH=/opt/osmesa-prebuilt/osmesa -DLLVM_PATH=/opt/osmesa-prebuilt/llvm -DOSMESA_LICENSES_DIR=/opt/osmesa-prebuilt/licenses" >> "$GITHUB_ENV"
             echo "done=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: No fallback OSMesa in a published release
+        # (corresponding source: bundle-sources.sh collect lists the prebuilt OSMesa's Mesa, GLU
+        # and LLVM, -m, not those of the fallback built below, whose static LLVM is Rocky's)
+        if: steps.prebuilt.outputs.done != 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))
+        run: |
+          echo "::error::osmesa-install release '$OSMESA_RELEASE' has no linux-x86_64 archive in .github/parameters/osmesa-install.sha256: a published release needs the prebuilt OSMesa (the fallback build's sources are not listed in SOURCES.txt)"
+          exit 1
       - name: Install the OSMesa build tools
         # Only without the prebuilt OSMesa: python3.11-pip (meson), bison, flex, the static LLVM
         # (and the zstd and libxml2 of its llvm-config --system-libs)
@@ -336,18 +357,54 @@ jobs:
         timeout-minutes: 15
         run: |
           "$TOOLS"/render-shadertoy-osmesa.sh install/OFX/Plugins install/bin/hostDemo
+      - name: Checkout Natron's source-archive.sh (corresponding source)
+        # Natron's tools/license at NATRON_SOURCES, never a copy, and its OSMesa pins
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: NatronGitHub/Natron
+          ref: ${{ env.NATRON_SOURCES }}
+          path: .natron-sources
+          persist-credentials: false
+          sparse-checkout: |
+            tools/license/source-archive.sh
+            tools/jenkins/include/scripts/pkg/osmesa.sh
+          sparse-checkout-cone-mode: false
+      - name: Corresponding source (SOURCES.txt, sources/)
+        # bundle-sources.sh collect, with the release's version (RELEASE_TAG). The prebuilt OSMesa:
+        # osmesa-install's OSMESA_RELEASE (-m). The fallback OSMesa (only in a run that publishes
+        # nothing: see "No fallback OSMesa in a published release") is not listed, and its bundled
+        # libzstd (BSD-3-Clause, dual-licensed with the GPL-2.0) needs no source (-x). (git's
+        # safe.directory: rocky9-setup.sh ran before this checkout.) ARCH: x86_64-release, apart
+        # from ci.yml's x86_64 build of the same commit (each build has its own files in the
+        # commit's folder).
+        run: |
+          git config --global --add safe.directory "$PWD/.natron-sources"
+          v=${RELEASE_TAG#Natron-}
+          export SOURCE_ARCHIVE_VERSION=${v#openfx-misc-}
+          osmesa=()
+          [ "${{ steps.prebuilt.outputs.done }}" != true ] || osmesa=(-m "$OSMESA_RELEASE")
+          "$TOOLS"/bundle-sources.sh collect -n .natron-sources -p linux -a x86_64-release "${osmesa[@]}" -x '^libzstd\.so' -o sources \
+              install/OFX/Plugins install-shadertoy/OFX/Plugins install-denoisesharpen/OFX/Plugins install-noop/OFX/Plugins
+          cat sources/SOURCES.txt
       - name: Package
         run: |
           "$TOOLS"/package-release.sh \
               --platform linux-x86_64 --out dist \
               --full install/OFX/Plugins --shadertoy-osmesa install/OFX/Plugins \
               --shadertoy-gl install-shadertoy/OFX/Plugins --denoisesharpen install-denoisesharpen/OFX/Plugins \
-              --noop install-noop/OFX/Plugins
+              --noop install-noop/OFX/Plugins --sources sources
       - name: Upload artifacts
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: openfx-misc-release-linux-x86_64
           path: dist
+          if-no-files-found: error
+      - name: Upload the corresponding source
+        # sources/, which the release job publishes before it attaches the archives
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: openfx-misc-sources-linux-x86_64
+          path: sources
           if-no-files-found: error
 
   # Rolling: MacPorts (setup-macports) and the runner's Xcode
@@ -485,17 +542,49 @@ jobs:
         timeout-minutes: 15
         run: |
           "$TOOLS"/render-shadertoy-osmesa.sh install-shadertoy-osmesa/OFX/Plugins install/bin/hostDemo
+      - name: Checkout Natron's source-archive.sh (corresponding source)
+        # Natron's tools/license at NATRON_SOURCES, never a copy, and its OSMesa pins
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: NatronGitHub/Natron
+          ref: ${{ env.NATRON_SOURCES }}
+          path: .natron-sources
+          persist-credentials: false
+          sparse-checkout: |
+            tools/license/source-archive.sh
+            tools/jenkins/include/scripts/pkg/osmesa.sh
+          sparse-checkout-cone-mode: false
+      - name: Corresponding source (SOURCES.txt, sources/)
+        # as on Linux (ARCH universal-release); the OSMesa Shadertoy (if built) links
+        # osmesa-install's OSMESA_RELEASE (both architectures: the same Mesa and LLVM)
+        run: |
+          v=${RELEASE_TAG#Natron-}
+          export SOURCE_ARCHIVE_VERSION=${v#openfx-misc-}
+          osmesa=() dirs=(install/OFX/Plugins install-denoisesharpen/OFX/Plugins install-noop/OFX/Plugins)
+          if [ -n "${SHADERTOY_OSMESA:-}" ]; then
+            osmesa=(-m "$OSMESA_RELEASE")
+            dirs+=(install-shadertoy-osmesa/OFX/Plugins)
+          fi
+          "$TOOLS"/bundle-sources.sh collect -n .natron-sources -p macos -a universal-release "${osmesa[@]}" -o sources "${dirs[@]}"
+          cat sources/SOURCES.txt
       - name: Package
         run: |
           "$TOOLS"/package-release.sh \
               --platform macos-universal --out dist \
               --full install/OFX/Plugins --shadertoy-gl install/OFX/Plugins ${SHADERTOY_OSMESA:-} \
-              --denoisesharpen install-denoisesharpen/OFX/Plugins --noop install-noop/OFX/Plugins
+              --denoisesharpen install-denoisesharpen/OFX/Plugins --noop install-noop/OFX/Plugins --sources sources
       - name: Upload artifacts
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: openfx-misc-release-macos-universal
           path: dist
+          if-no-files-found: error
+      - name: Upload the corresponding source
+        # sources/, which the release job publishes before it attaches the archives
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: openfx-misc-sources-macos-universal
+          path: sources
           if-no-files-found: error
 
   # Rolling: the runner's MSVC (windows-2025), and its vcpkg's expat (x64, for hostDemo); the
@@ -525,12 +614,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # (sources: the ARCH of bundle-sources.sh collect, apart from nightly.yml's builds of the
+          # same commit: each build has its own files in the commit's folder)
           - arch: x64
             msvc: x64
             platform: windows-x86_64-msvc
+            sources: x86_64-msvc-release
           - arch: arm64x
             msvc: arm64 # the x64-hosted ARM64 cross tools (cl -arm64EC: Arm64EC)
             platform: windows-arm64x-msvc
+            sources: arm64x-msvc-release
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -603,6 +696,31 @@ jobs:
         if: matrix.arch == 'x64'
         timeout-minutes: 15
         run: '"$TOOLS"/render-shadertoy-osmesa.sh msvc/install-shadertoy-osmesa/OFX/Plugins msvc/hostdemo/bin/hostDemo.exe'
+      - name: Checkout Natron's source-archive.sh (corresponding source)
+        # Natron's tools/license at NATRON_SOURCES, never a copy, and its OSMesa pins
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: NatronGitHub/Natron
+          ref: ${{ env.NATRON_SOURCES }}
+          path: .natron-sources
+          persist-credentials: false
+          sparse-checkout: |
+            tools/license/source-archive.sh
+            tools/jenkins/include/scripts/pkg/osmesa.sh
+          sparse-checkout-cone-mode: false
+      - name: Corresponding source (SOURCES.txt, sources/)
+        # as nightly.yml's windows_msvc, with the release's version (RELEASE_TAG)
+        run: |
+          v=${RELEASE_TAG#Natron-}
+          export SOURCE_ARCHIVE_VERSION=${v#openfx-misc-}
+          osmesa=() dirs=(msvc/install/OFX/Plugins msvc/install-denoisesharpen/OFX/Plugins msvc/install-noop/OFX/Plugins)
+          if [ "${{ matrix.arch }}" = x64 ]; then
+            osmesa=(-m "$OSMESA_RELEASE")
+            dirs+=(msvc/install-shadertoy-osmesa/OFX/Plugins)
+          fi
+          "$TOOLS"/bundle-sources.sh collect -n .natron-sources -p windows -a ${{ matrix.sources }} "${osmesa[@]}" \
+              -o sources "${dirs[@]}"
+          cat sources/SOURCES.txt
       - name: Package
         # x64: the full set's Shadertoy is the OSMesa one; arm64x: the OpenGL-only one
         run: |
@@ -610,7 +728,7 @@ jobs:
           [ "${{ matrix.arch }}" != x64 ] || osmesa=(--shadertoy-osmesa msvc/install-shadertoy-osmesa/OFX/Plugins)
           "$TOOLS"/package-release.sh --platform ${{ matrix.platform }} --out dist \
               --full msvc/install/OFX/Plugins --shadertoy-gl msvc/install/OFX/Plugins "${osmesa[@]}" \
-              --denoisesharpen msvc/install-denoisesharpen/OFX/Plugins --noop msvc/install-noop/OFX/Plugins
+              --denoisesharpen msvc/install-denoisesharpen/OFX/Plugins --noop msvc/install-noop/OFX/Plugins --sources sources
       - name: Upload artifacts
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
@@ -618,6 +736,13 @@ jobs:
           path: dist
           if-no-files-found: error
           compression-level: 0 # (zip files)
+      - name: Upload the corresponding source
+        # sources/, which the release job publishes before it attaches the archives
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: openfx-misc-sources-${{ matrix.platform }}
+          path: sources
+          if-no-files-found: error
       - name: Package the debug symbols
         # the .pdb of each binary (msvc-build.sh), in its architecture folder; not in the bundles
         run: |
@@ -693,17 +818,48 @@ jobs:
     # input), once every platform passed. A manual run without "publish" never gets here.
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)
     needs: [build_linux, build_macos, build_windows_msvc, windows_msvc_arm]
-    timeout-minutes: 15
+    # (the source of a new commit: its archives and the new upstream files, paced by
+    # source-archive.sh, which also waits out GitHub's rate limits)
+    timeout-minutes: 120
     runs-on: ubuntu-24.04
     permissions:
-      contents: write # create the draft release and upload its assets
+      contents: write # create the draft release and upload its assets; the releases of the sources
     steps:
+      - name: Checkout the release tools
+        # (bundle-sources.sh) the workflow's own commit (see "Tools" above)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          path: .release-tools
+          sparse-checkout: /.github/tools/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Checkout Natron's source-archive.sh
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: NatronGitHub/Natron
+          ref: ${{ env.NATRON_SOURCES }}
+          path: .natron-sources
+          persist-credentials: false
+          sparse-checkout: tools/license/source-archive.sh
+          sparse-checkout-cone-mode: false
       - name: Download the archives
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: openfx-misc-release-*
           merge-multiple: true
           path: dist
+      - name: Download the corresponding source
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: openfx-misc-sources-*
+          path: sources
+      - name: Publish the corresponding source
+        # before any archive is attached (see "Corresponding source" above): every platform's,
+        # all of the tag's commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$TOOLS"/bundle-sources.sh publish -n .natron-sources sources/*/'
       - name: Create or update the draft release
         # A new release is a draft (published by hand); --verify-tag: never create a tag.
         # If the release exists (a re-run), it must still be a draft (else the run fails): its
@@ -729,7 +885,7 @@ jobs:
             if gh release view "$tag" --json assets --jq '.assets[].name' | grep -qx SHA256SUMS.txt; then
               gh release delete-asset "$tag" SHA256SUMS.txt --yes
             fi
-            gh release upload "$tag" dist/*.tar.gz dist/*.zip --clobber
+            gh release upload "$tag" dist/*.tar.gz dist/*.zip dist/*.SOURCES.txt --clobber
           else
             prerelease=
             case "$tag" in *-[rR][cC]*|*-[bB][eE][tT][aA]*|*-[aA][lL][pP][hH][aA]*) prerelease=--prerelease ;; esac
@@ -761,9 +917,11 @@ jobs:
 
           The \`windows-arm64x-msvc\` bundles have no \`Contents/Win64\` folder: an x64 host emulated on Windows on Arm that looks only there (as most x64 hosts do) needs the \`windows-x86_64-msvc\` downloads.
 
+          **Source code**: each archive has a SOURCES.txt (also attached as \`<archive>.SOURCES.txt\`), which says where the complete corresponding source code is: the [natron-sources](https://github.com/$GH_REPO/releases/tag/natron-sources) release (the files \`openfx-misc-<commit>-*\`), with the upstream files on the \`natron-sources-upstream-<N>\` releases.
+
           **Install either the full set or standalone bundles, not both**: they contain the same plug-ins, with the same identifiers and versions. **Install only one Shadertoy**: every Shadertoy download, and the full set's \`Shadertoy.ofx.bundle\`, has the same plug-in identifier. Each archive has a README.txt with the installation directories. Natron users don't need these: Natron includes them.
           EOF
-            gh release create "$tag" dist/*.tar.gz dist/*.zip --draft --verify-tag $prerelease \
+            gh release create "$tag" dist/*.tar.gz dist/*.zip dist/*.SOURCES.txt --draft --verify-tag $prerelease \
                 --title "openfx-misc $tag" --notes-file notes.md
           fi
           # the stale assets of an earlier run (e.g. an OSMesa download that this run didn't make):
@@ -774,6 +932,7 @@ jobs:
             case "$a" in
               openfx-misc-symbols-*) continue ;;
               openfx-misc-*-linux-*.tar.gz|openfx-misc-*-macos-*.tar.gz|openfx-misc-*-windows-*.zip) ;;
+              openfx-misc-*-linux-*.SOURCES.txt|openfx-misc-*-macos-*.SOURCES.txt|openfx-misc-*-windows-*.SOURCES.txt) ;;
               *) continue ;;
             esac
             if [ ! -e "dist/$a" ]; then

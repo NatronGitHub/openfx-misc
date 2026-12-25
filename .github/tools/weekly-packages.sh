@@ -14,6 +14,11 @@
 #                                                             (the .pdb or dSYM files: required on
 #                                                             windows-*-msvc and macos-*, copied
 #                                                             elsewhere if it is there)
+#   openfx-misc-<VERSION>-<PLATFORM>.SOURCES.txt           -> <PREFIX><VERSION>.SOURCES.txt
+#                                                             (package-release.sh --sources: where
+#                                                             the source of every archive of the
+#                                                             build is; Natron's source-archive.sh
+#                                                             published reads the commit there)
 #   the TESTLOGs, concatenated                             -> <PREFIX><VERSION>-tests.txt
 # where EXT is package-release.sh's (zip on windows-*, tar.gz on linux-* and macos-*), PREFIX is
 # openfx-misc-master-<PLATFORM>- and VERSION is package-release.sh's <YYYYMMDD>-<short commit>
@@ -50,6 +55,9 @@ prefix=openfx-misc-master-$platform-
 
 mkdir -p "$out"
 cp "${full[0]}" "$out/$prefix$version.$ext"
+f=$dist/openfx-misc-$version-$platform.SOURCES.txt
+[ -f "$f" ] || err "$f not found (package-release.sh --sources)"
+cp "$f" "$out/$prefix$version.SOURCES.txt"
 for name in Shadertoy-OpenGL DenoiseSharpen NoOp; do
     f=$dist/openfx-misc-$name-$version-$platform.$ext
     [ -f "$f" ] || err "$f not found"

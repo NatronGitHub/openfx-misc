@@ -25,9 +25,9 @@
 # from another checkout, e.g. release.yml's .release-tools):
 #   .github/tools/package-release.sh --platform PLATFORM --out DIR \
 #       --full DIR --shadertoy-gl DIR [--shadertoy-osmesa DIR] --denoisesharpen DIR --noop DIR \
-#       [--licenses DIR]
+#       [--licenses DIR] [--sources DIR]
 #   .github/tools/package-release.sh --natron-testing --platform PLATFORM --out DIR --full DIR \
-#       --shadertoy-gl DIR|--shadertoy-osmesa DIR [--licenses DIR]
+#       --shadertoy-gl DIR|--shadertoy-osmesa DIR [--licenses DIR] [--sources DIR]
 # --natron-testing: instead of the downloads, the testing bundles of Natron's CI (ci.yml and
 #   nightly.yml; README.md's "Natron's testing bundles"): DIR (created; it must not exist) gets
 #   Misc, CImg and Shadertoy (the OSMesa one of --shadertoy-osmesa: ci.yml's Linux and UCRT64
@@ -39,6 +39,11 @@
 #   every archive's LICENSES/ (Windows: the MinGW-w64 runtime and winpthreads that -static links;
 #   required for windows-*, except windows-*-msvc: MSVC builds, whose static runtime (/MT) needs
 #   no notice).
+# --sources DIR: the corresponding source of the bundles, the OUT of bundle-sources.sh collect
+#   (SOURCES.txt, where the source is, and SOURCES-MANIFEST.txt, the list of every source): each
+#   archive (and openfx-misc-testing/) gets DIR's SOURCES.txt, and DIR itself as sources/; each
+#   archive NAME also gets NAME.SOURCES.txt in the --out DIR, a copy of its SOURCES.txt, for the
+#   release that publishes it (Natron's source-archive.sh published reads it there).
 # VERSION (in the download names and the testing README.txt): $RELEASE_TAG without its Natron- or
 #   openfx-misc- prefix (Natron-2.6.0: 2.6.0), else <date>-<commit> (from $GITHUB_SHA, or git).
 # Each input DIR holds the *.ofx.bundle directories (e.g. an install prefix's OFX/Plugins):
@@ -58,7 +63,7 @@ usage() {
     exit 2
 }
 
-platform='' out='' full='' stgl='' stmesa='' ds='' noop='' extra='' msvc='' testing=''
+platform='' out='' full='' stgl='' stmesa='' ds='' noop='' extra='' msvc='' testing='' sources=''
 while [ $# -gt 0 ]; do
     case "$1" in
         --platform) platform=$2; shift 2 ;;
@@ -69,6 +74,7 @@ while [ $# -gt 0 ]; do
         --denoisesharpen) ds=$2; shift 2 ;;
         --noop) noop=$2; shift 2 ;;
         --licenses) extra=$2; shift 2 ;;
+        --sources) sources=$2; shift 2 ;;
         --natron-testing) testing=1; shift ;;
         *) usage ;;
     esac
@@ -81,6 +87,10 @@ else
     version=$(date -u +%Y%m%d)-${commit:0:7}
 fi
 [ -n "$platform" ] && [ -n "$out" ] || usage
+if [ -n "$sources" ] && { [ ! -f "$sources/SOURCES.txt" ] || [ ! -f "$sources/SOURCES-MANIFEST.txt" ]; }; then
+    echo "ERROR: --sources $sources has no SOURCES.txt and SOURCES-MANIFEST.txt (bundle-sources.sh collect)"
+    exit 1
+fi
 if [ -n "$testing" ]; then
     # one Shadertoy: OpenGL only, or OSMesa
     if [ -z "$full" ] || { [ -z "$stgl" ] && [ -z "$stmesa" ]; } || { [ -n "$stgl" ] && [ -n "$stmesa" ]; } ||
@@ -221,6 +231,18 @@ version 2.1 or later). Distortion's PFBarrel (.pfb) file reader contains code
 "Copyright (C) 2011 The Pixel Farm Ltd", distributed under the GPL as part of
 Misc.ofx.
 EOF
+    [ -z "$sources" ] || cat << 'EOF'
+SOURCES.txt says where the complete corresponding source code of these
+bundles is, and sources/SOURCES-MANIFEST.txt lists every source.
+EOF
+}
+
+# add_sources DIR: SOURCES.txt and sources/ of --sources in DIR (an archive's directory, or
+# openfx-misc-testing/), unchanged: SOURCES.txt is also in the source archive that it names
+add_sources() {
+    [ -n "$sources" ] || return 0
+    cp "$sources/SOURCES.txt" "$1/SOURCES.txt"
+    cp -R "$sources" "$1/sources"
 }
 
 # readme NAME CONTENTS: the README.txt of the download NAME, whose bundles are described by CONTENTS
@@ -345,6 +367,8 @@ package() {
     licenses "$work/$name" "$@"
     readme "$name" "$contents" > "$work/$name/README.txt"
     [ "$os" != Windows ] || sed -i 's/$/\r/' "$work/$name/README.txt"
+    add_sources "$work/$name"
+    [ -z "$sources" ] || cp "$sources/SOURCES.txt" "$out/$name.SOURCES.txt"
     rm -f "$out/$name.$ext"
     if [ "$ext" = zip ] && command -v zip > /dev/null; then
         (cd "$work" && zip -qr -X "$out/$name.$ext" "$name")
@@ -354,7 +378,7 @@ package() {
         # COPYFILE_DISABLE: no ._* AppleDouble files (macOS tar)
         (cd "$work" && COPYFILE_DISABLE=1 tar -czf "$out/$name.$ext" "$name")
     fi
-    echo "$out/$name.$ext: $(cd "$work/$name" && echo *.ofx.bundle) + README.txt LICENSE.txt LICENSES/: $(cd "$work/$name/LICENSES" && echo *)"
+    echo "$out/$name.$ext: $(cd "$work/$name" && echo *.ofx.bundle) + README.txt LICENSE.txt LICENSES/${sources:+ SOURCES.txt sources/}: $(cd "$work/$name/LICENSES" && echo *)"
 }
 
 # header_block FILE: the first comment block of FILE (its license), up to the first "*/" line
@@ -467,7 +491,8 @@ Unzip the archive into a directory listed in OFX_PLUGIN_PATH. It contains:
 - Misc.ofx.bundle: the Misc plug-ins
 - CImg.ofx.bundle: the CImg plug-ins
 $testing_shadertoy
-- openfx-misc-testing/: this README.txt, LICENSE.txt and LICENSES/
+- openfx-misc-testing/: this README.txt, LICENSE.txt and LICENSES/${sources:+, SOURCES.txt
+  and sources/ (where the source code is)}
 EOF
     case "$os" in
         Linux) cat << 'EOF'
@@ -513,7 +538,8 @@ if [ -n "$testing" ]; then
     licenses "$out/openfx-misc-testing" "$@"
     testing_readme > "$out/openfx-misc-testing/README.txt"
     [ "$os" != Windows ] || sed -i 's/$/\r/' "$out/openfx-misc-testing/README.txt"
-    echo "$out: $(cd "$out" && echo *.ofx.bundle) + openfx-misc-testing/: README.txt LICENSE.txt LICENSES/: $(cd "$out/openfx-misc-testing/LICENSES" && echo *)"
+    add_sources "$out/openfx-misc-testing"
+    echo "$out: $(cd "$out" && echo *.ofx.bundle) + openfx-misc-testing/: README.txt LICENSE.txt LICENSES/${sources:+ SOURCES.txt sources/}: $(cd "$out/openfx-misc-testing/LICENSES" && echo *)"
     exit 0
 fi
 
