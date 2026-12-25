@@ -25,6 +25,8 @@
 #ifndef OFXMISC_MERGEV3_H
 #define OFXMISC_MERGEV3_H
 
+#include <algorithm> // std::min
+#include <cassert>
 #include <cmath>
 #include <cstddef> // std::size_t
 #include <type_traits>
@@ -551,8 +553,16 @@ mergeRow(bool doAlphaMasking,
     assert( isSeparable(f) );
     constexpr std::size_t kBlock = 64; // as MergeImages2D::mergePixels()
     if ( !takesSupportExtChannels<f, nComponents>(doAlphaMasking) ) {
+        // Alpha masking implies 4 components (alphaMasked())
+        constexpr bool kMaskedInFloat = (nComponents == 4) && masksInFloat(f);
         const bool masked = alphaMasked<f, nComponents>(doAlphaMasking);
-        const bool plain = !masked || masksInFloat(f);
+        const bool plain = !masked || kMaskedInFloat;
+        const auto perPixel = [&](std::size_t first, std::size_t end) {
+            for (std::size_t i = first; i < end; ++i) {
+                mergePixel<f, nComponents>(doAlphaMasking, A + i * nComponents, a[i], B + i * nComponents, b[i],
+                                           dst + i * nComponents);
+            }
+        };
         for (std::size_t first = 0; first < n; first += kBlock) {
             const std::size_t end = (std::min)(n, first + kBlock);
             const std::size_t m = end - first;
@@ -564,15 +574,14 @@ mergeRow(bool doAlphaMasking,
                 ordinary &= mergeAreOrdinary(b + first, m);
             }
             if (!ordinary) {
-                for (std::size_t i = first; i < end; ++i) {
-                    mergePixel<f, nComponents>(doAlphaMasking, A + i * nComponents, a[i], B + i * nComponents, b[i],
-                                               dst + i * nComponents);
-                }
+                perPixel(first, end);
             } else if (masked) {
-                if constexpr ( (nComponents == 4) && masksInFloat(f) ) {
+                if constexpr (kMaskedInFloat) {
                     for (std::size_t i = first; i < end; ++i) {
                         maskedPixelInFloat<f>(A + i * 4, a[i], B + i * 4, b[i], dst + i * 4);
                     }
+                } else {
+                    perPixel(first, end); // not reached: ordinary implies plain
                 }
             } else {
                 // without Alpha masking, Merge 3's own formulas are the same formula of A and B on every channel
