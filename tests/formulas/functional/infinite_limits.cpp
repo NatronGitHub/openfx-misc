@@ -141,16 +141,18 @@ checkMerge3()
 }
 
 // The row inputs of checkMerge3Rows(): n pixels of 4 values (A, B) and their alphas (a, b), ordinary values (from
-// -1 to 3, alphas from -0.5 to 1.5, with zeros, ones, tiny and negative zero values), and in the block of pixels
-// 64 to 127 also infinite, NaN and huge values (and a tiny alpha, whose quotients overflow)
+// -1 to 3, alphas from -0.5 to 1.5, with zeros, ones, tiny, large and negative zero values in A, B and b), in the
+// block of pixels 64 to 127 also infinite, NaN and huge values (and a tiny alpha, whose quotients overflow), and in
+// the block of pixels 128 to 191 pixels whose colors are tiny in A and B, or tiny in one and large in the other
 struct Merge3Rows
 {
     static constexpr std::size_t n = 200;
     std::vector<float> A, B, a, b;
     std::vector<bool> special; // whether the pixel's block (of 64, as MergeV3::mergeRow()) has a special value
+    std::vector<bool> tiny; // whether the pixel's colors are a pair of tinyPairs
 
     Merge3Rows()
-        : A(n * 4), B(n * 4), a(n), b(n), special(n)
+        : A(n * 4), B(n * 4), a(n), b(n), special(n), tiny(n)
     {
         std::uint32_t seed = 725;
         const auto uniform = [&seed](float lo, float hi) {
@@ -171,7 +173,24 @@ struct Merge3Rows
                 A[i * 4 + i % 4] = ordinary[i % 9];
                 b[i] = ordinary[(i / 7) % 9];
             }
+            if (i % 7 == 3) {
+                B[i * 4 + (i + 1) % 4] = ordinary[(i / 7) % 9];
+            }
             special[i] = (i >= 64) && (i < 128);
+        }
+        // the colors (not the alphas) of every fifth pixel of the third block: products such as 2AB and A A + B B
+        // underflow in float where the result doesn't
+        const float tinyPairs[][2] = {
+            { 1e-30f, 1e-30f }, { 1e-30f, 3e-30f }, { 1e-25f, 1e-30f }, { 1e-20f, 1e-20f }, { 1e-38f, 2e-38f },
+            { 1e17f, 1e-30f }, { 1e-30f, 1e17f }, { 1e-30f, 1.f }, { 0.5f, 1e-30f },
+        };
+        for (std::size_t k = 0; k < 9; ++k) {
+            const std::size_t i = 128 + 5 * k;
+            for (int c = 0; c < 3; ++c) {
+                A[i * 4 + c] = tinyPairs[k][0];
+                B[i * 4 + c] = tinyPairs[k][1];
+            }
+            tiny[i] = true;
         }
         for (std::size_t k = 0; k < 7; ++k) {
             const std::size_t i = 64 + 9 * k;
@@ -225,7 +244,11 @@ checkMerge3Row(const Merge3Rows& in,
             if ( std::isnan(e) || std::isnan(r) || std::isinf(e) || std::isinf(r) || in.special[i] ) {
                 ok = ( std::isnan(e) && std::isnan(r) ) || (e == r);
             } else {
-                const double scale = (std::max)( { 1., std::abs(e), std::abs( (double)A[j] ), std::abs( (double)B[j] ),
+                // relative to the result where the colors are tiny, or tiny and large (Merge3Rows::tiny), with a
+                // floor of the smallest subnormal float; else to the largest of 1, the result and the inputs
+                const double scale = ( in.tiny[i] && ( (nComponents == 4) || (nComponents == 3) ) && (j % nComponents < 3) ) ?
+                                     (std::max)( std::abs(e), (double)FLT_TRUE_MIN / FLT_EPSILON ) :
+                                     (std::max)( { 1., std::abs(e), std::abs( (double)A[j] ), std::abs( (double)B[j] ),
                                                    std::abs( (double)A[j] * B[j] ) } );
                 const double deviation = std::abs(r - e) / (FLT_EPSILON * scale);
                 largest = (std::max)(largest, deviation);

@@ -230,8 +230,16 @@ channel(const T& Ain,
 
         return ( (mergeLimitValue(A) >= 0.) && (mergeLimitValue(B) >= 0.) ) ? (A + B - 2 * k * A * B) : (A + B);
     case eMergeGeometric:
-
-        return ( (mergeLimitValue(A) > 0.) && (mergeLimitValue(B) > 0.) ) ? ( 2 * k * A * B / divisor(A + B) ) : T(0.);
+        if ( !( (mergeLimitValue(A) > 0.) && (mergeLimitValue(B) > 0.) ) ) {
+            return T(0.);
+        }
+        if constexpr (std::is_same<T, float>::value) {
+            // in float, 2AB underflows where A and B are tiny (both below about 1e-23) but the result, about the
+            // smaller of A and B, doesn't: 2 min(A, B) times max(A, B)/(A + B), which is in [1/2, 1]
+            return 2 * k * minOf(A, B) * ( maxOf(A, B) / (A + B) );
+        } else {
+            return 2 * k * A * B / divisor(A + B);
+        }
     case eMergeHardLight:
 
         return (mergeLimitValue(2 * k * A) < 1.) ? (2 * k * positive(A) * positive(B) ) : ( k - 2 * k * ( k - minOf( A, T(1.) ) ) * ( k - clamp01(B) ) );
@@ -488,12 +496,14 @@ mergePixel(bool doAlphaMasking,
 // Whether the formulas of Alpha masking of the maskable operator f, computed in float on ordinary inputs
 // (kMergeOrdinaryLimit), are within a few ulp of the double ones, as their plain formulas (mergeRow()): all but
 // those that divide by an alpha (color-dodge, soft-light and masksWithGeneralTerm(), whose quotients can overflow
-// the float range where the double formula doesn't) or divide a difference that can cancel by an input
-// (color-burn's (Ab + Ba - ab)/A, which then loses all its digits in float).
+// the float range where the double formula doesn't), divide a difference that can cancel by an input
+// (color-burn's (Ab + Ba - ab)/A, which then loses all its digits in float), or take the square root of a sum of
+// squares (hypot's sqrt(A A + B B), which underflows to 0 in float where A and B are tiny but the result isn't).
 constexpr bool
 masksInFloat(MergingFunctionEnum f)
 {
-    return (f != eMergeColorBurn) && (f != eMergeColorDodge) && (f != eMergeSoftLight) && !masksWithGeneralTerm(f);
+    return (f != eMergeColorBurn) && (f != eMergeColorDodge) && (f != eMergeSoftLight) && (f != eMergeHypot) &&
+           !masksWithGeneralTerm(f);
 }
 
 // Alpha masking on one RGBA pixel (mergePixel()) of an operator of masksInFloat(), whose inputs are ordinary: its
