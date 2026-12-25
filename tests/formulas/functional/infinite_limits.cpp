@@ -19,7 +19,7 @@
 
 // functional_infinite_limits: the per-pixel formulas of Merge 3, Rectangle and Radial (ShapeDraw) and Roto on
 // infinite inputs, without a host (hostDemo reads only finite images, and these plug-ins don't unpremultiply, so
-// a render can't give them an infinite input).
+// a render can't give them an infinite input), and Merge 3's row merge against its per-pixel formulas.
 //
 // What it checks:
 // - Merge 3 keeps an infinite input, and where its double formula makes a NaN from inputs that are not NaN
@@ -27,6 +27,11 @@
 //   value M (MergeLimit): with Alpha masking, an infinity divided by an alpha keeps its weight in a divisor
 //   (Color Dodge), an absolute value (Difference) and a square root (Hypot); without it, the SupportExt
 //   operators (Over, Multiply, Minus); finite inputs give the formula;
+// - Merge 3's row merge (MergeV3::mergeRow()) gives the per-pixel results (MergeV3::mergePixel()) for every
+//   separable operator, with and without Alpha masking, on RGBA, RGB and Alpha rows of several blocks, into a
+//   separate row and in place (into B): exactly on the blocks that hold an infinite, NaN or huge value, and on
+//   the others (whose plain formulas are computed in float) within a few ulp of the largest of 1, |A|, |B|, |AB|
+//   and the result, with the same NaNs and infinities;
 // - Rectangle and Radial: an infinite Source under an opaque shape gives the shape color (not inf * 0 = NaN),
 //   is kept where the shape is not opaque, and Premultiply by a zero weight gives 0;
 // - Roto's Premultiply: a zero alpha gives 0 for an infinite source, a zero source stays 0 for an infinite
@@ -41,10 +46,14 @@
 // the preconditions of MergeLimit (asserts in ofxsMerging.h) are checked in every build, Release included
 #undef NDEBUG
 
+#include <algorithm>
 #include <cassert>
 #include <cfloat>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <utility>
+#include <vector>
 
 #include "Merge/MergeV3.h"
 #include "Rectangle/ShapeDraw.h"
@@ -131,6 +140,133 @@ checkMerge3()
     check(merge3Red<eMergeDifference>(true, NAN, 1.f, 0.5f, 1.f), NAN, "Merge 3 Difference masked: NaN stays NaN");
 }
 
+// The row inputs of checkMerge3Rows(): n pixels of 4 values (A, B) and their alphas (a, b), ordinary values (from
+// -1 to 3, alphas from -0.5 to 1.5, with zeros, ones, tiny and negative zero values), and in the block of pixels
+// 64 to 127 also infinite, NaN and huge values (and a tiny alpha, whose quotients overflow)
+struct Merge3Rows
+{
+    static constexpr std::size_t n = 200;
+    std::vector<float> A, B, a, b;
+    std::vector<bool> special; // whether the pixel's block (of 64, as MergeV3::mergeRow()) has a special value
+
+    Merge3Rows()
+        : A(n * 4), B(n * 4), a(n), b(n), special(n)
+    {
+        std::uint32_t seed = 725;
+        const auto uniform = [&seed](float lo, float hi) {
+            seed = seed * 1664525u + 1013904223u;
+
+            return lo + (hi - lo) * static_cast<float>(seed >> 8) / 16777216.f;
+        };
+        const float ordinary[] = { 0.f, -0.f, 1.f, 0.5f, 1e-30f, 1e17f, -1e17f, 2.f, -1.f };
+        const float specials[] = { INFINITY, -INFINITY, NAN, FLT_MAX, -FLT_MAX, 1e30f, 1e-40f };
+        for (std::size_t i = 0; i < n; ++i) {
+            for (int c = 0; c < 4; ++c) {
+                A[i * 4 + c] = uniform(-1.f, 3.f);
+                B[i * 4 + c] = uniform(-1.f, 3.f);
+            }
+            a[i] = uniform(-0.5f, 1.5f);
+            b[i] = uniform(-0.5f, 1.5f);
+            if (i % 7 == 0) {
+                A[i * 4 + i % 4] = ordinary[i % 9];
+                b[i] = ordinary[(i / 7) % 9];
+            }
+            special[i] = (i >= 64) && (i < 128);
+        }
+        for (std::size_t k = 0; k < 7; ++k) {
+            const std::size_t i = 64 + 9 * k;
+            A[i * 4 + k % 4] = specials[k];
+            B[(i + 4) * 4 + (k + 1) % 4] = specials[(k + 3) % 7];
+            a[i + 2] = specials[(k + 5) % 7];
+        }
+    }
+};
+
+// The checks of one operator f on nComponents components (Alpha masking on or off): its row merge, into a separate
+// row and in place, against mergePixel() on each pixel. Returns the largest deviation on the ordinary blocks, in
+// units of FLT_EPSILON times the largest of 1, |A|, |B|, |AB| and the result.
+template <OFX::MergeImages2D::MergingFunctionEnum f, int nComponents>
+double
+checkMerge3Row(const Merge3Rows& in,
+               bool alphaMasking)
+{
+    const std::size_t n = Merge3Rows::n;
+    // the inputs in nComponents components: the first ones of each pixel, the alpha last (as Merge's processor)
+    std::vector<float> A(n * nComponents), B(n * nComponents), expected(n * nComponents);
+    for (std::size_t i = 0; i < n; ++i) {
+        for (int c = 0; c < nComponents; ++c) {
+            const int from = (nComponents == 1) ? 3 : c;
+            A[i * nComponents + c] = in.A[i * 4 + from];
+            B[i * nComponents + c] = in.B[i * 4 + from];
+        }
+    }
+    // the alphas: those of the pixels (RGBA and Alpha, whose only value is the alpha), else (RGB) in.a and in.b
+    std::vector<float> a(in.a), b(in.b);
+    if (nComponents != 3) {
+        for (std::size_t i = 0; i < n; ++i) {
+            a[i] = A[i * nComponents + nComponents - 1];
+            b[i] = B[i * nComponents + nComponents - 1];
+        }
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+        MergeV3::mergePixel<f, nComponents>(alphaMasking, &A[i * nComponents], a[i], &B[i * nComponents], b[i],
+                                            &expected[i * nComponents]);
+    }
+    double largest = 0.;
+    for (int inPlace = 0; inPlace < 2; ++inPlace) {
+        std::vector<float> rowA(a), rowB(b), Bcopy(B), dst(n * nComponents, -12345.f);
+        float* out = inPlace ? Bcopy.data() : dst.data();
+        MergeV3::mergeRow<f, nComponents>(alphaMasking, A.data(), rowA.data(), Bcopy.data(), rowB.data(), out, n);
+        for (std::size_t j = 0; j < n * nComponents; ++j) {
+            const std::size_t i = j / nComponents;
+            const double e = expected[j];
+            const double r = out[j];
+            bool ok;
+            if ( std::isnan(e) || std::isnan(r) || std::isinf(e) || std::isinf(r) || in.special[i] ) {
+                ok = ( std::isnan(e) && std::isnan(r) ) || (e == r);
+            } else {
+                const double scale = (std::max)( { 1., std::abs(e), std::abs( (double)A[j] ), std::abs( (double)B[j] ),
+                                                   std::abs( (double)A[j] * B[j] ) } );
+                const double deviation = std::abs(r - e) / (FLT_EPSILON * scale);
+                largest = (std::max)(largest, deviation);
+                ok = deviation <= 4.;
+            }
+            ++gChecks;
+            if (!ok) {
+                ++gFailures;
+                if (gFailures <= 20) {
+                    std::printf("FAIL: Merge 3 row, operator %d, %d components, Alpha masking %d, %s: pixel %zu, value %zu:"
+                                " %.9g, per pixel %.9g (A %.9g, a %.9g, B %.9g, b %.9g)\n", (int)f, nComponents, (int)alphaMasking,
+                                inPlace ? "in place" : "separate", i, j % nComponents, r, e, A[j], a[i], B[j], b[i]);
+                }
+            }
+        }
+    }
+
+    return largest;
+}
+
+template <int... ops>
+void
+checkMerge3Rows(std::integer_sequence<int, ops...>)
+{
+    using namespace OFX::MergeImages2D;
+    const Merge3Rows in;
+    double largest = 0.;
+    const auto checkOp = [&](auto op) {
+        constexpr MergingFunctionEnum f = static_cast<MergingFunctionEnum>(decltype(op)::value);
+        if constexpr ( (f != eMergeHue) && (f != eMergeSaturation) && (f != eMergeColor) && (f != eMergeLuminosity) ) {
+            for (int masking = 0; masking < 2; ++masking) {
+                largest = (std::max)( { largest, checkMerge3Row<f, 4>(in, masking), checkMerge3Row<f, 3>(in, masking),
+                                        checkMerge3Row<f, 1>(in, masking) } );
+            }
+        }
+    };
+    ( checkOp( std::integral_constant<int, ops>() ), ... );
+    std::printf("Merge 3 rows: the largest deviation of the plain formulas is %.2f FLT_EPSILON (of the largest of 1, |A|,"
+                " |B|, |AB| and the result)\n", largest);
+}
+
 void
 checkShapeDraw()
 {
@@ -173,6 +309,7 @@ int
 main()
 {
     checkMerge3();
+    checkMerge3Rows( std::make_integer_sequence<int, OFX::MergeImages2D::eMergeXOR + 1>() );
     checkShapeDraw();
     checkRoto();
     std::printf("%d checks, %d failed\n", gChecks, gFailures);
