@@ -758,6 +758,10 @@ private:
         for (int c = 0; c < nComponents; ++c) {
             copyMerged = copyMerged && _outputChannels[nComponents > 1 ? c : 3];
         }
+        // otherwise, B's pixels in the Output's components (pixelInComponents), kept from the first pass for the
+        // mask-and-mix step, so that B is read once; hasB: whether B has the pixel
+        std::vector<PIX> rowBSrc(copyMerged ? 0 : n * nComponents);
+        std::vector<unsigned char> hasB(copyMerged ? 0 : n);
         // the first A input
         const Image* const imgA0 = _srcImgAs.empty() ? NULL : _srcImgAs[0];
         const int nCompsA0 = _srcImgAs.empty() ? 0 : _srcNCompsAs[0];
@@ -771,6 +775,12 @@ private:
                 const int x = procWindow.x1 + static_cast<int>(k);
                 float* tmpPix = &rowDst[k * nComponents];
                 const PIX *srcPixB = MergeComponents::pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(_srcImgB ? _srcImgB->getPixelAddress(x, y) : NULL), _srcNCompsB, bufB );
+                if (!copyMerged) {
+                    hasB[k] = (srcPixB != NULL);
+                    if (srcPixB) {
+                        std::copy(srcPixB, srcPixB + nComponents, &rowBSrc[k * nComponents]);
+                    }
+                }
                 if (bAlone) {
                     // B alone: the checked output channels are B's channels whose B checkbox is on, else 0,
                     // and the unchecked output channels are B's (issue #328; matches tests/nuke). Before,
@@ -881,7 +891,7 @@ private:
                     dstPix += nComponents;
                     continue;
                 }
-                const PIX *srcPixB = MergeComponents::pixelInComponents<PIX, nComponents, maxValue>( static_cast<const PIX *>(_srcImgB ? _srcImgB->getPixelAddress(x, y) : NULL), _srcNCompsB, bufB );
+                const PIX *srcPixB = hasB[k] ? &rowBSrc[k * nComponents] : NULL;
                 ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, srcPixB, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe,
                                                                  ofxsMaskClampFromMajor(_majorVersion, kVersionMaskClamp) );
                 for (int c = 0; c < nComponents; ++c) {
