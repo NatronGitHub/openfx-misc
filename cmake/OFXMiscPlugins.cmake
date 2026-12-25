@@ -42,7 +42,8 @@
 # - LINK_GL: its own code calls OpenGL (an overlay), without a SupportExt component that links it;
 # - FFT: uses CImg/CImgFFTConvolve.h (its bundle gets the FFT licence, e.g. Licence_pocketfft.txt);
 # - POCKETFFT: includes pocketfft_hdronly.h itself (SupportExt's supportext_pocketfft(),
-#   single-threaded); its bundle gets Licence_pocketfft.txt (property OFXMISC_POCKETFFT);
+#   single-threaded); its bundle gets Licence_pocketfft.txt (property OFXMISC_POCKETFFT), as does
+#   the bundle of a plug-in whose SupportExt components use pocketfft (GRAINFIT);
 # - OPENMP: compiled with OpenMP (not with MSVC), plus the SupportExt component OPENMP
 #   (ofxsOpenMP.cpp, OFX::ofxsPinOpenMPRuntime(); property OFXMISC_OPENMP);
 # - the CImg ones (DIR CImg/...) also get CImg/CImgFilter.cpp and OPENMP.
@@ -168,7 +169,7 @@ ofxmisc_plugin(Gamma ID net.sf.openfx.GammaPlugin COMPONENTS THREADS)
 ofxmisc_plugin(Glint ID net.sf.openfx.Glint COMPONENTS THREADS)
 ofxmisc_plugin(GodRays ID net.sf.openfx.GodRays COMPONENTS THREADS TRANSFORM3X3 TRANSFORM_INTERACT SHUTTER)
 ofxmisc_plugin(Grade ID net.sf.openfx.GradePlugin COMPONENTS THREADS)
-ofxmisc_plugin(Grain ID net.sf.openfx.GrainPlugin COMPONENTS THREADS)
+ofxmisc_plugin(Grain ID net.sf.openfx.GrainPlugin COMPONENTS THREADS GRAINFIT RECTANGLE_INTERACT)
 ofxmisc_plugin(Histogram ID net.sf.openfx.Histogram COMPONENTS THREADS)
 ofxmisc_plugin(HSVTool ID net.sf.openfx.HSVToolPlugin COMPONENTS THREADS LUT RECTANGLE_INTERACT)
 ofxmisc_plugin(HueCorrect ID net.sf.openfx.HueCorrect COMPONENTS THREADS LUT LINK_GL)

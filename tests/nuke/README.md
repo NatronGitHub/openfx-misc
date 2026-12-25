@@ -165,7 +165,9 @@ The tests of a plug-in run in the order of its
   `$NUKE_PATH` init files, so the reference gets only Nuke's own knob
   defaults (`plugins/knobdefaults.py`). Without a working Nuke, the whole
   session is skipped.
-- pytest (MacPorts: `/opt/local/bin/pytest-3.11`). pytest-xdist is
+- pytest, with numpy and OpenImageIO for the Grain statistics cases
+  (MacPorts: `/opt/local/bin/pytest-3.14`, from py314-pytest, py314-numpy
+  and py314-openimageio; MacPorts has no py311-openimageio). pytest-xdist is
   optional; two Non-Commercial sessions can run at the same time, so
   `-n 2` works (do not use more).
 

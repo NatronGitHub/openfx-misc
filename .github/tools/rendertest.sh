@@ -474,6 +474,22 @@ pfm("dsnoise.pfm", 128, 96, dsnoise)
 pfm("dsnoise.alpha.pfm", 128, 96,
     lambda x, y, c: 0.3 + 0.6 * y / 95. + 0.06 * (((x * 104729 + y * 7919) % 1013) / 1013. - 0.5), 1)
 pfm("dsmask.alpha.pfm", 128, 96, lambda x, y, c: x / 127., 1)
+# grainclean.pfm, grainsample.pfm: 128x128 PF for Grain's Analyze Sample, a horizontal ramp from 0.15 to 0.6, and
+# that ramp plus grain: in each channel, uniform pseudo-random values (random.Random, the same on every platform)
+# summed over 3x3 pixels and scaled to a variance of 1, times 0.1 L + 0.02 at the ramp's level L
+def _grain_inputs():
+    import random
+    w = 128
+    rng = random.Random(706)
+    n = [[rng.random() - 0.5 for _ in range((w + 2) * (w + 2))] for _ in range(3)]
+    def ramp(x, y, c):
+        return 0.15 + 0.45 * x / (w - 1.)
+    def grain(x, y, c):
+        # 9 values of variance 1/12
+        return sum(n[c][(y + j) * (w + 2) + x + i] for j in range(3) for i in range(3)) / 0.75 ** 0.5
+    pfm("grainclean.pfm", w, w, ramp)
+    pfm("grainsample.pfm", w, w, lambda x, y, c: ramp(x, y, c) + (0.1 * ramp(x, y, c) + 0.02) * grain(x, y, c))
+_grain_inputs()
 # dstile.pfm: a 400x200 PF black picture with two 4x4 white squares, at x 186 (inside the tile of the
 # DenoiseSharpen tile case below, near its right edge) and x 300 (101 pixels to the right of the tile:
 # the coefficients of the coarsest level near the tile edge depend on it with the B3 spline and an

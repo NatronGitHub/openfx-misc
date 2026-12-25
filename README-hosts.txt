@@ -284,7 +284,9 @@ Caveats/Bugs:
 - images fetched with clipGetImage from kOfxActionInstanceChanged (e.g. on a button press) have the
   right bounds but garbage content, so DenoiseSharpen's Analysis does not work, and neither do
   MinColor's Find Pixel Delta buttons, which fetch the image the same way. Source:
-  https://github.com/NatronGitHub/openfx-misc/issues/46 (Resolve 14).
+  https://github.com/NatronGitHub/openfx-misc/issues/46 (Resolve 14). GrainOFX's Analyze Sample
+  fetches its Sample and SampleClean images the same way, so it is expected not to work there either
+  (unconfirmed: not run on Resolve).
 - OpenGL overlays are drawn too small (as in Fusion): the plug-ins with overlays have a "HiDPI"
   checkbox. Source: https://github.com/NatronGitHub/openfx-misc/issues/46.
 
