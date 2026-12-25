@@ -530,6 +530,12 @@ jobs:
         # (-j: half as many test cases at a time as cores, their output in order)
         run: |
           .github/tools/rendertest.sh -j "$(( $(nproc) / 2 > 1 ? $(nproc) / 2 : 1 ))" install
+      - name: Test rendertest.sh without the Templates bundle
+        # its renders skipped (not failed) in a copy of the install without Templates.ofx.bundle,
+        # and passed in the install itself (BUILD_TEMPLATES=ON above, so a missing bundle fails:
+        # --require-templates); under a minute
+        timeout-minutes: 5
+        run: .github/tools/tests/regression/rendertest-templates-test.sh --require-templates install
       - name: Smoke test (hostDemo, all plug-ins)
         # Renders every plug-in with its default parameters, in its most general
         # context (--quick: general, else filter; nightly.yml renders both), at each

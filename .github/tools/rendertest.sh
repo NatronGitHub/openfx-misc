@@ -32,8 +32,8 @@
 # RENDERTEST_KEEP_IMAGES=1 also keeps its output images (out.*). The status is "label (depth)|"
 # followed by ok=1 or ok=0 (whether the render passed its checks, before the known bugs and the
 # expected errors are applied), ref=failed (a reference render failed: not rendered, no report) or
-# skipped (no OpenGL, no generator context, no --transform-edges, or no Invert for a changed:CLIP
-# copy: not rendered, no report).
+# skipped (no OpenGL, no generator context, no --transform-edges, no Invert for a changed:CLIP
+# copy, or no Templates bundle: not rendered, no report).
 # .github/tools/crc-compare.sh uses it to check that two builds render bit-identical outputs.
 # The plugins are the *.ofx.bundle found under the DIRs, e.g. a CMake install prefix
 # (cmake --install build --prefix DIR). A bundle found twice is an error.
@@ -1025,6 +1025,18 @@ if ! hostdemo invprobe.log -p net.sf.openfx.Invert --describe invprobe.json &&
 fi
 rm -f invprobe.log invprobe.json
 
+# Is the Templates bundle installed (-DBUILD_TEMPLATES=ON, off by default)? Without it, the renders of
+# its model plug-ins (rendertest.d/Templates.sh) are skipped, not failed, as for Invert above: hostDemo's
+# "plug-in ... not found" says so; any other failure of the probe leaves tpl_ok=1.
+templates_ids="net.sf.openfx.SimpleFilter net.sf.openfx.MixableFilter net.sf.openfx.MaskableFilter"
+tpl_ok=1
+if ! hostdemo tplprobe.log -p net.sf.openfx.SimpleFilter --describe tplprobe.json &&
+       grep -q -E -e '^Error: plug-in .* not found' tplprobe.log; then
+    tpl_ok=0
+    echo "note: the Templates bundle is not installed (-DBUILD_TEMPLATES=ON): its renders are skipped"
+fi
+rm -f tplprobe.log tplprobe.json
+
 # The renders, one per line: "label|plugin id|context|depths|expected output|
 # known bug|hostDemo arguments" (no quotes in the arguments: they are split
 # into words). depths: * for byte, short and float. The plugins all support
@@ -1121,11 +1133,11 @@ keep_render() {
 # links to the input files). Prints their results, and writes the failed, known-bug (XFAIL) and
 # skipped renders to the file "results", one per line ("failed|NAME", "xfailed|NAME",
 # "skipped|NAME"), and the number of the renders skipped for each reason: no OpenGL ("gl_skipped|N"),
-# no --transform-edges ("te_skipped|N"), no generator context ("gen_skipped|N") and no Invert for a
-# changed:CLIP copy ("inv_skipped|N").
+# no --transform-edges ("te_skipped|N"), no generator context ("gen_skipped|N"), no Invert for a
+# changed:CLIP copy ("inv_skipped|N") and no Templates bundle ("tpl_skipped|N").
 render_case() {
     local t=$1 n=$2
-    local failed=() xfailed=() skipped=() gl_skipped=0 te_skipped=0 gen_skipped=0 inv_skipped=0
+    local failed=() xfailed=() skipped=() gl_skipped=0 te_skipped=0 gen_skipped=0 inv_skipped=0 tpl_skipped=0
     IFS='|' read -r label id ctx depths expect bug args <<< "$t"
     [ "$depths" != '*' ] || depths="byte short float"
     case "$bug" in debug:*) [ $debug = 1 ] && bug=${bug#debug:} || bug= ;; esac
@@ -1242,6 +1254,12 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
             keep_render skipped
             continue
         fi
+        if [ $tpl_ok = 0 ] && [[ " $templates_ids " == *" $id "* ]]; then
+            printf 'SKIP  %-26s the Templates bundle is not installed (-DBUILD_TEMPLATES=ON)\n' "$name"
+            skipped+=("$name") tpl_skipped=$((tpl_skipped + 1))
+            keep_render skipped
+            continue
+        fi
         # the reference reports of this render only (RENDERTEST_KEEP keeps them)
         rm -f full.json ref-*.json
         refs=("frames=$frames" "views=$views" "gpu=$gpu" "nonfinite=$nonfinite") refok=1
@@ -1347,6 +1365,7 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
         echo "te_skipped|$te_skipped"
         echo "gen_skipped|$gen_skipped"
         echo "inv_skipped|$inv_skipped"
+        echo "tpl_skipped|$tpl_skipped"
     } > results
 }
 
@@ -1375,7 +1394,7 @@ for t in "${tests[@]}"; do
 done
 
 # add_results FILE: add the results of a test case (the "results" file of render_case) to the totals
-failed=() xfailed=() skipped=() gl_skipped=0 te_skipped=0 gen_skipped=0 inv_skipped=0
+failed=() xfailed=() skipped=() gl_skipped=0 te_skipped=0 gen_skipped=0 inv_skipped=0 tpl_skipped=0
 add_results() {
     local kind x
     while IFS='|' read -r kind x; do
@@ -1387,6 +1406,7 @@ add_results() {
             te_skipped) te_skipped=$((te_skipped + x)) ;;
             gen_skipped) gen_skipped=$((gen_skipped + x)) ;;
             inv_skipped) inv_skipped=$((inv_skipped + x)) ;;
+            tpl_skipped) tpl_skipped=$((tpl_skipped + x)) ;;
         esac
     done < "$1"
 }
@@ -1474,6 +1494,7 @@ why=
 [ $gen_skipped = 0 ] || why="$why, $gen_skipped no generator context"
 [ $te_skipped = 0 ] || why="$why, $te_skipped no --transform-edges"
 [ $inv_skipped = 0 ] || why="$why, $inv_skipped no Invert"
+[ $tpl_skipped = 0 ] || why="$why, $tpl_skipped no Templates bundle"
 why=${why#, }
 echo
 echo "rendertest: $((n - ${#failed[@]} - ${#xfailed[@]} - ${#skipped[@]})) passed, ${#xfailed[@]} known bugs (XFAIL), ${#failed[@]} failed, ${#skipped[@]} skipped${why:+ ($why)}, $n renders in $(( $(date +%s) - start ))s"
