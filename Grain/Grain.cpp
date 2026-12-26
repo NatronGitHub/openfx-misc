@@ -194,7 +194,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamSampleFrameRange "sampleFrameRange"
 #define kParamSampleFrameRangeLabel "Frame Range"
-#define kParamSampleFrameRangeHint "The first and last frames analyzed (both included, within the Sample's frame range). When the Sample input is connected while this is 1-1 (its default), it is set to the Sample's frame range from the current frame, at most as many frames as the analysis can take with the rectangle (256 with 256 x 256). A host that can't fetch other frames than the current one gives only the current frame."
+#define kParamSampleFrameRangeHint "The first and last frames analyzed (both included, within the Sample's frame range). When the Sample input is connected while this is 1-1 (its default), it is set to the Sample's whole frame range; a range of more than 65536 frames gets 65536 of them, from the current frame. The analysis reads one frame at a time, so a longer range takes more time but no more memory, and it can be cancelled. A host that can't fetch other frames than the current one gives only the current frame."
 
 #define kParamAnalyzeSample "analyzeSample"
 #define kParamAnalyzeSampleLabel "Analyze Sample"
