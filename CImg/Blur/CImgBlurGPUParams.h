@@ -56,6 +56,7 @@ typedef struct CImgBlurGPUPassParams
     float scaleUp; // the weights are scaled by 1 / scaleUp, an exact power of two
     float wHi; // cimgBlurGPUReduce: the weight of each sample, 1 / f, scaled, as hi + lo
     float wLo;
+    int idx32; // 1 if every buffer of the pass has fewer than 2^31 samples: the fast paths index in 32 bits
 } CImgBlurGPUPassParams;
 
 // cimgBlurGPUFinish: the channels that render() changed from the blurred image, the others from the temporary image,

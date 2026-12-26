@@ -2631,6 +2631,13 @@ public:
         p.edgeLo = a.edgeLo;
         p.edgeHi = a.edgeHi;
         p.procMask = procMask;
+        // the kernels' fast paths index in 32 bits when every buffer of the pass is small enough
+        auto fits32 = [](const GPUBuffer& b) {
+                          const OfxsGPUImageDesc& d = b.desc();
+
+                          return static_cast<long long>(d.y2 - d.y1) * d.rowStride < (1LL << 31);
+                      };
+        p.idx32 = (fits32(in) && fits32(result)) ? 1 : 0;
         if (a.kind == GPUAxis::Kind::eSum) {
             const GPUBuffer w = gpuWeights(render, a.weights, &p.scaleUp);
             render.launch( GPUKernels::CImgBlurKernels, "cimgBlurGPUSum", p, { in, w, ofxsGPUOutput(result) }, out );
@@ -2661,6 +2668,7 @@ public:
         const GPUBuffer lowLo = render.scratch(lowRect, nComponents);
         const GPUBuffer blurredHi = render.scratch(blurredRect, nComponents);
         const GPUBuffer blurredLo = render.scratch(blurredRect, nComponents);
+        p.idx32 = (p.idx32 && fits32(lowHi) && fits32(blurredHi)) ? 1 : 0;
         // reduceLine(): the mean of the f samples, each of weight 1/f
         {
             const std::optional<GPUWeightTable> t = ofxsGPUWeightTable( std::vector<double>(a.f, 1. / a.f) );
@@ -2763,7 +2771,9 @@ public:
         if (doMasking && neumann && !insideSource) {
             // the CPU render copies the source, with its nearest pixels outside its bounds, where whole rows or
             // columns at the edges of the render window are masked out (render(): processWindow), but takes the
-            // source (black outside its bounds) where the mask is 0 within it: renderGPU() does only the latter
+            // source (black outside its bounds) where the mask is 0 within it: renderGPU() does only the latter.
+            // The latter is right (an unprocessed pixel is the input as it is); this decline goes once the CPU
+            // render is fixed (its copies outside processWindow then use the black boundary, as the mask-mix does)
             gpuFail("a mask and the Nearest boundary outside the source's bounds");
         }
 

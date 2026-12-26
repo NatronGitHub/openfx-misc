@@ -56,6 +56,18 @@ cimgBlurGPUAccInit(void)
     return a;
 }
 
+// a + w v for finite values, the product error-free and rounded once with its small terms (float-float)
+OFXS_GPU_FUNC OfxsGPUFF
+cimgBlurGPUFFMulAdd(OfxsGPUFF a,
+                    OfxsGPUFF w,
+                    OfxsGPUFF v)
+{
+    const OfxsGPUFF p = ofxsGPUTwoProd(w.hi, v.hi);
+    const float t = fma( w.hi, v.lo, fma(w.lo, v.hi, p.lo) );
+
+    return ofxsGPUFFAdd( a, ofxsGPUTwoSum(p.hi, t) );
+}
+
 // adds w v, for the scaled weight w and the sample v (float-float values; an infinite or NaN v is in v.hi)
 OFXS_GPU_FUNC void
 cimgBlurGPUAccAdd(OFXS_GPU_PRIVATE CImgBlurGPUAcc* a,
@@ -73,10 +85,7 @@ cimgBlurGPUAccAdd(OFXS_GPU_PRIVATE CImgBlurGPUAcc* a,
             a->negInf = 1;
         }
     } else {
-        // w v = w.hi v.hi exactly, plus the small products and its error, rounded once
-        const OfxsGPUFF p = ofxsGPUTwoProd(w.hi, v.hi);
-        const float t = fma( w.hi, v.lo, fma(w.lo, v.hi, p.lo) );
-        a->f = ofxsGPUFFAdd( a->f, ofxsGPUTwoSum(p.hi, t) );
+        a->f = cimgBlurGPUFFMulAdd(a->f, w, v);
     }
 }
 
@@ -97,6 +106,25 @@ cimgBlurGPUAccResult(OFXS_GPU_PRIVATE const CImgBlurGPUAcc* a,
     const float hi = a->f.hi * scaleUp;
 
     return ofxsGPUMakeFF( hi, isinf(hi) ? 0.f : a->f.lo * scaleUp );
+}
+
+// the result of a fast-path sum s (cimgBlurGPUFFMulAdd() alone): with finite samples, the same as
+// cimgBlurGPUAccResult() of the accumulator; returns 0 if s is not finite, after which the caller sums again with
+// the accumulator, which gives the infinite and NaN cases (a NaN or an infinity in a sample or a product makes s
+// NaN or infinite, and keeps it so)
+OFXS_GPU_FUNC int
+cimgBlurGPUFastResult(OfxsGPUFF s,
+                      float scaleUp,
+                      OFXS_GPU_PRIVATE OfxsGPUFF* r)
+{
+    if ( !isfinite(s.hi) || !isfinite(s.lo) ) {
+        return 0;
+    }
+    CImgBlurGPUAcc a = cimgBlurGPUAccInit();
+    a.f = s;
+    *r = cimgBlurGPUAccResult(&a, scaleUp);
+
+    return 1;
 }
 
 // the coordinate q along the axis after the edge mode on [lo, hi]: 0 if the sample is black (outside it, with
@@ -192,7 +220,45 @@ OFXS_GPU_KERNEL(cimgBlurGPUSum)(OFXS_GPU_ARG_PARAMS(CImgBlurGPUPassParams, p),
     const OFXS_GPU_INT64 q0 = (p->axis == 0) ? x : y;
     const int o = (p->axis == 0) ? y : x;
     const int r = p->radius;
-    for (int c = 0; c < p->dstDesc.nComponents; ++c) {
+    const int n = p->dstDesc.nComponents;
+    // the fast path: all 2 r + 1 samples inside the image and the edge range, so no edge mode applies; all the
+    // channels per tap (contiguous samples), 32-bit indices, and float-float sums without the non-finite checks
+    int done = 0; // bit c: channel c is written
+    const int lo = (p->axis == 0) ? p->srcDesc.x1 : p->srcDesc.y1;
+    const int hi = (p->axis == 0) ? p->srcDesc.x2 : p->srcDesc.y2;
+    const int olo = (p->axis == 0) ? p->srcDesc.y1 : p->srcDesc.x1;
+    const int ohi = (p->axis == 0) ? p->srcDesc.y2 : p->srcDesc.x2;
+    if ( p->idx32 && p->srcDesc.present && (n == p->srcDesc.nComponents) && (o >= olo) && (o < ohi) &&
+         (q0 - r >= lo) && (q0 + r < hi) && (q0 - r >= p->edgeLo) && (q0 + r <= p->edgeHi) ) {
+        const int step = (p->axis == 0) ? n : p->srcDesc.rowStride;
+        const int x0 = (p->axis == 0) ? (int)q0 - r : o;
+        const int y0 = (p->axis == 0) ? o : (int)q0 - r;
+        int i = (y0 - p->srcDesc.y1) * p->srcDesc.rowStride + (x0 - p->srcDesc.x1) * n;
+        OfxsGPUFF s[4];
+        for (int c = 0; c < 4; ++c) {
+            s[c] = ofxsGPUMakeFF(0.f, 0.f);
+        }
+        for (int k = 0; k <= 2 * r; ++k, i += step) {
+            const OfxsGPUWeight w = weights[k];
+            const OfxsGPUFF wf = ofxsGPUMakeFF(w.hi, w.lo);
+            for (int c = 0; c < n; ++c) {
+                s[c] = cimgBlurGPUFFMulAdd( s[c], wf, ofxsGPUMakeFF(src[i + c], 0.f) );
+            }
+        }
+        const int o32 = (y - p->dstDesc.y1) * p->dstDesc.rowStride + (x - p->dstDesc.x1) * n;
+        for (int c = 0; c < n; ++c) {
+            OfxsGPUFF v = ofxsGPUMakeFF(0.f, 0.f);
+            if ( !( (p->procMask >> c) & 1 ) || cimgBlurGPUFastResult(s[c], p->scaleUp, &v) ) {
+                dst[o32 + c] = ( (p->procMask >> c) & 1 ) ? ofxsGPUFFToFloat(v) : 0.f;
+                done |= 1 << c;
+            }
+        }
+    }
+    // the general path: the edge mode per sample, and the channels the fast path left (a non-finite sum)
+    for (int c = 0; c < n; ++c) {
+        if ( (done >> c) & 1 ) {
+            continue;
+        }
         float v = 0.f;
         if ( (p->procMask >> c) & 1 ) {
             CImgBlurGPUAcc a = cimgBlurGPUAccInit();
@@ -257,7 +323,37 @@ OFXS_GPU_KERNEL(cimgBlurGPUBlurReduced)(OFXS_GPU_ARG_PARAMS(CImgBlurGPUPassParam
     const int dx = (p->axis == 0) ? 1 : 0;
     const int dy = 1 - dx;
     const int r = p->radius;
-    for (int c = 0; c < p->dstDesc.nComponents; ++c) {
+    const int n = p->dstDesc.nComponents;
+    int done = 0; // bit c: channel c is written
+    if (p->idx32) {
+        // the fast path, as in cimgBlurGPUSum (the reads are inside the reduced image)
+        const int step = (p->axis == 0) ? n : p->srcDesc.rowStride;
+        int i = (y - r * dy - p->srcDesc.y1) * p->srcDesc.rowStride + (x - r * dx - p->srcDesc.x1) * n;
+        OfxsGPUFF s[4];
+        for (int c = 0; c < 4; ++c) {
+            s[c] = ofxsGPUMakeFF(0.f, 0.f);
+        }
+        for (int k = 0; k <= 2 * r; ++k, i += step) {
+            const OfxsGPUWeight w = weights[k];
+            const OfxsGPUFF wf = ofxsGPUMakeFF(w.hi, w.lo);
+            for (int c = 0; c < n; ++c) {
+                s[c] = cimgBlurGPUFFMulAdd( s[c], wf, ofxsGPUMakeFF(srcHi[i + c], srcLo[i + c]) );
+            }
+        }
+        const int o32 = (y - p->dstDesc.y1) * p->dstDesc.rowStride + (x - p->dstDesc.x1) * n;
+        for (int c = 0; c < n; ++c) {
+            OfxsGPUFF v = ofxsGPUMakeFF(0.f, 0.f);
+            if ( !( (p->procMask >> c) & 1 ) || cimgBlurGPUFastResult(s[c], p->scaleUp, &v) ) {
+                dstHi[o32 + c] = v.hi;
+                dstLo[o32 + c] = v.lo;
+                done |= 1 << c;
+            }
+        }
+    }
+    for (int c = 0; c < n; ++c) {
+        if ( (done >> c) & 1 ) {
+            continue;
+        }
         OfxsGPUFF v = ofxsGPUMakeFF(0.f, 0.f);
         if ( (p->procMask >> c) & 1 ) {
             CImgBlurGPUAcc a = cimgBlurGPUAccInit();
