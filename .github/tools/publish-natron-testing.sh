@@ -16,6 +16,12 @@
 # interrupted publication are deleted by the next one, but not those of a publication still in
 # progress (a manual run and an automatic one may publish the same asset at the same time). The
 # release notes are rewritten at each publication, so that they list the current assets.
+# The corresponding source of each zip (Natron's https://github.com/NatronGitHub/Natron/issues/3092)
+# goes first: its openfx-misc-testing/sources/ (package-release.sh --sources) is published on this
+# repository's natron-sources release (bundle-sources.sh publish), and a testing artifact without it
+# is an error, published nowhere; then, before the zip, its openfx-misc-testing/SOURCES.txt
+# replaces the asset openfx-misc-build-<PLATFORM>-testing.SOURCES.txt, from which Natron's
+# source-archive.sh published reads the zip's commit (bundle-sources.sh prune, natron-testing.yml).
 #
 # A run cancelled before its jobs uploaded anything, when a newer run of the same workflow on
 # master exists (a push to master superseded by a newer one, whose run then publishes), has
@@ -28,12 +34,15 @@
 #   of nightly.yml (a scheduled or manual run); a skipped run, or a cancelled one with a newer
 #   run, publishes nothing. By default, the latest run of each of the two workflows that has
 #   testing artifacts. A failing gh call fails.
-# Needs gh, with GH_TOKEN (contents: write, actions: read) and GITHUB_REPOSITORY (owner/repo).
+# Needs gh, with GH_TOKEN (contents: write, actions: read) and GITHUB_REPOSITORY (owner/repo), and
+# NATRON_CHECKOUT: Natron's checkout for bundle-sources.sh (tests: BUNDLE_SOURCES_SH, another
+# bundle-sources.sh).
 set -euo pipefail
 # (a failing gh in a command substitution, e.g. in latest_run, fails too)
 shopt -s inherit_errexit
 
 tag=natron_testing
+sources_sh=${BUNDLE_SOURCES_SH:-$(dirname "$0")/bundle-sources.sh}
 repo=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY (owner/repo) is not set}
 [ $# -le 1 ] || { echo "usage: $0 [RUN_ID]"; exit 2; }
 
@@ -184,6 +193,8 @@ for run in $runs; do
 - openfx-misc-build-windows_msvc_x64-testing.zip and openfx-misc-build-windows_msvc_arm64x-testing.zip (Windows, MSVC), and openfx-misc-build-macos_arm64-testing.zip (macOS 14 or later, Apple silicon): replaced every week, by the [weekly builds](https://github.com/$repo/actions/workflows/nightly.yml).
 - openfx-misc-master-windows-*-msvc-<date>-<commit>* and openfx-misc-master-macos-arm64-<date>-<commit>*: the weekly Windows MSVC and macOS arm64 downloads (not testing bundles) and their test results, published by the [weekly builds](https://github.com/$repo/actions/workflows/nightly.yml); dated builds older than 30 days are deleted, except the two latest of each platform.
 
+Source code: SOURCES.txt in each zip and archive, also as <name>.SOURCES.txt next to it; the files openfx-misc-<commit>-* of the [natron-sources](https://github.com/$repo/releases/tag/natron-sources) release, with the upstream files on the natron-sources-upstream-<N> releases, uploaded before the bundles.
+
 They are published by [natron-testing.yml](https://github.com/$repo/actions/workflows/natron-testing.yml). See \"Natron's testing bundles\" in README.md."
         if gh release view "$tag" -R "$repo" > /dev/null 2>&1; then
             gh release edit "$tag" -R "$repo" --notes "$notes" > /dev/null
@@ -205,6 +216,19 @@ They are published by [natron-testing.yml](https://github.com/$repo/actions/work
             [ -d "$work/$run-$p/$b.ofx.bundle" ] || { echo "ERROR: $name has no $b.ofx.bundle"; exit 1; }
         done
         [ -f "$work/$run-$p/openfx-misc-testing/README.txt" ] || { echo "ERROR: $name has no openfx-misc-testing/README.txt"; exit 1; }
+        # the corresponding source first: no zip without it
+        src=$work/$run-$p/openfx-misc-testing
+        if [ ! -f "$src/SOURCES.txt" ] || [ ! -f "$src/sources/SOURCES-MANIFEST.txt" ]; then
+            echo "ERROR: $name has no openfx-misc-testing/SOURCES.txt and sources/ (its corresponding source): not published"
+            exit 1
+        fi
+        "$sources_sh" publish -n "${NATRON_CHECKOUT:?NATRON_CHECKOUT, the checkout of Natron, is not set}" "$src/sources"
+        # then where it is, under a name that Natron's source-archive.sh published reads: before
+        # the zip, so that from the zip's upload on, its commit is published (prune keeps its
+        # folder); if the zip's upload then fails, the job fails, and the old zip stays with the
+        # new SOURCES.txt until the next publication
+        cp "$src/SOURCES.txt" "$work/$name.SOURCES.txt"
+        gh release upload "$tag" -R "$repo" "$work/$name.SOURCES.txt" --clobber
         tmpname=new-$self-$run-$name.zip
         (cd "$work/$run-$p" && zip -qr -X "$work/$tmpname" .)
         # the leftovers of interrupted publications
@@ -220,7 +244,7 @@ They are published by [natron-testing.yml](https://github.com/$repo/actions/work
             echo "::error::renaming $tmpname to $name.zip failed: $name.zip is MISSING from the $tag release (run this workflow again)"
             exit 1
         fi
-        echo "published $name.zip (commit $sha, $workflow run $run)"
+        echo "published $name.zip and $name.SOURCES.txt (commit $sha, $workflow run $run)"
         count=$((count + 1))
     done
 done

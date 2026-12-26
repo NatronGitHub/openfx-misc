@@ -50,6 +50,17 @@ name: Weekly extra builds
 #   only when the jobs that build and test them pass. Retention: the dated assets older than 30
 #   days are deleted, except the two latest builds of each platform. The stable-name assets of
 #   natron_testing (natron-testing.yml) are never deleted by them.
+# - Corresponding source (https://github.com/NatronGitHub/Natron/issues/3092, part of
+#   https://github.com/NatronGitHub/Natron/issues/2664): each build that makes published bundles
+#   (macos's release leg, windows_msvc) lists their sources (.github/tools/bundle-sources.sh
+#   collect, with Natron's tools/license/source-archive.sh at NATRON_SOURCES): SOURCES.txt and
+#   sources/ go into every archive and testing bundle, and <archive>.SOURCES.txt next to each. On
+#   master, the sources and sources_macos jobs then put the source on this repository's own
+#   releases (bundle-sources.sh publish: the folder openfx-misc-<commit> on natron-sources, the
+#   upstream files on natron-sources-upstream-<N>), before publish and publish_macos upload the
+#   packages: no package without its source. natron-testing.yml, which publishes the testing
+#   bundles after the run, deletes the folders whose commit has no bundle left (bundle-sources.sh
+#   prune: the dated packages keep theirs as long as they are published).
 on:
   schedule:
     - cron: '17 3 * * 6' # every Saturday at 03:17 UTC (plug-ins; Natron runs on Sunday)
@@ -87,6 +98,11 @@ env:
   NATRON_TESTING: >-
     ${{ github.repository == 'NatronGitHub/openfx-misc' && github.ref == 'refs/heads/master' &&
     (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+  # The commit of NatronGitHub/Natron (RB-2.6) whose tools/license/source-archive.sh and OSMesa pins
+  # (tools/jenkins/include/scripts/pkg/osmesa.sh) list and publish the corresponding source of the
+  # bundles (bundle-sources.sh): the same in ci.yml, release.yml and natron-testing.yml (update the
+  # four together; NATRON_CI pins the weekly workflows, apart)
+  NATRON_SOURCES: f1f4f421342690297ae74569c6c2caffbf61c04f
 
 defaults:
   run:
@@ -151,7 +167,8 @@ jobs:
       - name: Key inputs
         id: inputs
         run: |
-          # (self covers every file of this commit, nightly.yml and the tools included; not the
+          # (self covers every file of this commit, nightly.yml and the tools included;
+          # natron.sources: the scripts that write SOURCES.txt and sources/; not the
           # OSMESA_INSTALL_RELEASE variable: osmesa is the release, osmesa.<platform> its asset's
           # pinned SHA256, from fetch-osmesa.sh, which fails if it is not listed, e.g. a release
           # before r4, which has no MSVC archive)
@@ -159,6 +176,7 @@ jobs:
           sha_mac=$(.github/tools/fetch-osmesa.sh --sha "$OSMESA_RELEASE" macos14-arm64)
           { echo "self=$GITHUB_SHA"
             git ls-tree HEAD | awk '$2 == "commit" {print "submodule." $4 "=" $3}'
+            echo "natron.sources=$NATRON_SOURCES"
             echo "osmesa=$OSMESA_RELEASE"
             echo "osmesa.windows-msvc-mt-x86_64=$sha"
             echo "osmesa.macos14-arm64=$sha_mac"; } > key-inputs.txt
@@ -404,6 +422,31 @@ jobs:
           done
           (cd symbols && COPYFILE_DISABLE=1 tar -czf "$sym.tar.gz" "$sym")
           ls -l "symbols/$sym.tar.gz"
+      - name: Checkout Natron's source-archive.sh (corresponding source)
+        # published (also on branches, so that a manual run tests it): Natron's tools/license at
+        # NATRON_SOURCES, never a copy, and its OSMesa pins
+        if: matrix.published
+        uses: actions/checkout@v5
+        with:
+          repository: NatronGitHub/Natron
+          ref: ${{ env.NATRON_SOURCES }}
+          path: .natron-sources
+          persist-credentials: false
+          sparse-checkout: |
+            tools/license/source-archive.sh
+            tools/jenkins/include/scripts/pkg/osmesa.sh
+          sparse-checkout-cone-mode: false
+      - name: Corresponding source (SOURCES.txt, sources/)
+        # published: the sources of every shipped bundle (bundle-sources.sh collect), for the
+        # archives below (package-release.sh --sources) and the sources_macos job; the OSMesa
+        # Shadertoy links osmesa-install's OSMESA_RELEASE. No bundle bundles a library (checked
+        # above, and by collect).
+        if: matrix.published
+        run: |
+          .github/tools/bundle-sources.sh collect -n .natron-sources -p macos -a arm64 -m "$OSMESA_RELEASE" -o sources \
+              install-${{ matrix.config }}/OFX/Plugins install-denoisesharpen/OFX/Plugins install-noop/OFX/Plugins \
+              install-shadertoy-osmesa/OFX/Plugins
+          cat sources/SOURCES.txt
       # published, on master (NATRON_TESTING): the steps below run only when every test above has
       # passed, so that only tested bundles and packages are uploaded
       - name: Natron's testing bundles
@@ -411,7 +454,8 @@ jobs:
         if: matrix.published && env.NATRON_TESTING == 'true'
         run: |
           .github/tools/package-release.sh --natron-testing --platform macos-arm64 --out NatronTesting \
-              --full install-${{ matrix.config }}/OFX/Plugins --shadertoy-gl install-${{ matrix.config }}/OFX/Plugins
+              --full install-${{ matrix.config }}/OFX/Plugins --shadertoy-gl install-${{ matrix.config }}/OFX/Plugins \
+              --sources sources
       - name: Upload Natron's testing bundles
         if: matrix.published && env.NATRON_TESTING == 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -430,7 +474,7 @@ jobs:
           .github/tools/package-release.sh --platform macos-arm64 --out dist \
               --full install-${{ matrix.config }}/OFX/Plugins --shadertoy-gl install-${{ matrix.config }}/OFX/Plugins \
               --shadertoy-osmesa install-shadertoy-osmesa/OFX/Plugins \
-              --denoisesharpen install-denoisesharpen/OFX/Plugins --noop install-noop/OFX/Plugins
+              --denoisesharpen install-denoisesharpen/OFX/Plugins --noop install-noop/OFX/Plugins --sources sources
           cp symbols/openfx-misc-symbols-macos-arm64.tar.gz dist/
           .github/tools/weekly-packages.sh macos-arm64 dist weekly test-results/loadtest.txt test-results/unloadtest.txt \
               test-results/rendertest.txt test-results/smoketest.txt test-results/render-shadertoy-osmesa.txt
@@ -445,6 +489,15 @@ jobs:
           # publish_macos must still find it
           retention-days: 4
           compression-level: 0
+      - name: Upload the corresponding source
+        # sources/, which sources_macos publishes
+        if: matrix.published && env.NATRON_TESTING == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: openfx-misc-sources-macos-arm64
+          path: sources
+          if-no-files-found: error
+          retention-days: 4
       - name: Weekly packages uploaded
         id: weekly
         if: matrix.published && env.NATRON_TESTING == 'true'
@@ -706,12 +759,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # (sources: the ARCH of bundle-sources.sh collect, which names the build in the folder
+          # of the commit's sources, apart from ci.yml's MSYS2 UCRT64 build)
           - arch: x64
             msvc: x64
             platform: windows-x86_64-msvc
+            sources: x86_64-msvc
           - arch: arm64x
             msvc: arm64 # the x64-hosted ARM64 cross tools (cl -arm64EC: Arm64EC)
             platform: windows-arm64x-msvc
+            sources: arm64x-msvc
     steps:
       - name: Checkout branch
         uses: actions/checkout@v5
@@ -810,6 +867,32 @@ jobs:
           # 4 days: a job that got no runner is rerun for up to 3 days, and a rerun of
           # windows_msvc_arm must still find it
           retention-days: 4
+      - name: Checkout Natron's source-archive.sh (corresponding source)
+        # Natron's tools/license at NATRON_SOURCES, never a copy, and its OSMesa pins
+        uses: actions/checkout@v5
+        with:
+          repository: NatronGitHub/Natron
+          ref: ${{ env.NATRON_SOURCES }}
+          path: .natron-sources
+          persist-credentials: false
+          sparse-checkout: |
+            tools/license/source-archive.sh
+            tools/jenkins/include/scripts/pkg/osmesa.sh
+          sparse-checkout-cone-mode: false
+      - name: Corresponding source (SOURCES.txt, sources/)
+        # the sources of every shipped bundle (bundle-sources.sh collect, in Git for Windows'
+        # bash), for the archives below (package-release.sh --sources) and the sources job. MSVC's
+        # static runtime: no bundled DLL (checked by msvc-build.sh, and by collect); x64: the OSMesa
+        # Shadertoy links osmesa-install's OSMESA_RELEASE
+        run: |
+          osmesa=() dirs=(msvc/install/OFX/Plugins msvc/install-denoisesharpen/OFX/Plugins msvc/install-noop/OFX/Plugins)
+          if [ "${{ matrix.arch }}" = x64 ]; then
+            osmesa=(-m "$OSMESA_RELEASE")
+            dirs+=(msvc/install-shadertoy-osmesa/OFX/Plugins)
+          fi
+          .github/tools/bundle-sources.sh collect -n .natron-sources -p windows -a ${{ matrix.sources }} "${osmesa[@]}" \
+              -o sources "${dirs[@]}"
+          cat sources/SOURCES.txt
       - name: Package
         # x64: the full set's Shadertoy is the OSMesa one; arm64x: the OpenGL-only one
         run: |
@@ -817,7 +900,7 @@ jobs:
           [ "${{ matrix.arch }}" != x64 ] || osmesa=(--shadertoy-osmesa msvc/install-shadertoy-osmesa/OFX/Plugins)
           .github/tools/package-release.sh --platform ${{ matrix.platform }} --out dist \
               --full msvc/install/OFX/Plugins --shadertoy-gl msvc/install/OFX/Plugins "${osmesa[@]}" \
-              --denoisesharpen msvc/install-denoisesharpen/OFX/Plugins --noop msvc/install-noop/OFX/Plugins
+              --denoisesharpen msvc/install-denoisesharpen/OFX/Plugins --noop msvc/install-noop/OFX/Plugins --sources sources
       - name: Natron's testing bundles
         # Misc, CImg and Shadertoy at the root, and openfx-misc-testing/, as ci.yml's (packaged
         # here, where the build's CImg.h gives CImg's license). x64: the OSMesa Shadertoy, as ci.yml's
@@ -830,7 +913,7 @@ jobs:
           shadertoy=(--shadertoy-gl msvc/install/OFX/Plugins)
           [ "${{ matrix.arch }}" != x64 ] || shadertoy=(--shadertoy-osmesa msvc/install-shadertoy-osmesa/OFX/Plugins)
           .github/tools/package-release.sh --natron-testing --platform ${{ matrix.platform }} --out NatronTesting \
-              --full msvc/install/OFX/Plugins "${shadertoy[@]}"
+              --full msvc/install/OFX/Plugins "${shadertoy[@]}" --sources sources
       - name: Upload Natron's testing bundles
         if: env.NATRON_TESTING == 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -878,6 +961,16 @@ jobs:
           # windows_msvc_arm and publish must still find it
           retention-days: 4
           compression-level: 0
+      - name: Upload the corresponding source
+        # sources/ (x64 and arm64x), which the sources job publishes
+        if: env.NATRON_TESTING == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: openfx-misc-sources-${{ matrix.platform }}
+          path: sources
+          if-no-files-found: error
+          # (as the weekly packages: reruns of sources must still find it)
+          retention-days: 4
 
   # The Windows on Arm load test of the arm64x downloads (windows_msvc), on windows-11-arm: each
   # download (the full set, Shadertoy, DenoiseSharpen, NoOp) is loaded by an ARM64 ofxload from
@@ -988,17 +1081,95 @@ jobs:
           retention-days: 4
           compression-level: 0
 
+  # The corresponding source of the Windows weekly packages and testing bundles (the weekly rules,
+  # above): the openfx-misc-sources-windows-* artifacts of windows_msvc (x64 and Arm64X, one
+  # commit) go to this repository's natron-sources and natron-sources-upstream-<N> releases
+  # (bundle-sources.sh publish), before publish uploads the packages (and natron-testing.yml the
+  # testing bundles, after the run). Only when publish will run: the same needs and condition.
+  # Rolling: no build (publishes the artifacts of this run)
+  sources:
+    name: Publish the corresponding source (Windows)
+    needs: [key_inputs, key, windows_msvc, windows_msvc_arm]
+    if: needs.key_inputs.outputs.publish == 'true'
+    # (the first publication of a commit uploads its archives and the new upstream files, paced
+    # by source-archive.sh, which also waits out GitHub's rate limits)
+    timeout-minutes: 120
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # the natron-sources and natron-sources-upstream-<N> releases
+    steps:
+      - name: Checkout (the script)
+        # pinned by SHA (this job has a write token), as in natron-testing.yml
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/tools
+      - name: Checkout Natron's source-archive.sh
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: NatronGitHub/Natron
+          ref: ${{ env.NATRON_SOURCES }}
+          path: .natron-sources
+          persist-credentials: false
+          sparse-checkout: tools/license/source-archive.sh
+          sparse-checkout-cone-mode: false
+      - name: Download the corresponding source
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: openfx-misc-sources-windows-*
+          path: sources
+      - name: Publish the corresponding source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/tools/bundle-sources.sh publish -n .natron-sources sources/*/
+
+  # The corresponding source of the macOS arm64 weekly packages and testing bundle: as the sources
+  # job, for macos's openfx-misc-sources-macos-arm64, before publish_macos (its needs and condition).
+  # Rolling: no build (publishes the artifacts of this run)
+  sources_macos:
+    name: Publish the corresponding source (macOS)
+    needs: [key_inputs, key, macos]
+    if: ${{ !cancelled() && needs.key_inputs.outputs.publish == 'true' && needs.key.result == 'success' && needs.macos.outputs.pkg == 'true' }}
+    timeout-minutes: 120
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # the natron-sources and natron-sources-upstream-<N> releases
+    steps:
+      - name: Checkout (the script)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/tools
+      - name: Checkout Natron's source-archive.sh
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: NatronGitHub/Natron
+          ref: ${{ env.NATRON_SOURCES }}
+          path: .natron-sources
+          persist-credentials: false
+          sparse-checkout: tools/license/source-archive.sh
+          sparse-checkout-cone-mode: false
+      - name: Download the corresponding source
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: openfx-misc-sources-macos-arm64
+          path: sources
+      - name: Publish the corresponding source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/tools/bundle-sources.sh publish -n .natron-sources sources
+
   # The Windows weekly packages (the weekly rules, above): the pkg-windows-* artifacts of
   # windows_msvc (x64) and windows_msvc_arm (Arm64X), uploaded only after their tests, become
   # dated assets of the natron_testing release, with the build key of each build; then the dated
   # builds of each PREFIX older than 30 days are deleted, except the two latest. Natron's
   # weekly_release.yml, pinned (NATRON_CI, as the key job). Only on master (scheduled and manual
   # runs of this repository), and only when every job in "needs" passed: a failed build or test
-  # publishes nothing, and the last published builds stay.
+  # publishes nothing, and the last published builds stay; nor without their source (sources).
   # Rolling: no build (publishes the artifacts of this run)
   publish:
     name: Publish the weekly packages
-    needs: [key_inputs, key, windows_msvc, windows_msvc_arm]
+    needs: [key_inputs, key, windows_msvc, windows_msvc_arm, sources]
     if: needs.key_inputs.outputs.publish == 'true'
     permissions:
       contents: write # the natron_testing release and its assets
@@ -1016,12 +1187,12 @@ jobs:
   # Windows and the macOS packages don't hold each other back (macOS runners are scarce): it needs
   # only the release leg of the macos matrix, through its pkg output (needs.macos.result is that of
   # every leg), and runs even if another leg failed (!cancelled()). The macOS prefix only: each
-  # publication prunes its own PREFIXes.
+  # publication prunes its own PREFIXes. Only once their source is published (sources_macos).
   # Rolling: no build (publishes the artifacts of this run)
   publish_macos:
     name: Publish the macOS weekly packages
-    needs: [key_inputs, key, macos]
-    if: ${{ !cancelled() && needs.key_inputs.outputs.publish == 'true' && needs.key.result == 'success' && needs.macos.outputs.pkg == 'true' }}
+    needs: [key_inputs, key, macos, sources_macos]
+    if: ${{ !cancelled() && needs.key_inputs.outputs.publish == 'true' && needs.key.result == 'success' && needs.macos.outputs.pkg == 'true' && needs.sources_macos.result == 'success' }}
     permissions:
       contents: write # the natron_testing release and its assets
     uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@6b5d127f2c4a2ba71fd087a40520823c80f462ba # NATRON_CI
