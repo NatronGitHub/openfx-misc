@@ -29,7 +29,9 @@
 # render's: each sample within a relative 1e-5 with an absolute floor of 1e-6, with the same class
 # (finite, NaN, +inf or -inf). The plug-ins that don't render with that API render on the CPU there,
 # and must give the same images too; the summary counts the renders done on the GPU without a CPU
-# retry. Fails if hostDemo has no device of that API.
+# retry. Fails if hostDemo has no device of that API, or if fewer renders than RENDERTEST_GPU_MIN
+# (0 by default) were done on the GPU: a GPU path that declines every render falls back to the CPU,
+# whose images compare equal.
 # RENDERTEST_KEEP=DIR (an empty or new DIR, else an error: the renders of an earlier run would
 # stay mixed in): keep each render's hostDemo --report JSON (with the CRC32 of each output frame
 # and view), the reports of its reference renders (full.json: the full render of a tile case;
@@ -1034,6 +1036,9 @@ case "${RENDERTEST_GPU:-}" in
     ''|require|opencl|metal) ;;
     *) echo "rendertest: RENDERTEST_GPU=$RENDERTEST_GPU: the values are require, opencl and metal"; exit 1 ;;
 esac
+case "${RENDERTEST_GPU_MIN:-0}" in
+    ''|*[!0-9]*) echo "rendertest: RENDERTEST_GPU_MIN=$RENDERTEST_GPU_MIN: a count of renders"; exit 1 ;;
+esac
 # the API of the GPU-vs-CPU comparisons (RENDERTEST_GPU=opencl or metal), and its key in the --report renders
 gpu_api='' gpu_key=''
 case "${RENDERTEST_GPU:-}" in
@@ -1669,5 +1674,9 @@ echo
 echo "rendertest: $((n - ${#failed[@]} - ${#xfailed[@]} - ${#skipped[@]})) passed, ${#xfailed[@]} known bugs (XFAIL), ${#failed[@]} failed, ${#skipped[@]} skipped${why:+ ($why)}, $n renders in $(( $(date +%s) - start ))s"
 if [ ${#failed[@]} -ne 0 ]; then
     printf 'failed: %s\n' "${failed[@]}"
+    exit 1
+fi
+if [ -n "$gpu_api" ] && [ "$gpu_rendered" -lt "${RENDERTEST_GPU_MIN:-0}" ]; then
+    echo "failed: --gpu=$gpu_api: $gpu_rendered renders on the GPU, fewer than RENDERTEST_GPU_MIN=$RENDERTEST_GPU_MIN"
     exit 1
 fi

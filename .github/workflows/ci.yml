@@ -576,10 +576,12 @@ jobs:
         # The plug-ins that render with OpenCL (Blur 5), rendered again with hostDemo --gpu=opencl on
         # PoCL's CPU device, which runs the same OpenCL C kernels as a GPU: each float output within a
         # relative 1e-5 (absolute floor 1e-6) of the CPU render, with the same NaN and infinities
-        # (RENDERTEST_GPU=opencl); about a minute
+        # (RENDERTEST_GPU=opencl); about a minute. RENDERTEST_GPU_MIN: the renders that the GPU path
+        # handles here; fewer would mean that it declined some, whose CPU retries compare equal
         timeout-minutes: 10
         env:
           RENDERTEST_GPU: opencl
+          RENDERTEST_GPU_MIN: 48
           RENDERTEST_ONLY: ^CImgBlur
           OMP_NUM_THREADS: 2
         run: |
