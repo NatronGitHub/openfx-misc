@@ -2762,17 +2762,6 @@ public:
             processA = false;
         }
         const bool neumann = (params.boundary_i == 1);
-        const OfxRectI& srcBounds = src->getBounds();
-        const bool insideSource = srcBounds.x1 <= renderWindow.x1 && renderWindow.x2 <= srcBounds.x2 &&
-                                  srcBounds.y1 <= renderWindow.y1 && renderWindow.y2 <= srcBounds.y2;
-        if (doMasking && neumann && !insideSource) {
-            // the CPU render copies the source, with its nearest pixels outside its bounds, where whole rows or
-            // columns at the edges of the render window are masked out (render(): processWindow), but takes the
-            // source (black outside its bounds) where the mask is 0 within it: renderGPU() does only the latter.
-            // The latter is right (an unprocessed pixel is the input as it is); this decline goes once the CPU
-            // render is fixed (its copies outside processWindow then use the black boundary, as the mask-mix does)
-            gpuFail("a mask and the Nearest boundary outside the source's bounds");
-        }
 
         const GPUImage gSrc( src.get() );
         const GPUImage gDst( dst.get() );
@@ -2794,9 +2783,9 @@ public:
         cp.mm.mixClamp = OFXS_GPU_MIX_CLAMP;
         cp.mm.mix = static_cast<float>(mix);
         if (ofxsMixClamped(mix, MixClampEnum::eMixClamp) == 0.) {
-            // no processing: the source, with the boundary outside its bounds (createPixelCopier())
+            // no processing: the source as it is, black outside its bounds (render()'s copy outside processWindow)
             cp.srcDesc = gSrc.desc();
-            cp.srcBoundary = neumann ? 1 : 0;
+            cp.srcBoundary = 0;
             cp.mm.premult = 0;
             cp.mm.premultInvert = 0;
             cp.mm.domask = 0;

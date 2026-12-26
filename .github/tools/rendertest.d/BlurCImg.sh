@@ -88,6 +88,9 @@ tests+=(
     # pixels that Expand RoD adds (93 to 171, 93 to 155) is beyond the mask, so it is black, and the source is the
     # filtered constant: the mean is the source times 64 x 48 / (78 x 62); the margin repeated the edge pixels
     "CImgBlur Nearest, mask the size of the source|net.sf.cimg.CImgBlur|filter|float|bounds=93,93,171,155+tol=1e-5+mean=0.1270471,0.2540943,0.3811414,0.6352357||-i Source=file:pe.pfm@100,100 -i Mask=file:pe.pfm@100,100 size=5,5 boundary=1 --frames 0"
+    # Mix 0 leaves the source as it is, black outside its bounds, with the Nearest boundary too: the window 96 to
+    # 104 across pe.pfm's corner at (100,100) has 16 of its 64 pixels in the source (0.2, 0.4, 0.6, opaque)
+    "CImgBlur Nearest, mix 0 beyond the source|net.sf.cimg.CImgBlur|filter|float|tol=1e-6+mean=0.05,0.1,0.15,0.25||-i Source=file:pe.pfm@100,100 -i Mask=none mix=0 size=5,5 boundary=1 --frames 0 --window 96,96,104,104"
 )
 # Non-finite samples (nfblur.pfm: R = NaN at (16,8); G = +inf at (36,40) and -inf at (42,40)), blurred by the FIR
 # Gaussian of size 10 with the Nearest boundary: at full resolution (Quality 15) and reduced by 2, 3 and 4 (Quality

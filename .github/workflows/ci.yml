@@ -581,7 +581,7 @@ jobs:
         timeout-minutes: 10
         env:
           RENDERTEST_GPU: opencl
-          RENDERTEST_GPU_MIN: 48
+          RENDERTEST_GPU_MIN: 52
           RENDERTEST_ONLY: ^CImgBlur
           OMP_NUM_THREADS: 2
         run: |
