@@ -73,6 +73,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      (off by default) applies the effect only at the edge of the mask
 // #271, in the current minor versions: an Invert checkbox next to (Un)premult, where there is one
 //      (off by default), divides and re-multiplies by 1 - alpha
+// in the current minor version (2.1, not released): where the mask is 0 over whole rows or columns of the render
+//      window (e.g. beyond the extent of the mask), the source is copied as it is there, black outside its bounds, as
+//      wherever else the mask is 0; with the Nearest boundary, the copy repeated the edge pixels of the source into
+//      the margin that Expand RoD adds, in bands that depended on the extent of the mask and on the tiling
+//      (CImgFilter.h)
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 

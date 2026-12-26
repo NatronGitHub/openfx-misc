@@ -728,7 +728,9 @@ CImgFilterPluginHelper<Params, sourceIsOptional>::render(const OFX::RenderArgume
         premult = false;
     }
 
-    // copy areas of renderWindow that are not within processWindow to dst
+    // copy areas of renderWindow that are not within processWindow to dst: there the mask (or a Mix of 0) leaves
+    // the source as it is, black outside its bounds (boundary 0), as in the masked parts of processWindow (step 5)
+    // and as in isIdentity(); the plug-in's boundary only applies to what the filter reads (step 1)
 
     OfxRectI copyWindowN, copyWindowS, copyWindowE, copyWindowW;
     // top
@@ -756,19 +758,19 @@ CImgFilterPluginHelper<Params, sourceIsOptional>::render(const OFX::RenderArgume
         assert( fred.get() );
         if ( fred.get() ) {
             setupAndCopy(*fred, time, copyWindowN, renderScale, src.get(), mask.get(),
-                         srcPixelData, srcBounds, srcPixelComponents, srcPixelComponentCount, srcBitDepth, srcRowBytes, srcBoundary,
+                         srcPixelData, srcBounds, srcPixelComponents, srcPixelComponentCount, srcBitDepth, srcRowBytes, 0,
                          dstPixelData, dstBounds, dstPixelComponents, dstPixelComponentCount, dstBitDepth, dstRowBytes,
                          premult, premultChannel, mix, maskInvert);
             setupAndCopy(*fred, time, copyWindowS, renderScale, src.get(), mask.get(),
-                         srcPixelData, srcBounds, srcPixelComponents, srcPixelComponentCount, srcBitDepth, srcRowBytes, srcBoundary,
+                         srcPixelData, srcBounds, srcPixelComponents, srcPixelComponentCount, srcBitDepth, srcRowBytes, 0,
                          dstPixelData, dstBounds, dstPixelComponents, dstPixelComponentCount, dstBitDepth, dstRowBytes,
                          premult, premultChannel, mix, maskInvert);
             setupAndCopy(*fred, time, copyWindowW, renderScale, src.get(), mask.get(),
-                         srcPixelData, srcBounds, srcPixelComponents, srcPixelComponentCount, srcBitDepth, srcRowBytes, srcBoundary,
+                         srcPixelData, srcBounds, srcPixelComponents, srcPixelComponentCount, srcBitDepth, srcRowBytes, 0,
                          dstPixelData, dstBounds, dstPixelComponents, dstPixelComponentCount, dstBitDepth, dstRowBytes,
                          premult, premultChannel, mix, maskInvert);
             setupAndCopy(*fred, time, copyWindowE, renderScale, src.get(), mask.get(),
-                         srcPixelData, srcBounds, srcPixelComponents, srcPixelComponentCount, srcBitDepth, srcRowBytes, srcBoundary,
+                         srcPixelData, srcBounds, srcPixelComponents, srcPixelComponentCount, srcBitDepth, srcRowBytes, 0,
                          dstPixelData, dstBounds, dstPixelComponents, dstPixelComponentCount, dstBitDepth, dstRowBytes,
                          premult, premultChannel, mix, maskInvert);
         }

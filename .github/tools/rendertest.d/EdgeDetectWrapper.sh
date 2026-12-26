@@ -69,4 +69,8 @@ tests+=(
     # the same with the Rotation Invariant detector, whose weights are not integers: they cancel exactly too
     "EdgeDetectWrapperCImg infinity through the pre-blur, Rotation Invariant centre|eu.cimg.EdgeDetectWrapper|general|float|tol=1e-6+mean=0,0,0,0.001||-i Source=file:infmid.pfm+infmid.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 output=0 filter=2 blurSize=10,10 blurQuality=100 --frames 0 --window 32,24,33,25"
     "EdgeDetectWrapperCImg infinity through the reduced pre-blur|eu.cimg.EdgeDetectWrapper|general|float|max=inf,inf,inf,1||-i Source=file:infmid.pfm+infmid.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 output=0 blurSize=20,20 --frames 0"
+
+    # the edges in R, G, B (output=0) expand the RoD; its masked-out margin is black outside the source, as in
+    # the full render (CImgFilter.h; see BlurCImg.sh)
+    "EdgeDetectWrapperCImg masked-out margin tile|eu.cimg.EdgeDetectWrapper|general|float|tile+bounds=99,104,101,120+tol=1e-6+mean=0.1,0.2,0.3,0.5||-i Source=file:pe.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@84,84 output=0 blurSize=4,4 --frames 0 --window 99,104,101,120"
 )

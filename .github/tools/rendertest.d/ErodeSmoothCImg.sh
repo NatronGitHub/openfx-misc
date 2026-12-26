@@ -11,4 +11,8 @@ tests+=(
     "CImgErodeSmooth size 1 quadratic|net.sf.cimg.CImgErodeSmooth|filter|float|tol=1e-4+mean=1,1,1,1||-i Source=file:impulse.pfm -i Mask=none size=1,1 --frames 0 --window 32,24,33,25"
     "CImgErodeSmooth size 0.23 quasi-gaussian|net.sf.cimg.CImgErodeSmooth|filter|float|tol=1e-4+mean=1,1,1,1||-i Source=file:impulse.pfm -i Mask=none size=0.23,0.23 filter=0 --frames 0 --window 32,24,33,25"
     "CImgErodeSmooth signs differ|net.sf.cimg.CImgErodeSmooth|filter|float|tol=1e-4+mean=0,0,0,1||-i Source=file:impulse.pfm -i Mask=none size=5,-5 filter=2 --frames 0 --window 32,23,33,24"
+
+    # with Expand RoD and the Nearest boundary, the masked-out margin is black outside the source, as in the full
+    # render (CImgFilter.h; see BlurCImg.sh)
+    "CImgErodeSmooth Nearest, masked-out margin tile|net.sf.cimg.CImgErodeSmooth|filter|float|tile+bounds=99,104,101,120+tol=1e-6+mean=0.1,0.2,0.3,0.5||-i Source=file:pe.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@84,84 size=5,5 boundary=1 expandRoD=1 --frames 0 --window 99,104,101,120"
 )

@@ -14,4 +14,9 @@ tests+=(
     "EdgeExtend mask 1.5|eu.cimg.EdgeExtend|filter|float|tol=1e-5+mean=0.5,1,1.5,1+max=0.5,1,1.5,1||-i Mask=solid:1.5,1.5,1.5,1.5 -i Source=solid:0.25,0.5,0.75,0.5 edgeExtendSize=0.1"
     "EdgeExtend mask -0.5|eu.cimg.EdgeExtend|filter|float|tol=1e-5+mean=0.25,0.5,0.75,0.5+max=0.25,0.5,0.75,0.5||-i Mask=solid:-0.5,-0.5,-0.5,-0.5 -i Source=solid:0.25,0.5,0.75,0.5 edgeExtendSize=0.1"
     "EdgeExtend 4 mask 1.5|eu.cimg.EdgeExtend|filter|float|tol=1e-5+mean=0.625,1.25,1.875,1.25+max=0.625,1.25,1.875,1.25||-m 4 -i Mask=solid:1.5,1.5,1.5,1.5 -i Source=solid:0.25,0.5,0.75,0.5 edgeExtendSize=0.1"
+
+    # the masked-out margin of the expanded RoD is black outside the source (the Nearest boundary), as in the
+    # full render (CImgFilter.h; see BlurCImg.sh)
+    "EdgeExtend masked-out margin tile|eu.cimg.EdgeExtend|filter|float|tile+bounds=99,104,101,120+tol=1e-6+mean=0.1,0.2,0.3,0.5||-i Source=file:pe.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@84,84 edgeExtendSize=5 --frames 0 --window 99,104,101,120"
+    "EdgeExtend 4 masked-out margin tile|eu.cimg.EdgeExtend|filter|float|tile+bounds=99,104,101,120+tol=1e-6+mean=0.1,0.2,0.3,0.5||-m 4 -i Source=file:pe.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@84,84 edgeExtendSize=5 --frames 0 --window 99,104,101,120"
 )

@@ -84,4 +84,9 @@ tests+=(
     # (the colours outside it are not extended); version 4 (the edges in R, G, B) expands it by 4
     "EdgeDetectCImg alpha sub-format RoD|eu.cimg.EdgeDetect|general|float|bounds=100,50,164,98||-i Source=file:impulse.pfm@100,50 -i Mask=none --frames 0"
     "EdgeDetectCImg 4 sub-format RoD|eu.cimg.EdgeDetect|general|float|bounds=96,46,168,102||-m 4 -i Source=file:impulse.pfm@100,50 -i Mask=none --frames 0"
+
+    # the edges in R, G, B (output=0) expand the RoD; its masked-out margin is black outside the source (the
+    # nearest pixel is repeated outside the image), as in the full render (CImgFilter.h; see BlurCImg.sh)
+    "EdgeDetectCImg masked-out margin tile|eu.cimg.EdgeDetect|filter|float|tile+bounds=99,104,101,120+tol=1e-6+mean=0.1,0.2,0.3,0.5||-i Source=file:pe.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@84,84 output=0 --frames 0 --window 99,104,101,120"
+    "EdgeDetectCImg 4 masked-out margin tile|eu.cimg.EdgeDetect|filter|float|tile+bounds=99,104,101,120+tol=1e-6+mean=0.1,0.2,0.3,0.5||-m 4 -i Source=file:pe.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@84,84 --frames 0 --window 99,104,101,120"
 )
