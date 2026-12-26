@@ -24,7 +24,7 @@
 #
 #   ofxmisc_plugin(<name> [DIR <dir>] ID <ofx id> [COMPONENTS <SupportExt component>...]
 #                  [SOURCES <extra source>...] [PYPLUGS <resource>...] [OPENMP] [DEBUG_ONLY] [FFT]
-#                  [LINK_GL] [NO_ID_CHECK])
+#                  [LINK_GL] [NO_ID_CHECK] [GPU_KERNELS <name>])
 #
 # - <name>: the CMake target and install component of its separate bundle (DIR defaults to it);
 # - ID: names the separate bundle (<ID>.ofx.bundle): the plug-in's OFX identifier, as it is, if
@@ -46,6 +46,9 @@
 #   the bundle of a plug-in whose SupportExt components use pocketfft (GRAINFIT);
 # - OPENMP: compiled with OpenMP (not with MSVC), plus the SupportExt component OPENMP
 #   (ofxsOpenMP.cpp, OFX::ofxsPinOpenMPRuntime(); property OFXMISC_OPENMP);
+# - GPU_KERNELS: the GPU kernels <dir>/<name>.h, in SupportExt's kernel dialect, embedded as
+#   OFX::GPUKernels::<name> (supportext_gpu_kernels(), with <dir> on their include path; property
+#   OFXMISC_GPU_KERNELS); needs the component GPU; CImg plug-ins only, for now;
 # - the CImg ones (DIR CImg/...) also get CImg/CImgFilter.cpp and OPENMP.
 # Group: the first plug-ins go to Misc.ofx.bundle, the CImg ones (DIR CImg/...) to CImg.ofx.bundle.
 ########################################################################
@@ -55,7 +58,7 @@
 # ofxmisc_plugin(): appends "PLUGIN <name> ..." to OFXMISC_<group>_PLUGINS (the arguments of
 # ofx_plugin_bundle_group) and its name to OFXMISC_<group>_NAMES
 function(ofxmisc_plugin NAME)
-  cmake_parse_arguments(PARSE_ARGV 1 _p "OPENMP;DEBUG_ONLY;FFT;POCKETFFT;LINK_GL;NO_ID_CHECK" "DIR;ID" "COMPONENTS;SOURCES;PYPLUGS")
+  cmake_parse_arguments(PARSE_ARGV 1 _p "OPENMP;DEBUG_ONLY;FFT;POCKETFFT;LINK_GL;NO_ID_CHECK" "DIR;ID;GPU_KERNELS" "COMPONENTS;SOURCES;PYPLUGS")
   if(_p_UNPARSED_ARGUMENTS OR NOT _p_ID)
     message(FATAL_ERROR "ofxmisc_plugin(${NAME}): bad arguments (ID is required): ${_p_UNPARSED_ARGUMENTS}")
   endif()
@@ -108,6 +111,12 @@ function(ofxmisc_plugin NAME)
   if(_p_COMPONENTS)
     list(APPEND _args PROPERTIES OFXMISC_SUPPORTEXT_COMPONENTS ${_p_COMPONENTS})
     # (not SUPPORTEXT_COMPONENTS: supportext_add_sources records the components it added there)
+  endif()
+  if(_p_GPU_KERNELS) # <name>: <DIR>/<name>.h, embedded by supportext_gpu_kernels() (CMakeLists.txt)
+    if(NOT "GPU" IN_LIST _p_COMPONENTS OR NOT EXISTS "${PROJECT_SOURCE_DIR}/${_p_DIR}/${_p_GPU_KERNELS}.h")
+      message(FATAL_ERROR "ofxmisc_plugin(${NAME}): GPU_KERNELS ${_p_GPU_KERNELS} needs COMPONENTS GPU and ${_p_DIR}/${_p_GPU_KERNELS}.h")
+    endif()
+    list(APPEND _args PROPERTIES OFXMISC_GPU_KERNELS ${_p_DIR}/${_p_GPU_KERNELS})
   endif()
   if(_p_NO_ID_CHECK) # a prefix + dir ID that no identifier of its sources starts with
     list(APPEND _args NO_ID_CHECK)
