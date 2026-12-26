@@ -55,8 +55,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //              add the Premultiply and Replace parameters (default off: the output is unchanged) (#283);
 //              add the Clip To parameter (#283): the output RoD is the union of the Source and Roto RoDs clipped
 //              to the chosen region, and the pixels outside it are black. The default is No Clip, the output of
-//              version 1.0: Natron's RotoPaint uses this plug-in internally (without a Source, and without setting
-//              Clip To), so that the Format default of Foundry's Roto node would cut its shapes at the project edge
+//              version 1.0, rather than Format; Natron 2.6's RotoPaint, which uses this plug-in internally, sets
+//              No Clip explicitly on its Roto nodes.
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -126,8 +126,8 @@ enum class ClipTypeEnum
     eIntersect,
 };
 
-// No Clip, the output of version 1.0, rather than Format (Foundry's Roto node): Natron's RotoPaint uses this
-// plug-in internally and does not set Clip To (issue #283)
+// No Clip, the output of version 1.0, rather than Format (issue #283); Natron 2.6's RotoPaint sets No Clip
+// explicitly on its internal Roto nodes
 #define kParamClipTypeDefault ClipTypeEnum::eNone
 
 #ifdef OFX_EXTENSIONS_NATRON
@@ -845,8 +845,8 @@ RotoPluginFactory::describeInContext(ImageEffectDescriptor &desc,
 {
     // Source clip only in the filter context
     // create the mandated source clip
-    // always declare the source clip first, because some hosts may consider
-    // it as the default input clip (e.g. Nuke)
+    // always declare the source clip first, because some hosts take the
+    // first clip declared as the default input clip
     ClipDescriptor *srcClip = desc.defineClip(kOfxImageEffectSimpleSourceClipName);
 
     srcClip->addSupportedComponent(ePixelComponentRGBA);
