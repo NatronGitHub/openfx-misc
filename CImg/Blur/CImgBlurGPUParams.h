@@ -59,17 +59,23 @@ typedef struct CImgBlurGPUPassParams
     int idx32; // 1 if every buffer of the pass has fewer than 2^31 samples: the fast paths index in 32 bits
 } CImgBlurGPUPassParams;
 
-// cimgBlurGPUFinish: the channels that render() changed from the blurred image, the others from the temporary image,
-// and the Alpha Threshold
+// cimgBlurGPUFinishMaskMix: the channels that render() changed from the blurred image, the others from the temporary
+// image, and the Alpha Threshold, over the pixels of the render window that the temporary image has (finish); then
+// the premult, the mask and the mix with the source (createTmpToDstCopier(), as ofxsGPUCopyMaskMix with the black
+// boundary), and black and transparent elsewhere in the render window
 typedef struct CImgBlurGPUFinishParams
 {
     OfxsGPUWindow win;
     OfxsGPUImageDesc srcDesc; // the blurred image
     OfxsGPUImageDesc tmpDesc; // the temporary image (cimgBlurGPUPrepare)
+    OfxsGPUImageDesc origDesc; // the source: the mix's, and the input alpha of the reference rule
+    OfxsGPUImageDesc maskDesc;
     OfxsGPUImageDesc dstDesc;
+    OfxsGPUWindow finish;
     int procMask;
     int thresholdChannel; // -1 for none
     float threshold; // the smallest float not below the Alpha Threshold: alpha < threshold as in double
+    OfxsGPUMaskMixParams mm;
 } CImgBlurGPUFinishParams;
 
 #endif // openfx_misc_CImgBlurGPUParams_h

@@ -73,9 +73,9 @@ major version, which saved projects keep. The version decides the filters and pa
   (see [section 6](#6-what-each-plug-in-does-with-the-blur)).
 
 The parameters are read once per render into `CImgBlurParams`
-([getValuesAtTime](CImgBlur.cpp#L2908-L3240)). The Quality is $-1$ for the plug-ins and versions that do not
+([getValuesAtTime](CImgBlur.cpp#L2921-L3253)). The Quality is $-1$ for the plug-ins and versions that do not
 have one, so a single test decides whether the Quality path is used:
-[usesQuality](CImgBlur.cpp#L3944-L3950) is true for Blur 5 with a Quality of 0 or more, with the FIR Gaussian, Box,
+[usesQuality](CImgBlur.cpp#L3957-L3963) is true for Blur 5 with a Quality of 0 or more, with the FIR Gaussian, Box,
 Triangle or Quadratic filter, and no derivative.
 
 ## 2. Sizes and kernels
@@ -95,12 +95,12 @@ whose value halves at $i = s/2$: $s$ is the full width at half maximum. Below $R
 black samples on each side, and computes the derivatives (orders 1 and 2) by centred finite differences. The
 lines are processed in parallel by blocks of 256, and the render can be aborted between two blocks.
 
-**The recursive filters** ([blurRecursiveGaussian](CImgBlur.cpp#L4169-L4195)) are CImg's Young-van
+**The recursive filters** ([blurRecursiveGaussian](CImgBlur.cpp#L4182-L4208)) are CImg's Young-van
 Vliet Gaussian (Young and van Vliet [[1]](#ref-1) (1995), Young, van Vliet and van Ginkel [[2]](#ref-2) (2002),
 with the boundary conditions of Triggs and Sdika [[3]](#ref-3) (2006)) and Deriche quasi-Gaussian (Deriche
 [[4]](#ref-4) (1990)), of standard deviation $\sigma = s/2.4$, close to the
 $s/(2\sqrt{2\ln 2}) = s/2.355$ of a full width $s$. They have infinite support, so a white dot leaves very small
-values far away. **The iterated boxes** ([blurIteratedBox](CImgBlur.cpp#L4199-L4227)) apply CImg's box
+values far away. **The iterated boxes** ([blurIteratedBox](CImgBlur.cpp#L4212-L4240)) apply CImg's box
 filter of width $s$ once (Box), twice (Triangle) or three times (Quadratic).
 
 **The sampled kernels** of Blur 5 ([makeSampledKernel](CImgBlur.cpp#L1740-L1754)) sample continuous
@@ -127,10 +127,10 @@ between them, with a longer tail cropped at $i = 5$.
 
 ![The half kernels of size 3.5](doc/kernels.png)
 
-[blur](CImgBlur.cpp#L4128-L4152) dispatches a full-resolution blur to the family of the filter. A blur too small to
+[blur](CImgBlur.cpp#L4141-L4165) dispatches a full-resolution blur to the family of the filter. A blur too small to
 change the image (a Gaussian of radius 0, or $`\sigma \lt 0.1`$ for the recursive ones) is skipped, and the render
 then returns early, except for Bloom, EdgeExtend and Laplacian, whose result still combines the blur with the
-source ([blurIsSkipped](CImgBlur.cpp#L4058-L4065), [gaussianIsNoOp](CImgBlur.cpp#L4069-L4084)).
+source ([blurIsSkipped](CImgBlur.cpp#L4071-L4078), [gaussianIsNoOp](CImgBlur.cpp#L4082-L4097)).
 
 ## 3. The Quality reduction
 
@@ -179,7 +179,7 @@ flowchart LR
 is where $u(X)$ falls on it (a block centre of an odd $f$), so that an infinite neighbour of weight 0 makes no
 NaN. The x pass
 runs on every line of the image, then the y pass on every column
-([reducedBlur](CImgBlur.cpp#L4099-L4123)). With the FIR Gaussian and $f = 1$, the full-resolution
+([reducedBlur](CImgBlur.cpp#L4112-L4136)). With the FIR Gaussian and $f = 1$, the full-resolution
 [firGaussian](CImgBlur.cpp#L627-L701) does the work instead.
 
 The figure below follows a step edge between pixels 21 and 22 through the three stages, for the FIR Gaussian of
@@ -201,27 +201,27 @@ the image buffer, so the margin that the host adds around the render window does
 skips the samples outside it (Black). The full-resolution filters apply the same convention at the edges of
 the buffer that they receive. EdgeDetectWrapper's erosion is the exception: its input is the edge matte, which can
 extend past the source region of definition (Expand RoD), so it repeats the last pixels of its buffer instead, the
-edge matte clipped to the output region of definition ([erodeBlurStage](CImgBlur.cpp#L4261-L4280)); inside the
+edge matte clipped to the output region of definition ([erodeBlurStage](CImgBlur.cpp#L4274-L4293)); inside the
 source region of definition, the two give the same result.
 
 ## 5. Regions of interest and of definition
 
 The boundary convention says what is read outside the image; the host also needs to know how far the blur reads
-inside it. [getRoI](CImgBlur.cpp#L3408-L3453) pads the requested rectangle by the margin of each axis, and
-[getRegionOfDefinition](CImgBlur.cpp#L3293-L3361) pads the source region by how far the blur
+inside it. [getRoI](CImgBlur.cpp#L3421-L3466) pads the requested rectangle by the margin of each axis, and
+[getRegionOfDefinition](CImgBlur.cpp#L3306-L3374) pads the source region by how far the blur
 spreads it when Expand RoD is checked. Both use the largest blur
-([largestBlurSizes](CImgBlur.cpp#L4013-L4024)): Bloom's last one, of size $s\rho^{n-1}$, where $\rho$ is
+([largestBlurSizes](CImgBlur.cpp#L4026-L4037)): Bloom's last one, of size $s\rho^{n-1}$, where $\rho$ is
 the Ratio and $n$ the Count.
 The margins that the blur reads are:
 
 - the (quasi-)Gaussians: $`\max(3, \lceil 1.5\,s \rceil)`$, plus $2f + 1$ pixels with a reduction
-  ([gaussianMargin](CImgBlur.cpp#L4029-L4033), [reducedBlurMargin](CImgBlur.cpp#L3961-L3964)):
+  ([gaussianMargin](CImgBlur.cpp#L4042-L4046), [reducedBlurMargin](CImgBlur.cpp#L3974-L3977)):
   the reduction and the enlargement each read up to one reduced pixel beyond the kernel;
 - the sampled kernels: $`f\,(R_{s/f} + 2) + 1`$, with $R_{s/f}$ the radius of the kernel of size $s/f$
-  ([sampledBlurMargin](CImgBlur.cpp#L3969-L3980));
-- ErodeBlur 5: the Gaussian margin of its blur size ([erodeBlurMargin](CImgBlur.cpp#L3984-L3995));
+  ([sampledBlurMargin](CImgBlur.cpp#L3982-L3993));
+- ErodeBlur 5: the Gaussian margin of its blur size ([erodeBlurMargin](CImgBlur.cpp#L3997-L4008));
 - the iterated boxes: the box half-width times the number of boxes
-  ([boxIterations](CImgBlur.cpp#L4050-L4053)).
+  ([boxIterations](CImgBlur.cpp#L4063-L4066)).
 
 The blur spreads a pixel less far than it reads, because the extra reduced pixels that the RoI covers only
 complete the blocks at its edges. With the Quality (Blur 5 and ErodeBlur 5), the region of definition is
@@ -241,24 +241,24 @@ from 4 to 14, where the margin that the blur reads is 31. The other filters and 
 margin that the blur reads, as before.
 
 The margins are clamped so that an absurd size cannot overflow an integer. Then, on Natron, Crop To Format
-([cropRoDToFormat](CImgBlur.cpp#L3367-L3403)) clamps the expanded region to the project format, on the sides
+([cropRoDToFormat](CImgBlur.cpp#L3380-L3416)) clamps the expanded region to the project format, on the sides
 where the source was inside the format. A source that already extended past the format is never cropped.
 
 ## 6. What each plug-in does with the blur
 
-The regions fixed, [render](CImgBlur.cpp#L3455-L3599) runs the blur and combines it with the source. Each plug-in
+The regions fixed, [render](CImgBlur.cpp#L3468-L3612) runs the blur and combines it with the source. Each plug-in
 reuses the blur of the previous sections in its own way:
 
 - **Blur** returns the blurred image. With derivatives, computed at a render scale $a$, the result is multiplied
-  by $a$ per order and axis ([derivativeScale](CImgBlur.cpp#L3760-L3782)), because
+  by $a$ per order and axis ([derivativeScale](CImgBlur.cpp#L3773-L3795)), because
   $\frac{d}{dx} f(ax) = a f'(ax)$.
 - **Laplacian** returns the source minus its blur (not the sum of second derivatives).
 - **Sharpen** and **Soften** add to the source ±Amount times the difference $d$ between the source and its
   blur. From version 5, the magnitude of $d$ is first reduced by Minimum and clamped to Maximum
   ([sharpenSoftenDelta](CImgBlur.cpp#L705-L713)).
 - **ChromaBlur** converts the image to the CIE xyY colour space, blurs the chromaticity $(x, y)$ only, and
-  converts back ([rgbToLuminanceChromaticity](CImgBlur.cpp#L3793-L3811),
-  [luminanceChromaticityToRgb](CImgBlur.cpp#L3869-L3884)).
+  converts back ([rgbToLuminanceChromaticity](CImgBlur.cpp#L3806-L3824),
+  [luminanceChromaticityToRgb](CImgBlur.cpp#L3882-L3897)).
 - **Bloom** averages $n$ (the Count) blurs of sizes $s, s\rho, \dots, s\rho^{n-1}$ ($\rho$ the Ratio) of the
   source.
 - **EdgeExtend** blurs the image (premultiplied first if Premult Source is checked) $n$ times ($n$ the Slices) with sizes $s_1, 2 s_1, \dots, n s_1$, where
@@ -266,10 +266,10 @@ reuses the blur of the previous sections in its own way:
   each blur under the previous result.
 - **EdgeDetect** has its own render (gradient filters, then an optional erosion and non-maximum suppression).
 - **EdgeDetectWrapper** runs three stages of the other plug-ins, in this order
-  ([edgeDetectStages](CImgBlur.cpp#L4362-L4383)). The blur of Blur 5 comes first
-  ([blurStage](CImgBlur.cpp#L4233-L4253), with the FIR Gaussian, Blur Quality and the nearest pixel repeated outside
-  the image: [preBlurParams](CImgBlur.cpp#L3252-L3263)). Then come the edges of EdgeDetect 5, with its threshold.
-  Last, the erosion or dilation of ErodeBlur 5, with Blur 0 and Quality 15 ([erodeBlurStage](CImgBlur.cpp#L4261-L4280)),
+  ([edgeDetectStages](CImgBlur.cpp#L4375-L4396)). The blur of Blur 5 comes first
+  ([blurStage](CImgBlur.cpp#L4246-L4266), with the FIR Gaussian, Blur Quality and the nearest pixel repeated outside
+  the image: [preBlurParams](CImgBlur.cpp#L3265-L3276)). Then come the edges of EdgeDetect 5, with its threshold.
+  Last, the erosion or dilation of ErodeBlur 5, with Blur 0 and Quality 15 ([erodeBlurStage](CImgBlur.cpp#L4274-L4293)),
   clamps the edges to $[0, 1]$ (Erode Size 0 leaves them unchanged). So the threshold comes before the erosion. With the detectors that have a
   derivative filter (quasi-Gaussian to Quadratic), Blur Size is the size of that filter, as in EdgeDetect.
 - **ErodeBlur** remaps the blurred mask, as the next section describes.
@@ -330,7 +330,7 @@ up to $r = k_\text{low}/c = 0.92$. Both laws meet at $r = 1$ without a step, wit
 
 **The remap** ([erodeBlurRemap](CImgBlur.cpp#L2070-L2085)) maps each blurred value $v$ to
 $(v - t_0)/(t_1 - t_0)$, clamped to $[0, 1]$. Version 4 keeps a value equal to both thresholds when they are equal
-(instead of 0/0). Version 4's thresholds ([erodeThresholdsV4](CImgBlur.cpp#L3750-L3756)) are the values,
+(instead of 0/0). Version 4's thresholds ([erodeThresholdsV4](CImgBlur.cpp#L3763-L3769)) are the values,
 at $S - \tfrac12$ and $S + \tfrac12$, of a step edge blurred by the triangle filter of width $2|S|$
 ([blurredStep](CImgBlur.cpp#L2094-L2108)).
 
@@ -339,7 +339,7 @@ at $S - \tfrac12$ and $S + \tfrac12$, of a step edge blurred by the triangle fil
 The stages above assume ordinary sizes; a few inputs take other paths.
 
 - A size of 0 (on both axes for ErodeBlur) leaves the image unchanged: the render returns before the blur, and the
-  plug-in reports an identity ([isIdentity](CImgBlur.cpp#L3614-L3679)). Any other ErodeBlur size blurs: as $r$
+  plug-in reports an identity ([isIdentity](CImgBlur.cpp#L3627-L3692)). Any other ErodeBlur size blurs: as $r$
   goes to 0, the blur of width 1 still moves the edge pixels by about 0.056.
 - NaN sizes count as 0. Sizes are clamped, so that the kernel radii and margins stay within an `int`, and the
   factor stays at most `INT_MAX / 4`.
@@ -382,7 +382,7 @@ The plug-in then returns `kOfxStatGPURenderFailed`, and the host renders the fra
 Sharpen, Soften, ChromaBlur, Bloom, ErodeBlur, EdgeExtend and EdgeDetect render on the CPU only, as do Blur's older
 versions.
 
-**The stages.** [renderGPU](CImgBlur.cpp#L2706-L2873) follows the CPU render step by step, so that both read the same
+**The stages.** [renderGPU](CImgBlur.cpp#L2714-L2886) follows the CPU render step by step, so that both read the same
 pixels and give the same values:
 
 1. *Prepare*: the temporary image over the CPU's buffer (the region of interest of the render window, within the
@@ -393,9 +393,10 @@ pixels and give the same values:
    [blurReducedLine](CImgBlur.cpp#L1843-L1857) and [enlargeLine](CImgBlur.cpp#L1865-L1880), one kernel each, with one work
    item per output sample. The blocks are aligned in image coordinates, so a GPU tile gives the same values as a
    CPU one.
-3. *Finish*: the processed channels from the blur, the others from the temporary image, then the Alpha Threshold.
-4. *Copy, mask and mix*: SupportExt's `ofxsGPUCopyMaskMix`, the GPU twin of the CPU's premultiply, mask and mix,
-   over the render window.
+3. *Finish, mask and mix*, one kernel over the render window: the processed channels from the blur, the others
+   from the temporary image, then the Alpha Threshold, then SupportExt's `ofxsGPUPremultMaskMixPix`, the GPU twin
+   of the CPU's premultiply, mask and mix. The pixels of the render window outside the CPU's buffer are black and
+   transparent, as on the CPU.
 
 The kernels, the reduction factor and the thresholds depend only on the parameters: the host side computes them
 once per render, in double, with the CPU's own functions, and uploads them. A render with mix 0 is one copy of the
@@ -419,12 +420,12 @@ largest difference from the CPU render on Metal (Apple M5 Pro) is $1.2 \times 10
 $6 \times 10^{-8}$ absolute, with the same NaN and infinity class in every pixel: well within the relative
 $10^{-5}$ and the absolute floor of $10^{-6}$ that the tests allow.
 
-**What stays on the CPU.** The recursive filters ([blurRecursiveGaussian](CImgBlur.cpp#L4169-L4195), from CImg) are
+**What stays on the CPU.** The recursive filters ([blurRecursiveGaussian](CImgBlur.cpp#L4182-L4208), from CImg) are
 causal and anticausal recurrences along each line, so each line is sequential: one thread per line leaves a few
 thousand threads for a 4K image, too few to fill a GPU. Parallel formulations of linear recurrences exist, which
 split each line into blocks and propagate the block boundaries, as Nehab, Maximo, Lima and Hoppe [[5]](#ref-5)
 (2011) describe for GPUs, but they are a project of their own, with the boundary conditions of Triggs and Sdika
-[[3]](#ref-3) on top. The iterated boxes ([blurIteratedBox](CImgBlur.cpp#L4199-L4227)) are running sums: on a GPU, a
+[[3]](#ref-3) on top. The iterated boxes ([blurIteratedBox](CImgBlur.cpp#L4212-L4240)) are running sums: on a GPU, a
 parallel prefix sum per line, whose float round-off grows with the line length. Both serve the older versions and
 the derivatives. The other plug-ins of the family combine the same passes with per-pixel stages
 ([section 6](#6-what-each-plug-in-does-with-the-blur), [ErodeBlur's remap](#7-erodeblur)), so they can reuse the

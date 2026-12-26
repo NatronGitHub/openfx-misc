@@ -424,11 +424,14 @@ OFXS_GPU_KERNEL(cimgBlurGPUEnlarge)(OFXS_GPU_ARG_PARAMS(CImgBlurGPUPassParams, p
     }
 }
 
-// the processed channels from src, the others from tmp, then the Alpha Threshold: buffers 1 src, 2 tmp, 3 dst (float)
-OFXS_GPU_KERNEL(cimgBlurGPUFinish)(OFXS_GPU_ARG_PARAMS(CImgBlurGPUFinishParams, p),
-                                   OFXS_GPU_ARG_BUFFER(const float, src, 1),
-                                   OFXS_GPU_ARG_BUFFER(const float, tmp, 2),
-                                   OFXS_GPU_ARG_BUFFER(float, dst, 3) OFXS_GPU_KERNEL_IDS)
+// render()'s last steps (CImgBlurGPUFinishParams): buffers 1 src (the blurred image, float), 2 tmp (float), 3 orig,
+// 4 mask, 5 dst
+OFXS_GPU_KERNEL(cimgBlurGPUFinishMaskMix)(OFXS_GPU_ARG_PARAMS(CImgBlurGPUFinishParams, p),
+                                          OFXS_GPU_ARG_BUFFER(const float, src, 1),
+                                          OFXS_GPU_ARG_BUFFER(const float, tmp, 2),
+                                          OFXS_GPU_ARG_BUFFER(const OFXS_GPU_UINT8, orig, 3),
+                                          OFXS_GPU_ARG_BUFFER(const OFXS_GPU_UINT8, mask, 4),
+                                          OFXS_GPU_ARG_BUFFER(OFXS_GPU_UINT8, dst, 5) OFXS_GPU_KERNEL_IDS)
 {
     const int x = p->win.x1 + OFXS_GPU_ID_X;
     const int y = p->win.y1 + OFXS_GPU_ID_Y;
@@ -436,13 +439,42 @@ OFXS_GPU_KERNEL(cimgBlurGPUFinish)(OFXS_GPU_ARG_PARAMS(CImgBlurGPUFinishParams, 
     if ( (x >= p->win.x2) || (y >= p->win.y2) ) {
         return;
     }
-    for (int c = 0; c < p->dstDesc.nComponents; ++c) {
-        float v = ( (p->procMask >> c) & 1 ) ? cimgBlurGPURead(&p->srcDesc, src, x, y, c)
-                                              : cimgBlurGPURead(&p->tmpDesc, tmp, x, y, c);
-        if ( (c == p->thresholdChannel) && (v < p->threshold) ) {
-            v = 0.f;
+    const int n = p->dstDesc.nComponents;
+    if ( (x < p->finish.x1) || (x >= p->finish.x2) || (y < p->finish.y1) || (y >= p->finish.y2) ) {
+        for (int c = 0; c < n; ++c) {
+            ofxsGPUStore(&p->dstDesc, dst, x, y, c, 0.f);
         }
-        dst[ofxsGPUSampleIndex(&p->dstDesc, x, y, c)] = v;
+
+        return;
+    }
+    float v[4] = { 0.f, 0.f, 0.f, 0.f };
+    for (int c = 0; c < n; ++c) {
+        v[c] = ( (p->procMask >> c) & 1 ) ? cimgBlurGPURead(&p->srcDesc, src, x, y, c)
+                                          : cimgBlurGPURead(&p->tmpDesc, tmp, x, y, c);
+        if ( (c == p->thresholdChannel) && (v[c] < p->threshold) ) {
+            v[c] = 0.f;
+        }
+    }
+    // the pixel as ofxsGPUFetchPixel() reads it (RGBA, alpha last)
+    float unp[4];
+    if (n == 1) {
+        unp[0] = 0.f;
+        unp[1] = 0.f;
+        unp[2] = 0.f;
+        unp[3] = v[0];
+    } else {
+        unp[0] = v[0];
+        unp[1] = v[1];
+        unp[2] = (n > 2) ? v[2] : 0.f;
+        unp[3] = (n == 4) ? v[3] : 1.f;
+    }
+    float origPix[4];
+    const int hasOrig = ofxsGPUFetchPixelRaw(&p->origDesc, orig, x, y, origPix);
+    const float maskValue = p->mm.domask ? ofxsGPUMaskSample(&p->maskDesc, mask, x, y) : 0.f;
+    float res[4] = { 0.f, 0.f, 0.f, 0.f };
+    ofxsGPUPremultMaskMixPix(&p->mm, unp, n, ofxsGPUMaxValue(p->dstDesc.depth), hasOrig, origPix, maskValue, res);
+    for (int c = 0; c < n; ++c) {
+        ofxsGPUStore(&p->dstDesc, dst, x, y, c, res[c]);
     }
 }
 

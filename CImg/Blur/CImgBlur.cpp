@@ -2877,15 +2877,18 @@ public:
             fp.thresholdChannel = (n == 1) ? 0 : 3;
             fp.threshold = t;
         }
-        // 3- the processed channels into the temporary image, over the window
-        const GPUBuffer result = render.scratch(window, n);
-        fp.dstDesc = result.desc();
-        render.launch( GPUKernels::CImgBlurKernels, "cimgBlurGPUFinish", fp, { blurred, tmp, ofxsGPUOutput(result) }, window );
-        // 4- premult, mask and mix (createTmpToDstCopier()), over the render window: black outside the window
-        cp.srcDesc = result.desc();
-        cp.srcBoundary = 0;
-        render.launch( GPUKernels::CImgBlurKernels, "ofxsGPUCopyMaskMix", cp, { result, gSrc, gMask, ofxsGPUOutput(gDst) },
-                       renderWindow );
+        // 3- the processed channels into the temporary image, over the window, then 4- premult, mask and mix
+        // (createTmpToDstCopier()) over the render window: black outside the window
+        fp.origDesc = gSrc.desc();
+        fp.maskDesc = gMask.desc();
+        fp.dstDesc = gDst.desc();
+        fp.finish.x1 = window.x1;
+        fp.finish.y1 = window.y1;
+        fp.finish.x2 = window.x2;
+        fp.finish.y2 = window.y2;
+        fp.mm = cp.mm;
+        render.launch( GPUKernels::CImgBlurKernels, "cimgBlurGPUFinishMaskMix", fp,
+                       { blurred, tmp, gSrc, gMask, ofxsGPUOutput(gDst) }, renderWindow );
     } // renderGPU
 
     // EdgeDetect version 5: the Alpha output changes neither the colours nor the RoD, so the
