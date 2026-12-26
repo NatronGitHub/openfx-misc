@@ -4927,7 +4927,7 @@ private:
     const bool _edgeDetectV5; // EdgeDetect version 5: the Sum multichannel operation, and the version 5 defaults
     const bool _edgeDetectWrapper; // EdgeDetectWrapper: EdgeDetect version 5 with a pre-blur and a post-erosion
     const bool _laplacianSizeZeroIdentity; // Laplacian version 5: a Size of 0 leaves the image unchanged
-    const bool _gpuBlur; // Blur version 5: renders on the GPU (renderGPU()) where gpuCanRender()
+    const bool _gpuBlur; // Blur version 5: renders on the GPU (renderGPU()) where updateGPUSupport() declares it
     DoubleParam *_sharpenSoftenAmount;
     DoubleParam *_sharpenSoftenMinimum;
     DoubleParam *_sharpenSoftenMaximum;
