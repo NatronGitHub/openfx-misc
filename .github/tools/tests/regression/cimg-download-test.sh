@@ -1,37 +1,74 @@
 #!/bin/bash
-# Regression test of cimg_download() (cmake/OFXMiscCImgDownload.cmake), offline: cmake -P scripts
-# download file:// URLs, with no delay between the attempts (CIMG_DOWNLOAD_DELAYS "0;0").
+# Regression test of the CImg downloads (cmake/OFXMiscCImg.cmake), offline: cmake -P scripts call
+# SupportExt's supportext_download() (SupportExt/cmake/SupportExtDownload.cmake, whose own retries
+# SupportExt's functional_download tests) as OFXMiscCImg.cmake calls it, on file:// URLs, with no
+# wait between the attempts (SUPPORTEXT_DOWNLOAD_DELAYS "0;0": 3 attempts).
 # What it checks:
-# - a URL that can't be downloaded (a missing file) is tried 3 times, then fails with the download
-#   error, "after 3 attempts" and the hint (the network), not the pin's, and leaves no file;
-# - a download with the wrong content is tried 3 times too, then fails with the checksum mismatch,
-#   naming the expected checksum and the pin to check, without the network hint, and leaves no file;
-# - fewer than 2 delays in CIMG_DOWNLOAD_DELAYS is a clear error;
+# - each download of OFXMiscCImg.cmake gives GitHub's URL, then the jsDelivr mirror, its own pin's
+#   name (CIMG_SHA256 for CImg.h, INPAINT_SHA256 for plugins/inpaint.h) and CIMG_DOWNLOAD_BYPASS;
+# - GitHub's URL missing and the mirror good: the file is fetched from the mirror at the first
+#   attempt;
+# - every URL missing: 3 attempts, then an error that names the pin and gives the hint
+#   (-DBUILD_CIMG_PLUGINS=OFF), and no file is left;
+# - a download with the wrong content (a bad pin): an error with the checksum found and the one
+#   expected, and no file is left;
 # - a good download succeeds at the first attempt and gives the file.
 # A transient HTTP error of raw.githubusercontent.com failed a configure before the retries
 # (https://github.com/NatronGitHub/openfx-misc/actions/runs/51772545713).
-# Usage: .github/tools/tests/regression/cimg-download-test.sh (from anywhere; needs cmake and grep)
+# Usage: .github/tools/tests/regression/cimg-download-test.sh (from anywhere; needs cmake, grep and
+# the SupportExt submodule)
 set -eo pipefail
 
-module=$(cd "$(dirname "$0")/../../../.." && pwd)/cmake/OFXMiscCImgDownload.cmake
+top=$(cd "$(dirname "$0")/../../../.." && pwd)
+module=$top/SupportExt/cmake/SupportExtDownload.cmake
+cimg=$top/cmake/OFXMiscCImg.cmake
+[ -f "$module" ] || { echo "FAIL: no $module (git submodule update --init --recursive)"; exit 1; }
 work=$(mktemp -d "${TMPDIR:-/tmp}/cimg-download-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 fail=0
+
+# OFXMiscCImg.cmake's hint, as it sets it
+bypass_line=$(grep -E '^set\(CIMG_DOWNLOAD_BYPASS ' "$cimg" || true)
+if [ -z "$bypass_line" ] || ! grep -q -- '-DBUILD_CIMG_PLUGINS=OFF' <<< "$bypass_line"; then
+    echo "FAIL: $cimg sets no CIMG_DOWNLOAD_BYPASS with -DBUILD_CIMG_PLUGINS=OFF"
+    fail=1
+fi
+# its two downloads, each from GitHub then the mirror, with the pin's name and the hint
+# (each call on a line of its own, cut to its length: its NAME has parentheses)
+calls=$(tr -s ' \n' '  ' < "$cimg" | sed 's/supportext_download(/\
+&/g' | grep '^supportext_download(' | cut -c1-400 || true)
+for f in CImg.h:CIMG_SHA256 plugins/inpaint.h:INPAINT_SHA256; do
+    pin=${f#*:}
+    f=${f%:*}
+    # shellcheck disable=SC2016 # (the CMake variables, literally)
+    if ! grep -F "URLS \"\${CIMG_URL}/$f\" \"\${CIMG_MIRROR_URL}/$f\"" <<< "$calls" |
+            grep -F 'BYPASS "${CIMG_DOWNLOAD_BYPASS}"' | grep -qF "($pin of CImg/CImgVersion.mk)"; then
+        echo "FAIL: $cimg has no supportext_download() of $f from CIMG_URL then CIMG_MIRROR_URL, with $pin and the hint"
+        fail=1
+    fi
+done
+grep -qE '^set\(CIMG_MIRROR_URL "https://cdn\.jsdelivr\.net/gh/dtschump/CImg@\$\{CIMGVERSION\}"\)' "$cimg" ||
+    { echo "FAIL: $cimg: CIMG_MIRROR_URL is not jsDelivr's copy of CIMGVERSION"; fail=1; }
 
 printf 'the header\n' > "$work/good.h"
 good_sha=$(cmake -E sha256sum "$work/good.h" | cut -d' ' -f1)
 wrong_sha=0000000000000000000000000000000000000000000000000000000000000000
 
-# run NAME URL SHA256 [DELAYS]: cimg_download(URL $work/NAME.out SHA256 TEST_SHA256 "the hint"), with
-# CIMG_DOWNLOAD_DELAYS DELAYS (default "0 0"), its output in $work/NAME.log, its exit status in $status
+# run NAME SHA256 URL...: supportext_download() of the URLs to $work/NAME.out, with OFXMiscCImg.cmake's
+# hint and a NAME that names the pin; its output in $work/NAME.log, its exit status in $status
 run() {
-    cat > "$work/$1.cmake" <<CMAKE
-set(CIMG_DOWNLOAD_DELAYS ${4:-0 0})
+    local name=$1 sha=$2 urls="" u
+    shift 2
+    for u in "$@"; do urls="$urls \"$u\""; done
+    cat > "$work/$name.cmake" <<CMAKE
+set(SUPPORTEXT_DOWNLOAD_DELAYS 0 0)
 include("$module")
-cimg_download("$2" "$work/$1.out" "$3" "TEST_SHA256" "the hint")
+$bypass_line
+supportext_download(URLS $urls FILE "$work/$name.out" SHA256 "$sha"
+  NAME "CImg.h at test (CIMG_SHA256 of CImg/CImgVersion.mk)" BYPASS "\${CIMG_DOWNLOAD_BYPASS}")
 CMAKE
     status=0
-    cmake -P "$work/$1.cmake" > "$work/$1.log" 2>&1 || status=$?
+    cmake -P "$work/$name.cmake" > "$work/$name.log" 2>&1 || status=$?
 }
 # expect NAME PATTERN...: each ERE PATTERN is in $work/NAME.log, its lines joined (CMake wraps the
 # text of an error at spaces)
@@ -47,56 +84,47 @@ expect() {
         fi
     done
 }
-# lacks NAME PATTERN: the ERE PATTERN is not in $work/NAME.log, its lines joined
-lacks() {
-    if grep -Eq -- "$2" <<< "$(tr -s ' \n' '  ' < "$work/$1.log")"; then
-        echo "FAIL $1: '$2' in its output"
-        fail=1
-    fi
-}
-# attempts NAME N: N attempts were made
-attempts() {
+# fetches NAME N: N fetches were tried
+fetches() {
     local n
-    n=$(grep -c 'Downloading .* (attempt [0-9] of 3)' "$work/$1.log" || true)
+    n=$(grep -c 'Fetching .* (attempt [0-9] of 3)' "$work/$1.log" || true)
     if [ "$n" != "$2" ]; then
-        echo "FAIL $1: $n attempts, expected $2"
+        echo "FAIL $1: $n fetches, expected $2"
         fail=1
     fi
 }
-# nofile NAME: neither the file nor its temporary copy is left
+# nofile NAME: neither the file nor its partial copy is left
 nofile() {
-    if [ -e "$work/$1.out" ] || [ -e "$work/$1.out.tmp" ]; then
+    if [ -e "$work/$1.out" ] || [ -e "$work/$1.out.part" ]; then
         echo "FAIL $1: a file was left"
         fail=1
     fi
 }
 
-run missing "file://$work/missing.h" "$good_sha"
+run mirror "$good_sha" "file://$work/missing.h" "file://$work/good.h"
+[ "$status" -eq 0 ] || { echo "FAIL mirror: cmake -P failed:"; sed 's/^/  | /' "$work/mirror.log"; fail=1; }
+fetches mirror 2
+expect mirror 'good\.h \(attempt 1 of 3\)'
+cmp -s "$work/good.h" "$work/mirror.out" || { echo "FAIL mirror: not the mirror's file"; fail=1; }
+
+run missing "$good_sha" "file://$work/missing.h" "file://$work/missing2.h"
 [ "$status" -ne 0 ] || { echo "FAIL missing: cmake -P succeeded"; fail=1; }
-attempts missing 3
-expect missing 'could not download it' 'retrying in 0 s' 'after 3 attempts' 'the hint'
-lacks missing 'check the pin'
+fetches missing 6
+expect missing 'Could not download CImg\.h at test \(CIMG_SHA256 of CImg/CImgVersion\.mk\) after 3 attempts' \
+    'missing\.h: curl error' 'missing2\.h: curl error' '-DBUILD_CIMG_PLUGINS=OFF'
 nofile missing
 
-run wrong "file://$work/good.h" "$wrong_sha"
+run wrong "$wrong_sha" "file://$work/good.h"
 [ "$status" -ne 0 ] || { echo "FAIL wrong: cmake -P succeeded"; fail=1; }
-attempts wrong 3
-expect wrong "checksum mismatch: got $good_sha, expected TEST_SHA256=$wrong_sha" 'after 3 attempts' \
-    'not the one that TEST_SHA256 pins: check the pin'
-lacks wrong 'the hint'
+fetches wrong 3
+expect wrong "wrong file: sha256 $good_sha \([0-9]+ bytes\), expected $wrong_sha" 'CIMG_SHA256 of CImg/CImgVersion\.mk'
 nofile wrong
 
-run delays "file://$work/good.h" "$good_sha" 0
-[ "$status" -ne 0 ] || { echo "FAIL delays: cmake -P succeeded"; fail=1; }
-attempts delays 0
-expect delays 'CIMG_DOWNLOAD_DELAYS needs 2 delays'
-nofile delays
-
-run good "file://$work/good.h" "$good_sha"
+run good "$good_sha" "file://$work/good.h"
 [ "$status" -eq 0 ] || { echo "FAIL good: cmake -P failed:"; sed 's/^/  | /' "$work/good.log"; fail=1; }
-attempts good 1
+fetches good 1
 cmp -s "$work/good.h" "$work/good.out" || { echo "FAIL good: not the downloaded file"; fail=1; }
-[ ! -e "$work/good.out.tmp" ] || { echo "FAIL good: the temporary copy was left"; fail=1; }
+[ ! -e "$work/good.out.part" ] || { echo "FAIL good: the partial copy was left"; fail=1; }
 
 if [ $fail -eq 0 ]; then
     echo "cimg-download-test: all passed"
