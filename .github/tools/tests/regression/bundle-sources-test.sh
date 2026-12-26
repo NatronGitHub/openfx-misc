@@ -34,10 +34,11 @@ fail=0
 ok() { echo "ok: $*"; }
 bad() { echo "FAIL: $*"; fail=1; }
 
-# the source tree: CImgVersion.mk and SupportExt's pocketfft.cmake of this checkout
+# the source tree: CImgVersion.mk and SupportExt's pocketfft.cmake of this checkout, with the
+# SupportExtDownload.cmake that it includes
 mkdir -p "$work/src/CImg" "$work/src/SupportExt/cmake"
 cp "$top/CImg/CImgVersion.mk" "$work/src/CImg/"
-cp "$top/SupportExt/cmake/pocketfft.cmake" "$work/src/SupportExt/cmake/"
+cp "$top/SupportExt/cmake/pocketfft.cmake" "$top/SupportExt/cmake/SupportExtDownload.cmake" "$work/src/SupportExt/cmake/"
 cimg=$(sed -n 's/^CIMGVERSION *= *//p' "$top/CImg/CImgVersion.mk" | tr -d '\r')
 cimg_sha=$(sed -n 's/^CIMG_SHA256 *= *//p' "$top/CImg/CImgVersion.mk" | tr -d '\r')
 mkdir -p "$work/bundles/Misc.ofx.bundle/Contents/MacOS"

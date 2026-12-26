@@ -95,6 +95,9 @@ on:
       - '!natron_testing'
       # the release of the tutorials' assets (plates, footage), not a version
       - '!tutorial-assets'
+      # the releases of the bundles' corresponding source (bundle-sources.sh), not versions
+      - '!natron-sources'
+      - '!natron-sources-upstream-*'
     # Files that no job here reads. A run is skipped only when every changed file is ignored. Pull
     # requests and merge groups have no paths-ignore: a workflow that a path filter skips reports no
     # check at all, and a required check that is never reported blocks the merge (and the merge queue)
@@ -434,9 +437,10 @@ jobs:
       - name: Test check-cimg-patches.sh (offline)
         # the weekly CImg check (nightly.yml) with stub curl and git (issue #457)
         run: .github/tools/tests/regression/check-cimg-patches-test.sh
-      - name: Test cimg_download's retries (offline)
-        # CImg.h's download (cmake/OFXMiscCImgDownload.cmake) on file:// URLs: 3 attempts on an error or
-        # a checksum mismatch, then a clear error
+      - name: Test the CImg downloads (offline)
+        # cmake/OFXMiscCImg.cmake's calls of SupportExt's supportext_download() on file:// URLs: GitHub
+        # then the jsDelivr mirror, retried on errors or a checksum mismatch (3 attempts with the test's
+        # SUPPORTEXT_DOWNLOAD_DELAYS 0;0, 5 in a configure), then a clear error
         run: .github/tools/tests/regression/cimg-download-test.sh
       - name: Test crc-compare.sh (offline)
         # on hand-made kept renders, with a stub rendertest.sh (issue #485)

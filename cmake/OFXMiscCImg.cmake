@@ -50,10 +50,16 @@ endif()
 cimg_mk_var(CIMG_SHA256 _cimg_sha256)
 cimg_mk_var(INPAINT_SHA256 _inpaint_sha256)
 cimg_mk_var(CIMG_PATCHES_FROM CIMG_PATCHES_FROM)
+# the files' URLs at CIMGVERSION, in the order the download tries them: GitHub's raw file, then the
+# jsDelivr CDN's copy of the same commit, on other servers (as SupportExt's pocketfft: a CI runner
+# that raw.githubusercontent.com refuses for minutes); the SHA-256 check makes the mirror safe
 set(CIMG_URL "https://raw.githubusercontent.com/dtschump/CImg/${CIMGVERSION}")
+set(CIMG_MIRROR_URL "https://cdn.jsdelivr.net/gh/dtschump/CImg@${CIMGVERSION}")
+set(CIMG_DOWNLOAD_BYPASS "Check the network connection and configure again, or configure with -DBUILD_CIMG_PLUGINS=OFF.")
 
-# cimg_download(): download and check a file, with retries
-include("${CMAKE_CURRENT_LIST_DIR}/OFXMiscCImgDownload.cmake")
+# supportext_download(): a download from several URLs, checked against its SHA-256, with retries
+# (SupportExt's cmake/SupportExtDownload.cmake, also included by SupportExt.cmake)
+include("${OFXMISC_SUPPORTEXT_DIR}/cmake/SupportExtDownload.cmake")
 
 # CImg.h is patched with the scripts of openfx-gmic (CImg/patches, see CImgVersion.mk): CIMG_PATCHES,
 # in this order, whatever the FFT (CImg.h is the same for every FFT). Each runs as
@@ -136,8 +142,10 @@ if(NOT EXISTS "${CIMG_DIR}/Inpaint/inpaint.h")
     message(FATAL_ERROR "patch is required to prepare CImg/Inpaint/inpaint.h")
   endif()
   # the download, before the patch, is checked against INPAINT_SHA256 (CImgVersion.mk)
-  cimg_download("${CIMG_URL}/plugins/inpaint.h" "${CIMG_DIR}/Inpaint/inpaint.h" "${_inpaint_sha256}"
-    "INPAINT_SHA256 (CImg/CImgVersion.mk)")
+  supportext_download(URLS "${CIMG_URL}/plugins/inpaint.h" "${CIMG_MIRROR_URL}/plugins/inpaint.h"
+    FILE "${CIMG_DIR}/Inpaint/inpaint.h" SHA256 "${_inpaint_sha256}"
+    NAME "CImg's plugins/inpaint.h at ${CIMGVERSION} (INPAINT_SHA256 of CImg/CImgVersion.mk)"
+    BYPASS "${CIMG_DOWNLOAD_BYPASS}")
   execute_process(COMMAND "${PATCH_EXECUTABLE}" -p0 -d "${CIMG_DIR}"
     INPUT_FILE "${CIMG_DIR}/Inpaint/inpaint.h.patch"
     RESULT_VARIABLE _patch_result)
@@ -158,7 +166,10 @@ if(NOT EXISTS "${CIMG_DIR}/CImg.h")
   file(REMOVE_RECURSE "${_cimg_tmp}")
   file(MAKE_DIRECTORY "${_cimg_tmp}")
   # the download, before the patches, is checked against CIMG_SHA256 (CImgVersion.mk)
-  cimg_download("${CIMG_URL}/CImg.h" "${_cimg_tmp}/CImg.h" "${_cimg_sha256}" "CIMG_SHA256 (CImg/CImgVersion.mk)")
+  supportext_download(URLS "${CIMG_URL}/CImg.h" "${CIMG_MIRROR_URL}/CImg.h"
+    FILE "${_cimg_tmp}/CImg.h" SHA256 "${_cimg_sha256}"
+    NAME "CImg.h at ${CIMGVERSION} (CIMG_SHA256 of CImg/CImgVersion.mk)"
+    BYPASS "${CIMG_DOWNLOAD_BYPASS}")
   cimg_apply_patches("${_cimg_applied_patches}" CImg.h "${_cimg_tmp}" "${CIMGVERSION}")
   file(COPY "${_cimg_tmp}/CImg.h" DESTINATION "${CIMG_DIR}")
   file(REMOVE_RECURSE "${_cimg_tmp}")

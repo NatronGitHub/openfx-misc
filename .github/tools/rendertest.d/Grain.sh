@@ -33,15 +33,16 @@ tests+=(
 
 # Analyze Sample (-s analyzeSample) on grainsample.pfm, a ramp with grain of a known amplitude
 # (rendertest.sh): the params that it sets are golden values, measured with Apple clang on arm64 at the
-# commit that added the button (the noise is frozen to about 1e-15, ofxsNoise.h, the input is made with
-# random.Random, and value: allows a relative 1e-4 for the rounding of the fit). Presets becomes Other,
-# and the sign of a mirrored Size is kept. Grain/tests/hostdemo_analyze.py checks the round trip of
+# SupportExt bump to 3484c653, whose level bins have their edges snapped to cells of the level value (the
+# noise is frozen to about 1e-15, ofxsNoise.h, the input is made with random.Random, and value: allows 1e-4
+# times the larger of 1 and the value for the rounding of the fit). Presets becomes Other, and the sign of a
+# mirrored Size is kept. Grain/tests/hostdemo_analyze.py checks the round trip of
 # Grain's own grain, the messages, and that the errors set nothing.
 _grain_analyze="-i Source=solid:0.5,0.5,0.5,1 --frames 1 bottomLeft=0,0 size=1000,1000 sampleFrameRange=1,1"
 tests+=(
-    "Grain Analyze Sample|net.sf.openfx.GrainPlugin|filter|float|value:redSize=-3.87371,-3.87158+value:greenSize=3.73317,3.88766+value:blueSize=3.83946,3.93927+value:redIntensity=0.38875+value:greenIntensity=0.380317+value:blueIntensity=0.364904+value:black=0.0802294,0.0790695,0.0863278+value:presets=Other||$_grain_analyze -i Sample=file:grainsample.pfm -i SampleClean=file:grainclean.pfm redSize=-1,-1 -s analyzeSample"
+    "Grain Analyze Sample|net.sf.openfx.GrainPlugin|filter|float|value:redSize=-3.85573,-3.87426+value:greenSize=3.73243,3.8872+value:blueSize=3.83982,3.93967+value:redIntensity=0.388485+value:greenIntensity=0.378379+value:blueIntensity=0.36431+value:black=0.0803778,0.0797459,0.086547+value:presets=Other||$_grain_analyze -i Sample=file:grainsample.pfm -i SampleClean=file:grainclean.pfm redSize=-1,-1 -s analyzeSample"
     # without SampleClean: a local mean estimates the clean plate
-    "Grain Analyze Sample, local mean|net.sf.openfx.GrainPlugin|filter|float|value:redSize=3.7591,3.80061+value:greenSize=3.65447,3.81548+value:blueSize=3.66433,3.81997+value:redIntensity=0.39348+value:greenIntensity=0.385095+value:blueIntensity=0.358842+value:black=0.0765477,0.0740399,0.0847728+value:presets=Other||$_grain_analyze -i Sample=file:grainsample.pfm -i SampleClean=none -s analyzeSample"
+    "Grain Analyze Sample, local mean|net.sf.openfx.GrainPlugin|filter|float|value:redSize=3.76073,3.80962+value:greenSize=3.65496,3.81099+value:blueSize=3.66147,3.81611+value:redIntensity=0.393643+value:greenIntensity=0.384907+value:blueIntensity=0.359024+value:black=0.076482,0.0741221,0.0847153+value:presets=Other||$_grain_analyze -i Sample=file:grainsample.pfm -i SampleClean=none -s analyzeSample"
     # the errors: no Sample, a rectangle under 16 pixels, a sample without grain (hostdemo_analyze.py checks that
     # they set nothing)
     "Grain Analyze Sample without Sample|net.sf.openfx.GrainPlugin|filter|float||error:no Sample~Analyze Sample: connect the Sample input|$_grain_analyze -i Sample=none -i SampleClean=none -s analyzeSample"

@@ -212,6 +212,8 @@ cmd_prune() {
     [ -d "$natron" ] && [ $# = 0 ] && [[ "$days" =~ ^[0-9]+$ ]] || usage
     sa=${SOURCE_ARCHIVE_SH:-$natron/tools/license/source-archive.sh}
     # (published fails on any error: never a short list for prune)
+    # `published` warns about release assets that have no SOURCES.txt (bundles made before their
+    # source was collected); those warnings are expected.
     commits=$("$sa" published -R "$repo") || die "cannot list the commits of the published bundles: nothing pruned"
     [ -n "$commits" ] || die "no published bundle on the releases of $repo: nothing pruned"
     active=$(active_commits) || die "cannot list the runs that may publish bundles: nothing pruned"
