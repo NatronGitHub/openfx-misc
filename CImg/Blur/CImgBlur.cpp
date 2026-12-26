@@ -300,6 +300,12 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      by the input alpha only where it is in (0, 1) and multiplied back by that alpha (black where it is 0 or less,
 //      processed as it is where it is 1 or more), and the alpha is left unchanged (A is then disabled, except with
 //      EdgeDetect's Alpha output, which ignores (Un)premult)
+// in the current minor versions (Blur 3.1, 4.1 and 5.1, Bloom 3.1, 4.1 and 5.0, EdgeExtend 4.1 and 5.0, EdgeDetect
+//      4.1 and 5.0, ErodeBlur 5.0, EdgeDetectWrapper 1.0, none of them released): where the mask is 0 over whole
+//      rows or columns of the render window (e.g. beyond the extent of the mask), the source is copied as it is
+//      there, black outside its bounds, as wherever else the mask is 0; with the Nearest boundary, the copy repeated
+//      the edge pixels of the source into the margin that Expand RoD adds, in bands that depended on the extent of
+//      the mask and on the tiling (CImgFilter.h)
 #define kPluginVersionMajorEdgeDetect 5
 #define kPluginVersionMajorEdgeDetectWrapper 1 // a new plug-in
 #define kPluginVersionMajorEdgeDetectWrapperInner 5 // the EdgeDetect version that EdgeDetectWrapper 1 runs: an

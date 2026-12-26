@@ -427,6 +427,11 @@ pfm("scinf.pfm", 64, 48, lambda x, y, c: (float("inf"), -float("inf"), 0.25)[c] 
 # 1, 1.5, 2); penan.alpha.pfm, peinf.alpha.pfm and peninf.alpha.pfm, NaN, +inf or -inf on the columns x < 32 and 1
 # elsewhere (read with --nonfinite-inputs)
 pfm("pe.pfm", 64, 48, lambda x, y, c: (0.2, 0.4, 0.6)[c])
+# cmmask.pfm and cmmask.alpha.pfm: a 96x80 mask, read 16 pixels left of and below pe.pfm (pe.pfm@100,100 and
+# cmmask.pfm+cmmask.alpha.pfm@84,84) so that it covers the margins that Expand RoD adds around it: 0 on the block
+# x < 32, y < 24 (in the pixels of pe.pfm), 1 elsewhere (the masked-out margins of the CImg filters, CImgFilter.h)
+for _nc, _ext in ((3, ".pfm"), (1, ".alpha.pfm")):
+    pfm("cmmask" + _ext, 96, 80, lambda x, y, c: 0. if x < 48 and y < 40 else 1., nc=_nc)
 pfm("pefin.alpha.pfm", 64, 48, lambda x, y, c: (-0.5, 0., 1e-8, 0.25, 0.5, 1., 1.5, 2.)[x // 8], nc=1)
 for _v, _n in ((float("nan"), "penan"), (float("inf"), "peinf"), (-float("inf"), "peninf")):
     pfm(_n + ".alpha.pfm", 64, 48, lambda x, y, c, v=_v: v if x < 32 else 1., nc=1)

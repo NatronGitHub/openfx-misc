@@ -28,4 +28,10 @@ tests+=(
     "CImgBloom mask 1.5|net.sf.cimg.CImgBloom|filter|float|tol=1e-5+mean=0.5,0.5,0.5,0.5+max=0.7950082,0.7950082,0.7950082,0.7950082||-i Mask=solid:1.5,1.5,1.5,1.5 -i Source=checker:8 size=5,5"
     "CImgBloom mask -0.5|net.sf.cimg.CImgBloom|filter|float|tol=1e-5+mean=0.5,0.5,0.5,0.5+max=1,1,1,1||-i Mask=solid:-0.5,-0.5,-0.5,-0.5 -i Source=checker:8 size=5,5"
     "CImgBloom 4 mask 1.5|net.sf.cimg.CImgBloom|filter|float|tol=1e-5+mean=0.5,0.5,0.5,0.5+max=0.8194887,0.8194887,0.8194887,0.8194887||-m 4 -i Mask=solid:1.5,1.5,1.5,1.5 -i Source=checker:8 size=5,5"
+
+    # the masked-out margin of an expanded RoD is black outside the source, with the Nearest boundary (the
+    # default), as in the full render (CImgFilter.h; see BlurCImg.sh)
+    "CImgBloom masked-out margin tile|net.sf.cimg.CImgBloom|filter|float|tile+bounds=99,104,101,120+tol=1e-6+mean=0.1,0.2,0.3,0.5||-i Source=file:pe.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@84,84 size=5,5 expandRoD=1 --frames 0 --window 99,104,101,120"
+    "CImgBloom 4 masked-out margin tile|net.sf.cimg.CImgBloom|filter|float|tile+bounds=99,104,101,120+tol=1e-6+mean=0.1,0.2,0.3,0.5||-m 4 -i Source=file:pe.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@84,84 size=5,5 expandRoD=1 --frames 0 --window 99,104,101,120"
+    "CImgBloom 3 masked-out margin tile|net.sf.cimg.CImgBloom|filter|float|tile+bounds=99,104,101,120+tol=1e-6+mean=0.1,0.2,0.3,0.5||-m 3 -i Source=file:pe.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@84,84 size=5,5 expandRoD=1 --frames 0 --window 99,104,101,120"
 )

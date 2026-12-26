@@ -69,4 +69,23 @@ tests+=(
     "CImgBlur unpremult, impulse centre|net.sf.cimg.CImgBlur|filter|float|tol=1e-6+mean=0.093968,0.093968,0.093968,1||-i Source=file:impulse256.pfm+impulse256.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessA=1 uniform=0 size=0,10 expandRoD=0 --frames 0 --window 128,128,129,129"
     "CImgBlur unpremult, next to the impulse|net.sf.cimg.CImgBlur|filter|float|tol=1e-9+mean=0,0,0,0||-i Source=file:impulse256.pfm+impulse256.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessA=1 uniform=0 size=0,10 expandRoD=0 --frames 0 --window 128,129,129,130"
     "CImgBlur 4 unpremult, next to the impulse|net.sf.cimg.CImgBlur|filter|float|tol=1e-6+mean=0.0086895,0.0086895,0.0086895,0.0932177||-m 4 -i Source=file:impulse256.pfm+impulse256.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessA=1 uniform=0 size=0,10 expandRoD=0 --frames 0 --window 128,129,129,130"
+
+    # Where the mask is 0 over whole rows or columns of the render window, the CImg filters (CImgFilter.h) copy
+    # the source there instead of filtering it: that copy is the source as it is, black outside its bounds, as
+    # wherever else the mask is 0; it repeated the edge pixels with the Nearest boundary, so that the margin that
+    # Expand RoD adds around the source depended on the tiling. pe.pfm (0.2, 0.4, 0.6, opaque) at (100,100) under
+    # cmmask, 0 on its lower-left block and 1 elsewhere, also over the margins (see rendertest.sh): the tile x 99
+    # to 101, y 104 to 120 is all masked out (black at x 99, left of the source, and the source at x 100), as in
+    # the full render, where the mask is not 0 over whole rows or columns
+    "CImgBlur Nearest, masked-out margin tile|net.sf.cimg.CImgBlur|filter|float|tile+bounds=99,104,101,120+tol=1e-6+mean=0.1,0.2,0.3,0.5||-i Source=file:pe.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@84,84 size=5,5 boundary=1 --frames 0 --window 99,104,101,120"
+    "CImgBlur 4 Nearest, masked-out margin tile|net.sf.cimg.CImgBlur|filter|float|tile+bounds=99,104,101,120+tol=1e-6+mean=0.1,0.2,0.3,0.5||-m 4 -i Source=file:pe.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@84,84 size=5,5 boundary=1 --frames 0 --window 99,104,101,120"
+    "CImgBlur 3 Nearest, masked-out margin tile|net.sf.cimg.CImgBlur|filter|float|tile+bounds=99,104,101,120+tol=1e-6+mean=0.1,0.2,0.3,0.5||-m 3 -i Source=file:pe.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@84,84 size=5,5 boundary=1 --frames 0 --window 99,104,101,120"
+    # a window across the edge of the masked-out block, in the margin below the source: only its columns x 120 to
+    # 132 are masked out in the tile (black), x 132 to 140 is filtered (the source repeated by Nearest), as in the
+    # full render
+    "CImgBlur Nearest, margin across the mask edge tile|net.sf.cimg.CImgBlur|filter|float|tile+bounds=120,93,140,100+tol=1e-6+mean=0.08,0.16,0.24,0.4||-i Source=file:pe.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@84,84 size=5,5 boundary=1 --frames 0 --window 120,93,140,100"
+    # the usual case, a mask the size of the source (pe.pfm itself, opaque): in the full render, the margin of 7
+    # pixels that Expand RoD adds (93 to 171, 93 to 155) is beyond the mask, so it is black, and the source is the
+    # filtered constant: the mean is the source times 64 x 48 / (78 x 62); the margin repeated the edge pixels
+    "CImgBlur Nearest, mask the size of the source|net.sf.cimg.CImgBlur|filter|float|bounds=93,93,171,155+tol=1e-5+mean=0.1270471,0.2540943,0.3811414,0.6352357||-i Source=file:pe.pfm@100,100 -i Mask=file:pe.pfm@100,100 size=5,5 boundary=1 --frames 0"
 )

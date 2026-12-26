@@ -63,4 +63,8 @@ tests+=(
     # factor) gives no NaN (#690): infmid's (32,24) unpremultiplies to +inf (0 times +inf was NaN next to where it
     # ends), and the remap clamps the dilated values to 1
     "ErodeBlur quality infinity|eu.cimg.ErodeBlur|filter|float|max=1,1,1,1||-i Source=file:infmid.pfm+infmid.alpha.pfm -i Mask=none premult=1 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 size=-16,-16 --frames 0"
+
+    # ErodeBlur 5 (the nearest pixel repeated outside the image): the masked-out margin of the expanded RoD is
+    # black outside the source, as in the full render (CImgFilter.h; see BlurCImg.sh)
+    "ErodeBlur masked-out margin tile|eu.cimg.ErodeBlur|filter|float|tile+bounds=99,104,101,120+tol=1e-6+mean=0.1,0.2,0.3,0.5||-i Source=file:pe.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@84,84 size=-2,-2 --frames 0 --window 99,104,101,120"
 )
