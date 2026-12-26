@@ -49,8 +49,8 @@ image. The [boundaries](#4-boundaries-and-the-source-region) section says what t
 and the [regions](#5-regions-of-interest-and-of-definition) section says how far it reads and spreads. The
 [combinations](#6-what-each-plug-in-does-with-the-blur) section then covers the rest of the render for each
 plug-in. ErodeBlur adds its own stages, so its [geometry, thresholds and remap](#7-erodeblur) get a section of
-their own. The document ends with the [edge cases](#8-edge-cases), the [cost](#9-cost), what a
-[port to the GPU](#10-porting-to-the-gpu) would take, and the
+their own. The document ends with the [edge cases](#8-edge-cases), the [cost](#9-cost), the
+[GPU render](#10-the-gpu-render) of Blur 5, and the
 [known differences from the reference host](#11-known-differences-from-the-reference-host). The works cited are
 listed in the [references](#references).
 
@@ -362,105 +362,73 @@ pixel. Without a reduction the FIR Gaussian costs $3s$ multiply-adds per pixel a
 cost a constant per pixel, but have no finite support. The lines run in parallel with OpenMP, each thread with its
 own buffers, allocated before the parallel region.
 
-## 10. Porting to the GPU
+## 10. The GPU render
 
 The cost of [section 9](#9-cost) is bounded per pixel, but every pixel is still read and written several times
-per axis, on the CPU threads alone. This section asks whether the family would run better on a GPU, stage by
-stage, and what a port through the OFX GPU render suites would take. In short: the current versions (the FIR
-Gaussian, the sampled filters and the Quality reduction) are a good fit, since every stage is a gather with a
-short kernel; the recursive filters and the iterated boxes of the older versions are a poor one, and are best
-kept on the CPU at first.
+per axis. Blur 5 can therefore also render on the GPU, with the OpenCL and Metal buffers of OFX 1.5, through
+SupportExt's GPU layer ([SupportExt/doc/gpu-layer.md](../../SupportExt/doc/gpu-layer.md)), whose kernel dialect
+compiles one source for both. This section says which renders take that path, how the stages of the CPU render
+map to kernels, and how close the result stays to the CPU's. The CPU render is unchanged and stays the default:
+a host that enables no GPU API, an OFX 1.4 host among them, never takes this path.
 
-**The Quality path.** The three stages of [section 3](#3-the-quality-reduction) are separable and run on
-independent lines. On a GPU, each line (or a group of lines) is a work group. [reduceLine](CImgBlur.cpp#L1742-L1762)
-gives one thread per reduced pixel, which averages its $f$ pixels; [blurReducedLine](CImgBlur.cpp#L1764-L1780)
-convolves the reduced line with at most $2\lfloor 1.5Q \rfloor + 1$ taps (45 at the default Quality), so the reduced line fits
-in shared (threadgroup, local) memory; and [enlargeLine](CImgBlur.cpp#L1782-L1803) gives one thread per output
-pixel, which reads two reduced values. The three stages of one axis fuse into one kernel per line, which reads
-the line once and writes it once, so a blur costs two full-image passes (x, then y) and one intermediate image,
-the size of the render window plus the margins of [section 5](#5-regions-of-interest-and-of-definition). The
-y pass reads columns: with a row-major image, a work group should cover a tile of several columns, so that its
-reads stay contiguous, or the x pass should write its result transposed. The block alignment of section 3 is in
-image coordinates, so the GPU tiles give the same values as the CPU ones.
+**Which renders.** The GPU path covers the current filters of Blur 5: the FIR Gaussian and the sampled Box,
+Triangle and Quadratic, with or without the Quality reduction, without derivatives, with the Black or Nearest
+boundary, on float images with one to four components. The plug-in declares the GPU APIs on the descriptor, and
+each instance switches them off while its parameters or its source need the CPU (the recursive Gaussians, the
+derivatives, the Periodic boundary, an XY source), as the OFX headers allow ("An instance inherits the value set
+on the plug-in descriptor until the plug-in sets this property on the instance"). A host may still ask for a GPU
+render that the path does not handle: a parameter may be animated, and a host may ignore the instance setting.
+The plug-in then returns `kOfxStatGPURenderFailed`, and the host renders the frame on the CPU. Laplacian,
+Sharpen, Soften, ChromaBlur, Bloom, ErodeBlur, EdgeExtend and EdgeDetect render on the CPU only, as do Blur's older
+versions.
 
-The interpolation must be the plug-in's own, not the texture unit's: hardware bilinear filtering computes its
-weights with a few bits of fraction (8 on most GPUs), which would change the result by up to about $1/512$ of a
-step. The weights are better computed from integers. With $X = kf + j$ and $`0 \le j \lt f`$, the position
-$u(X) = (X + \tfrac12)/f - \tfrac12$ is $k + (2j + 1 - f)/(2f)$, so the fraction is exact for any image size,
-where a float $u$ loses its fraction bits on wide images.
+**The stages.** [renderGPU](CImgBlur.cpp#L2706-L2873) follows the CPU render step by step, so that both read the same
+pixels and give the same values:
 
-**The full-resolution FIR Gaussian** ([firGaussian](CImgBlur.cpp#L583-L663), $f = 1$, or with a
-derivative) is the same gather, with $2R + 1 \approx 3s$ taps: a shared-memory tile of the line plus $R$ pixels on
-each side, one thread per output pixel. Its cost grows with $s$, as on the CPU. **ErodeBlur's remap**
-([erodeBlurRemap](CImgBlur.cpp#L1989-L2008)) and the per-pixel combinations of
-[section 6](#6-what-each-plug-in-does-with-the-blur) (Laplacian, Sharpen and Soften, ChromaBlur's conversions)
-are one thread per pixel, and fuse into the last blur pass. The thresholds and the kernels depend only on the
-parameters: they are computed once per render on the CPU, in double, and passed to the GPU as constants. Bloom
-and EdgeExtend run several blurs of growing sizes, one after the other: one fused pass pair per blur.
+1. *Prepare*: the temporary image over the CPU's buffer (the region of interest of the render window, within the
+   region of definition), unpremultiplied when the premultiply option is on, with the boundary outside the source.
+2. *The x pass*, over the rows that the y pass reads, then *the y pass*, over the render window. Each pass is the
+   identity, a full-resolution sum ([firGaussian](CImgBlur.cpp#L627-L701), or a sampled kernel with $f = 1$), or the
+   three stages of [section 3](#3-the-quality-reduction): [reduceLine](CImgBlur.cpp#L1821-L1839),
+   [blurReducedLine](CImgBlur.cpp#L1843-L1857) and [enlargeLine](CImgBlur.cpp#L1865-L1880), one kernel each, with one work
+   item per output sample. The blocks are aligned in image coordinates, so a GPU tile gives the same values as a
+   CPU one.
+3. *Finish*: the processed channels from the blur, the others from the temporary image, then the Alpha Threshold.
+4. *Copy, mask and mix*: SupportExt's `ofxsGPUCopyMaskMix`, the GPU twin of the CPU's premultiply, mask and mix,
+   over the render window.
 
-**The recursive filters** ([blurRecursiveGaussian](CImgBlur.cpp#L3579-L3607), from CImg) are causal and
-anticausal recurrences along each line, so each line is sequential: one thread per line leaves a few thousand
-threads for a 4K image, too few to fill a GPU, and the x pass reads with a stride. Parallel formulations of linear
-recurrences exist, which split each line into blocks and propagate the block boundaries, as Nehab, Maximo, Lima
-and Hoppe [[5]](#ref-5) (2011) describe for GPUs, but they are a project of their own, with the boundary conditions
-of Triggs and Sdika [[3]](#ref-3) on top. **The iterated boxes** ([blurIteratedBox](CImgBlur.cpp#L3609-L3639))
-are running sums: on a GPU, a parallel prefix sum per line, whose float round-off grows with the line length.
-Both serve the older versions and the derivatives; a port can leave them on the CPU.
+The kernels, the reduction factor and the thresholds depend only on the parameters: the host side computes them
+once per render, in double, with the CPU's own functions, and uploads them. A render with mix 0 is one copy of the
+source. Where a mask is applied with the Nearest boundary and the render window leaves the source's bounds, the
+CPU render copies the nearest-extended source at the masked edges of the window but takes black within it; the
+GPU path declines that case, and the host renders it on the CPU.
 
-**Precision.** The CPU code keeps its line buffers, kernels, block means and interpolation in double. Metal has no
-double, and double is slow on consumer CUDA and OpenCL devices, so a port computes in float. That is enough for the
-Quality path: each output sums at most a few dozen terms of a kernel that sums to 1, so the round-off stays near
-$10^{-7}$ relative, well under the $10^{-5}$ to $10^{-4}$ tolerances of the tests. The full-resolution FIR Gaussian
-sums about $3s$ terms, whose float round-off grows only as the square root of their number, which stays within those
-tolerances at the sizes that run without a reduction; the prefix sums of the iterated boxes would not, without a
-compensated or blocked sum. The fused multiply-adds of a GPU compiler change the last bits only. NaN must behave as
-on the CPU, which relies on IEEE arithmetic (it is built without fast-math): no fast-math option (CUDA's
-`--use_fast_math`, OpenCL's `-cl-fast-relaxed-math` and `-cl-finite-math-only`, Metal's fast-math mode, which is the
-default of `MTLCompileOptions` and must be switched off). GLSL gives no guarantee on NaN, so an OpenGL port needs a
-test of its NaN cases on each driver. No stage needs atomics, so the results are deterministic.
+**Precision.** Metal has no double, so the kernels compute in float where the CPU computes in double. Between the
+two axes, the CPU stores floats, and so does the GPU. Within an axis, the reduced lines and the sums are kept in
+float-float (an unevaluated sum of two floats, with error-free products and sums), and the weights are split into
+float pairs, scaled by a power of two so that no partial sum overflows. The interpolation weights of the
+enlargement come from the integer remainder of $2X + 1 - f$ modulo $2f$, so they are exact for any image size,
+and never from the texture unit, whose weights have a few bits of fraction. Infinite and NaN samples give the
+CPU's double sum: NaN if a sample is NaN, if an infinity has a zero weight, or if infinities of both signs meet,
+and otherwise the infinity of their sign. (SupportExt's own sums apply a limit rule instead, where opposite
+infinities may cancel, so the plug-in has its own accumulator.) No kernel uses atomics, and fast math is off, so a
+render gives the same bits on the same device every time. On the tests of rendertest's GPU mode and on a matrix of
+57 cases (every filter, sizes from 0.9 to 65, Quality 15 and 0, both boundaries, tiles, render scale 0.5,
+premultiplied and not, partial channels, the Alpha Threshold, masks, mix 0, RGB and Alpha inputs, infinities), the
+largest difference from the CPU render on Metal (Apple M5 Pro) is $1.2 \times 10^{-7}$ relative and
+$6 \times 10^{-8}$ absolute, with the same NaN and infinity class in every pixel: well within the relative
+$10^{-5}$ and the absolute floor of $10^{-6}$ that the tests allow.
 
-**The APIs.** Every stage of the Quality path is a gather with a fixed output pixel, so it maps to OpenGL fragment
-shaders: each stage is a pass that draws into a float framebuffer, with texel fetches (no filtering) from the
-previous one, six passes for a blur instead of two fused kernels, and the reduced line held in a texture instead of
-shared memory. That works with OpenGL 3.2 to 4.1, which is all that macOS offers; compute shaders, which would allow
-the fused kernels and the shared memory, need OpenGL 4.3, which macOS does not have. The recursive filters cannot
-be written as fragment shaders at all. In CUDA, Metal and OpenCL the same fused kernels apply, and they differ only
-by their kernel language (CUDA C++, the Metal Shading Language, OpenCL C) and their memory qualifiers. The kernels
-are short, so one shared source, with a few macros for the qualifiers, the thread indices and the barriers, is
-realistic for those three; GLSL needs its own passes. No FFT is involved.
-
-The first target should be the OpenGL render suite, for the Quality path of Blur 5 and ErodeBlur 5: openfx-misc
-already builds with `OFX_SUPPORTS_OPENGLRENDER`, hostDemo renders with OpenGL in rendertest's GPU mode, and Natron
-renders OFX plug-ins with OpenGL, as well as with CUDA, Metal and OpenCL buffers in its 2.6 branch. The fused
-kernels in OpenCL then cover the other hosts and the other vendors; CUDA and Metal, from the same source, follow
-where a host prefers them.
-
-**OFX integration.** OpenGL rendering has been in OFX since 1.3: the plug-in sets
-`kOfxImageEffectPropOpenGLRenderSupported` to "true" (not "needed", so that the CPU render stays), the host sets
-`kOfxImageEffectPropOpenGLEnabled` in the render action and passes textures through `kOfxOpenGLRenderSuite`, and
-the plug-in builds its shaders in `kOfxActionOpenGLContextAttached` and frees them in
-`kOfxActionOpenGLContextDetached`. The buffer APIs came with OFX 1.5: `kOfxImageEffectPropCudaRenderSupported`
-(and `kOfxImageEffectPropCudaStreamSupported`), `kOfxImageEffectPropMetalRenderSupported` and
-`kOfxImageEffectPropOpenCLRenderSupported`. In a render action the host then sets
-`kOfxImageEffectPropCudaEnabled`, `kOfxImageEffectPropMetalEnabled` or `kOfxImageEffectPropOpenCLEnabled`, and
-passes the queue to use, `kOfxImageEffectPropCudaStream`, `kOfxImageEffectPropMetalCommandQueue` or
-`kOfxImageEffectPropOpenCLCommandQueue`. When a render has one of them set, its images are on the GPU, so the GPU
-path must handle every parameter value of that render. Since OFX 1.4 a plug-in may switch
-`kOfxImageEffectPropOpenGLRenderSupported` on an instance ("the plug-in can during instance change switch from true
-to false and false to true"), and the current OFX headers allow the same for the buffer APIs ("An instance inherits
-the value set on the plug-in descriptor until the plug-in sets this property on the instance"); OFX 1.5.1 sets them
-on the descriptor only. So an instance whose filter or derivatives have no GPU path turns its GPU support off, on
-hosts that allow it; on the others, those paths must exist on the GPU too, or the plug-in advertises no buffer API.
-The CPU render stays the default: OFX 1.4 hosts, and hosts without a GPU, never set the GPU properties.
-CImgBlur has no OpenGL render today, so the port adds one; it reuses nothing but the kernels, the factor and the
-thresholds, which the CPU code already computes.
-
-**Effort and order.** The OpenGL fragment-shader port of the Quality path, with the per-pixel combinations of Blur
-5 and ErodeBlur 5 and the instance switch for the other filters, is a medium task: the shaders are short, but the
-regions, the tiles, the render scale and the NaN cases need the same tests as the CPU path (rendertest's GPU mode
-runs them). The fused kernels for OpenCL, then CUDA and Metal, are another medium task. The full-resolution FIR
-Gaussian comes with them almost for free. The recursive filters and the iterated boxes, for the older versions
-and the derivatives, are a large task with little benefit, and come last, if at all.
+**What stays on the CPU.** The recursive filters ([blurRecursiveGaussian](CImgBlur.cpp#L4169-L4195), from CImg) are
+causal and anticausal recurrences along each line, so each line is sequential: one thread per line leaves a few
+thousand threads for a 4K image, too few to fill a GPU. Parallel formulations of linear recurrences exist, which
+split each line into blocks and propagate the block boundaries, as Nehab, Maximo, Lima and Hoppe [[5]](#ref-5)
+(2011) describe for GPUs, but they are a project of their own, with the boundary conditions of Triggs and Sdika
+[[3]](#ref-3) on top. The iterated boxes ([blurIteratedBox](CImgBlur.cpp#L4199-L4227)) are running sums: on a GPU, a
+parallel prefix sum per line, whose float round-off grows with the line length. Both serve the older versions and
+the derivatives. The other plug-ins of the family combine the same passes with per-pixel stages
+([section 6](#6-what-each-plug-in-does-with-the-blur), [ErodeBlur's remap](#7-erodeblur)), so they can reuse the
+x and y passes and add one kernel for their combination.
 
 ## 11. Known differences from the reference host
 

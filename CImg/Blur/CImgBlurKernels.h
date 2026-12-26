@@ -1,0 +1,353 @@
+/* ***** BEGIN LICENSE BLOCK *****
+ * This file is part of openfx-misc <https://github.com/NatronGitHub/openfx-misc>,
+ * (C) 2018-2021 The Natron Developers
+ * (C) 2013-2018 INRIA
+ *
+ * openfx-misc is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * openfx-misc is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with openfx-misc.  If not, see <http://www.gnu.org/licenses/gpl-2.0.html>
+ * ***** END LICENSE BLOCK ***** */
+
+/*
+ * Blur 5's GPU kernels, in SupportExt's kernel dialect (doc/gpu-layer.md, Section 3): the passes of
+ * CImgFilterPluginHelper::render() and of the FIR Gaussian and the sampled Box, Triangle and Quadratic filters of
+ * CImgBlur.cpp, with the Quality (reducedBlurAxis(): reduce, blur, enlarge). The CPU computes the sums of each axis
+ * in double and stores float between the axes; these kernels compute them in float-float arithmetic, with the
+ * non-finite rule of a double sum (CImgBlurGPUAcc), and also store float between the axes.
+ */
+
+#ifndef openfx_misc_CImgBlurKernels_h
+#define openfx_misc_CImgBlurKernels_h
+
+#include "ofxsGPUBasics.h"
+#include "CImgBlurGPUParams.h"
+
+// A sum of weighted samples with the result of the CPU's double sum: NaN if a sample is NaN, if an infinite sample
+// has a zero weight, or if the infinite terms have both signs; else the infinity of their sign; else the finite
+// part, in float-float. (OfxsGPUSum has the limit rule of SupportExt's filters instead, where opposite infinities
+// may cancel.) The weights are scaled by 1 / scaleUp on the host, so that no partial sum overflows.
+typedef struct CImgBlurGPUAcc
+{
+    int nanFlag;
+    int posInf;
+    int negInf;
+    OfxsGPUFF f;
+} CImgBlurGPUAcc;
+
+OFXS_GPU_FUNC CImgBlurGPUAcc
+cimgBlurGPUAccInit(void)
+{
+    CImgBlurGPUAcc a;
+
+    a.nanFlag = 0;
+    a.posInf = 0;
+    a.negInf = 0;
+    a.f = ofxsGPUMakeFF(0.f, 0.f);
+
+    return a;
+}
+
+// adds w v, for the scaled weight w and the sample v (float-float values; an infinite or NaN v is in v.hi)
+OFXS_GPU_FUNC void
+cimgBlurGPUAccAdd(OFXS_GPU_PRIVATE CImgBlurGPUAcc* a,
+                  OfxsGPUFF w,
+                  OfxsGPUFF v)
+{
+    if ( isnan(v.hi) ) {
+        a->nanFlag = 1;
+    } else if ( isinf(v.hi) ) {
+        if (w.hi == 0.f) {
+            a->nanFlag = 1; // 0 times infinity
+        } else if ( (v.hi > 0.f) == (w.hi > 0.f) ) {
+            a->posInf = 1;
+        } else {
+            a->negInf = 1;
+        }
+    } else {
+        // w v = w.hi v.hi exactly, plus the small products and its error, rounded once
+        const OfxsGPUFF p = ofxsGPUTwoProd(w.hi, v.hi);
+        const float t = fma( w.hi, v.lo, fma(w.lo, v.hi, p.lo) );
+        a->f = ofxsGPUFFAdd( a->f, ofxsGPUTwoSum(p.hi, t) );
+    }
+}
+
+// the sum, times the exact power of two scaleUp, as a float-float value (non-finite values in hi, with lo 0)
+OFXS_GPU_FUNC OfxsGPUFF
+cimgBlurGPUAccResult(OFXS_GPU_PRIVATE const CImgBlurGPUAcc* a,
+                     float scaleUp)
+{
+    if ( a->nanFlag || (a->posInf && a->negInf) ) {
+        return ofxsGPUMakeFF(OFXS_GPU_NAN, 0.f);
+    }
+    if (a->posInf) {
+        return ofxsGPUMakeFF(OFXS_GPU_INFINITY, 0.f);
+    }
+    if (a->negInf) {
+        return ofxsGPUMakeFF(-OFXS_GPU_INFINITY, 0.f);
+    }
+    const float hi = a->f.hi * scaleUp;
+
+    return ofxsGPUMakeFF( hi, isinf(hi) ? 0.f : a->f.lo * scaleUp );
+}
+
+// the coordinate q along the axis after the edge mode on [lo, hi]: 0 if the sample is black (outside it, with
+// OFXS_GPU_EDGE_BLACK), 1 otherwise, with q clamped for OFXS_GPU_EDGE_NEAREST
+OFXS_GPU_FUNC int
+cimgBlurGPUEdge(int edge,
+                int lo,
+                int hi,
+                OFXS_GPU_PRIVATE OFXS_GPU_INT64* q)
+{
+    if (edge == OFXS_GPU_EDGE_NEAREST) {
+        *q = ofxsGPUClampI64(*q, lo, hi);
+
+        return 1;
+    }
+
+    return ( (*q >= lo) && (*q <= hi) ) ? 1 : 0;
+}
+
+// sample c of the float image at (x, y), 0 where it has no pixel
+OFXS_GPU_FUNC float
+cimgBlurGPURead(OFXS_GPU_CONSTANT const OfxsGPUImageDesc* img,
+                OFXS_GPU_GLOBAL const float* buf,
+                OFXS_GPU_INT64 x,
+                OFXS_GPU_INT64 y,
+                int c)
+{
+    return ofxsGPUHasPixel(img, x, y) ? buf[ofxsGPUSampleIndex(img, x, y, c)] : 0.f;
+}
+
+// sample c of the float image at the coordinate q along the axis, the other coordinate being o; after the edge mode
+OFXS_GPU_FUNC float
+cimgBlurGPUReadAxis(OFXS_GPU_CONSTANT const CImgBlurGPUPassParams* p,
+                    OFXS_GPU_GLOBAL const float* src,
+                    OFXS_GPU_INT64 q,
+                    int o,
+                    int c)
+{
+    if ( !cimgBlurGPUEdge(p->edge, p->edgeLo, p->edgeHi, &q) ) {
+        return 0.f;
+    }
+
+    return (p->axis == 0) ? cimgBlurGPURead(&p->srcDesc, src, q, o, c) : cimgBlurGPURead(&p->srcDesc, src, o, q, c);
+}
+
+// buffers: 1 src, 2 dst (CImgBlurGPUPrepareParams)
+OFXS_GPU_KERNEL(cimgBlurGPUPrepare)(OFXS_GPU_ARG_PARAMS(CImgBlurGPUPrepareParams, p),
+                                    OFXS_GPU_ARG_BUFFER(const OFXS_GPU_UINT8, src, 1),
+                                    OFXS_GPU_ARG_BUFFER(OFXS_GPU_UINT8, dst, 2) OFXS_GPU_KERNEL_IDS)
+{
+    const int x = p->win.x1 + OFXS_GPU_ID_X;
+    const int y = p->win.y1 + OFXS_GPU_ID_Y;
+
+    if ( (x >= p->win.x2) || (y >= p->win.y2) ) {
+        return;
+    }
+    const int n = p->dstDesc.nComponents;
+    OFXS_GPU_INT64 sx = x;
+    OFXS_GPU_INT64 sy = y;
+    float raw[4] = { 0.f, 0.f, 0.f, 0.f };
+    int has = 0;
+    if ( ofxsGPUEdgeCoords(p->edge, ofxsGPUImageRect(&p->srcDesc), &sx, &sy) ) {
+        has = ofxsGPUFetchPixelRaw(&p->srcDesc, src, sx, sy, raw);
+    }
+    if (n == 4) {
+        // PixelCopierUnPremult
+        float unp[4];
+        ofxsGPUUnPremult(raw, has, 4, ofxsGPUMaxValue(p->srcDesc.depth), p->premult, p->premultInvert, p->premultRule, unp);
+        for (int c = 0; c < 4; ++c) {
+            ofxsGPUStore(&p->dstDesc, dst, x, y, c, unp[c]);
+        }
+    } else {
+        // PixelCopier: the samples as they are (float)
+        for (int c = 0; c < n; ++c) {
+            ofxsGPUStore(&p->dstDesc, dst, x, y, c, raw[c]);
+        }
+    }
+}
+
+// the sum at full resolution (firGaussian(), or reducedBlurAxis() with a factor of 1): buffers 1 src (float), 2 the
+// 2 radius + 1 weights, 3 dst (float)
+OFXS_GPU_KERNEL(cimgBlurGPUSum)(OFXS_GPU_ARG_PARAMS(CImgBlurGPUPassParams, p),
+                                OFXS_GPU_ARG_BUFFER(const float, src, 1),
+                                OFXS_GPU_ARG_BUFFER(const OfxsGPUWeight, weights, 2),
+                                OFXS_GPU_ARG_BUFFER(float, dst, 3) OFXS_GPU_KERNEL_IDS)
+{
+    const int x = p->win.x1 + OFXS_GPU_ID_X;
+    const int y = p->win.y1 + OFXS_GPU_ID_Y;
+
+    if ( (x >= p->win.x2) || (y >= p->win.y2) ) {
+        return;
+    }
+    const OFXS_GPU_INT64 q0 = (p->axis == 0) ? x : y;
+    const int o = (p->axis == 0) ? y : x;
+    const int r = p->radius;
+    for (int c = 0; c < p->dstDesc.nComponents; ++c) {
+        float v = 0.f;
+        if ( (p->procMask >> c) & 1 ) {
+            CImgBlurGPUAcc a = cimgBlurGPUAccInit();
+            for (int k = -r; k <= r; ++k) {
+                const OfxsGPUWeight w = weights[k + r];
+                const float t = cimgBlurGPUReadAxis(p, src, q0 + k, o, c);
+                cimgBlurGPUAccAdd( &a, ofxsGPUMakeFF(w.hi, w.lo), ofxsGPUMakeFF(t, 0.f) );
+            }
+            v = ofxsGPUFFToFloat( cimgBlurGPUAccResult(&a, p->scaleUp) );
+        }
+        dst[ofxsGPUSampleIndex(&p->dstDesc, x, y, c)] = v;
+    }
+}
+
+// reduceLine(): the mean of the f samples of the reduced pixel (its coordinate along the axis is the reduced one):
+// buffers 1 src (float), 2 dstHi, 3 dstLo
+OFXS_GPU_KERNEL(cimgBlurGPUReduce)(OFXS_GPU_ARG_PARAMS(CImgBlurGPUPassParams, p),
+                                   OFXS_GPU_ARG_BUFFER(const float, src, 1),
+                                   OFXS_GPU_ARG_BUFFER(float, dstHi, 2),
+                                   OFXS_GPU_ARG_BUFFER(float, dstLo, 3) OFXS_GPU_KERNEL_IDS)
+{
+    const int x = p->win.x1 + OFXS_GPU_ID_X;
+    const int y = p->win.y1 + OFXS_GPU_ID_Y;
+
+    if ( (x >= p->win.x2) || (y >= p->win.y2) ) {
+        return;
+    }
+    const OFXS_GPU_INT64 k = (p->axis == 0) ? x : y;
+    const int o = (p->axis == 0) ? y : x;
+    const OfxsGPUFF w = ofxsGPUMakeFF(p->wHi, p->wLo);
+    for (int c = 0; c < p->dstDesc.nComponents; ++c) {
+        OfxsGPUFF v = ofxsGPUMakeFF(0.f, 0.f);
+        if ( (p->procMask >> c) & 1 ) {
+            CImgBlurGPUAcc a = cimgBlurGPUAccInit();
+            for (int j = 0; j < p->f; ++j) {
+                const float t = cimgBlurGPUReadAxis(p, src, k * p->f + j, o, c);
+                cimgBlurGPUAccAdd( &a, w, ofxsGPUMakeFF(t, 0.f) );
+            }
+            v = cimgBlurGPUAccResult(&a, p->scaleUp);
+        }
+        const OFXS_GPU_INT64 i = ofxsGPUSampleIndex(&p->dstDesc, x, y, c);
+        dstHi[i] = v.hi;
+        dstLo[i] = v.lo;
+    }
+}
+
+// blurReducedLine(): the blur of the reduced image (float-float, read inside its bounds): buffers 1 srcHi, 2 srcLo,
+// 3 the 2 radius + 1 weights, 4 dstHi, 5 dstLo
+OFXS_GPU_KERNEL(cimgBlurGPUBlurReduced)(OFXS_GPU_ARG_PARAMS(CImgBlurGPUPassParams, p),
+                                        OFXS_GPU_ARG_BUFFER(const float, srcHi, 1),
+                                        OFXS_GPU_ARG_BUFFER(const float, srcLo, 2),
+                                        OFXS_GPU_ARG_BUFFER(const OfxsGPUWeight, weights, 3),
+                                        OFXS_GPU_ARG_BUFFER(float, dstHi, 4),
+                                        OFXS_GPU_ARG_BUFFER(float, dstLo, 5) OFXS_GPU_KERNEL_IDS)
+{
+    const int x = p->win.x1 + OFXS_GPU_ID_X;
+    const int y = p->win.y1 + OFXS_GPU_ID_Y;
+
+    if ( (x >= p->win.x2) || (y >= p->win.y2) ) {
+        return;
+    }
+    const int dx = (p->axis == 0) ? 1 : 0;
+    const int dy = 1 - dx;
+    const int r = p->radius;
+    for (int c = 0; c < p->dstDesc.nComponents; ++c) {
+        OfxsGPUFF v = ofxsGPUMakeFF(0.f, 0.f);
+        if ( (p->procMask >> c) & 1 ) {
+            CImgBlurGPUAcc a = cimgBlurGPUAccInit();
+            for (int k = -r; k <= r; ++k) {
+                const OfxsGPUWeight w = weights[k + r];
+                const OFXS_GPU_INT64 i = ofxsGPUSampleIndex(&p->srcDesc, x + k * dx, y + k * dy, c);
+                cimgBlurGPUAccAdd( &a, ofxsGPUMakeFF(w.hi, w.lo), ofxsGPUMakeFF(srcHi[i], srcLo[i]) );
+            }
+            v = cimgBlurGPUAccResult(&a, p->scaleUp);
+        }
+        const OFXS_GPU_INT64 i = ofxsGPUSampleIndex(&p->dstDesc, x, y, c);
+        dstHi[i] = v.hi;
+        dstLo[i] = v.lo;
+    }
+}
+
+// the floor of a / b, for b > 0
+OFXS_GPU_FUNC OFXS_GPU_INT64
+cimgBlurGPUFloorDiv(OFXS_GPU_INT64 a,
+                    OFXS_GPU_INT64 b)
+{
+    return (a >= 0) ? a / b : -( (-a + b - 1) / b );
+}
+
+// enlargeLine(): the linear interpolation of the blurred reduced image (float-float) at the centre of the pixel X,
+// (X + 0.5) / f - 0.5 = (2 X + 1 - f) / (2 f), between the reduced pixels k0 and k0 + 1, with the weights of the
+// remainder r = 2 X + 1 - f - 2 f k0 in the table (2 r: the weight of k0, 2 r + 1: that of k0 + 1, scaled); r = 0
+// takes the reduced pixel as it is. Buffers 1 srcHi, 2 srcLo, 3 the weights, 4 dst (float).
+OFXS_GPU_KERNEL(cimgBlurGPUEnlarge)(OFXS_GPU_ARG_PARAMS(CImgBlurGPUPassParams, p),
+                                    OFXS_GPU_ARG_BUFFER(const float, srcHi, 1),
+                                    OFXS_GPU_ARG_BUFFER(const float, srcLo, 2),
+                                    OFXS_GPU_ARG_BUFFER(const OfxsGPUWeight, weights, 3),
+                                    OFXS_GPU_ARG_BUFFER(float, dst, 4) OFXS_GPU_KERNEL_IDS)
+{
+    const int x = p->win.x1 + OFXS_GPU_ID_X;
+    const int y = p->win.y1 + OFXS_GPU_ID_Y;
+
+    if ( (x >= p->win.x2) || (y >= p->win.y2) ) {
+        return;
+    }
+    const OFXS_GPU_INT64 X = (p->axis == 0) ? x : y;
+    const OFXS_GPU_INT64 d = 2 * (OFXS_GPU_INT64)p->f;
+    const OFXS_GPU_INT64 num = 2 * X + 1 - p->f;
+    const OFXS_GPU_INT64 k0 = cimgBlurGPUFloorDiv(num, d);
+    const int r = (int)(num - d * k0);
+    const OFXS_GPU_INT64 x0 = (p->axis == 0) ? k0 : x;
+    const OFXS_GPU_INT64 y0 = (p->axis == 0) ? y : k0;
+    const int dx = (p->axis == 0) ? 1 : 0;
+    const int dy = 1 - dx;
+    for (int c = 0; c < p->dstDesc.nComponents; ++c) {
+        float v = 0.f;
+        if ( (p->procMask >> c) & 1 ) {
+            const OFXS_GPU_INT64 i0 = ofxsGPUSampleIndex(&p->srcDesc, x0, y0, c);
+            const OfxsGPUFF b0 = ofxsGPUMakeFF(srcHi[i0], srcLo[i0]);
+            if (r == 0) {
+                v = ofxsGPUFFToFloat(b0);
+            } else {
+                const OFXS_GPU_INT64 i1 = ofxsGPUSampleIndex(&p->srcDesc, x0 + dx, y0 + dy, c);
+                const OfxsGPUWeight w0 = weights[2 * r];
+                const OfxsGPUWeight w1 = weights[2 * r + 1];
+                CImgBlurGPUAcc a = cimgBlurGPUAccInit();
+                cimgBlurGPUAccAdd( &a, ofxsGPUMakeFF(w0.hi, w0.lo), b0 );
+                cimgBlurGPUAccAdd( &a, ofxsGPUMakeFF(w1.hi, w1.lo), ofxsGPUMakeFF(srcHi[i1], srcLo[i1]) );
+                v = ofxsGPUFFToFloat( cimgBlurGPUAccResult(&a, p->scaleUp) );
+            }
+        }
+        dst[ofxsGPUSampleIndex(&p->dstDesc, x, y, c)] = v;
+    }
+}
+
+// the processed channels from src, the others from tmp, then the Alpha Threshold: buffers 1 src, 2 tmp, 3 dst (float)
+OFXS_GPU_KERNEL(cimgBlurGPUFinish)(OFXS_GPU_ARG_PARAMS(CImgBlurGPUFinishParams, p),
+                                   OFXS_GPU_ARG_BUFFER(const float, src, 1),
+                                   OFXS_GPU_ARG_BUFFER(const float, tmp, 2),
+                                   OFXS_GPU_ARG_BUFFER(float, dst, 3) OFXS_GPU_KERNEL_IDS)
+{
+    const int x = p->win.x1 + OFXS_GPU_ID_X;
+    const int y = p->win.y1 + OFXS_GPU_ID_Y;
+
+    if ( (x >= p->win.x2) || (y >= p->win.y2) ) {
+        return;
+    }
+    for (int c = 0; c < p->dstDesc.nComponents; ++c) {
+        float v = ( (p->procMask >> c) & 1 ) ? cimgBlurGPURead(&p->srcDesc, src, x, y, c)
+                                              : cimgBlurGPURead(&p->tmpDesc, tmp, x, y, c);
+        if ( (c == p->thresholdChannel) && (v < p->threshold) ) {
+            v = 0.f;
+        }
+        dst[ofxsGPUSampleIndex(&p->dstDesc, x, y, c)] = v;
+    }
+}
+
+#endif // openfx_misc_CImgBlurKernels_h

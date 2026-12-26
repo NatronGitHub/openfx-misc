@@ -241,7 +241,7 @@ ofxmisc_plugin(WhiteBalance ID net.sf.openfx.WhiteBalance COMPONENTS THREADS)
 
 # CImg.ofx.bundle (they all share CImg/CImgFilter.cpp)
 ofxmisc_plugin(CImgBilateral DIR CImg/Bilateral ID net.sf.cimg.CImgBilateral COMPONENTS THREADS SOURCES CImg/CImgOperator.cpp)
-ofxmisc_plugin(CImgBlur DIR CImg/Blur ID net.sf.cimg.CImgBlur COMPONENTS THREADS LUT
+ofxmisc_plugin(CImgBlur DIR CImg/Blur ID net.sf.cimg.CImgBlur COMPONENTS THREADS LUT GPU GPU_KERNELS CImgBlurKernels
   PYPLUGS EdgeBlur.py EdgeBlur.gizmo fr.inria.EdgeBlur.png fr.inria.EdgeBlur.svg)
 ofxmisc_plugin(CImgConvolve DIR CImg/Convolve ID net.sf.cimg.CImgConvolve COMPONENTS THREADS FFT)
 ofxmisc_plugin(CImgDefocus DIR CImg/Defocus ID net.sf.cimg.CImgDefocus COMPONENTS THREADS FFT)

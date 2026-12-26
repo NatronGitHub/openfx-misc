@@ -481,11 +481,14 @@ jobs:
         # libgl1-mesa-dri: EGL and Mesa llvmpipe, for hostDemo --gpu=opengl (Shadertoy, TestOpenGL);
         # python3-numpy: MatchGrade's Pitie check (ctest functional_matchgrade_idt_*);
         # libopencolorio-dev: MatchGrade's OpenColorIO comparisons (ctest functional_matchgrade_core),
-        # built only here; python3-pytest: the collection of tests/nuke
+        # built only here; python3-pytest: the collection of tests/nuke; ocl-icd-libopencl1,
+        # pocl-opencl-icd: the OpenCL ICD loader and PoCL's CPU device, for hostDemo --gpu=opencl (the
+        # GPU-vs-CPU render test; OpenCL is loaded at run time, nothing needs its headers)
         run: |
           sudo apt-get update
           sudo apt-get install -y libglu1-mesa-dev libgl-dev libexpat1-dev cmake ninja-build \
-              libegl1 libegl-mesa0 libgl1-mesa-dri ccache python3-numpy libopencolorio-dev python3-pytest
+              libegl1 libegl-mesa0 libgl1-mesa-dri ccache python3-numpy libopencolorio-dev python3-pytest \
+              ocl-icd-libopencl1 pocl-opencl-icd
       - name: Collect tests/nuke (no reference host)
         # the tests against the reference host run locally only, but their collection runs the
         # checks of their tables at import (case names, known differences and their twins, the
@@ -514,12 +517,14 @@ jobs:
       - name: Build (release)
         # OFX_BUILD_HOSTDEMO: openfx's hostDemo, in install/bin, for the render tests;
         # OFX_HOSTSUPPORT_OPENGL: its OpenGL renders (--gpu=opengl, an EGL context on llvmpipe);
+        # OFX_HOSTSUPPORT_OPENCL: its OpenCL renders (--gpu=opencl, on PoCL);
         # BUILD_TEMPLATES: the Templates bundle (the model plug-ins), for the tests (not uploaded);
         # MATCHGRADE_REQUIRE_NUMPY, MATCHGRADE_REQUIRE_OCIO: MatchGrade's Pitie checks and OpenColorIO
         # comparisons, or a configure error
         run: |
           cmake -S . -B build -G Ninja $CMAKE_OPTIONS $CCACHE_LAUNCHERS -DOFX_BUILD_HOSTDEMO=ON \
-              -DOFX_HOSTSUPPORT_OPENGL=ON -DBUILD_TEMPLATES=ON -DMATCHGRADE_REQUIRE_NUMPY=ON -DMATCHGRADE_REQUIRE_OCIO=ON
+              -DOFX_HOSTSUPPORT_OPENGL=ON -DOFX_HOSTSUPPORT_OPENCL=ON -DBUILD_TEMPLATES=ON \
+              -DMATCHGRADE_REQUIRE_NUMPY=ON -DMATCHGRADE_REQUIRE_OCIO=ON
           cmake --build build -j4
           cmake --install build --prefix "$PWD/install"
       - name: Functional tests (ctest)
@@ -565,6 +570,18 @@ jobs:
           # and DefocusCImg and ZDefocusCImg (their own render).
           OMP_NUM_THREADS: 2
         # (-j: half as many test cases at a time as cores, their output in order)
+        run: |
+          .github/tools/rendertest.sh -j "$(( $(nproc) / 2 > 1 ? $(nproc) / 2 : 1 ))" install
+      - name: GPU render test (OpenCL on PoCL)
+        # The plug-ins that render with OpenCL (Blur 5), rendered again with hostDemo --gpu=opencl on
+        # PoCL's CPU device, which runs the same OpenCL C kernels as a GPU: each float output within a
+        # relative 1e-5 (absolute floor 1e-6) of the CPU render, with the same NaN and infinities
+        # (RENDERTEST_GPU=opencl); about a minute
+        timeout-minutes: 10
+        env:
+          RENDERTEST_GPU: opencl
+          RENDERTEST_ONLY: ^CImgBlur
+          OMP_NUM_THREADS: 2
         run: |
           .github/tools/rendertest.sh -j "$(( $(nproc) / 2 > 1 ? $(nproc) / 2 : 1 ))" install
       - name: Test rendertest.sh without the Templates bundle

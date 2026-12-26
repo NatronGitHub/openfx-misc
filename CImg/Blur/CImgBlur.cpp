@@ -46,6 +46,8 @@
 #include "ofxsLut.h"
 #include "ofxsNonFinite.h" // MergeImages2D::MergeLimit, roundFromDouble
 #include "ofxsParamHelpers.h"
+#include "ofxsGPU.h"
+#include "CImgBlurGPUParams.h"
 
 #include "CImgFilter.h"
 
@@ -54,6 +56,8 @@
 #endif
 
 using namespace OFX;
+
+OFXS_GPU_DECLARE_KERNELS(CImgBlurKernels) // CImgBlurKernels.h, embedded by supportext_gpu_kernels()
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
@@ -2214,6 +2218,7 @@ private:
         , _edgeDetectV5(blurPlugin == eBlurPluginEdgeDetect && majorVersion >= kPluginVersionMajorEdgeDetect)
         , _edgeDetectWrapper(edgeDetectWrapper)
         , _laplacianSizeZeroIdentity(blurPlugin == eBlurPluginLaplacian && majorVersion >= kPluginVersionMajorFIR)
+        , _gpuBlur(blurPlugin == eBlurPluginBlur && majorVersion >= kPluginVersionMajorFIR)
         , _sharpenSoftenAmount(NULL)
         , _sharpenSoftenMinimum(NULL)
         , _sharpenSoftenMaximum(NULL)
@@ -2400,6 +2405,7 @@ private:
         }
         updateEdgeDetectEnabled();
         updateQualityEnabled();
+        updateGPUSupport();
     }
 
 public:
@@ -2413,6 +2419,19 @@ public:
         }
         if ( (paramName == kParamFilter) || (paramName == kParamOrderX) || (paramName == kParamOrderY) ) {
             updateQualityEnabled();
+        }
+        if ( (paramName == kParamFilter) || (paramName == kParamOrderX) || (paramName == kParamOrderY) ||
+             (paramName == kParamBoundary) ) {
+            updateGPUSupport();
+        }
+    }
+
+    virtual void changedClip(const InstanceChangedArgs &args,
+                             const std::string &clipName) OVERRIDE FINAL
+    {
+        CImgFilterPluginHelper<CImgBlurParams, false>::changedClip(args, clipName);
+        if (clipName == kOfxImageEffectSimpleSourceClipName) {
+            updateGPUSupport();
         }
     }
 
@@ -2429,6 +2448,435 @@ public:
         const bool noDerivative = (!_orderX || _orderX->getValue() == 0) && (!_orderY || _orderY->getValue() == 0);
         _blurQuality->setEnabled(fir && noDerivative);
     }
+
+    // Blur version 5: the GPU APIs of renderGPU()
+    static GPUApiSet gpuApis()
+    {
+        return GPUApiSet{GPUApiEnum::eGPUApiOpenCL, GPUApiEnum::eGPUApiMetal};
+    }
+
+    // Blur version 5: true for the filters that renderGPU() computes: those of usesQuality() (the FIR Gaussian, and
+    // the sampled Box, Triangle and Quadratic, without derivatives), with the Black or Nearest boundary; the
+    // recursive Gaussians, the derivatives and the Periodic boundary render on the CPU
+    static bool gpuFilter(FilterEnum filter,
+                          int orderX,
+                          int orderY,
+                          int boundary)
+    {
+        const bool sampled = (filter == eFilterGaussianFIR) || (filter == eFilterBox) || (filter == eFilterTriangle) ||
+                             (filter == eFilterQuadratic);
+
+        return sampled && orderX == 0 && orderY == 0 && (boundary == 0 || boundary == 1);
+    }
+
+    // Blur version 5: the instance declares the GPU APIs only where renderGPU() can use them (the parameters'
+    // current values and the source's components; an animated parameter is checked again at each render)
+    void updateGPUSupport()
+    {
+        if (!_gpuBlur) {
+            return;
+        }
+        const auto filter = ofxsChoiceToEnum(_filter->getValue(), _lastFilter);
+        const bool ok = filter && gpuFilter( *filter, _orderX->getValue(), _orderY->getValue(), _boundary->getValue() ) &&
+                        ( !_srcClip || (_srcClip->getPixelComponents() != ePixelComponentXY) );
+        ofxsGPUSetInstanceSupport( *this, ok ? gpuApis() : GPUApiSet() );
+    }
+
+    // Blur version 5, GPU: a pass along one axis (reducedBlurAxis(), firGaussian()): the identity, the sum at full
+    // resolution (a factor of 1), or the reduction by f, the blur of the reduced line and the enlargement; weights is
+    // the full kernel w(-radius ... radius), and [edgeLo, edgeHi] the pixels read along the axis (the nearest one is
+    // repeated outside them, or the samples are black)
+    struct GPUAxis
+    {
+        enum class Kind
+        {
+            eIdentity,
+            eSum,
+            eReduced,
+        };
+
+        Kind kind;
+        int f;
+        int radius;
+        std::vector<double> weights;
+        int edgeLo;
+        int edgeHi;
+    };
+
+    // the GPUAxis of reducedBlurAxis() for the size s (pixels) and the Quality, on the buffer [b1, b2) along the axis,
+    // with the source RoD [rod1, rod2)
+    static GPUAxis gpuAxis(FilterEnum filter,
+                           double s,
+                           int quality,
+                           int b1,
+                           int b2,
+                           int rod1,
+                           int rod2)
+    {
+        GPUAxis a{GPUAxis::Kind::eIdentity, 1, 0, {}, b1, b2 - 1};
+        const int f = reducedBlurFactor(s, quality);
+        std::vector<double> half;
+        if (filter == eFilterGaussianFIR && f <= 1) {
+            // firGaussian(): the edges of the buffer
+            const int radius = firGaussianRadius(s);
+            if (radius == 0) {
+                return a;
+            }
+            half = makeFirKernel(s, radius);
+        } else {
+            half = makeReducedKernel(filter, s, f);
+            if (f <= 1 && half.size() == 1) {
+                return a;
+            }
+            // makeReducedLine(): the source RoD within the buffer, or the whole buffer if they do not meet
+            const int lo = (std::max)(b1, rod1);
+            const int hi = (std::min)(b2, rod2) - 1;
+            if (lo <= hi) {
+                a.edgeLo = lo;
+                a.edgeHi = hi;
+            }
+        }
+        a.kind = (f > 1) ? GPUAxis::Kind::eReduced : GPUAxis::Kind::eSum;
+        a.f = f;
+        a.radius = static_cast<int>(half.size() - 1);
+        for (int k = -a.radius; k <= a.radius; ++k) {
+            a.weights.push_back( half[std::abs(k)] );
+        }
+
+        return a;
+    }
+
+    // the floor of a / b, for b > 0
+    static long long floorDiv(long long a,
+                              long long b)
+    {
+        return (a >= 0) ? a / b : -( (-a + b - 1) / b );
+    }
+
+    // the reduced pixels [*kOut0, *kOut1] that the enlargement by f of the pixels [o1, o2) reads (makeReducedLine())
+    static void gpuReducedRange(int o1,
+                                int o2,
+                                int f,
+                                long long* kOut0,
+                                long long* kOut1)
+    {
+        *kOut0 = floorDiv(2LL * o1 + 1 - f, 2LL * f);
+        *kOut1 = floorDiv(2LL * (o2 - 1) + 1 - f, 2LL * f) + 1;
+    }
+
+    // the pixels [*r1, *r2] along the axis that the pass reads to compute the pixels [o1, o2)
+    static void gpuAxisReads(const GPUAxis& a,
+                             int o1,
+                             int o2,
+                             int* r1,
+                             int* r2)
+    {
+        long long lo = o1;
+        long long hi = static_cast<long long>(o2) - 1;
+        if (a.kind == GPUAxis::Kind::eSum) {
+            lo -= a.radius;
+            hi += a.radius;
+        } else if (a.kind == GPUAxis::Kind::eReduced) {
+            long long kOut0, kOut1;
+            gpuReducedRange(o1, o2, a.f, &kOut0, &kOut1);
+            lo = (kOut0 - a.radius) * a.f;
+            hi = (kOut1 + a.radius) * a.f + a.f - 1;
+        }
+        if (a.kind != GPUAxis::Kind::eIdentity) {
+            lo = (std::min)( (std::max)(lo, static_cast<long long>(a.edgeLo)), static_cast<long long>(a.edgeHi) );
+            hi = (std::min)( (std::max)(hi, static_cast<long long>(a.edgeLo)), static_cast<long long>(a.edgeHi) );
+        }
+        *r1 = static_cast<int>(lo);
+        *r2 = static_cast<int>(hi);
+    }
+
+    [[noreturn]] static void gpuFail(const char* message)
+    {
+        throw GPUError(kOfxStatGPURenderFailed, std::string("Blur: ") + message);
+    }
+
+    // the uploaded table of the weights w, scaled (ofxsGPUWeightTable()), and its scaleUp
+    static GPUBuffer gpuWeights(GPURender& render,
+                                const std::vector<double>& w,
+                                float* scaleUp)
+    {
+        const std::optional<GPUWeightTable> t = ofxsGPUWeightTable(w);
+        if (!t) {
+            gpuFail("the weights can't be scaled");
+        }
+        *scaleUp = t->scaleUp;
+
+        return render.upload( t->weights.data(), t->weights.size() );
+    }
+
+    // runs the pass a along axis (0: x, 1: y) of the float image in, for the pixels out; returns the float result
+    static GPUBuffer gpuRunAxis(GPURender& render,
+                                const GPUAxis& a,
+                                int axis,
+                                const GPUBuffer& in,
+                                const OfxRectI& out,
+                                int nComponents,
+                                int procMask,
+                                bool neumann)
+    {
+        const GPUBuffer result = render.scratch(out, nComponents);
+        CImgBlurGPUPassParams p;
+        std::memset( &p, 0, sizeof(p) );
+        p.srcDesc = in.desc();
+        p.dstDesc = result.desc();
+        p.axis = axis;
+        p.radius = a.radius;
+        p.f = a.f;
+        p.edge = neumann ? OFXS_GPU_EDGE_NEAREST : OFXS_GPU_EDGE_BLACK;
+        p.edgeLo = a.edgeLo;
+        p.edgeHi = a.edgeHi;
+        p.procMask = procMask;
+        if (a.kind == GPUAxis::Kind::eSum) {
+            const GPUBuffer w = gpuWeights(render, a.weights, &p.scaleUp);
+            render.launch( GPUKernels::CImgBlurKernels, "cimgBlurGPUSum", p, { in, w, ofxsGPUOutput(result) }, out );
+
+            return result;
+        }
+        assert(a.kind == GPUAxis::Kind::eReduced);
+        // the enlargement's table is 2 f pairs
+        if (a.f > (1 << 20)) {
+            gpuFail("the reduction factor is too large");
+        }
+        const int o1 = (axis == 0) ? out.x1 : out.y1;
+        const int o2 = (axis == 0) ? out.x2 : out.y2;
+        long long kOut0, kOut1;
+        gpuReducedRange(o1, o2, a.f, &kOut0, &kOut1);
+        const long long kNeed0 = kOut0 - a.radius;
+        const long long kNeed1 = kOut1 + a.radius;
+        auto reducedRect = [&](long long k1, long long k2) {
+                               OfxRectI r = out;
+                               ( (axis == 0) ? r.x1 : r.y1 ) = static_cast<int>(k1);
+                               ( (axis == 0) ? r.x2 : r.y2 ) = static_cast<int>(k2 + 1);
+
+                               return r;
+                           };
+        const OfxRectI lowRect = reducedRect(kNeed0, kNeed1);
+        const OfxRectI blurredRect = reducedRect(kOut0, kOut1);
+        const GPUBuffer lowHi = render.scratch(lowRect, nComponents);
+        const GPUBuffer lowLo = render.scratch(lowRect, nComponents);
+        const GPUBuffer blurredHi = render.scratch(blurredRect, nComponents);
+        const GPUBuffer blurredLo = render.scratch(blurredRect, nComponents);
+        // reduceLine(): the mean of the f samples, each of weight 1/f
+        {
+            const std::optional<GPUWeightTable> t = ofxsGPUWeightTable( std::vector<double>(a.f, 1. / a.f) );
+            if (!t) {
+                gpuFail("the weights can't be scaled");
+            }
+            CImgBlurGPUPassParams r = p;
+            r.dstDesc = lowHi.desc();
+            r.scaleUp = t->scaleUp;
+            r.wHi = t->weights[0].hi;
+            r.wLo = t->weights[0].lo;
+            render.launch( GPUKernels::CImgBlurKernels, "cimgBlurGPUReduce", r, { in, ofxsGPUOutput(lowHi), ofxsGPUOutput(lowLo) },
+                           lowRect );
+        }
+        // blurReducedLine()
+        {
+            CImgBlurGPUPassParams b = p;
+            b.srcDesc = lowHi.desc();
+            b.dstDesc = blurredHi.desc();
+            const GPUBuffer w = gpuWeights(render, a.weights, &b.scaleUp);
+            render.launch( GPUKernels::CImgBlurKernels, "cimgBlurGPUBlurReduced", b,
+                           { lowHi, lowLo, w, ofxsGPUOutput(blurredHi), ofxsGPUOutput(blurredLo) }, blurredRect );
+        }
+        // enlargeLine(): for the remainder r of 2 X + 1 - f modulo 2 f, the weights 1 - r/(2f) and r/(2f), scaled by 1/2
+        {
+            std::vector<OfxsGPUWeight> pairs;
+            pairs.reserve(4 * a.f);
+            for (int r = 0; r < 2 * a.f; ++r) {
+                const double frac = static_cast<double>(r) / (2. * a.f);
+                pairs.push_back( ofxsGPUSplitWeight(1. - frac, 1) );
+                pairs.push_back( ofxsGPUSplitWeight(frac, 1) );
+            }
+            const GPUBuffer w = render.upload( pairs.data(), pairs.size() );
+            CImgBlurGPUPassParams e = p;
+            e.srcDesc = blurredHi.desc();
+            e.scaleUp = 2.f;
+            render.launch( GPUKernels::CImgBlurKernels, "cimgBlurGPUEnlarge", e, { blurredHi, blurredLo, w, ofxsGPUOutput(result) },
+                           out );
+        }
+
+        return result;
+    }
+
+    // Blur version 5 on the GPU (SupportExt/doc/gpu-layer.md, CImgBlur.md section 10): the steps of
+    // CImgFilterPluginHelper::render() (the temporary image, unpremultiplied, then the processed channels, then the
+    // premult, mask and mix) and of render() (the blur along x, then along y, then the Alpha Threshold), for the
+    // filters of gpuFilter(). Throws a GPUError, and the host renders on the CPU, where the parameters or the images
+    // need the CPU.
+    virtual void renderGPU(const RenderArguments &args) OVERRIDE FINAL
+    {
+        const GPUApiEnum api = ofxsGPUApiFromArgs(args);
+        if (!_gpuBlur || api == GPUApiEnum::eGPUApiNone) {
+            gpuFail("this plug-in renders on the CPU");
+        }
+        const double time = args.time;
+        const OfxRectI& renderWindow = args.renderWindow;
+        auto_ptr<Image> dst( _dstClip->fetchImage(time) );
+        if ( !dst.get() ) {
+            throwSuiteStatusException(kOfxStatFailed);
+        }
+        auto_ptr<const Image> src( ( _srcClip && _srcClip->isConnected() ) ? _srcClip->fetchImage(time) : 0 );
+        const PixelComponentEnum components = dst->getPixelComponents();
+        const int n = dst->getPixelComponentCount();
+        if ( !src.get() || (dst->getPixelDepth() != eBitDepthFloat) || (src->getPixelDepth() != eBitDepthFloat) ||
+             (src->getPixelComponents() != components) || (components == ePixelComponentXY) || (n < 1) || (n > 4) ) {
+            gpuFail("no source, or images that the CPU render handles");
+        }
+        CImgBlurParams params{};
+        getValuesAtTime(time, params);
+        if ( params.unknownChoice || !usesQuality(params) ||
+             !gpuFilter(params.filter, params.orderX, params.orderY, params.boundary_i) ) {
+            gpuFail("parameters that render on the CPU");
+        }
+        assert(_supportsComponentRemapping && _supportsTiles);
+        bool processR = true, processG = true, processB = true, processA = true;
+        if (_processR) {
+            _processR->getValueAtTime(time, processR);
+            _processG->getValueAtTime(time, processG);
+            _processB->getValueAtTime(time, processB);
+            _processA->getValueAtTime(time, processA);
+        }
+        bool premult = _premult ? _premult->getValueAtTime(time) : false;
+        if (!processR && !processG && !processB) {
+            premult = false;
+        }
+        const double mix = _mix->getValueAtTime(time);
+        const bool maskInvert = _maskInvert->getValueAtTime(time);
+        const bool doMasking = ( ( !_maskApply || _maskApply->getValueAtTime(time) ) && _maskClip && _maskClip->isConnected() );
+        auto_ptr<const Image> mask(doMasking ? _maskClip->fetchImage(time) : 0);
+        if ( mask.get() && (mask->getPixelDepth() != eBitDepthFloat) ) {
+            gpuFail("a mask that the CPU render handles");
+        }
+        if ( premultAlphaLeftOut(time, false) ) {
+            processA = false;
+        }
+        const bool neumann = (params.boundary_i == 1);
+        const OfxRectI& srcBounds = src->getBounds();
+        const bool insideSource = srcBounds.x1 <= renderWindow.x1 && renderWindow.x2 <= srcBounds.x2 &&
+                                  srcBounds.y1 <= renderWindow.y1 && renderWindow.y2 <= srcBounds.y2;
+        if (doMasking && neumann && !insideSource) {
+            // the CPU render copies the source, with its nearest pixels outside its bounds, where whole rows or
+            // columns at the edges of the render window are masked out (render(): processWindow), but takes the
+            // source (black outside its bounds) where the mask is 0 within it: renderGPU() does only the latter
+            gpuFail("a mask and the Nearest boundary outside the source's bounds");
+        }
+
+        const GPUImage gSrc( src.get() );
+        const GPUImage gDst( dst.get() );
+        const GPUImage gMask( mask.get() );
+        GPURender render(api, args);
+        OfxsGPUCopyParams cp;
+        std::memset( &cp, 0, sizeof(cp) );
+        cp.origDesc = gSrc.desc();
+        cp.maskDesc = gMask.desc();
+        cp.dstDesc = gDst.desc();
+        cp.mm.premult = (premult && n == 4) ? 1 : 0;
+        cp.mm.premultChannel = 3;
+        cp.mm.premultInvert = (premult && _premultInvert && _premultInvert->getValueAtTime(time)) ? 1 : 0;
+        cp.mm.premultRule = static_cast<int>(_premultRule);
+        cp.mm.domask = doMasking ? 1 : 0;
+        cp.mm.maskInvert = maskInvert ? 1 : 0;
+        cp.mm.maskFringe = (_maskFringe && _maskFringe->getValueAtTime(time)) ? 1 : 0;
+        cp.mm.maskClamp = static_cast<int>(_maskClamp);
+        cp.mm.mixClamp = OFXS_GPU_MIX_CLAMP;
+        cp.mm.mix = static_cast<float>(mix);
+        if (ofxsMixClamped(mix, MixClampEnum::eMixClamp) == 0.) {
+            // no processing: the source, with the boundary outside its bounds (createPixelCopier())
+            cp.srcDesc = gSrc.desc();
+            cp.srcBoundary = neumann ? 1 : 0;
+            cp.mm.premult = 0;
+            cp.mm.premultInvert = 0;
+            cp.mm.domask = 0;
+            cp.mm.mix = 1.f;
+            render.launch( GPUKernels::CImgBlurKernels, "ofxsGPUCopyMaskMix", cp, { gSrc, gSrc, gMask, ofxsGPUOutput(gDst) },
+                           renderWindow );
+
+            return;
+        }
+        // the buffer of the CPU render, srcRoI (getRoI(), within the output's RoD), and the source RoD
+        OfxRectI dstRoD, srcRoD, buffer;
+        Coords::toPixelEnclosing(_dstClip->getRegionOfDefinition(time), args.renderScale, _dstClip->getPixelAspectRatio(), &dstRoD);
+        Coords::toPixelEnclosing(_srcClip->getRegionOfDefinition(time), args.renderScale, _srcClip->getPixelAspectRatio(), &srcRoD);
+        getRoI(renderWindow, args.renderScale, params, &buffer);
+        OfxRectI window; // the pixels of renderWindow that the CPU's temporary image has
+        if ( !Coords::rectIntersection(buffer, dstRoD, &buffer) || !Coords::rectIntersection(renderWindow, buffer, &window) ) {
+            gpuFail("an empty buffer");
+        }
+        // the processed channels (render()'s cimg), and the alpha of the Alpha Threshold
+        const int procMask = (n == 1) ? (processA ? 1 : 0)
+                             : ( (processR ? 1 : 0) | (processG ? 2 : 0) | (processB ? 4 : 0) | ( (processA && n == 4) ? 8 : 0 ) );
+        const bool hasAlpha = renderHasAlphaChannel(n, processA);
+        // 1- the temporary image, unpremultiplied
+        const GPUBuffer tmp = render.scratch(buffer, n);
+        {
+            CImgBlurGPUPrepareParams pp;
+            std::memset( &pp, 0, sizeof(pp) );
+            pp.srcDesc = gSrc.desc();
+            pp.dstDesc = tmp.desc();
+            pp.edge = neumann ? OFXS_GPU_EDGE_NEAREST : OFXS_GPU_EDGE_BLACK;
+            pp.premult = cp.mm.premult;
+            pp.premultInvert = cp.mm.premultInvert;
+            pp.premultRule = cp.mm.premultRule;
+            render.launch( GPUKernels::CImgBlurKernels, "cimgBlurGPUPrepare", pp, { gSrc, ofxsGPUOutput(tmp) }, buffer );
+        }
+        // 2- the blur (render(), blurStage()): skipped for a FIR Gaussian too small to blur, with no Alpha Threshold
+        const OfxPointD size = blurSizes(params, args.renderScale);
+        const bool blurs = (procMask != 0) &&
+                           !( (params.filter == eFilterGaussianFIR) && firGaussianRadius(size.x) == 0 &&
+                              firGaussianRadius(size.y) == 0 );
+        CImgBlurGPUFinishParams fp;
+        std::memset( &fp, 0, sizeof(fp) );
+        fp.tmpDesc = tmp.desc();
+        fp.thresholdChannel = -1;
+        fp.procMask = blurs ? procMask : 0;
+        OfxRectI yIn = window; // the rows of the x pass's output that the y pass reads
+        GPUAxis ax{GPUAxis::Kind::eIdentity, 1, 0, {}, 0, 0};
+        GPUAxis ay = ax;
+        if ( blurs && ( (size.x > 0.) || (size.y > 0.) ) ) {
+            // reducedBlur() (with sizes of 0, CImg's box filter of the sampled filters is the identity)
+            ax = gpuAxis(params.filter, size.x, params.quality, buffer.x1, buffer.x2, srcRoD.x1, srcRoD.x2);
+            ay = gpuAxis(params.filter, size.y, params.quality, buffer.y1, buffer.y2, srcRoD.y1, srcRoD.y2);
+            int r1, r2;
+            gpuAxisReads(ay, window.y1, window.y2, &r1, &r2);
+            yIn.y1 = r1;
+            yIn.y2 = r2 + 1;
+        }
+        std::optional<GPUBuffer> xOut;
+        if (ax.kind != GPUAxis::Kind::eIdentity) {
+            xOut = gpuRunAxis(render, ax, 0, tmp, yIn, n, procMask, neumann);
+        }
+        const GPUBuffer& xImage = xOut ? *xOut : tmp;
+        std::optional<GPUBuffer> yOut;
+        if (ay.kind != GPUAxis::Kind::eIdentity) {
+            yOut = gpuRunAxis(render, ay, 1, xImage, window, n, procMask, neumann);
+        }
+        const GPUBuffer& blurred = yOut ? *yOut : xImage;
+        fp.srcDesc = blurred.desc();
+        if ( blurs && thresholdsAlpha(params, hasAlpha) ) {
+            // alpha < the double threshold, in float: alpha < the smallest float not below it
+            float t = static_cast<float>(params.alphaThreshold);
+            if (static_cast<double>(t) < params.alphaThreshold) {
+                t = std::nextafter( t, std::numeric_limits<float>::infinity() );
+            }
+            fp.thresholdChannel = (n == 1) ? 0 : 3;
+            fp.threshold = t;
+        }
+        // 3- the processed channels into the temporary image, over the window
+        const GPUBuffer result = render.scratch(window, n);
+        fp.dstDesc = result.desc();
+        render.launch( GPUKernels::CImgBlurKernels, "cimgBlurGPUFinish", fp, { blurred, tmp, ofxsGPUOutput(result) }, window );
+        // 4- premult, mask and mix (createTmpToDstCopier()), over the render window: black outside the window
+        cp.srcDesc = result.desc();
+        cp.srcBoundary = 0;
+        render.launch( GPUKernels::CImgBlurKernels, "ofxsGPUCopyMaskMix", cp, { result, gSrc, gMask, ofxsGPUOutput(gDst) },
+                       renderWindow );
+    } // renderGPU
 
     // EdgeDetect version 5: the Alpha output changes neither the colours nor the RoD, so the
     // (un)premultiplication and Expand RoD are disabled; Normalize is only for Sobel and Prewitt
@@ -4466,6 +4914,7 @@ private:
     const bool _edgeDetectV5; // EdgeDetect version 5: the Sum multichannel operation, and the version 5 defaults
     const bool _edgeDetectWrapper; // EdgeDetectWrapper: EdgeDetect version 5 with a pre-blur and a post-erosion
     const bool _laplacianSizeZeroIdentity; // Laplacian version 5: a Size of 0 leaves the image unchanged
+    const bool _gpuBlur; // Blur version 5: renders on the GPU (renderGPU()) where gpuCanRender()
     DoubleParam *_sharpenSoftenAmount;
     DoubleParam *_sharpenSoftenMinimum;
     DoubleParam *_sharpenSoftenMaximum;
@@ -4576,6 +5025,10 @@ CImgBlurPlugin::describe(ImageEffectDescriptor& desc,
     desc.setSupportsMultipleClipPARs(kSupportsMultipleClipPARs);
     desc.setSupportsMultipleClipDepths(kSupportsMultipleClipDepths);
     desc.setRenderThreadSafety(kRenderThreadSafety);
+    if (blurPlugin == eBlurPluginBlur && majorVersion >= kPluginVersionMajorFIR) {
+        // Blur version 5 renders on the GPU (renderGPU())
+        ofxsGPUDescribe( desc, gpuApis() );
+    }
 }
 
 void
@@ -5211,7 +5664,7 @@ CImgBlurPluginFactory0::createInstance(OfxImageEffectHandle handle,
     return new CImgBlurPlugin(handle);
 }
 
-mDeclarePluginFactoryVersioned(CImgBlurPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(CImgBlurPluginFactory, {ofxsThreadSuiteCheck(); ofxsGPULoad();}, {ofxsGPUUnload();});
 
 template<unsigned int majorVersion>
 void
