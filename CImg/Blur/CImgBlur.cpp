@@ -1897,6 +1897,14 @@ reducedKernelRadius(FilterEnum filter,
     return (filter == eFilterGaussianFIR) ? firGaussianRadius(reducedSize) : sampledKernelRadius(filter, reducedSize);
 }
 
+// the floor of a / b, for b > 0
+inline long long
+floorDiv(long long a,
+         long long b)
+{
+    return (a >= 0) ? a / b : -( (-a + b - 1) / b );
+}
+
 // ErodeBlur version 5, Blur version 5: [*reach1, *reach2), the pixels that the blur of reducedBlurAxis(), with
 // the factor f and the half kernel of the given radius (in reduced pixels), spreads the pixels [x1, x2) to:
 // the reduced pixels whose block meets [x1, x2), radius more on each side, then the pixels that the
@@ -1913,12 +1921,8 @@ reducedBlurReach(int x1,
                  int* reach2)
 {
     const long long ff = (std::max)(1, f);
-    // the floor of a / ff, for ff > 0
-    auto floorDiv = [ff](long long a) {
-                        return (a >= 0) ? a / ff : -( (-a + ff - 1) / ff );
-                    };
-    const long long kMin = floorDiv(x1) - radius;
-    const long long kMax = floorDiv(static_cast<long long>(x2) - 1) + radius;
+    const long long kMin = floorDiv(x1, ff) - radius;
+    const long long kMax = floorDiv(static_cast<long long>(x2) - 1, ff) + radius;
     // the first X with (X + 0.5)/f - 0.5 > kMin - 1, and the last one with (X + 0.5)/f - 0.5 < kMax + 1
     const long long first = ff * kMin - (ff + 2) / 2 + 1; // floor((-f - 1) / 2) is -((f + 2) / 2)
     const long long last = ff * kMax + (3 * ff - 2) / 2;
@@ -2544,13 +2548,6 @@ public:
         }
 
         return a;
-    }
-
-    // the floor of a / b, for b > 0
-    static long long floorDiv(long long a,
-                              long long b)
-    {
-        return (a >= 0) ? a / b : -( (-a + b - 1) / b );
     }
 
     // the reduced pixels [*kOut0, *kOut1] that the enlargement by f of the pixels [o1, o2) reads (makeReducedLine())
