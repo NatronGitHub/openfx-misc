@@ -68,7 +68,8 @@
 #   normalized to [0,1], within 0.01 or within the tolerance given by tol=, plus rtol= times the
 #   magnitude of the expected value if given (for mean= and max=), e.g. tol=1e-6+rtol=1e-6 for a
 #   channel near FLT_MAX next to channels near 1; inf or -inf for an infinite mean, whose sign is
-#   checked on the output image),
+#   checked on the output image; nan, with --nonfinite-inputs, for a channel whose samples are all
+#   NaN),
 #   the effect is not an identity at all times though it should be (identity:
 #   the isIdentity action), is an identity at some time though its render changes
 #   the input (notidentity: a host would pass the input through), does not have
@@ -412,6 +413,10 @@ pfm("infmid.pfm", 64, 48, lambda x, y, c: 3e38 if (x, y) == (32, 24) else 0.5)
 pfm("infmid.alpha.pfm", 64, 48, lambda x, y, c: 1e-3 if (x, y) == (32, 24) else 1., 1)
 # infopp.pfm: infsrc.pfm, except that pixel (0,0) is (-3e38, 3e38, 2.5e-4), which unpremultiplies to (-inf, inf, 0.25)
 # with infsrc.alpha.pfm: opposite infinities in one pixel
+# nfblur.pfm: a 64x48 PF of 0.5, except R = NaN at pixel (16,8), and G = +inf at (36,40) and -inf at (42,40), within
+# one blur's support (read with --nonfinite-inputs): the NaN, +inf, -inf and opposite-infinity sums of BlurCImg
+pfm("nfblur.pfm", 64, 48, lambda x, y, c: float("nan") if (x, y, c) == (16, 8, 0) else float("inf") if (x, y, c) == (36, 40, 1)
+    else -float("inf") if (x, y, c) == (42, 40, 1) else 0.5)
 pfm("infopp.pfm", 64, 48, lambda x, y, c: (-3e38, 3e38, 2.5e-4)[c] if (x, y) == (0, 0) else 0.25 if x < 32 else 0.75)
 # infgrey.pfm: infsrc.pfm, except that pixel (0,0) is (3e38, 3e38, 3e38), which unpremultiplies to an infinite grey
 # with infsrc.alpha.pfm
@@ -596,13 +601,14 @@ def outchannels(o):
         chans += [a[c::nc] for c in range(nc)]
     return chans
 def infsigns(o, want, kind):
-    # the channels whose expected max or mean (kind) is +-inf and whose report value is null: errors if its output
-    # pixels don't give that infinity (max: the largest value; mean: an infinity of that sign, and none of the other)
+    # the channels whose expected max or mean (kind) is +-inf or nan and whose report value is null: errors if its
+    # output pixels don't give that infinity (max: the largest value; mean: an infinity of that sign, and none of
+    # the other), or for nan, if any of its samples is not NaN
     inf = float("inf")
     chans = None
     errs = []
     for c, w in enumerate(want):
-        if abs(w) != inf:
+        if abs(w) != inf and w == w:
             continue
         if chans is None:
             chans = outchannels(o)
@@ -610,7 +616,10 @@ def infsigns(o, want, kind):
             errs.append("channel %d: no output values to check the sign of its %s" % (c, kind))
             continue
         vals = chans[c]
-        if kind == "max":
+        if w != w:
+            ok = all(v != v for v in vals)
+            got = "%d of %d samples NaN" % (sum(1 for v in vals if v != v), len(vals))
+        elif kind == "max":
             ok = max(vals) == w
             got = "max %s" % max(vals)
         else:
@@ -715,10 +724,12 @@ if out0:
             # inf, -inf: an infinite mean, which the report writes as null (a NaN pixel fails the render, except
             # with --nonfinite-inputs, where the mean leaves it out), and
             # whose sign is checked on the output image
+            # nan: a channel with no finite value (null), whose samples are all NaN (with --nonfinite-inputs)
             inf = float("inf")
-            if any((v is None) != (abs(w) == inf) for v, w in zip(mean, want)):
-                errors.append("t=0: no mean for channel(s) %s (null: no finite value, or an infinite mean), expected %s"
-                              % (",".join(str(c) for c, v in enumerate(mean) if v is None), expect[5:]))
+            odd = [c for c, (v, w) in enumerate(zip(mean, want)) if (v is None) != (abs(w) == inf or w != w)]
+            if odd:
+                errors.append("t=0: mean %s, expected %s (null: no finite value, or an infinite mean; channel(s) %s)"
+                              % (",".join(fmt("%.7g", v) for v in mean), expect[5:], ",".join(str(c) for c in odd)))
             elif len(want) != len(mean) or any(v is not None and far(v, w) for v, w in zip(mean, want)):
                 errors.append("t=0: mean %s, expected %s (%s)" % (",".join(fmt("%.7g", v) for v in mean), expect[5:], tols))
             else:

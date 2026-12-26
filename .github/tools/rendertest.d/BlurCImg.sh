@@ -89,3 +89,21 @@ tests+=(
     # filtered constant: the mean is the source times 64 x 48 / (78 x 62); the margin repeated the edge pixels
     "CImgBlur Nearest, mask the size of the source|net.sf.cimg.CImgBlur|filter|float|bounds=93,93,171,155+tol=1e-5+mean=0.1270471,0.2540943,0.3811414,0.6352357||-i Source=file:pe.pfm@100,100 -i Mask=file:pe.pfm@100,100 size=5,5 boundary=1 --frames 0"
 )
+# Non-finite samples (nfblur.pfm: R = NaN at (16,8); G = +inf at (36,40) and -inf at (42,40)), blurred by the FIR
+# Gaussian of size 10 with the Nearest boundary: at full resolution (Quality 15) and reduced by 2, 3 and 4 (Quality
+# 5, 4, 3: even and odd factors). As a double sum, a NaN sample makes the sum NaN, infinities of both signs make it
+# NaN, and one infinity gives its sign: (18,8) has the NaN in its support, (39,40) both infinities, (24,40) only
+# +inf and (55,40) only -inf, at every factor. (No sampled kernel has a zero weight, so a zero weight never meets
+# an infinity: the Box's end pixels are partly covered, the Triangle and Quadratic kernels stop at their last
+# positive tap, and the enlargement takes a reduced pixel as it is where its interpolation weight would be 0.)
+for _q in 15 5 4 3; do
+    _a="--nonfinite-inputs -i Source=file:nfblur.pfm -i Mask=none size=10,10 boundary=1 quality=$_q expandRoD=0 --frames 0"
+    tests+=(
+        "CImgBlur non-finite, Quality $_q|net.sf.cimg.CImgBlur|filter|float|max=0.5,inf,0.5,1+tol=1e-6||$_a"
+        "CImgBlur non-finite, Quality $_q, NaN|net.sf.cimg.CImgBlur|filter|float|mean=nan,0.5,0.5,1+tol=1e-6||$_a --window 18,8,19,9"
+        "CImgBlur non-finite, Quality $_q, opposite infinities|net.sf.cimg.CImgBlur|filter|float|mean=0.5,nan,0.5,1+tol=1e-6||$_a --window 39,40,40,41"
+        "CImgBlur non-finite, Quality $_q, +inf|net.sf.cimg.CImgBlur|filter|float|mean=0.5,inf,0.5,1+tol=1e-6||$_a --window 24,40,25,41"
+        "CImgBlur non-finite, Quality $_q, -inf|net.sf.cimg.CImgBlur|filter|float|mean=0.5,-inf,0.5,1+tol=1e-6||$_a --window 55,40,56,41"
+    )
+done
+unset _q _a
