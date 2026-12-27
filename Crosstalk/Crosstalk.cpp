@@ -298,8 +298,8 @@ private:
     // whether every curve is at its default at time (the image is unchanged), without sampling them
     bool curvesAreDefault(double time) const;
 
-    // the curves at time; returns true if they leave the image unchanged
-    bool getCurves(double time, CurveLut curves[eCurveCount]) const;
+    // the curves at time (isIdentity() uses curvesAreDefault(), which samples nothing)
+    void getCurves(double time, CurveLut curves[eCurveCount]) const;
 
     virtual bool isIdentity(const IsIdentityArguments &args, Clip * &identityClip, double &identityTime, int& view, std::string& plane) OVERRIDE FINAL;
 
@@ -434,12 +434,10 @@ CrosstalkPlugin::curvesAreDefault(double time) const
     return true;
 }
 
-bool
+void
 CrosstalkPlugin::getCurves(double time,
                            CurveLut curves[eCurveCount]) const
 {
-    bool identity = true;
-
     for (int k = 0; k < eCurveCount; ++k) {
         CurveLut &lut = curves[k];
         double x0, x1;
@@ -447,7 +445,6 @@ CrosstalkPlugin::getCurves(double time,
             lut.kind = (k < eCurveRG) ? CurveLut::eIdentity : CurveLut::eZero;
             continue;
         }
-        identity = false;
         lut.kind = CurveLut::eTable;
         lut.x0 = x0;
         lut.scale = (x1 > x0) ? kCurveLutSize / (x1 - x0) : 0.;
@@ -457,8 +454,6 @@ CrosstalkPlugin::getCurves(double time,
             lut.v[i] = (float)_crossover->getValue(k, time, x);
         }
     }
-
-    return identity;
 }
 
 template <int nComponents>
@@ -609,8 +604,7 @@ CrosstalkPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamCrossoverLabel);
         param->setHint(kParamCrossoverHint);
         param->setDimension(eCurveCount);
-        // the colours of the curves: the output channel's (the magic colours of ColorLookup, which have the same
-        // Rec. 709 luminance)
+        // the colours of the curves: the output channel's (those of ColorLookup)
         const OfxRGBColourD colours[3] = {
             {0.711519527404004, 0.164533420851110, 0.164533420851110},
             {0., 0.546986106552894, 0.},

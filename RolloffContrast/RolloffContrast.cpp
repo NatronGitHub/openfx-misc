@@ -106,7 +106,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "when Range is above 1). A Range between 0 and 1 evaluates the curve without a table, and a Range of 0 or " \
     "less acts as 1."
 #else
-#define kParamRangeHint "Has no effect: kept so that the parameters match. The curve is constant above 1."
+#define kParamRangeHint "Has no effect in this build: the curve is evaluated exactly, and is constant below 0 " \
+    "and above 1."
 #endif
 
 #define kParamContrast "contrast"
