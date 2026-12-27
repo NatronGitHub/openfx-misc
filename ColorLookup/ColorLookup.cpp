@@ -1051,9 +1051,7 @@ private:
     OfxsProcessChannels processedChannels(double time) const
     {
         OfxsProcessChannels process = _process.atTime(time);
-        if ( (_premultRule == PremultRuleEnum::ePremultRuleReference) && _premult->getValueAtTime(time) ) {
-            process.a = false;
-        }
+        process.a = process.a && !ofxsPremultAlphaLeftOut(_premult, _premultRule, time);
 
         return process;
     }
@@ -1061,9 +1059,7 @@ private:
     // with ePremultRuleReference, A is disabled while (Un)premult is on
     void updateProcessAEnabled()
     {
-        if ( (_premultRule == PremultRuleEnum::ePremultRuleReference) && _process.a ) {
-            _process.a->setEnabled( !_premult->getValue() );
-        }
+        ofxsPremultUpdateProcessAEnabled(_process.a, _premult, _premultRule);
     }
 
     template <int nComponents>
@@ -1703,7 +1699,7 @@ public:
             glLineWidth(1.5);
             glBegin(GL_LINES);
             {
-                // the following are magic colors, they all have the same Rec709 luminance
+                // the colours of the curves (also used by Crosstalk and Sampler)
                 const OfxRGBColourD red   = {0.711519527404004, 0.164533420851110, 0.164533420851110};      //set red color to red curve
                 const OfxRGBColourD green = {0., 0.546986106552894, 0.};        //set green color to green curve
                 const OfxRGBColourD blue  = {0.288480472595996, 0.288480472595996, 0.835466579148890};      //set blue color to blue curve
@@ -1894,7 +1890,7 @@ ColorLookupPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor 
 
         // set the UI colour for each dimension
         const OfxRGBColourD master  = {0.9, 0.9, 0.9};
-        // the following are magic colors, they all have the same Rec709 luminance
+        // the colours of the curves (also used by Crosstalk and Sampler)
         const OfxRGBColourD red   = {0.711519527404004, 0.164533420851110, 0.164533420851110};      //set red color to red curve
         const OfxRGBColourD green = {0., 0.546986106552894, 0.};        //set green color to green curve
         const OfxRGBColourD blue  = {0.288480472595996, 0.288480472595996, 0.835466579148890};      //set blue color to blue curve

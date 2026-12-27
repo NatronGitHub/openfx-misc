@@ -15,4 +15,7 @@ tests+=(
     "Histogram gamma -1|net.sf.openfx.Histogram|filter|float|mean=2,4,8,1+tol=2e-6||-i Source=solid:0.5,0.25,0.125,1 inputRange=0,-1,1"
     # input Black == White: a step at Black
     "Histogram step|net.sf.openfx.Histogram|filter|float|mean=0,1,1,1||-i Source=solid:0.4,0.5,0.6,1 inputRange=0.5,1,0.5"
+    # (Un)premult is automatic until the user edits it (A is off by default): an edit is recorded in
+    # premultChanged, so that connecting an input no longer changes it (checked in Natron-Tests)
+    "Histogram premult edited|net.sf.openfx.Histogram|filter|float|value:premult=1+value:premultChanged=1||-i Source=checker:32 premult=1 --frames 0"
 )

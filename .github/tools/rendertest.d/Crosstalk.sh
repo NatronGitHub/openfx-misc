@@ -12,4 +12,7 @@ tests+=(
     # Range [-1, 3]: R = 1 is read at 0.5 on red (0 at 0, 2 at 1), which gives 1, mapped back to -1 + 4 = 3;
     # the default green and blue curves leave G and B unchanged
     "Crosstalk red, Range -1 3|net.sf.openfx.Crosstalk|filter|float|mean=3,0.2,0.1,1+tol=1e-6||--parametric -i Source=solid:1,0.2,0.1,1 crossover:0=0,0,1,2 range=-1,3"
+    # (Un)premult is automatic until the user edits it (Crosstalk leaves the alpha alone): an edit is recorded in
+    # premultChanged, so that connecting an input no longer changes it (checked in Natron-Tests)
+    "Crosstalk premult edited|net.sf.openfx.Crosstalk|filter|float|value:premult=1+value:premultChanged=1||--parametric -i Source=checker:32 premult=1 --frames 0"
 )

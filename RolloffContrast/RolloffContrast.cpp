@@ -57,7 +57,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "unless Override Values is checked. Black and white points below 0 start the shoulders beyond the crossing; " \
     "slope magnitudes outside [0, 1] or points above 1 put the control points of a shoulder out of order: the " \
     "curve is then the Bezier curve of these control points, not clamped, where it may turn back. " \
-    kPluginDescriptionOutside
+    kPluginDescriptionOutside "\n\n" \
+    "(Un)premult is off by default, and it is not checked when a premultiplied input is connected: A is on by " \
+    "default, so the four channels are processed. When it is on, the curve is applied to the unpremultiplied " \
+    "values, which are then multiplied again by the input alpha, and the alpha is left as it is: A is not " \
+    "processed, and its checkbox is disabled."
 #ifdef ROLLOFFCONTRAST_NK_COMPAT
 // The compatibility build (see the comment above kRefLutOctaves).
 #define kPluginDescriptionNegative "A negative Contrast inverts the image around the center: the line, not " \
@@ -102,7 +106,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "when Range is above 1). A Range between 0 and 1 evaluates the curve without a table, and a Range of 0 or " \
     "less acts as 1."
 #else
-#define kParamRangeHint "Has no effect: kept so that the parameters match. The curve is constant above 1."
+#define kParamRangeHint "Has no effect in this build: the curve is evaluated exactly, and is constant below 0 " \
+    "and above 1."
 #endif
 
 #define kParamContrast "contrast"
@@ -608,6 +613,9 @@ private:
     }
 
 public:
+    // the template below would hide ImageProcessor::process() (-Woverloaded-virtual)
+    using ImageProcessor::process;
+
     // called by ofxsProcessRGBA()
     template<bool processR, bool processG, bool processB, bool processA>
     void process(const OfxRectI& procWindow, const OfxPointD& rs)
@@ -701,9 +709,7 @@ private:
     OfxsProcessChannels processedChannels(double time) const
     {
         OfxsProcessChannels process = _process.atTime(time);
-        if ( _premult->getValueAtTime(time) ) {
-            process.a = false;
-        }
+        process.a = process.a && !ofxsPremultAlphaLeftOut(_premult, PremultRuleEnum::ePremultRuleReference, time);
 
         return process;
     }
@@ -711,12 +717,10 @@ private:
     // A is disabled while (Un)premult is on
     void updateProcessAEnabled()
     {
-        if (_process.a) {
-            _process.a->setEnabled( !_premult->getValue() );
-        }
+        ofxsPremultUpdateProcessAEnabled(_process.a, _premult, PremultRuleEnum::ePremultRuleReference);
     }
 
-    virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL
+    virtual void changedParam(const InstanceChangedArgs & /*args*/, const std::string &paramName) OVERRIDE FINAL
     {
         if (paramName == kParamPremult) {
             updateProcessAEnabled();

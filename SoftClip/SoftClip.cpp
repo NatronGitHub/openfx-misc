@@ -54,8 +54,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "- Compression of each channel x above m, with t = (x - m) / (1 - m): for None and the two Preserve " \
     "modes, x becomes m + (1 - m) t / (1 + t), which tends to 1 for large values and joins the identity " \
     "smoothly at m (it is applied only when M is above 1, and only when m is below 1); for Logarithmic " \
-    "Compress, x becomes m + (1 - m) (1 - exp(-t^M))^(1/M), which reaches 1 faster for a larger M (with " \
-    "M = 1: 1 - (1 - m) exp(-t); M = 0 gives m, and a negative M pushes them above 1).\n" \
+    "Compress, with t = (x - m) / |1 - m| instead, x becomes m + (1 - m) (1 - exp(-t^M))^(1/M), which " \
+    "reaches 1 faster for a larger M (with M = 1: 1 - (1 - m) exp(-t); M = 0 gives m, and a negative M " \
+    "pushes them above 1); a Softclip Min of 1 clips at 1, and above 1 the values above it go down towards 1.\n" \
     "- Reverse applies the compression first and the conversion afterwards.\n\n" \
     "Negative values are below m (unless m is negative) and are only affected by the conversion."
 #define kPluginIdentifier "net.sf.openfx.SoftClip"
