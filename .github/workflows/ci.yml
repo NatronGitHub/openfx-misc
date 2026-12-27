@@ -939,10 +939,15 @@ jobs:
         # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), under a second;
         # MatchGrade's Pitie check against idt_reference.py, where NumPy is installed (Ubuntu, UCRT64, macOS), under a minute;
         # with hostDemo, MatchGrade's and Grain's buttons (functional_matchgrade_hostdemo,
-        # functional_grain_analyze_hostdemo), about 20 s
+        # functional_grain_analyze_hostdemo), about 20 s. Then the deviations that MatchGrade's IDT
+        # checks measured here, against their bounds, which are set just above the largest one of the
+        # CI platforms (MatchGrade.md, section 14.3; ctest prints a test's output only on failure)
         run: |
           set -eo pipefail
           ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
+          echo "::group::MatchGrade IDT deviations (MinGW GCC)"
+          grep -h ' (bound ' build/Testing/Temporary/LastTest.log || true
+          echo "::endgroup::"
       - name: Load test
         run: |
           set -eo pipefail
