@@ -95,18 +95,18 @@ P = \frac{\cos A - \beta(s)\,\big(\cos(k\,(\pi/n - b)) - \cos A\big)}{h},
 \qquad \beta(s) = 7.134\,e^{-3.42\,s} - 0.261.
 $$
 
-The rounded part meets the straight part at $b = A$, where $k\,(\pi/n - b) = A$, and it is symmetric about
-the corner, where its radius is largest while $\beta(s) > 0$; above $s \approx 0.967$, $\beta(s)$ is negative and
-the corner is a little nearer than the end of its rounded part, a dent that the reference host's renders have too
-(0.08 %, 0.5 % and 1.3 % of the radius at 0.97, 0.98 and 0.99). At a sharpness of 0, $A = 0$ and $k = 0$, so
-$P = 1/h$: the inscribed circle of radius $h$, so that a sharpness of 0 only shrinks the element. At 1 and above,
-the edges are straight up to the corners, the sharp polygon. Below 0, beyond the slider, the element stays the
-inscribed circle of a sharpness of 0, continuous with it; the reference host's renders differ there: its polygon
-turns into a star at
-$-0.25$, a flat disc at $-1$ and a single row of pixels at $-10$. The form of $P$ and the value of $k$ were found
-on renders of 3 to 8 corners at sharpnesses from 0.05 to 0.95, where they hold to within $2 \times 10^{-6}$; the
-coefficient $\beta(s)$ does not depend on the number of corners, and its formula matches the measured values within
-$4 \times 10^{-6}$ (`FlarePolygon` in `Flare.cpp`).
+The rounded part meets the straight part at $b = A$, where $k\,(\pi/n - b) = A$, and it is symmetric about the
+corner, where its radius is largest. Above $s \approx 0.967$, the formula of $\beta(s)$ is negative, which would put
+the corner a little nearer than the end of its rounded part: a dent, of 0.08 %, 0.5 % and 1.3 % of the radius at
+0.97, 0.98 and 0.99, that the reference host's renders have. Flare clamps $\beta(s)$ at 0 there, so that the rounded
+part is the arc through the end of the straight part, convex and continuous with the sharp polygon. At a sharpness of
+0, $A = 0$ and $k = 0$, so $P = 1/h$: the inscribed circle of radius $h$, so that a sharpness of 0 only shrinks the
+element. At 1 and above, the edges are straight up to the corners, the sharp polygon. Below 0, beyond the slider, the
+element stays the inscribed circle of a sharpness of 0, continuous with it; the reference host's renders differ
+there: its polygon turns into a star at $-0.25$, a flat disc at $-1$ and a single row of pixels at $-10$. The form of
+$P$ and the value of $k$ were found on renders of 3 to 8 corners at sharpnesses from 0.05 to 0.95, where they hold to
+within $2 \times 10^{-6}$; the coefficient $\beta(s)$ does not depend on the number of corners, and its formula
+matches the measured values within $4 \times 10^{-6}$ (`FlarePolygon` in `Flare.cpp`).
 
 ## The asymmetry
 

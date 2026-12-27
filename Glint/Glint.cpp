@@ -38,7 +38,7 @@
 #include "ofxsRGBAProcessing.h"
 #include "ofxsThreadSuite.h"
 
-#include "LightUtils.h" // LightUtils::forRows
+#include "LightUtils.h" // LightUtils::forRows, LightUtils::geometricColor
 
 using namespace OFX;
 
@@ -164,21 +164,13 @@ enum class WChannelEnum
 #define kPassMargin 2
 
 // The color of the rays at the fraction t of their length, for one component: geometric from From Color towards
-// To Color, each at least 0.001 (as GodRays's colors with a Gamma of 1)
+// To Color, each at least 0.001 (GodRays's colors with a Gamma of 1)
 inline double
 glintColor(double fromColor,
            double toColor,
            double t)
 {
-    const double floorColor = 0.001;
-    // (written so that a NaN color gives the floor)
-    const double col1 = (fromColor > floorColor) ? fromColor : floorColor;
-    const double col2 = (toColor > floorColor) ? toColor : floorColor;
-    if ( (col1 == col2) || (t == 0.) ) {
-        return col1;
-    }
-
-    return col1 * std::pow(col2 / col1, t);
+    return LightUtils::geometricColor(fromColor, toColor, 1., t);
 }
 
 // An image of the passes, over the rectangle r, in floats

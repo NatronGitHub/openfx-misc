@@ -39,7 +39,7 @@
 #include "ofxsThreadSuite.h"
 #include "ofxsTime.h" // OFX::ofxsTimeDomainUnionOfConnectedClips
 
-#include "LightUtils.h" // LightUtils::forRows, LightUtils::maskMean
+#include "LightUtils.h" // LightUtils: forRows, maskMean, defineVisMaskChoice, visMaskChannel
 
 using namespace OFX;
 
@@ -158,22 +158,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "over In: with Out at or below In, the flare is fully visible up to Out and invisible from it."
 
 #define kParamVisMask "visMask"
-#define kParamVisMaskLabel "Mask"
 #define kParamVisMaskHint "The channel of the input whose value at the light, blurred by Mask Blur, multiplies the " \
     "flare (e.g. the matte of an object that hides the light)."
-#define kParamVisMaskOptionNone "None", "No mask.", "none"
-#define kParamVisMaskOptionR "R", "The red channel.", "r"
-#define kParamVisMaskOptionG "G", "The green channel.", "g"
-#define kParamVisMaskOptionB "B", "The blue channel.", "b"
-#define kParamVisMaskOptionA "A", "The alpha channel.", "a"
-enum class VisMaskEnum
-{
-    eVisMaskNone = 0,
-    eVisMaskR,
-    eVisMaskG,
-    eVisMaskB,
-    eVisMaskA,
-};
 
 #define kParamVisMaskSize "visMaskSize"
 #define kParamVisMaskSizeLabel "Mask Blur"
@@ -339,10 +325,16 @@ flareProfile(double d,
 //   factor = (cos(A) - beta(s) (cos(k (pi / n - b)) - cos(A))) / h, with A = s pi / n and k = s / (1 - s),
 // which joins the straight part at b = A and is symmetric about the corner. beta(s) = 7.134 exp(-3.42 s) - 0.261
 // was measured on renders (within 4e-6, at sharpnesses from 0.05 to 0.95 and 3 to 8 corners; the cases are in
-// tests/nuke/cases/Flare.py), and does not depend on n. Above s = 0.967, beta is negative and the corner is a little
-// nearer than the end of its rounded part, a dent that the reference's renders have too (probe q13: 0.08 %, 0.5 % and
-// 1.3 % of the radius at 0.97, 0.98 and 0.99). A sharpness of 0 gives the circle of radius h that the edges touch
-// (factor 1 / h), 1 and above the sharp polygon.
+// tests/nuke/cases/Flare.py), and does not depend on n. Above s = 0.967, the formula of beta is negative, which would
+// put the corner a little nearer than the end of its rounded part, a dent (0.08 %, 0.5 % and 1.3 % of the radius at
+// 0.97, 0.98 and 0.99): beta is clamped at 0 there, so that the rounded part is the arc through the end of the
+// straight part, convex and continuous with the sharp polygon. A sharpness of 0 gives the circle of radius h that the
+// edges touch (factor 1 / h), 1 and above the sharp polygon.
+//
+// FLARE_NK_COMPAT (off by default; no build option or parameter defines it: set it by hand on the compiler's command
+// line, -DFLARE_NK_COMPAT): beta is not clamped, and the corners above a sharpness of 0.967 have the dent, as the
+// reference host's renders do. tests/nuke runs the Flare cases in that mode with FLARE_NK_COMPAT=1 in the environment
+// (cases/Flare.py).
 struct FlarePolygon
 {
     int n = 0; // 0: a circle
@@ -369,6 +361,9 @@ struct FlarePolygon
         cosStraight = std::cos(straight);
         k = (s < 1.) ? s / (1. - s) : 0.;
         beta = 7.134 * std::exp(-3.42 * s) - 0.261;
+#ifndef FLARE_NK_COMPAT
+        beta = (std::max)(beta, 0.); // (no dent above s = 0.967)
+#endif
     }
 
     // the factor at the angle a (radians) from a corner: 1 / (the radius of the curve along a)
@@ -742,7 +737,7 @@ bool
 FlarePlugin::getMaskBox(double time,
                         OfxRectD* box) const
 {
-    if ( !_srcClip || !_srcClip->isConnected() || ( _visMask->getValueAtTime(time) == (int)VisMaskEnum::eVisMaskNone ) ) {
+    if ( !_srcClip || !_srcClip->isConnected() || ( _visMask->getValueAtTime(time) == (int)LightUtils::VisMaskEnum::eVisMaskNone ) ) {
         return false;
     }
     const OfxPointD light = getLight(time);
@@ -838,18 +833,8 @@ FlarePlugin::renderForBitDepth(const RenderArguments &args)
     double mask = 1.;
     OfxRectD box;
     if ( src.get() && getMaskBox(time, &box) ) {
-        const int v = _visMask->getValueAtTime(time);
-        int c = -1;
-        if (nComponents == 1) {
-            c = (v == (int)VisMaskEnum::eVisMaskA) ? 0 : -1;
-        } else if (v >= (int)VisMaskEnum::eVisMaskR && v <= (int)VisMaskEnum::eVisMaskB) {
-            c = v - 1;
-        } else if (v == (int)VisMaskEnum::eVisMaskA && nComponents == 4) {
-            c = 3;
-        }
-        if (c < 0) {
-            mask = (v == (int)VisMaskEnum::eVisMaskA) ? 1. : 0.; // (an image without the channel: alpha is 1)
-        } else {
+        const int c = LightUtils::visMaskChannel(_visMask->getValueAtTime(time), nComponents, &mask);
+        if (c >= 0) {
             // the light and the blur radius in pixels at the render scale (a radius of 0: the pixel at the light)
             const double lx = 0.5 * (box.x1 + box.x2) * rs.x / par, ly = 0.5 * (box.y1 + box.y2) * sy;
             const double rx = 0.5 * (box.x2 - box.x1) * rs.x / par, ry = 0.5 * (box.y2 - box.y1) * sy;
@@ -1232,25 +1217,7 @@ FlarePluginFactory::describeInContext(ImageEffectDescriptor &desc,
     flareDefineRGB(desc, page, kParamBrightness, kParamBrightnessLabel, kParamBrightnessHint, 1., -DBL_MAX, 1.);
     flareDefineDouble(desc, page, kParamVisIn, kParamVisInLabel, kParamVisInHint, 1., -DBL_MAX, DBL_MAX, 0.9, 4.);
     flareDefineDouble(desc, page, kParamVisOut, kParamVisOutLabel, kParamVisOutHint, 1.1, -DBL_MAX, DBL_MAX, 0.9, 4.);
-    {
-        ChoiceParamDescriptor* param = desc.defineChoiceParam(kParamVisMask);
-        param->setLabel(kParamVisMaskLabel);
-        param->setHint(kParamVisMaskHint);
-        assert(param->getNOptions() == (int)VisMaskEnum::eVisMaskNone);
-        param->appendOption(kParamVisMaskOptionNone);
-        assert(param->getNOptions() == (int)VisMaskEnum::eVisMaskR);
-        param->appendOption(kParamVisMaskOptionR);
-        assert(param->getNOptions() == (int)VisMaskEnum::eVisMaskG);
-        param->appendOption(kParamVisMaskOptionG);
-        assert(param->getNOptions() == (int)VisMaskEnum::eVisMaskB);
-        param->appendOption(kParamVisMaskOptionB);
-        assert(param->getNOptions() == (int)VisMaskEnum::eVisMaskA);
-        param->appendOption(kParamVisMaskOptionA);
-        param->setDefault( (int)VisMaskEnum::eVisMaskNone );
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    LightUtils::defineVisMaskChoice(desc, page, kParamVisMask, kParamVisMaskHint);
     flareDefineDouble(desc, page, kParamVisMaskSize, kParamVisMaskSizeLabel, kParamVisMaskSizeHint, 4., 1., DBL_MAX, 1., 30.);
     flareDefineInt(desc, page, kParamCorners, kParamCornersLabel, kParamCornersHint, 5, 0, 5);
     flareDefineDouble(desc, page, kParamFlattening, kParamFlatteningLabel, kParamFlatteningHint, 0., 0., DBL_MAX, 0., 100.);

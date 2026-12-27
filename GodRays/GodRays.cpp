@@ -39,7 +39,7 @@
 #include "ofxsThreadSuite.h"
 
 #include "GodRaysSample.h"
-#include "LightUtils.h" // LightUtils::forRows
+#include "LightUtils.h" // LightUtils::forRows, LightUtils::geometricColor
 
 using namespace OFX;
 
@@ -207,33 +207,14 @@ constexpr int kGodRaysMaxStepsV1 = 20;
 // The color of the intermediate image at the amount t of the transform, from 0 (the identity, From Color) to
 // t < 1, for one component (this matches the tests/nuke reference renders of a one-pixel dot along a ray): the
 // colors go geometrically from From Color towards To Color, which the last transform doesn't reach, in the
-// space of each component raised to the power Gamma, where each color is at least 0.001. So Gamma only sets the
-// floor of the colors, 0.001^(1/Gamma) (1e-3 for Gamma 1, 0.0316 for Gamma 2), and 0 for a Gamma of 0 or less (the
-// limit as Gamma tends to 0).
+// space of each component raised to the power Gamma, where each color is at least 0.001 (LightUtils::geometricColor).
 inline double
 godRaysColor(double fromColor,
              double toColor,
              double g,
              double t)
 {
-    // the floor of the colors (0 when it underflows, for a Gamma below about 0.01)
-    const double floorColor = (g > 0.) ? std::pow(0.001, 1. / g) : 0.;
-    // (written so that a NaN color gives the floor)
-    const double col1 = (fromColor > floorColor) ? fromColor : floorColor;
-    const double col2 = (toColor > floorColor) ? toColor : floorColor;
-    if ( (col1 == col2) || (t == 0.) ) {
-        return col1;
-    }
-    if (col1 <= 0.) {
-        return 0.; // col1^(1 - t) with t < 1
-    }
-    const double col = col1 * std::pow(col2 / col1, t);
-    if ( !(col < DBL_MAX) ) {
-        // col2 / col1 overflowed (a floor that underflows and a huge To Color)
-        return std::pow(col1, 1. - t) * std::pow(col2, t);
-    }
-
-    return col;
+    return LightUtils::geometricColor(fromColor, toColor, g, t);
 }
 
 // The color of the transform i of the n transforms of GodRays 1, for one component (GodRays 2 uses godRaysColor): the
