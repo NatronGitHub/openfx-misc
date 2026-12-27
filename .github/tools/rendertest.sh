@@ -24,6 +24,14 @@
 # instead of 20, for .github/tools/crc-compare.sh, which sets it).
 # RENDERTEST_GPU=require: fail if hostDemo can't render with OpenGL (by default, the renders with
 # --gpu=opengl in their arguments are skipped then, see below).
+# RENDERTEST_GPU=opencl or metal: also render each float render that passed (and has no --gpu= in its
+# arguments) with hostDemo --gpu=opencl or --gpu=metal, and compare its output images with the CPU
+# render's: each sample within a relative 1e-5 with an absolute floor of 1e-6, with the same class
+# (finite, NaN, +inf or -inf). The plug-ins that don't render with that API render on the CPU there,
+# and must give the same images too; the summary counts the renders done on the GPU without a CPU
+# retry. Fails if hostDemo has no device of that API, or if fewer renders than RENDERTEST_GPU_MIN
+# (0 by default) were done on the GPU: a GPU path that declines every render falls back to the CPU,
+# whose images compare equal.
 # RENDERTEST_KEEP=DIR (an empty or new DIR, else an error: the renders of an earlier run would
 # stay mixed in): keep each render's hostDemo --report JSON (with the CRC32 of each output frame
 # and view), the reports of its reference renders (full.json: the full render of a tile case;
@@ -62,7 +70,8 @@
 #   normalized to [0,1], within 0.01 or within the tolerance given by tol=, plus rtol= times the
 #   magnitude of the expected value if given (for mean= and max=), e.g. tol=1e-6+rtol=1e-6 for a
 #   channel near FLT_MAX next to channels near 1; inf or -inf for an infinite mean, whose sign is
-#   checked on the output image),
+#   checked on the output image; nan, with --nonfinite-inputs, for a channel whose samples are all
+#   NaN),
 #   the effect is not an identity at all times though it should be (identity:
 #   the isIdentity action), is an identity at some time though its render changes
 #   the input (notidentity: a host would pass the input through), does not have
@@ -406,6 +415,10 @@ pfm("infmid.pfm", 64, 48, lambda x, y, c: 3e38 if (x, y) == (32, 24) else 0.5)
 pfm("infmid.alpha.pfm", 64, 48, lambda x, y, c: 1e-3 if (x, y) == (32, 24) else 1., 1)
 # infopp.pfm: infsrc.pfm, except that pixel (0,0) is (-3e38, 3e38, 2.5e-4), which unpremultiplies to (-inf, inf, 0.25)
 # with infsrc.alpha.pfm: opposite infinities in one pixel
+# nfblur.pfm: a 64x48 PF of 0.5, except R = NaN at pixel (16,8), and G = +inf at (36,40) and -inf at (42,40), within
+# one blur's support (read with --nonfinite-inputs): the NaN, +inf, -inf and opposite-infinity sums of BlurCImg
+pfm("nfblur.pfm", 64, 48, lambda x, y, c: float("nan") if (x, y, c) == (16, 8, 0) else float("inf") if (x, y, c) == (36, 40, 1)
+    else -float("inf") if (x, y, c) == (42, 40, 1) else 0.5)
 pfm("infopp.pfm", 64, 48, lambda x, y, c: (-3e38, 3e38, 2.5e-4)[c] if (x, y) == (0, 0) else 0.25 if x < 32 else 0.75)
 # infgrey.pfm: infsrc.pfm, except that pixel (0,0) is (3e38, 3e38, 3e38), which unpremultiplies to an infinite grey
 # with infsrc.alpha.pfm
@@ -590,13 +603,14 @@ def outchannels(o):
         chans += [a[c::nc] for c in range(nc)]
     return chans
 def infsigns(o, want, kind):
-    # the channels whose expected max or mean (kind) is +-inf and whose report value is null: errors if its output
-    # pixels don't give that infinity (max: the largest value; mean: an infinity of that sign, and none of the other)
+    # the channels whose expected max or mean (kind) is +-inf or nan and whose report value is null: errors if its
+    # output pixels don't give that infinity (max: the largest value; mean: an infinity of that sign, and none of
+    # the other), or for nan, if any of its samples is not NaN
     inf = float("inf")
     chans = None
     errs = []
     for c, w in enumerate(want):
-        if abs(w) != inf:
+        if abs(w) != inf and w == w:
             continue
         if chans is None:
             chans = outchannels(o)
@@ -604,7 +618,10 @@ def infsigns(o, want, kind):
             errs.append("channel %d: no output values to check the sign of its %s" % (c, kind))
             continue
         vals = chans[c]
-        if kind == "max":
+        if w != w:
+            ok = all(v != v for v in vals)
+            got = "%d of %d samples NaN" % (sum(1 for v in vals if v != v), len(vals))
+        elif kind == "max":
             ok = max(vals) == w
             got = "max %s" % max(vals)
         else:
@@ -709,10 +726,12 @@ if out0:
             # inf, -inf: an infinite mean, which the report writes as null (a NaN pixel fails the render, except
             # with --nonfinite-inputs, where the mean leaves it out), and
             # whose sign is checked on the output image
+            # nan: a channel with no finite value (null), whose samples are all NaN (with --nonfinite-inputs)
             inf = float("inf")
-            if any((v is None) != (abs(w) == inf) for v, w in zip(mean, want)):
-                errors.append("t=0: no mean for channel(s) %s (null: no finite value, or an infinite mean), expected %s"
-                              % (",".join(str(c) for c, v in enumerate(mean) if v is None), expect[5:]))
+            odd = [c for c, (v, w) in enumerate(zip(mean, want)) if (v is None) != (abs(w) == inf or w != w)]
+            if odd:
+                errors.append("t=0: mean %s, expected %s (null: no finite value, or an infinite mean; channel(s) %s)"
+                              % (",".join(fmt("%.7g", v) for v in mean), expect[5:], ",".join(str(c) for c in odd)))
             elif len(want) != len(mean) or any(v is not None and far(v, w) for v, w in zip(mean, want)):
                 errors.append("t=0: mean %s, expected %s (%s)" % (",".join(fmt("%.7g", v) for v in mean), expect[5:], tols))
             else:
@@ -1014,8 +1033,17 @@ print([k for k in r["renders"] if k["time"] == 0 and not k.get("view")][0]["outp
 # relative paths or parameter values, such as the CImgExpression expressions, with "/" and ";".
 RENDERTEST_TIMEOUT=${RENDERTEST_TIMEOUT:-300}
 case "${RENDERTEST_GPU:-}" in
-    ''|require) ;;
-    *) echo "rendertest: RENDERTEST_GPU=$RENDERTEST_GPU: the only value is require"; exit 1 ;;
+    ''|require|opencl|metal) ;;
+    *) echo "rendertest: RENDERTEST_GPU=$RENDERTEST_GPU: the values are require, opencl and metal"; exit 1 ;;
+esac
+case "${RENDERTEST_GPU_MIN:-0}" in
+    ''|*[!0-9]*) echo "rendertest: RENDERTEST_GPU_MIN=$RENDERTEST_GPU_MIN: a count of renders"; exit 1 ;;
+esac
+# the API of the GPU-vs-CPU comparisons (RENDERTEST_GPU=opencl or metal), and its key in the --report renders
+gpu_api='' gpu_key=''
+case "${RENDERTEST_GPU:-}" in
+    opencl) gpu_api=opencl gpu_key=openCL ;;
+    metal) gpu_api=metal gpu_key=metal ;;
 esac
 hostdemo() {
     local log=$1 status=0
@@ -1079,6 +1107,21 @@ else
         echo "rendertest: RENDERTEST_GPU=require, but hostDemo does not render with OpenGL here"
         exit 1
     fi
+fi
+
+# RENDERTEST_GPU=opencl or metal: hostDemo --gpu-devices lists a device of the API under its heading
+if [ -n "$gpu_api" ]; then
+    ( run_with_timeout "$RENDERTEST_TIMEOUT" "$HOSTDEMO" --gpu-devices ) > gpudevices.log 2>&1 || true
+    heading=OpenCL
+    [ "$gpu_api" != metal ] || heading=Metal
+    if ! tr -d '\r' < gpudevices.log | awk -v h="$heading devices:" '$0 == h { f = 1; next } /devices:$/ { f = 0 }
+              f && NF && $0 != "(none)" { found = 1 } END { exit !found }'; then
+        echo "rendertest: RENDERTEST_GPU=$gpu_api, but hostDemo has no $heading device here"
+        sed 's/^/  | /' gpudevices.log
+        exit 1
+    fi
+    echo "GPU-vs-CPU comparisons with hostDemo --gpu=$gpu_api, on:"
+    tr -d '\r' < gpudevices.log | awk -v h="$heading devices:" '$0 == h { f = 1; next } /devices:$/ { f = 0 } f && NF { print "  " $0 }'
 fi
 
 # Is Invert installed (the copy of a changed:CLIP input)? Without it, the renders with a changed:CLIP
@@ -1180,6 +1223,59 @@ unset _f
 unset -f _stage_inputs
 unset -f _tile_renders
 
+# gpu_compare ARGS...: render the float render again with hostDemo --gpu=$gpu_api (ARGS: its hostDemo
+# arguments), and compare its output images (gpu.*) with the CPU render's (out.*), as RENDERTEST_GPU says.
+# Prints "N/M renders on the GPU" (the renders of the run done on the GPU without a CPU retry), or why it
+# failed, and returns 1 on a failure.
+gpu_compare() {
+    rm -f gpu.* gpureport.json
+    # (the options before the render's arguments, which may end with parameter values)
+    if ! hostdemo gpurun.log --gpu="$gpu_api" --format pfm -o gpu --report gpureport.json "$@"; then
+        echo "the --gpu=$gpu_api render failed"
+        sed 's/^/  | /' gpurun.log
+        return 1
+    fi
+    python3 -I -c '
+import glob, json, struct, sys
+
+def read(path):
+    # a little-endian PFM (hostDemo writes them), as its samples
+    with open(path, "rb") as f:
+        kind = f.readline().strip()
+        w, h = map(int, f.readline().split())
+        f.readline()
+        n = w * h * (3 if kind == b"PF" else 1)
+        return struct.unpack("<%df" % n, f.read(4 * n))
+
+def cls(v):
+    # 0 finite, 1 NaN, 2 +inf, 3 -inf
+    return 1 if v != v else (0 if abs(v) != float("inf") else (2 if v > 0 else 3))
+
+bad = []
+cpu = sorted(glob.glob("out.*.pfm"))
+for c in cpu:
+    g = "gpu" + c[3:]
+    try:
+        a, b = read(c), read(g)
+    except OSError:
+        bad.append("%s: no GPU image" % g)
+        continue
+    if len(a) != len(b):
+        bad.append("%s: another size" % g)
+        continue
+    diff = [(i, u, v) for i, (u, v) in enumerate(zip(a, b))
+            if cls(u) != cls(v) or (cls(u) == 0 and abs(u - v) > max(1e-5 * abs(u), 1e-6))]
+    if diff:
+        bad.append("%s: %d samples differ (sample %d: CPU %r, GPU %r)" % ((g, len(diff)) + diff[0]))
+if not cpu:
+    bad.append("no output image")
+renders = json.load(open("gpureport.json")).get("renders", [])
+on_gpu = sum(1 for k in renders if k.get("render", {}).get(sys.argv[1]) and not k["render"].get("cpuRetry"))
+print("; ".join(bad) if bad else "%d/%d renders on the GPU" % (on_gpu, len(renders)))
+sys.exit(1 if bad else 0)
+' "$gpu_key" | tr -d '\r'
+}
+
 # RENDERTEST_KEEP: keep the status ($1) of render $n, and its report and images if it rendered
 keep_render() {
     [ -n "$RENDERTEST_KEEP" ] || return 0
@@ -1205,6 +1301,7 @@ keep_render() {
 render_case() {
     local t=$1 n=$2
     local failed=() xfailed=() skipped=() gl_skipped=0 te_skipped=0 gen_skipped=0 inv_skipped=0 tpl_skipped=0
+    local gpu_rendered=0 # RENDERTEST_GPU=opencl or metal: the renders that the GPU did (gpu_compare)
     IFS='|' read -r label id ctx depths expect bug args <<< "$t"
     [ "$depths" != '*' ] || depths="byte short float"
     case "$bug" in debug:*) [ $debug = 1 ] && bug=${bug#debug:} || bug= ;; esac
@@ -1385,6 +1482,13 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
              hostdemo run.log -p "$id" -c "$ctx" -d "$depth" --format pfm -o out --report report.json $args ); then
             refs+=("elapsed=$(( $(date +%s) - t0 ))")
             result=$(check report.json "$depth" "$expect" "${refs[@]}") && ok=1 || ok=0
+            if [ $ok = 1 ] && [ -n "$gpu_api" ] && [ "$depth" = float ] && [[ " $args " != *" --gpu="* ]]; then
+                # shellcheck disable=SC2086
+                gpu_compare -p "$id" -c "$ctx" -d "$depth" $args > gpucompare.txt && ok=1 || ok=0
+                result="$result; --gpu=$gpu_api: $(head -n 1 gpucompare.txt)"
+                [ $ok = 1 ] || tail -n +2 gpucompare.txt >> run.log
+                case "$(head -n 1 gpucompare.txt)" in 0/*) ;; [0-9]*) gpu_rendered=$((gpu_rendered + 1)) ;; esac
+            fi
         else
             status=$?
             ok=0
@@ -1433,6 +1537,7 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
         echo "gen_skipped|$gen_skipped"
         echo "inv_skipped|$inv_skipped"
         echo "tpl_skipped|$tpl_skipped"
+        echo "gpu_rendered|$gpu_rendered"
     } > results
 }
 
@@ -1461,7 +1566,7 @@ for t in "${tests[@]}"; do
 done
 
 # add_results FILE: add the results of a test case (the "results" file of render_case) to the totals
-failed=() xfailed=() skipped=() gl_skipped=0 te_skipped=0 gen_skipped=0 inv_skipped=0 tpl_skipped=0
+failed=() xfailed=() skipped=() gl_skipped=0 te_skipped=0 gen_skipped=0 inv_skipped=0 tpl_skipped=0 gpu_rendered=0
 add_results() {
     local kind x
     while IFS='|' read -r kind x; do
@@ -1470,6 +1575,7 @@ add_results() {
             xfailed) xfailed+=("$x") ;;
             skipped) skipped+=("$x") ;;
             gl_skipped) gl_skipped=$((gl_skipped + x)) ;;
+            gpu_rendered) gpu_rendered=$((gpu_rendered + x)) ;;
             te_skipped) te_skipped=$((te_skipped + x)) ;;
             gen_skipped) gen_skipped=$((gen_skipped + x)) ;;
             inv_skipped) inv_skipped=$((inv_skipped + x)) ;;
@@ -1563,9 +1669,14 @@ why=
 [ $inv_skipped = 0 ] || why="$why, $inv_skipped no Invert"
 [ $tpl_skipped = 0 ] || why="$why, $tpl_skipped no Templates bundle"
 why=${why#, }
+[ -z "$gpu_api" ] || echo "--gpu=$gpu_api: $gpu_rendered of the compared float renders were done on the GPU"
 echo
 echo "rendertest: $((n - ${#failed[@]} - ${#xfailed[@]} - ${#skipped[@]})) passed, ${#xfailed[@]} known bugs (XFAIL), ${#failed[@]} failed, ${#skipped[@]} skipped${why:+ ($why)}, $n renders in $(( $(date +%s) - start ))s"
 if [ ${#failed[@]} -ne 0 ]; then
     printf 'failed: %s\n' "${failed[@]}"
+    exit 1
+fi
+if [ -n "$gpu_api" ] && [ "$gpu_rendered" -lt "${RENDERTEST_GPU_MIN:-0}" ]; then
+    echo "failed: --gpu=$gpu_api: $gpu_rendered renders on the GPU, fewer than RENDERTEST_GPU_MIN=$RENDERTEST_GPU_MIN"
     exit 1
 fi

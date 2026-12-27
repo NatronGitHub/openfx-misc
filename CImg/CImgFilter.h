@@ -34,6 +34,7 @@
 #include <algorithm> // max
 
 #include "ofxsImageEffect.h"
+#include "ofxGPURender.h" // kOfxStatGPURenderFailed
 #include "ofxsMacros.h"
 #include "ofxsPixelProcessor.h"
 #include "ofxsCopier.h"
@@ -484,6 +485,14 @@ public:
     // 0: Black/Dirichlet, 1: Nearest/Neumann, 2: Repeat/Periodic
     virtual int getBoundary(const Params& /*params*/) { return 0; }
 
+    // A GPU render (the host enabled OpenCL, Metal or CUDA for this render: the plug-in declared it, see
+    // SupportExt's ofxsGPU.h). It does the whole render on the device, or throws an exception
+    // (kOfxStatGPURenderFailed by default), after which the host renders on the CPU.
+    virtual void renderGPU(const OFX::RenderArguments& /*args*/)
+    {
+        OFX::throwSuiteStatusException(kOfxStatGPURenderFailed);
+    }
+
     //static void describe(OFX::ImageEffectDescriptor &desc, bool supportsTiles);
 
     static OFX::PageParamDescriptor* describeInContextBegin(OFX::ImageEffectDescriptor &desc,
@@ -534,6 +543,12 @@ template <class Params, bool sourceIsOptional>
 void
 CImgFilterPluginHelper<Params, sourceIsOptional>::render(const OFX::RenderArguments &args)
 {
+    if (args.isEnabledOpenCLRender || args.isEnabledMetalRender || args.isEnabledCudaRender ||
+        args.isEnabledMetalTextureRender) {
+        renderGPU(args);
+
+        return;
+    }
     // keep the OpenMP runtime of CImg's parallel regions loaded once the plug-in is unloaded
     OFX::ofxsPinOpenMPRuntime();
 # ifndef NDEBUG

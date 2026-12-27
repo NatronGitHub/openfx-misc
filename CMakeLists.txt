@@ -112,6 +112,10 @@ if(CMAKE_HOST_APPLE AND NOT CMAKE_TOOLCHAIN_FILE AND (NOT CMAKE_SYSTEM_NAME OR C
   set(CMAKE_OSX_DEPLOYMENT_TARGET 14.0 CACHE STRING "Minimum macOS version")
 endif()
 PROJECT(OpenFXMisc CXX)
+if(APPLE)
+  # the Metal backend of SupportExt's GPU component (ofxsGPUMetal.mm), for the plug-ins that render on the GPU
+  enable_language(OBJCXX)
+endif()
 
 # ========================== build platform ==========================
 
@@ -707,6 +711,14 @@ foreach(_t IN LISTS _cimg_targets)
     list(APPEND _components OPENMP)
   endif()
   supportext_add_sources(${_t} COMPONENTS ${_components}) # LUT: ChromaBlur, HistEQ
+  get_target_property(_kernels ${_t} OFXMISC_GPU_KERNELS)
+  if(_kernels) # Blur 5's GPU kernels (ofxmisc_plugin GPU_KERNELS)
+    foreach(_k IN LISTS _kernels)
+      get_filename_component(_kname "${_k}" NAME)
+      get_filename_component(_kdir "${PROJECT_SOURCE_DIR}/${_k}" DIRECTORY)
+      supportext_gpu_kernels(${_t} ${_kname} SOURCES "${PROJECT_SOURCE_DIR}/${_k}.h" INCLUDE_DIRECTORIES "${_kdir}")
+    endforeach()
+  endif()
   if(NOT MSVC AND TARGET OpenMP::OpenMP_CXX) # MSVC: no OpenMP (the table's OPENMP is not passed)
     target_compile_definitions(${_t} PRIVATE cimg_use_openmp)
   endif()
