@@ -89,7 +89,7 @@ SHA-256 checksums, and unzips the plates where the project reads them. The proje
 come in `zdefocus-tutorial.zip`, which Natron makes and publishes with each Natron 2.6 release, at
 <https://github.com/NatronGitHub/Natron/releases/download/tutorials-2.6/zdefocus-tutorial.zip>,
 with its SHA-256 checksum in `zdefocus-tutorial.zip.sha256` next to it. Natron's weekly builds
-publish it too, as `Natron-RB-2.6-tutorials-zdefocus-tutorial.zip` on the
+publish their tutorials' zip files on the
 [testing release](https://github.com/NatronGitHub/Natron/releases/tag/natron_testing). Unzip the
 file, then run the script in the folder that it made, with Python 3.8 or later.
 The Python of the python.org installer for macOS first needs its
@@ -130,18 +130,20 @@ as `C:\Program Files\Natron` contains spaces:
 mkdir zdefocus-tutorial
 cd zdefocus-tutorial
 "<NatronRenderer>" -t "<openfx-misc>/CImg/ZDefocus/doc/tutorial/make_project.py" </dev/null
-python3 "<openfx-misc>/CImg/ZDefocus/doc/tutorial/download-footage.py"
+python3 download-footage.py
 ```
 
-`make_project.py` needs no network access: it writes `zdefocus-tutorial.ntp`, the empty `footage`
-folder and the zip file in the current folder. On Windows, the commands above also run in Git Bash,
-with the paths written with `/` (such as `"C:/Program Files/Natron/bin/NatronRenderer.exe"`) and
-with `py` instead of `python3` for the Python of python.org. In the Command Prompt, which has no
-`/dev/null`, the last two lines are (with `python` instead of `py` for the Microsoft Store's Python)
+`make_project.py` needs no network access. It writes `zdefocus-tutorial.ntp`, a copy of
+[doc/tutorial/download-footage.py](doc/tutorial/download-footage.py), the empty `footage` folder and
+`zdefocus-tutorial.zip`, which holds the other three, in the current folder. On Windows, the
+commands above also run in Git Bash, with the paths written with `/` (such as `"C:/Program
+Files/Natron/bin/NatronRenderer.exe"`) and with `py` instead of `python3` for the Python of
+python.org. In the Command Prompt, which has no `/dev/null`, the last two lines are (with `python`
+instead of `py` for the Microsoft Store's Python)
 
 ```bat
 "<NatronRenderer>" -t "<openfx-misc>\CImg\ZDefocus\doc\tutorial\make_project.py" <NUL
-py "<openfx-misc>\CImg\ZDefocus\doc\tutorial\download-footage.py"
+py download-footage.py
 ```
 
 The project reads every file through Natron's `[Project]` variable, the folder of the `.ntp` file,

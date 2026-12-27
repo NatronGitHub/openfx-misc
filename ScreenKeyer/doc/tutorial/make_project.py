@@ -46,11 +46,9 @@ openfx-misc, found the same way, so the script runs from a checkout of
 openfx-misc.
 
 The output folder is the one that the environment variable SCREENKEYER_OUTDIR
-names, or else the current folder. NatronRenderer -t does not pass the arguments
-after the script to sys.argv
-(https://github.com/NatronGitHub/Natron/issues/3096); once it does, the folder
-can also be given as the argument after the script, NatronRenderer -t
-make_project.py <outdir>, which then comes first.
+names, or else the current folder: NatronRenderer -t does not pass the
+arguments after the script to sys.argv
+(https://github.com/NatronGitHub/Natron/issues/3096).
 
 The OpenFX plug-ins of openfx-misc (ScreenKeyer, Ramp) and openfx-io (the
 reader) must be in the plug-in path.
@@ -59,7 +57,6 @@ reader) must be in the plug-in path.
 from __future__ import annotations
 
 import os
-import shutil
 import sys
 from typing import Any
 
@@ -100,7 +97,6 @@ sys.dont_write_bytecode = True
 import tutorial_project  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 NAME = "screenkeyer-tutorial"
-DOWNLOADER = "download-footage.py"
 SHOTS = ("02_3a", "02_3c", "04_2a", "04_5a")
 FOOTAGE = "[Project]/footage/%s/%s_00010.exr"
 HEIGHT = 1012  # the plates are 1920 by 1012 pixels; Natron's y axis points up
@@ -142,18 +138,12 @@ CURTAIN_POLYGON = [
 SKY_TOP = (0.05, 0.09, 0.22)
 SKY_BOTTOM = (0.55, 0.30, 0.16)
 
-# The View, InM Component and Inside Replace option indices of ScreenKeyer.
-VIEW_STATUS = 6
-VIEW_COMPOSITE = 9
-COMPONENT_ALPHA = 3
-REPLACE_SOURCE = 1
-
 
 def keyer(
     app: tutorial_project.App,
     shot: str,
     values: dict[str, Any],
-    view: int,
+    view: str,
     background: tutorial_project.Effect,
     x: float,
     y: float,
@@ -164,7 +154,7 @@ def keyer(
         app: Natron's app.
         shot: The shot.
         values: The parameter values of the ScreenKeyer.
-        view: The View option index.
+        view: The option ID of the View.
         background: The node connected to the Bg input.
         x: The horizontal position of the nodes.
         y: The vertical position of the Read node.
@@ -186,8 +176,7 @@ def keyer(
     )
     tutorial_project.connect(key, "Source", read)
     tutorial_project.connect(key, "Bg", background)
-    tutorial_project.set_params(key, values)
-    tutorial_project.param(key, "show").set(view)
+    tutorial_project.set_params(key, {**values, "show": view})
     return key
 
 
@@ -216,12 +205,12 @@ def build(app: tutorial_project.App) -> None:
     tutorial_project.section(
         app, None, "A walk-through on shot 02_3c", -100, -50, 300, 400
     )
-    keyer(app, "02_3c", WALK_THROUGH, VIEW_COMPOSITE, background, 0, 0)
+    keyer(app, "02_3c", WALK_THROUGH, "composite", background, 0, 0)
 
     tutorial_project.section(
         app, None, "An uneven screen: shot 02_3a", 250, -50, 300, 400
     )
-    keyer(app, "02_3a", UNEVEN, VIEW_STATUS, background, 350, 0)
+    keyer(app, "02_3a", UNEVEN, "status", background, 350, 0)
 
     tutorial_project.section(
         app,
@@ -237,10 +226,10 @@ def build(app: tutorial_project.App) -> None:
         "04_2a",
         {
             **MARKERS,
-            "insideComponent": COMPONENT_ALPHA,
-            "insideReplace": REPLACE_SOURCE,
+            "insideComponent": "alpha",
+            "insideReplace": "source",
         },
-        VIEW_COMPOSITE,
+        "composite",
         background,
         700,
         0,
@@ -267,7 +256,7 @@ def build(app: tutorial_project.App) -> None:
     tutorial_project.section(
         app, None, "Motion blur and spill: shot 04_5a", 1100, -50, 300, 400
     )
-    keyer(app, "04_5a", MOTION, VIEW_COMPOSITE, background, 1200, 0)
+    keyer(app, "04_5a", MOTION, "composite", background, 1200, 0)
 
 
 def check_project(app: tutorial_project.App, path: str) -> None:
@@ -288,37 +277,6 @@ def check_project(app: tutorial_project.App, path: str) -> None:
         raise SystemExit("%s: unexpected Read nodes %s" % (path, reads))
 
 
-def output_dir(argv: list[str]) -> str:
-    """Returns the folder where the project and the zip file go.
-
-    Args:
-        argv: The command line, which Natron gives as sys.argv:
-            NatronRenderer -t make_project.py [<outdir>].
-
-    Returns:
-        The folder: the argument after the script, if NatronRenderer passed
-        one; otherwise $SCREENKEYER_OUTDIR, or the current folder.
-
-    Raises:
-        SystemExit: The folder does not exist.
-    """
-    # NatronRenderer -t does not pass the arguments after the script to sys.argv
-    # (https://github.com/NatronGitHub/Natron/issues/3096): until it does,
-    # $SCREENKEYER_OUTDIR or the current folder is used. Once it is fixed, the
-    # argument is the way to name the folder, and this note goes.
-    rest: list[str] = []
-    for option in ("-t", "--interpreter"):
-        if option in argv:
-            rest = argv[argv.index(option) + 2 :]
-            break
-    folder = os.path.abspath(
-        rest[0] if rest else os.environ.get("SCREENKEYER_OUTDIR", ".")
-    )
-    if not os.path.isdir(folder):
-        raise SystemExit("no folder %s" % folder)
-    return folder
-
-
 def main() -> None:
     """Builds the project and saves it, then writes the zip file.
 
@@ -326,14 +284,11 @@ def main() -> None:
         SystemExit: download-footage.py is missing, the project cannot be
             saved, or one of the steps fails.
     """
-    folder = output_dir(sys.argv)
+    folder = tutorial_project.output_dir("SCREENKEYER_OUTDIR")
     downloader = tutorial_project.downloader_path(HERE, "SCREENKEYER_DOCDIR")
     for shot in SHOTS:
         os.makedirs(os.path.join(folder, "footage", shot), exist_ok=True)
-    copy = os.path.join(folder, DOWNLOADER)
-    if os.path.abspath(copy) != os.path.abspath(downloader):
-        shutil.copyfile(downloader, copy)
-        os.chmod(copy, 0o755)
+    tutorial_project.copy_downloader(downloader, folder)
     target = os.path.join(folder, NAME + ".ntp")
     app = tutorial_project.natron_app()
     had_backup = tutorial_project.start_project(app, target)

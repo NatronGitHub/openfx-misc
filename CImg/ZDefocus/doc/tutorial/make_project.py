@@ -34,8 +34,9 @@ the .ntp, where download-footage.py puts them. The plates need not be there:
 each Read node gets its frame range, its format and its colour settings from
 this script. The project holds no image. The script loads the saved project
 again to check it, then writes zdefocus-tutorial.zip, the file that is
-downloaded: the .ntp, download-footage.py and the empty footage folder, which
-it also makes next to the .ntp.
+downloaded: the .ntp, download-footage.py and the empty footage folder. It
+also copies download-footage.py and makes the empty footage folder next to the
+.ntp.
 
 download-footage.py is the one next to this script, found through the
 script's path on NatronRenderer's command line, or in the folder that
@@ -156,15 +157,6 @@ FORMAT = "HD"
 # the focus over it; every Read node holds its single image.
 PROJECT_RANGE = (1, 48)
 
-# ZDefocusCImg's choice options, by index (CImgZDefocus.cpp).
-CHANNEL_G = 1
-MATH_DEPTH = 1
-OUTPUT_FOCAL_PLANE, OUTPUT_LAYER = 1, 2
-FILTER_BLADED, FILTER_IMAGE = 1, 2
-# Keyer's options, by index (Keyer.cpp).
-KEYER_COLOR = 1
-KEYER_INTERMEDIATE = 0
-
 # The settings of the shots: Size 15 and Maximum Size 40 on the 1920-pixel
 # Spring frames, Size 10 and Maximum Size 25 on the 1024-pixel Hypersim frames.
 SPRING: dict[str, Any] = {"size": 15.0, "maxSize": 40.0}
@@ -187,15 +179,15 @@ ZDEFOCUS: dict[str, tuple[str, dict[str, Any]]] = {
         "sp_0038_0101_creature",
         dict(
             SPRING,
-            depthChannel=CHANNEL_G,
-            depthType=MATH_DEPTH,
+            depthChannel="g",
+            depthType="depth",
             focus=CREATURE_DEPTH,
         ),
     ),
     # 3. The focal plane
     "ZDefocusFocalPlane": (
         "sp_0038_0101_creature",
-        dict(SPRING, output=OUTPUT_FOCAL_PLANE),
+        dict(SPRING, output="focalplane"),
     ),
     "ZDefocusFocusPoint": (
         "sp_0038_0101_creature",
@@ -223,7 +215,7 @@ ZDEFOCUS: dict[str, tuple[str, dict[str, Any]]] = {
     ),
     "ZDefocusLamps": (
         "hs_054_001_lamps",
-        dict(HYPERSIM, filterType=FILTER_BLADED, blades=6, roundness=0.1),
+        dict(HYPERSIM, filterType="bladed", blades=6, roundness=0.1),
     ),
     # 7. Layers
     "ZDefocusThreeLayers": (
@@ -237,7 +229,7 @@ ZDEFOCUS: dict[str, tuple[str, dict[str, Any]]] = {
             autoLayerSpacing=False,
             layers=3,
             layerCurve=0.0,
-            output=OUTPUT_LAYER,
+            output="layer",
         ),
     ),
     # Advanced topics
@@ -245,7 +237,7 @@ ZDEFOCUS: dict[str, tuple[str, dict[str, Any]]] = {
     "ZDefocusRackFocus": ("sp_0005_0001_rackfocus", dict(SPRING)),
     "ZDefocusImageFilter": (
         "hs_054_001_lamps",
-        dict(HYPERSIM, filterType=FILTER_IMAGE),
+        dict(HYPERSIM, filterType="image"),
     ),
 }
 # The rack focus: the focus on the rock at the first frame, on the girl at
@@ -381,14 +373,14 @@ def build_layers(
         tutorial_project.set_params(
             keyer,
             {
-                "mode": KEYER_COLOR,
+                "mode": "color",
                 "keyColor": (1.0, 0.0, 0.0),
                 "softnessLower": 0.0,
                 "toleranceLower": low - centre,
                 "center": centre,
                 "toleranceUpper": high - centre,
                 "softnessUpper": 0.0,
-                "show": KEYER_INTERMEDIATE,
+                "show": "intermediate",
             },
         )
         matte = tutorial_project.create(
@@ -569,8 +561,15 @@ def check_project(app: tutorial_project.App, path: str) -> tutorial_project.App:
         for key in ("focus", "depthType", "size", "maxSize"):
             if key not in expected or name == "ZDefocusRackFocus":
                 continue
-            got = tutorial_project.param(node, key).getValue()
-            if abs(float(got) - float(expected[key])) > 1e-6:
+            p = tutorial_project.param(node, key)
+            if isinstance(expected[key], str):
+                # A choice, by its option ID.
+                got = p.getValueID()
+                differs = got != expected[key]
+            else:
+                got = p.getValue()
+                differs = abs(float(got) - float(expected[key])) > 1e-6
+            if differs:
                 raise SystemExit(
                     "%s: %s has %s %r, expected %r"
                     % (path, name, key, got, expected[key])
@@ -598,11 +597,10 @@ def main() -> None:
         SystemExit: The output folder or download-footage.py is missing, the
             project cannot be saved, or one of the steps fails.
     """
-    folder = os.path.abspath(os.environ.get("ZDEFOCUS_OUTDIR", "."))
-    if not os.path.isdir(folder):
-        raise SystemExit("no folder %s" % folder)
+    folder = tutorial_project.output_dir("ZDEFOCUS_OUTDIR")
     downloader = tutorial_project.downloader_path(HERE, "ZDEFOCUS_DOCDIR")
     os.makedirs(os.path.join(folder, FOOTAGE_DIR), exist_ok=True)
+    tutorial_project.copy_downloader(downloader, folder)
     target = os.path.join(folder, NAME + ".ntp")
     app = tutorial_project.natron_app()
     had_backup = tutorial_project.start_project(app, target)

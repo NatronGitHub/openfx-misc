@@ -335,7 +335,10 @@ jobs:
           echo "$n binaries: minos 14.0, no bundled library"
       - name: Functional tests (ctest)
         # the per-pixel formulas that a render can't reach (tests/formulas), built with BUILD_TESTING (ON by default
-        # in Debug builds), a few milliseconds; MatchGrade's Pitie check against idt_reference.py, where NumPy is installed
+        # in Debug builds), under a second; MatchGrade's Pitie check against idt_reference.py, where NumPy is installed,
+        # 5 to 20 s; with hostDemo, MatchGrade's and Grain's buttons (functional_matchgrade_hostdemo,
+        # functional_grain_analyze_hostdemo), about 20 s (Grain's about 15 s), and about 2 minutes in the
+        # debug builds (-O0: Grain's 107 to 158 s)
         if: contains(matrix.options, '-DBUILD_TESTING=ON') || contains(matrix.options, '-DCMAKE_BUILD_TYPE=Debug')
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
       - name: Load test
@@ -514,9 +517,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # debug, with the Templates bundle (BUILD_TEMPLATES), so that its render tests run once a week
+          # too, under the assertions of -O0
           - name: debug
             config: debug
-            options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Debug -DOFX_BUILD_HOSTDEMO=ON
+            options: -DOFX_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Debug -DOFX_BUILD_HOSTDEMO=ON -DBUILD_TEMPLATES=ON
             rendertest: true
           # C++20, with the render tests
           - name: C++20
@@ -567,7 +572,10 @@ jobs:
           cmake --install build --prefix "$PWD/install-${{ matrix.config }}"
       - name: Functional tests (ctest)
         # the per-pixel formulas that a render can't reach (tests/formulas), built with BUILD_TESTING (ON by default
-        # in Debug builds), a few milliseconds; MatchGrade's Pitie check against idt_reference.py, where NumPy is installed
+        # in Debug builds), under a second; MatchGrade's Pitie check against idt_reference.py, where NumPy is installed,
+        # 5 to 20 s; with hostDemo, MatchGrade's and Grain's buttons (functional_matchgrade_hostdemo,
+        # functional_grain_analyze_hostdemo), about 20 s (Grain's about 15 s), and about 2 minutes in the
+        # debug builds (-O0: Grain's 107 to 158 s)
         if: contains(matrix.options, '-DBUILD_TESTING=ON') || contains(matrix.options, '-DCMAKE_BUILD_TYPE=Debug')
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
       - name: Load test
@@ -675,7 +683,10 @@ jobs:
           cmake --install build --prefix "$PWD/install-${{ matrix.config }}"
       - name: Functional tests (ctest)
         # the per-pixel formulas that a render can't reach (tests/formulas), built with BUILD_TESTING (ON by default
-        # in Debug builds), a few milliseconds; MatchGrade's Pitie check against idt_reference.py, where NumPy is installed
+        # in Debug builds), under a second; MatchGrade's Pitie check against idt_reference.py, where NumPy is installed,
+        # 5 to 20 s; with hostDemo, MatchGrade's and Grain's buttons (functional_matchgrade_hostdemo,
+        # functional_grain_analyze_hostdemo), about 20 s (Grain's about 15 s), and about 2 minutes in the
+        # debug builds (-O0: Grain's 107 to 158 s)
         if: contains(matrix.options, '-DBUILD_TESTING=ON') || contains(matrix.options, '-DCMAKE_BUILD_TYPE=Debug')
         run: |
           set -eo pipefail
@@ -698,7 +709,7 @@ jobs:
         # and TestOpenGL, hostDemo --gpu=opengl) get a WGL context on Mesa llvmpipe
         # (RENDERTEST_GPU=require: they must run). It includes the CImgConvolve renders (above). A
         # hung render is killed after RENDERTEST_TIMEOUT (taskkill on Windows, #508).
-        # Linux runs it in 5 to 7 minutes; Windows starts processes about three times slower, so the
+        # Linux runs it in about 8 minutes; Windows starts processes about three times slower, so the
         # test cases run as many at a time as cores (-j, their output in order: half as many doubled
         # the step's time, from about 11 to 21 minutes, since the cases mostly wait for their
         # processes to start). Each render runs on 2 threads (OMP_NUM_THREADS=2: rendertest.sh gives

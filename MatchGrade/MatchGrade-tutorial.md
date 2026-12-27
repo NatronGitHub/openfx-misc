@@ -97,14 +97,17 @@ Shot 01_2a shows two actors on a bridge in Amsterdam.
 
 The node graphs of the three walk-throughs are in a Natron project, `matchgrade-tutorial.ntp`, in
 the binary project format of Natron 2.6, which Natron 2.6.0 and later versions open. A Python
-script, `download-footage.py`, downloads the eleven files from Xiph.org, checks them, and puts
-them where the project reads them. Both come in `matchgrade-tutorial.zip`, which each Natron 2.6
-release publishes with its packages, on
-[Natron's releases page](https://github.com/NatronGitHub/Natron/releases). Unzip the file, then
-run the script in the folder that it made, with Python 3.8 or later.
-The Python of the python.org installer for macOS first needs its
-`Install Certificates.command`, in its folder of the Applications folder, run once; without it, the
-downloads fail with `CERTIFICATE_VERIFY_FAILED`. Then:
+script, `download-footage.py`, downloads the eleven files from Xiph.org, checks them, and puts them
+where the project reads them. Both come in `matchgrade-tutorial.zip`, which Natron makes and
+publishes with each Natron 2.6 release, at
+<https://github.com/NatronGitHub/Natron/releases/download/tutorials-2.6/matchgrade-tutorial.zip>,
+with its SHA-256 checksum in `matchgrade-tutorial.zip.sha256` next to it. Natron's weekly builds
+publish it too, as `Natron-RB-2.6-tutorials-matchgrade-tutorial.zip` on the
+[testing release](https://github.com/NatronGitHub/Natron/releases/tag/natron_testing). Unzip the
+file, then run the script in the folder that it made, with Python 3.8 or later. The Python of the
+python.org installer for macOS first needs its `Install Certificates.command`, in its folder of the
+Applications folder, run once; without it, the downloads fail with `CERTIFICATE_VERIFY_FAILED`.
+Then:
 
 ```bash
 unzip matchgrade-tutorial.zip -d matchgrade-tutorial
@@ -140,20 +143,22 @@ as `C:\Program Files\Natron` contains spaces:
 mkdir matchgrade-tutorial
 cd matchgrade-tutorial
 "<NatronRenderer>" -t "<openfx-misc>/MatchGrade/doc/tutorial/make_project.py" </dev/null
-python3 "<openfx-misc>/MatchGrade/doc/tutorial/download-footage.py"
+python3 download-footage.py
 ```
 
-`make_project.py` needs no network access: it writes `matchgrade-tutorial.ntp`, the empty `footage`
-folders and the zip file in the current folder. While it runs, NatronRenderer reports that the first
-frame of shot 01_2a cannot be loaded ("Cannot load frame"): this is expected, since the frames are
-downloaded only afterwards. On Windows, the commands above also run in Git Bash, with the paths
-written with `/` (such as `"C:/Program Files/Natron/bin/NatronRenderer.exe"`) and with `py` instead
-of `python3` for the Python of python.org. In the Command Prompt, which has no `/dev/null`, the last
-two lines are (with `python` instead of `py` for the Microsoft Store's Python)
+`make_project.py` needs no network access. It writes `matchgrade-tutorial.ntp`, a copy of
+[doc/tutorial/download-footage.py](doc/tutorial/download-footage.py), the empty `footage` folders
+and `matchgrade-tutorial.zip`, which holds the other three, in the current folder. While it runs,
+NatronRenderer reports that the first frame of shot 01_2a cannot be loaded ("Cannot load frame"):
+this is expected, since the frames are downloaded only afterwards. On Windows, the commands above
+also run in Git Bash, with the paths written with `/` (such as `"C:/Program
+Files/Natron/bin/NatronRenderer.exe"`) and with `py` instead of `python3` for the Python of
+python.org. In the Command Prompt, which has no `/dev/null`, the last two lines are (with `python`
+instead of `py` for the Microsoft Store's Python)
 
 ```bat
 "<NatronRenderer>" -t "<openfx-misc>\MatchGrade\doc\tutorial\make_project.py" <NUL
-py "<openfx-misc>\MatchGrade\doc\tutorial\download-footage.py"
+py download-footage.py
 ```
 
 The project reads every file through Natron's `[Project]` variable, the folder of the `.ntp` file,

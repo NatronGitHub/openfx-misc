@@ -143,14 +143,13 @@ module holds only the cases of its plug-in, except a loop over several
 plug-ins, whose other plug-ins it lists in `OTHER_PLUGINS`; `cases/__init__.py`
 checks it. An image or a helper that only that plug-in uses goes in its
 module (images: `IMAGES["name"] = ...`); one that several plug-ins use goes
-in `cases/common.py`. Every image that has a Python function (`"py"`)
-gets a self-test, whichever module defines it: a `NoOp/<image>` case checks
-that the Nuke expression and the Python function of the image give the same
-pixels (`cases/NoOp.py`). The hostDemo-pattern images, which have no Python
-function, are covered only by `NoOp/frame` and `NoOp/views` (hostDemo's
-default pattern); `frame_gb`, `views_n` and the black `rod:` inputs
-`vb_box`, `vb_box_left`, `vb_box_beyond` and `vb_box_outside` have no case of
-their own.
+in `cases/common.py`. Every image, whichever module defines it, has a
+self-test in `cases/NoOp.py`: a `NoOp/noop <image>` case checks that both
+sides give the same pixels (an image with a Python function, `"py"`, or a
+hostDemo `solid:` input), or, for a hostDemo `rod:` input, the same region
+of definition (`compare="rod"`). The images of hostDemo's default pattern
+(`frame`, `views`, `views_n`) have cases of their own in `NoOp.py`, and
+collection stops at an image that no NoOp case takes as its input.
 The tests of a plug-in run in the order of its
 `CASES`, the plug-ins in the order of their module names.
 

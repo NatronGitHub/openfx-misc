@@ -175,9 +175,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamAlphaInvertLabel "Invert Alpha"
 #define kParamAlphaInvertHint "With Apply Only Through Alpha, mix by 1 - alpha instead of alpha."
 
-// Analyze Sample: the inputs, the rectangle (RectangleInteract's params), the frames and the button
-// Analyze Sample: its inputs, params, defaults, fit options and messages are SeGrain's (openfx-io), with Grain's
-// params (SeGrain's Correlation and Size > All have no counterpart here)
+// Analyze Sample: the inputs, the rectangle (RectangleInteract's params), the frames and the button. Its inputs,
+// params, defaults, fit options and messages are SeGrain's (openfx-io); SeGrain's Correlation and Size > All have
+// no counterpart here.
 #define kClipSample "Sample"
 #define kClipSampleHint "The plate whose grain Analyze Sample measures (RGB or RGBA). Its pixels with an alpha below 1, and those with a channel at 0 or at the largest value of an 8-bit or 16-bit image (clipped), are left out. It isn't rendered: only Analyze Sample reads it."
 #define kClipSampleClean "SampleClean"

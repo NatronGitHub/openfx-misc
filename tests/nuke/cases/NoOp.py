@@ -6,8 +6,8 @@ from cases.common import VIEWS3, case, ofx_id
 def _noop(name, **kwargs):
     """The NoOp case "noop <name>": the image through NoOp on both sides."""
     return case("noop " + name, ("NoOp", {}), (ofx_id("NoOpPlugin"), {}),
-                **dict(dict(channels="rgba", tolerance=1e-6), **kwargs)
-                | {"input": name})
+                **{"channels": "rgba", "tolerance": 1e-6, **kwargs,
+                   "input": name})
 
 
 def self_tests(images):
@@ -60,7 +60,8 @@ CASES = [
     # the colour of each view ("views", and "views_n" in three views).
     _noop("frame", frames=[0, 3, 7]),
     _noop("views", views=["left", "right"], frames=[0, 4]),
-    _noop("views_n", **dict(VIEWS3, frames=[0, 4], tolerance=1e-6)),
+    # The self-test keeps its 1e-6, tighter than VIEWS3's 1e-4.
+    _noop("views_n", **{**VIEWS3, "frames": [0, 4], "tolerance": 1e-6}),
 ]
 
 # Parameter order (test_param_order.py).
