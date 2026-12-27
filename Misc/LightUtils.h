@@ -19,14 +19,16 @@
 
 /*
  * The code shared by the light plug-ins (Glint, GodRays, Flare and Sparkles): a loop over the rows of a region,
- * split over the host's threads, and the visibility mask of Flare and Sparkles (its choice of channel, and the
- * weighted mean of that channel around the light).
+ * split over the host's threads, the colors that go geometrically from one color towards another (Glint and
+ * GodRays), and the visibility mask of Flare and Sparkles (its choice of channel, and the weighted mean of that
+ * channel around the light).
  */
 
 #ifndef openfx_misc_LightUtils_h
 #define openfx_misc_LightUtils_h
 
 #include <cassert>
+#include <cfloat>
 #include <cmath>
 #include <algorithm>
 #include <vector>
@@ -82,6 +84,37 @@ forRows(int rowBegin,
     }
     Rows<F> rows(rowBegin, rowEnd, f);
     rows.multiThread( (unsigned int)(std::min)(rowEnd - rowBegin, (int)MultiThread::getNumCPUs()) );
+}
+
+// The color at the amount t (from 0, From Color, towards 1, To Color) of a geometric progression from From Color
+// towards To Color, for one component, in the space of each component raised to the power Gamma, where each color
+// is at least 0.001: Gamma only sets the floor of the colors, 0.001^(1/Gamma) (1e-3 for Gamma 1, 0.0316 for Gamma 2),
+// and 0 for a Gamma of 0 or less (the limit as Gamma tends to 0). The colors of the rays of Glint (Gamma 1) and of
+// the intermediate images of GodRays.
+inline double
+geometricColor(double fromColor,
+               double toColor,
+               double g,
+               double t)
+{
+    // the floor of the colors (0 when it underflows, for a Gamma below about 0.01)
+    const double floorColor = (g > 0.) ? std::pow(0.001, 1. / g) : 0.;
+    // (written so that a NaN color gives the floor)
+    const double col1 = (fromColor > floorColor) ? fromColor : floorColor;
+    const double col2 = (toColor > floorColor) ? toColor : floorColor;
+    if ( (col1 == col2) || (t == 0.) ) {
+        return col1;
+    }
+    if (col1 <= 0.) {
+        return 0.; // col1^(1 - t) with t < 1
+    }
+    const double col = col1 * std::pow(col2 / col1, t);
+    if ( !(col < DBL_MAX) ) {
+        // col2 / col1 overflowed (a huge To Color over a small From Color)
+        return std::pow(col1, 1. - t) * std::pow(col2, t);
+    }
+
+    return col;
 }
 
 // The visibility mask of Flare and Sparkles: the channel of the input whose mean around the light multiplies the
