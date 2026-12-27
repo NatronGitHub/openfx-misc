@@ -45,12 +45,36 @@ sys.dont_write_bytecode = True
 import tutorial_project  # noqa: E402
 
 TOP = os.path.dirname(HERE)
+
+
+def _read(path: str) -> str:
+    """The text of a file."""
+    with open(path) as f:
+        return f.read()
+
+
 # The scripts of the tutorials that import the helpers.
 SCRIPTS = sorted(
     path
     for pattern in ("*/doc/tutorial/*.py", "*/*/doc/tutorial/*.py")
     for path in glob.glob(os.path.join(TOP, pattern))
-    if re.search(r"^import tutorial_project\b", open(path).read(), re.M)
+    if re.search(r"^import tutorial_project\b", _read(path), re.M)
+)
+# The figure scripts that import tutorial_figures_common.py.
+FIGURE_SCRIPTS = sorted(
+    path
+    for pattern in ("*/doc/tutorial_figures.py", "*/*/doc/tutorial_figures.py")
+    for path in glob.glob(os.path.join(TOP, pattern))
+    if re.search(r"^import tutorial_figures_common\b", _read(path), re.M)
+)
+# The names that tutorial_figures_common.py defines (read from its text: it
+# needs NumPy and OpenImageIO, which these tests don't).
+FIGURE_SHARED = sorted(
+    re.findall(
+        r"^def (\w+)\(",
+        _read(os.path.join(HERE, "tutorial_figures_common.py")),
+        re.M,
+    )
 )
 # The names that tutorial_project.py defines (functions and classes).
 SHARED = sorted(
@@ -668,6 +692,41 @@ class ScriptsTest(unittest.TestCase):
         for script in SCRIPTS:
             with open(script) as f:
                 self.assertEqual(pattern.findall(f.read()), [], script)
+
+
+class FigureScriptsTest(unittest.TestCase):
+    """The figure scripts share their image helpers."""
+
+    def test_figure_scripts_found(self) -> None:
+        """MatchGrade's and ZDefocus's figure scripts use the module."""
+        self.assertEqual(
+            [os.path.relpath(p, TOP) for p in FIGURE_SCRIPTS],
+            [
+                os.path.join("CImg", "ZDefocus", "doc", "tutorial_figures.py"),
+                os.path.join("MatchGrade", "doc", "tutorial_figures.py"),
+            ],
+        )
+
+    def test_no_figure_helper_left_in_the_scripts(self) -> None:
+        """The shared image helpers are defined only in the module."""
+        self.assertEqual(FIGURE_SHARED, ["read_rgb", "resize", "srgb"])
+        pattern = re.compile(r"^def (%s)\b" % "|".join(FIGURE_SHARED), re.M)
+        for script in FIGURE_SCRIPTS:
+            with open(script) as f:
+                self.assertEqual(pattern.findall(f.read()), [], script)
+
+    def test_module_found_from_the_scripts(self) -> None:
+        """The folder that each script puts on sys.path holds the module."""
+        for script in FIGURE_SCRIPTS:
+            with open(script) as f:
+                ups = re.search(r"\*\[os\.pardir\] \* (\d+)", f.read())
+            self.assertIsNotNone(ups, script)
+            folder = os.path.join(
+                os.path.dirname(script),
+                *[os.pardir] * int(cast(Any, ups).group(1)),
+                "doc",
+            )
+            self.assertEqual(os.path.realpath(folder), os.path.realpath(HERE))
 
 
 if __name__ == "__main__":

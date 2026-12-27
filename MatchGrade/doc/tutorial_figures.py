@@ -62,6 +62,16 @@ from typing import Any
 import numpy as np
 import OpenImageIO as oiio
 
+# The image helpers that the tutorials' figure scripts share,
+# doc/tutorial_figures_common.py at the top of openfx-misc.
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), *[os.pardir] * 2, "doc"
+    ),
+)
+import tutorial_figures_common as figures  # noqa: E402
+
 MAX_WIDTH, MAX_HEIGHT = 960, 540  # the largest figure
 GAP = 8  # the grey gap between the panels of a figure, in pixels
 GREY = 0.5  # the canvas, in sRGB code values
@@ -259,61 +269,6 @@ FIGURES = [
 ]
 
 
-def srgb(linear: np.ndarray) -> np.ndarray:
-    """Encodes linear values in sRGB, clipped to [0, 1].
-
-    This is what the viewer's default display transform does.
-
-    Args:
-        linear: The linear values.
-
-    Returns:
-        The sRGB code values in [0, 1].
-    """
-    x = np.clip(linear, 0.0, 1.0)
-    return np.where(
-        x <= 0.0031308, 12.92 * x, 1.055 * np.power(x, 1.0 / 2.4) - 0.055
-    )
-
-
-def read_rgb(path: str) -> np.ndarray:
-    """Reads the RGB channels of an image.
-
-    Args:
-        path: The file.
-
-    Returns:
-        A float32 array of shape (height, width, 3), rows from the top.
-
-    Raises:
-        SystemExit: The file cannot be read.
-    """
-    buf = oiio.ImageBuf(path)
-    if buf.has_error:
-        raise SystemExit("%s: %s" % (path, buf.geterror()))
-    return np.asarray(buf.get_pixels(oiio.FLOAT))[:, :, :3]
-
-
-def resize(image: np.ndarray, width: int, height: int) -> np.ndarray:
-    """Resizes an image with OpenImageIO's default filter.
-
-    That filter is a Lanczos filter when shrinking.
-
-    Args:
-        image: The image, (height, width, channels).
-        width: The new width.
-        height: The new height.
-
-    Returns:
-        The resized image.
-    """
-    src = oiio.ImageBuf(np.ascontiguousarray(image, dtype=np.float32))
-    dst = oiio.ImageBufAlgo.resize(
-        src, roi=oiio.ROI(0, width, 0, height, 0, 1, 0, image.shape[2])
-    )
-    return np.asarray(dst.get_pixels(oiio.FLOAT))
-
-
 class Maker:
     """Renders the jobs and writes the figures.
 
@@ -442,9 +397,9 @@ class Maker:
         """
         if name in FOOTAGE:
             path, linear = FOOTAGE[name]
-            image = read_rgb(os.path.join(self.footage, path))
-            return srgb(image) if linear else image
-        return srgb(read_rgb(self.render_path(name)))
+            image = figures.read_rgb(os.path.join(self.footage, path))
+            return figures.srgb(image) if linear else image
+        return figures.srgb(figures.read_rgb(self.render_path(name)))
 
     def image(self, spec: str) -> np.ndarray:
         """Returns the picture of a panel, before its crop.
@@ -499,7 +454,9 @@ class Maker:
                     w, h, x, y = p.crop
                     image = image[y : y + h, x : x + w]
                 height = round(image.shape[0] * p.width / image.shape[1])
-                panels.append(np.clip(resize(image, p.width, height), 0.0, 1.0))
+                panels.append(
+                    np.clip(figures.resize(image, p.width, height), 0.0, 1.0)
+                )
             rows.append(panels)
         width = max(
             sum(p.shape[1] for p in row) + GAP * (len(row) - 1) for row in rows

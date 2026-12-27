@@ -54,10 +54,21 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from typing import Any, Callable
 
 import numpy as np
 import OpenImageIO as oiio
+
+# The image helpers that the tutorials' figure scripts share,
+# doc/tutorial_figures_common.py at the top of openfx-misc.
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), *[os.pardir] * 3, "doc"
+    ),
+)
+import tutorial_figures_common as figures  # noqa: E402
 
 # The description of --help.
 DESCRIPTION = "Makes the figures of ZDefocus-tutorial.md."
@@ -113,41 +124,6 @@ BAR_CROP = (572, 450, 118, 60)
 CORNER_CROP = (270, 95, 90, 50)
 
 
-def srgb(linear: np.ndarray) -> np.ndarray:
-    """Encodes linear values in sRGB, clipped to [0, 1].
-
-    This is what the viewer's default display transform does.
-
-    Args:
-        linear: The linear values.
-
-    Returns:
-        The sRGB code values in [0, 1].
-    """
-    x = np.clip(np.nan_to_num(linear), 0.0, 1.0)
-    return np.where(
-        x <= 0.0031308, 12.92 * x, 1.055 * np.power(x, 1.0 / 2.4) - 0.055
-    )
-
-
-def read_rgb(path: str) -> np.ndarray:
-    """Reads the RGB channels of an image.
-
-    Args:
-        path: The file.
-
-    Returns:
-        A float32 array of shape (height, width, 3), rows from the top.
-
-    Raises:
-        SystemExit: The file cannot be read.
-    """
-    buf = oiio.ImageBuf(path)
-    if buf.has_error:
-        raise SystemExit("%s: %s" % (path, buf.geterror()))
-    return np.asarray(buf.get_pixels(oiio.FLOAT))[:, :, :3]
-
-
 def write_pfm(path: str, image: np.ndarray) -> None:
     """Writes an image as a little-endian PFM file, which hostDemo reads.
 
@@ -185,26 +161,6 @@ def read_pfm(path: str) -> np.ndarray:
     if channels == 1:
         image = np.repeat(image, 3, axis=2)
     return image.astype(np.float32)
-
-
-def resize(image: np.ndarray, width: int, height: int) -> np.ndarray:
-    """Resizes an image with OpenImageIO's default filter.
-
-    That filter is a Lanczos filter when shrinking.
-
-    Args:
-        image: The image, (height, width, channels).
-        width: The new width.
-        height: The new height.
-
-    Returns:
-        The resized image.
-    """
-    src = oiio.ImageBuf(np.ascontiguousarray(image, dtype=np.float32))
-    dst = oiio.ImageBufAlgo.resize(
-        src, roi=oiio.ROI(0, width, 0, height, 0, 1, 0, image.shape[2])
-    )
-    return np.asarray(dst.get_pixels(oiio.FLOAT))
 
 
 def crop(image: np.ndarray, box: tuple[int, int, int, int]) -> np.ndarray:
@@ -246,8 +202,8 @@ def panel(image: np.ndarray, width: int) -> np.ndarray:
     """
     height = int(round(image.shape[0] * width / image.shape[1]))
     if image.shape[1] != width:
-        image = resize(image, width, height)
-    return srgb(image)
+        image = figures.resize(image, width, height)
+    return figures.srgb(image)
 
 
 def write_figure(path: str, rows: list[list[np.ndarray]]) -> None:
@@ -398,7 +354,7 @@ class Maker:
         pfm = os.path.join(self.work, "%s_%s.pfm" % (shot, kind))
         if not os.path.exists(pfm):
             exr = os.path.join(self.footage, shot, "%s_%s.exr" % (shot, kind))
-            write_pfm(pfm, read_rgb(exr))
+            write_pfm(pfm, figures.read_rgb(exr))
         return pfm
 
     def image(self, shot: str, kind: str = "image") -> np.ndarray:
