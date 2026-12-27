@@ -10,7 +10,8 @@
 # (MH_HAS_TLV_DESCRIPTORS), and on Linux plugin-unload-test fails on its PT_TLS program header, so
 # that the Linux CI catches it too. On Linux, an STB_GNU_UNIQUE symbol (a template static or an
 # inline variable with default visibility, with GCC) also pins a binary. A binary whose unload is
-# not checked ("unload not checked: REASON", e.g. Objective-C metadata on macOS) fails the test.
+# not checked ("unload not checked: REASON": on macOS, a dylib with Objective-C metadata or an image
+# with Swift metadata, which dyld never unloads) fails the test.
 # Usage (from the top of the source tree): .github/tools/unloadtest.sh [--known-tls ISSUE] [DIR...]
 # --known-tls ISSUE: a known failure, described at ISSUE (a URL: the issue that tracks it, or the
 #   documentation of a known limitation): every binary must fail, only
