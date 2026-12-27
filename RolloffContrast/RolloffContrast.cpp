@@ -701,9 +701,7 @@ private:
     OfxsProcessChannels processedChannels(double time) const
     {
         OfxsProcessChannels process = _process.atTime(time);
-        if ( _premult->getValueAtTime(time) ) {
-            process.a = false;
-        }
+        process.a = process.a && !ofxsPremultAlphaLeftOut(_premult, PremultRuleEnum::ePremultRuleReference, time);
 
         return process;
     }
@@ -711,9 +709,7 @@ private:
     // A is disabled while (Un)premult is on
     void updateProcessAEnabled()
     {
-        if (_process.a) {
-            _process.a->setEnabled( !_premult->getValue() );
-        }
+        ofxsPremultUpdateProcessAEnabled(_process.a, _premult, PremultRuleEnum::ePremultRuleReference);
     }
 
     virtual void changedParam(const InstanceChangedArgs &args, const std::string &paramName) OVERRIDE FINAL

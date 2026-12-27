@@ -815,14 +815,12 @@ private:
     // with ePremultRuleReference and (Un)premult on, alpha is not processed: A is disabled
     bool alphaLeftOut(double time) const
     {
-        return (_premultRule == PremultRuleEnum::ePremultRuleReference) && _premult->getValueAtTime(time);
+        return ofxsPremultAlphaLeftOut(_premult, _premultRule, time);
     }
 
     void updateProcessAEnabled()
     {
-        if (_premultRule == PremultRuleEnum::ePremultRuleReference) {
-            _processA->setEnabled( !_premult->getValue() );
-        }
+        ofxsPremultUpdateProcessAEnabled(_processA, _premult, _premultRule);
     }
 
     /// Set the black and white point from the image minimum/maximum from the given image
