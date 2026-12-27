@@ -130,8 +130,9 @@ enum class ModeEnum
 
 #define kParamRayThick "rayThick"
 #define kParamRayThickLabel "Thickness"
-#define kParamRayThickHint "The thickness of the rays. With Random, the thickness of each ray is random, between 1 " \
-    "and Thickness."
+#define kParamRayThickHint "The thickness of the rays, in pixels at full resolution. A ray is drawn as floor(5 " \
+    "times its thickness) lines, so that a ray thinner than 0.2, or the part of a Triangle ray that is, is not " \
+    "drawn. With Random, the thickness of each ray is random, between 1 and Thickness."
 
 #define kParamRandomThick "randomThick"
 #define kParamRandomThickLabel "Random"
