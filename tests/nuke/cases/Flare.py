@@ -1,10 +1,19 @@
-"""The compatibility cases of Flare (net.sf.openfx.Flare, #613)."""
+"""The compatibility cases of Flare (net.sf.openfx.Flare, #613).
+
+The compatibility mode, for a Flare built with -DFLARE_NK_COMPAT (Flare.cpp):
+run the suite with FLARE_NK_COMPAT=1 in the environment. That build keeps the
+reference's dent at the corners above a Corner Sharpness of 0.967, so the
+cases of a sharpness of 0.98 pass (_COMPAT_FIXED, after KNOWN).
+"""
+
+import os
 
 from cases.common import DOCUMENTED, IMAGES, PROJECT, case, cx, ofx_id, twin
 
 CASES = []
 
 FLARE = ofx_id("Flare")
+COMPAT = os.environ.get("FLARE_NK_COMPAT") == "1"
 
 # The input, the size of the project: a flat grey, with an alpha step at
 # x = 360 pixels for the visibility mask (the red is the alpha's half).
@@ -103,12 +112,13 @@ _flare("offset 0.5, light 350 280", {"offset": .5}, {"offset": .5},
        light=(350, 280))
 
 # the polygon: Edge Flattening, Corner Sharpness, Corners and their angle
-for _flat, _sharp in ((1, 1), (1, 0), (.5, .5), (1, .5)):
+for _flat, _sharp in ((1, 1), (1, 0), (.5, .5), (1, .5), (1, .98)):
     _flare("flattening %g, sharpness %g" % (_flat, _sharp),
            {"flattening": _flat, "sharpness": _sharp},
            {"flattening": _flat, "sharpness": _sharp})
 # the rounded-corner law at other numbers of corners and sharpnesses (0.98:
-# beyond the fit's 0.95, where both dent the corners, probe q13)
+# beyond the fit's 0.95, where the reference dents the corners, DOCUMENTED
+# below)
 for _flat, _sharp, _corners, _angle in ((1, .25, 3, 0), (.75, .8, 7, 10),
                                         (1, .98, 3, 0)):
     _flare("flattening %g, sharpness %g, corners %g, angle %g"
@@ -314,8 +324,30 @@ KNOWN = {
         # negative size, continuous at 0. Measured: the whole flare, 0.999
         # at most on 166 pixels.
         ("Flare size mult -1", twin(171, 1.)),
+        # Above a Corner Sharpness of 0.967, the reference's corners are a
+        # little nearer than the ends of their rounded parts: a dent of 0.08
+        # %, 0.5 % and 1.3 % of the radius at 0.97, 0.98 and 0.99, which the
+        # law fitted below 0.95 (Flare.md, The polygon) gives with its
+        # coefficient beta(s) negative there. A dent at the corners of a
+        # polygon whose corners are being sharpened is a defect, not copied:
+        # ours clamps beta(s) at 0, so that the end of each edge is the arc
+        # through the end of its straight part (FLARE_NK_COMPAT keeps the
+        # dent, and these cases pass in that build). Measured: 0.0124 at most
+        # on 7 pixels (5 corners), 0.0609 on 5 (3 corners), at the corners.
+        ("Flare flattening 1, sharpness 0.98", twin(10, .015)),
+        ("Flare flattening 1, sharpness 0.98, corners 3, angle 0",
+         twin(8, .07)),
     ],
 }
+
+# The compatibility mode (see the module's docstring): its corners keep the
+# reference's dent above a Corner Sharpness of 0.967.
+_COMPAT_FIXED = ["Flare flattening 1, sharpness 0.98",
+                 "Flare flattening 1, sharpness 0.98, corners 3, angle 0"]
+if COMPAT:
+    KNOWN = {_issue: [(_n, _t) for _n, _t in _entries
+                      if _n not in _COMPAT_FIXED]
+             for _issue, _entries in KNOWN.items()}
 
 # Parameter order (test_param_order.py).
 PARAM_NAMES = {

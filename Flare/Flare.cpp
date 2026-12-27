@@ -325,10 +325,16 @@ flareProfile(double d,
 //   factor = (cos(A) - beta(s) (cos(k (pi / n - b)) - cos(A))) / h, with A = s pi / n and k = s / (1 - s),
 // which joins the straight part at b = A and is symmetric about the corner. beta(s) = 7.134 exp(-3.42 s) - 0.261
 // was measured on renders (within 4e-6, at sharpnesses from 0.05 to 0.95 and 3 to 8 corners; the cases are in
-// tests/nuke/cases/Flare.py), and does not depend on n. Above s = 0.967, beta is negative and the corner is a little
-// nearer than the end of its rounded part, a dent that the reference's renders have too (probe q13: 0.08 %, 0.5 % and
-// 1.3 % of the radius at 0.97, 0.98 and 0.99). A sharpness of 0 gives the circle of radius h that the edges touch
-// (factor 1 / h), 1 and above the sharp polygon.
+// tests/nuke/cases/Flare.py), and does not depend on n. Above s = 0.967, the formula of beta is negative, which would
+// put the corner a little nearer than the end of its rounded part, a dent (0.08 %, 0.5 % and 1.3 % of the radius at
+// 0.97, 0.98 and 0.99): beta is clamped at 0 there, so that the rounded part is the arc through the end of the
+// straight part, convex and continuous with the sharp polygon. A sharpness of 0 gives the circle of radius h that the
+// edges touch (factor 1 / h), 1 and above the sharp polygon.
+//
+// FLARE_NK_COMPAT (off by default; no build option or parameter defines it: set it by hand on the compiler's command
+// line, -DFLARE_NK_COMPAT): beta is not clamped, and the corners above a sharpness of 0.967 have the dent, as the
+// reference host's renders do. tests/nuke runs the Flare cases in that mode with FLARE_NK_COMPAT=1 in the environment
+// (cases/Flare.py).
 struct FlarePolygon
 {
     int n = 0; // 0: a circle
@@ -355,6 +361,9 @@ struct FlarePolygon
         cosStraight = std::cos(straight);
         k = (s < 1.) ? s / (1. - s) : 0.;
         beta = 7.134 * std::exp(-3.42 * s) - 0.261;
+#ifndef FLARE_NK_COMPAT
+        beta = (std::max)(beta, 0.); // (no dent above s = 0.967)
+#endif
     }
 
     // the factor at the angle a (radians) from a corner: 1 / (the radius of the curve along a)

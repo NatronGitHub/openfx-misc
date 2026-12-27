@@ -205,3 +205,5 @@ tests it lists to that build:
   ZDefocusCImg built with `-DZDEFOCUS_NK_COMPAT` (see `cases/ZDefocusCImg.py`).
 - `GLINT_NK_COMPAT=1`: the Glint cases and range probes, for a Glint built
   with `-DGLINT_NK_COMPAT` (see `cases/Glint.py`).
+- `FLARE_NK_COMPAT=1`: the Flare cases, for a Flare built with
+  `-DFLARE_NK_COMPAT` (see `cases/Flare.py`).
