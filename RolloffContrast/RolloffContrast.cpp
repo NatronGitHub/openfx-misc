@@ -57,7 +57,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "unless Override Values is checked. Black and white points below 0 start the shoulders beyond the crossing; " \
     "slope magnitudes outside [0, 1] or points above 1 put the control points of a shoulder out of order: the " \
     "curve is then the Bezier curve of these control points, not clamped, where it may turn back. " \
-    kPluginDescriptionOutside
+    kPluginDescriptionOutside "\n\n" \
+    "(Un)premult is off by default, and it is not checked when a premultiplied input is connected: A is on by " \
+    "default, so the four channels are processed. When it is on, the curve is applied to the unpremultiplied " \
+    "values, which are then multiplied again by the input alpha, and the alpha is left as it is: A is not " \
+    "processed, and its checkbox is disabled."
 #ifdef ROLLOFFCONTRAST_NK_COMPAT
 // The compatibility build (see the comment above kRefLutOctaves).
 #define kPluginDescriptionNegative "A negative Contrast inverts the image around the center: the line, not " \

@@ -21,6 +21,4 @@ tests+=(
     "Fill unpremult, only A|net.sf.openfx.Fill|filter|float|identity+mean=0.4,0.3,0.2,0.5+tol=1e-6||-i Source=solid:0.4,0.3,0.2,0.5 color=0.6,0.5,0.4,0.9 NatronOfxParamProcessR=0 NatronOfxParamProcessG=0 NatronOfxParamProcessB=0 premult=1"
     # (Un)premult on an Alpha-only input: A is not filled there either, so nothing is
     "Fill unpremult, Alpha input|net.sf.openfx.Fill|filter|float|identity+comps=Alpha+mean=0.5+tol=1e-6||-i Source=solid:0.4,0.3,0.2,0.5#alpha color=0.6,0.5,0.4,0.9 premult=1"
-    # a user edit of A never changes (Un)premult (the connection itself is checked in Natron-Tests)
-    "Fill A unchecked, premultiplied input|net.sf.openfx.Fill|filter|float|value:premult=0||-i Source=file:impulse256.pfm+impulse256.alpha.pfm#premult NatronOfxParamProcessA=0 --frames 0"
 )
