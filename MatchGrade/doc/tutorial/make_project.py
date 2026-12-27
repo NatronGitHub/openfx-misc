@@ -36,8 +36,9 @@ gets its frame range from FRAME_RANGES, which are the frames that the download
 script fetches. The project holds no image and no analysis: the reader presses
 Analyze Reference Frames in each MatchGrade node. The script loads the saved
 project again to check it, then writes matchgrade-tutorial.zip, the file that
-is downloaded: the .ntp, download-footage.py and the empty footage folders,
-which it also makes next to the .ntp.
+is downloaded: the .ntp, download-footage.py and the empty footage folders.
+It also copies download-footage.py and makes the empty footage folders next to
+the .ntp.
 
 download-footage.py is the one next to this script, found through the script's
 path on NatronRenderer's command line, or in the folder that MATCHGRADE_DOCDIR
@@ -135,9 +136,6 @@ FORMAT = "1920x800 1920x800 1"
 # The project's frame range: the first and last frames of the footage.
 PROJECT_RANGE = (100, 4000)
 
-# MatchGrade's Task options, by index (MatchGrade.cpp).
-TASK_DIFFERENT, TASK_PITIE = 1, 2
-
 # Walk-through 1: the 2012 release graded to the 2013 regrade, on three
 # reference frames of the church scene.
 WT1_MATCHGRADE: dict[str, Any] = {"sourceRefFrames": "3700 3850 4000"}
@@ -165,12 +163,12 @@ WT2_MATCHGRADE: dict[str, Any] = {
 # Walk-through 3: frame 3850 of the 2012 release takes the look of frame 4000 of
 # the 2013 regrade.
 WT3_MATCHGRADE: dict[str, Any] = {
-    "matchGradeTask": TASK_DIFFERENT,
+    "matchGradeTask": "matchdifferentclip",
     "sourceRefFrames": "3850",
     "targetRefFrames": "4000",
 }
 WT3_PITIE: dict[str, Any] = {
-    "matchGradeTask": TASK_PITIE,
+    "matchGradeTask": "matchdifferentclippitie",
     "sourceRefFrames": "3850",
     "targetRefFrames": "4000",
 }
@@ -428,7 +426,9 @@ def check_project(app: tutorial_project.App, path: str) -> tutorial_project.App:
             if key not in values:
                 continue
             expected = values[key]
-            got = tutorial_project.param(node, key).getValue()
+            p = tutorial_project.param(node, key)
+            # The Task by its option ID, the frames as their text.
+            got = p.getValueID() if key == "matchGradeTask" else p.getValue()
             if isinstance(expected, str):
                 got = str(got)
             if got != expected:
@@ -446,12 +446,11 @@ def main() -> None:
         SystemExit: The output folder or download-footage.py is missing, the
             project cannot be saved, or one of the steps fails.
     """
-    folder = os.path.abspath(os.environ.get("MATCHGRADE_OUTDIR", "."))
-    if not os.path.isdir(folder):
-        raise SystemExit("no folder %s" % folder)
+    folder = tutorial_project.output_dir("MATCHGRADE_OUTDIR")
     downloader = tutorial_project.downloader_path(HERE, "MATCHGRADE_DOCDIR")
     for footage in FOOTAGE_DIRS:
         os.makedirs(os.path.join(folder, footage), exist_ok=True)
+    tutorial_project.copy_downloader(downloader, folder)
     target = os.path.join(folder, NAME + ".ntp")
     app = tutorial_project.natron_app()
     had_backup = tutorial_project.start_project(app, target)

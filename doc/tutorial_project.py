@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import sys
 import zipfile
 from typing import Any, Protocol, Sequence, cast
@@ -283,7 +284,7 @@ def param(node: Effect, name: str) -> Param:
 
 
 def set_params(node: Effect, values: dict[str, Any]) -> None:
-    """Sets parameters of a node.
+    """Sets parameters of a node, in the order given.
 
     Args:
         node: The node.
@@ -292,13 +293,13 @@ def set_params(node: Effect, values: dict[str, Any]) -> None:
             parameter, or the text of a string or file parameter) or a tuple
             or list of numbers, one per dimension. A number given to a
             parameter of several dimensions, such as a colour, goes to all of
-            them.
+            them: give a tuple to a colour whose alpha must stay at 1.
 
     Raises:
         SystemExit: The node lacks one of the parameters, a choice parameter
-            gets neither an option ID nor an option index, or has no option of
-            that ID or index (Natron would keep the old value), or a tuple or
-            list has not one number per dimension.
+            gets neither an option ID nor an option index, or has no option
+            of that ID or index (Natron would keep the old value), or a
+            tuple or list has not one number per dimension.
     """
     choice_param = natron_engine().ChoiceParam
     for name, value in values.items():
@@ -320,6 +321,7 @@ def set_params(node: Effect, values: dict[str, Any]) -> None:
             continue
         if (
             isinstance(value, int)
+            and not isinstance(value, bool)
             and isinstance(p, choice_param)
             and not 0 <= value < p.getNumOptions()
         ):
@@ -712,3 +714,48 @@ def downloader_path(folder: str, docdir_variable: str) -> str:
             % (downloader, docdir_variable)
         )
     return downloader
+
+
+def output_dir(outdir_variable: str) -> str:
+    """Returns the folder where a generator writes the project and the zip.
+
+    NatronRenderer -t does not pass the arguments after the script to
+    sys.argv (https://github.com/NatronGitHub/Natron/issues/3096), so the
+    folder is named by an environment variable.
+
+    Args:
+        outdir_variable: The environment variable that may name the folder.
+
+    Returns:
+        The absolute path of the folder that the variable names, or else of
+        the current folder.
+
+    Raises:
+        SystemExit: The folder does not exist.
+    """
+    folder = os.path.abspath(os.environ.get(outdir_variable) or ".")
+    if not os.path.isdir(folder):
+        raise SystemExit("no folder %s" % folder)
+    return folder
+
+
+def copy_downloader(downloader: str, folder: str) -> str:
+    """Copies download-footage.py into the folder of the project.
+
+    The folder then holds what the zip file holds, so that the tutorial's
+    commands are the same after the generator as after unzipping.
+
+    Args:
+        downloader: The path of download-footage.py.
+        folder: The folder of the project.
+
+    Returns:
+        The path of download-footage.py in the folder (not copied when the
+        folder already holds that file, as the script's own folder does).
+    """
+    copy = os.path.join(folder, os.path.basename(downloader))
+    # (samefile: also when the folder is the script's through a link)
+    if not (os.path.exists(copy) and os.path.samefile(copy, downloader)):
+        shutil.copyfile(downloader, copy)
+        os.chmod(copy, 0o755)
+    return copy

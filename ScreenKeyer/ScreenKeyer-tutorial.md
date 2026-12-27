@@ -96,14 +96,17 @@ The node graphs of this tutorial make a Natron project, `screenkeyer-tutorial.nt
 project format of Natron 2.6, which Natron 2.6.0 and later versions open. It has one backdrop per
 section of the tutorial: the walk-through on 02_3c and the three particular problems. Each backdrop
 holds a Read node for its plate and a ScreenKeyer node with the settings that its section ends with,
-connected to a shared background. A Python script, `download-footage.py`, downloads the four
-plates from Xiph.org, checks them, and puts them where the project reads them. Both come in
-`screenkeyer-tutorial.zip`, which each Natron 2.6 release publishes with its packages, on
-[Natron's releases page](https://github.com/NatronGitHub/Natron/releases). Unzip the file, then run
-the script in the folder that it made, with Python 3.8 or later.
-The Python of the python.org installer for macOS first needs its
-`Install Certificates.command`, in its folder of the Applications folder, run once; without it, the
-downloads fail with `CERTIFICATE_VERIFY_FAILED`. Then:
+connected to a shared background. A Python script, `download-footage.py`, downloads the four plates
+from Xiph.org, checks them, and puts them where the project reads them. Both come in
+`screenkeyer-tutorial.zip`, which Natron makes and publishes with each Natron 2.6 release, at
+<https://github.com/NatronGitHub/Natron/releases/download/tutorials-2.6/screenkeyer-tutorial.zip>,
+with its SHA-256 checksum in `screenkeyer-tutorial.zip.sha256` next to it. Natron's weekly builds
+publish it too, as `Natron-RB-2.6-tutorials-screenkeyer-tutorial.zip` on the
+[testing release](https://github.com/NatronGitHub/Natron/releases/tag/natron_testing). Unzip the
+file, then run the script in the folder that it made, with Python 3.8 or later. The Python of the
+python.org installer for macOS first needs its `Install Certificates.command`, in its folder of the
+Applications folder, run once; without it, the downloads fail with `CERTIFICATE_VERIFY_FAILED`.
+Then:
 
 ```bash
 unzip screenkeyer-tutorial.zip -d screenkeyer-tutorial

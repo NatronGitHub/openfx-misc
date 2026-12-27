@@ -527,6 +527,52 @@ class TutorialProjectTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             tutorial_project.downloader_path(HERE, "TP_TEST_DOCDIR")
 
+    def test_output_dir(self) -> None:
+        """The variable's folder, else the current one; it must exist."""
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        self.addCleanup(os.environ.pop, "TP_TEST_OUTDIR", None)
+        os.environ.pop("TP_TEST_OUTDIR", None)
+        os.chdir(self.tmp.name)
+        self.assertEqual(
+            os.path.realpath(tutorial_project.output_dir("TP_TEST_OUTDIR")),
+            os.path.realpath(self.tmp.name),
+        )
+        os.environ["TP_TEST_OUTDIR"] = HERE
+        self.assertEqual(tutorial_project.output_dir("TP_TEST_OUTDIR"), HERE)
+        os.environ["TP_TEST_OUTDIR"] = os.path.join(self.tmp.name, "none")
+        with self.assertRaises(SystemExit):
+            tutorial_project.output_dir("TP_TEST_OUTDIR")
+
+    def test_copy_downloader(self) -> None:
+        """An executable copy next to the project, none onto itself."""
+        source = os.path.join(self.tmp.name, "src")
+        folder = os.path.join(self.tmp.name, "out")
+        os.mkdir(source)
+        os.mkdir(folder)
+        downloader = os.path.join(source, "download-footage.py")
+        with open(downloader, "w") as f:
+            f.write("print('fetch')\n")
+        copy = tutorial_project.copy_downloader(downloader, folder)
+        self.assertEqual(copy, os.path.join(folder, "download-footage.py"))
+        with open(copy) as f:
+            self.assertEqual(f.read(), "print('fetch')\n")
+        if os.name == "posix":
+            self.assertEqual(os.stat(copy).st_mode & 0o777, 0o755)
+        self.assertEqual(
+            tutorial_project.copy_downloader(downloader, source), downloader
+        )
+        if hasattr(os, "symlink") and os.name == "posix":
+            # the script's own folder through a link: no copy onto itself
+            link = os.path.join(self.tmp.name, "link")
+            os.symlink(source, link)
+            self.assertEqual(
+                tutorial_project.copy_downloader(downloader, link),
+                os.path.join(link, "download-footage.py"),
+            )
+            with open(downloader) as f:
+                self.assertEqual(f.read(), "print('fetch')\n")
+
 
 def _resolves_to_here(entry: str) -> bool:
     """Whether a sys.path entry is this folder ("" is the current folder)."""

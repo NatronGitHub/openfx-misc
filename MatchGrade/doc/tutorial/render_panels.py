@@ -119,7 +119,8 @@ def main() -> None:
 
     Raises:
         SystemExit: The project does not load, a job names a node or a
-            parameter that it lacks, or a Write node cannot be created.
+            parameter that it lacks, or a Write node cannot be created
+            or connected.
     """
     app = tutorial_project.natron_app()
     loaded = app.loadProject(os.environ["MATCHGRADE_PROJECT"])
@@ -139,7 +140,10 @@ def main() -> None:
         if write is None:
             raise SystemExit("cannot create a Write node")
         tutorial_project.param(write, "filename").set(job["out"])
-        write.connectInput(0, node)
+        if not write.connectInput(0, node):
+            raise SystemExit(
+                "cannot connect the Write node to %s" % job["node"]
+            )
         loaded.render(write, int(job["frame"]), int(job["frame"]))
         write.destroy()
         with open(job["out"] + ".json", "w") as f:
