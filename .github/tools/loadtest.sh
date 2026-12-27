@@ -26,9 +26,14 @@ else
     ofxload=./ofxload
 fi
 
-# (not the openfx submodule, nor DebugProxy: see ofx_binaries in lib.sh)
+# (not the openfx submodule, nor DebugProxy: see ofx_binaries in lib.sh). The list goes through a
+# file, not a process substitution: on Windows on Arm, bash once exited with status 0 right after
+# reading the process substitution's last line, before the next command (#789).
 binaries=()
-while IFS= read -r f; do binaries+=("$f"); done < <(ofx_binaries "$arch" "$@")
+list=$(mktemp "${TMPDIR:-/tmp}/loadtest-binaries.XXXXXX")
+ofx_binaries "$arch" "$@" > "$list" || { rm -f "$list"; echo "cannot list the *.ofx.bundle binaries"; exit 1; }
+while IFS= read -r f; do binaries+=("$f"); done < "$list"
+rm -f "$list"
 if [ ${#binaries[@]} -eq 0 ]; then
     echo "no *.ofx.bundle/Contents/$arch/*.ofx found"
     exit 1
