@@ -165,6 +165,9 @@ private:
     }
 
 public:
+    // the template below would hide ImageProcessor::process() (-Woverloaded-virtual)
+    using ImageProcessor::process;
+
     // called by ofxsProcessRGBA()
     template<bool processR, bool processG, bool processB, bool processA>
     void process(const OfxRectI& procWindow, const OfxPointD& rs)
