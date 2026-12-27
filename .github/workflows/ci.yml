@@ -381,8 +381,10 @@ jobs:
           cmake --build build -j4
           cmake --install build --prefix "$PWD/install"
       - name: Functional tests (ctest)
-        # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), a few milliseconds;
-        # MatchGrade's Pitie check against idt_reference.py, where NumPy is installed (Ubuntu, UCRT64, macOS), under a minute
+        # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), under a second;
+        # MatchGrade's Pitie check against idt_reference.py, where NumPy is installed (Ubuntu, UCRT64, macOS), under a minute;
+        # with hostDemo, MatchGrade's and Grain's buttons (functional_matchgrade_hostdemo,
+        # functional_grain_analyze_hostdemo), about 20 s
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
       - name: Load test
         run: .github/tools/loadtest.sh install
@@ -528,9 +530,11 @@ jobs:
           cmake --build build -j4
           cmake --install build --prefix "$PWD/install"
       - name: Functional tests (ctest)
-        # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), a few milliseconds;
+        # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), under a second;
         # MatchGrade's Pitie check against idt_reference.py, where NumPy is installed (Ubuntu, UCRT64, macOS), under a minute;
-        # MatchGrade's OpenColorIO comparisons (functional_matchgrade_core), in this job only, under a second
+        # MatchGrade's OpenColorIO comparisons (functional_matchgrade_core), in this job only, under a second;
+        # MatchGrade's and Grain's buttons on hostDemo (functional_matchgrade_hostdemo,
+        # functional_grain_analyze_hostdemo), about 20 s
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
       - name: Load test
         run: .github/tools/loadtest.sh install
@@ -754,8 +758,10 @@ jobs:
           check=$(sed -n 's/^OFX_LINUX_CHECK_BUNDLE:[A-Z]*=//p' build/CMakeCache.txt)
           "$check" install/OFX/Plugins install-shadertoy-osmesa/OFX/Plugins
       - name: Functional tests (ctest)
-        # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), a few milliseconds;
-        # MatchGrade's Pitie check against idt_reference.py, where NumPy is installed (Ubuntu, UCRT64, macOS), under a minute
+        # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), under a second;
+        # MatchGrade's Pitie check against idt_reference.py, where NumPy is installed (Ubuntu, UCRT64, macOS), under a minute;
+        # with hostDemo, MatchGrade's and Grain's buttons (functional_matchgrade_hostdemo,
+        # functional_grain_analyze_hostdemo), about 20 s
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
       - name: Load test
         run: |
@@ -930,8 +936,10 @@ jobs:
           cmake --build build -j4
           cmake --install build --prefix "$PWD/install"
       - name: Functional tests (ctest)
-        # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), a few milliseconds;
-        # MatchGrade's Pitie check against idt_reference.py, where NumPy is installed (Ubuntu, UCRT64, macOS), under a minute
+        # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), under a second;
+        # MatchGrade's Pitie check against idt_reference.py, where NumPy is installed (Ubuntu, UCRT64, macOS), under a minute;
+        # with hostDemo, MatchGrade's and Grain's buttons (functional_matchgrade_hostdemo,
+        # functional_grain_analyze_hostdemo), about 20 s
         run: |
           set -eo pipefail
           ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
