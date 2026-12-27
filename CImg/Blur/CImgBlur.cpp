@@ -2439,6 +2439,16 @@ public:
         }
     }
 
+    // Blur version 5: the GPU layer keeps the buffers of finished renders for reuse (OpenCL) until the next render or
+    // the unload; a purge releases them
+    virtual void purgeCaches() OVERRIDE FINAL
+    {
+        CImgFilterPluginHelper<CImgBlurParams, false>::purgeCaches();
+        if (_gpuBlur) {
+            ofxsGPUPurge();
+        }
+    }
+
     // Blur version 5: Quality is enabled only where usesQuality() can use it: the FIR Gaussian, Box, Triangle
     // and Quadratic filters, without derivatives
     void updateQualityEnabled()
