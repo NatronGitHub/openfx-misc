@@ -19,12 +19,14 @@
 
 /*
  * The code shared by the light plug-ins (Glint, GodRays, Flare and Sparkles): a loop over the rows of a region,
- * split over the host's threads, and the weighted mean of a channel around the light (the visibility mask).
+ * split over the host's threads, and the visibility mask of Flare and Sparkles (its choice of channel, and the
+ * weighted mean of that channel around the light).
  */
 
 #ifndef openfx_misc_LightUtils_h
 #define openfx_misc_LightUtils_h
 
+#include <cassert>
 #include <cmath>
 #include <algorithm>
 #include <vector>
@@ -80,6 +82,72 @@ forRows(int rowBegin,
     }
     Rows<F> rows(rowBegin, rowEnd, f);
     rows.multiThread( (unsigned int)(std::min)(rowEnd - rowBegin, (int)MultiThread::getNumCPUs()) );
+}
+
+// The visibility mask of Flare and Sparkles: the channel of the input whose mean around the light multiplies the
+// effect (its options, in this order)
+#define kParamVisMaskLabel "Mask"
+#define kParamVisMaskOptionNone "None", "No mask.", "none"
+#define kParamVisMaskOptionR "R", "The red channel.", "r"
+#define kParamVisMaskOptionG "G", "The green channel.", "g"
+#define kParamVisMaskOptionB "B", "The blue channel.", "b"
+#define kParamVisMaskOptionA "A", "The alpha channel.", "a"
+enum class VisMaskEnum
+{
+    eVisMaskNone = 0,
+    eVisMaskR,
+    eVisMaskG,
+    eVisMaskB,
+    eVisMaskA,
+};
+
+// Defines the choice of the visibility mask's channel, named name, None by default
+inline void
+defineVisMaskChoice(ImageEffectDescriptor& desc,
+                    PageParamDescriptor* page,
+                    const char* name,
+                    const char* hint)
+{
+    ChoiceParamDescriptor* param = desc.defineChoiceParam(name);
+    param->setLabel(kParamVisMaskLabel);
+    param->setHint(hint);
+    assert(param->getNOptions() == (int)VisMaskEnum::eVisMaskNone);
+    param->appendOption(kParamVisMaskOptionNone);
+    assert(param->getNOptions() == (int)VisMaskEnum::eVisMaskR);
+    param->appendOption(kParamVisMaskOptionR);
+    assert(param->getNOptions() == (int)VisMaskEnum::eVisMaskG);
+    param->appendOption(kParamVisMaskOptionG);
+    assert(param->getNOptions() == (int)VisMaskEnum::eVisMaskB);
+    param->appendOption(kParamVisMaskOptionB);
+    assert(param->getNOptions() == (int)VisMaskEnum::eVisMaskA);
+    param->appendOption(kParamVisMaskOptionA);
+    param->setDefault( (int)VisMaskEnum::eVisMaskNone );
+    if (page) {
+        page->addChild(*param);
+    }
+}
+
+// The index of the channel of the visibility mask choice in a pixel of nComponents components (1: alpha, 3: RGB,
+// 4: RGBA), or -1 if there is no channel to read, *constantMask then being the mask: 1 for None and for alpha in an
+// image without alpha (it is opaque), 0 for R, G or B in an Alpha image
+inline int
+visMaskChannel(int choice,
+               int nComponents,
+               double* constantMask)
+{
+    int c = -1;
+    if (nComponents == 1) {
+        c = (choice == (int)VisMaskEnum::eVisMaskA) ? 0 : -1;
+    } else if ( (choice >= (int)VisMaskEnum::eVisMaskR) && (choice <= (int)VisMaskEnum::eVisMaskB) ) {
+        c = choice - (int)VisMaskEnum::eVisMaskR;
+    } else if ( (choice == (int)VisMaskEnum::eVisMaskA) && (nComponents == 4) ) {
+        c = 3;
+    }
+    if (c < 0) {
+        *constantMask = ( (choice == (int)VisMaskEnum::eVisMaskNone) || (choice == (int)VisMaskEnum::eVisMaskA) ) ? 1. : 0.;
+    }
+
+    return c;
 }
 
 // The weight of the visibility mask at the distance d from the light, along x or along y, with the radius r (in

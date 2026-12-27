@@ -36,7 +36,7 @@
 #include "ofxsPositionInteract.h"
 #include "ofxsThreadSuite.h"
 
-#include "LightUtils.h" // LightUtils::forRows, LightUtils::maskMean
+#include "LightUtils.h" // LightUtils: forRows, maskMean, defineVisMaskChoice, visMaskChannel
 
 using namespace OFX;
 
@@ -172,22 +172,8 @@ enum class ModeEnum
 #define kParamChromaSpreadHint "Makes the red rays longer by this part of their length, and the blue rays shorter."
 
 #define kParamVisMask "vismask"
-#define kParamVisMaskLabel "Mask"
 #define kParamVisMaskHint "The channel of the input whose value at Position, blurred by Mask Blur, multiplies the " \
     "rays."
-#define kParamVisMaskOptionNone "None", "No mask.", "none"
-#define kParamVisMaskOptionR "R", "The red channel.", "r"
-#define kParamVisMaskOptionG "G", "The green channel.", "g"
-#define kParamVisMaskOptionB "B", "The blue channel.", "b"
-#define kParamVisMaskOptionA "A", "The alpha channel.", "a"
-enum class VisMaskEnum
-{
-    eVisMaskNone = 0,
-    eVisMaskR,
-    eVisMaskG,
-    eVisMaskB,
-    eVisMaskA,
-};
 
 #define kParamVisMaskSize "vismaskSize"
 #define kParamVisMaskSizeLabel "Mask Blur"
@@ -787,7 +773,7 @@ SparklesPlugin::getRegionsOfInterest(const RegionsOfInterestArguments &args,
         return;
     }
     OfxRectD roi = args.regionOfInterest;
-    if ( _visMask->getValueAtTime(args.time) != (int)VisMaskEnum::eVisMaskNone ) {
+    if ( _visMask->getValueAtTime(args.time) != (int)LightUtils::VisMaskEnum::eVisMaskNone ) {
         OfxPointD pos;
         _position->getValueAtTime(args.time, pos.x, pos.y);
         const double s = (std::max)(0., _visMaskSize->getValueAtTime(args.time) ) + 1.;
@@ -820,18 +806,9 @@ SparklesPlugin::renderForBitDepth(const RenderArguments &args)
     // t the distance relative to Mask Blur (LightUtils::maskWeight, as Flare's)
     double mask = 1.;
     const int v = _visMask->getValueAtTime(time);
-    if ( src.get() && (v != (int)VisMaskEnum::eVisMaskNone) ) {
-        int c = -1;
-        if (nComponents == 1) {
-            c = (v == (int)VisMaskEnum::eVisMaskA) ? 0 : -1;
-        } else if (v >= (int)VisMaskEnum::eVisMaskR && v <= (int)VisMaskEnum::eVisMaskB) {
-            c = v - 1;
-        } else if (v == (int)VisMaskEnum::eVisMaskA && nComponents == 4) {
-            c = 3;
-        }
-        if (c < 0) {
-            mask = (v == (int)VisMaskEnum::eVisMaskA) ? 1. : 0.; // (an image without the channel: alpha is 1)
-        } else {
+    if ( src.get() && (v != (int)LightUtils::VisMaskEnum::eVisMaskNone) ) {
+        const int c = LightUtils::visMaskChannel(v, nComponents, &mask);
+        if (c >= 0) {
             OfxPointD pos;
             _position->getValueAtTime(time, pos.x, pos.y);
             const double radius = (std::max)(0., _visMaskSize->getValueAtTime(time) );
@@ -1020,29 +997,6 @@ sparklesBool(ImageEffectDescriptor &desc,
     return param;
 }
 
-static void
-sparklesMaskChoice(ImageEffectDescriptor &desc,
-                   PageParamDescriptor* page)
-{
-    ChoiceParamDescriptor* param = desc.defineChoiceParam(kParamVisMask);
-    param->setLabel(kParamVisMaskLabel);
-    param->setHint(kParamVisMaskHint);
-    assert(param->getNOptions() == (int)VisMaskEnum::eVisMaskNone);
-    param->appendOption(kParamVisMaskOptionNone);
-    assert(param->getNOptions() == (int)VisMaskEnum::eVisMaskR);
-    param->appendOption(kParamVisMaskOptionR);
-    assert(param->getNOptions() == (int)VisMaskEnum::eVisMaskG);
-    param->appendOption(kParamVisMaskOptionG);
-    assert(param->getNOptions() == (int)VisMaskEnum::eVisMaskB);
-    param->appendOption(kParamVisMaskOptionB);
-    assert(param->getNOptions() == (int)VisMaskEnum::eVisMaskA);
-    param->appendOption(kParamVisMaskOptionA);
-    param->setDefault(0);
-    if (page) {
-        page->addChild(*param);
-    }
-}
-
 void
 SparklesPluginFactory::describeInContext(ImageEffectDescriptor &desc,
                                          ContextEnum /*context*/)
@@ -1131,7 +1085,7 @@ SparklesPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     }
     sparklesDouble(desc, page, kParamChromaShift, kParamChromaShiftLabel, kParamChromaShiftHint, 0., -2., 2.);
     sparklesDouble(desc, page, kParamChromaSpread, kParamChromaSpreadLabel, kParamChromaSpreadHint, 0., -0.5, 0.5);
-    sparklesMaskChoice(desc, page);
+    LightUtils::defineVisMaskChoice(desc, page, kParamVisMask, kParamVisMaskHint);
     // (a negative size is a size of 0: see the render)
     sparklesDouble(desc, page, kParamVisMaskSize, kParamVisMaskSizeLabel, kParamVisMaskSizeHint, 4., 1., 30.);
 

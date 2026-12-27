@@ -39,7 +39,7 @@
 #include "ofxsThreadSuite.h"
 #include "ofxsTime.h" // OFX::ofxsTimeDomainUnionOfConnectedClips
 
-#include "LightUtils.h" // LightUtils::forRows, LightUtils::maskMean
+#include "LightUtils.h" // LightUtils: forRows, maskMean, defineVisMaskChoice, visMaskChannel
 
 using namespace OFX;
 
@@ -158,22 +158,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "over In: with Out at or below In, the flare is fully visible up to Out and invisible from it."
 
 #define kParamVisMask "visMask"
-#define kParamVisMaskLabel "Mask"
 #define kParamVisMaskHint "The channel of the input whose value at the light, blurred by Mask Blur, multiplies the " \
     "flare (e.g. the matte of an object that hides the light)."
-#define kParamVisMaskOptionNone "None", "No mask.", "none"
-#define kParamVisMaskOptionR "R", "The red channel.", "r"
-#define kParamVisMaskOptionG "G", "The green channel.", "g"
-#define kParamVisMaskOptionB "B", "The blue channel.", "b"
-#define kParamVisMaskOptionA "A", "The alpha channel.", "a"
-enum class VisMaskEnum
-{
-    eVisMaskNone = 0,
-    eVisMaskR,
-    eVisMaskG,
-    eVisMaskB,
-    eVisMaskA,
-};
 
 #define kParamVisMaskSize "visMaskSize"
 #define kParamVisMaskSizeLabel "Mask Blur"
@@ -742,7 +728,7 @@ bool
 FlarePlugin::getMaskBox(double time,
                         OfxRectD* box) const
 {
-    if ( !_srcClip || !_srcClip->isConnected() || ( _visMask->getValueAtTime(time) == (int)VisMaskEnum::eVisMaskNone ) ) {
+    if ( !_srcClip || !_srcClip->isConnected() || ( _visMask->getValueAtTime(time) == (int)LightUtils::VisMaskEnum::eVisMaskNone ) ) {
         return false;
     }
     const OfxPointD light = getLight(time);
@@ -838,18 +824,8 @@ FlarePlugin::renderForBitDepth(const RenderArguments &args)
     double mask = 1.;
     OfxRectD box;
     if ( src.get() && getMaskBox(time, &box) ) {
-        const int v = _visMask->getValueAtTime(time);
-        int c = -1;
-        if (nComponents == 1) {
-            c = (v == (int)VisMaskEnum::eVisMaskA) ? 0 : -1;
-        } else if (v >= (int)VisMaskEnum::eVisMaskR && v <= (int)VisMaskEnum::eVisMaskB) {
-            c = v - 1;
-        } else if (v == (int)VisMaskEnum::eVisMaskA && nComponents == 4) {
-            c = 3;
-        }
-        if (c < 0) {
-            mask = (v == (int)VisMaskEnum::eVisMaskA) ? 1. : 0.; // (an image without the channel: alpha is 1)
-        } else {
+        const int c = LightUtils::visMaskChannel(_visMask->getValueAtTime(time), nComponents, &mask);
+        if (c >= 0) {
             // the light and the blur radius in pixels at the render scale (a radius of 0: the pixel at the light)
             const double lx = 0.5 * (box.x1 + box.x2) * rs.x / par, ly = 0.5 * (box.y1 + box.y2) * sy;
             const double rx = 0.5 * (box.x2 - box.x1) * rs.x / par, ry = 0.5 * (box.y2 - box.y1) * sy;
@@ -1232,25 +1208,7 @@ FlarePluginFactory::describeInContext(ImageEffectDescriptor &desc,
     flareDefineRGB(desc, page, kParamBrightness, kParamBrightnessLabel, kParamBrightnessHint, 1., -DBL_MAX, 1.);
     flareDefineDouble(desc, page, kParamVisIn, kParamVisInLabel, kParamVisInHint, 1., -DBL_MAX, DBL_MAX, 0.9, 4.);
     flareDefineDouble(desc, page, kParamVisOut, kParamVisOutLabel, kParamVisOutHint, 1.1, -DBL_MAX, DBL_MAX, 0.9, 4.);
-    {
-        ChoiceParamDescriptor* param = desc.defineChoiceParam(kParamVisMask);
-        param->setLabel(kParamVisMaskLabel);
-        param->setHint(kParamVisMaskHint);
-        assert(param->getNOptions() == (int)VisMaskEnum::eVisMaskNone);
-        param->appendOption(kParamVisMaskOptionNone);
-        assert(param->getNOptions() == (int)VisMaskEnum::eVisMaskR);
-        param->appendOption(kParamVisMaskOptionR);
-        assert(param->getNOptions() == (int)VisMaskEnum::eVisMaskG);
-        param->appendOption(kParamVisMaskOptionG);
-        assert(param->getNOptions() == (int)VisMaskEnum::eVisMaskB);
-        param->appendOption(kParamVisMaskOptionB);
-        assert(param->getNOptions() == (int)VisMaskEnum::eVisMaskA);
-        param->appendOption(kParamVisMaskOptionA);
-        param->setDefault( (int)VisMaskEnum::eVisMaskNone );
-        if (page) {
-            page->addChild(*param);
-        }
-    }
+    LightUtils::defineVisMaskChoice(desc, page, kParamVisMask, kParamVisMaskHint);
     flareDefineDouble(desc, page, kParamVisMaskSize, kParamVisMaskSizeLabel, kParamVisMaskSizeHint, 4., 1., DBL_MAX, 1., 30.);
     flareDefineInt(desc, page, kParamCorners, kParamCornersLabel, kParamCornersHint, 5, 0, 5);
     flareDefineDouble(desc, page, kParamFlattening, kParamFlatteningLabel, kParamFlatteningHint, 0., 0., DBL_MAX, 0., 100.);
