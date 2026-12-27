@@ -25,6 +25,7 @@
 #include <cfloat> // DBL_MAX
 #include <climits> // INT_MIN, INT_MAX
 #include <algorithm>
+#include <string>
 
 #include "ofxsProcessing.H"
 #include "ofxsMaskMix.h"
@@ -500,28 +501,44 @@ MinColorPlugin::changedParam(const InstanceChangedArgs &args,
     if (args.reason != eChangeUserEdit) {
         return;
     }
+    if ( (paramName != kParamFindPixelDelta) && (paramName != kParamFindPixelDeltaSequence) ) {
+        return;
+    }
+    const char* what = (paramName == kParamFindPixelDelta) ? "Find Pixel Delta" : "Find Pixel Delta (Sequence)";
+    if ( !_srcClip || !_srcClip->isConnected() ) {
+        sendMessage(Message::eMessageError, "", std::string(what) + ": no input connected.");
+
+        return;
+    }
+    bool found = false;
+    bool cancelled = false;
     if (paramName == kParamFindPixelDelta) {
-        if ( !findPixelDelta(args.time, args.renderScale) ) {
-            sendMessage(Message::eMessageError, "", "Find Pixel Delta: no input pixel in the Search channels.");
-        }
-    } else if (paramName == kParamFindPixelDeltaSequence) {
-        if ( !_srcClip || !_srcClip->isConnected() ) {
-            sendMessage(Message::eMessageError, "", "Find Pixel Delta (Sequence): no input pixel in the Search channels.");
+        found = findPixelDelta(args.time, args.renderScale);
+    } else {
+        int tmin, tmax;
+        getSequenceRange(args.time, &tmin, &tmax);
+        if (tmin > tmax) {
+            sendMessage(Message::eMessageError, "", std::string(what) + ": the input's frame range has no whole frame.");
 
             return;
         }
-        int tmin, tmax;
-        getSequenceRange(args.time, &tmin, &tmax);
         // restored on exit, cancel or exception (issue #237)
-        ProgressScope progress(*this, "Find Pixel Delta (Sequence)");
+        ProgressScope progress(*this, what);
         EditBlock eb(*this, kParamFindPixelDeltaSequence);
         // t is wider than int, so that ++t cannot overflow if tmax is INT_MAX
         for (long long t = tmin; t <= tmax; ++t) {
-            findPixelDelta( (double)t, args.renderScale );
+            if ( findPixelDelta( (double)t, args.renderScale ) ) {
+                found = true;
+            }
             if ( (tmax > tmin) && !progressUpdate( double(t - tmin) / double(tmax - tmin) ) ) {
+                cancelled = true;
                 break;
             }
         }
+    }
+    // (after the progress and the edit block are closed)
+    if (!found && !cancelled) {
+        sendMessage(Message::eMessageError, "", std::string(what) + ": no input pixel in the Search channels.");
     }
 }
 
