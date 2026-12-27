@@ -83,7 +83,8 @@ permissions:
 
 env:
   # The commit of NatronGitHub/Natron whose tools/license/source-archive.sh publishes and prunes the
-  # corresponding source: ci.yml's and nightly.yml's NATRON_SOURCES (update them together)
+  # corresponding source: ci.yml's, nightly.yml's and release.yml's NATRON_SOURCES (update the four
+  # together)
   NATRON_SOURCES: f1f4f421342690297ae74569c6c2caffbf61c04f
 
 # One publication at a time per source workflow, in order, never cancelled (GitHub keeps one waiting
