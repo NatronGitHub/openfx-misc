@@ -113,10 +113,6 @@ if(CMAKE_HOST_APPLE AND NOT CMAKE_TOOLCHAIN_FILE AND (NOT CMAKE_SYSTEM_NAME OR C
   set(CMAKE_OSX_DEPLOYMENT_TARGET 14.0 CACHE STRING "Minimum macOS version")
 endif()
 PROJECT(OpenFXMisc CXX)
-if(APPLE)
-  # the Metal backend of SupportExt's GPU component (ofxsGPUMetal.mm), for the plug-ins that render on the GPU
-  enable_language(OBJCXX)
-endif()
 
 # ========================== build platform ==========================
 
@@ -914,12 +910,12 @@ endif()
 # (macOS: the MH_HAS_TLV_DESCRIPTORS flag, with which dyld never unloads it; Linux: a PT_TLS
 # segment, which glibc unloads, but which reveals the same variables) and that dlclose() unloads
 # it, twice (it must load again). The dependencies make the build build it (a test doesn't);
-# "unload not checked:" (an image with Objective-C metadata, which dyld never unloads) is a failure
-# here. It is also at the top of the build tree (build/plugin-unload-test, not installed), for
-# .github/tools/unloadtest.sh, which runs it on the installed bundles: that script is the CI's
-# check, and these ctests are for developers (ctest --test-dir build -R plugin_unload). Built
-# whenever openfx defines the target, so that the script finds it. DebugProxy is left out: it
-# wraps the binary named by $OFX_DEBUGPROXY_BINARY.
+# "unload not checked:" (on macOS, an image that dyld never unloads: a dylib with Objective-C
+# metadata, or an image with Swift metadata) is a failure here. It is also at the top of the build
+# tree (build/plugin-unload-test, not installed), for .github/tools/unloadtest.sh, which runs it
+# on the installed bundles: that script is the CI's check, and these ctests are for developers
+# (ctest --test-dir build -R plugin_unload). Built whenever openfx defines the target, so that the
+# script finds it. DebugProxy is left out: it wraps the binary named by $OFX_DEBUGPROXY_BINARY.
 ########################################################################
 if(TARGET plugin-unload-test)
   enable_testing()
