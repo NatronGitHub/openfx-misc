@@ -90,8 +90,9 @@
 #      -DOFX_BUILD_HOSTSUPPORT=OFF: here, turn off OFX_BUILD_HOSTDEMO, OFX_PYTHON_BINDINGS and
 #      openfx's OFX_HOSTSUPPORT_* options instead (they set that)
 #   -DOFX_PYTHON_BINDINGS=ON (default OFF; an openfx option): also build openfx's ofxh Python
-#      module (<build>/openfx/HostSupport/python), for tests/nuke/test_sampler.py; it needs
-#      HostSupport and its expat, as hostDemo does, and nanobind
+#      module with the bundles (<build>/openfx/HostSupport/python; not installed), for
+#      tests/nuke/test_sampler.py; it needs HostSupport and its expat, as hostDemo does, and
+#      nanobind 2 or later (-Dnanobind_DIR=<its cmake folder>)
 #   -DOFXMISC_SUPPORTEXT_DIR=<dir>: the openfx-supportext sources to build with (default: the
 #      SupportExt submodule), e.g. a SupportExt pull request in SupportExt's CI
 ########################################################################
@@ -246,6 +247,12 @@ elseif(OFX_BUILD_HOSTDEMO)
   # Component hostDemo (each bundle is the component named after its target, e.g. Misc), so
   # that "cmake --install --component" can install it with the bundles (release.yml).
   install(PROGRAMS $<TARGET_FILE:hostDemo> DESTINATION bin COMPONENT hostDemo)
+endif()
+if(OFX_PYTHON_BINDINGS)
+  # openfx is EXCLUDE_FROM_ALL: the ofxh module is built with the bundles only through a target
+  # of ALL that depends on it, as hostDemo is
+  add_custom_target(ofxmisc_ofxh ALL)
+  add_dependencies(ofxmisc_ofxh ofxh)
 endif()
 # add_ofx_plugin, ofx_plugin_resources, ofx_target_openmp, ofx_deploy_bundle and ARCHDIR
 # come from openfx/cmake/OpenFX.cmake (included by openfx's CMakeLists.txt).

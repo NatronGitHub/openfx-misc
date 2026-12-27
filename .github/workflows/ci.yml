@@ -112,8 +112,17 @@ on:
       - gpl-header-c.txt
       - .gitignore
       # the tests against the reference host and in Resolve, run locally only (the Ubuntu job, and the
-      # changes job when that job is skipped, collect tests/nuke without running it)
+      # changes job when that job is skipped, collect tests/nuke without running it); except the files
+      # of test_sampler.py, which the Ubuntu job runs (the test, its data, and the configuration that
+      # pytest loads with it; harness.py and cases/, which conftest.py imports, are checked by the
+      # collection). Pull requests and merge groups rely on the changes job's NOT_IGNORED for those
+      # files; GitHub documents the ! re-inclusion for paths, not for paths-ignore, so these ! lines
+      # are a best effort for the pushes after a merge.
       - 'tests/nuke/**'
+      - '!tests/nuke/test_sampler.py'
+      - '!tests/nuke/sampler/**'
+      - '!tests/nuke/conftest.py'
+      - '!tests/nuke/pytest.ini'
       - 'tests/resolve/**'
       # the other workflows and their parameters (not osmesa-install.sha256: the testing bundles'
       # OSMesa Shadertoy reads it)
@@ -242,8 +251,10 @@ jobs:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.merge_group.head_sha }}
           CI_SKIP: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci:skip') }}
-          # the push trigger's paths-ignore, as one extended regular expression on the whole path
+          # the push trigger's paths-ignore, as one extended regular expression on the whole path, and
+          # its exceptions (the !patterns: test_sampler.py's files, which the Ubuntu job runs) as another
           IGNORED: '^(Documentation/.*|.*\.md|README-hosts\.txt|gpl-header-c\.txt|\.gitignore|tests/(nuke|resolve)/.*|\.github/workflows/(nightly|natron-testing)\.yml|\.github/parameters/release-python-requirements\.txt)$'
+          NOT_IGNORED: '^tests/nuke/(test_sampler\.py|sampler/.*|conftest\.py|pytest\.ini)$'
         run: |
           files="$RUNNER_TEMP/changed-files"
           raw="$RUNNER_TEMP/changed-raw"
@@ -267,7 +278,7 @@ jobs:
             { echo "### Files changed by this $EVENT"; echo '```'; tr '\0' '\n' < "$files"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
             # files first (grep -q on a file, not a pipe, which pipefail would fail on SIGPIPE); a
             # gitlink (mode 160000) on either side is a submodule pointer change
-            if ! match -qvzE "$IGNORED" "$files"; then
+            if ! match -qvzE "$IGNORED" "$files" && ! match -qzE "$NOT_IGNORED" "$files"; then
               echo "only files that no job reads changed: every build job is skipped"
               full=false cxx=false
             elif [ "$CI_SKIP" != true ]; then
@@ -483,14 +494,21 @@ jobs:
         # libgl1-mesa-dri: EGL and Mesa llvmpipe, for hostDemo --gpu=opengl (Shadertoy, TestOpenGL);
         # python3-numpy: MatchGrade's Pitie check (ctest functional_matchgrade_idt_*);
         # libopencolorio-dev: MatchGrade's OpenColorIO comparisons (ctest functional_matchgrade_core),
-        # built only here; python3-pytest: the collection of tests/nuke; ocl-icd-libopencl1,
-        # pocl-opencl-icd: the OpenCL ICD loader and PoCL's CPU device, for hostDemo --gpu=opencl (the
-        # GPU-vs-CPU render test; OpenCL is loaded at run time, nothing needs its headers)
+        # built only here; python3-pytest: the collection of tests/nuke and tests/nuke/test_sampler.py;
+        # ocl-icd-libopencl1, pocl-opencl-icd: the OpenCL ICD loader and PoCL's CPU device, for hostDemo
+        # --gpu=opencl (the GPU-vs-CPU render test; OpenCL is loaded at run time, nothing needs its headers);
+        # python3-dev: openfx's ofxh Python module (OFX_PYTHON_BINDINGS), for test_sampler.py
         run: |
           sudo apt-get update
           sudo apt-get install -y libglu1-mesa-dev libgl-dev libexpat1-dev cmake ninja-build \
               libegl1 libegl-mesa0 libgl1-mesa-dri ccache python3-numpy libopencolorio-dev python3-pytest \
-              ocl-icd-libopencl1 pocl-opencl-icd
+              ocl-icd-libopencl1 pocl-opencl-icd python3-dev
+      - name: Install nanobind (the ofxh module's bindings)
+        # Ubuntu 24.04's nanobind-dev is 1.9, and openfx's ofxh module needs 2 or later (as openfx's
+        # own CI): pip's, in a folder of its own (the system Python is externally managed)
+        run: |
+          python3 -m pip install --target "$RUNNER_TEMP/nanobind" "nanobind>=2.0,<4"
+          echo "NANOBIND_DIR=$(PYTHONPATH="$RUNNER_TEMP/nanobind" python3 -m nanobind --cmake_dir)" >> "$GITHUB_ENV"
       - name: Collect tests/nuke (no reference host)
         # the tests against the reference host run locally only, but their collection runs the
         # checks of their tables at import (case names, known differences and their twins, the
@@ -522,11 +540,13 @@ jobs:
         # OFX_HOSTSUPPORT_OPENCL: its OpenCL renders (--gpu=opencl, on PoCL);
         # BUILD_TEMPLATES: the Templates bundle (the model plug-ins), for the tests (not uploaded);
         # MATCHGRADE_REQUIRE_NUMPY, MATCHGRADE_REQUIRE_OCIO: MatchGrade's Pitie checks and OpenColorIO
-        # comparisons, or a configure error
+        # comparisons, or a configure error; OFX_PYTHON_BINDINGS: openfx's ofxh module
+        # (build/openfx/HostSupport/python), for tests/nuke/test_sampler.py
         run: |
           cmake -S . -B build -G Ninja $CMAKE_OPTIONS $CCACHE_LAUNCHERS -DOFX_BUILD_HOSTDEMO=ON \
               -DOFX_HOSTSUPPORT_OPENGL=ON -DOFX_HOSTSUPPORT_OPENCL=ON -DBUILD_TEMPLATES=ON \
-              -DMATCHGRADE_REQUIRE_NUMPY=ON -DMATCHGRADE_REQUIRE_OCIO=ON
+              -DMATCHGRADE_REQUIRE_NUMPY=ON -DMATCHGRADE_REQUIRE_OCIO=ON \
+              -DOFX_PYTHON_BINDINGS=ON -DPython_EXECUTABLE=/usr/bin/python3 -Dnanobind_DIR="$NANOBIND_DIR"
           cmake --build build -j4
           cmake --install build --prefix "$PWD/install"
       - name: Functional tests (ctest)
@@ -536,6 +556,18 @@ jobs:
         # MatchGrade's and Grain's buttons on hostDemo (functional_matchgrade_hostdemo,
         # functional_grain_analyze_hostdemo), about 20 s
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
+      - name: Sampler's curves (tests/nuke/test_sampler.py, with openfx's ofxh module)
+        # the Samples curves, Sampler's only output, which no render shows, against the reference
+        # host's measured values (tests/nuke/sampler/reference.json, so no reference host is
+        # needed), and its functional cases (depths, Alpha, an infinite RoD, a reload); its strict
+        # xfails stay xfail. Every case must run: a skip (no ofxh module, no Sampler) fails.
+        run: |
+          set -eo pipefail
+          PYTHONPATH="$PWD/build/openfx/HostSupport/python" python3 -m pytest -p no:cacheprovider -rsxX \
+              tests/nuke/test_sampler.py --ofx-prefix install | tee sampler.log
+          if grep -qE '^SKIPPED|[0-9]+ skipped' sampler.log; then
+              echo "::error::tests/nuke/test_sampler.py skipped cases (see above)"; exit 1
+          fi
       - name: Load test
         run: .github/tools/loadtest.sh install
       - name: Unload test
