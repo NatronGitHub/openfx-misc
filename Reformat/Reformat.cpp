@@ -84,7 +84,7 @@ constexpr unsigned int kPluginVersionMajorClamp = 3; // the first major of Refor
 //      an input format that does not start at (0, 0) (an EXR display window with an offset) keeps its position,
 //      e.g. when the host inserts a Reformat to change the pixel aspect ratio. With Resize None and no Center, the
 //      image stays where it is (turned, it starts at that corner). Versions 2 and 1 have none.
-// 3.1 (version 3 is not released yet, so this is fixed in place; versions 2 and 1 are unchanged): Clamp sets the
+// 3.1 (version 3 is not released yet, so this needs no new major; versions 2 and 1 are unchanged): Clamp sets the
 //      negative output values to 0 and keeps the values above 0, the overshoot of the sharp filters above 1
 //      included, as Transform 2, CornerPin 2 and Card3D 2 do (the reference host's Reformat gives higher values near
 //      the edges, as if the negative results of its first filtering pass were also set to 0: SupportExt#402, a

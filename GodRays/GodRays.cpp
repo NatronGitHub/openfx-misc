@@ -92,7 +92,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 #define kPluginVersionMinorV1 1 // the minor version of the obsolete version 1
-// 2.1 (version 2 is not released yet, so this is fixed in place; version 1 is unchanged): Clamp sets the negative
+// 2.1 (version 2 is not released yet, so this needs no new major; version 1 is unchanged): Clamp sets the negative
 //      output values to 0 (before the mask and Mix) and keeps the values above 0, the overshoot of the sharp filters
 //      above 1 included, as in Transform 2, and the Deringing checkbox (after Clamp, off by default) limits that
 //      ringing to the range of the source values that each filtering pass of each of the Steps passes read (NaN

@@ -24,7 +24,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // version 1.0: initial version
 // version 1.1: a NULL Source image (disconnected input; render is called although isIdentity returned true,
 //              e.g. by hostDemo) renders black instead of crashing (SupportExt copyPixels);
-//              rint rounds a half to the even frame (10.5 gives 10, as C's rint), not up (#598)
+//              rint rounds a half to the even frame (10.5 gives 10, as C's rint), not up (#598). This is a bug fix,
+//              hence a minor version: the option is named after C's rint, which rounds halves to even, and 1.0
+//              rounded them up (floor(t + 0.5)). A project saved with 1.0 that renders at a half frame with the
+//              default rint now gets the even frame.
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 
@@ -38,7 +41,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kParamRounding "rounding"
 #define kParamRoundingLabel "Rounding"
 #define kParamRoundingHint "How a fractional frame number is turned into a whole one."
-#define kParamRoundingOptionRint "rint", "The nearest whole frame; a half goes to the even one (9.5 and 10.5 give 10).", "rint"
+#define kParamRoundingOptionRint "rint", "The nearest whole frame; a half goes to the even one (9.5 and 10.5 give 10), as C's rint does.", "rint"
 #define kParamRoundingOptionFloor "floor", "The whole frame at or below it.", "floor"
 #define kParamRoundingOptionCeil "ceil", "The whole frame at or above it.", "ceil"
 #define kParamRoundingOptionNone "none", "Do not round.", "none"
