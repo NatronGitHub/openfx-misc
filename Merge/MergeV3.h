@@ -496,11 +496,12 @@ mergePixel(bool doAlphaMasking,
 } // mergePixel
 
 // Whether the formulas of Alpha masking of the maskable operator f, computed in float on ordinary inputs
-// (kMergeOrdinaryLimit), are within a few ulp of the double ones, as their plain formulas (mergeRow()): all but
-// those that divide by an alpha (color-dodge, soft-light and masksWithGeneralTerm(), whose quotients can overflow
-// the float range where the double formula doesn't), divide a difference that can cancel by an input
-// (color-burn's (Ab + Ba - ab)/A, which then loses all its digits in float), or take the square root of a sum of
-// squares (hypot's sqrt(A A + B B), which underflows to 0 in float where A and B are tiny but the result isn't).
+// (kMergeOrdinaryLimit), are within a few FLT_EPSILON of the double ones (relative to the largest of 1, |A|, |B|, |AB|
+// and the result), as their plain formulas (mergeRow()): all but those that divide by an alpha (color-dodge, soft-light
+// and masksWithGeneralTerm(), whose quotients can overflow the float range where the double formula doesn't), divide a
+// difference that can cancel by an input (color-burn's (Ab + Ba - ab)/A, which then loses all its digits in float), or
+// take the square root of a sum of squares (hypot's sqrt(A A + B B), which underflows to 0 in float where A and B are
+// tiny but the result isn't).
 constexpr bool
 masksInFloat(MergingFunctionEnum f)
 {
@@ -528,9 +529,10 @@ maskedPixelInFloat(const float *A,
 
 // Merge 3's merge of a row of n pixels, for a separable operator f: mergePixel() on each pixel. A, B, dst: n pixels
 // of nComponents values, dst may be B; a, b: their n alphas, which it may clamp to [0, 1].
-// As SupportExt's row merge (MergeImages2D::mergePixels()), it works on blocks of kBlock pixels, so that the
-// compiler can vectorize the formulas, and a block whose inputs are all ordinary (kMergeOrdinaryLimit) takes the
-// plain formulas, in float (as SupportExt's, issue #441), within a few ulp of mergePixel()'s double formulas: on
+// As SupportExt's row merge (MergeImages2D::mergePixels()), it works on blocks of kBlock pixels, so that the compiler
+// can vectorize the formulas, and a block whose inputs are all ordinary (kMergeOrdinaryLimit) takes the plain formulas,
+// in float (as SupportExt's, issue #441), within a few FLT_EPSILON of mergePixel()'s double formulas, relative to the
+// largest of 1, |A|, |B|, |AB| and the result (checkMerge3Row() in tests/formulas/functional/infinite_limits.cpp): on
 // ordinary inputs, their products (such as 2AB and B B) stay below 2e36, far inside the float range, and they divide
 // only by an input or a sum of inputs (without Alpha masking; with it, masksInFloat()), so that the float formula
 // overflows only where the double one is beyond the float range too, and makes no NaN:

@@ -473,9 +473,11 @@ isIdentityForBOnlyVersioned(MergingFunctionEnum f,
     return isIdentityForBOnly(f) && !( (majorVersion >= 3) && (f == eMergeScreen) );
 }
 
-// The merge of a row of n pixels: Merge 3's (MergeV3::mergeRow() for the separable operators), or that of Merge 1
-// and 2, unchanged. SupportExt's row merge (MergeImages2D::mergePixels()) and MergeV3::mergeRow() run the
-// operators' plain formulas on blocks of pixels, which vectorize, within a few ulp of their mergePixel().
+// The merge of a row of n pixels: Merge 3's (MergeV3::mergeRow() for the separable operators), or that of Merge 1 and
+// 2, unchanged. SupportExt's row merge (MergeImages2D::mergePixels()) and MergeV3::mergeRow() run the operators' plain
+// formulas on blocks of pixels, which vectorize, within a few ulp of their mergePixel(); for MergeV3::mergeRow(),
+// tests/formulas/functional/infinite_limits.cpp's checkMerge3Row() checks a few FLT_EPSILON relative to the largest of
+// 1, |A|, |B|, |AB| and the result (to the result alone for tiny colors).
 // A, B, dst: n pixels of nComponents values, dst may be B; a, b: their n alphas, which this may change (Merge 3
 // clamps them). The operator f is chosen at run time, once per render, through a pointer to this function
 // (mergeRowFunction()), so that the processor is compiled once per pixel type and component count, and each

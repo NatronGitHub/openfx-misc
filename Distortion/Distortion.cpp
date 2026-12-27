@@ -1672,11 +1672,11 @@ isFinite(const Jacobian &J)
 // keeps its eigenvalues; for a radial model, whose J is symmetric, a positive diagonal squeeze keeps both signs.
 static bool
 lensMapOnImageBranch(const DistortionModel &model,
-                            bool undistortMap,
-                            double x,
-                            double y,
-                            double gx,
-                            double gy)
+                     bool undistortMap,
+                     double x,
+                     double y,
+                     double gx,
+                     double gy)
 {
     const double h = 1e-3;
     double gx10, gy10, gx01, gy01;
