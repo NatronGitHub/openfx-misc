@@ -18,10 +18,10 @@
  * ***** END LICENSE BLOCK ***** */
 
 /*
- * The code shared by the light plug-ins (Glint, GodRays, Flare and Sparkles): a loop over the rows of a region,
- * split over the host's threads, the colors that go geometrically from one color towards another (Glint and
- * GodRays), and the visibility mask of Flare and Sparkles (its choice of channel, and the weighted mean of that
- * channel around the light).
+ * The code shared by the light plug-ins (Glint, GodRays, Flare and Sparkles): the colors that go geometrically from
+ * one color towards another (Glint and GodRays), and the visibility mask of Flare and Sparkles (its choice of channel,
+ * and the weighted mean of that channel around the light). Their loop over the rows of a region, split over the
+ * host's threads, is SupportExt's ofxsForRows (ofxsForRows.h).
  */
 
 #ifndef openfx_misc_LightUtils_h
@@ -35,56 +35,9 @@
 
 #include "ofxsImageEffect.h"
 #include "ofxsCurves.h" // ofxsCurveInUnit
-#include "ofxsMacros.h" // OVERRIDE, FINAL
-#include "ofxsMultiThread.h"
 
 namespace OFX {
 namespace LightUtils {
-
-// Runs f(y1, y2) on the rows [y1, y2) of [rowBegin, rowEnd), split over the host's threads
-template <class F>
-class Rows
-    : public MultiThread::Processor
-{
-public:
-    Rows(int rowBegin,
-         int rowEnd,
-         const F& f)
-        : _rowBegin(rowBegin)
-        , _rowEnd(rowEnd)
-        , _f(f)
-    {
-    }
-
-    void multiThreadFunction(unsigned int threadID,
-                             unsigned int nThreads) OVERRIDE FINAL
-    {
-        int y1 = 0, y2 = 0;
-        MultiThread::getThreadRange(threadID, nThreads, _rowBegin, _rowEnd, &y1, &y2);
-        if (y1 < y2) {
-            _f(y1, y2);
-        }
-    }
-
-private:
-    int _rowBegin;
-    int _rowEnd;
-    const F& _f;
-};
-
-// f(y1, y2) on the rows [rowBegin, rowEnd), one range of rows per thread, at most one thread per row
-template <class F>
-void
-forRows(int rowBegin,
-        int rowEnd,
-        const F& f)
-{
-    if (rowBegin >= rowEnd) {
-        return;
-    }
-    Rows<F> rows(rowBegin, rowEnd, f);
-    rows.multiThread( (unsigned int)(std::min)(rowEnd - rowBegin, (int)MultiThread::getNumCPUs()) );
-}
 
 // The color at the amount t (from 0, From Color, towards 1, To Color) of a geometric progression from From Color
 // towards To Color, for one component, in the space of each component raised to the power Gamma, where each color

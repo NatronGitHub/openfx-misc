@@ -33,12 +33,13 @@
 #include "ofxsImageEffect.h"
 #include "ofxsCoords.h"
 #include "ofxsFilter.h"
+#include "ofxsForRows.h"
 #include "ofxsMacros.h"
 #include "ofxsMaskMix.h"
 #include "ofxsRGBAProcessing.h"
 #include "ofxsThreadSuite.h"
 
-#include "LightUtils.h" // LightUtils::forRows, LightUtils::geometricColor
+#include "LightUtils.h" // LightUtils::geometricColor
 
 using namespace OFX;
 
@@ -659,7 +660,7 @@ glintSources(ImageEffect& effect,
         break;
     }
     const double invGamma = (p.gamma > 0.) ? 1. / p.gamma : 0.;
-    LightUtils::forRows(r.y1, r.y2, [&](int y1, int y2) {
+    ofxsForRows(r.y1, r.y2, [&](int y1, int y2) {
         for (int y = y1; y < y2; ++y) {
             if ( effect.abort() ) {
                 return;
@@ -728,7 +729,7 @@ glintPass(ImageEffect& effect,
             tyOk[y - r.y1] = ofxsFilterPrefilterTaps<eFilterCubic>(y + 0.5 - plan.t[i].y, 1., true, img.r.y1, img.r.y2, b.y1, b.y2, &ty[y - r.y1]);
         }
     }
-    LightUtils::forRows(r.y1, r.y2, [&](int y1, int y2) {
+    ofxsForRows(r.y1, r.y2, [&](int y1, int y2) {
         double s[nComponents];
         for (int y = y1; y < y2; ++y) {
             if ( effect.abort() ) {
@@ -888,7 +889,7 @@ GlintPlugin::renderForBitDepth(const RenderArguments &args)
     // the output
     const Image* s = src.get();
     const Image* m = mask.get();
-    LightUtils::forRows(window.y1, window.y2, [&](int y1, int y2) {
+    ofxsForRows(window.y1, window.y2, [&](int y1, int y2) {
         float tmpPix[nComponents];
         for (int y = y1; y < y2; ++y) {
             if ( abort() ) {

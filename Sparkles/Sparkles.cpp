@@ -31,12 +31,13 @@
 
 #include "ofxsImageEffect.h"
 #include "ofxsCoords.h"
+#include "ofxsForRows.h"
 #include "ofxsMacros.h"
 #include "ofxsNoise.h" // OFX::Noise::hash32
 #include "ofxsPositionInteract.h"
 #include "ofxsThreadSuite.h"
 
-#include "LightUtils.h" // LightUtils: forRows, maskMean, defineVisMaskChoice, visMaskChannel
+#include "LightUtils.h" // LightUtils: maskMean, defineVisMaskChoice, visMaskChannel
 
 using namespace OFX;
 
@@ -899,7 +900,7 @@ SparklesPlugin::renderForBitDepth(const RenderArguments &args)
             }
         }
     };
-    LightUtils::forRows(window.y1, window.y2, rows);
+    ofxsForRows(window.y1, window.y2, rows);
 } // SparklesPlugin::renderForBitDepth
 
 void

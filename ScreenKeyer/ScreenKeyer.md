@@ -117,7 +117,7 @@ Each user edit of the Screen Colour sets the Screen Balance $b$ to 0.95 when the
 channel is larger than both its red and its green (compared in single precision, as entered), and to
 0.5 otherwise, ties included. A change of the balance that this rule did not make turns on the
 hidden boolean `balanceSet`, saved with the project, and while it is on the Screen Colour leaves the
-balance alone (function [`changedParam`](ScreenKeyer.cpp#L2655-L2691)). The rule picks the default
+balance alone (function [`changedParam`](ScreenKeyer.cpp#L2624-L2660)). The rule picks the default
 from the kind of screen that was shot, blue or another colour, which the colour as entered tells; it
 does not look at the biased colour that the key uses, since a bias corrects a colour cast for the
 key rather than changing the kind of screen, and it is normally set after the screen colour.
@@ -174,7 +174,7 @@ $D$ is the foreground colour premultiplied by its coverage, and raising the matt
 channel keeps it a legal premultiplied colour: a bright foreground that happens to contain the
 screen's primary is never made more transparent than its own colour allows.
 
-The code is the class [`ScreenKey`](ScreenKeyer.cpp#L950-L1085).
+The code is the class [`ScreenKey`](ScreenKeyer.cpp#L919-L1054).
 
 ## 2. Tuning
 
@@ -195,7 +195,7 @@ $u = 0, \tfrac14, \tfrac12, \tfrac34, 1$, and the control values are $G_\text{lo
 the mean of $G_\text{low}$ and $G_\text{mid}$ at $\tfrac14$, $G_\text{mid}$ at $\tfrac12$, the mean
 of $G_\text{mid}$ and $G_\text{high}$ at $\tfrac34$ and $G_\text{high}$ from $u = 1$. The curve is
 evaluated at the warped level of each pixel's $\mathrm{clamp}(X_p, 0, 1)$, with no table (class
-[`TuningCurve`](ScreenKeyer.cpp#L872-L947)), so that the curve is placed at the levels that Mid
+[`TuningCurve`](ScreenKeyer.cpp#L841-L916)), so that the curve is placed at the levels that Mid
 Tones At sets. For $0 \lt \mu \lt 1$, white gets
 $G(1) = \tfrac1{12} G_\text{mid} + \tfrac{11}{12} G_\text{high}$, the weights of the B-spline around
 $u = 1$. At $\mu = 1$ the levels $\mu$ to 1 coincide and white takes $u = \tfrac12$,
@@ -211,7 +211,7 @@ $\alpha_\text{in}$, is the $\alpha$ of section 1.4 without a pre-blur, and the m
 source of section 8 with one. It goes through five stages, in this order; each is skipped at its
 default. The spatial sizes (these stages' and the pre-blur's of section 8) are numbers of pixels at
 full resolution: a size $s$ acts as $`s\,\lambda`$ pixels along both axes, where $\lambda$ is the
-render scale (function [`sizeScale`](ScreenKeyer.cpp#L2111-L2121)), whatever the pixel aspect ratio
+render scale (function [`sizeScale`](ScreenKeyer.cpp#L2080-L2090)), whatever the pixel aspect ratio
 of the Source or of the project, as in openfx-misc's CImg filters. The operators stay isotropic,
 with one radius. The compatibility build multiplies the sizes by the Source's pixel aspect ratio as
 well, along both axes ([ScreenKeyer-compat.md, section
@@ -236,8 +236,8 @@ section 9 depend on whether the processing is spatial.
 ### 3.1 The grow operator
 
 Dilation, erosion, the despots and the rollback share one sub-pixel operator,
-$\mathrm{grow}(\alpha, r)$, function [`grow`](ScreenKeyer.cpp#L1328-L1477), with its kernel built by
-[`growKernel`](ScreenKeyer.cpp#L1220-L1301). A neighbour at offset $j$ has the weight
+$\mathrm{grow}(\alpha, r)$, function [`grow`](ScreenKeyer.cpp#L1297-L1446), with its kernel built by
+[`growKernel`](ScreenKeyer.cpp#L1189-L1270). A neighbour at offset $j$ has the weight
 $w_j = \mathrm{clamp}(|r| + 1 - \lVert j \rVert, 0, 1)$: full weight inside the radius, a linear
 fall-off over the next pixel; the centre has the weight 1. The value $v$ of a pixel is a chain of
 lerps that starts at 0 and visits the offsets one at a time, each reading the unprocessed matte:
@@ -294,7 +294,7 @@ the last lerp:
   result is the image's maximum;
 - the offsets of the core rectangle, of weight 1, are never skipped, so their part of the chain is
   the maximum of the matte over them, which one sliding maximum per row of the core gives (function
-  [`slidingExtremum`](ScreenKeyer.cpp#L1109-L1141));
+  [`slidingExtremum`](ScreenKeyer.cpp#L1078-L1110));
 - once $v$ reaches the largest value of the kernel's square, no later lerp can move it, so the chain
   stops there.
 
@@ -323,7 +323,7 @@ matte opened by $r$ (eroded, then dilated); at other sizes the single dilation o
 matters, as its fractional weights mix the two. Without a clip there is nothing to roll back.
 
 The formula is the same at every size, so the rollback is continuous in its size and treats both
-sides of an edge alike. The code is the function [`processMatte`](ScreenKeyer.cpp#L1735-L1840),
+sides of an edge alike. The code is the function [`processMatte`](ScreenKeyer.cpp#L1704-L1809),
 which runs all the stages of this section in order.
 
 ### 3.3 Softness
@@ -331,7 +331,7 @@ which runs all the stages of this section in order.
 Screen Softness $s$ is three passes of a box of radius $\rho = s/3$ along each axis. The box of real
 radius $\rho$ has the weight 1 on $|i| \le \lfloor \rho \rfloor$ and $\rho - \lfloor \rho \rfloor$
 on the next pixel, normalised to a sum of 1; outside the image, the matte repeats its edge
-(functions [`boxPass`](ScreenKeyer.cpp#L1488-L1528) and [`blurPlane`](ScreenKeyer.cpp#L1544-L1635)).
+(functions [`boxPass`](ScreenKeyer.cpp#L1457-L1497) and [`blurPlane`](ScreenKeyer.cpp#L1513-L1604)).
 Three passes of a box give a smooth, nearly Gaussian bell, of variance $\rho(\rho + 1)$ for an
 integer $\rho$, with a compact support of $3\lceil \rho \rceil$ pixels on each side, as the figure
 shows.
@@ -377,8 +377,8 @@ takes its magnitude, $\bar s = |\overline{X - D}|$, so that a pixel darker than 
 whose despill clips some channels at 0, still gets colour back; above 1 it takes the signed mean,
 $\bar s = \overline{X - D}$. The same rule holds for the inside replace. After the replace, the
 screen matte is legalised once more, $\alpha_1 = \mathrm{clamp}(\max(\alpha_s, \max_i C_i), 0, 1)$
-(function [`replaceColour`](ScreenKeyer.cpp#L1903-L1959), called once per pixel from
-[`render`](ScreenKeyer.cpp#L2458-L2466)).
+(function [`replaceColour`](ScreenKeyer.cpp#L1872-L1928), called once per pixel from
+[`render`](ScreenKeyer.cpp#L2427-L2435)).
 
 ## 5. Masks and source alpha
 
@@ -410,7 +410,7 @@ and a NaN or infinite $a_s$ adds nothing to the inside mask, as Normal ignores i
 $C_3$ and $\alpha_3$ by $\hat a_s$, or by 1 where $a_s$ is NaN or infinite. The final matte is
 raised a last time to the colour, capped at 1: $\alpha_f = \max(\alpha_3, \min(\max_i C_{3,i}, 1))$,
 a clamp of $\max(\alpha_3, \max_i C_{3,i})$ since $\alpha_3$ is within $[0, 1]$. The code of this
-section and the next is in the function [`render`](ScreenKeyer.cpp#L2175-L2581).
+section and the next is in the function [`render`](ScreenKeyer.cpp#L2144-L2550).
 
 The compatibility build uses the source alpha as it is with Add To Inside Mask, so that a source
 alpha above 1 extrapolates the colour and raises the alpha above 1, and a negative sum gives no
@@ -475,14 +475,14 @@ $`\lfloor \text{lo}\,n \rfloor \le i \lt \lfloor \text{hi}\,n \rfloor`$; equal b
 span, do not crop that axis. Outside them, X Method and Y Method give the Edge Colour (alpha
 included), the nearest kept pixel (Repeat), the mirror image with the edge pixel repeated (Reflect),
 or the kept span repeated periodically (Wrap). A pixel outside on an axis whose method is Colour
-takes the Edge Colour (function [`cropSource`](ScreenKeyer.cpp#L807-L829)).
+takes the Edge Colour (function [`cropSource`](ScreenKeyer.cpp#L776-L798)).
 
 With a crop, the spatial operators of section 3 run on the kept rectangle as on an image of its own,
 so that they see the kept pixels only, with the edges of the rectangle as image edges. The crop
 methods then map the processed matte outside the rectangle, as they map the source. The pixels that
 the Colour method fills are not processed: their screen matte is the key of the Edge Colour's red,
 green and blue (section 1, unblurred), clipped by Clip Black and Clip White, the value that they
-have with every spatial size at 0 (function [`cropProcessMatte`](ScreenKeyer.cpp#L1848-L1896)). So
+have with every spatial size at 0 (function [`cropProcessMatte`](ScreenKeyer.cpp#L1817-L1865)). So
 the fill does not depend on the spatial sizes, and an Edge Colour equal to the Screen Colour keys
 away. The replace colours there see only the change that the clip makes, and the Edge Colour's alpha
 is their source alpha (section 5). Under spatial processing, the compatibility build gives those
@@ -506,7 +506,7 @@ source, $\mathrm{clamp}(\max(1 - k(\tilde X), \max_i \tilde D_i), 0, 1)$, which 
 shape. The despill, the replace colours and the masks use the unblurred source in both cases, so
 grain is smoothed out of the matte without softening the colour. The pre-blur's change of the matte
 also goes through the Screen Replace: section 4 compares the processed matte with the matte of the
-unblurred source. The code is in the function [`render`](ScreenKeyer.cpp#L2277-L2314).
+unblurred source. The code is in the function [`render`](ScreenKeyer.cpp#L2246-L2283).
 
 With a crop, the pre-blur runs on the cropped source over the whole image, with or without spatial
 processing, so the kept pixels near the crop's edge see the pixels that the crop method puts outside
