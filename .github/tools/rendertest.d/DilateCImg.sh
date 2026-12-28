@@ -43,3 +43,8 @@ for _y in 18 19 20 21 22; do
     tests+=("CImgDilate NaN tile from y $_y|net.sf.cimg.CImgDilate|filter|float|tile||$_a size=0,2 --window 6,$_y,14,$((_y + 8))")
 done
 unset _a _x _y
+# the GPU path's premult and mask (see ErodeCImg.sh)
+tests+=(
+    "CImgDilate (Un)premult|net.sf.cimg.CImgDilate|filter|float|nonconst||-i Source=file:mergea.pfm+mergea.alpha.pfm -i Mask=none --frames 0 premult=1 size=1.5,1"
+    "CImgDilate masked-out border tile|net.sf.cimg.CImgDilate|filter|float|tile||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@84,84 size=2,2 --frames 0 --window 104,104,140,128"
+)
