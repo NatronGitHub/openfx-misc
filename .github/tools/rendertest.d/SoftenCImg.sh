@@ -9,4 +9,8 @@ tests+=(
     "CImgSoften 4 box above 1|net.sf.cimg.CImgSoften|filter|float|tol=1e-4+mean=2,2,2,1||-m 4 -i Source=file:impulse3.pfm -i Mask=none uniform=0 size=0,3 filter=2 --frames 0 --window 32,24,33,25"
     "CImgSoften FIR small|net.sf.cimg.CImgSoften|filter|float|identity+mean=0.25,0.5,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none size=0.5,0.5"
     "CImgSoften 4 small|net.sf.cimg.CImgSoften|filter|float|notidentity||-m 4 -i Source=file:impulse.pfm -i Mask=none size=0.5,0.5"
+
+    # Non-finite samples (nfblur.pfm, see SharpenCImg.sh), Amount 1: the opposite change of Sharpen's
+    "CImgSoften non-finite, +inf|net.sf.cimg.CImgSoften|filter|float|mean=0.5,1.5,0.5,1+tol=1e-6||--nonfinite-inputs -i Source=file:nfblur.pfm -i Mask=none size=10,10 amount=1 --frames 0 --window 24,40,25,41"
+    "CImgSoften non-finite, NaN|net.sf.cimg.CImgSoften|filter|float|mean=nan,0.5,0.5,1+tol=1e-6||--nonfinite-inputs -i Source=file:nfblur.pfm -i Mask=none size=10,10 amount=1 --frames 0 --window 18,8,19,9"
 )

@@ -18,4 +18,21 @@ tests+=(
     "CImgSharpen Box Quality tile|net.sf.cimg.CImgSharpen|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,40 filter=2 quality=5 --frames 0 --window 100,100,300,250"
     "CImgSharpen Triangle Quality tile|net.sf.cimg.CImgSharpen|filter|float|nonconst+tile||-i Source=checker:8 -i Mask=none size=40,40 filter=3 quality=5 --frames 0 --window 100,100,300,250"
     "CImgSharpen maximum 0|net.sf.cimg.CImgSharpen|filter|float|identity+mean=0.25,0.5,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=none maximum=0"
+
+    # values near FLT_MAX (oppbig.pfm, see LaplacianCImg.sh): the difference with the blur overflows the float range in
+    # the column x = 32, far beyond Maximum 1, so 3e38 changes by 1 (and stays 3e38, as in the CPU's double)
+    "CImgSharpen difference beyond FLT_MAX|net.sf.cimg.CImgSharpen|filter|float|mean=3e38,-3e38,0.5,1+tol=1e-6+rtol=1e-6||--nonfinite-inputs -i Source=file:oppbig.pfm -i Mask=none size=10,10 --frames 0 --window 32,20,33,21"
 )
+# Non-finite samples (nfblur.pfm, see BlurCImg.sh) through the FIR Gaussian of size 10 (Quality 15 and 3): the change
+# is NaN where the blur is NaN ((18,8) and (39,40)); where the blur is +inf and the image 0.5 ((24,40)), the difference
+# is -inf, whose change is the Maximum: 0.5 - 1 (and 0.5 + 1 for -inf, at (55,40))
+for _q in 15 3; do
+    _a="--nonfinite-inputs -i Source=file:nfblur.pfm -i Mask=none size=10,10 quality=$_q --frames 0"
+    tests+=(
+        "CImgSharpen non-finite, Quality $_q, NaN|net.sf.cimg.CImgSharpen|filter|float|mean=nan,0.5,0.5,1+tol=1e-6||$_a --window 18,8,19,9"
+        "CImgSharpen non-finite, Quality $_q, opposite infinities|net.sf.cimg.CImgSharpen|filter|float|mean=0.5,nan,0.5,1+tol=1e-6||$_a --window 39,40,40,41"
+        "CImgSharpen non-finite, Quality $_q, +inf|net.sf.cimg.CImgSharpen|filter|float|mean=0.5,-0.5,0.5,1+tol=1e-6||$_a --window 24,40,25,41"
+        "CImgSharpen non-finite, Quality $_q, -inf|net.sf.cimg.CImgSharpen|filter|float|mean=0.5,1.5,0.5,1+tol=1e-6||$_a --window 55,40,56,41"
+    )
+done
+unset _q _a

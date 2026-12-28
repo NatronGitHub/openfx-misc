@@ -59,10 +59,17 @@ typedef struct CImgBlurGPUPassParams
     int idx32; // 1 if every buffer of the pass has fewer than 2^31 samples: the fast paths index in 32 bits
 } CImgBlurGPUPassParams;
 
-// cimgBlurGPUFinishMaskMix: the channels that render() changed from the blurred image, the others from the temporary
-// image, and the Alpha Threshold, over the pixels of the render window that the temporary image has (finish); then
-// the premult, the mask and the mix with the source (createTmpToDstCopier(), as ofxsGPUCopyMaskMix with the black
-// boundary), and black and transparent elsewhere in the render window
+// what render() makes of the blurred value b of a processed channel, whose value in the temporary image is a
+// (CImgBlurGPUFinishParams.op)
+#define CIMG_BLUR_GPU_OP_BLUR 0 // Blur: b
+#define CIMG_BLUR_GPU_OP_LAPLACIAN 1 // Laplacian: a - b, in float
+#define CIMG_BLUR_GPU_OP_SHARPEN 2 // Sharpen and Soften version 5: a + amount sharpenSoftenDelta(a - b), as in double
+#define CIMG_BLUR_GPU_OP_REMAP 3 // ErodeBlur version 5: erodeBlurRemap() of b, as in double
+
+// cimgBlurGPUFinishMaskMix: the channels that render() changed from the blurred image (with op), the others from the
+// temporary image, and the Alpha Threshold, over the pixels of the render window that the temporary image has
+// (finish); then the premult, the mask and the mix with the source (createTmpToDstCopier(), as ofxsGPUCopyMaskMix
+// with the black boundary), and black and transparent elsewhere in the render window
 typedef struct CImgBlurGPUFinishParams
 {
     OfxsGPUWindow win;
@@ -75,6 +82,25 @@ typedef struct CImgBlurGPUFinishParams
     int procMask;
     int thresholdChannel; // -1 for none
     float threshold; // the smallest float not below the Alpha Threshold: alpha < threshold as in double
+    int op; // CIMG_BLUR_GPU_OP_*
+    // CIMG_BLUR_GPU_OP_SHARPEN: the Amount, the Minimum and the Maximum, as float-float values (hi + lo)
+    float amountHi;
+    float amountLo;
+    float minimumHi;
+    float minimumLo;
+    float maximumHi;
+    float maximumLo;
+    // CIMG_BLUR_GPU_OP_REMAP: the thresholds t0 and t1: b < t0 as in double is b < t0Above (the smallest float not
+    // below t0), and b > t1 is b > t1Below (the largest float not above t1); crossed if t1 <= t0; t0 = t0Hi + t0Mid +
+    // t0Lo exactly, and t1 - t0 (in double) as rangeHi + rangeLo
+    float t0Above;
+    float t1Below;
+    int crossed;
+    float t0Hi;
+    float t0Mid;
+    float t0Lo;
+    float rangeHi;
+    float rangeLo;
     OfxsGPUMaskMixParams mm;
 } CImgBlurGPUFinishParams;
 

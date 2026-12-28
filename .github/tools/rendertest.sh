@@ -419,6 +419,9 @@ pfm("infmid.alpha.pfm", 64, 48, lambda x, y, c: 1e-3 if (x, y) == (32, 24) else 
 # one blur's support (read with --nonfinite-inputs): the NaN, +inf, -inf and opposite-infinity sums of BlurCImg
 pfm("nfblur.pfm", 64, 48, lambda x, y, c: float("nan") if (x, y, c) == (16, 8, 0) else float("inf") if (x, y, c) == (36, 40, 1)
     else -float("inf") if (x, y, c) == (42, 40, 1) else 0.5)
+# oppbig.pfm: a 64x48 PF whose R is 3e38 in the column x = 32 and -3e38 elsewhere, G the opposite, B 0.5: a blurred value
+# of the column is about -2.5e38 in R, so that the difference of Laplacian and Sharpen overflows the float range there
+pfm("oppbig.pfm", 64, 48, lambda x, y, c: ((3e38 if x == 32 else -3e38), (-3e38 if x == 32 else 3e38), 0.5)[c])
 pfm("infopp.pfm", 64, 48, lambda x, y, c: (-3e38, 3e38, 2.5e-4)[c] if (x, y) == (0, 0) else 0.25 if x < 32 else 0.75)
 # infgrey.pfm: infsrc.pfm, except that pixel (0,0) is (3e38, 3e38, 3e38), which unpremultiplies to an infinite grey
 # with infsrc.alpha.pfm

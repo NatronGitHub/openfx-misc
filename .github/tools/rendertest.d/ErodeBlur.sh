@@ -67,4 +67,18 @@ tests+=(
     # ErodeBlur 5 (the nearest pixel repeated outside the image): the masked-out margin of the expanded RoD is
     # black outside the source, as in the full render (CImgFilter.h; see BlurCImg.sh)
     "ErodeBlur masked-out margin tile|eu.cimg.ErodeBlur|filter|float|tile+bounds=99,104,101,120+tol=1e-6+mean=0.1,0.2,0.3,0.5||-i Source=file:pe.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@84,84 size=-2,-2 --frames 0 --window 99,104,101,120"
+
 )
+# ErodeBlur 5, non-finite samples (nfblur.pfm, see BlurCImg.sh) dilated by 3 (the FIR Gaussian of size 6, radius 9):
+# the remap of a NaN blur is NaN (uncrossed; (18,8): a NaN sample; (39,40): opposite infinities), that of +inf is 1,
+# that of -inf 0 ((48,40)); with Blur -3 the thresholds cross, and the remap is a step at the low one, 1 for NaN as
+# well; with Blur -1e40 the high threshold is beyond the float range, and ErodeBlur renders the same step on the CPU
+_a="--nonfinite-inputs -i Source=file:nfblur.pfm -i Mask=none size=-3,-3 expandRoD=0 NatronOfxParamProcessR=1 NatronOfxParamProcessG=1 NatronOfxParamProcessB=1 --frames 0"
+tests+=(
+    "ErodeBlur non-finite, NaN|eu.cimg.ErodeBlur|filter|float|mean=nan,1,1,1+tol=1e-6||$_a --window 18,8,19,9"
+    "ErodeBlur non-finite, opposite infinities|eu.cimg.ErodeBlur|filter|float|mean=1,nan,1,1+tol=1e-6||$_a --window 39,40,40,41"
+    "ErodeBlur non-finite, -inf|eu.cimg.ErodeBlur|filter|float|mean=1,0,1,1+tol=1e-6||$_a --window 48,40,49,41"
+    "ErodeBlur non-finite, crossed thresholds|eu.cimg.ErodeBlur|filter|float|mean=1,1,1,1+tol=1e-6||$_a blur=-3 --window 18,8,19,9"
+    "ErodeBlur crossed thresholds beyond FLT_MAX|eu.cimg.ErodeBlur|filter|float|mean=1,1,1,1+tol=1e-6||$_a blur=-1e40 --window 18,8,19,9"
+)
+unset _a
