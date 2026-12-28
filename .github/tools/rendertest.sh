@@ -419,6 +419,11 @@ pfm("infmid.alpha.pfm", 64, 48, lambda x, y, c: 1e-3 if (x, y) == (32, 24) else 
 # one blur's support (read with --nonfinite-inputs): the NaN, +inf, -inf and opposite-infinity sums of BlurCImg
 pfm("nfblur.pfm", 64, 48, lambda x, y, c: float("nan") if (x, y, c) == (16, 8, 0) else float("inf") if (x, y, c) == (36, 40, 1)
     else -float("inf") if (x, y, c) == (42, 40, 1) else 0.5)
+# erodenan.pfm: a 64x48 PF, R = 1 - x/64 (decreasing), G = x/64 (increasing), B = 0.75, except G = NaN at (10,20), and
+# B = +inf at (25,10) and -inf at (50,10) (read with --nonfinite-inputs): the NaN rule of ErodeCImg and DilateCImg,
+# whatever the tile, and their infinities (#862)
+pfm("erodenan.pfm", 64, 48, lambda x, y, c: float("nan") if (x, y, c) == (10, 20, 1) else float("inf") if (x, y, c) == (25, 10, 2)
+    else -float("inf") if (x, y, c) == (50, 10, 2) else (1. - x / 64., x / 64., 0.75)[c])
 # oppbig.pfm: a 64x48 PF whose R is 3e38 in the column x = 32 and -3e38 elsewhere, G the opposite, B 0.5: a blurred value
 # of the column is about -2.5e38 in R, so that the difference of Laplacian and Sharpen overflows the float range there
 pfm("oppbig.pfm", 64, 48, lambda x, y, c: ((3e38 if x == 32 else -3e38), (-3e38 if x == 32 else 3e38), 0.5)[c])

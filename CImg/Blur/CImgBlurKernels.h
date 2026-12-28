@@ -30,7 +30,7 @@
 #define openfx_misc_CImgBlurKernels_h
 
 #include "ofxsGPUBasics.h"
-#include "CImgBlurGPUParams.h"
+#include "../Blur/CImgBlurGPUParams.h" // found from CImg/Erode too, whose kernels include this file
 
 // A sum of weighted samples with the result of the CPU's double sum: NaN if a sample is NaN, if an infinite sample
 // has a zero weight, or if the infinite terms have both signs; else the infinity of their sign; else the finite

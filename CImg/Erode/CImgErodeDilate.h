@@ -33,6 +33,7 @@
 #include <cmath>
 #include <cstring>
 #include <algorithm>
+#include <vector>
 #if defined(_WIN32) || defined(__WIN32__) || defined(WIN32)
 #include <windows.h>
 #endif
@@ -42,14 +43,21 @@
 #include "ofxsMacros.h"
 #include "ofxsCoords.h"
 #include "ofxsCopier.h"
+#include "ofxsGPU.h"
+#include "CImgErodeDilateGPUParams.h"
 
-#include "CImgFilter.h"
+#include "CImgFilterGPU.h"
+#include "CImgMorpho.h"
+
+OFXS_GPU_DECLARE_KERNELS(CImgErodeDilateKernels) // CImgErodeDilateKernels.h, embedded by supportext_gpu_kernels()
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kPluginGrouping      "Filter"
 #define kPluginDescriptionCommon \
     "Different sizes can be given for the x and y axis.\n"
+#define kPluginDescriptionNaN \
+    "A NaN anywhere in the structuring element of a pixel gives NaN there.\n"
 #define kPluginDescriptionCImg \
     "CImg is a free, open-source library distributed under the CeCILL-C " \
     "(close to the GNU LGPL) or CeCILL (compatible with the GNU GPL) licenses. " \
@@ -60,7 +68,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Erode (or dilate) input stream by a rectangular structuring element of specified size and Neumann boundary conditions (pixels out of the image get the value of the nearest pixel).\n" \
     "A negative size will perform a dilation instead of an erosion.\n" \
     kPluginDescriptionCommon \
-    "Uses the 'erode' and 'dilate' functions from the CImg library.\n" \
+    kPluginDescriptionNaN \
     kPluginDescriptionCImg
 #define kErodePluginIdentifier    "net.sf.cimg.CImgErode"
 
@@ -69,7 +77,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Dilate (or erode) input stream by a rectangular structuring element of specified size and Neumann boundary conditions (pixels out of the image get the value of the nearest pixel).\n" \
     "A negative size will perform an erosion instead of a dilation.\n" \
     kPluginDescriptionCommon \
-    "Uses the 'dilate' and 'erode' functions from the CImg library.\n" \
+    kPluginDescriptionNaN \
     kPluginDescriptionCImg
 #define kDilatePluginIdentifier    "net.sf.cimg.CImgDilate"
 
@@ -89,6 +97,12 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      the input alpha only where it is in (0, 1) and multiplied back by that alpha (black where it is 0 or less,
 //      processed as it is where it is 1 or more), and the alpha is left unchanged (A is then disabled);
 //      connecting a premultiplied Source no longer checks (Un)premult
+// in place (versions 2.2 and 3.0 are not released, #862): a NaN anywhere in the structuring element of a pixel
+//      gives NaN there, whatever the render window (CImg's erode() and dilate() gave a NaN result that depended on
+//      where the NaN fell in the tile), and the ends of a line of radius + 2 pixels get the minimum or maximum over
+//      their element, not over the whole line
+// in place (version 3.0 is not released, #831): renders on the GPU with OpenCL and Metal on OFX 1.5 hosts, with the
+//      CPU's minimum and maximum (renderGPU()); very large structuring elements render on the CPU
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kVersionMaskClamp 3 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
 #define kVersionPremultReference 3 // the first major version with the reference (un)premult rule
@@ -98,6 +112,15 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 #define kPluginVersionMinorOld 2
 // the first version with fractional sizes, rounded to the nearest radius (kParamSize is a Double2DParam)
 constexpr unsigned int kPluginVersionFractionalSize = 3;
+// the first version that renders on the GPU (renderGPU()), with OpenCL and Metal on OFX 1.5 hosts
+constexpr unsigned int kPluginVersionGPU = 3;
+// the GPU's cost cap (renderGPU()): the samples that the passes of a render read, at most, in about 0.1 s on an
+// Apple M5 Pro (Metal) and 0.2 s on an NVIDIA A10G (OpenCL) for the two launches (2026-12-28): a 4K RGBA render up to
+// a radius of about 15 on both axes, an HD one up to about 60. It bounds the launch time against the drivers'
+// timeouts, and is calibrated on these two fast devices only: a GPU 5 to 10 times slower takes about 0.5 to 2 s at
+// the cap, which only the slowest bring near Windows' default of 2 s; past its timeout, a launch is stopped by the
+// driver (Windows resets the GPU, Metal aborts the command buffer).
+constexpr double kGPUMaxReads = 2e9;
 
 #define kSupportsComponentRemapping 1
 #define kSupportsTiles 1
@@ -147,15 +170,16 @@ struct CImgErodeDilateParams
 // dilate=false: CImgErode (positive size erodes), dilate=true: CImgDilate (positive size dilates)
 template <bool dilate>
 class CImgErodeDilatePlugin
-    : public CImgFilterPluginHelper<CImgErodeDilateParams, false>
+    : public CImgFilterGPUPluginHelper<CImgErodeDilateParams, false>
 {
 public:
 
     CImgErodeDilatePlugin(OfxImageEffectHandle handle,
                           unsigned int majorVersion)
-        : CImgFilterPluginHelper<CImgErodeDilateParams, false>(handle, /*usesMask=*/false, kSupportsComponentRemapping, kSupportsTiles, kSupportsMultiResolution, kSupportsRenderScale,
-                                                               /*defaultUnpremult=*/ majorVersion < kPluginVersionFractionalSize)
+        : CImgFilterGPUPluginHelper<CImgErodeDilateParams, false>(handle, /*usesMask=*/false, kSupportsComponentRemapping, kSupportsTiles, kSupportsMultiResolution, kSupportsRenderScale,
+                                                                  /*defaultUnpremult=*/ majorVersion < kPluginVersionFractionalSize)
         , _fractionalSize(majorVersion >= kPluginVersionFractionalSize)
+        , _gpuRender(majorVersion >= kPluginVersionGPU)
         , _size(NULL)
         , _sizeOld(NULL)
         , _expandRod(NULL)
@@ -169,6 +193,32 @@ public:
         }
         _expandRod = fetchBooleanParam(kParamExpandRoD);
         assert( (_size || _sizeOld) && _expandRod );
+        updateGPUSupport();
+    }
+
+    virtual void changedClip(const OFX::InstanceChangedArgs &args,
+                             const std::string &clipName) OVERRIDE FINAL
+    {
+        CImgFilterPluginHelper<CImgErodeDilateParams, false>::changedClip(args, clipName);
+        if (clipName == kOfxImageEffectSimpleSourceClipName) {
+            updateGPUSupport();
+        }
+    }
+
+    // _gpuRender: the GPU layer keeps the buffers of finished renders for reuse (OpenCL) until the next render or
+    // the unload; a purge releases them
+    virtual void purgeCaches() OVERRIDE FINAL
+    {
+        CImgFilterPluginHelper<CImgErodeDilateParams, false>::purgeCaches();
+        if (_gpuRender) {
+            OFX::ofxsGPUPurge();
+        }
+    }
+
+    // _gpuRender: the GPU APIs of renderGPU()
+    static OFX::GPUApiSet gpuApis()
+    {
+        return OFX::GPUApiSet{OFX::GPUApiEnum::eGPUApiOpenCL, OFX::GPUApiEnum::eGPUApiMetal};
     }
 
     virtual void getValuesAtTime(double time,
@@ -232,17 +282,111 @@ public:
         const int rx = radius(params.sx, args.renderScale.x);
         const int ry = radius(params.sy, args.renderScale.y);
         if ( (params.sx > 0) || (params.sy > 0) ) {
-            morpho(cimg, !dilate,
-                   (params.sx > 0 ? (unsigned int)rx : 0U) * 2 + 1,
-                   (params.sy > 0 ? (unsigned int)ry : 0U) * 2 + 1 );
+            cimgMorpho(cimg, !dilate, params.sx > 0 ? rx : 0, params.sy > 0 ? ry : 0);
         }
         if ( abort() ) { return; }
         if ( (params.sx < 0) || (params.sy < 0) ) {
-            morpho(cimg, dilate,
-                   (params.sx < 0 ? (unsigned int)rx : 0U) * 2 + 1,
-                   (params.sy < 0 ? (unsigned int)ry : 0U) * 2 + 1 );
+            cimgMorpho(cimg, dilate, params.sx < 0 ? rx : 0, params.sy < 0 ? ry : 0);
         }
     }
+
+    // _gpuRender, on the GPU: the steps of CImgFilterPluginHelper::render() (CImgFilterGPU.h, with the nearest pixel
+    // outside the source), and those of render(): one pass of cimgErodeDilateGPUPass along each axis whose radius is
+    // not 0, in render()'s order, clamped to the CPU's buffer. Its minimum and maximum are cimgMorphoOp()'s
+    // (CImg/CImgMorpho.h), NaN and -0 included; the (Un)premult of the first and last steps divides and multiplies in
+    // float, within the GPU tolerance of the CPU render (rendertest.sh's RENDERTEST_GPU). Throws a GPUError, and the
+    // host renders on the CPU, for the images that the CPU render handles and for the structuring elements over the
+    // cost cap (kGPUMaxReads).
+    virtual void renderGPU(const OFX::RenderArguments &args) OVERRIDE FINAL
+    {
+        if ( !_gpuRender || (OFX::ofxsGPUApiFromArgs(args) == OFX::GPUApiEnum::eGPUApiNone) ) {
+            gpuFail("this plug-in renders on the CPU");
+        }
+        CImgErodeDilateParams params{};
+        getValuesAtTime(args.time, params);
+        assert(_supportsComponentRemapping && _supportsTiles && _fractionalSize);
+        GPUFilterRender r(*this, args, params, dilate ? "Dilate" : "Erode");
+        const OFX::GPUKernelSource& kernels = OFX::GPUKernels::CImgErodeDilateKernels;
+        if ( !r.begin(kernels) ) {
+            return; // Mix 0
+        }
+        const OfxRectI& buffer = r.buffer();
+        const int procMask = r.procMask();
+        // the passes of render() (step 2 below): the positive sizes first (erode in Erode, dilate in Dilate), then the
+        // negative ones, along x then y, each pass over the pixels that the next ones read (the last one: the window)
+        struct Pass
+        {
+            int axis;
+            int radius;
+            bool isMin;
+            OfxRectI out;
+        };
+        std::vector<Pass> passes;
+        if (procMask != 0) {
+            // a radius beyond the buffer gives the same windows (cimgMorphoLine()): the whole line
+            const int rx = (std::min)(radius(params.sx, args.renderScale.x), buffer.x2 - buffer.x1 - 1);
+            const int ry = (std::min)(radius(params.sy, args.renderScale.y), buffer.y2 - buffer.y1 - 1);
+            for (int sign = 1; sign >= -1; sign -= 2) {
+                const bool isMin = (sign > 0) != dilate;
+                if ( (params.sx * sign > 0) && (rx > 0) ) {
+                    passes.push_back( Pass{0, rx, isMin, r.window()} );
+                }
+                if ( (params.sy * sign > 0) && (ry > 0) ) {
+                    passes.push_back( Pass{1, ry, isMin, r.window()} );
+                }
+            }
+        }
+        for (std::size_t k = passes.size(); k > 1; --k) {
+            const Pass& next = passes[k - 1];
+            OfxRectI in = next.out;
+            if (next.axis == 0) {
+                in.x1 -= next.radius;
+                in.x2 += next.radius;
+            } else {
+                in.y1 -= next.radius;
+                in.y2 += next.radius;
+            }
+            OFX::Coords::rectIntersection(in, buffer, &passes[k - 2].out); // not empty: it contains next.out
+        }
+        // the cost cap: a pass reads 2 radius + 1 samples per processed sample, where the CPU's cimgMorphoLine()
+        // takes a few operations whatever the radius; a render over kGPUMaxReads renders on the CPU, so that every
+        // launch stays far within the devices' watchdogs (Windows' TDR, Metal's command buffer timeout)
+        double reads = 0.;
+        for (const Pass& pass : passes) {
+            reads += (2. * pass.radius + 1.) * ( static_cast<double>(pass.out.x2 - pass.out.x1) * (pass.out.y2 - pass.out.y1) ) *
+                     procChannels(procMask);
+        }
+        if (reads > kGPUMaxReads) {
+            r.fail("a structuring element too large for the GPU");
+        }
+        // 1- the temporary image
+        const OFX::GPUBuffer& tmp = r.prepare(kernels, OFXS_GPU_EDGE_NEAREST);
+        // 2- the passes
+        std::vector<OFX::GPUBuffer> outs;
+        outs.reserve( passes.size() );
+        for (const Pass& pass : passes) {
+            const OFX::GPUBuffer& in = outs.empty() ? tmp : outs.back();
+            outs.push_back( r.render().scratch( pass.out, r.nComponents() ) );
+            CImgErodeDilateGPUPassParams p;
+            std::memset( &p, 0, sizeof(p) );
+            p.srcDesc = in.desc();
+            p.dstDesc = outs.back().desc();
+            p.axis = pass.axis;
+            p.radius = pass.radius;
+            p.edgeLo = (pass.axis == 0) ? buffer.x1 : buffer.y1;
+            p.edgeHi = ( (pass.axis == 0) ? buffer.x2 : buffer.y2 ) - 1;
+            p.procMask = procMask;
+            p.isMin = pass.isMin ? 1 : 0;
+            r.render().launch( kernels, "cimgErodeDilateGPUPass", p, { in, OFX::ofxsGPUOutput( outs.back() ) }, pass.out );
+        }
+        // 3- and 4- the processed channels, then the premult, mask and mix
+        CImgBlurGPUFinishParams fp;
+        std::memset( &fp, 0, sizeof(fp) );
+        fp.procMask = outs.empty() ? 0 : procMask;
+        fp.thresholdChannel = -1;
+        fp.op = CIMG_BLUR_GPU_OP_BLUR;
+        r.finish( kernels, fp, outs.empty() ? tmp : outs.back() );
+    } // renderGPU
 
     virtual bool isIdentity(const OFX::IsIdentityArguments &args,
                             const CImgErodeDilateParams& params) OVERRIDE FINAL
@@ -261,6 +405,27 @@ public:
     virtual int getBoundary(const CImgErodeDilateParams& /*params*/) OVERRIDE FINAL { return _fractionalSize ? 1 : 0; }
 
 private:
+    // _gpuRender: the instance declares the GPU APIs except for an XY source, which renders on the CPU
+    void updateGPUSupport()
+    {
+        if (!_gpuRender) {
+            return;
+        }
+        const bool ok = !_srcClip || (_srcClip->getPixelComponents() != OFX::ePixelComponentXY);
+        OFX::ofxsGPUSetInstanceSupport( *this, ok ? gpuApis() : OFX::GPUApiSet() );
+    }
+
+    [[noreturn]] static void gpuFail(const char* message)
+    {
+        throw OFX::GPUError(kOfxStatGPURenderFailed, std::string(dilate ? "Dilate: " : "Erode: ") + message);
+    }
+
+    // the number of channels of a procMask
+    static int procChannels(int procMask)
+    {
+        return (procMask & 1) + ( (procMask >> 1) & 1 ) + ( (procMask >> 2) & 1 ) + ( (procMask >> 3) & 1 );
+    }
+
     // The radius in pixels of the structuring element for a signed size in pixels: version 3 rounds half away
     // from zero (a size of 0.5 is a radius of 1), version 2 rounds down.
     int radius(double size,
@@ -276,19 +441,8 @@ private:
         return _fractionalSize ? radius(size, renderScale) : (int)std::ceil(std::abs(size) * renderScale);
     }
 
-    static void morpho(cimg_library::CImg<cimgpix_t>& cimg,
-                       bool erode,
-                       unsigned int sx,
-                       unsigned int sy)
-    {
-        if (erode) {
-            cimg.erode(sx, sy);
-        } else {
-            cimg.dilate(sx, sy);
-        }
-    }
-
     const bool _fractionalSize; // version 3 and later
+    const bool _gpuRender; // version 3 and later (kPluginVersionGPU): renders on the GPU (renderGPU())
     // params
     OFX::Double2DParam *_size; // version 3 and later
     OFX::Int2DParam *_sizeOld; // version 2
@@ -308,8 +462,21 @@ public:
     {
     }
 
-    virtual void load() OVERRIDE FINAL {OFX::ofxsThreadSuiteCheck();}
-    virtual void unload() OVERRIDE FINAL {}
+    virtual void load() OVERRIDE FINAL
+    {
+        OFX::ofxsThreadSuiteCheck();
+        if (majorVersion >= kPluginVersionGPU) {
+            OFX::ofxsGPULoad();
+        }
+    }
+
+    virtual void unload() OVERRIDE FINAL
+    {
+        if (majorVersion >= kPluginVersionGPU) {
+            OFX::ofxsGPUUnload();
+        }
+    }
+
     virtual void describe(OFX::ImageEffectDescriptor &desc) OVERRIDE FINAL;
     virtual void describeInContext(OFX::ImageEffectDescriptor &desc, OFX::ContextEnum context) OVERRIDE FINAL;
     virtual OFX::ImageEffect* createInstance(OfxImageEffectHandle handle, OFX::ContextEnum context) OVERRIDE FINAL;
@@ -344,6 +511,10 @@ CImgErodeDilatePluginFactory<dilate, majorVersion>::describe(OFX::ImageEffectDes
     desc.setSupportsMultipleClipPARs(kSupportsMultipleClipPARs);
     desc.setSupportsMultipleClipDepths(kSupportsMultipleClipDepths);
     desc.setRenderThreadSafety(kRenderThreadSafety);
+    if (majorVersion >= kPluginVersionGPU) {
+        // renders on the GPU (renderGPU())
+        OFX::ofxsGPUDescribe( desc, CImgErodeDilatePlugin<dilate>::gpuApis() );
+    }
 
 #ifdef OFX_EXTENSIONS_NATRON
     if (!dilate) {

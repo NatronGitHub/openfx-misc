@@ -49,7 +49,8 @@
 #include "ofxsGPU.h"
 #include "CImgBlurGPUParams.h"
 
-#include "CImgFilter.h"
+#include "CImgFilterGPU.h"
+#include "CImgMorpho.h"
 
 #if cimg_version < 161
 #error "This plugin requires CImg 1.6.1, please upgrade CImg."
@@ -284,6 +285,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      blur makes of an infinite pixel), the gradient is their limit, 0 or +-inf, instead of NaN; the Tensor
 //      operation gives an infinite edge for an infinite gradient (it was NaN)
 // #707, in place (EdgeDetectWrapper 1 is not released): Threshold is at least 0, as EdgeDetect's
+// #862, in the current minor versions (EdgeDetect 4.1 and 5.0, not released): the Erode Size gives NaN where its
+//      structuring element has a NaN, whatever the render window (CImgMorpho.h; CImg's erode() and dilate() gave a
+//      NaN result that depended on where the NaN fell in the tile), and the ends of a line of radius + 2 pixels get
+//      the minimum or maximum over their element, not over the whole line
 // in the current minor versions (ChromaBlur 3.1, 4.1 and 5.0, not released): an infinite colour (from Unpremult by a
 //      tiny alpha) has the chromaticity of the finite colours along its ray, the limit of the ratio, where it was NaN,
 //      which the blur spread to its finite neighbours; a pixel of infinite luminance gets the colour of the limit along
@@ -2200,7 +2205,7 @@ xyYToXYZ(float x,
 
 
 class CImgBlurPlugin
-    : public CImgFilterPluginHelper<CImgBlurParams, false>
+    : public CImgFilterGPUPluginHelper<CImgBlurParams, false>
 {
 public:
 
@@ -2218,12 +2223,12 @@ private:
                    BlurPluginEnum blurPlugin,
                    int majorVersion,
                    bool edgeDetectWrapper)
-        : CImgFilterPluginHelper<CImgBlurParams, false>(handle, /*usesMask=*/false,
-                                                        blurPlugin == eBlurPluginChromaBlur ? false : kSupportsComponentRemapping,
-                                                        kSupportsTiles,
-                                                        kSupportsMultiResolution,
-                                                        kSupportsRenderScale,
-                                                        kDefaultUnpremult)
+        : CImgFilterGPUPluginHelper<CImgBlurParams, false>(handle, /*usesMask=*/false,
+                                                           blurPlugin == eBlurPluginChromaBlur ? false : kSupportsComponentRemapping,
+                                                           kSupportsTiles,
+                                                           kSupportsMultiResolution,
+                                                           kSupportsRenderScale,
+                                                           kDefaultUnpremult)
         , _blurPlugin(blurPlugin)
         , _edgeDetectRMSSignFix(blurPlugin == eBlurPluginEdgeDetect && majorVersion >= kPluginVersionMajorEdgeDetect)
         , _sharpenSoftenMinMax( hasSharpenMinMax(blurPlugin, majorVersion) )
@@ -2780,23 +2785,10 @@ public:
     // GPUError, and the host renders on the CPU, where the parameters or the images need the CPU.
     virtual void renderGPU(const RenderArguments &args) OVERRIDE FINAL
     {
-        const GPUApiEnum api = ofxsGPUApiFromArgs(args);
-        if (!_gpuRender || api == GPUApiEnum::eGPUApiNone) {
+        if ( !_gpuRender || (ofxsGPUApiFromArgs(args) == GPUApiEnum::eGPUApiNone) ) {
             gpuFail("this plug-in renders on the CPU");
         }
         const double time = args.time;
-        const OfxRectI& renderWindow = args.renderWindow;
-        auto_ptr<Image> dst( _dstClip->fetchImage(time) );
-        if ( !dst.get() ) {
-            throwSuiteStatusException(kOfxStatFailed);
-        }
-        auto_ptr<const Image> src( ( _srcClip && _srcClip->isConnected() ) ? _srcClip->fetchImage(time) : 0 );
-        const PixelComponentEnum components = dst->getPixelComponents();
-        const int n = dst->getPixelComponentCount();
-        if ( !src.get() || (dst->getPixelDepth() != eBitDepthFloat) || (src->getPixelDepth() != eBitDepthFloat) ||
-             (src->getPixelComponents() != components) || (components == ePixelComponentXY) || (n < 1) || (n > 4) ) {
-            gpuFail("no source, or images that the CPU render handles");
-        }
         CImgBlurParams params{};
         getValuesAtTime(time, params);
         const bool erodeBlur = (_blurPlugin == eBlurPluginErodeBlur); // version 5: erodeBlurStage()
@@ -2816,87 +2808,24 @@ public:
             gpuFail("parameters that render on the CPU");
         }
         assert(_supportsComponentRemapping && _supportsTiles);
-        bool processR = true, processG = true, processB = true, processA = true;
-        if (_processR) {
-            _processR->getValueAtTime(time, processR);
-            _processG->getValueAtTime(time, processG);
-            _processB->getValueAtTime(time, processB);
-            _processA->getValueAtTime(time, processA);
-        }
-        bool premult = _premult ? _premult->getValueAtTime(time) : false;
-        if (!processR && !processG && !processB) {
-            premult = false;
-        }
-        const double mix = _mix->getValueAtTime(time);
-        const bool maskInvert = _maskInvert->getValueAtTime(time);
-        const bool doMasking = ( ( !_maskApply || _maskApply->getValueAtTime(time) ) && _maskClip && _maskClip->isConnected() );
-        auto_ptr<const Image> mask(doMasking ? _maskClip->fetchImage(time) : 0);
-        if ( mask.get() && (mask->getPixelDepth() != eBitDepthFloat) ) {
-            gpuFail("a mask that the CPU render handles");
-        }
-        if ( premultAlphaLeftOut(time, false) ) {
-            processA = false;
+        GPUFilterRender r(*this, args, params, "Blur");
+        const GPUKernelSource& kernels = GPUKernels::CImgBlurKernels;
+        if ( !r.begin(kernels) ) {
+            return; // Mix 0
         }
         const bool neumann = (params.boundary_i == 1);
-
-        const GPUImage gSrc( src.get() );
-        const GPUImage gDst( dst.get() );
-        const GPUImage gMask( mask.get() );
-        GPURender render(api, args);
-        OfxsGPUCopyParams cp;
-        std::memset( &cp, 0, sizeof(cp) );
-        cp.origDesc = gSrc.desc();
-        cp.maskDesc = gMask.desc();
-        cp.dstDesc = gDst.desc();
-        cp.mm.premult = (premult && n == 4) ? 1 : 0;
-        cp.mm.premultChannel = 3;
-        cp.mm.premultInvert = (premult && _premultInvert && _premultInvert->getValueAtTime(time)) ? 1 : 0;
-        cp.mm.premultRule = static_cast<int>(_premultRule);
-        cp.mm.domask = doMasking ? 1 : 0;
-        cp.mm.maskInvert = maskInvert ? 1 : 0;
-        cp.mm.maskFringe = (_maskFringe && _maskFringe->getValueAtTime(time)) ? 1 : 0;
-        cp.mm.maskClamp = static_cast<int>(_maskClamp);
-        cp.mm.mixClamp = OFXS_GPU_MIX_CLAMP;
-        cp.mm.mix = static_cast<float>(mix);
-        if (ofxsMixClamped(mix, MixClampEnum::eMixClamp) == 0.) {
-            // no processing: the source as it is, black outside its bounds (render()'s copy outside processWindow)
-            cp.srcDesc = gSrc.desc();
-            cp.srcBoundary = 0;
-            cp.mm.premult = 0;
-            cp.mm.premultInvert = 0;
-            cp.mm.domask = 0;
-            cp.mm.mix = 1.f;
-            render.launch( GPUKernels::CImgBlurKernels, "ofxsGPUCopyMaskMix", cp, { gSrc, gSrc, gMask, ofxsGPUOutput(gDst) },
-                           renderWindow );
-
-            return;
-        }
-        // the buffer of the CPU render, srcRoI (getRoI(), within the output's RoD), and the source RoD
-        OfxRectI dstRoD, srcRoD, buffer;
-        Coords::toPixelEnclosing(_dstClip->getRegionOfDefinition(time), args.renderScale, _dstClip->getPixelAspectRatio(), &dstRoD);
+        const int n = r.nComponents();
+        const int procMask = r.procMask();
+        const OfxRectI& buffer = r.buffer();
+        const OfxRectI& window = r.window();
+        GPURender& render = r.render();
+        // the source RoD
+        OfxRectI srcRoD;
         Coords::toPixelEnclosing(_srcClip->getRegionOfDefinition(time), args.renderScale, _srcClip->getPixelAspectRatio(), &srcRoD);
-        getRoI(renderWindow, args.renderScale, params, &buffer);
-        OfxRectI window; // the pixels of renderWindow that the CPU's temporary image has
-        if ( !Coords::rectIntersection(buffer, dstRoD, &buffer) || !Coords::rectIntersection(renderWindow, buffer, &window) ) {
-            gpuFail("an empty buffer");
-        }
-        // the processed channels (render()'s cimg), and the alpha of the Alpha Threshold
-        const int procMask = (n == 1) ? (processA ? 1 : 0)
-                             : ( (processR ? 1 : 0) | (processG ? 2 : 0) | (processB ? 4 : 0) | ( (processA && n == 4) ? 8 : 0 ) );
-        const bool hasAlpha = renderHasAlphaChannel(n, processA);
+        // the alpha of the Alpha Threshold
+        const bool hasAlpha = renderHasAlphaChannel( n, r.processA() );
         // 1- the temporary image, unpremultiplied
-        const GPUBuffer tmp = render.scratch(buffer, n);
-        {
-            CImgBlurGPUPrepareParams pp;
-            std::memset( &pp, 0, sizeof(pp) );
-            pp.srcDesc = gSrc.desc();
-            pp.dstDesc = tmp.desc();
-            pp.edge = neumann ? OFXS_GPU_EDGE_NEAREST : OFXS_GPU_EDGE_BLACK;
-            pp.premult = cp.mm.premult;
-            pp.premultInvert = cp.mm.premultInvert;
-            pp.premultRule = cp.mm.premultRule;
-            render.launch( GPUKernels::CImgBlurKernels, "cimgBlurGPUPrepare", pp, { gSrc, ofxsGPUOutput(tmp) }, buffer );
-        }
+        const GPUBuffer& tmp = r.prepare(kernels, neumann ? OFXS_GPU_EDGE_NEAREST : OFXS_GPU_EDGE_BLACK);
         // 2- the blur (render(), blurStage(); ErodeBlur: erodeBlurStage()): skipped, with no Alpha Threshold, for a FIR
         // Gaussian too small to blur (except in Laplacian: blurIsSkipped()), and in ErodeBlur for sizes 0
         const OfxPointD size = blurSizes(params, args.renderScale);
@@ -2906,7 +2835,6 @@ public:
         const int quality = erodeBlur ? params.erodeQuality : params.quality;
         CImgBlurGPUFinishParams fp;
         std::memset( &fp, 0, sizeof(fp) );
-        fp.tmpDesc = tmp.desc();
         fp.thresholdChannel = -1;
         fp.procMask = blurs ? procMask : 0;
         fp.op = CIMG_BLUR_GPU_OP_BLUR;
@@ -2935,7 +2863,6 @@ public:
             yOut = gpuRunAxis(render, ay, 1, xImage, window, n, procMask, neumann);
         }
         const GPUBuffer& blurred = yOut ? *yOut : xImage;
-        fp.srcDesc = blurred.desc();
         if ( blurs && thresholdsAlpha(params, hasAlpha) ) {
             // alpha < the double threshold, in float: alpha < the smallest float not below it
             float t = static_cast<float>(params.alphaThreshold);
@@ -2945,18 +2872,8 @@ public:
             fp.thresholdChannel = (n == 1) ? 0 : 3;
             fp.threshold = t;
         }
-        // 3- the processed channels into the temporary image, over the window, then 4- premult, mask and mix
-        // (createTmpToDstCopier()) over the render window: black outside the window
-        fp.origDesc = gSrc.desc();
-        fp.maskDesc = gMask.desc();
-        fp.dstDesc = gDst.desc();
-        fp.finish.x1 = window.x1;
-        fp.finish.y1 = window.y1;
-        fp.finish.x2 = window.x2;
-        fp.finish.y2 = window.y2;
-        fp.mm = cp.mm;
-        render.launch( GPUKernels::CImgBlurKernels, "cimgBlurGPUFinishMaskMix", fp,
-                       { blurred, tmp, gSrc, gMask, ofxsGPUOutput(gDst) }, renderWindow );
+        // 3- and 4- the processed channels, then the premult, mask and mix
+        r.finish(kernels, fp, blurred);
     } // renderGPU
 
     // renderGPU(): what render() makes of the blurred channels (CImgBlurGPUFinishParams.op), with its parameters
@@ -4768,15 +4685,18 @@ public:
 
         if ( abort() ) { return; }
 
+        // the Erode size: a NaN in the structuring element gives NaN, whatever the render window (CImgMorpho.h)
         if ( params.erodeSize > 0 ) {
-            cimg.erode( (unsigned int)std::floor((std::max)(0., params.erodeSize / params.par) * args.renderScale.x) * 2 + 1,
-                       (unsigned int)std::floor((std::max)(0., params.erodeSize) * args.renderScale.y) * 2 + 1 );
+            cimgMorpho(cimg, /*erode=*/ true,
+                       (int)std::floor((std::max)(0., params.erodeSize / params.par) * args.renderScale.x),
+                       (int)std::floor((std::max)(0., params.erodeSize) * args.renderScale.y) );
         }
         if ( abort() ) { return; }
 
         if ( params.erodeSize < 0 ) {
-            cimg.dilate( (unsigned int)std::floor((std::max)(0., -params.erodeSize / params.par) * args.renderScale.x) * 2 + 1,
-                        (unsigned int)std::floor((std::max)(0., -params.erodeSize) * args.renderScale.y) * 2 + 1 );
+            cimgMorpho(cimg, /*erode=*/ false,
+                       (int)std::floor((std::max)(0., -params.erodeSize / params.par) * args.renderScale.x),
+                       (int)std::floor((std::max)(0., -params.erodeSize) * args.renderScale.y) );
         }
         if (params.edgeDetectNMS) {
             nms(cimg, grad[0], grad[1], separate);

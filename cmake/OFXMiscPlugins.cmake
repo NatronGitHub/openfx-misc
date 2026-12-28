@@ -248,7 +248,7 @@ ofxmisc_plugin(CImgDefocus DIR CImg/Defocus ID net.sf.cimg.CImgDefocus COMPONENT
 ofxmisc_plugin(CImgDenoise DIR CImg/Denoise ID net.sf.cimg.CImgDenoise COMPONENTS THREADS)
 ofxmisc_plugin(CImgDistance DIR CImg/Distance ID eu.cimg.Distance COMPONENTS THREADS)
 ofxmisc_plugin(CImgEqualize DIR CImg/Equalize ID net.sf.cimg.CImgEqualize COMPONENTS THREADS)
-ofxmisc_plugin(CImgErode DIR CImg/Erode ID net.sf.cimg.CImgErode COMPONENTS THREADS)
+ofxmisc_plugin(CImgErode DIR CImg/Erode ID net.sf.cimg.CImgErode COMPONENTS THREADS GPU GPU_KERNELS CImgErodeDilateKernels)
 ofxmisc_plugin(CImgErodeSmooth DIR CImg/ErodeSmooth ID net.sf.cimg.CImgErodeSmooth COMPONENTS THREADS)
 ofxmisc_plugin(CImgExpression DIR CImg/Expression ID net.sf.cimg.CImgExpression COMPONENTS THREADS FFT)
 ofxmisc_plugin(CImgFilterErode DIR CImg/FilterErode ID net.sf.cimg.CImgFilterErode COMPONENTS THREADS)

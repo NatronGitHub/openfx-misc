@@ -715,7 +715,7 @@ foreach(_t IN LISTS _cimg_targets)
   endif()
   supportext_add_sources(${_t} COMPONENTS ${_components}) # LUT: ChromaBlur, HistEQ
   get_target_property(_kernels ${_t} OFXMISC_GPU_KERNELS)
-  if(_kernels) # Blur 5's GPU kernels (ofxmisc_plugin GPU_KERNELS)
+  if(_kernels) # the GPU kernels of Blur 5 and CImgErode (ofxmisc_plugin GPU_KERNELS)
     foreach(_k IN LISTS _kernels)
       get_filename_component(_kname "${_k}" NAME)
       get_filename_component(_kdir "${PROJECT_SOURCE_DIR}/${_k}" DIRECTORY)

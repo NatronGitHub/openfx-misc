@@ -609,17 +609,17 @@ jobs:
         run: |
           .github/tools/rendertest.sh -j "$(( $(nproc) / 2 > 1 ? $(nproc) / 2 : 1 ))" install
       - name: GPU render test (OpenCL on PoCL)
-        # The plug-ins that render with OpenCL (Blur 5, Laplacian 5, Sharpen 5, Soften 5 and ErodeBlur 5; the
-        # other cases of these plug-ins render on the CPU), rendered again with hostDemo --gpu=opencl on
-        # PoCL's CPU device, which runs the same OpenCL C kernels as a GPU: each float output within a
+        # The plug-ins that render with OpenCL (Blur 5, Laplacian 5, Sharpen 5, Soften 5, ErodeBlur 5, ErodeCImg 3
+        # and DilateCImg 3; the other cases of these plug-ins render on the CPU), rendered again with hostDemo
+        # --gpu=opencl on PoCL's CPU device, which runs the same OpenCL C kernels as a GPU: each float output within a
         # relative 1e-5 (absolute floor 1e-6) of the CPU render, with the same NaN and infinities
         # (RENDERTEST_GPU=opencl); a few minutes. RENDERTEST_GPU_MIN: the renders that the GPU path
         # handles here; fewer would mean that it declined some, whose CPU retries compare equal
         timeout-minutes: 15
         env:
           RENDERTEST_GPU: opencl
-          RENDERTEST_GPU_MIN: 119
-          RENDERTEST_ONLY: ^(CImgBlur|CImgLaplacian|CImgSharpen|CImgSoften|ErodeBlur)( |$)
+          RENDERTEST_GPU_MIN: 182
+          RENDERTEST_ONLY: ^(CImgBlur|CImgLaplacian|CImgSharpen|CImgSoften|ErodeBlur|CImgErode|CImgDilate)( |$)
           OMP_NUM_THREADS: 2
         run: |
           .github/tools/rendertest.sh -j "$(( $(nproc) / 2 > 1 ? $(nproc) / 2 : 1 ))" install

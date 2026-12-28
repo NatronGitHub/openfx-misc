@@ -90,3 +90,20 @@ tests+=(
     "EdgeDetectCImg masked-out margin tile|eu.cimg.EdgeDetect|filter|float|tile+bounds=99,104,101,120+tol=1e-6+mean=0.1,0.2,0.3,0.5||-i Source=file:pe.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@84,84 output=0 --frames 0 --window 99,104,101,120"
     "EdgeDetectCImg 4 masked-out margin tile|eu.cimg.EdgeDetect|filter|float|tile+bounds=99,104,101,120+tol=1e-6+mean=0.1,0.2,0.3,0.5||-m 4 -i Source=file:pe.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@84,84 --frames 0 --window 99,104,101,120"
 )
+# #862, the Erode size gives NaN where its structuring element has a NaN, whatever the render window (erodenan.pfm,
+# see ErodeCImg.sh: G = NaN at (10,20), whose gradient is NaN from x 9 to 11): Erode Size 2 (radii 1 in x, after the
+# PAR, and 2 in y) and -2 (a dilation), Separate channels into the processed channels; the tiles across the NaN must
+# be the same region of the full render (CImg's erode() and dilate() kept or dropped the NaN depending on its
+# position in the line)
+for _x in 8 9 10 11 12; do
+    for _e in 2 -2; do
+        tests+=("EdgeDetectCImg Erode $_e NaN tile from x $_x|eu.cimg.EdgeDetect|filter|float|tile||--nonfinite-inputs -i Source=file:erodenan.pfm -i Mask=none output=0 multiChannel=0 erodeSize=$_e --frames 0 --window $_x,14,$((_x + 8)),26")
+    done
+done
+# the same with the NaN at the right end of the tile or of its buffer (tiles ending at x 9 to 13)
+for _x in 1 2 3 4 5; do
+    for _e in 2 -2; do
+        tests+=("EdgeDetectCImg Erode $_e NaN tile to x $((_x + 8))|eu.cimg.EdgeDetect|filter|float|tile||--nonfinite-inputs -i Source=file:erodenan.pfm -i Mask=none output=0 multiChannel=0 erodeSize=$_e --frames 0 --window $_x,14,$((_x + 8)),26")
+    done
+done
+unset _x _e
