@@ -67,6 +67,7 @@
 #include "ofxsProcessing.H"
 #include "ofxsCoords.h"
 #include "ofxsAnalysisScope.h" // InAnalysisScope, ProgressScope
+#include "ofxsClipPreferences.h" // ofxsClipsKeepOwnDepth, ofxsOutputFollowsClip
 #include "ofxsGrainAnalyze.h" // OFX::GrainFit::analyzeSample()
 #include "ofxsMacros.h"
 #include "ofxsMatrix2D.h" // Matrix3x3, ofxsMatScale
@@ -576,15 +577,6 @@ GrainPlugin::render(const RenderArguments& args)
     }
 }
 
-// The depth of a clip as Grain reads it: its own, or float for one that it doesn't read (half).
-static BitDepthEnum
-readDepth(const Clip& clip)
-{
-    const BitDepthEnum depth = clip.getUnmappedPixelDepth();
-
-    return ( (depth == eBitDepthUByte) || (depth == eBitDepthUShort) ) ? depth : eBitDepthFloat;
-}
-
 // The grain moves along z with the frame, continuously.
 // On a host that supports multiple clip depths and pixel aspect ratios, the Output has Source's
 // components, depth, pixel aspect ratio and premultiplication, so that connecting Sample or SampleClean,
@@ -594,52 +586,15 @@ readDepth(const Clip& clip)
 // RGB or RGBA that the host gives ("Optional input clips can always have their component types remapped";
 // OFX::GrainFit::analyzeSample() reads 8-bit, 16-bit and float, RGB and RGBA). On another host, the spec's
 // single depth and pixel aspect ratio mapping applies, and a Sample may change them, but the components and the
-// premultiplication are still set.
-// https://openfx.readthedocs.io/en/main/Reference/ofxClipPreferences.html: with
-// kOfxImageEffectPropSupportsMultipleClipDepths 0, "the host will transparently map all of an effect's
-// input and output clips to a single depth", "the deepest depth of any input clip", and likewise for the
-// pixel aspect ratios ("the smallest on all the inputs"); "If *both* the plugin and host set this to 1,
-// then the plugin can [...] specify how the host is to map each clip, including the output clip". In the
-// general context, "The output clip has its default components set to be: RGBA if any of the inputs is
-// RGBA", but "all input clips may be remapped, as can the output clip"; in the other contexts, "mandated
-// input clips cannot have their component types remapped, nor can the output". The plug-in sets the
-// premultiplication of the output, since the host's default comes from all the inputs. Grain has no paint
-// context, where "a plugin cannot change any of the pixel preferences of any of the clips".
+// premultiplication are still set. Source takes RGB and RGBA. The rules of the spec that this follows are quoted
+// in ofxsClipPreferences.h.
 void
 GrainPlugin::getClipPreferences(ClipPreferencesSetter& clipPreferences)
 {
     clipPreferences.setOutputFrameVarying(true);
     clipPreferences.setOutputHasContinuousSamples(true);
-    const ImageEffectHostDescription& host = *getImageEffectHostDescription();
-    if (host.supportsMultipleClipDepths) {
-        if ( _sampleClip->isConnected() ) {
-            clipPreferences.setClipBitDepth( *_sampleClip, readDepth(*_sampleClip) );
-        }
-        if ( _sampleCleanClip->isConnected() ) {
-            clipPreferences.setClipBitDepth( *_sampleCleanClip, readDepth(*_sampleCleanClip) );
-        }
-    }
-    if ( !_srcClip->isConnected() ) {
-        return;
-    }
-    // Source's own components, or RGBA, to which the host maps the others (Source takes RGB and RGBA): the
-    // Output's, set in the general context (in the filter context, the Output has Source's components already)
-    const PixelComponentEnum comps = (_srcClip->getUnmappedPixelComponents() == ePixelComponentRGB) ?
-                                     ePixelComponentRGB : ePixelComponentRGBA;
-    if (getContext() == eContextGeneral) {
-        clipPreferences.setClipComponents(*_srcClip, comps);
-        clipPreferences.setClipComponents(*_dstClip, comps);
-    }
-    // Source's premultiplication: an RGB output is opaque
-    clipPreferences.setOutputPremultiplication( (comps == ePixelComponentRGB) ? eImageOpaque : _srcClip->getPreMultiplication() );
-    if (host.supportsMultipleClipDepths) {
-        const BitDepthEnum depth = readDepth(*_srcClip);
-        clipPreferences.setClipBitDepth(*_srcClip, depth);
-        clipPreferences.setClipBitDepth(*_dstClip, depth);
-    }
-    if (host.supportsMultipleClipPARs) {
-        clipPreferences.setPixelAspectRatio( *_dstClip, _srcClip->getPixelAspectRatio() );
-    }
+    ofxsClipsKeepOwnDepth(*this, clipPreferences, {_sampleClip, _sampleCleanClip});
+    ofxsOutputFollowsClip(*this, clipPreferences, *_srcClip, *_dstClip);
 }
 
 void
