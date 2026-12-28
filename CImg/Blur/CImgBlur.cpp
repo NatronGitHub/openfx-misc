@@ -1584,12 +1584,13 @@ hasSharpenMinMax(BlurPluginEnum blurPlugin,
 }
 
 // true if the plug-in version renders on the GPU (CImgBlurPlugin::renderGPU()): the latest majors of Blur,
-// Laplacian, Sharpen and Soften (the FIR family); their older versions render on the CPU only
+// Laplacian, Sharpen, Soften (the FIR family) and ErodeBlur; their older versions render on the CPU only
 inline bool
 hasGPURender(BlurPluginEnum blurPlugin,
              int majorVersion)
 {
-    return hasFIRGaussian(blurPlugin, majorVersion);
+    return hasFIRGaussian(blurPlugin, majorVersion) ||
+           (blurPlugin == eBlurPluginErodeBlur && majorVersion >= kPluginVersionMajorErodeBlur);
 }
 
 // ErodeBlur version 5 (#433, #491): the erosion radii along x and y (in pixels, at the render scale), the
@@ -2435,7 +2436,8 @@ public:
         }
         if ( (paramName == kParamFilter) || (paramName == kParamOrderX) || (paramName == kParamOrderY) ||
              (paramName == kParamBoundary) || (paramName == kParamSharpenSoftenAmount) ||
-             (paramName == kParamSharpenSoftenMinimum) || (paramName == kParamSharpenSoftenMaximum) ) {
+             (paramName == kParamSharpenSoftenMinimum) || (paramName == kParamSharpenSoftenMaximum) ||
+             (paramName == kParamErodeBlur) ) {
             updateGPUSupport();
         }
     }
@@ -2505,16 +2507,41 @@ public:
         return std::abs(amount) <= bound && std::abs(minimum) <= bound && std::abs(maximum) <= bound; // false for NaN
     }
 
+    // ErodeBlur version 5: true for remap thresholds (erodeBlurThresholds()) that setGPUOp() can convert to float:
+    // t0, t1 and t1 - t0 within the float range, false for NaN. A Blur below about -1e39 makes one beyond it, and
+    // renders on the CPU.
+    static bool gpuThresholds(const ErodeBlurThresholds& remap)
+    {
+        return std::abs(remap.t0) <= FLT_MAX && std::abs(remap.t1) <= FLT_MAX &&
+               std::abs(remap.t1 - remap.t0) <= FLT_MAX; // false for NaN
+    }
+
+    // ErodeBlur version 5, the instance's GPU support: a Blur of magnitude at most 1e30 keeps the thresholds (whose
+    // step is less than 0.39 per unit of Blur, dilationThresholds()) far within the float range at any size;
+    // renderGPU() checks them at each render (gpuThresholds())
+    static bool gpuErodeBlur(double blur)
+    {
+        constexpr double bound = 1e30;
+
+        return std::abs(blur) <= bound; // false for NaN
+    }
+
     // hasGPURender(): the instance declares the GPU APIs only where renderGPU() can use them (the parameters'
-    // current values and the source's components; an animated parameter is checked again at each render)
+    // current values and the source's components; an animated parameter is checked again at each render).
+    // ErodeBlur version 5 always blurs with the FIR Gaussian and the nearest boundary, and checks only its Blur.
     void updateGPUSupport()
     {
         if (!_gpuRender) {
             return;
         }
-        const auto filter = ofxsChoiceToEnum(_filter->getValue(), _lastFilter);
-        bool ok = filter && gpuFilter( *filter, _orderX ? _orderX->getValue() : 0, _orderY ? _orderY->getValue() : 0,
-                                       _boundary ? _boundary->getValue() : 1 );
+        bool ok = true;
+        if (_blurPlugin == eBlurPluginErodeBlur) {
+            ok = gpuErodeBlur( _erodeBlur->getValue() );
+        } else {
+            const auto filter = ofxsChoiceToEnum(_filter->getValue(), _lastFilter);
+            ok = filter && gpuFilter( *filter, _orderX ? _orderX->getValue() : 0, _orderY ? _orderY->getValue() : 0,
+                                      _boundary ? _boundary->getValue() : 1 );
+        }
         if (_sharpenSoftenMinMax) {
             ok = ok && gpuSharpenSoften( _sharpenSoftenAmount->getValue(), _sharpenSoftenMinimum->getValue(),
                                          _sharpenSoftenMaximum->getValue() );
@@ -2749,8 +2776,8 @@ public:
     // hasGPURender() on the GPU (SupportExt/doc/gpu-layer.md, CImgBlur.md section 10): the steps of
     // CImgFilterPluginHelper::render() (the temporary image, unpremultiplied, then the processed channels, then the
     // premult, mask and mix) and of render() (the blur along x, then along y, then Laplacian's difference, Sharpen's
-    // and Soften's change, or the Alpha Threshold), for the filters of gpuFilter(). Throws a GPUError, and the host
-    // renders on the CPU, where the parameters or the images need the CPU.
+    // and Soften's change, ErodeBlur's remap or the Alpha Threshold), for the filters of gpuFilter(). Throws a
+    // GPUError, and the host renders on the CPU, where the parameters or the images need the CPU.
     virtual void renderGPU(const RenderArguments &args) OVERRIDE FINAL
     {
         const GPUApiEnum api = ofxsGPUApiFromArgs(args);
@@ -2772,8 +2799,18 @@ public:
         }
         CImgBlurParams params{};
         getValuesAtTime(time, params);
-        if ( params.unknownChoice || !usesQuality(params) ||
-             !gpuFilter(params.filter, params.orderX, params.orderY, params.boundary_i) ||
+        const bool erodeBlur = (_blurPlugin == eBlurPluginErodeBlur); // version 5: erodeBlurStage()
+        // ErodeBlur: the remap thresholds of erodeBlurStage() (none for sizes 0, which skip the remap)
+        ErodeBlurThresholds remap{0., 0.};
+        if (erodeBlur) {
+            const ErodeBlurGeometry g = erodeGeometry(params, args.renderScale);
+            if (g.radius() > 0.) {
+                remap = erodeBlurThresholds(g.radius(), params.erodeBlur, g.erode);
+            }
+        }
+        if ( params.unknownChoice || ( erodeBlur && !gpuThresholds(remap) ) ||
+             ( !erodeBlur && ( !usesQuality(params) ||
+                               !gpuFilter(params.filter, params.orderX, params.orderY, params.boundary_i) ) ) ||
              ( _sharpenSoftenMinMax &&
                !gpuSharpenSoften(params.sharpenSoftenAmount, params.sharpenSoftenMinimum, params.sharpenSoftenMaximum) ) ) {
             gpuFail("parameters that render on the CPU");
@@ -2860,11 +2897,13 @@ public:
             pp.premultRule = cp.mm.premultRule;
             render.launch( GPUKernels::CImgBlurKernels, "cimgBlurGPUPrepare", pp, { gSrc, ofxsGPUOutput(tmp) }, buffer );
         }
-        // 2- the blur (render(), blurStage()): skipped, with no Alpha Threshold, for a FIR Gaussian too small to blur
-        // (except in Laplacian: blurIsSkipped())
+        // 2- the blur (render(), blurStage(); ErodeBlur: erodeBlurStage()): skipped, with no Alpha Threshold, for a FIR
+        // Gaussian too small to blur (except in Laplacian: blurIsSkipped()), and in ErodeBlur for sizes 0
         const OfxPointD size = blurSizes(params, args.renderScale);
         const bool blurs = (procMask != 0) &&
-                           !blurIsSkipped(params.filter, size.x, params.orderX, size.y, params.orderY, 1.);
+                           ( erodeBlur ? (size.x > 0. || size.y > 0.) :
+                             !blurIsSkipped(params.filter, size.x, params.orderX, size.y, params.orderY, 1.) );
+        const int quality = erodeBlur ? params.erodeQuality : params.quality;
         CImgBlurGPUFinishParams fp;
         std::memset( &fp, 0, sizeof(fp) );
         fp.tmpDesc = tmp.desc();
@@ -2872,15 +2911,15 @@ public:
         fp.procMask = blurs ? procMask : 0;
         fp.op = CIMG_BLUR_GPU_OP_BLUR;
         if (blurs) {
-            setGPUOp(params, fp);
+            setGPUOp(params, remap, fp);
         }
         OfxRectI yIn = window; // the rows of the x pass's output that the y pass reads
         GPUAxis ax{GPUAxis::Kind::eIdentity, 1, 0, {}, 0, 0};
         GPUAxis ay = ax;
         if ( blurs && ( (size.x > 0.) || (size.y > 0.) ) ) {
             // reducedBlur() (with sizes of 0, CImg's box filter of the sampled filters is the identity)
-            ax = gpuAxis(params.filter, size.x, params.quality, buffer.x1, buffer.x2, srcRoD.x1, srcRoD.x2);
-            ay = gpuAxis(params.filter, size.y, params.quality, buffer.y1, buffer.y2, srcRoD.y1, srcRoD.y2);
+            ax = gpuAxis(params.filter, size.x, quality, buffer.x1, buffer.x2, srcRoD.x1, srcRoD.x2);
+            ay = gpuAxis(params.filter, size.y, quality, buffer.y1, buffer.y2, srcRoD.y1, srcRoD.y2);
             int r1, r2;
             gpuAxisReads(ay, window.y1, window.y2, &r1, &r2);
             yIn.y1 = r1;
@@ -2921,8 +2960,10 @@ public:
     } // renderGPU
 
     // renderGPU(): what render() makes of the blurred channels (CImgBlurGPUFinishParams.op), with its parameters
-    // computed in double as render() computes them
+    // computed in double as render() computes them; remap is ErodeBlur's thresholds, within the float range
+    // (gpuThresholds())
     void setGPUOp(const CImgBlurParams& params,
+                  const ErodeBlurThresholds& remap,
                   CImgBlurGPUFinishParams& fp) const
     {
         if (_blurPlugin == eBlurPluginLaplacian) {
@@ -2940,6 +2981,28 @@ public:
             fp.minimumLo = minimum.lo;
             fp.maximumHi = maximum.hi;
             fp.maximumLo = maximum.lo;
+        } else if (_blurPlugin == eBlurPluginErodeBlur) {
+            // erodeBlurStage(): the thresholds of erodeBlurRemap() with stepIfCrossed
+            fp.op = CIMG_BLUR_GPU_OP_REMAP;
+            float t0 = static_cast<float>(remap.t0);
+            if (static_cast<double>(t0) < remap.t0) {
+                t0 = std::nextafter( t0, std::numeric_limits<float>::infinity() );
+            }
+            float t1 = static_cast<float>(remap.t1);
+            if (static_cast<double>(t1) > remap.t1) {
+                t1 = std::nextafter( t1, -std::numeric_limits<float>::infinity() );
+            }
+            fp.t0Above = t0;
+            fp.t1Below = t1;
+            fp.crossed = (remap.t1 <= remap.t0) ? 1 : 0;
+            // t0 = hi + mid + lo exactly (each difference is exact in double)
+            fp.t0Hi = static_cast<float>(remap.t0);
+            const double r1 = remap.t0 - fp.t0Hi;
+            fp.t0Mid = static_cast<float>(r1);
+            fp.t0Lo = static_cast<float>(r1 - fp.t0Mid);
+            const OfxsGPUWeight range = ofxsGPUSplitWeight(remap.t1 - remap.t0, 0);
+            fp.rangeHi = range.hi;
+            fp.rangeLo = range.lo;
         }
     }
 
@@ -5841,7 +5904,7 @@ CImgBloomPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle
 //
 // CImgErodeBlurPluginFactory
 //
-mDeclarePluginFactoryVersioned(CImgErodeBlurPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(CImgErodeBlurPluginFactory, {ofxsThreadSuiteCheck(); ofxsGPULoad();}, {ofxsGPUUnload();});
 
 template<unsigned int majorVersion>
 void

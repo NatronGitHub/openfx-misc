@@ -18,7 +18,7 @@
  * ***** END LICENSE BLOCK ***** */
 
 /*
- * The GPU kernels of Blur 5, Laplacian 5, Sharpen 5 and Soften 5, in SupportExt's kernel dialect
+ * The GPU kernels of Blur 5, Laplacian 5, Sharpen 5, Soften 5 and ErodeBlur 5, in SupportExt's kernel dialect
  * (doc/gpu-layer.md, Section 3): the passes of CImgFilterPluginHelper::render() and of the FIR Gaussian and the
  * sampled Box, Triangle and Quadratic filters of CImgBlur.cpp, with the Quality (reducedBlurAxis(): reduce, blur,
  * enlarge), and the per-pixel steps that render() applies after the blur. The CPU computes the sums of each axis in
@@ -479,6 +479,35 @@ cimgBlurGPUSharpen(OFXS_GPU_CONSTANT const CImgBlurGPUFinishParams* p,
     return ofxsGPUFFToFloat(r);
 }
 
+// ErodeBlur version 5, erodeBlurRemap() with stepIfCrossed: 0 below t0, 1 above t1 or if t1 <= t0, else
+// (b - t0) / (t1 - t0), computed in double on the CPU and rounded to float once; here b - t0 is computed in
+// float-float (t0 = t0Hi + t0Mid + t0Lo: b - t0Hi is exact, the two other terms are double-word additions, within
+// about 2^-47 relative, exact when b is near t0), and the quotient is refined once (q1 + (n - q1 range) / range),
+// which leaves an error far below a float ulp whatever the accuracy of the device's division
+OFXS_GPU_FUNC float
+cimgBlurGPURemap(OFXS_GPU_CONSTANT const CImgBlurGPUFinishParams* p,
+                 float b)
+{
+    if (b < p->t0Above) {
+        return 0.f;
+    }
+    if ( (b > p->t1Below) || p->crossed ) {
+        return 1.f;
+    }
+    if ( isnan(b) ) {
+        return OFXS_GPU_NAN;
+    }
+    OfxsGPUFF n = ofxsGPUTwoSum(b, -p->t0Hi);
+    n = ofxsGPUFFAdd( n, ofxsGPUMakeFF(-p->t0Mid, 0.f) );
+    n = ofxsGPUFFAdd( n, ofxsGPUMakeFF(-p->t0Lo, 0.f) );
+    const OfxsGPUFF range = ofxsGPUMakeFF(p->rangeHi, p->rangeLo);
+    const float q1 = n.hi / range.hi;
+    const OfxsGPUFF e = cimgBlurGPUFFMulAdd( n, cimgBlurGPUFFNeg(range), ofxsGPUMakeFF(q1, 0.f) );
+    const float q2 = ofxsGPUFFToFloat(e) / range.hi;
+
+    return ofxsGPUFFToFloat( ofxsGPUTwoSum(q1, q2) );
+}
+
 // render()'s last steps (CImgBlurGPUFinishParams): buffers 1 src (the blurred image, float), 2 tmp (float), 3 orig,
 // 4 mask, 5 dst
 OFXS_GPU_KERNEL(cimgBlurGPUFinishMaskMix)(OFXS_GPU_ARG_PARAMS(CImgBlurGPUFinishParams, p),
@@ -512,6 +541,8 @@ OFXS_GPU_KERNEL(cimgBlurGPUFinishMaskMix)(OFXS_GPU_ARG_PARAMS(CImgBlurGPUFinishP
                 v[c] = a - b;
             } else if (p->op == CIMG_BLUR_GPU_OP_SHARPEN) {
                 v[c] = cimgBlurGPUSharpen(p, a, b);
+            } else if (p->op == CIMG_BLUR_GPU_OP_REMAP) {
+                v[c] = cimgBlurGPURemap(p, b);
             } else {
                 v[c] = b;
             }
