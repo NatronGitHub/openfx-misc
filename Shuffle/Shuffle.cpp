@@ -40,10 +40,8 @@ using namespace OFX;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
-// the error of a channel menu that names a layer or channel that its input lacks, posted by the render and by
-// getClipComponents() as soon as the layer goes missing
-const char kMessageMissingChannels[] = "Cannot find requested channels in input";
-// the same for the output layer menu
+// the error of the output layer menu that names a layer that its input lacks, posted by the render and by
+// getClipComponents() as soon as the layer goes missing (that of a channel menu is kMultiPlaneMessageMissingChannels)
 const char kMessageMissingOutputLayer[] = "Cannot find the requested output layer";
 
 #define kPluginName "ShuffleOFX"
@@ -884,7 +882,7 @@ ShufflePlugin::getClipComponents(const ClipComponentsArguments& args,
     const int dstNComps = dstPlane.isColorPlane() ? _dstClip->getPixelComponentCount() : dstPlane.getNumComponents();
     for (int i = 0; i < dstNComps; ++i) {
         MultiPlane::ImagePlaneDesc plane;
-        if ( !request( (dstNComps == 1) ? _channelParam[3] : _channelParam[i], &plane, kMessageMissingChannels ) ) {
+        if ( !request( (dstNComps == 1) ? _channelParam[3] : _channelParam[i], &plane, kMultiPlaneMessageMissingChannels ) ) {
             return kOfxStatFailed;
         }
     }
@@ -1290,7 +1288,7 @@ ShufflePlugin::setupAndProcessMultiPlane(MultiPlaneShufflerBase & processor,
         MultiPlane::ImagePlaneDesc plane;
         MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(time, dstNComps == 1 ? _channelParam[3]->getName() : _channelParam[i]->getName(), &clip, &plane, &p.channelIndex);
         if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
-            setPersistentMessage(Message::eMessageError, "", kMessageMissingChannels);
+            setPersistentMessage(Message::eMessageError, "", kMultiPlaneMessageMissingChannels);
             throwSuiteStatusException(kOfxStatFailed);
             return;
         }

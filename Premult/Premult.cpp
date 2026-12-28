@@ -43,10 +43,6 @@ using namespace MultiPlane;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
-// the error of a channel menu that names a layer or channel that its input lacks, posted by the render and by
-// getClipComponents() as soon as the layer goes missing
-const char kMessageMissingChannels[] = "Cannot find requested channels in input";
-
 #define kPluginPremultName "PremultOFX"
 #define kPluginPremultGrouping "Merge"
 #define kPluginPremultDescription \
@@ -540,7 +536,7 @@ PremultPlugin<isPremult>::fetchSourceAndOutputImage(const RenderArguments &args,
             int channelIndex = -1;
             MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(args.time, _inputPlane->getName(), &clip, &plane, &channelIndex);
             if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
-                setPersistentMessage(Message::eMessageError, "", kMessageMissingChannels);
+                setPersistentMessage(Message::eMessageError, "", kMultiPlaneMessageMissingChannels);
                 throwSuiteStatusException(kOfxStatFailed);
             } else if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedAllPlanes) {
                 assert(!args.planes.front().empty());
@@ -582,7 +578,7 @@ PremultPlugin<isPremult>::fetchPremultChannelImage(const RenderArguments &args, 
             OFX::Clip* clip = 0;
             MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(args.time, _premult->getName(), &clip, &srcPlane, channelIndex);
             if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
-                setPersistentMessage(Message::eMessageError, "", kMessageMissingChannels);
+                setPersistentMessage(Message::eMessageError, "", kMultiPlaneMessageMissingChannels);
                 throwSuiteStatusException(kOfxStatFailed);
             } else if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedConstant1) {
                 *fillWith1IfNoImage = true;
@@ -657,7 +653,7 @@ PremultPlugin<isPremult>::getClipComponents(const ClipComponentsArguments& args,
         if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
             // the render's error, as soon as the layer goes missing: a host may render nothing once this action
             // fails (Natron takes its default planes and calls the render, which posts it again)
-            setPersistentMessage(Message::eMessageError, "", kMessageMissingChannels);
+            setPersistentMessage(Message::eMessageError, "", kMultiPlaneMessageMissingChannels);
             return kOfxStatFailed;
         } else if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedChannelInPlane) {
             premultChannelOfxPlane = MultiPlane::ImagePlaneDesc::mapPlaneToOFXPlaneString(premultPlane);
@@ -672,7 +668,7 @@ PremultPlugin<isPremult>::getClipComponents(const ClipComponentsArguments& args,
         OFX::Clip* clip = 0;
         MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(args.time, _inputPlane->getName(), &clip, &rgbPlane, &channelIndex);
         if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
-            setPersistentMessage(Message::eMessageError, "", kMessageMissingChannels);
+            setPersistentMessage(Message::eMessageError, "", kMultiPlaneMessageMissingChannels);
             return kOfxStatFailed;
         } else if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedPlane) {
             std::string ofxDstPlane = MultiPlane::ImagePlaneDesc::mapPlaneToOFXPlaneString(rgbPlane);

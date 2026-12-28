@@ -1838,13 +1838,9 @@ VectorBlurPlugin::getClipComponents(const ClipComponentsArguments& args,
 
     OfxStatus stat = kOfxStatReplyDefault;
     if (_uvClip) {
-        stat = MultiPlaneEffect::getClipComponents(args, clipComponents);
-        if (stat == kOfxStatFailed) {
-            // a channel menu names a layer that the UV input lacks: the render's error, as soon as the layer
-            // goes missing (a host may render nothing once this action fails; Natron calls the render all the same)
-            setPersistentMessage(Message::eMessageError, "", kMessageMissingChannels);
-        }
-        clipComponents.setPassThroughClip(_srcClip, args.time, args.view);
+        // a channel menu that names a layer that the UV input lacks posts the render's error, as soon as the
+        // layer goes missing
+        stat = getClipComponentsWithMissingMessage(args, clipComponents, _srcClip, kMessageMissingChannels);
     }
 
     return stat;

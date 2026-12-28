@@ -92,10 +92,6 @@ using namespace OFX;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
-// the error of a channel menu that names a layer or channel that its input lacks, posted by the render and by
-// getClipComponents() as soon as the layer goes missing
-const char kMessageMissingChannels[] = "Cannot find requested channels in input";
-
 #define kPluginIDistortName "IDistortOFX"
 #define kPluginIDistortGrouping "Transform"
 #define kPluginIDistortDescription \
@@ -4025,7 +4021,7 @@ DistortionPlugin::fetchUVPlanes(const RenderArguments &args,
         MultiPlane::ImagePlaneDesc plane;
         MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(time, _uvChannels[i]->getName(), &clip, &plane, &p.channelIndex);
         if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
-            setPersistentMessage(Message::eMessageError, "", kMessageMissingChannels);
+            setPersistentMessage(Message::eMessageError, "", kMultiPlaneMessageMissingChannels);
             throwSuiteStatusException(kOfxStatFailed);
         }
 
@@ -5393,13 +5389,9 @@ DistortionPlugin::getClipComponents(const ClipComponentsArguments& args,
 
     OfxStatus stat = kOfxStatReplyDefault;
     if (_uvClip) {
-        stat = MultiPlaneEffect::getClipComponents(args, clipComponents);
-        if (stat == kOfxStatFailed) {
-            // a UV channel menu names a layer that the UV input lacks: the render's error, as soon as the layer
-            // goes missing (a host may render nothing once this action fails; Natron calls the render all the same)
-            setPersistentMessage(Message::eMessageError, "", kMessageMissingChannels);
-        }
-        clipComponents.setPassThroughClip(_srcClip, args.time, args.view);
+        // a UV channel menu that names a layer that the UV input lacks posts the render's error
+        // (kMultiPlaneMessageMissingChannels), as soon as the layer goes missing
+        stat = getClipComponentsWithMissingMessage(args, clipComponents, _srcClip);
     }
     return stat;
 } // getClipComponents
