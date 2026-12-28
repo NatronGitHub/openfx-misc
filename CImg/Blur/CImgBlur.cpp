@@ -1583,6 +1583,15 @@ hasSharpenMinMax(BlurPluginEnum blurPlugin,
     return (blurPlugin == eBlurPluginSharpen || blurPlugin == eBlurPluginSoften) && hasFIRGaussian(blurPlugin, majorVersion);
 }
 
+// true if the plug-in version renders on the GPU (CImgBlurPlugin::renderGPU()): the latest majors of Blur,
+// Laplacian, Sharpen and Soften (the FIR family); their older versions render on the CPU only
+inline bool
+hasGPURender(BlurPluginEnum blurPlugin,
+             int majorVersion)
+{
+    return hasFIRGaussian(blurPlugin, majorVersion);
+}
+
 // ErodeBlur version 5 (#433, #491): the erosion radii along x and y (in pixels, at the render scale), the
 // sizes of the FIR Gaussian blur (makeFirKernel) along x and y, and erosion or dilation
 struct ErodeBlurGeometry
@@ -2222,7 +2231,7 @@ private:
         , _edgeDetectV5(blurPlugin == eBlurPluginEdgeDetect && majorVersion >= kPluginVersionMajorEdgeDetect)
         , _edgeDetectWrapper(edgeDetectWrapper)
         , _laplacianSizeZeroIdentity(blurPlugin == eBlurPluginLaplacian && majorVersion >= kPluginVersionMajorFIR)
-        , _gpuBlur(blurPlugin == eBlurPluginBlur && majorVersion >= kPluginVersionMajorFIR)
+        , _gpuRender( hasGPURender(blurPlugin, majorVersion) )
         , _sharpenSoftenAmount(NULL)
         , _sharpenSoftenMinimum(NULL)
         , _sharpenSoftenMaximum(NULL)
@@ -2425,7 +2434,8 @@ public:
             updateQualityEnabled();
         }
         if ( (paramName == kParamFilter) || (paramName == kParamOrderX) || (paramName == kParamOrderY) ||
-             (paramName == kParamBoundary) ) {
+             (paramName == kParamBoundary) || (paramName == kParamSharpenSoftenAmount) ||
+             (paramName == kParamSharpenSoftenMinimum) || (paramName == kParamSharpenSoftenMaximum) ) {
             updateGPUSupport();
         }
     }
@@ -2439,12 +2449,12 @@ public:
         }
     }
 
-    // Blur version 5: the GPU layer keeps the buffers of finished renders for reuse (OpenCL) until the next render or
+    // hasGPURender(): the GPU layer keeps the buffers of finished renders for reuse (OpenCL) until the next render or
     // the unload; a purge releases them
     virtual void purgeCaches() OVERRIDE FINAL
     {
         CImgFilterPluginHelper<CImgBlurParams, false>::purgeCaches();
-        if (_gpuBlur) {
+        if (_gpuRender) {
             ofxsGPUPurge();
         }
     }
@@ -2463,15 +2473,15 @@ public:
         _blurQuality->setEnabled(fir && noDerivative);
     }
 
-    // Blur version 5: the GPU APIs of renderGPU()
+    // hasGPURender(): the GPU APIs of renderGPU()
     static GPUApiSet gpuApis()
     {
         return GPUApiSet{GPUApiEnum::eGPUApiOpenCL, GPUApiEnum::eGPUApiMetal};
     }
 
-    // Blur version 5: true for the filters that renderGPU() computes: those of usesQuality() (the FIR Gaussian, and
-    // the sampled Box, Triangle and Quadratic, without derivatives), with the Black or Nearest boundary; the
-    // recursive Gaussians, the derivatives and the Periodic boundary render on the CPU
+    // The FIR family, version 5: true for the filters that renderGPU() computes: those of usesQuality() (the FIR
+    // Gaussian, and the sampled Box, Triangle and Quadratic, without derivatives), with the Black or Nearest boundary;
+    // the recursive Gaussians, the derivatives and the Periodic boundary render on the CPU
     static bool gpuFilter(FilterEnum filter,
                           int orderX,
                           int orderY,
@@ -2483,16 +2493,33 @@ public:
         return sampled && orderX == 0 && orderY == 0 && (boundary == 0 || boundary == 1);
     }
 
-    // Blur version 5: the instance declares the GPU APIs only where renderGPU() can use them (the parameters'
+    // Sharpen and Soften version 5: true for the Amount, Minimum and Maximum that renderGPU() computes, finite and of
+    // magnitude at most 2^20, so that only the difference of cimgBlurGPUSharpen() (CImgBlurKernels.h) can overflow;
+    // larger values render on the CPU
+    static bool gpuSharpenSoften(double amount,
+                                 double minimum,
+                                 double maximum)
+    {
+        constexpr double bound = 1048576.; // 2^20
+
+        return std::abs(amount) <= bound && std::abs(minimum) <= bound && std::abs(maximum) <= bound; // false for NaN
+    }
+
+    // hasGPURender(): the instance declares the GPU APIs only where renderGPU() can use them (the parameters'
     // current values and the source's components; an animated parameter is checked again at each render)
     void updateGPUSupport()
     {
-        if (!_gpuBlur) {
+        if (!_gpuRender) {
             return;
         }
         const auto filter = ofxsChoiceToEnum(_filter->getValue(), _lastFilter);
-        const bool ok = filter && gpuFilter( *filter, _orderX->getValue(), _orderY->getValue(), _boundary->getValue() ) &&
-                        ( !_srcClip || (_srcClip->getPixelComponents() != ePixelComponentXY) );
+        bool ok = filter && gpuFilter( *filter, _orderX ? _orderX->getValue() : 0, _orderY ? _orderY->getValue() : 0,
+                                       _boundary ? _boundary->getValue() : 1 );
+        if (_sharpenSoftenMinMax) {
+            ok = ok && gpuSharpenSoften( _sharpenSoftenAmount->getValue(), _sharpenSoftenMinimum->getValue(),
+                                         _sharpenSoftenMaximum->getValue() );
+        }
+        ok = ok && ( !_srcClip || (_srcClip->getPixelComponents() != ePixelComponentXY) );
         ofxsGPUSetInstanceSupport( *this, ok ? gpuApis() : GPUApiSet() );
     }
 
@@ -2719,15 +2746,15 @@ public:
         return result;
     }
 
-    // Blur version 5 on the GPU (SupportExt/doc/gpu-layer.md, CImgBlur.md section 10): the steps of
+    // hasGPURender() on the GPU (SupportExt/doc/gpu-layer.md, CImgBlur.md section 10): the steps of
     // CImgFilterPluginHelper::render() (the temporary image, unpremultiplied, then the processed channels, then the
-    // premult, mask and mix) and of render() (the blur along x, then along y, then the Alpha Threshold), for the
-    // filters of gpuFilter(). Throws a GPUError, and the host renders on the CPU, where the parameters or the images
-    // need the CPU.
+    // premult, mask and mix) and of render() (the blur along x, then along y, then Laplacian's difference, Sharpen's
+    // and Soften's change, or the Alpha Threshold), for the filters of gpuFilter(). Throws a GPUError, and the host
+    // renders on the CPU, where the parameters or the images need the CPU.
     virtual void renderGPU(const RenderArguments &args) OVERRIDE FINAL
     {
         const GPUApiEnum api = ofxsGPUApiFromArgs(args);
-        if (!_gpuBlur || api == GPUApiEnum::eGPUApiNone) {
+        if (!_gpuRender || api == GPUApiEnum::eGPUApiNone) {
             gpuFail("this plug-in renders on the CPU");
         }
         const double time = args.time;
@@ -2746,7 +2773,9 @@ public:
         CImgBlurParams params{};
         getValuesAtTime(time, params);
         if ( params.unknownChoice || !usesQuality(params) ||
-             !gpuFilter(params.filter, params.orderX, params.orderY, params.boundary_i) ) {
+             !gpuFilter(params.filter, params.orderX, params.orderY, params.boundary_i) ||
+             ( _sharpenSoftenMinMax &&
+               !gpuSharpenSoften(params.sharpenSoftenAmount, params.sharpenSoftenMinimum, params.sharpenSoftenMaximum) ) ) {
             gpuFail("parameters that render on the CPU");
         }
         assert(_supportsComponentRemapping && _supportsTiles);
@@ -2831,16 +2860,20 @@ public:
             pp.premultRule = cp.mm.premultRule;
             render.launch( GPUKernels::CImgBlurKernels, "cimgBlurGPUPrepare", pp, { gSrc, ofxsGPUOutput(tmp) }, buffer );
         }
-        // 2- the blur (render(), blurStage()): skipped for a FIR Gaussian too small to blur, with no Alpha Threshold
+        // 2- the blur (render(), blurStage()): skipped, with no Alpha Threshold, for a FIR Gaussian too small to blur
+        // (except in Laplacian: blurIsSkipped())
         const OfxPointD size = blurSizes(params, args.renderScale);
         const bool blurs = (procMask != 0) &&
-                           !( (params.filter == eFilterGaussianFIR) && firGaussianRadius(size.x) == 0 &&
-                              firGaussianRadius(size.y) == 0 );
+                           !blurIsSkipped(params.filter, size.x, params.orderX, size.y, params.orderY, 1.);
         CImgBlurGPUFinishParams fp;
         std::memset( &fp, 0, sizeof(fp) );
         fp.tmpDesc = tmp.desc();
         fp.thresholdChannel = -1;
         fp.procMask = blurs ? procMask : 0;
+        fp.op = CIMG_BLUR_GPU_OP_BLUR;
+        if (blurs) {
+            setGPUOp(params, fp);
+        }
         OfxRectI yIn = window; // the rows of the x pass's output that the y pass reads
         GPUAxis ax{GPUAxis::Kind::eIdentity, 1, 0, {}, 0, 0};
         GPUAxis ay = ax;
@@ -2886,6 +2919,29 @@ public:
         render.launch( GPUKernels::CImgBlurKernels, "cimgBlurGPUFinishMaskMix", fp,
                        { blurred, tmp, gSrc, gMask, ofxsGPUOutput(gDst) }, renderWindow );
     } // renderGPU
+
+    // renderGPU(): what render() makes of the blurred channels (CImgBlurGPUFinishParams.op), with its parameters
+    // computed in double as render() computes them
+    void setGPUOp(const CImgBlurParams& params,
+                  CImgBlurGPUFinishParams& fp) const
+    {
+        if (_blurPlugin == eBlurPluginLaplacian) {
+            if ( !laplacianIsIdentity(params) ) {
+                fp.op = CIMG_BLUR_GPU_OP_LAPLACIAN;
+            }
+        } else if (_sharpenSoftenMinMax) {
+            fp.op = CIMG_BLUR_GPU_OP_SHARPEN; // cimgBlurGPUSharpen()
+            const OfxsGPUWeight amount = ofxsGPUSplitWeight(params.sharpenSoftenAmount, 0);
+            const OfxsGPUWeight minimum = ofxsGPUSplitWeight(params.sharpenSoftenMinimum, 0);
+            const OfxsGPUWeight maximum = ofxsGPUSplitWeight(params.sharpenSoftenMaximum, 0);
+            fp.amountHi = amount.hi;
+            fp.amountLo = amount.lo;
+            fp.minimumHi = minimum.hi;
+            fp.minimumLo = minimum.lo;
+            fp.maximumHi = maximum.hi;
+            fp.maximumLo = maximum.lo;
+        }
+    }
 
     // EdgeDetect version 5: the Alpha output changes neither the colours nor the RoD, so the
     // (un)premultiplication and Expand RoD are disabled; Normalize is only for Sobel and Prewitt
@@ -4923,7 +4979,7 @@ private:
     const bool _edgeDetectV5; // EdgeDetect version 5: the Sum multichannel operation, and the version 5 defaults
     const bool _edgeDetectWrapper; // EdgeDetectWrapper: EdgeDetect version 5 with a pre-blur and a post-erosion
     const bool _laplacianSizeZeroIdentity; // Laplacian version 5: a Size of 0 leaves the image unchanged
-    const bool _gpuBlur; // Blur version 5: renders on the GPU (renderGPU()) where updateGPUSupport() declares it
+    const bool _gpuRender; // hasGPURender(): renders on the GPU (renderGPU()) where updateGPUSupport() declares it
     DoubleParam *_sharpenSoftenAmount;
     DoubleParam *_sharpenSoftenMinimum;
     DoubleParam *_sharpenSoftenMaximum;
@@ -5034,8 +5090,8 @@ CImgBlurPlugin::describe(ImageEffectDescriptor& desc,
     desc.setSupportsMultipleClipPARs(kSupportsMultipleClipPARs);
     desc.setSupportsMultipleClipDepths(kSupportsMultipleClipDepths);
     desc.setRenderThreadSafety(kRenderThreadSafety);
-    if (blurPlugin == eBlurPluginBlur && majorVersion >= kPluginVersionMajorFIR) {
-        // Blur version 5 renders on the GPU (renderGPU())
+    if ( hasGPURender(blurPlugin, majorVersion) ) {
+        // renders on the GPU (renderGPU())
         ofxsGPUDescribe( desc, gpuApis() );
     }
 }
@@ -5701,7 +5757,7 @@ CImgBlurPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
 //
 // CImgLaplacianPluginFactory
 //
-mDeclarePluginFactoryVersioned(CImgLaplacianPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(CImgLaplacianPluginFactory, {ofxsThreadSuiteCheck(); ofxsGPULoad();}, {ofxsGPUUnload();});
 
 template<unsigned int majorVersion>
 void
@@ -5813,7 +5869,7 @@ CImgErodeBlurPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle ha
 //
 // CImgSharpenPluginFactory
 //
-mDeclarePluginFactoryVersioned(CImgSharpenPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(CImgSharpenPluginFactory, {ofxsThreadSuiteCheck(); ofxsGPULoad();}, {ofxsGPUUnload();});
 
 template<unsigned int majorVersion>
 void
@@ -5841,7 +5897,7 @@ CImgSharpenPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle hand
 //
 // CImgSoftenPluginFactory
 //
-mDeclarePluginFactoryVersioned(CImgSoftenPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(CImgSoftenPluginFactory, {ofxsThreadSuiteCheck(); ofxsGPULoad();}, {ofxsGPUUnload();});
 
 template<unsigned int majorVersion>
 void
