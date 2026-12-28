@@ -12,6 +12,11 @@ tests+=(
 
     # Custom with Frame Range 1-1 (its default) starts from the input range
     "ImageStatistics custom|net.sf.openfx.ImageStatistics|filter|float|value:frameRange=0,25||-i Source=ramp sequenceRange=Custom"
+    # Input Range sets Frame Range to the whole frames of the input's range; a range without a whole frame
+    # leaves it unchanged (1-1, its default), as does selecting Custom then
+    "ImageStatistics input range|net.sf.openfx.ImageStatistics|filter|float|value:frameRange=3,7||-i Source=ramp~2.5,7.5 -s inputRange"
+    "ImageStatistics input range, no whole frame|net.sf.openfx.ImageStatistics|filter|float|value:frameRange=1,1||-i Source=ramp~10.25,10.75 -s inputRange"
+    "ImageStatistics custom, no whole frame|net.sf.openfx.ImageStatistics|filter|float|value:frameRange=1,1||-i Source=ramp~10.25,10.75 sequenceRange=Custom"
     "ImageStatistics custom 5-7|net.sf.openfx.ImageStatistics|filter|float|keys:statMean=3+keyrange:statMean=5,7||-i Source=ramp frameRange=5,7 sequenceRange=Custom -s analyzeSequence"
 
     # the box of the non-black pixels, in canonical coordinates: the file pixels

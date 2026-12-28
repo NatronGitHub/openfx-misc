@@ -560,9 +560,8 @@ MinColorPlugin::getSequenceRange(double time,
         range.min = (std::max)(range.min, t1);
         range.max = (std::min)(range.max, t2);
     }
-    // clamp before converting to int (an empty range gives first > last)
-    *first = (int)(std::max)( (double)INT_MIN, (std::min)( (double)INT_MAX, std::ceil(range.min) ) );
-    *last = (int)(std::max)( (double)INT_MIN, (std::min)( (double)INT_MAX, std::floor(range.max) ) );
+    // an empty range gives first > last
+    ofxsFrameRangeToInts(range, first, last);
 }
 
 mDeclarePluginFactory(MinColorPluginFactory, {ofxsThreadSuiteCheck();}, {});

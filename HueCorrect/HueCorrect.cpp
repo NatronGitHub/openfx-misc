@@ -956,7 +956,7 @@ HueCorrectPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &
         const OfxRGBColourD blue  = {(0.7152-0.0722)/(0.7152+0.2126),(0.7152-0.0722)/(0.7152+0.2126), 1};      //set blue color to blue curve
         const OfxRGBColourD alpha  = {0.7152,0.7152,0.7152};
         // const OfxRGBColourD yellow  = {0.7152/(0.7152+0.2126),0.7152/(0.7152+0.2126),0};
-        // Lower luminance version:
+        // Lower luminance version (the curve colours of the other curve plug-ins, kOfxsCurveColour* in ofxsParamHelpers.h):
         /*
         const OfxRGBColourD red   = {0.711519527404004, 0.164533420851110, 0.164533420851110};      //set red color to red curve
         const OfxRGBColourD green = {0., 0.546986106552894, 0.};        //set green color to green curve
@@ -1647,7 +1647,7 @@ HueKeyerPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         // const OfxRGBColourD blue  = {(0.7152-0.0722)/(0.7152+0.2126),(0.7152-0.0722)/(0.7152+0.2126), 1};      //set blue color to blue curve
         const OfxRGBColourD alpha  = {0.7152,0.7152,0.7152};
         const OfxRGBColourD yellow  = {0.7152/(0.7152+0.2126),0.7152/(0.7152+0.2126),0};
-        // Lower luminance version:
+        // Lower luminance version (the curve colours of the other curve plug-ins, kOfxsCurveColour* in ofxsParamHelpers.h):
         /*
         const OfxRGBColourD red   = {0.711519527404004, 0.164533420851110, 0.164533420851110};      //set red color to red curve
         const OfxRGBColourD green = {0., 0.546986106552894, 0.};        //set green color to green curve

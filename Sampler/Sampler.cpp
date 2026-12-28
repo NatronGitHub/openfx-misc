@@ -34,6 +34,7 @@
 #include "ofxsCoords.h"
 #include "ofxsMacros.h"
 #include "ofxsOverlayDraw.h"
+#include "ofxsParamHelpers.h" // kOfxsCurveColour*
 #include "ofxsRGBAProcessing.h"
 #include "ofxsThreadSuite.h"
 
@@ -873,12 +874,10 @@ SamplerPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setDimensionLabel("red", 0);
         param->setDimensionLabel("green", 1);
         param->setDimensionLabel("blue", 2);
-        const OfxRGBColourD red   = {0.711519527404004, 0.164533420851110, 0.164533420851110};
-        const OfxRGBColourD green = {0., 0.546986106552894, 0.};
-        const OfxRGBColourD blue  = {0.288480472595996, 0.288480472595996, 0.835466579148890};
-        param->setUIColour(0, red);
-        param->setUIColour(1, green);
-        param->setUIColour(2, blue);
+        // the colours of the curves (ofxsParamHelpers.h, those of ColorLookup)
+        param->setUIColour(0, kOfxsCurveColourRed);
+        param->setUIColour(1, kOfxsCurveColourGreen);
+        param->setUIColour(2, kOfxsCurveColourBlue);
         param->setRange(0., 1.);
         param->getPropertySet().propSetInt(kOfxParamPropEvaluateOnChange, 0, 0); // the output doesn't depend on it
         if (page) {
