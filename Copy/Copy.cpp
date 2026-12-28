@@ -468,28 +468,24 @@ public:
             // constant 0 for a disconnected clip: Copy doesn't use getPlaneNeeded()). Copy requests its layers itself
             // in getClipComponents().
             for (int i = 0; i < kChannelPairs; ++i) {
-                FetchChoiceParamOptions from = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
-                from.keepMissingOption = true;
+                FetchChoiceParamOptions from = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel(/*keepMissingOption=*/ true);
                 from.dependsClips.push_back(_srcClipA);
                 fetchDynamicMultiplaneChoiceParameter(_from[i]->getName(), from);
-                FetchChoiceParamOptions to = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
+                FetchChoiceParamOptions to = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel(/*keepMissingOption=*/ true);
                 to.addCreatedPlanes = true;
-                to.keepMissingOption = true;
                 to.dependsClips.push_back(_srcClipB);
                 fetchDynamicMultiplaneChoiceParameter(_to[i]->getName(), to);
             }
             for (const ChoiceParam* param : {_maskChannelInput, _unpremult}) {
-                FetchChoiceParamOptions b = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
+                FetchChoiceParamOptions b = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel(/*keepMissingOption=*/ true);
                 b.addNoneOption = true;
                 b.addConstantOptions = false;
-                b.keepMissingOption = true;
                 b.dependsClips.push_back(_srcClipB);
                 fetchDynamicMultiplaneChoiceParameter(param->getName(), b);
             }
-            FetchChoiceParamOptions layer = FetchChoiceParamOptions::createFetchChoiceParamOptionsForOutputPlane();
+            FetchChoiceParamOptions layer = FetchChoiceParamOptions::createFetchChoiceParamOptionsForOutputPlane(/*keepMissingOption=*/ true);
             layer.isOutputPlaneChoice = false;
             layer.addNoneOption = true;
-            layer.keepMissingOption = true;
             layer.dependsClips.push_back(_srcClipA);
             fetchDynamicMultiplaneChoiceParameter(kParamLayerCopyLayer, layer);
             _layerCopyLayer = fetchChoiceParam(kParamLayerCopyLayer);
@@ -1523,10 +1519,9 @@ defineBChannelChoice(ImageEffectDescriptor &desc,
         return defineChannelChoice(desc, page, name, label, hint, eChannelNone);
     }
     ChoiceParamDescriptor* param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, std::vector<std::string>{kClipB}, name, label, hint,
-                                                                                               /*addConstants=*/ false, /*addNoneOption=*/ true);
+                                                                                               /*addConstants=*/ false, /*addNoneOption=*/ true,
+                                                                                               /*keepsMissingOption=*/ true); // a loaded one too
     param->setDefault(0);
-    // keeps a missing option (keepMissingOption), a loaded one too
-    MultiPlane::Factory::setChoiceKeepsMissingOption(param);
 
     return param;
 }
@@ -1561,12 +1556,13 @@ definePairChoice(ImageEffectDescriptor &desc,
     const char* hint = isFrom ? kParamFromHint : kParamToHint;
     ChoiceParamDescriptor* param = nullptr;
     if (gIsMultiPlanar) {
-        param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, std::vector<std::string>{isFrom ? kClipA : kClipB}, name, label, hint);
+        // keeps a missing option (keepMissingOption), a loaded one too
+        param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, std::vector<std::string>{isFrom ? kClipA : kClipB}, name, label, hint,
+                                                                            /*addConstants=*/ true, /*addNoneOption=*/ false,
+                                                                            /*keepsMissingOption=*/ true);
         const ImagePlaneDesc& rgba = ImagePlaneDesc::getRGBAComponents();
         param->setDefault( isAlpha ? findOptionByLabel(*param, rgba.getPlaneLabel() + '.' + rgba.getChannels()[3], 0) :
                            findOptionByLabel(*param, kMultiPlaneChannelParamOption0, 0) );
-        // keeps a missing option (keepMissingOption), a loaded one too
-        MultiPlane::Factory::setChoiceKeepsMissingOption(param);
     } else {
         param = defineChannelChoice(desc, page, name, label, hint, isAlpha ? eChannelA : eChannelNone);
     }

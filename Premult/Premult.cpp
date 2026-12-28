@@ -463,14 +463,12 @@ public:
             // each menu keeps its selected option when the input loses that layer (keepMissingOption): the render then
             // fails, rather than reading the option that the host selects in its place (Natron 2.6 selects the default)
             {
-                FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
-                args.keepMissingOption = true;
+                FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel(/*keepMissingOption=*/ true);
                 args.dependsClips.push_back(_srcClip);
                 fetchDynamicMultiplaneChoiceParameter(kParamPremultChannel, args);
             }
             {
-                FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForOutputPlane();
-                args.keepMissingOption = true;
+                FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForOutputPlane(/*keepMissingOption=*/ true);
                 args.dependsClips.push_back(_srcClip);
                 fetchDynamicMultiplaneChoiceParameter(kParamInputPlane, args);
             }
@@ -1211,10 +1209,10 @@ PremultPluginFactory<isPremult, majorVersion>::describeInContext(ImageEffectDesc
 
     if (gIsMultiplanar) {
 
-        ChoiceParamDescriptor* planeParam = MultiPlane::Factory::describeInContextAddPlaneChoice(desc, page, kParamInputPlane, kParamInputPlaneLabel, kParamInputPlaneHint);
-        planeParam->setLayoutHint(eLayoutHintNoNewLine);
         // keeps a missing option (keepMissingOption), a loaded one too
-        MultiPlane::Factory::setChoiceKeepsMissingOption(planeParam);
+        ChoiceParamDescriptor* planeParam = MultiPlane::Factory::describeInContextAddPlaneChoice(desc, page, kParamInputPlane, kParamInputPlaneLabel, kParamInputPlaneHint,
+                                                                                                 /*keepsMissingOption=*/ true);
+        planeParam->setLayoutHint(eLayoutHintNoNewLine);
     }
 
     std::vector<std::string> clips(1);
@@ -1223,11 +1221,10 @@ PremultPluginFactory<isPremult, majorVersion>::describeInContext(ImageEffectDesc
 #ifdef OFX_EXTENSIONS_NUKE
     if ( gIsMultiplanar ||
          ( getImageEffectHostDescription()->isMultiPlanar && fetchSuite(kFnOfxImageEffectPlaneSuite, 1, true) ) ) {
-        param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clips, kParamPremultChannel, kParamPremultChannelLabel, kParamPremultChannelHint);
-        if (gIsMultiplanar) {
-            // fetched with keepMissingOption: keeps a missing option, a loaded one too
-            MultiPlane::Factory::setChoiceKeepsMissingOption(param);
-        }
+        // fetched with keepMissingOption if gIsMultiplanar: keeps a missing option, a loaded one too
+        param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clips, kParamPremultChannel, kParamPremultChannelLabel, kParamPremultChannelHint,
+                                                                            /*addConstants=*/ true, /*addNoneOption=*/ false,
+                                                                            /*keepsMissingOption=*/ gIsMultiplanar);
     } else
 #endif
     {

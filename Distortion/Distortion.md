@@ -69,35 +69,35 @@ there. The dotted arrows are the regions, which the host asks for before the ren
 
 ## 1. The render setup
 
-Before any pixel is processed, [`setupAndProcess`](Distortion.cpp#L4235-L4410) checks the choice parameters (a value
+Before any pixel is processed, [`setupAndProcess`](Distortion.cpp#L4231-L4406) checks the choice parameters (a value
 that is not an option fails the render rather than render another option), fetches the output, the source and the
 mask, and prepares the inputs of the processor ([`DistortionProcessor`](Distortion.cpp#L1540-L1624)). For IDistort
 and STMap, the U, V, Alpha and Blur channels come from the UV input: on a multi-plane host, from the plane and channel
-that each parameter names ([`fetchUVPlanes`](Distortion.cpp#L4011-L4086)), otherwise from the channels of one float
-UV image ([`fetchUVChannels`](Distortion.cpp#L4088-L4166)). A missing U, V or Alpha channel is 1 (opaque), a missing
+that each parameter names ([`fetchUVPlanes`](Distortion.cpp#L4007-L4082)), otherwise from the channels of one float
+UV image ([`fetchUVChannels`](Distortion.cpp#L4084-L4162)). A missing U, V or Alpha channel is 1 (opaque), a missing
 Blur Channel is 0 (no blur).
 
 The setup also turns the parameters into the units of the render. The blur and the IDistort displacement are in
 full-scale source pixels, so they are multiplied by the render scale; in version 3 they are in square pixels, so the
 x scale is divided by the source pixel aspect ratio $p$ as well. The size $n$ of the source region of definition, in
-pixels, bounds the kernels and the blurs. [`getRenderFormat`](Distortion.cpp#L4201-L4233) gives the format that the maps
-refer to, in pixels at the render scale: LensDistortion's ([`getLensDistortionFormat`](Distortion.cpp#L3852-L3966),
+pixels, bounds the kernels and the blurs. [`getRenderFormat`](Distortion.cpp#L4197-L4229) gives the format that the maps
+refer to, in pixels at the render scale: LensDistortion's ([`getLensDistortionFormat`](Distortion.cpp#L3848-L3962),
 from its Output Format parameter, the source format by default), the source format for STMap, whose UV range
-$[0, 1]$ maps to it. [`getBlackOutside`](Distortion.cpp#L4193-L4199) reads Black Outside, which a host that folds the
+$[0, 1]$ maps to it. [`getBlackOutside`](Distortion.cpp#L4189-L4195) reads Black Outside, which a host that folds the
 edge handling of upstream transforms may override, and
-[`distortionSourceTransformInverse`](Distortion.cpp#L4168-L4191) inverts the transform that the host attached to
+[`distortionSourceTransformInverse`](Distortion.cpp#L4164-L4187) inverts the transform that the host attached to
 the source, if any. For LensDistortion, the last piece is the lens model.
 
 ## 2. The lens models and their inverses
 
 LensDistortion's map is a lens model, built at the render's format by
-[`getDistortionModel`](Distortion.cpp#L3819-L3850), one function per model: the default radial model with an
-anamorphic squeeze, an asymmetric term and a twist ([its builder](Distortion.cpp#L3526-L3561)), PFBarrel
-([`newModelPFBarrel`](Distortion.cpp#L3563-L3586)), the five 3DE models, which share their camera parameters
-([`get3DEParams`](Distortion.cpp#L3507-L3524), [`newModel3DEClassic`](Distortion.cpp#L3588-L3618),
-[`newModel3DEAnamorphic6`](Distortion.cpp#L3620-L3676), [`newModel3DEFishEye8`](Distortion.cpp#L3678-L3706),
-[`newModel3DEStandard`](Distortion.cpp#L3708-L3744), [`newModel3DEAnamorphic4`](Distortion.cpp#L3746-L3792)), and
-PanoTools ([`newModelPanoTools`](Distortion.cpp#L3794-L3817)).
+[`getDistortionModel`](Distortion.cpp#L3815-L3846), one function per model: the default radial model with an
+anamorphic squeeze, an asymmetric term and a twist ([its builder](Distortion.cpp#L3522-L3557)), PFBarrel
+([`newModelPFBarrel`](Distortion.cpp#L3559-L3582)), the five 3DE models, which share their camera parameters
+([`get3DEParams`](Distortion.cpp#L3503-L3520), [`newModel3DEClassic`](Distortion.cpp#L3584-L3614),
+[`newModel3DEAnamorphic6`](Distortion.cpp#L3616-L3672), [`newModel3DEFishEye8`](Distortion.cpp#L3674-L3702),
+[`newModel3DEStandard`](Distortion.cpp#L3704-L3740), [`newModel3DEAnamorphic4`](Distortion.cpp#L3742-L3788)), and
+PanoTools ([`newModelPanoTools`](Distortion.cpp#L3790-L3813)).
 
 Every model is a [`DistortionModel`](DistortionModel.h#L29-L73) with two maps between pixel positions: `distort`,
 from an undistorted position to the distorted one, and `undistort`, its inverse. A model gives one of them in closed
@@ -263,11 +263,11 @@ to any image of that format.
 ## 7. The region of definition
 
 The host asks for the region of definition before the render, and each plug-in answers from its map
-([`getRegionOfDefinition`](Distortion.cpp#L5355-L5388)). STMap's is the UV input's, since the output has the
+([`getRegionOfDefinition`](Distortion.cpp#L5351-L5384)). STMap's is the UV input's, since the output has the
 geometry of the map, and IDistort's is the source's. LensDistortion's is the region where the distorted source lands
-([`getLensDistortionRoD`](Distortion.cpp#L5256-L5339)): write $G$ for the render map, from output to source
+([`getLensDistortionRoD`](Distortion.cpp#L5252-L5335)): write $G$ for the render map, from output to source
 positions, and $F$ for its inverse, so that the output is non-zero at $F$ of the source.
-[`lensDistortionRoDEdges`](Distortion.cpp#L5110-L5175) maps points along the edges of the source region by $F$, about
+[`lensDistortionRoDEdges`](Distortion.cpp#L5106-L5171) maps points along the edges of the source region by $F$, about
 one every 32 pixels (from 10 to 60 intervals per edge), and takes their bounding box. The figure below shows it for a
 16:9 source and $k_1 = -0.2$, in normalised coordinates.
 
@@ -278,23 +278,23 @@ the samples, the box misses the curve by the square of the interval, a fraction 
 
 Where $F$ is solved and does not converge for some samples (beyond a fold, or from a starting point beyond a pole of
 $G$), their results may be arbitrarily far away and are not used.
-[`lensDistortionRoDFallback`](Distortion.cpp#L5177-L5209) then makes the region contain the format and the source
+[`lensDistortionRoDFallback`](Distortion.cpp#L5173-L5205) then makes the region contain the format and the source
 region, since the render, which maps the output by $G$ in closed form there, shows a mirrored copy of the source
 beyond a fold (only a solved output-to-source map is checked for mirrored or rotated roots), and casts rays from
 the image of the source center, using $G$ only, to find where the image ends along each direction
-([`lensDistortionRoDRays`](Distortion.cpp#L5036-L5107)): it ends where $G$ leaves the source region or leaves the
+([`lensDistortionRoDRays`](Distortion.cpp#L5032-L5103)): it ends where $G$ leaves the source region or leaves the
 image's branch (a non-positive determinant or trace of its Jacobian). A margin of 2 pixels is added, 3 with Black
 Outside (or on a host that may replace it), and with Crop To Format,
-[`cropLensDistortionRoD`](Distortion.cpp#L5211-L5254) clamps each side of the region to the format where the source
+[`cropLensDistortionRoD`](Distortion.cpp#L5207-L5250) clamps each side of the region to the format where the source
 was inside it, so that a distortion does not grow the format.
 
 ## 8. The regions of interest
 
 The regions of interest are the other half of the same reasoning
-([`getRegionsOfInterest`](Distortion.cpp#L4878-L4914)).
+([`getRegionsOfInterest`](Distortion.cpp#L4874-L4910)).
 IDistort and STMap may read anywhere in the source, so they ask for its whole region, and for the render window of
 the UV input, one pixel larger for the derivatives. LensDistortion maps the edges of the render window by $G$, ten
-intervals per edge, and takes their bounding box with a margin ([`getLensDistortionRoI`](Distortion.cpp#L4758-L4876)).
+intervals per edge, and takes their bounding box with a margin ([`getLensDistortionRoI`](Distortion.cpp#L4754-L4872)).
 In version 5 with the Image output, the margin also holds the radius of the kernel stretched over the widest
 footprint at those points.
 
@@ -353,8 +353,8 @@ flowchart LR
     sample --> out["mask, mix, channels"]
 ```
 
-The setup ([`setupAndProcess`](Distortion.cpp#L4235-L4410)) and the regions
-([`getRegionOfDefinition`](Distortion.cpp#L5355-L5388), [`getRegionsOfInterest`](Distortion.cpp#L4878-L4914)) stay on
+The setup ([`setupAndProcess`](Distortion.cpp#L4231-L4406)) and the regions
+([`getRegionOfDefinition`](Distortion.cpp#L5351-L5384), [`getRegionsOfInterest`](Distortion.cpp#L4874-L4910)) stay on
 the CPU: the host asks for the regions before the render, and the setup only produces constants for the kernels. The
 UV positions of IDistort and STMap ([`uvSourcePosition`](Distortion.cpp#L2431-L2491)) are one thread per output pixel
 that reads the UV at the pixel and at its four neighbours, a five-point stencil that neighbouring threads share, so a
