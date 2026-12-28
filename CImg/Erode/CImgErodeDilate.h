@@ -44,12 +44,15 @@
 #include "ofxsCopier.h"
 
 #include "CImgFilter.h"
+#include "CImgMorpho.h"
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kPluginGrouping      "Filter"
 #define kPluginDescriptionCommon \
     "Different sizes can be given for the x and y axis.\n"
+#define kPluginDescriptionNaN \
+    "A NaN anywhere in the structuring element of a pixel gives NaN there.\n"
 #define kPluginDescriptionCImg \
     "CImg is a free, open-source library distributed under the CeCILL-C " \
     "(close to the GNU LGPL) or CeCILL (compatible with the GNU GPL) licenses. " \
@@ -60,7 +63,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Erode (or dilate) input stream by a rectangular structuring element of specified size and Neumann boundary conditions (pixels out of the image get the value of the nearest pixel).\n" \
     "A negative size will perform a dilation instead of an erosion.\n" \
     kPluginDescriptionCommon \
-    "Uses the 'erode' and 'dilate' functions from the CImg library.\n" \
+    kPluginDescriptionNaN \
     kPluginDescriptionCImg
 #define kErodePluginIdentifier    "net.sf.cimg.CImgErode"
 
@@ -69,7 +72,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Dilate (or erode) input stream by a rectangular structuring element of specified size and Neumann boundary conditions (pixels out of the image get the value of the nearest pixel).\n" \
     "A negative size will perform an erosion instead of a dilation.\n" \
     kPluginDescriptionCommon \
-    "Uses the 'dilate' and 'erode' functions from the CImg library.\n" \
+    kPluginDescriptionNaN \
     kPluginDescriptionCImg
 #define kDilatePluginIdentifier    "net.sf.cimg.CImgDilate"
 
@@ -89,6 +92,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      the input alpha only where it is in (0, 1) and multiplied back by that alpha (black where it is 0 or less,
 //      processed as it is where it is 1 or more), and the alpha is left unchanged (A is then disabled);
 //      connecting a premultiplied Source no longer checks (Un)premult
+// in place (versions 2.2 and 3.0 are not released, #862): a NaN anywhere in the structuring element of a pixel
+//      gives NaN there, whatever the render window (CImg's erode() and dilate() gave a NaN result that depended on
+//      where the NaN fell in the tile), and the ends of a line of radius + 2 pixels get the minimum or maximum over
+//      their element, not over the whole line
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kVersionMaskClamp 3 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
 #define kVersionPremultReference 3 // the first major version with the reference (un)premult rule
@@ -232,15 +239,11 @@ public:
         const int rx = radius(params.sx, args.renderScale.x);
         const int ry = radius(params.sy, args.renderScale.y);
         if ( (params.sx > 0) || (params.sy > 0) ) {
-            morpho(cimg, !dilate,
-                   (params.sx > 0 ? (unsigned int)rx : 0U) * 2 + 1,
-                   (params.sy > 0 ? (unsigned int)ry : 0U) * 2 + 1 );
+            cimgMorpho(cimg, !dilate, params.sx > 0 ? rx : 0, params.sy > 0 ? ry : 0);
         }
         if ( abort() ) { return; }
         if ( (params.sx < 0) || (params.sy < 0) ) {
-            morpho(cimg, dilate,
-                   (params.sx < 0 ? (unsigned int)rx : 0U) * 2 + 1,
-                   (params.sy < 0 ? (unsigned int)ry : 0U) * 2 + 1 );
+            cimgMorpho(cimg, dilate, params.sx < 0 ? rx : 0, params.sy < 0 ? ry : 0);
         }
     }
 
@@ -274,18 +277,6 @@ private:
                   double renderScale) const
     {
         return _fractionalSize ? radius(size, renderScale) : (int)std::ceil(std::abs(size) * renderScale);
-    }
-
-    static void morpho(cimg_library::CImg<cimgpix_t>& cimg,
-                       bool erode,
-                       unsigned int sx,
-                       unsigned int sy)
-    {
-        if (erode) {
-            cimg.erode(sx, sy);
-        } else {
-            cimg.dilate(sx, sy);
-        }
     }
 
     const bool _fractionalSize; // version 3 and later

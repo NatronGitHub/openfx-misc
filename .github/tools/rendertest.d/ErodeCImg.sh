@@ -21,3 +21,31 @@ tests+=(
     "CImgErode size 1, mask 1.5|net.sf.cimg.CImgErode|filter|float|mean=0.284,0.284,0.284,0.284||-i Source=checker:8 -i Mask=solid:1.5,1.5,1.5,1.5 size=1,1"
     "CImgErode size 1, mask -0.5|net.sf.cimg.CImgErode|filter|float|mean=0.5,0.5,0.5,0.5||-i Source=checker:8 -i Mask=solid:-0.5,-0.5,-0.5,-0.5 size=1,1"
 )
+# #862, a NaN anywhere in the structuring element gives NaN, whatever the render window (erodenan.pfm: G = NaN at
+# (10,20); B = +inf at (25,10), -inf at (50,10); R decreasing and G increasing along x). Size 2,0 is a radius of 2 in x
+# (1.875 after the PAR): (12,20) has the NaN in its element; -inf spreads to (51,10), and +inf is left out at (25,10).
+# The tiles must be the same region of the full render, wherever the NaN falls in them (CImg's erode() kept or
+# dropped it depending on its position in the line). Size 3,0 (a radius of 3) on the tile x 0 to 2, whose buffer is
+# 5 = radius + 2 pixels wide: (0,y) is the minimum over x 0 to 3, not over the whole buffer (CImg's erode() took the
+# whole line there).
+_a="--nonfinite-inputs -i Source=file:erodenan.pfm -i Mask=none --frames 0"
+tests+=(
+    "CImgErode NaN|net.sf.cimg.CImgErode|filter|float|mean=0.78125,nan,0.75,1+tol=1e-6||$_a size=2,0 --window 12,20,13,21"
+    "CImgErode -inf|net.sf.cimg.CImgErode|filter|float|mean=0.171875,0.765625,-inf,1+tol=1e-6||$_a size=2,0 --window 51,10,52,11"
+    "CImgErode +inf|net.sf.cimg.CImgErode|filter|float|mean=0.578125,0.359375,0.75,1+tol=1e-6||$_a size=2,0 --window 25,10,26,11"
+    "CImgErode 2D NaN tile|net.sf.cimg.CImgErode|filter|float|tile||$_a size=2,-1.5 --window 8,16,16,24"
+    "CImgErode 2 NaN tile|net.sf.cimg.CImgErode|filter|float|tile||-m 2 $_a size=2,0 --window 11,16,19,24"
+    "CImgErode tile of radius + 2 at the edge|net.sf.cimg.CImgErode|filter|float|tile||$_a size=3,0 --window 0,0,2,48"
+)
+for _x in 10 11 12 13 14; do
+    tests+=("CImgErode NaN tile from x $_x|net.sf.cimg.CImgErode|filter|float|tile||$_a size=2,0 --window $_x,16,$((_x + 8)),24")
+done
+# the same with the NaN at the right end of the tile or of its buffer (tiles ending at x 8 to 12), and along y (size
+# 0,2, a radius of 2 in y: tiles from y 18 to 22, the y pass)
+for _x in 0 1 2 3 4; do
+    tests+=("CImgErode NaN tile to x $((_x + 8))|net.sf.cimg.CImgErode|filter|float|tile||$_a size=2,0 --window $_x,16,$((_x + 8)),24")
+done
+for _y in 18 19 20 21 22; do
+    tests+=("CImgErode NaN tile from y $_y|net.sf.cimg.CImgErode|filter|float|tile||$_a size=0,2 --window 6,$_y,14,$((_y + 8))")
+done
+unset _a _x _y
