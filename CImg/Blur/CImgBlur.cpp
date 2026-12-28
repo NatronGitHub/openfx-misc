@@ -50,6 +50,7 @@
 #include "CImgBlurGPUParams.h"
 
 #include "CImgFilter.h"
+#include "CImgMorpho.h"
 
 #if cimg_version < 161
 #error "This plugin requires CImg 1.6.1, please upgrade CImg."
@@ -284,6 +285,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      blur makes of an infinite pixel), the gradient is their limit, 0 or +-inf, instead of NaN; the Tensor
 //      operation gives an infinite edge for an infinite gradient (it was NaN)
 // #707, in place (EdgeDetectWrapper 1 is not released): Threshold is at least 0, as EdgeDetect's
+// #862, in the current minor versions (EdgeDetect 4.1 and 5.0, not released): the Erode Size gives NaN where its
+//      structuring element has a NaN, whatever the render window (CImgMorpho.h; CImg's erode() and dilate() gave a
+//      NaN result that depended on where the NaN fell in the tile), and the ends of a line of radius + 2 pixels get
+//      the minimum or maximum over their element, not over the whole line
 // in the current minor versions (ChromaBlur 3.1, 4.1 and 5.0, not released): an infinite colour (from Unpremult by a
 //      tiny alpha) has the chromaticity of the finite colours along its ray, the limit of the ratio, where it was NaN,
 //      which the blur spread to its finite neighbours; a pixel of infinite luminance gets the colour of the limit along
@@ -4768,15 +4773,18 @@ public:
 
         if ( abort() ) { return; }
 
+        // the Erode size: a NaN in the structuring element gives NaN, whatever the render window (CImgMorpho.h)
         if ( params.erodeSize > 0 ) {
-            cimg.erode( (unsigned int)std::floor((std::max)(0., params.erodeSize / params.par) * args.renderScale.x) * 2 + 1,
-                       (unsigned int)std::floor((std::max)(0., params.erodeSize) * args.renderScale.y) * 2 + 1 );
+            cimgMorpho(cimg, /*erode=*/ true,
+                       (int)std::floor((std::max)(0., params.erodeSize / params.par) * args.renderScale.x),
+                       (int)std::floor((std::max)(0., params.erodeSize) * args.renderScale.y) );
         }
         if ( abort() ) { return; }
 
         if ( params.erodeSize < 0 ) {
-            cimg.dilate( (unsigned int)std::floor((std::max)(0., -params.erodeSize / params.par) * args.renderScale.x) * 2 + 1,
-                        (unsigned int)std::floor((std::max)(0., -params.erodeSize) * args.renderScale.y) * 2 + 1 );
+            cimgMorpho(cimg, /*erode=*/ false,
+                       (int)std::floor((std::max)(0., -params.erodeSize / params.par) * args.renderScale.x),
+                       (int)std::floor((std::max)(0., -params.erodeSize) * args.renderScale.y) );
         }
         if (params.edgeDetectNMS) {
             nms(cimg, grad[0], grad[1], separate);
