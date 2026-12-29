@@ -838,6 +838,7 @@ CImgFilterPluginHelper<Params, sourceIsOptional>::render(const OFX::RenderArgume
     // 2- extract channels to be processed from tmp to a cimg of size srcRoI (and do the interleaved to coplanar conversion)
     // 3- process the cimg
     // 4- copy back the processed channels from the cImg to tmp. only processWindow has to be copied
+    // 4b- the unprocessed channels of tmp: black outside the source (the boundary only applies to what the filter reads)
     // 5- copy+premult+max+mix tmp to dst (only processWindow)
 
     //////////////////////////////////////////////////////////////////////////////////////////
@@ -1011,6 +1012,39 @@ CImgFilterPluginHelper<Params, sourceIsOptional>::render(const OFX::RenderArgume
     }
     if ( abort() ) {
         return;
+    }
+    // 4b- the channels that render() did not change are the source as it is, black outside its bounds, as outside
+    // processWindow and in isIdentity(): step 1 filled them with the plug-in's boundary, which only applies to what
+    // the filter reads (so an unprocessed alpha also premultiplies the processed channels by 0 there, as the
+    // source's alpha does with the reference premult rule)
+    if ( tmpPixelData && srcPixelData && (srcBoundary != 0) && (cimgSpectrum < tmpPixelComponentCount) ) {
+        bool processed[4] = { false, false, false, false };
+        assert(tmpPixelComponentCount <= 4);
+        for (int c = 0; c < cimgSpectrum; ++c) {
+            processed[srcChannel[c]] = true;
+        }
+        // clears the unprocessed channels of tmp from x = xa to xb (excluded) on row y
+        auto clearUnprocessed = [&](int y, int xa, int xb) {
+            if (xa >= xb) {
+                return; // nothing to clear (the source may extend beyond tmp)
+            }
+            float *pix = tmpPixelData + ( (size_t)(y - tmpBounds.y1) * tmpWidth + (xa - tmpBounds.x1) ) * tmpPixelComponentCount;
+            for (int x = xa; x < xb; ++x, pix += tmpPixelComponentCount) {
+                for (int c = 0; c < tmpPixelComponentCount; ++c) {
+                    if (!processed[c]) {
+                        pix[c] = 0.f;
+                    }
+                }
+            }
+        };
+        for (int y = tmpBounds.y1; y < tmpBounds.y2; ++y) {
+            if ( (y < srcBounds.y1) || (srcBounds.y2 <= y) || (srcBounds.x2 <= srcBounds.x1) ) {
+                clearUnprocessed(y, tmpBounds.x1, tmpBounds.x2);
+            } else {
+                clearUnprocessed( y, tmpBounds.x1, (std::min)(tmpBounds.x2, srcBounds.x1) );
+                clearUnprocessed( y, (std::max)(tmpBounds.x1, srcBounds.x2), tmpBounds.x2 );
+            }
+        }
     }
 
     //////////////////////////////////////////////////////////////////////////////////////////

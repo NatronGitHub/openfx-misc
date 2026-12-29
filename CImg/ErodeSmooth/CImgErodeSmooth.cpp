@@ -78,6 +78,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      wherever else the mask is 0; with the Nearest boundary, the copy repeated the edge pixels of the source into
 //      the margin that Expand RoD adds, in bands that depended on the extent of the mask and on the tiling
 //      (CImgFilter.h)
+// in the same minor version: outside the source's bounds (the margin that Expand RoD adds), the channels that are not
+//      processed are the source as it is there, black, where the Nearest boundary repeated its edge pixels
+//      (CImgFilter.h); the processed channels still read the source with the boundary
 #define kPluginVersionMajor 2 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 1 // Increment this when you have fixed a bug or made it faster.
 

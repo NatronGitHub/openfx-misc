@@ -67,9 +67,9 @@ typedef struct CImgBlurGPUPassParams
 #define CIMG_BLUR_GPU_OP_REMAP 3 // ErodeBlur version 5: erodeBlurRemap() of b, as in double
 
 // cimgBlurGPUFinishMaskMix: the channels that render() changed from the blurred image (with op), the others from the
-// temporary image, and the Alpha Threshold, over the pixels of the render window that the temporary image has
-// (finish); then the premult, the mask and the mix with the source (createTmpToDstCopier(), as ofxsGPUCopyMaskMix
-// with the black boundary), and black and transparent elsewhere in the render window
+// temporary image (black outside the source), and the Alpha Threshold, over the pixels of the render window that the
+// temporary image has (finish); then the premult, the mask and the mix with the source (createTmpToDstCopier(), as
+// ofxsGPUCopyMaskMix with the black boundary), and black and transparent elsewhere in the render window
 typedef struct CImgBlurGPUFinishParams
 {
     OfxsGPUWindow win;
