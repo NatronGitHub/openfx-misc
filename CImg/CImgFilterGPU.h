@@ -181,9 +181,10 @@ protected:
             return *_tmp;
         }
 
-        // 3- the processed channels of result into the temporary image, over the window, then 4- the premult, mask
-        // and mix (createTmpToDstCopier()) over the render window: black outside the window. fp has the plug-in's
-        // op, procMask (0 where render() changed nothing) and threshold; finish() sets the rest.
+        // 3- the processed channels of result into the temporary image (the others: black outside the source),
+        // over the window, then 4- the premult, mask and mix (createTmpToDstCopier()) over the render window: black
+        // outside the window. fp has the plug-in's op, procMask (0 where render() changed nothing) and threshold;
+        // finish() sets the rest.
         void finish(const OFX::GPUKernelSource& kernels,
                     CImgBlurGPUFinishParams& fp,
                     const OFX::GPUBuffer& result)

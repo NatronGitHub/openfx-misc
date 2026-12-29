@@ -110,3 +110,11 @@ for _q in 15 5 4 3; do
     )
 done
 unset _q _a
+tests+=(
+    # Nearest and Expand RoD: outside the source, the unprocessed channels are black, as the source is there, and
+    # the processed ones are blurred with the boundary (CImgFilter.h; see DilateCImg.sh)
+    "CImgBlur Nearest, unprocessed RGB margin|net.sf.cimg.CImgBlur|filter|float|tol=1e-5+mean=0,0,0,1||-i Source=file:pe.pfm@100,100 -i Mask=none size=5,5 boundary=1 expandRoD=1 NatronOfxParamProcessR=0 NatronOfxParamProcessG=0 NatronOfxParamProcessB=0 NatronOfxParamProcessA=1 --frames 0 --window 98,110,99,111"
+    # Blur 4 (the legacy (un)premult rule): with (Un)premult checked and A not processed, the colour is multiplied
+    # by the output alpha, the source's 0 there, where it was multiplied by the edge alpha
+    "CImgBlur 4 Nearest, premult, unprocessed A margin|net.sf.cimg.CImgBlur|filter|float|tol=1e-5+mean=0,0,0,0||-m 4 -i Source=file:pe.pfm@100,100 -i Mask=none size=5,5 boundary=1 expandRoD=1 premult=1 NatronOfxParamProcessA=0 --frames 0 --window 98,110,99,111"
+)

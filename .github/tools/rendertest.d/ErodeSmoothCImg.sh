@@ -16,3 +16,8 @@ tests+=(
     # render (CImgFilter.h; see BlurCImg.sh)
     "CImgErodeSmooth Nearest, masked-out margin tile|net.sf.cimg.CImgErodeSmooth|filter|float|tile+bounds=99,104,101,120+tol=1e-6+mean=0.1,0.2,0.3,0.5||-i Source=file:pe.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@84,84 size=5,5 boundary=1 expandRoD=1 --frames 0 --window 99,104,101,120"
 )
+tests+=(
+    # Nearest and Expand RoD: outside the source, the unprocessed channels are black, as the source is there
+    # (CImgFilter.h; see DilateCImg.sh)
+    "CImgErodeSmooth Nearest, unprocessed RGB margin|net.sf.cimg.CImgErodeSmooth|filter|float|tol=1e-5+mean=0,0,0,1||-i Source=file:pe.pfm@100,100 -i Mask=none size=5,5 boundary=1 expandRoD=1 NatronOfxParamProcessR=0 NatronOfxParamProcessG=0 NatronOfxParamProcessB=0 NatronOfxParamProcessA=1 --frames 0 --window 98,110,99,111"
+)

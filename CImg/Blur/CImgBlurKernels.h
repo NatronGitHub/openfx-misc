@@ -532,9 +532,12 @@ OFXS_GPU_KERNEL(cimgBlurGPUFinishMaskMix)(OFXS_GPU_ARG_PARAMS(CImgBlurGPUFinishP
         return;
     }
     float v[4] = { 0.f, 0.f, 0.f, 0.f };
+    // the channels that render() did not change: the source as it is, black outside its bounds (the temporary
+    // image has the plug-in's edge mode there, which only applies to what the filter reads)
+    const int inSrc = ofxsGPUHasPixel(&p->origDesc, x, y);
     for (int c = 0; c < n; ++c) {
         const float a = cimgBlurGPURead(&p->tmpDesc, tmp, x, y, c);
-        v[c] = a;
+        v[c] = inSrc ? a : 0.f;
         if ( (p->procMask >> c) & 1 ) {
             const float b = cimgBlurGPURead(&p->srcDesc, src, x, y, c);
             if (p->op == CIMG_BLUR_GPU_OP_LAPLACIAN) {

@@ -103,6 +103,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      their element, not over the whole line
 // in place (version 3.0 is not released, #831): renders on the GPU with OpenCL and Metal on OFX 1.5 hosts, with the
 //      CPU's minimum and maximum (renderGPU()); very large structuring elements render on the CPU
+// in place (version 3.0 is not released, Natron#3219): outside the source's bounds (the margin that Expand RoD adds),
+//      the channels that are not processed are the source as it is there, black, where they got the value of the
+//      nearest pixel (CImgFilter.h, on the CPU and the GPU); the processed channels still read the nearest pixel
 #define kPluginVersionMajor 3 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kVersionMaskClamp 3 // the first major version whose mask weight (mask x Mix) is clamped to [0, 1] (#557)
 #define kVersionPremultReference 3 // the first major version with the reference (un)premult rule

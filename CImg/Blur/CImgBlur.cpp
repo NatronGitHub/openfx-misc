@@ -315,6 +315,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      there, black outside its bounds, as wherever else the mask is 0; with the Nearest boundary, the copy repeated
 //      the edge pixels of the source into the margin that Expand RoD adds, in bands that depended on the extent of
 //      the mask and on the tiling (CImgFilter.h)
+// in the same minor versions: outside the source's bounds (the margin that Expand RoD adds), the channels that are
+//      not processed are the source as it is there, black, where the Nearest boundary repeated its edge pixels
+//      (CImgFilter.h); the processed channels still read the source with the boundary
 #define kPluginVersionMajorEdgeDetect 5
 #define kPluginVersionMajorEdgeDetectWrapper 1 // a new plug-in
 #define kPluginVersionMajorEdgeDetectWrapperInner 5 // the EdgeDetect version that EdgeDetectWrapper 1 runs: an

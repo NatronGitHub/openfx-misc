@@ -48,3 +48,14 @@ tests+=(
     "CImgDilate (Un)premult|net.sf.cimg.CImgDilate|filter|float|nonconst||-i Source=file:mergea.pfm+mergea.alpha.pfm -i Mask=none --frames 0 premult=1 size=1.5,1"
     "CImgDilate masked-out border tile|net.sf.cimg.CImgDilate|filter|float|tile||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@84,84 size=2,2 --frames 0 --window 104,104,140,128"
 )
+# outside the source (pe.pfm@100,100, in the margin that Expand RoD adds), the unprocessed channels are black, as the
+# source is there, and the processed ones are dilated with the Nearest boundary of version 3 (CImgFilter.h); on the
+# GPU too (RENDERTEST_GPU)
+_a="-i Source=file:pe.pfm@100,100 -i Mask=none size=5,5 premult=0 --frames 0 --window 97,110,99,111"
+tests+=(
+    "CImgDilate unprocessed RGB margin|net.sf.cimg.CImgDilate|filter|float|tol=1e-6+mean=0,0,0,1||$_a NatronOfxParamProcessR=0 NatronOfxParamProcessG=0 NatronOfxParamProcessB=0 NatronOfxParamProcessA=1"
+    "CImgDilate unprocessed A margin|net.sf.cimg.CImgDilate|filter|float|tol=1e-6+mean=0.2,0.4,0.6,0||$_a NatronOfxParamProcessA=0"
+    # a tile across the source's edge (x = 100) gives the same pixels as the full render
+    "CImgDilate unprocessed A tile across the edge|net.sf.cimg.CImgDilate|filter|float|tile||-i Source=file:pe.pfm@100,100 -i Mask=none size=5,5 premult=0 NatronOfxParamProcessA=0 --frames 0 --window 96,104,104,120"
+)
+unset _a
