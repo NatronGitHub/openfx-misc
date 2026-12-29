@@ -20,3 +20,10 @@ tests+=(
     "EdgeExtend masked-out margin tile|eu.cimg.EdgeExtend|filter|float|tile+bounds=99,104,101,120+tol=1e-6+mean=0.1,0.2,0.3,0.5||-i Source=file:pe.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@84,84 edgeExtendSize=5 --frames 0 --window 99,104,101,120"
     "EdgeExtend 4 masked-out margin tile|eu.cimg.EdgeExtend|filter|float|tile+bounds=99,104,101,120+tol=1e-6+mean=0.1,0.2,0.3,0.5||-m 4 -i Source=file:pe.pfm@100,100 -i Mask=file:cmmask.pfm+cmmask.alpha.pfm@84,84 edgeExtendSize=5 --frames 0 --window 99,104,101,120"
 )
+tests+=(
+    # the channels to process are secret (render() needs all four): one unchecked by a script is ignored, where it
+    # made render() overrun its image and crash. In the margin that Expand RoD adds, an ignored R is extended like G
+    # and B (an unprocessed one would be black there, as the source is, CImgFilter.h)
+    "EdgeExtend secret channels to process|eu.cimg.EdgeExtend|filter|float|tol=1e-5+mean=0.2,0.4,0.6,1||-i Source=file:pe.pfm@100,100 -i Mask=none NatronOfxParamProcessR=0 --frames 0 --window 98,110,99,111"
+    "EdgeExtend 4 secret channels to process|eu.cimg.EdgeExtend|filter|float|tol=1e-5+mean=0.2,0.4,0.6,1||-m 4 -i Source=file:pe.pfm@100,100 -i Mask=none NatronOfxParamProcessR=0 NatronOfxParamProcessG=0 NatronOfxParamProcessB=0 --frames 0 --window 98,110,99,111"
+)

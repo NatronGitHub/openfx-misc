@@ -318,6 +318,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // in the same minor versions: outside the source's bounds (the margin that Expand RoD adds), the channels that are
 //      not processed are the source as it is there, black, where the Nearest boundary repeated its edge pixels
 //      (CImgFilter.h); the processed channels still read the source with the boundary
+// in the same minor versions (EdgeExtend 4.1 and 5.0): the channels to process, which are secret, are ignored, as
+//      render() needs all four (one unchecked by a script made it overrun its image and crash)
 #define kPluginVersionMajorEdgeDetect 5
 #define kPluginVersionMajorEdgeDetectWrapper 1 // a new plug-in
 #define kPluginVersionMajorEdgeDetectWrapperInner 5 // the EdgeDetect version that EdgeDetectWrapper 1 runs: an
@@ -2311,6 +2313,9 @@ private:
             _edgeExtendCount = fetchIntParam(kParamEdgeExtendCount);
             _edgeExtendUnpremult = fetchBooleanParam(kParamEdgeExtendUnpremult);
             assert(_edgeExtendSize && _edgeExtendCount);
+            // render() needs the four channels, so the channels to process are secret: ignore their values, which
+            // only a script or an edited project can change (an unchecked channel made render() overrun its image)
+            _processR = _processG = _processB = _processA = NULL;
         } else {
             assert( !paramExists(kParamEdgeExtendPremult) && !paramExists(kParamEdgeExtendSize) && !paramExists(kParamEdgeExtendCount) && !paramExists(kParamEdgeExtendUnpremult) );
         }
