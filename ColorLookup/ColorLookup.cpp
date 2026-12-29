@@ -439,6 +439,26 @@ public:
                 _lookupTable[component][position] = (float)clamp<PIX>(curveValue(lutIndex, parametricPos), maxValue);
             }
         }
+        // the constants that the curves keep beyond their control points, for the values outside the
+        // LUT range (the LUT above is built from the host's values only)
+        for (int curve = 0; curve < kCurveNb; ++curve) {
+            findExtrapolation(curve);
+        }
+        for (int side = 0; side < 2; ++side) {
+            const CurveExtrapolation& master = _extrapolation[kCurveMaster][side];
+            if (masterCurveMode == eMasterCurveModeComposed && master.maxDistance > 0.) {
+                // curve(master.value), from the host (on failure, curve(master(x)) is evaluated per value)
+                try {
+                    for (int curve = 0; curve < kCurveNb; ++curve) {
+                        _composedConstant[curve][side] = _lookupTableParam->getValue(curve, _time, master.value);
+                    }
+                    _hasComposedConstant[side] = true;
+                } catch (const OFX::Exception::Suite&) {
+                    _hasComposedConstant[side] = false;
+                }
+            }
+        }
+        _useExtrapolation = true;
     }
 
 private:
@@ -735,6 +755,106 @@ private:
     }
 
 private:
+    // The constant that a curve keeps beyond one end of its control points. OFX leaves the curve there
+    // to the host, so it is measured on the host's values, at each render: where the host's curve is
+    // exactly constant, its value is used without a parametric suite call; anywhere else (a sloped
+    // or any other extrapolation), there is no constant (maxDistance 0) and each value is the host's.
+    struct CurveExtrapolation
+    {
+        double key = 0.;         // the first or the last key
+        double value = 0.;       // the host's value at that key
+        double maxDistance = 0.; // the curve is that value at every distance checked up to this one (0: no constant)
+    };
+
+    // The constant beyond the first (direction -1) or the last (direction 1) key of the curve:
+    // maxDistance is the largest of the distances below up to which the host's value equals its
+    // value at the key exactly, at every distance. A suite error ends the probe there.
+    CurveExtrapolation extrapolationAt(int curve,
+                                       double key,
+                                       double direction) const
+    {
+        static constexpr double kDistances[] = {
+            1e-3, 1e-2, 0.1, 0.5, 1., 3., 10., 30., 100., 300., 1e3, 3e3, 1e4, 3e4, 1e5, 3e5, 1e6
+        };
+        CurveExtrapolation e;
+        e.key = key;
+        try {
+            e.value = _lookupTableParam->getValue(curve, _time, key);
+            for (const double distance : kDistances) {
+                const double x = key + direction * distance;
+                if (x == key) { // a key too large for the distance to change it
+                    break;
+                }
+                if ( !(_lookupTableParam->getValue(curve, _time, x) == e.value) ) { // also for NaN
+                    break;
+                }
+                e.maxDistance = std::abs(x - key);
+            }
+        } catch (const OFX::Exception::Suite&) {
+            // a host that refuses these positions: the distances checked so far only
+        }
+
+        return e;
+    }
+
+    // the constants of the curve beyond its first and last keys (none for a curve without control points)
+    void findExtrapolation(int curve)
+    {
+        // the spec doesn't say that the control points are sorted
+        double first = HUGE_VAL, last = -HUGE_VAL;
+        try {
+            const int n = _lookupTableParam->getNControlPoints(curve, _time);
+            if (n <= 0) {
+                return;
+            }
+            for (int i = 0; i < n; ++i) {
+                const double key = _lookupTableParam->getNthControlPoint(curve, _time, i).first;
+                first = (std::min)(first, key);
+                last = (std::max)(last, key);
+            }
+        } catch (const OFX::Exception::Suite&) {
+            return; // a host that can't list them: its values only
+        }
+        if ( !std::isfinite(first) || !std::isfinite(last) ) {
+            return;
+        }
+        _extrapolation[curve][0] = extrapolationAt(curve, first, -1.);
+        _extrapolation[curve][1] = extrapolationAt(curve, last, 1.);
+    }
+
+    // The side of the curve's keys where the curve is its constant at x (0 at or below the first key, 1
+    // at or above the last one), or -1: between the keys, beyond maxDistance, a NaN or an infinite x,
+    // or no constant (a curve without control points included).
+    int extrapolationSide(int curve,
+                          double x) const
+    {
+        if (!_useExtrapolation) {
+            return -1;
+        }
+        const CurveExtrapolation& below = _extrapolation[curve][0];
+        const CurveExtrapolation& above = _extrapolation[curve][1];
+        if (x <= below.key) {
+            return (below.maxDistance > 0. && below.key - x <= below.maxDistance) ? 0 : -1;
+        }
+        if (x >= above.key) {
+            return (above.maxDistance > 0. && x - above.key <= above.maxDistance) ? 1 : -1;
+        }
+
+        return -1;
+    }
+
+    // The host's value of the curve at x, or its constant beyond the keys (see CurveExtrapolation).
+    double curveAt(int curve,
+                   double x) const
+    {
+        const int side = extrapolationSide(curve, x);
+        if (side >= 0) {
+            return _extrapolation[curve][side].value;
+        }
+
+        return _lookupTableParam->getValue(curve, _time, x);
+    }
+
     // FilmLike and Luminance apply the master curve separately from the R, G and B curves
     static constexpr bool separateMaster = (masterCurveMode == eMasterCurveModeFilmLike ||
                                             masterCurveMode == eMasterCurveModeLuminance);
@@ -756,15 +876,21 @@ private:
         const bool combine = (lutIndex == kCurveAlpha) ? _masterOnAlpha :
                              (lutIndex != kCurveMaster && !separateMaster);
         if (!combine) {
-            return _lookupTableParam->getValue(lutIndex, _time, x);
+            return curveAt(lutIndex, x);
         }
-        const double master = _lookupTableParam->getValue(kCurveMaster, _time, x);
         if (masterCurveMode == eMasterCurveModeComposed) {
-            return _lookupTableParam->getValue(lutIndex, _time, master);
+            // where the master curve is constant beyond its keys, curve(master(x)) is a constant there too
+            const int side = extrapolationSide(kCurveMaster, x);
+            if (side >= 0 && _hasComposedConstant[side]) {
+                return _composedConstant[lutIndex][side];
+            }
+
+            return curveAt( lutIndex, curveAt(kCurveMaster, x) );
         }
+        const double master = curveAt(kCurveMaster, x);
 
         // the same rounding as before 1.2: curve(x) + (master(x) - x)
-        return _lookupTableParam->getValue(lutIndex, _time, x) + (master - x);
+        return curveAt(lutIndex, x) + (master - x);
     }
 
     float Triangle(float a, float a1, float b) const
@@ -805,6 +931,12 @@ private:
     LuminanceMathEnum _luminanceMath;
     bool _masterOnAlpha;
     LuminanceOrder _luminanceOrder;
+    // the constants of the curves beyond their first ([0]) and last ([1]) keys, used once the LUT is built
+    std::array<std::array<CurveExtrapolation, 2>, kCurveNb> _extrapolation;
+    // Composed: curve(master) where the master curve is constant beyond its first ([0]) or last ([1]) key
+    std::array<std::array<double, 2>, kCurveNb> _composedConstant = {};
+    std::array<bool, 2> _hasComposedConstant = {false, false};
+    bool _useExtrapolation = false;
 };
 
 #define HISTOGRAM_BINS 256
