@@ -63,8 +63,9 @@ struct Settings
 // its weight of M, and the result is the limit of the pixel's formula as M grows, continuous with the finite colours
 // near it. Float can't compute it on an infinite input even where it makes no NaN: every infinite value there is the
 // same inf whatever gain it got, so that a luminance or a saturation about it can take the wrong sign.
-// MergeLimit::leadingTerm and MergeLimit::isZero (ofxsNonFinite.h) give the divisors of the limit path.
+// limitDiv and MergeLimit::isZero (ofxsNonFinite.h) give the divisions of the limit path.
 
+using MergeImages2D::limitDiv;
 using MergeImages2D::MergeLimit;
 
 // whether a divisor is 0 where the division has no meaning: never on float, whose x / 0 is +-inf or NaN, as it always
@@ -79,23 +80,6 @@ inline bool
 divisorIsZero(const MergeLimit& x)
 {
     return MergeLimit::isZero(x);
-}
-
-// a / b: on MergeLimit, divided by the leading term of b, which gives the limit of a / b, though not every term of
-// lower degree: those change the limits that the gains compute only where a factor's constant term cancels exactly
-template <typename A, typename B>
-inline auto
-div(A a,
-    B b)
-{
-    return a / b;
-}
-
-inline MergeLimit
-div(const MergeLimit& a,
-    const MergeLimit& b)
-{
-    return a / MergeLimit::leadingTerm(b);
 }
 
 // x <= y (false if either is NaN)
@@ -152,9 +136,9 @@ gains(T* r,
     }
     if ( (T(c.sat_thrsh) < s) && !divisorIsZero(s) ) {
         // Get a smooth effect: identity at s=sat_thrsh, full if sat_thrsh = 0
-        *r = *r * T( div(c.sat_thrsh * 1. + (s - c.sat_thrsh) * c.red * c.lum, s) ); // red * lum
-        *g = *g * T( div(c.sat_thrsh * 1. + (s - c.sat_thrsh) * c.green * c.lum, s) ); // green * lum;
-        *b = *b * T( div(c.sat_thrsh * 1. + (s - c.sat_thrsh) * c.blue * c.lum, s) ); // blue * lum;
+        *r = *r * T( limitDiv(c.sat_thrsh * 1. + (s - c.sat_thrsh) * c.red * c.lum, s) ); // red * lum
+        *g = *g * T( limitDiv(c.sat_thrsh * 1. + (s - c.sat_thrsh) * c.green * c.lum, s) ); // green * lum;
+        *b = *b * T( limitDiv(c.sat_thrsh * 1. + (s - c.sat_thrsh) * c.blue * c.lum, s) ); // blue * lum;
     } else if (c.sat_thrsh == 0.) {
         // s <= 0 if all the components are negative (s is NaN for a NaN pixel)
         *r = *r * (float)(c.red * c.lum); // red * lum
@@ -173,7 +157,7 @@ gains(T* r,
         if ( lessEqual( l_out, T(0.f) ) ) {
             *r = *g = *b = l_in;
         } else {
-            const T f = T( 1 + settings.luminanceMix * (div(l_in, l_out) - 1.) );
+            const T f = T( 1 + settings.luminanceMix * (limitDiv(l_in, l_out) - 1.) );
             *r = *r * f;
             *g = *g * f;
             *b = *b * f;
@@ -201,7 +185,7 @@ gainsLimit(float* r,
     // the saturation and value of rgb_to_hsv, (max - min) / max, on the channels
     const MergeLimit v = (std::max)( (std::max)(rl, gl), bl );
     const MergeLimit minv = (std::min)( (std::min)(rl, gl), bl );
-    const MergeLimit s = MergeLimit::isZero(v) ? MergeLimit(0.) : div(v - minv, v);
+    const MergeLimit s = MergeLimit::isZero(v) ? MergeLimit(0.) : limitDiv(v - minv, v);
     const MergeLimit l_in = (settings.luminanceMix > 0.) ? luminance(rl, gl, bl, settings.luminanceMath) : MergeLimit(0.);
     if ( h1 && !MergeLimit::isZero(s) ) {
         // the hue rotation, hsv_to_rgb's formulas at the hue *h1 (in [0, 1))

@@ -96,27 +96,11 @@ hugeM()
     return MergeLimit(HUGE_VAL);
 }
 
-// A divisor: for a MergeLimit, its leading term (MergeLimit::leadingTerm: c M if it is infinite, with its
-// coefficient c), since MergeLimit divides only by a single term. The divisors of these formulas are at most of degree
-// 1 (an input, or a sum or a maximum of inputs, each divided by an alpha at most), and their limit is positive where
-// they divide, so the quotient has the same limit.
-inline double
-divisor(double v)
-{
-    return v;
-}
-
-inline float
-divisor(float v)
-{
-    return v;
-}
-
-inline MergeLimit
-divisor(const MergeLimit& v)
-{
-    return MergeLimit::leadingTerm(v);
-}
+// The divisions: limitDiv (ofxsNonFinite.h), a plain / on float and double, and on a MergeLimit a division by the
+// divisor's leading term (MergeLimit::leadingTerm: c M if it is infinite, with its coefficient c), since MergeLimit
+// divides only by a single term. The divisors of these formulas are at most of degree 1 (an input, or a sum or a
+// maximum of inputs, each divided by an alpha at most), and their limit is positive where they divide, so the quotient
+// has the same limit.
 
 // sqrt of a MergeLimit: the square root of its leading term. The only square root is that of A A + B B (Hypot),
 // of degree 2 where it is infinite: sqrt(c M^2) = sqrt(c) M.
@@ -215,7 +199,7 @@ channel(const T& Ain,
         }
         const T Bp = positive(B);
 
-        return k - (k - Bp) / divisor( maxOf(A, k - Bp) ); // the denominator is >= A > 0
+        return k - limitDiv( k - Bp, maxOf(A, k - Bp) ); // the denominator is >= A > 0
     }
     case eMergeColorDodge: {
         if (mergeLimitValue(A) >= 1.) {
@@ -223,11 +207,11 @@ channel(const T& Ain,
         }
         const T Bp = positive(B);
 
-        return Bp / divisor( maxOf(k - positive(A), Bp) ); // the denominator is >= 1 - A > 0
+        return limitDiv( Bp, maxOf(k - positive(A), Bp) ); // the denominator is >= 1 - A > 0
     }
     case eMergeDivide:
 
-        return ( mergeLimitValue(B) > 0. ) ? (A / divisor(B) ) : A;
+        return ( mergeLimitValue(B) > 0. ) ? limitDiv(A, B) : A;
     case eMergeExclusion:
 
         return ( (mergeLimitValue(A) >= 0.) && (mergeLimitValue(B) >= 0.) ) ? (A + B - 2 * k * A * B) : (A + B);
@@ -240,7 +224,7 @@ channel(const T& Ain,
             // smaller of A and B, doesn't: 2 min(A, B) times max(A, B)/(A + B), which is in [1/2, 1]
             return 2 * k * minOf(A, B) * ( maxOf(A, B) / (A + B) );
         } else {
-            return 2 * k * A * B / divisor(A + B);
+            return limitDiv(2 * k * A * B, A + B);
         }
     case eMergeHardLight:
 
@@ -313,7 +297,7 @@ maskedTerm(const T& A,
         return (Ab + Ba) / (2 * k);
     case eMergeColorBurn:
 
-        return ( (mergeLimitValue(A) <= 0.) || (mergeLimitValue(Ab + Ba) <= a * b) ) ? T(0.) : ( a * (Ab + Ba - a * b) / divisor(A) );
+        return ( (mergeLimitValue(A) <= 0.) || (mergeLimitValue(Ab + Ba) <= a * b) ) ? T(0.) : limitDiv(a * (Ab + Ba - a * b), A);
     case eMergeColorDodge:
 
         return ( (a > 0.) && (b > 0.) ) ? ( a * b * channel<f>(A / a, B / b, 1., 1.) ) : T(0.);
@@ -322,7 +306,7 @@ maskedTerm(const T& A,
         return absOf(Ab - Ba);
     case eMergeDivide:
 
-        return ( mergeLimitValue(B) > 0. ) ? (A / divisor(B) ) : Ab;
+        return ( mergeLimitValue(B) > 0. ) ? limitDiv(A, B) : Ab;
     case eMergeExclusion:
 
         return ( (mergeLimitValue(A) >= 0.) && (mergeLimitValue(B) >= 0.) ) ? (Ab + Ba - 2 * k * A * B) : (Ab + Ba);
