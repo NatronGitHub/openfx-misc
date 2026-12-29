@@ -24,14 +24,14 @@
 # instead of 20, for .github/tools/crc-compare.sh, which sets it).
 # RENDERTEST_GPU=require: fail if hostDemo can't render with OpenGL (by default, the renders with
 # --gpu=opengl in their arguments are skipped then, see below).
-# RENDERTEST_GPU=opencl or metal: also render each float render that passed (and has no --gpu= in its
-# arguments) with hostDemo --gpu=opencl or --gpu=metal, and compare its output images with the CPU
-# render's: each sample within a relative 1e-5 with an absolute floor of 1e-6, with the same class
-# (finite, NaN, +inf or -inf). The plug-ins that don't render with that API render on the CPU there,
-# and must give the same images too; the summary counts the renders done on the GPU without a CPU
-# retry. Fails if hostDemo has no device of that API, or if fewer renders than RENDERTEST_GPU_MIN
-# (0 by default) were done on the GPU: a GPU path that declines every render falls back to the CPU,
-# whose images compare equal.
+# RENDERTEST_GPU=opencl or metal: also render each float render that passed (and has no --gpu=, --ofx14
+# or --ofx11 in its arguments: the GPU renders are OFX 1.5) with hostDemo --gpu=opencl or --gpu=metal,
+# and compare its output images with the CPU render's: each sample within a relative 1e-5 with an
+# absolute floor of 1e-6, with the same class (finite, NaN, +inf or -inf). The plug-ins that don't
+# render with that API render on the CPU there, and must give the same images too; the summary counts
+# the renders done on the GPU without a CPU retry. Fails if hostDemo has no device of that API, or if
+# fewer renders than RENDERTEST_GPU_MIN (0 by default) were done on the GPU: a GPU path that declines
+# every render falls back to the CPU, whose images compare equal.
 # RENDERTEST_KEEP=DIR (an empty or new DIR, else an error: the renders of an earlier run would
 # stay mixed in): keep each render's hostDemo --report JSON (with the CRC32 of each output frame
 # and view), the reports of its reference renders (full.json: the full render of a tile case;
@@ -1490,7 +1490,8 @@ print(str(f["supportsMultipleClipPARs"]).lower(), ",".join(f.get("clipPreference
              hostdemo run.log -p "$id" -c "$ctx" -d "$depth" --format pfm -o out --report report.json $args ); then
             refs+=("elapsed=$(( $(date +%s) - t0 ))")
             result=$(check report.json "$depth" "$expect" "${refs[@]}") && ok=1 || ok=0
-            if [ $ok = 1 ] && [ -n "$gpu_api" ] && [ "$depth" = float ] && [[ " $args " != *" --gpu="* ]]; then
+            if [ $ok = 1 ] && [ -n "$gpu_api" ] && [ "$depth" = float ] && [[ " $args " != *" --gpu="* ]] &&
+               [[ " $args " != *" --ofx14 "* ]] && [[ " $args " != *" --ofx11 "* ]]; then
                 # shellcheck disable=SC2086
                 gpu_compare -p "$id" -c "$ctx" -d "$depth" $args > gpucompare.txt && ok=1 || ok=0
                 result="$result; --gpu=$gpu_api: $(head -n 1 gpucompare.txt)"
