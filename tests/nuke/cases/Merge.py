@@ -1,6 +1,7 @@
 """The compatibility cases of Merge (net.sf.openfx.MergePlugin)."""
 
-from cases.common import DOCUMENTED, MASKED, case, ofx_id, twin
+from cases.common import (
+    DOCUMENTED, HEIGHT, IMAGES, MASKED, WIDTH, case, ofx_id, table_expr, twin)
 
 CASES = []
 
@@ -68,6 +69,67 @@ for _op in MERGE_MASKABLE_OPERATORS + ["over"]:
         (ofx_id("MergePlugin"), {"operation": _op, "screenAlpha": 1}),
         nuke_inputs=["Ba01", "Aa01"], clips={"Source": "Ba01", "A": "Aa01"},
         channels="rgba", tolerance=1e-4))
+
+# Operators on grids of exact values: A is values[x % 16], B values[y % 16]
+# (in R, G and B), and each 16 x 16 quadrant of the image has another pair
+# of alphas (GRID_ALPHAS); the "_v" images have alpha = values too, so that
+# the operator runs on the alpha. They check the switches of the formulas
+# (soft-light: A, B made positive, AB < 1; screen: A and B in [0, 1], else
+# max(A, B); divide: A/B if B > 0, A otherwise, signed zeros, tiny values
+# and overflows to +-inf) and the output alpha with and without Alpha
+# masking.
+_GRID = WIDTH // 2  # the grid's period and the quadrants' size
+assert WIDTH == HEIGHT == 2 * _GRID
+GRID_VALUES = {
+    "grid": [-0.5, -0.1, 0., 0.25, 0.3, 0.49, 0.5, 0.7, 0.8, 0.999, 1.,
+             1.001, 1.25, 1.5, 2., 3.],
+    # the B values of the known difference of divide last (see KNOWN)
+    "divgrid": [-3., -1e30, -1e-6, -0., 0., 1e-38, 1e-6, 0.5, 1., 3.,
+                -1e-38, -0.5, 1e-45, 1e-40, 1e30, 3e38],
+}
+GRID_ALPHAS = [(1., 1.), (0.5, 0.5), (1., 0.), (0., 1.)]  # (A's, B's)
+_GRID_QUADRANT = "((x < %d ? 0 : 1) + (y < %d ? 0 : 2))" % (_GRID, _GRID)
+
+
+def _grid_pixel(side, values, alpha_is_value):
+    def pixel(x, y):
+        v = values[(x, y)[side] % _GRID]
+        return (v, v, v, v if alpha_is_value
+                else GRID_ALPHAS[(x >= _GRID) + 2 * (y >= _GRID)][side])
+    return pixel
+
+
+for _grid, _values in GRID_VALUES.items():
+    assert len(_values) == _GRID
+    for _side, _input in enumerate("AB"):
+        _expr = table_expr("fmod(%s, %d)" % ("xy"[_side], _GRID), _values)
+        IMAGES["%s_%s" % (_input, _grid)] = {
+            "nuke": (_expr,) * 3 + (table_expr(
+                _GRID_QUADRANT, [_a[_side] for _a in GRID_ALPHAS]),),
+            "py": _grid_pixel(_side, _values, False)}
+        IMAGES["%s_%s_v" % (_input, _grid)] = {
+            "nuke": (_expr,) * 4,
+            "py": _grid_pixel(_side, _values, True)}
+
+for _op, _grid in (("soft-light", "grid"), ("screen", "grid"),
+                   ("divide", "grid"), ("divide", "divgrid")):
+    for _suffix, _masking in (("", False), ("_v", False), ("", True)):
+        _knobs = {"operation": _op}
+        _params = {"operation": _op}
+        if _masking:
+            _knobs["screen_alpha"] = True
+            _params["screenAlpha"] = 1
+        CASES.append(case(
+            "Merge %s, exact values%s%s%s" % (
+                _op, " with tiny and huge ones" if _grid == "divgrid" else "",
+                ", alpha = values" if _suffix else "",
+                ", alpha masking" if _masking else ""),
+            ("Merge2", _knobs), (ofx_id("MergePlugin"), _params),
+            nuke_inputs=["B_%s%s" % (_grid, _suffix),
+                         "A_%s%s" % (_grid, _suffix)],
+            clips={"Source": "B_%s%s" % (_grid, _suffix),
+                   "A": "A_%s%s" % (_grid, _suffix)},
+            channels="rgba", relative="rgba"))
 
 # A disconnected (#328): the checked output channels are B's where B's
 # checkbox is on, else 0; the unchecked output channels are B's; Mask and
@@ -182,6 +244,19 @@ for _ctx in ("filter", "general"):
         # every pixel, no tight bound)
         ("Merge plus, RGB %s, %s, alpha" % (_side, _ctx), None)
         for _side in "AB"]
+# divide with Alpha masking, where B is 1e-45 or 1e-40 (+-1e-38, also
+# subnormal, divides as A/B) or huge (1e30, 3e38): the reference gives +-inf
+# where A/B is finite (A = 1e-6, B = 1e-40: inf for 1e34; A = B = 1e-45: inf
+# for 1), NaN where A is 0, and 0 against huge inputs (A = B = 1e30 with
+# a = b = 1: 0 for 1; A = 3e38, B = 1e30: 0 for 3e8), where its divide
+# without Alpha masking gives A/B: 61 of 1024 pixels, in the last four rows
+# of each quadrant (those B values). No bound is possible for them (16 NaN
+# in the reference, 40 +-inf where ours is finite, 5 finite ones off by up
+# to 3e8), so the twins leave those rows out and compare the others.
+KNOWN[DOCUMENTED].append(
+    ("Merge divide, exact values with tiny and huge ones, alpha masking",
+     [{"region": (0, 0, WIDTH, _GRID - 4)},
+      {"region": (0, _GRID, WIDTH, 2 * _GRID - 4)}]))
 
 # Parameter order (test_param_order.py).
 PARAM_NAMES = {
