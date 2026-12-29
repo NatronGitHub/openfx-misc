@@ -145,6 +145,7 @@ ofxmisc_plugin(CheckerBoard ID net.sf.openfx.CheckerBoardPlugin COMPONENTS THREA
 ofxmisc_plugin(ChromaKeyer ID net.sf.openfx.ChromaKeyerPlugin COMPONENTS THREADS LUT)
 ofxmisc_plugin(Clamp ID net.sf.openfx.Clamp COMPONENTS THREADS)
 ofxmisc_plugin(ClipTest ID net.sf.openfx.ClipTestPlugin COMPONENTS THREADS)
+ofxmisc_plugin(CMSTestPattern ID net.sf.openfx.CMSTestPattern COMPONENTS THREADS)
 ofxmisc_plugin(ColorBars ID net.sf.openfx.ColorBars COMPONENTS THREADS RECTANGLE_INTERACT GENERATOR LUT)
 ofxmisc_plugin(ColorCorrect ID net.sf.openfx.ColorCorrectPlugin COMPONENTS THREADS)
 ofxmisc_plugin(ColorLookup ID net.sf.openfx.ColorLookupPlugin COMPONENTS THREADS LINK_GL)

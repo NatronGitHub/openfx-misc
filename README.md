@@ -314,6 +314,7 @@ grouping).
 ### Color
 
 * ClampOFX: Clamp values to a given interval.
+* CMSTestPatternOFX: Generate the colors of a 3D LUT cube, for GenerateLUT to bake the color corrections applied to it.
 * ColorCorrectOFX: Adjusts the saturation, contrast, gamma, gain and offset of an image.
 * ColorLookupOFX: Apply a parametric lookup curve to each channel separately. 
 * ColorSuppress: Remove a color/tint, or create a mask from that color.
