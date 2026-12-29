@@ -314,13 +314,16 @@ grouping).
 ### Color
 
 * ClampOFX: Clamp values to a given interval.
+* CMSTestPatternOFX: Generate the colors of a 3D LUT cube, for GenerateLUT to bake the color corrections applied to it.
 * ColorCorrectOFX: Adjusts the saturation, contrast, gamma, gain and offset of an image.
 * ColorLookupOFX: Apply a parametric lookup curve to each channel separately. 
 * ColorSuppress: Remove a color/tint, or create a mask from that color.
+* ColorTransferOFX: Match the colors of B to those of A, through the mean and standard deviation of each channel.
 * CrosstalkOFX: Add or remove the bleeding of each color channel into the others, with a curve per channel pair.
 * EqualizeCImg: Equalize the histogram.
 * ExposureOFX: Adjust the exposure in stops, printer lights, film densities or Cineon code values.
 * FillOFX: Replace the selected channels with a constant color, with a mask and a mix.
+* GenerateLUTOFX: Write a 3D LUT file (.csp or .cube) of the color corrections applied to a CMSTestPattern.
 * GradeOFX: Modify the tonal spread of an image from the white and black points.
 * HistEqCImg: Equalize the luminance histogram. 
 * HistogramOFX: Adjust the tonal range with input and output ranges and a gamma.

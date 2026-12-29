@@ -778,7 +778,7 @@ CopyRectanglePluginFactory<majorVersion>::describeInContext(ImageEffectDescripto
 {
     ClipDescriptor *srcClipB = desc.defineClip(kClipB);
 
-    srcClipB->setHint(kClipAHint);
+    srcClipB->setHint(kClipBHint);
     srcClipB->addSupportedComponent(ePixelComponentRGBA);
     srcClipB->addSupportedComponent(ePixelComponentRGB);
 #ifdef OFX_EXTENSIONS_NATRON
