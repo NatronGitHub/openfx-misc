@@ -328,6 +328,14 @@ if(BUILD_MISC)
     COMMON_INCLUDE_DIRECTORIES ${PROJECT_SOURCE_DIR}/Misc ${OFXMISC_GLEXT_INCLUDE_DIR} # randomGenerator.H...
     OUT_TARGETS _misc_targets
     ${OFXMISC_MISC_PLUGINS} ${_testrender})
+  # TRANSFORM3X3, compiled once for Misc and Test (SupportExt's supportext_object_library()), where Misc
+  # compiles it: not with OFX_PLUGIN_BUNDLES=SEPARATE, where Misc is absent, or holds only TestRender (Debug)
+  if(TARGET Misc)
+    get_target_property(_misc_components Misc OFXMISC_SUPPORTEXT_COMPONENTS)
+    if("TRANSFORM3X3" IN_LIST _misc_components)
+      supportext_object_library(OFXMiscTransform3x3 LIKE Misc COMPONENTS TRANSFORM3X3)
+    endif()
+  endif()
   foreach(_t IN LISTS _misc_targets)
     # openfx::Support and OpenGL::GL come with supportext_add_sources
     get_target_property(_components ${_t} OFXMISC_SUPPORTEXT_COMPONENTS)
@@ -338,7 +346,11 @@ if(BUILD_MISC)
     if(_openmp) # DenoiseSharpen: OFX::ofxsPinOpenMPRuntime()
       list(APPEND _components OPENMP)
     endif()
-    supportext_add_sources(${_t} COMPONENTS ${_components})
+    set(_objects)
+    if(_t STREQUAL "Misc" AND TARGET OFXMiscTransform3x3)
+      set(_objects OBJECTS OFXMiscTransform3x3)
+    endif()
+    supportext_add_sources(${_t} ${_objects} COMPONENTS ${_components})
     get_target_property(_pocketfft ${_t} OFXMISC_POCKETFFT)
     if(_pocketfft) # MatchGrade's alignment: pocketfft_hdronly.h, single-threaded (its calls are)
       supportext_pocketfft(${_t} NO_MULTITHREADING)
@@ -740,7 +752,11 @@ if(BUILD_TESTING)
   # every Test/*.cpp, so that a new test plug-in can't be left out of the bundle
   file(GLOB _test_sources "${PROJECT_SOURCE_DIR}/Test/*.cpp")
   add_ofx_plugin(Test INFO_PLIST Test/Info.plist SOURCES ${_test_sources})
-  supportext_add_sources(Test COMPONENTS THREADS TRANSFORM3X3) # + SHUTTER
+  if(TARGET OFXMiscTransform3x3)
+    supportext_add_sources(Test OBJECTS OFXMiscTransform3x3 COMPONENTS THREADS TRANSFORM3X3) # + SHUTTER
+  else()
+    supportext_add_sources(Test COMPONENTS THREADS TRANSFORM3X3) # + SHUTTER
+  endif()
   target_link_libraries(Test PRIVATE OpenGL::GL ${CMAKE_DL_LIBS}) # dl: eglGetCurrentContext lookup (TestOpenGL)
   target_include_directories(Test PRIVATE ${OFXMISC_GLEXT_INCLUDE_DIR}) # MSVC: GL/glext.h
   ofx_deploy_bundle(Test)

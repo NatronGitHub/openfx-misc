@@ -86,6 +86,7 @@
 #include "ofxsCopier.h"
 #include "ofxsNonFinite.h" // finiteSample
 #include "ofxsAnalysisScope.h" // InAnalysisScope, ProgressScope
+#include "ofxsClipPreferences.h" // ofxsClipsKeepOwnDepth, ofxsOutputFollowsClip
 #include "ofxOld.h"
 
 #include <mutex>
@@ -3107,15 +3108,6 @@ DenoiseSharpenPlugin::renderForBitDepth(const RenderArguments &args)
     writeOutput<PIX, nComponents, maxValue>(procWindow, *src, *dst, mask.get(), p, fimgcolor, fimgalpha, iwidth);
 } // DenoiseSharpenPlugin::renderForBitDepth
 
-// The depth of a clip as the plug-in reads it: its own, or float for one that it doesn't read (half).
-static BitDepthEnum
-readDepth(const Clip& clip)
-{
-    const BitDepthEnum depth = clip.getUnmappedPixelDepth();
-
-    return ( (depth == eBitDepthUByte) || (depth == eBitDepthUShort) ) ? depth : eBitDepthFloat;
-}
-
 // On a host that supports multiple clip depths and pixel aspect ratios, the Output has Source's components, depth,
 // pixel aspect ratio and premultiplication, so that connecting AnalysisSource or AnalysisMask, which only the analysis
 // reads, never changes the output's format (only the noise levels that the analysis measures on them), and these two
@@ -3123,61 +3115,14 @@ readDepth(const Clip& clip)
 // analysis measures (analyzeNoiseLevelsForBitDepth() reads them as they are). The Mask, which the render reads with
 // the Output's pixel type on the Output's pixel grid, is mapped to the Output's depth and pixel aspect ratio. On
 // another host, the spec's single depth and pixel aspect ratio mapping applies, but the components and the
-// premultiplication are still set.
-// https://openfx.readthedocs.io/en/main/Reference/ofxClipPreferences.html: with
-// kOfxImageEffectPropSupportsMultipleClipDepths 0, "the host will transparently map all of an effect's input and
-// output clips to a single depth", "the deepest depth of any input clip", and likewise for the pixel aspect ratios
-// ("the smallest on all the inputs"); "If *both* the plugin and host set this to 1, then the plugin can [...] specify
-// how the host is to map each clip, including the output clip". In the general context, "The output clip has its
-// default components set to be: RGBA if any of the inputs is RGBA", but "all input clips may be remapped, as can the
-// output clip"; in the other contexts, "mandated input clips cannot have their component types remapped, nor can the
-// output". The plug-in sets the premultiplication of the output, since the host's default comes from all the inputs.
-// In the paint context (https://openfx.readthedocs.io/en/main/Reference/ofxImageEffectContexts.html), "a plugin cannot
-// change any of the pixel preferences of any of the clips": nothing is set there.
+// premultiplication are still set. Source takes RGB, RGBA and Alpha. Nothing is set in the paint context. The rules
+// of the spec that this follows are quoted in ofxsClipPreferences.h.
 void
 DenoiseSharpenPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
 {
-    if (getContext() == eContextPaint) {
-        return;
-    }
-    const ImageEffectHostDescription& host = *getImageEffectHostDescription();
-    if (host.supportsMultipleClipDepths) {
-        if ( _analysisSrcClip && _analysisSrcClip->isConnected() ) {
-            clipPreferences.setClipBitDepth( *_analysisSrcClip, readDepth(*_analysisSrcClip) );
-        }
-        if ( _analysisMaskClip && _analysisMaskClip->isConnected() ) {
-            clipPreferences.setClipBitDepth( *_analysisMaskClip, readDepth(*_analysisMaskClip) );
-        }
-    }
-    if ( !_srcClip || !_srcClip->isConnected() ) {
-        return;
-    }
-    // Source's own components (it takes RGB, RGBA and Alpha), or RGBA, to which the host maps the others: the
-    // Output's, set in the general context (in the other contexts, the Output has Source's components already)
-    PixelComponentEnum comps = _srcClip->getUnmappedPixelComponents();
-    if ( (comps != ePixelComponentRGB) && (comps != ePixelComponentAlpha) ) {
-        comps = ePixelComponentRGBA;
-    }
-    if (getContext() == eContextGeneral) {
-        clipPreferences.setClipComponents(*_srcClip, comps);
-        clipPreferences.setClipComponents(*_dstClip, comps);
-    }
-    // Source's premultiplication: an RGB output is opaque
-    clipPreferences.setOutputPremultiplication( (comps == ePixelComponentRGB) ? eImageOpaque : _srcClip->getPreMultiplication() );
-    if (host.supportsMultipleClipDepths) {
-        const BitDepthEnum depth = readDepth(*_srcClip);
-        clipPreferences.setClipBitDepth(*_srcClip, depth);
-        clipPreferences.setClipBitDepth(*_dstClip, depth);
-        if ( _maskClip && _maskClip->isConnected() ) {
-            clipPreferences.setClipBitDepth(*_maskClip, depth);
-        }
-    }
-    if (host.supportsMultipleClipPARs) {
-        const double par = _srcClip->getPixelAspectRatio();
-        clipPreferences.setPixelAspectRatio(*_dstClip, par);
-        if ( _maskClip && _maskClip->isConnected() ) {
-            clipPreferences.setPixelAspectRatio(*_maskClip, par);
-        }
+    ofxsClipsKeepOwnDepth(*this, clipPreferences, {_analysisSrcClip, _analysisMaskClip});
+    if (_srcClip) {
+        ofxsOutputFollowsClip(*this, clipPreferences, *_srcClip, *_dstClip, {ePixelComponentRGB, ePixelComponentAlpha}, {_maskClip});
     }
 }
 

@@ -1171,8 +1171,7 @@ public:
         if (gIsMultiPlaneV2) {
             // each menu keeps its selected option when the input loses that layer (keepMissingOption): the render then
             // fails, rather than reading the option that the host selects in its place (Natron 2.6 selects the default)
-            FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
-            args.keepMissingOption = true;
+            FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel(/*keepMissingOption=*/ true);
             args.dependsClips.push_back(_uvClip);
             fetchDynamicMultiplaneChoiceParameter(kParamChannelU, args);
             fetchDynamicMultiplaneChoiceParameter(kParamChannelV, args);
@@ -1839,13 +1838,9 @@ VectorBlurPlugin::getClipComponents(const ClipComponentsArguments& args,
 
     OfxStatus stat = kOfxStatReplyDefault;
     if (_uvClip) {
-        stat = MultiPlaneEffect::getClipComponents(args, clipComponents);
-        if (stat == kOfxStatFailed) {
-            // a channel menu names a layer that the UV input lacks: the render's error, as soon as the layer
-            // goes missing (a host may render nothing once this action fails; Natron calls the render all the same)
-            setPersistentMessage(Message::eMessageError, "", kMessageMissingChannels);
-        }
-        clipComponents.setPassThroughClip(_srcClip, args.time, args.view);
+        // a channel menu that names a layer that the UV input lacks posts the render's error, as soon as the
+        // layer goes missing
+        stat = getClipComponentsWithMissingMessage(args, clipComponents, _srcClip, kMessageMissingChannels);
     }
 
     return stat;
@@ -1959,9 +1954,10 @@ VectorBlurPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         for (int i = 0; i < 2; ++i) {
             ChoiceParamDescriptor* param;
             if (gIsMultiPlaneV2) {
-                param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, names[i], labels[i], hints[i]);
                 // keeps a missing option (keepMissingOption), a loaded one too
-                MultiPlane::Factory::setChoiceKeepsMissingOption(param);
+                param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, names[i], labels[i], hints[i],
+                                                                                    /*addConstants=*/ true, /*addNoneOption=*/ false,
+                                                                                    /*keepsMissingOption=*/ true);
             } else {
                 param = desc.defineChoiceParam(names[i]);
                 param->setLabel(labels[i]);
@@ -2062,8 +2058,9 @@ VectorBlurPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         std::vector<std::string> clipsForChannels(1, kClipUV);
         ChoiceParamDescriptor* param;
         if (gIsMultiPlaneV2) {
-            param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamAlpha, kParamAlphaLabel, kParamAlphaHint);
-            MultiPlane::Factory::setChoiceKeepsMissingOption(param);
+            param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamAlpha, kParamAlphaLabel, kParamAlphaHint,
+                                                                                /*addConstants=*/ true, /*addNoneOption=*/ false,
+                                                                                /*keepsMissingOption=*/ true);
         } else {
             param = desc.defineChoiceParam(kParamAlpha);
             param->setLabel(kParamAlphaLabel);

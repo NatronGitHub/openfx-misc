@@ -43,10 +43,6 @@ using namespace MultiPlane;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
-// the error of a channel menu that names a layer or channel that its input lacks, posted by the render and by
-// getClipComponents() as soon as the layer goes missing
-const char kMessageMissingChannels[] = "Cannot find requested channels in input";
-
 #define kPluginPremultName "PremultOFX"
 #define kPluginPremultGrouping "Merge"
 #define kPluginPremultDescription \
@@ -463,14 +459,12 @@ public:
             // each menu keeps its selected option when the input loses that layer (keepMissingOption): the render then
             // fails, rather than reading the option that the host selects in its place (Natron 2.6 selects the default)
             {
-                FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
-                args.keepMissingOption = true;
+                FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel(/*keepMissingOption=*/ true);
                 args.dependsClips.push_back(_srcClip);
                 fetchDynamicMultiplaneChoiceParameter(kParamPremultChannel, args);
             }
             {
-                FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForOutputPlane();
-                args.keepMissingOption = true;
+                FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForOutputPlane(/*keepMissingOption=*/ true);
                 args.dependsClips.push_back(_srcClip);
                 fetchDynamicMultiplaneChoiceParameter(kParamInputPlane, args);
             }
@@ -542,7 +536,7 @@ PremultPlugin<isPremult>::fetchSourceAndOutputImage(const RenderArguments &args,
             int channelIndex = -1;
             MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(args.time, _inputPlane->getName(), &clip, &plane, &channelIndex);
             if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
-                setPersistentMessage(Message::eMessageError, "", kMessageMissingChannels);
+                setPersistentMessage(Message::eMessageError, "", kMultiPlaneMessageMissingChannels);
                 throwSuiteStatusException(kOfxStatFailed);
             } else if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedAllPlanes) {
                 assert(!args.planes.front().empty());
@@ -584,7 +578,7 @@ PremultPlugin<isPremult>::fetchPremultChannelImage(const RenderArguments &args, 
             OFX::Clip* clip = 0;
             MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(args.time, _premult->getName(), &clip, &srcPlane, channelIndex);
             if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
-                setPersistentMessage(Message::eMessageError, "", kMessageMissingChannels);
+                setPersistentMessage(Message::eMessageError, "", kMultiPlaneMessageMissingChannels);
                 throwSuiteStatusException(kOfxStatFailed);
             } else if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedConstant1) {
                 *fillWith1IfNoImage = true;
@@ -659,7 +653,7 @@ PremultPlugin<isPremult>::getClipComponents(const ClipComponentsArguments& args,
         if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
             // the render's error, as soon as the layer goes missing: a host may render nothing once this action
             // fails (Natron takes its default planes and calls the render, which posts it again)
-            setPersistentMessage(Message::eMessageError, "", kMessageMissingChannels);
+            setPersistentMessage(Message::eMessageError, "", kMultiPlaneMessageMissingChannels);
             return kOfxStatFailed;
         } else if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedChannelInPlane) {
             premultChannelOfxPlane = MultiPlane::ImagePlaneDesc::mapPlaneToOFXPlaneString(premultPlane);
@@ -674,7 +668,7 @@ PremultPlugin<isPremult>::getClipComponents(const ClipComponentsArguments& args,
         OFX::Clip* clip = 0;
         MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(args.time, _inputPlane->getName(), &clip, &rgbPlane, &channelIndex);
         if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
-            setPersistentMessage(Message::eMessageError, "", kMessageMissingChannels);
+            setPersistentMessage(Message::eMessageError, "", kMultiPlaneMessageMissingChannels);
             return kOfxStatFailed;
         } else if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeReturnedPlane) {
             std::string ofxDstPlane = MultiPlane::ImagePlaneDesc::mapPlaneToOFXPlaneString(rgbPlane);
@@ -1211,10 +1205,10 @@ PremultPluginFactory<isPremult, majorVersion>::describeInContext(ImageEffectDesc
 
     if (gIsMultiplanar) {
 
-        ChoiceParamDescriptor* planeParam = MultiPlane::Factory::describeInContextAddPlaneChoice(desc, page, kParamInputPlane, kParamInputPlaneLabel, kParamInputPlaneHint);
-        planeParam->setLayoutHint(eLayoutHintNoNewLine);
         // keeps a missing option (keepMissingOption), a loaded one too
-        MultiPlane::Factory::setChoiceKeepsMissingOption(planeParam);
+        ChoiceParamDescriptor* planeParam = MultiPlane::Factory::describeInContextAddPlaneChoice(desc, page, kParamInputPlane, kParamInputPlaneLabel, kParamInputPlaneHint,
+                                                                                                 /*keepsMissingOption=*/ true);
+        planeParam->setLayoutHint(eLayoutHintNoNewLine);
     }
 
     std::vector<std::string> clips(1);
@@ -1223,11 +1217,10 @@ PremultPluginFactory<isPremult, majorVersion>::describeInContext(ImageEffectDesc
 #ifdef OFX_EXTENSIONS_NUKE
     if ( gIsMultiplanar ||
          ( getImageEffectHostDescription()->isMultiPlanar && fetchSuite(kFnOfxImageEffectPlaneSuite, 1, true) ) ) {
-        param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clips, kParamPremultChannel, kParamPremultChannelLabel, kParamPremultChannelHint);
-        if (gIsMultiplanar) {
-            // fetched with keepMissingOption: keeps a missing option, a loaded one too
-            MultiPlane::Factory::setChoiceKeepsMissingOption(param);
-        }
+        // fetched with keepMissingOption if gIsMultiplanar: keeps a missing option, a loaded one too
+        param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clips, kParamPremultChannel, kParamPremultChannelLabel, kParamPremultChannelHint,
+                                                                            /*addConstants=*/ true, /*addNoneOption=*/ false,
+                                                                            /*keepsMissingOption=*/ gIsMultiplanar);
     } else
 #endif
     {

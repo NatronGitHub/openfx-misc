@@ -33,13 +33,14 @@
 #include "ofxsTransform3x3.h"
 #include "ofxsParamHelpers.h"
 #include "ofxsFilter.h" // ofxsFoldedBlackOutside
+#include "ofxsForRows.h"
 #include "ofxsTransformInteract.h"
 #include "ofxsCoords.h"
 #include "ofxsRGBAProcessing.h" // ofxsPremultDescribeParamChanged
 #include "ofxsThreadSuite.h"
 
 #include "GodRaysSample.h"
-#include "LightUtils.h" // LightUtils::forRows, LightUtils::geometricColor
+#include "LightUtils.h" // LightUtils::geometricColor
 
 using namespace OFX;
 
@@ -1723,7 +1724,7 @@ godRaysFillImage0(ImageEffect& effect,
         return;
     }
     const Image* s = &src;
-    LightUtils::forRows(r.y1, r.y2, [&](int y1, int y2) {
+    ofxsForRows(r.y1, r.y2, [&](int y1, int y2) {
         float tmpPix[nComponents];
         for (int y = y1; y < y2; ++y) {
             if ( effect.abort() ) {
@@ -1777,7 +1778,7 @@ godRaysPass(ImageEffect& effect,
     const bool sampleOk = plan.invOk[i] && plan.readOk[i] && !Coords::rectIsEmpty(b) && !Coords::rectIsEmpty(img.r);
     const Matrix3x3 H = plan.inv[i];
     const bool edge = plan.edges[i];
-    LightUtils::forRows(r.y1, r.y2, [&](int y1, int y2) {
+    ofxsForRows(r.y1, r.y2, [&](int y1, int y2) {
         double s[nComponents];
         for (int y = y1; y < y2; ++y) {
             if ( effect.abort() ) {
@@ -1838,7 +1839,7 @@ godRaysWriteOutput(ImageEffect& effect,
                    const OfxsProcessChannels& process,
                    Image* dst)
 {
-    LightUtils::forRows(window.y1, window.y2, [&](int y1, int y2) {
+    ofxsForRows(window.y1, window.y2, [&](int y1, int y2) {
         float tmpPix[nComponents];
         for (int y = y1; y < y2; ++y) {
             if ( effect.abort() ) {

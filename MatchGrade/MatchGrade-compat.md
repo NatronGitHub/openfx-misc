@@ -93,7 +93,7 @@ Different Clip's own transfer, which the Pitié task does not use.
 
 ### 2.1 The CDL defaults of a fresh node
 
-Code: [MatchGrade.cpp#L347](MatchGrade.cpp#L347).
+Code: [MatchGrade.cpp#L347](MatchGrade.cpp#L348).
 
 The default build gives a fresh node the CDL identity: slope 1, offset 0, power 1 and saturation 1
 ([MatchGrade.md, section 4.5](MatchGrade.md#45-the-cdl-render)). The compatibility build gives it
@@ -105,7 +105,7 @@ explains what that means for saved projects.
 
 ### 2.2 The output before any analysis
 
-Code: [MatchGrade.cpp#L2513](MatchGrade.cpp#L2513).
+Code: [MatchGrade.cpp#L2513](MatchGrade.cpp#L2479).
 
 The default build passes the Source through before any analysis: the identity grade, with the
 Source's alpha ([MatchGrade.md, section 4.4](MatchGrade.md#44-before-any-analysis)). The
@@ -153,7 +153,7 @@ $n = 32$ in linear values, where the default build gives 1.0744.
 
 ### 2.4 The output alpha
 
-Code: [`gradedAlphaIsZero`](MatchGrade.cpp#L968-L979), used by [`renderMatched`](MatchGrade.cpp#L2403-L2445) and [`gradeFrame`](MatchGrade.cpp#L985-L1012).
+Code: [`gradedAlphaIsZero`](MatchGrade.cpp#L969-L980), used by [`renderMatched`](MatchGrade.cpp#L2369-L2411) and [`gradeFrame`](MatchGrade.cpp#L986-L1013).
 
 The default build outputs the Source's alpha on every pixel, with either transform
 ([MatchGrade.md, section 4.3](MatchGrade.md#43-the-mask-the-alpha-and-non-finite-colours)). In the
@@ -184,7 +184,7 @@ change when a frame is added before the others.
 
 ### 2.6 Non-finite samples
 
-Code: [MatchGradeCore.cpp#L125](MatchGradeCore.cpp#L125), [MatchGradeCore.cpp#L742](MatchGradeCore.cpp#L742), [MatchGradeCore.cpp#L1272](MatchGradeCore.cpp#L1272), [MatchGradeAnalysis.cpp#L263](MatchGradeAnalysis.cpp#L263), [MatchGrade.cpp#L849](MatchGrade.cpp#L849).
+Code: [MatchGradeCore.cpp#L125](MatchGradeCore.cpp#L125), [MatchGradeCore.cpp#L742](MatchGradeCore.cpp#L742), [MatchGradeCore.cpp#L1272](MatchGradeCore.cpp#L1272), [MatchGradeAnalysis.cpp#L263](MatchGradeAnalysis.cpp#L263), [MatchGrade.cpp#L849](MatchGrade.cpp#L850).
 
 The default build leaves out every sample that is non-finite in any channel of either clip, from
 the domain, the splat and Match Different Clip's clouds, while $N$ still counts the region of
@@ -213,7 +213,7 @@ not identified on non-finite samples, leaves them out in both builds.
 
 ### 2.7 The border of a small region of definition
 
-Code: [MatchGrade.cpp#L762](MatchGrade.cpp#L762).
+Code: [MatchGrade.cpp#L762](MatchGrade.cpp#L763).
 
 The default build samples only the Source's region of definition, and $N$ is its pixel count. When
 a reference frame's region of definition is smaller than its format, the reference gives it a
@@ -226,7 +226,7 @@ Auto-analyze Per Frame.
 
 ### 2.8 An empty Match Different Clip selection
 
-Code: [MatchGrade.cpp#L2133](MatchGrade.cpp#L2133).
+Code: [MatchGrade.cpp#L2133](MatchGrade.cpp#L2134).
 
 When the mask selects no Source or no Target sample, the default build stores the identity table
 and says so in the status line
@@ -484,7 +484,7 @@ plug-in; a compatibility build's CDL differs from its own export in that case.
 
 ### 2.17 The panel of a node made by a script
 
-Code: [MatchGrade.cpp#L1112](MatchGrade.cpp#L1112), [MatchGrade.cpp#L1302](MatchGrade.cpp#L1302).
+Code: [MatchGrade.cpp#L1112](MatchGrade.cpp#L1113), [MatchGrade.cpp#L1302](MatchGrade.cpp#L1303).
 
 The default build sets which parameters are shown and which can be used
 ([MatchGrade.md, section 1.1](MatchGrade.md#11-the-panel)) when the instance is created and on

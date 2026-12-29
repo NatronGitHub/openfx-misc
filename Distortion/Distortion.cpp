@@ -92,10 +92,6 @@ using namespace OFX;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
-// the error of a channel menu that names a layer or channel that its input lacks, posted by the render and by
-// getClipComponents() as soon as the layer goes missing
-const char kMessageMissingChannels[] = "Cannot find requested channels in input";
-
 #define kPluginIDistortName "IDistortOFX"
 #define kPluginIDistortGrouping "Transform"
 #define kPluginIDistortDescription \
@@ -2940,26 +2936,22 @@ public:
                 // render then fails, rather than reading the option that the host selects in its place (Natron
                 // 2.6 selects the menu's default)
                 {
-                    FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
-                    args.keepMissingOption = true;
+                    FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel(/*keepMissingOption=*/ true);
                     args.dependsClips.push_back(_uvClip);
                     fetchDynamicMultiplaneChoiceParameter(kParamChannelU, args);
                 }
                 {
-                    FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
-                    args.keepMissingOption = true;
+                    FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel(/*keepMissingOption=*/ true);
                     args.dependsClips.push_back(_uvClip);
                     fetchDynamicMultiplaneChoiceParameter(kParamChannelV, args);
                 }
                 {
-                    FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
-                    args.keepMissingOption = true;
+                    FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel(/*keepMissingOption=*/ true);
                     args.dependsClips.push_back(_uvClip);
                     fetchDynamicMultiplaneChoiceParameter(kParamChannelA, args);
                 }
                 {
-                    FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
-                    args.keepMissingOption = true;
+                    FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel(/*keepMissingOption=*/ true);
                     args.dependsClips.push_back(_uvClip);
                     fetchDynamicMultiplaneChoiceParameter(kParamChannelBlur, args);
                 }
@@ -4029,7 +4021,7 @@ DistortionPlugin::fetchUVPlanes(const RenderArguments &args,
         MultiPlane::ImagePlaneDesc plane;
         MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(time, _uvChannels[i]->getName(), &clip, &plane, &p.channelIndex);
         if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
-            setPersistentMessage(Message::eMessageError, "", kMessageMissingChannels);
+            setPersistentMessage(Message::eMessageError, "", kMultiPlaneMessageMissingChannels);
             throwSuiteStatusException(kOfxStatFailed);
         }
 
@@ -5397,13 +5389,9 @@ DistortionPlugin::getClipComponents(const ClipComponentsArguments& args,
 
     OfxStatus stat = kOfxStatReplyDefault;
     if (_uvClip) {
-        stat = MultiPlaneEffect::getClipComponents(args, clipComponents);
-        if (stat == kOfxStatFailed) {
-            // a UV channel menu names a layer that the UV input lacks: the render's error, as soon as the layer
-            // goes missing (a host may render nothing once this action fails; Natron calls the render all the same)
-            setPersistentMessage(Message::eMessageError, "", kMessageMissingChannels);
-        }
-        clipComponents.setPassThroughClip(_srcClip, args.time, args.view);
+        // a UV channel menu that names a layer that the UV input lacks posts the render's error
+        // (kMultiPlaneMessageMissingChannels), as soon as the layer goes missing
+        stat = getClipComponentsWithMissingMessage(args, clipComponents, _srcClip);
     }
     return stat;
 } // getClipComponents
@@ -5894,11 +5882,12 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
         // multi-plane V1 or V2: the Factory describes the menus (on V1, with the options of 2.5.0's hand-made ones) and
         // sets SupportExt's host flags, which MultiPlaneEffect::getClipComponents asserts. On V1 they stay animatable,
         // as in 2.5.0 (saved projects may have keys), although the Factory makes them non-animating.
+        // (kParamChannel*Label are the label and the hint: the bools follow them)
         if (gIsMultiPlaneV1 || gIsMultiPlaneV2) {
             {
-                ChoiceParamDescriptor* param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamChannelU, kParamChannelULabel);
-                // keeps a missing option (keepMissingOption), a loaded one too
-                MultiPlane::Factory::setChoiceKeepsMissingOption(param);
+                ChoiceParamDescriptor* param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamChannelU, kParamChannelULabel,
+                                                                                                           /*addConstants=*/ true, /*addNoneOption=*/ false,
+                                                                                                           /*keepsMissingOption=*/ true); // a loaded one too
 #ifdef OFX_EXTENSIONS_NUKE
                 param->setLayoutHint(eLayoutHintNoNewLine, 1);
 #endif
@@ -5908,16 +5897,18 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
                 }
             }
             {
-                ChoiceParamDescriptor* param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamChannelV, kParamChannelVLabel);
-                MultiPlane::Factory::setChoiceKeepsMissingOption(param);
+                ChoiceParamDescriptor* param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamChannelV, kParamChannelVLabel,
+                                                                                                           /*addConstants=*/ true, /*addNoneOption=*/ false,
+                                                                                                           /*keepsMissingOption=*/ true);
                 param->setDefault(eInputChannelG);
                 if (!gIsMultiPlaneV2) {
                     param->setAnimates(true);
                 }
             }
             {
-                ChoiceParamDescriptor* param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamChannelA, kParamChannelALabel);
-                MultiPlane::Factory::setChoiceKeepsMissingOption(param);
+                ChoiceParamDescriptor* param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamChannelA, kParamChannelALabel,
+                                                                                                           /*addConstants=*/ true, /*addNoneOption=*/ false,
+                                                                                                           /*keepsMissingOption=*/ true);
                 param->setDefault(eInputChannelA);
                 if (!gIsMultiPlaneV2) {
                     param->setAnimates(true);
@@ -5982,9 +5973,9 @@ DistortionPluginFactory<plugin, majorVersion>::describeInContext(ImageEffectDesc
 
         // added in version 2.1 (#303): no blur by default; after the UV offset and scale (#386)
         if (gIsMultiPlaneV1 || gIsMultiPlaneV2) {
-            ChoiceParamDescriptor* param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamChannelBlur, kParamChannelBlurLabel);
-            // keeps a missing option (keepMissingOption), a loaded one too
-            MultiPlane::Factory::setChoiceKeepsMissingOption(param);
+            ChoiceParamDescriptor* param = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamChannelBlur, kParamChannelBlurLabel,
+                                                                                                       /*addConstants=*/ true, /*addNoneOption=*/ false,
+                                                                                                       /*keepsMissingOption=*/ true); // a loaded one too
             param->setDefault(eInputChannel0);
             // animatable on V1, as the U, V and A Channel menus above
             if (!gIsMultiPlaneV2) {

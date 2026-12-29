@@ -22,7 +22,7 @@ The code links point at the lines of `VectorBlur.cpp` that implement each stage.
 
 ## The pipeline
 
-Before going into each stage, it helps to see where each one runs. The host calls the render once per output tile; [`setupAndProcess`](VectorBlur.cpp#L1293-L1355) fetches the images, reads the parameters into one settings structure, and starts the processor, which splits the tile into bands of rows, one per thread. Blur UV needs the whole vector field before any band can start, so it runs in [`preProcess`](VectorBlur.cpp#L619-L638), once per render call and on one thread. The graph below shows this order.
+Before going into each stage, it helps to see where each one runs. The host calls the render once per output tile; [`setupAndProcess`](VectorBlur.cpp#L1292-L1354) fetches the images, reads the parameters into one settings structure, and starts the processor, which splits the tile into bands of rows, one per thread. Blur UV needs the whole vector field before any band can start, so it runs in [`preProcess`](VectorBlur.cpp#L619-L638), once per render call and on one thread. The graph below shows this order.
 
 ```mermaid
 flowchart TD
@@ -43,7 +43,7 @@ The Result branch is the common case. With Output set to Result, `preProcess` al
 
 ## Reading the vectors
 
-Everything starts from one vector per pixel, so the first stage decides what that vector is. Its inputs are two channels of the UV input, $U$ and $V$ (U Channel and V Channel, in pixels of the full-size image, $U$ in square pixels), an optional third channel $\alpha$ (UV Alpha, the constant 1 by default), and the constant vector $(c_x, c_y)$ of UV Offset. [`VectorChannel::get`](VectorBlur.cpp#L511-L540) reads one channel at a pixel, at any bit depth (integer depths are normalised to $[0, 1]$, as OFX images are), and repeats the edge of the UV image outside its bounds. The channels are found by [`fetchVectorChannels`](VectorBlur.cpp#L1357-L1381), in any plane of the UV input on a host with multiple planes, or among R, G, B, A, 0 and 1 otherwise. Without a UV input the channel choices are ignored: the vectors are 0 and the alpha 1, so only UV Offset can move pixels.
+Everything starts from one vector per pixel, so the first stage decides what that vector is. Its inputs are two channels of the UV input, $U$ and $V$ (U Channel and V Channel, in pixels of the full-size image, $U$ in square pixels), an optional third channel $\alpha$ (UV Alpha, the constant 1 by default), and the constant vector $(c_x, c_y)$ of UV Offset. [`VectorChannel::get`](VectorBlur.cpp#L511-L540) reads one channel at a pixel, at any bit depth (integer depths are normalised to $[0, 1]$, as OFX images are), and repeats the edge of the UV image outside its bounds. The channels are found by [`fetchVectorChannels`](VectorBlur.cpp#L1356-L1380), in any plane of the UV input on a host with multiple planes, or among R, G, B, A, 0 and 1 otherwise. Without a UV input the channel choices are ignored: the vectors are 0 and the alpha 1, so only UV Offset can move pixels.
 
 [`rawVector`](VectorBlur.cpp#L675-L697) then forms the vector before Motion Amount:
 
@@ -57,9 +57,9 @@ and sets it to 0 if either component is not finite, then clamps each component t
 (u, v) = \left(u_0 \, \frac{M_x r_x}{\rho},\; v_0 \, M_y r_y\right),
 ```
 
-again set to 0 if not finite. The division by $\rho$ converts the square-pixel $U$ into pixels of the image. These scale factors are computed once per render by [`renderSettings`](VectorBlur.cpp#L1455-L1483).
+again set to 0 if not finite. The division by $\rho$ converts the square-pixel $U$ into pixels of the image. These scale factors are computed once per render by [`renderSettings`](VectorBlur.cpp#L1454-L1482).
 
-MV Presets is a shortcut, not a stage: choosing a renderer's convention in it sets Blur UV, both values of UV Offset, Soft Lines and Normalize at once, and checks Blur Inside, from the table [`kPresetValues`](VectorBlur.cpp#L244-L253) applied in [`changedParam`](VectorBlur.cpp#L1787-L1809). The V-Ray Velocity preset, for example, sets UV Offset to $(-0.5, -0.5)$, which subtracts 0.5 from each component of every vector, with Soft Lines on and Normalize off. The preset itself is not used by the render.
+MV Presets is a shortcut, not a stage: choosing a renderer's convention in it sets Blur UV, both values of UV Offset, Soft Lines and Normalize at once, and checks Blur Inside, from the table [`kPresetValues`](VectorBlur.cpp#L244-L253) applied in [`changedParam`](VectorBlur.cpp#L1786-L1808). The V-Ray Velocity preset, for example, sets UV Offset to $(-0.5, -0.5)$, which subtracts 0.5 from each component of every vector, with Soft Lines on and Normalize off. The preset itself is not used by the render.
 
 ## Blur UV and Invert UV
 
@@ -174,15 +174,15 @@ The scatter is the usual output, but checking the vectors often matters more tha
 
 ## The region of definition and the regions of interest
 
-The render needs to know which pixels it can draw, and the host needs to know which pixels to ask for; both follow from the scatter above. [`getRegionsOfInterest`](VectorBlur.cpp#L1604-L1623) asks for the whole Source and the same region of the UV input, because the vectors are not known before the render and any pixel of the Source may reach any output pixel.
+The render needs to know which pixels it can draw, and the host needs to know which pixels to ask for; both follow from the scatter above. [`getRegionsOfInterest`](VectorBlur.cpp#L1603-L1622) asks for the whole Source and the same region of the UV input, because the vectors are not known before the render and any pixel of the Source may reach any output pixel.
 
-[`getRoD`](VectorBlur.cpp#L1680-L1757) computes the region of definition. The UV input can move pixels anywhere, so its vectors cannot grow the region before the render; what can is the constant part of the motion, UV Offset, and Grow RoD, which the user sets when the vectors move pixels out of the Source. With the move of UV Offset in pixels $`(\delta_x, \delta_y) = (c_x M_x / \rho,\; c_y M_y)`$, each side of the Source moves by $`(o + \tfrac12)\,\delta`$ and grows outwards by $\tfrac12 |\delta|$ plus Grow RoD (in square pixels) plus one pixel for Soft Lines (when anything moves, or with Blur Inside). [`growSide`](VectorBlur.cpp#L1634-L1660) rounds each side outwards, the low sides down and the high sides up, so that the region never cuts the blur. When the total growth is negative (a negative Grow RoD larger than the rest), each side moves in by it instead, and the move of UV Offset does not apply. When the Source covers the format, UV Offset does not grow it, since the pixels outside the format do not move.
+[`getRoD`](VectorBlur.cpp#L1679-L1756) computes the region of definition. The UV input can move pixels anywhere, so its vectors cannot grow the region before the render; what can is the constant part of the motion, UV Offset, and Grow RoD, which the user sets when the vectors move pixels out of the Source. With the move of UV Offset in pixels $`(\delta_x, \delta_y) = (c_x M_x / \rho,\; c_y M_y)`$, each side of the Source moves by $`(o + \tfrac12)\,\delta`$ and grows outwards by $\tfrac12 |\delta|$ plus Grow RoD (in square pixels) plus one pixel for Soft Lines (when anything moves, or with Blur Inside). [`growSide`](VectorBlur.cpp#L1633-L1659) rounds each side outwards, the low sides down and the high sides up, so that the region never cuts the blur. When the total growth is negative (a negative Grow RoD larger than the rest), each side moves in by it instead, and the move of UV Offset does not apply. When the Source covers the format, UV Offset does not grow it, since the pixels outside the format do not move.
 
-The format bounds the result, because only the pixels within it move: [`clampSide`](VectorBlur.cpp#L1662-L1678) keeps each side within the format, unless the mix or a mask lets the Source show through beyond it. A Source entirely outside the format draws nothing, so its region is empty, or the Source's own where the mix or the mask lets it through. The output with Output set to UVs has the Source's region.
+The format bounds the result, because only the pixels within it move: [`clampSide`](VectorBlur.cpp#L1661-L1677) keeps each side within the format, unless the mix or a mask lets the Source show through beyond it. A Source entirely outside the format draws nothing, so its region is empty, or the Source's own where the mix or the mask lets it through. The output with Output set to UVs has the Source's region.
 
 ## Identity
 
-The last of the host-facing actions saves whole renders. [`isIdentity`](VectorBlur.cpp#L1561-L1602) returns the Source when no channel is processed or the mix is 0; when nothing can move (on each axis, Motion Amount is 0, or there is neither a UV input nor a UV Offset; see [`somethingMoves`](VectorBlur.cpp#L1243-L1252)) and the region of definition is the Source's; and when the mask excludes the render window. Apart from the first case, it never returns the Source for the UVs output, nor with Soft Lines and Blur Inside, which spread still pixels too.
+The last of the host-facing actions saves whole renders. [`isIdentity`](VectorBlur.cpp#L1560-L1601) returns the Source when no channel is processed or the mix is 0; when nothing can move (on each axis, Motion Amount is 0, or there is neither a UV input nor a UV Offset; see [`somethingMoves`](VectorBlur.cpp#L1242-L1251)) and the region of definition is the Source's; and when the mask excludes the render window. Apart from the first case, it never returns the Source for the UVs output, nor with Soft Lines and Blur Inside, which spread still pixels too.
 
 ## The parameters
 

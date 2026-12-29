@@ -45,9 +45,9 @@
 #include <vector>
 
 #include "ofxsImageEffect.h"
-#include "ofxsMultiThread.h"
 #include "ofxsMacros.h"
 #include "ofxsCoords.h"
+#include "ofxsForRows.h"
 #include "ofxsNonFinite.h"
 #include "ofxsThreadSuite.h"
 
@@ -493,49 +493,18 @@ struct Buffer
     }
 };
 
-// Runs f(y) for each row y in [y1, y2), over the host's threads.
-template<class F>
-class RowLoop
-    : public MultiThread::Processor
-{
-public:
-    RowLoop(int y1,
-            int y2,
-            const F& f)
-        : _y1(y1)
-        , _y2(y2)
-        , _f(f)
-    {
-    }
-
-    virtual void multiThreadFunction(unsigned int threadID,
-                                     unsigned int nThreads) OVERRIDE FINAL
-    {
-        const int rows = _y2 - _y1;
-        const int begin = _y1 + (int)( (long long)rows * threadID / nThreads );
-        const int end = _y1 + (int)( (long long)rows * (threadID + 1) / nThreads );
-
-        for (int y = begin; y < end; ++y) {
-            _f(y);
-        }
-    }
-
-private:
-    int _y1, _y2;
-    const F& _f;
-};
-
+// Runs f(y) for each row y in [y1, y2), over the host's threads (ofxsForRows: one band of rows per thread).
 template<class F>
 void
 forEachRow(int y1,
            int y2,
            const F& f)
 {
-    if (y2 <= y1) {
-        return;
-    }
-    RowLoop<F> loop(y1, y2, f);
-    loop.multiThread();
+    ofxsForRows(y1, y2, [&f](int begin, int end) {
+        for (int y = begin; y < end; ++y) {
+            f(y);
+        }
+    });
 }
 
 // Runs f(i) for the index i of each pixel of rect in a buffer over rect, row by row over the host's

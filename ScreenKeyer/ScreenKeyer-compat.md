@@ -75,21 +75,21 @@ is set by hand on the compiler's command line (`-DSCREENKEYER_KL_COMPAT`). The p
 labels and their hints are the same in both builds, and describe the default build. The code of each
 behaviour sits in an `#ifdef SCREENKEYER_KL_COMPAT` block of [ScreenKeyer.cpp](ScreenKeyer.cpp),
 next to the default code, with a comment that says what the renders show and why the default
-differs: the Colour crop's fill in [`cropProcessMatte`](ScreenKeyer.cpp#L1879-L1895), the Inside
-Mask view in the function `render` ([its setup](ScreenKeyer.cpp#L2355-L2361) and [its pixel
-loop](ScreenKeyer.cpp#L2411-L2438)), the screen colour without saturation in the method
-`ScreenKey::key` ([the test of the screen's saturation](ScreenKeyer.cpp#L1018-L1038) and [the sign
-rule](ScreenKeyer.cpp#L1043-L1047)), the sizes in [`sizeScale`](ScreenKeyer.cpp#L2114-L2120),
-after [its comment](ScreenKeyer.cpp#L2100-L2110), the tuning table in the class `TuningCurve` ([its
-table](ScreenKeyer.cpp#L885-L905) and [its reading](ScreenKeyer.cpp#L921-L928)), the 16-bit
-mattes in [`processMatte`](ScreenKeyer.cpp#L1748-L1769) ([after the
-processing](ScreenKeyer.cpp#L1834-L1838)) and the masks in the function `render`
-([inside](ScreenKeyer.cpp#L2382-L2388) and [outside](ScreenKeyer.cpp#L2446-L2450)), the sliders'
-range in [`updateSizeDisplayRanges`](ScreenKeyer.cpp#L2706-L2711), the source alpha in the
-function `render` ([Add To Inside Mask](ScreenKeyer.cpp#L2390-L2407) and
-[Normal](ScreenKeyer.cpp#L2484-L2494)), and the grows at a crop's edges in
-[`growRepeatEdges`](ScreenKeyer.cpp#L1688-L1731), which [`cropProcessMatte`](ScreenKeyer.cpp#L1864-L1878)
-turns on and [`processMatte`](ScreenKeyer.cpp#L1782-L1788) calls.
+differs: the Colour crop's fill in [`cropProcessMatte`](ScreenKeyer.cpp#L1848-L1864), the Inside
+Mask view in the function `render` ([its setup](ScreenKeyer.cpp#L2324-L2330) and [its pixel
+loop](ScreenKeyer.cpp#L2380-L2407)), the screen colour without saturation in the method
+`ScreenKey::key` ([the test of the screen's saturation](ScreenKeyer.cpp#L987-L1007) and [the sign
+rule](ScreenKeyer.cpp#L1012-L1016)), the sizes in [`sizeScale`](ScreenKeyer.cpp#L2083-L2089),
+after [its comment](ScreenKeyer.cpp#L2069-L2079), the tuning table in the class `TuningCurve` ([its
+table](ScreenKeyer.cpp#L854-L874) and [its reading](ScreenKeyer.cpp#L890-L897)), the 16-bit
+mattes in [`processMatte`](ScreenKeyer.cpp#L1717-L1738) ([after the
+processing](ScreenKeyer.cpp#L1803-L1807)) and the masks in the function `render`
+([inside](ScreenKeyer.cpp#L2351-L2357) and [outside](ScreenKeyer.cpp#L2415-L2419)), the sliders'
+range in [`updateSizeDisplayRanges`](ScreenKeyer.cpp#L2675-L2680), the source alpha in the
+function `render` ([Add To Inside Mask](ScreenKeyer.cpp#L2359-L2376) and
+[Normal](ScreenKeyer.cpp#L2453-L2463)), and the grows at a crop's edges in
+[`growRepeatEdges`](ScreenKeyer.cpp#L1657-L1700), which [`cropProcessMatte`](ScreenKeyer.cpp#L1833-L1847)
+turns on and [`processMatte`](ScreenKeyer.cpp#L1751-L1757) calls.
 
 In the default build, the cases of this section are documented expected failures (their twins bound
 the difference). The same suite has a mode for the compatibility build, set by the environment

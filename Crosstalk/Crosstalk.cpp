@@ -31,6 +31,7 @@
 #include "ofxsRGBAProcessing.h"
 #include "ofxsCoords.h"
 #include "ofxsMacros.h"
+#include "ofxsParamHelpers.h" // kOfxsCurveColour*
 #include "ofxsThreadSuite.h"
 
 using namespace OFX;
@@ -604,12 +605,8 @@ CrosstalkPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->setLabel(kParamCrossoverLabel);
         param->setHint(kParamCrossoverHint);
         param->setDimension(eCurveCount);
-        // the colours of the curves: the output channel's (those of ColorLookup)
-        const OfxRGBColourD colours[3] = {
-            {0.711519527404004, 0.164533420851110, 0.164533420851110},
-            {0., 0.546986106552894, 0.},
-            {0.288480472595996, 0.288480472595996, 0.835466579148890},
-        };
+        // the colours of the curves: the output channel's (ofxsParamHelpers.h, those of ColorLookup)
+        const OfxRGBColourD colours[3] = { kOfxsCurveColourRed, kOfxsCurveColourGreen, kOfxsCurveColourBlue };
         for (int k = 0; k < eCurveCount; ++k) {
             param->setDimensionLabel(kCurveNames[k], k);
             param->setUIColour( k, colours[kCurveOutput[k]] );

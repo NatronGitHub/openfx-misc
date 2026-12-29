@@ -1777,11 +1777,12 @@ ImageStatisticsPlugin::getSequenceRange(int *first,
         range.min = (std::max)(range.min, input.min);
         range.max = (std::min)(range.max, input.max);
     }
-    // clamp before converting to int (an empty range gives first > last)
-    *first = (int)(std::max)( (double)INT_MIN, (std::min)( (double)INT_MAX, std::ceil(range.min) ) );
-    *last = (int)(std::max)( (double)INT_MIN, (std::min)( (double)INT_MAX, std::floor(range.max) ) );
+    // an empty range gives first > last
+    ofxsFrameRangeToInts(range, first, last);
 }
 
+// Frame Range gets the whole frames of the input's range; a range without a whole frame, with a NaN bound or wholly
+// beyond the int range leaves it unchanged (as FrameRange's setFrameRangeToInputRange()).
 void
 ImageStatisticsPlugin::setFrameRangeToInputRange()
 {
@@ -1793,9 +1794,11 @@ ImageStatisticsPlugin::setFrameRangeToInputRange()
     } else {
         timeLineGetBounds(range.min, range.max);
     }
-    range.min = (std::max)( (double)INT_MIN, (std::min)( (double)INT_MAX, std::ceil(range.min) ) );
-    range.max = (std::max)( (double)INT_MIN, (std::min)( (double)INT_MAX, std::floor(range.max) ) );
-    _frameRange->setValue( (int)range.min, (int)range.max );
+    int first, last;
+    ofxsFrameRangeToInts(range, &first, &last);
+    if (first <= last) {
+        _frameRange->setValue(first, last);
+    }
 }
 
 /* set up and run a processor */

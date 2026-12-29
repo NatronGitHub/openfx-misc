@@ -3882,9 +3882,8 @@ public:
 
             return;
         }
-        const MergeLimit d = MergeLimit::leadingTerm(sum);
-        *x = roundFromDouble<float>( (X / d).value() );
-        *y = roundFromDouble<float>( (Y / d).value() );
+        *x = roundFromDouble<float>( limitDiv(X, sum).value() );
+        *y = roundFromDouble<float>( limitDiv(Y, sum).value() );
     }
 
     template <XYZConversion toXYZ, class ToXYZLimit>

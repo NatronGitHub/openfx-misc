@@ -65,6 +65,7 @@ typedef void (APIENTRYP PFNGLBLENDEQUATIONSEPARATEPROC)(GLenum modeRGB, GLenum m
 #include "ofxsCoords.h"
 #include "ofxsLut.h"
 #include "ofxsMacros.h"
+#include "ofxsParamHelpers.h" // kOfxsCurveColour*
 #include "ofxsThreadSuite.h"
 #include "ofxsAnalysisScope.h" // InAnalysisScope
 
@@ -1669,13 +1670,13 @@ public:
                     // we divide by two to get 50% white.
                     switch (c) {
                         case 0:
-                            glColor3f(0.711519527404004f/2, 0.164533420851110f/2, 0.164533420851110f/2);
+                            glColor3d(kOfxsCurveColourRed.r / 2, kOfxsCurveColourRed.g / 2, kOfxsCurveColourRed.b / 2);
                             break;
                         case 1:
-                            glColor3f(0.f/2, 0.546986106552894f/2, 0.f/2);
+                            glColor3d(kOfxsCurveColourGreen.r / 2, kOfxsCurveColourGreen.g / 2, kOfxsCurveColourGreen.b / 2);
                             break;
                         case 2:
-                            glColor3f(0.288480472595996f/2, 0.288480472595996f/2, 0.835466579148890f/2);
+                            glColor3d(kOfxsCurveColourBlue.r / 2, kOfxsCurveColourBlue.g / 2, kOfxsCurveColourBlue.b / 2);
                             break;
                     }
                     for (unsigned int i = 0; i < HISTOGRAM_BINS; ++i) {
@@ -1699,11 +1700,11 @@ public:
             glLineWidth(1.5);
             glBegin(GL_LINES);
             {
-                // the colours of the curves (also used by Crosstalk and Sampler)
-                const OfxRGBColourD red   = {0.711519527404004, 0.164533420851110, 0.164533420851110};      //set red color to red curve
-                const OfxRGBColourD green = {0., 0.546986106552894, 0.};        //set green color to green curve
-                const OfxRGBColourD blue  = {0.288480472595996, 0.288480472595996, 0.835466579148890};      //set blue color to blue curve
-                const OfxRGBColourD alpha  = {0.398979, 0.398979, 0.398979};
+                // the colours of the curves (ofxsParamHelpers.h, shared with Crosstalk and Sampler)
+                const OfxRGBColourD& red = kOfxsCurveColourRed;
+                const OfxRGBColourD& green = kOfxsCurveColourGreen;
+                const OfxRGBColourD& blue = kOfxsCurveColourBlue;
+                const OfxRGBColourD& alpha = kOfxsCurveColourAlpha;
                 glColor3d(red.r, red.g, red.b);
                 glVertex2d(args.pickerColour.r, rangeMin);
                 glVertex2d(args.pickerColour.r, rangeMax);
@@ -1890,15 +1891,11 @@ ColorLookupPluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor 
 
         // set the UI colour for each dimension
         const OfxRGBColourD master  = {0.9, 0.9, 0.9};
-        // the colours of the curves (also used by Crosstalk and Sampler)
-        const OfxRGBColourD red   = {0.711519527404004, 0.164533420851110, 0.164533420851110};      //set red color to red curve
-        const OfxRGBColourD green = {0., 0.546986106552894, 0.};        //set green color to green curve
-        const OfxRGBColourD blue  = {0.288480472595996, 0.288480472595996, 0.835466579148890};      //set blue color to blue curve
-        const OfxRGBColourD alpha  = {0.398979, 0.398979, 0.398979};
-        param->setUIColour( kCurveRed, red );
-        param->setUIColour( kCurveGreen, green );
-        param->setUIColour( kCurveBlue, blue );
-        param->setUIColour( kCurveAlpha, alpha );
+        // the colours of the curves (ofxsParamHelpers.h, shared with Crosstalk and Sampler)
+        param->setUIColour( kCurveRed, kOfxsCurveColourRed );
+        param->setUIColour( kCurveGreen, kOfxsCurveColourGreen );
+        param->setUIColour( kCurveBlue, kOfxsCurveColourBlue );
+        param->setUIColour( kCurveAlpha, kOfxsCurveColourAlpha );
         param->setUIColour( kCurveMaster, master );
 
         // set the min/max parametric range to 0..1

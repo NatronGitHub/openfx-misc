@@ -40,10 +40,8 @@ using namespace OFX;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
-// the error of a channel menu that names a layer or channel that its input lacks, posted by the render and by
-// getClipComponents() as soon as the layer goes missing
-const char kMessageMissingChannels[] = "Cannot find requested channels in input";
-// the same for the output layer menu
+// the error of the output layer menu that names a layer that its input lacks, posted by the render and by
+// getClipComponents() as soon as the layer goes missing (that of a channel menu is kMultiPlaneMessageMissingChannels)
 const char kMessageMissingOutputLayer[] = "Cannot find the requested output layer";
 
 #define kPluginName "ShuffleOFX"
@@ -695,32 +693,27 @@ public:
                 abClips.push_back(_srcClipB);
             }
             {
-                FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
-                args.keepMissingOption = true;
+                FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel(/*keepMissingOption=*/ true);
                 args.dependsClips = abClips;
                 fetchDynamicMultiplaneChoiceParameter(kParamOutputR, args);
             }
             {
-                FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
-                args.keepMissingOption = true;
+                FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel(/*keepMissingOption=*/ true);
                 args.dependsClips = abClips;
                 fetchDynamicMultiplaneChoiceParameter(kParamOutputG, args);
             }
             {
-                FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
-                args.keepMissingOption = true;
+                FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel(/*keepMissingOption=*/ true);
                 args.dependsClips = abClips;
                 fetchDynamicMultiplaneChoiceParameter(kParamOutputB, args);
             }
             {
-                FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel();
-                args.keepMissingOption = true;
+                FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForInputChannel(/*keepMissingOption=*/ true);
                 args.dependsClips = abClips;
                 fetchDynamicMultiplaneChoiceParameter(kParamOutputA, args);
             }
             {
-                FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForOutputPlane();
-                args.keepMissingOption = true;
+                FetchChoiceParamOptions args = FetchChoiceParamOptions::createFetchChoiceParamOptionsForOutputPlane(/*keepMissingOption=*/ true);
                 args.dependsClips.push_back(_srcClipDefault);
                 fetchDynamicMultiplaneChoiceParameter(kParamOutputChannels, args);
             }
@@ -889,7 +882,7 @@ ShufflePlugin::getClipComponents(const ClipComponentsArguments& args,
     const int dstNComps = dstPlane.isColorPlane() ? _dstClip->getPixelComponentCount() : dstPlane.getNumComponents();
     for (int i = 0; i < dstNComps; ++i) {
         MultiPlane::ImagePlaneDesc plane;
-        if ( !request( (dstNComps == 1) ? _channelParam[3] : _channelParam[i], &plane, kMessageMissingChannels ) ) {
+        if ( !request( (dstNComps == 1) ? _channelParam[3] : _channelParam[i], &plane, kMultiPlaneMessageMissingChannels ) ) {
             return kOfxStatFailed;
         }
     }
@@ -1295,7 +1288,7 @@ ShufflePlugin::setupAndProcessMultiPlane(MultiPlaneShufflerBase & processor,
         MultiPlane::ImagePlaneDesc plane;
         MultiPlane::MultiPlaneEffect::GetPlaneNeededRetCodeEnum stat = getPlaneNeeded(time, dstNComps == 1 ? _channelParam[3]->getName() : _channelParam[i]->getName(), &clip, &plane, &p.channelIndex);
         if (stat == MultiPlane::MultiPlaneEffect::eGetPlaneNeededRetCodeFailed) {
-            setPersistentMessage(Message::eMessageError, "", kMessageMissingChannels);
+            setPersistentMessage(Message::eMessageError, "", kMultiPlaneMessageMissingChannels);
             throwSuiteStatusException(kOfxStatFailed);
             return;
         }
@@ -2236,7 +2229,8 @@ ShufflePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
     // outputComponents
     if (gIsMultiPlanarV1 || gIsMultiPlanarV2) {
         // defines kParamOutputChannels; it keeps a missing option (keepMissingOption), a loaded one too
-        MultiPlane::Factory::setChoiceKeepsMissingOption( MultiPlane::Factory::describeInContextAddPlaneChoice(desc, page, kParamOutputChannels, kParamOutputChannelsLabel, kParamOutputChannelsHint) );
+        MultiPlane::Factory::describeInContextAddPlaneChoice(desc, page, kParamOutputChannels, kParamOutputChannelsLabel, kParamOutputChannelsHint,
+                                                             /*keepsMissingOption=*/ true);
     }
     {
         ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamOutputComponents);
@@ -2348,16 +2342,19 @@ ShufflePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
     if (gSupportsRGB || gSupportsRGBA) {
         // outputR
         if (gIsMultiPlanarV1 || gIsMultiPlanarV2) {
-            ChoiceParamDescriptor* r = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamOutputR, kParamOutputRLabel, kParamOutputRHint);
-            setChannelDefault(r, 0);
             // R, G, B and A keep a missing option (keepMissingOption), a loaded one too
-            MultiPlane::Factory::setChoiceKeepsMissingOption(r);
-            ChoiceParamDescriptor* g = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamOutputG, kParamOutputGLabel, kParamOutputGHint);
+            ChoiceParamDescriptor* r = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamOutputR, kParamOutputRLabel, kParamOutputRHint,
+                                                                                                   /*addConstants=*/ true, /*addNoneOption=*/ false,
+                                                                                                   /*keepsMissingOption=*/ true);
+            setChannelDefault(r, 0);
+            ChoiceParamDescriptor* g = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamOutputG, kParamOutputGLabel, kParamOutputGHint,
+                                                                                                   /*addConstants=*/ true, /*addNoneOption=*/ false,
+                                                                                                   /*keepsMissingOption=*/ true);
             setChannelDefault(g, 1);
-            MultiPlane::Factory::setChoiceKeepsMissingOption(g);
-            ChoiceParamDescriptor* b = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamOutputB, kParamOutputBLabel, kParamOutputBHint);
+            ChoiceParamDescriptor* b = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamOutputB, kParamOutputBLabel, kParamOutputBHint,
+                                                                                                   /*addConstants=*/ true, /*addNoneOption=*/ false,
+                                                                                                   /*keepsMissingOption=*/ true);
             setChannelDefault(b, 2);
-            MultiPlane::Factory::setChoiceKeepsMissingOption(b);
         } else {
             {
                 ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamOutputR);
@@ -2394,9 +2391,10 @@ ShufflePluginFactory<majorVersion>::describeInContext(ImageEffectDescriptor &des
     // outputA
     if (gSupportsRGBA || gSupportsAlpha) {
         if (gIsMultiPlanarV1 || gIsMultiPlanarV2) {
-            ChoiceParamDescriptor* a = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamOutputA, kParamOutputALabel, kParamOutputAHint);
+            ChoiceParamDescriptor* a = MultiPlane::Factory::describeInContextAddPlaneChannelChoice(desc, page, clipsForChannels, kParamOutputA, kParamOutputALabel, kParamOutputAHint,
+                                                                                                   /*addConstants=*/ true, /*addNoneOption=*/ false,
+                                                                                                   /*keepsMissingOption=*/ true);
             setChannelDefault(a, 3);
-            MultiPlane::Factory::setChoiceKeepsMissingOption(a);
         } else {
             {
                 ChoiceParamDescriptor *param = desc.defineChoiceParam(kParamOutputA);

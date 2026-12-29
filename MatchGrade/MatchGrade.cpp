@@ -43,6 +43,7 @@
 
 #include "ofxsImageEffect.h"
 #include "ofxsAnalysisScope.h"
+#include "ofxsClipPreferences.h" // ofxsClipsKeepOwnDepth, ofxsOutputFollowsClip
 #include "ofxsCoords.h"
 #include "ofxsFileOpen.h"
 #include "ofxsMacros.h"
@@ -2306,15 +2307,6 @@ MatchGradePlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
     return true;
 }
 
-// The depth of a clip as MatchGrade reads it: its own, or float for one that it doesn't read (half).
-BitDepthEnum
-readDepth(const Clip& clip)
-{
-    const BitDepthEnum depth = clip.getUnmappedPixelDepth();
-
-    return ( (depth == eBitDepthUByte) || (depth == eBitDepthUShort) ) ? depth : eBitDepthFloat;
-}
-
 // On a host that supports multiple clip depths and pixel aspect ratios, the Output has the components,
 // depth, pixel aspect ratio and premultiplication of the clip that it shows (the Target with Output set
 // to Target, else the Source), so that connecting a Target never changes the format of the Matched
@@ -2322,42 +2314,16 @@ readDepth(const Clip& clip)
 // analyses, the alignment and the per-frame table read it in float (toFloat()), at its own pixel aspect
 // ratio (the pairing is in pixels: Align Target to Source finds the scale between the two grids). On
 // another host, the spec's single depth and pixel aspect ratio mapping applies, but the components and
-// the premultiplication are still set.
-// https://openfx.readthedocs.io/en/main/Reference/ofxClipPreferences.html: with
-// kOfxImageEffectPropSupportsMultipleClipDepths 0, "the host will transparently map all of an effect's
-// input and output clips to a single depth", "the deepest depth of any input clip", and likewise for the
-// pixel aspect ratios ("the smallest on all the inputs"); "If *both* the plugin and host set this to 1,
-// then the plugin can [...] specify how the host is to map each clip, including the output clip". In the
-// general context, "The output clip has its default components set to be: RGBA if any of the inputs is
-// RGBA", but "all input clips may be remapped, as can the output clip". The plug-in sets the
-// premultiplication of the output, since the host's default comes from all the inputs.
+// the premultiplication are still set. The inputs take RGB and RGBA; MatchGrade has only the general
+// context. The rules of the spec that this follows are quoted in ofxsClipPreferences.h.
 void
 MatchGradePlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
 {
-    const ImageEffectHostDescription& host = *getImageEffectHostDescription();
-    if ( host.supportsMultipleClipDepths && _tgtClip && _tgtClip->isConnected() ) {
-        clipPreferences.setClipBitDepth( *_tgtClip, readDepth(*_tgtClip) );
-    }
+    ofxsClipsKeepOwnDepth(*this, clipPreferences, {_tgtClip});
     const bool showsTarget = (_output->getValue() == eOutputTarget) && _tgtClip && _tgtClip->isConnected();
     Clip* shown = showsTarget ? _tgtClip : _srcClip;
-    if ( !shown || !shown->isConnected() ) {
-        return;
-    }
-    // the shown clip's own components, or RGBA, to which the host maps the others (the inputs take RGB
-    // and RGBA); MatchGrade has only the general context
-    const PixelComponentEnum comps = (shown->getUnmappedPixelComponents() == ePixelComponentRGB) ?
-                                     ePixelComponentRGB : ePixelComponentRGBA;
-    clipPreferences.setClipComponents(*shown, comps);
-    clipPreferences.setClipComponents(*_dstClip, comps);
-    // the shown clip's premultiplication (the Matched output's alpha is the Source's): an RGB output is opaque
-    clipPreferences.setOutputPremultiplication( (comps == ePixelComponentRGB) ? eImageOpaque : shown->getPreMultiplication() );
-    if (host.supportsMultipleClipDepths) {
-        const BitDepthEnum depth = readDepth(*shown);
-        clipPreferences.setClipBitDepth(*shown, depth);
-        clipPreferences.setClipBitDepth(*_dstClip, depth);
-    }
-    if (host.supportsMultipleClipPARs) {
-        clipPreferences.setPixelAspectRatio( *_dstClip, shown->getPixelAspectRatio() );
+    if (shown) {
+        ofxsOutputFollowsClip(*this, clipPreferences, *shown, *_dstClip);
     }
 }
 
