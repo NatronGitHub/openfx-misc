@@ -48,6 +48,11 @@ and they are separate from openfx-misc's own tests (`.github/tools`).
   visible) of a node made by a script, against the reference's, and after
   its panel was opened, against the states recorded on the reference's
   interface (`PANEL_OPENED` in `cases/MatchGrade.py`).
+- `test_generatelut.py`: GenerateLUT's LUT files (.cube and .csp), made
+  from the reference's CMSTestPattern run through a colour correction,
+  then applied by the reference's OCIOFileTransform to a test image: the
+  result must be that of the correction (the reference's own GenerateLUT
+  is not available in a Non-Commercial session).
 - `test_sampler.py`: Sampler's curves against the reference's, which it
   fills only on its interface: `sampler/measure_reference.py` measured them
   there once (its docstring says how to run it again), into

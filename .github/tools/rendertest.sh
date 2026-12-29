@@ -120,6 +120,9 @@
 #   reordered option list needs no edit. The labels are those of the descriptor:
 #   a menu that an instance rebuilds (the multi-plane channel menus) and a
 #   StrChoice parameter can't be checked by label.
+# - the LUT file FILE that the run wrote (GenerateLUT, in the render's directory) is not a .csp or .cube
+#   3D LUT of size N whose entry (r, g, b) / (N - 1), red varying fastest, holds GAIN v + OFFSET in each
+#   channel v, within 1e-6 (lut=FILE:N:GAIN,OFFSET; ":" and "," as written).
 # The output images are not compared to reference images.
 # Known plugin bugs are expected failures (XFAIL), with the message that their
 # failure must show; a crash of an XFAIL render (e.g. a segmentation fault)
@@ -319,6 +322,12 @@ pfm("skhstep.pfm", 64, 48, lambda x, y, c: (.8, .6, .3)[c] if x < 32 else (.2, .
 pfm("skvstep.pfm", 64, 48, lambda x, y, c: (.8, .6, .3)[c] if y < 24 else (.2, .3, .9)[c])
 # white16x8.pfm: a 16x8 PF of 1 (a constant ZDefocus Image filter)
 pfm("white16x8.pfm", 16, 8, lambda x, y, c: 1.)
+# cms3.pfm: the 42x35 CMSTestPattern of cube size 3 (7x7 patches, 6 per row, (r, g, b) / 2 for entry
+# r + 3 g + 9 b, black after the 27th), graded to 0.5 v + 0.1 (for GenerateLUT)
+def _cms3(x, y, c):
+    i = (y // 7) * 6 + x // 7
+    return 0. if i >= 27 else 0.5 * (i // 3 ** c % 3) / 2. + 0.1
+pfm("cms3.pfm", 42, 35, _cms3)
 # impulse256.pfm, impulse256.alpha.pfm: a 256x256 PF and its alpha, transparent black except an
 # opaque white pixel at (128,128) (for large blurs: read as premultiplied, #premult, every channel
 # is the kernel; read as unpremultiplied, the default, the colour is 1 where the alpha is above
@@ -1014,6 +1023,41 @@ if out0:
                 errors.append("no CRC32 for the input " + clip)
             elif out0["crc32"] == refs[clip]:
                 errors.append("t=0: the output is the %s input (CRC32 %s)" % (clip, refs[clip]))
+        elif expect.startswith("lut="):
+            name, size, coefs = expect[4:].split(":")
+            size = int(size)
+            gain, offset = (float(v) for v in coefs.split(","))
+            try:
+                with open(name) as f:
+                    lines = [line.split() for line in f.read().split("\n")]
+            except (OSError, UnicodeDecodeError) as e:
+                lines = None
+                errors.append("%s: %s" % (name, e))
+            if lines is not None:
+                if name.endswith(".csp"):
+                    # CSPLUTV100, 3D, then three 2-point pre-LUTs (3 lines each), then "N N N"
+                    head = [line for line in lines if line]
+                    ok = (len(head) >= 12 and head[:2] == [["CSPLUTV100"], ["3D"]]
+                          and head[11] == [str(size)] * 3)
+                    data = head[12:]
+                else:
+                    ok = ["LUT_3D_SIZE", str(size)] in lines
+                    data = [line for line in lines if len(line) == 3 and not line[0].startswith("DOMAIN_")]
+                if not ok:
+                    errors.append("%s: not the header of a 3D LUT of size %d" % (name, size))
+                elif len(data) != size ** 3:
+                    errors.append("%s: %d entries, expected %d" % (name, len(data), size ** 3))
+                else:
+                    for i, line in enumerate(data):
+                        want = [gain * (i // size ** c % size) / (size - 1.) + offset for c in range(3)]
+                        try:
+                            wrong = len(line) != 3 or any(not abs(float(v) - w) <= 1e-6 for v, w in zip(line, want))
+                        except ValueError:
+                            wrong = True  # not a number
+                        if wrong:
+                            errors.append("%s: entry %d is %s, expected %s" % (name, i, " ".join(line), want))
+                            break
+            desc += " lut=%s" % name
         else:
             errors.append("unknown expectation " + expect)
 elif not errors:
