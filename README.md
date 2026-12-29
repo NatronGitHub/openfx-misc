@@ -318,6 +318,7 @@ grouping).
 * ColorCorrectOFX: Adjusts the saturation, contrast, gamma, gain and offset of an image.
 * ColorLookupOFX: Apply a parametric lookup curve to each channel separately. 
 * ColorSuppress: Remove a color/tint, or create a mask from that color.
+* ColorTransferOFX: Match the colors of B to those of A, through the mean and standard deviation of each channel.
 * CrosstalkOFX: Add or remove the bleeding of each color channel into the others, with a curve per channel pair.
 * EqualizeCImg: Equalize the histogram.
 * ExposureOFX: Adjust the exposure in stops, printer lights, film densities or Cineon code values.

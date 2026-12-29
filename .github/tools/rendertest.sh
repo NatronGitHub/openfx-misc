@@ -63,7 +63,8 @@
 #   output images with NaN; with --nonfinite-inputs in the arguments, with the NaN
 #   0x7fc0cdcd, so that a NaN copied from an input file is a value; then a NaN in the
 #   output is checked only by the mean=, max= and range= expectations, which leave NaN
-#   out: choose inputs where such a NaN shifts them), or the plugin crashed;
+#   out: choose inputs where such a NaN shifts them, or expect nonan, which fails on any NaN of the
+#   output at the first time), or the plugin crashed;
 # - the --report JSON file shows a failed render, an output depth other than
 #   the requested one, or an error or fatal message from the plugin;
 # - the output at the first time does not have the expected mean value (mean=r,g,b,a,
@@ -328,6 +329,9 @@ def _cms3(x, y, c):
     i = (y // 7) * 6 + x // 7
     return 0. if i >= 27 else 0.5 * (i // 3 ** c % 3) / 2. + 0.1
 pfm("cms3.pfm", 42, 35, _cms3)
+# infgrad.pfm: a 64x48 PF, R = x / 63 except +inf at pixel (32,24), G = 0.5, B = 0.75 (a channel that is not
+# constant, with an infinite pixel: ColorTransfer)
+pfm("infgrad.pfm", 64, 48, lambda x, y, c: (float("inf") if (x, y) == (32, 24) else x / 63., 0.5, 0.75)[c])
 # impulse256.pfm, impulse256.alpha.pfm: a 256x256 PF and its alpha, transparent black except an
 # opaque white pixel at (128,128) (for large blurs: read as premultiplied, #premult, every channel
 # is the kernel; read as unpremultiplied, the default, the colour is 1 where the alpha is above
@@ -719,6 +723,9 @@ if out0:
             elif int(refs["elapsed"]) > float(expect[7:]):
                 errors.append("took %ss, more than %s s" % (refs["elapsed"], expect[7:]))
             desc += " %ss" % refs.get("elapsed")
+        elif expect == "nonan":
+            if out0["nan"]:
+                errors.append("t=0: %d NaN pixels, expected none" % out0["nan"])
         elif expect == "nonconst":
             if out0["min"] == out0["max"]:
                 errors.append("t=0: constant output, expected an image")
