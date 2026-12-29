@@ -824,7 +824,7 @@ _VB_RAND_V = "(fmod(5 * x * x + 3 * y + 2 * x * y + 1, 7) - 3)"
 _VB_RAND_B = "fmod(17 * x * x + 5 * y + 11 * x * y, 23) / 23"
 
 
-def _vb_table_expr(index, values):
+def table_expr(index, values):
     """A Nuke expression that is values[index]."""
     return "".join("%s == %d ? %r : " % (index, i, a)
                    for i, a in enumerate(values[:-1])) + repr(values[-1])
@@ -846,10 +846,10 @@ def _vb_rand(x, y, sparse=False):
 
 
 for _name, _alpha in (
-        ("vb_rand", _vb_table_expr(_VB_RAND_A, _VB_RAND_ALPHAS)),
+        ("vb_rand", table_expr(_VB_RAND_A, _VB_RAND_ALPHAS)),
         ("vb_sparse", "(%s < 3 ? (%s) : 0)" % (
-            _VB_SPARSE_A, _vb_table_expr("fmod(%s, 3)" % _VB_SPARSE_A,
-                                         _VB_SPARSE_ALPHAS)))):
+            _VB_SPARSE_A, table_expr("fmod(%s, 3)" % _VB_SPARSE_A,
+                                     _VB_SPARSE_ALPHAS)))):
     _m = "min(%s, 1)" % _alpha
     IMAGES[_name] = {
         "nuke": ("%s * %s" % (_VB_RAND_U, _m), "%s * %s" % (_VB_RAND_V, _m),
