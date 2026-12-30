@@ -740,6 +740,25 @@ CASES += [
          clips={"Source": "hash", "UV": "vb_const_3_1",
                 "Mask": "mask_beyond"},
          region=(4, 4, WIDTH - 4, HEIGHT - 4)),
+    # Fringe, and with Invert Mask on the raw mask (see cases/Grade.py)
+    case("VectorBlur2 constant 3 1, fringe on a mask",
+         ("VectorBlur2", dict(MASKED, scale=1, fringe=True)),
+         (VECTORBLUR, {"motionAmount": [1, 1], "maskFringe": 1}),
+         nuke_inputs=["hash", "mask"],
+         nuke_post=_vb_forward_expr("hash", "3", "1"),
+         clips={"Source": "hash", "UV": "vb_const_3_1", "Mask": "mask"},
+         region=(4, 4, WIDTH - 4, HEIGHT - 4)),
+    case("VectorBlur2 constant 3 1, fringe on an inverted mask, mix 0.5, "
+         "mask -0.5 to 1.5 in the middle",
+         ("VectorBlur2", dict(MASKED, scale=1, fringe=True, invert_mask=True,
+                              mix=.5)),
+         (VECTORBLUR, {"motionAmount": [1, 1], "maskFringe": 1,
+                       "maskInvert": 1, "mix": .5}),
+         nuke_inputs=["hash", "mask_beyond_middle"],
+         nuke_post=_vb_forward_expr("hash", "3", "1"),
+         clips={"Source": "hash", "UV": "vb_const_3_1",
+                "Mask": "mask_beyond_middle"},
+         region=(4, 4, WIDTH - 4, HEIGHT - 4)),
 ]
 
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].

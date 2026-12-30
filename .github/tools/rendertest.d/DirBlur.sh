@@ -18,6 +18,9 @@ tests+=(
     "DirBlur pixel offset|net.sf.openfx.DirBlur|filter|*|mean=0.8,0.8,0.8,1||-i Source=solid:1,1,1,1 pixelOffset=1 --frames 0"
     "DirBlur pixel offset mix 0.5|net.sf.openfx.DirBlur|filter|float|mean=0.9,0.9,0.9,1||-i Source=solid:1,1,1,1 pixelOffset=1 mix=0.5 --frames 0"
     "DirBlur pixel offset mask 0.5|net.sf.openfx.DirBlur|general|float|mean=0.9,0.9,0.9,1||-i Source=solid:1,1,1,1 -i Mask=solid:0.5,0.5,0.5,0.5 pixelOffset=1 --frames 0"
+    # Fringe: a mask of 0.25 weighs the blur by 4 x 0.25 x 0.75 = 0.75, and by 0.25 with Invert Mask
+    "DirBlur pixel offset, fringe mask 0.25|net.sf.openfx.DirBlur|general|float|mean=0.85,0.85,0.85,1||-i Source=solid:1,1,1,1 -i Mask=solid:0.25,0.25,0.25,0.25 pixelOffset=1 maskFringe=1 --frames 0"
+    "DirBlur pixel offset, fringe inverted mask 0.25|net.sf.openfx.DirBlur|general|float|mean=0.95,0.95,0.95,1||-i Source=solid:1,1,1,1 -i Mask=solid:0.25,0.25,0.25,0.25 pixelOffset=1 maskFringe=1 maskInvert=1 --frames 0"
     "DirBlur mix 0|net.sf.openfx.DirBlur|filter|float|identity||-i Source=checker:4 mix=0 --frames 0"
 
     # The limit of 32768 samples per pixel, on Sources of zeros and ones (exact sums), just under and just over it

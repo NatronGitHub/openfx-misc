@@ -553,6 +553,7 @@ protected:
     bool _doMasking;
     double _mix;
     bool _maskInvert;
+    bool _maskFringe; // apply the effect only at the edge of the mask
     VectorChannel _u, _v, _alpha;
     VectorBlurSettings _s;
     bool _process[4];
@@ -571,6 +572,7 @@ public:
         , _doMasking(false)
         , _mix(1.)
         , _maskInvert(false)
+        , _maskFringe(false)
         , _reachDown(0)
         , _reachUp(0)
     {
@@ -584,7 +586,8 @@ public:
     void setSrcImg(const Image *v) { _srcImg = v; }
 
     void setMaskImg(const Image *v,
-                    bool maskInvert) { _maskImg = v; _maskInvert = maskInvert; }
+                    bool maskInvert,
+                    bool maskFringe) { _maskImg = v; _maskInvert = maskInvert; _maskFringe = maskFringe; }
 
     void doMasking(bool v) { _doMasking = v; }
 
@@ -979,7 +982,7 @@ private:
             PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
             for (int x = procWindow.x1; x < procWindow.x2; x++, dstPix += nComponents) {
                 ofxsMaskMix<PIX, nComponents, maxValue, true>(black, x, y, _srcImg, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix,
-                                                              /*maskFringe=*/ false, MaskClampEnum::eMaskClampWeight);
+                                                              _maskFringe, MaskClampEnum::eMaskClampWeight);
             }
         }
     }
@@ -1003,7 +1006,7 @@ private:
                     tmpPix[1] = toFloat(v);
                 }
                 ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix,
-                                                              /*maskFringe=*/ false, MaskClampEnum::eMaskClampWeight);
+                                                              _maskFringe, MaskClampEnum::eMaskClampWeight);
                 keepUnprocessed(x, y, dstPix);
             }
         }
@@ -1132,7 +1135,7 @@ private:
                     tmpPix[c] = srcPix ? (float)srcPix[c] : (float)(a[c] * div);
                 }
                 ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix,
-                                                              /*maskFringe=*/ false, MaskClampEnum::eMaskClampWeight);
+                                                              _maskFringe, MaskClampEnum::eMaskClampWeight);
                 keepUnprocessed(x, y, dstPix);
             }
         }
@@ -1197,7 +1200,8 @@ public:
         _mix = fetchDoubleParam(kParamMix);
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
-        assert(_mix && _maskInvert);
+        _maskFringe = fetchBooleanParam(kParamMaskFringe);
+        assert(_mix && _maskInvert && _maskFringe);
         updateEnabled();
     }
 
@@ -1301,6 +1305,7 @@ private:
     DoubleParam* _mix;
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
+    BooleanParam* _maskFringe;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1352,7 +1357,7 @@ VectorBlurPlugin::setupAndProcess(VectorBlurProcessorBase &processor,
         }
 # endif
         processor.doMasking(true);
-        processor.setMaskImg( mask.get(), _maskInvert->getValueAtTime(time) );
+        processor.setMaskImg( mask.get(), _maskInvert->getValueAtTime(time), _maskFringe->getValueAtTime(time) );
     }
 
     // the vectors are in pixels of the full image, with square pixels
@@ -2166,7 +2171,7 @@ VectorBlurPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         }
     }
 
-    ofxsMaskMixDescribeParams(desc, page);
+    ofxsMaskMixDescribeParams(desc, page, /*maskFringe=*/ true);
 } // VectorBlurPluginFactory::describeInContext
 
 ImageEffect*

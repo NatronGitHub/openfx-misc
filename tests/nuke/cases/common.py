@@ -1230,7 +1230,7 @@ _DB_KNOBS = {"BlurType": "type", "holdout": "holdout", "BlurLength": "length",
              "BlurAngle": "angle", "UseTarget": "useTarget",
              "Samples": "samples", "PixelAspect": "pixelAspect",
              "Quality": "quality", "pixeloffset": "pixelOffset", "mix": "mix",
-             "invert_mask": "maskInvert"}
+             "invert_mask": "maskInvert", "fringe": "maskFringe"}
 
 _DB_VALUES = {"zoom": "Zoom", "radial": "Radial", "linear": "Linear",
               "rgba.red": "R", "rgba.green": "G", "rgba.blue": "B",
