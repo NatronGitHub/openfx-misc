@@ -210,6 +210,16 @@ REFERENCE_SIDES = {
         "mix": ("clamped", "clamped"),
     },
     "net.sf.openfx.GradePlugin": {"mix": ("clamped", "clamped")},
+    "net.sf.openfx.GridWarp": {
+        "backgroundMix": ("clamped", "clamped"),
+        "mix": ("clamped", "clamped"),
+        # (Rotate: see USED_ELSEWHERE)
+        "sourceRotate": ("clamped", "clamped"),
+        **{_p: ("insensitive", "insensitive")
+           for _p in ("sourceColor", "destinationColor", "divisions",
+                      "destinationRotate", "destinationScale",
+                      "destinationSkewX", "destinationSkewY")},
+    },
     "net.sf.openfx.HueShift": {
         "inGray": ("insensitive", "insensitive"),
         "outGray": ("insensitive", "insensitive"),
@@ -437,6 +447,25 @@ USED_ELSEWHERE = {
                           "two: a static hard range cannot follow the "
                           "inputs, and the render clamps Which to the last "
                           "connected input")},
+    "net.sf.openfx.GridWarp": {
+        "sourceRotate": ("both", "an angle: the probes outside the slider "
+                                 "are a degree past a half turn (181, -181) "
+                                 "or whole half turns (3780, -3780), which "
+                                 "move the probe case's covered area by "
+                                 "less than half a pixel, so that they "
+                                 "render as the bound; any angle turns the "
+                                 "grids"),
+        **{_p: ("both", "the destination transform applies only with Use "
+                        "Source Transform off, which the reference's node "
+                        "ignores unless it is set from its panel "
+                        "(cases/GridWarp.py)")
+           for _p in ("destinationRotate", "destinationScale",
+                      "destinationSkewX", "destinationSkewY")},
+        **{_p: ("both", "a colour of the grids' overlay: no render reads it")
+           for _p in ("sourceColor", "destinationColor")},
+        "divisions": ("both", "a change from the user rebuilds the grids, "
+                              "which the probe case sets itself: no render "
+                              "reads it")},
     "net.sf.openfx.HueShift": {
         **{_p: ("both", "a grey's chromaticity does not depend on its "
                         "value, so every grey renders as the default (" +
@@ -997,6 +1026,9 @@ PROBE_CASE_NAMES = {
     "net.sf.openfx.ScreenKeyer": "ScreenKeyer blue screen",
     # the CDL's knobs matter only in a CDL render, locked so that the fit keeps them
     "net.sf.openfx.MatchGrade": "MatchGrade CDL render, locked",
+    # equal grids are an identity: a warp, on black, so that the grid
+    # transform moves the covered area
+    cases.ofx_id("GridWarp"): "GridWarp source rotate 10, on black",
     # the defaults only clamp: every value of both ranges changes this one
     cases.ofx_id("Histogram"): "Histogram input 0.2-0.5, gamma 2, output 0.1-0.9",
     # the defaults are the identity: a shoulder at both ends, so that every
@@ -1022,6 +1054,12 @@ PARAM_PROBE_CASE_NAMES = {
         _p: "CheckerBoard line width 2, corner"
         for _p in ("lineWidth", "lineColor", "boxSize")},
     cases.ofx_id("CropPlugin"): {"softness": "Crop 2,2-30,30"},
+    # Warp and Mix act in the Morph output only, Background Mix on a
+    # background that differs from the warped Source
+    cases.ofx_id("GridWarp"): dict(
+        warp="GridWarp morph warp 0.5 mix 0.5",
+        mix="GridWarp morph warp 0.5 mix 0.5",
+        backgroundMix="GridWarp small grid, on bg, background mix 0.5"),
     cases.ofx_id("DifferencePlugin"): {"gain": "Difference offset -0.5"},
     "eu.cimg.EdgeDetect": {
         "threshold": "EdgeDetect defaults on the bokeh kernel"},
@@ -1935,6 +1973,19 @@ DOCUMENTED_RENDERS = {
         "#318: a Pixel Aspect of 0 is used as 1e-6, as in DirBlur",
         "pixelAspect=0",
         {"pixelAspect=0": (1023, 0.65)}),
+    "net.sf.openfx.GridWarp": (
+        "#318: the documented fold difference (cases/GridWarp.py, \"GridWarp "
+        "fold\"): a Warp of -10 or 11 moves the probe case's centre point "
+        "30 or 33 pixels from its place in the source grid, and a Skew of "
+        "-21 or 21 shears its 3-pixel move into a 33-pixel one, far past its "
+        "neighbours, so that cells overlap, where the reference and ours "
+        "show different cells: 2 to 94 pixels differ, by up to 0.31 "
+        "(measured)",
+        "sourceSkewX=-21 sourceSkewX=21 sourceSkewY=-21 sourceSkewY=21 "
+        "warp=-10 warp=11",
+        {"sourceSkewX=-21": (20, 0.075), "sourceSkewX=21": (22, 0.045),
+         "sourceSkewY=-21": (21, 0.11), "sourceSkewY=21": (18, 0.06),
+         "warp=-10": (100, 0.32), "warp=11": (3, 0.08)}),
     "net.sf.openfx.HSVToolPlugin": (
         "#318: a Hue Rotation of 21 half turns (3780 or -3780), a reference "
         "defect not copied: the reference renders black (RGB 0) "
