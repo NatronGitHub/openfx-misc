@@ -3347,6 +3347,55 @@ describeTransform(ImageEffectDescriptor &desc,
     }
 }
 
+#ifdef OFX_EXTENSIONS_NATRON
+// Natron shows these params above the viewer too, in two rows: the tools, then what the viewer shows. They stay in the
+// panel, which is where the other hosts have them. A row ends with a button, as Natron loses the label of the last param
+// of a row. Natron 2.5 repeats the first param of the list instead of showing the others: it gets that one alone.
+static void
+describeViewerToolbar(ImageEffectDescriptor &desc,
+                      bool transition)
+{
+    struct Item
+    {
+        std::string name;
+        const char* label; // empty for a button, which shows its own
+        int layout; // what follows it
+    };
+    constexpr int kNext = kNatronOfxParamPropInViewerContextLayoutHintNormal;
+    constexpr int kDivider = kNatronOfxParamPropInViewerContextLayoutHintNormalDivider;
+    constexpr int kNewLine = kNatronOfxParamPropInViewerContextLayoutHintAddNewLine;
+    std::vector<Item> items = {
+        {kParamTool, kParamToolLabel, kDivider},
+        {kParamAutoKey, kParamAutoKeyLabel, kNext},
+        {kParamTransformHandle, kParamTransformHandleLabel, kDivider},
+        {kParamDivisions, kParamDivisionsLabel, kNext},
+        {kParamSubdivideColumns, "", kNext},
+        {kParamSubdivideRows, "", kNext},
+        {kParamSubdivideBoth, "", kNewLine},
+    };
+    if (!transition) {
+        items.push_back( {kParamOutput, kParamOutputLabel, kNext} );
+        items.push_back( {kParamAutoVisible, kParamAutoVisibleLabel, kDivider} );
+    }
+    items.push_back( {gridParamName(eGridSource, kParamVisibleSuffix), "Source Visible", kNext} );
+    items.push_back( {gridParamName(eGridSource, kParamLockedSuffix), "Locked", kDivider} );
+    items.push_back( {gridParamName(eGridDestination, kParamVisibleSuffix), "Destination Visible", kNext} );
+    items.push_back( {gridParamName(eGridDestination, kParamLockedSuffix), "Locked", kNext} );
+    const ImageEffectHostDescription& host = *getImageEffectHostDescription();
+    if ( (host.versionMajor < 2) || ( (host.versionMajor == 2) && (host.versionMinor < 6) ) ) {
+        items.resize(1);
+    }
+    for (const Item& item : items) {
+        ParamDescriptor* param = desc.getParamDescriptor(item.name);
+        assert(param);
+        param->setInViewportLabel(item.label);
+        param->getPropertySet().propSetInt(kNatronOfxParamPropInViewerContextLayoutHint, item.layout, false);
+        param->getPropertySet().propSetInt(kNatronOfxParamPropInViewerContextLayoutPadWidth, 10, false);
+        desc.addInViewportParam(item.name);
+    }
+}
+#endif
+
 void
 GridWarpPluginFactory::describeInContext(ImageEffectDescriptor &desc,
                                          ContextEnum context)
@@ -3587,6 +3636,9 @@ GridWarpPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     }
     hiDPIDescribeParams(desc, nullptr, page);
 #ifdef OFX_EXTENSIONS_NATRON
+    if (getImageEffectHostDescription()->isNatron) {
+        describeViewerToolbar(desc, transition);
+    }
     // the host's selection rectangle selects the points (ofxNatron.h, extension 7): only on Natron, as other hosts
     // would show or save this param
     if (getImageEffectHostDescription()->isNatron) {

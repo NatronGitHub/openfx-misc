@@ -26,7 +26,7 @@
 //   keys and edit blocks that they set, Auto Key, Auto Visible, Set Key and Delete Key, which edits keep the grids
 //   from following the Source, also after an undo, and what Divisions does to edited and animated grids,
 //   and the tools;
-// - natron: a host that draws the selection rectangle and sends it to the plug-in;
+// - natron: a host that draws the selection rectangle and sends it to the plug-in, and has a viewer toolbar;
 // - opengl: a host with no DrawSuite, and no OpenGL context current: nothing is drawn, and the pen works.
 // --time prints the time of the actions on two grids of 24 x 24 points.
 //
@@ -213,6 +213,8 @@ public:
         _properties.setIntProperty(kOfxInteractHostPropSupportsKeyModifiers, 1);
         if (mode == eModeNatron) {
             _properties.setIntProperty(kNatronOfxHostIsNatron, 1);
+            _properties.setIntProperty(kOfxPropVersion, 2, 0);
+            _properties.setIntProperty(kOfxPropVersion, 6, 1);
         }
     }
 
@@ -2140,6 +2142,29 @@ testHostRectangle(Plugin* plugin)
     check(o.count(1.f, 0.75f, 0.f) == 0, "an empty rectangle clears the selection");
 }
 
+// the params that Natron shows above the viewer: they exist, in two rows
+void
+testViewerToolbar(Plugin* plugin)
+{
+    for (const char* context : {kOfxImageEffectContextGeneral, kOfxImageEffectContextTransition}) {
+        const Session s(plugin, context);
+        const OFX::Host::Property::Set& props = s.effect->getDescriptor().getProps();
+        const int count = props.getDimension(kNatronOfxImageEffectPropInViewerContextParamsOrder);
+        const bool transition = std::strcmp(context, kOfxImageEffectContextTransition) == 0;
+        check(count == (transition ? 11 : 13), "the params of the viewer toolbar");
+        std::string ends;
+        for (int i = 0; i < count; ++i) {
+            const std::string name = props.getStringProperty(kNatronOfxImageEffectPropInViewerContextParamsOrder, i);
+            const OFX::Host::Param::Instance* p = s.effect->getParam(name);
+            check(p && !p->getSecret(), name + " is in the panel too");
+            if (p && p->getProperties().getIntProperty(kNatronOfxParamPropInViewerContextLayoutHint) == kNatronOfxParamPropInViewerContextLayoutHintAddNewLine) {
+                ends += name + ' ';
+            }
+        }
+        check(ends == "subdivide ", "its first row ends at " + ends);
+    }
+}
+
 void
 testOpenGL(Plugin* plugin)
 {
@@ -2324,6 +2349,7 @@ main(int argc,
         testTransformHandle(plugin);
         testNudge(plugin);
         testZeroTangent(plugin);
+        testViewerToolbar(plugin);
     } else {
         testOpenGL(plugin);
     }
