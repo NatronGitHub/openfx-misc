@@ -87,6 +87,7 @@
 #include "ofxsTime.h"
 
 #include "DistortionModel.h"
+#include "GridWarpRender.h"
 
 using namespace OFX;
 
@@ -324,6 +325,7 @@ enum DistortionPluginEnum
     eDistortionPluginSTMap,
     eDistortionPluginIDistort,
     eDistortionPluginLensDistortion,
+    eDistortionPluginGridWarp, // GridWarp.cpp, through gridWarpRender(): its own plug-in, which shares the sampler
 };
 
 // kOfxImageEffectPropSupportsMultipleClipPARs. STMap sets the output PAR to that of UV (whose pixel grid
@@ -1002,6 +1004,7 @@ protected:
     bool _clipNegative; // eFilterClampNegative's Clamp: the output image is set to 0 where negative
     // a zero distortion with eFilterClampNegative's Clamp: the source passes through (setPassThrough)
     bool _passThrough;
+    const GridWarpRenderArgs* _gridWarp = nullptr; // GridWarp: everything its render needs (gridWarpRender)
 
 public:
 
@@ -1058,6 +1061,8 @@ public:
     void setClipNegative(bool clipNegative) { _clipNegative = clipNegative; }
 
     void setPassThrough(bool passThrough) { _passThrough = passThrough; }
+
+    void setGridWarp(const GridWarpRenderArgs* gridWarp) { _gridWarp = gridWarp; }
 
     void setValues(bool processR,
                    bool processG,
@@ -1146,17 +1151,14 @@ nearestPixelTieBreak(double s)
     return s + (std::max)( kNearestPixelOffset, std::abs(s) * FLT_EPSILON );
 }
 
-// the radius of a filter's kernel, at scale 1
+// the radius of a filter's kernel, at scale 1, for the stretched kernels and their RoI margin: SupportExt's
+// (ofxsFilterRadius: 1 for Bilinear and Cubic, 2 for the bicubic filters, Lanczos4 and Sinc4, 3 for Lanczos6), and
+// 1 for Box, the mean over the footprint's bounding box (boxBlurSample), whose half-width is at most 1/sqrt(2) of the
+// footprint's width (ofxsFilterRadius gives 0 for it)
 static double
 filterKernelRadius(FilterEnum filter)
 {
-    switch (filter) {
-    case eFilterBilinear:
-    case eFilterCubic:
-        return 1.;
-    default:
-        return 2.;
-    }
+    return (filter == eFilterBox) ? 1. : static_cast<double>( ofxsFilterRadius(filter) );
 }
 
 // A summed-area table of the source image, for version 3 with a blur: the exact integral of the image
@@ -1599,6 +1601,7 @@ private:
     void preProcess() OVERRIDE FINAL
     {
         _sat.bind(_srcImg); // before the rendering threads
+        _sat2.bind( _gridWarp ? _gridWarp->sampled[1] : nullptr );
     }
 
     void multiThreadProcessImages(const OfxRectI& procWindow, const OfxPointD& rs) OVERRIDE FINAL;
@@ -1611,12 +1614,17 @@ private:
     void uvSourcePosition(int x, int y, DistortionSourcePosition* p) const;
     void lensSourcePosition(int x, int y, DistortionSourcePosition* p) const;
     bool toOriginalSource(double* sx, double* sy, Jacobian* J, Jacobian* M, Jacobian* JH) const;
-    void sampleSource(DistortionSourcePosition p, double maxWidth, SeparableWeights& blurWeightsX,
-                      SeparableWeights& blurWeightsY, std::vector<SummedAreaTable::Sums>& satGrid, float tmpPix[4]);
+    void sampleSource(DistortionSourcePosition p, const Image* srcImg, LazySummedAreaTable<PIX, nComponents>& sat,
+                      double maxWidth, SeparableWeights& blurWeightsX, SeparableWeights& blurWeightsY,
+                      std::vector<SummedAreaTable::Sums>& satGrid, float tmpPix[4]);
     void writePixel(float tmpPix[4], int x, int y, PIX* dstPix) const;
+    void gridWarpPixel(int x, int y, const double maxWidth[2], SeparableWeights& blurWeightsX,
+                       SeparableWeights& blurWeightsY, std::vector<SummedAreaTable::Sums>& satGrid, PIX* dstPix);
 
     // version 3: the summed-area table of the source, built by the first pixel that needs it
     LazySummedAreaTable<PIX, nComponents> _sat;
+    // GridWarp's morph: the table of its second sampled image (the Destination input)
+    LazySummedAreaTable<PIX, nComponents> _sat2;
 };
 
 // The derivatives of the source position (x, y) over the output position (X, Y): its columns (xx, yx)
@@ -1828,66 +1836,6 @@ separableMaxBlur(double sourceSize)
     return separableMaxWidth(sourceSize) - 1.;
 }
 
-// the BC-spline family (Mitchell and Netravali, 1988), for |t| < 2
-static double
-bcSpline(double B,
-         double C,
-         double t)
-{
-    if (t < 1.) {
-        return ( (12. - 9. * B - 6. * C) * t * t * t + (-18. + 12. * B + 6. * C) * t * t + (6. - 2. * B) ) / 6.;
-    }
-    if (t < 2.) {
-        return ( (-B - 6. * C) * t * t * t + (6. * B + 30. * C) * t * t + (-12. * B - 48. * C) * t + (8. * B + 24. * C) ) / 6.;
-    }
-
-    return 0.;
-}
-
-// cubic convolution with parameter a (Keys, 1981), for |t| < 2
-static double
-cubicConvolution(double a,
-                 double t)
-{
-    if (t < 1.) {
-        return ( (a + 2.) * t - (a + 3.) ) * t * t + 1.;
-    }
-    if (t < 2.) {
-        return ( ( (t - 5.) * t + 8. ) * t - 4. ) * a;
-    }
-
-    return 0.;
-}
-
-// the continuous kernel of a filter at |t| (in pixels at scale 1)
-static double
-filterKernel(FilterEnum filter,
-             double t)
-{
-    t = std::abs(t);
-    switch (filter) {
-    case eFilterBilinear:
-        return (t < 1.) ? (1. - t) : 0.;
-    case eFilterCubic:
-        return (t < 1.) ? ( (2. * t - 3.) * t * t + 1. ) : 0.;
-    case eFilterKeys:
-        return cubicConvolution(-0.5, t);
-    case eFilterSimon:
-        return cubicConvolution(-0.75, t);
-    case eFilterRifman:
-        return cubicConvolution(-1., t);
-    case eFilterMitchell:
-        return bcSpline(1. / 3., 1. / 3., t);
-    case eFilterParzen:
-        return bcSpline(1., 0., t);
-    case eFilterNotch:
-        return bcSpline(1.5, -0.25, t);
-    default:
-        return (t < 0.5) ? 1. : 0.;
-    }
-}
-
-
 // a cell of the strided separable blur along one axis: [lo, hi) in pixels, and its weight
 struct CellSpan
 {
@@ -1972,7 +1920,7 @@ separableWeights(FilterEnum filter,
     sw->weights.clear();
     double sum = 0.;
     for (int i = sw->first; i <= i1; i += sw->stride) {
-        const double k = filterKernel( filter, (i + 0.5 - c) / w );
+        const double k = ofxsFilterKernel( filter, (i + 0.5 - c) / w );
         sw->weights.push_back(k);
         sum += k;
     }
@@ -2583,6 +2531,8 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::toOrigin
 template <class PIX, int nComponents, int maxValue, DistortionPluginEnum plugin, FilterEnum filter, bool clamp>
 void
 DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::sampleSource(DistortionSourcePosition p,
+                                                                                    const Image* srcImg,
+                                                                                    LazySummedAreaTable<PIX, nComponents>& sat,
                                                                                     double maxWidth,
                                                                                     SeparableWeights& blurWeightsX,
                                                                                     SeparableWeights& blurWeightsY,
@@ -2604,7 +2554,7 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::sampleSo
     const bool blurred = (bx > 0.) || (by > 0.);
     const bool v3 = (_uvBehaviour == eUVBehaviourV3);
     const bool separableBlur = v3 && blurred && (filter != eFilterImpulse) && (filter != eFilterBox);
-    const bool boxBlur = v3 && blurred && (filter == eFilterBox) && _srcImg;
+    const bool boxBlur = v3 && blurred && (filter == eFilterBox) && srcImg;
     if (filter != eFilterImpulse) {
         J = separableBlur ? p.S : addBlurToFootprint(p.S, bx, by, maxBlur);
     }
@@ -2625,7 +2575,7 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::sampleSo
         wx = separableKernelWidth(F.xx, F.xy, maxWidth);
         wy = separableKernelWidth(F.yy, F.yx, maxWidth);
     }
-    const bool stretched = (p.modelFootprint || uvFootprint) && !separableBlur && ( (wx > 1.) || (wy > 1.) ) && _srcImg;
+    const bool stretched = (p.modelFootprint || uvFootprint) && !separableBlur && ( (wx > 1.) || (wy > 1.) ) && srcImg;
     // IDistort and STMap 3 without a blur, with a kernel filter or Box (#467): the map magnifies when the
     // kernel widths are at most one pixel, within kMagnifiedWidthTolerance (a footprint up to 1 + 1/127
     // pixels wide, e.g. 1.0000001 from the float rounding of an identity map). Where it
@@ -2663,22 +2613,22 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::sampleSo
             // interpolation, which is NaN-safe (black, or the edge pixel without Black Outside), as with the
             // other filters. ofxsFilterInterpolate2DSuper's Box would integrate a NaN area and read out of
             // bounds, and boxBlurSample would give the summed-area table an infinite box.
-            ofxsFilterInterpolate2D<PIX, nComponents, filter, clamp>(sx, sy, _srcImg, _blackOutside, tmpPix);
+            ofxsFilterInterpolate2D<PIX, nComponents, filter, clamp>(sx, sy, srcImg, _blackOutside, tmpPix);
         } else if ( uvMagnified && (filter != eFilterBox) ) {
             // (Box goes on to the footprint mean, as version 2 and Transform do: ofxsFilterInterpolate2DSuper
             // for a footprint of at most one pixel, boxBlurSample beyond; ofxsFilterInterpolate2D's Box is
             // the nearest pixel)
-            ofxsFilterInterpolate2D<PIX, nComponents, filter, clamp>(sx, sy, _srcImg, _blackOutside, tmpPix);
+            ofxsFilterInterpolate2D<PIX, nComponents, filter, clamp>(sx, sy, srcImg, _blackOutside, tmpPix);
         } else if ( boxBlur || (stretched && (filter == eFilterBox)) ) {
-            boxBlurSample<PIX, nComponents>(_sat, _blackOutside, sx, sy, boxBlur ? J : F, tmpPix);
+            boxBlurSample<PIX, nComponents>(sat, _blackOutside, sx, sy, boxBlur ? J : F, tmpPix);
         } else if (separableBlur || stretched) {
             // with a clamping filter, the separable kernel clamps to the range of all its taps (the
             // ordinary interpolation: of its neighbours), so the output may change slightly where
             // the footprint becomes wider than one pixel
-            separableBlurSample<PIX, nComponents, clamp>(_srcImg, _sat, _blackOutside, filter, sx, sy,
+            separableBlurSample<PIX, nComponents, clamp>(srcImg, sat, _blackOutside, filter, sx, sy,
                                                          wx, wy, blurWeightsX, blurWeightsY, satGrid, tmpPix);
         } else {
-            ofxsFilterInterpolate2DSuper<PIX, nComponents, filter, clamp>(sx, sy, J.xx, J.xy, J.yx, J.yy, _srcImg, _blackOutside, tmpPix);
+            ofxsFilterInterpolate2DSuper<PIX, nComponents, filter, clamp>(sx, sy, J.xx, J.xy, J.yx, J.yy, srcImg, _blackOutside, tmpPix);
         }
         if (_uvBehaviour == eUVBehaviourV2) {
             // version 2 multiplies the output by the UV alpha
@@ -2730,6 +2680,87 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::writePix
     }
 }
 
+// GridWarp's output pixel at (x, y) (GridWarpRender.h): where a destination triangle covers it, each sampled image
+// filtered at the pixel's source position in it, with the triangle's Jacobian as the footprint (as LensDistortion 5's
+// model footprint: the kernel is stretched where the warp minifies), and the two dissolved by the morph's Mix; else the
+// background. Then Clamp, Background Mix (towards the background), and the mask, which dissolves the result with the
+// unwarped Source; the unprocessed channels are the Source's.
+template <class PIX, int nComponents, int maxValue, DistortionPluginEnum plugin, FilterEnum filter, bool clamp>
+void
+DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::gridWarpPixel(int x,
+                                                                                     int y,
+                                                                                     const double maxWidth[2],
+                                                                                     SeparableWeights& blurWeightsX,
+                                                                                     SeparableWeights& blurWeightsY,
+                                                                                     std::vector<SummedAreaTable::Sums>& satGrid,
+                                                                                     PIX* dstPix)
+{
+    const GridWarpRenderArgs& g = *_gridWarp;
+    auto pixelOf = [x, y](const Image* img) {
+        return img ? static_cast<const PIX*>( img->getPixelAddress(x, y) ) : nullptr;
+    };
+    float bg[4] = {0.f, 0.f, 0.f, 0.f};
+    if ( const PIX* b = pixelOf(g.background) ) {
+        for (int c = 0; c < nComponents; ++c) {
+            bg[c] = static_cast<float>(b[c]);
+        }
+    }
+    float out[4] = {0.f, 0.f, 0.f, 0.f};
+    const int32_t t = g.map->triangleAt(x, y);
+    if (t < 0) {
+        std::copy(bg, bg + 4, out);
+    } else {
+        // with a morph, the images of a weight of 0 are not sampled (their infinite or NaN values don't leak in)
+        const bool sample[2] = { !g.morph || (g.morphMix != 1.), g.morph && (g.morphMix != 0.) };
+        float tmp[2][4] = { {0.f, 0.f, 0.f, 0.f}, {0.f, 0.f, 0.f, 0.f} };
+        for (int i = 0; i < 2; ++i) {
+            if (!sample[i] || !g.sampled[i]) {
+                continue; // not sampled, or a disconnected input: transparent black
+            }
+            const GridWarpMesh::Affine& m = g.map->toSource[i][t];
+            DistortionSourcePosition p;
+            const double X = x + 0.5, Y = y + 0.5;
+            p.sx = m.a * X + m.b * Y + m.c;
+            p.sy = m.d * X + m.e * Y + m.f;
+            // the footprint of the triangle (Impulse is a point sample)
+            p.modelFootprint = (filter != eFilterImpulse);
+            p.M = {m.a, m.b, m.d, m.e};
+            sampleSource(p, g.sampled[i], (i == 0) ? _sat : _sat2, maxWidth[i], blurWeightsX, blurWeightsY, satGrid, tmp[i]);
+        }
+        for (int c = 0; c < nComponents; ++c) {
+            out[c] = (sample[0] && sample[1]) ? static_cast<float>( (1. - g.morphMix) * tmp[0][c] + g.morphMix * tmp[1][c] ) :
+                     sample[0] ? tmp[0][c] : tmp[1][c];
+        }
+    }
+    if (_clipNegative) {
+        ofxsFilterClipNegative(out, nComponents);
+    }
+    if (g.backgroundMix == 1.) {
+        std::copy(bg, bg + 4, out); // the background alone (an infinite warped value doesn't make NaN)
+    } else if (g.backgroundMix != 0.) {
+        for (int c = 0; c < nComponents; ++c) {
+            out[c] = static_cast<float>( out[c] + g.backgroundMix * (bg[c] - out[c]) );
+        }
+    }
+    // the mask: m x the result + (1 - m) x the unwarped Source, with Invert and Fringe (a NaN mask is 0, a missing
+    // image or pixel 0)
+    const PIX* srcPix = pixelOf(g.srcImg);
+    float weight = 1.f;
+    if (g.doMasking) {
+        const PIX* maskPix = pixelOf(g.maskImg);
+        const float m = maskPix ? clampToFloatRange(maskPix[g.maskComponent] / float(maxValue)) : 0.f;
+        weight = ofxsMaskClampedWeight(OFX::IsNaN(m) ? 0.f : m, g.maskInvert, g.maskFringe, 1.f, MaskClampEnum::eMaskClampWeight);
+    }
+    detail::ofxsMixPixByWeight<PIX, nComponents, maxValue>(out, srcPix, weight, dstPix);
+    // the unprocessed channels are the Source's
+    const bool process[4] = { (nComponents == 1) ? g.processA : g.processR, g.processG, g.processB, g.processA };
+    for (int c = 0; c < nComponents; ++c) {
+        if (!process[c]) {
+            dstPix[c] = srcPix ? srcPix[c] : PIX();
+        }
+    }
+} // gridWarpPixel
+
 // Each output pixel, in three stages: its source position and footprint (uvSourcePosition or lensSourcePosition),
 // the source filtered there (sampleSource), and the output (writePixel)
 template <class PIX, int nComponents, int maxValue, DistortionPluginEnum plugin, FilterEnum filter, bool clamp>
@@ -2752,6 +2783,13 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
 
         PIX *dstPix = (PIX *) _dstImg->getPixelAddress(procWindow.x1, y);
 
+        if (plugin == eDistortionPluginGridWarp) {
+            const double maxWidths[2] = { separableMaxWidth(_gridWarp->sourceSize[0]), separableMaxWidth(_gridWarp->sourceSize[1]) };
+            for (int x = procWindow.x1; x < procWindow.x2; x++, dstPix += nComponents) {
+                gridWarpPixel(x, y, maxWidths, blurWeightsX, blurWeightsY, satGrid, dstPix);
+            }
+            continue;
+        }
         for (int x = procWindow.x1; x < procWindow.x2; x++, dstPix += nComponents) {
             if (_passThrough) {
                 // the source pixel, whatever the filter (the edge pixel outside the source without Black Outside)
@@ -2776,7 +2814,7 @@ DistortionProcessor<PIX, nComponents, maxValue, plugin, filter, clamp>::multiThr
             } else {
                 uvSourcePosition(x, y, &p);
             }
-            sampleSource(p, maxWidth, blurWeightsX, blurWeightsY, satGrid, tmpPix);
+            sampleSource(p, _srcImg, _sat, maxWidth, blurWeightsX, blurWeightsY, satGrid, tmpPix);
             writePixel(tmpPix, x, y, dstPix);
         }
     }
@@ -4482,6 +4520,10 @@ DistortionPlugin::render(const RenderArguments &args)
         case eDistortionPluginLensDistortion:
             renderInternal<4, eDistortionPluginLensDistortion>(args, dstBitDepth);
             break;
+        case eDistortionPluginGridWarp:
+            // GridWarp is its own effect (GridWarp.cpp), which calls gridWarpRender()
+            assert(false);
+            break;
         }
     } else if (dstComponents == ePixelComponentRGB) {
         switch (_plugin) {
@@ -4493,6 +4535,10 @@ DistortionPlugin::render(const RenderArguments &args)
             break;
         case eDistortionPluginLensDistortion:
             renderInternal<3, eDistortionPluginLensDistortion>(args, dstBitDepth);
+            break;
+        case eDistortionPluginGridWarp:
+            // GridWarp is its own effect (GridWarp.cpp), which calls gridWarpRender()
+            assert(false);
             break;
         }
 #ifdef OFX_EXTENSIONS_NATRON
@@ -4507,6 +4553,10 @@ DistortionPlugin::render(const RenderArguments &args)
         case eDistortionPluginLensDistortion:
             renderInternal<2, eDistortionPluginLensDistortion>(args, dstBitDepth);
             break;
+        case eDistortionPluginGridWarp:
+            // GridWarp is its own effect (GridWarp.cpp), which calls gridWarpRender()
+            assert(false);
+            break;
         }
 #endif
     } else {
@@ -4520,6 +4570,10 @@ DistortionPlugin::render(const RenderArguments &args)
             break;
         case eDistortionPluginLensDistortion:
             renderInternal<1, eDistortionPluginLensDistortion>(args, dstBitDepth);
+            break;
+        case eDistortionPluginGridWarp:
+            // GridWarp is its own effect (GridWarp.cpp), which calls gridWarpRender()
+            assert(false);
             break;
         }
     }
@@ -5374,6 +5428,10 @@ DistortionPlugin::getRegionOfDefinition(const RegionOfDefinitionArguments &args,
     case eDistortionPluginLensDistortion:
 
         return getLensDistortionRoD(args, rod);
+    case eDistortionPluginGridWarp:
+        // GridWarp is its own effect (GridWarp.cpp)
+        assert(false);
+        break;
     } // switch (_plugin)
 
     return false;
@@ -6955,3 +7013,82 @@ mRegisterPluginFactoryInstance(pLensDistortion4)
 mRegisterPluginFactoryInstance(pLensDistortion5)
 
 OFXS_NAMESPACE_ANONYMOUS_EXIT
+
+// GridWarp's render (GridWarpRender.h): the processor above, with the sampler of IDistort, STMap and LensDistortion,
+// at the output's depth and component count, and the filter and Deringing as template parameters
+template <class PIX, int nComponents, int maxValue>
+static void
+gridWarpRenderForBitDepth(ImageEffect& effect,
+                          const GridWarpRenderArgs& args)
+{
+    const bool rendered = ofxsFilterDispatch<eFilterSetSinc>(args.filter, args.rangeClamp, [&](auto f, auto c) {
+        DistortionProcessor<PIX, nComponents, maxValue, eDistortionPluginGridWarp, decltype(f)::value, decltype(c)::value> fred(effect);
+        fred.setDstImg(args.dstImg);
+        fred.setSrcImgs(args.sampled[0]);
+        fred.setRenderWindow(args.renderWindow, args.renderScale);
+        fred.setClipNegative(args.clipNegative);
+        fred.setGridWarp(&args);
+        const OfxRectD format = {0., 0., 1., 1.}; // unused by GridWarp
+        fred.setValues(args.processR, args.processG, args.processB, args.processA,
+                       /*transformIsIdentity=*/ true, Matrix3x3(), format, std::vector<InputPlaneChannel>(),
+                       /*unpremultUV=*/ false, eUVBehaviourV3, /*blurScaleX=*/ 0., /*blurScaleY=*/ 0.,
+                       args.sourceSize[0], 0., 0., 1., 1., 1., eWrapClamp, eWrapClamp, args.renderScale,
+                       /*distortionModel=*/ nullptr, eDirectionDistort, eOutputModeImage, args.blackOutside, /*mix=*/ 1.);
+        fred.process();
+    });
+    ofxsRenderFailsUnless(effect, rendered, "Unknown filter");
+}
+
+template <int nComponents>
+static void
+gridWarpRenderForComponents(ImageEffect& effect,
+                            const GridWarpRenderArgs& args)
+{
+    switch ( args.dstImg->getPixelDepth() ) {
+    case eBitDepthUByte:
+        gridWarpRenderForBitDepth<unsigned char, nComponents, 255>(effect, args);
+        break;
+    case eBitDepthUShort:
+        gridWarpRenderForBitDepth<unsigned short, nComponents, 65535>(effect, args);
+        break;
+    case eBitDepthFloat:
+        gridWarpRenderForBitDepth<float, nComponents, 1>(effect, args);
+        break;
+    default:
+        throwSuiteStatusException(kOfxStatErrUnsupported);
+    }
+}
+
+double
+gridWarpSourceSize(const OfxRectD& rod,
+                   const OfxPointD& renderScale,
+                   double par)
+{
+    return sourceSizePixels(rod, renderScale, par);
+}
+
+double
+gridWarpMaxKernelWidth(double sourceSize)
+{
+    return separableMaxWidth(sourceSize);
+}
+
+void
+gridWarpRender(ImageEffect& effect,
+               const GridWarpRenderArgs& args)
+{
+    assert(args.dstImg && args.map);
+    switch ( args.dstImg->getPixelComponentCount() ) {
+    case 4:
+        gridWarpRenderForComponents<4>(effect, args);
+        break;
+    case 3:
+        gridWarpRenderForComponents<3>(effect, args);
+        break;
+    case 1:
+        gridWarpRenderForComponents<1>(effect, args);
+        break;
+    default:
+        throwSuiteStatusException(kOfxStatErrUnsupported);
+    }
+}
