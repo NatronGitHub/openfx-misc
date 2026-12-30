@@ -131,7 +131,22 @@ CASES += [
          (ofx_id("CopyPlugin"), dict(OFX_COPY_RGBA, maskFringe=1,
                                      maskInvert=1)),
          **_COPY_MASK),
-    # A mask from -0.5 to 1.5 is clamped to [0, 1].
+    # The weight, mask x Mix, is clamped to [0, 1], not the mask: with Mix
+    # 0.5, a mask of 1.5 gives 0.75; with Fringe and Invert Mask, a mask of
+    # -0.5 or 1.5 gives 1.
+    case("Copy rgba, mix 0.5, mask -0.5 to 1.5",
+         ("Copy", dict(MASKED, mix=.5, **COPY_RGBA)),
+         (ofx_id("CopyPlugin"), dict(OFX_COPY_RGBA, mix=.5)),
+         **dict(_COPY_MASK, nuke_inputs=["Ba", "Aa", "mask_beyond"],
+                clips={"B": "Ba", "A": "Aa", "Mask": "mask_beyond"})),
+    case("Copy rgba, fringe on an inverted mask, mix 0.5, mask -0.5 to 1.5 "
+         "in the middle",
+         ("Copy", dict(MASKED, fringe=True, invert_mask=True, mix=.5,
+                       **COPY_RGBA)),
+         (ofx_id("CopyPlugin"), dict(OFX_COPY_RGBA, maskFringe=1,
+                                     maskInvert=1, mix=.5)),
+         **dict(_COPY_MASK, nuke_inputs=["Ba", "Aa", "mask_beyond_middle"],
+                clips={"B": "Ba", "A": "Aa", "Mask": "mask_beyond_middle"})),
     case("Copy rgba, mask -0.5 to 1.5",
          ("Copy", dict(MASKED, **COPY_RGBA)),
          (ofx_id("CopyPlugin"), OFX_COPY_RGBA),
@@ -143,11 +158,16 @@ CASES += [
          ("Copy", dict(COPY_RGBA, maskChannelMask="none")),
          (ofx_id("CopyPlugin"), OFX_COPY_RGBA),
          **dict(_COPY_MASK, clips={"B": "Ba", "A": "Aa"})),
-    # The mask from B's alpha (-0.5 to 1.44, clamped), over the Mask input.
+    # The mask from B's alpha (-0.5 to 1.44), over the Mask input.
     case("Copy rgba, mask from B's alpha",
          ("Copy", dict(COPY_RGBA, maskChannelInput="rgba.alpha")),
          (ofx_id("CopyPlugin"), dict(OFX_COPY_RGBA, maskChannelInput="A")),
          **_COPY_MASK),
+    case("Copy rgba, mask from B's alpha, mix 0.5",
+         ("Copy", dict(COPY_RGBA, maskChannelInput="rgba.alpha", mix=.5)),
+         (ofx_id("CopyPlugin"), dict(OFX_COPY_RGBA, maskChannelInput="A",
+                                     mix=.5)),
+         **_COPY),
     case("Copy rgba, mask from B's red, inverted",
          ("Copy", dict(COPY_RGBA, maskChannelInput="rgba.red",
                        invert_mask=True)),

@@ -129,7 +129,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 #define kParamMaskChannelInput "maskChannelInput"
 #define kParamMaskChannelInputLabel "Mask From Input"
-#define kParamMaskChannelInputHint "When not None, this channel of the input (clamped to [0, 1]) is the mask, " \
+#define kParamMaskChannelInputHint "When not None, this channel of the input is the mask, " \
     "instead of the Mask input: any layer of the input on hosts with multiple layers, else the color layer. The render fails if the input lacks that channel (A of an RGB image, B and A of an XY image, whose R and G are X and Y)."
 #ifdef OFX_EXTENSIONS_NUKE
 // The host has the multiplane suite V2: custom layers (Inject) and the layers of the input in Mask From Input. Unlike
@@ -279,7 +279,7 @@ public:
         _doMasking = v;
     }
 
-    // Mask From Input: the mask is the channel index of img (the input or one of its layers, clamped to [0, 1])
+    // Mask From Input: the mask is the channel index of img (the input or one of its layers)
     // instead of the mask image
     void setMaskFromInput(const Image* img,
                           int index,
@@ -374,13 +374,12 @@ public:
                 tmpPix[2] = processB ? matrixRow(m, 2, r, g, b) : unpPix[2];
                 tmpPix[3] = unpPix[3];
                 if (_maskFromInput) {
-                    // Mask From Input: the channel clamped to [0, 1] (NaN gives 0), inverted or its fringe
-                    const float v = maskValueAt<PIX>(_maskFromImg, _maskFromIndex, x, y) / float(maxValue);
-                    float maskValue = (std::max)( 0.f, (std::min)(v, 1.f) );
-                    maskValue = _maskFringe ? ofxsMaskFringe(maskValue, _maskInvert) : (_maskInvert ? 1.f - maskValue : maskValue);
-                    // Mix clamped before it is weighed by the mask, as with the Mask input (eMixClamp)
+                    // Mask From Input: the weight that ofxsMaskMixWeight gives to the Mask input below, on the raw
+                    // channel (NaN gives 0), with Mix clamped before the mask weighs it (eMixClamp)
+                    const float maskValue = clampToFloatRange( maskValueAt<PIX>(_maskFromImg, _maskFromIndex, x, y) / float(maxValue) );
                     const float mix = ofxsMixClamped( (float)_mix, MixClampEnum::eMixClamp );
-                    ofxsPremultMaskMixPix<PIX, nComponents, maxValue, false>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, false, NULL, mix * maskValue, false, dstPix, false, MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, PremultRuleEnum::ePremultRuleReference);
+                    const float weight = ofxsMaskClampedWeight(maskValue, _maskInvert, _maskFringe, mix, MaskClampEnum::eMaskClampWeight);
+                    ofxsPremultMaskMixPix<PIX, nComponents, maxValue, false>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, false, NULL, weight, false, dstPix, false, MaskClampEnum::eMaskClampNone, MixClampEnum::eMixClamp, PremultRuleEnum::ePremultRuleReference);
                 } else {
                     ofxsPremultMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, _premult, _premultChannel, _premultInvert, x, y, srcPix, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix, _maskFringe, MaskClampEnum::eMaskClampWeight, MixClampEnum::eMixClamp, PremultRuleEnum::ePremultRuleReference);
                 }
