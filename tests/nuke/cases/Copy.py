@@ -280,10 +280,9 @@ CASES += [
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
 KNOWN = {
     DOCUMENTED: [
-        # Fringe with Invert Mask: inside the mask, the reference leaves the
-        # effect out, with a hard edge where the soft edge reaches 1; ours
-        # applies it fully there. The note, with this case's values, is in
-        # cases/Grade.py.
+        # Fringe with Invert Mask: the reference leaves the effect out on the
+        # masks of 1 that touch the end of the rows; ours applies it fully
+        # there. The note, with this case's values, is in cases/Grade.py.
         ("Copy rgba, fringe on an inverted mask", twin(259, 3.9))],
 }
 
