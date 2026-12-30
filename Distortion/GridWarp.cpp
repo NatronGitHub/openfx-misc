@@ -295,16 +295,6 @@ gridParamName(int grid,
     return std::string(kGridPrefix[grid]) + suffix;
 }
 
-// The grid params ask the host for linear key interpolation (kOfxParamInterpType). The OFX headers define the
-// property for 1D params; a host that doesn't know it (most, for 2D params) refuses it, and its failure is ignored:
-// the keys then take the host's default interpolation. The one place to switch to the Support library's setter once
-// the openfx submodule has it for every dimension.
-void
-setLinearInterpolation(ParamDescriptor& param)
-{
-    param.getPropertySet().propSetString(kOfxParamInterpType, kOfxParamInterpTypeLinear, 0, /*throwOnFailure=*/ false);
-}
-
 ////////////////////////////////////////////////////////////////////////////////
 
 class GridWarpPlugin
@@ -2014,7 +2004,7 @@ describeGrid(ImageEffectDescriptor &desc,
                 param->setDisplayRange(-10000, -10000, 10000, 10000);
                 param->setAnimates(true);
                 param->setIsSecret(true); // but enabled: the host's curve editor may refuse to edit a disabled param
-                setLinearInterpolation(*param);
+                param->setInterpType(eInterpTypeLinear); // a host without it for 2D params takes its default
                 param->setParent(*points);
                 if (page) {
                     page->addChild(*param);
