@@ -115,6 +115,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "Move pixels around an image, based on a UVmap.\n" \
     "The U and V channels give, for each pixel in the destination image, the normalized position of the pixel where the color is taken. " \
     "U = V = 0 maps to the input's bottom-left corner, and U = V = 1 to its top-right one. " \
+    "To make an identity UV map, use LensDistortion with Output Mode set to STMap: it gives the map over the format of the image " \
+    "connected to its Source, or over the project format if Source is not connected. SeExprSimple (one of the openfx-io plug-ins) " \
+    "with no input connected and the R, G, B and A expressions u, v, 0 and 1 also gives it over the project format. The map " \
+    "samples the pixel centres, and STMap through it gives back a Source that has the format of the map; a Source of another " \
+    "size comes out resampled to that format. " \
     "An optional Blur Channel adds blur. The Alpha Channel from UV is only used when the UV values are premultiplied (Premultiplied). " \
     "This plugin concatenates transforms upstream, so that if the nodes upstream output a 3x3 transform " \
     "(e.g. Transform, CornerPin, Dot, NoOp, Switch), the original image is sampled only once.\n" \
