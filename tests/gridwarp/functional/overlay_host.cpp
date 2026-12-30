@@ -282,7 +282,9 @@ public:
     bool motion(double x, double y) { return penMotionAction(time, renderScale, 0, &_picker, {x, y}, {0, 0}, 1.) == kOfxStatOK; }
     bool up(double x, double y) { return penUpAction(time, renderScale, 0, &_picker, {x, y}, {0, 0}, 0.) == kOfxStatOK; }
     void focusLost() { loseFocusAction(time, renderScale, 0, &_picker); }
-    bool escape() { char s[1] = ""; return keyDownAction(time, renderScale, 0, &_picker, kOfxKey_Escape, s) == kOfxStatOK; }
+    bool key(int symbol) { char s[1] = ""; return keyDownAction(time, renderScale, 0, &_picker, symbol, s) == kOfxStatOK; }
+    bool repeat(int symbol) { char s[1] = ""; return keyRepeatAction(time, renderScale, 0, &_picker, symbol, s) == kOfxStatOK; }
+    bool escape() { return key(kOfxKey_Escape); }
 
     void click(double x, double y)
     {
@@ -1930,6 +1932,34 @@ testTransformHandle(Plugin* plugin)
     check(o.count(1.f, 0.75f, 0.f) == 2, "nor the selection");
 }
 
+// the keypad moves the selected points; the project's pixels are 16/15 wide
+void
+testNudge(Plugin* plugin)
+{
+    Session s(plugin);
+    Overlay& o = *s.overlay;
+    const double par = 768. / 720.;
+
+    check(!o.key(kOfxKey_KP_4), "with nothing selected, the keypad is left to the host");
+    s.set("sourceVisible", true);
+    s.set("sourceScale", 2., 2.); // on the screen, not in the params: both grids are moved
+    o.click(kX, kY);
+    check(o.key(kOfxKey_KP_6) && is(s.at("destination_p12"), kX + par / 2., kY), "6 moves by a pixel to the right");
+    check(is(s.at("source_p12"), kX + par / 2., kY), "in both grids");
+    check(s.effect->blocks == 1 && s.effect->changesOutOfBlock == 0 && s.keys("destination_e12") == 1, "in one edit block, with Auto Key");
+    o.shift = true;
+    check(o.key(kOfxKey_KP_8) && o.repeat(kOfxKey_KP_Up), "8, with shift, and held");
+    o.shift = false;
+    check(is(s.at("destination_p12"), kX + par / 2., kY + 10.), "moves by 10 pixels each time");
+    o.key(kOfxKey_KP_2);
+    o.key(kOfxKey_KP_4);
+    check(is(s.at("destination_p12"), kX, kY + 9.5), "2 and 4 move down and to the left");
+    check(!o.key(kOfxKey_4) && !o.key(kOfxKey_Left), "the digits and the arrows are left to the host");
+    s.set("sourceLocked", true);
+    s.set("destinationLocked", true);
+    check(!o.key(kOfxKey_KP_4), "and the keypad, when the grids are locked");
+}
+
 // the points are not in the panel, but the host's curve editor can edit their keys: secret and enabled. The other
 // internal params are disabled too: only the plug-in and scripts set them.
 void
@@ -2184,6 +2214,7 @@ main(int argc,
         testDrawBoundary(plugin);
         testRandomEdits(plugin, {29, 61, 66, 83, 144, 278});
         testTransformHandle(plugin);
+        testNudge(plugin);
         testHiddenParams(plugin);
         testAutoVisible(plugin);
         testTransition(plugin);
@@ -2202,6 +2233,7 @@ main(int argc,
         testSubdivide(plugin);
         testDrawBoundary(plugin);
         testTransformHandle(plugin);
+        testNudge(plugin);
     } else {
         testOpenGL(plugin);
     }

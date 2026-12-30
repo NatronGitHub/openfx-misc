@@ -98,6 +98,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "alone. Escape cancels a drag, or clears the selection. The image is rendered when the pen is released.\n" \
     "Two or more selected points are in a box (Transform Handle): drag its centre to move them, its sides and corners to " \
     "scale them, or the handle above it to turn them.\n" \
+    "The keys 4, 6, 8 and 2 of the keypad move the selected points left, right, up and down by one pixel of the image, " \
+    "or by 10 pixels with shift, where the host tells these keys from the digits.\n" \
     "Tool chooses what a click does: with Insert, a click on a line adds a line across it to both grids; " \
     "with Delete, it removes that line from both. With Draw Boundary, a drag replaces both grids by regular ones over a " \
     "rectangle. The Subdivide buttons add a line between every two selected ones.\n" \
@@ -2370,6 +2372,7 @@ public:
     bool penDown(const PenArgs &args) OVERRIDE FINAL;
     bool penUp(const PenArgs &args) OVERRIDE FINAL;
     bool keyDown(const KeyArgs &args) OVERRIDE FINAL;
+    bool keyRepeat(const KeyArgs &args) OVERRIDE FINAL;
     void loseFocus(const FocusArgs &args) OVERRIDE FINAL;
 
 private:
@@ -2409,6 +2412,7 @@ private:
     void selectInMarquee(double time);
     void abandon();
     void cancel();
+    bool nudge(double time, int keySymbol);
 
     GridWarpPlugin* _plugin;
     BooleanParam* _hiDPI = nullptr;
@@ -2974,12 +2978,72 @@ GridWarpInteract::penUp(const PenArgs &args)
     return trapped;
 }
 
+// The keys 4, 6, 8 and 2 of the keypad move the selected points by a pixel of the image, or by 10 with shift, in one edit
+// block. false if the key is another one, or if there is nothing to move: it is left to the host.
+bool
+GridWarpInteract::nudge(double time,
+                        int keySymbol)
+{
+    OfxPointD delta = {0., 0.};
+    switch (keySymbol) {
+    case kOfxKey_KP_4:
+    case kOfxKey_KP_Left: // without Num Lock
+        delta.x = -1.;
+        break;
+    case kOfxKey_KP_6:
+    case kOfxKey_KP_Right:
+        delta.x = 1.;
+        break;
+    case kOfxKey_KP_8:
+    case kOfxKey_KP_Up:
+        delta.y = 1.;
+        break;
+    case kOfxKey_KP_2:
+    case kOfxKey_KP_Down:
+        delta.y = -1.;
+        break;
+    default:
+
+        return false;
+    }
+    if ( (_state != eStateIdle) || (_plugin->getTool() != eToolEdit) ) {
+        return false;
+    }
+    const double pixels = _plugin->isShiftDown() ? 10. : 1.;
+    delta.x *= pixels * _plugin->getProjectPixelAspectRatio(); // canonical coordinates
+    delta.y *= pixels;
+    const GridWarpOverlay::Layer* layers = _plugin->overlayLayers(time, /*reread=*/ true);
+    Selection edited[2];
+    Grid grids[2];
+    bool any = false;
+    for (int g = 0; g < 2; ++g) {
+        const Selection& selection = _plugin->overlaySelection()[g];
+        if ( layers[g].editable && ( std::find(selection.begin(), selection.end(), true) != selection.end() ) ) {
+            any = true;
+            edited[g] = selection;
+            grids[g] = GridWarpOverlay::dragPoints(layers[g], selection, delta);
+        }
+    }
+    if (any) {
+        _plugin->setOverlayEdit(time, grids, edited, GridWarpOverlay::eHandlePoint);
+        _plugin->redrawOverlays();
+    }
+
+    return any;
+}
+
+bool
+GridWarpInteract::keyRepeat(const KeyArgs &args)
+{
+    return nudge(args.time, args.keySymbol);
+}
+
 // Escape cancels a drag or a marquee, else clears the selection
 bool
 GridWarpInteract::keyDown(const KeyArgs &args)
 {
     if (args.keySymbol != kOfxKey_Escape) {
-        return false; // modifiers are not caught
+        return nudge(args.time, args.keySymbol); // modifiers are not caught
     }
     if (_state != eStateIdle) {
         cancel();
