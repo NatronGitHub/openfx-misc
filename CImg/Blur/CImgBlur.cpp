@@ -2228,7 +2228,7 @@ private:
                    BlurPluginEnum blurPlugin,
                    int majorVersion,
                    bool edgeDetectWrapper)
-        : CImgFilterGPUPluginHelper<CImgBlurParams, false>(handle, /*usesMask=*/false,
+        : CImgFilterGPUPluginHelper<CImgBlurParams, false>(gpuApis(blurPlugin, majorVersion), handle, /*usesMask=*/false,
                                                            blurPlugin == eBlurPluginChromaBlur ? false : kSupportsComponentRemapping,
                                                            kSupportsTiles,
                                                            kSupportsMultiResolution,
@@ -2432,7 +2432,10 @@ private:
         }
         updateEdgeDetectEnabled();
         updateQualityEnabled();
-        updateGPUSupport();
+        if (_gpuRender) {
+            addGPURules();
+        }
+        _gpu.update(0.);
     }
 
 public:
@@ -2440,27 +2443,12 @@ public:
     virtual void changedParam(const InstanceChangedArgs &args,
                               const std::string &paramName) OVERRIDE FINAL
     {
-        CImgFilterPluginHelper<CImgBlurParams, false>::changedParam(args, paramName);
+        CImgFilterGPUPluginHelper<CImgBlurParams, false>::changedParam(args, paramName); // + the GPU decision
         if ( (paramName == kParamEdgeDetectOutput) || (paramName == kParamEdgeDetectFilter) || (paramName == kParamPremult) ) {
             updateEdgeDetectEnabled();
         }
         if ( (paramName == kParamFilter) || (paramName == kParamOrderX) || (paramName == kParamOrderY) ) {
             updateQualityEnabled();
-        }
-        if ( (paramName == kParamFilter) || (paramName == kParamOrderX) || (paramName == kParamOrderY) ||
-             (paramName == kParamBoundary) || (paramName == kParamSharpenSoftenAmount) ||
-             (paramName == kParamSharpenSoftenMinimum) || (paramName == kParamSharpenSoftenMaximum) ||
-             (paramName == kParamErodeBlur) ) {
-            updateGPUSupport();
-        }
-    }
-
-    virtual void changedClip(const InstanceChangedArgs &args,
-                             const std::string &clipName) OVERRIDE FINAL
-    {
-        CImgFilterPluginHelper<CImgBlurParams, false>::changedClip(args, clipName);
-        if (clipName == kOfxImageEffectSimpleSourceClipName) {
-            updateGPUSupport();
         }
     }
 
@@ -2488,10 +2476,12 @@ public:
         _blurQuality->setEnabled(fir && noDerivative);
     }
 
-    // hasGPURender(): the GPU APIs of renderGPU()
-    static GPUApiSet gpuApis()
+    // The GPU APIs of the plug-in version, which its describe declares and its instances get (_gpu): CImgGPUApis()
+    // for the versions of hasGPURender(), none for the others
+    static GPUApiSet gpuApis(BlurPluginEnum blurPlugin,
+                             int majorVersion)
     {
-        return GPUApiSet{GPUApiEnum::eGPUApiOpenCL, GPUApiEnum::eGPUApiMetal};
+        return hasGPURender(blurPlugin, majorVersion) ? CImgGPUApis() : GPUApiSet();
     }
 
     // The FIR family, version 5: true for the filters that renderGPU() computes: those of usesQuality() (the FIR
@@ -2539,28 +2529,41 @@ public:
         return std::abs(blur) <= bound; // false for NaN
     }
 
-    // hasGPURender(): the instance declares the GPU APIs only where renderGPU() can use them (the parameters'
-    // current values and the source's components; an animated parameter is checked again at each render).
-    // ErodeBlur version 5 always blurs with the FIR Gaussian and the nearest boundary, and checks only its Blur.
-    void updateGPUSupport()
+    // hasGPURender(): the rules of the instance's GPU decision (_gpu, CImgFilterGPU.h), the cases that renderGPU()
+    // can't render: the parameters (while one of them is animated, the instance keeps the GPU declared, and the render
+    // checks them at its time) and an XY source. ErodeBlur version 5 always blurs with the FIR Gaussian and the
+    // nearest boundary, and checks only its Blur.
+    void addGPURules()
     {
-        if (!_gpuRender) {
-            return;
-        }
-        bool ok = true;
         if (_blurPlugin == eBlurPluginErodeBlur) {
-            ok = gpuErodeBlur( _erodeBlur->getValue() );
+            DoubleParam* const erodeBlur = _erodeBlur;
+            _gpu.cpuWhen( { erodeBlur }, [erodeBlur](double time) { return !gpuErodeBlur( erodeBlur->getValueAtTime(time) ); } );
         } else {
-            const auto filter = ofxsChoiceToEnum(_filter->getValue(), _lastFilter);
-            ok = filter && gpuFilter( *filter, _orderX ? _orderX->getValue() : 0, _orderY ? _orderY->getValue() : 0,
-                                      _boundary ? _boundary->getValue() : 1 );
+            ChoiceParam* const filterParam = _filter;
+            IntParam* const orderX = _orderX;
+            IntParam* const orderY = _orderY;
+            ChoiceParam* const boundary = _boundary;
+            const FilterEnum lastFilter = _lastFilter;
+            _gpu.cpuWhen( { filterParam, orderX, orderY, boundary },
+                          [filterParam, orderX, orderY, boundary, lastFilter](double time) {
+                const auto filter = ofxsChoiceToEnum(filterParam->getValueAtTime(time), lastFilter);
+
+                return !filter || !gpuFilter( *filter, orderX ? orderX->getValueAtTime(time) : 0,
+                                              orderY ? orderY->getValueAtTime(time) : 0,
+                                              boundary ? boundary->getValueAtTime(time) : 1 );
+            } );
         }
         if (_sharpenSoftenMinMax) {
-            ok = ok && gpuSharpenSoften( _sharpenSoftenAmount->getValue(), _sharpenSoftenMinimum->getValue(),
-                                         _sharpenSoftenMaximum->getValue() );
+            DoubleParam* const amount = _sharpenSoftenAmount;
+            DoubleParam* const minimum = _sharpenSoftenMinimum;
+            DoubleParam* const maximum = _sharpenSoftenMaximum;
+            _gpu.cpuWhen( { amount, minimum, maximum }, [amount, minimum, maximum](double time) {
+                return !gpuSharpenSoften( amount->getValueAtTime(time), minimum->getValueAtTime(time),
+                                          maximum->getValueAtTime(time) );
+            } );
         }
-        ok = ok && ( !_srcClip || (_srcClip->getPixelComponents() != ePixelComponentXY) );
-        ofxsGPUSetInstanceSupport( *this, ok ? gpuApis() : GPUApiSet() );
+        Clip* const src = _srcClip;
+        _gpu.cpuWhen( {}, [src](double) { return src && (src->getPixelComponents() == ePixelComponentXY); } );
     }
 
     // Blur version 5, GPU: a pass along one axis (reducedBlurAxis(), firGaussian()): the identity, the sum at full
@@ -2793,6 +2796,7 @@ public:
     // GPUError, and the host renders on the CPU, where the parameters or the images need the CPU.
     virtual void renderGPU(const RenderArguments &args) OVERRIDE FINAL
     {
+        _gpu.checkRender(args); // an API that this version doesn't declare, or a time whose parameters need the CPU
         if ( !_gpuRender || (ofxsGPUApiFromArgs(args) == GPUApiEnum::eGPUApiNone) ) {
             gpuFail("this plug-in renders on the CPU");
         }
@@ -4969,7 +4973,7 @@ private:
     const bool _edgeDetectV5; // EdgeDetect version 5: the Sum multichannel operation, and the version 5 defaults
     const bool _edgeDetectWrapper; // EdgeDetectWrapper: EdgeDetect version 5 with a pre-blur and a post-erosion
     const bool _laplacianSizeZeroIdentity; // Laplacian version 5: a Size of 0 leaves the image unchanged
-    const bool _gpuRender; // hasGPURender(): renders on the GPU (renderGPU()) where updateGPUSupport() declares it
+    const bool _gpuRender; // hasGPURender(): renders on the GPU (renderGPU()) where its GPU decision allows it (addGPURules())
     DoubleParam *_sharpenSoftenAmount;
     DoubleParam *_sharpenSoftenMinimum;
     DoubleParam *_sharpenSoftenMaximum;
@@ -5080,10 +5084,8 @@ CImgBlurPlugin::describe(ImageEffectDescriptor& desc,
     desc.setSupportsMultipleClipPARs(kSupportsMultipleClipPARs);
     desc.setSupportsMultipleClipDepths(kSupportsMultipleClipDepths);
     desc.setRenderThreadSafety(kRenderThreadSafety);
-    if ( hasGPURender(blurPlugin, majorVersion) ) {
-        // renders on the GPU (renderGPU())
-        ofxsGPUDescribe( desc, gpuApis() );
-    }
+    // the versions of hasGPURender() render on the GPU (renderGPU()); the others declare no API
+    ofxsGPUDescribe( desc, gpuApis(blurPlugin, majorVersion) );
 }
 
 void

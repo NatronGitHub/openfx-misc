@@ -22,8 +22,9 @@
  * CImgFilterPluginHelper::render() (CImgFilter.h) that come before and after the plug-in's own render(), on the GPU,
  * with Blur 5's kernels (CImg/Blur/CImgBlurKernels.h, which each plug-in's kernel source includes): the temporary
  * image, unpremultiplied, over the CPU render's buffer (cimgBlurGPUPrepare), then the processed channels into it and
- * the premult, mask and mix (cimgBlurGPUFinishMaskMix), and the source as it is at Mix 0 (ofxsGPUCopyMaskMix).
- * SupportExt/doc/gpu-layer.md describes the GPU layer.
+ * the premult, mask and mix (cimgBlurGPUFinishMaskMix), and the source as it is at Mix 0 (ofxsGPUCopyMaskMix); and
+ * the instance's GPU decision (SupportExt's OFX::GPUInstanceDecision), which follows the parameters and the clips.
+ * SupportExt/doc/gpu-layer.md describes the GPU layer, and SupportExt/doc/gpu-filters.md (Section 9) the decision.
  */
 
 #ifndef openfx_misc_CImgFilterGPU_h
@@ -35,19 +36,66 @@
 
 #include "ofxsCoords.h"
 #include "ofxsGPU.h"
+#include "ofxsGPUDecision.h"
 #include "ofxsMaskMix.h"
 #include "Blur/CImgBlurGPUParams.h"
 #include "CImgFilter.h"
 
-// A CImgFilterPluginHelper whose renderGPU() uses GPUFilterRender
+// The GPU APIs of the GPU render of the CImg filters below, those of OpenCL and Metal that the build has
+// (ofxsGPUAvailable()): what each version that renders on the GPU declares and gives its instances
+inline OFX::GPUApiSet
+CImgGPUApis()
+{
+    return OFX::ofxsGPUAvailable( OFX::GPUApiSet{OFX::GPUApiEnum::eGPUApiOpenCL, OFX::GPUApiEnum::eGPUApiMetal} );
+}
+
+// A CImgFilterPluginHelper whose renderGPU() uses GPUFilterRender, with the instance's GPU decision _gpu
 template <class Params, bool sourceIsOptional>
 class CImgFilterGPUPluginHelper
     : public CImgFilterPluginHelper<Params, sourceIsOptional>
 {
 public:
-    using CImgFilterPluginHelper<Params, sourceIsOptional>::CImgFilterPluginHelper;
+    // gpuApis: the GPU APIs that the plug-in version's describe declared (ofxsGPUDescribe()), none for the versions
+    // that render on the CPU only; the other arguments are CImgFilterPluginHelper's
+    CImgFilterGPUPluginHelper(const OFX::GPUApiSet& gpuApis,
+                              OfxImageEffectHandle handle,
+                              bool usesMask,
+                              bool supportsComponentRemapping,
+                              bool supportsTiles,
+                              bool supportsMultiResolution,
+                              bool supportsRenderScale,
+                              bool defaultUnpremult)
+        : CImgFilterPluginHelper<Params, sourceIsOptional>(handle, usesMask, supportsComponentRemapping, supportsTiles,
+                                                           supportsMultiResolution, supportsRenderScale, defaultUnpremult)
+        , _gpu(*this, gpuApis)
+    {
+    }
+
+    // a derived class that overrides changedParam or changedClip must call these: the GPU decision follows its rules'
+    // parameters, and the clips, which a rule may read (the source's components)
+    virtual void changedParam(const OFX::InstanceChangedArgs &args,
+                              const std::string &paramName) OVERRIDE
+    {
+        CImgFilterPluginHelper<Params, sourceIsOptional>::changedParam(args, paramName);
+        _gpu.changedParam(args, paramName);
+    }
+
+    virtual void changedClip(const OFX::InstanceChangedArgs &args,
+                             const std::string &clipName) OVERRIDE
+    {
+        CImgFilterPluginHelper<Params, sourceIsOptional>::changedClip(args, clipName);
+        _gpu.changedClip(args);
+    }
 
 protected:
+    // The instance's GPU "supported" properties and the render's check (SupportExt's doc/gpu-filters.md, Section 9):
+    // the constructor's APIs, the set that the plug-in version's describe gave ofxsGPUDescribe() (none for the
+    // versions that render on the CPU only, which then refuse every GPU render), turned off where a rule needs the
+    // CPU; it reads no property of the instance, which a host may leave without the descriptor's values. The plug-in
+    // gives it its rules (cpuWhen()) and calls _gpu.update(0.) in its constructor, and its renderGPU() calls
+    // _gpu.checkRender(args) first.
+    OFX::GPUInstanceDecision _gpu;
+
     // One GPU render: the images, the parameters of the premult, mask and mix, the buffer and the window of the
     // CPU render, and the temporary image. Every step throws a GPUError, and the host renders on the CPU, where the
     // CPU render handles the images. In renderGPU():

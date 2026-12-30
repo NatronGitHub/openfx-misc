@@ -244,14 +244,14 @@ ofxmisc_plugin(WhiteBalance ID net.sf.openfx.WhiteBalance COMPONENTS THREADS)
 
 # CImg.ofx.bundle (they all share CImg/CImgFilter.cpp)
 ofxmisc_plugin(CImgBilateral DIR CImg/Bilateral ID net.sf.cimg.CImgBilateral COMPONENTS THREADS SOURCES CImg/CImgOperator.cpp)
-ofxmisc_plugin(CImgBlur DIR CImg/Blur ID net.sf.cimg.CImgBlur COMPONENTS THREADS LUT GPU GPU_KERNELS CImgBlurKernels
+ofxmisc_plugin(CImgBlur DIR CImg/Blur ID net.sf.cimg.CImgBlur COMPONENTS THREADS LUT GPU GPU_DECISION GPU_KERNELS CImgBlurKernels
   PYPLUGS EdgeBlur.py EdgeBlur.gizmo fr.inria.EdgeBlur.png fr.inria.EdgeBlur.svg)
 ofxmisc_plugin(CImgConvolve DIR CImg/Convolve ID net.sf.cimg.CImgConvolve COMPONENTS THREADS FFT)
 ofxmisc_plugin(CImgDefocus DIR CImg/Defocus ID net.sf.cimg.CImgDefocus COMPONENTS THREADS FFT)
 ofxmisc_plugin(CImgDenoise DIR CImg/Denoise ID net.sf.cimg.CImgDenoise COMPONENTS THREADS)
 ofxmisc_plugin(CImgDistance DIR CImg/Distance ID eu.cimg.Distance COMPONENTS THREADS)
 ofxmisc_plugin(CImgEqualize DIR CImg/Equalize ID net.sf.cimg.CImgEqualize COMPONENTS THREADS)
-ofxmisc_plugin(CImgErode DIR CImg/Erode ID net.sf.cimg.CImgErode COMPONENTS THREADS GPU GPU_KERNELS CImgErodeDilateKernels)
+ofxmisc_plugin(CImgErode DIR CImg/Erode ID net.sf.cimg.CImgErode COMPONENTS THREADS GPU GPU_DECISION GPU_KERNELS CImgErodeDilateKernels)
 ofxmisc_plugin(CImgErodeSmooth DIR CImg/ErodeSmooth ID net.sf.cimg.CImgErodeSmooth COMPONENTS THREADS)
 ofxmisc_plugin(CImgExpression DIR CImg/Expression ID net.sf.cimg.CImgExpression COMPONENTS THREADS FFT)
 ofxmisc_plugin(CImgFilterErode DIR CImg/FilterErode ID net.sf.cimg.CImgFilterErode COMPONENTS THREADS)
