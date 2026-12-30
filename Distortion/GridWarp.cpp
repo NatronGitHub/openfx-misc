@@ -30,6 +30,7 @@
 #include <cmath>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <set>
 #include <string>
 #include <vector>
@@ -57,10 +58,11 @@ using namespace OFX;
 using GridWarpMesh::Grid;
 using GridWarpMesh::GridPoint;
 using GridWarpMesh::Lattice;
+using GridWarpMesh::Layout;
 using GridWarpMesh::Point;
 using GridWarpOverlay::Hit;
+using GridWarpOverlay::LineHit;
 using GridWarpOverlay::Selection;
-using GridWarpMesh::Layout;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
@@ -92,6 +94,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "one to bend the curve to the neighbouring point. Where both grids are visible and a point (or a tangent) is at the " \
     "same place in both, both move together, which does not warp the image: hide or lock one grid to move the other " \
     "alone. Escape cancels a drag, or clears the selection. The image is rendered when the pen is released.\n" \
+    "Tool chooses what a click does: with Insert, a click on a line adds a line across it to both grids.\n" \
     "Scripts set the points through hidden parameters. A grid has " \
     "gridColumns x gridRows points (2 to 24 each). Its point k, k = row x gridColumns + column, counted from the " \
     "bottom-left point (row 0, column 0) along the bottom row first, has its position in source_p " \
@@ -270,6 +273,17 @@ enum BBoxEnum
 #define kParamAutoKeyLabel "Auto Key"
 #define kParamAutoKeyHint "An edit in the viewer sets a key at the current time on the edited points, each with its four tangents. If unchecked, an edit changes only the position or the tangent that was dragged: it sets a key if that one is already animated, and else its value at every time."
 
+#define kParamTool "tool"
+#define kParamToolLabel "Tool"
+#define kParamToolHint "What a click in the viewer does. The tools that add or remove lines change both grids, as they have the same number of points, at all times, whatever Auto Key is."
+#define kParamToolOptionEdit "Edit", "Select and drag the points and their tangents.", "edit"
+#define kParamToolOptionInsert "Insert", "Click a line of a visible, unlocked grid to add a line that crosses it there, to both grids, at the same place between the lines around it. The other grid may be locked: the lines keep their shape. The points of the new line are keyed where the points around them are; between keys that are not linear, they can get a key at the current time too. They do not follow expressions: next to a point that has one, they are right at the current time only.", "insert"
+enum ToolEnum
+{
+    eToolEdit = 0,
+    eToolInsert,
+};
+
 #define kParamGridColumns "gridColumns"
 #define kParamGridRows "gridRows"
 #define kParamGridLayout "gridLayout" // GridWarpMesh::layoutToString
@@ -332,6 +346,14 @@ public:
     void clearOverlaySelection();
     // Sets the edited position or tangent of each point of edited[g], for each grid g, to its value in grids[g]
     void setOverlayEdit(double time, const Grid grids[2], const Selection edited[2], GridWarpOverlay::HandleEnum handle);
+    // Adds the line that crosses the line of hit there, to both grids
+    void insertLine(double time, const LineHit& hit);
+    // ... and grid, in the params' coordinates, with that line (an invalid grid if it can't have it)
+    static Grid withLine(const Grid& grid, const LineHit& hit);
+    // Why a click there can't change a line (empty if it can)
+    std::string lineRefusal(double time, const LineHit& hit) const;
+    bool isLocked(int grid) const { return _locked[grid]->getValue(); }
+    ToolEnum getTool() const { return ofxsChoiceToEnum(_tool->getValue(), eToolInsert).value_or(eToolEdit); }
     OfxRGBColourD overlayColour(int grid) const;
     // true if the host draws the selection rectangle, and sends it to the plug-in
     bool hostDrawsSelectionRectangle() const { return _selectionRectangleState != nullptr; }
@@ -491,6 +513,7 @@ private:
     RGBParam* _colour[2] = {nullptr, nullptr};
     BooleanParam* _autoVisible = nullptr; // nullptr in the transition context
     BooleanParam* _autoKey = nullptr;
+    ChoiceParam* _tool = nullptr;
     IntParam* _selectionRectangleState = nullptr; // Natron only
     GridWarpOverlay::Layer _layers[2];
     double _layersTime = 0.;
@@ -568,6 +591,7 @@ GridWarpPlugin::GridWarpPlugin(OfxImageEffectHandle handle)
     }
     _autoVisible = isTransition() ? nullptr : fetchBooleanParam(kParamAutoVisible);
     _autoKey = fetchBooleanParam(kParamAutoKey);
+    _tool = fetchChoiceParam(kParamTool);
 #ifdef OFX_EXTENSIONS_NATRON
     if ( paramExists(kNatronOfxParamSelectionRectangleState) ) {
         _selectionRectangleState = fetchIntParam(kNatronOfxParamSelectionRectangleState);
@@ -1474,6 +1498,70 @@ GridWarpPlugin::resampleGrids(const std::vector<double>& u,
     _layersCurrent[0] = _layersCurrent[1] = false;
 }
 
+// The lines 0 to count - 1, and u
+static std::vector<double>
+linesWith(int count,
+          double u)
+{
+    std::vector<double> lines(1, u);
+    for (int i = 0; i < count; ++i) {
+        lines.push_back(i);
+    }
+    std::sort( lines.begin(), lines.end() );
+
+    return lines;
+}
+
+static std::vector<double>
+allLines(int count)
+{
+    std::vector<double> lines(count);
+    std::iota(lines.begin(), lines.end(), 0.);
+
+    return lines;
+}
+
+Grid
+GridWarpPlugin::withLine(const Grid& grid,
+                         const LineHit& hit)
+{
+    const int count = hit.row ? grid.cols : grid.rows;
+    if ( (count >= kGridMax) || (hit.u >= count - 1) ) { // full, or smaller than when the line was hit
+        return Grid();
+    }
+
+    return GridWarpMesh::resampled( grid, hit.row ? linesWith(grid.cols, hit.u) : allLines(grid.cols),
+                                    hit.row ? allLines(grid.rows) : linesWith(grid.rows, hit.u) );
+}
+
+static std::string
+fullGridMessage()
+{
+    return "A grid has at most " + std::to_string(kGridMax) + " columns and " + std::to_string(kGridMax) + " rows.";
+}
+
+std::string
+GridWarpPlugin::lineRefusal(double time,
+                            const LineHit& hit) const
+{
+    const Layout layout = getLayout(time);
+    if ( isLocked(hit.grid) ) {
+        return "This grid is locked.";
+    }
+
+    return ( (hit.row ? layout.cols : layout.rows) < kGridMax ) ? "" : fullGridMessage();
+}
+
+void
+GridWarpPlugin::insertLine(double time,
+                           const LineHit& hit)
+{
+    const Layout layout = getLayout(time);
+    EditBlock eb(*this, "Insert GridWarp line", EditBlock::eBeginNow, EditBlock::eHostErrorsIgnore);
+    resampleGrids( hit.row ? linesWith(layout.cols, hit.u) : allLines(layout.cols),
+                   hit.row ? allLines(layout.rows) : linesWith(layout.rows, hit.u), time );
+}
+
 GridWarpPlugin::SlotState
 GridWarpPlugin::getSlot(int slot,
                         double time) const
@@ -2027,6 +2115,7 @@ public:
         addParamToSlaveTo( effect->fetchIntParam(kParamGridColumns) );
         addParamToSlaveTo( effect->fetchIntParam(kParamGridRows) );
         addParamToSlaveTo( effect->fetchStringParam(kParamGridLayout) );
+        addParamToSlaveTo( effect->fetchChoiceParam(kParamTool) );
         addParamToSlaveTo( effect->fetchRGBParam(kParamSourceColor) );
         addParamToSlaveTo( effect->fetchRGBParam(kParamDestinationColor) );
         for (int g = 0; g < 2; ++g) {
@@ -2077,6 +2166,7 @@ private:
 
     void drawGrid(OverlayDraw& d, const Grid& grid, const Selection& selected, const OfxRGBColourD& colour, int gridIndex, double l,
                   const OfxPointD& pixelScale);
+    void drawNewLine(OverlayDraw& d, const GridWarpOverlay::Layer layers[2], double l, const OfxPointD& pixelScale);
     void startDrag(double time, const Hit& hit, const Hit& other, bool shift, const GridWarpOverlay::Layer layers[2]);
     void moveDrag(const OfxPointD& delta);
     void selectInMarquee(double time);
@@ -2090,6 +2180,8 @@ private:
     bool _penDownTrapped = false; // the last pen down was trapped: so is its pen up
     Hit _hover; // under the pen
     Hit _hoverOther; // the same in the other grid, if it is at the same place: the pen takes both
+    std::string _refusal; // why the last pen down did nothing: shown at its pen up, which a dialog would take from the host
+    LineHit _hoverLine; // the line under the pen, with the tools that take lines
     OfxPointD _penDown = {0., 0.};
     OfxPointD _pen = {0., 0.};
     Drag _drag;
@@ -2160,6 +2252,31 @@ GridWarpInteract::drawGrid(OverlayDraw& d,
     d.glEnd();
 }
 
+// The line that a click of the Insert tool would add, in green
+void
+GridWarpInteract::drawNewLine(OverlayDraw& d,
+                              const GridWarpOverlay::Layer layers[2],
+                              double l,
+                              const OfxPointD& pixelScale)
+{
+    std::vector<OfxPointD> line;
+
+    d.glColor3d(0., 1. * l, 0.);
+    for (int g = 0; g < 2; ++g) {
+        const Grid grid = layers[g].visible ? GridWarpPlugin::withLine(layers[g].grid, _hoverLine) : Grid();
+        if ( !grid.valid() ) {
+            continue;
+        }
+        GridWarpOverlay::gridLine(GridWarpMesh::transformed(grid, layers[g].toDisplay), /*alongRow=*/ !_hoverLine.row,
+                                  static_cast<int>( std::ceil(_hoverLine.u) ), pixelScale, &line);
+        d.glBegin(GL_LINE_STRIP);
+        for (const OfxPointD& p : line) {
+            d.glVertex2d(p.x, p.y);
+        }
+        d.glEnd();
+    }
+}
+
 bool
 GridWarpInteract::draw(const DrawArgs &args)
 {
@@ -2218,6 +2335,9 @@ GridWarpInteract::draw(const DrawArgs &args)
             if (layers[g].visible) {
                 drawGrid(d, dragging ? edited[g] : layers[g].display, selected[g], colours[g], g, l, args.pixelScale);
             }
+        }
+        if ( !dragging && (_plugin->getTool() == eToolInsert) && _hoverLine.valid() ) {
+            drawNewLine(d, layers, l, args.pixelScale);
         }
         if (_state == eStateMarquee) {
             d.glColor3d(0.8 * l, 0.8 * l, 0.8 * l);
@@ -2297,6 +2417,8 @@ GridWarpInteract::abandon()
 {
     _state = eStateIdle;
     _hover = _hoverOther = Hit();
+    _hoverLine = LineHit();
+    _refusal.clear();
     _penDownTrapped = false;
 }
 
@@ -2334,6 +2456,22 @@ GridWarpInteract::penMotion(const PenArgs &args)
         return true;
     }
     const GridWarpOverlay::Layer* layers = _plugin->overlayLayers(args.time);
+    if (_plugin->getTool() != eToolEdit) {
+        LineHit hover = GridWarpOverlay::hitLine(layers, _pen, args.pixelScale, kOverlayPointTolerance);
+        if ( hover.valid() && !_plugin->lineRefusal(args.time, hover).empty() ) {
+            hover = LineHit();
+        }
+        if ( (hover != _hoverLine) || _hover.valid() ) {
+            _hoverLine = hover;
+            _hover = _hoverOther = Hit();
+            _plugin->redrawOverlays();
+        }
+#ifdef OFX_EXTENSIONS_NATRON
+        setCursor(kOfxInteractCursorDefault);
+#endif
+
+        return false;
+    }
     const Hit hover = GridWarpOverlay::hitTest(layers, _plugin->overlaySelection(), _pen, args.pixelScale, kOverlayPointTolerance);
     const Hit hoverOther = GridWarpOverlay::coincidentHit(layers, hover, args.pixelScale);
     if ( (hover != _hover) || (hoverOther != _hoverOther) ) {
@@ -2357,6 +2495,29 @@ GridWarpInteract::penDown(const PenArgs &args)
     const GridWarpOverlay::Layer* layers = _plugin->overlayLayers(args.time, /*reread=*/ true);
     Selection* selection = _plugin->overlaySelection();
     _penDown = _pen = args.penPosition;
+    if (_plugin->getTool() != eToolEdit) {
+        // the lines of a locked grid too, to say why they don't change
+        GridWarpOverlay::Layer shown[2] = {layers[0], layers[1]};
+        for (int g = 0; g < 2; ++g) {
+            shown[g].editable = layers[g].editable || ( layers[g].visible && _plugin->isLocked(g) );
+        }
+        LineHit line = GridWarpOverlay::hitLine(layers, _pen, args.pixelScale, kOverlayPointTolerance);
+        if ( !line.valid() ) {
+            line = GridWarpOverlay::hitLine(shown, _pen, args.pixelScale, kOverlayPointTolerance);
+        }
+        if ( !line.valid() ) {
+            return false;
+        }
+        _penDownTrapped = true;
+        _refusal = _plugin->lineRefusal(args.time, line);
+        if ( !_refusal.empty() ) {
+            return true;
+        }
+        _plugin->insertLine(args.time, line);
+        _plugin->redrawOverlays();
+
+        return true;
+    }
     const Hit hit = GridWarpOverlay::hitTest(layers, selection, _pen, args.pixelScale, kOverlayPointTolerance);
     const bool shift = _plugin->isShiftDown();
     if ( !hit.valid() ) {
@@ -2435,6 +2596,11 @@ GridWarpInteract::penUp(const PenArgs &args)
     if (trapped) {
         _plugin->redrawOverlays();
     }
+    if ( !_refusal.empty() ) {
+        const std::string refusal = _refusal;
+        _refusal.clear();
+        _plugin->sendMessage(Message::eMessageError, "", refusal);
+    }
 
     return trapped;
 }
@@ -2468,8 +2634,9 @@ GridWarpInteract::loseFocus(const FocusArgs & /*args*/)
 {
     if (_state != eStateIdle) {
         cancel();
-    } else if ( _hover.valid() ) {
+    } else if ( _hover.valid() || _hoverLine.valid() ) {
         _hover = _hoverOther = Hit(); // the pen is no longer there
+        _hoverLine = LineHit();
         _plugin->redrawOverlays();
     }
 }
@@ -2911,6 +3078,23 @@ GridWarpPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     ofxsFilterDescribeParamsInterpolate2D(desc, page, /*blackOutsideDefault=*/ false, eFilterSetSinc,
                                           FilterClampEnum::eFilterClampNegative);
     // the edits in the viewer
+    {
+        ChoiceParamDescriptor* param = desc.defineChoiceParam(kParamTool);
+        param->setLabel(kParamToolLabel);
+        param->setHint(kParamToolHint);
+        assert(param->getNOptions() == eToolEdit);
+        param->appendOption(kParamToolOptionEdit);
+        assert(param->getNOptions() == eToolInsert);
+        param->appendOption(kParamToolOptionInsert);
+        param->setDefault(eToolEdit);
+        param->setAnimates(false);
+        param->setEvaluateOnChange(false);
+        param->setIsPersistent(false);
+        param->setCanUndo(false);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
     if (!transition) {
         defineBoolean(desc, page, nullptr, kParamAutoVisible, kParamAutoVisibleLabel, kParamAutoVisibleHint,
                       /*def=*/ true, /*animates=*/ false, /*evaluateOnChange=*/ false);

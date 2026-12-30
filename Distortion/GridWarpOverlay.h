@@ -108,6 +108,23 @@ GridWarpMesh::Grid dragPoints(const Layer& layer, const Selection& points, const
 // ... and the same when the pen drags the end of one tangent
 GridWarpMesh::Grid dragTangent(const Layer& layer, int point, HandleEnum h, const OfxPointD& delta);
 
+// A place on a line of a grid
+struct LineHit
+{
+    int grid = -1; // 0 the source, 1 the destination, -1 nothing
+    bool row = false; // on a row, or on a column
+    int line = 0; // which one
+    double u = 0.; // where along it, in the coordinate of the lines that it crosses: 1.5 is halfway between 1 and 2
+
+    bool valid() const { return grid >= 0; }
+    bool operator==(const LineHit& o) const { return grid == o.grid && row == o.row && line == o.line && u == o.u; }
+    bool operator!=(const LineHit& o) const { return !(*this == o); }
+};
+
+// The nearest line of the editable layers within tolerance screen pixels of the pen. None where a point of such a layer
+// is within tolerance along x and y: a row and a column cross there.
+LineHit hitLine(const Layer layers[2], const OfxPointD& pen, const OfxPointD& pixelScale, double tolerance);
+
 // The polyline of a grid line, from its first point to its last one: the row j (alongRow) or the column j. A curve
 // is cut so that the polyline stays within a quarter of a screen pixel of it, and a straight one is not cut.
 void gridLine(const GridWarpMesh::Grid& g, bool alongRow, int j, const OfxPointD& pixelScale, std::vector<OfxPointD>* line);

@@ -24,7 +24,8 @@
 // Usage: functional_gridwarp_overlay_host PLUGIN_DIRECTORY drawsuite [--time]|natron|opengl
 // - drawsuite: a host with a DrawSuite and no selection rectangle: what is drawn, the selection, the drags and the
 //   keys and edit blocks that they set, Auto Key, Auto Visible, Set Key and Delete Key, which edits keep the grids
-//   from following the Source, also after an undo, and what Divisions does to edited and animated grids;
+//   from following the Source, also after an undo, and what Divisions does to edited and animated grids,
+//   and the tools;
 // - natron: a host that draws the selection rectangle and sends it to the plug-in;
 // - opengl: a host with no DrawSuite, and no OpenGL context current: nothing is drawn, and the pen works.
 // --time prints the time of the actions on two grids of 24 x 24 points.
@@ -37,6 +38,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -163,6 +165,13 @@ public:
         return MyHost::MyEffectInstance::newParam(name, descriptor);
     }
 
+    OfxStatus vmessage(const char* /*type*/, const char* /*id*/, const char* /*format*/, va_list /*args*/) override
+    {
+        ++messages;
+
+        return kOfxStatOK;
+    }
+
     // an input whose format is 0 to format, in canonical coordinates
     class Input
         : public MyHost::MyClipInstance
@@ -184,6 +193,7 @@ public:
 
     static bool linkedSize, expression; // of the next instances
     OfxPointD format = {768., 576.};
+    int messages = 0;
     int blocks = 0, depth = 0, changes = 0, changesOutOfBlock = 0;
 };
 
@@ -455,6 +465,17 @@ struct Session
             point(name).deleteKey(overlay->time);
             changed(name);
         }
+    }
+
+    // the option of a choice param, or of a string choice param, whose host has them
+    void choose(const std::string& name, int option, const char* id) const
+    {
+        if ( MyHost::MyChoiceInstance* p = dynamic_cast<MyHost::MyChoiceInstance*>( effect->getParam(name) ) ) {
+            p->set(option);
+        } else {
+            param<MyHost::MyStrChoiceInstance>(name).set(id);
+        }
+        changed(name);
     }
 
     void sourceConnected() const
@@ -1255,6 +1276,208 @@ testLinkedSize(Plugin* plugin)
     bend(s);
     refused("Divisions", [&] { divisions(9); });
     refused("its undo", [&] { divisions(5); });
+    // (between two points of the bottom row)
+    Overlay& o = *s.overlay;
+    GridWarpMesh::Point net[4][4];
+    GridWarpMesh::bezierPatchNet(s.grid("destination"), 1, 0, net);
+    const GridWarpMesh::Point p = GridWarpMesh::bezierPatchPoint(net, 0.5, 0.);
+    s.choose("tool", 1, "insert");
+    refused("Insert", [&] { o.click(p.x, p.y); });
+}
+
+// Insert: a click on a line, at all times
+void
+testInsert(Plugin* plugin)
+{
+    Session s(plugin);
+    Overlay& o = *s.overlay;
+
+    bend(s);
+    s.choose("tool", 1, "insert");
+    o.time = 6.; // between keys: the current time plays no part
+    const GridWarpMesh::Grid source = s.grid("source", 6.), destination = s.grid("destination", 6.), later = s.grid("destination", 16.);
+    // on the bottom row of the destination, between the columns 1 and 2
+    GridWarpMesh::Point net[4][4];
+    GridWarpMesh::bezierPatchNet(destination, 1, 0, net);
+    const GridWarpMesh::Point p = GridWarpMesh::bezierPatchPoint(net, 0.3, 0.);
+    check(!o.motion(p.x, p.y), "a motion on a line");
+    o.draw();
+    check(o.count(kOfxDrawPrimitiveLineStrip) == 11 && linesThrough(o, p.x, p.y) == 1, "shows the line to insert");
+    check(s.effect->changes == 0, "and changes nothing");
+    o.click(p.x, p.y);
+    const std::vector<double> u = {0., 1., 1.3, 2., 3., 4.}, v = {0., 1., 2., 3., 4.};
+    check(s.integer("gridColumns") == 6 && s.integer("gridRows") == 5, "a click on a row inserts a column");
+    check(difference( s.grid("destination", 6.), GridWarpMesh::resampled(destination, u, v) ) < 1e-6, "at the pen, in the destination");
+    check(difference( s.grid("destination", 16.), GridWarpMesh::resampled(later, u, v) ) < 1e-6, "at another time too");
+    check(difference( s.grid("source", 6.), GridWarpMesh::resampled(source, u, v) ) < 1e-6, "and at the same place of the hidden source");
+    check(s.effect->blocks == 1 && s.effect->changesOutOfBlock == 0, "in one edit block");
+    check(s.name("destination", "p", 3, 2) == "destination_p12" && s.keys("destination_p12") == 3 && s.keys("destination_e12") == 3, "a point that stays keeps its param and its keys");
+    check(s.keys( s.name("destination", "p", 2, 0) ) == 2 && s.keys( s.name("destination", "n", 2, 2) ) == 3, "the new points have the keys of their neighbours");
+    check(s.keys( s.name("source", "p", 2, 0) ) == 0, "and none where the neighbours have none");
+    o.draw();
+    check(o.count(kOfxDrawPrimitiveLineStrip) == 11 && o.count(kOfxDrawPrimitiveRectangle) == 30, "the new line is drawn");
+
+    // a row, by a click on a column
+    s.effect->blocks = 0;
+    GridWarpMesh::bezierPatchNet(s.grid("destination", 6.), 0, 3, net);
+    const GridWarpMesh::Point q = GridWarpMesh::bezierPatchPoint(net, 0., 0.5);
+    o.click(q.x, q.y);
+    check(s.integer("gridColumns") == 6 && s.integer("gridRows") == 6 && s.effect->blocks == 1, "a click on a column inserts a row");
+
+    // elsewhere, locked, full
+    const GridWarpMesh::Point corner = s.grid("destination", 6.).pts[0].p;
+    check(!o.down(corner.x, corner.y) && !o.up(corner.x, corner.y), "nothing at a point");
+    s.set("destinationLocked", true);
+    s.effect->changes = 0;
+    GridWarpMesh::bezierPatchNet(s.grid("destination", 6.), 0, 0, net);
+    const GridWarpMesh::Point r = GridWarpMesh::bezierPatchPoint(net, 0.5, 0.);
+    check(o.down(r.x, r.y) && s.effect->messages == 0, "the pen down on a locked grid");
+    check(o.up(r.x, r.y) && s.effect->messages == 1 && s.effect->changes == 0, "says that it is locked, at the pen up");
+    Session full(plugin);
+    full.choose("tool", 1, "insert");
+    for (int i = 0; i < 25; ++i) {
+        const GridWarpMesh::Grid g = full.grid("destination");
+        int widest = 0;
+        for (int c = 1; c + 1 < g.cols; ++c) {
+            if (g.pts[c + 1].p.x - g.pts[c].p.x > g.pts[widest + 1].p.x - g.pts[widest].p.x) {
+                widest = c;
+            }
+        }
+        full.overlay->click( (g.pts[widest].p.x + g.pts[widest + 1].p.x) / 2., 0. );
+    }
+    check(full.integer("gridColumns") == 24 && full.effect->blocks == 19 && full.effect->messages == 6, "at most 24 columns, and a message past them");
+    full.overlay->motion(12., 0.);
+    check(full.overlay->draw() == kOfxStatOK && full.overlay->count(kOfxDrawPrimitiveLineStrip) == 29, "and no preview past them");
+}
+
+// The undo of Restore Defaults brings back an inserted line, and Divisions (5), which is reported too
+void
+testInsertThenDefaults(Plugin* plugin)
+{
+    Session s(plugin);
+
+    bend(s);
+    s.choose("tool", 1, "insert");
+    const Snapshot defaults = snapshot( Session(plugin) );
+    GridWarpMesh::Point net[4][4];
+    GridWarpMesh::bezierPatchNet(s.grid("destination"), 1, 0, net);
+    const GridWarpMesh::Point p = GridWarpMesh::bezierPatchPoint(net, 0.3, 0.);
+    s.overlay->click(p.x, p.y);
+    const Snapshot inserted = snapshot(s);
+    check(s.integer("gridColumns") == 6, "an inserted column");
+    undo(s, inserted, defaults);
+    s.changed("divisions");
+    undo(s, snapshot(s), inserted);
+    s.changed("divisions");
+    check(snapshot(s) == inserted, "Restore Defaults, undone, brings the inserted column back");
+}
+
+// the params of the points that the grids have
+Snapshot
+points(const Session& s)
+{
+    const Snapshot all = snapshot(s);
+    Snapshot used;
+    for (const std::string grid : {"source", "destination"}) {
+        for (const char* what : {"p", "n", "s", "e", "w"}) {
+            for (int k = 0; k < s.integer("gridColumns") * s.integer("gridRows"); ++k) {
+                used.insert( *all.find( s.name(grid, what, k % s.integer("gridColumns"), k / s.integer("gridColumns")) ) );
+            }
+        }
+    }
+    used.insert( *all.find("gridLayout") );
+
+    return used;
+}
+
+// A tool, then a slide of Divisions that the host merges into one undo step: undone, redone, twice
+void
+undoToolAndMergedDivisions(Plugin* plugin,
+                           const std::string& name,
+                           const std::function<void(Session&)>& tool)
+{
+    for (const bool keyed : {false, true}) {
+        for (int last : {7, 12, 14, 20}) {
+            const std::string what = name + ", then Divisions up to " + std::to_string(last) + (keyed ? ", with keys" : "") + ": ";
+            Session s(plugin);
+            const auto divisions = [&s](int n) {
+                s.param<MyHost::MyIntegerInstance>("divisions").set(n);
+                s.changed("divisions");
+            };
+            editGrids(s, keyed);
+            const Snapshot before = snapshot(s);
+            tool(s);
+            const Snapshot after = snapshot(s);
+            check(before != after, name + " edits the grids");
+            for (int n = 6; n <= last; ++n) {
+                s.setDivisions(n);
+            }
+            const Snapshot end = points(s);
+            for (int round = 0; round < 2; ++round) {
+                divisions(5);
+                check(snapshot(s) == after, what + "Divisions undone at once");
+                undo(s, after, before);
+                check(snapshot(s) == before, what + "the tool undone");
+                undo(s, before, after);
+                divisions(last);
+                check(points(s) == end, what + "both redone"); // the unused params may keep what they had before the tool
+            }
+        }
+    }
+}
+
+// a tool of the viewer, from a pen down to a pen up
+std::function<void(Session&)>
+penTool(int option,
+        const char* id,
+        const OfxPointD& from,
+        const OfxPointD& to)
+{
+    return [=](Session& s) {
+        s.choose("tool", option, id);
+        s.overlay->down(from.x, from.y);
+        s.overlay->up(to.x, to.y);
+    };
+}
+
+// the lines that Insert added come back with the number shown; a cut at that number needs an edit under another one
+void
+testInsertThenSameDivisions(Plugin* plugin)
+{
+    Session s(plugin);
+
+    penTool(1, "insert", {240., 0.}, {240., 0.})(s);
+    check(s.integer("gridColumns") == 6, "an inserted column");
+    const Snapshot inserted = snapshot(s);
+    s.setDivisions(6);
+    s.param<MyHost::MyIntegerInstance>("divisions").set(5);
+    s.changed("divisions");
+    check(snapshot(s) == inserted, "is there again with the number shown");
+    s.setDivisions(6);
+    s.set("destination_p0", -5., -5.);
+    s.setDivisions(5);
+    check(s.integer("gridColumns") == 5 && s.integer("gridRows") == 5, "and cut, after an edit under another number");
+}
+
+// Insert next to a point with an expression: the new one doesn't follow it, but is right at the current time
+void
+testInsertNextToExpression(Plugin* plugin)
+{
+    Effect::expression = true;
+    Session s(plugin);
+    Effect::expression = false;
+    Overlay& o = *s.overlay;
+
+    s.choose("tool", 1, "insert");
+    o.time = 50.;
+    const GridWarpMesh::Grid grid = s.grid("destination", 50.);
+    GridWarpMesh::Point net[4][4];
+    GridWarpMesh::bezierPatchNet(grid, 2, 2, net);
+    const GridWarpMesh::Point p = GridWarpMesh::bezierPatchPoint(net, 0.5, 0.);
+    o.click(p.x, p.y);
+    check(s.integer("gridColumns") == 6, "a column next to a point with an expression");
+    const OfxPointD at = s.at(s.name("destination", "p", 3, 2), 50.);
+    check(std::hypot(at.x - p.x, at.y - p.y) < 1e-3, "is where it was inserted, at the current time: " + std::to_string(at.x));
 }
 
 // the points are not in the panel, but the host's curve editor can edit their keys: secret and enabled. The other
@@ -1287,13 +1510,8 @@ testAutoVisible(Plugin* plugin)
 {
     Session s(plugin);
     const auto output = [&s](int option, bool source, bool destination) {
-        if ( MyHost::MyChoiceInstance* p = dynamic_cast<MyHost::MyChoiceInstance*>( s.effect->getParam("output") ) ) {
-            p->set(option);
-        } else {
-            const char* const ids[5] = {"source", "sourceWarped", "destination", "destinationWarped", "morph"};
-            s.param<MyHost::MyStrChoiceInstance>("output").set(ids[option]);
-        }
-        s.changed("output");
+        const char* const ids[5] = {"source", "sourceWarped", "destination", "destinationWarped", "morph"};
+        s.choose("output", option, ids[option]);
         check( s.flag("sourceVisible") == source && s.flag("destinationVisible") == destination, "Auto Visible, output " + std::to_string(option) );
     };
 
@@ -1496,6 +1714,16 @@ main(int argc,
         testDivisionsOfSubdivided(plugin);
         testDivisionsAndFormat(plugin);
         testLinkedSize(plugin);
+        testInsert(plugin);
+        testInsertThenDefaults(plugin);
+        testInsertThenSameDivisions(plugin);
+        undoToolAndMergedDivisions(plugin, "insert", [](Session& s) {
+            GridWarpMesh::Point net[4][4];
+            GridWarpMesh::bezierPatchNet(s.grid("destination"), 1, 0, net);
+            const GridWarpMesh::Point p = GridWarpMesh::bezierPatchPoint(net, 0.3, 0.);
+            penTool(1, "insert", {p.x, p.y}, {p.x, p.y})(s);
+        });
+        testInsertNextToExpression(plugin);
         testHiddenParams(plugin);
         testAutoVisible(plugin);
         testTransition(plugin);
@@ -1505,6 +1733,8 @@ main(int argc,
         }
     } else if (mode == "natron") {
         testHostRectangle(plugin);
+        // the tools take the pen before the host's rectangle
+        testInsert(plugin);
     } else {
         testOpenGL(plugin);
     }

@@ -297,6 +297,121 @@ segmentCount(const Point p[4],
     return (n < kMaxSegments) ? static_cast<int>(n) : kMaxSegments;
 }
 
+// the control points of the curve of a line of g from its point i to the next one
+static void
+lineCurve(const Grid& g,
+          bool alongRow,
+          int j,
+          int i,
+          Point curve[4])
+{
+    const GridPoint& a = alongRow ? g.at(i, j) : g.at(j, i);
+    const GridPoint& b = alongRow ? g.at(i + 1, j) : g.at(j, i + 1);
+
+    curve[0] = a.p;
+    curve[1] = handlePosition(a, alongRow ? eHandleEast : eHandleNorth);
+    curve[2] = handlePosition(b, alongRow ? eHandleWest : eHandleSouth);
+    curve[3] = b.p;
+}
+
+static Point
+curveAt(const Point p[4],
+        double t)
+{
+    const double u = 1. - t;
+    const double w[4] = {u * u * u, 3. * u * u * t, 3. * u * t * t, t * t * t};
+
+    return {w[0] * p[0].x + w[1] * p[1].x + w[2] * p[2].x + w[3] * p[3].x,
+            w[0] * p[0].y + w[1] * p[1].y + w[2] * p[2].y + w[3] * p[3].y};
+}
+
+// The parameter of the point of the curve that is nearest to the pen on the screen: the nearest of a few samples, then a
+// search around it
+static double
+nearestOnCurve(const Point p[4],
+               const OfxPointD& pen,
+               const OfxPointD& pixelScale,
+               double* distance)
+{
+    const auto distanceAt = [&](double t) {
+        const Point d = screenDistance(curveAt(p, t), {pen.x, pen.y}, pixelScale);
+
+        return std::hypot(d.x, d.y);
+    };
+    constexpr int kSamples = 32;
+    int nearest = 0;
+    *distance = distanceAt(0.);
+    for (int s = 1; s <= kSamples; ++s) {
+        const double d = distanceAt( s / static_cast<double>(kSamples) );
+        if (d < *distance) {
+            *distance = d;
+            nearest = s;
+        }
+    }
+    double a = (std::max)(nearest - 1, 0) / static_cast<double>(kSamples);
+    double b = (std::min)(nearest + 1, kSamples) / static_cast<double>(kSamples);
+    for (int i = 0; i < 50; ++i) {
+        const double t1 = a + (b - a) / 3., t2 = b - (b - a) / 3.;
+        if ( distanceAt(t1) < distanceAt(t2) ) {
+            b = t2;
+        } else {
+            a = t1;
+        }
+    }
+    *distance = distanceAt( (a + b) / 2. );
+
+    return (a + b) / 2.;
+}
+
+LineHit
+hitLine(const Layer layers[2],
+        const OfxPointD& pen,
+        const OfxPointD& pixelScale,
+        double tolerance)
+{
+    LineHit hit;
+    double nearest = tolerance;
+
+    for (int g = 0; g < 2; ++g) {
+        if (!layers[g].editable) {
+            continue;
+        }
+        const Grid& grid = layers[g].display;
+        for (const GridPoint& p : grid.pts) {
+            const Point d = screenDistance(p.p, {pen.x, pen.y}, pixelScale);
+            if ( (d.x <= tolerance) && (d.y <= tolerance) ) {
+                return LineHit();
+            }
+        }
+        for (const bool alongRow : {true, false}) {
+            for (int j = 0; j < (alongRow ? grid.rows : grid.cols); ++j) {
+                for (int i = 0; i + 1 < (alongRow ? grid.cols : grid.rows); ++i) {
+                    Point curve[4];
+                    lineCurve(grid, alongRow, j, i, curve);
+                    // the curve is in the box of its control points
+                    const auto x = std::minmax({curve[0].x, curve[1].x, curve[2].x, curve[3].x});
+                    const auto y = std::minmax({curve[0].y, curve[1].y, curve[2].y, curve[3].y});
+                    if ( !( (x.first - pen.x <= tolerance * pixelScale.x) && (pen.x - x.second <= tolerance * pixelScale.x) &&
+                            (y.first - pen.y <= tolerance * pixelScale.y) && (pen.y - y.second <= tolerance * pixelScale.y) ) ) {
+                        continue;
+                    }
+                    double distance;
+                    const double t = nearestOnCurve(curve, pen, pixelScale, &distance);
+                    if (distance <= nearest) { // false for NaN
+                        nearest = distance;
+                        hit.grid = g;
+                        hit.row = alongRow;
+                        hit.line = j;
+                        hit.u = i + t;
+                    }
+                }
+            }
+        }
+    }
+
+    return hit;
+}
+
 void
 gridLine(const Grid& g,
          bool alongRow,
@@ -309,16 +424,12 @@ gridLine(const Grid& g,
     for (int i = 0; i < count; ++i) {
         const GridPoint& b = alongRow ? g.at(i, j) : g.at(j, i);
         if (i > 0) {
-            const GridPoint& a = alongRow ? g.at(i - 1, j) : g.at(j, i - 1);
-            const Point p[4] = {
-                a.p, handlePosition(a, alongRow ? eHandleEast : eHandleNorth), handlePosition(b, alongRow ? eHandleWest : eHandleSouth), b.p
-            };
+            Point p[4];
+            lineCurve(g, alongRow, j, i - 1, p);
             const int n = segmentCount(p, pixelScale);
             for (int s = 1; s < n; ++s) {
-                const double t = s / static_cast<double>(n), u = 1. - t;
-                const double w[4] = {u * u * u, 3. * u * u * t, 3. * u * t * t, t * t * t};
-                line->push_back( {w[0] * p[0].x + w[1] * p[1].x + w[2] * p[2].x + w[3] * p[3].x,
-                                  w[0] * p[0].y + w[1] * p[1].y + w[2] * p[2].y + w[3] * p[3].y} );
+                const Point q = curveAt( p, s / static_cast<double>(n) );
+                line->push_back( {q.x, q.y} );
             }
         }
         line->push_back( {b.p.x, b.p.y} );

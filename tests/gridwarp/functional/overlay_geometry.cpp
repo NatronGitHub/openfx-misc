@@ -383,6 +383,31 @@ testResampled()
 }
 
 void
+testHitLine()
+{
+    const Matrix3x3 m(2., 0.5, 30., -0.25, 0.5, -20., 0., 0., 1.);
+    const Grid g = bentGrid();
+    Layer layers[2] = {Layer(), layerOf(g, m)};
+    const OfxPointD unit = {1., 1.};
+    const auto on = [&](double u, double v) {
+        const Point p = GridWarpMesh::mapPoint( m, surface(g, u, v) );
+
+        return OfxPointD{p.x, p.y};
+    };
+
+    for (const double u : {0.3, 1.5, 2.8}) {
+        const LineHit row = hitLine(layers, on(u, 1.), unit, 2.);
+        check(row.grid == 1 && row.row && row.line == 1 && isNear(row.u, u, 1e-6), "a row, at " + std::to_string(u) + ": " + std::to_string(row.u));
+    }
+    const LineHit column = hitLine(layers, on(3., 0.6), unit, 2.);
+    check(column.grid == 1 && !column.row && column.line == 3 && isNear(column.u, 0.6, 1e-6), "a column");
+    check(!hitLine(layers, on(1.5, 0.5), unit, kTolerance).valid(), "no line in the middle of a cell");
+    check(!hitLine(layers, on(1.01, 1.), unit, kTolerance).valid(), "no line at a point, where two cross");
+    layers[1].editable = false;
+    check(!hitLine(layers, on(1.5, 1.), unit, kTolerance).valid(), "no line of a locked grid");
+}
+
+void
 testLayout()
 {
     using GridWarpMesh::Layout;
@@ -413,6 +438,7 @@ main()
     testDrag( "perspective", Matrix3x3(1., 0.1, 5., 0., 1.2, 3., 1e-3, 5e-4, 1.) );
     testGridLines();
     testResampled();
+    testHitLine();
     testLayout();
 
     return SxCheck::summary("functional_gridwarp_overlay_geometry");
