@@ -38,6 +38,7 @@
 #include "ofxsMatrix2D.h" // ofxsSinCosDegrees
 #include "ofxsParamHelpers.h"
 #include "ofxsThreadSuite.h"
+#include "ofxsGPU.h"
 #include "ofxsGenerator.h"
 #include "ofxsFormatResolution.h"
 #include "ofxsFileOpen.h"
@@ -1643,14 +1644,24 @@ PosMatParam::changedParam(const InstanceChangedArgs &args,
 
 
 ////////////////////////////////////////////////////////////////////////////////
+// The GPU APIs of a version of Card3D: those of SupportExt's Transform3x3 GPU render for the current
+// major, none for the older ones. Its describe declares them (ofxsGPUDescribe()) and its instances get them
+// (Transform3x3Plugin's constructor)
+GPUApiSet
+card3DGPUApis(unsigned int majorVersion)
+{
+    return (majorVersion >= kPluginVersionMajor) ? Transform3x3GPUApis() : GPUApiSet();
+}
+
 /** @brief The plugin that does our work */
 class Card3DPlugin
     : public Transform3x3Plugin
 {
 public:
-    /** @brief ctor */
-    Card3DPlugin(OfxImageEffectHandle handle)
-        : Transform3x3Plugin(handle, false, eTransform3x3ParamsTypeMotionBlur)
+    /** @brief ctor. gpuApis: the GPU APIs of the plug-in version (Transform3x3Plugin's constructor) */
+    Card3DPlugin(OfxImageEffectHandle handle,
+                 const GPUApiSet& gpuApis)
+        : Transform3x3Plugin(handle, false, eTransform3x3ParamsTypeMotionBlur, gpuApis)
         //, _transformAmount(NULL)
         , _interactive(NULL)
         , _srcClipChanged(NULL)
@@ -2127,7 +2138,7 @@ Card3DPlugin::changedClip(const InstanceChangedArgs &args,
     }
 }
 
-mDeclarePluginFactoryVersioned(Card3DPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(Card3DPluginFactory, {ofxsThreadSuiteCheck(); ofxsGPULoad();}, {ofxsGPUUnload();});
 
 
 template<unsigned int majorVersion>
@@ -2143,6 +2154,8 @@ Card3DPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
     if (majorVersion < kPluginVersionMajor) {
         desc.setIsObsolete(true);
     }
+    // the current major renders on the GPU, unless the parameters need the CPU
+    ofxsGPUDescribe( desc, card3DGPUApis(majorVersion) );
     // getClipPreferences sets the output PAR (that of the Output Format) while the Source is
     // connected, which the spec only allows with multiple clip PARs; the render maps the source and
     // output PARs separately (getInverseTransformCanonical, Transform3x3)
@@ -2410,7 +2423,7 @@ ImageEffect*
 Card3DPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
                                                   ContextEnum /*context*/)
 {
-    return new Card3DPlugin(handle);
+    return new Card3DPlugin(handle, card3DGPUApis(majorVersion));
 }
 
 

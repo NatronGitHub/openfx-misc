@@ -63,6 +63,7 @@
 #include "ofxsRGBAProcessing.h" // ofxsPremultDescribeParamChanged
 #include "ofxsTransform3x3.h"
 #include "ofxsThreadSuite.h"
+#include "ofxsGPU.h"
 #include "ofxsPositionInteract.h"
 #include "ofxsOverlayDraw.h"
 
@@ -285,6 +286,15 @@ static const char* const kParamFrom[4] = {
 static bool gHostSupportsDefaultCoordinateSystem = true; // for kParamDefaultsNormalised
 
 ////////////////////////////////////////////////////////////////////////////////
+// The GPU APIs of a version of CornerPin and CornerPinMasked: those of SupportExt's Transform3x3 GPU render for the
+// current major, none for the older ones. Its describe declares them (ofxsGPUDescribe()) and its instances get
+// them (Transform3x3Plugin's constructor)
+GPUApiSet
+cornerPinGPUApis(unsigned int majorVersion)
+{
+    return (majorVersion >= kPluginVersionMajor) ? Transform3x3GPUApis() : GPUApiSet();
+}
+
 /** @brief The plugin that does our work */
 class CornerPinPlugin
     : public Transform3x3Plugin
@@ -294,7 +304,8 @@ public:
     CornerPinPlugin(OfxImageEffectHandle handle,
                     bool masked,
                     unsigned int majorVersion)
-        : Transform3x3Plugin(handle, masked, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur)
+        : Transform3x3Plugin(handle, masked, Transform3x3Plugin::eTransform3x3ParamsTypeMotionBlur,
+                             cornerPinGPUApis(majorVersion))
         , _transformAmount(NULL)
         , _extraMatrixRow1(NULL)
         , _extraMatrixRow2(NULL)
@@ -1853,7 +1864,7 @@ CornerPinPluginDescribeOptions(unsigned int majorVersion,
     return options;
 }
 
-mDeclarePluginFactoryVersioned(CornerPinPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(CornerPinPluginFactory, {ofxsThreadSuiteCheck(); ofxsGPULoad();}, {ofxsGPUUnload();});
 template<unsigned int majorVersion>
 void
 CornerPinPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
@@ -1867,6 +1878,8 @@ CornerPinPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
     if (majorVersion < kPluginVersionMajor) {
         desc.setIsObsolete(true);
     }
+    // the current major renders on the GPU, unless the parameters need the CPU
+    ofxsGPUDescribe( desc, cornerPinGPUApis(majorVersion) );
 
     ofxsSetOverlayInteractDescriptorV2(desc, new CornerPinOverlayDescriptor); // V2, and V1 with OpenGL (hasOpenGLDraw)
 }
@@ -1897,7 +1910,7 @@ CornerPinPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle
     return new CornerPinPlugin(handle, false, majorVersion);
 }
 
-mDeclarePluginFactoryVersioned(CornerPinMaskedPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(CornerPinMaskedPluginFactory, {ofxsThreadSuiteCheck(); ofxsGPULoad();}, {ofxsGPUUnload();});
 template<unsigned int majorVersion>
 void
 CornerPinMaskedPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
@@ -1911,6 +1924,8 @@ CornerPinMaskedPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc
     if (majorVersion < kPluginVersionMajor) {
         desc.setIsObsolete(true);
     }
+    // the current major renders on the GPU, unless the parameters need the CPU
+    ofxsGPUDescribe( desc, cornerPinGPUApis(majorVersion) );
 
     ofxsSetOverlayInteractDescriptorV2(desc, new CornerPinOverlayDescriptor); // V2, and V1 with OpenGL (hasOpenGLDraw)
 }
