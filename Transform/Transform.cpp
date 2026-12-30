@@ -507,6 +507,7 @@ void
 TransformPlugin::changedClip(const InstanceChangedArgs &args,
                              const std::string &clipName)
 {
+    Transform3x3Plugin::changedClip(args, clipName); // the GPU decision reads the output clip
     if ( (clipName == kOfxImageEffectSimpleSourceClipName) &&
          _srcClip && _srcClip->isConnected() &&
          !_centerChanged->getValue() &&

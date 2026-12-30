@@ -800,6 +800,7 @@ void
 CornerPinPlugin::changedClip(const InstanceChangedArgs &args,
                              const std::string &clipName)
 {
+    Transform3x3Plugin::changedClip(args, clipName); // the GPU decision reads the output clip
     const double time = args.time;
 
     if ( (clipName == kOfxImageEffectSimpleSourceClipName) &&

@@ -73,8 +73,8 @@ tests+=(
     "Rectangle premultiply softness|net.sf.openfx.Rectangle|general|*|mean=0.2112,0.2112,0.2112,1||-i Source=solid:0.5,0.5,0.5,1 -i Mask=none bottomLeft=100,100 size=200,200 softness=40 color1=0,0,0,0 premultiply=1 --frames 0 --window 110,199,111,201"
 
     # Rectangle: the shape is the format, with a softness so that Invert draws Color 1 near its edges (it was an
-    # empty RoD, a constant output)
-    "Rectangle format invert|net.sf.openfx.Rectangle|general|*|nonconst||-i Source=none -i Mask=none extent=0 softness=50 invert=1"
+    # empty RoD, a constant output). The output format has the PAR of the output, the project's, as in Radial
+    "Rectangle format invert|net.sf.openfx.Rectangle|general|*|nonconst+bounds=0,0,600,480+format=0,0,600,480||-i Source=none -i Mask=none extent=0 softness=50 invert=1"
 
     # a coloured transparent Color 0 (red) is drawn outside: the output is not premultiplied
     "Rectangle premultiply replace red color0|net.sf.openfx.Rectangle|general|*|premult=UnPreMultiplied+notidentity||-i Source=file:autocrop.pfm#opaque -i Mask=none bottomLeft=10,8 size=32,16 color0=1,0,0,0 premultiply=1 replace=1"

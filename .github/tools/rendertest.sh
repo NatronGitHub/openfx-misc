@@ -88,7 +88,8 @@
 #   (timedomain=min,max, or timedomain=default if the plugin lets the host use its default),
 #   has values outside [lo, hi] at the first time (range=lo,hi, normalized like mean=),
 #   does not have the expected output bounds at the first time (bounds=x1,y1,x2,y2: the rendered
-#   pixels, the render window clipped to the RoD),
+#   pixels, the render window clipped to the RoD), or the expected output format
+#   (format=x1,y1,x2,y2, in pixels: the clip preferences, a host extension),
 #   takes more than N seconds (maxsec=N: the whole hostDemo run; not checked in a debug build,
 #   which only has the RENDERTEST_TIMEOUT kill),
 #   does not have the expected maximum value (max=r,g,b,a, as mean=), e.g. the peak
@@ -806,6 +807,14 @@ if out0:
             if list(out0["bounds"]) != want:
                 errors.append("output bounds %s, expected %s" % (out0["bounds"], want))
             desc += " bounds=%s" % ",".join(str(v) for v in out0["bounds"])
+        elif expect.startswith("format="):
+            # the format (pixels) that the clip preferences give the output (kOfxImageClipPropFormat, an extension)
+            want = [int(v) for v in expect[7:].split(",")]
+            clips = (r.get("clipPreferences") or {}).get("clips") or {}
+            got = (clips.get("Output") or {}).get("format")
+            if got != want:
+                errors.append("output format %s, expected %s" % (got, want))
+            desc += " format=%s" % (",".join(str(v) for v in got) if got else "none")
         elif expect.startswith("range="):
             # every channel of the output at the first time is within [lo, hi]
             lo, hi = (float(v) for v in expect[6:].split(","))

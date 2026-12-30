@@ -36,6 +36,10 @@ tests+=(
     "Grade fringe mask 0.5|net.sf.openfx.GradePlugin|filter|*|mean=0.5,1,0.25,1||-i Source=solid:0.25,0.5,0.125,1 -i Mask=solid:0.5,0.5,0.5,0.5 multiply=2,2,2,2 maskFringe=1"
     "Grade fringe mask 0.25|net.sf.openfx.GradePlugin|filter|*|mean=0.4375,0.875,0.21875,1||-i Source=solid:0.25,0.5,0.125,1 -i Mask=solid:0.25,0.25,0.25,0.25 multiply=2,2,2,2 maskFringe=1"
     "Grade fringe inverted mask 0.25|net.sf.openfx.GradePlugin|filter|*|mean=0.3125,0.625,0.15625,1||-i Source=solid:0.25,0.5,0.125,1 -i Mask=solid:0.25,0.25,0.25,0.25 multiply=2,2,2,2 maskFringe=1 maskInvert=1"
+    # Fringe applies to the raw mask, then Invert Mask, then Mix, and the weight is clamped to [0, 1]: with Mix 0.5,
+    # 0.5 (1 + 4 x 0.1 x 1.1) = 0.72 at a mask of -0.1, and 1 at 1.5 (0.5 on the mask clamped to [0, 1])
+    "Grade fringe inverted mask -0.1, mix 0.5|net.sf.openfx.GradePlugin|filter|float|mean=0.43,0.86,0.215,1||-i Source=solid:0.25,0.5,0.125,1 -i Mask=solid:-0.1,-0.1,-0.1,-0.1 multiply=2,2,2,2 maskFringe=1 maskInvert=1 mix=0.5"
+    "Grade fringe inverted mask 1.5, mix 0.5|net.sf.openfx.GradePlugin|filter|float|mean=0.5,1,0.25,1||-i Source=solid:0.25,0.5,0.125,1 -i Mask=solid:1.5,1.5,1.5,1.5 multiply=2,2,2,2 maskFringe=1 maskInvert=1 mix=0.5"
 
     # #271: the (un)premult Invert divides by 1 - alpha (0.4 here) and re-multiplies by it: the square root
     # (gamma 2) of 0.4, 0.1, 0.9, times 0.4
