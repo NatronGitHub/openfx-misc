@@ -702,6 +702,31 @@ testUndoneEdits(Plugin* plugin)
     }
 }
 
+// the points are not in the panel, but the host's curve editor can edit their keys: secret and enabled. The other
+// internal params are disabled too: only the plug-in and scripts set them.
+void
+testHiddenParams(Plugin* plugin)
+{
+    Session s(plugin);
+    const auto is = [&s](const std::string& name, bool secret, bool enabled) {
+        const OFX::Host::Param::Instance* p = s.effect->getParam(name);
+
+        return p && p->getSecret() == secret && p->getEnabled() == enabled;
+    };
+
+    for (const std::string grid : {"source", "destination"}) {
+        bool points = is(grid + "Points", true, true);
+        for (int k = 0; k < 24 * 24; ++k) {
+            for (const char* suffix : {"_p", "_n", "_s", "_e", "_w"}) {
+                points = points && is(grid + suffix + std::to_string(k), true, true);
+            }
+        }
+        check(points, "the points of the " + grid + " grid are secret and enabled");
+        check(is(grid + "FitBottomLeft", true, false) && is(grid + "FitTopRight", true, false), "its fit is secret and disabled");
+    }
+    check(is("gridColumns", true, false) && is("gridRows", true, false), "so are the numbers of points");
+}
+
 void
 testAutoVisible(Plugin* plugin)
 {
@@ -868,6 +893,7 @@ main(int argc,
         testKeysAndButtons(plugin);
         testRebuiltGrids(plugin);
         testUndoneEdits(plugin);
+        testHiddenParams(plugin);
         testAutoVisible(plugin);
         testTransition(plugin);
         if ( (argc > 3) && (std::strcmp(argv[3], "--time") == 0) ) {

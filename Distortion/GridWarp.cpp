@@ -1987,7 +1987,7 @@ describeGrid(ImageEffectDescriptor &desc,
         GroupParamDescriptor* points = desc.defineGroupParam(gridParamName(grid, "Points"));
         points->setLabel( std::string( (grid == eGridSource) ? kParamSourceGroupLabel : kParamDestinationGroupLabel ) + kParamPointsGroupLabelSuffix );
         points->setOpen(false);
-        points->setIsSecretAndDisabled(true);
+        points->setIsSecret(true); // but enabled, as the points
         points->setParent(*group);
         if (page) {
             page->addChild(*points);
@@ -2013,7 +2013,7 @@ describeGrid(ImageEffectDescriptor &desc,
                 param->setRange(-DBL_MAX, -DBL_MAX, DBL_MAX, DBL_MAX);
                 param->setDisplayRange(-10000, -10000, 10000, 10000);
                 param->setAnimates(true);
-                param->setIsSecretAndDisabled(true);
+                param->setIsSecret(true); // but enabled: the host's curve editor may refuse to edit a disabled param
                 setLinearInterpolation(*param);
                 param->setParent(*points);
                 if (page) {
