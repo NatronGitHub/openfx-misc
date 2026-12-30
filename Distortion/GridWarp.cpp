@@ -94,7 +94,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "one to bend the curve to the neighbouring point. Where both grids are visible and a point (or a tangent) is at the " \
     "same place in both, both move together, which does not warp the image: hide or lock one grid to move the other " \
     "alone. Escape cancels a drag, or clears the selection. The image is rendered when the pen is released.\n" \
-    "Tool chooses what a click does: with Insert, a click on a line adds a line across it to both grids.\n" \
+    "Tool chooses what a click does: with Insert, a click on a line adds a line across it to both grids; " \
+    "with Delete, it removes that line from both.\n" \
     "Scripts set the points through hidden parameters. A grid has " \
     "gridColumns x gridRows points (2 to 24 each). Its point k, k = row x gridColumns + column, counted from the " \
     "bottom-left point (row 0, column 0) along the bottom row first, has its position in source_p " \
@@ -278,10 +279,12 @@ enum BBoxEnum
 #define kParamToolHint "What a click in the viewer does. The tools that add or remove lines change both grids, as they have the same number of points, at all times, whatever Auto Key is."
 #define kParamToolOptionEdit "Edit", "Select and drag the points and their tangents.", "edit"
 #define kParamToolOptionInsert "Insert", "Click a line of a visible, unlocked grid to add a line that crosses it there, to both grids, at the same place between the lines around it. The other grid may be locked: the lines keep their shape. The points of the new line are keyed where the points around them are; between keys that are not linear, they can get a key at the current time too. They do not follow expressions: next to a point that has one, they are right at the current time only.", "insert"
+#define kParamToolOptionDelete "Delete", "Click a line of a visible grid to remove it from both grids, which must be unlocked. The lines that crossed it lose the bends that it held; if it was inserted and not edited since, they are as they were before it.", "delete"
 enum ToolEnum
 {
     eToolEdit = 0,
     eToolInsert,
+    eToolDelete,
 };
 
 #define kParamGridColumns "gridColumns"
@@ -350,10 +353,12 @@ public:
     void insertLine(double time, const LineHit& hit);
     // ... and grid, in the params' coordinates, with that line (an invalid grid if it can't have it)
     static Grid withLine(const Grid& grid, const LineHit& hit);
+    // Removes the line of hit from both grids
+    void deleteLine(double time, const LineHit& hit);
     // Why a click there can't change a line (empty if it can)
     std::string lineRefusal(double time, const LineHit& hit) const;
     bool isLocked(int grid) const { return _locked[grid]->getValue(); }
-    ToolEnum getTool() const { return ofxsChoiceToEnum(_tool->getValue(), eToolInsert).value_or(eToolEdit); }
+    ToolEnum getTool() const { return ofxsChoiceToEnum(_tool->getValue(), eToolDelete).value_or(eToolEdit); }
     OfxRGBColourD overlayColour(int grid) const;
     // true if the host draws the selection rectangle, and sends it to the plug-in
     bool hostDrawsSelectionRectangle() const { return _selectionRectangleState != nullptr; }
@@ -1338,22 +1343,27 @@ keyTimes(const Double2DParam& param)
     return times;
 }
 
-// Multiplies the value of param by k, at each of its keys
+// Multiplies the value of param by scale(t) at each of its keys t, or by scale(time) if it has none
+template <class F>
 static void
 scaleParam(Double2DParam* param,
            double time,
-           double k)
+           const F& scale)
 {
     const std::vector<double> times = keyTimes(*param);
     if ( times.empty() ) {
         const OfxPointD v = param->getValueAtTime(time);
-        if ( (v.x != 0.) || (v.y != 0.) ) {
+        const double k = scale(time);
+        if ( (k != 1.) && ( (v.x != 0.) || (v.y != 0.) ) ) {
             param->setValue(v.x * k, v.y * k);
         }
     }
     for (double t : times) {
         const OfxPointD v = param->getValueAtTime(t);
-        param->setValueAtTime(t, v.x * k, v.y * k);
+        const double k = scale(t);
+        if (k != 1.) {
+            param->setValueAtTime(t, v.x * k, v.y * k);
+        }
     }
 }
 
@@ -1462,9 +1472,7 @@ GridWarpPlugin::resampleGrids(const std::vector<double>& u,
                 for (int p = 0; p < ePointParamCount; ++p) {
                     Double2DParam* param = _points[g][p][layout.slots[k]];
                     if ( isOld(i, j) ) {
-                        if (scale[p] != 1.) {
-                            scaleParam(param, time, scale[p]);
-                        }
+                        scaleParam(param, time, [k = scale[p]](double) { return k; });
                         continue;
                     }
                     if (param->getNumKeys() > 0) {
@@ -1545,6 +1553,13 @@ GridWarpPlugin::lineRefusal(double time,
                             const LineHit& hit) const
 {
     const Layout layout = getLayout(time);
+    if (getTool() == eToolDelete) {
+        if ( isLocked(eGridSource) || isLocked(eGridDestination) ) {
+            return "Unlock both grids to delete a line: it is removed from both.";
+        }
+
+        return ( (hit.row ? layout.rows : layout.cols) > 2 ) ? "" : "A grid has at least 2 columns and 2 rows.";
+    }
     if ( isLocked(hit.grid) ) {
         return "This grid is locked.";
     }
@@ -1560,6 +1575,88 @@ GridWarpPlugin::insertLine(double time,
     EditBlock eb(*this, "Insert GridWarp line", EditBlock::eBeginNow, EditBlock::eHostErrorsIgnore);
     resampleGrids( hit.row ? linesWith(layout.cols, hit.u) : allLines(layout.cols),
                    hit.row ? allLines(layout.rows) : linesWith(layout.rows, hit.u), time );
+}
+
+// The slots of the line keep their values and keys. On both sides of it, the tangents that faced it are lengthened, at
+// each of their keys, by the factors of GridWarpMesh::joinScales() at that time: so each curve that an inserted line cut
+// becomes the curve that it was. A tangent without keys takes the factor at the first key of the points around it, so that
+// the result is the same from any frame.
+void
+GridWarpPlugin::deleteLine(double time,
+                           const LineHit& hit)
+{
+    const Layout old = getLayout(time);
+    // the points of the line are at first + i * step, and the lines before and after it at across from them
+    const int first = hit.row ? hit.line * old.cols : hit.line;
+    const int step = hit.row ? 1 : old.cols, across = hit.row ? old.cols : 1;
+    const int count = hit.row ? old.cols : old.rows;
+    const int last = (hit.row ? old.rows : old.cols) - 1;
+    const bool inside = (hit.line > 0) && (hit.line < last);
+    std::map<double, Grid> grids[2]; // at the times of the keys, before any change
+    double times[2] = {time, time}; // for the tangents without keys
+    for (int g = 0; inside && g < 2; ++g) {
+        for (int i = 0; i < count; ++i) {
+            const int k = first + i * step;
+            for (int around : {k - across, k, k + across}) {
+                for (int p = 0; p < ePointParamCount; ++p) {
+                    for ( double t : keyTimes(*_points[g][p][old.slots[around]]) ) {
+                        if ( grids[g].find(t) == grids[g].end() ) {
+                            grids[g][t] = getGrid(g, t);
+                        }
+                    }
+                }
+            }
+        }
+        if ( grids[g].empty() ) {
+            grids[g][time] = getGrid(g, time);
+        }
+        times[g] = grids[g].begin()->first;
+    }
+    Layout layout;
+    layout.cols = old.cols - (hit.row ? 0 : 1);
+    layout.rows = old.rows - (hit.row ? 1 : 0);
+    Selection selection[2];
+    for (int k = 0; k < static_cast<int>( old.slots.size() ); ++k) {
+        if ( (hit.row ? k / old.cols : k % old.cols) == hit.line ) {
+            continue;
+        }
+        layout.slots.push_back(old.slots[k]);
+        for (int g = 0; g < 2; ++g) {
+            selection[g].push_back( k < static_cast<int>( _selection[g].size() ) && _selection[g][k] );
+        }
+    }
+    EditBlock eb(*this, "Delete GridWarp line", EditBlock::eBeginNow, EditBlock::eHostErrorsIgnore);
+    if ( !setLayout(layout, time) ) {
+        return;
+    }
+    const PointParamEnum forward = hit.row ? ePointN : ePointE, backward = hit.row ? ePointS : ePointW;
+    for (int g = 0; inside && g < 2; ++g) {
+        for (int i = 0; i < count; ++i) {
+            const int k = first + i * step;
+            const auto lengthen = [&](int point, PointParamEnum p, int end) {
+                scaleParam(_points[g][p][old.slots[point]], times[g], [&](double t) {
+                    const Grid& grid = grids[g].at(t);
+                    double scale[2];
+                    GridWarpMesh::joinScales(grid.pts[k - across], grid.pts[k], grid.pts[k + across], /*row=*/ !hit.row, scale);
+
+                    return scale[end];
+                });
+            };
+            lengthen(k - across, forward, 0);
+            lengthen(k + across, backward, 1);
+            // the tangents out of the grid follow the inner ones, as when a line is added (GridWarpMesh::lineSpacing)
+            if (hit.line == 1) {
+                lengthen(k - across, backward, 0);
+            }
+            if (hit.line + 1 == last) {
+                lengthen(k + across, forward, 1);
+            }
+        }
+    }
+    for (int g = 0; g < 2; ++g) {
+        _selection[g] = selection[g];
+    }
+    _layersCurrent[0] = _layersCurrent[1] = false;
 }
 
 GridWarpPlugin::SlotState
@@ -2166,7 +2263,7 @@ private:
 
     void drawGrid(OverlayDraw& d, const Grid& grid, const Selection& selected, const OfxRGBColourD& colour, int gridIndex, double l,
                   const OfxPointD& pixelScale);
-    void drawNewLine(OverlayDraw& d, const GridWarpOverlay::Layer layers[2], double l, const OfxPointD& pixelScale);
+    void drawToolLine(OverlayDraw& d, const GridWarpOverlay::Layer layers[2], double l, const OfxPointD& pixelScale);
     void startDrag(double time, const Hit& hit, const Hit& other, bool shift, const GridWarpOverlay::Layer layers[2]);
     void moveDrag(const OfxPointD& delta);
     void selectInMarquee(double time);
@@ -2252,23 +2349,34 @@ GridWarpInteract::drawGrid(OverlayDraw& d,
     d.glEnd();
 }
 
-// The line that a click of the Insert tool would add, in green
+// The line that a click would add, in green (Insert), or remove, in red (Delete)
 void
-GridWarpInteract::drawNewLine(OverlayDraw& d,
-                              const GridWarpOverlay::Layer layers[2],
-                              double l,
-                              const OfxPointD& pixelScale)
+GridWarpInteract::drawToolLine(OverlayDraw& d,
+                               const GridWarpOverlay::Layer layers[2],
+                               double l,
+                               const OfxPointD& pixelScale)
 {
+    const bool insert = (_plugin->getTool() == eToolInsert);
     std::vector<OfxPointD> line;
 
-    d.glColor3d(0., 1. * l, 0.);
+    d.glColor3d( insert ? 0. : l, insert ? l : 0., 0. );
     for (int g = 0; g < 2; ++g) {
-        const Grid grid = layers[g].visible ? GridWarpPlugin::withLine(layers[g].grid, _hoverLine) : Grid();
-        if ( !grid.valid() ) {
+        if (!layers[g].visible) {
             continue;
         }
-        GridWarpOverlay::gridLine(GridWarpMesh::transformed(grid, layers[g].toDisplay), /*alongRow=*/ !_hoverLine.row,
-                                  static_cast<int>( std::ceil(_hoverLine.u) ), pixelScale, &line);
+        if (insert) {
+            const Grid grid = GridWarpPlugin::withLine(layers[g].grid, _hoverLine);
+            if ( !grid.valid() ) {
+                continue;
+            }
+            GridWarpOverlay::gridLine(GridWarpMesh::transformed(grid, layers[g].toDisplay), /*alongRow=*/ !_hoverLine.row,
+                                      static_cast<int>( std::ceil(_hoverLine.u) ), pixelScale, &line);
+        } else {
+            if ( _hoverLine.line >= (_hoverLine.row ? layers[g].display.rows : layers[g].display.cols) ) {
+                continue; // the grids have changed since the last pen motion
+            }
+            GridWarpOverlay::gridLine(layers[g].display, _hoverLine.row, _hoverLine.line, pixelScale, &line);
+        }
         d.glBegin(GL_LINE_STRIP);
         for (const OfxPointD& p : line) {
             d.glVertex2d(p.x, p.y);
@@ -2336,8 +2444,8 @@ GridWarpInteract::draw(const DrawArgs &args)
                 drawGrid(d, dragging ? edited[g] : layers[g].display, selected[g], colours[g], g, l, args.pixelScale);
             }
         }
-        if ( !dragging && (_plugin->getTool() == eToolInsert) && _hoverLine.valid() ) {
-            drawNewLine(d, layers, l, args.pixelScale);
+        if ( !dragging && (_plugin->getTool() != eToolEdit) && _hoverLine.valid() ) {
+            drawToolLine(d, layers, l, args.pixelScale);
         }
         if (_state == eStateMarquee) {
             d.glColor3d(0.8 * l, 0.8 * l, 0.8 * l);
@@ -2513,7 +2621,11 @@ GridWarpInteract::penDown(const PenArgs &args)
         if ( !_refusal.empty() ) {
             return true;
         }
-        _plugin->insertLine(args.time, line);
+        if (_plugin->getTool() == eToolInsert) {
+            _plugin->insertLine(args.time, line);
+        } else {
+            _plugin->deleteLine(args.time, line);
+        }
         _plugin->redrawOverlays();
 
         return true;
@@ -3086,6 +3198,8 @@ GridWarpPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->appendOption(kParamToolOptionEdit);
         assert(param->getNOptions() == eToolInsert);
         param->appendOption(kParamToolOptionInsert);
+        assert(param->getNOptions() == eToolDelete);
+        param->appendOption(kParamToolOptionDelete);
         param->setDefault(eToolEdit);
         param->setAnimates(false);
         param->setEvaluateOnChange(false);

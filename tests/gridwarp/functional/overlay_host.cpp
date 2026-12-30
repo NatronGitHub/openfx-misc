@@ -1276,13 +1276,15 @@ testLinkedSize(Plugin* plugin)
     bend(s);
     refused("Divisions", [&] { divisions(9); });
     refused("its undo", [&] { divisions(5); });
-    // (between two points of the bottom row)
+    // (between two points of the bottom row, then on the column 1)
     Overlay& o = *s.overlay;
     GridWarpMesh::Point net[4][4];
     GridWarpMesh::bezierPatchNet(s.grid("destination"), 1, 0, net);
-    const GridWarpMesh::Point p = GridWarpMesh::bezierPatchPoint(net, 0.5, 0.);
+    const GridWarpMesh::Point p = GridWarpMesh::bezierPatchPoint(net, 0.5, 0.), q = GridWarpMesh::bezierPatchPoint(net, 0., 0.5);
     s.choose("tool", 1, "insert");
     refused("Insert", [&] { o.click(p.x, p.y); });
+    s.choose("tool", 2, "delete");
+    refused("Delete", [&] { o.click(q.x, q.y); });
 }
 
 // Insert: a click on a line, at all times
@@ -1478,6 +1480,158 @@ testInsertNextToExpression(Plugin* plugin)
     check(s.integer("gridColumns") == 6, "a column next to a point with an expression");
     const OfxPointD at = s.at(s.name("destination", "p", 3, 2), 50.);
     check(std::hypot(at.x - p.x, at.y - p.y) < 1e-3, "is where it was inserted, at the current time: " + std::to_string(at.x));
+}
+
+// Delete: a click on a line; after an Insert, it gives the grids back
+void
+testDelete(Plugin* plugin)
+{
+    Session s(plugin);
+    Overlay& o = *s.overlay;
+
+    bend(s);
+    o.time = 6.;
+    const GridWarpMesh::Grid source = s.grid("source", 6.), destination = s.grid("destination", 6.), later = s.grid("destination", 16.);
+    // the middle of the cell (i, j)'s bottom edge (row) or left one
+    const auto edge = [&s](int i, int j, bool row) {
+        GridWarpMesh::Point net[4][4];
+        GridWarpMesh::bezierPatchNet(s.grid("destination", 6.), i, j, net);
+
+        return row ? GridWarpMesh::bezierPatchPoint(net, 0.4, 0.) : GridWarpMesh::bezierPatchPoint(net, 0., 0.4);
+    };
+    for (const bool row : {true, false}) {
+        const GridWarpMesh::Point p = row ? edge(1, 2, true) : edge(2, 0, false); // the row is in the first cell
+        s.choose("tool", 1, "insert");
+        o.click(p.x, p.y);
+        s.choose("tool", 2, "delete");
+        // the line that was inserted
+        const GridWarpMesh::Point q = row ? edge(2, 0, false) : edge(0, 1, true);
+        s.effect->blocks = 0;
+        o.motion(q.x, q.y);
+        o.draw();
+        check(o.count(kOfxDrawPrimitiveLineStrip) == 12, "a motion on a line shows the line to delete");
+        o.click(q.x, q.y);
+        check(s.effect->blocks == 1 && s.effect->changesOutOfBlock == 0, "a click deletes it, in one edit block");
+        const double d = (std::max)( difference(s.grid("source", 6.), source), (std::max)( difference(s.grid("destination", 6.), destination), difference(s.grid("destination", 16.), later) ) );
+        check(d < 1e-6 && s.layout().empty(), "Delete after Insert gives both grids back, at all times: " + std::to_string(d));
+        check(s.keys("destination_e12") == 3 && s.keys("source_e12") == 0, "with their keys");
+    }
+
+    // the last column: the others don't change
+    const GridWarpMesh::Point r = edge(3, 1, false);
+    o.click(r.x, r.y);
+    check(s.integer("gridColumns") == 4 && s.keys("destination_p3") == 2, "a column is deleted; its params keep their keys");
+    const GridWarpMesh::Grid four = s.grid("destination", 6.);
+    check(four.at(3, 1).p.x == destination.at(4, 1).p.x && four.at(2, 1).w.x == destination.at(2, 1).w.x, "the other points stay");
+
+    s.set("sourceLocked", true);
+    const GridWarpMesh::Point t = edge(1, 1, false);
+    s.effect->changes = 0;
+    check(o.down(t.x, t.y) && s.effect->messages == 0 && o.up(t.x, t.y) && s.effect->messages == 1, "a message, while a grid is locked");
+    check(s.integer("gridColumns") == 4 && s.effect->changes == 0, "and nothing is deleted");
+    s.set("sourceLocked", false);
+    for (int i = 0; i < 3; ++i) {
+        const GridWarpMesh::Point e = edge(0, 1, false);
+        o.click(e.x, e.y);
+    }
+    check(s.integer("gridColumns") == 2 && s.effect->messages == 2, "2 columns remain, with a message");
+}
+
+// The points beside a deleted line, where its tangents were edited: they share the curve by their distances to it, at
+// any time
+void
+testDeleteEdited(Plugin* plugin)
+{
+    const auto deleteColumn2 = [](Session& s) {
+        s.choose("tool", 2, "delete");
+        s.overlay->click(384., 50.); // between the points 2 and 7
+        check(s.integer("gridColumns") == 4, "the column 2 is deleted");
+    };
+    for (double length : {32., 5., 1., 0.06, 0.05, 0.0001, 0.}) {
+        Session s(plugin);
+        s.set("destination_w12", -length, 0.);
+        deleteColumn2(s);
+        check(is(s.at("destination_e11"), 128., 0.) && is(s.at("destination_w13"), -128., 0.), "a tangent of length " + std::to_string(length) + " doesn't stretch the others");
+        check(is(s.at("destination_e6"), 128., 0.), "nor on the other rows");
+    }
+    {
+        // a point next to its neighbour: the tangents are not longer than the distance between those that they join
+        Session s(plugin);
+        s.set("destination_p12", 193., 288.);
+        deleteColumn2(s);
+        check(is(s.at("destination_e11"), 384., 0.), "a tangent is at most as long as the distance");
+    }
+    {
+        // turned, and almost 0
+        Session s(plugin);
+        s.set("destination_w12", 0., -0.05);
+        deleteColumn2(s);
+        check(is(s.at("destination_e11"), 128., 0.) && is(s.at("destination_w13"), -128., 0.), "nor does one that was turned");
+    }
+    {
+        // almost 0 at a key, and as in the regular grid at the other
+        Session s(plugin);
+        s.point("destination_w12").set(1., -0.05, 0.);
+        s.point("destination_w12").set(11., -64., 0.);
+        s.point("destination_e11").set(1., 64., 0.);
+        s.point("destination_e11").set(11., 64., 0.);
+        s.changed("destination_w12");
+        deleteColumn2(s);
+        check(is(s.at("destination_e11", 1.), 128., 0.) && is(s.at("destination_e11", 11.), 128., 0.), "nor one that is almost 0 at one of its keys");
+    }
+    std::vector<GridWarpMesh::Grid> results;
+    for (double time : {1., 11.}) {
+        Session s(plugin);
+        s.point("destination_w12").set(1., -16., 0.);
+        s.point("destination_w12").set(11., -64., 0.);
+        s.changed("destination_w12");
+        s.overlay->time = time;
+        deleteColumn2(s);
+        results.push_back( s.grid("destination") );
+    }
+    check(difference(results[0], results[1]) == 0., "the same from any frame");
+}
+
+// Divisions may take the slots of the points that a tool removed: its undo gives them back, for the undo of the tool
+void
+undoDivisionsAndTool(Plugin* plugin,
+                     int option,
+                     const char* id,
+                     const OfxPointD& from,
+                     const OfxPointD& to)
+{
+    for (const bool keyed : {false, true}) {
+        Session s(plugin);
+        Overlay& o = *s.overlay;
+        editGrids(s, keyed);
+        std::vector<Snapshot> states(1, snapshot(s));
+        s.choose("tool", option, id);
+        o.down(from.x, from.y);
+        o.up(to.x, to.y);
+        states.push_back( snapshot(s) );
+        check(states[0] != states[1], std::string(id) + " edits the grids");
+        const std::vector<int> divisions = {5, 7, 20, 19, 9};
+        for (size_t i = 1; i < divisions.size(); ++i) {
+            s.setDivisions(divisions[i]);
+            states.push_back( snapshot(s) );
+        }
+        for (int round = 0; round < 2; ++round) {
+            bool undone = true, redone = true;
+            for (size_t i = divisions.size() - 1; i > 0; --i) {
+                s.param<MyHost::MyIntegerInstance>("divisions").set(divisions[i - 1]);
+                s.changed("divisions");
+                undone = undone && snapshot(s) == states[i];
+            }
+            undo(s, states[1], states[0]);
+            check(undone && snapshot(s) == states[0], std::string(id) + ", then Divisions: all undone" + (keyed ? ", with keys" : ""));
+            undo(s, states[0], states[1]);
+            for (size_t i = 1; i < divisions.size(); ++i) {
+                s.setDivisions(divisions[i]);
+                redone = redone && snapshot(s) == states[i + 1];
+            }
+            check(redone, "and redone");
+        }
+    }
 }
 
 // the points are not in the panel, but the host's curve editor can edit their keys: secret and enabled. The other
@@ -1724,6 +1878,10 @@ main(int argc,
             penTool(1, "insert", {p.x, p.y}, {p.x, p.y})(s);
         });
         testInsertNextToExpression(plugin);
+        testDelete(plugin);
+        testDeleteEdited(plugin);
+        undoDivisionsAndTool(plugin, 2, "delete", {384., 50.}, {384., 50.});
+        undoToolAndMergedDivisions(plugin, "delete", penTool(2, "delete", {384., 50.}, {384., 50.}));
         testHiddenParams(plugin);
         testAutoVisible(plugin);
         testTransition(plugin);
@@ -1735,6 +1893,7 @@ main(int argc,
         testHostRectangle(plugin);
         // the tools take the pen before the host's rectangle
         testInsert(plugin);
+        testDelete(plugin);
     } else {
         testOpenGL(plugin);
     }

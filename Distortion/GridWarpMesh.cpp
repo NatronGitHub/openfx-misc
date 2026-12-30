@@ -320,6 +320,50 @@ resampled(const Grid& g,
     return r;
 }
 
+void
+joinScales(const GridPoint& a,
+           const GridPoint& p,
+           const GridPoint& b,
+           bool row,
+           double scale[2])
+{
+    const auto distance = [](const Point& c, const Point& d) { return std::hypot(c.x - d.x, c.y - d.y); };
+    const Point& ta = row ? a.e : a.n;
+    const Point& tb = row ? b.w : b.s;
+    const double before = std::hypot( (row ? p.w : p.s).x, (row ? p.w : p.s).y );
+    const double after = std::hypot( (row ? p.e : p.n).x, (row ? p.e : p.n).y );
+    const double da = distance(a.p, p.p), db = distance(p.p, b.p);
+    double t = before / (before + after);
+    if ( (t > 0.) && (t < 1.) ) {
+        // the curve without p, cut at t (de Casteljau): does it give p and its two tangents? p alone isn't enough: where t is
+        // tiny, the curve passes close to the end of three times ta, which is where p is on a regular grid
+        const double s = 1. - t;
+        const auto mix = [s, t](const Point& c, const Point& d) { return Point{s * c.x + t * d.x, s * c.y + t * d.y}; };
+        const auto end = [](const GridPoint& c, const Point& tangent) { return Point{c.p.x + tangent.x, c.p.y + tangent.y}; };
+        const Point h = mix( {a.p.x + ta.x / t, a.p.y + ta.y / t}, {b.p.x + tb.x / s, b.p.y + tb.y / s} );
+        const Point first = mix(end(a, ta), h), second = mix( h, end(b, tb) );
+        const double tolerance = 1e-3 * (da + db);
+        if ( (distance( first, end(p, row ? p.w : p.s) ) <= tolerance) && (distance( second, end(p, row ? p.e : p.n) ) <= tolerance) &&
+             (distance( mix(first, second), p.p ) <= tolerance) ) {
+            scale[0] = 1. / t;
+            scale[1] = 1. / s;
+
+            return;
+        }
+    }
+    t = da / (da + db);
+    if (t != t) {
+        t = 0.5; // the three points are at the same place
+    }
+    const auto bounded = [&](const Point& tangent, double factor) {
+        const double length = std::hypot(tangent.x, tangent.y);
+
+        return (length > 0.) ? (std::min)( factor, (std::max)(1., distance(a.p, b.p) / length) ) : 1.;
+    };
+    scale[0] = bounded(ta, 1. / t);
+    scale[1] = bounded(tb, 1. / (1. - t));
+}
+
 bool
 Layout::inOrder() const
 {

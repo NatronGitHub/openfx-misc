@@ -92,6 +92,12 @@ double lineSpacing(const std::vector<double>& u, int i, bool after);
 // cell covers more than one cell of g, its edges approximate those of g.
 Grid resampled(const Grid& g, const std::vector<double>& u, const std::vector<double>& v);
 
+// The factors of the tangents of a and b that face the point p between them, on a row or a column, when p is removed. If p
+// was added by resampled(), and neither it nor its tangents were edited since, they give the curve that it was added to:
+// p divides that curve as the lengths of its own tangents. Else they share the curve by the distances of p to a and b,
+// and don't make a tangent longer than the distance from a to b.
+void joinScales(const GridPoint& a, const GridPoint& p, const GridPoint& b, bool row, double scale[2]);
+
 // Which slot (the number in the param names) each point of a grid has: slots[j * cols + i] for the point (i, j). As a
 // string: empty if the points are in order (slot k for the point k), else "cols rows slot slot ...".
 struct Layout
