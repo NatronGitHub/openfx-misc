@@ -1960,6 +1960,25 @@ testNudge(Plugin* plugin)
     check(!o.key(kOfxKey_KP_4), "and the keypad, when the grids are locked");
 }
 
+// a tangent of length 0 has a handle, 12 pixels away
+void
+testZeroTangent(Plugin* plugin)
+{
+    Session s(plugin);
+    Overlay& o = *s.overlay;
+
+    s.set("sourceVisible", true);
+    s.set("source_e12", 0., 0.);
+    s.set("destination_e12", 0., 0.);
+    o.click(kX, kY);
+    s.effect->changes = 0;
+    o.click(kX + 12., kY);
+    check(s.effect->changes == 0 && is(s.at("destination_e12"), 0., 0.), "a click on it doesn't change it");
+    o.drag(kX + 12., kY, 20., 5.);
+    check(is(s.at("destination_e12"), 32., 5.) && is(s.at("source_e12"), 32., 5.), "a drag gives it the length that is shown, in both grids");
+    check(is(s.at("destination_p12"), kX, kY), "and doesn't move the point");
+}
+
 // the points are not in the panel, but the host's curve editor can edit their keys: secret and enabled. The other
 // internal params are disabled too: only the plug-in and scripts set them.
 void
@@ -2215,6 +2234,7 @@ main(int argc,
         testRandomEdits(plugin, {29, 61, 66, 83, 144, 278});
         testTransformHandle(plugin);
         testNudge(plugin);
+        testZeroTangent(plugin);
         testHiddenParams(plugin);
         testAutoVisible(plugin);
         testTransition(plugin);
@@ -2234,6 +2254,7 @@ main(int argc,
         testDrawBoundary(plugin);
         testTransformHandle(plugin);
         testNudge(plugin);
+        testZeroTangent(plugin);
     } else {
         testOpenGL(plugin);
     }

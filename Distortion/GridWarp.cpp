@@ -93,9 +93,10 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "In the viewer, each visible grid is drawn in its colour. Click a point to select it, shift-click to add it to the " \
     "selection or remove it, or drag a rectangle from an empty place to select the points inside it (with shift, to add " \
     "them). Drag a selected point to move the whole selection. The selected points show their tangents: drag the end of " \
-    "one to bend the curve to the neighbouring point. Where both grids are visible and a point (or a tangent) is at the " \
-    "same place in both, both move together, which does not warp the image: hide or lock one grid to move the other " \
-    "alone. Escape cancels a drag, or clears the selection. The image is rendered when the pen is released.\n" \
+    "one to bend the curve to the neighbouring point (a tangent of length 0 is shown a few pixels long). Where both " \
+    "grids are visible and a point (or a tangent) is at the same place in both, both move together, which does not warp " \
+    "the image: hide or lock one grid to move the other alone. Escape cancels a drag, or clears the selection. The image is " \
+    "rendered when the pen is released.\n" \
     "Two or more selected points are in a box (Transform Handle): drag its centre to move them, its sides and corners to " \
     "scale them, or the handle above it to turn them.\n" \
     "The keys 4, 6, 8 and 2 of the keypad move the selected points left, right, up and down by one pixel of the image, " \
@@ -2390,6 +2391,7 @@ private:
         double time = 0.; // of the pen down: the keys are set there
         Hit hit; // what the pen took
         Hit other; // the same in the other grid, if it is at the same place
+        Point end[2]; // where the tangent was shown at pen down, in each grid
         BoxHandleEnum boxHandle = GridWarpOverlay::eBoxHandleNone; // or the handle of the box that it took
         Box box; // at pen down
         Matrix3x3 transform; // of the points by the box, so far
@@ -2463,7 +2465,7 @@ GridWarpInteract::drawGrid(OverlayDraw& d,
         for (int h = GridWarpOverlay::eHandleNorth; selected[k] && h <= GridWarpOverlay::eHandleWest; ++h) {
             const GridWarpOverlay::HandleEnum handle = static_cast<GridWarpOverlay::HandleEnum>(h);
             if ( GridWarpOverlay::hasHandle(grid, k, handle) ) {
-                const Point q = GridWarpOverlay::handlePosition(grid.pts[k], handle);
+                const Point q = GridWarpOverlay::shownHandlePosition(grid, k, handle, pixelScale);
                 d.glVertex2d(grid.pts[k].p.x, grid.pts[k].p.y);
                 d.glVertex2d(q.x, q.y);
             }
@@ -2487,7 +2489,7 @@ GridWarpInteract::drawGrid(OverlayDraw& d,
             } else {
                 d.glColor3d(colour.r * l, colour.g * l, colour.b * l);
             }
-            const Point q = GridWarpOverlay::handlePosition(grid.pts[k], hit.handle);
+            const Point q = GridWarpOverlay::shownHandlePosition(grid, k, hit.handle, pixelScale);
             d.glVertex2d(q.x, q.y);
         }
     }
@@ -2706,6 +2708,7 @@ GridWarpInteract::startDrag(double time,
             _drag.edited[g].assign(selection[g].size(), false);
             if ( (hit.grid == g) || (other.grid == g) ) {
                 _drag.edited[g][hit.point] = true;
+                _drag.end[g] = GridWarpOverlay::shownHandlePosition(layers[g].display, hit.point, hit.handle, pixelScale);
             }
         }
     }
@@ -2726,7 +2729,8 @@ GridWarpInteract::moveDrag(const OfxPointD& delta)
         _drag.grids[g] = byBox ? GridWarpOverlay::transformPoints(_drag.layers[g], edited, _drag.transform) :
                          (_drag.hit.handle == GridWarpOverlay::eHandlePoint) ?
                          GridWarpOverlay::dragPoints(_drag.layers[g], edited, delta) :
-                         GridWarpOverlay::dragTangent(_drag.layers[g], _drag.hit.point, _drag.hit.handle, delta);
+                         GridWarpOverlay::dragTangent(_drag.layers[g], _drag.hit.point, _drag.hit.handle,
+                                                      {_drag.end[g].x + delta.x, _drag.end[g].y + delta.y});
     }
     _drag.moved = true;
 }

@@ -81,12 +81,15 @@ const GridWarpMesh::Point& tangent(const GridWarpMesh::GridPoint& p, HandleEnum 
 // The position of the handle h of the point p
 GridWarpMesh::Point handlePosition(const GridWarpMesh::GridPoint& p, HandleEnum h);
 
+// Where that handle is drawn and hit in the grid display: at its position, but a tangent of length 0 (less than half a
+// screen pixel) would be under its point, so it is 12 screen pixels away, towards the neighbour that it goes to
+GridWarpMesh::Point shownHandlePosition(const GridWarpMesh::Grid& display, int point, HandleEnum h, const OfxPointD& pixelScale);
+
 // false for the tangents that point out of the grid, which bend no curve: they are neither drawn nor hit
 bool hasHandle(const GridWarpMesh::Grid& g, int point, HandleEnum h);
 
 // What is under the pen: the nearest point of the editable layers, or tangent of their selected points, within
-// tolerance screen pixels along x and y. At the same distance, a point comes before a tangent: so a tangent of length 0
-// can't be taken (Resize to Image or a script gives it a length again).
+// tolerance screen pixels along x and y. At the same distance, a point comes before a tangent.
 Hit hitTest(const Layer layers[2], const Selection selected[2], const OfxPointD& pen, const OfxPointD& pixelScale,
             double tolerance);
 
@@ -106,8 +109,8 @@ Selection marqueeSelection(const Layer& layer, const Selection& base, const OfxP
 // the screen, with its tangents unchanged
 GridWarpMesh::Grid dragPoints(const Layer& layer, const Selection& points, const OfxPointD& delta);
 
-// ... and the same when the pen drags the end of one tangent
-GridWarpMesh::Grid dragTangent(const Layer& layer, int point, HandleEnum h, const OfxPointD& delta);
+// ... and the same when the pen drags the end of one tangent, to the point end of the screen
+GridWarpMesh::Grid dragTangent(const Layer& layer, int point, HandleEnum h, const Point& end);
 
 // The handles of the box around the selected points: its centre moves them, the 8 on its sides and corners scale them, and
 // the one above it turns them

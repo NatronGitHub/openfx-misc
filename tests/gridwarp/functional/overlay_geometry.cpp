@@ -111,9 +111,15 @@ testHitTest()
     check(isHit(hitTest(layers, selected, {200. - east.x, 100.}, unit, kTolerance), 1, kInner, eHandleWest), "the west tangent");
     check(isHit(hitTest(layers, selected, {100., east.x}, unit, kTolerance), 1, kInner, eHandleNorth), "the north tangent");
     check(isHit(hitTest(layers, selected, {100., 200. - east.x}, unit, kTolerance), 1, kInner, eHandleSouth), "the south tangent");
-    // a tangent of length 0 is under its point, which is hit
-    layers[1].display.pts[kInner].e = {0., 0.};
+    // a tangent of length 0 is 12 screen pixels long, towards the next point; or along x or y if that one is at the same place
+    layers[1].display.pts[kInner].e = layers[1].display.pts[kInner].s = {0., 0.};
+    layers[1].display.pts[kInner + 1].p = {130., 140.};
     check(isHit(hitTest(layers, selected, {100., 100.}, unit, kTolerance), 1, kInner, eHandlePoint), "a point before its tangent");
+    layers[1].display.pts[kInner - 4].p = {100., 100.};
+    check(isHit(hitTest(layers, selected, {100. + 0.6 * 12., 100. + 0.8 * 12.}, unit, kTolerance), 1, kInner, eHandleEast), "an east tangent of length 0");
+    check(isHit(hitTest(layers, selected, {100., 76.}, {2., 2.}, 1.), 1, kInner, eHandleSouth), "a south one, to a point at the same place, zoomed out");
+    layers[1].display.pts[kInner].e = {0.6, 0.};
+    check(shownHandlePosition(layers[1].display, kInner, eHandleEast, unit).x == 100.6, "a tangent of 0.6 pixels is where it is");
     // the tangents out of the grid
     selected[1].assign(kGrid.pts.size(), true);
     check(!hitTest(layers, selected, {-100. / 3., 0.}, unit, kTolerance).valid(), "no west tangent on the first column");
@@ -209,8 +215,8 @@ testDrag(const std::string& name,
     }
     for (int h = eHandleNorth; h <= eHandleWest; ++h) {
         const HandleEnum handle = static_cast<HandleEnum>(h);
-        const Grid bent = dragTangent(layer, kInner, handle, delta);
         const Point p = handlePosition(layer.display.pts[kInner], handle);
+        const Grid bent = dragTangent(layer, kInner, handle, {p.x + delta.x, p.y + delta.y});
         const Point q = handlePosition(GridWarpMesh::transformed(bent, m).pts[kInner], handle);
         check(isNear(q.x, p.x + delta.x) && isNear(q.y, p.y + delta.y), name + ": drag of the tangent " + std::to_string(h));
         for (int o = eHandlePoint; o <= eHandleWest; ++o) {

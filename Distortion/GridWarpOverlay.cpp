@@ -109,6 +109,35 @@ screenDistance(const Point& a,
     return {std::fabs(a.x - b.x) / pixelScale.x, std::fabs(a.y - b.y) / pixelScale.y};
 }
 
+Point
+shownHandlePosition(const Grid& display,
+                    int point,
+                    HandleEnum h,
+                    const OfxPointD& pixelScale)
+{
+    const GridPoint& p = display.pts[point];
+    const Point end = handlePosition(p, h);
+
+    if ( (h == eHandlePoint) || !hasHandle(display, point, h) ) {
+        return end;
+    }
+    const Point length = screenDistance(p.p, end, pixelScale);
+    if ( !(std::hypot(length.x, length.y) < 0.5) ) { // also for NaN
+        return end;
+    }
+    constexpr double kLength = 12.; // twice the tolerance of the pen: out of the point's reach
+    const int next = (h == eHandleNorth) ? display.cols : (h == eHandleSouth) ? -display.cols : (h == eHandleEast) ? 1 : -1;
+    const Point& q = display.pts[point + next].p;
+    Point d = {(q.x - p.p.x) / pixelScale.x, (q.y - p.p.y) / pixelScale.y};
+    double n = std::hypot(d.x, d.y);
+    if ( !(n >= 1.) ) { // the neighbour is at the same place
+        d = {(h == eHandleEast) ? 1. : (h == eHandleWest) ? -1. : 0., (h == eHandleNorth) ? 1. : (h == eHandleSouth) ? -1. : 0.};
+        n = 1.;
+    }
+
+    return {p.p.x + d.x / n * kLength * pixelScale.x, p.p.y + d.y / n * kLength * pixelScale.y};
+}
+
 Hit
 hitTest(const Layer layers[2],
         const Selection selected[2],
@@ -137,7 +166,7 @@ hitTest(const Layer layers[2],
                     if ( !hasHandle(grid, k, handle) ) {
                         continue;
                     }
-                    const Point d = screenDistance( handlePosition(grid.pts[k], handle), {pen.x, pen.y}, pixelScale );
+                    const Point d = screenDistance( shownHandlePosition(grid, k, handle, pixelScale), {pen.x, pen.y}, pixelScale );
                     if ( !( (d.x <= tolerance) && (d.y <= tolerance) ) ) { // also for NaN
                         continue;
                     }
@@ -246,13 +275,12 @@ Grid
 dragTangent(const Layer& layer,
             int point,
             HandleEnum h,
-            const OfxPointD& delta)
+            const Point& end)
 {
     assert(layer.editable && h != eHandlePoint);
     Grid g = layer.grid;
     GridPoint& p = g.pts[point];
-    const Point end = handlePosition(layer.display.pts[point], h);
-    const Point q = GridWarpMesh::mapPoint( layer.fromDisplay, {end.x + delta.x, end.y + delta.y} );
+    const Point q = GridWarpMesh::mapPoint(layer.fromDisplay, end);
     const Point t = {q.x - p.p.x, q.y - p.p.y};
     switch (h) {
     case eHandleNorth:
