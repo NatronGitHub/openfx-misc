@@ -183,7 +183,6 @@ def gridwarp(name, src=IDENTITY, dst=IDENTITY, nuke=None, ofx=None,
              "destination_grid_transform_center": [16, 16]}
     knobs.update(nuke or {})
     params = {"gridColumns": src[0], "gridRows": src[1],
-              "gridsManuallyMoved": 1,
               "sourceCenter": [cx(16), 16], "destinationCenter": [cx(16), 16]}
     params.update(grid_params("source", src))
     params.update(grid_params("destination", dst))

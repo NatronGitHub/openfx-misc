@@ -64,6 +64,9 @@ Grid defaultGrid(const OfxRectD& rect, int cols, int rows);
 // (1 - t) a + t b, point by point and tangent by tangent (a and b have the same size).
 Grid lerp(const Grid& a, const Grid& b, double t);
 
+// m applied to the point p (with the homogeneous division by z, as Transform3x3 maps its points).
+Point mapPoint(const OFX::Matrix3x3& m, const Point& p);
+
 // The grid moved by the transform m: each position, and each tangent's control point (position + tangent), mapped by
 // m, the tangents being the differences of the mapped points. For an affine m, the patches are exactly mapped by m.
 Grid transformed(const Grid& g, const OFX::Matrix3x3& m);

@@ -89,10 +89,9 @@ lerp(const Grid& a,
     return g;
 }
 
-// m applied to the point p (the homogeneous division by z, as Transform3x3 maps its points)
-static Point
-apply(const OFX::Matrix3x3& m,
-      const Point& p)
+Point
+mapPoint(const OFX::Matrix3x3& m,
+         const Point& p)
 {
     const double x = m(0, 0) * p.x + m(0, 1) * p.y + m(0, 2);
     const double y = m(1, 0) * p.x + m(1, 1) * p.y + m(1, 2);
@@ -112,9 +111,9 @@ transformed(const Grid& g,
     for (size_t k = 0; k < g.pts.size(); ++k) {
         const GridPoint& s = g.pts[k];
         GridPoint& d = r.pts[k];
-        d.p = apply(m, s.p);
+        d.p = mapPoint(m, s.p);
         auto tangent = [&](const Point& t) {
-            const Point q = apply( m, {s.p.x + t.x, s.p.y + t.y} );
+            const Point q = mapPoint( m, {s.p.x + t.x, s.p.y + t.y} );
 
             return Point{q.x - d.p.x, q.y - d.p.y};
         };

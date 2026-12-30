@@ -801,6 +801,40 @@ if(BUILD_TESTING)
 endif()
 
 ########################################################################
+# functional_gridwarp_overlay_* (ctest, BUILD_TESTING): GridWarp's viewer overlay. _geometry:
+# tests/gridwarp/functional/overlay_geometry.cpp checks its hit tests, selection rectangle, drags and lines, with no
+# host. _drawsuite, _natron and _opengl (OFX_BUILD_HOSTDEMO): overlay_host.cpp sends the build tree's GridWarp the
+# actions of a viewer, on hostDemo's host classes, with and without a DrawSuite.
+########################################################################
+if(BUILD_TESTING AND BUILD_MISC)
+  set(_gw_tests functional_gridwarp_overlay_geometry)
+  add_executable(functional_gridwarp_overlay_geometry tests/gridwarp/functional/overlay_geometry.cpp
+    Distortion/GridWarpOverlay.cpp Distortion/GridWarpMesh.cpp)
+  target_link_libraries(functional_gridwarp_overlay_geometry PRIVATE openfx::Support)
+  add_test(NAME functional_gridwarp_overlay_geometry COMMAND functional_gridwarp_overlay_geometry)
+  if(OFX_BUILD_HOSTDEMO)
+    list(APPEND _gw_tests functional_gridwarp_overlay_host)
+    set(_gw_hostdemo ${PROJECT_SOURCE_DIR}/openfx/HostSupport/examples)
+    add_executable(functional_gridwarp_overlay_host tests/gridwarp/functional/overlay_host.cpp
+      ${_gw_hostdemo}/hostDemoClipInstance.cpp ${_gw_hostdemo}/hostDemoEffectInstance.cpp
+      ${_gw_hostdemo}/hostDemoHostDescriptor.cpp ${_gw_hostdemo}/hostDemoParamInstance.cpp)
+    target_include_directories(functional_gridwarp_overlay_host PRIVATE ${_gw_hostdemo})
+    target_link_libraries(functional_gridwarp_overlay_host PRIVATE OfxHost)
+    ofx_host_stack(functional_gridwarp_overlay_host)
+    foreach(_mode drawsuite natron opengl)
+      add_test(NAME functional_gridwarp_overlay_${_mode}
+        COMMAND functional_gridwarp_overlay_host ${OFX_PLUGIN_BUILD_DIR} ${_mode})
+    endforeach()
+  endif()
+  foreach(_t IN LISTS _gw_tests)
+    set_target_properties(${_t} PROPERTIES CXX_STANDARD ${OFX_CXX_STANDARD} CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+    target_include_directories(${_t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${OFXMISC_SUPPORTEXT_DIR}
+      ${OFXMISC_SUPPORTEXT_DIR}/tests/cmake/common)
+    ofx_target_optflag(${_t})
+  endforeach()
+endif()
+
+########################################################################
 # functional_matchgrade_idt_cxx17, _cxx20 (ctest, BUILD_TESTING): MatchGrade/tests/test_idt.cpp runs
 # MatchGrade's Match Different Clip (Pitié) code (MatchGradeIDT.cpp, MatchGradeRegrain.cpp), built as
 # C++17 and as C++20 with the plug-ins' code generation, on the synthetic cases of
