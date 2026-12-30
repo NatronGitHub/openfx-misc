@@ -1146,17 +1146,14 @@ nearestPixelTieBreak(double s)
     return s + (std::max)( kNearestPixelOffset, std::abs(s) * FLT_EPSILON );
 }
 
-// the radius of a filter's kernel, at scale 1
+// the radius of a filter's kernel, at scale 1, for the stretched kernels and their RoI margin: SupportExt's
+// (ofxsFilterRadius: 1 for Bilinear and Cubic, 2 for the bicubic filters, Lanczos4 and Sinc4, 3 for Lanczos6), and
+// 1 for Box, the mean over the footprint's bounding box (boxBlurSample), whose half-width is at most 1/sqrt(2) of the
+// footprint's width (ofxsFilterRadius gives 0 for it)
 static double
 filterKernelRadius(FilterEnum filter)
 {
-    switch (filter) {
-    case eFilterBilinear:
-    case eFilterCubic:
-        return 1.;
-    default:
-        return 2.;
-    }
+    return (filter == eFilterBox) ? 1. : static_cast<double>( ofxsFilterRadius(filter) );
 }
 
 // A summed-area table of the source image, for version 3 with a blur: the exact integral of the image
@@ -1828,66 +1825,6 @@ separableMaxBlur(double sourceSize)
     return separableMaxWidth(sourceSize) - 1.;
 }
 
-// the BC-spline family (Mitchell and Netravali, 1988), for |t| < 2
-static double
-bcSpline(double B,
-         double C,
-         double t)
-{
-    if (t < 1.) {
-        return ( (12. - 9. * B - 6. * C) * t * t * t + (-18. + 12. * B + 6. * C) * t * t + (6. - 2. * B) ) / 6.;
-    }
-    if (t < 2.) {
-        return ( (-B - 6. * C) * t * t * t + (6. * B + 30. * C) * t * t + (-12. * B - 48. * C) * t + (8. * B + 24. * C) ) / 6.;
-    }
-
-    return 0.;
-}
-
-// cubic convolution with parameter a (Keys, 1981), for |t| < 2
-static double
-cubicConvolution(double a,
-                 double t)
-{
-    if (t < 1.) {
-        return ( (a + 2.) * t - (a + 3.) ) * t * t + 1.;
-    }
-    if (t < 2.) {
-        return ( ( (t - 5.) * t + 8. ) * t - 4. ) * a;
-    }
-
-    return 0.;
-}
-
-// the continuous kernel of a filter at |t| (in pixels at scale 1)
-static double
-filterKernel(FilterEnum filter,
-             double t)
-{
-    t = std::abs(t);
-    switch (filter) {
-    case eFilterBilinear:
-        return (t < 1.) ? (1. - t) : 0.;
-    case eFilterCubic:
-        return (t < 1.) ? ( (2. * t - 3.) * t * t + 1. ) : 0.;
-    case eFilterKeys:
-        return cubicConvolution(-0.5, t);
-    case eFilterSimon:
-        return cubicConvolution(-0.75, t);
-    case eFilterRifman:
-        return cubicConvolution(-1., t);
-    case eFilterMitchell:
-        return bcSpline(1. / 3., 1. / 3., t);
-    case eFilterParzen:
-        return bcSpline(1., 0., t);
-    case eFilterNotch:
-        return bcSpline(1.5, -0.25, t);
-    default:
-        return (t < 0.5) ? 1. : 0.;
-    }
-}
-
-
 // a cell of the strided separable blur along one axis: [lo, hi) in pixels, and its weight
 struct CellSpan
 {
@@ -1972,7 +1909,7 @@ separableWeights(FilterEnum filter,
     sw->weights.clear();
     double sum = 0.;
     for (int i = sw->first; i <= i1; i += sw->stride) {
-        const double k = filterKernel( filter, (i + 0.5 - c) / w );
+        const double k = ofxsFilterKernel( filter, (i + 0.5 - c) / w );
         sw->weights.push_back(k);
         sum += k;
     }
