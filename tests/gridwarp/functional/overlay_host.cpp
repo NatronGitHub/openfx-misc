@@ -1634,6 +1634,51 @@ undoDivisionsAndTool(Plugin* plugin,
     }
 }
 
+// the Subdivide buttons, on the whole grids and on the selection
+void
+testSubdivide(Plugin* plugin)
+{
+    Session s(plugin);
+    Overlay& o = *s.overlay;
+    const std::vector<double> all = {0., 1., 2., 3., 4.}, halves = {0., 0.5, 1., 1.5, 2., 2.5, 3., 3.5, 4.};
+
+    bend(s);
+    const GridWarpMesh::Grid source = s.grid("source", 6.), destination = s.grid("destination", 6.);
+    o.time = 6.;
+    s.changed("subdivideRows");
+    check(s.effect->blocks == 1 && s.effect->changesOutOfBlock == 0, "Subdivide Rows is one edit block");
+    check(difference( s.grid("destination", 6.), GridWarpMesh::resampled(destination, all, halves) ) < 1e-9, "with nothing selected, all the rows are subdivided");
+    check(difference( s.grid("source", 6.), GridWarpMesh::resampled(source, all, halves) ) < 1e-9, "in both grids");
+
+    // the points (1, 2) and (3, 4) selected: the columns 1 to 3 and the rows 2 to 4
+    const GridWarpMesh::Grid g = s.grid("destination", 6.);
+    o.click(g.at(1, 2).p.x, g.at(1, 2).p.y);
+    o.shift = true;
+    o.click(g.at(3, 4).p.x, g.at(3, 4).p.y);
+    o.shift = false;
+    s.changed("subdivide");
+    check(difference( s.grid("destination", 6.), GridWarpMesh::resampled(g, {0., 1., 1.5, 2., 2.5, 3., 4.}, {0., 1., 2., 2.5, 3., 3.5, 4., 5., 6., 7., 8.}) ) < 1e-6,
+          "with points selected, between them only");
+    o.motion(-100., -100.);
+    o.draw();
+    check(o.count(1.f, 0.75f, 0.f) == 2, "they are still selected");
+    s.changed("subdivideColumns");
+    check(s.integer("gridColumns") == 11 && s.integer("gridRows") == 11, "again, columns only");
+    s.effect->blocks = 0;
+    o.escape();
+    s.changed("subdivideColumns");
+    s.changed("subdivideColumns");
+    check(s.integer("gridColumns") == 21 && s.effect->blocks == 1, "more than 24 columns are refused");
+    s.set("sourceLocked", true);
+    s.changed("subdivideRows");
+    check(s.integer("gridRows") == 21, "one grid may be locked: its lines keep their shape");
+    s.set("destinationLocked", true);
+    s.effect->changes = 0;
+    s.changed("subdivideRows");
+    check(s.effect->changes == 0, "not both");
+    undoToolAndMergedDivisions(plugin, "subdivide", [](Session& t) { t.changed("subdivide"); });
+}
+
 // the points are not in the panel, but the host's curve editor can edit their keys: secret and enabled. The other
 // internal params are disabled too: only the plug-in and scripts set them.
 void
@@ -1882,6 +1927,7 @@ main(int argc,
         testDeleteEdited(plugin);
         undoDivisionsAndTool(plugin, 2, "delete", {384., 50.}, {384., 50.});
         undoToolAndMergedDivisions(plugin, "delete", penTool(2, "delete", {384., 50.}, {384., 50.}));
+        testSubdivide(plugin);
         testHiddenParams(plugin);
         testAutoVisible(plugin);
         testTransition(plugin);
@@ -1894,6 +1940,7 @@ main(int argc,
         // the tools take the pen before the host's rectangle
         testInsert(plugin);
         testDelete(plugin);
+        testSubdivide(plugin);
     } else {
         testOpenGL(plugin);
     }

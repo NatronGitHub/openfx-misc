@@ -95,7 +95,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "same place in both, both move together, which does not warp the image: hide or lock one grid to move the other " \
     "alone. Escape cancels a drag, or clears the selection. The image is rendered when the pen is released.\n" \
     "Tool chooses what a click does: with Insert, a click on a line adds a line across it to both grids; " \
-    "with Delete, it removes that line from both.\n" \
+    "with Delete, it removes that line from both. The Subdivide buttons add a line between every two selected ones.\n" \
     "Scripts set the points through hidden parameters. A grid has " \
     "gridColumns x gridRows points (2 to 24 each). Its point k, k = row x gridColumns + column, counted from the " \
     "bottom-left point (row 0, column 0) along the bottom row first, has its position in source_p " \
@@ -167,7 +167,7 @@ const char* const kGridPrefix[2] = {"source", "destination"};
 #define kParamVisibleHint "Show this grid in the viewer. A hidden grid can't be edited there."
 #define kParamLockedSuffix "Locked"
 #define kParamLockedLabel "Locked"
-#define kParamLockedHint "Lock this grid against edits in the viewer."
+#define kParamLockedHint "Lock this grid against edits in the viewer. Divisions still changes it, and the Insert tool and the Subdivide buttons add their lines to it too, which keeps its shape, if the other grid is not locked."
 #define kParamSetKeySuffix "SetKey"
 #define kParamSetKeyLabel "Set Key"
 #define kParamSetKeyHint "Set a key at the current time on every point of this grid and on its tangents, with their current values. While they are keyed, the grids don't follow a new Source."
@@ -286,6 +286,16 @@ enum ToolEnum
     eToolInsert,
     eToolDelete,
 };
+
+#define kParamSubdivideColumns "subdivideColumns"
+#define kParamSubdivideColumnsLabel "Subdivide Columns"
+#define kParamSubdivideColumnsHint "Add a column to both grids halfway between the selected points' columns, from the first one to the last one, or between all the columns if no point is selected. The lines keep their shape, as with the Insert tool. At least one grid must be unlocked."
+#define kParamSubdivideRows "subdivideRows"
+#define kParamSubdivideRowsLabel "Subdivide Rows"
+#define kParamSubdivideRowsHint "Add a row to both grids halfway between the selected points' rows, from the first one to the last one, or between all the rows if no point is selected. The lines keep their shape, as with the Insert tool. At least one grid must be unlocked."
+#define kParamSubdivideBoth "subdivide"
+#define kParamSubdivideBothLabel "Subdivide Both"
+#define kParamSubdivideBothHint "Subdivide Columns and Subdivide Rows at once."
 
 #define kParamGridColumns "gridColumns"
 #define kParamGridRows "gridRows"
@@ -464,6 +474,7 @@ private:
     bool restoreDivisions(int n, const GridsState& now, double time, std::shared_ptr<const GridsState>* base);
     void rememberDivisions(DivisionsChange change);
     void divisionsChanged(double time);
+    void subdivide(bool columns, bool rows, double time);
     Grid regularGrid(const OfxRectD& rect, double time) const;
     void resizeGridToImage(int grid, Clip* clip, double time);
     void deleteKeys(int grid, double time);
@@ -1577,6 +1588,56 @@ GridWarpPlugin::insertLine(double time,
                    hit.row ? allLines(layout.rows) : linesWith(layout.rows, hit.u), time );
 }
 
+void
+GridWarpPlugin::subdivide(bool columns,
+                          bool rows,
+                          double time)
+{
+    if ( _locked[0]->getValue() && _locked[1]->getValue() ) {
+        sendMessage(Message::eMessageError, "", "Both grids are locked.");
+
+        return;
+    }
+    const Layout layout = getLayout(time);
+    // the selected columns and rows, from the first to the last of each
+    int first[2] = {layout.cols, layout.rows}, last[2] = {-1, -1};
+    for (const Selection& selection : _selection) {
+        for (size_t k = 0; k < selection.size() && k < layout.slots.size(); ++k) {
+            if (selection[k]) {
+                const int at[2] = {static_cast<int>(k) % layout.cols, static_cast<int>(k) / layout.cols};
+                for (int d = 0; d < 2; ++d) {
+                    first[d] = (std::min)(first[d], at[d]);
+                    last[d] = (std::max)(last[d], at[d]);
+                }
+            }
+        }
+    }
+    const int counts[2] = {layout.cols, layout.rows};
+    const bool wanted[2] = {columns, rows};
+    std::vector<double> lines[2];
+    for (int d = 0; d < 2; ++d) {
+        if (last[d] < 0) { // nothing is selected: the whole grid
+            first[d] = 0;
+            last[d] = counts[d] - 1;
+        }
+        for (int i = 0; i < counts[d]; ++i) {
+            lines[d].push_back(i);
+            if ( wanted[d] && (first[d] <= i) && (i < last[d]) ) {
+                lines[d].push_back(i + 0.5);
+            }
+        }
+        if ( lines[d].size() > static_cast<size_t>(kGridMax) ) {
+            sendMessage( Message::eMessageError, "", fullGridMessage() );
+
+            return;
+        }
+    }
+    if (lines[0].size() + lines[1].size() > static_cast<size_t>(layout.cols + layout.rows)) {
+        EditBlock eb(*this, "Subdivide GridWarp grids", EditBlock::eBeginNow, EditBlock::eHostErrorsIgnore);
+        resampleGrids(lines[0], lines[1], time);
+    }
+}
+
 // The slots of the line keep their values and keys. On both sides of it, the tangents that faced it are lengthened, at
 // each of their keys, by the factors of GridWarpMesh::joinScales() at that time: so each curve that an inserted line cut
 // becomes the curve that it was. A tangent without keys takes the factor at the first key of the points around it, so that
@@ -2151,6 +2212,9 @@ GridWarpPlugin::changedParam(const InstanceChangedArgs &args,
                 (paramName == gridParamName(eGridDestination, kParamDeleteKeySuffix)) ) {
         EditBlock eb(*this, paramName);
         deleteKeys( (paramName == gridParamName(eGridSource, kParamDeleteKeySuffix)) ? eGridSource : eGridDestination, time );
+        redrawOverlays();
+    } else if ( (paramName == kParamSubdivideColumns) || (paramName == kParamSubdivideRows) || (paramName == kParamSubdivideBoth) ) {
+        subdivide(paramName != kParamSubdivideRows, paramName != kParamSubdivideColumns, time);
         redrawOverlays();
     } else if ( _autoVisible && ( (paramName == kParamOutput) || (paramName == kParamAutoVisible) ) &&
                 (args.reason == eChangeUserEdit) && _autoVisible->getValue() ) {
@@ -3212,6 +3276,21 @@ GridWarpPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     if (!transition) {
         defineBoolean(desc, page, nullptr, kParamAutoVisible, kParamAutoVisibleLabel, kParamAutoVisibleHint,
                       /*def=*/ true, /*animates=*/ false, /*evaluateOnChange=*/ false);
+    }
+    {
+        const char* const buttons[3][3] = {
+            {kParamSubdivideColumns, kParamSubdivideColumnsLabel, kParamSubdivideColumnsHint},
+            {kParamSubdivideRows, kParamSubdivideRowsLabel, kParamSubdivideRowsHint},
+            {kParamSubdivideBoth, kParamSubdivideBothLabel, kParamSubdivideBothHint},
+        };
+        for (const auto& button : buttons) {
+            PushButtonParamDescriptor* param = desc.definePushButtonParam(button[0]);
+            param->setLabel(button[1]);
+            param->setHint(button[2]);
+            if (page) {
+                page->addChild(*param);
+            }
+        }
     }
     defineBoolean(desc, page, nullptr, kParamAutoKey, kParamAutoKeyLabel, kParamAutoKeyHint,
                   /*def=*/ true, /*animates=*/ false, /*evaluateOnChange=*/ false);
