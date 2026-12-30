@@ -30,7 +30,7 @@
 namespace GridWarpOverlay {
 using GridWarpMesh::Grid;
 using GridWarpMesh::GridPoint;
-using GridWarpMesh::Point;
+using OFX::Matrix3x3;
 
 const Point&
 tangent(const GridPoint& p,
@@ -270,6 +270,128 @@ dragTangent(const Layer& layer,
     case eHandlePoint:
     case eHandleCount:
         break;
+    }
+
+    return g;
+}
+
+Box
+selectionBox(const Layer layers[2],
+             const Selection selected[2],
+             const OfxPointD& pixelScale)
+{
+    constexpr double kMargin = 20., kRotate = 25.; // in screen pixels
+    Box box;
+    double x1 = INFINITY, y1 = INFINITY, x2 = -INFINITY, y2 = -INFINITY;
+
+    for (int g = 0; g < 2; ++g) {
+        for (size_t k = 0; layers[g].editable && k < selected[g].size(); ++k) {
+            if (selected[g][k]) {
+                const Point& p = layers[g].display.pts[k].p;
+                x1 = (std::min)(x1, p.x);
+                x2 = (std::max)(x2, p.x);
+                y1 = (std::min)(y1, p.y);
+                y2 = (std::max)(y2, p.y);
+            }
+        }
+    }
+    box.center = {(x1 + x2) / 2., (y1 + y2) / 2.};
+    box.half = {(x2 - x1) / 2. + kMargin * pixelScale.x, (y2 - y1) / 2. + kMargin * pixelScale.y};
+    box.rotateY = box.half.y + kRotate * pixelScale.y;
+    // the points of both grids at the same place are one point
+    box.valid = (x2 - x1 > pixelScale.x) || (y2 - y1 > pixelScale.y);
+
+    return box;
+}
+
+// the side of the box, -1, 0 or 1, that the handle is on along x and y
+static Point
+boxSide(BoxHandleEnum h)
+{
+    const bool east = (h == eBoxHandleEast) || (h == eBoxHandleNorthEast) || (h == eBoxHandleSouthEast);
+    const bool west = (h == eBoxHandleWest) || (h == eBoxHandleNorthWest) || (h == eBoxHandleSouthWest);
+    const bool north = (h == eBoxHandleNorth) || (h == eBoxHandleNorthEast) || (h == eBoxHandleNorthWest);
+    const bool south = (h == eBoxHandleSouth) || (h == eBoxHandleSouthEast) || (h == eBoxHandleSouthWest);
+
+    return {east ? 1. : west ? -1. : 0., north ? 1. : south ? -1. : 0.};
+}
+
+Point
+boxHandlePosition(const Box& box,
+                  BoxHandleEnum h)
+{
+    if (h == eBoxHandleRotate) {
+        return {box.center.x, box.center.y + box.rotateY};
+    }
+    const Point side = boxSide(h);
+
+    return {box.center.x + side.x * box.half.x, box.center.y + side.y * box.half.y};
+}
+
+BoxHandleEnum
+hitBox(const Box& box,
+       const OfxPointD& pen,
+       const OfxPointD& pixelScale,
+       double tolerance)
+{
+    BoxHandleEnum hit = eBoxHandleNone;
+    double nearest = INFINITY;
+
+    for (int h = eBoxHandleCenter; box.valid && h < eBoxHandleCount; ++h) {
+        const Point d = screenDistance( boxHandlePosition( box, static_cast<BoxHandleEnum>(h) ), {pen.x, pen.y}, pixelScale );
+        if ( (d.x <= tolerance) && (d.y <= tolerance) && (std::hypot(d.x, d.y) < nearest) ) {
+            nearest = std::hypot(d.x, d.y);
+            hit = static_cast<BoxHandleEnum>(h);
+        }
+    }
+
+    return hit;
+}
+
+Matrix3x3
+boxTransform(const Box& box,
+             BoxHandleEnum h,
+             const OfxPointD& delta,
+             bool uniform)
+{
+    // from the centre: the handle, and the pen that holds it
+    const Point p = boxHandlePosition(box, h);
+    const Point from = {p.x - box.center.x, p.y - box.center.y};
+    const Point to = {from.x + delta.x, from.y + delta.y};
+    double a = 1., b = 0., c = 0., d = 1.;
+
+    if (h == eBoxHandleCenter) {
+        return Matrix3x3(1., 0., delta.x, 0., 1., delta.y, 0., 0., 1.);
+    }
+    if (h == eBoxHandleRotate) {
+        const double angle = std::atan2(to.y, to.x) - std::atan2(from.y, from.x);
+        a = d = std::cos(angle);
+        c = std::sin(angle);
+        b = -c;
+    } else if (uniform) {
+        a = d = (from.x * to.x + from.y * to.y) / (from.x * from.x + from.y * from.y);
+    } else {
+        a = (from.x != 0.) ? to.x / from.x : 1.;
+        d = (from.y != 0.) ? to.y / from.y : 1.;
+    }
+
+    return Matrix3x3(a, b, box.center.x - a * box.center.x - b * box.center.y,
+                     c, d, box.center.y - c * box.center.x - d * box.center.y,
+                     0., 0., 1.);
+}
+
+Grid
+transformPoints(const Layer& layer,
+                const Selection& points,
+                const Matrix3x3& m)
+{
+    assert( layer.editable && (points.size() == layer.grid.pts.size()) );
+    const Grid moved = GridWarpMesh::transformed(GridWarpMesh::transformed(layer.display, m), layer.fromDisplay);
+    Grid g = layer.grid;
+    for (size_t k = 0; k < g.pts.size(); ++k) {
+        if (points[k]) {
+            g.pts[k] = moved.pts[k];
+        }
     }
 
     return g;

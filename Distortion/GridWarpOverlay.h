@@ -37,6 +37,7 @@
 #include "GridWarpMesh.h"
 
 namespace GridWarpOverlay {
+using GridWarpMesh::Point;
 
 // What the pen can take of a grid point: the point, or the end of one of its tangents
 enum HandleEnum
@@ -107,6 +108,47 @@ GridWarpMesh::Grid dragPoints(const Layer& layer, const Selection& points, const
 
 // ... and the same when the pen drags the end of one tangent
 GridWarpMesh::Grid dragTangent(const Layer& layer, int point, HandleEnum h, const OfxPointD& delta);
+
+// The handles of the box around the selected points: its centre moves them, the 8 on its sides and corners scale them, and
+// the one above it turns them
+enum BoxHandleEnum
+{
+    eBoxHandleNone = 0,
+    eBoxHandleCenter,
+    eBoxHandleRotate,
+    eBoxHandleEast,
+    eBoxHandleNorthEast,
+    eBoxHandleNorth,
+    eBoxHandleNorthWest,
+    eBoxHandleWest,
+    eBoxHandleSouthWest,
+    eBoxHandleSouth,
+    eBoxHandleSouthEast,
+    eBoxHandleCount,
+};
+
+struct Box
+{
+    bool valid = false; // points at two places at least are selected
+    Point center; // of the points, and of the box: the transforms are about it
+    Point half; // half the size of the box, which is a bit larger than the points' bounds
+    double rotateY = 0.; // the rotation handle is at center + (0, rotateY)
+};
+
+// The box around the selected points of the editable layers, on the screen
+Box selectionBox(const Layer layers[2], const Selection selected[2], const OfxPointD& pixelScale);
+
+Point boxHandlePosition(const Box& box, BoxHandleEnum h);
+
+// The nearest handle of the box within tolerance screen pixels along x and y
+BoxHandleEnum hitBox(const Box& box, const OfxPointD& pen, const OfxPointD& pixelScale, double tolerance);
+
+// The transform, on the screen, when the pen has moved the handle h by delta. With uniform, the scale is the same along x
+// and y.
+OFX::Matrix3x3 boxTransform(const Box& box, BoxHandleEnum h, const OfxPointD& delta, bool uniform);
+
+// The grid of the layer, as the params have it, with the given points and their tangents transformed on the screen by m
+GridWarpMesh::Grid transformPoints(const Layer& layer, const Selection& points, const OFX::Matrix3x3& m);
 
 // A place on a line of a grid
 struct LineHit

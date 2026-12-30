@@ -60,6 +60,8 @@ using GridWarpMesh::GridPoint;
 using GridWarpMesh::Lattice;
 using GridWarpMesh::Layout;
 using GridWarpMesh::Point;
+using GridWarpOverlay::Box;
+using GridWarpOverlay::BoxHandleEnum;
 using GridWarpOverlay::Hit;
 using GridWarpOverlay::LineHit;
 using GridWarpOverlay::Selection;
@@ -94,6 +96,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "one to bend the curve to the neighbouring point. Where both grids are visible and a point (or a tangent) is at the " \
     "same place in both, both move together, which does not warp the image: hide or lock one grid to move the other " \
     "alone. Escape cancels a drag, or clears the selection. The image is rendered when the pen is released.\n" \
+    "Two or more selected points are in a box (Transform Handle): drag its centre to move them, its sides and corners to " \
+    "scale them, or the handle above it to turn them.\n" \
     "Tool chooses what a click does: with Insert, a click on a line adds a line across it to both grids; " \
     "with Delete, it removes that line from both. With Draw Boundary, a drag replaces both grids by regular ones over a " \
     "rectangle. The Subdivide buttons add a line between every two selected ones.\n" \
@@ -290,6 +294,10 @@ enum ToolEnum
     eToolBoundary,
 };
 
+#define kParamTransformHandle "transformHandle"
+#define kParamTransformHandleLabel "Transform Handle"
+#define kParamTransformHandleHint "With the Edit tool, draw a box around the selected points, if there are two or more. Drag its centre to move them, a handle on its sides or corners to scale them about its centre (with shift, by the same factor along x and y), or the handle above it to turn them. The tangents of the points are scaled and turned with them."
+
 #define kParamSubdivideColumns "subdivideColumns"
 #define kParamSubdivideColumnsLabel "Subdivide Columns"
 #define kParamSubdivideColumnsHint "Add a column to both grids halfway between the selected points' columns, from the first one to the last one, or between all the columns if no point is selected. The lines keep their shape, as with the Insert tool. At least one grid must be unlocked."
@@ -360,8 +368,10 @@ public:
     // The selected points of each grid (2): shared by the views, and never saved
     Selection* overlaySelection() { return _selection; }
     void clearOverlaySelection();
-    // Sets the edited position or tangent of each point of edited[g], for each grid g, to its value in grids[g]
+    // Sets the edited position or tangent of each point of edited[g], for each grid g, to its value in grids[g]; with
+    // eHandleCount, the position and all the tangents
     void setOverlayEdit(double time, const Grid grids[2], const Selection edited[2], GridWarpOverlay::HandleEnum handle);
+    bool showsTransformHandle() const { return _transformHandle->getValue(); }
     // Adds the line that crosses the line of hit there, to both grids
     void insertLine(double time, const LineHit& hit);
     // ... and grid, in the params' coordinates, with that line (an invalid grid if it can't have it)
@@ -536,6 +546,7 @@ private:
     BooleanParam* _autoVisible = nullptr; // nullptr in the transition context
     BooleanParam* _autoKey = nullptr;
     ChoiceParam* _tool = nullptr;
+    BooleanParam* _transformHandle = nullptr;
     IntParam* _selectionRectangleState = nullptr; // Natron only
     GridWarpOverlay::Layer _layers[2];
     double _layersTime = 0.;
@@ -614,6 +625,7 @@ GridWarpPlugin::GridWarpPlugin(OfxImageEffectHandle handle)
     _autoVisible = isTransition() ? nullptr : fetchBooleanParam(kParamAutoVisible);
     _autoKey = fetchBooleanParam(kParamAutoKey);
     _tool = fetchChoiceParam(kParamTool);
+    _transformHandle = fetchBooleanParam(kParamTransformHandle);
 #ifdef OFX_EXTENSIONS_NATRON
     if ( paramExists(kNatronOfxParamSelectionRectangleState) ) {
         _selectionRectangleState = fetchIntParam(kNatronOfxParamSelectionRectangleState);
@@ -2166,9 +2178,10 @@ GridWarpPlugin::setOverlayEdit(double time,
             const Point* values[ePointParamCount] = {&gp.p, &gp.n, &gp.s, &gp.e, &gp.w};
             for (int p = 0; p < ePointParamCount; ++p) {
                 Double2DParam* param = _points[g][p][layout.slots[k]];
-                if ( autoKey || ( (p == handle) && (param->getNumKeys() > 0) ) ) {
+                const bool changed = (p == handle) || (handle == GridWarpOverlay::eHandleCount);
+                if ( autoKey || ( changed && (param->getNumKeys() > 0) ) ) {
                     param->setValueAtTime(time, values[p]->x, values[p]->y);
-                } else if (p == handle) {
+                } else if (changed) {
                     param->setValue(values[p]->x, values[p]->y);
                 }
             }
@@ -2332,6 +2345,7 @@ public:
         addParamToSlaveTo( effect->fetchIntParam(kParamGridRows) );
         addParamToSlaveTo( effect->fetchStringParam(kParamGridLayout) );
         addParamToSlaveTo( effect->fetchChoiceParam(kParamTool) );
+        addParamToSlaveTo( effect->fetchBooleanParam(kParamTransformHandle) );
         addParamToSlaveTo( effect->fetchRGBParam(kParamSourceColor) );
         addParamToSlaveTo( effect->fetchRGBParam(kParamDestinationColor) );
         for (int g = 0; g < 2; ++g) {
@@ -2362,7 +2376,7 @@ private:
     enum StateEnum
     {
         eStateIdle = 0,
-        eStateDragging, // the selected points, or one tangent
+        eStateDragging, // the selected points, by one of them or by their box, or one tangent
         eStateMarquee, // our selection rectangle
         eStateBoundary, // the rectangle of Draw Boundary
     };
@@ -2373,6 +2387,9 @@ private:
         double time = 0.; // of the pen down: the keys are set there
         Hit hit; // what the pen took
         Hit other; // the same in the other grid, if it is at the same place
+        BoxHandleEnum boxHandle = GridWarpOverlay::eBoxHandleNone; // or the handle of the box that it took
+        Box box; // at pen down
+        Matrix3x3 transform; // of the points by the box, so far
         bool shift = false; // at pen down
         GridWarpOverlay::Layer layers[2]; // at pen down
         Selection selected[2]; // at pen down
@@ -2383,8 +2400,11 @@ private:
 
     void drawGrid(OverlayDraw& d, const Grid& grid, const Selection& selected, const OfxRGBColourD& colour, int gridIndex, double l,
                   const OfxPointD& pixelScale);
+    void drawBox(OverlayDraw& d, const Box& box, const Matrix3x3& m, double l, const OfxPointD& pixelScale);
+    Box selectionBox(const GridWarpOverlay::Layer layers[2], const OfxPointD& pixelScale) const;
     void drawToolLine(OverlayDraw& d, const GridWarpOverlay::Layer layers[2], double l, const OfxPointD& pixelScale);
-    void startDrag(double time, const Hit& hit, const Hit& other, bool shift, const GridWarpOverlay::Layer layers[2]);
+    void startDrag(double time, const Hit& hit, const Hit& other, BoxHandleEnum boxHandle, bool shift,
+                   const GridWarpOverlay::Layer layers[2], const OfxPointD& pixelScale);
     void moveDrag(const OfxPointD& delta);
     void selectInMarquee(double time);
     void abandon();
@@ -2397,6 +2417,7 @@ private:
     bool _penDownTrapped = false; // the last pen down was trapped: so is its pen up
     Hit _hover; // under the pen
     Hit _hoverOther; // the same in the other grid, if it is at the same place: the pen takes both
+    BoxHandleEnum _hoverBox = GridWarpOverlay::eBoxHandleNone; // the handle of the box under the pen
     std::string _refusal; // why the last pen down did nothing: shown at its pen up, which a dialog would take from the host
     LineHit _hoverLine; // the line under the pen, with the tools that take lines
     OfxPointD _penDown = {0., 0.};
@@ -2469,6 +2490,58 @@ GridWarpInteract::drawGrid(OverlayDraw& d,
     d.glEnd();
 }
 
+// The box around the selected points, if the user wants it
+Box
+GridWarpInteract::selectionBox(const GridWarpOverlay::Layer layers[2],
+                               const OfxPointD& pixelScale) const
+{
+    if ( (_plugin->getTool() != eToolEdit) || !_plugin->showsTransformHandle() ) {
+        return Box();
+    }
+
+    return GridWarpOverlay::selectionBox(layers, _plugin->overlaySelection(), pixelScale);
+}
+
+// The box, moved by m: its sides, a cross at its centre, its handles, and a line to the rotation handle
+void
+GridWarpInteract::drawBox(OverlayDraw& d,
+                          const Box& box,
+                          const Matrix3x3& m,
+                          double l,
+                          const OfxPointD& pixelScale)
+{
+    const auto at = [&](BoxHandleEnum h) { return GridWarpMesh::mapPoint( m, GridWarpOverlay::boxHandlePosition(box, h) ); };
+    const Point center = at(GridWarpOverlay::eBoxHandleCenter);
+    const double cross = 2. * kOverlayPointSize;
+
+    d.glColor3d(0.8 * l, 0.8 * l, 0.8 * l);
+    d.glBegin(GL_LINES);
+    const auto line = [&d](const Point& a, const Point& b) {
+        d.glVertex2d(a.x, a.y);
+        d.glVertex2d(b.x, b.y);
+    };
+    line( at(GridWarpOverlay::eBoxHandleSouthWest), at(GridWarpOverlay::eBoxHandleSouthEast) );
+    line( at(GridWarpOverlay::eBoxHandleSouthEast), at(GridWarpOverlay::eBoxHandleNorthEast) );
+    line( at(GridWarpOverlay::eBoxHandleNorthEast), at(GridWarpOverlay::eBoxHandleNorthWest) );
+    line( at(GridWarpOverlay::eBoxHandleNorthWest), at(GridWarpOverlay::eBoxHandleSouthWest) );
+    line( at(GridWarpOverlay::eBoxHandleNorth), at(GridWarpOverlay::eBoxHandleRotate) );
+    line( {center.x - cross * pixelScale.x, center.y}, {center.x + cross * pixelScale.x, center.y} );
+    line( {center.x, center.y - cross * pixelScale.y}, {center.x, center.y + cross * pixelScale.y} );
+    d.glEnd();
+    const BoxHandleEnum taken = (_state == eStateDragging) ? _drag.boxHandle : _hoverBox;
+    d.glBegin(GL_POINTS);
+    for (int h = GridWarpOverlay::eBoxHandleCenter; h < GridWarpOverlay::eBoxHandleCount; ++h) {
+        const Point p = at( static_cast<BoxHandleEnum>(h) );
+        if (h == taken) {
+            d.glColor3d(0., 1. * l, 0.);
+        } else {
+            d.glColor3d(0.8 * l, 0.8 * l, 0.8 * l);
+        }
+        d.glVertex2d(p.x, p.y);
+    }
+    d.glEnd();
+}
+
 // The line that a click would add, in green (Insert), or remove, in red (Delete)
 void
 GridWarpInteract::drawToolLine(OverlayDraw& d,
@@ -2527,6 +2600,18 @@ GridWarpInteract::draw(const DrawArgs &args)
         colours[g] = _plugin->overlayColour(g);
     }
 
+    // the box follows the drag of the points; it is hidden while a tangent is dragged or points are selected
+    Box box;
+    Matrix3x3 boxTransform(1., 0., 0., 0., 1., 0., 0., 0., 1.);
+    if (dragging) {
+        if ( !_drag.hit.valid() || (_drag.hit.handle == GridWarpOverlay::eHandlePoint) ) {
+            box = _drag.box;
+            boxTransform = _drag.transform;
+        }
+    } else if (_state == eStateIdle) {
+        box = selectionBox(layers, args.pixelScale);
+    }
+
     // how much to translate GL_PROJECTION to get exactly one pixel on screen (0 for a degenerate viewport or projection)
     OfxPointD shadow;
     {
@@ -2559,6 +2644,10 @@ GridWarpInteract::draw(const DrawArgs &args)
             d.glTranslated(direction * shadow.x, -direction * shadow.y, 0);
             d.glMatrixMode(GL_MODELVIEW);
         }
+        // under the points, which the pen takes first
+        if (box.valid) {
+            drawBox(d, box, boxTransform, l, args.pixelScale);
+        }
         for (int g = 0; g < 2; ++g) {
             if (layers[g].visible) {
                 drawGrid(d, dragging ? edited[g] : layers[g].display, selected[g], colours[g], g, l, args.pixelScale);
@@ -2581,18 +2670,23 @@ GridWarpInteract::draw(const DrawArgs &args)
     return true;
 }
 
-// The drag of hit, and of other if it is valid (the same point or tangent of the other grid)
+// The drag of hit, and of other if it is valid (the same point or tangent of the other grid), or of a handle of the box
 void
 GridWarpInteract::startDrag(double time,
                             const Hit& hit,
                             const Hit& other,
+                            BoxHandleEnum boxHandle,
                             bool shift,
-                            const GridWarpOverlay::Layer layers[2])
+                            const GridWarpOverlay::Layer layers[2],
+                            const OfxPointD& pixelScale)
 {
     _state = eStateDragging;
     _drag.time = time;
     _drag.hit = hit;
     _drag.other = other;
+    _drag.boxHandle = boxHandle;
+    _drag.box = selectionBox(layers, pixelScale);
+    _drag.transform = Matrix3x3(1., 0., 0., 0., 1., 0., 0., 0., 1.);
     _drag.shift = shift;
     _drag.moved = false;
     const Selection* selection = _plugin->overlaySelection();
@@ -2602,7 +2696,7 @@ GridWarpInteract::startDrag(double time,
         _drag.grids[g] = layers[g].grid;
         if (!layers[g].editable) {
             _drag.edited[g].clear();
-        } else if (hit.handle == GridWarpOverlay::eHandlePoint) {
+        } else if ( !hit.valid() || (hit.handle == GridWarpOverlay::eHandlePoint) ) {
             _drag.edited[g] = selection[g];
         } else {
             _drag.edited[g].assign(selection[g].size(), false);
@@ -2617,12 +2711,16 @@ GridWarpInteract::startDrag(double time,
 void
 GridWarpInteract::moveDrag(const OfxPointD& delta)
 {
+    const bool byBox = (_drag.boxHandle > GridWarpOverlay::eBoxHandleCenter); // a scale or a rotation
+    _drag.transform = GridWarpOverlay::boxTransform(_drag.box, byBox ? _drag.boxHandle : GridWarpOverlay::eBoxHandleCenter, delta,
+                                                    /*uniform=*/ _plugin->isShiftDown());
     for (int g = 0; g < 2; ++g) {
         const Selection& edited = _drag.edited[g];
         if ( std::find(edited.begin(), edited.end(), true) == edited.end() ) {
             continue;
         }
-        _drag.grids[g] = (_drag.hit.handle == GridWarpOverlay::eHandlePoint) ?
+        _drag.grids[g] = byBox ? GridWarpOverlay::transformPoints(_drag.layers[g], edited, _drag.transform) :
+                         (_drag.hit.handle == GridWarpOverlay::eHandlePoint) ?
                          GridWarpOverlay::dragPoints(_drag.layers[g], edited, delta) :
                          GridWarpOverlay::dragTangent(_drag.layers[g], _drag.hit.point, _drag.hit.handle, delta);
     }
@@ -2645,6 +2743,7 @@ GridWarpInteract::abandon()
 {
     _state = eStateIdle;
     _hover = _hoverOther = Hit();
+    _hoverBox = GridWarpOverlay::eBoxHandleNone;
     _hoverLine = LineHit();
     _refusal.clear();
     _penDownTrapped = false;
@@ -2692,9 +2791,10 @@ GridWarpInteract::penMotion(const PenArgs &args)
              ( hover.valid() && !_plugin->lineRefusal(args.time, hover).empty() ) ) {
             hover = LineHit();
         }
-        if ( (hover != _hoverLine) || _hover.valid() ) {
+        if ( (hover != _hoverLine) || _hover.valid() || (_hoverBox != GridWarpOverlay::eBoxHandleNone) ) {
             _hoverLine = hover;
             _hover = _hoverOther = Hit();
+            _hoverBox = GridWarpOverlay::eBoxHandleNone;
             _plugin->redrawOverlays();
         }
 #ifdef OFX_EXTENSIONS_NATRON
@@ -2705,14 +2805,18 @@ GridWarpInteract::penMotion(const PenArgs &args)
     }
     const Hit hover = GridWarpOverlay::hitTest(layers, _plugin->overlaySelection(), _pen, args.pixelScale, kOverlayPointTolerance);
     const Hit hoverOther = GridWarpOverlay::coincidentHit(layers, hover, args.pixelScale);
-    if ( (hover != _hover) || (hoverOther != _hoverOther) ) {
+    // the points and the tangents come before the box
+    const BoxHandleEnum hoverBox = hover.valid() ? GridWarpOverlay::eBoxHandleNone :
+                                   GridWarpOverlay::hitBox(selectionBox(layers, args.pixelScale), _pen, args.pixelScale, kOverlayPointTolerance);
+    if ( (hover != _hover) || (hoverOther != _hoverOther) || (hoverBox != _hoverBox) ) {
+        _hoverBox = hoverBox;
         _hover = hover;
         _hoverOther = hoverOther;
         _plugin->redrawOverlays();
     }
 #ifdef OFX_EXTENSIONS_NATRON
     // does nothing on the hosts without interact cursors
-    setCursor(_hover.valid() ? kOfxInteractCursorMove : kOfxInteractCursorDefault);
+    setCursor( ( _hover.valid() || (_hoverBox != GridWarpOverlay::eBoxHandleNone) ) ? kOfxInteractCursorMove : kOfxInteractCursorDefault );
 #endif
 
     return false;
@@ -2771,6 +2875,14 @@ GridWarpInteract::penDown(const PenArgs &args)
     const Hit hit = GridWarpOverlay::hitTest(layers, selection, _pen, args.pixelScale, kOverlayPointTolerance);
     const bool shift = _plugin->isShiftDown();
     if ( !hit.valid() ) {
+        const BoxHandleEnum boxHandle = GridWarpOverlay::hitBox(selectionBox(layers, args.pixelScale), _pen, args.pixelScale, kOverlayPointTolerance);
+        if (boxHandle != GridWarpOverlay::eBoxHandleNone) {
+            _penDownTrapped = true;
+            startDrag(args.time, Hit(), Hit(), boxHandle, shift, layers, args.pixelScale);
+            _plugin->redrawOverlays();
+
+            return true;
+        }
         if ( _plugin->hostDrawsSelectionRectangle() || ( !layers[0].editable && !layers[1].editable ) ) {
             return false;
         }
@@ -2808,7 +2920,7 @@ GridWarpInteract::penDown(const PenArgs &args)
         }
     }
     if (drag) {
-        startDrag(args.time, hit, other, shift, layers);
+        startDrag(args.time, hit, other, GridWarpOverlay::eBoxHandleNone, shift, layers, args.pixelScale);
     }
     _plugin->redrawOverlays();
 
@@ -2828,7 +2940,7 @@ GridWarpInteract::penUp(const PenArgs &args)
         }
     }
     const bool edited = (_state == eStateDragging) && _drag.moved;
-    if ( (_state == eStateDragging) && !_drag.moved && !_drag.shift && (_drag.hit.handle == GridWarpOverlay::eHandlePoint) ) {
+    if ( (_state == eStateDragging) && !_drag.moved && !_drag.shift && _drag.hit.valid() && (_drag.hit.handle == GridWarpOverlay::eHandlePoint) ) {
         // a click, which selects that point alone (at pen up: the pen down may start a drag of the whole selection)
         _plugin->clearOverlaySelection();
         for (const Hit& h : {_drag.hit, _drag.other}) {
@@ -2844,7 +2956,8 @@ GridWarpInteract::penUp(const PenArgs &args)
     _state = eStateIdle;
     _penDownTrapped = false;
     if (edited) {
-        _plugin->setOverlayEdit(_drag.time, _drag.grids, _drag.edited, _drag.hit.handle);
+        _plugin->setOverlayEdit( _drag.time, _drag.grids, _drag.edited, (_drag.boxHandle > GridWarpOverlay::eBoxHandleCenter) ?
+                                 GridWarpOverlay::eHandleCount : _drag.hit.handle );
     }
     if (boundary) {
         _plugin->drawBoundary(args.time, _penDown, _pen);
@@ -2890,8 +3003,9 @@ GridWarpInteract::loseFocus(const FocusArgs & /*args*/)
 {
     if (_state != eStateIdle) {
         cancel();
-    } else if ( _hover.valid() || _hoverLine.valid() ) {
+    } else if ( _hover.valid() || _hoverLine.valid() || (_hoverBox != GridWarpOverlay::eBoxHandleNone) ) {
         _hover = _hoverOther = Hit(); // the pen is no longer there
+        _hoverBox = GridWarpOverlay::eBoxHandleNone;
         _hoverLine = LineHit();
         _plugin->redrawOverlays();
     }
@@ -3375,6 +3489,8 @@ GridWarpPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         }
     }
     defineBoolean(desc, page, nullptr, kParamAutoKey, kParamAutoKeyLabel, kParamAutoKeyHint,
+                  /*def=*/ true, /*animates=*/ false, /*evaluateOnChange=*/ false);
+    defineBoolean(desc, page, nullptr, kParamTransformHandle, kParamTransformHandleLabel, kParamTransformHandleHint,
                   /*def=*/ true, /*animates=*/ false, /*evaluateOnChange=*/ false);
     // Options: the colours of the grids in the viewer
     {

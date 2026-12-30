@@ -383,6 +383,62 @@ testResampled()
 }
 
 void
+testBox()
+{
+    Layer layers[2] = {Layer(), layerOf(kGrid, kIdentity)};
+    Selection selected[2] = {Selection(), none(kGrid)};
+    const OfxPointD unit = {1., 1.};
+    const auto apply = [](const Matrix3x3& m, double x, double y) { return GridWarpMesh::mapPoint(m, {x, y}); };
+
+    check(!selectionBox(layers, selected, unit).valid, "no box around nothing");
+    selected[1][kInner] = true;
+    check(!selectionBox(layers, selected, unit).valid, "nor around one point");
+    layers[0] = layers[1];
+    selected[0] = selected[1];
+    check(!selectionBox(layers, selected, unit).valid, "nor around one point of both grids at the same place");
+    selected[1][kInner + 5] = true; // (100, 100) and (200, 200)
+    const Box box = selectionBox(layers, selected, {2., 1.});
+    check(box.valid && box.center.x == 150. && box.center.y == 150. && box.half.x == 90. && box.half.y == 70., "a box around two points, 20 screen pixels away");
+    layers[1].editable = false;
+    check(!selectionBox(layers, selected, unit).valid, "a locked grid has no box");
+
+    for (int h = eBoxHandleCenter; h < eBoxHandleCount; ++h) {
+        const BoxHandleEnum handle = static_cast<BoxHandleEnum>(h);
+        const Point p = boxHandlePosition(box, handle);
+        check(hitBox(box, {p.x + 5., p.y - 5.}, unit, kTolerance) == handle, "the handle " + std::to_string(h) + " under the pen");
+        const Matrix3x3 same = boxTransform(box, handle, {0., 0.}, false);
+        const Point q = apply(same, 100., 200.);
+        check(isNear(q.x, 100.) && isNear(q.y, 200.), "a handle that didn't move changes nothing");
+        if (h > eBoxHandleRotate) { // the scaled handle is under the pen, along the sides that it is on
+            const Point s = apply(boxTransform(box, handle, {7., -4.}, false), p.x, p.y);
+            check( isNear(s.x, (p.x == 150.) ? 150. : p.x + 7.) && isNear(s.y, (p.y == 150.) ? 150. : p.y - 4.), "a scale" );
+            const Matrix3x3 u = boxTransform(box, handle, {7., -4.}, true);
+            check(isNear( u(0, 0), u(1, 1) ) && u(0, 0) != 1., "a uniform scale");
+        }
+        const Point c = apply(boxTransform(box, handle, {7., -4.}, false), 150., 150.);
+        check(h == eBoxHandleCenter ? (c.x == 157. && c.y == 146.) : (isNear(c.x, 150.) && isNear(c.y, 150.)), "about the centre");
+    }
+    check(hitBox(box, {180., 180.}, unit, kTolerance) == eBoxHandleNone, "nothing inside the box");
+    // a quarter of a turn to the left
+    const Point p = apply(boxTransform(box, eBoxHandleRotate, {-box.rotateY, -box.rotateY}, false), 160., 150.);
+    check(isNear(p.x, 150.) && isNear(p.y, 160.), "a rotation");
+
+    // the points and their tangents, through the transform of the grid
+    const Matrix3x3 m(2., 0.5, 30., -0.25, 0.5, -20., 0., 0., 1.), turn = boxTransform(box, eBoxHandleRotate, {-50., 10.}, false);
+    const Layer moved = layerOf(kGrid, m);
+    Selection points = none(kGrid);
+    points[2] = true;
+    const Grid g = transformPoints(moved, points, turn);
+    const Grid display = GridWarpMesh::transformed(g, m), expected = GridWarpMesh::transformed(moved.display, turn);
+    for (int h = eHandlePoint; h <= eHandleWest; ++h) {
+        const HandleEnum handle = static_cast<HandleEnum>(h);
+        const Point a = handlePosition(display.pts[2], handle), b = handlePosition(expected.pts[2], handle);
+        check(isNear(a.x, b.x) && isNear(a.y, b.y), "the box turns a point and its tangents");
+    }
+    check(g.pts[3].p.x == kGrid.pts[3].p.x && g.pts[3].e.x == kGrid.pts[3].e.x, "and no other point");
+}
+
+void
 testHitLine()
 {
     const Matrix3x3 m(2., 0.5, 30., -0.25, 0.5, -20., 0., 0., 1.);
@@ -438,6 +494,7 @@ main()
     testDrag( "perspective", Matrix3x3(1., 0.1, 5., 0., 1.2, 3., 1e-3, 5e-4, 1.) );
     testGridLines();
     testResampled();
+    testBox();
     testHitLine();
     testLayout();
 

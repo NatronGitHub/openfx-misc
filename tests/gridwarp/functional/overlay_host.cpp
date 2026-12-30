@@ -1875,6 +1875,61 @@ testRandomEdits(Plugin* plugin,
     }
 }
 
+// the box around two selected points or more
+void
+testTransformHandle(Plugin* plugin)
+{
+    Session s(plugin);
+    Overlay& o = *s.overlay;
+
+    o.click(kX, kY);
+    o.motion(10., 200.);
+    o.draw();
+    const int lines = o.count(kOfxDrawPrimitiveLines), points = o.count(kOfxDrawPrimitiveRectangle);
+    o.shift = true;
+    o.click(kX + kDX, kY); // the points 12 and 13: the box is 20 pixels around them
+    o.shift = false;
+    o.motion(10., 200.);
+    o.draw();
+    check(o.count(kOfxDrawPrimitiveLines) > lines && o.count(kOfxDrawPrimitiveRectangle) == points + 4 + 10, "two selected points have a box with 10 handles");
+    const auto grey = [](const Overlay::Primitive& p) { return p.colour.r == 0.8f && p.colour.g == 0.8f && p.colour.b == 0.8f; };
+    check(!o.primitives.empty() && grey( o.primitives.front() ) && !grey( o.primitives.back() ), "drawn under the points, which the pen takes first");
+    s.set("transformHandle", false);
+    o.draw();
+    check(o.count(kOfxDrawPrimitiveRectangle) == points + 4, "not without Transform Handle");
+    s.set("transformHandle", true);
+
+    // turned to the left by a quarter of a turn, about (480, 288), by the handle 45 pixels above
+    const double cx = kX + kDX / 2.;
+    o.time = 5.;
+    s.effect->blocks = 0;
+    check(o.down(cx, kY + 45.) && o.motion(cx - 45., kY), "a drag of the rotation handle");
+    o.draw();
+    check(linesThrough(o, cx, kY - kDX / 2.) == 2 && s.effect->changes == 0, "is drawn");
+    o.up(cx - 45., kY);
+    check(s.effect->blocks == 1 && s.effect->changesOutOfBlock == 0, "one edit block");
+    check(is(s.at("destination_p12"), cx, kY - kDX / 2.) && is(s.at("destination_p13"), cx, kY + kDX / 2.), "the points turn");
+    check(is(s.at("destination_e12"), 0., kDX / 3.) && is(s.at("destination_n13"), -48., 0.), "and their tangents");
+    check(s.keys("destination_w13") == 1 && s.keys("destination_p11") == 0, "Auto Key keys them");
+
+    // scaled by 2 along y, by the handle above, 20 pixels away; without Auto Key: the animated params get a key
+    s.set("autoKey", false);
+    o.time = 9.;
+    const double top = kDX / 2. + 20.;
+    o.drag(cx, kY + top, 30., top);
+    check(is(s.at("destination_p13", 9.), cx, kY + kDX) && is(s.at("destination_e12", 9.), 0., 2. * kDX / 3.), "a scale along y");
+    check(is(s.at("destination_n13", 9.), -48., 0.) && s.keys("destination_n13") == 2, "without Auto Key, all the params of the points are set");
+    // moved by the centre: the tangents are not
+    o.drag(cx, kY, 5., 6.);
+    check(is(s.at("destination_p13", 9.), cx + 5., kY + kDX + 6.) && is(s.at("destination_e12", 9.), 0., 2. * kDX / 3.), "a move");
+    s.effect->changes = 0;
+    o.click(cx + 5., kY + 6.);
+    check(s.effect->changes == 0, "a click on a handle changes nothing");
+    o.motion(10., 200.);
+    o.draw();
+    check(o.count(1.f, 0.75f, 0.f) == 2, "nor the selection");
+}
+
 // the points are not in the panel, but the host's curve editor can edit their keys: secret and enabled. The other
 // internal params are disabled too: only the plug-in and scripts set them.
 void
@@ -2128,6 +2183,7 @@ main(int argc,
         testSubdivide(plugin);
         testDrawBoundary(plugin);
         testRandomEdits(plugin, {29, 61, 66, 83, 144, 278});
+        testTransformHandle(plugin);
         testHiddenParams(plugin);
         testAutoVisible(plugin);
         testTransition(plugin);
@@ -2145,6 +2201,7 @@ main(int argc,
         testDelete(plugin);
         testSubdivide(plugin);
         testDrawBoundary(plugin);
+        testTransformHandle(plugin);
     } else {
         testOpenGL(plugin);
     }
