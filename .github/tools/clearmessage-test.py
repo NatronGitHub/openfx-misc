@@ -48,6 +48,7 @@ PLUGINS = {
     "Distortion/Distortion.cpp": [("net.sf.openfx.IDistort", None),
                                   ("net.sf.openfx.STMap", None),
                                   ("net.sf.openfx.LensDistortion", None)],
+    "Distortion/GridWarp.cpp": [("net.sf.openfx.GridWarp", None)],
     "FrameBlend/FrameBlend.cpp": [("net.sf.openfx.FrameBlend", None)],
     "GodRays/GodRays.cpp": [("net.sf.openfx.GodRays", None)],
     "Keyer/Keyer.cpp": [("net.sf.openfx.KeyerPlugin", None)],

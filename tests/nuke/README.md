@@ -62,6 +62,11 @@ and they are separate from openfx-misc's own tests (`.github/tools`).
   `PYTHONPATH`), without Nuke; it is skipped without `ofxh`. Its functional
   cases, with no reference, cover the integer depths, Alpha inputs, an
   infinite region of definition and a refused fetch.
+- `test_gridwarp_host.py`: GridWarp on the same `ofxh` host, without a
+  reference: what hostDemo can't run (the transition context, draft tiles
+  whose inputs are cropped to the region of interest) and a few render
+  rules (a mask without an image, Output Destination, Morph with Mix 0);
+  skipped without `ofxh`.
 
 A case that matches is a plain test. A known difference is a strict
 expected failure whose reason is the GitHub issue that records it (label
