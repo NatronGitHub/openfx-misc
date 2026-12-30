@@ -33,10 +33,10 @@ CASES += [
          input="ramp", tolerance=1e-4),
     case("Grade white clamp", ("Grade", {"white_clamp": True}),
          (ofx_id("GradePlugin"), {"clampWhite": 1}), input="ramp"),
-    # Fringe: the effect only at the edge of the mask, 4 m (1 - m); with
-    # Invert Mask, the reference's 1 - 4 m (1 - m) for m in [0, 1), 1 below
-    # 0 and none where m >= 1 is a documented difference (see KNOWN): ours
-    # is 1 - 4 c (1 - c), with c the mask clamped to [0, 1]
+    # Fringe: the effect only at the edge of the mask, v = 4 m (1 - m), or
+    # 1 - 4 m (1 - m) with Invert Mask, on the raw mask m; the weight is
+    # v x Mix clamped to [0, 1] on both sides. The reference's row ends
+    # with Invert Mask are a documented difference (see KNOWN)
     case("Grade fringe on a mask", ("Grade", dict(MASKED, multiply=2.,
                                                   fringe=True)),
          (ofx_id("GradePlugin"), {"multiply": rgba(2.), "maskFringe": 1}),
@@ -60,6 +60,24 @@ CASES += [
                                   "maskInvert": 1}),
          nuke_inputs=["ramp", "mask_beyond"],
          clips={"Source": "ramp", "Mask": "mask_beyond"}),
+    # with Mix 0.5, the weight is 0.72 at a mask of -0.1 and 1 at -0.5 and
+    # 1.5: Fringe applies to the raw mask, not to the mask clamped to [0, 1]
+    # (0.5 on all three)
+    case("Grade fringe on an inverted mask, mix 0.5, mask -0.5 to 1.5",
+         ("Grade", dict(MASKED, multiply=2., fringe=True, invert_mask=True,
+                        mix=.5)),
+         (ofx_id("GradePlugin"), {"multiply": rgba(2.), "maskFringe": 1,
+                                  "maskInvert": 1, "mix": .5}),
+         nuke_inputs=["ramp", "mask_beyond"],
+         clips={"Source": "ramp", "Mask": "mask_beyond"}),
+    case("Grade fringe on an inverted mask, mix 0.5, mask -0.5 to 1.5 in "
+         "the middle",
+         ("Grade", dict(MASKED, multiply=2., fringe=True, invert_mask=True,
+                        mix=.5)),
+         (ofx_id("GradePlugin"), {"multiply": rgba(2.), "maskFringe": 1,
+                                  "maskInvert": 1, "mix": .5}),
+         nuke_inputs=["ramp", "mask_beyond_middle"],
+         clips={"Source": "ramp", "Mask": "mask_beyond_middle"}),
     case("Grade multiply 2 on a mask", ("Grade", dict(MASKED, multiply=2.)),
          (ofx_id("GradePlugin"), {"multiply": rgba(2.)}),
          nuke_inputs=["ramp", "mask"], clips={"Source": "ramp",
@@ -112,20 +130,23 @@ CASES += [
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].
 KNOWN = {
     DOCUMENTED: [
-        # Fringe with Invert Mask: the reference's weight is 1 - 4m(1-m)
-        # for a mask m in [0, 1), 1 below 0 (the -0.5 to 1.5 case matches
-        # there) and 0 where the mask is 1 or more: inside the mask the
-        # effect is absent, with a hard edge where the soft edge reaches 1
-        # (a defect). Ours (ofxsMaskFringe) is 1 - 4c(1-c) for every m,
-        # with c the mask clamped to [0, 1], so the effect applies fully
-        # inside the mask. The 256 of the 1024 compared pixels where the
-        # mask is 1 differ, by the whole effect, and the other pixels
-        # match: at x=31, y=9, both Grade cases give 2.9375 where ours
-        # gives 5.875 (up to 2.94), Exposure stops 1 the same values (1
-        # relative), and at x=31, y=0 Copy rgba gives -0.9375 where ours
-        # gives 2.9375 (up to 3.88).
+        # Fringe with Invert Mask: both sides weigh the effect by
+        # 1 - 4m(1-m), on the raw mask m, times Mix, clamped to [0, 1]
+        # (ofxsMaskClampedWeight), but the reference gives 0, no effect, on
+        # the runs of masks of 1 or more that touch the start or the end of
+        # a row (a defect, not copied), where its own rule, which it follows
+        # on the same values away from the ends (the case "in the middle",
+        # which matches), gives 1 or more. In these cases the masks of 1 or
+        # more are the last 8 columns: those 256 of the 1024 compared
+        # pixels differ, by the whole effect, and the other pixels match.
+        # At x=31, y=9, the three Grade cases give 2.9375 where ours gives
+        # 5.875 (up to 2.94), Exposure stops 1 the same values (1 relative),
+        # and at x=31, y=0 Copy rgba gives -0.9375 where ours gives 2.9375
+        # (up to 3.88).
         ("Grade fringe on an inverted mask", twin(259, 3.0)),
-        ("Grade fringe on an inverted mask -0.5 to 1.5", twin(259, 3.0))],
+        ("Grade fringe on an inverted mask -0.5 to 1.5", twin(259, 3.0)),
+        ("Grade fringe on an inverted mask, mix 0.5, mask -0.5 to 1.5",
+         twin(259, 3.0))],
 }
 
 # Parameter order (test_param_order.py).

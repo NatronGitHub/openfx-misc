@@ -59,6 +59,10 @@ tests+=(
     # peak, 0.893), a mask of -0.5 the checker (in [0, 1]); unclamped, the peak is 0.84 and -0.5 leaves [0, 1]
     "CImgBlur mask 1.5|net.sf.cimg.CImgBlur|filter|float|range=0,1+max=0.893,0.893,0.893,0.893+tol=1e-3||-i Source=checker:8 -i Mask=solid:1.5,1.5,1.5,1.5 size=5,5 expandRoD=0"
     "CImgBlur mask -0.5|net.sf.cimg.CImgBlur|filter|float|range=0,1||-i Source=checker:8 -i Mask=solid:-0.5,-0.5,-0.5,-0.5 size=5,5 expandRoD=0"
+    # Fringe is computed on the unclamped mask, then Invert Mask, Mix and the clamp apply (on the GPU too: CI also
+    # renders this case with OpenCL). The mask of -0.1 weighs (1 - 4 x -0.1 x 1.1) x 0.5 = 0.72: the peak is
+    # 1 - 0.72 x (1 - 0.893) = 0.923 (0.946 with a mask clamped first, which weighs 0.5)
+    "CImgBlur fringe inverted mask -0.1, mix 0.5|net.sf.cimg.CImgBlur|filter|float|range=0,1+max=0.923,0.923,0.923,0.923+tol=1e-3||-i Source=checker:8 -i Mask=solid:-0.1,-0.1,-0.1,-0.1 maskInvert=1 maskFringe=1 mix=0.5 size=5,5 expandRoD=0"
     "CImgBlur 4 mask 1.5|net.sf.cimg.CImgBlur|filter|float|range=0,1+max=0.779,0.779,0.779,0.779+tol=1e-3||-m 4 -i Source=checker:8 -i Mask=solid:1.5,1.5,1.5,1.5 size=5,5 expandRoD=0"
 
     # The reference (un)premult rule (openfx-supportext#414): with (Un)premult, Blur 5 blurs the unpremultiplied colour

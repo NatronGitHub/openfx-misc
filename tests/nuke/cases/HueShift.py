@@ -1,6 +1,6 @@
 """The compatibility cases of HueShift (net.sf.openfx.HueShift)."""
 
-from cases.common import DOCUMENTED, MASKED, case, ofx_id
+from cases.common import DOCUMENTED, HEIGHT, MASKED, case, ofx_id
 
 CASES = []
 
@@ -73,14 +73,29 @@ CASES += [
          nuke_inputs=["hues", "mask"], clips={"Source": "hues",
                                               "Mask": "mask"},
          tolerance=HUESHIFT_TOLERANCE),
-    # Mask From Input: the alpha of Ba (-0.5 to 1.44 along x, clamped), over
-    # the Mask input; its red (-1 to 3 along y, clamped), inverted. Inject
+    # Mask From Input: the alpha of Ba (-0.5 to 1.44 along x), over the Mask
+    # input; its red (-1 to 3 along y), inverted; the weight, mask x Mix, is
+    # clamped to [0, 1], not the mask. The Fringe case leaves out the masks of
+    # 1 or more, at the end of the rows (see KNOWN in cases/Grade.py). Inject
     # writes the mask.a layer, which these cases don't compare.
     case("HueShift hue rotation 90, mask from input alpha",
          ("HueShift", {"hue_rotation": 90, "maskChannelInput": "rgba.alpha"}),
          (HUESHIFT, {"hueRotation": 90, "maskChannelInput": "A"}),
          nuke_inputs=["Ba", "mask"], clips={"Source": "Ba", "Mask": "mask"},
          channels="rgba", tolerance=HUESHIFT_TOLERANCE),
+    case("HueShift hue rotation 90, mask from input alpha, mix 0.5",
+         ("HueShift", {"hue_rotation": 90, "maskChannelInput": "rgba.alpha",
+                       "mix": .5}),
+         (HUESHIFT, {"hueRotation": 90, "maskChannelInput": "A", "mix": .5}),
+         input="Ba", channels="rgba", tolerance=HUESHIFT_TOLERANCE),
+    case("HueShift hue rotation 90, fringe on the inverted mask from input "
+         "alpha, mix 0.5",
+         ("HueShift", {"hue_rotation": 90, "maskChannelInput": "rgba.alpha",
+                       "invert_mask": True, "fringe": True, "mix": .5}),
+         (HUESHIFT, {"hueRotation": 90, "maskChannelInput": "A",
+                     "maskInvert": 1, "maskFringe": 1, "mix": .5}),
+         input="Ba", channels="rgba", region=(0, 0, 24, HEIGHT),
+         tolerance=HUESHIFT_TOLERANCE),
     case("HueShift hue rotation 90, mask from input red, inverted",
          ("HueShift", {"hue_rotation": 90, "maskChannelInput": "rgba.red",
                        "invert_mask": True}),
@@ -120,6 +135,15 @@ CASES += [
          (HUESHIFT, {"hueRotation": 90, "maskInvert": 1}),
          nuke_inputs=["hues", "mask"], clips={"Source": "hues",
                                               "Mask": "mask"},
+         tolerance=HUESHIFT_TOLERANCE),
+    case("HueShift hue rotation 90, fringe on an inverted mask, mix 0.5, "
+         "mask -0.5 to 1.5 in the middle",
+         ("HueShift", dict(MASKED, hue_rotation=90, fringe=True,
+                           invert_mask=True, mix=.5)),
+         (HUESHIFT, {"hueRotation": 90, "maskFringe": 1, "maskInvert": 1,
+                     "mix": .5}),
+         nuke_inputs=["hues", "mask_beyond_middle"],
+         clips={"Source": "hues", "Mask": "mask_beyond_middle"},
          tolerance=HUESHIFT_TOLERANCE),
     # Opposite infinities, (-inf, inf, 0.25) from the (Un)premult of a tiny
     # alpha: the reference renders NaN in red, green and blue of all 16

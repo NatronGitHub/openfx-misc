@@ -994,6 +994,21 @@ IMAGES["mask_beyond"] = {
 }
 
 
+def _mask_beyond_middle(x, y):
+    del y  # along x
+    return (-.5 + 2. * min(x, WIDTH - 1 - x) / (WIDTH / 2 - 1.),) * 4
+
+
+# The same range, from -0.5 at both ends of the rows to 1.5 in the two middle
+# columns: its values of 1 or more don't touch the ends of the rows (Fringe
+# with Invert Mask, see KNOWN in cases/Grade.py).
+IMAGES["mask_beyond_middle"] = {
+    "nuke": ("-0.5 + 2 * min(x, %d - x) / %d" % (WIDTH - 1, WIDTH // 2 - 1),)
+            * 4,
+    "py": _mask_beyond_middle,
+}
+
+
 def _hash_holdout(x, y):
     return _hash(x, y)[:3] + (1. if (x * y + x) % 5 == 0 else 0.,)
 
@@ -1215,7 +1230,7 @@ _DB_KNOBS = {"BlurType": "type", "holdout": "holdout", "BlurLength": "length",
              "BlurAngle": "angle", "UseTarget": "useTarget",
              "Samples": "samples", "PixelAspect": "pixelAspect",
              "Quality": "quality", "pixeloffset": "pixelOffset", "mix": "mix",
-             "invert_mask": "maskInvert"}
+             "invert_mask": "maskInvert", "fringe": "maskFringe"}
 
 _DB_VALUES = {"zoom": "Zoom", "radial": "Radial", "linear": "Linear",
               "rgba.red": "R", "rgba.green": "G", "rgba.blue": "B",

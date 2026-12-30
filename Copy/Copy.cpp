@@ -381,14 +381,14 @@ private:
                 const float w = s.premult ?
                                 ofxsPremultReferenceFactor(read(_weightImg, _weightIndex, x, y) / maxValue, s.premultInvert) :
                                 1.f;
-                // the mask: as it is (Inject), then clamped to [0, 1] (also NaN gives 0), inverted or its fringe
+                // the mask: as it is (Inject); the weight of the copy is that of the shared mask functions
+                // (ofxsMaskMixWeight), on the raw mask (NaN gives 0), its product with Mix clamped to [0, 1]
                 const bool masked = (_maskIndex >= 0);
                 const float maskValue = masked ? read(_maskImg, _maskIndex, x, y) : 0.f;
-                float m = 1.f;
-                if (masked) {
-                    m = (std::max)( 0.f, (std::min)(maskValue / maxValue, 1.f) );
-                    m = s.maskFringe ? ofxsMaskFringe(m, s.maskInvert) : (s.maskInvert ? 1.f - m : m);
-                }
+                const float weight = masked ?
+                                     ofxsMaskClampedWeight(clampToFloatRange(maskValue / maxValue), s.maskInvert, s.maskFringe,
+                                                           mix, MaskClampEnum::eMaskClampWeight) :
+                                     mix;
 
                 PIX bPix[nComponents];
                 float tmpPix[nComponents];
@@ -412,8 +412,8 @@ private:
                         break;
                     }
                 }
-                // B where m * mix is 0, the copy where it is 1
-                ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, bPix, false, nullptr, m * mix, false, dstPix);
+                // B where the weight is 0, the copy where it is 1
+                ofxsMaskMixPix<PIX, nComponents, maxValue, true>(tmpPix, x, y, bPix, false, nullptr, weight, false, dstPix);
                 for (int k = 0; k < nComponents; ++k) {
                     if (_sources[k].kind == ChannelPlan::eKindInject) {
                         dstPix[k] = (PIX)maskValue; // not mixed

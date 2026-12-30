@@ -184,8 +184,8 @@ _glint("length 7.5, mix 0.5", {"length": 7.5, "mix": .5},
 _glint("length 7.5, masked", {"length": 7.5}, {"length": _len(7.5)}, masked=1)
 _glint("length 7.5, masked, fringe", {"length": 7.5, "fringe": 1},
        {"length": _len(7.5), "maskFringe": 1}, masked=1)
-# (Fringe with Invert Mask is the complement of Fringe, as in every plug-in:
-# see the Copy cases, DOCUMENTED)
+# (Fringe with Invert Mask is the complement of Fringe, as in every plug-in;
+# the reference's row ends differ: DOCUMENTED below)
 _glint("length 7.5, masked, invert, fringe",
        {"length": 7.5, "invert_mask": 1, "fringe": 1},
        {"length": _len(7.5), "maskInvert": 1, "maskFringe": 1},
@@ -227,15 +227,11 @@ KNOWN = {
         # Measured: 0.998 at most (x = 24, y = 12, red: the reference 0.426,
         # ours 1.423); 87 of the 1024 pixels past the tolerance.
         ("Glint defaults", twin(88, 1.)),
-        # Fringe with Invert Mask: the complement of Fringe in openfx-misc
-        # (ofxsMaskFringe), continuous at every mask value m. The reference's
-        # (the same in its Grade, Copy and Multiply, probe q4 of #794): Mix
-        # times 1 - 4 m (1 - m) for m below 1, with m not clamped, then
-        # clamped to [0, 1] (so 1 outside the mask, even at a Mix of 0.5),
-        # and 0 from m = 1 on: the inside of the mask gets no effect, its
-        # edge just below 1 the full effect, a jump that ours does not copy.
-        # Measured: 10 pixels past the tolerance, up to 1.81 (x = 24, y = 5,
-        # green: the reference 0.034, ours 1.846).
+        # Fringe with Invert Mask: the reference leaves the effect out on the
+        # masks of 1 that touch the end of the rows, a jump that ours, which
+        # applies it fully there, does not copy (the note is in
+        # cases/Grade.py). Measured: 10 pixels past the tolerance, up to
+        # 1.81 (x = 24, y = 5, green: the reference 0.034, ours 1.846).
         ("Glint length 7.5, masked, invert, fringe", twin(11, 1.9)),
         # The glint sources: at a pixel aspect ratio of 1, the reference's
         # are ours, the pixels whose Rec. 709 luminance is above Tolerance,

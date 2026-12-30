@@ -65,9 +65,11 @@ tests+=(
     "Radial 2 falloff smooth|net.sf.openfx.Radial|general|float|mean=0.1138,0.1138,0.1138,0.1138+tol=0.0005||-m 2 -i Source=none -i Mask=none bottomLeft=100,100 size=200,200 falloff=4 --frames 0 --window 187,279,188,280"
     "Radial falloff smooth|net.sf.openfx.Radial|general|float|mean=0.1088,0.1088,0.1088,0.1088+tol=0.0005||-i Source=none -i Mask=none bottomLeft=100,100 size=200,200 falloff=4 --frames 0 --window 187,279,188,280"
 
-    # Extent = Format with no Source: the RoD is the format, also when only Color 0 is not black (here with Invert)
-    "Radial 2 format invert|net.sf.openfx.Radial|general|*|nonconst+mean=0.769,0.769,0.769,0.769||-m 2 -i Source=none -i Mask=none extent=0 invert=1"
-    "Radial format invert|net.sf.openfx.Radial|general|*|nonconst||-i Source=none -i Mask=none extent=0 invert=1"
+    # Extent = Format with no Source: the RoD is the format, also when only Color 0 is not black (here with Invert).
+    # The output keeps the PAR of the project (16/15), since hostDemo has no multiple clip PARs, and the output format
+    # is the 640x480 format at that PAR: 600x480 pixels
+    "Radial 2 format invert|net.sf.openfx.Radial|general|*|nonconst+bounds=0,0,600,480+format=0,0,600,480+mean=0.769,0.769,0.769,0.769||-m 2 -i Source=none -i Mask=none extent=0 invert=1"
+    "Radial format invert|net.sf.openfx.Radial|general|*|nonconst+bounds=0,0,600,480+format=0,0,600,480||-i Source=none -i Mask=none extent=0 invert=1"
 
     # a coloured transparent Color 0 (red) is drawn outside: the output is not premultiplied
     "Radial premultiply replace red color0|net.sf.openfx.Radial|general|*|premult=UnPreMultiplied+notidentity||-i Source=file:autocrop.pfm#opaque -i Mask=none bottomLeft=10,8 size=32,16 color0=1,0,0,0 premultiply=1 replace=1"

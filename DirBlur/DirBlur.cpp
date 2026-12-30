@@ -338,6 +338,7 @@ protected:
     bool _doMasking;
     double _mix;
     bool _maskInvert;
+    bool _maskFringe; // apply the effect only at the edge of the mask
     DirBlurSettings _s;
     bool _process[4];
     OfxRectI _srcRod; // the region of definition of the Source, in pixels (the image may be a part of it)
@@ -366,6 +367,7 @@ public:
         , _doMasking(false)
         , _mix(1.)
         , _maskInvert(false)
+        , _maskFringe(false)
     {
         _srcRod.x1 = _srcRod.y1 = _srcRod.x2 = _srcRod.y2 = 0;
         _format = _srcRod;
@@ -416,7 +418,8 @@ public:
     }
 
     void setMaskImg(const Image *v,
-                    bool maskInvert) { _maskImg = v; _maskInvert = maskInvert; }
+                    bool maskInvert,
+                    bool maskFringe) { _maskImg = v; _maskInvert = maskInvert; _maskFringe = maskFringe; }
 
     void doMasking(bool v) { _doMasking = v; }
 
@@ -963,7 +966,7 @@ private:
                 PIX* dstPix) const
     {
         ofxsMaskMix<PIX, nComponents, maxValue, true>(tmpPix, x, y, _srcImg, _doMasking, _maskImg, (float)_mix, _maskInvert, dstPix,
-                                                      /*maskFringe=*/ false, MaskClampEnum::eMaskClampWeight); // mask x Mix clamped to [0, 1]
+                                                      _maskFringe, MaskClampEnum::eMaskClampWeight); // mask x Mix clamped to [0, 1]
         for (int c = 0; c < nComponents; ++c) {
             if ( !_process[nComponents == 1 ? 3 : c] ) {
                 const bool in = _srcData && (_srcBounds.x1 <= x) && (x < _srcBounds.x2) &&
@@ -1069,7 +1072,8 @@ public:
         _mix = fetchDoubleParam(kParamMix);
         _maskApply = ( ofxsMaskIsAlwaysConnected( OFX::getImageEffectHostDescription() ) && paramExists(kParamMaskApply) ) ? fetchBooleanParam(kParamMaskApply) : 0;
         _maskInvert = fetchBooleanParam(kParamMaskInvert);
-        assert(_mix && _maskInvert);
+        _maskFringe = _bare ? NULL : fetchBooleanParam(kParamMaskFringe);
+        assert( _mix && _maskInvert && (_bare || _maskFringe) );
 
         updateEnabled();
     }
@@ -1300,6 +1304,7 @@ private:
     DoubleParam* _mix;
     BooleanParam* _maskApply;
     BooleanParam* _maskInvert;
+    BooleanParam* _maskFringe; // NULL for the bare one, which has no Fringe
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1348,7 +1353,7 @@ DirBlurPlugin::setupAndProcess(DirBlurProcessorBase &processor,
         }
 # endif
         processor.doMasking(true);
-        processor.setMaskImg( mask.get(), _maskInvert->getValueAtTime(time) );
+        processor.setMaskImg( mask.get(), _maskInvert->getValueAtTime(time), _maskFringe && _maskFringe->getValueAtTime(time) );
     }
 
     // lengths are in pixels of the full image: the horizontal render scale is used, and the pixel aspect ratio
@@ -2113,7 +2118,8 @@ describeInContextDirBlur(ImageEffectDescriptor &desc,
     defineInt(desc, page, kParamQuality, kParamQualityLabel, bare ? kParamQualityBareHint : kParamQualityHint, 1, 1, 4);
     defineInt(desc, page, kParamPixelOffset, kParamPixelOffsetLabel, kParamPixelOffsetHint, 0, 0, 640);
 
-    ofxsMaskMixDescribeParams(desc, page);
+    // Fringe is on the reference's DirBlur node; its inner step has no mask
+    ofxsMaskMixDescribeParams(desc, page, /*maskFringe=*/ !bare);
 } // describeInContextDirBlur
 
 void

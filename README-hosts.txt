@@ -768,10 +768,17 @@ Caveats/Bugs (see https://github.com/NatronGitHub/openfx-misc/issues/66):
     given to the plugin as is (a centre at (0.5, 0.5) would be at the bottom left pixel). Plugins
     must use SupportExt's ofxsParamHelpers.h (ofxsSetDefaultCoordinateSystemNormalised() in
     describe, ofxsDenormaliseUntouchedDefault() in the constructor). Since NatronGitHub/openfx#351,
-    the Support library no longer throws in OFX 1.1 hosts: setPixelAspectRatio() logs a refused clip
-    PAR, and setSequentialRender() and getDefaultCoordinateSystem() (canonical) work without their
-    properties. hostDemo --ofx11 (same PR) is an OFX 1.1 host modelled on VEGAS Pro;
-    .github/tools/smoketest.sh --ofx11 runs every plug-in in it.
+    the Support library no longer throws in OFX 1.1 hosts: setSequentialRender() and
+    getDefaultCoordinateSystem() (canonical) work without their properties. hostDemo --ofx11 (same PR)
+    is an OFX 1.1 host modelled on VEGAS Pro; .github/tools/smoketest.sh --ofx11 runs every plug-in in
+    it.
+  - supportsMultipleClipPARs=0: a plugin may not set the PAR of a clip ("all effect's input and output
+    clips will always have the same pixel aspect ratio, and the plugin may not remap them",
+    ofxClipPreferences.rst). Since NatronGitHub/openfx#645, setPixelAspectRatio() does not write a PAR
+    that differs from the host's there, and logs one warning. Since
+    NatronGitHub/openfx-supportext#530, the generators (GeneratorPlugin::getClipPreferences()) do not
+    ask for one. The host chooses the PAR of their output; they only compute the output format, with
+    the PAR of the Source, else that of the project (not that of a Mask connected alone).
   - a plugin cannot refuse a render scale: the preview renders at 0.25 with "Auto" preview quality.
     A plugin whose actions fail at render scale != 1 (e.g. getRegionOfDefinition or isIdentity
     throwing) only shows the source image in VEGAS. ImageStatistics passes the image through below

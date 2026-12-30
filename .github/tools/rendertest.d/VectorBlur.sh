@@ -13,6 +13,11 @@ tests+=(
     # without a UV input, the U and V Channel choices are ignored, even the constant 1: the move is UV Offset only
     "VectorBlur no UV, V Channel 1|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.25,0.25,0.25,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none uvOffset=0,4 channelV=5 motionAmount=1,1 blurType=Uniform --frames 0 --window 32,32,33,33"
     "VectorBlur mask 0.5|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.625,0.625,0.625,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=solid:0.5,0.5,0.5,0.5 uvOffset=0,4 motionAmount=1,1 blurType=Uniform --frames 0 --window 32,32,33,33"
+    # Fringe: a mask of 0.25 weighs the blur by 4 x 0.25 x 0.75 = 0.75, and by 0.25 with Invert Mask
+    "VectorBlur fringe mask 0.25|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.4375,0.4375,0.4375,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=solid:0.25,0.25,0.25,0.25 maskFringe=1 uvOffset=0,4 motionAmount=1,1 blurType=Uniform --frames 0 --window 32,32,33,33"
+    "VectorBlur fringe inverted mask 0.25|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.8125,0.8125,0.8125,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=solid:0.25,0.25,0.25,0.25 maskFringe=1 maskInvert=1 uvOffset=0,4 motionAmount=1,1 blurType=Uniform --frames 0 --window 32,32,33,33"
+    # the same for the UVs output: U is 4 x 0.75, plus the 1 of the Source x 0.25 (V, B and A: 1 x 0.25)
+    "VectorBlur UVs, fringe mask 0.25|net.sf.openfx.VectorBlur|general|float|tol=1e-5+mean=3.25,0.25,0.25,0.25||-i Source=solid:1,1,1,1 -i UV=none -i Mask=solid:0.25,0.25,0.25,0.25 maskFringe=1 uvOffset=4,0 output=1 motionAmount=1,1 --frames 0 --window 100,100,110,110"
     "VectorBlur mix 0.5|net.sf.openfx.VectorBlur|general|float|tol=1e-6+mean=0.625,0.625,0.625,1||-i Source=file:kimpulse.pfm -i UV=none -i Mask=none uvOffset=0,4 mix=0.5 motionAmount=1,1 blurType=Uniform --frames 0 --window 32,32,33,33"
     "VectorBlur Grow RoD|net.sf.openfx.VectorBlur|general|float|bounds=93,95,375,305||-i Source=rod:100,100,400,300 -i UV=none -i Mask=none uvOffset=0,4 growBbox=0,3 motionAmount=1,1 blurType=Uniform --frames 0"
 

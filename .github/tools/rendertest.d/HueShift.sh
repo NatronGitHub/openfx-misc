@@ -27,6 +27,10 @@ tests+=(
     # a Mix above 1 is clamped to 1 before the mask weighs it, as with the Mask input: the same as Mix 1
     "HueShift mask from input blue, mix 2, saturation 0|net.sf.openfx.HueShift|filter|*|mean=0.474268,0.255518,0.146143,1||-i Source=solid:0.5,0.25,0.125,1 -i Mask=none saturation=0 maskChannelInput=B mix=2"
     "HueShift mask from input blue inverted, saturation 0|net.sf.openfx.HueShift|filter|*|mean=0.319878,0.288628,0.273003,1||-i Source=solid:0.5,0.25,0.125,1 -i Mask=none saturation=0 maskChannelInput=B maskInvert=1"
+    # the weight, the mask times Mix, is clamped to [0, 1], not the mask: 0.75 for a mask of 1.5 and Mix 0.5; with
+    # Fringe and Invert Mask, 0.5 (1 + 4 x 0.1 x 1.1) = 0.72 for a mask of -0.1
+    "HueShift mask from input alpha 1.5, mix 0.5, saturation 0|net.sf.openfx.HueShift|filter|float|mean=0.345610,0.283110,0.251860,1.5||-i Source=solid:0.5,0.25,0.125,1.5 -i Mask=none saturation=0 maskChannelInput=A mix=0.5"
+    "HueShift fringe, inverted mask from input alpha -0.1, mix 0.5, saturation 0|net.sf.openfx.HueShift|filter|float|mean=0.351786,0.281786,0.246786,-0.1||-i Source=solid:0.5,0.25,0.125,-0.1 -i Mask=none saturation=0 maskChannelInput=A maskFringe=1 maskInvert=1 mix=0.5"
     "HueShift mask from input alpha, RGB|net.sf.openfx.HueShift|filter|*|mean=0,0,0|error:the input has no alpha~Non-existent channel used for mask|--components rgba,rgb,alpha -i Source=solid:0.5,0.25,0.125,1#rgb -i Mask=none saturation=0 maskChannelInput=A"
     "HueShift multiplane, mask from input blue|net.sf.openfx.HueShift|filter|float|mean=0.474268,0.255518,0.146143,1||--multiplane -i Source=solid:0.5,0.25,0.125,1 -i Mask=none saturation=0 -s maskChannelInput=Color.B"
     "HueShift multiplane, mask from another layer of the input|net.sf.openfx.HueShift|filter|float|notidentity+mean=0.397073,0.272073,0.209573,1||--multiplane -i Source=solid:0.5,0.25,0.125,1 -i Source@BackMotionVector=solid:0.5,0.75,0,0 -i Mask=solid:0,0,0,0 saturation=0 -s maskChannelInput=Backward.U"

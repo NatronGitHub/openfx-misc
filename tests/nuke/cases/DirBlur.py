@@ -628,6 +628,17 @@ CASES += [
         dict(DB_C, BlurLength=6, Quality=3),
         input=None, nuke_inputs=["hash", "mask_beyond"],
         clips={"Source": "hash", "Mask": "mask_beyond"}),
+    # Fringe, and with Invert Mask on the raw mask (see cases/Grade.py)
+    db("zoom, samples 3, fringe on a mask",
+        dict(DB_C, BlurLength=6, Samples=3, fringe=True),
+        input=None, nuke_inputs=["hash", "mask"],
+        clips={"Source": "hash", "Mask": "mask"}),
+    db("zoom, samples 3, fringe on an inverted mask, mix 0.5, mask -0.5 to "
+        "1.5 in the middle",
+        dict(DB_C, BlurLength=6, Samples=3, fringe=True, invert_mask=True,
+             mix=.5),
+        input=None, nuke_inputs=["hash", "mask_beyond_middle"],
+        clips={"Source": "hash", "Mask": "mask_beyond_middle"}),
 ]
 
 # Known differences (see common.py and README.md): issue -> [(case name, twin)].

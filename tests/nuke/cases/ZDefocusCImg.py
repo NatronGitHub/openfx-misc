@@ -873,12 +873,11 @@ KNOWN = {
         # through, on 224 of the 1024 pixels, by up to 3.0e-3, in the
         # columns near the image edges.
         ("ZDefocus2 mask (ZDefocusCImg Mask)", twin(227, 0.004)),
-        # With Invert Mask and Fringe, the reference's weight is 1 - 4m(1-m)
-        # below a mask of 1 and 0 from 1 on, a hard line one pixel inside
-        # the mask edge (a defect); ofxsMaskFringe's is 1 - 4c(1-c) for
-        # every m (c the mask clamped to [0, 1]), so inside the mask the
-        # effect applies fully. 480 of the 1024 pixels differ, by up to
-        # 0.24 (the Disc's coverage as above, and the mask's inside).
+        # With Invert Mask and Fringe, the reference leaves the effect out on
+        # the masks of 1 that touch the end of the rows (a defect, whose note
+        # is in cases/Grade.py), where ours applies it fully. 480 of the 1024
+        # pixels differ, by up to 0.24 (the Disc's coverage as above, and the
+        # mask's inside).
         ("ZDefocus2 mask, inverted, fringe (ZDefocusCImg Invert Mask, "
          "Fringe)", twin(485, 0.24)),
         ("ZDefocus2 channels rgb (ZDefocusCImg Process A off)",
