@@ -1979,6 +1979,73 @@ testZeroTangent(Plugin* plugin)
     check(is(s.at("destination_p12"), kX, kY), "and doesn't move the point");
 }
 
+// the grids get fewer points between a pen down and its pen up
+void
+testChangeDuringDrag(Plugin* plugin)
+{
+    for (const bool moved : {false, true}) {
+        Session s(plugin);
+        Overlay& o = *s.overlay;
+        o.down(kX + 2. * kDX, 576.); // the point 24
+        s.setDivisions(3);
+        s.effect->changes = 0;
+        if (moved) {
+            o.motion(kX, kY);
+        }
+        check(o.up(moved ? kX : kX + 2. * kDX, moved ? kY : 576.), "the pen up is still trapped");
+        check(s.effect->changes == 0, "a drag in a grid that has changed sets nothing");
+        o.motion(10., 200.);
+        o.draw();
+        check(o.count(kOfxDrawPrimitiveRectangle) == 9 && o.count(1.f, 0.75f, 0.f) == 0, "and selects nothing");
+    }
+}
+
+// ... or as many points, in other rows and columns, or fewer under a pen that doesn't move
+void
+testLinesChanged(Plugin* plugin)
+{
+    const auto size = [](Session& s, int cols, int rows) {
+        s.param<MyHost::MyIntegerInstance>("gridColumns").set(cols);
+        s.param<MyHost::MyIntegerInstance>("gridRows").set(rows);
+        s.param<MyHost::MyStringInstance>("gridLayout").set("");
+        s.changed("gridColumns");
+        s.changed("destinationResizeToImage");
+        s.changed("sourceResizeToImage");
+    };
+    {
+        Session s(plugin);
+        Overlay& o = *s.overlay;
+        size(s, 6, 5);
+        o.down(768., 576.);
+        size(s, 5, 6);
+        o.motion(700., 500.);
+        s.effect->changes = 0;
+        check(o.up(700., 500.) && s.effect->changes == 0, "a drag sets nothing if the rows and columns have changed");
+        o.motion(10., 200.);
+        o.draw();
+        size(s, 6, 5);
+        o.escape();
+        o.down(0., 144.); // the point 6
+        size(s, 5, 6);
+        o.up(0., 144.);
+        o.motion(10., 200.);
+        o.draw();
+        check(o.count(1.f, 0.75f, 0.f) == 0, "and a click selects nothing");
+    }
+    for (const bool insert : {true, false}) {
+        Session s(plugin);
+        Overlay& o = *s.overlay;
+        size(s, 9, 9);
+        s.choose("tool", insert ? 1 : 2, insert ? "insert" : "delete");
+        o.motion(insert ? 720. : 672., insert ? 0. : 36.); // the last cell of the bottom row, or the column 7
+        o.draw();
+        check(o.count(kOfxDrawPrimitiveLineStrip) == 19, "the line under the pen");
+        size(s, 3, 3);
+        o.draw();
+        check(o.count(kOfxDrawPrimitiveLineStrip) == 6, "isn't drawn once the grid has fewer");
+    }
+}
+
 // the points are not in the panel, but the host's curve editor can edit their keys: secret and enabled. The other
 // internal params are disabled too: only the plug-in and scripts set them.
 void
@@ -2235,6 +2302,8 @@ main(int argc,
         testTransformHandle(plugin);
         testNudge(plugin);
         testZeroTangent(plugin);
+        testChangeDuringDrag(plugin);
+        testLinesChanged(plugin);
         testHiddenParams(plugin);
         testAutoVisible(plugin);
         testTransition(plugin);

@@ -373,7 +373,9 @@ public:
     void clearOverlaySelection();
     // Sets the edited position or tangent of each point of edited[g], for each grid g, to its value in grids[g]; with
     // eHandleCount, the position and all the tangents
-    void setOverlayEdit(double time, const Grid grids[2], const Selection edited[2], GridWarpOverlay::HandleEnum handle);
+    // Nothing is set if the points are no more those of layout.
+    void setOverlayEdit(double time, const Layout& layout, const Grid grids[2], const Selection edited[2], GridWarpOverlay::HandleEnum handle);
+    Layout getLayout(double time) const;
     bool showsTransformHandle() const { return _transformHandle->getValue(); }
     // Adds the line that crosses the line of hit there, to both grids
     void insertLine(double time, const LineHit& hit);
@@ -482,7 +484,6 @@ private:
     GridWarpBackgroundEnum getBackground(double time) const;
     Clip* backgroundClip(GridWarpBackgroundEnum background) const;
     void setGrid(int grid, const Grid& g, double time, bool setKeys = false);
-    Layout getLayout(double time) const;
     bool setLayout(const Layout& layout, double time);
     std::vector<int> freeSlots(const Layout& used, size_t count) const;
     void resampleGrids(const std::vector<double>& u, const std::vector<double>& v, double time);
@@ -2159,6 +2160,7 @@ GridWarpPlugin::clearOverlaySelection()
 
 void
 GridWarpPlugin::setOverlayEdit(double time,
+                               const Layout& layout,
                                const Grid grids[2],
                                const Selection edited[2],
                                GridWarpOverlay::HandleEnum handle)
@@ -2169,7 +2171,9 @@ GridWarpPlugin::setOverlayEdit(double time,
                    ( static_cast<int>(GridWarpOverlay::eHandleEast) == ePointE ) &&
                    ( static_cast<int>(GridWarpOverlay::eHandleWest) == ePointW ), "the handles are in the order of the point params" );
     const bool autoKey = _autoKey->getValue();
-    const Layout layout = getLayout(time);
+    if ( !(getLayout(time) == layout) ) {
+        return; // the lines have changed since the pen down
+    }
     // one undo step for the whole edit, on the hosts that group the changes of a block
     EditBlock eb(*this, "Move GridWarp points", EditBlock::eBeginNow, EditBlock::eHostErrorsIgnore);
     for (int g = 0; g < 2; ++g) {
@@ -2389,6 +2393,7 @@ private:
     struct Drag
     {
         double time = 0.; // of the pen down: the keys are set there
+        Layout layout; // at pen down
         Hit hit; // what the pen took
         Hit other; // the same in the other grid, if it is at the same place
         Point end[2]; // where the tangent was shown at pen down, in each grid
@@ -2688,6 +2693,7 @@ GridWarpInteract::startDrag(double time,
 {
     _state = eStateDragging;
     _drag.time = time;
+    _drag.layout = _plugin->getLayout(time);
     _drag.hit = hit;
     _drag.other = other;
     _drag.boxHandle = boxHandle;
@@ -2951,8 +2957,9 @@ GridWarpInteract::penUp(const PenArgs &args)
     if ( (_state == eStateDragging) && !_drag.moved && !_drag.shift && _drag.hit.valid() && (_drag.hit.handle == GridWarpOverlay::eHandlePoint) ) {
         // a click, which selects that point alone (at pen up: the pen down may start a drag of the whole selection)
         _plugin->clearOverlaySelection();
+        const bool sameLines = _plugin->getLayout(args.time) == _drag.layout; // they may have changed since the pen down
         for (const Hit& h : {_drag.hit, _drag.other}) {
-            if ( h.valid() ) {
+            if ( h.valid() && sameLines && (_plugin->overlaySelection()[h.grid].size() == _drag.selected[h.grid].size()) ) {
                 _plugin->overlaySelection()[h.grid][h.point] = true;
             }
         }
@@ -2964,7 +2971,7 @@ GridWarpInteract::penUp(const PenArgs &args)
     _state = eStateIdle;
     _penDownTrapped = false;
     if (edited) {
-        _plugin->setOverlayEdit( _drag.time, _drag.grids, _drag.edited, (_drag.boxHandle > GridWarpOverlay::eBoxHandleCenter) ?
+        _plugin->setOverlayEdit( _drag.time, _drag.layout, _drag.grids, _drag.edited, (_drag.boxHandle > GridWarpOverlay::eBoxHandleCenter) ?
                                  GridWarpOverlay::eHandleCount : _drag.hit.handle );
     }
     if (boundary) {
@@ -3029,7 +3036,7 @@ GridWarpInteract::nudge(double time,
         }
     }
     if (any) {
-        _plugin->setOverlayEdit(time, grids, edited, GridWarpOverlay::eHandlePoint);
+        _plugin->setOverlayEdit(time, _plugin->getLayout(time), grids, edited, GridWarpOverlay::eHandlePoint);
         _plugin->redrawOverlays();
     }
 
