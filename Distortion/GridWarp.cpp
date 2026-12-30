@@ -28,7 +28,6 @@
 #include <cassert>
 #include <cfloat> // DBL_MAX
 #include <cmath>
-#include <cstdlib> // std::strtoul
 #include <memory>
 #include <string>
 #include <vector>
@@ -94,10 +93,11 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "gridColumns x gridRows points (2 to 24 each). Its point k, k = row x gridColumns + column, counted from the " \
     "bottom-left point (row 0, column 0) along the bottom row first, has its position in source_p " \
     "followed by k (source_p7 for point 7; destination_p7 in the destination grid), in canonical coordinates, and its " \
-    "north, south, east and west tangent offsets from the position in source_n7, source_s7, source_e7, source_w7.\n" \
+    "north, south, east and west tangent offsets from the position in source_n7, source_s7, source_e7, source_w7. " \
+    "A script that changes gridColumns or gridRows must also set the points, or press Resize to Image for both grids.\n" \
     "\"Resize to Image\" sets a grid to a regular grid over the Source's format (the destination grid over the " \
-    "Destination's, if it is connected). As long as no point was edited, both grids are set over the Source's format " \
-    "when the Source is connected and when Divisions changes."
+    "Destination's, if it is connected). As long as no point is keyed or was moved, both grids are set over the Source's " \
+    "format when the Source is connected and when Divisions changes."
 #define kPluginIdentifier "net.sf.openfx.GridWarp"
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
@@ -151,7 +151,7 @@ const char* const kGridPrefix[2] = {"source", "destination"};
 #define kParamLockedHint "Lock this grid against edits in the viewer."
 #define kParamSetKeySuffix "SetKey"
 #define kParamSetKeyLabel "Set Key"
-#define kParamSetKeyHint "Set a key at the current time on every point of this grid and on its tangents, with their current values. The grids then count as edited: they no longer follow Divisions or a new Source."
+#define kParamSetKeyHint "Set a key at the current time on every point of this grid and on its tangents, with their current values. While they are keyed, the grids don't follow Divisions or a new Source."
 #define kParamDeleteKeySuffix "DeleteKey"
 #define kParamDeleteKeyLabel "Delete Key"
 #define kParamDeleteKeyHint "Delete the keys at the current time of every point of this grid and of its tangents."
@@ -245,7 +245,7 @@ enum BBoxEnum
 
 #define kParamDivisions "divisions"
 #define kParamDivisionsLabel "Divisions"
-#define kParamDivisionsHint "The number of points along each side of both grids. While no point was edited, a change rebuilds both grids over the format of the Source. Once a point was edited or keyed (by a script too), Divisions has no effect."
+#define kParamDivisionsHint "The number of points along each side of both grids. A change rebuilds both grids over the format of the Source, unless a point is keyed or was moved (by a script too): then Divisions has no effect."
 
 #define kParamAutoVisible "autoVisible"
 #define kParamAutoVisibleLabel "Auto Visible"
@@ -257,7 +257,9 @@ enum BBoxEnum
 
 #define kParamGridColumns "gridColumns"
 #define kParamGridRows "gridRows"
-#define kParamGridsManuallyMoved "gridsManuallyMoved"
+// the rectangle that the regular grid was last fitted to: a point elsewhere was edited
+#define kParamFitBottomLeftSuffix "FitBottomLeft"
+#define kParamFitTopRightSuffix "FitTopRight"
 
 // The params of a point of a grid's pool: the position, then the north, south, east and west tangent offsets
 enum PointParamEnum
@@ -374,14 +376,13 @@ private:
     GridWarpBackgroundEnum getBackground(double time) const;
     Clip* backgroundClip(GridWarpBackgroundEnum background) const;
     void setGrid(int grid, const Grid& g, double time, bool setKeys = false);
-    Grid regularGrid(const Clip* clip, double time) const;
+    Grid regularGrid(const OfxRectD& rect, double time) const;
     void resizeGridToImage(int grid, Clip* clip, double time);
     void deleteKeys(int grid, double time);
-    void setGridsManuallyMoved();
     void showOutputGrids(double time);
     void selectionRectangleChanged(double time);
     bool isGridPointParam(const std::string& paramName) const;
-    bool isGridPointEdit(const std::string& paramName, double time) const;
+    bool isGridEdited(int grid, double time) const;
     MultiPlane::InputChannel maskChannel(double time, Clip** clip) const;
 
     Clip* _dstClip = nullptr;
@@ -416,7 +417,8 @@ private:
     IntParam* _divisions = nullptr;
     IntParam* _gridColumns = nullptr;
     IntParam* _gridRows = nullptr;
-    BooleanParam* _gridsManuallyMoved = nullptr;
+    Double2DParam* _fitBottomLeft[2] = {nullptr, nullptr};
+    Double2DParam* _fitTopRight[2] = {nullptr, nullptr};
     // the overlay
     BooleanParam* _visible[2] = {nullptr, nullptr};
     BooleanParam* _locked[2] = {nullptr, nullptr};
@@ -489,8 +491,9 @@ GridWarpPlugin::GridWarpPlugin(OfxImageEffectHandle handle)
     _divisions = fetchIntParam(kParamDivisions);
     _gridColumns = fetchIntParam(kParamGridColumns);
     _gridRows = fetchIntParam(kParamGridRows);
-    _gridsManuallyMoved = fetchBooleanParam(kParamGridsManuallyMoved);
     for (int g = 0; g < 2; ++g) {
+        _fitBottomLeft[g] = fetchDouble2DParam( gridParamName(g, kParamFitBottomLeftSuffix) );
+        _fitTopRight[g] = fetchDouble2DParam( gridParamName(g, kParamFitTopRightSuffix) );
         _visible[g] = fetchBooleanParam( gridParamName(g, kParamVisibleSuffix) );
         _locked[g] = fetchBooleanParam( gridParamName(g, kParamLockedSuffix) );
         _colour[g] = fetchRGBParam( (g == eGridSource) ? kParamSourceColor : kParamDestinationColor );
@@ -513,6 +516,8 @@ GridWarpPlugin::GridWarpPlugin(OfxImageEffectHandle handle)
             }
         }
         ofxsDenormaliseUntouchedDefault(*this, *_transform[g].center, /*isPosition=*/ true);
+        ofxsDenormaliseUntouchedDefault(*this, *_fitBottomLeft[g], /*isPosition=*/ true);
+        ofxsDenormaliseUntouchedDefault(*this, *_fitTopRight[g], /*isPosition=*/ true);
     }
 }
 
@@ -1101,23 +1106,56 @@ GridWarpPlugin::setGrid(int grid,
     }
 }
 
-// a regular grid over the format of clip (of the project, if it is not connected)
+// a regular grid over rect, with the current numbers of points
 Grid
-GridWarpPlugin::regularGrid(const Clip* clip,
+GridWarpPlugin::regularGrid(const OfxRectD& rect,
                             double time) const
 {
     const int cols = (std::max)( 2, (std::min)(_gridColumns->getValueAtTime(time), kGridMax) );
     const int rows = (std::max)( 2, (std::min)(_gridRows->getValueAtTime(time), kGridMax) );
 
-    return GridWarpMesh::defaultGrid(Coords::clipFormatCanonical(clip, *this), cols, rows);
+    return GridWarpMesh::defaultGrid(rect, cols, rows);
 }
 
+// a regular grid over the format of clip (of the project, if it is not connected)
 void
 GridWarpPlugin::resizeGridToImage(int grid,
                                   Clip* clip,
                                   double time)
 {
-    setGrid(grid, regularGrid(clip, time), time);
+    const OfxRectD rect = Coords::clipFormatCanonical(clip, *this);
+
+    setGrid(grid, regularGrid(rect, time), time);
+    _fitBottomLeft[grid]->setValue(rect.x1, rect.y1);
+    _fitTopRight[grid]->setValue(rect.x2, rect.y2);
+}
+
+// Is a point of the grid keyed, or elsewhere than where the grid was last fitted? This is read from the points when it
+// is needed, not recorded when they change: a host reports as user edits the changes of its undo, one by one (a param
+// whose keys are not all removed yet), and params that didn't change (Natron's Restore Defaults).
+bool
+GridWarpPlugin::isGridEdited(int grid,
+                             double time) const
+{
+    constexpr double kTolerance = 1e-3; // in pixels: the host may store floats
+    const OfxPointD p1 = _fitBottomLeft[grid]->getValue();
+    const OfxPointD p2 = _fitTopRight[grid]->getValue();
+    const Grid fitted = regularGrid({p1.x, p1.y, p2.x, p2.y}, time);
+
+    for (size_t k = 0; k < fitted.pts.size(); ++k) {
+        const GridPoint& gp = fitted.pts[k];
+        const Point* values[ePointParamCount] = {&gp.p, &gp.n, &gp.s, &gp.e, &gp.w};
+        for (int p = 0; p < ePointParamCount; ++p) {
+            const Double2DParam* param = _points[grid][p][k];
+            const OfxPointD v = param->getValueAtTime(time);
+            if ( (param->getNumKeys() > 0) ||
+                 !( (std::fabs(v.x - values[p]->x) <= kTolerance) && (std::fabs(v.y - values[p]->y) <= kTolerance) ) ) {
+                return true;
+            }
+        }
+    }
+
+    return false;
 }
 
 void
@@ -1141,15 +1179,6 @@ GridWarpPlugin::deleteKeys(int grid,
                 param->setValue(values[p]->x, values[p]->y);
             }
         }
-    }
-}
-
-// the points were edited: from now on, a new Source and Divisions leave them alone
-void
-GridWarpPlugin::setGridsManuallyMoved()
-{
-    if ( !_gridsManuallyMoved->getValue() ) {
-        _gridsManuallyMoved->setValue(true);
     }
 }
 
@@ -1251,7 +1280,6 @@ GridWarpPlugin::setOverlayEdit(double time,
             }
         }
     }
-    setGridsManuallyMoved();
     // for the hosts that don't send instanceChanged for a plug-in's own changes
     _layersCurrent[0] = _layersCurrent[1] = false;
 }
@@ -1309,38 +1337,6 @@ GridWarpPlugin::isGridPointParam(const std::string& paramName) const
     return false;
 }
 
-// Is the change of this param an edit of a point? A host may report params that didn't change: Natron's Restore Defaults
-// reports all of them as user edits, after it gave them their defaults. So a point is edited if it is animated, or not
-// where Divisions and a new Source put it (resizeGridToImage() over the Source). The points out of the grid don't count.
-bool
-GridWarpPlugin::isGridPointEdit(const std::string& paramName,
-                                double time) const
-{
-    constexpr double kTolerance = 1e-3; // in pixels: the host may store floats
-
-    for (int g = 0; g < 2; ++g) {
-        for (int p = 0; p < ePointParamCount; ++p) {
-            const std::string prefix = pointParamPrefix(g, p);
-            if (paramName.compare(0, prefix.size(), prefix) != 0) {
-                continue;
-            }
-            const Grid regular = regularGrid(_srcClip, time);
-            const size_t k = std::strtoul(paramName.c_str() + prefix.size(), nullptr, 10);
-            if ( k >= regular.pts.size() ) {
-                return false;
-            }
-            const GridPoint& gp = regular.pts[k];
-            const Point* values[ePointParamCount] = {&gp.p, &gp.n, &gp.s, &gp.e, &gp.w};
-            const OfxPointD v = _points[g][p][k]->getValueAtTime(time);
-
-            return (_points[g][p][k]->getNumKeys() > 0) ||
-                   !( (std::fabs(v.x - values[p]->x) <= kTolerance) && (std::fabs(v.y - values[p]->y) <= kTolerance) );
-        }
-    }
-
-    return false;
-}
-
 void
 GridWarpPlugin::changedParam(const InstanceChangedArgs &args,
                              const std::string &paramName)
@@ -1373,7 +1369,6 @@ GridWarpPlugin::changedParam(const InstanceChangedArgs &args,
         EditBlock eb(*this, paramName);
         const int grid = (paramName == gridParamName(eGridSource, kParamSetKeySuffix)) ? eGridSource : eGridDestination;
         setGrid(grid, getGrid(grid, time), time, /*setKeys=*/ true);
-        setGridsManuallyMoved();
     } else if ( (paramName == gridParamName(eGridSource, kParamDeleteKeySuffix)) ||
                 (paramName == gridParamName(eGridDestination, kParamDeleteKeySuffix)) ) {
         EditBlock eb(*this, paramName);
@@ -1384,8 +1379,8 @@ GridWarpPlugin::changedParam(const InstanceChangedArgs &args,
         showOutputGrids(time);
     } else if ( (paramName == kParamDivisions) && (args.reason == eChangeUserEdit) ) {
         // TODO (GridWarp stage 3, #607): resample the edited grids exactly (split the Bézier patches), which keeps the
-        // warp. Until then, a new number of divisions rebuilds the grids only while no point was edited.
-        if ( !_gridsManuallyMoved->getValue() ) {
+        // warp. Until then, a new number of divisions rebuilds the grids only while no point is edited.
+        if ( !isGridEdited(eGridSource, time) && !isGridEdited(eGridDestination, time) ) {
             const int n = (std::max)( 2, (std::min)(_divisions->getValue(), kGridMax) );
             _gridColumns->setValue(n);
             _gridRows->setValue(n);
@@ -1395,9 +1390,6 @@ GridWarpPlugin::changedParam(const InstanceChangedArgs &args,
             redrawOverlays();
         }
     } else if ( (args.reason == eChangeUserEdit) && isGridPointParam(paramName) ) {
-        if ( !_gridsManuallyMoved->getValue() && isGridPointEdit(paramName, time) ) {
-            _gridsManuallyMoved->setValue(true);
-        }
         redrawOverlays();
     }
 }
@@ -1406,10 +1398,10 @@ void
 GridWarpPlugin::changedClip(const InstanceChangedArgs &args,
                             const std::string &clipName)
 {
-    // a new Source, while no point was edited: both grids fitted to its format (as long as the grids are untouched).
+    // a new Source, while no point is edited: both grids fitted to its format.
     // No edit block, as in changedParam(): the host's undo and redo connect clips too.
     if ( (clipName == _srcClip->name()) && (args.reason == eChangeUserEdit) && _srcClip->isConnected() &&
-         !_gridsManuallyMoved->getValue() ) {
+         !isGridEdited(eGridSource, args.time) && !isGridEdited(eGridDestination, args.time) ) {
         resizeGridToImage(eGridSource, _srcClip, args.time);
         resizeGridToImage(eGridDestination, _srcClip, args.time);
         _layersCurrent[0] = _layersCurrent[1] = false;
@@ -2209,8 +2201,7 @@ GridWarpPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         // Mask (on hosts where the mask clip always looks connected), Invert Mask and Fringe
         ofxsMaskDescribeParams(desc, page, /*maskFringe=*/ true);
     }
-    // the size of the grids, before the points: when a host restores the defaults and reports each param in this order,
-    // Divisions fits the grids to the Source first, and the points are where isGridPointEdit() expects them
+    // the size of the grids
     {
         IntParamDescriptor* param = desc.defineIntParam(kParamDivisions);
         param->setLabel(kParamDivisionsLabel);
@@ -2392,15 +2383,23 @@ GridWarpPluginFactory::describeInContext(ImageEffectDescriptor &desc,
             }
         }
     }
-    {
-        BooleanParamDescriptor* param = desc.defineBooleanParam(kParamGridsManuallyMoved);
-        param->setLabel(kParamGridsManuallyMoved);
-        param->setDefault(false);
-        param->setAnimates(false);
-        param->setEvaluateOnChange(false);
-        param->setIsSecretAndDisabled(true);
-        if (page) {
-            page->addChild(*param);
+    for (int g = 0; g < 2; ++g) {
+        const char* const suffixes[2] = {kParamFitBottomLeftSuffix, kParamFitTopRightSuffix};
+        for (int corner = 0; corner < 2; ++corner) {
+            // the default: the project, as for the points
+            Double2DParamDescriptor* param = desc.defineDouble2DParam( gridParamName(g, suffixes[corner]) );
+            param->setLabel( gridParamName(g, suffixes[corner]) );
+            param->setDoubleType(eDoubleTypeXYAbsolute);
+            ofxsSetDefaultCoordinateSystemNormalised(*param);
+            param->setDefault(corner, corner);
+            param->setRange(-DBL_MAX, -DBL_MAX, DBL_MAX, DBL_MAX);
+            param->setDisplayRange(-10000, -10000, 10000, 10000);
+            param->setAnimates(false);
+            param->setEvaluateOnChange(false);
+            param->setIsSecretAndDisabled(true);
+            if (page) {
+                page->addChild(*param);
+            }
         }
     }
 } // GridWarpPluginFactory::describeInContext

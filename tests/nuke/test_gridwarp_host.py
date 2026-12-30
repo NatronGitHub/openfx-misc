@@ -15,7 +15,8 @@ pixels:
 - the grids that follow Divisions or a new Source are set without an edit block: a host may send these changes from
   its undo and redo, where a block would be a new undo step;
 - after a host restored the defaults and reported every param as a user edit, changed or not (as Natron does), the
-  grids still follow the Source and Divisions, until a point is really edited.
+  grids still follow the Source and Divisions, until a point is really edited;
+- a grid fitted by Resize to Image to a Destination of another format is not an edited grid: it follows Divisions.
 No reference host is needed: the test is skipped without ofxh or without the plug-in.
 """
 
@@ -247,16 +248,31 @@ def test_gridwarp_edit_blocks(ofxh):
         assert inst.get_param("source_p4") == inst.get_param("destination_p4") == (W / 2., H / 2.)
         assert inst.edit_blocks == []
 
-        # (set by the host: not an edit of the user, which would keep the grids from following the Source)
-        assert ok(inst.set_param("source_p4", (5., 5.))) and ok(inst.set_param("destination_p4", (5., 5.)))
+        inst.clips["Source"].format = (10, 20, 50, 60)
         inst.begin_instance_changed_action()
         assert ok(inst.clip_changed_action("Source"))
         inst.end_instance_changed_action()
-        assert inst.get_param("source_p4") == inst.get_param("destination_p4") == (W / 2., H / 2.)
+        assert inst.get_param("source_p4") == inst.get_param("destination_p4") == (30., 40.)
         assert inst.edit_blocks == []
 
         assert ok(inst.press("sourceResizeToImage"))
         assert inst.edit_blocks == ["sourceResizeToImage"]
+
+
+def test_gridwarp_resize_to_destination(ofxh):
+    """Resize to Image fits the destination grid to the Destination's format, which is not the Source's: this is not an
+    edit, and Divisions then rebuilds both grids over the Source's format."""
+    with instance(ofxh, "general", {"Source": checker(3), "Destination": checker(4)}) as inst:
+        set_up_instance(inst)
+        inst.clips["Destination"].format = (10, 7, 77, 60)
+        assert ok(inst.press("destinationResizeToImage"))
+        assert inst.get_param("destination_p0") == (10., 7.) and inst.get_param("destination_p24") == (77., 60.)
+
+        assert ok(inst.set_param("divisions", 7))
+        user_changed(inst, "divisions")
+        assert inst.get_param("gridColumns") == inst.get_param("gridRows") == 7
+        for grid in ("source", "destination"):
+            assert inst.get_param(grid + "_p0") == (0., 0.) and inst.get_param(grid + "_p48") == (W, H)
 
 
 @pytest.mark.parametrize("edit", ["value", "tangent", "key"])
@@ -281,13 +297,11 @@ def test_gridwarp_restore_defaults(ofxh, source, edit):
 
         assert ok(inst.set_param("source_p12", (3., 4.)))
         user_changed(inst, "source_p12")
-        assert inst.get_param("gridsManuallyMoved")
 
         names = list(inst.param_values())
         for name in names:
             assert ok(inst.set_param(name, inst.param_initial(name))), name
         user_changed(inst, *names)
-        assert not inst.get_param("gridsManuallyMoved")
         assert is_fitted(5)
         assert ok(inst.set_param("divisions", 7))
         user_changed(inst, "divisions")
@@ -298,7 +312,6 @@ def test_gridwarp_restore_defaults(ofxh, source, edit):
         value = (x, y) if edit == "key" else (x + .01, y)
         assert ok(inst.set_param(name, value, time=0. if edit == "key" else None))
         user_changed(inst, name)
-        assert inst.get_param("gridsManuallyMoved")
         assert ok(inst.set_param("divisions", 4))
         user_changed(inst, "divisions")
         assert inst.get_param("gridColumns") == 7 and inst.get_param(name) == value

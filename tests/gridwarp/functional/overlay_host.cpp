@@ -23,7 +23,8 @@
 //
 // Usage: functional_gridwarp_overlay_host PLUGIN_DIRECTORY drawsuite [--time]|natron|opengl
 // - drawsuite: a host with a DrawSuite and no selection rectangle: what is drawn, the selection, the drags and the
-//   keys and edit blocks that they set, Auto Key, Auto Visible, Set Key and Delete Key;
+//   keys and edit blocks that they set, Auto Key, Auto Visible, Set Key and Delete Key, and which edits keep the grids
+//   from following Divisions and the Source, also after an undo;
 // - natron: a host that draws the selection rectangle and sends it to the plug-in;
 // - opengl: a host with no DrawSuite, and no OpenGL context current: nothing is drawn, and the pen works.
 // --time prints the time of the actions on two grids of 24 x 24 points.
@@ -302,6 +303,28 @@ struct Session
         effect->endInstanceChangedAction(kOfxChangeUserEdited);
     }
 
+    // the user sets Divisions: do the grids follow?
+    bool follows(int divisions) const
+    {
+        int columns = 0;
+        param<MyHost::MyIntegerInstance>("divisions").set(divisions);
+        changed("divisions");
+        param<MyHost::MyIntegerInstance>("gridColumns").get(columns);
+
+        return columns == divisions;
+    }
+
+    // The undo of the first key of points, as Natron does it: the keys go one dimension at a time, and the param is
+    // reported each time as changed by the user, the first time with a key left.
+    void undoFirstKey(const std::vector<std::string>& names) const
+    {
+        for (const std::string& name : names) {
+            changed(name);
+            point(name).deleteKey(overlay->time);
+            changed(name);
+        }
+    }
+
     void sourceConnected() const
     {
         effect->beginInstanceChangedAction(kOfxChangeUserEdited);
@@ -403,7 +426,6 @@ testSelectionAndDrag(Plugin* plugin)
         check(s.keys(std::string("destination_") + suffix + "12") == 1, "Auto Key keys the point and its tangents");
         check(s.keys(std::string("destination_") + suffix + "13") == 0, "and no other point");
     }
-    check(s.flag("gridsManuallyMoved"), "the grids are marked as edited");
 
     // shift-click adds and removes; a drag of one moves all
     o.shift = true;
@@ -587,7 +609,6 @@ testKeysAndButtons(Plugin* plugin)
     check(e.blocks == 1 && e.changesOutOfBlock == 0, "Set Key is one edit block");
     check(s.keys("destination_p0") == 1 && s.keys("destination_w24") == 1, "Set Key keys the whole grid");
     check(s.keys("destination_p25") == 0 && s.keys("source_p0") == 0, "and neither the unused points nor the other grid");
-    check(s.flag("gridsManuallyMoved"), "Set Key marks the grids as edited");
     o.time = 11.;
     o.drag(kX, kY, 10., 0.);
     check(s.keys("destination_p12") == 2, "a drag at another time adds a key");
@@ -623,6 +644,62 @@ testRebuiltGrids(Plugin* plugin)
     check(o.count(kOfxDrawPrimitiveRectangle) == 9 && o.count(1.f, 0.75f, 0.f) == 0, "a new Source");
     // the host may send these changes from its undo and redo, where an edit block would be a new undo step
     check(s.effect->changes > 0 && s.effect->blocks == 0, "without an edit block");
+}
+
+// the grids follow Divisions and a new Source again once no point is keyed nor moved
+void
+testUndoneEdits(Plugin* plugin)
+{
+    const std::vector<std::string> point12 = {"destination_p12", "destination_n12", "destination_s12", "destination_e12", "destination_w12"};
+    {
+        Session s(plugin);
+        s.overlay->drag(kX, kY, 10., 20.);
+        check(!s.follows(7), "after a drag with Auto Key, Divisions has no effect");
+        // a host that gives the point its old value back
+        s.undoFirstKey(point12);
+        s.set("destination_p12", kX, kY);
+        check(s.keys("destination_p12") == 0 && s.follows(7), "after its undo, the grids follow Divisions");
+        check(is(s.at("destination_p24"), kX, kY), "with the points of the new grid");
+    }
+    {
+        // a host that leaves the point where it was dragged: the grid is still edited, until the point is put back
+        Session s(plugin);
+        s.overlay->drag(kX, kY, 10., 20.);
+        s.undoFirstKey(point12);
+        s.point("destination_p12").set(kX + 10., kY + 20.);
+        s.changed("destination_p12");
+        check(!s.follows(7) && is(s.at("destination_p12"), kX + 10., kY + 20.), "after an undo that leaves the point there, Divisions has no effect");
+        s.sourceConnected();
+        check(is(s.at("destination_p12"), kX + 10., kY + 20.), "nor has a new Source");
+        s.set("destination_p12", kX, kY);
+        check(s.follows(7), "the point put back, the grids follow Divisions");
+    }
+    {
+        Session s(plugin);
+        s.changed("destinationSetKey");
+        check(!s.follows(7), "after Set Key, Divisions has no effect");
+        std::vector<std::string> all;
+        for (int k = 0; k < 25; ++k) {
+            for (const char* suffix : {"p", "n", "s", "e", "w"}) {
+                all.push_back( std::string("destination_") + suffix + std::to_string(k) );
+            }
+        }
+        s.undoFirstKey(all);
+        check(s.follows(7), "after its undo, the grids follow Divisions");
+    }
+    {
+        // a whole grid moved is an edit too, though it is still regular
+        Session s(plugin);
+        Overlay& o = *s.overlay;
+        s.set("autoKey", false);
+        o.down(-20., -20.);
+        o.motion(800., 600.);
+        o.up(800., 600.);
+        o.drag(kX, kY, 10., 20.);
+        check(is(s.at("destination_p0"), 10., 20.) && !s.follows(7), "after a drag of the whole grid, Divisions has no effect");
+        s.changed("destinationResizeToImage");
+        check(is(s.at("destination_p0"), 0., 0.) && s.follows(7), "after Resize to Image, the grids follow Divisions");
+    }
 }
 
 void
@@ -790,6 +867,7 @@ main(int argc,
         testMarquee(plugin);
         testKeysAndButtons(plugin);
         testRebuiltGrids(plugin);
+        testUndoneEdits(plugin);
         testAutoVisible(plugin);
         testTransition(plugin);
         if ( (argc > 3) && (std::strcmp(argv[3], "--time") == 0) ) {
