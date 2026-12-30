@@ -41,6 +41,8 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <numeric>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -1285,6 +1287,10 @@ testLinkedSize(Plugin* plugin)
     refused("Insert", [&] { o.click(p.x, p.y); });
     s.choose("tool", 2, "delete");
     refused("Delete", [&] { o.click(q.x, q.y); });
+    s.changed("subdivide");
+    divisions(9); // more points than the grids have
+    s.choose("tool", 3, "drawBoundary");
+    refused("Draw Boundary", [&] { o.down(500., 100.); o.up(300., 400.); });
 }
 
 // Insert: a click on a line, at all times
@@ -1679,6 +1685,196 @@ testSubdivide(Plugin* plugin)
     undoToolAndMergedDivisions(plugin, "subdivide", [](Session& t) { t.changed("subdivide"); });
 }
 
+// Draw Boundary: a drag replaces both grids
+void
+testDrawBoundary(Plugin* plugin)
+{
+    Session s(plugin);
+    Overlay& o = *s.overlay;
+
+    bend(s);
+    o.time = 6.;
+    s.set("sourceTranslate", 100., 50.); // both grids are moved
+    s.choose("tool", 3, "drawBoundary");
+    check(o.down(500., 100.), "a pen down anywhere starts the rectangle");
+    check(o.motion(300., 400.), "its motion");
+    o.draw();
+    check(o.count(kOfxDrawPrimitiveLineLoop) == 1, "the rectangle is drawn");
+    s.effect->changes = 0;
+    check(o.escape() && o.up(300., 400.) && s.effect->changes == 0, "Escape cancels it");
+    o.click(500., 100.);
+    check(s.effect->changes == 0, "a click draws nothing");
+    o.down(500., 100.);
+    check(o.up(300., 400.), "the end of the rectangle");
+    check(s.effect->blocks == 1 && s.effect->changesOutOfBlock == 0, "one edit block");
+    const GridWarpMesh::Grid expected = GridWarpMesh::defaultGrid({200., 50., 400., 350.}, 5, 5);
+    check(difference(s.grid("source"), expected) < 1e-9 && difference(s.grid("destination"), expected) < 1e-9, "both grids are regular over it, on the screen");
+    check(s.keys( s.name("destination", "p", 2, 2) ) == 0 && s.keys("destination_p12") == 3, "without keys; the params of the old points keep theirs");
+    s.setDivisions(9);
+    check(difference( s.grid("source"), GridWarpMesh::defaultGrid({200., 50., 400., 350.}, 9, 9) ) < 1e-9, "Divisions keeps the rectangle");
+    s.set("destinationLocked", true);
+    s.effect->changes = 0;
+    check(o.down(500., 100.) && s.effect->messages == 0 && o.up(300., 400.), "while a grid is locked, the pen is not left to the host");
+    check(s.effect->messages == 1 && s.effect->changes == 0, "which would draw its rectangle: a message says why");
+}
+
+// The host's undo stack: the values of all the params around an edit, or the two numbers of a change of Divisions, which
+// may be merged from several
+struct UndoStep
+{
+    int divisions[2];
+    Snapshot params[2]; // empty for Divisions
+};
+
+// Random edits, slides and typed numbers of Divisions, undos and redos: each undo and redo gives the grids that were there.
+// Four of the seeds of main() fail if the plug-in looks for the nearest grids of a number, instead of the last ones on the
+// way back; 66 and 278 fit a regular grid to another format.
+void
+testRandomEdits(Plugin* plugin,
+                const std::vector<int>& seeds)
+{
+    for (int seed : seeds) {
+        std::mt19937 generator(seed);
+        const auto random = [&generator](int first, int last) { return first + static_cast<int>( generator() % static_cast<unsigned int>(last - first + 1) ); };
+        const bool keyed = (seed % 4 == 1), regular = (seed % 4 == 2);
+        std::string log = "seed " + std::to_string(seed) + ":";
+        Session s(plugin);
+        Overlay& o = *s.overlay;
+        if (!regular) {
+            editGrids(s, keyed);
+        }
+        const auto grids = [&s] {
+            std::vector<GridWarpMesh::Grid> all;
+            for (double time : {1., 6., 11.}) {
+                all.push_back( s.grid("source", time) );
+                all.push_back( s.grid("destination", time) );
+            }
+
+            return all;
+        };
+        const auto divisions = [&s](int n) {
+            s.param<MyHost::MyIntegerInstance>("divisions").set(n);
+            s.changed("divisions");
+        };
+        std::vector<UndoStep> steps;
+        std::vector< std::vector<GridWarpMesh::Grid> > states(1, grids()); // before each step, and after the last one
+        size_t done = 0; // the steps that are not undone
+        double worst = 0.;
+        const auto compare = [&] { // with the grids that were there after as many steps
+            const std::vector<GridWarpMesh::Grid> now = grids();
+            for (size_t i = 0; i < now.size(); ++i) {
+                const double d = difference(now[i], states[done][i]);
+                if ( (d > 0.) && (worst == 0.) ) {
+                    log += " <- " + std::to_string(d) + " pixels off";
+                }
+                worst = (std::max)(worst, d);
+            }
+        };
+        const auto back = [&](bool redo) {
+            const UndoStep& step = steps[redo ? done : done - 1];
+            if ( step.params[0].empty() ) {
+                divisions(step.divisions[redo]);
+                log += (redo ? " redo " : " undo ") + std::to_string(step.divisions[redo]);
+            } else {
+                undo(s, step.params[!redo], step.params[redo]);
+                log += redo ? " redo" : " undo";
+            }
+            done = redo ? done + 1 : done - 1;
+            compare();
+        };
+        const auto edit = [&](const std::string& name, const std::function<void()>& f) {
+            UndoStep step{ {0, 0}, {snapshot(s), {}} };
+            f();
+            step.params[1] = snapshot(s);
+            if (step.params[1] == step.params[0]) {
+                return;
+            }
+            log += " " + name;
+            steps.resize(done);
+            states.resize(done + 1);
+            steps.push_back( std::move(step) );
+            states.push_back( grids() );
+            ++done;
+        };
+        for (int i = 0; i < 24 && worst == 0.; ++i) {
+            const int cols = s.integer("gridColumns"), rows = s.integer("gridRows"), n = s.integer("divisions"), action = random(0, 19);
+            if (action < 7) {
+                // a typed number, or a slide with up to 3 legs
+                UndoStep step{ {n, n}, {} };
+                const bool typed = (action < 3);
+                for (int leg = typed ? 1 : random(1, 3); leg > 0; --leg) {
+                    const int to = random(3, 10);
+                    while (step.divisions[1] != to) {
+                        step.divisions[1] = typed ? to : step.divisions[1] + (to > step.divisions[1] ? 1 : -1);
+                        divisions(step.divisions[1]);
+                    }
+                    log += (typed ? " type " : " slide ") + std::to_string(to);
+                }
+                steps.resize(done);
+                states.resize(done + 1);
+                if (step.divisions[1] == n) {
+                    compare(); // a slide that came back: the host's undo of it changes nothing
+                    continue;
+                }
+                steps.push_back( std::move(step) );
+                states.push_back( grids() );
+                ++done;
+            } else if (action < 11) {
+                const std::string grid = random(0, 1) ? "source" : "destination";
+                const int c = random(0, cols - 1), r = random(0, rows - 1);
+                const std::string name = s.name(grid, random(0, 3) ? "p" : "e", c, r);
+                edit("move " + name, [&] {
+                    const OfxPointD v = s.at(name, 1.);
+                    if (s.keys(name) > 0) {
+                        s.point(name).set(1., v.x + random(1, 9), v.y);
+                    } else {
+                        s.set(name, v.x + random(1, 9), v.y);
+                    }
+                    s.changed(name);
+                });
+            } else if (action < 13) {
+                // Insert or Delete, at a place of the bottom row or of the left column
+                const bool row = random(0, 1);
+                const int cell = random(0, (row ? cols : rows) - 2);
+                GridWarpMesh::Point net[4][4];
+                GridWarpMesh::bezierPatchNet(s.grid("destination"), row ? cell : 0, row ? 0 : cell, net);
+                const GridWarpMesh::Point p = GridWarpMesh::bezierPatchPoint(net, row ? 0.3 : 0., row ? 0. : 0.3);
+                const bool insert = (action == 11);
+                edit(insert ? "insert" : "delete", [&] { penTool(insert ? 1 : 2, insert ? "insert" : "delete", {p.x, p.y}, {p.x, p.y})(s); });
+            } else if (action == 13) {
+                edit("boundary", [&] { penTool(3, "drawBoundary", {500., 100.}, {300., 400.})(s); });
+            } else if (action == 14) {
+                o.escape();
+                if (cols + rows < 16) {
+                    edit("subdivide", [&] { s.changed("subdivide"); });
+                }
+            } else if (action == 15) {
+                if (regular) {
+                    edit("resize", [&] {
+                        s.effect->format = {960., 540.};
+                        s.changed("destinationResizeToImage");
+                        s.effect->format = {768., 576.};
+                    });
+                } else {
+                    s.effect->format.x = random(0, 1) ? 960. : 768.; // edited grids don't follow it
+                }
+            } else {
+                const bool redo = (action > 17);
+                for (int k = random(1, 4); k > 0 && (redo ? done < steps.size() : done > 0) && worst == 0.; --k) {
+                    back(redo);
+                }
+            }
+        }
+        while (done > 0 && worst == 0.) {
+            back(false);
+        }
+        while (done < steps.size() && worst == 0.) {
+            back(true);
+        }
+        check(worst == 0., "random edits undone and redone, " + log);
+    }
+}
+
 // the points are not in the panel, but the host's curve editor can edit their keys: secret and enabled. The other
 // internal params are disabled too: only the plug-in and scripts set them.
 void
@@ -1927,11 +2123,18 @@ main(int argc,
         testDeleteEdited(plugin);
         undoDivisionsAndTool(plugin, 2, "delete", {384., 50.}, {384., 50.});
         undoToolAndMergedDivisions(plugin, "delete", penTool(2, "delete", {384., 50.}, {384., 50.}));
+        undoDivisionsAndTool(plugin, 3, "drawBoundary", {500., 100.}, {300., 400.});
+        undoToolAndMergedDivisions(plugin, "drawBoundary", penTool(3, "drawBoundary", {500., 100.}, {300., 400.}));
         testSubdivide(plugin);
+        testDrawBoundary(plugin);
+        testRandomEdits(plugin, {29, 61, 66, 83, 144, 278});
         testHiddenParams(plugin);
         testAutoVisible(plugin);
         testTransition(plugin);
         if ( (argc > 3) && (std::strcmp(argv[3], "--time") == 0) ) {
+            std::vector<int> seeds(300);
+            std::iota(seeds.begin(), seeds.end(), 0);
+            testRandomEdits(plugin, seeds);
             timeActions(plugin);
             testForgottenDivisions(plugin);
         }
@@ -1941,6 +2144,7 @@ main(int argc,
         testInsert(plugin);
         testDelete(plugin);
         testSubdivide(plugin);
+        testDrawBoundary(plugin);
     } else {
         testOpenGL(plugin);
     }

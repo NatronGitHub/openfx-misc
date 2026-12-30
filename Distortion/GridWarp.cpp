@@ -95,7 +95,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "same place in both, both move together, which does not warp the image: hide or lock one grid to move the other " \
     "alone. Escape cancels a drag, or clears the selection. The image is rendered when the pen is released.\n" \
     "Tool chooses what a click does: with Insert, a click on a line adds a line across it to both grids; " \
-    "with Delete, it removes that line from both. The Subdivide buttons add a line between every two selected ones.\n" \
+    "with Delete, it removes that line from both. With Draw Boundary, a drag replaces both grids by regular ones over a " \
+    "rectangle. The Subdivide buttons add a line between every two selected ones.\n" \
     "Scripts set the points through hidden parameters. A grid has " \
     "gridColumns x gridRows points (2 to 24 each). Its point k, k = row x gridColumns + column, counted from the " \
     "bottom-left point (row 0, column 0) along the bottom row first, has its position in source_p " \
@@ -280,11 +281,13 @@ enum BBoxEnum
 #define kParamToolOptionEdit "Edit", "Select and drag the points and their tangents.", "edit"
 #define kParamToolOptionInsert "Insert", "Click a line of a visible, unlocked grid to add a line that crosses it there, to both grids, at the same place between the lines around it. The other grid may be locked: the lines keep their shape. The points of the new line are keyed where the points around them are; between keys that are not linear, they can get a key at the current time too. They do not follow expressions: next to a point that has one, they are right at the current time only.", "insert"
 #define kParamToolOptionDelete "Delete", "Click a line of a visible grid to remove it from both grids, which must be unlocked. The lines that crossed it lose the bends that it held; if it was inserted and not edited since, they are as they were before it.", "delete"
+#define kParamToolOptionBoundary "Draw Boundary", "Drag a rectangle to replace both grids, which must be unlocked, by regular grids over it, of Divisions x Divisions points without keys.", "drawBoundary"
 enum ToolEnum
 {
     eToolEdit = 0,
     eToolInsert,
     eToolDelete,
+    eToolBoundary,
 };
 
 #define kParamSubdivideColumns "subdivideColumns"
@@ -365,10 +368,13 @@ public:
     static Grid withLine(const Grid& grid, const LineHit& hit);
     // Removes the line of hit from both grids
     void deleteLine(double time, const LineHit& hit);
+    // Replaces both grids by regular ones, over the rectangle between the opposite corners a and b on the screen
+    void drawBoundary(double time, const OfxPointD& a, const OfxPointD& b);
+    bool canDrawBoundary(double time) const;
     // Why a click there can't change a line (empty if it can)
     std::string lineRefusal(double time, const LineHit& hit) const;
     bool isLocked(int grid) const { return _locked[grid]->getValue(); }
-    ToolEnum getTool() const { return ofxsChoiceToEnum(_tool->getValue(), eToolDelete).value_or(eToolEdit); }
+    ToolEnum getTool() const { return ofxsChoiceToEnum(_tool->getValue(), eToolBoundary).value_or(eToolEdit); }
     OfxRGBColourD overlayColour(int grid) const;
     // true if the host draws the selection rectangle, and sends it to the plug-in
     bool hostDrawsSelectionRectangle() const { return _selectionRectangleState != nullptr; }
@@ -1720,6 +1726,55 @@ GridWarpPlugin::deleteLine(double time,
     _layersCurrent[0] = _layersCurrent[1] = false;
 }
 
+bool
+GridWarpPlugin::canDrawBoundary(double time) const
+{
+    for (int g = 0; g < 2; ++g) {
+        Matrix3x3 inverse;
+        if ( isLocked(g) || !getMovingTransform(g, time).inverse(&inverse) ) {
+            return false;
+        }
+    }
+
+    return _visible[0]->getValue() || _visible[1]->getValue();
+}
+
+void
+GridWarpPlugin::drawBoundary(double time,
+                             const OfxPointD& a,
+                             const OfxPointD& b)
+{
+    if ( !canDrawBoundary(time) ) {
+        return;
+    }
+    const int n = (std::max)( 2, (std::min)(_divisions->getValue(), kGridMax) );
+    const OfxRectD rect = {(std::min)(a.x, b.x), (std::min)(a.y, b.y), (std::max)(a.x, b.x), (std::max)(a.y, b.y)};
+    EditBlock eb(*this, "Draw GridWarp boundary", EditBlock::eBeginNow, EditBlock::eHostErrorsIgnore);
+    Layout layout;
+    layout.cols = layout.rows = n;
+    layout.slots = freeSlots( getLayout(time), static_cast<size_t>(n) * n );
+    if ( !setLayout(layout, time) ) {
+        return;
+    }
+    _gridDivisions->setValue(n);
+    for (int g = 0; g < 2; ++g) {
+        for (int slot : layout.slots) {
+            for (int p = 0; p < ePointParamCount; ++p) {
+                if (_points[g][p][slot]->getNumKeys() > 0) {
+                    _points[g][p][slot]->deleteAllKeys();
+                }
+            }
+        }
+    }
+    for (int g = 0; g < 2; ++g) {
+        Matrix3x3 fromDisplay;
+        (void)getMovingTransform(g, time).inverse(&fromDisplay);
+        setGrid(g, GridWarpMesh::transformed(GridWarpMesh::defaultGrid(rect, n, n), fromDisplay), time);
+        _selection[g].assign(layout.slots.size(), false);
+    }
+    _layersCurrent[0] = _layersCurrent[1] = false;
+}
+
 GridWarpPlugin::SlotState
 GridWarpPlugin::getSlot(int slot,
                         double time) const
@@ -2309,6 +2364,7 @@ private:
         eStateIdle = 0,
         eStateDragging, // the selected points, or one tangent
         eStateMarquee, // our selection rectangle
+        eStateBoundary, // the rectangle of Draw Boundary
     };
 
     // what a drag needs, from pen down to pen up
@@ -2459,7 +2515,7 @@ GridWarpInteract::draw(const DrawArgs &args)
     const bool dragging = (_state == eStateDragging);
     const GridWarpOverlay::Layer* layers = dragging ? _drag.layers : _plugin->overlayLayers(args.time);
     const Selection* selected = dragging ? _drag.selected : _plugin->overlaySelection();
-    if ( !layers[0].visible && !layers[1].visible && (_state != eStateMarquee) ) {
+    if ( !layers[0].visible && !layers[1].visible && (_state != eStateMarquee) && (_state != eStateBoundary) ) {
         return false;
     }
     Grid edited[2];
@@ -2511,7 +2567,7 @@ GridWarpInteract::draw(const DrawArgs &args)
         if ( !dragging && (_plugin->getTool() != eToolEdit) && _hoverLine.valid() ) {
             drawToolLine(d, layers, l, args.pixelScale);
         }
-        if (_state == eStateMarquee) {
+        if ( (_state == eStateMarquee) || (_state == eStateBoundary) ) {
             d.glColor3d(0.8 * l, 0.8 * l, 0.8 * l);
             d.glBegin(GL_LINE_LOOP);
             d.glVertex2d(_penDown.x, _penDown.y);
@@ -2621,8 +2677,10 @@ GridWarpInteract::penMotion(const PenArgs &args)
 
         return true;
     }
-    if (_state == eStateMarquee) {
-        selectInMarquee(args.time);
+    if ( (_state == eStateMarquee) || (_state == eStateBoundary) ) {
+        if (_state == eStateMarquee) {
+            selectInMarquee(args.time);
+        }
         _plugin->redrawOverlays();
 
         return true;
@@ -2630,7 +2688,8 @@ GridWarpInteract::penMotion(const PenArgs &args)
     const GridWarpOverlay::Layer* layers = _plugin->overlayLayers(args.time);
     if (_plugin->getTool() != eToolEdit) {
         LineHit hover = GridWarpOverlay::hitLine(layers, _pen, args.pixelScale, kOverlayPointTolerance);
-        if ( hover.valid() && !_plugin->lineRefusal(args.time, hover).empty() ) {
+        if ( (_plugin->getTool() == eToolBoundary) ||
+             ( hover.valid() && !_plugin->lineRefusal(args.time, hover).empty() ) ) {
             hover = LineHit();
         }
         if ( (hover != _hoverLine) || _hover.valid() ) {
@@ -2667,6 +2726,21 @@ GridWarpInteract::penDown(const PenArgs &args)
     const GridWarpOverlay::Layer* layers = _plugin->overlayLayers(args.time, /*reread=*/ true);
     Selection* selection = _plugin->overlaySelection();
     _penDown = _pen = args.penPosition;
+    if (_plugin->getTool() == eToolBoundary) {
+        if ( (layers[0].visible || layers[1].visible) && ( _plugin->isLocked(eGridSource) || _plugin->isLocked(eGridDestination) ) ) {
+            _refusal = "Unlock both grids to draw a boundary: it replaces both.";
+            _penDownTrapped = true;
+
+            return true;
+        }
+        if ( !_plugin->canDrawBoundary(args.time) ) {
+            return false;
+        }
+        _state = eStateBoundary;
+        _penDownTrapped = true;
+
+        return true;
+    }
     if (_plugin->getTool() != eToolEdit) {
         // the lines of a locked grid too, to say why they don't change
         GridWarpOverlay::Layer shown[2] = {layers[0], layers[1]};
@@ -2763,11 +2837,17 @@ GridWarpInteract::penUp(const PenArgs &args)
             }
         }
     }
+    // a rectangle of a few pixels is a click
+    const bool boundary = (_state == eStateBoundary) && (std::fabs(_pen.x - _penDown.x) > kOverlayPointTolerance * args.pixelScale.x) &&
+                          (std::fabs(_pen.y - _penDown.y) > kOverlayPointTolerance * args.pixelScale.y);
     const bool trapped = _penDownTrapped;
     _state = eStateIdle;
     _penDownTrapped = false;
     if (edited) {
         _plugin->setOverlayEdit(_drag.time, _drag.grids, _drag.edited, _drag.hit.handle);
+    }
+    if (boundary) {
+        _plugin->drawBoundary(args.time, _penDown, _pen);
     }
     if (trapped) {
         _plugin->redrawOverlays();
@@ -3264,6 +3344,8 @@ GridWarpPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         param->appendOption(kParamToolOptionInsert);
         assert(param->getNOptions() == eToolDelete);
         param->appendOption(kParamToolOptionDelete);
+        assert(param->getNOptions() == eToolBoundary);
+        param->appendOption(kParamToolOptionBoundary);
         param->setDefault(eToolEdit);
         param->setAnimates(false);
         param->setEvaluateOnChange(false);
