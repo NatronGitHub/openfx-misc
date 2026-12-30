@@ -26,6 +26,7 @@
 #define openfx_misc_Distortion_GridWarpMesh_h
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "ofxCore.h" // OfxRectI, OfxRectD
@@ -78,6 +79,34 @@ void bezierPatchNet(const Grid& g, int i, int j, Point B[4][4]);
 
 // The patch of B at (u, v) in [0, 1]^2: the sum of B_a(u) B_b(v) B[a][b] with the cubic Bernstein polynomials.
 Point bezierPatchPoint(const Point B[4][4], double u, double v);
+
+// The spacing of the lines u, in the coordinate of the lines they were taken from, after the line i (or before it): the
+// factor of the east tangents (or west ones) of a line that stays, as its curves are cut there. The tangents that point
+// out of the grid, at the first and last lines, follow the inner ones.
+double lineSpacing(const std::vector<double>& u, int i, bool after);
+
+// The grid cut at other lines: its points are those of the surface of g at (u[i], v[j]), where u and v increase from 0
+// to g.cols - 1 and g.rows - 1 (at an integer, the point of g), and its tangents are a third of the derivatives there
+// times the spacing. Where a cell of g is only cut in several ones, this is de Casteljau's subdivision: each line of g
+// keeps its exact shape. The surface inside the cells may move, as each cell has zero twists of its own. Where a new
+// cell covers more than one cell of g, its edges approximate those of g.
+Grid resampled(const Grid& g, const std::vector<double>& u, const std::vector<double>& v);
+
+// Which slot (the number in the param names) each point of a grid has: slots[j * cols + i] for the point (i, j). As a
+// string: empty if the points are in order (slot k for the point k), else "cols rows slot slot ...".
+struct Layout
+{
+    int cols = 0, rows = 0;
+    std::vector<int> slots;
+
+    bool inOrder() const;
+    bool operator==(const Layout& o) const { return cols == o.cols && rows == o.rows && slots == o.slots; }
+};
+
+std::string layoutToString(const Layout& layout);
+// The layout of s for cols x rows points in slotCount slots; the points in order if s is not one (it is for another
+// number of points, or a slot is out of range or used twice)
+Layout layoutFromString(const std::string& s, int cols, int rows, int slotCount);
 
 // The tessellation of a grid: the patches sampled at u, v = k / resolution, as one lattice of
 // ((cols - 1) resolution + 1) x ((rows - 1) resolution + 1) vertices, row-major from the bottom-left. A vertex on an

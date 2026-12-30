@@ -815,10 +815,10 @@ if(BUILD_TESTING AND BUILD_MISC)
   if(OFX_BUILD_HOSTDEMO)
     list(APPEND _gw_tests functional_gridwarp_overlay_host)
     set(_gw_hostdemo ${PROJECT_SOURCE_DIR}/openfx/HostSupport/examples)
-    add_executable(functional_gridwarp_overlay_host tests/gridwarp/functional/overlay_host.cpp
+    add_executable(functional_gridwarp_overlay_host tests/gridwarp/functional/overlay_host.cpp Distortion/GridWarpMesh.cpp
       ${_gw_hostdemo}/hostDemoClipInstance.cpp ${_gw_hostdemo}/hostDemoEffectInstance.cpp
       ${_gw_hostdemo}/hostDemoHostDescriptor.cpp ${_gw_hostdemo}/hostDemoParamInstance.cpp)
-    target_include_directories(functional_gridwarp_overlay_host PRIVATE ${_gw_hostdemo})
+    target_include_directories(functional_gridwarp_overlay_host PRIVATE ${_gw_hostdemo} openfx/Support/include openfx/Support/Library)
     target_link_libraries(functional_gridwarp_overlay_host PRIVATE OfxHost)
     ofx_host_stack(functional_gridwarp_overlay_host)
     foreach(_mode drawsuite natron opengl)

@@ -19,7 +19,8 @@
 
 // functional_gridwarp_overlay_geometry: the geometry of GridWarp's viewer overlay (Distortion/GridWarpOverlay.h), with
 // no host: what the pen hits at several zooms and pixel aspect ratios, the points and tangents that both grids share,
-// the marquee, the drags under a grid transform, and the polylines of the grid lines.
+// the marquee, the drags under a grid transform, and the polylines of the grid lines; and of the grids that its tools
+// resample (Distortion/GridWarpMesh.h).
 //
 // Prints one line per failed check, then the summary line, and exits with 0 if all passed.
 
@@ -272,6 +273,133 @@ testGridLines()
     gridLine(bent, /*alongRow=*/ true, 1, {1., 1.}, &line);
     check(line.size() < 70, "a tangent that is not finite");
 }
+
+// a bent grid of 4 x 3 points: every point and tangent is off the regular grid
+Grid
+bentGrid()
+{
+    Grid g = kGrid;
+    for (size_t k = 0; k < g.pts.size(); ++k) {
+        GridPoint& p = g.pts[k];
+        int i = 0;
+        for (Point* q : {&p.p, &p.n, &p.s, &p.e, &p.w}) {
+            q->x += 12. * std::sin(1. + 3. * k + 5. * i);
+            q->y += 12. * std::cos(2. + 7. * k + 3. * i);
+            ++i;
+        }
+    }
+
+    return g;
+}
+
+// the point of the grid at (u, v), in the coordinates of its lines
+Point
+surface(const Grid& g,
+        double u,
+        double v)
+{
+    const int i = (std::min)(static_cast<int>(u), g.cols - 2), j = (std::min)(static_cast<int>(v), g.rows - 2);
+    Point net[4][4];
+    GridWarpMesh::bezierPatchNet(g, i, j, net);
+
+    return GridWarpMesh::bezierPatchPoint(net, u - i, v - j);
+}
+
+double
+gap(const Point& a,
+    const Point& b)
+{
+    return std::hypot(a.x - b.x, a.y - b.y);
+}
+
+// where the coordinate x of the lines u is in the lines that they were taken from
+double
+oldCoordinate(const std::vector<double>& u,
+              double x)
+{
+    const int i = (std::min)( static_cast<int>(x), static_cast<int>( u.size() ) - 2 );
+
+    return u[i] + (x - i) * (u[i + 1] - u[i]);
+}
+
+void
+testResampled()
+{
+    const Grid g = bentGrid();
+    const std::vector<double> all = {0., 1., 2., 3.}, rows = {0., 1., 2.};
+    const std::vector<double> u = {0., 1., 1.3, 2., 2.5, 3.}, v = {0., 0.25, 1., 2.};
+    const Grid cut = GridWarpMesh::resampled(g, u, v);
+
+    check(cut.valid() && cut.cols == 6 && cut.rows == 4, "the size of a cut grid");
+    double old = 0., added = 0.;
+    for (int s = 0; s <= 300; ++s) {
+        const double t = s / 300.;
+        const double x = t * (cut.cols - 1), y = t * (cut.rows - 1);
+        for (int j : {0, 2, 3}) { // the rows of g
+            old = (std::max)( old, gap( surface(cut, x, j), surface(g, oldCoordinate(u, x), v[j]) ) );
+        }
+        for (int i : {0, 1, 3, 5}) { // its columns
+            old = (std::max)( old, gap( surface(cut, i, y), surface(g, u[i], oldCoordinate(v, y)) ) );
+        }
+        for (int i : {2, 4}) {
+            added = (std::max)( added, gap( surface(cut, i, y), surface(g, u[i], oldCoordinate(v, y)) ) );
+        }
+        added = (std::max)( added, gap( surface(cut, x, 1), surface(g, oldCoordinate(u, x), v[1]) ) );
+    }
+    check(old < 1e-9, "the lines of a cut grid keep their shape: " + std::to_string(old));
+    // the new lines too, where only one direction is cut: there are no other new lines to cross
+    const Grid columns = GridWarpMesh::resampled(g, u, rows);
+    double line = 0.;
+    for (int s = 0; s <= 300; ++s) {
+        const double y = 2. * s / 300.;
+        line = (std::max)( line, gap( surface(columns, 2, y), surface(g, u[2], y) ) );
+    }
+    check(line < 1e-9, "a new line is on the surface: " + std::to_string(line));
+    check(added < 1e-9, "also where rows are cut too: " + std::to_string(added));
+
+    const Grid same = GridWarpMesh::resampled(g, all, rows);
+    double different = 0.;
+    for (size_t k = 0; k < g.pts.size(); ++k) {
+        for (int h = eHandlePoint; h <= eHandleWest; ++h) {
+            different = (std::max)( different, gap( handlePosition(g.pts[k], static_cast<HandleEnum>(h)), handlePosition(same.pts[k], static_cast<HandleEnum>(h)) ) );
+        }
+    }
+    check(different == 0., "the same lines give the same grid");
+
+    // a regular grid stays regular at any size
+    const Grid regular = GridWarpMesh::resampled(kGrid, {0., 0.75, 1.5, 2.25, 3.}, {0., 2. / 3., 4. / 3., 2.});
+    const Grid expected = GridWarpMesh::defaultGrid({0., 0., 300., 200.}, 5, 4);
+    different = 0.;
+    for (size_t k = 0; k < expected.pts.size(); ++k) {
+        for (int h = eHandlePoint; h <= eHandleWest; ++h) {
+            different = (std::max)( different, gap( handlePosition(regular.pts[k], static_cast<HandleEnum>(h)), handlePosition(expected.pts[k], static_cast<HandleEnum>(h)) ) );
+        }
+    }
+    check(different < 1e-9, "a regular grid at other lines is regular: " + std::to_string(different));
+
+    // fewer lines: the corners stay, and the lines are close to the old ones
+    const Grid coarse = GridWarpMesh::resampled(g, {0., 1.5, 3.}, {0., 2.});
+    check(gap(coarse.pts[5].p, g.pts[11].p) == 0. && gap( coarse.pts[1].p, surface(g, 1.5, 0.) ) < 1e-9, "a coarser grid is on the old one");
+}
+
+void
+testLayout()
+{
+    using GridWarpMesh::Layout;
+    using GridWarpMesh::layoutFromString;
+    using GridWarpMesh::layoutToString;
+    Layout layout = layoutFromString("", 3, 2, 10);
+
+    check(layout.inOrder() && layout.slots.size() == 6 && layoutToString(layout).empty(), "no layout: the points in order");
+    layout.slots = {0, 1, 7, 3, 4, 9};
+    const std::string s = layoutToString(layout);
+    check(s == "3 2 0 1 7 3 4 9" && layoutFromString(s, 3, 2, 10) == layout, "a layout, to a string and back: " + s);
+    check(layoutFromString(s + " \n", 3, 2, 10) == layout, "with a space at the end");
+    for (const char* bad : {"3 2 0 1 7 3 4", "3 2 0 1 7 3 4 9 5", "3 2 0 1 7 3 4 4", "3 2 0 1 7 3 4 10", "3 2 0 1 7 3 4 -1",
+                            "2 3 0 1 7 3 4 9", "3 2 0 1 7 3 4 x", "3 2 0 1 7 3 4 9 x", "x", " "}) {
+        check(layoutFromString(bad, 3, 2, 10).inOrder(), std::string("not a layout: ") + bad);
+    }
+}
 } // namespace
 
 int
@@ -284,6 +412,8 @@ main()
     testDrag( "scale, skew and translation", Matrix3x3(2., 0.5, 30., -0.25, 0.5, -20., 0., 0., 1.) );
     testDrag( "perspective", Matrix3x3(1., 0.1, 5., 0., 1.2, 3., 1e-3, 5e-4, 1.) );
     testGridLines();
+    testResampled();
+    testLayout();
 
     return SxCheck::summary("functional_gridwarp_overlay_geometry");
 }

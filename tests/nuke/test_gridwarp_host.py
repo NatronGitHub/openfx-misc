@@ -15,7 +15,8 @@ pixels:
 - the grids that follow Divisions or a new Source are set without an edit block: a host may send these changes from
   its undo and redo, where a block would be a new undo step;
 - after a host restored the defaults and reported every param as a user edit, changed or not (as Natron does), the
-  grids still follow the Source and Divisions, until a point is really edited;
+  grids still follow the Source and Divisions, until a point is really edited (Divisions then resamples them);
+- a grid whose points are in other params (gridLayout) renders the same;
 - a grid fitted by Resize to Image to a Destination of another format is not an edited grid: it follows Divisions.
 No reference host is needed: the test is skipped without ofxh or without the plug-in.
 """
@@ -280,7 +281,7 @@ def test_gridwarp_resize_to_destination(ofxh):
 def test_gridwarp_restore_defaults(ofxh, source, edit):
     """Restore Defaults after an edit: every param has its default, then each one is reported as a user edit, in the
     order of their definition. Both grids are fitted to the Source again (to the project, without a Source), and
-    follow Divisions, until a point is edited: by its value, by a tangent, or by a key that keeps its value."""
+    rebuilt by Divisions, until a point is edited: by its value, by a tangent, or by a key that keeps its value."""
     with instance(ofxh, "general", {} if source is None else {"Source": checker(3)}) as inst:
         set_up_instance(inst)
         if source is not None:
@@ -314,4 +315,32 @@ def test_gridwarp_restore_defaults(ofxh, source, edit):
         user_changed(inst, name)
         assert ok(inst.set_param("divisions", 4))
         user_changed(inst, "divisions")
-        assert inst.get_param("gridColumns") == 7 and inst.get_param(name) == value
+        # the edited grids are resampled, not built again: the points that stay keep their params (gridLayout)
+        assert inst.get_param("gridColumns") == inst.get_param("gridRows") == 4 and inst.get_param("gridLayout")
+        assert ok(inst.set_param("divisions", 7))
+        user_changed(inst, "divisions")
+        assert inst.get_param("gridColumns") == 7 and not inst.get_param("gridLayout") and inst.get_param(name) == value
+
+
+def test_gridwarp_layout(ofxh):
+    """A grid whose points are in other params (gridLayout) renders as the same grid with its points in order, and a
+    gridLayout for another number of points is ignored."""
+    order = list(range(25))
+    order[6], order[12], order[24] = 575, 30, 6
+    with instance(ofxh, "general", {"Source": checker(3)}) as inst:
+        set_up_instance(inst, **CURVED)
+        curved = render(inst)
+        layout = " ".join(str(k) for k in [5, 5] + order)
+        for grid in ("source", "destination"):
+            for suffix in "pnsew":
+                values = [inst.get_param("%s_%s%d" % (grid, suffix, k)) for k in range(25)]
+                for k in (6, 12, 24):
+                    assert ok(inst.set_param("%s_%s%d" % (grid, suffix, k), (1., 2.)))
+                for k in (6, 12, 24):
+                    assert ok(inst.set_param("%s_%s%d" % (grid, suffix, order[k]), values[k]))
+        assert np.abs(render(inst) - curved).max() > .5
+        assert ok(inst.set_param("gridLayout", layout))
+        np.testing.assert_array_equal(render(inst), curved)
+    with instance(ofxh, "general", {"Source": checker(3)}) as inst:
+        set_up_instance(inst, gridLayout="6 5" + layout[3:], **CURVED)
+        np.testing.assert_array_equal(render(inst), curved)

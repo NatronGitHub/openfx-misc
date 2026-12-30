@@ -23,8 +23,8 @@
 //
 // Usage: functional_gridwarp_overlay_host PLUGIN_DIRECTORY drawsuite [--time]|natron|opengl
 // - drawsuite: a host with a DrawSuite and no selection rectangle: what is drawn, the selection, the drags and the
-//   keys and edit blocks that they set, Auto Key, Auto Visible, Set Key and Delete Key, and which edits keep the grids
-//   from following Divisions and the Source, also after an undo;
+//   keys and edit blocks that they set, Auto Key, Auto Visible, Set Key and Delete Key, which edits keep the grids
+//   from following the Source, also after an undo, and what Divisions does to edited and animated grids;
 // - natron: a host that draws the selection rectangle and sends it to the plug-in;
 // - opengl: a host with no DrawSuite, and no OpenGL context current: nothing is drawn, and the pen works.
 // --time prints the time of the actions on two grids of 24 x 24 points.
@@ -37,6 +37,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -68,6 +69,8 @@
 
 #include "SxCheck.h"
 
+#include "Distortion/GridWarpMesh.h"
+
 namespace {
 using SxCheck::check;
 typedef OFX::Host::ImageEffect::ImageEffectPlugin Plugin;
@@ -78,6 +81,37 @@ enum ModeEnum
     eModeDrawSuite,
     eModeNatron,
     eModeOpenGL,
+};
+
+// A param linked to another node's: it keeps its value
+class LinkedInteger
+    : public MyHost::MyIntegerInstance
+{
+public:
+    using MyHost::MyIntegerInstance::MyIntegerInstance;
+    OfxStatus set(int /*v*/) override { return kOfxStatOK; }
+    OfxStatus set(OfxTime /*time*/, int /*v*/) override { return kOfxStatOK; }
+};
+
+class LinkedString
+    : public MyHost::MyStringInstance
+{
+public:
+    using MyHost::MyStringInstance::MyStringInstance;
+    OfxStatus set(const char* /*v*/) override { return kOfxStatOK; }
+    OfxStatus set(OfxTime /*time*/, const char* /*v*/) override { return kOfxStatOK; }
+};
+
+// A position with the expression (384 + 2 frame, 288), with the two keys that Natron reports for an expression
+class ExpressionPoint
+    : public MyHost::MyDouble2DInstance
+{
+public:
+    using MyHost::MyDouble2DInstance::MyDouble2DInstance;
+    OfxStatus get(double& x, double& y) override { return get(0., x, y); }
+    OfxStatus get(OfxTime time, double& x, double& y) override { x = 384. + 2. * time; y = 288.; return kOfxStatOK; }
+    OfxStatus getNumKeys(unsigned int& n) const override { n = 2; return kOfxStatOK; }
+    OfxStatus getKeyTime(int nth, OfxTime& time) const override { time = nth; return kOfxStatOK; }
 };
 
 // counts the edit blocks
@@ -114,8 +148,47 @@ public:
         MyHost::MyEffectInstance::paramChangedByPlugin(param);
     }
 
+    OFX::Host::Param::Instance* newParam(const std::string& name, OFX::Host::Param::Descriptor& descriptor) override
+    {
+        if ( linkedSize && (name == "gridColumns" || name == "gridRows") ) {
+            return new LinkedInteger(this, name, descriptor);
+        }
+        if (linkedSize && name == "gridLayout") {
+            return new LinkedString(this, name, descriptor);
+        }
+        if (expression && name == "destination_p12") {
+            return new ExpressionPoint(this, name, descriptor);
+        }
+
+        return MyHost::MyEffectInstance::newParam(name, descriptor);
+    }
+
+    // an input whose format is 0 to format, in canonical coordinates
+    class Input
+        : public MyHost::MyClipInstance
+    {
+    public:
+        using MyHost::MyClipInstance::MyClipInstance;
+        OfxRectI getFormat() const override
+        {
+            const OfxPointD& format = static_cast<const Effect*>(_effect)->format;
+
+            return {0, 0, static_cast<int>( std::lround( format.x / _effect->getProjectPixelAspectRatio() ) ), static_cast<int>(format.y)};
+        }
+    };
+
+    OFX::Host::ImageEffect::ClipInstance* newClipInstance(OFX::Host::ImageEffect::Instance* plugin, OFX::Host::ImageEffect::ClipDescriptor* descriptor, int index) override
+    {
+        return descriptor->isOutput() ? MyHost::MyEffectInstance::newClipInstance(plugin, descriptor, index) : new Input(this, descriptor);
+    }
+
+    static bool linkedSize, expression; // of the next instances
+    OfxPointD format = {768., 576.};
     int blocks = 0, depth = 0, changes = 0, changesOutOfBlock = 0;
 };
+
+bool Effect::linkedSize = false;
+bool Effect::expression = false;
 
 class Host
     : public MyHost::Host
@@ -238,6 +311,14 @@ private:
     OfxRGBAColourD _picker = {-1., -1., -1., -1.};
 };
 
+bool
+is(const OfxPointD& p,
+   double x,
+   double y)
+{
+    return std::fabs(p.x - x) < 1e-6 && std::fabs(p.y - y) < 1e-6;
+}
+
 struct Session
 {
     explicit Session(Plugin* plugin,
@@ -303,15 +384,66 @@ struct Session
         effect->endInstanceChangedAction(kOfxChangeUserEdited);
     }
 
-    // the user sets Divisions: do the grids follow?
-    bool follows(int divisions) const
+    int integer(const std::string& name) const
     {
-        int columns = 0;
+        int v = 0;
+        param<MyHost::MyIntegerInstance>(name).get(v);
+
+        return v;
+    }
+
+    std::string layout() const
+    {
+        std::string v;
+        param<MyHost::MyStringInstance>("gridLayout").get(v);
+
+        return v;
+    }
+
+    // the user sets Divisions
+    void setDivisions(int divisions) const
+    {
         param<MyHost::MyIntegerInstance>("divisions").set(divisions);
         changed("divisions");
-        param<MyHost::MyIntegerInstance>("gridColumns").get(columns);
+        check(integer("gridColumns") == divisions && integer("gridRows") == divisions, "both grids have Divisions points");
+    }
 
-        return columns == divisions;
+    // the user sets Divisions: is it a new regular grid?
+    bool rebuilds(int divisions) const
+    {
+        setDivisions(divisions);
+        const std::string last = std::to_string(divisions * divisions - 1);
+
+        return layout().empty() && is(at("destination_p0"), 0., 0.) && is(at("destination_p" + last), 768., 576.) &&
+               keys("destination_p0") == 0 && keys("destination_e" + last) == 0;
+    }
+
+    // the param of the point (i, j): p, n, s, e or w
+    std::string name(const std::string& grid, const char* what, int i, int j) const
+    {
+        const int cols = integer("gridColumns"), rows = integer("gridRows");
+        const auto slots = GridWarpMesh::layoutFromString(layout(), cols, rows, 24 * 24).slots;
+
+        return grid + "_" + what + std::to_string(slots[j * cols + i]);
+    }
+
+    GridWarpMesh::Grid grid(const std::string& name, double time = 1.) const
+    {
+        GridWarpMesh::Grid g;
+        g.cols = integer("gridColumns");
+        g.rows = integer("gridRows");
+        for (int j = 0; j < g.rows; ++j) {
+            for (int i = 0; i < g.cols; ++i) {
+                const auto get = [&](const char* what) {
+                    const OfxPointD v = at(this->name(name, what, i, j), time);
+
+                    return GridWarpMesh::Point{v.x, v.y};
+                };
+                g.pts.push_back( {get("p"), get("n"), get("s"), get("e"), get("w")} );
+            }
+        }
+
+        return g;
     }
 
     // The undo of the first key of points, as Natron does it: the keys go one dimension at a time, and the param is
@@ -339,14 +471,6 @@ struct Session
     Effect* effect;
     std::unique_ptr<Overlay> overlay;
 };
-
-bool
-is(const OfxPointD& p,
-   double x,
-   double y)
-{
-    return std::fabs(p.x - x) < 1e-6 && std::fabs(p.y - y) < 1e-6;
-}
 
 // the grid lines drawn with a vertex at (x, y): the row and the column of a grid point there
 int
@@ -646,7 +770,32 @@ testRebuiltGrids(Plugin* plugin)
     check(s.effect->changes > 0 && s.effect->blocks == 0, "without an edit block");
 }
 
-// the grids follow Divisions and a new Source again once no point is keyed nor moved
+// The largest distance between the points and tangents of two grids of the same size (infinite if they aren't)
+double
+difference(const GridWarpMesh::Grid& a,
+           const GridWarpMesh::Grid& b)
+{
+    if (a.cols != b.cols || a.rows != b.rows) {
+        return INFINITY;
+    }
+    double d = 0.;
+    for (size_t k = 0; k < a.pts.size(); ++k) {
+        const GridWarpMesh::Point* p[2][5];
+        int g = 0;
+        for (const GridWarpMesh::Grid* grid : {&a, &b}) {
+            const GridWarpMesh::GridPoint& q = grid->pts[k];
+            const GridWarpMesh::Point* all[5] = {&q.p, &q.n, &q.s, &q.e, &q.w};
+            std::copy(all, all + 5, p[g++]);
+        }
+        for (int i = 0; i < 5; ++i) {
+            d = (std::max)( d, std::hypot(p[0][i]->x - p[1][i]->x, p[0][i]->y - p[1][i]->y) );
+        }
+    }
+
+    return d;
+}
+
+// the grids are rebuilt by Divisions and follow a new Source again once no point is keyed nor moved
 void
 testUndoneEdits(Plugin* plugin)
 {
@@ -654,11 +803,10 @@ testUndoneEdits(Plugin* plugin)
     {
         Session s(plugin);
         s.overlay->drag(kX, kY, 10., 20.);
-        check(!s.follows(7), "after a drag with Auto Key, Divisions has no effect");
         // a host that gives the point its old value back
         s.undoFirstKey(point12);
         s.set("destination_p12", kX, kY);
-        check(s.keys("destination_p12") == 0 && s.follows(7), "after its undo, the grids follow Divisions");
+        check(s.keys("destination_p12") == 0 && s.rebuilds(7), "after the undo of a drag, Divisions rebuilds the grids");
         check(is(s.at("destination_p24"), kX, kY), "with the points of the new grid");
     }
     {
@@ -668,16 +816,14 @@ testUndoneEdits(Plugin* plugin)
         s.undoFirstKey(point12);
         s.point("destination_p12").set(kX + 10., kY + 20.);
         s.changed("destination_p12");
-        check(!s.follows(7) && is(s.at("destination_p12"), kX + 10., kY + 20.), "after an undo that leaves the point there, Divisions has no effect");
         s.sourceConnected();
-        check(is(s.at("destination_p12"), kX + 10., kY + 20.), "nor has a new Source");
+        check(is(s.at("destination_p12"), kX + 10., kY + 20.), "after an undo that leaves the point there, a new Source has no effect");
         s.set("destination_p12", kX, kY);
-        check(s.follows(7), "the point put back, the grids follow Divisions");
+        check(s.rebuilds(7), "the point put back, Divisions rebuilds the grids");
     }
     {
         Session s(plugin);
         s.changed("destinationSetKey");
-        check(!s.follows(7), "after Set Key, Divisions has no effect");
         std::vector<std::string> all;
         for (int k = 0; k < 25; ++k) {
             for (const char* suffix : {"p", "n", "s", "e", "w"}) {
@@ -685,7 +831,7 @@ testUndoneEdits(Plugin* plugin)
             }
         }
         s.undoFirstKey(all);
-        check(s.follows(7), "after its undo, the grids follow Divisions");
+        check(s.rebuilds(7), "after the undo of Set Key, Divisions rebuilds the grids");
     }
     {
         // a whole grid moved is an edit too, though it is still regular
@@ -696,10 +842,419 @@ testUndoneEdits(Plugin* plugin)
         o.motion(800., 600.);
         o.up(800., 600.);
         o.drag(kX, kY, 10., 20.);
-        check(is(s.at("destination_p0"), 10., 20.) && !s.follows(7), "after a drag of the whole grid, Divisions has no effect");
+        s.sourceConnected();
+        check(is(s.at("destination_p0"), 10., 20.), "after a drag of the whole grid, a new Source has no effect");
         s.changed("destinationResizeToImage");
-        check(is(s.at("destination_p0"), 0., 0.) && s.follows(7), "after Resize to Image, the grids follow Divisions");
+        check(is(s.at("destination_p0"), 0., 0.) && s.rebuilds(7), "after Resize to Image, Divisions rebuilds the grids");
     }
+}
+
+// What the host's undo knows: the points of both grids, their fit, and the numbers. As in Natron, the undo of an edit
+// block sets the params that the block changed, and that of Divisions only sets it: the plug-in does the rest.
+typedef std::map< std::string, std::vector<double> > Snapshot;
+
+Snapshot
+snapshot(const Session& s)
+{
+    Snapshot all;
+    const auto add = [&](const std::string& name) {
+        std::vector<double>& v = all[name];
+        const MyHost::MyDouble2DInstance& p = s.point(name);
+        for (unsigned int i = 0; i < s.keys(name); ++i) {
+            OfxTime t = 0.;
+            p.getKeyTime(static_cast<int>(i), t);
+            const OfxPointD at = s.at(name, t);
+            v.insert( v.end(), {t, at.x, at.y} );
+        }
+        if ( v.empty() ) {
+            const OfxPointD at = s.at(name);
+            v = {at.x, at.y};
+        }
+    };
+    for (const std::string grid : {"source", "destination"}) {
+        for (const char* suffix : {"_p", "_n", "_s", "_e", "_w"}) {
+            for (int k = 0; k < 24 * 24; ++k) {
+                add(grid + suffix + std::to_string(k));
+            }
+        }
+        add(grid + "FitBottomLeft");
+        add(grid + "FitTopRight");
+    }
+    for (const char* name : {"gridColumns", "gridRows", "gridDivisions", "divisions"}) {
+        if ( s.effect->getParam(name) ) {
+            all[name] = {static_cast<double>( s.integer(name) )};
+        }
+    }
+    const std::string layout = s.layout();
+    all["gridLayout"].assign( layout.begin(), layout.end() );
+
+    return all;
+}
+
+// sets the params that differ between two snapshots
+void
+undo(const Session& s,
+     const Snapshot& from,
+     const Snapshot& to)
+{
+    for (const auto& p : to) {
+        const std::vector<double>& v = p.second;
+        if (from.at(p.first) == v) {
+            continue;
+        }
+        if (p.first == "gridLayout") {
+            s.param<MyHost::MyStringInstance>(p.first).set( std::string( v.begin(), v.end() ).c_str() );
+        } else if (v.size() == 1) {
+            s.param<MyHost::MyIntegerInstance>(p.first).set( static_cast<int>(v[0]) );
+        } else {
+            s.point(p.first).deleteAllKeys();
+            for (size_t i = 0; i + 2 < v.size(); i += 3) {
+                s.point(p.first).set(v[i], v[i + 1], v[i + 2]);
+            }
+            if (v.size() == 2) {
+                s.point(p.first).set(v[0], v[1]);
+            }
+        }
+    }
+    s.changed("gridColumns");
+}
+
+// both grids bent, the destination keyed: every point at 1 and 11, and the point 12 at 21 too
+void
+bend(Session& s)
+{
+    for (const std::string grid : {"source", "destination"}) {
+        for (int k = 0; k < 25; ++k) {
+            int i = 0;
+            for (const char* suffix : {"_p", "_n", "_s", "_e", "_w"}) {
+                const std::string name = grid + suffix + std::to_string(k);
+                const OfxPointD v = s.at(name);
+                const double x = v.x + 12. * std::sin(1. + 3. * k + 5. * i), y = v.y + 12. * std::cos(2. + 7. * k + 3. * i);
+                if (grid == "source") {
+                    s.point(name).set(x, y);
+                } else {
+                    s.point(name).set(1., x, y);
+                    s.point(name).set(11., 1.1 * x, y + 5.);
+                    if (k == 12) {
+                        s.point(name).set(21., x - 9., y);
+                    }
+                }
+                ++i;
+            }
+        }
+    }
+    s.changed("source_p0");
+    s.effect->changes = s.effect->blocks = 0;
+}
+
+// every point of the source moved, and one of the destination; or both grids bent, with keys
+void
+editGrids(Session& s,
+          bool keyed)
+{
+    if (keyed) {
+        bend(s);
+
+        return;
+    }
+    for (int k = 0; k < 25; ++k) {
+        const std::string name = "source_p" + std::to_string(k);
+        const OfxPointD v = s.at(name);
+        s.point(name).set(v.x + k, v.y - 2. * k);
+    }
+    s.set("destination_p12", 390., 280.);
+}
+
+// Divisions on edited grids: resampled, at all times, and back
+void
+testDivisions(Plugin* plugin)
+{
+    Session s(plugin);
+    Overlay& o = *s.overlay;
+    const std::vector<double> halves = {0., 0.5, 1., 1.5, 2., 2.5, 3., 3.5, 4.};
+
+    bend(s);
+    o.draw(); // the overlay reads Divisions
+    const GridWarpMesh::Grid source = s.grid("source");
+    GridWarpMesh::Grid destination[4];
+    const double times[4] = {1., 6., 11., 21.}; // 6 is between keys
+    for (int t = 0; t < 4; ++t) {
+        destination[t] = s.grid("destination", times[t]);
+    }
+    const auto original = [&](const std::string& what) {
+        double d = difference(s.grid("source"), source);
+        for (int t = 0; t < 4; ++t) {
+            d = (std::max)( d, difference(s.grid("destination", times[t]), destination[t]) );
+        }
+        check(d == 0. && s.layout().empty() && s.keys("destination_e12") == 3 && s.keys("destination_e0") == 2 && s.keys("source_p0") == 0, what);
+    };
+
+    s.setDivisions(9);
+    check(difference( s.grid("source"), GridWarpMesh::resampled(source, halves, halves) ) < 1e-9, "Divisions cuts an edited grid");
+    for (int t = 0; t < 4; ++t) {
+        check(difference( s.grid("destination", times[t]), GridWarpMesh::resampled(destination[t], halves, halves) ) < 1e-9,
+              "and an animated one, at the time " + std::to_string(times[t]));
+    }
+    check(s.name("destination", "p", 4, 4) == "destination_p12" && s.keys("destination_p12") == 3, "a point that stays keeps its param and its keys");
+    check(s.keys( s.name("destination", "e", 3, 4) ) == 3 && s.keys( s.name("destination", "e", 1, 0) ) == 2, "a new point is keyed where a point around it is");
+    check(s.keys( s.name("source", "e", 3, 4) ) == 0, "and not where none is");
+    check(s.effect->blocks == 0, "without an edit block: the host's undo and redo change Divisions too");
+    const GridWarpMesh::Grid nine = s.grid("destination", 6.);
+    const std::string layout = s.layout();
+    s.changed("divisions");
+    check(s.layout() == layout, "a host that has set the grids itself, and then reports Divisions, changes nothing");
+    s.setDivisions(5);
+    original("the previous Divisions gives the previous grids back");
+    s.setDivisions(9);
+    check(difference(s.grid("destination", 6.), nine) == 0., "and the next one, the resampled ones");
+
+    // from the edited grids, not from a resampling of them
+    s.setDivisions(4);
+    s.setDivisions(17);
+    std::vector<double> quarters;
+    for (int i = 0; i <= 16; ++i) {
+        quarters.push_back(i / 4.);
+    }
+    check(difference( s.grid("source"), GridWarpMesh::resampled(source, quarters, quarters) ) < 1e-9, "after other numbers, the grid is cut from the edited one");
+    for (int divisions : {4, 9, 5}) {
+        s.setDivisions(divisions); // as an undo of each
+    }
+    original("all undone");
+
+    // the undo of Restore Defaults: the host sets everything, then reports all the params
+    const Snapshot before = snapshot(s);
+    s.set("source_p3", 300., 10.);
+    s.setDivisions(9);
+    s.changed("divisions");
+    undo(s, snapshot(s), before);
+    s.changed("divisions");
+    check(snapshot(s) == before, "all set by the host, Divisions included");
+
+    // too many points for the slots of the old ones to stay free
+    s.setDivisions(20);
+    check(difference(s.grid("source", 1.), source) == INFINITY, "20 x 20 points");
+    s.setDivisions(19);
+    o.draw();
+    s.set("destination_p0", -50., -60.); // edited: the next one starts from there
+    const GridWarpMesh::Grid edited = s.grid("destination");
+    s.setDivisions(20);
+    s.setDivisions(19);
+    check(difference(s.grid("destination"), edited) < 1e-9, "back from more points than there are free params");
+}
+
+// The host may merge the changes of a slider or of the arrow keys into one undo step, which goes back to the first number
+// at once; a typed number is a step of its own
+void
+testMergedDivisions(Plugin* plugin)
+{
+    for (const bool keyed : {false, true}) {
+        const std::string what = keyed ? ", with keys" : "";
+        Session s(plugin);
+        editGrids(s, keyed);
+        // typed 9, then a slide to 12, then one down to 4 and up to 7
+        std::vector<Snapshot> states(1, snapshot(s));
+        const std::vector< std::vector<int> > steps = {{9}, {10, 11, 12}, {11, 10, 9, 8, 7, 6, 5, 4, 5, 6, 7}};
+        const std::vector<int> numbers = {5, 9, 12, 7};
+        for (const std::vector<int>& step : steps) {
+            for (int divisions : step) {
+                s.setDivisions(divisions);
+            }
+            states.push_back( snapshot(s) );
+        }
+        for (int round = 0; round < 2; ++round) {
+            for (size_t i = numbers.size() - 1; i > 0; --i) {
+                s.setDivisions(numbers[i - 1]);
+                check(snapshot(s) == states[i - 1], "the undo of a merged step, to " + std::to_string(numbers[i - 1]) + what);
+            }
+            for (size_t i = 1; i < numbers.size(); ++i) {
+                s.setDivisions(numbers[i]);
+                check(snapshot(s) == states[i], "its redo, to " + std::to_string(numbers[i]) + what);
+            }
+        }
+    }
+}
+
+// Numbers of Divisions that drop lines lead different grids to the same smaller one: an undo gives those that it came from
+void
+testDivisionsAndLostEdits(Plugin* plugin)
+{
+    const auto move = [](Session& s, const char* name, double x) {
+        const OfxPointD v = s.at(name);
+        s.set(name, v.x + x, v.y);
+    };
+    const auto both = [](const Session& s) { return std::make_pair( s.grid("source"), s.grid("destination") ); };
+    const auto is = [](const Session& s, const std::pair<GridWarpMesh::Grid, GridWarpMesh::Grid>& grids) {
+        return difference(s.grid("source"), grids.first) == 0. && difference(s.grid("destination"), grids.second) == 0.;
+    };
+    {
+        // an edit between two visits of 3, which has no trace of it; then a slide
+        Session s(plugin);
+        move(s, "destination_p12", 20.);
+        s.setDivisions(3);
+        s.setDivisions(5);
+        move(s, "destination_p6", 61.);
+        const auto edited = both(s);
+        s.setDivisions(4);
+        s.setDivisions(3);
+        const auto three = both(s);
+        for (int round = 0; round < 2; ++round) {
+            s.setDivisions(5);
+            check(is(s, edited), "the undo of a slide keeps the edit before it");
+            s.setDivisions(3);
+            check(is(s, three), "and its redo");
+        }
+    }
+    {
+        // the edit is undone: its grids don't come back
+        Session s(plugin);
+        move(s, "destination_p12", 20.);
+        const auto first = both(s);
+        s.setDivisions(3);
+        const auto three = both(s);
+        s.setDivisions(5);
+        move(s, "destination_p6", 61.);
+        s.setDivisions(3);
+        s.setDivisions(5);
+        move(s, "destination_p6", -61.);
+        for (int round = 0; round < 2; ++round) {
+            s.setDivisions(3);
+            check(is(s, three), "Divisions 3 again, after an edit that was undone");
+            s.setDivisions(5);
+            check(is(s, first), "its undo doesn't bring the edit back");
+        }
+    }
+    {
+        // regular grids that were fitted to another format
+        Session s(plugin);
+        s.setDivisions(9);
+        const auto nine = both(s);
+        s.setDivisions(5);
+        s.effect->format = {960., 540.};
+        s.changed("destinationResizeToImage");
+        s.effect->format = {768., 576.};
+        const auto fitted = both(s);
+        for (int n = 6; n <= 9; ++n) {
+            s.setDivisions(n);
+        }
+        for (int round = 0; round < 2; ++round) {
+            s.setDivisions(5);
+            check(is(s, fitted), "the undo of a slide keeps the format of the destination");
+            s.setDivisions(9);
+            check(is(s, nine), "and its redo");
+        }
+    }
+    {
+        // two edits, each lost in 3, in two slides: all undone, one step after the other
+        Session s(plugin);
+        move(s, "destination_p12", 20.);
+        const auto first = both(s);
+        s.setDivisions(3);
+        s.setDivisions(9);
+        const auto nine = both(s);
+        move(s, "destination_p10", 30.);
+        const auto edited = both(s);
+        s.setDivisions(5);
+        s.setDivisions(3);
+        s.setDivisions(9);
+        check(is(s, edited), "the second slide undone");
+        move(s, "destination_p10", -30.);
+        check(is(s, nine), "the edit undone");
+        s.setDivisions(5);
+        check(is(s, first), "the first slide undone gives its own grids back, not those that the second one went through");
+    }
+}
+
+// Divisions of a grid that already has that number of lines: nothing changes, and nor does its undo
+void
+testDivisionsOfSubdivided(Plugin* plugin)
+{
+    Session s(plugin);
+
+    bend(s);
+    s.setDivisions(9);
+    s.set("source_p0", 3., 4.);
+    // as Natron's Restore Defaults and its undo leave it: 9 x 9 points, for a Divisions of 5
+    for (const char* name : {"divisions", "gridDivisions"}) {
+        if ( s.effect->getParam(name) ) {
+            s.param<MyHost::MyIntegerInstance>(name).set(5);
+        }
+    }
+    s.changed("source_p0");
+    const GridWarpMesh::Grid source = s.grid("source");
+    s.setDivisions(9);
+    check(difference(s.grid("source"), source) == 0., "a grid that has Divisions lines stays");
+    s.param<MyHost::MyIntegerInstance>("divisions").set(5);
+    s.changed("divisions");
+    check(difference(s.grid("source"), source) == 0., "and the undo leaves it too");
+}
+
+// Regular grids are over the format of the Source, which may have changed since they had this number of points; not one
+// that was over another format
+void
+testDivisionsAndFormat(Plugin* plugin)
+{
+    const auto over = [](Session& s, const char* grid, double x, double y, int n) {
+        return difference( s.grid(grid), GridWarpMesh::defaultGrid({0., 0., x, y}, n, n) ) < 1e-9;
+    };
+    {
+        Session s(plugin);
+        s.setDivisions(9);
+        s.effect->format = {960., 540.};
+        s.setDivisions(5);
+        check(over(s, "source", 960., 540., 5) && over(s, "destination", 960., 540., 5), "the previous Divisions, over the new format");
+        s.setDivisions(9);
+        check(over(s, "source", 960., 540., 9) && over(s, "destination", 960., 540., 9), "and the next one");
+    }
+    {
+        Session s(plugin);
+        s.effect->format = {960., 540.};
+        s.changed("destinationResizeToImage");
+        s.effect->format = {768., 576.};
+        const Snapshot before = snapshot(s);
+        s.setDivisions(9);
+        check(over(s, "destination", 768., 576., 9), "Divisions rebuilds both grids over the Source");
+        s.setDivisions(5);
+        check(snapshot(s) == before && over(s, "destination", 960., 540., 5), "its undo gives a grid over another format back");
+    }
+    {
+        Session s(plugin);
+        s.set("destination_p12", 390., 280.);
+        const GridWarpMesh::Grid edited = s.grid("destination");
+        s.setDivisions(9);
+        s.effect->format = {960., 540.};
+        s.setDivisions(5);
+        check(difference(s.grid("destination"), edited) == 0. && over(s, "source", 768., 576., 5), "edited grids don't follow the format");
+    }
+}
+
+// the host refuses a new number of points (in Natron, a clone): no point changes
+void
+testLinkedSize(Plugin* plugin)
+{
+    Effect::linkedSize = true;
+    Session s(plugin);
+    Effect::linkedSize = false;
+    const auto refused = [&s](const std::string& what, const auto& f) {
+        const Snapshot before = snapshot(s);
+        f();
+        Snapshot after = snapshot(s);
+        for (const char* name : {"divisions", "gridDivisions"}) {
+            if ( after.count(name) ) {
+                after[name] = before.at(name);
+            }
+        }
+        check(after == before, what + " changes nothing if the number of points is linked");
+    };
+    const auto divisions = [&s](int n) {
+        s.param<MyHost::MyIntegerInstance>("divisions").set(n);
+        s.changed("divisions");
+    };
+
+    refused("Divisions, on a regular grid,", [&] { divisions(9); });
+    divisions(5);
+    bend(s);
+    refused("Divisions", [&] { divisions(9); });
+    refused("its undo", [&] { divisions(5); });
 }
 
 // the points are not in the panel, but the host's curve editor can edit their keys: secret and enabled. The other
@@ -724,7 +1279,7 @@ testHiddenParams(Plugin* plugin)
         check(points, "the points of the " + grid + " grid are secret and enabled");
         check(is(grid + "FitBottomLeft", true, false) && is(grid + "FitTopRight", true, false), "its fit is secret and disabled");
     }
-    check(is("gridColumns", true, false) && is("gridRows", true, false), "so are the numbers of points");
+    check(is("gridColumns", true, false) && is("gridRows", true, false) && is("gridLayout", true, false) && is("gridDivisions", true, false), "so are the numbers of points and their layout");
 }
 
 void
@@ -857,6 +1412,48 @@ timeActions(Plugin* plugin)
     std::printf( "  pen up, which sets 5760 params: %.3f\n", ms(1, [&](int) { o.up(30., 5.); }) );
     check(s.keys("source_w575") == 1 && s.keys("destination_p0") == 1, "all the points are keyed");
 }
+
+// Keys on all the points, and more changes of Divisions than the plug-in keeps the grids of: it keeps the first ones, and
+// makes the others again
+void
+testForgottenDivisions(Plugin* plugin)
+{
+    Session s(plugin);
+    for (const std::string grid : {"source", "destination"}) {
+        for (int k = 0; k < 25; ++k) {
+            for (const char* suffix : {"_p", "_n", "_s", "_e", "_w"}) {
+                const std::string name = grid + suffix + std::to_string(k);
+                const OfxPointD v = s.at(name);
+                for (int t = 1; t <= 300; ++t) {
+                    s.point(name).set(t, v.x + std::sin(0.1 * t + k), v.y + std::cos(0.2 * t + k));
+                }
+            }
+        }
+    }
+    s.changed("source_p0");
+    const GridWarpMesh::Grid first = s.grid("destination", 50.);
+    const std::vector<int> divisions = {5, 20, 6, 19, 18, 17, 16, 15};
+    std::vector<GridWarpMesh::Grid> grids;
+    double slowest = 0.;
+    for (size_t i = 1; i < divisions.size(); ++i) {
+        grids.push_back( s.grid("destination", 50.) );
+        const auto start = std::chrono::steady_clock::now();
+        s.setDivisions(divisions[i]);
+        slowest = (std::max)( slowest, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() );
+    }
+    std::printf("  a change of Divisions, up to 20, with 300 keys on each param: at most %.1f ms\n", slowest);
+    for (size_t i = divisions.size() - 1; i > 0; --i) {
+        s.setDivisions(divisions[i - 1]);
+        const double d = difference(s.grid("destination", 50.), grids[i - 1]);
+        std::printf("  back to %d: %g pixels from the grid before\n", divisions[i - 1], d);
+        check(d < 1e-9, "Divisions back to " + std::to_string(divisions[i - 1]));
+    }
+    for (int n : {14, 20, 13, 19, 12, 18, 11}) {
+        s.setDivisions(n);
+    }
+    s.setDivisions(5);
+    check(difference(s.grid("destination", 50.), first) == 0., "the first grid again, after other numbers");
+}
 } // namespace
 
 int
@@ -893,11 +1490,18 @@ main(int argc,
         testKeysAndButtons(plugin);
         testRebuiltGrids(plugin);
         testUndoneEdits(plugin);
+        testDivisions(plugin);
+        testMergedDivisions(plugin);
+        testDivisionsAndLostEdits(plugin);
+        testDivisionsOfSubdivided(plugin);
+        testDivisionsAndFormat(plugin);
+        testLinkedSize(plugin);
         testHiddenParams(plugin);
         testAutoVisible(plugin);
         testTransition(plugin);
         if ( (argc > 3) && (std::strcmp(argv[3], "--time") == 0) ) {
             timeActions(plugin);
+            testForgottenDivisions(plugin);
         }
     } else if (mode == "natron") {
         testHostRectangle(plugin);

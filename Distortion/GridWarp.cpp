@@ -28,7 +28,9 @@
 #include <cassert>
 #include <cfloat> // DBL_MAX
 #include <cmath>
+#include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -58,6 +60,7 @@ using GridWarpMesh::Lattice;
 using GridWarpMesh::Point;
 using GridWarpOverlay::Hit;
 using GridWarpOverlay::Selection;
+using GridWarpMesh::Layout;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
@@ -94,10 +97,20 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "bottom-left point (row 0, column 0) along the bottom row first, has its position in source_p " \
     "followed by k (source_p7 for point 7; destination_p7 in the destination grid), in canonical coordinates, and its " \
     "north, south, east and west tangent offsets from the position in source_n7, source_s7, source_e7, source_w7. " \
-    "A script that changes gridColumns or gridRows must also set the points, or press Resize to Image for both grids.\n" \
+    "A script that changes gridColumns or gridRows must also set gridLayout to an empty string, and set the points or " \
+    "press Resize to Image for both grids.\n" \
+    "Where lines were added to an edited grid or removed from it, the points that stay keep their parameters, so that " \
+    "their keys and links stay too: gridLayout then holds gridColumns, gridRows and the number that each point has in " \
+    "the parameter names, in the order above, separated by spaces. The points are numbered k as above when it is empty, " \
+    "or not such a list for this number of columns and rows.\n" \
     "\"Resize to Image\" sets a grid to a regular grid over the Source's format (the destination grid over the " \
     "Destination's, if it is connected). As long as no point is keyed or was moved, both grids are set over the Source's " \
-    "format when the Source is connected and when Divisions changes."
+    "format when the Source is connected and when Divisions changes.\n" \
+    "On an edited grid, Divisions cuts the existing patches at evenly spaced lines instead, in both grids. A finer grid " \
+    "whose cells are the old ones cut in equal parts (5 to 9 points, for example) keeps the shape of every line; with " \
+    "other numbers, the lines are approximated. Setting an earlier number again in the same session, or an undo, gives " \
+    "its grids back, as long as the new ones were not edited. The new points do not follow the expressions of " \
+    "the points around them."
 #define kPluginIdentifier "net.sf.openfx.GridWarp"
 #define kPluginVersionMajor 1 // Incrementing this number means that you have broken backwards compatibility of the plug-in.
 #define kPluginVersionMinor 0 // Increment this when you have fixed a bug or made it faster.
@@ -116,7 +129,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 // The largest grid: kGridMax x kGridMax points per grid (the pools of params are described for that many)
 constexpr int kGridMax = 24;
+constexpr int kSlotCount = kGridMax * kGridMax; // the slots of a pool: each has the params of one point
 constexpr int kGridDefault = 5; // the default grid: 5 x 5 points
+constexpr double kPointTolerance = 1e-3; // in pixels, between equal positions: the host may store floats
 constexpr int kSubmeshResolutionMax = 200;
 
 // the grids
@@ -151,7 +166,7 @@ const char* const kGridPrefix[2] = {"source", "destination"};
 #define kParamLockedHint "Lock this grid against edits in the viewer."
 #define kParamSetKeySuffix "SetKey"
 #define kParamSetKeyLabel "Set Key"
-#define kParamSetKeyHint "Set a key at the current time on every point of this grid and on its tangents, with their current values. While they are keyed, the grids don't follow Divisions or a new Source."
+#define kParamSetKeyHint "Set a key at the current time on every point of this grid and on its tangents, with their current values. While they are keyed, the grids don't follow a new Source."
 #define kParamDeleteKeySuffix "DeleteKey"
 #define kParamDeleteKeyLabel "Delete Key"
 #define kParamDeleteKeyHint "Delete the keys at the current time of every point of this grid and of its tangents."
@@ -245,7 +260,7 @@ enum BBoxEnum
 
 #define kParamDivisions "divisions"
 #define kParamDivisionsLabel "Divisions"
-#define kParamDivisionsHint "The number of points along each side of both grids. A change rebuilds both grids over the format of the Source, unless a point is keyed or was moved (by a script too): then Divisions has no effect."
+#define kParamDivisionsHint "The number of points along each side of both grids, locked or not. A change rebuilds both grids over the format of the Source, or, if a point is keyed or was moved, cuts both grids at evenly spaced lines, which keeps the warp: closely, or exactly along the lines if each cell is cut in equal parts (from 5 to 9, for example). The points that stay keep their keys, links and expressions. The new ones are keyed where the points around them are, and between keys that are not linear they can get a key at the current time too. They do not follow expressions. An undo, or an earlier number while the project stays open, gives the grids back as they were under that number, with the lines added or deleted then, unless the new ones were edited since. To cut them evenly at the number shown instead, set another number, edit a point, then set this one."
 
 #define kParamAutoVisible "autoVisible"
 #define kParamAutoVisibleLabel "Auto Visible"
@@ -257,6 +272,10 @@ enum BBoxEnum
 
 #define kParamGridColumns "gridColumns"
 #define kParamGridRows "gridRows"
+#define kParamGridLayout "gridLayout" // GridWarpMesh::layoutToString
+// the value of Divisions that the grids were last built for. A project that has edited grids but not this param (one that
+// no host saved) has the default here: a Divisions of that number then changes nothing.
+#define kParamGridDivisions "gridDivisions"
 // the rectangle that the regular grid was last fitted to: a point elsewhere was edited
 #define kParamFitBottomLeftSuffix "FitBottomLeft"
 #define kParamFitTopRightSuffix "FitTopRight"
@@ -342,6 +361,47 @@ private:
         double mix = 0.; // the weight of sampled[1]
     };
 
+    // The params of a slot, in both grids: for each param, the number of its keys, then their times and values, or its
+    // value if it has none
+    typedef std::vector<double> SlotState;
+
+    // A SlotState that is kept, and counted
+    class KeptSlot
+    {
+    public:
+        KeptSlot(SlotState slot, size_t* keptValues)
+            : values( std::move(slot) )
+            , _keptValues(keptValues)
+        {
+            *_keptValues += values.size();
+        }
+        ~KeptSlot() { *_keptValues -= values.size(); }
+        KeptSlot(const KeptSlot&) = delete;
+        KeptSlot& operator=(const KeptSlot&) = delete;
+
+        const SlotState values;
+
+    private:
+        size_t* _keptValues;
+    };
+
+    // Both grids, at all times
+    struct GridsState
+    {
+        Layout layout;
+        std::vector<double> fit; // the corners of the rectangles that the grids were last fitted to
+        std::vector< std::shared_ptr<const KeptSlot> > slots; // all of them, used or not; the states share the equal ones
+        bool edited = false; // see areGridsEdited()
+        bool made = false; // by Divisions, which can make them again from the ones before them
+    };
+
+    // A change of Divisions, by the user or by the host's undo or redo
+    struct DivisionsChange
+    {
+        int divisions[2] = {0, 0}; // before and after
+        std::shared_ptr<const GridsState> grids[2];
+    };
+
     void render(const RenderArguments &args) OVERRIDE FINAL;
     bool isIdentity(const IsIdentityArguments &args, Clip * &identityClip, double &identityTime, int& view, std::string& plane) OVERRIDE FINAL;
     bool getRegionOfDefinition(const RegionOfDefinitionArguments &args, OfxRectD &rod) OVERRIDE FINAL;
@@ -366,6 +426,17 @@ private:
     GridWarpBackgroundEnum getBackground(double time) const;
     Clip* backgroundClip(GridWarpBackgroundEnum background) const;
     void setGrid(int grid, const Grid& g, double time, bool setKeys = false);
+    Layout getLayout(double time) const;
+    bool setLayout(const Layout& layout, double time);
+    std::vector<int> freeSlots(const Layout& used, size_t count) const;
+    void resampleGrids(const std::vector<double>& u, const std::vector<double>& v, double time);
+    SlotState getSlot(int slot, double time) const;
+    void setSlot(int slot, const SlotState& state, double time);
+    std::shared_ptr<const GridsState> getGridsState(double time, const std::shared_ptr<const GridsState>& similar, bool made);
+    static bool sameGrids(const GridsState& a, const GridsState& b);
+    bool restoreDivisions(int n, const GridsState& now, double time, std::shared_ptr<const GridsState>* base);
+    void rememberDivisions(DivisionsChange change);
+    void divisionsChanged(double time);
     Grid regularGrid(const OfxRectD& rect, double time) const;
     void resizeGridToImage(int grid, Clip* clip, double time);
     void deleteKeys(int grid, double time);
@@ -373,6 +444,7 @@ private:
     void selectionRectangleChanged(double time);
     bool isGridPointParam(const std::string& paramName) const;
     bool isGridEdited(int grid, double time) const;
+    bool areGridsEdited(double time) const;
     MultiPlane::InputChannel maskChannel(double time, Clip** clip) const;
 
     Clip* _dstClip = nullptr;
@@ -389,7 +461,7 @@ private:
     BooleanParam* _maskApply = nullptr; // nullptr if the host has no Apply Mask
     BooleanParam* _maskInvert = nullptr;
     BooleanParam* _maskFringe = nullptr;
-    Double2DParam* _points[2][ePointParamCount][kGridMax * kGridMax] = {};
+    Double2DParam* _points[2][ePointParamCount][kSlotCount] = {};
     ChoiceParam* _output = nullptr; // nullptr in the transition context
     DoubleParam* _warp = nullptr;
     DoubleParam* _mix = nullptr;
@@ -407,6 +479,10 @@ private:
     IntParam* _divisions = nullptr;
     IntParam* _gridColumns = nullptr;
     IntParam* _gridRows = nullptr;
+    StringParam* _gridLayout = nullptr;
+    IntParam* _gridDivisions = nullptr;
+    size_t _keptValues = 0; // in the slots of _divisionsChanges
+    std::vector<DivisionsChange> _divisionsChanges; // the oldest first
     Double2DParam* _fitBottomLeft[2] = {nullptr, nullptr};
     Double2DParam* _fitTopRight[2] = {nullptr, nullptr};
     // the overlay
@@ -445,7 +521,7 @@ GridWarpPlugin::GridWarpPlugin(OfxImageEffectHandle handle)
     }
     for (int g = 0; g < 2; ++g) {
         for (int p = 0; p < ePointParamCount; ++p) {
-            for (int k = 0; k < kGridMax * kGridMax; ++k) {
+            for (int k = 0; k < kSlotCount; ++k) {
                 _points[g][p][k] = fetchDouble2DParam( pointParamName(g, p, k) );
             }
         }
@@ -481,6 +557,8 @@ GridWarpPlugin::GridWarpPlugin(OfxImageEffectHandle handle)
     _divisions = fetchIntParam(kParamDivisions);
     _gridColumns = fetchIntParam(kParamGridColumns);
     _gridRows = fetchIntParam(kParamGridRows);
+    _gridLayout = fetchStringParam(kParamGridLayout);
+    _gridDivisions = fetchIntParam(kParamGridDivisions);
     for (int g = 0; g < 2; ++g) {
         _fitBottomLeft[g] = fetchDouble2DParam( gridParamName(g, kParamFitBottomLeftSuffix) );
         _fitTopRight[g] = fetchDouble2DParam( gridParamName(g, kParamFitTopRightSuffix) );
@@ -499,7 +577,7 @@ GridWarpPlugin::GridWarpPlugin(OfxImageEffectHandle handle)
     // last (setValue may send instanceChanged): on hosts that ignore normalised defaults, the default grids and
     // centres to canonical coordinates
     for (int g = 0; g < 2; ++g) {
-        for (int k = 0; k < kGridMax * kGridMax; ++k) {
+        for (int k = 0; k < kSlotCount; ++k) {
             ofxsDenormaliseUntouchedDefault(*this, *_points[g][ePointP][k], /*isPosition=*/ true);
             for (int p = ePointN; p < ePointParamCount; ++p) {
                 ofxsDenormaliseUntouchedDefault(*this, *_points[g][p][k], /*isPosition=*/ false);
@@ -539,15 +617,16 @@ Grid
 GridWarpPlugin::getGrid(int grid,
                         double time) const
 {
+    const Layout layout = getLayout(time);
     Grid g;
-    g.cols = (std::max)( 2, (std::min)(_gridColumns->getValueAtTime(time), kGridMax) );
-    g.rows = (std::max)( 2, (std::min)(_gridRows->getValueAtTime(time), kGridMax) );
-    g.pts.resize(static_cast<size_t>(g.cols) * g.rows);
+    g.cols = layout.cols;
+    g.rows = layout.rows;
+    g.pts.resize( layout.slots.size() );
     for (size_t k = 0; k < g.pts.size(); ++k) {
         GridPoint& gp = g.pts[k];
         Point* dst[ePointParamCount] = {&gp.p, &gp.n, &gp.s, &gp.e, &gp.w};
         for (int p = 0; p < ePointParamCount; ++p) {
-            _points[grid][p][k]->getValueAtTime(time, dst[p]->x, dst[p]->y);
+            _points[grid][p][layout.slots[k]]->getValueAtTime(time, dst[p]->x, dst[p]->y);
         }
     }
 
@@ -1082,11 +1161,13 @@ GridWarpPlugin::setGrid(int grid,
                         double time,
                         bool setKeys)
 {
-    for (size_t k = 0; k < g.pts.size() && k < static_cast<size_t>(kGridMax * kGridMax); ++k) {
+    const Layout layout = getLayout(time);
+    assert( g.pts.size() == layout.slots.size() );
+    for (size_t k = 0; k < g.pts.size(); ++k) {
         const GridPoint& gp = g.pts[k];
         const Point* src[ePointParamCount] = {&gp.p, &gp.n, &gp.s, &gp.e, &gp.w};
         for (int p = 0; p < ePointParamCount; ++p) {
-            Double2DParam* param = _points[grid][p][k];
+            Double2DParam* param = _points[grid][p][layout.slots[k]];
             if ( setKeys || (param->getNumKeys() > 0) ) {
                 param->setValueAtTime(time, src[p]->x, src[p]->y);
             } else {
@@ -1101,10 +1182,9 @@ Grid
 GridWarpPlugin::regularGrid(const OfxRectD& rect,
                             double time) const
 {
-    const int cols = (std::max)( 2, (std::min)(_gridColumns->getValueAtTime(time), kGridMax) );
-    const int rows = (std::max)( 2, (std::min)(_gridRows->getValueAtTime(time), kGridMax) );
+    const Layout layout = getLayout(time);
 
-    return GridWarpMesh::defaultGrid(rect, cols, rows);
+    return GridWarpMesh::defaultGrid(rect, layout.cols, layout.rows);
 }
 
 // a regular grid over the format of clip (of the project, if it is not connected)
@@ -1127,19 +1207,19 @@ bool
 GridWarpPlugin::isGridEdited(int grid,
                              double time) const
 {
-    constexpr double kTolerance = 1e-3; // in pixels: the host may store floats
     const OfxPointD p1 = _fitBottomLeft[grid]->getValue();
     const OfxPointD p2 = _fitTopRight[grid]->getValue();
-    const Grid fitted = regularGrid({p1.x, p1.y, p2.x, p2.y}, time);
+    const Layout layout = getLayout(time);
+    const Grid fitted = GridWarpMesh::defaultGrid({p1.x, p1.y, p2.x, p2.y}, layout.cols, layout.rows);
 
     for (size_t k = 0; k < fitted.pts.size(); ++k) {
         const GridPoint& gp = fitted.pts[k];
         const Point* values[ePointParamCount] = {&gp.p, &gp.n, &gp.s, &gp.e, &gp.w};
         for (int p = 0; p < ePointParamCount; ++p) {
-            const Double2DParam* param = _points[grid][p][k];
+            const Double2DParam* param = _points[grid][p][layout.slots[k]];
             const OfxPointD v = param->getValueAtTime(time);
             if ( (param->getNumKeys() > 0) ||
-                 !( (std::fabs(v.x - values[p]->x) <= kTolerance) && (std::fabs(v.y - values[p]->y) <= kTolerance) ) ) {
+                 !( (std::fabs(v.x - values[p]->x) <= kPointTolerance) && (std::fabs(v.y - values[p]->y) <= kPointTolerance) ) ) {
                 return true;
             }
         }
@@ -1148,17 +1228,539 @@ GridWarpPlugin::isGridEdited(int grid,
     return false;
 }
 
+// ... or do the two grids have other lines than those of a number of Divisions?
+bool
+GridWarpPlugin::areGridsEdited(double time) const
+{
+    const Layout layout = getLayout(time);
+
+    return !layout.inOrder() || (layout.cols != layout.rows) || isGridEdited(eGridSource, time) || isGridEdited(eGridDestination, time);
+}
+
+// The slots of the points: a slot is the number of a point in the names of its params. The points that stay keep theirs
+// when lines are added or removed, and so their keys, their links and their expressions; the slots of a removed line keep
+// their values and keys, unused.
+Layout
+GridWarpPlugin::getLayout(double time) const
+{
+    const int cols = (std::max)( 2, (std::min)(_gridColumns->getValueAtTime(time), kGridMax) );
+    const int rows = (std::max)( 2, (std::min)(_gridRows->getValueAtTime(time), kGridMax) );
+
+    return GridWarpMesh::layoutFromString(_gridLayout->getValueAtTime(time), cols, rows, kSlotCount);
+}
+
+// false, and nothing changes, if the params don't take it: a param linked to another node's keeps its value. The points
+// must not be set then, as they are not those of this layout.
+bool
+GridWarpPlugin::setLayout(const Layout& layout,
+                          double time)
+{
+    const Layout old = getLayout(time);
+    if (old == layout) {
+        return true;
+    }
+    for (const Layout* l : {&layout, &old}) {
+        _gridColumns->setValue(l->cols);
+        _gridRows->setValue(l->rows);
+        _gridLayout->setValue( GridWarpMesh::layoutToString(*l) );
+        if ( (l == &layout) && (getLayout(time) == layout) ) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// count slots for new points. An undo may still need the values of a removed point, and more so its keys: first the
+// slots that hold nothing, then the other unused ones without keys, then those with keys, and then the used ones.
+std::vector<int>
+GridWarpPlugin::freeSlots(const Layout& used,
+                          size_t count) const
+{
+    std::vector<bool> isUsed(kSlotCount, false);
+    for (int slot : used.slots) {
+        isUsed[slot] = true;
+    }
+    std::vector<int> bins[4];
+    for (int slot = 0; slot < kSlotCount; ++slot) {
+        int bin = isUsed[slot] ? 3 : 0;
+        for (int g = 0; g < 2 && !isUsed[slot]; ++g) {
+            for (int p = 0; p < ePointParamCount; ++p) {
+                const Double2DParam& param = *_points[g][p][slot];
+                const OfxPointD v = param.getValue();
+                bin = (std::max)( bin, (param.getNumKeys() > 0) ? 2 : ( (v.x != 0.) || (v.y != 0.) ) ? 1 : 0 );
+            }
+        }
+        bins[bin].push_back(slot);
+    }
+    std::vector<int> slots;
+    for (const std::vector<int>& bin : bins) {
+        slots.insert( slots.end(), bin.begin(), bin.end() );
+    }
+    slots.resize( (std::min)(slots.size(), count) );
+
+    return slots;
+}
+
+// The times of the keys of param
+static std::vector<double>
+keyTimes(const Double2DParam& param)
+{
+    std::vector<double> times( param.getNumKeys() );
+    for (size_t i = 0; i < times.size(); ++i) {
+        times[i] = param.getKeyTime( static_cast<int>(i) );
+    }
+
+    return times;
+}
+
+// Multiplies the value of param by k, at each of its keys
+static void
+scaleParam(Double2DParam* param,
+           double time,
+           double k)
+{
+    const std::vector<double> times = keyTimes(*param);
+    if ( times.empty() ) {
+        const OfxPointD v = param->getValueAtTime(time);
+        if ( (v.x != 0.) || (v.y != 0.) ) {
+            param->setValue(v.x * k, v.y * k);
+        }
+    }
+    for (double t : times) {
+        const OfxPointD v = param->getValueAtTime(t);
+        param->setValueAtTime(t, v.x * k, v.y * k);
+    }
+}
+
+// Cuts both grids at the lines u and v (GridWarpMesh::resampled), at all times. The points that stay keep their slots:
+// only their tangents next to a new line change, by the same factor at each of their keys. A new point is keyed where
+// one of the points around it is, and gets a plain value if none is. Between two such keys, its value is exact if the
+// host interpolates linearly. If it isn't at the current time (an old point has an expression, or another
+// interpolation), the new point gets a key there too. The selected points that stay are still selected.
+void
+GridWarpPlugin::resampleGrids(const std::vector<double>& u,
+                              const std::vector<double>& v,
+                              double time)
+{
+    const Layout old = getLayout(time);
+    Layout layout;
+    layout.cols = static_cast<int>( u.size() );
+    layout.rows = static_cast<int>( v.size() );
+    const auto isOld = [&](int i, int j) { return u[i] == std::floor(u[i]) && v[j] == std::floor(v[j]); };
+    const auto oldPoint = [&](int i, int j) { return static_cast<size_t>(v[j]) * old.cols + static_cast<size_t>(u[i]); };
+    // the slots
+    Layout kept = old; // the slots that stay
+    kept.slots.clear();
+    for (int j = 0; j < layout.rows; ++j) {
+        for (int i = 0; i < layout.cols; ++i) {
+            if ( isOld(i, j) ) {
+                kept.slots.push_back(old.slots[oldPoint(i, j)]);
+            }
+        }
+    }
+    const size_t count = u.size() * v.size();
+    std::vector<int> slots;
+    if ( old.slots.size() + count - kept.slots.size() <= static_cast<size_t>(kSlotCount) ) {
+        slots = freeSlots( old, count - kept.slots.size() ); // the slots of the removed points keep their values
+    } else {
+        slots = freeSlots( kept, count - kept.slots.size() );
+    }
+    size_t next = 0;
+    Selection selection[2] = {_selection[0], _selection[1]};
+    for (Selection& s : selection) {
+        s.resize(old.slots.size(), false);
+        const Selection from = s;
+        s.assign(count, false);
+        for (size_t k = 0; k < count; ++k) {
+            const int i = static_cast<int>(k) % layout.cols, j = static_cast<int>(k) / layout.cols;
+            s[k] = isOld(i, j) && from[oldPoint(i, j)];
+        }
+    }
+    for (int j = 0; j < layout.rows; ++j) {
+        for (int i = 0; i < layout.cols; ++i) {
+            if ( isOld(i, j) ) {
+                layout.slots.push_back(old.slots[oldPoint(i, j)]);
+            } else {
+                layout.slots.push_back(slots[next++]);
+            }
+        }
+    }
+    // all is computed before any param changes: a new point may take the slot of a removed one
+    std::map<double, Grid> newGrids[2]; // at the times of the keys, and at time
+    std::vector< std::set<double> > keysOfNew[2]; // by point
+    for (int g = 0; g < 2; ++g) {
+        std::map<double, Grid>& grids = newGrids[g];
+        const auto addGrid = [&](double t) {
+            if ( grids.find(t) == grids.end() ) {
+                grids.emplace( t, GridWarpMesh::resampled(getGrid(g, t), u, v) );
+            }
+        };
+        std::vector< std::set<double> > oldTimes( old.slots.size() );
+        for (size_t k = 0; k < old.slots.size(); ++k) {
+            for (int p = 0; p < ePointParamCount; ++p) {
+                const std::vector<double> times = keyTimes(*_points[g][p][old.slots[k]]);
+                oldTimes[k].insert( times.begin(), times.end() );
+            }
+        }
+        std::vector< std::set<double> >& newTimes = keysOfNew[g];
+        newTimes.resize(count);
+        for (int j = 0; j < layout.rows; ++j) {
+            for (int i = 0; i < layout.cols; ++i) {
+                if ( isOld(i, j) ) {
+                    continue;
+                }
+                std::set<double>& times = newTimes[static_cast<size_t>(j) * layout.cols + i];
+                for (double row : {std::floor(v[j]), std::ceil(v[j])}) {
+                    for (double col : {std::floor(u[i]), std::ceil(u[i])}) {
+                        const std::set<double>& t = oldTimes[static_cast<size_t>(row) * old.cols + static_cast<size_t>(col)];
+                        times.insert( t.begin(), t.end() );
+                    }
+                }
+                for (double t : times) {
+                    addGrid(t);
+                }
+            }
+        }
+        addGrid(time);
+    }
+    if ( !setLayout(layout, time) ) {
+        return;
+    }
+    for (int g = 0; g < 2; ++g) {
+        for (int j = 0; j < layout.rows; ++j) {
+            for (int i = 0; i < layout.cols; ++i) {
+                const size_t k = static_cast<size_t>(j) * layout.cols + i;
+                const double scale[ePointParamCount] = {
+                    1., GridWarpMesh::lineSpacing(v, j, true), GridWarpMesh::lineSpacing(v, j, false),
+                    GridWarpMesh::lineSpacing(u, i, true), GridWarpMesh::lineSpacing(u, i, false)
+                };
+                for (int p = 0; p < ePointParamCount; ++p) {
+                    Double2DParam* param = _points[g][p][layout.slots[k]];
+                    if ( isOld(i, j) ) {
+                        if (scale[p] != 1.) {
+                            scaleParam(param, time, scale[p]);
+                        }
+                        continue;
+                    }
+                    if (param->getNumKeys() > 0) {
+                        param->deleteAllKeys();
+                    }
+                    const auto value = [&](double t) {
+                        const GridPoint& gp = newGrids[g].at(t).pts[k];
+                        const Point* values[ePointParamCount] = {&gp.p, &gp.n, &gp.s, &gp.e, &gp.w};
+
+                        return *values[p];
+                    };
+                    const Point now = value(time);
+                    if ( keysOfNew[g][k].empty() ) {
+                        param->setValue(now.x, now.y);
+                        continue;
+                    }
+                    for (double t : keysOfNew[g][k]) {
+                        param->setValueAtTime(t, value(t).x, value(t).y);
+                    }
+                    const OfxPointD keyed = param->getValueAtTime(time);
+                    if ( !( (std::fabs(keyed.x - now.x) <= kPointTolerance) && (std::fabs(keyed.y - now.y) <= kPointTolerance) ) ) {
+                        param->setValueAtTime(time, now.x, now.y);
+                    }
+                }
+            }
+        }
+    }
+    for (int g = 0; g < 2; ++g) {
+        _selection[g] = selection[g];
+    }
+    _layersCurrent[0] = _layersCurrent[1] = false;
+}
+
+GridWarpPlugin::SlotState
+GridWarpPlugin::getSlot(int slot,
+                        double time) const
+{
+    SlotState state;
+    for (int g = 0; g < 2; ++g) {
+        for (int p = 0; p < ePointParamCount; ++p) {
+            const Double2DParam& param = *_points[g][p][slot];
+            const std::vector<double> times = keyTimes(param);
+            state.push_back( static_cast<double>( times.size() ) );
+            for (double t : times) {
+                const OfxPointD v = param.getValueAtTime(t);
+                state.insert( state.end(), {t, v.x, v.y} );
+            }
+            if ( times.empty() ) {
+                const OfxPointD v = param.getValueAtTime(time);
+                state.insert( state.end(), {v.x, v.y} );
+            }
+        }
+    }
+
+    return state;
+}
+
+// Sets only the params that differ
+void
+GridWarpPlugin::setSlot(int slot,
+                        const SlotState& state,
+                        double time)
+{
+    const SlotState current = getSlot(slot, time);
+    size_t i = 0, c = 0; // where the param starts in each
+    for (int g = 0; g < 2; ++g) {
+        for (int p = 0; p < ePointParamCount; ++p) {
+            Double2DParam* param = _points[g][p][slot];
+            const int keys = static_cast<int>(state[i]), currentKeys = static_cast<int>(current[c]);
+            const size_t size = 1 + ( (keys > 0) ? 3 * static_cast<size_t>(keys) : 2 );
+            const size_t currentSize = 1 + ( (currentKeys > 0) ? 3 * static_cast<size_t>(currentKeys) : 2 );
+            if ( (keys != currentKeys) || !std::equal(state.begin() + i, state.begin() + i + size, current.begin() + c) ) {
+                bool sameTimes = (keys == currentKeys);
+                for (int k = 0; sameTimes && k < keys; ++k) {
+                    sameTimes = (state[i + 1 + 3 * k] == current[c + 1 + 3 * k]);
+                }
+                if ( (currentKeys > 0) && !sameTimes ) {
+                    param->deleteAllKeys();
+                }
+                for (int k = 0; k < keys; ++k) {
+                    const double* key = &state[i + 1 + 3 * static_cast<size_t>(k)];
+                    param->setValueAtTime(key[0], key[1], key[2]);
+                }
+                if (keys == 0) {
+                    param->setValue(state[i + 1], state[i + 2]);
+                }
+            }
+            i += size;
+            c += currentSize;
+        }
+    }
+}
+
+// The grids now. The slots that are as in similar (nullptr if there is none) are shared with it, and so is the whole
+// state if nothing differs. made: whether Divisions made the grids, if they are not known yet.
+std::shared_ptr<const GridWarpPlugin::GridsState>
+GridWarpPlugin::getGridsState(double time,
+                              const std::shared_ptr<const GridsState>& similar,
+                              bool made)
+{
+    const std::shared_ptr<GridsState> state = std::make_shared<GridsState>();
+    state->layout = getLayout(time);
+    for (int g = 0; g < 2; ++g) {
+        for (const Double2DParam* corner : {_fitBottomLeft[g], _fitTopRight[g]}) {
+            const OfxPointD v = corner->getValue();
+            state->fit.insert( state->fit.end(), {v.x, v.y} );
+        }
+    }
+    bool same = similar && (similar->layout == state->layout) && (similar->fit == state->fit);
+    for (int slot = 0; slot < kSlotCount; ++slot) {
+        SlotState s = getSlot(slot, time);
+        const bool shared = similar && (similar->slots[slot]->values == s);
+        same = same && shared;
+        state->slots.push_back( shared ? similar->slots[slot] : std::make_shared<const KeptSlot>(std::move(s), &_keptValues) );
+    }
+    if (same) {
+        return similar;
+    }
+    state->edited = areGridsEdited(time);
+    state->made = made;
+    for (auto change = _divisionsChanges.rbegin(); change != _divisionsChanges.rend(); ++change) {
+        for (int side = 1; side >= 0; --side) {
+            if ( sameGrids(*change->grids[side], *state) ) {
+                state->made = change->grids[side]->made;
+
+                return state;
+            }
+        }
+    }
+
+    return state;
+}
+
+// The same points, whatever the unused slots hold
+bool
+GridWarpPlugin::sameGrids(const GridsState& a,
+                          const GridsState& b)
+{
+    return &a == &b || ( a.layout == b.layout && std::all_of( a.layout.slots.begin(), a.layout.slots.end(), [&](int slot) {
+        return a.slots[slot] == b.slots[slot] || a.slots[slot]->values == b.slots[slot]->values;
+    } ) );
+}
+
+// Divisions goes back to n (or forward again): follows the way that the grids came, back in time, through one of the
+// remembered changes or several, and puts the last grids of n on it back. A host may merge several changes into one undo step
+// (Natron, for a slider, the arrow keys and the wheel), which then goes from the last number to the first one at once. The
+// undo and redo of the host are on this way too, so it leads to the grids of the next redo as well.
+//
+// All the slots that these changes wrote are put back. The unused ones among them may be those of a line that was removed
+// before the changes, which the next undo needs.
+//
+// A slot that isn't as the changes left it was taken since, by a line that was then removed: it is not written, as an undo
+// may need it. If the grids need it, *base is set to them, and the caller sets them as a new change. If there are no grids
+// of n, *base is set to those that n is cut from: the last ones on the way that Divisions didn't make, not a resampling of
+// them, so that trying several numbers loses nothing.
+//
+// Grids that were not edited are over the format of the Source, which may have changed since. One that was over another
+// rectangle than the grids that Divisions made from it (the format of the Destination) keeps it, so that an undo stays
+// exact.
+bool
+GridWarpPlugin::restoreDivisions(int n,
+                                 const GridsState& now,
+                                 double time,
+                                 std::shared_ptr<const GridsState>* base)
+{
+    std::shared_ptr<const GridsState> from; // now, as the last change knows it
+    const GridsState* at = &now;
+    bool made = true; // all the grids so far on the way
+    auto change = _divisionsChanges.rbegin();
+    for (; change != _divisionsChanges.rend(); ++change) {
+        if ( sameGrids(*change->grids[1], *at) ) {
+            from = from ? from : change->grids[1];
+            made = made && at->made;
+            if (made) {
+                *base = change->grids[0];
+            }
+            at = change->grids[0].get();
+            if (change->divisions[0] == n) {
+                break;
+            }
+        }
+    }
+    if ( change == _divisionsChanges.rend() ) {
+        return false;
+    }
+    const std::shared_ptr<const GridsState> to = change->grids[0];
+    const auto same = [&now](const GridsState& state, int slot) { return now.slots[slot]->values == state.slots[slot]->values; };
+    if ( !std::all_of( to->layout.slots.begin(), to->layout.slots.end(), [&](int slot) { return same(*from, slot) || same(*to, slot); } ) ) {
+        *base = to;
+
+        return false;
+    }
+    if ( setLayout(to->layout, time) ) {
+        for (int slot = 0; slot < kSlotCount; ++slot) {
+            if ( (from->slots[slot] != to->slots[slot]) && same(*from, slot) ) {
+                setSlot(slot, to->slots[slot]->values, time);
+            }
+        }
+        for (int g = 0; g < 2; ++g) {
+            _fitBottomLeft[g]->setValue(to->fit[4 * g], to->fit[4 * g + 1]);
+            _fitTopRight[g]->setValue(to->fit[4 * g + 2], to->fit[4 * g + 3]);
+        }
+        const OfxRectD format = Coords::clipFormatCanonical(_srcClip, *this);
+        const double current[4] = {format.x1, format.y1, format.x2, format.y2};
+        const bool edited = areGridsEdited(time);
+        for (int g = 0; g < 2; ++g) {
+            const auto fit = to->fit.begin() + 4 * g;
+            if ( !edited && ( to->made || std::equal(fit, fit + 4, change->grids[1]->fit.begin() + 4 * g) ) && !std::equal(fit, fit + 4, current) ) {
+                resizeGridToImage(g, _srcClip, time);
+            }
+        }
+    }
+    *base = to;
+
+    return true;
+}
+
+// Keeps the last changes, as many as fit in 128 MB, and one at least. Past that, the grids that Divisions made between two
+// changes go first, the oldest before the others: the two changes become one, and Divisions can make these grids again.
+// Then the oldest change goes: its number resamples the grids, as it does after the project was saved and loaded.
+void
+GridWarpPlugin::rememberDivisions(DivisionsChange change)
+{
+    constexpr size_t kMaxValues = 16 * 1024 * 1024;
+    constexpr size_t kValuesOfChange = 4 * kSlotCount; // the size of its pointers to the slots, in values
+
+    std::vector<DivisionsChange>& changes = _divisionsChanges;
+    changes.push_back( std::move(change) );
+    while ( (changes.size() > 1) && (_keptValues + changes.size() * kValuesOfChange > kMaxValues) ) {
+        const auto next = std::adjacent_find( changes.begin(), changes.end(), [](const DivisionsChange& a, const DivisionsChange& b) {
+            return a.grids[1]->made && sameGrids(*a.grids[1], *b.grids[0]);
+        } );
+        if ( next == changes.end() ) {
+            changes.erase( changes.begin() );
+            continue;
+        }
+        next[1].divisions[0] = next[0].divisions[0];
+        next[1].grids[0] = next[0].grids[0];
+        changes.erase(next);
+    }
+}
+
+// The user, or the host's undo or redo, changed Divisions: the grids that go with it.
+//
+// The host doesn't record what the plug-in sets here (an edit block would be a new undo step, in the middle of an undo):
+// it expects the same values from the same change (Natron). Resampling an edited grid loses its shape, and the new
+// points may take the slots of removed ones. So the plug-in keeps what it replaced, and puts it back when Divisions goes
+// back.
+void
+GridWarpPlugin::divisionsChanged(double time)
+{
+    const int before = _gridDivisions->getValue();
+    const int n = (std::max)( 2, (std::min)(_divisions->getValue(), kGridMax) );
+    if ( (before == n) && areGridsEdited(time) ) {
+        return; // the host has set the grids itself, with Divisions (Natron's undo of Restore Defaults)
+    }
+    _gridDivisions->setValue(n);
+    DivisionsChange change;
+    change.divisions[0] = before;
+    change.divisions[1] = n;
+    change.grids[0] = getGridsState(time, _divisionsChanges.empty() ? nullptr : _divisionsChanges.back().grids[1], false);
+    std::shared_ptr<const GridsState> base = change.grids[0];
+    if ( (before == n) || !restoreDivisions(n, *change.grids[0], time, &base) ) {
+        if ( !base->edited && ( (before == n) || (base->layout.cols != n) ) ) {
+            const Layout regular = GridWarpMesh::layoutFromString(std::string(), n, n, kSlotCount);
+            if ( !setLayout(regular, time) ) {
+                return;
+            }
+            for (int slot : regular.slots) {
+                for (int g = 0; g < 2; ++g) {
+                    for (int p = 0; p < ePointParamCount; ++p) {
+                        if (_points[g][p][slot]->getNumKeys() > 0) {
+                            _points[g][p][slot]->deleteAllKeys(); // left by a line that was removed
+                        }
+                    }
+                }
+            }
+            resizeGridToImage(eGridSource, _srcClip, time);
+            resizeGridToImage(eGridDestination, _srcClip, time);
+        } else {
+            if ( !setLayout(base->layout, time) ) {
+                return;
+            }
+            for (int slot : base->layout.slots) {
+                setSlot(slot, base->slots[slot]->values, time);
+            }
+            if ( (base->layout.cols != n) || (base->layout.rows != n) ) {
+                const auto lines = [n](int count) {
+                    std::vector<double> u(n);
+                    for (int i = 0; i < n; ++i) {
+                        u[i] = i * (count - 1) / static_cast<double>(n - 1); // exact at the lines that stay
+                    }
+
+                    return u;
+                };
+                resampleGrids(lines(base->layout.cols), lines(base->layout.rows), time);
+            }
+        }
+        base = change.grids[0];
+    }
+    clearOverlaySelection(); // the points have other places
+    _layersCurrent[0] = _layersCurrent[1] = false;
+    if (before != n) {
+        change.grids[1] = getGridsState(time, base, true);
+        rememberDivisions( std::move(change) );
+    }
+}
+
 void
 GridWarpPlugin::deleteKeys(int grid,
                            double time)
 {
+    const Layout layout = getLayout(time);
     const Grid g = getGrid(grid, time);
 
     for (size_t k = 0; k < g.pts.size(); ++k) {
         const GridPoint& gp = g.pts[k];
         const Point* values[ePointParamCount] = {&gp.p, &gp.n, &gp.s, &gp.e, &gp.w};
         for (int p = 0; p < ePointParamCount; ++p) {
-            Double2DParam* param = _points[grid][p][k];
+            Double2DParam* param = _points[grid][p][layout.slots[k]];
             const unsigned int numKeys = param->getNumKeys();
             if ( (numKeys == 0) || (param->getKeyIndex(time, eKeySearchNear) == -1) ) {
                 continue;
@@ -1251,6 +1853,7 @@ GridWarpPlugin::setOverlayEdit(double time,
                    ( static_cast<int>(GridWarpOverlay::eHandleEast) == ePointE ) &&
                    ( static_cast<int>(GridWarpOverlay::eHandleWest) == ePointW ), "the handles are in the order of the point params" );
     const bool autoKey = _autoKey->getValue();
+    const Layout layout = getLayout(time);
     // one undo step for the whole edit, on the hosts that group the changes of a block
     EditBlock eb(*this, "Move GridWarp points", EditBlock::eBeginNow, EditBlock::eHostErrorsIgnore);
     for (int g = 0; g < 2; ++g) {
@@ -1261,7 +1864,7 @@ GridWarpPlugin::setOverlayEdit(double time,
             const GridPoint& gp = grids[g].pts[k];
             const Point* values[ePointParamCount] = {&gp.p, &gp.n, &gp.s, &gp.e, &gp.w};
             for (int p = 0; p < ePointParamCount; ++p) {
-                Double2DParam* param = _points[g][p][k];
+                Double2DParam* param = _points[g][p][layout.slots[k]];
                 if ( autoKey || ( (p == handle) && (param->getNumKeys() > 0) ) ) {
                     param->setValueAtTime(time, values[p]->x, values[p]->y);
                 } else if (p == handle) {
@@ -1368,17 +1971,8 @@ GridWarpPlugin::changedParam(const InstanceChangedArgs &args,
                 (args.reason == eChangeUserEdit) && _autoVisible->getValue() ) {
         showOutputGrids(time);
     } else if ( (paramName == kParamDivisions) && (args.reason == eChangeUserEdit) ) {
-        // TODO (GridWarp stage 3, #607): resample the edited grids exactly (split the Bézier patches), which keeps the
-        // warp. Until then, a new number of divisions rebuilds the grids only while no point is edited.
-        if ( !isGridEdited(eGridSource, time) && !isGridEdited(eGridDestination, time) ) {
-            const int n = (std::max)( 2, (std::min)(_divisions->getValue(), kGridMax) );
-            _gridColumns->setValue(n);
-            _gridRows->setValue(n);
-            resizeGridToImage(eGridSource, _srcClip, time);
-            resizeGridToImage(eGridDestination, _srcClip, time);
-            clearOverlaySelection(); // the points have other places
-            redrawOverlays();
-        }
+        divisionsChanged(time);
+        redrawOverlays();
     } else if ( (args.reason == eChangeUserEdit) && isGridPointParam(paramName) ) {
         redrawOverlays();
     }
@@ -1432,6 +2026,7 @@ public:
         addParamToSlaveTo( effect->fetchBooleanParam(kParamUseSourceTransform) );
         addParamToSlaveTo( effect->fetchIntParam(kParamGridColumns) );
         addParamToSlaveTo( effect->fetchIntParam(kParamGridRows) );
+        addParamToSlaveTo( effect->fetchStringParam(kParamGridLayout) );
         addParamToSlaveTo( effect->fetchRGBParam(kParamSourceColor) );
         addParamToSlaveTo( effect->fetchRGBParam(kParamDestinationColor) );
         for (int g = 0; g < 2; ++g) {
@@ -1984,7 +2579,7 @@ describeGrid(ImageEffectDescriptor &desc,
         }
         // the default grid: kGridDefault x kGridDefault points over the project (normalised coordinates)
         const double spacing = 1. / (kGridDefault - 1);
-        for (int k = 0; k < kGridMax * kGridMax; ++k) {
+        for (int k = 0; k < kSlotCount; ++k) {
             const bool used = k < kGridDefault * kGridDefault;
             const int i = k % kGridDefault, j = k / kGridDefault;
             const OfxPointD defaults[ePointParamCount] = {
@@ -2360,8 +2955,7 @@ GridWarpPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     }
 #endif
     {
-        const char* names[2] = {kParamGridColumns, kParamGridRows};
-        for (const char* name : names) {
+        for (const char* name : {kParamGridColumns, kParamGridRows, kParamGridDivisions}) {
             IntParamDescriptor* param = desc.defineIntParam(name);
             param->setLabel(name);
             param->setRange(2, kGridMax);
@@ -2371,6 +2965,16 @@ GridWarpPluginFactory::describeInContext(ImageEffectDescriptor &desc,
             if (page) {
                 page->addChild(*param);
             }
+        }
+    }
+    {
+        StringParamDescriptor* param = desc.defineStringParam(kParamGridLayout);
+        param->setLabel(kParamGridLayout);
+        param->setStringType(eStringTypeSingleLine);
+        param->setAnimates(false);
+        param->setIsSecretAndDisabled(true);
+        if (page) {
+            page->addChild(*param);
         }
     }
     for (int g = 0; g < 2; ++g) {
