@@ -1177,19 +1177,20 @@ else
     fi
 fi
 
-# RENDERTEST_GPU=opencl or metal: hostDemo --gpu-devices lists a device of the API under its heading
+# RENDERTEST_GPU=opencl or metal: hostDemo --gpu-devices lists a device of the API under its heading (a line that
+# starts with its number; without a device, "  (none)" and a warning)
 if [ -n "$gpu_api" ]; then
     ( run_with_timeout "$RENDERTEST_TIMEOUT" "$HOSTDEMO" --gpu-devices ) > gpudevices.log 2>&1 || true
     heading=OpenCL
     [ "$gpu_api" != metal ] || heading=Metal
     if ! tr -d '\r' < gpudevices.log | awk -v h="$heading devices:" '$0 == h { f = 1; next } /devices:$/ { f = 0 }
-              f && NF && $0 != "(none)" { found = 1 } END { exit !found }'; then
+              f && /^[0-9]/ { found = 1 } END { exit !found }'; then
         echo "rendertest: RENDERTEST_GPU=$gpu_api, but hostDemo has no $heading device here"
         sed 's/^/  | /' gpudevices.log
         exit 1
     fi
     echo "GPU-vs-CPU comparisons with hostDemo --gpu=$gpu_api, on:"
-    tr -d '\r' < gpudevices.log | awk -v h="$heading devices:" '$0 == h { f = 1; next } /devices:$/ { f = 0 } f && NF { print "  " $0 }'
+    tr -d '\r' < gpudevices.log | awk -v h="$heading devices:" '$0 == h { f = 1; next } /devices:$/ { f = 0 } f && /^[0-9]/ { print "  " $0 }'
 fi
 
 # Is Invert installed (the copy of a changed:CLIP input)? Without it, the renders with a changed:CLIP

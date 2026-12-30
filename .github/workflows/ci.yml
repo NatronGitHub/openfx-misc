@@ -460,6 +460,9 @@ jobs:
       - name: Test crc-compare.sh (offline)
         # on hand-made kept renders, with a stub rendertest.sh (issue #485)
         run: .github/tools/tests/regression/crc-compare-test.sh
+      - name: Test rendertest.sh's GPU device check (offline)
+        # RENDERTEST_GPU=opencl or metal without such a device is an error, with a stub hostDemo
+        run: .github/tools/tests/regression/rendertest-gpu-devices-test.sh
       - name: Test lib.sh's Windows time limit (offline)
         # run_with_watchdog and kill_tree, the Windows path forced, with stub ps and taskkill
         run: .github/tools/tests/regression/watchdog-test.sh
