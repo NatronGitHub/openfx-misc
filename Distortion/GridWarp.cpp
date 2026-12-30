@@ -21,6 +21,7 @@
  * OFX GridWarp plugin: warps an image from a source grid of Bézier patches to a destination grid, or morphs two
  * images. The grids are pools of animatable Double2D params (GridWarpMesh.h has the patch model, the tessellation and
  * the rasterisation), and the render goes through the sampler of IDistort, STMap and LensDistortion (GridWarpRender.h).
+ * The viewer overlay edits their points and tangents (GridWarpOverlay.h has its geometry).
  */
 
 #include <algorithm>
@@ -39,6 +40,7 @@
 #include "ofxsMaskFromInput.h"
 #include "ofxsMaskMix.h"
 #include "ofxsMatrix2D.h"
+#include "ofxsOverlayDraw.h"
 #include "ofxsParamHelpers.h"
 #include "ofxsThreadSuite.h"
 #include "ofxsTransformInteract.h"
@@ -47,6 +49,7 @@
 #endif
 
 #include "GridWarpMesh.h"
+#include "GridWarpOverlay.h"
 #include "GridWarpRender.h"
 
 using namespace OFX;
@@ -54,6 +57,8 @@ using GridWarpMesh::Grid;
 using GridWarpMesh::GridPoint;
 using GridWarpMesh::Lattice;
 using GridWarpMesh::Point;
+using GridWarpOverlay::Hit;
+using GridWarpOverlay::Selection;
 
 OFXS_NAMESPACE_ANONYMOUS_ENTER
 
@@ -79,7 +84,13 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "The points of the grids are animatable parameters: each point's position and its four tangents can be keyed, or " \
     "linked, one by one. Their key interpolation is the host's; the plug-in asks for linear interpolation, where the " \
     "host supports it.\n" \
-    "Until the viewer controls exist, the points are set by scripts: they are hidden parameters. A grid has " \
+    "In the viewer, each visible grid is drawn in its colour. Click a point to select it, shift-click to add it to the " \
+    "selection or remove it, or drag a rectangle from an empty place to select the points inside it (with shift, to add " \
+    "them). Drag a selected point to move the whole selection. The selected points show their tangents: drag the end of " \
+    "one to bend the curve to the neighbouring point. Where both grids are visible and a point (or a tangent) is at the " \
+    "same place in both, both move together, which does not warp the image: hide or lock one grid to move the other " \
+    "alone. Escape cancels a drag, or clears the selection. The image is rendered when the pen is released.\n" \
+    "Scripts set the points through hidden parameters. A grid has " \
     "gridColumns x gridRows points (2 to 24 each). Its point k, k = row x gridColumns + column, counted from the " \
     "bottom-left point (row 0, column 0) along the bottom row first, has its position in source_p " \
     "followed by k (source_p7 for point 7; destination_p7 in the destination grid), in canonical coordinates, and its " \
@@ -134,10 +145,16 @@ const char* const kGridPrefix[2] = {"source", "destination"};
 
 #define kParamVisibleSuffix "Visible"
 #define kParamVisibleLabel "Visible"
-#define kParamVisibleHint "Show this grid in the viewer."
+#define kParamVisibleHint "Show this grid in the viewer. A hidden grid can't be edited there."
 #define kParamLockedSuffix "Locked"
 #define kParamLockedLabel "Locked"
 #define kParamLockedHint "Lock this grid against edits in the viewer."
+#define kParamSetKeySuffix "SetKey"
+#define kParamSetKeyLabel "Set Key"
+#define kParamSetKeyHint "Set a key at the current time on every point of this grid and on its tangents, with their current values. The grids then count as edited: they no longer follow Divisions or a new Source."
+#define kParamDeleteKeySuffix "DeleteKey"
+#define kParamDeleteKeyLabel "Delete Key"
+#define kParamDeleteKeyHint "Delete the keys at the current time of every point of this grid and of its tangents."
 #define kParamResizeSuffix "ResizeToImage"
 #define kParamResizeLabel "Resize to Image"
 #define kParamResizeHint "Set this grid to a regular grid over the format of the Source (this button of the destination grid: over the format of the Destination, if it is connected), with the current number of columns and rows, and tangents of a third of the spacing."
@@ -205,7 +222,7 @@ enum BBoxEnum
 #define kParamMatrixLabel "Extra Matrix"
 #define kParamMatrixHint "A 3x3 matrix applied to the grid's points before the transform above, by rows: the first two give x' = m11 x + m12 y + m13 and y' = m21 x + m22 y + m23 (in canonical coordinates), the third the projective part (0 0 1 for an affine matrix). It is the 2D part (the x, y and w rows and columns) of a 4x4 matrix whose translation is in its last column."
 #define kParamTransformHintSuffix " The grid is moved by Translate, then Rotate, Skew and Scale about Center, with the extra matrix applied to its points first."
-// the transform's own hints (SupportExt's mention viewer handles, which GridWarp doesn't have yet)
+// the transform's own hints (SupportExt's mention viewer handles, which GridWarp's transforms don't have)
 #define kParamGridTranslateHint "Translation of the grid along the x and y axes, in pixels."
 #define kParamGridRotateHint "Rotation angle of the grid in degrees around the Center."
 #define kParamGridScaleHint "Scale factor of the grid along the x and y axes, about the Center."
@@ -228,7 +245,16 @@ enum BBoxEnum
 
 #define kParamDivisions "divisions"
 #define kParamDivisionsLabel "Divisions"
-#define kParamDivisionsHint "The number of points along each side of both grids. While no point was edited, a change rebuilds both grids over the format of the Source. Once a point was edited (by a script too), Divisions has no effect."
+#define kParamDivisionsHint "The number of points along each side of both grids. While no point was edited, a change rebuilds both grids over the format of the Source. Once a point was edited or keyed (by a script too), Divisions has no effect."
+
+#define kParamAutoVisible "autoVisible"
+#define kParamAutoVisibleLabel "Auto Visible"
+#define kParamAutoVisibleHint "When the user changes Output, or checks this box, show the grid that the output image follows, and hide the other one: the source grid for Source and Destination Warped, the destination grid for Destination and Source Warped, both for Morph. The Visible checkboxes can still be changed afterwards."
+
+#define kParamAutoKey "autoKey"
+#define kParamAutoKeyLabel "Auto Key"
+#define kParamAutoKeyHint "An edit in the viewer sets a key at the current time on the edited points, each with its four tangents. If unchecked, an edit changes only the position or the tangent that was dragged: it sets a key if that one is already animated, and else its value at every time."
+
 #define kParamGridColumns "gridColumns"
 #define kParamGridRows "gridRows"
 #define kParamGridsManuallyMoved "gridsManuallyMoved"
@@ -285,6 +311,20 @@ class GridWarpPlugin
 public:
     GridWarpPlugin(OfxImageEffectHandle handle);
 
+    // For the viewer overlay (GridWarpInteract), on the thread of the interact and instanceChanged actions.
+
+    // The two grids at time, as the overlay shows them. The points are read again only if a param of the plug-in has
+    // changed, or if reread is true; the rest is read at each call.
+    const GridWarpOverlay::Layer* overlayLayers(double time, bool reread = false);
+    // The selected points of each grid (2): shared by the views, and never saved
+    Selection* overlaySelection() { return _selection; }
+    void clearOverlaySelection();
+    // Sets the edited position or tangent of each point of edited[g], for each grid g, to its value in grids[g]
+    void setOverlayEdit(double time, const Grid grids[2], const Selection edited[2], GridWarpOverlay::HandleEnum handle);
+    OfxRGBColourD overlayColour(int grid) const;
+    // true if the host draws the selection rectangle, and sends it to the plug-in
+    bool hostDrawsSelectionRectangle() const { return _selectionRectangleState != nullptr; }
+
 private:
     // the params of one grid's transform
     struct TransformParams
@@ -323,6 +363,8 @@ private:
     void getWarpMix(double time, double* warp, double* mix) const;
     Grid getGrid(int grid, double time) const;
     Matrix3x3 getGridTransform(int grid, double time) const;
+    // the transform that moves the grid: its own, or the source's (Use Source Transform)
+    Matrix3x3 getMovingTransform(int grid, double time) const;
     // the grid in canonical coordinates, moved by its transform
     Grid getTransformedGrid(int grid, double time) const;
     void getGeometry(double time, const OfxPointD& renderScale, Geometry* geo) const;
@@ -331,9 +373,14 @@ private:
     Image* fetchCheckedImage(Clip* clip, const RenderArguments& args, BitDepthEnum depth, PixelComponentEnum components);
     GridWarpBackgroundEnum getBackground(double time) const;
     Clip* backgroundClip(GridWarpBackgroundEnum background) const;
-    void setGrid(int grid, const Grid& g, double time);
+    void setGrid(int grid, const Grid& g, double time, bool setKeys = false);
     Grid regularGrid(const Clip* clip, double time) const;
     void resizeGridToImage(int grid, Clip* clip, double time);
+    void deleteKeys(int grid, double time);
+    void setGridsManuallyMoved();
+    void showOutputGrids(double time);
+    void selectionRectangleChanged(double time);
+    bool isGridPointParam(const std::string& paramName) const;
     bool isGridPointEdit(const std::string& paramName, double time) const;
     MultiPlane::InputChannel maskChannel(double time, Clip** clip) const;
 
@@ -370,6 +417,19 @@ private:
     IntParam* _gridColumns = nullptr;
     IntParam* _gridRows = nullptr;
     BooleanParam* _gridsManuallyMoved = nullptr;
+    // the overlay
+    BooleanParam* _visible[2] = {nullptr, nullptr};
+    BooleanParam* _locked[2] = {nullptr, nullptr};
+    RGBParam* _colour[2] = {nullptr, nullptr};
+    BooleanParam* _autoVisible = nullptr; // nullptr in the transition context
+    BooleanParam* _autoKey = nullptr;
+    IntParam* _selectionRectangleState = nullptr; // Natron only
+    GridWarpOverlay::Layer _layers[2];
+    double _layersTime = 0.;
+    bool _layersCurrent[2] = {false, false}; // _layers[g].grid is the grid at _layersTime
+    Selection _selection[2];
+    Selection _selectionBase[2]; // the selection when the host's rectangle started
+    int _selectionRectangleLastState = 0;
 };
 
 GridWarpPlugin::GridWarpPlugin(OfxImageEffectHandle handle)
@@ -430,6 +490,18 @@ GridWarpPlugin::GridWarpPlugin(OfxImageEffectHandle handle)
     _gridColumns = fetchIntParam(kParamGridColumns);
     _gridRows = fetchIntParam(kParamGridRows);
     _gridsManuallyMoved = fetchBooleanParam(kParamGridsManuallyMoved);
+    for (int g = 0; g < 2; ++g) {
+        _visible[g] = fetchBooleanParam( gridParamName(g, kParamVisibleSuffix) );
+        _locked[g] = fetchBooleanParam( gridParamName(g, kParamLockedSuffix) );
+        _colour[g] = fetchRGBParam( (g == eGridSource) ? kParamSourceColor : kParamDestinationColor );
+    }
+    _autoVisible = isTransition() ? nullptr : fetchBooleanParam(kParamAutoVisible);
+    _autoKey = fetchBooleanParam(kParamAutoKey);
+#ifdef OFX_EXTENSIONS_NATRON
+    if ( paramExists(kNatronOfxParamSelectionRectangleState) ) {
+        _selectionRectangleState = fetchIntParam(kNatronOfxParamSelectionRectangleState);
+    }
+#endif
 
     // last (setValue may send instanceChanged): on hosts that ignore normalised defaults, the default grids and
     // centres to canonical coordinates
@@ -520,13 +592,20 @@ GridWarpPlugin::getGridTransform(int grid,
     return full;
 }
 
+Matrix3x3
+GridWarpPlugin::getMovingTransform(int grid,
+                                    double time) const
+{
+    const int transformGrid = ( (grid == eGridDestination) && _useSourceTransform->getValueAtTime(time) ) ? eGridSource : grid;
+
+    return getGridTransform(transformGrid, time);
+}
+
 Grid
 GridWarpPlugin::getTransformedGrid(int grid,
                                    double time) const
 {
-    const int transformGrid = ( (grid == eGridDestination) && _useSourceTransform->getValueAtTime(time) ) ? eGridSource : grid;
-
-    return GridWarpMesh::transformed( getGrid(grid, time), getGridTransform(transformGrid, time) );
+    return GridWarpMesh::transformed( getGrid(grid, time), getMovingTransform(grid, time) );
 }
 
 // Submesh Resolution, within its range on hosts that don't enforce it (a larger one would overflow the lattice's indices)
@@ -1005,14 +1084,15 @@ GridWarpPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
 void
 GridWarpPlugin::setGrid(int grid,
                         const Grid& g,
-                        double time)
+                        double time,
+                        bool setKeys)
 {
     for (size_t k = 0; k < g.pts.size() && k < static_cast<size_t>(kGridMax * kGridMax); ++k) {
         const GridPoint& gp = g.pts[k];
         const Point* src[ePointParamCount] = {&gp.p, &gp.n, &gp.s, &gp.e, &gp.w};
         for (int p = 0; p < ePointParamCount; ++p) {
             Double2DParam* param = _points[grid][p][k];
-            if (param->getNumKeys() > 0) {
+            if ( setKeys || (param->getNumKeys() > 0) ) {
                 param->setValueAtTime(time, src[p]->x, src[p]->y);
             } else {
                 param->setValue(src[p]->x, src[p]->y);
@@ -1038,6 +1118,195 @@ GridWarpPlugin::resizeGridToImage(int grid,
                                   double time)
 {
     setGrid(grid, regularGrid(clip, time), time);
+}
+
+void
+GridWarpPlugin::deleteKeys(int grid,
+                           double time)
+{
+    const Grid g = getGrid(grid, time);
+
+    for (size_t k = 0; k < g.pts.size(); ++k) {
+        const GridPoint& gp = g.pts[k];
+        const Point* values[ePointParamCount] = {&gp.p, &gp.n, &gp.s, &gp.e, &gp.w};
+        for (int p = 0; p < ePointParamCount; ++p) {
+            Double2DParam* param = _points[grid][p][k];
+            const unsigned int numKeys = param->getNumKeys();
+            if ( (numKeys == 0) || (param->getKeyIndex(time, eKeySearchNear) == -1) ) {
+                continue;
+            }
+            param->deleteKeyAtTime(time);
+            if (numKeys == 1) {
+                // no key is left: the grid keeps its shape, whatever value the host gives the param
+                param->setValue(values[p]->x, values[p]->y);
+            }
+        }
+    }
+}
+
+// the points were edited: from now on, a new Source and Divisions leave them alone
+void
+GridWarpPlugin::setGridsManuallyMoved()
+{
+    if ( !_gridsManuallyMoved->getValue() ) {
+        _gridsManuallyMoved->setValue(true);
+    }
+}
+
+// Auto Visible: the Visible checkboxes that go with Output
+void
+GridWarpPlugin::showOutputGrids(double time)
+{
+    const OutputEnum output = getOutput(time);
+
+    _visible[eGridSource]->setValue( (output == eOutputSource) || (output == eOutputDestinationWarped) || (output == eOutputMorph) );
+    _visible[eGridDestination]->setValue( (output == eOutputDestination) || (output == eOutputSourceWarped) || (output == eOutputMorph) );
+}
+
+static bool
+sameMatrix(const Matrix3x3& a,
+           const Matrix3x3& b)
+{
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            if (a(i, j) != b(i, j)) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
+const GridWarpOverlay::Layer*
+GridWarpPlugin::overlayLayers(double time,
+                              bool reread)
+{
+    if ( reread || (time != _layersTime) ) {
+        _layersCurrent[0] = _layersCurrent[1] = false;
+        _layersTime = time;
+    }
+    for (int g = 0; g < 2; ++g) {
+        GridWarpOverlay::Layer& layer = _layers[g];
+        layer.visible = _visible[g]->getValue();
+        layer.editable = false;
+        if (!layer.visible) {
+            continue;
+        }
+        const Matrix3x3 toDisplay = getMovingTransform(g, time);
+        layer.editable = !_locked[g]->getValue() && toDisplay.inverse(&layer.fromDisplay);
+        const bool moved = !sameMatrix(toDisplay, layer.toDisplay);
+        if (!_layersCurrent[g]) {
+            layer.grid = getGrid(g, time);
+        }
+        if (!_layersCurrent[g] || moved) {
+            layer.toDisplay = toDisplay;
+            layer.display = GridWarpMesh::transformed(layer.grid, toDisplay);
+        }
+        _layersCurrent[g] = true;
+        if ( _selection[g].size() != layer.grid.pts.size() ) {
+            _selection[g].assign(layer.grid.pts.size(), false);
+        }
+    }
+
+    return _layers;
+}
+
+void
+GridWarpPlugin::clearOverlaySelection()
+{
+    for (Selection& selection : _selection) {
+        selection.assign(selection.size(), false);
+    }
+}
+
+void
+GridWarpPlugin::setOverlayEdit(double time,
+                               const Grid grids[2],
+                               const Selection edited[2],
+                               GridWarpOverlay::HandleEnum handle)
+{
+    static_assert( ( static_cast<int>(GridWarpOverlay::eHandlePoint) == ePointP ) &&
+                   ( static_cast<int>(GridWarpOverlay::eHandleNorth) == ePointN ) &&
+                   ( static_cast<int>(GridWarpOverlay::eHandleSouth) == ePointS ) &&
+                   ( static_cast<int>(GridWarpOverlay::eHandleEast) == ePointE ) &&
+                   ( static_cast<int>(GridWarpOverlay::eHandleWest) == ePointW ), "the handles are in the order of the point params" );
+    const bool autoKey = _autoKey->getValue();
+    // one undo step for the whole edit, on the hosts that group the changes of a block
+    EditBlock eb(*this, "Move GridWarp points", EditBlock::eBeginNow, EditBlock::eHostErrorsIgnore);
+    for (int g = 0; g < 2; ++g) {
+        for (size_t k = 0; k < edited[g].size(); ++k) {
+            if (!edited[g][k]) {
+                continue;
+            }
+            const GridPoint& gp = grids[g].pts[k];
+            const Point* values[ePointParamCount] = {&gp.p, &gp.n, &gp.s, &gp.e, &gp.w};
+            for (int p = 0; p < ePointParamCount; ++p) {
+                Double2DParam* param = _points[g][p][k];
+                if ( autoKey || ( (p == handle) && (param->getNumKeys() > 0) ) ) {
+                    param->setValueAtTime(time, values[p]->x, values[p]->y);
+                } else if (p == handle) {
+                    param->setValue(values[p]->x, values[p]->y);
+                }
+            }
+        }
+    }
+    setGridsManuallyMoved();
+    // for the hosts that don't send instanceChanged for a plug-in's own changes
+    _layersCurrent[0] = _layersCurrent[1] = false;
+}
+
+OfxRGBColourD
+GridWarpPlugin::overlayColour(int grid) const
+{
+    OfxRGBColourD c;
+    _colour[grid]->getValue(c.r, c.g, c.b);
+
+    return c;
+}
+
+// Natron's selection rectangle (ofxNatron.h, extension 7): the state is 0 when the user clears the selection (a pen
+// down on an empty place, which starts a rectangle), 1 while the rectangle changes, and 2 at its end. A clear with
+// shift keeps the selection, and the rectangle adds to the selection that it starts with, as in CornerPin
+// (CornerPinPlugin::selectionRectangleChanged() has the details).
+void
+GridWarpPlugin::selectionRectangleChanged(double time)
+{
+#ifdef OFX_EXTENSIONS_NATRON
+    const int state = _selectionRectangleState->getValue();
+    if (state == 0) {
+        if ( !isShiftDown() ) {
+            clearOverlaySelection();
+        }
+    } else {
+        const GridWarpOverlay::Layer* layers = overlayLayers(time);
+        const OfxRectD r = getSelectionRectangle();
+        for (int g = 0; g < 2; ++g) {
+            if (_selectionRectangleLastState != 1) {
+                _selectionBase[g] = _selection[g];
+            }
+            _selection[g] = GridWarpOverlay::marqueeSelection( layers[g], _selectionBase[g], {r.x1, r.y1}, {r.x2, r.y2} );
+        }
+    }
+    _selectionRectangleLastState = state;
+    redrawOverlays();
+#else
+    (void)time;
+#endif
+}
+
+bool
+GridWarpPlugin::isGridPointParam(const std::string& paramName) const
+{
+    for (int g = 0; g < 2; ++g) {
+        const std::string prefix = kGridPrefix[g];
+        if ( (paramName.size() > prefix.size() + 2) && (paramName.compare(0, prefix.size(), prefix) == 0) &&
+             (paramName[prefix.size()] == '_') ) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 // Is the change of this param an edit of a point? A host may report params that didn't change: Natron's Restore Defaults
@@ -1076,9 +1345,18 @@ void
 GridWarpPlugin::changedParam(const InstanceChangedArgs &args,
                              const std::string &paramName)
 {
+#ifdef OFX_EXTENSIONS_NATRON
+    if (paramName == kNatronOfxParamSelectionRectangleState) {
+        selectionRectangleChanged(args.time);
+
+        return;
+    }
+#endif
     // clear a failed render's error (the convention of ofxsRenderFailsUnless, SupportExt's ofxsParamHelpers.h)
     clearPersistentMessage();
     const double time = args.time;
+    // the overlay reads the points again (the points are too many to have the overlay depend on each of their params)
+    _layersCurrent[0] = _layersCurrent[1] = false;
     // An edit block only for a button. The other changes also come from the host's undo and redo, where a block would be
     // a new undo step (Natron), which drops the steps to redo: what is set here is part of the user's change.
     if ( (paramName == gridParamName(eGridSource, kParamResizeSuffix)) ||
@@ -1089,6 +1367,21 @@ GridWarpPlugin::changedParam(const InstanceChangedArgs &args,
         beginEditBlock(paramName);
         resizeGridToImage(grid, clip, time);
         endEditBlock();
+        redrawOverlays();
+    } else if ( (paramName == gridParamName(eGridSource, kParamSetKeySuffix)) ||
+                (paramName == gridParamName(eGridDestination, kParamSetKeySuffix)) ) {
+        EditBlock eb(*this, paramName);
+        const int grid = (paramName == gridParamName(eGridSource, kParamSetKeySuffix)) ? eGridSource : eGridDestination;
+        setGrid(grid, getGrid(grid, time), time, /*setKeys=*/ true);
+        setGridsManuallyMoved();
+    } else if ( (paramName == gridParamName(eGridSource, kParamDeleteKeySuffix)) ||
+                (paramName == gridParamName(eGridDestination, kParamDeleteKeySuffix)) ) {
+        EditBlock eb(*this, paramName);
+        deleteKeys( (paramName == gridParamName(eGridSource, kParamDeleteKeySuffix)) ? eGridSource : eGridDestination, time );
+        redrawOverlays();
+    } else if ( _autoVisible && ( (paramName == kParamOutput) || (paramName == kParamAutoVisible) ) &&
+                (args.reason == eChangeUserEdit) && _autoVisible->getValue() ) {
+        showOutputGrids(time);
     } else if ( (paramName == kParamDivisions) && (args.reason == eChangeUserEdit) ) {
         // TODO (GridWarp stage 3, #607): resample the edited grids exactly (split the Bézier patches), which keeps the
         // warp. Until then, a new number of divisions rebuilds the grids only while no point was edited.
@@ -1098,9 +1391,14 @@ GridWarpPlugin::changedParam(const InstanceChangedArgs &args,
             _gridRows->setValue(n);
             resizeGridToImage(eGridSource, _srcClip, time);
             resizeGridToImage(eGridDestination, _srcClip, time);
+            clearOverlaySelection(); // the points have other places
+            redrawOverlays();
         }
-    } else if ( (args.reason == eChangeUserEdit) && !_gridsManuallyMoved->getValue() && isGridPointEdit(paramName, time) ) {
-        _gridsManuallyMoved->setValue(true);
+    } else if ( (args.reason == eChangeUserEdit) && isGridPointParam(paramName) ) {
+        if ( !_gridsManuallyMoved->getValue() && isGridPointEdit(paramName, time) ) {
+            _gridsManuallyMoved->setValue(true);
+        }
+        redrawOverlays();
     }
 }
 
@@ -1114,8 +1412,495 @@ GridWarpPlugin::changedClip(const InstanceChangedArgs &args,
          !_gridsManuallyMoved->getValue() ) {
         resizeGridToImage(eGridSource, _srcClip, args.time);
         resizeGridToImage(eGridDestination, _srcClip, args.time);
+        _layersCurrent[0] = _layersCurrent[1] = false;
+        clearOverlaySelection(); // the points have other places
+        redrawOverlays();
     }
 }
+
+// the sizes of the overlay's points and of the area around them that takes the pen, in screen pixels (CornerPin's)
+constexpr double kOverlayPointSize = 5.;
+constexpr double kOverlayPointTolerance = 6.;
+
+// The viewer overlay: draws the visible grids, selects their points, and drags the selected points or one tangent.
+//
+// The params are set once, at the end of a drag: until then, the overlay draws its own copy of the grids. So a drag is
+// one undo step, in one edit block, and a drag of many points sends the host nothing at each pen motion.
+//
+// A pen down on an empty place is left to a host that has its own selection rectangle (Natron, which also has its menu
+// and its color pickers there; GridWarpPlugin::selectionRectangleChanged()). On the other hosts, the overlay draws the
+// rectangle.
+class GridWarpInteract
+    : public OverlayInteract
+{
+public:
+    GridWarpInteract(OfxInteractHandle handle,
+                     ImageEffect* effect)
+        : OverlayInteract(handle)
+        , _plugin( dynamic_cast<GridWarpPlugin*>(effect) )
+        , _drawMode( ofxsOverlayDrawModeForNewInteract() )
+    {
+        assert(_plugin);
+        if ( effect->paramExists(kParamHiDPI) ) {
+            _hiDPI = effect->fetchBooleanParam(kParamHiDPI);
+            addParamToSlaveTo(_hiDPI);
+        }
+        // the params that change the overlay, but the points: they are too many, and the plug-in redraws the overlay
+        // when one changes
+        addParamToSlaveTo( effect->fetchBooleanParam(kParamUseSourceTransform) );
+        addParamToSlaveTo( effect->fetchIntParam(kParamGridColumns) );
+        addParamToSlaveTo( effect->fetchIntParam(kParamGridRows) );
+        addParamToSlaveTo( effect->fetchRGBParam(kParamSourceColor) );
+        addParamToSlaveTo( effect->fetchRGBParam(kParamDestinationColor) );
+        for (int g = 0; g < 2; ++g) {
+            for (const char* suffix : {kParamVisibleSuffix, kParamLockedSuffix, kParamInvertSuffix}) {
+                addParamToSlaveTo( effect->fetchBooleanParam( gridParamName(g, suffix) ) );
+            }
+            for (const char* suffix : {kParamTranslateSuffix, kParamScaleSuffix, kParamCenterSuffix}) {
+                addParamToSlaveTo( effect->fetchDouble2DParam( gridParamName(g, suffix) ) );
+            }
+            for (const char* suffix : {kParamRotateSuffix, kParamSkewXSuffix, kParamSkewYSuffix}) {
+                addParamToSlaveTo( effect->fetchDoubleParam( gridParamName(g, suffix) ) );
+            }
+            addParamToSlaveTo( effect->fetchChoiceParam( gridParamName(g, kParamSkewOrderSuffix) ) );
+            for (int row = 1; row <= 3; ++row) {
+                addParamToSlaveTo( effect->fetchDouble3DParam( gridParamName(g, kParamMatrixSuffix) + std::to_string(row) ) );
+            }
+        }
+    }
+
+    bool draw(const DrawArgs &args) OVERRIDE FINAL;
+    bool penMotion(const PenArgs &args) OVERRIDE FINAL;
+    bool penDown(const PenArgs &args) OVERRIDE FINAL;
+    bool penUp(const PenArgs &args) OVERRIDE FINAL;
+    bool keyDown(const KeyArgs &args) OVERRIDE FINAL;
+    void loseFocus(const FocusArgs &args) OVERRIDE FINAL;
+
+private:
+    enum StateEnum
+    {
+        eStateIdle = 0,
+        eStateDragging, // the selected points, or one tangent
+        eStateMarquee, // our selection rectangle
+    };
+
+    // what a drag needs, from pen down to pen up
+    struct Drag
+    {
+        double time = 0.; // of the pen down: the keys are set there
+        Hit hit; // what the pen took
+        Hit other; // the same in the other grid, if it is at the same place
+        bool shift = false; // at pen down
+        GridWarpOverlay::Layer layers[2]; // at pen down
+        Selection selected[2]; // at pen down
+        Selection edited[2]; // the points that change
+        Grid grids[2]; // the layers' grids, edited so far
+        bool moved = false;
+    };
+
+    void drawGrid(OverlayDraw& d, const Grid& grid, const Selection& selected, const OfxRGBColourD& colour, int gridIndex, double l,
+                  const OfxPointD& pixelScale);
+    void startDrag(double time, const Hit& hit, const Hit& other, bool shift, const GridWarpOverlay::Layer layers[2]);
+    void moveDrag(const OfxPointD& delta);
+    void selectInMarquee(double time);
+    void abandon();
+    void cancel();
+
+    GridWarpPlugin* _plugin;
+    BooleanParam* _hiDPI = nullptr;
+    OverlayDrawModeEnum _drawMode; // set by the descriptor that created the interact, see ofxsOverlayDraw.h
+    StateEnum _state = eStateIdle;
+    bool _penDownTrapped = false; // the last pen down was trapped: so is its pen up
+    Hit _hover; // under the pen
+    Hit _hoverOther; // the same in the other grid, if it is at the same place: the pen takes both
+    OfxPointD _penDown = {0., 0.};
+    OfxPointD _pen = {0., 0.};
+    Drag _drag;
+    Selection _marqueeBase[2]; // the selection when the marquee started
+};
+
+// One pass of draw(): the lines, then the tangents of the selected points, then the points. l is 1 for the drawing and
+// 0 for its shadow.
+void
+GridWarpInteract::drawGrid(OverlayDraw& d,
+                           const Grid& grid,
+                           const Selection& selected,
+                           const OfxRGBColourD& colour,
+                           int gridIndex,
+                           double l,
+                           const OfxPointD& pixelScale)
+{
+    std::vector<OfxPointD> line;
+
+    d.glColor3d(colour.r * l, colour.g * l, colour.b * l);
+    for (const bool alongRow : {true, false}) {
+        const int count = alongRow ? grid.rows : grid.cols;
+        for (int j = 0; j < count; ++j) {
+            GridWarpOverlay::gridLine(grid, alongRow, j, pixelScale, &line);
+            d.glBegin(GL_LINE_STRIP);
+            for (const OfxPointD& p : line) {
+                d.glVertex2d(p.x, p.y);
+            }
+            d.glEnd();
+        }
+    }
+    // the tangents, a bit darker, then the points: green under the pen, orange if selected
+    const double darken = 0.8;
+    d.glColor3d(colour.r * darken * l, colour.g * darken * l, colour.b * darken * l);
+    d.glBegin(GL_LINES);
+    for (int k = 0; k < static_cast<int>( grid.pts.size() ); ++k) {
+        for (int h = GridWarpOverlay::eHandleNorth; selected[k] && h <= GridWarpOverlay::eHandleWest; ++h) {
+            const GridWarpOverlay::HandleEnum handle = static_cast<GridWarpOverlay::HandleEnum>(h);
+            if ( GridWarpOverlay::hasHandle(grid, k, handle) ) {
+                const Point q = GridWarpOverlay::handlePosition(grid.pts[k], handle);
+                d.glVertex2d(grid.pts[k].p.x, grid.pts[k].p.y);
+                d.glVertex2d(q.x, q.y);
+            }
+        }
+    }
+    d.glEnd();
+    d.glBegin(GL_POINTS);
+    for (int k = 0; k < static_cast<int>( grid.pts.size() ); ++k) {
+        for (int h = GridWarpOverlay::eHandlePoint; h <= (selected[k] ? GridWarpOverlay::eHandleWest : GridWarpOverlay::eHandlePoint); ++h) {
+            Hit hit;
+            hit.grid = gridIndex;
+            hit.point = k;
+            hit.handle = static_cast<GridWarpOverlay::HandleEnum>(h);
+            if ( !GridWarpOverlay::hasHandle(grid, k, hit.handle) ) {
+                continue;
+            }
+            if ( (hit == _hover) || (hit == _hoverOther) ) {
+                d.glColor3d(0., 1. * l, 0.);
+            } else if ( selected[k] && (hit.handle == GridWarpOverlay::eHandlePoint) ) {
+                d.glColor3d(1. * l, 0.75 * l, 0.);
+            } else {
+                d.glColor3d(colour.r * l, colour.g * l, colour.b * l);
+            }
+            const Point q = GridWarpOverlay::handlePosition(grid.pts[k], hit.handle);
+            d.glVertex2d(q.x, q.y);
+        }
+    }
+    d.glEnd();
+}
+
+bool
+GridWarpInteract::draw(const DrawArgs &args)
+{
+    OverlayDraw d(args, _drawMode); // OpenGL in V1 draws, the DrawSuite in V2 draws
+    if ( !d.canDraw() ) {
+        return false; // a V2 draw without a draw context, or a V1 draw without OpenGL
+    }
+    const bool dragging = (_state == eStateDragging);
+    const GridWarpOverlay::Layer* layers = dragging ? _drag.layers : _plugin->overlayLayers(args.time);
+    const Selection* selected = dragging ? _drag.selected : _plugin->overlaySelection();
+    if ( !layers[0].visible && !layers[1].visible && (_state != eStateMarquee) ) {
+        return false;
+    }
+    Grid edited[2];
+    OfxRGBColourD colours[2];
+    for (int g = 0; g < 2; ++g) {
+        if (dragging && layers[g].visible) {
+            edited[g] = GridWarpMesh::transformed(_drag.grids[g], layers[g].toDisplay);
+        }
+        colours[g] = _plugin->overlayColour(g);
+    }
+
+    // how much to translate GL_PROJECTION to get exactly one pixel on screen (0 for a degenerate viewport or projection)
+    OfxPointD shadow;
+    {
+        GLdouble projection[16];
+        d.glGetDoublev(GL_PROJECTION_MATRIX, projection);
+        GLint viewport[4];
+        d.glGetIntegerv(GL_VIEWPORT, viewport);
+        const double denx = projection[0] * viewport[2];
+        const double deny = projection[5] * viewport[3];
+        shadow.x = (denx != 0.) ? 2. / denx : 0.;
+        shadow.y = (deny != 0.) ? 2. / deny : 0.;
+    }
+    double screenPixelRatio = ( _hiDPI && _hiDPI->getValue() ) ? 2. : 1.;
+#ifdef OFX_EXTENSIONS_NATRON
+    screenPixelRatio *= OverlayDraw::hostScreenPixelRatio(args); // 1 if the host does not set it
+#endif
+    screenPixelRatio = d.overlayScreenPixelRatio(screenPixelRatio); // DrawSuite: 1
+
+    d.glEnable(GL_LINE_SMOOTH);
+    d.glEnable(GL_BLEND);
+    d.glHint(GL_LINE_SMOOTH_HINT, GL_DONT_CARE);
+    d.glLineWidth( static_cast<float>(1.5 * screenPixelRatio) );
+    d.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    d.glPointSize( static_cast<float>(kOverlayPointSize * screenPixelRatio) );
+    // l = 0: the shadow, l = 1: the drawing. With the DrawSuite, no shadow (the host's job).
+    for (int l = d.usesDrawSuite() ? 1 : 0; l < 2; ++l) {
+        if ( !d.usesDrawSuite() ) {
+            const int direction = (l == 0) ? 1 : -1;
+            d.glMatrixMode(GL_PROJECTION);
+            d.glTranslated(direction * shadow.x, -direction * shadow.y, 0);
+            d.glMatrixMode(GL_MODELVIEW);
+        }
+        for (int g = 0; g < 2; ++g) {
+            if (layers[g].visible) {
+                drawGrid(d, dragging ? edited[g] : layers[g].display, selected[g], colours[g], g, l, args.pixelScale);
+            }
+        }
+        if (_state == eStateMarquee) {
+            d.glColor3d(0.8 * l, 0.8 * l, 0.8 * l);
+            d.glBegin(GL_LINE_LOOP);
+            d.glVertex2d(_penDown.x, _penDown.y);
+            d.glVertex2d(_pen.x, _penDown.y);
+            d.glVertex2d(_pen.x, _pen.y);
+            d.glVertex2d(_penDown.x, _pen.y);
+            d.glEnd();
+        }
+    }
+
+    return true;
+}
+
+// The drag of hit, and of other if it is valid (the same point or tangent of the other grid)
+void
+GridWarpInteract::startDrag(double time,
+                            const Hit& hit,
+                            const Hit& other,
+                            bool shift,
+                            const GridWarpOverlay::Layer layers[2])
+{
+    _state = eStateDragging;
+    _drag.time = time;
+    _drag.hit = hit;
+    _drag.other = other;
+    _drag.shift = shift;
+    _drag.moved = false;
+    const Selection* selection = _plugin->overlaySelection();
+    for (int g = 0; g < 2; ++g) {
+        _drag.layers[g] = layers[g];
+        _drag.selected[g] = selection[g];
+        _drag.grids[g] = layers[g].grid;
+        if (!layers[g].editable) {
+            _drag.edited[g].clear();
+        } else if (hit.handle == GridWarpOverlay::eHandlePoint) {
+            _drag.edited[g] = selection[g];
+        } else {
+            _drag.edited[g].assign(selection[g].size(), false);
+            if ( (hit.grid == g) || (other.grid == g) ) {
+                _drag.edited[g][hit.point] = true;
+            }
+        }
+    }
+}
+
+// The dragged grids, for a pen at delta from its pen down
+void
+GridWarpInteract::moveDrag(const OfxPointD& delta)
+{
+    for (int g = 0; g < 2; ++g) {
+        const Selection& edited = _drag.edited[g];
+        if ( std::find(edited.begin(), edited.end(), true) == edited.end() ) {
+            continue;
+        }
+        _drag.grids[g] = (_drag.hit.handle == GridWarpOverlay::eHandlePoint) ?
+                         GridWarpOverlay::dragPoints(_drag.layers[g], edited, delta) :
+                         GridWarpOverlay::dragTangent(_drag.layers[g], _drag.hit.point, _drag.hit.handle, delta);
+    }
+    _drag.moved = true;
+}
+
+// The selection of the marquee between the pen down and _pen
+void
+GridWarpInteract::selectInMarquee(double time)
+{
+    const GridWarpOverlay::Layer* layers = _plugin->overlayLayers(time);
+    for (int g = 0; g < 2; ++g) {
+        _plugin->overlaySelection()[g] = GridWarpOverlay::marqueeSelection(layers[g], _marqueeBase[g], _penDown, _pen);
+    }
+}
+
+// Ends a drag or a marquee, without changing the params
+void
+GridWarpInteract::abandon()
+{
+    _state = eStateIdle;
+    _hover = _hoverOther = Hit();
+    _penDownTrapped = false;
+}
+
+// Cancels the drag or the marquee, whose pen up is still to come
+void
+GridWarpInteract::cancel()
+{
+    if (_state == eStateMarquee) {
+        for (int g = 0; g < 2; ++g) {
+            _plugin->overlaySelection()[g] = _marqueeBase[g];
+        }
+    }
+    abandon();
+    _penDownTrapped = true;
+    _plugin->redrawOverlays();
+}
+
+bool
+GridWarpInteract::penMotion(const PenArgs &args)
+{
+    const bool moved = (args.penPosition.x != _pen.x) || (args.penPosition.y != _pen.y);
+    _pen = args.penPosition;
+    if (_state == eStateDragging) {
+        if (moved) {
+            moveDrag( {_pen.x - _penDown.x, _pen.y - _penDown.y} );
+            _plugin->redrawOverlays();
+        }
+
+        return true;
+    }
+    if (_state == eStateMarquee) {
+        selectInMarquee(args.time);
+        _plugin->redrawOverlays();
+
+        return true;
+    }
+    const GridWarpOverlay::Layer* layers = _plugin->overlayLayers(args.time);
+    const Hit hover = GridWarpOverlay::hitTest(layers, _plugin->overlaySelection(), _pen, args.pixelScale, kOverlayPointTolerance);
+    const Hit hoverOther = GridWarpOverlay::coincidentHit(layers, hover, args.pixelScale);
+    if ( (hover != _hover) || (hoverOther != _hoverOther) ) {
+        _hover = hover;
+        _hoverOther = hoverOther;
+        _plugin->redrawOverlays();
+    }
+#ifdef OFX_EXTENSIONS_NATRON
+    // does nothing on the hosts without interact cursors
+    setCursor(_hover.valid() ? kOfxInteractCursorMove : kOfxInteractCursorDefault);
+#endif
+
+    return false;
+}
+
+bool
+GridWarpInteract::penDown(const PenArgs &args)
+{
+    abandon(); // the host may not have sent the last pen up
+    // the points are read again: the host may have changed them without telling the plug-in (a linked param)
+    const GridWarpOverlay::Layer* layers = _plugin->overlayLayers(args.time, /*reread=*/ true);
+    Selection* selection = _plugin->overlaySelection();
+    _penDown = _pen = args.penPosition;
+    const Hit hit = GridWarpOverlay::hitTest(layers, selection, _pen, args.pixelScale, kOverlayPointTolerance);
+    const bool shift = _plugin->isShiftDown();
+    if ( !hit.valid() ) {
+        if ( _plugin->hostDrawsSelectionRectangle() || ( !layers[0].editable && !layers[1].editable ) ) {
+            return false;
+        }
+        if (!shift) {
+            _plugin->clearOverlaySelection();
+        }
+        for (int g = 0; g < 2; ++g) {
+            _marqueeBase[g] = selection[g];
+        }
+        _state = eStateMarquee;
+        _penDownTrapped = true;
+        _plugin->redrawOverlays();
+
+        return true;
+    }
+    _penDownTrapped = true;
+    const Hit other = GridWarpOverlay::coincidentHit(layers, hit, args.pixelScale);
+    _hover = hit;
+    _hoverOther = other;
+    bool drag = true;
+    if (hit.handle == GridWarpOverlay::eHandlePoint) {
+        // of two points at the same place, the user sees both as one: selected if either is
+        const bool wasSelected = selection[hit.grid][hit.point] || ( other.valid() && selection[other.grid][other.point] );
+        if (!shift && !wasSelected) {
+            _plugin->clearOverlaySelection();
+        }
+        drag = !shift || !wasSelected; // a shift-click on a selected point removes it from the selection
+        selection[hit.grid][hit.point] = drag;
+        if ( other.valid() ) {
+            selection[other.grid][other.point] = drag;
+        }
+        if (drag) {
+            // and the other selected points: they may have been selected while the other grid was hidden
+            GridWarpOverlay::selectCoincident(layers, args.pixelScale, selection);
+        }
+    }
+    if (drag) {
+        startDrag(args.time, hit, other, shift, layers);
+    }
+    _plugin->redrawOverlays();
+
+    return true;
+}
+
+bool
+GridWarpInteract::penUp(const PenArgs &args)
+{
+    if ( (args.penPosition.x != _pen.x) || (args.penPosition.y != _pen.y) ) {
+        // the last motion comes with the pen up on some hosts
+        _pen = args.penPosition;
+        if (_state == eStateDragging) {
+            moveDrag( {_pen.x - _penDown.x, _pen.y - _penDown.y} );
+        } else if (_state == eStateMarquee) {
+            selectInMarquee(args.time);
+        }
+    }
+    const bool edited = (_state == eStateDragging) && _drag.moved;
+    if ( (_state == eStateDragging) && !_drag.moved && !_drag.shift && (_drag.hit.handle == GridWarpOverlay::eHandlePoint) ) {
+        // a click, which selects that point alone (at pen up: the pen down may start a drag of the whole selection)
+        _plugin->clearOverlaySelection();
+        for (const Hit& h : {_drag.hit, _drag.other}) {
+            if ( h.valid() ) {
+                _plugin->overlaySelection()[h.grid][h.point] = true;
+            }
+        }
+    }
+    const bool trapped = _penDownTrapped;
+    _state = eStateIdle;
+    _penDownTrapped = false;
+    if (edited) {
+        _plugin->setOverlayEdit(_drag.time, _drag.grids, _drag.edited, _drag.hit.handle);
+    }
+    if (trapped) {
+        _plugin->redrawOverlays();
+    }
+
+    return trapped;
+}
+
+// Escape cancels a drag or a marquee, else clears the selection
+bool
+GridWarpInteract::keyDown(const KeyArgs &args)
+{
+    if (args.keySymbol != kOfxKey_Escape) {
+        return false; // modifiers are not caught
+    }
+    if (_state != eStateIdle) {
+        cancel();
+
+        return true;
+    }
+    const Selection* selection = _plugin->overlaySelection();
+    const auto any = [](const Selection& s) { return std::find(s.begin(), s.end(), true) != s.end(); };
+    if ( !any(selection[0]) && !any(selection[1]) ) {
+        return false;
+    }
+    _plugin->clearOverlaySelection();
+    _plugin->redrawOverlays();
+
+    return true;
+}
+
+// the host may never send the pen up of a drag
+void
+GridWarpInteract::loseFocus(const FocusArgs & /*args*/)
+{
+    if (_state != eStateIdle) {
+        cancel();
+    } else if ( _hover.valid() ) {
+        _hover = _hoverOther = Hit(); // the pen is no longer there
+        _plugin->redrawOverlays();
+    }
+}
+
+class GridWarpOverlayDescriptor
+    : public DefaultEffectOverlayDescriptorV2<GridWarpOverlayDescriptor, GridWarpInteract>
+{
+};
 
 mDeclarePluginFactory(GridWarpPluginFactory, {ofxsThreadSuiteCheck();}, {});
 
@@ -1145,6 +1930,8 @@ GridWarpPluginFactory::describe(ImageEffectDescriptor &desc)
 #ifdef OFX_EXTENSIONS_NATRON
     desc.setChannelSelector(ePixelComponentNone); // our own channel selector (the process checkboxes)
 #endif
+
+    ofxsSetOverlayInteractDescriptorV2(desc, new GridWarpOverlayDescriptor); // V2, and V1 with OpenGL (hasOpenGLDraw)
 }
 
 // an image input clip, of the components that the render reads
@@ -1173,13 +1960,15 @@ defineBoolean(ImageEffectDescriptor &desc,
               const char* label,
               const char* hint,
               bool def,
-              bool animates = true)
+              bool animates = true,
+              bool evaluateOnChange = true)
 {
     BooleanParamDescriptor* param = desc.defineBooleanParam(name);
     param->setLabel(label);
     param->setHint(hint);
     param->setDefault(def);
     param->setAnimates(animates);
+    param->setEvaluateOnChange(evaluateOnChange);
     if (group) {
         param->setParent(*group);
     }
@@ -1188,11 +1977,13 @@ defineBoolean(ImageEffectDescriptor &desc,
     }
 }
 
-// One grid's group: its pool of points (a closed, secret group of secret params), Visible, Locked and Resize to Image
+// One grid's group: its pool of points (a closed, secret group of secret params), Visible, Locked, Resize to Image, Set
+// Key and Delete Key
 static void
 describeGrid(ImageEffectDescriptor &desc,
              PageParamDescriptor* page,
-             int grid)
+             int grid,
+             bool visible)
 {
     GroupParamDescriptor* group = desc.defineGroupParam( (grid == eGridSource) ? kParamSourceGroup : kParamDestinationGroup );
     group->setLabel( (grid == eGridSource) ? kParamSourceGroupLabel : kParamDestinationGroupLabel );
@@ -1240,13 +2031,18 @@ describeGrid(ImageEffectDescriptor &desc,
         }
     }
     defineBoolean(desc, page, group, gridParamName(grid, kParamVisibleSuffix), kParamVisibleLabel, kParamVisibleHint,
-                  /*def=*/ grid == eGridDestination, /*animates=*/ false);
+                  /*def=*/ visible, /*animates=*/ false, /*evaluateOnChange=*/ false);
     defineBoolean(desc, page, group, gridParamName(grid, kParamLockedSuffix), kParamLockedLabel, kParamLockedHint,
-                  /*def=*/ false, /*animates=*/ false);
-    {
-        PushButtonParamDescriptor* param = desc.definePushButtonParam( gridParamName(grid, kParamResizeSuffix) );
-        param->setLabel(kParamResizeLabel);
-        param->setHint(kParamResizeHint);
+                  /*def=*/ false, /*animates=*/ false, /*evaluateOnChange=*/ false);
+    const char* const buttons[3][3] = {
+        {kParamResizeSuffix, kParamResizeLabel, kParamResizeHint},
+        {kParamSetKeySuffix, kParamSetKeyLabel, kParamSetKeyHint},
+        {kParamDeleteKeySuffix, kParamDeleteKeyLabel, kParamDeleteKeyHint},
+    };
+    for (const auto& button : buttons) {
+        PushButtonParamDescriptor* param = desc.definePushButtonParam( gridParamName(grid, button[0]) );
+        param->setLabel(button[1]);
+        param->setHint(button[2]);
         param->setParent(*group);
         if (page) {
             page->addChild(*param);
@@ -1429,8 +2225,9 @@ GridWarpPluginFactory::describeInContext(ImageEffectDescriptor &desc,
         }
     }
     // the grids
-    describeGrid(desc, page, eGridSource);
-    describeGrid(desc, page, eGridDestination);
+    // Visible by default: the grids that go with the default Output (Source Warped), or both in a transition (a morph)
+    describeGrid(desc, page, eGridSource, /*visible=*/ transition);
+    describeGrid(desc, page, eGridDestination, /*visible=*/ true);
     // Settings
     if (!transition) {
         {
@@ -1537,6 +2334,13 @@ GridWarpPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     // tests/nuke reference renders
     ofxsFilterDescribeParamsInterpolate2D(desc, page, /*blackOutsideDefault=*/ false, eFilterSetSinc,
                                           FilterClampEnum::eFilterClampNegative);
+    // the edits in the viewer
+    if (!transition) {
+        defineBoolean(desc, page, nullptr, kParamAutoVisible, kParamAutoVisibleLabel, kParamAutoVisibleHint,
+                      /*def=*/ true, /*animates=*/ false, /*evaluateOnChange=*/ false);
+    }
+    defineBoolean(desc, page, nullptr, kParamAutoKey, kParamAutoKeyLabel, kParamAutoKeyHint,
+                  /*def=*/ true, /*animates=*/ false, /*evaluateOnChange=*/ false);
     // Options: the colours of the grids in the viewer
     {
         const char* names[2] = {kParamSourceColor, kParamDestinationColor};
@@ -1555,6 +2359,25 @@ GridWarpPluginFactory::describeInContext(ImageEffectDescriptor &desc,
             }
         }
     }
+    hiDPIDescribeParams(desc, nullptr, page);
+#ifdef OFX_EXTENSIONS_NATRON
+    // the host's selection rectangle selects the points (ofxNatron.h, extension 7): only on Natron, as other hosts
+    // would show or save this param
+    if (getImageEffectHostDescription()->isNatron) {
+        IntParamDescriptor* param = desc.defineIntParam(kNatronOfxParamSelectionRectangleState);
+        param->setDefault(0);
+        param->setRange(0, 2);
+        param->setDisplayRange(0, 2);
+        param->setIsSecret(true);
+        param->setAnimates(false);
+        param->setEvaluateOnChange(false);
+        param->setIsPersistent(false);
+        param->setCanUndo(false);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+#endif
     {
         const char* names[2] = {kParamGridColumns, kParamGridRows};
         for (const char* name : names) {

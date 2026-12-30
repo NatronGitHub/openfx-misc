@@ -1,0 +1,327 @@
+/* ***** BEGIN LICENSE BLOCK *****
+ * This file is part of openfx-misc <https://github.com/NatronGitHub/openfx-misc>,
+ * (C) 2018-2021 The Natron Developers
+ * (C) 2013-2018 INRIA
+ *
+ * openfx-misc is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * openfx-misc is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with openfx-misc.  If not, see <http://www.gnu.org/licenses/gpl-2.0.html>
+ * ***** END LICENSE BLOCK ***** */
+
+/*
+ * The geometry of GridWarp's viewer overlay, see GridWarpOverlay.h.
+ */
+
+#include "GridWarpOverlay.h"
+
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+
+namespace GridWarpOverlay {
+using GridWarpMesh::Grid;
+using GridWarpMesh::GridPoint;
+using GridWarpMesh::Point;
+
+const Point&
+tangent(const GridPoint& p,
+        HandleEnum h)
+{
+    switch (h) {
+    case eHandleNorth:
+
+        return p.n;
+    case eHandleSouth:
+
+        return p.s;
+    case eHandleEast:
+
+        return p.e;
+    case eHandleWest:
+
+        return p.w;
+    case eHandlePoint:
+    case eHandleCount:
+        break;
+    }
+    assert(false);
+
+    return p.p;
+}
+
+Point
+handlePosition(const GridPoint& p,
+               HandleEnum h)
+{
+    if (h == eHandlePoint) {
+        return p.p;
+    }
+    const Point& t = tangent(p, h);
+
+    return {p.p.x + t.x, p.p.y + t.y};
+}
+
+bool
+hasHandle(const Grid& g,
+          int point,
+          HandleEnum h)
+{
+    const int i = point % g.cols, j = point / g.cols;
+
+    switch (h) {
+    case eHandlePoint:
+
+        return true;
+    case eHandleNorth:
+
+        return j + 1 < g.rows;
+    case eHandleSouth:
+
+        return j > 0;
+    case eHandleEast:
+
+        return i + 1 < g.cols;
+    case eHandleWest:
+
+        return i > 0;
+    case eHandleCount:
+        break;
+    }
+
+    return false;
+}
+
+// |a - b| in screen pixels, along x and y
+static Point
+screenDistance(const Point& a,
+               const Point& b,
+               const OfxPointD& pixelScale)
+{
+    return {std::fabs(a.x - b.x) / pixelScale.x, std::fabs(a.y - b.y) / pixelScale.y};
+}
+
+Hit
+hitTest(const Layer layers[2],
+        const Selection selected[2],
+        const OfxPointD& pen,
+        const OfxPointD& pixelScale,
+        double tolerance)
+{
+    Hit hit;
+    double nearest = 0.;
+
+    // the points first: a tangent has to be nearer than them to be hit
+    for (const bool tangents : {false, true}) {
+        for (int g = 0; g < 2; ++g) {
+            if (!layers[g].editable) {
+                continue;
+            }
+            const Grid& grid = layers[g].display;
+            for (int k = 0; k < static_cast<int>( grid.pts.size() ); ++k) {
+                if (tangents && !selected[g][k]) {
+                    continue;
+                }
+                const int first = tangents ? eHandleNorth : eHandlePoint;
+                const int last = tangents ? eHandleWest : eHandlePoint;
+                for (int h = first; h <= last; ++h) {
+                    const HandleEnum handle = static_cast<HandleEnum>(h);
+                    if ( !hasHandle(grid, k, handle) ) {
+                        continue;
+                    }
+                    const Point d = screenDistance( handlePosition(grid.pts[k], handle), {pen.x, pen.y}, pixelScale );
+                    if ( !( (d.x <= tolerance) && (d.y <= tolerance) ) ) { // also for NaN
+                        continue;
+                    }
+                    const double distance = d.x * d.x + d.y * d.y;
+                    if ( !hit.valid() || (distance < nearest) ) {
+                        nearest = distance;
+                        hit.grid = g;
+                        hit.point = k;
+                        hit.handle = handle;
+                    }
+                }
+            }
+        }
+    }
+
+    return hit;
+}
+
+Hit
+coincidentHit(const Layer layers[2],
+              const Hit& hit,
+              const OfxPointD& pixelScale)
+{
+    Hit other;
+
+    if ( !hit.valid() || !layers[1 - hit.grid].editable ) {
+        return other;
+    }
+    const Grid& a = layers[hit.grid].display;
+    const Grid& b = layers[1 - hit.grid].display;
+    if ( (a.cols != b.cols) || (a.rows != b.rows) ) {
+        return other;
+    }
+    const OfxPointD pixel = {(std::min)(pixelScale.x, 1.), (std::min)(pixelScale.y, 1.)};
+    const Point d = screenDistance(handlePosition(a.pts[hit.point], hit.handle), handlePosition(b.pts[hit.point], hit.handle), pixel);
+    if ( (d.x <= 0.5) && (d.y <= 0.5) ) {
+        other = hit;
+        other.grid = 1 - hit.grid;
+    }
+
+    return other;
+}
+
+void
+selectCoincident(const Layer layers[2],
+                 const OfxPointD& pixelScale,
+                 Selection selected[2])
+{
+    for (int g = 0; g < 2; ++g) {
+        for (int k = 0; layers[g].editable && k < static_cast<int>( selected[g].size() ); ++k) {
+            if (selected[g][k]) {
+                Hit hit;
+                hit.grid = g;
+                hit.point = k;
+                const Hit other = coincidentHit(layers, hit, pixelScale);
+                if ( other.valid() ) {
+                    selected[other.grid][other.point] = true;
+                }
+            }
+        }
+    }
+}
+
+Selection
+marqueeSelection(const Layer& layer,
+                 const Selection& base,
+                 const OfxPointD& a,
+                 const OfxPointD& b)
+{
+    Selection selected = base;
+
+    if (!layer.editable) {
+        return selected;
+    }
+    const double x1 = (std::min)(a.x, b.x), x2 = (std::max)(a.x, b.x);
+    const double y1 = (std::min)(a.y, b.y), y2 = (std::max)(a.y, b.y);
+    selected.resize(layer.display.pts.size(), false);
+    for (size_t k = 0; k < selected.size(); ++k) {
+        const Point& p = layer.display.pts[k].p;
+        if ( (x1 <= p.x) && (p.x <= x2) && (y1 <= p.y) && (p.y <= y2) ) {
+            selected[k] = true;
+        }
+    }
+
+    return selected;
+}
+
+Grid
+dragPoints(const Layer& layer,
+           const Selection& points,
+           const OfxPointD& delta)
+{
+    assert( layer.editable && (points.size() == layer.grid.pts.size()) );
+    Grid g = layer.grid;
+    for (size_t k = 0; k < g.pts.size(); ++k) {
+        if (points[k]) {
+            const Point& p = layer.display.pts[k].p;
+            g.pts[k].p = GridWarpMesh::mapPoint( layer.fromDisplay, {p.x + delta.x, p.y + delta.y} );
+        }
+    }
+
+    return g;
+}
+
+Grid
+dragTangent(const Layer& layer,
+            int point,
+            HandleEnum h,
+            const OfxPointD& delta)
+{
+    assert(layer.editable && h != eHandlePoint);
+    Grid g = layer.grid;
+    GridPoint& p = g.pts[point];
+    const Point end = handlePosition(layer.display.pts[point], h);
+    const Point q = GridWarpMesh::mapPoint( layer.fromDisplay, {end.x + delta.x, end.y + delta.y} );
+    const Point t = {q.x - p.p.x, q.y - p.p.y};
+    switch (h) {
+    case eHandleNorth:
+        p.n = t;
+        break;
+    case eHandleSouth:
+        p.s = t;
+        break;
+    case eHandleEast:
+        p.e = t;
+        break;
+    case eHandleWest:
+        p.w = t;
+        break;
+    case eHandlePoint:
+    case eHandleCount:
+        break;
+    }
+
+    return g;
+}
+
+// The number of segments that keep the polyline of a cubic Bézier curve within a quarter of a screen pixel of it. Cut
+// into n equal steps of its parameter, a curve C is within max|C''| / (8 n^2) of its polyline, and |C''| is at most 6
+// times the largest second difference of the control points.
+static int
+segmentCount(const Point p[4],
+             const OfxPointD& pixelScale)
+{
+    double m = 0.;
+    for (int i = 0; i < 2; ++i) {
+        m = (std::max)( m, std::hypot( (p[i].x - 2. * p[i + 1].x + p[i + 2].x) / pixelScale.x,
+                                       (p[i].y - 2. * p[i + 1].y + p[i + 2].y) / pixelScale.y ) );
+    }
+    constexpr double kTolerance = 0.25;
+    constexpr int kMaxSegments = 64;
+    const double n = std::ceil( std::sqrt( 6. * m / (8. * kTolerance) ) );
+    if ( !(n > 1.) ) { // also for NaN
+        return 1;
+    }
+
+    return (n < kMaxSegments) ? static_cast<int>(n) : kMaxSegments;
+}
+
+void
+gridLine(const Grid& g,
+         bool alongRow,
+         int j,
+         const OfxPointD& pixelScale,
+         std::vector<OfxPointD>* line)
+{
+    line->clear();
+    const int count = alongRow ? g.cols : g.rows;
+    for (int i = 0; i < count; ++i) {
+        const GridPoint& b = alongRow ? g.at(i, j) : g.at(j, i);
+        if (i > 0) {
+            const GridPoint& a = alongRow ? g.at(i - 1, j) : g.at(j, i - 1);
+            const Point p[4] = {
+                a.p, handlePosition(a, alongRow ? eHandleEast : eHandleNorth), handlePosition(b, alongRow ? eHandleWest : eHandleSouth), b.p
+            };
+            const int n = segmentCount(p, pixelScale);
+            for (int s = 1; s < n; ++s) {
+                const double t = s / static_cast<double>(n), u = 1. - t;
+                const double w[4] = {u * u * u, 3. * u * u * t, 3. * u * t * t, t * t * t};
+                line->push_back( {w[0] * p[0].x + w[1] * p[1].x + w[2] * p[2].x + w[3] * p[3].x,
+                                  w[0] * p[0].y + w[1] * p[1].y + w[2] * p[2].y + w[3] * p[3].y} );
+            }
+        }
+        line->push_back( {b.p.x, b.p.y} );
+    }
+}
+} // namespace GridWarpOverlay

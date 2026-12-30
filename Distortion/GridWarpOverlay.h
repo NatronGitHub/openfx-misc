@@ -1,0 +1,116 @@
+/* ***** BEGIN LICENSE BLOCK *****
+ * This file is part of openfx-misc <https://github.com/NatronGitHub/openfx-misc>,
+ * (C) 2018-2021 The Natron Developers
+ * (C) 2013-2018 INRIA
+ *
+ * openfx-misc is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * openfx-misc is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with openfx-misc.  If not, see <http://www.gnu.org/licenses/gpl-2.0.html>
+ * ***** END LICENSE BLOCK ***** */
+
+/*
+ * The geometry of GridWarp's viewer overlay: what the pen hits, the marquee, the drag of points and tangents, and the
+ * polylines of the grid lines. It calls no host function and draws nothing (GridWarp.cpp has the interact), so that
+ * it is tested without a viewer (tests/gridwarp/functional/overlay_geometry.cpp).
+ *
+ * Positions are canonical coordinates, as the pen's are; pixelScale is the size of a screen pixel in them
+ * (kOfxInteractPropPixelScale), which has the zoom and the pixel aspect ratio.
+ */
+
+#ifndef openfx_misc_Distortion_GridWarpOverlay_h
+#define openfx_misc_Distortion_GridWarpOverlay_h
+
+#include <vector>
+
+#include "ofxCore.h" // OfxPointD
+#include "ofxsMatrix2D.h"
+
+#include "GridWarpMesh.h"
+
+namespace GridWarpOverlay {
+
+// What the pen can take of a grid point: the point, or the end of one of its tangents
+enum HandleEnum
+{
+    eHandlePoint = 0,
+    eHandleNorth,
+    eHandleSouth,
+    eHandleEast,
+    eHandleWest,
+    eHandleCount,
+};
+
+// One flag per point of a grid
+using Selection = std::vector<bool>;
+
+// One of the two grids, as the overlay shows it
+struct Layer
+{
+    bool visible = false;
+    bool editable = false; // visible, not locked, and moved by a transform that has an inverse
+    OFX::Matrix3x3 toDisplay; // the grid's transform
+    OFX::Matrix3x3 fromDisplay; // its inverse, if editable
+    GridWarpMesh::Grid grid; // as the params have it; empty if not visible
+    GridWarpMesh::Grid display; // moved by toDisplay: what is drawn and hit
+};
+
+struct Hit
+{
+    int grid = -1; // 0 the source, 1 the destination, -1 nothing
+    int point = -1;
+    HandleEnum handle = eHandlePoint;
+
+    bool valid() const { return grid >= 0; }
+    bool operator==(const Hit& o) const { return grid == o.grid && point == o.point && handle == o.handle; }
+    bool operator!=(const Hit& o) const { return !(*this == o); }
+};
+
+// The tangent of p that the handle h (not eHandlePoint) moves
+const GridWarpMesh::Point& tangent(const GridWarpMesh::GridPoint& p, HandleEnum h);
+
+// The position of the handle h of the point p
+GridWarpMesh::Point handlePosition(const GridWarpMesh::GridPoint& p, HandleEnum h);
+
+// false for the tangents that point out of the grid, which bend no curve: they are neither drawn nor hit
+bool hasHandle(const GridWarpMesh::Grid& g, int point, HandleEnum h);
+
+// What is under the pen: the nearest point of the editable layers, or tangent of their selected points, within
+// tolerance screen pixels along x and y. At the same distance, a point comes before a tangent: so a tangent of length 0
+// can't be taken (Resize to Image or a script gives it a length again).
+Hit hitTest(const Layer layers[2], const Selection selected[2], const OfxPointD& pen, const OfxPointD& pixelScale,
+            double tolerance);
+
+// The same point or tangent of the other grid, if that grid is editable and has it at the same place: the pen takes
+// both. Else an invalid Hit. The same place is within half a pixel of the screen, and within half a pixel of the image,
+// so that zooming out doesn't join the points of a small warp.
+Hit coincidentHit(const Layer layers[2], const Hit& hit, const OfxPointD& pixelScale);
+
+// Selects each point at the same place (coincidentHit()) as a selected point of the other grid
+void selectCoincident(const Layer layers[2], const OfxPointD& pixelScale, Selection selected[2]);
+
+// The points selected by a marquee between the opposite corners a and b: those of base, and the points of the layer
+// inside it, if the layer is editable.
+Selection marqueeSelection(const Layer& layer, const Selection& base, const OfxPointD& a, const OfxPointD& b);
+
+// The grid of the layer, as the params have it, when the pen has moved by delta: each of the points moves by delta on
+// the screen, with its tangents unchanged
+GridWarpMesh::Grid dragPoints(const Layer& layer, const Selection& points, const OfxPointD& delta);
+
+// ... and the same when the pen drags the end of one tangent
+GridWarpMesh::Grid dragTangent(const Layer& layer, int point, HandleEnum h, const OfxPointD& delta);
+
+// The polyline of a grid line, from its first point to its last one: the row j (alongRow) or the column j. A curve
+// is cut so that the polyline stays within a quarter of a screen pixel of it, and a straight one is not cut.
+void gridLine(const GridWarpMesh::Grid& g, bool alongRow, int j, const OfxPointD& pixelScale, std::vector<OfxPointD>* line);
+} // namespace GridWarpOverlay
+
+#endif // openfx_misc_Distortion_GridWarpOverlay_h
