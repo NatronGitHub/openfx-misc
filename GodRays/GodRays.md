@@ -401,7 +401,7 @@ on the GPU does not make.
 
 The two last rows are among the most expensive renders: without Black Outside, every pixel of the first pass averages a
 wide footprint. The first render also waits for the driver to build the kernels. That takes about 1 s with Metal, but
-one to two minutes with NVIDIA's OpenCL driver on a Tesla T4, which then keeps the result on disk for the next sessions.
+about 11 s with NVIDIA's OpenCL driver on a Tesla T4, which then keeps the result on disk for the next sessions.
 
 ## Known differences from the reference host
 
