@@ -814,6 +814,21 @@ if(BUILD_TESTING)
   add_test(NAME functional_godrays_gpu_kernels COMMAND functional_godrays_gpu_kernels)
 endif()
 
+# ofxmisc_overlay_host_test(TARGET TEST SOURCES...): a program that sends a plug-in of the build tree the actions of a
+# viewer, on hostDemo's host classes (tests/common/OverlayHost.h), and its tests, TEST_drawsuite, TEST_natron and
+# TEST_opengl: a host with a DrawSuite, Natron, and a host without a DrawSuite
+function(ofxmisc_overlay_host_test target test)
+  set(_hostdemo ${PROJECT_SOURCE_DIR}/openfx/HostSupport/examples)
+  add_executable(${target} ${ARGN} ${_hostdemo}/hostDemoClipInstance.cpp ${_hostdemo}/hostDemoEffectInstance.cpp
+    ${_hostdemo}/hostDemoHostDescriptor.cpp ${_hostdemo}/hostDemoParamInstance.cpp)
+  target_include_directories(${target} PRIVATE ${_hostdemo} openfx/Support/include openfx/Support/Library)
+  target_link_libraries(${target} PRIVATE OfxHost)
+  ofx_host_stack(${target})
+  foreach(_mode drawsuite natron opengl)
+    add_test(NAME ${test}_${_mode} COMMAND ${target} ${OFX_PLUGIN_BUILD_DIR} ${_mode})
+  endforeach()
+endfunction()
+
 ########################################################################
 # functional_gridwarp_overlay_* (ctest, BUILD_TESTING): GridWarp's viewer overlay. _geometry:
 # tests/gridwarp/functional/overlay_geometry.cpp checks its hit tests, selection rectangle, drags and lines, with no
@@ -828,17 +843,8 @@ if(BUILD_TESTING AND BUILD_MISC)
   add_test(NAME functional_gridwarp_overlay_geometry COMMAND functional_gridwarp_overlay_geometry)
   if(OFX_BUILD_HOSTDEMO)
     list(APPEND _gw_tests functional_gridwarp_overlay_host)
-    set(_gw_hostdemo ${PROJECT_SOURCE_DIR}/openfx/HostSupport/examples)
-    add_executable(functional_gridwarp_overlay_host tests/gridwarp/functional/overlay_host.cpp Distortion/GridWarpMesh.cpp
-      ${_gw_hostdemo}/hostDemoClipInstance.cpp ${_gw_hostdemo}/hostDemoEffectInstance.cpp
-      ${_gw_hostdemo}/hostDemoHostDescriptor.cpp ${_gw_hostdemo}/hostDemoParamInstance.cpp)
-    target_include_directories(functional_gridwarp_overlay_host PRIVATE ${_gw_hostdemo} openfx/Support/include openfx/Support/Library)
-    target_link_libraries(functional_gridwarp_overlay_host PRIVATE OfxHost)
-    ofx_host_stack(functional_gridwarp_overlay_host)
-    foreach(_mode drawsuite natron opengl)
-      add_test(NAME functional_gridwarp_overlay_${_mode}
-        COMMAND functional_gridwarp_overlay_host ${OFX_PLUGIN_BUILD_DIR} ${_mode})
-    endforeach()
+    ofxmisc_overlay_host_test(functional_gridwarp_overlay_host functional_gridwarp_overlay
+      tests/gridwarp/functional/overlay_host.cpp Distortion/GridWarpMesh.cpp)
   endif()
   foreach(_t IN LISTS _gw_tests)
     set_target_properties(${_t} PROPERTIES CXX_STANDARD ${OFX_CXX_STANDARD} CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
