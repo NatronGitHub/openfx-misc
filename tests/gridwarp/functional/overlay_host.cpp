@@ -2305,7 +2305,7 @@ testRipple(Plugin* plugin)
     }
 }
 
-// Label Points: the positions of the selected points, in pixels (the project's are 16/15 wide)
+// Label Points: the columns and rows of the selected points
 void
 testLabels(Plugin* plugin)
 {
@@ -2317,29 +2317,42 @@ testLabels(Plugin* plugin)
     check(o.texts.empty(), "no label without Label Points");
     s.set("labelPoints", true);
     o.draw();
-    check(o.texts.size() == 1 && o.texts[0].text == "360.0, 288.0", "the label of the selected point alone");
+    check(o.texts.size() == 1 && o.texts[0].text == "3,3", "the label of the selected point alone");
     const auto dark = [](const Overlay::Primitive& p) { return p.type == kOfxDrawPrimitivePolygon && p.colour.r == 0.f && p.colour.a > 0.5f; };
     const auto box = std::find_if(o.primitives.begin(), o.primitives.end(), dark);
     check(box != o.primitives.end() && box->points.size() == 4, "on a dark box");
     if ( box != o.primitives.end() && !o.texts.empty() ) {
         const OfxPointD& p = o.texts[0].position;
-        check(box->points[0].x < p.x && p.x + 60. < box->points[2].x && box->points[0].y < p.y && p.y < box->points[2].y, "which holds it");
+        check(box->points[0].x < p.x && p.x + 15. < box->points[2].x && box->points[0].y < p.y && p.y < box->points[2].y, "which holds it");
         check(box->points[0].x > kX + 5. && box->points[0].y > kY + 5. && o.texts[0].colour.r == 1.f, "beside the point, in white");
     }
     // it follows a drag, before the params change
+    const OfxPointD before = o.texts.empty() ? OfxPointD{0., 0.} : o.texts[0].position;
     o.down(kX, kY);
     o.motion(kX + 32., kY - 8.);
     o.draw();
-    check(o.texts.size() == 1 && o.texts[0].text == "390.0, 280.0", "during a drag");
+    check(o.texts.size() == 1 && o.texts[0].text == "3,3" && is(o.texts[0].position, before.x + 32., before.y - 8.), "during a drag");
     o.escape();
     o.up(kX + 32., kY - 8.);
-    // where the point is in the image, moved by the grid's transform; the source's below, not over the destination's
+    // the place in the grid, not the number of the point's param, which differs after an insertion
+    const auto labelAfter = [&](const std::function<void(Session&)>& tool) {
+        tool(s);
+        s.choose("tool", 0, "edit");
+        o.escape();
+        o.click(kX, kY);
+        o.draw();
+
+        return o.texts.size() == 1 ? o.texts[0].text : std::string();
+    };
+    check(labelAfter( penTool(1, "insert", {240., 0.}, {240., 0.}) ) == "4,3", "the label after a column is inserted on the left");
+    check(labelAfter( penTool(2, "delete", {240., 72.}, {240., 72.}) ) == "3,3", "and after it is deleted");
+    // in the source grid too, moved by its transform; the source's below, not over the destination's
     s.set("sourceVisible", true);
     s.set("sourceTranslate", 32., 0.);
     o.escape();
     o.click(kX + 32., kY);
     o.draw();
-    check(o.texts.size() == 2 && o.texts[0].text == "390.0, 288.0" && o.texts[1].text == "390.0, 288.0", "in both grids");
+    check(o.texts.size() == 2 && o.texts[0].text == "3,3" && o.texts[1].text == "3,3", "in both grids");
     check(o.texts.size() == 2 && o.texts[0].position.y < kY - 8. && o.texts[1].position.y > kY + 8., "on two sides of the points");
     o.pixelScale = {4., 4.};
     o.draw();
@@ -2377,7 +2390,7 @@ testLabels(Plugin* plugin)
         const auto label = std::find_if(o.primitives.begin(), o.primitives.end(), dark);
         const bool drawn = o.texts.size() == 1 && label != o.primitives.end();
         check(drawn && ( (x == 768.) ? (label->points[1].x < x - 5. && label->points[0].x > x - 120.) : (label->points[0].x > x + 5.) ), "a label at x = " + std::to_string(x));
-        check(drawn && o.texts[0].position.x > label->points[0].x && o.texts[0].position.x + 60. < label->points[1].x, "its text in the box");
+        check(drawn && o.texts[0].position.x > label->points[0].x && o.texts[0].position.x + 15. < label->points[1].x && o.texts[0].text == ( (x == 768.) ? "5,3" : "4,3" ), "its text in the box");
     }
 }
 

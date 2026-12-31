@@ -327,7 +327,7 @@ enum RippleRangeEnum
 
 #define kParamLabelPoints "labelPoints"
 #define kParamLabelPointsLabel "Label Points"
-#define kParamLabelPointsHint "Write the position of each selected point next to it in the viewer: x, y in pixels from the origin, where the point is shown. The labels of the destination grid are above its points, those of the source grid below, or on the other side at the top and bottom of the image. They are on the right of the points, or on the left at the right edge of the image."
+#define kParamLabelPointsHint "Write the column and the row of each selected point next to it in the viewer, as in \"3,2\": they are counted from 1, from the bottom left of the grid. The labels of the destination grid are above its points, those of the source grid below, or on the other side at the top and bottom of the image. They are on the right of the points, or on the left at the right edge of the image."
 
 #define kParamTransformHandle "transformHandle"
 #define kParamTransformHandleLabel "Transform Handle"
@@ -2649,7 +2649,7 @@ GridWarpInteract::drawGrid(OverlayDraw& d,
     d.glEnd();
 }
 
-// The positions of the selected points, in white on dark, to be read on any image. The font is the host's, or, with
+// The column and row of the selected points, in white on dark, to be read on any image. The font is the host's, or, with
 // OpenGL, a bitmap font, whose size is in device pixels: a larger one where a screen pixel has several of them. The
 // width of the dark box is an estimate.
 //
@@ -2674,14 +2674,13 @@ GridWarpInteract::drawLabels(OverlayDraw& d,
     const double offset = kOverlayPointSize + kMargin; // from the point to the box
     const double height = ascent + descent;
     const OfxRectD format = _plugin->getFormat();
-    const double par = _plugin->getProjectPixelAspectRatio();
 
     for (size_t k = 0; k < grid.pts.size(); ++k) {
         if (!selected[k]) {
             continue;
         }
         const Point& p = grid.pts[k].p;
-        const std::string label = GridWarpOverlay::pointLabel({p.x / par, p.y});
+        const std::string label = GridWarpOverlay::pointLabel( grid, static_cast<int>(k) );
         bool above = (gridIndex == eGridDestination);
         const double end = p.y + (above ? 1. : -1.) * (offset + height) * pixelScale.y;
         const bool outside = above ? (end > format.y2) : (end < format.y1);
