@@ -102,11 +102,11 @@ from Xiph.org, checks them, and puts them where the project reads them. Both com
 <https://github.com/NatronGitHub/Natron/releases/download/tutorials-2.6/screenkeyer-tutorial.zip>,
 with its SHA-256 checksum in `screenkeyer-tutorial.zip.sha256` next to it. Natron's weekly builds
 publish it too, as `Natron-RB-2.6-tutorials-screenkeyer-tutorial.zip` on the
-[testing release](https://github.com/NatronGitHub/Natron/releases/tag/natron_testing). Unzip the
-file, then run the script in the folder that it made, with Python 3.8 or later. The Python of the
-python.org installer for macOS first needs its `Install Certificates.command`, in its folder of the
-Applications folder, run once; without it, the downloads fail with `CERTIFICATE_VERIFY_FAILED`.
-Then:
+[testing release](https://github.com/NatronGitHub/Natron/releases/tag/natron_testing): rename that
+one `screenkeyer-tutorial.zip` for the commands below. Unzip the file, then run the script in the
+folder that it made, with Python 3.8 or later. The Python of the python.org installer for macOS
+first needs its `Install Certificates.command`, in its folder of the Applications folder, run once;
+without it, the downloads fail with `CERTIFICATE_VERIFY_FAILED`. Then:
 
 ```bash
 unzip screenkeyer-tutorial.zip -d screenkeyer-tutorial
