@@ -241,7 +241,9 @@ public:
     {
         ++changes;
         changesOutOfBlock += (depth == 0);
-        MyHost::MyEffectInstance::paramChangedByPlugin(param);
+        if (notifies) {
+            MyHost::MyEffectInstance::paramChangedByPlugin(param);
+        }
     }
 
     OFX::Host::Param::Instance* newParam(const std::string& name, OFX::Host::Param::Descriptor& descriptor) override
@@ -291,6 +293,8 @@ public:
     static bool linkedSize; // of the next instances, as expression
     static ExpressionEnum expression;
     static bool keysShown;
+    // false for a host that doesn't tell the plug-in about the plug-in's own changes: a slide of Divisions is much faster
+    bool notifies = true;
     OfxPointD format = {768., 576.};
     int messages = 0;
     int blocks = 0, depth = 0, changes = 0, changesOutOfBlock = 0;
@@ -547,13 +551,16 @@ struct Session
                keys("destination_p0") == 0 && keys("destination_e" + last) == 0;
     }
 
+    // the slot of each point, row by row
+    std::vector<int> slots() const
+    {
+        return GridWarpMesh::layoutFromString(layout(), integer("gridColumns"), integer("gridRows"), 24 * 24).slots;
+    }
+
     // the param of the point (i, j): p, n, s, e or w
     std::string name(const std::string& grid, const char* what, int i, int j) const
     {
-        const int cols = integer("gridColumns"), rows = integer("gridRows");
-        const auto slots = GridWarpMesh::layoutFromString(layout(), cols, rows, 24 * 24).slots;
-
-        return grid + "_" + what + std::to_string(slots[j * cols + i]);
+        return grid + "_" + what + std::to_string(slots()[j * integer("gridColumns") + i]);
     }
 
     GridWarpMesh::Grid grid(const std::string& name, double time = 1.) const
@@ -561,15 +568,13 @@ struct Session
         GridWarpMesh::Grid g;
         g.cols = integer("gridColumns");
         g.rows = integer("gridRows");
-        for (int j = 0; j < g.rows; ++j) {
-            for (int i = 0; i < g.cols; ++i) {
-                const auto get = [&](const char* what) {
-                    const OfxPointD v = at(this->name(name, what, i, j), time);
+        for (int slot : slots()) {
+            const auto get = [&](const char* what) {
+                const OfxPointD v = at(name + "_" + what + std::to_string(slot), time);
 
-                    return GridWarpMesh::Point{v.x, v.y};
-                };
-                g.pts.push_back( {get("p"), get("n"), get("s"), get("e"), get("w")} );
-            }
+                return GridWarpMesh::Point{v.x, v.y};
+            };
+            g.pts.push_back( {get("p"), get("n"), get("s"), get("e"), get("w")} );
         }
 
         return g;
@@ -1503,10 +1508,11 @@ points(const Session& s)
 {
     const Snapshot all = snapshot(s);
     Snapshot used;
-    for (const std::string grid : {"source", "destination"}) {
+    const std::vector<int> slots = s.slots();
+    for (const std::string grid : {"source_", "destination_"}) {
         for (const char* what : {"p", "n", "s", "e", "w"}) {
-            for (int k = 0; k < s.integer("gridColumns") * s.integer("gridRows"); ++k) {
-                used.insert( *all.find( s.name(grid, what, k % s.integer("gridColumns"), k / s.integer("gridColumns")) ) );
+            for (int slot : slots) {
+                used.insert( *all.find( grid + what + std::to_string(slot) ) );
             }
         }
     }
@@ -1522,18 +1528,19 @@ undoToolAndMergedDivisions(Plugin* plugin,
                            const std::function<void(Session&)>& tool)
 {
     for (const bool keyed : {false, true}) {
+        Session s(plugin);
+        const auto divisions = [&s](int n) {
+            s.param<MyHost::MyIntegerInstance>("divisions").set(n);
+            s.changed("divisions");
+        };
+        editGrids(s, keyed);
+        const Snapshot before = snapshot(s);
+        tool(s);
+        const Snapshot after = snapshot(s);
+        check(before != after, name + " edits the grids");
         for (int last : {7, 12, 14, 20}) {
             const std::string what = name + ", then Divisions up to " + std::to_string(last) + (keyed ? ", with keys" : "") + ": ";
-            Session s(plugin);
-            const auto divisions = [&s](int n) {
-                s.param<MyHost::MyIntegerInstance>("divisions").set(n);
-                s.changed("divisions");
-            };
-            editGrids(s, keyed);
-            const Snapshot before = snapshot(s);
-            tool(s);
-            const Snapshot after = snapshot(s);
-            check(before != after, name + " edits the grids");
+            s.effect->notifies = (last == 7);
             for (int n = 6; n <= last; ++n) {
                 s.setDivisions(n);
             }
@@ -1547,6 +1554,7 @@ undoToolAndMergedDivisions(Plugin* plugin,
                 divisions(last);
                 check(points(s) == end, what + "both redone"); // the unused params may keep what they had before the tool
             }
+            divisions(5); // where the next slide starts
         }
     }
 }
@@ -1725,6 +1733,7 @@ undoDivisionsAndTool(Plugin* plugin,
 {
     for (const bool keyed : {false, true}) {
         Session s(plugin);
+        s.effect->notifies = false;
         Overlay& o = *s.overlay;
         editGrids(s, keyed);
         std::vector<Snapshot> states(1, snapshot(s));
@@ -1950,6 +1959,7 @@ testRandomEdits(Plugin* plugin,
         const bool keyed = (seed % 4 == 1), regular = (seed % 4 == 2);
         std::string log = "seed " + std::to_string(seed) + ":";
         Session s(plugin);
+        s.effect->notifies = ( seed == seeds.front() ); // both kinds of hosts
         Overlay& o = *s.overlay;
         if (!regular) {
             editGrids(s, keyed);
@@ -2246,7 +2256,21 @@ testRipple(Plugin* plugin)
         check(is( t.at("source_p12", 5.), locked ? 1. : 6., locked ? 2. : 9. ), locked ? "not in the locked one" : "and in the other");
     }
 
+    // all the keys of the point removed, and those at times set, moving by step at each frame
+    const auto rekey = [&](const Session& to, const std::vector<double>& times, const OfxPointD& step) {
+        for (const char* what : {"p", "n", "s", "e", "w"}) {
+            to.point(std::string("destination_") + what + "12").deleteAllKeys();
+        }
+        to.point(name).set(kX, kY);
+        for (double time : times) {
+            to.point(name).set(time, kX + step.x * time, kY + step.y * time);
+        }
+        to.changed(name);
+        to.overlay->escape(); // nothing is selected
+    };
+
     // while the host renders, it still reports the keys of before the edit; the keys at 0 and 1 are those of the user
+    Session rendered(plugin);
     for (const bool zeroOne : {false, true}) {
         const std::vector<double> times = zeroOne ? std::vector<double>{0., 1.} : std::vector<double>{1., 11., 21.};
         const std::string what = zeroOne ? ", keys at 0 and 1" : "";
@@ -2255,11 +2279,8 @@ testRipple(Plugin* plugin)
                 if ( zeroOne && rendering && (d.x == 0.) ) {
                     continue; // these keys can't be told from those of an expression
                 }
-                Session t(plugin);
-                for (double time : times) {
-                    t.point(name).set(time, kX + 10. * time, kY - time);
-                }
-                t.changed(name);
+                const Session& t = rendered;
+                rekey(t, times, {10., -1.});
                 setRipple(t, 0);
                 t.overlay->time = 6.;
                 const OfxPointD p = t.at(name, 6.);
@@ -2317,21 +2338,18 @@ testRipple(Plugin* plugin)
     // where the host makes keys up only if there are none: none is added at 0 and 1, and the real ones ripple
     const std::vector< std::vector<double> > keyLists = { {}, {10., 20.}, {0., 1.} };
     for (const ExpressionEnum expression : {eExpressionX, eExpressionY, eExpressionBoth}) {
+        Effect::expression = expression;
+        Effect::keysShown = true;
+        Session t(plugin);
+        Effect::expression = eExpressionNone;
+        Effect::keysShown = false;
         for (const std::vector<double>& times : keyLists) {
             for (const double time : {6., 1.}) {
                 if ( (times == keyLists[2]) && (time == 1.) ) {
                     continue; // the host reports 0 and 1 before and after the edit, as if they were made up
                 }
                 for (const OfxPointD& d : {OfxPointD{5., 7.}, OfxPointD{5., 0.}, OfxPointD{0., 7.}}) {
-                    Effect::expression = expression;
-                    Effect::keysShown = true;
-                    Session t(plugin);
-                    Effect::expression = eExpressionNone;
-                    Effect::keysShown = false;
-                    for (double key : times) {
-                        t.point(name).set(key, kX, kY);
-                    }
-                    t.changed(name);
+                    rekey(t, times, {0., 0.});
                     setRipple(t, 0);
                     t.overlay->time = time;
                     const OfxPointD p = t.at(name, time);
@@ -2623,6 +2641,23 @@ testChangeDuringDrag(Plugin* plugin)
         o.draw();
         check(o.count(kOfxDrawPrimitiveRectangle) == 9 && o.count(1.f, 0.75f, 0.f) == 0, "and selects nothing");
     }
+}
+
+// On a host that doesn't tell the plug-in about the plug-in's own changes, the grids are drawn as the last edit left them
+void
+testDrawAfterEdit(Plugin* plugin)
+{
+    Session s(plugin);
+    Overlay& o = *s.overlay;
+
+    s.effect->notifies = false;
+    o.drag(kX, kY, 9., 0.);
+    o.draw();
+    check(linesThrough(o, kX + 9., kY) == 2 && linesThrough(o, kX, kY) == 0, "a point is drawn at its new place after a drag");
+    penTool(1, "insert", {240., 0.}, {240., 0.})(s);
+    o.escape();
+    o.draw();
+    check(o.count(kOfxDrawPrimitiveRectangle) == 30, "and a column after it is inserted");
 }
 
 // ... or as many points, in other rows and columns, or fewer under a pen that doesn't move
@@ -2959,6 +2994,7 @@ main(int argc,
         testNudge(plugin);
         testZeroTangent(plugin);
         testChangeDuringDrag(plugin);
+        testDrawAfterEdit(plugin);
         testLinesChanged(plugin);
         testHiddenParams(plugin);
         testAutoVisible(plugin);
