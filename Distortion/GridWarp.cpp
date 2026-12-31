@@ -303,7 +303,7 @@ enum ToolEnum
 
 #define kParamRipple "ripple"
 #define kParamRippleLabel "Ripple"
-#define kParamRippleHint "An edit of points or tangents in the viewer also changes the keys that they have at the frames of Ripple Range, by the same amount: a move by 5 pixels at the current frame moves each of these keys by 5 pixels. The current frame changes as it does without Ripple, even outside the range, and the points without keys too. While this is checked, with the Edit tool and a visible grid that isn't locked, the image has a red outline in the viewer, and the selected points are red. The tools and buttons that add, remove or replace lines don't depend on it."
+#define kParamRippleHint "An edit of points or tangents in the viewer also changes the keys that they have at the frames of Ripple Range, by the same amount: a move by 5 pixels at the current frame moves each of these keys by 5 pixels. The current frame changes as it does without Ripple, even outside the range, and the points without keys too. While this is checked, the image has a red outline in the viewer. The tools and buttons that add, remove or replace lines don't depend on it."
 #define kParamRippleRange "rippleRange"
 #define kParamRippleRangeLabel "Ripple Range"
 #define kParamRippleRangeHint "The keys that Ripple changes along with the current frame."
@@ -423,8 +423,7 @@ public:
     // Why a click there can't change a line (empty if it can)
     std::string lineRefusal(double time, const LineHit& hit) const;
     bool isLocked(int grid) const { return _locked[grid]->getValue(); }
-    // Does an edit in the viewer ripple? Only the Edit tool's do.
-    bool ripples() const { return _ripple->getValue() && (getTool() == eToolEdit); }
+    bool ripples() const { return _ripple->getValue(); }
     // the format that the grids are fitted to
     OfxRectD getFormat() const { return Coords::clipFormatCanonical(_srcClip, *this); }
     ToolEnum getTool() const { return ofxsChoiceToEnum(_tool->getValue(), eToolBoundary).value_or(eToolEdit); }
@@ -2546,7 +2545,7 @@ private:
         bool moved = false;
     };
 
-    void drawGrid(OverlayDraw& d, const Grid& grid, const Selection& selected, const OfxRGBColourD& colour, int gridIndex, bool ripples, double l,
+    void drawGrid(OverlayDraw& d, const Grid& grid, const Selection& selected, const OfxRGBColourD& colour, int gridIndex, double l,
                   const OfxPointD& pixelScale);
     void drawLabels(OverlayDraw& d, const Grid& grid, const Selection& selected, const Selection& others, int gridIndex,
                     const OfxPointD& pixelScale, double screenPixelRatio) const;
@@ -2588,7 +2587,6 @@ GridWarpInteract::drawGrid(OverlayDraw& d,
                            const Selection& selected,
                            const OfxRGBColourD& colour,
                            int gridIndex,
-                           bool ripples,
                            double l,
                            const OfxPointD& pixelScale)
 {
@@ -2606,8 +2604,7 @@ GridWarpInteract::drawGrid(OverlayDraw& d,
             d.glEnd();
         }
     }
-    // the tangents, a bit darker, then the points: red if selected and an edit ripples, even under the pen; else green under the
-    // pen, orange if selected
+    // the tangents, a bit darker, then the points: green under the pen, else orange if selected
     const double darken = 0.8;
     d.glColor3d(colour.r * darken * l, colour.g * darken * l, colour.b * darken * l);
     d.glBegin(GL_LINES);
@@ -2632,12 +2629,9 @@ GridWarpInteract::drawGrid(OverlayDraw& d,
             if ( !GridWarpOverlay::hasHandle(grid, k, hit.handle) ) {
                 continue;
             }
-            const bool isSelected = selected[k] && (hit.handle == GridWarpOverlay::eHandlePoint);
-            if (isSelected && ripples) {
-                d.glColor3d(kRippleColour.r * l, kRippleColour.g * l, kRippleColour.b * l);
-            } else if ( (hit == _hover) || (hit == _hoverOther) ) {
+            if ( (hit == _hover) || (hit == _hoverOther) ) {
                 d.glColor3d(0., 1. * l, 0.);
-            } else if (isSelected) {
+            } else if ( selected[k] && (hit.handle == GridWarpOverlay::eHandlePoint) ) {
                 d.glColor3d(kSelectedColour.r * l, kSelectedColour.g * l, kSelectedColour.b * l);
             } else {
                 d.glColor3d(colour.r * l, colour.g * l, colour.b * l);
@@ -2778,7 +2772,7 @@ GridWarpInteract::drawBox(OverlayDraw& d,
     d.glEnd();
 }
 
-// The sign that an edit ripples: a red outline around the image, a few pixels outside it, where the grids don't hide it
+// The sign that Ripple is on: a red outline around the image, a few pixels outside it, where the grids don't hide it
 void
 GridWarpInteract::drawRippleOutline(OverlayDraw& d,
                                     double l,
@@ -2842,10 +2836,10 @@ GridWarpInteract::draw(const DrawArgs &args)
     const bool dragging = (_state == eStateDragging);
     const GridWarpOverlay::Layer* layers = dragging ? _drag.layers : _plugin->overlayLayers(args.time);
     const Selection* selected = dragging ? _drag.selected : _plugin->overlaySelection();
-    if ( !layers[0].visible && !layers[1].visible && (_state != eStateMarquee) && (_state != eStateBoundary) ) {
+    const bool ripples = _plugin->ripples();
+    if ( !layers[0].visible && !layers[1].visible && !ripples && (_state != eStateMarquee) && (_state != eStateBoundary) ) {
         return false;
     }
-    const bool ripples = _plugin->ripples() && (layers[0].editable || layers[1].editable);
     Grid edited[2];
     OfxRGBColourD colours[2];
     for (int g = 0; g < 2; ++g) {
@@ -2910,7 +2904,7 @@ GridWarpInteract::draw(const DrawArgs &args)
         }
         for (int g = 0; g < 2; ++g) {
             if (layers[g].visible) {
-                drawGrid(d, dragging ? edited[g] : layers[g].display, selected[g], colours[g], g, ripples && layers[g].editable, l, args.pixelScale);
+                drawGrid(d, dragging ? edited[g] : layers[g].display, selected[g], colours[g], g, l, args.pixelScale);
             }
         }
         // the centre of the box again, where the pen takes it, over a tangent that may hide it

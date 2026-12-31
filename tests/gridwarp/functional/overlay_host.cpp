@@ -2122,29 +2122,27 @@ testRipple(Plugin* plugin)
     check(outlines() == 0 && o.count(1.f, 0.75f, 0.f) == 1, "no sign without Ripple");
     check(!enabled("rippleRange") && !enabled("rippleFrom"), "nor a range");
     setRipple(s, 0);
-    check(outlines() == 1 && o.count(1.f, 0.2f, 0.2f) == 1 && o.count(1.f, 0.75f, 0.f) == 0, "a red outline, and a red selected point");
+    check(outlines() == 1 && o.count(1.f, 0.2f, 0.2f) == 0 && o.count(1.f, 0.75f, 0.f) == 1, "the outline of Ripple, and the selected point as before");
     check(enabled("rippleRange") && !enabled("rippleFrom") && !enabled("rippleTo"), "with All, a range without From and To");
     setRipple(s, 3);
     check(enabled("rippleFrom") && enabled("rippleTo"), "with Range, From and To");
-    s.choose("tool", 1, "insert");
-    check(outlines() == 0, "no sign with another tool, which doesn't ripple");
-    s.choose("tool", 0, "edit");
+    const char* tools[] = {"edit", "insert", "delete", "drawBoundary"};
+    for (int tool : {1, 2, 3, 0}) {
+        s.choose("tool", tool, tools[tool]);
+        check(outlines() == 1, std::string("the outline of Ripple with the tool ") + tools[tool]);
+    }
     for (const char* param : {"destinationVisible", "destinationLocked"}) {
         const bool locked = (std::string(param) == "destinationLocked");
         s.set(param, locked);
-        check(outlines() == 0 && o.count(1.f, 0.2f, 0.2f) == 0, "nor without a grid to edit");
+        check(outlines() == 1, std::string("the outline of Ripple with ") + (locked ? "locked" : "hidden") + " grids");
         s.set(param, !locked);
     }
-    // the pen on a selected point doesn't hide the sign, nor does a drag; the other points are green under it
-    o.motion(kX, kY);
-    check(outlines() == 1 && o.count(1.f, 0.2f, 0.2f) == 1 && o.count(0.f, 1.f, 0.f) == 0, "red under the pen");
+    // during a drag too
     o.down(kX, kY);
     o.motion(kX + 9., kY);
-    check(outlines() == 1 && o.count(1.f, 0.2f, 0.2f) == 1 && o.count(0.f, 1.f, 0.f) == 0, "and during a drag");
+    check(outlines() == 1 && o.count(1.f, 0.2f, 0.2f) == 0 && o.count(0.f, 1.f, 0.f) == 1, "the outline of Ripple during a drag, and the point green under the pen");
     o.escape();
     o.up(kX + 9., kY);
-    o.motion(kX + kDX, kY);
-    check(outlines() == 1 && o.count(1.f, 0.2f, 0.2f) == 1 && o.count(0.f, 1.f, 0.f) == 1, "the others are green under it");
 
     // keys at 1, 11 and 21, and one at 11 on a tangent
     const auto key = [&](const Session& to) {
