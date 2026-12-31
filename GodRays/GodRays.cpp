@@ -154,6 +154,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 //      the rays. Version 1 renders as before.
 // 2.1 (not released yet, #831): renders on the GPU with OpenCL and Metal on OFX 1.5 hosts (renderGPU), within a relative
 //      1e-5 of the CPU's render, but where a filter is so wide that the CPU is as fast (kGodRaysGPUMaxPixelTaps).
+// 2.1 (not released yet, so this is fixed in place): without an image for the source, the output is black, masked and
+//      mixed; the render read out of the bounds of the plan's tables.
 
 // GodRays 2: Black Outside on by default
 constexpr unsigned int kPluginVersionBlackOutside = 2;

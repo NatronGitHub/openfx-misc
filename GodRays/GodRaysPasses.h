@@ -731,7 +731,8 @@ godRaysWriteOutput(ImageEffect& effect,
 }
 
 // The image 0, the passes and the output on the CPU, over window: plan is that of the window, and color0 and ratio the
-// colors of godRaysPassColors
+// colors of godRaysPassColors. Without a source image (src NULL), plan has no pass, and the output is black, masked and
+// mixed.
 template <class PIX, int nComponents, int maxValue, FilterEnum filter, bool clamp>
 void
 godRaysRenderPasses(ImageEffect& effect,
@@ -747,12 +748,13 @@ godRaysRenderPasses(ImageEffect& effect,
                     const OfxsProcessChannels& process,
                     Image* dst)
 {
+    const int passes = (int)plan.inv.size(); // Steps, or none without a source
     GodRaysBuffer<nComponents> img;
     img.allocate(plan.regions[0]);
     if (src) {
         godRaysFillImage0<PIX, nComponents, filter, clamp>(effect, *src, srcTransformed, srcInv, p.blackOutside, color0, &img);
     }
-    for (int i = 0; i < p.steps; ++i) {
+    for (int i = 0; i < passes; ++i) {
         if ( effect.abort() ) {
             return;
         }
@@ -765,7 +767,7 @@ godRaysRenderPasses(ImageEffect& effect,
     if ( effect.abort() ) {
         return;
     }
-    godRaysWriteOutput<PIX, nComponents, maxValue>(effect, p, window, plan.boxes[p.steps], img, src, mask, process, dst);
+    godRaysWriteOutput<PIX, nComponents, maxValue>(effect, p, window, plan.boxes[passes], img, src, mask, process, dst);
 }
 
 // The box of the image 0 of the passes: the source's RoD, or, through a transform that the host attached to the

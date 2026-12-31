@@ -28,7 +28,7 @@
 // - the filters, Black Outside, Deringing, Max and Clamp;
 // - transforms: both sampling directions, magnified and scaled down to the widest kernel, far away, and singular;
 // - plates of noise in [0, 1], of a wide range with negative values, and with NaN, infinite and huge samples;
-// - windows across and beyond the source, and a source smaller than the window;
+// - windows across and beyond the source, a source smaller than the window, and none;
 // - the components and depths, a mask, its Invert and Fringe, Mix, and the channels that aren't processed;
 // - a transform attached to the source by the host, affine or a perspective;
 // - color ratios beyond the float range.
@@ -406,6 +406,7 @@ testImages()
         { "window beyond the source", { 0, 0, 40, 30 }, { 60, 40, 80, 50 }, true },
         { "small source", { 15, 11, 18, 13 }, { -5, -5, 40, 30 }, true },
         { "one-pixel source", { 16, 12, 17, 13 }, { 0, 0, 30, 25 }, true },
+        { "no source", { 0, 0, 40, 30 }, { 0, 0, 20, 15 }, false },
     };
     for (const auto& im : images) {
         for (int o = 0; o < 8; ++o) {
