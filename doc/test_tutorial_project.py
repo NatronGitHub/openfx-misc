@@ -607,13 +607,14 @@ class ScriptsTest(unittest.TestCase):
     """Each script finds the helpers, as under NatronRenderer."""
 
     def test_scripts_found(self) -> None:
-        """The generators of the three tutorials and MatchGrade's panels."""
+        """The generators of the four tutorials and MatchGrade's panels."""
         self.assertEqual(
             [os.path.relpath(p, TOP) for p in SCRIPTS],
             [
                 os.path.join("CImg", "ZDefocus", "doc", "tutorial", n)
                 for n in ("make_project.py",)
             ]
+            + [os.path.join("Distortion", "doc", "tutorial", "make_project.py")]
             + [
                 os.path.join("MatchGrade", "doc", "tutorial", n)
                 for n in ("make_project.py", "render_panels.py")
@@ -698,11 +699,12 @@ class FigureScriptsTest(unittest.TestCase):
     """The figure scripts share their image helpers."""
 
     def test_figure_scripts_found(self) -> None:
-        """MatchGrade's and ZDefocus's figure scripts use the module."""
+        """The figure scripts that use the module."""
         self.assertEqual(
             [os.path.relpath(p, TOP) for p in FIGURE_SCRIPTS],
             [
                 os.path.join("CImg", "ZDefocus", "doc", "tutorial_figures.py"),
+                os.path.join("Distortion", "doc", "tutorial_figures.py"),
                 os.path.join("MatchGrade", "doc", "tutorial_figures.py"),
             ],
         )

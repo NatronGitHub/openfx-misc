@@ -17,12 +17,13 @@
 # ***** END LICENSE BLOCK *****
 """Image helpers shared by the tutorials' figure scripts.
 
-MatchGrade/doc/tutorial_figures.py and CImg/ZDefocus/doc/tutorial_figures.py
-read their renders, scale them and encode them in sRGB with these functions.
-They are maintainer scripts, which need NumPy and OpenImageIO's Python
-bindings and are never shipped in a tutorial's zip file (unlike
-download-footage.py, which ships alone and keeps its own code). Each script
-finds this module at the top of openfx-misc, from its own path.
+MatchGrade/doc/tutorial_figures.py, CImg/ZDefocus/doc/tutorial_figures.py and
+Distortion/doc/tutorial_figures.py read their renders, scale them and encode
+them in sRGB with these functions. They are maintainer scripts, which need
+NumPy and OpenImageIO's Python bindings and are never shipped in a tutorial's
+zip file (unlike download-footage.py, which ships alone and keeps its own
+code). Each script finds this module at the top of openfx-misc, from its own
+path.
 """
 
 from __future__ import annotations
