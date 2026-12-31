@@ -331,7 +331,7 @@ enum RippleRangeEnum
 
 #define kParamTransformHandle "transformHandle"
 #define kParamTransformHandleLabel "Transform Handle"
-#define kParamTransformHandleHint "With the Edit tool, draw a box around the selected points, if there are two or more. Drag its centre to move them, a handle on its sides or corners to scale them about its centre (with shift, by the same factor along x and y), or the handle above it to turn them. The tangents of the points are scaled and turned with them."
+#define kParamTransformHandleHint "With the Edit tool, draw a box around the selected points, if there are two or more. Drag its centre to move them, a handle on its sides or corners to scale them about its centre (with shift, by the same factor along x and y), or the handle above it to turn them. The tangents of the points are scaled and turned with them. To drag a tangent that is under the centre, select its point alone."
 
 #define kParamSubdivideColumns "subdivideColumns"
 #define kParamSubdivideColumnsLabel "Subdivide Columns"
@@ -2552,6 +2552,8 @@ private:
                     const OfxPointD& pixelScale, double screenPixelRatio) const;
     void drawBox(OverlayDraw& d, const Box& box, const Matrix3x3& m, double l, const OfxPointD& pixelScale);
     Box selectionBox(const GridWarpOverlay::Layer layers[2], const OfxPointD& pixelScale) const;
+    BoxHandleEnum takenBoxHandle() const { return (_state == eStateDragging) ? _drag.boxHandle : _hoverBox; }
+    void hitEdit(const GridWarpOverlay::Layer layers[2], const OfxPointD& pixelScale, Hit* hit, BoxHandleEnum* boxHandle) const;
     void drawRippleOutline(OverlayDraw& d, double l, const OfxPointD& pixelScale);
     void drawToolLine(OverlayDraw& d, const GridWarpOverlay::Layer layers[2], double l, const OfxPointD& pixelScale);
     void startDrag(double time, const Hit& hit, const Hit& other, BoxHandleEnum boxHandle, bool shift,
@@ -2715,6 +2717,28 @@ GridWarpInteract::selectionBox(const GridWarpOverlay::Layer layers[2],
     return GridWarpOverlay::selectionBox(layers, _plugin->overlaySelection(), pixelScale);
 }
 
+// What the pen takes with the Edit tool: a point, unless a tangent is nearer; the centre of the box; a tangent; or another
+// handle of the box. The centre comes before the tangents: else a drag of it would bend one curve instead of moving the
+// points. A tangent under it is taken when its point is selected alone: there is no box then.
+void
+GridWarpInteract::hitEdit(const GridWarpOverlay::Layer layers[2],
+                          const OfxPointD& pixelScale,
+                          Hit* hit,
+                          BoxHandleEnum* boxHandle) const
+{
+    *hit = GridWarpOverlay::hitTest(layers, _plugin->overlaySelection(), _pen, pixelScale, kOverlayPointTolerance);
+    *boxHandle = GridWarpOverlay::eBoxHandleNone;
+    if ( hit->valid() && (hit->handle == GridWarpOverlay::eHandlePoint) ) {
+        return;
+    }
+    *boxHandle = GridWarpOverlay::hitBox(selectionBox(layers, pixelScale), _pen, pixelScale, kOverlayPointTolerance);
+    if (*boxHandle == GridWarpOverlay::eBoxHandleCenter) {
+        *hit = Hit();
+    } else if ( hit->valid() ) {
+        *boxHandle = GridWarpOverlay::eBoxHandleNone;
+    }
+}
+
 // The box, moved by m: its sides, a cross at its centre, its handles, and a line to the rotation handle
 void
 GridWarpInteract::drawBox(OverlayDraw& d,
@@ -2741,7 +2765,7 @@ GridWarpInteract::drawBox(OverlayDraw& d,
     line( {center.x - cross * pixelScale.x, center.y}, {center.x + cross * pixelScale.x, center.y} );
     line( {center.x, center.y - cross * pixelScale.y}, {center.x, center.y + cross * pixelScale.y} );
     d.glEnd();
-    const BoxHandleEnum taken = (_state == eStateDragging) ? _drag.boxHandle : _hoverBox;
+    const BoxHandleEnum taken = takenBoxHandle();
     d.glBegin(GL_POINTS);
     for (int h = GridWarpOverlay::eBoxHandleCenter; h < GridWarpOverlay::eBoxHandleCount; ++h) {
         const Point p = at( static_cast<BoxHandleEnum>(h) );
@@ -2881,7 +2905,7 @@ GridWarpInteract::draw(const DrawArgs &args)
             drawRippleOutline(d, l, args.pixelScale);
             d.glLineWidth( static_cast<float>(kOverlayLineWidth * screenPixelRatio) );
         }
-        // under the points, which the pen takes first
+        // under the points, which the pen takes first, and the tangents
         if (box.valid) {
             drawBox(d, box, boxTransform, l, args.pixelScale);
         }
@@ -2889,6 +2913,14 @@ GridWarpInteract::draw(const DrawArgs &args)
             if (layers[g].visible) {
                 drawGrid(d, dragging ? edited[g] : layers[g].display, selected[g], colours[g], g, ripples && layers[g].editable, l, args.pixelScale);
             }
+        }
+        // the centre of the box again, where the pen takes it, over a tangent that may hide it
+        if ( box.valid && (takenBoxHandle() == GridWarpOverlay::eBoxHandleCenter) ) {
+            const Point p = GridWarpMesh::mapPoint( boxTransform, GridWarpOverlay::boxHandlePosition(box, GridWarpOverlay::eBoxHandleCenter) );
+            d.glColor3d(0., 1. * l, 0.);
+            d.glBegin(GL_POINTS);
+            d.glVertex2d(p.x, p.y);
+            d.glEnd();
         }
         if ( !dragging && (_plugin->getTool() != eToolEdit) && _hoverLine.valid() ) {
             drawToolLine(d, layers, l, args.pixelScale);
@@ -3050,11 +3082,10 @@ GridWarpInteract::penMotion(const PenArgs &args)
 
         return false;
     }
-    const Hit hover = GridWarpOverlay::hitTest(layers, _plugin->overlaySelection(), _pen, args.pixelScale, kOverlayPointTolerance);
+    Hit hover;
+    BoxHandleEnum hoverBox;
+    hitEdit(layers, args.pixelScale, &hover, &hoverBox);
     const Hit hoverOther = GridWarpOverlay::coincidentHit(layers, hover, args.pixelScale);
-    // the points and the tangents come before the box
-    const BoxHandleEnum hoverBox = hover.valid() ? GridWarpOverlay::eBoxHandleNone :
-                                   GridWarpOverlay::hitBox(selectionBox(layers, args.pixelScale), _pen, args.pixelScale, kOverlayPointTolerance);
     if ( (hover != _hover) || (hoverOther != _hoverOther) || (hoverBox != _hoverBox) ) {
         _hoverBox = hoverBox;
         _hover = hover;
@@ -3119,10 +3150,11 @@ GridWarpInteract::penDown(const PenArgs &args)
 
         return true;
     }
-    const Hit hit = GridWarpOverlay::hitTest(layers, selection, _pen, args.pixelScale, kOverlayPointTolerance);
+    Hit hit;
+    BoxHandleEnum boxHandle;
+    hitEdit(layers, args.pixelScale, &hit, &boxHandle);
     const bool shift = _plugin->isShiftDown();
     if ( !hit.valid() ) {
-        const BoxHandleEnum boxHandle = GridWarpOverlay::hitBox(selectionBox(layers, args.pixelScale), _pen, args.pixelScale, kOverlayPointTolerance);
         if (boxHandle != GridWarpOverlay::eBoxHandleNone) {
             _penDownTrapped = true;
             startDrag(args.time, Hit(), Hit(), boxHandle, shift, layers, args.pixelScale);

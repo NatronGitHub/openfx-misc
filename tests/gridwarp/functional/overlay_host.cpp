@@ -2436,6 +2436,66 @@ testTransformHandle(Plugin* plugin)
     check(o.count(1.f, 0.75f, 0.f) == 2, "nor the selection");
 }
 
+// The centre of the box is taken before a tangent under it, and after a point. What is green under the pen is what it takes
+void
+testBoxCenter(Plugin* plugin)
+{
+    Session s(plugin);
+    Overlay& o = *s.overlay;
+    const std::string left = "destination_p12", right = "destination_p13", east = "destination_e12";
+    const double cx = kX + kDX / 2.;
+    const auto greenIsLast = [&](double x, double y) { // and alone
+        o.draw();
+        const auto green = [](const Overlay::Primitive& p) { return p.type == kOfxDrawPrimitiveRectangle && p.colour.r == 0.f && p.colour.g == 1.f && p.colour.b == 0.f; };
+        const auto at = [](const Overlay::Primitive& p) { return OfxPointD{(p.points[0].x + p.points[1].x) / 2., (p.points[0].y + p.points[1].y) / 2.}; };
+
+        return !o.primitives.empty() && green( o.primitives.back() ) &&
+               std::all_of(o.primitives.begin(), o.primitives.end(), [&](const Overlay::Primitive& p) { return !green(p) || is(at(p), x, y); });
+    };
+
+    s.set("autoKey", false);
+    s.set(east, kDX / 2., 0.); // the end of this tangent is at the centre
+    o.click(kX, kY);
+    o.shift = true;
+    o.click(kX + kDX, kY);
+    o.shift = false;
+    for (const double offset : {0., 3.}) {
+        o.motion(cx + offset, kY);
+        check(greenIsLast(cx, kY), "the centre is green under the pen, over the tangent");
+        o.down(cx + offset, kY);
+        o.motion(cx + offset + 5., kY + 6.);
+        check(greenIsLast(cx + 5., kY + 6.), "and during a drag");
+        o.up(cx + offset + 5., kY + 6.);
+        check(is(s.at(left), kX + 5., kY + 6.) && is(s.at(right), kX + kDX + 5., kY + 6.) && is(s.at(east), kDX / 2., 0.), "a drag of the centre moves the points");
+        o.drag(cx + 5., kY + 6., -5., -6.);
+    }
+    check(is(s.at(left), kX, kY), "and back");
+
+    // the tangent alone: its point selected alone, or without Transform Handle
+    s.set("transformHandle", false);
+    o.drag(cx, kY, 0., 20.);
+    check(is(s.at(east), kDX / 2., 20.) && is(s.at(left), kX, kY), "without the box, the tangent is taken");
+    s.set("transformHandle", true);
+    s.set(east, kDX / 2., 0.);
+    o.escape();
+    o.click(kX, kY);
+    o.drag(cx, kY, 0., 20.);
+    check(is(s.at(east), kDX / 2., 20.) && is(s.at(left), kX, kY), "with its point selected alone too");
+
+    // a point at the centre of the box around its neighbours: the pen takes it, not the centre
+    s.set(east, kDX / 3., 0.);
+    o.escape();
+    o.click(kX - kDX, kY);
+    o.shift = true;
+    o.click(kX + kDX, kY);
+    o.shift = false;
+    o.motion(kX, kY);
+    o.draw();
+    check(o.count(0.f, 1.f, 0.f) == 1, "a point under the pen, green");
+    o.drag(kX, kY, 5., 6.);
+    check(is(s.at(left), kX + 5., kY + 6.) && is(s.at(right), kX + kDX, kY), "is taken alone, as it wasn't selected");
+}
+
 // the keypad moves the selected points; the project's pixels are 16/15 wide
 void
 testNudge(Plugin* plugin)
@@ -2834,6 +2894,7 @@ main(int argc,
         testRipple(plugin);
         testLabels(plugin);
         testTransformHandle(plugin);
+        testBoxCenter(plugin);
         testNudge(plugin);
         testZeroTangent(plugin);
         testChangeDuringDrag(plugin);
@@ -2857,6 +2918,7 @@ main(int argc,
         testSubdivide(plugin);
         testDrawBoundary(plugin);
         testTransformHandle(plugin);
+        testBoxCenter(plugin);
         testNudge(plugin);
         testZeroTangent(plugin);
         testViewerToolbar(plugin);
