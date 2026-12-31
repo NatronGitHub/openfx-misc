@@ -25,7 +25,7 @@
 // - drawsuite: a host with a DrawSuite and no selection rectangle: what is drawn, the selection, the drags and the
 //   keys and edit blocks that they set, Auto Key, Auto Visible, Set Key and Delete Key, which edits keep the grids
 //   from following the Source, also after an undo, and what Divisions does to edited and animated grids,
-//   the tools, and Ripple;
+//   the tools, Ripple, and the labels of the points;
 // - natron: a host that draws the selection rectangle and sends it to the plug-in, and has a viewer toolbar;
 // - opengl: a host with no DrawSuite, and no OpenGL context current: nothing is drawn, and the pen works.
 // --time prints the time of the actions on two grids of 24 x 24 points.
@@ -329,6 +329,13 @@ public:
         std::vector<OfxPointD> points;
     };
 
+    struct Text
+    {
+        std::string text;
+        OfxPointD position;
+        OfxRGBAColourF colour;
+    };
+
     explicit Overlay(OFX::Host::ImageEffect::Instance& effect)
         : OFX::Host::ImageEffect::OverlayInteract(effect)
     {
@@ -349,7 +356,13 @@ public:
     OfxStatus drawSetColour(const OfxRGBAColourF* colour) override { _colour = *colour; return kOfxStatOK; }
     OfxStatus drawSetLineWidth(float /*width*/) override { return kOfxStatOK; }
     OfxStatus drawSetLineStipple(OfxDrawLineStipplePattern /*pattern*/) override { return kOfxStatOK; }
-    OfxStatus drawText(const char* /*text*/, const OfxPointD* /*pos*/, int /*alignment*/) override { return kOfxStatOK; }
+    OfxStatus drawText(const char* text, const OfxPointD* pos, int /*alignment*/) override
+    {
+        texts.push_back( {text, *pos, _colour} );
+
+        return kOfxStatOK;
+    }
+
     OfxStatus drawPrimitive(OfxDrawPrimitive type, const OfxPointD* points, int count) override
     {
         primitives.push_back( {type, _colour, std::vector<OfxPointD>(points, points + count)} );
@@ -360,6 +373,7 @@ public:
     OfxStatus draw()
     {
         primitives.clear();
+        texts.clear();
 
         return drawAction(time, renderScale, 0, &_picker);
     }
@@ -406,6 +420,7 @@ public:
     bool shift = false;
     int redraws = 0;
     std::vector<Primitive> primitives;
+    std::vector<Text> texts;
 
 private:
     OfxRGBAColourF _colour = {0.f, 0.f, 0.f, 0.f};
@@ -2290,6 +2305,82 @@ testRipple(Plugin* plugin)
     }
 }
 
+// Label Points: the positions of the selected points, in pixels (the project's are 16/15 wide)
+void
+testLabels(Plugin* plugin)
+{
+    Session s(plugin);
+    Overlay& o = *s.overlay;
+
+    o.click(kX, kY);
+    o.draw();
+    check(o.texts.empty(), "no label without Label Points");
+    s.set("labelPoints", true);
+    o.draw();
+    check(o.texts.size() == 1 && o.texts[0].text == "360.0, 288.0", "the label of the selected point alone");
+    const auto dark = [](const Overlay::Primitive& p) { return p.type == kOfxDrawPrimitivePolygon && p.colour.r == 0.f && p.colour.a > 0.5f; };
+    const auto box = std::find_if(o.primitives.begin(), o.primitives.end(), dark);
+    check(box != o.primitives.end() && box->points.size() == 4, "on a dark box");
+    if ( box != o.primitives.end() && !o.texts.empty() ) {
+        const OfxPointD& p = o.texts[0].position;
+        check(box->points[0].x < p.x && p.x + 60. < box->points[2].x && box->points[0].y < p.y && p.y < box->points[2].y, "which holds it");
+        check(box->points[0].x > kX + 5. && box->points[0].y > kY + 5. && o.texts[0].colour.r == 1.f, "beside the point, in white");
+    }
+    // it follows a drag, before the params change
+    o.down(kX, kY);
+    o.motion(kX + 32., kY - 8.);
+    o.draw();
+    check(o.texts.size() == 1 && o.texts[0].text == "390.0, 280.0", "during a drag");
+    o.escape();
+    o.up(kX + 32., kY - 8.);
+    // where the point is in the image, moved by the grid's transform; the source's below, not over the destination's
+    s.set("sourceVisible", true);
+    s.set("sourceTranslate", 32., 0.);
+    o.escape();
+    o.click(kX + 32., kY);
+    o.draw();
+    check(o.texts.size() == 2 && o.texts[0].text == "390.0, 288.0" && o.texts[1].text == "390.0, 288.0", "in both grids");
+    check(o.texts.size() == 2 && o.texts[0].position.y < kY - 8. && o.texts[1].position.y > kY + 8., "on two sides of the points");
+    o.pixelScale = {4., 4.};
+    o.draw();
+    check(o.texts.size() == 2 && o.texts[1].position.y > kY + 32., "as far on the screen when zoomed out");
+    // at the top and the bottom of the image, both labels are inside it, one past the other
+    o.pixelScale = {1., 1.};
+    s.set("sourceTranslate", 0., 0.);
+    const auto labels = [&](double y) {
+        o.escape();
+        o.click(kX, y);
+        o.draw();
+        std::vector<double> at;
+        for (const auto& text : o.texts) {
+            at.push_back(text.position.y - y);
+        }
+
+        return at;
+    };
+    std::vector<double> at = labels(576.);
+    check(at.size() == 2 && at[0] < -8. && at[1] < at[0] - 14., "both labels below a point at the top");
+    at = labels(0.);
+    check(at.size() == 2 && at[1] > 8. && at[0] > at[1] + 14., "both above a point at the bottom");
+    // a point of the destination alone, though both grids are shown: no gap for a label that isn't there
+    s.set("source_p22", kX, 500.);
+    at = labels(576.);
+    check(at.size() == 1 && at[0] < -8. && at[0] > -24., "the label of one point of two grids, next to it");
+    s.set("sourceVisible", false);
+    at = labels(576.);
+    check(at.size() == 1 && at[0] < -8. && at[0] > -24., "the label of one grid, next to its point");
+    // at the right edge of the image, on the left of the point; the next column has room on its right
+    for (const double x : {768., 768. - kDX}) {
+        o.escape();
+        o.click(x, kY);
+        o.draw();
+        const auto label = std::find_if(o.primitives.begin(), o.primitives.end(), dark);
+        const bool drawn = o.texts.size() == 1 && label != o.primitives.end();
+        check(drawn && ( (x == 768.) ? (label->points[1].x < x - 5. && label->points[0].x > x - 120.) : (label->points[0].x > x + 5.) ), "a label at x = " + std::to_string(x));
+        check(drawn && o.texts[0].position.x > label->points[0].x && o.texts[0].position.x + 60. < label->points[1].x, "its text in the box");
+    }
+}
+
 // the box around two selected points or more
 void
 testTransformHandle(Plugin* plugin)
@@ -2562,7 +2653,7 @@ testViewerToolbar(Plugin* plugin)
         const OFX::Host::Property::Set& props = s.effect->getDescriptor().getProps();
         const int count = props.getDimension(kNatronOfxImageEffectPropInViewerContextParamsOrder);
         const bool transition = std::strcmp(context, kOfxImageEffectContextTransition) == 0;
-        check(count == (transition ? 15 : 17), "the params of the viewer toolbar");
+        check(count == (transition ? 16 : 18), "the params of the viewer toolbar");
         std::string ends;
         for (int i = 0; i < count; ++i) {
             const std::string name = props.getStringProperty(kNatronOfxImageEffectPropInViewerContextParamsOrder, i);
@@ -2624,6 +2715,10 @@ timeActions(Plugin* plugin)
     o.motion(800., 600.);
     o.up(800., 600.);
     std::printf( "  draw, all the points selected: %.3f\n", ms(20, [&](int) { o.draw(); }) );
+    s.set("labelPoints", true);
+    std::printf( "  draw, all the points selected and labelled: %.3f\n", ms(20, [&](int) { o.draw(); }) );
+    check(o.texts.size() == 2 * 24 * 24, "all the points are labelled");
+    s.set("labelPoints", false);
     std::printf( "  pen motion, all the points selected: %.3f\n", ms(20, [&](int i) { o.motion(kX + i, kY + 0.5 * i); }) );
     o.down(3., 4.);
     std::printf( "  pen down on a point: %.3f\n", ms(20, [&](int) { o.escape(); o.down(3., 4.); }) );
@@ -2737,6 +2832,7 @@ main(int argc,
         testRandomEdits(plugin, {29, 61, 66, 83, 144, 278});
         testRandomEdits(plugin, {6, 29, 45, 77, 93}, /*ripple=*/ true);
         testRipple(plugin);
+        testLabels(plugin);
         testTransformHandle(plugin);
         testNudge(plugin);
         testZeroTangent(plugin);

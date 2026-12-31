@@ -325,6 +325,10 @@ enum RippleRangeEnum
 #define kParamRippleToLabel "Ripple To"
 #define kParamRippleToHint "The last frame of the range, with Ripple Range set to Range."
 
+#define kParamLabelPoints "labelPoints"
+#define kParamLabelPointsLabel "Label Points"
+#define kParamLabelPointsHint "Write the position of each selected point next to it in the viewer: x, y in pixels from the origin, where the point is shown. The labels of the destination grid are above its points, those of the source grid below, or on the other side at the top and bottom of the image. They are on the right of the points, or on the left at the right edge of the image."
+
 #define kParamTransformHandle "transformHandle"
 #define kParamTransformHandleLabel "Transform Handle"
 #define kParamTransformHandleHint "With the Edit tool, draw a box around the selected points, if there are two or more. Drag its centre to move them, a handle on its sides or corners to scale them about its centre (with shift, by the same factor along x and y), or the handle above it to turn them. The tangents of the points are scaled and turned with them."
@@ -405,6 +409,7 @@ public:
     // Nothing is set if the points are no more those of layout.
     void setOverlayEdit(double time, const Layout& layout, const Grid grids[2], const Selection edited[2], GridWarpOverlay::HandleEnum handle);
     Layout getLayout(double time) const;
+    bool labelsPoints() const { return _labelPoints->getValue(); }
     bool showsTransformHandle() const { return _transformHandle->getValue(); }
     // Adds the line that crosses the line of hit there, to both grids
     void insertLine(double time, const LineHit& hit);
@@ -596,6 +601,7 @@ private:
     IntParam* _rippleFrom = nullptr;
     IntParam* _rippleTo = nullptr;
     ChoiceParam* _tool = nullptr;
+    BooleanParam* _labelPoints = nullptr;
     BooleanParam* _transformHandle = nullptr;
     IntParam* _selectionRectangleState = nullptr; // Natron only
     GridWarpOverlay::Layer _layers[2];
@@ -679,6 +685,7 @@ GridWarpPlugin::GridWarpPlugin(OfxImageEffectHandle handle)
     _rippleFrom = fetchIntParam(kParamRippleFrom);
     _rippleTo = fetchIntParam(kParamRippleTo);
     _tool = fetchChoiceParam(kParamTool);
+    _labelPoints = fetchBooleanParam(kParamLabelPoints);
     _transformHandle = fetchBooleanParam(kParamTransformHandle);
 #ifdef OFX_EXTENSIONS_NATRON
     if ( paramExists(kNatronOfxParamSelectionRectangleState) ) {
@@ -2483,6 +2490,7 @@ public:
         addParamToSlaveTo( effect->fetchChoiceParam(kParamTool) );
         addParamToSlaveTo( effect->fetchBooleanParam(kParamTransformHandle) );
         addParamToSlaveTo( effect->fetchBooleanParam(kParamRipple) );
+        addParamToSlaveTo( effect->fetchBooleanParam(kParamLabelPoints) );
         addParamToSlaveTo( effect->fetchRGBParam(kParamSourceColor) );
         addParamToSlaveTo( effect->fetchRGBParam(kParamDestinationColor) );
         for (int g = 0; g < 2; ++g) {
@@ -2540,6 +2548,8 @@ private:
 
     void drawGrid(OverlayDraw& d, const Grid& grid, const Selection& selected, const OfxRGBColourD& colour, int gridIndex, bool ripples, double l,
                   const OfxPointD& pixelScale);
+    void drawLabels(OverlayDraw& d, const Grid& grid, const Selection& selected, const Selection& others, int gridIndex,
+                    const OfxPointD& pixelScale, double screenPixelRatio) const;
     void drawBox(OverlayDraw& d, const Box& box, const Matrix3x3& m, double l, const OfxPointD& pixelScale);
     Box selectionBox(const GridWarpOverlay::Layer layers[2], const OfxPointD& pixelScale) const;
     void drawRippleOutline(OverlayDraw& d, double l, const OfxPointD& pixelScale);
@@ -2635,6 +2645,62 @@ GridWarpInteract::drawGrid(OverlayDraw& d,
         }
     }
     d.glEnd();
+}
+
+// The positions of the selected points, in white on dark, to be read on any image. The font is the host's, or, with
+// OpenGL, a bitmap font, whose size is in device pixels: a larger one where a screen pixel has several of them. The
+// width of the dark box is an estimate.
+//
+// The labels are above the points of the destination grid and below those of the source grid, as both often have points at
+// the same place. One that would leave the format, where the viewer may end, is on the other side, past the label of the same
+// point of the other grid if there is one (others: its selected points, none if it is hidden).
+void
+GridWarpInteract::drawLabels(OverlayDraw& d,
+                             const Grid& grid,
+                             const Selection& selected,
+                             const Selection& others,
+                             int gridIndex,
+                             const OfxPointD& pixelScale,
+                             double screenPixelRatio) const
+{
+    const bool large = screenPixelRatio >= 1.5;
+    const TextRenderer::Font font = large ? TextRenderer::FONT_HELVETICA_18 : TextRenderer::FONT_HELVETICA_12;
+    const double fontScale = (large ? 1.5 : 1.) / screenPixelRatio;
+    // in screen pixels
+    const double characterWidth = 7. * fontScale, ascent = 11. * fontScale, descent = 4. * fontScale;
+    constexpr double kMargin = 4.;
+    const double offset = kOverlayPointSize + kMargin; // from the point to the box
+    const double height = ascent + descent;
+    const OfxRectD format = _plugin->getFormat();
+    const double par = _plugin->getProjectPixelAspectRatio();
+
+    for (size_t k = 0; k < grid.pts.size(); ++k) {
+        if (!selected[k]) {
+            continue;
+        }
+        const Point& p = grid.pts[k].p;
+        const std::string label = GridWarpOverlay::pointLabel({p.x / par, p.y});
+        bool above = (gridIndex == eGridDestination);
+        const double end = p.y + (above ? 1. : -1.) * (offset + height) * pixelScale.y;
+        const bool outside = above ? (end > format.y2) : (end < format.y1);
+        above = (above != outside);
+        const double row = (outside && (k < others.size()) && others[k]) ? height : 0.;
+        const double baseline = descent + (above ? offset + row : -offset - row - height);
+        const double width = characterWidth * static_cast<double>( label.size() ) + 2. * kMargin;
+        const bool left = p.x + (offset + width) * pixelScale.x > format.x2;
+        const double x1 = p.x + (left ? -offset - width : offset) * pixelScale.x;
+        const double x2 = x1 + width * pixelScale.x;
+        const double y1 = p.y + (baseline - descent) * pixelScale.y, y2 = p.y + (baseline + ascent) * pixelScale.y;
+        d.glColor4f(0.f, 0.f, 0.f, 0.6f);
+        d.glBegin(GL_POLYGON);
+        d.glVertex2d(x1, y1);
+        d.glVertex2d(x2, y1);
+        d.glVertex2d(x2, y2);
+        d.glVertex2d(x1, y2);
+        d.glEnd();
+        d.glColor3d(1., 1., 1.);
+        d.bitmapString( x1 + kMargin * pixelScale.x, p.y + baseline * pixelScale.y, label.c_str(), font );
+    }
 }
 
 // The box around the selected points, if the user wants it
@@ -2835,6 +2901,13 @@ GridWarpInteract::draw(const DrawArgs &args)
             d.glVertex2d(_pen.x, _pen.y);
             d.glVertex2d(_penDown.x, _pen.y);
             d.glEnd();
+        }
+    }
+    // over both grids, and without a shadow: they have their own dark box
+    for (int g = 0; g < 2; ++g) {
+        if ( layers[g].visible && _plugin->labelsPoints() ) {
+            drawLabels(d, dragging ? edited[g] : layers[g].display, selected[g], layers[1 - g].visible ? selected[1 - g] : Selection(), g,
+                       args.pixelScale, screenPixelRatio);
         }
     }
 
@@ -3527,6 +3600,7 @@ describeViewerToolbar(ImageEffectDescriptor &desc,
     std::vector<Item> items = {
         {kParamTool, kParamToolLabel, kDivider},
         {kParamAutoKey, kParamAutoKeyLabel, kNext},
+        {kParamLabelPoints, kParamLabelPointsLabel, kNext},
         {kParamTransformHandle, kParamTransformHandleLabel, kDivider},
         {kParamDivisions, kParamDivisionsLabel, kNext},
         {kParamSubdivideColumns, "", kNext},
@@ -3821,6 +3895,8 @@ GridWarpPluginFactory::describeInContext(ImageEffectDescriptor &desc,
             }
         }
     }
+    defineBoolean(desc, page, nullptr, kParamLabelPoints, kParamLabelPointsLabel, kParamLabelPointsHint,
+                  /*def=*/ false, /*animates=*/ false, /*evaluateOnChange=*/ false);
     defineBoolean(desc, page, nullptr, kParamTransformHandle, kParamTransformHandleLabel, kParamTransformHandleHint,
                   /*def=*/ true, /*animates=*/ false, /*evaluateOnChange=*/ false);
     // Options: the colours of the grids in the viewer
