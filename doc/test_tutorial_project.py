@@ -56,14 +56,17 @@ def _read(path: str) -> str:
 # The scripts of the tutorials that import the helpers.
 SCRIPTS = sorted(
     path
-    for pattern in ("*/doc/tutorial/*.py", "*/*/doc/tutorial/*.py")
+    for pattern in ("*/doc/*tutorial/*.py", "*/*/doc/*tutorial/*.py")
     for path in glob.glob(os.path.join(TOP, pattern))
     if re.search(r"^import tutorial_project\b", _read(path), re.M)
 )
 # The figure scripts that import tutorial_figures_common.py.
 FIGURE_SCRIPTS = sorted(
     path
-    for pattern in ("*/doc/tutorial_figures.py", "*/*/doc/tutorial_figures.py")
+    for pattern in (
+        "*/doc/*tutorial_figures.py",
+        "*/*/doc/*tutorial_figures.py",
+    )
     for path in glob.glob(os.path.join(TOP, pattern))
     if re.search(r"^import tutorial_figures_common\b", _read(path), re.M)
 )
@@ -607,14 +610,17 @@ class ScriptsTest(unittest.TestCase):
     """Each script finds the helpers, as under NatronRenderer."""
 
     def test_scripts_found(self) -> None:
-        """The generators of the four tutorials and MatchGrade's panels."""
+        """The generators of the five tutorials and MatchGrade's panels."""
         self.assertEqual(
             [os.path.relpath(p, TOP) for p in SCRIPTS],
             [
                 os.path.join("CImg", "ZDefocus", "doc", "tutorial", n)
                 for n in ("make_project.py",)
             ]
-            + [os.path.join("Distortion", "doc", "tutorial", "make_project.py")]
+            + [
+                os.path.join("Distortion", "doc", n, "make_project.py")
+                for n in ("lens-tutorial", "tutorial")
+            ]
             + [
                 os.path.join("MatchGrade", "doc", "tutorial", n)
                 for n in ("make_project.py", "render_panels.py")
@@ -704,6 +710,7 @@ class FigureScriptsTest(unittest.TestCase):
             [os.path.relpath(p, TOP) for p in FIGURE_SCRIPTS],
             [
                 os.path.join("CImg", "ZDefocus", "doc", "tutorial_figures.py"),
+                os.path.join("Distortion", "doc", "lens_tutorial_figures.py"),
                 os.path.join("Distortion", "doc", "tutorial_figures.py"),
                 os.path.join("MatchGrade", "doc", "tutorial_figures.py"),
             ],

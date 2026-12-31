@@ -67,6 +67,10 @@ The solid arrows are the render: the setup gives the model (for LensDistortion) 
 STMap), each output pixel gets a source position from one of the two branches, and the filtering reads the source
 there. The dotted arrows are the regions, which the host asks for before the render and which use the same model.
 
+Two tutorials show these plug-ins at work: [LensDistortion: a tutorial on a building in
+Hamburg](LensDistortion-tutorial.md) finds the distortion of a photograph and puts it back on an added element, and
+[GridWarp: a tutorial on Big Buck Bunny](GridWarp-tutorial.md) applies a warp through STMap.
+
 ## 1. The render setup
 
 Before any pixel is processed, [`setupAndProcess`](Distortion.cpp#L4344-L4519) checks the choice parameters (a value
