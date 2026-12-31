@@ -25,6 +25,7 @@
 // Prints one line per failed check, then the summary line, and exits with 0 if all passed.
 
 #include <algorithm>
+#include <clocale>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -470,6 +471,20 @@ testHitLine()
 }
 
 void
+testPointLabel()
+{
+    using GridWarpOverlay::pointLabel;
+    check(pointLabel({960., 540.25}) == "960.0, 540.3", "a label: " + pointLabel({960., 540.25}));
+    check(pointLabel({-0.04, -12.36}) == "0.0, -12.4", "no minus zero: " + pointLabel({-0.04, -12.36}));
+    // a host may set a locale with a decimal comma (if this system has it)
+    const std::string before = std::setlocale(LC_ALL, nullptr);
+    if ( std::setlocale(LC_ALL, "de_DE.UTF-8") ) {
+        check(pointLabel({1234.5, 0.}) == "1234.5, 0.0", "in another locale: " + pointLabel({1234.5, 0.}));
+        std::setlocale( LC_ALL, before.c_str() );
+    }
+}
+
+void
 testLayout()
 {
     using GridWarpMesh::Layout;
@@ -502,6 +517,7 @@ main()
     testResampled();
     testBox();
     testHitLine();
+    testPointLabel();
     testLayout();
 
     return SxCheck::summary("functional_gridwarp_overlay_geometry");

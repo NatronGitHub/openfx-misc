@@ -29,6 +29,7 @@
 #ifndef openfx_misc_Distortion_GridWarpOverlay_h
 #define openfx_misc_Distortion_GridWarpOverlay_h
 
+#include <string>
 #include <vector>
 
 #include "ofxCore.h" // OfxPointD
@@ -173,6 +174,9 @@ LineHit hitLine(const Layer layers[2], const OfxPointD& pen, const OfxPointD& pi
 // The polyline of a grid line, from its first point to its last one: the row j (alongRow) or the column j. A curve
 // is cut so that the polyline stays within a quarter of a screen pixel of it, and a straight one is not cut.
 void gridLine(const GridWarpMesh::Grid& g, bool alongRow, int j, const OfxPointD& pixelScale, std::vector<OfxPointD>* line);
+
+// The label of a point: "x, y" with one decimal, and a decimal point in every locale
+std::string pointLabel(const Point& p);
 } // namespace GridWarpOverlay
 
 #endif // openfx_misc_Distortion_GridWarpOverlay_h

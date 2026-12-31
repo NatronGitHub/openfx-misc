@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cfloat> // DBL_MAX
+#include <climits> // INT_MAX
 #include <cmath>
 #include <map>
 #include <memory>
@@ -101,6 +102,7 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
     "scale them, or the handle above it to turn them.\n" \
     "The keys 4, 6, 8 and 2 of the keypad move the selected points left, right, up and down by one pixel of the image, " \
     "or by 10 pixels with shift, where the host tells these keys from the digits.\n" \
+    "With Ripple, each of these edits also changes the other keys of the points by the same amount.\n" \
     "Tool chooses what a click does: with Insert, a click on a line adds a line across it to both grids; " \
     "with Delete, it removes that line from both. With Draw Boundary, a drag replaces both grids by regular ones over a " \
     "rectangle. The Subdivide buttons add a line between every two selected ones.\n" \
@@ -144,6 +146,8 @@ constexpr int kGridMax = 24;
 constexpr int kSlotCount = kGridMax * kGridMax; // the slots of a pool: each has the params of one point
 constexpr int kGridDefault = 5; // the default grid: 5 x 5 points
 constexpr double kPointTolerance = 1e-3; // in pixels, between equal positions: the host may store floats
+constexpr double kRippleTolerance = 1e-6; // in pixels: a smaller change is none
+constexpr double kTimeTolerance = 1e-6; // in frames, between equal times: Natron's
 constexpr int kSubmeshResolutionMax = 200;
 
 // the grids
@@ -297,9 +301,37 @@ enum ToolEnum
     eToolBoundary,
 };
 
+#define kParamRipple "ripple"
+#define kParamRippleLabel "Ripple"
+#define kParamRippleHint "An edit of points or tangents in the viewer also changes the keys that they have at the frames of Ripple Range, by the same amount: a move by 5 pixels at the current frame moves each of these keys by 5 pixels. The current frame changes as it does without Ripple, even outside the range, and the points without keys too. While this is checked, with the Edit tool and a visible grid that isn't locked, the image has a red outline in the viewer, and the selected points are red. The tools and buttons that add, remove or replace lines don't depend on it."
+#define kParamRippleRange "rippleRange"
+#define kParamRippleRangeLabel "Ripple Range"
+#define kParamRippleRangeHint "The keys that Ripple changes along with the current frame."
+#define kParamRippleRangeOptionAll "All", "All the keys.", "all"
+#define kParamRippleRangeOptionFromStart "From Start", "The keys before the current frame.", "fromStart"
+#define kParamRippleRangeOptionToEnd "To End", "The keys after the current frame.", "toEnd"
+#define kParamRippleRangeOptionRange "Range", "The keys from Ripple From to Ripple To, both included.", "range"
+enum RippleRangeEnum
+{
+    eRippleRangeAll = 0,
+    eRippleRangeFromStart,
+    eRippleRangeToEnd,
+    eRippleRangeRange,
+};
+#define kParamRippleFrom "rippleFrom"
+#define kParamRippleFromLabel "Ripple From"
+#define kParamRippleFromHint "The first frame of the range, with Ripple Range set to Range."
+#define kParamRippleTo "rippleTo"
+#define kParamRippleToLabel "Ripple To"
+#define kParamRippleToHint "The last frame of the range, with Ripple Range set to Range."
+
+#define kParamLabelPoints "labelPoints"
+#define kParamLabelPointsLabel "Label Points"
+#define kParamLabelPointsHint "Write the position of each selected point next to it in the viewer: x, y in pixels from the origin, where the point is shown. The labels of the destination grid are above its points, those of the source grid below, or on the other side at the top and bottom of the image. They are on the right of the points, or on the left at the right edge of the image."
+
 #define kParamTransformHandle "transformHandle"
 #define kParamTransformHandleLabel "Transform Handle"
-#define kParamTransformHandleHint "With the Edit tool, draw a box around the selected points, if there are two or more. Drag its centre to move them, a handle on its sides or corners to scale them about its centre (with shift, by the same factor along x and y), or the handle above it to turn them. The tangents of the points are scaled and turned with them."
+#define kParamTransformHandleHint "With the Edit tool, draw a box around the selected points, if there are two or more. Drag its centre to move them, a handle on its sides or corners to scale them about its centre (with shift, by the same factor along x and y), or the handle above it to turn them. The tangents of the points are scaled and turned with them. To drag a tangent that is under the centre, select its point alone."
 
 #define kParamSubdivideColumns "subdivideColumns"
 #define kParamSubdivideColumnsLabel "Subdivide Columns"
@@ -373,9 +405,11 @@ public:
     void clearOverlaySelection();
     // Sets the edited position or tangent of each point of edited[g], for each grid g, to its value in grids[g]; with
     // eHandleCount, the position and all the tangents
+    // With Ripple, the other keys of the params that change are changed too.
     // Nothing is set if the points are no more those of layout.
     void setOverlayEdit(double time, const Layout& layout, const Grid grids[2], const Selection edited[2], GridWarpOverlay::HandleEnum handle);
     Layout getLayout(double time) const;
+    bool labelsPoints() const { return _labelPoints->getValue(); }
     bool showsTransformHandle() const { return _transformHandle->getValue(); }
     // Adds the line that crosses the line of hit there, to both grids
     void insertLine(double time, const LineHit& hit);
@@ -389,6 +423,10 @@ public:
     // Why a click there can't change a line (empty if it can)
     std::string lineRefusal(double time, const LineHit& hit) const;
     bool isLocked(int grid) const { return _locked[grid]->getValue(); }
+    // Does an edit in the viewer ripple? Only the Edit tool's do.
+    bool ripples() const { return _ripple->getValue() && (getTool() == eToolEdit); }
+    // the format that the grids are fitted to
+    OfxRectD getFormat() const { return Coords::clipFormatCanonical(_srcClip, *this); }
     ToolEnum getTool() const { return ofxsChoiceToEnum(_tool->getValue(), eToolBoundary).value_or(eToolEdit); }
     OfxRGBColourD overlayColour(int grid) const;
     // true if the host draws the selection rectangle, and sends it to the plug-in
@@ -441,6 +479,13 @@ private:
 
     private:
         size_t* _keptValues;
+    };
+
+    // A key of a param: its time and its value
+    struct Key
+    {
+        double time;
+        OfxPointD value;
     };
 
     // Both grids, at all times
@@ -498,6 +543,8 @@ private:
     Grid regularGrid(const OfxRectD& rect, double time) const;
     void resizeGridToImage(int grid, Clip* clip, double time);
     void deleteKeys(int grid, double time);
+    std::vector<Key> rippledKeys(const Double2DParam& param, double time) const;
+    void enableRippleRange();
     void showOutputGrids(double time);
     void selectionRectangleChanged(double time);
     bool isGridPointParam(const std::string& paramName) const;
@@ -549,7 +596,12 @@ private:
     RGBParam* _colour[2] = {nullptr, nullptr};
     BooleanParam* _autoVisible = nullptr; // nullptr in the transition context
     BooleanParam* _autoKey = nullptr;
+    BooleanParam* _ripple = nullptr;
+    ChoiceParam* _rippleRange = nullptr;
+    IntParam* _rippleFrom = nullptr;
+    IntParam* _rippleTo = nullptr;
     ChoiceParam* _tool = nullptr;
+    BooleanParam* _labelPoints = nullptr;
     BooleanParam* _transformHandle = nullptr;
     IntParam* _selectionRectangleState = nullptr; // Natron only
     GridWarpOverlay::Layer _layers[2];
@@ -628,13 +680,20 @@ GridWarpPlugin::GridWarpPlugin(OfxImageEffectHandle handle)
     }
     _autoVisible = isTransition() ? nullptr : fetchBooleanParam(kParamAutoVisible);
     _autoKey = fetchBooleanParam(kParamAutoKey);
+    _ripple = fetchBooleanParam(kParamRipple);
+    _rippleRange = fetchChoiceParam(kParamRippleRange);
+    _rippleFrom = fetchIntParam(kParamRippleFrom);
+    _rippleTo = fetchIntParam(kParamRippleTo);
     _tool = fetchChoiceParam(kParamTool);
+    _labelPoints = fetchBooleanParam(kParamLabelPoints);
     _transformHandle = fetchBooleanParam(kParamTransformHandle);
 #ifdef OFX_EXTENSIONS_NATRON
     if ( paramExists(kNatronOfxParamSelectionRectangleState) ) {
         _selectionRectangleState = fetchIntParam(kNatronOfxParamSelectionRectangleState);
     }
 #endif
+
+    enableRippleRange();
 
     // last (setValue may send instanceChanged): on hosts that ignore normalised defaults, the default grids and
     // centres to canonical coordinates
@@ -2158,6 +2217,67 @@ GridWarpPlugin::clearOverlaySelection()
     }
 }
 
+// The part of delta, just added to param at time (now v there), that its other keys take. A link or an expression keeps x or y
+// from taking v: that coordinate doesn't ripple.
+//
+// For an expression on x, Natron reports two keys that are not there, at 0 and 1, whatever the keys of y: nothing ripples to
+// them. They are told from keys of the user by x, if the edit moves it, else by the key that the edit made at time. That key
+// may be missing because Natron renders: it then sets the key later, and reports the old ones until then. So the keys are
+// looked at only when they are at 0 and 1.
+static OfxPointD
+rippledChange(const Double2DParam& param,
+              double time,
+              const Point& v,
+              const OfxPointD& delta)
+{
+    const OfxPointD now = param.getValueAtTime(time);
+    const bool tookX = (std::fabs(now.x - v.x) <= kPointTolerance), tookY = (std::fabs(now.y - v.y) <= kPointTolerance);
+    const bool movesX = (std::fabs(delta.x) > kPointTolerance);
+    if ( !(movesX && tookX) ) {
+        const std::vector<double> times = keyTimes(param);
+        const bool keyed = std::any_of( times.begin(), times.end(), [time](double t) { return std::fabs(t - time) <= kTimeTolerance; } );
+        if ( (times == std::vector<double>{0., 1.}) && (movesX || !keyed) ) {
+            return {0., 0.};
+        }
+    }
+
+    return {tookX ? delta.x : 0., tookY ? delta.y : 0.};
+}
+
+// The keys of param that an edit at time ripples to: those of Ripple Range, but the one at time
+std::vector<GridWarpPlugin::Key>
+GridWarpPlugin::rippledKeys(const Double2DParam& param,
+                            double time) const
+{
+    const RippleRangeEnum range = ofxsChoiceToEnum(_rippleRange->getValue(), eRippleRangeRange).value_or(eRippleRangeAll);
+    const auto fromTo = std::minmax( {_rippleFrom->getValue(), _rippleTo->getValue()} );
+    std::vector<Key> keys;
+
+    for ( double t : keyTimes(param) ) {
+        const bool inRange = (range == eRippleRangeFromStart) ? (t < time) :
+                             (range == eRippleRangeToEnd) ? (t > time) :
+                             (range == eRippleRangeRange) ? ( (t >= fromTo.first) && (t <= fromTo.second) ) :
+                             true;
+        if ( inRange && (std::fabs(t - time) > kTimeTolerance) ) {
+            keys.push_back( {t, param.getValueAtTime(t)} );
+        }
+    }
+
+    return keys;
+}
+
+// The params of the range are enabled when they are used
+void
+GridWarpPlugin::enableRippleRange()
+{
+    const bool ripple = _ripple->getValue();
+    const bool range = ripple && (_rippleRange->getValue() == eRippleRangeRange);
+
+    _rippleRange->setEnabled(ripple);
+    _rippleFrom->setEnabled(range);
+    _rippleTo->setEnabled(range);
+}
+
 void
 GridWarpPlugin::setOverlayEdit(double time,
                                const Layout& layout,
@@ -2170,7 +2290,7 @@ GridWarpPlugin::setOverlayEdit(double time,
                    ( static_cast<int>(GridWarpOverlay::eHandleSouth) == ePointS ) &&
                    ( static_cast<int>(GridWarpOverlay::eHandleEast) == ePointE ) &&
                    ( static_cast<int>(GridWarpOverlay::eHandleWest) == ePointW ), "the handles are in the order of the point params" );
-    const bool autoKey = _autoKey->getValue();
+    const bool autoKey = _autoKey->getValue(), ripple = ripples();
     if ( !(getLayout(time) == layout) ) {
         return; // the lines have changed since the pen down
     }
@@ -2187,7 +2307,18 @@ GridWarpPlugin::setOverlayEdit(double time,
                 Double2DParam* param = _points[g][p][layout.slots[k]];
                 const bool changed = (p == handle) || (handle == GridWarpOverlay::eHandleCount);
                 if ( autoKey || ( changed && (param->getNumKeys() > 0) ) ) {
+                    const OfxPointD before = param->getValueAtTime(time);
+                    const OfxPointD delta = {values[p]->x - before.x, values[p]->y - before.y};
+                    // a transform of the points gives the tangents that it keeps back to rounding
+                    const bool moved = (std::fabs(delta.x) > kRippleTolerance) || (std::fabs(delta.y) > kRippleTolerance);
+                    const std::vector<Key> keys = (ripple && changed && moved) ? rippledKeys(*param, time) : std::vector<Key>();
                     param->setValueAtTime(time, values[p]->x, values[p]->y);
+                    const OfxPointD change = keys.empty() ? OfxPointD{0., 0.} : rippledChange(*param, time, *values[p], delta);
+                    if ( (change.x != 0.) || (change.y != 0.) ) {
+                        for (const Key& key : keys) {
+                            param->setValueAtTime(key.time, key.value.x + change.x, key.value.y + change.y);
+                        }
+                    }
                 } else if (changed) {
                     param->setValue(values[p]->x, values[p]->y);
                 }
@@ -2294,6 +2425,8 @@ GridWarpPlugin::changedParam(const InstanceChangedArgs &args,
     } else if ( _autoVisible && ( (paramName == kParamOutput) || (paramName == kParamAutoVisible) ) &&
                 (args.reason == eChangeUserEdit) && _autoVisible->getValue() ) {
         showOutputGrids(time);
+    } else if ( (paramName == kParamRipple) || (paramName == kParamRippleRange) ) {
+        enableRippleRange();
     } else if ( (paramName == kParamDivisions) && (args.reason == eChangeUserEdit) ) {
         divisionsChanged(time);
         redrawOverlays();
@@ -2321,6 +2454,9 @@ GridWarpPlugin::changedClip(const InstanceChangedArgs &args,
 // the sizes of the overlay's points and of the area around them that takes the pen, in screen pixels (CornerPin's)
 constexpr double kOverlayPointSize = 5.;
 constexpr double kOverlayPointTolerance = 6.;
+constexpr double kOverlayLineWidth = 1.5;
+constexpr OfxRGBColourD kSelectedColour = {1., 0.75, 0.};
+constexpr OfxRGBColourD kRippleColour = {1., 0.2, 0.2};
 
 // The viewer overlay: draws the visible grids, selects their points, and drags the selected points or one tangent.
 //
@@ -2353,6 +2489,8 @@ public:
         addParamToSlaveTo( effect->fetchStringParam(kParamGridLayout) );
         addParamToSlaveTo( effect->fetchChoiceParam(kParamTool) );
         addParamToSlaveTo( effect->fetchBooleanParam(kParamTransformHandle) );
+        addParamToSlaveTo( effect->fetchBooleanParam(kParamRipple) );
+        addParamToSlaveTo( effect->fetchBooleanParam(kParamLabelPoints) );
         addParamToSlaveTo( effect->fetchRGBParam(kParamSourceColor) );
         addParamToSlaveTo( effect->fetchRGBParam(kParamDestinationColor) );
         for (int g = 0; g < 2; ++g) {
@@ -2408,10 +2546,15 @@ private:
         bool moved = false;
     };
 
-    void drawGrid(OverlayDraw& d, const Grid& grid, const Selection& selected, const OfxRGBColourD& colour, int gridIndex, double l,
+    void drawGrid(OverlayDraw& d, const Grid& grid, const Selection& selected, const OfxRGBColourD& colour, int gridIndex, bool ripples, double l,
                   const OfxPointD& pixelScale);
+    void drawLabels(OverlayDraw& d, const Grid& grid, const Selection& selected, const Selection& others, int gridIndex,
+                    const OfxPointD& pixelScale, double screenPixelRatio) const;
     void drawBox(OverlayDraw& d, const Box& box, const Matrix3x3& m, double l, const OfxPointD& pixelScale);
     Box selectionBox(const GridWarpOverlay::Layer layers[2], const OfxPointD& pixelScale) const;
+    BoxHandleEnum takenBoxHandle() const { return (_state == eStateDragging) ? _drag.boxHandle : _hoverBox; }
+    void hitEdit(const GridWarpOverlay::Layer layers[2], const OfxPointD& pixelScale, Hit* hit, BoxHandleEnum* boxHandle) const;
+    void drawRippleOutline(OverlayDraw& d, double l, const OfxPointD& pixelScale);
     void drawToolLine(OverlayDraw& d, const GridWarpOverlay::Layer layers[2], double l, const OfxPointD& pixelScale);
     void startDrag(double time, const Hit& hit, const Hit& other, BoxHandleEnum boxHandle, bool shift,
                    const GridWarpOverlay::Layer layers[2], const OfxPointD& pixelScale);
@@ -2445,6 +2588,7 @@ GridWarpInteract::drawGrid(OverlayDraw& d,
                            const Selection& selected,
                            const OfxRGBColourD& colour,
                            int gridIndex,
+                           bool ripples,
                            double l,
                            const OfxPointD& pixelScale)
 {
@@ -2462,7 +2606,8 @@ GridWarpInteract::drawGrid(OverlayDraw& d,
             d.glEnd();
         }
     }
-    // the tangents, a bit darker, then the points: green under the pen, orange if selected
+    // the tangents, a bit darker, then the points: red if selected and an edit ripples, even under the pen; else green under the
+    // pen, orange if selected
     const double darken = 0.8;
     d.glColor3d(colour.r * darken * l, colour.g * darken * l, colour.b * darken * l);
     d.glBegin(GL_LINES);
@@ -2487,10 +2632,13 @@ GridWarpInteract::drawGrid(OverlayDraw& d,
             if ( !GridWarpOverlay::hasHandle(grid, k, hit.handle) ) {
                 continue;
             }
-            if ( (hit == _hover) || (hit == _hoverOther) ) {
+            const bool isSelected = selected[k] && (hit.handle == GridWarpOverlay::eHandlePoint);
+            if (isSelected && ripples) {
+                d.glColor3d(kRippleColour.r * l, kRippleColour.g * l, kRippleColour.b * l);
+            } else if ( (hit == _hover) || (hit == _hoverOther) ) {
                 d.glColor3d(0., 1. * l, 0.);
-            } else if ( selected[k] && (hit.handle == GridWarpOverlay::eHandlePoint) ) {
-                d.glColor3d(1. * l, 0.75 * l, 0.);
+            } else if (isSelected) {
+                d.glColor3d(kSelectedColour.r * l, kSelectedColour.g * l, kSelectedColour.b * l);
             } else {
                 d.glColor3d(colour.r * l, colour.g * l, colour.b * l);
             }
@@ -2499,6 +2647,62 @@ GridWarpInteract::drawGrid(OverlayDraw& d,
         }
     }
     d.glEnd();
+}
+
+// The positions of the selected points, in white on dark, to be read on any image. The font is the host's, or, with
+// OpenGL, a bitmap font, whose size is in device pixels: a larger one where a screen pixel has several of them. The
+// width of the dark box is an estimate.
+//
+// The labels are above the points of the destination grid and below those of the source grid, as both often have points at
+// the same place. One that would leave the format, where the viewer may end, is on the other side, past the label of the same
+// point of the other grid if there is one (others: its selected points, none if it is hidden).
+void
+GridWarpInteract::drawLabels(OverlayDraw& d,
+                             const Grid& grid,
+                             const Selection& selected,
+                             const Selection& others,
+                             int gridIndex,
+                             const OfxPointD& pixelScale,
+                             double screenPixelRatio) const
+{
+    const bool large = screenPixelRatio >= 1.5;
+    const TextRenderer::Font font = large ? TextRenderer::FONT_HELVETICA_18 : TextRenderer::FONT_HELVETICA_12;
+    const double fontScale = (large ? 1.5 : 1.) / screenPixelRatio;
+    // in screen pixels
+    const double characterWidth = 7. * fontScale, ascent = 11. * fontScale, descent = 4. * fontScale;
+    constexpr double kMargin = 4.;
+    const double offset = kOverlayPointSize + kMargin; // from the point to the box
+    const double height = ascent + descent;
+    const OfxRectD format = _plugin->getFormat();
+    const double par = _plugin->getProjectPixelAspectRatio();
+
+    for (size_t k = 0; k < grid.pts.size(); ++k) {
+        if (!selected[k]) {
+            continue;
+        }
+        const Point& p = grid.pts[k].p;
+        const std::string label = GridWarpOverlay::pointLabel({p.x / par, p.y});
+        bool above = (gridIndex == eGridDestination);
+        const double end = p.y + (above ? 1. : -1.) * (offset + height) * pixelScale.y;
+        const bool outside = above ? (end > format.y2) : (end < format.y1);
+        above = (above != outside);
+        const double row = (outside && (k < others.size()) && others[k]) ? height : 0.;
+        const double baseline = descent + (above ? offset + row : -offset - row - height);
+        const double width = characterWidth * static_cast<double>( label.size() ) + 2. * kMargin;
+        const bool left = p.x + (offset + width) * pixelScale.x > format.x2;
+        const double x1 = p.x + (left ? -offset - width : offset) * pixelScale.x;
+        const double x2 = x1 + width * pixelScale.x;
+        const double y1 = p.y + (baseline - descent) * pixelScale.y, y2 = p.y + (baseline + ascent) * pixelScale.y;
+        d.glColor4f(0.f, 0.f, 0.f, 0.6f);
+        d.glBegin(GL_POLYGON);
+        d.glVertex2d(x1, y1);
+        d.glVertex2d(x2, y1);
+        d.glVertex2d(x2, y2);
+        d.glVertex2d(x1, y2);
+        d.glEnd();
+        d.glColor3d(1., 1., 1.);
+        d.bitmapString( x1 + kMargin * pixelScale.x, p.y + baseline * pixelScale.y, label.c_str(), font );
+    }
 }
 
 // The box around the selected points, if the user wants it
@@ -2511,6 +2715,28 @@ GridWarpInteract::selectionBox(const GridWarpOverlay::Layer layers[2],
     }
 
     return GridWarpOverlay::selectionBox(layers, _plugin->overlaySelection(), pixelScale);
+}
+
+// What the pen takes with the Edit tool: a point, unless a tangent is nearer; the centre of the box; a tangent; or another
+// handle of the box. The centre comes before the tangents: else a drag of it would bend one curve instead of moving the
+// points. A tangent under it is taken when its point is selected alone: there is no box then.
+void
+GridWarpInteract::hitEdit(const GridWarpOverlay::Layer layers[2],
+                          const OfxPointD& pixelScale,
+                          Hit* hit,
+                          BoxHandleEnum* boxHandle) const
+{
+    *hit = GridWarpOverlay::hitTest(layers, _plugin->overlaySelection(), _pen, pixelScale, kOverlayPointTolerance);
+    *boxHandle = GridWarpOverlay::eBoxHandleNone;
+    if ( hit->valid() && (hit->handle == GridWarpOverlay::eHandlePoint) ) {
+        return;
+    }
+    *boxHandle = GridWarpOverlay::hitBox(selectionBox(layers, pixelScale), _pen, pixelScale, kOverlayPointTolerance);
+    if (*boxHandle == GridWarpOverlay::eBoxHandleCenter) {
+        *hit = Hit();
+    } else if ( hit->valid() ) {
+        *boxHandle = GridWarpOverlay::eBoxHandleNone;
+    }
 }
 
 // The box, moved by m: its sides, a cross at its centre, its handles, and a line to the rotation handle
@@ -2539,7 +2765,7 @@ GridWarpInteract::drawBox(OverlayDraw& d,
     line( {center.x - cross * pixelScale.x, center.y}, {center.x + cross * pixelScale.x, center.y} );
     line( {center.x, center.y - cross * pixelScale.y}, {center.x, center.y + cross * pixelScale.y} );
     d.glEnd();
-    const BoxHandleEnum taken = (_state == eStateDragging) ? _drag.boxHandle : _hoverBox;
+    const BoxHandleEnum taken = takenBoxHandle();
     d.glBegin(GL_POINTS);
     for (int h = GridWarpOverlay::eBoxHandleCenter; h < GridWarpOverlay::eBoxHandleCount; ++h) {
         const Point p = at( static_cast<BoxHandleEnum>(h) );
@@ -2550,6 +2776,24 @@ GridWarpInteract::drawBox(OverlayDraw& d,
         }
         d.glVertex2d(p.x, p.y);
     }
+    d.glEnd();
+}
+
+// The sign that an edit ripples: a red outline around the image, a few pixels outside it, where the grids don't hide it
+void
+GridWarpInteract::drawRippleOutline(OverlayDraw& d,
+                                    double l,
+                                    const OfxPointD& pixelScale)
+{
+    const OfxRectD r = _plugin->getFormat();
+    const double x = kOverlayPointSize * pixelScale.x, y = kOverlayPointSize * pixelScale.y;
+
+    d.glColor3d(kRippleColour.r * l, kRippleColour.g * l, kRippleColour.b * l);
+    d.glBegin(GL_LINE_LOOP);
+    d.glVertex2d(r.x1 - x, r.y1 - y);
+    d.glVertex2d(r.x2 + x, r.y1 - y);
+    d.glVertex2d(r.x2 + x, r.y2 + y);
+    d.glVertex2d(r.x1 - x, r.y2 + y);
     d.glEnd();
 }
 
@@ -2602,6 +2846,7 @@ GridWarpInteract::draw(const DrawArgs &args)
     if ( !layers[0].visible && !layers[1].visible && (_state != eStateMarquee) && (_state != eStateBoundary) ) {
         return false;
     }
+    const bool ripples = _plugin->ripples() && (layers[0].editable || layers[1].editable);
     Grid edited[2];
     OfxRGBColourD colours[2];
     for (int g = 0; g < 2; ++g) {
@@ -2644,7 +2889,7 @@ GridWarpInteract::draw(const DrawArgs &args)
     d.glEnable(GL_LINE_SMOOTH);
     d.glEnable(GL_BLEND);
     d.glHint(GL_LINE_SMOOTH_HINT, GL_DONT_CARE);
-    d.glLineWidth( static_cast<float>(1.5 * screenPixelRatio) );
+    d.glLineWidth( static_cast<float>(kOverlayLineWidth * screenPixelRatio) );
     d.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     d.glPointSize( static_cast<float>(kOverlayPointSize * screenPixelRatio) );
     // l = 0: the shadow, l = 1: the drawing. With the DrawSuite, no shadow (the host's job).
@@ -2655,14 +2900,27 @@ GridWarpInteract::draw(const DrawArgs &args)
             d.glTranslated(direction * shadow.x, -direction * shadow.y, 0);
             d.glMatrixMode(GL_MODELVIEW);
         }
-        // under the points, which the pen takes first
+        if (ripples) {
+            d.glLineWidth( static_cast<float>(2. * kOverlayLineWidth * screenPixelRatio) );
+            drawRippleOutline(d, l, args.pixelScale);
+            d.glLineWidth( static_cast<float>(kOverlayLineWidth * screenPixelRatio) );
+        }
+        // under the points, which the pen takes first, and the tangents
         if (box.valid) {
             drawBox(d, box, boxTransform, l, args.pixelScale);
         }
         for (int g = 0; g < 2; ++g) {
             if (layers[g].visible) {
-                drawGrid(d, dragging ? edited[g] : layers[g].display, selected[g], colours[g], g, l, args.pixelScale);
+                drawGrid(d, dragging ? edited[g] : layers[g].display, selected[g], colours[g], g, ripples && layers[g].editable, l, args.pixelScale);
             }
+        }
+        // the centre of the box again, where the pen takes it, over a tangent that may hide it
+        if ( box.valid && (takenBoxHandle() == GridWarpOverlay::eBoxHandleCenter) ) {
+            const Point p = GridWarpMesh::mapPoint( boxTransform, GridWarpOverlay::boxHandlePosition(box, GridWarpOverlay::eBoxHandleCenter) );
+            d.glColor3d(0., 1. * l, 0.);
+            d.glBegin(GL_POINTS);
+            d.glVertex2d(p.x, p.y);
+            d.glEnd();
         }
         if ( !dragging && (_plugin->getTool() != eToolEdit) && _hoverLine.valid() ) {
             drawToolLine(d, layers, l, args.pixelScale);
@@ -2675,6 +2933,13 @@ GridWarpInteract::draw(const DrawArgs &args)
             d.glVertex2d(_pen.x, _pen.y);
             d.glVertex2d(_penDown.x, _pen.y);
             d.glEnd();
+        }
+    }
+    // over both grids, and without a shadow: they have their own dark box
+    for (int g = 0; g < 2; ++g) {
+        if ( layers[g].visible && _plugin->labelsPoints() ) {
+            drawLabels(d, dragging ? edited[g] : layers[g].display, selected[g], layers[1 - g].visible ? selected[1 - g] : Selection(), g,
+                       args.pixelScale, screenPixelRatio);
         }
     }
 
@@ -2817,11 +3082,10 @@ GridWarpInteract::penMotion(const PenArgs &args)
 
         return false;
     }
-    const Hit hover = GridWarpOverlay::hitTest(layers, _plugin->overlaySelection(), _pen, args.pixelScale, kOverlayPointTolerance);
+    Hit hover;
+    BoxHandleEnum hoverBox;
+    hitEdit(layers, args.pixelScale, &hover, &hoverBox);
     const Hit hoverOther = GridWarpOverlay::coincidentHit(layers, hover, args.pixelScale);
-    // the points and the tangents come before the box
-    const BoxHandleEnum hoverBox = hover.valid() ? GridWarpOverlay::eBoxHandleNone :
-                                   GridWarpOverlay::hitBox(selectionBox(layers, args.pixelScale), _pen, args.pixelScale, kOverlayPointTolerance);
     if ( (hover != _hover) || (hoverOther != _hoverOther) || (hoverBox != _hoverBox) ) {
         _hoverBox = hoverBox;
         _hover = hover;
@@ -2886,10 +3150,11 @@ GridWarpInteract::penDown(const PenArgs &args)
 
         return true;
     }
-    const Hit hit = GridWarpOverlay::hitTest(layers, selection, _pen, args.pixelScale, kOverlayPointTolerance);
+    Hit hit;
+    BoxHandleEnum boxHandle;
+    hitEdit(layers, args.pixelScale, &hit, &boxHandle);
     const bool shift = _plugin->isShiftDown();
     if ( !hit.valid() ) {
-        const BoxHandleEnum boxHandle = GridWarpOverlay::hitBox(selectionBox(layers, args.pixelScale), _pen, args.pixelScale, kOverlayPointTolerance);
         if (boxHandle != GridWarpOverlay::eBoxHandleNone) {
             _penDownTrapped = true;
             startDrag(args.time, Hit(), Hit(), boxHandle, shift, layers, args.pixelScale);
@@ -3348,7 +3613,7 @@ describeTransform(ImageEffectDescriptor &desc,
 }
 
 #ifdef OFX_EXTENSIONS_NATRON
-// Natron shows these params above the viewer too, in two rows: the tools, then what the viewer shows. They stay in the
+// Natron shows these params above the viewer too, in two rows: the tools, then Ripple and what the viewer shows. They stay in the
 // panel, which is where the other hosts have them. A row ends with a button, as Natron loses the label of the last param
 // of a row. Natron 2.5 repeats the first param of the list instead of showing the others: it gets that one alone.
 static void
@@ -3367,12 +3632,20 @@ describeViewerToolbar(ImageEffectDescriptor &desc,
     std::vector<Item> items = {
         {kParamTool, kParamToolLabel, kDivider},
         {kParamAutoKey, kParamAutoKeyLabel, kNext},
+        {kParamLabelPoints, kParamLabelPointsLabel, kNext},
         {kParamTransformHandle, kParamTransformHandleLabel, kDivider},
         {kParamDivisions, kParamDivisionsLabel, kNext},
         {kParamSubdivideColumns, "", kNext},
         {kParamSubdivideRows, "", kNext},
         {kParamSubdivideBoth, "", kNewLine},
     };
+    const std::vector<Item> ripple = {
+        {kParamRipple, kParamRippleLabel, kNext},
+        {kParamRippleRange, kParamRippleRangeLabel, kNext},
+        {kParamRippleFrom, "From", kNext},
+        {kParamRippleTo, "To", kDivider},
+    };
+    items.insert( items.end(), ripple.begin(), ripple.end() );
     if (!transition) {
         items.push_back( {kParamOutput, kParamOutputLabel, kNext} );
         items.push_back( {kParamAutoVisible, kParamAutoVisibleLabel, kDivider} );
@@ -3614,6 +3887,48 @@ GridWarpPluginFactory::describeInContext(ImageEffectDescriptor &desc,
     }
     defineBoolean(desc, page, nullptr, kParamAutoKey, kParamAutoKeyLabel, kParamAutoKeyHint,
                   /*def=*/ true, /*animates=*/ false, /*evaluateOnChange=*/ false);
+    defineBoolean(desc, page, nullptr, kParamRipple, kParamRippleLabel, kParamRippleHint,
+                  /*def=*/ false, /*animates=*/ false, /*evaluateOnChange=*/ false);
+    {
+        ChoiceParamDescriptor* param = desc.defineChoiceParam(kParamRippleRange);
+        param->setLabel(kParamRippleRangeLabel);
+        param->setHint(kParamRippleRangeHint);
+        assert(param->getNOptions() == eRippleRangeAll);
+        param->appendOption(kParamRippleRangeOptionAll);
+        assert(param->getNOptions() == eRippleRangeFromStart);
+        param->appendOption(kParamRippleRangeOptionFromStart);
+        assert(param->getNOptions() == eRippleRangeToEnd);
+        param->appendOption(kParamRippleRangeOptionToEnd);
+        assert(param->getNOptions() == eRippleRangeRange);
+        param->appendOption(kParamRippleRangeOptionRange);
+        param->setDefault(eRippleRangeAll);
+        param->setAnimates(false);
+        param->setEvaluateOnChange(false);
+        if (page) {
+            page->addChild(*param);
+        }
+    }
+    {
+        const char* const frames[2][3] = {
+            {kParamRippleFrom, kParamRippleFromLabel, kParamRippleFromHint},
+            {kParamRippleTo, kParamRippleToLabel, kParamRippleToHint},
+        };
+        for (const auto& frame : frames) {
+            IntParamDescriptor* param = desc.defineIntParam(frame[0]);
+            param->setLabel(frame[1]);
+            param->setHint(frame[2]);
+            param->setRange(INT_MIN, INT_MAX);
+            param->setDisplayRange(0, 100);
+            param->setDefault(0);
+            param->setAnimates(false);
+            param->setEvaluateOnChange(false);
+            if (page) {
+                page->addChild(*param);
+            }
+        }
+    }
+    defineBoolean(desc, page, nullptr, kParamLabelPoints, kParamLabelPointsLabel, kParamLabelPointsHint,
+                  /*def=*/ false, /*animates=*/ false, /*evaluateOnChange=*/ false);
     defineBoolean(desc, page, nullptr, kParamTransformHandle, kParamTransformHandleLabel, kParamTransformHandleHint,
                   /*def=*/ true, /*animates=*/ false, /*evaluateOnChange=*/ false);
     // Options: the colours of the grids in the viewer
