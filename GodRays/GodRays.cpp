@@ -28,6 +28,8 @@
 #include <array>
 #include <climits> // INT_MAX
 #include <mutex>
+#include <optional>
+#include <utility>
 #include <vector>
 
 #include "ofxsTransform3x3.h"
@@ -37,9 +39,14 @@
 #include "ofxsCoords.h"
 #include "ofxsRGBAProcessing.h" // ofxsPremultDescribeParamChanged
 #include "ofxsThreadSuite.h"
+#include "ofxsGPU.h"
+#include "ofxsGPUDecision.h"
 
+#include "GodRaysGPU.h"
 #include "GodRaysPasses.h"
 #include "GodRaysSample.h"
+
+OFXS_GPU_DECLARE_KERNELS(GodRaysKernels) // GodRaysKernels.h, embedded by supportext_gpu_kernels()
 
 using namespace OFX;
 using namespace OFX::GodRaysPasses;
@@ -145,6 +152,8 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // 2.1 (version 2 is not released yet, so this is fixed in place, #557): the weight of the mask (after Invert Mask and
 //      Fringe) times Mix is clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates
 //      the rays. Version 1 renders as before.
+// 2.1 (not released yet, #831): renders on the GPU with OpenCL and Metal on OFX 1.5 hosts (renderGPU), within a relative
+//      1e-5 of the CPU's render, but where a filter is so wide that the CPU is as fast (kGodRaysGPUMaxPixelTaps).
 
 // GodRays 2: Black Outside on by default
 constexpr unsigned int kPluginVersionBlackOutside = 2;
@@ -453,6 +462,21 @@ private:
 /** @brief The plugin that does our work */
 struct GodRaysTransform; // (getInverseTransformCanonical)
 
+// The GPU APIs that a version declares and gives its instances: version 2, OpenCL and Metal if the build has them
+// (above the cost cap of GodRaysGPU.h, it renders on the CPU); version 1 and GODRAYS_NK_COMPAT, none
+GPUApiSet
+godRaysGPUApis(unsigned int majorVersion)
+{
+#ifdef GODRAYS_NK_COMPAT
+    (void)majorVersion;
+
+    return GPUApiSet();
+#else
+    return (majorVersion >= kPluginVersionRecursive) ?
+           ofxsGPUAvailable( GPUApiSet{ GPUApiEnum::eGPUApiOpenCL, GPUApiEnum::eGPUApiMetal } ) : GPUApiSet();
+#endif
+}
+
 class GodRaysPlugin
     : public Transform3x3Plugin
 {
@@ -460,7 +484,8 @@ public:
     /** @brief ctor */
     GodRaysPlugin(OfxImageEffectHandle handle,
                   unsigned int majorVersion)
-        // declares no GPU API (describe)
+        // no GPU API for the base class, whose GPU render of the Transform3x3 plug-ins GodRays doesn't use: it then
+        // leaves the instance's GPU properties to _gpuDecision
         : Transform3x3Plugin(handle, true, eTransform3x3ParamsTypeDirBlur, GPUApiSet())
         , _translate(NULL)
         , _rotate(NULL)
@@ -479,6 +504,7 @@ public:
         , _premultChanged(NULL)
         , _majorVersion(majorVersion)
         , _maskWeightClamp( ofxsMaskClampFromMajor(majorVersion, kPluginVersionMaskClamp) )
+        , _gpuDecision( *this, godRaysGPUApis(majorVersion) )
     {
         // the mask clamp of the Transform3x3 render (GodRays 2 renders through renderRecursive, with the same clamp)
         setMaskClamp(_maskWeightClamp);
@@ -517,6 +543,7 @@ public:
              ( _scaleUniform->getNumKeys() == 0) ) {
             _scaleUniform->setIsSecretAndDisabled(true);
         }
+        _gpuDecision.update(0.); // no parameter needs the CPU: the same at any time
         // last, since setValue() may call changedParam(), which would set Center Changed: keep its value
         ofxsTransformDenormaliseDefaults(*this, /*oldParams=*/true, _centerChanged);
     }
@@ -540,6 +567,8 @@ private:
     /** @brief called when a clip has just been changed in some way (a rewire maybe) */
     virtual void changedClip(const InstanceChangedArgs &args, const std::string &clipName) OVERRIDE FINAL;
     virtual void render(const RenderArguments &args) OVERRIDE FINAL;
+    /** @brief releases the buffers that the GPU layer keeps for reuse */
+    virtual void purgeCaches() OVERRIDE FINAL;
 
 private:
     /* internal render function */
@@ -558,6 +587,10 @@ private:
     // GodRays 2: the passes over the steps
     template <class PIX, int nComponents, int maxValue, FilterEnum filter, bool clamp>
     void renderRecursive(const RenderArguments &args);
+    void renderGPU(const RenderArguments &args, GPUApiEnum api, const GodRaysRenderParams& p, const GodRaysPlan& plan,
+                   FilterEnum filter, bool deringing, bool srcTransformed, const Matrix3x3& srcInv, const double* color0,
+                   const std::vector<const double*>& ratio, const OfxsProcessChannels& process, const Image* src,
+                   const Image* mask, const Image& dst);
     GodRaysRenderParams getRenderParams(double time, const Image* src); // (not const: isIdentity)
     void getPasses(double time, int view, const OfxPointD& renderScale, bool fielded, double par, bool invert, int steps,
                    GodRaysPlan* plan) const;
@@ -585,6 +618,7 @@ private:
     BooleanParam* _premultChanged; // set to true the first time the user connects src
     const unsigned int _majorVersion;
     const MaskClampEnum _maskWeightClamp; // the mask clamp of this major version (kPluginVersionMaskClamp)
+    GPUInstanceDecision _gpuDecision; // of the GPU renders (godRaysGPUApis)
     // J(1) of getInverseTransformCanonical, for the parameters key (the same for each of the intermediate
     // transforms of a render): computed once instead of once per transform
     struct J1Cache
@@ -956,7 +990,7 @@ void
 GodRaysPlugin::changedClip(const InstanceChangedArgs &args,
                            const std::string &clipName)
 {
-    Transform3x3Plugin::changedClip(args, clipName); // the GPU decision reads the output clip
+    Transform3x3Plugin::changedClip(args, clipName);
     if ( (clipName == kOfxImageEffectSimpleSourceClipName) &&
          _srcClip && _srcClip->isConnected() &&
          !_centerChanged->getValueAtTime(args.time) &&
@@ -1243,8 +1277,8 @@ GodRaysPlugin::getRenderParams(double time,
 // table of 1/64 pixel, godRaysSample evaluates them exactly), away from the edges that the rays leave.
 // The stages, in order: the parameters (getRenderParams), the colors of the passes (godRaysPassColors), the plan of
 // the passes and of the regions to compute (getPasses, godRaysSourceBox, godRaysPlanRegions), the image 0
-// (godRaysFillImage0), the passes (godRaysPass), and the output (godRaysWriteOutput), in
-// godRaysRenderPasses.
+// (godRaysFillImage0), the passes (godRaysPass), and the output (godRaysWriteOutput). A GPU render does the last three
+// with kernels (renderGPU), the CPU's with godRaysRenderPasses.
 template <class PIX, int nComponents, int maxValue, FilterEnum filter, bool clamp>
 void
 GodRaysPlugin::renderRecursive(const RenderArguments &args)
@@ -1288,9 +1322,100 @@ GodRaysPlugin::renderRecursive(const RenderArguments &args)
     }
     godRaysPlanRegions(filter, p.blackOutside, box0, window, &plan);
 
+    const GPUApiEnum gpuApi = ofxsGPUApiFromArgs(args);
+    if (gpuApi != GPUApiEnum::eGPUApiNone) {
+        std::vector<const double*> ratios;
+        for (const auto& k : ratio) {
+            ratios.push_back( k.data() );
+        }
+        renderGPU( args, gpuApi, p, plan, filter, clamp, srcTransformed, srcInv, color0, ratios, process, src.get(), mask.get(), *dst );
+
+        return;
+    }
+
     godRaysRenderPasses<PIX, nComponents, maxValue, filter, clamp>(*this, p, plan, window, srcTransformed, srcInv, color0, ratio,
                                                                    src.get(), mask.get(), process, dst.get());
 } // renderRecursive
+
+// The image 0, the passes and the output of renderRecursive() on the GPU (GodRaysKernels.h), from its parameters and
+// plan: ratio has the ratios of the colors of each pass. The images take turns in two buffers over the regions'
+// bounding box. A launch reads at most kGodRaysGPULaunchTaps taps, so that it doesn't hold the GPU for long, and a render
+// whose filter is too wide for that (godRaysGPUCanRender) fails before it launches anything: the host renders on the CPU.
+void
+GodRaysPlugin::renderGPU(const RenderArguments &args,
+                         GPUApiEnum api,
+                         const GodRaysRenderParams& p,
+                         const GodRaysPlan& plan,
+                         FilterEnum filter,
+                         bool deringing,
+                         bool srcTransformed,
+                         const Matrix3x3& srcInv,
+                         const double* color0,
+                         const std::vector<const double*>& ratio,
+                         const OfxsProcessChannels& process,
+                         const Image* src,
+                         const Image* mask,
+                         const Image& dst)
+{
+    const GPUKernelSource& kernels = GPUKernels::GodRaysKernels;
+    const int passes = (int)plan.inv.size(); // Steps, or none without a source
+    const GPUImage gSrc(src), gMask(mask), gDst(&dst), none(nullptr);
+    // the regions are all empty (no source, or an empty one), or none is
+    const bool hasImage = src && !Coords::rectIsEmpty(plan.regions[0]) && !Coords::rectIsEmpty(plan.regions[passes]);
+    if ( hasImage && !godRaysGPUCanRender(plan, filter) ) {
+        throw GPUError(kOfxStatGPURenderFailed, "GodRays: a filter too wide for the GPU");
+    }
+    GPURender gpu(api, args);
+    std::optional<GPUBuffer> img;
+    if (hasImage) {
+        const OfxRectI bounds = godRaysGPUImageBounds(plan);
+        const int n = dst.getPixelComponentCount();
+        img.emplace( gpu.scratch(bounds, n) );
+        GodRaysGPUImage0Params p0 = godRaysGPUImage0Params(*src, gSrc.desc(), img->desc(), plan.regions[0], srcTransformed,
+                                                           srcInv, filter, deringing, p.blackOutside, color0);
+        std::vector<OfxRectI> bands(1, plan.regions[0]);
+        if ( srcTransformed && !ofxsGPUTransformBands(p0.t, eFilterDownscaleSupersampling, srcInv, plan.regions[0],
+                                                      kOfxsGPULaunchTapBudget, &bands) ) {
+            throw GPUError(kOfxStatGPURenderFailed, "GodRays: a pixel of the source's transform reads too many pixels");
+        }
+        for (const OfxRectI& band : bands) {
+            gpu.launch(kernels, "godRaysGPUImage0", p0, { gSrc, ofxsGPUOutput(*img) }, band);
+            gpu.endGroup();
+        }
+        std::optional<GPUBuffer> next;
+        if (passes > 0) {
+            next.emplace( gpu.scratch(bounds, n) );
+        }
+        for (int i = 0; i < passes; ++i) {
+            if ( abort() ) { // (only stops what isn't submitted yet: a launch doesn't wait for the device)
+                return;
+            }
+            GodRaysGPUPassParams q = godRaysGPUPassParams(plan, i, img->desc(), next->desc(), filter, deringing,
+                                                          p.blackOutside, p.max, ratio[i]);
+            for (const OfxRectI& band : godRaysGPUPassBands(plan, i, q, kGodRaysGPULaunchTaps)) {
+                gpu.launch(kernels, "godRaysGPUPass", q, { *img, ofxsGPUOutput(*next) }, band);
+                gpu.endGroup();
+            }
+            std::swap(img, next);
+        }
+    }
+    GodRaysGPUOutputParams o = godRaysGPUOutputParams(p, hasImage, plan.boxes[passes], img ? img->desc() : none.desc(),
+                                                      gSrc.desc(), gMask.desc(), gDst.desc(), process);
+    if (img) {
+        gpu.launch(kernels, "godRaysGPUOutput", o, { *img, gSrc, gMask, ofxsGPUOutput(gDst) }, args.renderWindow);
+    } else {
+        gpu.launch(kernels, "godRaysGPUOutput", o, { none, gSrc, gMask, ofxsGPUOutput(gDst) }, args.renderWindow);
+    }
+} // renderGPU
+
+void
+GodRaysPlugin::purgeCaches()
+{
+    Transform3x3Plugin::purgeCaches();
+    if ( _gpuDecision.declaresAny() ) {
+        ofxsGPUPurge();
+    }
+}
 
 // Whether the render is GodRays 2's Steps passes (renderRecursive): version 2. Version 1 renders the 2^Steps
 // transforms directly (Transform3x3Plugin).
@@ -1448,6 +1573,7 @@ GodRaysPlugin::renderInternal(const RenderArguments &args,
 void
 GodRaysPlugin::render(const RenderArguments &args)
 {
+    _gpuDecision.checkRender(args); // an API that this version doesn't declare
     // instantiate the render code based on the pixel depth of the dst clip
     BitDepthEnum dstBitDepth    = _dstClip->getPixelDepth();
     PixelComponentEnum dstComponents  = _dstClip->getPixelComponents();
@@ -1469,7 +1595,7 @@ GodRaysPlugin::render(const RenderArguments &args)
     }
 }
 
-mDeclarePluginFactoryVersioned(GodRaysPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(GodRaysPluginFactory, {ofxsThreadSuiteCheck(); ofxsGPULoad();}, {ofxsGPUUnload();});
 template<unsigned int majorVersion>
 void
 GodRaysPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
@@ -1482,6 +1608,7 @@ GodRaysPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
     desc.setIsObsolete(majorVersion < kPluginVersionMajor);
 
     Transform3x3Describe(desc, true);
+    ofxsGPUDescribe( desc, godRaysGPUApis(majorVersion) );
 
     // the center is the light position, not a pivot: a drag moves it, as in version 1.0 (which had no Translate)
     ofxsSetOverlayInteractDescriptorV2(desc, new TransformOverlayDescriptorOldParamsCenterNotPivotV2);

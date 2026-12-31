@@ -351,6 +351,7 @@ if(BUILD_MISC)
       set(_objects OBJECTS OFXMiscTransform3x3)
     endif()
     supportext_add_sources(${_t} ${_objects} COMPONENTS ${_components})
+    ofxmisc_gpu_kernels(${_t})
     get_target_property(_pocketfft ${_t} OFXMISC_POCKETFFT)
     if(_pocketfft) # MatchGrade's alignment: pocketfft_hdronly.h, single-threaded (its calls are)
       supportext_pocketfft(${_t} NO_MULTITHREADING)
@@ -726,14 +727,7 @@ foreach(_t IN LISTS _cimg_targets)
     list(APPEND _components OPENMP)
   endif()
   supportext_add_sources(${_t} COMPONENTS ${_components}) # LUT: ChromaBlur, HistEQ
-  get_target_property(_kernels ${_t} OFXMISC_GPU_KERNELS)
-  if(_kernels) # the GPU kernels of Blur 5 and CImgErode (ofxmisc_plugin GPU_KERNELS)
-    foreach(_k IN LISTS _kernels)
-      get_filename_component(_kname "${_k}" NAME)
-      get_filename_component(_kdir "${PROJECT_SOURCE_DIR}/${_k}" DIRECTORY)
-      supportext_gpu_kernels(${_t} ${_kname} SOURCES "${PROJECT_SOURCE_DIR}/${_k}.h" INCLUDE_DIRECTORIES "${_kdir}")
-    endforeach()
-  endif()
+  ofxmisc_gpu_kernels(${_t})
   if(NOT MSVC AND TARGET OpenMP::OpenMP_CXX) # MSVC: no OpenMP (the table's OPENMP is not passed)
     target_compile_definitions(${_t} PRIVATE cimg_use_openmp)
   endif()
@@ -798,6 +792,26 @@ if(BUILD_TESTING)
     set_target_properties(functional_godrays_box_tiles PROPERTIES COMPILE_WARNING_AS_ERROR ON)
   endif()
   add_test(NAME functional_godrays_box_tiles COMMAND functional_godrays_box_tiles)
+endif()
+
+########################################################################
+# functional_godrays_gpu_kernels (ctest, BUILD_TESTING): tests/godrays/functional/gpu_kernels.cpp runs the GPU kernels
+# of GodRays 2 (GodRays/GodRaysKernels.h), built as C++ (SupportExt's component GPU_REFERENCE), with the parameter
+# blocks of the GPU render, against its CPU stages (GodRays/GodRaysPasses.h), on the fake host of SupportExt's tests.
+########################################################################
+if(BUILD_TESTING)
+  add_executable(functional_godrays_gpu_kernels tests/godrays/functional/gpu_kernels.cpp)
+  set_target_properties(functional_godrays_gpu_kernels PROPERTIES CXX_STANDARD ${OFX_CXX_STANDARD} CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+  supportext_add_sources(functional_godrays_gpu_kernels COMPONENTS THREADS GPU_REFERENCE)
+  target_include_directories(functional_godrays_gpu_kernels PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/GodRays ${PROJECT_SOURCE_DIR}/Misc
+    ${OFXMISC_SUPPORTEXT_DIR}/tests/cmake/common ${PROJECT_SOURCE_DIR}/openfx/Support/Library)
+  ofx_target_optflag(functional_godrays_gpu_kernels)
+  # its warnings as errors, as for functional_godrays_box_tiles
+  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(functional_godrays_gpu_kernels PRIVATE -Wall -Wextra -Wno-unused-parameter)
+    set_target_properties(functional_godrays_gpu_kernels PROPERTIES COMPILE_WARNING_AS_ERROR ON)
+  endif()
+  add_test(NAME functional_godrays_gpu_kernels COMMAND functional_godrays_gpu_kernels)
 endif()
 
 ########################################################################

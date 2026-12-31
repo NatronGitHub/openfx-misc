@@ -48,7 +48,7 @@
 #   (ofxsOpenMP.cpp, OFX::ofxsPinOpenMPRuntime(); property OFXMISC_OPENMP);
 # - GPU_KERNELS: the GPU kernels <dir>/<name>.h, in SupportExt's kernel dialect, embedded as
 #   OFX::GPUKernels::<name> (supportext_gpu_kernels(), with <dir> on their include path; property
-#   OFXMISC_GPU_KERNELS); needs the component GPU; CImg plug-ins only, for now;
+#   OFXMISC_GPU_KERNELS, ofxmisc_gpu_kernels()); needs the component GPU;
 # - the CImg ones (DIR CImg/...) also get CImg/CImgFilter.cpp and OPENMP.
 # Group: the first plug-ins go to Misc.ofx.bundle, the CImg ones (DIR CImg/...) to CImg.ofx.bundle.
 ########################################################################
@@ -134,6 +134,20 @@ function(ofxmisc_plugin NAME)
   set(OFXMISC_${_group}_NAMES ${OFXMISC_${_group}_NAMES} ${NAME} PARENT_SCOPE)
 endfunction()
 
+# ofxmisc_gpu_kernels(<target>): embeds the GPU kernels (GPU_KERNELS) of the plug-ins of a bundle's target; call it
+# after supportext_add_sources() (CMakeLists.txt)
+function(ofxmisc_gpu_kernels TARGET)
+  get_target_property(_kernels ${TARGET} OFXMISC_GPU_KERNELS)
+  if(NOT _kernels)
+    return()
+  endif()
+  foreach(_k IN LISTS _kernels)
+    get_filename_component(_name "${_k}" NAME)
+    get_filename_component(_dir "${PROJECT_SOURCE_DIR}/${_k}" DIRECTORY)
+    supportext_gpu_kernels(${TARGET} ${_name} SOURCES "${PROJECT_SOURCE_DIR}/${_k}.h" INCLUDE_DIRECTORIES "${_dir}")
+  endforeach()
+endfunction()
+
 # Misc.ofx.bundle
 ofxmisc_plugin(Add ID net.sf.openfx.AddPlugin COMPONENTS THREADS)
 ofxmisc_plugin(AddMix ID net.sf.openfx.AddMix COMPONENTS THREADS)
@@ -179,7 +193,8 @@ ofxmisc_plugin(FrameRange ID net.sf.openfx.FrameRange COMPONENTS THREADS)
 ofxmisc_plugin(Gamma ID net.sf.openfx.GammaPlugin COMPONENTS THREADS)
 ofxmisc_plugin(GenerateLUT ID net.sf.openfx.GenerateLUT COMPONENTS THREADS FILEOPEN)
 ofxmisc_plugin(Glint ID net.sf.openfx.Glint COMPONENTS THREADS)
-ofxmisc_plugin(GodRays ID net.sf.openfx.GodRays COMPONENTS THREADS TRANSFORM3X3 TRANSFORM_INTERACT SHUTTER)
+ofxmisc_plugin(GodRays ID net.sf.openfx.GodRays COMPONENTS THREADS TRANSFORM3X3 TRANSFORM_INTERACT SHUTTER GPU GPU_DECISION
+  GPU_KERNELS GodRaysKernels)
 ofxmisc_plugin(Grade ID net.sf.openfx.GradePlugin COMPONENTS THREADS)
 ofxmisc_plugin(Grain ID net.sf.openfx.GrainPlugin COMPONENTS THREADS GRAINFIT RECTANGLE_INTERACT)
 ofxmisc_plugin(Histogram ID net.sf.openfx.Histogram COMPONENTS THREADS)
