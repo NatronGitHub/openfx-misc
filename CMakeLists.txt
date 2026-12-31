@@ -849,6 +849,22 @@ if(BUILD_TESTING AND BUILD_MISC)
 endif()
 
 ########################################################################
+# functional_lensdistortion_lines (ctest, BUILD_TESTING): the text of the lines of LensDistortion's analysis, with no
+# host (tests/lensdistortion/functional).
+########################################################################
+if(BUILD_TESTING AND BUILD_MISC)
+  add_executable(functional_lensdistortion_lines tests/lensdistortion/functional/lines.cpp Distortion/LensLines.cpp)
+  foreach(_t functional_lensdistortion_lines)
+    set_target_properties(${_t} PROPERTIES CXX_STANDARD ${OFX_CXX_STANDARD} CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+    target_include_directories(${_t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${OFXMISC_SUPPORTEXT_DIR}
+      ${OFXMISC_SUPPORTEXT_DIR}/tests/cmake/common)
+    target_link_libraries(${_t} PRIVATE openfx::Support)
+    ofx_target_optflag(${_t})
+    add_test(NAME ${_t} COMMAND ${_t})
+  endforeach()
+endif()
+
+########################################################################
 # functional_matchgrade_idt_cxx17, _cxx20 (ctest, BUILD_TESTING): MatchGrade/tests/test_idt.cpp runs
 # MatchGrade's Match Different Clip (Pitié) code (MatchGradeIDT.cpp, MatchGradeRegrain.cpp), built as
 # C++17 and as C++20 with the plug-ins' code generation, on the synthetic cases of
