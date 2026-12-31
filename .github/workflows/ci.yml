@@ -397,7 +397,8 @@ jobs:
         # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), under a second;
         # MatchGrade's Pitie check against idt_reference.py, where NumPy is installed (Ubuntu, UCRT64, macOS), under a minute;
         # with hostDemo, MatchGrade's and Grain's buttons (functional_matchgrade_hostdemo,
-        # functional_grain_analyze_hostdemo), about 20 s
+        # functional_grain_analyze_hostdemo), about 20 s;
+        # GodRays' kernels against its CPU passes (functional_godrays_gpu_kernels), under a minute
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
       - name: Load test
         run: .github/tools/loadtest.sh install
@@ -432,8 +433,9 @@ jobs:
     # on PoCL about 10, smoke tests 4, plus the setup); a change to shared headers (a SupportExt bump)
     # misses the ccache (build about 11), and on a slow runner everything takes about 1.5 times as long
     # (build 17, render test 17, whose step limit is 25, GPU render test 15, smoke tests 10), so the job
-    # then takes about 62; 75, so that such a run isn't cancelled mid-test
-    timeout-minutes: 75
+    # then takes about 62, plus up to about 10 for GodRays' GPU renders (estimated); 90, so that such a
+    # run isn't cancelled mid-test
+    timeout-minutes: 90
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout branch
@@ -559,7 +561,8 @@ jobs:
         # MatchGrade's Pitie check against idt_reference.py, where NumPy is installed (Ubuntu, UCRT64, macOS), under a minute;
         # MatchGrade's OpenColorIO comparisons (functional_matchgrade_core), in this job only, under a second;
         # MatchGrade's and Grain's buttons on hostDemo (functional_matchgrade_hostdemo,
-        # functional_grain_analyze_hostdemo), about 20 s
+        # functional_grain_analyze_hostdemo), about 20 s;
+        # GodRays' kernels against its CPU passes (functional_godrays_gpu_kernels), under a minute
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
       - name: Tests on openfx's ofxh module (tests/nuke/test_sampler.py, test_gridwarp_host.py)
         # the Samples curves, Sampler's only output, which no render shows, against the reference
@@ -616,17 +619,17 @@ jobs:
           .github/tools/rendertest.sh -j "$(( $(nproc) / 2 > 1 ? $(nproc) / 2 : 1 ))" install
       - name: GPU render test (OpenCL on PoCL)
         # The plug-ins that render with OpenCL (Blur 5, Laplacian 5, Sharpen 5, Soften 5, ErodeBlur 5, ErodeCImg 3
-        # and DilateCImg 3, Transform 2, TransformMasked 2, CornerPin 2, CornerPinMasked 2, Card3D 2 and Reformat 3;
-        # the other cases of these plug-ins render on the CPU), rendered again with hostDemo
+        # and DilateCImg 3, Transform 2, TransformMasked 2, CornerPin 2, CornerPinMasked 2, Card3D 2, Reformat 3 and
+        # GodRays 2; the other cases of these plug-ins render on the CPU), rendered again with hostDemo
         # --gpu=opencl on PoCL's CPU device, which runs the same OpenCL C kernels as a GPU: each float output within a
         # relative 1e-5 (absolute floor 1e-6) of the CPU render, with the same NaN and infinities
-        # (RENDERTEST_GPU=opencl); about 10 minutes. RENDERTEST_GPU_MIN: the renders that the GPU path
+        # (RENDERTEST_GPU=opencl); up to about 17 minutes (estimated). RENDERTEST_GPU_MIN: the renders that the GPU path
         # handles here; fewer would mean that it declined some, whose CPU retries compare equal
         timeout-minutes: 30
         env:
           RENDERTEST_GPU: opencl
-          RENDERTEST_GPU_MIN: 440
-          RENDERTEST_ONLY: ^(CImgBlur|CImgLaplacian|CImgSharpen|CImgSoften|ErodeBlur|CImgErode|CImgDilate|Transform|TransformMasked|CornerPin|CornerPinMasked|Card3D|Reformat)( |$)
+          RENDERTEST_GPU_MIN: 508
+          RENDERTEST_ONLY: ^(CImgBlur|CImgLaplacian|CImgSharpen|CImgSoften|ErodeBlur|CImgErode|CImgDilate|Transform|TransformMasked|CornerPin|CornerPinMasked|Card3D|Reformat|GodRays)( |$)
           OMP_NUM_THREADS: 2
         run: |
           .github/tools/rendertest.sh -j "$(( $(nproc) / 2 > 1 ? $(nproc) / 2 : 1 ))" install
@@ -801,7 +804,8 @@ jobs:
         # the per-pixel formulas that a render can't reach (tests/formulas, BUILD_TESTING), under a second;
         # MatchGrade's Pitie check against idt_reference.py, where NumPy is installed (Ubuntu, UCRT64, macOS), under a minute;
         # with hostDemo, MatchGrade's and Grain's buttons (functional_matchgrade_hostdemo,
-        # functional_grain_analyze_hostdemo), about 20 s
+        # functional_grain_analyze_hostdemo), about 20 s;
+        # GodRays' kernels against its CPU passes (functional_godrays_gpu_kernels), under a minute
         run: ctest --test-dir build -R '^functional_' --output-on-failure --no-tests=error
       - name: Load test
         run: |

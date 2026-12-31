@@ -6,7 +6,8 @@ GodRays averages an image over a range of transforms that go from no transform t
 position, the copies streak away from it as crepuscular rays, and translated or rotated, they make a directional or a
 spin blur. Each copy is darkened from From Color towards To Color as it gets further along the range. Version 2 builds
 the $2^{\text{Steps}}$ copies in Steps passes, each averaging the previous image with a transformed copy of itself;
-version 1, kept for old projects, samples the source through every transform at each output pixel.
+version 1, kept for old projects, samples the source through every transform at each output pixel. Version 2 also
+renders on the GPU, with OpenCL and Metal.
 
 ## Summary
 
@@ -37,22 +38,26 @@ of its transformed copy for the next ones. With Black Outside, each image is bla
 pixels repeat. Only the part of each image that the next pass reads for the render window is computed, and the
 region of interest on the source is the part of the first image that the passes need.
 
+On a host that renders with OpenCL or Metal, version 2 makes the same passes on the GPU, within a relative $10^{-5}$ of
+the CPU's result. Only the widest filters stay on the CPU, which is as fast for them.
+
 Version 1 renders the same average directly: at each output pixel, it samples the source through each of the $N$
 inverse transforms, filters each sample over its own footprint, and takes the mean, or with Max the largest. Its
 colors are a power mean of From Color and To Color in the gamma space, as in the releases before version 2.
 
 ## Introduction
 
-This document follows the code of [`GodRays.cpp`](GodRays.cpp). It starts with the transform, since every other stage
-works with its fractional powers, and continues with the colors of the intermediate images, which depend only on the
-amounts. The next sections follow a version 2 render in the order it runs: the plan of the passes and of the regions
-to compute, the first image, the passes themselves (with their sampling and filters), and the output. Version 1 comes
-after, as a variant of the same average with another renderer. The regions that the host asks for (the region of
-definition and the regions of interest) come next, since they reuse the plan. The last sections cover the edge cases,
-the cost, a port to the GPU, and the known differences from the reference host, and the references close the document.
-The figures are made by [`doc/figures.py`](doc/figures.py), a standard-library Python script that reimplements the
-formulas on one row. It writes each figure as an SVG, its source, and renders it with `rsvg-convert` to the PNG shown
-here.
+This document follows the code of [`GodRays.cpp`](GodRays.cpp) and of [`GodRaysPasses.h`](GodRaysPasses.h), which has
+the passes of version 2; the render on the GPU is in [`GodRaysGPU.h`](GodRaysGPU.h) and
+[`GodRaysKernels.h`](GodRaysKernels.h). It starts with the transform, since every other stage works with its fractional
+powers, and continues with the colors of the intermediate images, which depend only on the amounts. The next sections
+follow a version 2 render in the order it runs: the plan of the passes and of the regions to compute, the first image,
+the passes themselves (with their sampling and filters), and the output. Version 1 comes after, as a variant of the same
+average with another renderer. The regions that the host asks for (the region of definition and the regions of interest)
+come next, since they reuse the plan. The last sections cover the edge cases, the cost, the render of version 2 on the
+GPU, and the known differences from the reference host, and the references close the document. The figures are made by
+[`doc/figures.py`](doc/figures.py), a standard-library Python script that reimplements the formulas on one row. It
+writes each figure as an SVG, its source, and renders it with `rsvg-convert` to the PNG shown here.
 
 ```mermaid
 flowchart LR
@@ -75,14 +80,14 @@ flowchart LR
 The graph shows the two renderers side by side. In version 2, the transform gives the inverse transform of each pass
 and the plan, the colors give the ratio of each pass, and the passes run one after the other on an intermediate
 buffer before the output stage. Version 1 takes the same transform and its own colors, and goes from the source to
-the output in one pass over the pixels. [`renderInternalForBitDepth`](GodRays.cpp#L2119-L2156) picks the renderer by
+the output in one pass over the pixels. [`renderInternalForBitDepth`](GodRays.cpp#L1517-L1554) picks the renderer by
 the major version of the instance.
 
 ## 1. The transform and its fractional powers
 
 Everything in GodRays is expressed with the fractional powers of one transform, so this is where the description
-starts. [`getTransformParams`](GodRays.cpp#L798-L841) reads the parameters into a
-[`GodRaysTransform`](GodRays.cpp#L698-L709): the center $c$, the translation $t$, the scale $(s_x, s_y)$, the
+starts. [`getTransformParams`](GodRays.cpp#L813-L856) reads the parameters into a
+[`GodRaysTransform`](GodRays.cpp#L713-L724): the center $c$, the translation $t$, the scale $(s_x, s_y)$, the
 rotation $\theta$ (in degrees), the skews $(k_x, k_y)$ and their order. The full transform maps a point $x$ to
 
 ```math
@@ -91,11 +96,11 @@ M(x) = c + t + L\,(x - c),
 
 where $L$ is the $2\times2$ linear part made of the scale, the rotation and the skews. Version 2 counts a negative
 Scale as its absolute value, and a Scale whose magnitude is below $10^{-5}$ (0 included) as $10^{-5}$
-([`kGodRaysScaleMin`](GodRays.cpp#L204)). The geometric interpolation of the scale has no limit at 0, since
+([`kGodRaysScaleMin`](GodRays.cpp#L209)). The geometric interpolation of the scale has no limit at 0, since
 every intermediate scale $s^{k/N}$ tends to 0 with $s$, so any floor is a choice; this one keeps the copies of a
 Scale of 0 close to those of the reference renders (the last section says how close).
 
-[`godRaysInterpolate`](GodRays.cpp#L714-L748) gives the linear part $L_a$ at the amount $a$: the scale $s^a$ along
+[`godRaysInterpolate`](GodRays.cpp#L729-L763) gives the linear part $L_a$ at the amount $a$: the scale $s^a$ along
 each axis (geometric), the rotation $`a\,\theta`$ and the skews $`a\,k_x`$ and $`a\,k_y`$. Version 1 interpolates a Scale
 of 0 or less linearly instead, as $`1 + (s - 1)\,a`$, so that its rays go through the light. The translation cannot be
 interpolated linearly as well, because the copies would then drift away from the spiral or the zoom that the other
@@ -107,22 +112,22 @@ M^a(x) = c + t_a + L_a\,(x - c), \qquad t_a = J(a)\,J(1)^{-1}\,t, \qquad J(a) = 
 
 which is exact where $u \mapsto L_u$ is a one-parameter group (a rotation with a uniform scale, a scale alone, a skew
 alone), and a smooth interpolation for the other combinations. Without rotation, scale or skew, $L_u$ is the
-identity, $`J(a) = a\,I`$, and the translation grows linearly. [`godRaysLinearPartIntegral`](GodRays.cpp#L763-L784)
+identity, $`J(a) = a\,I`$, and the translation grows linearly. [`godRaysLinearPartIntegral`](GodRays.cpp#L778-L799)
 computes $J(a)$ with Simpson's rule over $n$ intervals, where
-[`godRaysIntegralIntervals`](GodRays.cpp#L753-L759) takes 64 intervals per turn of the rotation, at least 64 and at
+[`godRaysIntegralIntervals`](GodRays.cpp#L768-L774) takes 64 intervals per turn of the rotation, at least 64 and at
 most 4096, since the integrand is smooth over each turn.
-[`getFractionalTranslate`](GodRays.cpp#L850-L883) then solves for $`J(1)^{-1}\,t`$; $J(1)$ is the same for every
+[`getFractionalTranslate`](GodRays.cpp#L865-L898) then solves for $`J(1)^{-1}\,t`$; $J(1)$ is the same for every
 copy of a render, so it is cached. Where $J(1)$ is singular, which happens for whole turns without a scale, the
 translation stays linear in $a$.
 
-[`getInverseTransformCanonical`](GodRays.cpp#L887-L912) puts the pieces together and returns the inverse of $M^a$
+[`getInverseTransformCanonical`](GodRays.cpp#L902-L927) puts the pieces together and returns the inverse of $M^a$
 (or $M^a$ itself with Invert), in canonical coordinates. The renderers turn it into pixel coordinates at the render
 scale.
 
 ## 2. The colors of the intermediate images
 
 Once the amounts are known, each one gets a color, and that color is what turns a blur into rays that fade. For one
-component, with From Color $c_1$, To Color $c_2$ and Gamma $\gamma$, [`godRaysColor`](GodRays.cpp#L212-L219) gives
+component, with From Color $c_1$, To Color $c_2$ and Gamma $\gamma$, [`godRaysColor`](GodRaysPasses.h#L63-L70) gives
 the color at the amount $t$ as
 
 ```math
@@ -142,25 +147,25 @@ for Gamma 1, about 3 % for Gamma 2. A Gamma of 0 or less takes the limit, a floo
 Because the colors are geometric, the color of a sum of amounts is the product of the ratios:
 $\mathrm{col}(a+b) / \mathrm{col}(0) = (\mathrm{col}(a)/\mathrm{col}(0)) \cdot (\mathrm{col}(b)/\mathrm{col}(0))$.
 Version 2 relies on
-this. [`godRaysPassColors`](GodRays.cpp#L1693-L1708) gives the color $\mathrm{col}(0)$ (From Color) that multiplies
+this. [`godRaysPassColors`](GodRaysPasses.h#L567-L582) gives the color $\mathrm{col}(0)$ (From Color) that multiplies
 the source, and for each pass $i$ the ratio $r_i = \mathrm{col}(2^{-(i+1)}) / \mathrm{col}(0)$ that multiplies its
 transformed copy.
 
 ## 3. The plan: passes, boxes and regions
 
 With the transform and the colors in hand, a version 2 render first decides what to compute.
-[`renderRecursive`](GodRays.cpp#L1962-L2025) reads the parameters once
-([`getRenderParams`](GodRays.cpp#L1878-L1918), into
-[`GodRaysRenderParams`](GodRays.cpp#L1672-L1687)), including Black Outside, which a host that folds the edge
-handling of upstream transforms may override ([`getBlackOutside`](GodRays.cpp#L995-L1005)).
+[`renderRecursive`](GodRays.cpp#L1287-L1343) reads the parameters once
+([`getRenderParams`](GodRays.cpp#L1231-L1271), into
+[`GodRaysRenderParams`](GodRaysPasses.h#L546-L561)), including Black Outside, which a host that folds the edge
+handling of upstream transforms may override ([`getBlackOutside`](GodRays.cpp#L1010-L1020)).
 
-[`getPasses`](GodRays.cpp#L1634-L1656) gives the inverse transform $H_i$ of each pass $i = 0, \dots, S-1$, where
-$S$ is the number of passes ([`getRecursiveSteps`](GodRays.cpp#L1660-L1669): Steps within $[0, 30]$): $H_i$ is the
+[`getPasses`](GodRays.cpp#L1192-L1214) gives the inverse transform $H_i$ of each pass $i = 0, \dots, S-1$, where
+$S$ is the number of passes ([`getRecursiveSteps`](GodRays.cpp#L1218-L1227): Steps within $[0, 30]$): $H_i$ is the
 inverse of $M^{2^{-(i+1)}}$ in pixels at the render scale, from the largest amount, $1/2$, to the smallest,
-$1/2^S$. [`godRaysSourceBox`](GodRays.cpp#L1923-L1947) gives the box $B_0$ of the first image, the source's region
+$1/2^S$. [`godRaysSourceBox`](GodRaysPasses.h#L793-L817) gives the box $B_0$ of the first image, the source's region
 of definition, or, when the host attached a transform to the source, the box of the transformed source.
 
-[`godRaysPlanRegions`](GodRays.cpp#L1334-L1388) then fills the [`GodRaysPlan`](GodRays.cpp#L1319-L1328) in two
+[`godRaysPlanRegions`](GodRaysPasses.h#L231-L285) then fills the [`GodRaysPlan`](GodRaysPasses.h#L216-L225) in two
 sweeps. Forwards, the box of each image is the union of the previous box and of its image through the pass,
 $B_{i+1} = B_i \cup M^{2^{-(i+1)}}(B_i)$: this is where image $i+1$ can be non-zero, or where its edge pixels are
 defined without Black Outside. Backwards from the render window, the region $R_i$ of each image to compute is what
@@ -170,9 +175,9 @@ proportional to the render window, and the region of interest on the source (sec
 
 ## 4. The first image
 
-The plan gives the region $R_0$ of the first image, which [`godRaysFillImage0`](GodRays.cpp#L1714-L1759) fills with
+The plan gives the region $R_0$ of the first image, which [`godRaysFillImage0`](GodRaysPasses.h#L588-L633) fills with
 the source times From Color, $`I_0 = \mathrm{col}(0)\,\mathrm{Src}`$, in a float buffer
-([`GodRaysBuffer`](GodRays.cpp#L1177-L1202)). The pixels are copied, black where the host gave an image smaller than
+([`GodRaysBuffer`](GodRaysPasses.h#L74-L99)). The pixels are copied, black where the host gave an image smaller than
 the region asked for. When the host attached a transform to the source, the source is filtered through its inverse
 over the footprint, as version 1 samples it, so that the passes start from the image that this effect sees. Both
 sample through [`godRaysSampleFootprint`](GodRaysSample.h#L40-L62): the filter of the footprint linearized at the
@@ -183,7 +188,7 @@ holds the pixel, so that a render in tiles gives the same image as a render in o
 ## 5. The passes
 
 The passes are the heart of version 2. Pass $i$ computes the next image over its region $R_{i+1}$
-([`godRaysPass`](GodRays.cpp#L1766-L1828)):
+([`godRaysPass`](GodRaysPasses.h#L640-L702)):
 
 ```math
 I_{i+1}(x) = \tfrac12 \left( I_i(x) + r_i\, I_i\!\left(H_i\, x\right) \right),
@@ -214,18 +219,19 @@ The two curves are on top of each other: the largest difference is 0.0015, for a
 interpolating an interpolated image. With Max, each pass keeps the larger of its two terms instead of their mean,
 which gives the brightest of the copies, again up to the interpolation.
 
-Each sample $`I_i(H_i\,x)`$ comes from [`godRaysSample`](GodRays.cpp#L1549-L1630), which filters the intermediate
-image along the row of the output, the way a transform samples its source: the derivative $J$ of the sample
-position over the output position gives the width of the footprint along the row and across it, and the taps of
-the Filter parameter are laid out along the row and then across, on a line that follows the slope of the
-transformed row. [`godRaysPassTaps`](GodRays.cpp#L1420-L1436) gives the taps along one axis: the filter's kernel
-evaluated at the exact distance of each pixel center, widened by the width of the footprint where the pass scales
-the image down (up to 64 pixels). [`godRaysNearBox`](GodRays.cpp#L1401-L1414) moves a position far beyond the box
-to just beyond it, where every tap reads the same edge pixel or black, so that the pixel indices stay small.
-Impulse takes the nearest pixel along the row, then on the line across. With a clamping filter, the result is
-clamped to the range of the pixels read.
+Each sample $`I_i(H_i\,x)`$ comes from [`godRaysSample`](GodRaysPasses.h#L462-L543), which filters the intermediate
+image along the row of the output, the way a transform samples its source: the derivative $J$ of the sample position
+over the output position gives the width of the footprint along the row and across it, and the taps of the Filter
+parameter are laid out along the row and then across, on a line that follows the slope of the transformed row.
+[`godRaysPassTaps`](GodRaysPasses.h#L324-L349) gives the taps along one axis: the filter's kernel evaluated at the exact
+distance of each pixel center, widened by the width of the footprint where the pass scales the image down (up to 64
+pixels). [`godRaysNearBox`](GodRaysPasses.h#L297-L310) moves a position far beyond the box to just beyond it, where
+every tap reads the same edge pixel or black, so that the pixel indices stay small. Impulse takes the nearest pixel
+along the row, then on the line across. With Deringing, the sum across for each tap along the row is clamped to the
+range of the pixels it read, then the sum along the row to the range of those sums. A tap whose normalized weight is
+below $10^{-8}$ is not read.
 
-Box is not a kernel but a coverage: [`godRaysBoxTaps`](GodRays.cpp#L1275-L1302) weights each pixel $[j, j+1)$ by
+Box is not a kernel but a coverage: [`godRaysBoxTaps`](GodRaysPasses.h#L172-L199) weights each pixel $[j, j+1)$ by
 the length of its overlap with the footprint $[f - w/2, f + w/2]$, where $f$ is the sample position and $w$ the
 width of the footprint along the axis, and normalizes the weights. The two figures below compare the taps of
 Impulse, Bilinear and Box at the same position, for a footprint half a pixel wide (the pass magnifies) and two pixels
@@ -242,24 +248,24 @@ width 0 takes the pixel that contains the position.
 
 ## 6. The output
 
-After the last pass, [`godRaysWriteOutput`](GodRays.cpp#L1832-L1874) writes the image $I_S$ over the render window:
+After the last pass, [`godRaysWriteOutput`](GodRaysPasses.h#L706-L748) writes the image $I_S$ over the render window:
 black beyond its box with Black Outside, its edge pixels without. The result is then masked and mixed with the
 source, and the channels that are not processed (the R, G, B and A checkboxes) are the source's.
 
 ## 7. Version 1
 
 Version 1 renders the same average without passes, and its code path is separate. Its
-[`setupAndProcess`](GodRays.cpp#L1057-L1172) builds the $N$ inverse transforms with
-[`getTransformsV1`](GodRays.cpp#L1032-L1055), at most $2^{20}$ of them, composes them with the transform that the host
-attached to the source ([`godRaysComposeWithSource`](GodRays.cpp#L1009-L1028)), and gives them to the processor
-([`GodRaysProcessor`](GodRays.cpp#L312-L472)). With several transforms,
-[`multiThreadProcessImagesSteps`](GodRays.cpp#L420-L454) samples the source through each one at every output pixel
-([`sampleSource`](GodRays.cpp#L359-L385), which filters it over the footprint of that transform), multiplies the sample
+[`setupAndProcess`](GodRays.cpp#L1072-L1187) builds the $N$ inverse transforms with
+[`getTransformsV1`](GodRays.cpp#L1047-L1070), at most $2^{20}$ of them, composes them with the transform that the host
+attached to the source ([`godRaysComposeWithSource`](GodRays.cpp#L1024-L1043)), and gives them to the processor
+([`GodRaysProcessor`](GodRays.cpp#L304-L464)). With several transforms,
+[`multiThreadProcessImagesSteps`](GodRays.cpp#L412-L446) samples the source through each one at every output pixel
+([`sampleSource`](GodRays.cpp#L351-L377), which filters it over the footprint of that transform), multiplies the sample
 by the color of that transform, and takes the mean, or with Max the largest; with a single transform,
-[`multiThreadProcessImagesNoBlur`](GodRays.cpp#L401-L417) samples it once, without a color.
-[`writePixel`](GodRays.cpp#L388-L398) does the mask, the mix and the channels.
+[`multiThreadProcessImagesNoBlur`](GodRays.cpp#L393-L409) samples it once, without a color.
+[`writePixel`](GodRays.cpp#L380-L390) does the mask, the mix and the channels.
 
-The colors of version 1 ([`godRaysColorV1`](GodRays.cpp#L226-L266)) start from a geometric ramp between From
+The colors of version 1 ([`godRaysColorV1`](GodRays.cpp#L218-L258)) start from a geometric ramp between From
 Color and To Color over its transforms, each color at least 0.001, and reinterpret it in the gamma space as a power
 mean of From Color and To Color, as in the releases before version 2. For a Gamma near 0, the power mean is replaced
 by its limit, the geometric mean, and an overflow is avoided by computing the mean relative to the larger color.
@@ -268,7 +274,7 @@ by its limit, the geometric mean, and an overflow is avoided by computing the me
 
 The region of definition is the one that Transform3x3Plugin, the base class, computes for a directional blur: the
 source's region swept by the transforms of the amounts from 0 to 1, with the margins of the filter where Black
-Outside is on. In version 2, [`getRegionsOfInterest`](GodRays.cpp#L2038-L2117) asks for the region $R_0$ of the plan
+Outside is on. In version 2, [`getRegionsOfInterest`](GodRays.cpp#L1436-L1515) asks for the region $R_0$ of the plan
 of section 3 for the region of interest, one pixel larger (for a transform that the host may attach to the source),
 over both a frame and a field, since the field is not known there. With a mask, a Mix below 1 or some channels
 only, the region of interest is added, since the output mixes with the source there. Version 1 asks for what its
@@ -289,7 +295,7 @@ the plug-in does.
   rounding), and version 1 renders at most $2^{20}$ transforms.
 - **An identity transform**: every intermediate image is the source, so the output is the source times the mean of
   the colors (with Max, the largest); the effect is an identity only when the colors are 1
-  ([`isIdentity`](GodRays.cpp#L625-L693)).
+  ([`isIdentity`](GodRays.cpp#L640-L708)).
 - **A transform that sends a point behind the camera or to infinity**: the sample is black; a box whose corner goes
   there, or beyond the int range, is replaced by the box it came from, and a pass whose region cannot be computed
   samples nothing.
@@ -302,86 +308,100 @@ the plug-in does.
 
 ## Cost
 
-Version 2 runs $S$ passes over regions slightly larger than the render window, each pixel reading one transformed
-sample whose taps grow with the width of the footprint: the cost is about $S$ times the area times the taps, and it
-does not depend on how far the rays reach. Version 1 reads $N = 2^S$ filtered samples of the source at each output
-pixel, so it doubles with each step, and a small Scale makes each sample a wide footprint. On a 1920×1080 image with
-Steps 5, a Scale of 0 took 1.4 s in version 2 against 11 s in version 1, and a Scale of 0.5 took 1.4 s against 2.4 s
-(on the machine used for the tests, with the same filter). The intermediate buffers hold two float images of the
-largest region, and $J(1)$ is computed once per render.
+Version 2 runs $S$ passes over regions slightly larger than the render window, each pixel reading one transformed sample
+whose taps grow with the width of the footprint: the cost is about $S$ times the area times the taps, and it does not
+depend on how far the rays reach. Version 1 reads $N = 2^S$ filtered samples of the source at each output pixel, so it
+doubles with each step, and a small Scale makes each sample a wide footprint. On a 1920×1080 RGBA float image with Steps
+5, Cubic and Black Outside, a Scale of 0 takes 0.10 s in version 2 against 0.26 s in version 1, and a Scale of 0.5 takes
+0.08 s against 0.20 s, with 8 threads on an Apple M5 Pro. Without Black Outside, a Scale of 0 is much slower (18 s),
+because every pixel of the first pass then averages the widest footprint. The intermediate buffers hold two float images
+of the largest region, and $J(1)$ is computed once per render.
 
-## Porting to the GPU
+## On the GPU
 
-The [cost](#cost) of version 2 is $S$ passes over regions close to the render window, and every pass is a gather: each
-output pixel of a pass reads the previous image at its own position and at one transformed position, and nothing else.
-That is the best case for a GPU, so a port is possible, and it is worth it for version 2, whose passes are all of its
-cost and run the same arithmetic at every pixel. Version 1 is a poor fit and not worth porting: each output pixel
-reads $N = 2^S$ filtered samples, up to $2^{20}$, so the GPU would only make a slow renderer faster for old projects,
-and it would double the code to keep in step with the CPU.
+On a host that renders with OpenCL or Metal, version 2 runs the same render on the GPU, for all its parameters but the
+widest filters, which stay on the CPU (see the cost cap below). Its passes suit a GPU: each pixel of a pass reads the
+previous image at its own position and around one transformed position, and writes nothing else. Version 1 stays on the
+CPU: each of its output pixels reads up to $2^{20}$ filtered samples, and it is only there for old projects. The kernels
+are written in the dialect of SupportExt's GPU layer ([SupportExt/doc/gpu-layer.md](../SupportExt/doc/gpu-layer.md)),
+one source that is OpenCL C, the Metal Shading Language, and C++ for the tests.
 
 ```mermaid
 flowchart LR
-    cpu["CPU: transform, colors, plan"] --> img0["image 0 into buffer A"]
+    cpu["CPU, in double: transforms, colors, plan"] --> img0["image 0, into buffer A"]
     img0 --> pass["pass: read A, write B, swap"]
     pass -- Steps times --> pass
     pass --> out["output: mask, mix, channels"]
 ```
 
-The first three stages stay on the CPU: [`getPasses`](GodRays.cpp#L1634-L1656),
-[`godRaysPassColors`](GodRays.cpp#L1693-L1708) and [`godRaysPlanRegions`](GodRays.cpp#L1334-L1388) compute a handful
-of matrices, ratios and boxes per render, in double, and the GPU only needs their results as constants: for each pass,
-the $3\times3$ inverse transform $H_i$, the ratio $r_i$, the boxes $B_i$ and the region $R_{i+1}$ to compute. The
-first image ([`godRaysFillImage0`](GodRays.cpp#L1714-L1759)) is one thread per pixel, a copy times From Color, or a
-filtered read through the inverse of a transform that the host attached to the source. Each pass
-([`godRaysPass`](GodRays.cpp#L1766-L1828)) is one thread per pixel of $R_{i+1}$, reading buffer A and writing buffer
-B, and the two float buffers of the CPU code become two device buffers or textures, swapped after each pass: $S + 2$
-dispatches in all, with no intermediate image beyond those two. A pass reads its pixel once and its transformed sample
-through [`godRaysSample`](GodRays.cpp#L1549-L1630), whose taps, computed per pixel from the derivative $J$, cover up
-to 64 pixels along each axis where the pass scales down. Neighbouring threads read neighbouring pixels, since $H_i$ is
-close to the identity, so the reads are cache-friendly without shared-memory tiles; a tile would only help the widest
-footprints. The output ([`godRaysWriteOutput`](GodRays.cpp#L1832-L1874)) is one more per-pixel pass, or it can be
-folded into the last one.
+The transforms, the colors and the plan of sections 1 to 3 are a handful of matrices, ratios and boxes per render. They
+stay on the CPU, in double, and [`GodRaysGPU.h`](GodRaysGPU.h) turns them into the parameters of the kernels. Three
+kernels do the rest, each the twin of a function of the CPU render. [`godRaysGPUImage0`](GodRaysKernels.h#L138-L172)
+makes the first image, a copy times From Color, or a filtered read where the host attached a transform to the source.
+[`godRaysGPUPass`](GodRaysKernels.h#L375-L413) makes one pass, over the region that the plan gives it.
+[`godRaysGPUOutput`](GodRaysKernels.h#L418-L450) masks, mixes and writes the output.
+[`renderGPU`](GodRays.cpp#L1349-L1414) launches them in that order.
 
-The precision needs are those of the CPU code, which already keeps its images in float. The transforms are built in
-double on the CPU and only their float values reach the GPU; positions of a few thousand pixels keep better than
-$10^{-3}$ pixel in float, well below the tolerance of the tests. The kernel's taps and the sums are float too. No pass
-needs atomics, so the result is deterministic on one device; it differs from the CPU only by the order and the fusion
-of float operations. The NaN rule of the passes (a NaN position is black) relies on a comparison that fast-math
-compilers remove: the kernels must be built without CUDA's `--use_fast_math`, with Metal's fast math turned off (it is
-on by default in the Metal compiler), and without OpenCL's `-cl-fast-relaxed-math` or `-cl-finite-math-only`.
+The memory does not depend on Steps: two float images over the smallest rectangle that contains all the regions, which
+the passes read and write in turn.
 
-Of the four APIs, OpenGL fits this plug-in with the least code: each pass is a fragment shader drawn over $R_{i+1}$
-into a float framebuffer, reading the previous texture with `texelFetch` (OpenGL 3.0), and the swap is a change of
-framebuffer. No pass needs compute shaders, which OpenGL only has from 4.3, beyond the 4.1 of macOS. CUDA, Metal and
-OpenCL take the same kernel as a compute dispatch over buffers. In every API, the sampling must stay the plug-in's
-own: the hardware bilinear filter of a texture sampler computes its weights in fixed point, with as few as 8 bits of
-fraction, and it knows neither the plug-in's kernels nor its widening, so the kernel reads exact pixels and weights
-them itself, and Black Outside and the repeated edges are explicit tests against the box rather than sampler address
-modes. The kernel is plain arithmetic on floats, so one source in a C subset, with a few macros for the address spaces
-and the thread index, can serve CUDA, OpenCL C and the Metal Shading Language; GLSL needs its own small wrapper around
-the same functions. OpenGL is the API to target first, since this repository already builds OpenGL renders (Shadertoy)
-and it needs no new build dependency, and Metal next, for macOS hosts that offer only the buffer APIs.
+A GPU that also draws the screen must not be held by one long launch, and a pass that scales down can read a hundred
+thousand pixels for each of its own, since the widened filter spans up to 258 pixels along each axis. The regions are
+thus cut into bands of rows, or of parts of rows, that read at most $2^{27}$ pixels each
+([`godRaysGPUPassBands`](GodRaysGPU.h#L263-L286)). The longest launches took about 0.1 s on the Apple M5 Pro of the
+table below, and up to 0.3 s on an NVIDIA Tesla T4. Windows resets a GPU that is held for 2 s, so a GPU about 7 times
+slower than the T4 could be reset by the widest filters. This is an estimate, since no such GPU was measured. Smaller
+bands would hardly be shorter, and much slower: a band also needs thousands of pixels, or most of the GPU's cores wait.
+For the widest filters, both can't hold at once. A render with a pass whose pixels read more than $2^{15}$ pixels each
+([`godRaysGPUCanRender`](GodRaysGPU.h#L170-L182)) is therefore refused before it launches anything, and the host renders
+it on the CPU, which is as fast there on the M5 Pro: at the cap, 0.76 s on the GPU and 0.65 s with 8 CPU threads for a
+240×135 image with Mitchell, Deringing and a rotation. This cost cap is reached by the filters of radius 2 (Keys, Simon,
+Rifman, Mitchell, Parzen and Notch) when a pass widens them by more than about 45 along both axes, that is for a Scale
+below about 0.0005. The passes are submitted without waiting for the GPU, so an abort only stops the ones that are not
+submitted yet.
 
-On the OFX side, the plug-in declares the APIs it was built with on its descriptor:
-`kOfxImageEffectPropOpenGLRenderSupported` ("true", never "needed"), `kOfxImageEffectPropCudaRenderSupported` with
-`kOfxImageEffectPropCudaStreamSupported`, `kOfxImageEffectPropMetalRenderSupported` and
-`kOfxImageEffectPropOpenCLRenderSupported`, all from OFX 1.5. In a render action, the host says which one it chose
-with `kOfxImageEffectPropOpenGLEnabled`, `kOfxImageEffectPropCudaEnabled`, `kOfxImageEffectPropMetalEnabled` or
-`kOfxImageEffectPropOpenCLEnabled`, and passes the queue to use in `kOfxImageEffectPropCudaStream`,
-`kOfxImageEffectPropMetalCommandQueue` or `kOfxImageEffectPropOpenCLCommandQueue`; the plug-in enqueues its passes
-there and does not wait for them. With OpenGL, the images are textures (`kOfxImageEffectPropOpenGLTextureIndex` and
-`kOfxImageEffectPropOpenGLTextureTarget`), and the shader programs are built in `kOfxActionOpenGLContextAttached` and
-freed in `kOfxActionOpenGLContextDetached`. The CPU path stays, and `kOfxImageEffectPropCPURenderSupported` (OFX
-1.5.1) stays at its default, "true": it is the render on hosts without these APIs, OFX 1.4 hosts among them, which
-never set the enabled properties. Version 1 has a descriptor of its own, which declares no GPU API and keeps rendering
-on the CPU. Natron's 2.6 branch renders OFX plug-ins with Metal, CUDA, OpenCL and OpenGL, tried in that order when a
-plug-in supports several, and on the CPU otherwise. The plug-in has no OpenGL render today, so there is nothing to
-reuse but the plumbing of the plug-ins that have one.
+The GPU has no double, so the precision needs care. The CPU computes the positions, the widths of the filters and the
+sums in double, and stores each image in float. The kernels compute them as pairs of floats, about 48 bits, round each
+normalized weight and each stored value once to float, and handle a sum that overflows, or that meets an infinity or a
+NaN, so that it ends in the same kind of value as the CPU's sum. The color ratio of a pass may be beyond the float
+range, when a color is very small, so it is passed as a pair of floats and a power of two. The result is within a
+relative $10^{-5}$ of the CPU render, or $10^{-6}$ for small values, with NaN and the infinities at the same pixels,
+except at the ties described below. The [functional test](../tests/godrays/functional/gpu_kernels.cpp), which runs the
+kernels as C++ against the CPU's passes over every filter and option, finds at most a third of that tolerance (for
+images with very large values, the tolerance is relative to the largest value of the image, which the sums also
+contain). A render on one device always gives the same result, because no kernel sums across pixels.
 
-The port is of medium size: one kernel for the first image, one for the passes with the five filters, and one for the
-output, plus the OFX plumbing of each API and its tests against the CPU renders. The order is the pass kernel with
-Bilinear first, since it is all of the cost, then the other filters, Max and the edge rules, then the first image with
-a transform attached to the source, and the output last.
+Rounding matters more where it decides whether a pixel is read. A tap at a zero of the filter's kernel, for instance on
+the row of a Center at the middle of a pixel, has a weight that is 0 or a rounding residue, and Deringing, a NaN or an
+infinity would make the difference visible. Both renders therefore take a normalized weight below $10^{-8}$ as 0
+([`kGodRaysMinWeight`](GodRaysPasses.h#L317)). Such ties remain in the first image, when the host attached a transform
+to the source: a Transform of scale 3 before GodRays puts many positions at the center of a source pixel, where rounding
+chooses a side. With Mitchell and Deringing, the range then comes from the pixel's left or right neighbor, and the two
+renders can differ by up to a ninth of the source's range. With any filter but Impulse, a NaN or an infinity in a
+neighbor may also count in one render and not in the other. The functional test checks that each such difference is the
+other side of a tie, and that only the tied pixels differ.
+
+The table gives the time of a render of a 1920×1080 RGBA float image with 5 passes, by the test host hostDemo, on an
+Apple M5 Pro: the CPU with 8 threads, and the GPU with Metal. The GPU times include the copies of the source and of the
+output between the host and the GPU, which are most of the 25 ms without a pass, and which a host that keeps its images
+on the GPU does not make.
+
+| Parameters | CPU | GPU, with the copies |
+| --- | ---: | ---: |
+| Steps 0 (no pass) | 18 ms | 25 ms |
+| Scale 0.5, Impulse | 36 ms | 37 ms |
+| Scale 0.5, Box | 72 ms | 47 ms |
+| Scale 0.5, Cubic | 80 ms | 47 ms |
+| Scale 2, Cubic | 79 ms | 45 ms |
+| Scale 0.5, Rotate 20, Mitchell | 182 ms | 95 ms |
+| Scale 0.5, Rotate 20, Mitchell, Deringing | 299 ms | 109 ms |
+| Scale 0.5, Rotate 20, Mitchell, Steps 10 | 348 ms | 157 ms |
+| Scale 0.01, Mitchell, Black Outside off | 2.2 s | 0.64 s |
+| Scale 0, Cubic, Black Outside off | 18 s | 6.8 s |
+
+The two last rows are among the most expensive renders: without Black Outside, every pixel of the first pass averages a
+wide footprint. The first render also waits for the driver to build the kernels. That takes about 1 s with Metal, but
+one to two minutes with NVIDIA's OpenCL driver on a Tesla T4, which then keeps the result on disk for the next sessions.
 
 ## Known differences from the reference host
 

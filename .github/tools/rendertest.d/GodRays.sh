@@ -143,3 +143,46 @@ tests+=(
     "GodRays mask -0.5|net.sf.openfx.GodRays|filter|float|mean=0.5,0.5,0.5,0.5||-i Source=checker:16 -i Mask=solid:-0.5,-0.5,-0.5,-0.5 scale=0.7,0.7 --frames 0"
     "GodRays 1 gamma 0, mask 1.5|net.sf.openfx.GodRays|filter|float|mean=0.0635,0.146,0.215,0.2765||-m 1 -i Source=checker:16 -i Mask=solid:1.5,1.5,1.5,1.5 scale=0.7,0.7 fromColor=1,1,1,1 toColor=0.2,0.3,0.4,0.5 gamma=0,0,0,0"
 )
+# The GPU render of GodRays 2 (GodRaysKernels.h). With RENDERTEST_GPU=opencl or metal, rendertest.sh renders each float
+# render of this list again on the GPU and compares it with the CPU render: each sample within a relative 1e-5
+# (absolute floor 1e-6), with the same NaN and infinity class. These cases cover what the GPU renders: each filter with
+# a rotation and a scale of mergea.pfm's colours from -1 to 3 and alphas from -0.5 to 1.5; Deringing, Clamp, Max, Black
+# Outside off and Invert; a sampling along the columns (a rotation by about 90 degrees per pass); a source smaller than
+# the window; a pixel aspect ratio of 2, render scales and a field; a mask, its Invert and Fringe, Mix and the channels;
+# RGB and Alpha images; NaN and infinite samples (unnan.pfm's red is NaN and +inf on its left columns), also with taps
+# on the zeros of the filters. Version 1 renders on the CPU: its GPU render is a CPU one, which compares equal.
+_a="-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 center=125,116 scale=0.6,0.7 rotate=25 toColor=0.2,0.5,1.5,0.8"
+for _f in Impulse Box Bilinear Cubic Keys Simon Rifman Mitchell Parzen Notch; do
+    tests+=("GodRays GPU $_f|net.sf.openfx.GodRays|filter|float|nonconst||$_a filter=$_f --frames 0")
+done
+_m="-i Mask=file:cmmask.pfm+cmmask.alpha.pfm@80,90"
+tests+=(
+    "GodRays GPU deringing|net.sf.openfx.GodRays|filter|float|nonconst||$_a filter=Rifman deringing=1 --frames 0"
+    "GodRays GPU deringing black outside 0 max|net.sf.openfx.GodRays|filter|float|nonconst||$_a filter=Keys deringing=1 black_outside=0 max=1 --frames 0"
+    "GodRays GPU clamp invert|net.sf.openfx.GodRays|filter|float|nonconst||$_a filter=Rifman clamp=1 invert=1 --frames 0"
+    "GodRays GPU rotate 170 skew|net.sf.openfx.GodRays|filter|float|nonconst||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 center=125,116 scale=1.4,0.8 rotate=170 skewX=0.4 steps=3 --frames 0"
+    "GodRays GPU small source, black outside 0|net.sf.openfx.GodRays|filter|float|nonconst||$_a black_outside=0 gamma=2,1,1,1 --frames 0 --window 0,0,300,250"
+    "GodRays GPU PAR 2|net.sf.openfx.GodRays|filter|float|nonconst||$_a --par=2 --frames 0"
+    "GodRays GPU scale 0.5|net.sf.openfx.GodRays|filter|float|nonconst||-i Source=checker:5 scale=0.6,0.7 rotate=25 --scale 0.5 --frames 0"
+    "GodRays GPU scale 0.5,0.25|net.sf.openfx.GodRays|filter|float|nonconst||-i Source=checker:5 scale=0.6,0.7 rotate=25 filter=Box --scale 0.5,0.25 --frames 0"
+    "GodRays GPU field|net.sf.openfx.GodRays|filter|float|nonconst||$_a --field-order Source=lower --field-to-render lower --frames 0"
+    "GodRays GPU steps 0|net.sf.openfx.GodRays|filter|float|nonconst||$_a steps=0 --frames 0"
+    "GodRays GPU steps 12|net.sf.openfx.GodRays|filter|float|nonconst||$_a steps=12 --frames 0"
+    "GodRays GPU mask mix 0.5|net.sf.openfx.GodRays|general|float|nonconst||$_a $_m mix=0.5 --frames 0"
+    "GodRays GPU mask invert fringe, no alpha|net.sf.openfx.GodRays|general|float|nonconst||$_a $_m maskInvert=1 maskFringe=1 NatronOfxParamProcessA=0 --frames 0"
+    "GodRays GPU RGB|net.sf.openfx.GodRays|filter|float|nonconst+comps=RGB||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100#rgb center=125,116 scale=0.6,0.7 rotate=25 --frames 0"
+    "GodRays GPU Alpha|net.sf.openfx.GodRays|filter|float|nonconst+comps=Alpha||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100#alpha center=125,116 scale=0.6,0.7 rotate=25 --frames 0"
+    # a Center at a pixel's centre: taps fall on the zeros of the filters, and rounding must not decide whether they are
+    # read (kGodRaysMinWeight)
+    "GodRays GPU centered on a pixel, Rifman deringing|net.sf.openfx.GodRays|filter|float|nonconst||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 center=130.5,120.5 scale=0.5,0.5 filter=Rifman deringing=1 --frames 0"
+    "GodRays GPU centered on a pixel, Keys deringing|net.sf.openfx.GodRays|filter|float|nonconst||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 center=130.5,120.5 scale=0.7,0.7 filter=Keys deringing=1 --frames 0"
+    "GodRays GPU centered on a pixel, NaN and infinities Simon|net.sf.openfx.GodRays|filter|float|notidentity||--nonfinite-inputs -i Source=file:unnan.pfm center=34.5,24.5 scale=0.7,0.7 rotate=90 filter=Simon --frames 0"
+    "GodRays GPU centered on a pixel, NaN and infinities Keys|net.sf.openfx.GodRays|filter|float|notidentity||--nonfinite-inputs -i Source=file:unnan.pfm center=20.5,10.5 scale=0.7,0.7 rotate=90 filter=Keys --frames 0"
+    # the cost cap (kGodRaysGPUMaxPixelTaps): a filter 44 pixels wide renders on the GPU, one of 64 on the CPU, which a GPU
+    # render retries
+    "GodRays GPU under the cost cap|net.sf.openfx.GodRays|filter|float|nonconst||$_a --window 110,105,140,125 black_outside=0 steps=1 filter=Mitchell deringing=1 scale=0.000516529,0.000516529 --frames 0"
+    "GodRays GPU over the cost cap|net.sf.openfx.GodRays|filter|float|nonconst||$_a --window 110,105,140,125 black_outside=0 steps=1 filter=Mitchell deringing=1 scale=0,0 --frames 0"
+    "GodRays GPU NaN and infinities|net.sf.openfx.GodRays|filter|float|notidentity||--nonfinite-inputs -i Source=file:unnan.pfm center=34,24 scale=0.7,0.7 rotate=10 --frames 0"
+    "GodRays GPU NaN and infinities Rifman deringing max|net.sf.openfx.GodRays|filter|float|notidentity||--nonfinite-inputs -i Source=file:unnan.pfm center=34,24 scale=0.7,0.7 rotate=10 filter=Rifman deringing=1 max=1 --frames 0"
+)
+unset _a _f _m
