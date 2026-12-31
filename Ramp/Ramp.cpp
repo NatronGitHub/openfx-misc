@@ -574,7 +574,9 @@ RampPlugin::setupAndProcess(RampProcessorBase &processor,
     bool doMasking = ( ( !_maskApply || _maskApply->getValueAtTime(args.time) ) && _maskClip && _maskClip->isConnected() );
     auto_ptr<const Image> mask(doMasking ? _maskClip->fetchImage(args.time) : 0);
     if (doMasking) {
-        checkBadRenderScaleOrField(mask, args);
+        if ( mask.get() ) {
+            checkBadRenderScaleOrField(mask, args);
+        }
         bool maskInvert;
         _maskInvert->getValueAtTime(args.time, maskInvert);
         processor.doMasking(true);

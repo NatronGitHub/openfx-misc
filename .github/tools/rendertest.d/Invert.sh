@@ -25,4 +25,10 @@ tests+=(
     # an alpha of 1 or more: the colour is inverted as it is (Invert 2 divided by 2 and multiplied by 2)
     "Invert unpremult alpha above 1|net.sf.openfx.Invert|filter|float|mean=0.75,0.5,0,2||-i Source=solid:0.25,0.5,1,2 -i Mask=none premult=1 NatronOfxParamProcessA=0"
     "Invert 2 unpremult alpha above 1|net.sf.openfx.Invert|filter|float|mean=1.75,1.5,1,2||-m 2 -i Source=solid:0.25,0.5,1,2 -i Mask=none premult=1 NatronOfxParamProcessA=0"
+
+    # a connected mask outside the render window: the host has no image for it, and the output is the background
+    # (debug builds crashed)
+    "Invert mask without an image|net.sf.openfx.Invert|filter|*|mean=0.25,0.5,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=rod:10000,10000,10010,10010"
+    # inverted, a mask without an image is 1 everywhere: the effect applies fully
+    "Invert mask without an image, inverted|net.sf.openfx.Invert|filter|*|mean=0.75,0.5,0.25,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=rod:10000,10000,10010,10010 maskInvert=1"
 )

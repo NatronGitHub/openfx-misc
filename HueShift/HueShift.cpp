@@ -598,7 +598,9 @@ HueShiftPlugin::setupAndProcess(HueShiftProcessorBase &processor,
         processor.setMaskFromInput( maskFromLayer ? maskLayer.get() : src.get(), maskCh.index,
                                     _maskInvert->getValueAtTime(time), _maskFringe->getValueAtTime(time) );
     } else if (doMasking) {
-        checkBadRenderScaleOrField(mask, args);
+        if ( mask.get() ) {
+            checkBadRenderScaleOrField(mask, args);
+        }
         processor.doMasking(true);
         processor.setMaskImg( mask.get(), _maskInvert->getValueAtTime(time), _maskFringe->getValueAtTime(time) );
     }

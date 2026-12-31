@@ -925,7 +925,9 @@ RectanglePlugin::setupAndProcess(RectangleProcessorBase &processor,
     bool doMasking = ( ( !_maskApply || _maskApply->getValueAtTime(time) ) && _maskClip && _maskClip->isConnected() );
     auto_ptr<const Image> mask(doMasking ? _maskClip->fetchImage(time) : 0);
     if (doMasking) {
-        checkBadRenderScaleOrField(mask, args);
+        if ( mask.get() ) {
+            checkBadRenderScaleOrField(mask, args);
+        }
         bool maskInvert = _maskInvert->getValueAtTime(time);
         processor.doMasking(true);
         processor.setMaskImg( mask.get(), maskInvert, ofxsMaskClampFromMajor(_majorVersion, kVersionMaskClamp) );

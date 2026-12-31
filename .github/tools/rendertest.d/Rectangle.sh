@@ -88,4 +88,8 @@ tests+=(
     "Rectangle mask 1.5|net.sf.openfx.Rectangle|general|float|mean=1,1,1,1+tol=1e-6||--window 360,288,361,289 -i Source=solid:0.5,0.5,0.5,0.5 -i Mask=solid:1.5,1.5,1.5,1.5"
     "Rectangle mask -0.5|net.sf.openfx.Rectangle|general|float|mean=0.5,0.5,0.5,0.5+tol=1e-6||--window 360,288,361,289 -i Source=solid:0.5,0.5,0.5,0.5 -i Mask=solid:-0.5,-0.5,-0.5,-0.5"
     "Rectangle 2 mask 1.5|net.sf.openfx.Rectangle|general|float|mean=1.25,1.25,1.25,1.25+tol=1e-6||-m 2 --window 360,288,361,289 -i Source=solid:0.5,0.5,0.5,0.5 -i Mask=solid:1.5,1.5,1.5,1.5"
+
+    # a connected mask outside the render window: the host has no image for it, and the output is the background
+    # (debug builds crashed)
+    "Rectangle mask without an image|net.sf.openfx.Rectangle|general|*|mean=0.25,0.5,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=rod:10000,10000,10010,10010"
 )
