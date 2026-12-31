@@ -26,25 +26,15 @@
 #ifndef openfx_misc_Distortion_LensChart_h
 #define openfx_misc_Distortion_LensChart_h
 
-#include <cstddef>
 #include <functional>
 #include <optional>
 #include <vector>
 
 #include "ofxCore.h" // OfxPointD
 
-namespace LensChart {
-// One channel, not owned. Pixel (i, j), at data[j * rowStride + i], has its center at (i + 0.5, j + 0.5). Best is the
-// luminance, or for a linear image its square root, so that highlights don't dominate. A NaN or infinite pixel is
-// taken as 0.
-struct ImageView
-{
-    const float* data;
-    int width;
-    int height;
-    std::ptrdiff_t rowStride; // from a row to the next, in floats; negative if the rows are stored backwards
-};
+#include "ImageView.h"
 
+namespace LensChart {
 enum class Type
 {
     eCheckerboard, // the points are the corners where four squares meet
