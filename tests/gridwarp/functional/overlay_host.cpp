@@ -2515,7 +2515,7 @@ testTransformHandle(Plugin* plugin)
     check(o.count(1.f, 0.75f, 0.f) == 2, "nor the selection");
 }
 
-// The centre of the box is taken before a tangent under it, and after a point. What is green under the pen is what it takes
+// The centre of the box is taken after a point or a tangent at the same place. What is green under the pen is what it takes
 void
 testBoxCenter(Plugin* plugin)
 {
@@ -2523,43 +2523,58 @@ testBoxCenter(Plugin* plugin)
     Overlay& o = *s.overlay;
     const std::string left = "destination_p12", right = "destination_p13", east = "destination_e12";
     const double cx = kX + kDX / 2.;
-    const auto greenIsLast = [&](double x, double y) { // and alone
+    const auto onlyGreen = [&](double x, double y) { // seen there, over what else is at that place, and nowhere else
         o.draw();
-        const auto green = [](const Overlay::Primitive& p) { return p.type == kOfxDrawPrimitiveRectangle && p.colour.r == 0.f && p.colour.g == 1.f && p.colour.b == 0.f; };
-        const auto at = [](const Overlay::Primitive& p) { return OfxPointD{(p.points[0].x + p.points[1].x) / 2., (p.points[0].y + p.points[1].y) / 2.}; };
+        bool seen = false, elsewhere = false;
+        for (const Overlay::Primitive& p : o.primitives) {
+            if (p.type != kOfxDrawPrimitiveRectangle) {
+                continue;
+            }
+            const bool green = p.colour.r == 0.f && p.colour.g == 1.f && p.colour.b == 0.f;
+            if ( is( {(p.points[0].x + p.points[1].x) / 2., (p.points[0].y + p.points[1].y) / 2.}, x, y ) ) {
+                seen = green;
+            } else {
+                elsewhere = elsewhere || green;
+            }
+        }
 
-        return !o.primitives.empty() && green( o.primitives.back() ) &&
-               std::all_of(o.primitives.begin(), o.primitives.end(), [&](const Overlay::Primitive& p) { return !green(p) || is(at(p), x, y); });
+        return seen && !elsewhere;
     };
 
     s.set("autoKey", false);
-    s.set(east, kDX / 2., 0.); // the end of this tangent is at the centre
     o.click(kX, kY);
     o.shift = true;
     o.click(kX + kDX, kY);
     o.shift = false;
-    for (const double offset : {0., 3.}) {
-        o.motion(cx + offset, kY);
-        check(greenIsLast(cx, kY), "the centre is green under the pen, over the tangent");
-        o.down(cx + offset, kY);
-        o.motion(cx + offset + 5., kY + 6.);
-        check(greenIsLast(cx + 5., kY + 6.), "and during a drag");
-        o.up(cx + offset + 5., kY + 6.);
-        check(is(s.at(left), kX + 5., kY + 6.) && is(s.at(right), kX + kDX + 5., kY + 6.) && is(s.at(east), kDX / 2., 0.), "a drag of the centre moves the points");
-        o.drag(cx + 5., kY + 6., -5., -6.);
-    }
-    check(is(s.at(left), kX, kY), "and back");
 
-    // the tangent alone: its point selected alone, or without Transform Handle
-    s.set("transformHandle", false);
-    o.drag(cx, kY, 0., 20.);
-    check(is(s.at(east), kDX / 2., 20.) && is(s.at(left), kX, kY), "without the box, the tangent is taken");
-    s.set("transformHandle", true);
+    // no tangent there
+    o.motion(cx + 3., kY);
+    check(onlyGreen(cx, kY), "the centre is green under the pen");
+    o.down(cx + 3., kY);
+    o.motion(cx + 8., kY + 6.);
+    check(onlyGreen(cx + 5., kY + 6.), "and during a drag");
+    o.up(cx + 8., kY + 6.);
+    check(is(s.at(left), kX + 5., kY + 6.) && is(s.at(right), kX + kDX + 5., kY + 6.) && is(s.at(east), kDX / 3., 0.), "which moves the points");
+    o.drag(cx + 5., kY + 6., -5., -6.);
+
+    // the end of a tangent at the centre, or beside it: taken first, even where the pen is nearer to the centre
+    struct Case { double end, pen; }; // from the centre
+    for (const Case& c : {Case{0., 0.}, Case{0., 3.}, Case{4., 0.}}) {
+        const double x = cx + c.end, pen = cx + c.pen;
+        s.set(east, x - kX, 0.);
+        o.motion(pen, kY);
+        check(onlyGreen(x, kY), "the tangent over the centre is green under the pen");
+        o.down(pen, kY);
+        o.motion(pen + 5., kY + 20.);
+        check(onlyGreen(x + 5., kY + 20.), "and during a drag");
+        o.up(pen + 5., kY + 20.);
+        check(is(s.at(east), x + 5. - kX, 20.), "which bends the curve");
+        check(is(s.at(left), kX, kY) && is(s.at(right), kX + kDX, kY) && is(s.at("destination_w13"), -kDX / 3., 0.), "and moves nothing else");
+    }
     s.set(east, kDX / 2., 0.);
-    o.escape();
-    o.click(kX, kY);
-    o.drag(cx, kY, 0., 20.);
-    check(is(s.at(east), kDX / 2., 20.) && is(s.at(left), kX, kY), "with its point selected alone too");
+    o.drag(kX, kY, 5., 6.);
+    check(is(s.at(left), kX + 5., kY + 6.) && is(s.at(right), kX + kDX + 5., kY + 6.) && is(s.at(east), kDX / 2., 0.), "a drag of a selected point moves them all");
+    o.drag(kX + 5., kY + 6., -5., -6.);
 
     // a point at the centre of the box around its neighbours: the pen takes it, not the centre
     s.set(east, kDX / 3., 0.);
