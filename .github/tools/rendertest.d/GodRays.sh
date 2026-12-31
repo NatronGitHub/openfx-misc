@@ -172,6 +172,12 @@ tests+=(
     "GodRays GPU mask invert fringe, no alpha|net.sf.openfx.GodRays|general|float|nonconst||$_a $_m maskInvert=1 maskFringe=1 NatronOfxParamProcessA=0 --frames 0"
     "GodRays GPU RGB|net.sf.openfx.GodRays|filter|float|nonconst+comps=RGB||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100#rgb center=125,116 scale=0.6,0.7 rotate=25 --frames 0"
     "GodRays GPU Alpha|net.sf.openfx.GodRays|filter|float|nonconst+comps=Alpha||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100#alpha center=125,116 scale=0.6,0.7 rotate=25 --frames 0"
+    # a Center at a pixel's centre: taps fall on the zeros of the filters, and rounding must not decide whether they are
+    # read (kGodRaysMinWeight)
+    "GodRays GPU centered on a pixel, Rifman deringing|net.sf.openfx.GodRays|filter|float|nonconst||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 center=130.5,120.5 scale=0.5,0.5 filter=Rifman deringing=1 --frames 0"
+    "GodRays GPU centered on a pixel, Keys deringing|net.sf.openfx.GodRays|filter|float|nonconst||-i Source=file:mergea.pfm+mergea.alpha.pfm@100,100 center=130.5,120.5 scale=0.7,0.7 filter=Keys deringing=1 --frames 0"
+    "GodRays GPU centered on a pixel, NaN and infinities Simon|net.sf.openfx.GodRays|filter|float|notidentity||--nonfinite-inputs -i Source=file:unnan.pfm center=34.5,24.5 scale=0.7,0.7 rotate=90 filter=Simon --frames 0"
+    "GodRays GPU centered on a pixel, NaN and infinities Keys|net.sf.openfx.GodRays|filter|float|notidentity||--nonfinite-inputs -i Source=file:unnan.pfm center=20.5,10.5 scale=0.7,0.7 rotate=90 filter=Keys --frames 0"
     # the cost cap (kGodRaysGPUMaxPixelTaps): a filter 44 pixels wide renders on the GPU, one of 64 on the CPU, which a GPU
     # render retries
     "GodRays GPU under the cost cap|net.sf.openfx.GodRays|filter|float|nonconst||$_a --window 110,105,140,125 black_outside=0 steps=1 filter=Mitchell deringing=1 scale=0.000516529,0.000516529 --frames 0"

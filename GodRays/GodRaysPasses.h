@@ -309,10 +309,18 @@ godRaysNearBox(double f,
     return f;
 }
 
+// A normalized weight of magnitude below this one is 0, and its pixel isn't read (godRaysPassTaps). At a zero of the
+// filter's kernel (a tap at a whole number of widths, e.g. on the row of a Center at a pixel's centre), the computed
+// weight is 0 or some rounding noise: up to about 1e-13 for coordinates of tens of pixels and 2e-10 at 32000. Reading
+// the pixel or not would then depend on the rounding, and it matters where the pixel widens the range of Deringing, or
+// is infinite or NaN. The threshold is well above that noise, and too small for the sum: a float rounds by up to 6e-8.
+constexpr double kGodRaysMinWeight = 1e-8;
+
 // The taps of godRaysSample at f for the derivative j along one axis, as indices from the start of [i1, i2) (the
 // computed part of the image): clamped to it without Black Outside (edge; where they are beyond the box, the nearest
 // pixel of [i1, i2) is the edge pixel of the box), and black beyond the box [b1, b2) (passed as the RoD). Box weights
 // the pixels by their coverage (godRaysBoxTaps); the other filters are widened where j > 1 (ofxsFilterPrefilterTaps).
+// The weights below kGodRaysMinWeight are 0.
 template <FilterEnum filter>
 bool
 godRaysPassTaps(double f,
@@ -324,11 +332,20 @@ godRaysPassTaps(double f,
                 int b2,
                 OfxsFilterPrefilterTaps* t)
 {
+    bool taps;
     if constexpr (filter == eFilterBox) {
-        return godRaysBoxTaps(f, j, !edge, i1, i2, b1, b2, t);
+        taps = godRaysBoxTaps(f, j, !edge, i1, i2, b1, b2, t);
     } else {
-        return ofxsFilterPrefilterTaps<filter>(f, ofxsFilterPrefilterClampWidth(j), !edge, i1, i2, b1, b2, t);
+        taps = ofxsFilterPrefilterTaps<filter>(f, ofxsFilterPrefilterClampWidth(j), !edge, i1, i2, b1, b2, t);
     }
+    if (!taps) {
+        return false;
+    }
+    for (int i = 0; i < t->n; ++i) {
+        t->k[i] = (std::abs(t->k[i]) < kGodRaysMinWeight) ? 0. : t->k[i];
+    }
+
+    return true;
 }
 
 // The range of the values of one pass of godRaysSampleDeringing, per component

@@ -628,7 +628,7 @@ jobs:
         timeout-minutes: 30
         env:
           RENDERTEST_GPU: opencl
-          RENDERTEST_GPU_MIN: 504
+          RENDERTEST_GPU_MIN: 508
           RENDERTEST_ONLY: ^(CImgBlur|CImgLaplacian|CImgSharpen|CImgSoften|ErodeBlur|CImgErode|CImgDilate|Transform|TransformMasked|CornerPin|CornerPinMasked|Card3D|Reformat|GodRays)( |$)
           OMP_NUM_THREADS: 2
         run: |

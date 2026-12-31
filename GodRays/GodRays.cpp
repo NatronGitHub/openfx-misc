@@ -152,6 +152,9 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 // 2.1 (version 2 is not released yet, so this is fixed in place, #557): the weight of the mask (after Invert Mask and
 //      Fringe) times Mix is clamped to [0, 1], as in the reference host: a mask outside [0, 1] no longer extrapolates
 //      the rays. Version 1 renders as before.
+// 2.1 (not released yet, so this is fixed in place, #831): a tap whose weight is below 1e-8 isn't read
+//      (kGodRaysMinWeight). On the row and the column of a Center at a pixel's centre, taps fall on the zeros of the
+//      filter, and rounding decided whether their pixels counted, in the range of Deringing or as infinities and NaNs.
 // 2.1 (not released yet, #831): renders on the GPU with OpenCL and Metal on OFX 1.5 hosts (renderGPU), within a relative
 //      1e-5 of the CPU's render, but where a filter is so wide that the CPU is as fast (kGodRaysGPUMaxPixelTaps).
 // 2.1 (not released yet, so this is fixed in place): without an image for the source, the output is black, masked and

@@ -40,6 +40,8 @@
 #define GODRAYS_GPU_MAX_TAPS 258
 // kGodRaysFar (GodRaysPasses.h)
 #define GODRAYS_GPU_FAR 512.f
+// kGodRaysMinWeight (GodRaysPasses.h)
+#define GODRAYS_GPU_MIN_WEIGHT 1e-8f
 
 OFXS_GPU_FUNC OfxsGPUFF
 godRaysGPUPair(OFXS_GPU_CONSTANT const float* p)
@@ -197,7 +199,7 @@ typedef struct GodRaysGPUTaps
 
 // The taps at f (godRaysPassTaps) for the width w and its inverse: Box's by how much of the footprint covers each
 // pixel (godRaysBoxTaps), the pixel that contains f for a width of 0; the other filters' as ofxsFilterPrefilterTaps.
-// 0 where there is no tap, or their weights sum to 0
+// The weights below GODRAYS_GPU_MIN_WEIGHT are 0. Returns 0 where there is no tap, or their weights sum to 0
 OFXS_GPU_FUNC int
 godRaysGPUPassTaps(OFXS_GPU_CONSTANT const OfxsGPUTransformParams* p,
                    OfxsGPUFF f,
@@ -248,7 +250,8 @@ godRaysGPUPassTaps(OFXS_GPU_CONSTANT const OfxsGPUTransformParams* p,
     }
     const OfxsGPUFF invSum = ofxsGPUFFDiv(ofxsGPUMakeFF(1.f, 0.f), sum);
     for (int i = 0; i < t->n; ++i) {
-        t->k[i] = ofxsGPUFFMul(ofxsGPUMakeFF(t->k[i], lo[i]), invSum).hi;
+        const float k = ofxsGPUFFMul(ofxsGPUMakeFF(t->k[i], lo[i]), invSum).hi;
+        t->k[i] = (fabs(k) < GODRAYS_GPU_MIN_WEIGHT) ? 0.f : k;
     }
 
     return 1;

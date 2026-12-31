@@ -27,6 +27,7 @@
 // range plate, whose negative lobes cancel large values), and for the integer depths 1 code value. The cases cross
 // - the filters, Black Outside, Deringing, Max and Clamp;
 // - transforms: both sampling directions, magnified and scaled down to the widest kernel, far away, and singular;
+// - a center at a pixel's centre, where taps fall on the zeros of the filters, with rotations that keep them there;
 // - plates of noise in [0, 1], of a wide range with negative values, and with NaN, infinite and huge samples;
 // - windows across and beyond the source, a source smaller than the window, and none;
 // - the components and depths, a mask, its Invert and Fringe, Mix, and the channels that aren't processed;
@@ -208,12 +209,14 @@ setPasses(Case* c,
           double sx,
           double sy,
           double deg,
-          double skew = 0.)
+          double skew = 0.,
+          double cx = 17.3,
+          double cy = 12.9)
 {
     c->inv.clear();
     for (int i = 0; i < steps; ++i) {
         const double t = std::ldexp(1., -(i + 1));
-        c->inv.push_back( inverseOf(std::pow(sx, t), std::pow(sy, t), deg * t, 17.3, 12.9, skew * t) );
+        c->inv.push_back( inverseOf(std::pow(sx, t), std::pow(sy, t), deg * t, cx, cy, skew * t) );
     }
     c->invOk.assign(steps, 1);
     c->p.steps = steps;
@@ -387,6 +390,32 @@ testPasses()
                 }
                 c.id = std::string(f.name) + ", " + t.name + ", options " + std::to_string(o);
                 run<float, 4, 1>(c);
+            }
+        }
+    }
+}
+
+// Taps on the zeros of the filters' kernels: on the row and the column of a center at a pixel's centre, and everywhere
+// for a rotation by a multiple of 90 degrees. The rounding of their weights must not decide whether their pixels widen
+// the range of Deringing, or count as infinities and NaNs (kGodRaysMinWeight)
+void
+testZeroWeights()
+{
+    for (const auto& f : kFilters) {
+        for (double scale : { 1., 0.7, 0.5 }) {
+            for (double deg : { 0., 90., 180., 360. }) {
+                for (int o = 0; o < 8; ++o) {
+                    Case c;
+                    setPasses(&c, 5, scale, scale, deg, 0., 12.5, 10.5);
+                    c.filter = f.f;
+                    c.p.blackOutside = (o & 1) == 0;
+                    c.deringing = (o & 2) == 0;
+                    c.plate = (o & 4) ? PlateKind::eSpecial : PlateKind::eNoise;
+                    c.source = c.window = OfxRectI{ 0, 0, 24, 20 };
+                    c.id = std::string(f.name) + ", centered on a pixel, scale " + std::to_string(scale) + ", rotate " +
+                           std::to_string( (int)deg ) + ", options " + std::to_string(o);
+                    run<float, 4, 1>(c);
+                }
             }
         }
     }
@@ -691,6 +720,7 @@ main()
     SxMock::Effect mock(&host);
     gEffect = std::make_unique<BareEffect>( mock.handle() );
     testPasses();
+    testZeroWeights();
     testImages();
     testUpstream();
     testUpstreamTies();
