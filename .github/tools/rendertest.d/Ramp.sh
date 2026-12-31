@@ -19,4 +19,8 @@ tests+=(
     "Ramp mask 1.5|net.sf.openfx.Ramp|general|float|mean=1,1,1,1+tol=1e-6||-i Source=solid:0.5,0.5,0.5,0.5 -i Mask=solid:1.5,1.5,1.5,1.5 color0=1,1,1,1 color1=1,1,1,1"
     "Ramp mask -0.5|net.sf.openfx.Ramp|general|float|mean=0.5,0.5,0.5,0.5+tol=1e-6||-i Source=solid:0.5,0.5,0.5,0.5 -i Mask=solid:-0.5,-0.5,-0.5,-0.5 color0=1,1,1,1 color1=1,1,1,1"
     "Ramp 2 mask 1.5|net.sf.openfx.Ramp|general|float|mean=1.25,1.25,1.25,1.25+tol=1e-6||-m 2 -i Source=solid:0.5,0.5,0.5,0.5 -i Mask=solid:1.5,1.5,1.5,1.5 color0=1,1,1,1 color1=1,1,1,1"
+
+    # a connected mask outside the render window: the host has no image for it, and the output is the background
+    # (debug builds crashed)
+    "Ramp mask without an image|net.sf.openfx.Ramp|general|*|mean=0.25,0.5,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=rod:10000,10000,10010,10010 color0=1,1,1,1 color1=1,1,1,1"
 )

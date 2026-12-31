@@ -422,7 +422,9 @@ InvertPlugin::setupAndProcess(InvertBase &processor,
 
     // do we do masking
     if (doMasking) {
-        checkBadRenderScaleOrField(mask, args);
+        if ( mask.get() ) {
+            checkBadRenderScaleOrField(mask, args);
+        }
         bool maskInvert;
         _maskInvert->getValueAtTime(args.time, maskInvert);
 

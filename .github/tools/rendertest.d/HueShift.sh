@@ -46,4 +46,8 @@ tests+=(
     # expected infinity is checked on the output image.
     "HueShift opposite infinities, saturation 0|net.sf.openfx.HueShift|filter|float|max=inf,inf,inf,0.001||-i Source=file:infopp.pfm+infsrc.alpha.pfm -i Mask=none premult=1 saturation=0 --frames 0 --window 0,0,1,1"
     "HueShift opposite infinities, hue rotation 180|net.sf.openfx.HueShift|filter|float|max=inf,inf,inf,0.001||-i Source=file:infopp.pfm+infsrc.alpha.pfm -i Mask=none premult=1 hueRotation=180 --frames 0 --window 0,0,1,1"
+
+    # a connected mask outside the render window: the host has no image for it, and the output is the background
+    # (debug builds crashed)
+    "HueShift mask without an image|net.sf.openfx.HueShift|filter|*|mean=0.25,0.5,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=rod:10000,10000,10010,10010 saturation=0"
 )

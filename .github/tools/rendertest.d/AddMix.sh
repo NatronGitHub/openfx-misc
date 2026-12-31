@@ -80,4 +80,8 @@ tests+=(
     "AddMix mask 1.5|net.sf.openfx.AddMix|general|float|mean=0.35,0.325,0.3625,1+tol=1e-3||-i A=solid:0.5,0.25,0.125,0.5 -i B=solid:0.2,0.4,0.6,1 -i Mask=solid:1.5,1.5,1.5,1.5"
     "AddMix mask 1|net.sf.openfx.AddMix|general|float|mean=0.35,0.325,0.3625,1+tol=1e-3||-i A=solid:0.5,0.25,0.125,0.5 -i B=solid:0.2,0.4,0.6,1 -i Mask=solid:1,1,1,1"
     "AddMix mask -0.5|net.sf.openfx.AddMix|general|float|mean=0.2,0.4,0.6,1+tol=1e-6||-i A=solid:0.5,0.25,0.125,0.5 -i B=solid:0.2,0.4,0.6,1 -i Mask=solid:-0.5,-0.5,-0.5,-0.5"
+
+    # a connected mask outside the render window: the host has no image for it, and the output is the background
+    # (debug builds crashed)
+    "AddMix mask without an image|net.sf.openfx.AddMix|general|*|mean=0.25,0.5,0.75,0.5||-i A=solid:0.8,0.1,0.3,0.25 -i B=solid:0.25,0.5,0.75,0.5 -i Mask=rod:10000,10000,10010,10010"
 )

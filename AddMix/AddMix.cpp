@@ -542,7 +542,9 @@ AddMixPlugin::setupAndProcess(AddMixProcessorBase &processor,
     const bool doMasking = ( ( !_maskApply || _maskApply->getValueAtTime(time) ) && _maskClip && _maskClip->isConnected() );
     auto_ptr<const Image> mask(doMasking ? _maskClip->fetchImage(time) : 0);
     if (doMasking) {
-        checkBadRenderScaleOrField(mask, args);
+        if ( mask.get() ) {
+            checkBadRenderScaleOrField(mask, args);
+        }
         processor.setMaskImg( mask.get(), _maskInvert->getValueAtTime(time), _maskFringe->getValueAtTime(time) );
     }
 

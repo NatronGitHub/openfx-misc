@@ -85,4 +85,8 @@ tests+=(
     # Rectangle and Radial with Process A on an opaque Source make the Output UnPremultiplied, also
     # with Mix 0 (issue #328)
     "Radial opaque mix 0|net.sf.openfx.Radial|general|*|notidentity||-i Source=file:convsrc.pfm#opaque -i Mask=none mix=0"
+
+    # a connected mask outside the render window: the host has no image for it, and the output is the background
+    # (debug builds crashed)
+    "Radial mask without an image|net.sf.openfx.Radial|general|*|mean=0.25,0.5,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=rod:10000,10000,10010,10010"
 )

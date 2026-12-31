@@ -28,4 +28,8 @@ tests+=(
     # -inf in red (0.5 luma - 0.5 red: 0.2515 - 0.5 of the infinite value) and +inf in green and blue
     "Saturation 0.5 infinity|net.sf.openfx.SaturationPlugin|filter|float|max=inf,inf,inf,0.001||-i Source=file:infsrc.pfm+infsrc.alpha.pfm -i Mask=none premult=1 saturation=0.5 --frames 0 --window 0,0,1,1"
     "Saturation 0.5 opposite infinities|net.sf.openfx.SaturationPlugin|filter|float|max=-inf,inf,inf,0.001||-i Source=file:infopp.pfm+infsrc.alpha.pfm -i Mask=none premult=1 saturation=0.5 --frames 0 --window 0,0,1,1"
+
+    # a connected mask outside the render window: the host has no image for it, and the output is the background
+    # (debug builds crashed)
+    "Saturation mask without an image|net.sf.openfx.SaturationPlugin|filter|*|mean=0.25,0.5,0.75,0.5||-i Source=solid:0.25,0.5,0.75,0.5 -i Mask=rod:10000,10000,10010,10010 saturation=0"
 )
