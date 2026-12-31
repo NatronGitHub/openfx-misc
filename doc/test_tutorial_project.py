@@ -264,15 +264,9 @@ class FakeApp:
         return self.project.get(name)
 
     def saveProjectAs(self, filename: str, file_format: Any) -> bool:
-        """Saves a binary project file holding the projectPaths string."""
-        data = str(self.project["projectPaths"].getValue()).encode()
-        with open(filename, "wb") as f:
-            f.write(
-                b"head"
-                + tutorial_project.encode_length(len(data))
-                + data
-                + b"tail"
-            )
+        """Saves the plug-in identifier of each node, one per line."""
+        with open(filename, "w") as f:
+            f.writelines(n.plugin_id + "\n" for n in self.nodes)
         self.saved.append(filename)
         return True
 
@@ -325,12 +319,6 @@ class TutorialProjectTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         sys.modules["NatronEngine"] = FakeEngine  # type: ignore[assignment]
         self.addCleanup(sys.modules.pop, "NatronEngine", None)
-
-    def test_encode_length(self) -> None:
-        """Lengths are a byte count then the little-endian magnitude."""
-        self.assertEqual(tutorial_project.encode_length(0), b"\x00")
-        self.assertEqual(tutorial_project.encode_length(66), b"\x01\x42")
-        self.assertEqual(tutorial_project.encode_length(300), b"\x02\x2c\x01")
 
     def test_create_names_only_when_asked(self) -> None:
         """A script name of None keeps Natron's name; a taken one stops."""
@@ -403,25 +391,19 @@ class TutorialProjectTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             tutorial_project.connect(node, "Mask", source)
 
-    def test_saved_project_holds_no_folder(self) -> None:
-        """The saved project holds no [OCIO] or [Project] folder."""
+    def test_project_saved_with_its_nodes(self) -> None:
+        """The nodes made after the first save are saved; no backup stays."""
         app = FakeApp()
         target = os.path.join(self.tmp.name, "p.ntp")
         had_backup = tutorial_project.start_project(app, target)
         self.assertFalse(had_backup)
+        app.createNode("reader")
         with open(target + ".~1~", "w"):
             pass  # what Natron's second save leaves
         tutorial_project.finish_project(app, target, had_backup)
         self.assertFalse(os.path.exists(target + ".~1~"))
-        empty = tutorial_project.EMPTY_PATHS
-        with open(target, "rb") as f:
-            self.assertEqual(
-                f.read(),
-                b"head"
-                + tutorial_project.encode_length(len(empty))
-                + empty
-                + b"tail",
-            )
+        with open(target) as f:
+            self.assertEqual(f.read(), "reader\n")
 
     def test_backup_kept_if_there_before(self) -> None:
         """A backup that was there before is the user's: it stays."""
@@ -432,46 +414,6 @@ class TutorialProjectTest(unittest.TestCase):
         had_backup = tutorial_project.start_project(app, target)
         tutorial_project.finish_project(app, target, had_backup)
         self.assertTrue(os.path.exists(target + ".~1~"))
-
-    def test_clear_project_path_checks_the_length(self) -> None:
-        """A projectPaths string without its length before it stops."""
-        target = os.path.join(self.tmp.name, "p.ntp")
-        with open(target, "wb") as f:
-            f.write(
-                b"x<Name>OCIO</Name><Value></Value>"
-                b"<Name>Project</Name><Value>/p</Value>"
-            )
-        with self.assertRaises(SystemExit):
-            tutorial_project.clear_project_path(target)
-
-    def test_clear_project_path_without_project(self) -> None:
-        """A file with no [Project] entry, as Natron now saves, is kept."""
-        target = os.path.join(self.tmp.name, "p.ntp")
-        data = b"head\x01\x20<Name>OCIO</Name><Value></Value>tail"
-        with open(target, "wb") as f:
-            f.write(data)
-        tutorial_project.clear_project_path(target)
-        with open(target, "rb") as f:
-            self.assertEqual(f.read(), data)
-
-    def test_clear_project_path_stops_on_other_entries(self) -> None:
-        """Two projectPaths strings, or a [Project] entry of another form."""
-        paths = (
-            b"<Name>OCIO</Name><Value></Value>"
-            b"<Name>Project</Name><Value>/p</Value>"
-        )
-        one = tutorial_project.encode_length(len(paths)) + paths
-        target = os.path.join(self.tmp.name, "p.ntp")
-        for data in (
-            one + one,
-            b"<Name>OCIO</Name><Value>/a</Value>"
-            b"<Name>Project</Name><Value>/p</Value>",
-        ):
-            with self.subTest(data=data):
-                with open(target, "wb") as f:
-                    f.write(data)
-                with self.assertRaises(SystemExit):
-                    tutorial_project.clear_project_path(target)
 
     def test_load_project(self) -> None:
         """The format, the frame range and [Project] are checked."""
@@ -485,9 +427,9 @@ class TutorialProjectTest(unittest.TestCase):
             tutorial_project.load_project(app, path, "PAL")
         with self.assertRaises(SystemExit):
             tutorial_project.load_project(app, path, "HD", (1, 2))
-        app.project[
-            "projectPaths"
-        ].value = tutorial_project.EMPTY_PATHS.decode()
+        app.project["projectPaths"].value = PATHS.replace(
+            "/home/me/project", ""
+        )
         with self.assertRaises(SystemExit):
             tutorial_project.load_project(app, path, "HD")
         app.loads = False
