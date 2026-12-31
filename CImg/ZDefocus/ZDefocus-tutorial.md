@@ -89,12 +89,12 @@ SHA-256 checksums, and unzips the plates where the project reads them. The proje
 come in `zdefocus-tutorial.zip`, which Natron makes and publishes with each Natron 2.6 release, at
 <https://github.com/NatronGitHub/Natron/releases/download/tutorials-2.6/zdefocus-tutorial.zip>,
 with its SHA-256 checksum in `zdefocus-tutorial.zip.sha256` next to it. Natron's weekly builds
-publish their tutorials' zip files on the
-[testing release](https://github.com/NatronGitHub/Natron/releases/tag/natron_testing). Unzip the
-file, then run the script in the folder that it made, with Python 3.8 or later.
-The Python of the python.org installer for macOS first needs its
-`Install Certificates.command`, in its folder of the Applications folder, run once; without it, the
-downloads fail with `CERTIFICATE_VERIFY_FAILED`. Then:
+publish it too, as `Natron-RB-2.6-tutorials-zdefocus-tutorial.zip` on the
+[testing release](https://github.com/NatronGitHub/Natron/releases/tag/natron_testing): rename that
+one `zdefocus-tutorial.zip` for the commands below. Unzip the file, then run the script in the
+folder that it made, with Python 3.8 or later. The Python of the python.org installer for macOS
+first needs its `Install Certificates.command`, in its folder of the Applications folder, run once;
+without it, the downloads fail with `CERTIFICATE_VERIFY_FAILED`. Then:
 
 ```bash
 unzip zdefocus-tutorial.zip -d zdefocus-tutorial

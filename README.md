@@ -426,7 +426,7 @@ grouping).
 * Card3DOFX: Transform an image as if it were projected on a 3D card.
 * CornerPinOFX and CornerPinMaskedOFX: Move up to four points of an image to new positions (translation, rotation, scale, shear or perspective)
 * CropOFX: Remove everything outside a rectangle of the image.
-* GridWarpOFX: Warp an image with a pair of Bézier grids, from a source grid to a destination grid, and morph between two images.
+* GridWarpOFX: Warp an image with a pair of Bézier grids, from a source grid to a destination grid, and morph between two images ([tutorial](Distortion/GridWarp-tutorial.md)).
 * IDistortOFX: Distort an image, based on a displacement map.
 * LensDistortionOFX: Apply nonlinear lens distortion.
 * MirrorOFX: Flip or flop the image.
