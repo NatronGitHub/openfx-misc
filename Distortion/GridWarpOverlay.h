@@ -37,6 +37,7 @@
 #include "GridWarpMesh.h"
 
 namespace GridWarpOverlay {
+using GridWarpMesh::Point;
 
 // What the pen can take of a grid point: the point, or the end of one of its tangents
 enum HandleEnum
@@ -80,12 +81,15 @@ const GridWarpMesh::Point& tangent(const GridWarpMesh::GridPoint& p, HandleEnum 
 // The position of the handle h of the point p
 GridWarpMesh::Point handlePosition(const GridWarpMesh::GridPoint& p, HandleEnum h);
 
+// Where that handle is drawn and hit in the grid display: at its position, but a tangent of length 0 (less than half a
+// screen pixel) would be under its point, so it is 12 screen pixels away, towards the neighbour that it goes to
+GridWarpMesh::Point shownHandlePosition(const GridWarpMesh::Grid& display, int point, HandleEnum h, const OfxPointD& pixelScale);
+
 // false for the tangents that point out of the grid, which bend no curve: they are neither drawn nor hit
 bool hasHandle(const GridWarpMesh::Grid& g, int point, HandleEnum h);
 
 // What is under the pen: the nearest point of the editable layers, or tangent of their selected points, within
-// tolerance screen pixels along x and y. At the same distance, a point comes before a tangent: so a tangent of length 0
-// can't be taken (Resize to Image or a script gives it a length again).
+// tolerance screen pixels along x and y. At the same distance, a point comes before a tangent.
 Hit hitTest(const Layer layers[2], const Selection selected[2], const OfxPointD& pen, const OfxPointD& pixelScale,
             double tolerance);
 
@@ -105,8 +109,66 @@ Selection marqueeSelection(const Layer& layer, const Selection& base, const OfxP
 // the screen, with its tangents unchanged
 GridWarpMesh::Grid dragPoints(const Layer& layer, const Selection& points, const OfxPointD& delta);
 
-// ... and the same when the pen drags the end of one tangent
-GridWarpMesh::Grid dragTangent(const Layer& layer, int point, HandleEnum h, const OfxPointD& delta);
+// ... and the same when the pen drags the end of one tangent, to the point end of the screen
+GridWarpMesh::Grid dragTangent(const Layer& layer, int point, HandleEnum h, const Point& end);
+
+// The handles of the box around the selected points: its centre moves them, the 8 on its sides and corners scale them, and
+// the one above it turns them
+enum BoxHandleEnum
+{
+    eBoxHandleNone = 0,
+    eBoxHandleCenter,
+    eBoxHandleRotate,
+    eBoxHandleEast,
+    eBoxHandleNorthEast,
+    eBoxHandleNorth,
+    eBoxHandleNorthWest,
+    eBoxHandleWest,
+    eBoxHandleSouthWest,
+    eBoxHandleSouth,
+    eBoxHandleSouthEast,
+    eBoxHandleCount,
+};
+
+struct Box
+{
+    bool valid = false; // points at two places at least are selected
+    Point center; // of the points, and of the box: the transforms are about it
+    Point half; // half the size of the box, which is a bit larger than the points' bounds
+    double rotateY = 0.; // the rotation handle is at center + (0, rotateY)
+};
+
+// The box around the selected points of the editable layers, on the screen
+Box selectionBox(const Layer layers[2], const Selection selected[2], const OfxPointD& pixelScale);
+
+Point boxHandlePosition(const Box& box, BoxHandleEnum h);
+
+// The nearest handle of the box within tolerance screen pixels along x and y
+BoxHandleEnum hitBox(const Box& box, const OfxPointD& pen, const OfxPointD& pixelScale, double tolerance);
+
+// The transform, on the screen, when the pen has moved the handle h by delta. With uniform, the scale is the same along x
+// and y.
+OFX::Matrix3x3 boxTransform(const Box& box, BoxHandleEnum h, const OfxPointD& delta, bool uniform);
+
+// The grid of the layer, as the params have it, with the given points and their tangents transformed on the screen by m
+GridWarpMesh::Grid transformPoints(const Layer& layer, const Selection& points, const OFX::Matrix3x3& m);
+
+// A place on a line of a grid
+struct LineHit
+{
+    int grid = -1; // 0 the source, 1 the destination, -1 nothing
+    bool row = false; // on a row, or on a column
+    int line = 0; // which one
+    double u = 0.; // where along it, in the coordinate of the lines that it crosses: 1.5 is halfway between 1 and 2
+
+    bool valid() const { return grid >= 0; }
+    bool operator==(const LineHit& o) const { return grid == o.grid && row == o.row && line == o.line && u == o.u; }
+    bool operator!=(const LineHit& o) const { return !(*this == o); }
+};
+
+// The nearest line of the editable layers within tolerance screen pixels of the pen. None where a point of such a layer
+// is within tolerance along x and y: a row and a column cross there.
+LineHit hitLine(const Layer layers[2], const OfxPointD& pen, const OfxPointD& pixelScale, double tolerance);
 
 // The polyline of a grid line, from its first point to its last one: the row j (alongRow) or the column j. A curve
 // is cut so that the polyline stays within a quarter of a screen pixel of it, and a straight one is not cut.

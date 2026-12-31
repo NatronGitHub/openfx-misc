@@ -463,9 +463,8 @@ USED_ELSEWHERE = {
                       "destinationSkewX", "destinationSkewY")},
         **{_p: ("both", "a colour of the grids' overlay: no render reads it")
            for _p in ("sourceColor", "destinationColor")},
-        "divisions": ("both", "a change from the user rebuilds the grids, "
-                              "which the probe case sets itself: no render "
-                              "reads it")},
+        "divisions": ("both", "the reference rebuilds its grids for a change "
+                              "from its panel only: no render reads it")},
     "net.sf.openfx.HueShift": {
         **{_p: ("both", "a grey's chromaticity does not depend on its "
                         "value, so every grey renders as the default (" +
@@ -1980,10 +1979,16 @@ DOCUMENTED_RENDERS = {
         "-21 or 21 shears its 3-pixel move into a 33-pixel one, far past its "
         "neighbours, so that cells overlap, where the reference and ours "
         "show different cells: 2 to 94 pixels differ, by up to 0.31 "
-        "(measured)",
+        "(measured). A Divisions of 3 (the hard minimum, for the lower "
+        "values too): a change of ours resamples the probe case's edited "
+        "grid of 5 x 5 points, to a coarser grid here, so that the warp is "
+        "only approximate; the reference resamples from its panel only, not "
+        "from a script",
+        "divisions=-1 divisions=-167 divisions=0 divisions=2 divisions=3 "
         "sourceSkewX=-21 sourceSkewX=21 sourceSkewY=-21 sourceSkewY=21 "
         "warp=-10 warp=11",
-        {"sourceSkewX=-21": (20, 0.075), "sourceSkewX=21": (22, 0.045),
+        {**{"divisions=%d" % _n: (600, 0.065) for _n in (-1, -167, 0, 2, 3)},
+         "sourceSkewX=-21": (20, 0.075), "sourceSkewX=21": (22, 0.045),
          "sourceSkewY=-21": (21, 0.11), "sourceSkewY=21": (18, 0.06),
          "warp=-10": (100, 0.32), "warp=11": (3, 0.08)}),
     "net.sf.openfx.HSVToolPlugin": (

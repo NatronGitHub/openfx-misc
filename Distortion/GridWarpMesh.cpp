@@ -27,6 +27,8 @@
 #include <cassert>
 #include <cfloat>
 #include <cmath>
+#include <locale>
+#include <sstream>
 
 namespace GridWarpMesh {
 
@@ -218,6 +220,210 @@ bezierPatchPoint(const Point B[4][4],
     bernstein(v, bv);
 
     return patchPoint(B, bu, bv);
+}
+
+// the derivative of the patch along u (alongU) or v: the patch of the differences of its control points, whose degree is
+// one less along that direction
+static Point
+bezierPatchDerivative(const Point B[4][4],
+                      double u,
+                      double v,
+                      bool alongU)
+{
+    const double t = alongU ? u : v, o = alongU ? v : u;
+    const double s = 1. - t;
+    const double quadratic[3] = {s * s, 2. * s * t, t * t};
+    double cubic[4];
+    bernstein(o, cubic);
+    Point d;
+    for (int a = 0; a < 3; ++a) {
+        for (int b = 0; b < 4; ++b) {
+            const Point& p = alongU ? B[a][b] : B[b][a];
+            const Point& q = alongU ? B[a + 1][b] : B[b][a + 1];
+            const double w = 3. * quadratic[a] * cubic[b];
+            d.x += w * (q.x - p.x);
+            d.y += w * (q.y - p.y);
+        }
+    }
+
+    return d;
+}
+
+double
+lineSpacing(const std::vector<double>& u,
+            int i,
+            bool after)
+{
+    const int last = static_cast<int>( u.size() ) - 1;
+    assert(last >= 1 && 0 <= i && i <= last);
+    const int k = after ? (std::min)(i, last - 1) : (std::max)(i - 1, 0);
+
+    return u[k + 1] - u[k];
+}
+
+// where the coordinate u of the lines 0 to count - 1 is, for the cell after it or before it
+static void
+cellAt(double u,
+       int count,
+       bool after,
+       int* cell,
+       double* t)
+{
+    const double c = after ? std::floor(u) : std::ceil(u) - 1.;
+    *cell = static_cast<int>( (std::max)( 0., (std::min)(c, count - 2.) ) );
+    *t = u - *cell;
+}
+
+Grid
+resampled(const Grid& g,
+          const std::vector<double>& u,
+          const std::vector<double>& v)
+{
+    assert( g.valid() && (u.size() >= 2) && (v.size() >= 2) );
+    Grid r;
+    r.cols = static_cast<int>( u.size() );
+    r.rows = static_cast<int>( v.size() );
+    r.pts.resize( u.size() * v.size() );
+    const auto scaled = [](const Point& p, double k) { return Point{p.x * k, p.y * k}; };
+    for (int j = 0; j < r.rows; ++j) {
+        for (int i = 0; i < r.cols; ++i) {
+            GridPoint& d = r.pts[static_cast<size_t>(j) * r.cols + i];
+            const double east = lineSpacing(u, i, true), west = lineSpacing(u, i, false);
+            const double north = lineSpacing(v, j, true), south = lineSpacing(v, j, false);
+            if ( (u[i] == std::floor(u[i])) && (v[j] == std::floor(v[j])) ) {
+                const GridPoint& s = g.at( static_cast<int>(u[i]), static_cast<int>(v[j]) );
+                d = {s.p, scaled(s.n, north), scaled(s.s, south), scaled(s.e, east), scaled(s.w, west)};
+                continue;
+            }
+            // the cells after and before the point along each direction: the same one, but on a line of g
+            Point B[4][4];
+            int ci, cj;
+            double s, t;
+            for (const bool after : {true, false}) {
+                cellAt(u[i], g.cols, after, &ci, &s);
+                cellAt(v[j], g.rows, after, &cj, &t);
+                bezierPatchNet(g, ci, cj, B);
+                const Point du = bezierPatchDerivative(B, s, t, /*alongU=*/ true);
+                const Point dv = bezierPatchDerivative(B, s, t, /*alongU=*/ false);
+                if (after) {
+                    d.p = bezierPatchPoint(B, s, t);
+                    d.e = scaled(du, east / 3.);
+                    d.n = scaled(dv, north / 3.);
+                } else {
+                    d.w = scaled(du, -west / 3.);
+                    d.s = scaled(dv, -south / 3.);
+                }
+            }
+        }
+    }
+
+    return r;
+}
+
+void
+joinScales(const GridPoint& a,
+           const GridPoint& p,
+           const GridPoint& b,
+           bool row,
+           double scale[2])
+{
+    const auto distance = [](const Point& c, const Point& d) { return std::hypot(c.x - d.x, c.y - d.y); };
+    const Point& ta = row ? a.e : a.n;
+    const Point& tb = row ? b.w : b.s;
+    const double before = std::hypot( (row ? p.w : p.s).x, (row ? p.w : p.s).y );
+    const double after = std::hypot( (row ? p.e : p.n).x, (row ? p.e : p.n).y );
+    const double da = distance(a.p, p.p), db = distance(p.p, b.p);
+    double t = before / (before + after);
+    if ( (t > 0.) && (t < 1.) ) {
+        // the curve without p, cut at t (de Casteljau): does it give p and its two tangents? p alone isn't enough: where t is
+        // tiny, the curve passes close to the end of three times ta, which is where p is on a regular grid
+        const double s = 1. - t;
+        const auto mix = [s, t](const Point& c, const Point& d) { return Point{s * c.x + t * d.x, s * c.y + t * d.y}; };
+        const auto end = [](const GridPoint& c, const Point& tangent) { return Point{c.p.x + tangent.x, c.p.y + tangent.y}; };
+        const Point h = mix( {a.p.x + ta.x / t, a.p.y + ta.y / t}, {b.p.x + tb.x / s, b.p.y + tb.y / s} );
+        const Point first = mix(end(a, ta), h), second = mix( h, end(b, tb) );
+        const double tolerance = 1e-3 * (da + db);
+        if ( (distance( first, end(p, row ? p.w : p.s) ) <= tolerance) && (distance( second, end(p, row ? p.e : p.n) ) <= tolerance) &&
+             (distance( mix(first, second), p.p ) <= tolerance) ) {
+            scale[0] = 1. / t;
+            scale[1] = 1. / s;
+
+            return;
+        }
+    }
+    t = da / (da + db);
+    if (t != t) {
+        t = 0.5; // the three points are at the same place
+    }
+    const auto bounded = [&](const Point& tangent, double factor) {
+        const double length = std::hypot(tangent.x, tangent.y);
+
+        return (length > 0.) ? (std::min)( factor, (std::max)(1., distance(a.p, b.p) / length) ) : 1.;
+    };
+    scale[0] = bounded(ta, 1. / t);
+    scale[1] = bounded(tb, 1. / (1. - t));
+}
+
+bool
+Layout::inOrder() const
+{
+    for (size_t k = 0; k < slots.size(); ++k) {
+        if (slots[k] != static_cast<int>(k)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+std::string
+layoutToString(const Layout& layout)
+{
+    std::string s;
+
+    if ( layout.inOrder() ) {
+        return s;
+    }
+    s = std::to_string(layout.cols) + ' ' + std::to_string(layout.rows);
+    for (int slot : layout.slots) {
+        s += ' ' + std::to_string(slot);
+    }
+
+    return s;
+}
+
+Layout
+layoutFromString(const std::string& s,
+                 int cols,
+                 int rows,
+                 int slotCount)
+{
+    Layout layout;
+    layout.cols = cols;
+    layout.rows = rows;
+    const size_t count = static_cast<size_t>(cols) * rows;
+    if ( !s.empty() ) {
+        std::istringstream in(s);
+        in.imbue( std::locale::classic() );
+        std::vector<bool> used(slotCount, false);
+        int c = 0, r = 0, slot = 0;
+        in >> c >> r;
+        if ( in && (c == cols) && (r == rows) ) {
+            while ( (in >> slot) && (0 <= slot) && (slot < slotCount) && !used[slot] ) {
+                used[slot] = true;
+                layout.slots.push_back(slot);
+            }
+        }
+        if ( in.eof() && (layout.slots.size() == count) ) {
+            return layout;
+        }
+    }
+    layout.slots.resize(count);
+    for (size_t k = 0; k < count; ++k) {
+        layout.slots[k] = static_cast<int>(k);
+    }
+
+    return layout;
 }
 
 Lattice

@@ -19,7 +19,8 @@
 
 // functional_gridwarp_overlay_geometry: the geometry of GridWarp's viewer overlay (Distortion/GridWarpOverlay.h), with
 // no host: what the pen hits at several zooms and pixel aspect ratios, the points and tangents that both grids share,
-// the marquee, the drags under a grid transform, and the polylines of the grid lines.
+// the marquee, the drags under a grid transform, and the polylines of the grid lines; and of the grids that its tools
+// resample (Distortion/GridWarpMesh.h).
 //
 // Prints one line per failed check, then the summary line, and exits with 0 if all passed.
 
@@ -110,9 +111,15 @@ testHitTest()
     check(isHit(hitTest(layers, selected, {200. - east.x, 100.}, unit, kTolerance), 1, kInner, eHandleWest), "the west tangent");
     check(isHit(hitTest(layers, selected, {100., east.x}, unit, kTolerance), 1, kInner, eHandleNorth), "the north tangent");
     check(isHit(hitTest(layers, selected, {100., 200. - east.x}, unit, kTolerance), 1, kInner, eHandleSouth), "the south tangent");
-    // a tangent of length 0 is under its point, which is hit
-    layers[1].display.pts[kInner].e = {0., 0.};
+    // a tangent of length 0 is 12 screen pixels long, towards the next point; or along x or y if that one is at the same place
+    layers[1].display.pts[kInner].e = layers[1].display.pts[kInner].s = {0., 0.};
+    layers[1].display.pts[kInner + 1].p = {130., 140.};
     check(isHit(hitTest(layers, selected, {100., 100.}, unit, kTolerance), 1, kInner, eHandlePoint), "a point before its tangent");
+    layers[1].display.pts[kInner - 4].p = {100., 100.};
+    check(isHit(hitTest(layers, selected, {100. + 0.6 * 12., 100. + 0.8 * 12.}, unit, kTolerance), 1, kInner, eHandleEast), "an east tangent of length 0");
+    check(isHit(hitTest(layers, selected, {100., 76.}, {2., 2.}, 1.), 1, kInner, eHandleSouth), "a south one, to a point at the same place, zoomed out");
+    layers[1].display.pts[kInner].e = {0.6, 0.};
+    check(shownHandlePosition(layers[1].display, kInner, eHandleEast, unit).x == 100.6, "a tangent of 0.6 pixels is where it is");
     // the tangents out of the grid
     selected[1].assign(kGrid.pts.size(), true);
     check(!hitTest(layers, selected, {-100. / 3., 0.}, unit, kTolerance).valid(), "no west tangent on the first column");
@@ -208,8 +215,8 @@ testDrag(const std::string& name,
     }
     for (int h = eHandleNorth; h <= eHandleWest; ++h) {
         const HandleEnum handle = static_cast<HandleEnum>(h);
-        const Grid bent = dragTangent(layer, kInner, handle, delta);
         const Point p = handlePosition(layer.display.pts[kInner], handle);
+        const Grid bent = dragTangent(layer, kInner, handle, {p.x + delta.x, p.y + delta.y});
         const Point q = handlePosition(GridWarpMesh::transformed(bent, m).pts[kInner], handle);
         check(isNear(q.x, p.x + delta.x) && isNear(q.y, p.y + delta.y), name + ": drag of the tangent " + std::to_string(h));
         for (int o = eHandlePoint; o <= eHandleWest; ++o) {
@@ -272,6 +279,214 @@ testGridLines()
     gridLine(bent, /*alongRow=*/ true, 1, {1., 1.}, &line);
     check(line.size() < 70, "a tangent that is not finite");
 }
+
+// a bent grid of 4 x 3 points: every point and tangent is off the regular grid
+Grid
+bentGrid()
+{
+    Grid g = kGrid;
+    for (size_t k = 0; k < g.pts.size(); ++k) {
+        GridPoint& p = g.pts[k];
+        int i = 0;
+        for (Point* q : {&p.p, &p.n, &p.s, &p.e, &p.w}) {
+            q->x += 12. * std::sin(1. + 3. * k + 5. * i);
+            q->y += 12. * std::cos(2. + 7. * k + 3. * i);
+            ++i;
+        }
+    }
+
+    return g;
+}
+
+// the point of the grid at (u, v), in the coordinates of its lines
+Point
+surface(const Grid& g,
+        double u,
+        double v)
+{
+    const int i = (std::min)(static_cast<int>(u), g.cols - 2), j = (std::min)(static_cast<int>(v), g.rows - 2);
+    Point net[4][4];
+    GridWarpMesh::bezierPatchNet(g, i, j, net);
+
+    return GridWarpMesh::bezierPatchPoint(net, u - i, v - j);
+}
+
+double
+gap(const Point& a,
+    const Point& b)
+{
+    return std::hypot(a.x - b.x, a.y - b.y);
+}
+
+// where the coordinate x of the lines u is in the lines that they were taken from
+double
+oldCoordinate(const std::vector<double>& u,
+              double x)
+{
+    const int i = (std::min)( static_cast<int>(x), static_cast<int>( u.size() ) - 2 );
+
+    return u[i] + (x - i) * (u[i + 1] - u[i]);
+}
+
+void
+testResampled()
+{
+    const Grid g = bentGrid();
+    const std::vector<double> all = {0., 1., 2., 3.}, rows = {0., 1., 2.};
+    const std::vector<double> u = {0., 1., 1.3, 2., 2.5, 3.}, v = {0., 0.25, 1., 2.};
+    const Grid cut = GridWarpMesh::resampled(g, u, v);
+
+    check(cut.valid() && cut.cols == 6 && cut.rows == 4, "the size of a cut grid");
+    double old = 0., added = 0.;
+    for (int s = 0; s <= 300; ++s) {
+        const double t = s / 300.;
+        const double x = t * (cut.cols - 1), y = t * (cut.rows - 1);
+        for (int j : {0, 2, 3}) { // the rows of g
+            old = (std::max)( old, gap( surface(cut, x, j), surface(g, oldCoordinate(u, x), v[j]) ) );
+        }
+        for (int i : {0, 1, 3, 5}) { // its columns
+            old = (std::max)( old, gap( surface(cut, i, y), surface(g, u[i], oldCoordinate(v, y)) ) );
+        }
+        for (int i : {2, 4}) {
+            added = (std::max)( added, gap( surface(cut, i, y), surface(g, u[i], oldCoordinate(v, y)) ) );
+        }
+        added = (std::max)( added, gap( surface(cut, x, 1), surface(g, oldCoordinate(u, x), v[1]) ) );
+    }
+    check(old < 1e-9, "the lines of a cut grid keep their shape: " + std::to_string(old));
+    // the new lines too, where only one direction is cut: there are no other new lines to cross
+    const Grid columns = GridWarpMesh::resampled(g, u, rows);
+    double line = 0.;
+    for (int s = 0; s <= 300; ++s) {
+        const double y = 2. * s / 300.;
+        line = (std::max)( line, gap( surface(columns, 2, y), surface(g, u[2], y) ) );
+    }
+    check(line < 1e-9, "a new line is on the surface: " + std::to_string(line));
+    check(added < 1e-9, "also where rows are cut too: " + std::to_string(added));
+
+    const Grid same = GridWarpMesh::resampled(g, all, rows);
+    double different = 0.;
+    for (size_t k = 0; k < g.pts.size(); ++k) {
+        for (int h = eHandlePoint; h <= eHandleWest; ++h) {
+            different = (std::max)( different, gap( handlePosition(g.pts[k], static_cast<HandleEnum>(h)), handlePosition(same.pts[k], static_cast<HandleEnum>(h)) ) );
+        }
+    }
+    check(different == 0., "the same lines give the same grid");
+
+    // a regular grid stays regular at any size
+    const Grid regular = GridWarpMesh::resampled(kGrid, {0., 0.75, 1.5, 2.25, 3.}, {0., 2. / 3., 4. / 3., 2.});
+    const Grid expected = GridWarpMesh::defaultGrid({0., 0., 300., 200.}, 5, 4);
+    different = 0.;
+    for (size_t k = 0; k < expected.pts.size(); ++k) {
+        for (int h = eHandlePoint; h <= eHandleWest; ++h) {
+            different = (std::max)( different, gap( handlePosition(regular.pts[k], static_cast<HandleEnum>(h)), handlePosition(expected.pts[k], static_cast<HandleEnum>(h)) ) );
+        }
+    }
+    check(different < 1e-9, "a regular grid at other lines is regular: " + std::to_string(different));
+
+    // fewer lines: the corners stay, and the lines are close to the old ones
+    const Grid coarse = GridWarpMesh::resampled(g, {0., 1.5, 3.}, {0., 2.});
+    check(gap(coarse.pts[5].p, g.pts[11].p) == 0. && gap( coarse.pts[1].p, surface(g, 1.5, 0.) ) < 1e-9, "a coarser grid is on the old one");
+}
+
+void
+testBox()
+{
+    Layer layers[2] = {Layer(), layerOf(kGrid, kIdentity)};
+    Selection selected[2] = {Selection(), none(kGrid)};
+    const OfxPointD unit = {1., 1.};
+    const auto apply = [](const Matrix3x3& m, double x, double y) { return GridWarpMesh::mapPoint(m, {x, y}); };
+
+    check(!selectionBox(layers, selected, unit).valid, "no box around nothing");
+    selected[1][kInner] = true;
+    check(!selectionBox(layers, selected, unit).valid, "nor around one point");
+    layers[0] = layers[1];
+    selected[0] = selected[1];
+    check(!selectionBox(layers, selected, unit).valid, "nor around one point of both grids at the same place");
+    selected[1][kInner + 5] = true; // (100, 100) and (200, 200)
+    const Box box = selectionBox(layers, selected, {2., 1.});
+    check(box.valid && box.center.x == 150. && box.center.y == 150. && box.half.x == 90. && box.half.y == 70., "a box around two points, 20 screen pixels away");
+    layers[1].editable = false;
+    check(!selectionBox(layers, selected, unit).valid, "a locked grid has no box");
+
+    for (int h = eBoxHandleCenter; h < eBoxHandleCount; ++h) {
+        const BoxHandleEnum handle = static_cast<BoxHandleEnum>(h);
+        const Point p = boxHandlePosition(box, handle);
+        check(hitBox(box, {p.x + 5., p.y - 5.}, unit, kTolerance) == handle, "the handle " + std::to_string(h) + " under the pen");
+        const Matrix3x3 same = boxTransform(box, handle, {0., 0.}, false);
+        const Point q = apply(same, 100., 200.);
+        check(isNear(q.x, 100.) && isNear(q.y, 200.), "a handle that didn't move changes nothing");
+        if (h > eBoxHandleRotate) { // the scaled handle is under the pen, along the sides that it is on
+            const Point s = apply(boxTransform(box, handle, {7., -4.}, false), p.x, p.y);
+            check( isNear(s.x, (p.x == 150.) ? 150. : p.x + 7.) && isNear(s.y, (p.y == 150.) ? 150. : p.y - 4.), "a scale" );
+            const Matrix3x3 u = boxTransform(box, handle, {7., -4.}, true);
+            check(isNear( u(0, 0), u(1, 1) ) && u(0, 0) != 1., "a uniform scale");
+        }
+        const Point c = apply(boxTransform(box, handle, {7., -4.}, false), 150., 150.);
+        check(h == eBoxHandleCenter ? (c.x == 157. && c.y == 146.) : (isNear(c.x, 150.) && isNear(c.y, 150.)), "about the centre");
+    }
+    check(hitBox(box, {180., 180.}, unit, kTolerance) == eBoxHandleNone, "nothing inside the box");
+    // a quarter of a turn to the left
+    const Point p = apply(boxTransform(box, eBoxHandleRotate, {-box.rotateY, -box.rotateY}, false), 160., 150.);
+    check(isNear(p.x, 150.) && isNear(p.y, 160.), "a rotation");
+
+    // the points and their tangents, through the transform of the grid
+    const Matrix3x3 m(2., 0.5, 30., -0.25, 0.5, -20., 0., 0., 1.), turn = boxTransform(box, eBoxHandleRotate, {-50., 10.}, false);
+    const Layer moved = layerOf(kGrid, m);
+    Selection points = none(kGrid);
+    points[2] = true;
+    const Grid g = transformPoints(moved, points, turn);
+    const Grid display = GridWarpMesh::transformed(g, m), expected = GridWarpMesh::transformed(moved.display, turn);
+    for (int h = eHandlePoint; h <= eHandleWest; ++h) {
+        const HandleEnum handle = static_cast<HandleEnum>(h);
+        const Point a = handlePosition(display.pts[2], handle), b = handlePosition(expected.pts[2], handle);
+        check(isNear(a.x, b.x) && isNear(a.y, b.y), "the box turns a point and its tangents");
+    }
+    check(g.pts[3].p.x == kGrid.pts[3].p.x && g.pts[3].e.x == kGrid.pts[3].e.x, "and no other point");
+}
+
+void
+testHitLine()
+{
+    const Matrix3x3 m(2., 0.5, 30., -0.25, 0.5, -20., 0., 0., 1.);
+    const Grid g = bentGrid();
+    Layer layers[2] = {Layer(), layerOf(g, m)};
+    const OfxPointD unit = {1., 1.};
+    const auto on = [&](double u, double v) {
+        const Point p = GridWarpMesh::mapPoint( m, surface(g, u, v) );
+
+        return OfxPointD{p.x, p.y};
+    };
+
+    for (const double u : {0.3, 1.5, 2.8}) {
+        const LineHit row = hitLine(layers, on(u, 1.), unit, 2.);
+        check(row.grid == 1 && row.row && row.line == 1 && isNear(row.u, u, 1e-6), "a row, at " + std::to_string(u) + ": " + std::to_string(row.u));
+    }
+    const LineHit column = hitLine(layers, on(3., 0.6), unit, 2.);
+    check(column.grid == 1 && !column.row && column.line == 3 && isNear(column.u, 0.6, 1e-6), "a column");
+    check(!hitLine(layers, on(1.5, 0.5), unit, kTolerance).valid(), "no line in the middle of a cell");
+    check(!hitLine(layers, on(1.01, 1.), unit, kTolerance).valid(), "no line at a point, where two cross");
+    layers[1].editable = false;
+    check(!hitLine(layers, on(1.5, 1.), unit, kTolerance).valid(), "no line of a locked grid");
+}
+
+void
+testLayout()
+{
+    using GridWarpMesh::Layout;
+    using GridWarpMesh::layoutFromString;
+    using GridWarpMesh::layoutToString;
+    Layout layout = layoutFromString("", 3, 2, 10);
+
+    check(layout.inOrder() && layout.slots.size() == 6 && layoutToString(layout).empty(), "no layout: the points in order");
+    layout.slots = {0, 1, 7, 3, 4, 9};
+    const std::string s = layoutToString(layout);
+    check(s == "3 2 0 1 7 3 4 9" && layoutFromString(s, 3, 2, 10) == layout, "a layout, to a string and back: " + s);
+    check(layoutFromString(s + " \n", 3, 2, 10) == layout, "with a space at the end");
+    for (const char* bad : {"3 2 0 1 7 3 4", "3 2 0 1 7 3 4 9 5", "3 2 0 1 7 3 4 4", "3 2 0 1 7 3 4 10", "3 2 0 1 7 3 4 -1",
+                            "2 3 0 1 7 3 4 9", "3 2 0 1 7 3 4 x", "3 2 0 1 7 3 4 9 x", "x", " "}) {
+        check(layoutFromString(bad, 3, 2, 10).inOrder(), std::string("not a layout: ") + bad);
+    }
+}
 } // namespace
 
 int
@@ -284,6 +499,10 @@ main()
     testDrag( "scale, skew and translation", Matrix3x3(2., 0.5, 30., -0.25, 0.5, -20., 0., 0., 1.) );
     testDrag( "perspective", Matrix3x3(1., 0.1, 5., 0., 1.2, 3., 1e-3, 5e-4, 1.) );
     testGridLines();
+    testResampled();
+    testBox();
+    testHitLine();
+    testLayout();
 
     return SxCheck::summary("functional_gridwarp_overlay_geometry");
 }
