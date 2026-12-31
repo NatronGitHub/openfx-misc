@@ -25,7 +25,7 @@
 // - drawsuite: a host with a DrawSuite and no selection rectangle: what is drawn, the selection, the drags and the
 //   keys and edit blocks that they set, Auto Key, Auto Visible, Set Key and Delete Key, which edits keep the grids
 //   from following the Source, also after an undo, and what Divisions does to edited and animated grids,
-//   and the tools;
+//   the tools, and Ripple;
 // - natron: a host that draws the selection rectangle and sends it to the plug-in, and has a viewer toolbar;
 // - opengl: a host with no DrawSuite, and no OpenGL context current: nothing is drawn, and the pen works.
 // --time prints the time of the actions on two grids of 24 x 24 points.
@@ -106,16 +106,97 @@ public:
     OfxStatus set(OfxTime /*time*/, const char* /*v*/) override { return kOfxStatOK; }
 };
 
-// A position with the expression (384 + 2 frame, 288), with the two keys that Natron reports for an expression
+// The coordinates of a point that have an expression
+enum ExpressionEnum
+{
+    eExpressionNone = 0,
+    eExpressionX = 1,
+    eExpressionY = 2,
+    eExpressionBoth = eExpressionX | eExpressionY,
+};
+
+// A position with the expressions x = 384 + 2 frame or y = 288. As in Natron, an expression on x hides the keys, and two that
+// are not there are reported
 class ExpressionPoint
     : public MyHost::MyDouble2DInstance
 {
 public:
-    using MyHost::MyDouble2DInstance::MyDouble2DInstance;
+    ExpressionPoint(MyHost::MyEffectInstance* effect,
+                    const std::string& name,
+                    OFX::Host::Param::Descriptor& descriptor,
+                    ExpressionEnum expression)
+        : MyHost::MyDouble2DInstance(effect, name, descriptor)
+        , _expression(expression)
+    {
+    }
+
     OfxStatus get(double& x, double& y) override { return get(0., x, y); }
-    OfxStatus get(OfxTime time, double& x, double& y) override { x = 384. + 2. * time; y = 288.; return kOfxStatOK; }
-    OfxStatus getNumKeys(unsigned int& n) const override { n = 2; return kOfxStatOK; }
-    OfxStatus getKeyTime(int nth, OfxTime& time) const override { time = nth; return kOfxStatOK; }
+    OfxStatus get(OfxTime time, double& x, double& y) override
+    {
+        const OfxStatus stat = MyHost::MyDouble2DInstance::get(time, x, y);
+        x = (_expression & eExpressionX) ? 384. + 2. * time : x;
+        y = (_expression & eExpressionY) ? 288. : y;
+
+        return stat;
+    }
+    OfxStatus getNumKeys(unsigned int& n) const override
+    {
+        n = 2;
+
+        return (_expression & eExpressionX) ? kOfxStatOK : MyHost::MyDouble2DInstance::getNumKeys(n);
+    }
+    OfxStatus getKeyTime(int nth, OfxTime& time) const override
+    {
+        time = nth;
+
+        return (_expression & eExpressionX) ? kOfxStatOK : MyHost::MyDouble2DInstance::getKeyTime(nth, time);
+    }
+
+private:
+    const ExpressionEnum _expression;
+};
+
+// A position whose keys are changed while the effect renders. As in Natron, the values are up to date at once, but the keys
+// that are reported stay those of before the render until it ends.
+class RenderedPoint
+    : public MyHost::MyDouble2DInstance
+{
+public:
+    using MyHost::MyDouble2DInstance::MyDouble2DInstance;
+
+    void setRendering(bool rendering)
+    {
+        _rendering = false;
+        _keys.clear();
+        unsigned int n = 0;
+        getNumKeys(n);
+        for (unsigned int i = 0; i < n; ++i) {
+            OfxTime time = 0.;
+            getKeyTime(static_cast<int>(i), time);
+            _keys.push_back(time);
+        }
+        _rendering = rendering;
+    }
+
+    OfxStatus getNumKeys(unsigned int& n) const override
+    {
+        n = static_cast<unsigned int>( _keys.size() );
+
+        return _rendering ? kOfxStatOK : MyHost::MyDouble2DInstance::getNumKeys(n);
+    }
+    OfxStatus getKeyTime(int nth, OfxTime& time) const override
+    {
+        if (!_rendering) {
+            return MyHost::MyDouble2DInstance::getKeyTime(nth, time);
+        }
+        time = _keys.at(nth);
+
+        return kOfxStatOK;
+    }
+
+private:
+    bool _rendering = false;
+    std::vector<double> _keys; // at the start of the render
 };
 
 // counts the edit blocks
@@ -160,8 +241,11 @@ public:
         if (linkedSize && name == "gridLayout") {
             return new LinkedString(this, name, descriptor);
         }
-        if (expression && name == "destination_p12") {
-            return new ExpressionPoint(this, name, descriptor);
+        if (expression != eExpressionNone && name == "destination_p12") {
+            return new ExpressionPoint(this, name, descriptor, expression);
+        }
+        if (name == "destination_p12") {
+            return new RenderedPoint(this, name, descriptor);
         }
 
         return MyHost::MyEffectInstance::newParam(name, descriptor);
@@ -193,14 +277,15 @@ public:
         return descriptor->isOutput() ? MyHost::MyEffectInstance::newClipInstance(plugin, descriptor, index) : new Input(this, descriptor);
     }
 
-    static bool linkedSize, expression; // of the next instances
+    static bool linkedSize; // of the next instances, as expression
+    static ExpressionEnum expression;
     OfxPointD format = {768., 576.};
     int messages = 0;
     int blocks = 0, depth = 0, changes = 0, changesOutOfBlock = 0;
 };
 
 bool Effect::linkedSize = false;
-bool Effect::expression = false;
+ExpressionEnum Effect::expression = eExpressionNone;
 
 class Host
     : public MyHost::Host
@@ -1475,9 +1560,9 @@ testInsertThenSameDivisions(Plugin* plugin)
 void
 testInsertNextToExpression(Plugin* plugin)
 {
-    Effect::expression = true;
+    Effect::expression = eExpressionBoth;
     Session s(plugin);
-    Effect::expression = false;
+    Effect::expression = eExpressionNone;
     Overlay& o = *s.overlay;
 
     s.choose("tool", 1, "insert");
@@ -1730,12 +1815,106 @@ struct UndoStep
     Snapshot params[2]; // empty for Divisions
 };
 
+// The keys of a point in a snapshot, by time (one at time 0 if it has none)
+std::map<double, OfxPointD>
+keysOf(const std::vector<double>& v)
+{
+    std::map<double, OfxPointD> keys;
+    for (size_t i = 0; i + 2 < v.size(); i += 3) {
+        keys[v[i]] = {v[i + 1], v[i + 2]};
+    }
+    if (v.size() == 2) {
+        keys[0.] = {v[0], v[1]};
+    }
+
+    return keys;
+}
+
+// The options of Ripple Range
+const char* const kRippleRanges[4] = {"all", "fromStart", "toEnd", "range"};
+
+void
+setRipple(const Session& s,
+          int range,
+          int from = 0,
+          int to = 0)
+{
+    s.param<MyHost::MyIntegerInstance>("rippleFrom").set(from);
+    s.param<MyHost::MyIntegerInstance>("rippleTo").set(to);
+    s.choose("rippleRange", range, kRippleRanges[range]);
+    s.set("ripple", true);
+}
+
+// Is each param after an edit as it should be? The param name moved by delta at time, and at its other keys in the range; with
+// Auto Key, the other params of its point are keyed at time.
+bool
+rippled(const Session& s,
+        const Snapshot& before,
+        const std::string& name,
+        const OfxPointD& delta,
+        const std::map<std::string, OfxPointD>& atTime, // the values before of the params of the point, at time
+        int range,
+        int from,
+        int to)
+{
+    const double time = s.overlay->time;
+    const Snapshot after = snapshot(s);
+    for (const auto& p : before) {
+        const auto point = atTime.find(p.first);
+        if ( point == atTime.end() ) {
+            if (after.at(p.first) != p.second) {
+                return false;
+            }
+            continue;
+        }
+        std::map<double, OfxPointD> expected = keysOf(p.second);
+        if (p.second.size() == 2) {
+            expected.clear();
+        }
+        const bool moved = (p.first == name);
+        for (auto& key : expected) {
+            const double t = key.first;
+            if ( moved && ( (range == 0) || (range == 1 && t < time) || (range == 2 && t > time) || (range == 3 && t >= (std::min)(from, to) && t <= (std::max)(from, to)) ) ) {
+                key.second = {key.second.x + delta.x, key.second.y + delta.y};
+            }
+        }
+        expected[time] = {point->second.x + (moved ? delta.x : 0.), point->second.y + (moved ? delta.y : 0.)};
+        const std::map<double, OfxPointD> now = keysOf( after.at(p.first) );
+        if ( after.at(p.first).size() == 2 || !std::equal(now.begin(), now.end(), expected.begin(), expected.end(), [](const auto& a, const auto& b) {
+            return a.first == b.first && is(a.second, b.second.x, b.second.y);
+        }) ) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// The values at the overlay's time of the params of the point of name, a param of it
+std::map<std::string, OfxPointD>
+pointParams(const Session& s,
+            const std::string& name)
+{
+    std::map<std::string, OfxPointD> all;
+    const size_t kind = name.find('_') + 1;
+    for (char c : {'p', 'n', 's', 'e', 'w'}) {
+        std::string other = name;
+        other[kind] = c;
+        all[other] = s.at(other, s.overlay->time);
+    }
+
+    return all;
+}
+
 // Random edits, slides and typed numbers of Divisions, undos and redos: each undo and redo gives the grids that were there.
 // Four of the seeds of main() fail if the plug-in looks for the nearest grids of a number, instead of the last ones on the
 // way back; 66 and 278 fit a regular grid to another format.
+// With ripple, there are also drags with Ripple, at random frames and ranges, each checked key by key. The seeds of main()
+// fail if From Start changes the keys after the current frame, and 45 and 93 if Range leaves its first frame out.
 void
 testRandomEdits(Plugin* plugin,
-                const std::vector<int>& seeds)
+                const std::vector<int>& seeds,
+                bool ripple = false)
 {
     for (int seed : seeds) {
         std::mt19937 generator(seed);
@@ -1801,8 +1980,34 @@ testRandomEdits(Plugin* plugin,
             ++done;
         };
         for (int i = 0; i < 24 && worst == 0.; ++i) {
-            const int cols = s.integer("gridColumns"), rows = s.integer("gridRows"), n = s.integer("divisions"), action = random(0, 19);
-            if (action < 7) {
+            const int cols = s.integer("gridColumns"), rows = s.integer("gridRows"), n = s.integer("divisions"), action = random(0, ripple ? 27 : 19);
+            if (action > 19) {
+                const std::string grid = (random(0, 3) < (keyed ? 1 : 2)) ? "source" : "destination";
+                const std::string name = s.name( grid, "p", random(0, cols - 1), random(0, rows - 1) );
+                const int range = random(0, 3), from = random(0, 12), to = random(0, 12);
+                const OfxPointD delta = {static_cast<double>( random(-20, 20) ), static_cast<double>( random(1, 20) )};
+                s.set("sourceVisible", grid == "source");
+                s.set("destinationVisible", grid == "destination");
+                s.choose("tool", 0, "edit");
+                o.escape();
+                o.time = random(1, 11);
+                const OfxPointD p = s.at(name, o.time);
+                const GridWarpMesh::Grid shown = s.grid(grid, o.time);
+                const auto close = [&p](const GridWarpMesh::GridPoint& q) { return std::hypot(q.p.x - p.x, q.p.y - p.y) < 10.; };
+                if (std::count_if(shown.pts.begin(), shown.pts.end(), close) == 1) {
+                    setRipple(s, range, from, to);
+                    edit("ripple " + name + " at " + std::to_string( static_cast<int>(o.time) ) + ' ' + kRippleRanges[range], [&] {
+                        const Snapshot before = snapshot(s);
+                        const auto atTime = pointParams(s, name);
+                        o.drag(p.x, p.y, delta.x, delta.y);
+                        check(rippled(s, before, name, delta, atTime, range, from, to), "a drag with Ripple, " + log);
+                    });
+                    s.set("ripple", false);
+                }
+                o.time = 1.;
+                s.set("sourceVisible", false);
+                s.set("destinationVisible", true);
+            } else if (action < 7) {
                 // a typed number, or a slide with up to 3 legs
                 UndoStep step{ {n, n}, {} };
                 const bool typed = (action < 3);
@@ -1876,6 +2081,212 @@ testRandomEdits(Plugin* plugin,
             back(true);
         }
         check(worst == 0., "random edits undone and redone, " + log);
+    }
+}
+
+// Ripple: the edits of the viewer change the other keys too
+void
+testRipple(Plugin* plugin)
+{
+    const std::string name = "destination_p12", east = "destination_e12";
+    Session s(plugin);
+    Overlay& o = *s.overlay;
+    const auto red = [](const Overlay::Primitive& p) { return p.colour.r == 1.f && p.colour.g == 0.2f && p.colour.b == 0.2f; };
+    const auto outlines = [&] {
+        o.draw();
+
+        return std::count_if(o.primitives.begin(), o.primitives.end(), [&](const Overlay::Primitive& p) {
+            return p.type == kOfxDrawPrimitiveLineLoop && red(p) && is(p.points[0], -5., -5.) && is(p.points[2], 773., 581.);
+        });
+    };
+    const auto enabled = [&s](const char* param) { return s.effect->getParam(param)->getEnabled(); };
+
+    // the sign in the viewer, and the params of the range
+    o.click(kX, kY);
+    o.motion(10., 200.);
+    check(outlines() == 0 && o.count(1.f, 0.75f, 0.f) == 1, "no sign without Ripple");
+    check(!enabled("rippleRange") && !enabled("rippleFrom"), "nor a range");
+    setRipple(s, 0);
+    check(outlines() == 1 && o.count(1.f, 0.2f, 0.2f) == 1 && o.count(1.f, 0.75f, 0.f) == 0, "a red outline, and a red selected point");
+    check(enabled("rippleRange") && !enabled("rippleFrom") && !enabled("rippleTo"), "with All, a range without From and To");
+    setRipple(s, 3);
+    check(enabled("rippleFrom") && enabled("rippleTo"), "with Range, From and To");
+    s.choose("tool", 1, "insert");
+    check(outlines() == 0, "no sign with another tool, which doesn't ripple");
+    s.choose("tool", 0, "edit");
+    for (const char* param : {"destinationVisible", "destinationLocked"}) {
+        const bool locked = (std::string(param) == "destinationLocked");
+        s.set(param, locked);
+        check(outlines() == 0 && o.count(1.f, 0.2f, 0.2f) == 0, "nor without a grid to edit");
+        s.set(param, !locked);
+    }
+    // the pen on a selected point doesn't hide the sign, nor does a drag; the other points are green under it
+    o.motion(kX, kY);
+    check(outlines() == 1 && o.count(1.f, 0.2f, 0.2f) == 1 && o.count(0.f, 1.f, 0.f) == 0, "red under the pen");
+    o.down(kX, kY);
+    o.motion(kX + 9., kY);
+    check(outlines() == 1 && o.count(1.f, 0.2f, 0.2f) == 1 && o.count(0.f, 1.f, 0.f) == 0, "and during a drag");
+    o.escape();
+    o.up(kX + 9., kY);
+    o.motion(kX + kDX, kY);
+    check(outlines() == 1 && o.count(1.f, 0.2f, 0.2f) == 1 && o.count(0.f, 1.f, 0.f) == 1, "the others are green under it");
+
+    // keys at 1, 11 and 21, and one at 11 on a tangent
+    const auto key = [&](const Session& to) {
+        to.point(name).set(1., kX, kY);
+        to.point(name).set(11., kX + 30., kY - 10.);
+        to.point(name).set(21., kX - 20., kY + 40.);
+        to.point(east).set(11., 60., 9.);
+        to.changed(name);
+    };
+    key(s);
+    struct Case
+    {
+        int range, from, to;
+        double time;
+    };
+    for (const Case& c : {Case{0, 0, 0, 6.}, Case{0, 0, 0, 11.}, Case{1, 0, 0, 11.}, Case{2, 0, 0, 11.}, Case{2, 0, 0, 25.},
+                          Case{3, 11, 21, 1.}, Case{3, 6, 1, 6.}, Case{3, 100, 200, 11.}}) {
+        const std::string what = std::string(kRippleRanges[c.range]) + " at " + std::to_string(c.time);
+        o.time = c.time;
+        setRipple(s, c.range, c.from, c.to);
+        const Snapshot before = snapshot(s);
+        const auto atTime = pointParams(s, name);
+        const OfxPointD p = s.at(name, c.time);
+        s.effect->blocks = s.effect->changesOutOfBlock = 0;
+        o.drag(p.x, p.y, 5., 7.);
+        check(rippled(s, before, name, {5., 7.}, atTime, c.range, c.from, c.to), "Ripple, " + what);
+        check(s.effect->blocks == 1 && s.effect->changesOutOfBlock == 0, "in one edit block, " + what);
+    }
+
+    // a tangent
+    o.time = 11.;
+    setRipple(s, 0);
+    {
+        const Snapshot before = snapshot(s);
+        const auto atTime = pointParams(s, name);
+        const OfxPointD p = s.at(name, 11.), e = s.at(east, 11.);
+        o.drag(p.x + e.x, p.y + e.y, -4., 30.);
+        check(rippled(s, before, east, {-4., 30.}, atTime, 0, 0, 0), "a tangent ripples to its own keys");
+    }
+
+    // the keypad, and the transform handle, which moves each point by the same offset at all its keys
+    {
+        Session t(plugin);
+        Overlay& v = *t.overlay;
+        key(t);
+        setRipple(t, 0);
+        v.click(kX, kY);
+        v.key(kOfxKey_KP_8);
+        check(is(t.at(name, 1.), kX, kY + 1.) && is(t.at(name, 21.), kX - 20., kY + 41.), "a nudge ripples");
+        v.key(kOfxKey_KP_2);
+        v.shift = true;
+        v.click(kX + kDX, kY);
+        v.shift = false;
+        const double cx = kX + kDX / 2.;
+        check(v.down(cx, kY + 45.) && v.motion(cx - 45., kY) && v.up(cx - 45., kY), "a quarter of a turn");
+        check(is(t.at(name, 1.), cx, kY - kDX / 2.) && is(t.at(name, 11.), cx + 30., kY - 10. - kDX / 2.), "moves each key by the same offset");
+        const OfxPointD e = t.at(east, 1.), before = {60., 9.}, after = t.at(east, 11.);
+        check(is(e, -9., 60.) && is(after, before.x + (e.x - 60.), before.y + (e.y - 9.)), "and the keys of the tangents by theirs");
+        check(t.keys("destination_p13") == 1, "a point without keys gets the one of Auto Key");
+    }
+
+    // without Auto Key: a param without keys changes at all times, and one with keys gets one
+    {
+        Session t(plugin);
+        key(t);
+        t.set("autoKey", false);
+        setRipple(t, 2);
+        t.overlay->time = 6.;
+        const OfxPointD p = t.at(name, 6.);
+        t.overlay->drag(p.x, p.y, 5., 7.);
+        check(t.keys(name) == 4 && is(t.at(name, 1.), kX, kY) && is(t.at(name, 11.), kX + 35., kY - 3.), "Ripple without Auto Key");
+        check(t.keys(east) == 1, "which keys no other param");
+        t.overlay->drag(kX + kDX, kY, 5., 7.);
+        check(t.keys("destination_p13") == 0 && is(t.at("destination_p13"), kX + kDX + 5., kY + 7.), "a point without keys");
+    }
+
+    // the two grids: the points at the same place, each with its keys, but not of a locked grid
+    for (const bool locked : {false, true}) {
+        Session t(plugin);
+        key(t);
+        t.point("source_p12").set(1., kX, kY);
+        t.point("source_p12").set(5., 1., 2.);
+        t.set("sourceVisible", true);
+        t.set("sourceLocked", locked);
+        setRipple(t, 0);
+        t.overlay->drag(kX, kY, 5., 7.);
+        check(is(t.at(name, 21.), kX - 15., kY + 47.), "a point of two grids ripples in the first");
+        check(is( t.at("source_p12", 5.), locked ? 1. : 6., locked ? 2. : 9. ), locked ? "not in the locked one" : "and in the other");
+    }
+
+    // while the host renders, it still reports the keys of before the edit; the keys at 0 and 1 are those of the user
+    for (const bool zeroOne : {false, true}) {
+        const std::vector<double> times = zeroOne ? std::vector<double>{0., 1.} : std::vector<double>{1., 11., 21.};
+        const std::string what = zeroOne ? ", keys at 0 and 1" : "";
+        for (const OfxPointD& d : {OfxPointD{5., 7.}, OfxPointD{5., 0.}, OfxPointD{0., 7.}}) {
+            for (const bool rendering : {false, true}) {
+                if ( zeroOne && rendering && (d.x == 0.) ) {
+                    continue; // these keys can't be told from those of an expression
+                }
+                Session t(plugin);
+                for (double time : times) {
+                    t.point(name).set(time, kX + 10. * time, kY - time);
+                }
+                t.changed(name);
+                setRipple(t, 0);
+                t.overlay->time = 6.;
+                const OfxPointD p = t.at(name, 6.);
+                t.param<RenderedPoint>(name).setRendering(rendering);
+                t.overlay->drag(p.x, p.y, d.x, d.y);
+                t.param<RenderedPoint>(name).setRendering(false);
+                bool all = is(t.at(name, 6.), p.x + d.x, p.y + d.y) && t.keys(name) == times.size() + 1;
+                for (double time : times) {
+                    all = all && is(t.at(name, time), kX + 10. * time + d.x, kY - time + d.y);
+                }
+                check(all, "Ripple by " + std::to_string(d.x) + ", " + std::to_string(d.y) + (rendering ? " during a render" : "") + what);
+            }
+        }
+    }
+
+    // an expression: the two keys that the host reports aren't changed
+    {
+        Effect::expression = eExpressionBoth;
+        Session t(plugin);
+        Effect::expression = eExpressionNone;
+        setRipple(t, 0);
+        const OfxPointD p = t.at(name, 1.);
+        t.effect->changes = 0;
+        t.overlay->drag(p.x, p.y, 5., 7.);
+        check(t.effect->changes == 5, "with an expression, one change for each param of the point: " + std::to_string(t.effect->changes));
+    }
+    // on x alone, a vertical edit: the keys of y are hidden, so none of them ripples; on y alone, x ripples and y doesn't
+    for (const ExpressionEnum expression : {eExpressionX, eExpressionY}) {
+        Effect::expression = expression;
+        Session t(plugin);
+        Effect::expression = eExpressionNone;
+        for (int time : {10, 20, 30}) {
+            t.point(name).set(time, kX, 280. + time);
+        }
+        t.changed(name);
+        setRipple(t, 0);
+        t.overlay->time = 20.;
+        const OfxPointD p = t.at(name, 20.);
+        t.effect->changes = 0;
+        if (expression == eExpressionX) {
+            t.overlay->click(p.x, p.y);
+            t.overlay->key(kOfxKey_KP_8);
+            check(is(t.at(name, 20.), p.x, p.y + 1.) && is(t.at(name, 10.), 404., 290.) && is(t.at(name, 0.), 384., 290.), "an expression on x: the other keys stay");
+            check(t.effect->changes == 5, "and none is added: " + std::to_string(t.effect->changes));
+            t.overlay->time = 1.; // where the host reports a key
+            const OfxPointD q = t.at(name, 1.);
+            t.effect->changes = 0;
+            t.overlay->drag(q.x, q.y, 5., 7.);
+            check(t.effect->changes == 5, "nor by a drag at one of the two keys that are not there: " + std::to_string(t.effect->changes));
+        } else {
+            t.overlay->drag(p.x, p.y, 5., 7.);
+            check(is(t.at(name, 20.), kX + 5., 288.) && is(t.at(name, 10.), kX + 5., 288.) && is(t.at(name, 30.), kX + 5., 288.), "an expression on y: x ripples");
+        }
     }
 }
 
@@ -2151,7 +2562,7 @@ testViewerToolbar(Plugin* plugin)
         const OFX::Host::Property::Set& props = s.effect->getDescriptor().getProps();
         const int count = props.getDimension(kNatronOfxImageEffectPropInViewerContextParamsOrder);
         const bool transition = std::strcmp(context, kOfxImageEffectContextTransition) == 0;
-        check(count == (transition ? 11 : 13), "the params of the viewer toolbar");
+        check(count == (transition ? 15 : 17), "the params of the viewer toolbar");
         std::string ends;
         for (int i = 0; i < count; ++i) {
             const std::string name = props.getStringProperty(kNatronOfxImageEffectPropInViewerContextParamsOrder, i);
@@ -2324,6 +2735,8 @@ main(int argc,
         testSubdivide(plugin);
         testDrawBoundary(plugin);
         testRandomEdits(plugin, {29, 61, 66, 83, 144, 278});
+        testRandomEdits(plugin, {6, 29, 45, 77, 93}, /*ripple=*/ true);
+        testRipple(plugin);
         testTransformHandle(plugin);
         testNudge(plugin);
         testZeroTangent(plugin);
@@ -2336,6 +2749,7 @@ main(int argc,
             std::vector<int> seeds(300);
             std::iota(seeds.begin(), seeds.end(), 0);
             testRandomEdits(plugin, seeds);
+            testRandomEdits(plugin, seeds, /*ripple=*/ true);
             timeActions(plugin);
             testForgottenDivisions(plugin);
         }
