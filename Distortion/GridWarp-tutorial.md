@@ -150,7 +150,8 @@ by 5 points over the whole image. Its lines are far from the mouth, so replace i
    in both grids moves in both, so nothing is warped yet: this is how the lines are put on the
    features. The mouth is only 73 pixels wide, so zoom in on it.
 4. **Put the points on the features.** Drag the points as in this table. Columns and rows are
-   counted from the bottom left. The points on the border of the grid stay where they are.
+   counted from the bottom left: **Label Points** writes them next to the selected points. The
+   points on the border of the grid stay where they are.
 
    | Feature | Column, row | Position |
    |---|---|---|

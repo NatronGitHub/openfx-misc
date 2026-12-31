@@ -115,8 +115,8 @@ enum ExpressionEnum
     eExpressionBoth = eExpressionX | eExpressionY,
 };
 
-// A position with the expressions x = 384 + 2 frame or y = 288. As in Natron, an expression on x hides the keys, and two that
-// are not there are reported
+// A position with the expressions x = 384 + 2 frame or y = 288. As in Natron, two keys that are not there are reported: with
+// an expression on x, instead of the real ones, or, in later versions (keysShown), with any expression, only if there are none
 class ExpressionPoint
     : public MyHost::MyDouble2DInstance
 {
@@ -124,9 +124,11 @@ public:
     ExpressionPoint(MyHost::MyEffectInstance* effect,
                     const std::string& name,
                     OFX::Host::Param::Descriptor& descriptor,
-                    ExpressionEnum expression)
+                    ExpressionEnum expression,
+                    bool keysShown)
         : MyHost::MyDouble2DInstance(effect, name, descriptor)
         , _expression(expression)
+        , _keysShown(keysShown)
     {
     }
 
@@ -143,17 +145,26 @@ public:
     {
         n = 2;
 
-        return (_expression & eExpressionX) ? kOfxStatOK : MyHost::MyDouble2DInstance::getNumKeys(n);
+        return madeUpKeys() ? kOfxStatOK : MyHost::MyDouble2DInstance::getNumKeys(n);
     }
     OfxStatus getKeyTime(int nth, OfxTime& time) const override
     {
         time = nth;
 
-        return (_expression & eExpressionX) ? kOfxStatOK : MyHost::MyDouble2DInstance::getKeyTime(nth, time);
+        return madeUpKeys() ? kOfxStatOK : MyHost::MyDouble2DInstance::getKeyTime(nth, time);
     }
 
 private:
+    bool madeUpKeys() const
+    {
+        unsigned int n = 0;
+        MyHost::MyDouble2DInstance::getNumKeys(n);
+
+        return _keysShown ? (n == 0) : ( (_expression & eExpressionX) != 0 );
+    }
+
     const ExpressionEnum _expression;
+    const bool _keysShown;
 };
 
 // A position whose keys are changed while the effect renders. As in Natron, the values are up to date at once, but the keys
@@ -230,7 +241,9 @@ public:
     {
         ++changes;
         changesOutOfBlock += (depth == 0);
-        MyHost::MyEffectInstance::paramChangedByPlugin(param);
+        if (notifies) {
+            MyHost::MyEffectInstance::paramChangedByPlugin(param);
+        }
     }
 
     OFX::Host::Param::Instance* newParam(const std::string& name, OFX::Host::Param::Descriptor& descriptor) override
@@ -242,7 +255,7 @@ public:
             return new LinkedString(this, name, descriptor);
         }
         if (expression != eExpressionNone && name == "destination_p12") {
-            return new ExpressionPoint(this, name, descriptor, expression);
+            return new ExpressionPoint(this, name, descriptor, expression, keysShown);
         }
         if (name == "destination_p12") {
             return new RenderedPoint(this, name, descriptor);
@@ -279,6 +292,9 @@ public:
 
     static bool linkedSize; // of the next instances, as expression
     static ExpressionEnum expression;
+    static bool keysShown;
+    // false for a host that doesn't tell the plug-in about the plug-in's own changes: a slide of Divisions is much faster
+    bool notifies = true;
     OfxPointD format = {768., 576.};
     int messages = 0;
     int blocks = 0, depth = 0, changes = 0, changesOutOfBlock = 0;
@@ -286,6 +302,7 @@ public:
 
 bool Effect::linkedSize = false;
 ExpressionEnum Effect::expression = eExpressionNone;
+bool Effect::keysShown = false;
 
 class Host
     : public MyHost::Host
@@ -534,13 +551,16 @@ struct Session
                keys("destination_p0") == 0 && keys("destination_e" + last) == 0;
     }
 
+    // the slot of each point, row by row
+    std::vector<int> slots() const
+    {
+        return GridWarpMesh::layoutFromString(layout(), integer("gridColumns"), integer("gridRows"), 24 * 24).slots;
+    }
+
     // the param of the point (i, j): p, n, s, e or w
     std::string name(const std::string& grid, const char* what, int i, int j) const
     {
-        const int cols = integer("gridColumns"), rows = integer("gridRows");
-        const auto slots = GridWarpMesh::layoutFromString(layout(), cols, rows, 24 * 24).slots;
-
-        return grid + "_" + what + std::to_string(slots[j * cols + i]);
+        return grid + "_" + what + std::to_string(slots()[j * integer("gridColumns") + i]);
     }
 
     GridWarpMesh::Grid grid(const std::string& name, double time = 1.) const
@@ -548,15 +568,13 @@ struct Session
         GridWarpMesh::Grid g;
         g.cols = integer("gridColumns");
         g.rows = integer("gridRows");
-        for (int j = 0; j < g.rows; ++j) {
-            for (int i = 0; i < g.cols; ++i) {
-                const auto get = [&](const char* what) {
-                    const OfxPointD v = at(this->name(name, what, i, j), time);
+        for (int slot : slots()) {
+            const auto get = [&](const char* what) {
+                const OfxPointD v = at(name + "_" + what + std::to_string(slot), time);
 
-                    return GridWarpMesh::Point{v.x, v.y};
-                };
-                g.pts.push_back( {get("p"), get("n"), get("s"), get("e"), get("w")} );
-            }
+                return GridWarpMesh::Point{v.x, v.y};
+            };
+            g.pts.push_back( {get("p"), get("n"), get("s"), get("e"), get("w")} );
         }
 
         return g;
@@ -1490,10 +1508,11 @@ points(const Session& s)
 {
     const Snapshot all = snapshot(s);
     Snapshot used;
-    for (const std::string grid : {"source", "destination"}) {
+    const std::vector<int> slots = s.slots();
+    for (const std::string grid : {"source_", "destination_"}) {
         for (const char* what : {"p", "n", "s", "e", "w"}) {
-            for (int k = 0; k < s.integer("gridColumns") * s.integer("gridRows"); ++k) {
-                used.insert( *all.find( s.name(grid, what, k % s.integer("gridColumns"), k / s.integer("gridColumns")) ) );
+            for (int slot : slots) {
+                used.insert( *all.find( grid + what + std::to_string(slot) ) );
             }
         }
     }
@@ -1509,18 +1528,19 @@ undoToolAndMergedDivisions(Plugin* plugin,
                            const std::function<void(Session&)>& tool)
 {
     for (const bool keyed : {false, true}) {
+        Session s(plugin);
+        const auto divisions = [&s](int n) {
+            s.param<MyHost::MyIntegerInstance>("divisions").set(n);
+            s.changed("divisions");
+        };
+        editGrids(s, keyed);
+        const Snapshot before = snapshot(s);
+        tool(s);
+        const Snapshot after = snapshot(s);
+        check(before != after, name + " edits the grids");
         for (int last : {7, 12, 14, 20}) {
             const std::string what = name + ", then Divisions up to " + std::to_string(last) + (keyed ? ", with keys" : "") + ": ";
-            Session s(plugin);
-            const auto divisions = [&s](int n) {
-                s.param<MyHost::MyIntegerInstance>("divisions").set(n);
-                s.changed("divisions");
-            };
-            editGrids(s, keyed);
-            const Snapshot before = snapshot(s);
-            tool(s);
-            const Snapshot after = snapshot(s);
-            check(before != after, name + " edits the grids");
+            s.effect->notifies = (last == 7);
             for (int n = 6; n <= last; ++n) {
                 s.setDivisions(n);
             }
@@ -1534,6 +1554,7 @@ undoToolAndMergedDivisions(Plugin* plugin,
                 divisions(last);
                 check(points(s) == end, what + "both redone"); // the unused params may keep what they had before the tool
             }
+            divisions(5); // where the next slide starts
         }
     }
 }
@@ -1712,6 +1733,7 @@ undoDivisionsAndTool(Plugin* plugin,
 {
     for (const bool keyed : {false, true}) {
         Session s(plugin);
+        s.effect->notifies = false;
         Overlay& o = *s.overlay;
         editGrids(s, keyed);
         std::vector<Snapshot> states(1, snapshot(s));
@@ -1937,6 +1959,7 @@ testRandomEdits(Plugin* plugin,
         const bool keyed = (seed % 4 == 1), regular = (seed % 4 == 2);
         std::string log = "seed " + std::to_string(seed) + ":";
         Session s(plugin);
+        s.effect->notifies = ( seed == seeds.front() ); // both kinds of hosts
         Overlay& o = *s.overlay;
         if (!regular) {
             editGrids(s, keyed);
@@ -2122,29 +2145,27 @@ testRipple(Plugin* plugin)
     check(outlines() == 0 && o.count(1.f, 0.75f, 0.f) == 1, "no sign without Ripple");
     check(!enabled("rippleRange") && !enabled("rippleFrom"), "nor a range");
     setRipple(s, 0);
-    check(outlines() == 1 && o.count(1.f, 0.2f, 0.2f) == 1 && o.count(1.f, 0.75f, 0.f) == 0, "a red outline, and a red selected point");
+    check(outlines() == 1 && o.count(1.f, 0.2f, 0.2f) == 0 && o.count(1.f, 0.75f, 0.f) == 1, "the outline of Ripple, and the selected point as before");
     check(enabled("rippleRange") && !enabled("rippleFrom") && !enabled("rippleTo"), "with All, a range without From and To");
     setRipple(s, 3);
     check(enabled("rippleFrom") && enabled("rippleTo"), "with Range, From and To");
-    s.choose("tool", 1, "insert");
-    check(outlines() == 0, "no sign with another tool, which doesn't ripple");
-    s.choose("tool", 0, "edit");
+    const char* tools[] = {"edit", "insert", "delete", "drawBoundary"};
+    for (int tool : {1, 2, 3, 0}) {
+        s.choose("tool", tool, tools[tool]);
+        check(outlines() == 1, std::string("the outline of Ripple with the tool ") + tools[tool]);
+    }
     for (const char* param : {"destinationVisible", "destinationLocked"}) {
         const bool locked = (std::string(param) == "destinationLocked");
         s.set(param, locked);
-        check(outlines() == 0 && o.count(1.f, 0.2f, 0.2f) == 0, "nor without a grid to edit");
+        check(outlines() == 1, std::string("the outline of Ripple with ") + (locked ? "locked" : "hidden") + " grids");
         s.set(param, !locked);
     }
-    // the pen on a selected point doesn't hide the sign, nor does a drag; the other points are green under it
-    o.motion(kX, kY);
-    check(outlines() == 1 && o.count(1.f, 0.2f, 0.2f) == 1 && o.count(0.f, 1.f, 0.f) == 0, "red under the pen");
+    // during a drag too
     o.down(kX, kY);
     o.motion(kX + 9., kY);
-    check(outlines() == 1 && o.count(1.f, 0.2f, 0.2f) == 1 && o.count(0.f, 1.f, 0.f) == 0, "and during a drag");
+    check(outlines() == 1 && o.count(1.f, 0.2f, 0.2f) == 0 && o.count(0.f, 1.f, 0.f) == 1, "the outline of Ripple during a drag, and the point green under the pen");
     o.escape();
     o.up(kX + 9., kY);
-    o.motion(kX + kDX, kY);
-    check(outlines() == 1 && o.count(1.f, 0.2f, 0.2f) == 1 && o.count(0.f, 1.f, 0.f) == 1, "the others are green under it");
 
     // keys at 1, 11 and 21, and one at 11 on a tangent
     const auto key = [&](const Session& to) {
@@ -2235,7 +2256,21 @@ testRipple(Plugin* plugin)
         check(is( t.at("source_p12", 5.), locked ? 1. : 6., locked ? 2. : 9. ), locked ? "not in the locked one" : "and in the other");
     }
 
+    // all the keys of the point removed, and those at times set, moving by step at each frame
+    const auto rekey = [&](const Session& to, const std::vector<double>& times, const OfxPointD& step) {
+        for (const char* what : {"p", "n", "s", "e", "w"}) {
+            to.point(std::string("destination_") + what + "12").deleteAllKeys();
+        }
+        to.point(name).set(kX, kY);
+        for (double time : times) {
+            to.point(name).set(time, kX + step.x * time, kY + step.y * time);
+        }
+        to.changed(name);
+        to.overlay->escape(); // nothing is selected
+    };
+
     // while the host renders, it still reports the keys of before the edit; the keys at 0 and 1 are those of the user
+    Session rendered(plugin);
     for (const bool zeroOne : {false, true}) {
         const std::vector<double> times = zeroOne ? std::vector<double>{0., 1.} : std::vector<double>{1., 11., 21.};
         const std::string what = zeroOne ? ", keys at 0 and 1" : "";
@@ -2244,11 +2279,8 @@ testRipple(Plugin* plugin)
                 if ( zeroOne && rendering && (d.x == 0.) ) {
                     continue; // these keys can't be told from those of an expression
                 }
-                Session t(plugin);
-                for (double time : times) {
-                    t.point(name).set(time, kX + 10. * time, kY - time);
-                }
-                t.changed(name);
+                const Session& t = rendered;
+                rekey(t, times, {10., -1.});
                 setRipple(t, 0);
                 t.overlay->time = 6.;
                 const OfxPointD p = t.at(name, 6.);
@@ -2303,9 +2335,43 @@ testRipple(Plugin* plugin)
             check(is(t.at(name, 20.), kX + 5., 288.) && is(t.at(name, 10.), kX + 5., 288.) && is(t.at(name, 30.), kX + 5., 288.), "an expression on y: x ripples");
         }
     }
+    // where the host makes keys up only if there are none: none is added at 0 and 1, and the real ones ripple
+    const std::vector< std::vector<double> > keyLists = { {}, {10., 20.}, {0., 1.} };
+    for (const ExpressionEnum expression : {eExpressionX, eExpressionY, eExpressionBoth}) {
+        Effect::expression = expression;
+        Effect::keysShown = true;
+        Session t(plugin);
+        Effect::expression = eExpressionNone;
+        Effect::keysShown = false;
+        for (const std::vector<double>& times : keyLists) {
+            for (const double time : {6., 1.}) {
+                if ( (times == keyLists[2]) && (time == 1.) ) {
+                    continue; // the host reports 0 and 1 before and after the edit, as if they were made up
+                }
+                for (const OfxPointD& d : {OfxPointD{5., 7.}, OfxPointD{5., 0.}, OfxPointD{0., 7.}}) {
+                    rekey(t, times, {0., 0.});
+                    setRipple(t, 0);
+                    t.overlay->time = time;
+                    const OfxPointD p = t.at(name, time);
+                    std::vector<OfxPointD> before;
+                    for (double key : times) {
+                        before.push_back( t.at(name, key) );
+                    }
+                    t.overlay->drag(p.x, p.y, d.x, d.y);
+                    const std::string what = "expression " + std::to_string(expression) + ", " + std::to_string( times.size() ) + " keys from " +
+                                             ( times.empty() ? "none" : std::to_string(times[0]) ) + ", by " + std::to_string(d.x) + ", " + std::to_string(d.y) + " at " + std::to_string(time);
+                    check(t.keys(name) == times.size() + 1, "no key is made up: " + what + ": " + std::to_string( t.keys(name) ) + " keys");
+                    const double dx = (expression & eExpressionX) ? 0. : d.x, dy = (expression & eExpressionY) ? 0. : d.y;
+                    for (size_t i = 0; i < times.size(); ++i) {
+                        check(is(t.at(name, times[i]), before[i].x + dx, before[i].y + dy), "the other keys ripple: " + what);
+                    }
+                }
+            }
+        }
+    }
 }
 
-// Label Points: the positions of the selected points, in pixels (the project's are 16/15 wide)
+// Label Points: the columns and rows of the selected points
 void
 testLabels(Plugin* plugin)
 {
@@ -2317,29 +2383,42 @@ testLabels(Plugin* plugin)
     check(o.texts.empty(), "no label without Label Points");
     s.set("labelPoints", true);
     o.draw();
-    check(o.texts.size() == 1 && o.texts[0].text == "360.0, 288.0", "the label of the selected point alone");
+    check(o.texts.size() == 1 && o.texts[0].text == "3,3", "the label of the selected point alone");
     const auto dark = [](const Overlay::Primitive& p) { return p.type == kOfxDrawPrimitivePolygon && p.colour.r == 0.f && p.colour.a > 0.5f; };
     const auto box = std::find_if(o.primitives.begin(), o.primitives.end(), dark);
     check(box != o.primitives.end() && box->points.size() == 4, "on a dark box");
     if ( box != o.primitives.end() && !o.texts.empty() ) {
         const OfxPointD& p = o.texts[0].position;
-        check(box->points[0].x < p.x && p.x + 60. < box->points[2].x && box->points[0].y < p.y && p.y < box->points[2].y, "which holds it");
+        check(box->points[0].x < p.x && p.x + 15. < box->points[2].x && box->points[0].y < p.y && p.y < box->points[2].y, "which holds it");
         check(box->points[0].x > kX + 5. && box->points[0].y > kY + 5. && o.texts[0].colour.r == 1.f, "beside the point, in white");
     }
     // it follows a drag, before the params change
+    const OfxPointD before = o.texts.empty() ? OfxPointD{0., 0.} : o.texts[0].position;
     o.down(kX, kY);
     o.motion(kX + 32., kY - 8.);
     o.draw();
-    check(o.texts.size() == 1 && o.texts[0].text == "390.0, 280.0", "during a drag");
+    check(o.texts.size() == 1 && o.texts[0].text == "3,3" && is(o.texts[0].position, before.x + 32., before.y - 8.), "during a drag");
     o.escape();
     o.up(kX + 32., kY - 8.);
-    // where the point is in the image, moved by the grid's transform; the source's below, not over the destination's
+    // the place in the grid, not the number of the point's param, which differs after an insertion
+    const auto labelAfter = [&](const std::function<void(Session&)>& tool) {
+        tool(s);
+        s.choose("tool", 0, "edit");
+        o.escape();
+        o.click(kX, kY);
+        o.draw();
+
+        return o.texts.size() == 1 ? o.texts[0].text : std::string();
+    };
+    check(labelAfter( penTool(1, "insert", {240., 0.}, {240., 0.}) ) == "4,3", "the label after a column is inserted on the left");
+    check(labelAfter( penTool(2, "delete", {240., 72.}, {240., 72.}) ) == "3,3", "and after it is deleted");
+    // in the source grid too, moved by its transform; the source's below, not over the destination's
     s.set("sourceVisible", true);
     s.set("sourceTranslate", 32., 0.);
     o.escape();
     o.click(kX + 32., kY);
     o.draw();
-    check(o.texts.size() == 2 && o.texts[0].text == "390.0, 288.0" && o.texts[1].text == "390.0, 288.0", "in both grids");
+    check(o.texts.size() == 2 && o.texts[0].text == "3,3" && o.texts[1].text == "3,3", "in both grids");
     check(o.texts.size() == 2 && o.texts[0].position.y < kY - 8. && o.texts[1].position.y > kY + 8., "on two sides of the points");
     o.pixelScale = {4., 4.};
     o.draw();
@@ -2377,7 +2456,7 @@ testLabels(Plugin* plugin)
         const auto label = std::find_if(o.primitives.begin(), o.primitives.end(), dark);
         const bool drawn = o.texts.size() == 1 && label != o.primitives.end();
         check(drawn && ( (x == 768.) ? (label->points[1].x < x - 5. && label->points[0].x > x - 120.) : (label->points[0].x > x + 5.) ), "a label at x = " + std::to_string(x));
-        check(drawn && o.texts[0].position.x > label->points[0].x && o.texts[0].position.x + 60. < label->points[1].x, "its text in the box");
+        check(drawn && o.texts[0].position.x > label->points[0].x && o.texts[0].position.x + 15. < label->points[1].x && o.texts[0].text == ( (x == 768.) ? "5,3" : "4,3" ), "its text in the box");
     }
 }
 
@@ -2562,6 +2641,23 @@ testChangeDuringDrag(Plugin* plugin)
         o.draw();
         check(o.count(kOfxDrawPrimitiveRectangle) == 9 && o.count(1.f, 0.75f, 0.f) == 0, "and selects nothing");
     }
+}
+
+// On a host that doesn't tell the plug-in about the plug-in's own changes, the grids are drawn as the last edit left them
+void
+testDrawAfterEdit(Plugin* plugin)
+{
+    Session s(plugin);
+    Overlay& o = *s.overlay;
+
+    s.effect->notifies = false;
+    o.drag(kX, kY, 9., 0.);
+    o.draw();
+    check(linesThrough(o, kX + 9., kY) == 2 && linesThrough(o, kX, kY) == 0, "a point is drawn at its new place after a drag");
+    penTool(1, "insert", {240., 0.}, {240., 0.})(s);
+    o.escape();
+    o.draw();
+    check(o.count(kOfxDrawPrimitiveRectangle) == 30, "and a column after it is inserted");
 }
 
 // ... or as many points, in other rows and columns, or fewer under a pen that doesn't move
@@ -2898,6 +2994,7 @@ main(int argc,
         testNudge(plugin);
         testZeroTangent(plugin);
         testChangeDuringDrag(plugin);
+        testDrawAfterEdit(plugin);
         testLinesChanged(plugin);
         testHiddenParams(plugin);
         testAutoVisible(plugin);

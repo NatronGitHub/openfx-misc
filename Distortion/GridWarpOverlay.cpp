@@ -26,9 +26,6 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
-#include <iomanip>
-#include <locale>
-#include <sstream>
 
 namespace GridWarpOverlay {
 using GridWarpMesh::Grid;
@@ -590,13 +587,9 @@ gridLine(const Grid& g,
 }
 
 std::string
-pointLabel(const Point& p)
+pointLabel(const Grid& g,
+           int k)
 {
-    const auto tenths = [](double v) { return std::round(10. * v) / 10. + 0.; }; // 0 and not -0
-    std::ostringstream s;
-    s.imbue( std::locale::classic() );
-    s << std::fixed << std::setprecision(1) << tenths(p.x) << ", " << tenths(p.y);
-
-    return s.str();
+    return std::to_string(k % g.cols + 1) + ',' + std::to_string(k / g.cols + 1);
 }
 } // namespace GridWarpOverlay
