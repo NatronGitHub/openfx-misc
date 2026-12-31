@@ -52,3 +52,11 @@ tests+=(
     "Reformat deringing|net.sf.openfx.Reformat|filter|float|range=0,1.0001||-i Source=checker:3 reformatType=Scale reformatScale=1.3,1.3 filter=Rifman clamp=0 deringing=1 --frames 0"
     "Reformat 2 clamp|net.sf.openfx.Reformat|filter|float|range=0,1.0001||-m 2 -i Source=checker:3 reformatType=Scale reformatScale=1.3,1.3 filter=Rifman clamp=1 --frames 0"
 )
+# The GPU render (see Transform.sh): Reformat has no motion blur, and offers Exact and Supersampling; a whole scale
+# with Turn, Flip and Flop is a copy of a source pixel map (NaN copied as it is)
+tests+=(
+    "Reformat GPU scale 0.45 Exact|net.sf.openfx.Reformat|filter|float|nonconst||-i Source=checker:3 reformatType=Scale reformatScale=0.3,0.45 filter=Lanczos6 downscaleFiltering=Exact --frames 0 --window 40,40,160,140"
+    "Reformat GPU scale 0.45 Supersampling|net.sf.openfx.Reformat|filter|float|nonconst||-i Source=checker:3 reformatType=Scale reformatScale=0.3,0.45 filter=Lanczos6 downscaleFiltering=Supersampling --frames 0 --window 40,40,160,140"
+    "Reformat GPU scale 1.3 Rifman|net.sf.openfx.Reformat|filter|float|nonconst||-i Source=file:mergea.pfm+mergea.alpha.pfm reformatType=Scale reformatScale=1.3,1.3 filter=Rifman --frames 0"
+    "Reformat GPU pixel map turn flip flop|net.sf.openfx.Reformat|filter|float|notidentity||--nonfinite-inputs -i Source=file:unnan.pfm reformatType=Scale reformatScale=1,1 turn=1 flip=1 flop=1 filter=Cubic --frames 0"
+)

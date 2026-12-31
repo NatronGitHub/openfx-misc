@@ -428,12 +428,12 @@ jobs:
     # the skipped changes job would skip this job on every other event too.
     needs: changes
     if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.changes.outputs.full != 'false' }}
-    # a run takes 16 minutes with a warm ccache (build about 2, render test about 10, smoke tests 4,
-    # plus the setup); a change to shared headers (a SupportExt bump) misses the ccache (build about
-    # 11), and on a slow runner everything takes about 1.5 times as long (build 17, render test 17,
-    # whose step limit is 25, smoke tests 10), so the job then takes about 47; 60, so that such a run
-    # isn't cancelled mid-test
-    timeout-minutes: 60
+    # a run takes 26 minutes with a warm ccache (build about 2, render test about 10, GPU render test
+    # on PoCL about 10, smoke tests 4, plus the setup); a change to shared headers (a SupportExt bump)
+    # misses the ccache (build about 11), and on a slow runner everything takes about 1.5 times as long
+    # (build 17, render test 17, whose step limit is 25, GPU render test 15, smoke tests 10), so the job
+    # then takes about 62; 75, so that such a run isn't cancelled mid-test
+    timeout-minutes: 75
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout branch
@@ -616,16 +616,17 @@ jobs:
           .github/tools/rendertest.sh -j "$(( $(nproc) / 2 > 1 ? $(nproc) / 2 : 1 ))" install
       - name: GPU render test (OpenCL on PoCL)
         # The plug-ins that render with OpenCL (Blur 5, Laplacian 5, Sharpen 5, Soften 5, ErodeBlur 5, ErodeCImg 3
-        # and DilateCImg 3; the other cases of these plug-ins render on the CPU), rendered again with hostDemo
+        # and DilateCImg 3, Transform 2, TransformMasked 2, CornerPin 2, CornerPinMasked 2, Card3D 2 and Reformat 3;
+        # the other cases of these plug-ins render on the CPU), rendered again with hostDemo
         # --gpu=opencl on PoCL's CPU device, which runs the same OpenCL C kernels as a GPU: each float output within a
         # relative 1e-5 (absolute floor 1e-6) of the CPU render, with the same NaN and infinities
-        # (RENDERTEST_GPU=opencl); a few minutes. RENDERTEST_GPU_MIN: the renders that the GPU path
+        # (RENDERTEST_GPU=opencl); about 10 minutes. RENDERTEST_GPU_MIN: the renders that the GPU path
         # handles here; fewer would mean that it declined some, whose CPU retries compare equal
-        timeout-minutes: 15
+        timeout-minutes: 30
         env:
           RENDERTEST_GPU: opencl
-          RENDERTEST_GPU_MIN: 187
-          RENDERTEST_ONLY: ^(CImgBlur|CImgLaplacian|CImgSharpen|CImgSoften|ErodeBlur|CImgErode|CImgDilate)( |$)
+          RENDERTEST_GPU_MIN: 440
+          RENDERTEST_ONLY: ^(CImgBlur|CImgLaplacian|CImgSharpen|CImgSoften|ErodeBlur|CImgErode|CImgDilate|Transform|TransformMasked|CornerPin|CornerPinMasked|Card3D|Reformat)( |$)
           OMP_NUM_THREADS: 2
         run: |
           .github/tools/rendertest.sh -j "$(( $(nproc) / 2 > 1 ? $(nproc) / 2 : 1 ))" install

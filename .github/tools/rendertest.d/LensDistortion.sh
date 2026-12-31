@@ -20,6 +20,15 @@ tests+=(
     # not the plug-ins' own Output request: they pass with or without it.
     "LensDistortion RGB with mask|net.sf.openfx.LensDistortion|general|*|comps=RGB+mean=0.25,0.5,0.75||--components rgba,rgb,alpha -i Source=solid:0.25,0.5,0.75,1#rgb -i Mask=solid:1,1,1,1 --frames 0"
 
+    # Without Source, Output Mode STMap with the default parameters is the identity UV map over the project
+    # format (hostDemo's: 720x576 pixels), at the pixel centres: u = (x + 0.5) / 720, v = (y + 0.5) / 576, blue
+    # and alpha 1 (STMap's help suggests it)
+    "LensDistortion STMap without Source|net.sf.openfx.LensDistortion|general|float|bounds=0,0,720,576+mean=0.5,0.5,1,1+tol=1e-6||-i Source=none -i Mask=none outputMode=STMap --frames 0"
+    "LensDistortion STMap without Source, pixel centres|net.sf.openfx.LensDistortion|general|float|mean=0.001388889,0.001736111,1,1+tol=1e-8||-i Source=none -i Mask=none outputMode=STMap --frames 0 --window 0,0,2,2"
+    # With a Source, the map is over the Source's format (impulse.pfm: 64x48), at the pixel centres
+    "LensDistortion STMap of a Source|net.sf.openfx.LensDistortion|general|float|mean=0.5,0.5,1,1+tol=1e-6||-i Source=file:impulse.pfm -i Mask=none outputMode=STMap --frames 0 --window 0,0,64,48"
+    "LensDistortion STMap of a Source, pixel centres|net.sf.openfx.LensDistortion|general|float|mean=0.015625,0.020833333,1,1+tol=1e-8||-i Source=file:impulse.pfm -i Mask=none outputMode=STMap --frames 0 --window 0,0,2,2"
+
     # LensDistortion 5 (#302): Direction defaults to Undistort (version 4, obsolete: Distort). The
     # STMap output of the Nuke model with K1 0.05 and the center at 0.5,0, in the window x 100-200, y
     # 250-330: mean u 0.1692 (Undistort) or 0.2401 (Distort).

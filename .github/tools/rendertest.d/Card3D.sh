@@ -35,3 +35,15 @@ tests+=(
     "Card3D rotate 180 scale 0.25 impulse checker|net.sf.openfx.Card3D|filter|float|range=0,0+bounds=269,215,451,361||-i Source=checker:1 cardRotate=0,0,180 cardUniformScale=0.25 filter=Impulse --frames 0"
     "Card3D rotate 90 impulse checker|net.sf.openfx.Card3D|filter|float|bounds=89,0,631,576+tol=1e-6+mean=0.4981550,0.4981550,0.4981550,0.4981550||-i Source=checker:1 cardRotate=0,0,90 filter=Impulse --frames 0"
 )
+# The GPU render (see Transform.sh): the card rotated over the shutter for motion blur, and without blur with each
+# path but Rows (which renders on the CPU)
+tests+=(
+    "Card3D GPU motion blur 1|net.sf.openfx.Card3D|filter|float|nonconst||-i Source=checker:3 cardUniformScale=0.4 -s cardRotate@0=0,25,10 -s cardRotate@1=5,30,14 motionBlur=1 --frames 0 --window 300,220,420,330"
+    "Card3D GPU motion blur 10|net.sf.openfx.Card3D|filter|float|nonconst||-i Source=checker:3 cardUniformScale=0.4 -s cardRotate@0=0,25,10 -s cardRotate@1=5,30,14 motionBlur=10 --frames 0 --window 340,250,380,280"
+)
+for _d in None Supersampling Exact Feline; do
+    tests+=("Card3D GPU $_d|net.sf.openfx.Card3D|filter|float|nonconst||-i Source=checker:3 cardUniformScale=0.4 cardRotate=0,25,10 filter=Cubic downscaleFiltering=$_d --frames 0 --window 300,220,420,330")
+done
+# The GPU render with the camera parameters on: a camera translated, rotated and with a longer focal length
+tests+=("Card3D GPU camera|net.sf.openfx.Card3D|filter|float|nonconst||-i Source=checker:3 cardUniformScale=0.4 cardRotate=0,25,10 camEnable=1 camTranslate=0.1,0.05,0.2 camRotate=5,-8,3 camfocal=60 filter=Cubic --frames 0 --window -150,-20,-30,90")
+unset _d

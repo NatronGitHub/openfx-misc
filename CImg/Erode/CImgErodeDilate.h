@@ -179,7 +179,7 @@ public:
 
     CImgErodeDilatePlugin(OfxImageEffectHandle handle,
                           unsigned int majorVersion)
-        : CImgFilterGPUPluginHelper<CImgErodeDilateParams, false>(handle, /*usesMask=*/false, kSupportsComponentRemapping, kSupportsTiles, kSupportsMultiResolution, kSupportsRenderScale,
+        : CImgFilterGPUPluginHelper<CImgErodeDilateParams, false>(gpuApis(majorVersion), handle, /*usesMask=*/false, kSupportsComponentRemapping, kSupportsTiles, kSupportsMultiResolution, kSupportsRenderScale,
                                                                   /*defaultUnpremult=*/ majorVersion < kPluginVersionFractionalSize)
         , _fractionalSize(majorVersion >= kPluginVersionFractionalSize)
         , _gpuRender(majorVersion >= kPluginVersionGPU)
@@ -196,16 +196,12 @@ public:
         }
         _expandRod = fetchBooleanParam(kParamExpandRoD);
         assert( (_size || _sizeOld) && _expandRod );
-        updateGPUSupport();
-    }
-
-    virtual void changedClip(const OFX::InstanceChangedArgs &args,
-                             const std::string &clipName) OVERRIDE FINAL
-    {
-        CImgFilterPluginHelper<CImgErodeDilateParams, false>::changedClip(args, clipName);
-        if (clipName == kOfxImageEffectSimpleSourceClipName) {
-            updateGPUSupport();
-        }
+        // _gpuRender: an XY source renders on the CPU (changedClip() follows it)
+        OFX::Clip* const src = _srcClip;
+        _gpu.cpuWhen( {}, [src](double) {
+            return src && (src->getPixelComponents() == OFX::ePixelComponentXY);
+        } );
+        _gpu.update(0.);
     }
 
     // _gpuRender: the GPU layer keeps the buffers of finished renders for reuse (OpenCL) until the next render or
@@ -218,10 +214,11 @@ public:
         }
     }
 
-    // _gpuRender: the GPU APIs of renderGPU()
-    static OFX::GPUApiSet gpuApis()
+    // The GPU APIs of the plug-in version, which its describe declares and its instances get (_gpu): CImgGPUApis()
+    // from version 3 (kPluginVersionGPU), none before
+    static OFX::GPUApiSet gpuApis(unsigned int majorVersion)
     {
-        return OFX::GPUApiSet{OFX::GPUApiEnum::eGPUApiOpenCL, OFX::GPUApiEnum::eGPUApiMetal};
+        return (majorVersion >= kPluginVersionGPU) ? CImgGPUApis() : OFX::GPUApiSet();
     }
 
     virtual void getValuesAtTime(double time,
@@ -302,6 +299,7 @@ public:
     // cost cap (kGPUMaxReads).
     virtual void renderGPU(const OFX::RenderArguments &args) OVERRIDE FINAL
     {
+        _gpu.checkRender(args); // an API that this version doesn't declare, or an XY source
         if ( !_gpuRender || (OFX::ofxsGPUApiFromArgs(args) == OFX::GPUApiEnum::eGPUApiNone) ) {
             gpuFail("this plug-in renders on the CPU");
         }
@@ -408,16 +406,6 @@ public:
     virtual int getBoundary(const CImgErodeDilateParams& /*params*/) OVERRIDE FINAL { return _fractionalSize ? 1 : 0; }
 
 private:
-    // _gpuRender: the instance declares the GPU APIs except for an XY source, which renders on the CPU
-    void updateGPUSupport()
-    {
-        if (!_gpuRender) {
-            return;
-        }
-        const bool ok = !_srcClip || (_srcClip->getPixelComponents() != OFX::ePixelComponentXY);
-        OFX::ofxsGPUSetInstanceSupport( *this, ok ? gpuApis() : OFX::GPUApiSet() );
-    }
-
     [[noreturn]] static void gpuFail(const char* message)
     {
         throw OFX::GPUError(kOfxStatGPURenderFailed, std::string(dilate ? "Dilate: " : "Erode: ") + message);
@@ -514,10 +502,8 @@ CImgErodeDilatePluginFactory<dilate, majorVersion>::describe(OFX::ImageEffectDes
     desc.setSupportsMultipleClipPARs(kSupportsMultipleClipPARs);
     desc.setSupportsMultipleClipDepths(kSupportsMultipleClipDepths);
     desc.setRenderThreadSafety(kRenderThreadSafety);
-    if (majorVersion >= kPluginVersionGPU) {
-        // renders on the GPU (renderGPU())
-        OFX::ofxsGPUDescribe( desc, CImgErodeDilatePlugin<dilate>::gpuApis() );
-    }
+    // version 3 and later render on the GPU (renderGPU()); the older ones declare no API
+    OFX::ofxsGPUDescribe( desc, CImgErodeDilatePlugin<dilate>::gpuApis(majorVersion) );
 
 #ifdef OFX_EXTENSIONS_NATRON
     if (!dilate) {

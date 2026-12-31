@@ -29,6 +29,7 @@
 #include "ofxsTransformInteract.h"
 #include "ofxsCoords.h"
 #include "ofxsThreadSuite.h"
+#include "ofxsGPU.h"
 
 using namespace OFX;
 
@@ -152,20 +153,32 @@ OFXS_NAMESPACE_ANONYMOUS_ENTER
 
 
 ////////////////////////////////////////////////////////////////////////////////
+// The GPU APIs of a version of Transform and TransformMasked: those of SupportExt's Transform3x3 GPU render for the
+// current major, none for the older ones. Its describe declares them (ofxsGPUDescribe()) and its instances get
+// them (Transform3x3Plugin's constructor)
+GPUApiSet
+transformGPUApis(unsigned int majorVersion)
+{
+    return (majorVersion >= kPluginVersionMajor) ? Transform3x3GPUApis() : GPUApiSet();
+}
+
 /** @brief The plugin that does our work */
 class TransformPlugin
     : public Transform3x3Plugin
 {
 public:
     /** @brief ctor */
-    // maskClamp and mixClamp: the weight of the transformed image where a mask is applied, and what a Mix outside
-    // [0, 1] does (ofxsMaskMix.h), by the plug-in's version
+    // gpuApis: the GPU APIs of the plug-in version (Transform3x3Plugin's constructor); maskClamp and mixClamp: the
+    // weight of the transformed image where a mask is applied, and what a Mix outside [0, 1] does (ofxsMaskMix.h), by
+    // the plug-in's version
     TransformPlugin(OfxImageEffectHandle handle,
                     bool masked,
                     bool isDirBlur,
+                    const GPUApiSet& gpuApis,
                     MaskClampEnum maskClamp = MaskClampEnum::eMaskClampNone,
                     MixClampEnum mixClamp = MixClampEnum::eMixClamp)
-        : Transform3x3Plugin(handle, masked, isDirBlur ? eTransform3x3ParamsTypeDirBlur : eTransform3x3ParamsTypeMotionBlur)
+        : Transform3x3Plugin(handle, masked,
+                             isDirBlur ? eTransform3x3ParamsTypeDirBlur : eTransform3x3ParamsTypeMotionBlur, gpuApis)
         , _translate(NULL)
         , _rotate(NULL)
         , _scale(NULL)
@@ -516,7 +529,7 @@ TransformPlugin::changedClip(const InstanceChangedArgs &args,
     }
 }
 
-mDeclarePluginFactoryVersioned(TransformPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(TransformPluginFactory, {ofxsThreadSuiteCheck(); ofxsGPULoad();}, {ofxsGPUUnload();});
 static
 void
 TransformPluginDescribeInContext(ImageEffectDescriptor &desc,
@@ -562,6 +575,8 @@ TransformPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
     if (majorVersion < kPluginVersionMajor) {
         desc.setIsObsolete(true);
     }
+    // the current major renders on the GPU, unless the parameters need the CPU
+    ofxsGPUDescribe( desc, transformGPUApis(majorVersion) );
 
     ofxsSetOverlayInteractDescriptorV2(desc, new TransformOverlayDescriptorOldParamsV2);
 }
@@ -586,10 +601,10 @@ ImageEffect*
 TransformPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle handle,
                                                      ContextEnum /*context*/)
 {
-    return new TransformPlugin(handle, false, false);
+    return new TransformPlugin(handle, false, false, transformGPUApis(majorVersion));
 }
 
-mDeclarePluginFactoryVersioned(TransformMaskedPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(TransformMaskedPluginFactory, {ofxsThreadSuiteCheck(); ofxsGPULoad();}, {ofxsGPUUnload();});
 template<unsigned int majorVersion>
 void
 TransformMaskedPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
@@ -603,6 +618,8 @@ TransformMaskedPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc
     if (majorVersion < kPluginVersionMajor) {
         desc.setIsObsolete(true);
     }
+    // the current major renders on the GPU, unless the parameters need the CPU
+    ofxsGPUDescribe( desc, transformGPUApis(majorVersion) );
 
     ofxsSetOverlayInteractDescriptorV2(desc, new TransformOverlayDescriptorOldParamsV2);
 }
@@ -632,7 +649,7 @@ TransformMaskedPluginFactory<majorVersion>::createInstance(OfxImageEffectHandle 
 {
     // version 2 weights the transformed image by the mask times Mix, clamped to [0, 1], at every Mix (#573); version 1
     // keeps the weights of Natron 2.5.0 (the raw mask times Mix, Mix clamped to [0, 1])
-    return new TransformPlugin(handle, true, false,
+    return new TransformPlugin(handle, true, false, transformGPUApis(majorVersion),
                                ofxsMaskClampFromMajor(majorVersion, kPluginVersionMajorClamp),
                                ofxsMixClampFromMajor(majorVersion, kPluginVersionMajorClamp));
 }
@@ -675,7 +692,7 @@ ImageEffect*
 DirBlurPluginFactory::createInstance(OfxImageEffectHandle handle,
                                      ContextEnum /*context*/)
 {
-    return new TransformPlugin(handle, true, true);
+    return new TransformPlugin(handle, true, true, GPUApiSet()); // declares no GPU API (describe)
 }
 
 // Each major version needs its own factory class: FactoryMainEntryHelper stores

@@ -103,3 +103,23 @@ tests+=(
 # left corner tile, Black Outside off, replaces a former far tile of the table above.
 _tile_renders "CornerPin perspective" CornerPinPlugin "from3=720,288 from4=0,288 to1=0,0 to2=720,0 to3=460,300 to4=260,300" \
     "left_edge=0,150,60,210 right_edge=645,150,705,210 bottom_edge=300,0,360,40 top_edge=150,330,210,380 bottom_left_corner=0,0,60,40 bottom_right_corner=616,0,706,40 top_left_corner=0,330,60,380 top_right_corner=616,330,706,380"
+# The GPU render (see Transform.sh): a perspective, animated over the shutter for motion blur, and without blur
+# with each path but Rows (which renders on the CPU)
+_a="-i Source=checker:3 from1=0,0 from2=768,0 from3=768,576 from4=0,576 -s to1@0=300,200 -s to1@1=310,190 -s to2@0=420,180 -s to2@1=440,185 -s to3@0=460,330 -s to3@1=450,345 -s to4@0=330,300 -s to4@1=320,310"
+tests+=(
+    "CornerPin GPU motion blur 1|net.sf.openfx.CornerPinPlugin|filter|float|nonconst||$_a motionBlur=1 --frames 0 --window 320,210,440,300"
+    "CornerPin GPU motion blur 10|net.sf.openfx.CornerPinPlugin|filter|float|nonconst||$_a motionBlur=10 --frames 0 --window 360,240,400,270"
+    "CornerPin GPU motion blur NaN and infinities|net.sf.openfx.CornerPinPlugin|filter|float|notidentity||--nonfinite-inputs -i Source=file:unnan.pfm from1=0,0 from2=68.26666666666667,0 from3=68.26666666666667,48 from4=0,48 -s to1@0=2,1 -s to1@1=4,2 to2=66,3 to3=64,46 to4=1,47 motionBlur=1 --frames 0"
+)
+for _d in None Supersampling Exact Feline; do
+    tests+=("CornerPin GPU perspective $_d|net.sf.openfx.CornerPinPlugin|filter|float|nonconst||-i Source=checker:3 to1=300,200 to2=420,180 to3=460,330 to4=330,300 filter=Lanczos4 downscaleFiltering=$_d --frames 0 --window 320,210,440,300")
+done
+# The GPU render past the horizon: the top edge is a sixth of the bottom one, so the vanishing line is at y = 272 and
+# the window's upper rows map from behind the camera (black); and a perspective extra matrix on top of the pins
+for _d in Exact Feline; do
+    tests+=("CornerPin GPU horizon $_d|net.sf.openfx.CornerPinPlugin|filter|float|nonconst||-i Source=checker:3 to1=300,200 to2=420,200 to3=370,260 to4=350,260 filter=Cubic downscaleFiltering=$_d --frames 0 --window 330,240,390,290")
+done
+tests+=(
+    "CornerPin GPU extra matrix|net.sf.openfx.CornerPinPlugin|filter|float|nonconst||-i Source=checker:3 to1=300,200 to2=420,180 to3=460,330 to4=330,300 transform_row1=1,0.1,0 transform_row2=0,1,0 transform_row3=0.0004,0.0002,1 filter=Cubic --frames 0 --window 280,180,400,280"
+)
+unset _a _d

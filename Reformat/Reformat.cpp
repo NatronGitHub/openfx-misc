@@ -33,6 +33,7 @@
 #include "ofxsFormatResolution.h"
 #include "ofxsCoords.h"
 #include "ofxsThreadSuite.h"
+#include "ofxsGPU.h"
 #include "ofxsParamHelpers.h"
 
 using namespace OFX;
@@ -219,6 +220,15 @@ static bool gHostIsNatron = false;
 static bool gHostSupportsFormat = false;
 
 ////////////////////////////////////////////////////////////////////////////////
+// The GPU APIs of a version of Reformat: those of SupportExt's Transform3x3 GPU render for the current
+// major, none for the older ones. Its describe declares them (ofxsGPUDescribe()) and its instances get them
+// (Transform3x3Plugin's constructor)
+GPUApiSet
+reformatGPUApis(unsigned int majorVersion)
+{
+    return (majorVersion >= kPluginVersionMajor) ? Transform3x3GPUApis() : GPUApiSet();
+}
+
 /** @brief The plugin that does our work */
 class ReformatPlugin
     : public Transform3x3Plugin
@@ -227,7 +237,7 @@ public:
     /** @brief ctor */
     ReformatPlugin(OfxImageEffectHandle handle,
                    unsigned int majorVersion)
-        : Transform3x3Plugin(handle, false, eTransform3x3ParamsTypeNone)
+        : Transform3x3Plugin(handle, false, eTransform3x3ParamsTypeNone, reformatGPUApis(majorVersion))
         , _type(NULL)
         , _format(NULL)
         , _formatBoxSize(NULL)
@@ -910,7 +920,7 @@ ReformatPlugin::getClipPreferences(ClipPreferencesSetter &clipPreferences)
 #endif
 }
 
-mDeclarePluginFactoryVersioned(ReformatPluginFactory, {ofxsThreadSuiteCheck();}, {});
+mDeclarePluginFactoryVersioned(ReformatPluginFactory, {ofxsThreadSuiteCheck(); ofxsGPULoad();}, {ofxsGPUUnload();});
 
 template<unsigned int majorVersion>
 void
@@ -922,6 +932,8 @@ ReformatPluginFactory<majorVersion>::describe(ImageEffectDescriptor &desc)
     desc.setPluginGrouping(kPluginGrouping);
     desc.setPluginDescription(getImageEffectHostDescription()->isNatron ? kPluginDescriptionNatron : kPluginDescription);
     Transform3x3Describe(desc, false);
+    // the current major renders on the GPU, unless the parameters need the CPU
+    ofxsGPUDescribe( desc, reformatGPUApis(majorVersion) );
     desc.setSupportsMultiResolution(true);
     desc.setSupportsMultipleClipPARs(true);
     gHostCanTransform = false;

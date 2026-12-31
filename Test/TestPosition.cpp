@@ -62,7 +62,8 @@ class TestPositionPlugin
 public:
     /** @brief ctor */
     TestPositionPlugin(OfxImageEffectHandle handle)
-        : Transform3x3Plugin(handle, /*masked=*/ true, eTransform3x3ParamsTypeMotionBlur) // plugin is masked because it cannot be composed downwards
+        // masked because it cannot be composed downwards; it declares no GPU API (describe)
+        : Transform3x3Plugin(handle, /*masked=*/ true, eTransform3x3ParamsTypeMotionBlur, GPUApiSet())
         , _translate(NULL)
     {
         // NON-GENERIC

@@ -484,7 +484,8 @@ public:
     /** @brief ctor */
     GodRaysPlugin(OfxImageEffectHandle handle,
                   unsigned int majorVersion)
-        : Transform3x3Plugin(handle, true, eTransform3x3ParamsTypeDirBlur)
+        // declares no GPU API (describe)
+        : Transform3x3Plugin(handle, true, eTransform3x3ParamsTypeDirBlur, GPUApiSet())
         , _translate(NULL)
         , _rotate(NULL)
         , _scale(NULL)
