@@ -849,12 +849,14 @@ if(BUILD_TESTING AND BUILD_MISC)
 endif()
 
 ########################################################################
-# functional_lensdistortion_lines (ctest, BUILD_TESTING): the text of the lines of LensDistortion's analysis, with no
-# host (tests/lensdistortion/functional).
+# functional_lensdistortion_lines, _solve (ctest, BUILD_TESTING): the text of the lines of LensDistortion's analysis, and
+# its solver, with no host (tests/lensdistortion/functional).
 ########################################################################
 if(BUILD_TESTING AND BUILD_MISC)
   add_executable(functional_lensdistortion_lines tests/lensdistortion/functional/lines.cpp Distortion/LensLines.cpp)
-  foreach(_t functional_lensdistortion_lines)
+  add_executable(functional_lensdistortion_solve tests/lensdistortion/functional/solve.cpp Distortion/LensSolve.cpp
+    Distortion/DistortionModel.cpp)
+  foreach(_t functional_lensdistortion_lines functional_lensdistortion_solve)
     set_target_properties(${_t} PROPERTIES CXX_STANDARD ${OFX_CXX_STANDARD} CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
     target_include_directories(${_t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${OFXMISC_SUPPORTEXT_DIR}
       ${OFXMISC_SUPPORTEXT_DIR}/tests/cmake/common)

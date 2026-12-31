@@ -39,13 +39,13 @@ other way. IDistort keeps the source's region, and STMap the UV input's.
 This document follows the code of [`Distortion.cpp`](Distortion.cpp) and of the lens models in
 [`DistortionModel.h`](DistortionModel.h) and [`DistortionModel.cpp`](DistortionModel.cpp). It begins with the render
 setup, which gathers everything the processor needs, and then presents the lens models, since LensDistortion's
-positions, footprints and regions all come from them. The next three sections follow the processor for one output
-pixel: its source position (LensDistortion, then IDistort and STMap), the footprint and the filtering, and the output.
-The regions of definition and of interest come next, because they reuse the models and the position rules. The last
-sections cover the edge cases, the cost, a port to the GPU, and the known differences from the reference host, and the
-references close the document. The figures are made by [`doc/figures.py`](doc/figures.py), a standard-library Python
-script that reimplements the formulas in one or two dimensions. It writes each figure as an SVG, its source, and
-renders it with `rsvg-convert` to the PNG shown here.
+positions, footprints and regions all come from them. The next three sections follow the processor for one output pixel:
+its source position (LensDistortion, then IDistort and STMap), the footprint and the filtering, and the output. The
+regions of definition and of interest come next, because they reuse the models and the position rules, then the
+analysis, which finds the coefficients of a model from lines. The last sections cover the edge cases, the cost, a port
+to the GPU, and the known differences from the reference host, and the references close the document. The figures are
+made by [`doc/figures.py`](doc/figures.py), a standard-library Python script that reimplements the formulas in one or
+two dimensions. It writes each figure as an SVG, its source, and renders it with `rsvg-convert` to the PNG shown here.
 
 ```mermaid
 flowchart LR
@@ -298,6 +298,156 @@ intervals per edge, and takes their bounding box with a margin ([`getLensDistort
 In version 5 with the Image output, the margin also holds the radius of the kernel stretched over the widest
 footprint at those points.
 
+## Analysis
+
+The models above need coefficients. The analysis finds them from lines: polylines over things that are straight in the
+scene, in the original image.
+
+### How the solver works
+
+A lens without distortion shows straight things straight. The solver ([`solve`](LensSolve.cpp#L608-L771)) looks for the
+coefficients that make all the lines straight at once, which is the plumb-line method of Brown (1971) [[3]](#ref-3),
+also used by Devernay and Faugeras (2001) [[4]](#ref-4). It only sees whether lines are straight, so it can't find what
+keeps them straight: a shift, a rotation, a scale or a squeeze of the corrected image, or a change of perspective. The
+parameters that do only that, such as Scale, keep the user's values. So do those that describe the lens or the camera,
+such as Squeeze and the focal length: they change the distortion too, and must be right before the lines are solved.
+The
+[`Problem`](LensSolve.h#L50-L56) that the solver gets has the other coefficients and a function that builds the model
+from their values. The solver knows nothing else of the model, and calls only its `undistortConverged`.
+
+**The distance.** Let $d_i$ be the points of a line in the original image, $u(d)$ their undistorted positions with the
+coefficients $k$, and $n \cdot u = \rho$ a straight line, with $n$ of length 1. The distance of $u(d_i)$ to that line
+would be a poor measure, since a correction that shrinks the image makes it smaller. The solver takes the distance by
+which the point has to move in the original image to fall on the line. To the first order, moving $d$ by $\delta$ moves
+$u$ by $J \delta$, where $J$ is the derivative of $u$ at $d$, so that distance is
+
+```math
+r_i = \frac{n \cdot u(d_i) - \rho}{\lVert J_i^{\mathsf T} n \rVert},
+```
+
+known as the Sampson distance, in pixels. $J$ comes from central differences over 0.01 pixel on each side
+([`undistortPoint`](LensSolve.cpp#L63-L90)), so that it works for all the models.
+
+**The straight line** of each polyline is not an unknown: it is fitted again for each set of coefficients
+([`fitLine`](LensSolve.cpp#L169-L223)). With the weights $w_i = 1 / \lVert J_i^{\mathsf T} n \rVert^2$, the line that
+minimises $\sum_i r_i^2$ goes through the weighted mean of the $u(d_i)$, and its direction is the main axis of their
+weighted second moments. The weights depend on $n$, so the fit starts with $w_i = 1$ and is repeated three times. A
+normal and its opposite give the same line and opposite residuals $r_i$. When the residuals are differentiated, the
+normals therefore take the signs of those at the current coefficients.
+
+**The cost** adds a weak pull to the defaults:
+
+```math
+E(k) = \sum_{\text{lines}} \sum_i r_i^2 \;+\; \sigma^2 \sum_p \left( \frac{k_p - k_p^0}{s_p} \right)^2,
+```
+
+where $k_p^0$ is the default of coefficient $p$ (no distortion, or a centered lens), $s_p$ is the range of its values on
+real lenses ([`Coefficient`](LensSolve.h#L42-L48)), and $\sigma$ is the noise of the points in pixels. The pull is
+negligible for a coefficient that the lines determine. Without it, one that they don't determine could take any value,
+such as a center far outside the image.
+
+**The minimum** is found by the Levenberg-Marquardt method ([`minimize`](LensSolve.cpp#L432-L500)), with derivatives by
+central differences over $10^{-5} s_p$ on each side ([`derivatives`](LensSolve.cpp#L379-L409)). A step that doesn't
+decrease the cost is tried again with more damping. The search ends when a step decreases the cost by less than
+$10^{-10}$ of its value, or when 15 tries fail. A step is also refused if the model folds the image: at each point of
+the lines, and on a grid of 17 by 11 positions over the format plus 5 % on each side
+([`isUnfolded`](LensSolve.cpp#L107-L149)), the model must converge, and the determinant and the trace of $J$ must be
+positive, as in the render ([section 3](#3-lensdistortion-the-source-position-of-a-pixel)). Beyond a pole of the
+spherical model, where its denominator is negative, one of the two is negative. An anamorphic model has a denominator
+for each coordinate, and both can be positive where only one denominator is negative. But $u$ jumps to the opposite side
+at a pole, so the solver also checks that from each position of the grid to the next, $u$ moves in the direction that
+$J$ gives. This check is not exact. A pole that only crosses a corner of the 5 % around the format can pass between the
+positions of the grid; it is then outside the image, and the points of the lines are always checked one by one. The
+other way round, a model without a pole is refused if it stretches the image so much, near a pole that lies just
+outside, that $J$ at one position says nothing of the next one.
+
+A fisheye projection stops at 90 degrees from its axis, and its model limits the radius of the plain image there.
+Beyond, $u$ is constant along the radius and the determinant of $J$ is 0, up to rounding. This is not a fold: the grid
+leaves out the positions where the determinant is less than $10^{-6}$ in absolute value. A line with a point there still
+gives no solution.
+
+```mermaid
+flowchart TD
+    start{"current values = defaults?"} -- no --> current["from the current values, all the coefficients at once"]
+    start --> stages["from the defaults, in stages"]
+    start --> once["from the defaults, all the coefficients at once"]
+    current --> last["for each search: the last pass, with the noise from its residuals"]
+    stages --> last
+    once --> last
+    last --> fold{"does one end without a fold in the image, with at most noise to gain beyond one?"}
+    fold -- no --> none["no solution"]
+    fold -- yes --> best["the one with the smallest cost"]
+    best --> visible{"visible distortion?"}
+    visible -- no --> defaults["the defaults"]
+    visible -- yes --> result["the solution"]
+```
+
+**The searches.** The cost may have several minima, above all with the 20 coefficients of the largest model, so several
+searches run and the solution with the smallest cost is kept. One starts from the current values, if they are not
+the defaults, with all the coefficients at once. One starts from the defaults and adds the coefficients in stages: for
+the default model, $k_1$ alone, then all but the center, then all. If a stage before the last ends against a fold, its
+coefficients were making up for those still missing, so it is undone before the next one. The last one starts from the
+defaults with all the coefficients at once. These searches take $\sigma = 1$.
+
+The searches with all the coefficients at once look for folds at the points of the lines only, not on the grid. Before
+its coefficients balance each other, a model may fold a corner that no line reaches, and a search that can't cross this
+fold would stop there. Such a search may also end at a model that folds a corner, since noise moves the minimum. Then
+the solver looks for a model without a fold that fits the lines as well up to their noise
+([`unfold`](LensSolve.cpp#L513-L553)). For each coefficient $p$, it moves along column $p$ of the matrix $C$ below,
+which is the way that the other coefficients follow when that one changes, both ways, until the cost has grown by about
+$(3 P + 4)\,\hat\sigma^2$.
+
+Each search ends with a pass that refuses every fold. The noise is estimated from the residuals of the search,
+
+```math
+\hat\sigma = \sqrt{ \frac{\sum r^2}{\sum_{\text{lines}} (m - 2) - P} },
+```
+
+for lines of $m$ points and $P$ coefficients, since two points of each line only place it, and this pass takes
+$\sigma = \hat\sigma$, kept between 0.05 and 1. It may end against a fold, where a refused step would decrease the cost.
+If that step would gain no more than noise does, as in the next paragraph but with $\hat\sigma$ at most 1, the lines
+hardly tell what is beyond, and the search has found a solution.
+
+A narrow fold can pass between the positions of the grid, above all with PanoTools and with the 20 coefficients of the
+largest model. So each solution is checked again on a grid of 65 by 41 positions over the format alone, and left out if
+it folds there. This grid has no margin, because a good solution may have such a fold just outside the image. A fold
+narrower than the distance between these positions, 30 pixels in HD, can still pass.
+
+Of the solutions left, the solver keeps the one with the smallest cost $E$, with $\sigma$ the smallest $\hat\sigma$ of
+them, between 0.05 and 1. The pull counts here: with few lines, several solutions may fit equally well, and the one
+closest to the defaults is the most likely. If no search finds a solution, there is none: the lines probably don't
+follow straight things, or the model doesn't fit the lens.
+
+**No visible distortion.** The solution always fits the lines a little better than the defaults, if only by following
+their noise. When it decreases $\sum r^2$ by at most $(3 P + 4)\,\hat\sigma^2$ (with $\hat\sigma$ at least 0.05), which
+noise alone does in about 99 % of the cases or more, and $\hat\sigma$ is at most 1, the solver returns the defaults and
+says why ([`Solution`](LensSolve.h#L65-L77)): either all the lines pass within 1 % of the format's larger side from its
+center, and such lines stay straight whatever the radial distortion, or the lines are elsewhere and straight, so there
+is nothing to correct. A larger $\hat\sigma$ comes from a line that doesn't follow something straight. It says nothing
+of the other lines, so the solution is kept, and the error of each line shows which one is wrong.
+
+**The uncertainty.** The error of the solution, $\sqrt{\mathrm{mean}(r^2)}$, says whether the lines are straight, not
+whether the coefficients are right. With $J_k$ the derivatives of the residuals with respect to the coefficients, their
+covariance is
+
+```math
+C = \left( \frac{J_k^{\mathsf T} J_k}{\sigma^2} + \mathrm{diag}\!\left(\frac{1}{s_p^2}\right) \right)^{-1},
+\qquad \sigma = \max(\hat\sigma, 1),
+```
+
+and a coefficient is not determined by the lines when $\sqrt{C_{pp}} \gt s_p / 2$. This happens to the center when there
+is no distortion, and to the asymmetric terms of an anamorphic lens when all the lines are horizontal or vertical. To
+the first order, a horizontal line at $y$ bends by $y\,(k_1 + a_y)\,x^2$ and a vertical one at $x$ by
+$x\,(k_1 + a_x)\,y^2$, so that $k_1$ and the asymmetric terms compensate each other. Two oblique lines tell them apart.
+
+**The lines.** A line of $m$ points brings $m - 2$ measurements. The solver needs two lines of three points or more and
+as many measurements as coefficients ([`missingPoints`](LensSolve.cpp#L557-L585) gives the number of points to add), and
+ignores the lines of two points. [`lineErrors`](LensSolve.cpp#L587-L606) gives the error of each line, the root mean
+square of its $r_i$. A line that doesn't follow something straight bends the solution, so the lines near it get a larger
+error too. When there is no solution, the errors are those with the current values. The lines are saved as text
+([`format`](LensLines.cpp#L137-L167), [`parse`](LensLines.cpp#L110-L135)), with the frame of each line and at most three
+decimals, whatever the locale.
+
 ## Edge cases
 
 The general rules above leave a few situations that need a decision, and each is listed here with what the plug-ins
@@ -467,3 +617,5 @@ below, where the difference is a choice.
 
 - <a id="ref-1"></a>[1] R. G. Keys, "Cubic convolution interpolation for digital image processing", IEEE Transactions on Acoustics, Speech, and Signal Processing, 29(6):1153-1160, 1981. <https://doi.org/10.1109/TASSP.1981.1163711>
 - <a id="ref-2"></a>[2] F. C. Crow, "Summed-area tables for texture mapping", Computer Graphics (Proceedings of SIGGRAPH 84), 18(3):207-212, 1984. <https://doi.org/10.1145/964965.808600>
+- <a id="ref-3"></a>[3] D. C. Brown, "Close-range camera calibration", Photogrammetric Engineering, 37(8):855-866, 1971.
+- <a id="ref-4"></a>[4] F. Devernay and O. Faugeras, "Straight lines have to be straight", Machine Vision and Applications, 13(1):14-24, 2001. <https://doi.org/10.1007/PL00013269>
