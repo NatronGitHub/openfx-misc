@@ -311,7 +311,8 @@ also used by Devernay and Faugeras (2001) [[4]](#ref-4). It only sees whether li
 keeps them straight: a shift, a rotation, a scale or a squeeze of the corrected image, or a change of perspective. The
 parameters that do only that, such as Scale, keep the user's values. So do those that describe the lens or the camera,
 such as Squeeze and the focal length: they change the distortion too, and must be right before the lines are solved.
-The
+[Section 5 of LensAnalysis.md](LensAnalysis.md#5-what-is-solved-for-each-model) lists the coefficients that are solved
+for each model, with their defaults, scales and stages, which [`LensModels.cpp`](LensModels.cpp) holds. The
 [`Problem`](LensSolve.h#L50-L56) that the solver gets has the other coefficients and a function that builds the model
 from their values. The solver knows nothing else of the model, and calls only its `undistortConverged`.
 
