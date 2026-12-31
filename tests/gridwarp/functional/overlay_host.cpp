@@ -115,8 +115,8 @@ enum ExpressionEnum
     eExpressionBoth = eExpressionX | eExpressionY,
 };
 
-// A position with the expressions x = 384 + 2 frame or y = 288. As in Natron, an expression on x hides the keys, and two that
-// are not there are reported
+// A position with the expressions x = 384 + 2 frame or y = 288. As in Natron, two keys that are not there are reported: with
+// an expression on x, instead of the real ones, or, in later versions (keysShown), with any expression, only if there are none
 class ExpressionPoint
     : public MyHost::MyDouble2DInstance
 {
@@ -124,9 +124,11 @@ public:
     ExpressionPoint(MyHost::MyEffectInstance* effect,
                     const std::string& name,
                     OFX::Host::Param::Descriptor& descriptor,
-                    ExpressionEnum expression)
+                    ExpressionEnum expression,
+                    bool keysShown)
         : MyHost::MyDouble2DInstance(effect, name, descriptor)
         , _expression(expression)
+        , _keysShown(keysShown)
     {
     }
 
@@ -143,17 +145,26 @@ public:
     {
         n = 2;
 
-        return (_expression & eExpressionX) ? kOfxStatOK : MyHost::MyDouble2DInstance::getNumKeys(n);
+        return madeUpKeys() ? kOfxStatOK : MyHost::MyDouble2DInstance::getNumKeys(n);
     }
     OfxStatus getKeyTime(int nth, OfxTime& time) const override
     {
         time = nth;
 
-        return (_expression & eExpressionX) ? kOfxStatOK : MyHost::MyDouble2DInstance::getKeyTime(nth, time);
+        return madeUpKeys() ? kOfxStatOK : MyHost::MyDouble2DInstance::getKeyTime(nth, time);
     }
 
 private:
+    bool madeUpKeys() const
+    {
+        unsigned int n = 0;
+        MyHost::MyDouble2DInstance::getNumKeys(n);
+
+        return _keysShown ? (n == 0) : ( (_expression & eExpressionX) != 0 );
+    }
+
     const ExpressionEnum _expression;
+    const bool _keysShown;
 };
 
 // A position whose keys are changed while the effect renders. As in Natron, the values are up to date at once, but the keys
@@ -242,7 +253,7 @@ public:
             return new LinkedString(this, name, descriptor);
         }
         if (expression != eExpressionNone && name == "destination_p12") {
-            return new ExpressionPoint(this, name, descriptor, expression);
+            return new ExpressionPoint(this, name, descriptor, expression, keysShown);
         }
         if (name == "destination_p12") {
             return new RenderedPoint(this, name, descriptor);
@@ -279,6 +290,7 @@ public:
 
     static bool linkedSize; // of the next instances, as expression
     static ExpressionEnum expression;
+    static bool keysShown;
     OfxPointD format = {768., 576.};
     int messages = 0;
     int blocks = 0, depth = 0, changes = 0, changesOutOfBlock = 0;
@@ -286,6 +298,7 @@ public:
 
 bool Effect::linkedSize = false;
 ExpressionEnum Effect::expression = eExpressionNone;
+bool Effect::keysShown = false;
 
 class Host
     : public MyHost::Host
@@ -2299,6 +2312,43 @@ testRipple(Plugin* plugin)
         } else {
             t.overlay->drag(p.x, p.y, 5., 7.);
             check(is(t.at(name, 20.), kX + 5., 288.) && is(t.at(name, 10.), kX + 5., 288.) && is(t.at(name, 30.), kX + 5., 288.), "an expression on y: x ripples");
+        }
+    }
+    // where the host makes keys up only if there are none: none is added at 0 and 1, and the real ones ripple
+    const std::vector< std::vector<double> > keyLists = { {}, {10., 20.}, {0., 1.} };
+    for (const ExpressionEnum expression : {eExpressionX, eExpressionY, eExpressionBoth}) {
+        for (const std::vector<double>& times : keyLists) {
+            for (const double time : {6., 1.}) {
+                if ( (times == keyLists[2]) && (time == 1.) ) {
+                    continue; // the host reports 0 and 1 before and after the edit, as if they were made up
+                }
+                for (const OfxPointD& d : {OfxPointD{5., 7.}, OfxPointD{5., 0.}, OfxPointD{0., 7.}}) {
+                    Effect::expression = expression;
+                    Effect::keysShown = true;
+                    Session t(plugin);
+                    Effect::expression = eExpressionNone;
+                    Effect::keysShown = false;
+                    for (double key : times) {
+                        t.point(name).set(key, kX, kY);
+                    }
+                    t.changed(name);
+                    setRipple(t, 0);
+                    t.overlay->time = time;
+                    const OfxPointD p = t.at(name, time);
+                    std::vector<OfxPointD> before;
+                    for (double key : times) {
+                        before.push_back( t.at(name, key) );
+                    }
+                    t.overlay->drag(p.x, p.y, d.x, d.y);
+                    const std::string what = "expression " + std::to_string(expression) + ", " + std::to_string( times.size() ) + " keys from " +
+                                             ( times.empty() ? "none" : std::to_string(times[0]) ) + ", by " + std::to_string(d.x) + ", " + std::to_string(d.y) + " at " + std::to_string(time);
+                    check(t.keys(name) == times.size() + 1, "no key is made up: " + what + ": " + std::to_string( t.keys(name) ) + " keys");
+                    const double dx = (expression & eExpressionX) ? 0. : d.x, dy = (expression & eExpressionY) ? 0. : d.y;
+                    for (size_t i = 0; i < times.size(); ++i) {
+                        check(is(t.at(name, times[i]), before[i].x + dx, before[i].y + dy), "the other keys ripple: " + what);
+                    }
+                }
+            }
         }
     }
 }

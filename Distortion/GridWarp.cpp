@@ -2216,28 +2216,37 @@ GridWarpPlugin::clearOverlaySelection()
     }
 }
 
-// The part of delta, just added to param at time (now v there), that its other keys take. A link or an expression keeps x or y
-// from taking v: that coordinate doesn't ripple.
+static bool
+hasKey(const std::vector<double>& times,
+       double time)
+{
+    return std::any_of( times.begin(), times.end(), [time](double t) { return std::fabs(t - time) <= kTimeTolerance; } );
+}
+
+// The part of delta, just added to param at time (now v there), that its other keys take; times are the keys that the host
+// reports now. A link or an expression keeps x or y from taking v: that coordinate doesn't ripple.
 //
-// For an expression on x, Natron reports two keys that are not there, at 0 and 1, whatever the keys of y: nothing ripples to
-// them. They are told from keys of the user by x, if the edit moves it, else by the key that the edit made at time. That key
-// may be missing because Natron renders: it then sets the key later, and reports the old ones until then. So the keys are
-// looked at only when they are at 0 and 1.
+// For an expression, Natron may report two keys that are not there, at 0 and 1: nothing should ripple to them.
+// - Natron 2.6 makes them up only when there is no real key. It no longer reports them after the edit, and setOverlayEdit()
+//   skips the keys that are gone.
+// - Natron 2.5 makes them up for any expression on x, whatever the real keys are, and reports the same two after the edit.
+//   They are told from keys of the user by x, if the edit moves it, else by the key that the edit made at time, which is
+//   missing. It may also be missing because Natron renders: it then sets the key later, and reports the old ones until then.
+// If the edit is itself at 0 or 1 and both are still reported, they may be there or not, and this is a guess: when the edit
+// moves x, which has the expression, y doesn't ripple to the other key, even if it is there; when it doesn't, the other key
+// changes, and is added if it isn't there.
 static OfxPointD
 rippledChange(const Double2DParam& param,
               double time,
+              const std::vector<double>& times,
               const Point& v,
               const OfxPointD& delta)
 {
     const OfxPointD now = param.getValueAtTime(time);
     const bool tookX = (std::fabs(now.x - v.x) <= kPointTolerance), tookY = (std::fabs(now.y - v.y) <= kPointTolerance);
     const bool movesX = (std::fabs(delta.x) > kPointTolerance);
-    if ( !(movesX && tookX) ) {
-        const std::vector<double> times = keyTimes(param);
-        const bool keyed = std::any_of( times.begin(), times.end(), [time](double t) { return std::fabs(t - time) <= kTimeTolerance; } );
-        if ( (times == std::vector<double>{0., 1.}) && (movesX || !keyed) ) {
-            return {0., 0.};
-        }
+    if ( !(movesX && tookX) && (times == std::vector<double>{0., 1.}) && ( movesX || !hasKey(times, time) ) ) {
+        return {0., 0.};
     }
 
     return {tookX ? delta.x : 0., tookY ? delta.y : 0.};
@@ -2312,9 +2321,16 @@ GridWarpPlugin::setOverlayEdit(double time,
                     const bool moved = (std::fabs(delta.x) > kRippleTolerance) || (std::fabs(delta.y) > kRippleTolerance);
                     const std::vector<Key> keys = (ripple && changed && moved) ? rippledKeys(*param, time) : std::vector<Key>();
                     param->setValueAtTime(time, values[p]->x, values[p]->y);
-                    const OfxPointD change = keys.empty() ? OfxPointD{0., 0.} : rippledChange(*param, time, *values[p], delta);
-                    if ( (change.x != 0.) || (change.y != 0.) ) {
-                        for (const Key& key : keys) {
+                    if ( keys.empty() ) {
+                        continue;
+                    }
+                    const std::vector<double> times = keyTimes(*param);
+                    const OfxPointD change = rippledChange(*param, time, times, *values[p], delta);
+                    if ( (change.x == 0.) && (change.y == 0.) ) {
+                        continue;
+                    }
+                    for (const Key& key : keys) {
+                        if ( hasKey(times, key.time) ) {
                             param->setValueAtTime(key.time, key.value.x + change.x, key.value.y + change.y);
                         }
                     }
