@@ -96,6 +96,8 @@ struct Scene
     double shade = 0.; // the light falls by this share from the left to the right
     double blur = 1., noise = 0.01; // standard deviations, in pixels and in the values of the image
     std::vector<std::array<double, 4>> covers; // things in front: x1, y1, x2, y2, in pixels
+    std::array<int, 4> bars = {0, 0, 0, 0}; // rows or columns at the left, bottom, right and top of the picture
+    double barValue = 0., barNoise = 0.; // black, and not quite uniform without noise
 };
 
 OfxRectD
@@ -299,6 +301,16 @@ draw(const Scene& s)
         }
     }
     blurAndNoise(s.blur, s.noise, &picture);
+    std::mt19937 engine(9);
+    std::normal_distribution<double> noise;
+    for (int y = 0; y < s.height; ++y) {
+        for (int x = 0; x < s.width; ++x) {
+            if (x < s.bars[0] || y < s.bars[1] || x >= s.width - s.bars[2] || y >= s.height - s.bars[3]) {
+                picture.data[static_cast<std::size_t>(y) * s.width + x] =
+                    static_cast<float>( s.barValue + ( (s.barNoise > 0.) ? s.barNoise * noise(engine) : 0.02 * ( (x + y) % 2 ) ) );
+            }
+        }
+    }
 
     return picture;
 }
@@ -335,7 +347,9 @@ truePoints(const Scene& s)
             const OfxPointD u = {half + half * v.x, s.height / 2. + half * v.y};
             OfxPointD d;
             lens->distort(u.x, u.y, &d.x, &d.y);
-            const double inside = (std::min)( (std::min)(d.x, s.width - d.x), (std::min)(d.y, s.height - d.y) );
+            // to the sides of the picture, without its bars
+            const double inside = (std::min)( (std::min)(d.x - s.bars[0], s.width - s.bars[2] - d.x),
+                                              (std::min)(d.y - s.bars[1], s.height - s.bars[3] - d.y) );
             if ( !(inside > 0.) ) {
                 continue;
             }
@@ -541,6 +555,53 @@ testScenes()
             checkScene(std::string(kTypes[t].name) + ", " + c.name, s, c.bounds[t]);
         }
     }
+}
+
+// Bars, black or grey and noisy, or a thin border, don't change what is found in the picture: the marks near them aren't
+// moved by their edges, and they make no mark
+void
+testBars()
+{
+    const Bounds bounds[] = {{0.05, 0.3, 0.1}, {0.1, 0.35, 0.1}, {0.1, 0.5, 0.1}}; // by type
+    for (std::size_t t = 0; t < 3; ++t) {
+        for (bool inverted : {false, true}) {
+            Scene s;
+            s.type = kTypes[t].type;
+            s.width = 960;
+            s.height = 540;
+            s.spacing = 50.;
+            s.inverted = inverted;
+            const std::string name = std::string(kTypes[t].name) + (inverted ? ", inverted" : "");
+            s.bars = {48, 65, 48, 65};
+            checkScene(name + ", black bars", s, bounds[t]);
+            s.bars = {0, 0, 0, 65};
+            s.barValue = 0.5;
+            s.barNoise = 0.02;
+            checkScene(name + ", a noisy grey bar on one side", s, bounds[t]);
+            s.barValue = s.barNoise = 0.;
+            s.bars = {2, 2, 3, 4};
+            s.view = kTilted; // so that there are marks at any distance of the border
+            checkScene(name + ", thin border", s, bounds[t]);
+        }
+    }
+
+    // but the uniform background of a chart isn't a bar
+    Scene s;
+    s.type = Type::eDots;
+    s.width = 640;
+    s.height = 360;
+    s.lens = {0., 0., 0., 0.};
+    s.spacing = 50.;
+    s.columns = 11;
+    s.rows = 7;
+    s.inverted = true;
+    s.noise = 0.;
+    Picture picture = draw(s);
+    for (float& v : picture.data) {
+        v = (std::max)(v - 0.5f, 0.f); // the background and what is around the chart are black
+    }
+    const std::optional<Chart> chart = detect( picture.view(), optionsOf(s.type) );
+    check(chart.has_value() && chart->points.size() == 10 * 6, "bars: a chart on a black background");
 }
 
 // With a chart that faces the camera, only the diagonals tell the asymmetric terms of an anamorphic lens
@@ -869,6 +930,7 @@ main(int argc,
 {
     gPrint = (argc > 1) && (std::strcmp(argv[1], "--print") == 0);
     testScenes();
+    testBars();
     testAnamorphic();
     testLines();
     testRandomScenes();

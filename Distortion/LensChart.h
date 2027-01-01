@@ -68,7 +68,8 @@ struct Chart
 
 // Nothing if the image shows no chart of the given type: at least 12 points, over 3 rows and 3 columns. The best image is
 // the luminance, or for a linear image its square root, so that highlights don't dominate. A NaN or infinite pixel is
-// taken as 0. aborted is called many times a second, in every step: when it returns true, detect() gives nothing, at once
+// taken as 0. Plain bars at the sides of the image, or a thin border, are left out (ImageBars.h). aborted is called many
+// times a second, in every step: when it returns true, detect() gives nothing, at once
 std::optional<Chart> detect(const ImageView& image, const Options& options, const std::function<bool()>& aborted = {});
 } // namespace LensChart
 

@@ -870,7 +870,7 @@ if(BUILD_TESTING AND BUILD_MISC)
   add_executable(functional_lensdistortion_overlay_geometry tests/lensdistortion/functional/overlay_geometry.cpp
     Distortion/LensLinesOverlay.cpp Distortion/DistortionModel.cpp)
   add_executable(functional_lensdistortion_chart tests/lensdistortion/functional/chart.cpp Distortion/LensChart.cpp
-    Distortion/LensSolve.cpp Distortion/DistortionModel.cpp)
+    Distortion/ImageBars.cpp Distortion/EdgeDetector.cpp Distortion/LensSolve.cpp Distortion/DistortionModel.cpp)
   add_executable(functional_lensdistortion_edges tests/lensdistortion/functional/edges.cpp Distortion/EdgeDetector.cpp)
   set(_ld_tests functional_lensdistortion_lines functional_lensdistortion_solve functional_lensdistortion_models
     functional_lensdistortion_overlay_geometry functional_lensdistortion_chart

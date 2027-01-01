@@ -46,6 +46,8 @@
 
 #include "ofxsMacros.h" // OFXS_PI
 
+#include "ImageBars.h"
+
 namespace LensChart {
 namespace {
 // Lengths are in pixels of the image that is searched, which is reduced for the large scales. Sigma is that of the
@@ -208,6 +210,26 @@ private:
 
 constexpr int kStopRows = 16; // rows of an image between two questions
 constexpr std::size_t kStopMarks = 256; // marks between two questions
+
+// Most of the range of the values, from about 100 x 100 pixels
+double
+rangeOf(const ImageView& in)
+{
+    std::vector<double> values;
+
+    for (int y = 0; y < in.height; y += 1 + in.height / 100) {
+        for (int x = 0; x < in.width; x += 1 + in.width / 100) {
+            const float v = in.data[y * in.rowStride + x];
+            values.push_back(std::isfinite(v) ? v : 0.);
+        }
+    }
+    if ( values.empty() ) {
+        return 0.;
+    }
+    std::sort( values.begin(), values.end() );
+
+    return values[values.size() * 95 / 100] - values[values.size() * 5 / 100];
+}
 
 // The image with its size divided by factor, each pixel being the mean of factor x factor; the last ones that don't
 // make a whole pixel are left out
@@ -1282,11 +1304,17 @@ spread(std::vector<Line> lines)
 } // namespace
 
 std::optional<Chart>
-detect(const ImageView& image,
+detect(const ImageView& wholeImage,
        const Options& options,
        const std::function<bool()>& aborted)
 {
     Stop stop(aborted);
+    // the sides of bars would move the marks nearby, or look like some
+    const double range = rangeOf(wholeImage);
+    const ImageBars::Picture picture = (range > 0.) ? ImageBars::withoutBars( wholeImage, range, 0.5, [&stop] { return stop(); } )
+                                                    : ImageBars::Picture{wholeImage, 0, 0};
+    const ImageView& image = picture.view;
+    const OfxPointD corner = {static_cast<double>(picture.x), static_cast<double>(picture.y)};
     const double spacing = (options.spacing > 0.) ? options.spacing : 0.;
     std::vector<double> sigmas;
     if (spacing > 0.) {
@@ -1313,7 +1341,7 @@ detect(const ImageView& image,
     }
     std::vector<ChartPoint> best;
     for (const auto& p : found) {
-        best.push_back({p.second, p.first.first, p.first.second});
+        best.push_back({corner + p.second, p.first.first, p.first.second});
     }
     orient(&best);
     int columns = 0;
